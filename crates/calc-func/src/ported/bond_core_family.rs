@@ -1154,58 +1154,41 @@ fn accrint_issue_stub_days(
     }
 }
 
-/// A non-month-end coupon on day 29 or 30 can clip when the grid reaches
-/// February. Once settlement passes that coupon, its shortened day anchors
-/// the backward grid. A second February can shorten it again.
-fn accrint_coupon_grid_anchor(
-    first: i64,
-    settlement: i64,
-    months: i64,
-    end_flag: bool,
-) -> Result<i64, BondCoreEvalError> {
-    let (_, month, mut day) = ymd_from_excel_serial(WorkbookDateSystem::System1900, first as f64)
-        .ok_or(derr(WorksheetErrorCode::Num))?;
-    if end_flag || (month - 2).rem_euclid(months) != 0 {
-        return Ok(first);
-    }
+/// The coupon date ACCRINT walks its grid back from: the last date before settlement of the grid
+/// stepped forward from the first interest date, each step from the date before (the first
+/// interest date itself when settlement is not past it). A non-month-end coupon on day 29 or 30
+/// clips when the grid reaches February, and the clipped day carries on, so the dates walked
+/// back from here are not those stepped forward from the first interest date: a first interest
+/// date of 1900-02-29 (serial 60) steps to 1900-08-29, which steps back to 1900-02-28 (serial 59)
+/// (Excel 16.0.20625, sweep280 money r17 N24 and AC1: `ACCRINT(59,60,243,0.05,1000,2,0)` is a
+/// whole period and a day, `ACCRINT(59,60,242,...)` #NUM!, the walk back from serial 60 leaving
+/// the date range).
+fn accrint_grid_anchor(first: i64, settlement: i64, months: i64, end_flag: bool) -> i64 {
     let mut anchor = first;
-    let mut date = first;
-    while day > 28 {
-        date = step_in_range(date, months, false)?;
-        if date >= settlement {
-            break;
-        }
-        let (_, _, next_day) = ymd_from_excel_serial(WorkbookDateSystem::System1900, date as f64)
-            .ok_or(derr(WorksheetErrorCode::Num))?;
-        if next_day < day {
-            day = next_day;
-            anchor = date;
-        }
+    while let Some(next) = change_month_flag(anchor, months, end_flag)
+        && next < settlement
+    {
+        anchor = next;
     }
-    Ok(anchor)
+    anchor
 }
 
 /// Excel 16.0.20625 (dc-r9d5l, 29,040 Touchstone rows over issue 1..424, first 59..600, settlement 1..715620,
 /// frequency 1/2/4, bases 0..4; 29,040 of 29,040 agree after this rule on error versus value): ACCRINT
-/// steps the coupon grid back from the first interest date until it is on or before the issue date, and
-/// #NUM! when a step lands before serial 1 (1900-01-01). The act/act basis always takes one step back,
-/// whatever the issue. Serial 59 (1900-02-28) and serial 60 (1900-02-29) are read as one day: an issue of 59
-/// with a first interest date of 60 takes no step, but only once settlement is past the first coupon date
-/// after the first interest date (up to and including it the answer is #NUM!).
+/// steps the coupon grid back from its anchor ([`accrint_grid_anchor`]) until it is on or before the issue
+/// date, and #NUM! when a step lands before serial 1 (1900-01-01). The act/act basis always takes one step
+/// back, whatever the issue.
 fn accrint_grid_walk_in_range(
     issue: i64,
-    first: i64,
-    settlement: i64,
+    anchor: i64,
     num_months: i64,
     end_flag: bool,
     basis_: DayCountBasis,
-    one_day: bool,
 ) -> Result<(), BondCoreEvalError> {
     let act_act = matches!(basis_, DayCountBasis::ActualActual);
-    let bridged = one_day && change_month_flag(first, num_months, end_flag).is_some_and(|ncd| settlement > ncd);
-    let mut cur = first;
+    let mut cur = anchor;
     let mut steps = 0;
-    while (cur > issue && !(bridged && cur == 60)) || (act_act && steps == 0) {
+    while cur > issue || (act_act && steps == 0) {
         cur = change_month_flag(cur, -num_months, end_flag).ok_or(derr(WorksheetErrorCode::Num))?;
         steps += 1;
         if cur < 1 {
@@ -1274,10 +1257,8 @@ pub fn accrint_kernel(
     if first == 0 || (pcd < 0 && matches!(basis_, DayCountBasis::ActualActual)) || (pcd <= 0 && !from_issue) {
         return Err(derr(WorksheetErrorCode::Num));
     }
-    // Serial 59 (1900-02-28) and serial 60 (1900-02-29) are one day for the issue: an issue of 59
-    // with a first interest date of 60 has no stub (Excel 16.0.20625, dc-r9d5l, dc-j9k.808; below).
-    let one_day = issue == 59 && first == 60;
-    accrint_grid_walk_in_range(issue, first, settlement, num_months, end_flag, basis_, one_day)?;
+    let anchor = accrint_grid_anchor(first, settlement, num_months, end_flag);
+    accrint_grid_walk_in_range(issue, anchor, num_months, end_flag, basis_)?;
     let canonical = coup_days_accr(pcd, first, num_months, end_flag, fc, basis_)?;
     // W109 G6-02 publication identification (build 20228/CV2 NoCache): the
     // coupon and accrual fraction are both stored binary64 values, but their
@@ -1349,16 +1330,11 @@ pub fn accrint_kernel(
     // COMPLETE periods contribute exactly 1.0; the act/act issue stub uses its own actual
     // length; the FINAL period touching settlement is always days/canonical (it stays
     // fractional even when settlement lands exactly on the period-end coupon date).
-    // Excel 16.0.20625 (dc-j9k.808, 4 sweep rows): on 30/360 the issue 1900-02-28 (serial 59) and a first interest
-    // date of 1900-02-29 (serial 60) are the same day (both February month-ends), so the issue stub is empty: the
-    // walk takes no step back (which would leave the date range, #NUM! before) and the first period is a plain 1.0.
-    let mut p_start = if one_day {
-        first
-    } else {
-        accrint_coupon_grid_anchor(first, settlement, num_months, end_flag)?
-    };
+    // The grid is walked back from its anchor to the issue, then forward to settlement; every
+    // period before the anchor starts one step back from its end.
+    let mut p_start = anchor;
     let mut back_chain = Vec::new();
-    while p_start > issue && !one_day {
+    while p_start > issue {
         back_chain.push(p_start);
         p_start = step_in_range(p_start, -num_months, end_flag)?;
     }
@@ -1372,20 +1348,17 @@ pub fn accrint_kernel(
         let ov_end = settlement.min(p_end);
         if ov_end > ov_start {
             // The period that ends at settlement is its accrual days over the canonical length,
-            // fractional even when settlement is a coupon date. An earlier period is measured
-            // against its own length on every basis, counted from the coupon date one period
-            // before its end: a whole period that starts there is 1.0, and one that does not (it
-            // starts on 1900-02-29, serial 60, and a step back lands on the 28th) and the issue
-            // stub are their accrual days over that length (Excel 16.0.20625, fc5, dc-j9k.665,
-            // dc-blvln; a 30/360 February-August grid has periods of 178 and 182 days, not 180).
-            let back = change_month_flag(p_end, -num_months, end_flag).unwrap_or(p_start);
-            let whole = ov_start == p_start && ov_end == p_end;
+            // fractional even when settlement is a coupon date. An earlier whole period is 1.0,
+            // and the issue stub is its accrual days over its own period's length on every basis
+            // (Excel 16.0.20625, fc5, dc-j9k.665, dc-blvln; a 30/360 February-August grid has
+            // periods of 178 and 182 days, not 180; `ACCRINT(60,60,243,...)` counts 1900-02-29 to
+            // 1900-08-29 over the period from 1900-02-28).
             terms.push(if ov_end == settlement {
                 days_between_num(ov_start, ov_end, basis_)? / canonical
-            } else if whole && (back == p_start || one_day) {
+            } else if ov_start == p_start && ov_end == p_end {
                 1.0
             } else {
-                days_between_num(ov_start, ov_end, basis_)? / accrint_issue_stub_days(back, p_end, fc, basis_)?
+                days_between_num(ov_start, ov_end, basis_)? / accrint_issue_stub_days(p_start, p_end, fc, basis_)?
             });
         }
         p_start = p_end;
