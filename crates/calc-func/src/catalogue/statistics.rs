@@ -668,7 +668,7 @@ ported_shared_family! {
         if bins.is_empty() {
             bins.push(0.0);
         }
-        out_matrix(s, &frequency_counts(s, &data, &bins)?)
+        out_matrix(s, &frequency_counts(&data, &bins))
     }
     55 trend |s, a, sv| {
         regression(s, a, sv, k::regression_forecast_family::eval_trend_surface, true, false)
@@ -899,31 +899,58 @@ fn prob_of_bounds(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -
 }
 
 /// FREQUENCY's counts, one per bin in the bins' order and one more for the numbers above every
-/// bin: a bin counts the numbers above the next smaller bin and at most itself; a repeated bin
-/// counts in its first place and 0 in the others.
+/// bin: a number is counted at the smallest bin it is at most, and a repeated bin counts in its
+/// first place and 0 in the others.
 ///
-/// "At most itself" is the worksheet's `<=` ([`super::comparison::overflow_numbers`]): a number
-/// within 15 digits of a bin is that bin's, and one past the double range lies past every finite
-/// bin. Excel 16.0.20625 (sweep280 stats S17, G1 = 2^-1023, G4 = 2^-1062):
-/// `=FREQUENCY(VSTACK(1+2^-52,G1,G4),{0;1})` is {0;3;0}, so 1+2^-52 is counted at the bin 1 and the
-/// subnormals above the bin 0. The smaller of two bins is chosen by value, as a sort orders them
-/// ([`k::real_policy::value_order`]); a number past the double range as data is above every finite
-/// bin, as a bin it holds every finite number above the bins below it (sweep280 stats overflow:
-/// `=FREQUENCY({1;2;4},VSTACK(B1,1,2))` is {1;1;1;0} and `=FREQUENCY(VSTACK(B1,1,2),{1;2;4})`
-/// {1;1;0;1}).
-fn frequency_counts(site: &Site<'_>, data: &[f64], bins: &[f64]) -> Step<Vec<Vec<f64>>> {
+/// "At most" compares the stored doubles exactly, as a sort orders them
+/// ([`k::real_policy::value_order`]), not to 15 digits as the worksheet's `<=` does: a number one
+/// unit in the last place past a bin is above it, a subnormal is above the bin 0, and a number past
+/// the double range lies past every finite one (Excel 16.0.20625, sweep280 fx-fn-nd2-1, A1 = 1+2^-52,
+/// A2 = 1-2^-53, A3 = 1+1E-15, A4 = 1-1E-15: `=FREQUENCY(VSTACK(A1),VSTACK(1,A1))` is {0;1;0},
+/// `=FREQUENCY(VSTACK(A3,A4,1),{1})` {2;1}, `=FREQUENCY(VSTACK(A3,A4,1),VSTACK(A3,1,A4))`
+/// {1;1;1;0}, `=FREQUENCY(VSTACK(1E+300*(1+2^-52)),{1E+300})` {0;1}; fx-fn-3vw-1, G1 = 2^-1023,
+/// G4 = 2^-1062: `=FREQUENCY(VSTACK(1+2^-52,G1,G4),{0;1})` {0;2;1}; sweep280 stats overflow, B1
+/// past the double range: `=FREQUENCY({1;2;4},VSTACK(B1,1,2))` {1;1;1;0} and
+/// `=FREQUENCY(VSTACK(B1,1,2),{1;2;4})` {1;1;0;1}).
+fn frequency_counts(data: &[f64], bins: &[f64]) -> Vec<Vec<f64>> {
     let mut counts = vec![0.0; bins.len() + 1];
     let order = k::real_policy::value_order;
     for &value in data {
         let mut best: Option<usize> = None;
         for (index, &bin) in bins.iter().enumerate() {
-            if super::comparison::overflow_numbers(site, value, bin)?.is_le()
-                && best.is_none_or(|b| order(bin, bins[b]).is_lt())
-            {
+            if order(value, bin).is_le() && best.is_none_or(|b| order(bin, bins[b]).is_lt()) {
                 best = Some(index);
             }
         }
         counts[best.unwrap_or(bins.len())] += 1.0;
     }
-    Ok(counts.into_iter().map(|c| vec![c]).collect())
+    counts.into_iter().map(|c| vec![c]).collect()
+}
+
+#[cfg(test)]
+mod frequency_tests {
+    use super::frequency_counts;
+
+    fn counts(data: &[f64], bins: &[f64]) -> Vec<f64> {
+        frequency_counts(data, bins).into_iter().map(|row| row[0]).collect()
+    }
+
+    /// Excel 16.0.20625 (sweep280 fx-fn-nd2-1, fx-fn-3vw-1): the bins compare the stored doubles.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn frequency_compares_exact_doubles() {
+        let above_one = 1.0 + f64::EPSILON;
+        let below_one = 1.0 - f64::EPSILON / 2.0;
+        // `=FREQUENCY(VSTACK(A1),VSTACK(1,A1))` is {0;1;0}; `..,VSTACK(A1,1))` {1;0;0}.
+        assert_eq!(counts(&[above_one], &[1.0, above_one]), [0.0, 1.0, 0.0]);
+        assert_eq!(counts(&[above_one], &[above_one, 1.0]), [1.0, 0.0, 0.0]);
+        // `=FREQUENCY(VSTACK(1+2^-52,1-2^-53),{1;0})` is {1;0;1}.
+        assert_eq!(counts(&[above_one, below_one], &[1.0, 0.0]), [1.0, 0.0, 1.0]);
+        // `=FREQUENCY(VSTACK(1+2^-52,G1,G4),{0;1})` with G1 = 2^-1023, G4 = 2^-1062 is {0;2;1}.
+        let g1 = f64::MIN_POSITIVE / 2.0;
+        let g4 = f64::MIN_POSITIVE * 2f64.powi(-40);
+        assert_eq!(counts(&[above_one, g1, g4], &[0.0, 1.0]), [0.0, 2.0, 1.0]);
+        // `=FREQUENCY(VSTACK(1E+300*(1+2^-52)),{1E+300})` is {0;1}.
+        assert_eq!(counts(&[1e300 * above_one], &[1e300]), [0.0, 1.0]);
+    }
 }
