@@ -1142,7 +1142,9 @@ mod tests {
         assert_eq!(db_kernel(1e-300, 1e10, 1.0, 1.0, 12.0), Ok(1e-300));
         assert_eq!(db_kernel(1e-300, 1e10, 2.0, 1.0, 12.0), Ok(1e-300));
         assert_eq!(db_kernel(1e-300, 1e10, 0.5, 0.5, 6.0), Ok(1e-300 * 0.5));
-        assert_eq!(db_kernel(1e-300, 1e10, 4.4e307, 0.5, 6.0), Ok(1e-300 * 0.5));
+        // A life past 2^32 saturates to the whole life -1, so period 0 is also the final partial
+        // year: Excel's 0x01856e1fc2f8f359 (sweep280 money DB2 0008, DB3 0010).
+        assert_eq!(db_kernel(1e-300, 1e10, 4.4e307, 0.5, 6.0), Ok(2.5e-301));
         assert_eq!(db_kernel(1e-300, 1e10, 4.5e307, 0.5, 6.0), Err(WorksheetErrorCode::Num));
         assert_eq!(db_kernel(1000.0, 0.0, 4.5e307, 0.5, 6.0), Ok(0.0));
     }
