@@ -7779,9 +7779,36 @@ fn randarray_draws_on_the_scale_of_a_top_past_the_double_range() {
     assert_eq!(got[0].as_number(), Some(2f64.powi(1023)));
     assert!(got[1].is_excel_overflow());
     assert_eq!(got[1].as_number().unwrap().to_bits(), 0x7ff8_0000_0000_0000);
-    // The order is the numbers' own: a bottom past the range above 1 is #VALUE!, a negative top too.
+    // A bottom past the range above 1 is #VALUE!.
     error(call_random(&mut draws(), "RANDARRAY", vec![n(1.0), n(1.0), e1(), n(1.0), b(true)]), Value);
-    error(call_random(&mut draws(), "RANDARRAY", vec![n(1.0), n(1.0), n(1.0), past(0xfff1_ccf3_85eb_c8a0)]), Value);
+    // A bound past the range is read by its size, its sign not seen (Excel 16.0.20625, sweep280
+    // OVERFLOW-WHOLE-FRESH 0081 and 0082, E2 = -ROUND((2-2^-52)*2^1023,-308): RANDARRAY(1,1,1,E2,FALSE)
+    // is 0x7ff0bbb106bdb0c5, past the range and positive, and RANDARRAY(1,1,E2,1,TRUE) #VALUE!).
+    let minus_e1 = || past(0xfff1_ccf3_85eb_c8a0);
+    let got = cells(call_random(&mut draws(), "RANDARRAY", vec![n(1.0), n(3.0), n(1.0), minus_e1()]));
+    let positive = cells(call_random(&mut draws(), "RANDARRAY", vec![n(1.0), n(3.0), n(1.0), e1()]));
+    assert!(got.iter().zip(&positive).all(|(a, b)| a.representation_eq(b)));
+    assert!(got[2].is_excel_overflow() && got[2].as_number().unwrap().is_sign_positive());
+    error(call_random(&mut draws(), "RANDARRAY", vec![n(1.0), n(1.0), minus_e1(), n(1.0), b(true)]), Value);
+    let (_, _, spread) =
+        array(call_random(&mut draws(), "RANDARRAY", vec![n(1.0), n(3.0), n(5.0), minus_e1(), b(true)]));
+    assert_eq!(spread, vec![-8.0, 0.0, 6.0]);
+}
+
+/// RANDARRAY's equal bounds give the bound, so an answer needs no random source; a subnormal bound
+/// is given as it is (dc-hlpbw, Excel 16.0.20625: RANDARRAY(1,1,-(2^-1022 - 2^-1074),
+/// -(2^-1022 - 2^-1074)) is 0x800fffffffffffff).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn randarray_with_equal_bounds_needs_no_draw() {
+    let (rows, cols, cells) = array(call("RANDARRAY", vec![n(2.0), n(1.0), n(7.0), n(7.0), b(true)]));
+    assert_eq!((rows, cols, cells), (2, 1, vec![7.0, 7.0]));
+    let tiny = -f64::from_bits(0x000f_ffff_ffff_ffff);
+    let (_, _, cells) = array(call("RANDARRAY", vec![n(1.0), n(1.0), n(tiny), n(tiny)]));
+    assert_eq!(cells[0].to_bits(), 0x800f_ffff_ffff_ffff);
+    let (_, _, cells) = array(call_random(&mut Fixed(vec![0.5]), "RANDARRAY", vec![n(1.0), n(1.0), n(tiny), n(tiny)]));
+    assert_eq!(cells[0].to_bits(), 0x800f_ffff_ffff_ffff);
+    refused(call("RANDARRAY", vec![n(1.0), n(1.0), n(1.0), n(2.0)]));
 }
 
 /// Excel 16.0.20625.20142 (Touchstone, dc-j9k.816).
