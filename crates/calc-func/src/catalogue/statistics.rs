@@ -677,7 +677,7 @@ ported_shared_family! {
         if bins.is_empty() {
             bins.push(0.0);
         }
-        out_matrix(s, &frequency_counts(&data, &bins))
+        out_matrix(s, &frequency_counts(s, &data, &bins)?)
     }
     55 trend |s, a, sv| {
         regression(s, a, sv, k::regression_forecast_family::eval_trend_surface, true, false)
@@ -901,21 +901,29 @@ fn prob_of_bounds(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -
 /// FREQUENCY's counts, one per bin in the bins' order and one more for the numbers above every
 /// bin: a bin counts the numbers above the next smaller bin and at most itself; a repeated bin
 /// counts in its first place and 0 in the others.
-fn frequency_counts(data: &[f64], bins: &[f64]) -> Vec<Vec<f64>> {
+///
+/// "At most itself" is the worksheet's `<=` ([`super::comparison::overflow_numbers`]): a number
+/// within 15 digits of a bin is that bin's, and one past the double range lies past every finite
+/// bin. Excel 16.0.20625 (sweep280 stats S17, G1 = 2^-1023, G4 = 2^-1062):
+/// `=FREQUENCY(VSTACK(1+2^-52,G1,G4),{0;1})` is {0;3;0}, so 1+2^-52 is counted at the bin 1 and the
+/// subnormals above the bin 0. The smaller of two bins is chosen by value, as a sort orders them
+/// ([`k::real_policy::value_order`]); a number past the double range as data is above every finite
+/// bin, as a bin it holds every finite number above the bins below it (sweep280 stats overflow:
+/// `=FREQUENCY({1;2;4},VSTACK(B1,1,2))` is {1;1;1;0} and `=FREQUENCY(VSTACK(B1,1,2),{1;2;4})`
+/// {1;1;0;1}).
+fn frequency_counts(site: &Site<'_>, data: &[f64], bins: &[f64]) -> Step<Vec<Vec<f64>>> {
     let mut counts = vec![0.0; bins.len() + 1];
-    // A number past the double range lies past every other ([`k::real_policy::value_order`]):
-    // as data it is above every finite bin, as a bin it holds every finite number above the bins
-    // below it (Excel 16.0.20625, sweep280 stats overflow: `=FREQUENCY({1;2;4},VSTACK(B1,1,2))`
-    // is {1;1;1;0} and `=FREQUENCY(VSTACK(B1,1,2),{1;2;4})` {1;1;0;1}).
     let order = k::real_policy::value_order;
     for &value in data {
         let mut best: Option<usize> = None;
         for (index, &bin) in bins.iter().enumerate() {
-            if order(value, bin).is_le() && best.is_none_or(|b| order(bin, bins[b]).is_lt()) {
+            if super::comparison::overflow_numbers(site, value, bin)?.is_le()
+                && best.is_none_or(|b| order(bin, bins[b]).is_lt())
+            {
                 best = Some(index);
             }
         }
         counts[best.unwrap_or(bins.len())] += 1.0;
     }
-    counts.into_iter().map(|c| vec![c]).collect()
+    Ok(counts.into_iter().map(|c| vec![c]).collect())
 }
