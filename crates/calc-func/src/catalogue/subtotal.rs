@@ -168,15 +168,17 @@ fn numbers_of(values: &[CalcValue]) -> Step<Vec<f64>> {
     Ok(found)
 }
 
-/// A number MAX, MIN, LARGE or SMALL selected, published as it is: Excel's overflow number comes back
-/// as itself (sweep280, Excel 16.0.20625, G2 = ROUND(2^1023*(2-2^-52),-307), G3 = 5: SUBTOTAL(4,G2:G3),
-/// AGGREGATE(4,0,G2) and AGGREGATE(14,6,G2:G3,1) are G2, SUBTOTAL(5,G2:G3) 5), a subnormal too.
-fn selected(site: &Site<'_>, n: f64) -> Step<CalcValue> {
-    if n.is_nan() {
-        return Ok(CalcValue::excel_overflow_number(n).expect("a NaN"));
-    }
-    super::kit::out_with_subnormal(site, Ok(n))
-}
+/// A number a function chose among the values (MAX, MIN, MODE.SNGL, MEDIAN, LARGE, SMALL, PERCENTILE
+/// and QUARTILE at a rank, PRODUCT's only factor) is published as it is, as the standalone functions
+/// publish it: Excel's overflow number comes back as itself, a subnormal too (sweep280, Excel
+/// 16.0.20625, G2 = ROUND(2^1023*(2-2^-52),-307), G3 = 5: SUBTOTAL(4,G2:G3), AGGREGATE(4,0,G2) and
+/// AGGREGATE(14,6,G2:G3,1) are G2, SUBTOTAL(5,G2:G3) 5; whole r12 s11 and g1, B1 =
+/// ROUND(8E+307*2,-308), J1:J3 = B1, B1, 7: AGGREGATE(12,4,B1), AGGREGATE(12,4,J1:J3),
+/// AGGREGATE(16,4,J1:J3,0.5), AGGREGATE(17,4,J1:J3,3), AGGREGATE(19,4,J1:J3,3), AGGREGATE(6,4,B1)
+/// and SUBTOTAL(106,B1) are B1). One the function had to work out from it is #NUM!: the mean of
+/// two middle values or an interpolation with it, a product, a sum, a mean (AGGREGATE(12,4,H1:H2)
+/// over B1 and 1, AGGREGATE(16,4,J1:J3,0.25), AGGREGATE(6,4,H1:H2), AGGREGATE(9,4,B1)).
+use super::kit::out_chosen as selected;
 
 /// SUBTOTAL's function_num and AGGREGATE's function_num and options: the integer of a number, read
 /// as dates are; Excel's overflow number is out of range, #VALUE! (sweep280, Excel 16.0.20625:
@@ -231,7 +233,8 @@ fn compute(site: &Site<'_>, number: i64, values: &[CalcValue]) -> Step<CalcValue
         6 => {
             // PRODUCT's order: the first number as it is, then each product below the normal
             // range +0 before the next factor (Excel 16.0.20625.20174, dc-j9k.836: SUBTOTAL 6
-            // and 106 and AGGREGATE 6 answer PRODUCT's bits).
+            // and 106 and AGGREGATE 6 answer PRODUCT's bits); one number is published as chosen, as
+            // PRODUCT publishes it ([`selected`]).
             let mut product: Option<f64> = None;
             for n in &numbers {
                 product = Some(match product {
@@ -239,11 +242,11 @@ fn compute(site: &Site<'_>, number: i64, values: &[CalcValue]) -> Step<CalcValue
                         site.binary64()?;
                         *n
                     }
-                    Some(acc) => {
-                        let next = site.multiply(acc, *n)?;
-                        if next.is_subnormal() { 0.0 } else { next }
-                    }
+                    Some(acc) => super::aggregate::times(site, acc, *n)?,
                 });
+            }
+            if let [only] = numbers[..] {
+                return selected(site, only);
             }
             product.unwrap_or(0.0)
         }
@@ -265,13 +268,14 @@ fn compute(site: &Site<'_>, number: i64, values: &[CalcValue]) -> Step<CalcValue
             if sorted.is_empty() {
                 return fail(WorksheetErrorCode::Num);
             }
-            let mid = sorted.len() / 2;
+            // The middle number, or the mean of the middle two, two equal ones being that number, as
+            // MEDIAN's ([`selected`]).
+            let (lower, upper) = (sorted[(sorted.len() - 1) / 2], sorted[sorted.len() / 2]);
             crate::ported::rank_common::chosen_place(&sorted, (sorted.len() - 1) / 2).map_err(Exit::Error)?;
-            if sorted.len() % 2 == 1 {
-                sorted[mid]
-            } else {
-                crate::ported::subtotal_aggregate_family::middle_pair_mean(sorted[mid - 1], sorted[mid])
+            if crate::ported::real_policy::value_order(lower, upper).is_eq() {
+                return selected(site, upper);
             }
+            crate::ported::subtotal_aggregate_family::middle_pair_mean(lower, upper)
         }
         13 => {
             // MODE.SNGL: the first most frequent number, in reading order, chosen as it is. Two
@@ -378,7 +382,11 @@ ported_shared_family! {
         // and so is an error in that cell, while an error typed as k propagates (below) (Excel
         // 16.0.20527 serial recaptures, admit2-more-AGGREGATE-0433; Excel 16.0.20625, dc-j9k.531;
         // sweep280, formula at AC1: k G1:G2 and G:G read G1, H1:H2 reads H1, G2:G3, H1:I1, G1:H2 and
-        // (G1,H1) are #VALUE!).
+        // (G1,H1) are #VALUE!). A k past the double range is read as the number it is, out of every
+        // domain only after the array's errors, as LARGE's k is (whole r12 s11 and g1, B1 =
+        // ROUND(8E+307*2,-308): `=AGGREGATE(14,4,VSTACK(1,NA()),B1)` and
+        // `=AGGREGATE(14,4,VSTACK(1,NA()),MAX(B1))` #N/A, `=AGGREGATE(15,4,VSTACK(1,1/0),B1)` #DIV/0!,
+        // `=AGGREGATE(14,4,H2:H4,B1)` #NUM!).
         let k = match a[3].core_ref() {
             CoreRef::Reference(reference) => {
                 let [area] = reference.areas() else {
@@ -400,9 +408,9 @@ ported_shared_family! {
                 if matches!(cell.core_ref(), CoreRef::Error(_)) {
                     return fail(WorksheetErrorCode::Value);
                 }
-                s.number_argument(3, &cell)?
+                super::kit::value_as_stored(s, 3, &cell)?
             }
-            _ => num(s, a, 3)?,
+            _ => super::kit::num_as_stored(s, a, 3)?,
         };
         let values = match a[2].core_ref() {
             CoreRef::Reference(_) => held_values(s, &a[..3], 2, sv, rule, false, !rule.errors)?,
@@ -446,7 +454,8 @@ ported_shared_family! {
             }
         };
         // Every form publishes a subnormal value as it is (Excel 16.0.20625, lane fxd1 2026-12-11:
-        // AGGREGATE 16-19, 6 of 6; sweep280: LARGE and SMALL of cells holding 2^-1074 to 2^-1072).
-        super::kit::out_with_subnormal(s, result)
+        // AGGREGATE 16-19, 6 of 6; sweep280: LARGE and SMALL of cells holding 2^-1074 to 2^-1072), and a
+        // value at a rank as it is ([`selected`]).
+        selected(s, result.map_err(Exit::Error)?)
     }
 }
