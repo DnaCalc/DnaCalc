@@ -870,6 +870,22 @@ fn mdeterm_of_one_number_past_the_double_range_is_that_number() {
     }
 }
 
+/// SERIESSUM reads x as a value, Excel's overflow number included, and stops at a running sum past
+/// the double range (Excel 16.0.20625, cfr2 S11, B1 = ROUND(8E+307*2,-308), A5 = =NA():
+/// `=SERIESSUM(B1,A5,1,1)` #N/A, `=SERIESSUM(B1,0,1,1)` 1, `=SERIESSUM(1,0,1,{9E+307,9E+307,"x"})`
+/// #NUM!).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn seriessum_reads_the_overflow_number_and_stops_at_an_overflowed_sum() {
+    let past = || calc_func::value::CalcValue::excel_overflow_number(f64::from_bits(0x7ff1_ccf3_85eb_c8a0)).unwrap();
+    error(call("SERIESSUM", vec![past(), e(NA), n(1.0), n(1.0)]), NA);
+    exact(call("SERIESSUM", vec![past(), n(0.0), n(1.0), n(1.0)]), 1.0);
+    error(
+        call("SERIESSUM", vec![n(1.0), n(0.0), n(1.0), arr_values(vec![vec![n(9e307), n(9e307), t("x")]])]),
+        Num,
+    );
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn matrix_functions() {

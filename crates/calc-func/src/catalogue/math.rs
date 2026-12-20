@@ -290,15 +290,19 @@ ported_shared_family! {
         out(s, k::decimal_fn::decimal_kernel(&String::from_utf16_lossy(t.utf16_code_units()), radix))
     }
     45 seriessum |s, a, sv| {
-        let x = super::kit::num_without_logical(s, a, 0)?;
-        let mut exponent = super::kit::num_without_logical(s, a, 1)?;
-        // The step m is first used after the first term: Excel's overflow number there is a NaN that
-        // makes a second power #NUM! (sweep280, Excel 16.0.20625, G2 = ROUND(2^1023*(2-2^-52),-307):
+        // x, n and m are each read as a value, logicals refused: Excel's overflow number is the NaN
+        // it is stored as, which the power then judges, so a later argument's error comes first and
+        // a zero power of it is 1 (Excel 16.0.20625, cfr2 S11, B1 = ROUND(8E+307*2,-308):
+        // SERIESSUM(B1,NA(),1,1) is #N/A, SERIESSUM(B1,0,1,1) 1, SERIESSUM(G2,1,1,1) #NUM!). The step
+        // m is first used after the first term (G2 = ROUND(2^1023*(2-2^-52),-307):
         // SERIESSUM(1,1,G2,1) is 1, SERIESSUM(2,1,G2,{1,1}) #NUM!).
-        let m = match a[2].as_number() {
-            Some(m) if a[2].is_excel_overflow() => m,
-            _ => super::kit::num_without_logical(s, a, 2)?,
+        let read = |index: usize| -> Step<f64> {
+            reject_logical(&a[index])?;
+            super::kit::value_as_stored(s, index, &a[index])
         };
+        let x = read(0)?;
+        let mut exponent = read(1)?;
+        let m = read(2)?;
         // The coefficients are one value read as a number (a cell of its own too: "5" there is 5, TRUE
         // and "" are #VALUE!), or the numbers of an array or a larger reference in row-major order: a
         // blank cell is skipped, so the next coefficient takes its power, and any other value, numeric
@@ -342,17 +346,19 @@ ported_shared_family! {
             // coefficient product is +0 when it is below the normal range (Excel 16.0.20625,
             // dc-j9k.834: 1 * x^(1 + 2^-44) is 0 at x = 2^-1022 while 2 * x^(1 + 1e-7) is kept).
             let term = k::excel_numeric::excel_x87_mul(c, power);
-            // A coefficient past the double range makes its term no number: #NUM! there, before a
-            // later text or logical, an error anywhere having come first (Excel 16.0.20625, sweep280
-            // stats overflow, B1 = ROUND(8E+307*2,-308): `=SERIESSUM(2,0,1,VSTACK(B1,"x",2))` and
-            // `=SERIESSUM(2,0,1,VSTACK(B1,TRUE))` are #NUM!, `=SERIESSUM(2,0,1,VSTACK("x",B1))`
-            // #VALUE!, `=SERIESSUM(2,0,1,VSTACK(1,B1,NA()))` #N/A).
-            if term.is_nan() {
-                return fail(WorksheetErrorCode::Num);
-            }
             // The running sum is an x87 addition stored to binary64 (Excel 16.0.20625, lane fxd1
             // 2026-12-11: sweep rows of dc-usw5d, 1 ulp with a binary64 sum).
             sum = k::excel_numeric::excel_x87_add(sum, if term.is_subnormal() { 0.0 } else { term });
+            // A sum that is no finite number is #NUM! at once, before a later text or logical, an
+            // error anywhere having come first: a coefficient past the double range makes its term
+            // a NaN, and a stored sum past the range is infinite (Excel 16.0.20625, sweep280 stats
+            // overflow, B1 = ROUND(8E+307*2,-308): `=SERIESSUM(2,0,1,VSTACK(B1,"x",2))` and
+            // `=SERIESSUM(2,0,1,VSTACK(B1,TRUE))` are #NUM!, `=SERIESSUM(2,0,1,VSTACK("x",B1))`
+            // #VALUE!, `=SERIESSUM(2,0,1,VSTACK(1,B1,NA()))` #N/A; cfr2 S11:
+            // `=SERIESSUM(1,0,1,{9E+307,9E+307,"x"})` #NUM!).
+            if !sum.is_finite() {
+                return fail(WorksheetErrorCode::Num);
+            }
             // Excel stores the PC64 addition before evaluating the next power (dc-j9k.468).
             exponent = k::excel_numeric::excel_x87_add(exponent, m);
         }
