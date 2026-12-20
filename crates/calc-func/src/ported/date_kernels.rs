@@ -103,10 +103,13 @@ pub(crate) fn date(
     raw_day: f64,
     system: DateSystem,
 ) -> Result<f64, W> {
-    if !raw_year.is_finite() || !raw_month.is_finite() || !raw_day.is_finite() {
+    // Each argument's whole number must be finite: the floor's rounding toward minus infinity
+    // takes -DBL_MAX past the largest double (date_integer_floor), so its day is #NUM!.
+    let (original_year, month, day) =
+        (date_integer_floor(raw_year), date_integer_floor(raw_month), date_integer_floor(raw_day));
+    if !original_year.is_finite() || !month.is_finite() || !day.is_finite() {
         return Err(W::Num);
     }
-    let original_year = date_integer_floor(raw_year);
     // Excel 20527 rejects 10000 even when a negative month would bring it back
     // into range, and large negative years do not narrow to a valid year.
     // Saturating a negative input to i64::MIN remains outside the serial range;
@@ -116,12 +119,10 @@ pub(crate) fn date(
     }
     let year = original_year as i64;
     let year = year + if year < 1900 { 1900 } else { 0 };
-    let month = date_integer_floor(raw_month);
     if !(-32_767.0..32_767.0).contains(&month) {
         return Err(W::Num);
     }
     let month = month as i64;
-    let day = date_integer_floor(raw_day);
     let day = if (-32_768.0..=32_767.0).contains(&day) {
         day as i64
     } else {
@@ -792,6 +793,18 @@ mod tests {
             date(1903.0, 12.0, 31.0, DateSystem::System1904),
             Err(W::Num)
         );
+    }
+
+    /// Excel (cfr2 S24 and N07): a day past the 16-bit range counts as 32767, but -DBL_MAX's whole
+    /// number, floored toward minus infinity, is past the largest double: `=DATE(2024,1,-DBL_MAX)`
+    /// is #NUM!, `=DATE(2000,1,-1E+300)` and `=DATE(2024,1,DBL_MAX)` count their day as 32767.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn date_day_floored_past_the_largest_double_is_num() {
+        let s = DateSystem::System1900;
+        assert_eq!(date(2024.0, 1.0, -f64::MAX, s), Err(W::Num));
+        assert_eq!(date(2000.0, 1.0, -1e300, s), Ok(69292.0));
+        assert_eq!(date(2024.0, 1.0, f64::MAX, s), date(2024.0, 1.0, 32767.0, s));
     }
 
     /// Excel (live, dc-j9k.392/.393/.394): each argument is floored, not truncated, and the floor must be in
