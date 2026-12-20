@@ -48,6 +48,7 @@ use super::comparison::{self, Want};
 use super::kit::{fail, grid};
 use crate::call::{CallAbandoned, EvalServices, FunctionFault, KernelTask};
 use crate::catalogue::FunctionId;
+use crate::coerce::{self, Stop};
 use crate::kernel::{Exit, Site, Step};
 use crate::value::{ArrayShape, CalcArray, CalcValue, CoreRef, ExcelText, WorksheetErrorCode};
 use std::cmp::Ordering;
@@ -1052,23 +1053,33 @@ fn pivotby(
     // |SUM|MIN|SUM|MIN, Reg|Amt|Qty|Amt|Qty).
     if show {
         let name = |c: usize| if has_header { col_fields.rows[0][c].clone() } else { text(&format!("Column Field {}", c + 1)) };
-        // Two or more names are joined as text, ", " between them; how a header that is no text
-        // joins is not measured.
-        let names = if kc == 1 {
-            name(0)
-        } else {
-            let mut units: Vec<u16> = Vec::new();
-            for c in 0..kc {
-                if c > 0 {
-                    units.extend(", ".encode_utf16());
+        // The names are joined as text, ", " between them: each header is read as & reads it (a
+        // number as its text, TRUE and FALSE as those words), a blank or empty header adds nothing,
+        // and the first header that is an error is the cell (Excel 16.0, 2026-12-20, sweep280 cfr2
+        // fx-fn-uc5-1, with B1 "Col", C1 5: `=PIVOTBY(A1:A5,B1:C5,D1:D5,SUM,3)` names "Col, 5";
+        // headers 1/3 and TRUE give "Col, 0.333333333333333" and "Col, TRUE"; a blank or "" header
+        // gives "Col", two blanks ""; #N/A then #DIV/0! gives #N/A; one field headed 5 is the text
+        // "5", TYPE 2).
+        let mut units: Vec<u16> = Vec::new();
+        let mut names = None;
+        for c in 0..kc {
+            let header = name(c);
+            match coerce::text(&header) {
+                Ok(part) if part.is_empty() => {}
+                Ok(part) => {
+                    if !units.is_empty() {
+                        units.extend(", ".encode_utf16());
+                    }
+                    units.extend_from_slice(&part);
                 }
-                match name(c).core_ref() {
-                    CoreRef::Text(header) => units.extend_from_slice(header.utf16_code_units()),
-                    _ => return Err(site.not_modelled(Some(1))),
+                Err(Stop::Error(code)) => {
+                    names = Some(CalcValue::error(code));
+                    break;
                 }
+                Err(_) => return Err(site.not_modelled(Some(1))),
             }
-            CalcValue::text(ExcelText::from_utf16_code_units(units))
-        };
+        }
+        let names = names.unwrap_or_else(|| CalcValue::text(ExcelText::from_utf16_code_units(units)));
         let mut header = vec![text(""); kr];
         // The names sit above the first column; a grand total put first stays blank above (Excel
         // 16.0.20527, 2026-11-16, Touchstone sheet cases: `=PIVOTBY(A1:A9,B1:B9,C1:C9,SUM,3,0,,-1)`
