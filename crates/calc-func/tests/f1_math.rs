@@ -854,6 +854,22 @@ fn matrix_keeps_elimination_difference_in_pivot_product() {
     exact(call("MDETERM", vec![input]), q);
 }
 
+/// MDETERM of one number past the double range, with the floating-point status clear, is that
+/// number, given as a value or as a 1 by 1 array alike (Excel 16.0.20625, sweep280 stats r13 ov1,
+/// A1 = ROUND(8E+307*2,-308): `=MDETERM(VSTACK(A1))`, `=MDETERM(VSTACK(+A1))` and `=MDETERM(B2)`
+/// with B2 = =-A1 are 7ff1ccf385ebc8a0; r8 mem1: `=MDETERM(E1)` too). The #NUM! of
+/// `=MDETERM(-E1)` and `=MDETERM(VSTACK(-A1))` is the status the negation raises.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn mdeterm_of_one_number_past_the_double_range_is_that_number() {
+    let past = || calc_func::value::CalcValue::excel_overflow_number(f64::from_bits(0x7ff1_ccf3_85eb_c8a0)).unwrap();
+    for input in [past(), arr_values(vec![vec![past()]])] {
+        let got = call("MDETERM", vec![input]).expect("a value");
+        assert!(got.is_excel_overflow(), "{got:?}");
+        assert_eq!(got.as_number().map(f64::to_bits), Some(0x7ff1_ccf3_85eb_c8a0));
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn matrix_functions() {

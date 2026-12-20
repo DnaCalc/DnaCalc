@@ -383,18 +383,18 @@ ported_shared_family! {
     }
     49 mdeterm |s, a, sv| {
         arrays_first(s, a, &[0], sv)?;
-        // A number past the double range given as the matrix itself, not read from a cell, is
-        // #NUM!, as MINVERSE and MMULT answer it (Excel 16.0.20625, sweep280 stats r4 negov,
-        // negov2 and r8 mem1, mem2, E1 = ROUND(8E+307*2,-308), E3 = ROUND(-8E+307*2,-308):
-        // `=MDETERM(-E1)` and `=MDETERM(-E3)` are #NUM! in every asking). Read from a cell
-        // (`=MDETERM(E1)`) Excel answered the number in some askings and #NUM! in others
-        // (ELSEWHERE-4 and -8 of that lane); ours gives the number.
-        if matches!(a[0].core_ref(), CoreRef::Number(_)) && a[0].is_excel_overflow() {
-            return fail(WorksheetErrorCode::Num);
-        }
         let m = matrix(s, a, 0, sv)?;
-        // A determinant that is no number is the one cell of a 1 by 1 matrix as it is: every
-        // product of pivots that is not finite is #NUM! in the kernel.
+        // A determinant that is no number is the one cell of a 1 by 1 matrix as it is, however
+        // the cell reaches the argument: every product of pivots that is not finite is #NUM! in
+        // the kernel. MDETERM is checked against the floating-point status
+        // ([`crate::float_status`]), so a number past the double range that an operator in the
+        // formula negated is #NUM!, given directly or in an array, while one read from a cell or
+        // copied is the number (Excel 16.0.20625, sweep280 stats r13 ov1, A1 =
+        // ROUND(8E+307*2,-308), B2 = =-A1: `=MDETERM(VSTACK(A1))`, `=MDETERM(VSTACK(+A1))`,
+        // `=MDETERM(VSTACK(ABS(A1)))`, `=MDETERM(B2)` and `=MDETERM(VSTACK(B2))` are the number,
+        // `=MDETERM(VSTACK(-A1))`, `=MDETERM(VSTACK(--A1))` and `=MDETERM(VSTACK(LET(x,-A1,x)))`
+        // #NUM!; r4 negov2 and r8 mem1, mem2: `=MDETERM(-E1)` #NUM!, `=MDETERM(E1)` and
+        // `=MDETERM(+E1)` the number).
         super::kit::out_chosen(s, k::matrix_family::determinant_kernel(&m).map_err(Exit::Error)?)
     }
     // R26 legacy INDEX(MINVERSE(CHOOSE(...))) retains the two-column matrix.
