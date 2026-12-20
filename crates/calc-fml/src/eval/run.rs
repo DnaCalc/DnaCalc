@@ -6520,6 +6520,12 @@ mod tests {
             in_form("=TYPE(N(INDEX(5,0,0)))", FormulaForm::Legacy),
             CalcValue::number(64.0)
         );
+        // ABS lifted over what N worked out over the box is worked out over the box too, and the
+        // legacy result is its first element (cfr2 fx-fn-pxt-1: `=@ABS(N(INDEX(5,0,0)))` 5).
+        assert_eq!(
+            in_form("=ABS(N(INDEX(5,0,0)))", FormulaForm::Legacy),
+            CalcValue::number(5.0)
+        );
         // DELTA reads its second argument first, and the box is lifted over all the same (cfr2
         // fx-fn-pxt-1: `=@DELTA(INDEX(2,0,0),3)` 0).
         assert_eq!(
