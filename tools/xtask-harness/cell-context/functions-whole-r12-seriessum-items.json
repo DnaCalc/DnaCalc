@@ -1,0 +1,6 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"whole-r12-seriessum-items":{"names":{},"sheets":[{"cells":{"M1":"=2^-1022*(1+2^-52)-2^-1022","N1":"=2^-1022*(1+2^-52)","N2":"=-2^-1022"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=SERIESSUM(1,0,1,N1:N2)","function":"SERIESSUM","id":"whole-r12-seriessum-items 0000","layout":"whole-r12-seriessum-items","layout_sha":"99af6294027400de4750b7e99c80a36a07996d1c6f6759606c289e8dfa85c398"},
+{"at":"D!AC1","formula":"=SERIESSUM(0,0,1,Y1)","function":"SERIESSUM","id":"whole-r12-seriessum-items 0001","layout":"whole-r12-seriessum-items","layout_sha":"9e508a9772cc96d49a9ba7001eaebdeb8293695fc64d4c98f327dcb2fc7a6621"},
+{"at":"D!AC1","formula":"=SERIESSUM(0,0,1,M1)","function":"SERIESSUM","id":"whole-r12-seriessum-items 0002","layout":"whole-r12-seriessum-items","layout_sha":"2ab2437db0af00d2c1217bbf904db308d1a339d69ef09d011ddb52f74727e030"},
+{"at":"D!AC1","formula":"=SERIESSUM(2,1,1,N1:N2)","function":"SERIESSUM","id":"whole-r12-seriessum-items 0003","layout":"whole-r12-seriessum-items","layout_sha":"5443db8dbbc529b7eb7f5075597798c310e79e69a576dfad232885545ccc2db1"}
+]}

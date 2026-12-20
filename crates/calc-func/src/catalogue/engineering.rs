@@ -91,9 +91,13 @@ fn complex_of(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<ParsedCo
                 match site.coerced_text(index, &text_value(coefficient)) {
                     // Without a locale profile text that could be a date, time or percentage is not
                     // read at all: a refusal, never #NUM! (fuzz dc-j9k.726: IMLOG10("44/2") is 16103's log).
+                    // The reader is asked only for a coefficient the decimal grammar did not read: one of
+                    // its shape is past the range, #NUM!, and any other with a digit may be such text, a
+                    // dashed date too (sweep280, Excel 16.0.20625, whole r12 s10: IMREAL("1+2024-01-02i")
+                    // is 1 and IMREAL("2024-01-02i") 2024, their imaginary coefficients read as dates).
                     Ok(None)
                         if coefficient.bytes().any(|b| b.is_ascii_digit())
-                            && coefficient.bytes().any(|b| !matches!(b, b'0'..=b'9' | b'.' | b'+' | b'-' | b'e' | b'E')) =>
+                            && !crate::ported::complex_family::decimal_shaped(coefficient) =>
                     {
                         refusal.get_or_insert(site.not_modelled(Some(index)));
                         None
@@ -430,15 +434,11 @@ ported_shared_family! {
             ParsedComplex::new(excel_x87_add(acc.re, z.re), excel_x87_add(acc.im, z.im), None)
         })
     }
-    // An overflowing step is #VALUE! whatever the operand, and a part below the normal range is 0 before
-    // the next factor (dc-j9k.339-.347; sweep280: IMPRODUCT(9e307,2) and IMPRODUCT("9e307",2) #VALUE!).
+    // An overflowing step is #VALUE! whatever the operand (dc-j9k.339-.347; sweep280: IMPRODUCT(9e307,2)
+    // and IMPRODUCT("9e307",2) #VALUE!); each step is the complex product ([`ParsedComplex::mul`]).
     55 improduct |s, a, sv| {
         let overflow = (WorksheetErrorCode::Value, WorksheetErrorCode::Value);
-        fold_complexes(s, a, sv, ParsedComplex::new(1.0, 0.0, None), overflow, |acc, z| {
-            let next = acc.mul(z);
-            let flush = |x: f64| if x.is_subnormal() { 0.0 } else { x };
-            ParsedComplex::new(flush(next.re), flush(next.im), None)
-        })
+        fold_complexes(s, a, sv, ParsedComplex::new(1.0, 0.0, None), overflow, |acc, z| acc.mul(z))
     }
     60 besseli |s, a, sv| { bessel(s, a, k::bessel::besseli_kernel) }
     61 besselj |s, a, sv| { bessel(s, a, k::bessel::besselj_kernel) }
