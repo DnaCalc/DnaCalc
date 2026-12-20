@@ -4,7 +4,7 @@
 
 # Strand — the DNA Calc design language
 
-Status: v0.1 · 2026-07-12 · companion to [REDESIGN_PROGRAM.md](REDESIGN_PROGRAM.md).
+Status: v0.1 · 2026-07-12 · companion to REDESIGN_PROGRAM.md, which stayed in DnaTreeCalc (docs/ux/redesign).
 
 Strand takes its material from the DNA Kode mark: rounded blocks in petrol, teal and amber —
 base pairs, code tokens, cell runs. The temperament is flight-deck, not showroom: dark, calm

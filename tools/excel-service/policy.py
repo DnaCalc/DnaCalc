@@ -293,7 +293,7 @@ class Admission:
                         raise ValueError("a formula cell needs formula text")
                     check_formula_length(formula_chars(cell["formula"]))
                 if cell["type"] == "number":
-                    self._numbers([cell["bits"]])
+                    self._numbers([cell.get("bits")])
                 # The worker writes cell["value"]; a missing or mistyped value fails it mid-build and
                 # leaves the case's workbook open (2026-12-19: {"type": "text", "text": "x"} restarted
                 # the isolation worker twice and came back as "excel-crashed").
@@ -308,6 +308,15 @@ class Admission:
             raise ValueError("a sheet case has at most %d cells" % MAX_CASE_CELLS)
 
     def check(self, group):
+        # Fail closed: a missing or mistyped field is a refusal, never an exception that ends the
+        # connection (2026-12-20: a number cell without "bits" raised KeyError and dropped the
+        # firehorse relay for every lane, three times in fifteen minutes).
+        try:
+            return self._check(group)
+        except (KeyError, TypeError, IndexError, AttributeError) as error:
+            raise ValueError(f"malformed request ({type(error).__name__}: {str(error)[:60]})") from error
+
+    def _check(self, group):
         if protocol.is_vba_group(group):
             return vba_policy.check(group, self.vba_worker)
         name = group["f"]
