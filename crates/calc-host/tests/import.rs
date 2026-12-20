@@ -83,6 +83,11 @@ fn open(bytes: Vec<u8>) -> HostState {
         &OpenPolicy::default(),
         HostOptions {
             calc_mode: Some(CalcMode::Manual),
+            // The host Excel's answers were taken on: Windows set to en-ZA, whose decimal
+            // separator is the comma and whose group separator is the space. The import's
+            // default locale is the host's.
+            locale: calc_host::FormatProfile::for_culture("en-ZA")
+                .and_then(|profile| profile.with_separators(",", " ")),
             ..HostOptions::default()
         },
     )

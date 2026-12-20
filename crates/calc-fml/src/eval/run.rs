@@ -7364,6 +7364,9 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
     fn caller(&self) -> Option<CellKey> {
         self.run.reader.caller()
     }
+    fn environment(&self) -> Option<calc_func::locale::CalcEnvironment> {
+        self.run.reader.environment()
+    }
     fn sheet_name(&mut self, sheet: calc_func::value::SheetId) -> Result<String, String> {
         use calc_func::HostFacts;
         let mut host = ReaderHost {
