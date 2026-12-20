@@ -778,7 +778,9 @@ pub(super) fn gamma_halley_unit(
             Ok(excel_x87_sub(cdf, prob))
         } else {
             let (p_val, q_val) = gratio_checked(a, x_val)?;
-            if !p_val.is_finite() || p_val > 1.5 {
+            // gratio_checked reports its domain errors itself; the NSWC sentinel (2, 2) of `gratio`
+            // never reaches here.
+            if !p_val.is_finite() {
                 return Err(WorksheetErrorCode::Num);
             }
             if !is_upper_q {
