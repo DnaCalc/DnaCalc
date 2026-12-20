@@ -99,20 +99,25 @@ pub(crate) fn determinant_kernel(matrix: &[Vec<f64>]) -> Result<f64, WorksheetEr
     // a 1 by 1 determinant is its cell as it is (Excel 16.0.20625, sweep280 stats r3 review3/fu3:
     // `=MDETERM(C1)` over 1.5*2^-1022-2^-1022 is 0x0008000000000000, over
     // (1+2^-40)*2^-1022-2^-1022 0x0000000000001000, while `=MDETERM(N1:O2)` over {C1,0;0,1} is 0).
+    // Every later pivot, a zero one too, is multiplied in: a product that is not finite is #NUM!,
+    // and a zero pivot then ends the determinant at 0. So a first pivot past the double range
+    // followed by a zero one is #NUM! (Excel 16.0.20625, sweep280 stats r11 s06, A1 =
+    // ROUND(8E+307*2,-308): `=MDETERM(VSTACK(HSTACK(A1,1),HSTACK(0,0)))` is #NUM!, while
+    // `=MDETERM(VSTACK(HSTACK(1,A1),HSTACK(0,0)))`, whose pivots are 1 and 0, is 0).
     let mut det = None;
     let stopped = factor(&mut work, &mut piv, |_, pivot| {
-        if pivot == 0.0 {
-            return Some(Ok(0.0));
-        }
         // The first pivot is taken as it is, one past the double range too (sweep280 stats
-        // overflow: `=MDETERM(B1)` is B1); a product that is not finite is #NUM!.
+        // overflow: `=MDETERM(B1)` is B1).
         let Some(prior) = det else {
             det = Some(pivot);
-            return None;
+            return (pivot == 0.0).then_some(Ok(0.0));
         };
         let product = mul(prior, pivot);
         det = Some(product);
-        (!product.is_finite()).then_some(Err(WorksheetErrorCode::Num))
+        if !product.is_finite() {
+            return Some(Err(WorksheetErrorCode::Num));
+        }
+        (pivot == 0.0).then_some(Ok(0.0))
     })?;
     let det = det.unwrap_or(1.0);
     if let Some(zero) = stopped {

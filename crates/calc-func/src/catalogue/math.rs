@@ -527,13 +527,18 @@ fn sum_pairwise(
 /// holds none); an error cell is the result. A number past the double range is a number, whose
 /// term is none, so the sum is #NUM! when it pairs with a number (Excel 16.0.20625, stats r4
 /// neon-matrices, B1 = ROUND(2^1023*(2-2^-52),-308) and 1 in B2: `=SUMX2MY2(B1:B2,B5:B6)` over
-/// "x", 2 is -3, `=SUMX2MY2(B3:B4,B7:B8)` with B1's number and #DIV/0! in B3:B4 #DIV/0!).
+/// "x", 2 is -3, `=SUMX2MY2(B3:B4,B7:B8)` with B1's number and #DIV/0! in B3:B4 #DIV/0!). An
+/// array or a reference an array holds as an element is #NUM!, in either argument (sweep280 stats
+/// r11 s06 and s06b, G = GROUPBY({"a";"b"},{1;2},LAMBDA(x,x),0,0): `=SUMX2PY2({1,2;3,4},G)`,
+/// `=SUMXMY2(G,{#N/A,2;3,4})` and `=SUMX2PY2({1;2;4},OFFSET(C1,{0;1;2},0))` are #NUM!,
+/// `=SUMXMY2({1,2;3,#N/A},G)` #N/A).
 fn numbers(held: super::kit::HeldCells) -> Step<Vec<(u64, f64)>> {
     let mut found = Vec::new();
     for (at, cell) in held.cells {
         match cell.core_ref() {
             CoreRef::Number(n) => found.push((at, n)),
             CoreRef::Error(code) => return fail(code),
+            CoreRef::Array(_) | CoreRef::Reference(_) => return fail(WorksheetErrorCode::Num),
             _ => {}
         }
     }

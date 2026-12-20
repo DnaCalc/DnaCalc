@@ -5077,17 +5077,26 @@ fn ets_nonseasonal_search_window_grows_with_the_history() {
 }
 
 /// Excel 20527 checks a scalar history against the longer timeline before reading the history.
+/// An error given directly as the history is the answer before the lengths are compared (Excel
+/// 16.0.20625, sweep280 stats r11 s01 and s01b: `=FORECAST.ETS(5,#DIV/0!,{1;2;3;4;5})`,
+/// `=FORECAST.ETS.SEASONALITY(#DIV/0!,{1;2;3;4;5})` and `=FORECAST.ETS.STAT(#DIV/0!,{1;2;3;4;5},1)`
+/// are #DIV/0!, while `=FORECAST.ETS(5,C1,B1:B6)` with #DIV/0! in C1 is #N/A).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn ets_scalar_history_shape_precedes_its_value() {
     let timeline = arr(vec![vec![3.0], vec![1.0], vec![1.0], vec![4.0]]);
-    for history in [n(7.0), t("bad"), b(false), calc_func::value::CalcValue::empty(), e(Div0)] {
+    for history in [n(7.0), t("bad"), b(false), calc_func::value::CalcValue::empty()] {
         for name in ["FORECAST.ETS", "FORECAST.ETS.CONFINT"] {
             error(call(name, vec![n(10.0), history.clone(), timeline.clone()]), NA);
         }
         error(call("FORECAST.ETS.SEASONALITY", vec![history.clone(), timeline.clone()]), NA);
         error(call("FORECAST.ETS.STAT", vec![history, timeline.clone(), n(1.0)]), NA);
     }
+    for name in ["FORECAST.ETS", "FORECAST.ETS.CONFINT"] {
+        error(call(name, vec![n(10.0), e(Div0), timeline.clone()]), Div0);
+    }
+    error(call("FORECAST.ETS.SEASONALITY", vec![e(Div0), timeline.clone()]), Div0);
+    error(call("FORECAST.ETS.STAT", vec![e(Div0), timeline, n(1.0)]), Div0);
 }
 
 /// Excel 16.0.20625 (Touchstone, dc-4w7he, 22 of 22 asks): FORECAST.ETS.SEASONALITY answers #N/A
@@ -5140,13 +5149,19 @@ fn ets_coerces_scalar_options_before_unequal_vector_lengths() {
 }
 
 /// Excel 20527 serial controls: numeric options preserve an earlier worksheet error
-/// before the unequal history shape, while numeric options alone leave #N/A.
+/// before the unequal history shape, while numeric options alone leave #N/A. An error given
+/// directly as the history comes before the options' (Excel 16.0.20625, sweep280 stats r11 s01b:
+/// `=FORECAST.ETS(5,#DIV/0!,{1;2},#N/A)` is #DIV/0!).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn ets_scalar_history_with_numeric_options_keeps_error_order() {
     use calc_func::value::WorksheetErrorCode::{Name, Null};
     let timeline = col(&[1.0, 2.0, 3.0, 4.0, 5.0]);
-    for history in [n(3.0), t("bad"), b(false), calc_func::value::CalcValue::empty(), e(Div0)] {
+    for code in [Null, Value, Ref, Name, Num, NA] {
+        error(call("FORECAST.ETS.STAT", vec![e(Div0), timeline.clone(), n(1.0), e(code), e(Ref)]), Div0);
+        error(call("FORECAST.ETS", vec![n(5.0), e(Div0), col(&[1.0, 2.0]), e(code)]), Div0);
+    }
+    for history in [n(3.0), t("bad"), b(false), calc_func::value::CalcValue::empty()] {
         for code in [Null, Div0, Value, Ref, Name, Num, NA] {
             error(call("FORECAST.ETS.STAT", vec![history.clone(), timeline.clone(), n(1.0), e(code), e(Ref)]), code);
             error(call("FORECAST.ETS.SEASONALITY", vec![history.clone(), timeline.clone(), n(1.0), e(code)]), code);

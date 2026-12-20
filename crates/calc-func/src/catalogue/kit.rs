@@ -761,7 +761,11 @@ fn held_part(
 }
 
 /// The number a cell of a [`Grid`] holds for a numeric-array rule: a number as it is, an error
-/// as itself, a reference an array of references holds #NUM!, anything else `None`. A direct
+/// as itself, a reference or an array an array holds as an element #NUM!, anything else `None`
+/// (Excel 16.0.20625, sweep280 stats r11 s06 and s06b, G = GROUPBY({"a";"b"},{1;2},LAMBDA(x,x),0,0),
+/// whose values are arrays: `=COVAR(G,{1,2;3,4})`, COVARIANCE.P, COVARIANCE.S, STEYX, SLOPE
+/// and `=COVAR(G,{1,#N/A;3,4})` are #NUM!, `=COVAR(G,{#N/A,2;3,4})` #N/A; with
+/// LAMBDA(x,SUM(x)) COVAR is 0.5). A direct
 /// (non-held) value goes through number coercion. A number past the double range is a number, held
 /// or direct, handed on as the NaN it is stored as, as the aggregates read it
 /// ([`aggregate::number_of`]): the function that uses it decides.
@@ -780,8 +784,7 @@ pub(super) fn grid_number(
     match value.core_ref() {
         CoreRef::Number(n) => site.argument(index, coerce::operand(n)).map(Some),
         CoreRef::Error(code) => Err(Exit::Error(code)),
-        CoreRef::Reference(_) => Err(Exit::Error(WorksheetErrorCode::Num)),
-        CoreRef::Array(_) => Err(site.not_modelled(Some(index))),
+        CoreRef::Reference(_) | CoreRef::Array(_) => Err(Exit::Error(WorksheetErrorCode::Num)),
         _ => Ok(None),
     }
 }
@@ -848,7 +851,10 @@ pub(super) fn paired_cell_error(exit: Exit) -> Exit {
 /// #DIV/0!, as are SLOPE, INTERCEPT, RSQ, PEARSON, COVAR, COVARIANCE.P/S, STEYX, FORECAST and the
 /// paired T.TEST, while `=CORREL({1;2;4},{#NUM!;#NUM!;#NUM!})` is #NUM!;
 /// `=FORECAST(2,{1;#N/A;4},OFFSET(A1,{0;1;2},0))` is #N/A and
-/// `=FORECAST(2,OFFSET(A1,{0;1;2},0),{1;#N/A;4})` #NUM!).
+/// `=FORECAST(2,OFFSET(A1,{0;1;2},0),{1;#N/A;4})` #NUM!). An array an array holds as an element
+/// is read so too (sweep280 stats r11 s06b, G = GROUPBY({"a";"b"},{1;2},LAMBDA(x,x),0,0):
+/// `=COVAR(G,{1,2;3,4})` is #NUM! and `=COVAR({1,2;3,4},G)`, CORREL, SLOPE, STEYX and
+/// `=FORECAST(2,{1,2;3,4},G)` #DIV/0!).
 pub(super) fn pairs(
     site: &Site<'_>,
     arguments: &[CalcValue],
@@ -888,7 +894,7 @@ pub(super) fn pairs(
         let b = right.next_if(|(place, _)| *place == at).map_or(&blank, |(_, cell)| cell);
         let a = grid_number(site, first, true, a)?;
         let b = match b.core_ref() {
-            CoreRef::Reference(_) => None,
+            CoreRef::Reference(_) | CoreRef::Array(_) => None,
             _ => grid_number(site, second, true, b)?,
         };
         if let (Some(a), Some(b)) = (a, b) {

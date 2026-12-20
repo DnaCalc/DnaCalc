@@ -699,7 +699,10 @@ fn products(
             total = site.add(total, product)?;
         }
     }
-    site.number(total)
+    // Each product below the normal range is 0 ([`times`]), the sum keeps one (Excel 16.0.20625,
+    // sweep280 stats r11 s17 and s17b, G1 = 1.5*2^-1022-2^-1022: `=SUMPRODUCT(G1)` and
+    // `=SUMPRODUCT({1;1},VSTACK(1.5*2^-1022,0-2^-1022))` are 2^-1023, `=SUMPRODUCT(G1,1)` 0).
+    super::kit::out_with_subnormal(site, Ok(total))
 }
 
 fn factor(

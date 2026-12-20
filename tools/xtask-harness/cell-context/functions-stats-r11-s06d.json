@@ -1,0 +1,21 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"stats-r11-s06d":{"names":{},"sheets":[{"cells":{"A1":"=ROUND(8E+307*2,-308)","B1":"text:x"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=LOGEST({1;\"b\";3},{1;2;3},A1)","function":"LOGEST","id":"stats-r11-s06d 0000","layout":"stats-r11-s06d","layout_sha":"0c28a3085ae49357adbc79757d324cf77f2cf38ef60335173ecc1af3131c8ca9"},
+{"at":"D!AC1","formula":"=LOGEST({1;2;\"c\"},{1;2;3},A1)","function":"LOGEST","id":"stats-r11-s06d 0001","layout":"stats-r11-s06d","layout_sha":"0dcd8ff36d02b80c15068972879c8593823eed5a22e58c5153bdd6374d05eaf2"},
+{"at":"D!AC1","formula":"=LOGEST({\"a\";2;3},{1;2;3},TRUE,A1)","function":"LOGEST","id":"stats-r11-s06d 0002","layout":"stats-r11-s06d","layout_sha":"ede9669d5587aaefdd24275d8c72ba472b81b0123c339e653013bec3d1ea5a44"},
+{"at":"D!AC1","formula":"=LOGEST({1;\"b\";3},{1;2;3},TRUE,A1)","function":"LOGEST","id":"stats-r11-s06d 0003","layout":"stats-r11-s06d","layout_sha":"248d57a25046492998307f9d7ff28bbacc42a66d4a700cbf984eefdc2ac818e4"},
+{"at":"D!AC1","formula":"=LOGEST({1;2;3},{\"a\";2;3},A1)","function":"LOGEST","id":"stats-r11-s06d 0004","layout":"stats-r11-s06d","layout_sha":"2c2ca9a5bf40648e49c509f7d2bb38d323333cb187431affde997dbb7916e3be"},
+{"at":"D!AC1","formula":"=LOGEST({1;2;3},{1;\"b\";3},A1)","function":"LOGEST","id":"stats-r11-s06d 0005","layout":"stats-r11-s06d","layout_sha":"8f5c76618f12a08eea9daf03f7fc185959f4e87af61fa5c022d6947b8819ab01"},
+{"at":"D!AC1","formula":"=GROWTH({1;2;3},{\"a\";2;3},4,A1)","function":"GROWTH","id":"stats-r11-s06d 0006","layout":"stats-r11-s06d","layout_sha":"22d8a9a346313407a892b1a941f0e82aa82700d951ca92d04c305d873f88fb2a"},
+{"at":"D!AC1","formula":"=GROWTH({1;2;3},{1;2;\"c\"},4,A1)","function":"GROWTH","id":"stats-r11-s06d 0007","layout":"stats-r11-s06d","layout_sha":"d71ecce786fd833cbb36ea4678bb65061afc5037f01124b247781967f6287c29"},
+{"at":"D!AC1","formula":"=GROWTH({TRUE;2;3},{1;2;3},4,A1)","function":"GROWTH","id":"stats-r11-s06d 0008","layout":"stats-r11-s06d","layout_sha":"a4db144e63783fac5d903e59ad4c47fb886a1858a0660a5ea9064df09c1fc318"},
+{"at":"D!AC1","formula":"=GROWTH({2;TRUE;3},{1;2;3},4,A1)","function":"GROWTH","id":"stats-r11-s06d 0009","layout":"stats-r11-s06d","layout_sha":"c754f104b20bfbf16b3c94d892c9f9166ca11dc463fa22baa4051355d44584df"},
+{"at":"D!AC1","formula":"=GROWTH({1;2;\"c\"},{1;2;3},4,A1)","function":"GROWTH","id":"stats-r11-s06d 0010","layout":"stats-r11-s06d","layout_sha":"298e03594fcff1f5706baa13053938648a3d8aefe6be5a6f379834c5622af4c9"},
+{"at":"D!AC1","formula":"=LOGEST(VSTACK(1,Z9,3),{1;2;3},A1)","function":"LOGEST","id":"stats-r11-s06d 0011","layout":"stats-r11-s06d","layout_sha":"3ebe72abecf2644fb90918841679ccdeb89506a0db92a52abf6b093feb60871b"},
+{"at":"D!AC1","formula":"=LOGEST(VSTACK(Z9,2,3),{1;2;3},A1)","function":"LOGEST","id":"stats-r11-s06d 0012","layout":"stats-r11-s06d","layout_sha":"f1a3ea02aafa812b15434181d322cc5c7ba532b4db2e1d42c2bcd19c90278e2c"},
+{"at":"D!AC1","formula":"=LOGEST({1,\"b\",3},{1,2,3},A1)","function":"LOGEST","id":"stats-r11-s06d 0013","layout":"stats-r11-s06d","layout_sha":"560d2e01200ec3b063560350915a55d660e44d8400bdefa9e40f4fab18d77a2c"},
+{"at":"D!AC1","formula":"=LOGEST({\"a\",2,3},{1,2,3},A1)","function":"LOGEST","id":"stats-r11-s06d 0014","layout":"stats-r11-s06d","layout_sha":"0a01c9e26f78f204b70117be92b9bbb9413713c816e76b55b6b04a17e9ea3d78"},
+{"at":"D!AC1","formula":"=LOGEST({1,2;\"b\",4},{1,2;3,4},A1)","function":"LOGEST","id":"stats-r11-s06d 0015","layout":"stats-r11-s06d","layout_sha":"02791800289d7c325dae95aaaf7d3f6bf360299bfb846156f8b4c9f93f8335af"},
+{"at":"D!AC1","formula":"=LOGEST({1,\"b\";3,4},{1,2;3,4},A1)","function":"LOGEST","id":"stats-r11-s06d 0016","layout":"stats-r11-s06d","layout_sha":"e5585bd5cdeb85d41e42584c1bedd27affab3db79df3680c57205a43a5ddfdf2"},
+{"at":"D!AC1","formula":"=GROWTH({1;\"b\";3;4},{1;2;3;4},5,A1)","function":"GROWTH","id":"stats-r11-s06d 0017","layout":"stats-r11-s06d","layout_sha":"ba886522b9d3d53bc7366dfb05f154be700e6e88551e495b9e734ebcb6be5d66"},
+{"at":"D!AC1","formula":"=GROWTH({4;3;2;\"z\"},{1;2;3;4},5,A1)","function":"GROWTH","id":"stats-r11-s06d 0018","layout":"stats-r11-s06d","layout_sha":"33d6f13c7fcf306d15b899c43232fde454392dd787e67da955918b5be7b6c249"}
+]}

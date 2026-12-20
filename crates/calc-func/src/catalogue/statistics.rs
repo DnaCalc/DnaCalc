@@ -104,6 +104,9 @@ fn nth(
     sv: &mut EvalServices<'_>,
     largest: bool,
 ) -> Step<CalcValue> {
+    // The direct arguments are read first, in order, as QUARTILE's are (Excel 16.0.20625,
+    // sweep280 stats r11 s17: `=LARGE(#DIV/0!,#N/A)` is #DIV/0!, `=SMALL("bad",#N/A)` #VALUE!).
+    direct_first(site, a)?;
     let k = num_as_stored(site, a, 1)?;
     let mut values = order_values(site, a, 0, sv)?;
     let index = order_statistic_index(values.len(), k, largest).map_err(Exit::Error)?;
@@ -185,7 +188,10 @@ fn percentile(
     sv: &mut EvalServices<'_>,
     exclusive: bool,
 ) -> Step<CalcValue> {
-    // p is read before the values, and its domain checked after them, as LARGE's k is ([`nth`]).
+    // The direct arguments are read first (`=PERCENTILE(#DIV/0!,#N/A)` is #DIV/0!,
+    // `=PERCENTILE.EXC("bad",#N/A)` #VALUE!, sweep280 stats r11 s17); p is read before the values,
+    // and its domain checked after them, as LARGE's k is ([`nth`]).
+    direct_first(site, a)?;
     let p = num_as_stored(site, a, 1)?;
     let mut values = list(site, a, 0, sv)?;
     if p.is_nan() {
@@ -215,8 +221,13 @@ fn quartile(
     sv: &mut EvalServices<'_>,
     exclusive: bool,
 ) -> Step<CalcValue> {
-    // Selector coercion precedes sample errors, but domain validation follows
-    // them. Excel rejects negative fractions before truncating the selector.
+    // The direct arguments are read first, in order (Excel 16.0.20625, sweep280 stats r11 s17
+    // and s17b: `=QUARTILE(#DIV/0!,#N/A)`, `=QUARTILE.INC(#DIV/0!,#N/A)` and
+    // `=QUARTILE.EXC(#DIV/0!,#N/A)` are #DIV/0!, `=QUARTILE("bad",#N/A)` and
+    // `=QUARTILE.EXC("bad",#N/A)` #VALUE!, `=QUARTILE({1;2;3},#N/A)` #N/A). Selector coercion
+    // precedes sample errors, but domain validation follows them. Excel rejects negative
+    // fractions before truncating the selector.
+    direct_first(site, a)?;
     let raw_q = num_as_stored(site, a, 1)?;
     let mut values = list(site, a, 0, sv)?;
     if raw_q < 0.0 {
@@ -356,7 +367,12 @@ fn forecast(site: &Site<'_>, x: f64, pairs: &[(f64, f64)]) -> Step<CalcValue> {
     }
     let b = div(num, den);
     let a = sub(mean_y, mul(b, mean_x));
-    out_with_subnormal(site, Ok(add(a, mul(b, x))))
+    // x past the double range, or a line that overflows at x, is #NUM!.
+    let value = add(a, mul(b, x));
+    if !value.is_finite() {
+        return fail(WorksheetErrorCode::Num);
+    }
+    out_with_subnormal(site, Ok(value))
 }
 
 // 3-D positions: dc-10y, Excel 16.0.20430, 2026-10-25; catalogue oracle ThreeD sheet.
@@ -600,13 +616,19 @@ ported_shared_family! {
         out(s, k::moment_stats_family::steyx_kernel(&statistical_pairs(s, a, 1, 0, sv)?))
     }
     // FORECAST skips text given directly as the other paired statistics do (Excel 16.0.20625,
-    // lane cf-stats: FORECAST(1,"hello",2) and FORECAST(1,"",2) are #DIV/0!).
+    // lane cf-stats: FORECAST(1,"hello",2) and FORECAST(1,"",2) are #DIV/0!). x is read first,
+    // a number past the double range as the number it is, so that the pairs and the line decide
+    // before x is used (sweep280 stats r11 s06 and s06b, A1 = ROUND(8E+307*2,-308):
+    // `=FORECAST("a",{1;2},{1;2;3})` is #VALUE!, `=FORECAST(A1,#N/A,{1;2})` and
+    // `=FORECAST(A1,{1;2},{1;2;3})` #N/A, `=FORECAST(A1,{1;#DIV/0!;3},{1;2;3})` and
+    // `=FORECAST(A1,{1;2;3},{1;1;1})` #DIV/0!, `=FORECAST(A1,{1;2;3},{1;2;4})` #NUM!; FORECAST.LINEAR
+    // the same).
     44 forecast_legacy |s, a, sv| {
-        let x = num(s, a, 0)?;
+        let x = num_as_stored(s, a, 0)?;
         forecast(s, x, &statistical_pairs(s, a, 2, 1, sv)?)
     }
     45 forecast_linear |s, a, sv| {
-        let x = num(s, a, 0)?;
+        let x = num_as_stored(s, a, 0)?;
         forecast(s, x, &statistical_pairs(s, a, 2, 1, sv)?)
     }
     46 kurt |s, a, sv| {
@@ -766,6 +788,7 @@ fn regression(
         return fail(WorksheetErrorCode::Ref);
     }
     let mut read = Vec::with_capacity(a.len());
+    let mut overflowed = false;
     for (index, argument) in a.iter().enumerate() {
         read.push(match argument.core_ref() {
             _ if index == 2 && forecast && several(2) => CalcValue::error(WorksheetErrorCode::Ref),
@@ -782,12 +805,11 @@ fn regression(
             // and E3 are #NUM!; LINEST's and TREND's const or stats B1 and E3, and LOGEST's and
             // GROWTH's VSTACK(B1) and HSTACK(B1,TRUE), FALSE. The number given directly has no steady
             // answer in LOGEST and GROWTH: the same formula is #NUM! in one calculation, a fit in another).
+            // That #NUM! comes once the inputs pass the checks before a fit, below.
             CoreRef::Reference(reference) if flag(index) => {
                 let first = [CalcValue::reference(ReferenceLike::cell(reference.areas()[0].first()))];
                 let cell = grid(site, &first, 0, sv)?.cells.swap_remove(0);
-                if exponential && cell.is_excel_overflow() {
-                    return fail(WorksheetErrorCode::Num);
-                }
+                overflowed |= exponential && cell.is_excel_overflow();
                 cell
             }
             CoreRef::Reference(_) => {
@@ -800,6 +822,18 @@ fn regression(
             }
             _ => argument.clone(),
         });
+    }
+    // LOGEST and GROWTH read a const or stats cell as a number after the shapes, both logicals,
+    // the column count, known_x and known_y's first cell are checked, and before the rest of
+    // known_y, the fit and new_xs (Excel
+    // 16.0.20625, sweep280 stats r11 s06 and s06b, A1 = ROUND(8E+307*2,-308), "x" in B1:
+    // `=LOGEST({1;2},{1;2;3},A1)` and `=LOGEST({1;2},{1;2;3},,A1)` are #REF!,
+    // `=LOGEST({"a";2;3},{1;2;3},A1)`, `=LOGEST({1;2;3},{1;2;3},A1,B1)` and
+    // `=LOGEST({1;2;3},{1;2;3},B1,A1)` #VALUE!, `=GROWTH({1;2;3},{1;2;3},{1,2},A1)` and
+    // `=GROWTH({1;2;3},{1;2;3},{"a"},A1)` #NUM!).
+    if overflowed {
+        k::regression_forecast_family::checked_before_numbers(&read, if forecast { 3 } else { 2 }).map_err(Exit::Error)?;
+        return fail(WorksheetErrorCode::Num);
     }
     let result = evaluate(&read).map_err(Exit::Error)?;
     // The fit stores products and quotients itself. Keep subnormal

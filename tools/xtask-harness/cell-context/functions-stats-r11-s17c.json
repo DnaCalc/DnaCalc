@@ -1,0 +1,23 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"stats-r11-s17c":{"names":{},"sheets":[{"cells":{"G1":"=1.25*2^-1022-2^-1022","G2":"=1.75*2^-1022-2^-1022","J1":"0x4010000000000000","J2":"0x4020000000000000","J3":"0x402e000000000000"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=LARGE(#NUM!,\"x\")","function":"LARGE","id":"stats-r11-s17c 0000","layout":"stats-r11-s17c","layout_sha":"02b10114a5d7a571a04becff990d17c0b1458cab7b3c3c0aaf5a7de561a3de36"},
+{"at":"D!AC1","formula":"=LARGE(\"q\",#DIV/0!)","function":"LARGE","id":"stats-r11-s17c 0001","layout":"stats-r11-s17c","layout_sha":"ac2128db3b96e956866478e02570c5ae29a83c18db54259e1464295aa7ccbb36"},
+{"at":"D!AC1","formula":"=LARGE(J1:J3,#NULL!)","function":"LARGE","id":"stats-r11-s17c 0002","layout":"stats-r11-s17c","layout_sha":"109faf211b6c13aca81abe6ef6fe19daf8cfd21ebc8e896a23e80b20d151f31c"},
+{"at":"D!AC1","formula":"=SMALL(#REF!,0)","function":"SMALL","id":"stats-r11-s17c 0003","layout":"stats-r11-s17c","layout_sha":"88ab18a28cfd18ec7ee8e30da67d36f708a6d1c6215146d58e0c228301de9a24"},
+{"at":"D!AC1","formula":"=SMALL(TRUE,#N/A)","function":"SMALL","id":"stats-r11-s17c 0004","layout":"stats-r11-s17c","layout_sha":"0ad874463d37c5bbf9f9ce9e8758cca0eacf2e39af6f61710c0cc95b3d6157fd"},
+{"at":"D!AC1","formula":"=PERCENTILE.INC(#NUM!,#N/A)","function":"PERCENTILE.INC","id":"stats-r11-s17c 0005","layout":"stats-r11-s17c","layout_sha":"97ec0f90297723e4eca01d6fddcf8b2eb025db3e1238d464cdff4051c13b0374"},
+{"at":"D!AC1","formula":"=PERCENTILE.INC(\"z\",2)","function":"PERCENTILE.INC","id":"stats-r11-s17c 0006","layout":"stats-r11-s17c","layout_sha":"8492348a67cf1d8ec381ffb8b29c9fca7d0c43dea18b6d383a2bdf4bca7570a4"},
+{"at":"D!AC1","formula":"=PERCENTILE.EXC(#N/A,#DIV/0!)","function":"PERCENTILE.EXC","id":"stats-r11-s17c 0007","layout":"stats-r11-s17c","layout_sha":"7a5afbac38b289c30e0c953325717a6d3284aa5720f4da97d165b9f5c76e2ace"},
+{"at":"D!AC1","formula":"=PERCENTILE(J1:J3,\"x\")","function":"PERCENTILE","id":"stats-r11-s17c 0008","layout":"stats-r11-s17c","layout_sha":"07058c42da57f50c81aba482e5c75696de1f81f5f44df3cc22138f94c5c16d21"},
+{"at":"D!AC1","formula":"=QUARTILE.INC(#REF!,\"x\")","function":"QUARTILE.INC","id":"stats-r11-s17c 0009","layout":"stats-r11-s17c","layout_sha":"9aa20c6af0e0831a4b611d39fa400ac1e8645db8b84fd60a4d233c2ec723678b"},
+{"at":"D!AC1","formula":"=QUARTILE.EXC(\"y\",-1)","function":"QUARTILE.EXC","id":"stats-r11-s17c 0010","layout":"stats-r11-s17c","layout_sha":"36dc9080c199798d6c1da769b0ea0bcbc3d4ad41c5744387c4ec0fb5ef13b88e"},
+{"at":"D!AC1","formula":"=QUARTILE(J1:J3,#NUM!)","function":"QUARTILE","id":"stats-r11-s17c 0011","layout":"stats-r11-s17c","layout_sha":"785896873818e28b8656bb4ac2e75eee1c7557ae95d32eed806731b60ac348c5"},
+{"at":"D!AC1","formula":"=LARGE(7,1)","function":"LARGE","id":"stats-r11-s17c 0012","layout":"stats-r11-s17c","layout_sha":"4179361fbab30069b9af7058ec1d642e4434052a603f5b6388e2d409866e240e"},
+{"at":"D!AC1","formula":"=SMALL(\"3\",1)","function":"SMALL","id":"stats-r11-s17c 0013","layout":"stats-r11-s17c","layout_sha":"07a6db5b057348eecd8c2d80284e7cb67810625f080bba2187ddb35437a3bc9c"},
+{"at":"D!AC1","formula":"=QUARTILE(9,4)","function":"QUARTILE","id":"stats-r11-s17c 0014","layout":"stats-r11-s17c","layout_sha":"10ac72ba7392d325e4dda72644846d8d425c0e04ac52bef4e8d1fed66f40af3e"},
+{"at":"D!AC1","formula":"=SUMPRODUCT(G2)","function":"SUMPRODUCT","id":"stats-r11-s17c 0015","layout":"stats-r11-s17c","layout_sha":"8c340a1498161344fde2fd3f8ce985f41bf894d743539c9bddfdb06a07596582"},
+{"at":"D!AC1","formula":"=SUMPRODUCT(VSTACK(G2,0-G1))","function":"SUMPRODUCT","id":"stats-r11-s17c 0016","layout":"stats-r11-s17c","layout_sha":"49751fb4b07722f96c0e903b18d9d9f60818a26ef3c522b2b94c248b65699620"},
+{"at":"D!AC1","formula":"=SUMPRODUCT({1;1},VSTACK(1.75*2^-1022,0-2^-1022))","function":"SUMPRODUCT","id":"stats-r11-s17c 0017","layout":"stats-r11-s17c","layout_sha":"beae2eeec1807fdef3dced404a632c2d34d9018b28d3bd3c0bff5b3e9f213e92"},
+{"at":"D!AC1","formula":"=SUMPRODUCT(G1,G2)","function":"SUMPRODUCT","id":"stats-r11-s17c 0018","layout":"stats-r11-s17c","layout_sha":"2f27d5baac9cde82049d67cd392f42572c3ddd1b5977eb1be328d82fe8ea847b"},
+{"at":"D!AC1","formula":"=SUMPRODUCT(VSTACK(G1,G2),{1;1})","function":"SUMPRODUCT","id":"stats-r11-s17c 0019","layout":"stats-r11-s17c","layout_sha":"f11606de24e91bfa506befd8b9f0c572ac10be32522ec9a044a9fa53a72a1fb3"},
+{"at":"D!AC1","formula":"=SUMPRODUCT(VSTACK(G1,G2))","function":"SUMPRODUCT","id":"stats-r11-s17c 0020","layout":"stats-r11-s17c","layout_sha":"72fb0f6c1fa0776ca856d037dd907f20473e181b2802dae8e980e291701c420b"}
+]}

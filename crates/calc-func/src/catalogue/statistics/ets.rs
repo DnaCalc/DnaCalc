@@ -9,7 +9,7 @@
 //! measurements expose rounding and changed optimisation even on constant data.
 //! The corpus counts the remaining nonseasonal last-bit differences as mismatches.
 
-use super::super::kit::{Grid, fail, grid, num, opt, out_with_subnormal};
+use super::super::kit::{Grid, fail, given, grid, num, out_with_subnormal};
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
 // cos and sin are Excel's own x87 ones (excel_cos, excel_sin): the platform's differ in the last bit and decide near-ties (f1_stats
@@ -96,8 +96,6 @@ struct Series {
     last: f64,
     step: f64,
     check_slot_start: bool,
-    preparation_exact: bool,
-    directly_observed: bool,
     /// Months per step when Excel reads the timeline as a calendar one (see `calendar_months`).
     calendar: Option<i64>,
 }
@@ -311,30 +309,6 @@ fn calendar_horizon(last: f64, target: f64, months: i64) -> Option<f64> {
     }
     let (a, b) = (at(n), at(n + 1));
     Some(n as f64 + (target - a) / (b - a))
-}
-
-fn exact_ratio(a: f64, b: f64) -> Option<f64> {
-    let q = a / b;
-    (q.is_finite() && q.mul_add(b, -a) == 0.0).then_some(q)
-}
-
-/// Every subset sum fits the binary64 integer lattice. This is sufficient
-/// regardless of the private duplicate reduction's order or working precision.
-fn exact_total(values: &[f64]) -> Option<f64> {
-    let minimum = quantum_exponent(values);
-    if !(-900..=900).contains(&minimum) {
-        return None;
-    }
-    let quantum = 2.0_f64.powi(minimum);
-    let mut absolute = 0u128;
-    for &v in values {
-        let scaled = (v / quantum).abs();
-        if !scaled.is_finite() || scaled.fract() != 0.0 || scaled > (1u64 << 52) as f64 {
-            return None;
-        }
-        absolute += scaled as u128;
-    }
-    (absolute <= 1u128 << 52).then(|| values.iter().sum())
 }
 
 // Relative agreement establishes the run for placement. The absolute
@@ -1384,7 +1358,6 @@ fn prepare(
     }
     let mut positions = Vec::with_capacity(times.len());
     positions.push(0usize);
-    let mut uniform = true;
     // A walk from the first slot also checks the gap lengths before any
     // allocation for missing observations. Oversized gaps use the special
     // counts below and cannot be projected onto a finite grid.
@@ -1485,7 +1458,7 @@ fn prepare(
         }
     }
     let mut anchor = times[0];
-    for (i, &diff) in intervals.iter().enumerate() {
+    for i in 0..intervals.len() {
         if slotting == Slotting::Consecutive && !regular_run {
             positions.push(i + 1);
             continue;
@@ -1508,7 +1481,6 @@ fn prepare(
             }
             return Err(unfinished(site));
         }
-        uniform &= close_intervals(diff, step);
         // An interior time exactly half a step past a whole number of steps from its anchor rounds
         // down (0.5 merges into the anchor's slot, 1.5 is one step on), but up when it is the
         // second-to-last time or at least two steps from the anchor; the last time rounds up
@@ -1712,7 +1684,6 @@ fn prepare(
     }
     let mut positions = Vec::with_capacity(observed);
     let mut values = Vec::new();
-    let mut preparation_exact = true;
     let mut i = 0;
     while i < pairs.len() {
         let start = i;
@@ -1721,16 +1692,6 @@ fn prepare(
             i += 1;
         }
         let mut group: Vec<_> = pairs[start..i].iter().map(|p| p.1).collect();
-        if group.len() > 1 {
-            let exact = match aggregation as u8 {
-                1 => exact_total(&group)
-                    .and_then(|s| exact_ratio(s, group.len() as f64))
-                    .is_some(),
-                7 => exact_total(&group).is_some(),
-                _ => true,
-            };
-            preparation_exact &= exact;
-        }
         // The walk accumulates each group from the last reading back
         // to the first. Cancellation distinguishes the order for both
         // sums and means (fb1 sum19 and mean19).
@@ -1742,9 +1703,6 @@ fn prepare(
                 group.sort_by(f64::total_cmp);
                 let m = group.len() / 2;
                 if group.len() % 2 == 0 {
-                    preparation_exact &= exact_total(&group[m - 1..=m])
-                        .and_then(|s| exact_ratio(s, 2.0))
-                        .is_some();
                     (group[m - 1] + group[m]) / 2.0
                 } else {
                     group[m]
@@ -1755,7 +1713,12 @@ fn prepare(
             _ => unreachable!(),
         };
         positions.push(time);
-        values.push(value);
+        // A sum or a mean of a time's values that overflows is 0, as the fit stores one
+        // (Excel 16.0.20625, sweep280 stats r11 s01 and s01b: with SUM, 9E+307 twice at one time
+        // among 1, 2, 4, 5 forecasts as 0 there, 7.223221070288287, and at the last time
+        // 1.278823021363857; with AVERAGE or SUM, 9E+307 or -9E+307 twice at the first time before
+        // 1E+307..4E+307 forecasts 3.893557044399001e307, as 0 there does).
+        values.push(if value.is_infinite() { 0.0 } else { value });
     }
     if values.iter().any(|v| !v.is_finite()) {
         return Err(unfinished(site));
@@ -1805,20 +1768,10 @@ fn prepare(
                     let product = excel_x87_mul(change, excel_x87_sub(time, previous));
                     let delta = excel_x87_div(product, excel_x87_sub(next, previous));
                     if delta.is_finite() {
-                        preparation_exact = false;
                         *cell = excel_x87_add(values[i], delta);
                         continue;
                     }
                 }
-                let exact = exact_sum(values[i + 1], -values[i]).and_then(|difference| {
-                    let fraction = exact_ratio(j as f64, gap as f64)?;
-                    let product = difference * fraction;
-                    if difference.mul_add(fraction, -product) != 0.0 {
-                        return None;
-                    }
-                    exact_sum(values[i], product)
-                });
-                preparation_exact &= exact.is_some();
                 *cell = values[i] + (values[i + 1] - values[i]) * (j as f64 / gap as f64);
             }
         }
@@ -1834,8 +1787,6 @@ fn prepare(
         last,
         step,
         check_slot_start: slotting == Slotting::Consecutive || regular_run,
-        preparation_exact,
-        directly_observed: uniform && pairs.len() == times.len(),
     })
 }
 
@@ -2293,67 +2244,6 @@ fn anchor_run(times: &[f64], step: f64) -> Option<(usize, usize)> {
     origin
 }
 
-/// Sufficient exact-arithmetic region for the initial ordinary least-squares
-/// trend and its zero innovations. The bound follows the moment sums' n^3
-/// growth and binary64's 53 bits; it is not a cutoff fitted to answer counts.
-fn quantum_exponent(y: &[f64]) -> i32 {
-    y.iter()
-        .filter(|&&v| v != 0.0)
-        .map(|v| {
-            let raw = v.to_bits() & 0x7fff_ffff_ffff_ffff;
-            let exp = ((raw >> 52) & 0x7ff) as i32;
-            let mantissa = (raw & ((1u64 << 52) - 1)) | (1u64 << 52);
-            exp - 1023 - 52 + mantissa.trailing_zeros() as i32
-        })
-        .min()
-        .unwrap_or(0)
-}
-
-fn exact_scaled_history(y: &[f64]) -> Option<(f64, Vec<f64>)> {
-    let n = y.len();
-    let minimum = quantum_exponent(y);
-    if !(-900..=900).contains(&minimum) {
-        return None;
-    }
-    let quantum = 2.0_f64.powi(minimum);
-    let bound = (1u64 << 50) as f64 / (n as f64).powi(3);
-    let scaled: Vec<_> = y.iter().map(|v| v / quantum).collect();
-    if scaled
-        .iter()
-        .any(|v| !v.is_finite() || v.fract() != 0.0 || v.abs() > bound)
-    {
-        return None;
-    }
-    Some((quantum, scaled))
-}
-
-fn exact_trend(y: &[f64]) -> Option<f64> {
-    let (quantum, scaled) = exact_scaled_history(y)?;
-    let difference = scaled[1] - scaled[0];
-    if scaled
-        .iter()
-        .enumerate()
-        .any(|(i, &v)| v != scaled[0] + i as f64 * difference)
-    {
-        return None;
-    }
-    let trend = difference * quantum;
-    // The observed nonseasonal default is alpha .9, beta .001, gamma 2^-52.
-    // Require the actual state updates to retain zero innovations as well.
-    let mut level = y[0];
-    for &v in &y[1..] {
-        let prediction = level + trend;
-        if prediction != v {
-            return None;
-        }
-        level = 0.9 * v + (1.0 - 0.9) * prediction;
-        if level != v {
-            return None;
-        }
-    }
-    Some(trend)
-}
-
 /// TwoSum retains the addition's rounding residue. Final extrapolation is
 /// admitted only when its product and sum are exact; private rounded expression
 /// order outside this region has not been identified.
@@ -2367,42 +2257,6 @@ fn sum_and_error(a: f64, b: f64) -> Option<(f64, f64)> {
 fn exact_sum(a: f64, b: f64) -> Option<f64> {
     let (sum, residue) = sum_and_error(a, b)?;
     (residue == 0.0).then_some(sum)
-}
-
-/// Verify the five-point regression against an exact centered numerator.
-/// The division is correctly rounded; agreement proves the initial slope
-/// did not depend on the ordinary moment sums' rounding.
-fn exact_centered_five_slope(y: &[f64]) -> bool {
-    if y.len() != 5 {
-        return false;
-    }
-    let Some(outer) = exact_sum(y[4], -y[0]) else { return false };
-    let Some(inner) = exact_sum(y[3], -y[1]) else { return false };
-    let twice = 2.0 * outer;
-    if !twice.is_finite() || 2.0_f64.mul_add(outer, -twice) != 0.0 {
-        return false;
-    }
-    let Some(numerator) = exact_sum(twice, inner) else { return false };
-    regression_slope(y) == numerator / 10.0
-}
-
-/// Excel 20527's five-point detector returns zero for strictly curved data.
-/// Exact differences keep rounding from inventing or removing a turn.
-fn strictly_curved_five(y: &[f64]) -> bool {
-    if y.len() != 5 || y.iter().any(|&v| {
-        v != 0.0 && !(2.0_f64.powi(-300)..=2.0_f64.powi(300)).contains(&v.abs())
-    }) {
-        return false;
-    }
-    let mut differences = [0.0; 4];
-    for (i, pair) in y.windows(2).enumerate() {
-        let Some(difference) = exact_sum(pair[1], -pair[0]) else {
-            return false;
-        };
-        differences[i] = difference;
-    }
-    differences.windows(2).all(|pair| pair[0] < pair[1])
-        || differences.windows(2).all(|pair| pair[0] > pair[1])
 }
 
 // R39's fixed parameter family, completed with `(0.998, 0.249)` and ordered by
@@ -2462,80 +2316,8 @@ fn regression_slope(y: &[f64]) -> f64 {
         sxy = stored(sxy + stored(x * v));
     }
     let n = y.len() as f64;
-    stored(stored(n * sxy) - stored(sx * sy)) / (n * sxx - sx * sx)
-}
-
-/// Verify that the moment-based slope is the correctly rounded centered
-/// regression, without requiring every intermediate sum to be exact.
-fn verified_regression_slope(y: &[f64]) -> bool {
-    let denominator = match y.len() {
-        5 => 10.0,
-        7 => 28.0,
-        _ => return false,
-    };
-    let slope = regression_slope(y);
-    if slope == 0.0 || !slope.is_finite() {
-        return false;
-    }
-    let mut high = 0.0;
-    let mut low = 0.0;
-    for (i, &value) in y.iter().enumerate() {
-        let weight = i as f64 - (y.len() / 2) as f64;
-        let product = value * weight;
-        let product_error = value.mul_add(weight, -product);
-        let Some((sum, carry)) = sum_and_error(high, product) else { return false };
-        high = sum;
-        let Some(accumulated) = exact_sum(low, carry).and_then(|x| exact_sum(x, product_error)) else {
-            return false;
-        };
-        low = accumulated;
-    }
-    let product = slope * denominator;
-    if !product.is_finite() {
-        return false;
-    }
-    let product_error = slope.mul_add(denominator, -product);
-    let Some(delta) = exact_sum(high, -product).and_then(|x| {
-        exact_sum(low, -product_error).and_then(|y| exact_sum(x, y))
-    }) else {
-        return false;
-    };
-    // Compare the exact numerator residual with the two adjacent rounding
-    // boundaries. Ties remain refused rather than assuming a tie rule here.
-    let lower = (slope - slope.next_down()) * (denominator / 2.0);
-    let upper = (slope.next_up() - slope) * (denominator / 2.0);
-    -lower < delta && delta < upper
-}
-
-fn verified_five_point_extension(y: &[f64]) -> bool {
-    if y.len() != 5 || !verified_regression_slope(y) {
-        return false;
-    }
-    let slope = regression_slope(y);
-    let mut extended = y.to_vec();
-    for j in 5..7 {
-        extended.push(y[j % 2] + (j - j % 2) as f64 * slope);
-    }
-    verified_regression_slope(&extended)
-}
-
-/// Keep squared curvature above the binary64 rounding floor for the history's
-/// scale. Nearly linear histories need the unidentified confidence arithmetic.
-fn resolved_five_point_curvature(y: &[f64]) -> bool {
-    if y.len() != 5 {
-        return false;
-    }
-    let scale = y.iter().fold(0.0_f64, |largest, value| largest.max(value.abs()));
-    // sqrt(binary64 epsilon) is exactly 2^-26.
-    let bound = scale * 2.0_f64.powi(-26);
-    let mut steps = [0.0; 4];
-    for (i, pair) in y.windows(2).enumerate() {
-        let Some(step) = exact_sum(pair[1], -pair[0]) else { return false };
-        steps[i] = step;
-    }
-    steps.windows(2).all(|pair| {
-        exact_sum(pair[1], -pair[0]).is_some_and(|curvature| curvature.abs() > bound)
-    })
+    // The quotient is stored, below the normal range as 0 ([`Model::run_initialized`]).
+    crate::ported::real_policy::excel_underflow_to_zero(stored(stored(n * sxy) - stored(sx * sy)) / (n * sxx - sx * sx))
 }
 
 /// R40's short-history impulse response identifies the first two phases plus
@@ -2608,6 +2390,16 @@ impl Model {
         )
     }
 
+    /// Each product of a smoothing parameter and an error is stored as Excel stores a product,
+    /// one below the normal range as 0, as are the regression slope and MAE quotients and the
+    /// search's bound ([`nonseasonal_fit`]); the squared errors are summed as they are. So a history
+    /// whose first candidate's squared errors sum to less than ten times the smallest normal number
+    /// keeps that candidate (alpha 0.9, beta 0.001), and a subnormal one, whose squared errors sum
+    /// to 0 and whose slope and products are 0, forecasts its last value (Excel 16.0.20625,
+    /// sweep280 stats r11 sub1: 0.25, 0.5, 0.75, 0.5, 0.75, 0.875 times 2^-1022 scaled by
+    /// 2^52 .. 2^513 has STAT 1 0.9 and SMAPE 0.22577396823522988, by 2^516 .. 2^1000 STAT 1 0.25;
+    /// s01 and s01b: unscaled, FORECAST.ETS at 0.5, 3, 6.5, 7 and 8 is 0.875 * 2^-1022, MAE, MASE
+    /// and RMSE 0, SMAPE 14/27).
     fn run_initialized(
         y: &[f64],
         alpha: f64,
@@ -2615,9 +2407,8 @@ impl Model {
         validation: Option<usize>,
         initial: Initial,
     ) -> Self {
-        use crate::ported::excel_numeric::{
-            excel_x87_add as add, excel_x87_mul as mul, excel_x87_sub as sub,
-        };
+        use crate::ported::excel_numeric::{excel_x87_add as add, excel_x87_sub as sub};
+        use crate::ported::real_policy::excel_stored_mul as mul;
         let add = |a, b| stored(add(a, b));
         let sub = |a, b| stored(sub(a, b));
         let mut model = Self {
@@ -2729,17 +2520,19 @@ impl Model {
     fn statistics(&self, y: &[f64], period: usize) -> [f64; 4] {
         let count = search_window(y.len(), period);
         let start = y.len() - count;
-        let mae = self.errors[start..]
-            .iter()
-            .fold(0.0, |sum, &v| stored(sum + v.abs()))
-            / count as f64;
+        let mae = crate::ported::real_policy::excel_underflow_to_zero(
+            self.errors[start..].iter().fold(0.0, |sum, &v| stored(sum + v.abs())) / count as f64,
+        );
         // STAT 7 uses the same stored squares as the confidence interval,
         // over the validation tail. Touchstone Excel 16.0.20625 (dc-mw0yz)
         // separates the product, running sum and square-root stores.
         let variance = self.squared_errors(start) / count as f64;
         let rmse = crate::ported::excel_numeric::excel_sqrt_staged(variance);
+        // A sum of absolute values below the normal range is no denominator (sub1 and s01b: the
+        // subnormal history's SMAPE, 14/27, leaves out the two places where it is 0.75 * 2^-1022).
         let smape = (start..y.len()).fold(0.0, |sum, j| {
-            let denominator = stored(y[j].abs() + self.predictions[j].abs()) / 2.0;
+            let denominator =
+                crate::ported::real_policy::excel_underflow_to_zero(stored(y[j].abs() + self.predictions[j].abs())) / 2.0;
             sum + if denominator == 0.0 {
                 0.0
             } else {
@@ -2764,151 +2557,7 @@ impl Model {
     }
 }
 
-/// Seasonal affine histories in the measured exact-arithmetic region. Period
-/// two starts at five observations and permits an unfinished final cycle.
-/// Every innovation is calculated by the application's shared loop.
-/// The zero objective retains the measured starting parameters; a nonzero
-/// innovation needs the still unidentified seasonal initialisation/search.
-fn exact_seasonal(
-    site: &Site<'_>,
-    y: &[f64],
-    period: usize,
-    output: Output,
-    statistic: f64,
-    horizon: f64,
-    automatic: bool,
-) -> Step<CalcValue> {
-    if !(5..=32).contains(&y.len())
-        || !(2..=8).contains(&period)
-        || (period != 2
-            && (y.len() % period != 0 || y.len() < 2 * period
-        // Three cycles give every phase a measured initial mean. R39 also
-        // proved the shorter power-of-two histories starting at eight values.
-        || (y.len() < 3 * period && (!period.is_power_of_two() || y.len() < 8))))
-        || y.iter()
-            .any(|&v| v != 0.0 && !(2.0_f64.powi(-400)..=2.0_f64.powi(400)).contains(&v.abs()))
-    {
-        return Err(unfinished(site));
-    }
-    // R48's short/partial-cycle proofs identify detection, fitted parameters
-    // and zero variance. Fresh lattice-edge forecasts expose an unidentified
-    // publication step when a large affine component cancels near zero.
-    // Keep the entire newly extended forecast consumer refused; the previously
-    // measured complete-cycle forecast region retains its existing checks.
-    if output == Output::Forecast
-        && period == 2
-        && (y.len() < 6 || y.len() % 2 != 0 || (automatic && y.len() < 8))
-    {
-        return Err(unfinished(site));
-    }
-    let differences: Vec<_> = (0..period)
-        .map(|j| exact_sum(y[j + period], -y[j]))
-        .collect::<Option<_>>()
-        .ok_or_else(|| unfinished(site))?;
-    let trend = exact_total(&differences)
-        .and_then(|v| exact_ratio(v, (period * period) as f64))
-        .ok_or_else(|| unfinished(site))?;
-    let mut adjusted = Vec::with_capacity(period);
-    for (j, &v) in y.iter().take(period).enumerate() {
-        let product = j as f64 * trend;
-        if (j as f64).mul_add(trend, -product) != 0.0 {
-            return Err(unfinished(site));
-        }
-        adjusted.push(exact_sum(v, -product).ok_or_else(|| unfinished(site))?);
-    }
-    let level = exact_total(&adjusted)
-        .and_then(|v| exact_ratio(v, period as f64))
-        .ok_or_else(|| unfinished(site))?;
-    let mut seasons = vec![0.0; period];
-    for (target, &v) in seasons.iter_mut().zip(&adjusted) {
-        *target = exact_sum(v, -level).ok_or_else(|| unfinished(site))?;
-    }
-    if exact_total(&seasons[..period]) != Some(0.0) {
-        return Err(unfinished(site));
-    }
-    let mut lattice = y.to_vec();
-    lattice.extend_from_slice(&adjusted);
-    lattice.extend_from_slice(&seasons[..period]);
-    lattice.extend([level, trend]);
-    let minimum = quantum_exponent(&lattice);
-    if !(-900..=900).contains(&minimum) {
-        return Err(unfinished(site));
-    }
-    let quantum = 2.0_f64.powi(minimum);
-    let bound = (1u64 << 50) as f64 / (y.len() as f64).powi(3);
-    if lattice.iter().any(|v| (v / quantum).abs() > bound) {
-        return Err(unfinished(site));
-    }
-    if exact_sum(level, seasons[0]) != Some(y[0]) {
-        return Err(unfinished(site));
-    }
-    let model = Model::run_initialized(
-        y,
-        0.751,
-        0.001,
-        None,
-        Initial {
-            level,
-            trend,
-            seasons,
-            period,
-            gamma: 0.001,
-        },
-    );
-    if model.errors.iter().any(|&v| v != 0.0) {
-        return Err(unfinished(site));
-    }
-    // Fresh automatic profiles distinguish a nonzero alternating component
-    // from the affine case. Other detector shapes remain unidentified.
-    if automatic && (period != 2 || model.seasons[0] == model.seasons[1]) {
-        return Err(unfinished(site));
-    }
-    match output {
-        Output::Forecast => {
-            if horizon < 0.0 {
-                return Err(unfinished(site));
-            }
-            let product = horizon * model.trend;
-            if !product.is_finite() || horizon.mul_add(model.trend, -product) != 0.0 {
-                return Err(unfinished(site));
-            }
-            let phase = ((y.len() - 1) as u64 + horizon as u64) % period as u64;
-            let projected = exact_sum(model.level, product).ok_or_else(|| unfinished(site))?;
-            site.number(
-                exact_sum(projected, model.seasons[phase as usize])
-                    .ok_or_else(|| unfinished(site))?,
-            )
-        }
-        // The measured zero innovations imply zero forecast variance at every
-        // admitted horizon. No general seasonal variance expression is assumed.
-        Output::Confidence => site.number((model.squared_errors(0) / y.len() as f64).sqrt()),
-        Output::Statistic => {
-            let statistics = model.statistics(y, period);
-            site.number(match statistic as u8 {
-                1 => 0.751,
-                2 | 3 => 0.001,
-                4..=7 => statistics[statistic as usize - 4],
-                _ => unreachable!(),
-            })
-        }
-        Output::Seasonality => site.number(period as f64),
-    }
-}
-
-fn nonseasonal(
-    site: &Site<'_>,
-    y: &[f64],
-    output: Output,
-    statistic: f64,
-    horizon: f64,
-    confidence: f64,
-) -> Step<CalcValue> {
-    nonseasonal_fit(site, y, output, statistic, horizon, confidence, false)
-}
-
-/// The nonseasonal fit. `general` admits the histories outside the measured
-/// exact region (long, constant or extreme-scale histories): the same
-/// recurrence and search, without the claim that its rounding is Excel's.
+/// The nonseasonal fit.
 fn nonseasonal_fit(
     site: &Site<'_>,
     y: &[f64],
@@ -2916,21 +2565,11 @@ fn nonseasonal_fit(
     statistic: f64,
     horizon: f64,
     confidence: f64,
-    general: bool,
 ) -> Step<CalcValue> {
-    if !general
-        && y.iter()
-            .any(|&v| v != 0.0 && !(2.0_f64.powi(-400)..=2.0_f64.powi(400)).contains(&v.abs()))
-    {
-        return Err(unfinished(site));
-    }
     // Gamma does not require the unidentified initial states. Fresh short and
     // rounded-constant selections retain the same two epsilon seasonal states.
-    if output == Output::Statistic && statistic == 3.0 && (general || (3..=32).contains(&y.len())) {
+    if output == Output::Statistic && statistic == 3.0 {
         return site.number(f64::EPSILON);
-    }
-    if !general && !(3..=32).contains(&y.len()) {
-        return Err(unfinished(site));
     }
     if output == Output::Seasonality {
         return site.number(0.0);
@@ -2946,11 +2585,6 @@ fn nonseasonal_fit(
     } else {
         y
     };
-    // The exact-affine route has already failed here. Rounded constant
-    // initialisation changes the search parameters in retained adjacent probes.
-    if !general && y.iter().all(|&v| v == y[0]) {
-        return Err(unfinished(site));
-    }
     let start = search_history.len() - search_window(search_history.len(), 1);
     let validation = (start != 0).then_some(start);
     let mut best = f64::INFINITY;
@@ -2962,24 +2596,27 @@ fn nonseasonal_fit(
         // Excel 16.0.20625, fb1 ets10l: the same rounding selects
         // alpha across all 441 scale perturbations of nine histories,
         // including lengths 7 through 10. Dividing by length does not.
-        let limit = (best * 0.1) / 0.1;
+        // Below the normal range the stored bound is 0, and no later candidate whose squared
+        // errors are not all 0 passes it (sweep280 stats r11 sub1: the history scaled by 2^513,
+        // whose first sum of squares is about 2^-1020.4, keeps alpha 0.9; by 2^516 it finds 0.25).
+        let limit = crate::ported::real_policy::excel_underflow_to_zero(
+            crate::ported::real_policy::excel_underflow_to_zero(best * 0.1) / 0.1,
+        );
         let score = Model::run(search_history, alpha, beta, validation).squared_errors_until(0, limit);
         if score < best {
             best = score;
             chosen = (alpha, beta);
         }
     }
-    if !best.is_finite() && !general {
-        return Err(unfinished(site));
-    }
     let (alpha, mut beta) = chosen;
     let mut model = Model::run(y, alpha, beta, None);
     let squared_errors = model.squared_errors(0);
     let statistics = model.statistics(y, 1);
     model.finish(y, &mut beta);
-    // A flat fit with no innovations forecasts from the last observation.
+    // A flat fit with no innovations forecasts from the last observation: no trend and no
+    // stored squared error (a subnormal history's are 0, see Model::run_initialized).
     // These can differ when a subtraction overflowed (e.g. [MAX, -MAX]).
-    if model.trend == 0.0 && model.errors.iter().all(|&e| e == 0.0) {
+    if model.trend == 0.0 && squared_errors == 0.0 {
         model.level = *y.last().unwrap();
     }
     match output {
@@ -3001,7 +2638,7 @@ fn nonseasonal_fit(
             // cancellation_zero and the worksheet number rule.
             out_with_subnormal(site, Ok(value))
         }
-        Output::Statistic => site.number(match statistic as u8 {
+        Output::Statistic => finite(site, match statistic as u8 {
             1 => alpha,
             2 => beta,
             3 => f64::EPSILON,
@@ -3017,7 +2654,6 @@ fn nonseasonal_fit(
             2,
             horizon,
             confidence,
-            general,
         ),
         Output::Seasonality => unreachable!(),
     }
@@ -3025,12 +2661,17 @@ fn nonseasonal_fit(
 
 /// The seasonal phase of an integer horizon from the last observation; negative
 /// horizons (targets inside the history) count backwards.
+/// The season of the forecast `horizon` steps past the last of `n` points. The horizon counts
+/// as a signed 32-bit integer here and stops at 2^31 - 1: a fractional horizon just below 2^31
+/// interpolates to a forecast at 2^31 whose trend is 2^31 steps on and whose season is that of
+/// 2^31 - 1 (sweep280 stats r10, Excel 16.0.20625: hz1 period 3, hz2 periods 2, 3 and 5).
 fn season_phase(n: usize, horizon: f64, period: usize) -> usize {
-    ((n as i64 - 1) + horizon as i64).rem_euclid(period as i64) as usize
+    let steps = horizon.min(i32::MAX as f64) as i64;
+    ((n as i64 - 1) + steps).rem_euclid(period as i64) as usize
 }
 
 /// Excel's closed-form class-1 additive-error variance factor at integer
-/// horizon `h` (32-bit wrapped `2h-1`; negative wrap clamps to zero).
+/// horizon `h` (32-bit wrapped `2h-1`, so that from h = 2^30 + 1 on it is negative).
 fn horizon_variance(h: f64, alpha: f64, beta: f64, gamma: f64, period: usize) -> f64 {
     let k = ((h - 1.0) / period as f64).floor();
     let p = period as f64;
@@ -3039,13 +2680,17 @@ fn horizon_variance(h: f64, alpha: f64, beta: f64, gamma: f64, period: usize) ->
         + (h - 1.0)
             * ((h * alpha * beta + h * twice_h_minus_one * beta * beta / 6.0) + alpha * alpha);
     let seasonal_variance = gamma * k * ((2.0 * alpha + gamma) + p * beta * (k + 1.0));
-    crate::ported::excel_numeric::excel_x87_add(variance, seasonal_variance).max(0.0)
+    crate::ported::excel_numeric::excel_x87_add(variance, seasonal_variance)
 }
 
 /// Publish a FORECAST.ETS.CONFINT value at integer or fractional horizon `h`.
 /// Fractional horizons linearly interpolate the forecast error variance
 /// `mse * horizon_variance(...)` between floor(h) (zero at 0) and floor(h) + 1
-/// before taking sqrt and the PC64-stored product with `z`.
+/// before taking sqrt and the PC64-stored product with `z`. A negative variance is 0 once
+/// interpolated, not at either end (Excel 16.0.20625, sweep280 stats r11 s01b, the six-point
+/// history 10, 12, 15, 14, 18, 21: at 2^30 + 1 steps the interval is 0, at 2^30 + 0.25 steps
+/// 28525145129.96561, about the square root of half the variance at 2^30, at 2^30 + 0.5
+/// 2752820.7084275507 and at 2^30 + 0.75 0).
 #[allow(clippy::too_many_arguments)]
 fn confidence_interval(
     site: &Site<'_>,
@@ -3056,9 +2701,8 @@ fn confidence_interval(
     period: usize,
     horizon: f64,
     confidence: f64,
-    require_finite: bool,
 ) -> Step<CalcValue> {
-    let forecast_variance = if horizon.fract() == 0.0 {
+    let forecast_variance = (if horizon.fract() == 0.0 {
         mse * horizon_variance(horizon, alpha, beta, gamma, period)
     } else {
         let lower = horizon.floor();
@@ -3070,7 +2714,7 @@ fn confidence_interval(
             let low = mse * horizon_variance(lower, alpha, beta, gamma, period);
             low + (high - low) * fraction
         }
-    };
+    }).max(0.0);
     // The quantile's probability is the stored x87 complement the zero-interval check uses, not
     // (1 + c) / 2 (lane cbn1: a recorded two-point row at confidence 0.2248 was 6 ulp off;
     // CONFINT bank +1/-0, recorded differences 74 -> 72).
@@ -3087,18 +2731,16 @@ fn confidence_interval(
     };
     // Both the root and the product are stored from PC64 (dc-j9k.61 and R40).
     use crate::ported::excel_numeric::{excel_sqrt_staged, excel_x87_mul};
-    let value = excel_x87_mul(z, excel_sqrt_staged(stored(forecast_variance)));
-    if require_finite {
-        finite(site, value)
-    } else {
-        site.number(value)
-    }
+    finite(site, excel_x87_mul(z, excel_sqrt_staged(stored(forecast_variance))))
 }
 
-/// A calculated result; a non-finite one is Excel's overflow error.
+/// A calculated result: a non-finite one is Excel's overflow error, one below the normal range is
+/// kept (Excel 16.0.20625, sweep280 stats r11 s01 and s01b: over the subnormal history
+/// 0.25, 0.5, 0.75, 0.5, 0.75, 0.875 times 2^-1022 at times 1..6, FORECAST.ETS at 0.5, 3, 6.5, 7
+/// and 8 is 0.875 * 2^-1022, 0x000e000000000000).
 fn finite(site: &Site<'_>, value: f64) -> Step<CalcValue> {
     if value.is_finite() {
-        site.number(value)
+        out_with_subnormal(site, Ok(value))
     } else {
         fail(WorksheetErrorCode::Num)
     }
@@ -3125,50 +2767,54 @@ fn finite(site: &Site<'_>, value: f64) -> Step<CalcValue> {
 /// every triple Excel reported for 16,020 probe histories (eng21 probe_triples,
 /// eng21-23 initial-state probes) except the six that only its trend reset
 /// produces (a candidate with beta 0.001 in place of its own beta; see
-/// seasonal_general). The search starts at (0.751, 0.001, 0.001), the first here, and another
-/// candidate replaces it only with a smaller score, so a history every candidate fits without an
-/// error keeps it (Excel 16.0.20625, sweep280 stats r9 ets8: a repeated pattern plus a line,
-/// period 3 on 10 points and period 4 on 36, answers alpha 0.751 and gamma 0.001 in
-/// FORECAST.ETS.STAT, as exact_seasonal's measured histories do).
+/// seasonal_general). The search visits them by gamma, then beta, from the smallest, and alpha
+/// from the largest, as the nonseasonal list runs by beta and then alpha from the largest; a
+/// candidate replaces the one kept only with a smaller score. Its first, (0.751, 0.001, 0.001),
+/// is what a history every candidate fits without an error keeps (Excel 16.0.20625, sweep280
+/// stats r9 ets8), and the five-point list SHORT_TWO_PARAMETERS runs in the same order. Exact
+/// periodic histories tie whole groups of candidates on the rounding residue of their fit; the
+/// first of the group is Excel's (r10 ord1, 36 histories of 15 to 73 points and seasons 3 to 12,
+/// found it among all 48 orders by the three gains; ord2, 36 fresh histories where it chooses
+/// unlike the earlier ascending list or one read from the largest alpha: 108 of 108).
 const SEASONAL_PARAMETERS: &[(f64, f64, f64)] = &[
     (0.751, 0.001, 0.001),
-    (0.002, 0.001, 0.125),
-    (0.002, 0.001, 0.25),
-    (0.002, 0.001, 0.5),
-    (0.002, 0.001, 0.75),
-    (0.1, 0.001, 0.899),
-    (0.126, 0.001, 0.001),
-    (0.126, 0.125, 0.001),
-    (0.166667, 0.0833333, 0.0833333),
-    (0.166667, 0.0833333, 0.75),
-    (0.25, 0.001, 0.749),
-    (0.25, 0.249, 0.749),
-    (0.251, 0.001, 0.001),
-    (0.251, 0.001, 0.25),
-    (0.251, 0.25, 0.001),
-    (0.251, 0.25, 0.25),
-    (0.333333, 0.166667, 0.166667),
-    (0.333333, 0.166667, 0.5),
-    (0.5, 0.001, 0.499),
-    (0.5, 0.25, 0.001),
-    (0.5, 0.25, 0.25),
-    (0.5, 0.499, 0.499),
     (0.501, 0.001, 0.001),
+    (0.251, 0.001, 0.001),
+    (0.126, 0.001, 0.001),
+    (0.998, 0.099, 0.001),
+    (0.126, 0.125, 0.001),
+    (0.998, 0.249, 0.001),
+    (0.5, 0.25, 0.001),
+    (0.251, 0.25, 0.001),
+    (0.998, 0.499, 0.001),
     (0.501, 0.5, 0.001),
-    (0.666667, 0.166667, 0.166667),
-    (0.666667, 0.5, 0.166667),
-    (0.75, 0.001, 0.249),
-    (0.75, 0.749, 0.249),
+    (0.998, 0.749, 0.001),
     (0.751, 0.75, 0.001),
+    (0.998, 0.899, 0.001),
     (0.833333, 0.0833333, 0.0833333),
+    (0.166667, 0.0833333, 0.0833333),
     (0.833333, 0.75, 0.0833333),
     (0.9, 0.001, 0.099),
     (0.9, 0.899, 0.099),
-    (0.998, 0.099, 0.001),
-    (0.998, 0.249, 0.001),
-    (0.998, 0.499, 0.001),
-    (0.998, 0.749, 0.001),
-    (0.998, 0.899, 0.001),
+    (0.002, 0.001, 0.125),
+    (0.666667, 0.166667, 0.166667),
+    (0.333333, 0.166667, 0.166667),
+    (0.666667, 0.5, 0.166667),
+    (0.75, 0.001, 0.249),
+    (0.75, 0.749, 0.249),
+    (0.251, 0.001, 0.25),
+    (0.002, 0.001, 0.25),
+    (0.5, 0.25, 0.25),
+    (0.251, 0.25, 0.25),
+    (0.5, 0.001, 0.499),
+    (0.5, 0.499, 0.499),
+    (0.002, 0.001, 0.5),
+    (0.333333, 0.166667, 0.5),
+    (0.25, 0.001, 0.749),
+    (0.25, 0.249, 0.749),
+    (0.002, 0.001, 0.75),
+    (0.166667, 0.0833333, 0.75),
+    (0.1, 0.001, 0.899),
 ];
 
 /// Least-squares residuals of the history against its position x = 1..n, from raw moment sums
@@ -4310,26 +3956,32 @@ fn detect_period(y: &[f64]) -> usize {
             three_support_right = Some(right);
         }
         let mut full_window_peak = 0;
-        let (mut pk, mut best_t, mut valley, mut hill) = (0usize, left, false, false);
+        let (mut pk, mut best_t, mut valley) = (0usize, left, false);
+        let mut hill;
         let narrow = right < left + 4;
         if narrow {
-            if p_bin == 3 {
-                (pk, hill) = (3, true);
+            // A window shorter than the five lags of two three-lag segments
+            // is tested on the five lags centred on its crest, as a wider
+            // window is tested on its own lags (sweep280 stats r10: walks,
+            // trends and AR(1) histories of 36 to 150 points, where a
+            // declining or flat autocorrelation took lag four as a hill).
+            pk = if p_bin == 3 {
+                3
             } else if p_bin <= MAX_SHORT_PERIOD {
                 // The two extension lags are for fitting. In a short
                 // window [4, 5, 6, 7] they cannot nominate six instead
                 // of five. Five still needs a declining tail below.
-                (pk, hill) = (argmax_slice(&u, left, b.max(p_bin).min(n - 1)), true);
+                argmax_slice(&u, left, b.max(p_bin).min(n - 1))
             } else {
-                let pk_lr = argmax_slice(&u, left, right);
-                // Two three-point fits sharing a split need five lags.
-                // Only a wider fit can confirm a long peak directly.
-                // A peak at half the lag can belong to a shorter cycle,
-                // so leave that choice to the doubled window below.
-                let supported = pk_lr <= MAX_SHORT_PERIOD || interior_crests.contains(&pk_lr);
-                if supported && is_peak(pk_lr) {
-                    (pk, hill) = (pk_lr, true);
-                }
+                argmax_slice(&u, left, right)
+            };
+            // Only a wider fit can confirm a long peak directly. A peak
+            // at half the lag can belong to a shorter cycle, so leave
+            // that choice to the doubled window below.
+            let supported = pk <= MAX_SHORT_PERIOD || interior_crests.contains(&pk);
+            hill = supported && pk >= 2 && pk + 2 < n && check_hill(pk - 2, pk + 2, pk - 2, pk + 2).0;
+            if !hill {
+                pk = 0;
             }
         } else {
             let peak = argmax_slice(&u, left, right);
@@ -4387,7 +4039,10 @@ fn detect_period(y: &[f64]) -> usize {
                 if displaced_four && full_window_peak > last_lag {
                     continue;
                 }
-                if !qualifies(cand) {
+                // A crest needs the autocorrelation to rise into it: a lag
+                // at the foot of a falling stretch is no hill, also at a
+                // window's first lag (sweep280 stats r10 walk1, walk2).
+                if !qualifies(cand) || u[cand] <= u[cand - 1] {
                     continue;
                 }
                 // A longer hill normally needs more than half the runner-up
@@ -4964,7 +4619,6 @@ fn seasonal_general(
             period,
             horizon,
             confidence,
-            true,
         ),
         Output::Seasonality => unreachable!(),
     }
@@ -5003,18 +4657,7 @@ fn general(
     if period >= 2 {
         seasonal_general(site, y, period, output, statistic, horizon, confidence)
     } else {
-        nonseasonal_fit(site, y, output, statistic, horizon, confidence, true)
-    }
-}
-
-/// Keep a measured path's answer; where it is not held, calculate generally.
-fn or_general(
-    measured: Step<CalcValue>,
-    general: impl FnOnce() -> Step<CalcValue>,
-) -> Step<CalcValue> {
-    match measured {
-        Err(Exit::Fault(FunctionFault::NotHeld { .. })) => general(),
-        other => other,
+        nonseasonal_fit(site, y, output, statistic, horizon, confidence)
     }
 }
 
@@ -5025,108 +4668,50 @@ pub(super) fn evaluate(
     output: Output,
 ) -> Step<CalcValue> {
     let offset = usize::from(matches!(output, Output::Forecast | Output::Confidence));
-    // Excel 20527 coerces the target before inspecting history shape or option domains.
+    // The arguments are read in order before any cell of a range: the target as a number, then
+    // an error given directly as the values or the timeline, then each option as a number (one
+    // left out is its default, a blank cell 0), then the counts of values and times compared
+    // (#N/A), then the options' domains (#NUM!), and only then the cells. A value given directly
+    // or read from one cell counts as one value, a LAMBDA too (Excel 16.0.20625, sweep280 stats
+    // r11 s01 and s01b, #DIV/0! in C1, #N/A in C2, "text" in C3, B1:B6 = 1..6:
+    // `=FORECAST.ETS("x",#DIV/0!,B1:B6)` is #VALUE!, `=FORECAST.ETS(5,#DIV/0!,{1;2},#N/A)` and
+    // `=FORECAST.ETS(5,#DIV/0!,{1;2;3;4;5})` #DIV/0!, `=FORECAST.ETS(5,{1;2;3},{1;2},"x")` #VALUE!,
+    // `=FORECAST.ETS(5,{1;2;3},{1;2},-1)` and `=FORECAST.ETS(5,C1,B1:B6)` #N/A,
+    // `=FORECAST.ETS(5,A1:A6,C1)`, `=FORECAST.ETS(5,"abc",{1;2;3})`, `=FORECAST.ETS.STAT(C1,{1;2;3;4;5},9)`
+    // and `=FORECAST.ETS(5,A1:A6,LAMBDA(x,x))` #N/A, `=FORECAST.ETS(5,LAMBDA(x,x),{1})` #DIV/0!,
+    // `=FORECAST.ETS.STAT(C2,{1;2;3;4;5},"bad")` #VALUE!; `=FORECAST.ETS(7,A1:A6,B1:B6,,,)` and
+    // `=FORECAST.ETS.CONFINT(7,A1:A6,B1:B6,,)` take the defaults, `=FORECAST.ETS.CONFINT(7,A1:A6,B1:B6,Z9)`
+    // is 0 and `=FORECAST.ETS(7,A1:A6,B1:B6,1,1,Z9)` #NUM!).
     let target = if offset == 1 { Some(num(site, args, 0)?) } else { None };
-    // In the measured serial layout, STAT and SEASONALITY coerce scalar options
-    // before rejecting a scalar history against a longer numeric timeline. Keep
-    // this to the one-cell history and option kinds covered by controls; an
-    // unreadable option keeps its typed refusal.
-    if matches!(output, Output::Statistic | Output::Seasonality)
-        && let Some(timeline) = args.get(1).and_then(CalcValue::as_array)
-        && timeline.shape().cols == 1
-        && (2..=32).contains(&timeline.shape().rows)
-        && timeline.iter_row_major().all(|v| v.as_number().is_some_and(|n| n.is_finite() && !n.is_subnormal()))
-        && !matches!(args[0].core_ref(), CoreRef::Array(_))
-        && args[2..].iter().all(|v| match v.core_ref() {
-            CoreRef::Number(n) => n.is_finite() && !n.is_subnormal(),
-            CoreRef::Error(_) | CoreRef::Text(_) => true,
-            _ => false,
-        })
-    {
-        let history = grid(site, args, 0, sv)?;
-        if history.rows == 1 && history.cols == 1
-            && match history.cells[0].core_ref() {
-                CoreRef::Number(n) => n.is_finite() && !n.is_subnormal(),
-                CoreRef::Text(_) | CoreRef::Logical(_) | CoreRef::Empty | CoreRef::Error(_) => true,
-                _ => false,
-            }
+    for index in [offset, offset + 1] {
+        if args[index].callable_value().is_none()
+            && let CoreRef::Error(code) = args[index].core_ref()
         {
-            for index in 2..args.len() {
-                num(site, args, index)?;
-            }
-            return fail(WorksheetErrorCode::NA);
+            return fail(code);
         }
     }
-    // Excel 20527 checks this unequal-length shape before reading the scalar history,
-    // even when that scalar holds an error. Optional scalar coercion can take priority,
-    // so admit only the default-argument forms covered by independent controls.
-    let default_options = match output {
-        Output::Seasonality => args.len() == 2,
-        Output::Statistic => args.len() == 3 && args[2].as_number().is_some_and(|n| {
-            n.is_finite() && n.fract() == 0.0 && (1.0..=8.0).contains(&n)
-        }),
-        Output::Forecast | Output::Confidence => args.len() == 3
-            && args[0].as_number().is_some_and(|n| n.is_finite() && !n.is_subnormal()),
-    };
-    let scalar_history = match args.get(offset).map(CalcValue::core_ref) {
-        Some(CoreRef::Number(n)) => n.is_finite() && !n.is_subnormal(),
-        Some(CoreRef::Text(_) | CoreRef::Logical(_) | CoreRef::Empty | CoreRef::Error(_)) => true,
-        _ => false,
-    };
-    if default_options && scalar_history
-        && let Some(timeline) = args.get(offset + 1).and_then(CalcValue::as_array)
-    {
-        let shape = timeline.shape();
-        if shape.cols == 1 && (2..=16).contains(&shape.rows)
-            && timeline.iter_row_major().all(|v| v.as_number().is_some_and(|n| n.is_finite() && !n.is_subnormal()))
-        {
-            return fail(WorksheetErrorCode::NA);
-        }
-    }
-    enum Observations {
-        // The values, also as COUNTA reads them (it counts text and logicals), and the times.
-        Vectors(Vec<Point>, Vec<Point>, Vec<Point>),
-        MatrixPair(Grid, Grid),
-    }
-    let history = grid(site, args, offset, sv)?;
-    let observations = if history.rows > 1 && history.cols > 1 || is_matrix(&args[offset + 1]) {
-        Observations::MatrixPair(history, grid(site, args, offset + 1, sv)?)
-    } else {
-        let y = vector(&history, false)?;
-        let counted = vector(&history, true)?;
-        let t = vector(&grid(site, args, offset + 1, sv)?, false)?;
-        Observations::Vectors(y, counted, t)
-    };
-    let statistic = if output == Output::Statistic {
-        num(site, args, 2)?
-    } else {
-        8.0
-    };
-    let confidence = if output == Output::Confidence {
-        opt(site, args, 3, 0.95)?
-    } else {
-        0.0
-    };
+    let option = |index: usize, default: f64| if given(args, index) { num(site, args, index) } else { Ok(default) };
+    let statistic = if output == Output::Statistic { num(site, args, 2)? } else { 8.0 };
+    let confidence = if output == Output::Confidence { option(3, 0.95)? } else { 0.0 };
     let option_start = match output {
         Output::Forecast | Output::Statistic => 3,
         Output::Confidence => 4,
         Output::Seasonality => 2,
     };
-    let season = if output == Output::Seasonality {
-        1.0
-    } else {
-        opt(site, args, option_start, 1.0)?
-    };
+    let season = if output == Output::Seasonality { 1.0 } else { option(option_start, 1.0)? };
     let completion_at = option_start + usize::from(output != Output::Seasonality);
-    let completion = opt(site, args, completion_at, 1.0)?;
-    let aggregation = opt(site, args, completion_at + 1, 1.0)?;
-    // Excel coerces scalar options before comparing vector lengths. Numeric
-    // option domains are checked after the length comparison (dc-j9k.415).
-    let (history_count, timeline_count) = match &observations {
-        Observations::Vectors(y, _, t) => (y.len(), t.len()),
-        Observations::MatrixPair(y, t) => (y.cells.len(), t.cells.len()),
+    let completion = option(completion_at, 1.0)?;
+    let aggregation = option(completion_at + 1, 1.0)?;
+    let observed = |index: usize, sv: &mut EvalServices<'_>| -> Step<Grid> {
+        if args[index].callable_value().is_some() {
+            // A LAMBDA is one value that is no number.
+            return Ok(Grid { rows: 1, cols: 1, cells: vec![CalcValue::logical(false)], held: false });
+        }
+        grid(site, args, index, sv)
     };
-    if history_count != timeline_count {
+    let history = observed(offset, sv)?;
+    let timeline = observed(offset + 1, sv)?;
+    if history.cells.len() != timeline.cells.len() {
         // Excel 16.0.20625 (Touchstone, dc-4w7he): unequal lengths are #N/A for every output, a
         // longer history included.
         return fail(WorksheetErrorCode::NA);
@@ -5141,6 +4726,19 @@ pub(super) fn evaluate(
     {
         return fail(WorksheetErrorCode::Num);
     }
+    enum Observations {
+        // The values, also as COUNTA reads them (it counts text and logicals), and the times.
+        Vectors(Vec<Point>, Vec<Point>, Vec<Point>),
+        MatrixPair(Grid, Grid),
+    }
+    let observations = if history.rows > 1 && history.cols > 1 || is_matrix(&args[offset + 1]) {
+        Observations::MatrixPair(history, timeline)
+    } else {
+        let y = vector(&history, false)?;
+        let counted = vector(&history, true)?;
+        let t = vector(&timeline, false)?;
+        Observations::Vectors(y, counted, t)
+    };
     let (y, t) = match observations {
         // COUNTA counts the text and logicals of the values as it does in a matrix (Excel
         // 16.0.20625, sweep280 stats r9 ets6: `=FORECAST.ETS(9,{1;"a";3;4;5;6;7;8},
@@ -5203,7 +4801,7 @@ pub(super) fn evaluate(
         };
         let first = fitted(first_horizon)?;
         if calendar.is_none() && along > -0.001 {
-            return site.number(cancellation_zero(&series, first));
+            return finite(site, cancellation_zero(&series, first));
         }
         let second = fitted(first_horizon + 1.0)?;
         let increment = crate::ported::excel_numeric::excel_x87_mul(second - first, along);
@@ -5274,21 +4872,16 @@ pub(super) fn evaluate(
         // a finite 8.9e306 steps before it, target 10 is #NUM!; re-asked fuzz seed 20261217 +1,091
         // FORECAST.ETS rows, none lost).
         let h = if infinite_forecast && calendar.is_none() { 0.0 } else { h };
-        let exact_division = calendar.is_none() && exact_distance.is_some()
-            && h * series.step == distance
-            && (h.fract() == 0.0 || h.mul_add(series.step, -distance) == 0.0);
-        if !exact_division && !matches!(output, Output::Forecast | Output::Confidence) {
-            return Err(unfinished(site));
-        }
         if h == f64::INFINITY {
             return fail(WorksheetErrorCode::Num);
         }
-        if h.fract() != 0.0 && (!matches!(output, Output::Forecast | Output::Confidence) || h >= i32::MAX as f64) {
-            return Err(unfinished(site));
-        }
-        // Both target functions share this signed-32-bit future-index limit,
-        // including the confidence-zero case (three translated/scaled timelines).
-        if h > i32::MAX as f64 {
+        // A future index is a signed 32-bit number, including the confidence-zero case (three
+        // translated/scaled timelines). A fractional horizon interpolates between its two whole
+        // horizons: the forecast reaches the one at 2^31 itself, the interval's variance does
+        // not (sweep280 stats r10 hz1, Excel 16.0.20625: horizons 2147483647.25, .5 and .75 give a
+        // forecast and #NUM! for the interval; 2147483648 #NUM! for both).
+        let next = if output == Output::Confidence { h.ceil() } else { h.floor() };
+        if next > i32::MAX as f64 {
             return fail(WorksheetErrorCode::Num);
         }
         h
@@ -5361,7 +4954,7 @@ pub(super) fn evaluate(
         use crate::ported::excel_numeric::{excel_x87_add, excel_x87_mul, excel_x87_sub};
         let difference = excel_x87_sub(upper, lower);
         let increment = excel_x87_mul(difference, fraction);
-        return site.number(cancellation_zero(&series, excel_x87_add(lower, increment)));
+        return finite(site, cancellation_zero(&series, excel_x87_add(lower, increment)));
     }
     evaluate_fitted(site, &series, output, statistic, confidence, season, horizon)
 }
@@ -5378,7 +4971,7 @@ fn evaluate_fitted(
     let value = evaluate_fitted_raw(site, series, output, statistic, confidence, season, horizon)?;
     if output == Output::Forecast {
         if let CoreRef::Number(v) = value.core_ref() {
-            return site.number(cancellation_zero(series, v));
+            return finite(site, cancellation_zero(series, v));
         }
     }
     Ok(value)
@@ -5404,124 +4997,5 @@ fn evaluate_fitted_raw(
     season: f64,
     horizon: f64,
 ) -> Step<CalcValue> {
-    or_general(
-        evaluate_measured(site, series, output, statistic, confidence, season, horizon),
-        || general(site, &series.values, season, output, statistic, horizon, confidence),
-    )
-}
-
-fn evaluate_measured(
-    site: &Site<'_>,
-    series: &Series,
-    output: Output,
-    statistic: f64,
-    confidence: f64,
-    season: f64,
-    horizon: f64,
-) -> Step<CalcValue> {
-    if !series.preparation_exact {
-        return Err(unfinished(site));
-    }
-    // R46's adjacent/exponent controls identify the detector's minimum
-    // history: lag two first becomes available at five prepared observations.
-    // This does not identify the detector or fitted model for longer histories.
-    if output == Output::Seasonality && series.values.len() <= 4 {
-        return site.number(0.0);
-    }
-    // Fresh controls cover strict curvature with direct observations, shuffled
-    // timelines, translations and scale changes. Other detector shapes and
-    // the seasonal fitted model remain on their existing paths.
-    if output == Output::Seasonality
-        && series.directly_observed
-        && strictly_curved_five(&series.values)
-    {
-        return site.number(0.0);
-    }
-    // R47 paired questions identify the nonseasonal fit before five prepared
-    // observations, including explicit period two at length four. Admit its
-    // proved zero-innovation region. Rounded short initialization and nonzero
-    // confidence/statistic differences still keep the other short fits open.
-    // Measured (dc-6332.5): every prepared history of four or fewer points is
-    // fitted nonseasonally, whether the period is automatic, explicit two or zero.
-    let short_history = series.values.len() <= 4;
-    let explicit = (season > 1.0 && !short_history)
-        .then(|| explicit_period_is_seasonal(series.values.len(), season));
-    let nonseasonal_mode = season == 0.0 || short_history || explicit == Some(false);
-    // The five-point curvature detector above identifies no seasonality for
-    // these directly observed histories. The existing nonseasonal forecast
-    // agrees with independent Excel controls for exact-scaled histories and
-    // when an exact centered numerator verifies the initial slope. Other
-    // histories and confidence intervals retain their existing refusals.
-    if season == 1.0 && series.directly_observed && horizon >= 1.0
-        && strictly_curved_five(&series.values)
-        && (exact_scaled_history(&series.values).is_some()
-            || exact_centered_five_slope(&series.values))
-        && output == Output::Forecast
-    {
-        return nonseasonal(site, &series.values, output, statistic, horizon, confidence);
-    }
-    // Default-confidence controls cover these five-point fits when both the
-    // original and extended initial slopes are verified. Keep horizons below
-    // the signed-32-bit variance wrap boundary covered by this route.
-    if season == 1.0 && series.directly_observed && horizon >= 1.0
-        && horizon < 2.0_f64.powi(30) && horizon.fract() == 0.0
-        && confidence == 0.95 && output == Output::Confidence
-        && strictly_curved_five(&series.values)
-        && resolved_five_point_curvature(&series.values)
-        && verified_five_point_extension(&series.values)
-    {
-        return nonseasonal(site, &series.values, output, statistic, horizon, confidence);
-    }
-    if season == 1.0 && !nonseasonal_mode {
-        match exact_seasonal(site, &series.values, 2, output, statistic, horizon, true) {
-            Ok(value) => return Ok(value),
-            Err(Exit::Fault(FunctionFault::NotHeld { .. })) => {}
-            Err(why) => return Err(why),
-        }
-    }
-    if season > 1.0 && !nonseasonal_mode {
-        return exact_seasonal(
-            site,
-            &series.values,
-            season as usize,
-            output,
-            statistic,
-            horizon,
-            false,
-        );
-    }
-    let trend = match exact_trend(&series.values) {
-        Some(trend) => trend,
-        None => {
-            if nonseasonal_mode {
-                return nonseasonal(site, &series.values, output, statistic, horizon, confidence);
-            }
-            return Err(unfinished(site));
-        }
-    };
-    if output == Output::Seasonality {
-        return site.number(0.0);
-    }
-    match output {
-        Output::Forecast => {
-            let product = horizon * trend;
-            // The trend's quantum is at least 2^-900 and h is an integer, so
-            // a nonzero multiplication residue cannot underflow here.
-            if !product.is_finite() || horizon.mul_add(trend, -product) != 0.0 {
-                return Err(unfinished(site));
-            }
-            site.number(
-                exact_sum(*series.values.last().unwrap(), product)
-                    .ok_or_else(|| unfinished(site))?,
-            )
-        }
-        Output::Confidence => site.number(0.0),
-        Output::Statistic => site.number(match statistic as u8 {
-            1 => 0.9,
-            2 => 0.001,
-            3 => f64::EPSILON,
-            _ => 0.0,
-        }),
-        Output::Seasonality => unreachable!(),
-    }
+    general(site, &series.values, season, output, statistic, horizon, confidence)
 }
