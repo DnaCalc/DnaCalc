@@ -1,0 +1,10 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"stats-r11-s06e":{"names":{},"sheets":[{"cells":{"B1":"text:x"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=LINEST(VSTACK(\"a\",SEQUENCE(65)),SEQUENCE(66,65))","function":"LINEST","id":"stats-r11-s06e 0000","layout":"stats-r11-s06e","layout_sha":"8fcc690ef0395ff9fa1b94998cff11f3121b5c940220ff02eef0d0f5cfefa96c"},
+{"at":"D!AC1","formula":"=LINEST(VSTACK(SEQUENCE(65),\"a\"),SEQUENCE(66,65))","function":"LINEST","id":"stats-r11-s06e 0001","layout":"stats-r11-s06e","layout_sha":"58f9f84e82a348cde35ea44830e1984a3b5f436d871ae807632e2f6218000a55"},
+{"at":"D!AC1","formula":"=LINEST(VSTACK(1,\"a\",SEQUENCE(64)),SEQUENCE(66,65))","function":"LINEST","id":"stats-r11-s06e 0002","layout":"stats-r11-s06e","layout_sha":"e9888bdf6badd0c621575287363e058abe94769f80d5653c5f0ab669cf33bb89"},
+{"at":"D!AC1","formula":"=TREND(VSTACK(\"a\",SEQUENCE(65)),SEQUENCE(66,65))","function":"TREND","id":"stats-r11-s06e 0003","layout":"stats-r11-s06e","layout_sha":"5abc93a257fd38292a98034768b2657cbc88e8b36e5ff53e952c0fb345c52212"},
+{"at":"D!AC1","formula":"=LOGEST(VSTACK(\"a\",SEQUENCE(65)),SEQUENCE(66,65))","function":"LOGEST","id":"stats-r11-s06e 0004","layout":"stats-r11-s06e","layout_sha":"2131f16927079d55f8b89d8e70bb27cda8ceb5f5590243632b229e5bc53ea0e9"},
+{"at":"D!AC1","formula":"=LINEST(VSTACK(TRUE,SEQUENCE(65)),SEQUENCE(66,65))","function":"LINEST","id":"stats-r11-s06e 0005","layout":"stats-r11-s06e","layout_sha":"bc014e510d5db58ecc07b36f16b0ed98e48c5218aeb6a763c9b96638c8ad0696"},
+{"at":"D!AC1","formula":"=LINEST(SEQUENCE(66),IF(SEQUENCE(66,65)=2,\"x\",SEQUENCE(66,65)))","function":"LINEST","id":"stats-r11-s06e 0006","layout":"stats-r11-s06e","layout_sha":"986d3c4830441921224738f679101a033226f0161ca18ca460ea4ad729d651c9"},
+{"at":"D!AC1","formula":"=LINEST(VSTACK(\"a\",SEQUENCE(65)),SEQUENCE(66,64))","function":"LINEST","id":"stats-r11-s06e 0007","layout":"stats-r11-s06e","layout_sha":"379648bff3bf62f473feb6b98decf48dddac5f683dfcfcc39921b2dd4650874e"}
+]}
