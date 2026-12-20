@@ -22,8 +22,9 @@
 //!   Its decimal publication is direct, unlike worksheet ROUND's radix16 scaling.
 //! - **Overflow.** A number / rate beyond binary64 gives 0; a target amount beyond binary64 gives
 //!   #NUM! at full precision and 0 otherwise.
-//! - **Text.** Number text is read with the host's number settings; only the en-ZA host's
-//!   reading is measured, so under another host profile it is refused ([`host_number`]).
+//! - **Text.** Number text is read with the host's number settings (decimal and group
+//!   separators, currency symbol and its side), as the add-in reads with the operating system's;
+//!   only the en-ZA host's reading is measured ([`read_number`]).
 //! - **Arguments.** Every argument is read once as the add-in reads a single value, so nothing
 //!   lifts: an array, a multi-cell range and any worksheet error are #VALUE!, as is a call with
 //!   fewer than three or more than five arguments. See [`amount`], [`flag`] and [`places`].
@@ -33,8 +34,8 @@ use super::rounding::nearest_digits_exact as nearest_digits;
 
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
+use crate::locale::{CurrencyPlacement, CurrencySpacing, FormatProfile, LocaleId, format_profile};
 use crate::value::{CalcValue, CoreRef, WorksheetErrorCode};
-use crate::value_text::measured_host_reader;
 
 pub(super) use calc_catalogue::euro_tools::SURFACE;
 use calc_catalogue::euro_tools::{CODE, ENTRIES as DECLARATIONS, EUROCONVERT};
@@ -114,22 +115,37 @@ fn unit(value: &CalcValue) -> Step<usize> {
         .map_or_else(value_error, Ok)
 }
 
-/// Text read as the add-in reads a number: with the operating system's number settings, so the
-/// grammar below is the en-ZA host's, the only one measured; under any other host profile the
-/// reading is refused as not modelled. `None` when the text is not a number, which is #VALUE!.
-fn host_number(site: &Site<'_>, text: &str, argument: usize) -> Step<Option<f64>> {
-    match site.environment().and_then(|environment| environment.profile.as_ref()) {
-        Some(profile) if !measured_host_reader(profile) => Err(site.not_modelled(Some(argument))),
-        _ => Ok(read_number(text)),
+/// The operating system's number settings the add-in reads text with: the host profile's, or,
+/// when the call names none, those of the measured host (decimal `.`, group space, currency `R`
+/// before the amount), with any separators the host supplies.
+fn host_settings(site: &Site<'_>) -> FormatProfile {
+    if let Some(profile) = site
+        .environment()
+        .and_then(|environment| environment.profile.as_ref())
+    {
+        return *profile;
     }
+    let measured = format_profile(LocaleId::CurrentExcelHost);
+    site.number_separators()
+        .and_then(|(decimal, group)| measured.with_separators(decimal, group))
+        .unwrap_or(measured)
 }
 
-/// The en-ZA host's reading of number text, measured on that machine: spaces round the text and
-/// inside parentheses go, a space may group digits (`"1 000"`), a sign may lead or trail (`"1-"` is -1), parentheses negate (`"(5)"`), the currency
-/// `R` may lead, an exponent is E or D with a sign or none, and `&H` and `&O` are unsigned
-/// (`"&HFFFF"` is 65535). Commas, `$`, `%`, dates, `"1e"`, `"1 e 3"`, `"--1"`, `"(-5)"` and
-/// `"-(5)"` are not read.
-fn read_number(text: &str) -> Option<f64> {
+/// Text read as the add-in reads a number, with the host's number settings ([`read_number`]).
+/// `None` when the text is not a number, which is #VALUE!.
+fn host_number(site: &Site<'_>, text: &str) -> Option<f64> {
+    read_number(text, &host_settings(site))
+}
+
+/// Number text read with `host`'s decimal separator, digit grouping separator and currency
+/// symbol; measured on the en-ZA host (decimal `.`, group space, currency `R` before):
+/// spaces round the text and inside parentheses go, the group separator may stand between two
+/// digits (`"1 000"`), a sign may lead or trail (`"1-"` is -1), parentheses negate (`"(5)"`), the
+/// currency symbol may stand on its side of the amount (`"R5"`; after it, as `"5 €"`, where the
+/// locale writes it there, with the locale's space between allowed), an exponent is E or D with a
+/// sign or none, and `&H` and `&O` are unsigned (`"&HFFFF"` is 65535). Another separator, `$`, `%`,
+/// dates, `"1e"`, `"1 e 3"`, `"--1"`, `"(-5)"` and `"-(5)"` are not read.
+fn read_number(text: &str, host: &FormatProfile) -> Option<f64> {
     let text = text.trim_matches(' ');
     if let Some(body) = text.strip_prefix('&') {
         let (radix, digits) = match body.chars().next()? {
@@ -145,7 +161,21 @@ fn read_number(text: &str) -> Option<f64> {
         Some(inner) => (true, inner.trim_matches(' ')),
         None => (false, text),
     };
-    let body = body.strip_prefix('R').unwrap_or(body);
+    let spacing: &[char] = match host.currency_spacing {
+        CurrencySpacing::None => &[],
+        CurrencySpacing::Space => &[' '],
+        CurrencySpacing::NarrowNoBreakSpace => &['\u{202f}'],
+    };
+    let currency = host.currency_symbol;
+    let body = match host.currency_placement {
+        _ if currency.is_empty() => body,
+        CurrencyPlacement::Before => body
+            .strip_prefix(currency)
+            .map_or(body, |rest| rest.trim_start_matches(spacing)),
+        CurrencyPlacement::After => body
+            .strip_suffix(currency)
+            .map_or(body, |rest| rest.trim_end_matches(spacing)),
+    };
     let (lead, body) = match body.as_bytes().first()? {
         b'+' => (Some(1.0), &body[1..]),
         b'-' => (Some(-1.0), &body[1..]),
@@ -164,26 +194,29 @@ fn read_number(text: &str) -> Option<f64> {
         Some(at) => (&body[..at], Some(&body[at + 1..])),
         None => (body, None),
     };
-    let grouped = |at: usize, byte: u8| {
-        byte == b' '
-            && at > 0
-            && mantissa.as_bytes()[at - 1].is_ascii_digit()
-            && mantissa
-                .as_bytes()
-                .get(at + 1)
-                .is_some_and(u8::is_ascii_digit)
-    };
-    if !mantissa
-        .bytes()
-        .enumerate()
-        .all(|(at, byte)| byte.is_ascii_digit() || byte == b'.' || grouped(at, byte))
-    {
-        return None;
+    let (point, group) = (host.decimal_separator, host.thousands_separator);
+    let mut decimal = String::with_capacity(mantissa.len());
+    let mut points = 0;
+    let mut rest = mantissa;
+    while let Some(first) = rest.chars().next() {
+        if first.is_ascii_digit() {
+            decimal.push(first);
+            rest = &rest[1..];
+        } else if !point.is_empty() && rest.starts_with(point) {
+            points += 1;
+            decimal.push('.');
+            rest = &rest[point.len()..];
+        } else if !group.is_empty()
+            && rest.starts_with(group)
+            && decimal.ends_with(|c: char| c.is_ascii_digit())
+            && rest[group.len()..].starts_with(|c: char| c.is_ascii_digit())
+        {
+            rest = &rest[group.len()..];
+        } else {
+            return None;
+        }
     }
-    let mut decimal: String = mantissa.chars().filter(|c| *c != ' ').collect();
-    if decimal.bytes().filter(|byte| *byte == b'.').count() > 1
-        || !decimal.bytes().any(|byte| byte.is_ascii_digit())
-    {
+    if points > 1 || !decimal.bytes().any(|byte| byte.is_ascii_digit()) {
         return None;
     }
     if let Some(exponent) = exponent {
@@ -205,7 +238,7 @@ fn amount(site: &Site<'_>, value: &CalcValue) -> Step<f64> {
         CoreRef::Number(number) => Ok(number),
         CoreRef::Logical(logical) => Ok(if logical { -1.0 } else { 0.0 }),
         CoreRef::Empty | CoreRef::Missing => Ok(0.0),
-        CoreRef::Text(text) => match host_number(site, &text.to_string_lossy(), 0)? {
+        CoreRef::Text(text) => match host_number(site, &text.to_string_lossy()) {
             Some(number) if number.is_finite() => Ok(number),
             Some(_) => Err(Exit::Error(WorksheetErrorCode::Num)),
             None => value_error(),
@@ -228,7 +261,7 @@ fn flag(site: &Site<'_>, value: &CalcValue) -> Step<bool> {
             } else if text.eq_ignore_ascii_case("FALSE") {
                 Ok(false)
             } else {
-                match host_number(site, &text, 3)? {
+                match host_number(site, &text) {
                     Some(number) => Ok(number != 0.0),
                     None => value_error(),
                 }
@@ -244,7 +277,7 @@ fn places(site: &Site<'_>, value: &CalcValue) -> Step<Option<i32>> {
     let number = match value.core_ref() {
         CoreRef::Missing => return Ok(None),
         CoreRef::Number(number) => number,
-        CoreRef::Text(text) => match host_number(site, &text.to_string_lossy(), 4)? {
+        CoreRef::Text(text) => match host_number(site, &text.to_string_lossy()) {
             Some(number) => number,
             None => return value_error(),
         },
@@ -317,4 +350,52 @@ fn euroconvert(
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(EUROCONVERT, services);
     Site::finish(convert(&site, arguments, services))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The measured host's readings (Excel 16.0.20527 with EUROTOOL.XLAM, en-ZA host with decimal
+    // `.`, group space and currency `R`; calc-host's euroconvert literals).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn reads_number_text_with_the_measured_host_settings() {
+        let host = format_profile(LocaleId::CurrentExcelHost);
+        let read = |text: &str| read_number(text, &host);
+        assert_eq!(read(" 1 000.5 "), Some(1000.5));
+        assert_eq!(read("1-"), Some(-1.0));
+        assert_eq!(read("(5)"), Some(-5.0));
+        assert_eq!(read("R5"), Some(5.0));
+        assert_eq!(read("2D3"), Some(2000.0));
+        assert_eq!(read("&HFFFF"), Some(65535.0));
+        for unread in [
+            "1,5", "$5", "5%", "1e", "1 e 3", "--1", "(-5)", "-(5)", "1.2.3",
+        ] {
+            assert_eq!(read(unread), None, "{unread}");
+        }
+    }
+
+    // Best effort for an unmeasured locale: the same grammar over its own settings.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn reads_number_text_with_another_locale_settings() {
+        let host = format_profile(LocaleId::DeDe);
+        let read = |text: &str| read_number(text, &host);
+        assert_eq!(
+            read(&format!(
+                "1{}000{}5",
+                host.thousands_separator, host.decimal_separator
+            )),
+            Some(1000.5)
+        );
+        assert_eq!(
+            read(&format!(
+                "2{}5 {}",
+                host.decimal_separator, host.currency_symbol
+            )),
+            Some(2.5)
+        );
+        assert_eq!(read(&format!("{}5", host.currency_symbol)), None);
+    }
 }

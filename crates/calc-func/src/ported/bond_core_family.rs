@@ -124,8 +124,8 @@ fn dser_from_zero(v: f64) -> Result<i64, BondCoreEvalError> {
     }
     dser(v)
 }
-/// A positive amount. An infinity is the number past the largest double that PRICEMAT and YIELDMAT
-/// hand on ([`crate::ported::real_policy::beyond_every_number`]); every stored step it meets reads 0.
+/// A positive amount. An infinity is the number past the largest double that PRICEMAT, YIELDMAT and
+/// ACCRINTM hand on ([`crate::ported::real_policy::beyond_every_number`]); every stored step it meets reads 0.
 fn pos(v: f64) -> Result<f64, BondCoreEvalError> {
     if v.is_nan() {
         Err(derr(WorksheetErrorCode::Value))
@@ -2843,6 +2843,16 @@ mod tests {
         // The rate past every double is handed on as an infinity; its interest overflows to 0
         // (Excel 16.0.20625, cfr2 S09: ACCRINTM(45658,46023,ROUND(8E+307*2,-308),1000,0) is 0).
         assert_eq!(accrintm_kernel(45658.0, 46023.0, f64::INFINITY, Some(1000.0), Some(0.0)), Ok(0.0));
+        // par hands it on in the same way; either amount's negative is #NUM!.
+        assert_eq!(accrintm_kernel(45658.0, 46023.0, 0.05, Some(f64::INFINITY), Some(0.0)), Ok(0.0));
+        assert_eq!(
+            accrintm_kernel(45658.0, 46023.0, 0.05, Some(f64::NEG_INFINITY), Some(0.0)),
+            Err(derr(WorksheetErrorCode::Num))
+        );
+        assert_eq!(
+            accrintm_kernel(45658.0, 46023.0, f64::NEG_INFINITY, Some(1000.0), Some(0.0)),
+            Err(derr(WorksheetErrorCode::Num))
+        );
         // Just below the overflow the interest is still computed.
         assert!(accrintm_kernel(2.0, 10000.0, 1e300, Some(1.0), None).unwrap() > 1e301);
     }
