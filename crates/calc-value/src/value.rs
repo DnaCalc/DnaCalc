@@ -176,6 +176,12 @@ impl ArrayShape {
 /// array its call over the whole array makes, which spills and which an operator takes, and what
 /// its call over the one value makes, which a function reading the result sees
 /// ([`CalcArray::given_as_one_value_seen_as`]).
+///
+/// IFERROR and IFNA over such an array work out both too, and what they give is read differently
+/// ([`CalcArray::worked_out_as_one_value`]): a function that aggregates its values (SUM, COUNT,
+/// MEDIAN, CONCAT, MATCH) reads the whole, one that takes an array at the root (ROWS, VSTACK,
+/// TAKE, SUMPRODUCT, XMATCH) the one value, and IF, CHOOSE and a LET name hand on the whole
+/// (Excel 16.0.20625, sweep280 whole r11 ie6, ie7).
 #[derive(Clone, Debug)]
 pub struct CalcArray {
     shape: ArrayShape,
@@ -192,6 +198,7 @@ enum ArrayExposure {
     Computed,
     SpillWhenIndexed,
     OneValue,
+    OneValueWorkedOut,
 }
 
 impl PartialEq for CalcArray {
@@ -296,7 +303,22 @@ impl CalcArray {
 
     /// Whether this array is given on as one value (see the type's documentation).
     pub const fn is_one_value(&self) -> bool {
-        matches!(self.exposure, ArrayExposure::OneValue)
+        matches!(self.exposure, ArrayExposure::OneValue | ArrayExposure::OneValueWorkedOut)
+    }
+
+    /// This array given on as one value, marked as what IFERROR or IFNA worked out element by
+    /// element over a one-value array: a function that aggregates values reads it whole (see the
+    /// type's documentation).
+    pub fn worked_out_as_one_value(mut self) -> Self {
+        if self.exposure == ArrayExposure::OneValue {
+            self.exposure = ArrayExposure::OneValueWorkedOut;
+        }
+        self
+    }
+
+    /// Whether [`CalcArray::worked_out_as_one_value`] marks this array.
+    pub const fn is_one_value_worked_out(&self) -> bool {
+        matches!(self.exposure, ArrayExposure::OneValueWorkedOut)
     }
 
     /// This array given on as one value, of which a function reads `seen` (see the type's

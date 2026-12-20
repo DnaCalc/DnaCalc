@@ -828,6 +828,24 @@ pub enum LegacyPlace {
 }
 
 impl LegacyPlace {
+    /// Whether this is an aggregate place, one that reads the values of what it is given (SUM's,
+    /// COUNT's, MATCH's lookup array, CONCAT's, TRANSPOSE's), as opposed to one that takes an
+    /// array at the root (ROWS's, VSTACK's, SUMPRODUCT's, XMATCH's) or the default value place.
+    pub const fn aggregates(self) -> bool {
+        matches!(
+            self,
+            Self::AggregateAtRoot
+                | Self::AggregateAtRootRepeated
+                | Self::AggregateUnderArray
+                | Self::AggregateUnderArrayRepeated
+                | Self::AggregateAtRootTwice
+                | Self::AggregateRootArrayNested
+                | Self::AggregateRootArrayNestedLiftReferences
+                | Self::AggregateIntersectReference
+                | Self::AggregateAlwaysIntersectReference
+        )
+    }
+
     /// The legacy placement of a call position, resolving repeating [`ArgumentGroups`] before
     /// falling back to [`Self::for_position`] for ungrouped repeated tails.
     pub fn for_grouped_position(

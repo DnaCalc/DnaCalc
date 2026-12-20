@@ -52,6 +52,23 @@ fn parse_ascii_decimal_15(text: &str) -> Option<f64> {
     crate::value_text::decimal(&[whole, fraction].concat(), scale)
 }
 
+/// Whether a coefficient has the decimal grammar's shape, whatever its range: digits with at most one
+/// point and an optional exponent with its sign. One of that shape the grammar does not read is past
+/// the range (#NUM!, "1e-400", "1e309"); any other is read as numeric text is, a date or a time too.
+pub(crate) fn decimal_shaped(text: &str) -> bool {
+    let text = text.trim_matches(' ');
+    let digits = |part: &str| part.bytes().all(|b| b.is_ascii_digit());
+    let (mantissa, exponent) = match text.split_once(['e', 'E']) {
+        Some((mantissa, exponent)) => (mantissa, Some(exponent.strip_prefix(['+', '-']).unwrap_or(exponent))),
+        None => (text, None),
+    };
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    !(whole.is_empty() && fraction.is_empty())
+        && digits(whole)
+        && digits(fraction)
+        && exponent.is_none_or(|exponent| !exponent.is_empty() && digits(exponent))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct ParsedComplex {
     pub(crate) re: f64,
@@ -70,7 +87,9 @@ impl ParsedComplex {
     pub(crate) fn mul(self, other: Self) -> Self {
         // A product below the normal range is 0 before the sum, as in IMDIV (sweep280, Excel 16.0.20625:
         // IMPRODUCT("1.2e-154+1.2e-154i","1.2e-154-1.2e-154i") is "0", ("2e-154+1e-154i")("2e-154-1e-154i")
-        // "4E-308").
+        // "4E-308"), while a sum or difference keeps its subnormal, also into the next factor (whole r12
+        // c1: IMPRODUCT("2.9e-154+3e-154i","1e-154+1e-154i") is "-0+5.9E-308i", with a third factor 1e10
+        // "-1E-299+5.9E-298i", with 1 "5.9E-308i", the product -1E-309 then +0).
         let product = |a: f64, b: f64| flush_subnormal(excel_x87_mul(a, b));
         Self::new(
             excel_x87_sub(product(self.re, other.re), product(self.im, other.im)),
@@ -343,7 +362,10 @@ impl ParsedComplex {
     /// Off-axis overflow-avoidance branch for `x > 709.0 || x < -708.0` (matching the
     /// `2y > 709.0 || 2y < -708.0` threshold of `IMTAN`/`IMCOT`): Excel computes
     /// `EXP(|x| + LN(cos(y)/2))` and `EXP(|x| + LN(sin(y)/2))` without `abs()`, so
-    /// non-positive `cos(y)` or `sin(y)` produces `NaN` (`#NUM!`).
+    /// non-positive `cos(y)` or `sin(y)` produces `NaN` (`#NUM!`). Each half is a stored quotient, +0
+    /// below the normal range as every other one here is, so its logarithm is #NUM! too (sweep280,
+    /// Excel 16.0.20625, whole r12 s10 and c1: IMSINH("709.5+3e-308i"), "709.1+4.4e-308i" and
+    /// IMCOSH("-708.5+4.4e-308i") are #NUM!, "709.5+4.46e-308i" and "-708.5+4.46e-308i" compute).
     fn large_off_axis_hyperbolic(self) -> Option<(f64, f64)> {
         if self.exceeds_off_axis_hyperbolic_limit() {
             let (sin_im, cos_im) = complex_circular_parts(self.im);
@@ -357,8 +379,9 @@ impl ParsedComplex {
             };
             // x87 sums, as the rest; no operand of 600,000 near |x| = 709 to 719 publishes other
             // digits with a binary64 sum (sweep280 money r6).
-            let re_mag = crate::ported::exp_fn::exp_kernel(excel_x87_add(ax, log_pos(cos_im / 2.0)));
-            let im_mag = crate::ported::exp_fn::exp_kernel(excel_x87_add(ax, log_pos(sin_im / 2.0)));
+            let half = |t: f64| log_pos(flush_subnormal(t / 2.0));
+            let re_mag = crate::ported::exp_fn::exp_kernel(excel_x87_add(ax, half(cos_im)));
+            let im_mag = crate::ported::exp_fn::exp_kernel(excel_x87_add(ax, half(sin_im)));
             return Some((re_mag, im_mag));
         }
         None

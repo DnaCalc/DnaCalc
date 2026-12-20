@@ -15,7 +15,6 @@ use crate::ported::complex_family::{
     ParsedComplex, format_complex_text, normalize_zero, parse_complex_text_with, suffix_from_operands,
 };
 use crate::ported::engineering_radix_family as radix;
-use crate::ported::real_policy::beyond_every_number;
 use crate::ported::{self as k};
 use crate::value::{CalcValue, CoreRef, ExcelText, WorksheetErrorCode};
 
@@ -82,9 +81,13 @@ fn complex_of(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<ParsedCo
                 match site.coerced_text(index, &text_value(coefficient)) {
                     // Without a locale profile text that could be a date, time or percentage is not
                     // read at all: a refusal, never #NUM! (fuzz dc-j9k.726: IMLOG10("44/2") is 16103's log).
+                    // The reader is asked only for a coefficient the decimal grammar did not read: one of
+                    // its shape is past the range, #NUM!, and any other with a digit may be such text, a
+                    // dashed date too (sweep280, Excel 16.0.20625, whole r12 s10: IMREAL("1+2024-01-02i")
+                    // is 1 and IMREAL("2024-01-02i") 2024, their imaginary coefficients read as dates).
                     Ok(None)
                         if coefficient.bytes().any(|b| b.is_ascii_digit())
-                            && coefficient.bytes().any(|b| !matches!(b, b'0'..=b'9' | b'.' | b'+' | b'-' | b'e' | b'E')) =>
+                            && !crate::ported::complex_family::decimal_shaped(coefficient) =>
                     {
                         refusal.get_or_insert(site.not_modelled(Some(index)));
                         None
@@ -177,13 +180,15 @@ fn complex_number(
 }
 
 /// A number DELTA and GESTEP compare: a logical is #VALUE!, a subnormal is kept, and a number past
-/// the largest double is the value past every finite one, with its sign ([`beyond_every_number`]):
-/// GESTEP(E1,1) is 1, GESTEP(E2,1) and GESTEP(1,E1) 0, DELTA(E1,1) 0 (Excel 16.0.20625, sweep280
-/// money r5 OVR-ENG, E1 = ROUND(8E+307*2,-308), E2 its negative).
+/// the largest double is the number it is, compared in [`crate::ported::real_policy::value_order`]: past every finite one with
+/// its sign, two of them by their size (Excel 16.0.20625, sweep280 money r5 OVR-ENG, E1 =
+/// ROUND(8E+307*2,-308), E2 its negative: GESTEP(E1,1) is 1, GESTEP(E2,1) and GESTEP(1,E1) 0,
+/// DELTA(E1,1) 0; whole r12 s11 and d1, B2 = ROUND(2^1023*(2-2^-52),-307), B7 the same rounded to
+/// -298: DELTA(E1,B2), DELTA(B2,B7) and GESTEP(B7,B2) are 0, GESTEP(B2,B7) and DELTA(E2,E2) 1).
 fn compared(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<f64> {
     super::kit::reject_logical(&a[index])?;
     if a[index].is_excel_overflow() {
-        return Ok(beyond_every_number(a[index].as_number().expect("a stored number")));
+        return Ok(a[index].as_number().expect("a stored number"));
     }
     super::kit::num_with_subnormal(site, a, index)
 }
@@ -421,15 +426,11 @@ ported_shared_family! {
             ParsedComplex::new(excel_x87_add(acc.re, z.re), excel_x87_add(acc.im, z.im), None)
         })
     }
-    // An overflowing step is #VALUE! whatever the operand, and a part below the normal range is 0 before
-    // the next factor (dc-j9k.339-.347; sweep280: IMPRODUCT(9e307,2) and IMPRODUCT("9e307",2) #VALUE!).
+    // An overflowing step is #VALUE! whatever the operand (dc-j9k.339-.347; sweep280: IMPRODUCT(9e307,2)
+    // and IMPRODUCT("9e307",2) #VALUE!); each step is the complex product ([`ParsedComplex::mul`]).
     55 improduct |s, a, sv| {
         let overflow = (WorksheetErrorCode::Value, WorksheetErrorCode::Value);
-        fold_complexes(s, a, sv, ParsedComplex::new(1.0, 0.0, None), overflow, |acc, z| {
-            let next = acc.mul(z);
-            let flush = |x: f64| if x.is_subnormal() { 0.0 } else { x };
-            ParsedComplex::new(flush(next.re), flush(next.im), None)
-        })
+        fold_complexes(s, a, sv, ParsedComplex::new(1.0, 0.0, None), overflow, |acc, z| acc.mul(z))
     }
     60 besseli |s, a, sv| { bessel(s, a, k::bessel::besseli_kernel) }
     61 besselj |s, a, sv| { bessel(s, a, k::bessel::besselj_kernel) }

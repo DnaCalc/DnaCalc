@@ -27,6 +27,12 @@ fn percentof(
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(PERCENTOF, services);
+    // An array whose cells hold arrays is read through, the held arrays' elements in the place of the
+    // cell, as SUM reads it (sweep280, Excel 16.0.20625, whole r12 s11 and p1, G =
+    // GROUPBY({"a";"a";"b"},{5;2;3},LAMBDA(x,x),0,0): `=PERCENTOF(G,10)`, `=PERCENTOF(10,G)` and
+    // `=PERCENTOF(G,{1,2,7})` are 1, as `=SUM(G)` is 10; over held text 0; an error held is #NUM!).
+    let read_through = super::aggregate::read_through_held_arrays(arguments);
+    let arguments: &[CalcValue] = read_through.as_deref().unwrap_or(arguments);
     let mut sums = [0.0f64; 2];
     // The left operand of each sum's last addition, which SUM's adjustment reads (dc-j9k.777).
     let mut last_left = [0.0f64; 2];
