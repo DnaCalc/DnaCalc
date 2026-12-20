@@ -766,6 +766,7 @@ fn regression(
         return fail(WorksheetErrorCode::Ref);
     }
     let mut read = Vec::with_capacity(a.len());
+    let mut overflowed = false;
     for (index, argument) in a.iter().enumerate() {
         read.push(match argument.core_ref() {
             _ if index == 2 && forecast && several(2) => CalcValue::error(WorksheetErrorCode::Ref),
@@ -782,12 +783,11 @@ fn regression(
             // and E3 are #NUM!; LINEST's and TREND's const or stats B1 and E3, and LOGEST's and
             // GROWTH's VSTACK(B1) and HSTACK(B1,TRUE), FALSE. The number given directly has no steady
             // answer in LOGEST and GROWTH: the same formula is #NUM! in one calculation, a fit in another).
+            // That #NUM! comes once the inputs pass the checks before a fit, below.
             CoreRef::Reference(reference) if flag(index) => {
                 let first = [CalcValue::reference(ReferenceLike::cell(reference.areas()[0].first()))];
                 let cell = grid(site, &first, 0, sv)?.cells.swap_remove(0);
-                if exponential && cell.is_excel_overflow() {
-                    return fail(WorksheetErrorCode::Num);
-                }
+                overflowed |= exponential && cell.is_excel_overflow();
                 cell
             }
             CoreRef::Reference(_) => {
@@ -800,6 +800,18 @@ fn regression(
             }
             _ => argument.clone(),
         });
+    }
+    // LOGEST and GROWTH read a const or stats cell as a number after the shapes, both logicals,
+    // the column count, known_x and known_y's first cell are checked, and before the rest of
+    // known_y, the fit and new_xs (Excel
+    // 16.0.20625, sweep280 stats r11 s06 and s06b, A1 = ROUND(8E+307*2,-308), "x" in B1:
+    // `=LOGEST({1;2},{1;2;3},A1)` and `=LOGEST({1;2},{1;2;3},,A1)` are #REF!,
+    // `=LOGEST({"a";2;3},{1;2;3},A1)`, `=LOGEST({1;2;3},{1;2;3},A1,B1)` and
+    // `=LOGEST({1;2;3},{1;2;3},B1,A1)` #VALUE!, `=GROWTH({1;2;3},{1;2;3},{1,2},A1)` and
+    // `=GROWTH({1;2;3},{1;2;3},{"a"},A1)` #NUM!).
+    if overflowed {
+        k::regression_forecast_family::checked_before_numbers(&read, if forecast { 3 } else { 2 }).map_err(Exit::Error)?;
+        return fail(WorksheetErrorCode::Num);
     }
     let result = evaluate(&read).map_err(Exit::Error)?;
     // The fit stores products and quotients itself. Keep subnormal
