@@ -3678,7 +3678,18 @@ impl Run<'_, '_> {
                 .collect();
             arguments
         };
+        // What IFERROR or IFNA gave back over the whole ([`given_back`]) is worked out where the
+        // call gives it, as at a parameter ([`bound_whole`]): IFERROR ran over the elements of the
+        // array t stands for, not over a constant (sweep280 whole r11 handed-on, lambda-call-fresh2,
+        // t standing for 7;2;6;1: `=ROWS(LAMBDA(v,IFERROR(v,0))(t))` 4, `=SUM(..)` 16,
+        // `..(TAKE(t,-2))` 2, `=ROWS(LAMBDA(v,IFNA(v,0))(t))` 4).
         let shown = self.call_closure(callee, face(false))?;
+        let shown = match shown.as_array() {
+            Some(array) if array.is_given_back() && shown.callable_value().is_none() => {
+                CalcValue::array(array.clone().taken_where(false))
+            }
+            _ => shown,
+        };
         if shown.callable_value().is_none() && shown.as_array().is_some_and(CalcArray::is_computed_for_group_index) {
             return Ok(shown);
         }
