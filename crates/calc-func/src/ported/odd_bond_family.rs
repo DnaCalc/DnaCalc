@@ -596,7 +596,7 @@ pub fn oddfprice_kernel(
 /// with rate 1e306 and redemption 1.7e308 it is 1.4277777777777777e308, the redemption less term3
 /// (DCnl * x overflows); ODDLYIELD is 0 where its last quotient overflows or DSCnl is 0. A one-ulp
 /// row 82 coupons long (Excel 9088.962590997111) needs every operation stored.
-use crate::ported::real_policy::excel_stored_or_zero as st;
+use crate::ported::real_policy::{excel_stored_or_zero as st, excel_stored_sum_or_zero as sum};
 
 /// The odd last period's quasi-coupon sums `(DCnl, Anl, DSCnl)` that ODDLPRICE and ODDLYIELD
 /// share: days of each quasi-coupon period to maturity, accrued to settlement and from settlement
@@ -702,12 +702,12 @@ pub fn oddlprice_kernel(
     let (dcnl, anl, dscnl) = odd_last_sums(settlement, maturity, last_interest, frequency, basis)?;
     let f = frequency as f64;
     let x = st(excel_x87_div(st(excel_x87_mul(100.0, rate)), f));
-    let term1 = st(excel_x87_add(st(excel_x87_mul(dcnl, x)), redemption));
-    let term2 = st(excel_x87_add(st(excel_x87_div(st(excel_x87_mul(dscnl, yld)), f)), 1.0));
+    let term1 = sum(excel_x87_add(st(excel_x87_mul(dcnl, x)), redemption));
+    let term2 = sum(excel_x87_add(st(excel_x87_div(st(excel_x87_mul(dscnl, yld)), f)), 1.0));
     let term3 = st(excel_x87_mul(anl, x));
-    // Every step is stored, and one past the double range reads 0 (excel_stored_or_zero), so the
-    // price is always a number.
-    Ok(st(excel_x87_sub(st(excel_x87_div(term1, term2)), term3)))
+    // Every step is stored, and one past the double range reads 0, so the price is always a
+    // number; a product or quotient below the normal range is 0, a sum or difference keeps it.
+    Ok(sum(excel_x87_sub(st(excel_x87_div(term1, term2)), term3)))
 }
 
 fn oddfyield_years_to_maturity(
@@ -889,10 +889,10 @@ pub fn oddlyield_kernel(
     // reads back as 0: the yield is 0 for any price and rate (Touchstone, lane fxc1 2026-12-11).
     let f = frequency as f64;
     let x = st(excel_x87_div(st(excel_x87_mul(100.0, rate)), f));
-    let term1 = st(excel_x87_add(st(excel_x87_mul(dcnl, x)), redemption));
-    let term2 = st(excel_x87_add(st(excel_x87_mul(anl, x)), pr));
+    let term1 = sum(excel_x87_add(st(excel_x87_mul(dcnl, x)), redemption));
+    let term2 = sum(excel_x87_add(st(excel_x87_mul(anl, x)), pr));
     let term3 = st(excel_x87_div(f, dscnl));
-    Ok(st(excel_x87_mul(st(excel_x87_div(st(excel_x87_sub(term1, term2)), term2)), term3)))
+    Ok(st(excel_x87_mul(st(excel_x87_div(sum(excel_x87_sub(term1, term2)), term2)), term3)))
 }
 
 pub fn map_odd_bond_error_to_ws(error: &OddBondEvalError) -> WorksheetErrorCode {

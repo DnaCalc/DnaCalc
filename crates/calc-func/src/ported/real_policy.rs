@@ -39,6 +39,17 @@ pub(crate) fn excel_stored_or_zero(value: f64) -> f64 {
     if value.is_normal() { value } else { 0.0 }
 }
 
+/// A sum or difference as those formulas store it ([`excel_stored_or_zero`]): past the double range
+/// or with no value it reads back as 0, but a result below the normal range is kept, as the
+/// operators keep it (`NUM.SUBNORMAL.ADD-SUM`; sweep280 money r16 N09, Excel 16.0.20625:
+/// ODDLYIELD(DATE(2024,7,1),DATE(2025,1,1),DATE(2024,1,1),0,2.5E-308,2.6E-308,2,0) is
+/// 0.08000000000000015 from the difference 1E-309 of redemption and price, and
+/// ODDLPRICE(DATE(2024,1,2),DATE(2024,1,3),DATE(2024,1,1),1E-307,680,2.5E-308,1,0) is the
+/// difference 1.06837606837606E-310).
+pub(crate) fn excel_stored_sum_or_zero(value: f64) -> f64 {
+    if value.is_finite() { value } else { 0.0 }
+}
+
 /// The value Excel's number past the largest double ([`crate::value::CalcValue::is_excel_overflow`], a NaN's
 /// bits) stands for where a reader hands it on to the kernel ([`crate::catalogue`]'s `num_as_stored`):
 /// past every finite number, with its sign, here the infinity of that sign. The kernel's own limits and
