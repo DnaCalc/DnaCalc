@@ -4045,16 +4045,6 @@ fn detect_period(y: &[f64]) -> usize {
                 if !qualifies(cand) || u[cand] <= u[cand - 1] {
                     continue;
                 }
-                // A longer hill normally needs more than half the runner-up
-                // power to compete with an outlier. If the runner-up is the
-                // lower bin of the same fundamental, the upper bin competes
-                // on rank. At n=39, lag 11 straddles bins 3 and 4. With bin
-                // 3 second, Excel switches when bin 4 passes the third bin.
-                if outlier_period != 0 && cand > outlier_period && power[k] <= 0.5 * second
-                    && !(k == n.div_ceil(cand) && power[n / cand] == second)
-                {
-                    continue;
-                }
                 if cand == MAX_SHORT_PERIOD && !narrow && !is_peak(cand) {
                     continue;
                 }
@@ -4313,7 +4303,13 @@ fn detect_period(y: &[f64]) -> usize {
                 return spectral;
             }
             // Overturn the correlation winner only at more than twice its power.
-            return if other_power > 2.0 * winning_power { other } else { winner };
+            // A short crest that wins this way stands for the spectral peak,
+            // so the spectral period is the season when there is one (sweep280
+            // stats r13 f1, v1a: Excel gives 6 where lag 5 is the crest).
+            if other_power > 2.0 * winning_power {
+                return if spectral != 0 && other < winner { spectral } else { other };
+            }
+            return winner;
         }
     }
     if candidates.is_empty() {
