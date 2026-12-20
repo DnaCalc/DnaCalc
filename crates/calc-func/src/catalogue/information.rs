@@ -293,18 +293,20 @@ pub(super) fn each(
     let CoreRef::Array(array) = argument.core_ref() else {
         return apply(site, argument, services);
     };
-    if argument.callable_value().is_some() {
-        return Err(site.not_modelled(Some(0)));
-    }
+    // A function or LAMBDA value is never an array here: its core is #CALC! (calc-value
+    // `CalcValue::callable`), so it reached `apply` above (`=ISEVEN(LAMBDA(x,x))` is #VALUE!).
     let mut cells = Vec::with_capacity(array.cell_count());
     for element in array.iter_row_major() {
         // A cell that holds an array (GROUPBY's over LAMBDA(x,x)) is read as its first element
         // (Excel 16.0.20625, sweep280 whole r11 nt1: `=N(GROUPBY({"a";"a";"b"},{5;2;3},LAMBDA(x,x),0,0))`
-        // spills 0|5;0|3, `=T(GROUPBY({"p";"p";"q"},{"u";"v";"w"},LAMBDA(x,x),0,0))` p|u;q|w).
-        let element = match element.as_array() {
-            Some(held) if element.callable_value().is_none() => held.get(0, 0).unwrap_or(element),
-            _ => element,
-        };
+        // spills 0|5;0|3, `=T(GROUPBY({"p";"p";"q"},{"u";"v";"w"},LAMBDA(x,x),0,0))` p|u;q|w; r13
+        // S20: `=ISEVEN(GROUPBY({"a";"a";"b"},{1;2;3},LAMBDA(x,x),0,0))` spills #VALUE!|FALSE;
+        // #VALUE!|FALSE and ISODD's #VALUE!|TRUE;#VALUE!|TRUE), and so is an array held in that
+        // first element, as N reads it ([`n_of`]).
+        let mut element = element;
+        while let Some(held) = element.as_array() {
+            element = held.get(0, 0).expect("a non-empty array");
+        }
         cells.push(match apply(site, element, services) {
             Ok(value) => value,
             Err(Exit::Error(code)) => CalcValue::error(code),

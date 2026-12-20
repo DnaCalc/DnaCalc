@@ -5888,6 +5888,44 @@ mod tests {
         )
     }
 
+    /// ISEVEN and ISODD over an array taken out of a group's cell (a box) work it out element by
+    /// element with no one value, so the formula's result is #VALUE!, as N's is; over the GROUPBY
+    /// itself each cell that holds an array is read as its first element (Excel 16.0.20625,
+    /// sweep280 whole r13 S20 and bx4).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn iseven_and_isodd_over_a_box_have_no_one_value() {
+        let dynamic = |formula: &str| {
+            evaluated_in_form(&NumericMode::Fast, formula, CalcValue::empty(), FormulaForm::Dynamic)
+                .unwrap()
+        };
+        let value_error = CalcValue::error(WorksheetErrorCode::Value);
+        for formula in [
+            r#"=ISEVEN(INDEX(GROUPBY({"a";"a";"b"},{1;2;3},LAMBDA(x,x),0,0),1,2))"#,
+            r#"=ISODD(INDEX(GROUPBY({"a";"a";"b"},{1;2;3},LAMBDA(x,x),0,0),1,2))"#,
+            r#"=N(INDEX(GROUPBY({"a";"a";"b"},{6;1;3},LAMBDA(x,x),0,0),1,2))"#,
+        ] {
+            assert_eq!(dynamic(formula), value_error, "{formula}");
+        }
+        let cells = |formula: &str| -> Vec<CalcValue> {
+            dynamic(formula)
+                .as_array()
+                .unwrap_or_else(|| panic!("{formula} must spill"))
+                .iter_row_major()
+                .cloned()
+                .collect()
+        };
+        let (f, t) = (CalcValue::logical(false), CalcValue::logical(true));
+        assert_eq!(
+            cells(r#"=ISEVEN(GROUPBY({"a";"a";"b"},{1;2;3},LAMBDA(x,x),0,0))"#),
+            vec![value_error.clone(), f.clone(), value_error.clone(), f],
+        );
+        assert_eq!(
+            cells(r#"=ISODD(GROUPBY({"a";"a";"b"},{1;2;3},LAMBDA(x,x),0,0))"#),
+            vec![value_error.clone(), t.clone(), value_error, t],
+        );
+    }
+
     /// Excel 20625 (dc-mlhgn). Placement at the bottom right is
     /// impossible even when the answer is too large to read per cell.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
