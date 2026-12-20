@@ -74,9 +74,7 @@ fn value(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         CoreRef::Logical(_) => fail(WorksheetErrorCode::Value),
         CoreRef::Text(_) => {
             // Plain decimal text, where its point (if any) is the host's decimal point.
-            if let Ok(Numeric::Decimal(decimal)) = coerce::number(&a[0])
-                && site.point_is_decimal(&a[0])
-            {
+            if let Ok(Numeric::Decimal(decimal)) = site.plain_number(&a[0]) {
                 return site.number(site.argument(0, decimal.nearest())?);
             }
             let reading = read_value(site, a, 0)?;

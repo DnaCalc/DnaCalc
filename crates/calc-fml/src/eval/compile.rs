@@ -806,12 +806,15 @@ impl<'c> Lowering<'c> {
                     Ok(())
                 }
                 Task::IndexSource { block } => {
-                    if let Some(Instruction::Call { target, argc: 1, retain, .. }) =
-                        self.blocks[block].last_mut()
-                        && target.0.id() == calc_catalogue::ported::host_facts::FORMULATEXT
-                    {
-                        *retain = true;
-                        self.blocks[block].push(Instruction::FormulaTextSource);
+                    match self.blocks[block].last_mut() {
+                        Some(Instruction::FormulaTextSource { boxed }) => *boxed = true,
+                        Some(Instruction::Call { target, argc: 1, retain, .. })
+                            if target.0.id() == calc_catalogue::ported::host_facts::FORMULATEXT =>
+                        {
+                            *retain = true;
+                            self.blocks[block].push(Instruction::FormulaTextSource { boxed: true });
+                        }
+                        _ => {}
                     }
                     Ok(())
                 }
@@ -1455,12 +1458,41 @@ impl<'c> Lowering<'c> {
                     instruction: Instruction::NewArray,
                 });
             }
+            // FORMULATEXT, ISFORMULA, ROW and COLUMN give an answer per cell, row or column of
+            // their reference, as an array of its shape, where a formula takes an array (ROWS's,
+            // COLUMNS's and INDEX's array, down through operators and the value parameters of
+            // eager functions): there a reference held as a cell gives an array of one too
+            // ([`Instruction::FormulaTextSource`]), while an area of one cell gives its one value,
+            // as everywhere else (Excel 16.0.20625, sweep280 lookup r13 C-cols, D-cols, E-cols, H-cols,
+            // I-cols and r14 A-kind, E2 a constant: `=COLUMNS(+FORMULATEXT(E2))`,
+            // `=COLUMNS(FORMULATEXT(E2)&"")`, `=COLUMNS(LEN(FORMULATEXT(E2)))`, `=ROWS(+FORMULATEXT(Z1))`,
+            // `=ROWS(ISFORMULA(E2)/0)` and `=ROWS(-ROW(E2)/0)` are 1, while `=ROWS(-FORMULATEXT(E2:E2))`,
+            // `=ROWS(-ROW(E2:E2)/0)`, `=COLUMNS(SUM(FORMULATEXT(E2)))`, `=COLUMNS(CHOOSE(1,FORMULATEXT(E2)))`,
+            // `=ROWS(TRANSPOSE(FORMULATEXT(E2)))`, `=COLUMNS(IF(TRUE,FORMULATEXT(E2)))` and
+            // `=COLUMNS(LET(f,FORMULATEXT(E2),f))` are #N/A or #DIV/0!, `=TYPE(+FORMULATEXT(E2))` is 16; a
+            // reference holding an error is no array there: `=COLUMNS(G2+0)` over `=NA()` is #N/A).
+            let cells_shaped = place == Place::Array
+                && argc == 1
+                && spread == 0
+                && matches!(
+                    target.0.id(),
+                    calc_catalogue::information::ISFORMULA
+                        | calc_catalogue::ported::host_facts::FORMULATEXT
+                        | calc_catalogue::lookup::ROW
+                        | calc_catalogue::lookup::COLUMN
+                );
+            if cells_shaped {
+                tasks.push(Task::Emit {
+                    block,
+                    instruction: Instruction::FormulaTextSource { boxed: false },
+                });
+            }
             tasks.push(Task::Emit {
                 block,
                 instruction: Instruction::Call {
                     target,
                     argc: argc + spread,
-                    retain: false,
+                    retain: cells_shaped,
                     synthetic: false,
                     admission,
                 },

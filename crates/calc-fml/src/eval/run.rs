@@ -997,7 +997,7 @@ impl Run<'_, '_> {
             placed.instantiate(instance.anchor)
         };
         self.stack.push(match area {
-            Ok(area) => CalcValue::reference(ReferenceLike::area(area)),
+            Ok(area) => CalcValue::reference(super::placed(operand.shape, area)),
             Err(error) => CalcValue::error(error.worksheet_error()),
         });
         Ok(())
@@ -1314,7 +1314,7 @@ impl Run<'_, '_> {
             // placed result can run past the edge. ROWS and COLUMNS
             // need just the extent, even if a single cell would give
             // FORMULATEXT #N/A. A failed reference has no such shape.
-            if let Instruction::Call { target, argc: 1, retain: false, synthetic, .. } = instruction
+            if let Instruction::Call { target, argc: 1, retain, synthetic, .. } = instruction
                 && matches!(
                     target.0.id(),
                     calc_catalogue::information::ISFORMULA | calc_catalogue::ported::host_facts::FORMULATEXT
@@ -1329,7 +1329,11 @@ impl Run<'_, '_> {
                     self.show_nodes(index, at - 1);
                     continue;
                 }
-                if let Some(Instruction::Call { target: outer, argc: 1, retain: false, .. }) = block.get(at)
+                // A call kept whole at an array place is followed by its shaping
+                // ([`Instruction::FormulaTextSource`]), which the extent makes needless.
+                let outer_at = at + usize::from(*retain);
+                if (!*retain || matches!(block.get(at), Some(Instruction::FormulaTextSource { .. })))
+                    && let Some(Instruction::Call { target: outer, argc: 1, retain: false, .. }) = block.get(outer_at)
                     && matches!(outer.0.id(), calc_catalogue::lookup::ROWS | calc_catalogue::lookup::COLUMNS)
                     // A plain stored formula also has this extent when
                     // there is only one cell to intersect.
@@ -1339,6 +1343,7 @@ impl Run<'_, '_> {
                     // is no intermediate array to display to the observer.
                     self.show_call(*target, *synthetic);
                     *self.stack.last_mut().unwrap() = CalcValue::reference(ReferenceLike::area(area));
+                    at = outer_at;
                     continue;
                 }
             }
@@ -1493,9 +1498,11 @@ impl Run<'_, '_> {
                         Ok(())
                     }
                     Instruction::Implicit => {
+                        // `@` works its operand out (sweep280 lookup r14 I-fresh: OFFSET's width
+                        // `@1` is no 1 written).
                         let value = self.stack.pop().expect("an operand");
                         self.stack
-                            .push(refops::implicit(&value, instance.anchor.cell()));
+                            .push(refops::implicit(&value, instance.anchor.cell()).worked_out());
                         Ok(())
                     }
                     Instruction::ImplicitReference => {
@@ -1532,21 +1539,21 @@ impl Run<'_, '_> {
                         self.stack.push(new_array(value));
                         Ok(())
                     }
-                    Instruction::FormulaTextSource => {
+                    Instruction::FormulaTextSource { boxed } => {
                         // Excel 20625 (dc-mlhgn): even #N/A for a missing
                         // formula is an element. A failed reference instead
                         // supplies its error to INDEX before selection.
                         let value = self.stack.pop().expect("FORMULATEXT result");
                         let operand = self.stack.pop().expect("FORMULATEXT operand");
+                        // At an array place only a cell held as a cell keeps its shape; an
+                        // area of one cell (`E2:E2`, INDIRECT's) gives its one value.
                         let source = if let Some(reference) = operand.as_reference()
                             && reference.areas()[0].cell_count() == 1
+                            && (*boxed || reference.is_cell())
                             && value.as_array().is_none()
                         {
-                            CalcValue::array(
-                                CalcArray::from_rows(vec![vec![value]])
-                                    .expect("one cell")
-                                    .boxed(),
-                            )
+                            let cell = CalcArray::from_rows(vec![vec![value]]).expect("one cell");
+                            CalcValue::array(if *boxed { cell.boxed() } else { cell })
                         } else {
                             value
                         };
@@ -2152,12 +2159,20 @@ impl Run<'_, '_> {
         }
         // The chosen result is the operand itself, a reference included (in a legacy formula the
         // first reference of an array of references, [`Run::operand`]); only the selectors were
-        // read as values. The kernel still runs over them, as in every call.
+        // read as values. The kernel still runs over them, as in every call. The reference is
+        // given back as the cells it covers, a cell as an area of one cell (Excel 16.0.20625,
+        // sweep280 lookup r14 A-kind, E2 a constant: `=ROWS(-FORMULATEXT(SWITCH(1,1,E2)))` and
+        // `=ROWS(-FORMULATEXT(IFS(TRUE,E2)))` are #N/A as over E2:E2, where CHOOSE and IF keep E2
+        // a cell and give 1).
         let chosen_reference = (!lifted)
             .then(|| target.0.selected_result(&arguments, self.numeric))
             .flatten()
             .map(|index| self.operand(target, start + index))
-            .filter(|operand| matches!(operand.core_ref(), CoreRef::Reference(_)));
+            .and_then(|operand| {
+                operand.as_reference().map(|reference| {
+                    if reference.is_cell() { CalcValue::reference(reference.as_area()) } else { operand.clone() }
+                })
+            });
         if let Some(reference) = chosen_reference {
             let completed = self
                 .eager(target, &arguments, synthetic)
@@ -2225,7 +2240,11 @@ impl Run<'_, '_> {
         } else {
             self.stack.truncate(start);
         }
-        self.stack.push(passed_on(arguments, value));
+        // A function's or an operator's answer is worked out ([`CalcValue::worked_out`]), even one
+        // it gives back as it was given (Excel 16.0.20625, sweep280 lookup r14 G-one, H-one and
+        // I-fresh: OFFSET's height `--1`, `1+0`, `ABS(1)`, `N(1)`, `+(1)` and `+LET(w,1,w)` is no 1
+        // written, while `+1` and `(+1)` are, the sign being the literal's own).
+        self.stack.push(passed_on(arguments, value.worked_out()));
     }
 
     fn advance_call(
@@ -2279,11 +2298,18 @@ impl Run<'_, '_> {
             Some(reference) if shown.callable_value().is_none() => self.reader.values_of(reference)?,
             _ => shown,
         };
-        let shown = match shown.core_ref() {
-            CoreRef::Array(array) if shown.callable_value().is_none() => array.clone(),
-            _ => CalcArray::from_scalar(shown),
+        // INDEX picking a whole row or column hands on that part of the array as it is: an array
+        // so picked is handed on ([`CalcArray::handed_on_as_one_value`]; sweep280 whole r15 ix2, t
+        // standing for 40;50;60;70: `=TYPE(INDEX(t,3))` and `=TYPE(INDEX(t,0,1))` 64, while
+        // `=TYPE(INDEX(t,5))` is 16, #REF! over either face).
+        let (shown, hands_on) = match shown.core_ref() {
+            CoreRef::Array(array) if shown.callable_value().is_none() => {
+                (array.clone(), index_picks_row_or_column(target, arguments))
+            }
+            _ => (CalcArray::from_scalar(shown), false),
         };
-        Ok(CalcValue::array(shown.given_as_one_value_seen_as(seen)))
+        let shown = shown.given_as_one_value_seen_as(seen);
+        Ok(CalcValue::array(if hands_on { shown.handed_on_as_one_value() } else { shown }))
     }
 
     /// IFERROR or IFNA (`target`) over `first`, an array given on as one value, with `fallback`
@@ -3271,7 +3297,9 @@ impl Run<'_, '_> {
             _ if fallback => fallback_handed_on(value),
             _ => handed_on(value),
         };
-        self.stack.push(own_array(target, value));
+        // IF's, CHOOSE's and IFERROR's answer is worked out ([`CalcValue::worked_out`]; sweep280
+        // lookup r14 H-one: OFFSET's height `IF(TRUE,1)`, `CHOOSE(1,1)`, `IFERROR(1,0)` is no 1 written).
+        self.stack.push(own_array(target, value).worked_out());
         Ok(LazyNext::Pushed)
 
     }
@@ -3438,7 +3466,13 @@ impl Run<'_, '_> {
                 ClosureCall::Block(call) => *pending = Some(call),
             }
         }
-        self.child_slice(pending, remaining, false)
+        // A LAMBDA's answer is worked out ([`CalcValue::worked_out`]; sweep280 lookup r14 H-one:
+        // OFFSET's height `LAMBDA(x,x)(1)` is no 1 written, while `LET(h,1,h)` is).
+        let done = self.child_slice(pending, remaining, false)?;
+        if done && let Some(value) = self.stack.pop() {
+            self.stack.push(value.worked_out());
+        }
+        Ok(done)
     }
 
     /// A LAMBDA called on an array given on as one value is worked out as a function that returns
@@ -3481,12 +3515,15 @@ impl Run<'_, '_> {
             Some(reference) => self.reader.values_of(reference)?,
             None => shown,
         };
-        let shown = match shown.core_ref() {
-            CoreRef::Array(array) if !array.is_one_value() => array.clone(),
+        // An array answer is handed on as it is, a single answer is not ([`handed_on`]; sweep280
+        // whole r15 fz-type, fz2: `=TYPE(LAMBDA(x,x)(t))` 64, `=LET(v,..,TYPE(LAMBDA(w,MAX(w))(v)))` 1).
+        let (shown, hands_on) = match shown.core_ref() {
+            CoreRef::Array(array) if !array.is_one_value() => (array.clone(), true),
             CoreRef::Array(_) => return Ok(shown),
-            _ => CalcArray::from_scalar(shown),
+            _ => (CalcArray::from_scalar(shown), false),
         };
-        Ok(CalcValue::array(shown.given_as_one_value_seen_as(seen)))
+        let shown = shown.given_as_one_value_seen_as(seen);
+        Ok(CalcValue::array(if hands_on { shown.handed_on_as_one_value() } else { shown }))
     }
 
     fn check_depth(&self) -> Result<(), EvalFault> {
@@ -4231,17 +4268,38 @@ fn unread_plan(target: Target, arguments: &[CalcValue]) -> Result<UnreadPlan, Ev
     Ok(UnreadPlan::AsGiven)
 }
 
-/// SORT with one sort index, and UNIQUE, given an array holding elements not read yet: the call
-/// is given those its comparisons do not reach, and the first one they may reach is read
-/// (dc-n15y2, batches c6 and c11 of 2026-12-17: `=INDEX(SORT(B2:E2),1,1)` and
-/// `=INDEX(UNIQUE(B2:E2),1,1)` are B2 where E2 is the formula's cell, one row having nothing to be
-/// compared with, and so is `=INDEX(UNIQUE(B2:C3),1,1)` in C3 where B2 and B3 differ). UNIQUE
-/// compares two lines element by element up to the first difference; a pair of elements whose
-/// difference is not certain ([`clearly_different`]) reads on. `None` when the call is neither, or
-/// an option is not a plain number: then every element is read.
+/// SORT, SORTBY and UNIQUE given an array holding elements not read yet: the call is given those
+/// its comparisons do not reach, and reads one when a comparison reaches it (dc-n15y2, batches c6
+/// and c11 of 2026-12-17: `=INDEX(SORT(B2:E2),1,1)` and `=INDEX(UNIQUE(B2:E2),1,1)` are B2 where
+/// E2 is the formula's cell, one row having nothing to be compared with, and so is
+/// `=INDEX(UNIQUE(B2:C3),1,1)` in C3 where B2 and B3 differ). SORT's data and SORTBY's data and
+/// by_arrays go to the kernel as they are, and its comparison asks for an element not read yet
+/// (calc-func arrays.rs `sorted_indices`, FunctionFault::UnreadElement), so that a later key is
+/// read only where the earlier ones tie; their options are read. UNIQUE compares two lines element
+/// by element up to the first difference; a pair of elements whose difference is not certain
+/// ([`clearly_different`]) reads on. `None` when the call is none of them, or UNIQUE's option is
+/// not a plain number: then every element is read.
 fn compared_plan(target: Target, arguments: &[CalcValue]) -> Option<Result<UnreadPlan, EvalFault>> {
     let name = target.0.spelling();
-    if !matches!(name, "SORT" | "UNIQUE") {
+    if matches!(name, "SORT" | "SORTBY") {
+        // An array: a single value is always read.
+        let compared = |index: usize, value: &CalcValue| {
+            (index == 0 || name == "SORTBY" && index % 2 == 1)
+                && value.as_array().is_some()
+                && value.callable_value().is_none()
+        };
+        return Some(
+            read_unread(
+                arguments
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, value)| !compared(*index, value))
+                    .map(|(_, value)| value),
+            )
+            .map(|()| UnreadPlan::AsGiven),
+        );
+    }
+    if name != "UNIQUE" {
         return None;
     }
     let first = arguments.first()?;
@@ -4259,7 +4317,7 @@ fn compared_plan(target: Target, arguments: &[CalcValue]) -> Option<Result<Unrea
     if let Err(fault) = read_unread(&arguments[1..]) {
         return Some(Err(fault));
     }
-    let by_col = number(if name == "SORT" { 3 } else { 1 })?.is_some_and(|flag| flag != 0.0);
+    let by_col = number(1)?.is_some_and(|flag| flag != 0.0);
     let shape = array.shape();
     let (len, width) = if by_col {
         (shape.cols, shape.rows)
@@ -4276,13 +4334,6 @@ fn compared_plan(target: Target, arguments: &[CalcValue]) -> Option<Result<Unrea
     };
     let needed = if len < 2 {
         None
-    } else if name == "SORT" {
-        let key = number(1)?.unwrap_or(1.0);
-        if key.fract() != 0.0 || key < 1.0 || key > width as f64 {
-            return None;
-        }
-        let column = key as usize - 1;
-        (0..len).find_map(|line| at(line, column).unread_cell())
     } else {
         let mut needed = None;
         'pairs: for i in 1..len {
@@ -4619,6 +4670,19 @@ fn one_value_admitted(
                 return (value, None);
             }
             let whole = CalcValue::array(array.clone().ordinary());
+            // A place that reads an array whole and intersects a reference in a legacy formula
+            // (TYPE's, TRANSPOSE's) reads an array handed on as one value as the whole it stands for
+            // ([`CalcArray::handed_on_as_one_value`]; sweep280 whole r15 ix2, fz-type, t standing for
+            // 40;50;60;70: `=TYPE(IF(TRUE,t))` and `=TYPE(INDEX(t,3))` 64, while `=TYPE(t)` is 1 and
+            // `=TYPE(XLOOKUP(60,t,t))` 16; r14 nm1: `=COLUMNS(TRANSPOSE(IF(TRUE,t)))` is t's length).
+            if array.is_one_value_handed_on()
+                && target
+                    .0
+                    .legacy_place(index)
+                    .is_some_and(|place| place.aggregates() && place.intersects_reference(false))
+            {
+                return (whole, None);
+            }
             // A function that runs once per reference does so from its first such position
             // (`=T(t)` spills, `=AGGREGATE(14,6,t,1)` sees 1: sweep280 stats r9 grp2).
             let traits = target.0.traits();
@@ -4762,6 +4826,9 @@ fn given_on_as_one_value(value: &CalcValue) -> bool {
 /// `=IF(TRUE,N(B))` 9, `=COUNTA(IF(TRUE,N(B))+0)` 1, `=N(IF(TRUE,N(B)))` #VALUE!,
 /// `=SUM(LET(r,N(B),r))` 9 and `=TYPE(LET(r,N(B),r))` 1, while `=ROWS(IF(TRUE,B+0))` and
 /// `=LET(v,B+0,ROWS(v))` are 1).
+///
+/// Any other array given on as one value is handed on as it is, marked so
+/// ([`CalcArray::handed_on_as_one_value`]; `=TYPE(IF(TRUE,t))` and `=LET(t,..,TYPE(t))` are 64).
 fn handed_on(value: CalcValue) -> CalcValue {
     match value.as_array() {
         Some(array) if array.is_one_value_worked_out() && value.callable_value().is_none() => {
@@ -4771,6 +4838,9 @@ fn handed_on(value: CalcValue) -> CalcValue {
             CalcValue::array(array.clone().boxed())
         }
         Some(array) if array.is_value_boxed() && value.callable_value().is_none() => first_element(array),
+        Some(array) if array.is_one_value() && value.callable_value().is_none() => {
+            CalcValue::array(array.clone().handed_on_as_one_value())
+        }
         _ => value,
     }
 }

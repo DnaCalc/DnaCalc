@@ -99,7 +99,6 @@ pub(crate) mod standardize_fn;
 pub(crate) mod avedev_fn;
 pub(crate) mod statistical_tests_family;
 pub(crate) mod subtotal_aggregate_family;
-pub(crate) mod sumproduct_family;
 pub(crate) mod tan;
 pub(crate) mod tanh;
 pub(crate) mod text_kernels;

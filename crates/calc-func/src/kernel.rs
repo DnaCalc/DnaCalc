@@ -99,14 +99,36 @@ impl<'m> Site<'m> {
     /// ([`crate::value_text`]) under the call's locale profile, or under the host's separators
     /// alone when it has none, and refused as not modelled when it knows neither.
     pub(crate) fn number_argument(&self, index: usize, value: &CalcValue) -> Step<f64> {
-        self.numeric_argument(index, value, coerce::number(value))
+        self.numeric_argument(index, value, self.plain_number(value))
     }
 
     /// Argument `index` read where a whole number is wanted: as [`Self::number_argument`] reads
     /// it, except that a number past Excel's largest is the most negative whole number
     /// ([`coerce::whole_number`]).
     pub(crate) fn whole_number_argument(&self, index: usize, value: &CalcValue) -> Step<f64> {
-        self.numeric_argument(index, value, coerce::whole_number(value))
+        self.numeric_argument(index, value, self.read_by_point(value, coerce::whole_number(value)))
+    }
+
+    /// The value as [`coerce::number`] reads it, under the call's decimal separator: the plain
+    /// decimal form reads its `.` as the decimal point, which it is only where the separator is
+    /// the point. Under another separator (de-DE's `,`, whose group mark is `.`) text holding a
+    /// `.` is the locale reader's to decide (a group mark, a date's separator, or no number), so
+    /// it is left to it as text the plain form does not decide ([`Stop::NotModelled`]). Text
+    /// without a `.` (digits, a sign, an exponent) reads the same under every separator.
+    pub(crate) fn plain_number(&self, value: &CalcValue) -> Result<Numeric, Stop> {
+        self.read_by_point(value, coerce::number(value))
+    }
+
+    fn read_by_point(&self, value: &CalcValue, read: Result<Numeric, Stop>) -> Result<Numeric, Stop> {
+        match (&read, value.core_ref()) {
+            (Ok(Numeric::Decimal(_)), CoreRef::Text(text))
+                if self.number_separators().is_some_and(|(decimal, _)| decimal != ".")
+                    && text.utf16_code_units().contains(&u16::from(b'.')) =>
+            {
+                Err(Stop::NotModelled)
+            }
+            _ => read,
+        }
     }
 
     fn numeric_argument(&self, index: usize, value: &CalcValue, read: Result<Numeric, Stop>) -> Step<f64> {

@@ -421,7 +421,7 @@ fn counts_as_number(
         (_, CoreRef::Number(_)) => finite(site, index, value).map(|()| true),
         (Origin::Direct, CoreRef::Logical(_) | CoreRef::Empty | CoreRef::Missing) => Ok(true),
         // Whether the text reads as a number decides; its value is not used, so nothing rounds.
-        (Origin::Direct, CoreRef::Text(_)) => match coerce::number(value) {
+        (Origin::Direct, CoreRef::Text(_)) => match site.plain_number(value) {
             Ok(Numeric::Decimal(decimal)) => match decimal.nearest() {
                 Ok(_) => Ok(true),
                 // Decimal text beyond the range Excel reads is no number, not an error.

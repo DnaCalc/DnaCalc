@@ -89,6 +89,12 @@ pub(super) fn intersect(left: &CalcValue, right: &CalcValue) -> CalcValue {
             }
         }
     }
+    // What meets a cell is that cell, held as a cell (Excel 16.0.20625, sweep280 lookup r14
+    // A-kind, E2 a constant: `=ROWS(-FORMULATEXT(E2 E2:E3))`, `(E2:E3 E2)`, `(E2 E2)` and
+    // `(INDIRECT("E2") E2)` are 1, `(E2:E2 E2:E3)` and `(E2:E3 E2:F2)` #N/A as over E2:E2).
+    if references.iter().any(|reference| reference.is_cell()) && out.len() == 1 {
+        return CalcValue::reference(ReferenceLike::cell(out[0].first()));
+    }
     match ReferenceLike::from_areas(out) {
         Ok(reference) => CalcValue::reference(reference),
         Err(_) => CalcValue::error(WorksheetErrorCode::Null),

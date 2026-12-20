@@ -1545,7 +1545,9 @@ fn part(original: &CalcValue, grid: Grid<'_>, by_row: bool, at: u64) -> CalcValu
                 let column = first.column() + at as u32;
                 span(area, (first.row(), column), (last.row(), column))
             };
-            CalcValue::reference(ReferenceLike::area(selected))
+            // One cell matched is a cell, as INDEX's by row and column (Excel 16.0.20625,
+            // sweep280 lookup r14 A-kind: `=ROWS(-FORMULATEXT(XLOOKUP(7,E2:E3,E2:E3)))` is 1).
+            CalcValue::reference(ReferenceLike::picked(selected))
         }
         Grid::Array(array) => {
             let shape = array.shape();
@@ -2011,8 +2013,12 @@ fn indexed(site: &Site<'_>, arguments: &[CalcValue]) -> Step<CalcValue> {
         (row, column)
     } else if rows == 1.0 {
         (1.0, row)
-    } else if columns > 1.0 && matches!(grid, Grid::Area { .. }) {
-        return Err(ref_error());
+    } else if matches!(grid, Grid::Area { .. }) {
+        // The row of a one-column area is picked by its row and its one column.
+        if columns > 1.0 {
+            return Err(ref_error());
+        }
+        (row, 1.0)
     } else {
         (row, 0.0)
     };
@@ -2032,11 +2038,20 @@ fn indexed(site: &Site<'_>, arguments: &[CalcValue]) -> Step<CalcValue> {
                 0 => (first.column(), last.column()),
                 n => (first.column() + n as u32 - 1, first.column() + n as u32 - 1),
             };
-            CalcValue::reference(ReferenceLike::area(span(
-                area,
-                (top, left),
-                (bottom, right),
-            )))
+            // A cell picked by a row and a column is a cell; where a selector is 0 the answer keeps
+            // the source's kind, so a cell stays a cell and one cell of an area is an area (Excel
+            // 16.0.20625, sweep280 lookup r14 A-kind and D-fresh, E2 and G5 constants, shown by
+            // `=ROWS(-FORMULATEXT(..))`: INDEX(E2:E2,1,1), INDEX(E2:E2,1), INDEX(E2:E3,1), INDEX(E2,0,0),
+            // INDEX(G5,1,0) and INDEX((E2:E2,F2),1,1,2) are cells, INDEX(E2:E2,0,0), INDEX(E2:E2,0),
+            // INDEX(G5:H5,0,1), INDEX(G5:G5,1,0) and INDEX((E2:E2,F2),0,0,2) areas: a union holds areas).
+            let selected = span(area, (top, left), (bottom, right));
+            let picked = row > 0 && column > 0;
+            let cell_source = source.as_reference().is_some_and(ReferenceLike::is_cell);
+            CalcValue::reference(if picked || cell_source {
+                ReferenceLike::picked(selected)
+            } else {
+                ReferenceLike::area(selected)
+            })
         }
         Grid::Array(array) => select(array, row, column),
         // Excel 20625 (dc-mlhgn): a zero selector keeps even a scalar

@@ -704,6 +704,45 @@ mod arrays {
         assert_eq!(array.get(0, 0), Some(&t("u")), "{formula}");
     }
 
+    /// TYPE reads an array given on as one value (TRANSPOSE of a group cell's array) as its one
+    /// value, and whole once IF, CHOOSE, a LET name, LET's result, a LAMBDA's call or INDEX picking
+    /// a row or column handed it on as it is; a single answer is no array handed on (Excel
+    /// 16.0.20625, sweep280 whole r15 ix2, fz-type, fz2; lookup r12 A12 0002).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn type_reads_an_array_handed_on_as_one_value_whole() {
+        let mut book = data();
+        let t = r#"TRANSPOSE(INDEX(GROUPBY({"a";"b"},{1;2},LAMBDA(x,{40,50,60,70}),0,0),1,2))"#;
+        let s = r#"TRANSPOSE(INDEX(GROUPBY({"a";"b"},{1;2},LAMBDA(x,{11,22,33}),0,0),1,2))"#;
+        let ten = r#"TRANSPOSE(INDEX(GROUPBY({"a";"b"},{1;2},LAMBDA(x,{10,20,30}),0,0),1,2))"#;
+        for (formula, expected) in [
+            (format!("=TYPE(INDEX({ten},3))"), 64.0),
+            (format!("=TYPE(INDEX({t},3))"), 64.0),
+            (format!("=TYPE(INDEX({t},1))"), 64.0),
+            (format!("=TYPE(INDEX({t},4))"), 64.0),
+            (format!("=TYPE(INDEX({t},0,1))"), 64.0),
+            (format!("=TYPE(IF(TRUE,{t}))"), 64.0),
+            (format!("=LET(v,{t},TYPE(INDEX(v,2)))"), 64.0),
+            (format!("=TYPE(CHOOSE(1,{s}))"), 64.0),
+            (format!("=LET(v,{s},TYPE(v))"), 64.0),
+            (format!("=TYPE(LET(v,{s},v))"), 64.0),
+            (format!("=TYPE(LAMBDA(x,x)({s}))"), 64.0),
+            (format!("=TYPE(IF(TRUE,INDEX({s},2)))"), 64.0),
+            (format!("=TYPE({t})"), 1.0),
+            (format!("=TYPE(INDEX({t},5))"), 16.0),
+            (format!("=TYPE(INDEX({t},3,1))"), 16.0),
+            (format!("=TYPE(XLOOKUP(60,{t},{t}))"), 16.0),
+            (format!("=TYPE(CHOOSEROWS({t},3))"), 16.0),
+            (format!("=TYPE(INDEX({s},4))"), 16.0),
+            (format!("=TYPE(DROP({s},1))"), 16.0),
+            (format!("=TYPE(SWITCH(1,1,{s}))"), 1.0),
+            (format!("=TYPE(IFS(TRUE,{s}))"), 1.0),
+            (format!("=LET(v,{s},TYPE(LAMBDA(w,MAX(w))(v)))"), 1.0),
+        ] {
+            assert_eq!(book.dynamic(&formula), n(expected), "{formula}");
+        }
+    }
+
     /// Excel 20625 (dc-mlhgn). A scalar INDEX still returns a reference.
     /// An array selector returns values, even with one selector or a zero
     /// selecting an entire row. A reference consumer keeps element errors.

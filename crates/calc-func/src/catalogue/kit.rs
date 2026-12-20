@@ -408,10 +408,15 @@ pub(super) fn values(
     )
 }
 
-/// The most cells [`grid`] reads into memory, sixteen whole columns, and the most a built matrix
-/// (MUNIT) holds; a larger one is refused as not modelled. A 32-bit program (the web page) has
-/// room for four columns.
+/// The most cells [`grid`] reads into memory, sixteen whole columns; a larger one is refused as
+/// not modelled. A 32-bit program (the web page) has room for four columns.
 pub(super) const GRID_LIMIT: u64 = if cfg!(target_pointer_width = "64") { 1 << 24 } else { 1 << 22 };
+
+/// The most cells a matrix built from a size alone (MUNIT) holds in memory: this engine's budget,
+/// two GiB of cells on a 64-bit program, the web page's [`GRID_LIMIT`]. Excel has no bound of its
+/// own (`=ROWS(MUNIT(4097))` is 4097, past [`GRID_LIMIT`]); a larger matrix is refused as not
+/// modelled.
+pub(super) const BUILT_LIMIT: u64 = if cfg!(target_pointer_width = "64") { 1 << 25 } else { GRID_LIMIT };
 
 /// One argument as a dense rectangle in row-major order: a reference of one area (a blank cell
 /// is Empty), an array, or a single value as 1 by 1. A LAMBDA given there is the one-element
