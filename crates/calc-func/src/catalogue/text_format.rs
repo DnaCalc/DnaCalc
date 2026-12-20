@@ -1110,9 +1110,13 @@ fn phonetic(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step
 /// HYPERLINK: the friendly name as it is, or the link location when the call has no second
 /// argument. A friendly name written but left empty is blank, as a blank cell is, and shows 0
 /// (Excel 16.0.20625, sweep280 lookup r9 Q1: `=HYPERLINK("x",)` and `=HYPERLINK("x",G20)` over a
-/// blank G20 are 0, TYPE 1).
+/// blank G20 are 0, TYPE 1). A link location longer than 255 UTF-16 units is #VALUE!, before the
+/// friendly name is read (sweep280 lookup r12 A13: `=HYPERLINK(REPT("a",256),1/0)` is #VALUE!).
 fn hyperlink(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let location = text_arg(site, a, 0)?;
+    if location.utf16_code_units().len() > 255 {
+        return fail(WorksheetErrorCode::Value);
+    }
     match a.get(1) {
         Some(value) => match value.core_ref() {
             CoreRef::Empty | CoreRef::Missing => Ok(CalcValue::number(0.0)),
