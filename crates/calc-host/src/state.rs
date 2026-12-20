@@ -1192,13 +1192,14 @@ impl HostState {
     /// The area the published result of the array formula anchored at `anchor` fills: its spill
     /// range, a legacy array's area, or the anchor alone; `None` when no array result is
     /// published there (dc-677: what a comparison compares a dynamic array's anchor by).
-    /// The actual published array owner of a current calculated cell.
+    /// The anchor of the spill the engine still publishes over `at`, whose anchor is Calculated or
+    /// Stale (an anchor that reads its own spill range stays Stale after entry).
     pub fn spill_owner(&self, at: CellKey) -> Option<CellKey> {
         let owner = self.engine.spill_covering(at)?.anchor();
         let page = crate::project(self, &crate::ProjectionRequest { cells: vec![at] }).ok()?;
         matches!(
             page.cells().first()?.value(),
-            crate::ProjectedValue::Calculated { .. }
+            crate::ProjectedValue::Calculated { .. } | crate::ProjectedValue::Stale(_)
         )
         .then_some(owner)
     }
