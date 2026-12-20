@@ -737,6 +737,9 @@ mod tests {
         assert_eq!(find(&h("b"), &t("ab"), 1, true), Ok(2.0));
         assert_eq!(find(&text(vec![0xD83D, 0xD83D]), &h("a"), 1, true), Err(WorksheetErrorCode::Value));
         assert_eq!(find(&h("a"), &t("ab"), 1, false), Err(WorksheetErrorCode::Value));
+        // Excel (cfr2 S25-text-pieces): FIND("a"&H,"ab") is 1 and FIND(H&H,H&"a") is 1.
+        assert_eq!(find(&h("a"), &t("ab"), 1, true), Ok(1.0));
+        assert_eq!(find(&text(vec![0xD83D, 0xD83D]), &text(vec![0xD83D, 0x61]), 1, true), Ok(1.0));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
