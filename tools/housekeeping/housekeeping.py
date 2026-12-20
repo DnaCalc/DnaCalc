@@ -39,7 +39,10 @@ def age(stamp):
 
 
 def run(*args, stdin=None, timeout=240):
-    p = subprocess.run(args, input=stdin, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=timeout)
+    try:  # 20 Dec: a host busy with its nightly scan took over 4 minutes and the whole page crashed
+        p = subprocess.run(args, input=stdin, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return ''
     return p.stdout if p.returncode == 0 else ''
 
 
@@ -91,6 +94,7 @@ for q in ('queue', 'hqueue'):
     if work and q + '.sh' not in alive:
         out['lanes'].append([q, (time.time() - mtime(f)) / 86400, [work[0] + ' waits in it and it is ' + ('stopped on purpose' if mtime(f[:-3] + 'stop') else 'not running')]])
 s = os.statvfs('/'); out['free_gb'] = s.f_bavail * s.f_frsize / 1e9
+out['keeper'] = mtime(H + '/keeper/keeper.log')
 if SWEEP:
     S = H + '/codex-runs/sweep'; F = {}; C = {}
     week = time.strftime('%Y-%m-%d', time.gmtime(time.time() - 3 * 86400)); newest = ''
@@ -173,6 +177,10 @@ def check_stopped(hosts, open_beads):
             yield age(s['newest']), f'the fuzzer last ran {day(age(s["newest"]))} ago' + (f' ({" and ".join(s["stopped"])})' if s['stopped'] else '')
         if h['free_gb'] < 12:
             yield 50, f'{name} has {h["free_gb"]:.0f} GB free'
+    # 20 Dec: AGENTS.md says keepers check all of master every ten minutes; the last one stopped on 24 November
+    kept = max([h.get('keeper') or 0 for h in hosts.values() if h] or [0])
+    if any(hosts.values()) and time.time() - kept > 2 * 86400:
+        yield 70, 'no keeper has checked all of master ' + (f'for {day((time.time() - kept) / 86400)}' if kept else 'that I can find') + ' (~/keeper/keeper.log)'
     for pid_file in glob.glob(os.path.join(ROOT, '..', 'codex-runs', '*', 'loop.pid')):  # 10 Dec 2026: an app restart killed one
         lane = os.path.dirname(pid_file)
         with open(pid_file) as f:
@@ -341,7 +349,7 @@ def check_docs(hosts, open_beads):
     the work: on 17 December 2026 the clean-up of CalcFunc-Evidence had waited 25 days under such a name."""
     broken, known, lost = collections.Counter(), {b['id'] for b in beads()}, {}
     for path in run('git', '-C', ROOT, 'ls-files', '*.md').split():
-        if path.startswith('migration/'):
+        if path.startswith(('migration/', 'docs/architecture/review-')):  # 20 Dec: reviews keep prompts written for other repositories
             continue
         with open(os.path.join(ROOT, path), encoding='utf-8', errors='replace') as f:
             text = re.sub(r'```.*?```', '', f.read(), flags=re.S)

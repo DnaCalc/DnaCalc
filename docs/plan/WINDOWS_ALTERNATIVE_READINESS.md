@@ -177,7 +177,7 @@ application connection.
 
 Office COM add-ins and their UI are a separate limitation. Atlas counts **29 packages with
 `customUI` parts**, not 29 proven COM add-ins.
-[projection-office.h](../../crates/calc-com-host/src/projection-office.h) already
+[office.rs](../../crates/calc-com-host/src/office.rs) already
 discovers private HKCU registrations whose server module the host owns, activates the real
 interface with `CoCreateInstance`, and calls `OnConnection`/`OnDisconnection`.
 `read_ribbon_ui` calls `IRibbonExtensibility::GetCustomUI`; `AddinHost::ribbons` exposes the
@@ -274,7 +274,7 @@ refresh successfully.
 
 Regional formats affect both answers and what the user reads or enters: decimal/group marks,
 date separators and localized date/currency text need the actual locale context. The
-[format oracle](../../apps/dna-onecalc/src/format_oracle.rs) and dc-0f1k.8 record why changing
+[format oracle](../../crates/calc-formula-host/src/format_oracle.rs) and dc-0f1k.8 record why changing
 Excel's separators and adding an LCID tag does not emulate a fully localized Excel installation;
 61 answered rows need real regional-setting observations. TEXT's remaining context work is
 tracked in dc-ymjf.2.2/.15/.20, alongside dc-zsn.4's locale-name work. The later notes in .15
@@ -391,9 +391,9 @@ Print-to-PDF observations, while leaving boundary/fit/font parity open. Its revi
 also questions whether coarse displayed-value provenance admits qualified calculations.
 
 **Acceptance observable.** Use every named UI27/UI30 case in
-[ui27_cases.rs](../../apps/dna-calc-model/src/printing/ui27_cases.rs), including `UNMATCHED`
+[ui27_cases.rs](../../crates/calc-host/src/printing/ui27_cases.rs), including `UNMATCHED`
 and `q10-drawings-group-printed`, plus the UI30 chart/pivot workbooks named in rank 5.
-[ui27.rs](../../apps/dna-calc-model/src/printing/ui27.rs) currently skips that grouped drawing
+[ui27.rs](../../crates/calc-host/src/printing/ui27.rs) currently skips that grouped drawing
 in its page-boundary test and explicitly asserts that the title-column fit cases differ;
 those are open failures, not completed print fidelity. Compare Windows Excel and DNA output
 on the same recorded printer, paper, DPI and fonts: page count, row/column breaks, titles,
