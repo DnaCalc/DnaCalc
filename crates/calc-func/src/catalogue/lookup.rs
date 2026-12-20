@@ -60,6 +60,7 @@
 //! dereferences it. VLOOKUP, HLOOKUP and LOOKUP return the cell's value: a blank cell is Empty.
 
 use super::comparison::{self, Want};
+use super::information::error_type_number;
 use super::kit;
 use super::wildcard;
 use crate::call::{CellReader, EvalServices, FunctionFault, LazyArguments, Unreadable};
@@ -226,29 +227,9 @@ fn equal(site: &Site<'_>, a: Item<'_>, b: Item<'_>) -> Step<bool> {
     }
 }
 
-/// The place of an error among errors in XMATCH's order and SORT's, that of its ERROR.TYPE number
-/// (Excel 16.0.20625, sorterr.txt); `None` for the errors whose place is not known.
-pub(super) fn error_rank(code: WorksheetErrorCode) -> Option<u8> {
-    use WorksheetErrorCode::*;
-    match code {
-        Null => Some(0),
-        Div0 => Some(1),
-        Value => Some(2),
-        Ref => Some(3),
-        Name => Some(4),
-        Num => Some(5),
-        NA => Some(6),
-        GettingData => Some(7),
-        Spill => Some(8),
-        Field => Some(9),
-        Calc => Some(10),
-        Busy | Blocked | Connect => None,
-    }
-}
-
 /// XMATCH's order of two items: by kind, then within the kind. Text is ordered through
-/// calc_func's comparison and refused where it cannot decide; two different errors are refused
-/// when either has no known place.
+/// calc_func's comparison and refused where it cannot decide; two errors by their ERROR.TYPE
+/// numbers ([`error_type_number`]).
 fn order(site: &Site<'_>, a: Item<'_>, b: Item<'_>) -> Step<Ordering> {
     // total_cmp places -0 below +0, which `equal` holds equal: -0 is ordered as +0.
     let unsigned_zero = |n: f64| if n == 0.0 { 0.0 } else { n };
@@ -261,11 +242,7 @@ fn order(site: &Site<'_>, a: Item<'_>, b: Item<'_>) -> Step<Ordering> {
             comparison::texts(x, y, Want::Order).map_err(|_| site.not_modelled(None))
         }
         (Item::Logical(x), Item::Logical(y)) => Ok(x.cmp(&y)),
-        (Item::Error(x), Item::Error(y)) if x == y => Ok(Ordering::Equal),
-        (Item::Error(x), Item::Error(y)) => match (error_rank(x), error_rank(y)) {
-            (Some(x), Some(y)) => Ok(x.cmp(&y)),
-            _ => Err(site.not_modelled(None)),
-        },
+        (Item::Error(x), Item::Error(y)) => Ok(error_type_number(x).cmp(&error_type_number(y))),
         (Item::Blank, Item::Blank) => Ok(Ordering::Equal),
         (Item::Callable(x), Item::Callable(y)) => Ok(callable_order(x, y)),
         (a, b) => Ok(a.rank().cmp(&b.rank())),

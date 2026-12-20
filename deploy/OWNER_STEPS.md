@@ -81,7 +81,7 @@ ssh -t dna-koderbot
   cargo xtask site publish calc --release target/site/calc/<release> --dry-run --live https://dnacalc.com
   cargo xtask site publish calc --release target/site/calc/<release> --local
   cargo xtask site verify calc --url https://dnacalc.com/ --release target/site/calc/<release>
-  cargo xtask app smoke calc --url https://dnacalc.com/
+  cargo xtask app smoke classic-preview --url https://dnacalc.com/
   git add deploy/site/published.json && git commit -m "dc-ysl: publish calc <release>"
   git pull --no-rebase && git push
 ```

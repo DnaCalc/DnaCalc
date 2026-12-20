@@ -641,13 +641,13 @@ fn getpivotdata(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> 
     // pivot table, lxb1 2026-12-08; the M3 oracle's (PvOne!$B$3,PvOne!$A$3) is #N/A although B3
     // holds "Sum of Amount" and ("Sum of Amount",PvOne!$A$3) is 7162.75, and
     // (PvOne!$A$3,"[Region].[East]") and (PvOne!$A$3,"[Measures].[Sum of Amount]") are #N/A).
+    // A host that cannot say whether a pivot table is there gives no answer: the call is refused.
     if let CoreRef::Reference(first) = a[0].core_ref() {
-        let has_pivot = sv.host().and_then(|host| host.pivot_table_at(first.areas()));
-        return Err(Exit::Error(if has_pivot == Some(false) {
-            WorksheetErrorCode::Ref
-        } else {
-            WorksheetErrorCode::NA
-        }));
+        return match sv.host().and_then(|host| host.pivot_table_at(first.areas())) {
+            Some(false) => Err(Exit::Error(WorksheetErrorCode::Ref)),
+            Some(true) => Err(Exit::Error(WorksheetErrorCode::NA)),
+            None => Err(site.not_modelled(Some(0))),
+        };
     }
     let name = pivot_name(site, a, 0)?;
     let CoreRef::Reference(reference) = a[1].core_ref() else {
@@ -797,6 +797,16 @@ mod getpivotdata_tests {
             call(false, vec![CalcValue::text(ExcelText::from_interop_assignment("Sales")), area(1, 1, 1, 1), half.clone(), half]),
             error(WorksheetErrorCode::Ref),
         );
+        // With no host to say whether a pivot table is there, a reference first is refused.
+        let mode = NumericMode::Fast;
+        let target = catalogue().resolve_surface(Notation::Call, "GETPIVOTDATA").unwrap();
+        let alone = invoke(
+            target,
+            &mut Given(vec![area(1, 1, 1, 1), CalcValue::text(ExcelText::from_interop_assignment("Sales"))]),
+            &mut EvalServices::new(&mode),
+            &mut FunctionCallScratch::new(),
+        );
+        assert!(alone.is_err(), "{alone:?}");
     }
     /// Excel 16.0.20625 (wh1 and na3, 2026-12-06): FORMULATEXT shows 372 terms of 1E20 (8,184
     /// units) and is #N/A for 373 (8,206 units).

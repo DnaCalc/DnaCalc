@@ -27,9 +27,9 @@ use tungstenite::{Message, WebSocket, protocol::Role};
 
 mod userforms;
 
-const BRIDGE: &str = include_str!("../../dna-calc/web/desktop-bridge.js");
+const BRIDGE: &str = include_str!("../../dna-calc-preview/web/desktop-bridge.js");
 /// Draws a macro's UserForm in the page and sends the person's input back (dc-3ir9d).
-const USERFORM_SCRIPT: &str = include_str!("../../dna-calc/web/userform.js");
+const USERFORM_SCRIPT: &str = include_str!("../../dna-calc-preview/web/userform.js");
 /// The mark of a UserForm message on the socket, both ways.
 const FORM_MARK: &str = "@form\u{2}";
 const MSGBOX_HELLO: &str = "hello:vba-msgbox";
@@ -81,7 +81,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
         None if !PAGE.is_empty() => Assets::parse(PAGE)?,
         None => {
             return Err(concat!(
-                "this build carries no page; give --assets DIR (cargo xtask app bundle calc), ",
+                "this build carries no page; give --assets DIR (cargo xtask app bundle classic-preview), ",
                 "or build with DNACALC_CALC_PAGE naming a packed page"
             )
             .into());

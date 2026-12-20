@@ -4,7 +4,7 @@
 //! The host is skin deep. It creates the browser inside a window, loads a page (a mapped folder or
 //! a URL), and carries text between the page's `chrome.webview.postMessage` and
 //! [`WebView::on_message`] / [`WebView::post`]. A message may carry bytes after the
-//! [`SEPARATOR`], base64 encoded: the page side is `apps/dna-calc/web/desktop-bridge.js`. What the
+//! [`SEPARATOR`], base64 encoded: the page side is `apps/dna-calc-preview/web/desktop-bridge.js`. What the
 //! messages mean is the application's.
 use crate::assets::{Assets, content_type, requested_name};
 use crate::{

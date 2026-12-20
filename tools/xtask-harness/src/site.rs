@@ -534,7 +534,7 @@ fn pack(
     let entries = if site.key == "content" {
         let explorer = stage_app(ws, &APPS[0], &staged_assets.join("explorer"))?;
         let calc = stage_app(ws, site.app, &staged_assets.join("calc"))?;
-        classic_preview = Some(stage_app(ws, &APPS[2], &staged_assets.join("classic-preview"))?);
+        classic_preview = Some(stage_app(ws, &APPS[1], &staged_assets.join("classic-preview"))?);
         marketing::stage_assets(ws, &staged_assets)?;
         (calc, Some(explorer))
     } else {
@@ -547,7 +547,7 @@ fn pack(
     let version = workspace_version(ws)?;
 
     let apps: &[&App] = if site.key == "content" {
-        &[site.app, &APPS[0], &APPS[2]]
+        &[site.app, &APPS[0]]
     } else {
         &[site.app]
     };
@@ -1059,7 +1059,7 @@ fn site_smoke(ws: &Workspace, site: &Site, dir: &Path, browser: Option<&str>) ->
         println!("SITE verify failed: {failure}");
     }
     let fronts: &[(&App, &str)] = if site.key == "content" {
-        &[(&APPS[0], "onecalc/"), (&APPS[1], "app/"), (&APPS[2], "app/preview/")]
+        &[(&APPS[0], "onecalc/"), (&APPS[1], "app/"), (&APPS[1], "app/preview/")]
     } else {
         &[(site.app, "")]
     };

@@ -1830,27 +1830,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dna-calc"
-version = "0.1.0"
-dependencies = [
- "any_spawner",
- "calc-fml",
- "calc-func",
- "calc-host",
- "calc-value",
- "dna-calc-model",
- "dna-calc-protocol",
- "dna-calc-worker",
- "dna-formula-ui",
- "js-sys",
- "leptos",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "wasm-bindgen-test",
- "web-sys",
-]
-
-[[package]]
 name = "dna-calc-desktop"
 version = "0.1.0"
 dependencies = [

@@ -207,7 +207,12 @@ pub(crate) fn met(
 // Each operation as Excel showed it inside a criterion, given after record 1's criterion raised the
 // status: `=IF(A2=1,ROUND(8E+307*2,-308),IF(A2=2,ISERROR(f),ISERROR(ROUND(1,0))))` over three
 // records is 3 when f is checked, 0 when it clears, 5 when it is passed over (sweep280 lookup r10
-// S1-S5, kept as lookup-r10-s1 .. -s5).
+// S1-S5, kept as lookup-r10-s1 .. -s5). The CUBE functions over a connection the workbook does
+// not hold are #N/A and lower it: with f `CUBEVALUE("bad","m")`, `CUBEMEMBER("bad","m")`,
+// `CUBESET("bad","s")`, `CUBERANKEDMEMBER("bad","s",1)`, `CUBEMEMBERPROPERTY("bad","m","p")` or
+// `CUBEKPIMEMBER("bad","k",1)` DSUM gives record 2's alone (cfr2 fx-fn-9zd-2 0002-0007); as in a
+// formula, an error result cannot tell clearing from being checked, and they stand with the
+// clearing lookup functions. CUBESETCOUNT is not measured in this place.
 const CRITERION_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "CELL", "CHOOSE", "ERROR.TYPE",
     "HYPERLINK", "IF", "IFERROR", "IFNA", "IFS", "INDIRECT", "INFO", "ISBLANK", "ISERR", "ISERROR",
@@ -219,11 +224,13 @@ const CRITERION_CLEARS: &[&str] = &[
     "BETAINV", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "BYCOL", "BYROW", "CHAR",
     "CHOOSECOLS", "CHOOSEROWS", "CLEAN", "CODE", "COLUMN", "COLUMNS", "COMPLEX", "CONCAT",
     "CONCATENATE", "CONFIDENCE.T", "CONVERT", "COT", "COTH", "COUNT", "COUNTA", "COUPDAYBS",
-    "COUPDAYS", "COUPDAYSNC", "COUPNCD", "COUPPCD", "CSC", "CSCH", "DATEVALUE", "DAYS", "DB",
-    "DBCS", "DELTA", "DOLLAR", "DROP", "DURATION", "ENCODEURL", "EXACT", "EXPAND", "F.INV", "F.INV.RT",
+    "COUPDAYS", "COUPDAYSNC", "COUPNCD", "COUPPCD", "CSC", "CSCH", "CUBEKPIMEMBER",
+    "CUBEMEMBER", "CUBEMEMBERPROPERTY", "CUBERANKEDMEMBER", "CUBESET", "CUBEVALUE", "DATEVALUE",
+    "DAYS", "DB", "DBCS", "DELTA", "DOLLAR", "DROP", "DURATION", "ENCODEURL", "EXACT", "EXPAND",
+    "F.INV", "F.INV.RT",
     "FALSE", "FILTER", "FILTERXML", "FIND", "FINDB", "FINV", "FIXED", "FORECAST.ETS",
     "FORECAST.ETS.CONFINT", "FORECAST.ETS.SEASONALITY", "FORECAST.ETS.STAT", "FORMULATEXT",
-    "FVSCHEDULE", "GCD", "GESTEP", "HLOOKUP", "HSTACK", "IMABS", "IMAGINARY", "IMCONJUGATE",
+    "FVSCHEDULE", "GCD", "GESTEP", "GETPIVOTDATA", "HLOOKUP", "HSTACK", "IMABS", "IMAGINARY", "IMCONJUGATE",
     "IMEXP", "IMREAL", "IMSUB", "INDEX", "ISEVEN", "ISFORMULA", "ISODD", "ISOMITTED", "LEFT",
     "LEFTB", "LEN", "LENB", "LINEST", "LOOKUP", "LOWER", "MAP", "MATCH", "MDURATION", "MID", "MIDB",
     "N", "NETWORKDAYS", "NETWORKDAYS.INTL", "NOT", "NUMBERVALUE", "OFFSET", "OR", "PERCENTOF",
@@ -284,8 +291,13 @@ const CRITERION_CHECKS: &[&str] = &[
 // (lookup-r11-t5 0016).
 // The CUBE functions lower it: over a connection the workbook does not hold, each is #N/A and
 // `=IF(I4,1,2)*0+IFERROR(CUBEVALUE("bad","m")*0,0)+IFERROR(ROUND(5,0)*0,1)` is 0, alike for
-// CUBEMEMBER, CUBESET, CUBERANKEDMEMBER, CUBEMEMBERPROPERTY and CUBEKPIMEMBER (cfr2 B02). An error
-// result cannot tell clearing from being checked; they stand with the lookup functions that clear.
+// CUBEMEMBER, CUBESET, CUBERANKEDMEMBER, CUBEMEMBERPROPERTY and CUBEKPIMEMBER (cfr2 B02), and for
+// CUBESETCOUNT of text, #N/A (cfr2 fx-fn-9zd-2 0008: `=IF(N1,1,2)*0+IFERROR(CUBESETCOUNT("s")*0,0)+
+// IFERROR(ROUND(5,0)*0,1)` is 0). An error result cannot tell clearing from being checked; they
+// stand with the lookup functions that clear.
+// BETA.DIST is not checked: `=IF(C1,1,2)*0+BETA.DIST(0.5,2,3,TRUE)` is 0.6875 (cfr2 rel-B06-10);
+// that answer cannot tell passing over from clearing, and BETA.DIST and BETADIST stand with the
+// distributions below that pass it over.
 // F.DIST, F.DIST.RT and FDIST are not measured here yet: they stand with the other distributions
 // measured here (EXPON.DIST, LOGNORM.DIST, NORM.DIST, T.DIST and its tails, WEIBULL.DIST), which
 // all pass it over (asked in fn-5uo-2).
@@ -297,14 +309,14 @@ const CRITERION_CHECKS: &[&str] = &[
 // among them, which all clear it.
 const FORMULA_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "ADDRESS", "ASC", "AVEDEV", "BESSELI",
-    "BESSELJ", "BESSELK", "BESSELY", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "CELL",
+    "BESSELJ", "BESSELK", "BESSELY", "BETA.DIST", "BETADIST", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "CELL",
     "CHAR", "CHOOSE", "CHOOSECOLS", "CHOOSEROWS", "CLEAN", "CODE", "CONFIDENCE", "CONFIDENCE.NORM",
     "CONFIDENCE.T", "DATEDIF", "DAVERAGE", "DAYS", "DBCS", "DCOUNT", "DCOUNTA", "DDB", "DEGREES",
     "DELTA", "DEVSQ", "DGET", "DISC", "DMAX", "DMIN", "DOLLAR", "DOLLARDE", "DOLLARFR", "DPRODUCT",
     "DSTDEV", "DSTDEVP", "DVAR", "DVARP", "EDATE", "EFFECT", "ENCODEURL", "EOMONTH", "ERF.PRECISE",
     "ERFC", "ERFC.PRECISE", "ERROR.TYPE", "EXPON.DIST", "EXPONDIST", "F.DIST", "F.DIST.RT",
     "F.TEST", "FDIST", "FILTER", "FILTERXML", "FIND", "FINDB", "FISHER", "FISHERINV", "FIXED", "FORMULATEXT", "FREQUENCY",
-    "FTEST", "FV", "GAUSS", "GEOMEAN", "GESTEP", "GROWTH", "HARMEAN", "HLOOKUP", "HSTACK",
+    "FTEST", "FV", "GAUSS", "GEOMEAN", "GESTEP", "GETPIVOTDATA", "GROWTH", "HARMEAN", "HLOOKUP", "HSTACK",
     "HYPERLINK", "IF", "IFERROR", "IFNA", "IFS", "IMPRODUCT", "IMSUM", "INDEX", "INDIRECT", "INFO",
     "INTRATE", "IPMT", "ISEVEN", "ISFORMULA", "ISODD", "ISOWEEKNUM", "ISPMT", "KURT", "LENB",
     "LINEST", "LOGEST", "LOGINV", "LOGNORM.DIST", "LOGNORM.INV", "LOGNORMDIST", "LOOKUP", "LOWER",
@@ -325,8 +337,9 @@ const FORMULA_CLEARS: &[&str] = &[
     "AVERAGEIFS", "BAHTTEXT", "BYCOL", "BYROW", "COLUMN", "COLUMNS", "COMPLEX", "CONCAT",
     "CONCATENATE", "CONVERT", "CORREL", "COT", "COTH", "COUNT", "COUNTA", "COUNTBLANK", "COUNTIF",
     "COUNTIFS", "COVAR", "COVARIANCE.P", "COVARIANCE.S", "CSC", "CSCH", "CUBEKPIMEMBER",
-    "CUBEMEMBER", "CUBEMEMBERPROPERTY", "CUBERANKEDMEMBER", "CUBESET", "CUBEVALUE", "DATEVALUE",
-    "DROP", "DSUM", "EXACT", "EXPAND", "FALSE", "FORECAST", "FORECAST.ETS", "FORECAST.ETS.CONFINT",
+    "CUBEMEMBER", "CUBEMEMBERPROPERTY", "CUBERANKEDMEMBER", "CUBESET", "CUBESETCOUNT", "CUBEVALUE",
+    "DATEVALUE", "DROP", "DSUM", "EXACT", "EXPAND", "FALSE", "FORECAST", "FORECAST.ETS",
+    "FORECAST.ETS.CONFINT",
     "FORECAST.ETS.SEASONALITY", "FORECAST.ETS.STAT", "FORECAST.LINEAR", "FVSCHEDULE", "GCD",
     "IMABS", "IMAGINARY", "IMCONJUGATE", "IMEXP", "IMREAL", "IMSUB", "INTERCEPT", "ISBLANK",
     "ISERR", "ISERROR", "ISLOGICAL", "ISNA", "ISNONTEXT", "ISNUMBER", "ISOMITTED", "ISREF",

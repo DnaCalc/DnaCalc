@@ -341,8 +341,7 @@
       "forbidden": [
         "calc-doc",
         "calc-host",
-        "dna-onecalc",
-        "dna-calc"
+        "dna-onecalc"
       ],
       "reason": "plan 1.3: CalcEngine may depend on the CalcDoc model, never its codec, the applications or the skins"
     },
@@ -379,18 +378,6 @@
       "reason": "plan 8.7: the formula UI both applications show reaches no CalcEngine and no CalcHost (it may use calc-doc, as dna-onecalc may)"
     },
     {
-      "package": "dna-calc",
-      "scope": "closure",
-      "forbidden": [
-        "calc-host",
-        "calc-engine",
-        "calc-doc",
-        "dna-calc-worker",
-        "dna-onecalc"
-      ],
-      "reason": "U1: the page and skins use the model and transport contract; workbook composition is a separate worker binary"
-    },
-    {
       "package": "calc-doc-model",
       "scope": "closure",
       "forbidden": [
@@ -421,8 +408,7 @@
         "calc-host",
         "calc-doc-model",
         "calc-doc",
-        "dna-onecalc",
-        "dna-calc"
+        "dna-onecalc"
       ],
       "reason": "plan 10.1 and infra-m1.1: the portable verdict library depends on neither calc-func (the function library whose results it judges) nor any CalcFml, CalcEngine, CalcHost, CalcDoc or application package, so the code under test is never part of its own judge; calc-value supplies its value types"
     },
@@ -443,7 +429,6 @@
         "calc-host-vba",
         "dna-formula-ui",
         "dna-onecalc",
-        "dna-calc",
         "dna-strand",
         "calc-oracle-excel",
         "calc-platform-desktop",
@@ -461,7 +446,6 @@
         "calc-host",
         "calc-engine",
         "calc-doc",
-        "dna-calc",
         "dna-formula-ui",
         "dna-onecalc",
         "dna-strand",
@@ -478,7 +462,6 @@
         "calc-engine",
         "calc-doc",
         "dna-calc-worker",
-        "dna-calc",
         "dna-formula-ui"
       ],
       "reason": "U1: the wire codec depends only on the neutral model contract"
@@ -487,7 +470,6 @@
       "package": "dna-calc-worker",
       "scope": "closure",
       "forbidden": [
-        "dna-calc",
         "dna-onecalc"
       ],
       "reason": "U1: workbook execution cannot depend on a page or a skin"
@@ -513,7 +495,6 @@
         "calc-verdict",
         "dna-formula-ui",
         "dna-onecalc",
-        "dna-calc",
         "dna-calc-model",
         "dna-calc-protocol",
         "dna-calc-worker",
@@ -540,7 +521,6 @@
         "calc-host",
         "calc-platform-desktop",
         "dna-onecalc",
-        "dna-calc",
         "dna-calc-model",
         "dna-onecalc-desktop",
         "dna-calc-desktop"
@@ -567,7 +547,6 @@
         "calc-engine",
         "calc-doc",
         "dna-onecalc",
-        "dna-calc",
         "dna-calc-worker"
       ],
       "reason": "the loaded add-in set sits below both applications and below OneCalc's ceiling: CalcFml, CalcFunc, calc-vba and the native add-in hosts, never CalcHost, CalcEngine, the CalcDoc codec or an application"
@@ -603,7 +582,6 @@
       "scope": "closure",
       "forbidden": [
         "dna-calc-worker",
-        "dna-calc",
         "dna-onecalc",
         "dna-formula-ui",
         "dna-calc-desktop",

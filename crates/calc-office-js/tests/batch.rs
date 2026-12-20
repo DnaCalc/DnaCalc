@@ -617,13 +617,13 @@ fn loaded_addresses_quote_sheet_names_as_excel_references() {
     }
 }
 
-/// Native-only: runs the real `apps/dna-calc/web/office-js/office.js` client in QuickJS against `Executor`.
+/// Native-only: runs the real `apps/dna-calc-preview/web/office-js/office.js` client in QuickJS against `Executor`.
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn office_js_excel_run_reuse_runs_against_real_executor() {
     use rquickjs::{Context, Function, Runtime};
 
-    const OFFICE_JS: &str = include_str!("../../../apps/dna-calc/web/office-js/office.js");
+    const OFFICE_JS: &str = include_str!("../../../apps/dna-calc-preview/web/office-js/office.js");
 
     let host = Rc::new(host_with_extra_sheet(Some("Sheet2")));
     let runtime = Runtime::new().unwrap();

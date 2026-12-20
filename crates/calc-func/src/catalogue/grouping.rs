@@ -45,6 +45,7 @@
 //!   depths 2 and -2).
 
 use super::comparison::{self, Want};
+use super::information::error_type_number;
 use super::kit::{fail, grid};
 use crate::call::{CallAbandoned, EvalServices, FunctionFault, KernelTask};
 use crate::catalogue::FunctionId;
@@ -362,10 +363,9 @@ fn order(site: &Site<'_>, x: &CalcValue, y: &CalcValue) -> Step<Ordering> {
                 .map_err(|_| site.not_modelled(None))
         }
         (CoreRef::Logical(a), CoreRef::Logical(b)) => Ok(a.cmp(&b)),
-        (CoreRef::Error(a), CoreRef::Error(b)) => match (super::lookup::error_rank(a), super::lookup::error_rank(b)) {
-            (Some(a), Some(b)) => Ok(a.cmp(&b)),
-            _ => Err(site.not_modelled(None)),
-        },
+        (CoreRef::Error(a), CoreRef::Error(b)) => {
+            Ok(error_type_number(a).cmp(&error_type_number(b)))
+        }
         _ => Ok(kind(x).cmp(&kind(y))),
     }
 }
@@ -605,24 +605,28 @@ fn text(s: &str) -> CalcValue {
 }
 
 /// What the header argument says: whether the tables hold a header row, and whether the result
-/// shows headers. Omitted, the values' first column decides: text over a value that is not text
-/// is a header row, text over text cannot be told and is #VALUE!, and anything else is data
-/// (Excel 16.0.20625, fx-fn-d2z-1, COUNTA by A1:A4: values v, TRUE, 1, 2 and v, 1, 2, 4 have a
-/// header; 7, 1, 2, 4 none; h, t, 3, 5 #VALUE!, also as the first of two columns, while
-/// `HSTACK(G1:G4,B1:B4)` (7 above v) has none and `HSTACK(K1:K4,B1:B4)` (1 above x) none).
+/// shows headers. Omitted, the values' first column decides. Text over a value that is not text
+/// (or over nothing) is a header row; a column all of text is data; text over text with a value
+/// that is not text below is #VALUE!, and a first value that is not text is data (Excel
+/// 16.0.20625, fx-fn-d2z-1 and -2, COUNTA by A1:A4: v, TRUE, 1, 2 and v, 1, 2, 4, v over a blank or
+/// an error have a header; 7, 1, 2, 4 and #DIV/0!, 1, 2, 4 none; h, t, 3, 5 and v, "", 2, 4 #VALUE!,
+/// also as the first of two columns; v over w data, as v1, x, y, z (S13); v alone a header with no
+/// data, #VALUE!; `HSTACK(G1:G4,B1:B4)` (7 above v) none, `HSTACK(B1:B4,H1:H4)` a header).
 fn headers(site: &Site<'_>, a: &[CalcValue], index: usize, values: &Table) -> Step<(bool, bool)> {
     match whole(site, a, index)? {
         None => {
-            let is_text = |row: usize| {
-                values
-                    .rows
-                    .get(row)
-                    .is_some_and(|cells| matches!(cells[0].core_ref(), CoreRef::Text(_)))
-            };
-            match (is_text(0), values.height() >= 2, is_text(1)) {
-                (true, true, true) => fail(W::Value),
-                (true, true, false) => Ok((true, false)),
-                _ => Ok((false, false)),
+            let is_text = |cells: &Vec<CalcValue>| matches!(cells[0].core_ref(), CoreRef::Text(_));
+            let mut rows = values.rows.iter();
+            if !rows.next().is_some_and(is_text) {
+                return Ok((false, false));
+            }
+            if !rows.next().is_some_and(is_text) {
+                return Ok((true, false));
+            }
+            if rows.all(is_text) {
+                Ok((false, false))
+            } else {
+                fail(W::Value)
             }
         }
         Some(0) => Ok((false, false)),

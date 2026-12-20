@@ -505,7 +505,7 @@ pub fn platform_matrix() {
         .collect();
     evidence.expect(
         app_cores == expected_cores
-            && ["dna-calc", "dna-onecalc"]
+            && ["dna-calc-preview", "dna-onecalc"]
                 .iter()
                 .all(|core| app_cores.contains(core))
             && app_cores
@@ -953,9 +953,9 @@ pub fn platform_matrix() {
         .expect("write the altered manifest");
         file
     };
-    let without_app_core = tamper("05-altered-no-dna-calc", &|manifest| {
+    let without_app_core = tamper("05-altered-no-dna-calc-preview", &|manifest| {
         if let Some(entries) = manifest["packages"].as_array_mut() {
-            entries.retain(|entry| entry["package"] != "dna-calc");
+            entries.retain(|entry| entry["package"] != "dna-calc-preview");
         }
     });
     let without_firefox = tamper("06-altered-calc-func-not-in-firefox", &|manifest| {
@@ -972,9 +972,9 @@ pub fn platform_matrix() {
     });
     for (label, file, named) in [
         (
-            "05-ci-audit-no-dna-calc",
+            "05-ci-audit-no-dna-calc-preview",
             &without_app_core,
-            "wasm: dna-calc is not in the executed-target manifest".to_owned(),
+            "wasm: dna-calc-preview is not in the executed-target manifest".to_owned(),
         ),
         (
             "06-ci-audit-calc-func-not-in-firefox",
