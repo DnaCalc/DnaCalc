@@ -92,8 +92,11 @@ fn publish_depreciation(value: f64) -> Result<f64, WorksheetErrorCode> {
     }
 }
 
-/// The power DB and DDB raise their base to: POWER's repeated stored products for a whole exponent
-/// below 2^32, otherwise the x87 chain `exp(y ln x)`, at y = 1/2 the x87 root stored as SQRT stores it
+/// The power DB and DDB raise their base to: POWER's own whole power for a whole exponent below 2^32
+/// ([`crate::ported::power_fn::integer_power`]: repeated stored products, ten by its decimal scale,
+/// which wraps through 32 bits, so 10^(2^32-2) is 0.01: Excel 16.0.20625, cfr2 S08,
+/// DB(1,10,1/(2^32-2),0.5,12) is 0.99 and DB(1,10,1/(2^32-3),0.5,12) 0.999), otherwise the x87
+/// chain `exp(y ln x)`, at y = 1/2 the x87 root stored as SQRT stores it
 /// (DB(1,0.2878322500000005,2,1,12) is 0.464, from the double-rounded root 0.5365000000000004; lane
 /// fxc1, 2026-12-11). Each product is stored, and
 /// one past the double range reads back as 0, so a whole power that overflows is 0 and a chain whose
@@ -106,7 +109,7 @@ fn depreciation_power(base: f64, exponent: f64) -> f64 {
     use crate::ported::excel_numeric::{excel_exp, excel_log, excel_sqrt_staged, excel_x87_mul};
     let read_back = |product: f64| if product.is_finite() { product } else { 0.0 };
     if exponent.fract() == 0.0 && exponent < u32::MAX as f64 {
-        read_back(crate::ported::power_fn::binexp_positive(base, exponent as u64))
+        read_back(crate::ported::power_fn::integer_power(base, exponent as u32))
     } else if base == 0.0 {
         0.0
     } else if exponent == 0.5 {
@@ -190,22 +193,27 @@ pub fn db_kernel(
     // A subnormal first/regular amount is zero even if subsequent negative-rate
     // growth could otherwise amplify that difference (W111 minimum-normal inputs).
     dep = publish_depreciation(dep)?;
-    let mut book = crate::ported::excel_numeric::excel_x87_sub(cost, dep);
+    // Every book value formed, the first one too and whether or not a later period reads it, is
+    // #NUM! past the double range (Excel 16.0.20625, cfr2 S08: DB(2^1023,1.5*2^1023,0.5,0.5,12),
+    // whose first charge -1.25*2^1023 leaves a book past the largest double, and
+    // DB(1.25*2^1023,DBL_MAX,2,2,12), whose second does, are both #NUM!).
+    let next_book = |book: f64, dep: f64| {
+        let next = crate::ported::excel_numeric::excel_x87_sub(book, dep);
+        if next.is_finite() { Ok(next) } else { Err(WorksheetErrorCode::Num) }
+    };
+    let mut book = next_book(cost, dep)?;
     let regular_periods = whole_period.min(whole_life).max(0) as usize;
     for p in 2..=regular_periods {
         dep = publish_depreciation(crate::ported::excel_numeric::excel_x87_mul(book, rate))?;
         if dep == 0.0 {
             break;
         }
-        book = crate::ported::excel_numeric::excel_x87_sub(book, dep);
+        book = next_book(book, dep)?;
         if book == 0.0 {
             if p < regular_periods {
                 dep = 0.0;
             }
             break;
-        }
-        if !book.is_finite() {
-            return Err(WorksheetErrorCode::Num);
         }
     }
     if month < 12.0 && i64::from(whole_period) == i64::from(whole_life) + 1 {
@@ -1107,5 +1115,19 @@ mod tests {
         assert_eq!(db_kernel(360.0, 36000.0, tiny, 0.5, 1.0), Ok(0.0));
         assert_eq!(db_kernel(360.0, 6.6, tiny, 1.0, 1.0), Ok(302.5));
         assert_eq!(db_kernel(360.0, 3600.0, tiny, 1.0, 1.0), Err(WorksheetErrorCode::Num));
+    }
+
+    /// Excel 16.0.20625 (cfr2 S08): ten to a whole power is POWER's decimal scale, which wraps
+    /// through 32 bits (0.99 and 0.999), and a book value past the double range is #NUM!, the
+    /// first one as well as a later one.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn db_whole_power_is_powers_and_an_overflowed_book_is_num() {
+        let two_32 = 4_294_967_296.0;
+        assert_eq!(db_kernel(1.0, 10.0, 1.0 / (two_32 - 2.0), 0.5, 12.0), Ok(0.99));
+        assert_eq!(db_kernel(1.0, 10.0, 1.0 / (two_32 - 3.0), 0.5, 12.0), Ok(0.999));
+        let big = 2f64.powi(1023);
+        assert_eq!(db_kernel(big, 1.5 * big, 0.5, 0.5, 12.0), Err(WorksheetErrorCode::Num));
+        assert_eq!(db_kernel(1.25 * big, f64::MAX, 2.0, 2.0, 12.0), Err(WorksheetErrorCode::Num));
     }
 }

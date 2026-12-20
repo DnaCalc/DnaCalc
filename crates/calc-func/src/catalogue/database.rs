@@ -600,8 +600,7 @@ fn database(
     if status.take() {
         let decided = match kind {
             Kind::Average => numbers.is_empty(),
-            Kind::Stdev | Kind::Var => numbers.len() < 2,
-            Kind::StdevP | Kind::VarP => numbers.len() < 2,
+            Kind::Stdev | Kind::Var | Kind::StdevP | Kind::VarP => numbers.len() < 2,
             _ => false,
         };
         if !decided {

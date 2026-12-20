@@ -312,7 +312,11 @@ pub fn f_dist_kernel(
     deg2: f64,
     cumulative: bool,
 ) -> Result<f64, WorksheetErrorCode> {
-    let x = validate_nonnegative_x(x)?;
+    // Only a negative x is out of the domain: x past every finite number (Excel's overflow number,
+    // handed on as infinity) reaches `d1 x`, whose overflow each arm judges.
+    if x.is_nan() || x < 0.0 {
+        return Err(WorksheetErrorCode::Num);
+    }
     let d1 = truncate_positive_integer(deg1)?;
     let d2 = truncate_positive_integer(deg2)?;
     if cumulative {
@@ -1138,6 +1142,11 @@ mod tests {
             f_dist_kernel(-1.0, 1.0, 1.0, true),
             Err(WorksheetErrorCode::Num)
         );
+        // Excel 16.0.20625, cfr2 S21-FDIST: F.DIST(ROUND(8E+307*2,-308),2,4,TRUE) is #DIV/0!,
+        // the overflow of `d1 x` that F.DIST(1E+305,10000,10,TRUE) gives too; the density #NUM!.
+        assert_eq!(f_dist_kernel(f64::INFINITY, 2.0, 4.0, true), Err(WorksheetErrorCode::Div0));
+        assert_eq!(f_dist_kernel(1e305, 10000.0, 10.0, true), Err(WorksheetErrorCode::Div0));
+        assert_eq!(f_dist_kernel(1e305, 10000.0, 10.0, false), Err(WorksheetErrorCode::Num));
         assert_eq!(t_dist_2t_kernel(-1.0, 10.0), Err(WorksheetErrorCode::Num));
         assert_eq!(
             t_dist_rt_kernel(-1.0, 10.0).unwrap().to_bits(),
