@@ -4526,6 +4526,70 @@ fn ets_values_past_the_double_range() {
     exact(call("FORECAST.ETS", vec![n(7.0), swing, times(6), n(2.0)]), w(0x7fb9c84716a61c96));
 }
 
+/// Times past the double range (Excel 16.0.20625, sweep280 fx-fn-pe5-1; A1:A6 = 10, 12, 15, 14, 18,
+/// 21, C7 = ROUND(8E+307*2,-308), C8 = -C7): no comparison orders such a time, its reading shares
+/// the slot of the reading before it (the next one's when first), the other intervals must anchor
+/// the timeline, and a last interval beside it is #DIV/0!. With MAX a time's past-range value is
+/// kept, as a lone one is.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_times_past_the_double_range() {
+    use calc_func::value::CalcValue;
+    let w = f64::from_bits;
+    let past = |negative: bool| {
+        let bits = 0x7ff1_ccf3_85eb_c8a0 | if negative { 1 << 63 } else { 0 };
+        CalcValue::excel_overflow_number(w(bits)).unwrap()
+    };
+    let a = [10.0, 12.0, 15.0, 14.0, 18.0, 21.0];
+    // A timeline with C7 (or C8 when negative) at the positions given, else the times listed.
+    let timeline = |times: &[f64], at: &[(usize, bool)]| {
+        arr_values(
+            times
+                .iter()
+                .enumerate()
+                .map(|(i, &t)| vec![at.iter().find(|p| p.0 == i).map_or_else(|| n(t), |p| past(p.1))])
+                .collect(),
+        )
+    };
+    let four = || col(&a[..4]);
+    // =FORECAST.ETS(5,A1:A4,VSTACK(C7,2,3,4)): 10 and 12 averaged at time 2.
+    for (target, bits) in [(5.0, 0x403025601797cc3a), (4.0, 0x402ce53f7ced9168), (3.0, 0x40297fbecaab8a5c)] {
+        exact(call("FORECAST.ETS", vec![n(target), four(), timeline(&[0.0, 2.0, 3.0, 4.0], &[(0, false)])]), w(bits));
+    }
+    exact(call("FORECAST.ETS", vec![n(5.0), four(), timeline(&[0.0, 2.0, 3.0, 4.0], &[(0, true)])]), w(0x403025601797cc3a));
+    exact(call("FORECAST.ETS", vec![n(5.0), four(), timeline(&[0.0, 2.0, 3.0, 4.0], &[(0, false)]), n(0.0)]), w(0x403025601797cc3a));
+    let stat = |k: f64| call("FORECAST.ETS.STAT", vec![four(), timeline(&[0.0, 2.0, 3.0, 4.0], &[(0, false)]), n(k)]);
+    exact(stat(1.0), 0.1);
+    exact(stat(2.0), 0.099);
+    exact(stat(6.0), w(0x3feff92c5f92c5fb));
+    exact(stat(8.0), 1.0);
+    exact(call("FORECAST.ETS.SEASONALITY", vec![four(), timeline(&[0.0, 2.0, 3.0, 4.0], &[(0, false)])]), 0.0);
+    // =FORECAST.ETS(7,A1:A6,VSTACK(C7,2,3,4,5,6),0)
+    exact(
+        call("FORECAST.ETS", vec![n(7.0), col(&a), timeline(&[0.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[(0, false)]), n(0.0)]),
+        w(0x4036ee1bdceaa091),
+    );
+    // No anchor: times 1, C7, 3, 4; C7, 2, C7, 4; C8, 2, 3, C7.
+    error(call("FORECAST.ETS", vec![n(5.0), four(), timeline(&[1.0, 0.0, 3.0, 4.0], &[(1, false)])]), Num);
+    error(call("FORECAST.ETS", vec![n(5.0), four(), timeline(&[0.0, 2.0, 0.0, 4.0], &[(0, false), (2, false)])]), Num);
+    error(call("FORECAST.ETS", vec![n(5.0), four(), timeline(&[0.0, 2.0, 3.0, 0.0], &[(0, true), (3, false)])]), Num);
+    // The last interval beside it: 1, 2, 3, C7; 4, 3, 2, C7; C7, 4, 3, 2; and 1..5, C7 over six.
+    for times in [[1.0, 2.0, 3.0, 0.0], [4.0, 3.0, 2.0, 0.0]] {
+        error(call("FORECAST.ETS", vec![n(5.0), four(), timeline(&times, &[(3, false)])]), Div0);
+    }
+    error(call("FORECAST.ETS", vec![n(5.0), four(), timeline(&[0.0, 4.0, 3.0, 2.0], &[(0, false)])]), Div0);
+    error(call("FORECAST.ETS.STAT", vec![four(), timeline(&[1.0, 2.0, 3.0, 0.0], &[(3, false)]), n(8.0)]), Div0);
+    error(call("FORECAST.ETS", vec![n(7.0), col(&a), timeline(&[1.0, 2.0, 3.0, 4.0, 5.0, 0.0], &[(5, false)])]), Div0);
+    // =FORECAST.ETS(7,VSTACK(A1:A2,C7,A3,A5:A6),VSTACK(1,2,3,3,5,6),0,1,4): MAX keeps C7.
+    let values = arr_values(
+        [n(10.0), n(12.0), past(false), n(15.0), n(18.0), n(21.0)].into_iter().map(|v| vec![v]).collect(),
+    );
+    exact(
+        call("FORECAST.ETS", vec![n(7.0), values, col(&[1.0, 2.0, 3.0, 3.0, 5.0, 6.0]), n(0.0), n(1.0), n(4.0)]),
+        w(0x403fe8e4400d1cb1),
+    );
+}
+
 /// Timelines at the ends of the double range (lane cbn1, run 7, re-asked fuzz rows of seeds 20261217
 /// and 20261219, Excel 16.0.20625): the largest double as the shortest interval of a timeline given in
 /// time order is #DIV/0!; a lone gap of 2^31 or more steps that overflows counts as one step; an
@@ -6538,6 +6602,45 @@ fn deviations_and_means() {
     exact(call("MEDIAN", vec![data()]), 4.5);
     exact(call("MEDIAN", vec![n(3.0), n(1.0), n(2.0)]), 2.0);
     error(call("MEDIAN", vec![arr_values(vec![vec![t("a")]])]), Num);
+}
+
+/// GEOMEAN's exponent past the double range: the remainder above the largest field stays
+/// extended, one below the smallest wraps the field, and a significands' product past DBL_MAX is
+/// #NUM! (Excel 16.0.20625, sweep280 stats s17 and r14 geo1-geo5).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn geomean_reduces_an_exponent_past_the_double_range() {
+    let column = |count: usize, value: f64, ones: usize| {
+        let mut rows = vec![vec![1.0]; ones];
+        rows.extend(vec![vec![value]; count]);
+        call("GEOMEAN", vec![arr(rows)])
+    };
+    // =GEOMEAN(IF(SEQUENCE(1025)=1,1,2)) is 1.9986479748954993 (0x3ffffa764c8648e7), 2^(1024/1025)
+    // 1.26 ulps above its exact value. The root chain gives the nearest double, 0x3ffffa764c8648e6
+    // (Hard, x87-intel and x87-amd alike): a last-bit difference of the shared root, as 1,023 twos
+    // and 3,077 ones are (Excel 0x3ff305587bc78378, the chain ...77), not of this reduction.
+    recorded_calculation(
+        column(1024, 2.0, 1),
+        f64::from_bits(0x3ffffa764c8648e7),
+        f64::from_bits(0x3ffffa764c8648e6),
+    );
+    // =GEOMEAN(IF(SEQUENCE(1501)=1,1,0.5)) is 1.287961920723572 (0x3ff49b7df5800473).
+    exact(column(1500, 0.5, 1), f64::from_bits(0x3ff49b7df5800473));
+    // 1,023 halves and 2 ones are 0, 1,024 halves and 76 ones 1.
+    exact(column(1023, 0.5, 2), 0.0);
+    exact(column(1024, 0.5, 76), 1.0);
+    // 1,700 values 0.4 and 100 ones: 1.6^1700 overflows.
+    error(column(1700, 0.4, 100), Num);
+    // A root 0 written back by the quotient wraps its field too (r14 geo3, geo4): 1,061 quarters,
+    // a half and 38 ones are +inf, 1,074 eighths, a half and 25 ones 2^1023.
+    let with_half = |count: usize, value: f64, ones: usize| {
+        let mut rows = vec![vec![value]; count];
+        rows.push(vec![0.5]);
+        rows.extend(vec![vec![1.0]; ones]);
+        call("GEOMEAN", vec![arr(rows)])
+    };
+    exact(with_half(1061, 0.25, 38), f64::INFINITY);
+    exact(with_half(1074, 0.125, 25), f64::from_bits(0x7fe0000000000000));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
