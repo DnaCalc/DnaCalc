@@ -356,7 +356,12 @@ fn forecast(site: &Site<'_>, x: f64, pairs: &[(f64, f64)]) -> Step<CalcValue> {
     }
     let b = div(num, den);
     let a = sub(mean_y, mul(b, mean_x));
-    out_with_subnormal(site, Ok(add(a, mul(b, x))))
+    // x past the double range, or a line that overflows at x, is #NUM!.
+    let value = add(a, mul(b, x));
+    if !value.is_finite() {
+        return fail(WorksheetErrorCode::Num);
+    }
+    out_with_subnormal(site, Ok(value))
 }
 
 // 3-D positions: dc-10y, Excel 16.0.20430, 2026-10-25; catalogue oracle ThreeD sheet.
@@ -600,13 +605,19 @@ ported_shared_family! {
         out(s, k::moment_stats_family::steyx_kernel(&statistical_pairs(s, a, 1, 0, sv)?))
     }
     // FORECAST skips text given directly as the other paired statistics do (Excel 16.0.20625,
-    // lane cf-stats: FORECAST(1,"hello",2) and FORECAST(1,"",2) are #DIV/0!).
+    // lane cf-stats: FORECAST(1,"hello",2) and FORECAST(1,"",2) are #DIV/0!). x is read first,
+    // a number past the double range as the number it is, so that the pairs and the line decide
+    // before x is used (sweep280 stats r11 s06 and s06b, A1 = ROUND(8E+307*2,-308):
+    // `=FORECAST("a",{1;2},{1;2;3})` is #VALUE!, `=FORECAST(A1,#N/A,{1;2})` and
+    // `=FORECAST(A1,{1;2},{1;2;3})` #N/A, `=FORECAST(A1,{1;#DIV/0!;3},{1;2;3})` and
+    // `=FORECAST(A1,{1;2;3},{1;1;1})` #DIV/0!, `=FORECAST(A1,{1;2;3},{1;2;4})` #NUM!; FORECAST.LINEAR
+    // the same).
     44 forecast_legacy |s, a, sv| {
-        let x = num(s, a, 0)?;
+        let x = num_as_stored(s, a, 0)?;
         forecast(s, x, &statistical_pairs(s, a, 2, 1, sv)?)
     }
     45 forecast_linear |s, a, sv| {
-        let x = num(s, a, 0)?;
+        let x = num_as_stored(s, a, 0)?;
         forecast(s, x, &statistical_pairs(s, a, 2, 1, sv)?)
     }
     46 kurt |s, a, sv| {
