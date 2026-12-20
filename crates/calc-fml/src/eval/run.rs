@@ -6423,9 +6423,10 @@ mod tests {
 
     /// A legacy formula (as `=@F(..)` is stored, its root `@` dropped) gives the first element of
     /// an array worked out over a box, where a dynamic-array formula gives #VALUE! (Excel
-    /// 16.0.20625, cfr2 fx-fn-pxt-1: `=@N(INDEX(5,0,0))` 5, `=@QUOTIENT(INDEX(GROUPBY(..{9;8;2}..),
-    /// 1,2),2)` 4, `=@EOMONTH(INDEX(GROUPBY(..{7;2;3}..),1,2),0)` 31, `=@ISERROR(QUOTIENT(..))`
-    /// FALSE; sweep280 whole r16 bx1: `=N(INDEX(5,0,0))` #VALUE!).
+    /// 16.0.20625, cfr2 fx-fn-pxt-1: `=@N(INDEX(5,0,0))` 5, `=@ISODD(INDEX(3,0,0))` TRUE,
+    /// `=@QUOTIENT(INDEX(GROUPBY(..{9;8;2}..),1,2),2)` 4, `=@EOMONTH(INDEX(GROUPBY(..{7;2;3}..),
+    /// 1,2),0)` 31, `=@ISERROR(QUOTIENT(..))` FALSE; sweep280 whole r16 bx1: `=N(INDEX(5,0,0))`
+    /// #VALUE!).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn a_legacy_formula_gives_the_first_element_of_an_array_over_a_box() {
@@ -6436,6 +6437,7 @@ mod tests {
         let box9 = r#"INDEX(GROUPBY({"a";"a";"b"},{9;8;2},LAMBDA(x,x),0,0),1,2)"#;
         for (formula, legacy) in [
             ("=N(INDEX(5,0,0))".to_owned(), CalcValue::number(5.0)),
+            ("=ISODD(INDEX(3,0,0))".to_owned(), CalcValue::logical(true)),
             (format!("=QUOTIENT({box9},2)"), CalcValue::number(4.0)),
             (format!("=EOMONTH({box7},0)"), CalcValue::number(31.0)),
             (format!("=MROUND({box7},1)"), CalcValue::number(7.0)),
