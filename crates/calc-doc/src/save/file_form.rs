@@ -7,8 +7,8 @@
 //! - a function Excel added after its 2007 file format is written with `_xlfn.` before its name,
 //!   and the worksheet-only dynamic-array functions FILTER and SORT with `_xlfn._xlws.`;
 //! - a LET or LAMBDA parameter is written with `_xlpm.` (at its declaration, at each use in its
-//!   scope, and before a call of a LET-bound function); an optional LAMBDA parameter `[y]` as
-//!   `_xlop.y`;
+//!   scope, and before a call of a LET-bound function whose name is no built-in function's); an
+//!   optional LAMBDA parameter `[y]` as `_xlop.y`;
 //! - the spilled-range operator `A1#` is written `_xlfn.ANCHORARRAY(A1)`, and the implicit
 //!   intersection operator `@x` is written `_xlfn.SINGLE(x)`, except at the top of the formula,
 //!   where it is dropped and the formula is stored as an ordinary one (Excel's legacy formulas
@@ -40,6 +40,15 @@ use std::collections::BTreeMap;
 
 fn function(name: &str) -> Option<&'static FunctionFileForm> {
     calc_catalogue::file_form(&name.to_ascii_uppercase())
+}
+
+/// Whether a call named `name` calls a built-in function: one the catalogue declares and Excel on
+/// Windows holds. A name Excel on Windows does not hold (JIS) is a name it does not know, so a LET
+/// name or LAMBDA parameter of that name is called (Excel 16.0.20625, sweep280 text/r15 s26.txt:
+/// `=LET(JIS,LAMBDA(x,x+1),JIS(5))` is 6).
+fn is_function(name: &str) -> bool {
+    calc_catalogue::named(&calc_catalogue::invariant_call_spelling(name).to_ascii_uppercase())
+        .is_some_and(|entry| entry.availability() != calc_catalogue::Availability::AbsentOnWindows)
 }
 
 /// Whether `name` is a catalogue function Excel on Windows does not hold (JIS): typed bare it is a
@@ -528,8 +537,10 @@ impl Walk<'_, '_> {
             .expect("a call holds its argument list");
         let arguments = arguments(list);
         let text = name.text();
-        // A call of a LET-bound function.
-        if self.parameter(text).is_some() {
+        // A call of a LET-bound function. A call's name is a built-in function's first, as Excel
+        // resolves it (Excel 16.0.20625, sweep280 whole r15 nm2: `=LET(t,7,T(t))` is "",
+        // `=LET(abs,LAMBDA(x,x*10),abs(-5))` 5, `=LET(f,LAMBDA(x,x*10),F(5))` 50).
+        if self.parameter(text).is_some() && !is_function(text) {
             self.insert(name.span().start, calc_catalogue::PARAMETER_PREFIX);
             for argument in &arguments {
                 self.walk(argument, depth + 1)?;

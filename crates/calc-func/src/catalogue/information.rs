@@ -198,10 +198,12 @@ fn isref(
     Site::finish(step)
 }
 
-/// The most cells ISFORMULA and FORMULATEXT answer one by one (four whole columns); a larger
+/// The most cells ISFORMULA and FORMULATEXT answer one by one: the engine's budget for cells
+/// read into memory ([`super::kit::GRID_LIMIT`], sixteen whole columns), which Excel does not have
+/// (Excel 16.0.20625, sweep280 fx-fn-bhq-1: `=LET(f,ISFORMULA(A:E),COLUMNS(f))` is 5); a larger
 /// range is refused. A result this large is placed as any other, so `=ISFORMULA(C:D)` at H10 is
 /// #SPILL! by the placement check (Excel 16.0.20527, Touchstone 2026-11-16, reference-info).
-pub(crate) const PER_CELL_LIMIT: u64 = 1 << 22;
+pub(crate) const PER_CELL_LIMIT: u64 = super::kit::GRID_LIMIT;
 
 /// ISFORMULA asks the host about each cell of the first reference area.
 /// The call interface requires a reference, as Excel does at entry.
@@ -376,10 +378,7 @@ fn odd(site: &Site<'_>, argument: &CalcValue, services: &mut EvalServices<'_>) -
 /// `=SUMPRODUCT(TYPE(A101:A103))` (dc-b1l, through COM, 2026-10-30); elsewhere a legacy formula
 /// intersects it first (`=TYPE(@A101:A103)`, calc-fml). A picture, a function and a LAMBDA value
 /// are compound data, 128 ([`type_code`]). #BLOCKED! and #CONNECT! are errors like any other, 16
-/// (see the module documentation). An array given on as one value arrives as calc-fml admits it:
-/// its one value, or the whole array once a call handed it on as it is (calc-value
-/// `CalcArray::handed_on_as_one_value`: `=TYPE(INDEX(TRANSPOSE(b),3))` is 64 for b a group cell's
-/// {10,20,30}).
+/// (see the module documentation).
 fn type_of(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,

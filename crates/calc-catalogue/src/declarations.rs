@@ -896,6 +896,20 @@ impl LegacyPlace {
         }
     }
 
+    /// Whether the place takes an array (a range or an array is given to the call whole): FILTER's
+    /// include, SUMPRODUCT's arrays, TAKE's, SORT's, INDEX's and XLOOKUP's arrays, VSTACK's.
+    pub const fn takes_array(self) -> bool {
+        matches!(
+            self,
+            Self::ArrayAlways
+                | Self::ArrayAlwaysRepeated
+                | Self::ArrayAlwaysLiftReferences
+                | Self::ArrayAlwaysLiftReferencesRepeated
+                | Self::ArrayAtRoot
+                | Self::ArrayAtRootRepeated
+        )
+    }
+
     /// A declaration which enables per-reference lifting for the legacy call.
     pub fn lifts_references(self) -> bool {
         matches!(

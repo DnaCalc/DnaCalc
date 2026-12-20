@@ -10,6 +10,7 @@ use crate::id::SheetId;
 use std::any::Any;
 use std::fmt;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The longest text Excel holds in a cell, in UTF-16 code units. Text assigned through
 /// [`ExcelText::from_interop_assignment`] is truncated to it.
@@ -159,69 +160,128 @@ impl ArrayShape {
 /// behind an `Arc`. A cell may itself hold an array: GROUPBY and PIVOTBY keep a LAMBDA's array
 /// result in its cell (dc-h9u).
 ///
-/// A boxed array ([`CalcArray::boxed`]) is an array taken out of such a cell (INDEX of the cell):
-/// Excel 16.0.20527 (2026-10-30) shows its first element and spills nothing, takes its first
-/// element where one value is taken (`=INDEX(g,1,2)*10` is 10, TYPE gives the first element's
-/// type) and the whole array where an array is taken (ROWS, SUM, VSTACK). A group LAMBDA can
-/// also produce an array that INDEX returns unboxed, so it can spill.
+/// # One value standing for a whole array: the model
 ///
-/// A function that takes a boxed array whole and gives it back (FILTER's fallback, TRANSPOSE)
-/// gives the opposite: an array given on as one value ([`CalcArray::given_as_one_value`]), whose
-/// first element a function reads, while an operator and the formula's result take the whole
-/// array (Excel 16.0.20625, sweep280 money r9 FB3, GB3: with b the boxed {7,8},
-/// `=ROWS(FILTER({1;2},{0;0},b))` 1, `=SUM(TRANSPOSE(b))` 7, `=INDEX(TRANSPOSE(b),1,2)` #REF!,
-/// `=FILTER({1;2},{0;0},b)*2` spills 14, 16 and `=TRANSPOSE(b)` spills 7, 8).
+/// Excel has arrays that stand in one place for one value: an array taken out of a group's cell,
+/// and what TRANSPOSE or FILTER's fallback give on from one. Each such array has two faces, its
+/// whole (the cells) and its one value (its first element unless [`Self::seen_as_one_value`] or
+/// [`Self::box_one_value`] says otherwise). Every mark below says which face is shown and which a
+/// place reads; none says anything else. One rule covers every call given such an array where it
+/// takes one value: the call is worked out over both faces, over the one values and over the
+/// wholes, and keeps both answers (calc-fml run.rs `Run::over_whole_and_one_value`,
+/// `Run::over_both_faces`, `Run::lambda_over_one_value` and the lazy calls' `Run::lazy_face`):
+/// an array answer becomes a one-value array whose one value is the answer over the one values,
+/// and a single answer is the answer over the one values carrying the whole's
+/// ([`CalcValue::with_whole`]). A function that returns an array, or whose answer may be a
+/// reference or a LAMBDA, shows the whole's answer; any other the one value's (Excel 16.0.20625,
+/// sweep280 whole r15 tj1, tj2, sw1, t standing for 4;9;2;5: `=SUM(t)` 4, `=VSTACK(SUM(t),0)`
+/// 20;0, `=TEXTSPLIT(TEXTJOIN(",",,t),",")` 4|9|2|5, `=COLUMNS(..)` of it 1, `=IFS(TRUE,SUM(t))`
+/// 20).
 ///
-/// A function that returns an array, given one value of such an array, gives two answers: the
-/// array its call over the whole array makes, which spills and which an operator takes, and what
-/// its call over the one value makes, which a function reading the result sees
-/// ([`CalcArray::given_as_one_value_seen_as`]).
+/// The marks, who sets each and who reads them:
+/// - A **box** ([`Self::boxed`]): INDEX of a group's cell holding an array (calc-func lookup,
+///   [`Self::indexed_from_cell`]), and the values of a reference such a cell holds where TRANSPOSE
+///   takes it, whose one value is the reference's intersection with the formula's cell
+///   ([`Self::boxed_as`], calc-fml `Run::admit`). It is read as a reference to its cells: it shows
+///   its one value and is one value where one value is taken, and an array place takes it whole
+///   (Excel 16.0.20527, 2026-10-30: `=INDEX(g,1,2)*10` is 10, `=ROWS(INDEX(g,1,2))` the array's).
+/// - A **one-value array** ([`Self::given_as_one_value`]): TRANSPOSE or FILTER's fallback over a box
+///   (calc-func host_facts, arrays). The opposite: it spills whole, an operator and a parameter the
+///   call runs once per element take the whole, and a function reading it takes the one value
+///   (sweep280 money r9 FB3, GB3, with b the box {7,8}: `=ROWS(FILTER({1;2},{0;0},b))` 1,
+///   `=SUM(TRANSPOSE(b))` 7, `=FILTER({1;2},{0;0},b)*2` spills 14, 16, `=TRANSPOSE(b)` spills 7, 8).
+/// - What is worked out element by element over one of these flips which face an aggregate place
+///   (SUM, COUNT, CONCAT, MATCH) reads, and keeps the rest: over a box an operator or a function
+///   reading one value gives a **value box** ([`Self::value_boxed`], aggregate places read its one
+///   value), N, T, MATCH's match_type and the ToolPak functions give an array with **no one value**
+///   ([`Self::over_box`], #VALUE! where one value is taken, every array place reads the whole);
+///   over a one-value array IFERROR, IFNA and a place that takes only a reference give a one-value
+///   array **worked out** ([`Self::worked_out_as_one_value`], aggregate places and TYPE read the
+///   whole). Set by calc-fml run.rs (`over_box_marked`, `Run::over_one_value`,
+///   `Run::over_whole_and_one_value`); read by `value_box_admitted` and `one_value_admitted`
+///   (sweep280 whole r11 ie6, ie7, r14 fg1, fg2, op1, op2).
+/// - **How a one-value array was given on** ([`Self::given_on_by`]), one order: as made, through a
+///   call that may give a reference (TAKE, DROP, XLOOKUP, SWITCH, IFS), or handed on as a
+///   reference operand gives it (IF, CHOOSE, INDEX, a LET name, a LAMBDA's call), which every
+///   call that hands on also may give. Set by calc-fml `given_on` and `handed_on` from the call's
+///   declared result form. Read where a call reads its argument itself: N, T, ISEVEN, MATCH's
+///   match_type and the ToolPak functions work out both faces only through a reference; IFERROR,
+///   IFNA and the places that read an array whole but intersect a reference in a legacy formula
+///   (TRANSPOSE's, TYPE's) take one handed on whole (sweep280 whole r14 nm1, vf1-vf3, r15 ix2).
+/// - **When a one-value array was made** ([`Self::made_since`]), its place in the order of the
+///   evaluation that made it ([`OneValueOrder`]): one worked out over another keeps the other's
+///   ([`Self::made_as`]). REDUCE reads it: it gives on as one value only an array made before it
+///   ran (sweep280 whole r15 rd1-rd3).
+/// - **Worked out element by element** ([`Self::computed_for_group_index`]): by an operator or a
+///   lifted call (calc-fml `new_array`, `passed_on`). What IFERROR or IFNA give back over an array
+///   that was not ([`Self::given_back`]) is so only where the place that takes it takes no array
+///   ([`Self::taken_where`]; sweep280 whole r16 fc1, fc2). A group's cell holds it marked
+///   ([`Self::held_in_group_cell`]) and INDEX of that cell spills it instead of boxing it; beside
+///   it a one-value array is read whole (calc-fml `worked_out`; sweep280 money r9 GB2-GB4, whole
+///   r10 vs6, vs7).
 ///
-/// Such an array handed on as it is, by a call that gives an argument back (IF, CHOOSE, a LET
-/// name, LET's result) or by an array answer of a LAMBDA's call or of INDEX picking a whole row or
-/// column, is marked so ([`CalcArray::handed_on_as_one_value`]): TYPE and TRANSPOSE, the places that
-/// read an array whole and intersect a reference in a legacy formula, read it whole, where they read
-/// the one value of the array as TRANSPOSE gave it (Excel 16.0.20625, sweep280 whole r15 ix2 and
-/// fz-type, t = TRANSPOSE(b) for the box b of {40,50,60,70} or {11,22,33}: `=TYPE(t)` 1 but
-/// `=TYPE(IF(TRUE,t))`, `=TYPE(CHOOSE(1,t))`, `=LET(t,..,TYPE(t))`, `=TYPE(LET(s,..,s))`,
-/// `=TYPE(LAMBDA(x,x)(t))`, `=TYPE(INDEX(t,1))`, `=TYPE(INDEX(t,3))` and `=TYPE(INDEX(t,0,1))`
-/// 64, while a single answer is no array handed on: `=TYPE(INDEX(t,5))` 16 (#REF! both ways),
-/// `=LET(v,..,TYPE(LAMBDA(w,MAX(w))(v)))` 1, and `=TYPE(XLOOKUP(60,t,t))`, `=TYPE(DROP(t,1))`,
-/// `=TYPE(CHOOSEROWS(t,3))`, `=TYPE(INDEX(t,3,1))` 16 and `=TYPE(SWITCH(1,1,t))` 1 read the one value).
-///
-/// IFERROR and IFNA over such an array work out both too, and what they give is read differently
-/// ([`CalcArray::worked_out_as_one_value`]): a function that aggregates its values (SUM, COUNT,
-/// MEDIAN, CONCAT, MATCH) reads the whole, one that takes an array at the root (ROWS, VSTACK,
-/// TAKE, SUMPRODUCT, XMATCH) the one value, and IF, CHOOSE and a LET name hand on the whole
-/// (Excel 16.0.20625, sweep280 whole r11 ie6, ie7).
-///
-/// A boxed array is read as a reference to its cells is, and what a call works out over it
-/// follows from that (Excel 16.0.20625, sweep280 whole r14 fg1, fg2, op1, op2, with B the box
-/// {7;2}):
-/// - An operator or a function that reads one value, run once per element of the box, gives a
-///   box of what it worked out: a value box ([`CalcArray::value_boxed`]). Like a box it shows its
-///   first element and is one value where one value is taken (`=B+0` 7, `=TYPE(B+0)` 1), and a
-///   place that takes an array at the root reads it whole (`=ROWS(B+0)` 2, `=INDEX(B+0,2)` 2,
-///   `=VSTACK(B+0,1)` spills 7;2;1, `=SUMPRODUCT(B+0)` 9); but an aggregate place reads its first
-///   element, where it reads the box whole (`=SUM(B+0)` 7, `=COUNTA(B+0)` 1, `=MAX(..)` 7, against
-///   `=SUM(B)` 9, `=COUNTA(B)` 2). IF, CHOOSE and a LET name give it on as its first element
-///   (`=ROWS(IF(TRUE,B+0))` 1).
-/// - A function that reads its argument itself and runs once per element of an array (N, T,
-///   MATCH's match_type) or one of the Analysis ToolPak's functions, over the box, gives the array
-///   it worked out with no one value ([`CalcArray::over_box`]): shown, or read where one value is
-///   taken, it is #VALUE! (`=N(B)`, `=QUOTIENT(B,1)`, `=N(B)+0`, `=ISERROR(N(B))`), every array
-///   place reads it whole (`=SUM(N(B))` 9, `=COUNTA(N(B))` 2, `=TYPE(N(B))` 64), and an operator or
-///   a function run once per element of it gives such an array again. IF, CHOOSE and LET give it
-///   on boxed (`=IF(TRUE,N(B))` 7, `=SUM(IF(TRUE,N(B)))` 9, `=COUNTA(IF(TRUE,N(B))+0)` 1), and
-///   IFERROR and IFNA as a value box (`=SUM(IFERROR(N(B),0))` 7, `=ROWS(..)` 2). Over a value box
-///   these functions give a value box (`=ROWS(N(B+0))` 2, `=SUM(N(B+0))` 7).
+/// Excel 16.0.20625 throughout unless said; the detailed evidence is at each mark's method and in
+/// calc-fml run.rs.
 #[derive(Clone, Debug)]
 pub struct CalcArray {
     shape: ArrayShape,
     cells: Arc<[CalcValue]>,
     exposure: ArrayExposure,
-    /// What a function reads from an array given on as one value, when it is not the first element.
+    /// The one value, when it is not the first element: what a function reads from an array given
+    /// on as one value ([`CalcArray::seen_as_one_value`]), or a box's ([`CalcArray::boxed_as`]).
     seen: Option<Arc<CalcValue>>,
+    /// How an array given on as one value was given on ([`CalcArray::given_on_by`]).
+    marks: GivenOn,
+    /// When the array was given on as one value ([`CalcArray::made_since`]); 0 for any other.
+    made: u64,
+}
+
+/// The order in which one evaluation gives arrays on as one value ([`CalcArray::made_since`]): each
+/// one made takes the next place. It belongs to the evaluation, which starts it afresh
+/// ([`Self::restart`]) and keeps it while it is suspended, so that no answer depends on what else
+/// the process worked out before or beside it. Places start at 1; 0 is an array made where no
+/// evaluation's order runs, which counts as made before any. Like every type here it may cross
+/// threads with its evaluation, so its count is atomic; no two evaluations share one.
+#[derive(Debug, Default)]
+pub struct OneValueOrder {
+    /// The place the last array made took.
+    last: AtomicU64,
+}
+
+impl OneValueOrder {
+    /// An order with no array made yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The order as an evaluation starts: no array made yet.
+    pub fn restart(&self) {
+        self.last.store(0, Ordering::Relaxed);
+    }
+
+    /// The next place, which the array given on as one value now takes.
+    pub fn next(&self) -> u64 {
+        self.last.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    /// The place the next array made will take: one made from now on is made since it
+    /// ([`CalcArray::made_since`]).
+    pub fn clock(&self) -> u64 {
+        self.last.load(Ordering::Relaxed) + 1
+    }
+}
+
+/// How an array given on as one value was given on ([`CalcArray::given_on_by`]), in order: a call
+/// that hands it on (a reference operand) is one that may give a reference.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum GivenOn {
+    /// As the call that gave it on as one value made it, or worked out by a call that gives values.
+    #[default]
+    Made,
+    /// By a call that may give a reference.
+    ThroughReference,
+    /// As a reference operand gives it.
+    HandedOn,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -231,9 +291,9 @@ enum ArrayExposure {
     ValueBoxed,
     OverBox,
     Computed,
+    GivenBack,
     SpillWhenIndexed,
     OneValue,
-    OneValueHandedOn,
     OneValueWorkedOut,
 }
 
@@ -242,14 +302,14 @@ impl PartialEq for CalcArray {
         // The origin of an ordinary array changes its exposure only once GROUPBY or
         // PIVOTBY holds it in a cell.
         let exposure = |array: &Self| match array.exposure {
-            ArrayExposure::Computed => ArrayExposure::Ordinary,
-            ArrayExposure::OneValueHandedOn => ArrayExposure::OneValue,
+            ArrayExposure::Computed | ArrayExposure::GivenBack => ArrayExposure::Ordinary,
             exposure => exposure,
         };
         self.shape == other.shape
             && exposure(self) == exposure(other)
             && self.cells == other.cells
             && self.seen == other.seen
+            && self.marks == other.marks
     }
 }
 
@@ -265,6 +325,8 @@ impl CalcArray {
             cells: cells.into(),
             exposure: ArrayExposure::Ordinary,
             seen: None,
+            marks: GivenOn::Made,
+            made: 0,
         })
     }
 
@@ -276,6 +338,8 @@ impl CalcArray {
             cells: cells.into(),
             exposure: self.exposure,
             seen: self.seen.clone(),
+            marks: self.marks,
+            made: self.made,
         })
     }
 
@@ -286,6 +350,8 @@ impl CalcArray {
             cells: Arc::from([value]),
             exposure: ArrayExposure::Ordinary,
             seen: None,
+            marks: GivenOn::Made,
+            made: 0,
         }
     }
 
@@ -327,6 +393,20 @@ impl CalcArray {
         self
     }
 
+    /// The values of a reference a group's cell holds, as the box it stands for: its one value is
+    /// the reference's implicit intersection with the formula's cell, `one`, not its first element
+    /// (see the type's documentation).
+    pub fn boxed_as(mut self, one: CalcValue) -> Self {
+        self.exposure = ArrayExposure::Boxed;
+        self.seen = Some(Arc::new(one));
+        self
+    }
+
+    /// The one value of a box ([`CalcArray::boxed_as`]), when it is not its first element.
+    pub fn box_one_value(&self) -> Option<&CalcValue> {
+        self.seen.as_deref().filter(|_| matches!(self.exposure, ArrayExposure::Boxed))
+    }
+
     /// Whether this array was taken out of an array's cell, or is a value box worked out over one
     /// (see the type's documentation).
     pub const fn is_boxed(&self) -> bool {
@@ -359,39 +439,61 @@ impl CalcArray {
         matches!(self.exposure, ArrayExposure::OverBox)
     }
 
-    /// This array given on as one value (see the type's documentation).
-    pub fn given_as_one_value(mut self) -> Self {
+    /// This array given on as one value, made at `made`, its place in the evaluation's order
+    /// ([`OneValueOrder::next`]; see the type's documentation).
+    pub fn given_as_one_value(mut self, made: u64) -> Self {
         self.exposure = ArrayExposure::OneValue;
+        self.marks = GivenOn::Made;
+        self.made = made;
         self
     }
 
-    /// Whether this array is given on as one value (see the type's documentation).
-    pub const fn is_one_value(&self) -> bool {
-        matches!(
-            self.exposure,
-            ArrayExposure::OneValue | ArrayExposure::OneValueHandedOn | ArrayExposure::OneValueWorkedOut
-        )
-    }
-
-    /// This array given on as one value, marked as handed on as it is (see the type's
-    /// documentation); any other array as it is.
-    pub fn handed_on_as_one_value(mut self) -> Self {
-        if self.exposure == ArrayExposure::OneValue {
-            self.exposure = ArrayExposure::OneValueHandedOn;
+    /// This array given on as one value, as a call gave it on: `through_reference` when the call
+    /// may give a reference (IF, CHOOSE, INDEX, TAKE, DROP, XLOOKUP, SWITCH, IFS), a LET name or a
+    /// LAMBDA did; `handed_on` when it is what a reference operand gives (IF, CHOOSE, INDEX, a LET
+    /// name, LET's result, a LAMBDA's call). N, T, MATCH's match_type and the ToolPak functions work
+    /// such an array out over both its faces only through a reference; IFERROR, IFNA and TRANSPOSE,
+    /// which build their own array, only when it was not handed on (Excel 16.0.20625, sweep280 whole
+    /// r14 nm1, vf1, vf2, vf3, with t standing for 2;7;4 or 6;1;3;8: `=ROWS(N(TRANSPOSE(..)))` 3,
+    /// `=ROWS(N(IF(TRUE,t)))` 1, `=ROWS(N(TAKE(t,2)))` 1, `=ROWS(N(SORT(t)))` 3;
+    /// `=ROWS(IFERROR(t,0))` 1 written in place, `=ROWS(IFERROR(IF(TRUE,t),0))` 3,
+    /// `=ROWS(IFERROR(TAKE(t,2),0))` 1, `=ROWS(IFERROR(INDEX(t,0,1),0))` 4,
+    /// `=COLUMNS(TRANSPOSE(LAMBDA(x,x)(t)))` 3). An array that is not given on as one value keeps no
+    /// mark.
+    pub fn given_on_by(mut self, through_reference: bool, handed_on: bool) -> Self {
+        if self.is_one_value() {
+            self.marks = if handed_on {
+                GivenOn::HandedOn
+            } else if through_reference {
+                GivenOn::ThroughReference
+            } else {
+                GivenOn::Made
+            };
         }
         self
     }
 
-    /// Whether [`CalcArray::handed_on_as_one_value`] marks this array.
-    pub const fn is_one_value_handed_on(&self) -> bool {
-        matches!(self.exposure, ArrayExposure::OneValueHandedOn)
+    /// Whether [`CalcArray::given_on_by`] marked this array as given on through a reference, as
+    /// every array handed on is.
+    pub fn is_one_value_through_reference(&self) -> bool {
+        self.is_one_value() && self.marks >= GivenOn::ThroughReference
+    }
+
+    /// Whether [`CalcArray::given_on_by`] marked this array as handed on.
+    pub fn is_one_value_handed_on(&self) -> bool {
+        self.is_one_value() && self.marks == GivenOn::HandedOn
+    }
+
+    /// Whether this array is given on as one value (see the type's documentation).
+    pub const fn is_one_value(&self) -> bool {
+        matches!(self.exposure, ArrayExposure::OneValue | ArrayExposure::OneValueWorkedOut)
     }
 
     /// This array given on as one value, marked as what IFERROR or IFNA worked out element by
     /// element over a one-value array: a function that aggregates values reads it whole (see the
     /// type's documentation).
     pub fn worked_out_as_one_value(mut self) -> Self {
-        if matches!(self.exposure, ArrayExposure::OneValue | ArrayExposure::OneValueHandedOn) {
+        if self.exposure == ArrayExposure::OneValue {
             self.exposure = ArrayExposure::OneValueWorkedOut;
         }
         self
@@ -402,12 +504,36 @@ impl CalcArray {
         matches!(self.exposure, ArrayExposure::OneValueWorkedOut)
     }
 
-    /// This array given on as one value, of which a function reads `seen` (see the type's
-    /// documentation).
-    pub fn given_as_one_value_seen_as(mut self, seen: CalcValue) -> Self {
+    /// This array given on as one value, of which a function reads `seen`, made at `made`, its place
+    /// in the evaluation's order ([`OneValueOrder::next`]; see the type's documentation).
+    pub fn given_as_one_value_seen_as(mut self, seen: CalcValue, made: u64) -> Self {
         self.exposure = ArrayExposure::OneValue;
         self.seen = Some(Arc::new(seen));
+        self.marks = GivenOn::Made;
+        self.made = made;
         self
+    }
+
+    /// Whether this array was given on as one value at or after `clock`, a place in the order of
+    /// the evaluation that made it ([`OneValueOrder::clock`]): made then, not worked out over one
+    /// made before (see [`CalcArray::made_as`]).
+    pub fn made_since(&self, clock: u64) -> bool {
+        self.is_one_value() && self.made >= clock
+    }
+
+    /// This array, given on as one value, as made when `from` was: what a call works out over an
+    /// array given on as one value gives that one value on, not one of its own.
+    pub fn made_as(mut self, from: &CalcArray) -> Self {
+        if self.is_one_value() && from.is_one_value() {
+            self.made = from.made;
+        }
+        self
+    }
+
+    /// When this array was given on as one value, for [`CalcArray::made_as`] the earliest of
+    /// several: 0 when it is not one.
+    pub const fn made(&self) -> u64 {
+        if self.is_one_value() { self.made } else { 0 }
     }
 
     /// What a function reads from this array given on as one value, when it is not its first
@@ -420,6 +546,8 @@ impl CalcArray {
     pub fn ordinary(mut self) -> Self {
         self.exposure = ArrayExposure::Ordinary;
         self.seen = None;
+        self.marks = GivenOn::Made;
+        self.made = 0;
         self
     }
 
@@ -437,9 +565,41 @@ impl CalcArray {
         matches!(self.exposure, ArrayExposure::Computed)
     }
 
-    /// Store a GROUPBY or PIVOTBY aggregation result as one cell (dc-h9u).
-    pub fn held_in_group_cell(mut self) -> Self {
+    /// This array, worked out element by element ([`Self::computed_for_group_index`]), as IFERROR
+    /// or IFNA give back an array they were given that was not worked out (see
+    /// [`Self::taken_where`]).
+    pub fn given_back(mut self) -> Self {
         if self.exposure == ArrayExposure::Computed {
+            self.exposure = ArrayExposure::GivenBack;
+        }
+        self
+    }
+
+    /// Whether [`CalcArray::given_back`] marks this array.
+    pub const fn is_given_back(&self) -> bool {
+        matches!(self.exposure, ArrayExposure::GivenBack)
+    }
+
+    /// This array as a place takes it: what IFERROR or IFNA gave back ([`Self::given_back`]) is
+    /// the array they were given where the place takes an array (`takes_array`), and an array
+    /// worked out element by element anywhere else, where they ran once per element. Excel
+    /// 16.0.20625, sweep280 whole r16 fc1, fc2, t standing for 5;3;9: `=ROWS(FILTER(t,IFERROR(
+    /// {1;0;1},0)))`, `=SUMPRODUCT(t,IFNA({1;1;1},0))` and `=ROWS(FILTER(t,TAKE(IFERROR(..),3)))`
+    /// read t as its one value (#VALUE!), while `=ROWS(FILTER(t,IF(TRUE,IFERROR({1;0;1},0))))`,
+    /// `..LET(z,IFERROR(..),z)..`, `..IFS(TRUE,IFERROR(..))..` and `=SUM(CHOOSEROWS(t,IFERROR(
+    /// {2;3},0)))` read it whole (2 and 12).
+    pub fn taken_where(mut self, takes_array: bool) -> Self {
+        if self.exposure == ArrayExposure::GivenBack {
+            self.exposure = if takes_array { ArrayExposure::Ordinary } else { ArrayExposure::Computed };
+        }
+        self
+    }
+
+    /// Store a GROUPBY or PIVOTBY aggregation result as one cell (dc-h9u). A group's LAMBDA gives
+    /// its result where no array is taken: what IFERROR or IFNA gave back is worked out there
+    /// ([`Self::taken_where`]).
+    pub fn held_in_group_cell(mut self) -> Self {
+        if matches!(self.exposure, ArrayExposure::Computed | ArrayExposure::GivenBack) {
             self.exposure = ArrayExposure::SpillWhenIndexed;
         }
         self
@@ -495,6 +655,7 @@ impl CalcArray {
     pub fn representation_eq(&self, other: &Self) -> bool {
         self.shape == other.shape
             && self.exposure == other.exposure
+            && self.marks == other.marks
             && match (&self.seen, &other.seen) {
                 (None, None) => true,
                 (Some(left), Some(right)) => left.representation_eq(right),
@@ -941,6 +1102,7 @@ enum ValueMetadata {
     HelperElement,
     Written,
     Unread(CellKey),
+    Whole(CalcValue),
 }
 
 impl fmt::Debug for CalcValue {
@@ -962,6 +1124,9 @@ impl fmt::Debug for CalcValue {
         }
         if let Some(cell) = self.unread_cell() {
             out.field("unread", &cell);
+        }
+        if let Some(whole) = self.whole_face() {
+            out.field("whole", whole);
         }
         out.finish()
     }
@@ -1146,6 +1311,48 @@ impl CalcValue {
         }
     }
 
+    /// This value, what a call worked out over the one value of an array given on as one value
+    /// (see [`CalcArray`]), carrying `whole`, what the same call worked out over the whole array.
+    /// It is this value wherever it is shown or read; a call given it is worked out over both
+    /// again, and a function that returns an array shows what it worked out over the whole (Excel
+    /// 16.0.20625, sweep280 whole r15 tj1, tj2, t standing for 4;9;2;5: `=SUM(t)` is 4 and
+    /// `=VSTACK(SUM(t),0)` spills 20;0, `=IF(SUM(t)>10,"big","small")` is small and
+    /// `=VSTACK(IF(..),0)` spills big;0, `=TEXTJOIN(",",,t)` is "4" and
+    /// `=TEXTSPLIT(TEXTJOIN(",",,t),",")` spills 4|9|2|5). A value that carries other qualification
+    /// (a LAMBDA, an image, ...), an array or a reference, is left as it is, and so is a whole that
+    /// is no plain value.
+    pub fn with_whole(self, whole: CalcValue) -> Self {
+        let plain = |value: &CalcValue| {
+            (value.metadata.is_none() || value.is_written())
+                && !matches!(value.core, CoreValue::Array(_) | CoreValue::Reference(_))
+        };
+        let whole = whole.without_whole();
+        if !plain(&self) || !plain(&whole) || whole.representation_eq(&self) {
+            return self;
+        }
+        Self {
+            core: self.core,
+            metadata: Some(Arc::new(ValueMetadata::Whole(whole))),
+        }
+    }
+
+    /// What the call that gave this value worked out over the whole array ([`Self::with_whole`]).
+    pub fn whole_face(&self) -> Option<&CalcValue> {
+        match self.metadata.as_deref() {
+            Some(ValueMetadata::Whole(whole)) => Some(whole),
+            _ => None,
+        }
+    }
+
+    /// This value without what [`Self::with_whole`] gave it.
+    pub fn without_whole(self) -> Self {
+        if self.whole_face().is_some() {
+            Self { core: self.core, metadata: None }
+        } else {
+            self
+        }
+    }
+
     /// The cell of an element not read yet ([`Self::unread`]).
     pub fn unread_cell(&self) -> Option<CellKey> {
         match self.metadata.as_deref() {
@@ -1304,7 +1511,8 @@ impl CalcValue {
                 | ValueMetadata::GroupCellReference
                 | ValueMetadata::HelperElement
                 | ValueMetadata::Written
-                | ValueMetadata::Unread(_),
+                | ValueMetadata::Unread(_)
+                | ValueMetadata::Whole(_),
             )
             | None => None,
         }
@@ -1382,6 +1590,7 @@ impl CalcValue {
             (Some(ValueMetadata::Image(left)), Some(ValueMetadata::Image(right))) => left == right,
             (Some(ValueMetadata::Cube(left)), Some(ValueMetadata::Cube(right))) => left == right,
             (Some(ValueMetadata::Unread(left)), Some(ValueMetadata::Unread(right))) => left == right,
+            (Some(ValueMetadata::Whole(left)), Some(ValueMetadata::Whole(right))) => left.representation_eq(right),
             _ => false,
         };
         same_qualification
@@ -1410,6 +1619,40 @@ mod tests {
         fn as_any(&self) -> &dyn Any {
             self
         }
+    }
+
+    /// dc-gev3i: an array given on as one value is made at its place in one evaluation's order: a
+    /// second order, or the same order started afresh, does not see what another made, and an
+    /// array made where no order runs (place 0) counts as made before any.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[allow(non_snake_case)]
+    fn dc_gev3i__one_value_order_belongs_to_one_evaluation() {
+        let one = |made: u64| {
+            CalcArray::from_rows(vec![vec![CalcValue::number(4.0)], vec![CalcValue::number(9.0)]])
+                .expect("a column")
+                .given_as_one_value(made)
+        };
+        let order = OneValueOrder::new();
+        let before = one(order.next());
+        let clock = order.clock();
+        let during = one(order.next());
+        assert!(!before.made_since(clock));
+        assert!(during.made_since(clock));
+        assert!(!one(0).made_since(clock));
+        // Another evaluation's order, however far it went, starts at the first place.
+        let other = OneValueOrder::new();
+        for _ in 0..1000 {
+            other.next();
+        }
+        order.restart();
+        assert_eq!(order.clock(), 1);
+        assert_eq!(OneValueOrder::new().next(), 1);
+        // A value worked out over an array keeps when that array was made.
+        let worked = one(order.next()).made_as(&before);
+        assert_eq!(worked.made(), before.made());
+        // An array that is not given on as one value has no place.
+        assert!(!CalcArray::from_scalar(CalcValue::number(1.0)).made_since(0));
     }
 
     /// dc-dxm: [`CalcValue::core_ref`] gives each variant of the stored core, copying the
