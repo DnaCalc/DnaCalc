@@ -289,3 +289,20 @@ mod tests {
         }
     }
 }
+
+/// Whether `text` is an A1 cell on the grid (`B3`, `$B$3`, `XFD1048576`; not `XFE1` or `B`).
+pub(crate) fn a1_cell(text: &str) -> bool {
+    matches!(a1_syntax(text), Some(Spelled::Cell(_)))
+}
+
+/// Whether `text` is an A1 column on the grid without a `$` (`B`, `XFD`), which only a range
+/// makes a reference (`B:B`).
+pub(crate) fn a1_column(text: &str) -> bool {
+    !text.contains('$') && matches!(a1_syntax(text), Some(Spelled::Column(_)))
+}
+
+/// Whether `text` is an R1C1 cell, row or column that lies on the grid from some cell (`R1C1`,
+/// `RC[-1]`, `R`, `C5`; not `R0` or `C16385`).
+pub(crate) fn r1c1_reference(text: &str) -> bool {
+    matches!(r1c1(text), Some(Spelled::Cell(_) | Spelled::Row(_) | Spelled::Column(_)))
+}

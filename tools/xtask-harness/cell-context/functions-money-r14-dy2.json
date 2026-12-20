@@ -1,0 +1,22 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"money-r14-dy2":{"names":{},"sheets":[{"cells":{"B1":"text:abc","B2":"=NA()","B3":"=1/0","B4":"0x40e5f90000000000"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=DAYS360(B1,B2)","function":"DAYS360","id":"money-r14-dy2 0000","layout":"money-r14-dy2","layout_sha":"aa933109b14a0ec7dbbf4845ac199803d8a622b43a3f9ff0018105d06e7423fd"},
+{"at":"D!AC1","formula":"=DAYS360(B2,B1)","function":"DAYS360","id":"money-r14-dy2 0001","layout":"money-r14-dy2","layout_sha":"d334f165f50c3c395c1e28d6762cff58a096bbcc2f43bc8e6efc8379ae9e02f7"},
+{"at":"D!AC1","formula":"=DAYS360(B4,B1,B3)","function":"DAYS360","id":"money-r14-dy2 0002","layout":"money-r14-dy2","layout_sha":"c9b3e4727969e9ce4a08ec895d4581b5c227c0957b3bc45a42e3c9272efdc835"},
+{"at":"D!AC1","formula":"=DAYS360(B4,B3,B1)","function":"DAYS360","id":"money-r14-dy2 0003","layout":"money-r14-dy2","layout_sha":"5f7a0f10e2553d6f4e4cb3461abb9a56817ca61406ccbab4022a83be20ec9a63"},
+{"at":"D!AC1","formula":"=DAYS360(B1,B4,B3)","function":"DAYS360","id":"money-r14-dy2 0004","layout":"money-r14-dy2","layout_sha":"f012036d58d07ec94cfac88829b09b18842b5d83f30850f75192e4e01292e8ed"},
+{"at":"D!AC1","formula":"=DAYS360(B4,B4,B2)","function":"DAYS360","id":"money-r14-dy2 0005","layout":"money-r14-dy2","layout_sha":"654146fa23ffce5b4f3b4899d22a0920f0189a54eaac5cd883ccddfd588687c1"},
+{"at":"D!AC1","formula":"=DAYS360(\"\",B3)","function":"DAYS360","id":"money-r14-dy2 0006","layout":"money-r14-dy2","layout_sha":"74a68216cfa3356f0b91c439e3c021c8647784d333f5e1e0ae52130cba0c1eb6"},
+{"at":"D!AC1","formula":"=DAYS360(B3,\"\")","function":"DAYS360","id":"money-r14-dy2 0007","layout":"money-r14-dy2","layout_sha":"c6bfedecf643d7850237a87435149e846e9cc0a6039127a5805c5f838fd0e36b"},
+{"at":"D!AC1","formula":"=DAYS360(B4,\"2024-13-45\",B2)","function":"DAYS360","id":"money-r14-dy2 0008","layout":"money-r14-dy2","layout_sha":"cc77fcebd78ac6e9ad52b3fed249f5d1ae3725257bbf51ecf5086d0799a4a81a"},
+{"at":"D!AC1","formula":"=DAYS360({1;\"q\"},B3)","function":"DAYS360","id":"money-r14-dy2 0009","layout":"money-r14-dy2","layout_sha":"c5d6bbf571d4f638d967a3e0906c1e009b1cca852a94c95634c028cd59b457fa"},
+{"at":"D!AC1","formula":"=DAYS360(B4,{#N/A,\"q\",45100})","function":"DAYS360","id":"money-r14-dy2 0010","layout":"money-r14-dy2","layout_sha":"18f4416ab1ded4ddfd759baba6c13dfea1d0198234009193403514912fc88a73"},
+{"at":"D!AC1","formula":"=DAYS360(-5,B1)","function":"DAYS360","id":"money-r14-dy2 0011","layout":"money-r14-dy2","layout_sha":"352c06331b8abc4016fe85192042f8eb7460004486ac90dae9b5450947800c99"},
+{"at":"D!AC1","formula":"=DAYS360(B1,-5)","function":"DAYS360","id":"money-r14-dy2 0012","layout":"money-r14-dy2","layout_sha":"e9e74391049ad431fccb227116e1b883898868c1bd3ad5dc4bf5ab6888b4c898"},
+{"at":"D!AC1","formula":"=DAYS360(-5,B2)","function":"DAYS360","id":"money-r14-dy2 0013","layout":"money-r14-dy2","layout_sha":"b53e8b6c4f7739aa0ce9a1ff4fdda539db842073e3e0891b963f9038e0bbfc58"},
+{"at":"D!AC1","formula":"=DAYS360(B4,45100,{TRUE,\"x\",#N/A})","function":"DAYS360","id":"money-r14-dy2 0014","layout":"money-r14-dy2","layout_sha":"240f0dcf5735875a0b8ea9fd36317d4e5bba99230b82e0392eb4bc7648ca5fb7"},
+{"at":"D!AC1","formula":"=DAYS360(DATE(2024,2,29),DATE(2025,2,28),FALSE)","function":"DAYS360","id":"money-r14-dy2 0015","layout":"money-r14-dy2","layout_sha":"daa3911617e02d01f331f98760c272b4afdd00ec4fd80682616e8a5eb0e5de47"},
+{"at":"D!AC1","formula":"=DAYS360(DATE(2024,2,29),DATE(2024,3,31),FALSE)","function":"DAYS360","id":"money-r14-dy2 0016","layout":"money-r14-dy2","layout_sha":"d50eb997efa32d9ddfffbf35c08f4aa14d52064d151dd49e34ed51074577d9b0"},
+{"at":"D!AC1","formula":"=DAYS360(DATE(2025,2,28),DATE(2025,3,31),FALSE)","function":"DAYS360","id":"money-r14-dy2 0017","layout":"money-r14-dy2","layout_sha":"8aedcef434d94cc7380a49212fdaa302adac01d50b800bd0acbc06a91f89478d"},
+{"at":"D!AC1","formula":"=DAYS360(DATE(2024,2,29),DATE(2024,2,29),FALSE)","function":"DAYS360","id":"money-r14-dy2 0018","layout":"money-r14-dy2","layout_sha":"20bb7733c9a984ca74e8ac3d3b1365e56f49a182ac0891b7be8e61b6dd9bd64d"},
+{"at":"D!AC1","formula":"=DAYS360(DATE(2024,2,29),DATE(2028,2,29),FALSE)","function":"DAYS360","id":"money-r14-dy2 0019","layout":"money-r14-dy2","layout_sha":"b8d6bc6498fb60ff933ff4dc1dc68012b6c55bcfb40e13b5503559cc4d0d8349"}
+]}

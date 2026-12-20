@@ -1700,6 +1700,7 @@ impl<'a> WorkbookReader<'a> {
                 || state.blocked_spill_area(at).is_some())
         {
             read.set(true);
+            crate::work_count::add(|work| work.anchor_reads += 1);
             return true;
         }
         false
@@ -1880,6 +1881,7 @@ impl<'a> WorkbookReader<'a> {
                     && view.state.spills.covering(at).is_none()
                 {
                     read.set(true);
+                    crate::work_count::add(|work| work.prior_blank_reads += 1);
                     return Overlay::Blank;
                 }
                 // A child carries its producer's qualifications just like an anchor read.
@@ -2241,6 +2243,7 @@ impl ReferenceReader for WorkbookReader<'_> {
         };
         self.read_area(request, area, sink);
         if anchor.is_some() {
+            crate::work_count::add(|work| work.lazy_anchor_reads += 1);
             self.spill_anchor_read = anchor;
         }
         self.uncomputed.set(uncomputed);
@@ -2300,6 +2303,7 @@ impl ReferenceReader for WorkbookReader<'_> {
         request: calc_fml::ReadRequest,
         at: CellKey,
     ) -> Result<CellRead, ReadContractError> {
+        crate::work_count::add(|work| work.cell_reads += 1);
         if self.external_sheet(at.sheet()).is_some() {
             return calc_fml::reference::read_cell_by_area(self, request, at);
         }

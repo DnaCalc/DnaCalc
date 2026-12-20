@@ -1934,3 +1934,69 @@ fn dc_1yqlq__toolpak_arguments_refuse_ranges_and_t_reads_the_first_cell() {
         assert_eq!(shown(&session, at(row + values.len() as u32, column)), "Empty", "{formula} spills no further");
     }
 }
+
+/// dc-mlhgn: a reference whose spill holds its own anchor (`=AC1:AC100000` in AC1, the R1C1
+/// reading of `=LET(B2,5,C)` there) is placed by work that grows in proportion to the spill. Its
+/// placement check reads the area cell by cell; each read was looked up against every read stamped
+/// before it, so the time grew with the square of the spill (100,000 rows took 240 s). Every count
+/// of the entry and of the recalculation after it, at twice the spill, is at most twice the count,
+/// with the spill's values unchanged: Excel's 0 in each cell (16.0.20625 through the cell-context
+/// service, 2026-12-20, money-r15-rh `=AC1:AC5`).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_mlhgn__a_spill_over_its_own_anchor_takes_work_in_proportion_to_its_size() {
+    let work = |mode, formula: &dyn Fn(u32) -> String, rows: u32| {
+        let mut session = HostSession::open(
+            Arc::new(MemorySource::new(calc_host::blank_package())),
+            &OpenPolicy::default(),
+            HostOptions { calc_mode: Some(mode), ..HostOptions::default() },
+        )
+        .unwrap();
+        let sheet = session.host().sheets()[0].id();
+        let at = |row| CellKey::new(sheet, row, 29).unwrap();
+        let text = formula(rows);
+        let _ = calc_host::take_spill_work();
+        let entered = session.dispatch(SkinIntent::EnterCell { at: at(1), text: text.clone() });
+        let mut work = vec![calc_host::take_spill_work()];
+        assert!(entered.accepted(), "{text}");
+        // A recalculation of the placed spill reads its own anchor lazily on a Manual workbook.
+        assert!(session.dispatch(SkinIntent::Recalculate).accepted(), "{text}");
+        work.push(calc_host::take_spill_work());
+        assert_eq!(session.host().spill_area(at(1)).map(|a| a.last()), Some(at(rows)), "{text}");
+        // A Manual workbook shows the entry's held result until it recalculates.
+        let page = project(session.host(), &ProjectionRequest { cells: vec![at(1), at(2), at(rows)] }).unwrap();
+        for cell in page.cells() {
+            let value = match cell.value() {
+                ProjectedValue::Calculated { value, .. } => Some(value),
+                ProjectedValue::Stale(stale) if mode == CalcMode::Manual => stale.last_value(),
+                _ => None,
+            };
+            assert_eq!(value.and_then(|v| v.as_number()), Some(0.0), "{text} {mode:?}: {:?}", cell.value());
+        }
+        work
+    };
+    let formulas: [&dyn Fn(u32) -> String; 2] =
+        [&|rows| format!("=AC1:AC{rows}"), &|rows| format!("=OFFSET(AC1,0,0,{rows},1)")];
+    for mode in [CalcMode::Manual, CalcMode::Automatic] {
+        for formula in formulas {
+            let (once, twice) = (work(mode, formula, 2000), work(mode, formula, 4000));
+            let text = formula(2000);
+            assert!(once[0].cell_reads >= 1999 && once[0].stamp_lookups >= 1999, "{text} {mode:?}: {once:?}");
+            let counts = |w: calc_host::SpillWork| {
+                [
+                    w.evaluations,
+                    w.anchor_reads,
+                    w.lazy_anchor_reads,
+                    w.prior_blank_reads,
+                    w.placement_checks,
+                    w.cell_reads,
+                    w.stamp_lookups,
+                ]
+            };
+            let all = |w: Vec<calc_host::SpillWork>| w.into_iter().flat_map(counts).collect::<Vec<_>>();
+            for (small, large) in all(once.clone()).into_iter().zip(all(twice.clone())) {
+                assert!(large <= 2 * small + 8, "{text} {mode:?}: {once:?} then {twice:?}");
+            }
+        }
+    }
+}

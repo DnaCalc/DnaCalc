@@ -1124,7 +1124,7 @@ pub fn convert_notation_with_type(
     reference_type: Option<ReferenceType>,
     catalog: &dyn ReferenceCatalog,
 ) -> Option<String> {
-    convert_notation_impl(text, at, from, to, reference_type, catalog, false)
+    convert_notation_impl(text, at, from, to, reference_type, catalog, Placing::Formula)
 }
 
 /// Spell an invariant R1C1 name definition as the document stores it in A1 notation.
@@ -1136,8 +1136,37 @@ pub fn convert_defined_name_r1c1(
 ) -> Option<String> {
     let origin = CellKey::new(sheet, 1, 1).expect("A1 is within the sheet");
     convert_notation_impl(
-        text, origin, ReferenceNotation::R1C1, ReferenceNotation::A1, None, catalog, true,
+        text, origin, ReferenceNotation::R1C1, ReferenceNotation::A1, None, catalog, Placing::Name,
     )
+}
+
+/// The formula `text` (without `=`) typed in the cell `at` read in R1C1 notation, as Excel's entry
+/// reads a formula that does not read in A1 ([`crate::eval::check_entry_in`]), written in A1
+/// notation in the form a file stores it, as the document holds every formula: each reference in
+/// A1, a relative one wrapping round the grid's edge (`=ROW(R[-1]C)` in row 1 is 1048576 and
+/// shows `=ROW(AC1048576)`); each LET name and LAMBDA parameter, and each use of one, with the
+/// file prefix `_xlpm.`, so that a reference spelt like a name in scope stays a reference
+/// (`=LET(A1,2,A1+R[-6]C[-4])` in E7 is 5 and shows `=LET(A1,2,A1+A1)`); and each name that would
+/// read as a reference in A1 as Excel shows it, an A1 cell in quotes (`=LET(m1,1,m1+B3)` shows
+/// `=LET(m1,1,m1+'B3')` and is #NAME?, `D!A1` shows `D!'A1'`) and the second of two column letters
+/// in parentheses (`SUM(A:B)` shows `SUM(A:(B))`) (sweep280 money r18 RB, RD and RG, Excel
+/// 16.0.20625). `None` when the formula does not read in R1C1 either.
+pub fn read_entry_in_r1c1(text: &str, at: CellKey, catalog: &dyn ReferenceCatalog) -> Option<String> {
+    convert_notation_impl(text, at, ReferenceNotation::R1C1, ReferenceNotation::A1, None, catalog, Placing::Entry)
+}
+
+/// How a conversion to A1 places a relative reference, and what it does with one that does not bind.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Placing {
+    /// A formula's: an offset that leaves the grid is `#REF!`, and a reference that does not
+    /// bind is left as written.
+    Formula,
+    /// A defined name's: offsets wrap round the grid's edge, and a reference that does not bind
+    /// refuses the conversion.
+    Name,
+    /// A typed formula read in R1C1 ([`read_entry_in_r1c1`]): offsets wrap, and the names are
+    /// written as A1 text keeps them apart from references.
+    Entry,
 }
 
 fn convert_notation_impl(
@@ -1147,11 +1176,14 @@ fn convert_notation_impl(
     to: ReferenceNotation,
     reference_type: Option<ReferenceType>,
     catalog: &dyn ReferenceCatalog,
-    defined_name: bool,
+    placing: Placing,
 ) -> Option<String> {
     let source = format!("={text}");
     let tree = crate::parse_formula(&source);
     if !tree.diagnostics().is_empty() {
+        return None;
+    }
+    if placing == Placing::Entry && crate::eval::check_entry_in(&tree, from).is_err() {
         return None;
     }
     if from == to && reference_type.is_none() {
@@ -1160,10 +1192,13 @@ fn convert_notation_impl(
     let units: Vec<u16> = source.encode_utf16().collect();
     let anchor = FormulaAnchor::new(at);
     let mut replacements: Vec<(TextSpan, String)> = Vec::new();
+    if placing == Placing::Entry {
+        replacements = entry_names(&tree);
+    }
     for site in bind_references(&tree, from, anchor, catalog) {
         let operand = match &site.binding {
             Ok(operand) => operand,
-            Err(_) if defined_name => return None,
+            Err(_) if placing == Placing::Name => return None,
             Err(_) => continue,
         };
         if matches!(operand.shape, ReferenceShape::Deleted) {
@@ -1194,10 +1229,11 @@ fn convert_notation_impl(
         });
         let body = match to {
             ReferenceNotation::R1C1 => r1c1_text(shape),
-            ReferenceNotation::A1 => a1_text(shape, at, defined_name),
+            ReferenceNotation::A1 => a1_text(shape, at, placing != Placing::Formula),
         };
         replacements.push((site.span, format!("{qualifier}{body}")));
     }
+    replacements.sort_by_key(|(span, _)| span.start);
     let mut out: Vec<u16> = Vec::with_capacity(units.len());
     let mut at_unit = 0;
     for (span, text) in replacements {
@@ -1210,6 +1246,35 @@ fn convert_notation_impl(
         .ok()?
         .strip_prefix('=')
         .map(str::to_owned)
+}
+
+/// The edits that write the names of a formula read in R1C1 as A1 text keeps them
+/// ([`read_entry_in_r1c1`]).
+fn entry_names(tree: &crate::syntax::SyntaxTree) -> Vec<(TextSpan, String)> {
+    let names = crate::eval::names(tree);
+    let prefixed = |text: &str| {
+        crate::eval::without_prefix(text, calc_catalogue::PARAMETER_PREFIX).is_some()
+            || crate::eval::without_prefix(text, calc_catalogue::OPTIONAL_PARAMETER_PREFIX).is_some()
+    };
+    let parameter = |span: TextSpan, text: &str| (span, format!("{}{text}", calc_catalogue::PARAMETER_PREFIX));
+    let mut edits = Vec::new();
+    for token in names.declared.iter().chain(&names.bound_calls) {
+        if !prefixed(token.text()) && !token.text().starts_with('[') {
+            edits.push(parameter(token.span(), token.text()));
+        }
+    }
+    for leaf in &names.leaves {
+        if leaf.bound && !prefixed(leaf.text) {
+            edits.push(parameter(leaf.span, leaf.text));
+        } else if crate::eval::Names::a1_only_cell(leaf) {
+            edits.push((leaf.span, format!("'{}'", leaf.text)));
+        }
+    }
+    for &span in &names.column_pairs {
+        let text = names.leaves.iter().find(|leaf| leaf.span == span).map_or("", |leaf| leaf.text);
+        edits.push((span, format!("({text})")));
+    }
+    edits
 }
 
 fn change_reference_type(
@@ -1313,10 +1378,10 @@ fn r1c1_text(shape: ReferenceShape) -> String {
 }
 
 /// One A1 row (`3`, `$3`) or column (`B`, `$B`) at `anchor`; `None` off the grid.
-fn a1_axis(axis: AxisRef, anchor: u32, max: u32, column: bool, defined_name: bool) -> Option<String> {
+fn a1_axis(axis: AxisRef, anchor: u32, max: u32, column: bool, wrap: bool) -> Option<String> {
     let (dollar, index) = match axis {
         AxisRef::Absolute(index) => ("$", i64::from(index)),
-        AxisRef::Relative(_) if defined_name => ("", i64::from(super::wrap(axis, anchor, max))),
+        AxisRef::Relative(_) if wrap => ("", i64::from(super::wrap(axis, anchor, max))),
         AxisRef::Relative(offset) => ("", i64::from(anchor) + i64::from(offset)),
     };
     let index = u32::try_from(index)
@@ -1329,9 +1394,9 @@ fn a1_axis(axis: AxisRef, anchor: u32, max: u32, column: bool, defined_name: boo
     })
 }
 
-fn a1_text(shape: ReferenceShape, at: CellKey, defined_name: bool) -> String {
-    let row = |axis| a1_axis(axis, at.row(), MAX_ROWS, false, defined_name);
-    let column = |axis| a1_axis(axis, at.column(), MAX_COLUMNS, true, defined_name);
+fn a1_text(shape: ReferenceShape, at: CellKey, wrap: bool) -> String {
+    let row = |axis| a1_axis(axis, at.row(), MAX_ROWS, false, wrap);
+    let column = |axis| a1_axis(axis, at.column(), MAX_COLUMNS, true, wrap);
     let cell = |cell: super::CellRef| Some(format!("{}{}", column(cell.column)?, row(cell.row)?));
     let text = match shape {
         ReferenceShape::Cell(one) => cell(one),

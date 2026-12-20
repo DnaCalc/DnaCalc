@@ -24,10 +24,6 @@ enum AmorBasis {
     European30_360,
 }
 
-fn max_excel_serial() -> i64 {
-    excel_serial_from_ymd(WorkbookDateSystem::System1900, 9999, 12, 31).unwrap() as i64
-}
-
 fn parse_basis(value: f64) -> Result<AmorBasis, AmorDepreciationEvalError> {
     if !value.is_finite() || value < 0.0 {
         return Err(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Num));
@@ -41,17 +37,10 @@ fn parse_basis(value: f64) -> Result<AmorBasis, AmorDepreciationEvalError> {
     }
 }
 
-fn parse_date_serial(value: f64, minimum: i64) -> Result<i64, AmorDepreciationEvalError> {
-    if !value.is_finite() {
-        return Err(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Value));
-    }
-    let serial = value.trunc() as i64;
-    if serial < minimum || serial > max_excel_serial() {
-        return Err(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Value));
-    }
-    ymd_from_excel_serial(WorkbookDateSystem::System1900, serial as f64)
-        .ok_or(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Value))?;
-    Ok(serial)
+/// The whole day of a date argument, which the catalogue entry has read as a date of the grid
+/// (`kit::checked_date_serial`: a serial outside it is #NUM! there).
+fn date_serial(value: f64) -> i64 {
+    value.trunc() as i64
 }
 
 fn days_in_year(year: i64) -> f64 {
@@ -198,7 +187,7 @@ pub(crate) fn asset_life(rate: f64) -> f64 {
 }
 
 /// A positive rate whose life is under three years is #NUM! as the rate is read.
-pub(crate) fn amordegrc_life_too_short(rate: f64) -> bool {
+fn amordegrc_life_too_short(rate: f64) -> bool {
     rate > 0.0 && asset_life(rate) < 3.0
 }
 
@@ -291,8 +280,8 @@ pub fn amorlinc_kernel(
         return Err(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Num));
     }
 
-    let purchase = parse_date_serial(date_purchased, 0)?;
-    let first = parse_date_serial(first_period, 0)?;
+    let purchase = date_serial(date_purchased);
+    let first = date_serial(first_period);
     let basis = parse_basis(basis.unwrap_or(0.0))?;
     let normalized_period = normalize_amorlinc_period(period)?;
     // Both products are the stored x87 product, +0 below the normal range, as every product of
@@ -404,8 +393,8 @@ pub fn amordegrc_kernel(
         return Err(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Num));
     }
 
-    let purchase = parse_date_serial(date_purchased, 0)?;
-    let first = parse_date_serial(first_period, 0)?;
+    let purchase = date_serial(date_purchased);
+    let first = date_serial(first_period);
     let basis = parse_basis(basis.unwrap_or(0.0))?;
     let normalized_period = normalize_amordegrc_period(period)?;
     let coefficient = amordegrc_coefficient(rate)?;

@@ -31,6 +31,7 @@ use super::compile::{
     BindingCall, binding_call, file_function, file_unprefixed, only_token, parameter_key,
     unknown_on_load, without_prefix,
 };
+use crate::reference::ReferenceNotation;
 use crate::syntax::{SyntaxChild, SyntaxKind, SyntaxNode, SyntaxTree, TextSpan, Token, TokenKind};
 use calc_func::value::WorksheetErrorCode;
 use calc_func::{EntryRule, FunctionCallTarget, FunctionId, Notation, OperandForm, catalogue};
@@ -49,6 +50,9 @@ pub enum GrammarRule {
     DuplicateLetName,
     /// A LAMBDA declares one parameter twice.
     DuplicateLambdaParameter,
+    /// A LET name or LAMBDA parameter that Excel's name grammar for them does not take
+    /// (`compile::declarable`: `a.b`, `TRUE`, `RC1`, a name of 250 units, `a¬b`).
+    DeclaredName,
     /// A call postfix after an operand that cannot be called: a constant, an array constant or
     /// an operation of values.
     NotCallable,
@@ -74,6 +78,14 @@ pub enum GrammarRule {
     /// `=#BLOCKED!`, `=#CONNECT!`, `={#CALC!}`, `=ISERROR(#SPILL!)` and `=HSTACK(#CALC!,1)` are
     /// refused, `=#GETTING_DATA`, `=#NULL!` and `=#N/A` give their error).
     ErrorLiteral,
+    /// A formula that does not read in A1 notation ([`super::reading`]): a LET name or LAMBDA
+    /// parameter that is an A1 cell, a name no LET or LAMBDA declares that is an R1C1 reference,
+    /// or a quoted name. Excel's entry then reads it in R1C1 notation at its cell, and refuses it
+    /// only when that fails too ([`check_entry_in`]).
+    A1Reading,
+    /// A formula that does not read in R1C1 notation either: a LET name or LAMBDA parameter that
+    /// is an R1C1 reference, a `$`, a range of row numbers or a quoted name.
+    R1C1Reading,
 }
 
 /// Why Excel's entry refuses a formula: a rule of the grammar, or a rule of one function's entry
@@ -107,12 +119,15 @@ impl fmt::Display for Rejection {
                 GrammarRule::BindingArguments => "LET or LAMBDA without its arguments",
                 GrammarRule::DuplicateLetName => "a LET declares a name twice",
                 GrammarRule::DuplicateLambdaParameter => "a LAMBDA declares a parameter twice",
+                GrammarRule::DeclaredName => "a LET or LAMBDA name Excel does not take",
                 GrammarRule::NotCallable => "a call of an operand that cannot be called",
                 GrammarRule::OperatorCall => "a call of an operator's name",
                 GrammarRule::SpacedRowRange => "a row range with a space at its colon",
                 GrammarRule::IntersectionOperand => "an intersection of an operand that is no reference",
                 GrammarRule::NumberLiteral => "a number literal outside Excel's range",
                 GrammarRule::ErrorLiteral => "an error a formula cannot write",
+                GrammarRule::A1Reading => "a formula that does not read in A1 notation",
+                GrammarRule::R1C1Reading => "a formula that does not read in R1C1 notation",
             }),
             Rejection::Function { function, rule } => {
                 let spelling = catalogue()
@@ -136,8 +151,49 @@ pub struct EntryRejection {
 
 /// Whether Excel's entry takes the formula `tree`. `loaded` reads it as a file stores it, where a
 /// function a file stores with the prefix `_xlfn.` written without it is an unknown name, which
-/// enters. The first refused construct in source order is reported.
+/// enters; typed, it is read in A1 notation ([`check_entry_in`]). The first refused construct in
+/// source order is reported.
 pub fn check_entry(tree: &SyntaxTree, loaded: bool) -> Result<(), EntryRejection> {
+    if loaded {
+        check_rules(tree, true)
+    } else {
+        check_entry_in(tree, ReferenceNotation::A1)
+    }
+}
+
+/// Whether Excel's entry takes the typed formula `tree` read in `notation`: its rules, then the
+/// names the notation reads ([`super::reading`]; a formula failing in A1 is
+/// [`GrammarRule::A1Reading`], whose R1C1 reading the caller may try at the formula's cell).
+pub fn check_entry_in(tree: &SyntaxTree, notation: ReferenceNotation) -> Result<(), EntryRejection> {
+    check_rules(tree, false)?;
+    match super::reading::names(tree).fails(notation) {
+        Some(span) => Err(EntryRejection {
+            span,
+            rule: Rejection::Grammar(match notation {
+                ReferenceNotation::A1 => GrammarRule::A1Reading,
+                ReferenceNotation::R1C1 => GrammarRule::R1C1Reading,
+            }),
+        }),
+        None => Ok(()),
+    }
+}
+
+/// The notation Excel's entry reads the typed formula `tree` in: A1, or R1C1 when it does not
+/// read in A1 ([`super::reading`]); the A1 reading's rejection when it reads in neither.
+pub fn entry_notation(tree: &SyntaxTree) -> Result<ReferenceNotation, EntryRejection> {
+    match check_entry_in(tree, ReferenceNotation::A1) {
+        Ok(()) => Ok(ReferenceNotation::A1),
+        Err(rejection) if rejection.rule == Rejection::Grammar(GrammarRule::A1Reading) => {
+            check_entry_in(tree, ReferenceNotation::R1C1)
+                .map(|()| ReferenceNotation::R1C1)
+                .map_err(|_| rejection)
+        }
+        Err(rejection) => Err(rejection),
+    }
+}
+
+/// The rules of Excel's entry that do not depend on the notation.
+fn check_rules(tree: &SyntaxTree, loaded: bool) -> Result<(), EntryRejection> {
     if let Some(first) = tree.diagnostics().first() {
         return Err(EntryRejection {
             span: first.span,
@@ -529,6 +585,9 @@ fn check_let(arguments: &[&SyntaxNode]) -> Result<(), Rejection> {
         return Err(Rejection::Grammar(GrammarRule::BindingArguments));
     }
     let names = arguments[..count - 1].iter().step_by(2);
+    if names.clone().any(|name| !declares_a_name(name)) {
+        return Err(Rejection::Grammar(GrammarRule::DeclaredName));
+    }
     if declares_twice(names.copied()) {
         return Err(Rejection::Grammar(GrammarRule::DuplicateLetName));
     }
@@ -541,10 +600,22 @@ fn check_lambda(arguments: &[&SyntaxNode]) -> Result<(), Rejection> {
     let Some((_, parameters)) = arguments.split_last() else {
         return Err(Rejection::Grammar(GrammarRule::BindingArguments));
     };
+    if parameters.iter().any(|parameter| !declares_a_name(parameter)) {
+        return Err(Rejection::Grammar(GrammarRule::DeclaredName));
+    }
     if declares_twice(parameters.iter().copied()) {
         return Err(Rejection::Grammar(GrammarRule::DuplicateLambdaParameter));
     }
     Ok(())
+}
+
+/// Whether a declaration node that is a name declares one Excel takes ([`super::compile::declarable`]).
+/// A node that is no name is the compiler's to refuse; it passes here.
+fn declares_a_name(node: &SyntaxNode) -> bool {
+    if node.kind() != SyntaxKind::IdentifierExpr {
+        return true;
+    }
+    only_token(node).is_none_or(|token| super::compile::declarable(super::compile::declared_spelling(token.text()).0))
 }
 
 /// Whether two of `names` declare the same name. A node that is no name is the compiler's to
@@ -558,12 +629,7 @@ fn declares_twice<'t>(names: impl Iterator<Item = &'t SyntaxNode>) -> bool {
         let Some(text) = only_token(node).map(|token| token.text()) else {
             continue;
         };
-        let text = text
-            .strip_prefix('[')
-            .and_then(|inner| inner.strip_suffix(']'))
-            .or_else(|| without_prefix(text, calc_catalogue::OPTIONAL_PARAMETER_PREFIX))
-            .unwrap_or(text);
-        let key = parameter_key(text);
+        let key = parameter_key(super::compile::declared_spelling(text).0);
         if keys.contains(&key) {
             return true;
         }
@@ -719,7 +785,7 @@ mod tests {
     /// taken).
     const ANSWERS: &str = include_str!("../../tests/fixtures/entry/excel-entry.tsv");
 
-    /// Native and browser: [`check_entry`] takes exactly the formulas Excel took, and refuses
+    /// Native and browser: [`entry_notation`] takes exactly the formulas Excel took, and refuses
     /// exactly those it refused, for every measured formula.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -729,7 +795,7 @@ mod tests {
         for line in ANSWERS.lines().filter(|line| !line.starts_with('#')) {
             let (answer, formula) = line.split_once('\t').expect("an answer and a formula");
             let taken = answer == "1";
-            let checked = check_entry(&parse_formula(formula), false);
+            let checked = entry_notation(&parse_formula(formula));
             if checked.is_ok() != taken {
                 differ.push(format!("{formula}: Excel {answer}, here {checked:?}"));
             }
@@ -742,6 +808,46 @@ mod tests {
             differ.len(),
             differ.join("\n")
         );
+    }
+
+    /// Excel's entry answers in `answers` (a `1` or `0` and a formula on each line) that
+    /// [`entry_notation`] does not give, and the number of answers.
+    fn entry_differences(answers: &str) -> (Vec<String>, usize) {
+        let mut differ = Vec::new();
+        let mut count = 0;
+        for line in answers.lines().filter(|line| !line.starts_with('#')) {
+            let (answer, formula) = line.split_once('\t').expect("an answer and a formula");
+            let checked = entry_notation(&parse_formula(formula));
+            if checked.is_ok() != (answer == "1") {
+                differ.push(format!("{formula}: Excel {answer}, here {checked:?}"));
+            }
+            count += 1;
+        }
+        (differ, count)
+    }
+
+    /// Native and browser: [`entry_notation`] takes and refuses LET names and LAMBDA parameters
+    /// as Excel 16.0.20625 did, 282 formulas of sweep280 money r14 (the fixture's header says how
+    /// they were asked): the name classes, no `.`, at most 249 units, not TRUE or FALSE, no
+    /// reference in both notations (a cell in A1 and a reference in R1C1, which fails both
+    /// readings).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn declared_names_enter_as_in_excel() {
+        let (differ, count) = entry_differences(include_str!("../../tests/fixtures/entry/money-r14-names.tsv"));
+        assert_eq!(count, 282);
+        assert!(differ.is_empty(), "{} differ:\n{}", differ.len(), differ.join("\n"));
+    }
+
+    /// Native and browser: [`entry_notation`] takes and refuses the formulas of sweep280 money
+    /// r18 as Excel 16.0.20625 did (the fixture's header says how they were asked): a formula is
+    /// read in A1, else in R1C1, and refused when it reads in neither ([`super::super::reading`]).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn formulas_enter_in_the_notation_they_read_in() {
+        let (differ, count) = entry_differences(include_str!("../../tests/fixtures/entry/money-r15-readings.tsv"));
+        assert!(count > 200, "{count}");
+        assert!(differ.is_empty(), "{} differ:\n{}", differ.len(), differ.join("\n"));
     }
 
     /// Native and browser: the hjd workbook's capture (Excel 16.0.20527, `Formula2`, dc-ctfy6)

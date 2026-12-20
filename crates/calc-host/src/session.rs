@@ -30,7 +30,7 @@
 //! identities, candidates, scenarios, sweeps, personas and Leptos signals.
 
 use crate::command::{CellEdit, CommandError, CommandReceipt, dispatch_slice};
-use crate::entry::{EntryRefusal, interpret_entry_in};
+use crate::entry::{EntryRefusal, interpret_entry_at, interpret_entry_in};
 use crate::history::{History, Inverse, Irreversible, MacroCheckpoint, Selection, Step, inverse};
 use crate::project::{ProjectedCell, ProjectedValue, ProjectionRequest, project};
 use crate::recalc::{HostProgress, calculate, calculate_full, step};
@@ -2268,7 +2268,7 @@ impl HostSession {
             return Err(unsupported("Array entry over a merge, table or PivotTable"));
         }
         let Some(input @ CellInput::Formula(_)) =
-            interpret_entry_in(text, Some(&self.host.entry_environment()))
+            interpret_entry_at(text, Some(&self.host.entry_environment()), &self.host.model, area.first())
                 .map_err(IntentError::Entry)?
         else {
             return Err(IntentError::Workbook(
@@ -2519,7 +2519,8 @@ impl HostSession {
         }
         let (entry, text) = match entry {
             CellEntry::Text(text, form) => {
-                let mut entry = interpret_entry_in(text, Some(&self.host.entry_environment()))
+                let environment = self.host.entry_environment();
+                let mut entry = interpret_entry_at(text, Some(&environment), &self.host.model, origin)
                     .map_err(IntentError::Entry)?;
                 if let (Some(CellInput::Formula(formula)), Some(form)) = (&mut entry, form) {
                     *formula = FormulaText::with_form(formula.text().clone(), form)
