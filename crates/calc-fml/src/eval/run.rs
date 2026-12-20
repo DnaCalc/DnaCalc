@@ -4142,7 +4142,18 @@ const STOP_AT_FIRST_ERROR: &[&str] = &[
     "SUM", "AVERAGE", "MAX", "PRODUCT", "AND", "OR", "XOR", "LARGE", "SMALL", "MEDIAN", "STDEV",
     "SUMPRODUCT", "TEXTJOIN", "CONCAT", "MMULT", "MIN", "MAXA", "MINA", "AVERAGEA", "VAR",
     "VAR.S", "VARP", "STDEV.S", "STDEV.P", "STDEVA", "GEOMEAN", "HARMEAN", "DEVSQ", "AVEDEV",
-    "KURT", "SKEW", "SUMSQ", "PERCENTILE", "QUARTILE", "MODE", "NPV", "IRR",
+    "KURT", "SKEW", "SUMSQ", "PERCENTILE", "PERCENTILE.INC", "PERCENTILE.EXC", "QUARTILE",
+    "QUARTILE.INC", "QUARTILE.EXC", "MODE", "NPV", "IRR",
+];
+
+/// The order statistics among them, which read their direct arguments, the selector among them,
+/// before the values an array holds (calc-func's `nth`, `percentile` and `quartile`: LARGE's k,
+/// PERCENTILE's p and QUARTILE's quart come before the array's errors, Excel 16.0.20625, sweep280
+/// stats r3 order2: `=LARGE({1,#DIV/0!,3},NA())` and `=PERCENTILE.EXC({1,#DIV/0!,3},NA())` are
+/// #N/A). The `.INC` and `.EXC` spellings run PERCENTILE's and QUARTILE's own reading.
+const SELECTOR_FIRST: &[&str] = &[
+    "LARGE", "SMALL", "PERCENTILE", "PERCENTILE.INC", "PERCENTILE.EXC", "QUARTILE",
+    "QUARTILE.INC", "QUARTILE.EXC",
 ];
 
 /// The functions whose kernel works out each element of an array on its own (`=T(B2:E2&"")`
@@ -4154,8 +4165,9 @@ fn unread_plan(target: Target, arguments: &[CalcValue]) -> Result<UnreadPlan, Ev
     if arguments.iter().all(|value| first_unread(value).is_none()) {
         return Ok(UnreadPlan::AsGiven);
     }
-    if STOP_AT_FIRST_ERROR.contains(&target.0.spelling())
-        && let Some(plan) = first_error_plan(arguments)?
+    let name = target.0.spelling();
+    if STOP_AT_FIRST_ERROR.contains(&name)
+        && let Some(plan) = first_error_plan(arguments, SELECTOR_FIRST.contains(&name))?
     {
         return Ok(plan);
     }
@@ -4298,18 +4310,30 @@ fn clearly_different(x: &CalcValue, y: &CalcValue) -> bool {
 
 /// A function that stops at the first error: when an error comes before every element not read
 /// yet, the call runs with that error in their place, and it is the result; otherwise the first of
-/// them is read.
-fn first_error_plan(arguments: &[CalcValue]) -> Result<Option<UnreadPlan>, EvalFault> {
+/// them is read. The arguments are read in order, or with `direct_first` the values given directly
+/// before those arrays hold ([`SELECTOR_FIRST`]).
+fn first_error_plan(
+    arguments: &[CalcValue],
+    direct_first: bool,
+) -> Result<Option<UnreadPlan>, EvalFault> {
+    let held = |value: &CalcValue| {
+        matches!(value.core_ref(), CoreRef::Array(_)) && value.callable_value().is_none()
+    };
     let elements = |value: &CalcValue| -> Vec<CalcValue> {
         match value.core_ref() {
-            CoreRef::Array(array) if value.callable_value().is_none() => {
-                array.iter_row_major().cloned().collect()
-            }
+            CoreRef::Array(array) if held(value) => array.iter_row_major().cloned().collect(),
             _ => vec![value.clone()],
         }
     };
+    let order: Vec<&CalcValue> = if direct_first {
+        let (arrays, direct): (Vec<&CalcValue>, Vec<&CalcValue>) =
+            arguments.iter().partition(|value| held(*value));
+        direct.into_iter().chain(arrays).collect()
+    } else {
+        arguments.iter().collect()
+    };
     let mut first = None;
-    'scan: for value in arguments {
+    'scan: for value in order {
         for element in elements(value) {
             if let Some(cell) = element.unread_cell() {
                 return Err(EvalFault::MissingInput { cell });
@@ -5122,6 +5146,37 @@ mod tests {
     };
     use calc_func::value::{ExcelText, IdAllocator, SheetId};
     use std::ops::ControlFlow;
+
+    /// An order statistic reads its selector before the values its array holds (calc-func's
+    /// `percentile`): with B2:D2 1 and E2 the formula's cell, `=PERCENTILE.INC(B2:E2*1,NA())` is
+    /// the selector's #N/A without reading E2, where `=SUM(B2:E2*1,NA())` reads E2 first.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn an_order_statistic_reads_its_selector_before_its_array() {
+        let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+        let e2 = CellKey::new(ids.issue().unwrap(), 2, 5).unwrap();
+        let one = CalcValue::number(1.0);
+        let array = CalcArray::from_rows(vec![vec![
+            one.clone(),
+            one.clone(),
+            one,
+            CalcValue::unread(e2),
+        ]])
+        .unwrap();
+        let na = CalcValue::error(WorksheetErrorCode::NA);
+        let arguments = [CalcValue::array(array), na.clone()];
+        let Ok(Some(UnreadPlan::Run { arguments: given, .. })) = first_error_plan(&arguments, true)
+        else {
+            panic!("the selector's error is the result");
+        };
+        let held = given[0].as_array().unwrap();
+        assert_eq!(held.get(0, 3), Some(&na));
+        assert_eq!(given[1], na);
+        assert!(matches!(
+            first_error_plan(&arguments, false),
+            Err(EvalFault::MissingInput { cell }) if cell == e2
+        ));
+    }
 
     struct NoSheets;
 
