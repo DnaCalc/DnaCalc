@@ -760,12 +760,15 @@ fn evaluate_slice(
                     None => CalcValue::error(WorksheetErrorCode::Value),
                 }
             }
-            // A legacy formula's array result, one worked out over a box included, gives its first
-            // element: the box is lifted over inside the formula as in a dynamic-array one, and only
-            // the result takes one value (Excel 16.0.20625, cfr2 fx-fn-pxt-1, entered with a written
-            // `@` that the file form drops: `=@EDATE(INDEX(1,0,0),0)` 1, `=@N(INDEX(5,0,0))` 5,
-            // `=@ISERROR(N(INDEX(5,0,0)))` FALSE, `=@QUOTIENT(INDEX(GROUPBY({"a";"a";"b"},{9;8;2},
-            // LAMBDA(x,x),0,0),1,2),2)` 4, while `=@TYPE(N(INDEX(5,0,0)))` is 64 and
+            // A legacy formula's array result, one worked out over a box included, gives its implicit
+            // intersection: the first element. The box is lifted over inside the formula as in a
+            // dynamic-array one, and only the result takes one value. A root `@` is dropped in the
+            // file form, so `=@F(..)` is such a formula (Excel 16.0.20625, cfr2 fx-fn-pxt-1:
+            // `=@EDATE(INDEX(1,0,0),0)` 1, `=@N(INDEX(5,0,0))` 5, `=@ISERROR(N(INDEX(5,0,0)))` FALSE,
+            // `=@QUOTIENT(INDEX(GROUPBY({"a";"a";"b"},{9;8;2},LAMBDA(x,x),0,0),1,2),2)` 4,
+            // `=@EOMONTH(INDEX(GROUPBY({"a";"a";"b"},{7;2;3},LAMBDA(x,x),0,0),1,2),0)` 31,
+            // `=@ISERROR(QUOTIENT(INDEX(GROUPBY(..{5;8;2}..),1,2),2))` FALSE, while
+            // `=@TYPE(N(INDEX(5,0,0)))` is 64 and
             // `=@COUNT(QUOTIENT(INDEX(GROUPBY(..{5;8;2}..),1,2),2))` 2).
             (FormulaForm::Legacy, CoreRef::Array(_)) => refops::implicit(&value, at),
             // An array worked out over a box with no one value is #VALUE! as a dynamic-array
@@ -6456,6 +6459,37 @@ mod tests {
         );
     }
 
+    /// A legacy formula (as `=@F(..)` is stored, its root `@` dropped) gives the first element of
+    /// an array worked out over a box, where a dynamic-array formula gives #VALUE! (Excel
+    /// 16.0.20625, cfr2 fx-fn-pxt-1: `=@N(INDEX(5,0,0))` 5, `=@ISODD(INDEX(3,0,0))` TRUE,
+    /// `=@QUOTIENT(INDEX(GROUPBY(..{9;8;2}..),1,2),2)` 4, `=@EOMONTH(INDEX(GROUPBY(..{7;2;3}..),
+    /// 1,2),0)` 31, `=@ISERROR(QUOTIENT(..))` FALSE; sweep280 whole r16 bx1: `=N(INDEX(5,0,0))`
+    /// #VALUE!).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_legacy_formula_gives_the_first_element_of_an_array_over_a_box() {
+        let in_form = |formula: &str, form: FormulaForm| {
+            evaluated_in_form(&NumericMode::Fast, formula, CalcValue::empty(), form).unwrap()
+        };
+        let box7 = r#"INDEX(GROUPBY({"a";"a";"b"},{7;2;3},LAMBDA(x,x),0,0),1,2)"#;
+        let box9 = r#"INDEX(GROUPBY({"a";"a";"b"},{9;8;2},LAMBDA(x,x),0,0),1,2)"#;
+        for (formula, legacy) in [
+            ("=N(INDEX(5,0,0))".to_owned(), CalcValue::number(5.0)),
+            ("=ISODD(INDEX(3,0,0))".to_owned(), CalcValue::logical(true)),
+            (format!("=QUOTIENT({box9},2)"), CalcValue::number(4.0)),
+            (format!("=EOMONTH({box7},0)"), CalcValue::number(31.0)),
+            (format!("=MROUND({box7},1)"), CalcValue::number(7.0)),
+            (format!("=ISERROR(QUOTIENT({box9},2))"), CalcValue::logical(false)),
+        ] {
+            assert_eq!(in_form(&formula, FormulaForm::Legacy), legacy, "{formula}");
+            assert_eq!(
+                in_form(&formula, FormulaForm::Dynamic),
+                CalcValue::error(WorksheetErrorCode::Value),
+                "{formula}"
+            );
+        }
+    }
+
     /// A legacy formula's result over a box is the first element of what was worked out over it,
     /// where a dynamic-array one is #VALUE! (Excel 16.0.20625, cfr2 fx-fn-pxt-1:
     /// `=@EDATE(INDEX(1,0,0),0)` 1, `=@QUOTIENT(INDEX(7,0,0),2)` 3, `=@ISERROR(N(INDEX(5,0,0)))`
@@ -6494,6 +6528,12 @@ mod tests {
         assert_eq!(
             in_form("=TYPE(N(INDEX(5,0,0)))", FormulaForm::Legacy),
             CalcValue::number(64.0)
+        );
+        // ABS lifted over what N worked out over the box is worked out over the box too, and the
+        // legacy result is its first element (cfr2 fx-fn-pxt-1: `=@ABS(N(INDEX(5,0,0)))` 5).
+        assert_eq!(
+            in_form("=ABS(N(INDEX(5,0,0)))", FormulaForm::Legacy),
+            CalcValue::number(5.0)
         );
         // DELTA reads its second argument first, and the box is lifted over all the same (cfr2
         // fx-fn-pxt-1: `=@DELTA(INDEX(2,0,0),3)` 0).
