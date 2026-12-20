@@ -416,20 +416,29 @@ ported_shared_family! {
         }
         crate::value::CalcArray::from_rows(rows).map(CalcValue::array).ok_or_else(|| s.not_modelled(None))
     }
+    // The identity matrix of the truncated size: a size below 1 is #VALUE! (Excel 16.0.20625,
+    // cfr2 S20 and N03: `=MUNIT(0)`, `=MUNIT(-1)`, `=MUNIT(1-1E-10)`, `=MUNIT(1-2^-23)` and
+    // `=MUNIT(FALSE)` #VALUE!, `=MUNIT(2-1E-10)` 1, `=MUNIT("2.9")` 2 by 2). Excel has no upper
+    // bound of its own: `=ROWS(MUNIT(4097))` is 4097, and a size it cannot hold, a number past
+    // the double range among them, leaves the cell uncalculated (`=MUNIT(1048576)`,
+    // `=MUNIT(~1E+197)` and `=ROWS(MUNIT(VSTACK(E1,1)))` with E1 = ROUND(8E+307*2,-308) give no
+    // value). So the size is read as it is stored, and one whose matrix exceeds the cells this
+    // engine holds in memory ([`super::kit::GRID_LIMIT`]) is refused, there being no value.
     52 munit |s, a, sv| {
-        let n = num(s, a, 0)?.trunc();
-        if !(1.0..=1_048_576.0).contains(&n) {
+        let n = num_as_stored(s, a, 0)?.trunc();
+        if n < 1.0 {
             return fail(WorksheetErrorCode::Value);
         }
-        let size = n as usize;
-        if size > 4096 {
-            // A spill of more than 16M cells is not modelled.
+        if !(n * n <= super::kit::GRID_LIMIT as f64) {
             return Err(s.not_modelled(Some(0)));
         }
-        let rows: Vec<Vec<f64>> = (0..size)
-            .map(|r| (0..size).map(|c| if r == c { 1.0 } else { 0.0 }).collect())
+        let size = n as usize;
+        let cells = (0..size * size)
+            .map(|i| CalcValue::number(if i % (size + 1) == 0 { 1.0 } else { 0.0 }))
             .collect();
-        out_matrix(s, &rows)
+        crate::value::CalcArray::new(crate::value::ArrayShape { rows: size, cols: size }, cells)
+            .map(CalcValue::array)
+            .ok_or_else(|| s.not_modelled(None))
     }
 }
 

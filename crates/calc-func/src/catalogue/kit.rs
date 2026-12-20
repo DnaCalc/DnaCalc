@@ -408,8 +408,9 @@ pub(super) fn values(
     )
 }
 
-/// The most cells [`grid`] reads into memory, sixteen whole columns; a larger area is refused as
-/// not modelled. A 32-bit program (the web page) has room for four.
+/// The most cells [`grid`] reads into memory, sixteen whole columns, and the most a built matrix
+/// (MUNIT) holds; a larger one is refused as not modelled. A 32-bit program (the web page) has
+/// room for four columns.
 pub(super) const GRID_LIMIT: u64 = if cfg!(target_pointer_width = "64") { 1 << 24 } else { 1 << 22 };
 
 /// One argument as a dense rectangle in row-major order: a reference of one area (a blank cell

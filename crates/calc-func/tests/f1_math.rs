@@ -919,6 +919,16 @@ fn matrix_functions() {
     let (rows, cols, cells) = array(call("MUNIT", vec![n(2.0)]));
     assert_eq!((rows, cols, cells), (2, 2, vec![1.0, 0.0, 0.0, 1.0]));
     error(call("MUNIT", vec![n(0.0)]), Value);
+    // Excel 16.0.20625 (cfr2 S20): `=MUNIT(1-1E-10)` and `=MUNIT(-1)` #VALUE!, `=MUNIT(2-1E-10)` 1.
+    error(call("MUNIT", vec![n(1.0 - 1e-10)]), Value);
+    error(call("MUNIT", vec![n(-1.0)]), Value);
+    let (rows, cols, cells) = array(call("MUNIT", vec![n(2.0 - 1e-10)]));
+    assert_eq!((rows, cols, cells), (1, 1, vec![1.0]));
+    // A size Excel cannot hold leaves its cell uncalculated (`=MUNIT(~1E+197)`, and
+    // `=ROWS(MUNIT(VSTACK(E1,1)))` for a number past the double range): no value, so refused.
+    refused(call("MUNIT", vec![n(1e300)]));
+    let past = calc_func::value::CalcValue::excel_overflow_number(f64::from_bits(0x7ff1_ccf3_85eb_c8a0)).unwrap();
+    refused(call("MUNIT", vec![past]));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
