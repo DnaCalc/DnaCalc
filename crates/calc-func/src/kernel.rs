@@ -6,7 +6,7 @@ use crate::call::{EvalServices, FunctionFault};
 use crate::catalogue::FunctionId;
 use crate::coerce::{self, Numeric, Stop};
 use crate::decimal::ExactDecimal;
-use crate::locale::CalcEnvironment;
+use crate::locale::{CalcEnvironment, DateSystem};
 use crate::ported::excel_numeric;
 use crate::value::{CalcValue, CoreRef, NumericMode, WorksheetErrorCode};
 use crate::value_text;
@@ -94,9 +94,10 @@ impl<'m> Site<'m> {
     /// converted to its nearest binary64 here, an arithmetic site: the conversion rounds.
     ///
     /// Text that coercion's plain decimal form does not decide (a date, a time, a fraction, a
-    /// currency amount, grouped digits, a percentage) is read as
-    /// VALUE reads it ([`crate::value_text`]) when the call's environment holds a locale profile,
-    /// and refused as not modelled when it does not.
+    /// currency amount, grouped digits, a percentage), and plain decimal text whose point is not
+    /// the host's decimal point ([`Self::point_is_decimal`]), is read as VALUE reads it
+    /// ([`crate::value_text`]) under the call's locale profile, or under the host's separators
+    /// alone when it has none, and refused as not modelled when it knows neither.
     pub(crate) fn number_argument(&self, index: usize, value: &CalcValue) -> Step<f64> {
         self.numeric_argument(index, value, self.plain_number(value))
     }
@@ -132,13 +133,17 @@ impl<'m> Site<'m> {
 
     fn numeric_argument(&self, index: usize, value: &CalcValue, read: Result<Numeric, Stop>) -> Step<f64> {
         let numeric = match read {
-            Err(Stop::NotModelled) => {
-                return match self.coerced_text(index, value)? {
-                    Some(n) => Ok(n),
-                    None => Err(self.not_modelled(Some(index))),
-                };
-            }
-            other => self.argument(index, other)?,
+            // Text coercion's plain form does not decide, and plain decimal text whose point is
+            // not the host's decimal point: both are read by the host's grammar.
+            Err(Stop::NotModelled) => None,
+            Ok(Numeric::Decimal(_)) if !self.point_is_decimal(value) => None,
+            other => Some(self.argument(index, other)?),
+        };
+        let Some(numeric) = numeric else {
+            return match self.coerced_text(index, value)? {
+                Some(n) => Ok(n),
+                None => Err(self.not_modelled(Some(index))),
+            };
         };
         match numeric {
             Numeric::Number(n) => Ok(n),
@@ -154,12 +159,25 @@ impl<'m> Site<'m> {
     /// function's criteria cell (dc-lglmn).
     pub(crate) fn unbounded_number_argument(&self, index: usize, value: &CalcValue) -> Step<f64> {
         match coerce::long_plain_decimal(value) {
-            Some(decimal) => {
+            Some(decimal) if self.point_is_decimal(value) => {
                 self.rounding()?;
                 self.argument(index, decimal.nearest())
             }
-            None => self.number_argument(index, value),
+            _ => self.number_argument(index, value),
         }
+    }
+
+    /// Whether plain decimal text reads as coercion's decimal form takes it ([`coerce::number`]):
+    /// text without a point reads so under every setting, and a point is the decimal point where
+    /// the host's decimal separator is one, or where the call knows no separators. Under a ","
+    /// decimal, "1.234" is read by the host's grammar ([`Self::coerced_text`]): 1234 where "." is
+    /// the group, #VALUE! where it is no separator.
+    pub(crate) fn point_is_decimal(&self, value: &CalcValue) -> bool {
+        let CoreRef::Text(text) = value.core_ref() else {
+            return true;
+        };
+        !text.utf16_code_units().contains(&u16::from(b'.'))
+            || self.number_separators().is_none_or(|(decimal, _)| decimal == ".")
     }
 
     /// Text read as worksheet number coercion reads it (an operator, a number argument, an
@@ -169,21 +187,30 @@ impl<'m> Site<'m> {
         Ok(self.reading(index, value)?.map(value_text::Reading::value))
     }
 
-    /// Text read as an argument under the call's locale profile: `Some` number, #VALUE! when
-    /// the grammar does not read it, `None` when the call has no profile, and the refusal of text
-    /// whose reading is not modelled. Reading rounds once to binary64, an arithmetic site.
+    /// Text read as an argument under the call's locale profile, or where it has none under the
+    /// host's separators alone: `Some` number, #VALUE! when the grammar does not read it, `None`
+    /// when the call knows neither, and the refusal of text whose reading is not modelled. Reading
+    /// rounds once to binary64, an arithmetic site.
     fn reading(&self, index: usize, value: &CalcValue) -> Step<Option<value_text::Reading>> {
         let CoreRef::Text(text) = value.core_ref() else {
             return Ok(None);
         };
-        let Some(environment) = self.environment.as_ref() else {
-            return Ok(None);
-        };
-        let Some(profile) = environment.profile.as_ref() else {
-            return Ok(None);
+        // Without a profile no date is read, so no date system is needed.
+        let (date_system, now) = self
+            .environment
+            .as_ref()
+            .map_or((DateSystem::System1900, None), |environment| (environment.date_system, environment.now));
+        let context = match self.environment.as_ref().and_then(|environment| environment.profile.as_ref()) {
+            Some(profile) => value_text::ReadContext::new(profile, date_system, now),
+            None => match self
+                .number_separators
+                .and_then(|(decimal, group)| value_text::ReadContext::separators(decimal, group, date_system, now))
+            {
+                Some(context) => context,
+                None => return Ok(None),
+            },
         };
         self.rounding()?;
-        let context = value_text::ReadContext::new(profile, environment.date_system, environment.now);
         match value_text::read_argument(text.utf16_code_units(), &context) {
             Ok(reading) => Ok(Some(reading)),
             Err(value_text::Unread::Rejected) => Err(Exit::Error(WorksheetErrorCode::Value)),

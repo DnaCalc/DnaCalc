@@ -17,12 +17,15 @@
 //!   exponent `E` with an optional sign. More
 //!   than 15 significant digits are cut to 15 (`12345678901234567` reads as 1.23456789012345E+16).
 //! - A whole number, a space and a fraction `n/d` (`1 3/2` is 2.5); a zero denominator is #VALUE!.
-//! - Dates: three numbers in the locale's short-date order separated by `/` or `-` (a two-digit
-//!   year below 30 is 20xx, else 19xx); two numbers read first as month and day, then as day and
-//!   month, then as year and month (day 1); a month name (full, three letters, or `sept`) with a
+//! - Dates: three numbers in the locale's short-date order separated by `/` or `-`, year first
+//!   under every order when the first has more than two digits (a two-digit year below 30 is
+//!   20xx, else 19xx); two numbers read first as month and day in the order the short date gives
+//!   them, then the other way round, then as month and year in the short date's order (day 1),
+//!   the orders other than year-month-day not measured; a month name (full, three letters, or `sept`) with a
 //!   day and a year (`1 jan 2020`, `1-jan-2020`, `1jan5`, `1 january, 2020`), with a day alone,
 //!   or with a number that is a day of that month when it can be and a year otherwise (`jan 20`,
-//!   `jan 2020`, `jan 32`). A date without a year is in the year of the calculation's clock.
+//!   `jan 2020`, `jan 32`), and under a month-day-year short date a month name, a day and a year
+//!   (`jan 5, 2024`). A date without a year is in the year of the calculation's clock.
 //! - Times: `h:m`, `h:m:s` or `h:m:s.f` (hours below 10000, a trailing `:` allowed).
 //!   A three- or four-digit field must be at least 100. An unmarked time admits one extended field, with
 //!   ordinary values in the other fields. An hour alone takes an AM/PM marker; the marker (`a`, `p`,
@@ -32,8 +35,8 @@
 //! Text this grammar does not read is #VALUE!, including unrecognized letters and symbols
 //! (2016–17 Winter, with an en dash, is #VALUE! in dc_e00t's capture). Text holding a
 //! digit of an unmeasured script or an unmeasured space beyond ASCII, text read under a profile whose separators or
-//! currency lie beyond ASCII, a date without a year when the call has no clock, and number text
-//! in another locale's date order (which no read measured) are refused as not modelled.
+//! currency lie beyond ASCII, and a date without a year when the call has no clock are refused
+//! as not modelled.
 //! Fn8 measures a single euro currency token at either end of the amount in the
 //! dot/space/Rand en-ZA/host profile. Rand stays prefix-only. Currency combined with a
 //! percent is rejected by VALUE; NUMBERVALUE removes trailing percents before its host read.
@@ -898,16 +901,6 @@ fn date_of(parts: &Parts, context: &ReadContext<'_>) -> Result<i64, Unread> {
     let named = fields.iter().any(|f| f.kind == Kind::Month);
     let comma = date.len() == 3 && gaps.contains(&',');
     let profile = context.profile.ok_or(Unread::NotModelled)?;
-    if profile.short_date_order != DateComponentOrder::Ymd {
-        // Numbers alone follow the order of the locale's short date, measured for year, month, day.
-        let first = &fields[date.start];
-        let own = &fields[date.start + usize::from(first.kind == Kind::Blank && first.after == ' ')..date.end];
-        let numbers = matches!(own.len(), 2 | 3) && own.iter().all(|f| f.kind == Kind::Number);
-        let slashed = numbers && own[..own.len() - 1].iter().all(|f| matches!(f.after, '/' | '-'));
-        if numbers && if named { comma } else { slashed } {
-            return Err(Unread::NotModelled);
-        }
-    }
     if gaps.iter().any(|g| matches!(g, ':' | '.')) || (!named && gaps.iter().any(|g| !matches!(g, '/' | '-'))) {
         return Err(Unread::Rejected);
     }
@@ -915,29 +908,45 @@ fn date_of(parts: &Parts, context: &ReadContext<'_>) -> Result<i64, Unread> {
         return Err(Unread::Rejected);
     }
     let three = date.len() == 3;
-    let (day, month, year) = (a.value as i64, b.value as i64, this_year(context));
+    let year = this_year(context);
+    // Numbers stand in the order of the locale's short date, except that a first number of more
+    // than two digits can only be a year, which puts the year first under every order
+    // ("2024/1/5"; under year, month, day the order is that anyway).
+    let order = if a.width > 2 { DateComponentOrder::Ymd } else { profile.short_date_order };
+    // A month or a day has at most two digits ("2024-002-01" is no date).
+    let short = |field: &Field| field.width <= 2;
     if !named {
         if a.kind != Kind::Number || b.kind != Kind::Number || (three && c.kind != Kind::Number) {
             return Err(Unread::Rejected);
         }
-        let measured = matches!(profile.id, LocaleId::EnZa | LocaleId::CurrentExcelHost);
-        let short = |field: &Field| !measured || field.width <= 2;
         if three {
-            if !short(&b) || !short(&c) {
+            let (y, m, d) = match order {
+                DateComponentOrder::Ymd => (&a, &b, &c),
+                DateComponentOrder::Mdy => (&c, &a, &b),
+                DateComponentOrder::Dmy => (&c, &b, &a),
+            };
+            if !short(m) || !short(d) {
                 return Err(Unread::Rejected);
             }
-            return serial_1900(year_of(&a)?, b.value as i64, c.value as i64);
+            return serial_1900(year_of(y)?, m.value as i64, d.value as i64);
         }
-        // Month and day, or day and month, of the clock's year (2024, a leap year,
-        // stands in to test them when there is no clock); else year and month.
+        // Two numbers: month and day of the clock's year in the order the short date gives them,
+        // then the other way round (2024, a leap year, stands in to test them when there is no
+        // clock); else month and year in the order the short date gives them, on the month's
+        // first day.
         let test_year = *year.as_ref().unwrap_or(&2024);
-        return if short(&a) && short(&b) && valid_day(test_year, day, month) {
-            serial_1900(year?, day, month)
-        } else if short(&a) && short(&b) && valid_day(test_year, month, day) {
-            serial_1900(year?, month, day)
-        } else if short(&b) && (1..=12).contains(&month) && day != 0 {
+        let (m, d) = if order == DateComponentOrder::Dmy { (&b, &a) } else { (&a, &b) };
+        let fits = |m: &Field, d: &Field| {
+            short(&a) && short(&b) && valid_day(test_year, m.value as i64, d.value as i64)
+        };
+        let (y, m_alone) = if order == DateComponentOrder::Ymd { (&a, &b) } else { (&b, &a) };
+        return if fits(m, d) {
+            serial_1900(year?, m.value as i64, d.value as i64)
+        } else if fits(d, m) {
+            serial_1900(year?, d.value as i64, m.value as i64)
+        } else if short(m_alone) && (1..=12).contains(&(m_alone.value as i64)) && y.value as i64 != 0 {
             // "0/5" and "00/5" fail before the year expands, while "00/5/1" is in 2000.
-            serial_1900(year_of(&a)?, month, 1)
+            serial_1900(year_of(y)?, m_alone.value as i64, 1)
         } else {
             Err(Unread::Rejected)
         };
@@ -947,9 +956,22 @@ fn date_of(parts: &Parts, context: &ReadContext<'_>) -> Result<i64, Unread> {
         return Err(Unread::Rejected);
     }
     let ordinal = |field: &Field| (4_294_967_296.0 - field.value) as i64;
+    let (day, month) = (a.value as i64, b.value as i64);
     if a.kind == Kind::Month {
+        // Month, day and year where the short date puts the month first ("Jan 5, 2024" under
+        // month, day, year).
+        if three {
+            if profile.short_date_order != DateComponentOrder::Mdy
+                || b.kind != Kind::Number
+                || !short(&b)
+                || c.kind != Kind::Number
+            {
+                return Err(Unread::Rejected);
+            }
+            return serial_1900(year_of(&c)?, ordinal(&a), month);
+        }
         // Month and day, else month and year.
-        if three || b.kind != Kind::Number {
+        if b.kind != Kind::Number {
             return Err(Unread::Rejected);
         }
         let test_year = *year.as_ref().unwrap_or(&2024);
@@ -1218,5 +1240,39 @@ mod tests {
                 "{text:?}"
             );
         }
+    }
+
+    /// Dates read in the order of the locale's short date (best effort: only year, month, day is
+    /// measured). Three numbers are month, day, year under en-US and day, month, year under
+    /// en-GB, year first under both when the first has more than two digits; two numbers are
+    /// month and day, or day and month, in the short date's order, then the other way round,
+    /// then month and year; a month's name, a day and a year read under month, day, year.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dates_follow_the_short_date_order() {
+        let read_in = |id: LocaleId, text: &str| {
+            let profile = format_profile(id);
+            let context = ReadContext::new(&profile, DateSystem::System1900, Some(46318.6));
+            read(&text.encode_utf16().collect::<Vec<_>>(), &context).map(Reading::value)
+        };
+        for (text, us, gb) in [
+            ("1/3/2020", Ok(43833.0), Ok(43891.0)),
+            ("2020/1/3", Ok(43833.0), Ok(43833.0)),
+            ("2020-01-03", Ok(43833.0), Ok(43833.0)),
+            ("13/1/2020", V, Ok(43843.0)),
+            ("1/13/2020", Ok(43843.0), V),
+            ("1/3", Ok(46025.0), Ok(46082.0)),
+            ("13/1", Ok(46035.0), Ok(46035.0)),
+            ("1/2020", Ok(43831.0), Ok(43831.0)),
+            ("Jan 5, 2024", Ok(45296.0), V),
+            ("5 Jan 2024", Ok(45296.0), Ok(45296.0)),
+            ("1/3/2020 12:00", Ok(43833.5), Ok(43891.5)),
+            ("1/003/2020", V, V),
+        ] {
+            assert_eq!(read_in(LocaleId::EnUs, text), us, "en-US {text:?}");
+            assert_eq!(read_in(LocaleId::EnGb, text), gb, "en-GB {text:?}");
+        }
+        assert_eq!(read_in(LocaleId::EnUs, "12:00"), Ok(0.5));
+        assert_eq!(read_in(LocaleId::EnUs, "1,234.5"), Ok(1234.5));
     }
 }

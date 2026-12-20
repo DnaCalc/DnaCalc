@@ -1884,4 +1884,32 @@ mod tests {
             WitnessOutcome::Value(CalcValue::number(2.0))
         );
     }
+
+    /// IMSUM reads a coefficient that is a date as worksheet coercion does, under the reading's
+    /// locale and year (Excel 16.0.20625, sweep280 bank row sweep-IMSUM-00001, captured
+    /// 2026-11-25T23:23:49Z: IMSUM("1e-300","1",,"-j","1","134217728","5 /4","1e-300") is
+    /// "134263876-j", "5 /4" read as 4 May 2026, 46146). The row attests neither a locale nor a
+    /// date, so the shared route refuses it, the date order and the year being unknown.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn imsum_reads_a_date_coefficient_under_the_attested_locale_and_year() {
+        let args = vec![
+            Value::String("1e-300".into()),
+            Value::String("1".into()),
+            Value::Null,
+            Value::String("-j".into()),
+            Value::String("1".into()),
+            Value::String("134217728".into()),
+            Value::String("5 /4".into()),
+            Value::String("1e-300".into()),
+        ];
+        let bulk = touchstone_bulk_context();
+        assert_eq!(calculate("IMSUM", &args, None, Some(&bulk), true), "fault:NotImplemented");
+        let attested = WitnessInvocation {
+            locale: Some("en-ZA".into()),
+            capture_date: Some("2026-11-26".into()),
+            ..bulk
+        };
+        assert_eq!(calculate("IMSUM", &args, None, Some(&attested), true), "text:134263876-j");
+    }
 }

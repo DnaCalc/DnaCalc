@@ -15,9 +15,9 @@
 //! all. A nonzero number, TRUE and the text TRUE hold ([`holds`]). The call has a floating-point
 //! status ([`crate::FloatStatus`], [`crate::float_status`]): it starts clear, a criterion's result
 //! that is Excel's number past the largest raises it (the record fails), the operations its
-//! criteria work out meet it, and still raised at the end it makes the result #NUM!, unless the
-//! count of numbers decided the result before any arithmetic (DGET's, DAVERAGE of none, DSTDEV and
-//! DVAR of fewer than two, DSTDEVP and DVARP of one).
+//! criteria work out meet it, and still raised at the end it skips the arithmetic: the result is
+//! what the count of numbers decides (DGET's, DAVERAGE of none and DSTDEV and DVAR of fewer than
+//! two #DIV/0!, DSTDEVP and DVARP of one 0), else #NUM!.
 //!
 //! In the field's column, the counts, sums and extremes read numbers and skip text, logicals and
 //! blank cells (DCOUNTA counts every cell that is not blank; DCOUNT skips an error cell); the first error in a matching
@@ -597,15 +597,16 @@ fn database(
     // DSTDEVP and DVARP of one (0); DGET above, which works nothing out (Excel 16.0.20625, sweep280
     // lookup r9 DBX1-DBX3, DB3-again: over records V 2,3,5,7 a criterion that raises it gives DSUM,
     // DCOUNT, DMIN, DPRODUCT and DAVERAGE of one value #NUM!, DSTDEV #DIV/0!, DVARP 0, DGET 2).
+    // The raised status works nothing out, so the count's answer is the result: DSTDEVP and DVARP
+    // of one 1E+200 are 0 under it, where with the status clear its square overflows to #NUM!
+    // (Excel 16.0.20625, cfr2 B02: `=DVARP(A1:B6,"V",G1:G2)` 0, `=DVARP(A1:B6,"V",D1:D2)` #NUM!).
     if status.take() {
-        let decided = match kind {
-            Kind::Average => numbers.is_empty(),
-            Kind::Stdev | Kind::Var | Kind::StdevP | Kind::VarP => numbers.len() < 2,
-            _ => false,
+        return match kind {
+            Kind::Average | Kind::StdevP | Kind::VarP if numbers.is_empty() => fail(W::Div0),
+            Kind::Stdev | Kind::Var if numbers.len() < 2 => fail(W::Div0),
+            Kind::StdevP | Kind::VarP if numbers.len() == 1 => site.number(0.0),
+            _ => fail(W::Num),
         };
-        if !decided {
-            return fail(W::Num);
-        }
     }
     if let Some(past_range) = past_range {
         match kind {

@@ -449,7 +449,14 @@ fn binom_cumulative(k: f64, n: f64, p: f64, q: f64) -> f64 {
 /// rows with `p > 0.9`, where the arm's complement is exactly 0. The edge of the error in `p`
 /// follows `1 - q`: at n = 400 it sits two doubles of `p` above the edge of `p^n`.
 fn range_top_tail(n: f64, q: f64) -> R {
-    let tail = crate::ported::special_math_common::bratio_checked(1.0, n, q, excel_x87_sub(1.0, q))?.1;
+    end_mass_tail(crate::ported::special_math_common::bratio_checked(1.0, n, q, excel_x87_sub(1.0, q))?.1)
+}
+
+/// BINOM.DIST.RANGE's rule at the two ends: a tail that holds only an end mass, the mass at zero
+/// (the lower cumulative below s = 1) or the mass at n (the upper tail beyond s2 = n - 1), is a
+/// stored power, and a power that stores as a non-zero subnormal is #DIV/0! (dc-j9k.763 at the
+/// low end, both edges bisected at a million trials; dc-7me49 at the high end, 124 of 124 rows).
+fn end_mass_tail(tail: f64) -> R {
     if tail.is_subnormal() {
         Err(WorksheetErrorCode::Div0)
     } else {
@@ -500,12 +507,13 @@ pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Op
         return Ok(0.0);
     }
     // Live: the difference of the two tails on 383 of 421 rows, against 20 for the sum of masses.
-    let lower = if s == 0.0 { 0.0 } else { binom_cumulative(s - 1.0, n, p, q) };
-    if s == 1.0 && lower.is_subnormal() {
-        // Excel errors on the subnormal mass at zero. The guard ends when the mass rounds to
-        // zero (dc-j9k.763, both edges bisected at a million trials for s2 = 3 and s2 = n).
-        return Err(WorksheetErrorCode::Div0);
-    }
+    let lower = if s == 0.0 {
+        0.0
+    } else if s == 1.0 {
+        end_mass_tail(binom_cumulative(0.0, n, p, q))?
+    } else {
+        binom_cumulative(s - 1.0, n, p, q)
+    };
     let difference = if lower > 0.9 {
         // Beyond a cumulative of 0.9 at s - 1 Excel subtracts the two upper tails: above 0 the
         // complement of the mass at zero, -EXPM1(n * LN(q)) with the product x87-stored and the spilled
@@ -539,7 +547,19 @@ pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Op
         // When both flush the difference is 0, though the masses are normal: (2410, 0.25, 2, 3)
         // is 0 where (2410, 0.25, 3) is 6.8E-294 and (2410, 0.25, 1, 3) the sum 6.84E-294
         // (Excel 16.0.20625, sweep280 dist r12 BDR1, 33 of 33).
-        let total = (s as i64..=s2 as i64).fold(0.0, |sum, k| excel_x87_add(sum, mass(k as f64)));
+        //
+        // The masses are unimodal, so past the mode (n + 1) p the first that is zero ends the sum:
+        // every later one is zero too, and adding them changes no bit. Below the mode the terms
+        // all lie under the flushed cumulative, so the run is bounded by that tail, not by n.
+        let mode = excel_x87_mul(n + 1.0, p);
+        let mut total = 0.0;
+        for k in s as i64..=s2 as i64 {
+            let term = mass(k as f64);
+            if term == 0.0 && k as f64 > mode {
+                break;
+            }
+            total = excel_x87_add(total, term);
+        }
         return finite(total);
     }
     finite(difference)

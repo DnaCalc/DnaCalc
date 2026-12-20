@@ -444,7 +444,10 @@ pub fn lognorm_dist_kernel(
     const LN_SQRT_2PI: f64 = 0.9189385332046728;
     // The variance and its double are stored, and one that is subnormal or overflows reads as 0:
     // the quotient is then a division by zero, #DIV/0!, unless the log-normalizer overflows first,
-    // #NUM! (Excel 16.0 b20625, dc-j9k.324-327, dc-j9k.587).
+    // #NUM! (Excel 16.0 b20625, dc-j9k.324-327, dc-j9k.587). The normalizer is the same EXP of the
+    // logarithms with no deviation term, so the cut is EXP's own: LOGNORM.DIST(1E-149,0,1E-160,FALSE)
+    // is #NUM! (logs sum to -710.57) and 1E-148 is #DIV/0! (-708.27); (1E-154,0,1E-155) is #NUM!,
+    // (1E-153,0,1E-155) and (1E+200,0,1E+200), whose normalizer is 0, are #DIV/0! (sweep280 fn-q4o).
     use crate::ported::real_policy::{excel_stored_or_zero, excel_underflow_to_zero};
     let variance = excel_stored_or_zero(excel_x87_mul(sigma, sigma));
     let two_variance = excel_stored_or_zero(variance * 2.0);
@@ -463,6 +466,10 @@ pub fn lognorm_dist_kernel(
     if !half_square.is_finite() {
         return Err(WorksheetErrorCode::Num);
     }
+    // The dropped part enters EXP with its sign as stored, not negated: where half_square swallows
+    // every logarithm (mean 1E+21), Excel gives #NUM! for (1E+300,1E+21,1E+10) and (1E+300,1E+21,1E+8),
+    // 0 for (1E+300,1E+21,1E+7) and 0 for the mirror (1E-300,1E+21,1E-10); the far tails
+    // (1,37.5,1) .. (1E-10,-59.2,0.999), hundreds of ulps apart under the two signs, agree (fn-q4o).
     let value = excel_exp_of_sum(half_square, &[log_sigma, LN_SQRT_2PI, log_x]);
     if !value.is_finite() {
         return Err(WorksheetErrorCode::Num);
