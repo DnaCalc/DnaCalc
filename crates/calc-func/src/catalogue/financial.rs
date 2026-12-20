@@ -220,18 +220,22 @@ pub(super) fn date_1900(
     })
 }
 
-/// AMORLINC and AMORDEGRC share the measured scalar and date admission order.
+/// AMORLINC and AMORDEGRC share the measured scalar and date admission order. Cost, salvage,
+/// period and rate are read as values: Excel's number past the largest double is the NaN it is
+/// stored as, which the comparisons here pass over and the kernel finds no number (#NUM!) once the
+/// basis has been read, so an error there comes first (Excel 16.0.20625, cfr2 S08, E1 =
+/// ROUND(8E+307*2,-308): `=AMORDEGRC(E1,40000,40180,0,1,0.15,A9)` with A9 #N/A is #N/A).
 fn amor_arguments(site: &Site<'_>, a: &[CalcValue], sv: &EvalServices<'_>) -> Step<[f64; 7]> {
-    let cost = required_num(site, a, 0)?;
+    let value = |index: usize| -> Step<f64> {
+        required_number(&a[index])?;
+        num_as_stored(site, a, index)
+    };
+    let cost = value(0)?;
     required_number(&a[1])?;
     let purchased = super::kit::checked_date_serial(date_1900(site, a, 1, sv)?)?;
     required_number(&a[2])?;
     let first = super::kit::checked_date_serial(date_1900(site, a, 2, sv)?)?;
-    let (salvage, period, rate) = (
-        required_num(site, a, 3)?,
-        required_num(site, a, 4)?,
-        required_num(site, a, 5)?,
-    );
+    let (salvage, period, rate) = (value(3)?, value(4)?, value(5)?);
     if cost <= 0.0 || salvage < 0.0 || salvage > cost || period < 0.0 || rate <= 0.0
         || purchased.trunc() > first.trunc()
     {
