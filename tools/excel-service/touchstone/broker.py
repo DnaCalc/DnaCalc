@@ -983,7 +983,7 @@ class Broker:
         confined = all(sl.item.suspect for sl in batch.slices)       # a suspect or isolated call: crashes are not the pool's
         # The budgets hold back suspect calls only: a function's ordinary calls still run (owner, 2026-12-19).
         if confined and self.over_crash_budget(batch, self.deadline_times, "deadline_budget", DEADLINE_BUDGET):
-            names = ", ".join(sorted({g["f"] for g in batch.groups}))
+            names = ", ".join(sorted(set().union(*(protocol.budget_keys(g) for g in batch.groups))))
             self.fail_batch(batch, "excel-deadline-budget",
                             f"{names}: {self.opt('deadline_budget', DEADLINE_BUDGET)} calls ran past their deadline within "
                             f"{int(self.opt('crash_window', CRASH_WINDOW) // 60)} min; these {batch.calls} calls were not run")
@@ -991,7 +991,7 @@ class Broker:
             self.kick()
             return
         if confined and self.over_crash_budget(batch):
-            names = ", ".join(sorted({g["f"] for g in batch.groups}))
+            names = ", ".join(sorted(set().union(*(protocol.budget_keys(g) for g in batch.groups))))
             self.fail_batch(batch, "excel-crash-budget",
                             f"{names}: {self.opt('crash_budget', CRASH_BUDGET)} calls crashed Excel within "
                             f"{int(self.opt('crash_window', CRASH_WINDOW) // 60)} min; these {batch.calls} calls were not run")
@@ -1086,8 +1086,8 @@ class Broker:
                     failure = ("excel-deadline", detail)
                     now = time.time()
                     fns = sorted({g["f"] for g in batch.groups})
-                    for item_f in fns:
-                        self.deadline_times.setdefault(item_f, []).append(now)
+                    for budget_key in set().union(*(protocol.budget_keys(g) for g in batch.groups)):
+                        self.deadline_times.setdefault(budget_key, []).append(now)
                     self.deadline_log.write({
                         "utc": logs.utc().isoformat(timespec="seconds"),
                         "function": fns[0] if fns else None,
@@ -1207,8 +1207,10 @@ class Broker:
         if deadline:
             now = time.time()
             kills = max(1, req.deadline_kills)
-            for fn in req_fns:
-                self.deadline_times.setdefault(fn, []).extend([now] * kills)
+            budget_keys = set().union(*(protocol.budget_keys(g) for p in req.pieces.values() for g in p.groups)) \
+                or protocol.budget_keys(batch.groups[0])
+            for budget_key in budget_keys:
+                self.deadline_times.setdefault(budget_key, []).extend([now] * kills)
             if batch.calls <= QUARANTINE_BATCH_CALLS and not batch.serial and not batch.addins:
                 # the calls of a small batch that hung twice are the hanging pattern: later calls like them run
                 # alone on the isolation worker (and fall under its budget), never in a shared batch
@@ -1256,8 +1258,8 @@ class Broker:
         budget = self.opt(option, default)
         table = self.crash_times if table is None else table
         now = time.time()
-        for f in {g["f"] for g in batch.groups}:
-            times = table.get(f, [])
+        for budget_key in set().union(*(protocol.budget_keys(g) for g in batch.groups)):
+            times = table.get(budget_key, [])
             if sum(1 for t in times if now - t < window) < budget:
                 return False
         return True
@@ -1312,7 +1314,8 @@ class Broker:
                 value[key] = group[key]
         f = group["f"]
         now = time.time()
-        (self.deadline_times if deadline_kill else self.crash_times).setdefault(f, []).append(now)
+        for budget_key in protocol.budget_keys(group):
+            (self.deadline_times if deadline_kill else self.crash_times).setdefault(budget_key, []).append(now)
         if deadline_kill and group["n"] == 1:
             self.deadline_content[self.content_key(group)] = now + self.opt("poison_seconds", POISON_SECONDS)
         if not deadline_kill:
