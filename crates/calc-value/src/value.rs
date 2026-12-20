@@ -208,6 +208,10 @@ impl ArrayShape {
 ///   match_type and the ToolPak functions work out both faces only through a reference; IFERROR,
 ///   IFNA and the places that read an array whole but intersect a reference in a legacy formula
 ///   (TRANSPOSE's, TYPE's) take one handed on whole (sweep280 whole r14 nm1, vf1-vf3, r15 ix2).
+/// - **The reference whose cells a one-value array shows** ([`Self::showing_cells_of`]): INDIRECT
+///   or OFFSET worked out over both faces, giving an area over the whole (calc-fml
+///   `Run::over_both_faces`). A place that takes one reference (ROW's, CELL's, OFFSET's) reads it
+///   over the whole (calc-fml `whole_read_where`; Excel 16.0.20625, fx-fn-178-1).
 /// - **When a one-value array was made** ([`Self::made_since`]), its place in the order of the
 ///   evaluation that made it ([`OneValueOrder`]): one worked out over another keeps the other's
 ///   ([`Self::made_as`]). REDUCE reads it: it gives on as one value only an array made before it
@@ -230,6 +234,9 @@ pub struct CalcArray {
     /// The one value, when it is not the first element: what a function reads from an array given
     /// on as one value ([`CalcArray::seen_as_one_value`]), or a box's ([`CalcArray::boxed_as`]).
     seen: Option<Arc<CalcValue>>,
+    /// The reference whose cells an array given on as one value shows
+    /// ([`CalcArray::showing_cells_of`]).
+    cells_of: Option<Arc<CalcValue>>,
     /// How an array given on as one value was given on ([`CalcArray::given_on_by`]).
     marks: GivenOn,
     /// When the array was given on as one value ([`CalcArray::made_since`]); 0 for any other.
@@ -309,6 +316,7 @@ impl PartialEq for CalcArray {
             && exposure(self) == exposure(other)
             && self.cells == other.cells
             && self.seen == other.seen
+            && self.cells_of == other.cells_of
             && self.marks == other.marks
     }
 }
@@ -325,6 +333,7 @@ impl CalcArray {
             cells: cells.into(),
             exposure: ArrayExposure::Ordinary,
             seen: None,
+            cells_of: None,
             marks: GivenOn::Made,
             made: 0,
         })
@@ -338,6 +347,7 @@ impl CalcArray {
             cells: cells.into(),
             exposure: self.exposure,
             seen: self.seen.clone(),
+            cells_of: self.cells_of.clone(),
             marks: self.marks,
             made: self.made,
         })
@@ -350,6 +360,7 @@ impl CalcArray {
             cells: Arc::from([value]),
             exposure: ArrayExposure::Ordinary,
             seen: None,
+            cells_of: None,
             marks: GivenOn::Made,
             made: 0,
         }
@@ -443,6 +454,7 @@ impl CalcArray {
     /// ([`OneValueOrder::next`]; see the type's documentation).
     pub fn given_as_one_value(mut self, made: u64) -> Self {
         self.exposure = ArrayExposure::OneValue;
+        self.cells_of = None;
         self.marks = GivenOn::Made;
         self.made = made;
         self
@@ -496,6 +508,7 @@ impl CalcArray {
         if self.exposure == ArrayExposure::OneValue {
             self.exposure = ArrayExposure::OneValueWorkedOut;
         }
+        self.cells_of = None;
         self
     }
 
@@ -509,9 +522,28 @@ impl CalcArray {
     pub fn given_as_one_value_seen_as(mut self, seen: CalcValue, made: u64) -> Self {
         self.exposure = ArrayExposure::OneValue;
         self.seen = Some(Arc::new(seen));
+        self.cells_of = None;
         self.marks = GivenOn::Made;
         self.made = made;
         self
+    }
+
+    /// This array given on as one value, as the cells of `reference`, the reference the call gave
+    /// over the whole (INDIRECT's or OFFSET's area; calc-fml `Run::over_both_faces`): a place that
+    /// takes one reference reads where it is, as it reads where the one value's reference is
+    /// ([`CalcArray::cells_shown_of`]). Not kept once the array is worked out or is no longer one
+    /// value.
+    pub fn showing_cells_of(mut self, reference: CalcValue) -> Self {
+        if self.exposure == ArrayExposure::OneValue {
+            self.cells_of = Some(Arc::new(reference));
+        }
+        self
+    }
+
+    /// The reference whose cells this array given on as one value shows
+    /// ([`CalcArray::showing_cells_of`]).
+    pub fn cells_shown_of(&self) -> Option<&CalcValue> {
+        self.cells_of.as_deref().filter(|_| self.exposure == ArrayExposure::OneValue)
     }
 
     /// Whether this array was given on as one value at or after `clock`, a place in the order of
@@ -546,6 +578,7 @@ impl CalcArray {
     pub fn ordinary(mut self) -> Self {
         self.exposure = ArrayExposure::Ordinary;
         self.seen = None;
+        self.cells_of = None;
         self.marks = GivenOn::Made;
         self.made = 0;
         self
@@ -661,6 +694,7 @@ impl CalcArray {
                 (Some(left), Some(right)) => left.representation_eq(right),
                 _ => false,
             }
+            && self.cells_of == other.cells_of
             && self
                 .cells
                 .iter()

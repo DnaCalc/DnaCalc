@@ -2430,7 +2430,8 @@ impl Run<'_, '_> {
         // `=OFFSET(C1,COUNT(U),-2)`, cells, are 20; sweep280 whole r15 sw1, shown-face2, over A1:A4
         // = 10, 20, 30, 40: `=OFFSET(A1:A2,COUNT(U),0)` spills 40;0. This one rule stands for both
         // the area of more than one cell (spilling as any array answer over the whole does,
-        // [`with_whole_face`]) and the area of one cell written as an area.
+        // [`with_whole_face`]) and the area of one cell written as an area. The shown cells keep
+        // their reference, which a place that takes one reference reads ([`whole_read_where`]).
         let area = whole
             .as_reference()
             .filter(|reference| !reference.is_cell() && whole.callable_value().is_none())
@@ -2442,7 +2443,9 @@ impl Run<'_, '_> {
                 _ => CalcArray::from_scalar(shown),
             };
             let seen = seen.without_whole();
-            let shown = shown.given_as_one_value_seen_as(seen, self.one_values.next());
+            let shown = shown
+                .given_as_one_value_seen_as(seen, self.one_values.next())
+                .showing_cells_of(whole.clone().without_whole());
             return Ok(CalcValue::array(shown));
         }
         Ok(with_whole_face(seen, whole, self.one_values))
@@ -4932,7 +4935,7 @@ fn one_value_admitted(
             // `=LET(a,{1;2;3},ROWS(ISFORMULA(a)))` is 3).
             let seen = || one_value(array);
             if works_out_both(target, form, index, &value) {
-                return (seen(), Some(whole));
+                return (seen(), Some(whole_read_where(target, index, array).unwrap_or(whole)));
             }
             // A place that reads an array whole and intersects a reference in a legacy formula
             // (TRANSPOSE's, TYPE's) reads what a reference operand gives, an array handed on as one
@@ -4953,6 +4956,23 @@ fn one_value_admitted(
         }
         _ => (value, None),
     }
+}
+
+/// What a place that takes one reference, `index` of `target`, reads over the whole of `array`, the
+/// cells of a reference INDIRECT or OFFSET gave over the whole ([`CalcArray::cells_shown_of`]):
+/// that reference, as it reads the one value's reference over the one value, so that the call
+/// shows where the whole's cells are. A place that runs once per reference (COUNTIF's range,
+/// SUBTOTAL's, [`calc_func::LegacyPlace::lifts_references`]) reads cells, not where they are, and
+/// keeps the whole array. Excel 16.0.20625, fx-fn-178-1, U standing for 3;1;4 and A1:A5 holding
+/// 10..50: `=ROW(INDIRECT("A"&COUNT(U)))` is 3, `=CELL("address",..)` of it $A$3,
+/// `=OFFSET(..,0,2)` C3's 300 and `=ROW(OFFSET(A1,0,0,COUNT(U)))` spills 1;2;3, while
+/// `=COUNTIF(INDIRECT("A1:A"&COUNT(U)),">0")` is 1, `=SUBTOTAL(9,..)` of it 10 and
+/// `=ROWS(OFFSET(A1,0,0,COUNT(U)))` 1.
+fn whole_read_where(target: Target, index: usize, array: &CalcArray) -> Option<CalcValue> {
+    let reference = array.cells_shown_of()?;
+    (takes_only_a_reference(target, index)
+        && !target.0.legacy_place(index).is_some_and(calc_func::LegacyPlace::lifts_references))
+    .then(|| reference.clone())
 }
 
 /// Whether argument `index` of `target` runs the call once per element of `whole`: an operator's, a

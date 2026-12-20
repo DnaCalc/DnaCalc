@@ -746,10 +746,12 @@ mod arrays {
     /// A call worked out over one value standing for a whole array and over the whole shows the
     /// whole's answer when that is a reference held as an area (INDIRECT's always, OFFSET's with an
     /// extent not written as 1), and the one value's when it is a cell; a function reading the
-    /// call sees the one value's (Excel 16.0.20625, sweep280 whole r15 sw2, r16 rf1, U standing for
+    /// call sees the one value's, but a place that takes one reference (ROW's) the whole's area
+    /// (Excel 16.0.20625, sweep280 whole r15 sw2, r16 rf1, fx-fn-178-1, U standing for
     /// 3;1;4 and A1:A5 holding 10..50: `=INDIRECT("A"&COUNT(U))` 30, `=INDIRECT("B"&COUNT(U))`
     /// B3's, `=OFFSET(A1,0,0,COUNT(U))` spills 10;20;30, `=SUM(OFFSET(A1,0,0,COUNT(U)))` 10,
-    /// `=OFFSET(A1,COUNT(U)-1,0,1,1)` 10).
+    /// `=OFFSET(A1,COUNT(U)-1,0,1,1)` 10, `=ROW(INDIRECT("A"&COUNT(U)))` 3,
+    /// `=ROW(OFFSET(A1,0,0,COUNT(U)))` spills 1;2;3 and `=ROWS(..)` of that OFFSET is 1).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
     fn a_reference_area_worked_out_over_a_one_value_array_shows_the_whole() {
@@ -771,6 +773,9 @@ mod arrays {
             (format!("=SUM(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0)]),
             (format!("=OFFSET(A1,COUNT({u})-1,0,1,1)"), vec![n(1.0)]),
             (format!("=OFFSET(A1,COUNT({u}),0)"), vec![n(2.0)]),
+            (format!(r#"=ROW(INDIRECT("A"&COUNT({u})))"#), vec![n(3.0)]),
+            (format!("=ROW(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0), n(2.0), n(3.0)]),
+            (format!("=ROWS(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0)]),
             // XLOOKUP's match of one cell is a cell over a lookup and a return array both written
             // in the formula, and an area of one cell over arrays given otherwise (Excel
             // 16.0.20625, sweep280 whole r15 shown-face2 0015, r16 rf1 to rf3, U standing for 3;1;4
