@@ -326,9 +326,11 @@ pub(crate) fn round_in_kernel(number: f64, places: f64) -> Option<f64> {
     nearest_digits(&Site::new(ROUND, &services), number, places).ok()
 }
 
-/// EUROTOOL publishes its decimal reading directly. The captured add-in
-/// conversion of7840 ESP to NLG retains the upper double, while worksheet
-/// ROUND(7840/166.386,19) publishes the lower radix16-scaled double.
+/// ROUND's rounding (15-digit reading, halves away from zero) with the rounded decimal published
+/// as its nearest double rather than by worksheet ROUND's radix-16 scaling: EUROTOOL's rounding,
+/// held by the 2726 amounts of `calc-host/tests/fixtures/euroconvert/measured.xlsx` (6 EUR to GRD,
+/// 2044.5, is 2045; 7840 ESP to NLG keeps the upper double where ROUND(7840/166.386,19) gives
+/// the lower).
 pub(super) fn nearest_digits_exact(site: &Site<'_>, number: f64, places: f64) -> Step<f64> {
     nearest_digits_with(site, number, places, stored_nearest)
 }

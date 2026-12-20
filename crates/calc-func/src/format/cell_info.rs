@@ -20,14 +20,17 @@
 //!   class down by two (`[$-409]m/d/yy` is `D2`, `[$-409]d-mmm-yy` `G`) and makes a time `G`.
 //!   The built-in dates of ID 14 and 22 are the locale's short date (`yyyy/mm/dd` under en-ZA,
 //!   so `G`), the others are their codes.
-//! - **Numbers**, in this order: `General` is `G`; a quoted literal that is the profile's currency
-//!   symbol alone is `C` (`"R"0`, `0.00 "R"`; an unquoted `R` is a literal: `R 0` is `F0`); a
+//! - **Numbers**, in this order: `General` is `G`; a literal that is the profile's currency
+//!   symbol alone is `C`: quoted (`"R"0`, `0.00 "R"`) or a character that needs no quotes (en-US
+//!   `$#,##0_);($#,##0)` is `C0` in Microsoft's CELL page). A letter is a literal only quoted
+//!   or escaped, so the bare `R` of `R 0` is not the symbol: `R 0` is `F0`; a
 //!   `%` not escaped is `P`; an exponent is `S`; a fraction is `G`; a group separator after a
 //!   digit placeholder gives `,` (`#,##0.00` is `,2`, `$#,##0` and `#,##0,` `,0`); digit
 //!   placeholders are `F`; anything else is `G`. The decimal places are the placeholders after
 //!   the decimal point (before an exponent), at most 15.
 //! - `-` follows when the second section has a color, `()` when the first shows a parenthesis
-//!   (escaped or not; not quoted, not `_(` padding).
+//!   (escaped or not; not quoted, not `_(` padding). A color is one the format grammar names
+//!   (`[Red]`, `[Color10]`, ECMA-376 Part 1, 18.8.31); another tag such as `[DBNum1]` is none.
 
 use crate::locale::FormatProfile;
 
@@ -44,13 +47,20 @@ pub(crate) struct FormatClass {
 
 #[derive(Clone, Debug, PartialEq)]
 enum Token {
-    /// A literal character written as it stands, escaped (`\x`) or not.
+    /// A literal character: escaped (`\x`), or written as it stands when it is not a letter
+    /// (`$`, `(`, a space). A letter must be quoted or escaped to be a literal.
     Literal(char),
+    /// A letter written as it stands that is no part of the format grammar (the `R` of `R 0`).
+    Stray,
     /// A quoted literal.
     Quoted(String),
     /// `_x` or `*x`.
     Spacing,
+    /// One of the format grammar's colors: `[Black]`, `[Blue]`, `[Cyan]`, `[Green]`,
+    /// `[Magenta]`, `[Red]`, `[White]`, `[Yellow]` or `[Color1]` to `[Color56]`.
     Color,
+    /// Any other bracketed tag (`[DBNum1]`, `[NatNum1]`): it has no effect on the class.
+    Tag,
     Condition,
     Elapsed,
     /// `[$...]`: with a locale ID (`[$-409]`) or not (`[$R]`).
@@ -158,8 +168,10 @@ fn tokens(section: &str) -> Vec<Token> {
                         || lower.chars().all(|x| x == 's'))
                 {
                     Token::Elapsed
-                } else {
+                } else if is_color(&lower) {
                     Token::Color
+                } else {
+                    Token::Tag
                 });
                 i = end + 1;
             }
@@ -231,13 +243,30 @@ fn tokens(section: &str) -> Vec<Token> {
                     out.push(Token::Era);
                 }
                 _ => {
-                    out.push(Token::Literal(c));
+                    out.push(if c.is_alphabetic() {
+                        Token::Stray
+                    } else {
+                        Token::Literal(c)
+                    });
                     i += 1;
                 }
             },
         }
     }
     out
+}
+
+/// A bracketed color name of the format grammar (ECMA-376 Part 1, 18.8.31), lowercased.
+fn is_color(lower: &str) -> bool {
+    const NAMES: [&str; 8] = [
+        "black", "blue", "cyan", "green", "magenta", "red", "white", "yellow",
+    ];
+    NAMES.contains(&lower)
+        || lower.strip_prefix("color").is_some_and(|n| {
+            !n.is_empty()
+                && n.bytes().all(|b| b.is_ascii_digit())
+                && n.parse::<u32>().is_ok_and(|n| (1..=56).contains(&n))
+        })
 }
 
 fn is_date_time(token: &Token) -> bool {
@@ -348,10 +377,14 @@ fn number_class(tokens: &[Token], profile: &FormatProfile) -> String {
     }
     let n = places(tokens);
     let symbol = profile.currency_symbol;
+    // The profile's currency symbol written as literal text alone: quoted (`"R"`), or a literal
+    // character (`$#,##0` under en-US; a bare letter is no literal, so `R 0` is not).
     let currency = !symbol.is_empty()
-        && tokens
-            .iter()
-            .any(|t| matches!(t, Token::Quoted(q) if q == symbol));
+        && tokens.iter().any(|t| match t {
+            Token::Quoted(q) => q == symbol,
+            Token::Literal(c) => symbol.chars().eq([*c]),
+            _ => false,
+        });
     if currency {
         return format!("C{n}");
     }
@@ -475,5 +508,39 @@ mod tests {
             assert_eq!(classify(code, None, &za).code, want, "{code}");
         }
         assert_eq!(classify("m/d/yyyy", Some(14), &za).code, "G");
+    }
+
+    /// Under en-US the bare `$` is the currency symbol: Microsoft's CELL page gives
+    /// `$#,##0_);($#,##0)` as `C0`, `$#,##0_);[Red]($#,##0)` as `C0-` and
+    /// `$#,##0.00_);($#,##0.00)` as `C2`.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn bare_dollar_is_currency_under_en_us() {
+        let us = format_profile(LocaleId::EnUs);
+        for (code, want) in [
+            ("$#,##0_);($#,##0)", "C0"),
+            ("$#,##0_);[Red]($#,##0)", "C0-"),
+            ("$#,##0.00_);($#,##0.00)", "C2"),
+            ("\"$\"0.00", "C2"),
+            ("R 0", "F0"),
+        ] {
+            assert_eq!(classify(code, None, &us).code, want, "{code}");
+        }
+    }
+
+    /// Only the grammar's colors make the second section colored; another tag is none.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn only_named_colors_color_the_second_section() {
+        let za = format_profile(LocaleId::EnZa);
+        for (code, want, color) in [
+            ("0;[Color10]-0", "F0-", true),
+            ("0;[magenta]-0", "F0-", true),
+            ("0;[DBNum1]0", "F0", false),
+            ("[DBNum1]0;[NatNum1]0", "F0", false),
+        ] {
+            let class = classify(code, None, &za);
+            assert_eq!((class.code.as_str(), class.color), (want, color), "{code}");
+        }
     }
 }

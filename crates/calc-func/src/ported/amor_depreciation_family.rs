@@ -1,7 +1,8 @@
 use crate::locale::{
     DateSystem as WorkbookDateSystem, excel_serial_from_ymd, ymd_from_excel_serial,
 };
-use crate::ported::excel_numeric::{excel_x87_div, excel_x87_mul, excel_x87_sub};
+use crate::ported::excel_numeric::{excel_x87_div, excel_x87_sub};
+use crate::ported::real_policy::excel_stored_mul;
 use crate::value::{CalcValue, CoreValue, WorksheetErrorCode};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -150,22 +151,9 @@ fn first_period_fraction(purchase: i64, first_period: i64, basis: AmorBasis) -> 
     })
 }
 
-fn normalize_amorlinc_period(value: f64) -> Result<i64, AmorDepreciationEvalError> {
-    if !value.is_finite() || value < 0.0 {
-        return Err(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Num));
-    }
-    if value == 0.0 {
-        Ok(0)
-    } else if value < 1.0 {
-        Ok(1)
-    } else {
-        Ok(value.floor() as i64)
-    }
-}
-
-/// The whole periods of AMORDEGRC's period, kept in binary64 as the life is: both can exceed
-/// i64::MAX, where a saturating count made every such period the last one.
-fn normalize_amordegrc_period(value: f64) -> Result<f64, AmorDepreciationEvalError> {
+/// The whole periods of AMORLINC's and AMORDEGRC's period, kept in binary64 as the life is: both
+/// can exceed i64::MAX, where a saturating count made every such period the last one.
+fn whole_periods(value: f64) -> Result<f64, AmorDepreciationEvalError> {
     if !value.is_finite() || value < 0.0 {
         return Err(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Num));
     }
@@ -252,16 +240,16 @@ fn amordegrc_high_rate(
     }
     if !no_stub {
         // The schedule subtracts the unrounded half. Only publication rounds.
-        let half = excel_x87_mul(balance, 0.5);
+        let half = excel_stored_mul(balance, 0.5);
         return if period == 2.0 && half < salvage { 0.0 } else { whole_charge(half) };
     }
     for _ in 1..period as u8 {
-        balance = excel_x87_sub(balance, excel_x87_mul(balance, adjusted_rate));
+        balance = excel_x87_sub(balance, excel_stored_mul(balance, adjusted_rate));
         if balance < salvage || balance <= 0.0 {
             return 0.0;
         }
     }
-    whole_charge(excel_x87_mul(balance, adjusted_rate))
+    whole_charge(excel_stored_mul(balance, adjusted_rate))
 }
 
 pub fn amorlinc_kernel(
@@ -283,13 +271,13 @@ pub fn amorlinc_kernel(
     let purchase = date_serial(date_purchased);
     let first = date_serial(first_period);
     let basis = parse_basis(basis.unwrap_or(0.0))?;
-    let normalized_period = normalize_amorlinc_period(period)?;
+    let normalized_period = whole_periods(period)?;
     // Both products are the stored x87 product, +0 below the normal range, as every product of
     // the security functions (excel_stored_mul): a rate times the first period's fraction below
     // the normal range is 0, so the first charge is the annual one, and the x87 product rounds
     // twice (sweep280 money r4 AMOR4: AMORLINC(1E+300,40000,40001,0,0,1E-307,3) is 1E-7, and
     // AMORLINC(1E+290,40000,40000,0,0,3E-308,0) is 0x3C4BAB8CBABB6582, not ...6583).
-    let mul = crate::ported::real_policy::excel_stored_mul;
+    let mul = excel_stored_mul;
     let annual = mul(cost, rate);
     let annual_depreciation = if annual.is_normal() { annual } else { 0.0 };
     let initial_fraction = first_period_fraction(purchase, first, basis)?;
@@ -313,7 +301,7 @@ pub fn amorlinc_kernel(
         return Ok(0.0);
     }
 
-    if normalized_period == 0 {
+    if period == 0.0 {
         // Serial 59 to 60 has a signed US day count of minus one.
         return Ok(first_depreciation.min(depreciable_basis));
     }
@@ -339,7 +327,10 @@ pub fn amorlinc_kernel(
         return Ok(0.0);
     }
     let remaining = remaining.max(0.0);
-    let balance = linear_balance(remaining, annual_depreciation, normalized_period as u64 - 1);
+    // The deductions before the period, as a count: one past u64::MAX saturates, which leaves the
+    // balance as it is, since a balance a deduction moves is spent within about 2^54 deductions
+    // and one it does not move stays.
+    let balance = linear_balance(remaining, annual_depreciation, (normalized_period - 1.0) as u64);
     Ok(balance.min(annual_depreciation))
 }
 
@@ -396,7 +387,7 @@ pub fn amordegrc_kernel(
     let purchase = date_serial(date_purchased);
     let first = date_serial(first_period);
     let basis = parse_basis(basis.unwrap_or(0.0))?;
-    let normalized_period = normalize_amordegrc_period(period)?;
+    let normalized_period = whole_periods(period)?;
     let coefficient = amordegrc_coefficient(rate)?;
     let initial_fraction = first_period_fraction(purchase, first, basis)?;
     if cost == salvage {
@@ -407,16 +398,19 @@ pub fn amordegrc_kernel(
     }
     let life = asset_life(rate);
     let high_rate = life == 3.0;
-    // Every step is an x87 operation stored, as AMORLINC's are (no asked or banked answer tells
-    // the products and differences apart from binary64 ones; see amorlinc_kernel).
-    let adjusted_rate = excel_x87_mul(rate, coefficient);
-    let prorated_charge = excel_x87_mul(cost, excel_x87_mul(adjusted_rate, initial_fraction));
+    // Every step is an x87 operation stored, a product below the normal range as +0, as AMORLINC's
+    // are: the rate times the first period's fraction below the normal range is 0, so the first
+    // charge is the annual one (Excel 16.0.20625, cfr2 S08, C1 the largest double:
+    // AMORDEGRC(C1,40000,40001,0,0,1E-306,3) is 449 and with 1E-307 45, the whole year's charge,
+    // where the subnormal fraction kept gave 1 and 0).
+    let adjusted_rate = excel_stored_mul(rate, coefficient);
+    let prorated_charge = excel_stored_mul(cost, excel_stored_mul(adjusted_rate, initial_fraction));
     // A first charge that is no normal number is the annual one, and the schedule has no stub: a
     // first period of no days, at equal dates (fc5, dc-j9k.681) or from the 30th to the 31st on
     // 30/360 (sweep280 money r5 AMOR1: 44 of 44 such calls, every period, as at equal dates), and
     // one that overflows (dc-4pc7y).
     let no_stub = !prorated_charge.is_normal();
-    let first_charge = if no_stub { excel_x87_mul(cost, adjusted_rate) } else { prorated_charge };
+    let first_charge = if no_stub { excel_stored_mul(cost, adjusted_rate) } else { prorated_charge };
     if high_rate {
         return Ok(amordegrc_high_rate(cost, salvage, normalized_period, adjusted_rate, first_charge, no_stub));
     }
@@ -462,9 +456,9 @@ fn later_charge(
         let remaining_periods = total_periods - current;
         let regular = remaining_periods > 2.0;
         let charge = if regular {
-            excel_x87_mul(book_value, schedule_rate)
+            excel_stored_mul(book_value, schedule_rate)
         } else if remaining_periods == 2.0 {
-            excel_x87_mul(book_value, 0.5)
+            excel_stored_mul(book_value, 0.5)
         } else {
             book_value
         };
@@ -560,9 +554,9 @@ mod tests {
                 }
                 let remaining = total - current;
                 let charge = if remaining > 2 {
-                    excel_x87_mul(book, rate)
+                    excel_stored_mul(book, rate)
                 } else if remaining == 2 {
-                    excel_x87_mul(book, 0.5)
+                    excel_stored_mul(book, 0.5)
                 } else {
                     book
                 };
@@ -601,6 +595,11 @@ mod tests {
             amordegrc_kernel(1e20, 40000.0, 40180.0, 500.0, 1e9, 1e-12, Some(0.0)),
             Err(AmorDepreciationEvalError::Endless)
         );
+        // The adjusted rate times a first period's fraction below the normal range is stored as +0,
+        // so the first charge is the whole year's (Excel 16.0.20625, cfr2 S08, C1 the largest double:
+        // AMORDEGRC(C1,40000,40001,0,0,1E-306,3) is 449 and with 1E-307 45).
+        assert_eq!(amordegrc_kernel(f64::MAX, 40000.0, 40001.0, 0.0, 0.0, 1e-306, Some(3.0)), Ok(449.0));
+        assert_eq!(amordegrc_kernel(f64::MAX, 40000.0, 40001.0, 0.0, 0.0, 1e-307, Some(3.0)), Ok(45.0));
     }
 
     fn assert_close(actual: f64, expected: f64, tolerance: f64) {

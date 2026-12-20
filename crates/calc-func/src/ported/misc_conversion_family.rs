@@ -703,21 +703,25 @@ fn convert_value(number: f64, from: &str, to: &str) -> Result<f64, WorksheetErro
     } else {
         excel_x87_div(product, to.factor_to_base)
     });
-    let binary = from.binary_exponent - to.binary_exponent;
-    let prefix_exponent = from.prefix_exponent - to.prefix_exponent;
-    // Excel 16.0.20625 (dc-fbf74): with a binary prefix on the source unit the decimal prefix factor is
-    // the stored reciprocal of the opposite power of ten (all 1,184 two-information-unit calls; the
-    // literal 10^e is 1 ulp off from 10^18 up). Decimal-only pairs keep the literal.
-    let prefix_delta = if binary > 0 && prefix_exponent != 0 {
-        excel_x87_div(1.0, convert_decimal_power10(-prefix_exponent))
-    } else {
-        convert_decimal_power10(prefix_exponent)
-    };
-    // The binary prefix's power of two scales that product in the registers, before its one store
-    // (sweep280, Excel 16.0.20625: CONVERT(1E+300, "Ybit", "Yibit") is 1e324 / 2^80,
-    // 8.271806125530278E+299, though 1e300 * 10^24 is past binary64). Folding the exact power of two
-    // into the factor gives the same bits.
-    Ok(excel_x87_mul(core, prefix_delta * 2.0_f64.powi(binary)))
+    Ok(excel_x87_mul(core, convert_prefix_factor(from, to)))
+}
+
+/// The factor the two prefixes give. A prefix is a power of ten or a power of two, and a unit without
+/// one is 10^0. Two powers of ten are one power of ten, of the difference of their exponents
+/// (CONVERT(1,"Ym3","am3") is 10^126 as the x87 scaling gives it, not 10^72 / 10^-54). A binary prefix
+/// on either side keeps the prefixes as two stored values, the source's divided by the target's
+/// (Excel 16.0.20625, dc-fbf74, all 1,184 two-information-unit calls: "Yibit" to "ybit" is
+/// 2^80 / 1E-24 stored, one unit above 2^80 * 10^24; sweep280 whole: CONVERT(1.3,"Ybit","kibit"),
+/// (1.3,"ybit","kibit") and (1.3,"Yibit","ybit") bit for bit). The factor is stored before it scales
+/// the conversion, so a power of two never meets a product past binary64 (CONVERT(1E+300, "Ybit",
+/// "Yibit") is 1e324 / 2^80, 8.271806125530278E+299).
+fn convert_prefix_factor(from: LinearUnit, to: LinearUnit) -> f64 {
+    if from.binary_exponent == 0 && to.binary_exponent == 0 {
+        return convert_decimal_power10(from.prefix_exponent - to.prefix_exponent);
+    }
+    // A unit's prefix is one kind: a binary one leaves the decimal exponent 0, and the reverse.
+    let value = |unit: LinearUnit| convert_decimal_power10(unit.prefix_exponent) * 2.0_f64.powi(unit.binary_exponent);
+    excel_x87_div(value(from), value(to))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -49,19 +49,23 @@ fn first_cell(
     }
 }
 
-/// The value of one cell, read through the services' cell reader.
+/// The value of one cell, read through the services' cell reader. `index` is the argument the
+/// cell came from, or none (CELL's active cell), for a refusal to name.
 fn cell_value(
     site: &Site<'_>,
     cell: CellKey,
-    index: usize,
+    index: Option<usize>,
     sv: &mut EvalServices<'_>,
 ) -> Step<CalcValue> {
     let one = [CalcValue::reference(ReferenceLike::cell(cell))];
-    let g = grid(site, &one, 0, sv).map_err(|exit| match exit {
-        Exit::Fault(crate::call::FunctionFault::ReferenceUnreadable { id, .. }) => {
+    let g = grid(site, &one, 0, sv).map_err(|exit| match (exit, index) {
+        (Exit::Fault(crate::call::FunctionFault::ReferenceUnreadable { id, .. }), Some(index)) => {
             Exit::Fault(crate::call::FunctionFault::ReferenceUnreadable { id, index })
         }
-        other => other,
+        (Exit::Fault(crate::call::FunctionFault::ReferenceUnreadable { .. }), None) => {
+            site.not_modelled(None)
+        }
+        (other, _) => other,
     })?;
     Ok(g.cells.into_iter().next().unwrap_or_else(CalcValue::empty))
 }
@@ -93,18 +97,56 @@ fn qualified_sheet(
     site: &Site<'_>,
     sheet: SheetId,
     sv: &mut EvalServices<'_>,
-    index: usize,
+    index: Option<usize>,
 ) -> Step<String> {
-    let file = facts(site, sv, Some(index))?
+    let file = facts(site, sv, index)?
         .file()
-        .ok_or_else(|| site.not_modelled(Some(index)))?;
+        .ok_or_else(|| site.not_modelled(index))?;
     let name = sv
         .host()
         .and_then(|host| host.sheet_name(sheet))
-        .ok_or_else(|| site.not_modelled(Some(index)))?;
+        .ok_or_else(|| site.not_modelled(index))?;
     let text = ExcelText::from_interop_assignment(&format!("[{}]{}", file.name, name));
     let quoted = address::quote_sheet_text_if_needed(&text).map_err(Exit::Error)?;
     Ok(String::from_utf16_lossy(&quoted))
+}
+
+/// CELL's info types.
+#[derive(Clone, Copy)]
+enum CellInfo {
+    Address,
+    Row,
+    Col,
+    Contents,
+    Type,
+    Filename,
+    Format,
+    Color,
+    Parentheses,
+    Prefix,
+    Protect,
+    Width,
+}
+
+impl CellInfo {
+    /// The type `name` names, matched without regard to case and not trimmed.
+    fn named(name: &str) -> Option<Self> {
+        Some(match name.to_ascii_lowercase().as_str() {
+            "address" => CellInfo::Address,
+            "row" => CellInfo::Row,
+            "col" => CellInfo::Col,
+            "contents" => CellInfo::Contents,
+            "type" => CellInfo::Type,
+            "filename" => CellInfo::Filename,
+            "format" => CellInfo::Format,
+            "color" => CellInfo::Color,
+            "parentheses" => CellInfo::Parentheses,
+            "prefix" => CellInfo::Prefix,
+            "protect" => CellInfo::Protect,
+            "width" => CellInfo::Width,
+            _ => return None,
+        })
+    }
 }
 
 /// CELL (dc-uar). The info type is matched without regard to case and is not trimmed
@@ -126,24 +168,9 @@ fn qualified_sheet(
 ///   with whether it is the sheet's default width: the array {width, default}, which a legacy
 ///   formula intersects to the width.
 fn cell(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
-    let info = text_arg(site, a, 0)?.to_string_lossy().to_ascii_lowercase();
-    let known = [
-        "address",
-        "row",
-        "col",
-        "contents",
-        "type",
-        "filename",
-        "format",
-        "color",
-        "parentheses",
-        "prefix",
-        "protect",
-        "width",
-    ];
-    if !known.contains(&info.as_str()) {
+    let Some(info) = CellInfo::named(&text_arg(site, a, 0)?.to_string_lossy()) else {
         return fail(WorksheetErrorCode::Value);
-    }
+    };
     // Without a reference, the active cell. A value given for it, an omitted one a formula gives
     // included, never reaches here (`crate::call`'s not_a_reference; `=CELL("row",)` cannot be
     // entered, Excel 16.0.20625, lookup r3b/DEAD).
@@ -182,10 +209,10 @@ fn cell(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
         ))
     };
     let text = crate::catalogue::kit::text_value;
-    match info.as_str() {
-        "row" => s_number(site, at.row() as f64),
-        "col" => s_number(site, at.column() as f64),
-        "address" => {
+    match info {
+        CellInfo::Row => s_number(site, at.row() as f64),
+        CellInfo::Col => s_number(site, at.column() as f64),
+        CellInfo::Address => {
             let caller = sv.host().and_then(|host| host.caller());
             let cell = |key: CellKey| format!("${}${}", column_letters(key.column()), key.row());
             // Of a union, the first area's first cell and then each later area whole: an area
@@ -219,13 +246,13 @@ fn cell(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
                 // Another sheet's union is not measured.
                 Some(_) if areas.len() > 1 => Err(site.not_modelled(place)),
                 Some(_) => {
-                    let sheet = qualified_sheet(site, at.sheet(), sv, 1)?;
+                    let sheet = qualified_sheet(site, at.sheet(), sv, place)?;
                     Ok(text(&format!("{sheet}!{local}")))
                 }
                 None => Err(site.not_modelled(place)),
             }
         }
-        "filename" => {
+        CellInfo::Filename => {
             let file = facts(site, sv, place)?
                 .file()
                 .ok_or_else(|| site.not_modelled(place))?;
@@ -238,9 +265,9 @@ fn cell(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
                 .ok_or_else(|| site.not_modelled(place))?;
             Ok(text(&format!("{folder}[{}]{name}", file.name)))
         }
-        "contents" => cell_value(site, at, 1, sv),
-        "type" => {
-            let value = cell_value(site, at, 1, sv)?;
+        CellInfo::Contents => cell_value(site, at, place, sv),
+        CellInfo::Type => {
+            let value = cell_value(site, at, place, sv)?;
             let kind = match value.core_ref() {
                 CoreRef::Empty | CoreRef::Missing => "b",
                 CoreRef::Text(_) => "l",
@@ -248,9 +275,9 @@ fn cell(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
             };
             Ok(text(kind))
         }
-        "format" => Ok(text(&class(site, sv)?.code)),
-        "color" => s_number(site, if class(site, sv)?.color { 1.0 } else { 0.0 }),
-        "parentheses" => s_number(
+        CellInfo::Format => Ok(text(&class(site, sv)?.code)),
+        CellInfo::Color => s_number(site, if class(site, sv)?.color { 1.0 } else { 0.0 }),
+        CellInfo::Parentheses => s_number(
             site,
             if class(site, sv)?.parentheses {
                 1.0
@@ -258,13 +285,13 @@ fn cell(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
                 0.0
             },
         ),
-        "protect" => s_number(site, if format(site, sv)?.locked { 1.0 } else { 0.0 }),
-        "prefix" => {
+        CellInfo::Protect => s_number(site, if format(site, sv)?.locked { 1.0 } else { 0.0 }),
+        CellInfo::Prefix => {
             let formula = sv
                 .host()
                 .and_then(|host| host.is_formula(at))
                 .ok_or_else(|| site.not_modelled(place))?;
-            let value = cell_value(site, at, 1, sv)?;
+            let value = cell_value(site, at, place, sv)?;
             if formula || !matches!(value.core_ref(), CoreRef::Text(_)) {
                 return Ok(text(""));
             }
@@ -276,7 +303,7 @@ fn cell(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
             };
             Ok(text(prefix))
         }
-        "width" => {
+        CellInfo::Width => {
             let width = facts(site, sv, place)?
                 .column_width(at.sheet(), at.column())
                 .ok_or_else(|| site.not_modelled(place))?;
@@ -288,7 +315,6 @@ fn cell(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
             .map(CalcValue::array)
             .ok_or_else(|| site.not_modelled(None))
         }
-        _ => Err(site.not_modelled(Some(0))),
     }
 }
 
@@ -616,7 +642,7 @@ fn getpivotdata(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> 
         .ok_or_else(|| site.not_modelled(None))?
         .pivot_data_cell(&name, reference.areas(), &filters);
     match lookup {
-        crate::PivotLookup::Cell(at) => cell_value(site, at, 1, sv),
+        crate::PivotLookup::Cell(at) => cell_value(site, at, Some(1), sv),
         crate::PivotLookup::Error(e) => Err(Exit::Error(e)),
         crate::PivotLookup::NotModelled => {
             Err(Exit::Fault(crate::FunctionFault::ReferenceUnreadable {

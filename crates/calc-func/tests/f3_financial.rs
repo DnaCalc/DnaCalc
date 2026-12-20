@@ -7174,6 +7174,27 @@ fn accrint_error_calc_method_wins_over_every_other_argument_dc_j9k_795() {
     error(dated("ACCRINT", v), NA);
 }
 
+/// Excel 16.0.20625 (cfr2 S24 and sweep280 AC1): ACCRINT's calc_method is TRUE for every number but
+/// zero. With B3 = ROUND(8E+307*2,-308), past the double range, `ACCRINT(44000,45180,45100,0.05,1000,2,0,B3)`
+/// is 150.69444444444443, as with TRUE, 2^-1074 and 2^-1026; a blank is FALSE.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn accrint_calc_method_is_true_for_every_number_but_zero() {
+    let acc = |calc: calc_func::value::CalcValue| {
+        let mut v = [44000.0, 45180.0, 45100.0, 0.05, 1000.0, 2.0, 0.0].map(n).to_vec();
+        v.push(calc);
+        dated("ACCRINT", v)
+    };
+    let from_issue = number(acc(n(1.0)));
+    close(Ok(n(from_issue)), 150.69444444444443, 1e-15);
+    let past = calc_func::value::CalcValue::excel_overflow_number(f64::from_bits(0x7ff1_ccf3_85eb_c8a0)).unwrap();
+    exact(acc(past), from_issue);
+    exact(acc(n(f64::from_bits(1))), from_issue);
+    // 2^-1026 by its bits: `2f64.powi(-1026)` is 0 in a debug build (1 / 2^1026 = 1 / inf).
+    exact(acc(n(f64::from_bits(1u64 << 48))), from_issue);
+    assert!(number(acc(n(0.0))) < from_issue);
+}
+
 /// Excel 16.0.20625 (dc-j9k.801, sweep seed 9936849851262403177, Touchstone re-read 2026-12-04):
 /// IPMT at rate -0.2958, nper "1000" as text, end of period, fv 0, per near 201 where the interest
 /// is about 1e-28 and the stored exponent amplifies its rounding. 21 of 21 rows, five of them

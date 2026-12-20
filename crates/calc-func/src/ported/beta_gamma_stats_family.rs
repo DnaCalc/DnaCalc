@@ -154,24 +154,27 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
         let first = excel_x87_div(excel_x87_mul(z, excel_sqrt_staged(excel_x87_add(al, h))), h);
         let inner = excel_x87_sub(excel_x87_add(al, 5.0 / 6.0), excel_x87_div(2.0, excel_x87_mul(3.0, h)));
         let w = excel_x87_sub(first, excel_x87_mul(excel_x87_sub(rb, ra), inner));
-        let x = excel_x87_div(a, excel_x87_add(a, excel_x87_mul(b, excel_exp(2.0 * w))));
+        let denominator = excel_x87_add(a, excel_x87_mul(b, excel_exp(2.0 * w)));
+        if denominator.is_infinite() {
+            // When `a + b exp(2 w)` overflows (at tiny p) the start is the interior 0.5 (Excel
+            // 16.0.20527 through Touchstone, dc-n4jwx: BETAINV(1.47e-297, 1.0065, 78.2) is
+            // 6.575468422814728e-152, the iterate whose correction first falls to the 1e-150 tolerance on
+            // the descent from 0.5). With a huge second shape the distribution at 0.5 is #NUM!, so those
+            // rows stay #NUM! (fc8, dc-j9k.559: p = 1e-300, a = 40, b = 1e303). This is the only way
+            // the start reaches zero: with a > 1 a finite denominator leaves a/denominator at least
+            // a / DBL_MAX, which stores as a nonzero subnormal.
+            return Some(BetaStart::Interior(0.5));
+        }
+        let x = excel_x87_div(a, denominator);
         // dc-2j4uy: the absorption test uses the same stored sum as the CDF.
         // Just below half an ulp of an odd a, PC64 can round the sum up to
         // the midpoint, then the binary64 store rounds it to the next even word.
         return if x == 1.0 && excel_x87_add(a, b) == a {
             Some(BetaStart::Failed)
-        } else if x.is_subnormal() {
+        } else if x < f64::MIN_POSITIVE {
             // Excel 20625 (dc-j9k.797): a start that stores below the normal range reads as zero and the
-            // loop starts at 1e-6 (BETAINV(0.386, 1.01, 4e307, lower) is lower + 1e-6 (1 - lower)); a
-            // start that underflows completely is #NUM! (fc8).
+            // loop starts at 1e-6 (BETAINV(0.386, 1.01, 4e307, lower) is lower + 1e-6 (1 - lower)).
             Some(BetaStart::LowerEndpoint)
-        } else if x <= 0.0 {
-            // A start that underflows completely (`b * exp(2 w)` overflows at tiny p) is the interior
-            // 0.5 (Excel 16.0.20527 through Touchstone, dc-n4jwx: BETAINV(1.47e-297, 1.0065, 78.2) is
-            // 6.575468422814728e-152, the iterate whose correction first falls to the 1e-150 tolerance on
-            // the descent from 0.5). With a huge second shape the distribution at 0.5 is #NUM!, so those
-            // rows stay #NUM! (fc8, dc-j9k.559: p = 1e-300, a = 40, b = 1e303).
-            Some(BetaStart::Interior(0.5))
         } else if x >= 1.0 {
             Some(BetaStart::UpperEndpoint)
         } else {

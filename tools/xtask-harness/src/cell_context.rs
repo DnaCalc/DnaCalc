@@ -58,7 +58,7 @@ use std::sync::Arc;
 pub const FORMAT: &str = "dnacalc-cell-context/1";
 pub(crate) const CASES: &str = "tools/xtask-harness/cell-context";
 pub(crate) const ANSWERS: &str = "readings/cell-context";
-const USAGE: &str = "cargo xtask cells predict [--family F] | cargo xtask cells judge [--family F] [--report <json>]";
+const USAGE: &str = "cargo xtask cells predict [--family F] | cargo xtask cells judge [--family F] [--report <json>] [--function NAME]...";
 
 /// A1 column letters and row of `text` (`B12`, `$B$12`), 1-based.
 pub fn a1(text: &str) -> Option<(u32, u32)> {
@@ -974,21 +974,40 @@ fn read_sets(dir: &Path, family: Option<&str>) -> Result<Vec<(PathBuf, Value)>, 
     Ok(out)
 }
 
-fn parse(args: &[String]) -> Result<(String, Option<String>, Option<PathBuf>), String> {
+/// The verb, `--family`, `--report` and the functions of `--function NAME` (repeatable): a judge
+/// with functions compares only the cases of those functions and the formulas that call them.
+fn parse(args: &[String]) -> Result<(String, Option<String>, Option<PathBuf>, Vec<String>), String> {
     let mut it = args.iter();
     let verb = it.next().ok_or("a verb is required")?.clone();
-    let (mut family, mut report) = (None, None);
+    let (mut family, mut report, mut functions) = (None, None, Vec::new());
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--family" => family = Some(it.next().ok_or("--family needs a value")?.clone()),
             "--report" => report = Some(PathBuf::from(it.next().ok_or("--report needs a path")?)),
+            "--function" => functions.push(it.next().ok_or("--function needs a name")?.to_uppercase()),
             other => return Err(format!("unknown argument {other}")),
         }
     }
     if !matches!(verb.as_str(), "predict" | "judge") {
         return Err(format!("unknown verb {verb}"));
     }
-    Ok((verb, family, report))
+    Ok((verb, family, report, functions))
+}
+
+/// Whether a judge limited to `functions` compares `case`: its function is one of them, or its
+/// formula calls one.
+fn judged(functions: &[String], case: &Value) -> bool {
+    if functions.is_empty() {
+        return true;
+    }
+    let function = case["function"].as_str().unwrap_or("").to_uppercase();
+    let formula = case["formula"].as_str().unwrap_or("").to_uppercase();
+    functions.iter().any(|name| {
+        *name == function
+            || formula.match_indices(&format!("{name}(")).any(|(at, _)| {
+                at == 0 || !formula.as_bytes()[at - 1].is_ascii_alphanumeric() && formula.as_bytes()[at - 1] != b'.'
+            })
+    })
 }
 
 /// The stack each thread that evaluates a case runs on: it holds the depth Excel's own recursion
@@ -1071,7 +1090,7 @@ pub(crate) fn spill_unread(answer: &Value) -> bool {
 }
 
 fn run_inner(args: &[String]) -> Result<ExitCode, String> {
-    let (verb, family, report) = parse(args)?;
+    let (verb, family, report, functions) = parse(args)?;
     let ws = Workspace::load(&std::env::current_dir().map_err(|e| e.to_string())?)?;
     if verb == "predict" {
         // The en-ZA profile of this repository's Excel host (dc-7ofm), or the profile and clock a
@@ -1122,6 +1141,9 @@ fn run_inner(args: &[String]) -> Result<ExitCode, String> {
     }
     for (_, set) in &cases {
         for case in set["cases"].as_array().into_iter().flatten() {
+            if !judged(&functions, case) {
+                continue;
+            }
             let function = case["function"].as_str().unwrap_or("?").to_owned();
             let entry = counts.entry(function.clone()).or_default();
             entry[0] += 1;
