@@ -1,0 +1,21 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"dist-r13-gammaln3":{"names":{},"sheets":[{"cells":{"N1":"=2^-1022","N2":"=(2^-1022)*1.5-2^-1022","N3":"=(2^-1022)*1.25-2^-1022","N4":"=(2^-1022)*(1+2^-40)-2^-1022"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=GAMMALN(N2)","function":"GAMMALN","id":"dist-r13-gammaln3 0000","layout":"dist-r13-gammaln3","layout_sha":"89bb3abb9214cb22a13870acf19798c5393cbf4e757f94b53a0b63cade241c39"},
+{"at":"D!AC1","formula":"=GAMMALN(N3)","function":"GAMMALN","id":"dist-r13-gammaln3 0001","layout":"dist-r13-gammaln3","layout_sha":"7d4077576aebc0ff3fe32f4b1d4b98a40342ed0330f6bcf43f12aabe6cb6f575"},
+{"at":"D!AC1","formula":"=GAMMALN(N4)","function":"GAMMALN","id":"dist-r13-gammaln3 0002","layout":"dist-r13-gammaln3","layout_sha":"a08b87d18b2ad7a6080012ed137d4c9135b984de0b1ef6eefae2a3af4a95fa7e"},
+{"at":"D!AC1","formula":"=GAMMALN.PRECISE(N2)","function":"GAMMALN.PRECISE","id":"dist-r13-gammaln3 0003","layout":"dist-r13-gammaln3","layout_sha":"7b7d5fdbcd41610a6757a6b1598bc1ee53668f38cd910d0e39c4fa43106fe390"},
+{"at":"D!AC1","formula":"=GAMMALN.PRECISE(N4)","function":"GAMMALN.PRECISE","id":"dist-r13-gammaln3 0004","layout":"dist-r13-gammaln3","layout_sha":"3d8e167c1e9c0b2df045d555c9c6edad916f6af74058cf59cd5d598271fd1f73"},
+{"at":"D!AC1","formula":"=GAMMALN(N1*1.5-N1)","function":"GAMMALN","id":"dist-r13-gammaln3 0005","layout":"dist-r13-gammaln3","layout_sha":"62acf1184434aeb427eeb425c4b7a57879ce4a750ab5fc3e82b62169780b97c6"},
+{"at":"D!AC1","formula":"=GAMMALN(N2*2)","function":"GAMMALN","id":"dist-r13-gammaln3 0006","layout":"dist-r13-gammaln3","layout_sha":"fceda4d91b66a82759e0b69ce7100d73ab585addf559453641a6ab52c9735c6b"},
+{"at":"D!AC1","formula":"=GAMMALN(N2+N2)","function":"GAMMALN","id":"dist-r13-gammaln3 0007","layout":"dist-r13-gammaln3","layout_sha":"9242f3fca219b19e72f1579dc23ae5e72ae32e0ec50bad8fe5e0720cbb11d5cc"},
+{"at":"D!AC1","formula":"=GAMMALN(N2+N1)","function":"GAMMALN","id":"dist-r13-gammaln3 0008","layout":"dist-r13-gammaln3","layout_sha":"8c2039badab59220ce4438ae71965d4c9fb9f846d9a8123e39cbeab51ba2a5cb"},
+{"at":"D!AC1","formula":"=ERF.PRECISE(N2)","function":"ERF.PRECISE","id":"dist-r13-gammaln3 0009","layout":"dist-r13-gammaln3","layout_sha":"a66ac86161a477581963ef942b4e8c600190c9bba70af0c23e37de75d609684f"},
+{"at":"D!AC1","formula":"=ERF.PRECISE(N2*2)","function":"ERF.PRECISE","id":"dist-r13-gammaln3 0010","layout":"dist-r13-gammaln3","layout_sha":"83a14f3c77dde04540facfb88751f71c33dfb517d99b69fbf9ebe3ae51facc2b"},
+{"at":"D!AC1","formula":"=ERF.PRECISE(N1/2)","function":"ERF.PRECISE","id":"dist-r13-gammaln3 0011","layout":"dist-r13-gammaln3","layout_sha":"6682d789fba38ca407f0fb0f332a64c81440ac5d159329c466564afcea1a412f"},
+{"at":"D!AC1","formula":"=ERF.PRECISE(N1*0.5)","function":"ERF.PRECISE","id":"dist-r13-gammaln3 0012","layout":"dist-r13-gammaln3","layout_sha":"56853262aa5497291c03e6e55355ccf4f961616eab4372d995b42fa2d0a0c35a"},
+{"at":"D!AC1","formula":"=N2*2^1022","function":"?","id":"dist-r13-gammaln3 0013","layout":"dist-r13-gammaln3","layout_sha":"c9006054baea56b2e2c44c53802f4fca8fe7fa4ba2530a62e13cde3c060037cc"},
+{"at":"D!AC1","formula":"=(N1/2)*2^1022","function":"","id":"dist-r13-gammaln3 0014","layout":"dist-r13-gammaln3","layout_sha":"a9860479c2bf3789e98f9eb3c6119f23982d8ee668073390e72ff2e72fe9d77a"},
+{"at":"D!AC1","formula":"=(N1*0.5)*2^1022","function":"","id":"dist-r13-gammaln3 0015","layout":"dist-r13-gammaln3","layout_sha":"405f870c40476a3ca2b67e48e7afc25769162da1263471fb285a88355fabb028"},
+{"at":"D!AC1","formula":"=2^-1023*2^1022","function":"?","id":"dist-r13-gammaln3 0016","layout":"dist-r13-gammaln3","layout_sha":"d77e7ceff183f0db01e874bcc66e47e3f4e3877c51c22b75b2b54daa7a16a469"},
+{"at":"D!AC1","formula":"=(N1*1.5-N1)*2^1022","function":"","id":"dist-r13-gammaln3 0017","layout":"dist-r13-gammaln3","layout_sha":"7570634a54872d3a54467cf1091907aa9e323c91377278584146923a481e20ae"},
+{"at":"D!AC1","formula":"=ERF.PRECISE(2^-1023)","function":"ERF.PRECISE","id":"dist-r13-gammaln3 0018","layout":"dist-r13-gammaln3","layout_sha":"ae9fde6c68f82801b8a7ffdf8e1b157a05a6c15f306a42716055986e3195c8c0"}
+]}

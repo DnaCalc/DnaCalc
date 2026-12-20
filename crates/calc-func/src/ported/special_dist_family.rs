@@ -137,7 +137,11 @@ pub fn gamma_kernel(x: f64) -> Result<f64, WorksheetErrorCode> {
 }
 
 pub fn gammaln_kernel(x: f64) -> Result<f64, WorksheetErrorCode> {
-    // The positive argument can be a computed subnormal in Excel (dc-0nrwp).
+    // A positive subnormal argument is a number like any other: a subtraction keeps one, and
+    // GAMMALN reads it, while a product, quotient or power below the normal range is 0 before it
+    // gets here (Excel 16.0.20625, sweep280 dist r13 GAMMALN1 to GAMMALN3, N1 = 2^-1022:
+    // `=GAMMALN(N1*1.5-N1)` is 709.0895657128241, `=GAMMALN(N1/2)`, `=GAMMALN(2^-1023)` and
+    // `=GAMMALN(N1/2*2)` #NUM!; dc-0nrwp).
     if !x.is_finite() || x <= 0.0 {
         return Err(WorksheetErrorCode::Num);
     }
