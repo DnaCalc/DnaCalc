@@ -3358,3 +3358,14 @@ fn value_text_is_calc_past_the_text_limit() {
     error(call("ARRAYTOTEXT", vec![t(&"a".repeat(32766)), n(1.0)]), Calc);
     assert_eq!(len(call("ARRAYTOTEXT", vec![t(&"a".repeat(32767))])), Some(32767));
 }
+
+/// ENCODEURL reads what a cell holds, and its result is shorter than a cell's text (Excel
+/// 16.0.20625, sweep280 cfr2 S26: `ENCODEURL(REGEXREPLACE("a"&C4&REPT("b",20000),"b","bb"))` with
+/// C4 a U+0000 is #VALUE!, `LEN(ENCODEURL(REPT("a",32764)&" "))` is #VALUE!).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn encodeurl_reads_a_cell_and_returns_less_than_a_cell() {
+    error(call("ENCODEURL", vec![t(&format!("a\u{0}{}", "b".repeat(40000)))]), Value);
+    error(call("ENCODEURL", vec![t(&format!("{} ", "a".repeat(32764)))]), Value);
+    text(call("ENCODEURL", vec![t("a\u{0}b")]), "a");
+}

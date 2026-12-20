@@ -1247,14 +1247,22 @@ fn bahttext(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
 
 /// ENCODEURL: the text's UTF-8 bytes with every byte but the ASCII letters, digits, `-`, `.` and
 /// `_` written as `%` and two upper-case hex digits; a number or logical is first read as text, as
-/// `&` reads it. A result longer than a cell's text is #VALUE!. Excel 16.0.20430 (dc-uar, the
-/// catalogue oracle's sheet dcuar_text): `~` is encoded, `ENCODEURL("a b")` is `a%20b`,
-/// `ENCODEURL(1E+20)` is `1E%2B20`, and `LEN(ENCODEURL(REPT("é",10000)))` is #VALUE!.
+/// `&` reads it. Excel 16.0.20430 (dc-uar, the catalogue oracle's sheet dcuar_text): `~` is
+/// encoded, `ENCODEURL("a b")` is `a%20b`, `ENCODEURL(1E+20)` is `1E%2B20`, and
+/// `LEN(ENCODEURL(REPT("é",10000)))` is #VALUE!.
+/// It reads what a cell holds: a computed text longer than 32,767 units is #VALUE!, even when a
+/// U+0000 comes early; and its result is shorter than a cell's text, at most 32,766 units, as if
+/// the 32,767-unit buffer also held the result's terminating NUL (Excel 16.0.20625, sweep280 cfr2
+/// S26: of "a", U+0000 and 40,000 b's from REGEXREPLACE #VALUE!, `LEN(ENCODEURL(REPT("a",32764)&" "))`,
+/// a 32,767-unit result, #VALUE!).
 /// The text ends at its first U+0000, and a lone surrogate before it is #VALUE! (Excel 16.0.20625,
 /// 2026-12-19, sweep280 text/r10 chars1.txt: of "ab", U+0000 "ab", of "a", U+0000, U+D83D "a"; of
 /// "a", U+DE00, "b" and of U+D83D, U+0000, "a" #VALUE!; of U+0000 and "b" empty text).
 fn encodeurl(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let text = text_arg(site, a, 0)?;
+    if text.len_utf16_code_units() > EXCEL_TEXT_MAX_UTF16_CODE_UNITS {
+        return fail(WorksheetErrorCode::Value);
+    }
     let Ok(text) = String::from_utf16(value_text::until_nul(text.utf16_code_units())) else {
         return fail(WorksheetErrorCode::Value);
     };
@@ -1268,7 +1276,7 @@ fn encodeurl(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
             out.push(u16::from(HEX[usize::from(byte >> 4)]));
             out.push(u16::from(HEX[usize::from(byte & 15)]));
         }
-        if out.len() > crate::value::EXCEL_TEXT_MAX_UTF16_CODE_UNITS {
+        if out.len() >= EXCEL_TEXT_MAX_UTF16_CODE_UNITS {
             return fail(WorksheetErrorCode::Value);
         }
     }
