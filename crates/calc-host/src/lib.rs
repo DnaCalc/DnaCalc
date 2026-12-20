@@ -277,8 +277,8 @@ pub fn use_deep_stack_evaluation() {
 }
 pub use calc_engine::{
     CacheWithoutFormula, CalcTick, Calculation, LinkedWorkbookSnapshot, NotModeled, PrepareError,
-    Prerequisite, ReadObserver, RecalcFailure, ResultStorageStats, SheetSpan, StartError,
-    Unobserved, ValueChange, ValueDelta, WorkBudget, resolve_reference_text,
+    Prerequisite, ReadObserver, RecalcFailure, ResultStorageStats, SheetSpan, SpillWork, StartError,
+    Unobserved, ValueChange, ValueDelta, WorkBudget, resolve_reference_text, take_spill_work,
 };
 pub use calc_fml::reference::CellRun;
 pub use calc_fml::{

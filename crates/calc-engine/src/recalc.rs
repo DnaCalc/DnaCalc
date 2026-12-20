@@ -7081,12 +7081,16 @@ fn evaluate_with(
     let attempt = evaluate_unstamped(state, inputs, shared, local, node, functions, observer)?;
     // Stamp at the slice that actually performed the read. A later slice must never certify
     // an old operand against a newer staged value after the activation resumes.
+    // Each distinct read is stamped once. A spill over its own anchor reads its area cell by cell,
+    // so the reads already stamped are looked up in a set, not walked for each read (dc-mlhgn).
+    let mut stamped: HashSet<(calc_fml::ReadRequest, GridArea)> = local
+        .read_stamps
+        .iter()
+        .map(|read| (read.request, read.region))
+        .collect();
     for &(request, region) in &local.value_reads {
-        if !local
-            .read_stamps
-            .iter()
-            .any(|read| read.region == region && read.request == request)
-        {
+        crate::work_count::add(|work| work.stamp_lookups += 1);
+        if stamped.insert((request, region)) {
             let versions = span_versions_at(
                 state,
                 shared.progress,
@@ -7422,6 +7426,7 @@ fn evaluate_unstamped(
     functions: Option<&calc_fml::CallableTable>,
     observer: &mut dyn ReadObserver,
 ) -> Result<Attempt, RecalcFailure> {
+    crate::work_count::add(|work| work.evaluations += 1);
     let formula = live_anchor(state, node);
     let calculation = shared.calculation.clone();
     let (instance, role) = match state
@@ -8308,6 +8313,7 @@ fn spill_placement(
     anchor: CellKey,
     shape: calc_value::ArrayShape,
 ) -> (GridArea, Collision) {
+    crate::work_count::add(|work| work.placement_checks += 1);
     let (extent, fits) = spill::extent_of(anchor, shape);
     let placement = if fits {
         collision(view, waits_on, node, anchor, extent)

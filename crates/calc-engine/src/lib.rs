@@ -117,6 +117,8 @@ mod slots;
 mod spill;
 mod state;
 mod structural;
+mod work_count;
+pub use work_count::{SpillWork, take_spill_work};
 
 pub use detached::{
     DependencySpelling, DetachedEvaluationContext, DetachedFormula, DetachedNameEvaluation,
