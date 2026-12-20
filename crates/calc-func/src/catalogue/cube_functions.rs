@@ -117,7 +117,10 @@ fn is_single(value: &CalcValue) -> bool {
 /// What Excel reads before it looks up the connection: the connection's own error, then every
 /// later argument left to right, where an error given as one value is the result and the numeric
 /// argument `numeric` (a rank, a KPI property, a sort order) is read as the worksheet reads a
-/// number, so text it cannot read is #VALUE!. A range of several cells is no one value, and a member
+/// number, so text it cannot read is #VALUE!, and so is a LAMBDA; a LAMBDA in any other argument is
+/// no error and is passed (cfr2 B02: `=CUBEVALUE("bad",LAMBDA(x,x),I1)` is #N/A,
+/// `=CUBERANKEDMEMBER("bad","s",LAMBDA(x,x),I1)` and `=CUBEKPIMEMBER("bad","k",LAMBDA(x,x),I1)`
+/// #VALUE!, I1 holding #DIV/0!). A range of several cells is no one value, and a member
 /// or set expression the function does not run once per cell of (CUBEMEMBER's, CUBESET's and the
 /// first of CUBEVALUE's) keeps a reference as a reference: their cells are read later (Excel
 /// 16.0.20625, sweep280 lookup r12 A13 and B-cube, connection "bad", D4 holding #DIV/0!:
@@ -145,6 +148,13 @@ fn before_connection(
         }
         let per_cell = declaration.parameter(index).is_some_and(|parameter| parameter.kernel_lifts);
         if !per_cell && arguments[index].as_reference().is_some() {
+            continue;
+        }
+        if arguments[index].callable_value().is_some() {
+            // A LAMBDA is no error: only a numeric argument reads it, as a number it is not.
+            if Some(index) == numeric {
+                return fail(WorksheetErrorCode::Value);
+            }
             continue;
         }
         let value = single(site, arguments, index, services)?;
