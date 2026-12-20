@@ -6444,7 +6444,7 @@ mod tests {
     /// A legacy formula's result over a box is the first element of what was worked out over it,
     /// where a dynamic-array one is #VALUE! (Excel 16.0.20625, cfr2 fx-fn-pxt-1:
     /// `=@EDATE(INDEX(1,0,0),0)` 1, `=@QUOTIENT(INDEX(7,0,0),2)` 3, `=@ISERROR(N(INDEX(5,0,0)))`
-    /// FALSE and `=@TYPE(N(INDEX(5,0,0)))` 64, the `@` dropped in the file form; sweep280 whole r16
+    /// FALSE, `=@DELTA(INDEX(2,0,0),3)` 0 and `=@TYPE(N(INDEX(5,0,0)))` 64, the `@` dropped in the file form; sweep280 whole r16
     /// bx1: `=EDATE(INDEX(1,0,0),0)` and `=QUOTIENT(INDEX(7,0,0),2)` #VALUE!).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -6465,6 +6465,12 @@ mod tests {
         assert_eq!(
             in_form("=TYPE(N(INDEX(5,0,0)))", FormulaForm::Legacy),
             CalcValue::number(64.0)
+        );
+        // DELTA reads its second argument first, and the box is lifted over all the same (cfr2
+        // fx-fn-pxt-1: `=@DELTA(INDEX(2,0,0),3)` 0).
+        assert_eq!(
+            in_form("=DELTA(INDEX(2,0,0),3)", FormulaForm::Legacy),
+            CalcValue::number(0.0)
         );
     }
 
