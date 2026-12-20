@@ -28,8 +28,10 @@
 //! `=AND(GROUPBY({"a";"a";"b"},{1;2;3},LAMBDA(x,x),0,0))` and `=OR(GROUPBY(..),{FALSE,#DIV/0!})` are
 //! #N/A, `=OR({FALSE,#DIV/0!},GROUPBY(..))` and `=OR(GROUPBY(..),1/0)` #DIV/0!).
 //!
-//! What is not modelled, and refused naming the argument: a number that is no worksheet value (NaN,
-//! an infinity or a subnormal).
+//! A subnormal is read by its top 16 bits as every number is ([`coerce::number_is_true`]; sweep280
+//! lookup r13 A27: `AND(2^-1026)` and `XOR(2^-1026)` TRUE, `AND(2^-1027)` and `OR(2^-1027)` FALSE,
+//! `OR(-2^-1074)` TRUE). What is not modelled, and refused naming the argument: a number that is no
+//! worksheet value (NaN or an infinity).
 
 use super::FunctionId;
 use super::aggregate::{read_reference, reader};

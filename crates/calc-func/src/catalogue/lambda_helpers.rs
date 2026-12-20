@@ -151,11 +151,19 @@ fn read_one_cell(id: FunctionId, value: CalcValue, sv: &mut EvalServices<'_>) ->
 }
 
 /// The LAMBDA at argument `index`: any other value, an error included, is #VALUE!, and so is a
-/// LAMBDA that does not take `count` arguments.
+/// LAMBDA or function that does not take `count` arguments, a function's repeating groups asked
+/// as its entry asks them (Excel 16.0.20625, sweep280 lookup r13 T-ifs: `=MAP({TRUE},{1},{FALSE},IFS)`
+/// and `=MAP({TRUE;FALSE},{1;2},{TRUE;TRUE},IFS)` are one #VALUE!, `=MAP({1},{1},SWITCH)` too, while
+/// `=MAP(A1:A3,A1:A3,A1:A3,SUMIFS)` spills and `=MAP({1},{2},{3},SWITCH)` is #N/A).
 fn lambda<'v>(a: &'v [CalcValue], index: usize, count: usize) -> Step<&'v CalcValue> {
     let value = &a[index];
+    let entry_takes = |name: &str| {
+        crate::catalogue::catalogue()
+            .resolve_surface(crate::Notation::Call, name)
+            .map_or(true, |target| target.argument_groups().is_none() || target.accepts(count))
+    };
     match value.callable_value() {
-        Some(callable) if callable.arity().accepts(count) => Ok(value),
+        Some(callable) if callable.arity().accepts(count) && entry_takes(callable.summary()) => Ok(value),
         _ => fail(W::Value),
     }
 }

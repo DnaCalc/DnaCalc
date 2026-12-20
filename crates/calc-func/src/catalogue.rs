@@ -799,9 +799,11 @@ impl<'c> FunctionCallTarget<'c> {
         )
     }
 
-    /// Whether the function takes `count` arguments.
+    /// Whether the function takes `count` arguments: its arity admits them and they leave no
+    /// repeating group incomplete (IFS's pairs, SUMIFS's range and criterion), as Excel's entry
+    /// asks ([`Self::check_entry`]).
     pub fn accepts(self, count: usize) -> bool {
-        self.entry.arity.accepts(count)
+        self.entry.arity.accepts(count) && !self.entry.groups.is_some_and(|groups| groups.incomplete(count))
     }
 
     /// Signature and parameter descriptions for callers and editors.
