@@ -1998,19 +1998,26 @@ impl Run<'_, '_> {
                 continue;
             }
             let value = self.admit(target, index, operand, admission)?;
-            if !decided {
+            // What a selector says is decided from its value as read, which the call then keeps:
+            // no selector is read twice.
+            let says = (!decided).then(|| {
                 if matches!(value.core_ref(), CoreRef::Array(_) | CoreRef::Reference(_)) {
+                    None
+                } else {
+                    let first = read[0].as_ref().unwrap_or(&value);
+                    Some(target.0.selection(first, index, &value, self.numeric))
+                }
+            });
+            read[index] = Some(value);
+            match says {
+                Some(None) => {
                     let dropped_before = if paired == PairedResult::Odd { index } else { 0 };
                     return Ok((dropped_before, dropped_before, read));
                 }
-                let first = read[0].as_ref().unwrap_or(&value);
-                match target.0.selection(first, index, &value, self.numeric) {
-                    Selection::Next => {}
-                    Selection::Decided => decided = true,
-                    Selection::Unusable => return Ok((index, index, read)),
-                }
+                Some(Some(Selection::Decided)) => decided = true,
+                Some(Some(Selection::Unusable)) => return Ok((index, index, read)),
+                Some(Some(Selection::Next)) | None => {}
             }
-            read[index] = Some(value);
         }
         Ok((argc, 0, read))
     }
@@ -2097,17 +2104,21 @@ impl Run<'_, '_> {
                 arguments[index] = CalcValue::number(0.0);
             }
         }
-        // The chosen result is the operand itself, a reference included; only the selectors were
-        // read as values.
-        if !lifted
-            && let Some(index) = target.0.selected_result(&arguments, self.numeric)
-            && matches!(self.stack[start + index].core_ref(), CoreRef::Reference(_))
-        {
-            let value = self.stack[start + index].clone();
-            self.complete_call(start, retain, &arguments, value);
+        // The chosen result is the operand itself, a reference included (in a legacy formula the
+        // first reference of an array of references, [`Run::operand`]); only the selectors were
+        // read as values. The kernel still runs over them, as in every call.
+        let chosen_reference = (!lifted)
+            .then(|| target.0.selected_result(&arguments, self.numeric))
+            .flatten()
+            .map(|index| self.operand(target, start + index))
+            .filter(|operand| matches!(operand.core_ref(), CoreRef::Reference(_)));
+        if let Some(reference) = chosen_reference {
+            let completed = self
+                .eager(target, &arguments, synthetic)
+                .map(|_| self.complete_call(start, retain, &arguments, reference));
             arguments.clear();
             *self.arguments = arguments;
-            return Ok(true);
+            return completed.map(|()| true);
         }
         if !lifted
             && !wholes.is_empty()

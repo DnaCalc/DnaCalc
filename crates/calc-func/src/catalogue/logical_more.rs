@@ -180,7 +180,7 @@ fn selection(
     select: fn(&Site<'_>, &[CalcValue]) -> Step<CalcValue>,
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(id, services);
-    Site::finish(site.binary64().and_then(|()| select(&site, arguments)))
+    Site::finish(select(&site, arguments))
 }
 
 fn ifs(
@@ -226,7 +226,10 @@ fn switch(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
+    // SWITCH compares numbers in binary64 (`same_numbers`); IFS only reads its conditions as
+    // logicals, in any numeric mode.
     selection(SWITCH, arguments, services, |s, a| {
+        s.binary64()?;
         match switch_index(s, a)? {
             Some(index) => Ok(selected(&a[index])),
             None => fail(WorksheetErrorCode::NA),
