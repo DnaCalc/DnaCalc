@@ -6377,6 +6377,18 @@ mod tests {
         cells: CalcValue,
         form: FormulaForm,
     ) -> Result<CalcValue, EvalFault> {
+        evaluated_in_form_with(mode, formula, cells, form, None)
+    }
+
+    /// As `evaluated_in_form`, with a calculation environment for the functions that need one
+    /// (EDATE reads the workbook's date system).
+    fn evaluated_in_form_with(
+        mode: &NumericMode,
+        formula: &str,
+        cells: CalcValue,
+        form: FormulaForm,
+        environment: Option<crate::CalcEnvironment>,
+    ) -> Result<CalcValue, EvalFault> {
         let mut ids: IdAllocator<SheetId> = IdAllocator::new();
         let anchor = FormulaAnchor::new(CellKey::new(ids.issue().unwrap(), 5, 5).unwrap());
         let plan = crate::compile_with(
@@ -6396,7 +6408,7 @@ mod tests {
             &mut FormulaEvaluationContext::new(
                 mode,
                 &mut reader,
-                None,
+                environment,
                 None,
                 crate::ReadRequest::DEPENDENCY,
             ),
@@ -6449,8 +6461,16 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn a_legacy_result_over_a_box_is_its_first_element() {
+        let environment = crate::CalcEnvironment::dates(crate::DateSystem::System1900);
         let in_form = |formula: &str, form| {
-            evaluated_in_form(&NumericMode::Fast, formula, CalcValue::empty(), form).unwrap()
+            evaluated_in_form_with(
+                &NumericMode::Fast,
+                formula,
+                CalcValue::empty(),
+                form,
+                Some(environment),
+            )
+            .unwrap()
         };
         let value_error = CalcValue::error(WorksheetErrorCode::Value);
         for (formula, legacy) in [
