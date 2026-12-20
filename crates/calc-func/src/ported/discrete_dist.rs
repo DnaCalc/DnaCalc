@@ -274,11 +274,6 @@ fn binom_normalizer(x: f64, n: f64, remaining: f64) -> [f64; 4] {
     ]
 }
 
-/// Numeric callers represent an invalid mass as NaN.
-pub(crate) fn poisson_mass(x: f64, lambda: f64) -> f64 {
-    poisson_mass_checked(x, lambda).unwrap_or(f64::NAN)
-}
-
 /// The Poisson mass at `x` for `lambda > 0`, with `x` not necessarily whole: it is also GAMMA.DIST's
 /// prefactor `y^a exp(-y) / Gamma(a + 1)`, in the cumulative's arms and in the density, which is the
 /// mass times the stored `a/y`. At `a = 2` the error of GAMMA.DIST jumps at `y = 1.1` (5,000 live
@@ -1395,8 +1390,8 @@ mod tests {
         // Compensation overflow boundary at lambda == 1.1 vs next_up(1.1): #NUM! at 1.1, 0.0/1.0 above.
         let one_point_one = f64::from_bits(0x3ff1_9999_9999_999a);
         let above_one_point_one = f64::from_bits(0x3ff1_9999_9999_999b);
-        assert!(poisson_mass(2.0_f64.powi(60), one_point_one).is_nan());
-        assert_eq!(poisson_mass(2.0_f64.powi(60), above_one_point_one), 0.0);
+        assert!(!poisson_mass_checked(2.0_f64.powi(60), one_point_one).is_ok_and(f64::is_finite));
+        assert_eq!(poisson_mass_checked(2.0_f64.powi(60), above_one_point_one), Ok(0.0));
         assert_eq!(poisson_dist_kernel(2.0_f64.powi(60), one_point_one, false), Err(NUM));
         assert_eq!(poisson_dist_kernel(2.0_f64.powi(60), one_point_one, true), Err(NUM));
         assert_eq!(poisson_dist_kernel(2.0_f64.powi(60), above_one_point_one, false), Ok(0.0));

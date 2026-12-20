@@ -390,32 +390,23 @@ ported_shared_family! {
         if values.is_empty() || values.iter().any(|v| *v <= 0.0 || super::kit::excel_hi16_zero(*v)) {
             return fail(WorksheetErrorCode::Num);
         }
-        // The equal-positive identity also avoids product underflow followed
-        // by a log/exp round trip across the minimum-normal boundary.
-        // That value is published as it is, a subnormal too (Excel 16.0.20625, sweep280 stats
-        // review: `=GEOMEAN(C3)` over 1.5*2^-1022-2^-1022 is 0x0008000000000000).
+        // Values all equal give that value, bit for bit and a subnormal too, with no log/exp
+        // round trip (Excel 16.0.20625, sweep280 stats review: `=GEOMEAN(C3)` over
+        // 1.5*2^-1022-2^-1022 is 0x0008000000000000; s17 again, bare: `=GEOMEAN(0.7,0.7,0.7,0.7,0.7)`
+        // is 0x3fe6666666666666, `=GEOMEAN(1E+300,1E+300)` 1E+300, `=GEOMEAN(G3,G3)` G3).
         if values.iter().all(|value| *value == values[0]) {
             return out_with_subnormal(s, Ok(values[0]));
         }
-        // R26: each product assignment stores from x87 PC64. Independent
-        // GEOMEAN(product,1,1) readings distinguish this loop from plain
-        // binary64 without assuming the private root implementation.
-        // The current root reconstruction still has recorded mismatches.
-        // The overflow/underflow fallback remains a separate open question.
-        // A stored product step that is not normal (infinite, or subnormal and later back in
-        // range) takes the extended-product route (dc-7zp9k).
-        let mut product = 1.0;
-        let mut normal = true;
-        for &x in &values {
-            product = k::excel_numeric::excel_x87_mul(product, x);
-            normal &= product.is_normal();
-        }
-        // A root below the normal range is published as the split writes it (sweep280 stats:
-        // `=GEOMEAN(C1:C3)` over 0.25, 0.5 and 0.75 times 2^-1022 is 0x0007c69379f4605c).
-        if normal {
-            s.number(k::excel_numeric::excel_root_x87(product, values.len()))
-        } else {
-            out_with_subnormal(s, Ok(k::excel_numeric::excel_geomean_extended(&values)))
+        // One route for every product (excel_numeric::excel_geomean): the significands' product
+        // with the exponents summed apart, rooted by the exponent's quotient. A root below the
+        // normal range is published as the route writes it, a subnormal too (sweep280 stats:
+        // `=GEOMEAN(C1:C3)` over 0.25, 0.5 and 0.75 times 2^-1022 is 0x0007c69379f4605c), and an
+        // infinite one as the number Excel holds in its cell (r14 geo3: GEOMEAN of 1,061
+        // quarters, a half and 38 ones is +inf).
+        match k::excel_numeric::excel_geomean(&values) {
+            None => fail(WorksheetErrorCode::Num),
+            Some(root) if root.is_infinite() => Ok(CalcValue::number(root)),
+            Some(root) => out_with_subnormal(s, Ok(root)),
         }
     }
     4 harmean |s, a, sv| {
@@ -677,7 +668,7 @@ ported_shared_family! {
         if bins.is_empty() {
             bins.push(0.0);
         }
-        out_matrix(s, &frequency_counts(s, &data, &bins)?)
+        out_matrix(s, &frequency_counts(&data, &bins))
     }
     55 trend |s, a, sv| {
         regression(s, a, sv, k::regression_forecast_family::eval_trend_surface, true, false)
@@ -920,33 +911,60 @@ fn prob_of_bounds(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -
 }
 
 /// FREQUENCY's counts, one per bin in the bins' order and one more for the numbers above every
-/// bin: a bin counts the numbers above the next smaller bin and at most itself; a repeated bin
-/// counts in its first place and 0 in the others.
+/// bin: a number is counted at the smallest bin it is at most, and a repeated bin counts in its
+/// first place and 0 in the others.
 ///
-/// "At most itself" is the worksheet's `<=` ([`super::comparison::overflow_numbers`]): a number
-/// within 15 digits of a bin is that bin's, and one past the double range lies past every finite
-/// bin. Excel 16.0.20625 (sweep280 stats S17, G1 = 2^-1023, G4 = 2^-1062):
-/// `=FREQUENCY(VSTACK(1+2^-52,G1,G4),{0;1})` is {0;3;0}, so 1+2^-52 is counted at the bin 1 and the
-/// subnormals above the bin 0. The smaller of two bins is chosen by value, as a sort orders them
-/// ([`k::real_policy::value_order`]); a number past the double range as data is above every finite
-/// bin, as a bin it holds every finite number above the bins below it (sweep280 stats overflow:
-/// `=FREQUENCY({1;2;4},VSTACK(B1,1,2))` is {1;1;1;0} and `=FREQUENCY(VSTACK(B1,1,2),{1;2;4})`
-/// {1;1;0;1}).
-fn frequency_counts(site: &Site<'_>, data: &[f64], bins: &[f64]) -> Step<Vec<Vec<f64>>> {
+/// "At most" compares the stored doubles exactly, as a sort orders them
+/// ([`k::real_policy::value_order`]), not to 15 digits as the worksheet's `<=` does: a number one
+/// unit in the last place past a bin is above it, a subnormal is above the bin 0, and a number past
+/// the double range lies past every finite one (Excel 16.0.20625, sweep280 fx-fn-nd2-1, A1 = 1+2^-52,
+/// A2 = 1-2^-53, A3 = 1+1E-15, A4 = 1-1E-15: `=FREQUENCY(VSTACK(A1),VSTACK(1,A1))` is {0;1;0},
+/// `=FREQUENCY(VSTACK(A3,A4,1),{1})` {2;1}, `=FREQUENCY(VSTACK(A3,A4,1),VSTACK(A3,1,A4))`
+/// {1;1;1;0}, `=FREQUENCY(VSTACK(1E+300*(1+2^-52)),{1E+300})` {0;1}; fx-fn-3vw-1, G1 = 2^-1023,
+/// G4 = 2^-1062: `=FREQUENCY(VSTACK(1+2^-52,G1,G4),{0;1})` {0;2;1}; sweep280 stats overflow, B1
+/// past the double range: `=FREQUENCY({1;2;4},VSTACK(B1,1,2))` {1;1;1;0} and
+/// `=FREQUENCY(VSTACK(B1,1,2),{1;2;4})` {1;1;0;1}).
+fn frequency_counts(data: &[f64], bins: &[f64]) -> Vec<Vec<f64>> {
     let mut counts = vec![0.0; bins.len() + 1];
     let order = k::real_policy::value_order;
     for &value in data {
         let mut best: Option<usize> = None;
         for (index, &bin) in bins.iter().enumerate() {
-            if super::comparison::overflow_numbers(site, value, bin)?.is_le()
-                && best.is_none_or(|b| order(bin, bins[b]).is_lt())
-            {
+            if order(value, bin).is_le() && best.is_none_or(|b| order(bin, bins[b]).is_lt()) {
                 best = Some(index);
             }
         }
         counts[best.unwrap_or(bins.len())] += 1.0;
     }
-    Ok(counts.into_iter().map(|c| vec![c]).collect())
+    counts.into_iter().map(|c| vec![c]).collect()
+}
+
+#[cfg(test)]
+mod frequency_tests {
+    use super::frequency_counts;
+
+    fn counts(data: &[f64], bins: &[f64]) -> Vec<f64> {
+        frequency_counts(data, bins).into_iter().map(|row| row[0]).collect()
+    }
+
+    /// Excel 16.0.20625 (sweep280 fx-fn-nd2-1, fx-fn-3vw-1): the bins compare the stored doubles.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn frequency_compares_exact_doubles() {
+        let above_one = 1.0 + f64::EPSILON;
+        let below_one = 1.0 - f64::EPSILON / 2.0;
+        // `=FREQUENCY(VSTACK(A1),VSTACK(1,A1))` is {0;1;0}; `..,VSTACK(A1,1))` {1;0;0}.
+        assert_eq!(counts(&[above_one], &[1.0, above_one]), [0.0, 1.0, 0.0]);
+        assert_eq!(counts(&[above_one], &[above_one, 1.0]), [1.0, 0.0, 0.0]);
+        // `=FREQUENCY(VSTACK(1+2^-52,1-2^-53),{1;0})` is {1;0;1}.
+        assert_eq!(counts(&[above_one, below_one], &[1.0, 0.0]), [1.0, 0.0, 1.0]);
+        // `=FREQUENCY(VSTACK(1+2^-52,G1,G4),{0;1})` with G1 = 2^-1023, G4 = 2^-1062 is {0;2;1}.
+        let g1 = f64::MIN_POSITIVE / 2.0;
+        let g4 = f64::MIN_POSITIVE * 2f64.powi(-40);
+        assert_eq!(counts(&[above_one, g1, g4], &[0.0, 1.0]), [0.0, 2.0, 1.0]);
+        // `=FREQUENCY(VSTACK(1E+300*(1+2^-52)),{1E+300})` is {0;1}.
+        assert_eq!(counts(&[1e300 * above_one], &[1e300]), [0.0, 1.0]);
+    }
 }
 
 #[cfg(test)]
