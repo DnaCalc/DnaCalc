@@ -287,10 +287,13 @@ fn bessel(
     a: &[CalcValue],
     kernel: fn(f64, f64) -> Result<f64, WorksheetErrorCode>,
 ) -> Step<CalcValue> {
+    // Both arguments are read before a number past the double range is judged (Excel 16.0.20625,
+    // sweep280 dist r12 OVF1: `=BESSELJ(C3,1/0)` #DIV/0!, `=BESSELY(C4,NA())` #N/A).
     reject_logical(&a[0])?;
-    let x = num(site, a, 0)?;
+    let x = num_as_stored(site, a, 0)?;
     reject_logical(&a[1])?;
-    let n = num(site, a, 1)?;
+    let n = num_as_stored(site, a, 1)?;
+    super::kit::none_past_range(&[x, n])?;
     out(site, kernel(x, n))
 }
 

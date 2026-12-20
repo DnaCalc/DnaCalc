@@ -144,6 +144,16 @@ pub(super) fn num_as_stored(site: &Site<'_>, arguments: &[CalcValue], index: usi
     value_as_stored(site, index, &arguments[index])
 }
 
+/// The judgement of numbers read by [`num_as_stored`], once every argument of the call has been
+/// read: one past the double range is #NUM!. Excel reads it as a value, so an error, text or
+/// logical in a later argument decides first (Excel 16.0.20625, sweep280 dist r12 OVF1, C3 =
+/// ROUND(8E+307*2,-308), C4 its negative: `=LOGNORM.DIST(2,C3,1,NA())` #N/A,
+/// `=WEIBULL(C4,1,1,"text")` #VALUE!, `=BESSELY(C3,TRUE)` #VALUE!, and either sign in any
+/// numeric argument with the others valid #NUM!).
+pub(super) fn none_past_range(numbers: &[f64]) -> Step<()> {
+    if numbers.iter().any(|n| n.is_nan()) { fail(WorksheetErrorCode::Num) } else { Ok(()) }
+}
+
 /// A value of argument `index` (the argument itself or a value it holds) as [`num_as_stored`]
 /// reads an argument (Excel 16.0.20625, sweep280 stats overflow: `=GCD(VSTACK(B1,"x",2))` and
 /// `=MULTINOMIAL(B1,"x")` are #VALUE!, `=GCD(B1,1)` #NUM!).

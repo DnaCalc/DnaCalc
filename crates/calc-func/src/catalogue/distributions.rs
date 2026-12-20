@@ -11,7 +11,7 @@
 
 use super::aggregate::{Held, Origin, each_value, number_of};
 use super::kit::{
-    fail, flag, given, grid, num, num_as_stored, numbers, out, out_with_subnormal,
+    fail, flag, given, grid, none_past_range, num, num_as_stored, numbers, out, out_with_subnormal,
     paired_cell_error, reject_logical, arrays_first,
 };
 use crate::call::EvalServices;
@@ -31,6 +31,15 @@ use calc_catalogue::ported::distributions::{CODE, ENTRIES as DECLARATIONS};
 /// as the value past every finite one ([`beyond_every_number`]).
 fn handed_on(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<f64> {
     Ok(beyond_every_number(super::kit::num_as_stored(site, a, index)?))
+}
+
+/// The first `count` arguments as [`num_as_stored`] reads them.
+fn nums_as_stored<const N: usize>(site: &Site<'_>, a: &[CalcValue]) -> Step<[f64; N]> {
+    let mut found = [0.0; N];
+    for (index, slot) in found.iter_mut().enumerate() {
+        *slot = num_as_stored(site, a, index)?;
+    }
+    Ok(found)
 }
 
 /// The first `count` arguments as numbers.
@@ -95,16 +104,17 @@ ported_shared_family! {
     8 normsinv |s, a, sv| {
         out(s, nl::norm_s_inv_worksheet(num(s, a, 0)?))
     }
+    // LOGNORM.DIST, LOGNORMDIST, WEIBULL.DIST and WEIBULL read every argument before judging a
+    // number past the double range ([`none_past_range`]).
     9 lognorm_dist |s, a, sv| {
-        let x = num(s, a, 0)?;
-        let m = num(s, a, 1)?;
-        let sd_ = num(s, a, 2)?;
-        out(s, nl::lognorm_dist_kernel(x, m, sd_, flag(s, a, 3)?))
+        let [x, m, sd_] = nums_as_stored::<3>(s, a)?;
+        let cumulative = flag(s, a, 3)?;
+        none_past_range(&[x, m, sd_])?;
+        out(s, nl::lognorm_dist_kernel(x, m, sd_, cumulative))
     }
     10 lognormdist |s, a, sv| {
-        let x = num(s, a, 0)?;
-        let m = num(s, a, 1)?;
-        let sd_ = num(s, a, 2)?;
+        let [x, m, sd_] = nums_as_stored::<3>(s, a)?;
+        none_past_range(&[x, m, sd_])?;
         out(s, nl::lognorm_dist_kernel(x, m, sd_, true))
     }
     11 lognorm_inv |s, a, sv| {
@@ -282,15 +292,17 @@ ported_shared_family! {
         out(s, sd::gammaln_precise_kernel(num(s, a, 0)?))
     }
     61 weibull_dist |s, a, sv| {
-        let [x, alpha, beta] = nums::<3>(s, a)?;
+        let [x, alpha, beta] = nums_as_stored::<3>(s, a)?;
         let cumulative = flag(s, a, 3)?;
+        none_past_range(&[x, alpha, beta])?;
         let result = sd::weibull_dist_kernel(x, alpha, beta, cumulative);
         // The cumulative's subnormal results are Excel's own, negative ones included (dc-7me49).
         if cumulative { out_with_subnormal(s, result) } else { out(s, result) }
     }
     62 weibull |s, a, sv| {
-        let [x, alpha, beta] = nums::<3>(s, a)?;
+        let [x, alpha, beta] = nums_as_stored::<3>(s, a)?;
         let cumulative = flag(s, a, 3)?;
+        none_past_range(&[x, alpha, beta])?;
         let result = sd::weibull_kernel(x, alpha, beta, cumulative);
         if cumulative { out_with_subnormal(s, result) } else { out(s, result) }
     }
