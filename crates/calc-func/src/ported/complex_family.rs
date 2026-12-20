@@ -351,14 +351,6 @@ impl ParsedComplex {
         let im = if cotangent { -sinh_double } else { sinh_double };
         Ok(Self::quotient(re, excel_x87_div(im, denom)))
     }
-    /// The direct real-axis IMSINH/IMCOSH results have EXP's overflow domain.
-    /// Their reciprocal companions retain the wider runtime computation.
-    pub(crate) fn check_real_hyperbolic_domain(self) -> Result<(), WorksheetErrorCode> {
-        if self.im == 0.0 && !crate::ported::exp_fn::exp_kernel(self.re.abs()).is_finite() {
-            return Err(WorksheetErrorCode::Num);
-        }
-        Ok(())
-    }
     /// Off-axis overflow-avoidance branch for `x > 709.0 || x < -708.0` (matching the
     /// `2y > 709.0 || 2y < -708.0` threshold of `IMTAN`/`IMCOT`): Excel computes
     /// `EXP(|x| + LN(cos(y)/2))` and `EXP(|x| + LN(sin(y)/2))` without `abs()`, so
@@ -804,7 +796,8 @@ pub(crate) fn format_complex_text(
 // The retained complex-axis controls use the scalar circular kernels' admitted
 // magnitude boundary, while hyperbolic factors retain exponential cancellation.
 pub(crate) fn complex_circular_parts(real: f64) -> (f64, f64) {
-    if real.abs() >= 134_217_728.0 {
+    // Outside the admitted range, Excel's overflow number (a NaN) too, neither part is a number.
+    if !(real.abs() < 134_217_728.0) {
         (f64::NAN, f64::NAN)
     } else {
         (
