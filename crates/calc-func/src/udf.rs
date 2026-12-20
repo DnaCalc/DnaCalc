@@ -493,6 +493,11 @@ pub struct AppSettings {
 pub trait UserFunctionContext {
     /// Return the formula cell responsible for the call, if available.
     fn caller(&self) -> Option<CellKey>;
+    /// The calculation's settings: the workbook's date system, the host's locale profile and the
+    /// clock. `None` when the host gives none; a call that needs one of them refuses.
+    fn environment(&self) -> Option<crate::locale::CalcEnvironment> {
+        None
+    }
     /// What the person looking at the application has active: the host's answer for VBA's
     /// `ActiveSheet` and `Selection`. In Excel a worksheet function sees the user's sheet and
     /// selection, not its caller's (measured, dc-0f1k.12). `None` when the host does not model

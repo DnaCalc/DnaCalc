@@ -2019,19 +2019,26 @@ impl Run<'_, '_> {
                 continue;
             }
             let value = self.admit(target, index, operand, admission)?;
-            if !decided {
+            // What a selector says is decided from its value as read, which the call then keeps:
+            // no selector is read twice.
+            let says = (!decided).then(|| {
                 if matches!(value.core_ref(), CoreRef::Array(_) | CoreRef::Reference(_)) {
+                    None
+                } else {
+                    let first = read[0].as_ref().unwrap_or(&value);
+                    Some(target.0.selection(first, index, &value, self.numeric))
+                }
+            });
+            read[index] = Some(value);
+            match says {
+                Some(None) => {
                     let dropped_before = if paired == PairedResult::Odd { index } else { 0 };
                     return Ok((dropped_before, dropped_before, read));
                 }
-                let first = read[0].as_ref().unwrap_or(&value);
-                match target.0.selection(first, index, &value, self.numeric) {
-                    Selection::Next => {}
-                    Selection::Decided => decided = true,
-                    Selection::Unusable => return Ok((index, index, read)),
-                }
+                Some(Some(Selection::Decided)) => decided = true,
+                Some(Some(Selection::Unusable)) => return Ok((index, index, read)),
+                Some(Some(Selection::Next)) | None => {}
             }
-            read[index] = Some(value);
         }
         Ok((argc, 0, read))
     }
@@ -2118,17 +2125,21 @@ impl Run<'_, '_> {
                 arguments[index] = CalcValue::number(0.0);
             }
         }
-        // The chosen result is the operand itself, a reference included; only the selectors were
-        // read as values.
-        if !lifted
-            && let Some(index) = target.0.selected_result(&arguments, self.numeric)
-            && matches!(self.stack[start + index].core_ref(), CoreRef::Reference(_))
-        {
-            let value = self.stack[start + index].clone();
-            self.complete_call(start, retain, &arguments, value);
+        // The chosen result is the operand itself, a reference included (in a legacy formula the
+        // first reference of an array of references, [`Run::operand`]); only the selectors were
+        // read as values. The kernel still runs over them, as in every call.
+        let chosen_reference = (!lifted)
+            .then(|| target.0.selected_result(&arguments, self.numeric))
+            .flatten()
+            .map(|index| self.operand(target, start + index))
+            .filter(|operand| matches!(operand.core_ref(), CoreRef::Reference(_)));
+        if let Some(reference) = chosen_reference {
+            let completed = self
+                .eager(target, &arguments, synthetic)
+                .map(|_| self.complete_call(start, retain, &arguments, reference));
             arguments.clear();
             *self.arguments = arguments;
-            return Ok(true);
+            return completed.map(|()| true);
         }
         if !lifted
             && !wholes.is_empty()
@@ -5877,6 +5888,44 @@ mod tests {
         )
     }
 
+    /// ISEVEN and ISODD over an array taken out of a group's cell (a box) work it out element by
+    /// element with no one value, so the formula's result is #VALUE!, as N's is; over the GROUPBY
+    /// itself each cell that holds an array is read as its first element (Excel 16.0.20625,
+    /// sweep280 whole r13 S20 and bx4).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn iseven_and_isodd_over_a_box_have_no_one_value() {
+        let dynamic = |formula: &str| {
+            evaluated_in_form(&NumericMode::Fast, formula, CalcValue::empty(), FormulaForm::Dynamic)
+                .unwrap()
+        };
+        let value_error = CalcValue::error(WorksheetErrorCode::Value);
+        for formula in [
+            r#"=ISEVEN(INDEX(GROUPBY({"a";"a";"b"},{1;2;3},LAMBDA(x,x),0,0),1,2))"#,
+            r#"=ISODD(INDEX(GROUPBY({"a";"a";"b"},{1;2;3},LAMBDA(x,x),0,0),1,2))"#,
+            r#"=N(INDEX(GROUPBY({"a";"a";"b"},{6;1;3},LAMBDA(x,x),0,0),1,2))"#,
+        ] {
+            assert_eq!(dynamic(formula), value_error, "{formula}");
+        }
+        let cells = |formula: &str| -> Vec<CalcValue> {
+            dynamic(formula)
+                .as_array()
+                .unwrap_or_else(|| panic!("{formula} must spill"))
+                .iter_row_major()
+                .cloned()
+                .collect()
+        };
+        let (f, t) = (CalcValue::logical(false), CalcValue::logical(true));
+        assert_eq!(
+            cells(r#"=ISEVEN(GROUPBY({"a";"a";"b"},{1;2;3},LAMBDA(x,x),0,0))"#),
+            vec![value_error.clone(), f.clone(), value_error.clone(), f],
+        );
+        assert_eq!(
+            cells(r#"=ISODD(GROUPBY({"a";"a";"b"},{1;2;3},LAMBDA(x,x),0,0))"#),
+            vec![value_error.clone(), t.clone(), value_error, t],
+        );
+    }
+
     /// Excel 20625 (dc-mlhgn). Placement at the bottom right is
     /// impossible even when the answer is too large to read per cell.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -7513,6 +7562,9 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
     }
     fn caller(&self) -> Option<CellKey> {
         self.run.reader.caller()
+    }
+    fn environment(&self) -> Option<calc_func::locale::CalcEnvironment> {
+        self.run.reader.environment()
     }
     fn sheet_name(&mut self, sheet: calc_func::value::SheetId) -> Result<String, String> {
         use calc_func::HostFacts;

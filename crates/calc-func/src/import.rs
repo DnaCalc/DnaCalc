@@ -17,14 +17,19 @@
 //!   `file:///` URL of one. A relative path, a folder, a missing file, a wildcard, empty text, a
 //!   number and a logical are #VALUE!; an error is itself. An array lifts, and each element's
 //!   import gives its first cell. A file with no bytes is #CALC!.
-//! - **skip_rows, take_rows.** Whole numbers (a fraction truncates, TRUE is 1); text is #VALUE!.
+//! - **Order.** Every argument is read first, in order ([`typed`]): an error is the answer, and
+//!   a whole-number argument (skip_rows, take_rows, encoding, text_only) is read as a number.
+//!   Only then are the values checked and the file read.
+//! - **skip_rows, take_rows.** Whole numbers (a fraction truncates, TRUE is 1); text that is no
+//!   number is #VALUE!.
 //!   A negative skip drops rows from the end, a negative take keeps the last rows; skip applies
 //!   first. No row left (skip past the end, take 0) is #CALC!. A take beyond the end takes all.
 //! - **text_only.** 0 or FALSE converts fields to values; 1 or TRUE leaves every field text; any
-//!   other number and text are #VALUE!. With a locale given, TRUE is #VALUE!.
+//!   other number and text that is no number are #VALUE!. With a locale given, TRUE is #VALUE!.
 //! - **locale.** A BCP 47 tag (`de-DE`, `de`); another number or text is #VALUE!. It sets the
 //!   decimal and group separators and the date order of the conversion. The default is the
-//!   operating system's.
+//!   operating system's: the host's profile in the calculation's environment, and without one
+//!   a conversion is refused. Dates are read in the workbook's date system.
 //! - **delimiter** (IMPORTTEXT). Text: a separator of any length, tab when omitted or empty. A row
 //!   of ascending whole numbers (`{1,3}`) gives fixed widths: the columns start at those
 //!   positions (counted from 0) and the text before the first is dropped. A scalar number is
@@ -32,8 +37,8 @@
 //!   are #VALUE!.
 //! - **encoding** (IMPORTTEXT). A Windows code page number; 0 is the system's (1252 here). A
 //!   byte order mark (UTF-8, UTF-16 either way) decides first, whatever is given. The default is
-//!   UTF-8 read leniently: an invalid byte or unfinished sequence is U+FFFD. Text, 1, -1 and TRUE
-//!   are #VALUE!.
+//!   UTF-8 read leniently: an invalid byte or unfinished sequence is U+FFFD. 1, -1 and TRUE (which
+//!   is 1) are #VALUE!, as is text that is no number.
 //!
 //! The file: rows end at `\n`, `\r\n` or `\r`, and a final end adds no row. A field starting with
 //! `"` runs to the closing quote (`""` is one), may hold line ends, and takes what follows the
@@ -140,55 +145,79 @@ fn passes(value: &CalcValue) -> Result<(), Failure> {
     }
 }
 
-/// Excel reads scalar error and numeric argument types in order before
-/// validating the path or the numeric options' permitted ranges. Unknown
-/// text and array cases stay on the existing argument-reading path.
-pub(crate) fn scalar_preflight(kind: ImportKind, arguments: &[CalcValue]) -> Option<CalcValue> {
-    use crate::coerce::{self, Numeric, Stop as CoerceStop};
-    if arguments.iter().any(|value| matches!(value.core_ref(), CoreRef::Array(_) | CoreRef::Reference(_))) {
-        return None;
-    }
-    for (index, value) in arguments.iter().enumerate() {
-        if matches!(value.core_ref(), CoreRef::Error(_)) {
-            return Some(value.clone());
-        }
-        let numeric = match kind {
-            ImportKind::Csv => matches!(index, 1..=3),
-            ImportKind::Text => matches!(index, 2..=5),
-        };
-        if !numeric {
-            continue;
-        }
-        match value.core_ref() {
-            CoreRef::Number(number) if number.is_finite() && !value.is_excel_overflow() => {}
-            CoreRef::Logical(_) | CoreRef::Empty | CoreRef::Missing => {}
-            CoreRef::Text(_) => match coerce::number(value) {
-                Ok(Numeric::Decimal(decimal)) => match decimal.nearest() {
-                    Ok(_) => {}
-                    Err(CoerceStop::Error(WorksheetErrorCode::Value)) => return Some(CalcValue::error(WorksheetErrorCode::Value)),
-                    _ => return None,
-                },
-                Err(CoerceStop::Error(WorksheetErrorCode::Value)) => return Some(CalcValue::error(WorksheetErrorCode::Value)),
-                _ => return None,
-            },
-            _ => return None,
-        }
-    }
-    None
+/// What an argument is read as before the call looks at any of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Slot {
+    /// Taken as given: the path, IMPORTTEXT's delimiter and the locale.
+    Given,
+    /// A whole number: skip_rows, take_rows, encoding and text_only.
+    Whole,
 }
 
-/// A whole-number argument: a number truncates, a logical is 1 or 0, blank is none, and text is
-/// #VALUE!.
+/// The slots of a call's arguments, in order.
+fn slots(kind: ImportKind) -> &'static [Slot] {
+    use Slot::{Given, Whole};
+    match kind {
+        ImportKind::Csv => &[Given, Whole, Whole, Whole, Given],
+        ImportKind::Text => &[Given, Given, Whole, Whole, Whole, Whole, Given],
+    }
+}
+
+/// The arguments as the call reads them first, in order and before any is checked: an error is
+/// the answer, and a whole-number argument is read as a number (a logical is 1 or 0, text by the
+/// plain decimal form, other text #VALUE!), so its own #VALUE! comes before a later argument's
+/// error. Omitted and blank arguments stay so. Only then are the path, the delimiter, the
+/// numbers' ranges and the locale checked, and the file read. The catalogue route, which can read
+/// no file, gives this answer or #VALUE!.
+///
+/// Excel 16.0.20527, the full witness bank (3,021 IMPORTCSV and 3,149 IMPORTTEXT calls, all
+/// without a file): `IMPORTCSV(1,"bad",#REF!)` is #VALUE! and `IMPORTCSV(1,"1.5",#REF!)` is
+/// #REF!, so the numeric text passes; with a file, `"x"` and `""` as skip_rows are #VALUE!
+/// (fixtures/import, i2.11, i2.13) and TRUE is 1 (i2.12). Text the plain form does not read
+/// (`"50%"`, `"1/2"`) is #VALUE! here, as both routes have answered it; whether Excel reads it by
+/// its locale's number text is not measured.
+pub(crate) fn typed(
+    kind: ImportKind,
+    arguments: &[CalcValue],
+) -> Result<Vec<CalcValue>, CalcValue> {
+    use crate::coerce::{self, Numeric, Stop as CoerceStop};
+    let no_number = || CalcValue::error(WorksheetErrorCode::Value);
+    let mut typed = Vec::with_capacity(arguments.len());
+    for (value, &slot) in arguments.iter().zip(slots(kind)) {
+        if matches!(value.core_ref(), CoreRef::Error(_)) {
+            return Err(value.clone());
+        }
+        let read = match (slot, value.core_ref()) {
+            (Slot::Given, _) | (_, CoreRef::Missing | CoreRef::Empty | CoreRef::Array(_)) => {
+                value.clone()
+            }
+            (Slot::Whole, _) => match coerce::whole_number(value) {
+                Ok(Numeric::Number(number)) => CalcValue::number(number),
+                Ok(Numeric::Decimal(decimal)) => match decimal.nearest() {
+                    Ok(number) => CalcValue::number(number),
+                    Err(CoerceStop::Error(code)) => return Err(CalcValue::error(code)),
+                    Err(CoerceStop::NotModelled) => return Err(no_number()),
+                },
+                Err(CoerceStop::Error(code)) => return Err(CalcValue::error(code)),
+                Err(CoerceStop::NotModelled) => return Err(no_number()),
+            },
+        };
+        typed.push(read);
+    }
+    Ok(typed)
+}
+
+/// A whole-number argument as [`typed`] read it: a number truncates, omitted or blank is none.
 fn whole(value: &CalcValue) -> Result<Option<i64>, Failure> {
-    passes(value)?;
     match value.core_ref() {
         CoreRef::Missing | CoreRef::Empty => Ok(None),
         CoreRef::Number(number) if number.is_finite() => Ok(Some(number.trunc() as i64)),
-        CoreRef::Logical(logical) => Ok(Some(i64::from(logical))),
         _ => Err(value_error()),
     }
 }
 
+/// A path the route can read: an absolute drive path, or a `file:///` URL of one. Excel gives
+/// #VALUE! for a relative path and for a UNC path (`\\localhost\c$\...`, fixtures/import i5.32).
 fn windows_path(text: &str) -> Option<String> {
     let trimmed = text.trim_matches(' ');
     let path = match trimmed.get(..8) {
@@ -205,16 +234,13 @@ fn windows_path(text: &str) -> Option<String> {
 
 impl Request {
     fn read(kind: ImportKind, arguments: &[CalcValue]) -> Result<Self, Failure> {
-        if let Some(answer) = scalar_preflight(kind, arguments) {
-            return Err(Stop::Answer(answer));
-        }
+        let typed = typed(kind, arguments).map_err(Stop::Answer)?;
         let missing = CalcValue::missing();
-        let at = |index: usize| arguments.get(index).unwrap_or(&missing);
+        let at = |index: usize| typed.get(index).unwrap_or(&missing);
         let (delimiter_at, skip_at, take_at, encoding_at, text_only_at, locale_at) = match kind {
             ImportKind::Csv => (None, 1, 2, None, 3, 4),
             ImportKind::Text => (Some(1), 2, 3, Some(4), 5, 6),
         };
-        passes(at(0))?;
         let path = match at(0).core_ref() {
             CoreRef::Text(text) => windows_path(&text.to_string_lossy()).ok_or_else(value_error)?,
             _ => return Err(value_error()),
@@ -227,17 +253,14 @@ impl Request {
         let take = whole(at(take_at))?;
         let encoding = match encoding_at {
             None => Encoding::Utf8,
-            Some(index) => encoding(at(index))?,
+            Some(index) => encoding(whole(at(index))?)?,
         };
-        let text_only = match at(text_only_at).core_ref() {
-            CoreRef::Error(_) => return Err(Stop::Answer(at(text_only_at).clone())),
-            CoreRef::Missing | CoreRef::Empty => false,
-            CoreRef::Logical(flag) => flag,
-            CoreRef::Number(number) if number == 0.0 => false,
-            CoreRef::Number(number) if number == 1.0 => true,
-            _ => return Err(value_error()),
+        // 0 or FALSE converts, 1 or TRUE leaves text; 2, 3 and -1 are #VALUE! (i3.4 to i3.6).
+        let text_only = match whole(at(text_only_at))? {
+            None | Some(0) => false,
+            Some(1) => true,
+            Some(_) => return Err(value_error()),
         };
-        passes(at(locale_at))?;
         let locale = match at(locale_at).core_ref() {
             CoreRef::Missing | CoreRef::Empty => None,
             CoreRef::Text(text) => Some(text.to_string_lossy()),
@@ -304,27 +327,23 @@ fn delimiter(value: &CalcValue) -> Result<Delimiter, Failure> {
     }
 }
 
-fn encoding(value: &CalcValue) -> Result<Encoding, Failure> {
-    passes(value)?;
-    match value.core_ref() {
-        CoreRef::Missing | CoreRef::Empty => Ok(Encoding::Utf8),
-        CoreRef::Number(number) => match number {
-            n if n == 0.0 || n == 1252.0 => Ok(Encoding::Windows1252),
-            n if n == 65001.0 => Ok(Encoding::Utf8),
-            n if n == 28591.0 => Ok(Encoding::Latin1),
-            n if n == 20127.0 => Ok(Encoding::Ascii),
-            n if n == 437.0 => Ok(Encoding::Cp437),
-            n if n == 1200.0 => Ok(Encoding::Utf16Le),
-            n if n == 1201.0 => Ok(Encoding::Utf16Be),
-            // Windows takes every installed code page (850, 1250 to 1258, 932, 936, 20105, 65000
-            // and 12000 were read); 1, 99999 and the negatives are #VALUE!. Only the pages above
-            // are decoded here, so the others are not answered with a guess.
-            n if n.fract() == 0.0 && n > 1.0 && n < 99999.0 => Err(Stop::Refused(
-                "an import code page this build does not decode",
-            )),
-            _ => Err(value_error()),
-        },
-        _ => Err(value_error()),
+/// The code page a whole number names, omitted being the default (UTF-8 read leniently).
+fn encoding(page: Option<i64>) -> Result<Encoding, Failure> {
+    match page {
+        None | Some(65001) => Ok(Encoding::Utf8),
+        Some(0 | 1252) => Ok(Encoding::Windows1252),
+        Some(28591) => Ok(Encoding::Latin1),
+        Some(20127) => Ok(Encoding::Ascii),
+        Some(437) => Ok(Encoding::Cp437),
+        Some(1200) => Ok(Encoding::Utf16Le),
+        Some(1201) => Ok(Encoding::Utf16Be),
+        // Windows takes every installed code page (850, 1250 to 1258, 932, 936, 20105, 65000
+        // and 12000 were read); 1, 99999 and the negatives are #VALUE!. Only the pages above
+        // are decoded here, so the others are not answered with a guess.
+        Some(2..=99998) => Err(Stop::Refused(
+            "an import code page this build does not decode",
+        )),
+        Some(_) => Err(value_error()),
     }
 }
 
@@ -559,13 +578,14 @@ fn window(mut rows: Vec<Vec<String>>, skip: Option<i64>, take: Option<i64>) -> V
 
 // --- conversion ---------------------------------------------------------------------------------
 
-/// The number-text profile of a call: the locale named, or the operating system's (`en-ZA`
-/// here, whose decimal separator is the comma and whose group separator is the space).
-fn profile(locale: Option<&str>) -> Result<FormatProfile, Failure> {
+/// The number-text profile of a call: the locale named, or the host's own settings, which are
+/// the operating system's in Excel (Excel's answers in fixtures/import were taken on a Windows
+/// set to en-ZA with the comma as its decimal separator and the space as its group separator).
+fn profile(locale: Option<&str>, host: Option<FormatProfile>) -> Result<FormatProfile, Failure> {
     let Some(tag) = locale else {
-        return FormatProfile::for_culture("en-ZA")
-            .and_then(|profile| profile.with_separators(",", " "))
-            .ok_or(Stop::Refused("the default import locale has no profile"));
+        return host.ok_or(Stop::Refused(
+            "an import whose default locale is the host's, which this calculation does not give",
+        ));
     };
     let tag = tag.trim();
     if let Some(profile) = FormatProfile::for_culture(tag) {
@@ -779,8 +799,12 @@ fn convert(field: &str, environment: &CalcEnvironment) -> Result<CalcValue, Fail
     }
 }
 
-/// The imported array of one call's bytes.
-fn build(request: &Request, bytes: &[u8]) -> Result<CalcValue, Failure> {
+/// The imported array of one call's bytes, under the calculation's settings when it has them.
+fn build(
+    request: &Request,
+    bytes: &[u8],
+    host: Option<CalcEnvironment>,
+) -> Result<CalcValue, Failure> {
     let text = decode(bytes, request.encoding);
     let rows = match &request.delimiter {
         Delimiter::Text(delimiter) => delimited_rows(&text, delimiter),
@@ -790,21 +814,22 @@ fn build(request: &Request, bytes: &[u8]) -> Result<CalcValue, Failure> {
     let Some(first) = rows.first() else {
         return Err(calc_error());
     };
-    // The first row sets the width; the one column more than it holds a longer row's next field.
+    // The first row sets the width, and one column more holds #VALUE! where a longer row has a
+    // field past it, however many it has (ragged3.csv's third row has two: i6.3 is 3 by 4).
     let base = first.len();
     let width = if rows.iter().any(|row| row.len() > base) {
         base + 1
     } else {
         base
     };
+    // Conversion reads dates in the workbook's date system and yearless dates by its clock.
     let environment = if request.text_only {
         None
     } else {
+        let host = host.unwrap_or(CalcEnvironment::dates(DateSystem::System1900));
         Some(CalcEnvironment {
-            date_system: DateSystem::System1900,
-            compatibility_version: 1,
-            profile: Some(profile(request.locale.as_deref())?),
-            now: None,
+            profile: Some(profile(request.locale.as_deref(), host.profile)?),
+            ..host
         })
     };
     let mut cells = Vec::with_capacity(rows.len() * width);
@@ -861,15 +886,23 @@ impl ImportFunction {
         Some(Self { kind, route })
     }
 
-    fn element(&self, arguments: &[CalcValue]) -> Result<CalcValue, Failure> {
+    fn element(
+        &self,
+        arguments: &[CalcValue],
+        host: Option<CalcEnvironment>,
+    ) -> Result<CalcValue, Failure> {
         let request = Request::read(self.kind, arguments)?;
         let Some(bytes) = self.route.read_kind(self.kind, &request.path) else {
             return Err(value_error());
         };
-        build(&request, &bytes)
+        build(&request, &bytes, host)
     }
 
-    fn lifted_call(&self, arguments: &[CalcValue]) -> Result<CalcValue, Failure> {
+    fn lifted_call(
+        &self,
+        arguments: &[CalcValue],
+        host: Option<CalcEnvironment>,
+    ) -> Result<CalcValue, Failure> {
         // IMPORTTEXT's delimiter may be an array of widths: it is an argument, not a lift.
         let held = if self.kind == ImportKind::Text {
             arguments.get(1).cloned()
@@ -887,12 +920,12 @@ impl ImportFunction {
             }
         }
         if elements.len() == 1 {
-            return self.element(&elements[0]);
+            return self.element(&elements[0], host);
         }
         // Each element of a lifted call gives its first cell.
         let mut cells = Vec::with_capacity(elements.len());
         for element in &elements {
-            let value = match self.element(element) {
+            let value = match self.element(element, host) {
                 Ok(value) => value,
                 Err(Stop::Answer(value)) => value,
                 Err(refused) => return Err(refused),
@@ -912,7 +945,7 @@ impl ImportFunction {
 
 impl UserFunction for ImportFunction {
     fn call(&self, arguments: &[CalcValue]) -> Result<CalcValue, String> {
-        match self.lifted_call(arguments) {
+        match self.lifted_call(arguments, None) {
             Ok(value) | Err(Stop::Answer(value)) => Ok(value),
             Err(Stop::Refused(why)) => Err(why.to_owned()),
         }
@@ -930,7 +963,7 @@ impl UserFunction for ImportFunction {
                 None => Ok(value.clone()),
             })
             .collect::<Result<Vec<_>, _>>()?;
-        match self.lifted_call(&arguments) {
+        match self.lifted_call(&arguments, context.environment()) {
             Ok(value) | Err(Stop::Answer(value)) => Ok(value),
             Err(Stop::Refused(why)) => Err(context.refuse_by(why, "dc-zmk")),
         }
