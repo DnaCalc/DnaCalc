@@ -717,8 +717,11 @@ pub(crate) fn number_to_excel_text(n: f64) -> Result<String, WorksheetErrorCode>
     if n == 0.0 {
         return Ok("0".to_string());
     }
-    // The exact maximum finite magnitude is rejected; its immediate finite neighbors are
-    // admitted. This is an observed admission boundary, not an inferred internal mechanism.
+    // The largest double, of either sign, is the overflow value the complex functions saturate to
+    // (IMEXP, IMPOWER above), and a part that is it is #NUM!, its neighbours below are written out
+    // (Excel 16.0.20625, sweep280 whole r13 S19 and f1: COMPLEX(DBL_MAX,0), COMPLEX(-DBL_MAX,0),
+    // COMPLEX(0,DBL_MAX), COMPLEX(1,-DBL_MAX) and IMSUM(COMPLEX(DBL_MAX-2^971,0),COMPLEX(2^971,0))
+    // are #NUM!, COMPLEX(DBL_MAX-2^971,0) "1.79769313486232E+308" with either sign).
     if !n.is_finite() || n.abs() == f64::MAX {
         return Err(WorksheetErrorCode::Num);
     }
@@ -731,13 +734,14 @@ pub(crate) fn number_to_excel_text(n: f64) -> Result<String, WorksheetErrorCode>
     let rounded: f64 = decimal
         .parse()
         .expect("finite-input decimal representation");
-    // Rounding MIN_POSITIVE to 15 digits crosses below the normal range. Excel publishes
-    // signed text zero for that coefficient without deleting its component from the result.
+    // The fifteen-digit reading is a double: below the normal range it is 0, kept with its sign
+    // and its part's place (Excel 16.0.20625, sweep280 whole r13 S19 and f1: with m the smallest
+    // normal double, COMPLEX(m*(1+7*2^-52),0) "0" and COMPLEX(m*(1+8*2^-52),0)
+    // "2.22507385850721E-308"; COMPLEX(-m*(1+7*2^-52),1) "-0+i", COMPLEX(1,-m*(1+7*2^-52)) "1-0i").
+    // A reading past the largest double is written out (DBL_MAX-2^971 above).
     if rounded < f64::MIN_POSITIVE {
         return Ok(format!("{sign}0"));
     }
-    // Do not reject a decimal that rounds above binary64's range. For MAX-1 ULP, Excel
-    // legitimately publishes 1.79769313486232E+308 even though reparsing it overflows.
     let exponent = scale + digits.len() as i32 - 1;
     let decimal_pos = exponent + 1;
     let mut out = if decimal_pos <= 0 {
@@ -753,18 +757,13 @@ pub(crate) fn number_to_excel_text(n: f64) -> Result<String, WorksheetErrorCode>
         format!("{}.{}", &digits[..split], &digits[split..])
     };
 
-    if let Some(dot) = out.find('.') {
-        while out.ends_with('0') {
-            out.pop();
-        }
-        if out.len() == dot + 1 {
-            out.pop();
-        }
-    }
-
+    // The fifteen digits carry no trailing zero (`fifteen_x87` normalises them), so neither form
+    // has one to drop. Fixed notation holds while the unsigned text fits in 21 characters (Excel
+    // 16.0.20625, sweep280 whole r13 S19: COMPLEX(-1E+20,0) "-100000000000000000000",
+    // COMPLEX(1E-19,-1E-20) "0.0000000000000000001-1E-20i").
     if out.len() > 21 {
         let mantissa = format!("{}.{}", &digits[..1], &digits[1..]);
-        let mantissa = mantissa.trim_end_matches('0').trim_end_matches('.');
+        let mantissa = mantissa.trim_end_matches('.');
         out = format!("{mantissa}E{exponent:+03}");
     }
     Ok(format!("{sign}{out}"))
@@ -778,6 +777,9 @@ pub(crate) fn format_complex_text(
     if im == 0.0 {
         return number_to_excel_text(re);
     }
+    // A unit coefficient is dropped when the part is exactly one, before the fifteen-digit
+    // reading (Excel 16.0.20625, sweep280 whole r13 S19: COMPLEX(0,1+2^-52) "1i",
+    // COMPLEX(3,-1-2^-52) "3-1i").
     let coeff = if im.abs() == 1.0 {
         String::new()
     } else {
@@ -909,6 +911,29 @@ pub(crate) fn suffix_from_operands(values: &[ParsedComplex]) -> Result<char, Wor
     Ok(suffix.unwrap_or('i'))
 }
 
+#[cfg(test)]
+mod format_tests {
+    use super::{ParsedComplex, format_complex_text, number_to_excel_text};
 
+    fn text(re: f64, im: f64) -> String {
+        format_complex_text(ParsedComplex::new(re, im, None), 'i').unwrap()
+    }
 
-
+    // Excel 16.0.20625, sweep280 whole r13 S19.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn complex_text_follows_excels_recorded_answers() {
+        let m = f64::MIN_POSITIVE;
+        assert_eq!(text(m * (1.0 + 7.0 * f64::EPSILON), 0.0), "0");
+        assert_eq!(text(m * (1.0 + 8.0 * f64::EPSILON), 0.0), "2.22507385850721E-308");
+        assert_eq!(text(-m * (1.0 + 7.0 * f64::EPSILON), 1.0), "-0+i");
+        assert_eq!(text(1.0, -m * (1.0 + 7.0 * f64::EPSILON)), "1-0i");
+        assert_eq!(text(0.0, 1.0 + f64::EPSILON), "1i");
+        assert_eq!(text(3.0, -1.0 - f64::EPSILON), "3-1i");
+        assert_eq!(text(1.0 + 2f64.powi(-15), 0.0), "1.00003051757813");
+        assert_eq!(text(-1E+20, 0.0), "-100000000000000000000");
+        assert_eq!(text(1E-19, -1E-20), "0.0000000000000000001-1E-20i");
+        assert_eq!(number_to_excel_text(-f64::MAX), Err(crate::value::WorksheetErrorCode::Num));
+        assert_eq!(text(f64::MAX - 2f64.powi(971), 0.0), "1.79769313486232E+308");
+    }
+}
