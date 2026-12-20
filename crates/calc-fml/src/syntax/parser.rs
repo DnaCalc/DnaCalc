@@ -106,6 +106,8 @@ enum Resume {
     RangeFirst { ats: Vec<Token> },
     /// The prefix `@` before a whole range.
     At { ats: Vec<Token> },
+    /// The prefix `@` before a sign: `@` takes the signed range (`@-A2:A3` is `@(-A2:A3)`).
+    SignedAt { ats: Vec<Token>, signs: Vec<Token> },
     /// A range's left operand and its colon.
     RangeRight { left: SyntaxNode, colon: Token },
     /// A trim reference's left operand and operator tokens.
@@ -322,6 +324,7 @@ impl Parser {
                 self.parse_range_tail(node, stack)
             }
             Resume::At { ats } => Step::Done(at_prefixed(ats, node)),
+            Resume::SignedAt { ats, signs } => Step::Done(at_prefixed(ats, at_prefixed(signs, node))),
             Resume::RangeRight { left, colon } => {
                 let range = SyntaxNode::new(
                     SyntaxKind::RangeExpr,
@@ -504,6 +507,18 @@ impl Parser {
                 break;
             }
             ats.push(self.bump());
+        }
+        // `@` before a sign takes the signed range, whose value it intersects (Excel 16.0.20625,
+        // sweep280 lookup r14 C-at, at AC1: `=@-A2:A3` is -2 as `=@(-A2:A3)`, where `=-@A2:A3`
+        // is #VALUE!; `=@--A2:A3` 2, `=@-{5,6}` -5, `=@-A2:A3*2` -4, `=ROWS(@-1)` 1).
+        if !ats.is_empty() && (self.at(TokenKind::Plus) || self.at(TokenKind::Minus)) {
+            let mut signs = Vec::new();
+            while self.at(TokenKind::Plus) || self.at(TokenKind::Minus) {
+                signs.push(self.bump());
+                self.skip_whitespace();
+            }
+            stack.push(Resume::SignedAt { ats, signs });
+            return Step::Start(Rule::Range);
         }
         if self.at(TokenKind::Caret) {
             let selector = self.parse_unsupported_caret_selector();
@@ -966,7 +981,7 @@ impl Parser {
     }
 }
 
-/// `node` under the prefix `@` operators `ats`, the first outermost.
+/// `node` under the prefix operators `ats` (`@`, or the signs after it), the first outermost.
 fn at_prefixed(ats: Vec<Token>, mut node: SyntaxNode) -> SyntaxNode {
     for at in ats.into_iter().rev() {
         node = SyntaxNode::new(

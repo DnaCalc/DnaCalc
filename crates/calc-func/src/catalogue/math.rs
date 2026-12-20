@@ -423,13 +423,13 @@ ported_shared_family! {
     // the double range among them, leaves the cell uncalculated (`=MUNIT(1048576)`,
     // `=MUNIT(~1E+197)` and `=ROWS(MUNIT(VSTACK(E1,1)))` with E1 = ROUND(8E+307*2,-308) give no
     // value). So the size is read as it is stored, and one whose matrix exceeds the cells this
-    // engine holds in memory ([`super::kit::GRID_LIMIT`]) is refused, there being no value.
+    // engine holds in memory ([`super::kit::BUILT_LIMIT`]) is refused, there being no value.
     52 munit |s, a, sv| {
         let n = num_as_stored(s, a, 0)?.trunc();
         if n < 1.0 {
             return fail(WorksheetErrorCode::Value);
         }
-        if !(n * n <= super::kit::GRID_LIMIT as f64) {
+        if !(n * n <= super::kit::BUILT_LIMIT as f64) {
             return Err(s.not_modelled(Some(0)));
         }
         let size = n as usize;

@@ -507,32 +507,78 @@ impl fmt::Display for ReferenceError {
 impl std::error::Error for ReferenceError {}
 
 /// A reference value: one or more grid areas of one sheet, in order, or a 3-D reference's areas,
-/// one per sheet of its span ([`ReferenceLike::three_d`]). A single cell is a one-cell area. The
-/// areas of a multi-area (union) reference are shared behind an `Arc`; one area is held inline
-/// and allocates nothing. A structured reference is bound to its areas before it becomes a value;
-/// a spill anchor and an external workbook reference are not representable here.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+/// one per sheet of its span ([`ReferenceLike::three_d`]). A single cell is a one-cell area, held
+/// either as a cell or as an area ([`ReferenceLike::is_cell`]): Excel keeps that difference, which
+/// only shapes FORMULATEXT's and ISFORMULA's answer at an array place, so two references to the
+/// same areas are equal however they hold a cell. The areas of a multi-area (union) reference are
+/// shared behind an `Arc`; one area is held inline and allocates nothing. A structured reference is
+/// bound to its areas before it becomes a value; a spill anchor and an external workbook reference
+/// are not representable here.
+#[derive(Clone, Debug)]
 pub struct ReferenceLike {
     areas: Areas,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug)]
 enum Areas {
+    /// One cell, held as a cell (`E2`, not `E2:E2`).
+    OneCell(GridArea),
     One(GridArea),
     /// Two or more areas.
     Many(Arc<[GridArea]>),
 }
 
+impl PartialEq for ReferenceLike {
+    fn eq(&self, other: &Self) -> bool {
+        self.areas() == other.areas()
+    }
+}
+
+impl Eq for ReferenceLike {}
+
+impl std::hash::Hash for ReferenceLike {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.areas().hash(state);
+    }
+}
+
 impl ReferenceLike {
-    /// The reference to one cell.
+    /// The reference to one cell, held as a cell: what the formula's `E2` gives, and OFFSET's and
+    /// INDEX's answer of one cell.
     pub const fn cell(key: CellKey) -> Self {
-        Self::area(GridArea::cell(key))
+        ReferenceLike {
+            areas: Areas::OneCell(GridArea::cell(key)),
+        }
     }
 
-    /// The reference to one area.
+    /// The reference to one area, held as an area even when it covers one cell (`E2:E2`).
     pub const fn area(area: GridArea) -> Self {
         ReferenceLike {
             areas: Areas::One(area),
+        }
+    }
+
+    /// Whether the reference is one cell held as a cell ([`Self::cell`]), not as an area.
+    pub const fn is_cell(&self) -> bool {
+        matches!(self.areas, Areas::OneCell(_))
+    }
+
+    /// The reference to the cells a function picks out of a reference (INDEX by row and column,
+    /// XLOOKUP's match, OFFSET to a given height and width): a cell when it is one, else the area.
+    pub const fn picked(area: GridArea) -> Self {
+        if area.cell_count() == 1 {
+            Self::cell(area.first())
+        } else {
+            Self::area(area)
+        }
+    }
+
+    /// The same areas, a cell held as an area of one cell: what a function that gives back one of
+    /// its reference arguments as it was given (SWITCH, IFS) answers.
+    pub fn as_area(&self) -> Self {
+        match self.areas {
+            Areas::OneCell(area) => Self::area(area),
+            _ => self.clone(),
         }
     }
 
@@ -582,7 +628,7 @@ impl ReferenceLike {
     /// The referenced rectangles in their stored order.
     pub fn areas(&self) -> &[GridArea] {
         match &self.areas {
-            Areas::One(area) => std::slice::from_ref(area),
+            Areas::OneCell(area) | Areas::One(area) => std::slice::from_ref(area),
             Areas::Many(areas) => areas,
         }
     }
@@ -862,6 +908,7 @@ enum ValueMetadata {
     SheetNamedReference,
     GroupCellReference,
     HelperElement,
+    Written,
     Unread(CellKey),
 }
 
@@ -997,12 +1044,47 @@ impl CalcValue {
     /// worked out element by element ([`CalcArray::computed_for_group_index`]). A value that
     /// carries other qualification (a LAMBDA, an image, ...) is left as it is.
     pub fn helper_element(self) -> Self {
-        match self.metadata {
-            None => Self {
+        match self.metadata.as_deref() {
+            None | Some(ValueMetadata::Written) => Self {
                 core: self.core,
                 metadata: Some(Arc::new(ValueMetadata::HelperElement)),
             },
             Some(_) => self,
+        }
+    }
+
+    /// A whole number written in the formula (`1`, `1.0`, `1E0`): Excel holds it as a whole
+    /// number apart from a number worked out, which it is equal to everywhere, until a function or
+    /// an operator works on it; parentheses and a LET name keep it (the formula's whole-number token,
+    /// PtgInt of the published MS-XLS format, from 0 to 65535). OFFSET reads it: a height and width
+    /// written as 1 make its answer a cell (Excel 16.0.20625, sweep280 lookup r14 G-one and H-one).
+    /// Any other number is an ordinary one.
+    pub fn written(value: f64) -> Self {
+        // One mark shared by every written number: a literal is pushed each time its formula runs.
+        static WRITTEN: std::sync::LazyLock<Arc<ValueMetadata>> =
+            std::sync::LazyLock::new(|| Arc::new(ValueMetadata::Written));
+        if value.fract() == 0.0 && (0.0..=65535.0).contains(&value) {
+            Self {
+                core: CoreValue::Number(value),
+                metadata: Some(Arc::clone(&WRITTEN)),
+            }
+        } else {
+            Self::number(value)
+        }
+    }
+
+    /// Whether the value is a whole number written in the formula ([`Self::written`]).
+    pub fn is_written(&self) -> bool {
+        matches!(self.metadata.as_deref(), Some(ValueMetadata::Written))
+    }
+
+    /// This value as a function's answer gives it: a written whole number ([`Self::written`])
+    /// becomes an ordinary number; any other value is left as it is.
+    pub fn worked_out(self) -> Self {
+        if self.is_written() {
+            Self { core: self.core, metadata: None }
+        } else {
+            self
         }
     }
 
@@ -1190,6 +1272,7 @@ impl CalcValue {
                 | ValueMetadata::SheetNamedReference
                 | ValueMetadata::GroupCellReference
                 | ValueMetadata::HelperElement
+                | ValueMetadata::Written
                 | ValueMetadata::Unread(_),
             )
             | None => None,
@@ -1246,9 +1329,13 @@ impl CalcValue {
     /// callable identity, image, cube members and overflow qualification, and arrays of the same
     /// shape and exposure whose cells are representation-equal in turn.
     pub fn representation_eq(&self, other: &Self) -> bool {
-        // A helper's mark on an element is no qualification ([`CalcValue::helper_element`]).
+        // A helper's mark on an element, or a number's of being written ([`CalcValue::written`]),
+        // is no qualification ([`CalcValue::helper_element`]).
         let same_qualification = match (self.metadata.as_deref(), other.metadata.as_deref()) {
-            (None | Some(ValueMetadata::HelperElement), None | Some(ValueMetadata::HelperElement))
+            (
+                None | Some(ValueMetadata::HelperElement | ValueMetadata::Written),
+                None | Some(ValueMetadata::HelperElement | ValueMetadata::Written),
+            )
             | (Some(ValueMetadata::ExcelOverflow), Some(ValueMetadata::ExcelOverflow))
             | (
                 Some(ValueMetadata::SheetNamedReference),

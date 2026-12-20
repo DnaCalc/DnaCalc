@@ -997,7 +997,7 @@ impl Run<'_, '_> {
             placed.instantiate(instance.anchor)
         };
         self.stack.push(match area {
-            Ok(area) => CalcValue::reference(ReferenceLike::area(area)),
+            Ok(area) => CalcValue::reference(super::placed(operand.shape, area)),
             Err(error) => CalcValue::error(error.worksheet_error()),
         });
         Ok(())
@@ -1314,7 +1314,7 @@ impl Run<'_, '_> {
             // placed result can run past the edge. ROWS and COLUMNS
             // need just the extent, even if a single cell would give
             // FORMULATEXT #N/A. A failed reference has no such shape.
-            if let Instruction::Call { target, argc: 1, retain: false, synthetic, .. } = instruction
+            if let Instruction::Call { target, argc: 1, retain, synthetic, .. } = instruction
                 && matches!(
                     target.0.id(),
                     calc_catalogue::information::ISFORMULA | calc_catalogue::ported::host_facts::FORMULATEXT
@@ -1329,7 +1329,11 @@ impl Run<'_, '_> {
                     self.show_nodes(index, at - 1);
                     continue;
                 }
-                if let Some(Instruction::Call { target: outer, argc: 1, retain: false, .. }) = block.get(at)
+                // A call kept whole at an array place is followed by its shaping
+                // ([`Instruction::FormulaTextSource`]), which the extent makes needless.
+                let outer_at = at + usize::from(*retain);
+                if (!*retain || matches!(block.get(at), Some(Instruction::FormulaTextSource { .. })))
+                    && let Some(Instruction::Call { target: outer, argc: 1, retain: false, .. }) = block.get(outer_at)
                     && matches!(outer.0.id(), calc_catalogue::lookup::ROWS | calc_catalogue::lookup::COLUMNS)
                     // A plain stored formula also has this extent when
                     // there is only one cell to intersect.
@@ -1339,6 +1343,7 @@ impl Run<'_, '_> {
                     // is no intermediate array to display to the observer.
                     self.show_call(*target, *synthetic);
                     *self.stack.last_mut().unwrap() = CalcValue::reference(ReferenceLike::area(area));
+                    at = outer_at;
                     continue;
                 }
             }
@@ -1493,9 +1498,11 @@ impl Run<'_, '_> {
                         Ok(())
                     }
                     Instruction::Implicit => {
+                        // `@` works its operand out (sweep280 lookup r14 I-fresh: OFFSET's width
+                        // `@1` is no 1 written).
                         let value = self.stack.pop().expect("an operand");
                         self.stack
-                            .push(refops::implicit(&value, instance.anchor.cell()));
+                            .push(refops::implicit(&value, instance.anchor.cell()).worked_out());
                         Ok(())
                     }
                     Instruction::ImplicitReference => {
@@ -1532,21 +1539,21 @@ impl Run<'_, '_> {
                         self.stack.push(new_array(value));
                         Ok(())
                     }
-                    Instruction::FormulaTextSource => {
+                    Instruction::FormulaTextSource { boxed } => {
                         // Excel 20625 (dc-mlhgn): even #N/A for a missing
                         // formula is an element. A failed reference instead
                         // supplies its error to INDEX before selection.
                         let value = self.stack.pop().expect("FORMULATEXT result");
                         let operand = self.stack.pop().expect("FORMULATEXT operand");
+                        // At an array place only a cell held as a cell keeps its shape; an
+                        // area of one cell (`E2:E2`, INDIRECT's) gives its one value.
                         let source = if let Some(reference) = operand.as_reference()
                             && reference.areas()[0].cell_count() == 1
+                            && (*boxed || reference.is_cell())
                             && value.as_array().is_none()
                         {
-                            CalcValue::array(
-                                CalcArray::from_rows(vec![vec![value]])
-                                    .expect("one cell")
-                                    .boxed(),
-                            )
+                            let cell = CalcArray::from_rows(vec![vec![value]]).expect("one cell");
+                            CalcValue::array(if *boxed { cell.boxed() } else { cell })
                         } else {
                             value
                         };
@@ -2127,12 +2134,20 @@ impl Run<'_, '_> {
         }
         // The chosen result is the operand itself, a reference included (in a legacy formula the
         // first reference of an array of references, [`Run::operand`]); only the selectors were
-        // read as values. The kernel still runs over them, as in every call.
+        // read as values. The kernel still runs over them, as in every call. The reference is
+        // given back as the cells it covers, a cell as an area of one cell (Excel 16.0.20625,
+        // sweep280 lookup r14 A-kind, E2 a constant: `=ROWS(-FORMULATEXT(SWITCH(1,1,E2)))` and
+        // `=ROWS(-FORMULATEXT(IFS(TRUE,E2)))` are #N/A as over E2:E2, where CHOOSE and IF keep E2
+        // a cell and give 1).
         let chosen_reference = (!lifted)
             .then(|| target.0.selected_result(&arguments, self.numeric))
             .flatten()
             .map(|index| self.operand(target, start + index))
-            .filter(|operand| matches!(operand.core_ref(), CoreRef::Reference(_)));
+            .and_then(|operand| {
+                operand.as_reference().map(|reference| {
+                    if reference.is_cell() { CalcValue::reference(reference.as_area()) } else { operand.clone() }
+                })
+            });
         if let Some(reference) = chosen_reference {
             let completed = self
                 .eager(target, &arguments, synthetic)
@@ -2200,7 +2215,11 @@ impl Run<'_, '_> {
         } else {
             self.stack.truncate(start);
         }
-        self.stack.push(passed_on(arguments, value));
+        // A function's or an operator's answer is worked out ([`CalcValue::worked_out`]), even one
+        // it gives back as it was given (Excel 16.0.20625, sweep280 lookup r14 G-one, H-one and
+        // I-fresh: OFFSET's height `--1`, `1+0`, `ABS(1)`, `N(1)`, `+(1)` and `+LET(w,1,w)` is no 1
+        // written, while `+1` and `(+1)` are, the sign being the literal's own).
+        self.stack.push(passed_on(arguments, value.worked_out()));
     }
 
     fn advance_call(
@@ -3246,7 +3265,9 @@ impl Run<'_, '_> {
             _ if fallback => fallback_handed_on(value),
             _ => handed_on(value),
         };
-        self.stack.push(own_array(target, value));
+        // IF's, CHOOSE's and IFERROR's answer is worked out ([`CalcValue::worked_out`]; sweep280
+        // lookup r14 H-one: OFFSET's height `IF(TRUE,1)`, `CHOOSE(1,1)`, `IFERROR(1,0)` is no 1 written).
+        self.stack.push(own_array(target, value).worked_out());
         Ok(LazyNext::Pushed)
 
     }
@@ -3413,7 +3434,13 @@ impl Run<'_, '_> {
                 ClosureCall::Block(call) => *pending = Some(call),
             }
         }
-        self.child_slice(pending, remaining, false)
+        // A LAMBDA's answer is worked out ([`CalcValue::worked_out`]; sweep280 lookup r14 H-one:
+        // OFFSET's height `LAMBDA(x,x)(1)` is no 1 written, while `LET(h,1,h)` is).
+        let done = self.child_slice(pending, remaining, false)?;
+        if done && let Some(value) = self.stack.pop() {
+            self.stack.push(value.worked_out());
+        }
+        Ok(done)
     }
 
     /// A LAMBDA called on an array given on as one value is worked out as a function that returns
