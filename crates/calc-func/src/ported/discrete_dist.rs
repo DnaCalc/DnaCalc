@@ -512,7 +512,7 @@ pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Op
         // zero (dc-j9k.763, both edges bisected at a million trials for s2 = 3 and s2 = n).
         return Err(WorksheetErrorCode::Div0);
     }
-    if lower > 0.9 {
+    let difference = if lower > 0.9 {
         // Beyond a cumulative of 0.9 at s - 1 Excel subtracts the two upper tails: above 0 the
         // complement of the mass at zero, -EXPM1(n * LN(q)) with the product x87-stored and the spilled
         // EXPM1 (fz10, dc-j9k.763: it is not on the 2^-53 grid a difference of two stored tails gives),
@@ -534,23 +534,21 @@ pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Op
                     .map(flush_subnormal)
             }
         };
-        let difference = excel_x87_sub(up(s - 1.0)?, up(s2)?);
-        if difference < 0.0 {
-            // The nearer tail flushed to zero and the farther one did not: Excel sums the
-            // requested masses upward instead (24 of 24 far-tail rows, dc-7me49).
-            let total = (s as i64..=s2 as i64).fold(0.0, |sum, k| excel_x87_add(sum, mass(k as f64)));
-            return finite(total);
-        }
-        return finite(difference);
-    }
-    let upper = flush_subnormal(binom_cumulative(s2, n, p, q));
-    if s == 1.0 && upper == 0.0 && lower > 0.0 {
-        // A stored zero upper cumulative would subtract the positive mass at zero.
-        // Excel instead sums the requested masses (dc-j9k.763).
-        let total = (1..=s2 as i32).fold(0.0, |sum, k| excel_x87_add(sum, mass(f64::from(k))));
+        excel_x87_sub(up(s - 1.0)?, up(s2)?)
+    } else {
+        excel_x87_sub(flush_subnormal(binom_cumulative(s2, n, p, q)), flush_subnormal(lower))
+    };
+    if difference < 0.0 {
+        // The nearer tail flushed to zero (an incomplete beta below 2^-970) and the farther one
+        // did not: Excel sums the requested masses upward instead (24 of 24 far-tail rows,
+        // dc-7me49; below the bulk only the mass at zero, s = 1, escapes that flush, dc-j9k.763).
+        // When both flush the difference is 0, though the masses are normal: (2410, 0.25, 2, 3)
+        // is 0 where (2410, 0.25, 3) is 6.8E-294 and (2410, 0.25, 1, 3) the sum 6.84E-294
+        // (Excel 16.0.20625, sweep280 dist r12 BDR1, 33 of 33).
+        let total = (s as i64..=s2 as i64).fold(0.0, |sum, k| excel_x87_add(sum, mass(k as f64)));
         return finite(total);
     }
-    finite(excel_x87_sub(upper, flush_subnormal(lower)))
+    finite(difference)
 }
 
 /// `BINOM.INV(trials, probability_s, alpha)`: 0 when alpha lies below the mass at zero, and
