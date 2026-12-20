@@ -71,8 +71,15 @@ pub(super) fn packed_hijri_name(lcid: Option<u16>, field: Field, index: usize, u
     LISTS[usize::from(lists[field as usize])][index]
 }
 
-/// The lists packed calendar `calendar` writes under a tag's LCID (format/tagged_calendar_names.rs); an
-/// LCID Excel was not asked writes what LCID 0 writes.
+/// The lists packed calendar `calendar` writes under a tag's LCID (format/tagged_calendar_names.rs). An
+/// LCID the system knows writes the calendar's names (most often its common lists); an LCID it does not
+/// know writes what LCID 0 writes, the host's. The table holds every LCID known to the Excel asked:
+/// each LCID up to 0x7FFF whose language is 0 to 0xFF, and 240 above, was asked under calendar 8
+/// (sweep280 text/r11 nm, and text/r13 va1 and va2 the 15,023 nm left: 15,011 wrote LCID 0's names;
+/// the 12 that did not, and en-ZA, en-NZ, en-SG, en-TT, are in the table from text/r13 cal1 and
+/// cal2), and 31 under 8, 0E and 16 (text/r13 un1).
+/// The default-locale numbers: 0x0400 and 0x0C00 write the user locale's names (en-ZA where asked),
+/// 0x0800 the system locale's (en-US); 0x1000 and 0x1400 write LCID 0's.
 fn packed_calendar_lists(calendar: u8, lcid: Option<u32>) -> [u16; 4] {
     use super::tagged_calendar_names::{CALENDARS, KNOWN};
     let lcid = lcid.and_then(|lcid| u16::try_from(lcid).ok()).filter(|lcid| KNOWN.binary_search(lcid).is_ok()).unwrap_or(0);
@@ -80,37 +87,52 @@ fn packed_calendar_lists(calendar: u8, lcid: Option<u32>) -> [u16; 4] {
     others.binary_search_by_key(&lcid, |&(id, _)| id).map_or(*common, |at| others[at].1)
 }
 
-/// A month name of a packed calendar with its own names, or none where Excel writes #VALUE!. The
-/// Hebrew lists hold the 13 months of a leap year and then Adar: a common year has no Adar I, and
-/// its later months are the leap year's; a Hebrew year has the months of the year it repeats
-/// (format/calendars.rs). Where Excel writes the host's names, they are those of the month's
-/// number; month 13 is the host's December, or nothing.
+/// A month name of a packed calendar with its own names, or its first letter (`letter`, mmmmm).
+///
+/// Where Excel writes the host's names, they are those of the month's number, a later month being
+/// December, or (LCID 0's lists) nothing for month 13. Excel's answer past the month list is not a
+/// calendar value; refused (not modelled).
+///
+/// Excel's own lists name a month past their end (lunisolar month 14) as their last month (m14:
+/// 十二月, 섣달). The Hebrew lists hold the 13 months of a leap year and then Adar: a common year has
+/// no Adar I, and its later months are the leap year's; a Hebrew year has the months of the year it
+/// repeats, and from some years Excel writes #VALUE! for them (format/calendars.rs). The Hebrew
+/// lists have no one-letter form: mmmmm writes the whole name there, the first letter elsewhere
+/// (text/r13 hl1: J, O under the host's names, Tishrei, אדר א under the lists).
 pub(super) fn packed_calendar_month(
     profile: &FormatProfile,
     calendar: u8,
     lcid: Option<u32>,
     field: Field,
+    letter: bool,
     year: i64,
     month: i64,
-) -> Option<String> {
+) -> Result<String, super::Failure> {
+    use super::Failure::{NotModelled, Value};
     use super::calendars::{hebrew_leap_year, hebrew_month_named, hebrew_source_year};
     use super::tagged_calendar_names::{HOST, HOST_WITHOUT_THIRTEENTH, LISTS};
-    if calendar == 8 && !hebrew_month_named(year, lcid.is_some_and(|lcid| lcid & 0x3ff == 0x0d)) {
-        return None;
-    }
-    let abbreviated = field == Field::MonthsShort;
-    Some(match packed_calendar_lists(calendar, lcid)[field as usize] {
-        HOST => month_name(profile, month.min(12), abbreviated, true, None),
-        HOST_WITHOUT_THIRTEENTH => month_name(profile, month, abbreviated, true, None),
+    let hebrew = calendar == 8;
+    let first_letter = |name: String| if letter { name.chars().take(1).collect() } else { name };
+    let host = |month| first_letter(month_name(profile, month, field == Field::MonthsShort, true, None));
+    match packed_calendar_lists(calendar, lcid)[field as usize] {
+        HOST => Ok(host(month.min(12))),
+        HOST_WITHOUT_THIRTEENTH => match month {
+            ..=12 => Ok(host(month)),
+            13 if !letter => Ok(String::new()),
+            _ => Err(NotModelled),
+        },
+        _ if hebrew && !hebrew_month_named(year, lcid.is_some_and(|lcid| lcid & 0x3ff == 0x0d)) => Err(Value),
         list => {
-            let index = if calendar == 8 && !hebrew_leap_year(hebrew_source_year(year)) && month >= 6 {
+            let names = LISTS[usize::from(list)];
+            let index = if hebrew && !hebrew_leap_year(hebrew_source_year(year)) && month >= 6 {
                 if month == 6 { 13 } else { month as usize }
             } else {
                 month as usize - 1
             };
-            LISTS[usize::from(list)][index].to_owned()
+            let name = names[index.min(names.len() - 1)].to_owned();
+            Ok(if hebrew { name } else { first_letter(name) })
         }
-    })
+    }
 }
 
 /// A weekday name (Sunday first) of a packed calendar with its own names.
@@ -188,6 +210,94 @@ pub(crate) fn month_name(
         names.months_long.get(index).copied().unwrap_or("")
     };
     name.to_owned()
+}
+
+/// Whether a names key writes the same names as another (format/tagged_names.rs): a packed calendar with
+/// names of its own language writes them where the tag's names are that language's (r16 c3, c5).
+pub(super) fn same_names(key: Option<u32>, other: u32) -> bool {
+    tagged_entry(key).zip(tagged_entry(Some(other))).is_some_and(|((lists, _), (others, _))| lists == others)
+}
+
+/// Whether a tag's era fields (e, g) write the Japanese era: under a names key of the Japanese language
+/// that Excel names, 0x0011, 0x0411 and 0xF811 ([$-F411] and [$-FC11] read 0x0411's), and not under
+/// 0x0811, 0x0C11, 0x7C11 or 0x1011, whose names are the host's, nor under the Asian pseudo-locale with
+/// Japanese names (0x05FE): r16 era1, e1 (every tag Excel lists).
+pub(crate) fn writes_japanese_era(key: Option<u32>) -> bool {
+    key.is_some_and(|key| key & 0x3ff == 0x11) && tagged_entry(key).is_some()
+}
+
+/// The languages whose tags of the sublanguages 0x3D to 0x3F write their long months from Windows even
+/// without a calendar: Russian, Ukrainian, Belarusian, Lithuanian, Tatar, Odia, Kannada and Uyghur. Under
+/// [$-F419], [$-F819] and [$-FC19] March is март, Марта and марта, as under [$-1F419], [$-1F819] and
+/// [$-1FC19]; every other language writes its own list there, unchanged (Excel 16.0.20625, 2026-12-20,
+/// sweep280 text/r16 w1 to w5: the twelve long months of each sublanguage of 140 languages, plain and under
+/// the localized Gregorian calendar).
+const PLAIN_FROM_WINDOWS: [u16; 8] = [0x19, 0x22, 0x23, 0x27, 0x44, 0x48, 0x4b, 0x80];
+
+/// The languages whose long months the sublanguages 0x3D and 0x3E leave as they are under the localized
+/// Gregorian calendar: Arabic, Thai, Persian, Pashto and Dari, and Divehi under 0x3D only ([$-1F465]
+/// ޖަނަވަރީ, [$-1F865] ݶަނަވަރީ). The Middle East French names change under them too ([$-9F801] Mars; r16
+/// w1 to w5, c9).
+const KEPT_UNDER_3D: [u16; 6] = [0x01, 0x1e, 0x29, 0x63, 0x8c, 0x65];
+const KEPT_UNDER_3E: [u16; 5] = [0x01, 0x1e, 0x29, 0x63, 0x8c];
+
+/// The long month name (January first) a locale number of the sublanguage 0x3D, 0x3E or 0x3F (`[$-F4xx]`,
+/// `[$-F8xx]`, `[$-FCxx]`) writes where Excel reads it from Windows: under the localized Gregorian calendar,
+/// and without a calendar or after B1 (`plain`) in the languages of [`PLAIN_FROM_WINDOWS`] (r16 hb1:
+/// "B1[$-F422]mmmm" Ѣравень, "B1[$-FC19]mmmm" мая). 0x3D writes the names key's
+/// own list with its first UTF-16 unit plus 0x20 ([$-1F407] märz, [$-1F411] S月), 0x3E Windows' list
+/// (format/windows_months.rs, else the key's own) with its first unit less 0x20 ([$-1F807] -ärz, [$-1F815]
+/// Marca, [$-1F804] ䷩月), 0x3F Windows' list as it is ([$-1FC15] marca). `None` for another sublanguage, a
+/// key without its own names (the host's are written unchanged: [$-1F87B] March) or a plain tag of another
+/// language (r16 gm1, gm2, w1 to w5, gc1: 703 tags of twelve months, and the field in nine contexts).
+pub(super) fn windows_long_month(sublanguage: Option<u16>, key: Option<u32>, month: i64, plain: bool) -> Option<Result<String, super::Failure>> {
+    use super::windows_months::{BY_KEY, LISTS, PLAIN_BY_KEY};
+    let sublanguage = sublanguage.filter(|sublanguage| (0x3d..=0x3f).contains(sublanguage))?;
+    let (lists, _) = tagged_entry(key)?;
+    let key = u16::try_from(key?).ok()?;
+    let language = key & 0x3ff;
+    if plain && !PLAIN_FROM_WINDOWS.contains(&language) {
+        return None;
+    }
+    let index = usize::try_from(month - 1).ok()?;
+    let own = super::tagged_names::LISTS[usize::from(lists[Field::MonthsLong as usize])];
+    let windows = |table: &[(u16, u16)]| table.binary_search_by_key(&key, |&(key, _)| key).ok().map(|at| &LISTS[usize::from(table[at].1)][..]);
+    let windows = plain.then(|| windows(&PLAIN_BY_KEY)).flatten().or_else(|| windows(&BY_KEY)).unwrap_or(own);
+    let (names, change) = match sublanguage {
+        0x3d => (own, if KEPT_UNDER_3D.contains(&language) { 0 } else { 0x20 }),
+        0x3e => (windows, if KEPT_UNDER_3E.contains(&language) { 0 } else { -0x20 }),
+        _ => (windows, 0),
+    };
+    Some(names.get(index).map_or(Ok(String::new()), |name| first_unit_changed(name, change)))
+}
+
+/// The Middle East French long month name under a locale number's sublanguage: plus 0x20 on its first UTF-16
+/// unit under 0x3D and less 0x20 under 0x3E, whatever the language, as Excel names it or not ([$-9F502] and
+/// [$-9F7FF] write U+008D ars, [$-9F87B] and [$-9FB00] Mars, [$-9FC07] mars; r16 sh1, c9).
+pub(super) fn french_long_month(name: &str, sublanguage: Option<u16>) -> Result<String, super::Failure> {
+    first_unit_changed(name, match sublanguage {
+        Some(0x3d) => 0x20,
+        Some(0x3e) => -0x20,
+        _ => 0,
+    })
+}
+
+/// A name with `change` added to its first UTF-16 unit, whatever the character becomes (M less 0x20 is the
+/// hyphen, 5 the control character U+0015, [ plus 0x20 the brace). A first unit that would become a
+/// surrogate or leave the BMP, or a first character past it, is not modelled: no name asked has one.
+fn first_unit_changed(name: &str, change: i32) -> Result<String, super::Failure> {
+    let mut chars = name.chars();
+    let Some(first) = chars.next().filter(|_| change != 0) else {
+        return Ok(name.to_owned());
+    };
+    let unit = u32::from(first);
+    let changed = (unit <= 0xffff)
+        .then(|| unit.checked_add_signed(change))
+        .flatten()
+        .filter(|&unit| unit <= 0xffff)
+        .and_then(char::from_u32)
+        .ok_or(super::Failure::NotModelled)?;
+    Ok(std::iter::once(changed).chain(chars).collect())
 }
 
 /// The names a locale tag writes when Excel writes no names for its locale: the host's, as Excel's

@@ -245,6 +245,8 @@ fn width_conversion_propagates_errors_without_a_profile() {
         text(call(name, vec![t("")]), "");
         text(call(name, vec![calc_func::value::CalcValue::empty()]), "");
         refused(call(name, vec![t("abc")]));
+        // The 255-unit limit is measured under en-ZA only: a longer text is refused here too.
+        refused(call(name, vec![t(&"a".repeat(256))]));
     }
 }
 
@@ -1421,8 +1423,51 @@ fn tagged_names_for_every_lcid_are_excels() {
     for tag in &fallback {
         check(tag, &host);
     }
-    // LCID 0, the LCIDs Excel names, the names that write an LCID's lists and those with their own.
-    assert_eq!((named, fallback.len()), (1 + 559 + 338 + 6, 5109));
+    // LCID 0, the LCIDs Excel names, the names that write an LCID's lists and those with their own
+    // (sweep280 text/r13 pm1 added 0x0800 and the sublanguages 0x17 to 0x1D Excel names, and 0x0400,
+    // 0x0C00, 0x1000 and 0x1400 to the fallback).
+    assert_eq!((named, fallback.len()), (1 + 567 + 338 + 6, 5113));
+}
+
+/// dc-gev3i: a locale number's sublanguage changes the first UTF-16 unit of a long month name Excel reads from
+/// Windows (0x3D plus 0x20, 0x3E less 0x20, 0x3F Windows' list as it is), the calendar byte is read without bit
+/// 7, and the Korean, Thai and Japanese era calendars write their names and eras by the tag's names (Excel
+/// 16.0.20625, en-ZA host, 2026-12-20, sweep280 text/r16; kept as functions-text15-*).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn sublanguages_calendar_bytes_and_calendar_names_are_excels() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+    let env = CalcEnvironment {
+        profile: Some(format_profile(LocaleId::EnZa)),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    let cases: [(f64, &str, &str); 22] = [
+        (45358.0, "[$-1F807]mmmm", "-ärz"),
+        (45358.0, "[$-1F807]mmmmm mmmm", "- -ärz"),
+        (45358.0, "[$-1F815]mmmm", "Marca"),
+        (45358.0, "[$-1FC15]mmmm", "marca"),
+        (45358.0, "[$-1F407]mmmm", "märz"),
+        (45358.0, "[$-1F811]mmmm", "\u{13}月"),
+        (45358.0, "[$-1F801]mmmm", "مارس"),
+        (45358.0, "[$-1F465]mmmm", "މާރޗް"),
+        (45358.0, "[$-1F865]mmmm", "ݩާރޗް"),
+        (45358.0, "[$-1F87B]mmmm", "March"),
+        (45358.0, "[$-9F502]mmmm", "\u{8d}ars"),
+        (45358.0, "[$-9F801]mmmm", "Mars"),
+        (45358.0, "[$-F422]mmmm", "ёерезень"),
+        (45358.0, "[$-FC19]mmmm", "марта"),
+        (45358.0, "[$-F807]mmmm", "März"),
+        (32999.0, "[$-86F807]mmmm yyyy", "Shawwal 1410"),
+        (32999.0, "[$-98F422]mmmm", "Ѣравень"),
+        (45358.0, "[$-50407]mmmm|ddd", "March|Thu"),
+        (45358.0, "[$-5F812]mmmm|ddd", "3월|목"),
+        (45358.0, "[$-70000]mmmm|ddd", "มีนาคม|พฤ."),
+        (45358.0, "[$-F811]ggge", "令和6"),
+        (32999.0, "[$-705FE]ggg yyyy", " 2533"),
+    ];
+    for (serial, format, expected) in cases {
+        text(call_in(&env, None, None, "TEXT", vec![n(serial), t(format)]), expected);
+    }
 }
 
 /// dc-zsn.4: aaa and AAA write the short weekday name, four or more the long one; aa, a and mixed-case
@@ -1796,7 +1841,8 @@ fn text_renders_the_packed_calendar_name_lists() {
         }
         checked += 1;
     }
-    assert_eq!(checked, 8 * 563);
+    // Round 9's 563 LCIDs, and the 19 Excel knows that text/r13 va1 and un1 found (cal1, cal2).
+    assert_eq!(checked, 8 * 582);
 }
 
 /// Excel 16.0.20625.20232 dates of the Hebrew, Persian and lunisolar packed calendars (sweep280

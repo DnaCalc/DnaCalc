@@ -32,6 +32,7 @@ mod tagged_calendar_names;
 mod tagged_hijri_names;
 mod tagged_names;
 mod um_al_qura;
+mod windows_months;
 
 use self::numerals::NumberingStyle;
 use crate::decimal::{Direction, ExactDecimal};
@@ -2820,18 +2821,22 @@ pub(crate) fn text(
         return Ok(if value < 0.0 { "-" } else { "" }.to_owned());
     }
     // Excel reads the whole code before it writes anything: a code it rejects is #VALUE!.
-    compiled(code, &localized_code_profile(profile))?;
-    // A scientific code whose mantissa is literal digits writes them in place ([`literal_scientific`]),
-    // when a point among them is the decimal token. For a normal number the ordinary path writes the
-    // same text; below the normal range only this one is Excel's, the number written as zero
-    // (Excel 16.0.20625 en-ZA, sweep280 text/r10 litsub.txt: of -2^-1027 "1E+5" writes -1E+5, "5E-3"
-    // -5E3, "9E+05" -9E+05; cal1.txt and r01.txt: 57 normal values agree).
+    let code_profile = localized_code_profile(profile);
+    let sections = compiled(code, &code_profile)?;
+    // A section whose scientific mantissa is literal digits writes them in place
+    // ([`literal_scientific`]), when a point among them is the decimal token, in whichever section
+    // the number takes, coloured or not, the number written as zero below the normal range (Excel
+    // 16.0.20625 en-ZA, sweep280 text/r10 litsub.txt: of -2^-1027 "1E+5" writes -1E+5, "5E-3" -5E3;
+    // r14 t2 and t4: TEXT(1234,"[Red]1.0E+0") is 1.1E+4, TEXT(-0.04,"0;2.00E+0") 2.40E-1,
+    // TEXT(2^-1027,"1.0E+0;0") 1.0E+0, TEXT(-2^-1027,"[Red]1.0E+0") -1.0E+0).
     if value.is_finite()
-        && literal_scientific_parts(code).is_some_and(|(mantissa, _, _)| !mantissa.contains('.') || profile.decimal_separator == ".")
+        && let Ok(code::Choice { section: Some(index), magnitude }) = sections.for_number(value)
+        && let Some(body) = Some(sections.sections[index].body.as_str())
+            .filter(|body| literal_scientific_parts(body).is_some_and(|(mantissa, _, _)| !mantissa.contains('.') || profile.decimal_separator == "."))
     {
-        return literal_scientific(profile, value, code);
+        return literal_scientific(profile, if magnitude { value.abs() } else { value }, body);
     }
-    render_text(&localized_code_profile(profile), system, value, code)
+    render_text(&code_profile, system, value, code)
 }
 
 // Formula TEXT reads host punctuation in its code; cell_text supplies invariant tokens.
@@ -2939,6 +2944,7 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
     }
     let (name_locale, name_lcid, locale_declared, numbering) =
         (stripped.name_locale, stripped.name_lcid, stripped.locale_declared, stripped.numbering);
+    let sublanguage = stripped.sublanguage;
     let decimal_digits = numbering.map(|style| style.digits);
     let code_decimal = profile
         .format_code_decimal_token
@@ -2967,7 +2973,7 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
     let stripped = body;
     let magnitude_only = signed_section;
     if (calendar.is_some_and(datetime::Calendar::is_hijri)
-            || !locale_declared || name_locale != Some(crate::locale::LocaleId::JaJp))
+            || !locale_declared || !names::writes_japanese_era(name_lcid))
         && datetime::has_invalid_exponent(&stripped)
     {
         return Err(Failure::Value);
@@ -2991,6 +2997,7 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
             collapsed.as_deref().unwrap_or(stripped),
             name_locale,
             name_lcid,
+            sublanguage,
             !locale_declared,
             calendar,
             numbering,
@@ -3080,13 +3087,15 @@ pub(crate) fn text_of_text(text: &str, code: &str, profile: &FormatProfile) -> R
     // number route rejects as it reads it rejects the text too. A date section is read whole by
     // the compiler, and a date it could not write is no fault of the code (Excel 16.0.20625, cfr2
     // 03-formatting-numbers-as-text: TEXT("abc","B2[$-040404]yyyy/mm/dd;@") is abc, while the
-    // Taiwan calendar writes no serial below 4384).
+    // Taiwan calendar writes no serial below 4384). The section is read without its condition,
+    // which no value is tested against here (r14 t3: TEXT("abc","[>5]0 0/0;@") and
+    // "[>5]# ?/?;0;@" are #VALUE! as "0 0/0;@" is; "[<0]?/?;0;@" is abc as "?/?" is).
     let text_index = compiled.for_text();
     for (index, section) in compiled.sections.iter().enumerate() {
         if Some(index) != text_index
             && section.kind == Some(code::Kind::Number)
             && section.text.contains('/')
-            && render_text(&localized, DateSystem::System1900, 0.0, &section.text) == Err(Failure::Value)
+            && render_text(&localized, DateSystem::System1900, 0.0, &section.body) == Err(Failure::Value)
         {
             return Err(Failure::Value);
         }

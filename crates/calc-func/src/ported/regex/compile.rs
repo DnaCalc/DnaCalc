@@ -93,9 +93,10 @@ pub(super) struct Program {
     /// (*NO_START_OPT) nothing; "(*COMMIT)[ab]bc" and "(*COMMIT)(?:a|b)bc" find nothing, as no
     /// single first character is known).
     pub(super) first: Option<Single>,
-    /// Characters every match holds, each as the set of its accepted forms: where one is missing
-    /// from the rest of the text there is no match, and PCRE2 does not search.
-    pub(super) required: Vec<Vec<char>>,
+    /// The code unit every match holds after its start, with its other case ([`required_unit`],
+    /// PCRE2's last code unit): where it is missing from the rest of the text there is no match,
+    /// and PCRE2 does not search.
+    pub(super) required: Option<[u16; 2]>,
     /// Every branch starts with `^` in multiline mode: PCRE2 tries only the search start and the
     /// places after a newline, a CR LF counting as one (Excel: "(?m)^\n" and "(?m)(^\n)" do not
     /// match "a\r\nb", "(*CR)(?m)^\n" and "(?m)^\n|x" do).
@@ -619,6 +620,10 @@ pub(super) fn width(root: &Node, node: &Node, depth: usize) -> Result<(usize, Op
             range
         }
         Node::Call(target) => group_width(root, target.groups()[0], depth)?,
+        // A DEFINE group matches nothing where it stands: its group is only called (r14 s15:
+        // REGEXTEST("bc","(?<=(?(DEFINE)a+)b)c") is TRUE). Any other condition is either branch,
+        // a VERSION test too ("(?<=(?(VERSION>=1)a|b+))c" is #VALUE!).
+        Node::Cond { cond: Cond::Define, .. } => (0, Some(0)),
         Node::Cond { yes, no, .. } => {
             let (a, b) = (width(root, yes, depth + 1)?, width(root, no, depth + 1)?);
             (a.0.min(b.0), a.1.zip(b.1).map(|(x, y)| x.max(y)))
@@ -841,7 +846,11 @@ pub(super) fn compile(written: &Parsed) -> Result<Program, PatternError> {
         },
         // (*NO_START_OPT) also stops the required-character check (Excel:
         // REGEXTEST("b","(*NO_START_OPT)(?R)z") meets the recursion loop, #VALUE!).
-        required: if parsed.settings.no_start_optimize || has_accept(&parsed.root) { Vec::new() } else { required_chars(&parsed.root) },
+        required: if parsed.settings.no_start_optimize || has_accept(&parsed.root) {
+            None
+        } else {
+            required_unit(&parsed.root, anchored(&parsed.root))
+        },
         startline: !parsed.settings.no_start_optimize && startline(&parsed.root),
         anchored: anchored(&parsed.root),
     })
@@ -910,32 +919,246 @@ fn has_accept(node: &Node) -> bool {
     any_node(node, &|node| matches!(node, Node::Verb { verb: Verb::Accept(_), .. }))
 }
 
-/// The literal characters every match of a node holds (each with its caseless forms).
-fn required_chars(node: &Node) -> Vec<Vec<char>> {
-    match node {
-        Node::Char { ch, caseless } => {
-            let mut forms: Vec<char> = if caseless.on { super::unicode::caseless_set(*ch, caseless.turkish).collect() } else { vec![*ch] };
-            forms.sort_unstable();
-            vec![forms]
+/// A first or last code unit as PCRE2's compiler keeps it (its firstcu and reqcu): not yet set,
+/// known to be none, or a unit, with whether it is matched caselessly and whether a repeat of
+/// varying length comes before it (REQ_VARY).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Unit {
+    Unset,
+    None,
+    Set { unit: u16, caseless: bool, vary: bool },
+}
+
+impl Unit {
+    fn known(self) -> bool {
+        matches!(self, Unit::Set { .. })
+    }
+
+    /// The same unit and case flag, the vary flag aside.
+    fn same(self, other: Unit) -> bool {
+        match (self, other) {
+            (Unit::Set { unit: a, caseless: x, .. }, Unit::Set { unit: b, caseless: y, .. }) => a == b && x == y,
+            (a, b) => a == b,
         }
-        Node::Seq(items) => {
-            let mut all: Vec<Vec<char>> = Vec::new();
-            for item in items {
-                for forms in required_chars(item) {
-                    if !all.contains(&forms) {
-                        all.push(forms);
-                    }
-                }
+    }
+
+    fn or_vary(self, vary: bool) -> Unit {
+        match self {
+            Unit::Set { unit, caseless, vary: was } => Unit::Set { unit, caseless, vary: was || vary },
+            other => other,
+        }
+    }
+}
+
+/// One branch's first and last units while it is read, with the values a following repeat of
+/// minimum 0 goes back to (PCRE2's zerofirstcu and zeroreqcu).
+#[derive(Clone, Copy)]
+struct Branch {
+    first: Unit,
+    required: Unit,
+    zero_first: Unit,
+    zero_required: Unit,
+}
+
+/// The code unit PCRE2 requires in the text after the start of a match (pcre2_compile.c: the
+/// reqcu that compile_branch keeps and compile_regex merges), with its other case: the last
+/// literal unit read through the pattern, as PCRE2 reads it. Each literal character sets it (the
+/// first one of a branch sets the first unit instead); a repeat of minimum 0 restores the units
+/// before its item, one of minimum 2 or more makes a single character the last unit; a group gives
+/// its own last unit, or its first one when the branch had a first unit before it; a positive
+/// lookahead gives its last unit when it also has a first one; branches of another last unit leave
+/// none. A caseless character with more than one other case (k, s, under the Turkish rules i) is a
+/// property test, no literal. For an anchored pattern the unit counts only after a repeat of
+/// varying length. Excel 16.0.20625 (r14 s15): `(*LIMIT_MATCH=75)^a+a+bc` against 180 a's and a c
+/// runs past its limit (#VALUE!), the c being in the text though the b is not; sweep280 text/r5
+/// reqcu.txt: `(*LIMIT_MATCH=100)^a+a+c` is FALSE on 1,500 a's and a b.
+fn required_unit(root: &Node, anchored: bool) -> Option<[u16; 2]> {
+    let mut vary = false;
+    let (_, required) = alternatives(std::slice::from_ref(root), &mut vary);
+    match required {
+        Unit::Set { unit, caseless, vary } if !anchored || vary => {
+            let other = if !caseless {
+                unit
+            } else if unit < 0x80 {
+                u16::from((unit as u8).to_ascii_uppercase()) ^ u16::from((unit as u8).to_ascii_lowercase()) ^ unit
+            } else {
+                char::from_u32(u32::from(unit))
+                    .and_then(|ch| super::unicode::caseless_set(ch, false).find(|&other| other != ch))
+                    .and_then(|other| u16::try_from(u32::from(other)).ok())
+                    .unwrap_or(unit)
+            };
+            Some([unit, other])
+        }
+        _ => None,
+    }
+}
+
+/// compile_regex: the branches' first and last units merged.
+fn alternatives(branches: &[Node], vary: &mut bool) -> (Unit, Unit) {
+    let mut merged: Option<(Unit, Unit)> = None;
+    for node in branches {
+        let items: &[Node] = match node {
+            Node::Alt(inner) => {
+                let (first, required) = alternatives(inner, vary);
+                merged = Some(merge(merged, first, required));
+                continue;
             }
-            all
+            Node::Seq(items) => items,
+            other => std::slice::from_ref(other),
+        };
+        let mut branch = Branch { first: Unit::Unset, required: Unit::Unset, zero_first: Unit::Unset, zero_required: Unit::Unset };
+        for item in items {
+            branch_item(&mut branch, item, vary);
         }
-        Node::Alt(items) => {
-            let mut branches = items.iter().map(required_chars);
-            let first = branches.next().unwrap_or_default();
-            branches.fold(first, |common, branch| common.into_iter().filter(|forms| branch.contains(forms)).collect())
+        merged = Some(merge(merged, branch.first, branch.required));
+    }
+    merged.unwrap_or((Unit::Unset, Unit::Unset))
+}
+
+/// A further branch merged in: a first unit that differs leaves none (and becomes the last unit
+/// when there is none), a branch's first unit is its last when the merged first is none, and the
+/// last units must agree.
+fn merge(merged: Option<(Unit, Unit)>, first: Unit, required: Unit) -> (Unit, Unit) {
+    let Some((mut merged_first, mut merged_required)) = merged else {
+        return (first, required);
+    };
+    let mut required = required;
+    if !merged_first.same(first) {
+        if merged_first.known() && !merged_required.known() {
+            merged_required = merged_first;
         }
-        Node::Capture { body, .. } | Node::Atomic(body) | Node::ScriptRun { body, .. } => required_chars(body),
-        Node::Repeat { body, min, .. } if *min > 0 => required_chars(body),
-        _ => Vec::new(),
+        merged_first = Unit::None;
+    }
+    if !merged_first.known() && first.known() && !required.known() {
+        required = first;
+    }
+    if merged_required.same(required) {
+        let both = matches!(required, Unit::Set { vary: true, .. });
+        (merged_first, merged_required.or_vary(both))
+    } else {
+        (merged_first, Unit::None)
+    }
+}
+
+/// compile_branch for one item of a branch.
+fn branch_item(branch: &mut Branch, node: &Node, vary: &mut bool) {
+    let not_first = |branch: &mut Branch| {
+        if branch.first == Unit::Unset {
+            branch.first = Unit::None;
+        }
+        branch.zero_first = branch.first;
+        branch.zero_required = branch.required;
+    };
+    match node {
+        Node::Char { ch, caseless } => literal(branch, *ch, *caseless, *vary),
+        Node::Set(_) | Node::AnyChar | Node::NotNewline | Node::Linebreak { .. } | Node::Grapheme | Node::Backref { .. } | Node::Call(_) => {
+            not_first(branch);
+        }
+        Node::Assert(super::parse::Assertion::StartLine) => {
+            if branch.first == Unit::Unset {
+                branch.first = Unit::None;
+                branch.zero_first = Unit::None;
+            }
+        }
+        Node::Empty | Node::Assert(_) | Node::Keep | Node::Verb { .. } | Node::Scan { .. } => {}
+        Node::Look { behind, negate, body, .. } => {
+            branch.zero_first = branch.first;
+            branch.zero_required = branch.required;
+            let (first, required) = alternatives(std::slice::from_ref(body), vary);
+            if !behind && !negate && first.known() && required.known() {
+                branch.required = required;
+            }
+        }
+        Node::Repeat { body, min, max, .. } => {
+            let unset = branch.first == Unit::Unset;
+            branch_item(branch, body, vary);
+            // A group repeated at least twice that gave the branch its first unit gives it as the
+            // last one too, when it gave none.
+            if *min > 1 && unset && branch.first.known() && !branch.required.known() && !matches!(body.as_ref(), Node::Char { .. }) {
+                branch.required = branch.first;
+            }
+            if *min == 0 {
+                branch.first = branch.zero_first;
+                branch.required = branch.zero_required;
+            }
+            if *min > 1
+                && let Node::Char { ch, caseless } = body.as_ref()
+                && ch.len_utf16() == 1
+                && !multicase(*ch, *caseless)
+            {
+                branch.required = Unit::Set { unit: *ch as u16, caseless: caseless.on, vary: *vary };
+            }
+            *vary |= *max != Some(*min);
+        }
+        Node::Seq(_) | Node::Alt(_) | Node::Capture { .. } | Node::Atomic(_) | Node::ScriptRun { .. } | Node::Cond { .. } => {
+            branch.zero_first = branch.first;
+            branch.zero_required = branch.required;
+            let before = *vary;
+            let (first, mut required) = match node {
+                Node::Capture { body, .. } | Node::Atomic(body) | Node::ScriptRun { body, .. } => {
+                    alternatives(std::slice::from_ref(body), vary)
+                }
+                Node::Cond { cond: super::parse::Cond::Define, .. } => (Unit::None, Unit::None),
+                Node::Cond { yes, no, .. } => alternatives(&[(**yes).clone(), (**no).clone()], vary),
+                other => alternatives(std::slice::from_ref(other), vary),
+            };
+            if branch.first == Unit::Unset && first != Unit::Unset {
+                branch.first = if first.known() { first } else { Unit::None };
+                branch.zero_first = Unit::None;
+            } else if first.known() && !required.known() {
+                required = first.or_vary(before);
+            }
+            if required.known() {
+                branch.required = required;
+            }
+        }
+    }
+}
+
+/// A caseless character PCRE2 matches as a property, not a literal: one of more than two cases
+/// (none under (?r) for a set holding an ASCII letter), or one under the Turkish rules.
+fn multicase(ch: char, caseless: Caseless) -> bool {
+    if !caseless.on {
+        return false;
+    }
+    if caseless.turkish && matches!(ch, 'i' | 'I' | '\u{130}' | '\u{131}') {
+        return true;
+    }
+    let set: Vec<char> = super::unicode::caseless_set(ch, false).collect();
+    set.len() > 2 && !(caseless.restrict && set.iter().any(char::is_ascii))
+}
+
+/// A literal character: the branch's first unit when it has none yet, else its last unit; a
+/// character of two units sets them only when matched with its case.
+fn literal(branch: &mut Branch, ch: char, caseless: Caseless, vary: bool) {
+    if multicase(ch, caseless) {
+        if branch.first == Unit::Unset {
+            branch.first = Unit::None;
+            branch.zero_first = Unit::None;
+        }
+        return;
+    }
+    let mut units = [0u16; 2];
+    let units = ch.encode_utf16(&mut units);
+    let single = units.len() == 1 || !caseless.on;
+    let last = Unit::Set { unit: units[units.len() - 1], caseless: caseless.on, vary };
+    if branch.first == Unit::Unset {
+        branch.zero_first = Unit::None;
+        branch.zero_required = branch.required;
+        if single {
+            branch.first = Unit::Set { unit: units[0], caseless: caseless.on, vary: false };
+            if units.len() > 1 {
+                branch.required = last;
+            }
+        } else {
+            branch.first = Unit::None;
+            branch.required = Unit::None;
+        }
+    } else {
+        branch.zero_first = branch.first;
+        branch.zero_required = branch.required;
+        if single {
+            branch.required = last;
+        }
     }
 }

@@ -3117,8 +3117,10 @@ mod tests {
                 }
                 b'S' => {
                     if stall {
+                        // Hold the submission unanswered past any function deadline: the sweep
+                        // kills the worker then, which closes the stream and ends this wait.
                         stream
-                            .set_read_timeout(Some(Duration::from_secs(15)))
+                            .set_read_timeout(Some(Duration::from_secs(120)))
                             .unwrap();
                         while read_frame(&mut stream).is_some() {}
                         return;
@@ -3371,12 +3373,17 @@ mod tests {
             out.to_str().unwrap(),
             "--endpoint",
             endpoint.to_str().unwrap(),
+            // The deadline runs from the worker's spawn, and the worker (a new copy of this test
+            // binary) must start and submit ABS before it fires, or interrupted.json records no
+            // pending case. Alone that takes 0.3 to 0.5 s in a debug build (2026-12-20, load
+            // average 12); a deadline of 2 s failed under six parallel workspace test runs
+            // (2026-12-19), which slowed the reader fuzz more than eightfold. The test checks what
+            // a deadline records, not speed, so its deadline is twenty times the unloaded start.
             "--function-timeout-seconds",
-            "2",
+            "10",
         ]
         .map(str::to_owned);
         assert_eq!(super::super::run(&command), std::process::ExitCode::SUCCESS);
-        broker.join().unwrap();
 
         let run = out.join("00000001");
         let read_json = |path: &Path| -> Value {
@@ -3395,6 +3402,9 @@ mod tests {
                     .is_some_and(|args| !args.is_empty())
             );
         }
+        // Joined after the checks: a worker that never connected leaves the broker in accept,
+        // and the test then fails on the missing case instead of waiting forever.
+        broker.join().unwrap();
         std::fs::remove_dir_all(tmp).unwrap();
     }
 

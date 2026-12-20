@@ -281,6 +281,7 @@ pub(super) fn render_with_datetime_tokens(
     section: &str,
     name_locale: Option<LocaleId>,
     name_lcid: Option<u32>,
+    sublanguage: Option<u16>,
     untagged_locale: bool,
     calendar: Option<Calendar>,
     numbering: Option<NumberingStyle>,
@@ -294,6 +295,8 @@ pub(super) fn render_with_datetime_tokens(
 
     let packed_japanese = matches!(calendar, Some(Calendar::JapaneseEra(_)));
     let packed_taiwan = matches!(calendar, Some(Calendar::Taiwan(_)));
+    let packed_korean = matches!(calendar, Some(Calendar::KoreanDangi(_)));
+    let packed_thai = matches!(calendar, Some(Calendar::ThaiBuddhist(_)));
     let packed_saka = matches!(calendar, Some(Calendar::Saka(_)));
     let packed_hijri = matches!(calendar, Some(Calendar::PackedHijri { .. }));
     let packed_hijri_b2 = matches!(calendar, Some(Calendar::PackedHijri { preceded_by_b2: true, .. }));
@@ -466,7 +469,9 @@ pub(super) fn render_with_datetime_tokens(
 
     // The Hijri name tables are keyed by LCID; a name-only locale has none.
     let hijri_lcid = name_lcid.and_then(|key| u16::try_from(key).ok());
-    let japanese_names = matches!(name_lcid, Some(0x0011 | 0x0411));
+    let japanese_names = super::names::same_names(name_lcid, 0x0411);
+    let korean_names = super::names::same_names(name_lcid, 0x0412);
+    let japanese_era_tag = super::names::writes_japanese_era(name_lcid);
     let calendar_lcid = packed_designator_lcid(name_lcid);
     let gregorian_lcid = if name_lcid == Some(0x0400) {
         Some(0x0409)
@@ -477,7 +482,8 @@ pub(super) fn render_with_datetime_tokens(
         && super::names::tagged_designator(Some(lcid), true).is_some());
     let gregorian_b2_arabic = gregorian_b2 && localized_gregorian && gregorian_lcid.is_none();
     let calendar_locale_has_names = name_lcid == Some(0x0400)
-        || super::names::tagged_designator(calendar_lcid, true).is_some();
+        || (super::names::tagged_designator(calendar_lcid, true).is_some()
+            && !name_lcid.is_some_and(|lcid| UNNAMED_IN_TAIWAN_AND_SAKA.contains(&lcid)));
     let taiwan_names = packed_taiwan && calendar_locale_has_names;
     let saka_names = packed_saka && calendar_locale_has_names;
     let saka_devanagari = packed_saka && name_lcid.is_some_and(saka_uses_devanagari);
@@ -485,6 +491,13 @@ pub(super) fn render_with_datetime_tokens(
         Some(if japanese_names { 0x0411 } else { 0x0409 })
     } else if packed_taiwan {
         Some(if taiwan_names { 0x0404 } else { 0x0409 })
+    } else if packed_korean {
+        // The Korean calendar writes Korean names under a tag with Korean names, English under every other
+        // (0x0012, 0x0412 and 0xF812 of the 579 tags Excel lists: r16 c5); the Thai calendar Thai names
+        // under every tag (r16 c7).
+        Some(if korean_names { 0x0412 } else { 0x0409 })
+    } else if packed_thai {
+        Some(0x041e)
     } else if let Some(names) = packed_gregorian {
         match names {
             // The default locale and unknown tags read the host's Gregorian names.
@@ -564,7 +577,7 @@ pub(super) fn render_with_datetime_tokens(
                             append_decimal_digits(&mut rendered, &year, decimal_digits);
                             continue;
                         }
-                        if era_field_seen && japanese_names && solar_tag.is_some() {
+                        if era_field_seen && japanese_era_tag && solar_tag.is_some() {
                             append_decimal_digits(&mut rendered, &(year + base_year_offset).to_string(), decimal_digits);
                             continue;
                         }
@@ -593,13 +606,8 @@ pub(super) fn render_with_datetime_tokens(
                             && width >= 3
                         {
                             let field = if width == 3 { Field::MonthsShort } else { Field::MonthsLong };
-                            let name = super::names::packed_calendar_month(profile, id, name_lcid, field, year, month).ok_or(Value)?;
-                            // The Hebrew months have no one-letter form: mmmmm writes the whole name.
-                            if width == 5 && id != 8 {
-                                rendered.extend(name.chars().take(1));
-                            } else {
-                                rendered.push_str(&name);
-                            }
+                            let letter = width == 5;
+                            rendered.push_str(&super::names::packed_calendar_month(profile, id, name_lcid, field, letter, year, month)?);
                             continue;
                         }
                         if (packed_japanese && preceded_by_b2 && width >= 3)
@@ -666,10 +674,26 @@ pub(super) fn render_with_datetime_tokens(
                             && (gregorian_b2_arabic || b2_name_selection == B2NameSelection::Month)
                         {
                             Some(0x0401)
-                        } else if localized_gregorian && name_lcid == Some(0x0004) && width == 3 {
-                            Some(0x0804)
                         } else {
                             month_name_lcid
+                        };
+                        // A long name Excel reads from Windows changes with the tag's sublanguage, under the
+                        // localized Gregorian calendar in its own names and without a calendar in some
+                        // languages; the Middle East French names change with it under every number.
+                        let long_name = || {
+                            let plain = matches!(calendar, None | Some(Calendar::Gregorian));
+                            let windows = (localized_gregorian && month_name_lcid == date_name_lcid) || plain;
+                            let from_windows = windows
+                                .then(|| super::names::windows_long_month(sublanguage, month_name_lcid, month, plain))
+                                .flatten();
+                            from_windows.unwrap_or_else(|| {
+                                let name = month_name(&names_profile, month, false, name_locale.is_some(), month_name_lcid);
+                                if packed_gregorian == Some(GregorianNames::French) {
+                                    super::names::french_long_month(&name, sublanguage)
+                                } else {
+                                    Ok(name)
+                                }
+                            })
                         };
                         match width {
                             1 => month.to_string(),
@@ -677,12 +701,8 @@ pub(super) fn render_with_datetime_tokens(
                             3 => month_name(&names_profile, month, true, name_locale.is_some(), month_name_lcid),
                             // mmmmm is the month name's first letter (measured, Excel 16.0 build
                             // 20527, dc-0f1k formats oracle).
-                            5 => month_name(&names_profile, month, false, name_locale.is_some(), month_name_lcid)
-                                .chars()
-                                .next()
-                                .map(String::from)
-                                .unwrap_or_default(),
-                            _ => month_name(&names_profile, month, false, name_locale.is_some(), month_name_lcid),
+                            5 => long_name()?.chars().next().map(String::from).unwrap_or_default(),
+                            _ => long_name()?,
                         }
                     }
                     DateTimeTokenKind::Minute => {
@@ -906,7 +926,7 @@ pub(super) fn render_with_datetime_tokens(
                         // an untagged e is Gregorian; g contributes no era name.
                         if !packed_japanese
                             && (hijri || own.is_some() || solar_tag.is_some()
-                                || (name_locale != Some(LocaleId::JaJp) && super::measured_calendar_locale(profile)))
+                                || (!japanese_era_tag && super::measured_calendar_locale(profile)))
                         {
                             match kind {
                                 DateTimeTokenKind::EraYear => {
@@ -927,7 +947,7 @@ pub(super) fn render_with_datetime_tokens(
                         if packed_japanese && kind == DateTimeTokenKind::UpperExponent {
                             return Err(Value);
                         }
-                        if !packed_japanese && name_locale != Some(LocaleId::JaJp) {
+                        if !packed_japanese && !japanese_era_tag {
                             return Err(NotModelled);
                         }
                         let (year, latin, short, long) = era(date);
@@ -1017,20 +1037,32 @@ fn saka_date((mut year, month, day): (i64, i64, i64)) -> (i64, i64, i64) {
     (year - 78, month, day)
 }
 
+/// The LCIDs whose Saka calendar ([$-10xxxx]) writes the Devanagari names; the others Excel names
+/// write the Latin ones (Excel 16.0.20625, r14 saka1: every one of the 579 tags Excel lists, as
+/// [$-10xxxx]mmmm; no language rule covers them: Nepali in India is Devanagari, in Nepal Latin, and
+/// five of the ten French sublocales are Devanagari).
+const SAKA_DEVANAGARI: [u32; 32] = [
+    0x0039, 0x0061, 0x0062, 0x0401, 0x0439, 0x0462, 0x0801, 0x0861, 0x09FF, 0x0C01, 0x1001, 0x1401,
+    0x1801, 0x180C, 0x1C01, 0x1C0C, 0x2001, 0x200C, 0x2401, 0x2801, 0x280C, 0x2C01, 0x3001, 0x3401,
+    0x340C, 0x3801, 0x3C01, 0x4001, 0xF801, 0xF839, 0xF861, 0xF862,
+];
+
 fn saka_uses_devanagari(lcid: u32) -> bool {
-    ((0x0401..=0x4001).contains(&lcid) && (lcid & 0x03ff) == 1)
-        || matches!(lcid, 0x0439 | 0x0462 | 0x0861 | 0x180c | 0x1c0c | 0x200c | 0x280c | 0x340c)
+    SAKA_DEVANAGARI.binary_search(&lcid).is_ok()
 }
 
+/// LCIDs Excel names under a plain tag whose Taiwan and Saka calendars write the host's names, as
+/// for an LCID it does not name (Excel 16.0.20625, r14 tw1 and saka1: all 579 tags Excel lists;
+/// under the localized Gregorian calendar, r14 gr1, these two write Norwegian and only 0x0CEB the
+/// host's, [`packed_designator_lcid`]).
+const UNNAMED_IN_TAIWAN_AND_SAKA: [u32; 2] = [0x0014, 0xF814];
+
+/// The LCID whose names and designators a packed calendar writes: its own row of the names table,
+/// but 0x0CEB, named under a plain tag, writes the host's under every packed calendar (r14 gr1, tw1
+/// and saka1: May pm, May and February for [$-10CEB], [$-40CEB] and [$-100CEB]). A neutral LCID writes
+/// its own lists too: [$-10004] is 5月|五月|週日|星期日 as [$-0004] is, not 0x0404's 五月 (r14 zh1).
 fn packed_designator_lcid(lcid: Option<u32>) -> Option<u32> {
-    match lcid {
-        Some(0x0004 | 0x7c04) => Some(0x0404),
-        Some(0x0009 | 0x007f) => Some(0x0409),
-        Some(0x0011) => Some(0x0411),
-        Some(0x0012) => Some(0x0412),
-        Some(0x0ceb) => None,
-        _ => lcid,
-    }
+    lcid.filter(|&lcid| lcid != 0x0CEB)
 }
 
 fn taiwan_era_year(year: i64) -> String {

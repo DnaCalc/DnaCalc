@@ -750,8 +750,9 @@ impl<'a> Parser<'a> {
             }
             '1'..='9' => {
                 // Python's rule (PCRE2_EXTRA_PYTHON_OCTAL): three octal digits are a character up
-                // to \377, and otherwise one or two digits are a backreference (Excel: "\101" is A,
-                // "\777", "\12" and "\109" are #VALUE!, "\012" is LF).
+                // to \377, and otherwise all the decimal digits are a backreference (Excel: "\101"
+                // is A, "\777", "\12" and "\109" are #VALUE!, "\012" is LF; r14 s15: after ten
+                // groups "\109" is #VALUE!, after 109 it is group 109).
                 let start = self.i - 1;
                 if let Some(value) = octal_triple(&self.p[start..]) {
                     if value > 0o377 {
@@ -771,8 +772,8 @@ impl<'a> Parser<'a> {
                     return Ok(Escape::Char(char::from_u32(digits.iter().fold(0, |v, d| v * 8 + d)).expect("a code point")));
                 }
                 let mut number = ch.to_digit(10).expect("a digit") as usize;
-                if let Some(d) = self.peek().and_then(|d| d.to_digit(10)) {
-                    number = number * 10 + d as usize;
+                while let Some(d) = self.peek().and_then(|d| d.to_digit(10)) {
+                    number = number.saturating_mul(10).saturating_add(d as usize);
                     self.i += 1;
                 }
                 let target = Target::Number(number);

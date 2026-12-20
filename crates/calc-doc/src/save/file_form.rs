@@ -42,6 +42,14 @@ fn function(name: &str) -> Option<&'static FunctionFileForm> {
     calc_catalogue::file_form(&name.to_ascii_uppercase())
 }
 
+/// Whether `name` is a catalogue function Excel on Windows does not hold (JIS): typed bare it is a
+/// name Excel does not know, not a function's value (Excel 16.0.20625, sweep280 text/r15 s26.txt:
+/// `=TYPE(JIS)` is 16, `=LET(JIS,LAMBDA(x,x+1),JIS(5))` 6).
+fn absent_on_windows(name: &str) -> bool {
+    calc_catalogue::named(&name.to_ascii_uppercase())
+        .is_some_and(|entry| entry.availability() == calc_catalogue::Availability::AbsentOnWindows)
+}
+
 /// A formula in file form.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileForm {
@@ -308,6 +316,7 @@ impl Walk<'_, '_> {
                     && !token.text().eq_ignore_ascii_case("TRUE")
                     && !token.text().eq_ignore_ascii_case("FALSE")
                     && function(token.text()).is_some()
+                    && !absent_on_windows(token.text())
                     && (self.name_formula)(None, token.text()).is_none()
                 {
                     self.insert(token.span().start, calc_catalogue::FUNCTION_VALUE_PREFIX);

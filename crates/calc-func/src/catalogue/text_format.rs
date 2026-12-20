@@ -4,7 +4,7 @@
 //! text_delim_family.rs, text_compat_locale_family.rs (ASC and DBCS; JIS is held as absent from Excel on
 //! Windows), web_text_xml_family.rs and hyperlink_fn.rs. A call whose result is not modelled is refused as not modelled.
 
-use super::kit::{fail, flag, grid, num_as_stored, num_with_subnormal, scalar_error, text_arg};
+use super::kit::{fail, flag, grid, num_as_stored, num_with_subnormal, text_arg};
 use crate::call::EvalServices;
 use crate::coerce::{self, Numeric, Stop};
 use crate::format::{self, Failure};
@@ -150,16 +150,21 @@ fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
             }));
         }
     }
-    if let (CoreRef::Text(_), CoreRef::Number(code)) = (a[0].core_ref(), a[1].core_ref()) {
+    if let (CoreRef::Text(shown), CoreRef::Number(code)) = (a[0].core_ref(), a[1].core_ref()) {
         // Numeric format arguments contain no text section. When the shared
         // coercion already decides that this text cannot be a number, Excel
-        // returns the original text without needing a format profile.
+        // returns the original text without needing a format profile, under the
+        // same 255-unit limit as every other result (r14 s02text: `=TEXT(REPT("a",255),0)`
+        // is the text, 256 units with code 0 or 1.5 #VALUE!).
         if code.is_finite()
             && matches!(
                 coerce::number(&a[0]),
                 Err(Stop::Error(WorksheetErrorCode::Value))
             )
         {
+            if shown.len_utf16_code_units() > format::TEXT_OUTPUT_LIMIT {
+                return fail(WorksheetErrorCode::Value);
+            }
             return Ok(a[0].clone());
         }
     }
@@ -413,10 +418,15 @@ fn delimiter_texts(
     let held = super::kit::held_cells(site, a, index, sv)?;
     let mut out = Vec::with_capacity(held.cells.len() + 1);
     for (_, value) in &held.cells {
-        if matches!(value.core_ref(), CoreRef::Array(_) | CoreRef::Reference(_)) {
-            return Err(site.not_modelled(Some(index)));
-        }
-        match site.argument(index, coerce::text(value)) {
+        // A cell that holds an array (a GROUPBY result's) is #VALUE!, which waits as a cell's error
+        // does (r14 lam2: TEXTSPLIT("a,b",GROUPBY(k,v,LAMBDA(x,{",",";"}),0,0)) is #VALUE!, with 1/0
+        // as the row delimiter #DIV/0!; TEXTBEFORE and TEXTAFTER alike).
+        let text = if matches!(value.core_ref(), CoreRef::Array(_) | CoreRef::Reference(_)) {
+            Err(Exit::Error(WorksheetErrorCode::Value))
+        } else {
+            site.argument(index, coerce::text(value))
+        };
+        match text {
             Ok(units) => out.push(ExcelText::from_utf16_code_units(units.into_owned())),
             Err(Exit::Error(code)) if !at_once => return Ok((out, Some(Exit::Error(code)))),
             Err(other) => return Err(other),
@@ -754,7 +764,9 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let text = ExcelText::from_utf16_code_units(value_text::until_nul(text.utf16_code_units()).to_vec());
     // A separator is its text's first UTF-16 unit. A slot that is present but left empty
     // (NUMBERVALUE(x,,",")) is empty text, #VALUE! as "" is (Excel 16.0.20625.20206, lane fxo4
-    // 2026-12-12: =NUMBERVALUE("12.34",,) and =NUMBERVALUE("1,234.5",,",") are #VALUE!).
+    // 2026-12-12: =NUMBERVALUE("12.34",,) and =NUMBERVALUE("1,234.5",,",") are #VALUE!). A
+    // separator's text is limited as the number's is, when it is read (r14 nv1: 255 units are read,
+    // 256 #VALUE!, a decimal's before the group's error: NUMBERVALUE("12.34",REPT(".",256),1/0)).
     let separator = |index: usize| -> Step<Option<u16>> {
         if index >= a.len() {
             return Ok(None);
@@ -762,7 +774,11 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         let first = if a[index].is_missing() {
             None
         } else {
-            text_arg(site, a, index)?.utf16_code_units().first().copied()
+            let separator = text_arg(site, a, index)?;
+            if separator.len_utf16_code_units() > MAX_READER_TEXT {
+                return fail(WorksheetErrorCode::Value);
+            }
+            separator.utf16_code_units().first().copied()
         };
         match first {
             Some(c) => Ok(Some(c)),
@@ -1072,19 +1088,19 @@ fn regexreplace(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
 /// Both read at most 255 UTF-16 code units, a longer text #VALUE!, from a cell too (Excel
 /// 16.0.20625, 2026-12-19, sweep280 text/r10 chars1.txt: of 255 a's, of U+0000 and 254 a's and of
 /// 127 emoji and "a" the text, of 256 a's typed or in a cell, of 128 emoji and of 255 a's and
-/// U+0000 #VALUE!); a lone surrogate is kept.
+/// U+0000 #VALUE!); a lone surrogate is kept. The limit is measured under en-ZA only, so a
+/// double-byte language refuses a long text as it refuses a short one.
 fn width_conversion(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
-    // A formed error is independent of the language needed for width conversion.
-    scalar_error(&a[0])?;
-    // A blank cell and a left-out argument read as empty text.
+    // An argument's error comes first, whatever the language; a blank cell and a left-out argument
+    // read as empty text.
     let text = text_arg(site, a, 0)?;
-    if text.len_utf16_code_units() > 255 {
-        return fail(WorksheetErrorCode::Value);
-    }
     // No editing language can change the width of a string with no characters.
     // Retained Excel captures independently confirm ASC("") and DBCS("").
     if !text.utf16_code_units().is_empty() && double_byte_language(site) {
         return Err(site.not_modelled(None));
+    }
+    if text.len_utf16_code_units() > 255 {
+        return fail(WorksheetErrorCode::Value);
     }
     Ok(CalcValue::text(text))
 }

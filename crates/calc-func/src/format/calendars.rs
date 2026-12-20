@@ -94,10 +94,12 @@ pub(super) fn hebrew_source_year(year: i64) -> i64 {
     year - HEBREW_TABLE_YEARS * hebrew_table_laps(year - HEBREW_YEAR_OF_JANUARY)
 }
 
-/// Excel writes no month name in a Hebrew year from 8263 on, and none in Hebrew in a year that is
-/// a whole thousand; the numbers and the weekday names stand (sweep280 text/r12 hq5..hq7: 15
-/// January of every year from 2230 to 9999 under [$-8040D], [$-80409] and [$-80401], and hq6:
-/// the whole of 6000, from 24 September 2239, and of 8263, from 30 September 4502).
+/// Excel writes no month name of its Hebrew lists in a Hebrew year from 8263 on, and none in Hebrew
+/// in a year that is a whole thousand; the numbers and the weekday names stand (sweep280 text/r12
+/// hq5..hq7: 15 January of every year from 2230 to 9999 under [$-8040D], [$-80409] and [$-80401],
+/// and hq6: the whole of 6000, from 24 September 2239, and of 8263, from 30 September 4502). The
+/// host's names, which an LCID Excel does not know writes, stand in those years too (text/r13
+/// hv1: January in 8263 and April in 13760 under [$-80000], [$-81234], [$-80CEB], [$-87FFF]).
 pub(super) fn hebrew_month_named(year: i64, hebrew_language: bool) -> bool {
     year < 8_263 && !(hebrew_language && year % 1_000 == 0)
 }

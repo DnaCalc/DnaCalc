@@ -287,9 +287,11 @@ impl Reader<'_> {
                     self.i += more.len();
                     char::from_u32(more.iter().fold(0, |v, d| v * 8 + d)).expect("a code point")
                 } else {
+                    // All the decimal digits name the group, as `$` and the pattern's backreference
+                    // read them (r14 s15: "\109" after ten groups is #VALUE!, after 109 group 109).
                     let mut number = ch.to_digit(10).expect("a digit") as usize;
-                    if let Some(d) = self.peek().and_then(|d| d.to_digit(10)) {
-                        number = number * 10 + d as usize;
+                    while let Some(d) = self.peek().and_then(|d| d.to_digit(10)) {
+                        number = number.saturating_mul(10).saturating_add(d as usize);
                         self.i += 1;
                     }
                     out.push(Piece::Group(Group::Number(number)));

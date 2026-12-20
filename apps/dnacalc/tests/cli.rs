@@ -406,7 +406,12 @@ End Sub
                 .any(|line| line.starts_with("Open http://127.0.0.1:"));
             let _ = ready.send(started);
         });
-        let ready = wait.recv_timeout(Duration::from_secs(10));
+        // The wait runs from the spawn: a debug build of dnacalc starts, loads the add-in, compiles
+        // its VBA and runs Auto_Open before it prints the address. That took 2 to 5 s per start under
+        // strace at load average 28 (2026-12-20; the whole test 6 s without it); a 10 s wait failed
+        // under six parallel workspace test runs (2026-12-20). The test checks the settings store,
+        // not speed. A process that stops early closes its output and fails at once.
+        let ready = wait.recv_timeout(Duration::from_secs(120));
         let _ = child.kill();
         child.wait().unwrap();
         reader.join().unwrap();

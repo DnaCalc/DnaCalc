@@ -181,46 +181,41 @@ pub(crate) fn positive(n: f64) -> Result<usize, WorksheetErrorCode> {
     Ok(t as usize)
 }
 
-/// A count of at least 0.
-pub(crate) fn nonnegative(n: f64) -> Result<usize, WorksheetErrorCode> {
-    let t = truncated(n)?;
-    if t < 0.0 {
-        return Err(WorksheetErrorCode::Value);
-    }
-    if t > usize::MAX as f64 {
-        return Ok(usize::MAX);
-    }
-    Ok(t as usize)
-}
-
+/// SUBSTITUTE's text, or #VALUE! once it passes Excel's 32,767 units: it only grows from there, so
+/// the answer is known before the rest is built (a 32,767-unit text with each unit replaced by
+/// 32,767 would otherwise hold a billion units first).
 pub(crate) fn substitute(
     text: &ExcelText,
     old_text: &ExcelText,
     new_text: &ExcelText,
     instance_num: Option<usize>,
-) -> ExcelText {
+) -> Result<ExcelText, WorksheetErrorCode> {
     let hay = text.utf16_code_units();
     let needle = old_text.utf16_code_units();
     let replacement = new_text.utf16_code_units();
-    if needle.is_empty() {
-        return text.clone();
-    }
     let mut out = Vec::with_capacity(hay.len());
     let mut index = 0usize;
     let mut occurrence = 0usize;
     while index < hay.len() {
-        if index + needle.len() <= hay.len() && &hay[index..index + needle.len()] == needle {
+        // An empty old_text is found nowhere.
+        if !needle.is_empty() && hay[index..].starts_with(needle) {
             occurrence += 1;
             if instance_num.is_none() || instance_num == Some(occurrence) {
                 out.extend_from_slice(replacement);
                 index += needle.len();
+                if out.len() > EXCEL_TEXT_MAX_UTF16_CODE_UNITS {
+                    return Err(WorksheetErrorCode::Value);
+                }
                 continue;
             }
         }
         out.push(hay[index]);
         index += 1;
     }
-    ExcelText::from_utf16_code_units(out)
+    if out.len() > EXCEL_TEXT_MAX_UTF16_CODE_UNITS {
+        return Err(WorksheetErrorCode::Value);
+    }
+    Ok(ExcelText::from_utf16_code_units(out))
 }
 
 pub(crate) fn replace(
@@ -255,21 +250,24 @@ pub(crate) fn replace(
     ExcelText::from_utf16_code_units(out)
 }
 
+/// FIND's scan. Version 2 reads both texts as LEN counts them, each without an unmatched final
+/// high surrogate ([`scan_end`]), and steps over a valid pair as one character; an empty needle is
+/// found at any start up to one after the text's length (Excel 16.0.20625, sweep280 text/r10
+/// find1.txt and text/r15 fd1.txt: FIND("a"&H,"ba") is 2, FIND(H&H,"a"&H) and FIND("b"&H&H,"ab"&H)
+/// are #VALUE!, FIND(H,"ab"&H,4) is #VALUE!). FINDB reads code units.
 pub(crate) fn find(
     find_text: &ExcelText,
     within_text: &ExcelText,
     start_num: usize,
     pairs: bool,
 ) -> Result<f64, WorksheetErrorCode> {
-    let needle = find_text.utf16_code_units();
-    let hay = within_text.utf16_code_units();
-    // Fn6 distinguishes a lone high surrogate from a lone low surrogate: in
-    // Version2 FIND the high has the same admitted starts as an empty needle, up to one after
-    // the length LEN counts (Excel 16.0.20625, 2026-12-19, sweep280 text/r10 find1.txt:
-    // FIND("","a"&H,3), FIND("",H&H,3) and FIND(H,H,2) are #VALUE!, FIND("",H&"a",3) is 3).
-    if needle.is_empty() || (pairs && len_character_count(find_text) == 0) {
+    fn read(units: &[u16], pairs: bool) -> &[u16] {
+        if pairs { &units[..scan_end(units)] } else { units }
+    }
+    let (needle, hay) = (read(find_text.utf16_code_units(), pairs), read(within_text.utf16_code_units(), pairs));
+    if needle.is_empty() {
         let length = if pairs {
-            len_character_count(within_text)
+            std::char::decode_utf16(hay.iter().copied()).count()
         } else {
             hay.len()
         };
@@ -278,11 +276,7 @@ pub(crate) fn find(
         }
         return Err(WorksheetErrorCode::Value);
     }
-    let mut index = if pairs {
-        character_boundary(within_text, start_num - 1)
-    } else {
-        start_num - 1
-    };
+    let mut index = if pairs { boundary(hay, start_num - 1) } else { start_num - 1 };
     let mut position = start_num;
     while index < hay.len() && needle.len() <= hay.len() - index {
         if &hay[index..index + needle.len()] == needle {
@@ -732,6 +726,26 @@ mod tests {
         assert_eq!(take_right(&emoji, 1), t("A"));
         // MID counts code units (dc-fl2).
         assert_eq!(take_mid(&emoji, 2, 5, false), text(vec![0xDE00, 0x41]));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn find_reads_both_texts_without_a_final_lone_high_surrogate() {
+        // Excel 16.0.20625 (sweep280 text/r15 fd1.txt), H a lone high surrogate.
+        let h = |s: &str| text(s.encode_utf16().chain([0xD83D]).collect());
+        assert_eq!(find(&h("a"), &t("ba"), 1, true), Ok(2.0));
+        assert_eq!(find(&h("b"), &t("ab"), 1, true), Ok(2.0));
+        assert_eq!(find(&text(vec![0xD83D, 0xD83D]), &h("a"), 1, true), Err(WorksheetErrorCode::Value));
+        assert_eq!(find(&h("a"), &t("ab"), 1, false), Err(WorksheetErrorCode::Value));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn substitute_stops_once_past_excels_length() {
+        let (a, b) = (text(vec![0x61; 32767]), text(vec![0x62; 32767]));
+        assert_eq!(substitute(&a, &t("a"), &b, None), Err(WorksheetErrorCode::Value));
+        assert_eq!(substitute(&a, &t("a"), &t("b"), None), Ok(text(vec![0x62; 32767])));
+        assert_eq!(substitute(&t("ab"), &t(""), &t("x"), None), Ok(t("ab")));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -3,9 +3,13 @@
 //! readings (env 145016f4397d, 2026-11-16), which tests/fixtures/fn5_tagged_names/excel-lcids.tsv keeps; do not edit by hand.
 //! An LCID that is not listed writes the host's names and designators (Excel's answer for the LCIDs it does not
 //! know).
-//! Merged since (`merge`, the fixture names each file): Excel's answers to the same probe in 18 files
+//! Merged since (`merge`, the fixture names each file): Excel's answers to the same probe in 19 files
 //! of sweep280 text/r9: the languages alone (`[$-xx]`, `[$-F8xx]`), sublanguages 0x11 to 0x16, 0x1E and
-//! 0x1F, the pseudo-locales and the BCP 47 names without a country.
+//! 0x1F, the pseudo-locales and the BCP 47 names without a country; and of text/r13 (2026-12-19, pm1): the
+//! sublanguages 0x17 to 0x1D Excel names, and the default-locale numbers: 0x0800 writes the system locale's
+//! names (en-US where asked), 0x0400 and 0x0C00 the user's (the host's, en-ZA), 0x1000 and 0x1400
+//! the host's. Every LCID to 0x7FFF whose language is 0 to 0xFF has been asked: those the fixture does not
+//! list, by text/r13 pl1 and va2 (one TEXT of mmm mmmm ddd dddd AM/PM each), write the host's names.
 
 /// The distinct lists of names.
 #[rustfmt::skip]
@@ -662,7 +666,7 @@ pub(super) const LISTS: [&[&str]; 647] = [
 /// Each LCID Excel names otherwise than its fallback: its long and short months, then its long and short
 /// weekdays (Sunday first), as indexes into [`LISTS`], and its AM and PM designators; in LCID order.
 #[rustfmt::skip]
-pub(super) const BY_LCID: [(u16, [u16; 4], [&str; 2]); 559] = [
+pub(super) const BY_LCID: [(u16, [u16; 4], [&str; 2]); 567] = [
     (0x0003, [0, 1, 2, 3], ["a. m.", "p. m."]),
     (0x0004, [4, 5, 6, 7], ["上午", "下午"]),
     (0x0005, [8, 9, 10, 11], ["dop.", "odp."]),
@@ -935,6 +939,7 @@ pub(super) const BY_LCID: [(u16, [u16; 4], [&str; 2]); 559] = [
     (0x0492, [488, 488, 489, 489], ["پ.ن", "د.ن"]),
     (0x0501, [519, 520, 521, 522], ["АΜ", "P̰̃M]"]),
     (0x05FE, [5, 56, 57, 58], ["午前", "午後"]),
+    (0x0800, [24, 25, 26, 27], ["AM", "PM"]),
     (0x0801, [509, 509, 491, 491], ["ص", "م"]),
     (0x0803, [0, 1, 2, 3], ["a. m.", "p. m."]),
     (0x0804, [4, 5, 6, 523], ["上午", "下午"]),
@@ -1055,7 +1060,14 @@ pub(super) const BY_LCID: [(u16, [u16; 4], [&str; 2]); 559] = [
     (0x500A, [28, 593, 30, 594], ["a. m.", "p. m."]),
     (0x540A, [28, 624, 30, 594], ["AM", "PM"]),
     (0x580A, [28, 593, 30, 594], ["a. m.", "p. m."]),
+    (0x5C0A, [28, 593, 30, 594], ["a. m.", "p. m."]),
+    (0x641A, [568, 604, 605, 608], ["AM", "PM"]),
+    (0x681A, [595, 13, 91, 92], ["AM", "PM"]),
     (0x6C1A, [568, 569, 570, 571], ["AM", "PM"]),
+    (0x701A, [532, 612, 534, 613], ["AM", "PM"]),
+    (0x703B, [614, 615, 616, 617], ["AM", "PM"]),
+    (0x742C, [538, 539, 540, 541], ["AM", "PM"]),
+    (0x743B, [609, 609, 610, 611], ["AM", "PM"]),
     (0x7804, [4, 5, 6, 7], ["上午", "下午"]),
     (0x7814, [66, 525, 526, 527], ["f.m.", "e.m."]),
     (0x781A, [595, 13, 91, 92], ["AM", "PM"]),

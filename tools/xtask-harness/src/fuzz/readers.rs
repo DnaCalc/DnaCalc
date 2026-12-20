@@ -2244,7 +2244,13 @@ mod tests {
             seconds: None,
             cases_per_target: Some(40),
             seed: 77711,
-            hang_ms: 5_000,
+            // The watchdog ends the whole process when a case passes hang_ms (a hang cannot be
+            // interrupted otherwise), which in `cargo test` stops every test at once with no failure
+            // named. This test checks determinism, not speed: its slowest case takes 0.65 s alone in
+            // a debug build, but passed 5 s under six parallel workspace test runs (2026-12-19,
+            // vba case 4, auto-range-06.xlsm's vbaProject.bin in portability_report), so the budget
+            // is wide enough for any load.
+            hang_ms: 120_000,
             corpus_dirs: Vec::new(),
             max_corpus_files: 0,
             workspace_root: root,

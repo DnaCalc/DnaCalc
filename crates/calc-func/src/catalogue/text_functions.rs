@@ -232,11 +232,13 @@ fn cells(
     held_cells(site, a, index, sv)
 }
 
-/// One cell's text for CONCAT and TEXTJOIN.
+/// One cell's text for CONCAT and TEXTJOIN. A function value is #VALUE! through coerce::text
+/// (dc-effu3: CONCAT(RATE) is #VALUE!), and so is a cell that holds an array, as a GROUPBY result's
+/// cells can (r14 lam2: CONCAT("a",GROUPBY(k,v,LAMBDA(x,{5,1}),0,0),"b") and TEXTJOIN(",",TRUE,..)
+/// are #VALUE!, as with LAMBDA(x,B1:B2); an argument error comes first, as CONCAT(..,1/0) is #DIV/0!).
 fn cell_text(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<Vec<u16>> {
-    // A function value is #VALUE! through coerce::text (dc-effu3: CONCAT(RATE) is #VALUE!).
     if value.callable_value().is_none() && matches!(value.core_ref(), CoreRef::Array(_) | CoreRef::Reference(_)) {
-        return Err(site.not_modelled(Some(index)));
+        return fail(WorksheetErrorCode::Value);
     }
     Ok(site.argument(index, coerce::text(value))?.into_owned())
 }
@@ -546,7 +548,7 @@ ported_shared_family! {
                 Some(k::positive(k::date_integer_floor(n)).map_err(Exit::Error)?)
             }
         };
-        capped(k::substitute(&text, &old, &new, instance), WorksheetErrorCode::Value)
+        Ok(CalcValue::text(k::substitute(&text, &old, &new, instance).map_err(Exit::Error)?))
     }
     // A group array taken out of its cell (boxed) is #VALUE!, as for N (information::each; also
     // sweep280 text/r10 chars1.txt: T(INDEX(GROUPBY(..,LAMBDA(x,x),0,0),1,2)) for a group of one or

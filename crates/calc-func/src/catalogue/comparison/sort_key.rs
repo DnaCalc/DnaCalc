@@ -480,17 +480,15 @@ fn build() -> Table {
         };
         table.weights.push(weight);
     }
-    // The isolated forms of shadda with a mark, outside the covered ranges, compare as their
-    // marks as the other isolated forms of marks do (Unicode 16.0 decompositions without the
-    // leading space; Excel 16.0.20625, 2026-12-16: "a"&U+FC5E&"bc" = "a"&U+064C&U+0651&"bc").
-    for (code, marks) in [
-        (0xFC5E, [0x064C, 0x0651]),
-        (0xFC5F, [0x064D, 0x0651]),
-        (0xFC60, [0x064E, 0x0651]),
-        (0xFC61, [0x064F, 0x0651]),
-        (0xFC62, [0x0650, 0x0651]),
-        (0xFC63, [0x0651, 0x0670]),
-    ] {
+    // The Arabic isolated and medial forms of marks (Unicode 16.0: compatibility decomposition
+    // <isolated> U+0020 or <medial> U+0640, then marks only) that the generated table leaves
+    // refused compare as their marks, without the space or tatweel, as the generated forms of
+    // that kind do ([`Exception::Expansion`] without the leading space; Excel 16.0.20625,
+    // 2026-12-16 and r14 c2: "a"&U+FC5E&"bc" = "a"&U+064C&U+0651&"bc", "a"&U+FCF2&"b" =
+    // "a"&U+064E&U+0651&"b", "a"&U+FE7D&"b" = "a"&U+0651&"b", for all 15 of them; the eight
+    // isolated forms of one mark, U+FE70 to U+FE7E, are weighed by the table, as the space and
+    // the mark: "a"&U+FE70&"b" = "a"&" "&U+064B&"b").
+    for (code, marks) in ARABIC_MARK_FORMS {
         if table.weights[usize::from(code)] == Weight::Refused {
             table.marks_of.insert(code, marks.to_vec());
         }
@@ -509,6 +507,35 @@ fn build() -> Table {
     });
     table
 }
+
+/// The Arabic presentation forms of marks: each with the marks of its compatibility
+/// decomposition, after the space (<isolated>) or tatweel (<medial>) it starts with (Unicode 16.0
+/// UnicodeData.txt; no other unit decomposes to a space or tatweel and Arabic marks).
+const ARABIC_MARK_FORMS: [(u16, &[u16]); 23] = [
+    (0xFC5E, &[0x064C, 0x0651]),
+    (0xFC5F, &[0x064D, 0x0651]),
+    (0xFC60, &[0x064E, 0x0651]),
+    (0xFC61, &[0x064F, 0x0651]),
+    (0xFC62, &[0x0650, 0x0651]),
+    (0xFC63, &[0x0651, 0x0670]),
+    (0xFCF2, &[0x064E, 0x0651]),
+    (0xFCF3, &[0x064F, 0x0651]),
+    (0xFCF4, &[0x0650, 0x0651]),
+    (0xFE70, &[0x064B]),
+    (0xFE71, &[0x064B]),
+    (0xFE72, &[0x064C]),
+    (0xFE74, &[0x064D]),
+    (0xFE76, &[0x064E]),
+    (0xFE77, &[0x064E]),
+    (0xFE78, &[0x064F]),
+    (0xFE79, &[0x064F]),
+    (0xFE7A, &[0x0650]),
+    (0xFE7B, &[0x0650]),
+    (0xFE7C, &[0x0651]),
+    (0xFE7D, &[0x0651]),
+    (0xFE7E, &[0x0652]),
+    (0xFE7F, &[0x0652]),
+];
 
 /// The UCA's implicit weight base of a Han character (0 for the URO and the unified
 /// compatibility ideographs, 1 for Extension A), each ordered by code point.

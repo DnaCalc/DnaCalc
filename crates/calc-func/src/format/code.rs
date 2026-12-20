@@ -133,7 +133,8 @@ impl Condition {
 /// as 0, and `None` when its decimal point lies past 308 places either way, which rejects the code
 /// (Excel 16.0.20625, 2026-12-17, sweep280 text/r5 switchsub.txt and condrange.txt: `[>9.99e307]`,
 /// `[>1e-309]` and `[>-1e307]` are read, `[=1e308]`, `[>1.7e308]`, `[<1e309]` and `[>1e-400]` make
-/// TEXT #VALUE!, and `[=2.2250738585072E-308]` is `[=0]`).
+/// TEXT #VALUE!, and `[=2.2250738585072E-308]` is `[=0]`), and `None` for an exponent letter
+/// without digits.
 fn leading_number(text: &str, decimal: char) -> Option<f64> {
     let text = text.trim_start_matches(' ');
     let chars: Vec<char> = text.chars().collect();
@@ -166,9 +167,15 @@ fn leading_number(text: &str, decimal: char) -> Option<f64> {
         if matches!(chars.get(next), Some('+' | '-')) {
             next += 1;
         }
+        let first_digit = next;
         while let Some(&c) = chars.get(next).filter(|c| c.is_ascii_digit()) {
             exponent = (exponent * 10 + i64::from(c as u8 - b'0')).min(1_000_000);
             next += 1;
+        }
+        // An exponent letter after the digits needs digits of its own (r14 t2: `[>1e]`, `[>1E]`,
+        // `[>1e+]`, `[>1ex]` and `[=5e]` make TEXT #VALUE!; `[>1x]`, `[>1e5x]` and `[>e5]` are read).
+        if next == first_digit {
+            return None;
         }
         if exponent_negative {
             exponent = -exponent;
@@ -193,6 +200,9 @@ pub(crate) struct Section {
     pub(crate) general: bool,
     pub(crate) name_locale: Option<LocaleId>,
     pub(crate) name_lcid: Option<u32>,
+    /// The sublanguage (bits 10 to 15) of a locale tag written as a number, which can change a long
+    /// month name ([`super::names::windows_long_month`]).
+    pub(crate) sublanguage: Option<u16>,
     pub(crate) locale_declared: bool,
     pub(crate) packed_calendar: Option<u8>,
     pub(crate) locale_position: Option<usize>,
@@ -272,22 +282,31 @@ impl Code {
         let first = self.sections[0].condition;
         let second = self.sections.get(1).and_then(|section| section.condition).filter(|_| count > 1);
         let at = |section, magnitude| Ok(Choice { section: Some(section), magnitude });
+        // A positive number whose high 16 bits are zero (below 2^-1026) is zero here, as it is
+        // to a condition ([`Condition::holds`]; r14 s02text: `=TEXT(2^-1027,"0;[=0]""zero"";0")`
+        // is "zero", 2^-1026 "0").
+        let positive = value > 0.0 && !crate::catalogue::excel_hi16_zero(value);
         if first.is_none() && second.is_none() {
             return match count {
                 1 => at(0, false),
                 2 if value < 0.0 => at(1, true),
                 2 => at(0, false),
-                _ if value > 0.0 && !crate::catalogue::excel_hi16_zero(value) => at(0, false),
+                _ if positive => at(0, false),
                 _ if value < 0.0 => at(1, true),
                 _ => at(2, false),
             };
         }
         match first {
             Some(condition) if condition.holds(value) => return at(0, condition.negative_only()),
-            None if value > 0.0 => return at(0, false),
+            None if positive => return at(0, false),
             _ => {}
         }
         if count == 1 {
+            // A text section after the lone conditioned section writes no number (r14 t3:
+            // TEXT(3,"[>5]0;@") and TEXT(7,"[<5]0;""x""@") are #VALUE!, TEXT(3,"[>5]0") is 3).
+            if self.sections.len() > 1 {
+                return Err(Failure::Value);
+            }
             let magnitude = first.is_some_and(Condition::leaves_negatives);
             return Ok(Choice { section: None, magnitude });
         }
@@ -372,6 +391,7 @@ pub(crate) fn compile(code: &str, decimal: char, group: Option<char>) -> Result<
     for section in rest {
         section.name_locale = first.name_locale;
         section.name_lcid = first.name_lcid;
+        section.sublanguage = first.sublanguage;
         section.locale_declared = first.locale_declared;
         section.packed_calendar = first.packed_calendar;
         section.numbering = first.numbering;
@@ -444,6 +464,7 @@ fn brackets(section: &str, decimal: char) -> Result<Section, Failure> {
         general: false,
         name_locale: None,
         name_lcid: None,
+        sublanguage: None,
         locale_declared: false,
         packed_calendar: None,
         locale_position: None,
@@ -606,19 +627,21 @@ fn locale_tag(out: &mut Section, body: &str) -> Result<(), Failure> {
         out.locale_declared = true;
         out.locale_position = Some(out.body.chars().count());
         out.numbering = value.and_then(NumberingStyle::from_locale);
-        let packed = value.filter(|value| matches!((value >> 16) & 0xff, 1..=23));
-        let default_calendar = value.filter(|value| value >> 24 != 0 && (value >> 16) & 0xff == 0);
-        out.packed_calendar = packed.map(|value| (value >> 16) as u8);
+        // The third byte's low seven bits name the calendar; bit 7 is not read, and a byte that names no
+        // calendar (0, 24 and above) leaves the low word's names ("[$-86F807]" is the Hijri calendar
+        // as "[$-6F807]" is, "[$-91F807]" calendar 17, "[$-98F807]mmmm" and "[$-80F807]mmmm" Mai as
+        // "[$-F807]" writes; Excel 16.0.20625, 2026-12-20, sweep280 text/r16 hb1, hb2).
+        out.packed_calendar = value.map(|value| ((value >> 16) & 0x7f) as u8).filter(|calendar| (1..=23).contains(calendar));
         // A locale that is a name is read as the name, before it is read as a number: "[$-DE]mmmm"
         // writes März and "[$-0DE]mmmm" March, the host's (Excel 16.0.20625, 2026-12-18, sweep280
         // text/r9 bare*.txt and subs9.txt, kept as functions-text-tag-bare-*).
-        out.name_lcid = super::names::named_locale(locale).or_else(|| {
-            packed
-                .or(default_calendar)
-                .map(|value| value as u16)
-                .or_else(|| u16::from_str_radix(locale, 16).ok())
-                .map(country_of)
-        });
+        let named = super::names::named_locale(locale);
+        let number = match named {
+            Some(_) => None,
+            None => value.map(|value| value as u16),
+        };
+        out.name_lcid = named.or_else(|| number.map(country_of));
+        out.sublanguage = number.map(|number| number >> 10);
         out.name_locale = out
             .name_lcid
             .and_then(|key| u16::try_from(key).ok())

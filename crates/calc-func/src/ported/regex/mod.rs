@@ -122,26 +122,25 @@ pub(crate) fn regex_matches_up_to(
 }
 
 /// One `pcre2_match` call: the first match at or after `from`, bumping along one character at a
-/// time, or only at `from` when `anchored`. `last_required` holds where each required character
-/// last occurs.
+/// time, or only at `from` when `anchored`. `last_required` is the UTF-16 offset where the required
+/// unit last occurs, `units` each character's offset.
 fn search(
     vm: &mut Vm<'_>,
     program: &Program,
     chars: &[char],
     from: usize,
     anchored: bool,
-    last_required: &[Option<usize>],
-    units_left: usize,
+    last_required: Option<usize>,
+    units: &[usize],
+    total_units: usize,
 ) -> Result<Option<MatchRange>, PatternError> {
-    // PCRE2 looks for the required characters only in a text shorter than 2,000 UTF-16 units from
-    // the search start for an anchored pattern, and than 2,000,000 for another (Excel 16.0.20625,
-    // 2026-12-17, sweep280 text/r5 reqcu.txt: with (*LIMIT_MATCH=100), ^a+a+c is FALSE on 1,500
-    // a's and a b and #VALUE! on 2,000, a+a+c FALSE on 30,000).
+    // PCRE2 looks for the required unit only in a text shorter than 2,000 UTF-16 units from the
+    // start of the attempt for an anchored search, and than 2,000,000 for another (Excel
+    // 16.0.20625, 2026-12-17, sweep280 text/r5 reqcu.txt: with (*LIMIT_MATCH=100), ^a+a+c is FALSE
+    // on 1,500 a's and a b and #VALUE! on 2,000, a+a+c FALSE on 30,000). After a first character
+    // it looks from the unit after that character's first.
     const REQUIRED_SEARCH: usize = 2000;
-    let searched = units_left < if program.anchored { REQUIRED_SEARCH } else { REQUIRED_SEARCH * 1000 };
-    if searched && last_required.iter().any(|last| last.is_none_or(|last| last < from)) {
-        return Ok(None);
-    }
+    let unit_at = |position: usize| units.get(position).copied().unwrap_or(total_units);
     vm.search_start = from;
     let mut position = from;
     let crlf_newline = program.settings.newline.takes_cr_lf();
@@ -155,6 +154,13 @@ fn search(
                 position += 1;
             }
             if position == chars.len() {
+                return Ok(None);
+            }
+        }
+        if program.required.is_some() {
+            let at = unit_at(position);
+            let limit = if program.anchored || anchored { REQUIRED_SEARCH } else { REQUIRED_SEARCH * 1000 };
+            if total_units - at < limit && last_required.is_none_or(|last| last < at + usize::from(program.first.is_some() && !program.anchored)) {
                 return Ok(None);
             }
         }
@@ -224,14 +230,19 @@ fn find_within(program: &Program, chars: &[char], limit: Option<usize>, budget: 
         })
         .collect();
     let total_units: usize = chars.iter().map(|ch| ch.len_utf16()).sum();
-    let last_required: Vec<Option<usize>> =
-        program.required.iter().map(|forms| chars.iter().rposition(|ch| forms.contains(ch))).collect();
+    // Where the required unit (or its other case) last stands, in UTF-16 units.
+    let last_required = program.required.and_then(|required| {
+        chars.iter().zip(&units).rev().find_map(|(ch, &at)| {
+            let mut pair = [0u16; 2];
+            let encoded = ch.encode_utf16(&mut pair);
+            encoded.iter().rposition(|unit| required.contains(unit)).map(|offset| at + offset)
+        })
+    });
     let mut start = 0;
     let mut after_empty = false;
     loop {
         vm.not_empty_at_start = after_empty || program.settings.not_empty_at_start;
-        let units_left = total_units - units.get(start).copied().unwrap_or(total_units);
-        let hit = search(&mut vm, program, chars, start, after_empty, &last_required, units_left)?;
+        let hit = search(&mut vm, program, chars, start, after_empty, last_required, &units, total_units)?;
         match hit {
             Some((begin, end)) => {
                 found.push(RegexMatch {
