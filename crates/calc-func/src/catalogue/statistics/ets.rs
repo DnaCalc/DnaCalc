@@ -2659,8 +2659,13 @@ fn nonseasonal_fit(
 
 /// The seasonal phase of an integer horizon from the last observation; negative
 /// horizons (targets inside the history) count backwards.
+/// The season of the forecast `horizon` steps past the last of `n` points. The horizon counts
+/// as a signed 32-bit integer here and stops at 2^31 - 1: a fractional horizon just below 2^31
+/// interpolates to a forecast at 2^31 whose trend is 2^31 steps on and whose season is that of
+/// 2^31 - 1 (sweep280 stats r10, Excel 16.0.20625: hz1 period 3, hz2 periods 2, 3 and 5).
 fn season_phase(n: usize, horizon: f64, period: usize) -> usize {
-    ((n as i64 - 1) + horizon as i64).rem_euclid(period as i64) as usize
+    let steps = horizon.min(i32::MAX as f64) as i64;
+    ((n as i64 - 1) + steps).rem_euclid(period as i64) as usize
 }
 
 /// Excel's closed-form class-1 additive-error variance factor at integer
@@ -4910,21 +4915,16 @@ pub(super) fn evaluate(
         // a finite 8.9e306 steps before it, target 10 is #NUM!; re-asked fuzz seed 20261217 +1,091
         // FORECAST.ETS rows, none lost).
         let h = if infinite_forecast && calendar.is_none() { 0.0 } else { h };
-        let exact_division = calendar.is_none() && exact_distance.is_some()
-            && h * series.step == distance
-            && (h.fract() == 0.0 || h.mul_add(series.step, -distance) == 0.0);
-        if !exact_division && !matches!(output, Output::Forecast | Output::Confidence) {
-            return Err(unfinished(site));
-        }
         if h == f64::INFINITY {
             return fail(WorksheetErrorCode::Num);
         }
-        if h.fract() != 0.0 && (!matches!(output, Output::Forecast | Output::Confidence) || h >= i32::MAX as f64) {
-            return Err(unfinished(site));
-        }
-        // Both target functions share this signed-32-bit future-index limit,
-        // including the confidence-zero case (three translated/scaled timelines).
-        if h > i32::MAX as f64 {
+        // A future index is a signed 32-bit number, including the confidence-zero case (three
+        // translated/scaled timelines). A fractional horizon interpolates between its two whole
+        // horizons: the forecast reaches the one at 2^31 itself, the interval's variance does
+        // not (sweep280 stats r10 hz1, Excel 16.0.20625: horizons 2147483647.25, .5 and .75 give a
+        // forecast and #NUM! for the interval; 2147483648 #NUM! for both).
+        let next = if output == Output::Confidence { h.ceil() } else { h.floor() };
+        if next > i32::MAX as f64 {
             return fail(WorksheetErrorCode::Num);
         }
         h
