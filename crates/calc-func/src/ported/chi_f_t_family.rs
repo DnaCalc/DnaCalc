@@ -625,11 +625,10 @@ fn t_upper_quantile(q: f64, v: f64) -> Result<f64, WorksheetErrorCode> {
     // not equivalent.
     let (q, sign) = if q > 0.5 { (1.0 - q, -1.0) } else { (q, 1.0) };
     if v == 1.0 {
-        if q == 0.25 {
-            return Ok(sign);
-        }
-        // The cotangent of the stored pi q, from x87 precision (0x7fb45f306dc9c883 at 2^-1022 - 2^-1074,
-        // dc-shqi1). A zero or subnormal angle leaves a tangent that is zero to the reciprocal's
+        // The cotangent of the stored pi q: the stored tangent's reciprocal, divided at x87 precision
+        // and then stored (0x7fb45f306dc9c883 at 2^-1022 - 2^-1074, dc-shqi1). At q = 1/4 the stored
+        // tangent is 1 - 2^-53; its 64-bit reciprocal 1 + 2^-53 ties back to 1 when stored, as Excel
+        // answers. A zero or subnormal angle leaves a tangent that is zero to the reciprocal's
         // division: the pole, #DIV/0! (dc-0nrwp).
         let arg = crate::ported::excel_numeric::excel_x87_mul(std::f64::consts::PI, q);
         if arg == 0.0 || arg.is_subnormal() {
@@ -1996,5 +1995,29 @@ mod tests {
                 "F.INV({p:#018x}, {d1:#018x}, {d2:#018x}) got {got:#018x}, expected {excel:#018x}"
             );
         }
+    }
+
+    /// T.INV.2T(p, 1) and T.INV(p, 1) in Excel (fx-fn-b0i-2, 2026-12-20): the stored tangent's x87
+    /// reciprocal, with no case at the quarter. T.INV.2T(0.5, 1) and T.INV(0.75, 1) are exactly 1.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn one_degree_of_freedom_is_the_stored_tangents_x87_reciprocal() {
+        let two_tailed: [(f64, u64); 8] = [
+            (0.5, 0x3ff0000000000000),
+            (0.5 + f64::EPSILON, 0x3feffffffffffffa),
+            (0.5 - f64::EPSILON / 2.0, 0x3ff0000000000002),
+            (0.25, 0x4003504f333f9de6),
+            (0.05, 0x40296993aacc4d25),
+            (0.37, 0x3ff85b90664097eb),
+            (0.005, 0x405fd490c6d6345a),
+            (1.7, 0xbfff66da45fee3ef),
+        ];
+        for (p, excel) in two_tailed {
+            let got = t_inv_2t_kernel(p, 1.0).unwrap().to_bits();
+            assert_eq!(got, excel, "T.INV.2T({p}, 1) got {got:#018x}, expected {excel:#018x}");
+        }
+        assert_eq!(t_inv_kernel(0.75, 1.0), Ok(1.0));
+        assert_eq!(t_inv_kernel(0.25, 1.0), Ok(-1.0));
+        assert_eq!(t_inv_kernel(0.9, 1.0).unwrap().to_bits(), 0x40089f188bdcd7b1);
     }
 }
