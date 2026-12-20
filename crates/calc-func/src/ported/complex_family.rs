@@ -351,14 +351,6 @@ impl ParsedComplex {
         let im = if cotangent { -sinh_double } else { sinh_double };
         Ok(Self::quotient(re, excel_x87_div(im, denom)))
     }
-    /// The direct real-axis IMSINH/IMCOSH results have EXP's overflow domain.
-    /// Their reciprocal companions retain the wider runtime computation.
-    pub(crate) fn check_real_hyperbolic_domain(self) -> Result<(), WorksheetErrorCode> {
-        if self.im == 0.0 && !crate::ported::exp_fn::exp_kernel(self.re.abs()).is_finite() {
-            return Err(WorksheetErrorCode::Num);
-        }
-        Ok(())
-    }
     /// Off-axis overflow-avoidance branch for `x > 709.0 || x < -708.0` (matching the
     /// `2y > 709.0 || 2y < -708.0` threshold of `IMTAN`/`IMCOT`): Excel computes
     /// `EXP(|x| + LN(cos(y)/2))` and `EXP(|x| + LN(sin(y)/2))` without `abs()`, so
@@ -591,7 +583,10 @@ impl ParsedComplex {
         // IMPOWER("1e150+1e-160i",1) is "1E+150" and "1e300+1e-9i" is #NUM! for its modulus
         // (sweep280 cfr2 09).
         // Excel's overflow number is a positive real (sweep280, Excel 16.0.20625: IMPOWER(G2,0) is
-        // "1" and IMPOWER(G2,-1) "0", as POWER(G2,0) and POWER(G2,-1) are 1 and 0).
+        // "1" and IMPOWER(G2,-1) "0", as POWER(G2,0) and POWER(G2,-1) are 1 and 0); the negative one is
+        // not, its argument is #DIV/0! (sweep280 cfr2 S10, C15 = ROUND(-8E+307*2,-308): IMPOWER(C15,0),
+        // IMPOWER(C15,-1) and IMPOWER(C15,-1.5) are #NUM!, IMARGUMENT(C15) #DIV/0!), which is why the
+        // test is the sign bit and not `re >= 0`.
         let positive_real = self.im == 0.0 && self.re.is_sign_positive();
         let argument = if positive_real {
             0.0
@@ -615,7 +610,9 @@ impl ParsedComplex {
         // An angle `argument * n` that overflows binary64 decides before the magnitude: "0" for a
         // negative exponent and #NUM! for a positive one, whatever the modulus (Excel 16.0.20625
         // through Touchstone, dc-3gtyc, lane cbn1: IMPOWER(-0.49, -1e308) is "0" where -1e300 is
-        // #NUM!; the edge is the double at which n * PI overflows, 0x7fd45f306dc9c882 -> c883).
+        // #NUM!; the edge is the double at which n * PI overflows, 0x7fd45f306dc9c882 -> c883). It decides
+        // before a zero modulus too: IMPOWER("-1e-200+1e-200i",-(2^1023)), both squares dropped, is "0"
+        // (sweep280 cfr2 S10).
         let angle = crate::ported::excel_numeric::excel_x87_mul(argument, exponent);
         if angle.is_infinite() {
             return if exponent < 0.0 {
@@ -804,7 +801,8 @@ pub(crate) fn format_complex_text(
 // The retained complex-axis controls use the scalar circular kernels' admitted
 // magnitude boundary, while hyperbolic factors retain exponential cancellation.
 pub(crate) fn complex_circular_parts(real: f64) -> (f64, f64) {
-    if real.abs() >= 134_217_728.0 {
+    // Outside the admitted range, Excel's overflow number (a NaN) too, neither part is a number.
+    if !(real.abs() < 134_217_728.0) {
         (f64::NAN, f64::NAN)
     } else {
         (

@@ -1713,6 +1713,11 @@ fn import_errors_precede_path_validation() {
     error(call("IMPORTCSV", vec![n(1.0), t("bad"), e(Ref)]), Value);
     error(call("IMPORTCSV", vec![n(1.0), t("1.5"), e(Ref)]), Ref);
     error(call("IMPORTTEXT", vec![n(1.0), t(","), t("bad"), e(Ref)]), Value);
+    // A logical is 1 or 0 there, and empty text is no number.
+    error(call("IMPORTTEXT", vec![n(1.0), t(","), b(true), missing(), b(false), e(Ref)]), Ref);
+    error(call("IMPORTCSV", vec![t("C:\\x.csv"), t(""), e(Ref)]), Value);
+    // IMPORTTEXT's widths are one argument, not a lift: no file is one #VALUE!.
+    error(call("IMPORTTEXT", vec![t("C:\\x.txt"), arr(vec![vec![1.0, 3.0]])]), Value);
 }
 
 /// Excel 20527 wraps 2h-1 at the signed-32-bit boundary in interval variance.

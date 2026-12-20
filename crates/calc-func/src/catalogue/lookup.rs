@@ -1219,8 +1219,9 @@ fn matched(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Step<CalcValue> {
-    // CalcFml lifts a multi-cell mode. A single array element reaches
-    // this entry as a value, with no reference coercion (dc-onj5b).
+    // CalcFml lifts a multi-cell mode, an array taken out of a group's cell included (calc-value
+    // `CalcArray::over_box`). A single array element reaches this entry as a value, with no
+    // reference coercion (dc-onj5b).
     let mode = match arguments.get(2) {
         Some(value) => match value.core_ref() {
             CoreRef::Array(array) if array.cell_count() == 1 => array.get(0, 0),
@@ -2050,16 +2051,20 @@ fn select(array: &CalcArray, row: u64, column: u64) -> CalcValue {
             cells.push(array.get(r, c).expect("an element of the array").clone());
         }
     }
-    CalcValue::array(
-        CalcArray::new(
-            ArrayShape {
-                rows: rows.len(),
-                cols: columns.len(),
-            },
-            cells,
-        )
-        .expect("a selection of the array"),
+    let selection = CalcArray::new(
+        ArrayShape {
+            rows: rows.len(),
+            cols: columns.len(),
+        },
+        cells,
     )
+    .expect("a selection of the array");
+    // Rows or columns of a box taken out of a group's cell are a box, as rows or columns of a
+    // reference are a reference; those of a value box are an array (calc-value
+    // `CalcArray::value_boxed`; Excel 16.0.20625, sweep280 whole r14 fg1, op2, B the box {9;4} or
+    // {6;5}: `=INDEX(B,0,1)` shows 9, `=COUNTA(INDEX(B,0,1)+0)` is 1 and `=N(INDEX(B,0,1))`
+    // #VALUE!, while `=SUM(INDEX(B+0,0,1))` is 11).
+    CalcValue::array(if array.is_boxed() && !array.is_value_boxed() { selection.boxed() } else { selection })
 }
 
 // ---------------------------------------------------------------------------------------------

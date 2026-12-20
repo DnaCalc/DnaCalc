@@ -792,7 +792,7 @@ pub mod importing {
         code: CODE;
     1 "IMPORTCSV" (1, 5) [V "path", V "skip_rows", V "take_rows", V "text_only", V "locale"] import_route (crate::IMPORT_PROVIDER, crate::ImportKind::Csv);
     ;
-    2 "IMPORTTEXT" (1, 7) [V "path", V "delimiter", V "skip_rows", V "take_rows", V "encoding", V "text_only", V "locale"] import_route (crate::IMPORT_PROVIDER, crate::ImportKind::Text);
+    2 "IMPORTTEXT" (1, 7) [V "path", R "delimiter" ~ AggregateAtRoot, V "skip_rows", V "take_rows", V "encoding", V "text_only", V "locale"] import_route (crate::IMPORT_PROVIDER, crate::ImportKind::Text);
     ;
     }
 }

@@ -11,8 +11,9 @@
 //! SEARCH's wildcard matcher consumes UTF-16 units in both versions; only its candidate
 //! starts and returned positions use the compatibility-dependent character count.
 //!
-//! A text result longer than a cell holds is #VALUE! for REPT, and #CALC! for CONCAT,
-//! CONCATENATE and TEXTJOIN (OxFunc's rule). The casing functions (UPPER, LOWER, PROPER) read
+//! A text result longer than a cell holds is #VALUE! for REPT, LEFT, RIGHT, LEFTB, RIGHTB and
+//! MIDB (not MID), and #CALC! for CONCAT, CONCATENATE and TEXTJOIN (OxFunc's rule). The casing
+//! functions (UPPER, LOWER, PROPER) read
 //! characters, an unpaired surrogate passed through as it is.
 
 use super::kit::{HeldCells, fail, held_cells, num, out, out_text, reject_logical, text_arg};
@@ -107,18 +108,33 @@ fn side_count(site: &Site<'_>, a: &[CalcValue]) -> Step<Option<usize>> {
 /// The count 2^31 that a number past Excel's largest becomes ([`side_count`]).
 const UNORDERED_COUNT: usize = 1 << 31;
 
+/// A piece of a text taken by LEFT, RIGHT, LEFTB, RIGHTB or MIDB: one longer than a cell holds,
+/// 32,767 UTF-16 units, is #VALUE!, whatever the text it was taken from; MID's piece is not
+/// checked. Excel 16.0.20625, 2026-12-20, sweep280 text/round17 lt1.txt and rp1.txt, of a text of
+/// 40,000 units REGEXREPLACE builds: LEFT, RIGHT, LEFTB and RIGHTB of 32,767 units give 32,767 and
+/// of 32,768 or 40,000 #VALUE!; of 16,384 emoji (32,768 units) LEFT, RIGHT and LEFTB of 16,384
+/// #VALUE! and LEFT of 16,383 16,383; MIDB(.., 5000, 32768) #VALUE! and MIDB(.., 39000, 32768)
+/// 1,001; MID(.., 1, 40000) 40,000; LEFT of a 32,767-unit cell's text by 40,000 32,767 (and cfr2
+/// S25: `=LEN(LEFT(REGEXREPLACE(REPT("a",20000),"a","bb"),35000))` and the same of RIGHT #VALUE!).
+fn piece(text: ExcelText) -> Step<CalcValue> {
+    if text.len_utf16_code_units() > EXCEL_TEXT_MAX_UTF16_CODE_UNITS {
+        return fail(WorksheetErrorCode::Value);
+    }
+    Ok(CalcValue::text(text))
+}
+
 fn left(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let text = text_arg(site, a, 0)?;
     let count = side_count(site, a)?.unwrap_or(UNORDERED_COUNT);
-    Ok(CalcValue::text(k::take_left(&text, count)))
+    piece(k::take_left(&text, count))
 }
 
 fn right(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let text = text_arg(site, a, 0)?;
-    Ok(CalcValue::text(match side_count(site, a)? {
+    piece(match side_count(site, a)? {
         Some(count) => k::take_right(&text, count),
         None => ExcelText::from_utf16_code_units(Vec::new()),
-    }))
+    })
 }
 
 /// Version 1 MID and every MIDB count UTF-16 units (dc-fl2 records individual surrogate halves).
@@ -133,12 +149,12 @@ fn mid(site: &Site<'_>, a: &[CalcValue], bytes: bool) -> Step<CalcValue> {
     }
     let start = k::mid_start(start).map_err(Exit::Error)?;
     let count = k::nonnegative_count(count, false).map_err(Exit::Error)?;
-    Ok(CalcValue::text(k::take_mid(
-        &text,
-        start,
-        count,
-        !bytes && count_surrogate_pairs(site)?,
-    )))
+    let taken = k::take_mid(&text, start, count, !bytes && count_surrogate_pairs(site)?);
+    if bytes {
+        piece(taken)
+    } else {
+        Ok(CalcValue::text(taken))
+    }
 }
 
 /// The optional start of FIND and SEARCH: 1 when the call does not reach it, while one left empty
@@ -550,9 +566,10 @@ ported_shared_family! {
         };
         Ok(CalcValue::text(k::substitute(&text, &old, &new, instance).map_err(Exit::Error)?))
     }
-    // A group array taken out of its cell (boxed) is #VALUE!, as for N (information::each; also
-    // sweep280 text/r10 chars1.txt: T(INDEX(GROUPBY(..,LAMBDA(x,x),0,0),1,2)) for a group of one or
-    // two texts).
+    // Over a group array taken out of its cell (boxed) T works out each element and gives an array
+    // with no one value, #VALUE! as the formula's result, as N does (information::each; sweep280
+    // text/r10 chars1.txt: T(INDEX(GROUPBY(..,LAMBDA(x,x),0,0),1,2)) is #VALUE!, whole r10
+    // tn1: TYPE of it 64, ROWS 2, ISTEXT and ISERR of it #VALUE!).
     27 t_fn |s, a, sv| { super::information::each(s, &a[0], sv, t_of) }
     28 concatenate_fn |s, a, sv| { concatenate(s, a) }
     29 concat_fn |s, a, sv| { concat(s, a, sv) }

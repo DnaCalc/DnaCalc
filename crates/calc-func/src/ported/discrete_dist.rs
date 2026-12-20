@@ -100,7 +100,7 @@ pub(crate) fn deviance(x: f64, np: f64) -> f64 {
     )
 }
 
-/// Checked Loader deviance for the beta density. An overflowing denominator
+/// Checked Loader deviance, for the beta density and the Poisson mass. An overflowing denominator
 /// can give #DIV/0! even when the direct logarithm would be finite
 /// (Excel 16.0.20625, dc-j9k.571, dc-j9k.572).
 pub(crate) fn deviance_checked(x: f64, np: f64) -> R {
@@ -318,13 +318,12 @@ pub(crate) fn poisson_mass_checked(x: f64, lambda: f64) -> R {
         if !two_pi_x.is_finite() {
             return Err(WorksheetErrorCode::Div0);
         }
-        // The deviance's ratio x / lambda stored below DBL_MIN is #NUM! (Excel 16.0.20625, lt2
-        // dc-6hlvj: POISSON.DIST density bisected to the double at lambda = x / DBL_MIN for x = 2, 3;
-        // GAMMA.DIST density sweep rows). The series range never reaches such a ratio.
-        if excel_x87_div(x, lambda) < f64::MIN_POSITIVE {
-            return Err(NUM);
-        }
-        let exponent = excel_x87_sub(-stirling_error(x), deviance(x, lambda));
+        // The deviance is the checked one the beta density uses: its stored ratio x / lambda below
+        // DBL_MIN is #NUM! (Excel 16.0.20625, lt2 dc-6hlvj: POISSON.DIST density bisected to the
+        // double at lambda = x / DBL_MIN for x = 2, 3), and its stored denominator x + lambda
+        // overflowing is #DIV/0! (GAMMA.DIST(1.65E+308, 2E+307, 1, FALSE) and TRUE, and
+        // GAMMADIST(1.65E+308, 2E+307, 1, TRUE) are #DIV/0!; Excel, sweep280 S05-GAMMA).
+        let exponent = excel_x87_sub(-stirling_error(x), deviance_checked(x, lambda)?);
         if !exponent.is_finite() {
             return Err(NUM);
         }
@@ -615,16 +614,10 @@ pub fn poisson_dist_kernel(x: f64, mean: f64, cumulative: bool) -> R {
     if mean == 0.0 {
         return Ok(if cumulative { 1.0 } else { 0.0 });
     }
-    // The Poisson worksheet functions give #NUM! if the stored deviance denominator x + mean
-    // overflows, on the cumulative too, also where our incomplete gamma would reach its tail
-    // without forming it: POISSON(1E+292, DBL_MAX, TRUE) is #NUM! (fb1 poi10a0 row 144). Only the
-    // central expansion, which forms neither the mass nor the deviance, answers there (fb1 poi10b,
-    // poi10c, including the PC64 half-ULP boundary at DBL_MAX and both ratio boundaries).
-    if !excel_x87_add(x, mean).is_finite()
-        && !(cumulative && crate::ported::special_math_common::gratio_uses_temme(x, mean))
-    {
-        return Err(NUM);
-    }
+    // An overflowing deviance denominator x + mean fails inside the mass, on the cumulative too
+    // (POISSON(1E+292, DBL_MAX, TRUE) is #NUM!, fb1 poi10a0 row 144): every route of the
+    // incomplete gamma at such a count forms the mass, except the central expansion, which forms
+    // neither the mass nor the deviance and answers (fb1 poi10b, poi10c).
     // Every failure of the mass or of the incomplete gamma is #NUM! here, also where GAMMA.DIST's
     // own route shows the overflowing 2 pi a as #DIV/0!: POISSON.DIST(3E+307,10,TRUE) and
     // POISSON.DIST(3E+307,10,FALSE) are #NUM! (Excel 16.0.20625, cell-context HUGE-SHAPES 0011, POISSON 0000).
@@ -1387,6 +1380,14 @@ mod tests {
         assert_eq!(poisson_dist_kernel(2.0_f64.powi(60), one_point_one, true), Err(NUM));
         assert_eq!(poisson_dist_kernel(2.0_f64.powi(60), above_one_point_one, false), Ok(0.0));
         assert_eq!(poisson_dist_kernel(2.0_f64.powi(60), above_one_point_one, true), Ok(1.0));
+        // The mass's deviance denominator alpha + x / beta overflows with 2 pi alpha finite:
+        // Excel gives #DIV/0! for GAMMA.DIST(8.25E+307*2, 2E+307, 1, FALSE) and TRUE (sweep280
+        // S05-GAMMA); the Poisson functions show every such failure as #NUM!.
+        let huge = 8.25e307 * 2.0;
+        for cum in [false, true] {
+            assert_eq!(gamma_dist_kernel(huge, 2e307, 1.0, cum), Err(WorksheetErrorCode::Div0));
+            assert_eq!(poisson_dist_kernel(2e307, huge, cum), Err(NUM));
+        }
     }
 
     /// A large-population cumulative takes bounded work: HYPGEOM.DIST(N/2, N-1, N, 2N, TRUE) at

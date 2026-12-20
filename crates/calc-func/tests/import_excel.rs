@@ -4,8 +4,11 @@
 //! for the folder they were in). A host fake serves the files from memory, so no test touches the
 //! file system.
 
-use calc_func::value::{CalcArray, CalcValue, CoreRef, ExcelText, WorksheetErrorCode};
-use calc_func::{ImportFunction, ImportRoute, UserFunction};
+use calc_func::locale::{CalcEnvironment, DateSystem, FormatProfile};
+use calc_func::value::{
+    CalcArray, CalcValue, CellKey, CoreRef, ExcelText, ReferenceLike, WorksheetErrorCode,
+};
+use calc_func::{ImportFunction, ImportRoute, UserFunction, UserFunctionContext};
 use std::rc::Rc;
 
 const FILES: &[(&str, &[u8])] = &[
@@ -161,6 +164,55 @@ impl ImportRoute for Files {
     }
 }
 
+/// The calculation Excel's answers were taken in: Windows set to en-ZA, whose decimal separator
+/// is the comma and whose group separator is the space, and a workbook in the 1900 date system.
+/// The import's default locale is this host's.
+struct Measured;
+
+impl UserFunctionContext for Measured {
+    fn caller(&self) -> Option<CellKey> {
+        None
+    }
+    fn environment(&self) -> Option<CalcEnvironment> {
+        Some(CalcEnvironment {
+            profile: FormatProfile::for_culture("en-ZA")
+                .and_then(|profile| profile.with_separators(",", " ")),
+            ..CalcEnvironment::dates(DateSystem::System1900)
+        })
+    }
+    fn refuse(&mut self, reason: &'static str) -> String {
+        reason.to_owned()
+    }
+    fn values_of(&mut self, _: &ReferenceLike) -> Result<CalcValue, String> {
+        Err("no references in these calls".into())
+    }
+    fn worksheet_function(&mut self, _: &str, _: &[CalcValue]) -> Result<CalcValue, String> {
+        Err("no worksheet callbacks in these calls".into())
+    }
+}
+
+/// Without the host's settings, a conversion under the default locale is refused, not read by
+/// a guessed one; text_only and a named locale need none.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_default_locale_is_the_hosts() {
+    let route: Rc<dyn ImportRoute> = Rc::new(Files);
+    let function = ImportFunction::new("IMPORTCSV", route).expect("an import function");
+    let path = CalcValue::text(ExcelText::from_interop_assignment("C:\\data\\basic.csv"));
+    assert!(function.call(std::slice::from_ref(&path)).is_err());
+    let text_only = [path.clone(), CalcValue::missing(), CalcValue::missing(), CalcValue::logical(true)];
+    assert!(function.call(&text_only).is_ok());
+    let named = [
+        path,
+        CalcValue::missing(),
+        CalcValue::missing(),
+        CalcValue::missing(),
+        CalcValue::text(ExcelText::from_interop_assignment("en-US")),
+    ];
+    let value = function.call(&named).expect("a worksheet result");
+    assert_eq!(value.as_array().map(|array| array.shape().rows), Some(3));
+}
+
 /// The host-routed import has the same argument error order as the catalogue route.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -272,7 +324,7 @@ fn imports_match_excels_answers() {
             .collect();
         let got: Result<Vec<Vec<String>>, String> =
             function
-                .call(&arguments)
+                .call_with_context(&arguments, &mut Measured)
                 .map(|value| match value.as_array() {
                     Some(array) => {
                         let shape = array.shape();
