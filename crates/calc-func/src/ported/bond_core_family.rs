@@ -2846,6 +2846,9 @@ mod tests {
         assert_eq!(accrintm_kernel(2.0, 10000.0, b(0x7e37_e43c_8800_759c), Some(b(0x4202_a05f_2000_0001)), None), Ok(0.0));
         assert_eq!(accrintm_kernel(2.0, 3.0, 1e100, Some(1e300), None), Ok(0.0));
         assert_eq!(accrintm_kernel(2.0, 10000.0, 1.7e308, Some(1.0), None), Ok(0.0));
+        // The rate past every double is handed on as an infinity; its interest overflows to 0
+        // (Excel 16.0.20625, cfr2 S09: ACCRINTM(45658,46023,ROUND(8E+307*2,-308),1000,0) is 0).
+        assert_eq!(accrintm_kernel(45658.0, 46023.0, f64::INFINITY, Some(1000.0), Some(0.0)), Ok(0.0));
         // Just below the overflow the interest is still computed.
         assert!(accrintm_kernel(2.0, 10000.0, 1e300, Some(1.0), None).unwrap() > 1e301);
     }

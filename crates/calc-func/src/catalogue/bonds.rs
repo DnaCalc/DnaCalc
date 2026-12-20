@@ -284,7 +284,10 @@ ported_shared_family! {
     // alike): `=ACCRINTM(B1,B1,B1)` is refused and `=ACCRINTM(B1,B1,B1,B1)` enters.
     9 accrintm_fn |s, a, sv| {
         let (issue, settlement) = (bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?);
-        let rate = required_num(s, a, 2)?;
+        // The rate hands Excel's number past the largest double on, as PRICEMAT's does: the interest
+        // then overflows, which is 0 (Excel 16.0.20625, cfr2 S09, A13 = ROUND(8E+307*2,-308):
+        // `=ACCRINTM(A1,A2,A13,1000,0)` is 0).
+        let rate = required_handed_on(s, a, 2)?;
         let par = if given(a, 3) { num_without_logical(s, a, 3)? } else { 1000.0 };
         let basis = if given(a, 4) { num_without_logical(s, a, 4)? } else { 0.0 };
         // A result whose last step is a product or quotient: a subnormal one is +0 (na5 sweep1:
