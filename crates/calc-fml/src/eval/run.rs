@@ -2397,6 +2397,30 @@ impl Run<'_, '_> {
             whole[index] = value;
         }
         let whole = if lifts { self.lifted(target, &whole, synthetic)? } else { self.eager(target, &whole, synthetic)? };
+        // A reference held as an area that the call gives over the whole shows its cells, as a
+        // function that returns an array shows its answer over the whole, and a function reading
+        // the call sees the one value's reference (both faces' one reference is that reference);
+        // one held as a cell shows the one value's. Excel 16.0.20625, sweep280 whole r15 sw2, r16
+        // rf1, U standing for 3;1;4, A1:A5 holding 10..50: `=INDIRECT("A"&COUNT(U))` and
+        // `=INDIRECT("A"&COUNT(U))+0` are 30, `=INDIRECT("A1:A"&COUNT(U))` and
+        // `=OFFSET(A1,0,0,COUNT(U))` spill 10;20;30, `=OFFSET(A1:A1,COUNT(U),0)` is 40 and
+        // `=OFFSET(A1,COUNT(U),0,2,1)` spills 40;50, while `=SUM(OFFSET(A1,0,0,COUNT(U)))` is 10,
+        // and `=OFFSET(A1,COUNT(U),0)`, `=OFFSET(A1,COUNT(U),0,1,1)` and
+        // `=OFFSET(C1,COUNT(U),-2)`, cells, are 20.
+        let area = whole
+            .as_reference()
+            .filter(|reference| !reference.is_cell() && whole.callable_value().is_none())
+            .filter(|reference| seen.as_reference() != Some(*reference));
+        if let Some(reference) = area {
+            let shown = self.reader.values_of(reference)?;
+            let shown = match shown.core_ref() {
+                CoreRef::Array(array) if shown.callable_value().is_none() => array.clone(),
+                _ => CalcArray::from_scalar(shown),
+            };
+            let seen = seen.without_whole();
+            let shown = shown.given_as_one_value_seen_as(seen, self.one_values.next());
+            return Ok(CalcValue::array(shown));
+        }
         Ok(with_whole_face(seen, whole, self.one_values))
     }
 

@@ -743,6 +743,37 @@ mod arrays {
         }
     }
 
+    /// A call worked out over one value standing for a whole array and over the whole shows the
+    /// whole's answer when that is a reference held as an area (INDIRECT's always, OFFSET's with an
+    /// extent not written as 1), and the one value's when it is a cell; a function reading the
+    /// call sees the one value's (Excel 16.0.20625, sweep280 whole r15 sw2, r16 rf1, U standing for
+    /// 3;1;4 and A1:A5 holding 10..50: `=INDIRECT("A"&COUNT(U))` 30, `=INDIRECT("B"&COUNT(U))`
+    /// B3's, `=OFFSET(A1,0,0,COUNT(U))` spills 10;20;30, `=SUM(OFFSET(A1,0,0,COUNT(U)))` 10,
+    /// `=OFFSET(A1,COUNT(U)-1,0,1,1)` 10).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn a_reference_area_worked_out_over_a_one_value_array_shows_the_whole() {
+        let mut book = data();
+        let u = r#"TRANSPOSE(INDEX(GROUPBY({"p";"q"},{1;2},LAMBDA(x,{3,1,4}),0,0),1,2))"#;
+        let shown = |value: CalcValue| -> Vec<CalcValue> {
+            match value.as_array() {
+                Some(array) => array.iter_row_major().cloned().collect(),
+                None => vec![value],
+            }
+        };
+        for (formula, expected) in [
+            (format!(r#"=INDIRECT("A"&COUNT({u}))"#), vec![n(3.0)]),
+            (format!(r#"=INDIRECT("B"&COUNT({u}))"#), vec![n(30.0)]),
+            (format!(r#"=INDIRECT("A1:A"&COUNT({u}))"#), vec![n(1.0), n(2.0), n(3.0)]),
+            (format!("=OFFSET(A1,0,0,COUNT({u}))"), vec![n(1.0), n(2.0), n(3.0)]),
+            (format!("=SUM(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0)]),
+            (format!("=OFFSET(A1,COUNT({u})-1,0,1,1)"), vec![n(1.0)]),
+            (format!("=OFFSET(A1,COUNT({u}),0)"), vec![n(2.0)]),
+        ] {
+            assert_eq!(shown(book.dynamic(&formula)), expected, "{formula}");
+        }
+    }
+
     /// Beside an array given on as one value, an array worked out element by element makes it read
     /// whole. What IFERROR and IFNA give back over a constant is the constant at a place that takes
     /// an array, and worked out at any other place, IF, a LET name and a group's cell included
