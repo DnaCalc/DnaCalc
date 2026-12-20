@@ -3170,13 +3170,19 @@ impl Run<'_, '_> {
             // A function value is called on its arguments where they lie, below them its callee,
             // which is removed when the call completes: like an eager call, the call may wait
             // (see [`ResumePoint`]). A LAMBDA's arguments move into its frame; its body's
-            // instructions wait inside that frame.
+            // instructions wait inside that frame. Called with a count of arguments its entry
+            // does not take (too few, too many, an incomplete group), a function value gives
+            // itself back, uncalled, whatever the arguments are (Excel 16.0.20625, sweep280
+            // lookup r13 B-ifs, F-arity, G-arity: `=LET(f,IFS,f(TRUE,1,FALSE))`,
+            // `=LET(f,SWITCH,f(1))` and `=LET(f,ABS,f(1,2))` show #CALC!, the cell of a function
+            // value, ISERROR FALSE and TYPE 128; `=LET(f,ABS,g,f(1/0,2),g(-4))` is 4,
+            // `=LET(f,ROUND,g,f(1),g(2.5,0))` 3, `=LET(f,PI,g,f(1),g())` pi and
+            // `=MAP({-1;-2},LET(f,ABS,f(1,2)))` spills 1, 2).
             if let Some(target) =
                 super::closure::FunctionValue::of(&self.stack[start - 1]).map(|f| f.target)
             {
-                if !target.0.arity().accepts(argc) {
-                    self.stack.truncate(start - 1);
-                    self.stack.push(CalcValue::error(WorksheetErrorCode::Value));
+                if !target.0.accepts(argc) {
+                    self.stack.truncate(start);
                     return Ok(true);
                 }
                 self.call(target, argc, false, false, Admission::Lift)?;
@@ -3458,10 +3464,9 @@ impl Run<'_, '_> {
         let argc = arguments.len();
         if let Some(function) = super::closure::FunctionValue::of(callee) {
             let target = function.target;
-            if !target.0.arity().accepts(argc) {
-                return Ok(ClosureCall::Value(CalcValue::error(
-                    WorksheetErrorCode::Value,
-                )));
+            // A count its entry does not take gives the function back ([`Self::invoke_slice`]).
+            if !target.0.accepts(argc) {
+                return Ok(ClosureCall::Value(callee.clone()));
             }
             self.stack.extend(arguments);
             let depth = self.stack.len() - argc;

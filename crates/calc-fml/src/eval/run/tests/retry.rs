@@ -553,16 +553,19 @@ fn a_call_of_the_wrong_arity_is_refused_before_any_argument_can_run() {
 }
 
 /// The one place the arity is checked at run time is a call of a function value (`f(...)` for
-/// `LET(f,ABS,...)`): its arguments run first, as a LAMBDA call's do, and a wrong count is
-/// `#VALUE!`. Not separately measured in Excel; pinned as the evaluator's behaviour.
+/// `LET(f,ABS,...)`): its arguments run first, as a LAMBDA call's do, and with a count its entry
+/// does not take the call gives the function value back, uncalled (Excel 16.0.20625, sweep280
+/// lookup r13 G-arity and H-arity: `=LET(f,ABS,g,f(),g(-8))` is 8, `=TYPE(LET(f,ABS,f(1,2)))`
+/// 128, `=ISERROR(LET(f,ABS,f(1,2)))` FALSE). That the arguments run first is not measured.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn a_function_value_called_with_the_wrong_count_runs_its_arguments_then_gives_value_error() {
-    let value = CalcValue::error(WorksheetErrorCode::Value);
+fn a_function_value_called_with_the_wrong_count_runs_its_arguments_then_gives_itself_back() {
     let none = drive("=LET(f,ABS,f())", false, usize::MAX);
-    assert_eq!(none.value, Ok(value.clone()));
+    assert!(none.value.as_ref().is_ok_and(|value| value.callable_value().is_some()));
+    let called = drive("=LET(f,ABS,g,f(),g(-8))", false, usize::MAX);
+    assert_eq!(called.value, Ok(CalcValue::number(8.0)));
     let some = drive("=LET(f,ABS,f(RAND(),RAND()))", false, usize::MAX);
-    assert_eq!(some.value, Ok(value));
+    assert!(some.value.as_ref().is_ok_and(|value| value.callable_value().is_some()));
     assert_eq!(some.events.draws.len(), 2);
 }
 
