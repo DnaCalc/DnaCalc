@@ -2397,6 +2397,22 @@ impl Run<'_, '_> {
             whole[index] = value;
         }
         let whole = if lifts { self.lifted(target, &whole, synthetic)? } else { self.eager(target, &whole, synthetic)? };
+        // A reference of more than one cell the call gives over the whole arrays spills as the
+        // array of its values, so it shows as any array answer over the whole does
+        // ([`with_whole_face`]); one cell is one value, and the one value's reference shows
+        // (Excel 16.0.20625, sweep280 whole r15 sw1, sw2, shown-face2, U standing for 3;1;4, COUNT
+        // 1 or 3, over A1:A4 = 10, 20, 30, 40: `=OFFSET(A1:A2,COUNT(U),0)` spills 40;0 and
+        // `=OFFSET(A1,COUNT(U),0)` is 20).
+        let whole = match whole.as_reference() {
+            Some(reference)
+                if whole.callable_value().is_none()
+                    && !whole.representation_eq(&seen)
+                    && matches!(reference.areas(), [area] if area.cell_count() > 1) =>
+            {
+                self.reader.values_of(reference)?
+            }
+            _ => whole,
+        };
         Ok(with_whole_face(seen, whole, self.one_values))
     }
 
