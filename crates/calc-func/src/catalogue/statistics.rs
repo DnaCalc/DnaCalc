@@ -13,7 +13,7 @@
 
 use super::aggregate::{Held, direct_first};
 use super::kit::{
-    fail, flag, given, grid, num, num_as_stored, numbers, out, out_chosen, out_matrix, out_with_subnormal, pairs, arrays_first, values,
+    fail, flag, given, grid, held_cells, num, num_as_stored, numbers, out, out_chosen, out_matrix, out_with_subnormal, pairs, arrays_first, values,
 };
 use crate::call::EvalServices;
 use crate::kernel::{Exit, Site, Step};
@@ -834,7 +834,7 @@ fn regression(
 /// numbers ([`super::comparison::numbers`], 15 digits), or the answer is #NUM!; then the answer is
 /// those of them whose x lies between the bounds, added in order. Every addition is Excel's
 /// ([`Site::add`]). A list given as an array, a LAMBDA among them, is read as its cells, however
-/// few. Excel 16.0.20625 (sweep280 stats r7 prob1 to prob5, cfr2 N04): x 1, 2, 3 and
+/// few; a range is read through the cells it holds ([`held_cells`]), however large. Excel 16.0.20625 (sweep280 stats r7 prob1 to prob5, cfr2 N04): x 1, 2, 3 and
 /// probabilities 0.2, 0.3, 0.5: `=PROB(A1:A3,B1:B3,"x")` is #VALUE! with an error in either list,
 /// `=PROB(A1:A2,B1:B3,1)` #N/A with an error in either; x 7, "x", #DIV/0! beside 0.1, #N/A, "q" is
 /// #DIV/0!, and x 7, "x" beside 0.1, #N/A is #N/A; a blank, text, TRUE or "2" beside a probability
@@ -854,25 +854,34 @@ fn regression(
 /// #DIV/0!.
 fn prob_of_bounds(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
     arrays_first(site, a, &[0, 1], sv)?;
-    let xs = grid(site, a, 0, sv)?.cells;
-    let ps = grid(site, a, 1, sv)?.cells;
+    // Only the cells a range holds are read (a blank place takes no part), so a list of whole
+    // columns costs what it holds.
+    let xs = held_cells(site, a, 0, sv)?;
+    let ps = held_cells(site, a, 1, sv)?;
     let lower = num(site, a, 2)?;
     let upper = if given(a, 3) { num(site, a, 3)? } else { lower };
-    if xs.len() != ps.len() {
+    if xs.count != ps.count {
         return fail(WorksheetErrorCode::NA);
     }
-    for value in xs.iter().chain(&ps) {
+    for (_, value) in xs.cells.iter().chain(&ps.cells) {
         match value.core_ref() {
             CoreRef::Error(code) => return fail(code).map_err(super::kit::paired_cell_error),
             CoreRef::Reference(_) | CoreRef::Array(_) => return fail(WorksheetErrorCode::Num),
             _ => {}
         }
     }
+    let number = |value: &CalcValue| match value.core_ref() {
+        CoreRef::Number(n) => Some(n),
+        _ => None,
+    };
+    // The places where both lists hold a number, in order (both are held in place order).
+    let mut probabilities = ps.cells.iter().filter_map(|(at, p)| number(p).map(|p| (*at, p))).peekable();
+    let both = xs.cells.iter().filter_map(|(at, x)| number(x).map(|x| (*at, x))).filter_map(|(at, x)| {
+        while probabilities.next_if(|(place, _)| *place < at).is_some() {}
+        probabilities.next_if(|(place, _)| *place == at).map(|(_, p)| (x, p))
+    });
     let (mut sum, mut total, mut positions) = (0.0, 0.0, 0usize);
-    for (x, p) in xs.iter().zip(&ps) {
-        let (CoreRef::Number(x), CoreRef::Number(p)) = (x.core_ref(), p.core_ref()) else {
-            continue;
-        };
+    for (x, p) in both {
         positions += 1;
         sum = site.add(sum, p)?;
         if lower <= x && x <= upper {
