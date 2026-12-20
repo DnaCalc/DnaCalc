@@ -6458,6 +6458,12 @@ mod tests {
             ("=QUOTIENT(INDEX(7,0,0),2)", CalcValue::number(3.0)),
             ("=N(INDEX(5,0,0))", CalcValue::number(5.0)),
             ("=ISERROR(N(INDEX(5,0,0)))", CalcValue::logical(false)),
+            // The box {7;2} taken out of a group's cell (cfr2 fx-fn-pxt-1:
+            // `=@MROUND(INDEX(GROUPBY({"a";"a";"b"},{7;2;3},LAMBDA(x,x),0,0),1,2),1)` 7).
+            (
+                r#"=MROUND(INDEX(GROUPBY({"a";"a";"b"},{7;2;3},LAMBDA(x,x),0,0),1,2),1)"#,
+                CalcValue::number(7.0),
+            ),
         ] {
             assert_eq!(in_form(formula, FormulaForm::Legacy), legacy, "{formula}");
             assert_eq!(in_form(formula, FormulaForm::Dynamic), value_error, "{formula}");
