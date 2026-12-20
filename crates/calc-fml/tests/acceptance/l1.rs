@@ -670,6 +670,40 @@ mod arrays {
         }
     }
 
+    /// T and N over an array taken out of a group's cell (a box) run once per element and give an
+    /// array with no one value: #VALUE! as the formula's result and kept so by a function or an
+    /// operator lifted over it, read whole by ROWS, TYPE and SUM, and IFERROR gives it back as a
+    /// box showing its first element (Excel 16.0.20625, sweep280 whole r10 tn1 and money r11
+    /// FR-TN, b the group cell holding {"u";"v"}: `=ISERROR(T(b))` #VALUE!, `=ROWS(T(b))` 2,
+    /// `=TYPE(T(b))` 64, `=SUM(--ISERROR(T(b)))` 0, `=IFERROR(T(b),"x")` u).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn n_and_t_over_a_group_cell_give_an_array_with_no_one_value() {
+        let mut book = data();
+        let b = r#"INDEX(GROUPBY({"p";"p";"q"},{"u";"v";"w"},LAMBDA(x,x),0,0),1,2)"#;
+        let one = r#"INDEX(GROUPBY({"p";"q"},{"u";"w"},LAMBDA(x,x),0,0),1,2)"#;
+        let h = r#"INDEX(GROUPBY({"p";"p";"q"},{4;5;6},LAMBDA(x,x),0,0),1,2)"#;
+        for (formula, expected) in [
+            (format!("=T({b})"), e(W::Value)),
+            (format!("=ISERROR(T({b}))"), e(W::Value)),
+            (format!("=ERROR.TYPE(T({b}))"), e(W::Value)),
+            (format!("=ISERROR(ISERROR(T({b})))"), e(W::Value)),
+            (format!("=ISERROR(T({b})&\"\")"), e(W::Value)),
+            (format!("=ISERROR(T({one}))"), e(W::Value)),
+            (format!("=ISERROR(N({h}))"), e(W::Value)),
+            (format!("=ROWS(T({b}))"), n(2.0)),
+            (format!("=TYPE(T({b}))"), n(64.0)),
+            (format!("=SUM(--ISERROR(T({b})))"), n(0.0)),
+        ] {
+            assert_eq!(book.dynamic(&formula), expected, "{formula}");
+        }
+        let formula = format!("=IFERROR(T({b}),\"x\")");
+        let value = book.dynamic(&formula);
+        let array = value.as_array().unwrap_or_else(|| panic!("{formula}: {value:?}"));
+        assert!(array.is_boxed(), "{formula}: {value:?}");
+        assert_eq!(array.get(0, 0), Some(&t("u")), "{formula}");
+    }
+
     /// Excel 20625 (dc-mlhgn). A scalar INDEX still returns a reference.
     /// An array selector returns values, even with one selector or a zero
     /// selecting an entire row. A reference consumer keeps element errors.

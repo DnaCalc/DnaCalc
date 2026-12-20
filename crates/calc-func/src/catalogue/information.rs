@@ -301,12 +301,6 @@ pub(super) fn each(
     if argument.callable_value().is_some() {
         return Err(site.not_modelled(Some(0)));
     }
-    // A group's array taken out of its cell boxed is #VALUE! to N and T (dc-h9u; Excel 16.0.20625,
-    // sweep280 money r11 OV1: `=N(INDEX(GROUPBY({"a";"a";"b"},{1;2;3},LAMBDA(x,x),0,0),1,2))` and
-    // `=T(INDEX(GROUPBY({"a";"a";"b"},{"x";"y";"z"},LAMBDA(x,x),0,0),1,2))` are #VALUE!).
-    if array.is_boxed() {
-        return Err(Exit::Error(WorksheetErrorCode::Value));
-    }
     let mut cells = Vec::with_capacity(array.cell_count());
     for element in array.iter_row_major() {
         // A cell that holds an array (GROUPBY's over LAMBDA(x,x)) is read as its first element
@@ -323,10 +317,25 @@ pub(super) fn each(
         });
     }
     // The array is worked out element by element, as a lifted function's is (Excel 16.0.20625,
-    // sweep280 whole r11 la2: `=ROWS(LAMBDA(v,N(v))(t))` is 5 for t standing for five rows).
-    CalcArray::new(array.shape(), cells)
-        .map(|array| CalcValue::array(array.computed_for_group_index()))
-        .ok_or_else(|| site.not_modelled(Some(0)))
+    // sweep280 whole r11 la2: `=ROWS(LAMBDA(v,N(v))(t))` is 5 for t standing for five rows); over a
+    // box it has no one value, over a value box it is a value box (`CalcArray::over_box`; Excel
+    // 16.0.20625, sweep280 whole r13 bx4, r14 op2: `=N(B)` #VALUE! while `=SUM(N(B))` is 7 for B
+    // the box {6;1}, `=ROWS(N(B+0))` 2 while `=SUM(N(B+0))` is 6 for B {6;5}).
+    let worked = CalcArray::new(array.shape(), cells).ok_or_else(|| site.not_modelled(Some(0)))?;
+    Ok(CalcValue::array(over_array(array, worked)))
+}
+
+/// `worked`, what a function that reads its argument itself worked out element by element over
+/// `array`: given no one value over a box or such an array, a value box over a value box, and
+/// marked as worked out element by element otherwise (see `CalcArray::over_box`).
+pub(super) fn over_array(array: &CalcArray, worked: CalcArray) -> CalcArray {
+    if array.is_value_boxed() {
+        worked.value_boxed()
+    } else if array.is_boxed() || array.is_over_box() {
+        worked.over_box()
+    } else {
+        worked.computed_for_group_index()
+    }
 }
 
 /// Excel's tolerance for ISEVEN and ISODD, which no page states: the number's magnitude plus this,

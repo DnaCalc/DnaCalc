@@ -550,7 +550,8 @@ ported_shared_family! {
         };
         Ok(CalcValue::text(k::substitute(&text, &old, &new, instance).map_err(Exit::Error)?))
     }
-    // A group array taken out of its cell (boxed) is #VALUE!, as for N (information::each; also
+    // Over a group array taken out of its cell (boxed) T runs once per element and gives an array
+    // with no one value, #VALUE! as the formula's result, as N does (information::each; also
     // sweep280 text/r10 chars1.txt: T(INDEX(GROUPBY(..,LAMBDA(x,x),0,0),1,2)) for a group of one or
     // two texts).
     27 t_fn |s, a, sv| { super::information::each(s, &a[0], sv, t_of) }

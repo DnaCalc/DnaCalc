@@ -1900,6 +1900,10 @@ impl<'c> Lowering<'c> {
         let inner = Place::Unknown;
         let pairs = argc / 2;
         tasks.push(Task::Unbind(pairs));
+        tasks.push(Task::Emit {
+            block,
+            instruction: Instruction::HandOn,
+        });
         // LET's result is not adjusted: `=LET(a,1,(1+7*POWER(2,-52))-a)` is 7*2^-52 (dc-b1l).
         let _ = tail;
         self.lower_given_value(arguments[argc - 1], block, tasks);

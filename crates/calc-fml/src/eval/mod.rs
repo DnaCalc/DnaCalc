@@ -278,6 +278,7 @@ impl CompiledPlan {
                     | Instruction::ImplicitReference
                     | Instruction::ImplicitResult
                     | Instruction::NewArray
+                    | Instruction::HandOn
                     | Instruction::FormulaTextSource
                     | Instruction::Copy(_)
                     | Instruction::NearZeroGuard { .. }
@@ -873,6 +874,11 @@ enum Instruction {
     /// `TRANSPOSE(IFS(TRUE,x))`, `TRANSPOSE(TAKE(A1:B2,1))` and `TRANSPOSE(XLOOKUP(5,A1:A2,A1:B2))`
     /// show their first element).
     NewArray,
+    /// Pops LET's result and pushes it as a LET name holds a value (run.rs `handed_on`): a box's
+    /// worked-out array with no one value boxed, a value box as its first element (Excel
+    /// 16.0.20625, sweep280 whole r13 bx3, r14 fg2: `=LET(v,B,N(v))` is 6 and
+    /// `=COUNTA(LET(v,B,N(v))+0)` 1 for B the box {6;1} or {7;2}).
+    HandOn,
     /// Replace FORMULATEXT's retained operand and result by the INDEX
     /// source, preserving the shape of a valid one-cell reference.
     FormulaTextSource,
