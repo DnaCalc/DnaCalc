@@ -22,6 +22,8 @@
 //!   Its decimal publication is direct, unlike worksheet ROUND's radix16 scaling.
 //! - **Overflow.** A number / rate beyond binary64 gives 0; a target amount beyond binary64 gives
 //!   #NUM! at full precision and 0 otherwise.
+//! - **Text.** Number text is read with the host's number settings; only the en-ZA host's
+//!   reading is measured, so under another host profile it is refused ([`host_number`]).
 //! - **Arguments.** Every argument is read once as the add-in reads a single value, so nothing
 //!   lifts: an array, a multi-cell range and any worksheet error are #VALUE!, as is a call with
 //!   fewer than three or more than five arguments. See [`amount`], [`flag`] and [`places`].
@@ -32,6 +34,7 @@ use super::rounding::nearest_digits_exact as nearest_digits;
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
 use crate::value::{CalcValue, CoreRef, WorksheetErrorCode};
+use crate::value_text::measured_host_reader;
 
 pub(super) use calc_catalogue::euro_tools::SURFACE;
 use calc_catalogue::euro_tools::{CODE, ENTRIES as DECLARATIONS, EUROCONVERT};
@@ -111,9 +114,18 @@ fn unit(value: &CalcValue) -> Step<usize> {
         .map_or_else(value_error, Ok)
 }
 
-/// Text read as the add-in reads a number; `None` when it is not one, which is #VALUE!. Measured
-/// on this en-ZA machine: spaces round the text and inside parentheses go, a space may group digits
-/// (`"1 000"`), a sign may lead or trail (`"1-"` is -1), parentheses negate (`"(5)"`), the currency
+/// Text read as the add-in reads a number: with the operating system's number settings, so the
+/// grammar below is the en-ZA host's, the only one measured; under any other host profile the
+/// reading is refused as not modelled. `None` when the text is not a number, which is #VALUE!.
+fn host_number(site: &Site<'_>, text: &str, argument: usize) -> Step<Option<f64>> {
+    match site.environment().and_then(|environment| environment.profile.as_ref()) {
+        Some(profile) if !measured_host_reader(profile) => Err(site.not_modelled(Some(argument))),
+        _ => Ok(read_number(text)),
+    }
+}
+
+/// The en-ZA host's reading of number text, measured on that machine: spaces round the text and
+/// inside parentheses go, a space may group digits (`"1 000"`), a sign may lead or trail (`"1-"` is -1), parentheses negate (`"(5)"`), the currency
 /// `R` may lead, an exponent is E or D with a sign or none, and `&H` and `&O` are unsigned
 /// (`"&HFFFF"` is 65535). Commas, `$`, `%`, dates, `"1e"`, `"1 e 3"`, `"--1"`, `"(-5)"` and
 /// `"-(5)"` are not read.
@@ -186,14 +198,14 @@ fn read_number(text: &str) -> Option<f64> {
     Some(if negated { -value } else { sign * value })
 }
 
-/// The number to convert: a blank is 0, TRUE is -1 and FALSE 0, and text is [`read_number`]; text
+/// The number to convert: a blank is 0, TRUE is -1 and FALSE 0, and text is [`host_number`]; text
 /// that reads past binary64 is #NUM!.
-fn amount(value: &CalcValue) -> Step<f64> {
+fn amount(site: &Site<'_>, value: &CalcValue) -> Step<f64> {
     match value.core_ref() {
         CoreRef::Number(number) => Ok(number),
         CoreRef::Logical(logical) => Ok(if logical { -1.0 } else { 0.0 }),
         CoreRef::Empty | CoreRef::Missing => Ok(0.0),
-        CoreRef::Text(text) => match read_number(&text.to_string_lossy()) {
+        CoreRef::Text(text) => match host_number(site, &text.to_string_lossy(), 0)? {
             Some(number) if number.is_finite() => Ok(number),
             Some(_) => Err(Exit::Error(WorksheetErrorCode::Num)),
             None => value_error(),
@@ -204,7 +216,7 @@ fn amount(value: &CalcValue) -> Step<f64> {
 
 /// full_precision: absent, blank and zero are FALSE; any other number is TRUE, and text is
 /// `TRUE` or `FALSE` in any letter case or a number.
-fn flag(value: &CalcValue) -> Step<bool> {
+fn flag(site: &Site<'_>, value: &CalcValue) -> Step<bool> {
     match value.core_ref() {
         CoreRef::Logical(logical) => Ok(logical),
         CoreRef::Number(number) => Ok(number != 0.0),
@@ -216,7 +228,7 @@ fn flag(value: &CalcValue) -> Step<bool> {
             } else if text.eq_ignore_ascii_case("FALSE") {
                 Ok(false)
             } else {
-                match read_number(&text) {
+                match host_number(site, &text, 3)? {
                     Some(number) => Ok(number != 0.0),
                     None => value_error(),
                 }
@@ -228,11 +240,11 @@ fn flag(value: &CalcValue) -> Step<bool> {
 
 /// triangulation_precision, when given: a number or numeric text, rounded to an integer with
 /// halves to even; below 3 is #VALUE!, and past 16 bits #NUM!. A logical or a blank cell is #VALUE!.
-fn places(value: &CalcValue) -> Step<Option<i32>> {
+fn places(site: &Site<'_>, value: &CalcValue) -> Step<Option<i32>> {
     let number = match value.core_ref() {
         CoreRef::Missing => return Ok(None),
         CoreRef::Number(number) => number,
-        CoreRef::Text(text) => match read_number(&text.to_string_lossy()) {
+        CoreRef::Text(text) => match host_number(site, &text.to_string_lossy(), 4)? {
             Some(number) => number,
             None => return value_error(),
         },
@@ -260,11 +272,11 @@ fn convert(
     let source = single(site, arguments, 1, services)?;
     let target = single(site, arguments, 2, services)?;
     let full = match arguments.get(3).filter(|value| !value.is_missing()) {
-        Some(_) => flag(&single(site, arguments, 3, services)?)?,
+        Some(_) => flag(site, &single(site, arguments, 3, services)?)?,
         None => false,
     };
     let triangulation = match arguments.get(4).filter(|value| !value.is_missing()) {
-        Some(_) => places(&single(site, arguments, 4, services)?)?,
+        Some(_) => places(site, &single(site, arguments, 4, services)?)?,
         None => None,
     };
     let source_unit = unit(&source)?;
@@ -272,7 +284,7 @@ fn convert(
     let (_, source_rate, _) = UNITS[source_unit];
     let (_, target_rate, target_places) = UNITS[target_unit];
     let (from_euro, to_euro) = (source_unit == EURO, target_unit == EURO);
-    let number = amount(&number)?;
+    let number = amount(site, &number)?;
     site.binary64()?;
     if source_unit == target_unit {
         return site.number(number);
