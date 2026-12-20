@@ -3251,8 +3251,10 @@ fn ets_seasonality_keeps_a_long_peak_after_direct_period_three_competition() {
     exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 7.0);
 }
 
-/// Excel 16.0.20625.20142 keeps the dominant six-lag outlier until the
-/// spectral bin supporting the long period exceeds half the runner-up power.
+/// Excel 16.0.20625.20142 answers the six-lag spectral peak while the bin of
+/// the eleven-lag cycle holds at most half the power of the bin of its
+/// five-lag crest (sweep280 stats r13 f1: the same switch over a sweep of
+/// the fundamental's amplitude).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn ets_seasonality_requires_spectral_support_for_competing_long_cycles() {
