@@ -729,10 +729,10 @@ pub fn workspace_license() {
     let variants = [
         Variant {
             label: "copy-member-license-removed",
-            file: "apps/dna-calc/Cargo.toml",
+            file: "apps/dna-calc-preview/Cargo.toml",
             line: INHERIT_LINE,
             replacement: None,
-            wanted: &[("metadata", "dna-calc"), ("inherit", "dna-calc")],
+            wanted: &[("metadata", "dna-calc-preview"), ("inherit", "dna-calc-preview")],
         },
         Variant {
             label: "copy-fixture-license-removed",

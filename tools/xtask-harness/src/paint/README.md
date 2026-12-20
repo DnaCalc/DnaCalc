@@ -1,6 +1,6 @@
 # Excel sheet painting comparison
 
-`cargo xtask app paint-compare calc --out DIR` builds the app, generates the four authored
+`cargo xtask app paint-compare classic-preview --out DIR` builds the app, generates the four authored
 inputs through the existing fixture writer, captures Excel at 100/75/150%, closes its owned
 process, and captures both DOM and Canvas in headless Chrome through the app's upload route.
 Use `--bundle DIR`, `--workbook FILE`, `--zooms 100` or `--excel EXE` to select existing inputs.

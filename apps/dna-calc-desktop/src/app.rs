@@ -3,7 +3,7 @@
 //!
 //! The shell is skin deep. The page, the protocol and `dna_calc_worker::server::Server` are the
 //! ones the browser runs; the shell only carries the page's JSON texts and tile bytes between the
-//! page and a `Server` on this STA thread (`apps/dna-calc/web/desktop-bridge.js` is the page side),
+//! page and a `Server` on this STA thread (`apps/dna-calc-preview/web/desktop-bridge.js` is the page side),
 //! and gives that server what a browser worker cannot have: real XLL user functions, COM and RTD,
 //! and a fetch route without a cross-origin restriction. No behaviour lives here that a native UI
 //! would have to redo. The window chain, the WebView2 host and its bridge are
@@ -79,7 +79,7 @@ fn bind_automation(
 struct Options {
     /// Navigate here (the harness's bundle server), instead of mapping `assets`.
     url: Option<String>,
-    /// The built page (`cargo xtask app bundle calc`), mapped as `https://dnacalc.app/`.
+    /// The built page (`cargo xtask app bundle classic-preview`), mapped as `https://dnacalc.app/`.
     assets: Option<PathBuf>,
     xlls: Vec<PathBuf>,
     debug_port: Option<u16>,
@@ -1331,7 +1331,7 @@ Open the download page now?"
         if let Some(session) = &journal {
             web.add_script(&session.startup_script())?;
         }
-        web.add_script(include_str!("../../dna-calc/web/desktop-bridge.js"))?;
+        web.add_script(include_str!("../../dna-calc-preview/web/desktop-bridge.js"))?;
         web.add_script(include_str!("ribbon.js"))?;
         if let Some(folder) = &o.save_dir {
             std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
