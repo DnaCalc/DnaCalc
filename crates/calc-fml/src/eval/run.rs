@@ -2348,6 +2348,25 @@ impl Run<'_, '_> {
         } else {
             self.eager(target, &whole, synthetic)?
         };
+        // A function that returns an array, answering a cell held as a cell over either face and
+        // no array over the whole, is read as any other function answering one
+        // ([`Run::over_both_faces`]): it shows the one value's answer (Excel 16.0.20625, sweep280
+        // whole r15 sw2, r16 rf1 to rf3, U standing for 3;1;4 or 2;6;3, A1:A6 holding 10..60 and
+        // B1:B6 1..6: `=XLOOKUP(COUNT(U),B1:B4,A1:A4)`, its `+0` and
+        // `=XLOOKUP(COUNT(U),B1:B6,A1:A6,"none")` are 10, `=ROW(..)` of it is 1, and
+        // `=XLOOKUP(SUM(U),B1:B5,A1:A5)`, #N/A over the whole, is 30). Where XLOOKUP answers an
+        // area of one cell (its arrays not both written, [`CalcValue::written_reference`]) or a
+        // value, it shows the whole's (`=XLOOKUP(COUNT(U),{1;2;3;4;5},A1:A5)` and
+        // `=XLOOKUP(COUNT(U),B1:B5,{10;20;30;40;50})` 30, `=XLOOKUP(SUM(U),{3;8},A1:A2)` 20).
+        let cell = |value: &CalcValue| {
+            value.callable_value().is_none() && value.as_reference().is_some_and(ReferenceLike::is_cell)
+        };
+        if calc_catalogue::arguments::returns_array(target.0.spelling())
+            && shown.as_array().is_none()
+            && (cell(&seen) || cell(&shown))
+        {
+            return Ok(with_whole_face(seen, shown, self.one_values));
+        }
         // A reference the call gives over the whole array (XLOOKUP's return range) shows its values
         // (`=XLOOKUP(5,t,A1:A3)` is A3's value; sweep280 whole r10 vs6).
         let shown = match shown.as_reference() {
@@ -4657,12 +4676,27 @@ fn search_plan(target: Target, arguments: &[CalcValue]) -> Result<Option<UnreadP
     };
     // XMATCH's and XLOOKUP's match_mode and search_mode as their kernel reads them (calc-func
     // lookup.rs, `modes`): an omitted mode is its default, a blank one 0, any other number or
-    // logical its whole-number floor. A mode of another kind reads every element.
+    // logical its whole-number floor, and a text of a sign and digits (`"0"`, `"-1"`) the number
+    // it spells, as in every locale. A mode of another kind reads every element.
+    let whole_text = |text: &calc_func::value::ExcelText| {
+        let text = text.to_string_lossy();
+        let (sign, digits) = match text.strip_prefix('-') {
+            Some(digits) => (-1.0, digits),
+            None => (1.0, text.strip_prefix('+').unwrap_or(&text)),
+        };
+        if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        calc_func::number_literal(digits).map(|number| sign * number)
+    };
     let mode_number = |index: usize, default: f64| match arguments.get(index) {
         None => Some(default),
         Some(value) if value.is_missing() => Some(default),
         Some(value) if value.is_empty() => Some(0.0),
-        Some(_) => number(index, default).map(calc_func::whole_number_floor),
+        Some(value) => match value.as_text() {
+            Some(text) => whole_text(text),
+            None => number(index, default).map(calc_func::whole_number_floor),
+        },
     };
     // An exact, wildcard or regex match stops at the first hit in the search's order.
     let exact =
@@ -5152,7 +5186,14 @@ fn given_on_as_one_value(value: &CalcValue) -> bool {
 /// `=IF(TRUE,N(B))` 9, `=COUNTA(IF(TRUE,N(B))+0)` 1, `=N(IF(TRUE,N(B)))` #VALUE!,
 /// `=SUM(LET(r,N(B),r))` 9 and `=TYPE(LET(r,N(B),r))` 1, while `=ROWS(IF(TRUE,B+0))` and
 /// `=LET(v,B+0,ROWS(v))` are 1).
+///
+/// A reference written in the formula is handed on as an ordinary one, while a written whole
+/// number keeps its mark ([`CalcValue::written_reference`]; sweep280 whole r16 rf3:
+/// `=XLOOKUP(COUNT(U),LET(r,B1:B6,r),A1:A6)` is what it gives over U's whole array).
 fn handed_on(value: CalcValue) -> CalcValue {
+    if value.as_reference().is_some() {
+        return value.worked_out();
+    }
     match value.as_array() {
         // What IFERROR or IFNA gave back is worked out where IF, CHOOSE or a LET name take it
         // ([`given_back`]).

@@ -771,6 +771,19 @@ mod arrays {
             (format!("=SUM(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0)]),
             (format!("=OFFSET(A1,COUNT({u})-1,0,1,1)"), vec![n(1.0)]),
             (format!("=OFFSET(A1,COUNT({u}),0)"), vec![n(2.0)]),
+            // XLOOKUP's match of one cell is a cell over a lookup and a return array both written
+            // in the formula, and an area of one cell over arrays given otherwise (Excel
+            // 16.0.20625, sweep280 whole r15 shown-face2 0015, r16 rf1 to rf3, U standing for 3;1;4
+            // or 2;6;3, A1:A6 holding 10..60 and B1:B6 1..6: `=XLOOKUP(COUNT(U),B1:B4,A1:A4)`, over
+            // `(B1:B6)` and `$B$1:$B$6` and with `+0` 10, over `{1;2;3;4;5}`, `IF(TRUE,B1:B6)` and
+            // `LET(r,B1:B6,r)` 30).
+            (format!("=XLOOKUP(COUNT({u}),A1:A3,B1:B3)"), vec![n(10.0)]),
+            (format!("=XLOOKUP(COUNT({u}),(A1:A3),$B$1:$B$3)"), vec![n(10.0)]),
+            (format!("=XLOOKUP(COUNT({u}),A1:A3,B1:B3)+0"), vec![n(10.0)]),
+            (format!("=XLOOKUP(COUNT({u}),{{1;2;3}},B1:B3)"), vec![n(30.0)]),
+            (format!("=XLOOKUP(COUNT({u}),IF(TRUE,A1:A3),B1:B3)"), vec![n(30.0)]),
+            (format!("=XLOOKUP(COUNT({u}),LET(r,A1:A3,r),B1:B3)"), vec![n(30.0)]),
+            (format!("=XLOOKUP(COUNT({u}),A1:A3,CHOOSE(1,B1:B3))"), vec![n(30.0)]),
         ] {
             assert_eq!(shown(book.dynamic(&formula)), expected, "{formula}");
         }

@@ -1105,6 +1105,14 @@ enum ValueMetadata {
     Whole(CalcValue),
 }
 
+/// The one mark shared by every written number and reference ([`CalcValue::written`],
+/// [`CalcValue::written_reference`]): a literal or a reference is pushed each time its formula runs.
+fn written_mark() -> Arc<ValueMetadata> {
+    static WRITTEN: std::sync::LazyLock<Arc<ValueMetadata>> =
+        std::sync::LazyLock::new(|| Arc::new(ValueMetadata::Written));
+    Arc::clone(&WRITTEN)
+}
+
 impl fmt::Debug for CalcValue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut out = f.debug_struct("CalcValue");
@@ -1256,26 +1264,42 @@ impl CalcValue {
     /// written as 1 make its answer a cell (Excel 16.0.20625, sweep280 lookup r14 G-one and H-one).
     /// Any other number is an ordinary one.
     pub fn written(value: f64) -> Self {
-        // One mark shared by every written number: a literal is pushed each time its formula runs.
-        static WRITTEN: std::sync::LazyLock<Arc<ValueMetadata>> =
-            std::sync::LazyLock::new(|| Arc::new(ValueMetadata::Written));
         if value.fract() == 0.0 && (0.0..=65535.0).contains(&value) {
             Self {
                 core: CoreValue::Number(value),
-                metadata: Some(Arc::clone(&WRITTEN)),
+                metadata: Some(written_mark()),
             }
         } else {
             Self::number(value)
         }
     }
 
-    /// Whether the value is a whole number written in the formula ([`Self::written`]).
+    /// A reference written in the formula (`B1:B6`, `(B1:B6)`, `$B$1:$B$6`, `A1`), held apart from
+    /// a reference a function, an operator or a LET name gave, which it is equal to everywhere.
+    /// XLOOKUP reads it: its match of one cell is a cell only when its lookup and return arrays
+    /// are both written (Excel 16.0.20625, sweep280 whole r16 rf2, rf3: `=OFFSET(XLOOKUP(1,B1:B6,
+    /// A1:A6),COUNT(U),0)` moves from a cell, `=OFFSET(XLOOKUP(1,{1;2;3;4;5;6},A1:A6),COUNT(U),0)`
+    /// from an area, and so `=XLOOKUP(COUNT(U),B1:B6,A1:A6)` shows what it gives over U's one
+    /// value, while over `(B1:B6)` and `$B$1:$B$6` too, but over `IF(TRUE,B1:B6)`,
+    /// `LET(r,B1:B6,r)`, `CHOOSE(1,B1:B6)`, `OFFSET(B1,0,0,6)`, `INDIRECT("B1:B6")`,
+    /// `INDEX(B1:B6,0,1)`, `TAKE(B1:B6,6)`, `B1:B6 B1:C6` or with the return array so given, what it
+    /// gives over the whole).
+    pub fn written_reference(reference: ReferenceLike) -> Self {
+        Self {
+            core: CoreValue::Reference(reference),
+            metadata: Some(written_mark()),
+        }
+    }
+
+    /// Whether the value is a whole number or a reference written in the formula
+    /// ([`Self::written`], [`Self::written_reference`]).
     pub fn is_written(&self) -> bool {
         matches!(self.metadata.as_deref(), Some(ValueMetadata::Written))
     }
 
     /// This value as a function's answer gives it: a written whole number ([`Self::written`])
-    /// becomes an ordinary number; any other value is left as it is.
+    /// becomes an ordinary number, a written reference ([`Self::written_reference`]) an ordinary
+    /// reference; any other value is left as it is.
     pub fn worked_out(self) -> Self {
         if self.is_written() {
             Self { core: self.core, metadata: None }
