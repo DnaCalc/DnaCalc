@@ -116,6 +116,11 @@ fn odd_out(site: &Site<'_>, result: Result<f64, odd::OddBondEvalError>) -> Step<
     }
 }
 
+/// [`odd_out`] for a price whose subnormal result is published as it is.
+fn odd_subnormal_out(site: &Site<'_>, result: Result<f64, odd::OddBondEvalError>) -> Step<CalcValue> {
+    super::kit::out_with_subnormal(site, result.map_err(|error| odd::map_odd_bond_error_to_ws(&error)))
+}
+
 /// Odd-bond functions validate frequency before reading the optional basis.
 fn odd_frequency(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<f64> {
     let frequency = required_num(site, a, index)?;
@@ -357,7 +362,8 @@ ported_shared_family! {
     }
     25 oddlprice_fn |s, a, sv| {
         let dates = [bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?];
-        odd_out(s, odd::oddlprice_kernel(dates[0], dates[1], dates[2], required_num(s, a, 3)?, required_num(s, a, 4)?, required_num(s, a, 5)?, odd_frequency(s, a, 6)?, if given(a, 7) { Some(num_without_logical(s, a, 7)?) } else { None }))
+        // Its last step is a difference, which keeps a result below the normal range.
+        odd_subnormal_out(s, odd::oddlprice_kernel(dates[0], dates[1], dates[2], required_num(s, a, 3)?, required_num(s, a, 4)?, required_num(s, a, 5)?, odd_frequency(s, a, 6)?, if given(a, 7) { Some(num_without_logical(s, a, 7)?) } else { None }))
     }
     26 oddlyield_fn |s, a, sv| {
         let dates = [bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?];
