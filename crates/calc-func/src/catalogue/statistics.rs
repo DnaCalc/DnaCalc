@@ -390,23 +390,32 @@ ported_shared_family! {
         if values.is_empty() || values.iter().any(|v| *v <= 0.0 || super::kit::excel_hi16_zero(*v)) {
             return fail(WorksheetErrorCode::Num);
         }
-        // Values all equal give that value, bit for bit and a subnormal too, with no log/exp
-        // round trip (Excel 16.0.20625, sweep280 stats review: `=GEOMEAN(C3)` over
-        // 1.5*2^-1022-2^-1022 is 0x0008000000000000; s17 again, bare: `=GEOMEAN(0.7,0.7,0.7,0.7,0.7)`
-        // is 0x3fe6666666666666, `=GEOMEAN(1E+300,1E+300)` 1E+300, `=GEOMEAN(G3,G3)` G3).
+        // The equal-positive identity also avoids product underflow followed
+        // by a log/exp round trip across the minimum-normal boundary.
+        // That value is published as it is, a subnormal too (Excel 16.0.20625, sweep280 stats
+        // review: `=GEOMEAN(C3)` over 1.5*2^-1022-2^-1022 is 0x0008000000000000).
         if values.iter().all(|value| *value == values[0]) {
             return out_with_subnormal(s, Ok(values[0]));
         }
-        // One route for every product (excel_numeric::excel_geomean): the significands' product
-        // with the exponents summed apart, rooted by the exponent's quotient. A root below the
-        // normal range is published as the route writes it, a subnormal too (sweep280 stats:
-        // `=GEOMEAN(C1:C3)` over 0.25, 0.5 and 0.75 times 2^-1022 is 0x0007c69379f4605c), and an
-        // infinite one as the number Excel holds in its cell (r14 geo3: GEOMEAN of 1,061
-        // quarters, a half and 38 ones is +inf).
-        match k::excel_numeric::excel_geomean(&values) {
-            None => fail(WorksheetErrorCode::Num),
-            Some(root) if root.is_infinite() => Ok(CalcValue::number(root)),
-            Some(root) => out_with_subnormal(s, Ok(root)),
+        // R26: each product assignment stores from x87 PC64. Independent
+        // GEOMEAN(product,1,1) readings distinguish this loop from plain
+        // binary64 without assuming the private root implementation.
+        // The current root reconstruction still has recorded mismatches.
+        // The overflow/underflow fallback remains a separate open question.
+        // A stored product step that is not normal (infinite, or subnormal and later back in
+        // range) takes the extended-product route (dc-7zp9k).
+        let mut product = 1.0;
+        let mut normal = true;
+        for &x in &values {
+            product = k::excel_numeric::excel_x87_mul(product, x);
+            normal &= product.is_normal();
+        }
+        // A root below the normal range is published as the split writes it (sweep280 stats:
+        // `=GEOMEAN(C1:C3)` over 0.25, 0.5 and 0.75 times 2^-1022 is 0x0007c69379f4605c).
+        if normal {
+            s.number(k::excel_numeric::excel_root_x87(product, values.len()))
+        } else {
+            out_with_subnormal(s, Ok(k::excel_numeric::excel_geomean_extended(&values)))
         }
     }
     4 harmean |s, a, sv| {
