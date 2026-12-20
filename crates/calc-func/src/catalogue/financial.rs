@@ -502,7 +502,10 @@ ported_shared_family! {
     5 rate_fn |s, a, sv| {
         let [nper, pmt, pv, fv] = annuity_arguments(s, a)?;
         let t = balance_timing(s, a)?;
-        let g = if a.len() > 5 { Some(num(s, a, 5)?) } else { None };
+        // The guess is handed to the kernel as stored: Excel's number past the largest double is no
+        // number above -1, so it is #VALUE! as a guess of -1 is (cfr2 S07, Excel 16.0.20625, C6 =
+        // ROUND(8E+307*2,-308): `=RATE(10,-100,1000,0,0,C6)` is #VALUE!).
+        let g = if a.len() > 5 { Some(num_as_stored(s, a, 5)?) } else { None };
         let value = tv::rate(nper, pmt, pv, fv, t, g);
         out_with_subnormal(s, value.map_err(tv_error))
     }
