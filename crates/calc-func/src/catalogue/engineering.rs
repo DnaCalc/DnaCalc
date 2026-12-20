@@ -15,7 +15,6 @@ use crate::ported::complex_family::{
     ParsedComplex, format_complex_text, normalize_zero, parse_complex_text_with, suffix_from_operands,
 };
 use crate::ported::engineering_radix_family as radix;
-use crate::ported::real_policy::beyond_every_number;
 use crate::ported::{self as k};
 use crate::value::{CalcValue, CoreRef, ExcelText, WorksheetErrorCode};
 
@@ -190,13 +189,15 @@ fn complex_number(
 }
 
 /// A number DELTA and GESTEP compare: a logical is #VALUE!, a subnormal is kept, and a number past
-/// the largest double is the value past every finite one, with its sign ([`beyond_every_number`]):
-/// GESTEP(E1,1) is 1, GESTEP(E2,1) and GESTEP(1,E1) 0, DELTA(E1,1) 0 (Excel 16.0.20625, sweep280
-/// money r5 OVR-ENG, E1 = ROUND(8E+307*2,-308), E2 its negative).
+/// the largest double is the number it is, compared in [`crate::ported::real_policy::value_order`]: past every finite one with
+/// its sign, two of them by their size (Excel 16.0.20625, sweep280 money r5 OVR-ENG, E1 =
+/// ROUND(8E+307*2,-308), E2 its negative: GESTEP(E1,1) is 1, GESTEP(E2,1) and GESTEP(1,E1) 0,
+/// DELTA(E1,1) 0; whole r12 s11 and d1, B2 = ROUND(2^1023*(2-2^-52),-307), B7 the same rounded to
+/// -298: DELTA(E1,B2), DELTA(B2,B7) and GESTEP(B7,B2) are 0, GESTEP(B2,B7) and DELTA(E2,E2) 1).
 fn compared(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<f64> {
     super::kit::reject_logical(&a[index])?;
     if a[index].is_excel_overflow() {
-        return Ok(beyond_every_number(a[index].as_number().expect("a stored number")));
+        return Ok(a[index].as_number().expect("a stored number"));
     }
     super::kit::num_with_subnormal(site, a, index)
 }
