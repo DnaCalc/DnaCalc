@@ -1745,19 +1745,24 @@ impl Run<'_, '_> {
             && one_value
         {
             let one = self.admit_value(value.clone(), Admission::IntersectAll)?;
-            // A function that returns an array (TRANSPOSE, whose place intersects a reference in a
-            // legacy formula) takes it as the box it stands for, whose one value is that
-            // intersection ([`CalcArray::boxed_as`]; sweep280 whole r15 ix2, fz-type, at AC1:
+            // A function that returns an array takes the reference's values given on as one value,
+            // of which a function reads that intersection ([`CalcArray::given_as_one_value_seen_as`]):
+            // its call is worked out over both ([`one_value_admitted`], [`Run::over_whole_and_one_value`]),
+            // as over any array given on as one value. Of the places that intersect a reference
+            // (TYPE's, TRANSPOSE's, the criteria of COUNTIF and its kin) only TRANSPOSE's belongs to
+            // such a function. Excel 16.0.20625, sweep280 whole r15 ix2, fz-type, at AC1:
             // `=TRANSPOSE(INDEX(GROUPBY({"a";"b"},{1;3},LAMBDA(x,B1:C2),0,0),1,2))` spills
             // 5|6;7|8 over B1:C2 holding 5, 6, 7, 8 by columns, `=SUM(..)` of it over A1:A3 is A1's
-            // value and over A1:C1 #VALUE!).
+            // value and over A1:C1 #VALUE!, and `=ROWS(..)`, `=COLUMNS(..)` of it are 1.
             if !calc_catalogue::arguments::returns_array(target.0.spelling()) {
                 return Ok(one);
             }
             let reference = value.as_reference().expect("a group cell's reference");
             let values = self.reader.values_of(reference)?;
             return Ok(match values.core_ref() {
-                CoreRef::Array(array) => CalcValue::array(array.clone().boxed_as(one)),
+                CoreRef::Array(array) => CalcValue::array(
+                    array.clone().ordinary().given_as_one_value_seen_as(one, self.one_values.next()),
+                ),
                 _ => one,
             });
         }
@@ -4804,12 +4809,10 @@ fn reference_array(value: &CalcValue) -> bool {
 /// ISREF is FALSE.
 
 /// The one value of `array`, an array given on as one value or a box: what a call over its one
-/// value worked out ([`CalcArray::seen_as_one_value`]), the intersection of the reference a box
-/// stands for ([`CalcArray::boxed_as`]), or else its first element.
+/// value worked out ([`CalcArray::seen_as_one_value`]), or else its first element.
 fn one_value(array: &CalcArray) -> CalcValue {
     array
         .seen_as_one_value()
-        .or_else(|| array.box_one_value())
         .cloned()
         .unwrap_or_else(|| first_element(array))
 }

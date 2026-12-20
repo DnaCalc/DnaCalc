@@ -590,19 +590,12 @@ fn transpose(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
     // An array taken out of a group's cell is turned and given on as one value, as FILTER gives
     // it back ([`CalcArray::given_as_one_value`]; Excel 16.0.20625, sweep280 money r9 FB3: with b
     // INDEX(GROUPBY({"a";"b"},{1;3},LAMBDA(x,{7,8}),0,0),1,2), `=TRANSPOSE(b)` spills 7;8 and
-    // `=ROWS(TRANSPOSE(b))` is 1). So is the box a reference a group's cell holds stands for, whose
-    // one value is the reference's intersection with the formula's cell ([`CalcArray::boxed_as`];
-    // sweep280 lookup r12 A14, whole r15 ix2, fz-type: with g = GROUPBY({"a";"b"},{1;3},
-    // LAMBDA(x,A1:A3),0,0) and the formula in row 1, `=TRANSPOSE(INDEX(g,1,2))` spills 1|2|3 while
-    // `=ROWS(..)` and `=COLUMNS(..)` of it are 1 and `=SUM(..)` 1).
+    // `=ROWS(TRANSPOSE(b))` is 1). A reference a group's cell holds reaches TRANSPOSE already as
+    // its values given on as one value (calc-fml `Run::admit`), and calc-fml works TRANSPOSE out
+    // over both faces of that, as over any such array (sweep280 lookup r12 A14, whole r15 ix2).
     let boxed = array.is_boxed();
-    let one = array.box_one_value().cloned();
     CalcArray::from_rows(transposed)
-        .map(|turned| match (boxed, one) {
-            (true, Some(one)) => turned.given_as_one_value_seen_as(one, sv.one_value_made()),
-            (true, None) => turned.given_as_one_value(sv.one_value_made()),
-            (false, _) => turned,
-        })
+        .map(|turned| if boxed { turned.given_as_one_value(sv.one_value_made()) } else { turned })
         .map(CalcValue::array)
         .ok_or_else(|| site.not_modelled(None))
 }
