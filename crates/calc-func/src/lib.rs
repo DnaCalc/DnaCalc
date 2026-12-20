@@ -139,6 +139,13 @@ pub fn number_literal(text: &str) -> Option<f64> {
     coerce::number_literal(text)
 }
 
+/// A whole number read from `number` as Excel floors the modes of XMATCH and XLOOKUP and the parts
+/// of DATE: the floor taken after adding 2^31 in extended precision, so a number a few ulps under a
+/// whole number reads as that whole number.
+pub fn whole_number_floor(number: f64) -> f64 {
+    ported::text_kernels::date_integer_floor(number)
+}
+
 /// Excel's adjustment of a final addition or subtraction: a nonzero result becomes
 /// positive zero when its biased binary64 exponent is at least 50 below the left
 /// operand's. The left operand decides, rather than the larger operand or any

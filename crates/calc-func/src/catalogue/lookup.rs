@@ -468,6 +468,49 @@ impl Line<'_> {
         }
     }
 
+    /// The cell at position `at`, which is below the line's length: its value, or None when it
+    /// is blank. An area reads that cell alone (the reader's one-cell read).
+    fn at(
+        &self,
+        site: &Site<'_>,
+        services: &mut EvalServices<'_>,
+        at: u64,
+    ) -> Step<Option<CalcValue>> {
+        let mut found = None;
+        let one = match *self {
+            Line::Area { area, index } => {
+                let first = area.first();
+                let cell = if area.row_count() == 1 {
+                    (first.row(), first.column() + at as u32)
+                } else {
+                    (first.row() + at as u32, first.column())
+                };
+                Line::Area {
+                    area: span(area, cell, cell),
+                    index,
+                }
+            }
+            Line::Array {
+                array,
+                along_row,
+                fixed,
+            } => {
+                let (row, column) = if along_row {
+                    (fixed, at as usize)
+                } else {
+                    (at as usize, fixed)
+                };
+                Line::One(array.get(row, column).expect("a cell of the array"))
+            }
+            Line::One(value) => Line::One(value),
+        };
+        one.scan(site, services, &mut |_, value| {
+            found = Some(value.clone());
+            Ok(ControlFlow::Break(()))
+        })?;
+        Ok(found)
+    }
+
     /// The held cells of the line, in order.
     fn held(&self, site: &Site<'_>, services: &mut EvalServices<'_>) -> Step<Held> {
         let mut cells = Vec::new();
@@ -489,14 +532,6 @@ struct Held {
 }
 
 impl Held {
-    /// The value at `at`, which is below `len`: the held cell's, or Empty.
-    fn value(&self, at: u64) -> Option<&CalcValue> {
-        self.cells
-            .binary_search_by(|(held, _)| held.cmp(&at))
-            .ok()
-            .map(|found| &self.cells[found].1)
-    }
-
     /// The first (`from_end` false) or last blank position, if any.
     fn blank(&self, from_end: bool) -> Option<u64> {
         if from_end {
@@ -1026,19 +1061,22 @@ fn xmatch_linear(
     }
 }
 
-/// XMATCH's binary search (search_mode 2 or -2): see the module documentation.
+/// XMATCH's binary search (search_mode 2 or -2): see the module documentation. It reads only the
+/// cells it probes, as [`bisect_area`] does.
 fn xmatch_binary(
     site: &Site<'_>,
-    held: &Held,
+    services: &mut EvalServices<'_>,
+    line: Line<'_>,
     key: Item<'_>,
     mode: Mode,
     descending: bool,
 ) -> Step<Option<u64>> {
-    let (mut lo, mut hi) = (0i64, held.len as i64 - 1);
+    let (mut lo, mut hi) = (0i64, line.len() as i64 - 1);
     let (mut exact, mut candidate) = (None, None);
     while lo <= hi {
         let mid = (lo + hi) / 2;
-        let cell = match held.value(mid as u64) {
+        let value = line.at(site, services, mid as u64)?;
+        let cell = match &value {
             Some(value) => item(site, 1, value)?,
             None => Item::Blank,
         };
@@ -1160,8 +1198,7 @@ fn xsearch(
         Search::FirstToLast => xmatch_linear(site, services, line, key, mode, false),
         Search::LastToFirst => xmatch_linear(site, services, line, key, mode, true),
         Search::Ascending | Search::Descending => {
-            let held = line.held(site, services)?;
-            xmatch_binary(site, &held, key, mode, search == Search::Descending)
+            xmatch_binary(site, services, line, key, mode, search == Search::Descending)
         }
     }
 }

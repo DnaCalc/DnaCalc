@@ -4409,7 +4409,18 @@ fn search_plan(target: Target, arguments: &[CalcValue]) -> Result<Option<UnreadP
             .as_number()
             .or_else(|| value.as_logical().map(|logical| if logical { 1.0 } else { 0.0 })),
     };
-    let exact = |mode: Option<f64>| matches!(mode, Some(mode) if mode == 0.0 || mode == 2.0);
+    // XMATCH's and XLOOKUP's match_mode and search_mode as their kernel reads them (calc-func
+    // lookup.rs, `modes`): an omitted mode is its default, a blank one 0, any other number or
+    // logical its whole-number floor. A mode of another kind reads every element.
+    let mode_number = |index: usize, default: f64| match arguments.get(index) {
+        None => Some(default),
+        Some(value) if value.is_missing() => Some(default),
+        Some(value) if value.is_empty() => Some(0.0),
+        Some(_) => number(index, default).map(calc_func::whole_number_floor),
+    };
+    // An exact, wildcard or regex match stops at the first hit in the search's order.
+    let exact =
+        |mode: Option<f64>| matches!(mode, Some(mode) if mode == 0.0 || mode == 2.0 || mode == 3.0);
     // The next smaller or larger stops at an exact match (batch c12 of 2026-12-18:
     // `=XMATCH(3,B2:E2*1,-1)` is 2 where E2 is the formula's cell): the call is asked for one, and
     // finding none it reads on.
@@ -4435,7 +4446,7 @@ fn search_plan(target: Target, arguments: &[CalcValue]) -> Result<Option<UnreadP
         "MATCH" => matches!(number(2, 1.0), Some(mode) if mode != 0.0),
         "XMATCH" | "XLOOKUP" => {
             let search = if name == "XMATCH" { 3 } else { 5 };
-            matches!(number(search, 1.0), Some(search) if search == 2.0 || search == -2.0)
+            matches!(mode_number(search, 1.0), Some(search) if search == 2.0 || search == -2.0)
         }
         "VLOOKUP" | "HLOOKUP" => matches!(number(3, 1.0), Some(mode) if mode != 0.0),
         "LOOKUP" => true,
@@ -4462,10 +4473,10 @@ fn search_plan(target: Target, arguments: &[CalcValue]) -> Result<Option<UnreadP
         "XMATCH" | "XLOOKUP" => {
             // match_mode and search_mode: XMATCH's third and fourth, XLOOKUP's fifth and sixth.
             let (mode, search) = if name == "XMATCH" { (2, 3) } else { (4, 5) };
-            if !(exact(number(mode, 0.0)) || nearest(number(mode, 0.0))) {
+            if !(exact(mode_number(mode, 0.0)) || nearest(mode_number(mode, 0.0))) {
                 return Ok(None);
             }
-            match ends(number(search, 1.0)) {
+            match ends(mode_number(search, 1.0)) {
                 Some(reverse) => reverse,
                 None => return Ok(None),
             }
@@ -4514,7 +4525,7 @@ fn search_plan(target: Target, arguments: &[CalcValue]) -> Result<Option<UnreadP
     let mut given = arguments.to_vec();
     given[1] = CalcValue::array(array.with_cells(held).expect("the same cells"));
     if let Some(at) = mode_at
-        && nearest(number(at, 0.0))
+        && nearest(mode_number(at, 0.0))
     {
         given[at] = CalcValue::number(0.0);
     }
