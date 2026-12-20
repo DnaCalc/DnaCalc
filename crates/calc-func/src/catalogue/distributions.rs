@@ -477,9 +477,12 @@ fn chisq_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) ->
         for cell in sample {
             match cell.core_ref() {
                 CoreRef::Error(code) => return fail(code).map_err(paired_cell_error),
-                // A reference an array of references holds is #NUM!, as in T.TEST's samples
-                // (Excel 16.0.20625, sweep280 T05: `=CHITEST(VSTACK(OFFSET(K1,{0;1},0),2),{1;2;2})`).
-                CoreRef::Reference(_) => return fail(WorksheetErrorCode::Num),
+                // A reference or an array that a cell of the sample holds is #NUM! at its place in
+                // this scan, as in T.TEST's and F.TEST's samples (Excel 16.0.20625, sweep280 T05:
+                // `=CHITEST(VSTACK(OFFSET(K1,{0;1},0),2),{1;2;2})`; dist r12 CHIARR, a GROUPBY cell
+                // holding {10;20}: #NUM! before a later #N/A, a zero expected value or text, and
+                // `=CHITEST(VSTACK({#N/A,1},GROUPBY(..)),..)` is #N/A).
+                CoreRef::Reference(_) | CoreRef::Array(_) => return fail(WorksheetErrorCode::Num),
                 CoreRef::Number(_) => has_number = true,
                 _ => {}
             }
