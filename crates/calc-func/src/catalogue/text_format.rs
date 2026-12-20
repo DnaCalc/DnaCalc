@@ -105,6 +105,7 @@ fn rendered(site: &Site<'_>, result: Result<String, Failure>) -> Step<CalcValue>
             Ok(crate::catalogue::kit::text_value(&text))
         }
         Err(Failure::Value) => fail(WorksheetErrorCode::Value),
+        Err(Failure::Num) => fail(WorksheetErrorCode::Num),
         Err(Failure::NotModelled) => Err(site.not_modelled(None)),
     }
 }

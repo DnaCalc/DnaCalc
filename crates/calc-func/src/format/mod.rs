@@ -46,6 +46,8 @@ use crate::locale::{
 pub(crate) enum Failure {
     /// Excel gives #VALUE!.
     Value,
+    /// Excel gives #NUM!.
+    Num,
     /// Excel's text is not modelled.
     NotModelled,
 }
@@ -2424,7 +2426,8 @@ fn render_cell_text(
     use crate::value::CoreRef;
     let failure = |failure: Failure| match failure {
         Failure::Value => CellFormatError::Unshowable,
-        Failure::NotModelled => CellFormatError::NotModelled,
+        // What a cell shows where TEXT is #NUM! is not measured.
+        Failure::Num | Failure::NotModelled => CellFormatError::NotModelled,
     };
     let core = value.core_ref();
     if matches!(core, CoreRef::Number(_) | CoreRef::Text(_)) && has_repeated_format_tag(code) {
@@ -2800,9 +2803,18 @@ fn render_text_overflow(profile: &FormatProfile, value: f64, code: &str) -> Rend
             .map(|i| literal_text(i, profile))
             .collect::<Result<String, Failure>>();
     }
-    if parsed.iter().any(|i| matches!(i, Item::Exponent(_)))
+    if let Some(exponent_at) = parsed.iter().position(|i| matches!(i, Item::Exponent(_)))
         && !parsed.iter().any(|i| matches!(i, Item::TextPlaceholder))
     {
+        // A mantissa of one integer place is written as zero; more places step the exponent by
+        // their count (engineering notation), a step the overflow number, which has no exponent of
+        // its own, cannot take: #NUM! (Excel 16.0.20625, cfr2 fx-fn-s63-1: TEXT(A10,"0.0E+0"),
+        // "0.00E+00", "[Red]0.0E+0", "[Blue]0.0E+0" are 0.0E+0 or 0.00E+00, "##0.0E+0" #NUM!).
+        let mantissa = &parsed[..exponent_at];
+        let whole = &mantissa[..mantissa.iter().position(|i| *i == Item::Point).unwrap_or(mantissa.len())];
+        if whole.iter().filter(|i| matches!(i, Item::Digit(_))).count() > 1 {
+            return Err(Failure::Num);
+        }
         return numeric(profile, 0.0, &parsed, false, None, None);
     }
     Err(Failure::Value)
@@ -3553,6 +3565,10 @@ mod tests {
         );
         assert_eq!(cell(&pos, "#,##0.00"), Err(CellFormatError::Unshowable));
         assert_eq!(cell(&pos, "yyyy-mm-dd"), Err(CellFormatError::Unshowable));
+        // Excel 16.0.20625, cfr2 fx-fn-s63-1: one integer place writes zero, more #NUM!.
+        let overflow = pos.as_number().unwrap();
+        assert_eq!(text_overflow(&profile, overflow, "[Red]0.0E+0"), Ok("0.0E+0".to_owned()));
+        assert_eq!(text_overflow(&profile, overflow, "##0.0E+0"), Err(Failure::Num));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
