@@ -11,6 +11,11 @@
 //! - `R`, the currency symbol of the Windows locale en-ZA, before the amount (`R1`), which Excel
 //!   reads in upper case only (`r1` is #VALUE!); a lower-case r is left undecided all the same.
 //!
+//! Two rules of where characters stand decide more text: a time marker or the exponent mark that
+//! is the first word and stands before the first digit (`A 123`, `-E5`, `AM 10:30`), and, anywhere,
+//! any of the characters `*?~<>=@#!&^_{}[]|\;`, the double quote and the backquote, which no
+//! number form of any locale holds (Excel 16.0.20625, sweep280 stats r12 words2, words3, words4).
+//!
 //! So the rule finds that text holding any other word, such as the labels `2016-17 Winter` and
 //! `Q1 2016`, is not a number: read as a number it is #VALUE!, it meets no number criterion under
 //! =, and as a criterion it asks for text. Text holding only these words, or no word, is not
@@ -62,19 +67,28 @@ pub(crate) fn cannot_be_number(units: &[u16]) -> bool {
     if !units.iter().all(|&unit| (0x20..=0x7E).contains(&unit)) {
         return false;
     }
-    // The time markers come after a time and the exponent mark after a mantissa, so text that
-    // starts with one of them and goes on with digits only reads as no number in any form
-    // (Excel 16.0.20625, sweep280 stats r7 words1: VALUE of "A123", "P123", "AM123", "PM123",
-    // "E123", "a5", "pm7" and "e1" is #VALUE!, of "R123" 123).
-    let digits_only = |rest: &[u16]| !rest.is_empty() && rest.iter().all(|u| (0x30..=0x39).contains(u));
-    if [&b"A"[..], b"P", b"AM", b"PM", b"E"].iter().any(|marker| {
-        units.len() > marker.len()
-            && units[..marker.len()].iter().zip(marker.iter()).all(|(&unit, &letter)| {
-                u8::try_from(unit).is_ok_and(|byte| byte.to_ascii_uppercase() == letter)
-            })
-            && digits_only(&units[marker.len()..])
-    }) {
+    // The time markers come after a time and the exponent mark after a mantissa, so text whose
+    // first word stands before its first digit and is one of them reads as no number in any
+    // form, whatever sign, bracket, currency sign or spaces stand before or after it (Excel
+    // 16.0.20625: sweep280 stats r7 words1, VALUE of "A123", "AM123", "E123", "pm7" #VALUE!;
+    // r12 words2, of "A 123", "E-5", "+E5", "(A1)", "$E1", "-A123", "AM 1", "P1/2", "a1,000" and
+    // 13 more #VALUE!, of "R 123", "R-5", "(R5)" the amount: R is a currency symbol, not a marker).
+    // No number form, in any locale, holds one of these characters, wherever it stands (Excel
+    // 16.0.20625, sweep280 stats r12 words3: VALUE of "1*2", "5?", "~5", "<5", "1>2", "=5", "@5",
+    // "5#", "!5", "&5", "^5", "_5", "`5", "{5}", "[5]", "|5", "\5", ";5" and "\"5\"" is #VALUE!).
+    // The apostrophe (a group separator in de-CH) and the currency signs are left to the locale.
+    if units.iter().any(|&unit| u8::try_from(unit).is_ok_and(|byte| NO_NUMBER_HOLDS.contains(&byte))) {
         return true;
+    }
+    let first_digit = units.iter().position(|u| (0x30..=0x39).contains(u));
+    let first_letter = units.iter().position(|&u| is_letter(u));
+    if let (Some(digit), Some(start)) = (first_digit, first_letter)
+        && start < digit
+    {
+        let end = units[start..].iter().position(|&u| !is_letter(u)).map_or(units.len(), |n| start + n);
+        if TIME_AND_EXPONENT.iter().any(|marker| spells_upper(&units[start..end], marker)) {
+            return true;
+        }
     }
     let mut at = 0;
     while at < units.len() {
@@ -97,15 +111,24 @@ fn is_letter(unit: u16) -> bool {
     u8::try_from(unit).is_ok_and(|byte| byte.is_ascii_alphabetic())
 }
 
+/// The printable ASCII characters that no number text holds.
+const NO_NUMBER_HOLDS: &[u8] = b"*?~<>=@#!&^_`{}[]|\\;\"";
+
+/// The markers that only follow a number: the time markers and the exponent mark.
+const TIME_AND_EXPONENT: [&[u8]; 5] = [b"A", b"P", b"AM", b"PM", b"E"];
+
+/// Whether the ASCII letters `word` spell `upper`, ASCII case ignored.
+fn spells_upper(word: &[u16], upper: &[u8]) -> bool {
+    word.len() == upper.len()
+        && word.iter().zip(upper).all(|(&unit, &letter)| {
+            u8::try_from(unit).is_ok_and(|byte| byte.to_ascii_uppercase() == letter)
+        })
+}
+
 /// Whether the ASCII letters `word` are one of the words of the module documentation, ASCII case
 /// ignored, which Excel may read inside some number text.
 fn read_inside_number(word: &[u16]) -> bool {
-    let spells = |upper: &[u8]| {
-        word.len() == upper.len()
-            && word.iter().zip(upper).all(|(&unit, &letter)| {
-                u8::try_from(unit).is_ok_and(|byte| byte.to_ascii_uppercase() == letter)
-            })
-    };
+    let spells = |upper: &[u8]| spells_upper(word, upper);
     MARKERS.iter().any(|marker| spells(marker))
         || (word.len() >= MONTH_PREFIX
             && MONTHS
@@ -143,6 +166,34 @@ mod tests {
             "Monday, 1 January 2020",
             "Ja 1",
             "r1 x",
+            // Excel 16.0.20625, sweep280 stats r12 words2: VALUE is #VALUE!.
+            "A 123",
+            "A1.5",
+            "E-5",
+            "+E5",
+            "(A1)",
+            "$E1",
+            "-A123",
+            " A123",
+            "AM 1",
+            "P1/2",
+            "PM1:30",
+            "a1,000",
+            "e 12",
+            // Excel 16.0.20625, sweep280 stats r12 words3: VALUE is #VALUE!.
+            "AM 10:30",
+            "A1 jan",
+            "1*2",
+            "5?",
+            "~5",
+            "<5",
+            "1>2",
+            "=5",
+            "5#",
+            "{5}",
+            "\\5",
+            ";5",
+            "\"5\"",
         ] {
             assert!(decided(text), "{text:?} is decided");
         }
@@ -165,7 +216,10 @@ mod tests {
             "1e5",
             "R1",
             "r1",
-            "(1)",
+            // Excel 16.0.20625, sweep280 stats r12 words2: "R-5" and "(R5)" are -5, "12 P" 0.5.
+            "R-5",
+            "(R5)",
+            "12 P",
             "1 000",
         ] {
             assert!(!decided(text), "{text:?} is undecided");
