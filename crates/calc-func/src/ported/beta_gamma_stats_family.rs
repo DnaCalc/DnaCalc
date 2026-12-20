@@ -554,26 +554,27 @@ fn large_shape_start(shape: f64) -> f64 {
 /// GAMMA.INV(1,6E+307,2.85) are #DIV/0!, at scale 3 #NUM!; CHIINV, scale 2: CHIINV(0.5,5.8E+307)
 /// is #DIV/0!, at 5.7E+307 the start).
 ///
-/// The #DIV/0! is the density's normalizer: `poisson_mass_checked` forms `2 pi x` at the shape and
-/// fails there, and the solver run without this check gives #DIV/0! from its first density from the
-/// same bisected word on (0x7fc45f306dc9c883; sweep280 dist r10). Excel forms it before it refuses
-/// p = 1 (GAMMA.INV(1,6E+307,2.85) is #DIV/0!) and after the start at the caller's scale, so it
-/// stands here at entry, with the p-independence the bisections showed. The 1.1 x 2 x start #NUM!
-/// has no place in our solver; its shapes are never sent through the shared service (HANG.md).
+/// The #DIV/0! is the solver's first density at its start, here the same `poisson_mass_checked`
+/// the gamma density calls: it forms `2 pi x` at the shape and fails there (from the bisected word
+/// 0x7fc45f306dc9c883; the solver run without this check gives #DIV/0! from the same word, sweep280
+/// dist r10). Below the 1.1 band nothing else in that mass can fail at the start: its ratio is
+/// 1 / A0^3 and its sum `x + A0^3 x` stays finite. Excel forms the density before it refuses p = 1
+/// (GAMMA.INV(1,6E+307,2.85) is #DIV/0!) and after the start at the caller's scale (#NUM! at scale
+/// 3), all p-independently, so this set-up stands at entry. The 1.1 x 2 x start #NUM! has no other
+/// place in our solver. Every GAMMA* shape at or above 1E+10 is on the ask service's never-list
+/// (HANG.md), so neither its step nor the scale check below 2.86E+307 can be measured.
 pub(crate) fn huge_shape_inverse_error(shape: f64, scale: f64) -> Option<WorksheetErrorCode> {
     use crate::ported::excel_numeric::excel_x87_mul;
     let start = large_shape_start(shape);
     if !excel_x87_mul(1.1, 2.0 * start).is_finite() {
         return Some(WorksheetErrorCode::Num);
     }
-    if !excel_x87_mul(2.0 * std::f64::consts::PI, shape).is_finite() {
-        return Some(if excel_x87_mul(scale, start).is_finite() {
-            WorksheetErrorCode::Div0
-        } else {
-            WorksheetErrorCode::Num
-        });
-    }
-    None
+    let density = crate::ported::discrete_dist::poisson_mass_checked(shape, start).err()?;
+    Some(if excel_x87_mul(scale, start).is_finite() {
+        density
+    } else {
+        WorksheetErrorCode::Num
+    })
 }
 
 fn validate_gamma_shape(alpha: f64, beta: f64) -> Result<(), WorksheetErrorCode> {
@@ -956,6 +957,11 @@ mod tests {
         // Excel 16.0.20625 (sweep280 2026-12-17): GAMMA.INV(0.5,6E+307,2.99) is #DIV/0!, at 3 #NUM!.
         assert_eq!(huge_shape_inverse_error(6e307, 2.99), Some(WorksheetErrorCode::Div0));
         assert_eq!(huge_shape_inverse_error(6e307, 3.0), Some(WorksheetErrorCode::Num));
+        // Ordinary and subnormal shapes pass the set-up: the density at the start is a number there
+        // (the subnormal shape's #DIV/0! is the power seed's, after the set-up).
+        assert_eq!(huge_shape_inverse_error(3.0, 1e300), None);
+        assert_eq!(huge_shape_inverse_error(b(1), 1.0), None);
+        assert_eq!(huge_shape_inverse_error(1e10, 1.0), None);
     }
 
     /// Excel 16.0.20625.20174 (Touchstone, pt9a 2026-12-08, dc-hq2ec): the unit-shape cumulative arms

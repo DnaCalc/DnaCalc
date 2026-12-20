@@ -743,6 +743,39 @@ mod arrays {
         }
     }
 
+    /// Beside an array given on as one value, an array worked out element by element makes it read
+    /// whole. What IFERROR and IFNA give back over a constant is the constant at a place that takes
+    /// an array, and worked out at any other place, IF, a LET name and a group's cell included
+    /// (Excel 16.0.20625, sweep280 whole r10 vs7, fr1, r16 fc1, fc2; money r9 GB4).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn filter_include_from_iferror_reads_a_one_value_array_as_one_value() {
+        let mut book = data();
+        let t = r#"TRANSPOSE(INDEX(GROUPBY({"m";"n"},{4;6},LAMBDA(x,{8,2,7}),0,0),1,2))"#;
+        let four = r#"TRANSPOSE(INDEX(GROUPBY({"m";"n"},{4;6},LAMBDA(x,{6,2,9,4}),0,0),1,2))"#;
+        for (formula, expected) in [
+            (format!("=LET(t,{t},ROWS(FILTER(t,IFERROR({{1;0;1}},0))))"), e(W::Value)),
+            (format!("=LET(t,{four},ROWS(FILTER(t,IFNA({{1;0;1;1}},0))))"), e(W::Value)),
+            (format!("=LET(t,{t},ROWS(FILTER(t,{{1;0;1}}+0)))"), n(2.0)),
+            (format!("=LET(t,{t},ROWS(FILTER(t,VSTACK(IFERROR({{1;0;1}},0)))))"), e(W::Value)),
+            (format!("=LET(t,{t},ROWS(FILTER(t,IF(TRUE,IFERROR({{1;0;1}},0)))))"), n(2.0)),
+            (format!("=LET(t,{t},ROWS(FILTER(t,LET(z,IFERROR({{1;0;1}},0),z))))"), n(2.0)),
+            (format!("=LET(t,{t},ROWS(FILTER(t,IFERROR(IFERROR({{1;0;1}},0),0))))"), n(2.0)),
+            (format!("=LET(t,{t},SUM(CHOOSEROWS(t,IFERROR({{2;3}},0))))"), n(9.0)),
+        ] {
+            assert_eq!(book.dynamic(&formula), expected, "{formula}");
+        }
+        let formula = r#"=INDEX(GROUPBY({"a";"b"},{1;2},LAMBDA(x,IFNA({7,8},0)),0,0),1,2)"#;
+        let value = book.dynamic(formula);
+        let array = value.as_array().unwrap_or_else(|| panic!("{formula}: {value:?}"));
+        assert!(!array.is_boxed(), "{formula}: {value:?}");
+        assert_eq!(array.cell_count(), 2, "{formula}");
+        let formula = r#"=INDEX(GROUPBY({"a";"b"},{1;2},LAMBDA(x,VSTACK(IFNA({7,8},0))),0,0),1,2)"#;
+        let value = book.dynamic(formula);
+        let array = value.as_array().unwrap_or_else(|| panic!("{formula}: {value:?}"));
+        assert!(array.is_boxed(), "{formula}: {value:?}");
+    }
+
     /// Excel 20625 (dc-mlhgn). A scalar INDEX still returns a reference.
     /// An array selector returns values, even with one selector or a zero
     /// selecting an entire row. A reference consumer keeps element errors.

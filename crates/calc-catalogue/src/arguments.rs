@@ -91,7 +91,10 @@ pub fn takes_value_as_is(spelling: &str, index: usize) -> bool {
 /// (TRANSPOSE or FILTER's fallback of an array taken out of a GROUPBY cell), its call is worked out
 /// twice, over the whole array, which is what spills and what an operator or a function that runs
 /// once per element takes, and over the one value, which is what a function reading the result
-/// sees; every other function sees the one value only.
+/// sees; every other function is worked out over both too, but shows the one value's answer and
+/// carries the whole's for the calls given it (calc-value `CalcValue::with_whole`; Excel 16.0.20625,
+/// sweep280 whole r15 tj1, tj2: `=SUM(t)` is 4 and `=VSTACK(SUM(t),0)` spills 20;0 for t standing
+/// for 4;9;2;5, `=SEQUENCE(1,ROWS(t))` spills 1|2|3|4).
 ///
 /// Excel 16.0.20625 (sweep280 stats r9 grp1, grp2; t = TRANSPOSE(INDEX(GROUPBY({"m";"n"},{4;6},
 /// LAMBDA(x,{1,2,3}),0,0),1,2)), one value standing for {1;2;3}): `=MMULT(t,{1,1,1})` spills
@@ -100,8 +103,8 @@ pub fn takes_value_as_is(spelling: &str, index: usize) -> bool {
 /// and `=TYPE(..)` of it 16 (the #N/A a function sees), `=VSTACK(t,9)` spills 1;2;3;9 and
 /// `=ROWS(..)` of it is 2, `=SUM(MMULT(u,u))` is 1 where `=SUM(MMULT(u,u)*1)` is 54; and so for
 /// every name below. `=XMATCH(2,t)`, `=MATCH(2,t,0)` and `=VLOOKUP(2,t,1,0)` are #N/A, `=INDEX(t,2,1)`
-/// #REF!, `=LOOKUP(2,t)` 1, `=MDETERM(u)` 1 and `=SUMPRODUCT(t,{1;1;1})` #VALUE!: they see the one
-/// value only. MAP, BYROW, BYCOL, SCAN and REDUCE are not on the list ([`reads_one_value_whole`]).
+/// #REF!, `=LOOKUP(2,t)` 1, `=MDETERM(u)` 1 and `=SUMPRODUCT(t,{1;1;1})` #VALUE!: they show the one
+/// value's answer. MAP, BYROW, BYCOL, SCAN and REDUCE are not on the list ([`reads_one_value_whole`]).
 pub fn returns_array(spelling: &str) -> bool {
     ARRAY_RESULTS.binary_search(&spelling).is_ok()
 }
@@ -121,9 +124,9 @@ pub fn reads_one_value_whole(spelling: &str) -> bool {
 /// Sorted for [`returns_array`].
 const ARRAY_RESULTS: &[&str] = &[
     "CHOOSECOLS", "CHOOSEROWS", "DROP", "EXPAND", "FILTER", "FREQUENCY", "GROUPBY", "GROWTH",
-    "HSTACK", "LINEST", "LOGEST", "MINVERSE", "MMULT", "MODE.MULT", "SORT", "SORTBY", "TAKE",
-    "TEXTSPLIT", "TOCOL", "TOROW", "TRANSPOSE", "TREND", "TRIMRANGE", "UNIQUE", "VSTACK", "WRAPCOLS",
-    "WRAPROWS", "XLOOKUP",
+    "HSTACK", "LINEST", "LOGEST", "MAKEARRAY", "MINVERSE", "MMULT", "MODE.MULT", "MUNIT", "PIVOTBY",
+    "RANDARRAY", "SEQUENCE", "SORT", "SORTBY", "TAKE", "TEXTSPLIT", "TOCOL", "TOROW", "TRANSPOSE",
+    "TREND", "TRIMRANGE", "UNIQUE", "VSTACK", "WRAPCOLS", "WRAPROWS", "XLOOKUP",
 ];
 
 /// Sorted for [`toolpak`].

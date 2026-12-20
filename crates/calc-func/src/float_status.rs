@@ -282,6 +282,13 @@ const CRITERION_CHECKS: &[&str] = &[
 // R1, the operators and lazy functions C1 and P2; kept as lookup-r11-t1 .. -t6, -r1, -c1, -c2).
 // An f that is an error gives 10 more: PHONETIC($A$1), #N/A, gives 11, so it passes it over
 // (lookup-r11-t5 0016).
+// The CUBE functions lower it: over a connection the workbook does not hold, each is #N/A and
+// `=IF(I4,1,2)*0+IFERROR(CUBEVALUE("bad","m")*0,0)+IFERROR(ROUND(5,0)*0,1)` is 0, alike for
+// CUBEMEMBER, CUBESET, CUBERANKEDMEMBER, CUBEMEMBERPROPERTY and CUBEKPIMEMBER (cfr2 B02). An error
+// result cannot tell clearing from being checked; they stand with the lookup functions that clear.
+// F.DIST, F.DIST.RT and FDIST are not measured here yet: they stand with the other distributions
+// measured here (EXPON.DIST, LOGNORM.DIST, NORM.DIST, T.DIST and its tails, WEIBULL.DIST), which
+// all pass it over (asked in fn-5uo-2).
 const FORMULA_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "ADDRESS", "ASC", "AVEDEV", "BESSELI",
     "BESSELJ", "BESSELK", "BESSELY", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "CELL",
@@ -289,8 +296,8 @@ const FORMULA_PASSES: &[&str] = &[
     "CONFIDENCE.T", "DATEDIF", "DAVERAGE", "DAYS", "DBCS", "DCOUNT", "DCOUNTA", "DDB", "DEGREES",
     "DELTA", "DEVSQ", "DGET", "DISC", "DMAX", "DMIN", "DOLLAR", "DOLLARDE", "DOLLARFR", "DPRODUCT",
     "DSTDEV", "DSTDEVP", "DVAR", "DVARP", "EDATE", "EFFECT", "ENCODEURL", "EOMONTH", "ERF.PRECISE",
-    "ERFC", "ERFC.PRECISE", "ERROR.TYPE", "EXPON.DIST", "EXPONDIST", "F.TEST", "FILTER",
-    "FILTERXML", "FIND", "FINDB", "FISHER", "FISHERINV", "FIXED", "FORMULATEXT", "FREQUENCY",
+    "ERFC", "ERFC.PRECISE", "ERROR.TYPE", "EXPON.DIST", "EXPONDIST", "F.DIST", "F.DIST.RT",
+    "F.TEST", "FDIST", "FILTER", "FILTERXML", "FIND", "FINDB", "FISHER", "FISHERINV", "FIXED", "FORMULATEXT", "FREQUENCY",
     "FTEST", "FV", "GAUSS", "GEOMEAN", "GESTEP", "GROWTH", "HARMEAN", "HLOOKUP", "HSTACK",
     "HYPERLINK", "IF", "IFERROR", "IFNA", "IFS", "IMPRODUCT", "IMSUM", "INDEX", "INDIRECT", "INFO",
     "INTRATE", "IPMT", "ISEVEN", "ISFORMULA", "ISODD", "ISOWEEKNUM", "ISPMT", "KURT", "LENB",
@@ -311,8 +318,9 @@ const FORMULA_CLEARS: &[&str] = &[
     "AGGREGATE", "AND", "ARABIC", "AREAS", "ARRAYTOTEXT", "AVERAGE", "AVERAGEA", "AVERAGEIF",
     "AVERAGEIFS", "BAHTTEXT", "BYCOL", "BYROW", "COLUMN", "COLUMNS", "COMPLEX", "CONCAT",
     "CONCATENATE", "CONVERT", "CORREL", "COT", "COTH", "COUNT", "COUNTA", "COUNTBLANK", "COUNTIF",
-    "COUNTIFS", "COVAR", "COVARIANCE.P", "COVARIANCE.S", "CSC", "CSCH", "DATEVALUE", "DROP", "DSUM",
-    "EXACT", "FALSE", "FORECAST", "FORECAST.ETS", "FORECAST.ETS.CONFINT",
+    "COUNTIFS", "COVAR", "COVARIANCE.P", "COVARIANCE.S", "CSC", "CSCH", "CUBEKPIMEMBER",
+    "CUBEMEMBER", "CUBEMEMBERPROPERTY", "CUBERANKEDMEMBER", "CUBESET", "CUBEVALUE", "DATEVALUE",
+    "DROP", "DSUM", "EXACT", "FALSE", "FORECAST", "FORECAST.ETS", "FORECAST.ETS.CONFINT",
     "FORECAST.ETS.SEASONALITY", "FORECAST.ETS.STAT", "FORECAST.LINEAR", "FVSCHEDULE", "GCD",
     "IMABS", "IMAGINARY", "IMCONJUGATE", "IMEXP", "IMREAL", "IMSUB", "INTERCEPT", "ISBLANK",
     "ISERR", "ISERROR", "ISLOGICAL", "ISNA", "ISNONTEXT", "ISNUMBER", "ISOMITTED", "ISREF",

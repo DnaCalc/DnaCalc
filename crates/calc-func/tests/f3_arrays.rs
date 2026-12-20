@@ -322,6 +322,26 @@ fn a_lambda_helper_without_a_caller_is_refused() {
     error(call("MAKEARRAY", vec![n(0.0), n(1.0), a_lambda(2)]), Value);
 }
 
+/// Before a CUBE function's connection, a LAMBDA is #VALUE! only where a number is read (a rank, a
+/// KPI property); elsewhere it is no error and the missing connection is #N/A (cfr2 B02, I1
+/// holding #DIV/0!: `=CUBEVALUE("bad",LAMBDA(x,x),I1)` is #N/A,
+/// `=CUBERANKEDMEMBER("bad","s",LAMBDA(x,x),I1)` and `=CUBEKPIMEMBER("bad","k",LAMBDA(x,x),I1)`
+/// #VALUE!).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_lambda_before_a_cube_connection_is_value_only_where_a_number_is_read() {
+    use calc_func::value::WorksheetErrorCode::Div0;
+    for (name, second, answer) in [("CUBEVALUE", None, NA), ("CUBERANKEDMEMBER", Some("s"), Value), ("CUBEKPIMEMBER", Some("k"), Value)] {
+        let mut sheet = Sheet::new();
+        sheet.column(1, 1, vec![e(Div0)]);
+        let mut args = vec![t("bad")];
+        args.extend(second.map(t));
+        args.extend([a_lambda(1), sheet.area(1, 1, 1, 1)]);
+        error(call_on(&mut sheet, name, args), answer);
+    }
+    error(call("CUBEVALUE", vec![t("bad"), a_lambda(1)]), NA);
+}
+
 /// dc-ztvv.26.34..43 (cb28 S1d/S2c/S3b): INDEX applies `date_integer_floor`
 /// (`T23` at `ceil <= 0`, `T22` at `ceil >= 1`) to `row_num`, `column_num`, and
 /// `area_num` before checking `< 0`, `< 1`, or bounds.
