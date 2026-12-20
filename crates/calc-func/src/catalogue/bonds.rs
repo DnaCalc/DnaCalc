@@ -12,7 +12,7 @@
 //! modelled.
 
 use super::financial::{OFFSET_1904, date_1900, handed_on, required_num, required_number};
-use super::kit::{checked_date_serial, fail, given, num, num_without_logical};
+use super::kit::{checked_date_serial, fail, given, num_as_stored, num_without_logical};
 use crate::call::EvalServices;
 use crate::kernel::{Site, Step};
 use crate::locale::DateSystem;
@@ -255,15 +255,14 @@ ported_shared_family! {
         // date in turn (a logical is #VALUE!, a negative serial #NUM!), then the rate, par and
         // frequency as numbers (a logical is #VALUE!), the frequency's range, the basis as a
         // number, and only then the rate, par and basis ranges inside the kernel.
-        // dc-j9k.710: a text calc_method (even "1") is #VALUE! before every other check.
-        if given(a, 7) && matches!(a[7].core_ref(), crate::value::CoreRef::Text(_)) {
-            return fail(WorksheetErrorCode::Value);
-        }
-        // dc-j9k.795 (Touchstone, 98 of 98 rows): an error calc_method is the result, ahead of every
-        // range check and of an error in another argument.
+        // calc_method is looked at before every other argument: text (even "1") is #VALUE!
+        // (dc-j9k.710) and an error is the result (dc-j9k.795, 98 of 98 rows), ahead of every range
+        // check and of an error in another argument. Its number is read last.
         if given(a, 7) {
-            if let crate::value::CoreRef::Error(code) = a[7].core_ref() {
-                return fail(code);
+            match a[7].core_ref() {
+                crate::value::CoreRef::Text(_) => return fail(WorksheetErrorCode::Value),
+                crate::value::CoreRef::Error(code) => return fail(code),
+                _ => {}
             }
         }
         let (issue, first, settlement) = (bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?);
@@ -273,9 +272,12 @@ ported_shared_family! {
         let par = if given(a, 4) { num_without_logical(s, a, 4)? } else { 1000.0 };
         let frequency = bond_frequency(s, a, 5)?;
         let basis = if given(a, 6) { num_without_logical(s, a, 6)? } else { 0.0 };
-        // Excel 20625 (dc-j9k.646, dc-j9k.634): any non-zero numeric calc_method (including
-        // fractions in (-1, 0) U (0, 1)) is TRUE; do not truncate toward zero.
-        let calc_method = if given(a, 7) { num(s, a, 7)? != 0.0 } else { true };
+        // calc_method is TRUE for every number but zero: fractions in (-1, 0) U (0, 1) (Excel 20625,
+        // dc-j9k.646, dc-j9k.634), the least subnormal 2^-1074 and 2^-1026 (which IF reads FALSE), and
+        // the number past the double range (cfr2 S24, Excel 16.0.20625: with B3 =
+        // ROUND(8E+307*2,-308), ACCRINT(44000,45180,45100,0.05,1000,2,0,B3) is 150.69444444444443,
+        // the TRUE answer). A blank is 0, FALSE; left out, TRUE.
+        let calc_method = if given(a, 7) { num_as_stored(s, a, 7)? != 0.0 } else { true };
         bond_out(s, bond::accrint_kernel(issue, first, settlement, rate, Some(par), frequency, Some(basis), Some(calc_method)))
     }
     // ACCRINTM takes 4 or 5 arguments (dc-mx3x, Excel 16.0.20527, 2026-11-07, Formula2 and Formula
