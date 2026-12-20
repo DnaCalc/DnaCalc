@@ -220,7 +220,7 @@ const CRITERION_CLEARS: &[&str] = &[
     "CHOOSECOLS", "CHOOSEROWS", "CLEAN", "CODE", "COLUMN", "COLUMNS", "COMPLEX", "CONCAT",
     "CONCATENATE", "CONFIDENCE.T", "CONVERT", "COT", "COTH", "COUNT", "COUNTA", "COUPDAYBS",
     "COUPDAYS", "COUPDAYSNC", "COUPNCD", "COUPPCD", "CSC", "CSCH", "DATEVALUE", "DAYS", "DB",
-    "DBCS", "DELTA", "DOLLAR", "DROP", "DURATION", "ENCODEURL", "EXACT", "F.INV", "F.INV.RT",
+    "DBCS", "DELTA", "DOLLAR", "DROP", "DURATION", "ENCODEURL", "EXACT", "EXPAND", "F.INV", "F.INV.RT",
     "FALSE", "FILTER", "FILTERXML", "FIND", "FINDB", "FINV", "FIXED", "FORECAST.ETS",
     "FORECAST.ETS.CONFINT", "FORECAST.ETS.SEASONALITY", "FORECAST.ETS.STAT", "FORMULATEXT",
     "FVSCHEDULE", "GCD", "GESTEP", "HLOOKUP", "HSTACK", "IMABS", "IMAGINARY", "IMCONJUGATE",
@@ -233,7 +233,7 @@ const CRITERION_CLEARS: &[&str] = &[
     "TEXTAFTER", "TEXTBEFORE", "TEXTJOIN", "TEXTSPLIT", "TIMEVALUE", "TINV", "TOCOL", "TOROW",
     "TRANSPOSE", "TREND", "TRIM", "TRIMRANGE", "TRUE", "TYPE", "UNICHAR", "UNICODE", "UNIQUE",
     "UPPER", "USDOLLAR", "VALUE", "VALUETOTEXT", "VLOOKUP", "VSTACK", "WORKDAY", "WORKDAY.INTL",
-    "WRAPCOLS", "XLOOKUP", "XMATCH", "XOR",
+    "WRAPCOLS", "WRAPROWS", "XLOOKUP", "XMATCH", "XOR",
 ];
 
 const CRITERION_CHECKS: &[&str] = &[
@@ -289,6 +289,12 @@ const CRITERION_CHECKS: &[&str] = &[
 // F.DIST, F.DIST.RT and FDIST are not measured here yet: they stand with the other distributions
 // measured here (EXPON.DIST, LOGNORM.DIST, NORM.DIST, T.DIST and its tails, WEIBULL.DIST), which
 // all pass it over (asked in fn-5uo-2).
+// EXPAND, WRAPROWS and WRAPCOLS are not checked in a formula (cfr2 rel-B06-10:
+// `=IF(C1,1,2)*0+ROWS(EXPAND({1},2,2,0))` and the same with WRAPROWS({1,2,3},2) and
+// WRAPCOLS({1,2,3},2) are 2, ROWS clearing it after): they stand with TAKE, DROP, TOCOL and TOROW,
+// the array functions that read a count as they do, which clear it (asked in fn-82e-3). In a
+// criterion EXPAND and WRAPROWS stand with every array-shaping function measured there, WRAPCOLS
+// among them, which all clear it.
 const FORMULA_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "ADDRESS", "ASC", "AVEDEV", "BESSELI",
     "BESSELJ", "BESSELK", "BESSELY", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "CELL",
@@ -320,7 +326,7 @@ const FORMULA_CLEARS: &[&str] = &[
     "CONCATENATE", "CONVERT", "CORREL", "COT", "COTH", "COUNT", "COUNTA", "COUNTBLANK", "COUNTIF",
     "COUNTIFS", "COVAR", "COVARIANCE.P", "COVARIANCE.S", "CSC", "CSCH", "CUBEKPIMEMBER",
     "CUBEMEMBER", "CUBEMEMBERPROPERTY", "CUBERANKEDMEMBER", "CUBESET", "CUBEVALUE", "DATEVALUE",
-    "DROP", "DSUM", "EXACT", "FALSE", "FORECAST", "FORECAST.ETS", "FORECAST.ETS.CONFINT",
+    "DROP", "DSUM", "EXACT", "EXPAND", "FALSE", "FORECAST", "FORECAST.ETS", "FORECAST.ETS.CONFINT",
     "FORECAST.ETS.SEASONALITY", "FORECAST.ETS.STAT", "FORECAST.LINEAR", "FVSCHEDULE", "GCD",
     "IMABS", "IMAGINARY", "IMCONJUGATE", "IMEXP", "IMREAL", "IMSUB", "INTERCEPT", "ISBLANK",
     "ISERR", "ISERROR", "ISLOGICAL", "ISNA", "ISNONTEXT", "ISNUMBER", "ISOMITTED", "ISREF",
@@ -332,7 +338,7 @@ const FORMULA_CLEARS: &[&str] = &[
     "STDEV.S", "STDEVA", "STDEVP", "STDEVPA", "STEYX", "SUBTOTAL", "SUMIF", "SUMIFS", "SUMX2MY2",
     "SUMX2PY2", "SUMXMY2", "TAKE", "TANH", "TEXTJOIN", "TIMEVALUE", "TOCOL", "TOROW", "TRIM",
     "TRIMMEAN", "TRIMRANGE", "TRUE", "TYPE", "UNICHAR", "UNICODE", "VALUETOTEXT", "VAR", "VAR.P",
-    "VAR.S", "VARA", "VARP", "VARPA", "XOR",
+    "VAR.S", "VARA", "VARP", "VARPA", "WRAPCOLS", "WRAPROWS", "XOR",
 ];
 
 const FORMULA_CHECKS: &[&str] = &[

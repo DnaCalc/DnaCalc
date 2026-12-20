@@ -766,6 +766,8 @@ mod arrays {
             (format!(r#"=INDIRECT("B"&COUNT({u}))"#), vec![n(30.0)]),
             (format!(r#"=INDIRECT("A1:A"&COUNT({u}))"#), vec![n(1.0), n(2.0), n(3.0)]),
             (format!("=OFFSET(A1,0,0,COUNT({u}))"), vec![n(1.0), n(2.0), n(3.0)]),
+            // sweep280 whole r15 shown-face2 0014: Excel spills 10;20;30 over A1:A5 = 10..50.
+            (format!("=TRIMRANGE(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0), n(2.0), n(3.0)]),
             (format!("=SUM(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0)]),
             (format!("=OFFSET(A1,COUNT({u})-1,0,1,1)"), vec![n(1.0)]),
             (format!("=OFFSET(A1,COUNT({u}),0)"), vec![n(2.0)]),

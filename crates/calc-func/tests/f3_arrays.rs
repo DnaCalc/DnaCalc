@@ -554,10 +554,12 @@ fn sort_orders_adjacent_binary64_keys_exactly() {
     }
 }
 
-/// dc-ztvv.26.132: Excel never builds a dynamic array larger than the sheet. Excel 16.0.20527
-/// (Touchstone, 2026-11-25): a SEQUENCE or RANDARRAY dimension above 1,048,576 after flooring is
-/// #VALUE! (checked before the zero-dimension #CALC!); more than 16,384 columns is #SPILL!. The
-/// call must return at once, without building the cells.
+/// dc-ztvv.26.132: Excel 16.0.20527 (Touchstone, 2026-11-25): a SEQUENCE or RANDARRAY dimension
+/// above 1,048,576 after flooring is #VALUE! (checked before the zero-dimension #CALC!). RANDARRAY
+/// of more than 16,384 columns is #SPILL!. SEQUENCE's array wider than the sheet is an array inside
+/// a formula, which only a cell's spill refuses (Excel 16.0.20625, cfr2 rel-B06-10:
+/// `=COLUMNS(CHOOSECOLS(A1:B2,SEQUENCE(1,16385,1,0)))` is 16385); one of more cells than this
+/// engine builds is refused at once, without building the cells.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn sequence_and_randarray_beyond_the_grid_answer_without_allocating() {
@@ -571,20 +573,23 @@ fn sequence_and_randarray_beyond_the_grid_answer_without_allocating() {
         error(call(name, vec![n(1.0), n(1_048_577.5)]), Value);
         error(call(name, vec![n(1_048_577.0), n(0.0)]), Value);
         error(call(name, vec![n(0.0), n(1e300)]), Value);
-        error(call(name, vec![n(1.0), n(16_385.0)]), Spill);
-        error(call(name, vec![n(1.0), n(1_048_576.0)]), Spill);
     }
-    error(call("SEQUENCE", vec![n(1_048_576.0), n(1_048_576.0)]), Spill);
+    error(call("RANDARRAY", vec![n(1.0), n(16_385.0)]), Spill);
+    error(call("RANDARRAY", vec![n(1.0), n(1_048_576.0)]), Spill);
+    assert_eq!(array(call("SEQUENCE", vec![n(1.0), n(16_385.0)])).1, 16_385);
+    refused(call("SEQUENCE", vec![n(2.0), n(1_048_576.0)]));
+    refused(call("SEQUENCE", vec![n(1_048_576.0), n(1_048_576.0)]));
     error(call("SEQUENCE", vec![n(0.5), n(1.0)]), Calc);
     assert_eq!(array(call("SEQUENCE", vec![n(1_048_576.9)])).0, 1_048_576);
 }
 
-/// dc-ztvv.26.132: EXPAND's target dimension, truncated, is #VALUE! below 1 or from 2^31, #NUM!
-/// above 1,048,576, and a result of more than 16,384 columns is #SPILL! (Excel 16.0.20527).
+/// dc-ztvv.26.132: EXPAND's target dimension, truncated, is #VALUE! below 1 or from 2^31 and #NUM!
+/// above 1,048,576 (Excel 16.0.20527). A result of more than 16,384 columns is an array inside a
+/// formula (Excel 16.0.20625, cfr2 rel-B06-10: `=COLUMNS(EXPAND({1},1,16385))` is 16385 and
+/// `=ROWS(EXPAND({1},1048577,1))` #NUM!); one of more cells than this engine builds is refused.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn expand_beyond_the_grid_answers_without_allocating() {
-    use calc_func::value::WorksheetErrorCode::Spill;
     let huge = f64::from_bits(0x68db_eece_93c9_0823);
     error(call("EXPAND", vec![n(1.0), n(huge)]), Value);
     error(call("EXPAND", vec![n(1.0), n(1.0), n(huge)]), Value);
@@ -602,8 +607,9 @@ fn expand_beyond_the_grid_answers_without_allocating() {
     error(call("EXPAND", vec![col2(), n(1.0), n(2e7)]), Value);
     error(call("EXPAND", vec![col2(), n(1.5e7), n(1.0)]), Num);
     error(call("EXPAND", vec![col2(), n(1.5e7), n(1e7)]), Num);
-    error(call("EXPAND", vec![n(1.0), n(1.0), n(16_385.0)]), Spill);
-    error(call("EXPAND", vec![n(1.0), n(1_048_576.0), n(1_048_576.0)]), Spill);
+    error(call("EXPAND", vec![n(1.0), n(1_048_577.0), n(1.0)]), Num);
+    assert_eq!(array(call("EXPAND", vec![n(1.0), n(1.0), n(16_385.0), n(0.0)])).1, 16_385);
+    refused(call("EXPAND", vec![n(1.0), n(1_048_576.0), n(1_048_576.0)]));
     assert_eq!(array(call("EXPAND", vec![n(1.0), n(1.5), n(1.0)])), (1, 1, vec![1.0]));
 }
 
