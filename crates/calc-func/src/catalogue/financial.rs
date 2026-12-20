@@ -94,7 +94,7 @@ fn payment_timing(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<Paymen
 /// A rate or price the function hands on when it is Excel's number past the largest double, as the
 /// value past every finite number with its sign ([`beyond_every_number`]), for a kernel whose bounds
 /// and stored steps decide it: the third argument of the TBILL functions, PRICEMAT's rate and yield,
-/// YIELDMAT's rate and price, ACCRINTM's rate (sweep280 money r5 OVR-FIN and FRESH5, Excel 16.0.20625:
+/// YIELDMAT's rate and price, ACCRINTM's rate and par (sweep280 money r5 OVR-FIN and FRESH5, Excel 16.0.20625:
 /// TBILLPRICE(45000,45100,E1) is 100, with -E1 #NUM!; cfr2 S09: ACCRINTM(A1,A2,E1,1000,0) is 0). NPV's rate and MIRR's reinvestment rate hand
 /// it on as the NaN it is stored as, a number with no value ([`num_as_stored`]). Every other argument
 /// of these functions stops at it with #NUM!.

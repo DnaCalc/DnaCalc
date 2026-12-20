@@ -263,7 +263,7 @@ fn map_task(
             ArrayShape { rows: seen.rows.max(shape.rows), cols: seen.cols.max(shape.cols) }
         }))
     };
-    let mut task = helper(site, f, HelperInput::Map(sources), shape, count, one_value);
+    let mut task = helper(site, f, HelperInput::Map(sources), shape, count, one_value, sv);
     task.over_one_value = over_one_value;
     Ok(Box::new(task))
 }
@@ -319,6 +319,7 @@ fn reduce_task(
         one_value: given_as_one_value(&a[1]),
         over_one_value: None,
         first,
+        clock: sv.one_value_clock(),
     };
     Ok(Box::new(task))
 }
@@ -361,7 +362,7 @@ fn by_task(
         let (rows, cols) = (area.row_count() as usize, area.column_count() as usize);
         let count = if columns { cols } else { rows };
         let shape = if columns { ArrayShape { rows: 1, cols: count } } else { ArrayShape { rows: count, cols: 1 } };
-        return Ok(Box::new(helper(site, f, HelperInput::ByArea { area, columns }, shape, count, false)));
+        return Ok(Box::new(helper(site, f, HelperInput::ByArea { area, columns }, shape, count, false, sv)));
     }
     let source = prepared(site, a, 0, sv)?;
     let one_value = given_as_one_value(&source);
@@ -394,6 +395,7 @@ fn by_task(
         shape,
         count,
         one_value,
+        sv,
     )))
 }
 
@@ -437,7 +439,7 @@ fn dimension(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<usize> {
 fn makearray_task(
     site: &Site<'_>,
     a: &[CalcValue],
-    _: &mut EvalServices<'_>,
+    sv: &mut EvalServices<'_>,
 ) -> Step<Box<dyn KernelTask>> {
     let rows = dimension(site, 0, &a[0])?;
     let cols = dimension(site, 1, &a[1])?;
@@ -459,6 +461,7 @@ fn makearray_task(
         ArrayShape { rows, cols },
         count,
         false,
+        sv,
     )))
 }
 
@@ -504,6 +507,9 @@ struct HelperTask {
     /// BYROW's and BYCOL's LAMBDA over the first element (sweep280 whole r10 fr2, w standing for
     /// 3,5;8,1: `=SUM(BYCOL(w,LAMBDA(c,SUM(c))))` and `=SUM(BYROW(w,LAMBDA(r,MAX(r))))` are 3).
     first: Option<CalcValue>,
+    /// Where the evaluation's order of arrays given on as one value stood before the first call
+    /// ([`CalcArray::made_since`], [`EvalServices::one_value_clock`]).
+    clock: u64,
 }
 
 /// Whether `value` is an array given on as one value ([`CalcArray::given_as_one_value`]: TRANSPOSE or
@@ -526,6 +532,7 @@ fn helper(
     shape: ArrayShape,
     count: usize,
     one_value: bool,
+    sv: &EvalServices<'_>,
 ) -> HelperTask {
     HelperTask {
         id: site.id(),
@@ -540,6 +547,7 @@ fn helper(
         one_value,
         over_one_value: None,
         first: None,
+        clock: sv.one_value_clock(),
     }
 }
 
@@ -681,7 +689,24 @@ impl KernelTask for HelperTask {
                 ..
             } => match &self.first {
                 Some(first) if self.one_value && !self.read && accumulator.callable_value().is_none() => {
-                    CalcValue::array(CalcArray::from_scalar(accumulator.clone()).given_as_one_value_seen_as(first.clone()))
+                    CalcValue::array(CalcArray::from_scalar(accumulator.clone()).given_as_one_value_seen_as(first.clone(), sv.one_value_made()))
+                }
+                // Over an ordinary array it gives an array its LAMBDA gave on as one value whole, unless
+                // that array was made before REDUCE ran and no call read an element where one value
+                // is taken (Excel 16.0.20625, sweep280 whole r14 vf5, r15 vf6, fr1, rd1-rd3, T
+                // written in place and t a LET name, each standing for a column such as 2;7;4;9:
+                // `=ROWS(REDUCE(0,{1},LAMBDA(a,v,T)))`, `..TAKE(T,2)..`, `..IF(TRUE,T)..`,
+                // `..TRANSPOSE(b)..` with b a group's cell named outside, and `..FILTER({1;2},{0;0},b)..`
+                // give the whole; `=LET(t,..,ROWS(REDUCE(0,{1;2},LAMBDA(a,v,t))))`, `..TAKE(t,2)..`,
+                // `..SORT(t)..`, `..IF(ISREF(v),0,t)..` and `=ROWS(REDUCE(T,{1;2},LAMBDA(a,v,TAKE(a,3))))`
+                // the one value, 1; `..IF(v>0,t,t)..`, `..IF(ISNUMBER(v),t)..`, `..LET(z,v+1,t)..` the
+                // whole again).
+                _ if !self.one_value
+                    && given_as_one_value(accumulator)
+                    && (self.read
+                        || accumulator.as_array().is_some_and(|array| array.made_since(self.clock))) =>
+                {
+                    CalcValue::array(accumulator.as_array().expect("an array given on as one value").clone().ordinary())
                 }
                 _ => accumulator.clone(),
             },
@@ -713,8 +738,8 @@ impl KernelTask for HelperTask {
                     _ => self.first.take(),
                 };
                 CalcValue::array(match seen {
-                    Some(seen) => whole.given_as_one_value_seen_as(seen),
-                    None => whole.given_as_one_value(),
+                    Some(seen) => whole.given_as_one_value_seen_as(seen, sv.one_value_made()),
+                    None => whole.given_as_one_value(sv.one_value_made()),
                 })
             }
             _ => array(self.shape, std::mem::take(&mut self.cells)),

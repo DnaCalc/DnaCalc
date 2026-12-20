@@ -177,7 +177,7 @@ fn selection(
     id: FunctionId,
     arguments: &[CalcValue],
     services: &EvalServices<'_>,
-    select: fn(&Site<'_>, &[CalcValue]) -> Step<CalcValue>,
+    select: impl FnOnce(&Site<'_>, &[CalcValue]) -> Step<CalcValue>,
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(id, services);
     Site::finish(select(&site, arguments))
@@ -190,21 +190,16 @@ fn ifs(
     // Testing Excel's number past the largest as a condition raises the floating-point status, as
     // IF's test does ([`crate::float_status`]; sweep280 lookup r10 SC:
     // `=IF(A2=1,ISERROR(IFS($Z$1,1))*0,ISERROR(ROUND(5,0)))` over three records is 3, r11 P1:
-    // `=IFS($Z$1,1,TRUE,2)*0+ISERROR(ROUND(5,0))` is 1). The
-    // conditions are tested in turn up to the first that holds.
-    for condition in arguments.iter().step_by(2) {
-        crate::float_status::tested(services, condition);
-        match condition.core_ref() {
-            CoreRef::Logical(true) => break,
-            CoreRef::Number(n) if n != 0.0 && !condition.is_excel_overflow() => break,
-            _ => {}
-        }
-    }
+    // `=IFS($Z$1,1,TRUE,2)*0+ISERROR(ROUND(5,0))` is 1). Only the conditions IFS reads are tested,
+    // those it reads as logicals in turn up to the first that holds or stops it, so a subnormal
+    // that reads FALSE leads on to a later one (B04-distributions: with K10 2^-1050 and K7 past
+    // the largest, `=IFS(K10,1,K7,2,TRUE,3)*0+ROUND(5,0)` is #NUM!).
+    let services: &EvalServices<'_> = services;
     selection(IFS, arguments, services, |s, a| {
         if !a.len().is_multiple_of(2) {
             return fail(WorksheetErrorCode::Value);
         }
-        match ifs_index(s, a)? {
+        match first_true(s, a, |condition| crate::float_status::tested(services, condition))? {
             Some(index) => Ok(selected(&a[index])),
             None => fail(WorksheetErrorCode::NA),
         }
@@ -214,7 +209,17 @@ fn ifs(
 /// The first true IFS condition. Shape admission and selection share logical coercion;
 /// the kernel validates pair structure before using the selected result index.
 fn ifs_index(site: &Site<'_>, arguments: &[CalcValue]) -> Step<Option<usize>> {
+    first_true(site, arguments, |_| {})
+}
+
+/// [`ifs_index`], handing each condition to `read` just before it is read as a logical.
+fn first_true(
+    site: &Site<'_>,
+    arguments: &[CalcValue],
+    mut read: impl FnMut(&CalcValue),
+) -> Step<Option<usize>> {
     for pair in (0..arguments.len()).step_by(2) {
+        read(&arguments[pair]);
         if flag(site, arguments, pair)? {
             return Ok(Some(pair + 1));
         }
@@ -315,4 +320,38 @@ fn same_numbers(site: &Site<'_>, x: f64, y: f64) -> Step<bool> {
     let past = |n: f64| !(n.abs() < READING_OVERFLOW);
     let below = excel_hi16_zero(site.subtract(x, y)?);
     Ok(past(x) || past(y) || below || criteria_numbers(site, x, false, y, false)? == Ordering::Equal)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::FloatStatus;
+
+    /// Whether `IFS(conditions…)` raises the floating-point status, each condition paired with 1.
+    fn raises(conditions: &[CalcValue]) -> bool {
+        let numeric = NumericMode::Fast;
+        let status = FloatStatus::formula();
+        let mut services = EvalServices::new(&numeric).with_float_status(&status);
+        let arguments: Vec<CalcValue> = conditions
+            .iter()
+            .flat_map(|condition| [condition.clone(), CalcValue::number(1.0)])
+            .collect();
+        let _ = ifs(&arguments, &mut services);
+        status.is_raised()
+    }
+
+    /// IFS tests the conditions it reads, in turn up to the first that holds or stops it
+    /// (B04-distributions: `=IFS(K10,1,K7,2,TRUE,3)*0+ROUND(5,0)` is #NUM! with K10 2^-1050,
+    /// which reads FALSE, and K7 past the largest).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn ifs_tests_the_conditions_it_reads() {
+        let past = CalcValue::excel_overflow_number(f64::from_bits(0x7ff1_ccf3_85eb_c8a0)).unwrap();
+        let tiny = CalcValue::number(2f64.powi(-1050));
+        assert!(raises(&[tiny, past.clone(), CalcValue::logical(true)]));
+        assert!(raises(&[CalcValue::logical(false), past.clone()]));
+        assert!(!raises(&[CalcValue::logical(true), past.clone()]));
+        assert!(!raises(&[super::super::kit::text_value("TRUE"), past.clone()]));
+        assert!(!raises(&[CalcValue::error(WorksheetErrorCode::Div0), past]));
+    }
 }

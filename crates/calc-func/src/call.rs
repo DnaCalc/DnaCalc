@@ -452,6 +452,7 @@ pub struct EvalServices<'s> {
     conditional: Option<&'s mut dyn crate::ConditionalObserver>,
     lotus_evaluation: bool,
     float_status: Option<&'s crate::FloatStatus>,
+    one_values: Option<&'s crate::value::OneValueOrder>,
 }
 
 impl<'s> EvalServices<'s> {
@@ -471,6 +472,7 @@ impl<'s> EvalServices<'s> {
             conditional: None,
             lotus_evaluation: false,
             float_status: None,
+            one_values: None,
         }
     }
 
@@ -489,6 +491,7 @@ impl<'s> EvalServices<'s> {
             conditional: None,
             lotus_evaluation: false,
             float_status: None,
+            one_values: None,
         }
     }
 
@@ -577,6 +580,25 @@ impl<'s> EvalServices<'s> {
     /// The floating-point status of the D function's call whose criterion this call runs in.
     pub(crate) fn float_status(&self) -> Option<&'s crate::FloatStatus> {
         self.float_status
+    }
+
+    /// These services in an evaluation whose arrays given on as one value take their places in
+    /// `order` ([`crate::value::OneValueOrder`]).
+    pub fn with_one_value_order(mut self, order: &'s crate::value::OneValueOrder) -> Self {
+        self.one_values = Some(order);
+        self
+    }
+
+    /// The place an array given on as one value now takes in the evaluation's order; 0 where no
+    /// evaluation's order runs (made before any).
+    pub(crate) fn one_value_made(&self) -> u64 {
+        self.one_values.map_or(0, crate::value::OneValueOrder::next)
+    }
+
+    /// The place the next array given on as one value will take in the evaluation's order
+    /// ([`crate::value::CalcArray::made_since`]); where no order runs, one past every array made.
+    pub(crate) fn one_value_clock(&self) -> u64 {
+        self.one_values.map_or(1, crate::value::OneValueOrder::clock)
     }
 
     /// Whether the formula's sheet has the Lotus evaluation option.

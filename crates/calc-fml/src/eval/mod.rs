@@ -1536,6 +1536,9 @@ pub struct EvalScratch {
     /// The evaluation's floating-point status ([`calc_func::FloatStatus`]): clear as it starts,
     /// kept while it is suspended, reaching no other evaluation.
     float_status: calc_func::FloatStatus,
+    /// The evaluation's order of arrays given on as one value ([`calc_func::value::OneValueOrder`]):
+    /// started afresh with it, kept while it is suspended, reaching no other evaluation.
+    one_values: calc_func::value::OneValueOrder,
 }
 
 impl EvalScratch {
@@ -1559,6 +1562,7 @@ impl<'a> EvalFrame<'a> {
         scratch.stack.clear();
         scratch.locals.clear();
         scratch.float_status.take();
+        scratch.one_values.restart();
         EvalFrame { instance, scratch }
     }
 }
