@@ -89,13 +89,8 @@ pub(crate) struct RegexPattern {
 pub(crate) fn parse_regex_pattern(pattern: &str, case_sensitive: bool) -> Result<RegexPattern, PatternError> {
     let chars: Vec<char> = pattern.chars().collect();
     let parsed = parse::parse(&chars, !case_sensitive)?;
-    let units = size::pattern(&parsed.root);
-    if units.low > size::LIMIT {
+    if size::pattern(&parsed.root).0 > size::LIMIT {
         return Err(Invalid);
-    }
-    // Only a Perl extended class has a length not measured as a rule.
-    if units.high > size::LIMIT {
-        return Err(PatternError::Unsupported);
     }
     let program = compile::compile(&parsed)?;
     Ok(RegexPattern { program, group_count: parsed.groups, group_names: parsed.group_names })

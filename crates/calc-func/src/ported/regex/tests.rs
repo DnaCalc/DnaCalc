@@ -159,3 +159,34 @@ fn random_patterns_and_replacements_never_panic() {
         assert!(outcome.is_ok(), "{pattern:?} with {replacement:?} panicked");
     }
 }
+
+/// A class in brackets holding a negated nested class compiles as the Perl extended class of the
+/// same sets, each run of items between nested classes one operand; a Perl class's operand is a
+/// plain class, where `[` is a character (Excel 16.0.20625, 2026-12-20, sweep280 text/round17/rx).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn nested_negated_classes_compile_as_expressions() {
+    // 5 + 2 for each b + 27 for the class: 65,536 compiles, 65,538 does not (cfr2 S15:
+    // REGEXTEST("a",REPT("b",32750)&"[^\d[^a]]") is FALSE).
+    let filled = |bs: usize, class: &str| parse_regex_pattern(&format!("{}{class}", "b".repeat(bs)), true).map(|_| ());
+    assert_eq!(filled(32_752, "[^\\d[^a]]"), Ok(()));
+    assert_eq!(filled(32_753, "[^\\d[^a]]"), Err(Invalid));
+    // `(?:[bc]){3117}` and the class X compile when X + 2k + d is at most 74.
+    let length = |class: &str| {
+        (0..80).find(|&x: &u64| {
+            let (k, d) = ((74u64.saturating_sub(x)) / 2, (74u64.saturating_sub(x)) % 2);
+            let pattern = format!("(?:[bc]){{3117}}{class}{}{}", "b".repeat(k as usize), if d == 1 { "$" } else { "" });
+            parse_regex_pattern(&pattern, true).is_ok()
+        })
+    };
+    assert_eq!(length("[[^a]]"), Some(20));
+    assert_eq!(length("[a[^b]]"), Some(37));
+    assert_eq!(length("[\\x{100}[^a]]"), Some(26));
+    assert_eq!(length("[a[b][^c]]"), Some(54));
+    assert_eq!(length("[b[^\\x{101}]c]"), Some(43));
+    assert_eq!(length("[x[^y]&&[^z]]"), Some(54));
+    assert_eq!(all("[a", "(?[[a[b]])"), texts(&["[", "a"]));
+    assert_eq!(all("&", "(?[[a&&b]])"), texts(&["&"]));
+    assert_eq!(regex_matches("a", "(?[[a[b]]])", true, true).map(|_| ()), Err(Invalid));
+    assert_eq!(regex_matches("-", "(?[[a--]])", true, true).map(|_| ()), Err(Invalid));
+}
