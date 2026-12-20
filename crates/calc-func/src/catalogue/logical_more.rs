@@ -29,11 +29,9 @@ pub(super) fn selects_whole_result(
     numeric: &NumericMode,
 ) -> bool {
     match policy {
-        // Malformed pairs have no new capture; preserve their existing admission.
-        super::WholeResultPolicy::Conditions if !arguments.len().is_multiple_of(2) => arguments
-            .iter()
-            .step_by(2)
-            .all(|value| value.callable_value().is_none() && crate::coerce::logical(value).is_ok()),
+        // An odd count never reaches IFS: Excel's entry refuses it, a function value called so gives
+        // itself back and MAP and the other helpers refuse the function (sweep280 lookup r13 B-ifs,
+        // T-ifs).
         // Fn2 root208: once a scalar condition selects a result, later condition
         // arrays do not enlarge it. An error condition ends the call the same way, while a text
         // one takes the lifted route (Excel 16.0.20625, 2026-12-17: `=IFS(1/0,1,{1;0;1},4)` and
