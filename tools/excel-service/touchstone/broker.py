@@ -2171,7 +2171,10 @@ def command_status(options):
 
 def process_alive(pid):
     if os.name == "nt":
-        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
+        # errors="replace": tasklist's console code page can fail to decode, which left stdout None and
+        # crashed `stop` before it ended the run process (2026-12-20).
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True,
+                             errors="replace").stdout
         return str(pid) in out
     try:
         os.kill(pid, 0)
