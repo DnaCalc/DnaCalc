@@ -164,8 +164,9 @@ pub(crate) fn delimited(
 /// so a delimiter in both sets splits columns and a row delimiter inside a longer column delimiter
 /// is never reached (Excel 20527, Touchstone 2026-11-26, dc-j9k.548 and .549; Excel 16.0,
 /// 2026-12-16, sweep280 text/overlap.txt: TEXTSPLIT("xaby",{"a","ab"}) is x and y, as with
-/// {"ab","a"}, while TEXTSPLIT("xaby","a","ab") is x and by). With `ignore_empty` an empty cell is dropped
-/// and an empty row is dropped; a non-empty row of only delimiters still has one empty cell.
+/// {"ab","a"}, while TEXTSPLIT("xaby","a","ab") is x and by). With `ignore_empty` an empty cell is dropped,
+/// and so is a row left with no cell, a row of only column delimiters too (Excel 16.0.20625, sweep280
+/// text s15: TEXTSPLIT("a;,;b",",",";",TRUE) is the two rows a and b).
 pub(crate) fn split_grid(
     text: &ExcelText,
     columns: Option<&[ExcelText]>,
@@ -175,7 +176,6 @@ pub(crate) fn split_grid(
 ) -> Vec<Vec<ExcelText>> {
     let units = text.utf16_code_units();
     let folded = matched_units(text, case_insensitive);
-    let empty = || ExcelText::from_utf16_code_units(Vec::new());
     let fold_all = |delimiters: Option<&[ExcelText]>| -> Vec<Vec<u16>> {
         delimiters.unwrap_or(&[]).iter().map(|d| matched_units(d, case_insensitive)).collect()
     };
@@ -186,15 +186,11 @@ pub(crate) fn split_grid(
     let mut cell_start = 0usize;
     let mut at = 0usize;
     let find = |delimiters: &[Vec<u16>], at: usize| longest_at(&folded, delimiters, at);
+    // Without ignore_empty every row has its last cell, empty or not; with it a row left with no
+    // cell is dropped (Excel 16.0.20625, dc-j9k.545).
     let end_row = |out: &mut Vec<Vec<ExcelText>>, cells: &mut Vec<ExcelText>| {
-        // With ignore_empty a row left with no cell is dropped (Excel 16.0.20625, dc-j9k.545).
-        if !cells.is_empty() || !ignore_empty {
-            if cells.is_empty() {
-                cells.push(empty());
-            }
+        if !cells.is_empty() {
             out.push(std::mem::take(cells));
-        } else {
-            cells.clear();
         }
     };
     while at < units.len() {
@@ -294,5 +290,16 @@ mod tests {
             vec![vec![t("a"), t("b"), t("c")]]
         );
         assert_eq!(split_grid(&t("a,b,,c"), Some(&[t(",")]), None, false, false)[0].len(), 4);
+        // Excel 16.0.20625, sweep280 text s15: TEXTSPLIT("a;,;b",",",";",TRUE) is the rows a and b;
+        // without ignore_empty the middle row is two empty cells.
+        let (comma, semicolon) = ([t(",")], [t(";")]);
+        assert_eq!(
+            split_grid(&t("a;,;b"), Some(&comma), Some(&semicolon), true, false),
+            vec![vec![t("a")], vec![t("b")]]
+        );
+        assert_eq!(
+            split_grid(&t("a;,;b"), Some(&comma), Some(&semicolon), false, false),
+            vec![vec![t("a")], vec![t(""), t("")], vec![t("b")]]
+        );
     }
 }
