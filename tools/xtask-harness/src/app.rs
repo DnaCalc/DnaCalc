@@ -1,7 +1,7 @@
 //! `cargo xtask app bundle <app> [--out <dir>]` and `cargo xtask app smoke <app> [--bundle <dir>]
-//! [--browser chromium|firefox] [--suite core|full] [--renderer dom|canvas] [--renderer-report <dir>] [--group <name>] [--case <substring>] [--list] [--workbook <file> [--edit <sheet>!<cell>=<text>]]`: the browser
+//! [--browser chromium|firefox] [--suite core|full] [--group <name>] [--case <substring>] [--list] [--workbook <file> [--edit <sheet>!<cell>=<text>]]`: the browser
 //! bundle of an application and its smoke test, for DNA OneCalc (`onecalc`) and DNA Calc
-//! (`calc`). `cargo xtask onecalc bundle|smoke ...` is the same command for `onecalc`.
+//! (`classic-preview`). `cargo xtask onecalc bundle|smoke ...` is the same command for `onecalc`.
 //!
 //! `bundle` builds the app's browser entry (`apps/<package>/src/bin/<package>-web.rs`) for
 //! wasm32-unknown-unknown in the workspace's `web` profile (release, optimised for size), runs
@@ -35,17 +35,6 @@
 //! `--list` lists selected names without building or opening a browser. A miss selects nothing
 //! and fails with exit code 2. `--bundle` reuses an already built app; timings exclude builds.
 //!
-//! For DNA Calc, `--workbook` then opens a workbook from outside the repository through the page's
-//! file input, optionally enters `<text>` in `<sheet>!<cell>` (`--edit`), opens the atlas, and
-//! prints only what the page reports about it: the open and edit timings and the formula counts by
-//! provenance. The workbook's content is not printed. With `--profile <file>`, Chrome's CPU profile
-//! of the open (the DevTools protocol's Profiler, sampled every 200 microseconds, through
-//! chromedriver's `goog/cdp/execute`) is written to the file, for dc-26q. With `--skins` (and
-//! `--edit`), each of the grid, tree, canvas and ledger skins is shown in turn and the time it
-//! takes to show is printed, then the edit is entered through the formula bar with that skin
-//! shown (a number, one more for each skin, so each edit changes the cell) and the time until the
-//! page's work for it is done is printed (dc-gf0): both measured in the page, from just before
-//! the click or the Enter key to the first timer task that finds the skin's mark there.
 //! Classic preview's `--workbook` compares the worker's open reply with the model revision shown
 //! in the mounted Classic grid. Repeat the flag to open several workbooks in the same browser run.
 //!
@@ -65,8 +54,8 @@ mod paint;
 mod renderer;
 #[path = "app_xll.rs"]
 mod xll;
-#[path = "app_xll_calc.rs"]
-mod xll_calc;
+#[path = "app_fixtures/fixtures.rs"]
+mod fixtures;
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{Read, Write};
@@ -77,8 +66,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-pub const USAGE: &str = "usage: cargo xtask app bundle onecalc|calc|classic-preview [--out <dir>] [--pack <file>]\n       cargo xtask app smoke onecalc|calc|classic-preview [--bundle <dir> | --url <page>] [--browser chromium|firefox] [--suite core|full] [--renderer dom|canvas] [--renderer-report <dir>] [--group <name>] [--case <substring>] [--list] [--workbook <file> [--edit <sheet>!<cell>=<text>] [--skins | --skin <manifest.json>] [--profile <cpuprofile.json>]]\n       cargo xtask app cast calc --out <dir>\n       cargo xtask app paint-compare calc --out <dir> [--bundle <dir>] [--reference <dir>] [--workbook <file>] [--zooms 75,100,150]\n       cargo xtask app xll-accept onecalc --exe <dna-onecalc-desktop.exe> --bundle <dir> --plan <plan.json> --out <dir> [--var NAME=VALUE]... [--set <name>]... [--transport in-process|surrogate]
-       cargo xtask app xll-accept calc --exe <dna-calc-desktop.exe> --bundle <dir> --plan <plan.json> --out <dir> [--var NAME=VALUE]... [--set <name>]...
+pub const USAGE: &str = "usage: cargo xtask app bundle onecalc|classic-preview [--out <dir>] [--pack <file>]\n       cargo xtask app smoke onecalc|classic-preview [--bundle <dir> | --url <page>] [--browser chromium|firefox] [--suite core|full] [--group <name>] [--case <substring>] [--list] [--workbook <file> [--edit <sheet>!<cell>=<text>] [--skin <manifest.json>]]\n       cargo xtask app cast classic-preview --out <dir>\n       cargo xtask app paint-compare classic-preview --out <dir> [--bundle <dir>] [--reference <dir>] [--workbook <file>] [--zooms 75,100,150]\n       cargo xtask app xll-accept onecalc --exe <dna-onecalc-desktop.exe> --bundle <dir> --plan <plan.json> --out <dir> [--var NAME=VALUE]... [--set <name>]... [--transport in-process|surrogate]
        cargo xtask onecalc bundle|smoke ... (the same, for onecalc)";
 
 /// Independent page scenario. `core` is a prefix, so it has no omitted prerequisites.
@@ -179,7 +167,7 @@ impl App {
     }
 }
 
-pub(crate) const CALC_FONT_LICENCE: &str = "apps/dna-calc/web/fonts/LICENSE.txt";
+pub(crate) const CALC_FONT_LICENCE: &str = "apps/dna-calc-preview/web/fonts/LICENSE.txt";
 
 /// The names of the icon files a page links and the site's page rewriting gives the asset prefix.
 pub(crate) const PAGE_ICON_LINKS: [&str; 5] = [
@@ -191,7 +179,7 @@ pub(crate) const PAGE_ICON_LINKS: [&str; 5] = [
 ];
 
 /// The applications.
-pub static APPS: [App; 3] = [
+pub static APPS: [App; 2] = [
     App {
         key: "onecalc",
         label: "ONECALC",
@@ -222,67 +210,6 @@ pub static APPS: [App; 3] = [
         faults: "__onecalcFaults",
         cases: ONECALC_CASES,
         groups: ONECALC_GROUPS,
-    },
-    App {
-        key: "calc",
-        label: "DNACALC",
-        package: "dna-calc",
-        entry: "dna-calc-web",
-        workers: &[("dna-calc-worker", "dna-calc-worker-web")],
-        page: "apps/dna-calc/web/index.html",
-        stack_bytes: PAGE_STACK_BYTES,
-        scripts: &["apps/dna-calc/web/worker.js"],
-        files: &[
-            "apps/dna-calc/web/fonts/selawik-regular.woff2",
-            "apps/dna-calc/web/fonts/selawik-semibold.woff2",
-            "apps/dna-calc/web/fonts/selawik-bold.woff2",
-            "apps/dna-calc/web/fonts/calc-sans-regular.woff2",
-            "apps/dna-calc/web/fonts/calc-sans-bold.woff2",
-            "apps/dna-calc/web/fonts/calc-sans-italic.woff2",
-            "apps/dna-calc/web/fonts/calc-sans-bold-italic.woff2",
-            "apps/dna-calc/web/fonts/calc-serif-regular.woff2",
-            "apps/dna-calc/web/fonts/calc-serif-bold.woff2",
-            "apps/dna-calc/web/fonts/calc-serif-italic.woff2",
-            "apps/dna-calc/web/fonts/calc-serif-bold-italic.woff2",
-            "apps/dna-calc/web/fonts/calc-neo-sans-regular.woff2",
-            "apps/dna-calc/web/fonts/calc-neo-sans-bold.woff2",
-            "apps/dna-calc/web/fonts/calc-neo-sans-italic.woff2",
-            "apps/dna-calc/web/fonts/calc-neo-sans-bold-italic.woff2",
-            "apps/dna-calc/web/fonts/calc-book-serif-regular.woff2",
-            "apps/dna-calc/web/fonts/calc-book-serif-bold.woff2",
-            "apps/dna-calc/web/fonts/calc-book-serif-italic.woff2",
-            "apps/dna-calc/web/fonts/calc-book-serif-bold-italic.woff2",
-            "apps/dna-calc/web/fonts/calc-mono-regular.woff2",
-            "apps/dna-calc/web/fonts/calc-mono-bold.woff2",
-            "apps/dna-calc/web/fonts/calc-mono-italic.woff2",
-            "apps/dna-calc/web/fonts/calc-mono-bold-italic.woff2",
-            CALC_FONT_LICENCE,
-            // The icons index.html links; apps/dna-strand/icons/make-icons.py writes them.
-            "apps/dna-calc/web/icons/favicon.ico",
-            "apps/dna-strand/icons/dna-calc.svg",
-            "apps/dna-calc/web/icons/apple-touch-icon.png",
-            "apps/dna-calc/web/icons/manifest.json",
-            "apps/dna-calc/web/icons/icon-192.png",
-            "apps/dna-calc/web/icons/icon-512.png",
-        ],
-        styles: &[
-            "apps/dna-formula-ui/web/css/formula-field.css",
-            "apps/dna-calc/web/css/shell.css",
-            "apps/dna-calc/web/css/grid.css",
-            "apps/dna-calc/web/css/printing.css",
-            "apps/dna-calc/web/css/notebook.css",
-            "apps/dna-calc/web/css/atlas.css",
-            "apps/dna-calc/web/css/tree.css",
-            "apps/dna-calc/web/css/canvas.css",
-            "apps/dna-calc/web/css/ledger.css",
-        ],
-        default_out: "target/dnacalc-bundle",
-        role_attribute: "data-dnacalc",
-        panic_attribute: "data-dnacalc-panic",
-        ready_attribute: "data-dnacalc-ready",
-        faults: "__dnacalcFaults",
-        cases: CALC_CASES,
-        groups: CALC_GROUPS,
     },
     App {
         key: "classic-preview",
@@ -402,16 +329,15 @@ pub fn run(raw: &[String]) -> ExitCode {
         _ => return usage(raw),
     };
     match command {
-        "cast" if app.key == "calc" => match cast::run(rest) {
+        "cast" if app.key == "classic-preview" => match cast::run(rest) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("xtask app cast: {error}");
                 ExitCode::FAILURE
             }
         },
-        "paint-compare" if app.key == "calc" => paint::run(&ws, app, rest),
+        "paint-compare" if app.key == "classic-preview" => paint::run(&ws, app, rest),
         "xll-accept" if app.key == "onecalc" => xll::run(&ws, rest),
-        "xll-accept" if app.key == "calc" => xll_calc::run(&ws, rest),
         "bundle" => {
             let mut out = ws.root.join(app.default_out);
             let mut pack = None;
@@ -447,10 +373,10 @@ pub fn run(raw: &[String]) -> ExitCode {
             let mut only: Option<String> = None;
             let mut workbooks = Vec::new();
             let mut edit = None;
-            let mut profile = None;
-            let mut skins = false;
+            let profile = None;
+            let skins = false;
             let mut skin = None;
-            let mut renderer_report = None;
+            let renderer_report = None;
             let mut selection = SmokeSelection::default();
             let mut args = rest.iter();
             while let Some(arg) = args.next() {
@@ -458,19 +384,7 @@ pub fn run(raw: &[String]) -> ExitCode {
                     selection.list = true;
                     continue;
                 }
-                if arg == "--skins" && app.key == "calc" {
-                    skins = true;
-                    continue;
-                }
                 match (arg.as_str(), args.next()) {
-                    ("--renderer", Some(name))
-                        if app.key == "calc" && matches!(name.as_str(), "dom" | "canvas") =>
-                    {
-                        selection.renderer = Some(name.clone())
-                    }
-                    ("--renderer-report", Some(path)) if app.key == "calc" => {
-                        renderer_report = Some(PathBuf::from(path))
-                    }
                     ("--suite", Some(suite)) if matches!(suite.as_str(), "core" | "full") => {
                         selection.suite = Some(suite.clone())
                     }
@@ -482,14 +396,11 @@ pub fn run(raw: &[String]) -> ExitCode {
                     ("--desktop", Some(exe)) => {
                         selection.desktop = Some(PathBuf::from(exe))
                     }
-                    ("--skin", Some(path)) if matches!(app.key, "calc" | "classic-preview") => {
+                    ("--skin", Some(path)) if app.key == "classic-preview" => {
                         skin = Some(PathBuf::from(path));
                     }
-                    ("--workbook", Some(path)) if matches!(app.key, "calc" | "classic-preview") => {
+                    ("--workbook", Some(path)) if app.key == "classic-preview" => {
                         workbooks.push(PathBuf::from(path))
-                    }
-                    ("--profile", Some(path)) if app.key == "calc" => {
-                        profile = Some(PathBuf::from(path))
                     }
                     ("--edit", Some(spec)) => match parse_edit(spec) {
                         Some(parsed) => edit = Some(parsed),
@@ -521,7 +432,7 @@ pub fn run(raw: &[String]) -> ExitCode {
                     .join("crates/calc-doc/tests/fixtures/dc_5sr/features.xlsx");
                 let generated = fs::read(source)
                     .map_err(|e| e.to_string())
-                    .and_then(|b| calc_cases::fixtures::renderer_grid(&b));
+                    .and_then(|b| fixtures::renderer_grid(&b));
                 let path = ws.root.join("target/renderer-grid.xlsx");
                 match generated.and_then(|b| fs::write(&path, b).map_err(|e| e.to_string())) {
                     Ok(()) => *workbooks.last_mut().expect("renderer path was supplied") = path,
@@ -1756,18 +1667,8 @@ pub struct Case {
     checks: &'static [Check],
 }
 
-/// A cell of DNA Calc's grid, by its address.
-macro_rules! cell {
-    ($address:literal) => {
-        concat!("[data-dnacalc=\"cell\"][data-cell=\"", $address, "\"]")
-    };
-}
-
-#[path = "../../../apps/dna-calc/tests/smoke/cases.rs"]
-mod calc_cases;
 #[path = "../../../apps/dna-onecalc/tests/smoke/cases.rs"]
 mod onecalc_cases;
-use calc_cases::{CALC_CASES, CALC_GROUPS, CALC_LATENCY_CASES, CALC_WORKER_FAULT_CASES};
 use onecalc_cases::{ONECALC_CASES, ONECALC_GROUPS};
 #[path = "../../../apps/dna-calc-preview/tests/smoke/cases.rs"]
 mod preview_cases;
@@ -2317,12 +2218,12 @@ fn capture_print_pdf(
 fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<(), String> {
     match action {
         Action::WorkerCalculation => {
-            let result = session.script(&calc_cases::fixtures::calculation_script())?;
+            let result = session.script(&fixtures::calculation_script())?;
             println!("{} WORKER finite calculation: {result}", app.label);
             Ok(())
         }
         Action::WorkerPathPersona => {
-            let result = session.script(calc_cases::fixtures::path_persona_script())?;
+            let result = session.script(fixtures::path_persona_script())?;
             println!("{} WORKER browser path persona: {result}", app.label);
             Ok(())
         }
@@ -2628,7 +2529,7 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
                 if matches!(action, Action::AlignmentFixture) {
                     return fs::write(
                         session.downloads.join("alignment.xlsx"),
-                        calc_cases::fixtures::alignment(&bytes)?,
+                        fixtures::alignment(&bytes)?,
                     )
                     .map_err(|e| e.to_string());
                 }
@@ -2646,7 +2547,7 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
                     ) {
                         return fs::write(
                             session.downloads.join(format!("validation-{kind}.xlsx")),
-                            calc_cases::fixtures::sort_metadata(&bytes, kind)?,
+                            fixtures::sort_metadata(&bytes, kind)?,
                         )
                         .map_err(|e| e.to_string());
                     }
@@ -4351,13 +4252,7 @@ fn start_group(app: &App, session: &Session, page: &str) -> Result<(), String> {
             "return document.documentElement.getAttribute('{}');",
             app.ready_attribute
         ))?;
-        let worker_ready = app.key != "calc"
-            || app.groups[0].name == "worker-fault"
-            || session
-                .script("return document.documentElement.getAttribute('data-dnacalc-worker')")?
-                .as_str()
-                == Some("ready");
-        if ready.as_str() == Some("true") && worker_ready {
+        if ready.as_str() == Some("true") {
             // A heartbeat records every stretch the page's main thread was blocked, so a slow
             // step can say whether the page or the worker was busy (see `note_slow_step`).
             session.script("if(!window.__dcStalls){window.__dcStalls=[];let last=performance.now();setInterval(()=>{const now=performance.now();if(now-last>250)window.__dcStalls.push([Math.round(last),Math.round(now-last)]);last=now;},50);window.__dcWork=[];const note=(kind,data)=>{const text=typeof data==='string'?data:(Array.isArray(data)&&typeof data[0]==='string'?data[0]:'');window.__dcWork.push([kind,Math.round(performance.now()),text.slice(0,48)]);};const send=Worker.prototype.postMessage;Worker.prototype.postMessage=function(message,...rest){if(!this.__dcTraced){this.__dcTraced=true;this.addEventListener('message',e=>note('reply',e.data));}note('send',message);return send.call(this,message,...rest);};}return true;")?;
@@ -4387,11 +4282,6 @@ fn desktop_skip(app: &App, group: &CaseGroup, _selected: &[usize]) -> Option<&'s
     }
     // The fault page serves a worker script that fails to start; the desktop's worker is the native
     // server and has no script to fail, so the browser's Worker startup error cannot occur there.
-    if app.key == "calc" && group.name == "worker-fault" {
-        return Some(
-            "a browser Worker whose script fails to start has no desktop equivalent: the desktop worker is native",
-        );
-    }
     None
 }
 
@@ -4805,60 +4695,13 @@ fn smoke_selected(
     workbook: Option<&WorkbookRun>,
     selection: &SmokeSelection,
 ) -> ExitCode {
-    const FAULT_GROUPS: [CaseGroup; 1] = [CaseGroup {
-        name: "worker-fault",
-        start: 0,
-        end: CALC_WORKER_FAULT_CASES.len(),
-        core: 0,
-        setup: &[],
-    }];
-    const LATENCY_GROUPS: [CaseGroup; 4] = [
-        CaseGroup {
-            name: "worker-latency",
-            start: 0,
-            end: 22,
-            core: 0,
-            setup: &[],
-        },
-        CaseGroup {
-            name: "array-detail-latency",
-            start: 22,
-            end: 24,
-            core: 0,
-            setup: &[],
-        },
-        CaseGroup {
-            name: "review-latency",
-            start: 24,
-            end: 27,
-            core: 0,
-            setup: &[],
-        },
-        CaseGroup {
-            name: "namebox-latency",
-            start: 27,
-            end: CALC_LATENCY_CASES.len(),
-            core: 0,
-            setup: &[],
-        },
-    ];
-    let mut fault_app = app.clone();
-    fault_app.cases = CALC_WORKER_FAULT_CASES;
-    fault_app.groups = &FAULT_GROUPS;
     let mut latency_app = app.clone();
     let preview_latency = app.key == "classic-preview" && selection.desktop.is_none();
-    if preview_latency {
-        latency_app.cases = PREVIEW_LATENCY_CASES;
-        latency_app.groups = PREVIEW_LATENCY_GROUPS;
-    } else {
-        latency_app.cases = CALC_LATENCY_CASES;
-        latency_app.groups = &LATENCY_GROUPS;
-    }
+    latency_app.cases = PREVIEW_LATENCY_CASES;
+    latency_app.groups = PREVIEW_LATENCY_GROUPS;
     let local = matches!(&target, SmokeTarget::Bundle(_));
-    let run_fault = local && app.key == "calc";
-    let run_latency = local && (app.key == "calc" || preview_latency);
+    let run_latency = local && preview_latency;
     let count = selection.count(app)
-        + if run_fault { selection.count(&fault_app) } else { 0 }
         + if run_latency { selection.count(&latency_app) } else { 0 };
     if count == 0 && workbook.is_none() {
         eprintln!("{} SMOKE: no cases match the selection", app.label);
@@ -4866,7 +4709,6 @@ fn smoke_selected(
     }
     if selection.list {
         for variant in std::iter::once(app)
-            .chain(run_fault.then_some(&fault_app))
             .chain(run_latency.then_some(&latency_app))
         {
             for group in variant.groups {
@@ -4879,7 +4721,6 @@ fn smoke_selected(
         }
         return ExitCode::SUCCESS;
     }
-    let mut fault_page = None;
     let mut latency_page = None;
     let page = match target {
         SmokeTarget::Url(url) => {
@@ -4912,15 +4753,6 @@ fn smoke_selected(
                     return ExitCode::from(1);
                 }
             };
-            if run_fault && selection.count(&fault_app) > 0 {
-                match serve_mode(dir.clone(), Some(headers.clone()), 0, true, false) {
-                    Ok(port) => fault_page = Some(format!("http://127.0.0.1:{port}/index.html")),
-                    Err(error) => {
-                        println!("{} RESULT failed: {error}", app.label);
-                        return ExitCode::from(1);
-                    }
-                }
-            }
             if run_latency && selection.count(&latency_app) > 0 {
                 match serve_mode(dir.clone(), Some(headers), 0, false, true) {
                     Ok(port) => latency_page = Some(format!("http://127.0.0.1:{port}/index.html")),
@@ -4953,7 +4785,7 @@ fn smoke_selected(
             }
         };
         // DNA Calc saves through a download; the desktop exe writes it here instead of asking.
-        let save_dir = matches!(app.key, "calc" | "classic-preview").then(|| {
+        let save_dir = (app.key == "classic-preview").then(|| {
             ws.root
                 .join("target/app-smoke-downloads")
                 .join(format!("desktop-{}", std::process::id()))
@@ -5035,7 +4867,6 @@ fn smoke_selected(
         // own session; a session that fails at a group's start is retried once (dc-an35g).
         let runs = [
             (app, Some(page.as_str()), workbook),
-            (&fault_app, fault_page.as_deref(), None),
             (&latency_app, latency_page.as_deref(), None),
         ];
         let mut retries = 0;
@@ -5438,7 +5269,6 @@ mod tests {
         assert_eq!(select(&APPS[0], "formula"), "[data-onecalc=\"formula\"]");
         assert_eq!(select(&APPS[1], "grid"), "[data-dnacalc=\"grid\"]");
         assert_eq!(select(&APPS[1], BAR), BAR);
-        assert_eq!(cell!("A3"), "[data-dnacalc=\"cell\"][data-cell=\"A3\"]");
     }
 
     #[test]

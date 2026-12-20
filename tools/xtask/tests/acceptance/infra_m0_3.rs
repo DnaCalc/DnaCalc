@@ -1579,13 +1579,13 @@ pub fn forbidden_dependency() {
         absent: Some("dna-onecalc depends directly".to_owned()),
     });
     scenarios.push(DependencyScenario {
-        label: "native-only-dna-calc".to_owned(),
+        label: "native-only-dna-calc-preview".to_owned(),
         edges: vec![(
-            "dna-calc".to_owned(),
+            "dna-calc-preview".to_owned(),
             "calc-oracle-excel".to_owned(),
             copy.graph.member_dir("calc-oracle-excel"),
         )],
-        expected: "portable dna-calc has native-only calc-oracle-excel in its dependency closure"
+        expected: "portable dna-calc-preview has native-only calc-oracle-excel in its dependency closure"
             .to_owned(),
         absent: None,
     });
@@ -1737,10 +1737,10 @@ pub fn forbidden_dependency() {
     copy.replace(source, &old);
 
     // OS-binding crates: stand-in path crates outside the copy, named like the deny list, attached
-    // to dna-calc. No member depends on DNA Calc's application core (checked below; no
-    // architecture rule forbids one), so the check's lines name dna-calc alone, whichever portable
+    // to dna-calc-preview. No member depends on DNA Calc's page (checked below; no
+    // architecture rule forbids one), so the check's lines name dna-calc-preview alone, whichever portable
     // packages depend on each other.
-    const HOLDER: &str = "dna-calc";
+    const HOLDER: &str = "dna-calc-preview";
     let dependents: Vec<&String> = copy
         .graph
         .edges

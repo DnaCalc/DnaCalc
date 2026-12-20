@@ -9,12 +9,12 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 pub(crate) const PATH: &str = "/office-addon/";
-pub(crate) const HOST_SCRIPT: &str = include_str!("../../dna-calc/web/office-js/host.js");
-pub(crate) const HOST_STYLE: &str = include_str!("../../dna-calc/web/office-js/host.css");
+pub(crate) const HOST_SCRIPT: &str = include_str!("../../dna-calc-preview/web/office-js/host.js");
+pub(crate) const HOST_STYLE: &str = include_str!("../../dna-calc-preview/web/office-js/host.css");
 const FRAME_SCRIPT: &str = concat!(
-    include_str!("../../dna-calc/web/office-js/office.js"),
+    include_str!("../../dna-calc-preview/web/office-js/office.js"),
     "\n",
-    include_str!("../../dna-calc/web/office-js/frame.js"),
+    include_str!("../../dna-calc-preview/web/office-js/frame.js"),
 );
 const FRAME_FILE: &str = "__dna_office.js";
 const ASSET_PATH_ENCODING: &AsciiSet = &CONTROLS

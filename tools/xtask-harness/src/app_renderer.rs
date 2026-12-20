@@ -20,7 +20,7 @@ pub(super) fn prepare(session: &Session, browser: &str) -> Result<(), String> {
     }
     session.post("/timeouts", json!({"script":120_000}))?;
     session.script(include_str!(
-        "../../../apps/dna-calc/tests/smoke/renderer.js"
+        "app_renderer.js"
     ))?;
     Ok(())
 }
@@ -65,7 +65,6 @@ pub(super) fn finish(
             "diff",
             "HEAD",
             "--",
-            "apps/dna-calc",
             "apps/dna-calc-model",
             "apps/dna-calc-protocol",
             "apps/dna-calc-worker",
@@ -267,7 +266,7 @@ pub(super) fn core_observation(
 }
 
 fn inspect(session: &Session, spec: &Value) -> Result<Option<Value>, String> {
-    let (_, js) = include_str!("../../../apps/dna-calc/tests/smoke/renderer.js")
+    let (_, js) = include_str!("app_renderer.js")
         .split_once("// Core observations, independent of measurements.")
         .expect("core observation script");
     let value=session.script(&format!("if(!window.__rendererCoreCheck){{(function(){{{js}}})()}} return window.__rendererCoreCheck({spec});"))?;

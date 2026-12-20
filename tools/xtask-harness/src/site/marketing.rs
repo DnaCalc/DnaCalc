@@ -351,7 +351,7 @@ pub(super) fn stage_assets(ws: &Workspace, staging: &Path) -> Result<(), String>
     let root = &ws.root;
     write_nested(
         &staging.join("favicon.ico"),
-        &read(&root.join("apps/dna-calc/web/icons/favicon.ico"))?,
+        &read(&root.join("apps/dna-calc-preview/web/icons/favicon.ico"))?,
     )?;
     let mut css = dna_strand::stylesheet();
     css.push_str(&source(root, "docs/site/site.css")?);
