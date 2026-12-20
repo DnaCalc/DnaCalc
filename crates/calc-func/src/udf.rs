@@ -57,14 +57,64 @@ pub struct RtdCallRead {
     pub lease: Option<RtdLease>,
 }
 
-/// The one rule for `RTD(progid, server, topic1, ...)`, shared by the typed worksheet function
-/// and an add-in's `xlfRtd` callback: an argument is a value (the caller resolves references
-/// first), the arguments are coerced to text as Excel does (CONCAT's conversion: the number 1
-/// and the text "1" are one topic, as measured, and as the typed route has always treated them),
-/// and the topic is read through [`UserFunctionContext::read_topic`], so one admission service
-/// decides what is one topic and what a read shows. An empty RTD value shows as zero; no server
-/// for the ProgID shows `#N/A`; an error argument is returned as that error; a named (remote)
-/// server and an array argument are typed refusals.
+/// What `RTD(progid, server, topic1, ...)` asks for, by the one argument rule ([`rtd_arguments`]).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum RtdArguments {
+    /// The call shows this value and looks for no server.
+    Shown(CalcValue),
+    /// The argument at this index has no modelled answer: an array, a reference of more than one
+    /// cell or a number with no modelled text.
+    NotModelled(usize, &'static str),
+    /// The topic the call reads, with the server string it names (empty when omitted).
+    Topic(TopicKey),
+}
+
+/// The one argument rule of RTD, which every route reads before it looks for a server: the
+/// built-in function with an owner connector, the one without (the browser, a judged call) and an
+/// add-in's `xlfRtd`. Each argument is a value, a reference of one cell already read; an empty
+/// cell or an omitted argument is empty text. More than 253 topic strings are #VALUE!. Then the
+/// first error argument in argument order is the result, unless an array (or a reference of more
+/// than one cell) comes before it, which is not modelled. Every argument is then coerced to text
+/// as CONCAT coerces it, since a topic is strings (measured in Excel 16.0, dc-snz.23.4: the number
+/// 1 and the text "1", TRUE and "TRUE" are one topic): a LAMBDA has no text and is #VALUE!, as it
+/// is wherever a value is read.
+pub(crate) fn rtd_arguments(values: &[CalcValue]) -> RtdArguments {
+    use crate::coerce::Stop;
+    use crate::value::{CoreRef, WorksheetErrorCode};
+    if values.len().saturating_sub(2) > MAX_TOPIC_STRINGS {
+        return RtdArguments::Shown(CalcValue::error(WorksheetErrorCode::Value));
+    }
+    for (index, value) in values.iter().enumerate() {
+        match value.core_ref() {
+            CoreRef::Error(code) => return RtdArguments::Shown(CalcValue::error(code)),
+            CoreRef::Array(_) | CoreRef::Reference(_) if value.callable_value().is_none() => {
+                return RtdArguments::NotModelled(index, "RTD over an array argument");
+            }
+            _ => {}
+        }
+    }
+    let mut texts = Vec::with_capacity(values.len());
+    for (index, value) in values.iter().enumerate() {
+        match crate::coerce::text(value) {
+            Ok(units) => texts.push(String::from_utf16_lossy(&units)),
+            Err(Stop::Error(code)) => return RtdArguments::Shown(CalcValue::error(code)),
+            Err(Stop::NotModelled) => {
+                return RtdArguments::NotModelled(index, "RTD over a number without modelled text");
+            }
+        }
+    }
+    let text = |index: usize| texts.get(index).map_or("", String::as_str);
+    let strings = texts.get(2..).unwrap_or_default();
+    RtdArguments::Topic(TopicKey::new(text(0), text(1), strings))
+}
+
+/// The one rule for `RTD(progid, server, topic1, ...)` where an owner connector can start a
+/// server, shared by the typed worksheet function and an add-in's `xlfRtd` callback (the caller
+/// resolves references first): the arguments are read by [`rtd_arguments`], and the topic is read
+/// through [`UserFunctionContext::read_topic`], so one admission service decides what is one topic
+/// and what a read shows. An empty RTD value shows as zero; no server for the ProgID shows `#N/A`.
+/// A named (remote) server is a typed refusal: the connector starts local servers only, and a
+/// remote one would be reached over DCOM, which no host here models.
 pub fn read_rtd_call(
     context: &mut dyn UserFunctionContext,
     values: &[CalcValue],
@@ -75,34 +125,14 @@ pub fn read_rtd_call(
     if values.len() < 3 {
         return Err(context.refuse_by("RTD without a ProgID, a server and a topic", "dc-snz.23"));
     }
-    if values.len() - 2 > MAX_TOPIC_STRINGS {
-        return Ok(shown(CalcValue::error(WorksheetErrorCode::Value)));
-    }
-    for value in values {
-        if let Some(error) = value.as_error() {
-            return Ok(shown(CalcValue::error(error)));
-        }
-        if value.as_array().is_some() {
-            return Err(context.refuse_by("RTD over an array argument", "dc-snz.23"));
-        }
-    }
-    // Text as Excel coerces an argument to text: the one catalogue's CONCAT.
-    let mut texts = Vec::with_capacity(values.len());
-    for value in values {
-        if value.is_missing() || value.is_empty() {
-            texts.push(String::new());
-            continue;
-        }
-        let joined = context.worksheet_function("CONCAT", std::slice::from_ref(value))?;
-        match joined.as_text() {
-            Some(text) => texts.push(text.to_string_lossy()),
-            None => return Ok(shown(CalcValue::error(WorksheetErrorCode::Value))),
-        }
-    }
-    if !texts[1].is_empty() {
+    let topic = match rtd_arguments(values) {
+        RtdArguments::Shown(value) => return Ok(shown(value)),
+        RtdArguments::NotModelled(_, why) => return Err(context.refuse_by(why, "dc-snz.23")),
+        RtdArguments::Topic(topic) => topic,
+    };
+    if !topic.server.is_empty() {
         return Err(context.refuse_by("RTD from a named (remote) server", "dc-snz.23"));
     }
-    let topic = TopicKey::new(&texts[0], "", &texts[2..]);
     match context.read_topic(&topic, declared) {
         Ok(seen) => Ok(RtdCallRead {
             value: match seen.value {
@@ -596,8 +626,8 @@ mod rtd_call_tests {
     use super::*;
     use crate::value::{ExcelText, WorksheetErrorCode};
 
-    /// A context whose CONCAT is Excel's text conversion of one scalar, and whose topic read
-    /// records the topics it was asked for.
+    /// A context whose topic read records the topics it was asked for (the arguments' text is
+    /// the shared rule's, not the context's CONCAT).
     #[derive(Default)]
     struct Recording {
         topics: Vec<(TopicKey, bool)>,
@@ -714,6 +744,29 @@ mod rtd_call_tests {
         assert!(context.topics.is_empty(), "an error argument connects nothing");
         assert!(read_rtd_call(&mut context, &[text("P"), text("remotehost"), text("t")], false).is_err());
         assert!(read_rtd_call(&mut context, &[text("P"), text("")], false).is_err());
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn one_argument_rule_for_every_route() {
+        use crate::value::CalcArray;
+        let array = CalcValue::array(CalcArray::from_scalar(text("a")));
+        let div0 = CalcValue::error(WorksheetErrorCode::Div0);
+        // The first error in argument order, unless an array comes before it.
+        assert_eq!(
+            rtd_arguments(&[text("P"), div0.clone(), array.clone()]),
+            RtdArguments::Shown(div0.clone())
+        );
+        assert!(matches!(
+            rtd_arguments(&[text("P"), array, div0]),
+            RtdArguments::NotModelled(1, _)
+        ));
+        // The server is part of the topic; the connector route refuses a named one, the route
+        // without a connector answers #N/A for any.
+        assert_eq!(
+            rtd_arguments(&[text("Prog.Id"), text("host"), CalcValue::number(1.0), CalcValue::empty()]),
+            RtdArguments::Topic(TopicKey::new("prog.id", "host", &["1".to_owned(), String::new()]))
+        );
     }
 }
 
