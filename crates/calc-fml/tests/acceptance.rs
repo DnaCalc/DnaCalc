@@ -447,6 +447,8 @@ const WELL_FORMED: &[(&str, &str)] = &[
     ("=10/4-1", "Binary(Binary(Num(10) / Num(4)) - Num(1))"),
     ("=-A1:B2", "Prefix(- Range(Id(A1) : Id(B2)))"),
     ("=A1<>B1", "Binary(Id(A1) <> Id(B1))"),
+    // A character past U+FFFF is a name's (sweep280 money r17 NM6, Excel 16.0.20625: `=LET(😀,1,😀)` is 1).
+    ("=\u{1F600}*2", "Binary(Id(\u{1F600}) * Num(2))"),
     (
         "=(A1<B1)+(A1<=B1)+(A1>B1)+(A1>=B1)",
         "Binary(Binary(Binary(Group(( Binary(Id(A1) < Id(B1)) )) + Group(( Binary(Id(A1) <= Id(B1)) ))) + Group(( Binary(Id(A1) > Id(B1)) ))) + Group(( Binary(Id(A1) >= Id(B1)) )))",
@@ -532,7 +534,7 @@ const INCOMPLETE: &[(&str, &str)] = &[
     ("=Sheet1!", "Qualified(Sheet1 ! Missing())"),
     ("={1,2;", "Array({ Num(1) , Num(2) ; ?)"),
     ("=1+2)", "Binary(Num(1) + Num(2))"),
-    ("=\u{1F600}*2", "Binary(Missing(\u{1F600}) * Num(2))"),
+    ("=\u{00AC}*2", "Binary(Missing(\u{00AC}) * Num(2))"),
     ("=#", "Missing(#)"),
 ];
 

@@ -289,3 +289,12 @@ mod tests {
         }
     }
 }
+
+/// Whether `text` is a reference in both notations: an A1 cell on the grid that also reads as an
+/// R1C1 cell, row or column on it (`R1`, `C5`, `RC1`, `R1048576`; not `A1`, `R1C1`, `RC16385`).
+/// Such a name fails in either reading of a formula, so Excel's entry refuses it as a LET or
+/// LAMBDA name (sweep280 money r17 NM2, NM3, Excel 16.0.20625).
+pub(crate) fn reference_in_both_notations(text: &str) -> bool {
+    matches!(a1_syntax(text), Some(Spelled::Cell(_)))
+        && matches!(r1c1(text), Some(Spelled::Cell(_) | Spelled::Row(_) | Spelled::Column(_)))
+}

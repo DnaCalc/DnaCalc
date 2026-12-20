@@ -49,6 +49,9 @@ pub enum GrammarRule {
     DuplicateLetName,
     /// A LAMBDA declares one parameter twice.
     DuplicateLambdaParameter,
+    /// A LET name or LAMBDA parameter that Excel's name grammar for them does not take
+    /// (`compile::declarable`: `a.b`, `TRUE`, `RC1`, a name of 250 units, `a¬b`).
+    DeclaredName,
     /// A call postfix after an operand that cannot be called: a constant, an array constant or
     /// an operation of values.
     NotCallable,
@@ -107,6 +110,7 @@ impl fmt::Display for Rejection {
                 GrammarRule::BindingArguments => "LET or LAMBDA without its arguments",
                 GrammarRule::DuplicateLetName => "a LET declares a name twice",
                 GrammarRule::DuplicateLambdaParameter => "a LAMBDA declares a parameter twice",
+                GrammarRule::DeclaredName => "a LET or LAMBDA name Excel does not take",
                 GrammarRule::NotCallable => "a call of an operand that cannot be called",
                 GrammarRule::OperatorCall => "a call of an operator's name",
                 GrammarRule::SpacedRowRange => "a row range with a space at its colon",
@@ -529,6 +533,9 @@ fn check_let(arguments: &[&SyntaxNode]) -> Result<(), Rejection> {
         return Err(Rejection::Grammar(GrammarRule::BindingArguments));
     }
     let names = arguments[..count - 1].iter().step_by(2);
+    if names.clone().any(|name| !declares_a_name(name)) {
+        return Err(Rejection::Grammar(GrammarRule::DeclaredName));
+    }
     if declares_twice(names.copied()) {
         return Err(Rejection::Grammar(GrammarRule::DuplicateLetName));
     }
@@ -541,10 +548,22 @@ fn check_lambda(arguments: &[&SyntaxNode]) -> Result<(), Rejection> {
     let Some((_, parameters)) = arguments.split_last() else {
         return Err(Rejection::Grammar(GrammarRule::BindingArguments));
     };
+    if parameters.iter().any(|parameter| !declares_a_name(parameter)) {
+        return Err(Rejection::Grammar(GrammarRule::DeclaredName));
+    }
     if declares_twice(parameters.iter().copied()) {
         return Err(Rejection::Grammar(GrammarRule::DuplicateLambdaParameter));
     }
     Ok(())
+}
+
+/// Whether a declaration node that is a name declares one Excel takes ([`super::compile::declarable`]).
+/// A node that is no name is the compiler's to refuse; it passes here.
+fn declares_a_name(node: &SyntaxNode) -> bool {
+    if node.kind() != SyntaxKind::IdentifierExpr {
+        return true;
+    }
+    only_token(node).is_none_or(|token| super::compile::declarable(super::compile::declared_spelling(token.text()).0))
 }
 
 /// Whether two of `names` declare the same name. A node that is no name is the compiler's to
@@ -558,12 +577,7 @@ fn declares_twice<'t>(names: impl Iterator<Item = &'t SyntaxNode>) -> bool {
         let Some(text) = only_token(node).map(|token| token.text()) else {
             continue;
         };
-        let text = text
-            .strip_prefix('[')
-            .and_then(|inner| inner.strip_suffix(']'))
-            .or_else(|| without_prefix(text, calc_catalogue::OPTIONAL_PARAMETER_PREFIX))
-            .unwrap_or(text);
-        let key = parameter_key(text);
+        let key = parameter_key(super::compile::declared_spelling(text).0);
         if keys.contains(&key) {
             return true;
         }
@@ -742,6 +756,28 @@ mod tests {
             differ.len(),
             differ.join("\n")
         );
+    }
+
+    /// Native and browser: [`check_entry`] takes and refuses LET names and LAMBDA parameters as
+    /// Excel 16.0.20625 did, 282 formulas of sweep280 money r14 (the fixture's header says how
+    /// they were asked): the name classes, no `.`, at most 249 units, not TRUE or FALSE, no
+    /// reference in both notations.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn declared_names_enter_as_in_excel() {
+        let answers = include_str!("../../tests/fixtures/entry/money-r14-names.tsv");
+        let mut differ = Vec::new();
+        let mut count = 0;
+        for line in answers.lines().filter(|line| !line.starts_with('#')) {
+            let (answer, formula) = line.split_once('\t').expect("an answer and a formula");
+            let checked = check_entry(&parse_formula(formula), false);
+            if checked.is_ok() != (answer == "1") {
+                differ.push(format!("{formula}: Excel {answer}, here {checked:?}"));
+            }
+            count += 1;
+        }
+        assert_eq!(count, 282);
+        assert!(differ.is_empty(), "{} differ:\n{}", differ.len(), differ.join("\n"));
     }
 
     /// Native and browser: the hjd workbook's capture (Excel 16.0.20527, `Formula2`, dc-ctfy6)

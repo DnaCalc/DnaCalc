@@ -1064,7 +1064,11 @@ mod tests {
             ("=売上*2", K::BinaryExpr, 0),
             ("=e\u{0301}tat", K::IdentifierExpr, 0),
             ("=1größe", K::NumberLiteralExpr, 1),
-            ("=\u{1F600}*2", K::BinaryExpr, 1),
+            // A character past U+FFFF is a name's, as Excel's name classes hold both halves of a
+            // surrogate pair (sweep280 money r17 NM6, Excel 16.0.20625: `=LET(😀,1,😀)` is 1,
+            // `=LET(a𠀀,6,a𠀀)` 6); `¬` is none (`=LET(a¬b,1,a¬b)` is refused, NM1).
+            ("=\u{1F600}*2", K::BinaryExpr, 0),
+            ("=\u{00AC}*2", K::BinaryExpr, 1),
             ("=A1 : A3", K::RangeExpr, 0),
             ("=A1: A3", K::RangeExpr, 0),
             ("=A1:B2 C1:C3", K::IntersectionExpr, 0),
@@ -1207,17 +1211,12 @@ mod tests {
                 "{name}"
             );
         }
-        // `\` may start a name but not continue one.
-        let kinds: Vec<TokenKind> = lex("=a\\b").iter().map(Token::kind).collect();
-        assert_eq!(
-            kinds,
-            [
-                TokenKind::Equals,
-                TokenKind::Identifier,
-                TokenKind::Identifier,
-                TokenKind::Eof
-            ]
-        );
+        // `\` starts and continues a name (sweep280 money r17, Excel 16.0.20625: `=LET(a\b,1,a\b)`
+        // is 1, `=LET(a\b\c,7,a\b\c)` 7), and so does `?` (`=LAMBDA(a?b,a?b)(4)` is 4).
+        for name in ["a\\b", "a?b"] {
+            let kinds: Vec<TokenKind> = lex(&format!("={name}")).iter().map(Token::kind).collect();
+            assert_eq!(kinds, [TokenKind::Equals, TokenKind::Identifier, TokenKind::Eof], "{name}");
+        }
     }
 
     fn contains_kind(node: &SyntaxNode, kind: SyntaxKind) -> bool {

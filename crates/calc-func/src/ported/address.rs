@@ -86,6 +86,20 @@ fn address_name_is_reference(units: &[u16]) -> bool {
             .is_ok_and(|number| (1..=limit).contains(&number))
 }
 
+/// Whether the character `ch` may stand in a name, first (`initial`) or later: Excel's name
+/// classes, the ones ADDRESS's sheet quoting follows. A formula's LET and LAMBDA names follow
+/// them too (sweep280 money r17 NM1, NM3, Excel 16.0.20625: `a?`, `a\b`, `a×b`, `¡a`, `a¤`, `a°`,
+/// `¼`, `a€`, `a—b` and `a٣` enter, `a¬b`, `a¢`, `a£`, `a©`, `a®`, `a»`, `a‿b`, `٣a` and `?a` are
+/// refused). A character past the Basic Multilingual Plane is a pair of surrogates, which both
+/// classes hold.
+pub fn name_character(ch: char, initial: bool) -> bool {
+    let mut units = [0u16; 2];
+    ch.encode_utf16(&mut units)
+        .iter()
+        .enumerate()
+        .all(|(index, &unit)| address_name_character(unit, initial && index == 0))
+}
+
 /// Whether a sheet name must be quoted in a reference qualifier (`'name'!A1`), by the rule
 /// ADDRESS's sheet text follows (Excel-measured by renaming a sheet through 70 names).
 pub fn sheet_name_needs_quotes(name: &str) -> bool {

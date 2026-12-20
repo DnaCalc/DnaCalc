@@ -247,18 +247,20 @@ fn consume_number_literal(chars: &[char], mut index: usize) -> usize {
     index
 }
 
-/// The first character of an unquoted name: any Unicode letter, `_` or `\` (Excel's name syntax),
-/// and `$` for absolute A1 references (`$A$1`). Whether the token is a cell reference or a name
-/// is decided when it is bound, never here.
+/// The first character of an unquoted name, by Excel's name classes
+/// ([`calc_func::name_character`]: letters, `_`, `\` and such signs as `×`), and `$` for
+/// absolute A1 references (`$A$1`). Whether the token is a cell reference or a name is decided
+/// when it is bound, never here.
 fn is_identifier_start(ch: char) -> bool {
-    ch.is_alphabetic() || matches!(ch, '_' | '$' | '\\')
+    ch == '$' || calc_func::name_character(ch, true)
 }
 
-/// The later characters of an unquoted name: letters, digits, combining marks (so a name typed
-/// in decomposed form stays one token), `.`, `_` and `$`. The identifier loop in [`lex`] ends a
-/// name before a `.` that starts a selector or a trim reference.
+/// The later characters of an unquoted name: Excel's name classes (letters, digits, `.`, `_`,
+/// `\`, `?` and more), combining marks (so a name typed in decomposed form stays one token) and
+/// `$`. The identifier loop in [`lex`] ends a name before a `.` that starts a selector or a trim
+/// reference.
 fn is_identifier_continue(ch: char) -> bool {
-    ch.is_alphanumeric() || is_combining_mark(ch) || matches!(ch, '_' | '.' | '$')
+    ch == '$' || is_combining_mark(ch) || calc_func::name_character(ch, false)
 }
 
 fn consume_balanced_bracket_group(chars: &[char], index: &mut usize) {
