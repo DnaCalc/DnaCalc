@@ -202,7 +202,7 @@ pub(crate) fn hms(serial: f64) -> Result<(f64, f64, f64), W> {
     let hour = hours.floor();
     let minutes = (hours - hour) * 60.0;
     let minute = minutes.floor();
-    let second = ((minutes - minute) * 60.0).floor().rem_euclid(60.0);
+    let second = ((minutes - minute) * 60.0).floor();
     Ok((hour, minute, second))
 }
 
@@ -378,9 +378,9 @@ pub(crate) fn days360(start: f64, end: f64, european: bool) -> Result<f64, W> {
             }
             ed = 30;
         }
-        if is_last_day_of_february(ey, em, ed) && is_last_day_of_february(sy, sm, sd) {
-            ed = 30;
-        }
+        // The end's last day of February stays as it is, also when the start's is one
+        // (sweep280 money r17 N18, Excel 16.0.20625: DAYS360(DATE(2023,2,28),DATE(2023,2,28))
+        // is -2, DAYS360(DATE(2023,2,28),DATE(2024,2,29)) 359).
     }
     Ok((ey - sy) as f64 * 360.0 + (em - sm) as f64 * 30.0 + (ed - sd) as f64)
 }

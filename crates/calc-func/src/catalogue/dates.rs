@@ -357,11 +357,10 @@ ported_shared_family! {
         out(s, k::days(end, start))
     }
     10 days360_fn |s, a, sv| {
-        if let Some(code) = a.iter().find_map(CalcValue::as_error) {
-            return fail(code);
-        }
-        // The three arguments are read, then a number past Excel's largest in any of them, the
-        // method too, is #NUM! (sweep280 money r9 D360, Excel 16.0.20625, E1 =ROUND(8E+307*2,-308):
+        // The start, the end and the method are read in turn, and the first error or unreadable
+        // text is the result (sweep280 money r17 DY1, Excel 16.0.20625: DAYS360("x",#DIV/0!) and
+        // DAYS360(1,"x",#N/A) are #VALUE!, DAYS360(1,#N/A,"x") #N/A). Then a number past Excel's
+        // largest in any of them, the method too, is #NUM! (money r9 D360, E1 =ROUND(8E+307*2,-308):
         // DAYS360(45306,45382,E1) and with -E1 are #NUM!, DAYS360(45306,E1,"x") #VALUE!, while
         // the largest double as method is TRUE).
         let system = system(s)?;
@@ -421,7 +420,7 @@ ported_shared_family! {
         out(s, k::weekday(serial, kind))
     }
     17 weeknum_fn |s, a, sv| {
-        // Q3, dc-1943, dc-amhpx: a return type below 1 or from 22 up reads the week start the
+        // Q3, dc-1943, dc-amhpx: a return type whose whole number is below 0 or 22 and up reads the week start the
         // pass's last WEEKNUM or ISOWEEKNUM left ([`crate::WeekState`]); refused where the
         // evaluation does not know it.
         let result = (|| {
@@ -433,8 +432,7 @@ ported_shared_family! {
                 return fail(W::Num);
             }
             let kind = return_type(s, a, true)?;
-            if (0.0..(k::MAX_SERIAL_1900 + 1) as f64).contains(&serial)
-                && kind.is_some_and(|v| !(0.0..22.0).contains(&k::date_integer_floor(v)))
+            if kind.is_some_and(|v| !(0.0..22.0).contains(&k::date_integer_floor(v)))
             {
                 return match sv.week_state().and_then(|week| week.week_start()) {
                     None => Err(s.not_modelled(Some(1))),
