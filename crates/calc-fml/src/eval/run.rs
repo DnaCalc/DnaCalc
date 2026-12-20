@@ -1722,6 +1722,31 @@ impl Run<'_, '_> {
             && target.0.parameter_class(index) != Some(ParameterClass::Value)
             && one_value
         {
+            // Where the values of what is given are read whole (TYPE's, TRANSPOSE's aggregate
+            // place), the reference is both: its values, given on as one value of which a function
+            // reads the intersection ([`CalcArray::given_as_one_value_seen_as`]). A function that
+            // returns an array works out the whole and shows it, any other reads the one value
+            // ([`one_value_admitted`]). Excel 16.0.20625, sweep280 lookup r12 A14, the formula in
+            // row 1, A1:A2 holding 10;20: `=TRANSPOSE(INDEX(GROUPBY({"a";"b"},{1;3},
+            // LAMBDA(x,A1:A2),0,0),1,2))` spills 10|20; whole r15: `=ROWS(..)` of it is 1 and
+            // `=SUM(..)` the intersection's value, while TYPE of the cell is 1.
+            let reads_whole = target
+                .0
+                .legacy_place(index)
+                .is_some_and(calc_func::LegacyPlace::aggregates);
+            if reads_whole
+                && let Some(reference) = value.as_reference()
+                && !matches!(reference.areas(), [area] if area.cell_count() == 1)
+            {
+                let whole = self.reader.values_of_lazily(reference)?;
+                let seen = self.admit_value(value, Admission::IntersectAll)?;
+                return Ok(match whole.core_ref() {
+                    CoreRef::Array(array) => {
+                        CalcValue::array(array.clone().given_as_one_value_seen_as(seen))
+                    }
+                    _ => whole,
+                });
+            }
             return self.admit_value(value, Admission::IntersectAll);
         }
         if target.0.parameter_class(index) != Some(ParameterClass::Value) {
