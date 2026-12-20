@@ -6540,6 +6540,45 @@ fn deviations_and_means() {
     error(call("MEDIAN", vec![arr_values(vec![vec![t("a")]])]), Num);
 }
 
+/// GEOMEAN's exponent past the double range: the remainder above the largest field stays
+/// extended, one below the smallest wraps the field, and a significands' product past DBL_MAX is
+/// #NUM! (Excel 16.0.20625, sweep280 stats s17 and r14 geo1-geo5).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn geomean_reduces_an_exponent_past_the_double_range() {
+    let column = |count: usize, value: f64, ones: usize| {
+        let mut rows = vec![vec![1.0]; ones];
+        rows.extend(vec![vec![value]; count]);
+        call("GEOMEAN", vec![arr(rows)])
+    };
+    // =GEOMEAN(IF(SEQUENCE(1025)=1,1,2)) is 1.9986479748954993 (0x3ffffa764c8648e7), 2^(1024/1025)
+    // 1.26 ulps above its exact value. The root chain gives the nearest double, 0x3ffffa764c8648e6
+    // (Hard, x87-intel and x87-amd alike): a last-bit difference of the shared root, as 1,023 twos
+    // and 3,077 ones are (Excel 0x3ff305587bc78378, the chain ...77), not of this reduction.
+    recorded_calculation(
+        column(1024, 2.0, 1),
+        f64::from_bits(0x3ffffa764c8648e7),
+        f64::from_bits(0x3ffffa764c8648e6),
+    );
+    // =GEOMEAN(IF(SEQUENCE(1501)=1,1,0.5)) is 1.287961920723572 (0x3ff49b7df5800473).
+    exact(column(1500, 0.5, 1), f64::from_bits(0x3ff49b7df5800473));
+    // 1,023 halves and 2 ones are 0, 1,024 halves and 76 ones 1.
+    exact(column(1023, 0.5, 2), 0.0);
+    exact(column(1024, 0.5, 76), 1.0);
+    // 1,700 values 0.4 and 100 ones: 1.6^1700 overflows.
+    error(column(1700, 0.4, 100), Num);
+    // A root 0 written back by the quotient wraps its field too (r14 geo3, geo4): 1,061 quarters,
+    // a half and 38 ones are +inf, 1,074 eighths, a half and 25 ones 2^1023.
+    let with_half = |count: usize, value: f64, ones: usize| {
+        let mut rows = vec![vec![value]; count];
+        rows.push(vec![0.5]);
+        rows.extend(vec![vec![1.0]; ones]);
+        call("GEOMEAN", vec![arr(rows)])
+    };
+    exact(with_half(1061, 0.25, 38), f64::INFINITY);
+    exact(with_half(1074, 0.125, 25), f64::from_bits(0x7fe0000000000000));
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn geomean_stores_each_product_from_pc64() {
