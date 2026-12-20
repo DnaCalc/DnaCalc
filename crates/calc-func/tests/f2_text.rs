@@ -3336,3 +3336,29 @@ fn value_text_is_calc_past_the_text_limit() {
     error(call("ARRAYTOTEXT", vec![t(&"a".repeat(32766)), n(1.0)]), Calc);
     assert_eq!(len(call("ARRAYTOTEXT", vec![t(&"a".repeat(32767))])), Some(32767));
 }
+
+/// Excel 16.0.20625, 2026-12-20 (sweep280 text/round17 lt1 and rp1; cfr2 S25): LEFT, RIGHT, LEFTB,
+/// RIGHTB and MIDB give #VALUE! for a piece longer than 32,767 UTF-16 units, MID does not.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn side_pieces_past_the_text_limit_are_value() {
+    let units = |result: Result<calc_value::CalcValue, _>| match result {
+        Ok(value) => value.as_text().map(|text| text.len_utf16_code_units()),
+        Err(fault) => panic!("{fault:?}"),
+    };
+    // A text longer than a cell holds, as REGEXREPLACE builds one (t cuts its text to 32,767 units).
+    let long = calc_value::CalcValue::text(calc_value::ExcelText::from_utf16_code_units(vec![
+        0x61; 40000
+    ]));
+    assert_eq!(units(call("LEFT", vec![long.clone(), n(32767.0)])), Some(32767));
+    error(call("LEFT", vec![long.clone(), n(32768.0)]), Value);
+    error(call("LEFT", vec![long.clone(), n(35000.0)]), Value);
+    error(call("RIGHT", vec![long.clone(), n(35000.0)]), Value);
+    assert_eq!(units(call("RIGHT", vec![long.clone(), n(32767.0)])), Some(32767));
+    error(call("LEFTB", vec![long.clone(), n(32768.0)]), Value);
+    error(call("RIGHTB", vec![long.clone(), n(32768.0)]), Value);
+    assert_eq!(units(call("MID", vec![long.clone(), n(1.0), n(40000.0)])), Some(40000));
+    error(call("MIDB", vec![long.clone(), n(5000.0), n(32768.0)]), Value);
+    assert_eq!(units(call("MIDB", vec![long.clone(), n(39000.0), n(32768.0)])), Some(1001));
+    assert_eq!(units(call("LEFT", vec![t(&"a".repeat(32767)), n(40000.0)])), Some(32767));
+}
