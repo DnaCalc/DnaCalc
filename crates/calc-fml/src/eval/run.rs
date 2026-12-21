@@ -5362,7 +5362,15 @@ fn switched_on(value: CalcValue, order: &OneValueOrder) -> CalcValue {
 /// as the array it holds (Excel 16.0.20625, sweep280 whole r13 bx1, r14 nm1, op2, with B the box
 /// {4;3}, {8;5} or {6;5}: `=LAMBDA(v,N(v))(B)` spills 4;3, `=LAMBDA(x,x)(N(B))` spills 8;5,
 /// `=LAMBDA(x,COUNTA(x))(B+0)` and `=LAMBDA(x,COUNTA(x))(N(B))` are 2).
+///
+/// A reference written in the formula is held as an ordinary one, as a LET name holds it
+/// ([`handed_on`]; Excel 16.0.20625, cfr2 fx-fn-b9u-2, A1:A6 and B1:B6 constants:
+/// `=ROWS(-FORMULATEXT(LAMBDA(r,XLOOKUP(2,r,A1:A2))(B1:B2)))` is #N/A, XLOOKUP's match an area of
+/// one cell, as over `LET(r,B1:B2,r)`).
 fn bound_whole(value: CalcValue) -> CalcValue {
+    if value.as_reference().is_some() {
+        return value.worked_out();
+    }
     match value.as_array() {
         // What IFERROR or IFNA gave back is worked out at a parameter ([`given_back`]; Excel
         // 16.0.20625, sweep280 whole r16 fc2: `=ROWS(FILTER(t,LAMBDA(z,z)(IFERROR({1;0;1},0))))` 2).

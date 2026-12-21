@@ -851,6 +851,15 @@ mod arrays {
             (format!("=XLOOKUP(COUNT({u}),IF(TRUE,A1:A3),B1:B3)"), vec![n(30.0)]),
             (format!("=XLOOKUP(COUNT({u}),LET(r,A1:A3,r),B1:B3)"), vec![n(30.0)]),
             (format!("=XLOOKUP(COUNT({u}),A1:A3,CHOOSE(1,B1:B3))"), vec![n(30.0)]),
+            // OFFSET moves such an area of one cell as an area, and shows the whole's cell, as it
+            // does INDEX's one cell picked by a selector worked out (Excel 16.0.20625, cfr2
+            // fx-fn-b9u-2, A1:A6 holding 10..60 and B1:B6 1..6, U standing for 4;2;5;1:
+            // `=OFFSET(LAMBDA(r,XLOOKUP(1,r,A1:A6))(B1:B6),COUNT(U),0)`,
+            // `=OFFSET(INDEX(A1:A6,1+0,1),COUNT(U),0)` and `=OFFSET(INDEX(A1:A6,1,1+0),COUNT(U),0)`
+            // are 50, A5).
+            (format!("=OFFSET(LAMBDA(r,XLOOKUP(10,r,A1:A3))(B1:B3),COUNT({u}),0)"), vec![n(4.0)]),
+            (format!("=OFFSET(INDEX(A1:A5,1+0,1),COUNT({u}),0)"), vec![n(4.0)]),
+            (format!("=OFFSET(INDEX(A1:A5,1,1+0),COUNT({u}),0)"), vec![n(4.0)]),
             // The range operator over a reference carrying the whole's is worked out over both: it
             // shows the area from the whole's cell, and a function reading it sees the one value's
             // (Excel 16.0.20625, cfr2 fx-fn-178-1, fx-fn-ff0-1, fx-fn-b9u-2, A1:A6 holding 10..60
