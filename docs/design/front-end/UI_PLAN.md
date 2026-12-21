@@ -54,6 +54,14 @@ A Classic build of master at 2cf561047 ran in the browser. Each view was used fr
 - **Creating one.** "New Custom view" starts from a template:
   - **Retro**, the default starter: Excel's pre-ribbon window, with the menu bar (File, Edit, View, Insert, Format, Tools, Data, Window, Help) and the Standard and Formatting toolbars, over the same commands.
   - **Excel Ribbon**: a copy of Classic's ribbon table, which can then be changed without limit.
+  - **Agentic**: what knowledge work in a spreadsheet might look like in 2032.
+    - Very few fixed controls.
+    - A chat area and a microphone.
+    - Suggestions that keep updating as the person works, like a much wider IntelliSense: the next formula, a check, a chart, a fix.
+    - It runs on the same contract as everything else:
+      - An agent's change is a proposal, shown through the seam's preview.
+      - It lands only when the person accepts it, as one step in the one history.
+    - It also tests whether the contract serves an agent as well as it serves a person.
   - **Blank**.
 - No compatibility claim applies to a Custom view. Its title bar says it is a Custom view.
 
@@ -159,7 +167,7 @@ Everything else builds on this, so it runs first, alongside U1.
   - The view registry takes views defined by documents as well as compiled ones. One compiled Custom view mounts any `dna.view/1` document, and several can be installed and run at once.
   - Arrangements (`dna.arrangement/1`) come from the installation, the person's settings and the workbook, in that order of strength, and they cover all four presets.
   - The title bar has the view menu ("Classic ▾") with "New Custom view…" and "Arrange views…". It replaces today's row of view buttons.
-  - "New Custom view" offers the Retro, Excel Ribbon and Blank templates.
+  - "New Custom view" offers the Retro, Excel Ribbon, Agentic and Blank templates.
 - **A catalogue of blocks:**
   - The command table exported as data (id, arguments, label, state, `idMso`).
   - The component catalogue, menus and toolbars included.
