@@ -6607,6 +6607,102 @@ mod tests {
         )
     }
 
+    /// A workbook whose cells hold no formula: FORMULATEXT of any cell is #N/A.
+    struct NoFormulas;
+
+    impl calc_func::HostFacts for NoFormulas {
+        fn pivot_data_cell(
+            &mut self,
+            _: &str,
+            _: &[GridArea],
+            _: &[(String, CalcValue)],
+        ) -> calc_func::PivotLookup {
+            calc_func::PivotLookup::Error(WorksheetErrorCode::Ref)
+        }
+        fn is_external_sheet(&mut self, _: SheetId) -> bool {
+            false
+        }
+        fn sheet_named(&mut self, _: &str) -> Option<SheetId> {
+            None
+        }
+        fn sheet_name(&mut self, _: SheetId) -> Option<String> {
+            None
+        }
+        fn workbook_facts(&mut self) -> Option<std::sync::Arc<dyn calc_func::WorkbookFacts>> {
+            None
+        }
+        fn caller(&mut self) -> Option<CellKey> {
+            None
+        }
+        fn is_formula(&mut self, _: CellKey) -> Option<bool> {
+            Some(false)
+        }
+        fn formula_text(&mut self, _: CellKey) -> Option<Option<String>> {
+            Some(None)
+        }
+        fn sheet_index(&mut self, _: SheetId) -> Option<u32> {
+            None
+        }
+        fn sheet_count(&mut self) -> Option<u32> {
+            None
+        }
+    }
+
+    /// A one-cell answer of INDEX or XLOOKUP is a cell only when what picked it was written in the
+    /// formula; picked by a selector worked out, or over an array a constant, a function, an
+    /// operator, a LET name or a LAMBDA's parameter gave, it is an area of one cell, which gives
+    /// its one value at an array place, so `-FORMULATEXT` of it is #N/A and not an array of one
+    /// #N/A (Excel 16.0.20625, cfr2 fx-fn-b9u-2, A1:A6 holding 10..60 and B1:B6 1..6, all
+    /// constants: `=ROWS(-FORMULATEXT(XLOOKUP(2,{1;2},A1:A2)))`, over `IF(TRUE,B1:B2)`,
+    /// `B1:B2*1`, `LET(r,B1:B2,r)`, with the return array `IF(TRUE,A1:A2)`,
+    /// `=ROWS(-FORMULATEXT(LAMBDA(r,XLOOKUP(2,r,A1:A2))(B1:B2)))` and
+    /// `=ROWS(-FORMULATEXT(INDEX(A1:A2,1+0,1)))` are #N/A; `=ROWS(-FORMULATEXT(INDEX(A1:A2,1,1)))`
+    /// is 1). Here every cell holds 2.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_cell_is_picked_only_by_what_the_formula_writes() {
+        let na = CalcValue::error(WorksheetErrorCode::NA);
+        let one = CalcValue::number(1.0);
+        for (formula, expected) in [
+            ("=ROWS(-FORMULATEXT(XLOOKUP(2,B1:B2,A1:A2)))", one.clone()),
+            ("=ROWS(-FORMULATEXT(INDEX(A1:A2,1,1)))", one.clone()),
+            ("=ROWS(-FORMULATEXT(XLOOKUP(2,{1;2},A1:A2)))", na.clone()),
+            ("=ROWS(-FORMULATEXT(XLOOKUP(2,IF(TRUE,B1:B2),A1:A2)))", na.clone()),
+            ("=ROWS(-FORMULATEXT(XLOOKUP(2,B1:B2,IF(TRUE,A1:A2))))", na.clone()),
+            ("=ROWS(-FORMULATEXT(XLOOKUP(2,LET(r,B1:B2,r),A1:A2)))", na.clone()),
+            ("=ROWS(-FORMULATEXT(XLOOKUP(2,B1:B2*1,A1:A2)))", na.clone()),
+            ("=ROWS(-FORMULATEXT(LAMBDA(r,XLOOKUP(2,r,A1:A2))(B1:B2)))", na.clone()),
+            ("=ROWS(-FORMULATEXT(INDEX(A1:A2,1+0,1)))", na.clone()),
+        ] {
+            let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+            let anchor = FormulaAnchor::new(CellKey::new(ids.issue().unwrap(), 5, 5).unwrap());
+            let plan = crate::compile_with(
+                &parse_formula(formula),
+                ReferenceNotation::A1,
+                anchor,
+                &NoSheets,
+                &mut PlanCache::new(),
+                FormulaForm::Dynamic,
+            )
+            .unwrap();
+            let instance = instantiate(&plan, anchor);
+            let mut reader = Everywhere(CalcValue::number(2.0), 0);
+            let mut host = NoFormulas;
+            let mut scratch = EvalScratch::new();
+            let result = evaluate(
+                EvalFrame::new(&instance, &mut scratch),
+                &mut FormulaEvaluationContext::new(
+                    &NumericMode::Fast,
+                    &mut reader,
+                    None,
+                    Some(&mut host),
+                    crate::ReadRequest::DEPENDENCY,
+                ),
+            );
+            assert_eq!(result.unwrap(), expected, "{formula}");
+        }
+    }
+
     /// ISEVEN and ISODD over an array taken out of a group's cell (a box) work it out element by
     /// element with no one value, so the formula's result is #VALUE!, as N's is; over the GROUPBY
     /// itself each cell that holds an array is read as its first element (Excel 16.0.20625,
