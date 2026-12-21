@@ -29,7 +29,7 @@
 //!   lifts: an array, a multi-cell range and any worksheet error are #VALUE!, as is a call with
 //!   fewer than three or more than five arguments. See [`amount`], [`flag`] and [`places`].
 
-use super::kit::grid;
+use super::kit::{self, grid};
 use super::rounding::nearest_digits_exact as nearest_digits;
 
 use crate::call::{EvalServices, FunctionFault};
@@ -137,14 +137,47 @@ fn host_number(site: &Site<'_>, text: &str) -> Option<f64> {
     read_number(text, &host_settings(site))
 }
 
+/// `text` without the sign at its start, which goes into `sign` when none was read yet.
+fn signed_start<'t>(text: &'t str, sign: &mut Option<f64>) -> &'t str {
+    match (sign.is_none(), text.as_bytes().first()) {
+        (true, Some(b'+')) => {
+            *sign = Some(1.0);
+            &text[1..]
+        }
+        (true, Some(b'-')) => {
+            *sign = Some(-1.0);
+            &text[1..]
+        }
+        _ => text,
+    }
+}
+
+/// `text` without the sign at its end, which goes into `sign` when none was read yet.
+fn signed_end<'t>(text: &'t str, sign: &mut Option<f64>) -> &'t str {
+    match (sign.is_none(), text.as_bytes().last()) {
+        (true, Some(b'+')) => {
+            *sign = Some(1.0);
+            &text[..text.len() - 1]
+        }
+        (true, Some(b'-')) => {
+            *sign = Some(-1.0);
+            &text[..text.len() - 1]
+        }
+        _ => text,
+    }
+}
+
 /// Number text read with `host`'s decimal separator, digit grouping separator and currency
 /// symbol; measured on the en-ZA host (decimal `.`, group space, currency `R` before):
 /// spaces round the text and inside parentheses go, the group separator may stand between two
-/// digits (`"1 000"`), a sign may lead or trail (`"1-"` is -1), parentheses negate (`"(5)"`), the
-/// currency symbol may stand on its side of the amount (`"R5"`; after it, as `"5 €"`, where the
-/// locale writes it there, with the locale's space between allowed), an exponent is E or D with a
+/// digits left of the decimal separator (`"1 000"`; Windows' digit grouping symbol separates the
+/// groups of digits left of the decimal), a sign may lead or trail (`"1-"` is -1), parentheses
+/// negate (`"(5)"`), the currency symbol may stand on its side of the amount (`"R5"`; after it, as
+/// `"5 €"`, where the locale writes it there, with the locale's space between allowed), and the
+/// one sign outside or inside the symbol, as Windows' negative currency formats write it (`"-R5"`,
+/// `"R-5"`, `"R5-"`, `"5 €-"`, `"5- €"`), an exponent is E or D with a
 /// sign or none, and `&H` and `&O` are unsigned (`"&HFFFF"` is 65535). Another separator, `$`, `%`,
-/// dates, `"1e"`, `"1 e 3"`, `"--1"`, `"(-5)"` and `"-(5)"` are not read.
+/// dates, `"1e"`, `"1 e 3"`, `"1.2 3"`, `"--1"`, `"(-5)"` and `"-(5)"` are not read.
 fn read_number(text: &str, host: &FormatProfile) -> Option<f64> {
     let text = text.trim_matches(' ');
     if let Some(body) = text.strip_prefix('&') {
@@ -166,30 +199,24 @@ fn read_number(text: &str, host: &FormatProfile) -> Option<f64> {
         CurrencySpacing::Space => &[' '],
         CurrencySpacing::NarrowNoBreakSpace => &['\u{202f}'],
     };
-    let currency = host.currency_symbol;
-    let body = match host.currency_placement {
-        _ if currency.is_empty() => body,
-        CurrencyPlacement::Before => body
-            .strip_prefix(currency)
-            .map_or(body, |rest| rest.trim_start_matches(spacing)),
-        CurrencyPlacement::After => body
-            .strip_suffix(currency)
-            .map_or(body, |rest| rest.trim_end_matches(spacing)),
+    let currency = Some(host.currency_symbol).filter(|symbol| !symbol.is_empty());
+    let (before, after) = match host.currency_placement {
+        CurrencyPlacement::Before => (currency, None),
+        CurrencyPlacement::After => (None, currency),
     };
-    let (lead, body) = match body.as_bytes().first()? {
-        b'+' => (Some(1.0), &body[1..]),
-        b'-' => (Some(-1.0), &body[1..]),
-        _ => (None, body),
-    };
-    let (trail, body) = match body.as_bytes().last()? {
-        b'+' if lead.is_none() && !negated => (Some(1.0), &body[..body.len() - 1]),
-        b'-' if lead.is_none() && !negated => (Some(-1.0), &body[..body.len() - 1]),
-        _ => (None, body),
-    };
-    if negated && (lead.is_some() || trail.is_some()) {
+    let mut sign = None;
+    let mut body = signed_end(signed_start(body, &mut sign), &mut sign);
+    if let Some(rest) = before.and_then(|symbol| body.strip_prefix(symbol)) {
+        body = rest.trim_start_matches(spacing);
+    }
+    if let Some(rest) = after.and_then(|symbol| body.strip_suffix(symbol)) {
+        body = rest.trim_end_matches(spacing);
+    }
+    let body = signed_end(signed_start(body, &mut sign), &mut sign);
+    if negated && sign.is_some() {
         return None;
     }
-    let sign = lead.or(trail).unwrap_or(1.0);
+    let sign = sign.unwrap_or(1.0);
     let (mantissa, exponent) = match body.find(['e', 'E', 'd', 'D']) {
         Some(at) => (&body[..at], Some(&body[at + 1..])),
         None => (body, None),
@@ -207,6 +234,7 @@ fn read_number(text: &str, host: &FormatProfile) -> Option<f64> {
             decimal.push('.');
             rest = &rest[point.len()..];
         } else if !group.is_empty()
+            && points == 0
             && rest.starts_with(group)
             && decimal.ends_with(|c: char| c.is_ascii_digit())
             && rest[group.len()..].starts_with(|c: char| c.is_ascii_digit())
@@ -320,7 +348,8 @@ fn convert(
     let number = amount(site, &number)?;
     site.binary64()?;
     if source_unit == target_unit {
-        return site.number(number);
+        // The number unchanged, as it was read: a subnormal too.
+        return kit::out_with_subnormal(site, Ok(number));
     }
     let mut euro = number;
     if !from_euro {
@@ -369,8 +398,14 @@ mod tests {
         assert_eq!(read("R5"), Some(5.0));
         assert_eq!(read("2D3"), Some(2000.0));
         assert_eq!(read("&HFFFF"), Some(65535.0));
+        assert_eq!(read("-R5"), Some(-5.0));
+        assert_eq!(read("R-5"), Some(-5.0));
+        assert_eq!(read("R5-"), Some(-5.0));
+        assert_eq!(read("+R5"), Some(5.0));
+        assert_eq!(read("(R5)"), Some(-5.0));
         for unread in [
-            "1,5", "$5", "5%", "1e", "1 e 3", "--1", "(-5)", "-(5)", "1.2.3",
+            "1,5", "$5", "5%", "1e", "1 e 3", "--1", "(-5)", "-(5)", "1.2.3", "1.2 3", "-R-5",
+            "(-R5)",
         ] {
             assert_eq!(read(unread), None, "{unread}");
         }
@@ -395,6 +430,13 @@ mod tests {
                 host.decimal_separator, host.currency_symbol
             )),
             Some(2.5)
+        );
+        assert_eq!(
+            read(&format!(
+                "2{}5 {}-",
+                host.decimal_separator, host.currency_symbol
+            )),
+            Some(-2.5)
         );
         assert_eq!(read(&format!("{}5", host.currency_symbol)), None);
     }
