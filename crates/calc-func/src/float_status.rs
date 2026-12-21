@@ -543,6 +543,9 @@ const CRITERION_CHECKS: &[&str] = &[
 // COUPPCD, DURATION(45000,46000,0.05,0.06,2,1), MDURATION and PRICE(45000,46000,0.05,0.06,100,2,1),
 // the formula is 1, and with a settlement after maturity, #NUM!, 11; and
 // `=IF(C1,1,2)*0+COUPDAYS(45000,46000,2,1)` is 182 (cfr2 flag-122, flag-143).
+// YIELD passes it over too: with f `YIELD(45000,46000,0.05,95,100,2,1)` or `(...,97,...)` the
+// formula is 1, and `=IF(C1,1,2)*0+YIELD(45000,46000,0.05,95,100,2,1)` is 0.07036322150603196
+// (cfr2 flag-264, flag-265, flag-274).
 // COUPNUM lowers it, unlike its siblings: with f `COUPNUM(46000,45000,2,1)`, #NUM!,
 // `COUPNUM(#N/A,46000,2,1)` or `COUPNUM("x",46000,2,1)` the formula is 10 (cfr2 flag-143,
 // flag-281), a ToolPak function reading its own arguments. Inside a criterion it is checked, and
@@ -575,7 +578,7 @@ const FORMULA_PASSES: &[&str] = &[
     "TEXT", "TEXTSPLIT", "TINV", "TRANSPOSE", "TREND", "TTEST", "UNIQUE", "UPPER", "USDOLLAR",
     "VALUE", "VLOOKUP",
     "VSTACK", "WEEKNUM", "WEIBULL", "WEIBULL.DIST", "XLOOKUP", "XMATCH", "XNPV", "YEARFRAC",
-    "YIELDDISC", "YIELDMAT", "Z.TEST", "ZTEST", "^",
+    "YIELD", "YIELDDISC", "YIELDMAT", "Z.TEST", "ZTEST", "^",
 ];
 
 const FORMULA_CLEARS: &[&str] = &[
@@ -816,6 +819,44 @@ mod tests {
                 assert!(status.is_raised(), "{name}");
             }
         }
+    }
+
+    /// Excel (cfr2 flag-264, flag-265, flag-274), a formula's status raised:
+    /// `=IF(C1,1,2)*0+IFERROR((YIELD(45000,46000,0.05,95,100,2,1)="")*0,10)+IFERROR(ROUND(5,0)*0,1)`
+    /// is 1 (and alike at price 97), and `=IF(C1,1,2)*0+YIELD(45000,46000,0.05,95,100,2,1)` is
+    /// 0.07036322150603196: YIELD passes the raised status over.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn yield_passes_a_formula_status_over() {
+        let entry = crate::catalogue::catalogue()
+            .entries()
+            .find(|target| target.entry.spelling == "YIELD")
+            .expect("declared")
+            .entry;
+        let status = FloatStatus::formula();
+        let numeric = crate::value::NumericMode::Fast;
+        let env = crate::locale::CalcEnvironment::dates(crate::locale::DateSystem::System1900);
+        let mut services = EvalServices::new(&numeric)
+            .with_environment(&env)
+            .with_float_status(&status);
+        let crate::catalogue::Kernel::Eager(kernel) = entry.kernel else {
+            panic!("YIELD is eager");
+        };
+        status.raise();
+        let arguments = [
+            CalcValue::number(45000.0),
+            CalcValue::number(46000.0),
+            CalcValue::number(0.05),
+            CalcValue::number(95.0),
+            CalcValue::number(100.0),
+            CalcValue::number(2.0),
+            CalcValue::number(1.0),
+        ];
+        let result = call(entry, &mut services, &arguments, |services| {
+            kernel(&arguments, services)
+        });
+        assert_eq!(result.ok(), Some(CalcValue::number(0.07036322150603196)));
+        assert!(status.is_raised());
     }
 
     /// Excel (cfr2 fx-fn-avt-5, a formula's status raised): MAX given #N/A in its list hands it on
