@@ -216,6 +216,10 @@ pub(crate) fn met(
 // and WRAPCOLS clear it: with f `MUNIT(1)`, `MUNIT(2)`, `EXPAND({5},1,1)`, `WRAPROWS({5},1)` or
 // `WRAPCOLS({5},1)` DSUM gives 0, and with f `MUNIT(0)`, #VALUE!, record 2's alone (cfr2
 // fx-fn-i71-2, fx-fn-82e-3).
+// GETPIVOTDATA lowers it: in a workbook with no pivot table, with f `GETPIVOTDATA("Sales",$Z$1)` or
+// `GETPIVOTDATA($Z$1,"Sales")`, #REF!, DSUM gives record 2's alone (cfr2 fx-fn-ml6-2 0003, 0004);
+// an error result cannot tell clearing from being checked, and it stands with the clearing lookup
+// functions.
 const CRITERION_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "CELL", "CHOOSE", "ERROR.TYPE",
     "HYPERLINK", "IF", "IFERROR", "IFNA", "IFS", "INDIRECT", "INFO", "ISBLANK", "ISERR", "ISERROR",
@@ -312,6 +316,9 @@ const CRITERION_CHECKS: &[&str] = &[
 // reshaping functions that clear it (asked in fn-61c-2 through SUM, which is checked).
 // ACCRINTM clears it: `=IF(K1,1,2)*0+IFERROR((ACCRINTM(45000,45180,0.05,1000,0)="")*0,10)+
 // IFERROR(ROUND(5,0)*0,1)` is 0 (cfr2 B09-bonds).
+// GETPIVOTDATA passes it over: `=IF(N1,1,2)*0+IFERROR(GETPIVOTDATA("Sales",Z1)*0,0)+
+// IFERROR(ROUND(5,0)*0,1)` is 1, alike with (Z1,"Sales") and ("Sales",Z1,"Region","East"), as
+// INDEX does (cfr2 fx-fn-ml6-2 0005-0008).
 // EXPAND, WRAPROWS and WRAPCOLS are not checked in a formula (cfr2 rel-B06-10:
 // `=IF(C1,1,2)*0+ROWS(EXPAND({1},2,2,0))` and the same with WRAPROWS({1,2,3},2) and
 // WRAPCOLS({1,2,3},2) are 2, ROWS clearing it after): they stand with TAKE, DROP, TOCOL and TOROW,
