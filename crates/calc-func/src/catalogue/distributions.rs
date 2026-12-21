@@ -54,7 +54,12 @@ fn nums<const N: usize>(site: &Site<'_>, a: &[CalcValue]) -> Step<[f64; N]> {
 /// BETA.INV and BETAINV read every argument before judging a number past the double range
 /// ([`none_past_range`]), as BETA.DIST does: with C1 = E1 = ROUND(8E+307*2,-308) and E5 = NA(),
 /// `=BETA.INV(C1,2,3,"bad")` is #VALUE! and `=BETA.INV(E1,2,3,0,E5)` #N/A (cfr2 flag-261,
-/// flag-250). Such a number in any argument, the bounds included, is then #NUM!.
+/// flag-250). Such a number in any argument, the bounds included, is then #NUM!. BETA.DIST hands
+/// a bound like that to its kernel as NaN, and only its division by the width makes it #DIV/0!.
+/// The inverse has no such division: a NaN bound passes [`bg::beta_inv_kernel`]'s interval
+/// tests, scales the root to NaN and is published as #NUM!, and every error before that (p, the
+/// shapes, the search) is #NUM! too. So judging the bounds here with the rest gives the answer
+/// the BETA.DIST reading would give, for every call.
 fn beta_inverse(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let [p, alpha, beta] = nums_as_stored::<3>(site, a)?;
     let lower = if given(a, 3) { num_as_stored(site, a, 3)? } else { 0.0 };
