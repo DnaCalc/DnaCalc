@@ -21,7 +21,8 @@
 //!   gives the first field descending, the second ascending); an entry past the row fields sorts
 //!   the groups by that aggregate, each level of the hierarchy by its totals. 0, or a column past
 //!   the result, is #VALUE!.
-//! - `filter_array`: a column of the rows' flags; a row of them, or none true, is #VALUE!. Each flag is read as IF
+//! - `filter_array`: a column of the rows' flags (with or without the header row's, which is not
+//!   read), or one flag every row takes; another height, a row of them, or none true, is #VALUE!. Each flag is read as IF
 //!   reads its condition (`coerce::logical`): a positive subnormal below 2^-1026 is FALSE, the
 //!   text TRUE or FALSE in any case is that logical, other text (`"1"` too) is #VALUE!, and an
 //!   error is itself (Excel 16.0.20625, sweep280 B12: `=GROUPBY({"a";"b"},{1;2},SUM,0,0,,
@@ -285,34 +286,37 @@ fn filter(
     if value.is_missing() {
         return Ok(vec![true; count]);
     }
-    // The flags are a column beside the rows; a row of flags is #VALUE! (sweep280 B16:
-    // `=GROUPBY(D2:D4,E2:E4,SUM,0,0,,{TRUE,FALSE,TRUE})` is #VALUE!). An error among them is the
-    // answer before they are matched to the rows (sweep280 cfr2 B21-arrays: one cell holding #N/A
-    // against four rows is #N/A).
+    // The flags are matched to the rows by their height first: one flag a data row, or one a row
+    // with the header row (whose flag is not read), or one row of them, which every row takes;
+    // any other height is #VALUE!. The flags are then read in order, each as IF reads its
+    // condition, the first that is no logical deciding; then they must be one column (Excel 16.0,
+    // sweep280 cfr2 fx-fn-uc5-6, six rows East 50, 40, 5, West 30, 1, 2: K2 TRUE alone keeps every
+    // row, K3 #N/A alone is #N/A, K2:K3 is #VALUE!, `HSTACK(TRUE,NA())` #N/A, TRUE, "1", #N/A, ...
+    // #VALUE!, and with a header row #N/A over six TRUE keeps every row; B16:
+    // `=GROUPBY(D2:D4,E2:E4,SUM,0,0,,{TRUE,FALSE,TRUE})` is #VALUE!).
     let t = table(site, a, index, sv)?;
-    if let Some(code) = t.rows.iter().flatten().find_map(CalcValue::as_error) {
-        return fail(code);
+    let rows = if t.height() == count {
+        &t.rows[..]
+    } else if t.height() == all {
+        &t.rows[all - count..]
+    } else if t.height() == 1 {
+        &t.rows[..]
+    } else {
+        return fail(W::Value);
+    };
+    let mut flags = Vec::with_capacity(rows.len());
+    for cell in rows.iter().flatten() {
+        // An array or a reference held in a cell is no flag.
+        flags.push(match cell.core_ref() {
+            CoreRef::Error(code) => return fail(code),
+            CoreRef::Array(_) | CoreRef::Reference(_) => return fail(W::Value),
+            _ => site.argument(index, coerce::logical(cell))?,
+        });
     }
     if t.cols != 1 {
         return fail(W::Value);
     }
-    let cells: Vec<CalcValue> = t.rows.into_iter().map(|mut row| row.remove(0)).collect();
-    let skip = if cells.len() == count {
-        0
-    } else if cells.len() == all {
-        all - count
-    } else {
-        return fail(W::Value);
-    };
-    let mut keep = Vec::with_capacity(count);
-    for cell in &cells[skip..] {
-        // Each flag is read as IF reads its condition (`coerce::logical`); an array or a
-        // reference held in a cell is no flag.
-        if matches!(cell.core_ref(), CoreRef::Array(_) | CoreRef::Reference(_)) {
-            return fail(W::Value);
-        }
-        keep.push(site.argument(index, coerce::logical(cell))?);
-    }
+    let keep = if rows.len() == count { flags } else { vec![flags[0]; count] };
     if !keep.iter().any(|k| *k) {
         return fail(W::Value);
     }
@@ -829,6 +833,15 @@ fn groupby(
         Some(1) => true,
         Some(_) => return fail(W::Value),
     };
+    let start = usize::from(has_header);
+    if values.height() <= start {
+        return fail(W::Value);
+    }
+    let count = values.height() - start;
+    // The filter is read with the other arguments, before they are weighed against each other, as
+    // PIVOTBY's is (Excel 16.0, sweep280 cfr2 fx-fn-uc5-6: `=GROUPBY(E2:E7,I2:I7,SUM,0,3,,K3)` with
+    // one row field and K3 #N/A is #N/A, where depth 3 is otherwise #VALUE!).
+    let keep = filter(site, a, 6, count, values.height(), sv)?;
     let k = fields.cols;
     // A subtotal level for each row field below the depth, as PIVOTBY's (lookup r12 A13 and B-grp:
     // with three fields depth 3 and -3 subtotal the first two fields, 4 is #VALUE!, and with two 3).
@@ -839,12 +852,6 @@ fn groupby(
     // Laid down, the functions share one value column.
     let pair_names: Vec<CalcValue> = pairs.iter().map(|&(_, f)| functions.names[f].clone()).collect();
     named_columns(&entries, k, k + if down { 1 } else { pairs.len() })?;
-    let start = usize::from(has_header);
-    if values.height() <= start {
-        return fail(W::Value);
-    }
-    let count = values.height() - start;
-    let keep = filter(site, a, 6, count, values.height(), sv)?;
     let rows: Vec<usize> = (start..values.height())
         .filter(|r| keep[r - start])
         .collect();
