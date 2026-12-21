@@ -23,7 +23,13 @@
 //! - **Overflow.** The add-in's rounding gives 0 for a rounded amount beyond binary64, so a
 //!   number / rate beyond it gives 0, and a target amount beyond it gives 0 when rounded and #NUM!
 //!   at full precision, where it is returned unrounded. A finite amount whose rounded decimal lies
-//!   past DBL_MAX (DBL_MAX itself, kept to 15 digits) is beyond binary64 by the same rule.
+//!   past DBL_MAX (DBL_MAX itself, kept to 15 digits) is beyond binary64 by the same rule, and so
+//!   is Excel's number past the largest given as the number ([`amount`]): rounded it is 0, the
+//!   same unit or full precision from EUR give it back, #NUM!. How Excel hands that number to the
+//!   add-in is not measured; the rule needs no condition of its own for it.
+//! - **Floating-point status.** While a formula's status is raised the call is refused
+//!   ([`crate::float_status`]'s rule for an operation not measured there): no host with the
+//!   add-in loaded has answered it yet.
 //! - **The result.** Every result returns to Excel by one route ([`given_back`]): beyond binary64
 //!   it is #NUM!, and a subnormal is kept as the same unit's number is (not measured).
 //! - **Text.** Number text is read with the host's number settings (decimal and group
@@ -264,7 +270,10 @@ fn read_number(text: &str, host: &FormatProfile) -> Option<f64> {
 }
 
 /// The number to convert: a blank is 0, TRUE is -1 and FALSE 0, and text is [`host_number`]; text
-/// that reads past binary64 is #NUM!.
+/// that reads past binary64 is #NUM! (measured: `"1E400"` is #NUM! even at full precision, where a
+/// quotient past binary64 would round to 0), as converting it to a Double fails. A number is taken
+/// as it is, Excel's number past the largest too, which [`rounded`] and [`given_back`] then meet as
+/// any amount beyond binary64.
 fn amount(site: &Site<'_>, value: &CalcValue) -> Step<f64> {
     match value.core_ref() {
         CoreRef::Number(number) => Ok(number),
