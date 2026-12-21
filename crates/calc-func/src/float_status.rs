@@ -309,6 +309,8 @@ const CRITERION_CHECKS: &[&str] = &[
 // alike over WRAPROWS({1,2,3},2) and WRAPCOLS({1,2,3},2); cfr2 rel-B06-10); ROWS clearing it, that
 // cannot tell passing over from clearing, and they stand with TAKE, DROP, TOCOL and TOROW, the
 // reshaping functions that clear it (asked in fn-61c-2 through SUM, which is checked).
+// ACCRINTM clears it: `=IF(K1,1,2)*0+IFERROR((ACCRINTM(45000,45180,0.05,1000,0)="")*0,10)+
+// IFERROR(ROUND(5,0)*0,1)` is 0 (cfr2 B09-bonds).
 const FORMULA_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "ADDRESS", "ASC", "AVEDEV", "BESSELI",
     "BESSELJ", "BESSELK", "BESSELY", "BETA.DIST", "BETADIST", "BINOM.DIST.RANGE", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "CELL",
@@ -335,7 +337,7 @@ const FORMULA_PASSES: &[&str] = &[
 ];
 
 const FORMULA_CLEARS: &[&str] = &[
-    "AGGREGATE", "AND", "ARABIC", "AREAS", "ARRAYTOTEXT", "AVERAGE", "AVERAGEA", "AVERAGEIF",
+    "ACCRINTM", "AGGREGATE", "AND", "ARABIC", "AREAS", "ARRAYTOTEXT", "AVERAGE", "AVERAGEA", "AVERAGEIF",
     "AVERAGEIFS", "BAHTTEXT", "BYCOL", "BYROW", "COLUMN", "COLUMNS", "COMPLEX", "CONCAT",
     "CONCATENATE", "CONVERT", "CORREL", "COT", "COTH", "COUNT", "COUNTA", "COUNTBLANK", "COUNTIF",
     "COUNTIFS", "COVAR", "COVARIANCE.P", "COVARIANCE.S", "CSC", "CSCH", "CUBEKPIMEMBER",
@@ -406,6 +408,20 @@ mod tests {
             for name in &lazy {
                 assert!(passes.binary_search(name).is_ok(), "{name} is lazy and does not pass the status over in {:?}", status.place);
             }
+        }
+    }
+
+    /// Excel 16.0.20625 (cfr2 B09-bonds):
+    /// `=IF(K1,1,2)*0+IFERROR((ACCRINTM(45000,45180,0.05,1000,0)="")*0,10)+IFERROR(ROUND(5,0)*0,1)`
+    /// is 0, so ACCRINTM clears a formula's raised status as well as a criterion's.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn accrintm_clears_the_status_in_both_places() {
+        for status in [FloatStatus::formula(), FloatStatus::criterion()] {
+            let [passes, clears, checks] = status.table();
+            assert!(clears.binary_search(&"ACCRINTM").is_ok());
+            assert!(passes.binary_search(&"ACCRINTM").is_err());
+            assert!(checks.binary_search(&"ACCRINTM").is_err());
         }
     }
 }
