@@ -17,9 +17,10 @@
 //!   `file:///` URL of one. A relative path, a folder, a missing file, a wildcard, empty text, a
 //!   number and a logical are #VALUE!; an error is itself. An array lifts, and each element's
 //!   import gives its first cell. A file with no bytes is #CALC!.
-//! - **Order.** Every argument is read first, in order ([`typed`]): an error is the answer, and
-//!   a whole-number argument (skip_rows, take_rows, encoding, text_only) is read as a number.
-//!   Only then are the values checked and the file read.
+//! - **Order.** Every argument is read first, in order ([`typed`]): an error is the answer, a
+//!   LAMBDA is #VALUE!, and a whole-number argument (skip_rows, take_rows, encoding, text_only)
+//!   is read as a number, as every function reads one. Only then are the values checked and the
+//!   file read; a host with no route gives the answer they decide, or #VALUE! for the file.
 //! - **skip_rows, take_rows.** Whole numbers (a fraction truncates, TRUE is 1); text that is no
 //!   number is #VALUE!.
 //!   A negative skip drops rows from the end, a negative take keeps the last rows; skip applies
@@ -33,8 +34,9 @@
 //! - **delimiter** (IMPORTTEXT). Text: a separator of any length, tab when omitted or empty. A row
 //!   of ascending whole numbers (`{1,3}`) gives fixed widths: the columns start at those
 //!   positions (counted from 0) and the text before the first is dropped. A scalar number is
-//!   `{n}`. Descending, repeated and negative numbers, a column of numbers and an array of texts
-//!   are #VALUE!.
+//!   `{n}`, and a range gives its values. Descending, repeated and negative numbers, a column of
+//!   numbers and an array of texts are #VALUE!; the first position that is no number decides,
+//!   an error being itself.
 //! - **encoding** (IMPORTTEXT). A Windows code page number; 0 is the system's (1252 here). A
 //!   byte order mark (UTF-8, UTF-16 either way) decides first, whatever is given. The default is
 //!   UTF-8 read leniently: an invalid byte or unfinished sequence is U+FFFD. 1, -1 and TRUE (which
@@ -51,12 +53,17 @@
 //! (numbers with their group and decimal separators, a sign or parentheses, a percent sign,
 //! the locale's currency, dates and times, which become serial numbers); TRUE and FALSE in any
 //! case, spaces around them allowed, are logicals; a number whose exponent overflows is #NUM!;
-//! anything else stays text, including the error names (`#N/A`). Surrounding quotes do not stop
+//! anything else stays text, including the error names (`#N/A`). Whether a field overflows is
+//! read by the same grammar and separators as its number. Surrounding quotes do not stop
 //! the conversion (`"1"` is 1), and empty fields are empty text.
 
+use crate::call::EvalServices;
+use crate::kernel::{Exit, Site, Step};
 use crate::locale::{CalcEnvironment, DateSystem, FormatProfile};
 use crate::udf::{UserFunction, UserFunctionContext};
-use crate::value::{ArrayShape, CalcArray, CalcValue, CoreRef, ExcelText, WorksheetErrorCode};
+use crate::value::{
+    ArrayShape, CalcArray, CalcValue, CoreRef, ExcelText, NumericMode, WorksheetErrorCode,
+};
 use std::{fmt, rc::Rc};
 
 /// The provider key the import functions are registered under in a callable table.
@@ -123,6 +130,8 @@ enum Encoding {
     Cp437,
     Utf16Le,
     Utf16Be,
+    /// Another installed Windows code page, which this build does not decode.
+    Page(i64),
 }
 
 /// One call's arguments, read.
@@ -164,47 +173,63 @@ fn slots(kind: ImportKind) -> &'static [Slot] {
 }
 
 /// The arguments as the call reads them first, in order and before any is checked: an error is
-/// the answer, and a whole-number argument is read as a number (a logical is 1 or 0, text by the
-/// plain decimal form, other text #VALUE!), so its own #VALUE! comes before a later argument's
-/// error. Omitted and blank arguments stay so. Only then are the path, the delimiter, the
-/// numbers' ranges and the locale checked, and the file read. The catalogue route, which can read
-/// no file, gives this answer or #VALUE!.
+/// the answer, a LAMBDA is #VALUE! (as wherever a value is read), and a whole-number argument is
+/// read as every function reads one ([`Site::whole_number_argument`]): a logical is 1 or 0, and
+/// text is read as worksheet number coercion reads it under the call's locale (plain decimal
+/// text, and by VALUE's grammar a percentage, a fraction, a date or grouped digits), other text
+/// #VALUE!, so its own #VALUE! comes before a later argument's error. Omitted and blank arguments
+/// stay so. Only then are the path, the delimiter, the numbers' ranges and the locale checked,
+/// and the file read.
 ///
 /// Excel 16.0.20527, the full witness bank (3,021 IMPORTCSV and 3,149 IMPORTTEXT calls, all
 /// without a file): `IMPORTCSV(1,"bad",#REF!)` is #VALUE! and `IMPORTCSV(1,"1.5",#REF!)` is
 /// #REF!, so the numeric text passes; with a file, `"x"` and `""` as skip_rows are #VALUE!
-/// (fixtures/import, i2.11, i2.13) and TRUE is 1 (i2.12). Text the plain form does not read
-/// (`"50%"`, `"1/2"`) is #VALUE! here, as both routes have answered it; whether Excel reads it by
-/// its locale's number text is not measured.
-pub(crate) fn typed(
+/// (fixtures/import, i2.11, i2.13) and TRUE is 1 (i2.12). That text such as `"50%"` reads by the
+/// locale's number text, as in every other function's number argument, is not measured here.
+fn typed(
+    site: &Site<'_>,
     kind: ImportKind,
     arguments: &[CalcValue],
-) -> Result<Vec<CalcValue>, CalcValue> {
-    use crate::coerce::{self, Numeric, Stop as CoerceStop};
-    let no_number = || CalcValue::error(WorksheetErrorCode::Value);
+) -> Result<Vec<CalcValue>, Failure> {
     let mut typed = Vec::with_capacity(arguments.len());
-    for (value, &slot) in arguments.iter().zip(slots(kind)) {
+    for (index, (value, &slot)) in arguments.iter().zip(slots(kind)).enumerate() {
         if matches!(value.core_ref(), CoreRef::Error(_)) {
-            return Err(value.clone());
+            return Err(Stop::Answer(value.clone()));
+        }
+        if value.callable_value().is_some() {
+            return Err(value_error());
         }
         let read = match (slot, value.core_ref()) {
             (Slot::Given, _) | (_, CoreRef::Missing | CoreRef::Empty | CoreRef::Array(_)) => {
                 value.clone()
             }
-            (Slot::Whole, _) => match coerce::whole_number(value) {
-                Ok(Numeric::Number(number)) => CalcValue::number(number),
-                Ok(Numeric::Decimal(decimal)) => match decimal.nearest() {
-                    Ok(number) => CalcValue::number(number),
-                    Err(CoerceStop::Error(code)) => return Err(CalcValue::error(code)),
-                    Err(CoerceStop::NotModelled) => return Err(no_number()),
-                },
-                Err(CoerceStop::Error(code)) => return Err(CalcValue::error(code)),
-                Err(CoerceStop::NotModelled) => return Err(no_number()),
+            (Slot::Whole, _) => match site.whole_number_argument(index, value) {
+                Ok(number) => CalcValue::number(number),
+                Err(Exit::Error(code)) => return Err(Stop::Answer(CalcValue::error(code))),
+                Err(Exit::Fault(_)) => {
+                    return Err(Stop::Refused(
+                        "an import count, code page or text_only given as text whose number is not modelled",
+                    ));
+                }
             },
         };
         typed.push(read);
     }
     Ok(typed)
+}
+
+/// What the call gives on a host that reads no file: the answer its arguments decide
+/// ([`Request::read`]), else #VALUE! for the file it cannot read.
+pub(crate) fn without_file(
+    site: &Site<'_>,
+    kind: ImportKind,
+    arguments: &[CalcValue],
+) -> Step<CalcValue> {
+    match Request::read(site, kind, arguments) {
+        Err(Stop::Answer(answer)) => Ok(answer),
+        Err(Stop::Refused(_)) => Err(site.not_modelled(None)),
+        Ok(_) => Ok(CalcValue::error(WorksheetErrorCode::Value)),
+    }
 }
 
 /// A whole-number argument as [`typed`] read it: a number truncates, omitted or blank is none.
@@ -233,8 +258,8 @@ fn windows_path(text: &str) -> Option<String> {
 }
 
 impl Request {
-    fn read(kind: ImportKind, arguments: &[CalcValue]) -> Result<Self, Failure> {
-        let typed = typed(kind, arguments).map_err(Stop::Answer)?;
+    fn read(site: &Site<'_>, kind: ImportKind, arguments: &[CalcValue]) -> Result<Self, Failure> {
+        let typed = typed(site, kind, arguments)?;
         let missing = CalcValue::missing();
         let at = |index: usize| typed.get(index).unwrap_or(&missing);
         let (delimiter_at, skip_at, take_at, encoding_at, text_only_at, locale_at) = match kind {
@@ -283,17 +308,18 @@ impl Request {
 
 fn delimiter(value: &CalcValue) -> Result<Delimiter, Failure> {
     passes(value)?;
+    // The positions ascend as the whole numbers written, compared before any is cut to an index:
+    // a position past every line's end only gives empty fields.
     let widths = |numbers: Vec<f64>| -> Result<Delimiter, Failure> {
+        let mut last: Option<f64> = None;
         let mut widths = Vec::with_capacity(numbers.len());
         for number in numbers {
-            if !number.is_finite() || number < 0.0 {
+            let position = number.trunc();
+            if !number.is_finite() || number < 0.0 || last.is_some_and(|last| last >= position) {
                 return Err(value_error());
             }
-            let width = number.trunc() as usize;
-            if widths.last().is_some_and(|last| *last >= width) {
-                return Err(value_error());
-            }
-            widths.push(width);
+            last = Some(position);
+            widths.push(position as usize);
         }
         Ok(Delimiter::Widths(widths))
     };
@@ -314,10 +340,14 @@ fn delimiter(value: &CalcValue) -> Result<Delimiter, Failure> {
             if shape.rows != 1 {
                 return Err(value_error());
             }
+            // The positions are read in order: the first that is no number decides, an error
+            // being itself.
             let mut numbers = Vec::with_capacity(shape.cols);
-            for col in 0..shape.cols {
-                match array.get(0, col).map(CalcValue::core_ref) {
-                    Some(CoreRef::Number(number)) => numbers.push(number),
+            for element in array.iter_row_major() {
+                match element.core_ref() {
+                    _ if element.callable_value().is_some() => return Err(value_error()),
+                    CoreRef::Number(number) => numbers.push(number),
+                    CoreRef::Error(_) => return Err(Stop::Answer(element.clone())),
                     _ => return Err(value_error()),
                 }
             }
@@ -339,10 +369,9 @@ fn encoding(page: Option<i64>) -> Result<Encoding, Failure> {
         Some(1201) => Ok(Encoding::Utf16Be),
         // Windows takes every installed code page (850, 1250 to 1258, 932, 936, 20105, 65000
         // and 12000 were read); 1, 99999 and the negatives are #VALUE!. Only the pages above
-        // are decoded here, so the others are not answered with a guess.
-        Some(2..=99998) => Err(Stop::Refused(
-            "an import code page this build does not decode",
-        )),
+        // are decoded here: the others are accepted as arguments and refused when a file's
+        // bytes are to be read by them, so they are not answered with a guess.
+        Some(page @ 2..=99998) => Ok(Encoding::Page(page)),
         Some(_) => Err(value_error()),
     }
 }
@@ -391,17 +420,22 @@ fn utf16_text(bytes: &[u8], little: bool) -> String {
 }
 
 /// The file's text: a byte order mark decides first, whatever encoding was named.
-fn decode(bytes: &[u8], encoding: Encoding) -> String {
+fn decode(bytes: &[u8], encoding: Encoding) -> Result<String, Failure> {
     if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
-        return utf16_text(rest, true);
+        return Ok(utf16_text(rest, true));
     }
     if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
-        return utf16_text(rest, false);
+        return Ok(utf16_text(rest, false));
     }
     if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
-        return String::from_utf8_lossy(rest).into_owned();
+        return Ok(String::from_utf8_lossy(rest).into_owned());
     }
-    match encoding {
+    Ok(match encoding {
+        Encoding::Page(_) => {
+            return Err(Stop::Refused(
+                "an import code page this build does not decode",
+            ));
+        }
         Encoding::Utf8 => String::from_utf8_lossy(bytes).into_owned(),
         Encoding::Utf16Le => utf16_text(bytes, true),
         Encoding::Utf16Be => utf16_text(bytes, false),
@@ -427,7 +461,7 @@ fn decode(bytes: &[u8], encoding: Encoding) -> String {
                 }
             })
             .collect(),
-    }
+    })
 }
 
 // --- rows and fields ----------------------------------------------------------------------------
@@ -607,36 +641,15 @@ fn text_value(text: &str) -> CalcValue {
     ))
 }
 
-/// Whether `text` is a number written with an exponent too large for binary64.
-fn overflowing(text: &str) -> bool {
-    let (mantissa, exponent) = match text.split_once(['e', 'E']) {
-        Some(parts) => parts,
-        None => return false,
-    };
-    let digits = mantissa.trim_start_matches(['+', '-']);
-    let numeric = !digits.is_empty()
-        && digits
-            .chars()
-            .all(|c| c.is_ascii_digit() || c == '.' || c == ',')
-        && digits.chars().any(|c| c.is_ascii_digit());
-    let exponent_digits = exponent.trim_start_matches(['+', '-']);
-    numeric
-        && !exponent_digits.is_empty()
-        && exponent_digits.chars().all(|c| c.is_ascii_digit())
-        && format!(
-            "{}{}e{exponent}",
-            if mantissa.starts_with('-') { "-" } else { "" },
-            digits.replace(',', ".")
-        )
-        .parse::<f64>()
-        .is_ok_and(f64::is_infinite)
-}
-
 /// A number in the import's own grammar (the same under every locale, with the locale's
 /// separators and currency): a sign before, parentheses around or a minus after; a `%` before or
 /// after; the locale's currency symbol before or after; digits with the group separator anywhere
 /// among them (`1.5` is 15 where the group separator is the point), the decimal separator, an
 /// exponent. A space after a sign, a second sign and a decimal point with no digit are not it.
+/// A number whose exponent takes it past binary64 is infinite, which the field gives as #NUM!:
+/// the same grammar, with the same separators, decides whether a field is a number and whether
+/// it overflows (`1E+400` is #NUM! under every locale measured, fixtures/import i8.1 to i8.16,
+/// while `1.5e3`, no number where the point is no separator, stays text).
 fn own_number(field: &str, profile: &FormatProfile) -> Option<f64> {
     let mut text = field.trim_matches(' ');
     let mut negative = false;
@@ -718,9 +731,6 @@ fn own_number(field: &str, profile: &FormatProfile) -> Option<f64> {
         digits.push('0');
     }
     let mut number: f64 = digits.parse().ok()?;
-    if !number.is_finite() {
-        return None;
-    }
     if percent {
         number /= 100.0;
     }
@@ -757,15 +767,16 @@ fn convert(field: &str, environment: &CalcEnvironment) -> Result<CalcValue, Fail
     if trimmed.eq_ignore_ascii_case("FALSE") {
         return Ok(CalcValue::logical(false));
     }
-    if overflowing(trimmed) {
-        return Ok(CalcValue::error(WorksheetErrorCode::Num));
-    }
     let profile = environment
         .profile
         .as_ref()
         .expect("a conversion has a profile");
-    if let Some(number) = own_number(field, profile) {
-        return Ok(CalcValue::number(number));
+    match own_number(field, profile) {
+        Some(number) if number.is_infinite() => {
+            return Ok(CalcValue::error(WorksheetErrorCode::Num));
+        }
+        Some(number) => return Ok(CalcValue::number(number)),
+        None => {}
     }
     // Dates and times are read by VALUE's grammar under the locale. What it reads as a number is
     // not the import's: `- 1` is text here and -1 there.
@@ -805,7 +816,7 @@ fn build(
     bytes: &[u8],
     host: Option<CalcEnvironment>,
 ) -> Result<CalcValue, Failure> {
-    let text = decode(bytes, request.encoding);
+    let text = decode(bytes, request.encoding)?;
     let rows = match &request.delimiter {
         Delimiter::Text(delimiter) => delimited_rows(&text, delimiter),
         Delimiter::Widths(widths) => fixed_rows(&text, widths),
@@ -863,6 +874,7 @@ fn build(
 /// One of the import functions as a host registers it, bound to the host's route.
 #[derive(Debug)]
 pub struct ImportFunction {
+    id: crate::catalogue::FunctionId,
     kind: ImportKind,
     route: Rc<dyn ImportRoute>,
 }
@@ -883,26 +895,38 @@ impl ImportFunction {
         else {
             return None;
         };
-        Some(Self { kind, route })
+        Some(Self {
+            id: target.id(),
+            kind,
+            route,
+        })
     }
 
-    fn element(
-        &self,
-        arguments: &[CalcValue],
-        host: Option<CalcEnvironment>,
-    ) -> Result<CalcValue, Failure> {
-        let request = Request::read(self.kind, arguments)?;
+    fn element(&self, site: &Site<'_>, arguments: &[CalcValue]) -> Result<CalcValue, Failure> {
+        let request = Request::read(site, self.kind, arguments)?;
         let Some(bytes) = self.route.read_kind(self.kind, &request.path) else {
             return Err(value_error());
         };
-        build(&request, &bytes, host)
+        build(&request, &bytes, site.environment().copied())
     }
 
-    fn lifted_call(
+    /// The call under the calculation's settings, when it has them: the arguments are read as
+    /// the catalogue's functions read theirs ([`Site`]).
+    fn calculated(
         &self,
         arguments: &[CalcValue],
         host: Option<CalcEnvironment>,
     ) -> Result<CalcValue, Failure> {
+        let mode = NumericMode::Fast;
+        let services = EvalServices::new(&mode);
+        let services = match host.as_ref() {
+            Some(environment) => services.with_environment(environment),
+            None => services,
+        };
+        self.lifted_call(&Site::new(self.id, &services), arguments)
+    }
+
+    fn lifted_call(&self, site: &Site<'_>, arguments: &[CalcValue]) -> Result<CalcValue, Failure> {
         // IMPORTTEXT's delimiter may be an array of widths: it is an argument, not a lift.
         let held = if self.kind == ImportKind::Text {
             arguments.get(1).cloned()
@@ -920,12 +944,12 @@ impl ImportFunction {
             }
         }
         if elements.len() == 1 {
-            return self.element(&elements[0], host);
+            return self.element(site, &elements[0]);
         }
         // Each element of a lifted call gives its first cell.
         let mut cells = Vec::with_capacity(elements.len());
         for element in &elements {
-            let value = match self.element(element, host) {
+            let value = match self.element(site, element) {
                 Ok(value) => value,
                 Err(Stop::Answer(value)) => value,
                 Err(refused) => return Err(refused),
@@ -945,7 +969,7 @@ impl ImportFunction {
 
 impl UserFunction for ImportFunction {
     fn call(&self, arguments: &[CalcValue]) -> Result<CalcValue, String> {
-        match self.lifted_call(arguments, None) {
+        match self.calculated(arguments, None) {
             Ok(value) | Err(Stop::Answer(value)) => Ok(value),
             Err(Stop::Refused(why)) => Err(why.to_owned()),
         }
@@ -963,9 +987,41 @@ impl UserFunction for ImportFunction {
                 None => Ok(value.clone()),
             })
             .collect::<Result<Vec<_>, _>>()?;
-        match self.lifted_call(&arguments, context.environment()) {
+        match self.calculated(&arguments, context.environment()) {
             Ok(value) | Err(Stop::Answer(value)) => Ok(value),
             Err(Stop::Refused(why)) => Err(context.refuse_by(why, "dc-zmk")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn field(text: &str, tag: &str) -> CalcValue {
+        let environment = CalcEnvironment {
+            profile: FormatProfile::for_culture(tag),
+            ..CalcEnvironment::dates(DateSystem::System1900)
+        };
+        match convert(text, &environment) {
+            Ok(value) => value,
+            Err(_) => panic!("{text} under {tag} is answered"),
+        }
+    }
+
+    /// One grammar, with the locale's separators, decides both whether a field is a number and
+    /// whether it overflows: a group mark before an overflowing exponent is still #NUM!, and a
+    /// point that is no separator keeps the field text however large its exponent.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn overflow_is_read_by_the_numbers_own_grammar() {
+        let num = CalcValue::error(WorksheetErrorCode::Num);
+        assert_eq!(field("1E+400", "en-US"), num);
+        assert_eq!(field("1,000e306", "en-US"), num);
+        assert_eq!(field("1.000,5e306", "de-DE"), num);
+        assert_eq!(field("1,5e3", "de-DE"), CalcValue::number(1500.0));
+        assert_eq!(field("1,000e3", "en-US"), CalcValue::number(1_000_000.0));
+        assert_eq!(field("1,5e400", "en-US"), num);
+        assert_eq!(field("1.5e400", "fr-FR"), text_value("1.5e400"));
     }
 }

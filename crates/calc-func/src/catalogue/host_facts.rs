@@ -590,19 +590,12 @@ fn transpose(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
     // An array taken out of a group's cell is turned and given on as one value, as FILTER gives
     // it back ([`CalcArray::given_as_one_value`]; Excel 16.0.20625, sweep280 money r9 FB3: with b
     // INDEX(GROUPBY({"a";"b"},{1;3},LAMBDA(x,{7,8}),0,0),1,2), `=TRANSPOSE(b)` spills 7;8 and
-    // `=ROWS(TRANSPOSE(b))` is 1). So is the box a reference a group's cell holds stands for, whose
-    // one value is the reference's intersection with the formula's cell ([`CalcArray::boxed_as`];
-    // sweep280 lookup r12 A14, whole r15 ix2, fz-type: with g = GROUPBY({"a";"b"},{1;3},
-    // LAMBDA(x,A1:A3),0,0) and the formula in row 1, `=TRANSPOSE(INDEX(g,1,2))` spills 1|2|3 while
-    // `=ROWS(..)` and `=COLUMNS(..)` of it are 1 and `=SUM(..)` 1).
+    // `=ROWS(TRANSPOSE(b))` is 1). A reference a group's cell holds reaches TRANSPOSE already as
+    // its values given on as one value (calc-fml `Run::admit`), and calc-fml works TRANSPOSE out
+    // over both faces of that, as over any such array (sweep280 lookup r12 A14, whole r15 ix2).
     let boxed = array.is_boxed();
-    let one = array.box_one_value().cloned();
     CalcArray::from_rows(transposed)
-        .map(|turned| match (boxed, one) {
-            (true, Some(one)) => turned.given_as_one_value_seen_as(one, sv.one_value_made()),
-            (true, None) => turned.given_as_one_value(sv.one_value_made()),
-            (false, _) => turned,
-        })
+        .map(|turned| if boxed { turned.given_as_one_value(sv.one_value_made()) } else { turned })
         .map(CalcValue::array)
         .ok_or_else(|| site.not_modelled(None))
 }
@@ -641,13 +634,13 @@ fn getpivotdata(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> 
     // pivot table, lxb1 2026-12-08; the M3 oracle's (PvOne!$B$3,PvOne!$A$3) is #N/A although B3
     // holds "Sum of Amount" and ("Sum of Amount",PvOne!$A$3) is 7162.75, and
     // (PvOne!$A$3,"[Region].[East]") and (PvOne!$A$3,"[Measures].[Sum of Amount]") are #N/A).
+    // A host that cannot say whether a pivot table is there gives no answer: the call is refused.
     if let CoreRef::Reference(first) = a[0].core_ref() {
-        let has_pivot = sv.host().and_then(|host| host.pivot_table_at(first.areas()));
-        return Err(Exit::Error(if has_pivot == Some(false) {
-            WorksheetErrorCode::Ref
-        } else {
-            WorksheetErrorCode::NA
-        }));
+        return match sv.host().and_then(|host| host.pivot_table_at(first.areas())) {
+            Some(false) => Err(Exit::Error(WorksheetErrorCode::Ref)),
+            Some(true) => Err(Exit::Error(WorksheetErrorCode::NA)),
+            None => Err(site.not_modelled(Some(0))),
+        };
     }
     let name = pivot_name(site, a, 0)?;
     let CoreRef::Reference(reference) = a[1].core_ref() else {
@@ -797,6 +790,16 @@ mod getpivotdata_tests {
             call(false, vec![CalcValue::text(ExcelText::from_interop_assignment("Sales")), area(1, 1, 1, 1), half.clone(), half]),
             error(WorksheetErrorCode::Ref),
         );
+        // With no host to say whether a pivot table is there, a reference first is refused.
+        let mode = NumericMode::Fast;
+        let target = catalogue().resolve_surface(Notation::Call, "GETPIVOTDATA").unwrap();
+        let alone = invoke(
+            target,
+            &mut Given(vec![area(1, 1, 1, 1), CalcValue::text(ExcelText::from_interop_assignment("Sales"))]),
+            &mut EvalServices::new(&mode),
+            &mut FunctionCallScratch::new(),
+        );
+        assert!(alone.is_err(), "{alone:?}");
     }
     /// Excel 16.0.20625 (wh1 and na3, 2026-12-06): FORMULATEXT shows 372 terms of 1E20 (8,184
     /// units) and is #N/A for 373 (8,206 units).

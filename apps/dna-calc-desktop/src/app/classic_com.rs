@@ -1,8 +1,8 @@
 //! COM clients and add-ins reach Classic's workbook (dc-7e5b6, dc-4ov5z): once Classic's page
-//! connects, the object model binds to Classic's session in the program's runtime, the old page's
-//! workbook service (which Classic does not show) leaves the runtime, and the COM server is
-//! published when the program was started for automation (`--automation`, `-Embedding`), as the
-//! old page's start publishes it. `Application.Quit` then asks about Classic's workbook.
+//! connects, the object model binds to Classic's session in the program's runtime, the provisional
+//! workbook the program held until then leaves the runtime, and the COM server is published when
+//! the program was started for automation (`--automation`, `-Embedding`). `Application.Quit` then
+//! asks about Classic's workbook.
 use super::App;
 use crate::automation::SessionAccess;
 use calc_host::automation::HostRuntime;
@@ -22,7 +22,7 @@ impl App {
         let session = runtime
             .session_of(workbook)
             .ok_or("the runtime does not hold Classic's workbook")?;
-        // The workbook the model was bound to before: the old page's, or a Classic page loaded earlier.
+        // The workbook the model was bound to before: the provisional one, or a Classic page loaded earlier.
         let previous = self.automation.borrow().workbook_identity().ok();
         let (model, observer) = {
             let addins = self.addins.try_borrow().map_err(|_| "an add-in is loading")?;
@@ -43,6 +43,7 @@ impl App {
         if let Some(previous) = previous.filter(|previous| *previous != workbook) {
             runtime.release_session(previous);
         }
+        drop(self.provisional.replace(None));
         self.classic_seen.replace(None);
         if self.publish_automation.replace(false) {
             let projection = self.addins.borrow().projection_handle();
@@ -92,11 +93,11 @@ impl App {
         self.publish_workbook();
     }
 
-    /// Classic's workbook as the COM registration names it: its identity and its file (or name).
-    pub(super) fn classic_registration(&self) -> Option<(u64, std::path::PathBuf)> {
-        let workbook = self.classic_workbook.get()?;
-        let skin = self.skin.try_borrow().ok()?;
-        let file = skin.primary()?.host().file()?;
+    /// The workbook on show as the COM registration names it: the identity the runtime issued for it
+    /// (the object model's) and its file (or name).
+    pub(super) fn shown_registration(&self) -> Option<(u64, std::path::PathBuf)> {
+        let workbook = self.automation.borrow().workbook_identity().ok()?;
+        let file = self.with_shown_host(|host| host.file()).flatten()?;
         Some((workbook, std::path::PathBuf::from(file.location.unwrap_or(file.name))))
     }
 }

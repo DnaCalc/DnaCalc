@@ -87,7 +87,8 @@ fn vector(data: &Grid, count_nonempty: bool) -> Step<Vec<Point>> {
 /// and over D2:D16 18.827803687633143, while with completion 1 both are 20.44591922279397).
 /// A value past the largest double is the number past every one, here the infinity of its sign
 /// ([`beyond_every_number`]); the fit's stores then read it as they read any overflow
-/// ([`stored`], [`Model::run`]). A time past the largest double keeps its bits (not yet measured).
+/// ([`stored`], [`Model::run`]). A time past the largest double keeps its bits, a NaN, which no
+/// comparison orders ([`unordered_times`]).
 fn numeric_pairs(y: Vec<Point>, t: Vec<Point>, completion: f64) -> (Vec<f64>, Vec<f64>) {
     use crate::ported::real_policy::beyond_every_number;
     y.into_iter().zip(t).filter_map(|(y, t)| {
@@ -1222,17 +1223,17 @@ fn order_readings(mut pairs: &mut [(f64, f64)]) {
         let middle = pairs.len() / 2;
         let last = pairs.len() - 1;
         for (i, j) in [(0, middle), (0, last), (middle, last)] {
-            if pairs[i].0 > pairs[j].0 {
+            if excel_order(pairs[i].0, pairs[j].0).is_gt() {
                 pairs.swap(i, j);
             }
         }
         let pivot = pairs[middle].0;
         let (mut left, mut right) = (1, last - 1);
         loop {
-            while left <= last && pairs[left].0 <= pivot {
+            while left <= last && excel_order(pairs[left].0, pivot).is_le() {
                 left += 1;
             }
-            while pairs[right].0 > pivot {
+            while excel_order(pairs[right].0, pivot).is_gt() {
                 right -= 1;
             }
             if left >= right {
@@ -1244,7 +1245,7 @@ fn order_readings(mut pairs: &mut [(f64, f64)]) {
         }
         let (lower, upper) = pairs.split_at_mut(left);
         let mut end = right + 1;
-        while end > 0 && lower[end - 1].0 == pivot {
+        while end > 0 && excel_order(lower[end - 1].0, pivot).is_eq() {
             end -= 1;
         }
         let lower = &mut lower[..end];
@@ -1260,7 +1261,7 @@ fn order_readings(mut pairs: &mut [(f64, f64)]) {
     for end in (1..pairs.len()).rev() {
         let mut largest = 0;
         for i in 1..=end {
-            if pairs[i].0 > pairs[largest].0 {
+            if excel_order(pairs[i].0, pairs[largest].0).is_gt() {
                 largest = i;
             }
         }
@@ -1282,6 +1283,42 @@ fn descending_span(times: &[f64]) -> Option<usize> {
     .then_some(split)
 }
 
+/// Excel's comparisons with a time past the double range (its NaN bits) are all false, so the
+/// time is in order wherever it stands ([`prepare`]), sorting treats it as equal to every time
+/// ([`excel_order`]) and its distance from the reading before it is no step at all: its reading
+/// shares that reading's slot, or the next one's when it comes first. The timeline as read, the
+/// unordered times kept, is returned for the anchor and duration tests in [`prepare`]; one with
+/// no time that is a number is #NUM!. Excel 16.0.20625, sweep280 fx-fn-pe5-1, with A1:A6 = 10,
+/// 12, 15, 14, 18, 21 and C7 = ROUND(8E+307*2,-308), C8 = -C7: `=FORECAST.ETS(5,A1:A4,
+/// VSTACK(C7,2,3,4))` is 16.1459975 (10 and 12 averaged at time 2; MAE 0.9991666666666669, step
+/// 1), as with C8 and with seasonality 0; `=FORECAST.ETS(7,A1:A6,VSTACK(C7,2,3,4,5,6),0)`
+/// 22.930112654954943; times 1, C7, 3, 4 and C7, 2, C7, 4 and C8, 2, 3, C7 are #NUM! (no anchor);
+/// 1, 2, 3, C7 and 4, 3, 2, C7 (sorted 2, 3, C7, 4) and C7, 4, 3, 2 (sorted 2, 3, 4, C7) #DIV/0!.
+fn unordered_times(pairs: &mut [(f64, f64)]) -> Step<Option<Vec<f64>>> {
+    if !pairs.iter().any(|p| p.0.is_nan()) {
+        return Ok(None);
+    }
+    let Some(first) = pairs.iter().map(|p| p.0).find(|t| !t.is_nan()) else {
+        return fail(WorksheetErrorCode::Num);
+    };
+    let mut given: Vec<f64> = pairs.iter().map(|p| p.0).collect();
+    given.dedup_by(|a, b| *a == *b);
+    let mut previous = first;
+    for pair in pairs.iter_mut() {
+        if pair.0.is_nan() {
+            pair.0 = previous;
+        } else {
+            previous = pair.0;
+        }
+    }
+    Ok(Some(given))
+}
+
+/// Excel's sort comparison: a pair no comparison orders (a time past the double range) is equal.
+fn excel_order(a: f64, b: f64) -> std::cmp::Ordering {
+    a.partial_cmp(&b).unwrap_or(std::cmp::Ordering::Equal)
+}
+
 fn prepare(
     site: &Site<'_>,
     y: Vec<f64>,
@@ -1295,7 +1332,9 @@ fn prepare(
     if y.len() < 2 {
         return fail(WorksheetErrorCode::Div0);
     }
-    let ordered = t.windows(2).all(|p| p[0] <= p[1]);
+    // Excel finds the timeline in order when no time is greater than the next (a time past the
+    // double range, see `unordered_times`, is greater than none).
+    let ordered = !t.windows(2).any(|p| p[0] > p[1]);
     let turn = if ordered { None } else { descending_span(&t) };
     let tail = turn.filter(|&i| t[i] == t[t.len() - 1]).map_or(0, |i| t.len() - i);
     let mut pairs: Vec<_> = t.iter().copied().zip(y).collect();
@@ -1326,6 +1365,7 @@ fn prepare(
     } else if !ordered && folded_high.is_none() {
         order_readings(&mut pairs);
     }
+    let unordered = unordered_times(&mut pairs)?;
     let mut times: Vec<_> = pairs.iter().map(|p| p.0).collect();
     times.dedup_by(|a, b| *a == *b);
     if times.len() < 2 {
@@ -1341,6 +1381,17 @@ fn prepare(
     }
     let span = times[times.len() - 1] - times[0];
     let (step, slotting) = timeline_step(site, &times, &intervals)?;
+    if let Some(given) = unordered {
+        // The intervals beside a time that is no number are never within a tenth of the step, so
+        // such a timeline needs its anchor among the others ([`aligned_runs`]), and a last interval
+        // that is no number leaves the timeline no duration.
+        if aligned_runs(&given, step).is_empty() {
+            return fail(WorksheetErrorCode::Num);
+        }
+        if given[given.len() - 2..].iter().any(|t| t.is_nan()) {
+            return fail(WorksheetErrorCode::Div0);
+        }
+    }
     if let Some(split) = turn
         && t[0] > times[0]
         && t[0] < t[split - 1]
@@ -1715,31 +1766,36 @@ fn prepare(
         // The walk accumulates each group from the last reading back
         // to the first. Cancellation distinguishes the order for both
         // sums and means (fb1 sum19 and mean19).
+        // A sum or a mean of a time's values that overflows is stored, as the fit stores one: 0
+        // ([`stored`]; Excel 16.0.20625, sweep280 stats r11 s01 and s01b: with SUM, 9E+307 twice
+        // at one time among 1, 2, 4, 5 forecasts as 0 there, 7.223221070288287, and at the last
+        // time 1.278823021363857; with AVERAGE or SUM, 9E+307 or -9E+307 twice at the first time
+        // before 1E+307..4E+307 forecasts 3.893557044399001e307, as 0 there does). MAX, MIN and
+        // the middle of an odd MEDIAN pick a reading and keep it as a lone reading keeps its own,
+        // the number past every one included (see Model::run): sweep280 fx-fn-pe5-1, with MAX,
+        // C7 = ROUND(8E+307*2,-308) and 15 at time 3 among 10, 12, 18, 21 at times 1, 2, 5, 6,
+        // `=FORECAST.ETS(7,VSTACK(A1:A2,C7,A3,A5:A6),VSTACK(1,2,3,3,5,6),0,1,4)` is
+        // 31.90973282165641, the series 10, 12, C7, 0, 18, 21 (the gap after C7 filled with 0).
         let value = match aggregation as u8 {
-            1 => group.iter().rev().sum::<f64>() / group.len() as f64,
             2 | 3 => group.len() as f64,
+            _ if group.len() == 1 => group[0],
+            1 => stored(group.iter().rev().sum::<f64>()) / group.len() as f64,
             4 => group.iter().copied().fold(f64::NEG_INFINITY, f64::max),
             5 => {
                 group.sort_by(f64::total_cmp);
                 let m = group.len() / 2;
                 if group.len() % 2 == 0 {
-                    (group[m - 1] + group[m]) / 2.0
+                    stored(group[m - 1] + group[m]) / 2.0
                 } else {
                     group[m]
                 }
             }
             6 => group.iter().copied().fold(f64::INFINITY, f64::min),
-            7 => group.iter().rev().sum(),
+            7 => stored(group.iter().rev().sum()),
             _ => unreachable!(),
         };
         positions.push(time);
-        // A sum or a mean of a time's values that overflows is 0, as the fit stores one
-        // (Excel 16.0.20625, sweep280 stats r11 s01 and s01b: with SUM, 9E+307 twice at one time
-        // among 1, 2, 4, 5 forecasts as 0 there, 7.223221070288287, and at the last time
-        // 1.278823021363857; with AVERAGE or SUM, 9E+307 or -9E+307 twice at the first time before
-        // 1E+307..4E+307 forecasts 3.893557044399001e307, as 0 there does). A lone reading is
-        // no aggregate and keeps its value, the number past every one included (see Model::run).
-        values.push(if group.len() > 1 && !value.is_finite() { 0.0 } else { value });
+        values.push(value);
     }
     let mut completed = Vec::with_capacity(count);
     completed.push(values[0]);
@@ -2218,8 +2274,9 @@ fn run_interval(distance: f64, step: f64) -> bool {
     distance > 0.9 * step && distance < 1.1 * step
 }
 
-/// The first and last indices of the run used for placement.
-fn anchor_run(times: &[f64], step: f64) -> Option<(usize, usize)> {
+/// The runs that can anchor placement, as (start, length): three or more times a step apart, or
+/// the first two.
+fn aligned_runs(times: &[f64], step: f64) -> Vec<(usize, usize)> {
     let n = times.len();
     let mut runs = Vec::new();
     let mut start = 0;
@@ -2228,10 +2285,19 @@ fn anchor_run(times: &[f64], step: f64) -> Option<(usize, usize)> {
         // 110 below 1.1 * 100 = 110.00000000000001; 19 rows of fuzz seed 20261219 whose 231.122 equals
         // 1.1 times the step 210.111 are #NUM!).
         if i == n || !run_interval(times[i] - times[i - 1], step) {
-            runs.push((start, i - start));
+            if i - start >= 3 || (start == 0 && i - start == 2) {
+                runs.push((start, i - start));
+            }
             start = i;
         }
     }
+    runs
+}
+
+/// The first and last indices of the run used for placement.
+fn anchor_run(times: &[f64], step: f64) -> Option<(usize, usize)> {
+    let n = times.len();
+    let runs = aligned_runs(times, step);
     // Score each aligned run by the number of gaps and the
     // distance of its end from the start of the series. On two
     // runs of lengths 8 and 5, a half step between them anchors
@@ -2240,9 +2306,6 @@ fn anchor_run(times: &[f64], step: f64) -> Option<(usize, usize)> {
     let mut origin = None;
     let mut best = 0.0;
     for (start, length) in runs {
-        if length < 3 && !(start == 0 && length == 2) {
-            continue;
-        }
         let end = start + length - 1;
         let score = (length - 1) as f64 * (times[end] - times[0]);
         if score > best {

@@ -232,13 +232,17 @@ ported_shared_family! {
         out(s, cft::t_inv_2t_kernel(p, df))
     }
     // Beta and gamma.
+    // BETA.DIST and BETADIST read every argument before judging a number past the double range
+    // ([`none_past_range`]): with C1 = ROUND(8E+307*2,-308), `=BETA.DIST(C1,2,3,"bad")` is
+    // #VALUE! and `=BETA.DIST(C1,2,3,TRUE,#N/A)` #N/A (cfr2 rel-B06-10). Such a number in x or a
+    // shape is #NUM!; in a bound it goes to the kernel as the NaN it is, which no interval test
+    // rejects, and the width it leaves is #DIV/0! (`=BETADIST(0.5,2,3,0,-C1)`, cfr2 fx-fn-c0k-3).
     50 beta_dist |s, a, sv| {
-        let x = num(s, a, 0)?;
-        let alpha = num(s, a, 1)?;
-        let beta = num(s, a, 2)?;
+        let [x, alpha, beta] = nums_as_stored::<3>(s, a)?;
         let cumulative = flag(s, a, 3)?;
-        let lower = if given(a, 4) { num(s, a, 4)? } else { 0.0 };
-        let upper = if given(a, 5) { num(s, a, 5)? } else { 1.0 };
+        let lower = if given(a, 4) { num_as_stored(s, a, 4)? } else { 0.0 };
+        let upper = if given(a, 5) { num_as_stored(s, a, 5)? } else { 1.0 };
+        none_past_range(&[x, alpha, beta])?;
         let result = bg::beta_dist_worksheet(x, alpha, beta, cumulative, lower, upper);
         // Excel preserves subnormal `exp(alpha * ln(z))` on the `beta = 1` cumulative arm
         // (`ww2 dc-iuwct.63-current-BETA.DIST.json` and ig5 Touchstone probes).
@@ -249,11 +253,10 @@ ported_shared_family! {
         }
     }
     51 betadist |s, a, sv| {
-        let x = num(s, a, 0)?;
-        let alpha = num(s, a, 1)?;
-        let beta = num(s, a, 2)?;
-        let lower = if given(a, 3) { num(s, a, 3)? } else { 0.0 };
-        let upper = if given(a, 4) { num(s, a, 4)? } else { 1.0 };
+        let [x, alpha, beta] = nums_as_stored::<3>(s, a)?;
+        let lower = if given(a, 3) { num_as_stored(s, a, 3)? } else { 0.0 };
+        let upper = if given(a, 4) { num_as_stored(s, a, 4)? } else { 1.0 };
+        none_past_range(&[x, alpha, beta])?;
         let result = bg::beta_dist_worksheet(x, alpha, beta, true, lower, upper);
         if beta == 1.0 {
             out_with_subnormal(s, result)
@@ -267,17 +270,19 @@ ported_shared_family! {
     53 betainv |s, a, sv| {
         beta_inverse(s, a)
     }
+    // GAMMA.DIST and GAMMADIST read every argument before judging a number past the double range,
+    // as LOGNORM.DIST and WEIBULL do ([`none_past_range`]).
     54 gamma_dist |s, a, sv| {
-        let x = num(s, a, 0)?;
-        let alpha = num(s, a, 1)?;
-        let beta = num(s, a, 2)?;
-        out(s, bg::gamma_dist_kernel(x, alpha, beta, flag(s, a, 3)?))
+        let [x, alpha, beta] = nums_as_stored::<3>(s, a)?;
+        let cumulative = flag(s, a, 3)?;
+        none_past_range(&[x, alpha, beta])?;
+        out(s, bg::gamma_dist_kernel(x, alpha, beta, cumulative))
     }
     55 gammadist |s, a, sv| {
-        let x = num(s, a, 0)?;
-        let alpha = num(s, a, 1)?;
-        let beta = num(s, a, 2)?;
-        out(s, bg::gamma_dist_kernel(x, alpha, beta, flag(s, a, 3)?))
+        let [x, alpha, beta] = nums_as_stored::<3>(s, a)?;
+        let cumulative = flag(s, a, 3)?;
+        none_past_range(&[x, alpha, beta])?;
+        out(s, bg::gamma_dist_kernel(x, alpha, beta, cumulative))
     }
     56 gamma_inv |s, a, sv| {
         let p = num(s, a, 0)?;

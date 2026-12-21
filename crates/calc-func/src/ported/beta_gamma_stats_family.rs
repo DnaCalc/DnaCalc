@@ -14,7 +14,12 @@ fn validate_beta_shape(
     lower: f64,
     upper: f64,
 ) -> Result<(), WorksheetErrorCode> {
-    if !alpha.is_finite() || !beta.is_finite() || !lower.is_finite() || !upper.is_finite() {
+    // A bound may be Excel's number past the largest double, a NaN (the worksheet functions judge
+    // it in x and the shapes only): it fails every ordered test, so the interval checks admit it
+    // and the width, not a normal number, answers #DIV/0! (cfr2 fx-fn-c0k-3, C1 =
+    // ROUND(8E+307*2,-308), C2 = -C1: `=BETA.DIST(0.5,2,3,TRUE,0,C1)` and
+    // `=BETADIST(0.5,2,3,0,C2)` are #DIV/0!).
+    if !alpha.is_finite() || !beta.is_finite() || lower.is_infinite() || upper.is_infinite() {
         return Err(WorksheetErrorCode::Value);
     }
     if alpha < EXCEL_SUBNORMAL_SHAPE_MIN || beta < EXCEL_SUBNORMAL_SHAPE_MIN || upper <= lower {
@@ -273,23 +278,35 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
     }
 }
 
-/// dc-vrs6u, Touchstone Excel 16.0.20625.20206. For the stopping test
-/// square the stored residual and density separately, then divide. The
-/// Newton update itself still uses the unsquared quotient. Near equality,
-/// squaring that quotient instead changes 67 of 773 stopping decisions.
-fn beta_correction_squared(residual: f64, density: f64) -> f64 {
+/// The squared Newton correction the stopping test reads, and the route it took.
+///
+/// dc-vrs6u, Touchstone Excel 16.0.20625.20206: square the stored residual and density separately,
+/// then divide (squaring the stored quotient instead changes 67 of 773 stopping decisions). When
+/// either square is not a normal number the quotient can still be in range; then the difference
+/// of the stored logs is doubled (663 separating Excel cases). The Newton update itself uses the
+/// unsquared quotient.
+struct CorrectionSquare {
+    value: f64,
+    /// Whether the two squares were normal, so the quotient of squares was taken.
+    in_squares: bool,
+}
+
+fn beta_correction_squared(residual: f64, density: f64) -> CorrectionSquare {
     use crate::ported::excel_numeric::{excel_exp, excel_log, excel_x87_div, excel_x87_mul, excel_x87_sub};
 
     let numerator = excel_x87_mul(residual, residual);
     let denominator = excel_x87_mul(density, density);
     if numerator.is_normal() && denominator.is_normal() {
-        return excel_x87_div(numerator, denominator);
+        return CorrectionSquare {
+            value: excel_x87_div(numerator, denominator),
+            in_squares: true,
+        };
     }
-    // The quotient can be in range when a square is not. With a
-    // subnormal or zero numerator, 663 separating Excel cases use
-    // the difference of the stored logs before doubling it.
     let log_step = excel_x87_sub(excel_log(residual.abs()), excel_log(density.abs()));
-    excel_exp(2.0 * log_step)
+    CorrectionSquare {
+        value: excel_exp(2.0 * log_step),
+        in_squares: false,
+    }
 }
 
 /// AS 109 damped Newton corrections on the lower beta coordinate. On sign
@@ -370,7 +387,8 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<f64, WorksheetErrorCode> 
             return Ok(best_x);
         }
         let correction = excel_x87_div(df, density);
-        if !correction.is_finite() || beta_correction_squared(df, density) <= tolerance_squared {
+        let square = beta_correction_squared(df, density);
+        if !correction.is_finite() || square.value <= tolerance_squared {
             return Ok(best_x);
         }
         // Test the residual against the previous Newton correction before dividing
@@ -379,20 +397,19 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<f64, WorksheetErrorCode> 
         // step limit on a flat CDF (dc-n4jwx, Excel 16.0.20625.20206).
         if last_correction != 0.0 {
             let sign = flush_subnormal(excel_x87_mul(df, last_correction));
-            // dc-6uic0, Touchstone Excel 16.0.20625.20206. Overflow of the
-            // product of successive full corrections also tightens the bound.
-            // The ordinary squared-density path tests one third of the last
-            // adjustment. When the square underflows, the log path tests the
-            // adjustment itself. The same trial budget applies to both paths.
-            // Only this tightening takes the third (Excel 16.0.20625, sweep280 dist r10): with a
-            // third at every sign change while the density squared is normal, 100 fresh rows that
-            // separate the two (BTHIRD) all give Excel's answer as written here; never thirding
-            // or thirding whatever the density fails 524 and 2 of ast1 run 30's 641 answers and
-            // 43 and 5 of 48 fresh rows beside them (BOVER), which this code gives as Excel does.
+            // The bound tightens to the last adjustment at a sign change (a flushed product
+            // counts as one) and when the product of successive full corrections overflows. On
+            // that overflow, a correction the stopping test squared directly bounds the next
+            // steps by a third of the last adjustment; one it squared through logs, by the
+            // adjustment itself (dc-6uic0, Touchstone Excel 16.0.20625.20206; sweep280 dist r10:
+            // 641 of 641 ast1 run 30 answers, BTHIRD 100 of 100, BOVER 48 of 48). Ordinary sign
+            // changes take no third (BTHIRD), and the third taken on either route misses rows
+            // pinned at density squared = DBL_MIN. On an overflow |correction| > 1, so the
+            // residual's square is normal whenever the density's is: the route is the density's.
             let overflow = sign > 0.0 && excel_x87_mul(correction, last_correction).is_infinite();
             if sign <= 0.0 || overflow {
                 step_limit = last_adjustment.abs().max(1e-300);
-                if overflow && excel_x87_mul(density, density).is_normal() {
+                if overflow && square.in_squares {
                     step_limit = excel_x87_div(step_limit, 3.0);
                 }
                 // AS 109 tests both the full correction and the bound on the next step.
@@ -1482,6 +1499,12 @@ mod tests {
         let edge = f64::from_bits(0x7c8f_fc00_0000_0000);
         assert_eq!(beta_dist_worksheet(0.0, 1.0, 1.0, true, -m, edge.next_down()), Ok(1.0));
         assert_eq!(beta_dist_worksheet(0.0, 1.0, 1.0, true, -m, edge), div);
+        // A bound past the double range (a NaN) passes the interval checks; its width is #DIV/0!
+        // (cfr2 fx-fn-c0k-3: `=BETA.DIST(0.5,2,3,TRUE,0,C1)` and `=BETADIST(0.5,2,3,0,C2)`).
+        let past = f64::NAN;
+        assert_eq!(beta_dist_worksheet(0.5, 2.0, 3.0, true, 0.0, past), div);
+        assert_eq!(beta_dist_worksheet(0.5, 2.0, 3.0, true, 0.0, -past), div);
+        assert_eq!(beta_dist_worksheet(0.5, 2.0, 3.0, false, past, 1.0), div);
     }
 
     /// dc-tvlcf. On [n, 5n] these adjacent probabilities straddle the

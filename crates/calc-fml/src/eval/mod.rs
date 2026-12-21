@@ -1175,7 +1175,9 @@ impl FormulaInstance {
     /// The value reference operand `index` pushes: a cell as `E2` is written, an area as `E2:E2`.
     fn reference(&self, index: usize) -> CalcValue {
         match self.areas[index] {
-            Ok(area) => CalcValue::reference(placed(self.plan.references[index].shape, area)),
+            // A reference written in the formula is held as written until a function, an
+            // operator or a LET name gives it on ([`CalcValue::written_reference`]).
+            Ok(area) => CalcValue::written_reference(placed(self.plan.references[index].shape, area)),
             Err(placement) => CalcValue::error(placement.worksheet_error()),
         }
     }

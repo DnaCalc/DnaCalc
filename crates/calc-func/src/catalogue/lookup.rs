@@ -60,6 +60,7 @@
 //! dereferences it. VLOOKUP, HLOOKUP and LOOKUP return the cell's value: a blank cell is Empty.
 
 use super::comparison::{self, Want};
+use super::information::error_type_number;
 use super::kit;
 use super::wildcard;
 use crate::call::{CellReader, EvalServices, FunctionFault, LazyArguments, Unreadable};
@@ -226,29 +227,9 @@ fn equal(site: &Site<'_>, a: Item<'_>, b: Item<'_>) -> Step<bool> {
     }
 }
 
-/// The place of an error among errors in XMATCH's order and SORT's, that of its ERROR.TYPE number
-/// (Excel 16.0.20625, sorterr.txt); `None` for the errors whose place is not known.
-pub(super) fn error_rank(code: WorksheetErrorCode) -> Option<u8> {
-    use WorksheetErrorCode::*;
-    match code {
-        Null => Some(0),
-        Div0 => Some(1),
-        Value => Some(2),
-        Ref => Some(3),
-        Name => Some(4),
-        Num => Some(5),
-        NA => Some(6),
-        GettingData => Some(7),
-        Spill => Some(8),
-        Field => Some(9),
-        Calc => Some(10),
-        Busy | Blocked | Connect => None,
-    }
-}
-
 /// XMATCH's order of two items: by kind, then within the kind. Text is ordered through
-/// calc_func's comparison and refused where it cannot decide; two different errors are refused
-/// when either has no known place.
+/// calc_func's comparison and refused where it cannot decide; two errors by their ERROR.TYPE
+/// numbers ([`error_type_number`]).
 fn order(site: &Site<'_>, a: Item<'_>, b: Item<'_>) -> Step<Ordering> {
     // total_cmp places -0 below +0, which `equal` holds equal: -0 is ordered as +0.
     let unsigned_zero = |n: f64| if n == 0.0 { 0.0 } else { n };
@@ -261,11 +242,7 @@ fn order(site: &Site<'_>, a: Item<'_>, b: Item<'_>) -> Step<Ordering> {
             comparison::texts(x, y, Want::Order).map_err(|_| site.not_modelled(None))
         }
         (Item::Logical(x), Item::Logical(y)) => Ok(x.cmp(&y)),
-        (Item::Error(x), Item::Error(y)) if x == y => Ok(Ordering::Equal),
-        (Item::Error(x), Item::Error(y)) => match (error_rank(x), error_rank(y)) {
-            (Some(x), Some(y)) => Ok(x.cmp(&y)),
-            _ => Err(site.not_modelled(None)),
-        },
+        (Item::Error(x), Item::Error(y)) => Ok(error_type_number(x).cmp(&error_type_number(y))),
         (Item::Blank, Item::Blank) => Ok(Ordering::Equal),
         (Item::Callable(x), Item::Callable(y)) => Ok(callable_order(x, y)),
         (a, b) => Ok(a.rank().cmp(&b.rank())),
@@ -1457,7 +1434,11 @@ fn xlooked_up(
             _ => Err(Exit::Error(WorksheetErrorCode::NA)),
         };
     };
-    Ok(part(&arguments[2], return_grid, by_row, at))
+    // A match of one cell is a cell only over a lookup and a return array both written in the
+    // formula ([`CalcValue::written_reference`]); over one a function, an operator or a LET name
+    // gave, it is an area of one cell.
+    let written = arguments[1].is_written() && arguments[2].is_written();
+    Ok(part(&arguments[2], return_grid, by_row, at, written))
 }
 
 fn observe_lookup(
@@ -1531,9 +1512,9 @@ fn observe_lookup(
     Ok(())
 }
 
-/// Row (`by_row`) or column `at` (0-based) of a return grid: a reference into its area, or the
-/// array's part, or the single value.
-fn part(original: &CalcValue, grid: Grid<'_>, by_row: bool, at: u64) -> CalcValue {
+/// Row (`by_row`) or column `at` (0-based) of a return grid: a reference into its area (one cell
+/// of it a cell where `cell`, else an area), or the array's part, or the single value.
+fn part(original: &CalcValue, grid: Grid<'_>, by_row: bool, at: u64, cell: bool) -> CalcValue {
     match grid {
         Grid::Area { area, .. } => {
             let first = area.first();
@@ -1545,9 +1526,15 @@ fn part(original: &CalcValue, grid: Grid<'_>, by_row: bool, at: u64) -> CalcValu
                 let column = first.column() + at as u32;
                 span(area, (first.row(), column), (last.row(), column))
             };
-            // One cell matched is a cell, as INDEX's by row and column (Excel 16.0.20625,
-            // sweep280 lookup r14 A-kind: `=ROWS(-FORMULATEXT(XLOOKUP(7,E2:E3,E2:E3)))` is 1).
-            CalcValue::reference(ReferenceLike::picked(selected))
+            // One cell matched over written arrays is a cell, as INDEX's by row and column (Excel
+            // 16.0.20625, sweep280 lookup r14 A-kind: `=ROWS(-FORMULATEXT(XLOOKUP(7,E2:E3,E2:E3)))`
+            // is 1); over arrays given otherwise an area (sweep280 whole r16 rf2:
+            // `=OFFSET(XLOOKUP(1,{1;2;3;4;5;6},A1:A6),COUNT(U),0)` moves as from `A1:A1`).
+            CalcValue::reference(if cell {
+                ReferenceLike::picked(selected)
+            } else {
+                ReferenceLike::area(selected)
+            })
         }
         Grid::Array(array) => {
             let shape = array.shape();

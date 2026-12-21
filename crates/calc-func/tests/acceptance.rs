@@ -16054,9 +16054,9 @@ fn cfunc_m3_6__lookup_edges() {
 
     // Through the call interface alone (no row of the workbook): the formula's own cell, which
     // ROW() and COLUMN() need, is not among the services (dc-m3u); an array index_num (dc-m3u)
-    // is refused; so is an order between #BUSY!, #BLOCKED! or #CONNECT! and another error,
-    // which no formula on this machine gives offline (dc-uar).
-    let refusals: [(&str, Vec<CalcValue>, Option<usize>); 4] = [
+    // is refused. Two errors, #BUSY!, #BLOCKED! and #CONNECT! among them, are ordered by their
+    // ERROR.TYPE numbers, as Excel orders the others (sorterr.txt).
+    let refusals: [(&str, Vec<CalcValue>, Option<usize>); 3] = [
         ("ROW", vec![], None),
         ("COLUMN", vec![], None),
         (
@@ -16066,21 +16066,6 @@ fn cfunc_m3_6__lookup_edges() {
                 text_value("a"),
             ],
             Some(0),
-        ),
-        (
-            "XMATCH",
-            vec![
-                CalcValue::logical(true),
-                CalcValue::array(
-                    CalcArray::from_rows(vec![vec![
-                        CalcValue::error(WorksheetErrorCode::Busy),
-                        CalcValue::error(WorksheetErrorCode::NA),
-                    ]])
-                    .expect("a row"),
-                ),
-                CalcValue::number(1.0),
-            ],
-            None,
         ),
     ];
     for (spelling, values, argument) in refusals {
@@ -16101,7 +16086,7 @@ fn cfunc_m3_6__lookup_edges() {
         );
     }
     note!(
-        "ACCEPT-NOTE: {CASE}: refused with NotImplemented: ROW() and COLUMN() (the formula's own cell is not supplied; owned by {}: {}), CHOOSE({{1}},\"a\") (lifted; dc-m3u), XMATCH(\"\u{1103}\u{1161}\",B1:B6,-1) (unmeasured leading Hangul conjoining jamo; dc-zsn.2), XMATCH(TRUE,{{#BUSY!,#N/A}},1) (an order of #BUSY! no formula on this machine gives offline; dc-uar); LOOKUP(3,A1:A6,B1) reads F1's #NULL!, past B1, as Excel does (dc-om0ag)",
+        "ACCEPT-NOTE: {CASE}: refused with NotImplemented: ROW() and COLUMN() (the formula's own cell is not supplied; owned by {}: {}), CHOOSE({{1}},\"a\") (lifted; dc-m3u), XMATCH(\"\u{1103}\u{1161}\",B1:B6,-1) (unmeasured leading Hangul conjoining jamo; dc-zsn.2); LOOKUP(3,A1:A6,B1) reads F1's #NULL!, past B1, as Excel does (dc-om0ag)",
         CALLER_OWNER.bead,
         CALLER_OWNER.behaviour
     );

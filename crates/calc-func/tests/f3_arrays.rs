@@ -322,24 +322,55 @@ fn a_lambda_helper_without_a_caller_is_refused() {
     error(call("MAKEARRAY", vec![n(0.0), n(1.0), a_lambda(2)]), Value);
 }
 
-/// Before a CUBE function's connection, a LAMBDA is #VALUE! only where a number is read (a rank, a
-/// KPI property); elsewhere it is no error and the missing connection is #N/A (cfr2 B02, I1
-/// holding #DIV/0!: `=CUBEVALUE("bad",LAMBDA(x,x),I1)` is #N/A,
-/// `=CUBERANKEDMEMBER("bad","s",LAMBDA(x,x),I1)` and `=CUBEKPIMEMBER("bad","k",LAMBDA(x,x),I1)`
-/// #VALUE!).
+/// Before a CUBE function's connection, an argument it runs once per cell of is one value: a LAMBDA
+/// or a union there is #VALUE!, read in its place; a member or set expression keeps them for later,
+/// so the missing connection is #N/A (Excel, cfr2 fx-fn-9zd-2 and sweep280 lookup r14, M1 holding
+/// #DIV/0!: `=CUBEVALUE("bad",LAMBDA(x,x),#DIV/0!)` and `=CUBEMEMBER("bad",LAMBDA(x,x),M1)`
+/// #DIV/0!, `=CUBEVALUE("bad","m",LAMBDA(x,x))` #N/A and, cfr2 B02 with I1 holding #DIV/0!,
+/// `=CUBEVALUE("bad",LAMBDA(x,x),I1)` #N/A, `=CUBEMEMBER("bad","m",LAMBDA(x,x))`,
+/// `=CUBESET("bad","s",LAMBDA(x,x),1,M1)`, `=CUBERANKEDMEMBER("bad",LAMBDA(x,x),1,#DIV/0!)`,
+/// `=CUBEKPIMEMBER("bad",LAMBDA(x,x),1,#DIV/0!)`, `=CUBESET("bad","s",(G4,G5),#DIV/0!)` and
+/// `=CUBESET("bad",(G4,G5),(G4,G5))` #VALUE!).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn a_lambda_before_a_cube_connection_is_value_only_where_a_number_is_read() {
-    use calc_func::value::WorksheetErrorCode::Div0;
-    for (name, second, answer) in [("CUBEVALUE", None, NA), ("CUBERANKEDMEMBER", Some("s"), Value), ("CUBEKPIMEMBER", Some("k"), Value)] {
-        let mut sheet = Sheet::new();
-        sheet.column(1, 1, vec![e(Div0)]);
-        let mut args = vec![t("bad")];
-        args.extend(second.map(t));
-        args.extend([a_lambda(1), sheet.area(1, 1, 1, 1)]);
+fn a_lambda_or_union_before_a_cube_connection_is_value_where_read_per_cell() {
+    use calc_func::value::{ReferenceLike, WorksheetErrorCode::Div0};
+    let mut sheet = Sheet::new();
+    sheet.column(1, 1, vec![e(Div0), e(NA)]);
+    let m1 = sheet.area(1, 1, 1, 1);
+    let union = calc_func::value::CalcValue::reference(
+        ReferenceLike::from_areas(
+            [m1.clone(), sheet.area(2, 1, 2, 1)]
+                .iter()
+                .flat_map(|cell| cell.as_reference().unwrap().areas().to_vec())
+                .collect(),
+        )
+        .unwrap(),
+    );
+    let lambda = a_lambda(1);
+    let cases: Vec<(&str, Vec<calc_func::value::CalcValue>, calc_func::value::WorksheetErrorCode)> = vec![
+        ("CUBEVALUE", vec![t("bad"), lambda.clone(), e(Div0)], Div0),
+        ("CUBEVALUE", vec![t("bad"), lambda.clone(), m1.clone()], NA),
+        ("CUBEMEMBER", vec![t("bad"), lambda.clone(), m1.clone()], Div0),
+        ("CUBEVALUE", vec![t("bad"), t("m"), lambda.clone()], NA),
+        ("CUBESET", vec![t("bad"), lambda.clone()], NA),
+        ("CUBEMEMBER", vec![t("bad"), t("m"), lambda.clone()], Value),
+        ("CUBESET", vec![t("bad"), t("s"), lambda.clone(), n(1.0), m1.clone()], Value),
+        ("CUBERANKEDMEMBER", vec![t("bad"), lambda.clone(), n(1.0), e(Div0)], Value),
+        ("CUBERANKEDMEMBER", vec![t("bad"), t("s"), lambda.clone(), m1.clone()], Value),
+        ("CUBEKPIMEMBER", vec![t("bad"), lambda.clone(), n(1.0), e(Div0)], Value),
+        ("CUBEKPIMEMBER", vec![t("bad"), t("k"), lambda.clone(), m1.clone()], Value),
+        ("CUBEMEMBERPROPERTY", vec![t("bad"), lambda.clone(), e(Div0)], Value),
+        ("CUBESET", vec![t("bad"), t("s"), union.clone(), e(Div0)], Value),
+        ("CUBESET", vec![t("bad"), union.clone(), union.clone()], Value),
+        ("CUBEKPIMEMBER", vec![t("bad"), t("k"), union.clone(), e(Num)], Value),
+        ("CUBEMEMBERPROPERTY", vec![t("bad"), union.clone(), e(Num)], Value),
+        ("CUBERANKEDMEMBER", vec![t("bad"), union.clone(), n(1.0)], Value),
+        ("CUBEMEMBER", vec![t("bad"), union.clone()], NA),
+    ];
+    for (name, args, answer) in cases {
         error(call_on(&mut sheet, name, args), answer);
     }
-    error(call("CUBEVALUE", vec![t("bad"), a_lambda(1)]), NA);
 }
 
 /// dc-ztvv.26.34..43 (cb28 S1d/S2c/S3b): INDEX applies `date_integer_floor`
@@ -554,10 +585,12 @@ fn sort_orders_adjacent_binary64_keys_exactly() {
     }
 }
 
-/// dc-ztvv.26.132: Excel never builds a dynamic array larger than the sheet. Excel 16.0.20527
-/// (Touchstone, 2026-11-25): a SEQUENCE or RANDARRAY dimension above 1,048,576 after flooring is
-/// #VALUE! (checked before the zero-dimension #CALC!); more than 16,384 columns is #SPILL!. The
-/// call must return at once, without building the cells.
+/// dc-ztvv.26.132: Excel 16.0.20527 (Touchstone, 2026-11-25): a SEQUENCE or RANDARRAY dimension
+/// above 1,048,576 after flooring is #VALUE! (checked before the zero-dimension #CALC!). RANDARRAY
+/// of more than 16,384 columns is #SPILL!. SEQUENCE's array wider than the sheet is an array inside
+/// a formula, which only a cell's spill refuses (Excel 16.0.20625, cfr2 rel-B06-10:
+/// `=COLUMNS(CHOOSECOLS(A1:B2,SEQUENCE(1,16385,1,0)))` is 16385); one of more cells than this
+/// engine builds is refused at once, without building the cells.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn sequence_and_randarray_beyond_the_grid_answer_without_allocating() {
@@ -571,20 +604,23 @@ fn sequence_and_randarray_beyond_the_grid_answer_without_allocating() {
         error(call(name, vec![n(1.0), n(1_048_577.5)]), Value);
         error(call(name, vec![n(1_048_577.0), n(0.0)]), Value);
         error(call(name, vec![n(0.0), n(1e300)]), Value);
-        error(call(name, vec![n(1.0), n(16_385.0)]), Spill);
-        error(call(name, vec![n(1.0), n(1_048_576.0)]), Spill);
     }
-    error(call("SEQUENCE", vec![n(1_048_576.0), n(1_048_576.0)]), Spill);
+    error(call("RANDARRAY", vec![n(1.0), n(16_385.0)]), Spill);
+    error(call("RANDARRAY", vec![n(1.0), n(1_048_576.0)]), Spill);
+    assert_eq!(array(call("SEQUENCE", vec![n(1.0), n(16_385.0)])).1, 16_385);
+    refused(call("SEQUENCE", vec![n(2.0), n(1_048_576.0)]));
+    refused(call("SEQUENCE", vec![n(1_048_576.0), n(1_048_576.0)]));
     error(call("SEQUENCE", vec![n(0.5), n(1.0)]), Calc);
     assert_eq!(array(call("SEQUENCE", vec![n(1_048_576.9)])).0, 1_048_576);
 }
 
-/// dc-ztvv.26.132: EXPAND's target dimension, truncated, is #VALUE! below 1 or from 2^31, #NUM!
-/// above 1,048,576, and a result of more than 16,384 columns is #SPILL! (Excel 16.0.20527).
+/// dc-ztvv.26.132: EXPAND's target dimension, truncated, is #VALUE! below 1 or from 2^31 and #NUM!
+/// above 1,048,576 (Excel 16.0.20527). A result of more than 16,384 columns is an array inside a
+/// formula (Excel 16.0.20625, cfr2 rel-B06-10: `=COLUMNS(EXPAND({1},1,16385))` is 16385 and
+/// `=ROWS(EXPAND({1},1048577,1))` #NUM!); one of more cells than this engine builds is refused.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn expand_beyond_the_grid_answers_without_allocating() {
-    use calc_func::value::WorksheetErrorCode::Spill;
     let huge = f64::from_bits(0x68db_eece_93c9_0823);
     error(call("EXPAND", vec![n(1.0), n(huge)]), Value);
     error(call("EXPAND", vec![n(1.0), n(1.0), n(huge)]), Value);
@@ -602,8 +638,9 @@ fn expand_beyond_the_grid_answers_without_allocating() {
     error(call("EXPAND", vec![col2(), n(1.0), n(2e7)]), Value);
     error(call("EXPAND", vec![col2(), n(1.5e7), n(1.0)]), Num);
     error(call("EXPAND", vec![col2(), n(1.5e7), n(1e7)]), Num);
-    error(call("EXPAND", vec![n(1.0), n(1.0), n(16_385.0)]), Spill);
-    error(call("EXPAND", vec![n(1.0), n(1_048_576.0), n(1_048_576.0)]), Spill);
+    error(call("EXPAND", vec![n(1.0), n(1_048_577.0), n(1.0)]), Num);
+    assert_eq!(array(call("EXPAND", vec![n(1.0), n(1.0), n(16_385.0), n(0.0)])).1, 16_385);
+    refused(call("EXPAND", vec![n(1.0), n(1_048_576.0), n(1_048_576.0)]));
     assert_eq!(array(call("EXPAND", vec![n(1.0), n(1.5), n(1.0)])), (1, 1, vec![1.0]));
 }
 

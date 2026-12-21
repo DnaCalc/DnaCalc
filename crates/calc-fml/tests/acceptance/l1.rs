@@ -743,6 +743,82 @@ mod arrays {
         }
     }
 
+    /// A call worked out over one value standing for a whole array and over the whole shows the
+    /// whole's answer when that is a reference held as an area (INDIRECT's always, OFFSET's with an
+    /// extent not written as 1), and the one value's when it is a cell; a function reading the
+    /// call sees the one value's (Excel 16.0.20625, sweep280 whole r15 sw2, r16 rf1, U standing for
+    /// 3;1;4 and A1:A5 holding 10..50: `=INDIRECT("A"&COUNT(U))` 30, `=INDIRECT("B"&COUNT(U))`
+    /// B3's, `=OFFSET(A1,0,0,COUNT(U))` spills 10;20;30, `=SUM(OFFSET(A1,0,0,COUNT(U)))` 10,
+    /// `=OFFSET(A1,COUNT(U)-1,0,1,1)` 10).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn a_reference_area_worked_out_over_a_one_value_array_shows_the_whole() {
+        let mut book = data();
+        book.number("A4", 4.0).number("A5", 5.0);
+        for (row, value) in [(1, 100.0), (2, 200.0), (3, 300.0)] {
+            book.number(&format!("C{row}"), value);
+        }
+        let u = r#"TRANSPOSE(INDEX(GROUPBY({"p";"q"},{1;2},LAMBDA(x,{3,1,4}),0,0),1,2))"#;
+        let shown = |value: CalcValue| -> Vec<CalcValue> {
+            match value.as_array() {
+                Some(array) => array.iter_row_major().cloned().collect(),
+                None => vec![value],
+            }
+        };
+        for (formula, expected) in [
+            (format!(r#"=INDIRECT("A"&COUNT({u}))"#), vec![n(3.0)]),
+            (format!(r#"=INDIRECT("B"&COUNT({u}))"#), vec![n(30.0)]),
+            (format!(r#"=INDIRECT("A1:A"&COUNT({u}))"#), vec![n(1.0), n(2.0), n(3.0)]),
+            (format!("=OFFSET(A1,0,0,COUNT({u}))"), vec![n(1.0), n(2.0), n(3.0)]),
+            // sweep280 whole r15 shown-face2 0014: Excel spills 10;20;30 over A1:A5 = 10..50.
+            (format!("=TRIMRANGE(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0), n(2.0), n(3.0)]),
+            (format!("=SUM(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0)]),
+            (format!("=OFFSET(A1,COUNT({u})-1,0,1,1)"), vec![n(1.0)]),
+            (format!("=OFFSET(A1,COUNT({u}),0)"), vec![n(2.0)]),
+            // XLOOKUP's match of one cell is a cell over a lookup and a return array both written
+            // in the formula, and an area of one cell over arrays given otherwise (Excel
+            // 16.0.20625, sweep280 whole r15 shown-face2 0015, r16 rf1 to rf3, U standing for 3;1;4
+            // or 2;6;3, A1:A6 holding 10..60 and B1:B6 1..6: `=XLOOKUP(COUNT(U),B1:B4,A1:A4)`, over
+            // `(B1:B6)` and `$B$1:$B$6` and with `+0` 10, over `{1;2;3;4;5}`, `IF(TRUE,B1:B6)` and
+            // `LET(r,B1:B6,r)` 30).
+            (format!("=XLOOKUP(COUNT({u}),A1:A3,B1:B3)"), vec![n(10.0)]),
+            (format!("=XLOOKUP(COUNT({u}),(A1:A3),$B$1:$B$3)"), vec![n(10.0)]),
+            (format!("=XLOOKUP(COUNT({u}),A1:A3,B1:B3)+0"), vec![n(10.0)]),
+            (format!("=XLOOKUP(COUNT({u}),{{1;2;3}},B1:B3)"), vec![n(30.0)]),
+            (format!("=XLOOKUP(COUNT({u}),IF(TRUE,A1:A3),B1:B3)"), vec![n(30.0)]),
+            (format!("=XLOOKUP(COUNT({u}),LET(r,A1:A3,r),B1:B3)"), vec![n(30.0)]),
+            (format!("=XLOOKUP(COUNT({u}),A1:A3,CHOOSE(1,B1:B3))"), vec![n(30.0)]),
+        ] {
+            assert_eq!(shown(book.dynamic(&formula)), expected, "{formula}");
+        }
+    }
+
+    /// TRANSPOSE of a reference a group's cell holds spills the turned range, given on as one value
+    /// whose one value is the reference's intersection with the formula's cell (Excel 16.0.20625,
+    /// sweep280 lookup r12 A14, whole r15 ix2, cfr2 fx-fn-uvm-1, the formula in row 1:
+    /// `=TRANSPOSE(INDEX(GROUPBY({"a";"b"},{1;3},LAMBDA(x,A1:A2),0,0),1,2))` spills 10|20 over
+    /// 10;20, `=ROWS(..)` and `=COLUMNS(..)` of it are 1, `=SUM(..)` 10, and over A2:A3, which row 1
+    /// does not meet, `=SUM(..)` is #VALUE!).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn transpose_of_a_group_cells_reference_spills_it_seen_as_its_intersection() {
+        let mut book = data();
+        let g = |range: &str| format!(r#"TRANSPOSE(INDEX(GROUPBY({{"a";"b"}},{{1;3}},LAMBDA(x,{range}),0,0),1,2))"#);
+        let value = book.dynamic_at(&format!("={}", g("A1:A3")), "Z1");
+        let array = value.as_array().unwrap_or_else(|| panic!("{value:?}"));
+        assert!(array.is_one_value(), "{value:?}");
+        assert_eq!(array.iter_row_major().cloned().collect::<Vec<_>>(), [n(1.0), n(2.0), n(3.0)]);
+        assert_eq!((array.shape().rows, array.shape().cols), (1, 3));
+        for (formula, expected) in [
+            (format!("=ROWS({})", g("A1:A3")), n(1.0)),
+            (format!("=COLUMNS({})", g("A1:A3")), n(1.0)),
+            (format!("=SUM({})", g("A1:A3")), n(1.0)),
+            (format!("=SUM({})", g("A2:A3")), e(W::Value)),
+        ] {
+            assert_eq!(book.dynamic_at(&formula, "Z1"), expected, "{formula}");
+        }
+    }
+
     /// Beside an array given on as one value, an array worked out element by element makes it read
     /// whole. What IFERROR and IFNA give back over a constant is the constant at a place that takes
     /// an array, and worked out at any other place, IF, a LET name and a group's cell included

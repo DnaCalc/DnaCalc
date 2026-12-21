@@ -31,6 +31,7 @@ mod validation_rule;
 mod wire_session;
 
 pub use file::WorkbookFile;
+pub use macros::RunningProject;
 pub use wire_session::{SKIN_HANDSHAKE, WireSession, is_skin_control};
 
 use calc_host::value::{CellKey, GridArea, Selection as HostSelection};

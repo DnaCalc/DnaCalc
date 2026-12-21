@@ -250,9 +250,16 @@ pub(crate) fn replace(
     ExcelText::from_utf16_code_units(out)
 }
 
+/// Whether `end` falls between two characters of `units`: not between the halves of a valid pair.
+fn ends_character(units: &[u16], end: usize) -> bool {
+    end == 0 || end >= units.len() || unit_width(units, end - 1) == 1
+}
+
 /// FIND's scan. Version 2 reads both texts as LEN counts them, each without an unmatched final
-/// high surrogate ([`scan_end`]), and steps over a valid pair as one character; an empty needle is
-/// found at any start up to one after the text's length (Excel 16.0.20625, sweep280 text/r10
+/// high surrogate ([`scan_end`]), and compares characters: it steps over a valid pair as one
+/// character, and a match that would end between the halves of a pair is no match (Excel
+/// 16.0.20625, cfr2 B05-arrays: FIND(H&H,"😀") is #VALUE!, H not found in the emoji); an empty
+/// needle is found at any start up to one after the text's length (Excel 16.0.20625, sweep280 text/r10
 /// find1.txt and text/r15 fd1.txt: FIND("a"&H,"ba") is 2, FIND(H&H,"a"&H) and FIND("b"&H&H,"ab"&H)
 /// are #VALUE!, FIND(H,"ab"&H,4) is #VALUE!). FINDB reads code units.
 pub(crate) fn find(
@@ -279,7 +286,8 @@ pub(crate) fn find(
     let mut index = if pairs { boundary(hay, start_num - 1) } else { start_num - 1 };
     let mut position = start_num;
     while index < hay.len() && needle.len() <= hay.len() - index {
-        if &hay[index..index + needle.len()] == needle {
+        let end = index + needle.len();
+        if &hay[index..end] == needle && (!pairs || ends_character(hay, end)) {
             return Ok(position as f64);
         }
         index += if pairs { unit_width(hay, index) } else { 1 };
@@ -751,6 +759,8 @@ mod tests {
         // Excel (cfr2 S25-text-pieces): FIND("a"&H,"ab") is 1 and FIND(H&H,H&"a") is 1.
         assert_eq!(find(&h("a"), &t("ab"), 1, true), Ok(1.0));
         assert_eq!(find(&text(vec![0xD83D, 0xD83D]), &text(vec![0xD83D, 0x61]), 1, true), Ok(1.0));
+        // Excel (cfr2 B05-arrays): FIND(A10&A10,A9) is #VALUE!, A9 "😀" and A10 its high half.
+        assert_eq!(find(&text(vec![0xD83D, 0xD83D]), &text(vec![0xD83D, 0xDE00]), 1, true), Err(WorksheetErrorCode::Value));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

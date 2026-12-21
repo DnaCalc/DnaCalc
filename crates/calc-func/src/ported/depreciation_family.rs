@@ -123,7 +123,9 @@ fn depreciation_power(base: f64, exponent: f64) -> f64 {
 /// are stored quotients, 0 below the normal range, the ratio 0 past the double range too; the power
 /// is [`depreciation_power`] (sweep280 DB2/DB3, Excel 16.0.20625, 78 calls: a ratio that overflowed,
 /// is subnormal or is 0 has power 0 and rate 1, DB(1E-300,1E+10,4.4E+307,0.5,6) and
-/// DB(1E+10,1E-300,4.4E+307,0.5,6)). One answer is not of that rule: with an exponent below the
+/// DB(1E+10,1E-300,4.4E+307,0.5,6)). The power reads that 0 on each of its routes: a whole
+/// exponent, the root and the chain (cfr2 rel-B04-7: DB(1E-300,1E+10,1,1,12) and
+/// DB(1E-300,1E+10,2,1,12) are 1E-300, DB(1E-300,1E+10,0.5,0.5,6) is 5E-301). One answer is not of that rule: with an exponent below the
 /// normal range (a life above 4.4945E+307) the power is 1 and the rate 0 for every finite ratio, 0
 /// included (DB(1000,0,4.5E+307,0.5,6) is 0), but a ratio past the double range is #NUM!
 /// (DB(1E-300,1E+10,4.5E+307,0.5,6)). never.py refuses DB with a number that large, so it was not
@@ -1129,5 +1131,21 @@ mod tests {
         let big = 2f64.powi(1023);
         assert_eq!(db_kernel(big, 1.5 * big, 0.5, 0.5, 12.0), Err(WorksheetErrorCode::Num));
         assert_eq!(db_kernel(1.25 * big, f64::MAX, 2.0, 2.0, 12.0), Err(WorksheetErrorCode::Num));
+    }
+
+    /// Excel 16.0.20625 (cfr2 rel-B04-7, sweep280 DB2/DB3): a ratio past the double range is a
+    /// power of 0 and a rate of 1 at exponents 1, 1/2 and 2, and #NUM! only with an exponent below
+    /// the normal range, where a true 0 ratio has rate 0.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn db_overflowed_ratio_is_a_zero_power() {
+        assert_eq!(db_kernel(1e-300, 1e10, 1.0, 1.0, 12.0), Ok(1e-300));
+        assert_eq!(db_kernel(1e-300, 1e10, 2.0, 1.0, 12.0), Ok(1e-300));
+        assert_eq!(db_kernel(1e-300, 1e10, 0.5, 0.5, 6.0), Ok(1e-300 * 0.5));
+        // A life past 2^32 saturates to the whole life -1, so period 0 is also the final partial
+        // year: Excel's 0x01856e1fc2f8f359 (sweep280 money DB2 0008, DB3 0010).
+        assert_eq!(db_kernel(1e-300, 1e10, 4.4e307, 0.5, 6.0), Ok(2.5e-301));
+        assert_eq!(db_kernel(1e-300, 1e10, 4.5e307, 0.5, 6.0), Err(WorksheetErrorCode::Num));
+        assert_eq!(db_kernel(1000.0, 0.0, 4.5e307, 0.5, 6.0), Ok(0.0));
     }
 }

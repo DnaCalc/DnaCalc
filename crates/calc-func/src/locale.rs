@@ -343,16 +343,18 @@ pub enum CurrencySpacing {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// Presentation of a negative currency amount.
+/// Presentation of a negative currency amount: where Windows' negative currency format
+/// (`LOCALE_INEGCURR`) puts the minus sign, relative to the symbol and the amount.
 pub enum CurrencyNegativePattern {
-    /// Place a minus sign before the formatted amount and its currency symbol, if leading.
+    /// A minus sign first, before the symbol and the amount ("-$1.1", "-1,1 €").
     LeadingMinus,
-    /// Place a minus sign after the formatted currency amount.
+    /// A minus sign last, after the symbol and the amount ("$1.1-", "1,1 €-").
     TrailingMinus,
-    /// Enclose the currency amount in parentheses.
+    /// The symbol and the amount enclosed in parentheses ("($1.1)", "(1,1 €)").
     Parentheses,
-    /// Place the minus sign immediately before the currency symbol.
-    MinusBeforeSymbol,
+    /// The minus sign on the amount itself, so a leading symbol stays first ("€ -1,1",
+    /// "$-1.1"); with a trailing symbol the amount leads, as with [`Self::LeadingMinus`].
+    MinusOnAmount,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -534,22 +536,14 @@ const fn currency_spacing(id: LocaleId) -> CurrencySpacing {
     }
 }
 
+/// The locale's Windows negative currency format, which DOLLAR writes with. en-ZA is measured
+/// (Excel answers DOLLAR(-1234.567,2) "-R1 234.57"); the others follow the current Windows
+/// defaults: a leading minus ("-$1.1", Windows 10's en-US default, which replaced the "($1.1)"
+/// Microsoft's DOLLAR page still shows), and Dutch's minus on the amount after the euro sign
+/// ("€ -1,1").
 const fn currency_negative_pattern(id: LocaleId) -> CurrencyNegativePattern {
     match id {
-        LocaleId::EnUs
-        | LocaleId::EnGb
-        | LocaleId::EnIe
-        | LocaleId::EnAu
-        | LocaleId::EnNz
-        | LocaleId::EnZa
-        | LocaleId::EnIn
-        | LocaleId::EnCa
-        | LocaleId::EnPh
-        | LocaleId::JaJp
-        | LocaleId::KoKr
-        | LocaleId::ZhCn
-        | LocaleId::CurrentExcelHost => CurrencyNegativePattern::MinusBeforeSymbol,
-        LocaleId::PtBr => CurrencyNegativePattern::MinusBeforeSymbol,
+        LocaleId::NlNl => CurrencyNegativePattern::MinusOnAmount,
         _ => CurrencyNegativePattern::LeadingMinus,
     }
 }

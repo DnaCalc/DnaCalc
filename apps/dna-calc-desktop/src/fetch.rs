@@ -54,10 +54,6 @@ impl FetchRoute for ThreadedFetch {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dna_calc_worker::{
-        server::Server,
-        wire::{Intent, Key, Request},
-    };
     use std::{
         io::{Read, Write},
         net::TcpListener,
@@ -91,9 +87,9 @@ mod tests {
         port
     }
 
-    fn text_of(server: &Server, at: calc_value::CellKey) -> String {
+    fn text_of(session: &calc_host::HostSession, at: calc_value::CellKey) -> String {
         let page = calc_host::project(
-            &server.book().host(),
+            session.host(),
             &calc_host::ProjectionRequest { cells: vec![at] },
         )
         .unwrap();
@@ -106,35 +102,34 @@ mod tests {
     }
 
     /// Native-only: a real GET over WinHTTP to a local server, through the shared redirect rules
-    /// and the server's async path, with no cross-origin policy in between (dc-fetch-f0tp).
+    /// and the workbook's async path, with no cross-origin policy in between (dc-fetch-f0tp).
     #[test]
     fn webservice_fetches_over_winhttp_and_follows_redirects() {
         let port = serve();
-        let mut server = Server::new();
+        let mut session = calc_host::HostSession::open(
+            std::sync::Arc::new(calc_host::MemorySource::new(calc_host::blank_package())),
+            &calc_host::OpenPolicy::default(),
+            calc_host::HostOptions::default(),
+        )
+        .unwrap();
         let route = Rc::new(ThreadedFetch::new());
-        server.set_fetch_route(route.clone());
-        let sheet = server.book().host().sheets()[0].id();
+        session.set_fetch_route(route.clone());
+        // The formulas reach outside only at a level that lets the workbook's code reach outside (dc-psyfa).
+        session.set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(
+            calc_macro_security::MacroSecurity::Unguarded,
+        ));
+        let sheet = session.host().sheets()[0].id();
         let cells: Vec<_> = (1..=4)
             .map(|row| calc_value::CellKey::new(sheet, row, 2).unwrap())
             .collect();
         let urls = ["text", "redir", "gone", "nowhere-204"];
         for (cell, url) in cells.iter().zip(urls) {
-            server
-                .execute_current(
-                    Request::Intent(Intent::EnterCell {
-                        at: Key::of(*cell),
-                        text: format!("=WEBSERVICE(\"http://127.0.0.1:{port}/{url}\")"),
-                    }),
-                    None,
-                )
-                .reply
-                .unwrap();
+            let receipt = session.dispatch(calc_host::SkinIntent::EnterCell {
+                at: *cell,
+                text: format!("=WEBSERVICE(\"http://127.0.0.1:{port}/{url}\")"),
+            });
+            assert!(receipt.accepted(), "{receipt:?}");
         }
-        // The formulas are held back until the person enables the workbook's content (dc-psyfa).
-        server
-            .execute_current(Request::EnableMacros, None)
-            .reply
-            .unwrap();
         // Run until every cell has settled: nothing calculating, nothing awaiting a reply. WEBSERVICE
         // is volatile, so a reply can start the next round.
         let deadline = Instant::now() + Duration::from_secs(30);
@@ -142,34 +137,37 @@ mod tests {
         let mut quiet = 0;
         while quiet < 20 && Instant::now() < deadline {
             let mut busy = false;
-            while server.has_pending_calculation() {
-                server.advance_calculation();
+            while session.has_pending_calculation() {
+                session.advance_calculation();
                 busy = true;
             }
             for (request, kind, reply) in route.take() {
                 answered += 1;
-                server.complete_fetch(request, reply.into_value(kind));
+                let token = session.host().pending_async().into_iter().find(|token| token.request == request);
+                if let Some(token) = token {
+                    session.complete_async(&token, reply.into_value(kind));
+                }
                 busy = true;
             }
-            busy |= !server.pending_async().is_empty();
+            busy |= !session.host().pending_async().is_empty();
             quiet = if busy { 0 } else { quiet + 1 };
             std::thread::sleep(Duration::from_millis(10));
         }
-        let shown: Vec<_> = cells.iter().map(|cell| text_of(&server, *cell)).collect();
+        let shown: Vec<_> = cells.iter().map(|cell| text_of(&session, *cell)).collect();
         assert!(answered >= 4, "{answered} fetches replied: {shown:?}");
-        assert_eq!(text_of(&server, cells[0]), "\"caf\u{e9} ok\"");
+        assert_eq!(text_of(&session, cells[0]), "\"caf\u{e9} ok\"");
         assert_eq!(
-            text_of(&server, cells[1]),
+            text_of(&session, cells[1]),
             "\"caf\u{e9} ok\"",
             "a 302 is followed"
         );
         assert_eq!(
-            text_of(&server, cells[2]),
+            text_of(&session, cells[2]),
             "{\"error\":\"#VALUE!\"}",
             "status 404 is #VALUE!"
         );
         assert_eq!(
-            text_of(&server, cells[3]),
+            text_of(&session, cells[3]),
             "\"\"",
             "status 204 is empty text"
         );

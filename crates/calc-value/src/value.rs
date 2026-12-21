@@ -164,8 +164,8 @@ impl ArrayShape {
 ///
 /// Excel has arrays that stand in one place for one value: an array taken out of a group's cell,
 /// and what TRANSPOSE or FILTER's fallback give on from one. Each such array has two faces, its
-/// whole (the cells) and its one value (its first element unless [`Self::seen_as_one_value`] or
-/// [`Self::box_one_value`] says otherwise). Every mark below says which face is shown and which a
+/// whole (the cells) and its one value (its first element unless [`Self::seen_as_one_value`] says
+/// otherwise). Every mark below says which face is shown and which a
 /// place reads; none says anything else. One rule covers every call given such an array where it
 /// takes one value: the call is worked out over both faces, over the one values and over the
 /// wholes, and keeps both answers (calc-fml run.rs `Run::over_whole_and_one_value`,
@@ -180,13 +180,14 @@ impl ArrayShape {
 ///
 /// The marks, who sets each and who reads them:
 /// - A **box** ([`Self::boxed`]): INDEX of a group's cell holding an array (calc-func lookup,
-///   [`Self::indexed_from_cell`]), and the values of a reference such a cell holds where TRANSPOSE
-///   takes it, whose one value is the reference's intersection with the formula's cell
-///   ([`Self::boxed_as`], calc-fml `Run::admit`). It is read as a reference to its cells: it shows
+///   [`Self::indexed_from_cell`]). It is read as a reference to its cells: it shows
 ///   its one value and is one value where one value is taken, and an array place takes it whole
 ///   (Excel 16.0.20527, 2026-10-30: `=INDEX(g,1,2)*10` is 10, `=ROWS(INDEX(g,1,2))` the array's).
 /// - A **one-value array** ([`Self::given_as_one_value`]): TRANSPOSE or FILTER's fallback over a box
-///   (calc-func host_facts, arrays). The opposite: it spills whole, an operator and a parameter the
+///   (calc-func host_facts, arrays), and the values of a reference a group's cell holds where a
+///   function that returns an array (TRANSPOSE) takes it, whose one value is the reference's
+///   intersection with the formula's cell ([`Self::given_as_one_value_seen_as`], calc-fml
+///   `Run::admit`). The opposite: it spills whole, an operator and a parameter the
 ///   call runs once per element take the whole, and a function reading it takes the one value
 ///   (sweep280 money r9 FB3, GB3, with b the box {7,8}: `=ROWS(FILTER({1;2},{0;0},b))` 1,
 ///   `=SUM(TRANSPOSE(b))` 7, `=FILTER({1;2},{0;0},b)*2` spills 14, 16, `=TRANSPOSE(b)` spills 7, 8).
@@ -228,7 +229,7 @@ pub struct CalcArray {
     cells: Arc<[CalcValue]>,
     exposure: ArrayExposure,
     /// The one value, when it is not the first element: what a function reads from an array given
-    /// on as one value ([`CalcArray::seen_as_one_value`]), or a box's ([`CalcArray::boxed_as`]).
+    /// on as one value ([`CalcArray::seen_as_one_value`]).
     seen: Option<Arc<CalcValue>>,
     /// How an array given on as one value was given on ([`CalcArray::given_on_by`]).
     marks: GivenOn,
@@ -391,20 +392,6 @@ impl CalcArray {
     pub fn boxed(mut self) -> Self {
         self.exposure = ArrayExposure::Boxed;
         self
-    }
-
-    /// The values of a reference a group's cell holds, as the box it stands for: its one value is
-    /// the reference's implicit intersection with the formula's cell, `one`, not its first element
-    /// (see the type's documentation).
-    pub fn boxed_as(mut self, one: CalcValue) -> Self {
-        self.exposure = ArrayExposure::Boxed;
-        self.seen = Some(Arc::new(one));
-        self
-    }
-
-    /// The one value of a box ([`CalcArray::boxed_as`]), when it is not its first element.
-    pub fn box_one_value(&self) -> Option<&CalcValue> {
-        self.seen.as_deref().filter(|_| matches!(self.exposure, ArrayExposure::Boxed))
     }
 
     /// Whether this array was taken out of an array's cell, or is a value box worked out over one
@@ -1105,6 +1092,14 @@ enum ValueMetadata {
     Whole(CalcValue),
 }
 
+/// The one mark shared by every written number and reference ([`CalcValue::written`],
+/// [`CalcValue::written_reference`]): a literal or a reference is pushed each time its formula runs.
+fn written_mark() -> Arc<ValueMetadata> {
+    static WRITTEN: std::sync::LazyLock<Arc<ValueMetadata>> =
+        std::sync::LazyLock::new(|| Arc::new(ValueMetadata::Written));
+    Arc::clone(&WRITTEN)
+}
+
 impl fmt::Debug for CalcValue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut out = f.debug_struct("CalcValue");
@@ -1256,26 +1251,42 @@ impl CalcValue {
     /// written as 1 make its answer a cell (Excel 16.0.20625, sweep280 lookup r14 G-one and H-one).
     /// Any other number is an ordinary one.
     pub fn written(value: f64) -> Self {
-        // One mark shared by every written number: a literal is pushed each time its formula runs.
-        static WRITTEN: std::sync::LazyLock<Arc<ValueMetadata>> =
-            std::sync::LazyLock::new(|| Arc::new(ValueMetadata::Written));
         if value.fract() == 0.0 && (0.0..=65535.0).contains(&value) {
             Self {
                 core: CoreValue::Number(value),
-                metadata: Some(Arc::clone(&WRITTEN)),
+                metadata: Some(written_mark()),
             }
         } else {
             Self::number(value)
         }
     }
 
-    /// Whether the value is a whole number written in the formula ([`Self::written`]).
+    /// A reference written in the formula (`B1:B6`, `(B1:B6)`, `$B$1:$B$6`, `A1`), held apart from
+    /// a reference a function, an operator or a LET name gave, which it is equal to everywhere.
+    /// XLOOKUP reads it: its match of one cell is a cell only when its lookup and return arrays
+    /// are both written (Excel 16.0.20625, sweep280 whole r16 rf2, rf3: `=OFFSET(XLOOKUP(1,B1:B6,
+    /// A1:A6),COUNT(U),0)` moves from a cell, `=OFFSET(XLOOKUP(1,{1;2;3;4;5;6},A1:A6),COUNT(U),0)`
+    /// from an area, and so `=XLOOKUP(COUNT(U),B1:B6,A1:A6)` shows what it gives over U's one
+    /// value, while over `(B1:B6)` and `$B$1:$B$6` too, but over `IF(TRUE,B1:B6)`,
+    /// `LET(r,B1:B6,r)`, `CHOOSE(1,B1:B6)`, `OFFSET(B1,0,0,6)`, `INDIRECT("B1:B6")`,
+    /// `INDEX(B1:B6,0,1)`, `TAKE(B1:B6,6)`, `B1:B6 B1:C6` or with the return array so given, what it
+    /// gives over the whole).
+    pub fn written_reference(reference: ReferenceLike) -> Self {
+        Self {
+            core: CoreValue::Reference(reference),
+            metadata: Some(written_mark()),
+        }
+    }
+
+    /// Whether the value is a whole number or a reference written in the formula
+    /// ([`Self::written`], [`Self::written_reference`]).
     pub fn is_written(&self) -> bool {
         matches!(self.metadata.as_deref(), Some(ValueMetadata::Written))
     }
 
     /// This value as a function's answer gives it: a written whole number ([`Self::written`])
-    /// becomes an ordinary number; any other value is left as it is.
+    /// becomes an ordinary number, a written reference ([`Self::written_reference`]) an ordinary
+    /// reference; any other value is left as it is.
     pub fn worked_out(self) -> Self {
         if self.is_written() {
             Self { core: self.core, metadata: None }

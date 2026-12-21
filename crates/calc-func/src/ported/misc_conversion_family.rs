@@ -1064,4 +1064,14 @@ mod tests {
         assert_eq!(t(1000001.0), "หนึ่งล้านเอ็ดบาทถ้วน");
         assert_eq!(t(21.0), "ยี่สิบเอ็ดบาทถ้วน");
     }
+
+    /// Half a surrogate pair, read as U+FFFD, is a character no unit name holds (Excel 16.0.20625,
+    /// sweep280 B04: CONVERT(1,MIDB(UNICHAR(128512),1,1),"m") is #N/A).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn convert_half_surrogate_unit_is_no_unit() {
+        assert_eq!(convert_kernel(1.0, "\u{FFFD}", "m"), Err(WorksheetErrorCode::NA));
+        assert_eq!(convert_kernel(1.0, "m", "\u{FFFD}"), Err(WorksheetErrorCode::NA));
+        assert_eq!(convert_kernel(1.0, "k\u{FFFD}", "m"), Err(WorksheetErrorCode::NA));
+    }
 }

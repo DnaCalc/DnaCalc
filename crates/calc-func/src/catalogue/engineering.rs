@@ -9,7 +9,7 @@
 //! the number. A complex-number argument is a number, or text in the complex form (any other text is
 //! #NUM!); a logical is #VALUE! and a blank is 0.
 
-use super::kit::{fail, given, num, num_as_stored, reject_logical, numeral_text, out, out_text, out_with_subnormal, text, text_value};
+use super::kit::{fail, given, num, num_as_stored, reject_logical, numeral_text, out, out_text, out_with_subnormal, text_value};
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::complex_family::{
     ParsedComplex, format_complex_text, normalize_zero, parse_complex_text_with, suffix_from_operands,
@@ -465,8 +465,11 @@ ported_shared_family! {
             }
             super::kit::reject_logical(value)?;
         }
-        let from = text(s, a, 1)?;
-        let to = text(s, a, 2)?;
+        // A unit is looked up by its characters: half a surrogate pair is a character (U+FFFD here)
+        // that no unit name holds, so that unit is #N/A (Excel 16.0.20625, sweep280 B04, K13 =
+        // MIDB(UNICHAR(128512),1,1): CONVERT(1,K13,"m") is #N/A).
+        let from = super::kit::text_arg(s, a, 1)?.to_string_lossy();
+        let to = super::kit::text_arg(s, a, 2)?.to_string_lossy();
         match k::misc_conversion_family::convert_kernel(x, &from, &to) {
             Ok(n) if overflow => Ok(CalcValue::excel_overflow_number(n).expect("the overflow number unchanged")),
             result => out(s, result),

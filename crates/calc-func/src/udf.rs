@@ -74,10 +74,10 @@ pub(crate) enum RtdArguments {
 /// add-in's `xlfRtd`. Each argument is a value, a reference of one cell already read; an empty
 /// cell or an omitted argument is empty text. More than 253 topic strings are #VALUE!. Then the
 /// first error argument in argument order is the result, unless an array (or a reference of more
-/// than one cell) comes before it, which is not modelled. Every argument is then coerced to text
-/// as CONCAT coerces it, since a topic is strings (measured in Excel 16.0, dc-snz.23.4: the number
-/// 1 and the text "1", TRUE and "TRUE" are one topic): a LAMBDA has no text and is #VALUE!, as it
-/// is wherever a value is read.
+/// than one cell) comes before it, which is not modelled; a LAMBDA counts as the error #VALUE!
+/// there, as it is wherever a value is read, not as its #CALC! core. Every argument is then
+/// coerced to text as CONCAT coerces it, since a topic is strings (measured in Excel 16.0,
+/// dc-snz.23.4: the number 1 and the text "1", TRUE and "TRUE" are one topic).
 pub(crate) fn rtd_arguments(values: &[CalcValue]) -> RtdArguments {
     use crate::coerce::Stop;
     use crate::value::{CoreRef, WorksheetErrorCode};
@@ -86,9 +86,15 @@ pub(crate) fn rtd_arguments(values: &[CalcValue]) -> RtdArguments {
     }
     for (index, value) in values.iter().enumerate() {
         match value.core_ref() {
-            CoreRef::Error(code) => return RtdArguments::Shown(CalcValue::error(code)),
-            CoreRef::Array(_) | CoreRef::Reference(_) if value.callable_value().is_none() => {
+            CoreRef::Array(_) | CoreRef::Reference(_) => {
                 return RtdArguments::NotModelled(index, "RTD over an array argument");
+            }
+            // An error argument, or a LAMBDA (whose core is #CALC!), read as a value reads it:
+            // the error itself, and #VALUE! for the LAMBDA.
+            CoreRef::Error(_) => {
+                if let Err(Stop::Error(code)) = crate::coerce::text(value) {
+                    return RtdArguments::Shown(CalcValue::error(code));
+                }
             }
             _ => {}
         }
@@ -763,9 +769,34 @@ mod rtd_call_tests {
             RtdArguments::Shown(div0.clone())
         );
         assert!(matches!(
-            rtd_arguments(&[text("P"), array, div0]),
+            rtd_arguments(&[text("P"), array, div0.clone()]),
             RtdArguments::NotModelled(1, _)
         ));
+        // A LAMBDA, whose core is #CALC!, is read as #VALUE! at its place in argument order.
+        #[derive(Debug)]
+        struct Handle;
+        impl crate::value::OpaqueCallable for Handle {
+            fn as_any(&self) -> &dyn std::any::Any {
+                self
+            }
+        }
+        let lambda = CalcValue::callable(crate::value::CallableValue::new(
+            crate::value::CallableArityShape::exact(1),
+            "LAMBDA(x,x)",
+            std::sync::Arc::new(Handle),
+        ));
+        assert_eq!(
+            rtd_arguments(&[lambda.clone(), text(""), text("t")]),
+            RtdArguments::Shown(CalcValue::error(WorksheetErrorCode::Value))
+        );
+        assert_eq!(
+            rtd_arguments(&[text("P"), div0.clone(), lambda.clone()]),
+            RtdArguments::Shown(div0.clone())
+        );
+        assert_eq!(
+            rtd_arguments(&[text("P"), lambda, div0]),
+            RtdArguments::Shown(CalcValue::error(WorksheetErrorCode::Value))
+        );
         // The server is part of the topic; the connector route refuses a named one, the route
         // without a connector answers #N/A for any.
         assert_eq!(

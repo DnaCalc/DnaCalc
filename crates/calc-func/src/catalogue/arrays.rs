@@ -20,6 +20,7 @@
 
 use super::aggregate;
 use super::comparison::{self, Want};
+use super::information::error_type_number;
 use super::lookup;
 use super::kit::{self, fail, grid, opt_flag, scalar_error};
 use crate::call::{EvalServices, FunctionFault};
@@ -190,20 +191,8 @@ fn by_area(
         };
     }
     let count = cells.len();
-    let shape = if column {
-        ArrayShape {
-            rows: count,
-            cols: 1,
-        }
-    } else {
-        ArrayShape {
-            rows: 1,
-            cols: count,
-        }
-    };
-    Ok(Some(CalcValue::array(
-        CalcArray::new(shape, cells).expect("one cell per item of the shape"),
-    )))
+    let (rows, cols) = if column { (count, 1) } else { (1, count) };
+    result(site, k::made_array(rows, cols, cells)).map(Some)
 }
 
 /// A kernel's result: its array, or its failure as a worksheet error (a coercion calc-func does
@@ -301,7 +290,7 @@ fn filter(site: &Site<'_>, args: &[CalcValue], services: &mut EvalServices<'_>) 
                     .map(|(r, c)| held.get(r, c).expect("a kept cell").clone())
                     .collect()
             };
-            result(site, k::filtered_array(rows.len(), cols.len(), cells))
+            result(site, k::made_array(rows.len(), cols.len(), cells))
         }
         None if args.get(2).is_none_or(CalcValue::is_missing) => fail(WorksheetErrorCode::Calc),
         // The fallback is given back as it came, but an array taken out of a group's cell is given
@@ -588,33 +577,38 @@ fn kind(value: &CalcValue) -> u8 {
     }
 }
 
-/// The place of an error or a held reference among the errors' kind: an error by its code in the
-/// XLL SDK (xlcall.h: #NULL! 0, #DIV/0! 7, #VALUE! 15, #REF! 23, #NAME? 29, #NUM! 36, #N/A 42,
-/// #GETTING_DATA 43), a reference by its top row counted from 0, so that equal numbers tie and keep
-/// their places (Excel 16.0.20625, sweep280 whole r6 ref3 to ref5, 68 orders, and ref6, 32 orders
-/// predicted before they were asked, all as this key gives: references K1 and L1 tie with #NULL!
-/// and K2 sorts between #NULL! and #DIV/0!; `=INDEX(SORTBY({1;2},VSTACK({#DIV/0!},OFFSET(K8,{0},0))),1)`
-/// is 1, with K9 2; K16 ties #VALUE!, K43 #N/A, and K50, K1000 and K1048576 sort after #N/A). An
-/// error the XLL SDK has no code for comes before every reference (sweep280 lookup r12 B-sort:
-/// #CALC!, #SPILL! and #FIELD! sort before references to A1, A2, A8, A16, A43 to A45, A101 and
-/// A1048576, whichever comes first, in both orders). `None` for #BUSY!, #BLOCKED! and #CONNECT!,
-/// whose place is not known.
+/// The place of an error or a held reference where SORT and SORTBY compare the two: an error by its
+/// code in the XLL SDK (xlcall.h: #NULL! 0, #DIV/0! 7, #VALUE! 15, #REF! 23, #NAME? 29, #NUM! 36,
+/// #N/A 42, #GETTING_DATA 43), a reference by its top row counted from 0, so that equal numbers tie
+/// and keep their places (Excel 16.0.20625, sweep280 whole r6 ref3 to ref5, 68 orders, and ref6, 32
+/// orders predicted before they were asked, all as this key gives: references K1 and L1 tie with
+/// #NULL! and K2 sorts between #NULL! and #DIV/0!;
+/// `=INDEX(SORTBY({1;2},VSTACK({#DIV/0!},OFFSET(K8,{0},0))),1)` is 1, with K9 2; K16 ties
+/// #VALUE!, K43 #N/A, and K50, K1000 and K1048576 sort after #N/A). An error the XLL SDK has no
+/// code for (every error after #GETTING_DATA) comes before every reference (sweep280 lookup r12
+/// B-sort: #CALC!, #SPILL! and #FIELD! sort before references to A1, A2, A8, A16, A43 to A45,
+/// A101 and A1048576, whichever comes first, in both orders).
+///
+/// Two errors are ordered by their ERROR.TYPE numbers instead ([`order`]), so Excel's order is not
+/// transitive: #N/A comes before #CALC! (sorterr.txt), #CALC! before a reference to A1 and that
+/// before #N/A. The result then rests on the merge order of [`sorted_indices`], which is Excel's:
+/// `=SORT(VSTACK(A5,OFFSET(A1,{0},0),C5))` with #N/A in A5 and #CALC! in C5 gives #CALC!, the
+/// reference (#VALUE!), #N/A, and so does `VSTACK(C5,OFFSET(A1,{0},0),A5)` (cfr2 B07-aggregate).
 fn error_kind_key(value: &CalcValue) -> Option<i64> {
     use WorksheetErrorCode::*;
     match value.core_ref() {
         CoreRef::Reference(reference) => Some(i64::from(reference.areas()[0].first().row()) - 1),
-        CoreRef::Error(code) => match code {
-            Null => Some(0),
-            Div0 => Some(7),
-            Value => Some(15),
-            Ref => Some(23),
-            Name => Some(29),
-            Num => Some(36),
-            NA => Some(42),
-            GettingData => Some(43),
-            Spill | Field | Calc => Some(-1),
-            Busy | Blocked | Connect => None,
-        },
+        CoreRef::Error(code) => Some(match code {
+            Null => 0,
+            Div0 => 7,
+            Value => 15,
+            Ref => 23,
+            Name => 29,
+            Num => 36,
+            NA => 42,
+            GettingData => 43,
+            Spill | Connect | Blocked | Field | Calc | Busy => -1,
+        }),
         _ => None,
     }
 }
@@ -650,16 +644,11 @@ fn order(site: &Site<'_>, x: &CalcValue, y: &CalcValue) -> Step<Ordering> {
                 .map_err(|_| site.not_modelled(None))
         }
         (CoreRef::Logical(a), CoreRef::Logical(b)) => Ok(a.cmp(&b)),
-        (CoreRef::Error(a), CoreRef::Error(b)) if a == b => Ok(Ordering::Equal),
-        (CoreRef::Error(a), CoreRef::Error(b)) => match (lookup::error_rank(a), lookup::error_rank(b)) {
-            (Some(a), Some(b)) => Ok(a.cmp(&b)),
-            _ => Err(site.not_modelled(None)),
-        },
+        (CoreRef::Error(a), CoreRef::Error(b)) => {
+            Ok(error_type_number(a).cmp(&error_type_number(b)))
+        }
         (CoreRef::Error(_) | CoreRef::Reference(_), CoreRef::Error(_) | CoreRef::Reference(_)) => {
-            match (error_kind_key(x), error_kind_key(y)) {
-                (Some(a), Some(b)) => Ok(a.cmp(&b)),
-                _ => Err(site.not_modelled(None)),
-            }
+            Ok(error_kind_key(x).cmp(&error_kind_key(y)))
         }
         (CoreRef::Array(_), _) | (_, CoreRef::Array(_)) => Err(site.not_modelled(None)),
         _ => Ok(kind(x).cmp(&kind(y))),
@@ -684,12 +673,12 @@ fn sorted_indices(
             if let Some(cell) = first.unread_cell().or_else(|| second.unread_cell()) {
                 return Err(Exit::Fault(FunctionFault::UnreadElement { cell }));
             }
-            let ordering = order(site, left, right)?;
-            // Excel places blank keys last for either direction.
+            // Excel places blank keys last for either direction, before comparing values.
             let blank_order = left.is_empty().cmp(&right.is_empty());
             if blank_order != Ordering::Equal {
                 return Ok(blank_order);
             }
+            let ordering = order(site, left, right)?;
             if ordering != Ordering::Equal {
                 return Ok(if *descending { ordering.reverse() } else { ordering });
             }
