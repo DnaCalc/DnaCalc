@@ -2196,42 +2196,22 @@ fn position_of(
         let first = area.first();
         if of_row { first.row() } else { first.column() }
     };
-    let area = match argument.core_ref() {
-        CoreRef::Array(array) => {
-            // Lift over computed values, including OFFSET arrays of references (dc-9eucp). A
-            // LAMBDA held there is a value, #VALUE! (Excel 16.0.20625, 2026-12-16:
-            // `=ROW(CHOOSE({1,2},SUM,MAX))` and `=COLUMN(CHOOSE({1,2},5,LAMBDA(x,x)))` spill
-            // #VALUE! twice).
-            let cells = array
-                .iter_row_major()
-                .map(|value| match value.core_ref() {
-                    _ if value.callable_value().is_some() => {
-                        CalcValue::error(WorksheetErrorCode::Value)
-                    }
-                    CoreRef::Error(code) => CalcValue::error(code),
-                    CoreRef::Reference(reference) => match reference.areas() {
-                        [area] => CalcValue::number(f64::from(first_position(*area))),
-                        _ => CalcValue::error(WorksheetErrorCode::Ref),
-                    },
-                    _ => CalcValue::error(WorksheetErrorCode::Value),
-                })
-                .collect();
-            return CalcArray::new(array.shape(), cells)
-                .map(CalcValue::array)
-                .ok_or_else(|| site.not_modelled(Some(0)));
-        }
-        // A LAMBDA is a value, not a reference (Excel 16.0.20625, 2026-12-16:
-        // `=ROW(LAMBDA(x,x))` is #VALUE!).
-        _ if argument.callable_value().is_some() => {
-            return Err(Exit::Error(WorksheetErrorCode::Value));
-        }
-        CoreRef::Error(code) => return Err(Exit::Error(code)),
-        CoreRef::Reference(reference) => match reference.areas() {
-            [area] => *area,
-            _ => return Err(Exit::Error(WorksheetErrorCode::Ref)),
-        },
-        _ => return Err(Exit::Error(WorksheetErrorCode::Value)),
-    };
+    // A computed array keeps its shape, each element read by the same rule as the argument
+    // itself, and a reference element gives its first row or column (OFFSET's arrays of
+    // references, dc-9eucp).
+    if let CoreRef::Array(array) = argument.core_ref() {
+        let cells = array
+            .iter_row_major()
+            .map(|value| match one_area(value) {
+                Ok(area) => CalcValue::number(f64::from(first_position(area))),
+                Err(code) => CalcValue::error(code),
+            })
+            .collect();
+        return CalcArray::new(array.shape(), cells)
+            .map(CalcValue::array)
+            .ok_or_else(|| site.not_modelled(Some(0)));
+    }
+    let area = one_area(argument).map_err(Exit::Error)?;
     let first = first_position(area);
     let count = if of_row { area.row_count() } else { area.column_count() };
     if count == 1 {
@@ -2249,6 +2229,22 @@ fn position_of(
     CalcArray::new(shape, numbers)
         .map(CalcValue::array)
         .ok_or_else(|| site.not_modelled(Some(0)))
+}
+
+/// The one area ROW and COLUMN read: a reference of one area; a reference of several areas is
+/// #REF!, an error is itself, and any other value #VALUE!, a LAMBDA included (Excel 16.0.20625,
+/// 2026-12-16: `=ROW(LAMBDA(x,x))` is #VALUE!, `=ROW(CHOOSE({1,2},SUM,MAX))` and
+/// `=COLUMN(CHOOSE({1,2},5,LAMBDA(x,x)))` spill #VALUE! twice).
+fn one_area(value: &CalcValue) -> Result<GridArea, WorksheetErrorCode> {
+    match value.core_ref() {
+        _ if value.callable_value().is_some() => Err(WorksheetErrorCode::Value),
+        CoreRef::Error(code) => Err(code),
+        CoreRef::Reference(reference) => match reference.areas() {
+            [area] => Ok(*area),
+            _ => Err(WorksheetErrorCode::Ref),
+        },
+        _ => Err(WorksheetErrorCode::Value),
+    }
 }
 
 /// ROWS(array): the rows of a reference's single area or of an array; a single value has one; an
