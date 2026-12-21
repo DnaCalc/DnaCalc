@@ -303,19 +303,28 @@ fn f_tails(x: f64, d1: f64, d2: f64) -> Result<(f64, f64), WorksheetErrorCode> {
     }
 }
 
+/// The F distribution's admission, shared by F.DIST, F.DIST.RT and FDIST: a negative x is #NUM!,
+/// and each degree of freedom is truncated to a whole number from 1 to 1E+10. Excel's number past
+/// the double range is a NaN ([`crate::value::CalcValue::is_excel_overflow`]), which the comparison
+/// with zero does not hold for and the degrees of freedom do not admit: in x, of either sign, it
+/// reaches `d1 x`, whose overflow the tails give as #DIV/0! and the density as #NUM! (Excel
+/// 16.0.20625, cfr2 flag-284, A1 = ROUND(8E+307*2,-308), A2 = ROUND(-8E+307*2,-308):
+/// `=F.DIST(A2,2,4,TRUE)` and `=F.DIST.RT(A2,2,4)` are #DIV/0!, `=F.DIST(A2,2,4,FALSE)` #NUM!,
+/// `=F.DIST.RT(A1,1E+11,4)` and `=F.DIST.RT(1,2,A1)` #NUM!).
+fn f_arguments(x: f64, deg1: f64, deg2: f64) -> Result<(f64, f64), WorksheetErrorCode> {
+    if x < 0.0 {
+        return Err(WorksheetErrorCode::Num);
+    }
+    Ok((truncate_positive_integer(deg1)?, truncate_positive_integer(deg2)?))
+}
+
 pub fn f_dist_kernel(
     x: f64,
     deg1: f64,
     deg2: f64,
     cumulative: bool,
 ) -> Result<f64, WorksheetErrorCode> {
-    // Only a negative x is out of the domain: x past every finite number (Excel's overflow number,
-    // handed on as infinity) reaches `d1 x`, whose overflow each arm judges.
-    if x.is_nan() || x < 0.0 {
-        return Err(WorksheetErrorCode::Num);
-    }
-    let d1 = truncate_positive_integer(deg1)?;
-    let d2 = truncate_positive_integer(deg2)?;
+    let (d1, d2) = f_arguments(x, deg1, deg2)?;
     if cumulative {
         let left = f_tails(x, d1, d2)?.1;
         // Excel stores the left tail's subnormal results as zero, except the unit-shape arm's
@@ -329,9 +338,7 @@ pub fn f_dist_kernel(
 }
 
 pub fn f_dist_rt_kernel(x: f64, deg1: f64, deg2: f64) -> Result<f64, WorksheetErrorCode> {
-    let x = validate_nonnegative_x(x)?;
-    let d1 = truncate_positive_integer(deg1)?;
-    let d2 = truncate_positive_integer(deg2)?;
+    let (d1, d2) = f_arguments(x, deg1, deg2)?;
     let tail = f_tails(x, d1, d2)?.0;
     // The general right-tail arm flushes positive subnormals; the d1=2
     // unit-shape arm can publish them and is handled separately by its caller.
@@ -1151,6 +1158,15 @@ mod tests {
         // Excel 16.0.20625, cfr2 S21-FDIST: F.DIST(ROUND(8E+307*2,-308),2,4,TRUE) is #DIV/0!,
         // the overflow of `d1 x` that F.DIST(1E+305,10000,10,TRUE) gives too; the density #NUM!.
         assert_eq!(f_dist_kernel(f64::INFINITY, 2.0, 4.0, true), Err(WorksheetErrorCode::Div0));
+        // Excel's overflow number is a NaN, of either sign (cfr2 flag-284, A2 =
+        // ROUND(-8E+307*2,-308)): `=F.DIST(A2,2,4,TRUE)` and `=F.DIST.RT(A2,2,4)` are #DIV/0!,
+        // `=F.DIST(A2,2,4,FALSE)` #NUM!, `=F.DIST.RT(1,2,A1)` #NUM!.
+        let overflow = -f64::NAN;
+        assert_eq!(f_dist_kernel(overflow, 2.0, 4.0, true), Err(WorksheetErrorCode::Div0));
+        assert_eq!(f_dist_rt_kernel(overflow, 2.0, 4.0), Err(WorksheetErrorCode::Div0));
+        assert_eq!(f_dist_kernel(overflow, 2.0, 4.0, false), Err(WorksheetErrorCode::Num));
+        assert_eq!(f_dist_rt_kernel(1.0, 2.0, overflow), Err(WorksheetErrorCode::Num));
+        assert_eq!(f_dist_rt_kernel(overflow, 1e11, 4.0), Err(WorksheetErrorCode::Num));
         assert_eq!(f_dist_kernel(1e305, 10000.0, 10.0, true), Err(WorksheetErrorCode::Div0));
         assert_eq!(f_dist_kernel(1e305, 10000.0, 10.0, false), Err(WorksheetErrorCode::Num));
         assert_eq!(t_dist_2t_kernel(-1.0, 10.0), Err(WorksheetErrorCode::Num));

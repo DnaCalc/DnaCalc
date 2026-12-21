@@ -495,9 +495,9 @@ const CRITERION_CHECKS: &[&str] = &[
 // BETA.DIST is not checked: `=IF(C1,1,2)*0+BETA.DIST(0.5,2,3,TRUE)` is 0.6875 (cfr2 rel-B06-10);
 // that answer cannot tell passing over from clearing, and BETA.DIST and BETADIST stand with the
 // distributions below that pass it over.
-// F.DIST, F.DIST.RT and FDIST are not measured here yet: they stand with the other distributions
-// measured here (EXPON.DIST, LOGNORM.DIST, NORM.DIST, T.DIST and its tails, WEIBULL.DIST), which
-// all pass it over (asked in fn-5uo-2).
+// F.DIST, F.DIST.RT and FDIST pass it over: with I4 = ROUND(8E+307*2,-308),
+// `=IF(I4,1,2)*0+IFERROR((F.DIST(2,3,4,TRUE)="")*0,10)+IFERROR(ROUND(5,0)*0,1)` is 1, alike for
+// F.DIST(2,3,4,FALSE), F.DIST.RT(2,3,4) and FDIST(2,3,4) (cfr2 flag-8).
 // MUNIT clears it: with f `MUNIT(1)` the formula is 0, with `MUNIT(0)`, #VALUE!, 10, and
 // `=IF(N1,1,2)*0+IFERROR(SUM(MUNIT(2))*0,10)+IFERROR(ROUND(5,0)*0,1)` is 0 (cfr2 fx-fn-i71-2).
 // EXPAND, WRAPROWS and WRAPCOLS are not checked (`=IF(C1,1,2)*0+ROWS(EXPAND({1},2,2,0))` is 2,

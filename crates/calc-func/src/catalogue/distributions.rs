@@ -168,25 +168,24 @@ ported_shared_family! {
         out(s, cft::chisq_inv_rt_kernel(p, df))
     }
     // F.
-    // x is handed on as the error function's is ([`handed_on`]): Excel's number past the largest
-    // double is past every finite one, so `d1 x` passes the range, which the tails give as #DIV/0!
-    // and the density as #NUM!, as at a finite x (Excel 16.0.20625, cfr2 S21-FDIST, D8 =
-    // ROUND(8E+307*2,-308): `=F.DIST(D8,2,4,TRUE)` is #DIV/0!, `=F.DIST(1E+305,10000,10,TRUE)`
-    // #DIV/0! and `..,FALSE)` #NUM!). The kernel decides which subnormal results it publishes
-    // (the left tail's unit-shape power at d2 = 2, dc-7me49) and flushes the rest.
+    // F.DIST, F.DIST.RT and FDIST read every argument before the kernel judges a number past the
+    // double range, which it reads as the NaN it is ([`cft::f_dist_kernel`]): an error or text in a
+    // later argument decides first (Excel 16.0.20625, cfr2 flag-284, A1 = ROUND(8E+307*2,-308),
+    // B1 = 1/0: `=F.DIST(1,A1,4,"bad")` #VALUE!, `=F.DIST(1,2,A1,B1)` and `=F.DIST.RT(A1,B1,4)`
+    // #DIV/0!, `=FDIST(1,A1,"bad")` #VALUE!). The kernel decides which subnormal results it
+    // publishes (the left tail's unit-shape power at d2 = 2, dc-7me49) and flushes the rest.
     30 f_dist |s, a, sv| {
-        let x = handed_on(s, a, 0)?;
-        let (d1, d2) = (num(s, a, 1)?, num(s, a, 2)?);
+        let [x, d1, d2] = nums_as_stored::<3>(s, a)?;
         let cumulative = flag(s, a, 3)?;
         out_with_subnormal(s, cft::f_dist_kernel(x, d1, d2, cumulative))
     }
     31 f_dist_rt |s, a, sv| {
-        let [x, d1, d2] = nums::<3>(s, a)?;
+        let [x, d1, d2] = nums_as_stored::<3>(s, a)?;
         let result = cft::f_dist_rt_kernel(x, d1, d2);
         if d1.trunc() == 2.0 { out_with_subnormal(s, result) } else { out(s, result) }
     }
     32 fdist |s, a, sv| {
-        let [x, d1, d2] = nums::<3>(s, a)?;
+        let [x, d1, d2] = nums_as_stored::<3>(s, a)?;
         let result = cft::f_dist_rt_kernel(x, d1, d2);
         if d1.trunc() == 2.0 { out_with_subnormal(s, result) } else { out(s, result) }
     }
