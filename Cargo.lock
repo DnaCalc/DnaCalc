@@ -1859,18 +1859,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dna-calc-model"
-version = "0.1.0"
-dependencies = [
- "calc-macro-security",
- "calc-skin",
- "calc-value",
- "serde",
- "wasm-bindgen",
- "wasm-bindgen-test",
-]
-
-[[package]]
 name = "dna-calc-preview"
 version = "0.1.0"
 dependencies = [
@@ -1903,45 +1891,6 @@ dependencies = [
  "js-sys",
  "serde_json",
  "wasm-bindgen",
- "wasm-bindgen-test",
- "web-sys",
-]
-
-[[package]]
-name = "dna-calc-protocol"
-version = "0.1.0"
-dependencies = [
- "calc-skin",
- "dna-calc-model",
- "js-sys",
- "serde",
- "serde_json",
- "wasm-bindgen",
- "wasm-bindgen-test",
-]
-
-[[package]]
-name = "dna-calc-worker"
-version = "0.1.0"
-dependencies = [
- "calc-addin-host",
- "calc-chart-render",
- "calc-doc",
- "calc-fml",
- "calc-func",
- "calc-host",
- "calc-host-vba",
- "calc-value",
- "calc-vba",
- "cfb",
- "dna-calc-model",
- "dna-calc-protocol",
- "dna-formula-ui",
- "js-sys",
- "miniz_oxide 0.8.9",
- "serde_json",
- "wasm-bindgen",
- "wasm-bindgen-futures",
  "wasm-bindgen-test",
  "web-sys",
 ]

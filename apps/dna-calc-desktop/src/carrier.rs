@@ -186,7 +186,7 @@ impl SkinCarrier {
     /// Routes one decoded `(control, bytes)` message if `channel` is a level-1 channel or if
     /// `control` carries a level-1 `calc_skin` envelope header (`"schema": <u32>`).
     ///
-    /// Returns `None` when the message belongs to the legacy `dna-calc-protocol` worker.
+    /// Returns `None` when the channel has no skin workbook and `control` is not a skin envelope.
     pub fn handle_message(
         &mut self,
         channel: u32,
