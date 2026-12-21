@@ -84,10 +84,22 @@ Each milestone is done when its exit test passes on the desktop installer and in
 
 ### U2: Excel's ribbon and File backstage
 - **Ribbon:** File, Home, Insert, Page Layout, Formulas, Data, Review, View and Developer, with Excel's groups and controls from the one table. Commands we have are live; the others are disabled and say so (dc-xsjc1).
+- **Excel's names and customization format:**
+  - Every tab, group and control in the table carries Excel's own `idMso`: `TabHome`, `GroupClipboard`, `Bold`, and so on. Microsoft publishes the full list as the Office control identifier tables.
+  - With one set of names, three things resolve against the same table: add-in RibbonX (`idMso`, `insertBeforeMso`, `insertAfterMso`, `startFromScratch`), Excel's user customizations, and our skins.
+  - We read and write Excel's own customization format:
+    - the live per-user file `%LOCALAPPDATA%\Microsoft\Office\Excel.officeUI`;
+    - the `.exportedUI` file from Excel's Options > Customize Ribbon > Import/Export.
+  - Both files are `customUI` XML in the `http://schemas.microsoft.com/office/2009/07/customui` namespace. Tabs and groups are addressed by `idQ="mso:…"`, and the Quick Access Toolbar sits in `<mso:qat>`. For example, this PC's file hides the Draw tab with `<mso:tab idQ="mso:TabDrawInk" visible="false"/>`.
+  - On Windows, DNA Calc applies the user's existing Excel customizations at start. A user can import and export `.exportedUI` files on every platform.
+  - Customize Ribbon and Customize Quick Access Toolbar are Excel's own dialogs, writing the same format.
 - **File backstage:** New, Open, Save, Save As, Print, Close. It replaces the raw file input.
 - **Quick Access Toolbar:** Save, Undo, Redo. `Alt+1…9` work.
 - **Look:** a DNA tab holds the views, Inspector panels and Explore formula. Strand tokens style the chrome at Excel's density, light and dark.
-- **Exit:** a screenshot of Classic beside Excel at the same window size shows the same tabs and groups. Every live button runs its command in a smoke case.
+- **Exit:**
+  - A screenshot of Classic beside Excel at the same window size shows the same tabs and groups.
+  - Every live button runs its command in a smoke case.
+  - An `.exportedUI` exported from Excel, with a hidden tab, a custom group of built-in commands and a QAT change, imports and shows the same. Exporting it back gives a file Excel imports.
 
 ### U3: Host UI through the contract
 - **The contract:** `calc-skin` gains the host-originated surfaces of rule 1, as typed requests with answers. The shell draws them, and one implementation serves every carrier.
