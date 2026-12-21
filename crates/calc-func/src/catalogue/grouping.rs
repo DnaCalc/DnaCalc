@@ -20,7 +20,7 @@
 //!   hierarchy each row field keeps its place and takes its direction from the entries (`{2,-1}`
 //!   gives the first field descending, the second ascending); an entry past the row fields sorts
 //!   the groups by that aggregate. 0, or a column past the result, is #VALUE!.
-//! - `filter_array`: a column of the rows' flags; none true is #VALUE!. Each flag is read as IF
+//! - `filter_array`: a column of the rows' flags; a row of them, or none true, is #VALUE!. Each flag is read as IF
 //!   reads its condition (`coerce::logical`): a positive subnormal below 2^-1026 is FALSE, the
 //!   text TRUE or FALSE in any case is that logical, other text (`"1"` too) is #VALUE!, and an
 //!   error is itself (Excel 16.0.20625, sweep280 B12: `=GROUPBY({"a";"b"},{1;2},SUM,0,0,,
@@ -91,6 +91,8 @@ fn table(site: &Site<'_>, a: &[CalcValue], index: usize, sv: &mut EvalServices<'
             )
         }
         CoreRef::Error(code) => return fail(code),
+        // A table left out is no table (sweep280 B16: `=GROUPBY(,5,SUM,0,0)` is #VALUE!).
+        _ if a[index].is_missing() => return fail(W::Value),
         _ => (1, 1, vec![a[index].clone()]),
     };
     if rows == 0 || cols == 0 {
@@ -281,14 +283,13 @@ fn filter(
     if value.is_missing() {
         return Ok(vec![true; count]);
     }
+    // The flags are a column beside the rows; a row of flags is #VALUE! (sweep280 B16:
+    // `=GROUPBY(D2:D4,E2:E4,SUM,0,0,,{TRUE,FALSE,TRUE})` is #VALUE!).
     let t = table(site, a, index, sv)?;
-    let cells: Vec<CalcValue> = if t.cols == 1 {
-        t.rows.into_iter().map(|mut row| row.remove(0)).collect()
-    } else if t.height() == 1 {
-        t.rows.into_iter().next().unwrap_or_default()
-    } else {
+    if t.cols != 1 {
         return fail(W::Value);
-    };
+    }
+    let cells: Vec<CalcValue> = t.rows.into_iter().map(|mut row| row.remove(0)).collect();
     let skip = if cells.len() == count {
         0
     } else if cells.len() == all {
