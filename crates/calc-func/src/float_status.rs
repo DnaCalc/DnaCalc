@@ -477,23 +477,31 @@ const CRITERION_CHECKS: &[&str] = &[
 // with a total row, or the PIVOTBY alike, the formula is 0, and with a GROUPBY or PIVOTBY whose
 // values are a row short, #VALUE!, 10 (cfr2 fx-fn-d2z-8 P1-P6); they clear it before each LAMBDA
 // they call, not as they start ([`CLEARED_PER_LAMBDA`]).
+// The coupon and bond functions pass it over: with f `COUPDAYS(45000,45365,2,1)`,
+// `COUPDAYS(45000,46000,2,0)` or `(45000,46000,2,1)`, and alike COUPDAYBS, COUPDAYSNC, COUPNCD,
+// COUPPCD, DURATION(45000,46000,0.05,0.06,2,1), MDURATION and PRICE(45000,46000,0.05,0.06,100,2,1),
+// the formula is 1, and with a settlement after maturity, #NUM!, 11; and
+// `=IF(C1,1,2)*0+COUPDAYS(45000,46000,2,1)` is 182 (cfr2 flag-122, flag-143). COUPNUM after
+// maturity gives 10 (flag-143), an error that cannot tell clearing from being checked, and stays
+// unmeasured, as ACCRINT does.
 const FORMULA_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "ADDRESS", "ASC", "AVEDEV", "BESSELI",
     "BESSELJ", "BESSELK", "BESSELY", "BETA.DIST", "BETADIST", "BINOM.DIST.RANGE", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "CELL",
     "CHAR", "CHOOSE", "CHOOSECOLS", "CHOOSEROWS", "CLEAN", "CODE", "CONFIDENCE", "CONFIDENCE.NORM",
-    "CONFIDENCE.T", "DATEDIF", "DAVERAGE", "DAYS", "DB", "DBCS", "DCOUNT", "DCOUNTA", "DDB", "DEGREES",
+    "CONFIDENCE.T", "COUPDAYBS", "COUPDAYS", "COUPDAYSNC", "COUPNCD", "COUPPCD", "DATEDIF",
+    "DAVERAGE", "DAYS", "DB", "DBCS", "DCOUNT", "DCOUNTA", "DDB", "DEGREES",
     "DELTA", "DEVSQ", "DGET", "DISC", "DMAX", "DMIN", "DOLLAR", "DOLLARDE", "DOLLARFR", "DPRODUCT",
-    "DSTDEV", "DSTDEVP", "DVAR", "DVARP", "EDATE", "EFFECT", "ENCODEURL", "EOMONTH", "ERF.PRECISE",
+    "DSTDEV", "DSTDEVP", "DURATION", "DVAR", "DVARP", "EDATE", "EFFECT", "ENCODEURL", "EOMONTH", "ERF.PRECISE",
     "ERFC", "ERFC.PRECISE", "ERROR.TYPE", "EXPON.DIST", "EXPONDIST", "F.DIST", "F.DIST.RT",
     "F.TEST", "FDIST", "FILTER", "FILTERXML", "FIND", "FINDB", "FISHER", "FISHERINV", "FIXED", "FORMULATEXT", "FREQUENCY",
     "FTEST", "FV", "GAUSS", "GEOMEAN", "GESTEP", "GETPIVOTDATA", "GROWTH", "HARMEAN", "HLOOKUP", "HSTACK",
     "HYPERLINK", "IF", "IFERROR", "IFNA", "IFS", "IMPRODUCT", "IMSUM", "INDEX", "INDIRECT", "INFO",
     "INTRATE", "IPMT", "ISEVEN", "ISFORMULA", "ISODD", "ISOWEEKNUM", "ISPMT", "KURT", "LENB",
     "LINEST", "LOGEST", "LOGINV", "LOGNORM.DIST", "LOGNORM.INV", "LOGNORMDIST", "LOOKUP", "LOWER",
-    "MATCH", "MIDB", "MIRR", "MOD", "N", "NOMINAL", "NORM.DIST", "NORM.INV", "NORM.S.DIST",
+    "MATCH", "MDURATION", "MIDB", "MIRR", "MOD", "N", "NOMINAL", "NORM.DIST", "NORM.INV", "NORM.S.DIST",
     "NORM.S.INV", "NORMDIST", "NORMINV", "NORMSDIST", "NORMSINV", "NPV", "NUMBERVALUE", "OFFSET",
     "PDURATION", "PERCENTRANK", "PERCENTRANK.EXC", "PERCENTRANK.INC", "PHI", "PHONETIC", "PMT",
-    "POWER", "PPMT", "PRICEDISC", "PRICEMAT", "PROPER", "PV", "QUOTIENT", "RADIANS", "RANK",
+    "POWER", "PPMT", "PRICE", "PRICEDISC", "PRICEMAT", "PROPER", "PV", "QUOTIENT", "RADIANS", "RANK",
     "RANK.AVG", "RANK.EQ", "RECEIVED", "REPLACE", "REPLACEB", "RRI", "SEARCH", "SEARCHB", "SEQUENCE", "SIGN",
     "SKEW", "SKEW.P", "SLN", "SORT", "SORTBY", "SQRTPI", "STANDARDIZE", "SUBSTITUTE", "SUMSQ",
     "SWITCH", "SYD", "T", "T.DIST", "T.DIST.2T", "T.DIST.RT", "T.INV.2T", "T.TEST", "TDIST",
@@ -687,6 +695,45 @@ mod tests {
         }
         let [_, clears, _] = FloatStatus::criterion().table();
         assert!(clears.binary_search(&"DB").is_ok());
+    }
+
+    /// Excel (cfr2 flag-122, flag-143), a formula's status raised:
+    /// `=IF(C1,1,2)*0+IFERROR((COUPDAYS(45000,46000,2,1)="")*0,10)+IFERROR(ROUND(5,0)*0,1)` is 1,
+    /// with settlement and maturity swapped 11, and `=IF(C1,1,2)*0+COUPDAYS(45000,46000,2,1)` 182:
+    /// COUPDAYS passes the status over, alike COUPDAYBS, COUPDAYSNC, COUPNCD, COUPPCD, DURATION,
+    /// MDURATION and PRICE.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_coupon_functions_pass_a_formula_status_over() {
+        let entry = |name: &str| {
+            crate::catalogue::catalogue()
+                .entries()
+                .find(|target| target.entry.spelling == name)
+                .expect("declared")
+                .entry
+        };
+        let names = [
+            "COUPDAYBS",
+            "COUPDAYS",
+            "COUPDAYSNC",
+            "COUPNCD",
+            "COUPPCD",
+            "DURATION",
+            "MDURATION",
+            "PRICE",
+        ];
+        for name in names {
+            for answer in [CalcValue::number(182.0), CalcValue::error(WorksheetErrorCode::Num)] {
+                let status = FloatStatus::formula();
+                let numeric = crate::value::NumericMode::Fast;
+                let mut services = EvalServices::new(&numeric).with_float_status(&status);
+                status.raise();
+                let arguments = [CalcValue::number(45000.0), CalcValue::number(46000.0)];
+                let result = call(entry(name), &mut services, &arguments, |_| Ok(answer.clone()));
+                assert_eq!(result.ok(), Some(answer), "{name}");
+                assert!(status.is_raised(), "{name}");
+            }
+        }
     }
 
     /// Excel (cfr2 fx-fn-avt-5, a formula's status raised): MAX given #N/A in its list hands it on
