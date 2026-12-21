@@ -653,12 +653,9 @@ fn getpivotdata(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> 
     match lookup {
         crate::PivotLookup::Cell(at) => cell_value(site, at, Some(1), sv),
         crate::PivotLookup::Error(e) => Err(Exit::Error(e)),
-        crate::PivotLookup::NotModelled => {
-            Err(Exit::Fault(crate::FunctionFault::ReferenceUnreadable {
-                id: site.id(),
-                index: 1,
-            }))
-        }
+        // A lookup the host does not model (a calculated item, a filter it cannot match) is the
+        // typed not-modelled refusal, naming the pivot table argument; the pivot was read.
+        crate::PivotLookup::NotModelled => Err(site.not_modelled(Some(1))),
     }
 }
 
