@@ -20,9 +20,10 @@
 //!   places (not when the source is EUR). The target amount is the euro amount times the target's
 //!   rate. Full precision returns it; else it is rounded to the target's places.
 //!   Its decimal publication is direct, unlike worksheet ROUND's radix16 scaling.
-//! - **Overflow.** The add-in's rounding gives 0 for an amount beyond binary64, so a number / rate
-//!   beyond it gives 0, and a target amount beyond it gives 0 when rounded and #NUM! at full
-//!   precision, where it is returned unrounded.
+//! - **Overflow.** The add-in's rounding gives 0 for a rounded amount beyond binary64, so a
+//!   number / rate beyond it gives 0, and a target amount beyond it gives 0 when rounded and #NUM!
+//!   at full precision, where it is returned unrounded. A finite amount whose rounded decimal lies
+//!   past DBL_MAX (DBL_MAX itself, kept to 15 digits) is beyond binary64 by the same rule.
 //! - **The result.** Every result returns to Excel by one route ([`given_back`]): beyond binary64
 //!   it is #NUM!, and a subnormal is kept as the same unit's number is (not measured).
 //! - **Text.** Number text is read with the host's number settings (decimal and group
@@ -367,14 +368,17 @@ fn convert(
     given_back(site, rounded(site, converted, f64::from(target_places))?)
 }
 
-/// The add-in's rounding of an amount to `places`: an amount beyond binary64 rounds to 0
-/// (measured both for number / rate and for the target amount).
+/// The add-in's rounding of an amount to `places`: a rounded amount beyond binary64 is 0
+/// (measured both for number / rate and for the target amount). That holds for the decimal the
+/// rounding reaches as much as for an amount already beyond binary64: DBL_MAX keeps 15 digits as
+/// 1.79769313486232E+308, which lies past DBL_MAX, so it rounds to 0 as an overflowed amount does.
 fn rounded(site: &Site<'_>, amount: f64, places: f64) -> Step<f64> {
-    if amount.is_finite() {
-        nearest_digits(site, amount, places)
+    let rounded = if amount.is_finite() {
+        nearest_digits(site, amount, places)?
     } else {
-        Ok(0.0)
-    }
+        amount
+    };
+    Ok(if rounded.is_finite() { rounded } else { 0.0 })
 }
 
 /// The add-in's result as Excel takes it back: every result returns by the one route, the same
