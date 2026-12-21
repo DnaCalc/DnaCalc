@@ -210,6 +210,7 @@ fn cubemember(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> St
                     .member(&text.to_string_lossy())
                     .or_else(|failure| failed(site, failure))?,
             ],
+            (None, CoreRef::Error(code)) => return fail(code),
             _ => return fail(WorksheetErrorCode::NA),
         };
         for member in members {
@@ -236,7 +237,10 @@ fn cubemember(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> St
 
 /// One CUBEVALUE argument: `None` for what Excel passes over (a blank or a logical), else its
 /// alternative tuples. An error is the result, as it is in every other place of every CUBE
-/// function.
+/// function: a cell of a member or set expression read after the connection (CUBEMEMBER's,
+/// CUBESET's, a range or array of them) gives its error too, and only what is no member (a
+/// number, a blank) is #N/A. Before the connection an error held in a referenced cell waits, so
+/// over an unknown connection it is #N/A (`=CUBEMEMBER("bad",D4,"c")` with D4 #DIV/0!).
 fn value_argument(
     site: &Site<'_>,
     model: &CubeModel,
@@ -294,6 +298,7 @@ fn cubeset(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<
                     .set(&text.to_string_lossy())
                     .or_else(|failure| failed(site, failure))?,
             ),
+            (None, CoreRef::Error(code)) => return fail(code),
             _ => return fail(WorksheetErrorCode::NA),
         }
     }
