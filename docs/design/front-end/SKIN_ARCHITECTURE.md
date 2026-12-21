@@ -590,7 +590,7 @@ One shared chrome across web and desktop, in fixed regions:
 - **Stage + Companion:** one primary view and at most **one** companion pane (Classic grid by default), sharing the one selection (never free-tiling chaos or multi-view tabs that hide the shared workbook).
 - **Dockable Panels:** right or bottom slots hosting any Inspector instrument or skin-declared `dna.page/1` panel.
 - **Sheet Tabs:** sheet list with preferred-view badges (never auto-switching views on tab click).
-- **Strip:** **never hidden under any skin** — input mode (`Ready`/`Enter`/`Edit`/`Point` + flags), calculation state/progress, error count, external/RTD status, macro status, agent state and selection aggregates.
+- **Strip:** never hidden under profile `excel` (under profile `free` it is a default the skin may move or drop; see [UI_PLAN.md](UI_PLAN.md) "Two directions") — input mode (`Ready`/`Enter`/`Edit`/`Point` + flags), calculation state/progress, error count, external/RTD status, macro status, agent state and selection aggregates.
 - **Overlays & Dialogs:** the Seam, macro/extension Trust Cards, the Try-On banner, non-modal open Notices, Print Preview, and Classic's Excel dialogs (Format Cells, Paste Special, Name Manager, Conditional Formatting, Data Validation, Page Setup, Find & Replace) built cleanly over `WorkbookPort` instead of raw wire requests.
 - **At level 0 (`dna-onecalc`):** `dna-shell` mounts Mast, Stage and Strip from `skin-0` — zero duplicate shell code.
 
@@ -688,7 +688,7 @@ A skin is declarative JSON (`extends` chains to `dna:default` or `dna:explorer`)
 
 `dna-strand::resolve(base_theme, &overrides) -> Result<ResolvedTheme, Vec<ContrastViolation>>` evaluates all 61 `SANCTIONED_PAIRS` (`contrast.rs:77`) at runtime and emits `--dna-*` CSS custom properties applied via CSSOM (`apps/dna-calc/src/style.rs`, respecting the no-inline-style CSP).
 - **Open to skins:** neutral surfaces, chrome, borders, accent hue, type scale, density, view overlays.
-- **Closed to skins:** semantic signal roles (red = error, amber = focus/now, orange = external/volatile, green = fresh, teal = structure), focus-ring dual strokes, line-style epistemic channel (solid = authored, dashed = inferred, dotted = ghost/preview), Strip readouts, Trust Cards, and **explicit workbook cell formatting** (in dark themes only `Automatic` text/gridlines invert; authored fills, red negatives and conditional formats keep their exact colours, Pro 21 `U04`).
+- **Closed to skins under profile `excel`** (under `free` only Trust Cards and explicit workbook cell formatting stay closed; [UI_PLAN.md](UI_PLAN.md) "Two directions"): semantic signal roles (red = error, amber = focus/now, orange = external/volatile, green = fresh, teal = structure), focus-ring dual strokes, line-style epistemic channel (solid = authored, dashed = inferred, dotted = ghost/preview), Strip readouts, Trust Cards, and **explicit workbook cell formatting** (in dark themes only `Automatic` text/gridlines invert; authored fills, red negatives and conditional formats keep their exact colours, Pro 21 `U04`).
 
 ### 8.3 Keymaps, Excel key tips (D11) and view shortcuts (D12)
 

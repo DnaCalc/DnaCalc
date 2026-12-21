@@ -43,6 +43,41 @@ A Classic build of master at 2cf561047 ran in the browser. Each view was used fr
 - **Model map:** draws one box per sheet with a formula count and nothing inside.
 - **App and Forms maker:** both correctly say "No App is defined yet". "Create App page" is the only way in.
 
+## Two directions on one set of building blocks
+
+We want two things that pull against each other.
+
+1. **Excel, exactly.** Classic is Excel's interface, including how Excel lets a user customize it. That gives familiarity. It also gives a yardstick: we can judge compatibility and completeness by putting Classic beside Excel.
+2. **Anything at all.** The skin interface exists so that a user or an agent can build a completely different spreadsheet-backed app from our building blocks, without touching the internals.
+
+Both stay possible if the rules belong to a **profile**, not to the blocks.
+
+**The building blocks.** Every front end, Classic included, is assembled from the same public pieces:
+- **The contract (`calc-skin`):** what the workbook can do and tell you.
+- **The command table:** every command, as an id with its arguments, label, enabled and checked state, and its Excel `idMso` where Excel has one.
+- **The components (`dna-kit`, `dna-grid`, `dna-formula-ui`):** grid, formula field, ribbon, menus, status bar items, dialogs, panels, the page renderer.
+- **The document formats:** `dna.skin/1`, which says which components go where, the keymap and the theme, and `dna.page/1`, which lays out pages.
+
+**Classic uses no private path.** Anything Classic needs becomes a public block first, and a check enforces it. If Classic can be built from the blocks, so can anything else. That is what keeps direction 2 honest.
+
+**Profile `excel` (Classic):**
+- The composition is fixed to Excel's: the ribbon tree keyed by `idMso`, Excel's keymap and key tips, Excel's dialogs.
+- What is on the ribbon changes only the way Excel allows, through Excel's customization format (U2): Customize Ribbon, `Excel.officeUI`, `.exportedUI`.
+- A skin on this profile changes only the look.
+- Compatibility and completeness are measured against this profile only, so the yardstick stays meaningful.
+
+**Profile `free` (any other skin or app):**
+- The skin declares its own composition. It can use any components in any layout, a ribbon of its own or none, any keymap, any command subset and any theme, or replace the views entirely with `dna.page/1` pages and compiled views.
+- The Mast says the app is not Excel's interface, and no compatibility claim applies to it.
+
+**Fixed in both profiles:**
+- **Trust.** Macro and extension trust cards, and permission prompts, keep their fixed look and place.
+- **Honest data.** A workbook's own cell formatting shows as authored, and no component may show a value as calculated when it was not.
+
+Everything else that [SKIN_ARCHITECTURE.md](SKIN_ARCHITECTURE.md) closed to skins (the Strip always shown, signal colours, the line styles) becomes a default of the components under `free`, kept by `excel`.
+
+**Proof.** U0 builds a small `free` app from the public blocks alone: a loan calculator page with its own toolbar and no ribbon. U0 also has an agent build one from the written block catalogue, without reading the crates.
+
 ## The boundary we keep and tighten
 
 The skin boundary is right: views are compiled against `calc-skin`, `dna-skin-runtime` and `dna-kit`, and every host speaks one wire. Four rules make it stronger.
@@ -55,7 +90,8 @@ The skin boundary is right: views are compiled against `calc-skin`, `dna-skin-ru
    - The ribbon is Excel's tab, group and control tree, kept as a table in Classic's profile. That table grows out of `excel_key_tips.rs`, so key tips and buttons come from one source.
    - Context menus, the Quick Access Toolbar and `Alt+Q` search name command ids from the one command table.
    - A view adds contextual tabs through the `View` trait, which replaces the flat `deck_buttons` list.
-   - A skin may restyle or compact the ribbon. It cannot reorder Excel's structure under the Excel keymap.
+   - Under profile `excel`, a skin changes only how the ribbon looks. Changes to what is on it are Excel customizations in Excel's format (U2). A skin that travels in a workbook offers its changes under Try-On rather than applying them unasked. Key tips follow the customized ribbon as Excel's do, and an uncustomized ribbon keeps Excel's exact layout and key tips.
+   - Under profile `free`, a skin composes its own chrome from the same blocks (see "Two directions").
    - An Excel control we do not have yet is shown disabled and says so, and its key tip gives the honest notice it already gives.
 3. **One page on every carrier.**
    - A difference between desktop, browser and serve is a capability in the summary, such as how a file is saved or whether native add-ins exist. The UI reads the capability.
@@ -64,10 +100,36 @@ The skin boundary is right: views are compiled against `calc-skin`, `dna-skin-ru
    - `architecture.json` already keeps views off hosts and engines. Add two checks:
      - Views may not depend on `dna-shell`.
      - The desktop app may serve only the bridge script into the page.
+   - A third check keeps Classic on public blocks: `dna-view-classic` and the `excel` profile use only items exported in the block catalogue.
 
 ## Milestones
 
 Each milestone is done when its exit test passes on the desktop installer and in the browser.
+
+### U0: The contract and the blocks are complete and stable
+Everything else builds on this, so it runs first, alongside U1.
+- **Contract gaps** (`calc-skin`, served by `calc-skin-host`):
+  - **Host-originated surfaces** as typed requests with answers: VBA prompts and file dialogs, UserForms, `Application.StatusBar`, add-in ribbons and menus, task panes. U3 draws them; the contract part lands here.
+  - **Command state** for chrome: checked and current value for the selection (Bold on, font name, number format, alignment), next to `enabled`. Today `CommandSpec` has only `enabled`.
+  - **The full sheet and workbook vocabulary:** insert, delete, move or copy, hide and unhide, tab colour, protect, group sheets.
+  - **One route in:**
+    - Remove `SkinIntent` from `calc-host` (dc-jq042). Its hold, dc-k4jeh, closed on 2026-12-01. It still has callers in the desktop app, serve and the CLI.
+    - Finish HOST_LAYERS 8.2, so the page, VBA and COM share one selection and one active cell.
+- **Stable:**
+  - The contract carries a version in its hello.
+  - Changes within a major version only add.
+  - A reference is generated from the crate.
+- **Proven on every carrier:** one contract conformance suite runs against the browser worker, the desktop, serve and in-process.
+- **A catalogue of blocks:**
+  - The command table exported as data (id, arguments, label, state, `idMso`).
+  - The component catalogue for `dna.page/1`.
+  - JSON Schemas for `dna.skin/1` and `dna.page/1`, with a `profile: excel | free` field.
+  - Written so an agent can compose an app from the catalogue alone.
+- **Exit:**
+  - The conformance suite passes on all four carriers.
+  - The `free` loan-calculator app runs from public blocks only.
+  - An agent given only the catalogue builds a working `free` app.
+  - The Classic-uses-public-blocks check passes.
 
 ### U1: Classic editing and the grid work like Excel
 - **Typing**
@@ -126,8 +188,9 @@ Each view gets one task that a user can do from a sample workbook, written as a 
 
 ## Order
 
-- U1 comes first, because daily editing is broken.
-- U2 and U3 follow. They share the ribbon table, so U2's table lands before U3 adds add-in tabs to it. The U3 prompts (`MsgBox`, `InputBox`) do not depend on the ribbon and start alongside U1.
+- U0 and U1 come first and run together: U0 because everything builds on the contract, U1 because daily editing is broken.
+- U2 builds its ribbon on U0's command table and command state.
+- U3 draws the surfaces U0 adds to the contract. Its prompts (`MsgBox`, `InputBox`) can follow as soon as their contract part lands.
 - U4 runs alongside U2 and U3, one view at a time.
 
 The beads sit under epic dc-1vsn6.
