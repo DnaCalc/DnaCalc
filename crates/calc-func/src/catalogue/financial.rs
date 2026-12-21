@@ -645,7 +645,12 @@ ported_shared_family! {
         out(s, dep::sln_kernel(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?))
     }
     22 syd_fn |s, a, sv| {
-        out(s, dep::syd_kernel(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, num(s, a, 3)?))
+        // Each argument is read as a value, as DB reads them: one past the double range is handed
+        // on and the kernel's finiteness check makes it #NUM!, after every argument is read (Excel
+        // 16.0.20625, fx-fn-nu0-6, B3 = ROUND(8E+307*2,-308): =SYD(B3,100,5,"bad") is #VALUE!).
+        let (cost, salvage, life, per) =
+            (num_as_stored(s, a, 0)?, num_as_stored(s, a, 1)?, num_as_stored(s, a, 2)?, num_as_stored(s, a, 3)?);
+        out(s, dep::syd_kernel(cost, salvage, life, per))
     }
     23 db_fn |s, a, sv| {
         // W111 independent error-order controls: earlier required arguments precede month. Each

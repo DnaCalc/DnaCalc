@@ -7195,6 +7195,17 @@ fn accrint_calc_method_is_true_for_every_number_but_zero() {
     assert!(number(acc(n(0.0))) < from_issue);
 }
 
+/// Excel 16.0.20625 (fx-fn-nu0-6, B3 = ROUND(8E+307*2,-308)): SYD reads every argument before it
+/// judges one past the double range, so `=SYD(B3,100,5,"bad")` is #VALUE!; with the others valid it
+/// is #NUM!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn syd_reads_every_argument_before_judging_a_number_past_the_double_range() {
+    let past = || calc_func::value::CalcValue::excel_overflow_number(f64::from_bits(0x7ff1_ccf3_85eb_c8a0)).unwrap();
+    error(call("SYD", vec![past(), n(100.0), n(5.0), t("bad")]), Value);
+    error(call("SYD", vec![past(), n(100.0), n(5.0), n(1.0)]), Num);
+}
+
 /// Excel 16.0.20625 (dc-j9k.801, sweep seed 9936849851262403177, Touchstone re-read 2026-12-04):
 /// IPMT at rate -0.2958, nper "1000" as text, end of period, fv 0, per near 201 where the interest
 /// is about 1e-28 and the stored exponent amplifies its rounding. 21 of 21 rows, five of them
