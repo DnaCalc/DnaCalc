@@ -911,10 +911,15 @@ mod arrays {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
     fn a_formula_calling_cell_shows_its_answer_over_the_whole() {
         let mut book = data();
+        // A4 as in cfr2 fx-fn-ff0-2, where `=CELL("contents",OFFSET(A1,COUNT(U),0))` is A4's 40
+        // and (fx-fn-x02-1) `=CELL("address",OFFSET(A1,COUNT(U),0))` is $A$4.
+        book.number("A4", 40.0);
         let u = r#"TRANSPOSE(INDEX(GROUPBY({"p";"q"},{1;2},LAMBDA(x,{3,1,4}),0,0),1,2))"#;
         for (formula, expected) in [
             (format!(r#"=CELL("row",XLOOKUP(COUNT({u}),A1:A3,B1:B3))"#), n(3.0)),
             (format!(r#"=CELL("row",OFFSET(A1,COUNT({u}),0))"#), n(4.0)),
+            (format!(r#"=CELL("contents",OFFSET(A1,COUNT({u}),0))"#), n(40.0)),
+            (format!(r#"=CELL("address",OFFSET(A1,COUNT({u}),0))"#), t("$A$4")),
             (format!(r#"=CELL("contents",CHOOSE(COUNT({u}),A1,A2,A3))"#), n(3.0)),
             (format!(r#"=CELL("address",A1)&COUNT({u})"#), t("$A$13")),
             (format!(r#"=CELL(IF(COUNT({u})=3,"row","col"),C1)"#), n(1.0)),
