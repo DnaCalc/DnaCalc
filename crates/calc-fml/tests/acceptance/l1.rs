@@ -778,6 +778,18 @@ mod arrays {
             (format!("=SUM(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0)]),
             (format!("=OFFSET(A1,COUNT({u})-1,0,1,1)"), vec![n(1.0)]),
             (format!("=OFFSET(A1,COUNT({u}),0)"), vec![n(2.0)]),
+            // The whole's area shows also where the one value's answer is an error, which a
+            // function reading the call sees (Excel 16.0.20625, cfr2 fx-fn-3q9-2, A1:A5 holding
+            // 10..50: `=OFFSET(A1,COUNT(U)-2,0,2)`, `=OFFSET(A1:A2,COUNT(U)-2,0)` and
+            // `=INDIRECT("A"&(COUNT(U)-1)&":A"&COUNT(U))` spill 20;30, `=ROWS(OFFSET(A1,COUNT(U)-2,
+            // 0,2))` and `=SUM(..)` are #REF!, `=TYPE(..)` 64 and `=COUNT(OFFSET(A1:A2,..))` 0).
+            (format!("=OFFSET(A1,COUNT({u})-2,0,2)"), vec![n(2.0), n(3.0)]),
+            (format!("=OFFSET(A1:A2,COUNT({u})-2,0)"), vec![n(2.0), n(3.0)]),
+            (format!(r#"=INDIRECT("A"&(COUNT({u})-1)&":A"&COUNT({u}))"#), vec![n(2.0), n(3.0)]),
+            (format!("=ROWS(OFFSET(A1,COUNT({u})-2,0,2))"), vec![e(W::Ref)]),
+            (format!("=SUM(OFFSET(A1,COUNT({u})-2,0,2))"), vec![e(W::Ref)]),
+            (format!("=TYPE(OFFSET(A1,COUNT({u})-2,0,2))"), vec![n(64.0)]),
+            (format!("=COUNT(OFFSET(A1:A2,COUNT({u})-2,0))"), vec![n(0.0)]),
             // A place that takes one reference (ROW's, COLUMN's) reads where the whole's area is,
             // while from a cell it reads the one value's (Excel 16.0.20625, cfr2 fx-fn-178-1,
             // fx-fn-ff0-2, fx-fn-29j-1: `=ROW(INDIRECT("A"&COUNT(U)))` 3,

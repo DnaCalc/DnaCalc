@@ -2520,12 +2520,17 @@ impl Run<'_, '_> {
         // [`with_whole_face`]) and the area of one cell written as an area. The one value carries
         // the whole's reference ([`CalcValue::with_whole`]), which a place that takes one reference
         // reads ([`whole_read_where`]). The range operator gives such an area over a whole's cell
-        // ([`Run::reference_operator`]). Where the one value's answer is no reference (an error),
-        // it is shown carrying the whole's area, as with a cell ([`Run::over_whole_and_one_value`]).
+        // ([`Run::reference_operator`]). The whole's area shows wherever the one value's answer is
+        // not that same area, an error included: a function reading the call sees the error (Excel
+        // 16.0.20625, cfr2 fx-fn-3q9-2, A1:A5 holding 10..50: `=OFFSET(A1,COUNT(U)-2,0,2)`,
+        // OFFSET(A1,-1,0,2) over the one value, `=OFFSET(A1:A2,COUNT(U)-2,0)` and
+        // `=INDIRECT("A"&(COUNT(U)-1)&":A"&COUNT(U))`, INDIRECT("A0:A1"), spill 20;30, while
+        // `=ROWS(..)` and `=SUM(..)` of that OFFSET are #REF!, `=COUNT(..)` 0 and `=TYPE(..)` 64).
+        // A cell the whole gives shows the one value's error ([`Run::over_whole_and_one_value`]).
         let area = whole
             .as_reference()
             .filter(|reference| !reference.is_cell() && whole.callable_value().is_none())
-            .filter(|reference| seen.as_reference().is_some_and(|own| own != *reference));
+            .filter(|reference| seen.as_reference() != Some(*reference));
         if let Some(reference) = area {
             let shown = self.reader.values_of(reference)?;
             let shown = match shown.core_ref() {

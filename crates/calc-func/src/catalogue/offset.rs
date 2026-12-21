@@ -101,16 +101,13 @@ fn shifted(site: &Site<'_>, arguments: &[CalcValue], positions_known: bool, colu
     // #DIV/0!, `..,0,0,1,#N/A)` #N/A, `..,0,0,0)` and `..,-5,0)` #VALUE!).
     let rows = whole(site, 1, &arguments[1])?;
     let cols = whole(site, 2, &arguments[2])?;
-    for index in 3..arguments.len().min(5) {
-        if !arguments[index].is_missing() {
-            site.whole_number_argument(index, &arguments[index])?;
-        }
-    }
+    let height = given_extent(site, 3, arguments.get(3))?;
+    let width = given_extent(site, 4, arguments.get(4))?;
     let [base] = reference.areas() else {
         return Err(Exit::Error(WorksheetErrorCode::Value));
     };
-    let (height, height_negative) = extent(site, 3, arguments.get(3), base.row_count())?;
-    let (width, width_negative) = extent(site, 4, arguments.get(4), base.column_count())?;
+    let (height, height_negative) = extent(height, base.row_count());
+    let (width, width_negative) = extent(width, base.column_count());
     // Excel reads both dimensions before deciding whether a zero extent is valid. Only an
     // extent that is exactly zero is #REF!; a fraction truncates to 0 afterwards (below).
     let (Some(height), Some(width)) = (height, width) else {
@@ -203,23 +200,26 @@ fn whole(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<i64> {
     Ok(n.clamp(-4_000_000.0, 4_000_000.0) as i64)
 }
 
-/// The height or width argument `index`, truncated, with the sign of the value given: the
+/// The height or width argument `index` read as a whole number ([`Site::whole_number_argument`]),
+/// or `None` when it is not given.
+fn given_extent(site: &Site<'_>, index: usize, value: Option<&CalcValue>) -> Step<Option<f64>> {
+    match value {
+        Some(value) if !value.is_missing() => site.whole_number_argument(index, value).map(Some),
+        _ => Ok(None),
+    }
+}
+
+/// An extent `given` ([`given_extent`]), truncated, with the sign of the value given: the
 /// reference's own `own` when it is not given, and `None` for an extent that is zero as Excel
 /// tests a number for zero, its top 16 bits clear ([`excel_hi16_zero`]): 0 and a positive
 /// subnormal below 2^-1026, where 1E-300 is a fraction (Excel 16.0.20625, cfr2 B06-aggregate,
 /// C4 = 2^-1022*(1+2^-52)-2^-1022, the least subnormal: `=ROWS(OFFSET(A2,0,0,C4,1))` is #REF!).
 /// Zero is checked after both dimensions have been read.
-fn extent(site: &Site<'_>, index: usize, value: Option<&CalcValue>, own: u32) -> Step<(Option<i64>, bool)> {
-    match value {
-        None => Ok((Some(i64::from(own)), false)),
-        Some(value) if value.is_missing() => Ok((Some(i64::from(own)), false)),
-        Some(value) => {
-            let n = site.whole_number_argument(index, value)?;
-            if n == 0.0 || excel_hi16_zero(n) {
-                return Ok((None, false));
-            }
-            Ok((Some(n.trunc().clamp(-4_000_000.0, 4_000_000.0) as i64), n < 0.0))
-        }
+fn extent(given: Option<f64>, own: u32) -> (Option<i64>, bool) {
+    match given {
+        None => (Some(i64::from(own)), false),
+        Some(n) if n == 0.0 || excel_hi16_zero(n) => (None, false),
+        Some(n) => (Some(n.trunc().clamp(-4_000_000.0, 4_000_000.0) as i64), n < 0.0),
     }
 }
 
