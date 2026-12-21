@@ -1812,6 +1812,20 @@ impl Run<'_, '_> {
         {
             return Ok(one_value(array));
         }
+        // A reference carrying the whole's reference ([`CalcValue::with_whole`]) is read as
+        // both: its cells carrying the whole's cells, as any value worked out over one value
+        // standing for a whole array carries its whole, so that a function that returns an
+        // array shows what the call worked out over the whole's (Excel 16.0.20625, cfr2
+        // fx-fn-82e-3, U standing for 3;1;4, F1:F5 holding 10..50:
+        // `=VSTACK(N(OFFSET(F1,COUNT(U),0)),0)` and `=VSTACK(OFFSET(F1,COUNT(U),0)+0,0)` spill
+        // 40;0, as `=VSTACK(OFFSET(F1,COUNT(U),0),0)` does, while `=SUM(VSTACK(..))` is 20).
+        if value.as_reference().is_some()
+            && let Some(whole) = value.whole_face().filter(|whole| whole.as_reference().is_some())
+        {
+            let whole = self.admit_value(whole.clone(), admission)?;
+            let seen = self.admit_value(value.without_whole(), admission)?;
+            return Ok(seen.with_whole(whole));
+        }
         match value.core_ref() {
             CoreRef::Reference(reference) => {
                 if let [area] = reference.areas()

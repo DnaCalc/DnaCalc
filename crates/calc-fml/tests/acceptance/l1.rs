@@ -790,6 +790,25 @@ mod arrays {
             // `=ISBLANK(OFFSET(A1,SUM(U)-1,0))` FALSE, `=ISBLANK(TAKE(OFFSET(A1,SUM(U)-1,0),1))` TRUE).
             (format!("=ISBLANK(OFFSET(A1,SUM({u})-1,0))"), vec![b(false)]),
             (format!("=ISBLANK(TAKE(OFFSET(A1,SUM({u})-1,0),1))"), vec![b(true)]),
+            // A function that returns an array shows its answer over the whole's cell, A4, also
+            // where a value parameter or an operator read OFFSET's cell first, and a function
+            // reading it sees the one value's, A2 (Excel 16.0.20625, cfr2 fx-fn-82e-3, F1:F5
+            // holding 10..50: `=VSTACK(OFFSET(F1,COUNT(U),0),0)`, `=HSTACK(..)`, `..+0` and
+            // `N(..)` in VSTACK spill 40 and 0, `=TAKE(OFFSET(F1,COUNT(U),0),1)` and
+            // `=TRIMRANGE(OFFSET(F1,COUNT(U),0))` are 40, `=VSTACK(OFFSET(F1,COUNT(U),0,2,1),0)`
+            // spills 40;50;0, while `=SUM(VSTACK(OFFSET(F1,COUNT(U),0),0))` is 20; fx-fn-178-1
+            // and fx-fn-u6l-6, A1:A6 holding 10..60: `=VSTACK(INDIRECT("A"&COUNT(U)),0)` and
+            // `=VSTACK(ABS(..),0)` spill 30;0).
+            (format!("=VSTACK(OFFSET(A1,COUNT({u}),0),0)"), vec![n(4.0), n(0.0)]),
+            (format!("=HSTACK(OFFSET(A1,COUNT({u}),0),0)"), vec![n(4.0), n(0.0)]),
+            (format!("=VSTACK(OFFSET(A1,COUNT({u}),0)+0,0)"), vec![n(4.0), n(0.0)]),
+            (format!("=VSTACK(N(OFFSET(A1,COUNT({u}),0)),0)"), vec![n(4.0), n(0.0)]),
+            (format!("=TAKE(OFFSET(A1,COUNT({u}),0),1)"), vec![n(4.0)]),
+            (format!("=TRIMRANGE(OFFSET(A1,COUNT({u}),0))"), vec![n(4.0)]),
+            (format!("=VSTACK(OFFSET(A1,COUNT({u}),0,2,1),0)"), vec![n(4.0), n(5.0), n(0.0)]),
+            (format!("=SUM(VSTACK(OFFSET(A1,COUNT({u}),0),0))"), vec![n(2.0)]),
+            (format!(r#"=VSTACK(INDIRECT("A"&COUNT({u})),0)"#), vec![n(3.0), n(0.0)]),
+            (format!(r#"=VSTACK(ABS(INDIRECT("A"&COUNT({u}))),0)"#), vec![n(3.0), n(0.0)]),
             // XLOOKUP's match of one cell is a cell over a lookup and a return array both written
             // in the formula, and an area of one cell over arrays given otherwise (Excel
             // 16.0.20625, sweep280 whole r15 shown-face2 0015, r16 rf1 to rf3, U standing for 3;1;4
