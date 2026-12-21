@@ -556,6 +556,9 @@ const CRITERION_CHECKS: &[&str] = &[
 // CHIINV and CHISQ.INV.RT pass it over: with K1 past the largest,
 // `=IF(K1,1,2)*0+IFERROR((CHIINV(0.5,3)="")*0,10)+IFERROR(ROUND(5,0)*0,1)` and the same with
 // `CHISQ.INV.RT(0.5,2)` are 1 (cfr2 B09-bonds).
+// GAMMA.INV and GAMMAINV pass it over: with K1 past the largest,
+// `=IF(K1,1,2)*0+IFERROR((GAMMA.INV(0.5,2,1)="")*0,10)+IFERROR(ROUND(5,0)*0,1)` and the same with
+// `GAMMAINV(0.5,2,1)` are 1 (cfr2 B09-bonds).
 // ACCRINT stays unmeasured.
 const FORMULA_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "ADDRESS", "ASC", "AVEDEV", "BESSELI",
@@ -567,7 +570,7 @@ const FORMULA_PASSES: &[&str] = &[
     "DSTDEV", "DSTDEVP", "DURATION", "DVAR", "DVARP", "EDATE", "EFFECT", "ENCODEURL", "EOMONTH", "ERF.PRECISE",
     "ERFC", "ERFC.PRECISE", "ERROR.TYPE", "EXPON.DIST", "EXPONDIST", "F.DIST", "F.DIST.RT",
     "F.TEST", "FDIST", "FILTER", "FILTERXML", "FIND", "FINDB", "FISHER", "FISHERINV", "FIXED", "FORMULATEXT", "FREQUENCY",
-    "FTEST", "FV", "GAUSS", "GEOMEAN", "GESTEP", "GETPIVOTDATA", "GROWTH", "HARMEAN", "HLOOKUP", "HSTACK",
+    "FTEST", "FV", "GAMMA.INV", "GAMMAINV", "GAUSS", "GEOMEAN", "GESTEP", "GETPIVOTDATA", "GROWTH", "HARMEAN", "HLOOKUP", "HSTACK",
     "HYPERLINK", "IF", "IFERROR", "IFNA", "IFS", "IMPRODUCT", "IMSUM", "INDEX", "INDIRECT", "INFO",
     "INTRATE", "IPMT", "ISEVEN", "ISFORMULA", "ISODD", "ISOWEEKNUM", "ISPMT", "KURT", "LENB",
     "LINEST", "LOGEST", "LOGINV", "LOGNORM.DIST", "LOGNORM.INV", "LOGNORMDIST", "LOOKUP", "LOWER",
@@ -688,6 +691,46 @@ mod tests {
             let mut services = EvalServices::new(&numeric).with_float_status(&status);
             status.raise();
             let arguments = [CalcValue::number(p), CalcValue::number(df)];
+            let result = call(entry, &mut services, &arguments, |services| {
+                kernel(&arguments, services)
+            });
+            assert!(result.is_ok(), "{name}");
+            assert!(status.is_raised(), "{name}");
+        }
+    }
+
+    /// Excel 16.0.20625 (cfr2 B09-bonds):
+    /// `=IF(K1,1,2)*0+IFERROR((GAMMA.INV(0.5,2,1)="")*0,10)+IFERROR(ROUND(5,0)*0,1)` and the same
+    /// with `GAMMAINV(0.5,2,1)` are 1, so GAMMA.INV and GAMMAINV pass a formula's raised status
+    /// over (while in a criterion they are checked).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn gamma_inv_and_gammainv_pass_a_formula_status_over() {
+        let [passes, clears, checks] = FloatStatus::formula().table();
+        let [_, _, criterion_checks] = FloatStatus::criterion().table();
+        for name in ["GAMMA.INV", "GAMMAINV"] {
+            assert!(passes.binary_search(&name).is_ok(), "{name}");
+            assert!(clears.binary_search(&name).is_err(), "{name}");
+            assert!(checks.binary_search(&name).is_err(), "{name}");
+            assert!(criterion_checks.binary_search(&name).is_ok(), "{name}");
+
+            let entry = crate::catalogue::catalogue()
+                .entries()
+                .find(|target| target.entry.spelling == name)
+                .expect("declared")
+                .entry;
+            let crate::catalogue::Kernel::Eager(kernel) = entry.kernel else {
+                panic!("{name} is eager");
+            };
+            let status = FloatStatus::formula();
+            let numeric = crate::value::NumericMode::Fast;
+            let mut services = EvalServices::new(&numeric).with_float_status(&status);
+            status.raise();
+            let arguments = [
+                CalcValue::number(0.5),
+                CalcValue::number(2.0),
+                CalcValue::number(1.0),
+            ];
             let result = call(entry, &mut services, &arguments, |services| {
                 kernel(&arguments, services)
             });
