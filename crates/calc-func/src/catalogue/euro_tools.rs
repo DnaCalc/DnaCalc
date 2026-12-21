@@ -45,7 +45,7 @@ use super::rounding::nearest_digits_exact as nearest_digits;
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
 use crate::locale::{CurrencyPlacement, CurrencySpacing, FormatProfile, LocaleId, format_profile};
-use crate::value::{CalcValue, CoreRef, WorksheetErrorCode};
+use crate::value::{CalcValue, CoreRef, ExcelText, WorksheetErrorCode};
 
 pub(super) use calc_catalogue::euro_tools::SURFACE;
 use calc_catalogue::euro_tools::{CODE, ENTRIES as DECLARATIONS, EUROCONVERT};
@@ -141,10 +141,16 @@ fn host_settings(site: &Site<'_>) -> FormatProfile {
         .unwrap_or(measured)
 }
 
-/// Text read as the add-in reads a number, with the host's number settings ([`read_number`]).
-/// `None` when the text is not a number, which is #VALUE!.
-fn host_number(site: &Site<'_>, text: &str) -> Option<f64> {
-    read_number(text, &host_settings(site))
+/// Text read as the add-in reads a number, in any argument, with the host's number settings
+/// ([`read_number`]): text that is not a number is #VALUE!, and text that reads past binary64 is
+/// #NUM!, as converting it to a Double fails (measured for the number: `"1E400"` is #NUM! even
+/// DEM to EUR at full precision, where a quotient past binary64 would round to 0).
+fn host_number(site: &Site<'_>, text: &ExcelText) -> Step<f64> {
+    match read_number(&text.to_string_lossy(), &host_settings(site)) {
+        Some(number) if number.is_finite() => Ok(number),
+        Some(_) => Err(Exit::Error(WorksheetErrorCode::Num)),
+        None => value_error(),
+    }
 }
 
 /// `text` without the sign at its start, which goes into `sign` when none was read yet.
@@ -269,43 +275,34 @@ fn read_number(text: &str, host: &FormatProfile) -> Option<f64> {
     Some(if negated { -value } else { sign * value })
 }
 
-/// The number to convert: a blank is 0, TRUE is -1 and FALSE 0, and text is [`host_number`]; text
-/// that reads past binary64 is #NUM! (measured: `"1E400"` is #NUM! even at full precision, where a
-/// quotient past binary64 would round to 0), as converting it to a Double fails. A number is taken
-/// as it is, Excel's number past the largest too, which [`rounded`] and [`given_back`] then meet as
-/// any amount beyond binary64.
+/// The number to convert: a blank is 0, TRUE is -1 and FALSE 0, and text is [`host_number`]. A
+/// number is taken as it is, Excel's number past the largest too, which [`rounded`] and
+/// [`given_back`] then meet as any amount beyond binary64.
 fn amount(site: &Site<'_>, value: &CalcValue) -> Step<f64> {
     match value.core_ref() {
         CoreRef::Number(number) => Ok(number),
         CoreRef::Logical(logical) => Ok(if logical { -1.0 } else { 0.0 }),
         CoreRef::Empty | CoreRef::Missing => Ok(0.0),
-        CoreRef::Text(text) => match host_number(site, &text.to_string_lossy()) {
-            Some(number) if number.is_finite() => Ok(number),
-            Some(_) => Err(Exit::Error(WorksheetErrorCode::Num)),
-            None => value_error(),
-        },
+        CoreRef::Text(text) => host_number(site, text),
         _ => value_error(),
     }
 }
 
 /// full_precision: absent, blank and zero are FALSE; any other number is TRUE, and text is
-/// `TRUE` or `FALSE` in any letter case or a number.
+/// `TRUE` or `FALSE` in any letter case or a number read as [`host_number`] reads the amount.
 fn flag(site: &Site<'_>, value: &CalcValue) -> Step<bool> {
     match value.core_ref() {
         CoreRef::Logical(logical) => Ok(logical),
         CoreRef::Number(number) => Ok(number != 0.0),
         CoreRef::Empty | CoreRef::Missing => Ok(false),
         CoreRef::Text(text) => {
-            let text = text.to_string_lossy();
-            if text.eq_ignore_ascii_case("TRUE") {
+            let spelled = text.to_string_lossy();
+            if spelled.eq_ignore_ascii_case("TRUE") {
                 Ok(true)
-            } else if text.eq_ignore_ascii_case("FALSE") {
+            } else if spelled.eq_ignore_ascii_case("FALSE") {
                 Ok(false)
             } else {
-                match host_number(site, &text) {
-                    Some(number) => Ok(number != 0.0),
-                    None => value_error(),
-                }
+                Ok(host_number(site, text)? != 0.0)
             }
         }
         _ => value_error(),
@@ -318,10 +315,7 @@ fn places(site: &Site<'_>, value: &CalcValue) -> Step<Option<i32>> {
     let number = match value.core_ref() {
         CoreRef::Missing => return Ok(None),
         CoreRef::Number(number) => number,
-        CoreRef::Text(text) => match host_number(site, &text.to_string_lossy()) {
-            Some(number) => number,
-            None => return value_error(),
-        },
+        CoreRef::Text(text) => host_number(site, text)?,
         _ => return value_error(),
     };
     let nearest = number.round_ties_even();
