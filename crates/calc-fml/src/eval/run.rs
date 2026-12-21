@@ -746,6 +746,12 @@ fn evaluate_slice(
             });
         }
     };
+    // A formula that calls CELL shows its answer over the whole array where it was worked out over
+    // one value standing for one ([`CompiledPlan::shows_answer_over_whole`]).
+    let value = value.map(|value| match value.whole_face() {
+        Some(whole) if instance.plan.shows_answer_over_whole() => whole.clone().without_whole(),
+        _ => value,
+    });
     let outcome = value.and_then(|value| {
         if reference_result {
             return Ok(value);

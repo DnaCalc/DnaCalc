@@ -121,6 +121,19 @@ pub fn reads_one_value_whole(spelling: &str) -> bool {
     matches!(spelling, "BYCOL" | "BYROW" | "MAP" | "REDUCE" | "SCAN")
 }
 
+/// Whether a formula that calls `spelling` shows its answer over the whole array wherever it was
+/// worked out over one value standing for one (calc-value `CalcValue::with_whole`), its own call's
+/// and every other's: CELL. Excel 16.0.20625 (cfr2 fx-fn-ff0-2, U standing for 3;1;4, so COUNT(U)
+/// is 1 over the one value and 3 over the whole, A1:A5 holding 10..50 and B1:B5 1..5):
+/// `=CELL("row",XLOOKUP(COUNT(U),B1:B5,A1:A5))` 3, `=CELL("row",OFFSET(A1,COUNT(U),0))` 4,
+/// `=CELL("contents",CHOOSE(COUNT(U),A1,A2,A3))` 30, `=CELL("address",A1)&COUNT(U)` $A$13 and
+/// `=CELL(IF(COUNT(U)=3,"row","col"),C1)` 1, while without CELL `=ROW(XLOOKUP(..))` is 1,
+/// `=ROW(OFFSET(A1,COUNT(U),0))` 2 and `=CHOOSE(COUNT(U),A1,A2,A3)` 10, also with `+0*NOW()` or
+/// `+0*RAND()` added: it is not CELL's volatility.
+pub fn shows_answer_over_whole(spelling: &str) -> bool {
+    spelling == "CELL"
+}
+
 /// Sorted for [`returns_array`].
 const ARRAY_RESULTS: &[&str] = &[
     "CHOOSECOLS", "CHOOSEROWS", "DROP", "EXPAND", "FILTER", "FREQUENCY", "GROUPBY", "GROWTH",

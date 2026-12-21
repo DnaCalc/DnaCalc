@@ -893,6 +893,28 @@ mod arrays {
         }
     }
 
+    /// A formula that calls CELL shows its answer over the whole array wherever it was worked out
+    /// over one value standing for one (Excel 16.0.20625, cfr2 fx-fn-ff0-2, U standing for 3;1;4,
+    /// A1:A5 holding 10..50 and B1:B5 1..5: `=CELL("row",XLOOKUP(COUNT(U),B1:B5,A1:A5))` 3,
+    /// `=CELL("row",OFFSET(A1,COUNT(U),0))` 4, `=CELL("contents",CHOOSE(COUNT(U),A1,A2,A3))` 30,
+    /// `=CELL("address",A1)&COUNT(U)` $A$13, `=CELL(IF(COUNT(U)=3,"row","col"),C1)` 1, while
+    /// `=ROW(XLOOKUP(COUNT(U),B1:B5,A1:A5))+0*NOW()` is 1, as without NOW).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn a_formula_calling_cell_shows_its_answer_over_the_whole() {
+        let mut book = data();
+        let u = r#"TRANSPOSE(INDEX(GROUPBY({"p";"q"},{1;2},LAMBDA(x,{3,1,4}),0,0),1,2))"#;
+        for (formula, expected) in [
+            (format!(r#"=CELL("row",XLOOKUP(COUNT({u}),A1:A3,B1:B3))"#), n(3.0)),
+            (format!(r#"=CELL("row",OFFSET(A1,COUNT({u}),0))"#), n(4.0)),
+            (format!(r#"=CELL("contents",CHOOSE(COUNT({u}),A1,A2,A3))"#), n(3.0)),
+            (format!(r#"=CELL("address",A1)&COUNT({u})"#), t("$A$13")),
+            (format!(r#"=CELL(IF(COUNT({u})=3,"row","col"),C1)"#), n(1.0)),
+        ] {
+            assert_eq!(book.dynamic(&formula), expected, "{formula}");
+        }
+    }
+
     /// TRANSPOSE of a reference a group's cell holds spills the turned range, given on as one value
     /// whose one value is the reference's intersection with the formula's cell (Excel 16.0.20625,
     /// sweep280 lookup r12 A14, whole r15 ix2, cfr2 fx-fn-uvm-1, the formula in row 1:

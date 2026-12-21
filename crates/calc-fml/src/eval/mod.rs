@@ -551,6 +551,14 @@ impl CompiledPlan {
         self.volatile_calls_where(|owner| owner.is_none())
     }
 
+    /// Whether the formula shows its answer over the whole array where it was worked out over one
+    /// value standing for one: it calls CELL
+    /// ([`calc_catalogue::arguments::shows_answer_over_whole`]). A syntactic call counts.
+    pub fn shows_answer_over_whole(&self) -> bool {
+        self.calls()
+            .any(|target| calc_catalogue::arguments::shows_answer_over_whole(target.spelling()))
+    }
+
     /// Whether the plan may read the clock or the random stream anywhere, a defined name's
     /// body included.
     pub fn reads_volatile_inputs(&self) -> bool {
