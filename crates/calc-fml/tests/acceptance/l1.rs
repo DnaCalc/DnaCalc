@@ -805,6 +805,15 @@ mod arrays {
             // `=ROW(OFFSET(A1:A1,COUNT(U),0))` 4, `=ROW(INDIRECT("A1:A"&COUNT(U)))` spills 1;2;3,
             // `=ROW(XLOOKUP(COUNT(U),B1:B5,A1:A5))` 1).
             (format!("=ROW(INDEX(A1:A5,COUNT({u})))"), vec![n(3.0)]),
+            // INDEX's array reads INDIRECT's whole reference over the whole, so ROW reads where
+            // INDEX's whole cell is, and an error over the one value is shown and read carrying it
+            // (Excel 16.0.20625, cfr2 fx-fn-ff0-3, A1:A5 holding 10..50:
+            // `=ROW(INDEX(INDIRECT("A1:A"&COUNT(U)),COUNT(U)))` 3, `=INDEX(..,COUNT(U))` 30,
+            // `=INDEX(INDIRECT("A1:A"&COUNT(U)),3)` #REF!, INDEX(A1:A1,3), and `=TYPE(..)` of it 16).
+            (format!(r#"=ROW(INDEX(INDIRECT("A1:A"&COUNT({u})),COUNT({u})))"#), vec![n(3.0)]),
+            (format!(r#"=INDEX(INDIRECT("A1:A"&COUNT({u})),COUNT({u}))"#), vec![n(3.0)]),
+            (format!(r#"=INDEX(INDIRECT("A1:A"&COUNT({u})),3)"#), vec![e(W::Ref)]),
+            (format!(r#"=TYPE(INDEX(INDIRECT("A1:A"&COUNT({u})),3))"#), vec![n(16.0)]),
             (format!("=ROW(INDEX(A1:C5,COUNT({u}),1))"), vec![n(3.0)]),
             (format!("=ROW(INDEX((A1:A5,C1:C5),COUNT({u}),1,1))"), vec![n(3.0)]),
             (format!("=ROW(IF(COUNT({u})=3,A3:A3,A1:A1))"), vec![n(3.0)]),

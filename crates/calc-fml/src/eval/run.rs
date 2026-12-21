@@ -2438,6 +2438,18 @@ impl Run<'_, '_> {
         // that takes one reference reads where the whole's cells are ([`whole_read_where`]; Excel
         // 16.0.20625, cfr2 fx-fn-ff0-1, fx-fn-x02-1, U standing for 3;1;4:
         // `=ROW(INDEX(A1:A5,COUNT(U)))` and `=ROW(INDEX(A1:A6,COUNT(U)))` are 3).
+        // Only where the one value's answer is a reference too: an error over the one value is
+        // shown and read, carrying the whole's reference, as [`Run::both_faces`] gives it (Excel
+        // 16.0.20625, cfr2 fx-fn-ff0-3, A1:A5 holding 10..50: `=INDEX(INDIRECT("A1:A"&COUNT(U)),3)`
+        // is #REF!, INDEX(A1:A1,3), and so are `=ROW(..)` of it and `=TYPE(..)` 16, while
+        // `=CELL("contents",..)` of it, CELL showing the whole's answer, is A3's 30).
+        if matches!(seen.core_ref(), CoreRef::Error(_))
+            && seen.callable_value().is_none()
+            && shown.as_reference().is_some()
+            && shown.callable_value().is_none()
+        {
+            return Ok(with_whole_face(seen, shown, self.one_values));
+        }
         let (shown, seen) = match shown.as_reference() {
             Some(reference) if shown.callable_value().is_none() => {
                 (self.reader.values_of(reference)?, carrying_whole_reference(seen, shown.clone()))
@@ -2508,11 +2520,12 @@ impl Run<'_, '_> {
         // [`with_whole_face`]) and the area of one cell written as an area. The one value carries
         // the whole's reference ([`CalcValue::with_whole`]), which a place that takes one reference
         // reads ([`whole_read_where`]). The range operator gives such an area over a whole's cell
-        // ([`Run::reference_operator`]).
+        // ([`Run::reference_operator`]). Where the one value's answer is no reference (an error),
+        // it is shown carrying the whole's area, as with a cell ([`Run::over_whole_and_one_value`]).
         let area = whole
             .as_reference()
             .filter(|reference| !reference.is_cell() && whole.callable_value().is_none())
-            .filter(|reference| seen.as_reference() != Some(*reference));
+            .filter(|reference| seen.as_reference().is_some_and(|own| own != *reference));
         if let Some(reference) = area {
             let shown = self.reader.values_of(reference)?;
             let shown = match shown.core_ref() {
@@ -5078,7 +5091,7 @@ fn one_value_admitted(
             if target.0.notation() != calc_func::Notation::Call || runs_per_element(target, form, index, &whole) {
                 (whole, None)
             } else {
-                (seen(), Some(whole))
+                (seen(), Some(whole_read_where(target, index, array).unwrap_or(whole)))
             }
         }
         _ => (value, None),
@@ -5128,10 +5141,17 @@ fn carrying_whole_reference(seen: CalcValue, whole: CalcValue) -> CalcValue {
 /// `=COLUMN(OFFSET(A1:B1,0,COUNT(U)))` spills 4|5, `=COLUMN(OFFSET(A1,0,0,1,COUNT(U)))` 1|2|3 and
 /// `=COLUMN(INDIRECT("R1C"&COUNT(U),FALSE))` 3, while `=COLUMN(OFFSET(A1,0,COUNT(U)))`, from a
 /// cell, is the one value's 2.
+///
+/// The place that reads a reference as well as a value in a call Excel reads as a reference
+/// operand (INDEX's array, [`calc_func::ResultForm::Reference`]) reads that reference over the whole
+/// too, so that what the call gives over the whole is a reference into it, as over the one value
+/// (Excel 16.0.20625, cfr2 fx-fn-ff0-3, A1:A5 holding 10..50: `=ROW(INDEX(INDIRECT("A1:A"&COUNT(U)),
+/// COUNT(U)))` is 3 and `=CELL("address",INDEX(INDIRECT("A1:C"&COUNT(U)),COUNT(U),2))` $B$3).
 fn whole_read_where(target: Target, index: usize, array: &CalcArray) -> Option<CalcValue> {
-    (takes_only_a_reference(target, index) && !runs_once_per_reference(target, index))
-        .then(|| whole_reference(array))
-        .flatten()
+    let reads_where = (takes_only_a_reference(target, index) && !runs_once_per_reference(target, index))
+        || (target.0.parameter_class(index) == Some(ParameterClass::ValueOrReference)
+            && target.0.result_form() == calc_func::ResultForm::Reference);
+    reads_where.then(|| whole_reference(array)).flatten()
 }
 
 /// Whether `index` of `target` is a place that runs once per reference (COUNTIF's range,
