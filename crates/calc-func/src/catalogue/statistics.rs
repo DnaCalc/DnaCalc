@@ -724,11 +724,11 @@ fn regression(
     exponential: bool,
 ) -> Step<CalcValue> {
     let flag = |index: usize| index == 3 || index == 2 && !forecast;
-    // The arguments are taken in order, and const and stats are tested as they are taken, as IF
-    // tests a condition: one past the double range given as a value (an array's first element),
-    // read FALSE, raises the floating-point status, whatever comes of the call after it; the call
-    // passes the status over, and a checked operation after it is #NUM! (Excel 16.0.20625,
-    // sweep280 stats r4 constov2 and constov3, A1:A3 = 1, 2, 5:
+    // The arguments are all taken, in order, before any of them decides the result, and const and
+    // stats are tested as they are taken, as IF tests a condition: one past the double range given
+    // as a value (an array's first element), read FALSE, raises the floating-point status, whatever
+    // comes of the call after it; the call passes the status over, and a checked operation after it
+    // is #NUM! (Excel 16.0.20625, sweep280 stats r4 constov2 and constov3, A1:A3 = 1, 2, 5:
     // `=GROWTH(A1:A3,{1;2;3},4,ROUND(8E+307*2,-308))/1`, `..)^1` and
     // `=INDEX(LOGEST(A1:A3,{1;2;3},ROUND(8E+307*2,-308)),1,1)/1` are #NUM!, while `..)+0`, `..)*1`
     // and `..)+0*0` are the fit without a constant; fx-fn-z9l-2: `..)*0+ROUND(5,0)` is #NUM! for
@@ -736,13 +736,21 @@ fn regression(
     // and so are `=IFERROR(GROWTH({1;2},{1;2;3},4,ROUND(8E+307*2,-308)),0)*0+ROUND(5,0)`, whose
     // shapes do not agree, and `IFERROR(GROWTH({"a";2;3},..))`, while const B1 holding that number,
     // read from the cell, raises nothing: `=TREND(A1:A3,{1;2;3},4,B1)*0+ROUND(5,0)` is 5).
+    // An error, a left-out known_ys or text as const before it does not stop the taking; a LAMBDA
+    // as const or stats, which cannot be taken, does (fx-fn-z9l-4, each inside
+    // `=IFERROR(..,0)*0+ROUND(5,0)`: GROWTH(#N/A,{1;2;3},4,ROUND(..)), GROWTH(A1:A3,#N/A,4,..),
+    // GROWTH(A1:A3,{1;2;3},#N/A,..), LINEST(#N/A,{1;2;3},ROUND(..)), LOGEST(,{1;2;3},ROUND(..)) and
+    // LINEST(A1:A3,{1;2;3},"x",ROUND(..)) are #NUM!; LINEST(A1:A3,{1;2;3},LAMBDA(x,x),ROUND(..)) is 5).
+    let mut first_code = None;
     for (index, argument) in a.iter().enumerate() {
+        if flag(index) && argument.callable_value().is_some() {
+            return fail(first_code.unwrap_or(WorksheetErrorCode::Value));
+        }
         if flag(index) && argument.as_reference().is_none() {
             let first = argument.as_array().and_then(|array| array.get(0, 0)).unwrap_or(argument);
             crate::float_status::tested(sv, first);
         }
         let code = match argument.core_ref() {
-            _ if argument.callable_value().is_some() => flag(index).then_some(WorksheetErrorCode::Value),
             CoreRef::Missing if index == 0 => Some(WorksheetErrorCode::Value),
             CoreRef::Error(code) => Some(code),
             // const and stats: text given directly that spells no logical.
@@ -751,9 +759,10 @@ fn regression(
             }
             _ => None,
         };
-        if let Some(code) = code {
-            return fail(code);
-        }
+        first_code = first_code.or(code);
+    }
+    if let Some(code) = first_code {
+        return fail(code);
     }
     // A reference of several areas as the known values is #REF!, after known_ys left out; as new_xs
     // it is #REF!, which new_xs, read once the line is fitted, gives then; as const or stats #VALUE!
@@ -983,15 +992,21 @@ mod tests {
 
     /// GROWTH's status after `GROWTH({1;2;5},{1;2;3},4,constant)`, with its result.
     fn growth_with(known_y: Vec<f64>, constant: CalcValue) -> (Step<CalcValue>, bool) {
+        growth_given(column(known_y), constant)
+    }
+
+    fn column(values: Vec<f64>) -> CalcValue {
+        CalcValue::array(
+            CalcArray::from_rows(values.into_iter().map(|n| vec![CalcValue::number(n)]).collect()).expect("a column"),
+        )
+    }
+
+    /// GROWTH's status after `GROWTH(known_y,{1;2;3},4,constant)`, with its result.
+    fn growth_given(known_y: CalcValue, constant: CalcValue) -> (Step<CalcValue>, bool) {
         let numeric = NumericMode::Fast;
         let status = FloatStatus::formula();
         let mut services = EvalServices::new(&numeric).with_float_status(&status);
-        let column = |values: Vec<f64>| {
-            CalcValue::array(
-                CalcArray::from_rows(values.into_iter().map(|n| vec![CalcValue::number(n)]).collect()).expect("a column"),
-            )
-        };
-        let arguments = [column(known_y), column(vec![1.0, 2.0, 3.0]), CalcValue::number(4.0), constant];
+        let arguments = [known_y, column(vec![1.0, 2.0, 3.0]), CalcValue::number(4.0), constant];
         let site = Site::new(FunctionId::new(CODE, 56), &services);
         let result = regression(&site, &arguments, &mut services, k::regression_forecast_family::eval_growth_surface, true, true);
         (result, status.is_raised())
@@ -1010,8 +1025,13 @@ mod tests {
         assert!(raised);
         let (_, raised) = growth_with(vec![1.0, 2.0, 5.0], CalcValue::logical(false));
         assert!(!raised);
-        let (result, raised) = growth_with(vec![1.0, 2.0], past);
+        let (result, raised) = growth_with(vec![1.0, 2.0], past.clone());
         assert!(matches!(result, Err(Exit::Error(WorksheetErrorCode::Ref))));
+        assert!(raised);
+        // An error given before const does not stop the taking (fx-fn-z9l-4:
+        // `=IFERROR(GROWTH(#N/A,{1;2;3},4,ROUND(8E+307*2,-308)),0)*0+ROUND(5,0)` is #NUM!).
+        let (result, raised) = growth_given(CalcValue::error(WorksheetErrorCode::NA), past);
+        assert!(matches!(result, Err(Exit::Error(WorksheetErrorCode::NA))));
         assert!(raised);
     }
 }
