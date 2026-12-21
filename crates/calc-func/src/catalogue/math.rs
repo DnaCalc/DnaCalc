@@ -64,29 +64,38 @@ fn reciprocal_argument(site: &Site<'_>, a: &[CalcValue]) -> Step<f64> {
     num_as_stored(site, a, 0)
 }
 
-/// A reciprocal kernel that divides by its argument (ACOT, COT, COTH, CSC, CSCH): a subnormal
+/// A reciprocal kernel that divides by its argument `x` (ACOT, COT, COTH, CSC, CSCH): a subnormal
 /// argument (or that argument's sine or tangent, equal to it) is a divisor Excel answers #DIV/0!
 /// for, the least and largest subnormal of either sign (16.0.20625.20142, na5 sweep1;
 /// NUM.SUBNORMAL.DIVISOR).
-fn reciprocal(
+fn divides(
     site: &Site<'_>,
-    a: &[CalcValue],
+    x: f64,
     kernel: fn(f64) -> Result<f64, WorksheetErrorCode>,
 ) -> Step<CalcValue> {
-    let x = reciprocal_argument(site, a)?;
     if x.is_subnormal() {
         return Err(Exit::Error(WorksheetErrorCode::Div0));
     }
     out(site, kernel(x))
 }
 
-/// A reciprocal kernel whose divisor is never its argument (ACOTH, SEC, SECH).
-fn reciprocal_of_function(
+/// A function worked out through one reciprocal, given its argument `x` read: inside its argument
+/// `limit` (the circular functions' 2^27), its reciprocal is 0 while the floating-point status is
+/// raised, and the function is then `with_zero`, its form's value with that reciprocal 0
+/// ([`crate::float_status::reciprocal_is_zero`]); otherwise `work` works it out.
+fn reciprocal_form(
     site: &Site<'_>,
-    a: &[CalcValue],
-    kernel: fn(f64) -> Result<f64, WorksheetErrorCode>,
+    services: &crate::call::EvalServices<'_>,
+    x: f64,
+    limit: ExcelRealPolicy,
+    with_zero: f64,
+    work: impl FnOnce(f64) -> Step<CalcValue>,
 ) -> Step<CalcValue> {
-    out(site, kernel(reciprocal_argument(site, a)?))
+    limit.check_arg(x).map_err(Exit::Error)?;
+    if crate::float_status::reciprocal_is_zero(services) {
+        return site.number(with_zero);
+    }
+    work(x)
 }
 
 /// COMBIN, COMBINA, PERMUT and PERMUTATIONA: both arguments are read before either is judged, so
@@ -112,8 +121,8 @@ ported_shared_family! {
     declarations: DECLARATIONS;
     1 acos |s, a, sv| { unary(s, a, k::acos::acos_kernel) }
     2 acosh |s, a, sv| { unary(s, a, k::acosh::acosh_kernel) }
-    3 acot |s, a, sv| { reciprocal(s, a, k::acot::acot_kernel) }
-    4 acoth |s, a, sv| { reciprocal_of_function(s, a, k::acoth::acoth_kernel) }
+    3 acot |s, a, sv| { divides(s, reciprocal_argument(s, a)?, k::acot::acot_kernel) }
+    4 acoth |s, a, sv| { out(s, k::acoth::acoth_kernel(reciprocal_argument(s, a)?)) }
     5 asin |s, a, sv| { unary(s, a, k::asin::asin_kernel) }
     // Every subnormal rounds the ASINH identity to LN(1), hence positive zero.
     6 asinh |s, a, sv| { out(s, k::asinh::asinh_kernel(num_with_subnormal(s, a, 0)?)) }
@@ -140,12 +149,36 @@ ported_shared_family! {
     11 cosh |s, a, sv| {
         raw(s, a, ExcelRealPolicy::FINITE, k::cosh::cosh_kernel)
     }
-    12 cot |s, a, sv| { reciprocal(s, a, k::cot::cot_kernel) }
-    13 coth |s, a, sv| { reciprocal(s, a, k::coth::coth_kernel) }
-    14 csc |s, a, sv| { reciprocal(s, a, k::csc::csc_kernel) }
-    15 csch |s, a, sv| { reciprocal(s, a, k::csch::csch_kernel) }
-    16 sec |s, a, sv| { reciprocal_of_function(s, a, k::sec::sec_kernel) }
-    17 sech |s, a, sv| { reciprocal_of_function(s, a, k::sech::sech_kernel) }
+    12 cot |s, a, sv| {
+        reciprocal_form(s, sv, reciprocal_argument(s, a)?, ExcelRealPolicy::CIRCULAR_TRIG, 0.0, |x| {
+            divides(s, x, k::cot::cot_kernel)
+        })
+    }
+    13 coth |s, a, sv| {
+        reciprocal_form(s, sv, reciprocal_argument(s, a)?, ExcelRealPolicy::PASS, 1.0, |x| {
+            divides(s, x, k::coth::coth_kernel)
+        })
+    }
+    14 csc |s, a, sv| {
+        reciprocal_form(s, sv, reciprocal_argument(s, a)?, ExcelRealPolicy::CIRCULAR_TRIG, 0.0, |x| {
+            divides(s, x, k::csc::csc_kernel)
+        })
+    }
+    15 csch |s, a, sv| {
+        reciprocal_form(s, sv, reciprocal_argument(s, a)?, ExcelRealPolicy::PASS, 0.0, |x| {
+            divides(s, x, k::csch::csch_kernel)
+        })
+    }
+    16 sec |s, a, sv| {
+        reciprocal_form(s, sv, reciprocal_argument(s, a)?, ExcelRealPolicy::CIRCULAR_TRIG, 0.0, |x| {
+            out(s, k::sec::sec_kernel(x))
+        })
+    }
+    17 sech |s, a, sv| {
+        reciprocal_form(s, sv, reciprocal_argument(s, a)?, ExcelRealPolicy::PASS, 0.0, |x| {
+            out(s, k::sech::sech_kernel(x))
+        })
+    }
     18 sin |s, a, sv| {
         raw_with_subnormal_identity(s, a, ExcelRealPolicy::CIRCULAR_TRIG, k::sin::sin_kernel)
     }
@@ -159,8 +192,9 @@ ported_shared_family! {
     }
     // A subnormal result (from a subnormal argument) is +0 (na5 sweep1).
     21 tanh |s, a, sv| {
-        let x = num(s, a, 0)?;
-        out_flushing_subnormal(s, ExcelRealPolicy::SATURATE_SIGN.publish(x, k::tanh::tanh_kernel(x)))
+        reciprocal_form(s, sv, num(s, a, 0)?, ExcelRealPolicy::PASS, 1.0, |x| {
+            out_flushing_subnormal(s, ExcelRealPolicy::SATURATE_SIGN.publish(x, k::tanh::tanh_kernel(x)))
+        })
     }
     22 degrees |s, a, sv| {
         let x = num_with_subnormal(s, a, 0)?;

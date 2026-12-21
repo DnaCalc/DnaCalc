@@ -270,14 +270,39 @@ fn read_first(entry: &CatalogueEntry, index: usize) -> bool {
 /// `ISERROR(MAP(4,LAMBDA(v,SQRT(v))))` is FALSE while a criterion's is raised; r11 T6:
 /// `=IF($Z$1,1,2)*0+SUM(MAP({1},LAMBDA(v,IFERROR(ROUND(5,0)*0,1))))` is 0).
 ///
-/// GROUPBY and PIVOTBY clear it before each LAMBDA they call instead ([`calling_lambda`]).
+/// GROUPBY and PIVOTBY clear it before each LAMBDA they call instead ([`calling_lambda`]), and the
+/// reciprocal functions as they take their reciprocal ([`reciprocal_is_zero`]).
 pub(crate) fn starting(spelling: &str, services: &EvalServices<'_>) {
     if let Some(status) = services.float_status().filter(|status| status.is_raised())
         && status.table()[1].binary_search(&spelling).is_ok()
         && CLEARED_PER_LAMBDA.binary_search(&spelling).is_err()
+        && RECIPROCAL_FORMS.binary_search(&spelling).is_err()
     {
         status.take();
     }
+}
+
+/// The functions worked out through one reciprocal: COT of TAN, CSC of SIN, SEC of COS, CSCH of
+/// SINH, SECH of COSH, COTH as 1 + 2/(e^2x - 1) and TANH as 1 - 2/(e^2x + 1). They clear the
+/// status in both places, not as they start but as they take that reciprocal
+/// ([`reciprocal_is_zero`]), and again as they end.
+const RECIPROCAL_FORMS: &[&str] = &["COT", "COTH", "CSC", "CSCH", "SEC", "SECH", "TANH"];
+
+/// A reciprocal function's reciprocal ([`RECIPROCAL_FORMS`]), taken once its argument is read and,
+/// for the circular three, inside their argument limit: whether it is 0 because the status is
+/// raised, which it lowers. So, as a negative power is 0 while it is raised ([`negative_power`]),
+/// the function is its form with that reciprocal 0, in a formula and in a criterion alike: COT, CSC,
+/// SEC, CSCH and SECH are 0 and COTH and TANH 1, also where the divisor is 0 (Excel 16.0.20625,
+/// cfr2 fx-fn-99s-2, J1 past the largest: `=IF(J1,1,2)*0+COT(0)` is 0, alike `COT(1)`, `COT(-1)`,
+/// `CSC(0)`, `CSC(1)`, `SEC(0)`, `SEC(1)`, `CSCH(0)`, `CSCH(1)` and `SECH(1)`, `COTH(0)`,
+/// `COTH(1)` and `TANH(1)` are 1, `COT(1)+COT(1)` is COT(1), `COT({0,1})` {0,COT(1)}; with f
+/// `COT(0)`, `CSC(0)`, `CSCH(0)` or `COTH(0)`, and in fx-fn-avt-5 `COT(0)`, the formula
+/// `=IF(J1,1,2)*0+IFERROR((f="")*0,10)+IFERROR(ROUND(5,0)*0,1)` is 0, and with `COT(134217728)`,
+/// `COT(J1)` or `COT(1E+300)`, #NUM! by the limit, 10; in a criterion raised by an earlier record
+/// `COT(0)=0`, `COT(1)=0` and `CSC(1)=0` hold, and `ISERROR(CSC(0))` does not). `COT(PI()/4)` is 1
+/// because PI clears it first.
+pub(crate) fn reciprocal_is_zero(services: &EvalServices<'_>) -> bool {
+    services.float_status().is_some_and(FloatStatus::take)
 }
 
 /// The operations that clear the status before each LAMBDA they call, not as they start, and
@@ -771,6 +796,54 @@ mod tests {
         assert!(!left(&formula, "LEFT", &[a, na()], na()));
         assert!(!left(&formula, "COUNT", &[na()], CalcValue::number(0.0)));
         assert!(!left(&FloatStatus::criterion(), "LEFT", &[na()], na()));
+    }
+
+    /// Excel (cfr2 fx-fn-99s-2, the status raised): COT, CSC, SEC, CSCH and SECH are 0 and COTH
+    /// and TANH 1, in a formula and in a criterion, also COT(0), CSC(0) and COTH(0), whose divisor
+    /// is 0, and the status is lowered; COT(134217728) is #NUM! by its limit and lowers it as
+    /// well; with the status clear COT(1) is its value and COT(0) #DIV/0!.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_reciprocal_function_is_its_form_with_the_reciprocal_zero_while_the_status_is_raised() {
+        let worked = |status: &FloatStatus, raised: bool, name: &str, x: f64| {
+            let entry = crate::catalogue::catalogue()
+                .entries()
+                .find(|target| target.entry.spelling == name)
+                .expect("declared")
+                .entry;
+            let crate::catalogue::Kernel::Eager(kernel) = entry.kernel else {
+                panic!("{name} is eager");
+            };
+            let numeric = crate::value::NumericMode::Fast;
+            let mut services = EvalServices::new(&numeric).with_float_status(status);
+            if raised {
+                status.raise();
+            }
+            let arguments = [CalcValue::number(x)];
+            let result = call(entry, &mut services, &arguments, |services| kernel(&arguments, services));
+            assert!(!status.is_raised(), "{name}({x}) lowers it");
+            result.expect("worked out")
+        };
+        let formula: &[(&str, &[f64], f64)] = &[
+            ("COT", &[0.0, 1.0, -1.0], 0.0),
+            ("CSC", &[0.0, 1.0], 0.0),
+            ("SEC", &[0.0, 1.0], 0.0),
+            ("CSCH", &[0.0, 1.0], 0.0),
+            ("SECH", &[1.0], 0.0),
+            ("COTH", &[0.0, 1.0], 1.0),
+            ("TANH", &[1.0], 1.0),
+        ];
+        let criterion: &[(&str, &[f64], f64)] = &[("COT", &[0.0, 1.0], 0.0), ("CSC", &[0.0, 1.0], 0.0)];
+        for (status, measured) in [(FloatStatus::formula(), formula), (FloatStatus::criterion(), criterion)] {
+            for &(name, inputs, with_zero) in measured {
+                for &x in inputs {
+                    assert_eq!(worked(&status, true, name, x), CalcValue::number(with_zero), "{name}({x})");
+                }
+            }
+            assert_eq!(worked(&status, true, "COT", 134_217_728.0), CalcValue::error(WorksheetErrorCode::Num));
+            assert_eq!(worked(&status, false, "COT", 0.0), CalcValue::error(WorksheetErrorCode::Div0));
+            assert_ne!(worked(&status, false, "COT", 1.0), CalcValue::number(0.0));
+        }
     }
 
     /// Excel (cfr2 fx-fn-avt-5 and fx-fn-avt-4, a formula's status raised): REPT given text for

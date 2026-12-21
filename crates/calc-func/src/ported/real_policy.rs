@@ -104,9 +104,9 @@ pub enum NonFinite {
     Allow,
     /// Overflow / `NaN` → `#NUM!` (EXP, SINH, COSH, FACT, FACTDOUBLE, DEGREES, PERMUTATIONA).
     Num,
-    /// Overflow → saturate to the sign of `arg`, ±1, taken by comparing it with zero, so that an
-    /// argument with no value (Excel's number past the largest double, handed on as its NaN) is
-    /// neither above nor below zero and saturates to 0 (COTH, TANH).
+    /// Overflow → saturate to the sign of `arg`, ±1, taken by comparing it with zero (COTH, TANH),
+    /// so that an argument with no value (Excel's number past the largest double, handed on as its
+    /// NaN, which only COTH's reader does) is neither above nor below zero and saturates to 0.
     SaturateSign,
 }
 
