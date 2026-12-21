@@ -295,7 +295,11 @@ fn index_of_a_column_array_gives_a_one_element_row() {
 /// Excel 16.0.20625. INDEX of a value with a row or column number of 0 is an array the function
 /// makes, so a value parameter lifts over it and the formula is a dynamic array (sweep280 whole r16
 /// bx1: `=EDATE(INDEX(1,0,0),0)` #VALUE!, the dynamic answer); a root `@` is dropped and the
-/// formula is legacy (cfr2 fx-fn-pxt-1: `=@EDATE(INDEX(1,0,0),0)` 1, the first element).
+/// formula is legacy (cfr2 fx-fn-pxt-1: `=@EDATE(INDEX(1,0,0),0)` 1, the first element). The
+/// functions that read their argument themselves and run once per element lift over it too
+/// (sweep280 whole r16 bx1: `=N(INDEX(5,0,0))`, `=ISEVEN(INDEX(4,0,0))` and
+/// `=QUOTIENT(INDEX(7,0,0),2)` #VALUE!; whole-r16-one-cell-box-fresh: `=ISODD(INDEX(3,0,0))`
+/// #VALUE!, while cfr2 fx-fn-pxt-1's `=@ISODD(INDEX(3,0,0))` is TRUE).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn index_of_a_value_with_a_zero_number_is_an_array() {
@@ -303,6 +307,11 @@ fn index_of_a_value_with_a_zero_number_is_an_array() {
         ("EDATE(INDEX(1,0,0),0)", true),
         ("EOMONTH(INDEX(7,0),0)", true),
         ("@EDATE(INDEX(1,0,0),0)", false),
+        ("ISODD(INDEX(3,0,0))", true),
+        ("@ISODD(INDEX(3,0,0))", false),
+        ("ISEVEN(INDEX(4,0,0))", true),
+        ("N(INDEX(5,0,0))", true),
+        ("QUOTIENT(INDEX(7,0,0),2)", true),
         ("INDEX(1,0,0)", true),
     ] {
         assert_eq!(form(entered, &[]).1, dynamic, "{entered}");

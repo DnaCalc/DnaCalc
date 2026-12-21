@@ -775,6 +775,24 @@ mod arrays {
             (format!("=SUM(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0)]),
             (format!("=OFFSET(A1,COUNT({u})-1,0,1,1)"), vec![n(1.0)]),
             (format!("=OFFSET(A1,COUNT({u}),0)"), vec![n(2.0)]),
+            // ROW and COLUMN take one reference, so they read where the whole's cells are when
+            // OFFSET's base is written as an area, and the one value's cell when it is a cell
+            // (Excel 16.0.20625, cfr2 fx-fn-ff0-1 and fx-fn-ff0-2: `=ROW(OFFSET(A1:A1,COUNT(U),0))`
+            // 4, `=COLUMN(OFFSET(A1:A1,0,COUNT(U)))` 4, while `=COLUMN(OFFSET(A1,0,COUNT(U)))` and
+            // `=ROW(OFFSET(A1,COUNT(U),0))` are 2).
+            (format!("=ROW(OFFSET(A1:A1,COUNT({u}),0))"), vec![n(4.0)]),
+            (format!("=COLUMN(OFFSET(A1:A1,0,COUNT({u})))"), vec![n(4.0)]),
+            (format!("=COLUMN(OFFSET(A1,0,COUNT({u})))"), vec![n(2.0)]),
+            (format!("=ROW(OFFSET(A1,COUNT({u}),0))"), vec![n(2.0)]),
+            // A value parameter (ISNUMBER's, ISBLANK's) reads the cells INDIRECT and INDEX show,
+            // the whole's, while OFFSET from a cell shows the one value's cell (Excel 16.0.20625,
+            // cfr2 fx-fn-x02-1, SUM(U) 3 over the one value and 8 over the whole, A3 a number and
+            // A8 blank: `=ISNUMBER(INDIRECT("A"&SUM(U)))` FALSE, `=ISBLANK(..)` of it TRUE,
+            // `=ISNUMBER(INDEX(A1:A9,SUM(U)))` FALSE, `=ISNUMBER(OFFSET(A1,SUM(U)-1,0))` TRUE).
+            (format!(r#"=ISNUMBER(INDIRECT("A"&SUM({u})))"#), vec![b(false)]),
+            (format!(r#"=ISBLANK(INDIRECT("A"&SUM({u})))"#), vec![b(true)]),
+            (format!("=ISNUMBER(INDEX(A1:A9,SUM({u})))"), vec![b(false)]),
+            (format!("=ISNUMBER(OFFSET(A1,SUM({u})-1,0))"), vec![b(true)]),
             // XLOOKUP's match of one cell is a cell over a lookup and a return array both written
             // in the formula, and an area of one cell over arrays given otherwise (Excel
             // 16.0.20625, sweep280 whole r15 shown-face2 0015, r16 rf1 to rf3, U standing for 3;1;4
