@@ -217,10 +217,11 @@ fn each_operand(
     for (index, argument) in a.iter().enumerate() {
         match argument.core_ref() {
             CoreRef::Reference(reference) => {
-                // A reference of several areas is #VALUE! before the kernel runs, as for every
-                // ToolPak function (`calc_catalogue::arguments::toolpak`).
+                // A reference of several areas is #VALUE!, as for every ToolPak function
+                // (`calc_catalogue::arguments::toolpak`: `=IMSUM((A1:A2,B1:B3),"4-i")` is #VALUE!);
+                // the call applies that before the kernel runs, and this states the same rule.
                 let [area] = reference.areas() else {
-                    return Err(site.not_modelled(Some(index)));
+                    return fail(WorksheetErrorCode::Value);
                 };
                 let area = *area;
                 let cells = super::aggregate::reader(site, sv, index)?;
