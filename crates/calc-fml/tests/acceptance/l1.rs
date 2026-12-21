@@ -860,6 +860,17 @@ mod arrays {
             (format!("=OFFSET(LAMBDA(r,XLOOKUP(10,r,A1:A3))(B1:B3),COUNT({u}),0)"), vec![n(4.0)]),
             (format!("=OFFSET(INDEX(A1:A5,1+0,1),COUNT({u}),0)"), vec![n(4.0)]),
             (format!("=OFFSET(INDEX(A1:A5,1,1+0),COUNT({u}),0)"), vec![n(4.0)]),
+            // INDEX by a selector worked out over one value standing for a whole array shows the
+            // whole's answer, from a range or an array; a written row picking a cell of the one
+            // value's area shows the one value's (Excel 16.0.20625, cfr2 fx-fn-x02-1, B10-aggregate,
+            // fx-fn-178-1, A1:A6 holding 10..60, C1 100, U standing for 3;1;4 or 4;8;6:
+            // `=INDEX(A1:A6,COUNT(U),1)` 30, `=INDEX(A1:C1,1,COUNT(U))` 100,
+            // `=INDEX({10,1;20,2;30,3;40,4},COUNT(U),2)` 3, `=INDEX(INDIRECT("A1:A"&COUNT(U)),2)`
+            // #REF!).
+            (format!("=INDEX(A1:A5,COUNT({u}),1)"), vec![n(3.0)]),
+            (format!("=INDEX(A1:C1,1,COUNT({u}))"), vec![n(100.0)]),
+            (format!("=INDEX({{10,1;20,2;30,3;40,4}},COUNT({u}),2)"), vec![n(3.0)]),
+            (format!(r#"=INDEX(INDIRECT("A1:A"&COUNT({u})),2)"#), vec![e(W::Ref)]),
             // The range operator over a reference carrying the whole's is worked out over both: it
             // shows the area from the whole's cell, and a function reading it sees the one value's
             // (Excel 16.0.20625, cfr2 fx-fn-178-1, fx-fn-ff0-1, fx-fn-b9u-2, A1:A6 holding 10..60
