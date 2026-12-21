@@ -473,7 +473,7 @@ ported_shared_family! {
         let to = super::kit::text_arg(s, a, 2)?.to_string_lossy();
         match k::misc_conversion_family::convert_kernel(x, &from, &to) {
             Ok(n) if overflow => Ok(CalcValue::excel_overflow_number(n).expect("the overflow number unchanged")),
-            result => out(s, result),
+            result => out_with_subnormal(s, result),
         }
     }
 }

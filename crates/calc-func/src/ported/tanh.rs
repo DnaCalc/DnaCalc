@@ -1,5 +1,4 @@
 use crate::ported::excel_numeric::{excel_expm1_spilled, excel_x87_add, excel_x87_div};
-use crate::value::WorksheetErrorCode;
 
 pub fn tanh_kernel(n: f64) -> f64 {
     // For small arguments the denominator uses the same stored expm1 pair as SINH
