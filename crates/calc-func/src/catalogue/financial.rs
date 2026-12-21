@@ -680,8 +680,13 @@ ported_shared_family! {
         out(s, dep::db_kernel(cost, salvage, life, period, month))
     }
     24 ddb_fn |s, a, sv| {
-        let (cost, salvage, life, period) = (num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, num(s, a, 3)?);
-        let factor = if a.len() > 4 { num(s, a, 4)? } else { 2.0 };
+        // Each argument is read as a value; one past the double range is handed on and the kernel's
+        // finiteness check makes it #NUM!, after every argument is read (Excel 16.0.20625, cfr2
+        // fx-fn-nu0-6, B3 = ROUND(8E+307*2,-308): =DDB(B3,100,5,1,"bad") and
+        // =DDB(1000,B3,5,"bad") are #VALUE!).
+        let (cost, salvage, life, period) =
+            (num_as_stored(s, a, 0)?, num_as_stored(s, a, 1)?, num_as_stored(s, a, 2)?, num_as_stored(s, a, 3)?);
+        let factor = if a.len() > 4 { num_as_stored(s, a, 4)? } else { 2.0 };
         out_with_subnormal(s, dep::ddb_kernel(cost, salvage, life, period, factor))
     }
     25 vdb_fn |s, a, sv| {
@@ -740,6 +745,38 @@ mod tests {
         assert_eq!(call(&[CalcValue::number(100.0), CalcValue::number(10.0), overflow()]).unwrap(), CalcValue::error(W::Num));
         // Excel 16.0.20625, cfr2 B21: =SLN(C2,100,0) is #DIV/0!, the life judged before the cost.
         assert_eq!(call(&[overflow(), CalcValue::number(100.0), CalcValue::number(0.0)]).unwrap(), CalcValue::error(W::Div0));
+    }
+
+    /// Excel 16.0.20625 (cfr2 fx-fn-nu0-6, B3 = ROUND(8E+307*2,-308)): DDB reads all arguments
+    /// before rejecting an overflowed number, so `=DDB(B3,100,5,1,"bad")` and
+    /// `=DDB(1000,B3,5,"bad")` are #VALUE! while an overflowed argument with valid siblings is
+    /// #NUM!.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn ddb_reads_all_arguments_before_rejecting_overflow() {
+        let overflow = || CalcValue::excel_overflow_number(f64::NAN).expect("a NaN");
+        let text = |s: &str| CalcValue::text(ExcelText::from_interop_assignment(s));
+        let call = |args: &[CalcValue]| {
+            let numeric = NumericMode::Fast;
+            let mut services = EvalServices::new(&numeric);
+            ddb_fn(args, &mut services)
+        };
+        assert_eq!(
+            call(&[overflow(), CalcValue::number(100.0), CalcValue::number(5.0), CalcValue::number(1.0), text("bad")]).unwrap(),
+            CalcValue::error(W::Value)
+        );
+        assert_eq!(
+            call(&[CalcValue::number(1000.0), overflow(), CalcValue::number(5.0), text("bad")]).unwrap(),
+            CalcValue::error(W::Value)
+        );
+        assert_eq!(
+            call(&[overflow(), CalcValue::number(100.0), CalcValue::number(5.0), CalcValue::number(1.0), CalcValue::number(2.0)]).unwrap(),
+            CalcValue::error(W::Num)
+        );
+        assert_eq!(
+            call(&[CalcValue::number(1000.0), overflow(), CalcValue::number(5.0), CalcValue::number(1.0)]).unwrap(),
+            CalcValue::error(W::Num)
+        );
     }
 
     /// Excel 16.0.20625 (cfr2 flag-221..flag-234, A5 = ROUND(8E+307*2,-308), A7 = -A5): RATE reads
