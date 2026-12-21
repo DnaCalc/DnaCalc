@@ -19870,10 +19870,48 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("worksheet-tab-menu")],
     },
+    // U1, dc-a8h40: Excel's status bar.
+    Case {
+        name: "Classic's status bar shows Average, Count and Sum, and its chooser adds Numerical Count, Minimum and Maximum",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "1\u{e007}2\u{e007}text\u{e007}6\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A4]", "6")),
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Absent("status-figures")),
+            Action::ShiftClick("[data-cell=A5]"),
+            Action::Wait(Check::Text("status-figures", "Average: 3Count: 4Sum: 9")),
+            Action::ContextClick("strip", false),
+            Action::Wait(Check::Rendered("[data-dnacalc='status-chooser']", true)),
+            Action::SetChecked("[data-dnacalc='status-chooser'] [data-figure='numerical-count'] input", true),
+            Action::SetChecked("[data-dnacalc='status-chooser'] [data-figure='minimum'] input", true),
+            Action::SetChecked("[data-dnacalc='status-chooser'] [data-figure='maximum'] input", true),
+            Action::Wait(Check::Text("status-figures", "Average: 3Count: 4Numerical Count: 3Minimum: 1Maximum: 6Sum: 9")),
+            Action::Keys("[data-dnacalc='status-chooser'] [data-figure='maximum'] input", "\u{e00c}"),
+            Action::Wait(Check::Absent("status-chooser")),
+        ],
+        checks: &[Check::Text("mode", "Ready")],
+    },
+    Case {
+        name: "Classic's status bar switches the sheet view and zooms with its slider buttons",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-dnacalc='view-mode'][data-mode='normal']", "aria-pressed", "true")),
+            Action::Click("[data-dnacalc='view-mode'][data-mode='page-break-preview']"),
+            Action::Wait(Check::Attr("[data-dnacalc='view-mode'][data-mode='page-break-preview']", "aria-pressed", "true")),
+            Action::Click("[data-dnacalc='view-mode'][data-mode='normal']"),
+            Action::Wait(Check::Attr("[data-dnacalc='view-mode'][data-mode='normal']", "aria-pressed", "true")),
+            Action::Click("zoom-in"),
+            Action::Wait(Check::Text("zoom", "110%")),
+            Action::Click("zoom-out"),
+            Action::Wait(Check::Text("zoom", "100%")),
+        ],
+        checks: &[Check::Value("[data-dnacalc='zoom-range']", "100")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 535;
+const DIALOG_CASES: usize = 537;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -24289,4 +24327,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-resize-either-side", 532),
     dialog_single_case("classic-new-sheet-button", 533),
     dialog_single_case("classic-tab-menu", 534),
+    dialog_single_case("classic-status-figures", 535),
+    dialog_single_case("classic-status-views", 536),
 ];

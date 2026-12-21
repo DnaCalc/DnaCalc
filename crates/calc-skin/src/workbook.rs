@@ -221,6 +221,8 @@ pub enum WorkbookQuery {
     },
     DependencyAtlas,
     CompareCells { left: Key, right: Key },
+    /// The status bar's figures over the selected areas.
+    SelectionStats { areas: Vec<Area> },
     Issues {
         scope: SourceRef,
     },
@@ -401,6 +403,41 @@ pub struct SheetSummary {
     pub worksheet: bool,
     #[serde(default)]
     pub chart: bool,
+}
+
+/// Excel's status-bar figures over a selection: Count is the cells that are not empty, the
+/// others are over its numbers. Text, logical values and empty cells are not numbers; with an
+/// error in the selection Excel shows Count alone, so `errors` says to.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelectionStats {
+    pub count: u64,
+    pub numbers: u64,
+    /// The bits of the sum, the minimum and the maximum of the numbers (binary64).
+    pub sum: u64,
+    pub min: Option<u64>,
+    pub max: Option<u64>,
+    pub errors: bool,
+    /// Average, Minimum, Maximum and Sum as the status bar shows them (Excel's General format
+    /// in the workbook's culture); empty without numbers.
+    pub text: SelectionStatsText,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelectionStatsText {
+    pub average: String,
+    pub min: String,
+    pub max: String,
+    pub sum: String,
+}
+
+impl SelectionStats {
+    pub fn sum(&self) -> f64 {
+        f64::from_bits(self.sum)
+    }
+
+    pub fn average(&self) -> Option<f64> {
+        (self.numbers > 0).then(|| self.sum() / self.numbers as f64)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

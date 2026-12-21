@@ -7027,3 +7027,22 @@ fn the_tab_menu_inserts_after_moves_hides_unhides_and_deletes_worksheets() {
     assert!(operator.commit(revised(10, stamp(), ModelChange::DeleteSheet { sheet: first })).is_err());
     assert!(operator.commit(revised(11, stamp(), ModelChange::SetSheetHidden { sheet: first, hidden: true })).is_err());
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_status_bar_figures_count_cells_and_sum_numbers() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    for (row, text) in [(1, "1"), (2, "2"), (3, "text"), (4, "=A1+A2*2.5")] {
+        let id = u64::from(row);
+        operator.commit(revised(id, stamp(), ModelChange::Enter { at: at(row, 1), text: text.into() })).unwrap();
+    }
+    let stats = ask(&operator, query::SelectionStatsOf { areas: vec![Area(at(1, 1), at(6, 1))] });
+    assert_eq!((stats.count, stats.numbers, stats.errors), (4, 3, false));
+    assert_eq!((stats.text.sum.as_str(), stats.text.average.as_str()), ("9", "3"));
+    assert_eq!((stats.text.min.as_str(), stats.text.max.as_str()), ("1", "6"));
+    let whole = ask(&operator, query::SelectionStatsOf { areas: vec![Area(at(1, 1), at(1_048_576, 2))] });
+    assert_eq!((whole.count, whole.numbers, whole.text.sum.as_str()), (4, 3, "9"));
+}

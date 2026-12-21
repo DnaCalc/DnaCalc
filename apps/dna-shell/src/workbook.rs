@@ -19,6 +19,7 @@ mod macros;
 mod proposals;
 mod sheet_rename;
 mod sheet_tab_menu;
+mod status_bar;
 mod studio;
 mod system_clipboard;
 mod view_requests;
@@ -1378,7 +1379,9 @@ pub fn workbook(
                     on:click=move |_| { let _ = session.command("grid.new-worksheet"); }>"+"</button>
             </nav>
             {sheet_tab_menu.view(session)}
-            <footer class="dna-book-strip" role="status" data-dnacalc="strip">
+            {status_bar::chooser(session)}
+            <footer class="dna-book-strip" role="status" data-dnacalc="strip"
+                on:contextmenu=move |event: leptos::ev::MouseEvent| status_bar::open_chooser(session, &event)>
                 <span data-dnacalc="mode">{move || session.mode().label()}</span>
                 {move || session.selection().filter(|s| !s.grouped.is_empty()).map(|s| view! {
                     <span data-dnacalc="grouped-sheets">{format!("Grouped: {} sheets", s.grouped.len())}</span>
@@ -1419,6 +1422,8 @@ pub fn workbook(
                 }}</span>
                 <span>{move || dna_kit::paste_special::clipboard_notice(session)}</span>
                 <span>{move || session.notice()}</span>
+                {status_bar::figures(session)}
+                {move || (session.view().0 == "classic").then(|| status_bar::view_controls(session))}
                 {move || if session.view().0 == "classic" {
                     view! {
                         <button type="button" data-dnacalc="zoom" data-dna-action-field title="Worksheet zoom"
