@@ -107,7 +107,7 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
     // array of references; TYPE reads each held reference as #VALUE! (the array is of type 64).
     unary(ISFORMULA, "ISFORMULA", REFERENCE).with_context(&[super::ContextFacility::Host])
         .with_three_d(super::ThreeD::new(None, Some(&[]), None))
-        .with_traits(super::EntryTraits::NONE.lift_dynamic_references().lift_computed_array()),
+        .with_traits(super::EntryTraits::NONE.lift_dynamic_references().lift_computed_array().shaped_by_reference()),
     unary(TYPE, "TYPE", TYPE_VALUE)
         .with_three_d(super::ThreeD::new(None, None, Some(&[])))
         .with_traits(super::EntryTraits::NONE.value_error_references()),

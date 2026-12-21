@@ -227,7 +227,8 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
     .with_traits(
         super::EntryTraits::NONE
             .intersect_legacy_result()
-            .lift_dynamic_references(),
+            .lift_dynamic_references()
+            .shaped_by_reference(),
     ),
     eager(
         COLUMN,
@@ -240,7 +241,8 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
     .with_traits(
         super::EntryTraits::NONE
             .intersect_legacy_result()
-            .lift_dynamic_references(),
+            .lift_dynamic_references()
+            .shaped_by_reference(),
     ),
     eager(
         ROWS,

@@ -1458,8 +1458,9 @@ impl<'c> Lowering<'c> {
                     instruction: Instruction::NewArray,
                 });
             }
-            // FORMULATEXT, ISFORMULA, ROW and COLUMN give an answer per cell, row or column of
-            // their reference, as an array of its shape, where a formula takes an array (ROWS's,
+            // A function that answers per cell, row or column of its reference, as an array of its
+            // shape (the catalogue's `shaped_by_reference`: FORMULATEXT, ISFORMULA, ROW and COLUMN),
+            // keeps that shape where a formula takes an array (ROWS's,
             // COLUMNS's and INDEX's array, down through operators and the value parameters of
             // eager functions): there a reference held as a cell gives an array of one too
             // ([`Instruction::FormulaTextSource`]), while an area of one cell gives its one value,
@@ -1474,13 +1475,7 @@ impl<'c> Lowering<'c> {
             let cells_shaped = place == Place::Array
                 && argc == 1
                 && spread == 0
-                && matches!(
-                    target.0.id(),
-                    calc_catalogue::information::ISFORMULA
-                        | calc_catalogue::ported::host_facts::FORMULATEXT
-                        | calc_catalogue::lookup::ROW
-                        | calc_catalogue::lookup::COLUMN
-                );
+                && target.0.traits().shaped_by_reference;
             if cells_shaped {
                 tasks.push(Task::Emit {
                     block,

@@ -470,6 +470,11 @@ pub struct EntryTraits {
     pub retain_subnormal_output: bool,
     /// Require numeric arguments under the entry's strict number policy.
     pub strict_number_arguments: bool,
+    /// The entry answers once per cell, row or column of its one reference, as an array of the
+    /// reference's shape (ISFORMULA, FORMULATEXT, ROW, COLUMN). Where a formula takes an array
+    /// (ROWS's, COLUMNS's and INDEX's array, down through operators and the value parameters of
+    /// eager functions) a reference held as a cell keeps that shape as an array of one.
+    pub shaped_by_reference: bool,
     /// Admission and error rules for 3-D references.
     pub three_d: ThreeD,
     /// How the cells of a range argument are read.
@@ -522,6 +527,7 @@ impl EntryTraits {
         retain_overflow_number: false,
         retain_subnormal_output: false,
         strict_number_arguments: false,
+        shaped_by_reference: false,
         three_d: ThreeD::NONE,
         reading: CellReading::Whole,
     };
@@ -576,6 +582,11 @@ impl EntryTraits {
     pub const fn lift_references_from(mut self, position: u8) -> Self {
         self.lift_dynamic_references = true;
         self.lift_references_from = position;
+        self
+    }
+    /// Answer per cell, row or column of the reference, in its shape ([`Self::shaped_by_reference`]).
+    pub const fn shaped_by_reference(mut self) -> Self {
+        self.shaped_by_reference = true;
         self
     }
     /// Pass a reference array as a whole operand.
