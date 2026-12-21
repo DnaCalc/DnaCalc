@@ -1491,9 +1491,12 @@ impl Run<'_, '_> {
                         Ok(())
                     }
                     Instruction::NearZeroGuard { skip } => {
-                        // Stack: left, right, result.
+                        // Stack: left, right, result. A result worked out over one value standing
+                        // for a whole array is checked where either face is a nonzero number.
                         let top = self.stack.len() - 1;
-                        if !matches!(self.stack[top].as_number(), Some(n) if n != 0.0) {
+                        let nonzero = |value: &CalcValue| matches!(value.as_number(), Some(n) if n != 0.0);
+                        let result = &self.stack[top];
+                        if !nonzero(result) && !result.whole_face().is_some_and(nonzero) {
                             let result = self.stack.pop().expect("the operation's result");
                             self.stack.truncate(top - 2);
                             self.stack.push(result);
@@ -2264,8 +2267,19 @@ impl Run<'_, '_> {
             return completed.map(|()| true);
         }
         if !lifted && !wholes.is_empty() && !target.0.is_resumable() {
+            // A final `+` or `-` retains its operands as it was worked out over them, each carrying
+            // its whole ([`CalcValue::with_whole`]), so that its check adjusts each face by that
+            // face's left operand ([`Run::near_zero_check`]).
+            let retained = retain.then(|| {
+                let mut retained = arguments.clone();
+                for (index, whole) in &wholes {
+                    retained[*index] = retained[*index].clone().with_whole(whole.clone());
+                }
+                retained
+            });
             let value = self.over_both_faces(target, &arguments, wholes, synthetic);
-            let completed = value.map(|value| self.complete_call(target, start, retain, &arguments, value));
+            let retained = retained.as_deref().unwrap_or(&arguments);
+            let completed = value.map(|value| self.complete_call(target, start, retain, retained, value));
             arguments.clear();
             *self.arguments = arguments;
             return completed.map(|()| true);
@@ -4217,22 +4231,41 @@ impl Run<'_, '_> {
     /// exponent unknown, and a non-zero number result is then refused.
     fn near_zero_check(&mut self) -> Result<(), EvalFault> {
         let base = self.stack.len() - 5;
-        let mut left = self.stack[base + 3].as_number();
-        if left.is_none()
-            && self.reader.lotus_evaluation()
-            && matches!(self.stack[base].core_ref(), calc_func::value::CoreRef::Text(_))
-        {
-            // The sheet's Lotus evaluation option reads a text left operand of `+` as 0 (dc-4oy5).
-            left = Some(0.0);
-        }
-        let mut value = self.stack[base + 2].clone();
-        self.stack.truncate(base);
-        if let Some(result) = value.as_number().filter(|result| *result != 0.0) {
+        // A result worked out over one value standing for a whole array carries its answer over
+        // the whole ([`CalcValue::with_whole`]), and so do the operands the operation retained and
+        // their negations: each face is adjusted by its own left operand, and the result keeps its
+        // whole, which a formula naming CELL shows (Excel 16.0.20625, cfr2 fx-fn-b9u-4, U standing
+        // for 3;1;4, A1:A5 holding 10..50 and B1:B5 1..5:
+        // `=XLOOKUP(COUNT(U),B1:B5,A1:A5)+0*CELL("row",A1)` is 30 and
+        // `=SUM(U)+0*CELL("row",A1)` 8).
+        let face = |value: &CalcValue, whole: bool| match value.whole_face() {
+            Some(face) if whole => face.clone(),
+            _ => value.clone().without_whole(),
+        };
+        let adjusted = |whole: bool| -> Result<CalcValue, EvalFault> {
+            let value = face(&self.stack[base + 2], whole);
+            let Some(result) = value.as_number().filter(|result| *result != 0.0) else {
+                return Ok(value);
+            };
+            let mut left = face(&self.stack[base + 3], whole).as_number();
+            if left.is_none()
+                && self.reader.lotus_evaluation()
+                && matches!(face(&self.stack[base], whole).core_ref(), calc_func::value::CoreRef::Text(_))
+            {
+                // The sheet's Lotus evaluation option reads a text left operand of `+` as 0 (dc-4oy5).
+                left = Some(0.0);
+            }
             let Some(left) = left else {
                 return Err(EvalFault::NearZeroFinalSum { result });
             };
-            value = CalcValue::number(calc_func::adjust_final_sum(left, result));
-        }
+            Ok(CalcValue::number(calc_func::adjust_final_sum(left, result)))
+        };
+        let seen = adjusted(false)?;
+        let value = match self.stack[base + 2].whole_face() {
+            Some(_) => seen.with_whole(adjusted(true)?),
+            None => seen,
+        };
+        self.stack.truncate(base);
         self.stack.push(value);
         Ok(())
     }

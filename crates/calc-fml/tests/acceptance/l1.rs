@@ -926,6 +926,14 @@ mod arrays {
             (format!(r#"=CELL("contents",CHOOSE(COUNT({u}),A1,A2,A3))"#), n(3.0)),
             (format!(r#"=CELL("address",A1)&COUNT({u})"#), t("$A$13")),
             (format!(r#"=CELL(IF(COUNT({u})=3,"row","col"),C1)"#), n(1.0)),
+            // Naming CELL counts, as a call never run or as a function value, and a final `+`
+            // keeps its whole (cfr2 fx-fn-b9u-4: `=IF(FALSE,CELL("row",A1),COUNT(U))` 3,
+            // `=LET(f,CELL,f("row",XLOOKUP(COUNT(U),B1:B5,A1:A5)))` 3,
+            // `=XLOOKUP(COUNT(U),B1:B5,A1:A5)+0*CELL("row",A1)` 30, `=SUM(U)+0*CELL("row",A1)` 8).
+            (format!(r#"=IF(FALSE,CELL("row",A1),COUNT({u}))"#), n(3.0)),
+            (format!(r#"=LET(f,CELL,f("row",XLOOKUP(COUNT({u}),A1:A3,B1:B3)))"#), n(3.0)),
+            (format!(r#"=XLOOKUP(COUNT({u}),A1:A3,B1:B3)+0*CELL("row",A1)"#), n(30.0)),
+            (format!(r#"=SUM({u})+0*CELL("row",A1)"#), n(8.0)),
         ] {
             assert_eq!(book.dynamic(&formula), expected, "{formula}");
         }

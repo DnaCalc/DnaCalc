@@ -552,11 +552,20 @@ impl CompiledPlan {
     }
 
     /// Whether the formula shows its answer over the whole array where it was worked out over one
-    /// value standing for one: it calls CELL
-    /// ([`calc_catalogue::arguments::shows_answer_over_whole`]). A syntactic call counts.
+    /// value standing for one: it names CELL
+    /// ([`calc_catalogue::arguments::shows_answer_over_whole`]). The name written counts, as a call
+    /// never run or as a function value (Excel 16.0.20625, cfr2 fx-fn-b9u-4, U standing for 3;1;4:
+    /// `=IF(FALSE,CELL("row",A1),COUNT(U))`, `=LET(f,LAMBDA(r,CELL("row",r)),COUNT(U))` and
+    /// `=LET(f,CELL,f("row",XLOOKUP(COUNT(U),B1:B5,A1:A5)))` are 3).
     pub fn shows_answer_over_whole(&self) -> bool {
-        self.calls()
-            .any(|target| calc_catalogue::arguments::shows_answer_over_whole(target.spelling()))
+        self.blocks.iter().flatten().any(|instruction| match instruction {
+            Instruction::Call { target, .. }
+            | Instruction::LazyCall { target, .. }
+            | Instruction::Function(target) => {
+                calc_catalogue::arguments::shows_answer_over_whole(target.0.spelling())
+            }
+            _ => false,
+        })
     }
 
     /// Whether the plan may read the clock or the random stream anywhere, a defined name's
