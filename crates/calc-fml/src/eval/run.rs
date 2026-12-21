@@ -5013,11 +5013,15 @@ fn one_value_admitted(
             // value, as the whole it stands for ([`CalcArray::given_on_by`]; sweep280 whole r14 nm1,
             // vf3, r15 ix2, t standing for 40;50;60;70: `=COLUMNS(TRANSPOSE(IF(TRUE,t)))` 4,
             // `=TYPE(IF(TRUE,t))` and `=TYPE(INDEX(t,1))` 64, while `=TYPE(t)` is 1 and
-            // `=TYPE(XLOOKUP(60,t,t))` 16).
+            // `=TYPE(XLOOKUP(60,t,t))` 16). The whole such an array stands for is a reference
+            // where it holds the cells of a reference the call gave over the whole
+            // ([`whole_reference`]): that reference is read, as a reference operand is (cfr2
+            // fx-fn-178-1, U standing for 3;1;4: `=TYPE(INDIRECT("A"&COUNT(U)))` is 1, the type of
+            // A3, not 64).
             if array.is_one_value_handed_on()
                 && target.0.legacy_place(index).is_some_and(|place| place.aggregates() && place.intersects_reference(false))
             {
-                return (whole, None);
+                return (whole_reference(array).unwrap_or(whole), None);
             }
             if target.0.notation() != calc_func::Notation::Call || runs_per_element(target, form, index, &whole) {
                 (whole, None)
@@ -5074,12 +5078,18 @@ fn carrying_whole_reference(seen: CalcValue, whole: CalcValue) -> CalcValue {
 /// and `=COLUMN(INDIRECT("R1C"&COUNT(U),FALSE))` 3, while `=COLUMN(OFFSET(A1,0,COUNT(U)))`, from a
 /// cell, is the one value's 2.
 fn whole_read_where(target: Target, index: usize, array: &CalcArray) -> Option<CalcValue> {
-    let whole = array.seen_as_one_value()?.whole_face()?;
-    (whole.as_reference().is_some()
-        && !array.is_one_value_worked_out()
-        && takes_only_a_reference(target, index)
+    (takes_only_a_reference(target, index)
         && !target.0.legacy_place(index).is_some_and(calc_func::LegacyPlace::lifts_references))
-    .then(|| whole.clone())
+    .then(|| whole_reference(array))
+    .flatten()
+}
+
+/// The reference `array` holds the cells of: what INDIRECT, OFFSET or INDEX gave over the whole of
+/// an array given on as one value, which the one value carries ([`Run::both_faces`]); `None` for an
+/// array worked out element by element or one that holds no reference's cells.
+fn whole_reference(array: &CalcArray) -> Option<CalcValue> {
+    let whole = array.seen_as_one_value()?.whole_face()?;
+    (whole.as_reference().is_some() && !array.is_one_value_worked_out()).then(|| whole.clone())
 }
 
 /// Whether argument `index` of `target` runs the call once per element of `whole`: an operator's, a

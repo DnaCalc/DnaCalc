@@ -784,6 +784,10 @@ mod arrays {
             // 4|5, `=COLUMN(OFFSET(A1,0,0,1,COUNT(U)))` 1|2|3,
             // `=COLUMN(INDIRECT("R1C"&COUNT(U),FALSE))` 3, `=COLUMN(OFFSET(A1,0,COUNT(U)))` 2).
             (format!(r#"=ROW(INDIRECT("A"&COUNT({u})))"#), vec![n(3.0)]),
+            // TYPE reads the whole INDIRECT's cells stand for, the whole's reference, not an
+            // array of its cells (Excel 16.0.20625, cfr2 fx-fn-178-1:
+            // `=TYPE(INDIRECT("A"&COUNT(U)))` is 1).
+            (format!(r#"=TYPE(INDIRECT("A"&COUNT({u})))"#), vec![n(1.0)]),
             (format!("=ROW(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0), n(2.0), n(3.0)]),
             (format!("=ROWS(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0)]),
             (format!("=COLUMN(OFFSET(A1:A1,0,COUNT({u})))"), vec![n(4.0)]),
