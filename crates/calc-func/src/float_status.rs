@@ -543,6 +543,9 @@ const CRITERION_CHECKS: &[&str] = &[
 // COUPPCD, DURATION(45000,46000,0.05,0.06,2,1), MDURATION and PRICE(45000,46000,0.05,0.06,100,2,1),
 // the formula is 1, and with a settlement after maturity, #NUM!, 11; and
 // `=IF(C1,1,2)*0+COUPDAYS(45000,46000,2,1)` is 182 (cfr2 flag-122, flag-143).
+// YIELD passes it over too: with f `YIELD(45000,46000,0.05,95,100,2,1)` or `(...,97,...)` the
+// formula is 1, and `=IF(C1,1,2)*0+YIELD(45000,46000,0.05,95,100,2,1)` is 0.07036322150603196
+// (cfr2 flag-264, flag-265, flag-274).
 // COUPNUM lowers it, unlike its siblings: with f `COUPNUM(46000,45000,2,1)`, #NUM!,
 // `COUPNUM(#N/A,46000,2,1)` or `COUPNUM("x",46000,2,1)` the formula is 10 (cfr2 flag-143,
 // flag-281), a ToolPak function reading its own arguments. Inside a criterion it is checked, and
@@ -550,11 +553,14 @@ const CRITERION_CHECKS: &[&str] = &[
 // functions). A valid COUPNUM while it is raised gave Excel no answer at all (flag-281: the four
 // calls `COUPNUM(45000,46000,2,1)`, `(...,2,0)`, `(...,2)` and the bare `+COUPNUM(...)` each lost
 // the connection to Excel), so its #NUM! here is the checked rule's, not a recorded answer.
+// CHIINV and CHISQ.INV.RT pass it over: with K1 past the largest,
+// `=IF(K1,1,2)*0+IFERROR((CHIINV(0.5,3)="")*0,10)+IFERROR(ROUND(5,0)*0,1)` and the same with
+// `CHISQ.INV.RT(0.5,2)` are 1 (cfr2 B09-bonds).
 // ACCRINT stays unmeasured.
 const FORMULA_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "ADDRESS", "ASC", "AVEDEV", "BESSELI",
     "BESSELJ", "BESSELK", "BESSELY", "BETA.DIST", "BETA.INV", "BETADIST", "BETAINV", "BINOM.DIST.RANGE", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "CELL",
-    "CHAR", "CHOOSE", "CHOOSECOLS", "CHOOSEROWS", "CLEAN", "CODE", "CONFIDENCE", "CONFIDENCE.NORM",
+    "CHAR", "CHIINV", "CHISQ.INV.RT", "CHOOSE", "CHOOSECOLS", "CHOOSEROWS", "CLEAN", "CODE", "CONFIDENCE", "CONFIDENCE.NORM",
     "CONFIDENCE.T", "COUPDAYBS", "COUPDAYS", "COUPDAYSNC", "COUPNCD", "COUPPCD", "DATEDIF",
     "DAVERAGE", "DAYS", "DB", "DBCS", "DCOUNT", "DCOUNTA", "DDB", "DEGREES",
     "DELTA", "DEVSQ", "DGET", "DISC", "DMAX", "DMIN", "DOLLAR", "DOLLARDE", "DOLLARFR", "DPRODUCT",
@@ -575,7 +581,7 @@ const FORMULA_PASSES: &[&str] = &[
     "TEXT", "TEXTSPLIT", "TINV", "TRANSPOSE", "TREND", "TTEST", "UNIQUE", "UPPER", "USDOLLAR",
     "VALUE", "VLOOKUP",
     "VSTACK", "WEEKNUM", "WEIBULL", "WEIBULL.DIST", "XLOOKUP", "XMATCH", "XNPV", "YEARFRAC",
-    "YIELDDISC", "YIELDMAT", "Z.TEST", "ZTEST", "^",
+    "YIELD", "YIELDDISC", "YIELDMAT", "Z.TEST", "ZTEST", "^",
 ];
 
 const FORMULA_CLEARS: &[&str] = &[
@@ -651,6 +657,42 @@ mod tests {
             for name in &lazy {
                 assert!(passes.binary_search(name).is_ok(), "{name} is lazy and does not pass the status over in {:?}", status.place);
             }
+        }
+    }
+
+    /// Excel 16.0.20625 (cfr2 B09-bonds):
+    /// `=IF(K1,1,2)*0+IFERROR((CHIINV(0.5,3)="")*0,10)+IFERROR(ROUND(5,0)*0,1)` and the same with
+    /// `CHISQ.INV.RT(0.5,2)` are 1, so CHIINV and CHISQ.INV.RT pass a formula's raised status over
+    /// (while in a criterion they are checked).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn chiinv_and_chisq_inv_rt_pass_a_formula_status_over() {
+        let [passes, clears, checks] = FloatStatus::formula().table();
+        let [_, _, criterion_checks] = FloatStatus::criterion().table();
+        for (name, p, df) in [("CHIINV", 0.5, 3.0), ("CHISQ.INV.RT", 0.5, 2.0)] {
+            assert!(passes.binary_search(&name).is_ok(), "{name}");
+            assert!(clears.binary_search(&name).is_err(), "{name}");
+            assert!(checks.binary_search(&name).is_err(), "{name}");
+            assert!(criterion_checks.binary_search(&name).is_ok(), "{name}");
+
+            let entry = crate::catalogue::catalogue()
+                .entries()
+                .find(|target| target.entry.spelling == name)
+                .expect("declared")
+                .entry;
+            let crate::catalogue::Kernel::Eager(kernel) = entry.kernel else {
+                panic!("{name} is eager");
+            };
+            let status = FloatStatus::formula();
+            let numeric = crate::value::NumericMode::Fast;
+            let mut services = EvalServices::new(&numeric).with_float_status(&status);
+            status.raise();
+            let arguments = [CalcValue::number(p), CalcValue::number(df)];
+            let result = call(entry, &mut services, &arguments, |services| {
+                kernel(&arguments, services)
+            });
+            assert!(result.is_ok(), "{name}");
+            assert!(status.is_raised(), "{name}");
         }
     }
 
@@ -816,6 +858,44 @@ mod tests {
                 assert!(status.is_raised(), "{name}");
             }
         }
+    }
+
+    /// Excel (cfr2 flag-264, flag-265, flag-274), a formula's status raised:
+    /// `=IF(C1,1,2)*0+IFERROR((YIELD(45000,46000,0.05,95,100,2,1)="")*0,10)+IFERROR(ROUND(5,0)*0,1)`
+    /// is 1 (and alike at price 97), and `=IF(C1,1,2)*0+YIELD(45000,46000,0.05,95,100,2,1)` is
+    /// 0.07036322150603196: YIELD passes the raised status over.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn yield_passes_a_formula_status_over() {
+        let entry = crate::catalogue::catalogue()
+            .entries()
+            .find(|target| target.entry.spelling == "YIELD")
+            .expect("declared")
+            .entry;
+        let status = FloatStatus::formula();
+        let numeric = crate::value::NumericMode::Fast;
+        let env = crate::locale::CalcEnvironment::dates(crate::locale::DateSystem::System1900);
+        let mut services = EvalServices::new(&numeric)
+            .with_environment(&env)
+            .with_float_status(&status);
+        let crate::catalogue::Kernel::Eager(kernel) = entry.kernel else {
+            panic!("YIELD is eager");
+        };
+        status.raise();
+        let arguments = [
+            CalcValue::number(45000.0),
+            CalcValue::number(46000.0),
+            CalcValue::number(0.05),
+            CalcValue::number(95.0),
+            CalcValue::number(100.0),
+            CalcValue::number(2.0),
+            CalcValue::number(1.0),
+        ];
+        let result = call(entry, &mut services, &arguments, |services| {
+            kernel(&arguments, services)
+        });
+        assert_eq!(result.ok(), Some(CalcValue::number(0.07036322150603196)));
+        assert!(status.is_raised());
     }
 
     /// Excel (cfr2 fx-fn-avt-5, a formula's status raised): MAX given #N/A in its list hands it on
