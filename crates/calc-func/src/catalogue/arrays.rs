@@ -369,24 +369,16 @@ fn run_wrap(
     kernel: fn(&[CalcValue]) -> Result<CalcValue, E>,
 ) -> Step<CalcValue> {
     let mut args = prepared(site, a, sv)?;
-    let vector = match args[0].as_array() {
-        Some(array) if a[0].as_reference().is_some() && array.shape() == (ArrayShape { rows: 1, cols: 1 }) => {
-            array.get(0, 0).expect("one cell").clone()
-        }
-        _ => args[0].clone(),
-    };
-    if vector.callable_value().is_none() {
-        match vector.core_ref() {
-            CoreRef::Error(code) => return fail(code),
-            CoreRef::Empty | CoreRef::Missing => return fail(WorksheetErrorCode::Value),
-            _ => {}
-        }
-    }
-    if let Some(count) = args.get_mut(1)
-        && matches!(count.core_ref(), CoreRef::Text(_))
+    // A one-cell reference is its cell, which the kernel reads as any single value.
+    if let Some(array) = args[0].as_array()
+        && a[0].as_reference().is_some()
+        && array.cell_count() == 1
     {
-        *count = CalcValue::number(site.whole_number_argument(1, count)?);
+        args[0] = array.get(0, 0).expect("one cell").clone();
     }
+    // A text count is read here and any error it gives is left in its place, so an error or
+    // blank vector, which the kernel reads first, still decides the call.
+    read_numbers(site, &mut args, &[1], &[])?;
     result(site, kernel(&args))
 }
 
@@ -446,7 +438,9 @@ fn sub_area(site: &Site<'_>, a: &[CalcValue], take: bool) -> Step<Option<CalcVal
 /// (Excel 16.0.20625, sweep280 lookup r12 B-num and C-sel: `=CHOOSEROWS(D1:D5,E1,E2)` over "R2"
 /// and "400%" is rows 2 and 4, `=CHOOSEROWS(D1:D5,TRUE)` row 1, while `=CHOOSEROWS(D1:D5,E1:E2)`,
 /// `=CHOOSEROWS(D1:D5,{"2"})`, `=CHOOSECOLS({1,2,3},{TRUE,2})` and `{"2",#N/A}` are #VALUE! and
-/// `{#N/A,"x"}` #N/A). A selector of several rows and several columns is not read: once every other
+/// `{#N/A,"x"}` #N/A); a LAMBDA a selector array holds is read as the cell shows it, #CALC! (cfr2
+/// B15-arrays: `=CHOOSEROWS(B1:B5,HSTACK(1,LAMBDA(x,x)))` and `=CHOOSECOLS(C1:D2,HSTACK(1,LAMBDA(x,x)))`
+/// are #CALC!). A selector of several rows and several columns is not read: once every other
 /// selector is read it is #VALUE! (`=CHOOSEROWS(D1:D5,{1,#N/A;3,4})` and `=CHOOSECOLS({1,2,3},H1:I2)`
 /// are #VALUE!, `=CHOOSECOLS({1,2,3},{1,2;3,1},#N/A)` #N/A). A first argument of several areas is
 /// #REF! once the selectors are read (`=CHOOSEROWS((D1:D2,C1:C2),1/0)` is #DIV/0!,
@@ -469,6 +463,8 @@ fn choose(
             Some(array) if array.shape().rows > 1 && array.shape().cols > 1 => two_way = true,
             Some(array) => flat.extend(array.iter_row_major().map(|cell| match cell.core_ref() {
                 CoreRef::Text(_) | CoreRef::Logical(_) => CalcValue::error(WorksheetErrorCode::Value),
+                // An error cell, and a LAMBDA by its worksheet face #CALC!, is the selector's error.
+                CoreRef::Error(code) => CalcValue::error(code),
                 _ => cell.clone(),
             })),
             None => flat.push(arg.clone()),
@@ -1247,15 +1243,21 @@ ported_shared_family! {
         {
             scalar_error(array.get(0, 0).expect("one cell"))?;
         }
-        for index in 1..a.len() { args.push(prepared_one(s, a, index, sv)?); }
+        for index in 1..a.len().min(3) { args.push(prepared_one(s, a, index, sv)?); }
         read_numbers(s, &mut args, &[1, 2], &[])?;
-        // Preserve the previous value admission of a one-cell reference pad. Computed
-        // arrays reach the kernel whole (w090-successor-00071-expand-arg4).
-        if a.get(3).is_some_and(|value| value.as_reference().is_some())
-            && let Some(array) = args[3].as_array()
-            && array.shape() == (ArrayShape { rows: 1, cols: 1 })
-        {
-            args[3] = array.get(0, 0).expect("one cell").clone();
+        // The dimensions are checked before the pad is read: a pad of several areas is #VALUE!
+        // only once they hold (`=EXPAND({1},#N/A,2,(A1,B1))` is #N/A).
+        result(s, k::expand_extent(&args))?;
+        if a.len() > 3 {
+            let pad = prepared_one(s, a, 3, sv)?;
+            // A one-cell reference pad is its cell; a computed array reaches the kernel whole
+            // (w090-successor-00071-expand-arg4).
+            args.push(match pad.as_array() {
+                Some(array) if a[3].as_reference().is_some() && array.cell_count() == 1 => {
+                    array.get(0, 0).expect("one cell").clone()
+                }
+                _ => pad,
+            });
         }
         result(s, k::eval_expand_prepared(&args))
     }

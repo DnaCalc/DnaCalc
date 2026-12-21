@@ -354,26 +354,11 @@ fn expand_dimension(raw: f64) -> Result<usize, DynamicArrayReshapeEvalError> {
 /// EXPAND(array, rows, [columns], [pad_with]). A dimension left out, rows as well as columns, is
 /// the array's own (Excel 16.0.20625, sweep280 expand-omit: `=EXPAND({1;2},,2,0)` spills 1, 0 over
 /// 2, 0, `=EXPAND({1,2},2,,0)` 1, 2 over 0, 0, `=EXPAND({1,2},,,0)` is {1,2} and
-/// `=EXPAND(A1:A3,,VSTACK(E1,1))` #VALUE! over A1:A3's first cell).
+/// `=EXPAND(A1:A3,,VSTACK(E1,1))` #VALUE! over A1:A3's first cell). The pad is read after the
+/// dimensions ([`expand_extent`]).
 pub fn eval_expand_prepared(args: &[CalcValue]) -> Result<CalcValue, DynamicArrayReshapeEvalError> {
     let array = materialize_array_arg(&args[0]);
-    // Coercion errors from either dimension precede range validation of the numeric counts.
-    let given = |index: usize| {
-        args.get(index)
-            .filter(|value| !value.is_missing())
-            .map(coerce_prepared_to_whole)
-            .transpose()
-            .map_err(DynamicArrayReshapeEvalError::Preparation)
-    };
-    let (rows, cols) = (given(1)?, given(2)?);
-    let target_rows = rows.map(expand_dimension).transpose()?.unwrap_or(array.shape().rows);
-    let target_cols = cols.map(expand_dimension).transpose()?.unwrap_or(array.shape().cols);
-    if target_rows < array.shape().rows || target_cols < array.shape().cols {
-        return Err(DynamicArrayReshapeEvalError::DimensionTooSmall);
-    }
-    check_generated_shape(target_rows, target_cols)?;
-    made_extent(target_rows, target_cols)?;
-
+    let (target_rows, target_cols) = expand_extent(args)?;
     let pad_cell = if let Some(arg) = args.get(3) {
         if matches!(arg.core_ref(), CoreRef::Array(_)) {
             return Err(DynamicArrayReshapeEvalError::Preparation(
@@ -395,6 +380,29 @@ pub fn eval_expand_prepared(args: &[CalcValue]) -> Result<CalcValue, DynamicArra
         }
     }
     build_array(target_rows, target_cols, cells)
+}
+
+/// EXPAND's rows and columns, read and checked before the pad is read at all: an error in a
+/// dimension, a dimension too small or too large is the result whatever the pad is (Excel
+/// 16.0.20625, cfr2 B15-arrays: `=EXPAND({1},#N/A,2,(A1,B1))` and `=EXPAND({1},#N/A,2,B1:B2)` are
+/// #N/A, while `=EXPAND({1,2},1,2,{3,4})` is #VALUE! from its array pad).
+pub fn expand_extent(args: &[CalcValue]) -> Result<(usize, usize), DynamicArrayReshapeEvalError> {
+    let shape = args[0].as_array().map_or(ArrayShape { rows: 1, cols: 1 }, CalcArray::shape);
+    let given = |index: usize| {
+        args.get(index)
+            .filter(|value| !value.is_missing())
+            .map(coerce_prepared_to_whole)
+            .transpose()
+            .map_err(DynamicArrayReshapeEvalError::Preparation)
+    };
+    let (rows, cols) = (given(1)?, given(2)?);
+    let target_rows = rows.map(expand_dimension).transpose()?.unwrap_or(shape.rows);
+    let target_cols = cols.map(expand_dimension).transpose()?.unwrap_or(shape.cols);
+    if target_rows < shape.rows || target_cols < shape.cols {
+        return Err(DynamicArrayReshapeEvalError::DimensionTooSmall);
+    }
+    check_generated_shape(target_rows, target_cols)?;
+    Ok((target_rows, target_cols))
 }
 
 fn should_ignore_cell(cell: &CalcValue, ignore_mode: usize) -> bool {

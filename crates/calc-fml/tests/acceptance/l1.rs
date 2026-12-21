@@ -495,6 +495,21 @@ mod arrays {
         );
     }
 
+    /// EXPAND reads its dimensions before its pad, and a LAMBDA a selector array of CHOOSEROWS or
+    /// CHOOSECOLS holds is read as #CALC! (Excel 16.0.20625, cfr2 B15-arrays:
+    /// `=EXPAND({1},#N/A,2,(A1,B1))` #N/A, `=CHOOSEROWS(B1:B5,HSTACK(1,LAMBDA(x,x)))` and
+    /// `=CHOOSECOLS(C1:D2,HSTACK(1,LAMBDA(x,x)))` #CALC!).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn expand_pad_after_dimensions_and_lambda_selectors() {
+        let mut book = Book::new();
+        book.number("A1", 10.0).number("B1", 1.0).number("B2", 2.0);
+        assert_eq!(book.dynamic("=EXPAND({1},#N/A,2,(A1,B1))"), e(W::NA));
+        assert_eq!(book.dynamic("=EXPAND({1},#N/A,2,B1:B2)"), e(W::NA));
+        assert_eq!(book.dynamic("=CHOOSEROWS(B1:B2,HSTACK(1,LAMBDA(x,x)))"), e(W::Calc));
+        assert_eq!(book.dynamic("=CHOOSECOLS(B1:B2,HSTACK(1,LAMBDA(x,x)))"), e(W::Calc));
+    }
+
     /// W111 typed cases 00766-00770: scalar WRAPCOLS vectors retain their value
     /// and do not acquire the padding rows that an actual array acquires; the value is a vector of
     /// one cell, so the result is a one-cell array (Excel 16.0.20625, sweep280 cfr2 N11 and whole r7
