@@ -790,6 +790,20 @@ mod arrays {
             (format!("=COLUMN(OFFSET(A1,0,0,1,COUNT({u})))"), vec![n(1.0), n(2.0), n(3.0)]),
             (format!(r#"=COLUMN(INDIRECT("R1C"&COUNT({u}),FALSE))"#), vec![n(3.0)]),
             (format!("=COLUMN(OFFSET(A1,0,COUNT({u})))"), vec![n(2.0)]),
+            // ROW reads where the whole's area is also through INDEX, by the row alone or by a row
+            // worked out, and through IF choosing an area, while XLOOKUP's cell is the one value's
+            // (Excel 16.0.20625, cfr2 fx-fn-ff0-1, fx-fn-ff0-2, fx-fn-x02-1, A1:A6 holding 10..60
+            // and B1:B5 1..5: `=ROW(INDEX(A1:A5,COUNT(U)))` 3, `=ROW(INDEX(A1:C5,COUNT(U),1))` 3,
+            // `=ROW(INDEX((A1:A5,C1:C5),COUNT(U),1,1))` 3, `=ROW(IF(COUNT(U)=3,A3:A3,A1:A1))` 3,
+            // `=ROW(OFFSET(A1:A1,COUNT(U),0))` 4, `=ROW(INDIRECT("A1:A"&COUNT(U)))` spills 1;2;3,
+            // `=ROW(XLOOKUP(COUNT(U),B1:B5,A1:A5))` 1).
+            (format!("=ROW(INDEX(A1:A5,COUNT({u})))"), vec![n(3.0)]),
+            (format!("=ROW(INDEX(A1:C5,COUNT({u}),1))"), vec![n(3.0)]),
+            (format!("=ROW(INDEX((A1:A5,C1:C5),COUNT({u}),1,1))"), vec![n(3.0)]),
+            (format!("=ROW(IF(COUNT({u})=3,A3:A3,A1:A1))"), vec![n(3.0)]),
+            (format!("=ROW(OFFSET(A1:A1,COUNT({u}),0))"), vec![n(4.0)]),
+            (format!(r#"=ROW(INDIRECT("A1:A"&COUNT({u})))"#), vec![n(1.0), n(2.0), n(3.0)]),
+            (format!("=ROW(XLOOKUP(COUNT({u}),A1:A3,B1:B3))"), vec![n(1.0)]),
             // A value parameter (ISNUMBER's, ISBLANK's) reads the cells INDIRECT and INDEX show,
             // the whole's, while OFFSET from a cell shows the one value's cell (Excel 16.0.20625,
             // cfr2 fx-fn-x02-1, SUM(U) 3 over the one value and 8 over the whole, A3 a number and

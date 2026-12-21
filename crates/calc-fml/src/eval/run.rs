@@ -2351,7 +2351,9 @@ impl Run<'_, '_> {
     /// A function that returns an array, given one value standing for a whole array at the
     /// positions of `wholes` ([`one_value_admitted`]), runs over the whole arrays there and over
     /// the one values in `arguments`: its answer is the first, given on as one value of which a
-    /// function reads the second ([`calc_catalogue::arguments::returns_array`]).
+    /// function reads the second ([`calc_catalogue::arguments::returns_array`]). Out of line, so
+    /// that it adds nothing to the frame of [`Run::call_admitted`] on the recursive eval path.
+    #[inline(never)]
     fn over_whole_and_one_value(
         &mut self,
         target: Target,
@@ -2398,10 +2400,16 @@ impl Run<'_, '_> {
             return Ok(with_whole_face(seen, shown, self.one_values));
         }
         // A reference the call gives over the whole array (XLOOKUP's return range) shows its values
-        // (`=XLOOKUP(5,t,A1:A3)` is A3's value; sweep280 whole r10 vs6).
-        let shown = match shown.as_reference() {
-            Some(reference) if shown.callable_value().is_none() => self.reader.values_of(reference)?,
-            _ => shown,
+        // (`=XLOOKUP(5,t,A1:A3)` is A3's value; sweep280 whole r10 vs6). Where the one value's answer
+        // is a reference too, it carries the whole's, as [`Run::both_faces`] gives it, so that a place
+        // that takes one reference reads where the whole's cells are ([`whole_read_where`]; Excel
+        // 16.0.20625, cfr2 fx-fn-ff0-1, fx-fn-x02-1, U standing for 3;1;4:
+        // `=ROW(INDEX(A1:A5,COUNT(U)))` and `=ROW(INDEX(A1:A6,COUNT(U)))` are 3).
+        let (shown, seen) = match shown.as_reference() {
+            Some(reference) if shown.callable_value().is_none() => {
+                (self.reader.values_of(reference)?, carrying_whole_reference(seen, shown.clone()))
+            }
+            _ => (shown, seen),
         };
         // An error both faces give is that error, one value, not an array (sweep280 whole r15 ix2, t
         // standing for 40;50;60;70: `=TYPE(INDEX(t,4))` 64 but `=TYPE(INDEX(t,5))` 16; r10 ie1,
@@ -3395,6 +3403,9 @@ impl Run<'_, '_> {
         // argument and are worked out over both faces ([`CalcValue::with_whole`]; Excel 16.0.20625,
         // sweep280 whole r15 tj2, t standing for 4;9;2;5: `=IF(SUM(t)>10,"big","small")` is small
         // while `=VSTACK(IF(..),0)` spills big;0, and `=VSTACK(IFERROR(1/(SUM(t)-4),"e"),0)` 0.0625;0).
+        // A reference held as an area each face chooses is given on as a call's over both faces is
+        // ([`Run::both_faces`]), so that a place that takes one reference reads where the whole's is
+        // (cfr2 fx-fn-ff0-2, U standing for 3;1;4: `=ROW(IF(COUNT(U)=3,A3:A3,A1:A1))` is 3).
         if call.values.iter().flatten().any(|value| value.whole_face().is_some()) {
             if let Some(index) = call.values.iter().position(Option::is_none) {
                 return Ok(LazyNext::Wanted(index));
@@ -3412,7 +3423,8 @@ impl Run<'_, '_> {
             let (seen, whole) = (face(false), face(true));
             let seen = self.lazy_face(target, lifted_admission, seen)?;
             let whole = self.lazy_face(target, lifted_admission, whole)?;
-            self.stack.push(with_whole_face(seen, whole, self.one_values));
+            let value = self.both_faces(seen, whole)?;
+            self.stack.push(value);
             return Ok(LazyNext::Pushed);
         }
         // IFERROR and IFNA over an array given on as one value work out both ([`Run::over_one_value`]).
@@ -5027,6 +5039,17 @@ fn reference_faces(operand: &CalcValue) -> Option<(CalcValue, CalcValue)> {
         Some(array) if array.is_one_value() => array.seen_as_one_value().and_then(carried),
         Some(_) => None,
         None => carried(operand),
+    }
+}
+
+/// `seen`, a call's answer over the one values, carrying `whole`, its answer over the whole arrays,
+/// where both are references ([`Run::over_whole_and_one_value`]); anything else as it is.
+fn carrying_whole_reference(seen: CalcValue, whole: CalcValue) -> CalcValue {
+    let reference = |value: &CalcValue| value.as_reference().is_some() && value.callable_value().is_none();
+    if reference(&seen) && reference(&whole) {
+        seen.without_whole().with_whole(whole.without_whole())
+    } else {
+        seen
     }
 }
 
