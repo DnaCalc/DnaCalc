@@ -20,8 +20,6 @@ pub(super) struct ShownFile {
     pub(super) format: SpreadsheetFormat,
     /// Whether it changed since it was opened or last saved.
     pub(super) unsaved: bool,
-    /// Classic's page shows it (else the old page's worker holds it).
-    classic: bool,
 }
 
 impl ShownFile {
@@ -62,31 +60,15 @@ impl App {
         }
     }
 
-    /// The workbook on show: Classic's when the new page is connected, else the old page's
-    /// worker's. `None` while it is busy.
+    /// The workbook on show: Classic's when its page is connected, else the provisional workbook a
+    /// COM client works on. `None` while it is busy.
     pub(super) fn shown_file(&self) -> Option<ShownFile> {
-        let skin = self.skin.try_borrow().ok()?;
-        if let Some(primary) = skin.primary() {
-            let file = primary.host().file()?;
-            return Some(ShownFile {
-                title: file.name,
-                location: file.location.map(PathBuf::from),
-                format: file.format,
-                unsaved: file.unsaved,
-                classic: true,
-            });
-        }
-        drop(skin);
-        let server = self.server.try_borrow().ok()?;
-        let book = server.book();
-        let session = book.shared_session();
-        let location = session.try_borrow().ok()?.file_location().map(PathBuf::from);
+        let file = self.with_shown_host(|host| host.file()).flatten()?;
         Some(ShownFile {
-            title: book.name().to_owned(),
-            location,
-            format: book.output_format(),
-            unsaved: book.changed(),
-            classic: false,
+            title: file.name,
+            location: file.location.map(PathBuf::from),
+            format: file.format,
+            unsaved: file.unsaved,
         })
     }
 
@@ -98,13 +80,11 @@ impl App {
         let path = match (!save_as).then(|| file.saved_in_place()).flatten() {
             Some(path) => path,
             None => {
-                // Classic saves either format; the old page's worker saves its own.
+                // The workbook's own format first; either workbook format may be chosen.
                 let mut filters = vec![save_filter(file.format)];
-                if file.classic {
-                    for other in [SpreadsheetFormat::Xlsx, SpreadsheetFormat::Xlsm] {
-                        if other != file.format {
-                            filters.push(save_filter(other));
-                        }
+                for other in [SpreadsheetFormat::Xlsx, SpreadsheetFormat::Xlsm] {
+                    if other != file.format {
+                        filters.push(save_filter(other));
                     }
                 }
                 match dialogs::save_file_named(
@@ -119,43 +99,26 @@ impl App {
                 }
             }
         };
-        let format = match format_of(&path) {
-            Some(chosen) if file.classic => chosen,
-            _ => file.format,
-        };
+        let format = format_of(&path).unwrap_or(file.format);
         self.write_shown(&path, format)
     }
 
     /// Writes the workbook on show to `path` in `format`; it then has that name and place.
     fn write_shown(&self, path: &Path, format: SpreadsheetFormat) -> Result<bool, String> {
         let full_name = path.to_string_lossy().into_owned();
-        let classic = {
-            let skin = self.skin.try_borrow().map_err(|_| busy())?;
-            match skin.primary() {
-                Some(primary) => {
-                    let host = primary.host();
-                    host.file().ok_or_else(busy)?;
-                    Some(host.save_as(&full_name, format, |bytes| write_replacing(path, bytes)))
-                }
-                None => None,
-            }
-        };
-        if let Some(saved) = classic {
-            // Its name and folder changed: the object model and the COM registration follow.
-            if saved == Ok(true) {
-                self.classic_seen.replace(None);
-                self.sync_classic_automation();
-            }
-            return saved;
+        let saved = self
+            .with_shown_host(|host| {
+                host.file().ok_or_else(busy)?;
+                host.save_as(&full_name, format, |bytes| write_replacing(path, bytes))
+            })
+            .ok_or_else(busy)?;
+        // Its name and folder changed: the object model and the COM registration follow.
+        if saved == Ok(true) {
+            self.classic_seen.replace(None);
+            self.sync_classic_automation();
+            self.publish_workbook();
         }
-        {
-            let mut server = self.server.try_borrow_mut().map_err(|_| busy())?;
-            let (bytes, _) = server.book_mut().save()?;
-            write_replacing(path, &bytes)?;
-            server.set_file_location(full_name);
-        }
-        self.publish_workbook();
-        Ok(true)
+        saved
     }
 
     /// Open: the program's dialog, then the page opens the chosen workbook (asking first, in the
@@ -254,7 +217,6 @@ mod tests {
             location: location.map(PathBuf::from),
             format,
             unsaved: true,
-            classic: true,
         }
     }
 

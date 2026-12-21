@@ -1,8 +1,8 @@
 //! The workbook object model add-ins see, bound to DNA Calc's session: one binding for both
-//! modes. App mode reaches its session through the page's `Server`; the `--engine` harness
-//! holds its `HostSession` directly. Member semantics live in `calc_host::automation`.
+//! modes. App mode binds the session of the workbook on show in the program's runtime (Classic's,
+//! or the provisional one before Classic's page connects); the `--engine` harness holds its
+//! `HostSession` directly. Member semantics live in `calc_host::automation`.
 use calc_addin_host::AddinHost;
-use dna_calc_worker::server::Server;
 use std::{
     cell::{Cell, RefCell},
     rc::{Rc, Weak},
@@ -12,7 +12,6 @@ use std::{
 /// invocation and outside an event, which carry their own access).
 #[derive(Clone)]
 pub(crate) enum SessionAccess {
-    Server(Weak<RefCell<Server>>),
     Session(Weak<RefCell<calc_host::HostSession>>),
 }
 
@@ -22,15 +21,6 @@ impl SessionAccess {
         call: impl FnOnce(&calc_host::HostSession) -> T,
     ) -> Result<T, calc_object_model::AutoError> {
         match self {
-            SessionAccess::Server(server) => {
-                let server = server
-                    .upgrade()
-                    .ok_or(calc_object_model::AutoError::Disconnected)?;
-                let server = server
-                    .try_borrow()
-                    .map_err(|_| calc_host::automation::busy())?;
-                Ok(call(&server.book().session()))
-            }
             SessionAccess::Session(session) => {
                 let session = session
                     .upgrade()
@@ -169,15 +159,6 @@ impl calc_host::automation::AutomationHost for DesktopAutomationHost {
             -> Result<calc_object_model::AutoValue, calc_object_model::AutoError>,
     ) -> Result<calc_object_model::AutoValue, calc_object_model::AutoError> {
         match &self.session {
-            SessionAccess::Server(server) => {
-                let server = server
-                    .upgrade()
-                    .ok_or(calc_object_model::AutoError::Disconnected)?;
-                let mut server = server
-                    .try_borrow_mut()
-                    .map_err(|_| calc_host::automation::busy())?;
-                server.book_mut().with_automation_session(|session| call(session))
-            }
             SessionAccess::Session(session) => {
                 let session = session
                     .upgrade()
@@ -265,7 +246,19 @@ pub(crate) fn bind_automation(
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// Native-only: the desktop host shares the session switch even while the server is borrowed.
+
+    fn blank() -> Rc<RefCell<calc_host::HostSession>> {
+        Rc::new(RefCell::new(
+            calc_host::HostSession::open(
+                std::sync::Arc::new(calc_host::MemorySource::new(calc_host::blank_package())),
+                &calc_host::OpenPolicy::default(),
+                calc_host::HostOptions::default(),
+            )
+            .unwrap(),
+        ))
+    }
+
+    /// Native-only: the desktop host shares the session switch even while the session is borrowed.
     #[test]
     fn automation_host_enable_events_uses_the_session_switch_during_callbacks() {
         use calc_host::automation::AutomationHost;
@@ -274,53 +267,50 @@ mod tests {
             calc_com_host::Projection::new(1, Rc::new(calc_xll_host::XllHost::new(1))).unwrap();
         let application = application.application_host();
         application.set_events_enabled(true);
-        let server = Rc::new(RefCell::new(Server::new()));
-        let events = server.borrow().book().session().workbook_events_switch();
+        let session = blank();
+        let events = session.borrow().workbook_events_switch();
         let host = DesktopAutomationHost {
             application: application.clone(),
             native: std::rc::Weak::new(),
-            session: SessionAccess::Server(Rc::downgrade(&server)),
+            session: SessionAccess::Session(Rc::downgrade(&session)),
             events: RefCell::new(events.clone()),
         };
-        let callback = server.borrow_mut();
-        callback
-            .book()
-            .session()
-            .workbook_events_switch()
-            .set(false);
+        let callback = session.borrow_mut();
+        callback.workbook_events_switch().set(false);
         assert!(!host.events_enabled());
         host.set_events_enabled(true);
-        assert!(callback.book().session().workbook_events_enabled());
+        assert!(callback.workbook_events_enabled());
         assert!(application.events_enabled());
         host.set_events_enabled(false);
-        assert!(!callback.book().session().workbook_events_enabled());
+        assert!(!callback.workbook_events_enabled());
         assert!(
             application.events_enabled(),
             "DNA Calc never writes the values-only host switch"
         );
         drop(callback);
-        let replacement = Server::new();
-        host.context_changed(&replacement.book().session());
+        let replacement = blank();
+        let replacement = replacement.borrow();
+        host.context_changed(&replacement);
         assert!(host.events_enabled());
         host.set_events_enabled(false);
-        assert!(!replacement.book().session().workbook_events_enabled());
+        assert!(!replacement.workbook_events_enabled());
         assert!(!events.get());
     }
 
-    /// Native-only: drives the page's session route (a `Server` lent mutably by
+    /// Native-only: drives the page's session route (the session lent mutably by
     /// `with_session_mut`) with command-context writes, then reads the workbook state back, as
     /// the engine-route `dc_piw0__excel_answers_*` tests do.
     #[test]
-    fn desktop_command_route_writes_range_table_shape_and_chart_through_the_server() {
+    fn desktop_command_route_writes_range_table_shape_and_chart_through_the_session() {
         use calc_object_model::{AutoValue, Call, Descriptor, InvokeKind, ObjectModel, ObjectRef};
         let application =
             calc_com_host::Projection::new(1, Rc::new(calc_xll_host::XllHost::new(1))).unwrap();
-        let server = Rc::new(RefCell::new(Server::new()));
-        let events = server.borrow().book().session().workbook_events_switch();
+        let session = blank();
+        let events = session.borrow().workbook_events_switch();
         let host = Rc::new(DesktopAutomationHost {
             application: application.application_host(),
             native: std::rc::Weak::new(),
-            session: SessionAccess::Server(Rc::downgrade(&server)),
+            session: SessionAccess::Session(Rc::downgrade(&session)),
             events: RefCell::new(events),
         });
         let model = calc_host::automation::WorkbookAutomation::new(host);
@@ -350,7 +340,7 @@ mod tests {
         let range = |address: &str| {
             object(call(&model.application(), "Range", InvokeKind::Get, vec![AutoValue::text(address)]).unwrap())
         };
-        assert!(!server.borrow().book().changed());
+        let opened = session.borrow().host().skin_stamp().model;
 
         // Range.Value put, cell by cell, through with_session_mut.
         let rows = [["Region", "Q1", "Q2"], ["North", "10", "20"], ["South", "30", "40"]];
@@ -361,7 +351,7 @@ mod tests {
                 call(&at, "Value2", InvokeKind::Put, vec![value]).unwrap();
             }
         }
-        assert!(server.borrow().book().changed(), "an authored write marks the workbook changed");
+        assert!(session.borrow().host().skin_stamp().model != opened, "an authored write changes the workbook");
         assert_eq!(text(&range("A2"), "Text"), "North");
         assert_eq!(text(&range("C3"), "Text"), "40");
 
@@ -397,12 +387,11 @@ mod tests {
         assert_eq!(count, 2);
 
         // The state is in the page's workbook, not a copy.
-        let server = server.borrow();
-        let session = server.book().session();
+        let session = session.borrow();
         let sheet_id = session.host().sheets()[0].id();
         assert_eq!(session.host().shapes(sheet_id).len(), 1, "the rectangle");
         let (charts, _) = session.host().charts(sheet_id);
         assert_eq!(charts.len(), 1, "the chart frame");
-        assert!(server.book().changed());
+        assert!(session.host().skin_stamp().model != opened);
     }
 }

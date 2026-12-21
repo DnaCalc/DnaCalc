@@ -1854,8 +1854,6 @@ dependencies = [
  "calc-xll-shim",
  "calcvba-dap",
  "cfb",
- "dna-calc-protocol",
- "dna-calc-worker",
  "miniz_oxide 0.8.9",
  "serde_json",
 ]
