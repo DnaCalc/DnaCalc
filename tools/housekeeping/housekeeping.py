@@ -56,7 +56,7 @@ def day(days):
 
 # Runs on each Linux host. Clones count only when idle for a day, so a working lane is never listed.
 PROBE = r'''
-import csv, glob, json, os, subprocess, sys, time, collections
+import csv, glob, json, os, re, subprocess, sys, time, collections
 H =os.path.expanduser('~'); out = {'clones': [], 'sweep': None}
 def git(d, *a):  # 16 Dec: a plain git status rewrites .git/index, so a clone we looked at counted as used and vanished every other day
     return subprocess.run(['git', '--no-optional-locks', '-C', d, *a], capture_output=True, text=True, errors='replace').stdout
@@ -122,6 +122,9 @@ if SWEEP:
             if t >= week and int(r.get('asked') or 0):
                 f = F.setdefault(r['function'], [0, 0, {}]); f[0] += int(r['asked'])
                 f[1] += int(r['asked']) - int(r.get('compared') or 0)  # what we refuse is never asked
+                if int(r['asked']) > int(r.get('compared') or 0):  # 21 Dec: all five "no usable answer" were Excel deadlines, said only in 'stop'
+                    m = re.search(r'excel-[a-z]+', r.get('stop') or ''); k = m[0] if m else (r.get('stop') or '').split(':')[0]
+                    if k: f[2][k] = f[2].get(k, 0) + 1
         last = (open(D + 'run.log', errors='replace').read().rstrip().splitlines() or [''])[-1]
         wait = [last[26:].strip()] if ' waiting: ' in last and time.time() - mtime(D + 'run.log') > 3600 else []
         # 13 Dec: clusters from the stopped sweep aged into "probably fixed" while deep still found them
