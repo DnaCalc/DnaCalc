@@ -2244,7 +2244,7 @@ impl Run<'_, '_> {
             && !wholes.is_empty()
             && (calc_catalogue::arguments::returns_array(target.0.spelling())
                 || target.0.result_form() == calc_func::ResultForm::MayBeEither
-                || (target.0.spelling() == "INDEX" && !index_picks_one_element(&arguments))
+                || index_picks_row_or_column(target, &arguments)
                 || wholes.iter().any(|(index, _)| {
                     works_out_both(target, self.instance.plan.form, *index, &self.stack[start + *index])
                 }))
@@ -5138,27 +5138,17 @@ fn given_on(target: Target, value: CalcValue) -> CalcValue {
     }
 }
 
-/// Whether INDEX, given `arguments` (the one values where it was given one value standing for a
-/// whole array), picks one element: a row and a column each written in the formula and not 0, or,
-/// from a reference, a written row with the column left out, the one column of a one-column area
-/// (calc-func `indexed`: such a pick is a cell, one by a selector worked out an area of one cell).
-/// Any other INDEX gives an area, a row or a column of its array, and is worked out over the whole
-/// and over the one value as a function that returns an array is ([`Run::over_whole_and_one_value`]),
-/// showing its answer over the whole; the one element shows the one value's ([`Run::over_both_faces`]).
-/// Excel 16.0.20625, sweep280 whole r11 ix1, t the one-value column 6;2;9;4: `=INDEX(t,4)` is 4 (a
-/// row of an array), `=INDEX(t,0,1)` and `=INDEX(t,0)` spill 6;2;9;4, `=INDEX(t,2,0)` is 2 and
-/// `=INDEX(HSTACK(t,1),3)` spills 9 | #N/A, while `=INDEX(t,2,1)`, one element, is #REF! (the one
-/// value read at row 2); cfr2 B10-aggregate, fx-fn-x02-1, U standing for 3;1;4, 4;8;6 or 4;8, A1:A6
-/// holding 10..60, B1:B5 1..5, C1 100: `=INDEX(A1:A6,COUNT(U),1)` 30, `=INDEX(A1:C1,1,COUNT(U))`
-/// 100, `=INDEX(A1:B5,1,COUNT(U))` 1 and `=INDEX({10,1;20,2;30,3;40,4},COUNT(U),2)` 3, the whole's;
-/// fx-fn-178-1: `=INDEX(INDIRECT("A1:A"&COUNT(U)),2)` #REF!, the one value's A1:A1 read at row 2.
-fn index_picks_one_element(arguments: &[CalcValue]) -> bool {
-    let written = |index: usize| {
-        arguments.get(index).is_some_and(|value| value.is_written() && value.as_number() != Some(0.0))
-    };
-    let column_left_out = arguments.get(2).is_none_or(CalcValue::is_missing);
-    let from_reference = arguments.first().is_some_and(|value| value.as_reference().is_some());
-    written(1) && (written(2) || (column_left_out && from_reference))
+/// Whether `target` is INDEX picking a whole row or column of its array: given a row number only, or
+/// a 0 for the row or the column number. Such an INDEX is worked out over the whole array and over
+/// the one value as a function that returns an array is ([`Run::over_whole_and_one_value`]):
+/// Excel 16.0.20625, sweep280 whole r11 ix1, with t the one-value column 6;2;9;4:
+/// `=INDEX(t,4)` is 4, `=INDEX(t,0,1)` and `=INDEX(t,0)` spill 6;2;9;4, `=INDEX(t,2,0)` is 2 and
+/// `=INDEX(HSTACK(t,1),3)` spills 9 | #N/A, while `=SUM(INDEX(t,2))` and `=ROWS(INDEX(t,3))` are
+/// #REF! (the one value read at 2 and 3) and `=INDEX(t,2,1)`, one element, #REF!.
+fn index_picks_row_or_column(target: Target, arguments: &[CalcValue]) -> bool {
+    let zero = |index: usize| arguments.get(index).and_then(CalcValue::as_number) == Some(0.0);
+    let column_left_out = arguments.get(2).is_none_or(|value| matches!(value.core_ref(), CoreRef::Missing));
+    target.0.spelling() == "INDEX" && (column_left_out || zero(1) || zero(2))
 }
 
 /// Whether `value` is an array an operator or a lifted call worked out element by element
