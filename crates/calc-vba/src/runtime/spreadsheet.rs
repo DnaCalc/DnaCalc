@@ -1001,6 +1001,13 @@ impl ComHal for SpreadsheetHost {
             let host_obj = projection::wrap_object(model, app, None, None);
             return Ok(Variant::from_object_ref(host_obj.object_ref()));
         }
+        // Another library's application object (DAO's DBEngine behind an unqualified
+        // OpenDatabase): CalcVBA names it by CLSID and its COM host keeps one instance per
+        // session, creating it when the class is creatable and activation is allowed.
+        // CreateObject would read the CLSID as a ProgID and raise 429 (dc-x5o1d).
+        if let Some(com) = self.com.as_ref() {
+            return com.com().app_object_variant(name);
+        }
         self.create_object_variant(name)
     }
 
