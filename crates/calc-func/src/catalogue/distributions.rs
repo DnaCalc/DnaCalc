@@ -165,8 +165,12 @@ ported_shared_family! {
         let [x, df] = nums::<2>(s, a)?;
         out_with_subnormal(s, cft::chisq_dist_rt_kernel(x, df))
     }
+    // CHISQ.INV reads every argument before judging a number past the double range
+    // ([`none_past_range`]), as BETA.INV, F.INV, T.INV.2T and TINV do: with A1 =
+    // ROUND(8E+307*2,-308), `=CHISQ.INV(A1,"bad")` is #VALUE! (cfr2 flag-447).
     23 chisq_inv |s, a, sv| {
-        let [p, df] = nums::<2>(s, a)?;
+        let [p, df] = nums_as_stored::<2>(s, a)?;
+        none_past_range(&[p, df])?;
         out(s, cft::chisq_inv_kernel(p, df))
     }
     24 chisq_inv_rt |s, a, sv| {
@@ -968,6 +972,38 @@ mod tests {
         ] {
             assert_eq!(
                 call("F.INV", &[p, d1, d2]).unwrap().as_error(),
+                Some(WorksheetErrorCode::Num),
+            );
+        }
+    }
+
+    /// Excel 16.0.20625 (cfr2 flag-447): CHISQ.INV reads every argument before judging a number
+    /// past the double range, so `=CHISQ.INV(A1,"bad")` returns `#VALUE!` (not `#NUM!`), matching
+    /// BETA.INV, F.INV, T.INV.2T and TINV.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn chisq_inv_checks_overflow_after_reading_all_arguments() {
+        let overflow = CalcValue::excel_overflow_number(f64::NAN).unwrap();
+        let bad_text = CalcValue::text(ExcelText::from_interop_assignment("bad"));
+        let div0 = CalcValue::error(WorksheetErrorCode::Div0);
+        let half = CalcValue::number(0.5);
+        let two = CalcValue::number(2.0);
+
+        assert_eq!(
+            call("CHISQ.INV", &[overflow.clone(), bad_text])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Value),
+        );
+        assert_eq!(
+            call("CHISQ.INV", &[overflow.clone(), div0])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Div0),
+        );
+        for (p, df) in [(overflow.clone(), two), (half, overflow)] {
+            assert_eq!(
+                call("CHISQ.INV", &[p, df]).unwrap().as_error(),
                 Some(WorksheetErrorCode::Num),
             );
         }
