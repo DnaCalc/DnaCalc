@@ -444,11 +444,14 @@ const CRITERION_CHECKS: &[&str] = &[
 // `SEQUENCE(-1)` or `SEQUENCE(1,1,1,"x")`, errors, 11, and with f `SUM(SEQUENCE(2,2,1,1))` it is
 // 10, SUM checking it after, while with `ROWS(SEQUENCE(P1))` it is 0, ROWS clearing it (cfr2
 // flag-88). In a criterion it clears it, as MUNIT does.
+// DB is not checked: `=IF($Z$1,1,2)*0+DB(1000,100,5,1,12)` is 369 (cfr2 flag-101); that answer
+// cannot tell passing over from clearing, and DB stands with DDB, SLN and SYD, the depreciation
+// functions measured here, which pass it over.
 const FORMULA_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "ADDRESS", "ASC", "AVEDEV", "BESSELI",
     "BESSELJ", "BESSELK", "BESSELY", "BETA.DIST", "BETADIST", "BINOM.DIST.RANGE", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "CELL",
     "CHAR", "CHOOSE", "CHOOSECOLS", "CHOOSEROWS", "CLEAN", "CODE", "CONFIDENCE", "CONFIDENCE.NORM",
-    "CONFIDENCE.T", "DATEDIF", "DAVERAGE", "DAYS", "DBCS", "DCOUNT", "DCOUNTA", "DDB", "DEGREES",
+    "CONFIDENCE.T", "DATEDIF", "DAVERAGE", "DAYS", "DB", "DBCS", "DCOUNT", "DCOUNTA", "DDB", "DEGREES",
     "DELTA", "DEVSQ", "DGET", "DISC", "DMAX", "DMIN", "DOLLAR", "DOLLARDE", "DOLLARFR", "DPRODUCT",
     "DSTDEV", "DSTDEVP", "DVAR", "DVARP", "EDATE", "EFFECT", "ENCODEURL", "EOMONTH", "ERF.PRECISE",
     "ERFC", "ERFC.PRECISE", "ERROR.TYPE", "EXPON.DIST", "EXPONDIST", "F.DIST", "F.DIST.RT",
@@ -619,6 +622,22 @@ mod tests {
             assert!(clears.binary_search(&name).is_ok(), "{name}");
             assert!(checks.binary_search(&name).is_ok(), "{name}");
         }
+    }
+
+    /// Excel (cfr2 flag-101): `=IF($Z$1,1,2)*0+DB(1000,100,5,1,12)` is 369 with Z1 past the
+    /// largest, so DB is not checked in a formula; it stands with DDB, SLN and SYD, which pass it
+    /// over there, and in a criterion it clears it.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn db_is_not_checked_in_a_formula() {
+        let [passes, clears, checks] = FloatStatus::formula().table();
+        for name in ["DB", "DDB", "SLN", "SYD"] {
+            assert!(passes.binary_search(&name).is_ok(), "{name}");
+            assert!(clears.binary_search(&name).is_err(), "{name}");
+            assert!(checks.binary_search(&name).is_err(), "{name}");
+        }
+        let [_, clears, _] = FloatStatus::criterion().table();
+        assert!(clears.binary_search(&"DB").is_ok());
     }
 
     /// Excel (cfr2 fx-fn-avt-5, a formula's status raised): MAX given #N/A in its list hands it on
