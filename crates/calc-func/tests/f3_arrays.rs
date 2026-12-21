@@ -29,6 +29,12 @@ fn sequence_fractional_dimensions_and_accumulation() {
     error(call("SEQUENCE", vec![n(0.5), n(1.0), n(1.0), t("bad")]), Value);
     assert_eq!(array(call("SEQUENCE", vec![n(f64::from_bits(1.0_f64.to_bits() - 1))])), (1, 1, vec![1.0]));
     error(call("SEQUENCE", vec![n(0.0), e(NA)]), NA);
+    // Arguments are read in order: an earlier error or unreadable text stops the call before a
+    // later text whose reading is not modelled without a locale ("1/2").
+    use calc_func::value::WorksheetErrorCode::Div0;
+    error(call("SEQUENCE", vec![e(Div0), n(1.0), t("1/2")]), Div0);
+    error(call("SEQUENCE", vec![t("bad"), n(1.0), t("1/2")]), Value);
+    error(call("SEQUENCE", vec![n(1.0), n(1.0), e(NA), t("1/2")]), NA);
     let blank = calc_func::value::CalcValue::empty();
     error(call("SEQUENCE", vec![blank.clone(), n(2.1)]), Calc);
     assert_eq!(array(call("SEQUENCE", vec![n(2.1), n(1.0), blank.clone(), n(2.0)])), (2, 1, vec![0.0, 2.0]));
