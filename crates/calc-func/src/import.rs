@@ -232,6 +232,8 @@ pub(crate) fn without_file(
 }
 
 /// A whole-number argument as [`typed`] read it: a number truncates, omitted or blank is none.
+/// A count past the 64-bit range is held at its end: as a row count it is past every file's
+/// rows either way, and as a code page or text_only it is no value they take (#VALUE!).
 fn whole(value: &CalcValue) -> Result<Option<i64>, Failure> {
     match value.core_ref() {
         CoreRef::Missing | CoreRef::Empty => Ok(None),
@@ -644,6 +646,8 @@ fn text_value(text: &str) -> CalcValue {
 /// after; the locale's currency symbol before or after; digits with the group separator anywhere
 /// among them (`1.5` is 15 where the group separator is the point), the decimal separator, an
 /// exponent. A space after a sign, a second sign and a decimal point with no digit are not it.
+/// The group separator is not checked to group three digits: under en-US, en-GB and ja-JP
+/// `1,5` is 15, `2,25` is 225 and `-1,5` is -15 (fixtures/import i8.6, i8.18, i8.21).
 /// A number whose exponent takes it past binary64 is infinite, which the field gives as #NUM!:
 /// the same grammar, with the same separators, decides whether a field is a number and whether
 /// it overflows (`1E+400` is #NUM! under every locale measured, fixtures/import i8.1 to i8.16,
@@ -1020,6 +1024,13 @@ mod tests {
         assert_eq!(field("1,5e3", "de-DE"), CalcValue::number(1500.0));
         assert_eq!(field("1,000e3", "en-US"), CalcValue::number(1_000_000.0));
         assert_eq!(field("1,5e400", "en-US"), num);
+        // The group mark groups no fixed number of digits: Excel gives 15, 225 and -15 for
+        // `1,5`, `2,25` and `-1,5` under en-US (fixtures/import i8.6).
+        assert_eq!(field("1,5", "en-US"), CalcValue::number(15.0));
+        assert_eq!(field("2,25", "en-US"), CalcValue::number(225.0));
+        assert_eq!(field("-1,5", "en-US"), CalcValue::number(-15.0));
+        // A point that is the group mark is one too: `1.5` is 15 under de-DE (i3.22).
+        assert_eq!(field("1.5", "de-DE"), CalcValue::number(15.0));
         assert_eq!(field("1.5e400", "fr-FR"), text_value("1.5e400"));
     }
 
