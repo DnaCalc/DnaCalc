@@ -1034,22 +1034,6 @@ mod tests {
             rule("calc-fml").forbidden,
             ["calc-engine", "calc-host", "calc-doc", "calc-vba"]
         );
-        assert_eq!(
-            rule("dna-calc-protocol").forbidden,
-            [
-                "calc-host",
-                "calc-engine",
-                "calc-doc",
-                "dna-calc-worker",
-                "dna-formula-ui"
-            ]
-        );
-        assert!(!rule("dna-calc-protocol").direct);
-        assert_eq!(
-            rule("dna-calc-worker").forbidden,
-            ["dna-onecalc"]
-        );
-        assert!(!rule("dna-calc-worker").direct);
         assert!(config.os_binding_crates.contains("windows-sys"));
     }
 }

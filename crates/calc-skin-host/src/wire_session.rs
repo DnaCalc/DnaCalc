@@ -16,7 +16,7 @@ use std::time::Duration;
 pub const SKIN_HANDSHAKE: &str = "hello:skin-v1";
 
 /// Whether `text` carries a level-1 `calc_skin` control envelope header (`{"schema": <u32>, ...}`).
-/// Legacy `dna-calc-protocol` requests carry `id` and `request` and never have a `schema` field.
+/// A text without a `schema` field (the old page's protocol, `id` and `request`) is not a skin envelope.
 pub fn is_skin_control(text: &str) -> bool {
     #[derive(serde::Deserialize)]
     struct Header {

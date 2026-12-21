@@ -2,9 +2,21 @@
 
 use crate::office_addins::OfficeAddins;
 use calc_addin_host::{CallableTable, Document};
-use calc_macro_security::{MacroSecurity, SERVE_MACRO_LEVEL_FLAG};
-use dna_calc_protocol::{AddinList, AddinRibbonAction, AddinRibbonTab, LoadedAddin};
-use std::{path::{Path, PathBuf}, rc::Rc};
+use calc_macro_security::MacroSecurity;
+use std::path::{Path, PathBuf};
+
+/// One loaded VBA add-in, as `dnacalc cells` reports it.
+#[derive(serde::Serialize)]
+pub(crate) struct LoadedAddin {
+    /// `VBA`.
+    pub(crate) kind: String,
+    /// The path it was loaded from.
+    pub(crate) path: String,
+    /// The worksheet functions it registered, in registration order.
+    pub(crate) functions: Vec<String>,
+    /// What its load reported: workbook events that failed or are not delivered.
+    pub(crate) notes: Vec<String>,
+}
 
 /// One xlSet: the cells and the value (none clears them).
 pub(crate) type CellSet = (calc_host::value::ReferenceLike, Option<calc_host::value::CalcValue>);
@@ -63,7 +75,6 @@ pub(crate) struct VbaAddins {
 struct VbaEntry {
     path: PathBuf,
     addin: calc_host_vba::VbaAddin,
-    level: MacroSecurity,
     notes: Vec<String>,
 }
 
@@ -97,15 +108,8 @@ impl VbaAddins {
             .map_err(|why| format!("{path}: {why}"))?;
         self.functions(base)?.add_from(&addin.functions())?;
         let notes = addin.install(install);
-        self.loaded.push(VbaEntry { path: canonical, addin, level, notes });
+        self.loaded.push(VbaEntry { path: canonical, addin, notes });
         Ok(())
-    }
-
-    pub(crate) fn editing_project(&self, workbook: u64) -> Option<(Rc<calc_host_vba::WorkbookEvents>, MacroSecurity)> {
-        self.loaded.iter().find_map(|entry| {
-            let (id, project) = entry.addin.editing_project()?;
-            (id == workbook).then_some((project, entry.level))
-        })
     }
 
     pub(crate) fn functions(&self, base: &CallableTable) -> Result<CallableTable, String> {
@@ -114,31 +118,6 @@ impl VbaAddins {
             functions.add_from(&entry.addin.functions())?;
         }
         Ok(functions)
-    }
-
-    pub(crate) fn unload(&mut self, path: &str) -> Result<(), String> {
-        let canonical = std::fs::canonicalize(path).ok();
-        let index = self.loaded.iter().position(|entry| {
-            entry.path == Path::new(path) || canonical.as_ref() == Some(&entry.path)
-        }).ok_or_else(|| format!("{path} is not loaded"))?;
-        self.loaded[index].addin.uninstall()?;
-        self.loaded.remove(index);
-        Ok(())
-    }
-
-    pub(crate) fn ribbon_action(
-        &self, path: &str, control: &str, action: &AddinRibbonAction, in_table: bool,
-    ) -> Result<(), String> {
-        use calc_host_vba::RibbonInput;
-        let entry = self.loaded.iter().find(|entry| entry.path == Path::new(path))
-            .ok_or("The ribbon's add-in is no longer loaded")?;
-        let input = match action {
-            AddinRibbonAction::Click => RibbonInput::Click,
-            AddinRibbonAction::Toggle(pressed) => RibbonInput::Toggle(*pressed),
-            AddinRibbonAction::Text(text) => RibbonInput::Text(text.clone()),
-            AddinRibbonAction::Select(index) => RibbonInput::Select(*index),
-        };
-        entry.addin.invoke_ribbon(control, input, in_table)
     }
 
     pub(crate) fn list(&self) -> impl Iterator<Item = LoadedAddin> + '_ {
@@ -157,30 +136,6 @@ impl VbaAddins {
         })
     }
 
-    pub(crate) fn describe(&self, list: &mut AddinList) {
-        for (entry, mut loaded) in self.loaded.iter().zip(self.list()) {
-            if let Some((ribbon, errors)) = entry.addin.ribbon_snapshot() {
-                loaded.notes.extend(errors);
-                list.quick_access.extend(crate::addin_ribbon::quick_access(&loaded.path, &ribbon));
-                list.file_commands.extend(crate::addin_ribbon::file_commands(&loaded.path, &ribbon));
-                list.worksheet_menus.extend(crate::addin_ribbon::worksheet_menus(&loaded.path, &ribbon));
-                for tab in crate::addin_ribbon::tabs(&loaded.path, &ribbon) {
-                    merge_ribbon_tab(&mut list.ribbon, tab);
-                }
-            }
-            list.loaded.push(loaded);
-        }
-    }
-}
-
-pub(crate) fn merge_ribbon_tab(tabs: &mut Vec<AddinRibbonTab>, mut incoming: AddinRibbonTab) {
-    if let Some(existing) = tabs.iter_mut().find(|tab| {
-        tab.addin == incoming.addin && tab.id == incoming.id && tab.context == incoming.context
-    }) {
-        existing.groups.append(&mut incoming.groups);
-    } else {
-        tabs.push(incoming);
-    }
 }
 
 fn admit_native(level: MacroSecurity) -> Result<(), String> {
@@ -241,24 +196,7 @@ impl ApplicationAddins {
         &self.functions
     }
 
-    pub(crate) fn native_enabled(&self) -> bool {
-        cfg!(target_os = "linux") && self.level == MacroSecurity::Unguarded
-    }
-
-    pub(crate) fn native_load_note(&self) -> Option<String> {
-        if !cfg!(target_os = "linux") {
-            return Some("This server loads native add-ins on Linux.".into());
-        }
-        (!self.native_enabled()).then(|| {
-            format!(
-                "This server started with macro level {}. Restart it with \
-                 dnacalc serve {SERVE_MACRO_LEVEL_FLAG} unguarded to load native add-ins.",
-                self.level.label(),
-            )
-        })
-    }
-
-    pub(crate) fn load_native(
+    fn load_native(
         &mut self,
         path: &Path,
         document: &Document<'_>,
@@ -333,22 +271,6 @@ impl ApplicationAddins {
         Ok(())
     }
 
-    pub(crate) fn unload_native(&mut self, path: &Path) -> Result<(), String> {
-        admit_native(self.level)?;
-        #[cfg(target_os = "linux")]
-        {
-            let host = self.native.as_mut().ok_or("no native add-ins are loaded")?;
-            let outcome = host.unload(path);
-            let mut functions = self.office.functions().clone();
-            functions.add_from(&host.callables_for_policy(self.level)?)?;
-            self.functions = functions;
-            outcome?;
-        }
-        #[cfg(not(target_os = "linux"))]
-        let _ = path;
-        Ok(())
-    }
-
     /// The native add-ins' RTD client, once a native add-in loaded: what each workbook's RTD
     /// reads connect through.
     pub(crate) fn rtd_connector(&self) -> Option<std::rc::Rc<dyn calc_host::RtdConnector>> {
@@ -415,39 +337,5 @@ impl ApplicationAddins {
         }
         let _ = evaluating;
         Polled::default()
-    }
-
-    pub(crate) fn list(&self) -> AddinList {
-        let loaded = self.office.loaded.iter().map(|addin| LoadedAddin {
-            path: addin.path.clone(),
-            kind: if addin
-                .manifest
-                .as_ref()
-                .is_some_and(|manifest| manifest.task_pane_url.is_some())
-            {
-                "office-js-pane".into()
-            } else {
-                "office-js".into()
-            },
-            functions: addin.functions.clone(),
-            notes: Vec::new(),
-        });
-        #[cfg(target_os = "linux")]
-        let loaded = loaded.chain(self.native.iter().flat_map(|host| {
-            host.xll_functions()
-                .into_iter()
-                .map(|(path, functions)| LoadedAddin {
-                    path: path.display().to_string(),
-                    kind: "xll".into(),
-                    functions,
-                    notes: Vec::new(),
-                })
-        }));
-        AddinList {
-            native: self.native_enabled(),
-            native_load_note: self.native_load_note(),
-            loaded: loaded.collect(),
-            ..Default::default()
-        }
     }
 }

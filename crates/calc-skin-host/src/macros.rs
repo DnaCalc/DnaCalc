@@ -17,6 +17,12 @@ pub(super) struct MacroSession {
     installed: bool,
     error: Option<String>,
     project: Option<Rc<WorkbookEvents>>,
+    /// The grant the file's enabled project runs under, which Debug VBA compiles it again with.
+    grant: Option<ProjectGrant>,
+    /// The project is compiled for the VBA debugger ([`SkinHost::begin_vba_debugging`]).
+    debugging: bool,
+    /// The debugger edited the project since the file was opened or saved: it has changes to save.
+    pub(super) edited: bool,
     pub(super) epoch: u64,
 }
 
@@ -48,6 +54,8 @@ impl MacroSession {
         self.installed = false;
         self.error = None;
         self.project = None;
+        self.grant = None;
+        self.debugging = false;
         self.epoch += 1;
     }
 }
@@ -89,6 +97,7 @@ impl SkinHost {
 impl State {
     pub(super) fn open_file_macros(&mut self, origin: FileOrigin) {
         self.macros.reset_project();
+        self.macros.edited = false;
         self.macros.origin = origin;
         let has_project = self.session().host().loaded().has_vba_project();
         self.macros.has_project = has_project;
@@ -115,6 +124,7 @@ impl State {
         let mut functions = self.external_functions.clone().unwrap_or_default();
         functions.add_from(&project.functions())?;
         self.macros.project = Some(project.clone());
+        self.macros.grant = Some(grant);
         self.macros.installed = true;
         self.macros.epoch += 1;
         let error = {
@@ -389,5 +399,115 @@ impl Connection {
                 .collect(),
             error,
         })
+    }
+}
+
+/// The step budget a file's project runs with in a window.
+const PROJECT_STEPS: u64 = 150_000;
+
+/// The file's project while it runs (dc-21icn): where VBA stopped in the debugger, as the program's
+/// pump asks it.
+#[derive(Clone)]
+pub struct RunningProject(Rc<WorkbookEvents>);
+
+impl RunningProject {
+    /// Whether VBA stopped inside a calculation: the stopped macro or event lent nothing free (or
+    /// nothing runs that could lend). Excel takes no typing there (dba1 D1 b) and rejects external
+    /// COM calls (D1 a, dc-kimh9); stopped in a macro or event run it serves them.
+    pub fn stopped_in_calculation(&self) -> bool {
+        self.0.with_lent_session(|_| ()).is_none()
+    }
+}
+
+impl State {
+    /// The file's project as it now stands (with the edits the debugger took), compiled to run or,
+    /// with `debug`, for the VBA debugger (VM3 with a source map).
+    fn prepare_file_project(&self, grant: &ProjectGrant, debug: bool) -> Result<Rc<WorkbookEvents>, String> {
+        let held = self.session();
+        let host = held.host();
+        let name = host.model().definitions().workbook_name().unwrap_or("Book1");
+        let placement = calc_host_vba::Placement::in_runtime(&self.runtime, self.workbook);
+        let events = held.workbook_events_enabled();
+        let prepared = if debug {
+            calc_host_vba::prepare_file_project_for_debugging(&placement, grant, host, name, PROJECT_STEPS, events)
+        } else {
+            calc_host_vba::prepare_file_project_with_events(&placement, grant, host, name, PROJECT_STEPS, None, events)
+        };
+        prepared.map_err(|why| why.to_string())?.ok_or_else(|| "This workbook has no VBA project.".to_owned())
+    }
+
+    /// Installs a prepared project in place of the running one, with the same functions beside the
+    /// application's add-ins'. No event is raised and nothing recalculates.
+    fn replace_file_project(&mut self, project: Rc<WorkbookEvents>) -> Result<(), String> {
+        let mut functions = self.external_functions.clone().unwrap_or_default();
+        functions.add_from(&project.functions())?;
+        self.macros.project = Some(project.clone());
+        self.macros.epoch += 1;
+        project.install_with_registry(&mut self.session_mut(), functions);
+        Ok(())
+    }
+}
+
+/// Debug VBA (dc-21icn): the workbook's enabled project under CalcVBA's debugger. The native program
+/// gives the session [`SkinHost::begin_vba_debugging`] returns to its debug agent (`calc-vba-debug`),
+/// on the thread that owns this workbook.
+impl SkinHost {
+    /// Whether the file's own project runs: the person enabled its macros, or the level ran them at open.
+    pub fn file_macros_enabled(&self) -> bool {
+        self.state.try_borrow().is_ok_and(|state| state.macros.installed)
+    }
+
+    /// Whether the project is compiled for the VBA debugger.
+    pub fn vba_debugging(&self) -> bool {
+        self.state.try_borrow().is_ok_and(|state| state.macros.debugging)
+    }
+
+    /// Debug VBA on: the enabled project, as it now stands, is compiled again for the debugger and
+    /// installed in place of the running one, with the same functions. Its module-level and Static
+    /// variables start empty, as after the VBE's Reset; no event is raised and nothing recalculates.
+    /// Refused unless the file's macros run, and while debugging.
+    pub fn begin_vba_debugging(&self) -> Result<calc_vba::debug::DebugSession, String> {
+        let mut state = self.state.try_borrow_mut().map_err(|_| "The workbook is busy".to_owned())?;
+        if state.macros.debugging {
+            return Err("VBA is already being debugged".into());
+        }
+        let grant = match (&state.macros.grant, state.macros.installed) {
+            (Some(grant), true) => grant.clone(),
+            _ => return Err("Enable the workbook's macros to debug them".into()),
+        };
+        let project = state.prepare_file_project(&grant, true)?;
+        let session = project.debugger().ok_or("the project was not loaded for the debugger")?;
+        state.replace_file_project(project)?;
+        state.macros.debugging = true;
+        Ok(session)
+    }
+
+    /// Debug VBA off, once the program dropped its debug agent: the project, as it now stands, is
+    /// compiled to run again and installed, as [`Self::begin_vba_debugging`] installed it.
+    pub fn end_vba_debugging(&self) -> Result<(), String> {
+        let mut state = self.state.try_borrow_mut().map_err(|_| "The workbook is busy".to_owned())?;
+        if !std::mem::take(&mut state.macros.debugging) {
+            return Ok(());
+        }
+        let grant = state.macros.grant.clone().ok_or("the project has no grant")?;
+        let project = state.prepare_file_project(&grant, false)?;
+        state.replace_file_project(project)
+    }
+
+    /// Takes an edit the debugger's run took into the workbook's VBA project
+    /// (`calc_host_vba::take_debugger_edit`): `code` is the module's code as the VBE shows it. The
+    /// project read from now on (by Debug VBA on and off, and by Save) is the edited one, and the
+    /// workbook has changes to save. Call it after the call into the workbook that ran the edit returned.
+    pub fn take_debugger_edit(&self, module: &str, code: &str) -> Result<(), String> {
+        let mut state = self.state.try_borrow_mut().map_err(|_| "The workbook is busy".to_owned())?;
+        calc_host_vba::take_debugger_edit(&mut state.session_mut(), module, code).map_err(|why| why.to_string())?;
+        state.macros.edited = true;
+        Ok(())
+    }
+
+    /// The file's project, when one runs: the program asks it where VBA stopped.
+    pub fn running_project(&self) -> Option<RunningProject> {
+        let state = self.state.try_borrow().ok()?;
+        state.macros.project.clone().map(RunningProject)
     }
 }

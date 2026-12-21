@@ -28,13 +28,13 @@
 compile_error!("dnacalc is native-only");
 
 mod application_addins;
-mod addin_ribbon;
 mod cells;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "../tests/support/native_addin.rs"]
 mod native_addin_fixture;
 #[cfg(test)]
 #[path = "../tests/support/vba_addin.rs"]
+#[allow(dead_code, reason = "the command-line tests use the whole fixture; serve's tests one part")]
 mod vba_addin_fixture;
 mod diff;
 mod office_addins;

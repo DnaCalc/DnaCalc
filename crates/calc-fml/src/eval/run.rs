@@ -1812,6 +1812,20 @@ impl Run<'_, '_> {
         {
             return Ok(one_value(array));
         }
+        // A reference carrying the whole's reference ([`CalcValue::with_whole`]) is read as
+        // both: its cells carrying the whole's cells, as any value worked out over one value
+        // standing for a whole array carries its whole, so that a function that returns an
+        // array shows what the call worked out over the whole's (Excel 16.0.20625, cfr2
+        // fx-fn-82e-3, U standing for 3;1;4, F1:F5 holding 10..50:
+        // `=VSTACK(N(OFFSET(F1,COUNT(U),0)),0)` and `=VSTACK(OFFSET(F1,COUNT(U),0)+0,0)` spill
+        // 40;0, as `=VSTACK(OFFSET(F1,COUNT(U),0),0)` does, while `=SUM(VSTACK(..))` is 20).
+        if value.as_reference().is_some()
+            && let Some(whole) = value.whole_face().filter(|whole| whole.as_reference().is_some())
+        {
+            let whole = self.admit_value(whole.clone(), admission)?;
+            let seen = self.admit_value(value.without_whole(), admission)?;
+            return Ok(seen.with_whole(whole));
+        }
         match value.core_ref() {
             CoreRef::Reference(reference) => {
                 if let [area] = reference.areas()
@@ -2438,7 +2452,9 @@ impl Run<'_, '_> {
         // `=OFFSET(C1,COUNT(U),-2)`, cells, are 20; sweep280 whole r15 sw1, shown-face2, over A1:A4
         // = 10, 20, 30, 40: `=OFFSET(A1:A2,COUNT(U),0)` spills 40;0. This one rule stands for both
         // the area of more than one cell (spilling as any array answer over the whole does,
-        // [`with_whole_face`]) and the area of one cell written as an area.
+        // [`with_whole_face`]) and the area of one cell written as an area. The one value carries
+        // the whole's reference ([`CalcValue::with_whole`]), which a place that takes one reference
+        // reads ([`whole_read_where`]).
         let area = whole
             .as_reference()
             .filter(|reference| !reference.is_cell() && whole.callable_value().is_none())
@@ -2449,7 +2465,7 @@ impl Run<'_, '_> {
                 CoreRef::Array(array) if shown.callable_value().is_none() => array.clone(),
                 _ => CalcArray::from_scalar(shown),
             };
-            let seen = seen.without_whole();
+            let seen = seen.without_whole().with_whole(whole.clone().without_whole());
             let shown = shown.given_as_one_value_seen_as(seen, self.one_values.next());
             return Ok(CalcValue::array(shown));
         }
@@ -4861,7 +4877,7 @@ fn reference_array(value: &CalcValue) -> bool {
 fn one_value(array: &CalcArray) -> CalcValue {
     array
         .seen_as_one_value()
-        .cloned()
+        .map(|seen| seen.clone().without_whole())
         .unwrap_or_else(|| first_element(array))
 }
 
@@ -4927,7 +4943,7 @@ fn one_value_admitted(
             // `=LET(a,{1;2;3},ROWS(ISFORMULA(a)))` is 3).
             let seen = || one_value(array);
             if works_out_both(target, form, index, &value) {
-                return (seen(), Some(whole));
+                return (seen(), Some(whole_read_where(target, index, array).unwrap_or(whole)));
             }
             // A place that reads an array whole and intersects a reference in a legacy formula
             // (TRANSPOSE's, TYPE's) reads what a reference operand gives, an array handed on as one
@@ -4948,6 +4964,29 @@ fn one_value_admitted(
         }
         _ => (value, None),
     }
+}
+
+/// What a place that takes one reference, `index` of `target`, reads over the whole of `array`, the
+/// cells of a reference held as an area that INDIRECT, OFFSET or INDEX gave over the whole, which the
+/// one value carries ([`Run::over_both_faces`]): that reference, as it reads the one value's
+/// reference over the one value, so that the call shows where the whole's cells are. A place that
+/// runs once per reference (COUNTIF's range, SUBTOTAL's, [`calc_func::LegacyPlace::lifts_references`])
+/// reads cells, not where they are, and keeps the whole array, and so does any place over what was
+/// worked out element by element. Excel 16.0.20625, U standing for 3;1;4, A1:A5 holding 10..50:
+/// cfr2 fx-fn-178-1: `=ROW(INDIRECT("A"&COUNT(U)))` is 3, `=CELL("address",..)` of it $A$3,
+/// `=OFFSET(..,0,2)` C3's 300 and `=ROW(OFFSET(A1,0,0,COUNT(U)))` spills 1;2;3, while
+/// `=COUNTIF(INDIRECT("A1:A"&COUNT(U)),">0")` is 1, `=SUBTOTAL(9,..)` of it 10 and
+/// `=ROWS(OFFSET(A1,0,0,COUNT(U)))` 1; fx-fn-ff0-2, fx-fn-29j-1: `=COLUMN(OFFSET(A1:A1,0,COUNT(U)))`
+/// is 4, `=COLUMN(OFFSET(A1:B1,0,COUNT(U)))` spills 4|5, `=COLUMN(OFFSET(A1,0,0,1,COUNT(U)))` 1|2|3
+/// and `=COLUMN(INDIRECT("R1C"&COUNT(U),FALSE))` 3, while `=COLUMN(OFFSET(A1,0,COUNT(U)))`, from a
+/// cell, is the one value's 2.
+fn whole_read_where(target: Target, index: usize, array: &CalcArray) -> Option<CalcValue> {
+    let whole = array.seen_as_one_value()?.whole_face()?;
+    (whole.as_reference().is_some()
+        && !array.is_one_value_worked_out()
+        && takes_only_a_reference(target, index)
+        && !target.0.legacy_place(index).is_some_and(calc_func::LegacyPlace::lifts_references))
+    .then(|| whole.clone())
 }
 
 /// Whether argument `index` of `target` runs the call once per element of `whole`: an operator's, a
@@ -6638,6 +6677,10 @@ mod tests {
 
     /// Excel 20625 (dc-mlhgn). The host can store these non-spilling
     /// formulas in legacy form even when they were entered with Formula2.
+    /// An area of one cell, or a reference SWITCH or IFS chooses, has the same extent: Excel
+    /// 16.0.20625 (cfr2 B10-aggregate, D1 = 7) gives 1 for `=COLUMNS(FORMULATEXT(D1:D1))`,
+    /// `=COLUMNS(ISFORMULA(D1:D1))`, `=COLUMNS(FORMULATEXT(SWITCH(1,1,D1)))` and
+    /// `=COLUMNS(FORMULATEXT(IFS(TRUE,D1)))`.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn plain_formula_keeps_the_extent_of_a_nonformula_cell() {
@@ -6645,6 +6688,10 @@ mod tests {
             "=ROWS(FORMULATEXT(B1))",
             "=COLUMNS(FORMULATEXT(INDEX(B1:B3,1)))",
             "=ROWS(FORMULATEXT(OFFSET(B1,0,0)))",
+            "=COLUMNS(FORMULATEXT(B1:B1))",
+            "=COLUMNS(ISFORMULA(B1:B1))",
+            "=COLUMNS(FORMULATEXT(SWITCH(1,1,B1)))",
+            "=COLUMNS(FORMULATEXT(IFS(TRUE,B1)))",
         ] {
             let result = evaluated(formula, CalcValue::number(10.0));
             assert_eq!(result.unwrap(), CalcValue::number(1.0), "{formula}");

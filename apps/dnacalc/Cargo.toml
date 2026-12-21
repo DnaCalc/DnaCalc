@@ -30,8 +30,6 @@ serde_json = "=1.0.154"
 serde = { version = "=1.0.229", features = ["derive"] }
 toml = "=1.1.8"
 calc-platform-desktop = { path = "../../platform/calc-platform-desktop" }
-dna-calc-worker = { path = "../dna-calc-worker" }
-dna-calc-protocol = { path = "../dna-calc-protocol" }
 base64 = "=0.22.1"
 getrandom = "=0.4.3"
 httparse = "=1.10.1"

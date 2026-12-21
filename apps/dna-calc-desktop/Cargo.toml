@@ -15,8 +15,6 @@ calc-func = { path = "../../crates/calc-func" }
 calc-host-vba = { path = "../../crates/calc-host-vba" }
 # The macro security level (dc-15dk): the page shows it, the native host stores it per user.
 calc-macro-security = { path = "../../crates/calc-macro-security" }
-# Native-open protocol substitution is tested on Linux as well as Windows.
-dna-calc-worker = { path = "../dna-calc-worker" }
 
 [target.'cfg(windows)'.dependencies]
 calc-object-model = { path = "../../crates/calc-object-model" }
@@ -27,7 +25,6 @@ calc-xll-abi = { path = "../../crates/calc-xll-abi" }
 calc-value = { path = "../../crates/calc-value" }
 calc-chart-render = { path = "../../crates/calc-chart-render" }
 calc-vba = { path = "../../crates/calc-vba" }
-dna-calc-protocol = { path = "../dna-calc-protocol" }
 
 [target.'cfg(windows)'.dev-dependencies]
 calc-xll-fixture = { path = "../../crates/calc-xll-fixture" }
