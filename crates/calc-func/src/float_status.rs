@@ -448,4 +448,18 @@ mod tests {
             assert!(checks.binary_search(&"CUBESETCOUNT").is_err());
         }
     }
+
+    /// Excel (cfr2 fx-fn-i71-2): MUNIT clears a raised floating-point status both in a formula
+    /// (`MUNIT(1)`, `SUM(MUNIT(2))`, `ROWS(MUNIT(P1))` give 0, `MUNIT(0)` gives 10) and in a
+    /// D-function criterion (`MUNIT(1)` and `MUNIT(2)` give DSUM 0, `MUNIT(0)` gives 2).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn munit_clears_the_status_in_both_places() {
+        for status in [FloatStatus::formula(), FloatStatus::criterion()] {
+            let [passes, clears, checks] = status.table();
+            assert!(clears.binary_search(&"MUNIT").is_ok());
+            assert!(passes.binary_search(&"MUNIT").is_err());
+            assert!(checks.binary_search(&"MUNIT").is_err());
+        }
+    }
 }
