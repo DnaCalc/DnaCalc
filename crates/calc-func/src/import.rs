@@ -146,8 +146,12 @@ struct Request {
     locale: Option<String>,
 }
 
-/// An error argument is itself.
+/// A value as the call first reads it: a LAMBDA is #VALUE! (as wherever a value is read), and an
+/// error is itself. A LAMBDA's worksheet core is #CALC!, so it is told apart before the error.
 fn passes(value: &CalcValue) -> Result<(), Failure> {
+    if value.callable_value().is_some() {
+        return Err(value_error());
+    }
     match value.core_ref() {
         CoreRef::Error(_) => Err(Stop::Answer(value.clone())),
         _ => Ok(()),
@@ -193,12 +197,7 @@ fn typed(
 ) -> Result<Vec<CalcValue>, Failure> {
     let mut typed = Vec::with_capacity(arguments.len());
     for (index, (value, &slot)) in arguments.iter().zip(slots(kind)).enumerate() {
-        if matches!(value.core_ref(), CoreRef::Error(_)) {
-            return Err(Stop::Answer(value.clone()));
-        }
-        if value.callable_value().is_some() {
-            return Err(value_error());
-        }
+        passes(value)?;
         let read = match (slot, value.core_ref()) {
             (Slot::Given, _) | (_, CoreRef::Missing | CoreRef::Empty | CoreRef::Array(_)) => {
                 value.clone()
@@ -306,8 +305,8 @@ impl Request {
     }
 }
 
+/// IMPORTTEXT's delimiter, already read by [`typed`].
 fn delimiter(value: &CalcValue) -> Result<Delimiter, Failure> {
-    passes(value)?;
     // The positions ascend as the whole numbers written, compared before any is cut to an index:
     // a position past every line's end only gives empty fields.
     let widths = |numbers: Vec<f64>| -> Result<Delimiter, Failure> {
@@ -344,10 +343,9 @@ fn delimiter(value: &CalcValue) -> Result<Delimiter, Failure> {
             // being itself.
             let mut numbers = Vec::with_capacity(shape.cols);
             for element in array.iter_row_major() {
+                passes(element)?;
                 match element.core_ref() {
-                    _ if element.callable_value().is_some() => return Err(value_error()),
                     CoreRef::Number(number) => numbers.push(number),
-                    CoreRef::Error(_) => return Err(Stop::Answer(element.clone())),
                     _ => return Err(value_error()),
                 }
             }
@@ -1023,5 +1021,65 @@ mod tests {
         assert_eq!(field("1,000e3", "en-US"), CalcValue::number(1_000_000.0));
         assert_eq!(field("1,5e400", "en-US"), num);
         assert_eq!(field("1.5e400", "fr-FR"), text_value("1.5e400"));
+    }
+
+    #[derive(Debug)]
+    struct Handle;
+
+    impl crate::value::OpaqueCallable for Handle {
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+    }
+
+    /// A LAMBDA, whose worksheet core is #CALC!.
+    fn a_lambda() -> CalcValue {
+        CalcValue::callable(crate::value::CallableValue::new(
+            crate::value::CallableArityShape::exact(1),
+            "LAMBDA(x,x)",
+            std::sync::Arc::new(Handle),
+        ))
+    }
+
+    /// A LAMBDA read as an argument, or as a position of IMPORTTEXT's widths, is #VALUE!, in its
+    /// place among the arguments; its #CALC! core is not taken for an error argument.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_lambda_argument_is_value_not_its_calc_core() {
+        let mode = NumericMode::Fast;
+        let services = EvalServices::new(&mode);
+        let site = Site::new(
+            calc_catalogue::FunctionId::new(calc_catalogue::ported::importing::CODE, 2),
+            &services,
+        );
+        let value = CalcValue::error(WorksheetErrorCode::Value);
+        let reference = CalcValue::error(WorksheetErrorCode::Ref);
+        let path = text_value("C:\\none\\test.txt");
+        let read = |kind, arguments: &[CalcValue]| match Request::read(&site, kind, arguments) {
+            Err(Stop::Answer(answer)) => answer,
+            other => panic!("{arguments:?} is answered, not {other:?}"),
+        };
+        assert_eq!(read(ImportKind::Csv, &[a_lambda()]), value);
+        assert_eq!(
+            read(ImportKind::Csv, &[a_lambda(), reference.clone()]),
+            value
+        );
+        assert_eq!(
+            read(
+                ImportKind::Csv,
+                &[path.clone(), reference.clone(), a_lambda()]
+            ),
+            reference
+        );
+        assert_eq!(read(ImportKind::Text, &[path.clone(), a_lambda()]), value);
+        let widths = CalcArray::new(
+            ArrayShape { rows: 1, cols: 2 },
+            vec![CalcValue::number(1.0), a_lambda()],
+        )
+        .expect("two cells");
+        assert_eq!(
+            read(ImportKind::Text, &[path, CalcValue::array(widths)]),
+            value
+        );
     }
 }

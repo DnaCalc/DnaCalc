@@ -496,23 +496,30 @@ fn choose(
 /// drops 1, `=CHOOSEROWS(D1:D3,J5)` is row 2, `=TOCOL(B1:C2,J4)` leaves blanks out,
 /// `=EXPAND(D1:D2,J5,2,0)` pads to 2 columns, `=SEQUENCE(J5,1,"50%","10%")` is 0.5;0.6 and
 /// `=TAKE({1,2,3;4,5,6},"R-1","200%")` 4|5).
+///
+/// The arguments are read left to right, as the kernel reads them, and the first one that is an
+/// error stops the call there: text after it is not read, so its reading's refusal never stands
+/// in for that error (`SEQUENCE(#DIV/0!,1,"1/2")` is #DIV/0! with no locale known). Text that is
+/// no number becomes #VALUE! in its place and stops the reading the same way.
 fn read_numbers(site: &Site<'_>, args: &mut [CalcValue], whole: &[usize], numbers: &[usize]) -> Step<()> {
-    for &index in whole.iter().chain(numbers) {
+    let mut order: Vec<usize> = whole.iter().chain(numbers).copied().collect();
+    order.sort_unstable();
+    for index in order {
         let Some(value) = args.get(index) else { continue };
-        if !matches!(value.core_ref(), CoreRef::Text(_)) {
-            continue;
-        }
-        let read = if whole.contains(&index) {
-            site.whole_number_argument(index, value)
-        } else {
-            site.number_argument(index, value)
+        let read = match value.core_ref() {
+            CoreRef::Error(_) => return Ok(()),
+            CoreRef::Text(_) if whole.contains(&index) => site.whole_number_argument(index, value),
+            CoreRef::Text(_) => site.number_argument(index, value),
+            _ => continue,
         };
-        // Text that is no number is #VALUE! where the kernel reads it, after the arguments before it.
-        args[index] = match read {
-            Ok(n) => CalcValue::number(n),
-            Err(Exit::Error(code)) => CalcValue::error(code),
+        match read {
+            Ok(n) => args[index] = CalcValue::number(n),
+            Err(Exit::Error(code)) => {
+                args[index] = CalcValue::error(code);
+                return Ok(());
+            }
             Err(fault) => return Err(fault),
-        };
+        }
     }
     Ok(())
 }

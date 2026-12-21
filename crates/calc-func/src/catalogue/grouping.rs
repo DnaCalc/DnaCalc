@@ -8,8 +8,8 @@
 //!   group, shown as the first spelling met). Groups sort ascending by each row field: numbers,
 //!   then text without regard to case, function values by name, then logicals, errors, and blank
 //!   fields last.
-//! - `field_headers`: omitted, the first row is a header row when the values' first cell is text
-//!   and the second is not (both text is #VALUE!), and is not shown; 0 no header row; 1 a header
+//! - `field_headers`: omitted, the header row is guessed from the values' first column
+//!   (`headers`), and is not shown; 0 no header row; 1 a header
 //!   row, not shown; 2 no header row, with `Row Field n` and `Value n` shown; 3 a header row,
 //!   shown. Any other is #VALUE!.
 //! - `total_depth`: 1 (default) a `Total` row at the end, 0 none, 2 a subtotal row after each group
@@ -20,7 +20,12 @@
 //!   hierarchy each row field keeps its place and takes its direction from the entries (`{2,-1}`
 //!   gives the first field descending, the second ascending); an entry past the row fields sorts
 //!   the groups by that aggregate. 0, or a column past the result, is #VALUE!.
-//! - `filter_array`: a column of the rows' flags; none true is #VALUE!.
+//! - `filter_array`: a column of the rows' flags; none true is #VALUE!. Each flag is read as IF
+//!   reads its condition (`coerce::logical`): a positive subnormal below 2^-1026 is FALSE, the
+//!   text TRUE or FALSE in any case is that logical, other text (`"1"` too) is #VALUE!, and an
+//!   error is itself (Excel 16.0.20625, sweep280 B12: `=GROUPBY({"a";"b"},{1;2},SUM,0,0,,
+//!   VSTACK(1,C3))` with C3 2^-1027 keeps only `a`; fx-fn-d2z-4: `{1;"TRUE";0}` keeps `a` and
+//!   `b`, `{1;"false";1}` `a` and `c`, a cell holding the text `1` is #VALUE!).
 //! - Each aggregate is the function called with the group's values as a column; a function that
 //!   takes two arguments (PERCENTOF) also receives every filtered row's values (PIVOTBY: those its
 //!   `relative_to` names). A result that is an array stays in its cell as an array (dc-h9u, Excel
@@ -31,9 +36,10 @@
 //! - PIVOTBY lays the column fields' groups out across, sorted likewise, with a `Total` column; a
 //!   cell no row reaches is blank. With several value columns each column group takes one column
 //!   per value, and the `Total` columns are blank. `relative_to` names what a two-argument
-//!   function's second argument holds: 0 the column's rows (the default), 1 and 3 the row's, 2
-//!   every row, 4 the column's (3 and 4 measured with one field each). With several functions the
-//!   `Total` columns are not blank.
+//!   function's second argument holds: 0 the column's rows (the default), 1 the row's, 2
+//!   every row, 3 the row's rows in the column's parent (the columns sharing all but the last
+//!   field it names), 4 the column's rows in the row's parent; a grand total is its own parent.
+//!   With several functions the `Total` columns are not blank.
 //! - PIVOTBY's depths (measured 2026-10-30, 15 calls with two and three row fields and two column
 //!   fields): depth n (up to the number of fields; a larger one is #VALUE!, and 2 with one field
 //!   too) adds a subtotal after each group of the first k fields for each k below n, labelled by
@@ -292,19 +298,12 @@ fn filter(
     };
     let mut keep = Vec::with_capacity(count);
     for cell in &cells[skip..] {
-        keep.push(match cell.core_ref() {
-            CoreRef::Logical(b) => b,
-            CoreRef::Number(_) if cell.is_excel_overflow() => false,
-            CoreRef::Number(n) => {
-                if !n.is_finite() {
-                    return Err(site.not_modelled(Some(index)));
-                }
-                n != 0.0
-            }
-            CoreRef::Empty | CoreRef::Missing => false,
-            CoreRef::Error(code) => return fail(code),
-            _ => return fail(W::Value),
-        });
+        // Each flag is read as IF reads its condition (`coerce::logical`); an array or a
+        // reference held in a cell is no flag.
+        if matches!(cell.core_ref(), CoreRef::Array(_) | CoreRef::Reference(_)) {
+            return fail(W::Value);
+        }
+        keep.push(site.argument(index, coerce::logical(cell))?);
     }
     if !keep.iter().any(|k| *k) {
         return fail(W::Value);
@@ -865,6 +864,9 @@ fn groupby(
 struct Line {
     labels: Vec<CalcValue>,
     members: Vec<usize>,
+    /// How many fields the line names: all for a group, k for a subtotal of the first k, none
+    /// for the grand total.
+    named: usize,
     grand: bool,
     /// A subtotal of a run of groups (not the grand total).
     subtotal: bool,
@@ -889,6 +891,7 @@ fn lines(
     let grand = Line {
         labels,
         members: all.to_vec(),
+        named: 0,
         grand: true,
         subtotal: false,
         group: None,
@@ -901,6 +904,30 @@ fn lines(
         _ => {}
     }
     Ok(out)
+}
+
+/// The rows of the parent of a line naming the first `named` of `labels`: the groups sharing all
+/// but the last of those fields. A grand total (naming none) is its own parent, `all`.
+fn parent(
+    site: &Site<'_>,
+    groups: &[(Vec<CalcValue>, Vec<usize>, Vec<CalcValue>)],
+    labels: &[CalcValue],
+    named: usize,
+    all: &[usize],
+) -> Step<Vec<usize>> {
+    let Some(shared) = named.checked_sub(1) else {
+        return Ok(all.to_vec());
+    };
+    let mut rows = Vec::new();
+    'groups: for g in groups {
+        for (key, label) in g.0.iter().zip(&labels[..shared]) {
+            if !same(site, key, label)? {
+                continue 'groups;
+            }
+        }
+        rows.extend_from_slice(&g.1);
+    }
+    Ok(rows)
 }
 
 /// The lines of `groups`, which share their first `level` fields, with a subtotal for each run of
@@ -921,6 +948,7 @@ fn subtotalled(
             out.push(Line {
                 labels: g.0.clone(),
                 members: g.1.clone(),
+                named: fields,
                 grand: false,
                 subtotal: false,
                 group: Some(offset + at),
@@ -940,6 +968,7 @@ fn subtotalled(
         let subtotal = Line {
             labels,
             members: run.iter().flat_map(|g| g.1.iter().copied()).collect(),
+            named: level + 1,
             grand: false,
             subtotal: true,
             group: None,
@@ -1013,13 +1042,28 @@ fn pivotby(
     let intersect = |x: &[usize], y: &[usize]| -> Vec<usize> {
         x.iter().copied().filter(|r| y.contains(r)).collect()
     };
-    let relative = |row_members: &[usize], col_members: &[usize]| -> Vec<usize> {
+    // Each line comes with its rows and its parent's rows: 0 the column total (the column's rows),
+    // 1 the row total, 2 the grand total, 3 the parent column total (the row's rows in the
+    // column's parent), 4 the parent row total (the column's rows in the row's parent) (Excel
+    // 16.0, sweep280 B10-aggregate, two row and two column fields at depth 2:
+    // `=PIVOTBY(E1:F7,G1:H7,I1:I7,PERCENTOF,3,2,,2,,,3)` gives East NY under A X 10/10, against
+    // the column A, under A's subtotal 10/30, against the Grand Total column, and 1 under the
+    // Grand Total; with 4, East NY under A X is 10/40, against East, and East 40/80, against the
+    // Grand Total row).
+    let relative = |(row_members, row_parent): (&[usize], &[usize]),
+                    (col_members, col_parent): (&[usize], &[usize])|
+     -> Vec<usize> {
         match relative_to {
-            1 | 3 => row_members.to_vec(),
+            0 => col_members.to_vec(),
+            1 => row_members.to_vec(),
             2 => rows.clone(),
-            _ => col_members.to_vec(),
+            3 => intersect(row_members, col_parent),
+            _ => intersect(col_members, row_parent),
         }
     };
+    // Only 3 and 4 read a parent; the others are given none, so as not to gather every group's
+    // parent rows.
+    let parents = relative_to >= 3;
     // A value column a sort order names sorts the groups by their totals, the values of the
     // Total column (row groups) or the Total row (column groups) (Excel 16.0.20625, sweep280
     // whole/w5-sort: `=PIVOTBY(B1:B4,C1:C4,A1:A4,SUM,0,1,-2)` puts c (9) before a and b (5 each,
@@ -1027,8 +1071,14 @@ fn pivotby(
     for (groups, entries, fields, across) in [(&mut row_groups, &row_entries, kr, true), (&mut col_groups, &col_entries, kc, false)] {
         named_columns(entries, fields, fields + if down { 1 } else { np })?;
         if entries.iter().any(|e| e.unsigned_abs() as usize > fields) {
-            for group in groups.iter_mut() {
-                let rel = if across { relative(&group.1, &rows) } else { relative(&rows, &group.1) };
+            let mut ups = Vec::with_capacity(groups.len());
+            for group in groups.iter() {
+                ups.push(if parents { parent(site, &groups[..], &group.0, fields, &rows)? } else { Vec::new() });
+            }
+            for (group, up) in groups.iter_mut().zip(&ups) {
+                let line = (group.1.as_slice(), up.as_slice());
+                let total = (rows.as_slice(), rows.as_slice());
+                let rel = if across { relative(line, total) } else { relative(total, line) };
                 for &(v, f) in &pairs {
                     let total = aggregate(site, sv, calls, &functions.list[f], &values, v, &group.1, &rel)?;
                     group.2.push(total);
@@ -1040,6 +1090,14 @@ fn pivotby(
     let mut out: Vec<Vec<CalcValue>> = Vec::new();
     // Column layout: the column lines, each with np value columns.
     let columns = lines(site, &col_groups, kc, col_depth, &rows)?;
+    let mut column_parents = Vec::with_capacity(columns.len());
+    for column in &columns {
+        column_parents.push(if parents {
+            parent(site, &col_groups, &column.labels, column.named, &rows)?
+        } else {
+            Vec::new()
+        });
+    }
     // With several value columns and one function, the total and subtotal columns are blank.
     let blank_totals = values.cols > 1 && functions.list.len() == 1;
     let pair_names: Vec<CalcValue> = pairs.iter().map(|&(_, f)| functions.names[f].clone()).collect();
@@ -1128,10 +1186,11 @@ fn pivotby(
                 sv: &mut EvalServices<'_>,
                 calls: &mut Calls,
                 label: Vec<CalcValue>,
-                row_members: &[usize]|
+                row_members: &[usize],
+                row_parent: &[usize]|
      -> Step<Vec<CalcValue>> {
         let mut row = label;
-        for column in &columns {
+        for (column, col_parent) in columns.iter().zip(&column_parents) {
             let col_members = &column.members;
             let members = intersect(row_members, col_members);
             for &(v, f) in &pairs {
@@ -1143,7 +1202,7 @@ fn pivotby(
                     row.push(text(""));
                     continue;
                 }
-                let rel = relative(row_members, col_members);
+                let rel = relative((row_members, row_parent), (col_members, col_parent));
                 row.push(aggregate(
                     site,
                     sv,
@@ -1159,7 +1218,9 @@ fn pivotby(
         Ok(row)
     };
     for line in lines(site, &row_groups, kr, row_depth, &rows)? {
-        out.push(body(site, sv, calls, line.labels, &line.members)?);
+        let row_parent =
+            if parents { parent(site, &row_groups, &line.labels, line.named, &rows)? } else { Vec::new() };
+        out.push(body(site, sv, calls, line.labels, &line.members, &row_parent)?);
     }
     if down {
         let columns: Vec<CalcValue> = pairs.iter().map(|&(v, _)| value_name(v)).collect();

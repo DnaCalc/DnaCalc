@@ -210,12 +210,17 @@ pub(crate) fn met(
 // S1-S5, kept as lookup-r10-s1 .. -s5). The CUBE functions over a connection the workbook does
 // not hold are #N/A and lower it: with f `CUBEVALUE("bad","m")`, `CUBEMEMBER("bad","m")`,
 // `CUBESET("bad","s")`, `CUBERANKEDMEMBER("bad","s",1)`, `CUBEMEMBERPROPERTY("bad","m","p")` or
-// `CUBEKPIMEMBER("bad","k",1)` DSUM gives record 2's alone (cfr2 fx-fn-9zd-2 0002-0007); as in a
-// formula, an error result cannot tell clearing from being checked, and they stand with the
-// clearing lookup functions. CUBESETCOUNT is not measured in this place. MUNIT, EXPAND, WRAPROWS
+// `CUBEKPIMEMBER("bad","k",1)` DSUM gives record 2's alone (cfr2 fx-fn-9zd-2 0002-0007), and
+// CUBESETCOUNT does likewise (cfr2 fx-fn-ymf-1: `=DSUM(A1:B4,"V",D1:D2)` and `F1:F2`, both
+// FunctionId(324.4), are 2); as in a formula, an error result cannot tell clearing from being
+// checked, and they stand with the clearing lookup functions. MUNIT, EXPAND, WRAPROWS
 // and WRAPCOLS clear it: with f `MUNIT(1)`, `MUNIT(2)`, `EXPAND({5},1,1)`, `WRAPROWS({5},1)` or
 // `WRAPCOLS({5},1)` DSUM gives 0, and with f `MUNIT(0)`, #VALUE!, record 2's alone (cfr2
 // fx-fn-i71-2, fx-fn-82e-3).
+// GETPIVOTDATA lowers it: in a workbook with no pivot table, with f `GETPIVOTDATA("Sales",$Z$1)` or
+// `GETPIVOTDATA($Z$1,"Sales")`, #REF!, DSUM gives record 2's alone (cfr2 fx-fn-ml6-2 0003, 0004);
+// an error result cannot tell clearing from being checked, and it stands with the clearing lookup
+// functions.
 const CRITERION_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "CELL", "CHOOSE", "ERROR.TYPE",
     "HYPERLINK", "IF", "IFERROR", "IFNA", "IFS", "INDIRECT", "INFO", "ISBLANK", "ISERR", "ISERROR",
@@ -228,7 +233,7 @@ const CRITERION_CLEARS: &[&str] = &[
     "CHOOSECOLS", "CHOOSEROWS", "CLEAN", "CODE", "COLUMN", "COLUMNS", "COMPLEX", "CONCAT",
     "CONCATENATE", "CONFIDENCE.T", "CONVERT", "COT", "COTH", "COUNT", "COUNTA", "COUPDAYBS",
     "COUPDAYS", "COUPDAYSNC", "COUPNCD", "COUPPCD", "CSC", "CSCH", "CUBEKPIMEMBER",
-    "CUBEMEMBER", "CUBEMEMBERPROPERTY", "CUBERANKEDMEMBER", "CUBESET", "CUBEVALUE", "DATEVALUE",
+    "CUBEMEMBER", "CUBEMEMBERPROPERTY", "CUBERANKEDMEMBER", "CUBESET", "CUBESETCOUNT", "CUBEVALUE", "DATEVALUE",
     "DAYS", "DB", "DBCS", "DELTA", "DOLLAR", "DROP", "DURATION", "ENCODEURL", "EXACT", "EXPAND",
     "F.INV", "F.INV.RT",
     "FALSE", "FILTER", "FILTERXML", "FIND", "FINDB", "FINV", "FIXED", "FORECAST.ETS",
@@ -312,6 +317,16 @@ const CRITERION_CHECKS: &[&str] = &[
 // reshaping functions that clear it (asked in fn-61c-2 through SUM, which is checked).
 // ACCRINTM clears it: `=IF(K1,1,2)*0+IFERROR((ACCRINTM(45000,45180,0.05,1000,0)="")*0,10)+
 // IFERROR(ROUND(5,0)*0,1)` is 0 (cfr2 B09-bonds).
+// AMORLINC and AMORDEGRC clear it: `=IF(K1,1,2)*0+IFERROR((AMORLINC(1000,40000,40180,100,0,0.15,0)
+// ="")*0,10)+IFERROR(ROUND(5,0)*0,1)` is 0, alike with AMORDEGRC (cfr2 B09-bonds 0066, 0068).
+// GETPIVOTDATA passes it over: `=IF(N1,1,2)*0+IFERROR(GETPIVOTDATA("Sales",Z1)*0,0)+
+// IFERROR(ROUND(5,0)*0,1)` is 1, alike with (Z1,"Sales") and ("Sales",Z1,"Region","East"), as
+// INDEX does (cfr2 fx-fn-ml6-2 0005-0008).
+// REPT clears it: with f `REPT("a",0)`, `REPT("",2)`, `REPT("ab",1.5)` or `REPT("ab","3")` the
+// formula is 0, with `REPT("a",-1)`, #VALUE!, 10, and `=IF(J1,1,2)*0+LEN(REPT("a",2))` is 2 (cfr2
+// fx-fn-avt-4, flag-30). Given an error it passes it over: with f `REPT(#N/A,2)` it is 11 (fx-fn-avt-4
+// 0010); not yet modelled, as whether other clearing functions given an error do so too is asked
+// in fn-avt-5.
 // EXPAND, WRAPROWS and WRAPCOLS are not checked in a formula (cfr2 rel-B06-10:
 // `=IF(C1,1,2)*0+ROWS(EXPAND({1},2,2,0))` and the same with WRAPROWS({1,2,3},2) and
 // WRAPCOLS({1,2,3},2) are 2, ROWS clearing it after): they stand with TAKE, DROP, TOCOL and TOROW,
@@ -344,8 +359,8 @@ const FORMULA_PASSES: &[&str] = &[
 ];
 
 const FORMULA_CLEARS: &[&str] = &[
-    "ACCRINTM", "AGGREGATE", "AND", "ARABIC", "AREAS", "ARRAYTOTEXT", "AVERAGE", "AVERAGEA", "AVERAGEIF",
-    "AVERAGEIFS", "BAHTTEXT", "BYCOL", "BYROW", "COLUMN", "COLUMNS", "COMPLEX", "CONCAT",
+    "ACCRINTM", "AGGREGATE", "AMORDEGRC", "AMORLINC", "AND", "ARABIC", "AREAS", "ARRAYTOTEXT",
+    "AVERAGE", "AVERAGEA", "AVERAGEIF", "AVERAGEIFS", "BAHTTEXT", "BYCOL", "BYROW", "COLUMN", "COLUMNS", "COMPLEX", "CONCAT",
     "CONCATENATE", "CONVERT", "CORREL", "COT", "COTH", "COUNT", "COUNTA", "COUNTBLANK", "COUNTIF",
     "COUNTIFS", "COVAR", "COVARIANCE.P", "COVARIANCE.S", "CSC", "CSCH", "CUBEKPIMEMBER",
     "CUBEMEMBER", "CUBEMEMBERPROPERTY", "CUBERANKEDMEMBER", "CUBESET", "CUBESETCOUNT", "CUBEVALUE",
@@ -357,8 +372,8 @@ const FORMULA_CLEARS: &[&str] = &[
     "ISTEXT", "LARGE", "LCM", "LEFT", "LEFTB", "LEN", "MAP", "MAX", "MAXA", "MAXIFS", "MEDIAN",
     "MID", "MIN", "MINA", "MINIFS", "MODE", "MODE.MULT", "MODE.SNGL", "MUNIT", "NOT", "OR", "PEARSON",
     "PERCENTILE", "PERCENTILE.EXC", "PERCENTILE.INC", "PI", "PROB", "PRODUCT", "QUARTILE",
-    "QUARTILE.EXC", "QUARTILE.INC", "RAND", "REDUCE", "RIGHT", "RIGHTB", "ROMAN", "ROW", "ROWS",
-    "RSQ", "SCAN", "SEC", "SECH", "SHEET", "SHEETS", "SLOPE", "SMALL", "STDEV", "STDEV.P",
+    "QUARTILE.EXC", "QUARTILE.INC", "RAND", "REDUCE", "REPT", "RIGHT", "RIGHTB", "ROMAN", "ROW",
+    "ROWS", "RSQ", "SCAN", "SEC", "SECH", "SHEET", "SHEETS", "SLOPE", "SMALL", "STDEV", "STDEV.P",
     "STDEV.S", "STDEVA", "STDEVP", "STDEVPA", "STEYX", "SUBTOTAL", "SUMIF", "SUMIFS", "SUMX2MY2",
     "SUMX2PY2", "SUMXMY2", "TAKE", "TANH", "TEXTJOIN", "TIMEVALUE", "TOCOL", "TOROW", "TRIM",
     "TRIMMEAN", "TRIMRANGE", "TRUE", "TYPE", "UNICHAR", "UNICODE", "VALUETOTEXT", "VAR", "VAR.P",
@@ -430,6 +445,49 @@ mod tests {
             assert!(clears.binary_search(&"ACCRINTM").is_ok());
             assert!(passes.binary_search(&"ACCRINTM").is_err());
             assert!(checks.binary_search(&"ACCRINTM").is_err());
+        }
+    }
+
+    /// Excel (cfr2 fx-fn-9zd-2, fx-fn-ymf-1): CUBESETCOUNT lowers a raised status both in a
+    /// formula (0, not #NUM! from ROUND(5,0)) and in a D-function criterion (DSUM gives 2, record
+    /// 2 alone). Without a Data Model its result is an error, which cannot separate clearing from
+    /// being checked, so it stands with the other six CUBE functions in both clearing tables.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn cubesetcount_clears_the_status_in_both_places() {
+        for status in [FloatStatus::formula(), FloatStatus::criterion()] {
+            let [passes, clears, checks] = status.table();
+            assert!(clears.binary_search(&"CUBESETCOUNT").is_ok());
+            assert!(passes.binary_search(&"CUBESETCOUNT").is_err());
+            assert!(checks.binary_search(&"CUBESETCOUNT").is_err());
+        }
+    }
+
+    /// Excel (cfr2 fx-fn-i71-2): MUNIT clears a raised floating-point status both in a formula
+    /// (`MUNIT(1)`, `SUM(MUNIT(2))`, `ROWS(MUNIT(P1))` give 0, `MUNIT(0)` gives 10) and in a
+    /// D-function criterion (`MUNIT(1)` and `MUNIT(2)` give DSUM 0, `MUNIT(0)` gives 2).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn munit_clears_the_status_in_both_places() {
+        for status in [FloatStatus::formula(), FloatStatus::criterion()] {
+            let [passes, clears, checks] = status.table();
+            assert!(clears.binary_search(&"MUNIT").is_ok());
+            assert!(passes.binary_search(&"MUNIT").is_err());
+            assert!(checks.binary_search(&"MUNIT").is_err());
+        }
+    }
+
+    /// Excel (cfr2 B09-bonds 0066, 0068): `=IF(K1,1,2)*0+IFERROR((AMORLINC(1000,40000,40180,100,0,
+    /// 0.15,0)="")*0,10)+IFERROR(ROUND(5,0)*0,1)` is 0, alike with AMORDEGRC: in a formula both clear
+    /// the raised status, where in a criterion they are checked.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn amorlinc_and_amordegrc_clear_a_formula_status() {
+        let [_, clears, _] = FloatStatus::formula().table();
+        let [_, _, checks] = FloatStatus::criterion().table();
+        for name in ["AMORDEGRC", "AMORLINC"] {
+            assert!(clears.binary_search(&name).is_ok(), "{name}");
+            assert!(checks.binary_search(&name).is_ok(), "{name}");
         }
     }
 }

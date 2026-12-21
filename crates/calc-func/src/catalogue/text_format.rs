@@ -1821,15 +1821,12 @@ fn filterxml_value(site: &Site<'_>, text: &str) -> Step<CalcValue> {
     if trimmed.encode_utf16().count() > 255 {
         return Ok(shown);
     }
-    match coerce::number(&crate::catalogue::kit::text_value(&fifteen_digits(trimmed))) {
-        Ok(Numeric::Number(n)) => return site.number(n),
-        Ok(Numeric::Decimal(decimal)) => {
-            if let Ok(n) = decimal.nearest() {
-                return site.number(n);
-            }
-            return Ok(shown);
-        }
-        Err(_) => {}
+    let plain = crate::catalogue::kit::text_value(trimmed);
+    if let Ok(Numeric::Decimal(decimal)) = site.plain_number(&plain) {
+        return match decimal.nearest() {
+            Ok(n) => site.number(n),
+            Err(_) => Ok(shown),
+        };
     }
     // Text VALUE does not read stays text; it needs a profile only where reading it does.
     let units: Vec<u16> = text.encode_utf16().collect();
@@ -1837,28 +1834,6 @@ fn filterxml_value(site: &Site<'_>, text: &str) -> Step<CalcValue> {
         Some(reading) => site.number(reading.value()),
         None => Ok(shown),
     }
-}
-
-/// Decimal text with the digits after its 15th significant one written as 0, as a cell entry
-/// keeps 15 (`3.14159265358979323` as `3.14159265358979000`); other text unchanged.
-fn fifteen_digits(text: &str) -> String {
-    let mut seen = 0;
-    let mut in_exponent = false;
-    text.chars()
-        .map(|c| {
-            if c == 'e' || c == 'E' {
-                in_exponent = true;
-            }
-            if in_exponent || !c.is_ascii_digit() {
-                return c;
-            }
-            if seen == 0 && c == '0' {
-                return c;
-            }
-            seen += 1;
-            if seen > 15 { '0' } else { c }
-        })
-        .collect()
 }
 
 // 3-D positions: dc-10y, Excel 16.0.20430, 2026-10-25; catalogue oracle ThreeD sheet.
@@ -1897,4 +1872,103 @@ ported_shared_family! {
     // USDOLLAR: the legacy name of DOLLAR (BIFF 204); Excel 20625 answers it as DOLLAR, in the
     // locale's currency (R1.00 under en-ZA; gt2 bank row USDOLLAR, dc-7fjrd).
     22 usdollar_fn |s, a, sv| { dollar(s, a) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::call::{FunctionCallScratch, PreparedArguments, invoke};
+    use crate::catalogue::{Notation, catalogue};
+    use crate::locale::{DateSystem, format_profile};
+    use crate::value::NumericMode;
+
+    struct Args(Vec<CalcValue>);
+
+    impl PreparedArguments for Args {
+        fn count(&self) -> usize {
+            self.0.len()
+        }
+
+        fn argument(&mut self, index: usize) -> CalcValue {
+            self.0[index].clone()
+        }
+    }
+
+    fn run_filterxml(xml: &str, path: &str, environment: Option<&CalcEnvironment>) -> CalcValue {
+        let target = catalogue()
+            .resolve_surface(Notation::Call, "FILTERXML")
+            .expect("FILTERXML entry");
+        let mut args = Args(vec![
+            crate::catalogue::kit::text_value(xml),
+            crate::catalogue::kit::text_value(path),
+        ]);
+        let mut services = EvalServices::new(&NumericMode::Fast);
+        if let Some(env) = environment {
+            services = services.with_environment(env);
+        }
+        let mut scratch = FunctionCallScratch::default();
+        invoke(target, &mut args, &mut services, &mut scratch).expect("FILTERXML call succeeds")
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn filterxml_follows_locale_separators_for_plain_decimals() {
+        let env = |profile: FormatProfile| CalcEnvironment {
+            date_system: DateSystem::System1900,
+            compatibility_version: 1,
+            profile: Some(profile),
+            now: None,
+        };
+        let en_us = env(format_profile(LocaleId::EnUs));
+        let de_de = env(format_profile(LocaleId::DeDe));
+        let fr_fr = env(format_profile(LocaleId::FrFr));
+        let en_za = env(format_profile(LocaleId::EnZa));
+        let us_comma_dot = env(format_profile(LocaleId::EnUs).with_separators(",", ".").unwrap());
+        let us_comma_space = env(format_profile(LocaleId::EnUs).with_separators(",", " ").unwrap());
+
+        assert_eq!(
+            run_filterxml("<x><v>1.234</v></x>", "//v", Some(&en_us)),
+            CalcValue::number(1.234)
+        );
+        assert_eq!(
+            run_filterxml("<x><v>1.234</v></x>", "//v", Some(&de_de)),
+            CalcValue::number(1234.0)
+        );
+        assert_eq!(
+            run_filterxml("<x><v>12.345</v></x>", "//v", Some(&de_de)),
+            CalcValue::number(12345.0)
+        );
+        assert_eq!(
+            run_filterxml("<x><v>1.234</v></x>", "//v", Some(&fr_fr)),
+            crate::catalogue::kit::text_value("1.234")
+        );
+        assert_eq!(
+            run_filterxml("<x><v>1.234</v></x>", "//v", Some(&en_za)),
+            crate::catalogue::kit::text_value("1.234")
+        );
+        assert_eq!(
+            run_filterxml("<x><v>1.234</v></x>", "//v", Some(&us_comma_dot)),
+            CalcValue::number(1234.0)
+        );
+        assert_eq!(
+            run_filterxml("<x><v>1.234</v></x>", "//v", Some(&us_comma_space)),
+            crate::catalogue::kit::text_value("1.234")
+        );
+        assert_eq!(
+            run_filterxml("<x><v>1.234</v></x>", "//v", None),
+            CalcValue::number(1.234)
+        );
+        assert_eq!(
+            run_filterxml("<x><v>1E+400</v></x>", "//v", Some(&en_us)),
+            crate::catalogue::kit::text_value("1E+400")
+        );
+        assert_eq!(
+            run_filterxml("<x><v>1.000000000000009</v></x>", "//v", Some(&en_us)),
+            CalcValue::number(1.0)
+        );
+        assert_eq!(
+            run_filterxml("<x><v>12345678901234567%</v></x>", "//v", Some(&en_us)),
+            CalcValue::number(1.23456789012345e14)
+        );
+    }
 }

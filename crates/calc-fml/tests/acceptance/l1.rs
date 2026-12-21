@@ -775,6 +775,69 @@ mod arrays {
             (format!("=SUM(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0)]),
             (format!("=OFFSET(A1,COUNT({u})-1,0,1,1)"), vec![n(1.0)]),
             (format!("=OFFSET(A1,COUNT({u}),0)"), vec![n(2.0)]),
+            // A place that takes one reference (ROW's, COLUMN's) reads where the whole's area is,
+            // while from a cell it reads the one value's (Excel 16.0.20625, cfr2 fx-fn-178-1,
+            // fx-fn-ff0-2, fx-fn-29j-1: `=ROW(INDIRECT("A"&COUNT(U)))` 3,
+            // `=ROW(OFFSET(A1,0,0,COUNT(U)))` spills 1;2;3 and `=ROWS(..)` of that OFFSET is 1,
+            // `=COLUMN(OFFSET(A1:A1,0,COUNT(U)))` 4, `=COLUMN(OFFSET(A1:B1,0,COUNT(U)))` spills
+            // 4|5, `=COLUMN(OFFSET(A1,0,0,1,COUNT(U)))` 1|2|3,
+            // `=COLUMN(INDIRECT("R1C"&COUNT(U),FALSE))` 3, `=COLUMN(OFFSET(A1,0,COUNT(U)))` 2).
+            (format!(r#"=ROW(INDIRECT("A"&COUNT({u})))"#), vec![n(3.0)]),
+            (format!("=ROW(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0), n(2.0), n(3.0)]),
+            (format!("=ROWS(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0)]),
+            (format!("=COLUMN(OFFSET(A1:A1,0,COUNT({u})))"), vec![n(4.0)]),
+            (format!("=COLUMN(OFFSET(A1:B1,0,COUNT({u})))"), vec![n(4.0), n(5.0)]),
+            (format!("=COLUMN(OFFSET(A1,0,0,1,COUNT({u})))"), vec![n(1.0), n(2.0), n(3.0)]),
+            (format!(r#"=COLUMN(INDIRECT("R1C"&COUNT({u}),FALSE))"#), vec![n(3.0)]),
+            (format!("=COLUMN(OFFSET(A1,0,COUNT({u})))"), vec![n(2.0)]),
+            // ROW reads where the whole's area is also through INDEX, by the row alone or by a row
+            // worked out, and through IF choosing an area, while XLOOKUP's cell is the one value's
+            // (Excel 16.0.20625, cfr2 fx-fn-ff0-1, fx-fn-ff0-2, fx-fn-x02-1, A1:A6 holding 10..60
+            // and B1:B5 1..5: `=ROW(INDEX(A1:A5,COUNT(U)))` 3, `=ROW(INDEX(A1:C5,COUNT(U),1))` 3,
+            // `=ROW(INDEX((A1:A5,C1:C5),COUNT(U),1,1))` 3, `=ROW(IF(COUNT(U)=3,A3:A3,A1:A1))` 3,
+            // `=ROW(OFFSET(A1:A1,COUNT(U),0))` 4, `=ROW(INDIRECT("A1:A"&COUNT(U)))` spills 1;2;3,
+            // `=ROW(XLOOKUP(COUNT(U),B1:B5,A1:A5))` 1).
+            (format!("=ROW(INDEX(A1:A5,COUNT({u})))"), vec![n(3.0)]),
+            (format!("=ROW(INDEX(A1:C5,COUNT({u}),1))"), vec![n(3.0)]),
+            (format!("=ROW(INDEX((A1:A5,C1:C5),COUNT({u}),1,1))"), vec![n(3.0)]),
+            (format!("=ROW(IF(COUNT({u})=3,A3:A3,A1:A1))"), vec![n(3.0)]),
+            (format!("=ROW(OFFSET(A1:A1,COUNT({u}),0))"), vec![n(4.0)]),
+            (format!(r#"=ROW(INDIRECT("A1:A"&COUNT({u})))"#), vec![n(1.0), n(2.0), n(3.0)]),
+            (format!("=ROW(XLOOKUP(COUNT({u}),A1:A3,B1:B3))"), vec![n(1.0)]),
+            // A value parameter (ISNUMBER's, ISBLANK's) reads the cells INDIRECT and INDEX show,
+            // the whole's, while OFFSET from a cell shows the one value's cell (Excel 16.0.20625,
+            // cfr2 fx-fn-x02-1, SUM(U) 3 over the one value and 8 over the whole, A3 a number and
+            // A8 blank: `=ISNUMBER(INDIRECT("A"&SUM(U)))` FALSE, `=ISBLANK(..)` of it TRUE,
+            // `=ISNUMBER(INDEX(A1:A9,SUM(U)))` FALSE, `=ISNUMBER(OFFSET(A1,SUM(U)-1,0))` TRUE).
+            (format!(r#"=ISNUMBER(INDIRECT("A"&SUM({u})))"#), vec![b(false)]),
+            (format!(r#"=ISBLANK(INDIRECT("A"&SUM({u})))"#), vec![b(true)]),
+            (format!("=ISNUMBER(INDEX(A1:A9,SUM({u})))"), vec![b(false)]),
+            (format!("=ISNUMBER(OFFSET(A1,SUM({u})-1,0))"), vec![b(true)]),
+            // OFFSET's cell carries the whole's cell as any value carries its whole: ISBLANK reads
+            // the one value's, A3, and TAKE, a function that returns an array, shows its answer
+            // over the whole's, A8:A8 (Excel 16.0.20625, cfr2 fx-fn-x02-1:
+            // `=ISBLANK(OFFSET(A1,SUM(U)-1,0))` FALSE, `=ISBLANK(TAKE(OFFSET(A1,SUM(U)-1,0),1))` TRUE).
+            (format!("=ISBLANK(OFFSET(A1,SUM({u})-1,0))"), vec![b(false)]),
+            (format!("=ISBLANK(TAKE(OFFSET(A1,SUM({u})-1,0),1))"), vec![b(true)]),
+            // A function that returns an array shows its answer over the whole's cell, A4, also
+            // where a value parameter or an operator read OFFSET's cell first, and a function
+            // reading it sees the one value's, A2 (Excel 16.0.20625, cfr2 fx-fn-82e-3, F1:F5
+            // holding 10..50: `=VSTACK(OFFSET(F1,COUNT(U),0),0)`, `=HSTACK(..)`, `..+0` and
+            // `N(..)` in VSTACK spill 40 and 0, `=TAKE(OFFSET(F1,COUNT(U),0),1)` and
+            // `=TRIMRANGE(OFFSET(F1,COUNT(U),0))` are 40, `=VSTACK(OFFSET(F1,COUNT(U),0,2,1),0)`
+            // spills 40;50;0, while `=SUM(VSTACK(OFFSET(F1,COUNT(U),0),0))` is 20; fx-fn-178-1
+            // and fx-fn-u6l-6, A1:A6 holding 10..60: `=VSTACK(INDIRECT("A"&COUNT(U)),0)` and
+            // `=VSTACK(ABS(..),0)` spill 30;0).
+            (format!("=VSTACK(OFFSET(A1,COUNT({u}),0),0)"), vec![n(4.0), n(0.0)]),
+            (format!("=HSTACK(OFFSET(A1,COUNT({u}),0),0)"), vec![n(4.0), n(0.0)]),
+            (format!("=VSTACK(OFFSET(A1,COUNT({u}),0)+0,0)"), vec![n(4.0), n(0.0)]),
+            (format!("=VSTACK(N(OFFSET(A1,COUNT({u}),0)),0)"), vec![n(4.0), n(0.0)]),
+            (format!("=TAKE(OFFSET(A1,COUNT({u}),0),1)"), vec![n(4.0)]),
+            (format!("=TRIMRANGE(OFFSET(A1,COUNT({u}),0))"), vec![n(4.0)]),
+            (format!("=VSTACK(OFFSET(A1,COUNT({u}),0,2,1),0)"), vec![n(4.0), n(5.0), n(0.0)]),
+            (format!("=SUM(VSTACK(OFFSET(A1,COUNT({u}),0),0))"), vec![n(2.0)]),
+            (format!(r#"=VSTACK(INDIRECT("A"&COUNT({u})),0)"#), vec![n(3.0), n(0.0)]),
+            (format!(r#"=VSTACK(ABS(INDIRECT("A"&COUNT({u}))),0)"#), vec![n(3.0), n(0.0)]),
             // XLOOKUP's match of one cell is a cell over a lookup and a return array both written
             // in the formula, and an area of one cell over arrays given otherwise (Excel
             // 16.0.20625, sweep280 whole r15 shown-face2 0015, r16 rf1 to rf3, U standing for 3;1;4
@@ -788,8 +851,50 @@ mod arrays {
             (format!("=XLOOKUP(COUNT({u}),IF(TRUE,A1:A3),B1:B3)"), vec![n(30.0)]),
             (format!("=XLOOKUP(COUNT({u}),LET(r,A1:A3,r),B1:B3)"), vec![n(30.0)]),
             (format!("=XLOOKUP(COUNT({u}),A1:A3,CHOOSE(1,B1:B3))"), vec![n(30.0)]),
+            // OFFSET moves such an area of one cell as an area, and shows the whole's cell, as it
+            // does INDEX's one cell picked by a selector worked out (Excel 16.0.20625, cfr2
+            // fx-fn-b9u-2, A1:A6 holding 10..60 and B1:B6 1..6, U standing for 4;2;5;1:
+            // `=OFFSET(LAMBDA(r,XLOOKUP(1,r,A1:A6))(B1:B6),COUNT(U),0)`,
+            // `=OFFSET(INDEX(A1:A6,1+0,1),COUNT(U),0)` and `=OFFSET(INDEX(A1:A6,1,1+0),COUNT(U),0)`
+            // are 50, A5).
+            (format!("=OFFSET(LAMBDA(r,XLOOKUP(10,r,A1:A3))(B1:B3),COUNT({u}),0)"), vec![n(4.0)]),
+            (format!("=OFFSET(INDEX(A1:A5,1+0,1),COUNT({u}),0)"), vec![n(4.0)]),
+            (format!("=OFFSET(INDEX(A1:A5,1,1+0),COUNT({u}),0)"), vec![n(4.0)]),
+            // The range operator over a reference carrying the whole's is worked out over both: it
+            // shows the area from the whole's cell, and a function reading it sees the one value's
+            // (Excel 16.0.20625, cfr2 fx-fn-178-1, fx-fn-ff0-1, fx-fn-b9u-2, A1:A6 holding 10..60
+            // and B1:B6 1..6: `=INDIRECT("A"&COUNT(U)):A5` spills 30;40;50, `=SUM(..)` of it is 150
+            // and `=ROWS(..)` 5; `=XLOOKUP(COUNT(U),B1:B6,A1:A6):A6` spills 40;50;60 for U
+            // standing for 4;2;5;1).
+            (format!(r#"=INDIRECT("A"&COUNT({u})):A5"#), vec![n(3.0), n(4.0), n(5.0)]),
+            (format!(r#"=SUM(INDIRECT("A"&COUNT({u})):A5)"#), vec![n(15.0)]),
+            (format!(r#"=ROWS(INDIRECT("A"&COUNT({u})):A5)"#), vec![n(5.0)]),
+            (format!("=XLOOKUP(COUNT({u}),A1:A3,A1:A3):A5"), vec![n(3.0), n(4.0), n(5.0)]),
+            (format!("=SUM(XLOOKUP(COUNT({u}),A1:A3,A1:A3):A5)"), vec![n(15.0)]),
         ] {
             assert_eq!(shown(book.dynamic(&formula)), expected, "{formula}");
+        }
+    }
+
+    /// A formula that calls CELL shows its answer over the whole array wherever it was worked out
+    /// over one value standing for one (Excel 16.0.20625, cfr2 fx-fn-ff0-2, U standing for 3;1;4,
+    /// A1:A5 holding 10..50 and B1:B5 1..5: `=CELL("row",XLOOKUP(COUNT(U),B1:B5,A1:A5))` 3,
+    /// `=CELL("row",OFFSET(A1,COUNT(U),0))` 4, `=CELL("contents",CHOOSE(COUNT(U),A1,A2,A3))` 30,
+    /// `=CELL("address",A1)&COUNT(U)` $A$13, `=CELL(IF(COUNT(U)=3,"row","col"),C1)` 1, while
+    /// `=ROW(XLOOKUP(COUNT(U),B1:B5,A1:A5))+0*NOW()` is 1, as without NOW).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn a_formula_calling_cell_shows_its_answer_over_the_whole() {
+        let mut book = data();
+        let u = r#"TRANSPOSE(INDEX(GROUPBY({"p";"q"},{1;2},LAMBDA(x,{3,1,4}),0,0),1,2))"#;
+        for (formula, expected) in [
+            (format!(r#"=CELL("row",XLOOKUP(COUNT({u}),A1:A3,B1:B3))"#), n(3.0)),
+            (format!(r#"=CELL("row",OFFSET(A1,COUNT({u}),0))"#), n(4.0)),
+            (format!(r#"=CELL("contents",CHOOSE(COUNT({u}),A1,A2,A3))"#), n(3.0)),
+            (format!(r#"=CELL("address",A1)&COUNT({u})"#), t("$A$13")),
+            (format!(r#"=CELL(IF(COUNT({u})=3,"row","col"),C1)"#), n(1.0)),
+        ] {
+            assert_eq!(book.dynamic(&formula), expected, "{formula}");
         }
     }
 

@@ -52,8 +52,8 @@
 //! An order a result needs between texts that calc_func's comparison cannot decide, or between
 //! #BUSY!, #BLOCKED! or #CONNECT! and another error, an unsupported regex pattern, an array
 //! lookup value or multi-element match_type given to the entry directly (the evaluator lifts the call over
-//! it), and ROW or COLUMN of several rows or columns (whose result depends on the formula's
-//! array context) are refused as not modelled.
+//! it) are refused as not modelled. ROW and COLUMN of several rows or columns give the array of
+//! their numbers.
 //!
 //! INDEX returns a reference when its first argument is one, and XLOOKUP and CHOOSE return what
 //! they select as it is, so a reference result stays a reference until the consuming context
@@ -2025,14 +2025,22 @@ fn indexed(site: &Site<'_>, arguments: &[CalcValue]) -> Step<CalcValue> {
                 0 => (first.column(), last.column()),
                 n => (first.column() + n as u32 - 1, first.column() + n as u32 - 1),
             };
-            // A cell picked by a row and a column is a cell; where a selector is 0 the answer keeps
+            // A cell picked by a row and a column, each written in the formula or left out
+            // ([`CalcValue::written`], as OFFSET's height and width), is a cell; one picked by a
+            // selector worked out is an area of one cell, and where a selector is 0 the answer keeps
             // the source's kind, so a cell stays a cell and one cell of an area is an area (Excel
             // 16.0.20625, sweep280 lookup r14 A-kind and D-fresh, E2 and G5 constants, shown by
             // `=ROWS(-FORMULATEXT(..))`: INDEX(E2:E2,1,1), INDEX(E2:E2,1), INDEX(E2:E3,1), INDEX(E2,0,0),
             // INDEX(G5,1,0) and INDEX((E2:E2,F2),1,1,2) are cells, INDEX(E2:E2,0,0), INDEX(E2:E2,0),
-            // INDEX(G5:H5,0,1), INDEX(G5:G5,1,0) and INDEX((E2:E2,F2),0,0,2) areas: a union holds areas).
+            // INDEX(G5:H5,0,1), INDEX(G5:G5,1,0) and INDEX((E2:E2,F2),0,0,2) areas: a union holds areas;
+            // cfr2 fx-fn-b9u-2, A1:A6 constants: `=ROWS(-FORMULATEXT(INDEX(A1:A2,1,1)))` is 1 but
+            // `=ROWS(-FORMULATEXT(INDEX(A1:A2,1+0,1)))` #N/A, and OFFSET by COUNT(U) rows moves
+            // INDEX(A1:A6,1+0,1) and INDEX(A1:A6,1,1+0) as the area A1:A1, showing the whole's cell).
             let selected = span(area, (top, left), (bottom, right));
-            let picked = row > 0 && column > 0;
+            let written = |index: usize| {
+                arguments.get(index).is_none_or(|value| value.is_missing() || value.is_written())
+            };
+            let picked = row > 0 && column > 0 && written(1) && written(2);
             let cell_source = source.as_reference().is_some_and(ReferenceLike::is_cell);
             CalcValue::reference(if picked || cell_source {
                 ReferenceLike::picked(selected)
