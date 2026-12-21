@@ -519,6 +519,31 @@ pub(crate) fn flush_subnormal(value: f64) -> f64 {
     if value.is_subnormal() { 0.0 } else { value }
 }
 
+/// Goldstein (1973, ACM Algorithm 451) unit-scale starting approximation `A` coefficients.
+const GOLDSTEIN_A: [f64; 7] = [
+    1.0000886,
+    0.4713941,
+    0.0001348028,
+    -0.008553069,
+    0.003125580,
+    -0.0008426812,
+    0.00009780499,
+];
+
+/// Goldstein's unit-scale cubic scaling `a * ((c * c) * c)`, each product stored from x87.
+fn goldstein_cube(a: f64, c: f64) -> f64 {
+    use crate::ported::excel_numeric::excel_x87_mul;
+    excel_x87_mul(a, excel_x87_mul(excel_x87_mul(c, c), c))
+}
+
+/// Whether Excel's gamma-inverse solver accepts unit-scale start `x` into its chi-square-scaled
+/// setup `1.1 * (2 * x)` without overflowing binary64 (bisected to the ulp at
+/// `DBL_MAX / (2.2 * A0^3)`: `0x7fdd_154b_28e7_6972` #DIV/0! vs `0x7fdd_154b_28e7_6973` #NUM!,
+/// dc-j9k.155).
+fn gamma_start_fits_solver_bound(x: f64) -> bool {
+    crate::ported::excel_numeric::excel_x87_mul(1.1, 2.0 * x).is_finite()
+}
+
 /// Full 7-term Goldstein (1973, ACM Algorithm 451) unit-scale starting approximation
 /// `a * ((c * c) * c)` for `a > 1.0`, with `f = 1 / (2*a)`, `u = z * sqrt(f)`, and
 /// stored Horner `c = sum_{k=0..6} (A[k] + f * (B[k] + f * C[k])) * u^k`.
@@ -526,15 +551,6 @@ pub(super) fn goldstein_initial_unit(z: f64, a: f64) -> Option<f64> {
     use crate::ported::excel_numeric::{
         excel_sqrt_staged, excel_x87_add, excel_x87_div, excel_x87_mul,
     };
-    const A: [f64; 7] = [
-        1.0000886,
-        0.4713941,
-        0.0001348028,
-        -0.008553069,
-        0.003125580,
-        -0.0008426812,
-        0.00009780499,
-    ];
     const B: [f64; 7] = [
         -0.2237368,
         0.02607083,
@@ -557,21 +573,27 @@ pub(super) fn goldstein_initial_unit(z: f64, a: f64) -> Option<f64> {
     let f = excel_x87_div(1.0, n);
     let f1 = excel_sqrt_staged(f);
     let u = excel_x87_mul(z, f1);
-    let mut c = excel_x87_add(A[6], excel_x87_mul(f, excel_x87_add(B[6], excel_x87_mul(C[6], f))));
+    let mut c = excel_x87_add(
+        GOLDSTEIN_A[6],
+        excel_x87_mul(f, excel_x87_add(B[6], excel_x87_mul(C[6], f))),
+    );
     for k in (0..6).rev() {
-        let ck = excel_x87_add(A[k], excel_x87_mul(f, excel_x87_add(B[k], excel_x87_mul(C[k], f))));
+        let ck = excel_x87_add(
+            GOLDSTEIN_A[k],
+            excel_x87_mul(f, excel_x87_add(B[k], excel_x87_mul(C[k], f))),
+        );
         c = excel_x87_add(excel_x87_mul(c, u), ck);
     }
     if !(c > 0.0) {
         return None;
     }
-    Some(excel_x87_mul(a, excel_x87_mul(excel_x87_mul(c, c), c)))
+    Some(goldstein_cube(a, c))
 }
 
-/// The solver's start at a shape so large that Goldstein's `u` vanishes: `shape * A0^3`, the
+/// The solver's start at a shape so large that Goldstein's `u` vanishes: `shape * A[0]^3`, the
 /// cube stored (Excel 20527; GAMMA.INV(0.5,2^998,1) and CHIINV(0.5,2^999) are this start).
 fn large_shape_start(shape: f64) -> f64 {
-    crate::ported::excel_numeric::excel_x87_mul(shape, f64::from_bits(0x3ff0_0116_bc77_4cb6))
+    goldstein_cube(shape, GOLDSTEIN_A[0])
 }
 
 /// The gamma inverse at a huge shape fails before it solves, whatever the probability: when
@@ -596,7 +618,7 @@ fn large_shape_start(shape: f64) -> f64 {
 pub(crate) fn huge_shape_inverse_error(shape: f64, scale: f64) -> Option<WorksheetErrorCode> {
     use crate::ported::excel_numeric::excel_x87_mul;
     let start = large_shape_start(shape);
-    if !excel_x87_mul(1.1, 2.0 * start).is_finite() {
+    if !gamma_start_fits_solver_bound(start) {
         return Some(WorksheetErrorCode::Num);
     }
     let density = crate::ported::discrete_dist::poisson_mass_checked(shape, start).err()?;
@@ -803,12 +825,10 @@ pub(super) fn gamma_halley_unit(
     if !(x > 0.0 && x.is_finite()) {
         return Err(WorksheetErrorCode::Num);
     }
-    // Excel's gamma-inverse solver forms `1.1 * (2 * x)` before its first density evaluation,
-    // returning #NUM! when that overflows (bisected to the ulp at DBL_MAX / (2.2 * A0^3):
-    // 0x7fdd_154b_28e7_6972 #DIV/0! vs 0x7fdd_154b_28e7_6973 #NUM!, dc-j9k.155). Below that band
-    // a huge shape's first density call fails in `poisson_mass_checked` on `2 * pi * a` (#DIV/0!
-    // from 0x7fc4_5f30_6dc9_c883) or underflows to 0 and publishes the start `x`.
-    if !excel_x87_mul(1.1, 2.0 * x).is_finite() {
+    // Excel's gamma-inverse solver checks `1.1 * (2 * x)` before its first density evaluation.
+    // Below that band a huge shape's first density call fails in `poisson_mass_checked` on
+    // `2 * pi * a` (#DIV/0! from 0x7fc4_5f30_6dc9_c883) or underflows to 0 and publishes `x`.
+    if !gamma_start_fits_solver_bound(x) {
         return Err(WorksheetErrorCode::Num);
     }
 
@@ -816,7 +836,7 @@ pub(super) fn gamma_halley_unit(
     let comp_prob = excel_x87_add(0.5, excel_x87_sub(0.5, prob));
     let switch_comp = prob > 0.9999;
     let target = if switch_comp { comp_prob } else { prob };
-    let eval_df_raw = |x_val: f64| -> Result<f64, WorksheetErrorCode> {
+    let eval_df = |x_val: f64| -> Result<f64, WorksheetErrorCode> {
         if !is_upper_q && !switch_comp {
             let cdf = gamma_dist_kernel(x_val, a, 1.0, true)?;
             Ok(excel_x87_sub(cdf, prob))
@@ -836,8 +856,6 @@ pub(super) fn gamma_halley_unit(
             }
         }
     };
-
-    let eval_df = eval_df_raw;
 
     let mut best_x = x;
     let mut best_err = f64::INFINITY;
@@ -950,28 +968,16 @@ pub fn gamma_inv_kernel(
         return Err(WorksheetErrorCode::Div0);
     }
     use crate::ported::excel_numeric::excel_x87_mul;
-    if alpha == 0.5 {
-        let unit = crate::ported::normal_log_family::gamma_inv_half_unit(probability);
-        let result = excel_x87_mul(beta, unit);
-        return if result.is_finite() {
-            Ok(flush_subnormal(result))
-        } else {
-            Err(WorksheetErrorCode::Num)
-        };
-    }
-    if alpha == 1.0 {
+    let unit = if alpha == 0.5 {
+        crate::ported::normal_log_family::gamma_inv_half_unit(probability)
+    } else if alpha == 1.0 {
         // Exponential inverse: -LN(1 - p) as the distributions' log1p forms it (its own switch at
         // |p| = 0.375 to the logarithm of the stored 1 - p), before the final stored scale. Fresh
         // Excel20527: 698/698 after final subnormal publication is flushed, plus 48 scaling controls.
-        let unit = crate::ported::excel_numeric::excel_log1p_times(-1.0, -probability);
-        let result = excel_x87_mul(beta, unit);
-        return if result.is_finite() {
-            Ok(flush_subnormal(result))
-        } else {
-            Err(WorksheetErrorCode::Num)
-        };
-    }
-    let unit = flush_subnormal(gamma_halley_unit(probability, alpha, false)?);
+        crate::ported::excel_numeric::excel_log1p_times(-1.0, -probability)
+    } else {
+        flush_subnormal(gamma_halley_unit(probability, alpha, false)?)
+    };
     let result = excel_x87_mul(beta, unit);
     if result.is_finite() {
         Ok(flush_subnormal(result))
@@ -990,6 +996,7 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn huge_shape_inverse_errors_begin_at_the_bisected_shapes() {
         let b = f64::from_bits;
+        assert_eq!(large_shape_start(1.0).to_bits(), 0x3ff0_0116_bc77_4cb6);
         assert_eq!(huge_shape_inverse_error(b(0x7fc4_5f30_6dc9_c882), 1.0), None);
         assert_eq!(huge_shape_inverse_error(b(0x7fc4_5f30_6dc9_c883), 1.0), Some(WorksheetErrorCode::Div0));
         assert_eq!(huge_shape_inverse_error(b(0x7fdd_154b_28e7_6972), 1.0), Some(WorksheetErrorCode::Div0));

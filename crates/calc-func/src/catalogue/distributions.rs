@@ -302,15 +302,11 @@ ported_shared_family! {
         out(s, bg::gamma_dist_kernel(x, alpha, beta, cumulative))
     }
     56 gamma_inv |s, a, sv| {
-        let p = num(s, a, 0)?;
-        let alpha = num(s, a, 1)?;
-        let beta = num(s, a, 2)?;
+        let [p, alpha, beta] = nums::<3>(s, a)?;
         out(s, bg::gamma_inv_kernel(p, alpha, beta))
     }
     57 gammainv |s, a, sv| {
-        let p = num(s, a, 0)?;
-        let alpha = num(s, a, 1)?;
-        let beta = num(s, a, 2)?;
+        let [p, alpha, beta] = nums::<3>(s, a)?;
         out(s, bg::gamma_inv_kernel(p, alpha, beta))
     }
     58 gamma |s, a, sv| { out(s, sd::gamma_kernel(num(s, a, 0)?)) }
