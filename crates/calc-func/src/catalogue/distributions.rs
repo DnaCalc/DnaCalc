@@ -207,20 +207,22 @@ ported_shared_family! {
         let [x, d1, d2] = nums_as_stored::<3>(s, a)?;
         out_with_subnormal(s, cft::f_dist_rt_kernel(x, d1, d2))
     }
-    // F.INV reads every argument before judging a number past the double range
+    // F.INV, F.INV.RT and FINV read every argument before judging a number past the double range
     // ([`none_past_range`]), as BETA.INV, T.INV.2T and TINV do: with A1 = ROUND(8E+307*2,-308),
-    // `=F.INV(A1,2,"bad")` is #VALUE! (cfr2 flag-447).
+    // `=F.INV(A1,2,"bad")` is #VALUE! and `=F.INV.RT(A1,2,1/0)` is #DIV/0! (cfr2 flag-447).
     33 f_inv |s, a, sv| {
         let [p, d1, d2] = nums_as_stored::<3>(s, a)?;
         none_past_range(&[p, d1, d2])?;
         out(s, cft::f_inv_kernel(p, d1, d2))
     }
     34 f_inv_rt |s, a, sv| {
-        let [p, d1, d2] = nums::<3>(s, a)?;
+        let [p, d1, d2] = nums_as_stored::<3>(s, a)?;
+        none_past_range(&[p, d1, d2])?;
         out(s, cft::f_inv_rt_kernel(p, d1, d2))
     }
     35 finv |s, a, sv| {
-        let [p, d1, d2] = nums::<3>(s, a)?;
+        let [p, d1, d2] = nums_as_stored::<3>(s, a)?;
+        none_past_range(&[p, d1, d2])?;
         out(s, cft::f_inv_rt_kernel(p, d1, d2))
     }
     // t.
@@ -1033,6 +1035,62 @@ mod tests {
                 call("F.INV", &[p, d1, d2]).unwrap().as_error(),
                 Some(WorksheetErrorCode::Num),
             );
+        }
+    }
+
+    /// Excel 16.0.20625 (cfr2 flag-447): F.INV.RT and FINV read every argument before judging a
+    /// number past the double range, so `=F.INV.RT(A1,2,1/0)` returns `#DIV/0!` (not `#NUM!`),
+    /// matching F.INV, BETA.INV, T.INV.2T and TINV.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn f_inv_rt_and_finv_check_overflow_after_reading_all_arguments() {
+        let overflow = CalcValue::excel_overflow_number(f64::NAN).unwrap();
+        let bad_text = CalcValue::text(ExcelText::from_interop_assignment("bad"));
+        let div0 = CalcValue::error(WorksheetErrorCode::Div0);
+        let half = CalcValue::number(0.5);
+        let two = CalcValue::number(2.0);
+        let four = CalcValue::number(4.0);
+
+        for name in ["F.INV.RT", "FINV"] {
+            assert_eq!(
+                call(name, &[overflow.clone(), two.clone(), div0.clone()])
+                    .unwrap()
+                    .as_error(),
+                Some(WorksheetErrorCode::Div0),
+                "{name}"
+            );
+            assert_eq!(
+                call(name, &[overflow.clone(), div0.clone(), four.clone()])
+                    .unwrap()
+                    .as_error(),
+                Some(WorksheetErrorCode::Div0),
+                "{name}"
+            );
+            assert_eq!(
+                call(name, &[overflow.clone(), two.clone(), bad_text.clone()])
+                    .unwrap()
+                    .as_error(),
+                Some(WorksheetErrorCode::Value),
+                "{name}"
+            );
+            assert_eq!(
+                call(name, &[half.clone(), overflow.clone(), bad_text.clone()])
+                    .unwrap()
+                    .as_error(),
+                Some(WorksheetErrorCode::Value),
+                "{name}"
+            );
+            for (p, d1, d2) in [
+                (overflow.clone(), two.clone(), four.clone()),
+                (half.clone(), overflow.clone(), four.clone()),
+                (half.clone(), two.clone(), overflow.clone()),
+            ] {
+                assert_eq!(
+                    call(name, &[p, d1, d2]).unwrap().as_error(),
+                    Some(WorksheetErrorCode::Num),
+                    "{name}"
+                );
+            }
         }
     }
 
