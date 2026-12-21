@@ -384,16 +384,22 @@ fn cubememberproperty(
     fail(WorksheetErrorCode::NA)
 }
 
-/// A KPI of a data model belongs to one measure and bears its name, so a KPI name that names no
-/// measure of the model is #N/A (Excel 16.0.20527, `=CUBEKPIMEMBER("ThisWorkbookDataModel","KPI1",1)`).
-/// Whether a measure carries a KPI is not in [`CubeModel`]: a measure's name is refused as not
-/// modelled. The property is a number, read as the rank of CUBERANKEDMEMBER is.
+/// The KPI components CUBEKPIMEMBER can name: 1 xlKPIValue, 2 xlKPIGoal, 3 xlKPIStatus,
+/// 4 xlKPITrend, 5 xlKPIWeight and 6 xlKPICurrentTimeMember (Microsoft's CUBEKPIMEMBER page).
+const KPI_PROPERTIES: std::ops::RangeInclusive<f64> = 1.0..=6.0;
+
+/// A KPI is the component `kpi_property` of a KPI named `kpi_name`; Microsoft documents #N/A when
+/// either is invalid. The property is a number, read as the rank of CUBERANKEDMEMBER is, and one
+/// that names no component is #N/A whatever the name. A KPI of a data model belongs to one measure
+/// and bears its name, so a KPI name that names no measure of the model is #N/A (Excel 16.0.20527,
+/// `=CUBEKPIMEMBER("ThisWorkbookDataModel","KPI1",1)`). Whether a measure carries a KPI is not in
+/// [`CubeModel`]: a measure's name with a valid property is refused as not modelled.
 fn cubekpimember(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
     before_connection(site, a, sv, Some(2))?;
     let model = model(site, a, sv)?;
-    whole_argument(site, a, 2, sv)?;
+    let property = whole_argument(site, a, 2, sv)?;
     let name = caption(site, a, 1, sv)?;
-    if model.measure(name.trim()).is_some() {
+    if KPI_PROPERTIES.contains(&property) && model.measure(name.trim()).is_some() {
         return Err(site.not_modelled(Some(1)));
     }
     fail(WorksheetErrorCode::NA)
