@@ -1397,9 +1397,9 @@ fn filterxml(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
             return fail(WorksheetErrorCode::Value);
         }
     }
-    let qualified = root.is_some_and(|tag| !tag.root_prefix_after) && !path.contains('\'');
+    let qualified = root.is_some_and(|tag| !tag.root_prefix_after);
     let path = match root_default.filter(|_| qualified) {
-        Some(_) => filterxml_qualified(&path, FILTERXML_ROOT_PREFIX),
+        Some(_) => filterxml_qualified(path, FILTERXML_ROOT_PREFIX),
         None => path,
     };
     let cdata = filterxml_normalize_text(&elements, &cdata_marker, &reference_marker);
@@ -1642,8 +1642,15 @@ fn filterxml_name_elements<'d>(document: sxd_document::dom::Document<'d>, tags: 
     }
 }
 
-/// `path` with each bare piece between slashes given `prefix` (see [`filterxml`]).
-fn filterxml_qualified(path: &str, prefix: &str) -> String {
+/// `path` with each bare piece between slashes given `prefix` (see [`filterxml`]). A path that
+/// holds an apostrophe is left as written, its names of no namespace: under
+/// `<m xmlns='u:1'><k v='5'>7</k></m>`, `//k[@v="5"]` is 7 and `//k[@v='5']` #VALUE! (Excel
+/// 16.0.20625, cfr2 B19-aggregate), while `//*[local-name()='b']` under `<r xmlns='u'>` still
+/// finds `<b>`: the path is read, not refused (whole r8 filterxml-ns2).
+fn filterxml_qualified(path: String, prefix: &str) -> String {
+    if path.contains('\'') {
+        return path;
+    }
     let piece = |piece: &str| {
         if piece.is_empty() || piece.starts_with(['@', '*', '.']) || piece.contains([':', '(']) {
             piece.to_owned()
@@ -1991,6 +1998,24 @@ mod tests {
         assert_eq!(run_filterxml(&ordinary, "//a", None), CalcValue::number(5.0));
         let short = format!("<r><a xml:space='preserve'>{}5</a></r>", " ".repeat(254));
         assert_eq!(run_filterxml(&short, "//a", None), CalcValue::number(5.0));
+    }
+
+    /// The root's xmlns qualifies the bare steps of a path without an apostrophe (Excel
+    /// 16.0.20625, cfr2 B19-aggregate: `//k[@v="5"]` is 7, `//k[@v='5']`, `//k[position()=2]` and
+    /// `//p/text()` #VALUE!).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn filterxml_qualifies_a_path_without_an_apostrophe() {
+        let xml = "<m xmlns='u:1'><k v='5'>7</k><k v='6'>8</k></m>";
+        let value = CalcValue::error(WorksheetErrorCode::Value);
+        assert_eq!(run_filterxml(xml, "//k[@v=\"5\"]", None), CalcValue::number(7.0));
+        assert_eq!(run_filterxml(xml, "//k[@v='5']", None), value);
+        let found = run_filterxml("<r xmlns='u'><b>5</b></r>", "//*[local-name()='b']", None);
+        assert_eq!(found, CalcValue::number(5.0));
+        let two = "<m xmlns='u:1'><k>11</k><k>22</k></m>";
+        assert_eq!(run_filterxml(two, "//k[position()=2]", None), value);
+        let text = "<m><k xml:space='preserve'>   TRUE   </k><p>9</p></m>";
+        assert_eq!(run_filterxml(text, "//p/text()", None), value);
     }
 
     /// A logical is the word alone; spaces kept around it leave text (Excel 16.0.20625, cfr2
