@@ -855,6 +855,17 @@ mod arrays {
             // `=ABS(OFFSET(A1:A1,COUNT(U),0))` 40, A4's).
             (format!("=N(OFFSET(A1:A1,COUNT({u}),0))"), vec![n(2.0)]),
             (format!("=ABS(OFFSET(A1:A1,COUNT({u}),0))"), vec![n(4.0)]),
+            // A ToolPak function reads the argument itself as N does: it reads both faces'
+            // references and shows the one value's answer, a range over the whole being #VALUE!
+            // there (Excel 16.0.20625, cfr2 fx-fn-pxt-3, A1:A5 holding 10..50:
+            // `=QUOTIENT(INDIRECT("A"&COUNT(U)),1)`, its `+0` and
+            // `=QUOTIENT(INDIRECT("A1:A"&COUNT(U)),1)` 10, `=ROWS(..)` of it 1, while
+            // `=ABS(INDIRECT("A"&COUNT(U)))` is 30).
+            (format!(r#"=QUOTIENT(INDIRECT("A"&COUNT({u})),1)"#), vec![n(1.0)]),
+            (format!(r#"=QUOTIENT(INDIRECT("A"&COUNT({u})),1)+0"#), vec![n(1.0)]),
+            (format!(r#"=QUOTIENT(INDIRECT("A1:A"&COUNT({u})),1)"#), vec![n(1.0)]),
+            (format!(r#"=ROWS(QUOTIENT(INDIRECT("A1:A"&COUNT({u})),1))"#), vec![n(1.0)]),
+            (format!(r#"=ABS(INDIRECT("A"&COUNT({u})))"#), vec![n(3.0)]),
             (format!(r#"=ROW(INDIRECT("A1:A"&COUNT({u})))"#), vec![n(1.0), n(2.0), n(3.0)]),
             // A place that runs once per reference (SUBTOTAL's, COUNTIF's range) reads the one
             // value's area and the whole's, as SUM reads the one value and the whole's cells, and

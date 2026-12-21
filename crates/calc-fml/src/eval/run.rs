@@ -1994,15 +1994,16 @@ impl Run<'_, '_> {
             let admitted = value_box_admitted(target, form, index, admitted);
             let admitted = given_back_admitted(target, index, admitted);
             let (admitted, whole) = one_value_admitted(target, form, index, admitted);
-            // A value place reads the one value's reference as it reads any reference given it.
-            let admitted = if whole.is_some()
-                && admitted.as_reference().is_some()
-                && target.0.parameter_class(index) == Some(ParameterClass::Value)
-            {
-                self.admit_value(admitted, admission)?
-            } else {
-                admitted
+            // A value place reads the one value's reference and the whole's as it reads any
+            // reference given it ([`read_as_reference`]): a ToolPak function's a multi-cell area
+            // as #VALUE! ([`rejects_multi_cell_reference`]).
+            let value_place = whole.is_some() && target.0.parameter_class(index) == Some(ParameterClass::Value);
+            let read = |value: CalcValue| match value.as_reference() {
+                Some(_) if value_place && value.callable_value().is_none() => self.admit(target, index, value, admission),
+                _ => Ok(value),
             };
+            let admitted = read(admitted)?;
+            let whole = whole.map(read).transpose()?;
             // A one value that is itself an array lifts only the run over the one values
             // ([`Run::over_whole_and_one_value`]); it is no array beside the others.
             let own_face = whole.is_some();
@@ -2032,7 +2033,9 @@ impl Run<'_, '_> {
             }
         }
         if !lifted {
-            for (index, argument) in arguments.iter_mut().enumerate() {
+            let arguments = arguments.iter_mut().enumerate();
+            let wholes = wholes.iter_mut().map(|(index, whole)| (*index, whole));
+            for (index, argument) in arguments.chain(wholes) {
                 if range_by_turns(target, index, argument).is_some() {
                     *argument = CalcValue::error(WorksheetErrorCode::Value);
                 }
@@ -5183,19 +5186,22 @@ fn per_reference_whole(target: Target, index: usize, array: &CalcArray) -> Optio
 }
 
 /// The faces argument `index` of `target` is given for `array`, the cells of a reference held as an
-/// area that INDIRECT, OFFSET or INDEX gave over the whole ([`whole_reference`]), where the call
-/// runs once per element and reads a reference as well as a value (N's, T's): the one value's
-/// reference and the whole's, as it is given such a reference held as a cell ([`Run::both_faces`]),
-/// so that it reads the reference, not the array of its cells, and shows the one value's answer.
-/// A place that takes only a reference (ROW's, CELL's) reads where the whole's cells are instead
-/// ([`whole_read_where`]), and a value place (ABS's, an operator's) the whole's cells. Excel
-/// 16.0.20625, cfr2 fx-fn-u6l-6, U standing for 3;1;4, A1:A6 holding 10..60:
-/// `=N(OFFSET(A1:A1,COUNT(U),0))` is A2's 20, while `=OFFSET(A1:A1,COUNT(U),0)`, `=ABS(..)` of it
-/// and `..+0` are A4's 40, and `=ROW(..)` of it 4.
+/// area that INDIRECT, OFFSET, INDEX or TRIMRANGE gave over the whole ([`whole_reference`]), where
+/// the call runs once per element and reads the argument itself ([`reads_itself`]: N's, T's, a
+/// ToolPak function's): the one value's reference and the whole's, as it is given such a reference
+/// held as a cell ([`Run::both_faces`]), so that it reads the reference, not the array of its cells,
+/// and shows the one value's answer. A value place reads each reference as it reads any reference
+/// given it ([`Run::admit_arguments`]). A place that takes only a reference (ROW's, CELL's) reads
+/// where the whole's cells are instead ([`whole_read_where`]), and any other value place (ABS's, an
+/// operator's) the whole's cells. Excel 16.0.20625, cfr2 fx-fn-u6l-6, U standing for 3;1;4, A1:A6
+/// holding 10..60: `=N(OFFSET(A1:A1,COUNT(U),0))` is A2's 20, while `=OFFSET(A1:A1,COUNT(U),0)`,
+/// `=ABS(..)` of it and `..+0` are A4's 40, and `=ROW(..)` of it 4; cfr2 fx-fn-pxt-3, A1:A5
+/// holding 10..50: `=QUOTIENT(INDIRECT("A"&COUNT(U)),1)`, its `+0`, `=SUM(..)` of it and
+/// `=QUOTIENT(INDIRECT("A1:A"&COUNT(U)),1)` are A1's 10 and `=ROWS(..)` of it 1, while
+/// `=ABS(INDIRECT("A"&COUNT(U)))` is A3's 30; cfr2 B15-arrays, A3 holding TRUE and A8 80:
+/// `=QUOTIENT(TRIMRANGE(OFFSET(A1,SUM(U)-1,0)),1)` is QUOTIENT of A3, #VALUE!.
 fn read_as_reference(target: Target, form: FormulaForm, index: usize, array: &CalcArray) -> Option<(CalcValue, CalcValue)> {
-    if target.0.parameter_class(index) != Some(ParameterClass::ValueOrReference)
-        || takes_only_a_reference(target, index)
-    {
+    if !reads_itself(target, index) || takes_only_a_reference(target, index) {
         return None;
     }
     let whole = whole_reference(array)?;
@@ -5252,11 +5258,17 @@ fn works_out_both(target: Target, form: FormulaForm, index: usize, value: &CalcV
         return false;
     }
     let whole = CalcValue::array(array.clone().ordinary());
-    let reads_itself = target.0.parameter_class(index) != Some(ParameterClass::Value)
-        || calc_catalogue::arguments::toolpak(target.0.spelling());
     array.is_one_value_through_reference()
         && runs_per_element(target, form, index, &whole)
-        && (reads_itself || array.is_one_value_worked_out())
+        && (reads_itself(target, index) || array.is_one_value_worked_out())
+}
+
+/// Whether argument `index` of `target` reads the argument itself rather than only its value: a
+/// place that takes a reference as well as a value (N's, T's, MATCH's match_type), and every value
+/// place of an Analysis ToolPak function ([`calc_catalogue::arguments::toolpak`]).
+fn reads_itself(target: Target, index: usize) -> bool {
+    target.0.parameter_class(index) != Some(ParameterClass::Value)
+        || calc_catalogue::arguments::toolpak(target.0.spelling())
 }
 
 /// `value` as `target` gives it on: an array given on as one value, unchanged or worked out by an
