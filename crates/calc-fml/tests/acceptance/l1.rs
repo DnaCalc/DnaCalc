@@ -803,6 +803,12 @@ mod arrays {
             (format!("=ROW(IF(COUNT({u})=3,A3:A3,A1:A1))"), vec![n(3.0)]),
             (format!("=ROW(OFFSET(A1:A1,COUNT({u}),0))"), vec![n(4.0)]),
             (format!(r#"=ROW(INDIRECT("A1:A"&COUNT({u})))"#), vec![n(1.0), n(2.0), n(3.0)]),
+            // A place that runs once per reference (SUBTOTAL's, COUNTIF's range) reads the one
+            // value's area, as any call shows its answer over the one value (Excel 16.0.20625, cfr2
+            // fx-fn-178-1, A1:A6 holding 10..60: `=SUBTOTAL(9,INDIRECT("A1:A"&COUNT(U)))` 10,
+            // `=COUNTIF(INDIRECT("A1:A"&COUNT(U)),">0")` 1).
+            (format!(r#"=SUBTOTAL(9,INDIRECT("A1:A"&COUNT({u})))"#), vec![n(1.0)]),
+            (format!(r#"=COUNTIF(INDIRECT("A1:A"&COUNT({u})),">0")"#), vec![n(1.0)]),
             (format!("=ROW(XLOOKUP(COUNT({u}),A1:A3,B1:B3))"), vec![n(1.0)]),
             // A value parameter (ISNUMBER's, ISBLANK's) reads the cells INDIRECT and INDEX show,
             // the whole's, while OFFSET from a cell shows the one value's cell (Excel 16.0.20625,
