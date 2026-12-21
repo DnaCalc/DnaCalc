@@ -6638,6 +6638,10 @@ mod tests {
 
     /// Excel 20625 (dc-mlhgn). The host can store these non-spilling
     /// formulas in legacy form even when they were entered with Formula2.
+    /// An area of one cell, or a reference SWITCH or IFS chooses, has the same extent: Excel
+    /// 16.0.20625 (cfr2 B10-aggregate, D1 = 7) gives 1 for `=COLUMNS(FORMULATEXT(D1:D1))`,
+    /// `=COLUMNS(ISFORMULA(D1:D1))`, `=COLUMNS(FORMULATEXT(SWITCH(1,1,D1)))` and
+    /// `=COLUMNS(FORMULATEXT(IFS(TRUE,D1)))`.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn plain_formula_keeps_the_extent_of_a_nonformula_cell() {
@@ -6645,6 +6649,10 @@ mod tests {
             "=ROWS(FORMULATEXT(B1))",
             "=COLUMNS(FORMULATEXT(INDEX(B1:B3,1)))",
             "=ROWS(FORMULATEXT(OFFSET(B1,0,0)))",
+            "=COLUMNS(FORMULATEXT(B1:B1))",
+            "=COLUMNS(ISFORMULA(B1:B1))",
+            "=COLUMNS(FORMULATEXT(SWITCH(1,1,B1)))",
+            "=COLUMNS(FORMULATEXT(IFS(TRUE,B1)))",
         ] {
             let result = evaluated(formula, CalcValue::number(10.0));
             assert_eq!(result.unwrap(), CalcValue::number(1.0), "{formula}");
