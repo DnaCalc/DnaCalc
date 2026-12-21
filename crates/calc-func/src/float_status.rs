@@ -217,6 +217,9 @@ pub(crate) fn met(
 // and WRAPCOLS clear it: with f `MUNIT(1)`, `MUNIT(2)`, `EXPAND({5},1,1)`, `WRAPROWS({5},1)` or
 // `WRAPCOLS({5},1)` DSUM gives 0, and with f `MUNIT(0)`, #VALUE!, record 2's alone (cfr2
 // fx-fn-i71-2, fx-fn-82e-3).
+// SEQUENCE clears it as MUNIT does: with f `SEQUENCE(1,1)` or `SEQUENCE(2,2,1,1)` DSUM gives 0, and
+// with f `SEQUENCE(0)`, #CALC!, or `SEQUENCE(1,1,#N/A)`, #N/A, record 2's alone: given an error it
+// still lowers it (cfr2 fx-fn-s0q-4).
 // GETPIVOTDATA lowers it: in a workbook with no pivot table, with f `GETPIVOTDATA("Sales",$Z$1)` or
 // `GETPIVOTDATA($Z$1,"Sales")`, #REF!, DSUM gives record 2's alone (cfr2 fx-fn-ml6-2 0003, 0004);
 // an error result cannot tell clearing from being checked, and it stands with the clearing lookup
@@ -244,7 +247,7 @@ const CRITERION_CLEARS: &[&str] = &[
     "N", "NETWORKDAYS", "NETWORKDAYS.INTL", "NOT", "NUMBERVALUE", "OFFSET", "OR", "PERCENTOF",
     "PROPER", "RAND", "REDUCE", "REGEXEXTRACT", "REGEXREPLACE", "REGEXTEST", "REPLACE", "REPLACEB",
     "REPT", "RIGHT", "RIGHTB", "ROMAN", "ROW", "ROWS", "SCAN", "SEARCH", "SEARCHB", "SEC", "SECH",
-    "SHEET", "SHEETS", "SORT", "SORTBY", "SUBSTITUTE", "T", "T.INV.2T", "TAKE", "TANH", "TEXT",
+    "SEQUENCE", "SHEET", "SHEETS", "SORT", "SORTBY", "SUBSTITUTE", "T", "T.INV.2T", "TAKE", "TANH", "TEXT",
     "TEXTAFTER", "TEXTBEFORE", "TEXTJOIN", "TEXTSPLIT", "TIMEVALUE", "TINV", "TOCOL", "TOROW",
     "TRANSPOSE", "TREND", "TRIM", "TRIMRANGE", "TRUE", "TYPE", "UNICHAR", "UNICODE", "UNIQUE",
     "UPPER", "USDOLLAR", "VALUE", "VALUETOTEXT", "VLOOKUP", "VSTACK", "WORKDAY", "WORKDAY.INTL",
@@ -475,6 +478,18 @@ mod tests {
             assert!(passes.binary_search(&"MUNIT").is_err());
             assert!(checks.binary_search(&"MUNIT").is_err());
         }
+    }
+
+    /// Excel (cfr2 fx-fn-s0q-4): inside a D-function criterion SEQUENCE clears a raised status as
+    /// MUNIT does: `SEQUENCE(1,1)` and `SEQUENCE(2,2,1,1)` give DSUM 0, `SEQUENCE(0)` and
+    /// `SEQUENCE(1,1,#N/A)` give 2. Its place in a formula is not measured yet.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn sequence_clears_a_criterion_status() {
+        let [passes, clears, checks] = FloatStatus::criterion().table();
+        assert!(clears.binary_search(&"SEQUENCE").is_ok());
+        assert!(passes.binary_search(&"SEQUENCE").is_err());
+        assert!(checks.binary_search(&"SEQUENCE").is_err());
     }
 
     /// Excel (cfr2 B09-bonds 0066, 0068): `=IF(K1,1,2)*0+IFERROR((AMORLINC(1000,40000,40180,100,0,
