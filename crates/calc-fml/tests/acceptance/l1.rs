@@ -852,6 +852,10 @@ mod arrays {
             // `=ISBLANK(OFFSET(A1,SUM(U)-1,0))` FALSE, `=ISBLANK(TAKE(OFFSET(A1,SUM(U)-1,0),1))` TRUE).
             (format!("=ISBLANK(OFFSET(A1,SUM({u})-1,0))"), vec![b(false)]),
             (format!("=ISBLANK(TAKE(OFFSET(A1,SUM({u})-1,0),1))"), vec![b(true)]),
+            // An error carrying the whole's cell is read as both faces' values: ISBLANK reads the
+            // one value's #REF! (Excel 16.0.20625, cfr2 B15-arrays, Z1:Z5 blank:
+            // `=ISBLANK(OFFSET(Z1,COUNT(U)-2,0))` FALSE).
+            (format!("=ISBLANK(OFFSET(Z1,COUNT({u})-2,0))"), vec![b(false)]),
             // A function that returns an array shows its answer over the whole's cell, A4, also
             // where a value parameter or an operator read OFFSET's cell first, and a function
             // reading it sees the one value's, A2 (Excel 16.0.20625, cfr2 fx-fn-82e-3, F1:F5
