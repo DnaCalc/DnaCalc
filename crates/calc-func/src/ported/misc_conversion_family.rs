@@ -1,5 +1,3 @@
-use crate::ported::excel_numeric::crt_log10;
-use crate::ported::excel_numeric::crt_pow;
 use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
 use crate::value::ExcelText;
 use crate::value::WorksheetErrorCode;
@@ -738,131 +736,6 @@ fn convert_prefix_factor(from: LinearUnit, to: LinearUnit) -> f64 {
     excel_x87_div(value(from), value(to))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct EuroCurrency {
-    rate: f64,
-    decimals: i32,
-}
-
-fn euro_currency(code: &str) -> Option<EuroCurrency> {
-    match code {
-        "EUR" => Some(EuroCurrency {
-            rate: 1.0,
-            decimals: 2,
-        }),
-        "ATS" => Some(EuroCurrency {
-            rate: 13.7603,
-            decimals: 2,
-        }),
-        "BEF" => Some(EuroCurrency {
-            rate: 40.3399,
-            decimals: 0,
-        }),
-        "DEM" => Some(EuroCurrency {
-            rate: 1.95583,
-            decimals: 2,
-        }),
-        "ESP" => Some(EuroCurrency {
-            rate: 166.386,
-            decimals: 0,
-        }),
-        "FIM" => Some(EuroCurrency {
-            rate: 5.94573,
-            decimals: 2,
-        }),
-        "FRF" => Some(EuroCurrency {
-            rate: 6.55957,
-            decimals: 2,
-        }),
-        "GRD" => Some(EuroCurrency {
-            rate: 340.75,
-            decimals: 0,
-        }),
-        "IEP" => Some(EuroCurrency {
-            rate: 0.787564,
-            decimals: 2,
-        }),
-        "ITL" => Some(EuroCurrency {
-            rate: 1936.27,
-            decimals: 0,
-        }),
-        "LUF" => Some(EuroCurrency {
-            rate: 40.3399,
-            decimals: 0,
-        }),
-        "NLG" => Some(EuroCurrency {
-            rate: 2.20371,
-            decimals: 2,
-        }),
-        "PTE" => Some(EuroCurrency {
-            rate: 200.482,
-            decimals: 2,
-        }),
-        _ => None,
-    }
-}
-
-fn round_to_decimals(value: f64, decimals: i32) -> f64 {
-    let scale = 10_f64.powi(decimals);
-    (value * scale).round() / scale
-}
-
-fn round_to_significant_digits(value: f64, digits: usize) -> f64 {
-    if value == 0.0 {
-        return 0.0;
-    }
-    let exponent = crt_log10(value.abs()).floor();
-    let scale = crt_pow(10_f64, (digits as f64) - exponent - 1.0);
-    (value * scale).round() / scale
-}
-
-pub fn euroconvert_kernel(
-    number: f64,
-    source: &str,
-    target: &str,
-    full_precision: Option<bool>,
-    triangulation_precision: Option<f64>,
-) -> Result<f64, WorksheetErrorCode> {
-    if !number.is_finite() {
-        return Err(WorksheetErrorCode::Value);
-    }
-    let source = source.trim().to_ascii_uppercase();
-    let target = target.trim().to_ascii_uppercase();
-    let source_currency = euro_currency(&source).ok_or(WorksheetErrorCode::NA)?;
-    let target_currency = euro_currency(&target).ok_or(WorksheetErrorCode::NA)?;
-    let tri_digits = match triangulation_precision {
-        None => None,
-        Some(raw) if !raw.is_finite() => return Err(WorksheetErrorCode::Num),
-        Some(raw) => {
-            let digits = raw.trunc() as i64;
-            if !(3..=15).contains(&digits) {
-                return Err(WorksheetErrorCode::Num);
-            }
-            Some(digits as usize)
-        }
-    };
-    let mut euro_intermediate = if source == "EUR" {
-        number
-    } else {
-        number / source_currency.rate
-    };
-    if source != "EUR" && target != "EUR" {
-        if let Some(digits) = tri_digits {
-            euro_intermediate = round_to_significant_digits(euro_intermediate, digits);
-        }
-    }
-    let converted = if target == "EUR" {
-        euro_intermediate
-    } else {
-        euro_intermediate * target_currency.rate
-    };
-    Ok(if full_precision.unwrap_or(false) {
-        converted
-    } else {
-        round_to_decimals(converted, target_currency.decimals)
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1030,34 +903,6 @@ mod tests {
         assert_eq!(
             convert_kernel(1.0, "Pa", "bar"),
             Err(WorksheetErrorCode::NA)
-        );
-    }
-
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn euroconvert_supports_default_rounding_and_full_precision() {
-        assert_close(
-            euroconvert_kernel(10.0, "DEM", "EUR", None, None).unwrap(),
-            5.11,
-            1.0e-12,
-        );
-        assert_close(
-            euroconvert_kernel(10.0, "DEM", "EUR", Some(true), None).unwrap(),
-            10.0 / 1.95583,
-            1.0e-12,
-        );
-        assert_close(
-            euroconvert_kernel(10.0, "DEM", "FRF", Some(true), Some(6.0)).unwrap(),
-            round_to_significant_digits(10.0 / 1.95583, 6) * 6.55957,
-            1.0e-12,
-        );
-        assert_eq!(
-            euroconvert_kernel(10.0, "DEM", "USD", None, None),
-            Err(WorksheetErrorCode::NA)
-        );
-        assert_eq!(
-            euroconvert_kernel(10.0, "DEM", "FRF", None, Some(2.0)),
-            Err(WorksheetErrorCode::Num)
         );
     }
 
