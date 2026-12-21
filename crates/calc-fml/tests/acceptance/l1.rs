@@ -934,6 +934,12 @@ mod arrays {
             (format!(r#"=LET(f,CELL,f("row",XLOOKUP(COUNT({u}),A1:A3,B1:B3)))"#), n(3.0)),
             (format!(r#"=XLOOKUP(COUNT({u}),A1:A3,B1:B3)+0*CELL("row",A1)"#), n(30.0)),
             (format!(r#"=SUM({u})+0*CELL("row",A1)"#), n(8.0)),
+            // INDEX reads the area INDIRECT gave over the whole as that reference, and its pick
+            // carries the whole's cell also where the one value's pick is #REF! (cfr2 fx-fn-ff0-1:
+            // `=CELL("address",INDEX(INDIRECT("A1:A"&COUNT(U)),COUNT(U)))` $A$3,
+            // `=CELL("row",INDEX(INDIRECT("A1:A"&COUNT(U)),3))` 3).
+            (format!(r#"=CELL("address",INDEX(INDIRECT("A1:A"&COUNT({u})),COUNT({u})))"#), t("$A$3")),
+            (format!(r#"=CELL("row",INDEX(INDIRECT("A1:A"&COUNT({u})),3))"#), n(3.0)),
         ] {
             assert_eq!(book.dynamic(&formula), expected, "{formula}");
         }
