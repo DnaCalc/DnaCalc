@@ -952,6 +952,9 @@ mod arrays {
             (format!(r#"=LET(f,CELL,f("row",XLOOKUP(COUNT({u}),A1:A3,B1:B3)))"#), n(3.0)),
             (format!(r#"=XLOOKUP(COUNT({u}),A1:A3,B1:B3)+0*CELL("row",A1)"#), n(30.0)),
             (format!(r#"=SUM({u})+0*CELL("row",A1)"#), n(8.0)),
+            // ISREF reads INDIRECT's reference over the whole, not its cells (cfr2 fx-fn-ff0-3:
+            // `=ISREF(INDIRECT("A1:A"&COUNT(U)))&CELL("row",A1)` is TRUE1).
+            (format!(r#"=ISREF(INDIRECT("A1:A"&COUNT({u})))&CELL("row",A1)"#), t("TRUE1")),
         ] {
             assert_eq!(book.dynamic(&formula), expected, "{formula}");
         }

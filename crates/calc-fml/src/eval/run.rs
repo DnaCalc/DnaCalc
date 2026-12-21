@@ -5142,16 +5142,17 @@ fn carrying_whole_reference(seen: CalcValue, whole: CalcValue) -> CalcValue {
 /// `=COLUMN(INDIRECT("R1C"&COUNT(U),FALSE))` 3, while `=COLUMN(OFFSET(A1,0,COUNT(U)))`, from a
 /// cell, is the one value's 2.
 ///
-/// The place that reads a reference as well as a value in a call Excel reads as a reference
-/// operand (INDEX's array, [`calc_func::ResultForm::Reference`]) reads that reference over the whole
-/// too, so that what the call gives over the whole is a reference into it, as over the one value
-/// (Excel 16.0.20625, cfr2 fx-fn-ff0-3, A1:A5 holding 10..50: `=ROW(INDEX(INDIRECT("A1:A"&COUNT(U)),
-/// COUNT(U)))` is 3 and `=CELL("address",INDEX(INDIRECT("A1:C"&COUNT(U)),COUNT(U),2))` $B$3).
+/// A place that reads a reference as well as a value reads that reference over the whole too, as it
+/// reads the one value's reference over the one value: Excel works the call out over the whole on
+/// the reference INDIRECT, OFFSET or INDEX gave there, not on its cells. So what INDEX gives over the
+/// whole is a reference into it, and ISREF of the whole is TRUE (Excel 16.0.20625, cfr2 fx-fn-ff0-3,
+/// A1:A5 holding 10..50: `=ROW(INDEX(INDIRECT("A1:A"&COUNT(U)),COUNT(U)))` is 3,
+/// `=CELL("address",INDEX(INDIRECT("A1:C"&COUNT(U)),COUNT(U),2))` $B$3, and
+/// `=ISREF(INDIRECT("A1:A"&COUNT(U)))&CELL("row",A1)`, which shows the whole's answer, TRUE1).
 fn whole_read_where(target: Target, index: usize, array: &CalcArray) -> Option<CalcValue> {
-    let reads_where = (takes_only_a_reference(target, index) && !runs_once_per_reference(target, index))
-        || (target.0.parameter_class(index) == Some(ParameterClass::ValueOrReference)
-            && target.0.result_form() == calc_func::ResultForm::Reference);
-    reads_where.then(|| whole_reference(array)).flatten()
+    let reads_reference = takes_only_a_reference(target, index)
+        || target.0.parameter_class(index) == Some(ParameterClass::ValueOrReference);
+    (reads_reference && !runs_once_per_reference(target, index)).then(|| whole_reference(array)).flatten()
 }
 
 /// Whether `index` of `target` is a place that runs once per reference (COUNTIF's range,
