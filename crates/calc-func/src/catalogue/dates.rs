@@ -323,7 +323,11 @@ ported_shared_family! {
     declarations: DECLARATIONS;
     1 date_fn |s, a, sv| {
         let system = system(s)?;
-        let (y, m, d) = (num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?);
+        // Read all three arguments in order, passing Excel's overflow number through as its stored
+        // NaN so a later argument's error or unreadable text decides first (Excel 16.0.20625,
+        // cfr2 B09-bonds: `=DATE(K1,K7,1)` is #VALUE! with K1 = ROUND(8E+307*2,-308), K7 = "abc"),
+        // as DAYS360 does; k::date then rejects non-finite values with #NUM!.
+        let (y, m, d) = (num_as_stored(s, a, 0)?, num_as_stored(s, a, 1)?, num_as_stored(s, a, 2)?);
         out(s, k::date(y, m, d, system))
     }
     2 time_fn |s, a, sv| {
@@ -493,5 +497,53 @@ ported_shared_family! {
     25 today_fn |s, a, sv| {
         let now = now(s)?;
         serial_out(s, Ok(now.floor()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::call::{FunctionCallScratch, PreparedArguments, invoke};
+    use crate::catalogue::{Notation, catalogue};
+    use crate::value::{ExcelText, NumericMode};
+
+    struct SliceArgs<'a>(&'a [CalcValue]);
+
+    impl PreparedArguments for SliceArgs<'_> {
+        fn count(&self) -> usize {
+            self.0.len()
+        }
+        fn argument(&mut self, index: usize) -> CalcValue {
+            self.0[index].clone()
+        }
+    }
+
+    fn call(name: &str, args: &[CalcValue]) -> CalcValue {
+        let target = catalogue()
+            .resolve_surface(Notation::Call, name)
+            .expect("declared function");
+        let env = CalcEnvironment::dates(DateSystem::System1900);
+        let mut services = EvalServices::new(&NumericMode::Fast).with_environment(&env);
+        let mut scratch = FunctionCallScratch::default();
+        invoke(target, &mut SliceArgs(args), &mut services, &mut scratch)
+            .expect("function call succeeds")
+    }
+
+    /// Excel (cfr2 B09-bonds): DATE reads all three arguments before rejecting Excel's overflow
+    /// number with #NUM!, so a later argument's error or unreadable text decides first.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn date_reads_later_arguments_past_overflow_number() {
+        let overflow = call("ROUND", &[CalcValue::number(8e307 * 2.0), CalcValue::number(-308.0)]);
+        assert!(overflow.is_excel_overflow());
+        let bad = CalcValue::text(ExcelText::from_interop_assignment("abc"));
+        let one = CalcValue::number(1.0);
+        let year = CalcValue::number(2024.0);
+        assert_eq!(call("DATE", &[overflow.clone(), bad.clone(), one.clone()]), CalcValue::error(W::Value));
+        assert_eq!(call("DATE", &[overflow.clone(), CalcValue::error(W::NA), one.clone()]), CalcValue::error(W::NA));
+        assert_eq!(call("DATE", &[year.clone(), overflow.clone(), bad]), CalcValue::error(W::Value));
+        assert_eq!(call("DATE", &[overflow.clone(), one.clone(), one.clone()]), CalcValue::error(W::Num));
+        assert_eq!(call("DATE", &[year.clone(), overflow.clone(), one.clone()]), CalcValue::error(W::Num));
+        assert_eq!(call("DATE", &[year, one, overflow]), CalcValue::error(W::Num));
     }
 }

@@ -631,9 +631,11 @@ pub fn gamma_dist_kernel(
         return Err(WorksheetErrorCode::Div0);
     }
     if cumulative {
-        // Excel 16.0.20625.20108 (dc-ymjf.2.156, 1-ULP bisected at DBL_MIN -> DBL_MIN - 1ulp):
-        // dividing positive `x` by a subnormal scale `beta` flushes the divisor to 0.0 -> #DIV/0!.
-        if x > 0.0 && beta.is_subnormal() {
+        // From 2^-1026 a subnormal scale `beta` flushes to 0.0 in the division `x / beta`,
+        // returning #DIV/0! at `x = 0` too (NUM.SUBNORMAL.DIVISOR, as in WEIBULL.DIST;
+        // B11-arrays `=GAMMA.DIST(0,1,2^-1024,TRUE)` is #DIV/0!, and Excel 16.0.20625.20108
+        // dc-ymjf.2.156 bisected DBL_MIN -> DBL_MIN - 1ulp at x = 0.5, alpha = 0.25).
+        if beta.is_subnormal() {
             return Err(WorksheetErrorCode::Div0);
         }
         // Excel 16.0.20527.20196 (dc-ymjf.2.141, frozen Touchstone controls SHA-256 50fe12bf):
@@ -2456,6 +2458,14 @@ mod tests {
         assert_eq!(eval("GAMMA.DIST", &[f(0.5), f(0.25), n(DBL_MIN), b(true)]), Ok(ONE));
         assert_eq!(eval("GAMMA.DIST", &[f(0.5), f(0.25), n(MAX_SUB), b(true)]), Err(WorksheetErrorCode::Div0));
         assert_eq!(eval("GAMMA.DIST", &[f(0.5), f(0.25), n(MAX_SUB), b(false)]), Err(WorksheetErrorCode::Num));
+        // B11-arrays: at x = 0, a subnormal scale beta >= 2^-1026 still divides as zero in the
+        // cumulative branch (`=GAMMA.DIST(0,1,2^-1024,TRUE)` -> #DIV/0!).
+        assert_eq!(eval("GAMMA.DIST", &[f(0.0), f(1.0), n(0x0004_0000_0000_0000), b(true)]), Err(WorksheetErrorCode::Div0));
+        assert_eq!(eval("GAMMADIST", &[f(0.0), f(1.0), n(0x0004_0000_0000_0000), b(true)]), Err(WorksheetErrorCode::Div0));
+        assert_eq!(eval("GAMMA.DIST", &[f(0.0), f(0.5), n(CUT_OK), b(true)]), Err(WorksheetErrorCode::Div0));
+        assert_eq!(eval("GAMMA.DIST", &[f(0.0), f(2.0), n(MAX_SUB), b(true)]), Err(WorksheetErrorCode::Div0));
+        assert_eq!(eval("GAMMA.DIST", &[f(0.0), f(1.0), n(CUT_NUM), b(true)]), Err(WorksheetErrorCode::Num));
+        assert_eq!(eval("GAMMA.DIST", &[f(0.0), f(1.0), n(DBL_MIN), b(true)]), Ok(ZERO));
         assert_eq!(eval("BETA.DIST", &[f(0.5), n(HALF_DBL_MIN), n(HALF_DBL_MIN), b(true)]), Ok(HALF));
         assert_eq!(eval("BETA.DIST", &[f(0.5), n(HALF_DBL_MIN_M1), n(HALF_DBL_MIN_M1), b(true)]), Err(WorksheetErrorCode::Div0));
     }
