@@ -368,6 +368,12 @@ fn cuberankedmember(
     Ok(CalcValue::cube(text_value(&shown), held))
 }
 
+/// A member of the workbook's data model has no property CUBEMEMBERPROPERTY reads: every one is
+/// #N/A, a column's name, an intrinsic property and an unknown name alike, on a known or unknown
+/// member and on a measure (Excel 16.0.20527, calc-host pivot_cube rows 94 and 112 to 119:
+/// `=CUBEMEMBERPROPERTY("ThisWorkbookDataModel","[Table1].[Region].&[East]","MEMBER_CAPTION")`,
+/// `...,"Region")`, `...,"MEMBER_KEY")`, `...,"NOT_A_PROPERTY")`,
+/// `=CUBEMEMBERPROPERTY("ThisWorkbookDataModel","[Measures].[TotalAmount]","MEMBER_CAPTION")`).
 fn cubememberproperty(
     site: &Site<'_>,
     a: &[CalcValue],
@@ -378,13 +384,18 @@ fn cubememberproperty(
     fail(WorksheetErrorCode::NA)
 }
 
+/// A KPI of a data model belongs to one measure and bears its name, so a KPI name that names no
+/// measure of the model is #N/A (Excel 16.0.20527, `=CUBEKPIMEMBER("ThisWorkbookDataModel","KPI1",1)`).
+/// Whether a measure carries a KPI is not in [`CubeModel`]: a measure's name is refused as not
+/// modelled. The property is a number, read as the rank of CUBERANKEDMEMBER is.
 fn cubekpimember(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
     before_connection(site, a, sv, Some(2))?;
-    model(site, a, sv)?;
-    // The property is a number, read as the rank of CUBERANKEDMEMBER is. A model as
-    // [`CubeModel`] holds it has no KPI, so every KPI name is unknown: #N/A (Excel 16.0.20527,
-    // `=CUBEKPIMEMBER("ThisWorkbookDataModel","KPI1",1)` is #N/A).
+    let model = model(site, a, sv)?;
     whole_argument(site, a, 2, sv)?;
+    let name = caption(site, a, 1, sv)?;
+    if model.measure(name.trim()).is_some() {
+        return Err(site.not_modelled(Some(1)));
+    }
     fail(WorksheetErrorCode::NA)
 }
 

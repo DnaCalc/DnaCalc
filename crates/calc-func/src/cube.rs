@@ -28,7 +28,8 @@
 //!   outside the set is #N/A.
 //! - CUBEMEMBERPROPERTY is #N/A for every property tried on a data model member.
 //! - CUBEKPIMEMBER: the property is read as a number (text that is no number is #VALUE!), and a
-//!   KPI name is #N/A for a model with no KPI.
+//!   KPI name that names no measure is #N/A (a model's KPI bears its measure's name). Whether a
+//!   measure carries a KPI is not read from the file, so a measure's name is refused.
 //! - A SUM over a column whose every value has at most 6 decimal places is exact, then the nearest
 //!   binary64 (42.3, where binary64 addition gives 42.300000000000004); with one value of 7 or more
 //!   places it adds binary64 in row order. So the model holds such a column as scaled integers.
@@ -226,7 +227,7 @@ impl CubeModel {
         Some((at, col))
     }
 
-    fn measure(&self, name: &str) -> Option<usize> {
+    pub(crate) fn measure(&self, name: &str) -> Option<usize> {
         self.measures.iter().position(|m| folded_eq(&m.name, name))
     }
 
