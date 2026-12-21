@@ -404,9 +404,15 @@ ported_shared_family! {
         none_past_range(&[x, m])?;
         out_with_subnormal(s, dd::poisson_dist_kernel(x, m, cumulative))
     }
+    // HYPGEOM.DIST reads every argument before judging a number past the double range
+    // ([`none_past_range`]), as CHISQ.DIST, GAMMA.DIST, LOGNORM.DIST, POISSON.DIST, T.DIST and
+    // WEIBULL.DIST do: with A1 = ROUND(8E+307*2,-308), `=HYPGEOM.DIST(A1,4,5,10,"bad")` is #VALUE!
+    // (cfr2 flag-448).
     77 hypgeom_dist |s, a, sv| {
-        let [ss, ns, ps, np] = nums::<4>(s, a)?;
-        out(s, dd::hypergeom_dist_kernel(ss, ns, ps, np, flag(s, a, 4)?))
+        let [ss, ns, ps, np] = nums_as_stored::<4>(s, a)?;
+        let cumulative = flag(s, a, 4)?;
+        none_past_range(&[ss, ns, ps, np])?;
+        out(s, dd::hypergeom_dist_kernel(ss, ns, ps, np, cumulative))
     }
     78 hypgeomdist |s, a, sv| {
         let [ss, ns, ps, np] = nums::<4>(s, a)?;
@@ -1058,6 +1064,66 @@ mod tests {
         ] {
             assert_eq!(
                 call("CHISQ.DIST", &[x, df, CalcValue::logical(cumulative)])
+                    .unwrap()
+                    .as_error(),
+                Some(WorksheetErrorCode::Num),
+            );
+        }
+    }
+
+    /// Excel 16.0.20625 (cfr2 flag-448): HYPGEOM.DIST reads every argument before judging a number
+    /// past the double range, so `=HYPGEOM.DIST(A1,4,5,10,"bad")` returns `#VALUE!` (not `#NUM!`),
+    /// matching CHISQ.DIST, GAMMA.DIST, LOGNORM.DIST, POISSON.DIST, T.DIST and WEIBULL.DIST.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn hypgeom_dist_checks_overflow_after_reading_all_arguments() {
+        let overflow = CalcValue::excel_overflow_number(f64::NAN).unwrap();
+        let bad_text = CalcValue::text(ExcelText::from_interop_assignment("bad"));
+        let div0 = CalcValue::error(WorksheetErrorCode::Div0);
+        let one = CalcValue::number(1.0);
+        let four = CalcValue::number(4.0);
+        let five = CalcValue::number(5.0);
+        let ten = CalcValue::number(10.0);
+
+        assert_eq!(
+            call("HYPGEOM.DIST", &[overflow.clone(), four.clone(), five.clone(), ten.clone(), bad_text.clone()])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Value),
+        );
+        assert_eq!(
+            call("HYPGEOM.DIST", &[one.clone(), overflow.clone(), five.clone(), ten.clone(), bad_text.clone()])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Value),
+        );
+        assert_eq!(
+            call("HYPGEOM.DIST", &[overflow.clone(), four.clone(), five.clone(), ten.clone(), div0.clone()])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Div0),
+        );
+        assert_eq!(
+            call("HYPGEOM.DIST", &[overflow.clone(), div0, five.clone(), ten.clone(), CalcValue::logical(false)])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Div0),
+        );
+        assert_eq!(
+            call("HYPGEOM.DIST", &[one.clone(), four.clone(), five.clone(), overflow.clone(), bad_text])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Value),
+        );
+        for (ss, ns, ps, np, cumulative) in [
+            (overflow.clone(), four.clone(), five.clone(), ten.clone(), false),
+            (overflow.clone(), four.clone(), five.clone(), ten.clone(), true),
+            (one.clone(), overflow.clone(), five.clone(), ten.clone(), false),
+            (one.clone(), four.clone(), overflow.clone(), ten.clone(), false),
+            (one, four, five, overflow, true),
+        ] {
+            assert_eq!(
+                call("HYPGEOM.DIST", &[ss, ns, ps, np, CalcValue::logical(cumulative)])
                     .unwrap()
                     .as_error(),
                 Some(WorksheetErrorCode::Num),
