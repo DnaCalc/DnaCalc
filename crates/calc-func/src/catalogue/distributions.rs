@@ -363,13 +363,21 @@ ported_shared_family! {
         let [t, p, alpha] = nums::<3>(s, a)?;
         out(s, dd::binom_inv_kernel(t, p, alpha))
     }
+    // POISSON.DIST and POISSON read every argument before judging a number past the double range,
+    // as GAMMA.DIST, LOGNORM.DIST and WEIBULL do ([`none_past_range`]): with B2 =
+    // ROUND(8E+307*2,-308), A2 = "text", A4 = 1/0 and A5 = NA(), `=POISSON(B2,1,A4)` is #DIV/0!,
+    // `=POISSON(1,B2,A2)` is #VALUE! and `=POISSON.DIST(B2,1,A5)` is #N/A (cfr2 flag-237..239).
     75 poisson_dist |s, a, sv| {
-        let [x, m] = nums::<2>(s, a)?;
-        out_with_subnormal(s, dd::poisson_dist_kernel(x, m, flag(s, a, 2)?))
+        let [x, m] = nums_as_stored::<2>(s, a)?;
+        let cumulative = flag(s, a, 2)?;
+        none_past_range(&[x, m])?;
+        out_with_subnormal(s, dd::poisson_dist_kernel(x, m, cumulative))
     }
     76 poisson |s, a, sv| {
-        let [x, m] = nums::<2>(s, a)?;
-        out_with_subnormal(s, dd::poisson_dist_kernel(x, m, flag(s, a, 2)?))
+        let [x, m] = nums_as_stored::<2>(s, a)?;
+        let cumulative = flag(s, a, 2)?;
+        none_past_range(&[x, m])?;
+        out_with_subnormal(s, dd::poisson_dist_kernel(x, m, cumulative))
     }
     77 hypgeom_dist |s, a, sv| {
         let [ss, ns, ps, np] = nums::<4>(s, a)?;
@@ -630,4 +638,81 @@ fn z_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
         None => sample(site, a, 0, sv)?,
     };
     out(site, ct::z_test_kernel(&values, x, sigma))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::value::{ExcelText, NumericMode};
+    use crate::{FunctionCallScratch, Notation, PreparedArguments, catalogue, invoke};
+
+    struct SliceArgs<'a>(&'a [CalcValue]);
+    impl PreparedArguments for SliceArgs<'_> {
+        fn count(&self) -> usize {
+            self.0.len()
+        }
+        fn argument(&mut self, index: usize) -> CalcValue {
+            self.0[index].clone()
+        }
+    }
+
+    fn call(name: &str, args: &[CalcValue]) -> Result<CalcValue, crate::FunctionFault> {
+        let target = catalogue().resolve_surface(Notation::Call, name).unwrap();
+        let mut prepared = SliceArgs(args);
+        let mut services = EvalServices::new(&NumericMode::Fast);
+        let mut scratch = FunctionCallScratch::default();
+        invoke(target, &mut prepared, &mut services, &mut scratch)
+    }
+
+    /// Excel 16.0.20625 (cfr2 flag-237..239): POISSON and POISSON.DIST read every argument before
+    /// judging a number past the double range, so a later argument's error or bad text wins over
+    /// an earlier overflow NaN, while valid later arguments still produce #NUM!.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn poisson_checks_overflow_after_reading_all_arguments() {
+        let overflow = CalcValue::excel_overflow_number(f64::NAN).unwrap();
+        let bad_text = CalcValue::text(ExcelText::from_interop_assignment("text"));
+        let div0 = CalcValue::error(WorksheetErrorCode::Div0);
+        let na = CalcValue::error(WorksheetErrorCode::NA);
+        let one = CalcValue::number(1.0);
+
+        assert_eq!(
+            call("POISSON", &[overflow.clone(), one.clone(), div0])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Div0),
+        );
+        assert_eq!(
+            call("POISSON", &[one.clone(), overflow.clone(), bad_text.clone()])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Value),
+        );
+        assert_eq!(
+            call("POISSON.DIST", &[overflow.clone(), one.clone(), na])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::NA),
+        );
+        assert_eq!(
+            call("POISSON", &[overflow.clone(), bad_text, CalcValue::logical(true)])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Value),
+        );
+        for name in ["POISSON", "POISSON.DIST"] {
+            assert_eq!(
+                call(name, &[overflow.clone(), one.clone(), CalcValue::logical(true)])
+                    .unwrap()
+                    .as_error(),
+                Some(WorksheetErrorCode::Num),
+            );
+            assert_eq!(
+                call(name, &[one.clone(), overflow.clone(), CalcValue::logical(false)])
+                    .unwrap()
+                    .as_error(),
+                Some(WorksheetErrorCode::Num),
+            );
+        }
+    }
 }
