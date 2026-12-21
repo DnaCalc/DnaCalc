@@ -19,6 +19,7 @@ import collections, csv, datetime, glob, json, os, random, re, socket, ssl, subp
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 HISTORY = os.path.abspath(os.path.join(ROOT, '..', 'codex-runs', 'housekeeping.tsv'))
 NOW = datetime.datetime.now(datetime.timezone.utc)
+GOOD_BEFORE_FIRST_GREEN = 'd1a8e99ee'  # 21 Dec 2026: all built, 6,889 passed; its one red target (dna-calc) was deleted since
 HOSTS = {'dna-firehorse': True, 'dna-koderbot': False}  # True: the fuzz sweep lives there
 PAGES = {'/': 10, '/status': 10}  # dnacalc.com pages and how many days old each may be
 WALKS = [  # Monday first
@@ -95,6 +96,8 @@ for q in ('queue', 'hqueue'):
         out['lanes'].append([q, (time.time() - mtime(f)) / 86400, [work[0] + ' waits in it and it is ' + ('stopped on purpose' if mtime(f[:-3] + 'stop') else 'not running')]])
 s = os.statvfs('/'); out['free_gb'] = s.f_bavail * s.f_frsize / 1e9
 out['nightly'] = (open(H + '/keeper/nightly.tsv').read().rstrip().splitlines() or [''])[-1].split('\t') if mtime(H + '/keeper/nightly.tsv') else None
+out['green'] = ([l.split('\t') for l in open(H + '/keeper/nightly.tsv').read().splitlines() if l.split('\t')[2:3] == ['green']] or [None])[-1] if mtime(H + '/keeper/nightly.tsv') else None
+out['fuzz_bin'] = open(H + '/codex-runs/deep/bin/CURRENT').read().strip() if mtime(H + '/codex-runs/deep/bin/CURRENT') else None
 if SWEEP:
     S = H + '/codex-runs/sweep'; F = {}; C = {}
     week = time.strftime('%Y-%m-%d', time.gmtime(time.time() - 3 * 86400)); newest = ''
@@ -335,15 +338,21 @@ def check_public(hosts, open_beads):
             yield 60, f'dnacalc.com: the certificate runs out in {day(left)}'
     except OSError as e:
         yield 99, f'dnacalc.com: {e}'
-    try:  # 13 Dec 2026: the live Handbook ran the engine of 9 November; its daily job said "UNCHANGED" for a week
+    # Owner 21 Dec 2026: the Handbook and the fuzzer run on the newest commit whose nightly full check passed.
+    # (13 Dec: the live Handbook ran the engine of 9 November; 16-21 Dec the fuzzer kept the engine of 16 Dec.)
+    good = next((h['green'][1] for h in hosts.values() if h and h.get('green')), None) or GOOD_BEFORE_FIRST_GREEN
+    when = lambda c: int(run('git', '-C', ROOT, 'log', '-1', '--format=%ct', c).strip() or 0)
+    try:
         get = lambda url: json.load(urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'housekeeping'}), timeout=20))
         rev = get('https://handbook.dnacalc.com/api/build.json')['source_revision']
         pin = get(f'https://raw.githubusercontent.com/DnaCalc/ExcelFunctionsHandbook/{rev}/tools/efh-engine/source.json')['revision']
-        old = (time.time() - int(run('git', '-C', ROOT, 'log', '-1', '--format=%ct', pin).strip() or 0)) / 86400
-        if old > 14:
-            yield old, f'handbook.dnacalc.com computes with the engine of {day(old)} ago ({pin[:9]}): bump tools/efh-engine/source.json'
+        if not pin.startswith(good) and when(pin) < when(good):
+            yield (time.time() - when(pin)) / 86400, f'handbook.dnacalc.com computes with {pin[:9]}, not {good[:9]} (the newest full check that passed): pin it in ExcelFunctionsHandbook tools/efh-engine/source.json (revision and `git archive {good[:9]} | sha256sum` on dna-koderbot), push, run ~/codex-runs/handbook-daily/handbook-daily.sh there'
     except Exception as e:
         yield 99, f'handbook.dnacalc.com engine: {e}'
+    fz = next((h['fuzz_bin'] for h in hosts.values() if h and h.get('fuzz_bin')), None)
+    if fz and not good.startswith(fz) and when(fz) < when(good):
+        yield (time.time() - when(fz)) / 86400, f'the fuzzer runs {fz}, not {good[:9]} (the newest full check that passed): on dna-firehorse, bash ~/codex-runs/deep/refresh-binary.sh {good[:9]}'
     built = [os.path.getmtime(f) for f in glob.glob(os.path.join(ROOT, '..', 'codex-runs', '*', 'installer', '**', '*.msi'), recursive=True)]
     old = (time.time() - max(built)) / 86400 if built else None
     if old is None or old > 14:
