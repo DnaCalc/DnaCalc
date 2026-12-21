@@ -55,7 +55,9 @@ The skin boundary is right: views are compiled against `calc-skin`, `dna-skin-ru
    - The ribbon is Excel's tab, group and control tree, kept as a table in Classic's profile. That table grows out of `excel_key_tips.rs`, so key tips and buttons come from one source.
    - Context menus, the Quick Access Toolbar and `Alt+Q` search name command ids from the one command table.
    - A view adds contextual tabs through the `View` trait, which replaces the flat `deck_buttons` list.
-   - A skin may restyle or compact the ribbon. It cannot reorder Excel's structure under the Excel keymap.
+   - A skin changes how the ribbon looks: colours, density, a compact one-row form.
+   - Changes to what is on the ribbon (hiding, adding, moving or renaming tabs, groups and commands) are always made as Excel customizations, in Excel's format (U2). A user makes them in Customize Ribbon. A skin that wants them carries them in that same format, and a skin that travels in a workbook offers them under Try-On rather than applying them unasked.
+   - Key tips follow the customized ribbon as Excel's do. An uncustomized ribbon keeps Excel's exact layout and key tips.
    - An Excel control we do not have yet is shown disabled and says so, and its key tip gives the honest notice it already gives.
 3. **One page on every carrier.**
    - A difference between desktop, browser and serve is a capability in the summary, such as how a file is saved or whether native add-ins exist. The UI reads the capability.
