@@ -19720,10 +19720,89 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Value("name-box", "F2"),
         ],
     },
+    // U1, dc-necv1: the grid scrolls through the whole sheet and resizes as Excel's does.
+    Case {
+        name: "Classic scrolls the whole sheet with the wheel past the window it drew first",
+        actions: &[
+            Action::Window(1280, 800),
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::ScrollGrid(0, 3000),
+            Action::ScrollGrid(0, 3000),
+            Action::ScrollGrid(0, 3000),
+            Action::ScrollGrid(0, 3000),
+            Action::ScrollGrid(0, 3000),
+            Action::ScrollGrid(0, 3000),
+            Action::ScrollGrid(0, 3000),
+            Action::ScrollGrid(0, 3000),
+            Action::ScrollGrid(0, 3000),
+            Action::ScrollGrid(2400, 0),
+            Action::ScrollGrid(2400, 0),
+            Action::ScrollGrid(2400, 0),
+            Action::ScrollGrid(2400, 0),
+            Action::ScrollGrid(2400, 0),
+            Action::ScrollGrid(2400, 0),
+            Action::Wait(Check::Js(
+                "rows past 100 and two-letter columns fill the body",
+                r#"(() => {
+                    const g = document.querySelector('[data-dnacalc=grid]').getBoundingClientRect();
+                    const shown = [...document.querySelectorAll('td[data-cell]')].filter(c => {
+                        const r = c.getBoundingClientRect();
+                        return r.top >= g.top && r.bottom <= g.bottom && r.left >= g.left && r.right <= g.right;
+                    });
+                    const rows = shown.map(c => Number(c.dataset.cell.replace(/^[A-Z]+/, '')));
+                    const columns = shown.map(c => c.dataset.cell.replace(/[0-9]+$/, ''));
+                    return shown.length > 100 && Math.min(...rows) > 100 && columns.every(c => c.length >= 2);
+                })()"#,
+            )),
+            Action::Wait(Check::Js(
+                "the scroll bars show the position on the sheet",
+                r#"(() => {
+                    const row = document.querySelector('[data-sheet-scroll=row]');
+                    const column = document.querySelector('[data-sheet-scroll=column]');
+                    return Number(row.value) > 2000 && Number(row.value) < Number(row.max)
+                        && Number(column.value) > 1500 && Number(column.value) < Number(column.max);
+                })()"#,
+            )),
+            Action::Keys("grid", "\u{e015}"),
+            Action::Wait(Check::Value("name-box", "A2")),
+            Action::Wait(Check::Js(
+                "Excel scrolls back to the cell an arrow key moves to",
+                r#"(() => {
+                    const g = document.querySelector('[data-dnacalc=grid]').getBoundingClientRect();
+                    const r = document.querySelector('[data-cell=A2]')?.getBoundingClientRect();
+                    return !!r && r.top >= g.top && r.bottom <= g.bottom && r.left >= g.left;
+                })()"#,
+            )),
+        ],
+        checks: &[
+            Check::Value("name-box", "A2"),
+            Check::Js("the wheel made no workbook edit", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic resizes a column from either side of its line and keeps the resize through a recalculation",
+        actions: &[
+            Action::Window(1280, 800),
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "=now()\u{e007}"),
+            Action::Wait(Check::Js("one edit", "__dnaProbe().stamp.model === 1")),
+            Action::Wait(Check::Js("B is 64 px", "Math.abs(document.querySelector('[data-cell=B1]').getBoundingClientRect().width - 64) < 2")),
+            // The grip at the start of C belongs to the line after B.
+            Action::ResizeHeader("[data-axis='column'].dna-axis-lead[data-band='2']", false, 40, false),
+            Action::Wait(Check::Js("B grew by the drag", "Math.abs(document.querySelector('[data-cell=B1]').getBoundingClientRect().width - 104) < 4")),
+            Action::ResizeHeader("[data-axis='column'][data-band='3']", false, 30, true),
+            Action::Wait(Check::Absent("resize-preview")),
+            Action::Wait(Check::Absent("resize-guide")),
+        ],
+        checks: &[
+            Check::Js("Escape left C as it was", "Math.abs(document.querySelector('[data-cell=C1]').getBoundingClientRect().width - 64) < 2"),
+            Check::Js("the resize is one more edit", "__dnaProbe().stamp.model === 2"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 531;
+const DIALOG_CASES: usize = 533;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -24135,4 +24214,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup { name: "classic-editor-at-caret", start: DIALOGS + 527, end: DIALOGS + 529, core: 2, setup: &[] },
     dialog_single_case("classic-text-without-key", 529),
     dialog_single_case("classic-enter-edit-point", 530),
+    dialog_single_case("classic-wheel-whole-sheet", 531),
+    dialog_single_case("classic-resize-either-side", 532),
 ];

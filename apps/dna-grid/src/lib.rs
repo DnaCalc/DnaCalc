@@ -53,6 +53,9 @@ const PAGE_ROWS: u32 = 36;
 const PAGE_COLUMNS: u32 = 18;
 const LAST_ROW: u32 = 1_048_576;
 const LAST_COLUMN: u32 = 16_384;
+/// The cells one window of the grid may ask for: the visible body and a window's margin on
+/// each axis, on a large screen too.
+const GRID_BUDGET: calc_skin::Budget = calc_skin::Budget { cells: 16_384, ..dna_kit::PAGE_BUDGET };
 
 #[derive(Clone, Copy, Default)]
 struct ViewportScroll {
@@ -2388,13 +2391,15 @@ fn heading_click(session: Session, event: leptos::ev::MouseEvent, heading: Optio
 fn axis_dividers(session: Session, rows: bool, index: u32, hidden_before: bool) -> impl IntoView {
     // The leading edge belongs to the hidden band immediately before this heading.
     // Test its actual size so scrolled-out bands never get an unhide handle.
+    // Excel's grip straddles the line: the start of each heading is the previous band's grip too.
     view! {
-        {hidden_before.then(|| autofit_divider(session, rows, index - 1, true))}
-        {autofit_divider(session, rows, index, false)}
+        {hidden_before.then(|| autofit_divider(session, rows, index - 1, true, false))}
+        {(index > 1 && !hidden_before).then(|| autofit_divider(session, rows, index - 1, false, true))}
+        {autofit_divider(session, rows, index, false, false)}
     }
 }
 
-fn autofit_divider(session: Session, rows: bool, index: u32, reveal: bool) -> impl IntoView {
+fn autofit_divider(session: Session, rows: bool, index: u32, reveal: bool, lead: bool) -> impl IntoView {
     let (axis, command) = if rows {
         ("row", "grid.autofit-rows")
     } else {
@@ -2402,12 +2407,8 @@ fn autofit_divider(session: Session, rows: bool, index: u32, reveal: bool) -> im
     };
     view! {
         <span class="dna-axis-divider" data-axis=axis data-band=index
-            aria-hidden="true" class:dna-axis-reveal=reveal
-            on:pointerdown=move |event| axis_resize::begin(session, event, rows, index, reveal)
-            on:pointermove=move |event| axis_resize::update(session, event)
-            on:pointerup=move |event| axis_resize::finish(session, event)
-            on:pointercancel=move |event| axis_resize::cancel(session, event)
-            on:lostpointercapture=move |event| axis_resize::cancel(session, event)
+            aria-hidden="true" class:dna-axis-reveal=reveal class:dna-axis-lead=lead
+            on:pointerdown=move |event| axis_resize::begin(session, event, rows, index, reveal, lead)
             on:dblclick=move |event: leptos::ev::MouseEvent| {
                 if event.button() != 0 { return; }
                 event.stop_propagation();
@@ -2417,7 +2418,26 @@ fn autofit_divider(session: Session, rows: bool, index: u32, reveal: bool) -> im
     }
 }
 
-#[derive(PartialEq)]
+fn insert_worksheet(session: Session, change: impl FnOnce(Sheet) -> ModelChange) -> Result<(), String> {
+    let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
+        return Err("Select a worksheet cell.".into());
+    };
+    let known: Vec<Sheet> = session.summary().map(|book| book.sheets.iter().map(|sheet| sheet.sheet).collect()).unwrap_or_default();
+    // Excel activates the worksheet it inserts.
+    session.local::<AwaitingNewSheet>().0.set_value(Some(known));
+    session.submit(Batch {
+        id: String::new(),
+        workbook: Some(stamp.workbook),
+        base: Some(stamp.model),
+        expects: Vec::new(),
+        selection_seq: None,
+        label: Some("Insert Worksheet".into()),
+        changes: vec![Change::Model(change(Sheet(at.0, at.1)))],
+    });
+    Ok(())
+}
+
+#[derive(Clone, PartialEq)]
 struct VisibleWorksheet {
     area: Area,
     geometry: Option<WorksheetGeometry>,
@@ -2451,7 +2471,7 @@ fn worksheet(
         })
     });
     let point_geometry = editable.then(|| session.following::<query::Geometry>());
-    let cells = session.following::<query::Cells>();
+    let cells = session.following_with_budget::<query::Cells>(GRID_BUDGET);
     let calc = session.following::<query::CalcState>();
     let format_stale = move || match calc.at(Some(query::CalcState)) {
         Live::Ready(answer) => dna_kit::stale_values::strikes_stale_cells(
@@ -2460,7 +2480,7 @@ fn worksheet(
         ),
         _ => false,
     };
-    let worksheet_window = Memo::new(move |_| {
+    let worksheet_window = Memo::new(move |previous: Option<&Option<VisibleWorksheet>>| {
         let reference_sheet = point_sheet();
         let read = point_geometry.map(|watch| watch.at(reference_sheet.map(|sheet| query::Geometry { sheet })));
         let geometry = if reference_sheet.is_some() {
@@ -2488,7 +2508,14 @@ fn worksheet(
             [only] => Interest::Area(*only),
             _ => Interest::Areas(areas),
         };
-        let Live::Ready(window) = cells.at(Some(query::Cells { interest })) else { return None; };
+        let Live::Ready(window) = cells.at(Some(query::Cells { interest })) else {
+            // While the next window of the same sheet loads, the one drawn stays: a scroll that
+            // moves the window never blanks the grid (dc-necv1).
+            let workbook = session.stamp().map(|stamp| stamp.workbook);
+            return previous.and_then(Option::as_ref).filter(|shown| {
+                Some(shown.stamp.workbook) == workbook && (shown.area.0.0, shown.area.0.1) == (first.0, first.1)
+            }).cloned();
+        };
         Some(VisibleWorksheet { area, geometry, frozen_rows, frozen_columns, row_bands,
             column_bands, stamp: window.stamp, window: window.body })
     });
@@ -2587,14 +2614,29 @@ fn worksheet(
     let scroll = session.local::<ViewportScroll>();
     if editable {
         scroll.scrolled.set(false);
+        // A cell that becomes active is scrolled into view, as Excel's arrow keys, Enter and Tab
+        // do: the grid's scroll position is kept when the drawn window changes (dc-necv1).
+        Effect::new(move |previous: Option<Option<Key>>| {
+            let at = session.active();
+            if let (Some(previous), Some(at)) = (previous, at)
+                && previous != Some(at)
+                && !session.scroll_lock()
+            {
+                scroll.reveal_active.set(Some(at));
+            }
+            at
+        });
         Effect::new(move |_| {
             let Some(target) = scroll.reveal_active.get() else {
                 return;
             };
-            scroll.reveal_active.set(None);
             if session.active() != Some(target) {
+                scroll.reveal_active.set(None);
                 return;
             }
+            // The window holding the cell may still be loading: the window drawn stays until it
+            // comes (dc-necv1), and the reveal waits for it.
+            worksheet_window.track();
             let (Some(grid), Some(content)) = (focus.get_untracked(), content.get_untracked()) else {
                 return;
             };
@@ -2603,6 +2645,7 @@ fn worksheet(
             let Some(cell) = element("td.dna-active") else {
                 return;
             };
+            scroll.reveal_active.set(None);
             let Some((left, top)) = offset_within(cell.clone(), &content) else {
                 return;
             };
@@ -2641,6 +2684,12 @@ fn worksheet(
     let wheel = leptos::tachys::html::event::on(
         leptos::tachys::html::event::Custom::new("wheel"),
         move |event: leptos::ev::WheelEvent| {
+            if editable && axis_resize::active(session) {
+                // A resize being dragged keeps the worksheet still: the wheel neither scrolls nor
+                // moves the edge being dragged (dc-necv1).
+                event.prevent_default();
+                return;
+            }
             if editable && event.ctrl_key() && !event.shift_key() && event.delta_y() != 0.0 {
                 event.prevent_default();
                 if session.mode() == InputMode::Ready {
@@ -2703,13 +2752,17 @@ fn worksheet(
                     cell_menu::on_context(session, &event);
                 }
             }
-            on:pointermove=move |event| {
-                if editable && !point_marks::move_border(session, &event) {
+            on:pointermove=move |event: leptos::ev::PointerEvent| {
+                if editable && axis_resize::active(session) {
+                    axis_resize::update(session, event);
+                } else if editable && !point_marks::move_border(session, &event) {
                     range_drag::update(session, &event);
                 }
             }
-            on:pointerup=move |event| {
-                if editable && !point_marks::finish(session, &event, true) {
+            on:pointerup=move |event: leptos::ev::PointerEvent| {
+                if editable && axis_resize::active(session) {
+                    axis_resize::finish(session, event.clone());
+                } else if editable && !point_marks::finish(session, &event, true) {
                     range_drag::finish(session, &event);
                 }
                 if editable && event.button() == 0 && painted_drag.get_untracked()
@@ -2719,7 +2772,10 @@ fn worksheet(
                 }
                 end_drag(event);
             }
-            on:pointercancel=move |event| {
+            on:pointercancel=move |event: leptos::ev::PointerEvent| {
+                if editable {
+                    axis_resize::cancel(session, event.clone());
+                }
                 painted_drag.set(false);
                 link_press.set(None);
                 if editable && !point_marks::finish(session, &event, false) {
@@ -2727,7 +2783,10 @@ fn worksheet(
                 }
                 end_drag(event);
             }
-            on:lostpointercapture=move |event| {
+            on:lostpointercapture=move |event: leptos::ev::PointerEvent| {
+                if editable {
+                    axis_resize::cancel(session, event.clone());
+                }
                 if editable && !point_marks::finish(session, &event, false) {
                     range_drag::lost_capture(session, &event);
                 }
@@ -2741,6 +2800,7 @@ fn worksheet(
                     let position = (viewport.scroll_left(), viewport.scroll_top());
                     scroll.scrolled.set(position != (0, 0));
                     chart_scroll.set(position);
+                    paging::follow(session);
                     paging::scrolled(session);
                 }
             }
@@ -2762,7 +2822,10 @@ fn worksheet(
                 let reference_sheet = point_sheet();
                 if editable && reference_sheet.is_none() {
                     paging::restore_from_runtime(session);
-                    untrack(|| paging::restore(session, Area(first, last)));
+                    untrack(|| {
+                        paging::shown(session, Area(first, last));
+                        paging::restore(session, Area(first, last));
+                    });
                 }
                 if reference_sheet.is_none() && point_viewport.get_value().is_some() {
                     // The loading placeholder can clamp scroll to zero. Restore after the home grid mounts.
@@ -3351,7 +3414,7 @@ fn worksheet(
     }
     .add_any_attr(wheel);
     if editable {
-        scrollbars::layout(focus, content, chart_scroll, session.local::<GridViewport>().0, worksheet).into_any()
+        scrollbars::layout(session, focus, content, session.local::<GridViewport>().0, worksheet).into_any()
     } else {
         worksheet.into_any()
     }

@@ -2271,13 +2271,17 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             Ok(())
         }
         Action::ScrollGrid(dx, dy) => {
-            let before=session.script("var g=document.querySelector('[data-dnacalc=grid]'),r=g.getBoundingClientRect();return [g.scrollLeft,g.scrollTop,Math.round(r.left+r.width/2),Math.round(r.top+r.height/2)];")?;
+            // The position on the sheet: a grid that draws only the cells in view (dc-necv1) shows it
+            // on its scroll bars, while its own scroll offset returns near where it was each time
+            // the drawn window moves.
+            const POSITION: &str = "var g=document.querySelector('[data-dnacalc=grid]'),bar=a=>document.querySelector('[data-sheet-scroll='+a+']'),at=(a,own)=>bar(a)?Number(bar(a).value):own;";
+            let before=session.script(&format!("{POSITION}var r=g.getBoundingClientRect();return [at('column',g.scrollLeft),at('row',g.scrollTop),Math.round(r.left+r.width/2),Math.round(r.top+r.height/2)];"))?;
             session.post("/actions",json!({"actions":[{"type":"wheel","id":"wheel","actions":[{"type":"scroll","x":before[2],"y":before[3],"deltaX":dx,"deltaY":dy,"duration":100}]}]}))?;
             let start = Instant::now();
             let mut stable = Instant::now();
             let mut last = Value::Null;
             while start.elapsed() < settle() {
-                let after=session.script("var g=document.querySelector('[data-dnacalc=grid]'),r=g.querySelector('[data-dnacalc=active-cell]')?.getBoundingClientRect();return [g.scrollLeft,g.scrollTop,r?.left,r?.top];")?;
+                let after=session.script(&format!("{POSITION}var r=g.querySelector('[data-dnacalc=active-cell]')?.getBoundingClientRect();return [at('column',g.scrollLeft),at('row',g.scrollTop),r?.left,r?.top];"))?;
                 if last != after {
                     stable = Instant::now();
                     last = after.clone();
