@@ -1345,7 +1345,8 @@ fn encodeurl(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
 /// - Each value reads as a cell entry would: a number (digits beyond the 15th significant one
 ///   dropped, `3.14159265358979323` is 3.14159265358979), a date, a time, a percentage, a
 ///   currency amount or a fraction under the call's locale profile ([`crate::value_text`]),
-///   `TRUE` or `FALSE` in any case as a logical; any other text stays text (`#N/A` too).
+///   `TRUE` or `FALSE` in any case as a logical when the text is just that word (spaces kept by
+///   `xml:space="preserve"` or a CDATA section leave it text); any other text stays text (`#N/A` too).
 /// - Several nodes give a column.
 fn filterxml(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let value = |exit| Exit::Error(exit);
@@ -1819,10 +1820,13 @@ fn filterxml_value(site: &Site<'_>, text: &str) -> Step<CalcValue> {
     if text.encode_utf16().count() > 255 {
         return Ok(shown);
     }
-    let trimmed = text.trim_matches(' ');
-    if trimmed.eq_ignore_ascii_case("TRUE") || trimmed.eq_ignore_ascii_case("FALSE") {
-        return Ok(CalcValue::logical(trimmed.eq_ignore_ascii_case("TRUE")));
+    // A logical is the node's text when that text is the word itself: spaces around it, which a
+    // number's reading drops, keep it text (Excel 16.0.20625, cfr2 fx-fn-moj-4: 251 or 252
+    // preserved spaces before TRUE, TRUE before 252 and a CDATA of 252 spaces and TRUE are text).
+    if text.eq_ignore_ascii_case("TRUE") || text.eq_ignore_ascii_case("FALSE") {
+        return Ok(CalcValue::logical(text.eq_ignore_ascii_case("TRUE")));
     }
+    let trimmed = text.trim_matches(' ');
     let plain = crate::catalogue::kit::text_value(trimmed);
     if let Ok(Numeric::Decimal(decimal)) = site.plain_number(&plain) {
         return match decimal.nearest() {
@@ -1987,5 +1991,17 @@ mod tests {
         assert_eq!(run_filterxml(&ordinary, "//a", None), CalcValue::number(5.0));
         let short = format!("<r><a xml:space='preserve'>{}5</a></r>", " ".repeat(254));
         assert_eq!(run_filterxml(&short, "//a", None), CalcValue::number(5.0));
+    }
+
+    /// A logical is the word alone; spaces kept around it leave text (Excel 16.0.20625, cfr2
+    /// fx-fn-moj-4: 251 preserved spaces and TRUE, 255 units, are text; `<a>TRUE</a>` is TRUE).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn filterxml_reads_a_logical_only_from_the_word_alone() {
+        let padded = format!("{}TRUE", " ".repeat(251));
+        let preserved = format!("<r><a xml:space='preserve'>{padded}</a></r>");
+        assert_eq!(run_filterxml(&preserved, "//a", None), crate::catalogue::kit::text_value(&padded));
+        assert_eq!(run_filterxml("<r><a>TRUE</a></r>", "//a", None), CalcValue::logical(true));
+        assert_eq!(run_filterxml("<r><a>&#10;false&#10;</a></r>", "//a", None), CalcValue::logical(false));
     }
 }
