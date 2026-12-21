@@ -613,41 +613,55 @@ fn convert_prefixed_kelvin(unit: &str) -> (&str, i32) {
     (unit, 0)
 }
 
+/// Whether a temperature conversion does no arithmetic: the same scale on both sides, kelvin
+/// aside, which its prefix scales. Excel leaves both its overflow NaN and a subnormal input
+/// unchanged on these pairs (sweep280, Excel 16.0.20625, G2 = ROUND(2^1023*(2-2^-52),-307):
+/// CONVERT(G2,"C","C"), (G2,"cel","C") and (G2,"Rank","Rank") are G2, while (G2,"K","K") and
+/// (G2,"K","kel") are #NUM!; B11-arrays, B5 = 2^-1022*(1+2^-2)-2^-1022: CONVERT(B5,"C","C") is
+/// 5.562684646268003e-309).
+fn is_identity_temperature(from: &str, to: &str) -> bool {
+    let short = |unit| match unit {
+        "cel" => "C",
+        "fah" => "F",
+        other => other,
+    };
+    let from = short(from);
+    from == short(to) && matches!(from, "C" | "F" | "Rank" | "Reau")
+}
+
 pub fn convert_kernel(
     number: f64,
     from_unit: &str,
     to_unit: &str,
 ) -> Result<f64, WorksheetErrorCode> {
-    // Excel flushes a subnormal result to 0, a temperature too (CONVERT(1e-300, "ev", "flb") is 0;
-    // sweep280: CONVERT(1e-305, "mK", "K") is 0).
-    convert_value(number, from_unit, to_unit).map(|result| if result.is_subnormal() { 0.0 } else { result })
+    convert_value(number, from_unit, to_unit)
 }
 
 /// A unit is the text as given: a space or tab before or after it is no unit (sweep280, Excel
 /// 16.0.20625: CONVERT(1, "m ", "m") and CONVERT(1, " C", "F") are #N/A).
 fn convert_value(number: f64, from: &str, to: &str) -> Result<f64, WorksheetErrorCode> {
-    // Excel's overflow number, a NaN, survives only a conversion that does no arithmetic: from a
-    // temperature scale to itself, the kelvin aside, which its prefix scales; any other conversion of
-    // it is #NUM!, after the units' own errors (sweep280, Excel 16.0.20625, G2 =
+    // A stored subnormal product or quotient is +0 (NUM.SUBNORMAL.PRODUCT-ORDER inside the
+    // kernel): Excel 16.0.20625 gives CONVERT(1e-300, "eV", "eV") 0, its product 1.6e-312 flushed
+    // before the division (lane fzb1, designed set 11 convert/pairs-energy, 4 rows confirmed alone),
+    // CONVERT(1E-305, "mK", "K") and CONVERT(1E-305, "mK", "uK") 0, the kelvin prefix's product
+    // 1e-308 flushed (sweep280).
+    let flush = |value: f64| if value.is_subnormal() { 0.0 } else { value };
+    // Excel's overflow number, a NaN, survives only a conversion that does no arithmetic; any other
+    // conversion of it is #NUM!, after the units' own errors (sweep280, Excel 16.0.20625, G2 =
     // ROUND(2^1023*(2-2^-52),-307): CONVERT(G2,"C","C"), (G2,"cel","C") and (G2,"Rank","Rank") are
     // G2, (G2,"K","K"), (G2,"K","kel"), (G2,"m","m") and (G2,"C","F") #NUM!, (G2,"kC","kC") #N/A).
     if number.is_nan() {
         convert_value(1.0, from, to)?;
-        let short = |unit| match unit {
-            "cel" => "C",
-            "fah" => "F",
-            other => other,
-        };
-        let same_scale = short(from) == short(to) && matches!(short(from), "C" | "F" | "Rank" | "Reau");
-        return if same_scale { Ok(number) } else { Err(WorksheetErrorCode::Num) };
+        return if is_identity_temperature(from, to) { Ok(number) } else { Err(WorksheetErrorCode::Num) };
     }
-    // A stored subnormal product or quotient is +0 (NUM.SUBNORMAL.PRODUCT-ORDER inside the
-    // kernel): Excel 16.0.20625 gives CONVERT(1e-300, "eV", "eV") 0, its product 1.6e-312 flushed
-    // before the division (lane fzb1, designed set 11 convert/pairs-energy, 4 rows confirmed alone),
-    // and CONVERT(1E-305, "mK", "uK") 0, the kelvin prefix's product 1e-308 flushed (sweep280).
-    let flush = |value: f64| if value.is_subnormal() { 0.0 } else { value };
+    // A same-scale temperature conversion that does no arithmetic returns a subnormal unchanged too
+    // (B11-arrays: CONVERT(B5,"C","C") is 5.562684646268003e-309); every arithmetic path flushes
+    // subnormal results to +0.
+    if is_identity_temperature(from, to) {
+        return Ok(number);
+    }
     if let Some(converted) = convert_temperature(number, from, to) {
-        return Ok(converted);
+        return Ok(flush(converted));
     }
     // Only the kelvin takes a prefix among the temperature scales: the prefix scales the number before
     // the conversion and divides the result after it, but a conversion to Rankine and any conversion
@@ -676,11 +690,11 @@ fn convert_value(number: f64, from: &str, to: &str) -> Result<f64, WorksheetErro
             number
         };
         if let Some(kelvin) = convert_temperature(scaled, from_k, to_k) {
-            return Ok(if to_exp != 0 {
-                flush(excel_x87_div(kelvin, convert_decimal_power10(to_exp)))
+            return Ok(flush(if to_exp != 0 {
+                excel_x87_div(kelvin, convert_decimal_power10(to_exp))
             } else {
                 kelvin
-            });
+            }));
         }
     }
     // The first reading of each unit that puts both in one category.
@@ -703,7 +717,7 @@ fn convert_value(number: f64, from: &str, to: &str) -> Result<f64, WorksheetErro
     } else {
         excel_x87_div(product, to.factor_to_base)
     });
-    Ok(excel_x87_mul(core, convert_prefix_factor(from, to)))
+    Ok(flush(excel_x87_mul(core, convert_prefix_factor(from, to))))
 }
 
 /// The factor the two prefixes give. A prefix is a power of ten or a power of two, and a unit without
@@ -1073,5 +1087,41 @@ mod tests {
         assert_eq!(convert_kernel(1.0, "\u{FFFD}", "m"), Err(WorksheetErrorCode::NA));
         assert_eq!(convert_kernel(1.0, "m", "\u{FFFD}"), Err(WorksheetErrorCode::NA));
         assert_eq!(convert_kernel(1.0, "k\u{FFFD}", "m"), Err(WorksheetErrorCode::NA));
+    }
+
+    /// A same-scale temperature conversion other than kelvin performs no arithmetic, so Excel
+    /// returns a subnormal input unchanged (B11-arrays: CONVERT(B5,"C","C") is
+    /// 5.562684646268003e-309); arithmetic paths flush subnormal results to +0.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn convert_preserves_subnormal_only_on_identity_temperature_scales() {
+        let sub = 5.562684646268003e-309_f64;
+        let min_normal = 2.2250738585072014e-308_f64;
+        assert!(sub.is_subnormal());
+        for (from, to) in [
+            ("C", "C"),
+            ("cel", "C"),
+            ("C", "cel"),
+            ("F", "F"),
+            ("fah", "F"),
+            ("Rank", "Rank"),
+            ("Reau", "Reau"),
+        ] {
+            assert_eq!(convert_kernel(sub, from, to).map(f64::to_bits), Ok(sub.to_bits()), "{from}->{to}");
+        }
+        for (x, from, to) in [
+            (sub, "K", "K"),
+            (sub, "K", "kel"),
+            (sub, "m", "m"),
+            (1e-305, "mK", "K"),
+            (1e-307, "m", "km"),
+            (min_normal, "C", "Reau"),
+            (min_normal, "Rank", "K"),
+        ] {
+            assert_eq!(convert_kernel(x, from, to).map(f64::to_bits), Ok(0), "{x} {from}->{to}");
+        }
+        assert!(convert_kernel(f64::NAN, "C", "C").unwrap().is_nan());
+        assert_eq!(convert_kernel(f64::NAN, "K", "K"), Err(WorksheetErrorCode::Num));
+        assert_eq!(convert_kernel(f64::NAN, "kC", "kC"), Err(WorksheetErrorCode::NA));
     }
 }
