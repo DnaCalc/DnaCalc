@@ -83,6 +83,14 @@ Record carrier, build, fixture, expected and observed behaviour, including refus
 A capability refusal satisfies a negative case only. Run positive native cases on Windows.
 Use the public Excel UI, documented object model, published formats and our own captures.
 
+## Decisions on the review's questions (2026-12-21)
+
+- **Clean Classic comparison:** the Excel for Windows build on the owner's PC, en-US, 100% scale, at 1920×1080 and 1366×768. Record the build with each comparison. **Retro** follows Excel 2003, the last menu-and-toolbar release, for menu order and mnemonics.
+- **A personal change to an unlocked installation:** kept until the deployment's revision changes. Then the person chooses again, as the plan says.
+- **The Excel Ribbon starter:** a checkbox "Include my Excel customizations", off by default. The copy never carries live add-in callbacks.
+- **OK in Customize Ribbon and Customize QAT:** saves DNA Calc's own settings only. Writing Excel's `Excel.officeUI` is a separate, explicit "Export to Excel" action, because DNA Calc does not change another product's settings unasked.
+- **Order inside U0:** the Custom mount (U0.20) needs only the blocks it mounts (U0.15a–e) and `dna.view/1` (U0.19). It does not wait for Classic's own recomposition (U0.16), which runs alongside and gates only the boundary check (U0.29) and the proof (U0.30). The view document does not wait for the Excel ribbon renderer (U0.18); only the Excel Ribbon starter (U0.27) does. So the plumbing and Retro arrive before Classic is rebuilt on the blocks.
+
 ## U0 · Stabilize calc-skin and open the blocks
 
 ### U0.01 Negotiate the contract and publish its reference
@@ -451,7 +459,7 @@ grouping and Undo. A delayed menu cannot rename the wrong sheet after a switch.
 
 ### U0.15d Expose the Strip as ordered status items
 
-**dc-ukty1** · Needs U0.15, U0.03
+**dc-ukty1** · Needs U0.15 (U0.03 adds the StatusBar item when it lands)
 
 Turn `dna-shell/workbook/status_bar.rs` and the adjacent markup into keyed items for
 mode, flags, application text, selection aggregates, sheet view, zoom, calculation,
@@ -550,7 +558,7 @@ Bold without changing the Classic tree or its tips.
 
 ### U0.19 Define dna.view/1 and validate a complete document
 
-**dc-dyh4q** · Needs U0.17, U0.18
+**dc-dyh4q** · Needs U0.17
 
 Add `ViewManifest` beside `SkinManifest` and `Page` in `calc-skin/declarations.rs`.
 Extend `Document`, `validate` and `bindings` in `dna-skin-runtime/skin.rs` and
@@ -597,7 +605,7 @@ surface fail safely. The previous working view stays usable.
 
 ### U0.20 Mount multiple Custom instances in the live registry
 
-**dc-z6mj9** · Needs U0.19, U0.16
+**dc-z6mj9** · Needs U0.19, U0.15a–e
 
 `ViewId(pub String)` is owned in `calc-session-types/target.rs`. It is `ViewSpec.title`
 and `profile` that borrow static strings. `dna-kit/view.rs` stores `Rc<dyn View>` and
@@ -818,7 +826,7 @@ hide/show, Esc and undo. Run beside another Custom while Classic stays unchanged
 
 ### U0.27 Create views from Retro, Excel Ribbon or Blank
 
-**dc-x7czy** · Needs U0.25, U0.26
+**dc-x7czy** · Needs U0.25, U0.26, U0.18
 
 In Studio's New Custom view dialog offer Retro selected, Excel Ribbon and Blank. Request
 name, allocate a unique stable ID, deep-copy the chosen template, validate, preview and
@@ -851,7 +859,7 @@ A new command, slot or variant missing from the export fails the catalogue check
 
 ### U0.29 Enforce the public composition boundary
 
-**dc-bvceo** · Needs U0.28, U0.18
+**dc-bvceo** · Needs U0.28, U0.18, U0.16
 
 `tools/xtask/architecture.json` already excludes `dna-shell`, sibling views and hosts
 for the named views. Extend `tools/xtask/src/arch.rs` to require coverage for every future
