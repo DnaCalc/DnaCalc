@@ -299,13 +299,16 @@ fn index_of_a_column_array_gives_a_one_element_row() {
 /// functions that read their argument themselves and run once per element lift over it too
 /// (sweep280 whole r16 bx1: `=N(INDEX(5,0,0))`, `=ISEVEN(INDEX(4,0,0))` and
 /// `=QUOTIENT(INDEX(7,0,0),2)` #VALUE!; whole-r16-one-cell-box-fresh: `=ISODD(INDEX(3,0,0))`
-/// #VALUE!, while cfr2 fx-fn-pxt-1's `=@ISODD(INDEX(3,0,0))` is TRUE).
+/// #VALUE!, while cfr2 fx-fn-pxt-1's `=@ISODD(INDEX(3,0,0))` is TRUE; whole-r16-one-cell-box-fresh
+/// 0026: `=EOMONTH(INDEX(45000,0,0),0)` #VALUE!).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn index_of_a_value_with_a_zero_number_is_an_array() {
     for (entered, dynamic) in [
         ("EDATE(INDEX(1,0,0),0)", true),
         ("EOMONTH(INDEX(7,0),0)", true),
+        ("EOMONTH(INDEX(45000,0,0),0)", true),
+        ("@EOMONTH(INDEX(45000,0,0),0)", false),
         ("@EDATE(INDEX(1,0,0),0)", false),
         ("ISODD(INDEX(3,0,0))", true),
         ("@ISODD(INDEX(3,0,0))", false),
