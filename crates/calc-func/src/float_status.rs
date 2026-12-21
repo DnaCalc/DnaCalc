@@ -229,7 +229,8 @@ const CRITERION_CLEARS: &[&str] = &[
     "CONCATENATE", "CONFIDENCE.T", "CONVERT", "COT", "COTH", "COUNT", "COUNTA", "COUPDAYBS",
     "COUPDAYS", "COUPDAYSNC", "COUPNCD", "COUPPCD", "CSC", "CSCH", "CUBEKPIMEMBER",
     "CUBEMEMBER", "CUBEMEMBERPROPERTY", "CUBERANKEDMEMBER", "CUBESET", "CUBEVALUE", "DATEVALUE",
-    "DAYS", "DB", "DBCS", "DELTA", "DOLLAR", "DROP", "DURATION", "ENCODEURL", "EXACT", "EXPAND", "F.INV", "F.INV.RT",
+    "DAYS", "DB", "DBCS", "DELTA", "DOLLAR", "DROP", "DURATION", "ENCODEURL", "EXACT", "EXPAND",
+    "F.INV", "F.INV.RT",
     "FALSE", "FILTER", "FILTERXML", "FIND", "FINDB", "FINV", "FIXED", "FORECAST.ETS",
     "FORECAST.ETS.CONFINT", "FORECAST.ETS.SEASONALITY", "FORECAST.ETS.STAT", "FORMULATEXT",
     "FVSCHEDULE", "GCD", "GESTEP", "GETPIVOTDATA", "HLOOKUP", "HSTACK", "IMABS", "IMAGINARY", "IMCONJUGATE",
@@ -311,6 +312,12 @@ const CRITERION_CHECKS: &[&str] = &[
 // reshaping functions that clear it (asked in fn-61c-2 through SUM, which is checked).
 // ACCRINTM clears it: `=IF(K1,1,2)*0+IFERROR((ACCRINTM(45000,45180,0.05,1000,0)="")*0,10)+
 // IFERROR(ROUND(5,0)*0,1)` is 0 (cfr2 B09-bonds).
+// EXPAND, WRAPROWS and WRAPCOLS are not checked in a formula (cfr2 rel-B06-10:
+// `=IF(C1,1,2)*0+ROWS(EXPAND({1},2,2,0))` and the same with WRAPROWS({1,2,3},2) and
+// WRAPCOLS({1,2,3},2) are 2, ROWS clearing it after): they stand with TAKE, DROP, TOCOL and TOROW,
+// the array functions that read a count as they do, which clear it (asked in fn-82e-3). In a
+// criterion EXPAND and WRAPROWS stand with every array-shaping function measured there, WRAPCOLS
+// among them, which all clear it.
 const FORMULA_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "ADDRESS", "ASC", "AVEDEV", "BESSELI",
     "BESSELJ", "BESSELK", "BESSELY", "BETA.DIST", "BETADIST", "BINOM.DIST.RANGE", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "CELL",
@@ -342,7 +349,8 @@ const FORMULA_CLEARS: &[&str] = &[
     "CONCATENATE", "CONVERT", "CORREL", "COT", "COTH", "COUNT", "COUNTA", "COUNTBLANK", "COUNTIF",
     "COUNTIFS", "COVAR", "COVARIANCE.P", "COVARIANCE.S", "CSC", "CSCH", "CUBEKPIMEMBER",
     "CUBEMEMBER", "CUBEMEMBERPROPERTY", "CUBERANKEDMEMBER", "CUBESET", "CUBESETCOUNT", "CUBEVALUE",
-    "DATEVALUE", "DROP", "DSUM", "EXACT", "EXPAND", "FALSE", "FORECAST", "FORECAST.ETS", "FORECAST.ETS.CONFINT",
+    "DATEVALUE", "DROP", "DSUM", "EXACT", "EXPAND", "FALSE", "FORECAST", "FORECAST.ETS",
+    "FORECAST.ETS.CONFINT",
     "FORECAST.ETS.SEASONALITY", "FORECAST.ETS.STAT", "FORECAST.LINEAR", "FVSCHEDULE", "GCD",
     "IMABS", "IMAGINARY", "IMCONJUGATE", "IMEXP", "IMREAL", "IMSUB", "INTERCEPT", "ISBLANK",
     "ISERR", "ISERROR", "ISLOGICAL", "ISNA", "ISNONTEXT", "ISNUMBER", "ISOMITTED", "ISREF",

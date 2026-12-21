@@ -52,8 +52,8 @@
 //! An order a result needs between texts that calc_func's comparison cannot decide, or between
 //! #BUSY!, #BLOCKED! or #CONNECT! and another error, an unsupported regex pattern, an array
 //! lookup value or multi-element match_type given to the entry directly (the evaluator lifts the call over
-//! it), and ROW or COLUMN of several rows or columns (whose result depends on the formula's
-//! array context) are refused as not modelled.
+//! it) are refused as not modelled. ROW and COLUMN of several rows or columns give the array of
+//! their numbers.
 //!
 //! INDEX returns a reference when its first argument is one, and XLOOKUP and CHOOSE return what
 //! they select as it is, so a reference result stays a reference until the consuming context
@@ -1434,7 +1434,11 @@ fn xlooked_up(
             _ => Err(Exit::Error(WorksheetErrorCode::NA)),
         };
     };
-    Ok(part(&arguments[2], return_grid, by_row, at))
+    // A match of one cell is a cell only over a lookup and a return array both written in the
+    // formula ([`CalcValue::written_reference`]); over one a function, an operator or a LET name
+    // gave, it is an area of one cell.
+    let written = arguments[1].is_written() && arguments[2].is_written();
+    Ok(part(&arguments[2], return_grid, by_row, at, written))
 }
 
 fn observe_lookup(
@@ -1508,9 +1512,9 @@ fn observe_lookup(
     Ok(())
 }
 
-/// Row (`by_row`) or column `at` (0-based) of a return grid: a reference into its area, or the
-/// array's part, or the single value.
-fn part(original: &CalcValue, grid: Grid<'_>, by_row: bool, at: u64) -> CalcValue {
+/// Row (`by_row`) or column `at` (0-based) of a return grid: a reference into its area (one cell
+/// of it a cell where `cell`, else an area), or the array's part, or the single value.
+fn part(original: &CalcValue, grid: Grid<'_>, by_row: bool, at: u64, cell: bool) -> CalcValue {
     match grid {
         Grid::Area { area, .. } => {
             let first = area.first();
@@ -1522,9 +1526,15 @@ fn part(original: &CalcValue, grid: Grid<'_>, by_row: bool, at: u64) -> CalcValu
                 let column = first.column() + at as u32;
                 span(area, (first.row(), column), (last.row(), column))
             };
-            // One cell matched is a cell, as INDEX's by row and column (Excel 16.0.20625,
-            // sweep280 lookup r14 A-kind: `=ROWS(-FORMULATEXT(XLOOKUP(7,E2:E3,E2:E3)))` is 1).
-            CalcValue::reference(ReferenceLike::picked(selected))
+            // One cell matched over written arrays is a cell, as INDEX's by row and column (Excel
+            // 16.0.20625, sweep280 lookup r14 A-kind: `=ROWS(-FORMULATEXT(XLOOKUP(7,E2:E3,E2:E3)))`
+            // is 1); over arrays given otherwise an area (sweep280 whole r16 rf2:
+            // `=OFFSET(XLOOKUP(1,{1;2;3;4;5;6},A1:A6),COUNT(U),0)` moves as from `A1:A1`).
+            CalcValue::reference(if cell {
+                ReferenceLike::picked(selected)
+            } else {
+                ReferenceLike::area(selected)
+            })
         }
         Grid::Array(array) => {
             let shape = array.shape();

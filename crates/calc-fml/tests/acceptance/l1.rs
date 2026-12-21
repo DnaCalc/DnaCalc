@@ -743,6 +743,67 @@ mod arrays {
         }
     }
 
+    /// A call worked out over one value standing for a whole array and over the whole shows the
+    /// whole's answer when that is a reference held as an area (INDIRECT's always, OFFSET's with an
+    /// extent not written as 1), and the one value's when it is a cell; a function reading the
+    /// call sees the one value's, but a place that takes one reference (ROW's) the whole's area
+    /// (Excel 16.0.20625, sweep280 whole r15 sw2, r16 rf1, fx-fn-178-1, U standing for
+    /// 3;1;4 and A1:A5 holding 10..50: `=INDIRECT("A"&COUNT(U))` 30, `=INDIRECT("B"&COUNT(U))`
+    /// B3's, `=OFFSET(A1,0,0,COUNT(U))` spills 10;20;30, `=SUM(OFFSET(A1,0,0,COUNT(U)))` 10,
+    /// `=OFFSET(A1,COUNT(U)-1,0,1,1)` 10, `=ROW(INDIRECT("A"&COUNT(U)))` 3,
+    /// `=ROW(OFFSET(A1,0,0,COUNT(U)))` spills 1;2;3 and `=ROWS(..)` of that OFFSET is 1; with
+    /// A1:A6 holding 10..60 and C1:C5 100..500, `=OFFSET(INDIRECT("A"&COUNT(U)),0,2)` is C3's 300
+    /// and `=OFFSET(A1:A1,COUNT(U),0)+0` A4's 40; whole r15 shown-face2 0003, A1:A4 holding
+    /// 10..40: `=OFFSET(A1:A2,COUNT(U),0)` spills 40;0).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn a_reference_area_worked_out_over_a_one_value_array_shows_the_whole() {
+        let mut book = data();
+        book.number("A4", 4.0).number("A5", 5.0);
+        for (row, value) in [(1, 100.0), (2, 200.0), (3, 300.0)] {
+            book.number(&format!("C{row}"), value);
+        }
+        let u = r#"TRANSPOSE(INDEX(GROUPBY({"p";"q"},{1;2},LAMBDA(x,{3,1,4}),0,0),1,2))"#;
+        let shown = |value: CalcValue| -> Vec<CalcValue> {
+            match value.as_array() {
+                Some(array) => array.iter_row_major().cloned().collect(),
+                None => vec![value],
+            }
+        };
+        for (formula, expected) in [
+            (format!(r#"=INDIRECT("A"&COUNT({u}))"#), vec![n(3.0)]),
+            (format!(r#"=INDIRECT("B"&COUNT({u}))"#), vec![n(30.0)]),
+            (format!(r#"=INDIRECT("A1:A"&COUNT({u}))"#), vec![n(1.0), n(2.0), n(3.0)]),
+            (format!("=OFFSET(A1,0,0,COUNT({u}))"), vec![n(1.0), n(2.0), n(3.0)]),
+            // sweep280 whole r15 shown-face2 0014: Excel spills 10;20;30 over A1:A5 = 10..50.
+            (format!("=TRIMRANGE(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0), n(2.0), n(3.0)]),
+            (format!("=SUM(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0)]),
+            (format!("=OFFSET(A1,COUNT({u})-1,0,1,1)"), vec![n(1.0)]),
+            (format!("=OFFSET(A1,COUNT({u}),0)"), vec![n(2.0)]),
+            (format!(r#"=ROW(INDIRECT("A"&COUNT({u})))"#), vec![n(3.0)]),
+            (format!("=ROW(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0), n(2.0), n(3.0)]),
+            (format!("=ROWS(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0)]),
+            (format!(r#"=OFFSET(INDIRECT("A"&COUNT({u})),0,2)"#), vec![n(300.0)]),
+            (format!("=OFFSET(A1:A1,COUNT({u}),0)+0"), vec![n(4.0)]),
+            (format!("=OFFSET(A1:A2,COUNT({u}),0)"), vec![n(4.0), n(5.0)]),
+            // XLOOKUP's match of one cell is a cell over a lookup and a return array both written
+            // in the formula, and an area of one cell over arrays given otherwise (Excel
+            // 16.0.20625, sweep280 whole r15 shown-face2 0015, r16 rf1 to rf3, U standing for 3;1;4
+            // or 2;6;3, A1:A6 holding 10..60 and B1:B6 1..6: `=XLOOKUP(COUNT(U),B1:B4,A1:A4)`, over
+            // `(B1:B6)` and `$B$1:$B$6` and with `+0` 10, over `{1;2;3;4;5}`, `IF(TRUE,B1:B6)` and
+            // `LET(r,B1:B6,r)` 30).
+            (format!("=XLOOKUP(COUNT({u}),A1:A3,B1:B3)"), vec![n(10.0)]),
+            (format!("=XLOOKUP(COUNT({u}),(A1:A3),$B$1:$B$3)"), vec![n(10.0)]),
+            (format!("=XLOOKUP(COUNT({u}),A1:A3,B1:B3)+0"), vec![n(10.0)]),
+            (format!("=XLOOKUP(COUNT({u}),{{1;2;3}},B1:B3)"), vec![n(30.0)]),
+            (format!("=XLOOKUP(COUNT({u}),IF(TRUE,A1:A3),B1:B3)"), vec![n(30.0)]),
+            (format!("=XLOOKUP(COUNT({u}),LET(r,A1:A3,r),B1:B3)"), vec![n(30.0)]),
+            (format!("=XLOOKUP(COUNT({u}),A1:A3,CHOOSE(1,B1:B3))"), vec![n(30.0)]),
+        ] {
+            assert_eq!(shown(book.dynamic(&formula)), expected, "{formula}");
+        }
+    }
+
     /// TRANSPOSE of a reference a group's cell holds spills the turned range, given on as one value
     /// whose one value is the reference's intersection with the formula's cell (Excel 16.0.20625,
     /// sweep280 lookup r12 A14, whole r15 ix2, cfr2 fx-fn-uvm-1, the formula in row 1:
@@ -800,6 +861,36 @@ mod arrays {
         let value = book.dynamic(formula);
         let array = value.as_array().unwrap_or_else(|| panic!("{formula}: {value:?}"));
         assert!(array.is_boxed(), "{formula}: {value:?}");
+    }
+
+    /// A LAMBDA's result that is an array given on as one value is that one value in a cell of
+    /// MAP, BYROW, BYCOL and SCAN, and what IFERROR or IFNA gave back over the whole of one passed
+    /// to a LAMBDA's call is that whole worked out (Excel 16.0.20625, sweep280 whole r15
+    /// helper-cells, r11 handed-on, lambda-call-fresh2).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn lambda_results_over_a_one_value_array() {
+        let mut book = data();
+        let t = r#"TRANSPOSE(INDEX(GROUPBY({"m";"n"},{4;6},LAMBDA(x,{6,1,8}),0,0),1,2))"#;
+        let four = r#"TRANSPOSE(INDEX(GROUPBY({"m";"n"},{4;6},LAMBDA(x,{7,2,6,1}),0,0),1,2))"#;
+        for (formula, expected) in [
+            (format!("=LET(t,{t},SUM(MAP({{1;2}},LAMBDA(v,t))))"), n(12.0)),
+            (format!("=LET(t,{t},CONCAT(MAP({{1;2}},LAMBDA(v,t))))"), super::t("66")),
+            (format!("=LET(t,{t},ROWS(MAP({{1;2;3}},LAMBDA(v,t))))"), n(3.0)),
+            (format!("=LET(t,{t},SUM(MAP({{1;2}},LAMBDA(v,SORT(t)))))"), n(12.0)),
+            (format!("=LET(t,{t},SUM(BYROW({{1;2}},LAMBDA(r,t))))"), n(12.0)),
+            (format!("=LET(t,{t},COUNTA(BYCOL({{1,2}},LAMBDA(c,t))))"), n(2.0)),
+            (format!("=LET(t,{t},SUM(SCAN(0,{{1;2;3}},LAMBDA(a,v,t))))"), n(18.0)),
+            (format!("=LET(t,{t},COUNT(SCAN(0,{{1;2;3}},LAMBDA(a,v,t))))"), n(3.0)),
+            (format!("=LET(t,{t},MAX(SCAN(0,{{1;2}},LAMBDA(a,v,t))))"), n(6.0)),
+            (format!("=LET(t,{t},SUM(SCAN(0,{{1;2}},LAMBDA(a,v,TAKE(t,2)))))"), n(12.0)),
+            (format!("=LET(t,{four},ROWS(LAMBDA(v,IFERROR(v,0))(t)))"), n(4.0)),
+            (format!("=LET(t,{four},SUM(LAMBDA(v,IFERROR(v,0))(t)))"), n(16.0)),
+            (format!("=LET(t,{four},ROWS(LAMBDA(v,IFERROR(v,0))(TAKE(t,-2))))"), n(2.0)),
+            (format!("=LET(t,{four},ROWS(LAMBDA(v,IFNA(v,0))(t)))"), n(4.0)),
+        ] {
+            assert_eq!(book.dynamic(&formula), expected, "{formula}");
+        }
     }
 
     /// Excel 20625 (dc-mlhgn). A scalar INDEX still returns a reference.

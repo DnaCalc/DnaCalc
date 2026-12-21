@@ -45,8 +45,6 @@ pub enum DynamicArrayReshapeEvalError {
     Preparation(CoercionError),
     InvalidSelector,
     InvalidCount,
-    /// The result cannot spill on any sheet (more than 16,384 columns, or more cells than the grid): #SPILL!.
-    Unspillable,
     EmptyArrayResult,
     DimensionTooSmall,
     InvalidIgnoreMode,
@@ -220,7 +218,7 @@ pub fn eval_choosecols_prepared(
 ) -> Result<CalcValue, DynamicArrayReshapeEvalError> {
     let array = materialize_array_arg(&args[0]);
     let cols = resolve_selectors(&args[1..], array.shape().cols)?;
-
+    check_generated_shape(array.shape().rows, cols.len())?;
     let mut cells = Vec::with_capacity(array.shape().rows * cols.len());
     for row in 0..array.shape().rows {
         for col in &cols {
@@ -235,7 +233,7 @@ pub fn eval_chooserows_prepared(
 ) -> Result<CalcValue, DynamicArrayReshapeEvalError> {
     let array = materialize_array_arg(&args[0]);
     let rows = resolve_selectors(&args[1..], array.shape().rows)?;
-
+    check_generated_shape(rows.len(), array.shape().cols)?;
     let mut cells = Vec::with_capacity(rows.len() * array.shape().cols);
     for row in &rows {
         cells.extend(
@@ -314,18 +312,29 @@ pub fn eval_drop_prepared(args: &[CalcValue]) -> Result<CalcValue, DynamicArrayR
     build_array(rows, cols, cells)
 }
 
-/// Most rows or columns a generated array may have (Excel 16.0.20527, dc-ztvv.26.132).
+/// The sheet's rows, and the most rows, and the most columns, an array a function builds may
+/// have (Excel 16.0.20527, dc-ztvv.26.132).
 pub(crate) const GRID_ROWS: usize = 1_048_576;
+/// The sheet's columns.
 pub(crate) const GRID_COLS: usize = 16_384;
 /// Most cells this engine builds for one generated array (matching RANDARRAY_LIMIT = 1,048,576,
 /// ~24-32 MiB so wasm32 never OOMs); larger in-grid results are a typed refusal (dc-ztvv.26).
 pub(crate) const GENERATED_CELL_LIMIT: usize = 1 << 20;
 
-/// Checks a generated array's shape before any cell is built. `Ok(false)` is a result this
-/// engine does not build (`NotModelled`); an unspillable one is `Unspillable`.
+/// The shape of an array a function builds, checked before any cell of it is made: either side
+/// past 1,048,576 is #NUM!. A side past the sheet's 16,384 columns is no fault: inside a formula
+/// the array is read as any other, and only a cell spilling it refuses it (calc-engine's spill).
+/// Excel 16.0.20625 (cfr2 rel-B06-10): `=COLUMNS(EXPAND({1},1,16385))`,
+/// `=COLUMNS(WRAPCOLS(SEQUENCE(32770),2))` and `=COLUMNS(CHOOSECOLS(A1:B2,SEQUENCE(1,16385,1,0)))`
+/// are 16385, while `=ROWS(EXPAND({1},1048577,1))` and
+/// `=ROWS(VSTACK(SEQUENCE(524289),SEQUENCE(524288)))` are #NUM! (and `EXPAND(1,1,1E+9)`,
+/// dc-ztvv.26.132). An array of more cells than [`GENERATED_CELL_LIMIT`] this engine does not
+/// build: a typed refusal.
 pub(crate) fn check_generated_shape(rows: usize, cols: usize) -> Result<(), DynamicArrayReshapeEvalError> {
-    if cols > GRID_COLS || rows.saturating_mul(cols) > GRID_ROWS.saturating_mul(GRID_COLS) {
-        return Err(DynamicArrayReshapeEvalError::Unspillable);
+    if rows > GRID_ROWS || cols > GRID_ROWS {
+        return Err(DynamicArrayReshapeEvalError::Preparation(CoercionError::WorksheetError(
+            WorksheetErrorCode::Num,
+        )));
     }
     if rows.saturating_mul(cols) > GENERATED_CELL_LIMIT {
         return Err(DynamicArrayReshapeEvalError::Preparation(CoercionError::NotModelled));
@@ -362,6 +371,7 @@ pub fn eval_expand_prepared(args: &[CalcValue]) -> Result<CalcValue, DynamicArra
     if target_rows < array.shape().rows || target_cols < array.shape().cols {
         return Err(DynamicArrayReshapeEvalError::DimensionTooSmall);
     }
+    check_generated_shape(target_rows, target_cols)?;
     made_extent(target_rows, target_cols)?;
 
     let pad_cell = if let Some(arg) = args.get(3) {
@@ -374,7 +384,6 @@ pub fn eval_expand_prepared(args: &[CalcValue]) -> Result<CalcValue, DynamicArra
     } else {
         CalcValue::error(WorksheetErrorCode::NA)
     };
-    check_generated_shape(target_rows, target_cols)?;
     let mut cells = Vec::with_capacity(target_rows * target_cols);
     for row in 0..target_rows {
         for col in 0..target_cols {
@@ -447,7 +456,7 @@ pub fn eval_vstack_prepared(args: &[CalcValue]) -> Result<CalcValue, DynamicArra
         .map(|source| source.shape().cols)
         .max()
         .unwrap_or(1);
-
+    check_generated_shape(rows, cols)?;
     let cells = sources.iter().flat_map(|source| {
         (0..source.shape().rows).flat_map(move |row| {
             (0..cols).map(move |col| {
@@ -637,7 +646,6 @@ pub fn map_dynamic_array_reshape_error_to_ws(
         }
         DynamicArrayReshapeEvalError::Preparation(CoercionError::WorksheetError(code)) => *code,
         DynamicArrayReshapeEvalError::EmptyArrayResult => WorksheetErrorCode::Calc,
-        DynamicArrayReshapeEvalError::Unspillable => WorksheetErrorCode::Spill,
         DynamicArrayReshapeEvalError::DimensionTooSmall => WorksheetErrorCode::Value,
     }
 }
@@ -751,6 +759,7 @@ pub fn eval_hstack_prepared(args: &[CalcValue]) -> Result<CalcValue, DynamicArra
         .max()
         .unwrap_or(1);
     let cols: usize = sources.iter().map(|source| source.shape().cols).sum();
+    check_generated_shape(rows, cols)?;
     let mut cells = Vec::with_capacity(rows * cols);
     for row in 0..rows {
         for source in &sources {
@@ -765,6 +774,26 @@ pub fn eval_hstack_prepared(args: &[CalcValue]) -> Result<CalcValue, DynamicArra
         }
     }
     build_array(rows, cols, cells)
+}
+
+#[cfg(test)]
+mod shape_tests {
+    use super::{CoercionError, DynamicArrayReshapeEvalError as E, check_generated_shape};
+    use crate::value::WorksheetErrorCode;
+
+    /// An array a function builds may be wider than the sheet, and no side may pass 1,048,576
+    /// (Excel 16.0.20625, cfr2 rel-B06-10: `=COLUMNS(EXPAND({1},1,16385))` 16385,
+    /// `=ROWS(VSTACK(SEQUENCE(524289),SEQUENCE(524288)))` #NUM!).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_built_array_may_be_wider_than_the_sheet_and_no_taller() {
+        let num = Err(E::Preparation(CoercionError::WorksheetError(WorksheetErrorCode::Num)));
+        assert_eq!(check_generated_shape(1, 16_385), Ok(()));
+        assert_eq!(check_generated_shape(1_048_576, 1), Ok(()));
+        assert_eq!(check_generated_shape(1_048_577, 1), num);
+        assert_eq!(check_generated_shape(1, 1_048_577), num);
+        assert_eq!(check_generated_shape(1_048_576, 2), Err(E::Preparation(CoercionError::NotModelled)));
+    }
 }
 
 #[cfg(test)]

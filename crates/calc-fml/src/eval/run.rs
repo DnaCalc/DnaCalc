@@ -2358,6 +2358,25 @@ impl Run<'_, '_> {
         } else {
             self.eager(target, &whole, synthetic)?
         };
+        // A function that returns an array, answering a cell held as a cell over either face and
+        // no array over the whole, is read as any other function answering one
+        // ([`Run::over_both_faces`]): it shows the one value's answer (Excel 16.0.20625, sweep280
+        // whole r15 sw2, r16 rf1 to rf3, U standing for 3;1;4 or 2;6;3, A1:A6 holding 10..60 and
+        // B1:B6 1..6: `=XLOOKUP(COUNT(U),B1:B4,A1:A4)`, its `+0` and
+        // `=XLOOKUP(COUNT(U),B1:B6,A1:A6,"none")` are 10, `=ROW(..)` of it is 1, and
+        // `=XLOOKUP(SUM(U),B1:B5,A1:A5)`, #N/A over the whole, is 30). Where XLOOKUP answers an
+        // area of one cell (its arrays not both written, [`CalcValue::written_reference`]) or a
+        // value, it shows the whole's (`=XLOOKUP(COUNT(U),{1;2;3;4;5},A1:A5)` and
+        // `=XLOOKUP(COUNT(U),B1:B5,{10;20;30;40;50})` 30, `=XLOOKUP(SUM(U),{3;8},A1:A2)` 20).
+        let cell = |value: &CalcValue| {
+            value.callable_value().is_none() && value.as_reference().is_some_and(ReferenceLike::is_cell)
+        };
+        if calc_catalogue::arguments::returns_array(target.0.spelling())
+            && shown.as_array().is_none()
+            && (cell(&seen) || cell(&shown))
+        {
+            return Ok(with_whole_face(seen, shown, self.one_values));
+        }
         // A reference the call gives over the whole array (XLOOKUP's return range) shows its values
         // (`=XLOOKUP(5,t,A1:A3)` is A3's value; sweep280 whole r10 vs6).
         let shown = match shown.as_reference() {
@@ -2407,22 +2426,36 @@ impl Run<'_, '_> {
             whole[index] = value;
         }
         let whole = if lifts { self.lifted(target, &whole, synthetic)? } else { self.eager(target, &whole, synthetic)? };
-        // A reference of more than one cell the call gives over the whole arrays spills as the
-        // array of its values, so it shows as any array answer over the whole does
-        // ([`with_whole_face`]); one cell is one value, and the one value's reference shows
-        // (Excel 16.0.20625, sweep280 whole r15 sw1, sw2, shown-face2, U standing for 3;1;4, COUNT
-        // 1 or 3, over A1:A4 = 10, 20, 30, 40: `=OFFSET(A1:A2,COUNT(U),0)` spills 40;0 and
-        // `=OFFSET(A1,COUNT(U),0)` is 20).
-        let whole = match whole.as_reference() {
-            Some(reference)
-                if whole.callable_value().is_none()
-                    && !whole.representation_eq(&seen)
-                    && matches!(reference.areas(), [area] if area.cell_count() > 1) =>
-            {
-                self.reader.values_of(reference)?
-            }
-            _ => whole,
-        };
+        // A reference held as an area that the call gives over the whole shows its cells, as a
+        // function that returns an array shows its answer over the whole, and a function reading
+        // the call sees the one value's reference (both faces' one reference is that reference);
+        // one held as a cell shows the one value's. Excel 16.0.20625, sweep280 whole r15 sw2, r16
+        // rf1, U standing for 3;1;4, A1:A5 holding 10..50: `=INDIRECT("A"&COUNT(U))` and
+        // `=INDIRECT("A"&COUNT(U))+0` are 30, `=INDIRECT("A1:A"&COUNT(U))` and
+        // `=OFFSET(A1,0,0,COUNT(U))` spill 10;20;30, `=OFFSET(A1:A1,COUNT(U),0)` is 40 and
+        // `=OFFSET(A1,COUNT(U),0,2,1)` spills 40;50, while `=SUM(OFFSET(A1,0,0,COUNT(U)))` is 10,
+        // and `=OFFSET(A1,COUNT(U),0)`, `=OFFSET(A1,COUNT(U),0,1,1)` and
+        // `=OFFSET(C1,COUNT(U),-2)`, cells, are 20; sweep280 whole r15 sw1, shown-face2, over A1:A4
+        // = 10, 20, 30, 40: `=OFFSET(A1:A2,COUNT(U),0)` spills 40;0. This one rule stands for both
+        // the area of more than one cell (spilling as any array answer over the whole does,
+        // [`with_whole_face`]) and the area of one cell written as an area. The shown cells keep
+        // their reference, which a place that takes one reference reads ([`whole_read_where`]).
+        let area = whole
+            .as_reference()
+            .filter(|reference| !reference.is_cell() && whole.callable_value().is_none())
+            .filter(|reference| seen.as_reference() != Some(*reference));
+        if let Some(reference) = area {
+            let shown = self.reader.values_of(reference)?;
+            let shown = match shown.core_ref() {
+                CoreRef::Array(array) if shown.callable_value().is_none() => array.clone(),
+                _ => CalcArray::from_scalar(shown),
+            };
+            let seen = seen.without_whole();
+            let shown = shown
+                .given_as_one_value_seen_as(seen, self.one_values.next())
+                .showing_cells_of(whole.clone().without_whole());
+            return Ok(CalcValue::array(shown));
+        }
         Ok(with_whole_face(seen, whole, self.one_values))
     }
 
@@ -3680,7 +3713,18 @@ impl Run<'_, '_> {
                 .collect();
             arguments
         };
+        // What IFERROR or IFNA gave back over the whole ([`given_back`]) is worked out where the
+        // call gives it, as at a parameter ([`bound_whole`]): IFERROR ran over the elements of the
+        // array t stands for, not over a constant (sweep280 whole r11 handed-on, lambda-call-fresh2,
+        // t standing for 7;2;6;1: `=ROWS(LAMBDA(v,IFERROR(v,0))(t))` 4, `=SUM(..)` 16,
+        // `..(TAKE(t,-2))` 2, `=ROWS(LAMBDA(v,IFNA(v,0))(t))` 4).
         let shown = self.call_closure(callee, face(false))?;
+        let shown = match shown.as_array() {
+            Some(array) if array.is_given_back() && shown.callable_value().is_none() => {
+                CalcValue::array(array.clone().taken_where(false))
+            }
+            _ => shown,
+        };
         if shown.callable_value().is_none() && shown.as_array().is_some_and(CalcArray::is_computed_for_group_index) {
             return Ok(shown);
         }
@@ -4648,12 +4692,27 @@ fn search_plan(target: Target, arguments: &[CalcValue]) -> Result<Option<UnreadP
     };
     // XMATCH's and XLOOKUP's match_mode and search_mode as their kernel reads them (calc-func
     // lookup.rs, `modes`): an omitted mode is its default, a blank one 0, any other number or
-    // logical its whole-number floor. A mode of another kind reads every element.
+    // logical its whole-number floor, and a text of a sign and digits (`"0"`, `"-1"`) the number
+    // it spells, as in every locale. A mode of another kind reads every element.
+    let whole_text = |text: &calc_func::value::ExcelText| {
+        let text = text.to_string_lossy();
+        let (sign, digits) = match text.strip_prefix('-') {
+            Some(digits) => (-1.0, digits),
+            None => (1.0, text.strip_prefix('+').unwrap_or(&text)),
+        };
+        if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        calc_func::number_literal(digits).map(|number| sign * number)
+    };
     let mode_number = |index: usize, default: f64| match arguments.get(index) {
         None => Some(default),
         Some(value) if value.is_missing() => Some(default),
         Some(value) if value.is_empty() => Some(0.0),
-        Some(_) => number(index, default).map(calc_func::whole_number_floor),
+        Some(value) => match value.as_text() {
+            Some(text) => whole_text(text),
+            None => number(index, default).map(calc_func::whole_number_floor),
+        },
     };
     // An exact, wildcard or regex match stops at the first hit in the search's order.
     let exact =
@@ -4882,7 +4941,7 @@ fn one_value_admitted(
             // `=LET(a,{1;2;3},ROWS(ISFORMULA(a)))` is 3).
             let seen = || one_value(array);
             if works_out_both(target, form, index, &value) {
-                return (seen(), Some(whole));
+                return (seen(), Some(whole_read_where(target, index, array).unwrap_or(whole)));
             }
             // A place that reads an array whole and intersects a reference in a legacy formula
             // (TRANSPOSE's, TYPE's) reads what a reference operand gives, an array handed on as one
@@ -4903,6 +4962,23 @@ fn one_value_admitted(
         }
         _ => (value, None),
     }
+}
+
+/// What a place that takes one reference, `index` of `target`, reads over the whole of `array`, the
+/// cells of a reference INDIRECT or OFFSET gave over the whole ([`CalcArray::cells_shown_of`]):
+/// that reference, as it reads the one value's reference over the one value, so that the call
+/// shows where the whole's cells are. A place that runs once per reference (COUNTIF's range,
+/// SUBTOTAL's, [`calc_func::LegacyPlace::lifts_references`]) reads cells, not where they are, and
+/// keeps the whole array. Excel 16.0.20625, fx-fn-178-1, U standing for 3;1;4 and A1:A5 holding
+/// 10..50: `=ROW(INDIRECT("A"&COUNT(U)))` is 3, `=CELL("address",..)` of it $A$3,
+/// `=OFFSET(..,0,2)` C3's 300 and `=ROW(OFFSET(A1,0,0,COUNT(U)))` spills 1;2;3, while
+/// `=COUNTIF(INDIRECT("A1:A"&COUNT(U)),">0")` is 1, `=SUBTOTAL(9,..)` of it 10 and
+/// `=ROWS(OFFSET(A1,0,0,COUNT(U)))` 1.
+fn whole_read_where(target: Target, index: usize, array: &CalcArray) -> Option<CalcValue> {
+    let reference = array.cells_shown_of()?;
+    (takes_only_a_reference(target, index)
+        && !target.0.legacy_place(index).is_some_and(calc_func::LegacyPlace::lifts_references))
+    .then(|| reference.clone())
 }
 
 /// Whether argument `index` of `target` runs the call once per element of `whole`: an operator's, a
@@ -5141,7 +5217,14 @@ fn given_on_as_one_value(value: &CalcValue) -> bool {
 /// `=IF(TRUE,N(B))` 9, `=COUNTA(IF(TRUE,N(B))+0)` 1, `=N(IF(TRUE,N(B)))` #VALUE!,
 /// `=SUM(LET(r,N(B),r))` 9 and `=TYPE(LET(r,N(B),r))` 1, while `=ROWS(IF(TRUE,B+0))` and
 /// `=LET(v,B+0,ROWS(v))` are 1).
+///
+/// A reference written in the formula is handed on as an ordinary one, while a written whole
+/// number keeps its mark ([`CalcValue::written_reference`]; sweep280 whole r16 rf3:
+/// `=XLOOKUP(COUNT(U),LET(r,B1:B6,r),A1:A6)` is what it gives over U's whole array).
 fn handed_on(value: CalcValue) -> CalcValue {
+    if value.as_reference().is_some() {
+        return value.worked_out();
+    }
     match value.as_array() {
         // What IFERROR or IFNA gave back is worked out where IF, CHOOSE or a LET name take it
         // ([`given_back`]).
