@@ -814,6 +814,10 @@ mod arrays {
             (format!(r#"=INDEX(INDIRECT("A1:A"&COUNT({u})),COUNT({u}))"#), vec![n(3.0)]),
             (format!(r#"=INDEX(INDIRECT("A1:A"&COUNT({u})),3)"#), vec![e(W::Ref)]),
             (format!(r#"=TYPE(INDEX(INDIRECT("A1:A"&COUNT({u})),3))"#), vec![n(16.0)]),
+            // ROW of that #REF! is worked out over both faces and shows the one value's error,
+            // though over the whole it reads A3 (cfr2 fx-fn-ff0-3:
+            // `=ROW(INDEX(INDIRECT("A1:A"&COUNT(U)),3))` is #REF!).
+            (format!(r#"=ROW(INDEX(INDIRECT("A1:A"&COUNT({u})),3))"#), vec![e(W::Ref)]),
             (format!("=ROW(INDEX(A1:C5,COUNT({u}),1))"), vec![n(3.0)]),
             (format!("=ROW(INDEX((A1:A5,C1:C5),COUNT({u}),1,1))"), vec![n(3.0)]),
             (format!("=ROW(IF(COUNT({u})=3,A3:A3,A1:A1))"), vec![n(3.0)]),
