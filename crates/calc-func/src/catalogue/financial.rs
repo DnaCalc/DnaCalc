@@ -648,9 +648,13 @@ ported_shared_family! {
         out(s, dep::syd_kernel(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, num(s, a, 3)?))
     }
     23 db_fn |s, a, sv| {
-        // W111 independent error-order controls: earlier required arguments precede month.
-        let (cost, salvage, life, period) = (num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, num(s, a, 3)?);
-        let month = if a.len() > 4 { num(s, a, 4)? } else { 12.0 };
+        // W111 independent error-order controls: earlier required arguments precede month. Each
+        // argument is read as a value; one past the double range is handed on and the kernel's
+        // finiteness check makes it #NUM!, after every argument is read (Excel 16.0.20625, cfr2
+        // flag-174, B3 = ROUND(8E+307*2,-308): =DB(B3,100,5,1,"bad") is #VALUE!).
+        let (cost, salvage, life, period) =
+            (num_as_stored(s, a, 0)?, num_as_stored(s, a, 1)?, num_as_stored(s, a, 2)?, num_as_stored(s, a, 3)?);
+        let month = if a.len() > 4 { num_as_stored(s, a, 4)? } else { 12.0 };
         out(s, dep::db_kernel(cost, salvage, life, period, month))
     }
     24 ddb_fn |s, a, sv| {
