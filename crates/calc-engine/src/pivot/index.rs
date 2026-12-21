@@ -589,3 +589,86 @@ pub fn data_cell(
         _ => Lookup::NotModelled,
     }
 }
+
+/// The legacy form GETPIVOTDATA(pivot_table, name): a name is words naming the data field and
+/// items of the one pivot table `reference` touches. A name that holds none of the pivot's names
+/// (a data field's, a field's, an item's), as a run of whole words, names no cell: #N/A (Excel
+/// 16.0.20527, the M3 oracle: at PvOne, "Row Labels", "[Region].[East]" and
+/// "[Measures].[Sum of Amount]"). Whether a name that holds them finds its cell, and how its words
+/// are read, is not measured: not modelled. An apostrophe ending a word is not counted in it, so
+/// that a quoted item is still seen.
+pub fn legacy_cell(state: &PivotState, name: &str, reference: &[GridArea]) -> Lookup {
+    let mut tables = state
+        .tables()
+        .filter(|t| reference.iter().any(|a| a.intersection(t.area).is_some()));
+    let (Some(table), None) = (tables.next(), tables.next()) else {
+        return Lookup::NotModelled;
+    };
+    let Some(cache) = state.caches.caches.get(&table.cache_id) else {
+        return Lookup::NotModelled;
+    };
+    if !table.unsupported.is_empty() || !cache.unsupported.is_empty() {
+        return Lookup::NotModelled;
+    }
+    let words = |text: &str| -> Vec<String> {
+        text.split(' ')
+            .map(|w| w.trim_matches('\'').to_owned())
+            .filter(|w| !w.is_empty())
+            .collect()
+    };
+    let asked = words(name);
+    // Some(true) when `pivot_name`'s words stand together in the name, None when the
+    // comparison cannot say.
+    let held = |pivot_name: &str| -> Option<bool> {
+        let part = words(pivot_name);
+        if part.is_empty() {
+            return Some(false);
+        }
+        let mut found = false;
+        for run in asked.windows(part.len()) {
+            let mut all = true;
+            for (a, b) in run.iter().zip(&part) {
+                all &= equal(a, b)?;
+            }
+            found |= all;
+        }
+        Some(found)
+    };
+    let mut names: Vec<String> = cache.fields.iter().map(|f| f.name.clone()).collect();
+    names.extend(table.data_fields.iter().filter_map(|d| d.name.clone()));
+    names.extend(table.fields.iter().filter_map(|f| f.attributes.get("name").cloned()));
+    let placed = table
+        .row_fields
+        .iter()
+        .chain(&table.column_fields)
+        .filter_map(|&f| usize::try_from(f).ok())
+        .chain(table.page_fields.iter().map(|p| p.field as usize));
+    for f in placed {
+        let Some(field) = cache.fields.get(f) else {
+            return Lookup::NotModelled;
+        };
+        if field.group.is_some() {
+            return Lookup::NotModelled;
+        }
+        for item in &field.items {
+            names.push(match item {
+                PivotItem::Text(text) => text.clone(),
+                PivotItem::Missing => "(blank)".to_owned(),
+                PivotItem::Boolean(b) => (if *b { "TRUE" } else { "FALSE" }).to_owned(),
+                // How a number, date or error item is spelled in a name is not measured.
+                _ => return Lookup::NotModelled,
+            });
+        }
+        if let Some(view) = table.fields.get(f) {
+            names.extend(view.items.iter().filter_map(|item| item.caption.clone()));
+        }
+    }
+    names.push("Grand Total".to_owned());
+    for pivot_name in &names {
+        match held(pivot_name) {
+            Some(false) => {}
+            _ => return Lookup::NotModelled,
+        }
+    }
+    Lookup::Error(WorksheetErrorCode::NA)
+}

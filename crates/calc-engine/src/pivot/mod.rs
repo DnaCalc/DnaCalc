@@ -125,5 +125,5 @@ pub(crate) fn calculate(state: &PivotState, tick: CalcTick) -> PivotResults {
 }
 
 mod index;
-pub use index::{DataReference, data_cell, data_reference};
+pub use index::{DataReference, data_cell, data_reference, legacy_cell};
 pub(crate) use index::invalid_model_request;

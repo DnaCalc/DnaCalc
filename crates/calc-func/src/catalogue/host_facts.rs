@@ -602,8 +602,25 @@ fn transpose(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
 
 /// A data field's or field's name as text. Half a surrogate pair is a character no pivot name
 /// holds whole, read as U+FFFD, so the name matches nothing rather than being refused.
-fn pivot_name(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<String> {
-    Ok(text_arg(site, a, index)?.to_string_lossy())
+fn pivot_name(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<String> {
+    let units = site.argument(index, coerce::text(value))?;
+    Ok(String::from_utf16_lossy(&units))
+}
+
+/// The value of the pivot cell a lookup found, or its worksheet error. A lookup the host does not
+/// model (a calculated item, a filter or legacy name it cannot match) is the typed not-modelled
+/// refusal, naming the pivot table argument `index`; the pivot was read.
+fn pivot_cell(
+    site: &Site<'_>,
+    lookup: crate::PivotLookup,
+    index: usize,
+    sv: &mut EvalServices<'_>,
+) -> Step<CalcValue> {
+    match lookup {
+        crate::PivotLookup::Cell(at) => cell_value(site, at, Some(index), sv),
+        crate::PivotLookup::Error(e) => Err(Exit::Error(e)),
+        crate::PivotLookup::NotModelled => Err(site.not_modelled(Some(index))),
+    }
 }
 
 // Excel documents visible pivot cells, caption or base field names and #REF for absent data:
@@ -624,28 +641,43 @@ fn getpivotdata(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> 
     }
     let mut filters = Vec::new();
     for index in (2..a.len()).step_by(2) {
-        let field = pivot_name(site, a, index)?;
+        let field = pivot_name(site, index, &a[index])?;
         let item = a.get(index + 1).ok_or(Exit::Error(WorksheetErrorCode::Ref))?;
         filters.push((field, item.clone()));
     }
     // A reference first is the legacy order (pivot table, name), never a data field read from
-    // the cell: #REF! when it touches no pivot table, else #N/A, the legacy name's miss (Excel
-    // 16.0.20625: GETPIVOTDATA(A1:B2,"Sales"), (A1,"Sales East"), (B2,B1), (C1,A1,"Reg",A5) and
-    // ((A1:A2,A3:A4),"East") are #REF! in a workbook with no pivot table, lxb1 2026-12-08 and cfr2
-    // B20; the M3 oracle's (PvOne!$B$3,PvOne!$A$3) is #N/A although B3 holds "Sum of Amount" and
-    // ("Sum of Amount",PvOne!$A$3) is 7162.75, so B3 is not read as a data field; with A3 holding
-    // "Row Labels", it and (PvOne!$A$3,"[Region].[East]") and (PvOne!$A$3,"[Measures].[Sum of
-    // Amount]") are legacy names that name no data cell). Whether a legacy name that does name
-    // one, such as (PvOne!$A$3,"East"), finds its cell is not measured: no recorded call has one.
-    // A host that cannot say whether a pivot table is there gives no answer: the call is refused.
+    // the cell (the M3 oracle's (PvOne!$B$3,PvOne!$A$3) is #N/A although B3 holds "Sum of Amount"
+    // and ("Sum of Amount",PvOne!$A$3) is 7162.75). It is #REF! when it touches no pivot table
+    // (Excel 16.0.20625: GETPIVOTDATA(A1:B2,"Sales"), (A1,"Sales East"), (B2,B1), (C1,A1,"Reg",A5)
+    // and ((A1:A2,A3:A4),"East") in a workbook with no pivot table, lxb1 2026-12-08 and cfr2 B20);
+    // at a pivot table the host looks up the name, a cell's text when the name is a reference. A
+    // host that cannot say whether a pivot table is there gives no answer: the call is refused.
     if let CoreRef::Reference(first) = a[0].core_ref() {
-        return match sv.host().and_then(|host| host.pivot_table_at(first.areas())) {
-            Some(false) => Err(Exit::Error(WorksheetErrorCode::Ref)),
-            Some(true) => Err(Exit::Error(WorksheetErrorCode::NA)),
-            None => Err(site.not_modelled(Some(0))),
+        let host = sv.host().ok_or_else(|| site.not_modelled(Some(0)))?;
+        match host.pivot_table_at(first.areas()) {
+            Some(true) => {}
+            Some(false) => return fail(WorksheetErrorCode::Ref),
+            None => return Err(site.not_modelled(Some(0))),
+        }
+        // The legacy form takes the name alone; what further pairs do at a pivot is not measured.
+        if a.len() > 2 {
+            return Err(site.not_modelled(Some(2)));
+        }
+        let name = match a[1].core_ref() {
+            CoreRef::Reference(named) => match named.areas() {
+                [cell] if cell.cell_count() == 1 => cell_value(site, cell.first(), Some(1), sv)?,
+                _ => return Err(site.not_modelled(Some(1))),
+            },
+            _ => a[1].clone(),
         };
+        let name = pivot_name(site, 1, &name)?;
+        let lookup = sv
+            .host()
+            .ok_or_else(|| site.not_modelled(Some(0)))?
+            .pivot_legacy_cell(&name, first.areas());
+        return pivot_cell(site, lookup, 0, sv);
     }
-    let name = pivot_name(site, a, 0)?;
+    let name = pivot_name(site, 0, &a[0])?;
     let CoreRef::Reference(reference) = a[1].core_ref() else {
         return Err(Exit::Error(WorksheetErrorCode::Ref));
     };
@@ -653,13 +685,7 @@ fn getpivotdata(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> 
         .host()
         .ok_or_else(|| site.not_modelled(None))?
         .pivot_data_cell(&name, reference.areas(), &filters);
-    match lookup {
-        crate::PivotLookup::Cell(at) => cell_value(site, at, Some(1), sv),
-        crate::PivotLookup::Error(e) => Err(Exit::Error(e)),
-        // A lookup the host does not model (a calculated item, a filter it cannot match) is the
-        // typed not-modelled refusal, naming the pivot table argument; the pivot was read.
-        crate::PivotLookup::NotModelled => Err(site.not_modelled(Some(1))),
-    }
+    pivot_cell(site, lookup, 1, sv)
 }
 
 // 3-D positions: dc-10y, Excel 16.0.20430, 2026-10-25; catalogue oracle ThreeD sheet.
@@ -704,6 +730,13 @@ mod getpivotdata_tests {
         }
         fn pivot_table_at(&mut self, _: &[GridArea]) -> Option<bool> {
             Some(self.0)
+        }
+        fn pivot_legacy_cell(&mut self, name: &str, _: &[GridArea]) -> crate::PivotLookup {
+            if name == "Sales" {
+                crate::PivotLookup::Error(WorksheetErrorCode::NA)
+            } else {
+                crate::PivotLookup::NotModelled
+            }
         }
         fn is_external_sheet(&mut self, _: SheetId) -> bool {
             false
@@ -781,7 +814,11 @@ mod getpivotdata_tests {
             error(WorksheetErrorCode::Div0),
         );
         assert_eq!(call(false, vec![cell.clone(), cell, sales.clone(), na]), error(WorksheetErrorCode::Ref));
-        assert_eq!(call(true, vec![area(3, 1, 3, 1), sales]), error(WorksheetErrorCode::NA));
+        // At a pivot table the legacy name is the host's to look up: its miss is the answer,
+        // what it cannot match is refused, and so are further pairs.
+        assert_eq!(call(true, vec![area(3, 1, 3, 1), sales.clone()]), error(WorksheetErrorCode::NA));
+        assert!(call(true, vec![area(3, 1, 3, 1), CalcValue::text(ExcelText::from_interop_assignment("East"))]).is_err());
+        assert!(call(true, vec![area(3, 1, 3, 1), sales.clone(), sales.clone(), sales]).is_err());
         // Half of U+1F600 as the data field or a field name matches no pivot name: the host's
         // #REF! for absent data, not a refusal.
         let half = CalcValue::text(ExcelText::from_utf16_code_units(vec![0xD83D]));
