@@ -316,6 +316,8 @@ const CRITERION_CHECKS: &[&str] = &[
 // reshaping functions that clear it (asked in fn-61c-2 through SUM, which is checked).
 // ACCRINTM clears it: `=IF(K1,1,2)*0+IFERROR((ACCRINTM(45000,45180,0.05,1000,0)="")*0,10)+
 // IFERROR(ROUND(5,0)*0,1)` is 0 (cfr2 B09-bonds).
+// AMORLINC and AMORDEGRC clear it: `=IF(K1,1,2)*0+IFERROR((AMORLINC(1000,40000,40180,100,0,0.15,0)
+// ="")*0,10)+IFERROR(ROUND(5,0)*0,1)` is 0, alike with AMORDEGRC (cfr2 B09-bonds 0066, 0068).
 // GETPIVOTDATA passes it over: `=IF(N1,1,2)*0+IFERROR(GETPIVOTDATA("Sales",Z1)*0,0)+
 // IFERROR(ROUND(5,0)*0,1)` is 1, alike with (Z1,"Sales") and ("Sales",Z1,"Region","East"), as
 // INDEX does (cfr2 fx-fn-ml6-2 0005-0008).
@@ -356,8 +358,8 @@ const FORMULA_PASSES: &[&str] = &[
 ];
 
 const FORMULA_CLEARS: &[&str] = &[
-    "ACCRINTM", "AGGREGATE", "AND", "ARABIC", "AREAS", "ARRAYTOTEXT", "AVERAGE", "AVERAGEA", "AVERAGEIF",
-    "AVERAGEIFS", "BAHTTEXT", "BYCOL", "BYROW", "COLUMN", "COLUMNS", "COMPLEX", "CONCAT",
+    "ACCRINTM", "AGGREGATE", "AMORDEGRC", "AMORLINC", "AND", "ARABIC", "AREAS", "ARRAYTOTEXT",
+    "AVERAGE", "AVERAGEA", "AVERAGEIF", "AVERAGEIFS", "BAHTTEXT", "BYCOL", "BYROW", "COLUMN", "COLUMNS", "COMPLEX", "CONCAT",
     "CONCATENATE", "CONVERT", "CORREL", "COT", "COTH", "COUNT", "COUNTA", "COUNTBLANK", "COUNTIF",
     "COUNTIFS", "COVAR", "COVARIANCE.P", "COVARIANCE.S", "CSC", "CSCH", "CUBEKPIMEMBER",
     "CUBEMEMBER", "CUBEMEMBERPROPERTY", "CUBERANKEDMEMBER", "CUBESET", "CUBESETCOUNT", "CUBEVALUE",
@@ -442,6 +444,20 @@ mod tests {
             assert!(clears.binary_search(&"ACCRINTM").is_ok());
             assert!(passes.binary_search(&"ACCRINTM").is_err());
             assert!(checks.binary_search(&"ACCRINTM").is_err());
+        }
+    }
+
+    /// Excel (cfr2 B09-bonds 0066, 0068): `=IF(K1,1,2)*0+IFERROR((AMORLINC(1000,40000,40180,100,0,
+    /// 0.15,0)="")*0,10)+IFERROR(ROUND(5,0)*0,1)` is 0, alike with AMORDEGRC: in a formula both clear
+    /// the raised status, where in a criterion they are checked.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn amorlinc_and_amordegrc_clear_a_formula_status() {
+        let [_, clears, _] = FloatStatus::formula().table();
+        let [_, _, checks] = FloatStatus::criterion().table();
+        for name in ["AMORDEGRC", "AMORLINC"] {
+            assert!(clears.binary_search(&name).is_ok(), "{name}");
+            assert!(checks.binary_search(&name).is_ok(), "{name}");
         }
     }
 }
