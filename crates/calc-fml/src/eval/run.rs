@@ -5200,8 +5200,17 @@ fn per_reference_whole(target: Target, index: usize, array: &CalcArray) -> Optio
 /// `=QUOTIENT(INDIRECT("A1:A"&COUNT(U)),1)` are A1's 10 and `=ROWS(..)` of it 1, while
 /// `=ABS(INDIRECT("A"&COUNT(U)))` is A3's 30; cfr2 B15-arrays, A3 holding TRUE and A8 80:
 /// `=QUOTIENT(TRIMRANGE(OFFSET(A1,SUM(U)-1,0)),1)` is QUOTIENT of A3, #VALUE!.
+///
+/// Only a reference operand hands such a reference on ([`CalcArray::is_one_value_handed_on`]:
+/// INDIRECT, OFFSET, INDEX, TRIMRANGE, and IF or CHOOSE passing one on). A call that is a value
+/// which may hold a reference (TAKE, DROP, XLOOKUP, [`calc_func::ResultForm::MayBeReference`])
+/// gives an array through a reference, worked out over both faces with the whole's cells shown
+/// ([`works_out_both`]), as TRANSPOSE shows such a call's first element but spills a reference
+/// operand's array. Excel 16.0.20625, cfr2 B15-arrays, A3 holding TRUE and A8 80:
+/// `=QUOTIENT(TAKE(OFFSET(A1,SUM(U)-1,0),1),1)` and `=QUOTIENT(DROP(OFFSET(A1,SUM(U)-1,0),0),1)`
+/// are A8's 80.
 fn read_as_reference(target: Target, form: FormulaForm, index: usize, array: &CalcArray) -> Option<(CalcValue, CalcValue)> {
-    if !reads_itself(target, index) || takes_only_a_reference(target, index) {
+    if !reads_itself(target, index) || takes_only_a_reference(target, index) || !array.is_one_value_handed_on() {
         return None;
     }
     let whole = whole_reference(array)?;

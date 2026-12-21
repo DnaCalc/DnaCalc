@@ -882,6 +882,14 @@ mod arrays {
             (format!(r#"=QUOTIENT(INDIRECT("A1:A"&COUNT({u})),1)"#), vec![n(1.0)]),
             (format!(r#"=ROWS(QUOTIENT(INDIRECT("A1:A"&COUNT({u})),1))"#), vec![n(1.0)]),
             (format!(r#"=ABS(INDIRECT("A"&COUNT({u})))"#), vec![n(3.0)]),
+            // Only a reference operand (TRIMRANGE) hands the reference on; TAKE and DROP give a
+            // value holding one, whose whole's cells QUOTIENT shows (Excel 16.0.20625, cfr2
+            // B15-arrays, A3 holding TRUE and A8 80: `=QUOTIENT(TRIMRANGE(OFFSET(A1,SUM(U)-1,0)),1)`
+            // #VALUE!, A3's, while `=QUOTIENT(TAKE(OFFSET(A1,SUM(U)-1,0),1),1)` and
+            // `=QUOTIENT(DROP(OFFSET(A1,SUM(U)-1,0),0),1)` are 80).
+            (format!("=QUOTIENT(TRIMRANGE(OFFSET(A1,COUNT({u})-1,0)),1)"), vec![n(1.0)]),
+            (format!("=QUOTIENT(TAKE(OFFSET(A1,COUNT({u})-1,0),1),1)"), vec![n(3.0)]),
+            (format!("=QUOTIENT(DROP(OFFSET(A1,COUNT({u})-1,0),0),1)"), vec![n(3.0)]),
             (format!(r#"=ROW(INDIRECT("A1:A"&COUNT({u})))"#), vec![n(1.0), n(2.0), n(3.0)]),
             // A place that runs once per reference (SUBTOTAL's, COUNTIF's range) reads the one
             // value's area and the whole's, as SUM reads the one value and the whole's cells, and
