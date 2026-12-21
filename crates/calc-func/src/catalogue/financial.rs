@@ -642,7 +642,12 @@ ported_shared_family! {
         out_flushing_subnormal(s, cash::xirr_kernel(&values, &dates, g))
     }
     21 sln_fn |s, a, sv| {
-        out(s, dep::sln_kernel(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?))
+        // Each argument is read as a value; one past the double range is handed on and the
+        // kernel's finiteness check makes it #NUM!, after every argument is read (Excel 16.0.20625,
+        // cfr2 fx-fn-nu0-6, B3 = ROUND(8E+307*2,-308): =SLN(B3,100,"bad") is #VALUE!).
+        let (cost, salvage, life) =
+            (num_as_stored(s, a, 0)?, num_as_stored(s, a, 1)?, num_as_stored(s, a, 2)?);
+        out(s, dep::sln_kernel(cost, salvage, life))
     }
     22 syd_fn |s, a, sv| {
         // Each argument is read as a value, as DB reads them: one past the double range is handed
@@ -697,5 +702,29 @@ ported_shared_family! {
     29 dollarfr_fn |s, a, sv| {
         // A subnormal result is +0 (na5 sweep1).
         out_flushing_subnormal(s, dollar::dollarfr_kernel(dollar_num(s, a, 0)?, dollar_num(s, a, 1)?))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::value::{ExcelText, NumericMode};
+
+    /// Excel 16.0.20625 (cfr2 fx-fn-nu0-6, B3 = ROUND(8E+307*2,-308)): SLN reads all three
+    /// arguments before rejecting an overflowed number, so `=SLN(B3,100,"bad")` is #VALUE! while
+    /// `=SLN(B3,100,10)` is #NUM!.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn sln_reads_all_arguments_before_rejecting_overflow() {
+        let overflow = || CalcValue::excel_overflow_number(f64::NAN).expect("a NaN");
+        let text = |s: &str| CalcValue::text(ExcelText::from_interop_assignment(s));
+        let call = |args: &[CalcValue]| {
+            let numeric = NumericMode::Fast;
+            let mut services = EvalServices::new(&numeric);
+            sln_fn(args, &mut services)
+        };
+        assert_eq!(call(&[overflow(), CalcValue::number(100.0), text("bad")]).unwrap(), CalcValue::error(W::Value));
+        assert_eq!(call(&[overflow(), CalcValue::number(100.0), CalcValue::number(10.0)]).unwrap(), CalcValue::error(W::Num));
+        assert_eq!(call(&[CalcValue::number(100.0), CalcValue::number(10.0), overflow()]).unwrap(), CalcValue::error(W::Num));
     }
 }
