@@ -97,6 +97,8 @@ WorksheetFunction) that VBA code uses as it would Excel's. Owner, verbatim in su
   where appropriate and compatible; late binding is not a start to improve later, experience says
   that builds the wrong system; if early-bound COM is not fully baked in both interpreter and JIT,
   that is the priority before any late-bound path from DNA Calc;
+  (this was the build order for our own library, not a limit on user code: a person's VBA uses outside COM
+  objects early or late, as in Excel; [OBJECT_MODEL.md](OBJECT_MODEL.md) section 8a, owner 2026-12-21);
 - module procedures are not COM objects, but their exposure should be as close to COM as
   possible; Excel's VBA glue likely has a small non-COM step in registration and COM-like dispatch
   otherwise; understand and mirror it, do not overdo our own;

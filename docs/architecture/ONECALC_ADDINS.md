@@ -40,14 +40,10 @@ the person's rights, as in Excel. What the application does about that is small 
    carries the Mark of the Web (a `Zone.Identifier` stream with ZoneId 3 or 4: it came from the
    internet or another computer) never runs its project, and the bar says why; the desktop
    application reads the stream, a browser cannot and treats the file as unmarked.
-1a. COM is early bound. A VBA project with a reference to a registered type library can use that
-   library's classes with `New` and typed variables; the calls go through the imported type
-   library. Late binding is refused with a typed result that names the rule: `CreateObject` and
-   `GetObject` in the project's source (the runtime sees them as activation by ProgID, as it does
-   `New`, so it refuses the ProgIDs the source passes to those calls, and every ProgID when one
-   call passes something that is not a literal; a class used both ways in one project is refused
-   for both) and calls through `IDispatch` on a COM object. A project with COM references can do
-   what the person can, as in Excel.
+1a. A VBA project uses outside COM objects as in Excel: `New`, `CreateObject`, `GetObject` and calls bound
+   early or late, with an ordinary VBA error when one fails. With macros enabled Unguarded it can do what
+   the person can; Guarded refuses outside objects. The contract, and where the code still falls short of
+   it, is in [OBJECT_MODEL.md](OBJECT_MODEL.md) section 8a.
 1b. DNA Calc does the same for an opened workbook (dc-0f1k.22). Opening never compiles or runs the
    file's project (`apps/dna-calc-worker/src/workbook.rs`, `Macros`): it is held and saved back,
    the page shows a "Macros are disabled" bar above the formula bar, and its Enable macros button

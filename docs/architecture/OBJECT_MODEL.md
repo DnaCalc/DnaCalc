@@ -172,6 +172,56 @@ Rust test driving the real vtables and IDispatch (Windows), plus the page accept
 - **JavaScript**: Office.js-shaped batches over the same `ObjectModel`, once J1-J5 measure Office.js
   (deferred; harvest 14 section 6).
 
+## 8a. Objects outside DNA Calc: the contract with CalcVBA (dc-b07i8)
+
+DNA Calc's own library ("Excel" and "Office" references, `Application` and everything reached from it, the
+UserForm and MSForms objects) is one COM library among the libraries a VBA project can use. DNA Calc answers
+for the objects of its own library and for nothing else. Every other object is an **outside object**, and
+every request about one goes to CalcVBA unchanged, whether the source binds it early or late, whether or not
+the project has a reference to its library, on VM3 and on the JIT. DNA Calc adds no rule of its own in
+between. This holds however our own library reaches CalcVBA: today DNA Calc's host answers the calls
+directly, and a type library with ordinary objects behind it (dc-dls0z compares the two) would not change
+the contract.
+
+| Request | Who answers | What VBA sees when it fails |
+|---|---|---|
+| **Create**: `New`, `As New`, `CreateObject`, a library's application object | CalcVBA: a portable class it offers, otherwise the registered COM class | 429 |
+| **Get**: `GetObject(, class)`, `GetObject(path)` | CalcVBA: the running instance, or the object the path names. `GetObject("", class)` creates | 429 for a class, 432 for a path |
+| **Call**: a method or property, early or late | CalcVBA: the vtable slot, or `IDispatch` when the member has no usable slot | The server's own number, description, source and help; 438 for a member the object does not have, 430 for an interface it does not have |
+| **Enumerate**: `For Each` | CalcVBA, one item at a time | 438 for an object without an enumerator, otherwise the server's error |
+| **Events**: `WithEvents` | CalcVBA, on the VBA thread | 459 |
+| **Release**: `Set x = Nothing`, end of scope, project reset or close | CalcVBA holds the reference and releases it on the VBA thread. DNA Calc keeps none | Nothing |
+
+These are ordinary VBA errors: `On Error` catches them and `Err` holds them. A member of our own library
+that is not built yet is a different thing and keeps its typed refusal (rule 5).
+
+| Platform | Outside objects |
+|---|---|
+| Windows | The registered COM classes and running objects of the machine, as in Excel |
+| Linux, macOS | No system COM. The portable classes CalcVBA offers; any other class is 429, a path 432 |
+| wasm (browser) | As Linux, limited to the portable classes that need no file, process or network access the page lacks |
+
+**Levels.** Unguarded behaves as VBA does with macros enabled. Guarded is the only level that says no, and
+what it says is an ordinary VBA error. Today Guarded (`PolicyMode::Safe`):
+- refuses to create or get an outside object, with 429; `GetObject` with a path also needs `fs.read`;
+- checks every call, enumeration and event subscription on an outside object the code already holds, with
+  the same 429;
+- refuses to compile against a type library other than VBA, Excel, OLE Automation, Office and Scripting
+  Runtime;
+- does not check release, or anything about our own library's objects.
+
+[CODE_EXECUTION_POLICY.md](CODE_EXECUTION_POLICY.md) sections 2 and 3 describe a different Guarded (one
+check, when the object is obtained; a reference is not an activation). That is dc-i1l9w and is not built.
+
+**Where the code still differs.**
+- `SpreadsheetHost` (`crates/calc-vba/src/runtime/spreadsheet.rs`) refuses late calls on outside objects, and
+  sends early calls through CalcVBA's older route, which has no `IDispatch` fallback (dc-jhrky).
+- It refuses the classes the source passes to `CreateObject` and `GetObject`, and switches COM on only for a
+  project with a COM reference (dc-3rj1l).
+- Its refusals end the whole call, past `On Error` (dc-dhaui).
+- Off Windows only `Scripting.Dictionary` and `VBScript.RegExp` of the portable classes are reachable
+  (dc-loed5).
+
 ## 9. Measured Excel behaviour these members follow (dc-1nbp.6, 2026-11-14)
 
 From `crates/calc-xll-reference/traces/2026-11-14-om-probes/` (Excel 16.0.20527.20150, three fresh runs,
