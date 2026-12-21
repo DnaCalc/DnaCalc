@@ -300,7 +300,9 @@ fn index_of_a_column_array_gives_a_one_element_row() {
 /// (sweep280 whole r16 bx1: `=N(INDEX(5,0,0))`, `=ISEVEN(INDEX(4,0,0))` and
 /// `=QUOTIENT(INDEX(7,0,0),2)` #VALUE!; whole-r16-one-cell-box-fresh: `=ISODD(INDEX(3,0,0))`
 /// #VALUE!, while cfr2 fx-fn-pxt-1's `=@ISODD(INDEX(3,0,0))` is TRUE; whole-r16-one-cell-box-fresh
-/// 0026: `=EOMONTH(INDEX(45000,0,0),0)` #VALUE!).
+/// 0026: `=EOMONTH(INDEX(45000,0,0),0)` #VALUE!). The value may be worked out (cfr2 fx-fn-e5f-2:
+/// `=DELTA(INDEX(2,0,0),2)`, `=DELTA(INDEX(1+1,0,0),2)`, `=DELTA(2,INDEX(2,0,0))` and
+/// `=GESTEP(INDEX(2,0,0))` #VALUE!).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn index_of_a_value_with_a_zero_number_is_an_array() {
@@ -316,6 +318,15 @@ fn index_of_a_value_with_a_zero_number_is_an_array() {
         ("N(INDEX(5,0,0))", true),
         ("QUOTIENT(INDEX(7,0,0),2)", true),
         ("INDEX(1,0,0)", true),
+        ("DELTA(INDEX(2,0,0),2)", true),
+        ("DELTA(INDEX(1+1,0,0),2)", true),
+        ("DELTA(INDEX((1+1),0,0),2)", true),
+        ("DELTA(INDEX(-2,0,0),2)", true),
+        ("DELTA(INDEX(ABS(2),0,0),2)", true),
+        ("DELTA(2,INDEX(2,0,0))", true),
+        ("GESTEP(INDEX(2,0,0))", true),
+        ("DELTA(INDEX(A1,0,0),2)", false),
+        ("@DELTA(INDEX(1+1,0,0),2)", false),
     ] {
         assert_eq!(form(entered, &[]).1, dynamic, "{entered}");
     }

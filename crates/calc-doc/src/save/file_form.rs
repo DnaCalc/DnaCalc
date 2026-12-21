@@ -99,6 +99,9 @@ struct Shape {
     /// It is an array of one element: alone at the formula's root it shows its one value, as a
     /// legacy formula does, so it does not make the formula a dynamic array there.
     one_element: bool,
+    /// It is a value, never a reference: a literal, an operator's result (`1+1`, `-A1`, `A1%`),
+    /// or a call of a function that returns no reference.
+    value: bool,
 }
 
 /// A one-cell key array can select either axis in XLOOKUP.
@@ -266,7 +269,8 @@ impl Walk<'_, '_> {
         if sheet.is_none()
             && (text.eq_ignore_ascii_case("TRUE") || text.eq_ignore_ascii_case("FALSE") || is_cell(text))
         {
-            return Shape::default();
+            let value = !is_cell(text);
+            return Shape { value, ..Shape::default() };
         }
         let formula = (self.name_formula)(sheet, text);
         Shape {
@@ -281,12 +285,12 @@ impl Walk<'_, '_> {
             return Err(FileFormError::TooDeep);
         }
         let multi = |multi| Ok(Shape { multi, ..Shape::default() });
+        let value = |multi| Ok(Shape { multi, value: true, ..Shape::default() });
         match node.kind() {
-            SyntaxKind::NumberLiteralExpr
-            | SyntaxKind::StringLiteralExpr
-            | SyntaxKind::ErrorLiteralExpr
-            | SyntaxKind::OmittedArgExpr
-            | SyntaxKind::MissingExpr => multi(false),
+            SyntaxKind::NumberLiteralExpr | SyntaxKind::StringLiteralExpr | SyntaxKind::ErrorLiteralExpr => {
+                value(false)
+            }
+            SyntaxKind::OmittedArgExpr | SyntaxKind::MissingExpr => multi(false),
             SyntaxKind::ArrayLiteralExpr => {
                 for child in node.child_nodes() {
                     self.walk(child, depth + 1)?;
@@ -405,7 +409,7 @@ impl Walk<'_, '_> {
                 if any {
                     self.dynamic = true;
                 }
-                multi(any)
+                value(any)
             }
             SyntaxKind::PrefixExpr => {
                 let operator = first_token(node).map(|token| (token.kind(), token.span()));
@@ -423,13 +427,18 @@ impl Walk<'_, '_> {
                         self.insert(operand.span().end(), ")");
                         multi(false)
                     }
-                    (_, Some(operand)) => {
+                    (operator, Some(operand)) => {
                         let shape = self.walk(operand, depth + 1)?;
                         if shape.multi {
                             self.dynamic = true;
                         }
                         self.intersects |= shape.range;
-                        multi(shape.multi)
+                        // A negation is a number; a unary `+` hands on what it is given.
+                        if operator.is_some_and(|(kind, _)| kind == TokenKind::Minus) {
+                            value(shape.multi)
+                        } else {
+                            Ok(Shape { multi: shape.multi, value: shape.value, ..Shape::default() })
+                        }
                     }
                     (_, None) => multi(false),
                 }
@@ -461,7 +470,7 @@ impl Walk<'_, '_> {
                         if shape.multi {
                             self.dynamic = true;
                         }
-                        multi(shape.multi)
+                        value(shape.multi)
                     }
                 }
             }
@@ -716,6 +725,8 @@ impl Walk<'_, '_> {
         // over as over SEQUENCE's, so the formula is a dynamic array (Excel 16.0.20625, sweep280
         // whole r16 bx1: `=EDATE(INDEX(1,0,0),0)` #VALUE!, the dynamic answer, where cfr2
         // fx-fn-pxt-1's `=@EDATE(INDEX(1,0,0),0)`, stored without its `@` as a legacy formula, is 1).
+        // Any value is so, a worked-out one too (cfr2 fx-fn-e5f-2: `=DELTA(INDEX(1+1,0,0),2)`
+        // #VALUE! as `=DELTA(INDEX(2,0,0),2)` is, while `=DELTA(INDEX(A1,0,0),2)` is 1).
         let mut index_array = false;
         if rule == FileShapeRule::IndexNumbers
             && arguments.iter().skip(1).take(2).any(|argument| {
@@ -723,25 +734,15 @@ impl Walk<'_, '_> {
             })
         {
             multi = true;
-            index_array = arguments.first().zip(shapes.first()).is_some_and(|(argument, shape)| {
-                shape.constant_array
-                    || shape.array_result
-                    || matches!(
-                        argument.kind(),
-                        SyntaxKind::NumberLiteralExpr
-                            | SyntaxKind::StringLiteralExpr
-                            | SyntaxKind::ErrorLiteralExpr
-                    )
-                    || ["TRUE", "FALSE"]
-                        .iter()
-                        .any(|logical| argument.text().trim().eq_ignore_ascii_case(logical))
-            });
+            index_array = shapes
+                .first()
+                .is_some_and(|shape| shape.constant_array || shape.array_result || shape.value);
         }
         let group_cells = matches!(upper.as_str(), "GROUPBY" | "PIVOTBY")
             || (grouped_index && !(literal_index && arguments.len() >= 3));
         let one_element = one_row && !multi;
-        let array_result = index_array
-            || (base && declaration.is_some_and(|d| !d.result().may_be_reference_or_callable()));
+        let gives_value = declaration.is_some_and(|d| !d.result().may_be_reference_or_callable());
+        let array_result = index_array || (base && gives_value);
         let vector = if one_element { VectorShape::Single } else { VectorShape::default() };
         Ok(Shape {
             multi: multi || one_element,
@@ -750,6 +751,7 @@ impl Walk<'_, '_> {
             vector,
             array_result,
             one_element,
+            value: gives_value,
             ..Shape::default()
         })
     }
