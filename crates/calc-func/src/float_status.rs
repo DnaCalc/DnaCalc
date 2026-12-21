@@ -269,10 +269,30 @@ fn read_first(entry: &CatalogueEntry, index: usize) -> bool {
 /// works, so a LAMBDA it calls meets a clear status (sweep280 lookup r10 F1:
 /// `ISERROR(MAP(4,LAMBDA(v,SQRT(v))))` is FALSE while a criterion's is raised; r11 T6:
 /// `=IF($Z$1,1,2)*0+SUM(MAP({1},LAMBDA(v,IFERROR(ROUND(5,0)*0,1))))` is 0).
+///
+/// GROUPBY and PIVOTBY clear it before each LAMBDA they call instead ([`calling_lambda`]).
 pub(crate) fn starting(spelling: &str, services: &EvalServices<'_>) {
     if let Some(status) = services.float_status().filter(|status| status.is_raised())
         && status.table()[1].binary_search(&spelling).is_ok()
+        && CLEARED_PER_LAMBDA.binary_search(&spelling).is_err()
     {
+        status.take();
+    }
+}
+
+/// The operations that clear the status before each LAMBDA they call, not as they start, and
+/// again as they end: a function they are given by its name meets the status as its own call does
+/// (Excel 16.0.20625, cfr2 fx-fn-d2z-8, while a formula's status is raised:
+/// `GROUPBY(E2:E7,I2:I7,SUM,0,0)` over East 10, 20, 30 and West 40, 50, 60 is #NUM!;150, the first
+/// SUM checked, where with `LAMBDA(x,SUM(x))` or `LAMBDA(x,ROUND(SUM(x),0))` it is 60;150 and
+/// PIVOTBY's every cell is its sum; with `LAMBDA(x,5)`, which calls no function, and with a GROUPBY
+/// or PIVOTBY that is #VALUE! before it calls one, the status is clear after it).
+const CLEARED_PER_LAMBDA: &[&str] = &["GROUPBY", "PIVOTBY"];
+
+/// A LAMBDA called by GROUPBY or PIVOTBY ([`CLEARED_PER_LAMBDA`]): the status is lowered before it
+/// runs, in either place.
+pub(crate) fn calling_lambda(services: &EvalServices<'_>) {
+    if let Some(status) = services.float_status() {
         status.take();
     }
 }
@@ -329,7 +349,8 @@ pub(crate) fn met(
 // `@PIVOTBY({"a";"b"},{"p";"q"},{1;2},LAMBDA(x,5),0,0,,0)` DSUM gives 0, and with f
 // `@GROUPBY({"a";"b"},{1;2},LAMBDA(x,5),0,0,,{1;2;3})`, #VALUE!, record 2's alone, where ISERROR's
 // f gives 4, LEN's 0 and SQRT's 2 (cfr2 fx-fn-d2z-7). LAMBDA(x,5) calls no function, so the answer
-// is GROUPBY's own; in a formula they are not measured yet.
+// is GROUPBY's own, the LAMBDA's call lowering it before it runs ([`CLEARED_PER_LAMBDA`]), and the
+// #VALUE! GROUPBY gives before it calls one shows it clears it as it ends.
 const CRITERION_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "CELL", "CHOOSE", "ERROR.TYPE",
     "HYPERLINK", "IF", "IFERROR", "IFNA", "IFS", "INDIRECT", "INFO", "ISBLANK", "ISERR", "ISERROR",
@@ -452,6 +473,10 @@ const CRITERION_CHECKS: &[&str] = &[
 // DB is not checked: `=IF($Z$1,1,2)*0+DB(1000,100,5,1,12)` is 369 (cfr2 flag-101); that answer
 // cannot tell passing over from clearing, and DB stands with DDB, SLN and SYD, the depreciation
 // functions measured here, which pass it over.
+// GROUPBY and PIVOTBY clear it as they end: with f `INDEX(GROUPBY(E2:E7,I2:I7,LAMBDA(x,5),0,0),1,2)`,
+// with a total row, or the PIVOTBY alike, the formula is 0, and with a GROUPBY or PIVOTBY whose
+// values are a row short, #VALUE!, 10 (cfr2 fx-fn-d2z-8 P1-P6); they clear it before each LAMBDA
+// they call, not as they start ([`CLEARED_PER_LAMBDA`]).
 const FORMULA_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "ADDRESS", "ASC", "AVEDEV", "BESSELI",
     "BESSELJ", "BESSELK", "BESSELY", "BETA.DIST", "BETADIST", "BINOM.DIST.RANGE", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "CELL",
@@ -487,11 +512,11 @@ const FORMULA_CLEARS: &[&str] = &[
     "DATEVALUE", "DROP", "DSUM", "EXACT", "EXPAND", "FALSE", "FORECAST", "FORECAST.ETS",
     "FORECAST.ETS.CONFINT",
     "FORECAST.ETS.SEASONALITY", "FORECAST.ETS.STAT", "FORECAST.LINEAR", "FVSCHEDULE", "GCD",
-    "IMABS", "IMAGINARY", "IMCONJUGATE", "IMEXP", "IMREAL", "IMSUB", "INTERCEPT", "ISBLANK",
+    "GROUPBY", "IMABS", "IMAGINARY", "IMCONJUGATE", "IMEXP", "IMREAL", "IMSUB", "INTERCEPT", "ISBLANK",
     "ISERR", "ISERROR", "ISLOGICAL", "ISNA", "ISNONTEXT", "ISNUMBER", "ISOMITTED", "ISREF",
     "ISTEXT", "LARGE", "LCM", "LEFT", "LEFTB", "LEN", "MAP", "MAX", "MAXA", "MAXIFS", "MEDIAN",
     "MID", "MIN", "MINA", "MINIFS", "MODE", "MODE.MULT", "MODE.SNGL", "MUNIT", "NOT", "OR", "PEARSON",
-    "PERCENTILE", "PERCENTILE.EXC", "PERCENTILE.INC", "PI", "PROB", "PRODUCT", "QUARTILE",
+    "PERCENTILE", "PERCENTILE.EXC", "PERCENTILE.INC", "PI", "PIVOTBY", "PROB", "PRODUCT", "QUARTILE",
     "QUARTILE.EXC", "QUARTILE.INC", "RAND", "REDUCE", "REPT", "RIGHT", "RIGHTB", "ROMAN", "ROW",
     "ROWS", "RSQ", "SCAN", "SEC", "SECH", "SHEET", "SHEETS", "SLOPE", "SMALL", "STDEV", "STDEV.P",
     "STDEV.S", "STDEVA", "STDEVP", "STDEVPA", "STEYX", "SUBTOTAL", "SUMIF", "SUMIFS", "SUMX2MY2",
@@ -618,16 +643,20 @@ mod tests {
     /// Excel (cfr2 fx-fn-d2z-7): inside a D-function criterion GROUPBY and PIVOTBY clear a raised
     /// status: `@GROUPBY({"a";"b"},{1;2},LAMBDA(x,5),0,0)` and `@PIVOTBY({"a";"b"},{"p";"q"},{1;2},
     /// LAMBDA(x,5),0,0,,0)` give DSUM 0, a GROUPBY whose filter is too long (#VALUE!) 2. In a
-    /// formula they are not measured, and are refused while the status is raised there.
+    /// formula (cfr2 fx-fn-d2z-8 P1-P6) they clear it alike: the probe is 0, and 10 for #VALUE!.
+    /// They clear it before each LAMBDA they call, not as they start.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn groupby_and_pivotby_clear_a_criterion_status() {
-        let [passes, clears, checks] = FloatStatus::criterion().table();
-        for name in ["GROUPBY", "PIVOTBY"] {
-            assert!(clears.binary_search(&name).is_ok(), "{name}");
-            assert!(passes.binary_search(&name).is_err(), "{name}");
-            assert!(checks.binary_search(&name).is_err(), "{name}");
+    fn groupby_and_pivotby_clear_a_status_in_both_places() {
+        for status in [FloatStatus::criterion(), FloatStatus::formula()] {
+            let [passes, clears, checks] = status.table();
+            for name in ["GROUPBY", "PIVOTBY"] {
+                assert!(clears.binary_search(&name).is_ok(), "{name}");
+                assert!(passes.binary_search(&name).is_err(), "{name}");
+                assert!(checks.binary_search(&name).is_err(), "{name}");
+            }
         }
+        assert!(CLEARED_PER_LAMBDA.windows(2).all(|pair| pair[0] < pair[1]));
     }
 
     /// Excel (cfr2 B09-bonds 0066, 0068): `=IF(K1,1,2)*0+IFERROR((AMORLINC(1000,40000,40180,100,0,

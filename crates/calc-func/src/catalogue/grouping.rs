@@ -459,13 +459,18 @@ fn call(
     f: &CalcValue,
     args: &[CalcValue],
 ) -> Step<CalcValue> {
-    let Some(invoker) = sv.callables() else {
-        return Err(site.not_modelled(None));
-    };
     if let Some(value) = calls.done.get(calls.next) {
         calls.next += 1;
         return Ok(value.clone());
     }
+    // A LAMBDA runs in a clear floating-point status; a function given by its name meets the
+    // status as its own call does ([`crate::float_status::calling_lambda`]).
+    if is_lambda(f) {
+        crate::float_status::calling_lambda(sv);
+    }
+    let Some(invoker) = sv.callables() else {
+        return Err(site.not_modelled(None));
+    };
     // A reference the function gives stays one: the group's cell holds it
     // ([`CalcValue::group_cell_reference`]).
     match invoker.call_slice_keeping_reference(f, args) {
@@ -836,6 +841,17 @@ fn groupby(
     let rows: Vec<usize> = (start..values.height())
         .filter(|r| keep[r - start])
         .collect();
+    // The grand total is worked first, then the groups, then the subtotals: under a raised
+    // floating-point status the first call of a checked function is the one that is #NUM! (Excel
+    // 16.0.20625, cfr2 fx-fn-d2z-8: `=IF(J1,1,2)*0+CHOOSECOLS(GROUPBY(E2:E7,I2:I7,SUM),2)` over
+    // East 10, 20, 30 and West 40, 50, 60 is 60;150;#NUM!, the total on top at depth -1, with two
+    // fields at depth 2 or -2 the grand total alone, and with no total #NUM!;150).
+    let mut grand = Vec::new();
+    if depth != 0 && k > 0 {
+        for &(v, f) in &pairs {
+            grand.push(aggregate(site, sv, calls, &functions.list[f], &values, v, &rows, &rows)?);
+        }
+    }
     let mut groups = Vec::new();
     let keys = canonical(site, &fields.rows, &rows)?;
     for (key, members) in group(site, &keys, &rows)? {
@@ -903,6 +919,7 @@ fn groupby(
         let mut row = line.labels;
         match line.group {
             Some(g) => row.extend(groups[g].2.iter().cloned()),
+            None if line.grand => row.extend(grand.iter().cloned()),
             None => {
                 for &(v, f) in &pairs {
                     row.push(aggregate(site, sv, calls, &functions.list[f], &values, v, &line.members, &rows)?);
@@ -980,6 +997,17 @@ fn lines(
         _ => {}
     }
     Ok(out)
+}
+
+/// The order the lines of an axis are worked in: the grand total first, then the others as they are
+/// shown. Under a raised floating-point status the first call of a checked function is the one
+/// that is #NUM! (Excel 16.0.20625, cfr2 fx-fn-d2z-8, East and West by A and B:
+/// `=IF(J1,1,2)*0+DROP(PIVOTBY(E2:E7,G2:G7,I2:I7,SUM),1,1)` is #NUM! in the grand total alone; with
+/// only the total row (`..,SUM,0,1,,0)`) in its A cell, with only the total column (`..,0,0,,1)`) in
+/// East's total, with no totals in East's A cell).
+fn worked_order(lines: &[Line]) -> impl Iterator<Item = usize> + '_ {
+    let grand = lines.iter().position(|line| line.grand);
+    grand.into_iter().chain((0..lines.len()).filter(move |&at| Some(at) != grand))
 }
 
 /// The rows of the parent of a line naming the first `named` of `labels`: the groups sharing all
@@ -1279,6 +1307,8 @@ fn pivotby(
         }
     }
     let headers = out.len();
+    // The cells are worked row by row, the grand total row first, and in each row the grand total
+    // column first ([`worked_order`]).
     let body = |site: &Site<'_>,
                 sv: &mut EvalServices<'_>,
                 calls: &mut Calls,
@@ -1286,21 +1316,23 @@ fn pivotby(
                 row_members: &[usize],
                 row_parent: &[usize]|
      -> Step<Vec<CalcValue>> {
-        let mut row = label;
-        for (column, col_parent) in columns.iter().zip(&column_parents) {
+        let mut cells = vec![Vec::new(); columns.len()];
+        for at in worked_order(&columns) {
+            let (column, col_parent) = (&columns[at], &column_parents[at]);
+            let cell = &mut cells[at];
             let col_members = &column.members;
             let members = intersect(row_members, col_members);
             for &(v, f) in &pairs {
                 if (column.grand || column.subtotal) && blank_totals {
-                    row.push(text(""));
+                    cell.push(text(""));
                     continue;
                 }
                 if members.is_empty() {
-                    row.push(text(""));
+                    cell.push(text(""));
                     continue;
                 }
                 let rel = relative((row_members, row_parent), (col_members, col_parent));
-                row.push(aggregate(
+                cell.push(aggregate(
                     site,
                     sv,
                     calls,
@@ -1312,13 +1344,19 @@ fn pivotby(
                 )?);
             }
         }
+        let mut row = label;
+        row.extend(cells.into_iter().flatten());
         Ok(row)
     };
-    for line in lines(site, &row_groups, kr, row_depth, &rows)? {
+    let row_lines = lines(site, &row_groups, kr, row_depth, &rows)?;
+    let mut body_rows = vec![Vec::new(); row_lines.len()];
+    for at in worked_order(&row_lines) {
+        let line = &row_lines[at];
         let row_parent =
             if parents { parent(site, &row_groups, &line.labels, line.named, &rows)? } else { Vec::new() };
-        out.push(body(site, sv, calls, line.labels, &line.members, &row_parent)?);
+        body_rows[at] = body(site, sv, calls, line.labels.clone(), &line.members, &row_parent)?;
     }
+    out.extend(body_rows);
     if down {
         let columns: Vec<CalcValue> = pairs.iter().map(|&(v, _)| value_name(v)).collect();
         out = laid_down(out, headers, kr, np, &pair_names, (show && named_down).then_some(columns.as_slice()));
