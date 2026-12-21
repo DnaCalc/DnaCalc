@@ -837,6 +837,17 @@ mod arrays {
             (format!("=XLOOKUP(COUNT({u}),IF(TRUE,A1:A3),B1:B3)"), vec![n(30.0)]),
             (format!("=XLOOKUP(COUNT({u}),LET(r,A1:A3,r),B1:B3)"), vec![n(30.0)]),
             (format!("=XLOOKUP(COUNT({u}),A1:A3,CHOOSE(1,B1:B3))"), vec![n(30.0)]),
+            // The range operator over a reference carrying the whole's is worked out over both: it
+            // shows the area from the whole's cell, and a function reading it sees the one value's
+            // (Excel 16.0.20625, cfr2 fx-fn-178-1, fx-fn-ff0-1, fx-fn-b9u-2, A1:A6 holding 10..60
+            // and B1:B6 1..6: `=INDIRECT("A"&COUNT(U)):A5` spills 30;40;50, `=SUM(..)` of it is 150
+            // and `=ROWS(..)` 5; `=XLOOKUP(COUNT(U),B1:B6,A1:A6):A6` spills 40;50;60 for U
+            // standing for 4;2;5;1).
+            (format!(r#"=INDIRECT("A"&COUNT({u})):A5"#), vec![n(3.0), n(4.0), n(5.0)]),
+            (format!(r#"=SUM(INDIRECT("A"&COUNT({u})):A5)"#), vec![n(15.0)]),
+            (format!(r#"=ROWS(INDIRECT("A"&COUNT({u})):A5)"#), vec![n(5.0)]),
+            (format!("=XLOOKUP(COUNT({u}),A1:A3,A1:A3):A5"), vec![n(3.0), n(4.0), n(5.0)]),
+            (format!("=SUM(XLOOKUP(COUNT({u}),A1:A3,A1:A3):A5)"), vec![n(15.0)]),
         ] {
             assert_eq!(shown(book.dynamic(&formula)), expected, "{formula}");
         }

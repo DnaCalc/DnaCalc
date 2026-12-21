@@ -1497,20 +1497,26 @@ impl Run<'_, '_> {
                     }
                     Instruction::NearZeroCheck => self.near_zero_check(),
                     Instruction::Range => {
-                        let right = self.stack.pop().expect("an operand");
-                        let left = self.stack.pop().expect("an operand");
-                        self.stack.push(refops::range(&left, &right));
+                        let start = self.stack.len() - 2;
+                        let value = self.reference_operator(&self.stack[start..], |operands| {
+                            refops::range(&operands[0], &operands[1])
+                        })?;
+                        self.stack.truncate(start);
+                        self.stack.push(value);
                         Ok(())
                     }
                     Instruction::Intersect => {
-                        let right = self.stack.pop().expect("an operand");
-                        let left = self.stack.pop().expect("an operand");
-                        self.stack.push(refops::intersect(&left, &right));
+                        let start = self.stack.len() - 2;
+                        let value = self.reference_operator(&self.stack[start..], |operands| {
+                            refops::intersect(&operands[0], &operands[1])
+                        })?;
+                        self.stack.truncate(start);
+                        self.stack.push(value);
                         Ok(())
                     }
                     Instruction::Union(count) => {
                         let start = self.stack.len() - count;
-                        let value = refops::union(&self.stack[start..]);
+                        let value = self.reference_operator(&self.stack[start..], refops::union)?;
                         self.stack.truncate(start);
                         self.stack.push(value);
                         Ok(())
@@ -2440,6 +2446,12 @@ impl Run<'_, '_> {
             whole[index] = value;
         }
         let whole = if lifts { self.lifted(target, &whole, synthetic)? } else { self.eager(target, &whole, synthetic)? };
+        self.both_faces(seen, whole)
+    }
+
+    /// `seen`, what a call or a reference operator worked out over the one values, and `whole`,
+    /// what it worked out over the whole arrays, as it gives them on ([`Run::over_both_faces`]).
+    fn both_faces(&self, seen: CalcValue, whole: CalcValue) -> Result<CalcValue, EvalFault> {
         // A reference held as an area that the call gives over the whole shows its cells, as a
         // function that returns an array shows its answer over the whole, and a function reading
         // the call sees the one value's reference (both faces' one reference is that reference);
@@ -2454,7 +2466,8 @@ impl Run<'_, '_> {
         // the area of more than one cell (spilling as any array answer over the whole does,
         // [`with_whole_face`]) and the area of one cell written as an area. The one value carries
         // the whole's reference ([`CalcValue::with_whole`]), which a place that takes one reference
-        // reads ([`whole_read_where`]).
+        // reads ([`whole_read_where`]). The range operator gives such an area over a whole's cell
+        // ([`Run::reference_operator`]).
         let area = whole
             .as_reference()
             .filter(|reference| !reference.is_cell() && whole.callable_value().is_none())
@@ -2470,6 +2483,38 @@ impl Run<'_, '_> {
             return Ok(CalcValue::array(shown));
         }
         Ok(with_whole_face(seen, whole, self.one_values))
+    }
+
+    /// A reference operator, `operate`, over `operands`. One that carries the whole's reference,
+    /// what a call worked out over one value standing for a whole array gave over the whole
+    /// ([`reference_faces`]), makes the operator work out over both, as a call given it is
+    /// ([`Run::both_faces`]): it shows what it gives over the whole's references, and a function
+    /// reading it sees what it gives over the one values'. Excel 16.0.20625, U standing for 3;1;4
+    /// or 4;2;5;1, A1:A6 holding 10..60 and B1:B6 1..6: cfr2 fx-fn-178-1, fx-fn-ff0-1:
+    /// `=INDIRECT("A"&COUNT(U)):A5` spills 30;40;50 and `=CELL("address",..)` of it is $A$3,
+    /// while `=SUM(..)` of it is 150 and `=ROWS(..)` 5; fx-fn-b9u-2:
+    /// `=XLOOKUP(COUNT(U),B1:B6,A1:A6):A6` spills 40;50;60, while the XLOOKUP alone shows A1's 10.
+    fn reference_operator(
+        &self,
+        operands: &[CalcValue],
+        operate: impl Fn(&[CalcValue]) -> CalcValue,
+    ) -> Result<CalcValue, EvalFault> {
+        let faces: Vec<_> = operands.iter().map(reference_faces).collect();
+        if faces.iter().all(Option::is_none) {
+            return Ok(operate(operands));
+        }
+        let face = |whole: bool| -> Vec<CalcValue> {
+            operands
+                .iter()
+                .zip(&faces)
+                .map(|(operand, faces)| match faces {
+                    Some((_, face)) if whole => face.clone(),
+                    Some((seen, _)) => seen.clone(),
+                    None => operand.clone(),
+                })
+                .collect()
+        };
+        self.both_faces(operate(&face(false)), operate(&face(true)))
     }
 
     /// IFERROR or IFNA (`target`) over `first`, an array given on as one value, with `fallback`
@@ -4963,6 +5008,25 @@ fn one_value_admitted(
             }
         }
         _ => (value, None),
+    }
+}
+
+/// The faces of `operand` of a reference operator ([`Run::reference_operator`]): the one value's
+/// reference and the whole's, where the operand carries the whole's reference
+/// ([`CalcValue::with_whole`]) or is an array given on as one value seen as such a reference (the
+/// cells of an area, [`Run::both_faces`]).
+fn reference_faces(operand: &CalcValue) -> Option<(CalcValue, CalcValue)> {
+    let carried = |value: &CalcValue| {
+        let whole = value.whole_face().filter(|whole| whole.as_reference().is_some())?.clone();
+        value.as_reference().is_some().then(|| (value.clone().without_whole(), whole))
+    };
+    if operand.callable_value().is_some() {
+        return None;
+    }
+    match operand.as_array() {
+        Some(array) if array.is_one_value() => array.seen_as_one_value().and_then(carried),
+        Some(_) => None,
+        None => carried(operand),
     }
 }
 
