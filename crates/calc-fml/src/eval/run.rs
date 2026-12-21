@@ -1827,19 +1827,20 @@ impl Run<'_, '_> {
         {
             return Ok(one_value(array));
         }
-        // A reference carrying the whole's reference ([`CalcValue::with_whole`]) is read as
-        // both: its cells carrying the whole's cells, as any value worked out over one value
-        // standing for a whole array carries its whole, so that a function that returns an
-        // array shows what the call worked out over the whole's (Excel 16.0.20625, cfr2
-        // fx-fn-82e-3, U standing for 3;1;4, F1:F5 holding 10..50:
-        // `=VSTACK(N(OFFSET(F1,COUNT(U),0)),0)` and `=VSTACK(OFFSET(F1,COUNT(U),0)+0,0)` spill
-        // 40;0, as `=VSTACK(OFFSET(F1,COUNT(U),0),0)` does, while `=SUM(VSTACK(..))` is 20).
-        if value.as_reference().is_some()
-            && let Some(whole) = value.whole_face().filter(|whole| whole.as_reference().is_some())
-        {
+        // A value carrying its whole ([`CalcValue::with_whole`]) is admitted face by face, each
+        // as any value is, whichever of them is a reference: a reference is read as its cells, the
+        // one value's answer carrying the whole's, so that a function that returns an array shows
+        // what the call worked out over the whole's (Excel 16.0.20625, cfr2 fx-fn-82e-3, U standing
+        // for 3;1;4, F1:F5 holding 10..50: `=VSTACK(N(OFFSET(F1,COUNT(U),0)),0)` and
+        // `=VSTACK(OFFSET(F1,COUNT(U),0)+0,0)` spill 40;0, as `=VSTACK(OFFSET(F1,COUNT(U),0),0)`
+        // does, while `=SUM(VSTACK(..))` is 20), and a value place given an error carrying a cell
+        // reads the error and the cell's value (cfr2 B15-arrays, F1:F5 holding 5..9, Z1:Z5 blank:
+        // `=ISBLANK(OFFSET(Z1,COUNT(U)-2,0))`, #REF! over the one value, and
+        // `=ISBLANK(XLOOKUP(SUM(U),F1:F5,Z1:Z5))`, #N/A over it, are FALSE).
+        if let Some(whole) = value.whole_face() {
             let whole = self.admit_value(whole.clone(), admission)?;
             let seen = self.admit_value(value.without_whole(), admission)?;
-            return Ok(seen.with_whole(whole));
+            return Ok(with_whole_face(seen, whole, self.one_values));
         }
         match value.core_ref() {
             CoreRef::Reference(reference) => {
@@ -1990,6 +1991,15 @@ impl Run<'_, '_> {
             let admitted = value_box_admitted(target, form, index, admitted);
             let admitted = given_back_admitted(target, index, admitted);
             let (admitted, whole) = one_value_admitted(target, form, index, admitted);
+            // A value place reads the one value's reference as it reads any reference given it.
+            let admitted = if whole.is_some()
+                && admitted.as_reference().is_some()
+                && target.0.parameter_class(index) == Some(ParameterClass::Value)
+            {
+                self.admit_value(admitted, admission)?
+            } else {
+                admitted
+            };
             // A one value that is itself an array lifts only the run over the one values
             // ([`Run::over_whole_and_one_value`]); it is no array beside the others.
             let own_face = whole.is_some();
