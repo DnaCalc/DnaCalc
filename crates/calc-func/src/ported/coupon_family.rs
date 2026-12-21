@@ -161,8 +161,10 @@ fn accrued_or_remaining_days(
     }
 }
 
+/// A COUP function's basis: 0 to 4 after truncation; a negative basis is #NUM! even where it
+/// would truncate to 0 (Excel 20430: `=COUPNUM(40000,41000,2,-0.5)` is #NUM!).
 fn parse_basis(value: f64) -> Result<CouponBasis, WorksheetErrorCode> {
-    if !value.is_finite() {
+    if !value.is_finite() || value < 0.0 {
         return Err(WorksheetErrorCode::Num);
     }
     match value.trunc() as i64 {
@@ -188,12 +190,16 @@ fn parse_frequency(value: f64) -> Result<i64, WorksheetErrorCode> {
 /// The check of a COUP function's dates on their own: each a date, and settlement before
 /// maturity; #NUM! otherwise.
 pub(crate) fn check_coupon_dates(settlement: f64, maturity: f64) -> Result<(), WorksheetErrorCode> {
+    parse_coupon_dates(settlement, maturity).map(|_| ())
+}
+
+fn parse_coupon_dates(settlement: f64, maturity: f64) -> Result<(i64, i64), WorksheetErrorCode> {
     let settlement = parse_coupon_date(settlement)?;
     let maturity = parse_coupon_date(maturity)?;
     if settlement >= maturity {
         return Err(WorksheetErrorCode::Num);
     }
-    Ok(())
+    Ok((settlement, maturity))
 }
 
 /// A COUP function's frequency: 1, 2 or 4 after truncation, #NUM! otherwise.
@@ -201,12 +207,8 @@ pub(crate) fn check_coupon_frequency(value: f64) -> Result<(), WorksheetErrorCod
     parse_frequency(value).map(|_| ())
 }
 
-/// A COUP function's basis: 0 to 4 after truncation; a negative basis is #NUM! even where it
-/// would truncate to 0 (Excel 20430: `=COUPNUM(40000,41000,2,-0.5)` is #NUM!).
+/// A COUP function's basis, as `parse_basis` reads it.
 pub(crate) fn check_coupon_basis(value: f64) -> Result<(), WorksheetErrorCode> {
-    if value < 0.0 {
-        return Err(WorksheetErrorCode::Num);
-    }
     parse_basis(value).map(|_| ())
 }
 
@@ -224,19 +226,18 @@ fn parse_coupon_date(value: f64) -> Result<i64, WorksheetErrorCode> {
     Ok(serial)
 }
 
+/// A COUP function's arguments, read in the order Excel checks them (the order the catalogue's
+/// `coupon_args` applies with the `check_coupon_*` steps above): the dates, then the frequency,
+/// then the basis.
 fn parse_coupon_context(
     settlement: f64,
     maturity: f64,
     frequency: f64,
     basis: Option<f64>,
 ) -> Result<CouponContext, WorksheetErrorCode> {
-    let settlement = parse_coupon_date(settlement)?;
-    let maturity = parse_coupon_date(maturity)?;
+    let (settlement, maturity) = parse_coupon_dates(settlement, maturity)?;
     let frequency = parse_frequency(frequency)?;
     let basis = parse_basis(basis.unwrap_or(0.0))?;
-    if settlement >= maturity {
-        return Err(WorksheetErrorCode::Num);
-    }
     Ok(CouponContext {
         settlement,
         maturity,
@@ -705,6 +706,11 @@ mod tests {
         );
         assert_eq!(
             coupnum_kernel(maturity, settlement, 2.0, Some(1.0)),
+            Err(WorksheetErrorCode::Num)
+        );
+        // Excel 20430: `=COUPNUM(40000,41000,2,-0.5)` is #NUM!, the kernel as the catalogue.
+        assert_eq!(
+            coupnum_kernel(40000.0, 41000.0, 2.0, Some(-0.5)),
             Err(WorksheetErrorCode::Num)
         );
     }
