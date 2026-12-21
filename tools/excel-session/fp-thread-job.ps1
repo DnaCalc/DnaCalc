@@ -51,7 +51,8 @@ try {
                         elseif ($null -ne $c.b) { $r.Value2 = [bool]$c.b }
                         else { $r.Value2 = [double]$c.n }
                     }
-                    $sheet.Range('AC1').Formula2 = [string]$spec.formulas[$i]
+                    try { $sheet.Range('AC1').Formula2 = [string]$spec.formulas[$i] }
+                    catch { $sheet.Range('AC1').Value2 = 'refused: ' + $_.Exception.Message }
                 }
                 for ($k = 0; $k -lt [int]$spec.repeats; $k++) {
                     $x.CalculateFull()
