@@ -1811,15 +1811,17 @@ fn filterxml_value(site: &Site<'_>, text: &str) -> Step<CalcValue> {
     if text.encode_utf16().count() > EXCEL_TEXT_MAX_UTF16_CODE_UNITS {
         return fail(WorksheetErrorCode::Value);
     }
+    let shown = crate::catalogue::kit::text_value(text);
+    // A node's text longer than a cell entry's 255 units stays text, counted as the node gives it,
+    // before the reader drops its spaces (Excel 16.0.20625, sweep280 lookup r13 J-fx: 254 zeros and
+    // 5 are 5, 255 zeros and 5 text; 253 zeros and .5 are 0.5; cfr2 B16: 255 preserved spaces and
+    // 5 are text, while S28's 256 spaces and 5 not preserved are 5, the node's text being `5`).
+    if text.encode_utf16().count() > 255 {
+        return Ok(shown);
+    }
     let trimmed = text.trim_matches(' ');
     if trimmed.eq_ignore_ascii_case("TRUE") || trimmed.eq_ignore_ascii_case("FALSE") {
         return Ok(CalcValue::logical(trimmed.eq_ignore_ascii_case("TRUE")));
-    }
-    let shown = crate::catalogue::kit::text_value(text);
-    // A value longer than a cell entry's 255 units stays text (Excel 16.0.20625, sweep280 lookup
-    // r13 J-fx: 254 zeros and 5 are 5, 255 zeros and 5 text; 253 zeros and .5 are 0.5).
-    if trimmed.encode_utf16().count() > 255 {
-        return Ok(shown);
     }
     let plain = crate::catalogue::kit::text_value(trimmed);
     if let Ok(Numeric::Decimal(decimal)) = site.plain_number(&plain) {
@@ -1970,5 +1972,20 @@ mod tests {
             run_filterxml("<x><v>12345678901234567%</v></x>", "//v", Some(&en_us)),
             CalcValue::number(1.23456789012345e14)
         );
+    }
+
+    /// The 255-unit cap counts the node's text as given (Excel 16.0.20625, cfr2 B16 and S28).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn filterxml_counts_a_node_text_before_its_spaces_are_dropped() {
+        let preserved = format!("<r><a xml:space='preserve'>{}5</a></r>", " ".repeat(255));
+        assert_eq!(
+            run_filterxml(&preserved, "//a", None),
+            crate::catalogue::kit::text_value(&format!("{}5", " ".repeat(255)))
+        );
+        let ordinary = format!("<r><a>{}5</a></r>", " ".repeat(256));
+        assert_eq!(run_filterxml(&ordinary, "//a", None), CalcValue::number(5.0));
+        let short = format!("<r><a xml:space='preserve'>{}5</a></r>", " ".repeat(254));
+        assert_eq!(run_filterxml(&short, "//a", None), CalcValue::number(5.0));
     }
 }
