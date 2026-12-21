@@ -824,6 +824,11 @@ mod arrays {
             (format!(r#"=SUBTOTAL(9,INDIRECT("A1:A"&COUNT({u})))"#), vec![n(1.0)]),
             (format!(r#"=COUNTIF(INDIRECT("A1:A"&COUNT({u})),">0")"#), vec![n(1.0)]),
             (format!(r#"=SUM(INDIRECT("A1:A"&COUNT({u})))"#), vec![n(1.0)]),
+            // AREAS's reference is such a place too: it counts the one value's areas, also where
+            // CHOOSE gives a union over the whole (Excel 16.0.20625, cfr2 fx-fn-178-1, fx-fn-ff0-2:
+            // `=AREAS(INDIRECT("A"&COUNT(U)))` 1, `=AREAS(CHOOSE(COUNT(U),A1,A2,(A1,A2,A3)))` 1).
+            (format!(r#"=AREAS(INDIRECT("A"&COUNT({u})))"#), vec![n(1.0)]),
+            (format!("=AREAS(CHOOSE(COUNT({u}),A1,A2,(A1,A2,A3)))"), vec![n(1.0)]),
             (format!("=ROW(XLOOKUP(COUNT({u}),A1:A3,B1:B3))"), vec![n(1.0)]),
             // A value parameter (ISNUMBER's, ISBLANK's) reads the cells INDIRECT and INDEX show,
             // the whole's, while OFFSET from a cell shows the one value's cell (Excel 16.0.20625,
