@@ -20,10 +20,12 @@
 //!   hierarchy each row field keeps its place and takes its direction from the entries (`{2,-1}`
 //!   gives the first field descending, the second ascending); an entry past the row fields sorts
 //!   the groups by that aggregate. 0, or a column past the result, is #VALUE!.
-//! - `filter_array`: a column of the rows' flags; none true is #VALUE!. A number is a flag as IF
-//!   reads its condition (`coerce::number_is_true`): a positive subnormal below 2^-1026 is FALSE
-//!   (Excel 16.0.20625, sweep280 B12: `=GROUPBY({"a";"b"},{1;2},SUM,0,0,,VSTACK(1,C3))` with C3
-//!   2^-1027 keeps only `a`).
+//! - `filter_array`: a column of the rows' flags; none true is #VALUE!. Each flag is read as IF
+//!   reads its condition (`coerce::logical`): a positive subnormal below 2^-1026 is FALSE, the
+//!   text TRUE or FALSE in any case is that logical, other text (`"1"` too) is #VALUE!, and an
+//!   error is itself (Excel 16.0.20625, sweep280 B12: `=GROUPBY({"a";"b"},{1;2},SUM,0,0,,
+//!   VSTACK(1,C3))` with C3 2^-1027 keeps only `a`; fx-fn-d2z-4: `{1;"TRUE";0}` keeps `a` and
+//!   `b`, `{1;"false";1}` `a` and `c`, a cell holding the text `1` is #VALUE!).
 //! - Each aggregate is the function called with the group's values as a column; a function that
 //!   takes two arguments (PERCENTOF) also receives every filtered row's values (PIVOTBY: those its
 //!   `relative_to` names). A result that is an array stays in its cell as an array (dc-h9u, Excel
@@ -296,19 +298,12 @@ fn filter(
     };
     let mut keep = Vec::with_capacity(count);
     for cell in &cells[skip..] {
-        keep.push(match cell.core_ref() {
-            CoreRef::Logical(b) => b,
-            CoreRef::Number(_) if cell.is_excel_overflow() => false,
-            CoreRef::Number(n) => {
-                if !n.is_finite() {
-                    return Err(site.not_modelled(Some(index)));
-                }
-                coerce::number_is_true(n)
-            }
-            CoreRef::Empty | CoreRef::Missing => false,
-            CoreRef::Error(code) => return fail(code),
-            _ => return fail(W::Value),
-        });
+        // Each flag is read as IF reads its condition (`coerce::logical`); an array or a
+        // reference held in a cell is no flag.
+        if matches!(cell.core_ref(), CoreRef::Array(_) | CoreRef::Reference(_)) {
+            return fail(W::Value);
+        }
+        keep.push(site.argument(index, coerce::logical(cell))?);
     }
     if !keep.iter().any(|k| *k) {
         return fail(W::Value);
