@@ -10798,7 +10798,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the new worksheet leads the tabs and the old one follows",
                 "[...document.querySelectorAll(\"[aria-label='Worksheets'] button\")].map(button => button.textContent.trim()).join('|').includes('Sheet2') && __dnaProbe().stamp.model === 1")),
             Action::KeyChord("\u{e009}", "z"),
-            Action::Wait(Check::Js("Undo removes the worksheet", "__dnaProbe().stamp.model === 2 && document.querySelectorAll(\"[aria-label='Worksheets'] button\").length <= 1")),
+            Action::Wait(Check::Js("Undo removes the worksheet", "__dnaProbe().stamp.model === 2 && document.querySelectorAll(\"[aria-label='Worksheets'] button:not([data-dnacalc=new-sheet])\").length <= 1")),
         ],
         checks: &[
             Check::Rendered("[data-cell=A1]", true),
@@ -19545,10 +19545,373 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=C3]", "")],
     },
+    // U1 (docs/design/front-end/UI_PLAN.md), dc-kiafv: typing, the in-cell editor and Excel's
+    // Enter, Edit and Point modes.
+    Case {
+        name: "Classic keeps every key of a formula sheet typed as one burst",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Keys("grid", "1\u{e007}2\u{e007}3\u{e007}=a1+a2+a3\u{e007}=a4*2\u{e007}=sum(a1:a5)\u{e007}text\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A5]", "12")),
+            Action::Wait(Check::Text("[data-cell=A6]", "24")),
+            Action::Wait(Check::Text("[data-cell=A7]", "text")),
+            Action::Wait(Check::Text("mode", "Ready")),
+            Action::Wait(Check::Value("name-box", "A8")),
+            Action::Wait(Check::Text("[data-cell=A7]", "text")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", "1"),
+            Check::Text("[data-cell=A2]", "2"),
+            Check::Text("[data-cell=A3]", "3"),
+            Check::Text("[data-cell=A4]", "6"),
+            Check::Text("[data-cell=A5]", "12"),
+            Check::Text("[data-cell=A6]", "24"),
+            Check::Text("[data-cell=A7]", "text"),
+            Check::Text("[data-cell=B1]", ""),
+            Check::Text("mode", "Ready"),
+            Check::Js("seven entries, nothing else", "__dnaProbe().stamp.model === 7 && __dnaProbe().draft === null"),
+        ],
+    },
+    Case {
+        name: "Classic keeps every key of a formula sheet typed at 30 keys a second",
+        actions: &[
+            Action::Click("[data-cell=C1]"),
+            Action::Wait(Check::Value("name-box", "C1")),
+            Action::Wait(Check::Focused("grid")),
+            Action::Typed("10\u{e004}20\u{e004}=c1+d1\u{e007}=e1*3\u{e007}=c1&\"x\"\u{e007}", 33),
+            Action::Wait(Check::Value("name-box", "C4")),
+            Action::Wait(Check::Text("[data-cell=C3]", "10x")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=C1]", "10"),
+            Check::Text("[data-cell=D1]", "20"),
+            Check::Text("[data-cell=E1]", "30"),
+            Check::Text("[data-cell=C2]", "90"),
+            Check::Text("[data-cell=C3]", "10x"),
+            Check::Text("[data-cell=D2]", ""),
+            Check::Js("five more entries", "__dnaProbe().stamp.model === 12 && __dnaProbe().draft === null"),
+        ],
+    },
+    Case {
+        name: "Classic draws in-cell edit text at the caret from the cell's left edge",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Keys("grid", "1\u{e007}2\u{e007}=a1+a2\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "3")),
+            Action::Click("[data-cell=A3]"),
+            Action::Wait(Check::Value("name-box", "A3")),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Focused("[data-cell=A3] [data-dna-editor] textarea")),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Keys("[data-cell=A3] [data-dna-editor] textarea", "\u{e012}\u{e012}5"),
+            Action::Wait(Check::Value("[data-cell=A3] [data-dna-editor] textarea", "=a1+5a2")),
+        ],
+        checks: &[
+            Check::Js("the text, the field and the caret start at the cell's left edge", r#"
+                (() => {
+                    const td = document.querySelector('[data-cell=A3]');
+                    const editor = td.querySelector('[data-dna-editor]');
+                    const pre = editor.querySelector('pre'), field = editor.querySelector('textarea');
+                    const cell = td.getBoundingClientRect(), text = pre.getBoundingClientRect(), box = field.getBoundingClientRect();
+                    const aligned = value => value === 'start' || value === 'left';
+                    return Math.abs(text.left - cell.left) < 1.5 && Math.abs(box.left - text.left) < 0.5
+                        && Math.abs(box.width - text.width) < 0.5
+                        && [...pre.querySelectorAll('span')].every(run => run.getBoundingClientRect().right <= cell.right + 0.5)
+                        && aligned(getComputedStyle(pre).textAlign) && aligned(getComputedStyle(field).textAlign)
+                        && field.selectionStart === 5 && field.scrollLeft === 0;
+                })()"#),
+            Check::Text("[data-cell=B3]", ""),
+        ],
+    },
+    Case {
+        name: "Classic in-cell editor grows to the right as the text overflows",
+        actions: &[
+            Action::Keys("[data-cell=A3] [data-dna-editor] textarea", "\u{e00c}"),
+            Action::Wait(Check::Text("mode", "Ready")),
+            Action::Click("[data-cell=C1]"),
+            Action::Wait(Check::Value("name-box", "C1")),
+            Action::Keys("grid", "a long entry that overflows its own cell"),
+            Action::Wait(Check::Value("[data-cell=C1] [data-dna-editor] textarea", "a long entry that overflows its own cell")),
+        ],
+        checks: &[
+            Check::Js("the editor starts at the cell and is as wide as its text", r#"
+                (() => {
+                    const td = document.querySelector('[data-cell=C1]');
+                    const editor = td.querySelector('[data-dna-editor]');
+                    const field = editor.querySelector('textarea');
+                    const cell = td.getBoundingClientRect(), box = editor.getBoundingClientRect();
+                    return Math.abs(box.left - cell.left) < 1.5 && box.width > 2 * cell.width
+                        && field.scrollWidth <= field.clientWidth + 1 && field.scrollLeft === 0;
+                })()"#),
+            Check::Text("mode", "Enter"),
+        ],
+    },
+    Case {
+        name: "Classic starts an entry from text that arrives without a key in Ready mode",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::InsertText("grid", "é"),
+            Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "é")),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "t\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "ét")),
+            Action::Wait(Check::Value("name-box", "B3")),
+            Action::ComposeText("grid", "漢字"),
+            Action::Wait(Check::Value("[data-cell=B3] [data-dna-editor] textarea", "漢字")),
+            Action::Keys("[data-cell=B3] [data-dna-editor] textarea", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "漢字")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "ét"),
+            Check::Text("[data-cell=B3]", "漢字"),
+            Check::Value("name-box", "B4"),
+            Check::Js("nothing was written into the grid itself", "document.querySelector('.dna-sheet-ime').textContent === ''"),
+        ],
+    },
+    Case {
+        name: "Classic arrows point only after an operator in Enter mode and F2 cycles Enter, Edit and Point",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Click("[data-cell=D1]"),
+            Action::Wait(Check::Value("name-box", "D1")),
+            Action::Keys("grid", "=1+"),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Keys("[data-cell=D1] [data-dna-editor] textarea", "\u{e015}\u{e015}"),
+            Action::Wait(Check::Value("[data-cell=D1] [data-dna-editor] textarea", "=1+D3")),
+            Action::Wait(Check::Text("mode", "Point")),
+            Action::Keys("[data-cell=D1] [data-dna-editor] textarea", "+"),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Keys("[data-cell=D1] [data-dna-editor] textarea", "\u{e032}"),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Keys("[data-cell=D1] [data-dna-editor] textarea", "\u{e012}\u{e012}"),
+            Action::Wait(Check::Js("Edit mode moves the caret", "document.querySelector('[data-cell=D1] [data-dna-editor] textarea').selectionStart === 4")),
+            Action::Keys("[data-cell=D1] [data-dna-editor] textarea", "\u{e032}"),
+            Action::Wait(Check::Text("mode", "Point")),
+            Action::Keys("[data-cell=D1] [data-dna-editor] textarea", "\u{e032}"),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Keys("[data-cell=D1] [data-dna-editor] textarea", "\u{e00c}"),
+            Action::Wait(Check::Text("mode", "Ready")),
+            Action::Click("[data-cell=E1]"),
+            Action::Wait(Check::Value("name-box", "E1")),
+            Action::Keys("grid", "7"),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Keys("[data-cell=E1] [data-dna-editor] textarea", "\u{e015}"),
+            Action::Wait(Check::Text("[data-cell=E1]", "7")),
+            Action::Wait(Check::Value("name-box", "E2")),
+            Action::Keys("grid", "=e1"),
+            Action::Keys("[data-cell=E2] [data-dna-editor] textarea", "\u{e014}"),
+            Action::Wait(Check::Text("[data-cell=E2]", "7")),
+            Action::Wait(Check::Value("name-box", "F2")),
+            Action::Keys("grid", "x"),
+            Action::Keys("[data-cell=F2] [data-dna-editor] textarea", "\u{e032}"),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Keys("[data-cell=F2] [data-dna-editor] textarea", "\u{e032}"),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Keys("[data-cell=F2] [data-dna-editor] textarea", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Text("[data-cell=D1]", ""),
+            Check::Text("[data-cell=F2]", ""),
+            Check::Value("name-box", "F2"),
+        ],
+    },
+    // U1, dc-necv1: the grid scrolls through the whole sheet and resizes as Excel's does.
+    Case {
+        name: "Classic scrolls the whole sheet with the wheel past the window it drew first",
+        actions: &[
+            Action::Window(1280, 800),
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::ScrollGrid(0, 3000),
+            Action::ScrollGrid(0, 3000),
+            Action::ScrollGrid(0, 3000),
+            Action::ScrollGrid(0, 3000),
+            Action::ScrollGrid(0, 3000),
+            Action::ScrollGrid(0, 3000),
+            Action::ScrollGrid(0, 3000),
+            Action::ScrollGrid(0, 3000),
+            Action::ScrollGrid(0, 3000),
+            Action::ScrollGrid(2400, 0),
+            Action::ScrollGrid(2400, 0),
+            Action::ScrollGrid(2400, 0),
+            Action::ScrollGrid(2400, 0),
+            Action::ScrollGrid(2400, 0),
+            Action::ScrollGrid(2400, 0),
+            Action::Wait(Check::Js(
+                "rows past 100 and two-letter columns fill the body",
+                r#"(() => {
+                    const g = document.querySelector('[data-dnacalc=grid]').getBoundingClientRect();
+                    const shown = [...document.querySelectorAll('td[data-cell]')].filter(c => {
+                        const r = c.getBoundingClientRect();
+                        return r.top >= g.top && r.bottom <= g.bottom && r.left >= g.left && r.right <= g.right;
+                    });
+                    const rows = shown.map(c => Number(c.dataset.cell.replace(/^[A-Z]+/, '')));
+                    const columns = shown.map(c => c.dataset.cell.replace(/[0-9]+$/, ''));
+                    return shown.length > 100 && Math.min(...rows) > 100 && columns.every(c => c.length >= 2);
+                })()"#,
+            )),
+            Action::Wait(Check::Js(
+                "the scroll bars show the position on the sheet",
+                r#"(() => {
+                    const row = document.querySelector('[data-sheet-scroll=row]');
+                    const column = document.querySelector('[data-sheet-scroll=column]');
+                    return Number(row.value) > 2000 && Number(row.value) < Number(row.max)
+                        && Number(column.value) > 1500 && Number(column.value) < Number(column.max);
+                })()"#,
+            )),
+            Action::Keys("grid", "\u{e015}"),
+            Action::Wait(Check::Value("name-box", "A2")),
+            Action::Wait(Check::Js(
+                "Excel scrolls back to the cell an arrow key moves to",
+                r#"(() => {
+                    const g = document.querySelector('[data-dnacalc=grid]').getBoundingClientRect();
+                    const r = document.querySelector('[data-cell=A2]')?.getBoundingClientRect();
+                    return !!r && r.top >= g.top && r.bottom <= g.bottom && r.left >= g.left;
+                })()"#,
+            )),
+        ],
+        checks: &[
+            Check::Value("name-box", "A2"),
+            Check::Js("the wheel made no workbook edit", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic resizes a column from either side of its line and keeps the resize through a recalculation",
+        actions: &[
+            Action::Window(1280, 800),
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "=now()\u{e007}"),
+            Action::Wait(Check::Js("one edit", "__dnaProbe().stamp.model === 1")),
+            Action::Wait(Check::Js("B is 64 px", "Math.abs(document.querySelector('[data-cell=B1]').getBoundingClientRect().width - 64) < 2")),
+            // The grip at the start of C belongs to the line after B.
+            Action::ResizeHeader("[data-axis='column'].dna-axis-lead[data-band='2']", false, 40, false),
+            Action::Wait(Check::Js("B grew by the drag", "Math.abs(document.querySelector('[data-cell=B1]').getBoundingClientRect().width - 104) < 4")),
+            Action::ResizeHeader("[data-axis='column'][data-band='3']", false, 30, true),
+            Action::Wait(Check::Absent("resize-preview")),
+            Action::Wait(Check::Absent("resize-guide")),
+        ],
+        checks: &[
+            Check::Js("Escape left C as it was", "Math.abs(document.querySelector('[data-cell=C1]').getBoundingClientRect().width - 64) < 2"),
+            Check::Js("the resize is one more edit", "__dnaProbe().stamp.model === 2"),
+        ],
+    },
+    // U1, dc-e0v7r: the New Sheet button and Excel's tab menu.
+    Case {
+        name: "Classic adds a sheet after the active one with the New Sheet button",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("new-sheet"),
+            Action::Wait(Check::Js("Sheet2 follows Sheet1 and is active", r#"(() => {
+                const tabs = [...document.querySelectorAll('[aria-label=Worksheets] button[data-worksheet-slot]')];
+                return tabs.map(t => t.textContent.trim()).join('|') === 'Sheet1|Sheet2'
+                    && tabs[1].getAttribute('aria-current') === 'true';
+            })()"#)),
+            Action::Click("[aria-label='Worksheets'] button:nth-of-type(1)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-of-type(1)", "aria-current", "true")),
+            Action::Click("new-sheet"),
+            Action::Wait(Check::Js("Sheet3 goes right after Sheet1", r#"(() => {
+                const tabs = [...document.querySelectorAll('[aria-label=Worksheets] button[data-worksheet-slot]')];
+                return tabs.map(t => t.textContent.trim()).join('|') === 'Sheet1|Sheet3|Sheet2'
+                    && tabs[1].getAttribute('aria-current') === 'true';
+            })()"#)),
+            Action::Click("[data-cell=A1]"),
+            Action::KeyChord("\u{e009}", "z"),
+            Action::Wait(Check::Js("Undo removes the new sheet", r#"[...document.querySelectorAll('[aria-label=Worksheets] button[data-worksheet-slot]')].map(t => t.textContent.trim()).join('|') === 'Sheet1|Sheet2'"#)),
+            Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(2)", false),
+            Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='grid.insert-worksheet']"),
+            Action::Wait(Check::Js("the tab menu's Insert puts a new active sheet before the tab", r#"(() => {
+                const tabs = [...document.querySelectorAll('[aria-label=Worksheets] button[data-worksheet-slot]')];
+                return /^Sheet1\|Sheet[0-9]+\|Sheet2$/.test(tabs.map(t => t.textContent.trim()).join('|'))
+                    && tabs[1].textContent.trim() !== 'Sheet2' && tabs[1].getAttribute('aria-current') === 'true';
+            })()"#)),
+        ],
+        checks: &[Check::Absent("worksheet-tab-menu")],
+    },
+    Case {
+        name: "Classic's tab menu moves, hides, unhides, groups and deletes sheets as Excel's does",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("new-sheet"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-of-type(2)", "aria-current", "true")),
+            Action::Click("new-sheet"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-of-type(3)", "aria-current", "true")),
+            Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(1)", false),
+            Action::Wait(Check::Js("Excel's tab commands", r#"[...document.querySelectorAll("[data-dnacalc='worksheet-tab-menu'] [role=menuitem]")].map(b => b.textContent.trim()).join('|') === 'Insert...|Delete|Rename|Move or Copy...|Tab Color|Hide|Unhide...|Select All Sheets'"#)),
+            Action::Wait(Check::Js("Unhide waits for a hidden sheet", "document.querySelector(\"[data-dnacalc='worksheet-tab-menu'] [data-command='classic.unhide-sheet']\").disabled")),
+            Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.move-copy-sheet']"),
+            Action::Wait(Check::Rendered("[data-dialog='move-copy'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='move-copy.before']", "3/1"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("Sheet1 moved to the end", r#"[...document.querySelectorAll('[aria-label=Worksheets] button[data-worksheet-slot]')].map(t => t.textContent.trim()).join('|') === 'Sheet2|Sheet3|Sheet1'"#)),
+            Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(3)", false),
+            Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.hide-sheet']"),
+            Action::Wait(Check::Js("Sheet1 is hidden and the sheet before it is active", r#"(() => {
+                const tabs = [...document.querySelectorAll('[aria-label=Worksheets] button[data-worksheet-slot]')];
+                return tabs.map(t => t.textContent.trim()).join('|') === 'Sheet2|Sheet3'
+                    && tabs.some(t => t.getAttribute('aria-current') === 'true');
+            })()"#)),
+            Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(1)", false),
+            Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.unhide-sheet']"),
+            Action::Wait(Check::Rendered("[data-dialog='unhide-sheet'][data-dialog-ready='true']", true)),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("Sheet1 is back", r#"[...document.querySelectorAll('[aria-label=Worksheets] button[data-worksheet-slot]')].map(t => t.textContent.trim()).join('|') === 'Sheet2|Sheet3|Sheet1'"#)),
+            Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(1)", false),
+            Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.select-all-sheets']"),
+            Action::Wait(Check::Text("grouped-sheets", "Grouped: 3 sheets")),
+            Action::Click("[aria-label='Worksheets'] button:nth-of-type(2)"),
+            Action::Wait(Check::Absent("grouped-sheets")),
+            Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(2)", false),
+            Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.delete-sheet']"),
+            Action::Wait(Check::Js("the empty Sheet3 is deleted without a question", r#"[...document.querySelectorAll('[aria-label=Worksheets] button[data-worksheet-slot]')].map(t => t.textContent.trim()).join('|') === 'Sheet2|Sheet1'"#)),
+        ],
+        checks: &[Check::Absent("worksheet-tab-menu")],
+    },
+    // U1, dc-a8h40: Excel's status bar.
+    Case {
+        name: "Classic's status bar shows Average, Count and Sum, and its chooser adds Numerical Count, Minimum and Maximum",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "1\u{e007}2\u{e007}text\u{e007}6\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A4]", "6")),
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Absent("status-figures")),
+            Action::ShiftClick("[data-cell=A5]"),
+            Action::Wait(Check::Text("status-figures", "Average: 3Count: 4Sum: 9")),
+            Action::ContextClick("strip", false),
+            Action::Wait(Check::Rendered("[data-dnacalc='status-chooser']", true)),
+            Action::SetChecked("[data-dnacalc='status-chooser'] [data-figure='numerical-count'] input", true),
+            Action::SetChecked("[data-dnacalc='status-chooser'] [data-figure='minimum'] input", true),
+            Action::SetChecked("[data-dnacalc='status-chooser'] [data-figure='maximum'] input", true),
+            Action::Wait(Check::Text("status-figures", "Average: 3Count: 4Numerical Count: 3Minimum: 1Maximum: 6Sum: 9")),
+            Action::Keys("[data-dnacalc='status-chooser'] [data-figure='maximum'] input", "\u{e00c}"),
+            Action::Wait(Check::Absent("status-chooser")),
+        ],
+        checks: &[Check::Text("mode", "Ready")],
+    },
+    Case {
+        name: "Classic's status bar switches the sheet view and zooms with its slider buttons",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-dnacalc='view-mode'][data-mode='normal']", "aria-pressed", "true")),
+            Action::Click("[data-dnacalc='view-mode'][data-mode='page-break-preview']"),
+            Action::Wait(Check::Attr("[data-dnacalc='view-mode'][data-mode='page-break-preview']", "aria-pressed", "true")),
+            Action::Click("[data-dnacalc='view-mode'][data-mode='normal']"),
+            Action::Wait(Check::Attr("[data-dnacalc='view-mode'][data-mode='normal']", "aria-pressed", "true")),
+            Action::Click("zoom-in"),
+            Action::Wait(Check::Text("zoom", "110%")),
+            Action::Click("zoom-out"),
+            Action::Wait(Check::Text("zoom", "100%")),
+        ],
+        checks: &[Check::Value("[data-dnacalc='zoom-range']", "100")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 525;
+const DIALOG_CASES: usize = 537;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -23956,4 +24319,14 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-grouped-paste", 522),
     dialog_single_case("classic-special-object-group", 523),
     dialog_single_case("classic-grouped-copy", 524),
+    CaseGroup { name: "classic-typing", start: DIALOGS + 525, end: DIALOGS + 527, core: 2, setup: &[] },
+    CaseGroup { name: "classic-editor-at-caret", start: DIALOGS + 527, end: DIALOGS + 529, core: 2, setup: &[] },
+    dialog_single_case("classic-text-without-key", 529),
+    dialog_single_case("classic-enter-edit-point", 530),
+    dialog_single_case("classic-wheel-whole-sheet", 531),
+    dialog_single_case("classic-resize-either-side", 532),
+    dialog_single_case("classic-new-sheet-button", 533),
+    dialog_single_case("classic-tab-menu", 534),
+    dialog_single_case("classic-status-figures", 535),
+    dialog_single_case("classic-status-views", 536),
 ];

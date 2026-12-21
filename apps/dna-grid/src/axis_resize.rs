@@ -1,5 +1,5 @@
 //! Pointer resizing for worksheet row and column dividers.
-use calc_skin::{Batch, Change, ModelChange, Refusal, Selection, SourceRef, Stamp};
+use calc_skin::{Batch, Change, ModelChange, Refusal, SourceRef};
 use dna_kit::{InputMode, Invocation, Live, Session, commands::CommandId};
 use leptos::{ev::PointerEvent, prelude::*, wasm_bindgen::JsCast, web_sys::Element};
 
@@ -12,8 +12,8 @@ struct Drag {
     extent: f64,
     scale: f64,
     cursor: (i32, i32),
-    stamp: Stamp,
-    selection: Selection,
+    /// The worksheet body the guide line crosses (left, top, width, height in client pixels).
+    body: (f64, f64, f64, f64),
 }
 
 impl Drag {
@@ -45,7 +45,9 @@ impl Drag {
 #[derive(Clone, Copy, Default)]
 struct Resize(RwSignal<Option<Drag>>);
 
-pub(crate) fn begin(session: Session, event: PointerEvent, rows: bool, index: u32, reveal: bool) {
+/// A press on a divider grip. `lead` marks the grip at the start of the next heading: Excel's
+/// grip straddles the line, so the press there resizes the band before it.
+pub(crate) fn begin(session: Session, event: PointerEvent, rows: bool, index: u32, reveal: bool, lead: bool) {
     if event.button() != 0
         || event.pointer_type() != "mouse"
         || session.mode() != InputMode::Ready
@@ -56,19 +58,38 @@ pub(crate) fn begin(session: Session, event: PointerEvent, rows: bool, index: u3
     {
         return;
     }
-    let (Some(stamp), Some(selection)) = (session.stamp(), session.selection()) else {
+    if session.stamp().is_none() || session.selection().is_none() {
         return;
-    };
+    }
     let Some(handle) = event
         .current_target()
         .and_then(|target| target.dyn_into::<Element>().ok())
     else {
         return;
     };
-    let Some(heading) = handle.parent_element() else {
+    let Some(mut heading) = handle.parent_element() else {
         return;
     };
+    if lead {
+        let previous = if rows {
+            heading.parent_element().and_then(|row| row.previous_element_sibling())
+                .and_then(|row| row.first_element_child())
+        } else {
+            heading.previous_element_sibling()
+        };
+        match previous {
+            Some(previous) if previous.tag_name() == "TH" => heading = previous,
+            _ => return,
+        }
+    }
     let bounds = heading.get_bounding_client_rect();
+    // The capture is the grid's, which stays while a redraw replaces the headings: a recalculation
+    // during the drag no longer ends it (dc-necv1).
+    let Some(grid) = session.local::<super::autofit::GridElement>().0.get_untracked() else {
+        return;
+    };
+    let area = grid.get_bounding_client_rect();
+    let body = (area.left(), area.top(), f64::from(grid.client_width()), f64::from(grid.client_height()));
     let extent = if reveal {
         0.0
     } else if rows {
@@ -85,9 +106,10 @@ pub(crate) fn begin(session: Session, event: PointerEvent, rows: bool, index: u3
     };
     let cursor = (event.client_x(), event.client_y());
     let pointer = event.pointer_id();
-    if handle.set_pointer_capture(pointer).is_err() {
+    if grid.set_pointer_capture(pointer).is_err() {
         return;
     }
+    event.prevent_default();
     session.local::<Resize>().0.set(Some(Drag {
         pointer,
         rows,
@@ -96,9 +118,13 @@ pub(crate) fn begin(session: Session, event: PointerEvent, rows: bool, index: u3
         extent,
         scale,
         cursor,
-        stamp,
-        selection,
+        body,
     }));
+}
+
+/// A resize is being dragged: the wheel then does nothing, as in Excel.
+pub(crate) fn active(session: Session) -> bool {
+    session.local::<Resize>().0.with_untracked(Option::is_some)
 }
 
 pub(crate) fn update(session: Session, event: PointerEvent) {
@@ -136,10 +162,9 @@ pub(crate) fn finish(session: Session, event: PointerEvent) {
     };
     state.set(None);
     drag.cursor = (event.client_x(), event.client_y());
-    if drag.delta().unsigned_abs() < 2
-        || session.stamp() != Some(drag.stamp)
-        || session.selection().as_ref() != Some(&drag.selection)
-    {
+    // A press that did not move is no resize. Anything else applies at release, to the workbook
+    // as it is then (a recalculation during the drag no longer drops it, dc-necv1).
+    if drag.delta().unsigned_abs() < 2 {
         return;
     }
     let (size, _) = drag.size();
@@ -226,7 +251,19 @@ pub(crate) fn tooltip(session: Session) -> impl IntoView {
             let label = if drag.rows { "Height" } else { "Width" };
             let left = format!("{}px", drag.cursor.0.saturating_add(10));
             let top = format!("{}px", drag.cursor.1.saturating_add(10));
+            // Excel's guide: a line across the worksheet where the band's edge will be.
+            let (body_left, body_top, width, height) = drag.body;
+            let px = |value: f64| format!("{value}px");
+            let edge = drag.origin.saturating_add(drag.delta().max(-(drag.extent as i32)));
+            let (guide_left, guide_top, guide_width, guide_height) = if drag.rows {
+                (px(body_left), px(f64::from(edge)), px(width), "0px".to_owned())
+            } else {
+                (px(f64::from(edge)), px(body_top), "0px".to_owned(), px(height))
+            };
+            let axis = if drag.rows { "row" } else { "column" };
             Some(view! {
+                <span class="dna-axis-resize-guide" data-dnacalc="resize-guide" data-axis=axis aria-hidden="true"
+                    style:left=guide_left style:top=guide_top style:width=guide_width style:height=guide_height></span>
                 <span class="dna-axis-resize-tooltip" data-dnacalc="resize-preview" role="status"
                     style:left=left style:top=top>
                     {format!("{label} {size:.2} ({pixels:.0} pixels)")}

@@ -10,7 +10,7 @@ use calc_skin::query::{self, Census};
 use calc_skin::{ModelProperty, ModelPropertyDiff, Operation, Origin, Selection, SheetSummary, SourceRef, ViewId, address};
 use dna_kit::commands::{CommandId, CommandSpec, Layer, When};
 use dna_kit::{
-    DockSide, Fit, Focus, Invocation, KeyInput, Live, Located, Registry, Seam, Session, View, Watch,
+    DockSide, Fit, Focus, InputMode, Invocation, KeyInput, Live, Located, Registry, Seam, Session, View, Watch,
 };
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast};
 use std::rc::Rc;
@@ -19,6 +19,7 @@ mod macros;
 mod proposals;
 mod sheet_rename;
 mod sheet_tab_menu;
+mod status_bar;
 mod studio;
 mod system_clipboard;
 mod view_requests;
@@ -154,6 +155,7 @@ fn model_property_text(session: Session, diff: ModelPropertyDiff) -> String {
                 ModelProperty::PivotCache => "PivotTable cache",
                 ModelProperty::Charts => "Charts",
                 ModelProperty::Shapes => "Shapes",
+                ModelProperty::Worksheets => "Worksheets",
             };
             format!("{label} changed")
         }
@@ -662,6 +664,8 @@ fn focus_of(event: &leptos::ev::KeyboardEvent) -> Focus {
     }
     match element.tag_name().as_str() {
         "INPUT" | "TEXTAREA" | "SELECT" => Focus::Field,
+        // The worksheet grid is an editing host only to receive composed and dictated text.
+        _ if element.get_attribute("data-dnacalc").as_deref() == Some("grid") => Focus::Stage,
         _ if element.get_attribute("contenteditable").is_some() => Focus::Field,
         _ => Focus::Stage,
     }
@@ -972,10 +976,18 @@ pub fn workbook(
         let editing = session.mode().editing();
         if was.is_some_and(|was| was != editing) {
             request_animation_frame(move || {
+                // A frame later the draft may have ended or begun again (fast keys after Enter): act
+                // on the mode as it is now, and leave a field that already has the keys alone.
+                let editing = session.mode().editing();
+                let focused = |input: &leptos::web_sys::HtmlTextAreaElement| document().active_element()
+                    .is_some_and(|active| active.is_same_node(Some(AsRef::<leptos::web_sys::Node>::as_ref(input))));
                 if editing {
                     let inline = stage_node.get_untracked().and_then(|stage| {
                         stage.query_selector("[data-dna-editor] textarea, textarea[data-dna-editor]").ok().flatten()
                     }).and_then(|input| input.dyn_into::<leptos::web_sys::HtmlTextAreaElement>().ok());
+                    if inline.as_ref().is_some_and(focused) {
+                        return;
+                    }
                     if let Some(input) = inline {
                         let _ = input.focus();
                         let end = input.value().encode_utf16().count() as u32;
@@ -1356,9 +1368,20 @@ pub fn workbook(
                             </Show>
                         }
                     }).collect_view()}
+                // Excel's New Sheet button: a worksheet after the active one (dc-e0v7r).
+                <button type="button" class="dna-book-new-sheet" data-dnacalc="new-sheet"
+                    aria-label="New sheet" title="New sheet"
+                    hidden=move || {
+                        let context = session.context();
+                        context.view.0 != "classic" || context.read_only
+                    }
+                    disabled=move || session.mode() != InputMode::Ready
+                    on:click=move |_| { let _ = session.command("grid.new-worksheet"); }>"+"</button>
             </nav>
             {sheet_tab_menu.view(session)}
-            <footer class="dna-book-strip" role="status" data-dnacalc="strip">
+            {status_bar::chooser(session)}
+            <footer class="dna-book-strip" role="status" data-dnacalc="strip"
+                on:contextmenu=move |event: leptos::ev::MouseEvent| status_bar::open_chooser(session, &event)>
                 <span data-dnacalc="mode">{move || session.mode().label()}</span>
                 {move || session.selection().filter(|s| !s.grouped.is_empty()).map(|s| view! {
                     <span data-dnacalc="grouped-sheets">{format!("Grouped: {} sheets", s.grouped.len())}</span>
@@ -1399,6 +1422,8 @@ pub fn workbook(
                 }}</span>
                 <span>{move || dna_kit::paste_special::clipboard_notice(session)}</span>
                 <span>{move || session.notice()}</span>
+                {status_bar::figures(session)}
+                {move || (session.view().0 == "classic").then(|| status_bar::view_controls(session))}
                 {move || if session.view().0 == "classic" {
                     view! {
                         <button type="button" data-dnacalc="zoom" data-dna-action-field title="Worksheet zoom"

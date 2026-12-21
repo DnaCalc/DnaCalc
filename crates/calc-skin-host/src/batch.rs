@@ -745,14 +745,26 @@ pub(crate) fn prepare(
                     inserted = Some((*sheet, name.clone()));
                     edits.push(edit);
                 }
-                ModelChange::InsertWorksheetBefore { before } => {
+                ModelChange::InsertWorksheetBefore { .. } | ModelChange::InsertWorksheetAfter { .. } => {
                     if !edits.is_empty() || inserted.is_some() {
                         return Err(invalid("Insert the worksheet before entering its cells"));
                     }
                     require_current_model(request, base.model)?;
-                    let before = crate::query::checked_sheet(state.session().host(), *before)?;
+                    let before = match change {
+                        ModelChange::InsertWorksheetBefore { before } => {
+                            Some(crate::query::checked_sheet(state.session().host(), *before)?)
+                        }
+                        ModelChange::InsertWorksheetAfter { after } => {
+                            let after = crate::query::checked_sheet(state.session().host(), *after)?;
+                            let session = state.session();
+                            let model = session.host().model();
+                            let next = model.sheets().iter().skip_while(|entry| entry.id() != after).nth(1).map(|entry| entry.id());
+                            next
+                        }
+                        _ => unreachable!("only worksheet inserts enter this arm"),
+                    };
                     let name = state.session().next_default_sheet_name();
-                    let (id, edit) = state.session().prepare_worksheet_insert_at(name.clone(), Some(before)).map_err(refusal)?;
+                    let (id, edit) = state.session().prepare_worksheet_insert_at(name.clone(), before).map_err(refusal)?;
                     inserted = Some((Sheet::of(id), name));
                     edits.push(edit);
                 }
@@ -766,6 +778,63 @@ pub(crate) fn prepare(
                     edits.extend(session.prepare_workbook_command(calc_host::WorkbookCommand::Sheet {
                         sheet: Some(sheet),
                         change: calc_host::SheetChange::Rename { name: name.clone() },
+                    }).map_err(refusal)?);
+                }
+                ModelChange::MoveSheet { sheet, position } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Move one worksheet at a time."));
+                    }
+                    let session = state.session();
+                    let sheet = crate::query::checked_sheet(session.host(), *sheet)?;
+                    edits.extend(session.prepare_workbook_command(calc_host::WorkbookCommand::Sheet {
+                        sheet: Some(sheet),
+                        change: calc_host::SheetChange::Move { position: *position },
+                    }).map_err(refusal)?);
+                }
+                ModelChange::DeleteSheet { sheet } | ModelChange::SetSheetHidden { sheet, hidden: true } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Delete or hide one worksheet at a time."));
+                    }
+                    let session = state.session();
+                    let sheet = crate::query::checked_sheet(session.host(), *sheet)?;
+                    let model = session.host().model();
+                    let visible = model.sheets().iter()
+                        .filter(|entry| entry.visibility() == calc_doc_model::SheetVisibility::Visible)
+                        .count();
+                    let shown = model.sheet_by_id(sheet)
+                        .is_some_and(|entry| entry.visibility() == calc_doc_model::SheetVisibility::Visible);
+                    if shown && visible <= 1 {
+                        return Err(Refusal::Excel {
+                            reason: "A workbook must contain at least one visible worksheet.".into(),
+                        });
+                    }
+                    let deleting = matches!(change, ModelChange::DeleteSheet { .. });
+                    if deleting && session.host().used_area(sheet).is_some() {
+                        // Excel asks before it deletes a sheet that holds anything.
+                        warnings.push("This sheet will be permanently deleted. Do you want to continue?".into());
+                    }
+                    let change = if deleting {
+                        calc_host::SheetChange::Remove
+                    } else {
+                        calc_host::SheetChange::Hide
+                    };
+                    edits.extend(session.prepare_workbook_command(calc_host::WorkbookCommand::Sheet {
+                        sheet: Some(sheet),
+                        change,
+                    }).map_err(refusal)?);
+                }
+                ModelChange::SetSheetHidden { sheet, hidden: false } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Unhide one worksheet at a time."));
+                    }
+                    let session = state.session();
+                    let sheet = crate::query::checked_sheet(session.host(), *sheet)?;
+                    edits.extend(session.prepare_workbook_command(calc_host::WorkbookCommand::Sheet {
+                        sheet: Some(sheet),
+                        change: calc_host::SheetChange::Show,
                     }).map_err(refusal)?);
                 }
                 ModelChange::ReviewCell { at, change } => {
@@ -1956,6 +2025,22 @@ pub(crate) fn prepare(
                 before: prior.name().text().to_string_lossy(),
                 after: next.name().text().to_string_lossy(),
             });
+        }
+        // A moved, deleted, hidden or unhidden sheet changes the workbook (dc-e0v7r).
+        if let CellEdit::Sheet(
+            calc_doc_model::SheetEdit::Move { sheet, .. }
+            | calc_doc_model::SheetEdit::Remove { sheet }
+            | calc_doc_model::SheetEdit::SetVisibility { sheet, .. },
+        ) = edit
+        {
+            let order = |root: &calc_doc_model::ModelRoot| root.sheets().iter()
+                .map(|entry| (entry.id(), entry.visibility())).collect::<Vec<_>>();
+            if order(&before) != order(&after) {
+                properties.push(ModelPropertyDiff::Scope {
+                    source: SourceRef::Sheet(Sheet::of(*sheet)),
+                    property: ModelProperty::Worksheets,
+                });
+            }
         }
     }
     if let Some(sheet) = page_setup {

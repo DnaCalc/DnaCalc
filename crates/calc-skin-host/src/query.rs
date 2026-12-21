@@ -541,6 +541,7 @@ pub(crate) fn invalidated(
         }
         WorkbookQuery::Deps { .. } => authored || recalculated,
         WorkbookQuery::DependencyAtlas | WorkbookQuery::CompareCells { .. } => authored || recalculated,
+        WorkbookQuery::SelectionStats { .. } => authored || recalculated || rtd_changed,
         WorkbookQuery::PivotFreshness { .. } => authored || recalculated,
         WorkbookQuery::CalcState => true,
         WorkbookQuery::CalcChanges | WorkbookQuery::CalcIteration | WorkbookQuery::CalcExecution => recalculated,
@@ -1153,6 +1154,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::Deps { .. } => Some("Choose a smaller area or dependency depth"),
         WorkbookQuery::DependencyAtlas => Some("Increase the sheet dependency budget"),
         WorkbookQuery::CompareCells { .. } => Some("Increase the dependency comparison budget"),
+        WorkbookQuery::SelectionStats { .. } => Some("Select fewer cells"),
         WorkbookQuery::Inventory { .. } => Some("Choose fewer workbook object kinds"),
         WorkbookQuery::Notes { .. } => Some("Choose one anchor"),
         WorkbookQuery::Sources => Some("Increase the source inventory budget"),
@@ -1364,6 +1366,10 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             query::CompareCells::encode(&Evidence::Derived {
                 from: Derivation::Dependencies, at: stamp, body,
             })?
+        }
+        WorkbookQuery::SelectionStats { areas } => {
+            let areas = areas.iter().copied().map(grid_area).collect::<Result<Vec<_>, _>>()?;
+            query::SelectionStatsOf::encode(&crate::selection_stats::stats(state, &areas, &mut meter)?)?
         }
         WorkbookQuery::Contributions { at } => {
             query::ContributionsAt::encode(&Evidence::Derived {

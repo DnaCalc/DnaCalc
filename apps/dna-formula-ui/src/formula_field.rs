@@ -277,6 +277,9 @@ struct PointConfig {
     picked: Option<Rc<dyn Fn()>>,
     sheet_names: Option<Rc<PointingSheetNames>>,
     cell_range: Option<Rc<PickedCellRange>>,
+    /// While this holds an arrow starts a reference at the caret even where none is expected
+    /// (Excel's Point mode after F2).
+    anywhere: Option<Signal<bool>>,
 }
 
 /// The reference point mode last wrote: where it is in the text, and the cells it spans.
@@ -1101,6 +1104,7 @@ impl FormulaAssist {
             picked: None,
             sheet_names: None,
             cell_range: None,
+            anywhere: None,
         }));
     }
 
@@ -1132,6 +1136,7 @@ impl FormulaAssist {
             picked: Some(Rc::new(picked)),
             sheet_names: None,
             cell_range: None,
+            anywhere: None,
         }));
         Effect::new(move |_| {
             if !keyboard_enabled.get() {
@@ -1172,6 +1177,15 @@ impl FormulaAssist {
         self.point().update_value(|config| {
             if let Some(config) = config {
                 config.cell_range = Some(Rc::new(reference));
+            }
+        });
+    }
+
+    /// Let arrows start a reference at any caret while `anywhere` holds (Excel's Point mode).
+    pub fn set_pointing_anywhere(self, anywhere: Signal<bool>) {
+        self.point().update_value(|config| {
+            if let Some(config) = config {
+                config.anywhere = Some(anywhere);
             }
         });
     }
@@ -1285,7 +1299,8 @@ impl FormulaAssist {
         let ready_to_pick = config.keyboard_enabled.is_some() || (!extend && self.point_armed().get_untracked());
         let point = match self.pointing_at(&config, start, end) {
             Some(point) => point,
-            None if ready_to_pick && expects_reference(&text, start, end) => {
+            None if ready_to_pick && (expects_reference(&text, start, end)
+                || config.anywhere.is_some_and(|anywhere| anywhere.get_untracked())) => {
                 let origin = (config.origin)();
                 Pointing { anchor: origin, cursor: origin, span: TextSpan::new(start, end - start),
                     shape: PointShape::Cells, named: None }

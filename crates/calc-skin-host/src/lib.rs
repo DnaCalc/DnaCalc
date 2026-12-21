@@ -22,6 +22,7 @@ mod proposal;
 mod publication;
 mod query;
 mod rows;
+mod selection_stats;
 mod snapshot;
 mod structure;
 mod references;

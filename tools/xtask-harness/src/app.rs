@@ -1453,6 +1453,17 @@ pub enum Action {
     Keys(&'static str, &'static str),
     /// Holds a modifier while pressing a key in the focused control.
     KeyChord(&'static str, &'static str),
+    /// Presses each key in turn in the focused control, as a person types: WebDriver key actions
+    /// with this many milliseconds between keys (33 is 30 keys a second).
+    Typed(&'static str, u64),
+    /// Text that arrives without a key press (an IME's commit, dictation, the emoji panel): the
+    /// element is focused and gets a cancelable `beforeinput` of type `insertText`. A text field the
+    /// page leaves it to receives the text as the browser would insert it. Synthetic; not a device
+    /// IME test.
+    InsertText(&'static str, &'static str),
+    /// A whole composition on an element without a key press: `compositionstart`, the composed text
+    /// written where the browser writes it, `compositionend` with that text. Synthetic.
+    ComposeText(&'static str, &'static str),
     /// Chooses the option with this value in the select element.
     Choose(&'static str, &'static str),
     /// Clears the field and types this into it.
@@ -2260,13 +2271,17 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             Ok(())
         }
         Action::ScrollGrid(dx, dy) => {
-            let before=session.script("var g=document.querySelector('[data-dnacalc=grid]'),r=g.getBoundingClientRect();return [g.scrollLeft,g.scrollTop,Math.round(r.left+r.width/2),Math.round(r.top+r.height/2)];")?;
+            // The position on the sheet: a grid that draws only the cells in view (dc-necv1) shows it
+            // on its scroll bars, while its own scroll offset returns near where it was each time
+            // the drawn window moves.
+            const POSITION: &str = "var g=document.querySelector('[data-dnacalc=grid]'),bar=a=>document.querySelector('[data-sheet-scroll='+a+']'),at=(a,own)=>bar(a)?Number(bar(a).value):own;";
+            let before=session.script(&format!("{POSITION}var r=g.getBoundingClientRect();return [at('column',g.scrollLeft),at('row',g.scrollTop),Math.round(r.left+r.width/2),Math.round(r.top+r.height/2)];"))?;
             session.post("/actions",json!({"actions":[{"type":"wheel","id":"wheel","actions":[{"type":"scroll","x":before[2],"y":before[3],"deltaX":dx,"deltaY":dy,"duration":100}]}]}))?;
             let start = Instant::now();
             let mut stable = Instant::now();
             let mut last = Value::Null;
             while start.elapsed() < settle() {
-                let after=session.script("var g=document.querySelector('[data-dnacalc=grid]'),r=g.querySelector('[data-dnacalc=active-cell]')?.getBoundingClientRect();return [g.scrollLeft,g.scrollTop,r?.left,r?.top];")?;
+                let after=session.script(&format!("{POSITION}var r=g.querySelector('[data-dnacalc=active-cell]')?.getBoundingClientRect();return [at('column',g.scrollLeft),at('row',g.scrollTop),r?.left,r?.top];"))?;
                 if last != after {
                     stable = Instant::now();
                     last = after.clone();
@@ -2852,6 +2867,29 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
                 }
                 thread::sleep(Duration::from_millis(50));
             }
+            Ok(())
+        }
+        Action::Typed(keys, pause) => session.post("/actions", json!({
+            "actions": [{
+                "type": "key",
+                "id": "keyboard",
+                "actions": keys.chars().flat_map(|key| [
+                    json!({"type": "keyDown", "value": key.to_string()}),
+                    json!({"type": "keyUp", "value": key.to_string()}),
+                    json!({"type": "pause", "duration": pause}),
+                ]).collect::<Vec<_>>(),
+            }],
+        })).map(|_| ()),
+        Action::InsertText(name, text) => {
+            let selector = serde_json::to_string(&select(app, name)).unwrap();
+            let text = serde_json::to_string(text).unwrap();
+            session.script(&format!("var e = document.querySelector({selector}); e.focus(); var b = new InputEvent('beforeinput', {{bubbles:true,cancelable:true,inputType:'insertText',data:{text}}}); if (e.dispatchEvent(b) && 'setRangeText' in e) {{ e.setRangeText({text}, e.selectionStart, e.selectionEnd, 'end'); e.dispatchEvent(new InputEvent('input', {{bubbles:true,inputType:'insertText',data:{text}}})); }} return null;"))?;
+            Ok(())
+        }
+        Action::ComposeText(name, text) => {
+            let selector = serde_json::to_string(&select(app, name)).unwrap();
+            let text = serde_json::to_string(text).unwrap();
+            session.script(&format!("var e = document.querySelector({selector}); e.focus(); e.dispatchEvent(new CompositionEvent('compositionstart', {{bubbles:true,data:''}})); var a = e.querySelector('.dna-sheet-ime'); if (a) {{ a.textContent = {text}; }} e.dispatchEvent(new InputEvent('beforeinput', {{bubbles:true,cancelable:false,inputType:'insertCompositionText',data:{text},isComposing:true}})); e.dispatchEvent(new InputEvent('input', {{bubbles:true,inputType:'insertCompositionText',data:{text},isComposing:true}})); e.dispatchEvent(new CompositionEvent('compositionend', {{bubbles:true,data:{text}}})); return null;"))?;
             Ok(())
         }
         Action::KeyChord(modifiers, key) => session.post("/actions", json!({

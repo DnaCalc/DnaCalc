@@ -2,7 +2,10 @@
 
 use super::sheet_rename::{COMMAND, SheetRename};
 use calc_skin::{Refusal, WorkbookId, grid::Sheet};
-use dna_kit::{InputMode, Seam, Session, worksheet_menu};
+use dna_kit::{InputMode, Seam, Session, dialogs::sheet_tabs, worksheet_menu};
+
+/// Excel's tab menu Insert: a new worksheet before the tab, as Shift+F11 makes.
+const INSERT: &str = "grid.insert-worksheet";
 use leptos::{
     ev::{KeyboardEvent, MouseEvent, PointerEvent},
     leptos_dom::helpers::request_animation_frame,
@@ -139,23 +142,41 @@ impl SheetTabMenu {
         });
         move || {
             self.0.get().map(|target| {
-                worksheet_menu::panel_with_handler(
+                // Excel's tab menu, in its order. View Code and Protect Sheet are left out: there
+                // is no VBA editor or sheet protection in this view yet.
+                let hidden = session.summary().is_some_and(|book| book.sheets.iter().any(|entry| !entry.visible));
+                let choices = [
+                    ((INSERT, "Insert..."), None),
+                    ((sheet_tabs::DELETE, "Delete"), None),
+                    ((COMMAND, "Rename"), None),
+                    ((sheet_tabs::MOVE_COPY, "Move or Copy..."), None),
+                    ((sheet_tabs::TAB_COLOR, "Tab Color"), None),
+                    ((sheet_tabs::HIDE, "Hide"), None),
+                    ((sheet_tabs::UNHIDE, "Unhide..."), (!hidden).then_some("No sheets are hidden.")),
+                    ((sheet_tabs::SELECT_ALL, "Select All Sheets"), None),
+                ];
+                worksheet_menu::panel_with_submenus(
                     MENU,
                     "Worksheet tab commands",
-                    target.x,
-                    target.y,
-                    [(COMMAND, "Rename")],
-                    move |_| {
-                        if self.0.try_update(Option::take).flatten() == Some(target)
-                            && session
-                                .stamp()
-                                .is_some_and(|stamp| stamp.workbook == target.workbook)
-                            && let Err(reason) =
-                                session.local::<SheetRename>().open(session, target.sheet)
+                    (target.x, target.y),
+                    choices,
+                    move |command| {
+                        if self.0.try_update(Option::take).flatten() != Some(target)
+                            || session.stamp().is_none_or(|stamp| stamp.workbook != target.workbook)
                         {
+                            return;
+                        }
+                        let result = if command == COMMAND {
+                            session.local::<SheetRename>().open(session, target.sheet)
+                        } else {
+                            session.command(command).map_err(|error| format!("{error:?}"))
+                        };
+                        if let Err(reason) = result {
                             session.refuse(Refusal::Invalid { reason });
                         }
                     },
+                    |_| None,
+                    |_| {},
                 )
             })
         }

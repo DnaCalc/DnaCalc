@@ -73,7 +73,12 @@ STATE_SENSITIVE = ("WEEKNUM",)
 RECYCLE_CALLS = 5_000_000
 RECYCLE_SECONDS = 4 * 3600
 RECYCLE_BATCHES = 10_000
-WORKER_MT = (4, 4, 0)             # threads per worker; 0 = multithreaded calculation off (the serial worker)
+# Threads per worker; 0 = multithreaded calculation off. All off since 2026-12-21: with it on, one cell that
+# negates the NaN ROUND(8E+307*2,-308) returns makes other cells of the same calculation come out 0 or #NUM!
+# at random (=1/8, =SQRT(2), =2^-3 ...); off, 20 of 20 recalculations agree
+# (codex-runs/excel-hangs/fpthreads-1221, tools/excel-session/fp-thread-job.ps1).
+WORKER_MT = (0, 0, 0)
+SERIAL_WORKER = 2                 # index of the worker that takes serial requests (and no isolated calls)
 # Self-healing: a down worker is retried after a cool-down, at most RESTART_CAP restarts per worker per window
 # (a restart is any new Excel for that worker after the first: crash, lost, timeout, failed start, heal).
 HEAL_COOLDOWN = 120.0
@@ -280,12 +285,12 @@ class Request:
 class Slot:
     """One engine worker in the pool."""
 
-    def __init__(self, name, mt, state, root, log_dir, exe, addins=()):
+    def __init__(self, name, mt, state, root, log_dir, exe, addins=(), serial=None):
         self.name, self.mt = name, mt
         self.addins = tuple(addins)  # add-in files this worker's Excel opens (an environment variant); () for none
         self.proc = engine.WorkerProcess(root, name, mt=mt, log_dir=log_dir, exe=exe, addins=self.addins)
         self.state = "new"          # new, idle, busy, down
-        self.serial = mt == 0       # the serial worker: multithreaded calculation off, takes serial requests
+        self.serial = (mt == 0) if serial is None else serial   # the serial worker: takes serial requests
         self.hello = None
         self.batches = 0
         self.calls = 0
@@ -506,16 +511,17 @@ class Broker:
         self.cpu = await self.loop.run_in_executor(self.executor, self.cpu_name)
         count = self.options.workers
         for i in range(count):
-            mt = WORKER_MT[i] if i < len(WORKER_MT) else 4
-            slot = Slot(f"w{i + 1}", mt, self.state_dir, self.state_dir / "excel", self.state_dir / "excel" / "worker-logs", self.worker_exe)
+            mt = WORKER_MT[i] if i < len(WORKER_MT) else 0
+            slot = Slot(f"w{i + 1}", mt, self.state_dir, self.state_dir / "excel", self.state_dir / "excel" / "worker-logs", self.worker_exe,
+                        serial=(i == SERIAL_WORKER))
             slot.proc.sweep_leftovers = self.opt("sweep_orphans", True)
             self.slots.append(slot)
         # Environment variants: one more worker per --addin-worker, its Excel with those add-in files open
         # (read-only, from Excel's library folder). It takes only requests that ask for exactly that set.
         for n, spec in enumerate(self.opt("addin_workers", []) or []):
             addins = tuple(sorted(a.strip().upper() for a in spec.split("+") if a.strip()))
-            slot = Slot(f"x{n + 1}", 4, self.state_dir, self.state_dir / "excel", self.state_dir / "excel" / "worker-logs",
-                        self.worker_exe, addins=addins)
+            slot = Slot(f"x{n + 1}", 0, self.state_dir, self.state_dir / "excel", self.state_dir / "excel" / "worker-logs",
+                        self.worker_exe, addins=addins, serial=False)
             slot.proc.sweep_leftovers = self.opt("sweep_orphans", True)
             self.slots.append(slot)
         # Suspect and isolated calls run on the last non-serial worker only, so their crashes never take the
@@ -1512,7 +1518,7 @@ class Broker:
                 break
             picked.append((group, ty, v))
             total += group["n"]
-        proc = engine.WorkerProcess(self.state_dir / "excel", "fresh", mt=4, log_dir=self.state_dir / "excel" / "worker-logs",
+        proc = engine.WorkerProcess(self.state_dir / "excel", "fresh", mt=0, log_dir=self.state_dir / "excel" / "worker-logs",
                                     exe=self.worker_exe)
         try:
             hello = await self.bounded(self.restart_wait(), proc.start)

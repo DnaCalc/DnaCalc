@@ -97,7 +97,21 @@
     overflow: auto;
     min-width: 0;
     outline: none;
+    /* The grid is an editing host only to receive composed text (dna-grid grid_text.rs). */
+    caret-color: transparent;
 }
+.dna-sheet-ime {
+    position: sticky;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    display: block;
+    inline-size: 0;
+    block-size: 0;
+    overflow: hidden;
+    white-space: pre;
+    caret-color: transparent;
+}
+.dna-sheet-overlays { display: contents; }
 .dna-sheet-scroll-layout {
     flex: 1 1 auto;
     display: grid;
@@ -489,18 +503,32 @@
     color: var(--dna-ink);
 }
 .dna-outline-toggle[data-axis="column"] { inset-inline-end: 0; inset-block-start: auto; inset-block-end: 0; }
+/* Excel's grip straddles the line between two headings: the end of one heading and the start of
+   the next both resize the band before the line (dc-necv1). */
 .dna-axis-divider[data-axis="column"] {
     inset-block: 0;
     inset-inline-end: 0;
-    inline-size: 5px;
+    inline-size: 4px;
     cursor: col-resize;
 }
 .dna-axis-divider[data-axis="row"] {
     inset-inline: 0;
     inset-block-end: 0;
-    block-size: 5px;
+    block-size: 4px;
     cursor: row-resize;
 }
+.dna-axis-divider.dna-axis-lead[data-axis="column"] { inset-inline: 0 auto; }
+.dna-axis-divider.dna-axis-lead[data-axis="row"] { inset-block: 0 auto; }
+.dna-axis-resize-guide {
+    position: fixed;
+    z-index: 5;
+    pointer-events: none;
+    border-color: var(--dna-ink);
+    border-style: dashed;
+    border-width: 0;
+}
+.dna-axis-resize-guide[data-axis="column"] { border-inline-start-width: 1px; }
+.dna-axis-resize-guide[data-axis="row"] { border-block-start-width: 1px; }
 .dna-axis-divider.dna-axis-reveal[data-axis="column"] {
     inset-inline: 0 auto;
     border-inline-start: 1px solid currentColor;
@@ -524,7 +552,7 @@
 .dna-sheet-paned :is(.dna-frozen-row, .dna-frozen-column) { position: sticky; z-index: 6; }
 .dna-sheet-paned td:is(.dna-frozen-row, .dna-frozen-column) { background: var(--dna-sheet-cell-fill, var(--dna-paper)); }
 .dna-sheet-paned td.dna-frozen-row.dna-frozen-column { z-index: 7; }
-.dna-sheet-paned td:is(.dna-frozen-row, .dna-frozen-column):has(> .dna-inline-editor) { z-index: 8; }
+.dna-sheet-paned td:is(.dna-frozen-row, .dna-frozen-column):has(> .dna-editor-slot) { z-index: 8; }
 .dna-sheet-paned .dna-sheet-corner { position: sticky; inset-inline-start: 0; z-index: 2; }
 .dna-sheet .dna-sheet-paned .dna-frozen-column-edge { border-inline-end-color: var(--dna-ink-2); }
 /* Keep the worksheet editable at the print plan's boundaries. Insets leave
@@ -649,20 +677,46 @@
     gap: var(--dna-gap-1);
 }
 
-.dna-sheet td:has(> .dna-inline-editor) { overflow: visible; z-index: 3; }
-.dna-sheet td:has(> .dna-inline-editor):not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
+/* The draft's one in-cell editor waits here while its cell is not drawn; its cell's slot adopts it. */
+.dna-editor-park { position: absolute; inset: 0 auto auto 0; inline-size: 0; block-size: 0; overflow: hidden; }
+.dna-editor-slot { display: contents; }
+.dna-sheet td:has(> .dna-editor-slot) { overflow: visible; z-index: 3; }
+.dna-sheet td:has(> .dna-editor-slot):not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
+/* Excel draws the edit text from the cell's left edge whatever the cell's alignment, and the
+   editor grows to the right as the text overflows: the highlighted text sizes the editor and the
+   field lies over it, so the caret and the text it edits are drawn in one place (dc-kiafv). */
 .dna-inline-editor {
     position: absolute;
     inset-block-start: 0;
     inset-inline-start: 0;
-    min-inline-size: max(100%, 18ch);
+    min-inline-size: 100%;
+    min-block-size: 100%;
+    inline-size: max-content;
+    text-align: start;
+    text-indent: 0;
 }
-.dna-inline-editor .oc-editor { min-height: 0; border-radius: 0; font: inherit; }
+.dna-inline-editor .oc-editor { min-height: 0; min-block-size: 100%; border-radius: 0; font: inherit; }
 .dna-inline-editor :is(.oc-editor pre, .oc-editor textarea, .oc-mirror) {
     min-height: 0;
     padding: 0 var(--dna-gap-1);
+    text-align: start;
+    white-space: pre;
+    word-break: normal;
 }
-.dna-inline-editor textarea { resize: none; }
+.dna-inline-editor .oc-editor pre {
+    position: relative;
+    inset: auto;
+    overflow: visible;
+    padding-inline-end: calc(var(--dna-gap-1) + 1ch);
+}
+.dna-inline-editor .oc-editor textarea {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    overflow: hidden;
+    resize: none;
+}
 .dna-sheet .dna-align-left {
     text-align: left;
     padding-left: calc(var(--dna-gap-1) + var(--dna-cell-indent, 0px));
@@ -1051,3 +1105,58 @@
     .dna-print-paper { margin: 0; box-shadow: none; break-inside: avoid; }
     .dna-print-paper:not([hidden]) + .dna-print-paper:not([hidden]) { break-before: page; }
 }
+/* Excel's New Sheet button after the tabs (dc-e0v7r). */
+.dna-book-sheets .dna-book-new-sheet {
+    min-inline-size: 1.75rem;
+    border-radius: 50%;
+    color: var(--dna-ink-2);
+    background: transparent;
+    border-color: transparent;
+}
+.dna-book-sheets .dna-book-new-sheet:hover:not(:disabled) { color: var(--dna-ink); border-color: var(--dna-line); }
+/* Excel's status bar right side (dc-a8h40): the selection's figures, the view buttons and the
+   zoom slider sit at the trailing end. */
+.dna-book-figures { display: inline-flex; gap: var(--dna-gap-3); margin-inline-start: auto; white-space: nowrap; }
+.dna-book-strip > .dna-book-figures ~ .dna-book-views { margin-inline-start: var(--dna-gap-3); }
+.dna-book-views { display: inline-flex; gap: 1px; margin-inline-start: auto; }
+.dna-book-strip .dna-book-view-mode {
+    inline-size: 1.5rem;
+    block-size: 1.25rem;
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+    color: inherit;
+}
+.dna-book-strip .dna-book-view-mode::before {
+    content: "";
+    display: block;
+    margin: auto;
+    inline-size: 0.875rem;
+    block-size: 0.625rem;
+    border: 1px solid currentColor;
+}
+.dna-book-view-mode[data-mode="page-layout"]::before { border-block-start-width: 3px; }
+.dna-book-view-mode[data-mode="page-break-preview"]::before { border-style: dashed; }
+.dna-book-strip .dna-book-view-mode[aria-pressed="true"] { border-color: currentColor; }
+.dna-book-zoom-slider { display: inline-flex; align-items: center; gap: var(--dna-gap-1); }
+.dna-book-strip .dna-book-zoom-slider button {
+    inline-size: 1.25rem;
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+    color: inherit;
+}
+.dna-book-zoom-slider input[type="range"] { inline-size: 6.5rem; accent-color: currentColor; }
+.dna-status-chooser {
+    position: fixed;
+    z-index: 40;
+    inset-inline-start: var(--dna-menu-x);
+    inset-block-start: var(--dna-menu-y);
+    transform: translateY(-100%);
+    display: grid;
+    padding: 0.25rem;
+    border: 1px solid var(--dna-ink-3);
+    background: var(--dna-paper);
+    color: var(--dna-ink);
+}
+.dna-status-chooser label { display: flex; gap: var(--dna-gap-2); align-items: center; padding: var(--dna-gap-1) var(--dna-gap-2); }

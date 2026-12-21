@@ -30,6 +30,7 @@ mod column_completion;
 mod column_entries;
 mod edit_cell;
 mod fill_handle;
+mod grid_text;
 mod headings;
 mod object_menu;
 mod objects;
@@ -52,6 +53,9 @@ const PAGE_ROWS: u32 = 36;
 const PAGE_COLUMNS: u32 = 18;
 const LAST_ROW: u32 = 1_048_576;
 const LAST_COLUMN: u32 = 16_384;
+/// The cells one window of the grid may ask for: the visible body and a window's margin on
+/// each axis, on a large screen too.
+const GRID_BUDGET: calc_skin::Budget = calc_skin::Budget { cells: 16_384, ..dna_kit::PAGE_BUDGET };
 
 #[derive(Clone, Copy, Default)]
 struct ViewportScroll {
@@ -1672,22 +1676,12 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         })
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.insert-worksheet", "Insert Worksheet", &["Shift+F11"], move |_| {
-            let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
-                return Err("Select a worksheet cell.".into());
-            };
-            let known: Vec<Sheet> = session.summary().map(|book| book.sheets.iter().map(|sheet| sheet.sheet).collect()).unwrap_or_default();
-            // Excel activates the worksheet it inserts.
-            session.local::<AwaitingNewSheet>().0.set_value(Some(known));
-            session.submit(Batch {
-                id: String::new(),
-                workbook: Some(stamp.workbook),
-                base: Some(stamp.model),
-                expects: Vec::new(),
-                selection_seq: None,
-                label: Some("Insert Worksheet".into()),
-                changes: vec![Change::Model(ModelChange::InsertWorksheetBefore { before: Sheet(at.0, at.1) })],
-            });
-            Ok(())
+            insert_worksheet(session, |at| ModelChange::InsertWorksheetBefore { before: at })
+        })
+        .when("mode:ready && writable"),
+        // The New Sheet button after the tabs puts the sheet after the active one.
+        ViewCommand::new(view, "grid.new-worksheet", "New Sheet", &[], move |_| {
+            insert_worksheet(session, |at| ModelChange::InsertWorksheetAfter { after: at })
         })
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.edit-cell", "Edit the cell", &["F2"], move |_| {
@@ -1903,6 +1897,7 @@ fn enable_worksheet_pointing(session: Session, assist: FormulaAssist, references
             }
         },
     );
+    assist.set_pointing_anywhere(Signal::derive(move || session.mode() == InputMode::Point));
     let use_table_names = preferences::table_names(session);
     let generate_getpivotdata = preferences::generate_getpivotdata(session);
     assist.set_pointing_cell_range(move |(top, left, bottom, right), click| {
@@ -2074,7 +2069,31 @@ fn InlineCellEditor(
     on_cleanup(move || {
         mounted_editor.try_set(None);
     });
-    reclaim_keys(session, assist);
+    // Excel's in-cell keys: in Enter mode an arrow that cannot point at a cell enters the draft and
+    // moves the selection, as Enter does; Edit mode leaves the arrows to the caret.
+    let on_key = Callback::new(move |event: leptos::ev::KeyboardEvent| {
+        if session.mode() != InputMode::Enter || event.ctrl_key() || event.alt_key() || event.meta_key()
+            || event.is_composing()
+        {
+            return;
+        }
+        let command = match (event.key().as_str(), event.shift_key()) {
+            ("ArrowDown", false) => "grid.move-down",
+            ("ArrowUp", false) => "grid.move-up",
+            ("ArrowLeft", false) => "grid.move-left",
+            ("ArrowRight", false) => "grid.move-right",
+            ("ArrowDown", true) => "grid.extend-down",
+            ("ArrowUp", true) => "grid.extend-up",
+            ("ArrowLeft", true) => "grid.extend-left",
+            ("ArrowRight", true) => "grid.extend-right",
+            _ => return,
+        };
+        event.prevent_default();
+        event.stop_propagation();
+        session.commit_edit_then(move || {
+            let _ = session.command(command);
+        });
+    });
     view! {
         <div class="dna-inline-editor" data-dna-editor="true"
             on:pointerdown=move |event: leptos::ev::PointerEvent| {
@@ -2085,38 +2104,69 @@ fn InlineCellEditor(
                     event.prevent_default();
                 }
             }
-            on:click=|event| event.stop_propagation()
+            on:input=move |_| {
+                // Typing after a pointed reference goes back to entering the formula (Excel's Point
+                // mode lasts until the next character). Pointing writes the field without an input event.
+                if session.mode() == InputMode::Point {
+                    session.resume_entry_after_point();
+                }
+            }
+            on:click=move |event| {
+                event.stop_propagation();
+                // A click inside the cell's own text moves its caret: Excel's Edit mode.
+                session.start_caret_edit();
+            }
             on:dblclick=|event| event.stop_propagation()>
-            {assist.anchored_field(Signal::derive(Vec::new), None, 1, "")}
+            {assist.anchored_field(Signal::derive(Vec::new), Some(on_key), 1, "")}
         </div>
     }.into_any()
 }
 
-/// A frame that redraws the worksheet window builds the in-cell editor again while its draft is
-/// open, and removing the old field leaves the keys with the document body: everything typed after
-/// it was lost (Windows, 2026-12-11: A12 kept "67" of "678" and the rest of the typing). The shell
-/// moves the caret only when a draft starts, so the new field takes the keys back itself, at the
-/// end of the draft (where the keys typed meanwhile went), unless the person has moved them to
-/// another control (the Formula Bar, a dialog).
-fn reclaim_keys(session: Session, assist: FormulaAssist) {
-    let field = assist.field;
-    request_animation_frame(move || {
-        // A quick Enter or another redraw may already have disposed this editor.
-        let Some(input) = field.try_get_untracked().flatten() else { return };
+/// The one in-cell editor of a draft stays the same element for the whole draft. The worksheet
+/// window redraws its table whenever a cell, the geometry or the window changes (a recalculation,
+/// a reply to an earlier Enter), and each redraw gives the edited cell a new slot: the editor moves
+/// into it with its text, caret and undo history, and keeps the keys. Rebuilding the editor in each
+/// redraw sent the keys typed meanwhile to the document body and its caret to the end of the draft
+/// (dc-kiafv). The first slot an editor reaches also takes the keys from the worksheet, at once
+/// rather than a frame later, so a fast key after the one that opened the draft lands in it.
+#[component]
+fn EditorSlot(session: Session, mounted_editor: RwSignal<Option<FormulaAssist>, LocalStorage>) -> impl IntoView {
+    let slot = NodeRef::<leptos::html::Span>::new();
+    Effect::new(move |_| {
+        let (Some(slot), Some(assist)) = (slot.get(), mounted_editor.get()) else { return };
+        let Some(field) = assist.field.get_untracked() else { return };
+        let Some(editor) = field.closest(".dna-inline-editor").ok().flatten() else { return };
+        let first = editor.get_attribute("data-dna-slotted").is_none();
+        let parent = editor.parent_element();
+        if parent.as_ref().is_some_and(|parent| parent.is_same_node(Some(AsRef::<leptos::web_sys::Node>::as_ref(&slot)))) {
+            return;
+        }
+        let (start, end) = (field.selection_start().ok().flatten(), field.selection_end().ok().flatten());
+        let _ = slot.append_child(&editor);
+        let _ = editor.set_attribute("data-dna-slotted", "true");
         if !session.edit().is_some_and(|draft| draft.surface == EditSurface::Cell) {
             return;
         }
+        // Take the keys only from the worksheet itself (the page when a redraw removed the field),
+        // never from the Formula Bar, a dialog or another field the person moved to.
         let lost = document().active_element().is_none_or(|element| {
             element.tag_name() == "BODY" || element.tag_name() == "HTML"
                 || element.matches("[data-dnacalc=grid], .dna-book-stage").unwrap_or(false)
         });
-        if lost && input.is_connected() {
-            let _ = input.focus();
-            let end = input.value().encode_utf16().count();
-            assist.caret.set(end);
-            let _ = input.set_selection_range(end as u32, end as u32);
+        if !lost {
+            return;
+        }
+        let _ = field.focus();
+        if first {
+            let end = field.value().encode_utf16().count() as u32;
+            let caret = session.edit().and_then(|draft| draft.initial_caret).unwrap_or(end).min(end);
+            let _ = field.set_selection_range(caret, caret);
+            assist.caret.set(caret as usize);
+        } else if let (Some(start), Some(end)) = (start, end) {
+            let _ = field.set_selection_range(start, end);
         }
     });
+    view! { <span class="dna-editor-slot" node_ref=slot></span> }
 }
 
 fn heading_area(at: Key, rows: bool, first: u32, last: u32) -> Area {
@@ -2331,13 +2381,15 @@ fn heading_click(session: Session, event: leptos::ev::MouseEvent, heading: Optio
 fn axis_dividers(session: Session, rows: bool, index: u32, hidden_before: bool) -> impl IntoView {
     // The leading edge belongs to the hidden band immediately before this heading.
     // Test its actual size so scrolled-out bands never get an unhide handle.
+    // Excel's grip straddles the line: the start of each heading is the previous band's grip too.
     view! {
-        {hidden_before.then(|| autofit_divider(session, rows, index - 1, true))}
-        {autofit_divider(session, rows, index, false)}
+        {hidden_before.then(|| autofit_divider(session, rows, index - 1, true, false))}
+        {(index > 1 && !hidden_before).then(|| autofit_divider(session, rows, index - 1, false, true))}
+        {autofit_divider(session, rows, index, false, false)}
     }
 }
 
-fn autofit_divider(session: Session, rows: bool, index: u32, reveal: bool) -> impl IntoView {
+fn autofit_divider(session: Session, rows: bool, index: u32, reveal: bool, lead: bool) -> impl IntoView {
     let (axis, command) = if rows {
         ("row", "grid.autofit-rows")
     } else {
@@ -2345,12 +2397,8 @@ fn autofit_divider(session: Session, rows: bool, index: u32, reveal: bool) -> im
     };
     view! {
         <span class="dna-axis-divider" data-axis=axis data-band=index
-            aria-hidden="true" class:dna-axis-reveal=reveal
-            on:pointerdown=move |event| axis_resize::begin(session, event, rows, index, reveal)
-            on:pointermove=move |event| axis_resize::update(session, event)
-            on:pointerup=move |event| axis_resize::finish(session, event)
-            on:pointercancel=move |event| axis_resize::cancel(session, event)
-            on:lostpointercapture=move |event| axis_resize::cancel(session, event)
+            aria-hidden="true" class:dna-axis-reveal=reveal class:dna-axis-lead=lead
+            on:pointerdown=move |event| axis_resize::begin(session, event, rows, index, reveal, lead)
             on:dblclick=move |event: leptos::ev::MouseEvent| {
                 if event.button() != 0 { return; }
                 event.stop_propagation();
@@ -2360,7 +2408,26 @@ fn autofit_divider(session: Session, rows: bool, index: u32, reveal: bool) -> im
     }
 }
 
-#[derive(PartialEq)]
+fn insert_worksheet(session: Session, change: impl FnOnce(Sheet) -> ModelChange) -> Result<(), String> {
+    let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
+        return Err("Select a worksheet cell.".into());
+    };
+    let known: Vec<Sheet> = session.summary().map(|book| book.sheets.iter().map(|sheet| sheet.sheet).collect()).unwrap_or_default();
+    // Excel activates the worksheet it inserts.
+    session.local::<AwaitingNewSheet>().0.set_value(Some(known));
+    session.submit(Batch {
+        id: String::new(),
+        workbook: Some(stamp.workbook),
+        base: Some(stamp.model),
+        expects: Vec::new(),
+        selection_seq: None,
+        label: Some("Insert Worksheet".into()),
+        changes: vec![Change::Model(change(Sheet(at.0, at.1)))],
+    });
+    Ok(())
+}
+
+#[derive(Clone, PartialEq)]
 struct VisibleWorksheet {
     area: Area,
     geometry: Option<WorksheetGeometry>,
@@ -2394,7 +2461,7 @@ fn worksheet(
         })
     });
     let point_geometry = editable.then(|| session.following::<query::Geometry>());
-    let cells = session.following::<query::Cells>();
+    let cells = session.following_with_budget::<query::Cells>(GRID_BUDGET);
     let calc = session.following::<query::CalcState>();
     let format_stale = move || match calc.at(Some(query::CalcState)) {
         Live::Ready(answer) => dna_kit::stale_values::strikes_stale_cells(
@@ -2403,7 +2470,7 @@ fn worksheet(
         ),
         _ => false,
     };
-    let worksheet_window = Memo::new(move |_| {
+    let worksheet_window = Memo::new(move |previous: Option<&Option<VisibleWorksheet>>| {
         let reference_sheet = point_sheet();
         let read = point_geometry.map(|watch| watch.at(reference_sheet.map(|sheet| query::Geometry { sheet })));
         let geometry = if reference_sheet.is_some() {
@@ -2431,7 +2498,14 @@ fn worksheet(
             [only] => Interest::Area(*only),
             _ => Interest::Areas(areas),
         };
-        let Live::Ready(window) = cells.at(Some(query::Cells { interest })) else { return None; };
+        let Live::Ready(window) = cells.at(Some(query::Cells { interest })) else {
+            // While the next window of the same sheet loads, the one drawn stays: a scroll that
+            // moves the window never blanks the grid (dc-necv1).
+            let workbook = session.stamp().map(|stamp| stamp.workbook);
+            return previous.and_then(Option::as_ref).filter(|shown| {
+                Some(shown.stamp.workbook) == workbook && (shown.area.0.0, shown.area.0.1) == (first.0, first.1)
+            }).cloned();
+        };
         Some(VisibleWorksheet { area, geometry, frozen_rows, frozen_columns, row_bands,
             column_bands, stamp: window.stamp, window: window.body })
     });
@@ -2530,14 +2604,29 @@ fn worksheet(
     let scroll = session.local::<ViewportScroll>();
     if editable {
         scroll.scrolled.set(false);
+        // A cell that becomes active is scrolled into view, as Excel's arrow keys, Enter and Tab
+        // do: the grid's scroll position is kept when the drawn window changes (dc-necv1).
+        Effect::new(move |previous: Option<Option<Key>>| {
+            let at = session.active();
+            if let (Some(previous), Some(at)) = (previous, at)
+                && previous != Some(at)
+                && !session.scroll_lock()
+            {
+                scroll.reveal_active.set(Some(at));
+            }
+            at
+        });
         Effect::new(move |_| {
             let Some(target) = scroll.reveal_active.get() else {
                 return;
             };
-            scroll.reveal_active.set(None);
             if session.active() != Some(target) {
+                scroll.reveal_active.set(None);
                 return;
             }
+            // The window holding the cell may still be loading: the window drawn stays until it
+            // comes (dc-necv1), and the reveal waits for it.
+            worksheet_window.track();
             let (Some(grid), Some(content)) = (focus.get_untracked(), content.get_untracked()) else {
                 return;
             };
@@ -2546,6 +2635,7 @@ fn worksheet(
             let Some(cell) = element("td.dna-active") else {
                 return;
             };
+            scroll.reveal_active.set(None);
             let Some((left, top)) = offset_within(cell.clone(), &content) else {
                 return;
             };
@@ -2584,6 +2674,12 @@ fn worksheet(
     let wheel = leptos::tachys::html::event::on(
         leptos::tachys::html::event::Custom::new("wheel"),
         move |event: leptos::ev::WheelEvent| {
+            if editable && axis_resize::active(session) {
+                // A resize being dragged keeps the worksheet still: the wheel neither scrolls nor
+                // moves the edge being dragged (dc-necv1).
+                event.prevent_default();
+                return;
+            }
             if editable && event.ctrl_key() && !event.shift_key() && event.delta_y() != 0.0 {
                 event.prevent_default();
                 if session.mode() == InputMode::Ready {
@@ -2597,6 +2693,24 @@ fn worksheet(
             data-provenance-tints=move || provenance_tints().to_string()
             data-format-stale=move || format_stale().to_string()
             role="region" aria-label="Worksheet grid"
+            // The worksheet takes text as Excel's window does: an IME, dictation or the emoji
+            // panel give text without a key press of their own, and only an editable focus receives
+            // it. The grid is an editing host whose content is not editable: the text it receives
+            // starts the active cell's entry ([`grid_text`]), and nothing is ever written into it.
+            contenteditable=editable.then_some("true")
+            spellcheck=editable.then_some("false")
+            autocapitalize=editable.then_some("off")
+            translate=editable.then_some("no")
+            on:beforeinput=move |event: leptos::web_sys::InputEvent| {
+                if editable {
+                    grid_text::before_input(session, &event);
+                }
+            }
+            on:compositionend=move |event: leptos::web_sys::CompositionEvent| {
+                if editable {
+                    grid_text::composed(session, &event);
+                }
+            }
             on:keydown=move |event: leptos::ev::KeyboardEvent| {
                 if editable && event.key() == "Escape" && range_drag::captured(session)
                     && (event.shift_key() || event.ctrl_key() || event.alt_key() || event.meta_key())
@@ -2628,13 +2742,17 @@ fn worksheet(
                     cell_menu::on_context(session, &event);
                 }
             }
-            on:pointermove=move |event| {
-                if editable && !point_marks::move_border(session, &event) {
+            on:pointermove=move |event: leptos::ev::PointerEvent| {
+                if editable && axis_resize::active(session) {
+                    axis_resize::update(session, event);
+                } else if editable && !point_marks::move_border(session, &event) {
                     range_drag::update(session, &event);
                 }
             }
-            on:pointerup=move |event| {
-                if editable && !point_marks::finish(session, &event, true) {
+            on:pointerup=move |event: leptos::ev::PointerEvent| {
+                if editable && axis_resize::active(session) {
+                    axis_resize::finish(session, event.clone());
+                } else if editable && !point_marks::finish(session, &event, true) {
                     range_drag::finish(session, &event);
                 }
                 if editable && event.button() == 0 && painted_drag.get_untracked()
@@ -2644,7 +2762,10 @@ fn worksheet(
                 }
                 end_drag(event);
             }
-            on:pointercancel=move |event| {
+            on:pointercancel=move |event: leptos::ev::PointerEvent| {
+                if editable {
+                    axis_resize::cancel(session, event.clone());
+                }
                 painted_drag.set(false);
                 link_press.set(None);
                 if editable && !point_marks::finish(session, &event, false) {
@@ -2652,7 +2773,10 @@ fn worksheet(
                 }
                 end_drag(event);
             }
-            on:lostpointercapture=move |event| {
+            on:lostpointercapture=move |event: leptos::ev::PointerEvent| {
+                if editable {
+                    axis_resize::cancel(session, event.clone());
+                }
                 if editable && !point_marks::finish(session, &event, false) {
                     range_drag::lost_capture(session, &event);
                 }
@@ -2666,11 +2790,13 @@ fn worksheet(
                     let position = (viewport.scroll_left(), viewport.scroll_top());
                     scroll.scrolled.set(position != (0, 0));
                     chart_scroll.set(position);
+                    paging::follow(session);
                     paging::scrolled(session);
                 }
             }
         >
-            <div class="dna-sheet-content" node_ref=content
+            {editable.then(grid_text::anchor)}
+            <div class="dna-sheet-content" node_ref=content contenteditable=editable.then_some("false")
                 style=("--dna-worksheet-scale", move || worksheet_window.with(|shown| {
                     let geometry = shown.as_ref().and_then(|shown| shown.geometry.as_ref());
                     geometry.map(|geometry| worksheet_display_zoom(geometry.zoom).to_string())
@@ -2686,7 +2812,10 @@ fn worksheet(
                 let reference_sheet = point_sheet();
                 if editable && reference_sheet.is_none() {
                     paging::restore_from_runtime(session);
-                    untrack(|| paging::restore(session, Area(first, last)));
+                    untrack(|| {
+                        paging::shown(session, Area(first, last));
+                        paging::restore(session, Area(first, last));
+                    });
                 }
                 if reference_sheet.is_none() && point_viewport.get_value().is_some() {
                     // The loading placeholder can clamp scroll to zero. Restore after the home grid mounts.
@@ -3164,9 +3293,8 @@ fn worksheet(
                                                 class:dna-move-end=merged::edges(target, drawn).3></span>
                                         }.into_any())
                                     })}
-                                {move || point_references.filter(|_| inline_edit.get() == Some(key)).map(|references| {
-                                    view! { <InlineCellEditor session=session references=references
-                                        mounted_editor=mounted_editor select_cell=select_drawn/> }.into_any()
+                                {move || (point_references.is_some() && inline_edit.get() == Some(key)).then(|| {
+                                    view! { <EditorSlot session=session mounted_editor=mounted_editor/> }
                                 })}
                             </td>
                         })
@@ -3241,7 +3369,21 @@ fn worksheet(
                 }.into_any()
             })}
             {editable.then(|| trace::layer(session, content, page))}
+            // The draft's one in-cell editor. Its cell's slot adopts it ([`EditorSlot`]); it waits
+            // here only while that cell is not drawn.
+            <div class="dna-editor-park">
+                {move || point_references.zip(inline_edit.get()).map(|(references, at)| {
+                    let select_cell = move || {
+                        let merges = worksheet_window.with_untracked(|shown| shown.as_ref()
+                            .and_then(|shown| shown.geometry.as_ref()).map(|g| g.merges.clone()).unwrap_or_default());
+                        select_cell_or_merge(session, at, &merges);
+                    };
+                    view! { <InlineCellEditor session=session references=references
+                        mounted_editor=mounted_editor select_cell=select_cell/> }.into_any()
+                })}
             </div>
+            </div>
+            <div class="dna-sheet-overlays" contenteditable=editable.then_some("false")>
             {editable.then(|| axis_resize::tooltip(session))}
             {editable.then(|| fill_handle::menu(session))}
             {editable.then(|| range_drop::view(session))}
@@ -3257,11 +3399,12 @@ fn worksheet(
                     {range_drag::address_of(preview.target)}
                 </output>
             })}
+            </div>
         </div>
     }
     .add_any_attr(wheel);
     if editable {
-        scrollbars::layout(focus, content, chart_scroll, session.local::<GridViewport>().0, worksheet).into_any()
+        scrollbars::layout(session, focus, content, session.local::<GridViewport>().0, worksheet).into_any()
     } else {
         worksheet.into_any()
     }

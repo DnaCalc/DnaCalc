@@ -16,6 +16,9 @@ struct Page {
     area: Area,
     scroll: (f64, f64),
     stationary: Option<Key>,
+    /// The window a scroll moved ([`follow`]): it is put under the scroll position the person has
+    /// reached by the time it is drawn, before the frame is painted.
+    follow: bool,
 }
 
 impl Page {
@@ -39,6 +42,16 @@ struct Paging {
     settling: RwSignal<Option<leptos::leptos_dom::helpers::TimeoutHandle>>,
     /// The sheet whose window the runtime was last asked about: a reload asks once per workbook sheet.
     asked: RwSignal<Option<(WorkbookId, Sheet)>>,
+    /// The window the grid's table shows now (the next one may still be loading).
+    shown: RwSignal<Option<(WorkbookId, Area)>>,
+    /// Where the scrolling body's top left is on the sheet, in painted pixels from the first
+    /// scrolling column and row: what the scroll bars show.
+    offset: RwSignal<(f64, f64)>,
+    /// How far the scroll bars reach, in the same pixels: past the scroll position by a few
+    /// windows, so a scroll can always go on (Excel's bars grow as the window moves down).
+    extent: RwSignal<(f64, f64)>,
+    /// The offset when the window being loaded was asked for, and when (ms).
+    moved_from: RwSignal<Option<((f64, f64), f64)>>,
 }
 
 /// The window the grid last drew, with its workbook: a cell still inside it keeps it.
@@ -87,10 +100,13 @@ fn fill_viewport(session: Session, area: Area) -> Area {
     let geometry = answer.body;
     let measures = super::worksheet_metrics(&geometry).scaled(super::worksheet_display_zoom(geometry.zoom));
     let scale = super::column_display_scale(geometry.show_formulas);
-    let rows = measures.row_at(measures.row_start(first.2) + f64::from(height.max(0)), super::LAST_ROW);
-    let columns = measures.col_at(measures.col_start(first.3) + f64::from(width.max(0)) / scale, super::LAST_COLUMN);
+    // Beyond the window, a scroll has room to move natively while the next window loads
+    // ([`follow`]): one more window of rows and half a window of columns. Every redraw builds
+    // the whole table, so the margin stays small.
+    let rows = measures.row_at(measures.row_start(first.2) + 2.0 * f64::from(height.max(0)), super::LAST_ROW);
+    let columns = measures.col_at(measures.col_start(first.3) + 1.5 * f64::from(width.max(0)) / scale, super::LAST_COLUMN);
     let (mut last_row, mut last_column) = (last.2.max(rows), last.3.max(columns));
-    let budget = dna_kit::PAGE_BUDGET.cells;
+    let budget = super::GRID_BUDGET.cells;
     let span = |first: u32, last: u32| u64::from(last - first + 1);
     if span(first.2, last_row) * span(first.3, last_column) > budget {
         let fit = (budget / span(first.3, last_column)).max(1) as u32;
@@ -110,6 +126,22 @@ pub(super) fn restore(session: Session, area: Area) {
         .get_untracked()
         .filter(|page| fill_viewport(session, page.area) == area)
     {
+        if page.follow {
+            // After the new table is in the page and before anything else happens or is painted.
+            queue_microtask(move || {
+                if viewport.pending.try_get_untracked().flatten() != Some(page) {
+                    return;
+                }
+                let Some(grid) = session.local::<super::autofit::GridElement>().0.get_untracked() else { return };
+                let now = viewport.offset.get_untracked();
+                let from = viewport.moved_from.get_untracked().map_or(now, |(from, _)| from);
+                let moved = Page { scroll: (page.scroll.0 + now.0 - from.0, page.scroll.1 + now.1 - from.1), ..page };
+                moved.apply(&grid);
+                viewport.pending.try_set(None);
+                viewport.moved_from.try_set(None);
+            });
+            return;
+        }
         request_animation_frame(move || {
             if viewport.pending.try_get_untracked().flatten() != Some(page)
                 || !session
@@ -424,6 +456,7 @@ fn pan(session: Session, axis: Axis, forward: bool, distance: Distance, extend: 
         area,
         scroll,
         stationary: (locked || extend).then_some(at),
+        follow: false,
     };
     if fill_viewport(session, area) != drawn {
         model.pending.set(Some(page));
@@ -448,6 +481,188 @@ fn pan(session: Session, axis: Axis, forward: bool, distance: Distance, extend: 
         }
     }
     Ok(())
+}
+
+/// One axis of the scrolling body, in painted pixels from the sheet's first band.
+#[derive(Clone, Copy)]
+struct Span {
+    /// The first band the drawn window shows past the frozen ones, and its last band.
+    first: u32,
+    last: u32,
+    /// The first scrolling band: after the frozen panes.
+    first_scrolling: u32,
+    /// Where the body's top (or left) edge is, and how much of the sheet the body shows.
+    offset: f64,
+    available: f64,
+}
+
+/// The scroll position of the drawn window: each axis's [`Span`], with the measures it was taken in.
+struct Position {
+    at: Key,
+    workbook: WorkbookId,
+    measures: GridMetrics,
+    column_scale: f64,
+    shown: Area,
+    rows: Span,
+    columns: Span,
+}
+
+impl Position {
+    fn read(session: Session) -> Option<Self> {
+        let at = session.active()?;
+        let workbook = session.stamp()?.workbook;
+        let Live::Ready(answer) = session.worksheet_geometry() else { return None };
+        let geometry = answer.body;
+        let grid = session.local::<super::autofit::GridElement>().0.get_untracked()?;
+        let (shown_workbook, shown) = session.local::<Paging>().shown.get_untracked()?;
+        if shown_workbook != workbook || (shown.0.0, shown.0.1) != (at.0, at.1) {
+            return None;
+        }
+        let mut measures = super::worksheet_metrics(&geometry).scaled(super::worksheet_display_zoom(geometry.zoom));
+        measure_rows(&grid, &geometry, &mut measures);
+        let column_scale = super::column_display_scale(geometry.show_formulas);
+        let element = |selector| grid.query_selector(selector).ok().flatten()?.dyn_into::<HtmlElement>().ok();
+        let heading_height = element("thead").map_or(measures.header_h, |head| f64::from(head.offset_height()));
+        let heading_width = element("tbody th").map_or(measures.header_w, |head| f64::from(head.offset_width()));
+        let Area(first, last) = shown;
+        let frozen_rows = geometry.frozen_rows.min(super::PAGE_ROWS);
+        let frozen_columns = geometry.frozen_columns.min(super::PAGE_COLUMNS);
+        let span = |first: u32, last: u32, frozen: u32, scroll: i32, client: i32, heading: f64, start: &dyn Fn(u32) -> f64| {
+            let first_scrolling = frozen + 1;
+            Span {
+                first: first.max(first_scrolling),
+                last,
+                first_scrolling,
+                offset: start(first.max(first_scrolling)) - start(first_scrolling) + f64::from(scroll.max(0)),
+                available: (f64::from(client) - heading - (start(first_scrolling) - start(1))).max(1.0),
+            }
+        };
+        let rows = span(first.2, last.2, frozen_rows, grid.scroll_top(), grid.client_height(), heading_height,
+            &|row| measures.row_start(row));
+        let columns = span(first.3, last.3, frozen_columns, grid.scroll_left(), grid.client_width(), heading_width,
+            &|column| measures.col_start(column) * column_scale);
+        Some(Self { at, workbook, measures, column_scale, shown, rows, columns })
+    }
+
+    fn row_start(&self, row: u32) -> f64 {
+        self.measures.row_start(row) - self.measures.row_start(self.rows.first_scrolling)
+    }
+
+    fn column_start(&self, column: u32) -> f64 {
+        (self.measures.col_start(column) - self.measures.col_start(self.columns.first_scrolling)) * self.column_scale
+    }
+
+    fn row_at(&self, offset: f64) -> u32 {
+        let origin = self.measures.row_start(self.rows.first_scrolling);
+        self.measures.row_at(origin + offset.max(0.0), super::LAST_ROW).max(self.rows.first_scrolling)
+    }
+
+    fn column_at(&self, offset: f64) -> u32 {
+        let origin = self.measures.col_start(self.columns.first_scrolling);
+        self.measures.col_at(origin + offset.max(0.0) / self.column_scale, super::LAST_COLUMN)
+            .max(self.columns.first_scrolling)
+    }
+
+    /// The scroll bars' reach, as the furthest offset: two windows past the body and never short
+    /// of the drawn window, within the sheet.
+    fn extent(&self) -> (f64, f64) {
+        let reach = |span: Span, end: f64, sheet: f64| {
+            (span.offset + 2.0 * span.available).max(end - span.available).min(sheet - span.available).max(0.0)
+        };
+        (
+            reach(self.columns, self.column_start(self.columns.last + 1), self.column_start(super::LAST_COLUMN + 1)),
+            reach(self.rows, self.row_start(self.rows.last + 1), self.row_start(super::LAST_ROW + 1)),
+        )
+    }
+
+    /// Draw the window around the body placed at `offset` (columns, rows): a window above and to
+    /// the left of it, so a scroll back has room as well. The table already drawn stays until
+    /// the new one arrives ([`restore`] then puts it under the position reached meanwhile).
+    fn move_to(&self, session: Session, offset: (f64, f64), follow: bool) {
+        let model = session.local::<Paging>();
+        let column = self.column_at(offset.0 - 0.25 * self.columns.available);
+        let row = self.row_at(offset.1 - 0.5 * self.rows.available);
+        let key = |row, column| Key(self.at.0, self.at.1, row, column);
+        let area = fill_viewport(session, Area(key(row, column), key(row, column)));
+        let scroll = (offset.0 - self.column_start(column), offset.1 - self.row_start(row));
+        let page = Page { workbook: self.workbook, area, scroll, stationary: Some(self.at), follow };
+        model.current.set(Some(page));
+        if area == self.shown {
+            model.pending.set(None);
+            if let Some(grid) = session.local::<super::autofit::GridElement>().0.get_untracked() {
+                page.apply(&grid);
+            }
+        } else {
+            model.moved_from.set(Some((model.offset.get_untracked(), now())));
+            model.pending.set(Some(page));
+        }
+    }
+}
+
+fn now() -> f64 {
+    leptos::web_sys::window().and_then(|window| window.performance()).map_or(0.0, |clock| clock.now())
+}
+
+/// The table the grid has just drawn, for [`follow`].
+pub(super) fn shown(session: Session, area: Area) {
+    if let Some(stamp) = session.stamp() {
+        let shown = session.local::<Paging>().shown;
+        if shown.get_untracked() != Some((stamp.workbook, area)) {
+            shown.set(Some((stamp.workbook, area)));
+        }
+    }
+}
+
+/// A scroll of the grid (wheel, touchpad, keys, scroll bar): the scroll bars follow it, and when
+/// it nears an edge of the drawn window the window moves with it, so a scroll never stops at the
+/// edge of what is drawn (dc-necv1). The active cell stays where it is, as in Excel.
+pub(super) fn follow(session: Session) {
+    let model = session.local::<Paging>();
+    let Some(position) = Position::read(session) else { return };
+    let offset = (position.columns.offset, position.rows.offset);
+    model.offset.set(offset);
+    model.extent.set(position.extent());
+    if let Some(page) = model.pending.get_untracked() {
+        // The next window is loading; the position reached meanwhile is kept for it. One that
+        // has not come in a second will not (the grid was resized meanwhile): it is dropped.
+        let stale = page.follow && model.moved_from.get_untracked().is_none_or(|(_, at)| now() - at > 1000.0);
+        if !stale {
+            return;
+        }
+        model.pending.set(None);
+        model.moved_from.set(None);
+    }
+    // Within a quarter of a window of the drawn rows' edge, or a tenth of the columns', the
+    // window moves: half a window of rows and a quarter of one of columns stay on each side.
+    let near = |span: Span, start: &dyn Fn(u32) -> f64, limit: u32, margin: f64| {
+        let before = span.offset - start(span.first);
+        let after = start(span.last + 1) - (span.offset + span.available);
+        (after < margin * span.available && span.last < limit)
+            || (before < margin * span.available && span.first > span.first_scrolling)
+    };
+    if near(position.rows, &|row| position.row_start(row), super::LAST_ROW, 0.25)
+        || near(position.columns, &|column| position.column_start(column), super::LAST_COLUMN, 0.1)
+    {
+        position.move_to(session, offset, true);
+    }
+}
+
+/// The scroll bars' position and reach, in painted pixels (columns, rows).
+pub(super) fn scroll_bars(session: Session) -> (RwSignal<(f64, f64)>, RwSignal<(f64, f64)>) {
+    let model = session.local::<Paging>();
+    (model.offset, model.extent)
+}
+
+/// A scroll bar moved to `offset` on its axis: the window there is drawn.
+pub(super) fn scroll_to(session: Session, rows: bool, offset: f64) {
+    let Some(position) = Position::read(session) else { return };
+    let current = (position.columns.offset, position.rows.offset);
+    let target = if rows { (current.0, offset) } else { (offset, current.1) };
+    let model = session.local::<Paging>();
+    model.offset.set(target);
+    model.extent.set(position.extent());
+    // A scroll bar jumps: the window is drawn at the target, not where the body was.
+    position.move_to(session, target, false);
 }
 
 pub(super) fn commands(view: &calc_skin::ViewId, session: Session) -> [ViewCommand; 8] {
@@ -495,7 +710,11 @@ fn report_settled(session: Session) {
     let Live::Ready(answer) = session.worksheet_geometry() else { return; };
     let geometry = answer.body;
     let Some(grid) = session.local::<super::autofit::GridElement>().0.get_untracked() else { return; };
-    let Area(first, _) = projected(session, at);
+    let shown = session.local::<Paging>().shown.get_untracked()
+        .filter(|(workbook, area)| session.stamp().is_some_and(|stamp| stamp.workbook == *workbook)
+            && (area.0.0, area.0.1) == (at.0, at.1))
+        .map(|(_, area)| area);
+    let Area(first, _) = shown.unwrap_or_else(|| projected(session, at));
     let mut measures = super::worksheet_metrics(&geometry).scaled(super::worksheet_display_zoom(geometry.zoom));
     measure_rows(&grid, &geometry, &mut measures);
     let (row, column) = settled_top_left(
@@ -567,6 +786,7 @@ fn restored_window(row: u32, column: u32, active: Option<Key>, sheet: (u32, u32)
         ),
         scroll: (0.0, 0.0),
         stationary: active,
+        follow: false,
     }
 }
 

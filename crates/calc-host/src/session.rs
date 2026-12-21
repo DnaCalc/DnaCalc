@@ -1757,17 +1757,10 @@ impl HostSession {
                 };
                 let after_selection = match &command {
                     crate::WorkbookCommand::Paste(plan) => plan.selection(),
-                    crate::WorkbookCommand::Sheet { sheet: Some(sheet), change: crate::SheetChange::Remove }
-                        if self.selected_sheet() == Some(*sheet) =>
-                    {
-                        self.adjacent_visible_sheet(*sheet)
-                            .filter(|tab| tab.kind() == calc_doc_model::SheetKind::Worksheet)
-                            .map(|tab| {
-                                self.remembered_selection(tab.id()).unwrap_or_else(|| {
-                                    self.worksheet_start(tab.id())
-                                })
-                            })
-                    }
+                    crate::WorkbookCommand::Sheet {
+                        sheet: Some(sheet),
+                        change: crate::SheetChange::Remove | crate::SheetChange::Hide,
+                    } => self.selection_leaving(*sheet),
                     _ => None,
                 };
                 let mut held = Vec::new();
@@ -1890,7 +1883,21 @@ impl HostSession {
                 history => {
                     let edits = self.authored_edits(edits);
                     let anchors = self.spills_entered_into(&edits);
-                    let selection = history.as_ref().and_then(|_| self.selection_after_merge(&edits));
+                    let selection = history.as_ref().and_then(|_| {
+                        self.selection_after_merge(&edits).or_else(|| {
+                            // The tab menu's Delete and Hide leave the sheet for the next visible
+                            // one, as Excel does (dc-e0v7r).
+                            edits.iter().find_map(|edit| match edit {
+                                CellEdit::Sheet(
+                                    calc_doc_model::SheetEdit::Remove { sheet }
+                                    | calc_doc_model::SheetEdit::SetVisibility { sheet, .. },
+                                ) if !matches!(edit, CellEdit::Sheet(calc_doc_model::SheetEdit::SetVisibility {
+                                    visibility: calc_doc_model::SheetVisibility::Visible, ..
+                                })) => self.selection_leaving(*sheet),
+                                _ => None,
+                            })
+                        })
+                    });
                     let done = self.edit_with_history(
                         edits,
                         None,
@@ -2400,7 +2407,7 @@ impl HostSession {
         Ok((sheet, edit))
     }
 
-    /// Stage worksheet insertion and rename, cell contents, worksheet properties, PivotTable caches and view-part edits as for commit.
+    /// Stage worksheet insertion, rename, moves, deletion and visibility, cell contents, worksheet properties, PivotTable caches and view-part edits as for commit.
     /// The returned root is for inspection only; the live model, history and calculation stay put.
     pub fn preview_edits(
         &mut self,
@@ -2433,11 +2440,17 @@ impl HostSession {
                     | CellEdit::Charts { .. }
                     | CellEdit::Shapes { .. }
                     | CellEdit::View(_)
-                    | CellEdit::Sheet(calc_doc_model::SheetEdit::Insert { .. } | calc_doc_model::SheetEdit::Rename { .. })
+                    | CellEdit::Sheet(
+                        calc_doc_model::SheetEdit::Insert { .. }
+                            | calc_doc_model::SheetEdit::Rename { .. }
+                            | calc_doc_model::SheetEdit::Move { .. }
+                            | calc_doc_model::SheetEdit::Remove { .. }
+                            | calc_doc_model::SheetEdit::SetVisibility { .. }
+                    )
             )
         }) {
             return Err(IntentError::Workbook(
-                "Preview supports worksheet insertion and rename, rows and columns, cell contents, worksheet properties, page setup, PivotTable caches and view-part edits".into(),
+                "Preview supports worksheet insertion, rename, moves, deletion and visibility, rows and columns, cell contents, worksheet properties, page setup, PivotTable caches and view-part edits".into(),
             ));
         }
         let edits = self.authored_edits(edits.to_vec());
@@ -3018,6 +3031,17 @@ impl HostSession {
 
     // A reverse drag can start in a cell the merge covers. Record the
     // surviving anchor in the same history step so Redo selects it too.
+    /// Where the selection goes when the selected sheet is deleted or hidden: the next visible
+    /// worksheet, as Excel's. None when another sheet is selected.
+    fn selection_leaving(&self, sheet: SheetId) -> Option<Selection> {
+        if self.selected_sheet() != Some(sheet) {
+            return None;
+        }
+        self.adjacent_visible_sheet(sheet)
+            .filter(|tab| tab.kind() == calc_doc_model::SheetKind::Worksheet)
+            .map(|tab| self.remembered_selection(tab.id()).unwrap_or_else(|| self.worksheet_start(tab.id())))
+    }
+
     fn selection_after_merge(&self, edits: &[CellEdit]) -> Option<Selection> {
         let (sheet, merges) = edits.iter().rev().find_map(|edit| match edit {
             CellEdit::Merges { sheet, areas } => Some((*sheet, areas)),

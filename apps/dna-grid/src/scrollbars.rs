@@ -15,20 +15,6 @@ enum Axis {
 }
 
 impl Axis {
-    fn point(self, position: (i32, i32)) -> i32 {
-        match self {
-            Self::Row => position.1,
-            Self::Column => position.0,
-        }
-    }
-
-    fn scroll(self, grid: &HtmlElement, position: i32) {
-        match self {
-            Self::Row => grid.set_scroll_top(position),
-            Self::Column => grid.set_scroll_left(position),
-        }
-    }
-
     fn target(self, grid: &HtmlElement) -> Option<String> {
         let viewport = grid.get_bounding_client_rect();
         let (mut edge, mut band) = match self {
@@ -82,14 +68,15 @@ fn target_label(axis: Axis, band: &Element) -> Option<String> {
 }
 
 /// `viewport` follows the grid's client size, which decides how many rows and columns it draws.
+/// The bars show where the body is on the whole sheet ([`super::paging::scroll_bars`]), not
+/// inside the window drawn: dragging one draws the window there (dc-necv1).
 pub(super) fn layout(
+    session: dna_kit::Session,
     grid: NodeRef<Div>,
     content: NodeRef<Div>,
-    position: RwSignal<(i32, i32)>,
     viewport: RwSignal<(i32, i32)>,
     worksheet: impl IntoView,
 ) -> impl IntoView {
-    let limits = RwSignal::new((0, 0));
     let observer = StoredValue::new_local(None::<(ResizeObserver, Closure<dyn FnMut()>)>);
     Effect::new(move |_| {
         if let (Some(grid), Some(content)) = (grid.get(), content.get())
@@ -98,19 +85,11 @@ pub(super) fn layout(
             let update = {
                 let grid = grid.clone();
                 move || {
-                    let horizontal = grid
-                        .scroll_width()
-                        .saturating_sub(grid.client_width())
-                        .max(0);
-                    let vertical = grid
-                        .scroll_height()
-                        .saturating_sub(grid.client_height())
-                        .max(0);
-                    limits.set((horizontal, vertical));
                     let size = (grid.client_width(), grid.client_height());
                     if viewport.get_untracked() != size {
                         viewport.set(size);
                     }
+                    super::paging::follow(session);
                 }
             };
             update();
@@ -133,22 +112,18 @@ pub(super) fn layout(
     view! {
         <div class="dna-sheet-scroll-layout">
             {worksheet}
-            {thumb(Axis::Row, grid, position, limits)}
-            {thumb(Axis::Column, grid, position, limits)}
+            {thumb(session, Axis::Row, grid)}
+            {thumb(session, Axis::Column, grid)}
         </div>
     }
 }
 
-fn thumb(
-    axis: Axis,
-    grid: NodeRef<Div>,
-    position: RwSignal<(i32, i32)>,
-    limits: RwSignal<(i32, i32)>,
-) -> impl IntoView {
+fn thumb(session: dna_kit::Session, axis: Axis, grid: NodeRef<Div>) -> impl IntoView {
     let (axis_name, aria_label) = match axis {
         Axis::Row => ("row", "Scroll worksheet rows"),
         Axis::Column => ("column", "Scroll worksheet columns"),
     };
+    let (offset, extent) = super::paging::scroll_bars(session);
     let held = RwSignal::new(false);
     let label = RwSignal::new(None::<String>);
     let release = window_event_listener(leptos::ev::pointerup, move |_| {
@@ -169,13 +144,16 @@ fn thumb(
         cancel.remove();
     });
     let update_label = move || label.set(grid.get_untracked().and_then(|grid| axis.target(&grid)));
-    let maximum = move || axis.point(limits.get()).max(1);
-    let value = move || axis.point(position.get());
+    let pick = move |pair: (f64, f64)| match axis {
+        Axis::Row => pair.1,
+        Axis::Column => pair.0,
+    };
+    let maximum = move || pick(extent.get()).round().max(1.0) as i64;
+    let value = move || pick(offset.get()).round().max(0.0) as i64;
     view! {
         <div class="dna-sheet-scrollbar" data-axis=axis_name>
             <input type="range" min="0" step="1" max=maximum prop:value=value
                 data-sheet-scroll=axis_name aria-label=aria_label data-dna-action-field
-                disabled=move || axis.point(limits.get()) == 0
                 on:pointerdown=move |event: leptos::ev::PointerEvent| {
                     if event.button() == 0 {
                         held.set(true);
@@ -183,20 +161,18 @@ fn thumb(
                     }
                 }
                 on:input=move |event| {
-                    if let Some(grid) = grid.get_untracked()
-                        && let Ok(offset) = event_target_value(&event).parse::<i32>()
-                    {
-                        axis.scroll(&grid, offset);
+                    if let Ok(position) = event_target_value(&event).parse::<f64>() {
+                        super::paging::scroll_to(session, matches!(axis, Axis::Row), position);
                         if held.get_untracked() {
                             update_label();
                         }
                     }
                 } />
             {move || label.get().map(|target| {
-                let offset = 100.0 * f64::from(value()) / f64::from(maximum());
+                let at = 100.0 * value() as f64 / maximum() as f64;
                 view! {
                     <output class="dna-sheet-scroll-tip" data-dnacalc="scroll-thumb-target"
-                        style=("--dna-sheet-thumb-position", format!("{offset}%"))>
+                        style=("--dna-sheet-thumb-position", format!("{at}%"))>
                         {target}
                     </output>
                 }

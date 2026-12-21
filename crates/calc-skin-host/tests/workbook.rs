@@ -6994,3 +6994,55 @@ fn grouped_formats_require_the_whole_confirmed_selection_and_matching_rectangles
     assert!(matches!(prepare(vec![b, cell(sheet, 2)], None), Some(Refusal::Invalid { .. })));
     assert!(matches!(prepare(vec![b, a, b], None), Some(Refusal::Invalid { .. })));
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_tab_menu_inserts_after_moves_hides_unhides_and_deletes_worksheets() {
+    let (host, first) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let tabs = || ask(&operator, query::Summary).sheets.iter()
+        .map(|entry| format!("{}{}", entry.name, if entry.visible { "" } else { "~" }))
+        .collect::<Vec<_>>().join("|");
+    let sheet = |name: &str| ask(&operator, query::Summary).sheets.iter()
+        .find(|entry| entry.name == name).unwrap().sheet;
+    operator.commit(revised(1, stamp(), ModelChange::InsertWorksheetAfter { after: first })).unwrap();
+    operator.commit(revised(2, stamp(), ModelChange::InsertWorksheetAfter { after: first })).unwrap();
+    assert_eq!(tabs(), "Sheet1|Sheet3|Sheet2");
+    operator.commit(revised(3, stamp(), ModelChange::MoveSheet { sheet: first, position: 3 })).unwrap();
+    assert_eq!(tabs(), "Sheet3|Sheet2|Sheet1");
+    operator.commit(revised(4, stamp(), ModelChange::SetSheetHidden { sheet: sheet("Sheet2"), hidden: true })).unwrap();
+    assert_eq!(tabs(), "Sheet3|Sheet2~|Sheet1");
+    operator.commit(revised(5, stamp(), ModelChange::SetSheetHidden { sheet: sheet("Sheet2"), hidden: false })).unwrap();
+    // Hiding the active sheet selects the visible sheet next to it, as Excel does.
+    let selected = || host.with_session(SelectionCause::History, |session| session.selection().active.map(|at| Sheet::of(at.sheet())));
+    assert_eq!(selected(), Some(first));
+    operator.commit(revised(6, stamp(), ModelChange::SetSheetHidden { sheet: first, hidden: true })).unwrap();
+    assert_eq!((tabs().as_str(), selected()), ("Sheet3|Sheet2|Sheet1~", Some(sheet("Sheet2"))));
+    operator.commit(revised(7, stamp(), ModelChange::SetSheetHidden { sheet: first, hidden: false })).unwrap();
+    operator.commit(revised(8, stamp(), ModelChange::DeleteSheet { sheet: sheet("Sheet3") })).unwrap();
+    assert_eq!(tabs(), "Sheet2|Sheet1");
+    operator.commit(revised(9, stamp(), ModelChange::SetSheetHidden { sheet: sheet("Sheet2"), hidden: true })).unwrap();
+    // Excel keeps one visible worksheet.
+    assert!(operator.commit(revised(10, stamp(), ModelChange::DeleteSheet { sheet: first })).is_err());
+    assert!(operator.commit(revised(11, stamp(), ModelChange::SetSheetHidden { sheet: first, hidden: true })).is_err());
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_status_bar_figures_count_cells_and_sum_numbers() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    for (row, text) in [(1, "1"), (2, "2"), (3, "text"), (4, "=A1+A2*2.5")] {
+        let id = u64::from(row);
+        operator.commit(revised(id, stamp(), ModelChange::Enter { at: at(row, 1), text: text.into() })).unwrap();
+    }
+    let stats = ask(&operator, query::SelectionStatsOf { areas: vec![Area(at(1, 1), at(6, 1))] });
+    assert_eq!((stats.count, stats.numbers, stats.errors), (4, 3, false));
+    assert_eq!((stats.text.sum.as_str(), stats.text.average.as_str()), ("9", "3"));
+    assert_eq!((stats.text.min.as_str(), stats.text.max.as_str()), ("1", "6"));
+    let whole = ask(&operator, query::SelectionStatsOf { areas: vec![Area(at(1, 1), at(1_048_576, 2))] });
+    assert_eq!((whole.count, whole.numbers, whole.text.sum.as_str()), (4, 3, "9"));
+}

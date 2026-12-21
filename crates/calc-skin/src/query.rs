@@ -148,6 +148,10 @@ query!(
     CompareCells { left: Key, right: Key } => Evidence<crate::CellComparison>,
     |q: &CompareCells| WorkbookQuery::CompareCells { left: q.left, right: q.right });
 query!(
+    /// Excel's status-bar Average, Count, Numerical Count, Minimum, Maximum and Sum of the selection.
+    SelectionStatsOf { areas: Vec<Area> } => crate::SelectionStats,
+    |q: &SelectionStatsOf| WorkbookQuery::SelectionStats { areas: q.areas.clone() });
+query!(
     /// Current worksheet errors and possible roots in the requested scope.
     IssuesIn { scope: SourceRef } => Evidence<Issues>, |q: &IssuesIn| WorkbookQuery::Issues { scope: q.scope.clone() });
 query!(

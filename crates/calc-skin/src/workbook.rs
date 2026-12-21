@@ -221,6 +221,8 @@ pub enum WorkbookQuery {
     },
     DependencyAtlas,
     CompareCells { left: Key, right: Key },
+    /// The status bar's figures over the selected areas.
+    SelectionStats { areas: Vec<Area> },
     Issues {
         scope: SourceRef,
     },
@@ -401,6 +403,41 @@ pub struct SheetSummary {
     pub worksheet: bool,
     #[serde(default)]
     pub chart: bool,
+}
+
+/// Excel's status-bar figures over a selection: Count is the cells that are not empty, the
+/// others are over its numbers. Text, logical values and empty cells are not numbers; with an
+/// error in the selection Excel shows Count alone, so `errors` says to.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelectionStats {
+    pub count: u64,
+    pub numbers: u64,
+    /// The bits of the sum, the minimum and the maximum of the numbers (binary64).
+    pub sum: u64,
+    pub min: Option<u64>,
+    pub max: Option<u64>,
+    pub errors: bool,
+    /// Average, Minimum, Maximum and Sum as the status bar shows them (Excel's General format
+    /// in the workbook's culture); empty without numbers.
+    pub text: SelectionStatsText,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelectionStatsText {
+    pub average: String,
+    pub min: String,
+    pub max: String,
+    pub sum: String,
+}
+
+impl SelectionStats {
+    pub fn sum(&self) -> f64 {
+        f64::from_bits(self.sum)
+    }
+
+    pub fn average(&self) -> Option<f64> {
+        (self.numbers > 0).then(|| self.sum() / self.numbers as f64)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -810,8 +847,17 @@ pub enum ModelChange {
     },
     /// Shift+F11: create a worksheet named "SheetN" before `before`; the host picks the name and the identity.
     InsertWorksheetBefore { before: Sheet },
+    /// The New Sheet button after the tabs: create a worksheet named "SheetN" right after `after`.
+    InsertWorksheetAfter { after: Sheet },
     /// Change the name of the sheet at this identity through the workbook's normal sheet edit.
     RenameSheet { sheet: Sheet, name: String },
+    /// Move the sheet to the one-based `position` of the workbook's sheet order after the move
+    /// (the tab menu's Move or Copy, or a dragged tab).
+    MoveSheet { sheet: Sheet, position: u32 },
+    /// Delete the sheet (the tab menu's Delete); formulas that read it then read `#REF!`.
+    DeleteSheet { sheet: Sheet },
+    /// Hide or unhide the sheet (the tab menu's Hide and Unhide).
+    SetSheetHidden { sheet: Sheet, hidden: bool },
     Enter {
         at: Key,
         text: String,
@@ -1338,6 +1384,8 @@ pub enum ModelProperty {
     PivotCache,
     Charts,
     Shapes,
+    /// The workbook's sheet order, a deleted sheet or a sheet's visibility (the tab menu).
+    Worksheets,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
