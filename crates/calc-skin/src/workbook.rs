@@ -810,8 +810,17 @@ pub enum ModelChange {
     },
     /// Shift+F11: create a worksheet named "SheetN" before `before`; the host picks the name and the identity.
     InsertWorksheetBefore { before: Sheet },
+    /// The New Sheet button after the tabs: create a worksheet named "SheetN" right after `after`.
+    InsertWorksheetAfter { after: Sheet },
     /// Change the name of the sheet at this identity through the workbook's normal sheet edit.
     RenameSheet { sheet: Sheet, name: String },
+    /// Move the sheet to the one-based `position` of the workbook's sheet order after the move
+    /// (the tab menu's Move or Copy, or a dragged tab).
+    MoveSheet { sheet: Sheet, position: u32 },
+    /// Delete the sheet (the tab menu's Delete); formulas that read it then read `#REF!`.
+    DeleteSheet { sheet: Sheet },
+    /// Hide or unhide the sheet (the tab menu's Hide and Unhide).
+    SetSheetHidden { sheet: Sheet, hidden: bool },
     Enter {
         at: Key,
         text: String,
@@ -1338,6 +1347,8 @@ pub enum ModelProperty {
     PivotCache,
     Charts,
     Shapes,
+    /// The workbook's sheet order, a deleted sheet or a sheet's visibility (the tab menu).
+    Worksheets,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -19799,10 +19799,81 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the resize is one more edit", "__dnaProbe().stamp.model === 2"),
         ],
     },
+    // U1, dc-e0v7r: the New Sheet button and Excel's tab menu.
+    Case {
+        name: "Classic adds a sheet after the active one with the New Sheet button",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("new-sheet"),
+            Action::Wait(Check::Js("Sheet2 follows Sheet1 and is active", r#"(() => {
+                const tabs = [...document.querySelectorAll('[aria-label=Worksheets] button[data-worksheet-slot]')];
+                return tabs.map(t => t.textContent.trim()).join('|') === 'Sheet1|Sheet2'
+                    && tabs[1].getAttribute('aria-current') === 'true';
+            })()"#)),
+            Action::Click("[aria-label='Worksheets'] button:nth-of-type(1)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-of-type(1)", "aria-current", "true")),
+            Action::Click("new-sheet"),
+            Action::Wait(Check::Js("Sheet3 goes right after Sheet1", r#"(() => {
+                const tabs = [...document.querySelectorAll('[aria-label=Worksheets] button[data-worksheet-slot]')];
+                return tabs.map(t => t.textContent.trim()).join('|') === 'Sheet1|Sheet3|Sheet2'
+                    && tabs[1].getAttribute('aria-current') === 'true';
+            })()"#)),
+            Action::Click("[data-cell=A1]"),
+            Action::KeyChord("\u{e009}", "z"),
+            Action::Wait(Check::Js("Undo removes the new sheet", r#"[...document.querySelectorAll('[aria-label=Worksheets] button[data-worksheet-slot]')].map(t => t.textContent.trim()).join('|') === 'Sheet1|Sheet2'"#)),
+            Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(2)", false),
+            Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='grid.insert-worksheet']"),
+            Action::Wait(Check::Js("the tab menu's Insert puts a new active sheet before the tab", r#"(() => {
+                const tabs = [...document.querySelectorAll('[aria-label=Worksheets] button[data-worksheet-slot]')];
+                return /^Sheet1\|Sheet[0-9]+\|Sheet2$/.test(tabs.map(t => t.textContent.trim()).join('|'))
+                    && tabs[1].textContent.trim() !== 'Sheet2' && tabs[1].getAttribute('aria-current') === 'true';
+            })()"#)),
+        ],
+        checks: &[Check::Absent("worksheet-tab-menu")],
+    },
+    Case {
+        name: "Classic's tab menu moves, hides, unhides, groups and deletes sheets as Excel's does",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("new-sheet"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-of-type(2)", "aria-current", "true")),
+            Action::Click("new-sheet"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-of-type(3)", "aria-current", "true")),
+            Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(1)", false),
+            Action::Wait(Check::Js("Excel's tab commands", r#"[...document.querySelectorAll("[data-dnacalc='worksheet-tab-menu'] [role=menuitem]")].map(b => b.textContent.trim()).join('|') === 'Insert...|Delete|Rename|Move or Copy...|Tab Color|Hide|Unhide...|Select All Sheets'"#)),
+            Action::Wait(Check::Js("Unhide waits for a hidden sheet", "document.querySelector(\"[data-dnacalc='worksheet-tab-menu'] [data-command='classic.unhide-sheet']\").disabled")),
+            Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.move-copy-sheet']"),
+            Action::Wait(Check::Rendered("[data-dialog='move-copy'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='move-copy.before']", "3/1"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("Sheet1 moved to the end", r#"[...document.querySelectorAll('[aria-label=Worksheets] button[data-worksheet-slot]')].map(t => t.textContent.trim()).join('|') === 'Sheet2|Sheet3|Sheet1'"#)),
+            Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(3)", false),
+            Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.hide-sheet']"),
+            Action::Wait(Check::Js("Sheet1 is hidden and the sheet before it is active", r#"(() => {
+                const tabs = [...document.querySelectorAll('[aria-label=Worksheets] button[data-worksheet-slot]')];
+                return tabs.map(t => t.textContent.trim()).join('|') === 'Sheet2|Sheet3'
+                    && tabs.some(t => t.getAttribute('aria-current') === 'true');
+            })()"#)),
+            Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(1)", false),
+            Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.unhide-sheet']"),
+            Action::Wait(Check::Rendered("[data-dialog='unhide-sheet'][data-dialog-ready='true']", true)),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("Sheet1 is back", r#"[...document.querySelectorAll('[aria-label=Worksheets] button[data-worksheet-slot]')].map(t => t.textContent.trim()).join('|') === 'Sheet2|Sheet3|Sheet1'"#)),
+            Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(1)", false),
+            Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.select-all-sheets']"),
+            Action::Wait(Check::Text("grouped-sheets", "Grouped: 3 sheets")),
+            Action::Click("[aria-label='Worksheets'] button:nth-of-type(2)"),
+            Action::Wait(Check::Absent("grouped-sheets")),
+            Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(2)", false),
+            Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.delete-sheet']"),
+            Action::Wait(Check::Js("the empty Sheet3 is deleted without a question", r#"[...document.querySelectorAll('[aria-label=Worksheets] button[data-worksheet-slot]')].map(t => t.textContent.trim()).join('|') === 'Sheet2|Sheet1'"#)),
+        ],
+        checks: &[Check::Absent("worksheet-tab-menu")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 533;
+const DIALOG_CASES: usize = 535;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -24216,4 +24287,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-enter-edit-point", 530),
     dialog_single_case("classic-wheel-whole-sheet", 531),
     dialog_single_case("classic-resize-either-side", 532),
+    dialog_single_case("classic-new-sheet-button", 533),
+    dialog_single_case("classic-tab-menu", 534),
 ];

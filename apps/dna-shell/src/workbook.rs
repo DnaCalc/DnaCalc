@@ -10,7 +10,7 @@ use calc_skin::query::{self, Census};
 use calc_skin::{ModelProperty, ModelPropertyDiff, Operation, Origin, Selection, SheetSummary, SourceRef, ViewId, address};
 use dna_kit::commands::{CommandId, CommandSpec, Layer, When};
 use dna_kit::{
-    DockSide, Fit, Focus, Invocation, KeyInput, Live, Located, Registry, Seam, Session, View, Watch,
+    DockSide, Fit, Focus, InputMode, Invocation, KeyInput, Live, Located, Registry, Seam, Session, View, Watch,
 };
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast};
 use std::rc::Rc;
@@ -154,6 +154,7 @@ fn model_property_text(session: Session, diff: ModelPropertyDiff) -> String {
                 ModelProperty::PivotCache => "PivotTable cache",
                 ModelProperty::Charts => "Charts",
                 ModelProperty::Shapes => "Shapes",
+                ModelProperty::Worksheets => "Worksheets",
             };
             format!("{label} changed")
         }
@@ -1366,6 +1367,15 @@ pub fn workbook(
                             </Show>
                         }
                     }).collect_view()}
+                // Excel's New Sheet button: a worksheet after the active one (dc-e0v7r).
+                <button type="button" class="dna-book-new-sheet" data-dnacalc="new-sheet"
+                    aria-label="New sheet" title="New sheet"
+                    hidden=move || {
+                        let context = session.context();
+                        context.view.0 != "classic" || context.read_only
+                    }
+                    disabled=move || session.mode() != InputMode::Ready
+                    on:click=move |_| { let _ = session.command("grid.new-worksheet"); }>"+"</button>
             </nav>
             {sheet_tab_menu.view(session)}
             <footer class="dna-book-strip" role="status" data-dnacalc="strip">

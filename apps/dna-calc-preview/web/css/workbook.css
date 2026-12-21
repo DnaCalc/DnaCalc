@@ -1105,3 +1105,12 @@
     .dna-print-paper { margin: 0; box-shadow: none; break-inside: avoid; }
     .dna-print-paper:not([hidden]) + .dna-print-paper:not([hidden]) { break-before: page; }
 }
+/* Excel's New Sheet button after the tabs (dc-e0v7r). */
+.dna-book-sheets .dna-book-new-sheet {
+    min-inline-size: 1.75rem;
+    border-radius: 50%;
+    color: var(--dna-ink-2);
+    background: transparent;
+    border-color: transparent;
+}
+.dna-book-sheets .dna-book-new-sheet:hover:not(:disabled) { color: var(--dna-ink); border-color: var(--dna-line); }

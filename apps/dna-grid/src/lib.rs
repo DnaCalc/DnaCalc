@@ -1676,22 +1676,12 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         })
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.insert-worksheet", "Insert Worksheet", &["Shift+F11"], move |_| {
-            let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
-                return Err("Select a worksheet cell.".into());
-            };
-            let known: Vec<Sheet> = session.summary().map(|book| book.sheets.iter().map(|sheet| sheet.sheet).collect()).unwrap_or_default();
-            // Excel activates the worksheet it inserts.
-            session.local::<AwaitingNewSheet>().0.set_value(Some(known));
-            session.submit(Batch {
-                id: String::new(),
-                workbook: Some(stamp.workbook),
-                base: Some(stamp.model),
-                expects: Vec::new(),
-                selection_seq: None,
-                label: Some("Insert Worksheet".into()),
-                changes: vec![Change::Model(ModelChange::InsertWorksheetBefore { before: Sheet(at.0, at.1) })],
-            });
-            Ok(())
+            insert_worksheet(session, |at| ModelChange::InsertWorksheetBefore { before: at })
+        })
+        .when("mode:ready && writable"),
+        // The New Sheet button after the tabs puts the sheet after the active one.
+        ViewCommand::new(view, "grid.new-worksheet", "New Sheet", &[], move |_| {
+            insert_worksheet(session, |at| ModelChange::InsertWorksheetAfter { after: at })
         })
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.edit-cell", "Edit the cell", &["F2"], move |_| {

@@ -19,6 +19,7 @@ pub mod number_format;
 pub mod page_setup;
 mod paste_name;
 pub mod review;
+pub mod sheet_tabs;
 pub mod zoom;
 
 use crate::dialog::Family;
@@ -58,6 +59,8 @@ pub const FAMILIES: &[&Family] = &[
     &scenario_manager::FAMILY,
     &fill_series::FAMILY,
     &zoom::FAMILY,
+    &sheet_tabs::MOVE_COPY_FAMILY,
+    &sheet_tabs::UNHIDE_FAMILY,
 ];
 
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands
@@ -72,6 +75,7 @@ pub fn commands(view: &ViewId, session: Session) -> Vec<ViewCommand> {
     commands.push(find_replace::repeat_command(view, session));
     commands.extend(name_manager::commands(view, session));
     commands.extend(scenario_manager::commands(view, session));
+    commands.extend(sheet_tabs::commands(view, session));
     commands
 }
 
