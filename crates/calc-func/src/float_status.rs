@@ -501,10 +501,12 @@ const CRITERION_CHECKS: &[&str] = &[
 // F.DIST(2,3,4,FALSE), F.DIST.RT(2,3,4) and FDIST(2,3,4) (cfr2 flag-8).
 // MUNIT clears it: with f `MUNIT(1)` the formula is 0, with `MUNIT(0)`, #VALUE!, 10, and
 // `=IF(N1,1,2)*0+IFERROR(SUM(MUNIT(2))*0,10)+IFERROR(ROUND(5,0)*0,1)` is 0 (cfr2 fx-fn-i71-2).
-// EXPAND, WRAPROWS and WRAPCOLS are not checked (`=IF(C1,1,2)*0+ROWS(EXPAND({1},2,2,0))` is 2,
-// alike over WRAPROWS({1,2,3},2) and WRAPCOLS({1,2,3},2); cfr2 rel-B06-10); ROWS clearing it, that
-// cannot tell passing over from clearing, and they stand with TAKE, DROP, TOCOL and TOROW, the
-// reshaping functions that clear it (asked in fn-61c-2 through SUM, which is checked).
+// EXPAND, WRAPROWS and WRAPCOLS clear it, as TAKE, DROP, TOCOL and TOROW do: with C2 =
+// ROUND(8E+307*2,-308), `=IF(C2,1,2)*0+IFERROR(SUM(EXPAND({1},2,2,0))*0,10)+IFERROR(ROUND(5,0)*0,1)`
+// is 0, alike with WRAPROWS({1,2,3},2,0) and WRAPCOLS({1,2,3},2,0) (cfr2 flag-300), SUM checking
+// what they hand on; with TAKE({1,2,3},1) it is 0 and with HSTACK({1},2) 10, HSTACK passing it over
+// (fx-fn-82e-8). In a criterion EXPAND and WRAPROWS stand with every array-shaping function
+// measured there, WRAPCOLS among them, which all clear it.
 // ACCRINTM clears it: `=IF(K1,1,2)*0+IFERROR((ACCRINTM(45000,45180,0.05,1000,0)="")*0,10)+
 // IFERROR(ROUND(5,0)*0,1)` is 0 (cfr2 B09-bonds).
 // AMORLINC and AMORDEGRC clear it: `=IF(K1,1,2)*0+IFERROR((AMORLINC(1000,40000,40180,100,0,0.15,0)
@@ -517,12 +519,6 @@ const CRITERION_CHECKS: &[&str] = &[
 // fx-fn-avt-4, flag-30). Given an error it hands it on before it starts, and passes it over: with f
 // `REPT(#N/A,2)` it is 11 (fx-fn-avt-4 0010), as every function given an error in a required
 // argument does ([`call`]), and so with `REPT("a","x")`, whose count does not convert (fx-fn-avt-5).
-// EXPAND, WRAPROWS and WRAPCOLS are not checked in a formula (cfr2 rel-B06-10:
-// `=IF(C1,1,2)*0+ROWS(EXPAND({1},2,2,0))` and the same with WRAPROWS({1,2,3},2) and
-// WRAPCOLS({1,2,3},2) are 2, ROWS clearing it after): they stand with TAKE, DROP, TOCOL and TOROW,
-// the array functions that read a count as they do, which clear it (asked in fn-82e-3). In a
-// criterion EXPAND and WRAPROWS stand with every array-shaping function measured there, WRAPCOLS
-// among them, which all clear it.
 // BETA.INV and BETAINV pass it over: with f `BETA.INV(0.5,2,3)` or `(0.5,2,3,0,10)`, and alike
 // with BETAINV, the formula is 1, and with `BETA.INV(0,2,3)`, #NUM!, or `BETA.INV(#N/A,2,3)`, 11
 // (cfr2 flag-89), as BETA.DIST and the inverse distributions measured here do.
