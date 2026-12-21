@@ -798,15 +798,8 @@ fn regression(
     // constov3, two sheets, A1:A3 = 1, 2, 5: `=GROWTH(A1:A3,{1;2;3},4,ROUND(8E+307*2,-308))/1`,
     // `..)^1`, `=INDEX(LOGEST(A1:A3,{1;2;3},ROUND(8E+307*2,-308)),1,1)/1` and `..)^1` are #NUM!
     // on both, while `..)+0`, `..)*1`, `..)+0*0` and `..)+0+0` are the fit without a constant).
-    // A const or stats given as a reference is not tested so: the function reads its first cell
-    // itself, above, LOGEST and GROWTH as a number (#NUM!), LINEST and TREND as a logical that
-    // leaves the status as it was (cfr2 B10-aggregate and fx-fn-z9l-2, J1 and B1 =
-    // ROUND(8E+307*2,-308), A1:A3 = 1, 2, 5: `=INDEX(TREND({1;2;5},{1;2;3},4,J1),1,1)/1` is the fit
-    // without a constant, 5.714285714285715, and `=INDEX(LINEST(A1:A3,{1;2;3},B1),1,1)*0+ROUND(5,0)`
-    // 5).
     if k::regression_forecast_family::tests_const(&read) {
-        let given_as_value = |index: usize| a[index].as_reference().is_none();
-        for (_, value) in read.iter().enumerate().filter(|(index, _)| flag(*index) && given_as_value(*index)) {
+        for (_, value) in read.iter().enumerate().filter(|(index, _)| flag(*index)) {
             let first = value.as_array().and_then(|array| array.get(0, 0)).unwrap_or(value);
             crate::float_status::tested(sv, first);
         }
