@@ -81,7 +81,7 @@ impl App {
 
     fn confirm_close(&self, ask: bool) -> bool {
         if self.before_close_cancelled() == Some(true) {
-            self.flush_events();
+            self.post_primary_packets();
             return false;
         }
         if !ask {
@@ -122,19 +122,10 @@ impl App {
     /// Raises `Workbook_BeforeClose` in the workbook on show: whether a handler set Cancel, or `None`
     /// while the workbook is busy (the question that follows then says so).
     fn before_close_cancelled(&self) -> Option<bool> {
-        let skin = self.skin.try_borrow().ok()?;
-        if let Some(primary) = skin.primary() {
-            let host = primary.host();
+        self.with_shown_host(|host| {
             host.file()?;
-            return Some(host.with_session(calc_skin::SelectionCause::Open, |session| {
-                session.notify_before_close()
-            }));
-        }
-        drop(skin);
-        let mut server = self.server.try_borrow_mut().ok()?;
-        if server.book().shared_session().try_borrow_mut().is_err() {
-            return None;
-        }
-        Some(server.book_mut().with_automation_session(|session| session.notify_before_close()))
+            Some(host.with_session(calc_skin::SelectionCause::Open, |session| session.notify_before_close()))
+        })
+        .flatten()
     }
 }
