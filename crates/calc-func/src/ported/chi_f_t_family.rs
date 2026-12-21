@@ -96,7 +96,7 @@ pub fn chisq_inv_kernel(probability: f64, deg_freedom: f64) -> Result<f64, Works
 }
 
 pub fn chisq_inv_rt_kernel(probability: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorCode> {
-    use crate::ported::beta_gamma_stats_family::{flush_subnormal, huge_shape_inverse_error};
+    use crate::ported::beta_gamma_stats_family::flush_subnormal;
     // The right-tail inverse takes a probability in (0, 1] and degrees of at least one, and checks
     // both before it looks at the shape: CHIINV(0,6E+307) is #NUM! and CHIINV(0.5,-6E+307) is #NUM!,
     // where the huge shapes would be #DIV/0! (sweep280 cfr2 05, Excel 16.0.20625). Its zero end
@@ -112,13 +112,6 @@ pub fn chisq_inv_rt_kernel(probability: f64, deg_freedom: f64) -> Result<f64, Wo
     let p = probability;
     if p == 1.0 {
         return Ok(0.0);
-    }
-    // The solver runs on the shape k / 2 at scale 2. Below the huge shapes it starts at Goldstein's
-    // value, which it returns while the density there underflows (CHIINV(0.5,2^999) and
-    // CHIINV(2^-1023,1E+307) are 2^999 A0^3 and 1E+307 A0^3), and iterates otherwise (returning
-    // #NUM! on exhaustion, e.g. df = 5e10, p >= 1 - 1e-12; dc-j9k.653, dc-j9k.631).
-    if let Some(error) = huge_shape_inverse_error(k / 2.0, 2.0) {
-        return Err(error);
     }
     if k == 1.0 {
         // Excel 20527 (cb6, dc-j9k.60): df == 1 folds q via comp(q) = 0.5 + (0.5 - q),
@@ -1067,6 +1060,42 @@ mod tests {
         assert_eq!(chisq_inv_rt_kernel(0.0, 6e307), Err(WorksheetErrorCode::Num));
         assert_eq!(chisq_inv_rt_kernel(0.0, 10.0), Err(WorksheetErrorCode::Num));
         assert_eq!(chisq_inv_rt_kernel(1.0, 3.0), Ok(0.0));
+        assert_eq!(chisq_inv_rt_kernel(1.0, 6e307), Ok(0.0));
+        assert_eq!(chisq_inv_rt_kernel(0.5, -6e307), Err(WorksheetErrorCode::Num));
+    }
+
+    /// Excel 16.0.20625 (dc-j9k.155, sweep280): huge-shape CHIINV / CHISQ.INV.RT reaches the
+    /// Goldstein start (`df * A0^3`), the `2 * pi * (df / 2)` density `#DIV/0!` boundary, and the
+    /// `1.1 * (2 * x)` `#NUM!` boundary directly inside `gamma_halley_unit` with no pre-entry guard.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn chisq_inv_rt_huge_shape_boundaries_flow_through_halley() {
+        use crate::ported::excel_numeric::excel_x87_mul;
+        let a0_cubed = f64::from_bits(0x3ff0_0116_bc77_4cb6);
+        let b = f64::from_bits;
+        let expected_5_7 = excel_x87_mul(2.0, excel_x87_mul(5.7e307 / 2.0, a0_cubed));
+        for p in [1e-300, 0.5, 1.0 - 1e-15] {
+            assert_eq!(
+                chisq_inv_rt_kernel(p, 5.7e307).map(f64::to_bits),
+                Ok(expected_5_7.to_bits()),
+                "p={p}"
+            );
+            assert_eq!(chisq_inv_rt_kernel(p, 5.8e307), Err(WorksheetErrorCode::Div0), "p={p}");
+            assert_eq!(chisq_inv_rt_kernel(p, f64::MAX), Err(WorksheetErrorCode::Num), "p={p}");
+        }
+        assert!(chisq_inv_rt_kernel(0.5, 2.0 * b(0x7fc4_5f30_6dc9_c882)).is_ok());
+        assert_eq!(
+            chisq_inv_rt_kernel(0.5, 2.0 * b(0x7fc4_5f30_6dc9_c883)),
+            Err(WorksheetErrorCode::Div0)
+        );
+        assert_eq!(
+            chisq_inv_rt_kernel(0.5, 2.0 * b(0x7fdd_154b_28e7_6972)),
+            Err(WorksheetErrorCode::Div0)
+        );
+        assert_eq!(
+            chisq_inv_rt_kernel(0.5, 2.0 * b(0x7fdd_154b_28e7_6973)),
+            Err(WorksheetErrorCode::Num)
+        );
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
