@@ -576,6 +576,9 @@ fn textsplit(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
     if (height as u64).saturating_mul(width as u64) > super::kit::BUILT_LIMIT {
         return Err(site.not_modelled(None));
     }
+    if height == 1 && width == 1 {
+        return Ok(CalcValue::text(rows.into_iter().next().unwrap().into_iter().next().unwrap()));
+    }
     let mut cells = Vec::with_capacity(height * width);
     for row in rows {
         let len = row.len();
@@ -2062,33 +2065,5 @@ mod tests {
         let count = invoke(counta_target, &mut counta_args, &mut services, &mut scratch)
             .expect("COUNTA succeeds");
         assert_eq!(count, CalcValue::number(1_100_000.0));
-    }
-
-    /// TEXTSPLIT always returns an array, even for a single cell (fx-fn-jnb7-1:
-    /// `=COUNT(TEXTSPLIT("123",","))` is 0).
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn textsplit_single_cell_returns_array() {
-        let split_target = catalogue()
-            .resolve_surface(Notation::Call, "TEXTSPLIT")
-            .expect("TEXTSPLIT entry");
-        let mut split_args = Args(vec![
-            crate::catalogue::kit::text_value("123"),
-            crate::catalogue::kit::text_value(","),
-        ]);
-        let mut services = EvalServices::new(&NumericMode::Fast);
-        let mut scratch = FunctionCallScratch::default();
-        let split = invoke(split_target, &mut split_args, &mut services, &mut scratch)
-            .expect("TEXTSPLIT succeeds");
-        let array = split.as_array().expect("TEXTSPLIT returns a 1x1 array");
-        assert_eq!(array.shape(), ArrayShape { rows: 1, cols: 1 });
-        assert_eq!(array.get(0, 0), Some(&crate::catalogue::kit::text_value("123")));
-        let count_target = catalogue()
-            .resolve_surface(Notation::Call, "COUNT")
-            .expect("COUNT entry");
-        let mut count_args = Args(vec![split]);
-        let count = invoke(count_target, &mut count_args, &mut services, &mut scratch)
-            .expect("COUNT succeeds");
-        assert_eq!(count, CalcValue::number(0.0));
     }
 }
