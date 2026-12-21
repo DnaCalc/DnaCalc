@@ -609,12 +609,11 @@ fn large_shape_start(shape: f64) -> f64 {
 /// the gamma density calls: it forms `2 pi x` at the shape and fails there (from the bisected word
 /// 0x7fc45f306dc9c883; the solver run without this check gives #DIV/0! from the same word, sweep280
 /// dist r10). Below the 1.1 band nothing else in that mass can fail at the start: its ratio is
-/// 1 / A0^3 and its sum `x + A0^3 x` stays finite. `CHIINV` and `CHISQ.INV.RT` (scale 2, `p = 1`
-/// returning 0 before solving) reach both boundaries directly inside [`gamma_halley_unit`].
-/// `GAMMA.INV` forms the density before it refuses `p = 1` (`GAMMA.INV(1,6E+307,2.85)` is `#DIV/0!`)
-/// and checks the start at its arbitrary scale (`#NUM!` at scale 3), all `p`-independently, so it
-/// keeps this set-up at entry. Every GAMMA* shape at or above 1E+10 is on the ask service's
-/// never-list (HANG.md), so neither its step nor the scale check below 2.86E+307 can be measured.
+/// 1 / A0^3 and its sum `x + A0^3 x` stays finite. Excel forms the density before it refuses p = 1
+/// (GAMMA.INV(1,6E+307,2.85) is #DIV/0!) and after the start at the caller's scale (#NUM! at scale
+/// 3), all p-independently, so this set-up stands at entry. The 1.1 x 2 x start #NUM! has no other
+/// place in our solver. Every GAMMA* shape at or above 1E+10 is on the ask service's never-list
+/// (HANG.md), so neither its step nor the scale check below 2.86E+307 can be measured.
 pub(crate) fn huge_shape_inverse_error(shape: f64, scale: f64) -> Option<WorksheetErrorCode> {
     use crate::ported::excel_numeric::excel_x87_mul;
     let start = large_shape_start(shape);
