@@ -543,9 +543,15 @@ const CRITERION_CHECKS: &[&str] = &[
 // `COUPDAYS(45000,46000,2,0)` or `(45000,46000,2,1)`, and alike COUPDAYBS, COUPDAYSNC, COUPNCD,
 // COUPPCD, DURATION(45000,46000,0.05,0.06,2,1), MDURATION and PRICE(45000,46000,0.05,0.06,100,2,1),
 // the formula is 1, and with a settlement after maturity, #NUM!, 11; and
-// `=IF(C1,1,2)*0+COUPDAYS(45000,46000,2,1)` is 182 (cfr2 flag-122, flag-143). COUPNUM after
-// maturity gives 10 (flag-143), an error that cannot tell clearing from being checked, and stays
-// unmeasured, as ACCRINT does.
+// `=IF(C1,1,2)*0+COUPDAYS(45000,46000,2,1)` is 182 (cfr2 flag-122, flag-143).
+// COUPNUM lowers it, unlike its siblings: with f `COUPNUM(46000,45000,2,1)`, #NUM!,
+// `COUPNUM(#N/A,46000,2,1)` or `COUPNUM("x",46000,2,1)` the formula is 10 (cfr2 flag-143,
+// flag-281), a ToolPak function reading its own arguments. Inside a criterion it is checked, and
+// it stands with the ToolPak functions checked in both places (ERF, MROUND, the IM and base
+// functions). A valid COUPNUM while it is raised gave Excel no answer at all (flag-281: the four
+// calls `COUPNUM(45000,46000,2,1)`, `(...,2,0)`, `(...,2)` and the bare `+COUPNUM(...)` each lost
+// the connection to Excel), so its #NUM! here is the checked rule's, not a recorded answer.
+// ACCRINT stays unmeasured.
 const FORMULA_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "ADDRESS", "ASC", "AVEDEV", "BESSELI",
     "BESSELJ", "BESSELK", "BESSELY", "BETA.DIST", "BETA.INV", "BETADIST", "BETAINV", "BINOM.DIST.RANGE", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "CELL",
@@ -598,7 +604,7 @@ const FORMULA_CLEARS: &[&str] = &[
 const FORMULA_CHECKS: &[&str] = &[
     "/", "ABS", "ACOS", "ACOSH", "ACOT", "ACOTH", "ASIN", "ASINH", "ATAN", "ATAN2", "ATANH",
     "BIN2DEC", "BIN2HEX", "BIN2OCT", "CEILING", "CEILING.MATH", "CEILING.PRECISE", "COS", "COSH",
-    "DATE", "DAY", "DAYS360", "DEC2BIN", "DEC2HEX", "DEC2OCT", "ECMA.CEILING", "ERF", "EVEN", "EXP",
+    "COUPNUM", "DATE", "DAY", "DAYS360", "DEC2BIN", "DEC2HEX", "DEC2OCT", "ECMA.CEILING", "ERF", "EVEN", "EXP",
     "FLOOR", "FLOOR.MATH", "FLOOR.PRECISE", "HEX2BIN", "HEX2DEC", "HEX2OCT", "HOUR", "IMARGUMENT",
     "IMCOS", "IMCOSH", "IMCOT", "IMCSC", "IMCSCH", "IMDIV", "IMLN", "IMLOG10", "IMLOG2", "IMPOWER",
     "IMSEC", "IMSECH", "IMSIN", "IMSINH", "IMSQRT", "IMTAN", "INT", "ISO.CEILING", "LN", "LOG",
@@ -660,6 +666,21 @@ mod tests {
             assert!(clears.binary_search(&"ACCRINTM").is_ok());
             assert!(passes.binary_search(&"ACCRINTM").is_err());
             assert!(checks.binary_search(&"ACCRINTM").is_err());
+        }
+    }
+
+    /// Excel 16.0.20625 (cfr2 flag-143, flag-281): with C1 past the largest,
+    /// `=IF(C1,1,2)*0+IFERROR((COUPNUM(46000,45000,2,1)="")*0,10)+IFERROR(ROUND(5,0)*0,1)` is 10,
+    /// alike with `COUPNUM(#N/A,46000,2,1)` and `COUPNUM("x",46000,2,1)`: COUPNUM lowers a formula's
+    /// raised status, as it does a criterion's, where it is checked.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn coupnum_is_checked_in_both_places() {
+        for status in [FloatStatus::formula(), FloatStatus::criterion()] {
+            let [passes, clears, checks] = status.table();
+            assert!(checks.binary_search(&"COUPNUM").is_ok());
+            assert!(passes.binary_search(&"COUPNUM").is_err());
+            assert!(clears.binary_search(&"COUPNUM").is_err());
         }
     }
 
