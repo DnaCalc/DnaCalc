@@ -51,12 +51,15 @@ fn nums<const N: usize>(site: &Site<'_>, a: &[CalcValue]) -> Step<[f64; N]> {
     Ok(found)
 }
 
+/// BETA.INV and BETAINV read every argument before judging a number past the double range
+/// ([`none_past_range`]), as BETA.DIST does: with C1 = E1 = ROUND(8E+307*2,-308) and E5 = NA(),
+/// `=BETA.INV(C1,2,3,"bad")` is #VALUE! and `=BETA.INV(E1,2,3,0,E5)` #N/A (cfr2 flag-261,
+/// flag-250). Such a number in any argument, the bounds included, is then #NUM!.
 fn beta_inverse(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
-    let p = num(site, a, 0)?;
-    let alpha = num(site, a, 1)?;
-    let beta = num(site, a, 2)?;
-    let lower = if given(a, 3) { num(site, a, 3)? } else { 0.0 };
-    let upper = if given(a, 4) { num(site, a, 4)? } else { 1.0 };
+    let [p, alpha, beta] = nums_as_stored::<3>(site, a)?;
+    let lower = if given(a, 3) { num_as_stored(site, a, 3)? } else { 0.0 };
+    let upper = if given(a, 4) { num_as_stored(site, a, 4)? } else { 1.0 };
+    none_past_range(&[p, alpha, beta, lower, upper])?;
     out_with_subnormal(site, bg::beta_inv_kernel(p, alpha, beta, lower, upper))
 }
 
