@@ -758,6 +758,7 @@ mod arrays {
         for (row, value) in [(1, 100.0), (2, 200.0), (3, 300.0)] {
             book.number(&format!("C{row}"), value);
         }
+        book.number("D1", 100.0).number("D3", 9.0);
         let u = r#"TRANSPOSE(INDEX(GROUPBY({"p";"q"},{1;2},LAMBDA(x,{3,1,4}),0,0),1,2))"#;
         let shown = |value: CalcValue| -> Vec<CalcValue> {
             match value.as_array() {
@@ -816,6 +817,13 @@ mod arrays {
             // A8 blank: `=ISNUMBER(INDIRECT("A"&SUM(U)))` FALSE, `=ISBLANK(..)` of it TRUE,
             // `=ISNUMBER(INDEX(A1:A9,SUM(U)))` FALSE, `=ISNUMBER(OFFSET(A1,SUM(U)-1,0))` TRUE).
             (format!(r#"=ISNUMBER(INDIRECT("A"&SUM({u})))"#), vec![b(false)]),
+            // A value parameter of a function run once per element (SQRT's, ABS's) reads the
+            // whole's cell INDIRECT shows, as an operator does (Excel 16.0.20625, cfr2 fx-fn-u6l-6,
+            // A1:A6 holding 10..60: `=SQRT(INDIRECT("A"&COUNT(U)))` 5.477225575051661, the square
+            // root of A3's 30, `=ABS(INDIRECT("A"&COUNT(U)))` and `=INDIRECT("A"&COUNT(U))+0` 30).
+            (format!(r#"=SQRT(INDIRECT("D"&COUNT({u})))"#), vec![n(3.0)]),
+            (format!(r#"=ABS(INDIRECT("D"&COUNT({u})))"#), vec![n(9.0)]),
+            (format!(r#"=INDIRECT("D"&COUNT({u}))+0"#), vec![n(9.0)]),
             (format!(r#"=ISBLANK(INDIRECT("A"&SUM({u})))"#), vec![b(true)]),
             (format!("=ISNUMBER(INDEX(A1:A9,SUM({u})))"), vec![b(false)]),
             (format!("=ISNUMBER(OFFSET(A1,SUM({u})-1,0))"), vec![b(true)]),
