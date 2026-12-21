@@ -230,8 +230,12 @@ ported_shared_family! {
         none_past_range(&[x, df])?;
         out(s, cft::t_dist_2t_kernel(x, df))
     }
+    // TDIST reads every argument before judging a number past the double range
+    // ([`none_past_range`]), as T.DIST, T.DIST.2T, T.INV.2T and TINV do: with
+    // A1 = ROUND(8E+307*2,-308), `=TDIST(A1,2,"bad")` is #VALUE! (fx-fn-9ir-4).
     43 tdist |s, a, sv| {
-        let [x, df, tails] = nums::<3>(s, a)?;
+        let [x, df, tails] = nums_as_stored::<3>(s, a)?;
+        none_past_range(&[x, df, tails])?;
         out(s, cft::tdist_kernel(x, df, tails))
     }
     44 t_inv |s, a, sv| {
@@ -811,5 +815,54 @@ mod tests {
                 .as_error(),
             Some(WorksheetErrorCode::Num),
         );
+    }
+
+    /// Excel 16.0.20625 (fx-fn-9ir-4): TDIST reads every argument before judging a number past the
+    /// double range, so `=TDIST(A1,2,"bad")` returns `#VALUE!` (not `#NUM!`), matching T.DIST,
+    /// T.DIST.2T, T.INV.2T and TINV.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn tdist_checks_overflow_after_reading_all_arguments() {
+        let overflow = CalcValue::excel_overflow_number(f64::NAN).unwrap();
+        let bad_text = CalcValue::text(ExcelText::from_interop_assignment("bad"));
+        let div0 = CalcValue::error(WorksheetErrorCode::Div0);
+        let two = CalcValue::number(2.0);
+        let one = CalcValue::number(1.0);
+
+        assert_eq!(
+            call("TDIST", &[overflow.clone(), two.clone(), bad_text.clone()])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Value),
+        );
+        assert_eq!(
+            call("TDIST", &[one.clone(), overflow.clone(), bad_text])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Value),
+        );
+        assert_eq!(
+            call("TDIST", &[overflow.clone(), div0.clone(), two.clone()])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Div0),
+        );
+        assert_eq!(
+            call("TDIST", &[overflow.clone(), two.clone(), div0])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Div0),
+        );
+        for (x, df, tails) in [
+            (overflow.clone(), two.clone(), one.clone()),
+            (overflow.clone(), two.clone(), two.clone()),
+            (one.clone(), overflow.clone(), two.clone()),
+            (one, two, overflow),
+        ] {
+            assert_eq!(
+                call("TDIST", &[x, df, tails]).unwrap().as_error(),
+                Some(WorksheetErrorCode::Num),
+            );
+        }
     }
 }
