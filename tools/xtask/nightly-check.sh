@@ -24,10 +24,17 @@ main() {
     if ! git pull --no-rebase -q >"$log" 2>&1; then line error 0 0 'git pull failed'; exit 0; fi
     nice -n 10 timeout 5h cargo xtask check --all >>"$log" 2>&1
     code=$?
-    passed=$(grep -Eo 'test result: [a-zA-Z]+\. [0-9]+ passed' "$log" | awk '{n += $4} END {print n + 0}')
-    failed=$(grep -c '^CHECK failed' "$log")
+    # 21 Dec 2026: the first nights read "red, 1 passed, 0 failed" with no reason. The counts are on
+    # the "CHECK tests:" line, the failed targets follow "error: N target(s) failed:", and the
+    # per-test output is in the check's own log under target/, kept here before target/ goes.
+    for f in $(grep -Eo 'log /[^ ]+/target/check/[^ ]+\.log' "$log" | cut -c5- | sort -u); do
+        [ -f "$f" ] && cp "$f" "$root/nightly/$day.check.log"
+    done
+    counts=$(grep -Eo 'CHECK tests: [0-9]+ passed, [0-9]+ failed' "$log" | tail -1)
+    passed=$(echo "$counts" | awk '{print $3 + 0}')
+    failed=$(echo "$counts" | awk '{print $5 + 0}')
     case $code in 0) result=green ;; 124) result=error ;; *) result=red ;; esac
-    note=$(grep -m3 '^CHECK failed' "$log" | cut -c14-90 | tr '\n\t' '; ')
+    note=$(sed -n '/^error: [0-9]* targets\{0,1\} failed:/,$p' "$log" | grep -Eo '`[^`]+`' | head -3 | tr '\n' ' ')
     [ "$code" -eq 124 ] && note='stopped after 5 hours'
     line "$result" "$passed" "$failed" "${note:--}"
     rm -rf "$root/DnaCalc/target"   # this clone's own build output, 16-45 GB; the host has little room
