@@ -142,8 +142,12 @@ ported_shared_family! {
         let [alpha, sd_, n] = nums::<3>(s, a)?;
         out(s, nl::confidence_norm_kernel(alpha, sd_, n))
     }
+    // CONFIDENCE.T reads every argument before judging a number past the double range
+    // ([`none_past_range`]), as T.DIST, T.DIST.2T, TDIST, T.INV.2T and TINV do: with
+    // A1 = ROUND(8E+307*2,-308), `=CONFIDENCE.T(A1,1,1/0)` is #DIV/0! (fx-fn-9ir-4).
     15 confidence_t |s, a, sv| {
-        let [alpha, sd_, n] = nums::<3>(s, a)?;
+        let [alpha, sd_, n] = nums_as_stored::<3>(s, a)?;
+        none_past_range(&[alpha, sd_, n])?;
         out(s, ct::confidence_t_kernel(alpha, sd_, n))
     }
     16 gauss |s, a, sv| { out(s, k::gauss_fn::gauss_kernel(num(s, a, 0)?)) }
@@ -861,6 +865,56 @@ mod tests {
         ] {
             assert_eq!(
                 call("TDIST", &[x, df, tails]).unwrap().as_error(),
+                Some(WorksheetErrorCode::Num),
+            );
+        }
+    }
+
+    /// Excel 16.0.20625 (fx-fn-9ir-4): CONFIDENCE.T reads every argument before judging a number
+    /// past the double range, so `=CONFIDENCE.T(A1,1,1/0)` returns `#DIV/0!` (not `#NUM!`),
+    /// matching T.DIST, T.DIST.2T, TDIST, T.INV.2T and TINV.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn confidence_t_checks_overflow_after_reading_all_arguments() {
+        let overflow = CalcValue::excel_overflow_number(f64::NAN).unwrap();
+        let bad_text = CalcValue::text(ExcelText::from_interop_assignment("bad"));
+        let div0 = CalcValue::error(WorksheetErrorCode::Div0);
+        let alpha = CalcValue::number(0.05);
+        let one = CalcValue::number(1.0);
+        let ten = CalcValue::number(10.0);
+
+        assert_eq!(
+            call("CONFIDENCE.T", &[overflow.clone(), one.clone(), div0.clone()])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Div0),
+        );
+        assert_eq!(
+            call("CONFIDENCE.T", &[overflow.clone(), bad_text.clone(), ten.clone()])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Value),
+        );
+        assert_eq!(
+            call("CONFIDENCE.T", &[alpha.clone(), overflow.clone(), div0])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Div0),
+        );
+        assert_eq!(
+            call("CONFIDENCE.T", &[overflow.clone(), one.clone(), bad_text])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Value),
+        );
+        for (a, sd, n) in [
+            (overflow.clone(), one.clone(), ten.clone()),
+            (alpha.clone(), overflow.clone(), ten),
+            (alpha, one.clone(), overflow.clone()),
+            (overflow, one.clone(), one),
+        ] {
+            assert_eq!(
+                call("CONFIDENCE.T", &[a, sd, n]).unwrap().as_error(),
                 Some(WorksheetErrorCode::Num),
             );
         }
