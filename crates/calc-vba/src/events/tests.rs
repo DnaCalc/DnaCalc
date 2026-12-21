@@ -1071,3 +1071,67 @@ End Sub
         }
     }
 }
+
+/// A DAO reference makes an unqualified `CreateDatabase` / `OpenDatabase` a member of DAO's
+/// application object `DBEngine`, which the session creates once and calls by DISPID. The host
+/// sent its CLSID to `CreateObject` as a ProgID (429), then CalcVBA sent its members to the
+/// vtable path, which refused them (5) (dc-x5o1d). Needs ACE DAO registered. The field is read
+/// through a typed variable: a chained `rs.Fields.Item(0).Value` still lowers late (see the bead
+/// in CalcVBA).
+#[cfg(windows)]
+#[test]
+#[ignore = "live COM: needs ACE DAO registered"]
+fn dao_application_object_members_run_unqualified() {
+    let references = ProjectReferences {
+        compiler: vec![calcvba_symbol::manifest::ProjectReference::TypeLibrary {
+            name: "DAO".into(),
+            guid: Some("{4AC9E1DA-5BAD-4AC7-86E3-24F4CDCECA28}".into()),
+            version_major: Some(12),
+            version_minor: Some(0),
+            lcid: Some(0),
+            import_lib: None,
+        }],
+        libraries: vec!["DAO".into()],
+        com: true,
+        unavailable: vec![],
+        msforms: false,
+        worksheet_controls: Default::default(),
+        types_only: Default::default(),
+    };
+    let source = r#"Option Explicit
+Public Function RoundTrip(ByVal Path As String) As String
+    Dim db As Database
+    Set db = CreateDatabase(Path, dbLangGeneral)
+    db.Execute "CREATE TABLE T (N LONG)"
+    db.Execute "INSERT INTO T (N) VALUES (7)"
+    db.Close
+    Set db = OpenDatabase(Path)
+    Dim rs As Recordset
+    Set rs = db.OpenRecordset("SELECT N FROM T")
+    Dim f As Field
+    Set f = rs.Fields.Item(0)
+    RoundTrip = f.Value
+    rs.Close
+    db.Close
+End Function
+"#;
+    for backend in backends() {
+        let path = std::env::temp_dir().join(format!(
+            "dnacalc_dao_{}_{backend:?}.accdb",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let loaded = load_project_with_references(
+            &LoadContext::default(),
+            &[module("Api", ModuleKind::Standard, source)],
+            &references,
+            1_000_000,
+            Some(backend),
+        )
+        .unwrap_or_else(|e| panic!("{backend:?}: {e}"));
+        let arguments = [ProcedureArg::Text(path.display().to_string())];
+        let result = loaded.run_procedure_recorded("Api", "RoundTrip", &arguments, 1_000_000).0;
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(format!("{result:?}"), r#"Ok(Text("7"))"#, "{backend:?}");
+    }
+}
