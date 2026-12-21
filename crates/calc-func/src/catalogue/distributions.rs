@@ -259,8 +259,13 @@ ported_shared_family! {
         none_past_range(&[x, df, tails])?;
         out(s, cft::tdist_kernel(x, df, tails))
     }
+    // T.INV reads both arguments before judging a number past the double range
+    // ([`none_past_range`]), as T.INV.2T, TINV, BETA.INV, CHISQ.INV and F.INV do: with
+    // A1 = ROUND(8E+307*2,-308), `=T.INV(A1,"bad")` is #VALUE! and `=T.INV(A1,1/0)` is #DIV/0!
+    // (cfr2 flag-447, flag-448).
     44 t_inv |s, a, sv| {
-        let [p, df] = nums::<2>(s, a)?;
+        let [p, df] = nums_as_stored::<2>(s, a)?;
+        none_past_range(&[p, df])?;
         out(s, cft::t_inv_kernel(p, df))
     }
     // T.INV.2T and TINV read both arguments before judging a number past the double range
@@ -1220,6 +1225,38 @@ mod tests {
         ] {
             assert_eq!(
                 call("HYPGEOMDIST", &[ss, ns, ps, np]).unwrap().as_error(),
+                Some(WorksheetErrorCode::Num),
+            );
+        }
+    }
+
+    /// Excel 16.0.20625 (cfr2 flag-447, flag-448): T.INV reads both arguments before judging a
+    /// number past the double range, so `=T.INV(A1,"bad")` returns `#VALUE!` and `=T.INV(A1,1/0)`
+    /// returns `#DIV/0!` (not `#NUM!`), matching T.INV.2T, TINV, BETA.INV, CHISQ.INV and F.INV.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn t_inv_checks_overflow_after_reading_all_arguments() {
+        let overflow = CalcValue::excel_overflow_number(f64::NAN).unwrap();
+        let bad_text = CalcValue::text(ExcelText::from_interop_assignment("bad"));
+        let div0 = CalcValue::error(WorksheetErrorCode::Div0);
+        let half = CalcValue::number(0.5);
+        let two = CalcValue::number(2.0);
+
+        assert_eq!(
+            call("T.INV", &[overflow.clone(), bad_text])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Value),
+        );
+        assert_eq!(
+            call("T.INV", &[overflow.clone(), div0])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Div0),
+        );
+        for (p, df) in [(overflow.clone(), two), (half, overflow)] {
+            assert_eq!(
+                call("T.INV", &[p, df]).unwrap().as_error(),
                 Some(WorksheetErrorCode::Num),
             );
         }
