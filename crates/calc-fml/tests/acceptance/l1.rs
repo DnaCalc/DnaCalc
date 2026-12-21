@@ -872,36 +872,6 @@ mod arrays {
         assert!(array.is_boxed(), "{formula}: {value:?}");
     }
 
-    /// A LAMBDA's result that is an array given on as one value is that one value in a cell of
-    /// MAP, BYROW, BYCOL and SCAN, and what IFERROR or IFNA gave back over the whole of one passed
-    /// to a LAMBDA's call is that whole worked out (Excel 16.0.20625, sweep280 whole r15
-    /// helper-cells, r11 handed-on, lambda-call-fresh2).
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
-    fn lambda_results_over_a_one_value_array() {
-        let mut book = data();
-        let t = r#"TRANSPOSE(INDEX(GROUPBY({"m";"n"},{4;6},LAMBDA(x,{6,1,8}),0,0),1,2))"#;
-        let four = r#"TRANSPOSE(INDEX(GROUPBY({"m";"n"},{4;6},LAMBDA(x,{7,2,6,1}),0,0),1,2))"#;
-        for (formula, expected) in [
-            (format!("=LET(t,{t},SUM(MAP({{1;2}},LAMBDA(v,t))))"), n(12.0)),
-            (format!("=LET(t,{t},CONCAT(MAP({{1;2}},LAMBDA(v,t))))"), super::t("66")),
-            (format!("=LET(t,{t},ROWS(MAP({{1;2;3}},LAMBDA(v,t))))"), n(3.0)),
-            (format!("=LET(t,{t},SUM(MAP({{1;2}},LAMBDA(v,SORT(t)))))"), n(12.0)),
-            (format!("=LET(t,{t},SUM(BYROW({{1;2}},LAMBDA(r,t))))"), n(12.0)),
-            (format!("=LET(t,{t},COUNTA(BYCOL({{1,2}},LAMBDA(c,t))))"), n(2.0)),
-            (format!("=LET(t,{t},SUM(SCAN(0,{{1;2;3}},LAMBDA(a,v,t))))"), n(18.0)),
-            (format!("=LET(t,{t},COUNT(SCAN(0,{{1;2;3}},LAMBDA(a,v,t))))"), n(3.0)),
-            (format!("=LET(t,{t},MAX(SCAN(0,{{1;2}},LAMBDA(a,v,t))))"), n(6.0)),
-            (format!("=LET(t,{t},SUM(SCAN(0,{{1;2}},LAMBDA(a,v,TAKE(t,2)))))"), n(12.0)),
-            (format!("=LET(t,{four},ROWS(LAMBDA(v,IFERROR(v,0))(t)))"), n(4.0)),
-            (format!("=LET(t,{four},SUM(LAMBDA(v,IFERROR(v,0))(t)))"), n(16.0)),
-            (format!("=LET(t,{four},ROWS(LAMBDA(v,IFERROR(v,0))(TAKE(t,-2))))"), n(2.0)),
-            (format!("=LET(t,{four},ROWS(LAMBDA(v,IFNA(v,0))(t)))"), n(4.0)),
-        ] {
-            assert_eq!(book.dynamic(&formula), expected, "{formula}");
-        }
-    }
-
     /// Excel 20625 (dc-mlhgn). A scalar INDEX still returns a reference.
     /// An array selector returns values, even with one selector or a zero
     /// selecting an entire row. A reference consumer keeps element errors.

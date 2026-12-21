@@ -35,8 +35,7 @@
 //! REDUCE and SCAN read their array first: its error is the result before the LAMBDA is checked
 //! (`=REDUCE(0,#REF!,99)` and `=SCAN(0,#REF!,LAMBDA(a,v,1))` are #REF!), while the initial value
 //! is passed as it is (`=REDUCE(#DIV/0!,{1,2},LAMBDA(a,v,1))` is 1, `..,99)` #VALUE!). MAP, SCAN, BYROW,
-//! BYCOL and MAKEARRAY admit a one-cell result array, and an array given on as one value as that
-//! one value, and give #CALC! for larger ones.
+//! BYCOL and MAKEARRAY admit a one-cell result array and give #CALC! for larger ones.
 //! REDUCE's accumulator may be an array. MAKEARRAY's dimensions are
 //! positive integers, anything else #VALUE!.
 
@@ -185,23 +184,14 @@ fn item(cell: &CalcValue) -> CalcValue {
     }
 }
 
-/// A call's value as one cell of the helper's result, or `None` when it is an array. A one-cell
-/// array is its cell, and an array given on as one value ([`given_as_one_value`]) is that one
-/// value, as a cell shows it (Excel 16.0.20625, sweep280 whole r15 helper-cells, t standing for
-/// 6;1;8: `=LET(t,..,SUM(MAP({1;2},LAMBDA(v,t))))` is 12, `..CONCAT(MAP(..))..` "66",
-/// `..ROWS(MAP({1;2;3},LAMBDA(v,t)))..` 3, `..SUM(BYROW({1;2},LAMBDA(r,t)))..` 12,
-/// `..COUNTA(BYCOL({1,2},LAMBDA(c,t)))..` 2, `..SUM(SCAN(0,{1;2;3},LAMBDA(a,v,t)))..` 18 and
-/// `..SUM(SCAN(0,{1;2},LAMBDA(a,v,TAKE(t,2))))..` 12, where a larger ordinary array is #CALC!).
+/// A call's value as one cell of the helper's result, or `None` when it is an array.
 fn cell(value: CalcValue) -> Option<CalcValue> {
     let value = match value.core_ref() {
         CoreRef::Array(array)
             if value.callable_value().is_none()
-                && (array.is_one_value() || array.shape() == (ArrayShape { rows: 1, cols: 1 })) =>
+                && array.shape() == (ArrayShape { rows: 1, cols: 1 }) =>
         {
-            array
-                .seen_as_one_value()
-                .unwrap_or_else(|| array.get(0, 0).expect("a non-empty array"))
-                .clone()
+            array.get(0, 0).expect("one cell").clone()
         }
         _ => value,
     };
