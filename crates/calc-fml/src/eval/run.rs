@@ -5075,7 +5075,7 @@ fn one_value_admitted(
             if target.0.notation() != calc_func::Notation::Call || runs_per_element(target, form, index, &whole) {
                 (whole, None)
             } else {
-                (seen(), Some(whole_read_as_reference(target, index, array).unwrap_or(whole)))
+                (seen(), Some(whole))
             }
         }
         _ => (value, None),
@@ -5102,31 +5102,14 @@ fn reference_faces(operand: &CalcValue) -> Option<(CalcValue, CalcValue)> {
 }
 
 /// `seen`, a call's answer over the one values, carrying `whole`, its answer over the whole arrays,
-/// where that is a reference ([`Run::over_whole_and_one_value`]), whatever the one value's answer
-/// is: a place that takes one reference reads where the whole's cells are also where the one
-/// value's answer is an error (Excel 16.0.20625, cfr2 fx-fn-ff0-1, U standing for 3;1;4, A1:A5
-/// holding 10..50: `=CELL("row",INDEX(INDIRECT("A1:A"&COUNT(U)),3))` is 3, A3's row, where INDEX
-/// of the one value's A1:A1 is #REF!). Anything else as it is.
+/// where both are references ([`Run::over_whole_and_one_value`]); anything else as it is.
 fn carrying_whole_reference(seen: CalcValue, whole: CalcValue) -> CalcValue {
     let reference = |value: &CalcValue| value.as_reference().is_some() && value.callable_value().is_none();
-    if seen.callable_value().is_none() && reference(&whole) {
+    if reference(&seen) && reference(&whole) {
         seen.without_whole().with_whole(whole.without_whole())
     } else {
         seen
     }
-}
-
-/// What a place that takes a value or a reference and runs once for the whole argument, `index` of
-/// `target` (INDEX's array, MATCH's lookup_array), reads over the whole of `array`, the cells of a
-/// reference held as an area that INDIRECT, OFFSET or INDEX gave over the whole
-/// ([`whole_reference`]): that reference, as it reads a reference operand, not the array of its
-/// cells, so that INDEX over it picks a cell of it (Excel 16.0.20625, cfr2 fx-fn-ff0-1, U standing
-/// for 3;1;4, A1:A5 holding 10..50: `=CELL("address",INDEX(INDIRECT("A1:A"&COUNT(U)),COUNT(U)))`
-/// is $A$3 and `=CELL("row",INDEX(INDIRECT("A1:A"&COUNT(U)),3))` 3).
-fn whole_read_as_reference(target: Target, index: usize, array: &CalcArray) -> Option<CalcValue> {
-    (target.0.parameter_class(index) == Some(ParameterClass::ValueOrReference))
-        .then(|| whole_reference(array))
-        .flatten()
 }
 
 /// What a place that takes one reference, `index` of `target`, reads over the whole of `array`, the
