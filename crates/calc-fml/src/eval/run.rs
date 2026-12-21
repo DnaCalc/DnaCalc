@@ -1572,19 +1572,22 @@ impl Run<'_, '_> {
                         self.stack.push(new_array(value));
                         Ok(())
                     }
-                    Instruction::FormulaTextSource { boxed } => {
+                    Instruction::FormulaTextSource { boxed, own_cell } => {
                         // Excel 20625 (dc-mlhgn): even #N/A for a missing
                         // formula is an element. A failed reference instead
                         // supplies its error to INDEX before selection.
                         let value = self.stack.pop().expect("FORMULATEXT result");
-                        let operand = self.stack.pop().expect("FORMULATEXT operand");
-                        // At an array place only a cell held as a cell keeps its shape; an
+                        // At an array place only a cell held as a cell keeps its shape (the
+                        // formula's own cell, read by a call given no reference, is one); an
                         // area of one cell (`E2:E2`, INDIRECT's) gives its one value.
-                        let source = if let Some(reference) = operand.as_reference()
-                            && reference.areas()[0].cell_count() == 1
-                            && (*boxed || reference.is_cell())
-                            && value.as_array().is_none()
-                        {
+                        let held_as_cell = *own_cell || {
+                            let operand = self.stack.pop().expect("FORMULATEXT operand");
+                            operand.as_reference().is_some_and(|reference| {
+                                reference.areas()[0].cell_count() == 1
+                                    && (*boxed || reference.is_cell())
+                            })
+                        };
+                        let source = if held_as_cell && value.as_array().is_none() {
                             let cell = CalcArray::from_rows(vec![vec![value]]).expect("one cell");
                             CalcValue::array(if *boxed { cell.boxed() } else { cell })
                         } else {
@@ -6736,8 +6739,9 @@ mod tests {
         )
     }
 
-    /// A workbook whose cells hold no formula: FORMULATEXT of any cell is #N/A.
-    struct NoFormulas;
+    /// A workbook whose cells hold no formula: FORMULATEXT of any cell is #N/A. The cell it holds,
+    /// if any, is the formula's own (ROW(), COLUMN()).
+    struct NoFormulas(Option<CellKey>);
 
     impl calc_func::HostFacts for NoFormulas {
         fn pivot_data_cell(
@@ -6761,7 +6765,7 @@ mod tests {
             None
         }
         fn caller(&mut self) -> Option<CellKey> {
-            None
+            self.0
         }
         fn is_formula(&mut self, _: CellKey) -> Option<bool> {
             Some(false)
@@ -6816,7 +6820,59 @@ mod tests {
             .unwrap();
             let instance = instantiate(&plan, anchor);
             let mut reader = Everywhere(CalcValue::number(2.0), 0);
-            let mut host = NoFormulas;
+            let mut host = NoFormulas(None);
+            let mut scratch = EvalScratch::new();
+            let result = evaluate(
+                EvalFrame::new(&instance, &mut scratch),
+                &mut FormulaEvaluationContext::new(
+                    &NumericMode::Fast,
+                    &mut reader,
+                    None,
+                    Some(&mut host),
+                    crate::ReadRequest::DEPENDENCY,
+                ),
+            );
+            assert_eq!(result.unwrap(), expected, "{formula}");
+        }
+    }
+
+    /// Given no reference, ROW and COLUMN read the formula's own cell, a cell held as a cell, so
+    /// at an array place they keep its shape as an array of one, as ROW(E2) does, while an area
+    /// of one cell gives its one value (Excel 16.0.20625, cfr2 fx-fn-bhq-4, E2 holding 5:
+    /// `=ROWS(-ROW()/0)`, `=ROWS(-COLUMN()/0)`, `=COLUMNS(ROW()/0)`, `=COLUMNS(COLUMN()/0)`,
+    /// `=COLUMNS(LEN(ROW())/0)` and `=ROWS(-ROW(E2)/0)` are 1; sweep280 lookup r13:
+    /// `=ROWS(-ROW(E2:E2)/0)` is #DIV/0!).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn row_and_column_of_the_own_cell_keep_its_shape_at_an_array_place() {
+        let one = CalcValue::number(1.0);
+        let div0 = CalcValue::error(WorksheetErrorCode::Div0);
+        for (formula, expected) in [
+            ("=ROWS(-ROW()/0)", one.clone()),
+            ("=ROWS(-COLUMN()/0)", one.clone()),
+            ("=COLUMNS(ROW()/0)", one.clone()),
+            ("=COLUMNS(COLUMN()/0)", one.clone()),
+            ("=COLUMNS(LEN(ROW())/0)", one.clone()),
+            ("=ROWS(-ROW(E2)/0)", one.clone()),
+            ("=ROWS(-ROW(E2:E2)/0)", div0.clone()),
+            ("=ROW()", CalcValue::number(5.0)),
+            ("=COLUMN()+0", CalcValue::number(5.0)),
+        ] {
+            let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+            let cell = CellKey::new(ids.issue().unwrap(), 5, 5).unwrap();
+            let anchor = FormulaAnchor::new(cell);
+            let plan = crate::compile_with(
+                &parse_formula(formula),
+                ReferenceNotation::A1,
+                anchor,
+                &NoSheets,
+                &mut PlanCache::new(),
+                FormulaForm::Dynamic,
+            )
+            .unwrap();
+            let instance = instantiate(&plan, anchor);
+            let mut reader = Everywhere(CalcValue::number(5.0), 0);
+            let mut host = NoFormulas(Some(cell));
             let mut scratch = EvalScratch::new();
             let result = evaluate(
                 EvalFrame::new(&instance, &mut scratch),

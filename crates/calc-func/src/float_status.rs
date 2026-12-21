@@ -393,6 +393,10 @@ const CRITERION_CHECKS: &[&str] = &[
 // T.INV.2T and TINV pass it over: with f `T.INV.2T(0.5,1)`, `(0.3,1)`, `(0.5,2)`, `(0.95,5)`,
 // `(0.05,10)`, `(1,5)`, `(1.5,5)` or `(1.1,5)`, and alike with TINV, the formula is 1, and with
 // `T.INV.2T(0,1)`, #NUM!, 11 (cfr2 flag-66), as T.DIST.2T and TDIST do.
+// SEQUENCE passes it over: with f `SEQUENCE(1,1)` the formula is 1, with `SEQUENCE(0)`,
+// `SEQUENCE(-1)` or `SEQUENCE(1,1,1,"x")`, errors, 11, and with f `SUM(SEQUENCE(2,2,1,1))` it is
+// 10, SUM checking it after, while with `ROWS(SEQUENCE(P1))` it is 0, ROWS clearing it (cfr2
+// flag-88). In a criterion it clears it, as MUNIT does.
 const FORMULA_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "ADDRESS", "ASC", "AVEDEV", "BESSELI",
     "BESSELJ", "BESSELK", "BESSELY", "BETA.DIST", "BETADIST", "BINOM.DIST.RANGE", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "CELL",
@@ -410,7 +414,7 @@ const FORMULA_PASSES: &[&str] = &[
     "NORM.S.INV", "NORMDIST", "NORMINV", "NORMSDIST", "NORMSINV", "NPV", "NUMBERVALUE", "OFFSET",
     "PDURATION", "PERCENTRANK", "PERCENTRANK.EXC", "PERCENTRANK.INC", "PHI", "PHONETIC", "PMT",
     "POWER", "PPMT", "PRICEDISC", "PRICEMAT", "PROPER", "PV", "QUOTIENT", "RADIANS", "RANK",
-    "RANK.AVG", "RANK.EQ", "RECEIVED", "REPLACE", "REPLACEB", "RRI", "SEARCH", "SEARCHB", "SIGN",
+    "RANK.AVG", "RANK.EQ", "RECEIVED", "REPLACE", "REPLACEB", "RRI", "SEARCH", "SEARCHB", "SEQUENCE", "SIGN",
     "SKEW", "SKEW.P", "SLN", "SORT", "SORTBY", "SQRTPI", "STANDARDIZE", "SUBSTITUTE", "SUMSQ",
     "SWITCH", "SYD", "T", "T.DIST", "T.DIST.2T", "T.DIST.RT", "T.INV.2T", "T.TEST", "TDIST",
     "TEXT", "TEXTSPLIT", "TINV", "TRANSPOSE", "TREND", "TTEST", "UNIQUE", "UPPER", "USDOLLAR",
@@ -540,13 +544,19 @@ mod tests {
 
     /// Excel (cfr2 fx-fn-s0q-4): inside a D-function criterion SEQUENCE clears a raised status as
     /// MUNIT does: `SEQUENCE(1,1)` and `SEQUENCE(2,2,1,1)` give DSUM 0, `SEQUENCE(0)` and
-    /// `SEQUENCE(1,1,#N/A)` give 2. Its place in a formula is not measured yet.
+    /// `SEQUENCE(1,1,#N/A)` give 2. In a formula it passes it over (cfr2 flag-88:
+    /// `=IF(N1,1,2)*0+IFERROR((SEQUENCE(1,1)="")*0,10)+IFERROR(ROUND(5,0)*0,1)` is 1,
+    /// `..SUM(SEQUENCE(2,2,1,1))..` 10 and `..ROWS(SEQUENCE(P1))..` 0).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn sequence_clears_a_criterion_status() {
+    fn sequence_clears_a_criterion_status_and_passes_a_formula_status_over() {
         let [passes, clears, checks] = FloatStatus::criterion().table();
         assert!(clears.binary_search(&"SEQUENCE").is_ok());
         assert!(passes.binary_search(&"SEQUENCE").is_err());
+        assert!(checks.binary_search(&"SEQUENCE").is_err());
+        let [passes, clears, checks] = FloatStatus::formula().table();
+        assert!(passes.binary_search(&"SEQUENCE").is_ok());
+        assert!(clears.binary_search(&"SEQUENCE").is_err());
         assert!(checks.binary_search(&"SEQUENCE").is_err());
     }
 

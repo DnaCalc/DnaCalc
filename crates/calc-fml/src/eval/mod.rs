@@ -898,8 +898,9 @@ enum Instruction {
     HandOn,
     /// Replace FORMULATEXT's or ISFORMULA's retained operand and result by an array of the
     /// result, preserving the shape of a valid one-cell reference: at an array place, and
-    /// `boxed` as INDEX's source.
-    FormulaTextSource { boxed: bool },
+    /// `boxed` as INDEX's source. With `own_cell` the call was given no reference and read the
+    /// formula's own cell, a cell held as a cell (ROW(), COLUMN()): no operand was retained.
+    FormulaTextSource { boxed: bool, own_cell: bool },
     /// Pops a reference to one cell and pushes the reference to the range spilled from it (`#`).
     Spill,
     /// Pushes local `.0` of the current frame: a LET name or a LAMBDA parameter.

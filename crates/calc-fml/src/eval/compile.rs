@@ -807,12 +807,15 @@ impl<'c> Lowering<'c> {
                 }
                 Task::IndexSource { block } => {
                     match self.blocks[block].last_mut() {
-                        Some(Instruction::FormulaTextSource { boxed }) => *boxed = true,
+                        Some(Instruction::FormulaTextSource { boxed, .. }) => *boxed = true,
                         Some(Instruction::Call { target, argc: 1, retain, .. })
                             if target.0.id() == calc_catalogue::ported::host_facts::FORMULATEXT =>
                         {
                             *retain = true;
-                            self.blocks[block].push(Instruction::FormulaTextSource { boxed: true });
+                            self.blocks[block].push(Instruction::FormulaTextSource {
+                                boxed: true,
+                                own_cell: false,
+                            });
                         }
                         _ => {}
                     }
@@ -1472,14 +1475,21 @@ impl<'c> Lowering<'c> {
             // `=ROWS(TRANSPOSE(FORMULATEXT(E2)))`, `=COLUMNS(IF(TRUE,FORMULATEXT(E2)))` and
             // `=COLUMNS(LET(f,FORMULATEXT(E2),f))` are #N/A or #DIV/0!, `=TYPE(+FORMULATEXT(E2))` is 16; a
             // reference holding an error is no array there: `=COLUMNS(G2+0)` over `=NA()` is #N/A).
+            // Given no reference, ROW and COLUMN read the formula's own cell, a cell held as a
+            // cell, and keep its shape alike (Excel 16.0.20625, cfr2 fx-fn-bhq-4:
+            // `=COLUMNS(ROW()/0)`, `=ROWS(-COLUMN()/0)` and `=COLUMNS(LEN(ROW())/0)` are 1, as
+            // `=ROWS(-ROW(E2)/0)` is).
             let cells_shaped = place == Place::Array
-                && argc == 1
+                && argc <= 1
                 && spread == 0
                 && target.0.traits().shaped_by_reference;
             if cells_shaped {
                 tasks.push(Task::Emit {
                     block,
-                    instruction: Instruction::FormulaTextSource { boxed: false },
+                    instruction: Instruction::FormulaTextSource {
+                        boxed: false,
+                        own_cell: argc == 0,
+                    },
                 });
             }
             tasks.push(Task::Emit {
@@ -1487,7 +1497,7 @@ impl<'c> Lowering<'c> {
                 instruction: Instruction::Call {
                     target,
                     argc: argc + spread,
-                    retain: cells_shaped,
+                    retain: cells_shaped && argc == 1,
                     synthetic: false,
                     admission,
                 },
