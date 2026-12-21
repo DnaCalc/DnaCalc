@@ -8,8 +8,8 @@
 //!   group, shown as the first spelling met). Groups sort ascending by each row field: numbers,
 //!   then text without regard to case, function values by name, then logicals, errors, and blank
 //!   fields last.
-//! - `field_headers`: omitted, the first row is a header row when the values' first cell is text
-//!   and the second is not (both text is #VALUE!), and is not shown; 0 no header row; 1 a header
+//! - `field_headers`: omitted, the header row is guessed from the values' first column
+//!   (`headers`), and is not shown; 0 no header row; 1 a header
 //!   row, not shown; 2 no header row, with `Row Field n` and `Value n` shown; 3 a header row,
 //!   shown. Any other is #VALUE!.
 //! - `total_depth`: 1 (default) a `Total` row at the end, 0 none, 2 a subtotal row after each group
@@ -20,7 +20,10 @@
 //!   hierarchy each row field keeps its place and takes its direction from the entries (`{2,-1}`
 //!   gives the first field descending, the second ascending); an entry past the row fields sorts
 //!   the groups by that aggregate. 0, or a column past the result, is #VALUE!.
-//! - `filter_array`: a column of the rows' flags; none true is #VALUE!.
+//! - `filter_array`: a column of the rows' flags; none true is #VALUE!. A number is a flag as IF
+//!   reads its condition (`coerce::number_is_true`): a positive subnormal below 2^-1026 is FALSE
+//!   (Excel 16.0.20625, sweep280 B12: `=GROUPBY({"a";"b"},{1;2},SUM,0,0,,VSTACK(1,C3))` with C3
+//!   2^-1027 keeps only `a`).
 //! - Each aggregate is the function called with the group's values as a column; a function that
 //!   takes two arguments (PERCENTOF) also receives every filtered row's values (PIVOTBY: those its
 //!   `relative_to` names). A result that is an array stays in its cell as an array (dc-h9u, Excel
@@ -299,7 +302,7 @@ fn filter(
                 if !n.is_finite() {
                     return Err(site.not_modelled(Some(index)));
                 }
-                n != 0.0
+                coerce::number_is_true(n)
             }
             CoreRef::Empty | CoreRef::Missing => false,
             CoreRef::Error(code) => return fail(code),
