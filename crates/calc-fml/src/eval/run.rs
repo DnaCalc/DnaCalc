@@ -5005,6 +5005,9 @@ fn one_value_admitted(
             // `=LET(t,..,ROWS(ISFORMULA(t)))` is #VALUE!, as `=ROWS(FORMULATEXT(t))` is, and
             // `=LET(a,{1;2;3},ROWS(ISFORMULA(a)))` is 3).
             let seen = || one_value(array);
+            if let Some(faces) = read_as_reference(target, form, index, array) {
+                return faces;
+            }
             if works_out_both(target, form, index, &value) {
                 return (seen(), Some(whole_read_where(target, index, array).unwrap_or(whole)));
             }
@@ -5084,6 +5087,30 @@ fn whole_read_where(target: Target, index: usize, array: &CalcArray) -> Option<C
     .flatten()
 }
 
+/// The faces argument `index` of `target` is given for `array`, the cells of a reference held as an
+/// area that INDIRECT, OFFSET or INDEX gave over the whole ([`whole_reference`]), where the call
+/// runs once per element and reads a reference as well as a value (N's, T's): the one value's
+/// reference and the whole's, as it is given such a reference held as a cell ([`Run::both_faces`]),
+/// so that it reads the reference, not the array of its cells, and shows the one value's answer.
+/// A place that takes only a reference (ROW's, CELL's) reads where the whole's cells are instead
+/// ([`whole_read_where`]), and a value place (ABS's, an operator's) the whole's cells. Excel
+/// 16.0.20625, cfr2 fx-fn-u6l-6, U standing for 3;1;4, A1:A6 holding 10..60:
+/// `=N(OFFSET(A1:A1,COUNT(U),0))` is A2's 20, while `=OFFSET(A1:A1,COUNT(U),0)`, `=ABS(..)` of it
+/// and `..+0` are A4's 40, and `=ROW(..)` of it 4.
+fn read_as_reference(target: Target, form: FormulaForm, index: usize, array: &CalcArray) -> Option<(CalcValue, CalcValue)> {
+    if target.0.parameter_class(index) != Some(ParameterClass::ValueOrReference)
+        || takes_only_a_reference(target, index)
+    {
+        return None;
+    }
+    let whole = whole_reference(array)?;
+    if !runs_per_element(target, form, index, &CalcValue::array(array.clone().ordinary())) {
+        return None;
+    }
+    let seen = array.seen_as_one_value()?.clone().without_whole();
+    seen.as_reference().is_some().then_some((seen, whole.without_whole()))
+}
+
 /// The reference `array` holds the cells of: what INDIRECT, OFFSET or INDEX gave over the whole of
 /// an array given on as one value, which the one value carries ([`Run::both_faces`]); `None` for an
 /// array worked out element by element or one that holds no reference's cells.
@@ -5125,6 +5152,9 @@ fn works_out_both(target: Target, form: FormulaForm, index: usize, value: &CalcV
     }
     if takes_only_a_reference(target, index) {
         return true;
+    }
+    if read_as_reference(target, form, index, array).is_some() {
+        return false;
     }
     let whole = CalcValue::array(array.clone().ordinary());
     let reads_itself = target.0.parameter_class(index) != Some(ParameterClass::Value)

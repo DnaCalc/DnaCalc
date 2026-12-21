@@ -807,6 +807,12 @@ mod arrays {
             (format!("=ROW(INDEX((A1:A5,C1:C5),COUNT({u}),1,1))"), vec![n(3.0)]),
             (format!("=ROW(IF(COUNT({u})=3,A3:A3,A1:A1))"), vec![n(3.0)]),
             (format!("=ROW(OFFSET(A1:A1,COUNT({u}),0))"), vec![n(4.0)]),
+            // N, which runs once per element but reads a reference itself, reads such an area as
+            // the one value's reference, while ABS reads the whole's cells (Excel 16.0.20625, cfr2
+            // fx-fn-u6l-6, A1:A6 holding 10..60: `=N(OFFSET(A1:A1,COUNT(U),0))` 20, A2's, and
+            // `=ABS(OFFSET(A1:A1,COUNT(U),0))` 40, A4's).
+            (format!("=N(OFFSET(A1:A1,COUNT({u}),0))"), vec![n(2.0)]),
+            (format!("=ABS(OFFSET(A1:A1,COUNT({u}),0))"), vec![n(4.0)]),
             (format!(r#"=ROW(INDIRECT("A1:A"&COUNT({u})))"#), vec![n(1.0), n(2.0), n(3.0)]),
             (format!("=ROW(XLOOKUP(COUNT({u}),A1:A3,B1:B3))"), vec![n(1.0)]),
             // A value parameter (ISNUMBER's, ISBLANK's) reads the cells INDIRECT and INDEX show,
