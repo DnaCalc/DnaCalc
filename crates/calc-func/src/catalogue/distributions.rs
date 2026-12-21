@@ -223,12 +223,18 @@ ported_shared_family! {
         let [p, df] = nums::<2>(s, a)?;
         out(s, cft::t_inv_kernel(p, df))
     }
+    // T.INV.2T and TINV read both arguments before judging a number past the double range
+    // ([`none_past_range`]), as BETA.DIST does: with A7 = ROUND(8E+307*2,-308), C2 =
+    // ROUND(-8E+307*2,-308) and A4 = 1/0, `=T.INV.2T(A7,"bad")` and `=TINV(A7,"bad")` are #VALUE!,
+    // `=T.INV.2T(A7,A4)` and `=TINV(C2,A4)` #DIV/0! (cfr2 flag-257, flag-259, flag-266..268).
     45 t_inv_2t |s, a, sv| {
-        let [p, df] = nums::<2>(s, a)?;
+        let [p, df] = nums_as_stored::<2>(s, a)?;
+        none_past_range(&[p, df])?;
         out(s, cft::t_inv_2t_kernel(p, df))
     }
     46 tinv |s, a, sv| {
-        let [p, df] = nums::<2>(s, a)?;
+        let [p, df] = nums_as_stored::<2>(s, a)?;
+        none_past_range(&[p, df])?;
         out(s, cft::t_inv_2t_kernel(p, df))
     }
     // Beta and gamma.
