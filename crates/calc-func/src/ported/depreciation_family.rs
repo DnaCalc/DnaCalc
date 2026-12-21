@@ -98,54 +98,65 @@ fn publish_depreciation(value: f64) -> Result<f64, WorksheetErrorCode> {
 /// DB(1,10,1/(2^32-2),0.5,12) is 0.99 and DB(1,10,1/(2^32-3),0.5,12) 0.999), otherwise the x87
 /// chain `exp(y ln x)`, at y = 1/2 the x87 root stored as SQRT stores it
 /// (DB(1,0.2878322500000005,2,1,12) is 0.464, from the double-rounded root 0.5365000000000004; lane
-/// fxc1, 2026-12-11). Each product is stored, and
-/// one past the double range reads back as 0, so a whole power that overflows is 0 and a chain whose
+/// fxc1, 2026-12-11). Each product is [`stored`]: one
+/// past the double range reads back as 0, so a whole power that overflows is 0 and a chain whose
 /// product overflows is 1 (Excel 16.0.20625: DDB(1000,0,DBL_MAX,DBL_MAX,0.9*DBL_MAX) is 900, 0.1 to
 /// the power DBL_MAX - 1 being 1, where 0.5*DBL_MAX, a finite product, gives 0 (sweep280 cfr2 T08a);
 /// DB(360,s,DBL_MIN,1,1) is 0 for s <= 6.59 and s >= 36000 and 302.5 at s = 6.6, lane fxc1). The
 /// logarithm of 0 is minus infinity, which is no overflow: the power of 0 is 0. An exponential past
-/// the double range stays infinite.
+/// the double range is the power's result, not a stored product: it stays infinite, and DB is
+/// #NUM! (Excel 16.0.20625: DB(360,1000,1E-300,0.5,1) is #NUM!).
 fn depreciation_power(base: f64, exponent: f64) -> f64 {
     use crate::ported::excel_numeric::{excel_exp, excel_log, excel_sqrt_staged, excel_x87_mul};
-    let read_back = |product: f64| if product.is_finite() { product } else { 0.0 };
     if exponent.fract() == 0.0 && exponent < u32::MAX as f64 {
-        read_back(crate::ported::power_fn::integer_power(base, exponent as u32))
+        stored(crate::ported::power_fn::integer_power(base, exponent as u32))
     } else if base == 0.0 {
         0.0
     } else if exponent == 0.5 {
         excel_sqrt_staged(base)
     } else {
-        excel_exp(read_back(excel_x87_mul(exponent, excel_log(base))))
+        excel_exp(stored(excel_x87_mul(exponent, excel_log(base))))
     }
 }
 
-/// DB's rate, `1 - (salvage / cost)^(1 / life)` rounded to three places. The ratio and the exponent
-/// are stored quotients, 0 below the normal range, the ratio 0 past the double range too; the power
-/// is [`depreciation_power`] (sweep280 DB2/DB3, Excel 16.0.20625, 78 calls: a ratio that overflowed,
-/// is subnormal or is 0 has power 0 and rate 1, DB(1E-300,1E+10,4.4E+307,0.5,6) and
-/// DB(1E+10,1E-300,4.4E+307,0.5,6)). The power reads that 0 on each of its routes: a whole
-/// exponent, the root and the chain (cfr2 rel-B04-7: DB(1E-300,1E+10,1,1,12) and
-/// DB(1E-300,1E+10,2,1,12) are 1E-300, DB(1E-300,1E+10,0.5,0.5,6) is 5E-301). One answer is not of that rule: with an exponent below the
-/// normal range (a life above 4.4945E+307) the power is 1 and the rate 0 for every finite ratio, 0
-/// included (DB(1000,0,4.5E+307,0.5,6) is 0), but a ratio past the double range is #NUM!
-/// (DB(1E-300,1E+10,4.5E+307,0.5,6)). never.py refuses DB with a number that large, so it was not
-/// asked further.
+/// DB's rate, `1 - (salvage / cost)^(1 / life)` rounded to three places.
+///
+/// Two rules of storing cover every overflow on the way. A stored quotient or product reads back
+/// as 0 below the normal range and past the double range, and past the range it raises the
+/// overflow status; a result DB gives past the range (the power, a charge, a book) is #NUM!. The
+/// ratio and the exponent are stored quotients, and so are the products inside
+/// [`depreciation_power`] (sweep280 DB2/DB3, Excel 16.0.20625, 78 calls: a ratio that overflowed,
+/// is subnormal or is 0 has power 0 and rate 1 on each route of the power, a whole exponent, the
+/// root and the chain: DB(1E-300,1E+10,1,1,12), DB(1E-300,1E+10,2,1,12) and
+/// DB(1E-300,1E+10,3,1,12) are 1E-300, DB(1E-300,1E+10,0.5,0.5,6) is 5E-301, cfr2 rel-B04-7 and
+/// flag-65; DB(1E+10,1E-300,4.4E+307,0.5,6)).
+///
+/// The power lowers the status as it works, and the status still raised after it makes DB #NUM!.
+/// A power to the exponent 0, the exponent of a life past 4.4945E+307, is 1 without working, so
+/// it leaves a ratio's overflow raised: DB(1E-300,1E+10,4.5E+307,0.5,6) is #NUM!, where a ratio
+/// that is truly 0 gives power 1 and rate 0 (DB(1000,0,4.5E+307,0.5,6) is 0) and a normal
+/// exponent lowers it (DB(1E-300,1E+10,4.4E+307,0.5,6) is 2.5E-301).
 fn db_rate(cost: f64, salvage: f64, life: f64) -> Result<f64, WorksheetErrorCode> {
     use crate::ported::excel_numeric::{excel_x87_div, excel_x87_sub};
-    let stored = |value: f64| if value.abs() < f64::MIN_POSITIVE { 0.0 } else { value };
-    let ratio = stored(excel_x87_div(salvage, cost));
+    let quotient = excel_x87_div(salvage, cost);
+    let raised = !quotient.is_finite();
+    let ratio = stored(quotient);
     let exponent = stored(excel_x87_div(1.0, life));
-    if exponent == 0.0 && !ratio.is_finite() {
-        return Err(WorksheetErrorCode::Num);
-    }
-    let ratio = if ratio.is_finite() { ratio } else { 0.0 };
     let power = depreciation_power(ratio, exponent);
-    if power.is_infinite() {
+    // The power lowers the status as it works; x^0 is 1 without working.
+    let still_raised = raised && exponent == 0.0;
+    if still_raised || power.is_infinite() {
         return Err(WorksheetErrorCode::Num);
     }
     // DB uses Excel decimal ROUND, including its 15-significant-digit input
     // staging, not binary (rate*1000+0.5).floor()/1000.
     Ok(round_to_3_places(excel_x87_sub(1.0, stored(power))))
+}
+
+/// A quotient or product as DB and DDB store it on the way: 0 below the normal range and past
+/// the double range (see [`db_rate`]).
+fn stored(value: f64) -> f64 {
+    if value.is_finite() && value.abs() >= f64::MIN_POSITIVE { value } else { 0.0 }
 }
 
 pub fn db_kernel(
@@ -1141,6 +1152,8 @@ mod tests {
     fn db_overflowed_ratio_is_a_zero_power() {
         assert_eq!(db_kernel(1e-300, 1e10, 1.0, 1.0, 12.0), Ok(1e-300));
         assert_eq!(db_kernel(1e-300, 1e10, 2.0, 1.0, 12.0), Ok(1e-300));
+        // The chain's route, exponent 1/3 (cfr2 flag-65: Excel gives 1E-300).
+        assert_eq!(db_kernel(1e-300, 1e10, 3.0, 1.0, 12.0), Ok(1e-300));
         assert_eq!(db_kernel(1e-300, 1e10, 0.5, 0.5, 6.0), Ok(1e-300 * 0.5));
         // A life past 2^32 saturates to the whole life -1, so period 0 is also the final partial
         // year: Excel's 0x01856e1fc2f8f359 (sweep280 money DB2 0008, DB3 0010).
