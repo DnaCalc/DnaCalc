@@ -754,6 +754,8 @@ mod arrays {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
     fn a_reference_area_worked_out_over_a_one_value_array_shows_the_whole() {
         let mut book = data();
+        // SUBTOTAL excludes no cell of these constants.
+        book.plain_sheets();
         book.number("A4", 4.0).number("A5", 5.0);
         for (row, value) in [(1, 100.0), (2, 200.0), (3, 300.0)] {
             book.number(&format!("C{row}"), value);
@@ -814,6 +816,14 @@ mod arrays {
             (format!("=N(OFFSET(A1:A1,COUNT({u}),0))"), vec![n(2.0)]),
             (format!("=ABS(OFFSET(A1:A1,COUNT({u}),0))"), vec![n(4.0)]),
             (format!(r#"=ROW(INDIRECT("A1:A"&COUNT({u})))"#), vec![n(1.0), n(2.0), n(3.0)]),
+            // A place that runs once per reference (SUBTOTAL's, COUNTIF's range) reads the one
+            // value's area and the whole's, as SUM reads the one value and the whole's cells, and
+            // shows the one value's answer (Excel 16.0.20625, cfr2 fx-fn-178-1, A1:A6 holding
+            // 10..60: `=SUBTOTAL(9,INDIRECT("A1:A"&COUNT(U)))` 10,
+            // `=COUNTIF(INDIRECT("A1:A"&COUNT(U)),">0")` 1, `=SUM(INDIRECT("A1:A"&COUNT(U)))` 10).
+            (format!(r#"=SUBTOTAL(9,INDIRECT("A1:A"&COUNT({u})))"#), vec![n(1.0)]),
+            (format!(r#"=COUNTIF(INDIRECT("A1:A"&COUNT({u})),">0")"#), vec![n(1.0)]),
+            (format!(r#"=SUM(INDIRECT("A1:A"&COUNT({u})))"#), vec![n(1.0)]),
             (format!("=ROW(XLOOKUP(COUNT({u}),A1:A3,B1:B3))"), vec![n(1.0)]),
             // A value parameter (ISNUMBER's, ISBLANK's) reads the cells INDIRECT and INDEX show,
             // the whole's, while OFFSET from a cell shows the one value's cell (Excel 16.0.20625,
