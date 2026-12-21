@@ -317,8 +317,8 @@ pub(crate) fn starting(spelling: &str, services: &EvalServices<'_>) {
 }
 
 /// The functions worked out through one reciprocal: COT of TAN, CSC of SIN, SEC of COS, CSCH of
-/// SINH, SECH of COSH, COTH as 1 + 2/(e^2x - 1) and TANH as 1 - 2/(e^2x + 1). They clear the
-/// status in both places, not as they start but as they take that reciprocal
+/// SINH, SECH of COSH, COTH as 1 + 2/(e^2x - 1) and TANH as sign(x) * (1 - 2/(e^2|x| + 1)).
+/// They clear the status in both places, not as they start but as they take that reciprocal
 /// ([`reciprocal_is_zero`]), and again as they end.
 const RECIPROCAL_FORMS: &[&str] = &["COT", "COTH", "CSC", "CSCH", "SEC", "SECH", "TANH"];
 
@@ -326,11 +326,12 @@ const RECIPROCAL_FORMS: &[&str] = &["COT", "COTH", "CSC", "CSCH", "SEC", "SECH",
 /// for the circular three, inside their argument limit: whether it is 0 because the status is
 /// raised, which it lowers. So, as a negative power is 0 while it is raised ([`negative_power`]),
 /// the function is its form with that reciprocal 0, in a formula and in a criterion alike: COT, CSC,
-/// SEC, CSCH and SECH are 0 and COTH and TANH 1, also where the divisor is 0 (Excel 16.0.20625,
-/// cfr2 fx-fn-99s-2, J1 past the largest: `=IF(J1,1,2)*0+COT(0)` is 0, alike `COT(1)`, `COT(-1)`,
+/// SEC, CSCH and SECH are 0, COTH 1 and TANH the sign of its argument (1 for 0), also where the
+/// divisor is 0 (Excel 16.0.20625, cfr2 fx-fn-99s-2, J1 past the largest: `=IF(J1,1,2)*0+COT(0)` is 0, alike `COT(1)`, `COT(-1)`,
 /// `CSC(0)`, `CSC(1)`, `SEC(0)`, `SEC(1)`, `CSCH(0)`, `CSCH(1)` and `SECH(1)`, `COTH(0)`,
-/// `COTH(1)` and `TANH(1)` are 1, `COT(1)+COT(1)` is COT(1), `COT({0,1})` {0,COT(1)}; with f
-/// `COT(0)`, `CSC(0)`, `CSCH(0)` or `COTH(0)`, and in fx-fn-avt-5 `COT(0)`, the formula
+/// `COTH(1)`, `TANH(0)`, `TANH(0.5)` and `TANH(1)` are 1, in fx-fn-nfx7-1 and fx-fn-99s-3
+/// `TANH(-0.5)`, `TANH(-1)` and `TANH(-30)` -1, `COT(1)+COT(1)` is COT(1), `COT({0,1})`
+/// {0,COT(1)}; with f `COT(0)`, `CSC(0)`, `CSCH(0)` or `COTH(0)`, and in fx-fn-avt-5 `COT(0)`, the formula
 /// `=IF(J1,1,2)*0+IFERROR((f="")*0,10)+IFERROR(ROUND(5,0)*0,1)` is 0, and with `COT(134217728)`,
 /// `COT(J1)` or `COT(1E+300)`, #NUM! by the limit, 10; in a criterion raised by an earlier record
 /// `COT(0)=0`, `COT(1)=0` and `CSC(1)=0` hold, and `ISERROR(CSC(0))` does not). `COT(PI()/4)` is 1

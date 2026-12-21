@@ -190,9 +190,12 @@ ported_shared_family! {
     20 tan |s, a, sv| {
         raw_with_subnormal_identity(s, a, ExcelRealPolicy::CIRCULAR_TRIG, k::tan::tan_kernel)
     }
-    // A subnormal result (from a subnormal argument) is +0 (na5 sweep1).
+    // TANH is odd, its form taken on |x| and given x's sign: with its reciprocal 0 it is that
+    // sign, 1 for 0. A subnormal result (from a subnormal argument) is +0 (na5 sweep1).
     21 tanh |s, a, sv| {
-        reciprocal_form(s, sv, num(s, a, 0)?, ExcelRealPolicy::PASS, 1.0, |x| {
+        let x = num(s, a, 0)?;
+        let sign = if x < 0.0 { -1.0 } else { 1.0 };
+        reciprocal_form(s, sv, x, ExcelRealPolicy::PASS, sign, |x| {
             out_flushing_subnormal(s, ExcelRealPolicy::SATURATE_SIGN.publish(x, k::tanh::tanh_kernel(x)))
         })
     }
