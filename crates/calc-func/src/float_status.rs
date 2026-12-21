@@ -463,6 +463,9 @@ const CRITERION_CHECKS: &[&str] = &[
 // the array functions that read a count as they do, which clear it (asked in fn-82e-3). In a
 // criterion EXPAND and WRAPROWS stand with every array-shaping function measured there, WRAPCOLS
 // among them, which all clear it.
+// BETA.INV and BETAINV pass it over: with f `BETA.INV(0.5,2,3)` or `(0.5,2,3,0,10)`, and alike
+// with BETAINV, the formula is 1, and with `BETA.INV(0,2,3)`, #NUM!, or `BETA.INV(#N/A,2,3)`, 11
+// (cfr2 flag-89), as BETA.DIST and the inverse distributions measured here do.
 // T.INV.2T and TINV pass it over: with f `T.INV.2T(0.5,1)`, `(0.3,1)`, `(0.5,2)`, `(0.95,5)`,
 // `(0.05,10)`, `(1,5)`, `(1.5,5)` or `(1.1,5)`, and alike with TINV, the formula is 1, and with
 // `T.INV.2T(0,1)`, #NUM!, 11 (cfr2 flag-66), as T.DIST.2T and TDIST do.
@@ -486,7 +489,7 @@ const CRITERION_CHECKS: &[&str] = &[
 // unmeasured, as ACCRINT does.
 const FORMULA_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "ADDRESS", "ASC", "AVEDEV", "BESSELI",
-    "BESSELJ", "BESSELK", "BESSELY", "BETA.DIST", "BETADIST", "BINOM.DIST.RANGE", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "CELL",
+    "BESSELJ", "BESSELK", "BESSELY", "BETA.DIST", "BETA.INV", "BETADIST", "BETAINV", "BINOM.DIST.RANGE", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "CELL",
     "CHAR", "CHOOSE", "CHOOSECOLS", "CHOOSEROWS", "CLEAN", "CODE", "CONFIDENCE", "CONFIDENCE.NORM",
     "CONFIDENCE.T", "COUPDAYBS", "COUPDAYS", "COUPDAYSNC", "COUPNCD", "COUPPCD", "DATEDIF",
     "DAVERAGE", "DAYS", "DB", "DBCS", "DCOUNT", "DCOUNTA", "DDB", "DEGREES",
