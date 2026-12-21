@@ -268,17 +268,8 @@ ported_shared_family! {
         let (issue, first, settlement) = (bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?);
         // A left-out rate is #N/A before par is read, as in the other bond functions (sweep280,
         // Excel 16.0.20625: ACCRINT(45000,45180,45100,,#DIV/0!,2,0) is #N/A).
-        // rate and par hand Excel's number past the largest double on as stored (its NaN, of
-        // either sign), so later arguments are still read and the kernel's `<= 0.0` checks let it
-        // pass; the non-finite product is then 0 (Excel 16.0.20625, cfr2 B09-bonds, flag-15).
-        required_number(&a[3])?;
-        let rate = num_as_stored(s, a, 3)?;
-        let par = if given(a, 4) {
-            super::kit::reject_logical(&a[4])?;
-            num_as_stored(s, a, 4)?
-        } else {
-            1000.0
-        };
+        let rate = required_num(s, a, 3)?;
+        let par = if given(a, 4) { num_without_logical(s, a, 4)? } else { 1000.0 };
         let frequency = bond_frequency(s, a, 5)?;
         let basis = if given(a, 6) { num_without_logical(s, a, 6)? } else { 0.0 };
         // calc_method is TRUE for every number but zero: fractions in (-1, 0) U (0, 1) (Excel 20625,

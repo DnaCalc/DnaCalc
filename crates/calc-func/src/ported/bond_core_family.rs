@@ -1214,17 +1214,12 @@ pub fn accrint_kernel(
     let issue = dser_from_zero(issue)?;
     let first = dser_from_zero(first_interest)?;
     let settlement = dser_from_zero(settlement)?;
-    // ACCRINT wants a rate and par above zero (Excel 20625, dc-j9k.495); PRICE and YIELD take a
-    // zero coupon. Comparing `<= 0.0` lets Excel's number past the largest double (of either sign,
-    // handed on as its stored NaN) pass both checks, and its non-finite accrual becomes 0
-    // (Excel 16.0.20625, cfr2 B09-bonds, flag-15).
-    if rate_ <= 0.0 {
+    let rate_ = rate(rate_)?;
+    // ACCRINT wants a rate above zero (Excel 20625, dc-j9k.495); PRICE and YIELD take a zero coupon.
+    if rate_ == 0.0 {
         return Err(derr(WorksheetErrorCode::Num));
     }
-    let par = par.unwrap_or(1000.0);
-    if par <= 0.0 {
-        return Err(derr(WorksheetErrorCode::Num));
-    }
+    let par = pos(par.unwrap_or(1000.0))?;
     let f = freq(frequency)?;
     let basis_ = basis(basis_.unwrap_or(0.0))?;
     // calc_method: TRUE = FromIssueToSettlement (Excel default), FALSE = FromFirstToSettlement.
