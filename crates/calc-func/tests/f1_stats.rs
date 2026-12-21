@@ -6643,6 +6643,43 @@ fn geomean_reduces_an_exponent_past_the_double_range() {
     exact(with_half(1074, 0.125, 25), f64::from_bits(0x7fe0000000000000));
 }
 
+/// Excel 16.0.20625 (overflow, overflow-pairs, overflow-readers): a number past the double range
+/// (`ROUND(8E+307*2,-308)`) is handed on as a NaN by `number_of` so a later error or direct text
+/// still decides, and otherwise GEOMEAN rejects it with `#NUM!` rather than reinterpreting its
+/// NaN bits as a significand and exponent.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn geomean_rejects_overflow_numbers_after_reading_errors_and_direct_text() {
+    let b1 = calc_func::value::CalcValue::excel_overflow_number(f64::from_bits(
+        0x7ff1_ccf3_85eb_c8a0,
+    ))
+    .unwrap();
+    let neg_b1 = calc_func::value::CalcValue::excel_overflow_number(f64::from_bits(
+        0xfff1_ccf3_85eb_c8a0,
+    ))
+    .unwrap();
+    error(call("GEOMEAN", vec![b1.clone()]), Num);
+    error(call("GEOMEAN", vec![b1.clone(), b1.clone()]), Num);
+    error(
+        call("GEOMEAN", vec![arr_values(vec![vec![b1.clone()], vec![n(1.0)], vec![n(2.0)]])]),
+        Num,
+    );
+    let mut sheet = Sheet::new();
+    sheet.column(1, 3, vec![b1.clone(), n(1.0), n(2.0)]);
+    error(call_on(&mut sheet, "GEOMEAN", vec![sheet.area(1, 3, 3, 3)]), Num);
+    error(
+        call("GEOMEAN", vec![arr_values(vec![vec![b1.clone()], vec![t("x")], vec![n(2.0)]])]),
+        Num,
+    );
+    error(call("GEOMEAN", vec![b1.clone(), n(1.0)]), Num);
+    error(call("GEOMEAN", vec![neg_b1, n(1.0)]), Num);
+    error(call("GEOMEAN", vec![b1.clone(), t("x")]), Value);
+    error(
+        call("GEOMEAN", vec![arr_values(vec![vec![b1], vec![e(NA)]])]),
+        NA,
+    );
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn geomean_stores_each_product_from_pc64() {

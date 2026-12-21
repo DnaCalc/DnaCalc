@@ -384,10 +384,19 @@ ported_shared_family! {
     3 geomean |s, a, sv| {
         direct_first(s, a)?;
         let values = all(s, a, sv, Held::Numbers)?;
-        // A value not above zero is #NUM!, compared by its high 16 bits as HARMEAN compares, so a
-        // positive one below 2^-1026 is zero (sweep280 stats: `=GEOMEAN((1+2^-40)*2^-1022-2^-1022,1)`
-        // is #NUM!).
-        if values.is_empty() || values.iter().any(|v| *v <= 0.0 || super::kit::excel_hi16_zero(*v)) {
+        // A value not finite and above zero is #NUM!, compared by its high 16 bits as HARMEAN
+        // compares, so a positive one below 2^-1026 is zero (sweep280 stats:
+        // `=GEOMEAN((1+2^-40)*2^-1022-2^-1022,1)` is #NUM!), and a number past the double range
+        // (handed on as NaN by `number_of` so a later error or direct text decides first) is
+        // #NUM! rather than having its NaN payload read as a significand (overflow,
+        // overflow-pairs, overflow-readers: `=GEOMEAN(B1)`, `=GEOMEAN(B1,B1)`,
+        // `=GEOMEAN(VSTACK(B1,1,2))`, `=GEOMEAN(C1:C3)`, `=GEOMEAN(VSTACK(B1,"x",2))` and
+        // `=GEOMEAN(ROUND(8E+307*2,-308),1)` are #NUM!).
+        if values.is_empty()
+            || values
+                .iter()
+                .any(|v| !v.is_finite() || *v <= 0.0 || super::kit::excel_hi16_zero(*v))
+        {
             return fail(WorksheetErrorCode::Num);
         }
         // Values all equal give that value, bit for bit and a subnormal too, with no log/exp
