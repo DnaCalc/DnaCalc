@@ -7486,3 +7486,40 @@ fn odd_last_annual_count_aligns_an_end_of_february_last_interest() {
         );
     }
 }
+
+/// Excel 16.0.20625 (cfr2 B09-bonds, flag-15): ACCRINT hands Excel's number past the largest
+/// double (of either sign) on as stored in rate and par, so later arguments are still read, the
+/// `<= 0.0` checks let it pass, and the non-finite accrual becomes 0.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn accrint_hands_overflow_rate_and_par_on_as_stored() {
+    let pos_ovf = call("ROUND", vec![n(8e307 * 2.0), n(-308.0)]).unwrap();
+    let neg_ovf = call("ROUND", vec![n(-8e307 * 2.0), n(-308.0)]).unwrap();
+    assert!(pos_ovf.is_excel_overflow() && neg_ovf.is_excel_overflow());
+
+    exact(dated("ACCRINT", vec![n(45000.0), n(45180.0), n(45100.0), pos_ovf.clone(), n(1000.0), n(2.0), n(0.0)]), 0.0);
+    exact(dated("ACCRINT", vec![n(45000.0), n(45180.0), n(45100.0), n(0.05), pos_ovf.clone(), n(2.0), n(0.0)]), 0.0);
+
+    let call7 = |rate, par, freq, basis| {
+        dated("ACCRINT", vec![n(44562.0), n(44743.0), n(44927.0), rate, par, freq, basis])
+    };
+    let call8 = |rate, par, freq, basis, method| {
+        dated("ACCRINT", vec![n(44562.0), n(44743.0), n(44927.0), rate, par, freq, basis, method])
+    };
+    error(call8(n(0.0), pos_ovf.clone(), n(2.0), n(0.0), b(true)), Num);
+    exact(call8(n(0.05), n(1000.0), n(2.0), n(0.0), neg_ovf.clone()), 50.0);
+    exact(call8(n(0.05), n(f64::MAX), n(2.0), n(0.0), b(true)), f64::from_bits(0x7fa9_9999_9999_9999));
+    error(call7(n(0.05), pos_ovf.clone(), e(NA), n(0.0)), NA);
+    error(call7(n(0.05), pos_ovf.clone(), n(2.0), e(NA)), NA);
+    exact(call8(n(0.05), pos_ovf.clone(), n(2.0), n(0.0), b(false)), 0.0);
+    exact(call8(n(0.05), pos_ovf.clone(), n(2.0), n(0.0), b(true)), 0.0);
+    exact(call8(n(0.05), neg_ovf.clone(), n(2.0), n(0.0), b(true)), 0.0);
+    exact(call8(n(f64::MAX), n(1000.0), n(2.0), n(0.0), b(true)), 0.0);
+    error(call8(pos_ovf.clone(), n(0.0), n(2.0), n(0.0), b(true)), Num);
+    error(call7(pos_ovf.clone(), n(1000.0), n(2.0), e(NA)), NA);
+    exact(call8(pos_ovf.clone(), n(1000.0), n(2.0), n(0.0), b(false)), 0.0);
+    exact(call8(pos_ovf.clone(), n(1000.0), n(2.0), n(0.0), b(true)), 0.0);
+    error(call7(pos_ovf.clone(), n(1000.0), n(3.0), n(0.0)), Num);
+    exact(call8(pos_ovf.clone(), pos_ovf, n(2.0), n(0.0), b(true)), 0.0);
+    exact(call8(neg_ovf, n(1000.0), n(2.0), n(0.0), b(true)), 0.0);
+}
