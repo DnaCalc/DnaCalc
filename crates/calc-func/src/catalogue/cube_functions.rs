@@ -374,6 +374,9 @@ fn cuberankedmember(
 /// `=CUBEMEMBERPROPERTY("ThisWorkbookDataModel","[Table1].[Region].&[East]","MEMBER_CAPTION")`,
 /// `...,"Region")`, `...,"MEMBER_KEY")`, `...,"NOT_A_PROPERTY")`,
 /// `=CUBEMEMBERPROPERTY("ThisWorkbookDataModel","[Measures].[TotalAmount]","MEMBER_CAPTION")`).
+/// [`CubeModel`] is only ever the workbook's data model: a server OLAP connection, whose members
+/// can carry properties, is refused in [`model`] before this point, as is a connection this host
+/// cannot read, so the #N/A below is the data model's answer and never an OLAP cube's.
 fn cubememberproperty(
     site: &Site<'_>,
     a: &[CalcValue],

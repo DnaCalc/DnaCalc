@@ -848,7 +848,12 @@ fn model_sum(all: &[f64], numbers: &[f64]) -> f64 {
 /// largest value 0.2 to 100000.1234567 at 7 places (scaled 1.0e12 was binary), and added in row
 /// order at 10, 12 and 15 places (largest scaled 2e9 and more), at 7 places with 100000.1234567 in the
 /// column, and with 1000000000 + 0.1 + 0.2 (scaled 1e10). The boundary between 2e8 (exact) and 2e9
-/// (binary) is taken as 1e9, the older limit; it is not bisected.
+/// (binary) is taken as 1e9, the older limit; it is not bisected. A second rule fits the same
+/// answers: every value and the slice's sum below 2^31 as scaled integers (0.1 + 0.2 at 10 places
+/// sums to 3e9, past it; at 9 places to 3e8). They part at a column whose largest scaled value lies
+/// in 1e9 .. 2^31 while its slices sum below 2^31, and at one whose scaled values are all below 1e9
+/// while a slice sums past 2^31; neither has been asked, for the Excel service holds no workbook
+/// with a live data model.
 fn scaled_sum(numbers: &[f64]) -> Option<f64> {
     let texts: Vec<String> = numbers.iter().map(|number| format!("{}", number.abs())).collect();
     let places = texts
