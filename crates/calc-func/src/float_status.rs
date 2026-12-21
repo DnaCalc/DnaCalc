@@ -325,6 +325,11 @@ pub(crate) fn met(
 // `GETPIVOTDATA($Z$1,"Sales")`, #REF!, DSUM gives record 2's alone (cfr2 fx-fn-ml6-2 0003, 0004);
 // an error result cannot tell clearing from being checked, and it stands with the clearing lookup
 // functions.
+// GROUPBY and PIVOTBY clear it: with f `@GROUPBY({"a";"b"},{1;2},LAMBDA(x,5),0,0)` or
+// `@PIVOTBY({"a";"b"},{"p";"q"},{1;2},LAMBDA(x,5),0,0,,0)` DSUM gives 0, and with f
+// `@GROUPBY({"a";"b"},{1;2},LAMBDA(x,5),0,0,,{1;2;3})`, #VALUE!, record 2's alone, where ISERROR's
+// f gives 4, LEN's 0 and SQRT's 2 (cfr2 fx-fn-d2z-7). LAMBDA(x,5) calls no function, so the answer
+// is GROUPBY's own; in a formula they are not measured yet.
 const CRITERION_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "CELL", "CHOOSE", "ERROR.TYPE",
     "HYPERLINK", "IF", "IFERROR", "IFNA", "IFS", "INDIRECT", "INFO", "ISBLANK", "ISERR", "ISERROR",
@@ -342,11 +347,11 @@ const CRITERION_CLEARS: &[&str] = &[
     "F.INV", "F.INV.RT",
     "FALSE", "FILTER", "FILTERXML", "FIND", "FINDB", "FINV", "FIXED", "FORECAST.ETS",
     "FORECAST.ETS.CONFINT", "FORECAST.ETS.SEASONALITY", "FORECAST.ETS.STAT", "FORMULATEXT",
-    "FVSCHEDULE", "GCD", "GESTEP", "GETPIVOTDATA", "HLOOKUP", "HSTACK", "IMABS", "IMAGINARY", "IMCONJUGATE",
+    "FVSCHEDULE", "GCD", "GESTEP", "GETPIVOTDATA", "GROUPBY", "HLOOKUP", "HSTACK", "IMABS", "IMAGINARY", "IMCONJUGATE",
     "IMEXP", "IMREAL", "IMSUB", "INDEX", "ISEVEN", "ISFORMULA", "ISODD", "ISOMITTED", "LEFT",
     "LEFTB", "LEN", "LENB", "LINEST", "LOOKUP", "LOWER", "MAP", "MATCH", "MDURATION", "MID", "MIDB", "MUNIT",
     "N", "NETWORKDAYS", "NETWORKDAYS.INTL", "NOT", "NUMBERVALUE", "OFFSET", "OR", "PERCENTOF",
-    "PROPER", "RAND", "REDUCE", "REGEXEXTRACT", "REGEXREPLACE", "REGEXTEST", "REPLACE", "REPLACEB",
+    "PIVOTBY", "PROPER", "RAND", "REDUCE", "REGEXEXTRACT", "REGEXREPLACE", "REGEXTEST", "REPLACE", "REPLACEB",
     "REPT", "RIGHT", "RIGHTB", "ROMAN", "ROW", "ROWS", "SCAN", "SEARCH", "SEARCHB", "SEC", "SECH",
     "SEQUENCE", "SHEET", "SHEETS", "SORT", "SORTBY", "SUBSTITUTE", "T", "T.INV.2T", "TAKE", "TANH", "TEXT",
     "TEXTAFTER", "TEXTBEFORE", "TEXTJOIN", "TEXTSPLIT", "TIMEVALUE", "TINV", "TOCOL", "TOROW",
@@ -608,6 +613,21 @@ mod tests {
         assert!(passes.binary_search(&"SEQUENCE").is_ok());
         assert!(clears.binary_search(&"SEQUENCE").is_err());
         assert!(checks.binary_search(&"SEQUENCE").is_err());
+    }
+
+    /// Excel (cfr2 fx-fn-d2z-7): inside a D-function criterion GROUPBY and PIVOTBY clear a raised
+    /// status: `@GROUPBY({"a";"b"},{1;2},LAMBDA(x,5),0,0)` and `@PIVOTBY({"a";"b"},{"p";"q"},{1;2},
+    /// LAMBDA(x,5),0,0,,0)` give DSUM 0, a GROUPBY whose filter is too long (#VALUE!) 2. In a
+    /// formula they are not measured, and are refused while the status is raised there.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn groupby_and_pivotby_clear_a_criterion_status() {
+        let [passes, clears, checks] = FloatStatus::criterion().table();
+        for name in ["GROUPBY", "PIVOTBY"] {
+            assert!(clears.binary_search(&name).is_ok(), "{name}");
+            assert!(passes.binary_search(&name).is_err(), "{name}");
+            assert!(checks.binary_search(&name).is_err(), "{name}");
+        }
     }
 
     /// Excel (cfr2 B09-bonds 0066, 0068): `=IF(K1,1,2)*0+IFERROR((AMORLINC(1000,40000,40180,100,0,
