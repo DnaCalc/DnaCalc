@@ -390,6 +390,9 @@ const CRITERION_CHECKS: &[&str] = &[
 // the array functions that read a count as they do, which clear it (asked in fn-82e-3). In a
 // criterion EXPAND and WRAPROWS stand with every array-shaping function measured there, WRAPCOLS
 // among them, which all clear it.
+// T.INV.2T and TINV pass it over: with f `T.INV.2T(0.5,1)`, `(0.3,1)`, `(0.5,2)`, `(0.95,5)`,
+// `(0.05,10)`, `(1,5)`, `(1.5,5)` or `(1.1,5)`, and alike with TINV, the formula is 1, and with
+// `T.INV.2T(0,1)`, #NUM!, 11 (cfr2 flag-66), as T.DIST.2T and TDIST do.
 const FORMULA_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "ADDRESS", "ASC", "AVEDEV", "BESSELI",
     "BESSELJ", "BESSELK", "BESSELY", "BETA.DIST", "BETADIST", "BINOM.DIST.RANGE", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "CELL",
@@ -409,8 +412,9 @@ const FORMULA_PASSES: &[&str] = &[
     "POWER", "PPMT", "PRICEDISC", "PRICEMAT", "PROPER", "PV", "QUOTIENT", "RADIANS", "RANK",
     "RANK.AVG", "RANK.EQ", "RECEIVED", "REPLACE", "REPLACEB", "RRI", "SEARCH", "SEARCHB", "SIGN",
     "SKEW", "SKEW.P", "SLN", "SORT", "SORTBY", "SQRTPI", "STANDARDIZE", "SUBSTITUTE", "SUMSQ",
-    "SWITCH", "SYD", "T", "T.DIST", "T.DIST.2T", "T.DIST.RT", "T.TEST", "TDIST", "TEXT",
-    "TEXTSPLIT", "TRANSPOSE", "TREND", "TTEST", "UNIQUE", "UPPER", "USDOLLAR", "VALUE", "VLOOKUP",
+    "SWITCH", "SYD", "T", "T.DIST", "T.DIST.2T", "T.DIST.RT", "T.INV.2T", "T.TEST", "TDIST",
+    "TEXT", "TEXTSPLIT", "TINV", "TRANSPOSE", "TREND", "TTEST", "UNIQUE", "UPPER", "USDOLLAR",
+    "VALUE", "VLOOKUP",
     "VSTACK", "WEEKNUM", "WEIBULL", "WEIBULL.DIST", "XLOOKUP", "XMATCH", "XNPV", "YEARFRAC",
     "YIELDDISC", "YIELDMAT", "Z.TEST", "ZTEST", "^",
 ];
