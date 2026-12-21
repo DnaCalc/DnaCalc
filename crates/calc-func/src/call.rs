@@ -892,11 +892,19 @@ pub fn invoke(
             kernel(&mut selectable, services)
         }
         Kernel::Eager(kernel) => {
-            crate::float_status::starting(entry.spelling, services);
             scratch.arguments.clear();
-            let result = run_eager(entry, kernel, arguments, services, &mut scratch.arguments);
+            let result = match prepare_eager(entry, arguments, &mut scratch.arguments) {
+                Err(fault) => Err(fault),
+                Ok(decided) => {
+                    let evaluated = &scratch.arguments;
+                    crate::float_status::call(entry, services, evaluated, |services| match decided {
+                        Some(value) => Ok(value),
+                        None => kernel(evaluated, services),
+                    })
+                }
+            };
             scratch.arguments.clear();
-            crate::float_status::met(entry.id, entry.spelling, services, result)
+            result
         }
         Kernel::Binding | Kernel::NotHeld { .. } | Kernel::Deferred { .. } | Kernel::Resumable(_) => {
             unreachable!("handled before admission")
@@ -951,19 +959,6 @@ pub fn invoke_slice(
         }
     }
     result
-}
-
-fn run_eager(
-    entry: &CatalogueEntry,
-    kernel: EagerKernel,
-    arguments: &mut dyn PreparedArguments,
-    services: &mut EvalServices<'_>,
-    evaluated: &mut Vec<CalcValue>,
-) -> Result<CalcValue, FunctionFault> {
-    if let Some(value) = prepare_eager(entry, arguments, evaluated)? {
-        return Ok(value);
-    }
-    kernel(evaluated, services)
 }
 
 fn prepare_eager(
@@ -1211,7 +1206,7 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn a_reference_only_parameter_admits_only_references() {
         let reference_only = entry(ParameterClass::Reference, returns_empty);
-        // #REF! there is the call's result (see run_eager).
+        // #REF! there is the call's result (see prepare_eager).
         assert_eq!(
             call(
                 &reference_only,

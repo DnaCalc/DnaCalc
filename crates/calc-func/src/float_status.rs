@@ -38,7 +38,7 @@
 //! An operation that was not measured in the place is refused while the status is raised there.
 
 use crate::call::{EvalServices, FunctionFault};
-use crate::catalogue::FunctionId;
+use crate::catalogue::{CatalogueEntry, FunctionId};
 use crate::kernel::{Exit, Step};
 use crate::value::{CalcValue, CoreRef, WorksheetErrorCode};
 use std::cell::Cell;
@@ -161,6 +161,60 @@ fn checked(status: &FloatStatus, result: Result<CalcValue, FunctionFault>) -> Re
     result.map(|value| match value.core_ref() {
         CoreRef::Error(_) if value.callable_value().is_none() => value,
         _ => CalcValue::error(WorksheetErrorCode::Num),
+    })
+}
+
+/// The call of the eager `entry` given `arguments`, `kernel` working it out, as it meets the
+/// status ([`starting`], then [`met`]), unless the call hands an error on before it starts.
+///
+/// In a formula a function hands on, before it starts, the error it is given as the value of a
+/// required argument: it neither clears the status nor is checked, and passes it over (Excel
+/// 16.0.20625, cfr2 fx-fn-avt-5, the formula `=IF(J1,1,2)*0+IFERROR((f="")*0,10)+
+/// IFERROR(ROUND(5,0)*0,1)` with J1 past the largest and K1 #N/A: 11 with f `MAX(#N/A,1)`,
+/// `LEFT(#N/A,1)`, `RIGHT(K1)`, `MID(#N/A,1,1)`, `LEN(#N/A)`, `UNICODE(#N/A)`, `EXACT(#N/A,"a")`,
+/// `ROMAN(#N/A)`, `CONCAT(#N/A)`, `TEXTJOIN(",",TRUE,#N/A)`, `NOT(#N/A)`, `AND(#N/A)`,
+/// `DATEVALUE(#N/A)`, `COT(#N/A)`, `REPT("a",#N/A)` and `REPT(K1,1)`, and with the checked
+/// `ROUND(#N/A,0)` and `ABS(K1)`). An error it is given elsewhere it reads itself, and the call
+/// meets the status as it always does (10): in an optional argument (`LEFT("a",#N/A)`), in a
+/// reference (`MAX(K1:K2)`, `CONCAT("a",K1:K2)`), or to a ToolPak function, which reads its
+/// arguments in its own order ([`calc_catalogue::arguments::toolpak`]; `GCD(#N/A)`). A function
+/// that reads an error as a value answers it and meets the status (0: `COUNT(#N/A)`,
+/// `TYPE(#N/A)`, `ISERROR(#N/A)`, `ISNUMBER(K1)`), so the call hands the error on where the kernel's
+/// answer is that error. Inside a D function's criterion the call meets it even so
+/// (sweep280 lookup r10 F1: `ERROR.TYPE(ROUND(#N/A,0))` lowers it there).
+pub(crate) fn call<'m>(
+    entry: &CatalogueEntry,
+    services: &mut EvalServices<'m>,
+    arguments: &[CalcValue],
+    kernel: impl FnOnce(&mut EvalServices<'m>) -> Result<CalcValue, FunctionFault>,
+) -> Result<CalcValue, FunctionFault> {
+    let Some(code) = handed_on(entry, services, arguments) else {
+        starting(entry.spelling, services);
+        let result = kernel(services);
+        return met(entry.id, entry.spelling, services, result);
+    };
+    let result = kernel(services);
+    match &result {
+        Ok(value) if value.callable_value().is_some() || value.as_error() != Some(code) => {
+            met(entry.id, entry.spelling, services, result)
+        }
+        _ => result,
+    }
+}
+
+/// The error the call of `entry` given `arguments` hands on before it starts in a formula whose
+/// status is raised: the first error given as the value of a required argument of a function that
+/// is not the ToolPak's ([`call`]).
+fn handed_on(entry: &CatalogueEntry, services: &EvalServices<'_>, arguments: &[CalcValue]) -> Option<WorksheetErrorCode> {
+    services
+        .float_status()
+        .filter(|status| status.is_raised() && status.place == Place::Formula)?;
+    if calc_catalogue::arguments::toolpak(entry.spelling) {
+        return None;
+    }
+    arguments.iter().take(entry.arity.min).find_map(|value| match value.core_ref() {
+        CoreRef::Error(code) if value.callable_value().is_none() => Some(code),
+        _ => None,
     })
 }
 
@@ -327,9 +381,9 @@ const CRITERION_CHECKS: &[&str] = &[
 // INDEX does (cfr2 fx-fn-ml6-2 0005-0008).
 // REPT clears it: with f `REPT("a",0)`, `REPT("",2)`, `REPT("ab",1.5)` or `REPT("ab","3")` the
 // formula is 0, with `REPT("a",-1)`, #VALUE!, 10, and `=IF(J1,1,2)*0+LEN(REPT("a",2))` is 2 (cfr2
-// fx-fn-avt-4, flag-30). Given an error it passes it over: with f `REPT(#N/A,2)` it is 11 (fx-fn-avt-4
-// 0010); not yet modelled, as whether other clearing functions given an error do so too is asked
-// in fn-avt-5.
+// fx-fn-avt-4, flag-30). Given an error it hands it on before it starts, and passes it over: with f
+// `REPT(#N/A,2)` it is 11 (fx-fn-avt-4 0010), as every function given an error in a required
+// argument does ([`call`]).
 // EXPAND, WRAPROWS and WRAPCOLS are not checked in a formula (cfr2 rel-B06-10:
 // `=IF(C1,1,2)*0+ROWS(EXPAND({1},2,2,0))` and the same with WRAPROWS({1,2,3},2) and
 // WRAPCOLS({1,2,3},2) are 2, ROWS clearing it after): they stand with TAKE, DROP, TOCOL and TOROW,
@@ -504,5 +558,35 @@ mod tests {
             assert!(clears.binary_search(&name).is_ok(), "{name}");
             assert!(checks.binary_search(&name).is_ok(), "{name}");
         }
+    }
+
+    /// Excel (cfr2 fx-fn-avt-5, a formula's status raised): MAX given #N/A as its required first
+    /// argument hands it on and passes the status over (`MAX(#N/A,1)` gives 11), while MAX given
+    /// no error there clears it (`MAX(K1:K2)` gives 10), as COUNT reading #N/A does (`COUNT(#N/A)`
+    /// gives 0). Inside a D function's criterion the call meets it even so.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_required_error_is_handed_on_before_the_call_starts() {
+        let entry = |name: &str| {
+            crate::catalogue::catalogue()
+                .entries()
+                .find(|target| target.entry.spelling == name)
+                .expect("declared")
+                .entry
+        };
+        let na = || CalcValue::error(WorksheetErrorCode::NA);
+        let left = |status: &FloatStatus, name: &str, arguments: &[CalcValue], answer: CalcValue| {
+            let numeric = crate::value::NumericMode::Fast;
+            let mut services = EvalServices::new(&numeric).with_float_status(status);
+            status.raise();
+            let result = call(entry(name), &mut services, arguments, |_| Ok(answer));
+            assert!(result.is_ok());
+            status.is_raised()
+        };
+        let formula = FloatStatus::formula();
+        assert!(left(&formula, "MAX", &[na(), CalcValue::number(1.0)], na()));
+        assert!(!left(&formula, "MAX", &[CalcValue::number(1.0), na()], na()));
+        assert!(!left(&formula, "COUNT", &[na()], CalcValue::number(0.0)));
+        assert!(!left(&FloatStatus::criterion(), "LEFT", &[na()], na()));
     }
 }
