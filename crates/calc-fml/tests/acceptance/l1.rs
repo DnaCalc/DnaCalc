@@ -786,6 +786,15 @@ mod arrays {
             (format!(r#"=OFFSET(INDIRECT("A"&COUNT({u})),0,2)"#), vec![n(300.0)]),
             (format!("=OFFSET(A1:A1,COUNT({u}),0)+0"), vec![n(4.0)]),
             (format!("=OFFSET(A1:A2,COUNT({u}),0)"), vec![n(4.0), n(5.0)]),
+            // ROW and COLUMN take one reference, so they read where the whole's cells are when
+            // OFFSET's base is written as an area, and the one value's cell when it is a cell
+            // (Excel 16.0.20625, cfr2 fx-fn-ff0-1 and fx-fn-ff0-2: `=ROW(OFFSET(A1:A1,COUNT(U),0))`
+            // 4, `=COLUMN(OFFSET(A1:A1,0,COUNT(U)))` 4, while `=COLUMN(OFFSET(A1,0,COUNT(U)))` and
+            // `=ROW(OFFSET(A1,COUNT(U),0))` are 2).
+            (format!("=ROW(OFFSET(A1:A1,COUNT({u}),0))"), vec![n(4.0)]),
+            (format!("=COLUMN(OFFSET(A1:A1,0,COUNT({u})))"), vec![n(4.0)]),
+            (format!("=COLUMN(OFFSET(A1,0,COUNT({u})))"), vec![n(2.0)]),
+            (format!("=ROW(OFFSET(A1,COUNT({u}),0))"), vec![n(2.0)]),
             // XLOOKUP's match of one cell is a cell over a lookup and a return array both written
             // in the formula, and an area of one cell over arrays given otherwise (Excel
             // 16.0.20625, sweep280 whole r15 shown-face2 0015, r16 rf1 to rf3, U standing for 3;1;4
