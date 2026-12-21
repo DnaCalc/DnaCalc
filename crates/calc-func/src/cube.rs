@@ -1510,7 +1510,7 @@ mod tests {
             .unwrap();
         let measure = vec![vec![model.member("[Measures].[TotalAmount]").unwrap()]];
         assert_eq!(
-            model.value_over(&[members, measure.clone()]),
+            model.value_over(&[members.clone(), measure.clone()]),
             Ok(CalcValue::number(35.3))
         );
         let all = model.set("[Table1].[Region].Members").unwrap();
