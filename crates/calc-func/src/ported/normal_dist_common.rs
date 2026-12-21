@@ -63,6 +63,14 @@ const ERF_N: [u64; 5] = [
 /// rows with N3 -1 ulp, N4 +43, D4 -56 and D5 +7,957; D5 is free over 52 ulp there and sits at the
 /// middle of that band. Unchanged: 72,000 fresh random arguments and 616,135 bank arguments below
 /// 0.5, all matching before and after.
+///
+/// Those low bits are still not Excel's table. 70 arguments in x = 0.447 .. 0.4995, each where
+/// moving D5 alone by k ulp (k in -26..26) flips the answer at one threshold (sweep280 cfr2
+/// fx-fn-dt3-3, Excel 16.0.20625), give no consistent k: A70 (x = 0.4810646433958563) needs
+/// k >= 24, A57 (x = 0.4517637778108011) k < 15, and A64..A66 k < 20..22. 30 of the 70 answers sit
+/// 1 or 2 ulp below ours, all between 0.47 and 0.52. So no single coefficient moves them, and the
+/// misses stay last-bit differences until the published table is found; another fit over these
+/// coefficients would be steered by the count.
 const ERF_D: [u64; 6] = [
     0x3fef_ada1_5778_ece6,
     0x3fdd_191a_ca8d_2499,
