@@ -222,8 +222,12 @@ ported_shared_family! {
         let [x, df] = nums::<2>(s, a)?;
         out(s, cft::t_dist_rt_kernel(x, df))
     }
+    // T.DIST.2T reads both arguments before judging a number past the double range
+    // ([`none_past_range`]), as T.DIST, T.INV.2T and TINV do: with A1 = ROUND(8E+307*2,-308),
+    // `=T.DIST.2T(A1,1/0)` is #DIV/0! (fx-fn-9ir-4).
     42 t_dist_2t |s, a, sv| {
-        let [x, df] = nums::<2>(s, a)?;
+        let [x, df] = nums_as_stored::<2>(s, a)?;
+        none_past_range(&[x, df])?;
         out(s, cft::t_dist_2t_kernel(x, df))
     }
     43 tdist |s, a, sv| {
@@ -769,5 +773,43 @@ mod tests {
                 Some(WorksheetErrorCode::Num),
             );
         }
+    }
+
+    /// Excel 16.0.20625 (fx-fn-9ir-4): T.DIST.2T reads both arguments before judging a number past
+    /// the double range, so `=T.DIST.2T(A1,1/0)` returns `#DIV/0!` (not `#NUM!`), matching T.DIST,
+    /// T.INV.2T and TINV.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn t_dist_2t_checks_overflow_after_reading_all_arguments() {
+        let overflow = CalcValue::excel_overflow_number(f64::NAN).unwrap();
+        let bad_text = CalcValue::text(ExcelText::from_interop_assignment("bad"));
+        let div0 = CalcValue::error(WorksheetErrorCode::Div0);
+        let two = CalcValue::number(2.0);
+        let one = CalcValue::number(1.0);
+
+        assert_eq!(
+            call("T.DIST.2T", &[overflow.clone(), div0])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Div0),
+        );
+        assert_eq!(
+            call("T.DIST.2T", &[overflow.clone(), bad_text])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Value),
+        );
+        assert_eq!(
+            call("T.DIST.2T", &[overflow.clone(), two])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Num),
+        );
+        assert_eq!(
+            call("T.DIST.2T", &[one, overflow])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Num),
+        );
     }
 }
