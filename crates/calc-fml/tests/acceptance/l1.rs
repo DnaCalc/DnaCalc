@@ -955,6 +955,10 @@ mod arrays {
             // ISREF reads INDIRECT's reference over the whole, not its cells (cfr2 fx-fn-ff0-3:
             // `=ISREF(INDIRECT("A1:A"&COUNT(U)))&CELL("row",A1)` is TRUE1).
             (format!(r#"=ISREF(INDIRECT("A1:A"&COUNT({u})))&CELL("row",A1)"#), t("TRUE1")),
+            // AREAS over the whole reads the reference INDEX gives there, INDEX(A1:A3,3), while over
+            // the one value INDEX(A1:A1,3) is #REF! (cfr2 fx-fn-ff0-3:
+            // `=AREAS(INDEX(INDIRECT("A1:A"&COUNT(U)),3))&CELL("row",A1)` is 11).
+            (format!(r#"=AREAS(INDEX(INDIRECT("A1:A"&COUNT({u})),3))&CELL("row",A1)"#), t("11")),
         ] {
             assert_eq!(book.dynamic(&formula), expected, "{formula}");
         }
