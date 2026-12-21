@@ -168,14 +168,16 @@ fn checked(status: &FloatStatus, result: Result<CalcValue, FunctionFault>) -> Re
 /// status ([`starting`], then [`met`]), unless the call hands an error on before it starts.
 ///
 /// In a formula a function hands on, before it starts, the error it is given as the value of a
-/// required argument: it neither clears the status nor is checked, and passes it over (Excel
-/// 16.0.20625, cfr2 fx-fn-avt-5, the formula `=IF(J1,1,2)*0+IFERROR((f="")*0,10)+
-/// IFERROR(ROUND(5,0)*0,1)` with J1 past the largest and K1 #N/A: 11 with f `MAX(#N/A,1)`,
+/// required argument or of any argument of its repeated list: it neither clears the status nor is
+/// checked, and passes it over (Excel 16.0.20625, cfr2 fx-fn-avt-5, the formula
+/// `=IF(J1,1,2)*0+IFERROR((f="")*0,10)+IFERROR(ROUND(5,0)*0,1)` with J1 past the largest and K1
+/// #N/A: 11 with f `MAX(#N/A,1)` and, cfr2 B17-aggregate, `MAX(1,#N/A)`,
 /// `LEFT(#N/A,1)`, `RIGHT(K1)`, `MID(#N/A,1,1)`, `LEN(#N/A)`, `UNICODE(#N/A)`, `EXACT(#N/A,"a")`,
 /// `ROMAN(#N/A)`, `CONCAT(#N/A)`, `TEXTJOIN(",",TRUE,#N/A)`, `NOT(#N/A)`, `AND(#N/A)`,
 /// `DATEVALUE(#N/A)`, `COT(#N/A)`, `REPT("a",#N/A)` and `REPT(K1,1)`, and with the checked
 /// `ROUND(#N/A,0)` and `ABS(K1)`). An error it is given elsewhere it reads itself, and the call
-/// meets the status as it always does (10): in an optional argument (`LEFT("a",#N/A)`), in a
+/// meets the status as it always does (10): in an optional argument that does not repeat
+/// (`LEFT("a",#N/A)`), in a
 /// reference (`MAX(K1:K2)`, `CONCAT("a",K1:K2)`), or to a ToolPak function, which reads its
 /// arguments in its own order ([`calc_catalogue::arguments::toolpak`]; `GCD(#N/A)`). A function
 /// that reads an error as a value answers it and meets the status (0: `COUNT(#N/A)`,
@@ -203,8 +205,9 @@ pub(crate) fn call<'m>(
 }
 
 /// The error the call of `entry` given `arguments` hands on before it starts in a formula whose
-/// status is raised: the first error given as the value of a required argument of a function that
-/// is not the ToolPak's ([`call`]).
+/// status is raised: the first error given as the value of a required argument, or of an argument
+/// of the repeated list ([`CatalogueEntry::repeats`]), of a function that is not the ToolPak's
+/// ([`call`]).
 fn handed_on(entry: &CatalogueEntry, services: &EvalServices<'_>, arguments: &[CalcValue]) -> Option<WorksheetErrorCode> {
     services
         .float_status()
@@ -212,8 +215,9 @@ fn handed_on(entry: &CatalogueEntry, services: &EvalServices<'_>, arguments: &[C
     if calc_catalogue::arguments::toolpak(entry.spelling) {
         return None;
     }
-    arguments.iter().take(entry.arity.min).find_map(|value| match value.core_ref() {
-        CoreRef::Error(code) if value.callable_value().is_none() => Some(code),
+    let read_first = |index: usize| index < entry.arity.min || entry.repeats(index);
+    arguments.iter().enumerate().find_map(|(index, value)| match value.core_ref() {
+        CoreRef::Error(code) if value.callable_value().is_none() && read_first(index) => Some(code),
         _ => None,
     })
 }
@@ -574,10 +578,12 @@ mod tests {
         }
     }
 
-    /// Excel (cfr2 fx-fn-avt-5, a formula's status raised): MAX given #N/A as its required first
-    /// argument hands it on and passes the status over (`MAX(#N/A,1)` gives 11), while MAX given
-    /// no error there clears it (`MAX(K1:K2)` gives 10), as COUNT reading #N/A does (`COUNT(#N/A)`
-    /// gives 0). Inside a D function's criterion the call meets it even so.
+    /// Excel (cfr2 fx-fn-avt-5, a formula's status raised): MAX given #N/A in its list hands it on
+    /// and passes the status over (`MAX(#N/A,1)` gives 11, and cfr2 B17-aggregate
+    /// `=IF(B3,1,2)*0+IFERROR((MAX(1,#N/A)="")*0,10)+IFERROR(ROUND(5,0)*0,1)` gives 11), while
+    /// LEFT given #N/A as its optional num_chars reads it itself and clears it
+    /// (`LEFT("a",#N/A)` gives 10), as COUNT reading #N/A does (`COUNT(#N/A)` gives 0). Inside a
+    /// D function's criterion the call meets it even so.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn a_required_error_is_handed_on_before_the_call_starts() {
@@ -599,7 +605,9 @@ mod tests {
         };
         let formula = FloatStatus::formula();
         assert!(left(&formula, "MAX", &[na(), CalcValue::number(1.0)], na()));
-        assert!(!left(&formula, "MAX", &[CalcValue::number(1.0), na()], na()));
+        assert!(left(&formula, "MAX", &[CalcValue::number(1.0), na()], na()));
+        let a = CalcValue::text(crate::value::ExcelText::from_interop_assignment("a"));
+        assert!(!left(&formula, "LEFT", &[a, na()], na()));
         assert!(!left(&formula, "COUNT", &[na()], CalcValue::number(0.0)));
         assert!(!left(&FloatStatus::criterion(), "LEFT", &[na()], na()));
     }
