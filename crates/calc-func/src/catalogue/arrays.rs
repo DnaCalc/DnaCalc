@@ -431,20 +431,21 @@ fn sub_area(site: &Site<'_>, a: &[CalcValue], take: bool) -> Step<Option<CalcVal
     }
 }
 
-/// CHOOSEROWS and CHOOSECOLS: the selectors after the first argument, each array flattened in
-/// row-major order, as OxFunc's surface expands them, and read left to right. A selector given as
-/// one value, or in a one-cell reference, is read as a count is ([`read_numbers`]); among the cells
-/// of an array or a larger range only numbers and errors are selectors, text and logicals #VALUE!
-/// (Excel 16.0.20625, sweep280 lookup r12 B-num and C-sel: `=CHOOSEROWS(D1:D5,E1,E2)` over "R2"
-/// and "400%" is rows 2 and 4, `=CHOOSEROWS(D1:D5,TRUE)` row 1, while `=CHOOSEROWS(D1:D5,E1:E2)`,
-/// `=CHOOSEROWS(D1:D5,{"2"})`, `=CHOOSECOLS({1,2,3},{TRUE,2})` and `{"2",#N/A}` are #VALUE! and
-/// `{#N/A,"x"}` #N/A); a LAMBDA a selector array holds is read as the cell shows it, #CALC! (cfr2
-/// B15-arrays: `=CHOOSEROWS(B1:B5,HSTACK(1,LAMBDA(x,x)))` and `=CHOOSECOLS(C1:D2,HSTACK(1,LAMBDA(x,x)))`
-/// are #CALC!). A selector of several rows and several columns is not read: once every other
-/// selector is read it is #VALUE! (`=CHOOSEROWS(D1:D5,{1,#N/A;3,4})` and `=CHOOSECOLS({1,2,3},H1:I2)`
-/// are #VALUE!, `=CHOOSECOLS({1,2,3},{1,2;3,1},#N/A)` #N/A). A first argument of several areas is
-/// #REF! once the selectors are read (`=CHOOSEROWS((D1:D2,C1:C2),1/0)` is #DIV/0!,
-/// `=CHOOSECOLS((D1:D2,C1:C2),9)` and `=CHOOSEROWS((D1:D2,E3:E4),{1,2;1,2})` #REF!).
+/// CHOOSEROWS and CHOOSECOLS: the selectors after the first argument. A selector given as one
+/// value, or in a one-cell reference, is read as a count is ([`read_numbers`]), and all of these are
+/// read before any array's cells ([`k::eval_chooserows_prepared`]); among the cells of an array or a
+/// larger range, read in row-major order, only numbers and errors are selectors, text and logicals
+/// #VALUE!, and a LAMBDA is read as the cell shows it, #CALC! (Excel 16.0.20625, sweep280 lookup r12
+/// B-num and C-sel: `=CHOOSEROWS(D1:D5,E1,E2)` over "R2" and "400%" is rows 2 and 4,
+/// `=CHOOSEROWS(D1:D5,TRUE)` row 1, while `=CHOOSEROWS(D1:D5,E1:E2)`, `=CHOOSEROWS(D1:D5,{"2"})`,
+/// `=CHOOSECOLS({1,2,3},{TRUE,2})` and `{"2",#N/A}` are #VALUE! and `{#N/A,"x"}` #N/A; cfr2
+/// B15-arrays and fx-fn-82e-5: `=CHOOSEROWS(B1:B5,LAMBDA(x,x))`, `=CHOOSEROWS(B1:B5,HSTACK(1,LAMBDA(x,x)))`
+/// and `=CHOOSECOLS(C1:D2,LAMBDA(x,x))` are #CALC!). A selector of several rows and several
+/// columns is not read: once every other selector is read it is #VALUE!
+/// (`=CHOOSEROWS(D1:D5,{1,#N/A;3,4})` and `=CHOOSECOLS({1,2,3},H1:I2)` are #VALUE!,
+/// `=CHOOSECOLS({1,2,3},{1,2;3,1},#N/A)` #N/A). A first argument of several areas is #REF! once the
+/// selectors are read (`=CHOOSEROWS((D1:D2,C1:C2),1/0)` is #DIV/0!, `=CHOOSECOLS((D1:D2,C1:C2),9)`
+/// and `=CHOOSEROWS((D1:D2,E3:E4),{1,2;1,2})` #REF!).
 fn choose(
     site: &Site<'_>,
     a: &[CalcValue],
@@ -453,32 +454,39 @@ fn choose(
 ) -> Step<CalcValue> {
     source_error(a)?;
     let union = a[0].as_reference().is_some_and(|r| r.areas().len() > 1);
-    let mut flat = vec![if union { CalcValue::empty() } else { prepared_one(site, a, 0, sv)? }];
+    let mut args = vec![if union { CalcValue::empty() } else { prepared_one(site, a, 0, sv)? }];
     let mut two_way = false;
+    // A selector's value as the cell shows it: an error, and a LAMBDA by its face #CALC!.
+    let shown = |value: &CalcValue| match value.core_ref() {
+        CoreRef::Error(code) => CalcValue::error(code),
+        _ => value.clone(),
+    };
     for index in 1..a.len() {
         let arg = prepared_one(site, a, index, sv)?;
         let one = a[index].as_reference().is_some_and(|r| r.areas().len() == 1 && r.areas()[0].cell_count() == 1);
         match arg.as_array() {
-            Some(array) if one => flat.push(array.get(0, 0).expect("one cell").clone()),
+            Some(array) if one => args.push(shown(array.get(0, 0).expect("one cell"))),
             Some(array) if array.shape().rows > 1 && array.shape().cols > 1 => two_way = true,
-            Some(array) => flat.extend(array.iter_row_major().map(|cell| match cell.core_ref() {
-                CoreRef::Text(_) | CoreRef::Logical(_) => CalcValue::error(WorksheetErrorCode::Value),
-                // An error cell, and a LAMBDA by its worksheet face #CALC!, is the selector's error.
-                CoreRef::Error(code) => CalcValue::error(code),
-                _ => cell.clone(),
-            })),
-            None => flat.push(arg.clone()),
+            Some(array) => {
+                let cells = array.iter_row_major().map(|cell| match cell.core_ref() {
+                    CoreRef::Text(_) | CoreRef::Logical(_) => CalcValue::error(WorksheetErrorCode::Value),
+                    _ => shown(cell),
+                });
+                let cells = CalcArray::new(array.shape(), cells.collect()).ok_or_else(|| site.not_modelled(Some(index)))?;
+                args.push(CalcValue::array(cells));
+            }
+            None => args.push(shown(&arg)),
         }
     }
-    let selectors: Vec<usize> = (1..flat.len()).collect();
-    read_numbers(site, &mut flat, &selectors, &[])?;
-    if union || (two_way && flat.len() == 1) {
-        for selector in &flat[1..] {
-            scalar_error(selector)?;
-        }
+    let ones: Vec<usize> = (1..args.len()).filter(|&index| args[index].as_array().is_none()).collect();
+    read_numbers(site, &mut args, &ones, &[])?;
+    if union || (two_way && args.len() == 1) {
+        let selectors = &args[1..];
+        selectors.iter().filter(|selector| selector.as_array().is_none()).try_for_each(scalar_error)?;
+        selectors.iter().filter_map(CalcValue::as_array).try_for_each(|array| array.iter_row_major().try_for_each(scalar_error))?;
         return fail(if union { WorksheetErrorCode::Ref } else { WorksheetErrorCode::Value });
     }
-    let chosen = result(site, kernel(&flat))?;
+    let chosen = result(site, kernel(&args))?;
     if two_way {
         return fail(WorksheetErrorCode::Value);
     }
@@ -1245,18 +1253,25 @@ ported_shared_family! {
         }
         for index in 1..a.len().min(3) { args.push(prepared_one(s, a, index, sv)?); }
         read_numbers(s, &mut args, &[1, 2], &[])?;
-        // The dimensions are checked before the pad is read: a pad of several areas is #VALUE!
-        // only once they hold (`=EXPAND({1},#N/A,2,(A1,B1))` is #N/A).
+        // The dimensions are checked before the pad is read (`=EXPAND({1},#N/A,2,B1:B2)` and
+        // `=EXPAND({1,2},1,#DIV/0!,(A1,B1))` are their dimension's error).
         result(s, k::expand_extent(&args))?;
         if a.len() > 3 {
-            let pad = prepared_one(s, a, 3, sv)?;
-            // A one-cell reference pad is its cell; a computed array reaches the kernel whole
+            // The pad is read as one value: a one-cell reference is its cell and a reference of
+            // several areas #VALUE!, which fills the cells it pads (cfr2 fx-fn-82e-5:
+            // `=EXPAND({1},2,2,(A1,B1))` spills 1, #VALUE! over #VALUE!, #VALUE!, and
+            // `=EXPAND({1},1,1,(A1,B1))` is 1); a computed array reaches the kernel whole
             // (w090-successor-00071-expand-arg4).
-            args.push(match pad.as_array() {
-                Some(array) if a[3].as_reference().is_some() && array.cell_count() == 1 => {
-                    array.get(0, 0).expect("one cell").clone()
+            args.push(match a[3].as_reference() {
+                Some(reference) if reference.areas().len() > 1 => CalcValue::error(WorksheetErrorCode::Value),
+                Some(_) => {
+                    let pad = prepared_one(s, a, 3, sv)?;
+                    match pad.as_array() {
+                        Some(array) if array.cell_count() == 1 => array.get(0, 0).expect("one cell").clone(),
+                        _ => pad,
+                    }
                 }
-                _ => pad,
+                None => a[3].clone(),
             });
         }
         result(s, k::eval_expand_prepared(&args))

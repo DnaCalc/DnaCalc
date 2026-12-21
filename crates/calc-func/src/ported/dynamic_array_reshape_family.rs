@@ -193,24 +193,44 @@ fn flatten_cells(array: &CalcArray, by_col: bool) -> Vec<CalcValue> {
     cells
 }
 
-/// CHOOSEROWS/CHOOSECOLS selectors: every selector is read first (truncated toward zero; an error
-/// or text in any one is the result, left to right), then each is checked against the length
-/// (Excel 16.0.20625, dc-j9k.534-.537: `CHOOSEROWS(a, 126, #NAME?)` is #NAME?, `CHOOSEROWS(a, 1.9)`
-/// is row 1).
+/// CHOOSEROWS/CHOOSECOLS selectors, each one value or a row or column of them. Every selector given
+/// as one value is read first, left to right (truncated toward zero; an error or text in any one
+/// is the result); then the selectors are taken in order, each checked against the length, and an
+/// array's cells read and checked one by one as they come (Excel 16.0.20625, dc-j9k.534-.537:
+/// `CHOOSEROWS(a, 126, #NAME?)` is #NAME?, `CHOOSEROWS(a, 1.9)` is row 1; cfr2 fx-fn-82e-5, B1:B5
+/// and C1:D2: `=CHOOSEROWS(B1:B5,HSTACK(9,LAMBDA(x,x)))` is #VALUE!,
+/// `=CHOOSEROWS(B1:B5,HSTACK(LAMBDA(x,x),"a"))` #CALC!, `=CHOOSECOLS(C1:D2,HSTACK(1,LAMBDA(x,x)),#N/A)`
+/// #N/A).
 fn resolve_selectors(
     selectors: &[CalcValue],
     len: usize,
 ) -> Result<Vec<usize>, DynamicArrayReshapeEvalError> {
-    let mut indices = Vec::with_capacity(selectors.len());
-    for selector in selectors {
-        let raw = coerce_prepared_to_whole(selector)
+    let read = |value: &CalcValue| -> Result<isize, DynamicArrayReshapeEvalError> {
+        let raw = coerce_prepared_to_whole(value)
             .map_err(DynamicArrayReshapeEvalError::Preparation)?;
         if !raw.is_finite() {
             return Err(DynamicArrayReshapeEvalError::InvalidCount);
         }
-        indices.push(raw.trunc() as isize);
+        Ok(raw.trunc() as isize)
+    };
+    let ones: Vec<isize> = selectors
+        .iter()
+        .filter(|selector| selector.as_array().is_none())
+        .map(read)
+        .collect::<Result<_, _>>()?;
+    let mut ones = ones.into_iter();
+    let mut indices = Vec::with_capacity(selectors.len());
+    for selector in selectors {
+        match selector.as_array() {
+            Some(array) => {
+                for cell in array.iter_row_major() {
+                    indices.push(resolve_selector(read(cell)?, len)?);
+                }
+            }
+            None => indices.push(resolve_selector(ones.next().expect("read above"), len)?),
+        }
     }
-    indices.into_iter().map(|index| resolve_selector(index, len)).collect()
+    Ok(indices)
 }
 
 pub fn eval_choosecols_prepared(

@@ -508,6 +508,22 @@ mod arrays {
         assert_eq!(book.dynamic("=EXPAND({1},#N/A,2,B1:B2)"), e(W::NA));
         assert_eq!(book.dynamic("=CHOOSEROWS(B1:B2,HSTACK(1,LAMBDA(x,x)))"), e(W::Calc));
         assert_eq!(book.dynamic("=CHOOSECOLS(B1:B2,HSTACK(1,LAMBDA(x,x)))"), e(W::Calc));
+        // A pad of several areas is read as one value, #VALUE!, in each cell it fills; selectors
+        // given as one value are read before any array's cells, which are read and checked in
+        // order (cfr2 fx-fn-82e-5: `=EXPAND({1},2,2,(A1,B1))` 1, #VALUE! over #VALUE!, #VALUE!,
+        // `=EXPAND({1},1,1,(A1,B1))` 1, `=EXPAND({1,2},1,#DIV/0!,(A1,B1))` #DIV/0!,
+        // `=CHOOSEROWS(B1:B5,LAMBDA(x,x))` and `..HSTACK(LAMBDA(x,x),"a")` #CALC!,
+        // `..HSTACK("a",LAMBDA(x,x))` and `..HSTACK(9,LAMBDA(x,x))` #VALUE!,
+        // `=CHOOSECOLS(C1:D2,HSTACK(1,LAMBDA(x,x)),#N/A)` #N/A).
+        assert_eq!(book.dynamic("=INDEX(EXPAND({1},2,2,(A1,B1)),1,1)"), n(1.0));
+        assert_eq!(book.dynamic("=INDEX(EXPAND({1},2,2,(A1,B1)),2,2)"), e(W::Value));
+        assert_eq!(book.dynamic("=SUM(EXPAND({1},1,1,(A1,B1)))"), n(1.0));
+        assert_eq!(book.dynamic("=EXPAND({1,2},1,#DIV/0!,(A1,B1))"), e(W::Div0));
+        assert_eq!(book.dynamic("=CHOOSEROWS(B1:B2,LAMBDA(x,x))"), e(W::Calc));
+        assert_eq!(book.dynamic("=CHOOSEROWS(B1:B2,HSTACK(LAMBDA(x,x),\"a\"))"), e(W::Calc));
+        assert_eq!(book.dynamic("=CHOOSEROWS(B1:B2,HSTACK(\"a\",LAMBDA(x,x)))"), e(W::Value));
+        assert_eq!(book.dynamic("=CHOOSEROWS(B1:B2,HSTACK(9,LAMBDA(x,x)))"), e(W::Value));
+        assert_eq!(book.dynamic("=CHOOSECOLS(B1:B2,HSTACK(1,LAMBDA(x,x)),#N/A)"), e(W::NA));
     }
 
     /// W111 typed cases 00766-00770: scalar WRAPCOLS vectors retain their value
