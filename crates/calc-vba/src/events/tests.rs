@@ -1075,9 +1075,9 @@ End Sub
 /// A DAO reference makes an unqualified `CreateDatabase` / `OpenDatabase` a member of DAO's
 /// application object `DBEngine`, which the session creates once and calls by DISPID. The host
 /// sent its CLSID to `CreateObject` as a ProgID (429), then CalcVBA sent its members to the
-/// vtable path, which refused them (5) (dc-x5o1d). Needs ACE DAO registered. The field is read
-/// through a typed variable: a chained `rs.Fields.Item(0).Value` still lowers late (see the bead
-/// in CalcVBA).
+/// vtable path, which refused them (5) (dc-x5o1d). The field read `!N.Value` chains through
+/// `Fields.Item`, which returns DAO's `Field` coclass; CalcVBA lowered it late, which DNA Calc
+/// refuses (CalcVBA bd-anrip). Needs ACE DAO registered.
 #[cfg(windows)]
 #[test]
 #[ignore = "live COM: needs ACE DAO registered"]
@@ -1108,9 +1108,9 @@ Public Function RoundTrip(ByVal Path As String) As String
     Set db = OpenDatabase(Path)
     Dim rs As Recordset
     Set rs = db.OpenRecordset("SELECT N FROM T")
-    Dim f As Field
-    Set f = rs.Fields.Item(0)
-    RoundTrip = f.Value
+    With rs
+        RoundTrip = !N.Value
+    End With
     rs.Close
     db.Close
 End Function
