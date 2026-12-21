@@ -642,17 +642,18 @@ ported_shared_family! {
         out_flushing_subnormal(s, cash::xirr_kernel(&values, &dates, g))
     }
     21 sln_fn |s, a, sv| {
-        // Each argument is read as a value; one past the double range is handed on and the
-        // kernel's finiteness check makes it #NUM!, after every argument is read (Excel 16.0.20625,
-        // cfr2 fx-fn-nu0-6, B3 = ROUND(8E+307*2,-308): =SLN(B3,100,"bad") is #VALUE!).
+        // Each argument is read as a value; one past the double range is handed on as its NaN, an
+        // operand of the kernel, after every argument is read (Excel 16.0.20625, cfr2 fx-fn-nu0-6,
+        // B3 = ROUND(8E+307*2,-308): =SLN(B3,100,"bad") is #VALUE!, =SLN(B3,100,0) #DIV/0!).
         let (cost, salvage, life) =
             (num_as_stored(s, a, 0)?, num_as_stored(s, a, 1)?, num_as_stored(s, a, 2)?);
         out(s, dep::sln_kernel(cost, salvage, life))
     }
     22 syd_fn |s, a, sv| {
         // Each argument is read as a value, as DB reads them: one past the double range is handed
-        // on and the kernel's finiteness check makes it #NUM!, after every argument is read (Excel
-        // 16.0.20625, fx-fn-nu0-6, B3 = ROUND(8E+307*2,-308): =SYD(B3,100,5,"bad") is #VALUE!).
+        // on as its NaN, an operand of the kernel, after every argument is read (Excel 16.0.20625,
+        // fx-fn-nu0-6, B3 = ROUND(8E+307*2,-308): =SYD(B3,100,5,"bad") is #VALUE!; cfr2 B21:
+        // =SYD(B3,100,1E+200,1) is #DIV/0!, its denominator overflowing).
         let (cost, salvage, life, per) =
             (num_as_stored(s, a, 0)?, num_as_stored(s, a, 1)?, num_as_stored(s, a, 2)?, num_as_stored(s, a, 3)?);
         out(s, dep::syd_kernel(cost, salvage, life, per))
@@ -726,5 +727,7 @@ mod tests {
         assert_eq!(call(&[overflow(), CalcValue::number(100.0), text("bad")]).unwrap(), CalcValue::error(W::Value));
         assert_eq!(call(&[overflow(), CalcValue::number(100.0), CalcValue::number(10.0)]).unwrap(), CalcValue::error(W::Num));
         assert_eq!(call(&[CalcValue::number(100.0), CalcValue::number(10.0), overflow()]).unwrap(), CalcValue::error(W::Num));
+        // Excel 16.0.20625, cfr2 B21: =SLN(C2,100,0) is #DIV/0!, the life judged before the cost.
+        assert_eq!(call(&[overflow(), CalcValue::number(100.0), CalcValue::number(0.0)]).unwrap(), CalcValue::error(W::Div0));
     }
 }

@@ -7204,6 +7204,9 @@ fn syd_reads_every_argument_before_judging_a_number_past_the_double_range() {
     let past = || calc_func::value::CalcValue::excel_overflow_number(f64::from_bits(0x7ff1_ccf3_85eb_c8a0)).unwrap();
     error(call("SYD", vec![past(), n(100.0), n(5.0), t("bad")]), Value);
     error(call("SYD", vec![past(), n(100.0), n(5.0), n(1.0)]), Num);
+    // Excel 16.0.20625, cfr2 B21: =SYD(C2,100,1E+200,1) is #DIV/0!, the overflowing denominator
+    // judged before the cost.
+    error(call("SYD", vec![past(), n(100.0), n(1e200), n(1.0)]), Div0);
 }
 
 /// Excel 16.0.20625 (dc-j9k.801, sweep seed 9936849851262403177, Touchstone re-read 2026-12-04):

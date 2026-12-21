@@ -14,8 +14,11 @@ fn validate_finite(values: &[f64]) -> Result<(), WorksheetErrorCode> {
     }
 }
 
+/// SLN and SYD take a number past the double range (the NaN it is stored as) as an ordinary
+/// operand: their own checks on the life come first, and the arithmetic then carries the NaN to a
+/// nonfinite result, #NUM! (Excel 16.0.20625, cfr2 B21, C2 = ROUND(8E+307*2,-308):
+/// =SLN(C2,100,0) and =SYD(C2,100,1E+200,1) are #DIV/0!, =SLN(C2,100,10) is #NUM!).
 pub fn sln_kernel(cost: f64, salvage: f64, life: f64) -> Result<f64, WorksheetErrorCode> {
-    validate_finite(&[cost, salvage, life])?;
     if life == 0.0 || life.is_subnormal() {
         return Err(WorksheetErrorCode::Div0);
     }
@@ -41,8 +44,9 @@ fn positive_period(x: f64) -> bool {
     x > 0.0 && crate::coerce::number_is_true(x)
 }
 
+/// A NaN life or period fails the period check; a NaN cost or salvage reaches the basis after the
+/// denominator is judged (see [`sln_kernel`]).
 pub fn syd_kernel(cost: f64, salvage: f64, life: f64, per: f64) -> Result<f64, WorksheetErrorCode> {
-    validate_finite(&[cost, salvage, life, per])?;
     if salvage < 0.0
         || !positive_period(life)
         || !positive_period(per)
@@ -982,6 +986,12 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn sln_and_syd_match_support_examples() {
         assert_eq!(sln_kernel(30000.0, 7500.0, 10.0), Ok(2250.0));
+        // A NaN cost (a number past the double range) is an operand; the life is judged first.
+        assert_eq!(sln_kernel(f64::NAN, 100.0, 0.0), Err(WorksheetErrorCode::Div0));
+        assert_eq!(sln_kernel(f64::NAN, 100.0, 10.0), Err(WorksheetErrorCode::Num));
+        assert_eq!(syd_kernel(f64::NAN, 100.0, 1e200, 1.0), Err(WorksheetErrorCode::Div0));
+        assert_eq!(syd_kernel(100.0, 0.0, f64::NAN, 1.0), Err(WorksheetErrorCode::Num));
+        assert_eq!(syd_kernel(f64::NAN, 100.0, 5.0, 1.0), Err(WorksheetErrorCode::Num));
         match syd_kernel(30000.0, 7500.0, 10.0, 1.0).unwrap() {
             n => assert!((n - 4090.909090909091).abs() < 1.0e-9),
         }
