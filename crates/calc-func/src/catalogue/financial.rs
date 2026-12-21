@@ -15,7 +15,7 @@
 //! modelled.
 
 use super::aggregate::Held;
-use super::kit::{fail, given, grid, none_past_range, num, num_as_stored, numbers, opt, opt_flag, out, out_flushing_subnormal, out_with_subnormal, reject_logical};
+use super::kit::{fail, given, grid, none_past_range, num, num_as_stored, numbers, opt, opt_flag, out, out_flushing_subnormal, out_with_subnormal, reject_logical, value_as_stored};
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
 use crate::locale::DateSystem;
@@ -174,7 +174,9 @@ enum GuessReading {
 }
 
 /// Optional IRR/XIRR guess through worksheet scalar coercion, by the call's [`GuessReading`];
-/// array guesses retain the existing reader.
+/// array guesses retain the existing reader. XIRR hands Excel's overflow number on as its stored
+/// NaN so later argument checks still run before the kernel rejects it with `#NUM!` (Excel
+/// 16.0.20625, cfr2 flag-186, flag-188..flag-195).
 fn guess(
     site: &Site<'_>,
     a: &[CalcValue],
@@ -198,8 +200,13 @@ fn guess(
             Err(error) => cash_err(error),
         };
     }
-    if reading == GuessReading::ToolPak { reject_logical(&value)?; }
-    site.number_argument(index, &value).map(Some)
+    match reading {
+        GuessReading::BuiltIn => site.number_argument(index, &value).map(Some),
+        GuessReading::ToolPak => {
+            reject_logical(&value)?;
+            value_as_stored(site, index, &value).map(Some)
+        }
+    }
 }
 
 /// A date argument of AMORLINC or AMORDEGRC as a serial of the 1900 system, counted in the date
@@ -371,7 +378,7 @@ fn flow_number(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<f64> {
     site.number_argument(index, value)
 }
 
-/// XNPV and XIRR convert a single value as they read the argument.
+/// XNPV converts a single value as it reads the argument.
 fn one_number(site: &Site<'_>, index: usize, flows: Flows) -> Step<Flows> {
     Ok(match flows {
         Flows::One(value) => Flows::One(CalcValue::number(flow_number(site, index, &value)?)),
@@ -379,11 +386,31 @@ fn one_number(site: &Site<'_>, index: usize, flows: Flows) -> Step<Flows> {
     })
 }
 
+/// XIRR converts a single value or date as it reads the argument, keeping Excel's overflow number
+/// as stored so single-pair `#N/A` and later argument errors still decide first (Excel 16.0.20625,
+/// cfr2 flag-202, flag-203).
+fn one_number_as_stored(site: &Site<'_>, index: usize, flows: Flows) -> Step<Flows> {
+    Ok(match flows {
+        Flows::One(value) => {
+            required_number(&value)?;
+            if value.as_number().is_some() && value.is_excel_overflow() {
+                Flows::One(value)
+            } else {
+                Flows::One(CalcValue::number(site.number_argument(index, &value)?))
+            }
+        }
+        cells => cells,
+    })
+}
+
 /// XIRR walks the pairs: it reads both cells of a pair, then judges the date before the value,
 /// every cell read as a number the same way, a blank cell as 0 (sweep280: {"-100",110},
-/// {45000,"2024-03-01"} and a range holding "45000" answer; "x", "" and TRUE are #VALUE!); the
-/// first pair that fails ends the walk, and no cell after it is read (money r12 RO2:
-/// `=XIRR(D3:E3,B3:C3)` in E3 with C3 #N/A reads its own cell E3 and keeps its earlier #NUM!).
+/// {45000,"2024-03-01"} and a range holding "45000" answer; "x", "" and TRUE are #VALUE!). Excel's
+/// overflow number is handed on as its stored NaN: a date fails [`cash::serial_from_number`] with
+/// `#NUM!`, while a value lets later pairs' errors decide before the kernel returns `#NUM!` (cfr2
+/// flag-187, flag-196..flag-201). The first pair that fails ends the walk, and no cell after it is
+/// read (money r12 RO2: `=XIRR(D3:E3,B3:C3)` in E3 with C3 #N/A reads its own cell E3 and keeps
+/// its earlier #NUM!).
 fn xirr_pairs(
     site: &Site<'_>,
     a: &[CalcValue],
@@ -394,7 +421,7 @@ fn xirr_pairs(
     let read = |index: usize, cell: &CalcValue| match cell.core_ref() {
         CoreRef::Empty => Ok(0.0),
         CoreRef::Logical(_) => fail(W::Value),
-        _ => site.number_argument(index, cell),
+        _ => value_as_stored(site, index, cell),
     };
     let count = values.len().min(dates.len());
     let mut pairs = (Vec::with_capacity(count as usize), Vec::with_capacity(count as usize));
@@ -642,9 +669,13 @@ ported_shared_family! {
         // 16.0.20625: XIRR({-100,#N/A},{45000,-5}) is #NUM!, XIRR({-100,"x"},{45000,#DIV/0!})
         // #DIV/0!, XIRR({-100,#N/A,50},{45000,45100,-5}) #N/A).
         // Logical guesses are VALUE; IRR's separate call admits them.
+        // Excel's overflow number is handed on as stored NaN wherever XIRR reads a number (cfr2
+        // flag-186..flag-204): the guess misses `<= -1.0` and fails in the kernel, a single value
+        // or date reaches the single-pair `#N/A` check, and a pair's value lets later pairs fail
+        // before the kernel returns `#NUM!`.
         let g = guess(s, a, 2, sv, GuessReading::ToolPak)?;
-        let values = one_number(s, 0, flows(s, a, 0, sv)?)?;
-        let dates = one_number(s, 1, flows(s, a, 1, sv)?)?;
+        let values = one_number_as_stored(s, 0, flows(s, a, 0, sv)?)?;
+        let dates = one_number_as_stored(s, 1, flows(s, a, 1, sv)?)?;
         if g.is_some_and(|value| value <= -1.0) { return fail(W::Num); }
         if values.len() == 1 && dates.len() == 1 { return fail(W::NA); }
         if values.len() != dates.len() { return fail(W::Num); }
@@ -813,5 +844,46 @@ mod tests {
         assert_eq!(call(&[n(10.0), pos_overflow(), n(1000.0), n(0.0), n(0.0), n(-2.0)]).unwrap(), CalcValue::error(W::Value));
         assert_eq!(call(&[n(10.0), n(-100.0), n(1000.0), n(0.0), pos_overflow(), n(-2.0)]).unwrap(), CalcValue::error(W::Value));
         assert_eq!(call(&[n(10.0), n(-100.0), n(1000.0), n(0.0), pos_overflow(), pos_overflow()]).unwrap(), CalcValue::error(W::Value));
+    }
+
+    /// Excel 16.0.20625 (cfr2 flag-186..flag-204, A5 = ROUND(8E+307*2,-308), A7 = -A5): XIRR hands
+    /// Excel's overflow number on as its stored NaN wherever it reads a number (guess, single
+    /// values/dates, and pair cells), so earlier/later argument errors and single-pair `#N/A`
+    /// still decide before the kernel returns `#NUM!`.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn xirr_reads_overflow_numbers_as_stored() {
+        let pos_overflow = || CalcValue::excel_overflow_number(f64::NAN).expect("a NaN");
+        let neg_overflow = || CalcValue::excel_overflow_number(-f64::NAN).expect("a NaN");
+        let n = CalcValue::number;
+        let err = CalcValue::error;
+        let text = |s: &str| CalcValue::text(ExcelText::from_interop_assignment(s));
+        let col = |cells: Vec<CalcValue>| {
+            CalcValue::array(CalcArray::from_rows(cells.into_iter().map(|c| vec![c]).collect()).unwrap())
+        };
+        let c_vals = || col(vec![n(-100.0), n(55.0), n(65.0)]);
+        let d_vals = || col(vec![n(45000.0), n(45180.0), n(45365.0)]);
+        let call = |args: &[CalcValue]| {
+            let numeric = NumericMode::Fast;
+            let mut services = EvalServices::new(&numeric);
+            xirr_fn(args, &mut services)
+        };
+        assert_eq!(call(&[c_vals(), d_vals(), pos_overflow()]).unwrap(), err(W::Num));
+        assert_eq!(call(&[col(vec![pos_overflow(), n(55.0), n(65.0)]), d_vals()]).unwrap(), err(W::Num));
+        assert_eq!(call(&[c_vals(), d_vals(), neg_overflow()]).unwrap(), err(W::Num));
+        assert_eq!(call(&[col(vec![n(-100.0), n(110.0)]), col(vec![n(45000.0), err(W::Div0)]), pos_overflow()]).unwrap(), err(W::Div0));
+        assert_eq!(call(&[err(W::NA), d_vals(), pos_overflow()]).unwrap(), err(W::NA));
+        assert_eq!(call(&[text("x"), d_vals(), pos_overflow()]).unwrap(), err(W::Value));
+        assert_eq!(call(&[c_vals(), col(vec![n(45000.0), text("x"), n(45365.0)]), pos_overflow()]).unwrap(), err(W::Value));
+        assert!(cash::scalar_number_from_eval(&col(vec![pos_overflow()])).unwrap().is_nan());
+        assert_eq!(call(&[c_vals(), col(vec![pos_overflow(), n(45180.0), n(45365.0)])]).unwrap(), err(W::Num));
+        assert_eq!(call(&[c_vals(), col(vec![n(45000.0), pos_overflow(), n(45365.0)])]).unwrap(), err(W::Num));
+        assert_eq!(call(&[col(vec![n(-100.0), pos_overflow(), n(65.0)]), d_vals()]).unwrap(), err(W::Num));
+        assert_eq!(call(&[col(vec![n(-100.0), pos_overflow(), n(65.0)]), col(vec![n(45000.0), err(W::NA), n(45365.0)])]).unwrap(), err(W::NA));
+        assert_eq!(call(&[col(vec![n(-100.0), n(55.0), pos_overflow()]), col(vec![n(45000.0), text("x"), n(45365.0)])]).unwrap(), err(W::Value));
+        assert_eq!(call(&[col(vec![n(-100.0), pos_overflow(), err(W::NA)]), d_vals()]).unwrap(), err(W::NA));
+        assert_eq!(call(&[pos_overflow(), n(45000.0)]).unwrap(), err(W::NA));
+        assert_eq!(call(&[n(-100.0), pos_overflow()]).unwrap(), err(W::NA));
+        assert_eq!(call(&[pos_overflow(), d_vals()]).unwrap(), err(W::Num));
     }
 }

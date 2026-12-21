@@ -122,8 +122,9 @@ fn validate_cashflows(cashflows: &[f64]) -> Result<(), WorksheetErrorCode> {
     if cashflows.len() < 2 {
         return Err(WorksheetErrorCode::Num);
     }
+    // Excel 16.0.20625 (cfr2 flag-187, flag-198): an overflow cash flow (stored NaN) is #NUM!.
     if !cashflows.iter().all(|value| value.is_finite()) {
-        return Err(WorksheetErrorCode::Value);
+        return Err(WorksheetErrorCode::Num);
     }
     let has_positive = cashflows.iter().any(|value| *value > 0.0);
     let has_negative = cashflows.iter().any(|value| *value < 0.0);
