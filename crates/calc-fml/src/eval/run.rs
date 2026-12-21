@@ -5236,7 +5236,15 @@ fn switched_on(value: CalcValue, order: &OneValueOrder) -> CalcValue {
 /// as the array it holds (Excel 16.0.20625, sweep280 whole r13 bx1, r14 nm1, op2, with B the box
 /// {4;3}, {8;5} or {6;5}: `=LAMBDA(v,N(v))(B)` spills 4;3, `=LAMBDA(x,x)(N(B))` spills 8;5,
 /// `=LAMBDA(x,COUNTA(x))(B+0)` and `=LAMBDA(x,COUNTA(x))(N(B))` are 2).
+///
+/// A reference written in the formula is held as an ordinary one, as a LET name holds it
+/// ([`handed_on`]; Excel 16.0.20625, cfr2 fx-fn-b9u-2, A1:A6 and B1:B6 constants:
+/// `=ROWS(-FORMULATEXT(LAMBDA(r,XLOOKUP(2,r,A1:A2))(B1:B2)))` is #N/A, XLOOKUP's match an area of
+/// one cell, as over `LET(r,B1:B2,r)`).
 fn bound_whole(value: CalcValue) -> CalcValue {
+    if value.as_reference().is_some() {
+        return value.worked_out();
+    }
     match value.as_array() {
         // What IFERROR or IFNA gave back is worked out at a parameter ([`given_back`]; Excel
         // 16.0.20625, sweep280 whole r16 fc2: `=ROWS(FILTER(t,LAMBDA(z,z)(IFERROR({1;0;1},0))))` 2).
@@ -6656,6 +6664,28 @@ mod tests {
         ] {
             let result = evaluated(formula, CalcValue::number(10.0));
             assert_eq!(result.unwrap(), CalcValue::number(1.0), "{formula}");
+        }
+    }
+
+    /// A one-cell answer of INDEX or XLOOKUP is a cell only when what picked it was written in the
+    /// formula; picked by a selector worked out, or over an array a function, a LET name or a
+    /// LAMBDA's parameter gave, it is an area of one cell, which gives its one value at an array
+    /// place (Excel 16.0.20625, cfr2 fx-fn-b9u-2, the cells constants).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_cell_is_picked_only_by_what_the_formula_writes() {
+        let na = CalcValue::error(WorksheetErrorCode::NA);
+        for (formula, expected) in [
+            ("=ROWS(-FORMULATEXT(XLOOKUP(2,B1:B2,A1:A2)))", CalcValue::number(1.0)),
+            ("=ROWS(-FORMULATEXT(XLOOKUP(2,(B1:B2),(A1:A2))))", CalcValue::number(1.0)),
+            ("=ROWS(-FORMULATEXT(XLOOKUP(2,{1;2},A1:A2)))", na.clone()),
+            ("=ROWS(-FORMULATEXT(XLOOKUP(2,LET(r,B1:B2,r),A1:A2)))", na.clone()),
+            ("=ROWS(-FORMULATEXT(LAMBDA(r,XLOOKUP(2,r,A1:A2))(B1:B2)))", na.clone()),
+            ("=ROWS(-FORMULATEXT(INDEX(A1:A2,1,1)))", CalcValue::number(1.0)),
+            ("=ROWS(-FORMULATEXT(INDEX(A1:A2,1+0,1)))", na.clone()),
+        ] {
+            let result = evaluated_in_form(&NumericMode::Fast, formula, CalcValue::number(2.0), FormulaForm::Dynamic);
+            assert_eq!(result.unwrap(), expected, "{formula}");
         }
     }
 
