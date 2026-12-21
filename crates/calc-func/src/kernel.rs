@@ -30,6 +30,7 @@ pub(crate) struct Site<'m> {
     mode: &'m NumericMode,
     environment: Option<CalcEnvironment>,
     number_separators: Option<(&'m str, &'m str)>,
+    float_status: Option<&'m crate::FloatStatus>,
 }
 
 impl<'m> Site<'m> {
@@ -39,6 +40,7 @@ impl<'m> Site<'m> {
             mode: services.numeric_mode(),
             environment: services.environment(),
             number_separators: services.number_separators(),
+            float_status: services.float_status(),
         }
     }
 
@@ -87,7 +89,20 @@ impl<'m> Site<'m> {
 
     /// Argument `index` as a coercion read it.
     pub(crate) fn argument<T>(&self, index: usize, coerced: Result<T, Stop>) -> Step<T> {
-        coerced.map_err(|stop| self.stop(stop, Some(index)))
+        coerced.map_err(|stop| match stop {
+            Stop::Error(code) => self.unconverted(index, code),
+            Stop::NotModelled => self.not_modelled(Some(index)),
+        })
+    }
+
+    /// The stop of argument `index`'s conversion to what the function takes there, at `code`:
+    /// Excel converts an argument before the function starts, so the call hands it on as an
+    /// error it was given ([`crate::float_status::call`]).
+    fn unconverted(&self, index: usize, code: WorksheetErrorCode) -> Exit {
+        if let Some(status) = self.float_status {
+            status.conversion_stopped(index, code);
+        }
+        Exit::Error(code)
     }
 
     /// Argument `index` read through worksheet number coercion. Text that reads as a number is
@@ -213,7 +228,7 @@ impl<'m> Site<'m> {
         self.rounding()?;
         match value_text::read_argument(text.utf16_code_units(), &context) {
             Ok(reading) => Ok(Some(reading)),
-            Err(value_text::Unread::Rejected) => Err(Exit::Error(WorksheetErrorCode::Value)),
+            Err(value_text::Unread::Rejected) => Err(self.unconverted(index, WorksheetErrorCode::Value)),
             Err(value_text::Unread::NotModelled) => Err(self.not_modelled(Some(index))),
         }
     }

@@ -56,6 +56,9 @@ enum Place {
 pub struct FloatStatus {
     raised: Cell<bool>,
     place: Place,
+    /// The argument whose conversion to what the function takes there last stopped, with the
+    /// error it stopped at ([`call`]).
+    unconverted: Cell<Option<(usize, WorksheetErrorCode)>>,
 }
 
 impl Default for FloatStatus {
@@ -67,12 +70,12 @@ impl Default for FloatStatus {
 impl FloatStatus {
     /// A clear status, as a formula's evaluation starts.
     pub fn formula() -> Self {
-        Self { raised: Cell::new(false), place: Place::Formula }
+        Self { raised: Cell::new(false), place: Place::Formula, unconverted: Cell::new(None) }
     }
 
     /// A clear status, as a D function's call starts; its criteria work in it.
     pub fn criterion() -> Self {
-        Self { raised: Cell::new(false), place: Place::Criterion }
+        Self { raised: Cell::new(false), place: Place::Criterion, unconverted: Cell::new(None) }
     }
 
     /// Raises the status.
@@ -88,6 +91,12 @@ impl FloatStatus {
     /// Whether the status is raised.
     pub fn is_raised(&self) -> bool {
         self.raised.get()
+    }
+
+    /// Notes that converting argument `index` to the number, text or logical the function takes
+    /// there stopped at `code` ([`call`]).
+    pub(crate) fn conversion_stopped(&self, index: usize, code: WorksheetErrorCode) {
+        self.unconverted.set(Some((index, code)));
     }
 
     /// The operations that pass it over, clear it and are checked, in its place.
@@ -179,7 +188,11 @@ fn checked(status: &FloatStatus, result: Result<CalcValue, FunctionFault>) -> Re
 /// meets the status as it always does (10): in an optional argument that does not repeat
 /// (`LEFT("a",#N/A)`), in a
 /// reference (`MAX(K1:K2)`, `CONCAT("a",K1:K2)`), or to a ToolPak function, which reads its
-/// arguments in its own order ([`calc_catalogue::arguments::toolpak`]; `GCD(#N/A)`). A function
+/// arguments in its own order ([`calc_catalogue::arguments::toolpak`]; `GCD(#N/A)`). Text given
+/// there that does not convert to what the function takes is converted before it starts too, so
+/// its #VALUE! is handed on alike (11 with f `REPT("a","x")`, fx-fn-avt-5), where text that
+/// converts reaches the function (0 with `REPT("ab","3")`, fx-fn-avt-4) and a value it converts
+/// but then refuses is its own answer (10 with `REPT("a",-1)`). A function
 /// that reads an error as a value answers it and meets the status (0: `COUNT(#N/A)`,
 /// `TYPE(#N/A)`, `ISERROR(#N/A)`, `ISNUMBER(K1)`), so the call hands the error on where the kernel's
 /// answer is that error. Inside a D function's criterion the call meets it even so
@@ -191,8 +204,20 @@ pub(crate) fn call<'m>(
     kernel: impl FnOnce(&mut EvalServices<'m>) -> Result<CalcValue, FunctionFault>,
 ) -> Result<CalcValue, FunctionFault> {
     let Some(code) = handed_on(entry, services, arguments) else {
+        let raised = services
+            .float_status()
+            .filter(|status| status.is_raised() && status.place == Place::Formula);
+        if let Some(status) = raised {
+            status.unconverted.set(None);
+        }
         starting(entry.spelling, services);
         let result = kernel(services);
+        if let Some(status) = raised
+            && unconverted(entry, status, arguments, &result)
+        {
+            status.raise();
+            return result;
+        }
         return met(entry.id, entry.spelling, services, result);
     };
     let result = kernel(services);
@@ -205,21 +230,39 @@ pub(crate) fn call<'m>(
 }
 
 /// The error the call of `entry` given `arguments` hands on before it starts in a formula whose
-/// status is raised: the first error given as the value of a required argument, or of an argument
-/// of the repeated list ([`CatalogueEntry::repeats`]), of a function that is not the ToolPak's
-/// ([`call`]).
+/// status is raised: the first error given as the value of an argument it reads before it starts
+/// ([`read_first`], [`call`]).
 fn handed_on(entry: &CatalogueEntry, services: &EvalServices<'_>, arguments: &[CalcValue]) -> Option<WorksheetErrorCode> {
     services
         .float_status()
         .filter(|status| status.is_raised() && status.place == Place::Formula)?;
-    if calc_catalogue::arguments::toolpak(entry.spelling) {
-        return None;
-    }
-    let read_first = |index: usize| index < entry.arity.min || entry.repeats(index);
     arguments.iter().enumerate().find_map(|(index, value)| match value.core_ref() {
-        CoreRef::Error(code) if value.callable_value().is_none() && read_first(index) => Some(code),
+        CoreRef::Error(code) if value.callable_value().is_none() && read_first(entry, index) => Some(code),
         _ => None,
     })
+}
+
+/// Whether the call of `entry`, which gave `result`, handed on before it starts the error it met
+/// converting text given as an argument ([`call`]): the conversion `status` noted stopped at an
+/// argument the call reads first ([`read_first`]), given as text, and its error is the result.
+fn unconverted(
+    entry: &CatalogueEntry,
+    status: &FloatStatus,
+    arguments: &[CalcValue],
+    result: &Result<CalcValue, FunctionFault>,
+) -> bool {
+    let Some((index, code)) = status.unconverted.take() else {
+        return false;
+    };
+    read_first(entry, index)
+        && arguments.get(index).is_some_and(|value| value.as_text().is_some())
+        && matches!(result, Ok(value) if value.callable_value().is_none() && value.as_error() == Some(code))
+}
+
+/// Whether `entry` reads argument `index` before it starts: a required argument, or one of the
+/// repeated list ([`CatalogueEntry::repeats`]), of a function that is not the ToolPak's ([`call`]).
+fn read_first(entry: &CatalogueEntry, index: usize) -> bool {
+    !calc_catalogue::arguments::toolpak(entry.spelling) && (index < entry.arity.min || entry.repeats(index))
 }
 
 /// The call of `spelling` as it starts: an operation that clears the status clears it before it
@@ -387,7 +430,7 @@ const CRITERION_CHECKS: &[&str] = &[
 // formula is 0, with `REPT("a",-1)`, #VALUE!, 10, and `=IF(J1,1,2)*0+LEN(REPT("a",2))` is 2 (cfr2
 // fx-fn-avt-4, flag-30). Given an error it hands it on before it starts, and passes it over: with f
 // `REPT(#N/A,2)` it is 11 (fx-fn-avt-4 0010), as every function given an error in a required
-// argument does ([`call`]).
+// argument does ([`call`]), and so with `REPT("a","x")`, whose count does not convert (fx-fn-avt-5).
 // EXPAND, WRAPROWS and WRAPCOLS are not checked in a formula (cfr2 rel-B06-10:
 // `=IF(C1,1,2)*0+ROWS(EXPAND({1},2,2,0))` and the same with WRAPROWS({1,2,3},2) and
 // WRAPCOLS({1,2,3},2) are 2, ROWS clearing it after): they stand with TAKE, DROP, TOCOL and TOROW,
@@ -610,5 +653,40 @@ mod tests {
         assert!(!left(&formula, "LEFT", &[a, na()], na()));
         assert!(!left(&formula, "COUNT", &[na()], CalcValue::number(0.0)));
         assert!(!left(&FloatStatus::criterion(), "LEFT", &[na()], na()));
+    }
+
+    /// Excel (cfr2 fx-fn-avt-5 and fx-fn-avt-4, a formula's status raised): REPT given text for
+    /// its count that does not convert to a number hands the #VALUE! on before it starts and
+    /// passes the status over (`REPT("a","x")` gives 11), while a count that converts reaches it
+    /// and it clears the status, also where it then refuses the count (`REPT("ab","3")` gives 0,
+    /// `REPT("a",-1)` 10).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_required_argument_that_does_not_convert_is_handed_on_before_the_call_starts() {
+        let rept = crate::catalogue::catalogue()
+            .entries()
+            .find(|target| target.entry.spelling == "REPT")
+            .expect("declared")
+            .entry;
+        let text = |t: &str| CalcValue::text(crate::value::ExcelText::from_interop_assignment(t));
+        let left = |count: CalcValue, refused: bool| {
+            let status = FloatStatus::formula();
+            let numeric = crate::value::NumericMode::Fast;
+            let mut services = EvalServices::new(&numeric).with_float_status(&status);
+            status.raise();
+            let arguments = [text("a"), count];
+            let result = call(rept, &mut services, &arguments, |services| {
+                let site = crate::kernel::Site::new(rept.id, services);
+                let count = site.number_argument(1, &arguments[1]).and_then(|n| {
+                    if refused { Err(Exit::Error(WorksheetErrorCode::Value)) } else { Ok(n) }
+                });
+                crate::kernel::Site::finish(count.map(|_| text("a")))
+            });
+            assert!(result.is_ok());
+            status.is_raised()
+        };
+        assert!(left(text("x"), false));
+        assert!(!left(text("3"), false));
+        assert!(!left(CalcValue::number(-1.0), true));
     }
 }
