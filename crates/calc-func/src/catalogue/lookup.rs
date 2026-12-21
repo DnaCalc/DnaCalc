@@ -2207,9 +2207,7 @@ fn position_of(
                 Err(code) => CalcValue::error(code),
             })
             .collect();
-        return CalcArray::new(array.shape(), cells)
-            .map(CalcValue::array)
-            .ok_or_else(|| site.not_modelled(Some(0)));
+        return Ok(CalcValue::array(CalcArray::new(array.shape(), cells).expect("the array's own shape")));
     }
     let area = one_area(argument).map_err(Exit::Error)?;
     let first = first_position(area);
@@ -2226,9 +2224,7 @@ fn position_of(
     } else {
         ArrayShape { rows: 1, cols: count }
     };
-    CalcArray::new(shape, numbers)
-        .map(CalcValue::array)
-        .ok_or_else(|| site.not_modelled(Some(0)))
+    Ok(CalcValue::array(CalcArray::new(shape, numbers).expect("a line of two or more positions")))
 }
 
 /// The one area ROW and COLUMN read: a reference of one area; a reference of several areas is
