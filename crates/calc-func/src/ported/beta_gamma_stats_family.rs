@@ -15,10 +15,8 @@ fn validate_beta_shape(
     upper: f64,
 ) -> Result<(), WorksheetErrorCode> {
     // A bound may be Excel's number past the largest double, a NaN (the worksheet functions judge
-    // it in x and the shapes only): it fails every ordered test, so the interval checks admit it
-    // and the width, not a normal number, answers #DIV/0! (cfr2 fx-fn-c0k-3, C1 =
-    // ROUND(8E+307*2,-308), C2 = -C1: `=BETA.DIST(0.5,2,3,TRUE,0,C1)` and
-    // `=BETADIST(0.5,2,3,0,C2)` are #DIV/0!).
+    // it in x and the shapes only). It fails every ordered test, so `upper <= lower` admits it;
+    // [`beta_dist_at`]'s own interval test then decides it.
     if !alpha.is_finite() || !beta.is_finite() || lower.is_infinite() || upper.is_infinite() {
         return Err(WorksheetErrorCode::Value);
     }
@@ -65,7 +63,14 @@ fn beta_dist_at(
     if !x.is_finite() {
         return Err(WorksheetErrorCode::Value);
     }
-    if x < lower || x > upper {
+    // x must be at or above lower and not above upper. A NaN bound fails every ordered test, so
+    // a NaN lower is #NUM! here, even at x = upper, and a NaN upper passes on to the width, which
+    // is #DIV/0! (Excel 16.0.20625, C1 = ROUND(8E+307*2,-308), C2 = -C1: `=BETA.DIST(0.5,2,3,
+    // FALSE,C2,1)`, `=BETA.DIST(0.5,2,3,TRUE,C2,1)`, `=BETADIST(0.5,2,3,C2,1)` and
+    // `=BETA.DIST(1,2,3,TRUE,C2,1)` are #NUM! (cfr2 fx-fn-q21-3, fx-fn-c0k-4);
+    // `=BETA.DIST(0.5,2,3,TRUE,0,C1)`, `=BETADIST(0.5,2,3,0,C2)`, `=BETADIST(5,2,3,0,C2)` and
+    // `=BETA.DIST(0.5,2,3,FALSE,0,C2)` are #DIV/0! (fx-fn-c0k-3, fx-fn-q21-3, fx-fn-c0k-4)).
+    if !(x >= lower) || x > upper {
         return Err(WorksheetErrorCode::Num);
     }
     use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_sub};
@@ -1499,12 +1504,20 @@ mod tests {
         let edge = f64::from_bits(0x7c8f_fc00_0000_0000);
         assert_eq!(beta_dist_worksheet(0.0, 1.0, 1.0, true, -m, edge.next_down()), Ok(1.0));
         assert_eq!(beta_dist_worksheet(0.0, 1.0, 1.0, true, -m, edge), div);
-        // A bound past the double range (a NaN) passes the interval checks; its width is #DIV/0!
-        // (cfr2 fx-fn-c0k-3: `=BETA.DIST(0.5,2,3,TRUE,0,C1)` and `=BETADIST(0.5,2,3,0,C2)`).
+        // An upper bound past the double range (a NaN) passes the interval test and its width is
+        // #DIV/0! (cfr2 fx-fn-c0k-3, fx-fn-q21-3, fx-fn-c0k-4: `=BETA.DIST(0.5,2,3,TRUE,0,C1)`,
+        // `=BETADIST(0.5,2,3,0,C2)`, `=BETADIST(5,2,3,0,C2)`, `=BETA.DIST(0.5,2,3,FALSE,0,C2)`).
         let past = f64::NAN;
         assert_eq!(beta_dist_worksheet(0.5, 2.0, 3.0, true, 0.0, past), div);
         assert_eq!(beta_dist_worksheet(0.5, 2.0, 3.0, true, 0.0, -past), div);
-        assert_eq!(beta_dist_worksheet(0.5, 2.0, 3.0, false, past, 1.0), div);
+        assert_eq!(beta_dist_worksheet(5.0, 2.0, 3.0, true, 0.0, -past), div);
+        assert_eq!(beta_dist_worksheet(0.5, 2.0, 3.0, false, 0.0, -past), div);
+        // A lower bound past the range fails it, the endpoint x = upper too: Excel's
+        // `=BETA.DIST(0.5,2,3,FALSE,C2,1)` is #NUM! (fx-fn-q21-3), and `=BETA.DIST(0.5,2,3,TRUE,C2,1)`,
+        // `=BETADIST(0.5,2,3,C2,1)` and `=BETA.DIST(1,2,3,TRUE,C2,1)` are #NUM! (fx-fn-c0k-4).
+        assert_eq!(beta_dist_worksheet(0.5, 2.0, 3.0, false, -past, 1.0), num);
+        assert_eq!(beta_dist_worksheet(0.5, 2.0, 3.0, true, -past, 1.0), num);
+        assert_eq!(beta_dist_worksheet(1.0, 2.0, 3.0, true, -past, 1.0), num);
     }
 
     /// dc-tvlcf. On [n, 5n] these adjacent probabilities straddle the

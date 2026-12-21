@@ -286,8 +286,13 @@ fn filter(
         return Ok(vec![true; count]);
     }
     // The flags are a column beside the rows; a row of flags is #VALUE! (sweep280 B16:
-    // `=GROUPBY(D2:D4,E2:E4,SUM,0,0,,{TRUE,FALSE,TRUE})` is #VALUE!).
+    // `=GROUPBY(D2:D4,E2:E4,SUM,0,0,,{TRUE,FALSE,TRUE})` is #VALUE!). An error among them is the
+    // answer before they are matched to the rows (sweep280 cfr2 B21-arrays: one cell holding #N/A
+    // against four rows is #N/A).
     let t = table(site, a, index, sv)?;
+    if let Some(code) = t.rows.iter().flatten().find_map(CalcValue::as_error) {
+        return fail(code);
+    }
     if t.cols != 1 {
         return fail(W::Value);
     }
@@ -1123,6 +1128,17 @@ fn pivotby(
     let col_depth = whole(site, a, 7)?.unwrap_or(1);
     let col_entries = sort_entries(site, a, 8, sv)?;
     let relative_to = whole(site, a, 10)?.unwrap_or(0);
+    let pairs = pairs(&functions.list, values.cols)?;
+    let start = usize::from(has_header);
+    if values.height() <= start {
+        return fail(W::Value);
+    }
+    let count = values.height() - start;
+    // The filter is read with the other arguments, before they are weighed against each other: an
+    // error among its flags is the answer (Excel 16.0, sweep280 cfr2 B21-arrays, A5 #N/A:
+    // `=PIVOTBY(,E2:E5,G2:G5,SUM,0,1,,,,A5)` is #N/A, where the depth given an axis left out is
+    // otherwise #VALUE!).
+    let keep = filter(site, a, 9, count, values.height(), sv)?;
     // An axis left out takes no total depth and no sort order: either given is #VALUE! (Excel 16.0,
     // sweep280 cfr2 fx-fn-uc5-4: `=PIVOTBY(,G2:G7,I2:I7,SUM,,0)`, `..,SUM,,-1)` and `..,SUM,,1,1)`
     // are #VALUE!, as are `=PIVOTBY(E2:E7,,I2:I7,SUM,,,,0)` and `..,,,,-1)`).
@@ -1140,13 +1156,6 @@ fn pivotby(
     if !(0..=4).contains(&relative_to) {
         return fail(W::Value);
     }
-    let pairs = pairs(&functions.list, values.cols)?;
-    let start = usize::from(has_header);
-    if values.height() <= start {
-        return fail(W::Value);
-    }
-    let count = values.height() - start;
-    let keep = filter(site, a, 9, count, values.height(), sv)?;
     let rows: Vec<usize> = (start..values.height())
         .filter(|r| keep[r - start])
         .collect();
@@ -1209,7 +1218,14 @@ fn pivotby(
     for (groups, entries, fields, across, ranked) in
         [(&mut row_groups, &row_entries, kr, true, kr), (&mut col_groups, &col_entries, kc, false, col_ranked)]
     {
-        named_columns(entries, fields, fields + if down { 1 } else { np })?;
+        // Past its fields a sort order names one of the values a line of the axis shows in its
+        // total: a row's lie across the Total column, one per pair when the functions are laid
+        // across and one laid down; a column's lie down the Total row, one across and one per
+        // pair laid down (Excel 16.0, sweep280 cfr2 fx-fn-uc5-5, two column fields over two value
+        // columns: `=PIVOTBY(E2:E7,G2:H7,I2:J7,SUM,0,1,,1,-4)` is #VALUE!, while the rows'
+        // `=PIVOTBY(B1:B4,C1:C4,HSTACK(A1:A4,D1:D4),SUM,0,1,-3)` sorts by the second).
+        let shown = if across != down { np } else { 1 };
+        named_columns(entries, fields, fields + shown)?;
         let by_value = value_sort(entries, fields);
         let by_fields: &[i64] = if by_value.is_some() { &[] } else { entries };
         sort_groups(site, groups, fields, by_fields, false, &[], 0)?;
@@ -1320,9 +1336,11 @@ fn pivotby(
         }
         out.push(header);
     }
-    if show {
-        // Laid down with no column fields, the row fields' names head a row of their own, as
-        // GROUPBY's.
+    // The row fields' names lead the last header row; laid down with no column fields, they head a
+    // row of their own, as GROUPBY's. With no row fields there are no names, and no row for them
+    // (Excel 16.0, sweep280 cfr2 B21-arrays: `=PIVOTBY(,,G1:H5,VSTACK(SUM,MAX),3)` is SUM|Val|100
+    // over MAX|Qty|4, while `=PIVOTBY(D1:D5,,G1:H5,VSTACK(SUM,MAX),3)` has Reg||| on top).
+    if show && kr > 0 {
         if out.is_empty() {
             out.push(vec![text(""); kr + columns.len() * np]);
         }
