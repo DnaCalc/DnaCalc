@@ -153,9 +153,14 @@ ported_shared_family! {
     16 gauss |s, a, sv| { out(s, k::gauss_fn::gauss_kernel(num(s, a, 0)?)) }
     17 phi |s, a, sv| { out(s, k::phi_fn::phi_kernel(num(s, a, 0)?)) }
     // Chi-squared.
+    // CHISQ.DIST reads every argument before judging a number past the double range
+    // ([`none_past_range`]), as CHISQ.INV, GAMMA.DIST, LOGNORM.DIST, T.DIST and WEIBULL.DIST do:
+    // with A1 = ROUND(8E+307*2,-308), `=CHISQ.DIST(A1,2,"bad")` is #VALUE! (cfr2 flag-447).
     20 chisq_dist |s, a, sv| {
-        let [x, df] = nums::<2>(s, a)?;
-        out(s, cft::chisq_dist_kernel(x, df, flag(s, a, 2)?))
+        let [x, df] = nums_as_stored::<2>(s, a)?;
+        let cumulative = flag(s, a, 2)?;
+        none_past_range(&[x, df])?;
+        out(s, cft::chisq_dist_kernel(x, df, cumulative))
     }
     21 chisq_dist_rt |s, a, sv| {
         let [x, df] = nums::<2>(s, a)?;
@@ -1004,6 +1009,57 @@ mod tests {
         for (p, df) in [(overflow.clone(), two), (half, overflow)] {
             assert_eq!(
                 call("CHISQ.INV", &[p, df]).unwrap().as_error(),
+                Some(WorksheetErrorCode::Num),
+            );
+        }
+    }
+
+    /// Excel 16.0.20625 (cfr2 flag-447): CHISQ.DIST reads every argument before judging a number
+    /// past the double range, so `=CHISQ.DIST(A1,2,"bad")` returns `#VALUE!` (not `#NUM!`),
+    /// matching CHISQ.INV, GAMMA.DIST, LOGNORM.DIST, T.DIST and WEIBULL.DIST.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn chisq_dist_checks_overflow_after_reading_all_arguments() {
+        let overflow = CalcValue::excel_overflow_number(f64::NAN).unwrap();
+        let bad_text = CalcValue::text(ExcelText::from_interop_assignment("bad"));
+        let div0 = CalcValue::error(WorksheetErrorCode::Div0);
+        let one = CalcValue::number(1.0);
+        let two = CalcValue::number(2.0);
+
+        assert_eq!(
+            call("CHISQ.DIST", &[overflow.clone(), two.clone(), bad_text.clone()])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Value),
+        );
+        assert_eq!(
+            call("CHISQ.DIST", &[one.clone(), overflow.clone(), bad_text])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Value),
+        );
+        assert_eq!(
+            call("CHISQ.DIST", &[overflow.clone(), div0.clone(), CalcValue::logical(true)])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Div0),
+        );
+        assert_eq!(
+            call("CHISQ.DIST", &[overflow.clone(), two.clone(), div0])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Div0),
+        );
+        for (x, df, cumulative) in [
+            (overflow.clone(), two.clone(), true),
+            (overflow, two, false),
+            (one.clone(), CalcValue::excel_overflow_number(f64::NAN).unwrap(), true),
+            (one, CalcValue::excel_overflow_number(f64::NAN).unwrap(), false),
+        ] {
+            assert_eq!(
+                call("CHISQ.DIST", &[x, df, CalcValue::logical(cumulative)])
+                    .unwrap()
+                    .as_error(),
                 Some(WorksheetErrorCode::Num),
             );
         }
