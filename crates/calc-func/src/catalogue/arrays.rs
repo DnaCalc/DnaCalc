@@ -444,9 +444,12 @@ fn sub_area(site: &Site<'_>, a: &[CalcValue], take: bool) -> Step<Option<CalcVal
 /// value: it is read where it stands, as an array's cell is (cfr2 fx-fn-82e-6, B1:B5 holding 1..5:
 /// `=CHOOSEROWS(B1:B5,LAMBDA(x,x),#N/A)` is #N/A, `=CHOOSEROWS(B1:B5,{1},LAMBDA(x,x))` #CALC!,
 /// `=CHOOSEROWS(B1:B5,{9},LAMBDA(x,x))` and `=CHOOSEROWS(B1:B5,9,LAMBDA(x,x))` #VALUE!). A selector
-/// of several rows and several columns is not read: once every other selector is read it is
-/// #VALUE! (`=CHOOSEROWS(D1:D5,{1,#N/A;3,4})` and `=CHOOSECOLS({1,2,3},H1:I2)` are #VALUE!,
-/// `=CHOOSECOLS({1,2,3},{1,2;3,1},#N/A)` #N/A). A first argument of several areas is #REF! once the
+/// of several rows and several columns is #VALUE! where it stands, before its cells are read, as
+/// an out-of-range selector is ([`k::eval_chooserows_prepared`]; `=CHOOSEROWS(D1:D5,{1,#N/A;3,4})`
+/// and `=CHOOSECOLS({1,2,3},H1:I2)` are #VALUE!, `=CHOOSECOLS({1,2,3},{1,2;3,1},#N/A)` #N/A; cfr2
+/// B21-arrays, A1:B3: `=CHOOSECOLS(A1:B3,{1,2;2,1},{#N/A})` and
+/// `=CHOOSEROWS(A1:B3,{1,2;2,1},HSTACK(LAMBDA(x,x),1))` #VALUE!, `=CHOOSECOLS(A1:B3,{#N/A},{1,2;2,1})`
+/// #N/A). A first argument of several areas is #REF! once the
 /// selectors given as one value are read, no array's cells read (`=CHOOSEROWS((D1:D2,C1:C2),1/0)`
 /// is #DIV/0!, `=CHOOSECOLS((D1:D2,C1:C2),9)` and `=CHOOSEROWS((D1:D2,E3:E4),{1,2;1,2})` #REF!;
 /// fx-fn-82e-6: `=CHOOSEROWS((B1:B2,C1:C2),{#N/A},#DIV/0!)` #DIV/0!,
@@ -461,7 +464,6 @@ fn choose(
     source_error(a)?;
     let union = a[0].as_reference().is_some_and(|r| r.areas().len() > 1);
     let mut args = vec![if union { CalcValue::empty() } else { prepared_one(site, a, 0, sv)? }];
-    let mut two_way = false;
     // A selector's value as the cell shows it: an error, and a LAMBDA by its face #CALC!.
     let shown = |value: &CalcValue| match value.core_ref() {
         CoreRef::Error(code) => CalcValue::error(code),
@@ -472,7 +474,6 @@ fn choose(
         let one = a[index].as_reference().is_some_and(|r| r.areas().len() == 1 && r.areas()[0].cell_count() == 1);
         match arg.as_array() {
             Some(array) if one => args.push(shown(array.get(0, 0).expect("one cell"))),
-            Some(array) if array.shape().rows > 1 && array.shape().cols > 1 => two_way = true,
             Some(array) => {
                 let cells = array.iter_row_major().map(|cell| match cell.core_ref() {
                     CoreRef::Text(_) | CoreRef::Logical(_) => CalcValue::error(WorksheetErrorCode::Value),
@@ -492,14 +493,7 @@ fn choose(
         args[1..].iter().filter(|selector| selector.as_array().is_none()).try_for_each(scalar_error)?;
         return fail(WorksheetErrorCode::Ref);
     }
-    if two_way && args.len() == 1 {
-        return fail(WorksheetErrorCode::Value);
-    }
-    let chosen = result(site, kernel(&args))?;
-    if two_way {
-        return fail(WorksheetErrorCode::Value);
-    }
-    Ok(chosen)
+    result(site, kernel(&args))
 }
 
 /// The numeric arguments at `whole` (counts, sizes, selectors, an ignore mode) and at `numbers`

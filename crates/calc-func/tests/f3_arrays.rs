@@ -147,6 +147,24 @@ fn choose_selectors_truncate_and_errors_precede_range_checks() {
     error(call("CHOOSEROWS", vec![input, n(9.0), n(1.0)]), Value);
 }
 
+/// Excel 16.0.20625 (cfr2 B21-arrays, A1:B3): a selector of several rows and several columns is
+/// #VALUE! where it stands among the arrays, after the selectors given as one value:
+/// `=CHOOSECOLS(A1:B3,{1,2;2,1},{#N/A})` and `=CHOOSEROWS(A1:B3,{1,2;2,1},{#N/A})` are #VALUE!,
+/// `=CHOOSECOLS(A1:B3,{#N/A},{1,2;2,1})` #N/A, and `=CHOOSECOLS({1,2,3},{1,2;3,1},#N/A)` #N/A.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn choose_two_way_selector_is_rejected_in_argument_order() {
+    let input = arr(vec![vec![1.0, 11.0], vec![2.0, 12.0], vec![3.0, 13.0]]);
+    let two_way = arr(vec![vec![1.0, 2.0], vec![2.0, 1.0]]);
+    let na = arr_values(vec![vec![e(NA)]]);
+    for name in ["CHOOSECOLS", "CHOOSEROWS"] {
+        error(call(name, vec![input.clone(), two_way.clone(), na.clone()]), Value);
+        error(call(name, vec![input.clone(), na.clone(), two_way.clone()]), NA);
+        error(call(name, vec![input.clone(), two_way.clone(), e(NA)]), NA);
+        error(call(name, vec![input.clone(), two_way.clone()]), Value);
+    }
+}
+
 /// Excel 16.0.20625 (dc-j9k.524/.525): a scalar error in sort_index, sort_order or by_col propagates
 /// left to right before any invalid-value check (an out-of-range index, an invalid order).
 #[cfg_attr(not(target_arch = "wasm32"), test)]

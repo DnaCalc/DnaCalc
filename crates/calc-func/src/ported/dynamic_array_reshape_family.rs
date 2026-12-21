@@ -195,8 +195,9 @@ fn flatten_cells(array: &CalcArray, by_col: bool) -> Vec<CalcValue> {
 
 /// CHOOSEROWS/CHOOSECOLS selectors, each one value or a row or column of them. Every selector given
 /// as one value is read first, left to right (truncated toward zero; an error or text in any one
-/// is the result); then the selectors are taken in order, each checked against the length, and an
-/// array's cells read and checked one by one as they come (Excel 16.0.20625, dc-j9k.534-.537:
+/// is the result); then the selectors are taken in order, each checked against the length, an
+/// array of several rows and several columns #VALUE! before its cells, and any other array's cells
+/// read and checked one by one as they come (Excel 16.0.20625, dc-j9k.534-.537:
 /// `CHOOSEROWS(a, 126, #NAME?)` is #NAME?, `CHOOSEROWS(a, 1.9)` is row 1; cfr2 fx-fn-82e-5, B1:B5
 /// and C1:D2: `=CHOOSEROWS(B1:B5,HSTACK(9,LAMBDA(x,x)))` is #VALUE!,
 /// `=CHOOSEROWS(B1:B5,HSTACK(LAMBDA(x,x),"a"))` #CALC!, `=CHOOSECOLS(C1:D2,HSTACK(1,LAMBDA(x,x)),#N/A)`
@@ -222,6 +223,9 @@ fn resolve_selectors(
     let mut indices = Vec::with_capacity(selectors.len());
     for selector in selectors {
         match selector.as_array() {
+            Some(array) if array.shape().rows > 1 && array.shape().cols > 1 => {
+                return Err(DynamicArrayReshapeEvalError::InvalidSelector);
+            }
             Some(array) => {
                 for cell in array.iter_row_major() {
                     indices.push(resolve_selector(read(cell)?, len)?);
