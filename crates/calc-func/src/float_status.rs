@@ -203,30 +203,64 @@ pub(crate) fn call<'m>(
     arguments: &[CalcValue],
     kernel: impl FnOnce(&mut EvalServices<'m>) -> Result<CalcValue, FunctionFault>,
 ) -> Result<CalcValue, FunctionFault> {
-    let Some(code) = handed_on(entry, services, arguments) else {
-        let raised = services
+    let begun = begin(entry, services, arguments);
+    let result = kernel(services);
+    end(entry, services, arguments, begun, result)
+}
+
+/// How the call of `entry` met the status as it started ([`begin`]), kept until it ends
+/// ([`end`]): the error it handed on, or whether it met the status raised in a formula.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Begun {
+    handed_on: Option<WorksheetErrorCode>,
+    raised: bool,
+}
+
+/// The call of `entry` given `arguments` as it starts ([`call`]): it hands on the error it was
+/// given, or it starts ([`starting`]). An eager call and a resumable one (GROUPBY, MAP, SEQUENCE
+/// ...), which works out its answer over several slices, start alike.
+pub(crate) fn begin(entry: &CatalogueEntry, services: &EvalServices<'_>, arguments: &[CalcValue]) -> Begun {
+    let handed_on = handed_on(entry, services, arguments);
+    let mut raised = false;
+    if handed_on.is_none() {
+        if let Some(status) = services
             .float_status()
-            .filter(|status| status.is_raised() && status.place == Place::Formula);
-        if let Some(status) = raised {
+            .filter(|status| status.is_raised() && status.place == Place::Formula)
+        {
             status.unconverted.set(None);
+            raised = true;
         }
         starting(entry.spelling, services);
-        let result = kernel(services);
-        if let Some(status) = raised
-            && unconverted(entry, status, arguments, &result)
-        {
-            status.raise();
-            return result;
-        }
-        return met(entry.id, entry.spelling, services, result);
-    };
-    let result = kernel(services);
-    match &result {
-        Ok(value) if value.callable_value().is_some() || value.as_error() != Some(code) => {
-            met(entry.id, entry.spelling, services, result)
-        }
-        _ => result,
     }
+    Begun { handed_on, raised }
+}
+
+/// The call of `entry` given `arguments`, begun as `begun`, as it ends with `result` ([`call`]):
+/// a call that handed an error on passes the status over when its answer is that error, and every
+/// other call meets it ([`met`]), unless it handed on the error of a conversion ([`unconverted`]).
+pub(crate) fn end(
+    entry: &CatalogueEntry,
+    services: &EvalServices<'_>,
+    arguments: &[CalcValue],
+    begun: Begun,
+    result: Result<CalcValue, FunctionFault>,
+) -> Result<CalcValue, FunctionFault> {
+    if let Some(code) = begun.handed_on {
+        return match &result {
+            Ok(value) if value.callable_value().is_some() || value.as_error() != Some(code) => {
+                met(entry.id, entry.spelling, services, result)
+            }
+            _ => result,
+        };
+    }
+    if begun.raised
+        && let Some(status) = services.float_status()
+        && unconverted(entry, status, arguments, &result)
+    {
+        status.raise();
+        return result;
+    }
+    met(entry.id, entry.spelling, services, result)
 }
 
 /// The error the call of `entry` given `arguments` hands on before it starts in a formula whose
@@ -796,6 +830,34 @@ mod tests {
         assert!(!left(&formula, "LEFT", &[a, na()], na()));
         assert!(!left(&formula, "COUNT", &[na()], CalcValue::number(0.0)));
         assert!(!left(&FloatStatus::criterion(), "LEFT", &[na()], na()));
+    }
+
+    /// A resumable call (GROUPBY, which works out its answer over slices) starts and ends as an
+    /// eager one does ([`begin`], [`end`]): given #N/A as a required argument it hands it on and
+    /// passes the status over when its answer is that #N/A, and an answer of its own, such as the
+    /// #VALUE! of rows that do not match, meets it, so GROUPBY clears it (cfr2 fx-fn-d2z-8 P5, P6).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_resumable_call_hands_an_error_on_as_an_eager_one_does() {
+        let entry = crate::catalogue::catalogue()
+            .entries()
+            .find(|target| target.entry.spelling == "GROUPBY")
+            .expect("declared")
+            .entry;
+        let na = || CalcValue::error(WorksheetErrorCode::NA);
+        let left = |arguments: &[CalcValue], answer: CalcValue| {
+            let status = FloatStatus::formula();
+            let numeric = crate::value::NumericMode::Fast;
+            let services = EvalServices::new(&numeric).with_float_status(&status);
+            status.raise();
+            let begun = begin(entry, &services, arguments);
+            assert!(end(entry, &services, arguments, begun, Ok(answer)).is_ok());
+            status.is_raised()
+        };
+        let one = || CalcValue::number(1.0);
+        assert!(left(&[na(), one(), one()], na()));
+        assert!(!left(&[na(), one(), one()], CalcValue::error(WorksheetErrorCode::Value)));
+        assert!(!left(&[one(), one(), one()], na()));
     }
 
     /// Excel (cfr2 fx-fn-99s-2, the status raised): COT, CSC, SEC, CSCH and SECH are 0 and COTH

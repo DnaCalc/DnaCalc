@@ -659,6 +659,9 @@ pub struct FunctionCallScratch {
     arguments: Vec<CalcValue>,
     task: Option<Box<dyn KernelTask>>,
     task_target: Option<FunctionId>,
+    /// How the task's call met the floating-point status as it started; its arguments stay in
+    /// `arguments` until it ends ([`crate::float_status::end`]).
+    task_begun: Option<crate::float_status::Begun>,
 }
 
 impl FunctionCallScratch {
@@ -938,27 +941,39 @@ pub fn invoke_slice(
             });
         }
         scratch.arguments.clear();
-        if let Some(value) = prepare_eager(target.entry, arguments, &mut scratch.arguments)? {
-            return Ok(Some(value));
+        let decided = prepare_eager(target.entry, arguments, &mut scratch.arguments)?;
+        let begun = crate::float_status::begin(target.entry, services, &scratch.arguments);
+        if let Some(value) = decided {
+            let ended = crate::float_status::end(target.entry, services, &scratch.arguments, begun, Ok(value));
+            scratch.arguments.clear();
+            return ended.map(Some);
         }
-        crate::float_status::starting(target.entry.spelling, services);
-        scratch.task = Some(start(&scratch.arguments, services)?);
+        match start(&scratch.arguments, services) {
+            Ok(task) => scratch.task = Some(task),
+            Err(fault) => {
+                scratch.arguments.clear();
+                return Err(fault);
+            }
+        }
         scratch.task_target = Some(target.entry.id);
-        scratch.arguments.clear();
+        scratch.task_begun = Some(begun);
     }
     let result = scratch
         .task
         .as_mut()
         .expect("started above")
         .advance(elements, services);
-    if !matches!(result, Ok(None)) {
-        scratch.task = None;
-        scratch.task_target = None;
-        if let Ok(Some(value)) = result {
-            return crate::float_status::met(target.entry.id, target.entry.spelling, services, Ok(value)).map(Some);
-        }
-    }
-    result
+    let result = match result {
+        Ok(None) => return Ok(None),
+        Ok(Some(value)) => Ok(value),
+        Err(fault) => Err(fault),
+    };
+    scratch.task = None;
+    scratch.task_target = None;
+    let begun = scratch.task_begun.take().expect("begun with the task");
+    let ended = crate::float_status::end(target.entry, services, &scratch.arguments, begun, result);
+    scratch.arguments.clear();
+    ended.map(Some)
 }
 
 fn prepare_eager(
