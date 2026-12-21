@@ -1,3 +1,4 @@
+use crate::ported::real_policy::value_order;
 use crate::ported::special_math_common::{
     gratio_checked, regularized_beta_checked,
 };
@@ -14,13 +15,16 @@ fn validate_beta_shape(
     lower: f64,
     upper: f64,
 ) -> Result<(), WorksheetErrorCode> {
-    // A bound may be Excel's number past the largest double, a NaN (the worksheet functions judge
-    // it in x and the shapes only). It fails every ordered test, so `upper <= lower` admits it;
-    // [`beta_dist_at`]'s own interval test then decides it.
+    // A bound may be Excel's number past the largest double, stored as a NaN encoding (the
+    // worksheet functions judge it in the shapes only); `value_order` orders it past every finite
+    // number on its sign's side, as Excel's comparisons and order statistics do.
     if !alpha.is_finite() || !beta.is_finite() || lower.is_infinite() || upper.is_infinite() {
         return Err(WorksheetErrorCode::Value);
     }
-    if alpha < EXCEL_SUBNORMAL_SHAPE_MIN || beta < EXCEL_SUBNORMAL_SHAPE_MIN || upper <= lower {
+    if alpha < EXCEL_SUBNORMAL_SHAPE_MIN
+        || beta < EXCEL_SUBNORMAL_SHAPE_MIN
+        || value_order(upper, lower).is_le()
+    {
         return Err(WorksheetErrorCode::Num);
     }
     Ok(())
@@ -60,27 +64,30 @@ fn beta_dist_at(
     worksheet: bool,
 ) -> Result<f64, WorksheetErrorCode> {
     validate_beta_shape(alpha, beta, lower, upper)?;
-    if !x.is_finite() {
+    if !x.is_finite() && !(worksheet && x.is_nan()) {
         return Err(WorksheetErrorCode::Value);
     }
-    // x must be at or above lower and not above upper. A NaN bound fails every ordered test, so
-    // a NaN lower is #NUM! here, even at x = upper, and a NaN upper passes on to the width, which
-    // is #DIV/0! (Excel 16.0.20625, C1 = ROUND(8E+307*2,-308), C2 = -C1: `=BETA.DIST(0.5,2,3,
-    // FALSE,C2,1)`, `=BETA.DIST(0.5,2,3,TRUE,C2,1)`, `=BETADIST(0.5,2,3,C2,1)` and
-    // `=BETA.DIST(1,2,3,TRUE,C2,1)` are #NUM! (cfr2 fx-fn-q21-3, fx-fn-c0k-4);
-    // `=BETA.DIST(0.5,2,3,TRUE,0,C1)`, `=BETADIST(0.5,2,3,0,C2)`, `=BETADIST(5,2,3,0,C2)` and
-    // `=BETA.DIST(0.5,2,3,FALSE,0,C2)` are #DIV/0! (fx-fn-c0k-3, fx-fn-q21-3, fx-fn-c0k-4)).
-    if !(x >= lower) || x > upper {
+    // Excel orders its overflow-NaN encoding in `x`, `lower`, and `upper` by `value_order` (IEEE
+    // 754 total order, preserving sign and bit order), matching its comparisons and order
+    // statistics. Unary `-` keeps an overflow encoding's sign bit in Excel (`catalogue/arithmetic.rs`),
+    // so with `C1 = ROUND(8E+307*2,-308)` and `C2 = -C1`, both are positive overflow encodings:
+    // `=BETADIST(C1,2,3,0,C1)` is 1.0 (cfr2 flag-217), `=BETA.DIST(0.5,2,3,FALSE,C2,1)`,
+    // `=BETA.DIST(0.5,2,3,TRUE,C2,1)`, `=BETADIST(0.5,2,3,C2,1)`, `=BETA.DIST(1,2,3,TRUE,C2,1)`,
+    // and `=BETADIST(C2,2,3)` are #NUM! (fx-fn-q21-3, fx-fn-c0k-4), and
+    // `=BETA.DIST(0.5,2,3,TRUE,0,C1)`, `=BETADIST(0.5,2,3,0,C2)`, `=BETADIST(5,2,3,0,C2)`, and
+    // `=BETA.DIST(0.5,2,3,FALSE,0,C2)` fall through to the non-normal width and are #DIV/0!
+    // (fx-fn-c0k-3, fx-fn-q21-3, fx-fn-c0k-4).
+    if value_order(x, lower).is_lt() || value_order(x, upper).is_gt() {
         return Err(WorksheetErrorCode::Num);
     }
     use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_sub};
     // Excel 16.0.20625 (dc-tvlcf) decides the CDF at an actual endpoint before
     // dividing by the interval width. The density still needs that divisor.
     if cumulative {
-        if x == lower {
+        if value_order(x, lower).is_eq() {
             return Ok(0.0);
         }
-        if x == upper {
+        if value_order(x, upper).is_eq() {
             return Ok(1.0);
         }
     } else if (x == 0.0 && alpha <= 1.0) || (x == 1.0 && beta <= 1.0) {
@@ -1506,20 +1513,39 @@ mod tests {
         let edge = f64::from_bits(0x7c8f_fc00_0000_0000);
         assert_eq!(beta_dist_worksheet(0.0, 1.0, 1.0, true, -m, edge.next_down()), Ok(1.0));
         assert_eq!(beta_dist_worksheet(0.0, 1.0, 1.0, true, -m, edge), div);
-        // An upper bound past the double range (a NaN) passes the interval test and its width is
-        // #DIV/0! (cfr2 fx-fn-c0k-3, fx-fn-q21-3, fx-fn-c0k-4: `=BETA.DIST(0.5,2,3,TRUE,0,C1)`,
-        // `=BETADIST(0.5,2,3,0,C2)`, `=BETADIST(5,2,3,0,C2)`, `=BETA.DIST(0.5,2,3,FALSE,0,C2)`).
-        let past = f64::NAN;
+        // Values past the double range (NaN) are ordered by `value_order` (IEEE 754 total order).
+        // Excel's unary `-` preserves an overflow encoding's sign bit (`catalogue/arithmetic.rs`),
+        // so both `C1 = ROUND(8E+307*2,-308)` and `C2 = =-C1` are positive overflow NaNs (`past`).
+        // Upper bound: `=BETA.DIST(0.5,2,3,TRUE,0,C1)`, `=BETADIST(0.5,2,3,0,C2)`,
+        // `=BETADIST(5,2,3,0,C2)`, `=BETA.DIST(0.5,2,3,FALSE,0,C2)` -> #DIV/0! (fx-fn-c0k-3,
+        // fx-fn-q21-3, fx-fn-c0k-4).
+        let past = f64::from_bits(0x7ff8_0000_0000_0000);
+        let smaller_past = f64::from_bits(0x7ff1_0000_0000_0000);
         assert_eq!(beta_dist_worksheet(0.5, 2.0, 3.0, true, 0.0, past), div);
-        assert_eq!(beta_dist_worksheet(0.5, 2.0, 3.0, true, 0.0, -past), div);
-        assert_eq!(beta_dist_worksheet(5.0, 2.0, 3.0, true, 0.0, -past), div);
-        assert_eq!(beta_dist_worksheet(0.5, 2.0, 3.0, false, 0.0, -past), div);
-        // A lower bound past the range fails it, the endpoint x = upper too: Excel's
-        // `=BETA.DIST(0.5,2,3,FALSE,C2,1)` is #NUM! (fx-fn-q21-3), and `=BETA.DIST(0.5,2,3,TRUE,C2,1)`,
-        // `=BETADIST(0.5,2,3,C2,1)` and `=BETA.DIST(1,2,3,TRUE,C2,1)` are #NUM! (fx-fn-c0k-4).
-        assert_eq!(beta_dist_worksheet(0.5, 2.0, 3.0, false, -past, 1.0), num);
-        assert_eq!(beta_dist_worksheet(0.5, 2.0, 3.0, true, -past, 1.0), num);
-        assert_eq!(beta_dist_worksheet(1.0, 2.0, 3.0, true, -past, 1.0), num);
+        assert_eq!(beta_dist_worksheet(5.0, 2.0, 3.0, true, 0.0, past), div);
+        assert_eq!(beta_dist_worksheet(0.5, 2.0, 3.0, false, 0.0, past), div);
+        // Lower bound: `=BETA.DIST(0.5,2,3,FALSE,C2,1)` (fx-fn-q21-3),
+        // `=BETA.DIST(0.5,2,3,TRUE,C2,1)`, `=BETADIST(0.5,2,3,C2,1)`, and
+        // `=BETA.DIST(1,2,3,TRUE,C2,1)` (fx-fn-c0k-4) -> #NUM!.
+        assert_eq!(beta_dist_worksheet(0.5, 2.0, 3.0, false, past, 1.0), num);
+        assert_eq!(beta_dist_worksheet(0.5, 2.0, 3.0, true, past, 1.0), num);
+        assert_eq!(beta_dist_worksheet(1.0, 2.0, 3.0, true, past, 1.0), num);
+        // Overflow `x`: `=BETADIST(C2,2,3)` -> #NUM! (fx-fn-q21-3);
+        // `=BETADIST(C1,2,3,0,C1)` -> 1.0 (flag-217).
+        assert_eq!(beta_dist_worksheet(past, 2.0, 3.0, true, 0.0, 1.0), num);
+        assert_eq!(beta_dist_worksheet(past, 2.0, 3.0, true, 0.0, past), Ok(1.0));
+        assert_eq!(beta_dist_worksheet(past, 2.0, 3.0, false, 0.0, past), div);
+        // Equal overflow bounds fail `upper <= lower`; distinct encodings keep their bit order.
+        assert_eq!(beta_dist_worksheet(past, 2.0, 3.0, true, past, past), num);
+        assert_eq!(beta_dist_worksheet(smaller_past, 2.0, 3.0, true, 0.0, past), div);
+        assert_eq!(beta_dist_worksheet(past, 2.0, 3.0, true, 0.0, smaller_past), num);
+        assert_eq!(beta_dist_worksheet(smaller_past, 2.0, 3.0, true, smaller_past, past), Ok(0.0));
+        // Negative overflow encoding (sign bit 1) orders below all finite numbers.
+        assert_eq!(beta_dist_worksheet(0.5, 2.0, 3.0, true, -past, 1.0), div);
+        assert_eq!(beta_dist_worksheet(5.0, 2.0, 3.0, true, 0.0, -past), num);
+        assert_eq!(beta_dist_worksheet(-past, 2.0, 3.0, true, -past, 1.0), Ok(0.0));
+        // Direct internal kernel keeps rejecting NaN x as #VALUE!.
+        assert_eq!(beta_dist_kernel(past, 2.0, 3.0, true, 0.0, 1.0), Err(WorksheetErrorCode::Value));
     }
 
     /// dc-tvlcf. On [n, 5n] these adjacent probabilities straddle the
