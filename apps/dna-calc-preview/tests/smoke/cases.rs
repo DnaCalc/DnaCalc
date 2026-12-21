@@ -10798,7 +10798,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the new worksheet leads the tabs and the old one follows",
                 "[...document.querySelectorAll(\"[aria-label='Worksheets'] button\")].map(button => button.textContent.trim()).join('|').includes('Sheet2') && __dnaProbe().stamp.model === 1")),
             Action::KeyChord("\u{e009}", "z"),
-            Action::Wait(Check::Js("Undo removes the worksheet", "__dnaProbe().stamp.model === 2 && document.querySelectorAll(\"[aria-label='Worksheets'] button\").length <= 1")),
+            Action::Wait(Check::Js("Undo removes the worksheet", "__dnaProbe().stamp.model === 2 && document.querySelectorAll(\"[aria-label='Worksheets'] button:not([data-dnacalc=new-sheet])\").length <= 1")),
         ],
         checks: &[
             Check::Rendered("[data-cell=A1]", true),
@@ -19545,10 +19545,185 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=C3]", "")],
     },
+    // U1 (docs/design/front-end/UI_PLAN.md), dc-kiafv: typing, the in-cell editor and Excel's
+    // Enter, Edit and Point modes.
+    Case {
+        name: "Classic keeps every key of a formula sheet typed as one burst",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Keys("grid", "1\u{e007}2\u{e007}3\u{e007}=a1+a2+a3\u{e007}=a4*2\u{e007}=sum(a1:a5)\u{e007}text\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A5]", "12")),
+            Action::Wait(Check::Text("[data-cell=A6]", "24")),
+            Action::Wait(Check::Text("[data-cell=A7]", "text")),
+            Action::Wait(Check::Text("mode", "Ready")),
+            Action::Wait(Check::Value("name-box", "A8")),
+            Action::Wait(Check::Text("[data-cell=A7]", "text")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", "1"),
+            Check::Text("[data-cell=A2]", "2"),
+            Check::Text("[data-cell=A3]", "3"),
+            Check::Text("[data-cell=A4]", "6"),
+            Check::Text("[data-cell=A5]", "12"),
+            Check::Text("[data-cell=A6]", "24"),
+            Check::Text("[data-cell=A7]", "text"),
+            Check::Text("[data-cell=B1]", ""),
+            Check::Text("mode", "Ready"),
+            Check::Js("seven entries, nothing else", "__dnaProbe().stamp.model === 7 && __dnaProbe().draft === null"),
+        ],
+    },
+    Case {
+        name: "Classic keeps every key of a formula sheet typed at 30 keys a second",
+        actions: &[
+            Action::Click("[data-cell=C1]"),
+            Action::Wait(Check::Value("name-box", "C1")),
+            Action::Wait(Check::Focused("grid")),
+            Action::Typed("10\u{e004}20\u{e004}=c1+d1\u{e007}=e1*3\u{e007}=c1&\"x\"\u{e007}", 33),
+            Action::Wait(Check::Value("name-box", "C4")),
+            Action::Wait(Check::Text("[data-cell=C3]", "10x")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=C1]", "10"),
+            Check::Text("[data-cell=D1]", "20"),
+            Check::Text("[data-cell=E1]", "30"),
+            Check::Text("[data-cell=C2]", "90"),
+            Check::Text("[data-cell=C3]", "10x"),
+            Check::Text("[data-cell=D2]", ""),
+            Check::Js("five more entries", "__dnaProbe().stamp.model === 12 && __dnaProbe().draft === null"),
+        ],
+    },
+    Case {
+        name: "Classic draws in-cell edit text at the caret from the cell's left edge",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Keys("grid", "1\u{e007}2\u{e007}=a1+a2\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "3")),
+            Action::Click("[data-cell=A3]"),
+            Action::Wait(Check::Value("name-box", "A3")),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Focused("[data-cell=A3] [data-dna-editor] textarea")),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Keys("[data-cell=A3] [data-dna-editor] textarea", "\u{e012}\u{e012}5"),
+            Action::Wait(Check::Value("[data-cell=A3] [data-dna-editor] textarea", "=a1+5a2")),
+        ],
+        checks: &[
+            Check::Js("the text, the field and the caret start at the cell's left edge", r#"
+                (() => {
+                    const td = document.querySelector('[data-cell=A3]');
+                    const editor = td.querySelector('[data-dna-editor]');
+                    const pre = editor.querySelector('pre'), field = editor.querySelector('textarea');
+                    const cell = td.getBoundingClientRect(), text = pre.getBoundingClientRect(), box = field.getBoundingClientRect();
+                    const aligned = value => value === 'start' || value === 'left';
+                    return Math.abs(text.left - cell.left) < 1.5 && Math.abs(box.left - text.left) < 0.5
+                        && Math.abs(box.width - text.width) < 0.5
+                        && [...pre.querySelectorAll('span')].every(run => run.getBoundingClientRect().right <= cell.right + 0.5)
+                        && aligned(getComputedStyle(pre).textAlign) && aligned(getComputedStyle(field).textAlign)
+                        && field.selectionStart === 5 && field.scrollLeft === 0;
+                })()"#),
+            Check::Text("[data-cell=B3]", ""),
+        ],
+    },
+    Case {
+        name: "Classic in-cell editor grows to the right as the text overflows",
+        actions: &[
+            Action::Keys("[data-cell=A3] [data-dna-editor] textarea", "\u{e00c}"),
+            Action::Wait(Check::Text("mode", "Ready")),
+            Action::Click("[data-cell=C1]"),
+            Action::Wait(Check::Value("name-box", "C1")),
+            Action::Keys("grid", "a long entry that overflows its own cell"),
+            Action::Wait(Check::Value("[data-cell=C1] [data-dna-editor] textarea", "a long entry that overflows its own cell")),
+        ],
+        checks: &[
+            Check::Js("the editor starts at the cell and is as wide as its text", r#"
+                (() => {
+                    const td = document.querySelector('[data-cell=C1]');
+                    const editor = td.querySelector('[data-dna-editor]');
+                    const field = editor.querySelector('textarea');
+                    const cell = td.getBoundingClientRect(), box = editor.getBoundingClientRect();
+                    return Math.abs(box.left - cell.left) < 1.5 && box.width > 2 * cell.width
+                        && field.scrollWidth <= field.clientWidth + 1 && field.scrollLeft === 0;
+                })()"#),
+            Check::Text("mode", "Enter"),
+        ],
+    },
+    Case {
+        name: "Classic starts an entry from text that arrives without a key in Ready mode",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::InsertText("grid", "é"),
+            Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "é")),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "t\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "ét")),
+            Action::Wait(Check::Value("name-box", "B3")),
+            Action::ComposeText("grid", "漢字"),
+            Action::Wait(Check::Value("[data-cell=B3] [data-dna-editor] textarea", "漢字")),
+            Action::Keys("[data-cell=B3] [data-dna-editor] textarea", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "漢字")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "ét"),
+            Check::Text("[data-cell=B3]", "漢字"),
+            Check::Value("name-box", "B4"),
+            Check::Js("nothing was written into the grid itself", "document.querySelector('.dna-sheet-ime').textContent === ''"),
+        ],
+    },
+    Case {
+        name: "Classic arrows point only after an operator in Enter mode and F2 cycles Enter, Edit and Point",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Click("[data-cell=D1]"),
+            Action::Wait(Check::Value("name-box", "D1")),
+            Action::Keys("grid", "=1+"),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Keys("[data-cell=D1] [data-dna-editor] textarea", "\u{e015}\u{e015}"),
+            Action::Wait(Check::Value("[data-cell=D1] [data-dna-editor] textarea", "=1+D3")),
+            Action::Wait(Check::Text("mode", "Point")),
+            Action::Keys("[data-cell=D1] [data-dna-editor] textarea", "+"),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Keys("[data-cell=D1] [data-dna-editor] textarea", "\u{e032}"),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Keys("[data-cell=D1] [data-dna-editor] textarea", "\u{e012}\u{e012}"),
+            Action::Wait(Check::Js("Edit mode moves the caret", "document.querySelector('[data-cell=D1] [data-dna-editor] textarea').selectionStart === 4")),
+            Action::Keys("[data-cell=D1] [data-dna-editor] textarea", "\u{e032}"),
+            Action::Wait(Check::Text("mode", "Point")),
+            Action::Keys("[data-cell=D1] [data-dna-editor] textarea", "\u{e032}"),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Keys("[data-cell=D1] [data-dna-editor] textarea", "\u{e00c}"),
+            Action::Wait(Check::Text("mode", "Ready")),
+            Action::Click("[data-cell=E1]"),
+            Action::Wait(Check::Value("name-box", "E1")),
+            Action::Keys("grid", "7"),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Keys("[data-cell=E1] [data-dna-editor] textarea", "\u{e015}"),
+            Action::Wait(Check::Text("[data-cell=E1]", "7")),
+            Action::Wait(Check::Value("name-box", "E2")),
+            Action::Keys("grid", "=e1"),
+            Action::Keys("[data-cell=E2] [data-dna-editor] textarea", "\u{e014}"),
+            Action::Wait(Check::Text("[data-cell=E2]", "7")),
+            Action::Wait(Check::Value("name-box", "F2")),
+            Action::Keys("grid", "x"),
+            Action::Keys("[data-cell=F2] [data-dna-editor] textarea", "\u{e032}"),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Keys("[data-cell=F2] [data-dna-editor] textarea", "\u{e032}"),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::Keys("[data-cell=F2] [data-dna-editor] textarea", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Text("[data-cell=D1]", ""),
+            Check::Text("[data-cell=F2]", ""),
+            Check::Value("name-box", "F2"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 525;
+const DIALOG_CASES: usize = 531;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -23956,4 +24131,8 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-grouped-paste", 522),
     dialog_single_case("classic-special-object-group", 523),
     dialog_single_case("classic-grouped-copy", 524),
+    CaseGroup { name: "classic-typing", start: DIALOGS + 525, end: DIALOGS + 527, core: 2, setup: &[] },
+    CaseGroup { name: "classic-editor-at-caret", start: DIALOGS + 527, end: DIALOGS + 529, core: 2, setup: &[] },
+    dialog_single_case("classic-text-without-key", 529),
+    dialog_single_case("classic-enter-edit-point", 530),
 ];

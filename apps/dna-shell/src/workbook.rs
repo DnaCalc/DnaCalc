@@ -662,6 +662,8 @@ fn focus_of(event: &leptos::ev::KeyboardEvent) -> Focus {
     }
     match element.tag_name().as_str() {
         "INPUT" | "TEXTAREA" | "SELECT" => Focus::Field,
+        // The worksheet grid is an editing host only to receive composed and dictated text.
+        _ if element.get_attribute("data-dnacalc").as_deref() == Some("grid") => Focus::Stage,
         _ if element.get_attribute("contenteditable").is_some() => Focus::Field,
         _ => Focus::Stage,
     }
@@ -972,10 +974,18 @@ pub fn workbook(
         let editing = session.mode().editing();
         if was.is_some_and(|was| was != editing) {
             request_animation_frame(move || {
+                // A frame later the draft may have ended or begun again (fast keys after Enter): act
+                // on the mode as it is now, and leave a field that already has the keys alone.
+                let editing = session.mode().editing();
+                let focused = |input: &leptos::web_sys::HtmlTextAreaElement| document().active_element()
+                    .is_some_and(|active| active.is_same_node(Some(AsRef::<leptos::web_sys::Node>::as_ref(input))));
                 if editing {
                     let inline = stage_node.get_untracked().and_then(|stage| {
                         stage.query_selector("[data-dna-editor] textarea, textarea[data-dna-editor]").ok().flatten()
                     }).and_then(|input| input.dyn_into::<leptos::web_sys::HtmlTextAreaElement>().ok());
+                    if inline.as_ref().is_some_and(focused) {
+                        return;
+                    }
                     if let Some(input) = inline {
                         let _ = input.focus();
                         let end = input.value().encode_utf16().count() as u32;

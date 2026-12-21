@@ -86,6 +86,8 @@ pub struct EditSession {
     copied_value: Option<RawValue>,
     evaluated: Option<DraftEvaluation>,
     wrap_on_commit: bool,
+    /// The mode Point returns to when the person types again: Enter, or Edit after F2.
+    point_from: InputMode,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -438,6 +440,7 @@ impl Client {
                 copied_value,
                 evaluated: None,
                 wrap_on_commit,
+                point_from: InputMode::Edit,
             });
         }
         Changes { edit: true, ..Changes::default() }
@@ -860,6 +863,7 @@ impl Client {
             copied_value: None,
             evaluated: None,
             wrap_on_commit: false,
+            point_from: InputMode::Enter,
         });
         changes.edit = true;
         changes
@@ -963,17 +967,34 @@ impl Client {
         {
             return Changes::default();
         }
+        edit.point_from = edit.mode;
         edit.mode = InputMode::Point;
         Changes { edit: true, ..Changes::default() }
     }
 
-    /// Switch the current formula draft between caret editing and reference pointing.
+    /// A character typed after a pointed reference ends Point: the draft goes back to the mode
+    /// it pointed from (Enter, or Edit after F2), as Excel's status bar shows.
+    pub fn resume_entry_after_point(&mut self) -> Changes {
+        let Some(edit) = self.edit.as_mut().filter(|edit| edit.mode == InputMode::Point) else {
+            return Changes::default();
+        };
+        edit.mode = edit.point_from;
+        Changes { edit: true, ..Changes::default() }
+    }
+
+    /// F2 in a draft, as in Excel: Enter goes to Edit; Edit goes to Point in a formula and back
+    /// to Enter in other text; Point goes to Edit.
     pub fn toggle_point_mode(&mut self) -> Changes {
         let Some(edit) = self.edit.as_mut() else {
             return Changes::default();
         };
         edit.mode = match edit.mode {
-            InputMode::Edit if edit.text.starts_with('=') => InputMode::Point,
+            InputMode::Enter => InputMode::Edit,
+            InputMode::Edit if edit.text.trim_start().starts_with('=') => {
+                edit.point_from = InputMode::Edit;
+                InputMode::Point
+            }
+            InputMode::Edit => InputMode::Enter,
             InputMode::Point => InputMode::Edit,
             _ => return Changes::default(),
         };

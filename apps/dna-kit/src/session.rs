@@ -982,6 +982,11 @@ impl Session {
         self.update(Client::toggle_point_mode);
     }
 
+    /// Typing after a pointed reference: Point goes back to the mode it pointed from.
+    pub fn resume_entry_after_point(self) {
+        self.update(Client::resume_entry_after_point);
+    }
+
     /// Keep native Formula Bar caret movement in Edit.
     pub fn start_caret_edit(self) {
         self.update(Client::start_caret_edit);
@@ -1886,6 +1891,43 @@ impl Session {
                 self.edit_text(draft);
                 true
             }
+        }
+    }
+
+    /// Text that reaches the worksheet without a key press of its own: an IME's composed text,
+    /// dictation, the emoji panel, a drop of text. As a typed character does, it starts an entry
+    /// in Ready mode and continues the cell's draft in Enter mode; after Enter it waits in the
+    /// type-ahead queue with the keys. `true` when the session took it.
+    pub fn type_on_stage(self, text: &str) -> bool {
+        if text.is_empty() {
+            return false;
+        }
+        if self.awaiting_input() {
+            let text = text.to_owned();
+            self.inner().type_ahead.pending.borrow_mut().push_back(AfterEntry::Action(Box::new(move || {
+                self.type_on_stage(&text);
+            })));
+            return true;
+        }
+        let context = self.context();
+        if self.inner().passive_views.borrow().contains(&context.view) {
+            return false;
+        }
+        let Some(at) = self.peek(Client::active) else { return false };
+        match context.mode {
+            InputMode::Ready => {
+                self.begin_edit(at, Some(text.to_owned()));
+                true
+            }
+            InputMode::Enter | InputMode::Edit | InputMode::Point => {
+                let Some(mut draft) = self.peek(|client| client.edit()
+                    .filter(|draft| draft.at == at && draft.surface == EditSurface::Cell)
+                    .map(|draft| draft.text.clone())) else { return false };
+                draft.push_str(text);
+                self.edit_text(draft);
+                true
+            }
+            _ => false,
         }
     }
 
