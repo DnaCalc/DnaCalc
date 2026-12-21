@@ -21,8 +21,9 @@
 //! - CUBESET shows its caption, or empty text, and holds its set: `.Children`, `.Members` (with
 //!   the All member), `.AllMembers`, `[T].[C].[C].Members`, `{a,b}`, TOPCOUNT and BOTTOMCOUNT over
 //!   a measure, FILTER by a measure against a number, and CROSSJOIN, whose pairs are those with
-//!   rows. sort_order 0 keeps natural order, 1 and 2 sort by sort_by ascending and descending
-//!   (no sort_by is #VALUE!), 3 and 4 by caption, 5 and 6 naturally; anything else is #N/A.
+//!   rows. sort_order 0 keeps the set's order, 1 and 2 sort by sort_by ascending and descending
+//!   (no sort_by is #VALUE!), 3 and 4 by caption, 5 and 6 by the hierarchy's own order of its
+//!   members (the order `.Children` lists), whatever order the set gave; anything else is #N/A.
 //! - CUBESETCOUNT counts a set. A cell holding a member is #VALUE!; anything else is #N/A.
 //! - CUBERANKEDMEMBER takes a set cell or set text and a rank read as a truncated number; a rank
 //!   outside the set is #N/A.
@@ -527,32 +528,62 @@ impl CubeModel {
     /// A set ordered as CUBESET's sort_order says.
     pub fn ordered(
         &self,
-        tuples: Vec<Vec<CubeMember>>,
+        mut tuples: Vec<Vec<CubeMember>>,
         sort_order: i64,
         sort_by: Option<&str>,
     ) -> Result<Vec<Vec<CubeMember>>, CubeFailure> {
-        let caption = |tuple: &Vec<CubeMember>| {
-            crate::value::fold_workbook_name(
-                &tuple.last().map(|m| self.caption(m)).unwrap_or_default(),
-            )
-        };
-        match sort_order {
-            0 | 5 => Ok(tuples),
-            6 => Ok(tuples.into_iter().rev().collect()),
+        let order: fn(&Self, &[CubeMember], &[CubeMember]) -> Ordering = match sort_order {
+            0 => return Ok(tuples),
             1 | 2 => {
                 let measure = self.member(sort_by.ok_or(VALUE)?)?;
-                self.sorted(tuples, &measure, sort_order == 2)
+                return self.sorted(tuples, &measure, sort_order == 2);
             }
-            3 | 4 => {
-                let mut tuples = tuples;
-                tuples.sort_by_key(caption);
-                if sort_order == 4 {
-                    tuples.reverse();
-                }
-                Ok(tuples)
-            }
-            _ => Err(NA),
+            3 | 4 => |model: &Self, a: &[CubeMember], b: &[CubeMember]| {
+                let caption = |tuple: &[CubeMember]| {
+                    crate::value::fold_workbook_name(
+                        &tuple.last().map(|m| model.caption(m)).unwrap_or_default(),
+                    )
+                };
+                caption(a).cmp(&caption(b))
+            },
+            5 | 6 => |_: &Self, a: &[CubeMember], b: &[CubeMember]| Self::natural_tuple_order(a, b),
+            _ => return Err(NA),
+        };
+        // An even order is the descending one: 2, 4 and 6 against 1, 3 and 5.
+        let descending = sort_order % 2 == 0;
+        tuples.sort_by(|a, b| {
+            let order = order(self, a, b);
+            if descending { order.reverse() } else { order }
+        });
+        Ok(tuples)
+    }
+
+    /// Two members in the order their hierarchy holds them: the measures in the model's order,
+    /// then each hierarchy apart, its All member first and its keys in natural order (a blank,
+    /// numbers as numbers, then text and logicals by folded text), the order `.Children` lists.
+    fn natural_order(a: &CubeMember, b: &CubeMember) -> Ordering {
+        match (a, b) {
+            (CubeMember::Measure(a), CubeMember::Measure(b)) => a.cmp(b),
+            _ => Self::hierarchy(a)
+                .cmp(&Self::hierarchy(b))
+                .then_with(|| match (a, b) {
+                    (CubeMember::Key { key: a, .. }, CubeMember::Key { key: b, .. }) => {
+                        key_order(a, b)
+                    }
+                    (CubeMember::All { .. }, CubeMember::Key { .. }) => Ordering::Less,
+                    (CubeMember::Key { .. }, CubeMember::All { .. }) => Ordering::Greater,
+                    _ => Ordering::Equal,
+                }),
         }
+    }
+
+    /// Two tuples in natural order, member by member.
+    fn natural_tuple_order(a: &[CubeMember], b: &[CubeMember]) -> Ordering {
+        a.iter()
+            .zip(b)
+            .map(|(a, b)| Self::natural_order(a, b))
+            .find(|order| order.is_ne())
+            .unwrap_or_else(|| a.len().cmp(&b.len()))
     }
 
     /// The tuple or set of tuples a [`CubeValue`] holds, named again against this model.
@@ -1419,6 +1450,16 @@ mod tests {
                 .ordered(model.set(children).unwrap(), order, by)
                 .unwrap();
             assert_eq!(captions(set), expected, "sort {order}");
+        }
+        // Natural order is the hierarchy's, not the order a set lists its members in.
+        let listed = "{[Table1].[Region].&[West],[Table1].[Region].&[East],[Table1].[Region].&[North]}";
+        for (order, expected) in [
+            (0, ["West", "East", "North"]),
+            (5, ["East", "North", "West"]),
+            (6, ["West", "North", "East"]),
+        ] {
+            let set = model.ordered(model.set(listed).unwrap(), order, by).unwrap();
+            assert_eq!(captions(set), expected, "listed, sort {order}");
         }
         assert_eq!(model.ordered(model.set(children).unwrap(), 7, by), Err(NA));
         assert_eq!(model.ordered(model.set(children).unwrap(), -1, by), Err(NA));
