@@ -225,7 +225,7 @@ struct CheckedInputs {
     y_non_numeric: bool,
 }
 
-/// known_y and known_x as read for their shapes, before const and stats are tested.
+/// known_y and known_x as read for their shapes.
 struct Shapes {
     known_y: NumericVector,
     known_x: PreparedPredictorInput,
@@ -235,13 +235,6 @@ struct Shapes {
     y_first_non_numeric: bool,
     /// Whether a cell of known_y after its first is no number.
     y_non_numeric: bool,
-}
-
-/// Whether LINEST, LOGEST, TREND and GROWTH come to test const and stats: their shapes agree
-/// ([`shape_first_inputs`]). A const or stats past the double range then raises the floating-point
-/// status, as IF's test of it does ([`crate::float_status`]).
-pub(crate) fn tests_const(args: &[CalcValue]) -> bool {
-    shapes(args).is_ok()
 }
 
 fn shapes(args: &[CalcValue]) -> Result<Shapes, WorksheetErrorCode> {

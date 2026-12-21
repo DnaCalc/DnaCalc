@@ -724,17 +724,36 @@ fn regression(
     exponential: bool,
 ) -> Step<CalcValue> {
     let flag = |index: usize| index == 3 || index == 2 && !forecast;
-    if let Some(code) = a.iter().enumerate().find_map(|(index, argument)| match argument.core_ref() {
-        _ if argument.callable_value().is_some() => flag(index).then_some(WorksheetErrorCode::Value),
-        CoreRef::Missing if index == 0 => Some(WorksheetErrorCode::Value),
-        CoreRef::Error(code) => Some(code),
-        // const and stats: text given directly that spells no logical.
-        CoreRef::Text(text) if flag(index) => {
-            crate::coerce::spelled_logical(text).is_none().then_some(WorksheetErrorCode::Value)
+    // The arguments are taken in order, and const and stats are tested as they are taken, as IF
+    // tests a condition: one past the double range given as a value (an array's first element),
+    // read FALSE, raises the floating-point status, whatever comes of the call after it; the call
+    // passes the status over, and a checked operation after it is #NUM! (Excel 16.0.20625,
+    // sweep280 stats r4 constov2 and constov3, A1:A3 = 1, 2, 5:
+    // `=GROWTH(A1:A3,{1;2;3},4,ROUND(8E+307*2,-308))/1`, `..)^1` and
+    // `=INDEX(LOGEST(A1:A3,{1;2;3},ROUND(8E+307*2,-308)),1,1)/1` are #NUM!, while `..)+0`, `..)*1`
+    // and `..)+0*0` are the fit without a constant; fx-fn-z9l-2: `..)*0+ROUND(5,0)` is #NUM! for
+    // GROWTH, TREND, LINEST's const and stats, LOGEST's, VSTACK(ROUND(..)) and HSTACK(ROUND(..),TRUE),
+    // and so are `=IFERROR(GROWTH({1;2},{1;2;3},4,ROUND(8E+307*2,-308)),0)*0+ROUND(5,0)`, whose
+    // shapes do not agree, and `IFERROR(GROWTH({"a";2;3},..))`, while const B1 holding that number,
+    // read from the cell, raises nothing: `=TREND(A1:A3,{1;2;3},4,B1)*0+ROUND(5,0)` is 5).
+    for (index, argument) in a.iter().enumerate() {
+        if flag(index) && argument.as_reference().is_none() {
+            let first = argument.as_array().and_then(|array| array.get(0, 0)).unwrap_or(argument);
+            crate::float_status::tested(sv, first);
         }
-        _ => None,
-    }) {
-        return fail(code);
+        let code = match argument.core_ref() {
+            _ if argument.callable_value().is_some() => flag(index).then_some(WorksheetErrorCode::Value),
+            CoreRef::Missing if index == 0 => Some(WorksheetErrorCode::Value),
+            CoreRef::Error(code) => Some(code),
+            // const and stats: text given directly that spells no logical.
+            CoreRef::Text(text) if flag(index) => {
+                crate::coerce::spelled_logical(text).is_none().then_some(WorksheetErrorCode::Value)
+            }
+            _ => None,
+        };
+        if let Some(code) = code {
+            return fail(code);
+        }
     }
     // A reference of several areas as the known values is #REF!, after known_ys left out; as new_xs
     // it is #REF!, which new_xs, read once the line is fitted, gives then; as const or stats #VALUE!
@@ -791,18 +810,6 @@ fn regression(
     if overflowed {
         k::regression_forecast_family::checked_before_numbers(&read, if forecast { 3 } else { 2 }).map_err(Exit::Error)?;
         return fail(WorksheetErrorCode::Num);
-    }
-    // Once the shapes agree, const and stats are tested as IF tests a condition, so one past the
-    // double range, read FALSE, raises the floating-point status: the call passes it over and a
-    // checked operation after it is #NUM! (Excel 16.0.20625, sweep280 stats r4 constov2 and
-    // constov3, two sheets, A1:A3 = 1, 2, 5: `=GROWTH(A1:A3,{1;2;3},4,ROUND(8E+307*2,-308))/1`,
-    // `..)^1`, `=INDEX(LOGEST(A1:A3,{1;2;3},ROUND(8E+307*2,-308)),1,1)/1` and `..)^1` are #NUM!
-    // on both, while `..)+0`, `..)*1`, `..)+0*0` and `..)+0+0` are the fit without a constant).
-    if k::regression_forecast_family::tests_const(&read) {
-        for (_, value) in read.iter().enumerate().filter(|(index, _)| flag(*index)) {
-            let first = value.as_array().and_then(|array| array.get(0, 0)).unwrap_or(value);
-            crate::float_status::tested(sv, first);
-        }
     }
     let result = evaluate(&read).map_err(Exit::Error)?;
     // The fit stores products and quotients itself. Keep subnormal
@@ -990,9 +997,10 @@ mod tests {
         (result, status.is_raised())
     }
 
-    /// const past the double range reads FALSE and, tested once the shapes agree, raises the
-    /// floating-point status (sweep280 stats r4 constov2, constov3:
-    /// `=GROWTH(A1:A3,{1;2;3},4,ROUND(8E+307*2,-308))/1` is #NUM! and `..)+0` 5.903836027749966).
+    /// const past the double range reads FALSE and, tested as the arguments are taken, raises the
+    /// status, also when shapes that do not agree then make the call #REF! (Excel 16.0.20625,
+    /// fx-fn-z9l-2: `=IFERROR(GROWTH({1;2},{1;2;3},4,ROUND(8E+307*2,-308)),0)*0+ROUND(5,0)` is
+    /// #NUM!); FALSE raises nothing.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn growth_tests_const_past_the_range() {
@@ -1002,9 +1010,8 @@ mod tests {
         assert!(raised);
         let (_, raised) = growth_with(vec![1.0, 2.0, 5.0], CalcValue::logical(false));
         assert!(!raised);
-        // Shapes that do not agree are #REF! before const is tested.
         let (result, raised) = growth_with(vec![1.0, 2.0], past);
         assert!(matches!(result, Err(Exit::Error(WorksheetErrorCode::Ref))));
-        assert!(!raised);
+        assert!(raised);
     }
 }
