@@ -1329,13 +1329,16 @@ impl CalcValue {
     /// 16.0.20625, sweep280 whole r15 tj1, tj2, t standing for 4;9;2;5: `=SUM(t)` is 4 and
     /// `=VSTACK(SUM(t),0)` spills 20;0, `=IF(SUM(t)>10,"big","small")` is small and
     /// `=VSTACK(IF(..),0)` spills big;0, `=TEXTJOIN(",",,t)` is "4" and
-    /// `=TEXTSPLIT(TEXTJOIN(",",,t),",")` spills 4|9|2|5). A value that carries other qualification
-    /// (a LAMBDA, an image, ...), an array or a reference, is left as it is, and so is a whole that
-    /// is no plain value.
+    /// `=TEXTSPLIT(TEXTJOIN(",",,t),",")` spills 4|9|2|5). A reference carries its whole as any
+    /// value does: shown and read as the one value's cell, and a function that returns an array
+    /// given it shows what it worked out over the whole's (Excel 16.0.20625, cfr2 fx-fn-x02-1, U
+    /// standing for 3;1;4, A3 a number and A8 blank: `=ISBLANK(OFFSET(A1,SUM(U)-1,0))` FALSE,
+    /// `=ISBLANK(TAKE(OFFSET(A1,SUM(U)-1,0),1))` TRUE). A value that carries other qualification
+    /// (a LAMBDA, an image, ...) or an array is left as it is, and so is a whole that is no plain
+    /// value.
     pub fn with_whole(self, whole: CalcValue) -> Self {
         let plain = |value: &CalcValue| {
-            (value.metadata.is_none() || value.is_written())
-                && !matches!(value.core, CoreValue::Array(_) | CoreValue::Reference(_))
+            (value.metadata.is_none() || value.is_written()) && !matches!(value.core, CoreValue::Array(_))
         };
         let whole = whole.without_whole();
         if !plain(&self) || !plain(&whole) || whole.representation_eq(&self) {

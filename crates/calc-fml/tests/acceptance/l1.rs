@@ -793,6 +793,12 @@ mod arrays {
             (format!(r#"=ISBLANK(INDIRECT("A"&SUM({u})))"#), vec![b(true)]),
             (format!("=ISNUMBER(INDEX(A1:A9,SUM({u})))"), vec![b(false)]),
             (format!("=ISNUMBER(OFFSET(A1,SUM({u})-1,0))"), vec![b(true)]),
+            // OFFSET's cell carries the whole's cell as any value carries its whole: ISBLANK reads
+            // the one value's, A3, and TAKE, a function that returns an array, shows its answer
+            // over the whole's, A8:A8 (Excel 16.0.20625, cfr2 fx-fn-x02-1:
+            // `=ISBLANK(OFFSET(A1,SUM(U)-1,0))` FALSE, `=ISBLANK(TAKE(OFFSET(A1,SUM(U)-1,0),1))` TRUE).
+            (format!("=ISBLANK(OFFSET(A1,SUM({u})-1,0))"), vec![b(false)]),
+            (format!("=ISBLANK(TAKE(OFFSET(A1,SUM({u})-1,0),1))"), vec![b(true)]),
             // XLOOKUP's match of one cell is a cell over a lookup and a return array both written
             // in the formula, and an area of one cell over arrays given otherwise (Excel
             // 16.0.20625, sweep280 whole r15 shown-face2 0015, r16 rf1 to rf3, U standing for 3;1;4
