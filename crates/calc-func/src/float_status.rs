@@ -210,9 +210,10 @@ pub(crate) fn met(
 // S1-S5, kept as lookup-r10-s1 .. -s5). The CUBE functions over a connection the workbook does
 // not hold are #N/A and lower it: with f `CUBEVALUE("bad","m")`, `CUBEMEMBER("bad","m")`,
 // `CUBESET("bad","s")`, `CUBERANKEDMEMBER("bad","s",1)`, `CUBEMEMBERPROPERTY("bad","m","p")` or
-// `CUBEKPIMEMBER("bad","k",1)` DSUM gives record 2's alone (cfr2 fx-fn-9zd-2 0002-0007); as in a
-// formula, an error result cannot tell clearing from being checked, and they stand with the
-// clearing lookup functions. CUBESETCOUNT is not measured in this place. MUNIT, EXPAND, WRAPROWS
+// `CUBEKPIMEMBER("bad","k",1)` DSUM gives record 2's alone (cfr2 fx-fn-9zd-2 0002-0007), and
+// CUBESETCOUNT does likewise (cfr2 fx-fn-ymf-1: `=DSUM(A1:B4,"V",D1:D2)` and `F1:F2`, both
+// FunctionId(324.4), are 2); as in a formula, an error result cannot tell clearing from being
+// checked, and they stand with the clearing lookup functions. MUNIT, EXPAND, WRAPROWS
 // and WRAPCOLS clear it: with f `MUNIT(1)`, `MUNIT(2)`, `EXPAND({5},1,1)`, `WRAPROWS({5},1)` or
 // `WRAPCOLS({5},1)` DSUM gives 0, and with f `MUNIT(0)`, #VALUE!, record 2's alone (cfr2
 // fx-fn-i71-2, fx-fn-82e-3).
@@ -232,7 +233,7 @@ const CRITERION_CLEARS: &[&str] = &[
     "CHOOSECOLS", "CHOOSEROWS", "CLEAN", "CODE", "COLUMN", "COLUMNS", "COMPLEX", "CONCAT",
     "CONCATENATE", "CONFIDENCE.T", "CONVERT", "COT", "COTH", "COUNT", "COUNTA", "COUPDAYBS",
     "COUPDAYS", "COUPDAYSNC", "COUPNCD", "COUPPCD", "CSC", "CSCH", "CUBEKPIMEMBER",
-    "CUBEMEMBER", "CUBEMEMBERPROPERTY", "CUBERANKEDMEMBER", "CUBESET", "CUBEVALUE", "DATEVALUE",
+    "CUBEMEMBER", "CUBEMEMBERPROPERTY", "CUBERANKEDMEMBER", "CUBESET", "CUBESETCOUNT", "CUBEVALUE", "DATEVALUE",
     "DAYS", "DB", "DBCS", "DELTA", "DOLLAR", "DROP", "DURATION", "ENCODEURL", "EXACT", "EXPAND",
     "F.INV", "F.INV.RT",
     "FALSE", "FILTER", "FILTERXML", "FIND", "FINDB", "FINV", "FIXED", "FORECAST.ETS",
@@ -444,6 +445,35 @@ mod tests {
             assert!(clears.binary_search(&"ACCRINTM").is_ok());
             assert!(passes.binary_search(&"ACCRINTM").is_err());
             assert!(checks.binary_search(&"ACCRINTM").is_err());
+        }
+    }
+
+    /// Excel (cfr2 fx-fn-9zd-2, fx-fn-ymf-1): CUBESETCOUNT lowers a raised status both in a
+    /// formula (0, not #NUM! from ROUND(5,0)) and in a D-function criterion (DSUM gives 2, record
+    /// 2 alone). Without a Data Model its result is an error, which cannot separate clearing from
+    /// being checked, so it stands with the other six CUBE functions in both clearing tables.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn cubesetcount_clears_the_status_in_both_places() {
+        for status in [FloatStatus::formula(), FloatStatus::criterion()] {
+            let [passes, clears, checks] = status.table();
+            assert!(clears.binary_search(&"CUBESETCOUNT").is_ok());
+            assert!(passes.binary_search(&"CUBESETCOUNT").is_err());
+            assert!(checks.binary_search(&"CUBESETCOUNT").is_err());
+        }
+    }
+
+    /// Excel (cfr2 fx-fn-i71-2): MUNIT clears a raised floating-point status both in a formula
+    /// (`MUNIT(1)`, `SUM(MUNIT(2))`, `ROWS(MUNIT(P1))` give 0, `MUNIT(0)` gives 10) and in a
+    /// D-function criterion (`MUNIT(1)` and `MUNIT(2)` give DSUM 0, `MUNIT(0)` gives 2).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn munit_clears_the_status_in_both_places() {
+        for status in [FloatStatus::formula(), FloatStatus::criterion()] {
+            let [passes, clears, checks] = status.table();
+            assert!(clears.binary_search(&"MUNIT").is_ok());
+            assert!(passes.binary_search(&"MUNIT").is_err());
+            assert!(checks.binary_search(&"MUNIT").is_err());
         }
     }
 
