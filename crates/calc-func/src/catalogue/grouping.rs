@@ -19,7 +19,8 @@
 //! - `sort_order`: each entry a column of the result, negative for descending; with the default
 //!   hierarchy each row field keeps its place and takes its direction from the entries (`{2,-1}`
 //!   gives the first field descending, the second ascending); an entry past the row fields sorts
-//!   the groups by that aggregate. 0, or a column past the result, is #VALUE!.
+//!   the groups by that aggregate, each level of the hierarchy by its totals. 0, or a column past
+//!   the result, is #VALUE!.
 //! - `filter_array`: a column of the rows' flags; a row of them, or none true, is #VALUE!. Each flag is read as IF
 //!   reads its condition (`coerce::logical`): a positive subnormal below 2^-1026 is FALSE, the
 //!   text TRUE or FALSE in any case is that logical, other text (`"1"` too) is #VALUE!, and an
@@ -39,7 +40,8 @@
 //!   function's second argument holds: 0 the column's rows (the default), 1 the row's, 2
 //!   every row, 3 the row's rows in the column's parent (the columns sharing all but the last
 //!   field it names), 4 the column's rows in the row's parent; a grand total is its own parent.
-//!   With several functions the `Total` columns are not blank.
+//!   With several functions the `Total` columns are not blank. Row or column fields left out make
+//!   an axis of no fields, one line over every row with no labels and no total.
 //! - PIVOTBY's depths (measured 2026-10-30, 15 calls with two and three row fields and two column
 //!   fields): depth n (up to the number of fields; a larger one is #VALUE!, and 2 with one field
 //!   too) adds a subtotal after each group of the first k fields for each k below n, labelled by
@@ -655,54 +657,76 @@ fn function_name(f: &CalcValue) -> CalcValue {
     text(f.callable_value().map(|c| c.summary()).unwrap_or(""))
 }
 
+/// A key the groups sort by.
+#[derive(Clone, Copy)]
+enum Key {
+    /// A row (or column) field, by its place.
+    Field(usize),
+    /// The value a sort by a value column compares at a level of the hierarchy: the total of the
+    /// groups sharing the first `level + 1` fields.
+    Total(usize),
+    /// The group's own value in the value column.
+    Own,
+}
+
 /// The groups sorted: each row field ascending unless `entries` turn it, with the hierarchy kept
-/// (`tabular` false) or in the entries' order (`tabular` true); an entry past the fields sorts by
-/// that aggregate.
+/// (`tabular` false) or in the entries' order (`tabular` true). An entry past the fields sorts by
+/// that value column: in a table by the group's own value; in the hierarchy, each level's groups
+/// by their totals at that level (the groups sharing the first field by their total over that
+/// field, then within each, the groups sharing the first two by theirs, and so on), a field
+/// breaking a tie (Excel 16.0, sweep280 cfr2
+/// fx-fn-uc5-3, Region and City by Cat and Sub, PERCENTOF: `=PIVOTBY(E1:F7,G1:H7,I1:I7,PERCENTOF,
+/// 3,2,-3,2,,,4)` puts West (0.714) before East (0.286), LA (0.6) before SF (0.4), and Boston
+/// before NY, 0.5 each; sorting the columns by -3 puts B before A, and Y before Z). `levels` holds,
+/// for each group, its totals at the levels the sort reads, the last its own value; empty when no
+/// value column is named.
 fn sort_groups(
     site: &Site<'_>,
     groups: &mut [(Vec<CalcValue>, Vec<usize>, Vec<CalcValue>)],
     fields: usize,
     entries: &[i64],
     tabular: bool,
+    levels: &[Vec<CalcValue>],
 ) -> Step<()> {
-    // (column, descending), in priority order.
-    let mut keys: Vec<(usize, bool)> = Vec::new();
+    // (key, descending), in priority order.
+    let mut keys: Vec<(Key, bool)> = Vec::new();
     let direction = |column: usize| {
         entries
             .iter()
             .find(|e| e.unsigned_abs() as usize == column + 1)
             .is_some_and(|e| *e < 0)
     };
-    let value_sort = entries.iter().find(|e| e.unsigned_abs() as usize > fields);
+    let by_value = entries.iter().find(|e| e.unsigned_abs() as usize > fields).map(|e| *e < 0);
     if tabular {
         for e in entries {
-            keys.push(((e.unsigned_abs() - 1) as usize, *e < 0));
+            let column = (e.unsigned_abs() - 1) as usize;
+            let key = if column < fields { Key::Field(column) } else { Key::Own };
+            keys.push((key, *e < 0));
         }
         for c in 0..fields {
-            if !keys.iter().any(|(k, _)| *k == c) {
-                keys.push((c, false));
+            if !keys.iter().any(|(k, _)| matches!(k, Key::Field(f) if *f == c)) {
+                keys.push((Key::Field(c), false));
             }
         }
     } else {
         for c in 0..fields {
-            if c + 1 == fields
-                && let Some(e) = value_sort
-            {
-                keys.push(((e.unsigned_abs() - 1) as usize, *e < 0));
+            if let Some(descending) = by_value {
+                keys.push((Key::Total(c), descending));
             }
-            keys.push((c, direction(c)));
+            keys.push((Key::Field(c), direction(c)));
         }
     }
     let mut refused: Option<Exit> = None;
-    groups.sort_by(|x, y| {
+    let mut sorted: Vec<usize> = (0..groups.len()).collect();
+    sorted.sort_by(|&x, &y| {
         if refused.is_some() {
             return Ordering::Equal;
         }
-        for &(column, descending) in &keys {
-            let (u, v) = if column < fields {
-                (&x.0[column], &y.0[column])
-            } else {
-                (&x.2[column - fields], &y.2[column - fields])
+        for &(key, descending) in &keys {
+            let (u, v) = match key {
+                Key::Field(column) => (&groups[x].0[column], &groups[y].0[column]),
+                Key::Total(level) => (&levels[x][level], &levels[y][level]),
+                Key::Own => (levels[x].last().expect("a value"), levels[y].last().expect("a value")),
             };
             // A blank key comes last in either direction, as SORT places it (lookup r12 A13:
             // `=GROUPBY(A2:A6,C2:C6,SUM,0,0,-1)` gives q, p, the empty text, then the blank).
@@ -723,10 +747,44 @@ fn sort_groups(
         }
         Ordering::Equal
     });
-    match refused {
-        Some(exit) => Err(exit),
-        None => Ok(()),
+    if let Some(exit) = refused {
+        return Err(exit);
     }
+    let order: Vec<_> = sorted.iter().map(|&at| groups[at].clone()).collect();
+    groups.clone_from_slice(&order);
+    Ok(())
+}
+
+/// The value column `entries` sort by, as an index into the pairs, if any.
+fn value_sort(entries: &[i64], fields: usize) -> Option<usize> {
+    entries
+        .iter()
+        .map(|e| e.unsigned_abs() as usize)
+        .find(|&column| column > fields)
+        .map(|column| column - fields - 1)
+}
+
+/// For a sort by a value column: each group's totals at the levels from the first to `through`,
+/// `total` of the rows of the groups sharing its first k fields and of their parent's (the groups
+/// sharing the first k - 1) for k from 1.
+fn level_totals(
+    site: &Site<'_>,
+    groups: &[(Vec<CalcValue>, Vec<usize>, Vec<CalcValue>)],
+    through: usize,
+    all: &[usize],
+    mut total: impl FnMut(&[usize], &[usize]) -> Step<CalcValue>,
+) -> Step<Vec<Vec<CalcValue>>> {
+    let mut out = Vec::with_capacity(groups.len());
+    for g in groups {
+        let mut levels = Vec::with_capacity(through);
+        for k in 1..=through {
+            let members = parent(site, groups, &g.0, k + 1, all)?;
+            let up = parent(site, groups, &g.0, k, all)?;
+            levels.push(total(&members, &up)?);
+        }
+        out.push(levels);
+    }
+    Ok(out)
 }
 
 fn result(rows: Vec<Vec<CalcValue>>) -> Step<CalcValue> {
@@ -796,7 +854,22 @@ fn groupby(
         }
         groups.push((key, members, aggregates));
     }
-    sort_groups(site, &mut groups, k, &entries, tabular)?;
+    // A sort by a value column reads each level's totals in the hierarchy, its own values in a table.
+    let levels = match value_sort(&entries, k) {
+        Some(p) => {
+            let (v, f) = pairs[p];
+            let through = if tabular { 0 } else { k - 1 };
+            let mut levels = level_totals(site, &groups, through, &rows, |members, _| {
+                aggregate(site, sv, calls, &functions.list[f], &values, v, members, &rows)
+            })?;
+            for (levels, g) in levels.iter_mut().zip(&groups) {
+                levels.push(g.2[p].clone());
+            }
+            levels
+        }
+        None => Vec::new(),
+    };
+    sort_groups(site, &mut groups, k, &entries, tabular, &levels)?;
     let mut out: Vec<Vec<CalcValue>> = Vec::new();
     if (functions.list.len() > 1 || functions.labelled) && !down {
         let mut header = vec![text(""); k];
@@ -885,6 +958,8 @@ fn lines(
     depth: i64,
     all: &[usize],
 ) -> Step<Vec<Line>> {
+    // An axis of no fields is its one group; its total would be that group again, and is not shown.
+    let depth = if fields == 0 { 0 } else { depth };
     let levels = depth.unsigned_abs() as usize;
     let before = depth < 0;
     let mut labels = vec![text(""); fields.max(1)];
@@ -992,9 +1067,21 @@ fn pivotby(
     sv: &mut EvalServices<'_>,
     calls: &mut Calls,
 ) -> Step<CalcValue> {
-    let row_fields = table(site, a, 0, sv)?;
-    let col_fields = table(site, a, 1, sv)?;
+    // Row or column fields left out are an axis of no fields: its one group holds every row
+    // (Excel 16.0, sweep280 cfr2 B14-arrays: `=PIVOTBY(,C1:C4,D1:D4,SUM)` is A|B|Total over
+    // 15|55|70, `=PIVOTBY(B1:B4,,D1:D4,SUM)` East|40, West|30, Total|70).
+    let axis = |index: usize, sv: &mut EvalServices<'_>| -> Step<Option<Table>> {
+        if a[index].is_missing() {
+            return Ok(None);
+        }
+        table(site, a, index, sv).map(Some)
+    };
+    let row_fields = axis(0, sv)?;
+    let col_fields = axis(1, sv)?;
     let values = table(site, a, 2, sv)?;
+    let no_fields = || Table { rows: vec![Vec::new(); values.height()], cols: 0 };
+    let row_fields = row_fields.unwrap_or_else(no_fields);
+    let col_fields = col_fields.unwrap_or_else(no_fields);
     let functions = functions(a, 3)?;
     let down = functions.down;
     if row_fields.height() != values.height() || col_fields.height() != values.height() {
@@ -1066,27 +1153,33 @@ fn pivotby(
     // parent rows.
     let parents = relative_to >= 3;
     // A value column a sort order names sorts the groups by their totals, the values of the
-    // Total column (row groups) or the Total row (column groups) (Excel 16.0.20625, sweep280
-    // whole/w5-sort: `=PIVOTBY(B1:B4,C1:C4,A1:A4,SUM,0,1,-2)` puts c (9) before a and b (5 each,
-    // kept in order), `=PIVOTBY(...,1,1,-2)` the columns x (10) before y (9)).
+    // Total column (row groups) or the Total row (column groups), at each level of the hierarchy
+    // (Excel 16.0.20625, sweep280 whole/w5-sort: `=PIVOTBY(B1:B4,C1:C4,A1:A4,SUM,0,1,-2)` puts c (9)
+    // before a and b (5 each, kept in order), `=PIVOTBY(...,1,1,-2)` the columns x (10) before y
+    // (9); `sort_groups` for several fields). The column fields' names sit above the column of the
+    // group first in the fields' order, wherever a sort by value puts it (Excel 16.0, sweep280 cfr2
+    // fx-fn-uc5-3: `=PIVOTBY(E1:F7,G1:H7,I1:I7,PERCENTOF,3,2,,2,-3,,3)` orders the columns B Y, B Z,
+    // B, A X, A, Grand Total and names "Cat, Sub" above A X; at column depth -2 above A X, after
+    // Grand Total and A).
+    let mut named_first = None;
     for (groups, entries, fields, across) in [(&mut row_groups, &row_entries, kr, true), (&mut col_groups, &col_entries, kc, false)] {
         named_columns(entries, fields, fields + if down { 1 } else { np })?;
-        if entries.iter().any(|e| e.unsigned_abs() as usize > fields) {
-            let mut ups = Vec::with_capacity(groups.len());
-            for group in groups.iter() {
-                ups.push(if parents { parent(site, &groups[..], &group.0, fields, &rows)? } else { Vec::new() });
-            }
-            for (group, up) in groups.iter_mut().zip(&ups) {
-                let line = (group.1.as_slice(), up.as_slice());
+        let by_value = value_sort(entries, fields);
+        let by_fields: &[i64] = if by_value.is_some() { &[] } else { entries };
+        sort_groups(site, groups, fields, by_fields, false, &[])?;
+        if !across {
+            named_first = groups.first().map(|g| g.1[0]);
+        }
+        if let Some(p) = by_value {
+            let (v, f) = pairs[p];
+            let levels = level_totals(site, &groups[..], fields, &rows, |members, up| {
+                let line = (members, up);
                 let total = (rows.as_slice(), rows.as_slice());
                 let rel = if across { relative(line, total) } else { relative(total, line) };
-                for &(v, f) in &pairs {
-                    let total = aggregate(site, sv, calls, &functions.list[f], &values, v, &group.1, &rel)?;
-                    group.2.push(total);
-                }
-            }
+                aggregate(site, sv, calls, &functions.list[f], &values, v, members, &rel)
+            })?;
+            sort_groups(site, groups, fields, entries, false, &levels)?;
         }
-        sort_groups(site, groups, fields, entries, false)?;
     }
     let mut out: Vec<Vec<CalcValue>> = Vec::new();
     // Column layout: the column lines, each with np value columns.
@@ -1107,8 +1200,8 @@ fn pivotby(
     // no header row names them.
     let named_down = down && values.cols > 1;
     // The header rows: with headers shown, one row naming the column fields together above the
-    // first column; a row of labels per column field; a row of function names where several are
-    // laid across; with headers shown, a row of the value columns' names; and the row fields'
+    // first group's column; a row of labels per column field; a row of function names where
+    // several are laid across; with headers shown, a row of the value columns' names; and the row fields'
     // names in the lead of the last of these rows (Excel 16.0.20625, sweep280 lookup r13 C-piv:
     // `=PIVOTBY(P1:P6,R1:S6,T1:T6,VSTACK(SUM,MIN),3,0,,0)` is ||Col, Col2|||, ||u|u|v|v,
     // ||1|2|1|2, Reg||Amt|Amt|Amt|Amt; over T1:U6 the Amt row is gone and Reg leads the 1|2|1|2
@@ -1144,10 +1237,13 @@ fn pivotby(
         }
         let names = names.unwrap_or_else(|| CalcValue::text(ExcelText::from_utf16_code_units(units)));
         let mut header = vec![text(""); kr];
-        // The names sit above the first column; a grand total put first stays blank above (Excel
-        // 16.0.20527, 2026-11-16, Touchstone sheet cases: `=PIVOTBY(A1:A9,B1:B9,C1:C9,SUM,3,0,,-1)`
-        // names Product above Apples).
-        let before = columns.iter().take_while(|column| column.grand).count() * np;
+        // The names sit above the column of the group first in the fields' order (see the sort
+        // above); totals put first stay blank above (Excel 16.0.20527, 2026-11-16, Touchstone sheet
+        // cases: `=PIVOTBY(A1:A9,B1:B9,C1:C9,SUM,3,0,,-1)` names Product above Apples).
+        let first = columns
+            .iter()
+            .position(|column| column.group.is_some_and(|g| Some(col_groups[g].1[0]) == named_first));
+        let before = first.unwrap_or(0) * np;
         header.extend(std::iter::repeat_n(text(""), before));
         header.push(names);
         header.extend(std::iter::repeat_n(text(""), columns.len() * np - 1 - before));
