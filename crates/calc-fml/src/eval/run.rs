@@ -5005,9 +5005,6 @@ fn one_value_admitted(
             // `=LET(t,..,ROWS(ISFORMULA(t)))` is #VALUE!, as `=ROWS(FORMULATEXT(t))` is, and
             // `=LET(a,{1;2;3},ROWS(ISFORMULA(a)))` is 3).
             let seen = || one_value(array);
-            if let Some(area) = per_reference_whole(target, index, array) {
-                return (seen(), Some(area));
-            }
             if works_out_both(target, form, index, &value) {
                 return (seen(), Some(whole_read_where(target, index, array).unwrap_or(whole)));
             }
@@ -5062,50 +5059,27 @@ fn carrying_whole_reference(seen: CalcValue, whole: CalcValue) -> CalcValue {
     }
 }
 
-/// The reference held as an area that INDIRECT, OFFSET or INDEX gave over the whole of `array`,
-/// which its one value carries ([`Run::both_faces`]); none over what was worked out element by
-/// element.
-fn carried_whole_reference(array: &CalcArray) -> Option<&CalcValue> {
-    let whole = array.seen_as_one_value()?.whole_face()?;
-    (whole.as_reference().is_some() && !array.is_one_value_worked_out()).then_some(whole)
-}
-
-/// Whether `index` of `target` is a place that runs once per reference (COUNTIF's range,
-/// SUBTOTAL's, [`calc_func::LegacyPlace::lifts_references`]).
-fn runs_once_per_reference(target: Target, index: usize) -> bool {
-    target.0.legacy_place(index).is_some_and(calc_func::LegacyPlace::lifts_references)
-}
-
-/// What a place that takes one reference, `index` of `target`, reads over the whole of `array`
-/// ([`carried_whole_reference`]): that reference, as it reads the one value's reference over the
-/// one value, so that the call shows where the whole's cells are. Excel 16.0.20625, U standing for
-/// 3;1;4, A1:A5 holding 10..50: cfr2 fx-fn-178-1: `=ROW(INDIRECT("A"&COUNT(U)))` is 3,
-/// `=CELL("address",..)` of it $A$3, `=OFFSET(..,0,2)` C3's 300 and
-/// `=ROW(OFFSET(A1,0,0,COUNT(U)))` spills 1;2;3, while `=ROWS(OFFSET(A1,0,0,COUNT(U)))` is 1;
-/// fx-fn-ff0-2, fx-fn-29j-1: `=COLUMN(OFFSET(A1:A1,0,COUNT(U)))` is 4,
-/// `=COLUMN(OFFSET(A1:B1,0,COUNT(U)))` spills 4|5, `=COLUMN(OFFSET(A1,0,0,1,COUNT(U)))` 1|2|3 and
-/// `=COLUMN(INDIRECT("R1C"&COUNT(U),FALSE))` 3, while `=COLUMN(OFFSET(A1,0,COUNT(U)))`, from a
-/// cell, is the one value's 2. A place that runs once per reference reads both areas as any call
-/// reads both faces ([`per_reference_whole`]).
+/// What a place that takes one reference, `index` of `target`, reads over the whole of `array`, the
+/// cells of a reference held as an area that INDIRECT, OFFSET or INDEX gave over the whole, which the
+/// one value carries ([`Run::over_both_faces`]): that reference, as it reads the one value's
+/// reference over the one value, so that the call shows where the whole's cells are. A place that
+/// runs once per reference (COUNTIF's range, SUBTOTAL's, [`calc_func::LegacyPlace::lifts_references`])
+/// reads cells, not where they are, and keeps the whole array, and so does any place over what was
+/// worked out element by element. Excel 16.0.20625, U standing for 3;1;4, A1:A5 holding 10..50:
+/// cfr2 fx-fn-178-1: `=ROW(INDIRECT("A"&COUNT(U)))` is 3, `=CELL("address",..)` of it $A$3,
+/// `=OFFSET(..,0,2)` C3's 300 and `=ROW(OFFSET(A1,0,0,COUNT(U)))` spills 1;2;3, while
+/// `=COUNTIF(INDIRECT("A1:A"&COUNT(U)),">0")` is 1, `=SUBTOTAL(9,..)` of it 10 and
+/// `=ROWS(OFFSET(A1,0,0,COUNT(U)))` 1; fx-fn-ff0-2, fx-fn-29j-1: `=COLUMN(OFFSET(A1:A1,0,COUNT(U)))`
+/// is 4, `=COLUMN(OFFSET(A1:B1,0,COUNT(U)))` spills 4|5, `=COLUMN(OFFSET(A1,0,0,1,COUNT(U)))` 1|2|3
+/// and `=COLUMN(INDIRECT("R1C"&COUNT(U),FALSE))` 3, while `=COLUMN(OFFSET(A1,0,COUNT(U)))`, from a
+/// cell, is the one value's 2.
 fn whole_read_where(target: Target, index: usize, array: &CalcArray) -> Option<CalcValue> {
-    (takes_only_a_reference(target, index) && !runs_once_per_reference(target, index))
-        .then(|| carried_whole_reference(array).cloned())
-        .flatten()
-}
-
-/// What a place that runs once per reference ([`runs_once_per_reference`]), `index` of `target`,
-/// reads over the whole of `array`, a reference standing for the whole's area
-/// ([`carried_whole_reference`]): that area. Given references, the call runs once and is not
-/// refused, so it is worked out over the one value's area and over the whole's as any other call
-/// given one value standing for a whole ([`Run::over_both_faces`]), showing the one value's answer.
-/// Excel 16.0.20625, cfr2 fx-fn-178-1, U standing for 3;1;4, A1:A5 holding 10..50:
-/// `=SUBTOTAL(9,INDIRECT("A1:A"&COUNT(U)))` is 10 and `=COUNTIF(INDIRECT("A1:A"&COUNT(U)),">0")` 1,
-/// over A1:A1.
-fn per_reference_whole(target: Target, index: usize, array: &CalcArray) -> Option<CalcValue> {
-    let seen_is_reference = array.seen_as_one_value().is_some_and(|seen| seen.as_reference().is_some());
-    (seen_is_reference && takes_only_a_reference(target, index) && runs_once_per_reference(target, index))
-        .then(|| carried_whole_reference(array).cloned())
-        .flatten()
+    let whole = array.seen_as_one_value()?.whole_face()?;
+    (whole.as_reference().is_some()
+        && !array.is_one_value_worked_out()
+        && takes_only_a_reference(target, index)
+        && !target.0.legacy_place(index).is_some_and(calc_func::LegacyPlace::lifts_references))
+    .then(|| whole.clone())
 }
 
 /// Whether argument `index` of `target` runs the call once per element of `whole`: an operator's, a
@@ -5140,7 +5114,7 @@ fn works_out_both(target: Target, form: FormulaForm, index: usize, value: &CalcV
         return false;
     }
     if takes_only_a_reference(target, index) {
-        return per_reference_whole(target, index, array).is_none();
+        return true;
     }
     let whole = CalcValue::array(array.clone().ordinary());
     let reads_itself = target.0.parameter_class(index) != Some(ParameterClass::Value)
