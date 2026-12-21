@@ -11,7 +11,6 @@ use crate::format::{self, Failure};
 use crate::kernel::{Exit, Site, Step};
 use crate::locale::LocaleId;
 use crate::locale::{CalcEnvironment, FormatProfile};
-use crate::ported::dynamic_array_reshape_family::GENERATED_CELL_LIMIT;
 use crate::ported::text_kernels as tk;
 use crate::ported::text_more::{self as k, Delimited, Side};
 use crate::value::{ArrayShape, CalcArray, EXCEL_TEXT_MAX_UTF16_CODE_UNITS, ExcelText};
@@ -581,9 +580,12 @@ fn textsplit(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
     }
     let width = rows.iter().map(Vec::len).max().unwrap_or(1);
     // Padding makes a rows-by-width array: one long row and many short ones can ask for far more
-    // cells than the text holds (16,384 by 16,385 from 32,767 units). Past the engine's limit for a
-    // generated array this is a refusal, as for EXPAND and HSTACK, not an allocation that cannot end.
-    if rows.len().saturating_mul(width) > GENERATED_CELL_LIMIT {
+    // cells than the text holds (16,384 by 16,385 from 32,767 units). Excel builds it whole
+    // (Excel 16.0.20625, cfr2 flag-292 to flag-299: TEXTSPLIT(REPT(",",999)&REPT(";",1099),",",";")
+    // is 1100 by 1000, TYPE 64, its last cell #N/A; REPT(",",2047)&REPT(";",2047) is 2048 by 2048).
+    // An array past the cells this engine holds in memory ([`super::kit::BUILT_LIMIT`], as for
+    // MUNIT) is refused, not an allocation that cannot end.
+    if rows.len().saturating_mul(width) as u64 > super::kit::BUILT_LIMIT {
         return Err(site.not_modelled(None));
     }
     for row in &mut rows {
