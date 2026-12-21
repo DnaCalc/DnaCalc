@@ -126,7 +126,7 @@ fn portability_reports_source_procedures_for_all_host_profiles() {
 #[test]
 fn portability_lists_dormant_references_without_blocking_independent_entries() {
     let book = root()
-        .join("apps/dna-calc-worker/tests/fixtures/dormant-references.xlsm");
+        .join("apps/dnacalc/tests/fixtures/dormant-references.xlsm");
     let book = book.to_str().unwrap();
     let (report, code, text) = dnacalc(&["portability", book, "--host", "all", "--json"]);
     assert_eq!(code, 0, "{text}");

@@ -1,4 +1,5 @@
-//! Desktop bridge routing for level-1 `calc-skin` channels alongside the legacy worker.
+//! Desktop bridge routing for level-1 `calc-skin` channels: Classic's primary worker and the further
+//! workers a page starts.
 //!
 //! Compiled on Linux as well as Windows so the desktop carrier's packet framing and
 //! `calc_skin::decode` agreement are verified without a Windows desktop session.
@@ -9,8 +10,8 @@ use calc_skin_host::{SKIN_HANDSHAKE, WireSession, is_skin_control};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-/// The regional settings every workbook of the program opens with: the worker's locale with the
-/// short date and clock Windows reports now.
+/// The regional settings every workbook of the program opens with: en-US (the browser page's
+/// locale when the browser names none) with the short date and clock Windows reports now.
 pub(crate) fn regional_options() -> calc_host::HostOptions {
     #[cfg(windows)]
     let (short_date, time_leading_zero) = (
@@ -26,7 +27,10 @@ pub(crate) fn regional_options() -> calc_host::HostOptions {
 pub(crate) fn classic_options(short_date: Option<&str>, time_leading_zero: bool) -> calc_host::HostOptions {
     use calc_func::locale::{CANONICAL_LOCALE_IDS, format_profile};
 
-    let mut options = dna_calc_worker::workbook::host_options();
+    let mut options = calc_host::HostOptions {
+        locale: calc_host::FormatProfile::for_culture("en-US"),
+        ..calc_host::HostOptions::default()
+    };
     options.time_leading_zero = time_leading_zero;
     // Windows lets the user override the short date independently of
     // currency and numeric separators. Use a supported date pattern only.
@@ -130,13 +134,6 @@ impl SkinCarrier {
         self.primary = Some(session);
     }
 
-    /// Clears the primary level-1 channel and auxiliary workers (when a legacy page reconnects).
-    pub fn clear_primary(&mut self) {
-        self.closing = None;
-        self.primary = None;
-        self.extras.clear();
-    }
-
     /// Whether channel 0 is currently a level-1 `calc-skin` session.
     pub fn has_primary(&self) -> bool {
         self.primary.is_some()
@@ -189,7 +186,7 @@ impl SkinCarrier {
     /// Routes one decoded `(control, bytes)` message if `channel` is a level-1 channel or if
     /// `control` carries a level-1 `calc_skin` envelope header (`"schema": <u32>`).
     ///
-    /// Returns `None` when the message belongs to the legacy `dna-calc-protocol` worker.
+    /// Returns `None` when the channel has no skin workbook and `control` is not a skin envelope.
     pub fn handle_message(
         &mut self,
         channel: u32,
@@ -263,7 +260,7 @@ mod tests {
     use super::*;
     use calc_skin::grid::{Area, Key};
     use calc_skin::{
-        Budget, Envelope, Interest, Message, Refusal, WorkbookQuery, WorkbookReply,
+        Budget, Envelope, Interest, Message, WorkbookQuery, WorkbookReply,
         WorkbookRequest, WorkbookSummary, decode,
     };
 
@@ -419,9 +416,8 @@ mod tests {
         assert!(carrier.tick(Duration::ZERO, Duration::ZERO).is_empty());
     }
 
-    /// Native-only: reproduces the legacy missing-schema mismatch and proves the desktop
-    /// level-1 carrier emits schema-1 replies, binary tiles and frames that `calc_skin::decode`
-    /// accepts.
+    /// Native-only: proves the desktop level-1 carrier emits schema-1 replies, binary tiles and
+    /// frames that `calc_skin::decode` accepts.
     #[test]
     fn desktop_carrier_agrees_with_level_one_decoder_for_summary_tiles_and_open() {
         let ask = serde_json::to_string(&Envelope::new(
@@ -432,22 +428,6 @@ mod tests {
             }),
         ))
         .unwrap();
-
-        // Reproduce the pre-fix failure: feeding a level-1 packet to the legacy worker yields
-        // a legacy Failed envelope that calc_skin::decode rejects with `missing field `schema``.
-        let mut legacy = dna_calc_worker::server::Server::new();
-        let (legacy_reply, legacy_bytes) =
-            dna_calc_worker::server::answer_text(&mut legacy, &ask, None);
-        let legacy_err = decode(legacy_reply.as_bytes(), legacy_bytes).unwrap_err();
-        match legacy_err {
-            Refusal::Transport(message) => {
-                assert!(
-                    message.contains("missing field `schema`"),
-                    "unexpected legacy decode error: {message}"
-                );
-            }
-            other => panic!("expected Transport(missing field `schema`), got {other:?}"),
-        }
 
         // Now drive the level-1 desktop carrier with handshake + Ask + Watch + Open.
         let mut carrier = SkinCarrier::new();

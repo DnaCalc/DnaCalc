@@ -14,7 +14,8 @@ pub struct WorkbookFile {
     pub location: Option<String>,
     pub format: SpreadsheetFormat,
     /// Whether it has changed since it was opened or last saved: its cells, formats, sheets or
-    /// names (the model). A moved selection or scroll is no change, as in Excel.
+    /// names (the model), or its VBA project (an edit in the debugger). A moved selection or scroll
+    /// is no change, as in Excel.
     pub unsaved: bool,
 }
 
@@ -37,7 +38,7 @@ impl SkinHost {
             name: session.host().model().definitions().workbook_name().unwrap_or("Book1").to_owned(),
             location: session.file_location().map(str::to_owned),
             format: state.save_format.unwrap_or_else(|| session.host().loaded().spreadsheet_format()),
-            unsaved: stamp.model != state.saved_at.model,
+            unsaved: stamp.model != state.saved_at.model || state.macros.edited,
         })
     }
 
@@ -79,6 +80,7 @@ impl SkinHost {
         if saved == Ok(true) {
             let mut state = self.state.borrow_mut();
             state.saved_at = state.stamp();
+            state.macros.edited = false;
             state.save_format = Some(format);
             state.save_revision += 1;
         }

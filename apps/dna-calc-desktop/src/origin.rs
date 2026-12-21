@@ -13,14 +13,11 @@ pub fn file_origin(path: &Path) -> FileOrigin {
 mod tests {
     use super::*;
 
-    /// Native-only: reads a marked native file and serves its page Open request.
+    /// Native-only: reads a marked native file. The file the program's Open dialog read carries its
+    /// zone, which blocks its macros; Classic's workbook takes that origin with the staged file
+    /// (`SkinHost::stage_desktop_file`, calc-skin-host's staged-origin test).
     #[test]
-    fn a_native_picker_open_carries_the_selected_origin_to_the_worker() {
-        use dna_calc_worker::{
-            message::{self, DesktopCommand, PageMessage},
-            server::Server,
-            wire::{self, Request, ToServer},
-        };
+    fn a_native_picker_open_carries_the_selected_origin() {
         let dir = std::env::temp_dir().join(format!("dna-calc-native-open-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("book.xlsm");
@@ -29,26 +26,11 @@ mod tests {
             include_bytes!("../../../crates/calc-doc/tests/fixtures/vba_udf_names/local.xlsm"),
         )
         .unwrap();
-        std::fs::write(
-            dir.join("book.xlsm:Zone.Identifier"),
-            "[ZoneTransfer]\nZoneId=3",
-        )
-        .unwrap();
+        std::fs::write(dir.join("book.xlsm:Zone.Identifier"), "[ZoneTransfer]\nZoneId=3").unwrap();
         let opened = calc_platform_desktop::origin::open_file(&path).unwrap();
-        let mut server = Server::new();
-        let text = wire::encode(&ToServer {
-            id: 7,
-            request: server.envelope(Request::OpenNative),
-        });
-        let mut request = PageMessage::decode(&text, None).unwrap();
-        assert!(matches!(
-            request.desktop_command(false),
-            Some(DesktopCommand::ChooseWorkbook)
-        ));
-        request.open_selected(opened.name, opened.bytes);
-        let (reply, _) =
-            server.with_open_origin(opened.origin, |server| message::answer(server, Ok(request)));
-        assert!(reply.contains("Blocked"), "{reply}");
+        assert_eq!(opened.origin, FileOrigin::Zone(3));
+        assert!(opened.origin.block().is_some(), "a file from the internet zone has its macros blocked");
+        assert_eq!(opened.name, "book.xlsm");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -432,47 +432,9 @@
         "dna-strand",
         "calc-oracle-excel",
         "calc-platform-desktop",
-        "dna-calc-model",
-        "dna-calc-worker",
-        "dna-calc-protocol",
         "calc-syntax"
       ],
       "reason": "dc-qeeu: the command and its checks have no product normal/build dependencies; linked commands execute the separate harness"
-    },
-    {
-      "package": "dna-calc-model",
-      "scope": "closure",
-      "forbidden": [
-        "calc-host",
-        "calc-engine",
-        "calc-doc",
-        "dna-formula-ui",
-        "dna-onecalc",
-        "dna-strand",
-        "dna-calc-worker",
-        "dna-calc-protocol"
-      ],
-      "reason": "U1: portable application state and command decisions contain no host, skin or browser implementation"
-    },
-    {
-      "package": "dna-calc-protocol",
-      "scope": "closure",
-      "forbidden": [
-        "calc-host",
-        "calc-engine",
-        "calc-doc",
-        "dna-calc-worker",
-        "dna-formula-ui"
-      ],
-      "reason": "U1: the wire codec depends only on the neutral model contract"
-    },
-    {
-      "package": "dna-calc-worker",
-      "scope": "closure",
-      "forbidden": [
-        "dna-onecalc"
-      ],
-      "reason": "U1: workbook execution cannot depend on a page or a skin"
     },
     {
       "package": "calc-platform-desktop",
@@ -495,9 +457,6 @@
         "calc-verdict",
         "dna-formula-ui",
         "dna-onecalc",
-        "dna-calc-model",
-        "dna-calc-protocol",
-        "dna-calc-worker",
         "dna-strand",
         "dna-calc-desktop",
         "dna-onecalc-desktop",
@@ -521,7 +480,6 @@
         "calc-host",
         "calc-platform-desktop",
         "dna-onecalc",
-        "dna-calc-model",
         "dna-onecalc-desktop",
         "dna-calc-desktop"
       ],
@@ -546,8 +504,7 @@
         "calc-host",
         "calc-engine",
         "calc-doc",
-        "dna-onecalc",
-        "dna-calc-worker"
+        "dna-onecalc"
       ],
       "reason": "the loaded add-in set sits below both applications and below OneCalc's ceiling: CalcFml, CalcFunc, calc-vba and the native add-in hosts, never CalcHost, CalcEngine, the CalcDoc codec or an application"
     },
@@ -558,7 +515,6 @@
         "calc-host",
         "calc-engine",
         "dna-calc-desktop",
-        "dna-calc-worker",
         "calc-skin-host",
         "dna-grid",
         "dna-view-classic",
@@ -581,7 +537,6 @@
       "package": "calc-chart-render",
       "scope": "closure",
       "forbidden": [
-        "dna-calc-worker",
         "dna-onecalc",
         "dna-formula-ui",
         "dna-calc-desktop",

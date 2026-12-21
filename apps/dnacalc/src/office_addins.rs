@@ -19,7 +19,6 @@ pub(crate) struct OfficeAddins {
 
 pub(crate) struct LoadedOfficeAddin {
     pub(crate) path: String,
-    pub(crate) functions: Vec<String>,
     pub(crate) root: PathBuf,
     pub(crate) manifest: Option<manifest::AddinManifest>,
 }
@@ -39,18 +38,15 @@ impl OfficeAddins {
                 {
                     return Err(format!("duplicate Office add-in id {:?}", manifest.id));
                 }
-                let mut functions = Vec::new();
                 source.load_scripts(|id, namespace, script, metadata| {
                     let addin =
                         calc_addin_host::load_js_addin(level, id, namespace, script, metadata)?;
                     addins.functions.add_from(addin.callables())?;
-                    functions.extend(addin.callables().names().map(str::to_owned));
                     addins.scripts.push(addin);
                     Ok(())
                 })?;
                 addins.loaded.push(LoadedOfficeAddin {
                     path: path.clone(),
-                    functions,
                     root: source.root,
                     manifest: source.manifest,
                 });
