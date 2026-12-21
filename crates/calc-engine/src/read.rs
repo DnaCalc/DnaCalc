@@ -2673,6 +2673,10 @@ impl HostFacts for WorkbookReader<'_> {
         )
     }
 
+    fn pivot_legacy_cell(&mut self, name: &str, pivot_table: &[GridArea]) -> calc_fml::PivotLookup {
+        crate::pivot::legacy_cell(self.view.inputs.definitions().pivots(), name, pivot_table)
+    }
+
     fn caller(&mut self) -> Option<CellKey> {
         None
     }

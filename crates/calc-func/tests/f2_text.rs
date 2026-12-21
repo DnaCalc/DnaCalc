@@ -120,6 +120,20 @@ fn textsplit_empty_delimiters_and_error_order() {
     error(call_on(&mut sheet, "TEXTSPLIT", vec![t("abc"), delimiter]), Value);
 }
 
+/// Padding builds the whole rows-by-width array, past 2^20 cells (Excel 16.0.20625, cfr2 flag-292
+/// to flag-297: TEXTSPLIT(REPT(",",999)&REPT(";",1099),",",";") is 1100 by 1000, COUNTA 1100000,
+/// TYPE 64, INDEX(..,1100,1000) #N/A).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn textsplit_pads_an_array_of_more_than_a_million_cells() {
+    let text = format!("{}{}", ",".repeat(999), ";".repeat(1099));
+    let value = call("TEXTSPLIT", vec![t(&text), t(","), t(";")]).expect("a value");
+    let array = value.as_array().expect("an array");
+    assert_eq!((array.shape().rows, array.shape().cols), (1100, 1000));
+    assert_eq!(array.get(0, 999).and_then(|cell| cell.as_text()).map(|text| text.len_utf16_code_units()), Some(0));
+    assert_eq!(array.get(1099, 999).and_then(|cell| cell.as_error()), Some(NA));
+}
+
 /// dc-j9k.807 (sweep seed 18224200917213115856, Excel 16.0.20625): with several delimiters and none
 /// found, an empty if_not_found cell reads as empty text, not 0.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

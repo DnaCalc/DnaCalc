@@ -14,7 +14,8 @@
 //!   or range is a tuple, shown as its last member; two members of one hierarchy are #N/A.
 //! - CUBEVALUE filters by its members; each is a cell that holds a member or set, or text naming
 //!   one: `[T].[C].&[key]`, `[T].[C].[key]`, `[T].[C].[All]`, `[Measures].[name]` or a caption alone.
-//!   A set sums its members. Two members of one hierarchy are #VALUE!. An unknown member, a number
+//!   A set sums its members. Two arguments on one hierarchy, a set among them or not, or two members
+//!   of one hierarchy in a tuple, are #VALUE!. An unknown member, a number
 //!   and empty text are #N/A; a blank and a logical are passed over, and an error is the result.
 //!   With no rows the result is empty text, as it is with no member at all. With members and no
 //!   measure it is 1. A set argument of two measures is refused as not modelled.
@@ -604,18 +605,24 @@ impl CubeModel {
     }
 
     /// As [`CubeModel::value`], where each argument offers alternative tuples (a set).
+    ///
+    /// The arguments together slice the cube as one crossjoin, so a hierarchy is named by one
+    /// argument at most and once in each of its tuples: a member, tuple or set on a hierarchy an
+    /// earlier argument already names is #VALUE!, whether it holds one tuple or several. The
+    /// tuples of one set are alternatives, so they may share their hierarchies.
     pub fn value_over(&self, arguments: &[Vec<Vec<CubeMember>>]) -> Result<CalcValue, CubeFailure> {
-        let mut seen: Vec<CubeMember> = Vec::new();
+        let mut seen: Vec<&CubeMember> = Vec::new();
         let mut measure = None;
         for argument in arguments {
-            if let [tuple] = argument.as_slice() {
-                for member in tuple {
-                    if seen.iter().any(|held| Self::same_hierarchy(held, member)) {
+            for tuple in argument {
+                for (at, member) in tuple.iter().enumerate() {
+                    let named = |held: &&CubeMember| Self::same_hierarchy(held, member);
+                    if tuple[..at].iter().any(|held| named(&held)) || seen.iter().any(named) {
                         return Err(VALUE);
                     }
-                    seen.push(member.clone());
                 }
             }
+            seen.extend(argument.iter().flatten());
             for tuple in argument {
                 for member in tuple {
                     if let CubeMember::Measure(at) = member {
@@ -1503,13 +1510,24 @@ mod tests {
             .unwrap();
         let measure = vec![vec![model.member("[Measures].[TotalAmount]").unwrap()]];
         assert_eq!(
-            model.value_over(&[members, measure.clone()]),
+            model.value_over(&[members.clone(), measure.clone()]),
             Ok(CalcValue::number(35.3))
         );
         let all = model.set("[Table1].[Region].Members").unwrap();
         assert_eq!(
-            model.value_over(&[all, measure]),
+            model.value_over(&[all.clone(), measure.clone()]),
             Ok(CalcValue::number(42.3))
         );
+        // A set of several tuples names its hierarchy as a single member does.
+        let east = vec![vec![model.member(EAST).unwrap()]];
+        assert_eq!(
+            model.value_over(&[members.clone(), east.clone(), measure.clone()]),
+            Err(VALUE)
+        );
+        assert_eq!(
+            model.value_over(&[east, all.clone(), measure.clone()]),
+            Err(VALUE)
+        );
+        assert_eq!(model.value_over(&[members, all, measure]), Err(VALUE));
     }
 }

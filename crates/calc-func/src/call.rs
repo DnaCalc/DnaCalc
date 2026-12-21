@@ -163,11 +163,19 @@ pub trait HostFacts {
     ) -> PivotLookup;
 
     /// Whether any of `areas` touches a pivot table, `None` when the host cannot say.
-    /// GETPIVOTDATA with a reference for its data field asks it: #REF! without a pivot table,
-    /// #N/A with one.
+    /// GETPIVOTDATA with a reference first (the legacy order) asks it: #REF! without a pivot
+    /// table, and with one the legacy name is looked up ([`HostFacts::pivot_legacy_cell`]).
     fn pivot_table_at(&mut self, areas: &[GridArea]) -> Option<bool> {
         let _ = areas;
         None
+    }
+
+    /// The legacy form GETPIVOTDATA(pivot_table, name): the cell that `name` names in the one
+    /// pivot table `pivot_table` touches, the worksheet error of a name that names none, or
+    /// not modelled.
+    fn pivot_legacy_cell(&mut self, name: &str, pivot_table: &[GridArea]) -> PivotLookup {
+        let _ = (name, pivot_table);
+        PivotLookup::NotModelled
     }
 
     /// Whether `sheet` is a sheet of another workbook, read from the workbook's link to it

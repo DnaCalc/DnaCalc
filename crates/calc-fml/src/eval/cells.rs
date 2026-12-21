@@ -569,6 +569,32 @@ impl HostFacts for ReaderHost<'_, '_> {
             .and_then(|host| host.pivot_table_at(areas))
     }
 
+    fn pivot_legacy_cell(&mut self, name: &str, pivot_table: &[GridArea]) -> calc_func::PivotLookup {
+        self.fact(
+            crate::FactSubject::Workbook,
+            crate::ReadPurpose::SheetMetadata,
+            crate::ObservableFacets::SheetMetadata,
+            crate::FactInvalidation::OnChange,
+        );
+        let value = self
+            .shared
+            .host
+            .borrow_mut()
+            .as_deref_mut()
+            .map_or(calc_func::PivotLookup::NotModelled, |host| {
+                host.pivot_legacy_cell(name, pivot_table)
+            });
+        if matches!(value, calc_func::PivotLookup::NotModelled) {
+            self.shared
+                .refusal
+                .set(Some(ReadRefusal::Denied(crate::ReadDenial {
+                    construct: "GETPIVOTDATA legacy name",
+                    owner: "dc-8wp",
+                })));
+        }
+        value
+    }
+
     fn caller(&mut self) -> Option<CellKey> {
         if self.shared.caller().is_none() {
             self.shared.refusal.set(Some(ReadRefusal::RequiresWorkbook));
