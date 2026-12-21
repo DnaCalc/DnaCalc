@@ -20,8 +20,11 @@
 //!   places (not when the source is EUR). The target amount is the euro amount times the target's
 //!   rate. Full precision returns it; else it is rounded to the target's places.
 //!   Its decimal publication is direct, unlike worksheet ROUND's radix16 scaling.
-//! - **Overflow.** A number / rate beyond binary64 gives 0; a target amount beyond binary64 gives
-//!   #NUM! at full precision and 0 otherwise.
+//! - **Overflow.** The add-in's rounding gives 0 for an amount beyond binary64, so a number / rate
+//!   beyond it gives 0, and a target amount beyond it gives 0 when rounded and #NUM! at full
+//!   precision, where it is returned unrounded.
+//! - **The result.** Every result returns to Excel by one route ([`given_back`]): beyond binary64
+//!   it is #NUM!, and a subnormal is kept as the same unit's number is (not measured).
 //! - **Text.** Number text is read with the host's number settings (decimal and group
 //!   separators, currency symbol and its side), as the add-in reads with the operating system's;
 //!   only the en-ZA host's reading is measured ([`read_number`]).
@@ -348,29 +351,37 @@ fn convert(
     let number = amount(site, &number)?;
     site.binary64()?;
     if source_unit == target_unit {
-        // The number unchanged, as it was read: a subnormal too.
-        return kit::out_with_subnormal(site, Ok(number));
+        return given_back(site, number);
     }
     let mut euro = number;
     if !from_euro {
-        let quotient = number / source_rate;
-        if !quotient.is_finite() {
-            return Ok(CalcValue::number(0.0));
-        }
-        euro = nearest_digits(site, quotient, QUOTIENT_PLACES)?;
+        euro = rounded(site, number / source_rate, QUOTIENT_PLACES)?;
         if let Some(places) = triangulation {
-            euro = nearest_digits(site, euro, f64::from(places))?;
+            euro = rounded(site, euro, f64::from(places))?;
         }
     }
     let converted = if to_euro { euro } else { euro * target_rate };
     if full {
-        return site.number(converted);
+        return given_back(site, converted);
     }
-    if !converted.is_finite() {
-        return Ok(CalcValue::number(0.0));
+    given_back(site, rounded(site, converted, f64::from(target_places))?)
+}
+
+/// The add-in's rounding of an amount to `places`: an amount beyond binary64 rounds to 0
+/// (measured both for number / rate and for the target amount).
+fn rounded(site: &Site<'_>, amount: f64, places: f64) -> Step<f64> {
+    if amount.is_finite() {
+        nearest_digits(site, amount, places)
+    } else {
+        Ok(0.0)
     }
-    let rounded = nearest_digits(site, converted, f64::from(target_places))?;
-    site.number(rounded)
+}
+
+/// The add-in's result as Excel takes it back: every result returns by the one route, the same
+/// unit's number unchanged as much as a converted amount, so a subnormal is kept as it is (as the
+/// same unit's number is) and an amount beyond binary64 is #NUM!.
+fn given_back(site: &Site<'_>, amount: f64) -> Step<CalcValue> {
+    kit::out_with_subnormal(site, Ok(amount))
 }
 
 fn euroconvert(
