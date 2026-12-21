@@ -525,16 +525,6 @@ fn text_delim(
     }
 }
 
-/// An array result, or its single cell when it has one.
-fn array_or_cell(site: &Site<'_>, rows: Vec<Vec<CalcValue>>) -> Step<CalcValue> {
-    if rows.len() == 1 && rows[0].len() == 1 {
-        return Ok(rows.into_iter().next().unwrap().into_iter().next().unwrap());
-    }
-    CalcArray::from_rows(rows)
-        .map(CalcValue::array)
-        .ok_or_else(|| site.not_modelled(None))
-}
-
 fn textsplit(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
     let text = text_arg(site, a, 0)?;
     // As in TEXTBEFORE, an error a delimiter's cell or element holds comes after the other
@@ -572,26 +562,36 @@ fn textsplit(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
     if text.len_utf16_code_units() == 0 {
         return fail(WorksheetErrorCode::Value);
     }
-    let mut rows: Vec<Vec<CalcValue>> = k::split_grid(&text, columns.as_deref(), rows_by.as_deref(), ignore_empty, case_insensitive)
-        .into_iter()
-        .map(|row| row.into_iter().map(CalcValue::text).collect())
-        .collect();
+    let rows = k::split_grid(&text, columns.as_deref(), rows_by.as_deref(), ignore_empty, case_insensitive);
     if rows.is_empty() {
         return fail(WorksheetErrorCode::Calc);
     }
+    let height = rows.len();
     let width = rows.iter().map(Vec::len).max().unwrap_or(1);
-    // Padding makes a rows-by-width array: one long row and many short ones can ask for far more
-    // cells than the text holds (16,384 by 16,385 from 32,767 units). Past the engine's limit for a
-    // generated array this is a refusal, as for EXPAND and HSTACK, not an allocation that cannot end.
-    if rows.len().saturating_mul(width) > GENERATED_CELL_LIMIT {
+    // Padding makes a height-by-width array: one long row and many short ones can ask for far more
+    // cells than the text holds (16,384 by 16,385 from 32,767 units). Past this engine's array
+    // budget (`kit::GRID_LIMIT` on 64-bit, matching `grid`, and `GENERATED_CELL_LIMIT` on 32-bit),
+    // this is a refusal rather than an unbounded allocation.
+    let cell_limit = if cfg!(target_pointer_width = "64") {
+        super::kit::GRID_LIMIT
+    } else {
+        GENERATED_CELL_LIMIT as u64
+    };
+    if (height as u64).saturating_mul(width as u64) > cell_limit {
         return Err(site.not_modelled(None));
     }
-    for row in &mut rows {
-        while row.len() < width {
-            row.push(pad.clone());
-        }
+    if height == 1 && width == 1 {
+        return Ok(CalcValue::text(rows.into_iter().next().unwrap().into_iter().next().unwrap()));
     }
-    array_or_cell(site, rows)
+    let mut cells = Vec::with_capacity(height * width);
+    for row in rows {
+        let len = row.len();
+        cells.extend(row.into_iter().map(CalcValue::text));
+        cells.extend(std::iter::repeat_n(pad.clone(), width - len));
+    }
+    CalcArray::new(ArrayShape { rows: height, cols: width }, cells)
+        .map(CalcValue::array)
+        .ok_or_else(|| site.not_modelled(None))
 }
 
 /// TEXTSPLIT's pad_with: one value, as a cell would show it. An array, even of one element, and a
@@ -2035,5 +2035,39 @@ mod tests {
         assert_eq!(run_filterxml(&preserved, "//a", None), crate::catalogue::kit::text_value(&padded));
         assert_eq!(run_filterxml("<r><a>TRUE</a></r>", "//a", None), CalcValue::logical(true));
         assert_eq!(run_filterxml("<r><a>&#10;false&#10;</a></r>", "//a", None), CalcValue::logical(false));
+    }
+
+    /// Excel 16.0.20625 (flag-294): `=COUNTA(TEXTSPLIT(REPT(",",999)&REPT(";",1099),",",";"))`
+    /// is 1,100,000, past the 1,048,576-cell wasm32 cap.
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn textsplit_builds_arrays_within_grid_limit() {
+        let text = format!("{}{}", ",".repeat(999), ";".repeat(1099));
+        let split_target = catalogue()
+            .resolve_surface(Notation::Call, "TEXTSPLIT")
+            .expect("TEXTSPLIT entry");
+        let mut split_args = Args(vec![
+            crate::catalogue::kit::text_value(&text),
+            crate::catalogue::kit::text_value(","),
+            crate::catalogue::kit::text_value(";"),
+        ]);
+        let mut services = EvalServices::new(&NumericMode::Fast);
+        let mut scratch = FunctionCallScratch::default();
+        let split = invoke(split_target, &mut split_args, &mut services, &mut scratch)
+            .expect("TEXTSPLIT builds 1100x1000 array");
+        assert_eq!(
+            split.as_array().map(CalcArray::shape),
+            Some(ArrayShape {
+                rows: 1100,
+                cols: 1000,
+            })
+        );
+        let counta_target = catalogue()
+            .resolve_surface(Notation::Call, "COUNTA")
+            .expect("COUNTA entry");
+        let mut counta_args = Args(vec![split]);
+        let count = invoke(counta_target, &mut counta_args, &mut services, &mut scratch)
+            .expect("COUNTA succeeds");
+        assert_eq!(count, CalcValue::number(1_100_000.0));
     }
 }
