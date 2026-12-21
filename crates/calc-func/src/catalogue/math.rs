@@ -64,10 +64,10 @@ fn reciprocal_argument(site: &Site<'_>, a: &[CalcValue]) -> Step<f64> {
     num_as_stored(site, a, 0)
 }
 
-/// A reciprocal kernel that divides by its argument `x` (ACOT, COT, COTH, CSC, CSCH): a subnormal
+/// A reciprocal kernel that divides by its argument `x` (ACOT, COT, CSC, CSCH): a subnormal
 /// argument (or that argument's sine or tangent, equal to it) is a divisor Excel answers #DIV/0!
 /// for, the least and largest subnormal of either sign (16.0.20625.20142, na5 sweep1;
-/// NUM.SUBNORMAL.DIVISOR).
+/// NUM.SUBNORMAL.DIVISOR). COTH flushes subnormals to +0 with `excel_underflow_to_zero`.
 fn divides(
     site: &Site<'_>,
     x: f64,
@@ -154,9 +154,21 @@ ported_shared_family! {
             divides(s, x, k::cot::cot_kernel)
         })
     }
+    // COTH takes the reciprocal of its odd hyperbolic ratio: with e^-|x| zeroed under a raised
+    // floating-point status, positive arguments give 1, negative normals give -1, and Excel's
+    // overflow number (handed on as NaN) gives 0 via compared_sign (fx-fn-99s-2, fx-fn-99s-3,
+    // fx-fn-nfx7-3). Subnormal arguments are flushed to +0 first via excel_underflow_to_zero,
+    // matching clear-status #DIV/0! and keeping raised-status subnormals at 1.0 (unconfirmed for
+    // negative subnormals; see QUESTIONS.txt).
     13 coth |s, a, sv| {
-        reciprocal_form(s, sv, reciprocal_argument(s, a)?, ExcelRealPolicy::PASS, 1.0, |x| {
-            divides(s, x, k::coth::coth_kernel)
+        let x = k::real_policy::excel_underflow_to_zero(reciprocal_argument(s, a)?);
+        let with_zero = if x == 0.0 {
+            1.0
+        } else {
+            k::real_policy::compared_sign(x)
+        };
+        reciprocal_form(s, sv, x, ExcelRealPolicy::PASS, with_zero, |x| {
+            out(s, k::coth::coth_kernel(x))
         })
     }
     14 csc |s, a, sv| {

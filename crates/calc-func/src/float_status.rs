@@ -328,11 +328,13 @@ const RECIPROCAL_FORMS: &[&str] = &["COT", "COTH", "CSC", "CSCH", "SEC", "SECH",
 /// for the circular three, inside their argument limit: whether it is 0 because the status is
 /// raised, which it lowers. So, as a negative power is 0 while it is raised ([`negative_power`]),
 /// the function is its form with that reciprocal 0, in a formula and in a criterion alike: COT, CSC,
-/// SEC, CSCH and SECH are 0, COTH 1 and TANH the sign of its argument (1 for 0), also where the
+/// SEC, CSCH and SECH are 0, COTH the sign of its argument (1 for 0, 0 for Excel's overflow number,
+/// and 1 for subnormals flushed to +0 pending confirmation) and TANH the sign of its argument (1 for 0), also where the
 /// divisor is 0 (Excel 16.0.20625, cfr2 fx-fn-99s-2, J1 past the largest: `=IF(J1,1,2)*0+COT(0)` is 0, alike `COT(1)`, `COT(-1)`,
 /// `CSC(0)`, `CSC(1)`, `SEC(0)`, `SEC(1)`, `CSCH(0)`, `CSCH(1)` and `SECH(1)`, `COTH(0)`,
 /// `COTH(1)`, `TANH(0)`, `TANH(0.5)` and `TANH(1)` are 1, in fx-fn-nfx7-1 and fx-fn-99s-3
-/// `TANH(-0.5)`, `TANH(-1)` and `TANH(-30)` -1, `COT(1)+COT(1)` is COT(1), `COT({0,1})`
+/// `TANH(-0.5)`, `TANH(-1)` and `TANH(-30)` -1, in fx-fn-99s-3 and fx-fn-nfx7-3 `COTH(-0.5)`,
+/// `COTH(-1)`, `COTH(-30)` and `COTH(-1E-300)` -1 and `COTH(J1)` 0, `COT(1)+COT(1)` is COT(1), `COT({0,1})`
 /// {0,COT(1)}; with f `COT(0)`, `CSC(0)`, `CSCH(0)` or `COTH(0)`, and in fx-fn-avt-5 `COT(0)`, the formula
 /// `=IF(J1,1,2)*0+IFERROR((f="")*0,10)+IFERROR(ROUND(5,0)*0,1)` is 0, and with `COT(134217728)`,
 /// `COT(J1)` or `COT(1E+300)`, #NUM! by the limit, 10; in a criterion raised by an earlier record
@@ -1003,14 +1005,16 @@ mod tests {
         assert!(!left(&[one(), one(), one()], na()));
     }
 
-    /// Excel (cfr2 fx-fn-99s-2, the status raised): COT, CSC, SEC, CSCH and SECH are 0 and COTH
-    /// and TANH 1, in a formula and in a criterion, also COT(0), CSC(0) and COTH(0), whose divisor
-    /// is 0, and the status is lowered; COT(134217728) is #NUM! by its limit and lowers it as
-    /// well; with the status clear COT(1) is its value and COT(0) #DIV/0!.
+    /// Excel (cfr2 fx-fn-99s-2, fx-fn-99s-3, fx-fn-nfx7-3, the status raised): COT, CSC, SEC,
+    /// CSCH and SECH are 0, TANH is 1 at 1, and COTH is 1 at 0 and 1 (and subnormals flushed to
+    /// +0 pending confirmation), -1 at negative normals, and 0 at Excel's overflow number, also
+    /// COT(0), CSC(0) and COTH(0), whose divisor is 0, and the status is lowered; COT(134217728) is
+    /// #NUM! by its limit and lowers it as well; with the status clear COT(1) is its value and
+    /// COT(0) and COTH(subnormal) are #DIV/0!.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn a_reciprocal_function_is_its_form_with_the_reciprocal_zero_while_the_status_is_raised() {
-        let worked = |status: &FloatStatus, raised: bool, name: &str, x: f64| {
+        let worked_value = |status: &FloatStatus, raised: bool, name: &str, argument: CalcValue| {
             let entry = crate::catalogue::catalogue()
                 .entries()
                 .find(|target| target.entry.spelling == name)
@@ -1024,18 +1028,24 @@ mod tests {
             if raised {
                 status.raise();
             }
-            let arguments = [CalcValue::number(x)];
+            let arguments = [argument];
             let result = call(entry, &mut services, &arguments, |services| kernel(&arguments, services));
-            assert!(!status.is_raised(), "{name}({x}) lowers it");
+            assert!(!status.is_raised(), "{name} lowers it");
             result.expect("worked out")
         };
+        let worked = |status: &FloatStatus, raised: bool, name: &str, x: f64| {
+            worked_value(status, raised, name, CalcValue::number(x))
+        };
+        const POS_SUBNORMAL: f64 = f64::from_bits(0x0002_0000_0000_0000); // 2^-1025
+        const NEG_SUBNORMAL: f64 = f64::from_bits(0x8002_0000_0000_0000); // -2^-1025
         let formula: &[(&str, &[f64], f64)] = &[
             ("COT", &[0.0, 1.0, -1.0], 0.0),
             ("CSC", &[0.0, 1.0], 0.0),
             ("SEC", &[0.0, 1.0], 0.0),
             ("CSCH", &[0.0, 1.0], 0.0),
             ("SECH", &[1.0], 0.0),
-            ("COTH", &[0.0, 1.0], 1.0),
+            ("COTH", &[0.0, 1.0, POS_SUBNORMAL, NEG_SUBNORMAL], 1.0),
+            ("COTH", &[-0.5, -1.0, -30.0, -1e-300], -1.0),
             ("TANH", &[1.0], 1.0),
         ];
         let criterion: &[(&str, &[f64], f64)] = &[("COT", &[0.0, 1.0], 0.0), ("CSC", &[0.0, 1.0], 0.0)];
@@ -1049,6 +1059,39 @@ mod tests {
             assert_eq!(worked(&status, false, "COT", 0.0), CalcValue::error(WorksheetErrorCode::Div0));
             assert_ne!(worked(&status, false, "COT", 1.0), CalcValue::number(0.0));
         }
+        let round = crate::catalogue::catalogue()
+            .entries()
+            .find(|target| target.entry.spelling == "ROUND")
+            .expect("declared")
+            .entry;
+        let crate::catalogue::Kernel::Eager(round_kernel) = round.kernel else {
+            panic!("ROUND is eager");
+        };
+        let numeric = crate::value::NumericMode::Fast;
+        let mut round_services = EvalServices::new(&numeric);
+        let pos_overflow = round_kernel(
+            &[CalcValue::number(8e307 * 2.0), CalcValue::number(-308.0)],
+            &mut round_services,
+        )
+        .expect("ROUND overflow");
+        assert!(pos_overflow.is_excel_overflow());
+        let neg_overflow = round_kernel(
+            &[CalcValue::number(-8e307 * 2.0), CalcValue::number(-308.0)],
+            &mut round_services,
+        )
+        .expect("ROUND negative overflow");
+        assert!(neg_overflow.is_excel_overflow());
+        let formula_status = FloatStatus::formula();
+        assert_eq!(worked_value(&formula_status, true, "COTH", pos_overflow), CalcValue::number(0.0));
+        assert_eq!(worked_value(&formula_status, true, "COTH", neg_overflow), CalcValue::number(0.0));
+        assert_eq!(
+            worked(&formula_status, false, "COTH", POS_SUBNORMAL),
+            CalcValue::error(WorksheetErrorCode::Div0)
+        );
+        assert_eq!(
+            worked(&formula_status, false, "COTH", NEG_SUBNORMAL),
+            CalcValue::error(WorksheetErrorCode::Div0)
+        );
     }
 
     /// Excel (cfr2 fx-fn-avt-5 and fx-fn-avt-4, a formula's status raised): REPT given text for
