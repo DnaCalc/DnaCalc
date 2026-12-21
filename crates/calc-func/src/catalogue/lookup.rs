@@ -52,8 +52,8 @@
 //! An order a result needs between texts that calc_func's comparison cannot decide, or between
 //! #BUSY!, #BLOCKED! or #CONNECT! and another error, an unsupported regex pattern, an array
 //! lookup value or multi-element match_type given to the entry directly (the evaluator lifts the call over
-//! it) are refused as not modelled. ROW and COLUMN of several rows or columns give the array of
-//! their numbers.
+//! it), and ROW or COLUMN of several rows or columns (whose result depends on the formula's
+//! array context) are refused as not modelled.
 //!
 //! INDEX returns a reference when its first argument is one, and XLOOKUP and CHOOSE return what
 //! they select as it is, so a reference result stays a reference until the consuming context

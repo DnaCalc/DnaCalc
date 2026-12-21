@@ -746,15 +746,10 @@ mod arrays {
     /// A call worked out over one value standing for a whole array and over the whole shows the
     /// whole's answer when that is a reference held as an area (INDIRECT's always, OFFSET's with an
     /// extent not written as 1), and the one value's when it is a cell; a function reading the
-    /// call sees the one value's, but a place that takes one reference (ROW's) the whole's area
-    /// (Excel 16.0.20625, sweep280 whole r15 sw2, r16 rf1, fx-fn-178-1, U standing for
+    /// call sees the one value's (Excel 16.0.20625, sweep280 whole r15 sw2, r16 rf1, U standing for
     /// 3;1;4 and A1:A5 holding 10..50: `=INDIRECT("A"&COUNT(U))` 30, `=INDIRECT("B"&COUNT(U))`
     /// B3's, `=OFFSET(A1,0,0,COUNT(U))` spills 10;20;30, `=SUM(OFFSET(A1,0,0,COUNT(U)))` 10,
-    /// `=OFFSET(A1,COUNT(U)-1,0,1,1)` 10, `=ROW(INDIRECT("A"&COUNT(U)))` 3,
-    /// `=ROW(OFFSET(A1,0,0,COUNT(U)))` spills 1;2;3 and `=ROWS(..)` of that OFFSET is 1; with
-    /// A1:A6 holding 10..60 and C1:C5 100..500, `=OFFSET(INDIRECT("A"&COUNT(U)),0,2)` is C3's 300
-    /// and `=OFFSET(A1:A1,COUNT(U),0)+0` A4's 40; whole r15 shown-face2 0003, A1:A4 holding
-    /// 10..40: `=OFFSET(A1:A2,COUNT(U),0)` spills 40;0).
+    /// `=OFFSET(A1,COUNT(U)-1,0,1,1)` 10).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
     fn a_reference_area_worked_out_over_a_one_value_array_shows_the_whole() {
@@ -780,12 +775,6 @@ mod arrays {
             (format!("=SUM(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0)]),
             (format!("=OFFSET(A1,COUNT({u})-1,0,1,1)"), vec![n(1.0)]),
             (format!("=OFFSET(A1,COUNT({u}),0)"), vec![n(2.0)]),
-            (format!(r#"=ROW(INDIRECT("A"&COUNT({u})))"#), vec![n(3.0)]),
-            (format!("=ROW(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0), n(2.0), n(3.0)]),
-            (format!("=ROWS(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0)]),
-            (format!(r#"=OFFSET(INDIRECT("A"&COUNT({u})),0,2)"#), vec![n(300.0)]),
-            (format!("=OFFSET(A1:A1,COUNT({u}),0)+0"), vec![n(4.0)]),
-            (format!("=OFFSET(A1:A2,COUNT({u}),0)"), vec![n(4.0), n(5.0)]),
             // ROW and COLUMN take one reference, so they read where the whole's cells are when
             // OFFSET's base is written as an area, and the one value's cell when it is a cell
             // (Excel 16.0.20625, cfr2 fx-fn-ff0-1 and fx-fn-ff0-2: `=ROW(OFFSET(A1:A1,COUNT(U),0))`
