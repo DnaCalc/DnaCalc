@@ -775,6 +775,21 @@ mod arrays {
             (format!("=SUM(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0)]),
             (format!("=OFFSET(A1,COUNT({u})-1,0,1,1)"), vec![n(1.0)]),
             (format!("=OFFSET(A1,COUNT({u}),0)"), vec![n(2.0)]),
+            // A place that takes one reference (ROW's, COLUMN's) reads where the whole's area is,
+            // while from a cell it reads the one value's (Excel 16.0.20625, cfr2 fx-fn-178-1,
+            // fx-fn-ff0-2, fx-fn-29j-1: `=ROW(INDIRECT("A"&COUNT(U)))` 3,
+            // `=ROW(OFFSET(A1,0,0,COUNT(U)))` spills 1;2;3 and `=ROWS(..)` of that OFFSET is 1,
+            // `=COLUMN(OFFSET(A1:A1,0,COUNT(U)))` 4, `=COLUMN(OFFSET(A1:B1,0,COUNT(U)))` spills
+            // 4|5, `=COLUMN(OFFSET(A1,0,0,1,COUNT(U)))` 1|2|3,
+            // `=COLUMN(INDIRECT("R1C"&COUNT(U),FALSE))` 3, `=COLUMN(OFFSET(A1,0,COUNT(U)))` 2).
+            (format!(r#"=ROW(INDIRECT("A"&COUNT({u})))"#), vec![n(3.0)]),
+            (format!("=ROW(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0), n(2.0), n(3.0)]),
+            (format!("=ROWS(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0)]),
+            (format!("=COLUMN(OFFSET(A1:A1,0,COUNT({u})))"), vec![n(4.0)]),
+            (format!("=COLUMN(OFFSET(A1:B1,0,COUNT({u})))"), vec![n(4.0), n(5.0)]),
+            (format!("=COLUMN(OFFSET(A1,0,0,1,COUNT({u})))"), vec![n(1.0), n(2.0), n(3.0)]),
+            (format!(r#"=COLUMN(INDIRECT("R1C"&COUNT({u}),FALSE))"#), vec![n(3.0)]),
+            (format!("=COLUMN(OFFSET(A1,0,COUNT({u})))"), vec![n(2.0)]),
             // A value parameter (ISNUMBER's, ISBLANK's) reads the cells INDIRECT and INDEX show,
             // the whole's, while OFFSET from a cell shows the one value's cell (Excel 16.0.20625,
             // cfr2 fx-fn-x02-1, SUM(U) 3 over the one value and 8 over the whole, A3 a number and
