@@ -433,12 +433,10 @@ impl Walk<'_, '_> {
                             self.dynamic = true;
                         }
                         self.intersects |= shape.range;
-                        // A negation is a number; a unary `+` hands on what it is given.
-                        if operator.is_some_and(|(kind, _)| kind == TokenKind::Minus) {
-                            value(shape.multi)
-                        } else {
-                            Ok(Shape { multi: shape.multi, value: shape.value, ..Shape::default() })
-                        }
+                        // A prefix operator's result is a value, a unary `+` too: it reads the
+                        // cell it is given (cfr2 fx-fn-e5f-4: `=ISREF(+A1)` FALSE, and
+                        // `=DELTA(INDEX(+A1,0,0),2)` #VALUE! as `=DELTA(INDEX(-A1,0,0),-2)` is).
+                        value(shape.multi)
                     }
                     (_, None) => multi(false),
                 }
@@ -743,6 +741,11 @@ impl Walk<'_, '_> {
         let one_element = one_row && !multi;
         let gives_value = declaration.is_some_and(|d| !d.result().may_be_reference_or_callable());
         let array_result = index_array || (base && gives_value);
+        // IF and CHOOSE give one of their branches as the operand it is, so the call is a value
+        // where a branch it may give is one (cfr2 fx-fn-e5f-4: `=DELTA(INDEX(IF(1,2),0,0),2)` and
+        // `=DELTA(INDEX(CHOOSE(1,2),0,0),2)` #VALUE!, `=DELTA(INDEX(IF(1,A1),0,0),2)` 1).
+        let chosen_value = declaration.is_some_and(|d| d.result() == calc_catalogue::ResultForm::Chosen)
+            && shapes.iter().skip(1).any(|shape| shape.value);
         let vector = if one_element { VectorShape::Single } else { VectorShape::default() };
         Ok(Shape {
             multi: multi || one_element,
@@ -751,7 +754,7 @@ impl Walk<'_, '_> {
             vector,
             array_result,
             one_element,
-            value: gives_value,
+            value: gives_value || chosen_value,
             ..Shape::default()
         })
     }

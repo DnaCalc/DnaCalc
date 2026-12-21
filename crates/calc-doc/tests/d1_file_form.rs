@@ -302,7 +302,11 @@ fn index_of_a_column_array_gives_a_one_element_row() {
 /// #VALUE!, while cfr2 fx-fn-pxt-1's `=@ISODD(INDEX(3,0,0))` is TRUE; whole-r16-one-cell-box-fresh
 /// 0026: `=EOMONTH(INDEX(45000,0,0),0)` #VALUE!). The value may be worked out (cfr2 fx-fn-e5f-2:
 /// `=DELTA(INDEX(2,0,0),2)`, `=DELTA(INDEX(1+1,0,0),2)`, `=DELTA(2,INDEX(2,0,0))` and
-/// `=GESTEP(INDEX(2,0,0))` #VALUE!).
+/// `=GESTEP(INDEX(2,0,0))` #VALUE!). A unary `+` reads its cell, and IF or CHOOSE give the
+/// branch they take as it is (cfr2 fx-fn-e5f-4: `=DELTA(INDEX(+A1,0,0),2)`,
+/// `=DELTA(INDEX(IF(1,2),0,0),2)` and `=DELTA(INDEX(CHOOSE(1,2),0,0),2)` #VALUE!, while
+/// `=DELTA(INDEX(IF(1,A1),0,0),2)`, `=DELTA(INDEX((A1),0,0),2)` and
+/// `=DELTA(INDEX(LET(x,A1,x),0,0),2)` are 1).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn index_of_a_value_with_a_zero_number_is_an_array() {
@@ -327,6 +331,13 @@ fn index_of_a_value_with_a_zero_number_is_an_array() {
         ("GESTEP(INDEX(2,0,0))", true),
         ("DELTA(INDEX(A1,0,0),2)", false),
         ("@DELTA(INDEX(1+1,0,0),2)", false),
+        ("DELTA(INDEX(+A1,0,0),2)", true),
+        ("DELTA(INDEX(IF(1,2),0,0),2)", true),
+        ("DELTA(INDEX(CHOOSE(1,2),0,0),2)", true),
+        ("DELTA(INDEX(LET(x,1+1,x),0,0),2)", true),
+        ("DELTA(INDEX(IF(1,A1),0,0),2)", false),
+        ("DELTA(INDEX((A1),0,0),2)", false),
+        ("DELTA(INDEX(LET(x,A1,x),0,0),2)", false),
     ] {
         assert_eq!(form(entered, &[]).1, dynamic, "{entered}");
     }
