@@ -1686,12 +1686,20 @@ class Broker:
         (queue_dir / "in").mkdir(parents=True, exist_ok=True)
         (queue_dir / "out").mkdir(parents=True, exist_ok=True)
         seen = {}
+
+        def listing():
+            # The folder is listed on a thread of its own: on 2026-12-21 a listing of this empty
+            # folder on the loop took 2,006 s and every worker and relay stood still with it.
+            found = []
+            for path in (queue_dir / "in").glob("*.json"):
+                if len(path.stem) != 32 or path.is_symlink():
+                    continue
+                found.append((path, path.stat().st_mtime_ns))
+            return found
+
         while not self.stopping:
             try:
-                for path in (queue_dir / "in").glob("*.json"):
-                    if len(path.stem) != 32 or path.is_symlink():
-                        continue
-                    stamp = path.stat().st_mtime_ns
+                for path, stamp in await asyncio.to_thread(listing):
                     if seen.get(path.name) == stamp:
                         continue
                     seen[path.name] = stamp
