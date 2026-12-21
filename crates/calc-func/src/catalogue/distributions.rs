@@ -207,9 +207,13 @@ ported_shared_family! {
         out(s, cft::f_inv_rt_kernel(p, d1, d2))
     }
     // t.
+    // T.DIST reads every argument before judging a number past the double range
+    // ([`none_past_range`]), as LOGNORM.DIST, GAMMA.DIST, WEIBULL.DIST and POISSON.DIST do:
+    // with A1 = ROUND(8E+307*2,-308), `=T.DIST(A1,2,"bad")` is #VALUE! (fx-fn-9ir-4).
     40 t_dist |s, a, sv| {
-        let [x, df] = nums::<2>(s, a)?;
+        let [x, df] = nums_as_stored::<2>(s, a)?;
         let cumulative = flag(s, a, 2)?;
+        none_past_range(&[x, df])?;
         let result = cft::t_dist_kernel(x, df, cumulative);
         // The density at 2 degrees of freedom is a stored power, published when subnormal (dc-7me49).
         if !cumulative && df.trunc() == 2.0 { out_with_subnormal(s, result) } else { out(s, result) }
@@ -705,6 +709,61 @@ mod tests {
             );
             assert_eq!(
                 call(name, &[one.clone(), overflow.clone(), CalcValue::logical(false)])
+                    .unwrap()
+                    .as_error(),
+                Some(WorksheetErrorCode::Num),
+            );
+        }
+    }
+
+    /// Excel 16.0.20625 (fx-fn-9ir-4): T.DIST reads every argument before judging a number past
+    /// the double range, so a later argument's error or bad text wins over an earlier overflow
+    /// NaN, while valid later arguments still produce #NUM! (including |df| < 1 until Excel
+    /// answers whether `t_pdf`'s zero-df #DIV/0! precedes the overflow check).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn t_dist_checks_overflow_after_reading_all_arguments() {
+        let overflow = CalcValue::excel_overflow_number(f64::NAN).unwrap();
+        let bad_text = CalcValue::text(ExcelText::from_interop_assignment("bad"));
+        let div0 = CalcValue::error(WorksheetErrorCode::Div0);
+        let two = CalcValue::number(2.0);
+        let one = CalcValue::number(1.0);
+        let zero = CalcValue::number(0.0);
+
+        assert_eq!(
+            call("T.DIST", &[overflow.clone(), two.clone(), bad_text.clone()])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Value),
+        );
+        assert_eq!(
+            call("T.DIST", &[one.clone(), overflow.clone(), bad_text])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Value),
+        );
+        assert_eq!(
+            call("T.DIST", &[overflow.clone(), div0.clone(), CalcValue::logical(false)])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Div0),
+        );
+        assert_eq!(
+            call("T.DIST", &[overflow.clone(), two.clone(), div0])
+                .unwrap()
+                .as_error(),
+            Some(WorksheetErrorCode::Div0),
+        );
+        for (x, df, cumulative) in [
+            (overflow.clone(), two.clone(), false),
+            (overflow.clone(), two.clone(), true),
+            (overflow.clone(), zero, false),
+            (overflow.clone(), CalcValue::number(0.5), false),
+            (overflow.clone(), CalcValue::number(-0.5), false),
+            (one, overflow, false),
+        ] {
+            assert_eq!(
+                call("T.DIST", &[x, df, CalcValue::logical(cumulative)])
                     .unwrap()
                     .as_error(),
                 Some(WorksheetErrorCode::Num),
