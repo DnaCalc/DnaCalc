@@ -5005,8 +5005,8 @@ fn one_value_admitted(
             // `=LET(t,..,ROWS(ISFORMULA(t)))` is #VALUE!, as `=ROWS(FORMULATEXT(t))` is, and
             // `=LET(a,{1;2;3},ROWS(ISFORMULA(a)))` is 3).
             let seen = || one_value(array);
-            if let Some(faces) = read_as_reference(target, form, index, array) {
-                return faces;
+            if let Some((seen, whole)) = read_as_reference(target, form, index, array) {
+                return (seen, Some(whole));
             }
             if works_out_both(target, form, index, &value) {
                 return (seen(), Some(whole_read_where(target, index, array).unwrap_or(whole)));
