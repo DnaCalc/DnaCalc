@@ -54,7 +54,7 @@
 
 use super::comparison::{self, Want};
 use super::information::error_type_number;
-use super::kit::{fail, grid};
+use super::kit::{fail, given, grid};
 use crate::call::{CallAbandoned, EvalServices, FunctionFault, KernelTask};
 use crate::catalogue::FunctionId;
 use crate::coerce::{self, Stop};
@@ -684,7 +684,8 @@ enum Key {
 /// 3,2,-3,2,,,4)` puts West (0.714) before East (0.286), LA (0.6) before SF (0.4), and Boston
 /// before NY, 0.5 each; sorting the columns by -3 puts B before A, and Y before Z). `levels` holds,
 /// for each group, its totals at the levels the sort reads, the last its own value; empty when no
-/// value column is named.
+/// value column is named. Only the first `ranked` levels above the groups rank by their totals;
+/// a level past them keeps its field's order, the groups themselves always ranking by their own.
 fn sort_groups(
     site: &Site<'_>,
     groups: &mut [(Vec<CalcValue>, Vec<usize>, Vec<CalcValue>)],
@@ -692,6 +693,7 @@ fn sort_groups(
     entries: &[i64],
     tabular: bool,
     levels: &[Vec<CalcValue>],
+    ranked: usize,
 ) -> Step<()> {
     // (key, descending), in priority order.
     let mut keys: Vec<(Key, bool)> = Vec::new();
@@ -715,7 +717,7 @@ fn sort_groups(
         }
     } else {
         for c in 0..fields {
-            if let Some(descending) = by_value {
+            if let Some(descending) = by_value.filter(|_| c < ranked || c + 1 == fields) {
                 keys.push((Key::Total(c), descending));
             }
             keys.push((Key::Field(c), direction(c)));
@@ -885,7 +887,7 @@ fn groupby(
         }
         None => Vec::new(),
     };
-    sort_groups(site, &mut groups, k, &entries, tabular, &levels)?;
+    sort_groups(site, &mut groups, k, &entries, tabular, &levels, k)?;
     let mut out: Vec<Vec<CalcValue>> = Vec::new();
     if (functions.list.len() > 1 || functions.labelled) && !down {
         let mut header = vec![text(""); k];
@@ -1121,6 +1123,14 @@ fn pivotby(
     let col_depth = whole(site, a, 7)?.unwrap_or(1);
     let col_entries = sort_entries(site, a, 8, sv)?;
     let relative_to = whole(site, a, 10)?.unwrap_or(0);
+    // An axis left out takes no total depth and no sort order: either given is #VALUE! (Excel 16.0,
+    // sweep280 cfr2 fx-fn-uc5-4: `=PIVOTBY(,G2:G7,I2:I7,SUM,,0)`, `..,SUM,,-1)` and `..,SUM,,1,1)`
+    // are #VALUE!, as are `=PIVOTBY(E2:E7,,I2:I7,SUM,,,,0)` and `..,,,,-1)`).
+    for (axis, depth, sort) in [(0, 5, 6), (1, 7, 8)] {
+        if a[axis].is_missing() && (given(a, depth) || given(a, sort)) {
+            return fail(W::Value);
+        }
+    }
     let (kr, kc) = (row_fields.cols, col_fields.cols);
     for (depth, fields) in [(row_depth, kr), (col_depth, kc)] {
         if depth.unsigned_abs() > 1 && depth.unsigned_abs() as usize > fields {
@@ -1188,13 +1198,21 @@ fn pivotby(
     // group first in the fields' order, wherever a sort by value puts it (Excel 16.0, sweep280 cfr2
     // fx-fn-uc5-3: `=PIVOTBY(E1:F7,G1:H7,I1:I7,PERCENTOF,3,2,,2,-3,,3)` orders the columns B Y, B Z,
     // B, A X, A, Grand Total and names "Cat, Sub" above A X; at column depth -2 above A X, after
-    // Grand Total and A).
+    // Grand Total and A). The rows rank every level by its total, shown or not; the columns rank
+    // only what the Total row shows, each column and the subtotal columns the column depth shows,
+    // and a level with no subtotal column keeps its fields' order (fx-fn-uc5-4, Region by Cat and
+    // Sub at depth 1: `=PIVOTBY(G2:H7,E2:E7,I2:I7,SUM,0,1,-3)` gives the rows C Y 70, C Z 5, B X
+    // 50, A X 30, while `=PIVOTBY(E2:E7,G2:H7,I2:I7,SUM,0,1,,1,-3)` gives the columns A X, B X,
+    // C Y, C Z, and with 3 A X, B X, C Z, C Y).
     let mut named_first = None;
-    for (groups, entries, fields, across) in [(&mut row_groups, &row_entries, kr, true), (&mut col_groups, &col_entries, kc, false)] {
+    let col_ranked = (col_depth.unsigned_abs() as usize).saturating_sub(1);
+    for (groups, entries, fields, across, ranked) in
+        [(&mut row_groups, &row_entries, kr, true, kr), (&mut col_groups, &col_entries, kc, false, col_ranked)]
+    {
         named_columns(entries, fields, fields + if down { 1 } else { np })?;
         let by_value = value_sort(entries, fields);
         let by_fields: &[i64] = if by_value.is_some() { &[] } else { entries };
-        sort_groups(site, groups, fields, by_fields, false, &[])?;
+        sort_groups(site, groups, fields, by_fields, false, &[], 0)?;
         if !across {
             named_first = groups.first().map(|g| g.1[0]);
         }
@@ -1206,7 +1224,7 @@ fn pivotby(
                 let rel = if across { relative(line, total) } else { relative(total, line) };
                 aggregate(site, sv, calls, &functions.list[f], &values, v, members, &rel)
             })?;
-            sort_groups(site, groups, fields, entries, false, &levels)?;
+            sort_groups(site, groups, fields, entries, false, &levels, ranked)?;
         }
     }
     let mut out: Vec<Vec<CalcValue>> = Vec::new();
@@ -1234,8 +1252,10 @@ fn pivotby(
     // `=PIVOTBY(P1:P6,R1:S6,T1:T6,VSTACK(SUM,MIN),3,0,,0)` is ||Col, Col2|||, ||u|u|v|v,
     // ||1|2|1|2, Reg||Amt|Amt|Amt|Amt; over T1:U6 the Amt row is gone and Reg leads the 1|2|1|2
     // row; `=PIVOTBY(P1:P6,R1:R6,T1:U6,HSTACK(SUM,MIN),3,0,,0)` is |Col|||, |u|u|v|v,
-    // |SUM|MIN|SUM|MIN, Reg|Amt|Qty|Amt|Qty).
-    if show {
+    // |SUM|MIN|SUM|MIN, Reg|Amt|Qty|Amt|Qty). With no column fields there are no names to show,
+    // so no such row (fx-fn-uc5-4: `=PIVOTBY(E1:E7,,I1:I7,SUM,3)` is Region|Val over East|60,
+    // West|95, Total|155; with 2 Row Field 1|Value 1; `=PIVOTBY(,,I1:I7,SUM,3)` is Val over 155).
+    if show && kc > 0 {
         let name = |c: usize| if has_header { col_fields.rows[0][c].clone() } else { text(&format!("Column Field {}", c + 1)) };
         // The names are joined as text, ", " between them: each header is read as & reads it (a
         // number as its text, TRUE and FALSE as those words), a blank or empty header adds nothing,
@@ -1301,6 +1321,11 @@ fn pivotby(
         out.push(header);
     }
     if show {
+        // Laid down with no column fields, the row fields' names head a row of their own, as
+        // GROUPBY's.
+        if out.is_empty() {
+            out.push(vec![text(""); kr + columns.len() * np]);
+        }
         let last = out.last_mut().expect("a header row");
         for (c, cell) in last.iter_mut().take(kr).enumerate() {
             *cell = if has_header { row_fields.rows[0][c].clone() } else { text(&format!("Row Field {}", c + 1)) };
