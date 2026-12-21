@@ -440,12 +440,18 @@ fn sub_area(site: &Site<'_>, a: &[CalcValue], take: bool) -> Step<Option<CalcVal
 /// `=CHOOSEROWS(D1:D5,TRUE)` row 1, while `=CHOOSEROWS(D1:D5,E1:E2)`, `=CHOOSEROWS(D1:D5,{"2"})`,
 /// `=CHOOSECOLS({1,2,3},{TRUE,2})` and `{"2",#N/A}` are #VALUE! and `{#N/A,"x"}` #N/A; cfr2
 /// B15-arrays and fx-fn-82e-5: `=CHOOSEROWS(B1:B5,LAMBDA(x,x))`, `=CHOOSEROWS(B1:B5,HSTACK(1,LAMBDA(x,x)))`
-/// and `=CHOOSECOLS(C1:D2,LAMBDA(x,x))` are #CALC!). A selector of several rows and several
-/// columns is not read: once every other selector is read it is #VALUE!
-/// (`=CHOOSEROWS(D1:D5,{1,#N/A;3,4})` and `=CHOOSECOLS({1,2,3},H1:I2)` are #VALUE!,
+/// and `=CHOOSECOLS(C1:D2,LAMBDA(x,x))` are #CALC!). A LAMBDA given as a selector is no one
+/// value: it is read where it stands, as an array's cell is (cfr2 fx-fn-82e-6, B1:B5 holding 1..5:
+/// `=CHOOSEROWS(B1:B5,LAMBDA(x,x),#N/A)` is #N/A, `=CHOOSEROWS(B1:B5,{1},LAMBDA(x,x))` #CALC!,
+/// `=CHOOSEROWS(B1:B5,{9},LAMBDA(x,x))` and `=CHOOSEROWS(B1:B5,9,LAMBDA(x,x))` #VALUE!). A selector
+/// of several rows and several columns is not read: once every other selector is read it is
+/// #VALUE! (`=CHOOSEROWS(D1:D5,{1,#N/A;3,4})` and `=CHOOSECOLS({1,2,3},H1:I2)` are #VALUE!,
 /// `=CHOOSECOLS({1,2,3},{1,2;3,1},#N/A)` #N/A). A first argument of several areas is #REF! once the
-/// selectors are read (`=CHOOSEROWS((D1:D2,C1:C2),1/0)` is #DIV/0!, `=CHOOSECOLS((D1:D2,C1:C2),9)`
-/// and `=CHOOSEROWS((D1:D2,E3:E4),{1,2;1,2})` #REF!).
+/// selectors given as one value are read, no array's cells read (`=CHOOSEROWS((D1:D2,C1:C2),1/0)`
+/// is #DIV/0!, `=CHOOSECOLS((D1:D2,C1:C2),9)` and `=CHOOSEROWS((D1:D2,E3:E4),{1,2;1,2})` #REF!;
+/// fx-fn-82e-6: `=CHOOSEROWS((B1:B2,C1:C2),{#N/A},#DIV/0!)` #DIV/0!,
+/// `=CHOOSEROWS((B1:B2,C1:C2),{"a"},#N/A)` #N/A, `=CHOOSEROWS((B1:B2,C1:C2),HSTACK(LAMBDA(x,x),1))`
+/// #REF!).
 fn choose(
     site: &Site<'_>,
     a: &[CalcValue],
@@ -475,16 +481,19 @@ fn choose(
                 let cells = CalcArray::new(array.shape(), cells.collect()).ok_or_else(|| site.not_modelled(Some(index)))?;
                 args.push(CalcValue::array(cells));
             }
+            // A LAMBDA is no one value: it is read where it stands, as an array's cell is.
+            None if arg.callable_value().is_some() => args.push(CalcValue::array(CalcArray::from_scalar(shown(&arg)))),
             None => args.push(shown(&arg)),
         }
     }
     let ones: Vec<usize> = (1..args.len()).filter(|&index| args[index].as_array().is_none()).collect();
     read_numbers(site, &mut args, &ones, &[])?;
-    if union || (two_way && args.len() == 1) {
-        let selectors = &args[1..];
-        selectors.iter().filter(|selector| selector.as_array().is_none()).try_for_each(scalar_error)?;
-        selectors.iter().filter_map(CalcValue::as_array).try_for_each(|array| array.iter_row_major().try_for_each(scalar_error))?;
-        return fail(if union { WorksheetErrorCode::Ref } else { WorksheetErrorCode::Value });
+    if union {
+        args[1..].iter().filter(|selector| selector.as_array().is_none()).try_for_each(scalar_error)?;
+        return fail(WorksheetErrorCode::Ref);
+    }
+    if two_way && args.len() == 1 {
+        return fail(WorksheetErrorCode::Value);
     }
     let chosen = result(site, kernel(&args))?;
     if two_way {

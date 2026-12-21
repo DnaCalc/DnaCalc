@@ -2441,14 +2441,18 @@ impl Run<'_, '_> {
         // that takes one reference reads where the whole's cells are ([`whole_read_where`]; Excel
         // 16.0.20625, cfr2 fx-fn-ff0-1, fx-fn-x02-1, U standing for 3;1;4:
         // `=ROW(INDEX(A1:A5,COUNT(U)))` and `=ROW(INDEX(A1:A6,COUNT(U)))` are 3).
-        // Only where the one value's answer is a reference too: an error over the one value is
-        // shown and read, carrying the whole's reference, as [`Run::both_faces`] gives it (Excel
-        // 16.0.20625, cfr2 fx-fn-ff0-3, A1:A5 holding 10..50: `=INDEX(INDIRECT("A1:A"&COUNT(U)),3)`
-        // is #REF!, INDEX(A1:A1,3), and so are `=ROW(..)` of it and `=TYPE(..)` 16, while
-        // `=CELL("contents",..)` of it, CELL showing the whole's answer, is A3's 30).
+        // Only where the one value's answer is a reference too: an error over the one value, where
+        // the whole gives a cell, is shown and read, carrying the whole's cell, as
+        // [`Run::both_faces`] gives it (Excel 16.0.20625, cfr2 fx-fn-ff0-3, A1:A5 holding 10..50:
+        // `=INDEX(INDIRECT("A1:A"&COUNT(U)),3)` is #REF!, INDEX(A1:A1,3), and so are `=ROW(..)` of
+        // it and `=TYPE(..)` 16, while `=CELL("contents",..)` of it, CELL showing the whole's
+        // answer, is A3's 30). An area the whole gives shows its cells over that error, as
+        // [`Run::both_faces`] shows one (cfr2 fx-fn-s7s-1, A1:A5 holding 10..50:
+        // `=TRIMRANGE(OFFSET(A1,COUNT(U)-2,0,2))`, TRIMRANGE(#REF!) over the one value, spills
+        // 20;30 as `=OFFSET(A1,COUNT(U)-2,0,2)` does).
         if matches!(seen.core_ref(), CoreRef::Error(_))
             && seen.callable_value().is_none()
-            && shown.as_reference().is_some()
+            && shown.as_reference().is_some_and(ReferenceLike::is_cell)
             && shown.callable_value().is_none()
         {
             return Ok(with_whole_face(seen, shown, self.one_values));

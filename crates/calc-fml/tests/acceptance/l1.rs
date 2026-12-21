@@ -524,6 +524,16 @@ mod arrays {
         assert_eq!(book.dynamic("=CHOOSEROWS(B1:B2,HSTACK(\"a\",LAMBDA(x,x)))"), e(W::Value));
         assert_eq!(book.dynamic("=CHOOSEROWS(B1:B2,HSTACK(9,LAMBDA(x,x)))"), e(W::Value));
         assert_eq!(book.dynamic("=CHOOSECOLS(B1:B2,HSTACK(1,LAMBDA(x,x)),#N/A)"), e(W::NA));
+        // A LAMBDA selector is read where it stands, as an array's cell; a first argument of
+        // several areas reads only the selectors given as one value before #REF! (cfr2
+        // fx-fn-82e-6: `=CHOOSEROWS(B1:B5,LAMBDA(x,x),#N/A)` #N/A, `..{1},LAMBDA(x,x))` #CALC!,
+        // `..9,LAMBDA(x,x))` #VALUE!, `=CHOOSEROWS((B1:B2,C1:C2),HSTACK(LAMBDA(x,x),1))` #REF!,
+        // `=CHOOSEROWS((B1:B2,C1:C2),{"a"},#N/A)` #N/A).
+        assert_eq!(book.dynamic("=CHOOSEROWS(B1:B2,LAMBDA(x,x),#N/A)"), e(W::NA));
+        assert_eq!(book.dynamic("=CHOOSEROWS(B1:B2,{1},LAMBDA(x,x))"), e(W::Calc));
+        assert_eq!(book.dynamic("=CHOOSEROWS(B1:B2,9,LAMBDA(x,x))"), e(W::Value));
+        assert_eq!(book.dynamic("=CHOOSEROWS((B1:B2,A1:A2),HSTACK(LAMBDA(x,x),1))"), e(W::Ref));
+        assert_eq!(book.dynamic("=CHOOSEROWS((B1:B2,A1:A2),{\"a\"},#N/A)"), e(W::NA));
     }
 
     /// W111 typed cases 00766-00770: scalar WRAPCOLS vectors retain their value
@@ -817,6 +827,9 @@ mod arrays {
             (format!("=OFFSET(A1,COUNT({u})-2,0,2)"), vec![n(2.0), n(3.0)]),
             (format!("=OFFSET(A1:A2,COUNT({u})-2,0)"), vec![n(2.0), n(3.0)]),
             (format!(r#"=INDIRECT("A"&(COUNT({u})-1)&":A"&COUNT({u}))"#), vec![n(2.0), n(3.0)]),
+            // TRIMRANGE of such an area shows the whole's area too (cfr2 fx-fn-s7s-1, A1:A5 holding
+            // 10..50: `=TRIMRANGE(OFFSET(A1,COUNT(U)-2,0,2))` spills 20;30).
+            (format!("=TRIMRANGE(OFFSET(A1,COUNT({u})-2,0,2))"), vec![n(2.0), n(3.0)]),
             (format!("=ROWS(OFFSET(A1,COUNT({u})-2,0,2))"), vec![e(W::Ref)]),
             (format!("=SUM(OFFSET(A1,COUNT({u})-2,0,2))"), vec![e(W::Ref)]),
             (format!("=TYPE(OFFSET(A1,COUNT({u})-2,0,2))"), vec![n(64.0)]),
