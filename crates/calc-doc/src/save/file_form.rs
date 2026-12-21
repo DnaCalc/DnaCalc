@@ -711,18 +711,37 @@ impl Walk<'_, '_> {
                 multi = true;
             }
         }
-        // INDEX with a row or column number of 0 gives a whole column or row.
+        // INDEX with a row or column number of 0 gives a whole column or row: of a reference a
+        // reference, and of a value an array the function makes, which a value parameter lifts
+        // over as over SEQUENCE's, so the formula is a dynamic array (Excel 16.0.20625, sweep280
+        // whole r16 bx1: `=EDATE(INDEX(1,0,0),0)` #VALUE!, the dynamic answer, where cfr2
+        // fx-fn-pxt-1's `=@EDATE(INDEX(1,0,0),0)`, stored without its `@` as a legacy formula, is 1).
+        let mut index_array = false;
         if rule == FileShapeRule::IndexNumbers
             && arguments.iter().skip(1).take(2).any(|argument| {
                 argument.kind() == SyntaxKind::NumberLiteralExpr && argument.text().trim() == "0"
             })
         {
             multi = true;
+            index_array = arguments.first().zip(shapes.first()).is_some_and(|(argument, shape)| {
+                shape.constant_array
+                    || shape.array_result
+                    || matches!(
+                        argument.kind(),
+                        SyntaxKind::NumberLiteralExpr
+                            | SyntaxKind::StringLiteralExpr
+                            | SyntaxKind::ErrorLiteralExpr
+                    )
+                    || ["TRUE", "FALSE"]
+                        .iter()
+                        .any(|logical| argument.text().trim().eq_ignore_ascii_case(logical))
+            });
         }
         let group_cells = matches!(upper.as_str(), "GROUPBY" | "PIVOTBY")
             || (grouped_index && !(literal_index && arguments.len() >= 3));
         let one_element = one_row && !multi;
-        let array_result = base && declaration.is_some_and(|d| !d.result().may_be_reference_or_callable());
+        let array_result = index_array
+            || (base && declaration.is_some_and(|d| !d.result().may_be_reference_or_callable()));
         let vector = if one_element { VectorShape::Single } else { VectorShape::default() };
         Ok(Shape {
             multi: multi || one_element,

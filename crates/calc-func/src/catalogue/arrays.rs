@@ -191,20 +191,8 @@ fn by_area(
         };
     }
     let count = cells.len();
-    let shape = if column {
-        ArrayShape {
-            rows: count,
-            cols: 1,
-        }
-    } else {
-        ArrayShape {
-            rows: 1,
-            cols: count,
-        }
-    };
-    Ok(Some(CalcValue::array(
-        CalcArray::new(shape, cells).expect("one cell per item of the shape"),
-    )))
+    let (rows, cols) = if column { (count, 1) } else { (1, count) };
+    result(site, k::made_array(rows, cols, cells)).map(Some)
 }
 
 /// A kernel's result: its array, or its failure as a worksheet error (a coercion calc-func does
@@ -302,7 +290,7 @@ fn filter(site: &Site<'_>, args: &[CalcValue], services: &mut EvalServices<'_>) 
                     .map(|(r, c)| held.get(r, c).expect("a kept cell").clone())
                     .collect()
             };
-            result(site, k::filtered_array(rows.len(), cols.len(), cells))
+            result(site, k::made_array(rows.len(), cols.len(), cells))
         }
         None if args.get(2).is_none_or(CalcValue::is_missing) => fail(WorksheetErrorCode::Calc),
         // The fallback is given back as it came, but an array taken out of a group's cell is given

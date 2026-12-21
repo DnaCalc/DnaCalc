@@ -6551,8 +6551,16 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn a_legacy_formula_gives_the_first_element_of_an_array_over_a_box() {
+        let environment = crate::CalcEnvironment::dates(crate::DateSystem::System1900);
         let in_form = |formula: &str, form: FormulaForm| {
-            evaluated_in_form(&NumericMode::Fast, formula, CalcValue::empty(), form).unwrap()
+            evaluated_in_form_with(
+                &NumericMode::Fast,
+                formula,
+                CalcValue::empty(),
+                form,
+                Some(environment),
+            )
+            .unwrap()
         };
         let box7 = r#"INDEX(GROUPBY({"a";"a";"b"},{7;2;3},LAMBDA(x,x),0,0),1,2)"#;
         let box9 = r#"INDEX(GROUPBY({"a";"a";"b"},{9;8;2},LAMBDA(x,x),0,0),1,2)"#;
