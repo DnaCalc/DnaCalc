@@ -512,12 +512,14 @@ ported_shared_family! {
         // number above -1, so it is #VALUE! as a guess of -1 is (cfr2 S07, Excel 16.0.20625, C6 =
         // ROUND(8E+307*2,-308): `=RATE(10,-100,1000,0,0,C6)` is #VALUE!).
         let g = if a.len() > 5 { Some(num_as_stored(s, a, 5)?) } else { None };
-        // Read every argument before rejecting an overflow number in nper, pmt, pv, fv or type as
-        // #NUM! (cfr2 flag-233, Excel 16.0.20625, A5 = ROUND(8E+307*2,-308):
-        // `=RATE(10,A5,1000,NA())` is #N/A).
+        // Every argument is read, then the guess is tested, and only then is an overflow number in
+        // nper, pmt, pv, fv or type #NUM! (cfr2 flag-233 and flag-307, Excel 16.0.20625, A5 =
+        // ROUND(8E+307*2,-308): `=RATE(10,A5,1000,NA())` is #N/A, `=RATE(10,A5,1000,0,0,-2)` and
+        // `=RATE(10,-100,1000,0,A5,A5)` #VALUE!).
+        let guess = tv::rate_guess(g).map_err(|error| Exit::Error(tv_error(error)))?;
         none_past_range(&[nper, pmt, pv, fv, type_number])?;
         let t = timing(crate::coerce::number_is_true(type_number));
-        let value = tv::rate(nper, pmt, pv, fv, t, g);
+        let value = tv::rate(nper, pmt, pv, fv, t, Some(guess));
         out_with_subnormal(s, value.map_err(tv_error))
     }
     6 npv_fn |s, a, sv| {
@@ -803,5 +805,13 @@ mod tests {
         assert_eq!(call(&[CalcValue::number(10.0), CalcValue::number(-100.0), CalcValue::number(1000.0), CalcValue::number(0.0), neg_overflow()]).unwrap(), CalcValue::error(W::Num));
         assert_eq!(call(&[CalcValue::number(10.0), CalcValue::number(-100.0), CalcValue::number(1000.0), CalcValue::number(0.0), CalcValue::number(0.0), pos_overflow()]).unwrap(), CalcValue::error(W::Value));
         assert_eq!(call(&[CalcValue::number(10.0), CalcValue::number(-100.0), CalcValue::number(1000.0), CalcValue::number(0.0), CalcValue::number(0.0), neg_overflow()]).unwrap(), CalcValue::error(W::Value));
+        // The guess is tested before an overflow nper..type is #NUM! (cfr2 flag-307, Excel
+        // 16.0.20625: `=RATE(10,A5,1000,0,0,A5)`, `=RATE(10,A5,1000,0,0,-2)`,
+        // `=RATE(10,-100,1000,0,A5,-2)` and `=RATE(10,-100,1000,0,A5,A5)` are #VALUE!).
+        let n = CalcValue::number;
+        assert_eq!(call(&[n(10.0), pos_overflow(), n(1000.0), n(0.0), n(0.0), pos_overflow()]).unwrap(), CalcValue::error(W::Value));
+        assert_eq!(call(&[n(10.0), pos_overflow(), n(1000.0), n(0.0), n(0.0), n(-2.0)]).unwrap(), CalcValue::error(W::Value));
+        assert_eq!(call(&[n(10.0), n(-100.0), n(1000.0), n(0.0), pos_overflow(), n(-2.0)]).unwrap(), CalcValue::error(W::Value));
+        assert_eq!(call(&[n(10.0), n(-100.0), n(1000.0), n(0.0), pos_overflow(), pos_overflow()]).unwrap(), CalcValue::error(W::Value));
     }
 }

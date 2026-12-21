@@ -344,6 +344,26 @@ pub fn nper(
     }
 }
 
+/// RATE's starting guess (0.1 when left out). The guess has its own domain error, tested before
+/// any other number of the call: a guess that is not above -1 is #VALUE!, and Excel's number past
+/// the largest double (stored as NaN) is not above -1 (cfr2 S07 and flag-307, Excel 16.0.20625,
+/// A5 = ROUND(8E+307*2,-308): RATE(10,-100,1000,0,0,A5) and RATE(10,A5,1000,0,0,-2) are #VALUE!).
+pub fn rate_guess(guess: Option<f64>) -> Result<f64, FinancialError> {
+    let guess = guess.unwrap_or(0.1);
+    let tracing = crate::trace::is_active();
+    if tracing {
+        crate::trace::observe_boundary("guess_neg_one", guess, -1.0);
+    }
+    if guess > -1.0 {
+        Ok(guess)
+    } else {
+        if tracing {
+            crate::trace::hit(0);
+        }
+        Err(FinancialError::Value)
+    }
+}
+
 pub fn rate(
     periods: f64,
     payment_value: f64,
@@ -352,20 +372,8 @@ pub fn rate(
     timing: PaymentTiming,
     guess: Option<f64>,
 ) -> Result<f64, FinancialError> {
-    let guess = guess.unwrap_or(0.1);
+    let guess = rate_guess(guess)?;
     let tracing = crate::trace::is_active();
-    if tracing {
-        crate::trace::observe_boundary("guess_neg_one", guess, -1.0);
-    }
-    // The initial guess has its own domain error: a guess that is not above -1 is #VALUE!, and
-    // Excel's number past the largest double (stored as NaN) is not above -1 (cfr2 S07, Excel
-    // 16.0.20625: RATE(10,-100,1000,0,0,ROUND(8E+307*2,-308)) is #VALUE!).
-    if !(guess > -1.0) {
-        if tracing {
-            crate::trace::hit(0);
-        }
-        return Err(FinancialError::Value);
-    }
     let result = rate_secant(
         periods,
         payment_value,
