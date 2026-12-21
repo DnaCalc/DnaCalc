@@ -2192,8 +2192,6 @@ dependencies = [
  "calc-skin",
  "calc-skin-host",
  "calc-verdict",
- "dna-calc-protocol",
- "dna-calc-worker",
  "dna-skin-runtime",
  "getrandom 0.4.3",
  "httparse",

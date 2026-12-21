@@ -1,15 +1,13 @@
-//! Loopback browser carrier for the application's native workbook Server (dc-icq4.4).
+//! Loopback browser carrier for Classic's native workbooks (dc-icq4.4): each page worker's skin
+//! channel is a workbook of the one runtime on the owner thread.
 //! The URL is a per-run capability: never include request paths in diagnostics.
 use crate::application_addins::{ApplicationAddins, VbaAddins, vba_path};
 use crate::office_connection::OfficeConnection;
 use crate::office_page::{self, OfficePage};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use calc_addin_host::Document;
-use calc_macro_security::{MacroPolicy, MacroSecurity, SERVE_MACRO_LEVEL_FLAG};
+use calc_macro_security::{MacroSecurity, SERVE_MACRO_LEVEL_FLAG};
 use calc_platform_desktop::assets::{self, Assets};
-use dna_calc_protocol::{self as wire, Event, FromServer};
-use dna_calc_worker::message::{self, AddinCommand, DesktopCommand, PageMessage};
-use dna_calc_worker::server::Server;
 use std::{
     collections::BTreeMap,
     io::{Read, Write},
@@ -32,10 +30,6 @@ const BRIDGE: &str = include_str!("../../dna-calc-preview/web/desktop-bridge.js"
 const USERFORM_SCRIPT: &str = include_str!("../../dna-calc-preview/web/userform.js");
 /// The mark of a UserForm message on the socket, both ways.
 const FORM_MARK: &str = "@form\u{2}";
-const MSGBOX_HELLO: &str = "hello:vba-msgbox";
-const VBA_DIALOGS_HELLO: &str = "hello:vba-dialogs";
-const PAGE_HELLO: &str = "hello:vba-autofit";
-static NEXT_VBA_DIALOG: AtomicU64 = AtomicU64::new(1);
 const MAX_HEADER: usize = 16 * 1024;
 static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
 const STACK: usize = 256 * 1024 * 1024;
@@ -172,7 +166,7 @@ impl Runner {
                 let startup = (|| {
                     let runtime = calc_host::automation::HostRuntime::new();
                     // The add-ins load before the first workbook.
-                    runtime.set_regional_options(&dna_calc_worker::workbook::host_options());
+                    runtime.set_regional_options(&regional_options());
                     runtime.set_scheduled_macro_clock(calc_host_vba::files::native_vba_clock());
                     let addins = ApplicationAddins::load(&paths, level, &NO_DOCUMENT)?;
                     let mut vba = VbaAddins::default();
@@ -456,18 +450,16 @@ fn post(
 
 type Packets = Vec<(String, Option<Vec<u8>>)>;
 
-fn server_packets(server: &mut Server, out: &mut Packets) -> Result<(), String> {
-    for event in server.take_events() {
-        match event {
-            Event::Tiles(batch) => out.push((wire::TILE_TAG.to_owned(), Some(wire::encode_tiles(&batch)?))),
-            event => out.push((wire::encode(&FromServer::Event(event)), None)),
-        }
+/// The regional settings of every workbook of this process: en-US, as the browser page's when the
+/// browser names none.
+fn regional_options() -> calc_host::HostOptions {
+    calc_host::HostOptions {
+        locale: calc_host::FormatProfile::for_culture("en-US"),
+        ..calc_host::HostOptions::default()
     }
-    Ok(())
 }
 
 enum Entry {
-    Legacy(Server),
     /// A skin channel and the runtime workbook it is attached to.
     Skin(calc_skin_host::WireSession, u64),
     Office(OfficeConnection),
@@ -476,7 +468,6 @@ enum Entry {
 impl Entry {
     fn workbook_incarnation(&self, runtime: &calc_host::automation::HostRuntime) -> Option<calc_skin::WorkbookId> {
         match self {
-            Self::Legacy(server) => Some(server.book().host().skin_stamp().workbook),
             Self::Skin(_, book) => Some(runtime.session_of(*book)?.borrow().host().skin_stamp().workbook),
             Self::Office(_) => None,
         }
@@ -488,10 +479,6 @@ impl Entry {
         call: impl FnOnce(&Rc<calc_host::automation::HostRuntime>, &mut calc_host::HostSession) -> R,
     ) -> Option<R> {
         match self {
-            Self::Legacy(server) => {
-                let runtime = server.runtime().clone();
-                Some(server.book_mut().with_automation_session(|session| call(&runtime, session)))
-            }
             Self::Skin(skin, _) => Some(skin.host().with_session(
                 calc_skin::SelectionCause::Macro { procedure: "Office.js".into() },
                 |session| call(runtime, session),
@@ -502,7 +489,6 @@ impl Entry {
 
     fn workbook_posts(&mut self, posts: &mut Packets) -> Result<(), String> {
         match self {
-            Self::Legacy(server) => server_packets(server, posts),
             Self::Skin(skin, _) => {
                 posts.extend(skin.drain_packets());
                 Ok(())
@@ -525,104 +511,7 @@ enum Out {
     Form(String),
     /// Nothing to send: whether the connection still listens.
     Probe,
-    VbaDialog { event: Box<Event>, pending: PendingDialog },
     Fail(String),
-}
-
-// The workbook owns the running VBA invocation and the connection owns its pending answer.
-struct PendingDialog {
-    channel: u32,
-    epoch: u64,
-    id: u64,
-    answer: BrowserAnswer,
-}
-
-enum BrowserAnswer {
-    MsgBox { buttons: Vec<i32>, send: mpsc::Sender<i32> },
-    InputBox(mpsc::Sender<String>),
-    Print(mpsc::Sender<Result<(), String>>),
-    AutoFit(mpsc::Sender<Result<Vec<(u32, u64)>, String>>),
-}
-
-fn next_vba_dialog() -> Option<u64> {
-    NEXT_VBA_DIALOG
-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
-        .ok()
-}
-
-fn msgbox_handler(channel: u32, epoch: u64, out: mpsc::Sender<Out>) -> Arc<calc_host_vba::MsgBoxHandler> {
-    Arc::new(move |prompt, buttons, default_button| {
-        let id = next_vba_dialog()?;
-        let (answer, replies) = mpsc::channel();
-        out.send(Out::VbaDialog {
-            event: Box::new(Event::VbaMsgBox(wire::VbaMsgBox {
-                id,
-                prompt: prompt.into(),
-                buttons: buttons.to_vec(),
-                default_button,
-            })),
-            pending: PendingDialog {
-                channel,
-                epoch,
-                id,
-                answer: BrowserAnswer::MsgBox { buttons: buttons.to_vec(), send: answer },
-            },
-        })
-        .ok()?;
-        replies.recv().ok()
-    })
-}
-
-fn inputbox_handler(channel: u32, epoch: u64, out: mpsc::Sender<Out>) -> Arc<calc_host_vba::InputBoxHandler> {
-    Arc::new(move |prompt, default_text| {
-        let id = next_vba_dialog()?;
-        let (answer, replies) = mpsc::channel();
-        out.send(Out::VbaDialog {
-            event: Box::new(Event::VbaInputBox(wire::VbaInputBox {
-                id,
-                prompt: prompt.into(),
-                default_text: default_text.into(),
-            })),
-            pending: PendingDialog { channel, epoch, id, answer: BrowserAnswer::InputBox(answer) },
-        }).ok()?;
-        replies.recv().ok()
-    })
-}
-
-fn present_print(
-    channel: u32,
-    epoch: u64,
-    out: &mpsc::Sender<Out>,
-    make_job: impl FnOnce(u64) -> wire::VbaPrint,
-) -> Result<(), String> {
-    let id = next_vba_dialog().ok_or("The VBA dialog identity budget was exhausted")?;
-    let (answer, replies) = mpsc::channel();
-    out.send(Out::VbaDialog {
-        event: Box::new(Event::VbaPrint(Box::new(make_job(id)))),
-        pending: PendingDialog { channel, epoch, id, answer: BrowserAnswer::Print(answer) },
-    }).map_err(|_| "The browser disconnected while printing")?;
-    replies.recv().map_err(|_| "The browser disconnected while printing")?
-}
-
-fn measure_autofit(
-    channel: u32,
-    epoch: u64,
-    out: &mpsc::Sender<Out>,
-    rows: bool,
-    cells: Vec<wire::Cell>,
-) -> Result<Vec<(u32, u64)>, String> {
-    let id = next_vba_dialog().ok_or("The VBA dialog identity budget was exhausted")?;
-    let (answer, replies) = mpsc::channel();
-    out.send(Out::VbaDialog {
-        event: Box::new(Event::VbaAutoFit(wire::VbaAutoFit { id, rows, cells })),
-        pending: PendingDialog { channel, epoch, id, answer: BrowserAnswer::AutoFit(answer) },
-    }).map_err(|_| "The browser disconnected while fitting contents")?;
-    replies.recv_timeout(Duration::from_secs(10))
-        .map_err(|_| "The browser did not return text measurements")?
-}
-
-fn supports_vba_dialogs(hello: &str) -> bool {
-    matches!(hello, MSGBOX_HELLO | VBA_DIALOGS_HELLO | PAGE_HELLO)
 }
 
 fn channel_message(text: &str) -> Result<(u32, &str), String> {
@@ -638,7 +527,7 @@ fn channel_message(text: &str) -> Result<(u32, &str), String> {
 /// What a connection thread sends to the owner thread.
 enum ToOwner {
     Join(u64, mpsc::Sender<Out>),
-    Text(u64, String, Option<u64>),
+    Text(u64, String),
     Leave(u64),
     #[cfg(test)]
     Books(mpsc::Sender<Vec<(u64, bool)>>),
@@ -649,8 +538,6 @@ enum ToOwner {
 struct Conn {
     out: mpsc::Sender<Out>,
     channels: BTreeMap<u32, Entry>,
-    /// Open workbooks a channel has put aside while presenting an installed add-in.
-    parked: BTreeMap<u32, Vec<Server>>,
 }
 
 /// The one runtime of this `serve` process. `HostRuntime` is not `Send`, so it lives on one owner thread;
@@ -682,9 +569,6 @@ impl Owner {
     ) {
         let forms = userforms::BrowserForms::new(form_inputs);
         calc_host_vba::userforms::set_form_presenter(Some(Rc::new(userforms::Presenter(forms.clone()))));
-        // The page worker samples its owner's clock on open and Calculate Now. Install the runner's
-        // existing UTC clock on this thread, before constructing any channel's Server.
-        dna_calc_worker::workbook::set_native_clock(|| Some(crate::session::clock_now()));
         let mut owner = Owner {
             runtime,
             conns: BTreeMap::new(),
@@ -717,20 +601,17 @@ impl Owner {
     fn handle(&mut self, message: ToOwner) {
         match message {
             ToOwner::Join(id, out) => {
-                self.conns.insert(id, Conn { out, channels: BTreeMap::new(), parked: BTreeMap::new() });
+                self.conns.insert(id, Conn { out, channels: BTreeMap::new() });
             }
             ToOwner::Leave(id) => {
                 if let Some(conn) = self.conns.remove(&id) {
                     for entry in conn.channels.into_values() {
                         self.release(entry);
                     }
-                    for server in conn.parked.into_values().flatten() {
-                        self.runtime.detach_workbook(server.workbook_id());
-                    }
                 }
             }
-            ToOwner::Text(id, text, modal_epoch) => {
-                if let Err(reason) = self.text(id, &text, modal_epoch)
+            ToOwner::Text(id, text) => {
+                if let Err(reason) = self.text(id, &text)
                     && let Some(conn) = self.conns.get(&id)
                 {
                     let _ = conn.out.send(Out::Fail(reason));
@@ -759,74 +640,16 @@ impl Owner {
     fn release(&self, entry: Entry) {
         match entry {
             Entry::Skin(_, book) => self.runtime.detach_workbook(book),
-            Entry::Legacy(server) if !server.attached_addin() => self.runtime.detach_workbook(server.workbook_id()),
-            Entry::Legacy(_) | Entry::Office(_) => {}
-        }
-    }
-
-    fn sync_presented_addins(&mut self) {
-        if self.vba.is_empty() && self.conns.values().all(|conn| conn.parked.is_empty()) {
-            return;
-        }
-        let active = self.runtime.active_workbook();
-        for (&id, conn) in &mut self.conns {
-            for (&channel, entry) in &mut conn.channels {
-                let Entry::Legacy(server) = entry else { continue };
-                let previously_shown = server.workbook_id();
-                let focused = self.active == Some((id, channel));
-                let keep_attached = if focused {
-                    active == Some(previously_shown)
-                } else {
-                    !self.runtime.is_addin(previously_shown)
-                        && self.runtime.session_of(previously_shown).is_some()
-                };
-                if server.attached_addin() && keep_attached {
-                    continue;
-                }
-                if let Some(parked) = conn.parked.get_mut(&channel) {
-                    let selected = if focused {
-                        parked.iter().position(|book| Some(book.workbook_id()) == active)
-                    } else {
-                        None
-                    };
-                    let restore = if server.attached_addin() {
-                        selected.or_else(|| parked.len().checked_sub(1))
-                    } else {
-                        selected
-                    };
-                    if let Some(index) = restore {
-                        server.retire_presentation();
-                        let outgoing = std::mem::replace(server, parked.remove(index));
-                        if !outgoing.attached_addin() {
-                            parked.push(outgoing);
-                        }
-                    }
-                }
-                if focused
-                    && let Some(workbook) = active
-                    && let Some((project, level)) = self.vba.editing_project(workbook)
-                    && let Some(session) = self.runtime.session_of(workbook)
-                {
-                    let view = server.present_addin(workbook, session, project, level);
-                    server.retire_presentation();
-                    conn.parked.entry(channel).or_default().push(std::mem::replace(server, view));
-                }
-                if server.workbook_id() != previously_shown {
-                    self.bound = None;
-                    let event = server.workbook_presented();
-                    let _ = conn.out.send(Out::Post(channel, wire::encode(&FromServer::Event(event)), None));
-                }
-            }
-            conn.parked.retain(|_, books| !books.is_empty());
+            Entry::Office(_) => {}
         }
     }
 
     fn open_skin(&mut self) -> Result<Entry, String> {
-        // As the old page's channels and the program's Classic: en-US regional settings, and the
-        // runner's clock for NOW and TODAY (dc-56dmz).
+        // As the program's Classic: en-US regional settings, and the runner's clock for NOW and
+        // TODAY (dc-56dmz).
         let (skin, book) = calc_skin_host::WireSession::open_blank_in_with(
             self.runtime.clone(),
-            dna_calc_worker::workbook::host_options(),
+            regional_options(),
         )
         .map_err(|err| format!("{err:?}"))?;
         skin.host().set_wall_clock(|| Some(crate::session::clock_now()));
@@ -840,23 +663,12 @@ impl Owner {
         Ok(Entry::Skin(skin, book))
     }
 
-    fn text(&mut self, id: u64, text: &str, modal_epoch: Option<u64>) -> Result<(), String> {
+    fn text(&mut self, id: u64, text: &str) -> Result<(), String> {
         let (channel, text) = channel_message(text)?;
-        let measure = self.conns.get(&id).and_then(|conn| conn.channels.get(&channel))
-            .and_then(|entry| match entry {
-                Entry::Legacy(server) => server.autofit_measurement(),
-                _ => None,
-            });
-        if let Some(measure) = measure {
-            calc_host::automation::with_autofit_measurement(
-                &measure, || self.channel_text(id, channel, text, modal_epoch),
-            )
-        } else {
-            self.channel_text(id, channel, text, modal_epoch)
-        }
+        self.channel_text(id, channel, text)
     }
 
-    fn channel_text(&mut self, id: u64, channel: u32, text: &str, modal_epoch: Option<u64>) -> Result<(), String> {
+    fn channel_text(&mut self, id: u64, channel: u32, text: &str) -> Result<(), String> {
         if matches!(self.conns.get(&id).and_then(|conn| conn.channels.get(&channel)), Some(Entry::Office(_))) {
             return self.office_text(id, channel, text);
         }
@@ -877,44 +689,6 @@ impl Owner {
         if text == calc_skin_host::SKIN_HANDSHAKE {
             let skin = self.open_skin()?;
             replaced = self.conns.get_mut(&id).and_then(|c| c.channels.insert(channel, skin));
-        } else if text == "hello" || supports_vba_dialogs(text) {
-            let mut server = Server::new_in_runtime(self.runtime.clone());
-            if let (Some(epoch), Some(conn)) = (modal_epoch, self.conns.get(&id)) {
-                server.set_msgbox_handler(msgbox_handler(channel, epoch, conn.out.clone()));
-                if matches!(text, VBA_DIALOGS_HELLO | PAGE_HELLO) {
-                    server.set_inputbox_handler(inputbox_handler(channel, epoch, conn.out.clone()));
-                    let out = conn.out.clone();
-                    server.set_print_output(move |document, preview| {
-                        present_print(channel, epoch, &out, |id| wire::VbaPrint { id, document, preview })
-                    });
-                }
-                if text == PAGE_HELLO {
-                    let out = conn.out.clone();
-                    server.set_autofit_measurement(move |rows, cells| {
-                        measure_autofit(channel, epoch, &out, rows, cells)
-                    });
-                }
-            }
-            server.set_calculation_budget(calc_host::WorkBudget::evaluations(64));
-            let policy = if self.addins.native_enabled() || !self.addins.office.loaded.is_empty() {
-                MacroPolicy::pinned_for_serve(self.level)
-            } else {
-                MacroPolicy::stored(self.level)
-            };
-            server.set_macro_policy(policy);
-            let functions = self.vba.functions(self.addins.functions())?;
-            if functions.names().next().is_some() {
-                server.set_user_functions(functions);
-            }
-            if !self.vba.is_empty() {
-                server.focus_for_addins(crate::session::MAX_VBA_STEPS)?;
-                self.active = Some((id, channel));
-            }
-            if let Some(rtd) = self.addins.rtd_connector() {
-                server.set_rtd_connector(rtd);
-            }
-            replaced = self.conns.get_mut(&id).and_then(|c| c.channels.insert(channel, Entry::Legacy(server)));
-            posts.push((wire::encode(&FromServer::Started), None));
         } else if text == "bye" {
             replaced = self.conns.get_mut(&id).and_then(|c| c.channels.remove(&channel));
         } else {
@@ -940,200 +714,13 @@ impl Owner {
                     }
                     posts.extend(skin.handle_text(control, bytes));
                 }
-                Some(Entry::Legacy(server)) => {
-                    let message = PageMessage::decode(control, bytes);
-                    if message.as_ref().is_ok_and(PageMessage::reports_window_visible_range) {
-                        let (reply, bytes) = message::answer(server, message);
-                        self.send(id, channel, vec![(reply, bytes)]);
-                        return Ok(());
-                    }
-                    self.active = Some((id, channel));
-                    if let Some(outlet) = outlet {
-                        self.forms.set_outlet(outlet);
-                    }
-                    if let Ok(page) = &message
-                        && let Some(DesktopCommand::Addin(command)) = page.desktop_command(false)
-                    {
-                        let reply = page.addins(self.addin_command(id, channel, command));
-                        self.send(id, channel, vec![(reply, None)]);
-                        self.sync_presented_addins();
-                        return Ok(());
-                    }
-                    if !self.vba.is_empty() {
-                        server.focus_for_addins(crate::session::MAX_VBA_STEPS)?;
-                    }
-                    let workbook = server.workbook_id();
-                    let (reply, bytes) = message::answer(server, message);
-                    if !self.vba.is_empty() && server.workbook_id() != workbook {
-                        server.focus_for_addins(crate::session::MAX_VBA_STEPS)?;
-                    }
-                    server_packets(server, &mut posts)?;
-                    posts.push((reply, bytes));
-                }
                 Some(Entry::Office(_)) | None => {}
             }
         }
         if let Some(entry) = replaced {
             self.release(entry);
-            if let Some(parked) = self.conns.get_mut(&id).and_then(|conn| conn.parked.remove(&channel)) {
-                for server in parked {
-                    self.runtime.detach_workbook(server.workbook_id());
-                }
-            }
         }
         self.send(id, channel, posts);
-        self.sync_presented_addins();
-        Ok(())
-    }
-
-    fn addin_command(
-        &mut self,
-        id: u64,
-        channel: u32,
-        command: AddinCommand<'_>,
-    ) -> Result<wire::AddinList, String> {
-        let answers = match self.conns.get(&id).and_then(|conn| conn.channels.get(&channel)) {
-            Some(Entry::Legacy(server)) => server.addin_dialogs(),
-            _ => Default::default(),
-        };
-        answers.capture(|| self.update_addins(id, channel, command)).0
-    }
-
-    fn update_addins(
-        &mut self,
-        id: u64,
-        channel: u32,
-        command: AddinCommand<'_>,
-    ) -> Result<wire::AddinList, String> {
-        match command {
-            AddinCommand::List => {
-                if !self.vba.is_empty() {
-                    self.focus_addin_workbook(id, channel)?;
-                }
-            }
-            AddinCommand::Choose => return Err("Enter the add-in's path on the server".into()),
-            AddinCommand::LoadVba(path, level) => {
-                if !vba_path(path) {
-                    return Err("Choose an Excel VBA add-in (.xla or .xlam)".into());
-                }
-                self.load_vba_addin(id, channel, path, level)?;
-            }
-            AddinCommand::Load(path) if vba_path(path) => {
-                self.load_vba_addin(id, channel, path, self.level)?;
-            }
-            AddinCommand::Load(path) => {
-                self.addins.load_native(Path::new(path), &NO_DOCUMENT)
-                    .map_err(|why| self.addins.native_load_note().unwrap_or(why))?;
-                if let Err(why) = self.publish_addin_functions() {
-                    self.addins.unload_native(Path::new(path))?;
-                    return Err(why);
-                }
-            }
-            AddinCommand::RibbonAction(path, control, action) => {
-                self.focus_addin_workbook(id, channel)?;
-                let in_table = match self.conns.get(&id).and_then(|conn| conn.channels.get(&channel)) {
-                    Some(Entry::Legacy(server)) => {
-                        let session = server.book().session();
-                        session.active_chart().is_none() && session.selection().active.is_some_and(|at| {
-                            session.host().model().definitions().tables().iter().any(|table| table.area.contains(at))
-                        })
-                    }
-                    _ => false,
-                };
-                if let Err(why) = self.vba.ribbon_action(path, control, action, in_table) {
-                    self.post_addin_workbook_changes();
-                    return Err(why);
-                }
-            }
-            AddinCommand::LegacyMenuAction(token, opening) => {
-                self.focus_addin_workbook(id, channel)?;
-                if let Err(why) = self.runtime.press_command_bar_button(token, opening) {
-                    self.post_addin_workbook_changes();
-                    return Err(why.description());
-                }
-            }
-            AddinCommand::DismissCommandBarPopup(token) => self.runtime.dismiss_command_bar_popup(token),
-            AddinCommand::Unload(path) if vba_path(path) => {
-                self.focus_addin_workbook(id, channel)?;
-                self.vba.unload(path)?;
-                self.publish_addin_functions()?;
-            }
-            AddinCommand::Unload(path) => {
-                let result = self.addins.unload_native(Path::new(path));
-                // A close routine can report an error after its registrations were removed.
-                self.publish_addin_functions()?;
-                result?;
-            }
-        }
-        let mut list = self.addins.list();
-        list.vba_levels.push(MacroSecurity::Guarded);
-        if self.level == MacroSecurity::Unguarded {
-            list.vba_levels.push(MacroSecurity::Unguarded);
-        }
-        self.vba.describe(&mut list);
-        list.command_bar_popup = self.runtime.command_bar_popup().map(crate::addin_ribbon::command_bar_popup);
-        if let Some(tab) = crate::addin_ribbon::command_bars(&self.runtime) {
-            crate::application_addins::merge_ribbon_tab(&mut list.ribbon, tab);
-        }
-        self.post_addin_workbook_changes();
-        Ok(list)
-    }
-
-    fn focus_addin_workbook(&mut self, id: u64, channel: u32) -> Result<(), String> {
-        let Some(Entry::Legacy(server)) = self.conns.get_mut(&id)
-            .and_then(|conn| conn.channels.get_mut(&channel))
-        else {
-            return Err("Open a workbook before using the add-in panel".into());
-        };
-        server.focus_for_addins(crate::session::MAX_VBA_STEPS)
-    }
-
-    fn load_vba_addin(
-        &mut self,
-        id: u64,
-        channel: u32,
-        path: &str,
-        level: MacroSecurity,
-    ) -> Result<(), String> {
-        if level == MacroSecurity::Unguarded && self.level != MacroSecurity::Unguarded {
-            return Err("Start dnacalc serve with --macro-level unguarded to allow an Unguarded add-in".into());
-        }
-        self.focus_addin_workbook(id, channel)?;
-        self.vba.load(
-            path, &calc_host_vba::Placement::new_book_in(&self.runtime), level, self.addins.functions(), true, crate::session::MAX_VBA_STEPS,
-        )?;
-        self.publish_addin_functions()
-    }
-
-    fn publish_addin_functions(&mut self) -> Result<(), String> {
-        let functions = self.vba.functions(self.addins.functions())?;
-        let rtd = self.addins.rtd_connector();
-        for connection in self.conns.values_mut() {
-            for server in connection.parked.values_mut().flatten() {
-                server.set_user_functions(functions.clone());
-                if let Some(rtd) = &rtd {
-                    server.set_rtd_connector(rtd.clone());
-                }
-            }
-            for entry in connection.channels.values_mut() {
-                match entry {
-                    Entry::Legacy(server) => {
-                        server.set_user_functions(functions.clone());
-                        if let Some(rtd) = &rtd {
-                            server.set_rtd_connector(rtd.clone());
-                        }
-                    }
-                    Entry::Skin(skin, _) => {
-                        skin.host().set_external_functions(functions.clone())?;
-                        if let Some(rtd) = &rtd {
-                            skin.host().set_rtd_connector(rtd.clone());
-                        }
-                    }
-                    Entry::Office(_) => continue,
-                }
-            }
-        }
-        self.post_addin_workbook_changes();
         Ok(())
     }
 
@@ -1209,7 +796,6 @@ impl Owner {
     /// that does not hold a topic's lease ignores it), then calculates on its own tick.
     fn deliver_addin_results(&mut self) {
         let evaluating = self.conns.values().flat_map(|conn| conn.channels.values()).any(|entry| match entry {
-            Entry::Legacy(server) => server.has_pending_calculation(),
             Entry::Skin(skin, _) => skin.host().has_pending_calculation(),
             Entry::Office(_) => false,
         });
@@ -1224,21 +810,6 @@ impl Owner {
             for (&channel, entry) in &mut conn.channels {
                 let mut posts = Packets::new();
                 match entry {
-                    Entry::Legacy(server) => {
-                        for returned in &polled.returns {
-                            if let Some(token) =
-                                server.pending_async().into_iter().find(|token| token.request == returned.request)
-                            {
-                                server.complete_async(&token, failed(returned.value.clone()));
-                            }
-                        }
-                        for input in &polled.rtd {
-                            server.update_rtd(input.topic.clone(), input.lease, input.sequence, input.value.clone());
-                        }
-                        if let Err(reason) = server_packets(server, &mut posts) {
-                            let _ = conn.out.send(Out::Fail(reason));
-                        }
-                    }
                     Entry::Skin(skin, _) => {
                         skin.host().with_session(calc_skin::SelectionCause::Open, |session| {
                             for returned in &polled.returns {
@@ -1285,7 +856,6 @@ impl Owner {
             return;
         };
         let calculating = match entry {
-            Entry::Legacy(server) => server.has_pending_calculation(),
             Entry::Skin(skin, _) => skin.host().has_pending_calculation(),
             Entry::Office(_) => return,
         };
@@ -1362,18 +932,10 @@ impl Owner {
         };
         let entry = self.conns.get(&id).and_then(|conn| conn.channels.get(&channel));
         let ready = match entry {
-            Some(Entry::Legacy(server)) => !server.has_pending_calculation(),
             Some(Entry::Skin(skin, _)) => !skin.host().has_pending_calculation(),
             _ => false,
         };
-        let run = || self.runtime.run_due_scheduled_macro(ready);
-        let result = match entry {
-            Some(Entry::Legacy(server)) => match server.autofit_measurement() {
-                Some(measure) => calc_host::automation::with_autofit_measurement(&measure, run),
-                None => run(),
-            },
-            _ => run(),
-        };
+        let result = self.runtime.run_due_scheduled_macro(ready);
         if let Some(result) = result {
             if let Err(error) = result
                 && let Some(entry) = self.conns.get_mut(&id).and_then(|conn| conn.channels.get_mut(&channel))
@@ -1389,23 +951,11 @@ impl Owner {
     fn tick(&mut self, elapsed: Duration) {
         self.deliver_addin_results();
         self.run_due_vba_macro();
-        self.sync_presented_addins();
         self.run_addin_macros();
         for conn in self.conns.values_mut() {
             for (&channel, entry) in &mut conn.channels {
                 let mut posts = Packets::new();
                 match entry {
-                    Entry::Legacy(server) => {
-                        let calculating = server.has_pending_calculation();
-                        if calculating {
-                            server.advance_calculation();
-                        }
-                        if (calculating || server.has_application_updates())
-                            && let Err(reason) = server_packets(server, &mut posts)
-                        {
-                            let _ = conn.out.send(Out::Fail(reason));
-                        }
-                    }
                     Entry::Skin(skin, _) => posts = skin.tick(elapsed),
                     Entry::Office(_) => {}
                 }
@@ -1444,32 +994,13 @@ fn relay(
     forms: &mpsc::Sender<String>,
     replies: &mpsc::Receiver<Out>,
 ) -> Result<(), String> {
-    let mut modal_channels = BTreeMap::new();
-    let mut pending: Option<PendingDialog> = None;
     loop {
         match socket.read() {
             Ok(Message::Text(text)) => {
                 if let Some(input) = text.as_str().strip_prefix(FORM_MARK) {
                     forms.send(input.to_owned()).map_err(|_| "owner unavailable")?;
                 } else {
-                    let (channel, control) = channel_message(text.as_str())?;
-                    let mut modal_epoch = None;
-                    if supports_vba_dialogs(control) || matches!(control, "bye" | "hello" | calc_skin_host::SKIN_HANDSHAKE) {
-                        if supports_vba_dialogs(control) {
-                            let epoch = next_vba_dialog().ok_or("The VBA channel identity budget was exhausted")?;
-                            modal_channels.insert(channel, epoch);
-                            modal_epoch = Some(epoch);
-                        } else {
-                            modal_channels.remove(&channel);
-                        }
-                        if pending.as_ref().is_some_and(|exchange| exchange.channel == channel) {
-                            // Dropping the answer sender releases the waiting VBA invocation.
-                            pending = None;
-                        }
-                    }
-                    if !answer_vba_dialog(socket, channel, control, &mut pending)? {
-                        to_owner.send(ToOwner::Text(id, text.as_str().to_owned(), modal_epoch)).map_err(|_| "owner unavailable")?;
-                    }
+                    to_owner.send(ToOwner::Text(id, text.as_str().to_owned())).map_err(|_| "owner unavailable")?;
                 }
             }
             Ok(Message::Close(_)) | Err(tungstenite::Error::ConnectionClosed) => return Ok(()),
@@ -1490,83 +1021,10 @@ fn relay(
                     .send(Message::Text(format!("{FORM_MARK}{text}").into()))
                     .map_err(|_| "browser socket disconnected")?,
                 Out::Probe => {}
-                Out::VbaDialog { event, pending: exchange }
-                    if modal_channels.get(&exchange.channel) == Some(&exchange.epoch) => {
-                    post(socket, exchange.channel, &wire::encode(&FromServer::Event(*event)), None)?;
-                    pending = Some(exchange);
-                }
-                Out::VbaDialog { .. } => {}
                 Out::Fail(reason) => return Err(reason),
             }
         }
     }
-}
-
-fn answer_vba_dialog(
-    socket: &mut WebSocket<TcpStream>,
-    channel: u32,
-    control: &str,
-    pending: &mut Option<PendingDialog>,
-) -> Result<bool, String> {
-    if !control.contains("\"AnswerVbaMsgBox\"")
-        && !control.contains("\"AnswerVbaInputBox\"")
-        && !control.contains("\"AnswerVbaPrint\"")
-        && !control.contains("\"AnswerVbaAutoFit\"")
-    {
-        return Ok(false);
-    }
-    let Ok(wire::ToServer { id, request }) = wire::decode(control) else {
-        return Ok(false);
-    };
-    let exchange = pending.as_ref().filter(|exchange| exchange.channel == channel);
-    let (reply, failure) = match request {
-        wire::Request::AnswerVbaMsgBox { id, button } => {
-            let valid = exchange.is_some_and(|exchange| {
-                exchange.id == id && matches!(&exchange.answer, BrowserAnswer::MsgBox { buttons, .. } if buttons.contains(&button))
-            });
-            let delivered = valid && matches!(pending.take(), Some(PendingDialog {
-                answer: BrowserAnswer::MsgBox { send, .. }, ..
-            }) if send.send(button).is_ok());
-            (delivered.then_some(wire::Reply::VbaMsgBoxAnswered), "That VBA message box is not waiting for this button")
-        }
-        wire::Request::AnswerVbaInputBox { id, text } => {
-            let valid = exchange.is_some_and(|exchange| {
-                exchange.id == id && matches!(exchange.answer, BrowserAnswer::InputBox(_))
-            });
-            let delivered = valid && matches!(pending.take(), Some(PendingDialog {
-                answer: BrowserAnswer::InputBox(send), ..
-            }) if send.send(text.unwrap_or_default()).is_ok());
-            (delivered.then_some(wire::Reply::VbaInputBoxAnswered), "That VBA input box is not waiting for this answer")
-        }
-        wire::Request::AnswerVbaPrint { id, result } => {
-            let valid = exchange.is_some_and(|exchange| {
-                exchange.id == id && matches!(exchange.answer, BrowserAnswer::Print(_))
-            });
-            let delivered = valid && matches!(pending.take(), Some(PendingDialog {
-                answer: BrowserAnswer::Print(send), ..
-            }) if send.send(result).is_ok());
-            (delivered.then_some(wire::Reply::VbaPrintAnswered), "That VBA print request is not waiting for this answer")
-        }
-        wire::Request::AnswerVbaAutoFit { id, sizes } => {
-            let valid = exchange.is_some_and(|exchange| {
-                exchange.id == id && matches!(exchange.answer, BrowserAnswer::AutoFit(_))
-            });
-            let delivered = valid && matches!(pending.take(), Some(PendingDialog {
-                answer: BrowserAnswer::AutoFit(send), ..
-            }) if send.send(sizes).is_ok());
-            (delivered.then_some(wire::Reply::VbaAutoFitAnswered), "That VBA AutoFit request is not waiting for this answer")
-        }
-        _ => return Ok(false),
-    };
-    let reply = match reply {
-        Some(reply) => FromServer::Reply { id, reply },
-        None => FromServer::Failed {
-            id: Some(id),
-            message: failure.into(),
-        },
-    };
-    post(socket, channel, &wire::encode(&reply), None)?;
-    Ok(true)
 }
 
 #[cfg(test)]
@@ -1717,440 +1175,6 @@ mod tests {
         }
     }
 
-    fn receive(
-        socket: &mut WebSocket<tungstenite::stream::MaybeTlsStream<TcpStream>>,
-        channel: u32,
-        id: u64,
-    ) -> FromServer {
-        loop {
-            let Message::Text(message) = socket.read().unwrap() else {
-                continue;
-            };
-            let text = if channel == 0 {
-                message.as_str()
-            } else {
-                message.strip_prefix(&format!("@{channel}\u{2}")).unwrap()
-            };
-            if let Ok(message) = wire::decode::<FromServer>(text) {
-                if matches!(message, FromServer::Reply { id: found, .. } | FromServer::Failed { id: Some(found), .. } if found == id)
-                {
-                    return message;
-                }
-            }
-        }
-    }
-
-    type TestSocket = WebSocket<tungstenite::stream::MaybeTlsStream<TcpStream>>;
-
-    fn send_vba_test(socket: &mut TestSocket, id: u64, request: wire::Request, bytes: Option<&[u8]>) {
-        let text = wire::encode(&wire::ToServer { id, request });
-        let text = bytes.map_or(text.clone(), |bytes| format!("{text}\u{1}{}", STANDARD.encode(bytes)));
-        socket.send(Message::Text(text.into())).unwrap();
-    }
-
-    fn vba_test_command(summary: &wire::Summary, id: u64, request: wire::Request) -> wire::Request {
-        wire::Request::Command(wire::CommandEnvelope {
-            session: summary.session.clone(),
-            id,
-            workbook: summary.workbook,
-            base_revision: summary.revision,
-            source: "page".into(),
-            undo_group: None,
-            resolved_selection: None,
-            request: Box::new(request),
-        })
-    }
-
-    fn guarded_vba_socket(
-        name: &str, workbook: &[u8], hello: &str,
-    ) -> (TestSocket, std::thread::JoinHandle<()>, wire::Summary) {
-        let runner = runner();
-        let thread = start(&runner);
-        let mut request = format!("ws://{}{}socket", runner.policy.authority, runner.policy.prefix)
-            .into_client_request().unwrap();
-        request.headers_mut().insert("Origin", runner.policy.origin.parse().unwrap());
-        let (mut socket, _) = tungstenite::connect(request).unwrap();
-        if let tungstenite::stream::MaybeTlsStream::Plain(stream) = socket.get_mut() {
-            stream.set_read_timeout(Some(Duration::from_secs(8))).unwrap();
-        }
-
-        socket.send(Message::Text(hello.into())).unwrap();
-        let Message::Text(started) = socket.read().unwrap() else { panic!("no worker start") };
-        assert_eq!(wire::decode::<FromServer>(&started).unwrap(), FromServer::Started);
-        let send = send_vba_test;
-        let command = vba_test_command;
-        send(&mut socket, 1, wire::Request::Summary, None);
-        let FromServer::Reply { reply: wire::Reply::Summary(initial), .. } =
-            receive(&mut socket, 0, 1) else { panic!("no summary") };
-        send(&mut socket, 2, command(&initial, 1, wire::Request::SetMacroSecurity {
-            level: MacroSecurity::Guarded,
-        }), None);
-        let FromServer::Reply { reply: wire::Reply::Done { outcome, .. }, .. } =
-            receive(&mut socket, 0, 2) else { panic!("no macro policy reply") };
-        send(&mut socket, 3, command(&outcome.summary, 2, wire::Request::Open {
-            name: name.into(),
-        }), Some(workbook));
-        let FromServer::Reply { reply: wire::Reply::Done { outcome, .. }, .. } =
-            receive(&mut socket, 0, 3) else { panic!("no opened workbook") };
-        assert!(outcome.accepted);
-        (socket, thread, outcome.summary)
-    }
-
-    /// Native-only: uses a real loopback socket and an authored macro workbook.
-    #[test]
-    fn serve_msgbox_uses_the_button_and_resumes_the_same_call() {
-        let workbook = calc_doc::source_vba_package(&[calc_doc::SourceModule {
-            name: "Probe",
-            kind: calc_doc::SourceModuleKind::Standard,
-            source: r#"
-Public Function Ask() As Long
-    With Range("A1")
-        .Value2 = .Value2 + 1
-        Ask = 100 * .Value2 + MsgBox("Record this answer?", vbYesNo)
-    End With
-End Function
-"#,
-        }]).unwrap();
-        let (mut socket, thread, summary) = guarded_vba_socket("MsgBox.xlsm", &workbook, MSGBOX_HELLO);
-        let send = send_vba_test;
-        send(&mut socket, 4, vba_test_command(&summary, 3, wire::Request::RunVbaProcedure {
-            procedure: "Probe.Ask".into(),
-        }), None);
-        let prompt = loop {
-            let Message::Text(text) = socket.read().unwrap() else { continue };
-            match wire::decode::<FromServer>(&text) {
-                Ok(FromServer::Event(Event::VbaMsgBox(prompt))) => break prompt,
-                Ok(FromServer::Reply { id: 4, reply }) => {
-                    panic!("the invocation completed before the browser got its MsgBox: {reply:?}");
-                }
-                _ => {}
-            }
-        };
-        assert_eq!(prompt.prompt, "Record this answer?");
-        assert_eq!(prompt.buttons, [6, 7]);
-        assert_eq!(prompt.default_button, Some(6));
-        send(&mut socket, 5, wire::Request::AnswerVbaMsgBox { id: prompt.id, button: 2 }, None);
-        assert!(matches!(receive(&mut socket, 0, 5), FromServer::Failed { .. }));
-        send(&mut socket, 6, wire::Request::AnswerVbaMsgBox { id: prompt.id, button: 6 }, None);
-        assert!(matches!(receive(&mut socket, 0, 6),
-            FromServer::Reply { reply: wire::Reply::VbaMsgBoxAnswered, .. }));
-        let FromServer::Reply { reply: wire::Reply::VbaRun(report), .. } =
-            receive(&mut socket, 0, 4) else { panic!("the VBA call did not resume") };
-        assert_eq!(report.outcome, wire::VbaOutcome::Success { value: Some("106".into()) });
-        assert_eq!(report.dialogs[0].answer.as_deref(), Some("6"));
-
-        socket.close(None).unwrap();
-        thread.join().unwrap();
-    }
-
-    /// Native-only: uses a real loopback socket and an authored macro workbook.
-    #[test]
-    fn serve_range_autofit_measures_the_named_columns_and_resumes_vba() {
-        let workbook = calc_doc::source_vba_package(&[calc_doc::SourceModule {
-            name: "Probe",
-            kind: calc_doc::SourceModuleKind::Standard,
-            source: r#"
-Public Function Fit() As Double
-    Range("B2").Value2 = "Column heading"
-    Range("B3").Value2 = "Unselected row"
-    Range("B2:C2").Columns.AutoFit
-    Fit = Columns("B").ColumnWidth
-End Function
-"#,
-        }]).unwrap();
-        let (mut socket, thread, summary) = guarded_vba_socket("Fit.xlsm", &workbook, PAGE_HELLO);
-        send_vba_test(&mut socket, 4, vba_test_command(&summary, 3, wire::Request::RunVbaProcedure {
-            procedure: "Probe.Fit".into(),
-        }), None);
-        let job = loop {
-            let Message::Text(text) = socket.read().unwrap() else { continue };
-            match wire::decode::<FromServer>(&text) {
-                Ok(FromServer::Event(Event::VbaAutoFit(job))) => break job,
-                Ok(FromServer::Reply { id: 4, reply }) => {
-                    panic!("AutoFit returned before browser measurement: {reply:?}");
-                }
-                _ => {}
-            }
-        };
-        assert!(!job.rows);
-        assert_eq!(job.cells.len(), 1);
-        assert_eq!(job.cells[0].text, "Column heading");
-        let sizes = vec![(2, 24.0_f64.to_bits())];
-        send_vba_test(&mut socket, 5, wire::Request::AnswerVbaAutoFit {
-            id: job.id + 1,
-            sizes: Ok(sizes.clone()),
-        }, None);
-        assert!(matches!(receive(&mut socket, 0, 5), FromServer::Failed { .. }));
-        send_vba_test(&mut socket, 6, wire::Request::AnswerVbaAutoFit {
-            id: job.id,
-            sizes: Ok(sizes),
-        }, None);
-        assert!(matches!(receive(&mut socket, 0, 6),
-            FromServer::Reply { reply: wire::Reply::VbaAutoFitAnswered, .. }));
-        let FromServer::Reply { reply: wire::Reply::VbaRun(report), .. } =
-            receive(&mut socket, 0, 4) else { panic!("AutoFit did not return to VBA") };
-        assert_eq!(report.outcome, wire::VbaOutcome::Success { value: Some("24".into()) });
-        socket.close(None).unwrap();
-        thread.join().unwrap();
-    }
-
-    /// Native-only: uses a real loopback socket and an authored macro workbook.
-    #[test]
-    fn serve_shortcut_inputbox_accepts_text_and_cancel_in_the_same_call() {
-        let workbook = calc_doc::source_vba_package(&[calc_doc::SourceModule {
-            name: "Probe",
-            kind: calc_doc::SourceModuleKind::Standard,
-            source: r#"
-Public Sub Auto_Open()
-    Application.OnKey "^+u", "Ask"
-End Sub
-
-Public Sub Ask()
-    Range("A1").Value2 = Range("A1").Value2 + 1
-    Dim first As String, second As String
-    first = InputBox("Name the color", , "Blue")
-    second = InputBox("Name a second color", , "Green")
-    Range("B1").Value2 = first & "|" & second
-End Sub
-
-Public Function ReadResult() As String
-    ReadResult = CStr(Range("A1").Value2) & "|" & Range("B1").Value2
-End Function
-"#,
-        }]).unwrap();
-        let (mut socket, thread, summary) = guarded_vba_socket("InputBox.xlsm", &workbook, VBA_DIALOGS_HELLO);
-        send_vba_test(&mut socket, 4, vba_test_command(&summary, 3, wire::Request::PressShortcut {
-            key: "^+u".into(),
-        }), None);
-
-        for (request, expected_prompt, default, answer) in [
-            (5, "Name the color", "Blue", Some("Purple\r\nOlive")),
-            (7, "Name a second color", "Green", None),
-        ] {
-            let prompt = loop {
-                let Message::Text(text) = socket.read().unwrap() else { continue };
-                match wire::decode::<FromServer>(&text) {
-                    Ok(FromServer::Event(Event::VbaInputBox(prompt))) => break prompt,
-                    Ok(FromServer::Reply { id: 4, reply }) => {
-                        panic!("the invocation completed before the browser got its InputBox: {reply:?}");
-                    }
-                    Ok(FromServer::Failed { id: Some(4), message }) => panic!("the shortcut failed: {message}"),
-                    _ => {}
-                }
-            };
-            assert_eq!(prompt.prompt, expected_prompt);
-            assert_eq!(prompt.default_text, default);
-            send_vba_test(&mut socket, request, wire::Request::AnswerVbaInputBox {
-                id: prompt.id + 1,
-                text: Some("wrong prompt".into()),
-            }, None);
-            assert!(matches!(receive(&mut socket, 0, request), FromServer::Failed { .. }));
-            send_vba_test(&mut socket, request + 1, wire::Request::AnswerVbaInputBox {
-                id: prompt.id,
-                text: answer.map(String::from),
-            }, None);
-            assert!(matches!(receive(&mut socket, 0, request + 1),
-                FromServer::Reply { reply: wire::Reply::VbaInputBoxAnswered, .. }));
-        }
-        assert!(matches!(receive(&mut socket, 0, 4),
-            FromServer::Reply { reply: wire::Reply::ShortcutHandled(true), .. }));
-        send_vba_test(&mut socket, 9, wire::Request::Summary, None);
-        let FromServer::Reply { reply: wire::Reply::Summary(summary), .. } =
-            receive(&mut socket, 0, 9) else { panic!("no updated workbook summary") };
-        send_vba_test(&mut socket, 10, vba_test_command(&summary, 4, wire::Request::RunVbaProcedure {
-            procedure: "Probe.ReadResult".into(),
-        }), None);
-        let FromServer::Reply { reply: wire::Reply::VbaRun(report), .. } =
-            receive(&mut socket, 0, 10) else { panic!("no VBA readback") };
-        assert_eq!(report.outcome, wire::VbaOutcome::Success { value: Some("1|Purple|".into()) });
-
-        socket.close(None).unwrap();
-        thread.join().unwrap();
-    }
-
-    /// Native-only: the page and the native workbook owner exchange print requests over loopback.
-    #[test]
-    fn dc_eqdas_serve_offers_the_prepared_worksheet_before_the_macro_resumes() {
-        use calc_doc::{SourceModule, SourceModuleKind};
-        let workbook = calc_doc::source_vba_package_for_sheets(&["Active", "PrintMe"], &[
-            SourceModule {
-                name: "ThisWorkbook",
-                kind: SourceModuleKind::Workbook,
-                source: r#"
-Private Sub Workbook_BeforePrint(Cancel As Boolean)
-    With Me.Worksheets(2)
-        .Range("A1").Value2 = .Range("A1").Value2 + 10
-        Cancel = .Range("A2").Value2 = "cancel"
-    End With
-End Sub
-"#,
-            },
-            SourceModule {
-                name: "Probe",
-                kind: SourceModuleKind::Standard,
-                source: r#"
-Public Function PrintSheet() As Long
-    Dim sheet As Worksheet
-    Set sheet = ThisWorkbook.Worksheets(2)
-    sheet.Range("A1").Value2 = 1
-    sheet.PrintOut
-    PrintSheet = sheet.Range("A1").Value2
-End Function
-Public Function PreviewSheet() As Long
-    Dim sheet As Worksheet
-    Set sheet = ThisWorkbook.Worksheets(2)
-    sheet.PrintPreview False
-    PreviewSheet = sheet.Range("A1").Value2
-End Function
-Public Function CancelPrint() As Long
-    Dim sheet As Worksheet
-    Set sheet = ThisWorkbook.Worksheets(2)
-    sheet.Range("A2").Value2 = "cancel"
-    sheet.PrintOut
-    CancelPrint = sheet.Range("A1").Value2
-End Function
-"#,
-            },
-        ]).unwrap();
-        let (mut socket, thread, mut summary) = guarded_vba_socket("Print.xlsm", &workbook, VBA_DIALOGS_HELLO);
-        for (command_id, procedure, expected, preview) in [
-            (3, "Probe.PrintSheet", "11", Some(false)),
-            (4, "Probe.PreviewSheet", "21", Some(true)),
-            (5, "Probe.CancelPrint", "31", None),
-        ] {
-            let id = command_id * 10;
-            send_vba_test(&mut socket, id, vba_test_command(&summary, command_id, wire::Request::RunVbaProcedure {
-                procedure: procedure.into(),
-            }), None);
-            let report = loop {
-                let Message::Text(text) = socket.read().unwrap() else { continue };
-                match wire::decode::<FromServer>(&text).unwrap() {
-                    FromServer::Event(Event::VbaPrint(job)) => {
-                        assert_eq!(job.preview, preview.expect("the handler cancelled printing"));
-                        assert_eq!(job.document.book_name, "Print.xlsm");
-                        assert_eq!(job.document.sheet_name, "PrintMe");
-                        assert!(job.document.revision > summary.revision);
-                        assert_eq!(job.document.plan.pages.len(), 1);
-                        let cells: Vec<_> = job.document.cells.iter().filter_map(|cell| cell.shown()).collect();
-                        assert!(cells.iter().any(|cell| cell.at.row() == 1 && cell.at.column() == 1 && cell.text == expected));
-                        send_vba_test(&mut socket, id + 1, wire::Request::AnswerVbaPrint {
-                            id: job.id + 1, result: Ok(()),
-                        }, None);
-                        assert!(matches!(receive(&mut socket, 0, id + 1), FromServer::Failed { .. }));
-                        send_vba_test(&mut socket, id + 2, wire::Request::AnswerVbaPrint {
-                            id: job.id, result: Ok(()),
-                        }, None);
-                        assert!(matches!(receive(&mut socket, 0, id + 2),
-                            FromServer::Reply { reply: wire::Reply::VbaPrintAnswered, .. }));
-                        let FromServer::Reply { reply: wire::Reply::VbaRun(report), .. } =
-                            receive(&mut socket, 0, id) else { panic!("print did not resume") };
-                        assert_eq!(report.workbook.summary.revision, job.document.revision);
-                        send_vba_test(&mut socket, id + 3, wire::Request::AnswerVbaPrint {
-                            id: job.id, result: Ok(()),
-                        }, None);
-                        assert!(matches!(receive(&mut socket, 0, id + 3), FromServer::Failed { .. }));
-                        break report;
-                    }
-                    FromServer::Reply { id: found, reply: wire::Reply::VbaRun(report) } if found == id => {
-                        assert!(preview.is_none(), "VBA returned before presenting the worksheet: {report:?}");
-                        break report;
-                    }
-                    _ => {}
-                }
-            };
-            assert_eq!(report.outcome, wire::VbaOutcome::Success { value: Some(expected.into()) });
-            summary = report.workbook.summary;
-        }
-        socket.close(None).unwrap();
-        thread.join().unwrap();
-    }
-
-    /// Native-only: the real socket carries channel framing, workbook bytes and native replies.
-    #[test]
-    fn websocket_channels_open_workbook_bytes_and_answer_with_the_native_server() {
-        let runner = runner();
-        let thread = start(&runner);
-        let mut request = format!(
-            "ws://{}{}socket",
-            runner.policy.authority, runner.policy.prefix
-        )
-        .into_client_request()
-        .unwrap();
-        request
-            .headers_mut()
-            .insert("Origin", runner.policy.origin.parse().unwrap());
-        let (mut socket, _) = tungstenite::connect(request)
-            .unwrap_or_else(|_| panic!("local WebSocket handshake failed"));
-        for (channel, prefix) in [(0, ""), (3, "@3\u{2}")] {
-            socket
-                .send(Message::Text(format!("{prefix}hello").into()))
-                .unwrap();
-            let Message::Text(started) = socket.read().unwrap() else {
-                panic!("expected text");
-            };
-            assert!(started.as_str() == format!("{prefix}{}", wire::encode(&FromServer::Started)));
-            let ping = wire::encode(&wire::ToServer {
-                id: 1,
-                request: wire::Request::Ping,
-            });
-            socket
-                .send(Message::Text(format!("{prefix}{ping}").into()))
-                .unwrap();
-            assert!(matches!(
-                receive(&mut socket, channel, 1),
-                FromServer::Reply {
-                    reply: wire::Reply::Pong { .. },
-                    ..
-                }
-            ));
-            let summary = wire::encode(&wire::ToServer {
-                id: 2,
-                request: wire::Request::Summary,
-            });
-            socket
-                .send(Message::Text(format!("{prefix}{summary}").into()))
-                .unwrap();
-            let FromServer::Reply {
-                reply: wire::Reply::Summary(summary),
-                ..
-            } = receive(&mut socket, channel, 2)
-            else {
-                panic!("expected workbook summary");
-            };
-            let open = wire::encode(&wire::ToServer {
-                id: 3,
-                request: wire::Request::Command(wire::CommandEnvelope {
-                    session: summary.session,
-                    id: 1,
-                    workbook: summary.workbook,
-                    base_revision: summary.revision,
-                    source: "page".into(),
-                    undo_group: None,
-                    resolved_selection: None,
-                    request: Box::new(wire::Request::Open {
-                        name: "cut-base.xlsx".into(),
-                    }),
-                }),
-            });
-            let bytes =
-                include_bytes!("../../../crates/calc-host/tests/fixtures/dc_gf0/cut-base.xlsx");
-            socket
-                .send(Message::Text(
-                    format!("{prefix}{open}\u{1}{}", STANDARD.encode(bytes)).into(),
-                ))
-                .unwrap();
-            let reply = receive(&mut socket, channel, 3);
-            assert!(
-                matches!(reply, FromServer::Reply { reply: wire::Reply::Done { ref outcome, .. }, .. } if outcome.error.is_none())
-            );
-            socket
-                .send(Message::Text(format!("{prefix}bye").into()))
-                .unwrap();
-        }
-        socket.close(None).unwrap();
-        thread.join().unwrap();
-    }
-
     fn books(runner: &Runner) -> Vec<(u64, bool)> {
         let (reply, books) = mpsc::channel();
         runner.policy.owner.lock().unwrap().send(ToOwner::Books(reply)).unwrap();
@@ -2198,612 +1222,10 @@ End Function
         }
     }
 
-    /// Native-only: loads and unloads an authored VBA add-in through the page carrier.
-    #[test]
-    fn serve_installs_and_unloads_a_guarded_workbook_addin() {
-        let directory = std::env::temp_dir().join(format!("dnacalc-serve-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).unwrap();
-        let path = directory.join("PageFunctions.xlam");
-        std::fs::write(&path, crate::vba_addin_fixture::workbook()).unwrap();
-        let level = MacroSecurity::Guarded;
-        let mut owner = Owner {
-            vba: VbaAddins::default(),
-            runtime: calc_host::automation::HostRuntime::new(),
-            conns: BTreeMap::new(),
-            addins: ApplicationAddins::load(&[], level, &NO_DOCUMENT).unwrap(),
-            level,
-            active: None,
-            bound: None,
-            forms: userforms::BrowserForms::new(mpsc::channel().1),
-        };
-        let (out, replies) = mpsc::channel();
-        owner.handle(ToOwner::Join(1, out));
-        owner.text(1, "hello", None).unwrap();
-        let ask = |owner: &mut Owner, id, request| {
-            owner.text(1, &wire::encode(&wire::ToServer { id, request }), None).unwrap();
-            let mut messages: Vec<_> = replies.try_iter().filter_map(|message| {
-                let Out::Post(0, text, None) = message else { return None };
-                wire::decode::<FromServer>(&text).ok()
-            }).collect();
-            let at = messages.iter().position(|message| {
-                matches!(message, FromServer::Reply { id: reply, .. } | FromServer::Failed {
-                    id: Some(reply), ..
-                } if *reply == id)
-            }).unwrap();
-            let reply = messages.remove(at);
-            (reply, messages)
-        };
-        let press = |owner: &mut Owner, id, key: &str| {
-            let Entry::Legacy(server) = &owner.conns[&1].channels[&0] else { panic!("no workbook") };
-            let request = server.envelope(wire::Request::PressShortcut { key: key.into() });
-            ask(owner, id, request)
-        };
-        let shortcuts = |messages: &[FromServer], expected: &[&str]| {
-            assert!(messages.iter().any(|message| matches!(message,
-                FromServer::Event(wire::Event::ShortcutsChanged(keys)) if keys == expected
-            )), "{messages:?}");
-        };
-        let check = |owner: &mut Owner, loaded| {
-            let entry = owner.conns.get_mut(&1).unwrap().channels.get_mut(&0).unwrap();
-            entry.with_workbook(&owner.runtime, |_, session| {
-                let sheet = session.host().sheets()[0].id();
-                let at = calc_host::value::CellKey::new(sheet, 1, 1).unwrap();
-                if loaded {
-                    let receipt = session.dispatch(calc_host::SkinIntent::EnterCell {
-                        at,
-                        text: "=AddinOpenState()".into(),
-                    });
-                    assert!(receipt.accepted());
-                }
-                crate::session::recalculate(session).unwrap_or_else(|failure| panic!("{}", failure.message));
-                let check = calc_host::value::CellKey::new(sheet, 1, 2).unwrap();
-                let install = calc_host::value::CellKey::new(sheet, 2, 2).unwrap();
-                let ribbon = calc_host::value::CellKey::new(sheet, 1, 3).unwrap();
-                let clock = calc_host::value::CellKey::new(sheet, 6, 4).unwrap();
-                let activate = calc_host::value::CellKey::new(sheet, 1, 5).unwrap();
-                let window_activate = calc_host::value::CellKey::new(sheet, 2, 5).unwrap();
-                let auto_open = calc_host::value::CellKey::new(sheet, 3, 5).unwrap();
-                let cells = crate::session::project(session, vec![at, check, install, ribbon, clock, activate, window_activate, auto_open]);
-                let output = crate::session::cell_json(session, &cells[0]);
-                if loaded {
-                    let value = output["value"]["value"].as_str().unwrap();
-                    let parts: Vec<_> = value.split('|').collect();
-                    assert_eq!(parts.len(), 4, "{value}");
-                    assert_eq!(parts[0], "PageFunctions.xlam");
-                    assert_eq!(parts[2], "1");
-                    assert_eq!(parts[1], parts[3]);
-                    let written = crate::session::cell_json(session, &cells[1]);
-                    assert_eq!(written["value"]["value"], 42.0);
-                    let loaded_ribbon = crate::session::cell_json(session, &cells[3]);
-                    assert_eq!(loaded_ribbon["value"]["value"], 109.0);
-                    let wall_time = crate::session::cell_json(session, &cells[4]);
-                    let serial = wall_time["value"]["value"].as_f64().unwrap();
-                    assert!((serial - crate::session::clock_now()).abs() < 1.0, "{wall_time}");
-                    for inactive in &cells[5..7] {
-                        assert!(crate::session::cell_json(session, inactive)["value"]["value"].is_null());
-                    }
-                    assert_eq!(crate::session::cell_json(session, &cells[7])["value"]["value"], "Auto_Open");
-                } else {
-                    assert_eq!(output["value"]["value"], "Name", "{output}");
-                }
-                let event = crate::session::cell_json(session, &cells[2]);
-                assert_eq!(event["value"]["value"], if loaded { 43.0 } else { 44.0 });
-            }).unwrap();
-        };
-        let path = path.to_str().unwrap();
-        let mut legacy_token = None;
-        for (id, request, loaded) in [
-            (1, wire::Request::LoadVbaAddin { path: path.into(), level: MacroSecurity::Unguarded }, None),
-            (2, wire::Request::LoadVbaAddin { path: path.into(), level }, Some(true)),
-            (6, wire::Request::UnloadAddin { path: path.into() }, Some(false)),
-        ] {
-            let (reply, events) = ask(&mut owner, id, request);
-            let Some(loaded) = loaded else {
-                assert!(matches!(reply, FromServer::Failed { message, .. }
-                    if message.contains("--macro-level unguarded")));
-                continue;
-            };
-            let FromServer::Reply { reply: wire::Reply::Addins(list), .. } = reply else {
-                panic!("{reply:?}");
-            };
-            assert_eq!(list.loaded.len(), usize::from(loaded));
-            if loaded {
-                assert!(list.loaded[0].notes.is_empty(), "{:?}", list.loaded[0].notes);
-                let root = &list.ribbon[0];
-                assert_eq!(root.label, "Formulas");
-                assert_eq!(root.groups.len(), 1);
-                let group = &root.groups[0];
-                assert_eq!(group.label, "Witness");
-                assert_eq!(group.controls[0].label, "Mark 0");
-                assert_eq!(group.controls[1].children[0].label, "Run");
-                let choices = &group.controls[4];
-                assert_eq!(choices.id, "dynamicChoice");
-                assert_eq!(choices.items, ["Item 1", "Item 2"]);
-                assert_eq!(choices.selected, Some(1));
-                assert_eq!(group.controls[5].items, choices.items);
-                let legacy = list.ribbon.iter().find(|tab| tab.label == "Add-ins").unwrap();
-                assert_eq!(legacy.groups[0].label, "Worksheet Menu Bar");
-                let menu = &legacy.groups[0].controls[0];
-                assert_eq!(menu.label, "Legacy Witness");
-                let button = &menu.children[0];
-                assert_eq!(button.label, "Record Menu");
-                let token = button.id.parse().unwrap();
-                legacy_token = Some(token);
-                let (reply, _) = ask(&mut owner, 15, wire::Request::PressCommandBar { token, opening: None });
-                assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::Addins(_), .. }), "{reply:?}");
-                let disabled = &menu.children[1];
-                assert_eq!(disabled.label, "Disabled Command");
-                assert!(!disabled.enabled);
-                let token = disabled.id.parse().unwrap();
-                let (reply, _) = ask(&mut owner, 16, wire::Request::PressCommandBar { token, opening: None });
-                assert!(matches!(reply, FromServer::Failed { message, .. }
-                    if message.contains("unavailable")));
-                let ribbon = |owner: &mut Owner, id, control: &str, action| {
-                    ask(owner, id, wire::Request::AddinRibbonAction {
-                        path: list.loaded[0].path.clone(), control: control.into(), action,
-                    }).0
-                };
-                use wire::AddinRibbonAction::{Click, Select, Text, Toggle};
-                assert_eq!(list.file_commands.iter().map(|command| (
-                    command.id.as_str(), command.label.as_str(), command.enabled, command.definitive,
-                )).collect::<Vec<_>>(), [
-                    ("markFile", "Mark file", true, false),
-                    ("finishFile", "Finish file command", true, true),
-                    ("disabledFile", "Disabled file command", false, false),
-                ]);
-                let clicked = ribbon(&mut owner, 32, "markFile", Click);
-                assert!(matches!(clicked, FromServer::Reply { reply: wire::Reply::Addins(_), .. }), "{clicked:?}");
-                for (id, control) in [(33, "disabledFile"), (34, "hiddenFile")] {
-                    let unavailable = ribbon(&mut owner, id, control, Click);
-                    assert!(matches!(unavailable, FromServer::Failed { message, .. } if message.contains("unavailable")));
-                }
-                use wire::WorksheetMenuTarget::{Cell, Column, ListRange};
-                assert_eq!(list.worksheet_menus.iter().map(|menu| menu.target).collect::<Vec<_>>(), [Cell, Column, ListRange]);
-                let context_controls = &list.worksheet_menus[0].group.controls;
-                assert_eq!(context_controls.iter().map(|control| control.id.as_str()).collect::<Vec<_>>(),
-                    ["cellSeparator", "markCell", "disabledCell"]);
-                assert_eq!(context_controls[0].kind, wire::AddinRibbonKind::Separator);
-                assert!(context_controls[1].enabled);
-                assert!(!context_controls[2].enabled);
-                let clicked = ribbon(&mut owner, 21, "markCell", Click);
-                assert!(matches!(clicked, FromServer::Reply { reply: wire::Reply::Addins(_), .. }), "{clicked:?}");
-                let disabled = ribbon(&mut owner, 22, "disabledCell", Click);
-                assert!(matches!(disabled, FromServer::Failed { message, .. } if message.contains("unavailable")));
-                assert_eq!(list.quick_access[0].controls[0].label, "Saved macro");
-                let invalid = ribbon(&mut owner, 18, "badSignature", Click);
-                assert!(matches!(invalid, FromServer::Failed { ref message, .. }
-                    if message == "Arguments"), "{invalid:?}");
-                for (id, control) in [(19, "w:saveMacro"), (20, "saveControl")] {
-                    let reply = ribbon(&mut owner, id, control, Click);
-                    assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::Addins(_), .. }), "{reply:?}");
-                }
-                let hidden = ribbon(&mut owner, 10, "hidden", Click);
-                assert!(matches!(hidden, FromServer::Failed { message, .. }
-                    if message.contains("unavailable")));
-                let clicked = ribbon(&mut owner, 11, "mark", Click);
-                let FromServer::Reply { reply: wire::Reply::Addins(updated), .. } = clicked else {
-                    panic!("{clicked:?}");
-                };
-                assert_eq!(updated.ribbon[0].groups[0].controls[0].label, "Mark 1");
-                assert_eq!(updated.ribbon[0].groups[0].controls[4].items, ["Item 1", "Item 2", "Item 3"]);
-                assert_eq!(updated.ribbon[0].groups[0].controls[5].items, ["Item 1", "Item 2", "Item 3"]);
-                for (id, control, action) in [
-                    (12, "child", Click), (13, "toggle", Toggle(true)), (14, "choice", Text("Two".into())),
-                    (23, "dynamicChoice", Select(2)),
-                ] {
-                    let reply = ribbon(&mut owner, id, control, action);
-                    assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::Addins(_), .. }), "{reply:?}");
-                }
-                shortcuts(&events, &["^+h", "^+k"]);
-                let (reply, events) = press(&mut owner, 3, "^+h");
-                assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::ShortcutHandled(true), .. }), "{reply:?}");
-                shortcuts(&events, &["^+j", "^+k"]);
-                let (reply, _) = press(&mut owner, 4, "^+j");
-                assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::ShortcutHandled(true), .. }), "{reply:?}");
-                let (reply, _) = press(&mut owner, 5, "^+h");
-                assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::ShortcutHandled(false), .. }), "{reply:?}");
-                let entry = owner.conns.get_mut(&1).unwrap().channels.get_mut(&0).unwrap();
-                entry.with_workbook(&owner.runtime, |_, session| {
-                    let sheet = session.host().sheets()[0].id();
-                    let at = calc_host::value::CellKey::new(sheet, 3, 2).unwrap();
-                    let cells = crate::session::project(session, vec![at]);
-                    let output = crate::session::cell_json(session, &cells[0]);
-                    assert_eq!(output["value"]["value"], 45.0);
-                    for (row, value) in [(2, serde_json::json!("child:menu")),
-                        (3, serde_json::json!(true)), (4, serde_json::json!("Two")),
-                        (5, serde_json::json!(111.0)),
-                        (6, serde_json::json!(117.0)),
-                        (7, serde_json::json!("saveControl:toolbar")),
-                        (8, serde_json::json!("markCell:cell")),
-                        (9, serde_json::json!("choice-2:2"))]
-                    {
-                        let at = calc_host::value::CellKey::new(sheet, row, 3).unwrap();
-                        let cells = crate::session::project(session, vec![at]);
-                        let output = crate::session::cell_json(session, &cells[0]);
-                        assert_eq!(output["value"]["value"], value);
-                    }
-                }).unwrap();
-                let Entry::Legacy(server) = &owner.conns[&1].channels[&0] else { panic!("no workbook") };
-                let original = server.workbook_id();
-                let sheet = server.book().host().sheets()[0].id();
-                let at = calc_host::value::CellKey::new(sheet, 3, 5).unwrap();
-                let area = calc_host::value::GridArea::new(at, at).unwrap();
-                let selection = (wire::Key::of(at), vec![wire::Area::of(area)]);
-                let select = server.envelope(wire::Request::Intent(wire::Intent::Select {
-                    active: selection.0, areas: selection.1.clone(),
-                }));
-                let (reply, _) = ask(&mut owner, 24, select);
-                assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::Done { ref outcome, .. }, .. }
-                    if outcome.selection.as_ref() == Some(&selection)), "{reply:?}");
-
-                let shown = ribbon(&mut owner, 25, "w:showEditor", Click);
-                assert!(matches!(shown, FromServer::Reply { reply: wire::Reply::Addins(_), .. }), "{shown:?}");
-                let (reply, _) = ask(&mut owner, 26, wire::Request::Summary);
-                assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::Summary(ref summary), .. }
-                    if summary.name == "PageFunctions.xlam"), "{reply:?}");
-                let entry = owner.conns.get_mut(&1).unwrap().channels.get_mut(&0).unwrap();
-                entry.with_workbook(&owner.runtime, |_, session| {
-                    let sheet = session.host().sheets()[0].id();
-                    let at = calc_host::value::CellKey::new(sheet, 1, 4).unwrap();
-                    let cells = crate::session::project(session, vec![at]);
-                    assert_eq!(crate::session::cell_json(session, &cells[0])["value"]["value"], 2.0);
-                }).unwrap();
-                let (hidden, events) = ask(&mut owner, 27, wire::Request::AddinRibbonAction {
-                    path: list.loaded[0].path.clone(), control: "w:hideEditor".into(), action: Click,
-                });
-                assert!(matches!(hidden, FromServer::Reply { reply: wire::Reply::Addins(_), .. }), "{hidden:?}");
-                assert!(events.iter().any(|message| matches!(message,
-                    FromServer::Event(wire::Event::WorkbookPresented(outcome))
-                        if outcome.summary.name == "Book1.xlsx" && outcome.selection.as_ref() == Some(&selection)
-                )), "{events:?}");
-                let (reply, _) = ask(&mut owner, 28, wire::Request::Summary);
-                assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::Summary(ref summary), .. }
-                    if summary.name == "Book1.xlsx"), "{reply:?}");
-                let entry = owner.conns.get_mut(&1).unwrap().channels.get_mut(&0).unwrap();
-                entry.with_workbook(&owner.runtime, |_, session| {
-                    let sheet = session.host().sheets()[0].id();
-                    let at = calc_host::value::CellKey::new(sheet, 2, 4).unwrap();
-                    let cells = crate::session::project(session, vec![at]);
-                    assert_eq!(crate::session::cell_json(session, &cells[0])["value"]["value"], 1.0);
-                }).unwrap();
-
-                let shown = ribbon(&mut owner, 29, "w:showEditor", Click);
-                assert!(matches!(shown, FromServer::Reply { reply: wire::Reply::Addins(_), .. }), "{shown:?}");
-                let Entry::Legacy(server) = &owner.conns[&1].channels[&0] else { panic!("no workbook") };
-                let new = server.envelope(wire::Request::New);
-                let (reply, _) = ask(&mut owner, 30, new);
-                assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::Done { ref outcome, .. }, .. }
-                    if outcome.summary.workbook != original), "{reply:?}");
-                assert!(owner.runtime.session_of(original).is_some(), "opening a workbook from the add-in view closed the original");
-                owner.runtime.activate_workbook(original);
-                owner.sync_presented_addins();
-                let (reply, _) = ask(&mut owner, 31, wire::Request::Summary);
-                assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::Summary(ref summary), .. }
-                    if summary.workbook == original), "{reply:?}");
-            } else {
-                assert!(list.ribbon.is_empty());
-                assert!(list.quick_access.is_empty());
-                assert!(list.file_commands.is_empty());
-                assert!(list.worksheet_menus.is_empty());
-                let token = legacy_token.take().unwrap();
-                let (reply, _) = ask(&mut owner, 17, wire::Request::PressCommandBar { token, opening: None });
-                assert!(matches!(reply, FromServer::Failed { .. }), "{reply:?}");
-                shortcuts(&events, &[]);
-                let (reply, _) = press(&mut owner, 7, "^+k");
-                assert!(matches!(reply, FromServer::Reply { reply: wire::Reply::ShortcutHandled(false), .. }), "{reply:?}");
-            }
-            check(&mut owner, loaded);
-        }
-        std::fs::remove_file(path).unwrap();
-    }
-
-    fn scheduled_workbook() -> Vec<u8> {
-        use calc_doc::{SourceModule, SourceModuleKind};
-        let bytes = calc_doc::source_vba_package(&[
-            SourceModule {
-                name: "ThisWorkbook",
-                kind: SourceModuleKind::Workbook,
-                source: "Private Sub Workbook_Open()\nScheduleWitnesses\nEnd Sub\n",
-            },
-            SourceModule {
-                name: "ScheduledWitnesses",
-                kind: SourceModuleKind::Standard,
-                source: r#"
-Private RunCount As Long
-
-Public Sub ScheduleWitnesses()
-    Dim cancelled As Double
-    cancelled = 45000 + (2 / 86400)
-    Application.OnTime 45000 + (1.4 / 86400), "WriteMarker"
-    Application.OnTime cancelled, "WriteCancelled"
-    Application.OnTime cancelled, "WriteCancelled", Schedule:=False
-    Application.OnTime 45000 + (3 / 86400), "WriteExpired", 45000 + (4 / 86400)
-    Application.OnTime 45000 + (10 / 86400), "MissingWitness"
-    Application.OnTime 45000 + (30 / 86400), "WriteUnloaded"
-End Sub
-
-Public Sub WriteMarker()
-    RunCount = RunCount + 1
-    ActiveWorkbook.Worksheets(1).Range("D2").Value2 = RunCount
-End Sub
-
-Public Sub WriteCancelled()
-    ActiveWorkbook.Worksheets(1).Range("D3").Value2 = "Cancelled timer ran"
-End Sub
-
-Public Sub WriteExpired()
-    ActiveWorkbook.Worksheets(1).Range("D4").Value2 = "Expired timer ran"
-End Sub
-
-Public Sub WriteUnloaded()
-    ActiveWorkbook.Worksheets(1).Range("D5").Value2 = "Unloaded timer ran"
-End Sub
-"#,
-            },
-        ])
-        .unwrap();
-        crate::vba_addin_fixture::as_addin(bytes)
-    }
-
-    /// Native-only: exercises scheduled callbacks using a file add-in and the serve owner.
-    #[test]
-    fn serve_runs_and_revokes_scheduled_workbook_macros() {
-        let directory = std::env::temp_dir().join(format!("dnacalc-scheduled-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).unwrap();
-        let path = directory.join("ScheduledWitness.xlam");
-        std::fs::write(&path, scheduled_workbook()).unwrap();
-        let path = path.to_str().unwrap();
-        let level = MacroSecurity::Guarded;
-        let runtime = calc_host::automation::HostRuntime::new();
-        let start = 45000.0;
-        let clock = Rc::new(std::cell::Cell::new(start));
-        runtime.set_scheduled_macro_clock({
-            let clock = clock.clone();
-            move || Some(clock.get())
-        });
-        let mut owner = Owner {
-            vba: VbaAddins::default(),
-            runtime,
-            conns: BTreeMap::new(),
-            addins: ApplicationAddins::load(&[], level, &NO_DOCUMENT).unwrap(),
-            level,
-            active: None,
-            bound: None,
-            forms: userforms::BrowserForms::new(mpsc::channel().1),
-        };
-        let (out, replies) = mpsc::channel();
-        owner.handle(ToOwner::Join(1, out));
-        owner.text(1, "hello", None).unwrap();
-        owner.active = Some((1, 0));
-        let list = owner.addin_command(1, 0, AddinCommand::LoadVba(path, level)).unwrap();
-        assert_eq!(list.loaded.len(), 1);
-        assert!(list.loaded[0].notes.is_empty(), "{:?}", list.loaded[0].notes);
-        let inspect = |owner: &mut Owner| {
-            let entry = owner.conns.get_mut(&1).unwrap().channels.get_mut(&0).unwrap();
-            entry.with_workbook(&owner.runtime, |_, session| {
-                let sheet = session.host().sheets()[0].id();
-                let cells = (2..=5)
-                    .map(|row| calc_host::value::CellKey::new(sheet, row, 4).unwrap())
-                    .collect();
-                crate::session::project(session, cells)
-                    .iter()
-                    .map(|cell| crate::session::cell_json(session, cell)["value"]["value"].clone())
-                    .collect::<Vec<_>>()
-            }).unwrap()
-        };
-        let advance = |owner: &mut Owner, seconds| {
-            clock.set(start + seconds / 86_400.0);
-            owner.tick(Duration::from_millis(2));
-            inspect(owner)
-        };
-        let blank = serde_json::Value::Null;
-        assert_eq!(advance(&mut owner, 0.9), vec![blank.clone(); 4]);
-        let marker = vec![serde_json::json!(1.0), blank.clone(), blank.clone(), blank];
-        assert_eq!(advance(&mut owner, 1.1), marker);
-        assert_eq!(advance(&mut owner, 5.0), marker);
-        assert_eq!(advance(&mut owner, 10.1), marker);
-        let mut reported = false;
-        for packet in replies.try_iter() {
-            match packet {
-                Out::Fail(reason) => panic!("A scheduled VBA failure closed the carrier: {reason}"),
-                Out::Post(0, text, None) => {
-                    if let Ok(FromServer::Event(Event::WorkbookEventFailed { event, reason, .. })) =
-                        serde_json::from_str::<FromServer>(&text)
-                    {
-                        assert_eq!(event, "Application.OnTime");
-                        assert!(reason.contains("MissingWitness"), "{reason}");
-                        reported = true;
-                    }
-                }
-                _ => {}
-            }
-        }
-        assert!(reported, "The workbook received no scheduled macro failure");
-        owner.addin_command(1, 0, AddinCommand::Unload(path)).unwrap();
-        assert_eq!(advance(&mut owner, 31.0), marker);
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-
-    /// Native-only: runs an authored add-in through the serve owner and workbook command carrier.
-    #[test]
-    fn addin_compatibility_serve_runs_and_revokes_a_workbook_addins_undo_macro() {
-        use calc_doc::{SourceModule, SourceModuleKind, source_vba_package};
-        let modules = [
-            SourceModule {
-                name: "ThisWorkbook",
-                kind: SourceModuleKind::Workbook,
-                source: r#"
-Private Sub Workbook_Open()
-    Application.OnKey "^+u", "MakeChange"
-    Application.OnKey "^+g", "RegisterThenEdit"
-End Sub
-"#,
-            },
-            SourceModule {
-                name: "UndoWitness",
-                kind: SourceModuleKind::Standard,
-                source: r#"
-Private UndoCalls As Long
-
-Public Sub MakeChange()
-    ActiveWorkbook.Worksheets(1).Range("D2").Value2 = "Changed by add-in"
-    Application.OnUndo "Replaced command", "MakeChange"
-    Application.OnUndo "Undo witness change", "'" & ThisWorkbook.Name & "'!UndoChange"
-End Sub
-
-Public Sub UndoChange()
-    UndoCalls = UndoCalls + 1
-    ActiveWorkbook.Worksheets(1).Range("D3").Value2 = UndoCalls
-    Application.OnUndo "Ignored during Undo", "UndoChange"
-End Sub
-
-Public Sub RegisterThenEdit()
-    Application.OnUndo "Removed by edit", "UndoChange"
-    ActiveWorkbook.Worksheets(1).Range("D6").Value2 = "VBA wrote after OnUndo"
-End Sub
-"#,
-            },
-        ];
-        let directory = std::env::temp_dir().join(format!("dnacalc-undo-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).unwrap();
-        let package = directory.join("Undo Witness.xlam");
-        let bytes = crate::vba_addin_fixture::as_addin(source_vba_package(&modules).unwrap());
-        std::fs::write(&package, bytes).unwrap();
-        let path = package.to_str().unwrap();
-        let level = MacroSecurity::Guarded;
-        let mut owner = Owner {
-            vba: VbaAddins::default(),
-            runtime: calc_host::automation::HostRuntime::new(),
-            conns: BTreeMap::new(),
-            addins: ApplicationAddins::load(&[], level, &NO_DOCUMENT).unwrap(),
-            level,
-            active: None,
-            bound: None,
-            forms: userforms::BrowserForms::new(mpsc::channel().1),
-        };
-        let (out, replies) = mpsc::channel();
-        owner.handle(ToOwner::Join(1, out));
-        owner.text(1, "hello", None).unwrap();
-        owner.active = Some((1, 0));
-        owner.addin_command(1, 0, AddinCommand::LoadVba(path, level)).unwrap();
-        let command = |owner: &mut Owner, id, request| {
-            let Entry::Legacy(server) = &owner.conns[&1].channels[&0] else { panic!("no workbook") };
-            let request = server.envelope(request);
-            owner.text(1, &wire::encode(&wire::ToServer { id, request }), None).unwrap();
-            replies.try_iter().filter_map(|message| {
-                let Out::Post(0, text, None) = message else { return None };
-                wire::decode::<FromServer>(&text).ok()
-            }).collect::<Vec<_>>()
-        };
-        let cell = |owner: &mut Owner, row| {
-            let entry = owner.conns.get_mut(&1).unwrap().channels.get_mut(&0).unwrap();
-            entry.with_workbook(&owner.runtime, |_, session| {
-                let sheet = session.host().sheets()[0].id();
-                let at = calc_host::value::CellKey::new(sheet, row, 4).unwrap();
-                let cells = crate::session::project(session, vec![at]);
-                crate::session::cell_json(session, &cells[0])["value"]["value"].clone()
-            }).unwrap()
-        };
-        let key = || wire::Request::PressShortcut { key: "^+u".into() };
-        let undo = || wire::Request::Intent(wire::Intent::Undo);
-        let registered = |messages: &[FromServer], expected: Option<&str>| {
-            assert!(messages.iter().any(|message| matches!(message,
-                FromServer::Event(wire::Event::CustomUndoChanged(label))
-                    if label.as_deref() == expected
-            )), "{messages:?}");
-        };
-        let edit = |owner: &Owner, row, text: &str| {
-            let Entry::Legacy(server) = &owner.conns[&1].channels[&0] else { panic!("no workbook") };
-            let sheet = server.book().host().sheets()[0].id();
-            wire::Request::Intent(wire::Intent::EnterCell {
-                at: wire::Key::of(calc_host::value::CellKey::new(sheet, row, 4).unwrap()),
-                text: text.into(),
-            })
-        };
-        let request = edit(&owner, 4, "Earlier typing");
-        command(&mut owner, 1, request);
-        let messages = command(&mut owner, 2, key());
-        registered(&messages, Some("Undo witness change"));
-        let request = edit(&owner, 5, "Later typing");
-        let messages = command(&mut owner, 3, request);
-        registered(&messages, None);
-        let messages = command(&mut owner, 4, undo());
-        registered(&messages, Some("Undo witness change"));
-        assert!(cell(&mut owner, 5).is_null());
-        assert!(cell(&mut owner, 3).is_null(), "ordinary Undo left the custom command pending");
-        let messages = command(&mut owner, 5, undo());
-        registered(&messages, None);
-        assert_eq!(cell(&mut owner, 3), 1.0);
-        command(&mut owner, 6, undo());
-        assert_eq!(cell(&mut owner, 3), 1.0, "Undo ran the custom command once");
-        assert_eq!(cell(&mut owner, 4), "Earlier typing");
-
-        command(&mut owner, 7, key());
-        let messages = command(&mut owner, 8, wire::Request::PressShortcut { key: "^+g".into() });
-        registered(&messages, None);
-        command(&mut owner, 9, undo());
-        assert_eq!(cell(&mut owner, 6), "VBA wrote after OnUndo");
-
-        command(&mut owner, 10, key());
-        owner.addin_command(1, 0, AddinCommand::Unload(path)).unwrap();
-        command(&mut owner, 11, undo());
-        assert_eq!(cell(&mut owner, 3), 1.0, "unloaded callback did not run");
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-
-    /// Native-only: uses the serve owner and a local Office.js test manifest.
-    #[test]
-    fn the_workbook_shows_the_serve_macro_level_option() {
-        let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/office-addin/manifest.xml");
-        let level = MacroSecurity::Guarded;
-        let mut owner = Owner {
-            vba: VbaAddins::default(),
-            runtime: calc_host::automation::HostRuntime::new(),
-            conns: BTreeMap::new(),
-            addins: ApplicationAddins::load(&[manifest.display().to_string()], level, &NO_DOCUMENT).unwrap(),
-            level,
-            active: None,
-            bound: None,
-            forms: userforms::BrowserForms::new(mpsc::channel().1),
-        };
-        let (out, _replies) = mpsc::channel();
-        owner.handle(ToOwner::Join(1, out));
-        owner.text(1, "hello", None).unwrap();
-        let Entry::Legacy(server) = &owner.conns[&1].channels[&0] else { panic!("expected a workbook worker") };
-        let policy = server.macro_policy();
-        assert_eq!(policy.level(), level);
-        assert_eq!(policy.pinned().unwrap().label(), "--macro-level");
-        assert_eq!(policy.trust_source(), "--macro-level");
-    }
-
-    /// Native-only: checks the serve owner that admits local native add-ins.
+    /// Native-only: a recompiled C add-in loaded at start computes in both workbook channels.
     #[cfg(target_os = "linux")]
     #[test]
-    fn a_native_addin_refusal_names_the_serve_startup_level() {
-        let level = MacroSecurity::Off;
-        let mut owner = Owner {
-            vba: VbaAddins::default(),
-            runtime: calc_host::automation::HostRuntime::new(),
-            conns: BTreeMap::new(),
-            addins: ApplicationAddins::load(&[], level, &NO_DOCUMENT).unwrap(),
-            level,
-            active: None,
-            bound: None,
-            forms: userforms::BrowserForms::new(mpsc::channel().1),
-        };
-        let list = owner.addin_command(1, 0, AddinCommand::List).unwrap();
-        assert!(!list.native, "the process started Off but advertised native loading");
-        assert_eq!(list.vba_levels, [MacroSecurity::Guarded]);
-        let refusal = owner.addin_command(1, 0, AddinCommand::Load("probe.xll")).unwrap_err();
-        assert_eq!(list.native_load_note.as_deref(), Some(refusal.as_str()));
-        assert!(refusal.contains("server started with macro level Off"), "{refusal}");
-        assert!(refusal.contains("dnacalc serve --macro-level unguarded"), "{refusal}");
-    }
-
-    /// Native-only: runs a recompiled C add-in through serve's add-ins wire commands.
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn serve_loads_and_unloads_native_addin_functions_in_both_workbook_channels() {
+    fn serve_native_addin_functions_compute_in_both_workbook_channels() {
         let path = native_addin_fixture::build();
         let path = path.to_str().unwrap();
         let level = MacroSecurity::Unguarded;
@@ -2814,109 +1236,49 @@ End Sub
             vba: VbaAddins::default(),
             runtime: calc_host::automation::HostRuntime::new(),
             conns: BTreeMap::new(),
-            addins: ApplicationAddins::load(&[office_path.into()], level, &NO_DOCUMENT).unwrap(),
+            addins: ApplicationAddins::load(&[office_path.into(), path.into()], level, &NO_DOCUMENT).unwrap(),
             level,
             active: None,
             bound: None,
             forms: userforms::BrowserForms::new(mpsc::channel().1),
         };
-        let (out, replies) = mpsc::channel();
+        let (out, _replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
-        owner.text(1, "hello", None).unwrap();
-        owner
-            .text(1, &format!("@1\u{2}{}", calc_skin_host::SKIN_HANDSHAKE), None)
-            .unwrap();
-
-        let edit = |owner: &mut Owner, channel| {
-            let entry = owner
-                .conns
-                .get_mut(&1)
-                .unwrap()
-                .channels
-                .get_mut(&channel)
-                .unwrap();
+        owner.text(1, calc_skin_host::SKIN_HANDSHAKE).unwrap();
+        owner.text(1, &format!("@1\u{2}{}", calc_skin_host::SKIN_HANDSHAKE)).unwrap();
+        for channel in [0, 1] {
+            let entry = owner.conns.get_mut(&1).unwrap().channels.get_mut(&channel).unwrap();
             entry
                 .with_workbook(&owner.runtime, |_, session| {
                     let sheet = session.host().sheets()[0].id();
-                    for (row, formula) in [(1, "=DnaPortableAdd(19,23)"), (2, "=Probe.DOUBLE(21)")]
-                    {
+                    for (row, formula) in [(1, "=DnaPortableAdd(19,23)"), (2, "=Probe.DOUBLE(21)")] {
                         let at = calc_host::value::CellKey::new(sheet, row, 1).unwrap();
-                        let receipt = session.dispatch(calc_host::SkinIntent::EnterCell {
-                            at,
-                            text: formula.into(),
-                        });
+                        let receipt = session.dispatch(calc_host::SkinIntent::EnterCell { at, text: formula.into() });
                         assert!(receipt.accepted(), "{receipt:?}");
                     }
                 })
                 .unwrap();
-        };
-        let check_values = |owner: &mut Owner, native| {
-            for _ in 0..32 {
-                owner.tick(Duration::from_millis(2));
-            }
-            for channel in [0, 1] {
-                let entry = owner
-                    .conns
-                    .get_mut(&1)
-                    .unwrap()
-                    .channels
-                    .get_mut(&channel)
-                    .unwrap();
-                entry
-                    .with_workbook(&owner.runtime, |_, session| {
-                        let sheet = session.host().sheets()[0].id();
-                        let addresses = [1, 2]
-                            .map(|row| calc_host::value::CellKey::new(sheet, row, 1).unwrap());
-                        let cells = crate::session::project(session, addresses.to_vec());
-                        let numbers: Vec<_> = cells
-                            .iter()
-                            .map(|cell| match cell.value() {
-                                calc_host::ProjectedValue::Calculated { value, .. } => {
-                                    value.as_number()
-                                }
-                                other => panic!("expected a calculated formula, got {other:?}"),
-                            })
-                            .collect();
-                        assert_eq!(numbers, [native, Some(42.0)]);
-                    })
-                    .unwrap();
-            }
-        };
-        for channel in [0, 1] {
-            edit(&mut owner, channel);
         }
-        check_values(&mut owner, None);
-
-        for (id, request, loaded) in [
-            (1, wire::Request::LoadAddin { path: path.into() }, true),
-            (2, wire::Request::UnloadAddin { path: path.into() }, false),
-        ] {
-            owner
-                .text(1, &wire::encode(&wire::ToServer { id, request }), None)
+        for _ in 0..32 {
+            owner.tick(Duration::from_millis(2));
+        }
+        for channel in [0, 1] {
+            let entry = owner.conns.get_mut(&1).unwrap().channels.get_mut(&channel).unwrap();
+            entry
+                .with_workbook(&owner.runtime, |_, session| {
+                    let sheet = session.host().sheets()[0].id();
+                    let addresses = [1, 2].map(|row| calc_host::value::CellKey::new(sheet, row, 1).unwrap());
+                    let cells = crate::session::project(session, addresses.to_vec());
+                    let numbers: Vec<_> = cells
+                        .iter()
+                        .map(|cell| match cell.value() {
+                            calc_host::ProjectedValue::Calculated { value, .. } => value.as_number(),
+                            other => panic!("expected a calculated formula, got {other:?}"),
+                        })
+                        .collect();
+                    assert_eq!(numbers, [Some(42.0), Some(42.0)], "channel {channel}");
+                })
                 .unwrap();
-            let reply = replies.try_iter().find_map(|reply| {
-                let Out::Post(0, text, None) = reply else {
-                    return None;
-                };
-                let reply = wire::decode::<FromServer>(&text).ok()?;
-                matches!(reply, FromServer::Reply { id: reply_id, .. } | FromServer::Failed { id: Some(reply_id), .. } if reply_id == id).then_some(reply)
-            }).expect("add-in command replied");
-            let FromServer::Reply {
-                reply: wire::Reply::Addins(addins),
-                ..
-            } = reply
-            else {
-                panic!("expected add-in inventory, got {reply:?}");
-            };
-            assert!(addins.native);
-            assert_eq!(addins.loaded.len(), 1 + usize::from(loaded));
-            assert_eq!(addins.loaded[0].path, office_path);
-            let native = addins.loaded.iter().find(|addin| addin.path == path);
-            assert_eq!(native.is_some(), loaded);
-            if let Some(addin) = native {
-                assert!(addin.functions.iter().any(|name| name == "DnaPortableAdd"));
-            }
-            check_values(&mut owner, loaded.then_some(42.0));
         }
     }
 
@@ -2942,8 +1304,8 @@ End Sub
         };
         let (out, _replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
-        owner.text(1, "hello", None).unwrap();
-        owner.text(1, &format!("@1\u{2}{}", calc_skin_host::SKIN_HANDSHAKE), None).unwrap();
+        owner.text(1, calc_skin_host::SKIN_HANDSHAKE).unwrap();
+        owner.text(1, &format!("@1\u{2}{}", calc_skin_host::SKIN_HANDSHAKE)).unwrap();
         let cells = |owner: &mut Owner, channel: u32| -> Vec<String> {
             let entry = owner.conns.get_mut(&1).unwrap().channels.get_mut(&channel).unwrap();
             entry
@@ -3022,8 +1384,8 @@ End Sub
         };
         let (out, _replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
-        owner.text(1, "hello", None).unwrap();
-        owner.text(1, &format!("@1\u{2}{}", calc_skin_host::SKIN_HANDSHAKE), None).unwrap();
+        owner.text(1, calc_skin_host::SKIN_HANDSHAKE).unwrap();
+        owner.text(1, &format!("@1\u{2}{}", calc_skin_host::SKIN_HANDSHAKE)).unwrap();
         // The person works in the skin channel: its workbook is the active one.
         owner.active = Some((1, 1));
         owner.addins.run_command("DumpDataSlowly").unwrap();
@@ -3145,9 +1507,7 @@ End Sub
     /// Native-only: real loopback socket with an authored Office add-in.
     #[test]
     fn serve_office_channel_runs_batches_on_its_workbook() {
-        for hello in ["hello", calc_skin_host::SKIN_HANDSHAKE] {
-            office_channel_case(hello);
-        }
+        office_channel_case(calc_skin_host::SKIN_HANDSHAKE);
     }
 
     fn office_channel_case(hello: &str) {
