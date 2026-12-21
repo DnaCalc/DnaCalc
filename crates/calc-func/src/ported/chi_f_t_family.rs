@@ -326,12 +326,8 @@ pub fn f_dist_kernel(
 ) -> Result<f64, WorksheetErrorCode> {
     let (d1, d2) = f_arguments(x, deg1, deg2)?;
     if cumulative {
-        let left = f_tails(x, d1, d2)?.1;
-        // Excel stores the left tail's subnormal results as zero, except the unit-shape arm's
-        // power at d2 = 2, which it publishes (1,593 subnormal answers in 3,000 rows, dc-7me49),
-        // as the right tail does at d1 = 2. At d1 = 2, probes at the smallest normal x also
-        // return zero or a normal value when the ratio fits.
-        Ok(if d2 == 2.0 { left } else { crate::ported::beta_gamma_stats_family::flush_subnormal(left) })
+        // The left tail's unit shape is d2 / 2 (1,593 subnormal answers in 3,000 rows, dc-7me49).
+        Ok(f_tail_published(f_tails(x, d1, d2)?.1, d2))
     } else {
         f_pdf_kernel(x, d1, d2).map(crate::ported::beta_gamma_stats_family::flush_subnormal)
     }
@@ -339,10 +335,16 @@ pub fn f_dist_kernel(
 
 pub fn f_dist_rt_kernel(x: f64, deg1: f64, deg2: f64) -> Result<f64, WorksheetErrorCode> {
     let (d1, d2) = f_arguments(x, deg1, deg2)?;
-    let tail = f_tails(x, d1, d2)?.0;
-    // The general right-tail arm flushes positive subnormals; the d1=2
-    // unit-shape arm can publish them and is handled separately by its caller.
-    Ok(if d1 != 2.0 && tail > 0.0 && tail.is_subnormal() { 0.0 } else { tail })
+    // The right tail's unit shape is d1 / 2.
+    Ok(f_tail_published(f_tails(x, d1, d2)?.0, d1))
+}
+
+/// A tail as Excel publishes it: the incomplete beta's unit-shape arm (the tail's own shape
+/// `df / 2` is 1) is a stored power, whose subnormal value Excel keeps; every other arm's subnormal
+/// result is stored as zero. At `df = 2`, probes at the smallest normal x also return zero or a
+/// normal value when the ratio fits.
+fn f_tail_published(tail: f64, df: f64) -> f64 {
+    if df == 2.0 { tail } else { crate::ported::beta_gamma_stats_family::flush_subnormal(tail) }
 }
 
 /// Both F quantiles use the lower-probability beta coordinate. The four

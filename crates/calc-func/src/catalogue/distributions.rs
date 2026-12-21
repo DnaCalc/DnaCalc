@@ -179,7 +179,8 @@ ported_shared_family! {
     // later argument decides first (Excel 16.0.20625, cfr2 flag-284, A1 = ROUND(8E+307*2,-308),
     // B1 = 1/0: `=F.DIST(1,A1,4,"bad")` #VALUE!, `=F.DIST(1,2,A1,B1)` and `=F.DIST.RT(A1,B1,4)`
     // #DIV/0!, `=FDIST(1,A1,"bad")` #VALUE!). The kernel decides which subnormal results it
-    // publishes (the left tail's unit-shape power at d2 = 2, dc-7me49) and flushes the rest.
+    // publishes (a tail's unit-shape power, at d2 = 2 on the left and d1 = 2 on the right, dc-7me49)
+    // and flushes the rest.
     30 f_dist |s, a, sv| {
         let [x, d1, d2] = nums_as_stored::<3>(s, a)?;
         let cumulative = flag(s, a, 3)?;
@@ -187,13 +188,11 @@ ported_shared_family! {
     }
     31 f_dist_rt |s, a, sv| {
         let [x, d1, d2] = nums_as_stored::<3>(s, a)?;
-        let result = cft::f_dist_rt_kernel(x, d1, d2);
-        if d1.trunc() == 2.0 { out_with_subnormal(s, result) } else { out(s, result) }
+        out_with_subnormal(s, cft::f_dist_rt_kernel(x, d1, d2))
     }
     32 fdist |s, a, sv| {
         let [x, d1, d2] = nums_as_stored::<3>(s, a)?;
-        let result = cft::f_dist_rt_kernel(x, d1, d2);
-        if d1.trunc() == 2.0 { out_with_subnormal(s, result) } else { out(s, result) }
+        out_with_subnormal(s, cft::f_dist_rt_kernel(x, d1, d2))
     }
     33 f_inv |s, a, sv| {
         let [p, d1, d2] = nums::<3>(s, a)?;
