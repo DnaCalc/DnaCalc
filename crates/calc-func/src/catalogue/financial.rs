@@ -15,7 +15,7 @@
 //! modelled.
 
 use super::aggregate::Held;
-use super::kit::{fail, given, grid, num, num_as_stored, numbers, opt, opt_flag, out, out_flushing_subnormal, out_with_subnormal, reject_logical};
+use super::kit::{fail, given, grid, none_past_range, num, num_as_stored, numbers, opt, opt_flag, out, out_flushing_subnormal, out_with_subnormal, reject_logical};
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
 use crate::locale::DateSystem;
@@ -500,12 +500,23 @@ ported_shared_family! {
         tv_out(s, tv::nper(rate, pmt, pv, fv, balance_timing(s, a)?))
     }
     5 rate_fn |s, a, sv| {
-        let [nper, pmt, pv, fv] = annuity_arguments(s, a)?;
-        let t = balance_timing(s, a)?;
+        let opt_stored = |index: usize| {
+            if index < a.len() { num_as_stored(s, a, index) } else { Ok(0.0) }
+        };
+        let nper = num_as_stored(s, a, 0)?;
+        let pmt = num_as_stored(s, a, 1)?;
+        let pv = num_as_stored(s, a, 2)?;
+        let fv = opt_stored(3)?;
+        let type_number = opt_stored(4)?;
         // The guess is handed to the kernel as stored: Excel's number past the largest double is no
         // number above -1, so it is #VALUE! as a guess of -1 is (cfr2 S07, Excel 16.0.20625, C6 =
         // ROUND(8E+307*2,-308): `=RATE(10,-100,1000,0,0,C6)` is #VALUE!).
         let g = if a.len() > 5 { Some(num_as_stored(s, a, 5)?) } else { None };
+        // Read every argument before rejecting an overflow number in nper, pmt, pv, fv or type as
+        // #NUM! (cfr2 flag-233, Excel 16.0.20625, A5 = ROUND(8E+307*2,-308):
+        // `=RATE(10,A5,1000,NA())` is #N/A).
+        none_past_range(&[nper, pmt, pv, fv, type_number])?;
+        let t = timing(crate::coerce::number_is_true(type_number));
         let value = tv::rate(nper, pmt, pv, fv, t, g);
         out_with_subnormal(s, value.map_err(tv_error))
     }
@@ -729,5 +740,31 @@ mod tests {
         assert_eq!(call(&[CalcValue::number(100.0), CalcValue::number(10.0), overflow()]).unwrap(), CalcValue::error(W::Num));
         // Excel 16.0.20625, cfr2 B21: =SLN(C2,100,0) is #DIV/0!, the life judged before the cost.
         assert_eq!(call(&[overflow(), CalcValue::number(100.0), CalcValue::number(0.0)]).unwrap(), CalcValue::error(W::Div0));
+    }
+
+    /// Excel 16.0.20625 (cfr2 flag-221..flag-234, A5 = ROUND(8E+307*2,-308), A7 = -A5): RATE reads
+    /// every argument before rejecting an overflow number in nper, pmt, pv, fv or type as #NUM!,
+    /// so `=RATE(10,A5,1000,NA())` is #N/A, while an overflow guess is handed on and fails
+    /// `!(guess > -1)` as #VALUE!.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn rate_reads_all_arguments_before_rejecting_overflow() {
+        let pos_overflow = || CalcValue::excel_overflow_number(f64::NAN).expect("a NaN");
+        let neg_overflow = || CalcValue::excel_overflow_number(-f64::NAN).expect("a NaN");
+        let call = |args: &[CalcValue]| {
+            let numeric = NumericMode::Fast;
+            let mut services = EvalServices::new(&numeric);
+            rate_fn(args, &mut services)
+        };
+        assert_eq!(call(&[CalcValue::number(10.0), pos_overflow(), CalcValue::number(1000.0), CalcValue::error(W::NA)]).unwrap(), CalcValue::error(W::NA));
+        assert_eq!(call(&[CalcValue::number(10.0), CalcValue::number(-100.0), CalcValue::number(1000.0), CalcValue::error(W::NA), CalcValue::number(0.0), pos_overflow()]).unwrap(), CalcValue::error(W::NA));
+        assert_eq!(call(&[CalcValue::number(10.0), pos_overflow(), CalcValue::number(1000.0)]).unwrap(), CalcValue::error(W::Num));
+        assert_eq!(call(&[CalcValue::number(10.0), neg_overflow(), CalcValue::number(1000.0)]).unwrap(), CalcValue::error(W::Num));
+        assert_eq!(call(&[CalcValue::number(10.0), CalcValue::number(-100.0), pos_overflow()]).unwrap(), CalcValue::error(W::Num));
+        assert_eq!(call(&[CalcValue::number(10.0), CalcValue::number(-100.0), CalcValue::number(1000.0), neg_overflow()]).unwrap(), CalcValue::error(W::Num));
+        assert_eq!(call(&[neg_overflow(), CalcValue::number(-100.0), CalcValue::number(1000.0)]).unwrap(), CalcValue::error(W::Num));
+        assert_eq!(call(&[CalcValue::number(10.0), CalcValue::number(-100.0), CalcValue::number(1000.0), CalcValue::number(0.0), neg_overflow()]).unwrap(), CalcValue::error(W::Num));
+        assert_eq!(call(&[CalcValue::number(10.0), CalcValue::number(-100.0), CalcValue::number(1000.0), CalcValue::number(0.0), CalcValue::number(0.0), pos_overflow()]).unwrap(), CalcValue::error(W::Value));
+        assert_eq!(call(&[CalcValue::number(10.0), CalcValue::number(-100.0), CalcValue::number(1000.0), CalcValue::number(0.0), CalcValue::number(0.0), neg_overflow()]).unwrap(), CalcValue::error(W::Value));
     }
 }
