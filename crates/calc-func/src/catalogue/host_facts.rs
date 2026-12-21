@@ -629,11 +629,14 @@ fn getpivotdata(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> 
         filters.push((field, item.clone()));
     }
     // A reference first is the legacy order (pivot table, name), never a data field read from
-    // the cell: #REF! when it touches no pivot table, else #N/A (Excel 16.0.20625:
-    // GETPIVOTDATA(A1:B2,"Sales"), (A1,"Sales East") and (B2,B1) are #REF! in a workbook with no
-    // pivot table, lxb1 2026-12-08; the M3 oracle's (PvOne!$B$3,PvOne!$A$3) is #N/A although B3
-    // holds "Sum of Amount" and ("Sum of Amount",PvOne!$A$3) is 7162.75, and
-    // (PvOne!$A$3,"[Region].[East]") and (PvOne!$A$3,"[Measures].[Sum of Amount]") are #N/A).
+    // the cell: #REF! when it touches no pivot table, else #N/A, the legacy name's miss (Excel
+    // 16.0.20625: GETPIVOTDATA(A1:B2,"Sales"), (A1,"Sales East"), (B2,B1), (C1,A1,"Reg",A5) and
+    // ((A1:A2,A3:A4),"East") are #REF! in a workbook with no pivot table, lxb1 2026-12-08 and cfr2
+    // B20; the M3 oracle's (PvOne!$B$3,PvOne!$A$3) is #N/A although B3 holds "Sum of Amount" and
+    // ("Sum of Amount",PvOne!$A$3) is 7162.75, so B3 is not read as a data field; with A3 holding
+    // "Row Labels", it and (PvOne!$A$3,"[Region].[East]") and (PvOne!$A$3,"[Measures].[Sum of
+    // Amount]") are legacy names that name no data cell). Whether a legacy name that does name
+    // one, such as (PvOne!$A$3,"East"), finds its cell is not measured: no recorded call has one.
     // A host that cannot say whether a pivot table is there gives no answer: the call is refused.
     if let CoreRef::Reference(first) = a[0].core_ref() {
         return match sv.host().and_then(|host| host.pivot_table_at(first.areas())) {
