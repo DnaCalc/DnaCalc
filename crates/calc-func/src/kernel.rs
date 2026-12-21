@@ -11,6 +11,14 @@ use crate::ported::excel_numeric;
 use crate::value::{CalcValue, CoreRef, NumericMode, WorksheetErrorCode};
 use crate::value_text;
 
+/// Whether text holds no character any host's settings may name as its decimal or group
+/// separator ([`crate::locale::working_separator`]): such text reads alike under every host's
+/// separators.
+fn holds_no_separator(units: &[u16]) -> bool {
+    !char::decode_utf16(units.iter().copied())
+        .any(|c| c.is_ok_and(|c| crate::locale::working_separator(c.encode_utf8(&mut [0; 4])).is_some()))
+}
+
 /// Why a kernel stopped before its value.
 #[derive(Debug)]
 pub(crate) enum Exit {
@@ -112,7 +120,8 @@ impl<'m> Site<'m> {
     /// currency amount, grouped digits, a percentage), and plain decimal text whose point is not
     /// the host's decimal point ([`Self::point_is_decimal`]), is read as VALUE reads it
     /// ([`crate::value_text`]) under the call's locale profile, or under the host's separators
-    /// alone when it has none, and refused as not modelled when it knows neither.
+    /// alone when it has none, and refused as not modelled when it knows neither and the text
+    /// holds a character some host takes as a separator ([`holds_no_separator`]).
     pub(crate) fn number_argument(&self, index: usize, value: &CalcValue) -> Step<f64> {
         self.numeric_argument(index, value, self.plain_number(value))
     }
@@ -204,8 +213,11 @@ impl<'m> Site<'m> {
 
     /// Text read as an argument under the call's locale profile, or where it has none under the
     /// host's separators alone: `Some` number, #VALUE! when the grammar does not read it, `None`
-    /// when the call knows neither, and the refusal of text whose reading is not modelled. Reading
-    /// rounds once to binary64, an arithmetic site.
+    /// when the call knows neither and the text holds a character some host takes as a separator,
+    /// and the refusal of text whose reading is not modelled. Text holding no such character
+    /// ("200%", "(2)", "2e-2") reads alike under every host's separators, so it is read under any
+    /// of them: its answer does not depend on the locale the call does not know. Reading rounds
+    /// once to binary64, an arithmetic site.
     fn reading(&self, index: usize, value: &CalcValue) -> Step<Option<value_text::Reading>> {
         let CoreRef::Text(text) = value.core_ref() else {
             return Ok(None);
@@ -219,6 +231,7 @@ impl<'m> Site<'m> {
             Some(profile) => value_text::ReadContext::new(profile, date_system, now),
             None => match self
                 .number_separators
+                .or_else(|| holds_no_separator(text.utf16_code_units()).then_some((".", ",")))
                 .and_then(|(decimal, group)| value_text::ReadContext::separators(decimal, group, date_system, now))
             {
                 Some(context) => context,

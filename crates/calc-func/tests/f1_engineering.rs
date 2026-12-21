@@ -3824,10 +3824,11 @@ fn complex_rejects_invalid_date_pairs_with_recorded_separators() {
 fn imlog10_date_like_coefficient_without_profile_is_refused_dc_j9k_726() {
     use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
     f1_support::refused(call("IMLOG10", vec![t("44/2")]));
-    // What settings decide is refused as a whole: an amount, a fraction, a clock, a malformed date, a
-    // dashed date as the imaginary coefficient (sweep280 whole r12 s10, Excel 16.0.20625: IMREAL of
-    // "1+2024-01-02i" is 1 and of "2024-01-02i" 2024, as below with the profile).
-    for input in ["10%", "1,234", "1 3/2", "5:30", "11 a", "0/5", "12PM", "1+2024-01-02i", "2024-01-02i"] {
+    // What settings decide is refused as a whole: an amount holding a separator, a fraction, a
+    // malformed date, a letter, a dashed date as the imaginary coefficient (sweep280 whole r12 s10,
+    // Excel 16.0.20625: IMREAL of "1+2024-01-02i" is 1 and of "2024-01-02i" 2024, as below with the
+    // profile).
+    for input in ["1,234", "1 3/2", "11 a", "0/5", "12PM", "1+2024-01-02i", "2024-01-02i"] {
         f1_support::refused(call("IMREAL", vec![t(input)]));
     }
     error(call("IMLOG10", vec![t("abc")]), Num);
@@ -3836,6 +3837,13 @@ fn imlog10_date_like_coefficient_without_profile_is_refused_dc_j9k_726() {
         now: Some(46_357.5),
         ..CalcEnvironment::dates(DateSystem::System1900)
     };
+    // A percentage or a clock holding no separator reads alike under every host's separators, so
+    // it is read without them, as under the host's profile.
+    for input in ["10%", "5:30"] {
+        let without = call("IMREAL", vec![t(input)]).unwrap();
+        let with = f1_support::call_in(&env, None, None, "IMREAL", vec![t(input)]).unwrap();
+        assert_eq!(without, with, "{input}");
+    }
     f1_support::text(f1_support::call_in(&env, None, None, "IMLOG10", vec![t("44/2")]), "4.20690679293086");
     for (input, real) in [("1+2024-01-02i", 1.0), ("2024-01-02i", 2024.0)] {
         let got = f1_support::call_in(&env, None, None, "IMREAL", vec![t(input)]).unwrap();
