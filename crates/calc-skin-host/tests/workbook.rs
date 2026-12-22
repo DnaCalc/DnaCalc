@@ -5214,6 +5214,30 @@ fn dc_q4i5y__the_icon_sets_of_excel_2010_survive_saving() {
         // An opened file's rules are written again when another one joins them.
         add(&host, 20 + u64::from(column), column, sheet, "3Stars");
     }
+
+    // A filter by one of these icons hides the other rows, and is still that filter after saving and opening.
+    let operator = port(&host);
+    let stamp = operator.ask(query::Summary.request(), BUDGET).unwrap().stamp;
+    operator.commit(revised(30, stamp, ModelChange::FilterByCell {
+        at: Key(sheet.0, sheet.1, 5, 1), by: calc_skin::CellFilter::Icon,
+    })).unwrap();
+    let filter = |host: &SkinHost| host.with_session(SelectionCause::Open, |session| {
+        let mut bytes = Vec::new();
+        session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        let sheet = session.host().sheets()[0].id();
+        (session.host().model().definitions().auto_filter(sheet).cloned().unwrap(), bytes)
+    });
+    let (before, saved) = filter(&host);
+    assert_eq!(before.filtered_rows.iter().copied().collect::<Vec<_>>(), [2, 3]);
+    let (reopened, sheet) = object_fixture(&saved);
+    let (after, _) = filter(&reopened);
+    assert!(!after.unsupported);
+    assert_eq!((&after.columns, &after.filtered_rows), (&before.columns, &before.filtered_rows));
+    let operator = port(&reopened);
+    let stamp = operator.ask(query::Summary.request(), BUDGET).unwrap().stamp;
+    operator.commit(revised(31, stamp, ModelChange::FilterByCell {
+        at: Key(sheet.0, sheet.1, 4, 2), by: calc_skin::CellFilter::Icon,
+    })).unwrap();
 }
 
 /// Each choice of the Data Bars and Color Scales galleries looks as the rule Excel saved for it, also below zero and

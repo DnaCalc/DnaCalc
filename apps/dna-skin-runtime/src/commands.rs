@@ -646,17 +646,17 @@ impl Keymap {
         if errors.is_empty() { Ok(()) } else { Err(errors.into_iter().map(|(_, error)| error).collect()) }
     }
 
+    /// The keys no skin and no view may bind. They must remain reachable even when a particular view hasn't
+    /// mounted.
+    pub const SAFETY_KEYS: [&'static str; 8] = ["Esc", "Ctrl+Z", "Ctrl+Y", "F4", "Ctrl+Enter", "Alt+Q", "Ctrl+Alt+1", "Alt+Shift+1"];
+
     /// The same check with the index of the binding at fault.
     pub fn skin_binding_errors(bindings: &[KeyBinding]) -> Vec<(usize, KeymapError)> {
         Self::parse_skin_bindings(bindings).1
     }
 
     fn parse_skin_bindings(bindings: &[KeyBinding]) -> (Vec<Binding>, Vec<(usize, KeymapError)>) {
-        // These keys must remain reachable even when a particular view hasn't mounted.
-        const RESERVED: &[&str] = &[
-            "Esc", "Ctrl+Z", "Ctrl+Y", "F4", "Ctrl+Enter", "Alt+Q", "Ctrl+Alt+1", "Alt+Shift+1"
-        ];
-        let reserved: Vec<_> = RESERVED.iter().map(|key| Chord::parse(key).expect("built-in chord")).collect();
+        let reserved: Vec<_> = Self::SAFETY_KEYS.iter().map(|key| Chord::parse(key).expect("built-in chord")).collect();
         let flash_fill = Chord::parse("Ctrl+E").expect("built-in chord");
         let classic_ready = When::parse("view:classic && mode:ready").expect("built-in context");
         let mut errors = Vec::new();
