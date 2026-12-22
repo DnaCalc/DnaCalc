@@ -21,9 +21,11 @@ const CLASSIC_VIEWPORT_POINT: &str = r#"
             const colNumber = [...letters].reduce((n, c) => 26*n + c.charCodeAt(0) - 64, 0);
             const rowSize = row.getBoundingClientRect().height;
             const colSize = cell.getBoundingClientRect().width;
+            // The drawn rows and columns stand at their own place in the scrolled body.
+            const place = getComputedStyle(grid.querySelector('.dna-sheet-window'));
             return {
-                x: (colNumber-1) * colSize + grid.scrollLeft,
-                y: (rowNumber-1) * rowSize + grid.scrollTop,
+                x: (colNumber-1) * colSize + grid.scrollLeft - parseFloat(place.marginLeft),
+                y: (rowNumber-1) * rowSize + grid.scrollTop - parseFloat(place.marginTop),
                 w: grid.clientWidth - row.querySelector('th').offsetWidth,
                 h: grid.clientHeight - head.offsetHeight,
             };

@@ -48,6 +48,7 @@ mod preferences;
 pub mod printing;
 mod range_drag;
 mod range_drop;
+mod rows;
 mod worksheet_menu;
 mod selection_layer;
 mod selection_pane;
@@ -61,6 +62,10 @@ const PAGE_ROWS: u32 = 36;
 const PAGE_COLUMNS: u32 = 18;
 const LAST_ROW: u32 = 1_048_576;
 const LAST_COLUMN: u32 = 16_384;
+/// The rows of one block of cells read ([`VisibleWorksheet::held_rows`]).
+const HELD_ROWS: u32 = 32;
+/// The rows of one block of the layers over the cells ([`objects`], [`selection_layer`]).
+const LAYER_ROWS: u32 = 64;
 /// The cells one window of the grid may ask for: the visible body and a window's margin on
 /// each axis, on a large screen too.
 const GRID_BUDGET: calc_skin::Budget = calc_skin::Budget { cells: 16_384, ..dna_kit::PAGE_BUDGET };
@@ -75,8 +80,8 @@ struct ViewportScroll {
 struct PointViewport {
     workbook: WorkbookId,
     sheet: Sheet,
-    left: i32,
-    top: i32,
+    left: f64,
+    top: f64,
 }
 
 #[derive(Clone)]
@@ -93,6 +98,16 @@ impl AdditionalRange {
         self.anchor = merge_at(merges, at).map_or(at, |area| area.0);
         self.cursor = self.anchor;
     }
+}
+
+/// The drawn cell under a pointer event.
+struct CellHit {
+    key: Key,
+    /// The cells it is drawn over, more than one for a merged area.
+    drawn: Area,
+    merge: Option<Area>,
+    link: Option<calc_skin::CellHyperlink>,
+    element: leptos::web_sys::Element,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -1970,7 +1985,7 @@ fn enable_worksheet_pointing(session: Session, assist: FormulaAssist, references
         if click && area.0 == area.1 && generate_getpivotdata.enabled()
             && let Some(formula) = references.worksheet.with_untracked(|worksheet| {
                 let (view, stamp) = worksheet.as_ref().zip(session.stamp())?;
-                if view.stamp.workbook != stamp.workbook || view.stamp.model != stamp.model {
+                if view.window.stamp.workbook != stamp.workbook || view.window.stamp.model != stamp.model {
                     return None;
                 }
                 let cell = view.window.cells.iter().find(|cell| cell.at == area.0)?;
@@ -2037,9 +2052,9 @@ fn formula_bar_pointing(
         if bridge.point_sheet().is_none()
             && let (Some(grid), Some(draft), Some(stamp)) = (grid.get_untracked(), session.edit(), session.stamp())
         {
+            let (left, top) = paging::window_scroll(session, &grid);
             point_viewport.set_value(Some(PointViewport {
-                workbook: stamp.workbook, sheet: Sheet(draft.at.0, draft.at.1),
-                left: grid.scroll_left(), top: grid.scroll_top(),
+                workbook: stamp.workbook, sheet: Sheet(draft.at.0, draft.at.1), left, top,
             }));
         }
         true
@@ -2504,9 +2519,53 @@ struct VisibleWorksheet {
     frozen_rows: u32,
     frozen_columns: u32,
     row_bands: Vec<(u32, u32)>,
+    /// The rows `window` holds, which are more than the ones drawn.
+    held_rows: Vec<(u32, u32)>,
     column_bands: Vec<(u32, u32)>,
+    window: HeldCells,
+}
+
+/// One answer of cells, shared by the windows drawn from it: moving the window within it copies no cell.
+#[derive(Clone)]
+struct HeldCells {
     stamp: Stamp,
-    window: CellWindow,
+    window: std::sync::Arc<CellWindow>,
+}
+
+impl PartialEq for HeldCells {
+    fn eq(&self, other: &Self) -> bool {
+        self.stamp == other.stamp
+            && (std::sync::Arc::ptr_eq(&self.window, &other.window) || self.window == other.window)
+    }
+}
+
+impl std::ops::Deref for HeldCells {
+    type Target = CellWindow;
+
+    fn deref(&self) -> &CellWindow {
+        &self.window
+    }
+}
+
+/// The cells a window asks for, read and decoded once for each answer.
+fn held_cells(session: Session, interest: impl Fn() -> Option<Interest> + Send + Sync + 'static) -> Memo<Option<HeldCells>> {
+    let cells = session.following_with_budget::<query::Cells>(GRID_BUDGET);
+    let interest = Memo::new(move |_| interest());
+    Memo::new(move |_| match cells.at(interest.get().map(|interest| query::Cells { interest })) {
+        Live::Ready(answer) => Some(HeldCells { stamp: answer.stamp, window: answer.body.into() }),
+        _ => None,
+    })
+}
+
+/// The rows and columns the worksheet draws, and the rows it reads for them.
+#[derive(Clone, PartialEq)]
+struct Bands {
+    area: Area,
+    frozen_rows: u32,
+    frozen_columns: u32,
+    row_bands: Vec<(u32, u32)>,
+    held_rows: Vec<(u32, u32)>,
+    column_bands: Vec<(u32, u32)>,
 }
 
 /// The text beside the scrolled columns that may reach into them, by row.
@@ -2567,7 +2626,6 @@ fn worksheet(
             if editable { paging::draw(session, at) } else { page_of(at) }
         })
     });
-    let cells = session.following_with_budget::<query::Cells>(GRID_BUDGET);
     let calc = session.following::<query::CalcState>();
     let format_stale = move || match calc.at(Some(query::CalcState)) {
         Live::Ready(answer) => dna_kit::stale_values::strikes_stale_cells(
@@ -2576,7 +2634,7 @@ fn worksheet(
         ),
         _ => false,
     };
-    let worksheet_window = Memo::new(move |previous: Option<&Option<VisibleWorksheet>>| {
+    let geometry = Memo::new(move |_| {
         let reference_sheet = point_sheet();
         let read = point_geometry.map(|watch| watch.at(reference_sheet.map(|sheet| query::Geometry { sheet })));
         let geometry = if reference_sheet.is_some() || excerpt.is_some() {
@@ -2584,60 +2642,86 @@ fn worksheet(
         } else {
             session.worksheet_geometry()
         };
-        let Some(area @ Area(first, last)) = page.get() else {
-            cells.at(None);
-            return None;
-        };
-        let geometry = match geometry { Live::Ready(answer) => Some(answer.body), _ => None };
-        let (frozen_rows, frozen_columns) = geometry.as_ref().map_or((0, 0), |g| {
+        match geometry { Live::Ready(answer) => Some(answer.body), _ => None }
+    });
+    let bands = Memo::new(move |_| {
+        let area @ Area(first, last) = page.get()?;
+        let (frozen_rows, frozen_columns) = geometry.with(|geometry| geometry.as_ref().map_or((0, 0), |g| {
             (g.frozen_rows.min(PAGE_ROWS), g.frozen_columns.min(PAGE_COLUMNS))
-        });
+        }));
         let row_bands = visible_bands(first.2, last.2, frozen_rows);
         let column_bands = visible_bands(first.3, last.3, frozen_columns);
+        // The cells are read for whole blocks of rows: the window can then move several times before the host is
+        // asked again, and a scroll never waits for the same rows twice.
+        let mut held_rows = row_bands.clone();
+        if let Some(band) = held_rows.last_mut() {
+            let block = ((band.0 - 1) / HELD_ROWS * HELD_ROWS + 1, (band.1.div_ceil(HELD_ROWS) * HELD_ROWS).min(LAST_ROW));
+            let columns: u64 = column_bands.iter().map(|&(left, right)| u64::from(right - left + 1)).sum();
+            let above = if row_bands.len() > 1 { frozen_rows + 1 } else { 1 };
+            if u64::from(block.1 - block.0 + 1 + frozen_rows) * columns <= GRID_BUDGET.cells {
+                *band = (block.0.max(above), block.1);
+            }
+        }
+        Some(Bands { area, frozen_rows, frozen_columns, row_bands, held_rows, column_bands })
+    });
+    let cells = held_cells(session, move || bands.with(|bands| {
+        let Bands { area: Area(first, _), held_rows, column_bands, .. } = bands.as_ref()?;
         let mut areas = Vec::new();
-        for &(top, bottom) in &row_bands {
-            for &(left, right) in &column_bands {
+        for &(top, bottom) in held_rows {
+            for &(left, right) in column_bands {
                 areas.push(Area(Key(first.0, first.1, top, left), Key(first.0, first.1, bottom, right)));
             }
         }
-        let interest = match areas.as_slice() {
+        Some(match areas.as_slice() {
             [only] => Interest::Area(*only),
             _ => Interest::Areas(areas),
-        };
-        let Live::Ready(window) = cells.at(Some(query::Cells { interest })) else {
+        })
+    }));
+    let worksheet_window = Memo::new(move |previous: Option<&Option<VisibleWorksheet>>| {
+        let geometry = geometry.get();
+        let window = cells.get();
+        let Bands { area, frozen_rows, frozen_columns, row_bands, held_rows, column_bands } = bands.get()?;
+        let Some(window) = window else {
             // While the next window of the same sheet loads, the one drawn stays: a scroll that
             // moves the window never blanks the grid (dc-necv1).
             let workbook = session.stamp().map(|stamp| stamp.workbook);
             return previous.and_then(Option::as_ref).filter(|shown| {
-                Some(shown.stamp.workbook) == workbook && (shown.area.0.0, shown.area.0.1) == (first.0, first.1)
+                Some(shown.window.stamp.workbook) == workbook
+                    && (shown.area.0.0, shown.area.0.1) == (area.0.0, area.0.1)
             }).cloned();
         };
-        Some(VisibleWorksheet { area, geometry, frozen_rows, frozen_columns, row_bands,
-            column_bands, stamp: window.stamp, window: window.body })
+        Some(VisibleWorksheet { area, geometry, frozen_rows, frozen_columns, row_bands, held_rows, column_bands, window })
     });
+    let frame = Memo::new(move |previous: Option<&Option<rows::Frame>>| worksheet_window.with(|shown| {
+        let shown = shown.as_ref()?;
+        match previous.and_then(Option::as_ref) {
+            Some(frame) if frame.frames(shown) => Some(frame.clone()),
+            _ => Some(rows::Frame::of(shown)),
+        }
+    }));
+    // The number of each frame drawn, so that no row of one is taken for the same row of the next.
+    let frames = StoredValue::new(0_u64);
     // Long text that starts left of the first scrolled column still runs into view, as in Excel.
-    let strip = session.following_with_budget::<query::Cells>(GRID_BUDGET);
-    let beside = Memo::new(move |previous: Option<&Option<Beside>>| {
-        let edge = worksheet_window.with(|shown| shown.as_ref().and_then(|shown| {
-            let Key(slot, generation, ..) = shown.area.0;
-            let from = shown.column_bands.last().map(|band| band.0).filter(|&from| from > 1)?;
-            let areas: Vec<_> = shown.row_bands.iter().map(|&(top, bottom)| Area(
-                Key(slot, generation, top, from.saturating_sub(alignment::BESIDE).max(1)),
-                Key(slot, generation, bottom, from - 1))).collect();
-            Some((Sheet(slot, generation), from, areas))
-        }));
-        let Some((sheet, from, areas)) = edge else {
-            strip.at(None);
-            return None;
-        };
-        let interest = match areas.as_slice() {
+    let beside_edge = Memo::new(move |_| worksheet_window.with(|shown| shown.as_ref().and_then(|shown| {
+        let Key(slot, generation, ..) = shown.area.0;
+        let from = shown.column_bands.last().map(|band| band.0).filter(|&from| from > 1)?;
+        Some((Sheet(slot, generation), from, shown.held_rows.clone()))
+    })));
+    let strip = held_cells(session, move || beside_edge.get().map(|(Sheet(slot, generation), from, rows)| {
+        let areas: Vec<_> = rows.iter().map(|&(top, bottom)| Area(
+            Key(slot, generation, top, from.saturating_sub(alignment::BESIDE).max(1)),
+            Key(slot, generation, bottom, from - 1))).collect();
+        match areas.as_slice() {
             [only] => Interest::Area(*only),
             _ => Interest::Areas(areas),
-        };
-        match strip.at(Some(query::Cells { interest })) {
-            Live::Ready(answer) => Some(Beside { sheet, from, rows: alignment::nearest(&answer.body.cells) }),
-            _ => previous.and_then(Option::as_ref).filter(|shown| (shown.sheet, shown.from) == (sheet, from)).cloned(),
         }
+    }));
+    let beside = Memo::new(move |previous: Option<&Option<Beside>>| {
+        let (sheet, from, _) = beside_edge.get()?;
+        strip.with(|strip| match strip {
+            Some(strip) => Some(Beside { sheet, from, rows: alignment::nearest(&strip.cells) }),
+            None => previous.and_then(Option::as_ref).filter(|shown| (shown.sheet, shown.from) == (sheet, from)).cloned(),
+        })
     });
     let worksheet_objects = (editable || excerpt.is_some()).then(|| session.following::<query::Objects>());
     // The kinds of the selected objects, for a ribbon's contextual tabs. Cells give none.
@@ -2952,7 +3036,9 @@ fn worksheet(
             on:scroll=move |_| {
                 if editable && let Some(viewport) = focus.get_untracked() {
                     let position = (viewport.scroll_left(), viewport.scroll_top());
-                    scroll.scrolled.set(position != (0, 0));
+                    if scroll.scrolled.get_untracked() != (position != (0, 0)) {
+                        scroll.scrolled.set(position != (0, 0));
+                    }
                     chart_scroll.set(position);
                     paging::follow(session);
                     paging::scrolled(session);
@@ -2973,26 +3059,17 @@ fn worksheet(
                     let geometry = shown.as_ref().and_then(|shown| shown.geometry.as_ref());
                     geometry.map(|geometry| worksheet_display_zoom(geometry.zoom).to_string())
                 }))>
-            {move || worksheet_window.with(|shown| {
-                let Some(VisibleWorksheet { area: Area(first, last), geometry, frozen_rows,
-                    frozen_columns, row_bands, column_bands, window, stamp }) = shown else {
+            {move || frame.with(|shown| {
+                let Some(shown) = shown else {
                     return view! { <p class="dna-sheet-loading">"Loading worksheet…"</p> }.into_any();
                 };
-                let (first, last) = (*first, *last);
-                let stamp = *stamp;
+                let frame = std::sync::Arc::new(shown.clone());
+                let rows::Frame { sheet, geometry, frozen_rows, frozen_columns, column_bands, widest_row } = shown;
+                let sheet = *sheet;
                 let (frozen_rows, frozen_columns) = (*frozen_rows, *frozen_columns);
                 let reference_sheet = point_sheet();
-                if editable && reference_sheet.is_none() {
-                    // Untracked: a read of the stamp or the selection here would draw the whole table
-                    // again at every calculation step.
-                    untrack(|| {
-                        paging::restore_from_runtime(session);
-                        paging::shown(session, Area(first, last));
-                        paging::restore(session, Area(first, last));
-                    });
-                }
-                if let (Some(excerpt), Some(geometry)) = (excerpt, geometry) {
-                    excerpt.shown(Area(first, last), geometry, focus);
+                if editable && reference_sheet.is_some() {
+                    untrack(|| paging::set_aside(session));
                 }
                 if reference_sheet.is_none() && point_viewport.get_value().is_some() {
                     // The loading placeholder can clamp scroll to zero. Restore after the home grid mounts.
@@ -3005,8 +3082,7 @@ fn worksheet(
                         if session.stamp().is_some_and(|stamp| stamp.workbook == origin.workbook)
                             && active.get_untracked().is_some_and(|at| Sheet(at.0, at.1) == origin.sheet)
                         {
-                            grid.set_scroll_left(origin.left);
-                            grid.set_scroll_top(origin.top);
+                            paging::return_to(session, &grid, (origin.left, origin.top));
                         }
                     });
                 }
@@ -3021,20 +3097,14 @@ fn worksheet(
                 let page_bodies = geometry.as_ref().map_or(&[][..], |g| g.page_bodies.as_slice());
                 let page_breaks = geometry.as_ref().and_then(|g| g.page_breaks.clone()).unwrap_or_default();
                 // The row headings fit the largest row number this window shows (dc-971p.43.3).
-                let last_shown_row = row_bands.iter().map(|&(_, bottom)| bottom).max().unwrap_or(last.2);
                 let layout = geometry.as_ref().map(|g| headings::excel_headings(
-                    display_metrics(g), g.default_digit_px, last_shown_row))
+                    display_metrics(g), g.default_digit_px, *widest_row))
                     .unwrap_or_default();
                 let digit = headings::digit(geometry.as_ref().map_or(7., |g| g.default_digit_px));
                 let heading_digit = format!("{digit}px");
                 let normal_face = geometry.as_ref().and_then(|g| g.normal_face.clone());
                 let column_scale = column_display_scale(show_formulas);
                 let column_width = |column| layout.width(column) * column_scale;
-                let cells: BTreeMap<_, _> = window.cells.iter().map(|cell| (cell.at, cell)).collect();
-                let decorated = cells.values().any(|cell| {
-                    !cell.borders.is_empty() || cell.display_fill().is_some() || cell.fill_art.is_some()
-                        || cell.mark.is_some()
-                });
                 let columns: Vec<_> = column_bands.iter().copied().flat_map(|(a, b)| a..=b)
                     .filter(|&column| layout.width(column) > 0.).collect();
                 let paned = frozen_rows > 0 || frozen_columns > 0;
@@ -3078,20 +3148,17 @@ fn worksheet(
                             }
                         }>
                         {letters.clone()}
-                        {outline::heading_marks(session, Sheet(first.0, first.1), &geometry, false, column, editable)}
+                        {outline::heading_marks(session, sheet, geometry, false, column, editable)}
                         {editable.then(|| axis_dividers(session, false, column, column > 1 && layout.width(column - 1) == 0.))}
                     </th> }
                 }).collect_view();
                 // A merged area is one cell (dc-971p.73): each band and pane draws its part of it.
-                let row_segments: Vec<(u32, usize)> = row_bands.iter().copied().enumerate()
-                    .flat_map(|(band, (a, b))| (a..=b).map(move |row| (row, 2 * band + usize::from(row <= frozen_rows))))
-                    .filter(|&(row, _)| layout.height(row) > 0.).collect();
                 let column_segments: Vec<(u32, usize)> = column_bands.iter().copied().enumerate()
                     .flat_map(|(band, (a, b))| (a..=b).map(move |column| (column, 2 * band + usize::from(column <= frozen_columns))))
                     .filter(|&(column, _)| layout.width(column) > 0.).collect();
                 let sheet_merges: Vec<Area> = geometry.as_ref().map(|g| g.merges.iter().copied()
-                    .filter(|Area(at, _)| (at.0, at.1) == (first.0, first.1)).collect()).unwrap_or_default();
-                let merge_slots = merged::slots(&sheet_merges, &row_segments, &column_segments);
+                    .filter(|Area(at, _)| Sheet(at.0, at.1) == sheet).collect()).unwrap_or_default();
+                let sheet_merges: std::sync::Arc<[Area]> = sheet_merges.into();
                 // Dropping a cell's effect leaves its entry in the subscriber list of every memo it read
                 // (reactive_graph 0.2 only clears an effect that runs again), and that list is searched
                 // and shifted for each effect that does run. The cells therefore read memos that live
@@ -3106,34 +3173,196 @@ fn worksheet(
                 let fill_preview = Memo::new(move |_| fill_preview.get());
                 let move_preview = Memo::new(move |_| move_preview.get());
                 let inline_edit = Memo::new(move |_| inline_edit.get());
-                let rows = row_segments.iter().map(|&(row, _)| {
-                    // What changes with each selection move is read by row, so that a move runs the
-                    // effects of the rows it leaves and enters instead of every cell on the page.
-                    let in_row = move |at: &Key| (at.0, at.1, at.2) == (first.0, first.1, row);
-                    let active = Memo::new(move |_| active.get().filter(in_row));
-                    let inline_edit = Memo::new(move |_| inline_edit.get().filter(in_row));
-                    let selected_columns = Memo::new(move |_| selected.with(|areas| areas.iter()
-                        .filter(|Area(from, to)| (from.0, from.1) == (first.0, first.1) && (from.2..=to.2).contains(&row))
-                        .map(|Area(from, to)| (from.3, to.3)).collect::<Vec<_>>()));
+                // The rows of the window drawn in this frame. The numbers of those that draw the same stay.
+                let serial = frames.with_value(|&serial| serial) + 1;
+                frames.set_value(serial);
+                let drawn_rows = {
+                    let (frame, layout, merges, segments) =
+                        (frame.clone(), layout.clone(), sheet_merges.clone(), column_segments.clone());
+                    Memo::new(move |previous: Option<&(Area, Vec<rows::Row>)>| worksheet_window.with(|shown| {
+                        let held = previous.map_or(&[][..], |(_, rows)| rows);
+                        match shown {
+                            Some(shown) if frame.frames(shown) =>
+                                (shown.area, rows::rows(shown, &layout, &merges, &segments, held)),
+                            // Another frame is about to take this one's place.
+                            _ => previous.cloned().unwrap_or((Area(Key(sheet.0, sheet.1, 1, 1), Key(sheet.0, sheet.1, 1, 1)), Vec::new())),
+                        }
+                    }))
+                };
+                let each_row = {
+                    let frame = frame.clone();
+                    move || {
+                        let (area, rows) = drawn_rows.get();
+                        // Untracked: a read of the stamp or the selection here would run this at every calculation step.
+                        untrack(|| {
+                            if editable && reference_sheet.is_none() {
+                                paging::restore_from_runtime(session);
+                                paging::shown(session, area);
+                                paging::restore(session, area);
+                            }
+                            if let (Some(excerpt), Some(geometry)) = (excerpt, &frame.geometry) {
+                                excerpt.shown(area, geometry, focus);
+                            }
+                        });
+                        rows
+                    }
+                };
+                // The cell an event happened in. Its row holds what it shows.
+                let hit = move |event: &leptos::web_sys::Event| {
+                    let element = event.target()?.dyn_into::<leptos::web_sys::Element>().ok()?.closest("td[data-cell]").ok()??;
+                    let row = element.parent_element()?.get_attribute("aria-rowindex")?.parse().ok()?;
+                    let column = element.get_attribute("aria-colindex")?.parse().ok()?;
+                    let key = Key(sheet.0, sheet.1, row, column);
+                    drawn_rows.with_untracked(|(_, rows)| {
+                        let content = &rows.iter().find(|drawn| drawn.row == row)?.content;
+                        let slot = content.slots.get(&(row, column)).copied();
+                        let piece = match slot {
+                            Some(merged::Slot::Host(piece)) => Some(piece),
+                            _ => None,
+                        };
+                        let merge = piece.map(|piece| piece.merge);
+                        let shown = content.cell(merge.filter(|_| piece.is_some_and(|piece| piece.holds_anchor((row, column))))
+                            .map_or(key, |merge| merge.0));
+                        let link = editable.then(|| shown.and_then(|cell| cell.hyperlink.clone())).flatten();
+                        Some(CellHit { key, drawn: merged::extent(key, slot), merge, link, element })
+                    })
+                };
+                let page_bodies: std::sync::Arc<[Area]> = page_bodies.into();
+                let shared = std::sync::Arc::new((frame.clone(), layout.clone(), columns.clone(), column_segments.clone(),
+                    sheet_merges.clone(), page_bodies, page_breaks, normal_face.clone()));
+                // One reader for all rows. If each read the selection, every row scrolled past would stay in its list of
+                // readers (reactive_graph 0.2 does not take a dropped effect out of a memo's list); and if each cell
+                // did, thousands of them would be asked at every key whether something changed for them.
+                let drawn = StoredValue::new_local(rows::Drawn::default());
+                Effect::new(move |_| {
+                    active.track();
+                    selected.track();
+                    clipboard_outline.track();
+                    point_marks.track();
+                    fill_corner.track();
+                    fill_preview.track();
+                    move_preview.track();
+                    inline_edit.track();
+                    untrack(|| drawn.with_value(rows::Drawn::rows).iter().for_each(|mark| mark()));
+                });
+                let rows_home = Owner::current().unwrap_or_default();
+                let draw_row = move |rows::Row { row, version, content }: rows::Row| {
+                    let (frame, layout, columns, column_segments, sheet_merges, page_bodies, page_breaks, normal_face) = &*shared;
+                    let (geometry, column_bands) = (&frame.geometry, &frame.column_bands);
+                    let column_width = |column| layout.width(column) * column_scale;
+                    let pixels = |dimension| format!("{dimension}px");
+                    let pinned_left = |column| (column <= frozen_columns)
+                        .then(|| pixels(layout.header_w + layout.col_start(column) * column_scale));
+                    let (cells, merge_slots, decorated) = (rows::cell_map(&content), &content.slots, content.decorated);
                     // A merged cell drawn in this row can reach down to a later one.
                     let drawn_bottom = columns.iter()
-                        .map(|&column| merged::extent(Key(first.0, first.1, row, column),
+                        .map(|&column| merged::extent(Key(sheet.0, sheet.1, row, column),
                             merge_slots.get(&(row, column)).copied()).1.2)
                         .max().unwrap_or(row);
-                    let fill_corner = Memo::new(move |_| {
-                        fill_corner.get().filter(|corner| (row..=drawn_bottom).contains(&corner.2))
+                    // What changes with each selection move. The table reads it, once for all rows ([`rows::Drawn`]).
+                    let marks = move || {
+                        let mut ranges = Vec::new();
+                        let mut touch = |area| rows::touches(&mut ranges, area, (row, drawn_bottom));
+                        clipboard_outline.with(|areas| if let Some(areas) = areas {
+                            areas.iter().copied().for_each(&mut touch);
+                        });
+                        point_marks.with(|marks| marks.iter().for_each(|mark| touch(mark.area())));
+                        fill_corner.get().into_iter().for_each(|corner| touch(Area(corner, corner)));
+                        fill_preview.get().into_iter().for_each(|target| touch(target.area()));
+                        move_preview.get().into_iter().for_each(|preview| touch(preview.target));
+                        inline_edit.get().into_iter().for_each(|at| touch(Area(at, at)));
+                        rows::Marks {
+                            active: active.get().filter(|at| (at.0, at.1, at.2) == (sheet.0, sheet.1, row)).map(|at| at.3),
+                            selected: selected.with(|areas| areas.iter()
+                                .filter(|Area(from, to)| Sheet(from.0, from.1) == sheet && (from.2..=to.2).contains(&row))
+                                .map(|Area(from, to)| (from.3, to.3)).collect()),
+                            touched: ranges,
+                        }
+                    };
+                    // What lies over one cell: made only in the cells that something touches.
+                    let over = move |key: Key, drawn: Area, occupied: bool| view! {
+                        {move || clipboard_outline.get()
+                            .and_then(|areas| areas.iter().copied().find(|area| merged::overlaps(*area, drawn)))
+                            .and_then(|area| {
+                                let (top, bottom, start, end) = merged::edges(area, drawn);
+                                (top || bottom || start || end).then(|| view! {
+                                    <span data-dnacalc="copy-outline" aria-hidden="true" class="dna-copy-outline"
+                                        class:dna-copy-top=top class:dna-copy-bottom=bottom
+                                        class:dna-copy-start=start class:dna-copy-end=end />
+                                })
+                            })}
+                        {move || point_marks.with(|marks| point_marks::cell_marks(key, marks))}
+                        {move || fill_corner.get().is_some_and(|corner| merged::overlaps(Area(corner, corner), drawn))
+                            .then(|| fill_handle::handle(session))}
+                        {move || fill_preview.get().filter(|target| merged::overlaps(target.area(), drawn)).map(|target| {
+                            let (class, marker) = match target {
+                                fill_handle::FillTarget::Extend(_) => ("dna-fill-preview", "fill-preview"),
+                                fill_handle::FillTarget::Clear(_) => ("dna-fill-clear-preview", "fill-clear-preview"),
+                            };
+                            view! { <span class=class data-dnacalc=marker aria-hidden="true"></span> }
+                        })}
+                        {move || move_preview.get().filter(|preview| merged::overlaps(preview.target, drawn))
+                            .and_then(|range_drag::Preview { source, target, copy, insert }| {
+                                let Area(first, _) = target;
+                                if let Some(axis) = insert {
+                                    return axis.leads(first, key).then(|| view! {
+                                        <span class="dna-insert-preview" data-dnacalc="insert-preview"
+                                            data-insert-axis=axis.label() aria-hidden="true"></span>
+                                    }.into_any());
+                                }
+                                Some(view! {
+                                    <span class="dna-move-preview" data-dnacalc="move-preview" aria-hidden="true"
+                                        data-occupied=(occupied && (copy || !contains_cell(&[source], key))).to_string()
+                                        class:dna-move-copy=copy
+                                        class:dna-move-top=merged::edges(target, drawn).0
+                                        class:dna-move-bottom=merged::edges(target, drawn).1
+                                        class:dna-move-start=merged::edges(target, drawn).2
+                                        class:dna-move-end=merged::edges(target, drawn).3></span>
+                                }.into_any())
+                            })}
+                        {move || (point_references.is_some() && inline_edit.get() == Some(key)).then(|| {
+                            view! { <EditorSlot session=session mounted_editor=mounted_editor/> }
+                        })}
+                    }.into_any();
+                    let first_marks = untrack(marks);
+                    let row_element = NodeRef::<leptos::html::Tr>::new();
+                    let shown_marks = StoredValue::new(first_marks.clone());
+                    let overlays = StoredValue::new_local(rows::Overlays::default());
+                    let content_marked = content.clone();
+                    let home = Owner::current().unwrap_or_default();
+                    let mark = move || {
+                        let marks = marks();
+                        let Some(element) = row_element.get_untracked() else { return };
+                        let before = shown_marks.get_value();
+                        if marks != before {
+                            marks.repaint(&before, &element);
+                        }
+                        overlays.update_value(|overlays| overlays.show(&marks.touched, &element, &home, |column| {
+                            let key = Key(sheet.0, sheet.1, row, column);
+                            over(key, merged::extent(key, content_marked.slots.get(&(row, column)).copied()), content_marked.occupies(key))
+                        }));
+                        shown_marks.set_value(marks);
+                    };
+                    let mark: std::rc::Rc<dyn Fn()> = std::rc::Rc::new(mark);
+                    row_element.on_load({
+                        let mark = mark.clone();
+                        move |_| untrack(|| mark())
                     });
+                    drawn.update_value(|drawn| drawn.enter(row, version, mark));
+                    on_cleanup(move || { drawn.try_update_value(|drawn| drawn.leave(row, version)); });
                     let beside = Memo::new(move |_| beside.with(|beside| beside.as_ref()
-                        .filter(|beside| beside.sheet == Sheet(first.0, first.1))
+                        .filter(|beside| beside.sheet == sheet)
                         .and_then(|beside| Some((beside.from, beside.rows.get(&row)?.clone())))));
                     let row_height = pixels(layout.height(row));
                     let pinned_top = (row <= frozen_rows)
                         .then(|| pixels(layout.header_h + layout.row_start(row)));
-                    let contents = columns.iter().copied().filter_map(|column| {
-                        let key = Key(first.0, first.1, row, column);
+                    let mut contents: Vec<AnyView> = Vec::new();
+                    let mut plain = rows::Plain::default();
+                    for column in columns.iter().copied() {
+                        let key = Key(sheet.0, sheet.1, row, column);
                         let slot = merge_slots.get(&(row, column)).copied();
                         let piece = match slot {
-                            Some(merged::Slot::Covered) => return None,
+                            Some(merged::Slot::Covered) => continue,
                             Some(merged::Slot::Host(piece)) => Some(piece),
                             None => None,
                         };
@@ -3165,7 +3394,7 @@ fn worksheet(
                         });
                         // Center Across Selection retains each cell's independent hit target.
                         let across = if horizontal == H::CenterAcrossSelection && piece.is_none() && !text.is_empty() {
-                            alignment::across_width(key, &column_segments, &cells, &merge_slots, column_width)
+                            alignment::across_width(key, column_segments, &cells, merge_slots, column_width)
                         } else { 0. };
                         let font = cell.map(|cell| cell.font_effects).unwrap_or_default();
                         let double = matches!(font.underline, Some(UnderlineStyle::Double | UnderlineStyle::DoubleAccounting));
@@ -3187,10 +3416,14 @@ fn worksheet(
                         let overflow = (matches!(value, Some(RawValue::Text(_))) && !wrap && !shrink && !turned).then(|| {
                             alignment::overflow(key, &text, horizontal, piece.is_some(),
                                 alignment::em(cell.and_then(|cell| cell.face.as_deref()).or(normal_face.as_ref()), layout.scale),
-                                &column_segments, &cells, &merge_slots, column_width)
+                                column_segments, &cells, merge_slots, column_width)
                         }).flatten();
                         let overflows = overflow.as_ref().is_some_and(|room| room.left + room.right > 0.);
-                        let entry = if turned {
+                        // Nothing but its text, or nothing at all.
+                        let plain_text = text.is_empty() && !turned || !turned && across <= 0. && !wrap && overflow.is_none()
+                            && horizontal != H::Fill && !number && !shrink && separate_strike.is_none() && !stale_text;
+                        let written = plain_text.then(|| text.clone());
+                        let entry = move || if turned {
                             alignment::turned_text(text, align, stale_text, separate_strike)
                         } else if across > 0. {
                             alignment::across_text(text, general, across, stale_text, separate_strike)
@@ -3210,11 +3443,11 @@ fn worksheet(
                             text.into_any()
                         };
                         let landing = (!show_formulas).then(|| {
-                            alignment::landing(key, &column_segments, &cells, &merge_slots, column_width)
+                            alignment::landing(key, column_segments, &cells, merge_slots, column_width)
                         }).flatten();
                         // The columns before a scrolled band are read after the page is drawn.
                         let scrolled = column_bands.last().is_some_and(|band| band.0 == column);
-                        let incoming = landing.map(|landing| {
+                        let incoming = landing.filter(|landing| scrolled && column > 1 || landing.source.is_some()).map(|landing| {
                             let (layout, merges) = (layout.clone(), sheet_merges.clone());
                             let (normal, height) = (normal_face.clone(), layout.height(row));
                             move || {
@@ -3230,12 +3463,12 @@ fn worksheet(
                         let ink = cell.and_then(|cell| cell.font_color).map(rgb_css);
                         let borders = decorated.then(|| borders::Sheet {
                             cells: &cells,
-                            joined: &|a, b| merged::joined(&merge_slots, &sheet_merges, a, b),
+                            joined: &|a, b| merged::joined(merge_slots, sheet_merges, a, b),
                             column: &column_width, row: &|row| layout.height(row),
                             at: &|row, column| (
                                 layout.header_w + layout.col_start(column) * column_scale, layout.header_h + layout.row_start(row)),
                             shown: &|at| {
-                                row_bands.iter().any(|&(a, b)| (a..=b).contains(&at.2))
+                                ((drawn.0.2..=drawn.1.2).contains(&at.2) || content.above == Some(at.2) || content.below == Some(at.2))
                                     && layout.height(at.2) > 0. && columns.binary_search(&at.3).is_ok()
                             },
                             color: &rgb_css, scale: layout.scale,
@@ -3279,6 +3512,9 @@ fn worksheet(
                             (column <= frozen_columns).then_some("dna-frozen-column "),
                             (Some(drawn.1.2) == pane_row_edge).then_some("dna-frozen-row-edge "),
                             (Some(drawn.1.3) == pane_column_edge).then_some("dna-frozen-column-edge "),
+                            // The row keeps these two up to date ([`rows::Marks::repaint`]).
+                            first_marks.selects(column).then_some("dna-selected "),
+                            (first_marks.active == Some(column)).then_some("dna-active "),
                         ].into_iter().flatten().collect::<String>();
                         // One attribute too, for the same reason. A face is worksheet data, escaped by `css`.
                         let cell_style = CssText::of([
@@ -3306,261 +3542,41 @@ fn worksheet(
                             Provenance::Refused { .. } => "refused",
                             Provenance::External { .. } => "external",
                         }).unwrap_or("empty");
-                        let occupied = cell.is_some_and(|cell| !cell.input.is_empty()
-                            || !matches!(cell.shown.value, RawValue::Blank));
-                        // A click in any pane selects the complete merge, like arrow navigation.
-                        let select_drawn = move || match piece {
-                            Some(piece) => select_areas(session, piece.merge.0, vec![piece.merge]),
-                            None => session.select_cell(key),
-                        };
                         let location = format!("{}{row}", address::column_letters(column));
-                        let is_selected = move || active.get() == Some(key)
-                            || selected_columns.with(|ranges| ranges.iter()
-                                .any(|&(left, right)| (left..=right).contains(&key.3)));
-                        Some(view! {
+                        let title = tooltip.or_else(|| filter_header.then(|| "AutoFilter is enabled for this column".to_owned()))
+                            .or_else(|| hyperlink.as_ref().and_then(|link| link.tooltip.clone()));
+                        let selected = first_marks.selects(column).to_string();
+                        // Most cells of most sheets are only written, many at a time, which is much the fastest way to draw
+                        // them. The page takes no style from markup, so a cell with one is not.
+                        if let Some(written) = written.filter(|_| cell_style.0.is_empty() && incoming.is_none()
+                            && marker.is_none() && piece.is_none() && title.is_none())
+                        {
+                            plain.cell(&rows::Written { column, selected: &selected, classes: &cell_classes, location: &location,
+                                provenance, filter_header, text: &written });
+                            continue;
+                        }
+                        contents.extend(plain.take());
+                        contents.push(view! {
                             <td role="gridcell" aria-colindex=column
                                 colspan=piece.map(|piece| piece.columns.to_string())
                                 rowspan=piece.map(|piece| piece.rows.to_string())
-                                aria-selected=move || is_selected().to_string()
+                                aria-selected=selected
                                 class=cell_classes
-                                class:dna-selected=is_selected
-                                class:dna-active=move || active.get() == Some(key)
                                 style=cell_style
                                 data-cell=location data-provenance=provenance data-review=marker
                                 data-filter-header=filter_header.to_string()
-                                title=tooltip.or_else(|| filter_header.then(|| "AutoFilter is enabled for this column".to_owned()))
-                                    .or_else(|| hyperlink.as_ref().and_then(|link| link.tooltip.clone()))
-                                on:pointerdown=move |event: leptos::ev::PointerEvent| {
-                                    if excerpt.is_some() {
-                                        return;
-                                    }
-                                    let press = has_hyperlink && event.button() == 0 && session.mode() == InputMode::Ready;
-                                    link_press.set(press.then(|| (key, event.time_stamp())));
-                                    if event.pointer_type() != "mouse" {
-                                        return;
-                                    }
-                                    let mode = session.mode();
-                                    if event.button() != 0 {
-                                        if event.button() == 2 && editable && mode == InputMode::Ready
-                                            && range_drag::begin(session, drawn, &event)
-                                        {
-                                            event.prevent_default();
-                                        }
-                                        return;
-                                    }
-                                    if editable && mode.editing() {
-                                        if let Some(viewport) = focus.get_untracked()
-                                            && point_marks.with_untracked(|marks| point_fields.pick(|editor| {
-                                                point_marks::begin(session, editor, key, &viewport, &event, marks)
-                                            }))
-                                        {
-                                            return;
-                                        }
-                                        let picked = point_fields.pick(|editor| {
-                                            editor.point_click(row, column, point_gesture(&event))
-                                        });
-                                        pointing_drag.set(picked);
-                                        if picked || mode == InputMode::Point {
-                                            event.prevent_default();
-                                            return;
-                                        }
-                                    }
-                                    if mode != InputMode::Ready || editable
-                                        && !dna_kit::paste_special::painter_active(session)
-                                        && range_drag::begin(session, drawn, &event)
-                                    {
-                                        link_press.set(None);
-                                        return;
-                                    }
-                                    dragged_addition.set(false);
-                                    painted_drag.set(false);
-                                    let modifier_add = event.ctrl_key() || event.meta_key();
-                                    if event.shift_key() && modifier_add {
-                                        return;
-                                    }
-                                    if !event.shift_key() && (modifier_add || session.adding_selection()) {
-                                        session.mounted::<AddSelection>().0.set(None);
-                                        let previous = selected_areas(session);
-                                        let subtract_from = if modifier_add && contains_cell(&previous, key) {
-                                            session.active()
-                                        } else {
-                                            None
-                                        };
-                                        dragging.set(Some(SelectionDrag {
-                                            anchor: key,
-                                            previous: Some(previous),
-                                            subtract_from,
-                                        }));
-                                    } else {
-                                        let anchor = if event.shift_key() || session.extending_selection() {
-                                            session.active().unwrap_or(key)
-                                        } else {
-                                            key
-                                        };
-                                        dragging.set(Some(SelectionDrag { anchor, previous: None, subtract_from: None }));
-                                    }
-                                }
-                                on:pointerenter=move |event: leptos::ev::PointerEvent| {
-                                    if event.buttons() & 1 == 0 {
-                                        return;
-                                    }
-                                    if link_press.get_untracked().is_some_and(|(source, _)| source != key) {
-                                        link_press.set(None);
-                                    }
-                                    if pointing_drag.get_untracked() {
-                                        point_fields.pick(|editor| editor.point_click(row, column, PointClick::Extend));
-                                        return;
-                                    }
-                                    if let Some(drag) = dragging.get_untracked() {
-                                        if let Some(previous) = drag.previous {
-                                            dragged_addition.set(true);
-                                            let area = selection_rectangle(session, drag.anchor, key);
-                                            if let Some(active) = drag.subtract_from {
-                                                subtract_selection(session, active, &previous, area);
-                                            } else if let Some(areas) = add_disjoint_rectangle(session, previous, area) {
-                                                select_areas(session, drag.anchor, areas);
-                                            }
-                                        } else {
-                                            select_range(session, drag.anchor, key);
-                                            if editable && drag.anchor != key && dna_kit::paste_special::painter_active(session) {
-                                                painted_drag.set(true);
-                                            }
-                                        }
-                                    }
-                                }
-                                on:click=move |event: leptos::ev::MouseEvent| {
-                                    if excerpt.is_some() || editable && session.mode() == InputMode::Point {
-                                        return;
-                                    }
-                                    if editable && session.defer_grid_click(select_drawn) {
-                                        if let Some(grid) = focus.get() { let _ = grid.focus(); }
-                                        return;
-                                    }
-                                    // A click on another cell enters the draft there and then selects
-                                    // that cell, as Excel does; it used to move the selection away from
-                                    // the draft, which then refused ("The selection changed during this
-                                    // edit.", Windows 2026-12-11). A click that picked a reference has
-                                    // already returned at pointerdown.
-                                    if editable && session.mode().editing()
-                                        && session.edit().is_some_and(|draft| draft.at != key)
-                                    {
-                                        session.commit_edit_then(select_drawn);
-                                        return;
-                                    }
-                                    if let Some(grid) = focus.get() { let _ = grid.focus(); }
-                                    if painted_drag.get_untracked() {
-                                        painted_drag.set(false);
-                                        return;
-                                    }
-                                    if editable && dna_kit::paste_special::painter_active(session) {
-                                        select_drawn();
-                                        let _ = session.command(dna_kit::paste_special::PAINT_FORMATS);
-                                        return;
-                                    }
-                                    if dragged_addition.get_untracked() {
-                                        dragged_addition.set(false);
-                                        return;
-                                    }
-                                    let press = link_press.try_update(Option::take).flatten();
-                                    if let Some(link) = hyperlink.as_ref()
-                                        && press.is_some_and(|(source, start)| source == key
-                                            && (0.0..350.0).contains(&(event.time_stamp() - start)))
-                                        && !event.ctrl_key() && !event.meta_key()
-                                        && !event.shift_key() && !event.alt_key()
-                                        && session.mode() == InputMode::Ready
-                                    {
-                                        hyperlinks::follow(session, stamp, link);
-                                        return;
-                                    }
-                                    if editable && preferences::cell_dragging(session).enabled()
-                                        && !event.ctrl_key() && selected_border(session, drawn, &event).is_some()
-                                    {
-                                        return;
-                                    }
-                                    let add = event.ctrl_key() || event.meta_key() || session.adding_selection();
-                                    let extend = event.shift_key() || (!add && session.extending_selection());
-                                    if extend && session.mode() == InputMode::Ready {
-                                        select_range(session, session.active().unwrap_or(key), key);
-                                    } else if add && session.mode() == InputMode::Ready {
-                                        let _ = session.run(&Invocation {
-                                            command: CommandId::new("grid.add-selection"),
-                                            args: serde_json::json!(key),
-                                        });
-                                    } else {
-                                        select_drawn();
-                                    }
-                                }
-                                on:dblclick=move |event| {
-                                    if editable && session.mode() != InputMode::Point {
-                                        if let Some(direction) = selected_border(session, drawn, &event).filter(|_| !event.ctrl_key()) {
-                                            let _ = session.run(&Invocation {
-                                                command: CommandId::new(data_edge_command(direction, event.shift_key())),
-                                                args: serde_json::Value::Null,
-                                            });
-                                        } else if !preferences::direct_editing(session).enabled() {
-                                            let _ = session.run(&Invocation {
-                                                command: CommandId::new("grid.select-direct-precedents"),
-                                                args: serde_json::json!(key),
-                                            });
-                                        } else if let Some((displayed, offset)) = alignment::caret(&event) {
-                                            session.begin_edit_at_caret(key, displayed, offset);
-                                        } else {
-                                            session.begin_edit(key, None);
-                                        }
-                                    }
-                                }
+                                title=title
                             >
-                                {entry}
+                                {entry()}
                                 {incoming}
                                 {marker.map(|kind| view! {
                                     <span class="dna-review-marker" role="img" aria-label=kind />
                                 })}
-                                {move || clipboard_outline.get()
-                                    .and_then(|areas| areas.iter().copied().find(|area| merged::overlaps(*area, drawn)))
-                                    .and_then(|area| {
-                                        let (top, bottom, start, end) = merged::edges(area, drawn);
-                                        (top || bottom || start || end).then(|| view! {
-                                            <span data-dnacalc="copy-outline" aria-hidden="true" class="dna-copy-outline"
-                                                class:dna-copy-top=top class:dna-copy-bottom=bottom
-                                                class:dna-copy-start=start class:dna-copy-end=end />
-                                        })
-                                    })}
-                                {move || point_marks.with(|marks| point_marks::cell_marks(key, marks))}
-                                {move || fill_corner.get().is_some_and(|corner| merged::overlaps(Area(corner, corner), drawn))
-                                    .then(|| fill_handle::handle(session))}
-                                {move || fill_preview.get().filter(|target| merged::overlaps(target.area(), drawn)).map(|target| {
-                                    let (class, marker) = match target {
-                                        fill_handle::FillTarget::Extend(_) => ("dna-fill-preview", "fill-preview"),
-                                        fill_handle::FillTarget::Clear(_) => ("dna-fill-clear-preview", "fill-clear-preview"),
-                                    };
-                                    view! { <span class=class data-dnacalc=marker aria-hidden="true"></span> }
-                                })}
-                                {move || move_preview.get().filter(|preview| merged::overlaps(preview.target, drawn))
-                                    .and_then(|range_drag::Preview { source, target, copy, insert }| {
-                                        let Area(first, _) = target;
-                                        if let Some(axis) = insert {
-                                            return axis.leads(first, key).then(|| view! {
-                                                <span class="dna-insert-preview" data-dnacalc="insert-preview"
-                                                    data-insert-axis=axis.label() aria-hidden="true"></span>
-                                            }.into_any());
-                                        }
-                                        Some(view! {
-                                            <span class="dna-move-preview" data-dnacalc="move-preview" aria-hidden="true"
-                                                data-occupied=(occupied && (copy || !contains_cell(&[source], key))).to_string()
-                                                class:dna-move-copy=copy
-                                                class:dna-move-top=merged::edges(target, drawn).0
-                                                class:dna-move-bottom=merged::edges(target, drawn).1
-                                                class:dna-move-start=merged::edges(target, drawn).2
-                                                class:dna-move-end=merged::edges(target, drawn).3></span>
-                                        }.into_any())
-                                    })}
-                                {move || (point_references.is_some() && inline_edit.get() == Some(key)).then(|| {
-                                    view! { <EditorSlot session=session mounted_editor=mounted_editor/> }
-                                })}
                             </td>
-                        })
-                    }).collect_view();
-                    view! { <tr aria-rowindex=row style:height=row_height.clone() style=("--dna-sheet-row", row_height)>
+                        }.into_any());
+                    }
+                    contents.extend(plain.take());
+                    view! { <tr node_ref=row_element aria-rowindex=row style:height=row_height.clone() style=("--dna-sheet-row", row_height)>
                         <th scope="row" class:dna-frozen-row=row <= frozen_rows
                             class:dna-frozen-row-edge=Some(row) == pane_row_edge
                             style:inset-block-start=pinned_top
@@ -3582,21 +3598,48 @@ fn worksheet(
                                 }
                             }>
                             {row}
-                            {outline::heading_marks(session, Sheet(first.0, first.1), &geometry, true, row, editable)}
+                            {outline::heading_marks(session, sheet, geometry, true, row, editable)}
                             {editable.then(|| axis_dividers(session, true, row, row > 1 && layout.height(row - 1) == 0.))}
                         </th>
-                        {contents}</tr> }
-                }).collect_view();
+                        {contents}</tr> }.into_any()
+                };
+                let draw_row: rows::DrawRow = std::sync::Arc::new(draw_row);
                 let chart_layout = layout.clone();
-                let sheet_merges: std::sync::Arc<[Area]> = geometry.as_ref().map_or_else(Default::default, |g| g.merges.as_slice().into());
-                let selection = selection_layer::layer(
+                let all_merges: std::sync::Arc<[Area]> = geometry.as_ref().map_or_else(Default::default, |g| g.merges.as_slice().into());
+                // The grid's own layers stand on the sheet, not on the window that moves over it: they are drawn for
+                // whole blocks of rows and scroll with the body. An excerpt's stand on its window.
+                let on_sheet = editable && reference_sheet.is_none();
+                let layer_page = Memo::new(move |_| {
+                    let Area(mut first, mut last) = drawn_rows.with(|(area, _)| *area);
+                    if on_sheet {
+                        first.2 = (first.2 - 1) / LAYER_ROWS * LAYER_ROWS + 1;
+                        last.2 = (last.2.div_ceil(LAYER_ROWS) * LAYER_ROWS).min(LAST_ROW);
+                    }
+                    Area(first, last)
+                });
+                let range = on_sheet.then(|| paging::range(session));
+                let space = on_sheet.then(|| paging::space(session));
+                let selection_layout = layout.clone();
+                let selection = move || selection_layer::layer(
                     selection_layer::Selected { areas: selected, active, corner: fill_corner },
-                    sheet_merges,
-                    objects::Viewport { page: Area(first, last), layout: &layout, column_scale, frozen_rows, frozen_columns,
-                        scroll: chart_scroll });
+                    all_merges.clone(),
+                    objects::Viewport { page: layer_page.get(), layout: &selection_layout, column_scale, frozen_rows, frozen_columns,
+                        scroll: chart_scroll, range });
+                // As far as the browser scrolls by itself: the sheet's end, or the end of its scroll range.
+                let reach = range.map(|range| {
+                    let frozen = (layout.col_start(frozen_columns + 1) * column_scale, layout.row_start(frozen_rows + 1));
+                    let head = (layout.header_w + frozen.0, layout.header_h + frozen.1);
+                    let end = (layout.col_start(LAST_COLUMN + 1) * column_scale - frozen.0, layout.row_start(LAST_ROW + 1) - frozen.1);
+                    view! { <div class="dna-sheet-reach" aria-hidden="true"
+                        style:left=move || pixels(head.0 + (end.0 - range.get().0).min(paging::RANGE) - 1.)
+                        style:top=move || pixels(head.1 + (end.1 - range.get().1).min(paging::RANGE) - 1.)></div> }
+                });
                 let table_style = CssText(format!("width:{table_width};--dna-sheet-digit:{heading_digit};"))
                     .and(normal_face.as_ref().map(|face| face.css(layout.scale, Some(digit))));
                 view! {
+                    <div class="dna-sheet-window"
+                        style:margin-inline-start=move || space.map(|space| pixels(space.get().0))
+                        style:margin-block-start=move || space.map(|space| pixels(space.get().1))>
                     <table role="grid" aria-label="Worksheet" aria-rowcount="1048576" aria-colcount="16384"
                         class:dna-sheet-gridlines-hidden=hide_gridlines class:dna-sheet-paned=paned
                         style=table_style data-view-mode=view_mode
@@ -3613,23 +3656,228 @@ fn worksheet(
                                 }
                                 on:click=move |event| {
                                     if editable { heading_click(session, event, None); }
-                                }>{outline::level_buttons(session, Sheet(first.0, first.1), &geometry, editable)}</th>{headings}
+                                }>{outline::level_buttons(session, sheet, geometry, editable)}</th>{headings}
                         </tr></thead>
-                        <tbody>{rows}</tbody>
+                        // The cells' events are answered here: a listener on every cell costs more to put there and take
+                        // away, at every row scrolled past, than the cell itself.
+                        <tbody
+                        on:pointerdown=move |event: leptos::ev::PointerEvent| {
+                            let Some(CellHit { key, drawn, link, .. }) = hit(&event) else { return };
+                            let (has_hyperlink, row, column) = (link.is_some(), key.2, key.3);
+                            if excerpt.is_some() {
+                                return;
+                            }
+                            let press = has_hyperlink && event.button() == 0 && session.mode() == InputMode::Ready;
+                            link_press.set(press.then(|| (key, event.time_stamp())));
+                            if event.pointer_type() != "mouse" {
+                                return;
+                            }
+                            let mode = session.mode();
+                            if event.button() != 0 {
+                                if event.button() == 2 && editable && mode == InputMode::Ready
+                                    && range_drag::begin(session, drawn, &event)
+                                {
+                                    event.prevent_default();
+                                }
+                                return;
+                            }
+                            if editable && mode.editing() {
+                                if let Some(viewport) = focus.get_untracked()
+                                    && point_marks.with_untracked(|marks| point_fields.pick(|editor| {
+                                        point_marks::begin(session, editor, key, &viewport, &event, marks)
+                                    }))
+                                {
+                                    return;
+                                }
+                                let picked = point_fields.pick(|editor| {
+                                    editor.point_click(row, column, point_gesture(&event))
+                                });
+                                pointing_drag.set(picked);
+                                if picked || mode == InputMode::Point {
+                                    event.prevent_default();
+                                    return;
+                                }
+                            }
+                            if mode != InputMode::Ready || editable
+                                && !dna_kit::paste_special::painter_active(session)
+                                && range_drag::begin(session, drawn, &event)
+                            {
+                                link_press.set(None);
+                                return;
+                            }
+                            dragged_addition.set(false);
+                            painted_drag.set(false);
+                            let modifier_add = event.ctrl_key() || event.meta_key();
+                            if event.shift_key() && modifier_add {
+                                return;
+                            }
+                            if !event.shift_key() && (modifier_add || session.adding_selection()) {
+                                session.mounted::<AddSelection>().0.set(None);
+                                let previous = selected_areas(session);
+                                let subtract_from = if modifier_add && contains_cell(&previous, key) {
+                                    session.active()
+                                } else {
+                                    None
+                                };
+                                dragging.set(Some(SelectionDrag {
+                                    anchor: key,
+                                    previous: Some(previous),
+                                    subtract_from,
+                                }));
+                            } else {
+                                let anchor = if event.shift_key() || session.extending_selection() {
+                                    session.active().unwrap_or(key)
+                                } else {
+                                    key
+                                };
+                                dragging.set(Some(SelectionDrag { anchor, previous: None, subtract_from: None }));
+                            }
+                        }
+                        on:pointerover=move |event: leptos::ev::PointerEvent| {
+                            if event.buttons() & 1 == 0 {
+                                return;
+                            }
+                            let Some(CellHit { key, element, .. }) = hit(&event) else { return };
+                            let (row, column) = (key.2, key.3);
+                            // Only on the way into the cell, not from one part of it to another.
+                            if event.related_target().and_then(|from| from.dyn_into::<leptos::web_sys::Node>().ok())
+                                .is_some_and(|from| element.contains(Some(&from)))
+                            {
+                                return;
+                            }
+                            if link_press.get_untracked().is_some_and(|(source, _)| source != key) {
+                                link_press.set(None);
+                            }
+                            if pointing_drag.get_untracked() {
+                                point_fields.pick(|editor| editor.point_click(row, column, PointClick::Extend));
+                                return;
+                            }
+                            if let Some(drag) = dragging.get_untracked() {
+                                if let Some(previous) = drag.previous {
+                                    dragged_addition.set(true);
+                                    let area = selection_rectangle(session, drag.anchor, key);
+                                    if let Some(active) = drag.subtract_from {
+                                        subtract_selection(session, active, &previous, area);
+                                    } else if let Some(areas) = add_disjoint_rectangle(session, previous, area) {
+                                        select_areas(session, drag.anchor, areas);
+                                    }
+                                } else {
+                                    select_range(session, drag.anchor, key);
+                                    if editable && drag.anchor != key && dna_kit::paste_special::painter_active(session) {
+                                        painted_drag.set(true);
+                                    }
+                                }
+                            }
+                        }
+                        on:click=move |event: leptos::ev::MouseEvent| {
+                            let Some(CellHit { key, drawn, merge, link: hyperlink, .. }) = hit(&event) else { return };
+                            // A click in any pane selects the complete merge, like arrow navigation.
+                            let select_drawn = move || match merge {
+                                Some(merge) => select_areas(session, merge.0, vec![merge]),
+                                None => session.select_cell(key),
+                            };
+                            if excerpt.is_some() || editable && session.mode() == InputMode::Point {
+                                return;
+                            }
+                            if editable && session.defer_grid_click(select_drawn) {
+                                if let Some(grid) = focus.get() { let _ = grid.focus(); }
+                                return;
+                            }
+                            // A click on another cell enters the draft there and then selects
+                            // that cell, as Excel does; it used to move the selection away from
+                            // the draft, which then refused ("The selection changed during this
+                            // edit.", Windows 2026-12-11). A click that picked a reference has
+                            // already returned at pointerdown.
+                            if editable && session.mode().editing()
+                                && session.edit().is_some_and(|draft| draft.at != key)
+                            {
+                                session.commit_edit_then(select_drawn);
+                                return;
+                            }
+                            if let Some(grid) = focus.get() { let _ = grid.focus(); }
+                            if painted_drag.get_untracked() {
+                                painted_drag.set(false);
+                                return;
+                            }
+                            if editable && dna_kit::paste_special::painter_active(session) {
+                                select_drawn();
+                                let _ = session.command(dna_kit::paste_special::PAINT_FORMATS);
+                                return;
+                            }
+                            if dragged_addition.get_untracked() {
+                                dragged_addition.set(false);
+                                return;
+                            }
+                            let press = link_press.try_update(Option::take).flatten();
+                            if let Some(link) = hyperlink.as_ref()
+                                && press.is_some_and(|(source, start)| source == key
+                                    && (0.0..350.0).contains(&(event.time_stamp() - start)))
+                                && !event.ctrl_key() && !event.meta_key()
+                                && !event.shift_key() && !event.alt_key()
+                                && session.mode() == InputMode::Ready
+                            {
+                                if let Some(stamp) = worksheet_window.with_untracked(|shown| shown.as_ref().map(|shown| shown.window.stamp)) {
+                                    hyperlinks::follow(session, stamp, link);
+                                }
+                                return;
+                            }
+                            if editable && preferences::cell_dragging(session).enabled()
+                                && !event.ctrl_key() && selected_border(session, drawn, &event).is_some()
+                            {
+                                return;
+                            }
+                            let add = event.ctrl_key() || event.meta_key() || session.adding_selection();
+                            let extend = event.shift_key() || (!add && session.extending_selection());
+                            if extend && session.mode() == InputMode::Ready {
+                                select_range(session, session.active().unwrap_or(key), key);
+                            } else if add && session.mode() == InputMode::Ready {
+                                let _ = session.run(&Invocation {
+                                    command: CommandId::new("grid.add-selection"),
+                                    args: serde_json::json!(key),
+                                });
+                            } else {
+                                select_drawn();
+                            }
+                        }
+                        on:dblclick=move |event: leptos::ev::MouseEvent| {
+                            let Some(CellHit { key, drawn, .. }) = hit(&event) else { return };
+                            if editable && session.mode() != InputMode::Point {
+                                if let Some(direction) = selected_border(session, drawn, &event).filter(|_| !event.ctrl_key()) {
+                                    let _ = session.run(&Invocation {
+                                        command: CommandId::new(data_edge_command(direction, event.shift_key())),
+                                        args: serde_json::Value::Null,
+                                    });
+                                } else if !preferences::direct_editing(session).enabled() {
+                                    let _ = session.run(&Invocation {
+                                        command: CommandId::new("grid.select-direct-precedents"),
+                                        args: serde_json::json!(key),
+                                    });
+                                } else if let Some((displayed, offset)) = alignment::caret(&event) {
+                                    session.begin_edit_at_caret(key, displayed, offset);
+                                } else {
+                                    session.begin_edit(key, None);
+                                }
+                            }
+                        }
+                        
+                        >{move || rows::RowList { frame: serial, rows: each_row(), draw: draw_row.clone(), home: rows_home.clone() }}</tbody>
                     </table>
+                    </div>
+                    {reach}
                     {selection}
                     {move || {
                         let watch = worksheet_objects?;
-                        let query = show_drawing_objects.then_some(query::Objects { sheet: Sheet(first.0, first.1) });
+                        let query = show_drawing_objects.then_some(query::Objects { sheet });
                         match watch.at(query) {
                             Live::Ready(answer) if !answer.body.charts.is_empty() || !answer.body.drawings.is_empty() || !answer.body.controls.is_empty() => {
                                 let viewport = objects::Viewport {
-                                    page: Area(first, last),
+                                    page: layer_page.get(),
                                     layout: &chart_layout,
                                     column_scale,
                                     frozen_rows,
                                     frozen_columns,
                                     scroll: chart_scroll,
+                                    range,
                                 };
                                 let layer = objects::layer(session, focus, viewport, answer.body);
                                 Some(if excerpt.is_some() {

@@ -1075,7 +1075,7 @@ impl Client {
             Some(Live::Idle) => Live::Idle,
             Some(Live::Outdated) => Live::Outdated,
             Some(Live::Refused(reason)) => Live::Refused(reason.clone()),
-            Some(Live::Ready(answer)) => match Q::decode(answer.clone()) {
+            Some(Live::Ready(answer)) => match Q::read(answer) {
                 Ok(answer) => Live::Ready(answer),
                 Err(reason) => Live::Refused(reason),
             },
