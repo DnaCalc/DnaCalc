@@ -444,6 +444,23 @@ impl Shape {
     }
 }
 
+/// A one-sheet workbook of `formulas` down column A of Sheet1, each with a cached 0.
+#[cfg(test)]
+pub(super) fn formulas_package(formulas: &[&str]) -> Vec<u8> {
+    let cells = (1u32..)
+        .zip(formulas)
+        .map(|(row, text)| (row, 1, Content::Formula(text.to_string(), 0.0)))
+        .collect();
+    Generated {
+        sheets: vec![Sheet {
+            name: "Sheet1",
+            cells,
+        }],
+        edit: (0, 1, 1),
+    }
+    .package()
+}
+
 impl Generated {
     /// The formula cells and spilled cells, with their sheet index: every cell the run checks.
     fn checked(&self) -> Vec<(usize, u32, u32)> {

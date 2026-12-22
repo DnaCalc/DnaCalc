@@ -1308,6 +1308,21 @@ fn add_controls(
     Ok(props)
 }
 
+/// The StartUpPosition in the text of the form's VBFrame stream (MS-OVBA 2.3.5):
+/// `StartUpPosition =   1  'CenterOwner`. Excel leaves the line out for 0 (cvmem1 windows/place-0.frm).
+fn start_up_position(compound: &mut cfb::CompoundFile<Cursor<&[u8]>>, module: &str) -> Option<i16> {
+    let text = read_stream(compound, &PathBuf::from(format!("/{module}/\u{3}VBFrame"))).ok()?;
+    let text = String::from_utf8_lossy(&text);
+    let Some((_, value)) = text
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .find(|(name, _)| name.trim().eq_ignore_ascii_case("StartUpPosition"))
+    else {
+        return Some(0);
+    };
+    value.split('\'').next()?.trim().parse().ok().filter(|value| (0..=3).contains(value))
+}
+
 /// The saved form `module`: its own properties and every control the designer stored.
 pub fn design_of(project: &[u8], module: &str, code_page: u16) -> Result<calc_vba::forms::FormDesign, FormReadError> {
     let mut compound = cfb::CompoundFile::open(Cursor::new(project))
@@ -1322,6 +1337,9 @@ pub fn design_of(project: &[u8], module: &str, code_page: u16) -> Result<calc_vb
     if let Some((width, height)) = props.displayed {
         design.inside_width = calc_vba::forms::himetric_to_points(width);
         design.inside_height = calc_vba::forms::himetric_to_points(height);
+    }
+    if let Some(position) = start_up_position(&mut compound, module) {
+        design.start_up_position = position;
     }
     if let Some(color) = props.back_color {
         design.back_color = color;
@@ -1519,8 +1537,17 @@ mod tests {
             .write_all(&designed_form("OkButton", 17, 1270, 2540, button.len() as u32))
             .unwrap();
         compound.create_stream("/OrderForm/o").unwrap().write_all(&button).unwrap();
+        compound
+            .create_stream("/OrderForm/\u{3}VBFrame")
+            .unwrap()
+            .write_all(
+                b"VERSION 5.00\r\nBegin {C62A69F0-16DC-11CE-9E98-00AA00574A4F} OrderForm \r\n   \
+                  Caption         =   \"Order\"\r\n   StartUpPosition =   2  'CenterScreen\r\nEnd\r\n",
+            )
+            .unwrap();
         let project = compound.into_inner().into_inner();
         let design = design_of(&project, "OrderForm", 1252).unwrap();
+        assert_eq!(design.start_up_position, 2);
         assert_eq!(design.caption, "Order");
         assert_eq!((design.inside_width, design.inside_height), (270.0, 180.0));
         let [control] = design.controls.as_slice() else { panic!("{design:?}") };

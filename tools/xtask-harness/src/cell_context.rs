@@ -490,6 +490,7 @@ pub fn evaluate_probes(
     let receipt = laid.session.dispatch(SkinIntent::EnterEntries {
         entries,
         form: calc_host::FormulaForm::Dynamic,
+        regional: false,
     });
     let mut entered = vec![true; probes.len()];
     if timing {

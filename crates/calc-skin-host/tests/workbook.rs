@@ -3381,6 +3381,7 @@ fn dc_9d7pp__the_files_document_properties_are_told_as_it_states_them() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_w8t2e__a_validation_choice_is_typed_or_copied_as_in_excel() {
     let (host, sheet) = localized_workbook();
+    host.set_wall_clock(|| Some(46_378.75));
     let operator = port(&host);
     let at = |row, column| Key(sheet.0, sheet.1, row, column);
     operator.commit(batch(1, vec![
@@ -3417,19 +3418,20 @@ fn dc_w8t2e__a_validation_choice_is_typed_or_copied_as_in_excel() {
         let RawValue::Text(units) = choice else { panic!("a typed list has text items") };
         let key = at(row as u32 + 1, 1);
         let entered = String::from_utf16(units).unwrap();
-        let reply = operator.commit(revised(row as u64 + 10, stamp(), ModelChange::Enter { at: key, text: entered.clone() }));
-        // Excel enters 2 January. A typed date is refused everywhere until dc-b1l reads it.
-        if entered == "1/2" {
-            assert!(matches!(reply, Err(Refusal::Excel { ref reason }) if reason.contains("dc-b1l")), "{reply:?}");
-        } else {
-            reply.unwrap();
-        }
+        operator.commit(revised(row as u64 + 10, stamp(), ModelChange::Enter { at: key, text: entered })).unwrap();
     }
     while host.advance() {}
-    for (row, value) in [(2, number(4.0)), (4, number(1.0)), (6, RawValue::Logical(true)),
+    // 1/2 is 2 January of the clock's year.
+    for (row, value) in [(2, number(4.0)), (4, number(1.0)), (5, number(46_024.0)), (6, RawValue::Logical(true)),
         (7, RawValue::Error("#NAME?".into())), (8, number(0.5))] {
         assert_eq!(shown(at(row, 1)), value, "row {row}");
     }
+    host.with_session(SelectionCause::History, |session| {
+        for (row, format) in [(2, "General"), (5, "d-mmm"), (8, "0%")] {
+            let cell = calc_host::value::CellKey::new(sheet.id(), row, 1).unwrap();
+            assert_eq!(session.host().number_format(cell).map(|code| code.replace("dd", "d")), Some(format.into()));
+        }
+    });
     let outside = |id, words: &str| operator.commit(revised(id, stamp(), ModelChange::Enter { at: at(9, 1), text: words.into() }));
     assert!(matches!(outside(30, "5"), Err(Refusal::Validation { .. })));
     assert!(matches!(outside(31, "FALSE"), Err(Refusal::Validation { .. })));
@@ -5038,6 +5040,9 @@ fn a_new_rule_of_each_type_dresses_its_cells_and_survives_a_save() {
         (ConditionalTest::Average { below: true, or_equal: false, deviations: 1 }, vec![]),
         (ConditionalTest::Repeated { unique: false }, vec![2, 3]),
         (ConditionalTest::Repeated { unique: true }, vec![1, 4, 5, 6]),
+        (ConditionalTest::Contains("2".into()), vec![2, 3, 6]),
+        (ConditionalTest::Contains("a \"<".into()), vec![]),
+        (ConditionalTest::Dates(DatePeriod::LastMonth), vec![]),
     ] {
         let (host, sheet) = localized_workbook();
         let operator = port(&host);
@@ -5177,6 +5182,74 @@ fn editing_one_part_of_a_rules_format_keeps_the_others_and_its_neighbours() {
     let area = Area(at(2, 10), at(2, 10));
     let cell = ask(&operator, query::Cells { interest: Interest::Area(area) }).cells.remove(0);
     assert_eq!((cell.display_fill(), cell.font_effects.bold), (Some([0x83, 0xCC, 0xEB]), true));
+}
+
+/// Each entry of the Clear menu takes only its own part of A1, leaves A2 as it is, and is one Undo.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_coi23__clear_takes_what_it_names_from_the_selected_cells_only() {
+    let (host, sheet) = localized_workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let stamp = || operator.ask(query::Summary.request(), BUDGET).unwrap().stamp;
+    let both = Area(at(1, 1), at(2, 1));
+    operator.commit(batch(1, vec![enter(at(1, 1), "kiwi"), enter(at(2, 1), "kiwi")])).unwrap();
+    // The format covers the whole column, as a click on its heading selects it.
+    operator.commit(format_cells(2, stamp(), vec![Area(at(1, 1), at(1_048_576, 1))], CellFormatting {
+        fill_color: Some(FormatColor::Rgb([255, 204, 102])),
+        ..Default::default()
+    })).unwrap();
+    operator.commit(revised(3, stamp(), ModelChange::AddConditionalRule {
+        sheet,
+        rule: Box::new(NewConditionalRule {
+            areas: vec![both],
+            test: ConditionalTest::Contains("WI".into()),
+            fill_rgb: Some("FFC7CE".into()),
+            look: Default::default(),
+            stop_if_true: false,
+        }),
+    })).unwrap();
+    for (id, row) in [(4, 1), (6, 2)] {
+        operator.commit(revised(id, stamp(), ModelChange::SetCellHyperlink {
+            at: at(row, 1), target: HyperlinkTarget::Internal("B9".into()), display: None, tooltip: None,
+        })).unwrap();
+        operator.commit(revised(id + 1, stamp(), ModelChange::ReviewCell {
+            at: at(row, 1), change: ReviewChange::NewNote { author: "Lee".into(), text: "First".into() },
+        })).unwrap();
+    }
+    // Text, fill, conditional fill, link and note of a cell.
+    let parts = |row| {
+        let cell = ask(&operator, query::Cells { interest: Interest::Area(both) }).cells.into_iter()
+            .find(|cell| cell.at == at(row, 1));
+        cell.map_or([false; 5], |cell| [
+            !cell.text.is_empty(), cell.solid_fill.is_some(), cell.conditional_fill.is_some(),
+            cell.hyperlink.is_some(), cell.review.is_some(),
+        ])
+    };
+    assert_eq!([parts(1), parts(2)], [[true; 5]; 2]);
+    for (id, what, left) in [
+        (10, ClearWhat::All, [false; 5]),
+        (11, ClearWhat::Formats, [true, false, false, true, true]),
+        (12, ClearWhat::Notes, [true, true, true, true, false]),
+        (13, ClearWhat::Links, [true, true, true, false, true]),
+        (14, ClearWhat::LinksAndFormats, [true, false, true, false, true]),
+        (15, ClearWhat::ConditionalRules, [true, true, false, true, true]),
+    ] {
+        operator.commit(revised(id, stamp(), ModelChange::Clear { areas: vec![Area(at(1, 1), at(1, 1))], what })).unwrap();
+        assert_eq!([parts(1), parts(2)], [left, [true; 5]], "{what:?}");
+        operator.run(Operation::Undo).unwrap();
+        assert_eq!([parts(1), parts(2)], [[true; 5]; 2], "Undo of {what:?}");
+    }
+    let column = Area(at(1, 1), at(1_048_576, 1));
+    operator.commit(revised(20, stamp(), ModelChange::Clear { areas: vec![column], what: ClearWhat::Formats })).unwrap();
+    assert_eq!([parts(1), parts(2)], [[true, false, false, true, true]; 2]);
+    operator.commit(revised(21, stamp(), ModelChange::MergeAcross { areas: vec![Area(at(1, 1), at(1, 2))] })).unwrap();
+    operator.commit(revised(22, stamp(), ModelChange::Clear { areas: vec![Area(at(1, 1), at(1, 2))], what: ClearWhat::All })).unwrap();
+    assert_eq!([parts(1), parts(2)], [[false; 5], [true, false, false, true, true]]);
+    let elsewhere = Area(Key(sheet.0, sheet.1 + 1, 1, 1), Key(sheet.0, sheet.1 + 1, 1, 1));
+    assert!(operator.commit(revised(23, stamp(), ModelChange::Clear {
+        areas: vec![Area(at(1, 1), at(1, 1)), elsewhere], what: ClearWhat::All,
+    })).is_err());
 }
 
 /// Fill, font colour, bold, italic and text of A1:N10 as Excel's Range.DisplayFormat gave them, and the data bars

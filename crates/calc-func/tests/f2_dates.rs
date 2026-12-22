@@ -3657,6 +3657,29 @@ fn database_criteria_cell_longer_than_255() {
     exact(call_on(&mut sheet, "DCOUNT", vec![db, n(1.5), criteria]), 0.0);
 }
 
+/// Excel 16.0.20625 (dc-7odft): DMAX and DMIN tell neighbouring numbers apart, in either order.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn database_extremes_compare_every_bit() {
+    for (low, high) in [
+        (0x433f_ffff_ffff_ffff, 0x4340_0000_0000_0000),
+        (0x3ff0_0000_0000_0000, 0x3ff0_0000_0000_0001),
+        (0x3ff0_0000_0000_0000, 0x3ff0_0000_0000_0005),
+        (0xbff0_0000_0000_0001, 0xbff0_0000_0000_0000),
+        (0x8010_0000_0000_0000, 0),
+    ] {
+        let (low, high) = (f64::from_bits(low), f64::from_bits(high));
+        for (first, second) in [(low, high), (high, low)] {
+            let mut sheet = Sheet::new();
+            sheet.column(1, 1, vec![t("V"), n(first), n(second)]);
+            sheet.column(4, 1, vec![t("V")]);
+            let (data, all) = (sheet.area(1, 1, 3, 1), sheet.area(4, 1, 5, 1));
+            exact(call_on(&mut sheet, "DMAX", vec![data.clone(), n(1.0), all.clone()]), high);
+            exact(call_on(&mut sheet, "DMIN", vec![data, n(1.0), all]), low);
+        }
+    }
+}
+
 /// Excel 20527 validates database and criteria reference heights before inspecting the field,
 /// after the field's own error (Excel 16.0.20625, 2026-12-16: `=DGET(A1:C1,#N/A,A1:A2)` and
 /// `=DGET(A1:C3,#N/A,A1:A1)` are #N/A).

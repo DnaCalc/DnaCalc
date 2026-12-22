@@ -2818,7 +2818,7 @@ fn command_writes_use_one_automation_transaction_and_calculate_real_formulas() {
         log,
         "shape refusals are atomic"
     );
-    // A text that reads as a date is refused (dc-ye8dd) before any cell is written.
+    // Without a clock a date without its year is refused (dc-g0n31) before any cell is written.
     let AutoValue::Array(mut dated) = array() else {
         unreachable!()
     };
@@ -2832,7 +2832,7 @@ fn command_writes_use_one_automation_transaction_and_calculate_real_formulas() {
             vec![AutoValue::Array(dated)]
         ),
         Err(AutoError::NotModelled {
-            owner: "dc-ye8dd",
+            owner: "dc-g0n31",
             ..
         })
     ));
@@ -6161,7 +6161,7 @@ fn dc_1nbp_6_e11_text_puts_read_back_as_excel() {
         }
     }
     assert!(differ.is_empty(), "{} differ:\n{}", differ.len(), differ.join("\n"));
-    assert_eq!((exact, refused), (124, 12));
+    assert_eq!((exact, refused), (136, 0));
 }
 
 /// E11 in ww7 (Excel 16.0.20527.20196, `ww7-e11-array-puts.json`): seven Range.Value2 puts of

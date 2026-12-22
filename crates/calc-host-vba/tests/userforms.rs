@@ -18,7 +18,11 @@ pub(crate) struct Script {
     pub(crate) inputs: RefCell<VecDeque<String>>,
     pub(crate) models: RefCell<Vec<String>>,
     pub(crate) posts: RefCell<Vec<String>>,
+    /// Each window's StartUpPosition, Left and Top as it opened.
+    pub(crate) places: RefCell<Vec<(i16, Option<f32>, Option<f32>)>>,
     pub(crate) open: Cell<bool>,
+    /// Where the window says it stands.
+    pub(crate) corner: Cell<Option<[f32; 2]>>,
 }
 
 pub(crate) struct Presenter(pub(crate) Rc<Script>);
@@ -27,6 +31,7 @@ struct View(Rc<Script>);
 impl FormPresenter for Presenter {
     fn present(&self, form: &FormWindow) -> Result<Rc<dyn FormView>, String> {
         self.0.models.borrow_mut().push(form.model.clone().unwrap_or_default());
+        self.0.places.borrow_mut().push((form.start_up_position, form.geometry[0], form.geometry[1]));
         self.0.open.set(true);
         Ok(Rc::new(View(self.0.clone())))
     }
@@ -48,6 +53,9 @@ impl FormView for View {
     fn post(&self, state: &str) -> Result<(), String> {
         self.0.posts.borrow_mut().push(state.to_owned());
         Ok(())
+    }
+    fn corner(&self) -> Option<[f32; 2]> {
+        self.0.corner.get()
     }
     fn next_input(&self) -> Result<Option<String>, String> {
         Ok(self.0.inputs.borrow_mut().pop_front())
@@ -1132,4 +1140,112 @@ End Sub
     assert_eq!(views.len(), 2);
     assert!(!views[0].open.get());
     assert!(views[1].open.get());
+}
+
+/// StartUpPosition as Excel 20625 answers it (frm1 windows-answers, mac1-answers-3 section 51 and
+/// smc7-answers): an Integer, 1 in a new form, and 380 for a value outside 0 to 3. Every Show
+/// centres the form when it is 1 or 2; Left and Top place it when it is 0 or 3 (cvmem1 place.csv).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_0bqi7_start_up_position_is_read_set_and_places_the_form() {
+    start_up_position(calc_vba::Backend::Interpreter);
+    #[cfg(not(target_arch = "wasm32"))]
+    start_up_position(calc_vba::Backend::Jit);
+}
+
+fn start_up_position(backend: calc_vba::Backend) {
+    let modules = [
+        ModuleSource {
+            name: "OrderForm".into(),
+            target: ModuleTarget::Form,
+            source: r#"Attribute VB_PredeclaredId = True
+Private Sub UserForm_Initialize()
+    Me.Left = 30
+    Me.Top = 40
+End Sub
+Public Sub Place(ByVal where As Integer)
+    StartUpPosition = where
+End Sub
+"#
+            .into(),
+        },
+        ModuleSource {
+            name: "Module1".into(),
+            target: ModuleTarget::Standard,
+            source: r#"Private Function Put(ByVal value As Variant) As String
+    On Error Resume Next
+    OrderForm.StartUpPosition = value
+    Put = Err.Number & ":" & OrderForm.StartUpPosition & " "
+End Function
+Public Sub Go()
+    Dim said As String, places As String, where As Integer
+    said = OrderForm.StartUpPosition & " " & TypeName(OrderForm.StartUpPosition) & " "
+    said = said & Put(-1) & Put(0) & Put(1) & Put(2) & Put(3) & Put(4) & Put("3") & Put(70000)
+    ThisWorkbook.Worksheets(1).Range("A1").Value2 = said
+    For where = 0 To 3
+        Unload OrderForm
+        OrderForm.Place where
+        OrderForm.Show 0
+        places = places & OrderForm.Left & "," & OrderForm.Top & " "
+        OrderForm.Hide
+        OrderForm.Left = 77
+        OrderForm.Show 0
+        places = places & OrderForm.Left & "," & OrderForm.Top & " "
+        OrderForm.Hide
+    Next
+    ThisWorkbook.Worksheets(1).Range("A3").Value2 = "at " & places
+    Unload OrderForm
+    ThisWorkbook.Worksheets(1).Range("A2").Value2 = "" & OrderForm.StartUpPosition
+End Sub
+"#
+            .into(),
+        },
+    ];
+    let script = Rc::new(Script::default());
+    script.corner.set(Some([448.5, 298.5]));
+    calc_vba::forms::set_form_presenter(Some(Rc::new(Presenter(script.clone()))));
+    let mut session = opened();
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime);
+    let mut design = order_form();
+    design.start_up_position = 2;
+    let designs = BTreeMap::from([("OrderForm".to_owned(), design)]);
+    let project = calc_host_vba::prepare_with_forms(
+        &placement, session.host(), "Place.xlsm", &modules, &designs, 1_000_000, Some(backend),
+    )
+    .unwrap();
+    project.clone().install(&mut session);
+    let record = project.run_procedure(&mut session, "Module1.Go", &[]);
+    calc_vba::forms::set_form_presenter(None);
+    assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{backend:?} {:?}", record.outcome);
+    assert_eq!(
+        cell(&session, 1).as_deref(),
+        Some("2 Integer 380:2 0:0 0:1 0:2 0:3 380:3 0:3 6:3 "),
+        "{backend:?}"
+    );
+    // A new instance starts from the design again.
+    assert_eq!(cell(&session, 2).as_deref(), Some("2"), "{backend:?}");
+    assert_eq!(
+        cell(&session, 3).as_deref(),
+        Some("at 30,40 77,40 448.5,298.5 448.5,298.5 448.5,298.5 448.5,298.5 30,40 77,40 "),
+        "{backend:?}"
+    );
+    assert_eq!(
+        *script.places.borrow(),
+        [
+            (0, Some(30.0), Some(40.0)),
+            (0, Some(77.0), Some(40.0)),
+            (1, None, None),
+            (1, None, None),
+            (2, None, None),
+            (2, None, None),
+            (3, Some(30.0), Some(40.0)),
+            (3, Some(77.0), Some(40.0)),
+        ],
+        "{backend:?}"
+    );
+    let opened: Vec<serde_json::Value> =
+        script.models.borrow().iter().map(|model| serde_json::from_str(model).unwrap()).collect();
+    let positions: Vec<_> = opened.iter().filter_map(|model| model["startUp"].as_i64()).collect();
+    assert_eq!(positions, [0, 0, 1, 1, 2, 2, 3, 3]);
 }

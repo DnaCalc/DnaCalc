@@ -13,7 +13,7 @@
 //!
 //! 1. open: [`HostState::open`] of the workbook's bytes, read before the clock starts, with the
 //!    options `cargo xtask compare` opens it with (the capture's locale, automatic calculation).
-//!    The parent decodes the capture once and hands each run its locale and formula inventory in
+//!    The parent decodes the capture once and hands each run its locale, clock and formula inventory in
 //!    a small file, so that no run's peak memory holds a decoded capture;
 //! 2. cold build (`rebuild_s` in JSON): the first recalculation, which compiles every formula,
 //!    builds the graph, orders and evaluates every formula, timed as its first [`step`] with a
@@ -430,9 +430,11 @@ fn calculated(host: &HostState, request: &ProjectionRequest) -> Result<(f64, usi
 
 /// What a run needs of a workbook's capture, which the parent writes once per workbook so that
 /// no run decodes the capture (whose decoding would be part of the run's peak memory): the
-/// workbook's hash, the capture's locale settings and its formula inventory. Lines separated by
-/// tabs: `source\tsha256:<hex>`, `locale\t<culture>\t<decimal>\t<group>` (or `locale` alone),
-/// then one `<sheet>\t<row>\t<column>` per formula cell.
+/// workbook's hash, the capture's locale settings, the clock its calculation read
+/// ([`crate::compare::capture_clock`]) and its formula inventory. Lines separated by tabs:
+/// `source\tsha256:<hex>`, `locale\t<culture>\t<decimal>\t<group>` (or `locale` alone),
+/// `clock\t<binary64 bits in hex>` (or `clock` alone), then one `<sheet>\t<row>\t<column>` per
+/// formula cell.
 fn write_inventory(capture: &Path, out: &Path) -> Result<(), String> {
     let record = fs::read(capture)
         .map_err(|e| format!("cannot read {}: {e}", capture.display()))
@@ -445,6 +447,10 @@ fn write_inventory(capture: &Path, out: &Path) -> Result<(), String> {
             text.push_str(&format!("locale\t{culture}\t{decimal}\t{thousands}\n"))
         }
         None => text.push_str("locale\n"),
+    }
+    match crate::compare::capture_clock(&record) {
+        Some(now) => text.push_str(&format!("clock\t{:016x}\n", now.to_bits())),
+        None => text.push_str("clock\n"),
     }
     for formula in &record.formulas {
         let cell = &formula.cell;
@@ -516,6 +522,20 @@ fn run_one(
         }
         _ => return Err(malformed()),
     };
+    // Without the clock Excel's calculation read, NOW and TODAY stay refused (dc-tfm6e).
+    let now = match lines
+        .next()
+        .ok_or_else(malformed)?
+        .split('\t')
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        ["clock"] => None,
+        ["clock", bits] => Some(f64::from_bits(
+            u64::from_str_radix(bits, 16).map_err(|_| malformed())?,
+        )),
+        _ => return Err(malformed()),
+    };
     let mut formulas: Vec<(String, u32, u32)> = Vec::new();
     for line in lines {
         let parse = || -> Option<(String, u32, u32)> {
@@ -529,7 +549,7 @@ fn run_one(
     }
     let opened = |bytes: Vec<u8>, locale: Option<calc_host::FormatProfile>| {
         let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(bytes));
-        HostState::open(
+        let mut host = HostState::open(
             source,
             &OpenPolicy::default(),
             HostOptions {
@@ -538,7 +558,9 @@ fn run_one(
                 ..HostOptions::default()
             },
         )
-        .map_err(|e| format!("HostState::open refused the package: {e}"))
+        .map_err(|e| format!("HostState::open refused the package: {e}"))?;
+        host.set_clock(now);
+        Ok::<_, String>(host)
     };
     // With --verify-threads, a second host on one thread takes every step the measured one takes,
     // and every formula cell is compared after each recalculation (dc-2m0).
@@ -1448,6 +1470,53 @@ mod tests {
             let refusal = outcome.unwrap_err();
             assert!(refusal.contains(expected), "{case}: {refusal}");
         }
+    }
+
+    /// Native-only: writes a workbook and its capture for the command to read (dc-tfm6e: five of
+    /// the twenty campaign workbooks hold `=NOW()`, which a run without the capture's clock
+    /// refused, so that each counted as failed).
+    #[test]
+    fn a_run_reads_the_captures_clock() {
+        let dir = std::env::temp_dir().join(format!("dnacalc-bench-clock-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let bytes = growth::formulas_package(&["NOW()", "A1+1", "TODAY()"]);
+        let run = |setting: &str| {
+            let (workbook, capture, inventory) = (
+                dir.join("clock.xlsx"),
+                dir.join("clock.capture.json"),
+                dir.join("clock.tsv"),
+            );
+            fs::write(&workbook, &bytes).unwrap();
+            let cells = [1, 2, 3].map(
+                |row| json!({ "sheet": "Sheet1", "row": row, "column": 1, "kind": "ordinary" }),
+            );
+            let bits = format!("{:016x}", 46_000.5f64.to_bits());
+            let record = json!({
+                "format": "dnacalc-capture-record", "version": 1, "case": "bench-clock",
+                "source": format!("sha256:{}", sha256_hex(&bytes)),
+                "acquisition": { "kind": "file_cache_replay" },
+                "environment": {
+                    "excel_build": "t", "channel": "t", "compatibility": "t",
+                    "numeric_environment": "t", "settings": { setting: bits }
+                },
+                "sheets": [{ "name": "Sheet1", "visibility": "visible" }],
+                "formulas": cells,
+                "observations": []
+            });
+            fs::write(&capture, record.to_string()).unwrap();
+            write_inventory(&capture, &inventory).unwrap();
+            run_one(&workbook, &inventory, None, 1, 1, true)
+        };
+        let timed = run("calculation_clock");
+        let refused = run("another_setting");
+        fs::remove_dir_all(&dir).unwrap();
+        let timed = timed.unwrap();
+        assert_eq!(timed["formula_cells"], 3);
+        assert_eq!(timed["thread_differences"], 0);
+        assert!(
+            refused.unwrap_err().contains("0 of the 3"),
+            "a capture that records no clock leaves NOW refused"
+        );
     }
 
     #[test]

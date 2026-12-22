@@ -22107,6 +22107,77 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // dc-lsljd, dc-ye8dd: the browser has a clock, for TODAY and for a date without its year.
+    Case {
+        name: "Typed percentages, dates and formulas take the number format Excel gives them",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Into("formula-bar", "50%"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A2")),
+            Action::Into("formula-bar", "1/2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A3")),
+            Action::Into("formula-bar", "=TODAY()"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A4")),
+            Action::Into("formula-bar", "=A1+1"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A4]", "150%")),
+            Action::Click("[data-cell=A2]"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", "50%"),
+            Check::Js("1/2 is a day of the clock's year", "/^0?[12]-(Jan|Feb)$/.test(document.querySelector('[data-cell=A2]').textContent.trim())"),
+            Check::Js("today shows as a date of this year", "(() => { \
+                const shown = document.querySelector('[data-cell=A3]').textContent; \
+                return /[-/.]/.test(shown) && shown.includes(String(new Date().getFullYear())); })()"),
+        ],
+    },
+    Case {
+        name: "Classic's Conditional Formatting menu highlights cells and clears its rules, and Clear All empties a cell",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Into("formula-bar", "5"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A2")),
+            Action::Into("formula-bar", "8"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "8")),
+            Action::Into("name-box", "A1:A2"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=A2]", "aria-selected", "true")),
+            Action::Ribbon("h", &["h-l", "TabHome.GroupStyles.ConditionalFormattingMenu.ConditionalFormattingHighlightCellsMenu", "TabHome.GroupStyles.ConditionalFormattingMenu.ConditionalFormattingHighlightCellsMenu.ConditionalFormattingHighlightGreaterThan"]),
+            Action::Wait(Check::Rendered("[data-dialog='highlight-greater-than'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='highlight.value']", "7"),
+            Action::Choose("[data-field='highlight.format']", "Green Fill with Dark Green Text"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='highlight-greater-than']")),
+            Action::Click("[data-cell=C5]"),
+            Action::Wait(Check::Js("only the 8 is green",
+                "['A1', 'A2'].map(at => { const style = getComputedStyle(document.querySelector(`[data-cell=${at}]`)); \
+                 return style.backgroundColor === 'rgb(198, 239, 206)' && style.color === 'rgb(0, 97, 0)'; }).join() === 'false,true'")),
+            Action::Ribbon("h", &["h-l", "TabHome.GroupStyles.ConditionalFormattingMenu.ConditionalFormattingClearMenu", "TabHome.GroupStyles.ConditionalFormattingMenu.ConditionalFormattingClearMenu.ConditionalFormattingClearSheet"]),
+            Action::Wait(Check::Js("no cell is green",
+                "getComputedStyle(document.querySelector('[data-cell=A2]')).backgroundColor !== 'rgb(198, 239, 206)'")),
+            Action::Into("name-box", "A1:A2"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=A2]", "aria-selected", "true")),
+            Action::Ribbon("h", &["h-l", "h-l-i", "h-l-i-3flags"]),
+            Action::Wait(Check::Js("both cells have an icon and C5 has none",
+                "['A1', 'A2', 'C5'].map(at => getComputedStyle(document.querySelector(`[data-cell=${at}]`)).backgroundImage.includes('url(')).join() === 'true,true,false'")),
+            Action::Click("[data-cell=A2]"),
+            Action::Ribbon("h", &["h-e", "TabHome.GroupEditingExcel.ClearMenu.ClearAll"]),
+            Action::Wait(Check::Text("[data-cell=A2]", "")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", "5"),
+            Check::Js("A1 keeps its icon and A2 lost it",
+                "['A1', 'A2'].map(at => getComputedStyle(document.querySelector(`[data-cell=${at}]`)).backgroundImage.includes('url(')).join() === 'true,false'"),
+            Check::Js("six edits were made", "__dnaProbe().stamp.model === 6"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
     // U2.03 (dc-sei2d), the narrow window: a tab's groups stay in one row, and a group without room is one
     // button that opens the whole group. Which group gives way first in Excel is not measured; here the last
     // that is narrower as a button.
@@ -22152,7 +22223,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 579;
+const DIALOG_CASES: usize = 581;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -26662,5 +26733,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-conditional-new-look", 575),
     dialog_single_case("contextual-targets", 576),
     dialog_single_case("classic-home-buttons", 577),
-    dialog_single_case("ribbon-narrow", 578),
+    dialog_single_case("typed-formats", 578),
+    dialog_single_case("classic-highlight-and-clear", 579),
+    dialog_single_case("ribbon-narrow", 580),
 ];
