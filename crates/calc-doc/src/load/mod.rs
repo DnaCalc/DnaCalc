@@ -61,7 +61,8 @@ pub(crate) mod validation;
 pub use chart::{Chart, ChartAnchor, ChartData, ChartPlot, ChartSeries, DrawingPoint, SheetCharts};
 pub use calc_doc_model::SheetShapes;
 pub use conditional::{
-    ColorScale, ConditionalFormat, ConditionalRule, DataBar, IconSet, Threshold,
+    BarAxis, BarExtension, ColorScale, ConditionalFormat, ConditionalRule, DataBar, IconSet,
+    Threshold,
 };
 pub use error::{CellError, LoadError};
 pub use geometry::{ColumnSpan, RowFormat, SheetGeometry, SheetView, SheetViewMode, SheetZooms};

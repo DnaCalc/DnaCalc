@@ -238,6 +238,7 @@ fn rule_source(
         max_length,
         gradient,
         show_value,
+        extension: _,
     }) = &rule.data_bar
     {
         if !gradient {

@@ -534,6 +534,10 @@
    "image": "font-color",
    "args": "#FF0000"
   },
+  "FontShadingColorMoreColorsDialog": {
+   "kind": "button",
+   "command": "classic.fill-colors"
+  },
   "FontSize": {
    "kind": "combo",
    "command": "grid.font-size",
@@ -1289,11 +1293,6 @@
    "args": "#92D050",
    "image": "#92D050"
   },
-  "dna:fill-color.more": {
-   "kind": "button",
-   "label": "More Colors...",
-   "command": "classic.fill-colors"
-  },
   "dna:fill-color.no-fill": {
    "kind": "button",
    "label": "No Fill",
@@ -1849,9 +1848,8 @@
          "ref": "dna:fill-color.no-fill"
         },
         {
-         "key": "TabHome.GroupFont.CellFillColorPicker.more",
-         "ref": "dna:fill-color.more",
-         "keytip": "M"
+         "key": "TabHome.GroupFont.CellFillColorPicker.FontShadingColorMoreColorsDialog",
+         "ref": "FontShadingColorMoreColorsDialog"
         }
        ]
       },
@@ -1902,6 +1900,10 @@
         {
          "key": "TabHome.GroupFont.FontColorPicker.purple",
          "ref": "dna:font-color.purple"
+        },
+        {
+         "key": "TabHome.GroupFont.FontColorPicker.FontColorMoreColorsDialogExcel",
+         "ref": "FontColorMoreColorsDialogExcel"
         }
        ]
       }
@@ -2180,6 +2182,10 @@
           {
            "key": "h-o-t-no-color",
            "ref": "dna:tab-color.no-color"
+          },
+          {
+           "key": "h-o-t-m",
+           "ref": "SheetTabColorMoreColorsDialog"
           }
          ]
         },
