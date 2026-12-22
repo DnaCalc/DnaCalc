@@ -195,6 +195,7 @@ impl Fixture {
                 display_objects: None,
                 sheets: BTreeMap::new(),
                 protections: BTreeMap::new(),
+                book_protection: None,
             })),
             ..Default::default()
         };
