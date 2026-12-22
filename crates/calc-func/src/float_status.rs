@@ -584,6 +584,7 @@ const CRITERION_CHECKS: &[&str] = &[
 // BINOM.DIST, BINOMDIST, CHISQ.DIST, CHISQ.INV, F.INV, GAMMA.DIST, GAMMADIST, HYPGEOM.DIST,
 // NEGBINOM.DIST, NEGBINOMDIST, POISSON and POISSON.DIST pass it over: with f a valid call of each the
 // formula is 1, and with an argument that makes it #NUM! 11 (dc-51lkt, two calls each).
+// RATE, VDB and XIRR pass it over too, whether they return a number or a domain error (dc-51lkt).
 const FORMULA_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "ADDRESS", "ASC", "AVEDEV", "BESSELI", "BESSELJ",
     "BESSELK", "BESSELY", "BETA.DIST", "BETA.INV", "BETADIST", "BETAINV", "BINOM.DIST", "BINOM.DIST.RANGE",
@@ -602,11 +603,11 @@ const FORMULA_PASSES: &[&str] = &[
     "MOD", "N", "NEGBINOM.DIST", "NEGBINOMDIST", "NOMINAL", "NORM.DIST", "NORM.INV", "NORM.S.DIST", "NORM.S.INV",
     "NORMDIST", "NORMINV", "NORMSDIST", "NORMSINV", "NPV", "NUMBERVALUE", "OFFSET", "PDURATION", "PERCENTRANK",
     "PERCENTRANK.EXC", "PERCENTRANK.INC", "PHI", "PHONETIC", "PMT", "POISSON", "POISSON.DIST", "POWER", "PPMT",
-    "PRICE", "PRICEDISC", "PRICEMAT", "PROPER", "PV", "QUOTIENT", "RADIANS", "RANK", "RANK.AVG", "RANK.EQ",
+    "PRICE", "PRICEDISC", "PRICEMAT", "PROPER", "PV", "QUOTIENT", "RADIANS", "RANK", "RANK.AVG", "RANK.EQ", "RATE",
     "RECEIVED", "REPLACE", "REPLACEB", "RRI", "SEARCH", "SEARCHB", "SEQUENCE", "SIGN", "SKEW", "SKEW.P", "SLN",
     "SORT", "SORTBY", "SQRTPI", "STANDARDIZE", "SUBSTITUTE", "SUMSQ", "SWITCH", "SYD", "T", "T.DIST", "T.DIST.2T",
     "T.DIST.RT", "T.INV.2T", "T.TEST", "TDIST", "TEXT", "TEXTSPLIT", "TINV", "TRANSPOSE", "TREND", "TTEST",
-    "UNIQUE", "UPPER", "USDOLLAR", "VALUE", "VLOOKUP", "VSTACK", "WEEKNUM", "WEIBULL", "WEIBULL.DIST", "XLOOKUP",
+    "UNIQUE", "UPPER", "USDOLLAR", "VALUE", "VDB", "VLOOKUP", "VSTACK", "WEEKNUM", "WEIBULL", "WEIBULL.DIST", "XIRR", "XLOOKUP",
     "XMATCH", "XNPV", "YEARFRAC", "YIELD", "YIELDDISC", "YIELDMAT", "Z.TEST", "ZTEST", "^",
 ];
 

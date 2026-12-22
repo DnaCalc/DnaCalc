@@ -152,8 +152,7 @@ impl View for Inspector {
                 },
             ),
             ViewCommand::global("inspector.enlarge", "Enlarge Inspector", &[], move |_| {
-                session.show(ViewId(ID.into()));
-                Ok(())
+                session.request_view(ViewId(ID.into()), dna_kit::session::ViewCause::Person)
             }),
             audit::atlas_command(session),
             ViewCommand::global("inspector.inspect-pivot", "Inspect PivotTable cache", &[], move |invocation| {

@@ -205,6 +205,17 @@ pub fn install_view(session: Session, view: ViewManifest) -> Result<(), String> 
     })
 }
 
+/// This ID, or one like it that no view of the window has.
+pub fn free_view_id(session: Session, wanted: &str) -> Result<ViewId, String> {
+    amendable(session)?;
+    session.local::<Arranging>().held.with_value(|held| {
+        let held = held.as_ref().ok_or(NO_ARRANGEMENT)?;
+        let taken = |id: &ViewId| held.known().iter().any(|view| view.id == *id);
+        let numbered = (2..).map(|number| ViewId(format!("{wanted}-{number}")));
+        Ok(std::iter::once(ViewId(wanted.into())).chain(numbered).find(|id| !taken(id)).expect("numbers do not end"))
+    })
+}
+
 /// Takes one of the person's own views away, also from the arrangement they chose. The others stay.
 pub fn remove_view(session: Session, view: &ViewId) -> Result<(), String> {
     amend_ready(session)?;
