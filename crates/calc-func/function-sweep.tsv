@@ -100,8 +100,8 @@ RRI	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22:
 FVSCHEDULE	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S07-time-value-and-cash-flow)
 MIRR	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T07-time-value-and-cash-flow)
 XNPV	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B11-arrays)
-RATE	Rates	repair	astra			dc-mdn6p.7	rework, special-casing none: Add formula-status handling and retain the measured secant solver. See docs/research/function-sweep-2026-12/money.md
-XIRR	Rates	repair	astra			dc-mdn6p.7	rework, special-casing none: Add status handling and settle invalid-guess precedence before pair traversal. See docs/research/function-sweep-2026-12/money.md
+RATE	Rates	check	sol			dc-mdn6p.7	repaired by the money1 lane (dc-51lkt, 52b198be5, Codex gpt-6.2-sol); 36 fresh Excel answers agree
+XIRR	Rates	check	sol			dc-mdn6p.7	repaired by the money1 lane (dc-51lkt, 52b198be5, Codex gpt-6.2-sol); 36 fresh Excel answers agree. Claude's own repair of XIRR (295600038, not pushed) also read a guess past the largest number with its sign: judge whether that is still missing
 PRICE	Bonds	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (08b-bonds)
 YIELD	Bonds	repair	astra			dc-mdn6p.8	check, special-casing doubtful: Resolve exceptional-input boundary cases and retain the staged one-coupon and Newton paths. See docs/research/function-sweep-2026-12/money.md
 DURATION	Bonds	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (08b-bonds)
@@ -120,7 +120,7 @@ AMORLINC	Depreciation	ticked	neon				ticked by rule.py before 2026-12-22: Neon: 
 AMORDEGRC	Depreciation	repair	astra			dc-mdn6p.9	check, special-casing doubtful: Identical fractional-period calls have contradictory recorded Excel answers. See docs/research/function-sweep-2026-12/money.md
 DB	Depreciation	check	astra			dc-mdn6p.9	check, special-casing none: Preserve the stored recurrence and power rules, complete the outstanding boundary questions. See docs/research/function-sweep-2026-12/money.md
 DDB	Depreciation	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B23-arrays)
-VDB	Depreciation	repair	astra			dc-mdn6p.9	rework, special-casing doubtful: Repair status handling and verify fractional remaining-life arithmetic. See docs/research/function-sweep-2026-12/money.md
+VDB	Depreciation	check	sol			dc-mdn6p.9	repaired by the money1 lane (dc-51lkt, 52b198be5, Codex gpt-6.2-sol); 36 fresh Excel answers agree
 SYD	Depreciation	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B22-cube-functions)
 DOLLARDE	Depreciation	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (08a-depreciation)
 DOLLARFR	Depreciation	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (08a-depreciation)
@@ -169,9 +169,9 @@ PERCENTRANK	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-
 PERCENTRANK.INC	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S17-descriptive-statistics)
 PERCENTRANK.EXC	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S17-descriptive-statistics)
 LINEST	Regression	repair	astra			dc-mdn6p.10	check, special-casing doubtful: Full wide-spill and flag behavior remains unresolved, QR has substantial supporting evidence. See docs/research/function-sweep-2026-12/money.md
-LOGEST	Regression	repair	astra			dc-mdn6p.10	rework, special-casing doubtful: Ordered logarithm-domain validation is lost in the current matrix-wide check. See docs/research/function-sweep-2026-12/money.md
+LOGEST	Regression	check	sol			dc-mdn6p.10	repaired by the money1 lane (dc-51lkt, 52b198be5, Codex gpt-6.2-sol); 36 fresh Excel answers agree
 TREND	Regression	repair	astra			dc-mdn6p.10	check, special-casing doubtful: Inspect full wide results and flag-status handling before changing prediction arithmetic. See docs/research/function-sweep-2026-12/money.md
-GROWTH	Regression	repair	astra			dc-mdn6p.10	rework, special-casing doubtful: Fix observation order and callable-role handling, retain exponential-product prediction. See docs/research/function-sweep-2026-12/money.md
+GROWTH	Regression	check	sol			dc-mdn6p.10	repaired by the money1 lane (dc-51lkt, 52b198be5, Codex gpt-6.2-sol); 36 fresh Excel answers agree
 FORECAST	Regression and matrices	ticked	neon				ticked by rule.py before 2026-12-22: Neon: tidy, special-casing none (B06-aggregate)
 FORECAST.LINEAR	Regression and matrices	ticked	neon				ticked by rule.py before 2026-12-22: Neon: tidy, special-casing none (B06-aggregate)
 CORREL	Regression and matrices	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (06-regression-and-matrices.1)
@@ -489,12 +489,12 @@ IMPORTTEXT	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check
 BYCOL	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B01-aggregate)
 SCAN	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B01-aggregate)
 CUBEKPIMEMBER	Cube	check	astra			dc-mdn6p.18	check, special-casing none: Valid KPI metadata is absent from the model and remains a genuine capability gap. See docs/research/function-sweep-2026-12/money.md
-CUBEMEMBER	Cube	repair	astra			dc-mdn6p.18	rework, special-casing none: Defer error arrays in the held member-expression slot. See docs/research/function-sweep-2026-12/money.md
+CUBEMEMBER	Cube	check	sol			dc-mdn6p.18	repaired by the money1 lane (dc-51lkt, 52b198be5, Codex gpt-6.2-sol); 36 fresh Excel answers agree
 CUBEMEMBERPROPERTY	Cube	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B24-cube-functions)
 CUBERANKEDMEMBER	Cube	check	astra			dc-mdn6p.18	check, special-casing none: Verify real-model rank, caption and set-expression semantics. See docs/research/function-sweep-2026-12/money.md
-CUBESET	Cube	repair	astra			dc-mdn6p.18	rework, special-casing none: Preserve singleton arrays through connection validation. See docs/research/function-sweep-2026-12/money.md
+CUBESET	Cube	check	sol			dc-mdn6p.18	repaired by the money1 lane (dc-51lkt, 52b198be5, Codex gpt-6.2-sol); 36 fresh Excel answers agree
 CUBESETCOUNT	Cube	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B16-bonds)
-CUBEVALUE	Cube	repair	astra			dc-mdn6p.18	rework, special-casing doubtful: Defer expression arrays and identify the scaled-integer aggregation boundary. See docs/research/function-sweep-2026-12/money.md
+CUBEVALUE	Cube	check	sol			dc-mdn6p.18	repaired by the money1 lane (dc-51lkt, 52b198be5, Codex gpt-6.2-sol); 36 fresh Excel answers agree
 GROUPBY	Grouping	repair	astra			dc-mdn6p.19	rework, special-casing doubtful: Role-specific error precedence, aggregate execution order and callback retention need repair. `C/grouping.rs:82–107,464–539,821–902` See docs/research/function-sweep-2026-12/eval.md
 PIVOTBY	Grouping	repair	astra			dc-mdn6p.19	rework, special-casing doubtful: Filter precedence, value ranking and total layout have contradictory cases. `C/grouping.rs:1127–1150,1209–1265` See docs/research/function-sweep-2026-12/eval.md
 TYPE	Logic and information	repair	astra			dc-mdn6p.20	rework, special-casing doubtful: Correct ordinary classification, but nested boxed arrays can reach a scalar-only refusal. `C/information.rs:391–421` See docs/research/function-sweep-2026-12/eval.md
