@@ -230,32 +230,32 @@ F.INV.RT	Beta f t binomial	ticked	neon				ticked by rule.py before 2026-12-22: N
 FINV	Beta f t binomial	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T04-beta-f-t-binomial)
 F.TEST	Beta f t binomial	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B02-cube-functions)
 FTEST	Beta f t binomial	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B02-cube-functions)
-T.DIST	Beta, F, t and binomial	repair	astra			dc-mdn6p.13	rework, special-casing none: The worksheet entry prevents the proven zero-degree density error from winning. D:196–200, AR:148–169 See docs/research/function-sweep-2026-12/dist.md
-BETADIST	Beta, F, t and binomial	repair	astra			dc-mdn6p.13	check, special-casing doubtful: Algorithm 708 is appropriate. Consolidate and verify the scattered tiny-tail decisions. B:1194–1197,1444–1484 See docs/research/function-sweep-2026-12/dist.md
-T.INV.2T	Beta, F, t and binomial	check	astra			dc-mdn6p.13	check, special-casing none: Preserve probability halving, reflection and Cauchy reciprocal. Verify both beta-coordinate joins. C:614–672 See docs/research/function-sweep-2026-12/dist.md
-TINV	Beta, F, t and binomial	check	astra			dc-mdn6p.13	check, special-casing none: Same implementation and unusual but supported domain. D:224–227 See docs/research/function-sweep-2026-12/dist.md
-BETA.INV	Beta, F, t and binomial	repair	astra			dc-mdn6p.13	check, special-casing doubtful: Strong AS 109 evidence, with a questionable overflow-dependent thirding condition. G:410–429 See docs/research/function-sweep-2026-12/dist.md
-BETAINV	Beta, F, t and binomial	open				dc-mdn6p.13	BETA.INV: Neon: check, special-casing doubtful; Neon: check, special-casing doubtful
-F.INV	Beta, F, t and binomial	check	astra			dc-mdn6p.13	check, special-casing none: Unflushed beta-root route is supported. Missing formula-status coverage. C:355–402 See docs/research/function-sweep-2026-12/dist.md
-BINOM.DIST	Beta, F, t and binomial	check	astra			dc-mdn6p.13	check, special-casing none: Supported Loader and beta algorithms. Verify missing formula-status coverage. P:378–437 See docs/research/function-sweep-2026-12/dist.md
-BINOMDIST	Beta, F, t and binomial	check	neon			dc-mdn6p.13	read as reasonable, no special-casing; BINOM.DIST: 1 known wrong answer; 1 known wrong answer
-BINOM.DIST.RANGE	Beta, F, t and binomial	repair	astra			dc-mdn6p.13	check, special-casing doubtful: Several asymmetric tail and subnormal rules have direct evidence but need one coherent explanation. P:440–566 See docs/research/function-sweep-2026-12/dist.md
+T.DIST	Beta, F, t and binomial	check	claude			dc-mdn6p.13	repaired by the distribution lane (dc-51lkt, 00abec6d8)
+BETADIST	Beta, F, t and binomial	check	claude			dc-mdn6p.13	repaired by the distribution lane (dc-51lkt, 00abec6d8). Its reviewer doubted the form of the code; no wrong answer is known
+T.INV.2T	Beta, F, t and binomial	check	claude			dc-mdn6p.13	repaired by the distribution lane (dc-51lkt, 00abec6d8). Open: when the product of two corrections overflows, the shared search shortens the next step to a third, and nobody can say why (dc-8hfuy). Judge whether that condition is reasonable code
+TINV	Beta, F, t and binomial	check	claude			dc-mdn6p.13	repaired by the distribution lane (dc-51lkt, 00abec6d8). Open: when the product of two corrections overflows, the shared search shortens the next step to a third, and nobody can say why (dc-8hfuy). Judge whether that condition is reasonable code
+BETA.INV	Beta, F, t and binomial	check	claude			dc-mdn6p.13	repaired by the distribution lane (dc-51lkt, 00abec6d8). Open: when the product of two corrections overflows, the shared search shortens the next step to a third, and nobody can say why (dc-8hfuy). Judge whether that condition is reasonable code
+BETAINV	Beta, F, t and binomial	check	claude			dc-mdn6p.13	repaired by the distribution lane (dc-51lkt, 00abec6d8). Open: when the product of two corrections overflows, the shared search shortens the next step to a third, and nobody can say why (dc-8hfuy). Judge whether that condition is reasonable code
+F.INV	Beta, F, t and binomial	check	claude			dc-mdn6p.13	repaired by the distribution lane (dc-51lkt, 00abec6d8). Open: when the product of two corrections overflows, the shared search shortens the next step to a third, and nobody can say why (dc-8hfuy). Judge whether that condition is reasonable code
+BINOM.DIST	Beta, F, t and binomial	check	claude			dc-mdn6p.13	repaired by the distribution lane (dc-51lkt, 00abec6d8)
+BINOMDIST	Beta, F, t and binomial	check	claude			dc-mdn6p.13	repaired by the distribution lane (dc-51lkt, 00abec6d8)
+BINOM.DIST.RANGE	Beta, F, t and binomial	check	claude			dc-mdn6p.13	repaired by the distribution lane (dc-51lkt, 00abec6d8). Its reviewer doubted the form of the code; no wrong answer is known
 BINOM.INV	Beta, F, t and binomial	check	neon			dc-mdn6p.13	read as reasonable, no special-casing; 1 known wrong answer; CRITBINOM: 1 known wrong answer
 CRITBINOM	Beta, F, t and binomial	check	neon			dc-mdn6p.13	read as reasonable, no special-casing; BINOM.INV: 1 known wrong answer; 1 known wrong answer
-HYPGEOM.DIST	Beta, F, t and binomial	check	astra			dc-mdn6p.13	check, special-casing none: Strong mass and tail evidence. Check missing formula-status coverage and large-count comparisons. P:649–758 See docs/research/function-sweep-2026-12/dist.md
-F.DIST	Beta, F, t and binomial	check	astra			dc-mdn6p.13	check, special-casing none: Strong density evidence. Recheck beta orientation and inherited error-function approximations. C:159–333 See docs/research/function-sweep-2026-12/dist.md
+HYPGEOM.DIST	Beta, F, t and binomial	check	claude			dc-mdn6p.13	repaired by the distribution lane (dc-51lkt, 00abec6d8)
+F.DIST	Beta, F, t and binomial	check	claude			dc-mdn6p.13	repaired by the distribution lane (dc-51lkt, 00abec6d8)
 CHIDIST	Gamma and chi-square	check	neon			dc-mdn6p.14	read as reasonable, no special-casing; 1 known wrong answer; CHISQ.DIST.RT: 1 known wrong answer
 CHISQ.DIST.RT	Gamma and chi-square	check	neon			dc-mdn6p.14	read as reasonable, no special-casing; CHIDIST: 1 known wrong answer; 1 known wrong answer
-CHISQ.INV	Gamma and chi-square	check	astra			dc-mdn6p.14	check, special-casing none: Correct shared gamma route, with missing formula-status coverage. C:86–96 See docs/research/function-sweep-2026-12/dist.md
-CHIINV	Gamma and chi-square	repair	astra			dc-mdn6p.14	check, special-casing doubtful: Same right-tail solver and initialization concern. D:158–161 See docs/research/function-sweep-2026-12/dist.md
-CHISQ.INV.RT	Gamma and chi-square	repair	astra			dc-mdn6p.14	check, special-casing doubtful: Preserve direct upper-tail inversion. Review duplicated huge-shape initialization. C:98–157 See docs/research/function-sweep-2026-12/dist.md
-CHISQ.DIST	Gamma and chi-square	check	astra			dc-mdn6p.14	check, special-casing none: Gamma identity is supported. Verify missing formula-status classification and inherited ERF behaviour. C:31–65 See docs/research/function-sweep-2026-12/dist.md
-GAMMA.DIST	Gamma and chi-square	repair	astra			dc-mdn6p.14	rework, special-casing none: Zero-density scale precedence and missing formula-status classification. G:662–749 See docs/research/function-sweep-2026-12/dist.md
-GAMMADIST	Gamma and chi-square	open				dc-mdn6p.14	GAMMA.DIST: 3 known wrong answers; GAMMA.DIST: Neon: rework, special-casing none; 1 known wrong answer; Neon: rework, special-casing none
-POISSON	Gamma and chi-square	repair	astra			dc-mdn6p.14	rework, special-casing none: Same status failure. Keep the measured zero-count rule. P:613–646 See docs/research/function-sweep-2026-12/dist.md
-POISSON.DIST	Gamma and chi-square	repair	astra			dc-mdn6p.14	rework, special-casing none: Missing formula-status classification and one logical/status interaction. K:4139–4148 See docs/research/function-sweep-2026-12/dist.md
-GAMMA.INV	Gamma and chi-square	repair	astra			dc-mdn6p.14	rework, special-casing doubtful: Zero-probability precedence and detached huge-shape setup. G:593–629,938–968 See docs/research/function-sweep-2026-12/dist.md
-GAMMAINV	Gamma and chi-square	repair	astra			dc-mdn6p.14	rework, special-casing doubtful: Same endpoint and initialization issues. D:283–286 See docs/research/function-sweep-2026-12/dist.md
+CHISQ.INV	Gamma and chi-square	check	claude			dc-mdn6p.14	repaired by the distribution lane (dc-51lkt, 00abec6d8)
+CHIINV	Gamma and chi-square	check	claude			dc-mdn6p.14	repaired by the distribution lane (dc-51lkt, 00abec6d8)
+CHISQ.INV.RT	Gamma and chi-square	check	claude			dc-mdn6p.14	repaired by the distribution lane (dc-51lkt, 00abec6d8)
+CHISQ.DIST	Gamma and chi-square	check	claude			dc-mdn6p.14	repaired by the distribution lane (dc-51lkt, 00abec6d8)
+GAMMA.DIST	Gamma and chi-square	check	claude			dc-mdn6p.14	repaired by the distribution lane (dc-51lkt, 00abec6d8)
+GAMMADIST	Gamma and chi-square	check	claude			dc-mdn6p.14	repaired by the distribution lane (dc-51lkt, 00abec6d8)
+POISSON	Gamma and chi-square	check	claude			dc-mdn6p.14	repaired by the distribution lane (dc-51lkt, 00abec6d8)
+POISSON.DIST	Gamma and chi-square	check	claude			dc-mdn6p.14	repaired by the distribution lane (dc-51lkt, 00abec6d8)
+GAMMA.INV	Gamma and chi-square	check	claude			dc-mdn6p.14	repaired by the distribution lane (dc-51lkt, 00abec6d8)
+GAMMAINV	Gamma and chi-square	check	claude			dc-mdn6p.14	repaired by the distribution lane (dc-51lkt, 00abec6d8)
 EXPON.DIST	Gamma and chi-square	check	neon			dc-mdn6p.14	read as reasonable, no special-casing; 1 known wrong answer; EXPONDIST: 1 known wrong answer
 EXPONDIST	Gamma and chi-square	check	neon			dc-mdn6p.14	read as reasonable, no special-casing; EXPON.DIST: 1 known wrong answer; 1 known wrong answer
 GAMMA	Gamma chi poisson	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S05-gamma-chi-poisson)
@@ -280,10 +280,10 @@ BESSELI	Normal bessel and others	ticked	neon				ticked by rule.py before 2026-12
 BESSELJ	Normal bessel and others	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S16-normal-bessel-and-others)
 BESSELK	Normal bessel and others	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T13-normal-bessel-and-others)
 BESSELY	Normal bessel and others	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S16-normal-bessel-and-others)
-ERF	Error functions	repair	astra			dc-mdn6p.16	replace, special-casing clear: Disproved low rational and 22 unresolved tiny-argument errors. N:29–81, K:214–265 See docs/research/function-sweep-2026-12/dist.md
-ERF.PRECISE	Error functions	repair	astra			dc-mdn6p.16	replace, special-casing clear: Shares the disproved low rational. Keep its distinct worksheet entry. S:27–32 See docs/research/function-sweep-2026-12/dist.md
-ERFC	Error functions	repair	astra			dc-mdn6p.16	rework, special-casing clear: Inherits low rational errors and has searched upper-table bits requiring independent derivation. N:143–230 See docs/research/function-sweep-2026-12/dist.md
-ERFC.PRECISE	Error functions	repair	astra			dc-mdn6p.16	rework, special-casing clear: Direct alias of the same numerical kernel. S:69–71 See docs/research/function-sweep-2026-12/dist.md
+ERF	Error functions	check	claude			dc-mdn6p.16	repaired by the distribution lane (dc-51lkt, 00abec6d8). Its table below 0.5: two tables fit all recorded answers, three fresh questions chose, 11,347 fresh answers then agreed; no published source is known. Judge whether it is a plausible table of coefficients or was fitted to answers
+ERF.PRECISE	Error functions	check	claude			dc-mdn6p.16	repaired by the distribution lane (dc-51lkt, 00abec6d8). Its table below 0.5: two tables fit all recorded answers, three fresh questions chose, 11,347 fresh answers then agreed; no published source is known. Judge whether it is a plausible table of coefficients or was fitted to answers
+ERFC	Error functions	check	claude			dc-mdn6p.16	repaired by the distribution lane (dc-51lkt, 00abec6d8). Its table below 0.5: two tables fit all recorded answers, three fresh questions chose, 11,347 fresh answers then agreed; no published source is known. Judge whether it is a plausible table of coefficients or was fitted to answers
+ERFC.PRECISE	Error functions	check	claude			dc-mdn6p.16	repaired by the distribution lane (dc-51lkt, 00abec6d8). Its table below 0.5: two tables fit all recorded answers, three fresh questions chose, 11,347 fresh answers then agreed; no published source is known. Judge whether it is a plausible table of coefficients or was fitted to answers
 COUNT	Aggregates	ticked	neon	astra	e6ef91b9fcc46214cfb07608f06a9214d5480ada	dc-mdn6p.17	crates/calc-func/src/catalogue/aggregate.rs:395-450 counts held numbers, coerces direct logicals and numeric text, and skips errors. In whole-r15-helper-cells 0001, SCAN returns #CALC! for a multi-cell LAMBDA result (crates/calc-func/src/catalogue/lambda_helpers.rs:188-205,664-668). That explains the zero and the paired SUM error without any special case in COUNT.
 GEOMEAN	Aggregates	repair	astra			dc-mdn6p.17	rework, special-casing clear: The equal-input shortcut bypasses product overflow and three root-chain words remain unexplained. See docs/research/function-sweep-2026-12/money.md
 SUM	Aggregates	ticked	neon	astra	e6ef91b9fcc46214cfb07608f06a9214d5480ada	dc-mdn6p.17	crates/calc-func/src/catalogue/aggregate.rs:92-145 checks direct errors first and adds numbers in order. The final cancellation rule is measured across scales (crates/calc-func/src/lib.rs:149-166). Ten differences involve a zero-weighted SUM and WEEKNUM return type 99, which reads prior state (crates/calc-func/src/catalogue/dates.rs:432-451). Seven involve passing nested GROUPBY arrays through LAMBDAs. The remaining SUM(G1,G2) uses opposite subnormals and is already recorded in docs/research/function-sweep-2026-12/known.md:1158.
@@ -514,8 +514,8 @@ LAMBDA	LET and LAMBDA	repair	astra			dc-mdn6p.21	rework, special-casing doubtful
 MAP	LET and LAMBDA	repair	astra			dc-mdn6p.21	rework, special-casing clear: F2 loses a child and callback-cell admission rejects valid scalar interpretations. `R:3786`, `C/lambda_helpers.rs:188–205` See docs/research/function-sweep-2026-12/eval.md
 REDUCE	LET and LAMBDA	repair	astra			dc-mdn6p.21	rework, special-casing clear: Accumulator exposure uses timing and read-history heuristics, with a status-order failure. `C/lambda_helpers.rs:686–712` See docs/research/function-sweep-2026-12/eval.md
 ISOMITTED	LET and LAMBDA	open				dc-mdn6p.21	was missing from the old list
-COTH	Elementary	repair	astra			dc-mdn6p.22	rework, special-casing clear: Provisional preflush destroys the negative sign under raised status. M:156–171 See docs/research/function-sweep-2026-12/dist.md
-TANH	Elementary	check	astra			dc-mdn6p.22	tidy, special-casing none: The measured `expm1`/EXP composition is sound. Clarify the status explanation and extend join tests. `ported/tanh.rs:3–26` See docs/research/function-sweep-2026-12/dist.md
+COTH	Elementary	check	claude			dc-mdn6p.22	repaired by the distribution lane (dc-51lkt, 00abec6d8)
+TANH	Elementary	check	claude			dc-mdn6p.22	repaired by the distribution lane (dc-51lkt, 00abec6d8)
 ABS	Elementary	check	neon			dc-mdn6p.22	read as reasonable, no special-casing; 13 known wrong answers
 ROUND	Elementary	check	neon			dc-mdn6p.22	read as reasonable, no special-casing; 8 known wrong answers
 FACT	Elementary	check	neon			dc-mdn6p.22	read as reasonable, no special-casing; 1 known wrong answer
