@@ -8728,7 +8728,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 const bar = document.querySelector('[data-dnacalc=formula-bar]');
                 const [width, height, font, shellFont, browserScale] = window.wheelZoomBase;
                 return cell.offsetWidth > width && cell.offsetHeight > height &&
-                    parseFloat(getComputedStyle(cell).fontSize) === Math.round(font * 1.25) &&
+                    parseFloat(getComputedStyle(cell).fontSize) === Math.round(11 * 96 / 72 * 1.25) && font === Math.round(11 * 96 / 72) &&
                     getComputedStyle(bar).fontSize === shellFont && devicePixelRatio === browserScale;
             })()"#)),
             Action::ZoomGrid(120),
@@ -20485,7 +20485,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[aria-label='Worksheets'] button:nth-of-type(2)"),
             Action::Wait(Check::Js("the tab behind is filled with it", r#"(() => {
                 const style = getComputedStyle(document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)"));
-                return style.backgroundImage === 'none' && style.backgroundColor === 'rgb(198, 224, 180)';
+                return style.backgroundImage === 'none' && style.backgroundColor === 'rgb(181, 230, 162)';
             })()"#)),
             Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(2)", false),
             Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.tab-color']"),
