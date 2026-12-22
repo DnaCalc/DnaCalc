@@ -152,6 +152,33 @@ function Refine-Edge($window, [bool]$rows, [int]$index, [int]$estimated, [int]$c
     }
     return $null
 }
+function Capture-Window([IntPtr]$window) {
+    $bounds = [PaintWindow+Rect]::new()
+    [void][PaintWindow]::GetWindowRect($window,[ref]$bounds)
+    $bitmap = [Drawing.Bitmap]::new($bounds.R-$bounds.L,$bounds.B-$bounds.T)
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    $dc=$graphics.GetHdc()
+    try { $printed=[PaintWindow]::PrintWindow($window,$dc,2) }
+    finally { $graphics.ReleaseHdc($dc);$graphics.Dispose() }
+    if (-not $printed) { $bitmap.Dispose(); throw 'PrintWindow failed; no screen-copy fallback' }
+    return $bitmap
+}
+# Waits until the window has looked the same for a second.
+function Wait-Still([IntPtr]$window) {
+    $hash=[Security.Cryptography.SHA256]::Create(); $last=''; $same=0
+    try {
+        for ($i=0;$i -lt 40;$i++) {
+            Start-Sleep -Milliseconds 250
+            $bitmap=Capture-Window $window
+            $stream=[IO.MemoryStream]::new()
+            try { $bitmap.Save($stream,[Drawing.Imaging.ImageFormat]::Bmp); $now=[BitConverter]::ToString($hash.ComputeHash($stream.ToArray())) }
+            finally { $stream.Dispose(); $bitmap.Dispose() }
+            if ($now -eq $last) { $same++ } else { $same=0; $last=$now }
+            if ($same -ge 4) { return }
+        }
+    } finally { $hash.Dispose() }
+    throw 'The Excel window did not come to rest in ten seconds'
+}
 # Check path, codec and helper failures before launching Excel.
 [void](Join-Path $out 'excel-session.json')
 foreach ($inputBook in $job.books) {
@@ -239,9 +266,11 @@ try {
                     $sheet.Activate()
                     $win = $excel.ActiveWindow
                     $win.Zoom = [int]$zoom
-                    $win.ScrollRow = 1; $win.ScrollColumn = 1
-                    # Keep the authored selection and freeze panes: they are part of the image.
-                    Start-Sleep -Milliseconds 300
+                    # Keep the authored selection and freeze panes: they are part of the image. With frozen panes
+                    # these properties belong to the scrolling pane, and 1 would show the frozen cells twice.
+                    if (-not $win.FreezePanes) { $win.ScrollRow = 1; $win.ScrollColumn = 1 }
+                    # Excel animates a change of zoom. A picture taken on the way is a blurred frame at another zoom.
+                    Wait-Still $hwnd
                     $rect = [PaintWindow+Rect]::new()
                     [void][PaintWindow]::GetWindowRect($hwnd,[ref]$rect)
                     $originX = $win.PointsToScreenPixelsX(0) - $rect.L
@@ -293,15 +322,9 @@ try {
                         [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shape)
                     }
                     $prefix = [IO.Path]::GetFileNameWithoutExtension([string]$inputBook.path)+'-'+$sheet.Name+'-excel-'+$zoom
-                    $bitmap = [Drawing.Bitmap]::new($rect.R-$rect.L,$rect.B-$rect.T)
-                    $graphics = [Drawing.Graphics]::FromImage($bitmap)
-                    $dc=$graphics.GetHdc()
-                    try { $printed=[PaintWindow]::PrintWindow($hwnd,$dc,2) }
-                    finally { $graphics.ReleaseHdc($dc);$graphics.Dispose() }
-                    try {
-                        if (-not $printed) { throw 'PrintWindow failed; no screen-copy fallback' }
-                        $bitmap.Save((Join-Path $out "$prefix.png"),[Drawing.Imaging.ImageFormat]::Png)
-                    } finally { $bitmap.Dispose() }
+                    $bitmap = Capture-Window $hwnd
+                    try { $bitmap.Save((Join-Path $out "$prefix.png"),[Drawing.Imaging.ImageFormat]::Png) }
+                    finally { $bitmap.Dispose() }
                     $records.Add(@{sha256=$inputBook.sha256;image_sha256=(File-Hash (Join-Path $out "$prefix.png"));sheet=$sheet.Name;zoom=[int]$zoom;dpi=[int]$dpi;origin=@{x=$originX;y=$originY};sheet_bounds=@{x=$sheetRect.L-$rect.L;y=$sheetRect.T-$rect.T;w=$sheetRect.R-$sheetRect.L;h=$sheetRect.B-$sheetRect.T};cells=@($cells.ToArray());shapes=@($shapes.ToArray());prefix=$prefix;capture='PrintWindow(PW_RENDERFULLCONTENT)';excel_version=$excel.Version;excel_build=$excel.Build;normal_font=$book.Styles.Item('Normal').Font.Name;normal_size=$book.Styles.Item('Normal').Font.Size;default_row_height=$sheet.StandardHeight;default_column_width=$sheet.StandardWidth;gridlines=$win.DisplayGridlines;freeze=$win.FreezePanes})
                     $records[$records.Count-1].coordinate_calibrated=$calibrated
                     $records[$records.Count-1].desktop=$WorkerDesktop

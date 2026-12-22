@@ -1,0 +1,12 @@
+{
+  "astra": {
+    "argv": ["codex", "exec", "--skip-git-repo-check", "-s", "danger-full-access", "-c", "mcp_servers={}",
+      "--disable", "plugins", "--disable", "apps", "-m", "gpt-6.3-astra", "-c", "model_reasoning_effort=high", "{prompt}"],
+    "minutes": 90
+  },
+  "neon": {
+    "argv": ["agy", "--sandbox", "--model", "gemini-4-neon-xhigh", "-p", "{prompt}"],
+    "minutes": 90,
+    "prints": true
+  }
+}

@@ -1918,13 +1918,16 @@ impl Connection {
     }
 
     /// A settled scroll report goes to the runtime as a view command by the person; stale reports are refused.
-    fn report_scroll(&self, sheet: Sheet, row: u32, column: u32, client_seq: u64) -> Result<(), Refusal> {
+    fn report_scroll(&self, sheet: Sheet, row: u32, column: u32, client_seq: u64, workbook: Option<WorkbookId>) -> Result<(), Refusal> {
         let mut local = self.local.borrow_mut();
         if client_seq <= local.last_scroll_seq {
             return Err(invalid("The scroll report is older than one already taken"));
         }
         local.last_scroll_seq = client_seq;
         let state = self.host.borrow();
+        if workbook.is_some_and(|workbook| workbook != state.stamp().workbook) {
+            return Err(invalid("The scroll report is for a workbook that is no longer open here"));
+        }
         state
             .runtime
             .execute_view(
@@ -2400,8 +2403,8 @@ impl Connection {
                 self.select(selection, client_seq)?;
                 WorkbookReply::Accepted
             }
-            WorkbookRequest::ReportScroll { sheet, row, column, client_seq } => {
-                self.report_scroll(sheet, row, column, client_seq)?;
+            WorkbookRequest::ReportScroll { sheet, row, column, client_seq, workbook } => {
+                self.report_scroll(sheet, row, column, client_seq, workbook)?;
                 WorkbookReply::Accepted
             }
             WorkbookRequest::AskScroll { sheet } => {
