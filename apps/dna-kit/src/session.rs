@@ -85,7 +85,7 @@ impl DraftInsertion {
 }
 
 mod mounts;
-pub use mounts::{CLOSE_COMPANION, CustomView, OPEN_COMPANION, OTHER, SHOW, Slot, show_command};
+pub use mounts::{CLOSE_COMPANION, CustomView, OPEN_COMPANION, OTHER, SHOW, Slot, ViewCause, show_command};
 pub(crate) use mounts::{Places, commands as mount_commands};
 
 struct Inner {
@@ -619,6 +619,14 @@ impl Session {
 
     pub fn deliver(self, packet: Packet) {
         self.update(|client| client.deliver(packet));
+    }
+
+    /// Does what a macro asked of the window, as [`Self::on_macro_view`] was told to.
+    pub fn follow_macro(self, request: ViewRequest) {
+        let handle = self.inner().macro_view.borrow().clone();
+        if let Some(handle) = handle {
+            handle(request);
+        }
     }
 
     /// The shell owns presentation requests. The session holds them while a text draft is active.
@@ -1741,9 +1749,32 @@ impl Session {
         if self.view.get_untracked() == view {
             return;
         }
+        if let Err(reason) = self.request_view(view, ViewCause::Person) {
+            self.refuse(Refusal::Invalid { reason });
+        }
+    }
+
+    /// Shows a view, if the window offers it. Every way to a view comes through here: a command, a key, a
+    /// link in a page, a macro and the way back. A refusal has changed nothing, so the caller stops there.
+    pub fn request_view(self, view: ViewId, cause: ViewCause) -> Result<(), String> {
+        if self.view.get_untracked() == view {
+            return Ok(());
+        }
+        self.may_show(&view)?;
+        if untrack(|| self.find_view(&view)).is_none() {
+            return Err(format!("There is no view {}.", view.0));
+        }
+        if cause == ViewCause::Macro && untrack(|| crate::dialog::open(self)).is_some() {
+            return Err("Close the dialog before a macro shows another view.".into());
+        }
+        self.show_in_turn(view);
+        Ok(())
+    }
+
+    fn show_in_turn(self, view: ViewId) {
         let inner = self.inner();
         if inner.type_ahead.browser_reads.get() == 0 && !inner.type_ahead.pending.borrow().is_empty() {
-            self.after_input(move || self.show(view));
+            self.after_input(move || self.show_in_turn(view));
             return;
         }
         self.show_now(view);

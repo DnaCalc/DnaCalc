@@ -8,6 +8,7 @@
 use calc_skin::grid::{Key, Sheet};
 use calc_skin::query;
 use calc_skin::{ModelProperty, ModelPropertyDiff, Operation, Origin, Selection, SheetSummary, SourceRef, ViewId, address};
+use dna_kit::session::ViewCause;
 use dna_kit::commands::{CommandId, CommandSpec, Layer, When};
 use dna_kit::{
     DockSide, Focus, Invocation, KeyInput, Live, Registry, Seam, Session, Slot, View, Watch,
@@ -29,6 +30,7 @@ mod status_bar;
 pub mod strip;
 mod studio;
 mod system_clipboard;
+mod view_menu;
 mod view_requests;
 use proposals::Proposals;
 use studio::Studio;
@@ -534,8 +536,7 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
                 about: Default::default(),
             },
             move |_| {
-                session.show(id.clone());
-                Ok(())
+                session.request_view(id.clone(), ViewCause::Person)
             },
         );
         if let Some((_, digit, ctrl_alt)) = VIEW_DIGITS.iter().find(|(view, ..)| *view == name) {
@@ -643,6 +644,7 @@ pub fn probe(session: Session) -> serde_json::Value {
         "stage": session.staged(Slot::Stage).map(|view| view.0),
         "companion": session.staged(Slot::Companion).map(|view| view.0),
         "arrangement": arrangement::probe(session),
+        "view_menu": view_menu::probe(session),
         "suggestion": suggestion::probe(session),
         "mode": session.mode().label(),
         "formula": session.entry(),
@@ -1077,17 +1079,6 @@ pub fn workbook(
         }
     });
     on_cleanup(move || stray_keys.remove());
-    let switcher = move || arrangement::choices(session).into_iter().map(|id| {
-        let title = session.view_title(&id);
-        let command = dna_kit::session::show_command(session, &id);
-        let data = format!("view.{}", id.0);
-        view! {
-            <button type="button" class="dna-book-view" data-command=data
-                aria-pressed=move || (session.view() == id).to_string()
-                on:click=move |_| { let _ = session.run(&command); }>{title}</button>
-        }
-    }).collect_view();
-
     view! {
         <div class="dna-workbook" data-dnacalc="frame" node_ref=frame
             data-dna-theme=move || look.get().map(|look| look.base).or_else(|| chrome.studio.theme())
@@ -1112,7 +1103,7 @@ pub fn workbook(
                 <strong>"DNA Calc"</strong>
                 <span class="dna-book-title">{move || session.summary().map(|book| book.name).unwrap_or_default()}</span>
                 <span>{move || session.summary().map(|book| if book.capabilities.read_only { "Read-only" } else if book.edited { "Edited" } else if book.layout_edited { "Layout edited" } else { "Unchanged" }).unwrap_or("")}</span>
-                {switcher}
+                {view_menu::view(session)}
                 <button type="button" data-command="shell.search" on:click=move |_| { let _ = session.command("shell.search"); }>"Go to" <kbd>"Alt+Q"</kbd></button>
                 {command_button(session, "shell.help", "Help")}
                 {chrome.proposals.opener(session)}
