@@ -266,7 +266,15 @@ pub fn run(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
     let result = if args.first().is_some_and(|command| command == "skin") {
         // A schema and the catalogue are JSON documents: there is no other way to print them.
         let whole = matches!(args.get(1).map(String::as_str), Some("schema" | "catalogue"));
-        skin::validate(&args[1..]).map(|report| (whole || args.iter().any(|arg| arg == "--json"), false, report, 0))
+        let json = whole || args.iter().any(|arg| arg == "--json");
+        skin::validate(&args[1..]).map(|mut report| {
+            // The view as it was read is for a tool to compare: in the plain report it was one line of
+            // thousands of characters.
+            if !json && let Some(members) = report.as_object_mut() {
+                members.remove("document");
+            }
+            (json, false, report, 0)
+        })
     } else {
         parse(args).and_then(|cli| {
             if cli.sandbox {
