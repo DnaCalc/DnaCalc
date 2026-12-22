@@ -40,7 +40,7 @@ impl Pretend {
 
     fn repairs(mut self, count: usize) -> Pretend {
         for n in 1..=count {
-            let commit = Result_::Commit { commit: format!("c{n}"), notes: "a rule".to_owned() };
+            let commit = Result_::Commit { commit: format!("c{n}"), notes: "a rule".to_owned(), reaches: Vec::new() };
             self.results.push_back(Some(commit));
         }
         self
@@ -273,7 +273,9 @@ fn without_a_repair_the_run_waits_and_goes_on_when_the_result_is_there() {
 #[test]
 fn a_repairers_result_is_a_commit_or_a_reason() {
     let read = |text: &str| serde_json::from_str::<Result_>(text).ok();
-    assert!(matches!(read(r#"{"commit": "abc", "notes": "n"}"#), Some(Result_::Commit { .. })));
+    let commit = r#"{"commit": "abc", "notes": "n", "reaches": ["LOGEST"]}"#;
+    assert!(matches!(read(commit), Some(Result_::Commit { .. })));
+    assert_eq!(read(r#"{"commit": "abc", "notes": "n"}"#), None);
     assert!(matches!(read(r#"{"stop": "why"}"#), Some(Result_::Stop { .. })));
     assert_eq!(read(r#"{"status": "written"}"#), None);
 }
@@ -370,4 +372,12 @@ fn a_push_takes_in_what_others_pushed_and_checks_it_first() {
     theirs.push(&theirs.root, None, || Ok(())).unwrap_err();
     assert!(git(&theirs.root, &["status", "--porcelain"]).unwrap().is_empty());
     std::fs::remove_dir_all(top).unwrap();
+}
+
+#[test]
+fn a_change_to_shared_code_is_judged_on_every_function() {
+    assert!(!shared("crates/calc-func/src/catalogue/statistics.rs"));
+    assert!(!shared("crates/calc-func/src/ported/coth.rs") && !shared("docs/a.md"));
+    assert!(shared("crates/calc-func/src/catalogue/kit.rs") && shared("crates/calc-func/src/coerce.rs"));
+    assert!(shared("crates/calc-fml/src/eval/compile.rs"));
 }

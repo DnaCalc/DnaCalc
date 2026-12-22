@@ -617,7 +617,7 @@ pub enum Args {
     None,
     /// Any JSON. The handler reads and refuses it itself.
     Any,
-    /// A JSON Schema of `type` (a name or a list of names), `enum`, `properties`, `required` and
+    /// A JSON Schema of `type` (a name or a list of names), `enum`, `items`, `properties`, `required` and
     /// `additionalProperties: false`.
     Schema(serde_json::Value),
 }
@@ -666,6 +666,11 @@ pub(crate) fn fits(schema: &serde_json::Value, value: &serde_json::Value, path: 
         && !choices.contains(value)
     {
         return Err(format!("{path} is not one of the allowed values"));
+    }
+    if let (Some(schema), Some(members)) = (schema.get("items"), value.as_array()) {
+        for (at, member) in members.iter().enumerate() {
+            fits(schema, member, &format!("{path}[{at}]"))?;
+        }
     }
     let Some(object) = value.as_object() else { return Ok(()) };
     let properties = schema.get("properties").and_then(Value::as_object);
