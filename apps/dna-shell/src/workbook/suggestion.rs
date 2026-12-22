@@ -102,6 +102,7 @@ pub(super) fn bar(session: Session) -> impl IntoView {
                     <strong>{format!("Trying on {first}")}</strong>
                     {format!(" with {views}. No cell, formula or name changes.")}
                     {trial.in_file.then_some(" The workbook now suggests these views.")}
+                    {lines(trial.suggestion.missing)}
                 </span>
                 {command_button(session, KEEP_ME, "Keep for me")}
                 {(!trial.in_file).then(|| command_button(session, KEEP_FILE, "Suggest with the file"))}
@@ -110,6 +111,13 @@ pub(super) fn bar(session: Session) -> impl IntoView {
         }.into_any()
     });
     view! { {offered} {trying} }
+}
+
+/// What cannot come along, one line each.
+fn lines(missing: Vec<String>) -> Option<impl IntoView> {
+    (!missing.is_empty()).then(|| view! {
+        <ul>{missing.into_iter().map(|line| view! { <li>{line}</li> }).collect_view()}</ul>
+    })
 }
 
 fn offered(session: Session, offer: Offer) -> AnyView {
@@ -125,9 +133,7 @@ fn offered(session: Session, offer: Offer) -> AnyView {
             <span>
                 <strong>{format!("This workbook suggests {first}")}</strong>
                 {format!(". The window would offer {views}.{keys}")}
-                {(!offer.missing.is_empty()).then(|| view! {
-                    <ul>{offer.missing.into_iter().map(|line| view! { <li>{line}</li> }).collect_view()}</ul>
-                })}
+                {lines(offer.missing)}
             </span>
             {offer.clashes.into_iter().map(|(id, free)| new_id(session, id, free)).collect_view()}
             {can_try.then(|| command_button(session, TRY, "Try on"))}

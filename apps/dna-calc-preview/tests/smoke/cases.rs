@@ -3876,7 +3876,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
-        name: "Classic Quick Access uses the installed Alt digits in the Deck",
+        name: "Classic keeps its keys under a skin, and a view made of the skin has the skin's",
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Click("[data-command='studio.open']"),
@@ -3890,20 +3890,30 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             }"#),
             Action::Click("[data-command='studio.try-on']"),
             Action::Wait(Check::Rendered("skin-try-on", true)),
+            Action::Wait(Check::TextContains("[data-dnacalc=skin-try-on]", "leaves out 2 keys")),
+            Action::Click("[data-cell=A1]"),
+            Action::KeyChord("\u{e00a}", "1"),
+            Action::Keys("grid", "\u{e03a}"),
+            Action::Wait(Check::Rendered("[data-key-tip]", true)),
+            Action::Wait(Check::Absent("[data-key-tip='1']")),
+            Action::Keys("grid", "\u{e00c}"),
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Click("[data-command='studio.make-view']"),
+            Action::Wait(Check::Js("the skin's view is open", "window.__dnaProbe().view === 'custom.quick-access'")),
             Action::Click("[data-cell=A1]"),
             Action::KeyChord("\u{e00a}", "1"),
             Action::Wait(Check::Value("name-box", "B1")),
-            Action::Keys("grid", "\u{e03a}"),
-            Action::Wait(Check::TextContains("[data-key-tip='1']", "Move right")),
-            Action::Wait(Check::Absent("[data-key-tip='2']")),
-            Action::Keys("grid", "1"),
-            Action::Wait(Check::Value("name-box", "C1")),
-            Action::Keys("grid", "\u{e03a}"),
-            Action::Wait(Check::TextContains("[data-key-tip='9']", "Move down")),
-            Action::Click("[data-key-tip='9']"),
+            Action::KeyChord("\u{e00a}", "9"),
+            Action::Wait(Check::Value("name-box", "B2")),
+            // Nothing of it stays behind.
+            Action::Click("[data-command='arrange.discard-suggestion']"),
+            Action::Wait(Check::Js("Classic is back in its own look",
+                "window.__dnaProbe().view === 'classic' && document.querySelector('.dna-workbook').dataset.dnaTheme !== 'cockpit-dark'")),
+            Action::Click("[data-cell=C3]"),
+            Action::KeyChord("\u{e00a}", "1"),
         ],
         checks: &[
-            Check::Value("name-box", "C2"),
+            Check::Value("name-box", "C3"),
             Check::Text("mode", "Ready"),
             Check::Js("Quick Access only moved the selection", "window.__dnaProbe().stamp.model === 0"),
         ],
@@ -20695,7 +20705,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::KeyChord("", "\u{e015}"),
             Action::Wait(Check::Js("the first entry has the keys", "document.activeElement.dataset.node === 'views.classic'")),
             Action::KeyChord("", "\u{e010}"),
-            Action::Wait(Check::Js("End goes to the last entry", "document.activeElement.dataset.node === 'views.new'")),
+            Action::Wait(Check::Js("End goes to the last entry", "document.activeElement.dataset.node === 'views.arrange'")),
             Action::KeyChord("", "\u{e011}"),
             Action::KeyChord("", "n"),
             Action::Wait(Check::Js("a letter finds the entry", "document.activeElement.dataset.node === 'views.notebook'")),
@@ -20738,10 +20748,47 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Attr("[data-node='h-1']", "aria-pressed", "true"),
         ],
     },
+    // U0.25, dc-ukuui.
+    Case {
+        name: "Arrange views changes nothing until it is applied, and asks before the first view goes",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.arrange']"),
+            Action::Wait(Check::Rendered("arrange-views", true)),
+            Action::Keys("[id='arrange-notebook-up']", "\u{e007}"),
+            Action::Wait(Check::TextContains("[data-arrange=summary]", "offers Notebook, Inspector")),
+            Action::Click("[id='arrange-classic-offer']"),
+            Action::Wait(Check::Js("the keys are on the question", "document.activeElement?.id === 'arrange-ask'")),
+            Action::Wait(Check::Js("the window is as it was", "window.__dnaProbe().arrangement.views[1] === 'inspector' && window.__dnaProbe().arranging.asks === 'classic'")),
+            Action::Click("[data-arrange=replace]"),
+            Action::Wait(Check::TextContains("[data-arrange=summary]", "opens on Notebook")),
+            Action::Keys("[id='arrange-notebook-down']", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dnacalc=arrange-views]")),
+            Action::Wait(Check::Js("cancel kept what was there",
+                "window.__dnaProbe().arrangement.source === 'default' && window.__dnaProbe().view === 'classic'")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.arrange']"),
+            Action::Click("[data-arrange-preset='app-only']"),
+            Action::Wait(Check::TextContains("[data-arrange=summary]", "opens on App and stays there")),
+            Action::Click("[data-command='arrange.apply']"),
+            Action::Wait(Check::Js("only App is offered",
+                "window.__dnaProbe().view === 'app' && window.__dnaProbe().arrangement.views.join() === 'app'")),
+            // The way back stays in the title bar.
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.arrange']"),
+            Action::Click("[data-arrange-preset='reset']"),
+            Action::Click("[data-command='arrange.apply']"),
+        ],
+        checks: &[
+            Check::Js("Default is back", "window.__dnaProbe().arrangement.source === 'default' && window.__dnaProbe().arrangement.views.length > 5"),
+            Check::Absent("[data-dnacalc=arrange-views]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 554;
+const DIALOG_CASES: usize = 555;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -25227,4 +25274,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("suggested-views", 551),
     dialog_single_case("view-menu", 552),
     dialog_single_case("classic-ribbon-font-group", 553),
+    dialog_single_case("arrange-views", 554),
 ];

@@ -1124,9 +1124,9 @@ fn classic_key_tips_keep_the_excel_path_and_return_to_the_grid() {
     assert!(!page.press("F10", Focus::Editor));
 }
 
-/// Native-only: drives Classic's Deck and the installed skin bindings through the shell.
+/// Native-only: drives a skin's numbered shortcuts in Classic and in a view made from the skin.
 #[test]
-fn classic_numbered_key_tips_run_the_same_commands_as_alt_digits() {
+fn a_skins_alt_digits_work_in_a_view_made_from_it_and_not_in_classic() {
     let page = Page::open();
     let session = page.session;
     let key_tips = || session.key_tip_choices().into_iter().map(|tip| tip.key()).collect::<Vec<_>>();
@@ -1134,7 +1134,7 @@ fn classic_numbered_key_tips_run_the_same_commands_as_alt_digits() {
     assert!(!key_tips().contains(&"1"));
     assert!(page.press("Escape", Focus::Stage));
 
-    let skin = serde_json::from_value(serde_json::json!({
+    let skin = serde_json::json!({
         "schema": "dna.skin/1",
         "id": "quick-access",
         "name": "Quick Access",
@@ -1148,27 +1148,39 @@ fn classic_numbered_key_tips_run_the_same_commands_as_alt_digits() {
                 { "when": "view:classic && mode:ready", "chord": "Alt+9", "command": "grid.move-down" }
             ]
         }
-    })).unwrap();
-    session.set_skin_layer(Some(&skin)).unwrap();
+    });
+    try_on(&page, &skin);
+    assert!(!page.press("Alt+1", Focus::Stage), "Classic keeps Excel's keys");
+    assert!(page.press("F10", Focus::Stage));
+    assert!(!key_tips().contains(&"1"));
+    assert!(page.press("Escape", Focus::Stage));
+
+    make_view(&page);
     assert!(page.press("Alt+1", Focus::Stage));
     assert_eq!(session.active(), Some(page.at(1, 2)));
-
-    assert!(page.press("F10", Focus::Stage));
-    let available = key_tips();
-    assert!(available.contains(&"1"));
-    assert!(available.contains(&"9"));
-    assert!(!available.contains(&"2"));
-    assert!(page.press("1", Focus::KeyTip));
-    assert_eq!(session.mode(), InputMode::Ready);
-    assert_eq!(session.active(), Some(page.at(1, 3)));
-
-    assert!(page.press("F10", Focus::Stage));
-    session.choose_key_tip("9");
+    assert!(page.press("Alt+9", Focus::Stage));
+    assert_eq!(session.active(), Some(page.at(2, 2)));
+    session.command("arrange.discard-suggestion").unwrap();
     page.settle();
-    assert_eq!(session.active(), Some(page.at(2, 3)));
-    session.set_skin_layer(None).unwrap();
     assert!(!page.press("Alt+1", Focus::Stage));
-    assert_eq!(session.active(), Some(page.at(2, 3)));
+    assert_eq!(session.active(), Some(page.at(2, 2)));
+}
+
+/// The name in the window of a command that a skin named for itself, once the skin is a view.
+fn own(view: &str, command: &'static str) -> &'static str {
+    dna_skin_runtime::definition::own_command(&ViewId(view.into()), command).leak()
+}
+
+fn try_on(page: &Page, skin: &serde_json::Value) {
+    let command = dna_kit::commands::CommandId::new("studio.try-on");
+    page.session.run(&dna_kit::Invocation { command, args: skin.clone() }).unwrap();
+    page.settle();
+}
+
+/// The skin that is tried on, as a view of its own.
+fn make_view(page: &Page) {
+    page.session.command("studio.make-view").unwrap();
+    page.settle();
 }
 
 /// Native-only: drives Home Borders through Classic and checks authored workbook styles.
@@ -4944,12 +4956,11 @@ fn trying_on_a_keymap_is_reversible_and_preserves_workbook_stamps() {
     page.settle();
     assert_eq!(session.stamp(), before);
     assert_eq!(session.view(), ViewId("classic".into()));
-    session.command("skin.show-inspector").unwrap();
-    assert_eq!(session.view(), ViewId("inspector".into()));
-    assert!(session.command("skin.edit").is_err());
-    assert!(session.edit().is_none());
-    session.command("view.classic").unwrap();
-    page.settle();
+    // Classic keeps its keys and commands.
+    assert!(session.command("skin.show-inspector").is_err());
+    assert!(!page.press("Ctrl+Shift+e", Focus::Stage));
+    assert!(page.press("F2", Focus::Stage));
+    assert!(page.press("Escape", Focus::Editor));
     let mut collision = manifest;
     collision["keymap"]["bindings"][0]["chord"] = serde_json::json!("Ctrl+E");
     assert!(session.run(&dna_kit::Invocation {
@@ -4957,12 +4968,19 @@ fn trying_on_a_keymap_is_reversible_and_preserves_workbook_stamps() {
         args: collision,
     }).is_err());
     session.command("studio.close").unwrap();
-    assert!(!page.press("F2", Focus::Stage));
+    // A view made from the skin has them.
+    make_view(&page);
+    assert_eq!(session.view(), ViewId("custom.calm-dark-audit".into()));
     assert!(page.press("Ctrl+Shift+e", Focus::Stage));
     assert!(session.edit().is_some());
     assert!(page.press("Escape", Focus::Editor));
     assert!(session.edit().is_none());
-    assert!(page.press("Escape", Focus::Stage));
+    session.command(own("custom.calm-dark-audit", "skin.show-inspector")).unwrap();
+    assert_eq!(session.view(), ViewId("inspector".into()));
+    page.settle();
+    session.command("arrange.discard-suggestion").unwrap();
+    page.settle();
+    assert_eq!(session.view(), ViewId("classic".into()));
     assert!(session.command("skin.show-inspector").is_err());
     assert!(!page.press("Ctrl+Shift+e", Focus::Stage));
     assert!(page.press("F2", Focus::Stage));
@@ -5099,12 +5117,19 @@ fn trying_on_an_agent_skin_requires_the_operators_choice() {
     page.settle();
 
     assert!(session.look_offer().is_none());
+    // Classic takes the look, and keeps its panels, its cells and its keys.
+    assert!(session.skin_panel("inspector.trace").is_none());
+    assert!(session.view_setting("classic", "provenance_tints").is_none());
+    assert!(!page.press("Ctrl+Shift+e", Focus::Stage));
+    assert!(page.press("F2", Focus::Stage));
+    assert!(page.press("Escape", Focus::Editor));
+    // Another built-in view takes the panel.
+    session.command("view.inspector").unwrap();
+    page.settle();
     let (_, side, width) = session.skin_panel("inspector.trace").unwrap();
     assert_eq!((side, width), (dna_kit::DockSide::Right, Some(320)));
-    assert_eq!(session.view_setting("classic", "provenance_tints"), Some(serde_json::json!(true)));
-    assert!(!page.press("F2", Focus::Stage));
-    assert!(page.press("Ctrl+Shift+e", Focus::Stage));
-    assert!(page.press("Escape", Focus::Editor));
+    session.command("view.classic").unwrap();
+    page.settle();
 
     assert!(page.press("Escape", Focus::Stage));
     assert!(session.skin_panel("inspector.trace").is_none());
@@ -5300,13 +5325,14 @@ fn isolated_studio_keys_leave_workbook_mode_and_values_alone() {
             }]
         }
     });
-    let skin = serde_json::from_value(declaration.clone()).unwrap();
+    let skin: calc_skin::SkinManifest = serde_json::from_value(declaration.clone()).unwrap();
+    let (view, _) = dna_skin_runtime::skin::as_view(&skin, ViewId("custom.keys".into()));
     let key = |name: &str, ctrl, shift| KeyInput {
         key: name.into(), ctrl, shift, alt: false, meta: false, alt_graph: false, composing: false,
     };
     let mode = dna_kit::InputMode::Ready;
-    assert!(session.trial_key(&skin, &key("F2", false, false), mode).unwrap().is_none());
-    let edited = session.trial_key(&skin, &key("e", true, true), mode).unwrap().unwrap();
+    assert!(session.trial_key(&view, &key("F9", false, true), mode).unwrap().is_some());
+    let edited = session.trial_key(&view, &key("e", true, true), mode).unwrap().unwrap();
     assert_eq!(edited.0.as_str(), "grid.edit-cell");
     assert_eq!(session.mode(), mode);
     assert_eq!(session.stamp(), original);
@@ -5314,8 +5340,12 @@ fn isolated_studio_keys_leave_workbook_mode_and_values_alone() {
         command: CommandId::new("studio.try-on"),
         args: serde_json::Value::String(declaration.to_string()),
     }).unwrap();
-    assert!(!page.press("F2", Focus::Stage));
+    make_view(&page);
+    assert!(page.press("Ctrl+Shift+e", Focus::Stage));
+    assert!(page.press("Escape", Focus::Editor));
     session.command("studio.restore-classic").unwrap();
+    page.settle();
+    assert!(!page.press("Ctrl+Shift+e", Focus::Stage));
     assert!(page.press("F2", Focus::Stage));
     assert_eq!(session.stamp(), original);
 }
@@ -6099,15 +6129,14 @@ fn dc_28yxi__a_protected_format_is_refused_from_a_key_a_sequence_and_the_host() 
     assert!(page.sent.borrow().is_empty());
     assert!(page.press("Ctrl+B", Focus::Stage));
     assert_eq!(session.last_refusal(), Some(calc_skin::Refusal::Invalid { reason: "The cells are protected.".into() }));
-    let manifest: calc_skin::SkinManifest = serde_json::from_value(serde_json::json!({
+    try_on(&page, &serde_json::json!({
         "schema": "dna.skin/1", "id": "audit", "name": "Audit",
         "theme": { "base": "cockpit-light", "density": "working" },
         "commands": [{ "id": "skin.embolden", "label": "Embolden", "steps": [["grid.bold", null]] }],
-    }))
-    .unwrap();
-    session.set_skin_layer(Some(&manifest)).unwrap();
+    }));
+    make_view(&page);
     assert_eq!(
-        session.command("skin.embolden"),
+        session.command(own("custom.audit", "skin.embolden")),
         Err(CommandError::Refused("The cells are protected.".into()))
     );
     page.settle();
