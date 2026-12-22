@@ -1,19 +1,18 @@
 # Which number format Excel gives a General cell for a typed text or a formula (dc-lsljd, dc-ye8dd).
 # Follows ../ww35-2026-12-05/typed-entry-job.ps1, whose 97 texts are not asked again.
-# Uses its own Excel process, a new workbook, no VBA. Writes into the folder given:
+# A job for tools/excel-session, which owns the Excel process. A new workbook, no VBA. Writes beside $Result:
 #   literals.tsv   a text through Range.Formula (en-US) and Range.FormulaLocal (this user's region)
 #   formulas.tsv   a formula through Range.Formula, over the formatted cells of the sheet "In"
 #   existing.tsv   a text or formula put in a cell that already has a number format
 #   formats.xlsx   every cell of the three lists, so the stored format ids can be read
-param([string]$Out = $PSScriptRoot)
+param([Parameter(Mandatory)]$OwnedExcel, [Parameter(Mandatory)][string]$Result)
 $ErrorActionPreference = 'Stop'
-$app = New-Object -ComObject Excel.Application
-[uint32]$excelId = 0
+$app = $OwnedExcel
+$Out = Split-Path $Result
+$wb = $null
 try {
- $sig = Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);' -Name W -Namespace N -PassThru
- [void]$sig::GetWindowThreadProcessId([IntPtr]$app.Hwnd, [ref]$excelId)
- $app.DisplayAlerts = $false; $app.Visible = $false
- [ordered]@{ excel = $app.Version; build = $app.Build; culture = (Get-Culture).Name; date = (Get-Date).ToString('yyyy-MM-dd'); dec = $app.International(3); thou = $app.International(4); country = $app.International(2) } |
+ $app.DisplayAlerts = $false
+ [ordered]@{ excel = $app.Version; build = $app.Build; culture = (Get-Culture).Name; date = (Get-Date).ToString('yyyy-MM-dd'); dec = $app.International(3); thou = $app.International(4); country = $app.International(2); currency = $app.International(25); date_order = $app.International(32); date_sep = $app.International(17); time_sep = $app.International(18); list_sep = $app.International(5) } |
   ConvertTo-Json | Set-Content "$Out\meta.json"
  $wb = $app.Workbooks.Add()
  while ($wb.Worksheets.Count -lt 5) { [void]$wb.Worksheets.Add([Type]::Missing, $wb.Worksheets.Item($wb.Worksheets.Count)) }
@@ -107,9 +106,7 @@ try {
  }
  $rows | Set-Content "$Out\existing.tsv" -Encoding utf8
  $wb.SaveAs("$Out\formats.xlsx", 51)
- $wb.Close($false)
+ '"done"' | Set-Content $Result
 } finally {
- try { $app.Quit() } catch { }
- Start-Sleep 2
- if ($excelId) { Stop-Process -Id $excelId -Force -ErrorAction SilentlyContinue }
+ if ($wb) { $wb.Close($false) }
 }

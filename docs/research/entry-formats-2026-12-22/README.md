@@ -1,9 +1,27 @@
 # The number format Excel gives an entry
 
-Questions for Excel on Windows (dc-lsljd, dc-ye8dd). `job.ps1` asks them in a new Excel process and
-workbook, without VBA:
+Questions for Excel on Windows (dc-lsljd, dc-ye8dd), asked on 2026-12-22 in Excel 16.0.20625.
+`job.ps1` asks them in a new workbook, without VBA. It is a job for `tools/excel-session`, which owns
+the Excel process:
 
-    pwsh -File job.ps1 -Out <an empty folder>
+    submit.ps1 -SessionDirectory <session> -Script job.ps1 -Parameters '{"Result":"<an empty folder>\\result.json"}'
 
-It writes `literals.tsv`, `formulas.tsv`, `existing.tsv`, `formats.xlsx` and `meta.json`. The 97 texts
-of `../ww35-2026-12-05/typed-entry.tsv` are already answered and are not asked again.
+It writes `literals.tsv` (131 texts, one of them twice, each by two routes), `formulas.tsv` (212 formulas,
+by Formula and Formula2), `existing.tsv` (366 entries over a format), `formats.xlsx` and `meta.json`. The
+97 texts of `../ww35-2026-12-05/typed-entry.tsv` are already answered and are not asked again. No entry was
+refused. The job ran twice; only answers that hold the clock differed.
+
+## Reading the answers
+
+- **The region is South Africa (en-ZA)**, and NumberFormat shows it: short date yyyy/MM/dd, short time
+  HH:mm, long time HH:mm:ss, decimal point, thousands comma, list comma, currency R. So the built-in date reads `yyyy/mm/dd` where a US machine reads `m/d/yyyy`, and `$5`
+  gives `R#,##0;[Red]-R#,##0`. `formats.xlsx` holds what is stored in the file instead: the format ids and codes.
+- `Formula` reads a text as US English, `FormulaLocal` by the region above. They differ for 26 texts:
+  `$` amounts are numbers only through Formula, `R` amounts only through FormulaLocal, and dates such as 13/2
+  and 2020-01 differ too. A person typing in this Excel is FormulaLocal's case.
+- In this region the formats that `job.ps1` sets as `m/d/yyyy`, `h:mm`, `m/d/yyyy h:mm`, `d-mmm-yy`, `d-mmm` and
+  `$#,##0.00` are custom formats (ids 164 to 171), not the built-in ones. So `=In!A1` in `formulas.tsv` is asked
+  over a custom date format; `=TODAY()` and the typed dates give the built-in ids.
+- The columns are narrow, so a date often has `########` as Text. That is the width, not the format.
+- Dates without a year were read in 2026.
+- `formats.xlsx` was saved by Excel; afterwards only the author's name was taken out of its properties.
