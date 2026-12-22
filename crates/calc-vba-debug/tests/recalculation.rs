@@ -893,3 +893,126 @@ fn one_entry_calls_its_udf_once_and_stops_at_its_breakpoint_once() {
     assert_eq!(stops, 1);
     assert_eq!(calls, "1");
 }
+
+/// What the IDE shows when `Go`, holding `statement`, stops at its run-time error: the error's
+/// number and the description's lines.
+fn exception_in_the_ide(
+    policy: calc_macro_security::VbaPolicy,
+    statement: &str,
+) -> (String, Vec<String>) {
+    let source = format!("Public Sub Go()\n    Dim o As Object\n    {statement}\nEnd Sub\n");
+    let bytes = vba_project::replace_sources(
+        LOCAL,
+        &[
+            ("Module1", source.as_str()),
+            ("PrivateModule", "Option Private Module\n"),
+            ("Sheet1", ""),
+            ("ThisWorkbook", ""),
+        ],
+    );
+    let mut session = HostSession::open(
+        Arc::new(MemorySource::new(bytes).named("book.xlsm")),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let project = calc_host_vba::prepare_file_project_for_debugging(
+        &Placement::thread_default(),
+        &calc_host_vba::ProjectGrant::trust_all("test", policy),
+        session.host(),
+        "book.xlsm",
+        10_000,
+        true,
+    )
+    .unwrap()
+    .expect("the workbook's project");
+    let debugger = project.debugger().expect("a project loaded for the debugger");
+    let line = debugger
+        .modules()
+        .iter()
+        .find(|m| m.name == "Module1")
+        .unwrap()
+        .text
+        .lines()
+        .position(|text| text.trim() == statement)
+        .unwrap() as u32
+        + 1;
+    project.clone().install(&mut session);
+    let (wake, woken) = mpsc::channel();
+    let host = DebugHost::listen(
+        debugger,
+        Options {
+            program: "book.xlsm".into(),
+            wake: Some(Arc::new(move || {
+                let _ = wake.send(());
+            })),
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    let (ready, configured) = mpsc::channel();
+    let ide = std::thread::spawn(move || {
+        let mut client = attached("Module1", line);
+        // The breakpoint only proves the statement's line; the stop wanted is the error's.
+        client.request(
+            "setBreakpoints",
+            json!({"source": {"name": "Module1"}, "breakpoints": []}),
+        );
+        client.request("setExceptionBreakpoints", json!({"filters": ["unhandled"]}));
+        ready.send(()).unwrap();
+        let stopped = client.event("stopped");
+        assert_eq!(stopped["reason"], "exception", "{stopped}");
+        let info = client.request("exceptionInfo", json!({"threadId": 1}));
+        client.request("terminate", json!({}));
+        client.request("disconnect", json!({}));
+        info
+    });
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while configured.try_recv().is_err() {
+        assert!(Instant::now() < deadline, "the adapter did not configure");
+        if woken.recv_timeout(Duration::from_millis(20)).is_ok() {
+            assert!(host.idle());
+        }
+    }
+    let _ = project.run_procedure(&mut session, "Module1.Go", &[]);
+    while !ide.is_finished() {
+        assert!(Instant::now() < deadline, "the adapter did not finish");
+        if woken.recv_timeout(Duration::from_millis(20)).is_ok() {
+            host.idle();
+        }
+    }
+    let info = ide.join().unwrap();
+    let text = |field: &str| info[field].as_str().unwrap().to_owned();
+    (
+        text("exceptionId"),
+        text("description").lines().map(str::to_owned).collect(),
+    )
+}
+
+/// Native-only: the agent listens on a loopback socket.
+/// dc-63dlo: at an error stop the IDE says what kind of failure it is: an error VBA raised, a
+/// member DNA Calc does not have yet, a denial by the Guarded level or a class that is not there.
+#[test]
+fn an_error_stop_names_the_real_cause() {
+    use calc_macro_security::VbaPolicy::{Full, Guarded};
+    let _one = ONE_HOST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let create = "Set o = CreateObject(\"No.Such.Class\")";
+
+    let (number, lines) = exception_in_the_ide(Guarded, "Err.Raise 1000, , \"Mine\"");
+    assert_eq!((number.as_str(), lines), ("1000", vec!["Mine".to_owned()]));
+
+    let (_, lines) = exception_in_the_ide(Guarded, "Application.ActiveWindow.Split = True");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with("DNA Calc does not model Window.Split"), "{lines:?}");
+
+    for (policy, decided) in [(Guarded, "decided by the policy"), (Full, "decided by")] {
+        let (number, lines) = exception_in_the_ide(policy, create);
+        assert_eq!(number, "429", "{lines:?}");
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[1].starts_with("create No.Such.Class (late bound)"), "{lines:?}");
+        assert!(lines[1].contains(decided), "{lines:?}");
+        assert_eq!(lines[1].contains("the policy"), policy == Guarded, "{lines:?}");
+    }
+}

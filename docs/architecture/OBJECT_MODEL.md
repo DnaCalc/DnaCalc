@@ -220,6 +220,11 @@ error, module and line. The last failure is always kept (`AuditHandle::last_fail
 record. A project that makes outside objects runs on the general route, not on the typed worksheet-function
 route.
 
+**DNA Calc's own refusals.** What DNA Calc still refuses itself on this route is one typed list,
+`OutsideRule` (`crates/calc-vba/src/runtime/outside_rules.rs`), and the table generated from it is
+[vba-outside-rules.md](../generated/vba-outside-rules.md) (dc-w80or). Nearly all are "this platform has no system
+COM", with the error Excel gives for a class that is not there.
+
 **Where the code still differs.**
 - The Windows route is type-checked on Linux and has not run on Windows yet (dc-jhrky, dc-3rj1l).
 - `WithEvents` on an outside object is not wired on the JIT (dc-o1mu7).
