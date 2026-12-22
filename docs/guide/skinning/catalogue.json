@@ -371,7 +371,7 @@
     {"args":null,"chords":[{"chord":"Ctrl+0","layer":"view","when":"block:grid && mode:ready && writable"}],"enabled_when":"block:grid && mode:ready && writable","id":"grid.hide-columns","idMso":["ColumnsHide"],"label":"Hide Columns"},
     {"args":null,"enabled_when":"block:grid && mode:ready && writable","id":"grid.hide-detail","idMso":["OutlineHideDetail"],"label":"Hide Detail"},
     {"args":null,"chords":[{"chord":"Ctrl+9","layer":"view","when":"block:grid && mode:ready && writable"}],"enabled_when":"block:grid && mode:ready && writable","id":"grid.hide-rows","idMso":["RowsHide"],"label":"Hide Rows"},
-    {"args":{"enum":["3Arrows","3ArrowsGray","3Flags","3TrafficLights1","3TrafficLights2","3Signs","3Symbols","3Symbols2","4Arrows","4ArrowsGray","4RedToBlack","4Rating","4TrafficLights","5Arrows","5ArrowsGray","5Rating","5Quarters"],"type":"string"},"enabled_when":"block:grid && mode:ready && writable","id":"grid.icon-set","label":"Icon Sets"},
+    {"args":{"enum":["3Arrows","3ArrowsGray","3Flags","3TrafficLights1","3TrafficLights2","3Signs","3Symbols","3Symbols2","4Arrows","4ArrowsGray","4RedToBlack","4Rating","4TrafficLights","5Arrows","5ArrowsGray","5Rating","5Quarters","3Stars","3Triangles","5Boxes"],"type":"string"},"enabled_when":"block:grid && mode:ready && writable","id":"grid.icon-set","label":"Icon Sets"},
     {"args":null,"enabled_when":"block:grid && mode:ready","id":"grid.in-cell-editing-off","label":"Turn Off Editing Directly in Cells"},
     {"args":null,"enabled_when":"block:grid && mode:ready","id":"grid.in-cell-editing-on","label":"Turn On Editing Directly in Cells"},
     {"args":null,"enabled_when":"block:grid && mode:ready && writable","id":"grid.increase-decimal","idMso":["DecimalsIncrease"],"label":"Increase Decimal"},
@@ -689,7 +689,72 @@
   "extensions": {
     "dnakode.live-tree": "1.0.0"
   },
+  "icons": {
+    "names": [
+      "new",
+      "open",
+      "save",
+      "print",
+      "print-preview",
+      "spelling",
+      "cut",
+      "copy",
+      "paste",
+      "format-painter",
+      "undo",
+      "redo",
+      "hyperlink",
+      "auto-sum",
+      "sort-ascending",
+      "sort-descending",
+      "chart",
+      "help",
+      "find",
+      "bold",
+      "italic",
+      "underline",
+      "font-size-up",
+      "font-size-down",
+      "align-top",
+      "align-middle",
+      "align-bottom",
+      "orientation",
+      "wrap-text",
+      "fill-down",
+      "clear",
+      "double-underline",
+      "align-left",
+      "align-center",
+      "align-right",
+      "merge-center",
+      "currency",
+      "percent",
+      "comma",
+      "increase-decimal",
+      "decrease-decimal",
+      "increase-indent",
+      "decrease-indent",
+      "fill-color",
+      "font-color",
+      "border-none",
+      "border-bottom",
+      "border-double-bottom",
+      "border-thick-bottom",
+      "border-top",
+      "border-left",
+      "border-right",
+      "border-top-bottom",
+      "border-top-double-bottom",
+      "border-top-thick-bottom",
+      "border-all",
+      "border-outside",
+      "border-thick-outside"
+    ],
+    "rule": "An icon is one of names, a colour #RRGGBB (drawn as a swatch), or a blend of colours: #RRGGBB>#RRGGBB from left to right, #RRGGBB/#RRGGBB from the top down. A place whose icon is not known shows its label."
+  },
   "keyboard": {
+    "chord": "Modifiers joined to one key by +, in any order and any case: Ctrl (or Control), Alt, Shift, Meta (or Cmd, Win). The key is the last part: one character (a letter in either case, a digit, a sign; Ctrl++ is the plus key), Space, Esc, or a key name as browsers report it in KeyboardEvent.key, such as Enter, Tab, ArrowLeft, PageDown, Home, Delete, F1 to F12.",
+    "in_a_field": "While the focus is in a text box, a list or a page's input, only a chord with Alt reaches the keymap, and Escape from a page's input.",
     "layers": [
       "safety",
       "editor",
@@ -698,8 +763,47 @@
       "view",
       "shell"
     ],
+    "not_checked": "A browser and the system keep some chords for themselves, and those never reach a page: in Chrome Ctrl+N, Ctrl+T and Ctrl+W, for one. DNA Calc has no list of them and skin validate does not refuse them. Try a chord in the window it is for.",
     "profile": "excel-365-win-en-us",
-    "rule": "For one chord the binding of the earliest layer whose condition holds runs; within a layer the latest binding. A document cannot bind a chord of the safety layer."
+    "rule": "For one chord the binding of the earliest layer whose condition holds runs; within a layer the latest binding. A document cannot bind a chord of the safety layer.",
+    "safety_keys": [
+      "Esc",
+      "Ctrl+Z",
+      "Ctrl+Y",
+      "F4",
+      "Ctrl+Enter",
+      "Alt+Q",
+      "Ctrl+Alt+1",
+      "Alt+Shift+1"
+    ]
+  },
+  "names": {
+    "reserved": [
+      "trust",
+      "review"
+    ],
+    "toolbar_id": {
+      "rule": "At most 128 bytes: names joined by dots, each of 1 to 64 lowercase letters, digits, hyphens or underscores, unique among the view's toolbars. Not one of reserved, nor a name that starts with one of reserved and a dot or a hyphen."
+    },
+    "view_id": {
+      "kept": [
+        "default",
+        "classic-only",
+        "app-only",
+        "shell",
+        "studio",
+        "explorer",
+        "explorer.dock",
+        "classic",
+        "inspector",
+        "notebook",
+        "map",
+        "app",
+        "forms"
+      ],
+      "kept_rule": "The slug after custom. may not be one of kept, nor one of reserved or a name that starts with one of reserved and a dot or a hyphen.",
+      "rule": "custom. and one slug: lowercase letters and digits joined by single hyphens, with no further dot."
+    }
   },
   "panels": [
     "formula-explorer",
@@ -791,5 +895,8 @@
         "bundled_views: no ID twice, and each one passes every rule of dna.view/1 in this installation."
       ]
     }
+  ],
+  "tools": [
+    "explorer.dock"
   ]
 }
