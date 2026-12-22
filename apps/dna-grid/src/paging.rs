@@ -19,6 +19,8 @@ struct Page {
     /// The window a scroll moved ([`follow`]): it is put under the scroll position the person has
     /// reached by the time it is drawn, before the frame is painted.
     follow: bool,
+    /// `area` is the window itself, not a page to fill out to the grid's size.
+    exact: bool,
 }
 
 impl Page {
@@ -26,11 +28,10 @@ impl Page {
         (self.scroll.0.round() as i32, self.scroll.1.round() as i32)
     }
 
-    fn apply(self, grid: &HtmlElement) {
+    fn apply(self, session: Session, grid: &HtmlElement) {
         align_pinned_rows(grid);
         let (left, top) = self.painted_scroll();
-        grid.set_scroll_left(left);
-        grid.set_scroll_top(top);
+        lay(session, grid, Some((f64::from(left), f64::from(top))));
     }
 }
 
@@ -50,8 +51,104 @@ struct Paging {
     /// How far the scroll bars reach, in the same pixels: past the scroll position by a few
     /// windows, so a scroll can always go on (Excel's bars grow as the window moves down).
     extent: RwSignal<(f64, f64)>,
-    /// The offset when the window being loaded was asked for, and when (ms).
-    moved_from: RwSignal<Option<((f64, f64), f64)>>,
+    /// When the window that follows a scroll was asked for (ms).
+    followed: RwSignal<f64>,
+    /// When the body last jumped to rows or columns that were not drawn (ms).
+    jumped: RwSignal<f64>,
+    /// The empty space before the drawn window in the scrolling body (columns, rows), as last laid.
+    space: RwSignal<(f64, f64)>,
+    /// The sheet offset where the browser's own scroll range begins (columns, rows).
+    range: RwSignal<(f64, f64)>,
+}
+
+/// The part of the sheet the browser can scroll over by itself, in pixels on each axis. A whole sheet is longer
+/// than a browser's layout can hold at a high zoom, and positions far down a very long body lose their fractions.
+pub(super) const RANGE: f64 = 2_000_000.0;
+
+/// The element that holds the drawn window, which stands in the scrolling body at its own place on the sheet.
+fn window_element(grid: &HtmlElement) -> Option<HtmlElement> {
+    grid.query_selector(".dna-sheet-window").ok().flatten()?.dyn_into().ok()
+}
+
+/// How far the body is scrolled past the start of the drawn window.
+pub(super) fn window_scroll(session: Session, grid: &HtmlElement) -> (f64, f64) {
+    let (left, top) = session.mounted::<Paging>().space.get_untracked();
+    (f64::from(grid.scroll_left()) - left, f64::from(grid.scroll_top()) - top)
+}
+
+/// The sheet offset where the browser's own scroll range begins (columns, rows).
+pub(super) fn range(session: Session) -> RwSignal<(f64, f64)> {
+    session.mounted::<Paging>().range
+}
+
+/// The empty space before the drawn window in the scrolling body (columns, rows).
+pub(super) fn space(session: Session) -> RwSignal<(f64, f64)> {
+    session.mounted::<Paging>().space
+}
+
+/// Another sheet is drawn in the grid, to point at: from its first cell, at the start of the body.
+pub(super) fn set_aside(session: Session) {
+    let model = session.mounted::<Paging>();
+    model.shown.set(None);
+    model.space.set((0.0, 0.0));
+    model.range.set((0.0, 0.0));
+}
+
+/// The window is drawn again after another sheet stood in the grid: back to the scroll it had.
+pub(super) fn return_to(session: Session, grid: &HtmlElement, scroll: (f64, f64)) {
+    lay(session, grid, Some(scroll));
+}
+
+/// Where the browser's scroll range begins on one axis, for a window that starts at `start` and is scrolled to
+/// `at`: where it began before while that still holds both, so that the scroll position stays as it is.
+fn range_start(before: f64, start: f64, at: f64) -> f64 {
+    if before <= start && at - before <= 0.75 * RANGE {
+        before
+    } else {
+        (start - 0.25 * RANGE).max(0.0).round()
+    }
+}
+
+/// Stands the drawn window at its place on the sheet and scrolls the body to `scroll` past the window's start, or
+/// leaves it at the place on the sheet that a scroll still going on has reached. A scroll within the browser's range finds its position unchanged: setting it would end the browser's own
+/// smooth scrolling (dc-necv1's window moved to the top of the body each time, which did).
+fn lay(session: Session, grid: &HtmlElement, scroll: Option<(f64, f64)>) {
+    let model = session.mounted::<Paging>();
+    let Some(position) = Position::read(session) else { return };
+    let start = (position.column_start(position.columns.first), position.row_start(position.rows.first));
+    let range = model.range.get_untracked();
+    let scroll = scroll.unwrap_or_else(|| (
+        range.0 + f64::from(grid.scroll_left()) - start.0,
+        range.1 + f64::from(grid.scroll_top()) - start.1,
+    ));
+    let range = (
+        range_start(range.0, start.0, start.0 + scroll.0),
+        range_start(range.1, start.1, start.1 + scroll.1),
+    );
+    let space = (start.0 - range.0, start.1 - range.1);
+    if space != model.space.get_untracked() {
+        // The view sets these too, a moment later. What reads the layout before then finds the window in its place.
+        if let Some(window) = window_element(grid) {
+            let _ = window.style().set_property("margin-inline-start", &format!("{}px", space.0));
+            let _ = window.style().set_property("margin-block-start", &format!("{}px", space.1));
+        }
+        model.space.set(space);
+    }
+    if range != model.range.get_untracked() {
+        model.range.set(range);
+    }
+    let (left, top) = (space.0 + scroll.0, space.1 + scroll.1);
+    if (left - f64::from(grid.scroll_left())).abs() >= 1.0 {
+        grid.set_scroll_left(left.round() as i32);
+    }
+    if (top - f64::from(grid.scroll_top())).abs() >= 1.0 {
+        grid.set_scroll_top(top.round() as i32);
+    }
+}
+
+/// The window a page shows on this grid.
+fn window_of(session: Session, page: Page) -> Area {
+    if page.exact { page.area } else { fill_viewport(session, page.area) }
 }
 
 /// The window the grid last drew, with its workbook: a cell still inside it keeps it.
@@ -70,13 +167,13 @@ pub(super) fn projected(session: Session, at: Key) -> Area {
     let viewport = session.mounted::<Paging>().current.get();
     let paged = viewport
         .filter(|page| workbook == Some(page.workbook) && (page.stationary == Some(at) || holds(page.area, at)))
-        .map(|page| page.area);
+        .map(|page| window_of(session, page));
     let drawn = || {
         session.mounted::<Drawn>().0.get_value()
             .filter(|(shown, area)| workbook == Some(*shown) && holds(*area, at))
             .map(|(_, area)| area)
     };
-    fill_viewport(session, paged.or_else(drawn).unwrap_or_else(|| super::page_of(at)))
+    paged.or_else(drawn).unwrap_or_else(|| fill_viewport(session, super::page_of(at)))
 }
 
 /// [`projected`], recorded as the window drawn.
@@ -128,7 +225,7 @@ pub(super) fn restore(session: Session, area: Area) {
     if let Some(page) = viewport
         .pending
         .get_untracked()
-        .filter(|page| fill_viewport(session, page.area) == area)
+        .filter(|page| window_of(session, *page) == area)
     {
         if page.follow {
             // After the new table is in the page and before anything else happens or is painted.
@@ -137,16 +234,13 @@ pub(super) fn restore(session: Session, area: Area) {
                     return;
                 }
                 let Some(grid) = session.mounted::<super::autofit::GridElement>().0.get_untracked() else { return };
-                let now = viewport.offset.get_untracked();
-                let from = viewport.moved_from.get_untracked().map_or(now, |(from, _)| from);
-                let moved = Page { scroll: (page.scroll.0 + now.0 - from.0, page.scroll.1 + now.1 - from.1), ..page };
-                moved.apply(&grid);
+                align_pinned_rows(&grid);
+                lay(session, &grid, None);
                 viewport.pending.try_set(None);
-                viewport.moved_from.try_set(None);
             });
             return;
         }
-        request_animation_frame(move || {
+        let arrive = move || {
             if viewport.pending.try_get_untracked().flatten() != Some(page)
                 || !session
                     .stamp()
@@ -159,11 +253,29 @@ pub(super) fn restore(session: Session, area: Area) {
                 .0
                 .get_untracked()
             {
-                page.apply(&grid);
+                page.apply(session, &grid);
                 viewport.pending.try_set(None);
+                follow(session);
+                scrolled(session);
             }
-        });
+        };
+        if page.exact {
+            queue_microtask(arrive);
+        } else {
+            // The grid may be on its way into the page still.
+            request_animation_frame(arrive);
+        }
+        return;
     }
+    // The window drawn or its bands' sizes changed under the same scroll.
+    queue_microtask(move || {
+        if viewport.pending.try_get_untracked().flatten().is_none()
+            && let Some(grid) = session.mounted::<super::autofit::GridElement>().0.try_get_untracked().flatten()
+        {
+            align_pinned_rows(&grid);
+            lay(session, &grid, Some(window_scroll(session, &grid)));
+        }
+    });
 }
 
 fn align_pinned_rows(grid: &HtmlElement) {
@@ -351,11 +463,12 @@ fn pan(session: Session, axis: Axis, forward: bool, distance: Distance, extend: 
     let drawn = projected(session, at);
     let Area(first, last) = drawn;
     let model = session.mounted::<Paging>();
-    let matches = |page: &Page| page.workbook == workbook && fill_viewport(session, page.area) == drawn;
+    let matches = |page: &Page| page.workbook == workbook && window_of(session, *page) == drawn;
     let pending = model.pending.get_untracked().filter(matches);
     let (left, top) = pending.map_or_else(
         || {
-            let (left, top) = (grid.scroll_left(), grid.scroll_top());
+            let (left, top) = window_scroll(session, &grid);
+            let (left, top) = (left.round() as i32, top.round() as i32);
             model.current.get_untracked().filter(matches).map_or(
                 (f64::from(left), f64::from(top)),
                 |page| {
@@ -461,12 +574,20 @@ fn pan(session: Session, axis: Axis, forward: bool, distance: Distance, extend: 
         scroll,
         stationary: (locked || extend).then_some(at),
         follow: false,
+        exact: true,
     };
-    if fill_viewport(session, area) != drawn {
+    // Rows and columns the grid has already drawn are scrolled to at once; others are drawn first, those in view
+    // before the ones around them.
+    let page = match Position::read(session).filter(|position| position.shown == drawn && pending.is_none()) {
+        Some(position) => position.landing(page),
+        None => page,
+    };
+    if window_of(session, page) != drawn {
+        model.jumped.set(now());
         model.pending.set(Some(page));
     } else {
         model.pending.set(None);
-        page.apply(&grid);
+        page.apply(session, &grid);
     }
     model.current.set(Some(page));
     if !locked {
@@ -531,19 +652,20 @@ impl Position {
         let Area(first, last) = shown;
         let frozen_rows = geometry.frozen_rows.min(super::PAGE_ROWS);
         let frozen_columns = geometry.frozen_columns.min(super::PAGE_COLUMNS);
-        let span = |first: u32, last: u32, frozen: u32, scroll: i32, client: i32, heading: f64, start: &dyn Fn(u32) -> f64| {
+        let span = |first: u32, last: u32, frozen: u32, scroll: f64, client: i32, heading: f64, start: &dyn Fn(u32) -> f64| {
             let first_scrolling = frozen + 1;
             Span {
                 first: first.max(first_scrolling),
                 last,
                 first_scrolling,
-                offset: start(first.max(first_scrolling)) - start(first_scrolling) + f64::from(scroll.max(0)),
+                offset: start(first.max(first_scrolling)) - start(first_scrolling) + scroll.max(0.0),
                 available: (f64::from(client) - heading - (start(first_scrolling) - start(1))).max(1.0),
             }
         };
-        let rows = span(first.2, last.2, frozen_rows, grid.scroll_top(), grid.client_height(), heading_height,
+        let (left, top) = window_scroll(session, &grid);
+        let rows = span(first.2, last.2, frozen_rows, top, grid.client_height(), heading_height,
             &|row| measures.row_start(row));
-        let columns = span(first.3, last.3, frozen_columns, grid.scroll_left(), grid.client_width(), heading_width,
+        let columns = span(first.3, last.3, frozen_columns, left, grid.client_width(), heading_width,
             &|column| measures.col_start(column) * column_scale);
         Some(Self { at, workbook, measures, column_scale, shown, rows, columns })
     }
@@ -579,29 +701,115 @@ impl Position {
         )
     }
 
-    /// Draw the window around the body placed at `offset` (columns, rows): a window above and to
-    /// the left of it, so a scroll back has room as well. The table already drawn stays until
-    /// the new one arrives ([`restore`] then puts it under the position reached meanwhile).
-    fn move_to(&self, session: Session, offset: (f64, f64), follow: bool) {
+    /// The rows and columns to draw for a body at `offset`: those in view, and `around` (columns, rows) of what is in
+    /// view on each side, so a scroll has room while the next window loads. A frozen pane's bands are drawn anyway.
+    fn window(&self, offset: (f64, f64), around: (f64, f64)) -> Area {
+        let (width, height) = (self.columns.available, self.rows.available);
+        let within = |(x, y): (f64, f64)| {
+            let row = |at: f64| self.row_at(at);
+            let column = |at: f64| self.column_at(at);
+            // The first scrolling band starts the sheet's own first window, which holds the frozen panes as well.
+            let start = |band: u32, first_scrolling: u32| if band <= first_scrolling { 1 } else { band };
+            let top = start(row(offset.1 - y * height) / STEP * STEP, self.rows.first_scrolling);
+            let bottom = (row(offset.1 + (1.0 + y) * height).div_ceil(STEP) * STEP).min(super::LAST_ROW);
+            let left = start(column(offset.0 - x * width), self.columns.first_scrolling);
+            let right = column(offset.0 + (1.0 + x) * width);
+            Area(Key(self.at.0, self.at.1, top, left), Key(self.at.0, self.at.1, bottom, right))
+        };
+        let cells = |Area(first, last): Area| u64::from(last.2 - first.2 + 1) * u64::from(last.3 - first.3 + 1);
+        // A very large screen, or a very small zoom, has less room around it than one request may ask for.
+        [1.0, 0.5, 0.2].into_iter().map(|part| within((around.0 * part, around.1 * part)))
+            .find(|&area| cells(area) <= super::GRID_BUDGET.cells)
+            .unwrap_or_else(|| {
+                let mut area = within((0.0, 0.0));
+                let columns = u64::from(area.1.3 - area.0.3 + 1);
+                area.1.2 = area.1.2.min(area.0.2 + (super::GRID_BUDGET.cells / columns).max(1) as u32 - 1);
+                area
+            })
+    }
+
+    /// Whether the drawn window holds everything in view at `offset`.
+    fn holds(&self, offset: (f64, f64)) -> bool {
+        let axis = |span: Span, at: f64, start: f64, end: f64, sheet: f64| {
+            at >= start && (at + span.available <= end || end >= sheet)
+        };
+        axis(self.columns, offset.0, self.column_start(self.columns.first), self.column_start(self.columns.last + 1),
+            self.column_start(super::LAST_COLUMN + 1))
+            && axis(self.rows, offset.1, self.row_start(self.rows.first), self.row_start(self.rows.last + 1),
+                self.row_start(super::LAST_ROW + 1))
+    }
+
+    /// `page` moved onto the drawn window where that already holds it, else onto a window of what it has in view.
+    fn landing(&self, page: Page) -> Page {
+        let first = page.area.0;
+        let offset = (
+            self.column_start(first.3.max(self.columns.first_scrolling)) + page.scroll.0,
+            self.row_start(first.2.max(self.rows.first_scrolling)) + page.scroll.1,
+        );
+        let area = if self.holds(offset) { self.shown } else {
+            let mut area = self.window(offset, (0.0, 0.0));
+            // Rows that move under the same columns keep them, so that only rows are drawn.
+            if self.holds((offset.0, self.rows.offset)) {
+                (area.0.3, area.1.3) = (self.shown.0.3, self.shown.1.3);
+            }
+            area
+        };
+        Page { area, scroll: self.scroll_in(area, offset), exact: true, ..page }
+    }
+
+    /// How far a body at `offset` is scrolled past the start of the window `area`.
+    fn scroll_in(&self, area: Area, offset: (f64, f64)) -> (f64, f64) {
+        (
+            offset.0 - self.column_start(area.0.3.max(self.columns.first_scrolling)),
+            offset.1 - self.row_start(area.0.2.max(self.rows.first_scrolling)),
+        )
+    }
+
+    /// Moves the drawn window along with a scroll that goes on by itself. The rows already drawn stay as they are,
+    /// and [`restore`] stands the new window at its place before the frame is painted.
+    fn follow(&self, session: Session, offset: (f64, f64), columns: bool) {
         let model = session.mounted::<Paging>();
-        let column = self.column_at(offset.0 - 0.25 * self.columns.available);
-        let row = self.row_at(offset.1 - 0.5 * self.rows.available);
-        let key = |row, column| Key(self.at.0, self.at.1, row, column);
-        let area = fill_viewport(session, Area(key(row, column), key(row, column)));
-        let scroll = (offset.0 - self.column_start(column), offset.1 - self.row_start(row));
-        let page = Page { workbook: self.workbook, area, scroll, stationary: Some(self.at), follow };
-        model.current.set(Some(page));
+        let mut area = self.window(offset, AROUND);
+        if !columns {
+            (area.0.3, area.1.3) = (self.shown.0.3, self.shown.1.3);
+        }
         if area == self.shown {
+            return;
+        }
+        let page = Page { workbook: self.workbook, area, scroll: self.scroll_in(area, offset),
+            stationary: Some(self.at), follow: true, exact: true };
+        model.followed.set(now());
+        model.pending.set(Some(page));
+        model.current.set(Some(page));
+    }
+
+    /// Puts the body at `offset`, wherever that is on the sheet.
+    fn jump(&self, session: Session, offset: (f64, f64)) {
+        let model = session.mounted::<Paging>();
+        let page = self.landing(Page { workbook: self.workbook, area: self.shown,
+            scroll: self.scroll_in(self.shown, offset), stationary: Some(self.at), follow: false, exact: true });
+        model.current.set(Some(page));
+        if page.area == self.shown {
             model.pending.set(None);
             if let Some(grid) = session.mounted::<super::autofit::GridElement>().0.get_untracked() {
-                page.apply(&grid);
+                page.apply(session, &grid);
             }
         } else {
-            model.moved_from.set(Some((model.offset.get_untracked(), now())));
+            model.jumped.set(now());
             model.pending.set(Some(page));
         }
     }
 }
+
+/// Windows start and end at whole steps of rows, so that slow scrolling does not ask for one row at a time.
+const STEP: u32 = 4;
+/// What is drawn beyond the view on each side (columns, rows), as a part of the view.
+const AROUND: (f64, f64) = (0.25, 0.6);
+/// The window moves when less than this is left on a side.
+const LEAST: (f64, f64) = (0.1, 0.5);
+/// How long (ms) after a jump only what is in view is drawn: the next one of a held key or a dragged scroll bar
+/// would leave the rows around it unused.
+const JUMP_MS: f64 = 100.0;
 
 fn now() -> f64 {
     leptos::web_sys::window().and_then(|window| window.performance()).map_or(0.0, |clock| clock.now())
@@ -618,7 +826,7 @@ pub(super) fn shown(session: Session, area: Area) {
 }
 
 /// A scroll of the grid (wheel, touchpad, keys, scroll bar): the scroll bars follow it, and when
-/// it nears an edge of the drawn window the window moves with it, so a scroll never stops at the
+/// it nears an edge of the drawn window the window moves with it by a few rows, so a scroll never stops at the
 /// edge of what is drawn (dc-necv1). The active cell stays where it is, as in Excel.
 pub(super) fn follow(session: Session) {
     let model = session.mounted::<Paging>();
@@ -629,25 +837,26 @@ pub(super) fn follow(session: Session) {
     if let Some(page) = model.pending.get_untracked() {
         // The next window is loading; the position reached meanwhile is kept for it. One that
         // has not come in a second will not (the grid was resized meanwhile): it is dropped.
-        let stale = page.follow && model.moved_from.get_untracked().is_none_or(|(_, at)| now() - at > 1000.0);
+        let stale = page.follow && now() - model.followed.get_untracked() > 1000.0;
         if !stale {
             return;
         }
         model.pending.set(None);
-        model.moved_from.set(None);
     }
-    // Within a quarter of a window of the drawn rows' edge, or a tenth of the columns', the
-    // window moves: half a window of rows and a quarter of one of columns stay on each side.
+    if now() - model.jumped.get_untracked() < JUMP_MS && position.holds(offset) {
+        // [`scrolled`] comes back here when the jumping has stopped.
+        return;
+    }
     let near = |span: Span, start: &dyn Fn(u32) -> f64, limit: u32, margin: f64| {
         let before = span.offset - start(span.first);
         let after = start(span.last + 1) - (span.offset + span.available);
         (after < margin * span.available && span.last < limit)
             || (before < margin * span.available && span.first > span.first_scrolling)
     };
-    if near(position.rows, &|row| position.row_start(row), super::LAST_ROW, 0.25)
-        || near(position.columns, &|column| position.column_start(column), super::LAST_COLUMN, 0.1)
-    {
-        position.move_to(session, offset, true);
+    let rows = near(position.rows, &|row| position.row_start(row), super::LAST_ROW, LEAST.1);
+    let columns = near(position.columns, &|column| position.column_start(column), super::LAST_COLUMN, LEAST.0);
+    if rows || columns {
+        position.follow(session, offset, columns);
     }
 }
 
@@ -677,8 +886,7 @@ pub(super) fn scroll_to(session: Session, rows: bool, offset: f64) {
     let model = session.mounted::<Paging>();
     model.offset.set(target);
     model.extent.set(position.extent());
-    // A scroll bar jumps: the window is drawn at the target, not where the body was.
-    position.move_to(session, target, false);
+    position.jump(session, target);
 }
 
 pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCommand; 8] {
@@ -712,6 +920,7 @@ pub(super) fn scrolled(session: Session) {
     let handle = leptos::leptos_dom::helpers::set_timeout_with_handle(
         move || {
             model.settling.try_set(None);
+            follow(session);
             report_settled(session);
         },
         std::time::Duration::from_millis(SETTLE_MS),
@@ -737,7 +946,7 @@ fn report_settled(session: Session) {
         &measures,
         super::column_display_scale(geometry.show_formulas),
         (first.2, first.3),
-        (f64::from(grid.scroll_left()), f64::from(grid.scroll_top())),
+        window_scroll(session, &grid),
         (geometry.frozen_rows.min(super::PAGE_ROWS), geometry.frozen_columns.min(super::PAGE_COLUMNS)),
     );
     session.report_scroll(Sheet(at.0, at.1), row, column);
@@ -803,6 +1012,7 @@ fn restored_window(row: u32, column: u32, active: Option<Key>, sheet: (u32, u32)
         scroll: (0.0, 0.0),
         stationary: active,
         follow: false,
+        exact: false,
     }
 }
 
@@ -829,5 +1039,66 @@ mod tests {
         assert_eq!(page.area, Area(Key(1, 1, 500, 40), Key(1, 1, 535, 57)));
         assert_eq!(page.scroll, (0.0, 0.0));
         assert_eq!(page.stationary, Some(Key(1, 1, 3, 3)));
+    }
+
+    /// A body of 10 columns and 20 rows of the default size, over the drawn window, scrolled to `offset`.
+    fn position(shown: Area, offset: (f64, f64)) -> Position {
+        let measures = GridMetrics::default();
+        let span = |first, last, offset, available| Span { first, last, first_scrolling: 1, offset, available };
+        Position {
+            at: Key(1, 1, 1, 1),
+            workbook: WorkbookId::default(),
+            column_scale: 1.0,
+            shown,
+            rows: span(shown.0.2, shown.1.2, offset.1, 20.0 * measures.row_height),
+            columns: span(shown.0.3, shown.1.3, offset.0, 10.0 * measures.width(1)),
+            measures,
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_window_reaches_past_the_view_in_whole_steps_and_stays_on_the_sheet() {
+        let shown = Area(Key(1, 1, 1, 1), Key(1, 1, 40, 20));
+        let at = |row: u32| {
+            let still = position(shown, (0.0, 0.0));
+            position(shown, (0.0, still.row_start(row))).window((0.0, still.row_start(row)), AROUND)
+        };
+        assert_eq!((at(1).0.2, at(1).0.3), (1, 1));
+        let middle = at(1000);
+        // Twelve rows before the first row in view, and as many after the last one, rounded out.
+        assert!((985..=988).contains(&middle.0.2) && (1031..=1036).contains(&middle.1.2), "{middle:?}");
+        assert_eq!((middle.0.2 % STEP, middle.1.2 % STEP), (0, 0));
+        assert_eq!(at(super::super::LAST_ROW - 5).1.2, super::super::LAST_ROW);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_landing_keeps_the_window_that_holds_the_view_and_the_place_on_the_sheet() {
+        let shown = Area(Key(1, 1, 100, 1), Key(1, 1, 160, 20));
+        let here = position(shown, (0.0, 99.0 * GridMetrics::default().row_height));
+        let page = |row: u32, extra: f64| Page {
+            area: Area(Key(1, 1, row, 1), Key(1, 1, row + 35, 18)), scroll: (0.0, extra),
+            ..restored_window(row, 1, None, (1, 1), WorkbookId::default())
+        };
+        let near = here.landing(page(110, 5.0));
+        assert_eq!((near.area, near.scroll), (shown, (0.0, here.row_start(110) - here.row_start(100) + 5.0)));
+        // Rows alone move: the columns stay, so that no row has to be drawn again for them.
+        let far = here.landing(page(500, 5.0));
+        assert_eq!((far.area.0.3, far.area.1.3), (1, 20));
+        assert!(far.area.0.2 <= 500 && far.area.1.2 >= 520);
+        assert_eq!(here.row_start(far.area.0.2) + far.scroll.1, here.row_start(500) + 5.0);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_scroll_range_stays_while_it_holds_the_window() {
+        assert_eq!(range_start(0.0, 50_000.0, 50_400.0), 0.0);
+        // Far down the sheet the browser's range begins later, with room to scroll back in it.
+        let moved = range_start(0.0, 20_000_000.0, 20_000_100.0);
+        assert_eq!(moved, 20_000_000.0 - 0.25 * RANGE);
+        assert_eq!(range_start(moved, 20_100_000.0, 20_100_100.0), moved);
+        // A window before the range takes the range with it.
+        assert_eq!(range_start(moved, 1000.0, 1000.0), 0.0);
     }
 }

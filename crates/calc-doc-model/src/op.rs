@@ -159,6 +159,11 @@ pub enum WorkbookOp {
         sheet: SheetId,
         height: Option<crate::FiniteNumber>,
     },
+    /// Set the width of a sheet's columns that have none of their own. Undo can restore the imported default.
+    SetDefaultColumnWidth {
+        sheet: SheetId,
+        width: Option<crate::FiniteNumber>,
+    },
     /// Freeze the leading rows and columns of a worksheet window; `None` unfreezes it.
     SetFrozenPanes {
         sheet: SheetId,

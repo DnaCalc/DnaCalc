@@ -77,7 +77,8 @@ fn editability(session: &HostSession, area: GridArea, entry: bool) -> Result<(),
         host.loaded().sheet(at.sheet()).is_some_and(|sheet| sheet.is_macro_sheet())
             || (host.sheet_contents_protected(at.sheet()) && host.style_is_locked(host.cell_style(at)))
     } else {
-        calc_host::can_edit(host, at).is_err()
+        host.loaded().sheet(at.sheet()).is_some_and(|sheet| sheet.is_macro_sheet())
+            || host.protection_refuses(at.sheet(), calc_host::ProtectedEdit::Cells(&[area])).unwrap_or(true)
     };
     if protected {
         return Err(Refusal::Protected(source_area(area)));
@@ -229,6 +230,10 @@ fn axis_properties(
     let mut sheets = BTreeMap::<_, ((bool, bool), (bool, bool))>::new();
     let mut outlined = BTreeSet::new();
     for edit in edits {
+        if let CellEdit::DefaultColumnWidth { sheet, .. } = edit {
+            let width = |root: &calc_doc_model::Definitions| root.axis_layouts().default_column_width(*sheet);
+            sheets.entry(*sheet).or_default().1.1 |= width(before) != width(after);
+        }
         let CellEdit::AxisFormat(edit) = edit else { continue };
         let layout = |root: &calc_doc_model::Definitions| {
             root.axis_layouts().get(edit.sheet(), edit.axis(), edit.index())
@@ -1747,6 +1752,12 @@ fn prepare_one(
                         .map_err(|reason| Refusal::Excel { reason })?;
                     edits.extend(prepared);
                 }
+                ModelChange::DefaultColumnWidth { sheet, width } => {
+                    require_current_model(request, base.model)?;
+                    let prepared = calc_host::prepare_default_column_width(state.session().host(), sheet.id(), *width)
+                        .map_err(|reason| Refusal::Excel { reason })?;
+                    edits.extend(prepared);
+                }
                 ModelChange::FitAxisSizes { sheet, rows, sizes } => {
                     require_current_model(request, base.model)?;
                     let command = calc_host::WorkbookCommand::FitContents {
@@ -1937,8 +1948,8 @@ fn prepare_one(
                     let (selected, at) = (grid_area(*selected)?, cell(*at)?);
                     let held = state.session();
                     let host = held.host();
-                    if host.sheet_contents_protected(selected.sheet()) {
-                        return Err(unavailable("dc-s2xup", "Sorting a protected worksheet"));
+                    if host.protection_refuses(selected.sheet(), calc_host::ProtectedEdit::Sort(selected)).unwrap_or(true) {
+                        return Err(Refusal::Protected(source_area(selected)));
                     }
                     let by = match by {
                         CellFilter::Value => {
@@ -1966,8 +1977,8 @@ fn prepare_one(
                     require_current_model(request, base.model)?;
                     let selected = grid_area(*selected)?;
                     let held = state.session(); let host = held.host();
-                    if host.sheet_contents_protected(selected.sheet()) {
-                        return Err(unavailable("dc-s2xup", "Sorting a protected worksheet"));
+                    if host.protection_refuses(selected.sheet(), calc_host::ProtectedEdit::Sort(selected)).unwrap_or(true) {
+                        return Err(Refusal::Protected(source_area(selected)));
                     }
                     let keys = keys.iter().map(|key| {
                         if key.column >= selected.column_count() {

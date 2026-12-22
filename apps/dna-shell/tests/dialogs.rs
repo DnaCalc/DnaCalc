@@ -8,6 +8,7 @@ use calc_skin::{
     BorderLine, EdgeStroke, FillPattern, FormatColor, HorizontalAlignment, SourceRef, WorkbookPort, query,
 };
 use dna_kit::dialog::{self, Focus as DialogFocus, KeyAction, Value};
+use dna_kit::commands::Reading;
 use dna_kit::{Focus, KeyInput};
 
 #[path = "../../../crates/calc-doc/tests/cdoc_m1_1_support/mod.rs"]
@@ -5397,4 +5398,133 @@ fn dc_e0v7r_2__tab_color_offers_the_theme_and_colors_every_sheet_of_the_group() 
     open(&page, TAB_COLOR);
     choose("none");
     assert_eq!(colors(), [None, None]);
+}
+
+/// Native-only: links the workbook service to drive the protection dialogs over the shell's packet carrier (U0.11,
+/// dc-7z17s). The texts and what follows what are Excel's (docs/research/protection-2026-12-22).
+#[test]
+fn dc_7z17s__protect_sheet_asks_twice_for_a_password_and_unprotect_takes_only_that_one() {
+    use dna_kit::dialogs::protection::{self, SHEET};
+    let page = Page::open();
+    let session = page.session;
+    let protection = || session.summary().unwrap().sheets[0].protection;
+    let ok = || {
+        dialog::accept(session).unwrap();
+        page.settle();
+        dialog::poll(session);
+    };
+    let text = |id, text: &str| set(&page, id, Value::Text(text.into()));
+
+    let state = open(&page, SHEET);
+    assert_eq!(dialog::open(session), Some("protect-sheet"));
+    let on = ["protection.contents", "allow.select-locked", "allow.select-unlocked", "allow.format-cells", "allow.scenarios"]
+        .map(|id| state.flag(id).unwrap());
+    assert_eq!(on, [true, true, true, false, false]);
+    // OK is grey with nothing to protect, for the keyboard too.
+    set(&page, "protection.contents", Value::Flag(Some(false)));
+    assert!(!dialog::state(session).unwrap().accepts);
+    assert!(dialog::accept(session).is_err());
+    set(&page, "protection.contents", Value::Flag(Some(true)));
+
+    text("protection.password", "Sesame");
+    set(&page, "allow.format-cells", Value::Flag(Some(true)));
+    let told = dna_shell::workbook::probe(session)["dialog"].to_string();
+    assert!(!told.contains("Sesame"), "{told}");
+    ok();
+    assert_eq!(dialog::open(session), Some("confirm-sheet-password"));
+    text("protection.again", "sesame");
+    ok();
+    // A different password brings the first dialog back, filled in, and nothing is protected.
+    assert_eq!((dialog::open(session), protection()), (Some("protect-sheet"), None));
+    let back = dialog::state(session).unwrap();
+    assert_eq!(back.message.as_deref(), Some("Confirmation password is not identical."));
+    assert_eq!((back.text("protection.password"), back.flag("allow.format-cells")), ("Sesame", Some(true)));
+    ok();
+    // Cancel forgets the password.
+    dialog::key(session, &key("Escape", false, false), DialogFocus::Frame);
+    page.settle();
+    assert_eq!((dialog::open(session), protection()), (None, None));
+    assert_eq!(open(&page, SHEET).text("protection.password"), "");
+    text("protection.password", "Sesame");
+    set(&page, "allow.sort", Value::Flag(Some(true)));
+    ok();
+    text("protection.again", "Sesame");
+    ok();
+    assert_eq!(dialog::open(session), None);
+    let held = protection().unwrap();
+    assert!(held.password && held.allowed.sort && !held.allowed.format_cells);
+    assert_eq!(protection::sheet_caption(session), "Unprotect Sheet...");
+    let state = state_of(&page, SHEET);
+    assert_eq!((state.enabled, state.checked, state.caption), (true, Reading::Known(true), Some("Unprotect Sheet...")));
+
+    // A wrong password closes the dialog, says so and leaves the protection.
+    open(&page, SHEET);
+    assert_eq!(dialog::open(session), Some("unprotect-sheet"));
+    text("protection.password", "sesame");
+    ok();
+    assert_eq!((dialog::open(session), protection()), (None, Some(held)));
+    assert_eq!(session.last_refusal(), Some(calc_skin::Refusal::WrongPassword));
+    open(&page, SHEET);
+    text("protection.password", "Sesame");
+    ok();
+    assert_eq!(protection(), None);
+
+    // The sheet keeps its own last choice, without the password; another sheet starts from Excel's. Without a password
+    // Unprotect asks nothing.
+    let state = open(&page, SHEET);
+    assert_eq!((state.flag("allow.sort"), state.text("protection.password")), (Some(true), ""));
+    ok();
+    assert_eq!(dialog::open(session), None);
+    session.command(SHEET).unwrap();
+    page.settle();
+    assert_eq!((dialog::open(session), protection()), (None, None));
+    session.command("grid.new-worksheet").unwrap();
+    page.settle();
+    assert_eq!(open(&page, SHEET).flag("allow.sort"), Some(false));
+    dialog::close(session);
+    // Not for a group of sheets.
+    session.command("classic.select-all-sheets").unwrap();
+    page.settle();
+    let state = state_of(&page, SHEET);
+    assert_eq!((state.enabled, state.reason.as_deref()), (false, Some("Ungroup the sheets first.")));
+}
+
+/// Native-only: links the workbook service to drive Protect Workbook over the shell's packet carrier (U0.11, dc-7z17s).
+#[test]
+fn dc_7z17s__protect_workbook_greys_what_changes_the_sheets() {
+    use dna_kit::dialogs::{protection::WORKBOOK, sheet_tabs};
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 1, 1, "5");
+    session.command("grid.new-worksheet").unwrap();
+    page.settle();
+    let structure = [sheet_tabs::DELETE, sheet_tabs::HIDE, sheet_tabs::MOVE_COPY, sheet_tabs::TAB_COLOR, sheet_tabs::UNHIDE,
+        "sheet.rename", "grid.insert-worksheet", "grid.new-worksheet"];
+    let state = open(&page, WORKBOOK);
+    assert_eq!(state.spec.title, "Protect Structure and Windows");
+    assert_eq!((state.flag("protection.structure"), state.flag("protection.windows")), (Some(true), Some(false)));
+    set(&page, "protection.structure", Value::Flag(Some(false)));
+    assert!(dialog::accept(session).is_err());
+    set(&page, "protection.structure", Value::Flag(Some(true)));
+    dialog::accept(session).unwrap();
+    page.settle();
+    assert_eq!(state_of(&page, WORKBOOK).checked, Reading::Known(true));
+    for command in structure {
+        let state = state_of(&page, command);
+        assert_eq!((state.enabled, state.reason.as_deref()), (false, Some("Workbook is protected and cannot be changed.")), "{command}");
+        assert!(session.command(command).is_err(), "{command}");
+    }
+    assert!(state_of(&page, "edit.undo").enabled, "protecting the workbook keeps the history");
+    // Its cells can still be changed, and without a password it opens at once.
+    enter(&page, 1, 1, "6");
+    session.command(WORKBOOK).unwrap();
+    page.settle();
+    assert_eq!(dialog::open(session), None);
+    for command in structure {
+        assert_eq!(state_of(&page, command).reason, None, "{command}");
+    }
+}
+
+fn state_of(page: &Page, command: &str) -> dna_kit::commands::CommandState {
+    page.session.command_state(&dna_kit::commands::CommandId::from(command)).unwrap()
 }

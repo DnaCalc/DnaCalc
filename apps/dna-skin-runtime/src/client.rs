@@ -1075,7 +1075,7 @@ impl Client {
             Some(Live::Idle) => Live::Idle,
             Some(Live::Outdated) => Live::Outdated,
             Some(Live::Refused(reason)) => Live::Refused(reason.clone()),
-            Some(Live::Ready(answer)) => match Q::decode(answer.clone()) {
+            Some(Live::Ready(answer)) => match Q::read(answer) {
                 Ok(answer) => Live::Ready(answer),
                 Err(reason) => Live::Refused(reason),
             },
@@ -1672,6 +1672,16 @@ impl Client {
         Changes::default()
     }
 
+    /// Gives the host a password for the next operation, which names it by the handle that comes back.
+    pub fn hold_secret(&mut self, password: String, complete: impl FnOnce(Result<calc_skin::SecretHandle, Refusal>) + 'static) {
+        self.send(WorkbookRequest::HoldSecret, Some(password.into_bytes()), Pending::Complete(Box::new(move |result| {
+            complete(result.and_then(|reply| match reply {
+                WorkbookReply::SecretHeld(handle) => Ok(handle),
+                _ => Err(Refusal::Transport("The host did not hold the password".into())),
+            }));
+        })));
+    }
+
     /// Asks for an empty workbook's name and package. Nothing opens.
     pub fn blank_workbook(&mut self, complete: impl FnOnce(Result<(String, Vec<u8>), Refusal>) + 'static) {
         self.send(WorkbookRequest::BlankWorkbook, None, Pending::SaveCopy(Box::new(complete)));
@@ -1915,7 +1925,11 @@ impl Client {
             }
             (Pending::Select { client_seq }, Err(reason)) => {
                 self.store.refuse_selection(client_seq);
-                let mut changes = self.refuse(reason);
+                // A click on a cell that protection keeps from being selected does nothing, as in Excel.
+                let mut changes = match reason {
+                    Refusal::Protected(_) => Changes::default(),
+                    reason => self.refuse(reason),
+                };
                 if matches!(self.seam(), Seam::Queued) && self.store.confirmed_selection().is_some() {
                     self.seam = None;
                     self.queued_group.clear();
@@ -2257,6 +2271,7 @@ fn repeated_on(change: &ModelChange, source: Sheet, sheet: Sheet) -> Option<Mode
         ModelChange::SetRowsHidden { sheet: at, .. }
         | ModelChange::SetColumnsHidden { sheet: at, .. }
         | ModelChange::SetAxisSize { sheet: at, .. }
+        | ModelChange::DefaultColumnWidth { sheet: at, .. }
         | ModelChange::GroupBands { sheet: at, .. }
         | ModelChange::OutlineDetail { sheet: at, .. }
         | ModelChange::OutlineLevel { sheet: at, .. } if *at == source => *at = sheet,
@@ -2278,6 +2293,10 @@ pub fn cell_source(at: Key) -> SourceRef {
     }
 }
 
+/// What Excel says when a password does not unprotect.
+const WRONG_PASSWORD: &str = "The password you supplied is not correct. Verify that the CAPS LOCK key is off and be sure to use \
+                              the correct capitalization.";
+
 /// A refusal in the words the Strip shows.
 pub fn refusal_text(reason: Refusal) -> String {
     match reason {
@@ -2291,7 +2310,9 @@ pub fn refusal_text(reason: Refusal) -> String {
         }
         Refusal::StaleSelection => "The selection changed during this edit.".into(),
         Refusal::ReadOnly => "This workbook is read-only.".into(),
-        Refusal::Protected(_) => "The worksheet is protected.".into(),
+        Refusal::Protected(_) => {
+            "The cell or chart you're trying to change is on a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password.".into()
+        }
         Refusal::NotModelled { what, owner } => {
             // A caption that ends in dots names a command that asks for more.
             format!("{} is unavailable ({owner})", what.trim_end_matches("..."))
@@ -2301,6 +2322,8 @@ pub fn refusal_text(reason: Refusal) -> String {
             "This page and DNA Calc are different versions. Reload the page.".into()
         }
         Refusal::NotNegotiated { what, .. } => format!("{what} is not available on this connection."),
+        Refusal::PasswordNeeded => "This protection has a password. Enter it to go on.".into(),
+        Refusal::WrongPassword => WRONG_PASSWORD.into(),
         Refusal::SurfaceRefused { .. } => "That prompt is no longer waiting for an answer.".into(),
         reason => format!("{reason:?}"),
     }

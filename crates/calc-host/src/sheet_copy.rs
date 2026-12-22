@@ -412,9 +412,9 @@ fn layout(host: &HostState, source: SheetId, added: SheetId, edits: &mut Vec<Cel
     let layouts = host.model().definitions().axis_layouts();
     // A new sheet has the workbook's ordinary column width. A width the source gives all its columns goes on
     // each column that states none.
-    let width = host.loaded().sheet(source).and_then(|sheet| {
-        let geometry = sheet.geometry();
-        geometry.default_column_width.or_else(|| {
+    let width = host.default_column_width(source).or_else(|| {
+        let geometry = host.loaded().sheet(source)?.geometry();
+        {
             geometry
                 .base_column_width
                 .filter(|base| *base != 8.0)
@@ -422,7 +422,7 @@ fn layout(host: &HostState, source: SheetId, added: SheetId, edits: &mut Vec<Cel
                     let digit = host.default_digit_px();
                     crate::facts::default_column_pixels(base, digit) / digit
                 })
-        })
+        }
     });
     if let Some(width) = width {
         for column in 1..=Axis::Columns.size() {

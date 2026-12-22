@@ -172,11 +172,18 @@
 }
 .dna-sheet table { table-layout: fixed; border-spacing: 0; border-collapse: separate; user-select: none; }
 .dna-sheet-content {
+    /* Its own block, so that the space before the drawn window stays inside it. */
+    display: flow-root;
     position: relative;
     inline-size: max-content;
     min-inline-size: 100%;
     font-size: calc(1em * var(--dna-worksheet-scale, 1));
 }
+/* The drawn part of the sheet, which stands in the body at its place on the sheet (dna-grid paging.rs), and the far
+   end of what the body scrolls over. The window moves under a scroll that goes on, so nothing may anchor to it. */
+.dna-sheet { overflow-anchor: none; }
+.dna-sheet-window { inline-size: max-content; }
+.dna-sheet-reach { position: absolute; inline-size: 1px; block-size: 1px; visibility: hidden; }
 .dna-sheet-objects, .dna-sheet-selection { position: absolute; overflow: hidden; pointer-events: none; z-index: 2; }
 /* The selection (selection_layer): Excel darkens every selected cell but the active one, text and grid lines too. */
 .dna-sheet-selection > * { position: absolute; box-sizing: border-box; }

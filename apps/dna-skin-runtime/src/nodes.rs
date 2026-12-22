@@ -131,6 +131,8 @@ pub struct Appearance {
     pub value: Reading<StateValue>,
     /// Why it is not enabled, for a tooltip.
     pub reason: Option<String>,
+    /// What it is called now, where that differs from the node's label.
+    pub caption: Option<&'static str>,
 }
 
 /// The appearance of a node from the one state its command has. Every place a command appears calls this
@@ -142,6 +144,7 @@ pub fn appearance(node: &CommandNode, state_of: &dyn Fn(&str) -> Option<CommandS
         checked: Reading::Unsupported,
         value: Reading::Unsupported,
         reason,
+        caption: None,
     };
     if let Some(unavailable) = &node.unavailable {
         return off(Some(unavailable.reason.clone()));
@@ -163,7 +166,7 @@ pub fn appearance(node: &CommandNode, state_of: &dyn Fn(&str) -> Option<CommandS
                     Some(runs) => (runs.enabled, runs.reason),
                     None => (state.enabled, state.reason),
                 };
-                Appearance { enabled, checked: state.checked, value: state.value, reason }
+                Appearance { enabled, checked: state.checked, value: state.value, reason, caption: state.caption }
             }
             None => off(Some("This command is not available here".into())),
         },
@@ -574,6 +577,7 @@ mod tests {
             checked,
             value: Reading::Unsupported,
             reason: (!enabled).then(|| "The sheet is protected".to_owned()),
+            caption: None,
             stamp: None,
             selection_seq: 3,
         };
