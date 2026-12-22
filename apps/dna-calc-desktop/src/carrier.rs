@@ -217,7 +217,7 @@ impl SkinCarrier {
             return self
                 .primary
                 .as_ref()
-                .map(|skin| skin.handle_text(control, bytes));
+                .map(|skin| self.answer(skin, control, bytes));
         }
         if !self.extras.contains_key(&channel) && is_skin_control(control) {
             if let Ok(session) = WireSession::open_blank(regional_options()) {
@@ -226,7 +226,18 @@ impl SkinCarrier {
         }
         self.extras
             .get(&channel)
-            .map(|skin| skin.handle_text(control, bytes))
+            .map(|skin| self.answer(skin, control, bytes))
+    }
+
+    /// Answers one message. A page that acknowledges an update before the next tick gets the
+    /// following one with the answer, so its cost counts here as it does in [`Self::tick`].
+    fn answer(&self, skin: &WireSession, control: &str, bytes: Option<Vec<u8>>) -> Vec<(String, Option<Vec<u8>>)> {
+        let started = Instant::now();
+        let packets = skin.handle_text(control, bytes);
+        if packets.len() > 1 {
+            self.publish_cost.set(started.elapsed());
+        }
+        packets
     }
 
     /// Advances the model clock and bounded calculation slices on every active level-1 channel,
