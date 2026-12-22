@@ -1025,6 +1025,23 @@ pub enum Change {
     Presentation(PresentationChange),
 }
 
+/// What `ModelChange::Clear` takes away from the cells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ClearWhat {
+    /// Clear All: contents, formats, notes, links, validation and merges.
+    All,
+    /// Clear Formats: cell formats, conditional formats and merges.
+    Formats,
+    /// Clear Comments and Notes.
+    Notes,
+    /// Clear Hyperlinks: the cells keep their text and format.
+    Links,
+    /// Remove Hyperlinks: the links and the format of the cells that had one.
+    LinksAndFormats,
+    /// Clear Rules from Selected Cells.
+    ConditionalRules,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ModelChange {
     /// Insert or edit one worksheet cell's hyperlink together with its display text.
@@ -1269,6 +1286,9 @@ pub enum ModelChange {
     },
     /// Increase or Decrease Indent: each cell steps from its own level. New in 1.12.
     StepIndent { areas: Vec<Area>, more: bool },
+    /// Home's Clear menu, except Clear Contents, and Clear Rules from Selected Cells. The areas
+    /// are of one worksheet. New in 1.16.
+    Clear { areas: Vec<Area>, what: ClearWhat },
     /// Merge Across: each row of each area becomes one merged cell holding its first value.
     MergeAcross {
         areas: Vec<Area>,

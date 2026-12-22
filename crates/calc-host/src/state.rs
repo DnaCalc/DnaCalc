@@ -1547,6 +1547,12 @@ impl HostState {
         self.style_number_format(self.styles(), self.cell_style(at))
     }
 
+    /// The ID of the number format of the cell at `at`: a built-in one up to 163, a workbook's own above.
+    pub fn number_format_id(&self, at: CellKey) -> Option<u32> {
+        let format = self.styles().cell_formats.get(self.cell_style(at) as usize)?;
+        Some(format.number_format_id.unwrap_or(0))
+    }
+
     /// The same format resolution for an uncommitted Format Cells preview table.
     pub fn style_number_format<'a>(
         &'a self,

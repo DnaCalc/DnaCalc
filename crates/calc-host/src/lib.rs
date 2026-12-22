@@ -141,6 +141,8 @@ pub use filter::{
     filter_header_values, filter_values, filter_values_for, prepare_filter_header, prepare_filter_reapply,
     prepare_filter_by_cell, prepare_filter_toggle, SelectedCellFilter,
 };
+mod clear;
+pub use clear::{ClearWhat, prepare_clear};
 mod merge;
 pub use merge::{merge_discards, prepare_block_merges};
 mod model_clock;
@@ -188,6 +190,7 @@ pub use paste::{
 pub mod conditional;
 mod copy;
 mod entry;
+mod entry_format;
 mod facts;
 mod goal_seek;
 mod query;
@@ -213,6 +216,7 @@ pub use command::{CellEdit, CommandError, CommandReceipt, HostCommand, dispatch,
 pub use conditional::{BarLook, CellLook, ConditionalFormats, IconLook, LookColor, LookUnderline};
 pub use copy::{COPY_LIMIT, CopyRefusal, CopySnapshot, PasteMode, check_destination};
 pub use shown::{shown_formula, shown_formula_text};
+pub use entry_format::TypedEntry;
 pub use entry::{EntryRefusal, interpret_entry, interpret_entry_in};
 pub use history::{Irreversible, IrreversibleReason, Selection};
 pub use runtime::window_table::WindowView;
