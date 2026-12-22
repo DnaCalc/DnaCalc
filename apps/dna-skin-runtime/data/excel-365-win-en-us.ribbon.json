@@ -2,13 +2,94 @@
  "id": "excel-365-win-en-us",
  "build": "unrecorded",
  "locale": "en-US",
- "evidence": "Key paths carried over from the Classic conformance table. Only definitions without a dna: prefix carry a checked Office idMso. U2.01 (dc-xsjc1) completes and verifies the inventory against Excel.",
+ "evidence": "Key paths carried over from the Classic conformance table. A definition without a dna: prefix carries an Office idMso from one of two sources (dc-1vsn6.4, 2026-12-22): Excel 16.0.20625 gave a label for it through CommandBars.GetLabelMso, or it is in a list Microsoft publishes (MS-CUSTOMUI 3.1.2 Excel 2007; idMSOs supported in Excel for Mac). Neither shows that the control sits at the place given here. A dna: definition has no confirmed id. U2.01 (dc-xsjc1) completes and verifies the inventory against Excel.",
  "nodes": {
   "Bold": {
    "kind": "toggle",
    "label": "Bold",
    "command": "grid.bold",
    "state": "bold"
+  },
+  "Font": {
+   "kind": "combo",
+   "label": "Font",
+   "command": "grid.font-name",
+   "state": "font-name"
+  },
+  "FontSize": {
+   "kind": "combo",
+   "label": "Font Size",
+   "command": "grid.font-size",
+   "state": "font-size"
+  },
+  "FontColorPicker": {
+   "kind": "combo",
+   "label": "Font Color",
+   "command": "grid.font-color"
+  },
+  "CellFillColorPicker": {
+   "kind": "combo",
+   "label": "Fill Color",
+   "command": "grid.fill-color"
+  },
+  "AlignLeft": {
+   "kind": "toggle",
+   "label": "Align Left",
+   "command": "grid.align-left",
+   "state": "horizontal:left"
+  },
+  "AlignCenter": {
+   "kind": "toggle",
+   "label": "Center",
+   "command": "grid.align-center",
+   "state": "horizontal:center"
+  },
+  "AlignRight": {
+   "kind": "toggle",
+   "label": "Align Right",
+   "command": "grid.align-right",
+   "state": "horizontal:right"
+  },
+  "IndentIncreaseExcel": {
+   "kind": "button",
+   "label": "Increase Indent",
+   "command": "grid.increase-indent"
+  },
+  "IndentDecreaseExcel": {
+   "kind": "button",
+   "label": "Decrease Indent",
+   "command": "grid.decrease-indent"
+  },
+  "DecimalsIncrease": {
+   "kind": "button",
+   "label": "Increase Decimal",
+   "command": "grid.increase-decimal"
+  },
+  "DecimalsDecrease": {
+   "kind": "button",
+   "label": "Decrease Decimal",
+   "command": "grid.decrease-decimal"
+  },
+  "AccountingFormat": {
+   "kind": "button",
+   "label": "Accounting Number Format",
+   "command": "grid.currency-style"
+  },
+  "CommaStyle": {
+   "kind": "button",
+   "label": "Comma Style",
+   "command": "grid.comma-style"
+  },
+  "PercentStyle": {
+   "kind": "button",
+   "label": "Percent Style",
+   "command": "grid.format-percentage"
+  },
+  "ZoomClassic": {
+   "kind": "combo",
+   "label": "Zoom",
+   "command": "grid.zoom",
+   "state": "zoom"
   },
   "Italic": {
    "kind": "toggle",
@@ -34,232 +115,232 @@
    "command": "grid.wrap-text",
    "state": "wrap"
   },
-  "dna:classic.add-print-area": {
+  "PrintAreaAddToPrintArea": {
    "kind": "button",
    "label": "Add to Print Area",
    "command": "classic.add-print-area"
   },
-  "dna:classic.clear-print-area": {
+  "PrintAreaClearPrintArea": {
    "kind": "button",
    "label": "Clear Print Area",
    "command": "classic.clear-print-area"
   },
-  "dna:classic.column-width": {
+  "ColumnWidth": {
    "kind": "button",
    "label": "Column Width",
    "command": "classic.column-width"
   },
-  "dna:classic.conditional-new-rule": {
+  "ConditionalFormattingNewRule": {
    "kind": "button",
    "label": "New Rule",
    "command": "classic.conditional-new-rule"
   },
-  "dna:classic.conditional-rules-manager": {
+  "ConditionalFormattingsManage": {
    "kind": "button",
    "label": "Manage Rules",
    "command": "classic.conditional-rules-manager"
   },
-  "dna:classic.create-table": {
+  "TableInsertExcel": {
    "kind": "button",
    "label": "Table",
    "command": "classic.create-table"
   },
-  "dna:classic.data-validation": {
+  "DataValidation": {
    "kind": "button",
    "label": "Data Validation",
    "command": "classic.data-validation"
   },
-  "dna:classic.define-name": {
+  "NameDefine": {
    "kind": "button",
    "label": "Define Name",
    "command": "classic.define-name"
   },
-  "dna:classic.delete-cells": {
+  "CellsDelete": {
    "kind": "button",
    "label": "Delete Cells",
    "command": "classic.delete-cells"
   },
-  "dna:classic.delete-columns": {
+  "SheetColumnsDelete": {
    "kind": "button",
    "label": "Delete Sheet Columns",
    "command": "classic.delete-columns"
   },
-  "dna:classic.delete-rows": {
+  "SheetRowsDelete": {
    "kind": "button",
    "label": "Delete Sheet Rows",
    "command": "classic.delete-rows"
   },
-  "dna:classic.fill-series": {
+  "FillSeries": {
    "kind": "button",
    "label": "Series",
    "command": "classic.fill-series"
   },
-  "dna:classic.find": {
+  "FindDialogExcel": {
    "kind": "button",
    "label": "Find",
    "command": "classic.find"
   },
-  "dna:classic.format-cells": {
+  "FormatCellsDialog": {
    "kind": "button",
    "label": "Format Cells",
    "command": "classic.format-cells"
   },
-  "dna:classic.format-cells-alignment": {
+  "CellAlignmentOptions": {
    "kind": "button",
    "label": "Alignment Settings",
    "command": "classic.format-cells-alignment"
   },
-  "dna:classic.format-cells-font": {
+  "FormatCellsFontDialog": {
    "kind": "button",
    "label": "Font Settings",
    "command": "classic.format-cells-font"
   },
-  "dna:classic.format-cells-number": {
+  "FormatCellsNumberDialog": {
    "kind": "button",
    "label": "Number Format",
    "command": "classic.format-cells-number"
   },
-  "dna:classic.format-painter": {
+  "FormatPainter": {
    "kind": "button",
    "label": "Format Painter",
    "command": "classic.format-painter"
   },
-  "dna:classic.go-to": {
+  "GoTo": {
    "kind": "button",
    "label": "Go To",
    "command": "classic.go-to"
   },
-  "dna:classic.go-to-special": {
+  "GoToSpecial": {
    "kind": "button",
    "label": "Go To Special",
    "command": "classic.go-to-special"
   },
-  "dna:classic.insert-cells": {
+  "CellsInsertDialog": {
    "kind": "button",
    "label": "Insert Cells",
    "command": "classic.insert-cells"
   },
-  "dna:classic.insert-columns": {
+  "SheetColumnsInsert": {
    "kind": "button",
    "label": "Insert Sheet Columns",
    "command": "classic.insert-columns"
   },
-  "dna:classic.insert-page-break": {
+  "PageBreakInsertExcel": {
    "kind": "button",
    "label": "Insert Page Break",
    "command": "classic.insert-page-break"
   },
-  "dna:classic.insert-rows": {
+  "SheetRowsInsert": {
    "kind": "button",
    "label": "Insert Sheet Rows",
    "command": "classic.insert-rows"
   },
-  "dna:classic.merge-across": {
+  "MergeCellsAcross": {
    "kind": "button",
    "label": "Merge Across",
    "command": "classic.merge-across"
   },
-  "dna:classic.merge-cells": {
+  "MergeCells": {
    "kind": "button",
    "label": "Merge Cells",
    "command": "classic.merge-cells"
   },
-  "dna:classic.merge-center": {
+  "MergeCenter": {
    "kind": "button",
    "label": "Merge & Center",
    "command": "classic.merge-center"
   },
-  "dna:classic.name-manager": {
+  "NameManager": {
    "kind": "button",
    "label": "Name Manager",
    "command": "classic.name-manager"
   },
-  "dna:classic.page-setup": {
+  "PageSetupPageDialog": {
    "kind": "button",
    "label": "Page Setup",
    "command": "classic.page-setup"
   },
-  "dna:classic.paste-all": {
+  "Paste": {
    "kind": "button",
    "label": "Paste",
    "command": "classic.paste-all"
   },
-  "dna:classic.paste-formatting": {
+  "PasteFormatting": {
    "kind": "button",
    "label": "Paste Formatting",
    "command": "classic.paste-formatting"
   },
-  "dna:classic.paste-formulas": {
+  "PasteFormulas": {
    "kind": "button",
    "label": "Paste Formulas",
    "command": "classic.paste-formulas"
   },
-  "dna:classic.paste-formulas-number-formats": {
+  "PasteFormulasAndNumberFormatting": {
    "kind": "button",
    "label": "Paste Formulas and Number Formatting",
    "command": "classic.paste-formulas-number-formats"
   },
-  "dna:classic.paste-link": {
+  "PasteLink": {
    "kind": "button",
    "label": "Paste Link",
    "command": "classic.paste-link"
   },
-  "dna:classic.paste-no-borders": {
+  "PasteNoBorders": {
    "kind": "button",
    "label": "Paste No Borders",
    "command": "classic.paste-no-borders"
   },
-  "dna:classic.paste-special": {
+  "PasteSpecialDialog": {
    "kind": "button",
    "label": "Paste Special",
    "command": "classic.paste-special"
   },
-  "dna:classic.paste-transpose": {
+  "PasteTranspose": {
    "kind": "button",
    "label": "Paste Transpose",
    "command": "classic.paste-transpose"
   },
-  "dna:classic.paste-values": {
+  "PasteValues": {
    "kind": "button",
    "label": "Paste Values",
    "command": "classic.paste-values"
   },
-  "dna:classic.paste-values-number-formats": {
+  "PasteValuesAndNumberFormatting": {
    "kind": "button",
    "label": "Paste Values and Number Formatting",
    "command": "classic.paste-values-number-formats"
   },
-  "dna:classic.print-preview": {
+  "PrintPreviewAndPrint": {
    "kind": "button",
    "label": "Print",
    "command": "classic.print-preview"
   },
-  "dna:classic.print-titles": {
+  "PrintTitles": {
    "kind": "button",
    "label": "Print Titles",
    "command": "classic.print-titles"
   },
-  "dna:classic.remove-page-break": {
+  "PageBreakRemove": {
    "kind": "button",
    "label": "Remove Page Break",
    "command": "classic.remove-page-break"
   },
-  "dna:classic.replace": {
+  "ReplaceDialog": {
    "kind": "button",
    "label": "Replace",
    "command": "classic.replace"
   },
-  "dna:classic.reset-page-breaks": {
+  "PageBreaksResetAll": {
    "kind": "button",
    "label": "Reset All Page Breaks",
    "command": "classic.reset-page-breaks"
   },
-  "dna:classic.row-height": {
+  "RowHeight": {
    "kind": "button",
    "label": "Row Height",
    "command": "classic.row-height"
   },
-  "dna:classic.scenarios": {
+  "ScenarioManager": {
    "kind": "button",
    "label": "Scenario Manager",
    "command": "classic.scenarios"
@@ -269,17 +350,17 @@
    "label": "Values",
    "command": "classic.select-paste-special-values"
   },
-  "dna:classic.set-print-area": {
+  "PrintAreaSetPrintArea": {
    "kind": "button",
    "label": "Set Print Area",
    "command": "classic.set-print-area"
   },
-  "dna:classic.sort": {
+  "SortDialog": {
    "kind": "button",
    "label": "Sort",
    "command": "classic.sort"
   },
-  "dna:classic.unmerge-cells": {
+  "UnmergeCells": {
    "kind": "button",
    "label": "Unmerge Cells",
    "command": "classic.unmerge-cells"
@@ -289,17 +370,17 @@
    "label": "Evaluate Formula",
    "command": "explorer.dock"
   },
-  "dna:file.close": {
+  "FileClose": {
    "kind": "button",
    "label": "Close",
    "command": "file.close"
   },
-  "dna:file.new": {
+  "FileNew": {
    "kind": "button",
    "label": "New",
    "command": "file.new"
   },
-  "dna:file.open": {
+  "FileOpen": {
    "kind": "button",
    "label": "Open",
    "command": "file.open"
@@ -309,67 +390,67 @@
    "label": "Options",
    "command": "file.options"
   },
-  "dna:file.save": {
+  "FileSave": {
    "kind": "button",
    "label": "Save",
    "command": "file.save"
   },
-  "dna:file.save-as": {
+  "FileSaveAs": {
    "kind": "button",
    "label": "Save As",
    "command": "file.save-as"
   },
-  "dna:grid.all-borders": {
+  "BordersAll": {
    "kind": "button",
    "label": "All Borders",
    "command": "grid.all-borders"
   },
-  "dna:grid.autofit-columns": {
+  "ColumnWidthAutoFit": {
    "kind": "button",
    "label": "AutoFit Column Width",
    "command": "grid.autofit-columns"
   },
-  "dna:grid.autofit-rows": {
+  "RowHeightAutoFit": {
    "kind": "button",
    "label": "AutoFit Row Height",
    "command": "grid.autofit-rows"
   },
-  "dna:grid.bottom-border": {
+  "BorderBottomNoToggle": {
    "kind": "button",
    "label": "Bottom Border",
    "command": "grid.bottom-border"
   },
-  "dna:grid.clear-contents": {
+  "ClearContents": {
    "kind": "button",
    "label": "Clear Contents",
    "command": "grid.clear-contents"
   },
-  "dna:grid.clear-traces": {
+  "TraceRemoveAllArrows": {
    "kind": "button",
    "label": "Remove All Arrows",
    "command": "grid.clear-traces"
   },
-  "dna:grid.double-bottom-border": {
+  "BorderDoubleBottom": {
    "kind": "button",
    "label": "Bottom Double Border",
    "command": "grid.double-bottom-border"
   },
-  "dna:grid.fill-down": {
+  "FillDown": {
    "kind": "button",
    "label": "Down",
    "command": "grid.fill-down"
   },
-  "dna:grid.fill-left": {
+  "FillLeft": {
    "kind": "button",
    "label": "Left",
    "command": "grid.fill-left"
   },
-  "dna:grid.fill-right": {
+  "FillRight": {
    "kind": "button",
    "label": "Right",
    "command": "grid.fill-right"
   },
-  "dna:grid.fill-up": {
+  "FillUp": {
    "kind": "button",
    "label": "Up",
    "command": "grid.fill-up"
@@ -379,153 +460,153 @@
    "label": "Flash Fill",
    "command": "grid.flash-fill"
   },
-  "dna:grid.freeze-first-column": {
+  "FreezeFirstColumn": {
    "kind": "button",
    "label": "Freeze First Column",
    "command": "grid.freeze-first-column"
   },
-  "dna:grid.freeze-panes": {
+  "FreezePanes": {
    "kind": "button",
    "label": "Freeze Panes",
    "command": "grid.freeze-panes"
   },
-  "dna:grid.freeze-top-row": {
+  "FreezeTopRow": {
    "kind": "button",
    "label": "Freeze Top Row",
    "command": "grid.freeze-top-row"
   },
-  "dna:grid.group": {
+  "OutlineGroup": {
    "kind": "button",
    "label": "Group",
    "command": "grid.group"
   },
-  "dna:grid.hide-columns": {
+  "ColumnsHide": {
    "kind": "button",
    "label": "Hide Columns",
    "command": "grid.hide-columns"
   },
-  "dna:grid.hide-detail": {
+  "OutlineHideDetail": {
    "kind": "button",
    "label": "Hide Detail",
    "command": "grid.hide-detail"
   },
-  "dna:grid.hide-rows": {
+  "RowsHide": {
    "kind": "button",
    "label": "Hide Rows",
    "command": "grid.hide-rows"
   },
-  "dna:grid.left-border": {
+  "BorderLeftNoToggle": {
    "kind": "button",
    "label": "Left Border",
    "command": "grid.left-border"
   },
-  "dna:grid.no-border": {
+  "BorderNone": {
    "kind": "button",
    "label": "No Border",
    "command": "grid.no-border"
   },
-  "dna:grid.outline-border": {
+  "BorderOutside": {
    "kind": "button",
    "label": "Outside Borders",
    "command": "grid.outline-border"
   },
-  "dna:grid.right-border": {
+  "BorderRightNoToggle": {
    "kind": "button",
    "label": "Right Border",
    "command": "grid.right-border"
   },
-  "dna:grid.show-detail": {
+  "OutlineShowDetail": {
    "kind": "button",
    "label": "Show Detail",
    "command": "grid.show-detail"
   },
-  "dna:grid.thick-bottom-border": {
+  "BorderThickBottom": {
    "kind": "button",
    "label": "Thick Bottom Border",
    "command": "grid.thick-bottom-border"
   },
-  "dna:grid.thick-outside-borders": {
+  "BorderThickOutside": {
    "kind": "button",
    "label": "Thick Outside Borders",
    "command": "grid.thick-outside-borders"
   },
-  "dna:grid.toggle-filter": {
+  "Filter": {
    "kind": "button",
    "label": "Filter",
    "command": "grid.toggle-filter"
   },
-  "dna:grid.toggle-formulas": {
+  "ShowFormulas": {
    "kind": "button",
    "label": "Show Formulas",
    "command": "grid.toggle-formulas"
   },
-  "dna:grid.toggle-gridlines": {
+  "GridlinesExcel": {
    "kind": "toggle",
    "label": "Gridlines",
    "command": "grid.toggle-gridlines",
    "state": "gridlines"
   },
-  "dna:grid.top-border": {
+  "BorderTopNoToggle": {
    "kind": "button",
    "label": "Top Border",
    "command": "grid.top-border"
   },
-  "dna:grid.top-bottom-border": {
+  "BorderTopAndBottom": {
    "kind": "button",
    "label": "Top and Bottom Border",
    "command": "grid.top-bottom-border"
   },
-  "dna:grid.top-double-bottom-border": {
+  "BorderTopAndDoubleBottom": {
    "kind": "button",
    "label": "Top and Double Bottom Border",
    "command": "grid.top-double-bottom-border"
   },
-  "dna:grid.top-thick-bottom-border": {
+  "BorderTopAndThickBottom": {
    "kind": "button",
    "label": "Top and Thick Bottom Border",
    "command": "grid.top-thick-bottom-border"
   },
-  "dna:grid.trace-dependents": {
+  "TraceDependents": {
    "kind": "button",
    "label": "Trace Dependents",
    "command": "grid.trace-dependents"
   },
-  "dna:grid.trace-precedents": {
+  "TracePrecedents": {
    "kind": "button",
    "label": "Trace Precedents",
    "command": "grid.trace-precedents"
   },
-  "dna:grid.ungroup": {
+  "OutlineUngroup": {
    "kind": "button",
    "label": "Ungroup",
    "command": "grid.ungroup"
   },
-  "dna:grid.unhide-columns": {
+  "ColumnsUnhide": {
    "kind": "button",
    "label": "Unhide Columns",
    "command": "grid.unhide-columns"
   },
-  "dna:grid.unhide-rows": {
+  "RowsUnhide": {
    "kind": "button",
    "label": "Unhide Rows",
    "command": "grid.unhide-rows"
   },
-  "dna:grid.view-normal": {
+  "ViewNormalViewExcel": {
    "kind": "button",
    "label": "Normal View",
    "command": "grid.view-normal"
   },
-  "dna:grid.view-page-break-preview": {
+  "ViewPageBreakPreviewView": {
    "kind": "button",
    "label": "Page Break Preview",
    "command": "grid.view-page-break-preview"
   },
-  "dna:grid.view-page-layout": {
+  "ViewPageLayoutView": {
    "kind": "button",
    "label": "Page Layout View",
    "command": "grid.view-page-layout"
   },
-  "dna:group.a-g-group": {
+  "OutlineGroupMenu": {
    "kind": "menu",
    "label": "Group"
   },
@@ -533,19 +614,19 @@
    "kind": "menu",
    "label": "Sort"
   },
-  "dna:group.a-u-ungroup": {
+  "OutlineUngroupMenu": {
    "kind": "menu",
    "label": "Ungroup"
   },
-  "dna:group.a-v-data-tools": {
+  "GroupDataTools": {
    "kind": "menu",
    "label": "Data Tools"
   },
-  "dna:group.a-w-what-if-analysis": {
+  "WhatIfAnalysisMenu": {
    "kind": "menu",
    "label": "What-If Analysis"
   },
-  "dna:group.h-b-borders": {
+  "BordersGallery": {
    "kind": "menu",
    "label": "Borders"
   },
@@ -553,87 +634,87 @@
    "kind": "menu",
    "label": "Delete"
   },
-  "dna:group.h-e-clear": {
+  "ClearMenu": {
    "kind": "menu",
    "label": "Clear"
   },
-  "dna:group.h-f-d-find-and-select": {
+  "SelectMenuExcel": {
    "kind": "menu",
    "label": "Find and Select"
   },
-  "dna:group.h-f-editing": {
+  "GroupEditingExcel": {
    "kind": "menu",
    "label": "Editing"
   },
-  "dna:group.h-f-i-fill": {
+  "FillMenu": {
    "kind": "menu",
    "label": "Fill"
   },
-  "dna:group.h-i-insert": {
+  "InsertCellstMenu": {
    "kind": "menu",
    "label": "Insert"
   },
-  "dna:group.h-l-conditional-formatting": {
+  "ConditionalFormattingMenu": {
    "kind": "menu",
    "label": "Conditional Formatting"
   },
-  "dna:group.h-m-merge-center": {
+  "MergeCenterMenu": {
    "kind": "menu",
    "label": "Merge & Center"
   },
-  "dna:group.h-o-format": {
+  "FormatCellsMenu": {
    "kind": "menu",
    "label": "Format"
   },
-  "dna:group.h-o-u-hide-and-unhide": {
+  "HideAndUnhideMenu": {
    "kind": "menu",
    "label": "Hide and Unhide"
   },
-  "dna:group.h-v-paste": {
+  "PasteMenu": {
    "kind": "menu",
    "label": "Paste"
   },
-  "dna:group.home.alignment": {
+  "GroupAlignmentExcel": {
    "kind": "group",
    "label": "Alignment"
   },
-  "dna:group.home.clipboard": {
+  "GroupClipboard": {
    "kind": "group",
    "label": "Clipboard"
   },
-  "dna:group.home.font": {
+  "GroupFont": {
    "kind": "group",
    "label": "Font"
   },
-  "dna:group.m-a-remove-arrows": {
+  "TraceRemoveArrowsMenu": {
    "kind": "menu",
    "label": "Remove Arrows"
   },
-  "dna:group.m-m-define-name": {
+  "NameDefineMenu": {
    "kind": "menu",
    "label": "Define Name"
   },
-  "dna:group.p-b-breaks": {
+  "PageBreakMenu": {
    "kind": "menu",
    "label": "Breaks"
   },
-  "dna:group.p-r-print-area": {
+  "PrintAreaMenu": {
    "kind": "menu",
    "label": "Print Area"
   },
-  "dna:group.p-s-page-setup": {
+  "GroupPageSetup": {
    "kind": "menu",
    "label": "Page Setup"
   },
-  "dna:group.r-p-protect": {
+  "GroupProtectExcel": {
    "kind": "menu",
    "label": "Protect"
   },
-  "dna:group.w-f-freeze-panes": {
+  "ViewFreezePanesGallery": {
    "kind": "menu",
    "label": "Freeze Panes"
   },
-  "dna:group.w-v-show": {
+  "GroupViewShowHide": {
    "kind": "menu",
    "label": "Show"
   },
@@ -641,7 +722,7 @@
    "kind": "menu",
    "label": "Edit"
   },
-  "dna:pending.across-worksheets": {
+  "FillAcrossWorksheets": {
    "kind": "button",
    "label": "Across Worksheets",
    "missing": {
@@ -649,7 +730,7 @@
     "reason": "Not modelled yet"
    }
   },
-  "dna:pending.goal-seek": {
+  "GoalSeek": {
    "kind": "button",
    "label": "Goal Seek",
    "missing": {
@@ -657,7 +738,7 @@
     "reason": "Not modelled yet"
    }
   },
-  "dna:pending.justify": {
+  "FillJustify": {
    "kind": "button",
    "label": "Justify",
    "missing": {
@@ -665,7 +746,7 @@
     "reason": "Not modelled yet"
    }
   },
-  "dna:pending.protect-sheet": {
+  "SheetProtect": {
    "kind": "button",
    "label": "Protect Sheet",
    "missing": {
@@ -677,12 +758,12 @@
    "kind": "quick-access",
    "label": "Quick Access"
   },
-  "dna:sheet.rename": {
+  "SheetRename": {
    "kind": "button",
    "label": "Rename Sheet",
    "command": "sheet.rename"
   },
-  "dna:shell.search": {
+  "TellMe": {
    "kind": "button",
    "label": "Command Search",
    "command": "shell.search"
@@ -692,40 +773,40 @@
    "label": "Customisation Studio",
    "command": "studio.open"
   },
-  "dna:tab.data": {
+  "TabData": {
    "kind": "tab",
    "label": "Data"
   },
-  "dna:tab.developer": {
+  "TabDeveloper": {
    "kind": "tab",
    "label": "Developer"
   },
-  "dna:tab.file": {
+  "FileMenu": {
    "kind": "button",
    "label": "File",
    "command": "file.page"
   },
-  "dna:tab.formulas": {
+  "TabFormulas": {
    "kind": "tab",
    "label": "Formulas"
   },
-  "dna:tab.home": {
+  "TabHome": {
    "kind": "tab",
    "label": "Home"
   },
-  "dna:tab.insert": {
+  "TabInsert": {
    "kind": "tab",
    "label": "Insert"
   },
-  "dna:tab.page-layout": {
+  "TabPageLayoutExcel": {
    "kind": "tab",
    "label": "Page Layout"
   },
-  "dna:tab.review": {
+  "TabReview": {
    "kind": "tab",
    "label": "Review"
   },
-  "dna:tab.view": {
+  "TabView": {
    "kind": "tab",
    "label": "View"
   }
@@ -733,37 +814,37 @@
  "backstage": [
   {
    "key": "f",
-   "ref": "dna:tab.file",
+   "ref": "FileMenu",
    "keytip": "F",
    "children": [
     {
      "key": "f-n",
-     "ref": "dna:file.new",
+     "ref": "FileNew",
      "keytip": "N"
     },
     {
      "key": "f-o",
-     "ref": "dna:file.open",
+     "ref": "FileOpen",
      "keytip": "O"
     },
     {
      "key": "f-s",
-     "ref": "dna:file.save",
+     "ref": "FileSave",
      "keytip": "S"
     },
     {
      "key": "f-a",
-     "ref": "dna:file.save-as",
+     "ref": "FileSaveAs",
      "keytip": "A"
     },
     {
      "key": "f-p",
-     "ref": "dna:classic.print-preview",
+     "ref": "PrintPreviewAndPrint",
      "keytip": "P"
     },
     {
      "key": "f-c",
-     "ref": "dna:file.close",
+     "ref": "FileClose",
      "keytip": "C"
     },
     {
@@ -777,66 +858,66 @@
  "tabs": [
   {
    "key": "h",
-   "ref": "dna:tab.home",
+   "ref": "TabHome",
    "keytip": "H",
    "children": [
     {
      "key": "home-clipboard",
-     "ref": "dna:group.home.clipboard",
+     "ref": "GroupClipboard",
      "children": [
       {
        "key": "h-v",
-       "ref": "dna:group.h-v-paste",
+       "ref": "PasteMenu",
        "keytip": "V",
        "children": [
         {
          "key": "h-v-v",
-         "ref": "dna:classic.paste-values",
+         "ref": "PasteValues",
          "keytip": "V"
         },
         {
          "key": "h-v-f",
-         "ref": "dna:classic.paste-formulas",
+         "ref": "PasteFormulas",
          "keytip": "F"
         },
         {
          "key": "h-v-t",
-         "ref": "dna:classic.paste-transpose",
+         "ref": "PasteTranspose",
          "keytip": "T"
         },
         {
          "key": "h-v-p",
-         "ref": "dna:classic.paste-all",
+         "ref": "Paste",
          "keytip": "P"
         },
         {
          "key": "h-v-a",
-         "ref": "dna:classic.paste-values-number-formats",
+         "ref": "PasteValuesAndNumberFormatting",
          "keytip": "A"
         },
         {
          "key": "h-v-o",
-         "ref": "dna:classic.paste-formulas-number-formats",
+         "ref": "PasteFormulasAndNumberFormatting",
          "keytip": "O"
         },
         {
          "key": "h-v-r",
-         "ref": "dna:classic.paste-formatting",
+         "ref": "PasteFormatting",
          "keytip": "R"
         },
         {
          "key": "h-v-b",
-         "ref": "dna:classic.paste-no-borders",
+         "ref": "PasteNoBorders",
          "keytip": "B"
         },
         {
          "key": "h-v-n",
-         "ref": "dna:classic.paste-link",
+         "ref": "PasteLink",
          "keytip": "N"
         },
         {
          "key": "h-v-s",
-         "ref": "dna:classic.paste-special",
+         "ref": "PasteSpecialDialog",
          "keytip": "S"
         }
        ]
@@ -845,7 +926,7 @@
     },
     {
      "key": "home-font",
-     "ref": "dna:group.home.font",
+     "ref": "GroupFont",
      "children": [
       {
        "key": "h-1",
@@ -866,7 +947,7 @@
     },
     {
      "key": "home-alignment",
-     "ref": "dna:group.home.alignment",
+     "ref": "GroupAlignmentExcel",
      "children": [
       {
        "key": "h-w",
@@ -875,27 +956,27 @@
       },
       {
        "key": "h-m",
-       "ref": "dna:group.h-m-merge-center",
+       "ref": "MergeCenterMenu",
        "keytip": "M",
        "children": [
         {
          "key": "h-m-c",
-         "ref": "dna:classic.merge-center",
+         "ref": "MergeCenter",
          "keytip": "C"
         },
         {
          "key": "h-m-a",
-         "ref": "dna:classic.merge-across",
+         "ref": "MergeCellsAcross",
          "keytip": "A"
         },
         {
          "key": "h-m-m",
-         "ref": "dna:classic.merge-cells",
+         "ref": "MergeCells",
          "keytip": "M"
         },
         {
          "key": "h-m-u",
-         "ref": "dna:classic.unmerge-cells",
+         "ref": "UnmergeCells",
          "keytip": "U"
         }
        ]
@@ -904,217 +985,217 @@
     },
     {
      "key": "h-e",
-     "ref": "dna:group.h-e-clear",
+     "ref": "ClearMenu",
      "keytip": "E",
      "children": [
       {
        "key": "h-e-c",
-       "ref": "dna:grid.clear-contents",
+       "ref": "ClearContents",
        "keytip": "C"
       }
      ]
     },
     {
      "key": "h-o",
-     "ref": "dna:group.h-o-format",
+     "ref": "FormatCellsMenu",
      "keytip": "O",
      "children": [
       {
        "key": "h-o-r",
-       "ref": "dna:sheet.rename",
+       "ref": "SheetRename",
        "keytip": "R"
       },
       {
        "key": "h-o-i",
-       "ref": "dna:grid.autofit-columns",
+       "ref": "ColumnWidthAutoFit",
        "keytip": "I"
       },
       {
        "key": "h-o-a",
-       "ref": "dna:grid.autofit-rows",
+       "ref": "RowHeightAutoFit",
        "keytip": "A"
       },
       {
        "key": "h-o-u",
-       "ref": "dna:group.h-o-u-hide-and-unhide",
+       "ref": "HideAndUnhideMenu",
        "keytip": "U",
        "children": [
         {
          "key": "h-o-u-c",
-         "ref": "dna:grid.hide-columns",
+         "ref": "ColumnsHide",
          "keytip": "C"
         },
         {
          "key": "h-o-u-r",
-         "ref": "dna:grid.hide-rows",
+         "ref": "RowsHide",
          "keytip": "R"
         },
         {
          "key": "h-o-u-o",
-         "ref": "dna:grid.unhide-rows",
+         "ref": "RowsUnhide",
          "keytip": "O"
         },
         {
          "key": "h-o-u-l",
-         "ref": "dna:grid.unhide-columns",
+         "ref": "ColumnsUnhide",
          "keytip": "L"
         }
        ]
       },
       {
        "key": "h-o-e",
-       "ref": "dna:classic.format-cells",
+       "ref": "FormatCellsDialog",
        "keytip": "E"
       },
       {
        "key": "h-o-h",
-       "ref": "dna:classic.row-height",
+       "ref": "RowHeight",
        "keytip": "H"
       },
       {
        "key": "h-o-w",
-       "ref": "dna:classic.column-width",
+       "ref": "ColumnWidth",
        "keytip": "W"
       }
      ]
     },
     {
      "key": "h-b",
-     "ref": "dna:group.h-b-borders",
+     "ref": "BordersGallery",
      "keytip": "B",
      "children": [
       {
        "key": "h-b-o",
-       "ref": "dna:grid.bottom-border",
+       "ref": "BorderBottomNoToggle",
        "keytip": "O"
       },
       {
        "key": "h-b-p",
-       "ref": "dna:grid.top-border",
+       "ref": "BorderTopNoToggle",
        "keytip": "P"
       },
       {
        "key": "h-b-l",
-       "ref": "dna:grid.left-border",
+       "ref": "BorderLeftNoToggle",
        "keytip": "L"
       },
       {
        "key": "h-b-r",
-       "ref": "dna:grid.right-border",
+       "ref": "BorderRightNoToggle",
        "keytip": "R"
       },
       {
        "key": "h-b-a",
-       "ref": "dna:grid.all-borders",
+       "ref": "BordersAll",
        "keytip": "A"
       },
       {
        "key": "h-b-s",
-       "ref": "dna:grid.outline-border",
+       "ref": "BorderOutside",
        "keytip": "S"
       },
       {
        "key": "h-b-t",
-       "ref": "dna:grid.thick-outside-borders",
+       "ref": "BorderThickOutside",
        "keytip": "T"
       },
       {
        "key": "h-b-n",
-       "ref": "dna:grid.no-border",
+       "ref": "BorderNone",
        "keytip": "N"
       },
       {
        "key": "h-b-b",
-       "ref": "dna:grid.double-bottom-border",
+       "ref": "BorderDoubleBottom",
        "keytip": "B"
       },
       {
        "key": "h-b-h",
-       "ref": "dna:grid.thick-bottom-border",
+       "ref": "BorderThickBottom",
        "keytip": "H"
       },
       {
        "key": "h-b-d",
-       "ref": "dna:grid.top-bottom-border",
+       "ref": "BorderTopAndBottom",
        "keytip": "D"
       },
       {
        "key": "h-b-c",
-       "ref": "dna:grid.top-thick-bottom-border",
+       "ref": "BorderTopAndThickBottom",
        "keytip": "C"
       },
       {
        "key": "h-b-u",
-       "ref": "dna:grid.top-double-bottom-border",
+       "ref": "BorderTopAndDoubleBottom",
        "keytip": "U"
       }
      ]
     },
     {
      "key": "h-l",
-     "ref": "dna:group.h-l-conditional-formatting",
+     "ref": "ConditionalFormattingMenu",
      "keytip": "L",
      "children": [
       {
        "key": "h-l-n",
-       "ref": "dna:classic.conditional-new-rule",
+       "ref": "ConditionalFormattingNewRule",
        "keytip": "N"
       },
       {
        "key": "h-l-r",
-       "ref": "dna:classic.conditional-rules-manager",
+       "ref": "ConditionalFormattingsManage",
        "keytip": "R"
       }
      ]
     },
     {
      "key": "h-f",
-     "ref": "dna:group.h-f-editing",
+     "ref": "GroupEditingExcel",
      "keytip": "F",
      "children": [
       {
        "key": "h-f-p",
-       "ref": "dna:classic.format-painter",
+       "ref": "FormatPainter",
        "keytip": "P"
       },
       {
        "key": "h-f-i",
-       "ref": "dna:group.h-f-i-fill",
+       "ref": "FillMenu",
        "keytip": "I",
        "children": [
         {
          "key": "h-f-i-d",
-         "ref": "dna:grid.fill-down",
+         "ref": "FillDown",
          "keytip": "D"
         },
         {
          "key": "h-f-i-r",
-         "ref": "dna:grid.fill-right",
+         "ref": "FillRight",
          "keytip": "R"
         },
         {
          "key": "h-f-i-u",
-         "ref": "dna:grid.fill-up",
+         "ref": "FillUp",
          "keytip": "U"
         },
         {
          "key": "h-f-i-l",
-         "ref": "dna:grid.fill-left",
+         "ref": "FillLeft",
          "keytip": "L"
         },
         {
          "key": "h-f-i-a",
-         "ref": "dna:pending.across-worksheets",
+         "ref": "FillAcrossWorksheets",
          "keytip": "A"
         },
         {
          "key": "h-f-i-s",
-         "ref": "dna:classic.fill-series",
+         "ref": "FillSeries",
          "keytip": "S"
         },
         {
          "key": "h-f-i-j",
-         "ref": "dna:pending.justify",
+         "ref": "FillJustify",
          "keytip": "J"
         },
         {
@@ -1126,42 +1207,42 @@
       },
       {
        "key": "h-f-n",
-       "ref": "dna:classic.format-cells-font",
+       "ref": "FormatCellsFontDialog",
        "keytip": "N"
       },
       {
        "key": "h-f-m",
-       "ref": "dna:classic.format-cells-number",
+       "ref": "FormatCellsNumberDialog",
        "keytip": "M"
       },
       {
        "key": "h-f-a",
-       "ref": "dna:classic.format-cells-alignment",
+       "ref": "CellAlignmentOptions",
        "keytip": "A"
       },
       {
        "key": "h-f-d",
-       "ref": "dna:group.h-f-d-find-and-select",
+       "ref": "SelectMenuExcel",
        "keytip": "D",
        "children": [
         {
          "key": "h-f-d-g",
-         "ref": "dna:classic.go-to",
+         "ref": "GoTo",
          "keytip": "G"
         },
         {
          "key": "h-f-d-s",
-         "ref": "dna:classic.go-to-special",
+         "ref": "GoToSpecial",
          "keytip": "S"
         },
         {
          "key": "h-f-d-f",
-         "ref": "dna:classic.find",
+         "ref": "FindDialogExcel",
          "keytip": "F"
         },
         {
          "key": "h-f-d-r",
-         "ref": "dna:classic.replace",
+         "ref": "ReplaceDialog",
          "keytip": "R"
         }
        ]
@@ -1170,22 +1251,22 @@
     },
     {
      "key": "h-i",
-     "ref": "dna:group.h-i-insert",
+     "ref": "InsertCellstMenu",
      "keytip": "I",
      "children": [
       {
        "key": "h-i-i",
-       "ref": "dna:classic.insert-cells",
+       "ref": "CellsInsertDialog",
        "keytip": "I"
       },
       {
        "key": "h-i-r",
-       "ref": "dna:classic.insert-rows",
+       "ref": "SheetRowsInsert",
        "keytip": "R"
       },
       {
        "key": "h-i-c",
-       "ref": "dna:classic.insert-columns",
+       "ref": "SheetColumnsInsert",
        "keytip": "C"
       }
      ]
@@ -1197,17 +1278,17 @@
      "children": [
       {
        "key": "h-d-d",
-       "ref": "dna:classic.delete-cells",
+       "ref": "CellsDelete",
        "keytip": "D"
       },
       {
        "key": "h-d-r",
-       "ref": "dna:classic.delete-rows",
+       "ref": "SheetRowsDelete",
        "keytip": "R"
       },
       {
        "key": "h-d-c",
-       "ref": "dna:classic.delete-columns",
+       "ref": "SheetColumnsDelete",
        "keytip": "C"
       }
      ]
@@ -1216,129 +1297,129 @@
   },
   {
    "key": "n",
-   "ref": "dna:tab.insert",
+   "ref": "TabInsert",
    "keytip": "N",
    "children": [
     {
      "key": "n-t",
-     "ref": "dna:classic.create-table",
+     "ref": "TableInsertExcel",
      "keytip": "T"
     }
    ]
   },
   {
    "key": "p",
-   "ref": "dna:tab.page-layout",
+   "ref": "TabPageLayoutExcel",
    "keytip": "P",
    "children": [
     {
      "key": "p-s",
-     "ref": "dna:group.p-s-page-setup",
+     "ref": "GroupPageSetup",
      "keytip": "S",
      "children": [
       {
        "key": "p-s-p",
-       "ref": "dna:classic.page-setup",
+       "ref": "PageSetupPageDialog",
        "keytip": "P"
       }
      ]
     },
     {
      "key": "p-r",
-     "ref": "dna:group.p-r-print-area",
+     "ref": "PrintAreaMenu",
      "keytip": "R",
      "children": [
       {
        "key": "p-r-s",
-       "ref": "dna:classic.set-print-area",
+       "ref": "PrintAreaSetPrintArea",
        "keytip": "S"
       },
       {
        "key": "p-r-a",
-       "ref": "dna:classic.add-print-area",
+       "ref": "PrintAreaAddToPrintArea",
        "keytip": "A"
       },
       {
        "key": "p-r-c",
-       "ref": "dna:classic.clear-print-area",
+       "ref": "PrintAreaClearPrintArea",
        "keytip": "C"
       }
      ]
     },
     {
      "key": "p-b",
-     "ref": "dna:group.p-b-breaks",
+     "ref": "PageBreakMenu",
      "keytip": "B",
      "children": [
       {
        "key": "p-b-i",
-       "ref": "dna:classic.insert-page-break",
+       "ref": "PageBreakInsertExcel",
        "keytip": "I"
       },
       {
        "key": "p-b-r",
-       "ref": "dna:classic.remove-page-break",
+       "ref": "PageBreakRemove",
        "keytip": "R"
       },
       {
        "key": "p-b-a",
-       "ref": "dna:classic.reset-page-breaks",
+       "ref": "PageBreaksResetAll",
        "keytip": "A"
       }
      ]
     },
     {
      "key": "p-i",
-     "ref": "dna:classic.print-titles",
+     "ref": "PrintTitles",
      "keytip": "I"
     }
    ]
   },
   {
    "key": "m",
-   "ref": "dna:tab.formulas",
+   "ref": "TabFormulas",
    "keytip": "M",
    "children": [
     {
      "key": "m-n",
-     "ref": "dna:classic.name-manager",
+     "ref": "NameManager",
      "keytip": "N"
     },
     {
      "key": "m-m",
-     "ref": "dna:group.m-m-define-name",
+     "ref": "NameDefineMenu",
      "keytip": "M",
      "children": [
       {
        "key": "m-m-d",
-       "ref": "dna:classic.define-name",
+       "ref": "NameDefine",
        "keytip": "D"
       }
      ]
     },
     {
      "key": "m-h",
-     "ref": "dna:grid.toggle-formulas",
+     "ref": "ShowFormulas",
      "keytip": "H"
     },
     {
      "key": "m-p",
-     "ref": "dna:grid.trace-precedents",
+     "ref": "TracePrecedents",
      "keytip": "P"
     },
     {
      "key": "m-d",
-     "ref": "dna:grid.trace-dependents",
+     "ref": "TraceDependents",
      "keytip": "D"
     },
     {
      "key": "m-a",
-     "ref": "dna:group.m-a-remove-arrows",
+     "ref": "TraceRemoveArrowsMenu",
      "keytip": "A",
      "children": [
       {
        "key": "m-a-a",
-       "ref": "dna:grid.clear-traces",
+       "ref": "TraceRemoveAllArrows",
        "keytip": "A"
       }
      ]
@@ -1352,53 +1433,53 @@
   },
   {
    "key": "a",
-   "ref": "dna:tab.data",
+   "ref": "TabData",
    "keytip": "A",
    "children": [
     {
      "key": "a-v",
-     "ref": "dna:group.a-v-data-tools",
+     "ref": "GroupDataTools",
      "keytip": "V",
      "children": [
       {
        "key": "a-v-v",
-       "ref": "dna:classic.data-validation",
+       "ref": "DataValidation",
        "keytip": "V"
       }
      ]
     },
     {
      "key": "a-g",
-     "ref": "dna:group.a-g-group",
+     "ref": "OutlineGroupMenu",
      "keytip": "G",
      "children": [
       {
        "key": "a-g-g",
-       "ref": "dna:grid.group",
+       "ref": "OutlineGroup",
        "keytip": "G"
       }
      ]
     },
     {
      "key": "a-u",
-     "ref": "dna:group.a-u-ungroup",
+     "ref": "OutlineUngroupMenu",
      "keytip": "U",
      "children": [
       {
        "key": "a-u-u",
-       "ref": "dna:grid.ungroup",
+       "ref": "OutlineUngroup",
        "keytip": "U"
       }
      ]
     },
     {
      "key": "a-j",
-     "ref": "dna:grid.show-detail",
+     "ref": "OutlineShowDetail",
      "keytip": "J"
     },
     {
      "key": "a-h",
-     "ref": "dna:grid.hide-detail",
+     "ref": "OutlineHideDetail",
      "keytip": "H"
     },
     {
@@ -1408,29 +1489,29 @@
      "children": [
       {
        "key": "a-s-s",
-       "ref": "dna:classic.sort",
+       "ref": "SortDialog",
        "keytip": "S"
       }
      ]
     },
     {
      "key": "a-t",
-     "ref": "dna:grid.toggle-filter",
+     "ref": "Filter",
      "keytip": "T"
     },
     {
      "key": "a-w",
-     "ref": "dna:group.a-w-what-if-analysis",
+     "ref": "WhatIfAnalysisMenu",
      "keytip": "W",
      "children": [
       {
        "key": "a-w-g",
-       "ref": "dna:pending.goal-seek",
+       "ref": "GoalSeek",
        "keytip": "G"
       },
       {
        "key": "a-w-s",
-       "ref": "dna:classic.scenarios",
+       "ref": "ScenarioManager",
        "keytip": "S"
       }
      ]
@@ -1439,17 +1520,17 @@
   },
   {
    "key": "r",
-   "ref": "dna:tab.review",
+   "ref": "TabReview",
    "keytip": "R",
    "children": [
     {
      "key": "r-p",
-     "ref": "dna:group.r-p-protect",
+     "ref": "GroupProtectExcel",
      "keytip": "P",
      "children": [
       {
        "key": "r-p-s",
-       "ref": "dna:pending.protect-sheet",
+       "ref": "SheetProtect",
        "keytip": "S"
       }
      ]
@@ -1458,51 +1539,51 @@
   },
   {
    "key": "w",
-   "ref": "dna:tab.view",
+   "ref": "TabView",
    "keytip": "W",
    "children": [
     {
      "key": "w-f",
-     "ref": "dna:group.w-f-freeze-panes",
+     "ref": "ViewFreezePanesGallery",
      "keytip": "F",
      "children": [
       {
        "key": "w-f-f",
-       "ref": "dna:grid.freeze-panes",
+       "ref": "FreezePanes",
        "keytip": "F"
       },
       {
        "key": "w-f-r",
-       "ref": "dna:grid.freeze-top-row",
+       "ref": "FreezeTopRow",
        "keytip": "R"
       },
       {
        "key": "w-f-c",
-       "ref": "dna:grid.freeze-first-column",
+       "ref": "FreezeFirstColumn",
        "keytip": "C"
       }
      ]
     },
     {
      "key": "w-v",
-     "ref": "dna:group.w-v-show",
+     "ref": "GroupViewShowHide",
      "keytip": "V",
      "children": [
       {
        "key": "w-v-g",
-       "ref": "dna:grid.toggle-gridlines",
+       "ref": "GridlinesExcel",
        "keytip": "G"
       }
      ]
     },
     {
      "key": "w-l",
-     "ref": "dna:grid.view-normal",
+     "ref": "ViewNormalViewExcel",
      "keytip": "L"
     },
     {
      "key": "w-p",
-     "ref": "dna:grid.view-page-layout",
+     "ref": "ViewPageLayoutView",
      "keytip": "P"
     },
     {
@@ -1512,14 +1593,14 @@
     },
     {
      "key": "w-i",
-     "ref": "dna:grid.view-page-break-preview",
+     "ref": "ViewPageBreakPreviewView",
      "keytip": "I"
     }
    ]
   },
   {
    "key": "l",
-   "ref": "dna:tab.developer",
+   "ref": "TabDeveloper",
    "keytip": "L"
   }
  ],
@@ -1574,7 +1655,7 @@
  "title_bar": [
   {
    "key": "q",
-   "ref": "dna:shell.search",
+   "ref": "TellMe",
    "keytip": "Q"
   }
  ],
@@ -1588,7 +1669,7 @@
    "children": [
     {
      "key": "e-s",
-     "ref": "dna:classic.paste-special",
+     "ref": "PasteSpecialDialog",
      "keytip": "S",
      "children": [
       {
@@ -1598,7 +1679,7 @@
        "children": [
         {
          "key": "e-s-v-enter",
-         "ref": "dna:classic.paste-values",
+         "ref": "PasteValues",
          "keytip": "ENTER"
         }
        ]
