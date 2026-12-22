@@ -52,12 +52,15 @@ pub enum ConditionalTest {
     Dates(DatePeriod),
     /// Colors between two or three points, lowest first.
     ColorScale { points: Vec<(ScaleValue, [u8; 3])> },
-    /// A gradient bar from `low` to `high`.
+    /// A bar from `low` to `high`. Without a `fill` it is a gradient, and nothing is said of values below zero.
     DataBar {
         low: ScaleValue,
         high: ScaleValue,
         rgb: [u8; 3],
         bar_only: bool,
+        /// New in 1.22.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fill: Option<BarFill>,
     },
     /// One icon for each equal share of the range, by the set's name in the file (`3Arrows`).
     IconSet {
@@ -66,6 +69,50 @@ pub enum ConditionalTest {
         icon_only: bool,
     },
 }
+
+/// How a data bar from Excel's gallery is filled. Its bars below zero are red and run from an axis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BarFill {
+    /// A gradient with a line around it in the bar's color.
+    Gradient,
+    /// One color, without a line.
+    Solid,
+}
+
+/// The data bars of Excel's gallery, first as gradients and then solid.
+pub const DATA_BARS: [(&str, [u8; 3]); 6] = [
+    ("Blue", [0x63, 0x8E, 0xC6]),
+    ("Green", [0x63, 0xC3, 0x84]),
+    ("Red", [0xFF, 0x55, 0x5A]),
+    ("Orange", [0xFF, 0xB6, 0x28]),
+    ("Light Blue", [0x00, 0x8A, 0xEF]),
+    ("Purple", [0xD6, 0x00, 0x7B]),
+];
+
+/// The color scales of Excel's gallery: the name lists the highest value's color first, the colors the lowest's.
+pub const COLOR_SCALES: [(&str, &[[u8; 3]]); 12] = {
+    const RED: [u8; 3] = [0xF8, 0x69, 0x6B];
+    const GREEN: [u8; 3] = [0x63, 0xBE, 0x7B];
+    const BLUE: [u8; 3] = [0x5A, 0x8A, 0xC6];
+    const WHITE: [u8; 3] = [0xFC, 0xFC, 0xFF];
+    /// The middle of three colors, which is not the end of two.
+    const MIDDLE: [u8; 3] = [0xFF, 0xEB, 0x84];
+    const YELLOW: [u8; 3] = [0xFF, 0xEF, 0x9C];
+    [
+        ("Green - Yellow - Red", &[RED, MIDDLE, GREEN]),
+        ("Red - Yellow - Green", &[GREEN, MIDDLE, RED]),
+        ("Green - White - Red", &[RED, WHITE, GREEN]),
+        ("Red - White - Green", &[GREEN, WHITE, RED]),
+        ("Blue - White - Red", &[RED, WHITE, BLUE]),
+        ("Red - White - Blue", &[BLUE, WHITE, RED]),
+        ("White - Red", &[RED, WHITE]),
+        ("Red - White", &[WHITE, RED]),
+        ("Green - White", &[WHITE, GREEN]),
+        ("White - Green", &[GREEN, WHITE]),
+        ("Green - Yellow", &[YELLOW, GREEN]),
+        ("Yellow - Green", &[GREEN, YELLOW]),
+    ]
+};
 
 /// The periods of Excel's "A Date Occurring".
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
