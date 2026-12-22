@@ -1585,7 +1585,11 @@ impl Client {
         }
         self.next_batch += 1;
         batch.id = self.next_batch.to_string();
-        batch.selection_seq = Some(selection.seq);
+        // A page's own control names its cell, so a selection that moves meanwhile does not matter.
+        let bound_only = batch.changes.iter().all(|change| {
+            matches!(change, Change::Model(ModelChange::EnterBound { .. } | ModelChange::IncrementBound { .. }))
+        });
+        batch.selection_seq = (!bound_only).then_some(selection.seq);
         self.send(
             WorkbookRequest::Preview {
                 batch: batch.clone(),
@@ -2597,6 +2601,32 @@ mod tests {
             assert_eq!(client.deliver(welcome(hello, 0, &[], incarnation)).status, told);
         }
         assert_eq!(client.application_status(), None);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_page_control_does_not_depend_on_the_selection() {
+        let bound = || calc_skin::Bound {
+            anchor: calc_skin::AnchorId(std::num::NonZeroU128::MIN),
+            address: "A1".into(),
+        };
+        let count = Change::Model(ModelChange::IncrementBound { bound: bound() });
+        let clear = Change::Model(ModelChange::ClearContents { areas: vec![Area(A1, A1)] });
+        for (changes, seq) in [(vec![count.clone()], None), (vec![count, clear], Some(1))] {
+            let mut client = opened();
+            client.submit(Batch {
+                id: String::new(),
+                workbook: Some(WorkbookId(1)),
+                base: Some(Revision(0)),
+                expects: Vec::new(),
+                selection_seq: None,
+                label: None,
+                changes,
+            });
+            let (_, request) = sent(&mut client).pop().unwrap();
+            let WorkbookRequest::Preview { batch, .. } = request else { panic!("expected a preview") };
+            assert_eq!(batch.selection_seq, seq);
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
