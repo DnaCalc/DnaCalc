@@ -412,8 +412,11 @@ impl WorkbookAutomation {
                 Self::sheet_command(session, Some(sheet), SheetChange::SetVisibility(visibility))?;
             Self::settle(session, progress, call)?;
             if was_active && let Some(next_sheet) = replacement {
-                let selection = session.selection_on(next_sheet);
-                self.select_announced(session, selection);
+                // `session` holds the first window's view, whichever window is active.
+                let workbook = meta.workbook;
+                let activate = ViewCommand::Activate { workbook, window: 1, sheet: next_sheet };
+                HostRuntime::apply_view(self.actor(), session, &activate).map_err(|_| failed())?;
+                self.runtime().announce_selection(self.actor(), workbook);
             }
             self.context_changed(session);
             Ok(AutoValue::Empty)

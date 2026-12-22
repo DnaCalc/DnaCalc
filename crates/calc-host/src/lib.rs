@@ -312,6 +312,8 @@ pub use calc_engine::contract::{AsyncDisposition, AsyncRejection, AsyncToken, Re
 
 mod tables;
 pub use tables::TableChange;
+/// DrawingML colour modifiers.
+pub mod shape_colour;
 mod shapes;
 pub use calc_doc_model::preset_geometry;
 mod sparklines;

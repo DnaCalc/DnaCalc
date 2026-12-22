@@ -1,0 +1,77 @@
+{
+  "$defs": {
+    "Arrangement": {
+      "description": "Which views a window offers, in what order, which one opens first and which tools sit beside them. It describes presentation only: where it came from and whether the installation locks it are the host's to say, and are not written here.",
+      "properties": {
+        "configure": {
+          "description": "Whether the person can change the arrangement from this window.",
+          "type": "boolean"
+        },
+        "first": {
+          "$ref": "#/$defs/ViewId",
+          "description": "The stage a window opens on: one of `views`."
+        },
+        "id": {
+          "description": "The arrangement's identity. Renaming it or reordering its views leaves this as it is.",
+          "type": "string"
+        },
+        "include_installed": {
+          "default": false,
+          "description": "Append every installed Custom view that `views` does not name, in installation order.",
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "schema": {
+          "$ref": "#/$defs/ArrangementSchema"
+        },
+        "switch": {
+          "description": "Whether the person can move between the views. When false the window stays on `first`.",
+          "type": "boolean"
+        },
+        "tools": {
+          "default": [],
+          "description": "Dock commands offered beside the stages, in order, each once.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "views": {
+          "description": "The stages offered, in order, each once.",
+          "items": {
+            "$ref": "#/$defs/ViewId"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "schema",
+        "id",
+        "name",
+        "views",
+        "first",
+        "switch",
+        "configure"
+      ],
+      "type": "object"
+    },
+    "ArrangementSchema": {
+      "const": "dna.arrangement/1"
+    },
+    "ViewId": {
+      "type": "string"
+    }
+  },
+  "$id": "urn:dnacalc:schema:dna.arrangement:1",
+  "$ref": "#/$defs/Arrangement",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Which views a window offers, in what order, which one opens first and which tools sit beside them. It describes presentation only: where it came from and whether the installation locks it are the host's to say, and are not written here.",
+  "title": "dna.arrangement/1",
+  "x-dna-semantic": [
+    "id: a slug of lowercase letters and digits joined by single hyphens or dots, at most 64 bytes. name is not blank.",
+    "views is not empty, no view or tool is listed twice, and first is one of views.",
+    "Against an installation: each view is an installed view and each tool an installed tool, and a view that cannot open now is reported when the arrangement is resolved."
+  ]
+}

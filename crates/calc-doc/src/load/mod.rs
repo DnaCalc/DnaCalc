@@ -587,6 +587,7 @@ pub struct LoadedWorkbook {
     styles: Arc<StyleTable>,
     theme_colors: Arc<[String]>,
     theme_line_widths: Arc<[i64]>,
+    theme_fonts: Arc<[String; 2]>,
     date_system: DateSystem,
     compatibility_version: u32,
     calc_mode: CalcMode,
@@ -1659,6 +1660,11 @@ impl LoadedWorkbook {
         &self.theme_line_widths
     }
 
+    /// The theme's Latin typefaces for headings and for text; empty where the theme part gives none (dc-to9xy).
+    pub fn theme_fonts(&self) -> &[String; 2] {
+        &self.theme_fonts
+    }
+
     /// The date system the workbook part names.
     pub fn date_system(&self) -> DateSystem {
         self.date_system
@@ -2599,9 +2605,9 @@ pub fn load_preserving_sheet_ids(
         None => StyleTable::default(),
     };
     let cell_formats = u32::try_from(styles.cell_formats.len()).unwrap_or(u32::MAX);
-    let (theme_colors, theme_line_widths) = match workbook_part_of(package, &workbook, THEME)? {
+    let theme = match workbook_part_of(package, &workbook, THEME)? {
         Some(part) => theme::read_theme_parts(package, &part)?,
-        None => (Vec::new(), Vec::new()),
+        None => theme::Theme::default(),
     };
     let metadata = metadata::read(package, &workbook)?;
     let (data_model, text_connections) = data_model::read(package, &workbook)?;
@@ -3028,8 +3034,9 @@ pub fn load_preserving_sheet_ids(
         pivot_caches,
         cell_formats,
         styles,
-        theme_colors: theme_colors.into(),
-        theme_line_widths: theme_line_widths.into(),
+        theme_colors: theme.colors.into(),
+        theme_line_widths: theme.line_widths.into(),
+        theme_fonts: Arc::new(theme.fonts),
         date_system,
         compatibility_version,
         calc_mode,

@@ -818,12 +818,7 @@ impl WorkbookAutomation {
         session.host().share_view_overrides(self.runtime().windows.view_cell(crate::runtime::window_table::WindowId::first(workbook)));
         let session_name = session.file_full_name();
         let active = session.selection().active.or_else(|| {
-            let sheet = session
-                .host()
-                .loaded()
-                .active_sheet()
-                .or_else(|| session.host().sheets().first().map(|s| s.id()))?;
-            CellKey::new(sheet, 1, 1).ok()
+            CellKey::new(Self::session_active_sheet(session)?, 1, 1).ok()
         });
         let view = Rc::new(BookView {
             model: session.host().model().clone(),

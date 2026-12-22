@@ -233,6 +233,25 @@ dnacalc: Loan!B1: Source missing                          <span class="c"># exit
   <p class="src">Output of <code>dnacalc skin validate</code> built at HEAD on 2026-12-04, run on the two files in <code>docs/guide/skinning/examples/</code>; the report prints its keys in sorted order <span class="st built">Built</span></p>
   <p>Without <code>--workbook</code> the check is the document alone: schema, tokens, contrast, keys, sequences, page parts. With it, the CLI opens the workbook read-only in manual calculation, connects as <code>Origin::Automation</code> with <code>WritePolicy::Look</code>, and asks <code>ResolveBound</code> for every binding. A binding whose anchor and address do not resolve to the same source fails, with no guessing at a nearby cell.</p>
 
+  <h3>The catalogue and the schemas <span class="st built">Built</span></h3>
+  <p>Everything a document may name is published as data, generated from the definitions and from what a running window registers:</p>
+  <div class="tw"><table>
+    <thead><tr><th>File or command</th><th>What it holds</th></tr></thead>
+    <tbody>
+      <tr><td><code>schemas/dna.view-1.schema.json</code>, <code>dna.arrangement-1</code>, <code>dna.skin-1</code>, <code>dna.page-1</code><br><code>dnacalc skin schema dna.view/1</code></td><td>One JSON Schema (draft 2020-12) per kind of document: members, which are required, defaults, the names also read (<code>Stack</code> for <code>stack</code>) and the <code>kind</code> tag of a page node. Each lists under <code>x-dna-semantic</code> what a schema cannot decide.</td></tr>
+      <tr><td><code>catalogue.json</code><br><code>dnacalc skin catalogue</code></td><td>Every block with its regions, properties, slots, commands, states and an example; every command with its label, arguments, the condition it runs under, the state it shows, its keys with their layer, and its Office id; the panels; the key layers in the order they win; a minimal document for each region; and what a set of broken documents is refused for.</td></tr>
+      <tr><td><code>docs/generated/skin-catalogue.md</code></td><td>The same as tables, for reading.</td></tr>
+      <tr><td><code>examples/minimal/</code></td><td>The smallest document that fills each region: stage, bridge, chrome, sheet tabs, status, dock and page.</td></tr>
+    </tbody>
+  </table></div>
+  <p>A schema says which shapes are read. Whether a block exists, a property fits it, a chord is free or an anchor is in the workbook needs the installation or the workbook, so <code>dnacalc skin validate</code> decides those. With <code>--json</code> a refusal carries each fault as a path and a reason:</p>
+<pre><span class="c">$</span> dnacalc skin validate page.json --json                  <span class="c"># a part names the component "gauge"</span>
+{ <span class="k">"error"</span>: <span class="s">"page.json: root.children[0].children[1].component · Page part rate names the unknown component gauge"</span>,
+  <span class="k">"exit"</span>: <span class="n">2</span>,
+  <span class="k">"faults"</span>: [ { <span class="k">"path"</span>: <span class="s">"root.children[0].children[1].component"</span>,
+                <span class="k">"reason"</span>: <span class="s">"Page part rate names the unknown component gauge"</span> } ] }</pre>
+  <p class="src"><code>cargo xtask skin-reference --write</code> writes the four schemas and the catalogue; <code>--check</code> fails when a definition, a block or a command changed and they were not written again, when a shipped example is refused by its schema or by the runtime, or when one of the broken documents is accepted or refused somewhere else.</p>
+
   <h3>Try it on, and keep it <span class="st built">Built</span></h3>
   <p>The Customisation Studio (Deck button <em>Customise</em>) opens a panel with a <em>Skin JSON</em> field, a <em>Try on</em> button, an <em>Agent trail</em> button and <em>Close</em>. Pasting a manifest and pressing <em>Try on</em> mounts it and shows one banner: <em>Trying Calm Review · Classic takes its look and leaves out 1 key, 1 command, 2 panels, … · Presentation only · 0 cells, formulas or names changed</em>, with <em>Keep for file</em>, <em>Keep for me</em>, <em>Make a view of it</em>, <em>Edit</em>, <em>Discard</em> and <em>Restore Classic</em>. The model revision does not move while a skin is on trial. When a workbook you receive carries a skin, its pages and per-view settings apply on open, and its theme, key bindings and shell layout are only offered under the same banner. A file never rebinds your keyboard unasked. Classic always keeps Excel's keys, panels and cells: a skin changes its colors, type and density alone. <em>Make a view of it</em> opens the rest as a Custom view, and the skin stays as it is. <em>Arrange views…</em> in the title bar's view menu imports a skin the same way.</p>
   <figure class="fig">

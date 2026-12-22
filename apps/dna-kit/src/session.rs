@@ -873,6 +873,27 @@ impl Session {
         self.peek(|client| client.debug().clone())
     }
 
+    /// Hands the host a file for the file prompt `id` ([`Client::grant_file`]).
+    pub fn grant_file(
+        self,
+        id: calc_skin::SurfaceId,
+        name: String,
+        content: Option<Vec<u8>>,
+        complete: impl FnOnce(Result<calc_skin::GrantedFile, Refusal>) + 'static,
+    ) {
+        self.update(|client| {
+            client.grant_file(id, name, content, complete);
+            Changes::default()
+        });
+    }
+
+    pub(crate) fn on_written_file(self, take: impl Fn(String, Vec<u8>) + 'static) {
+        self.update(|client| {
+            client.on_written_file(take);
+            Changes::default()
+        });
+    }
+
     /// Sends the one answer of a host surface; see [`Client::answer_surface`].
     pub fn answer_surface(
         self,
@@ -1649,17 +1670,23 @@ impl Session {
     /// that a skin brought are left out: they are that skin's own.
     pub fn installed(self) -> dna_skin_runtime::view::Installed {
         use dna_skin_runtime::commands::{Args, Scope};
+        let commands: BTreeMap<String, Args> = self.inner().commands.borrow().iter()
+            .filter(|spec| match &spec.about.scope {
+                Scope::Skin => false,
+                // An installed view's own commands are that view's.
+                Scope::Contribution(provider) => !provider.starts_with("custom."),
+                Scope::BuiltIn => true,
+            })
+            .map(|spec| (spec.id.as_str().to_owned(), Args::from_schema(spec.about.args.schema())))
+            .collect();
+        let about = self.command_descriptors().iter()
+            .filter(|known| commands.contains_key(&known.id))
+            .map(|known| (known.id.clone(), known.into()))
+            .collect();
         dna_skin_runtime::view::Installed {
             blocks: self.blocks(),
-            commands: self.inner().commands.borrow().iter()
-                .filter(|spec| match &spec.about.scope {
-                    Scope::Skin => false,
-                    // An installed view's own commands are that view's.
-                    Scope::Contribution(provider) => !provider.starts_with("custom."),
-                    Scope::BuiltIn => true,
-                })
-                .map(|spec| (spec.id.as_str().to_owned(), Args::from_schema(spec.about.args.schema())))
-                .collect(),
+            commands,
+            about,
             panels: self.panel_ids(),
             extensions: crate::live_tree::installed(),
         }

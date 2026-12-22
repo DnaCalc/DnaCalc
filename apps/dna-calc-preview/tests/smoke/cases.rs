@@ -21031,6 +21031,56 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Text("[data-cell=B2]", ""),
         ],
     },
+    // dc-39cqo: Module1.WriteIt saves "done" under a name it asks for, ReadThem lists the first lines of chosen files.
+    Case {
+        name: "Classic gives a macro the files a person chooses and downloads the file it writes",
+        actions: &[
+            Action::WriteDownload("MacroFiles.xlsm", include_bytes!("../fixtures/macro-files.xlsm")),
+            Action::WriteDownload("second.csv", b"two\r\nmore\r\n"),
+            Action::UploadDownloadTo("MacroFiles.xlsm", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "MacroFiles.xlsm")),
+            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
+            Action::Wait(Check::Js(
+                "Guarded is chosen",
+                "document.querySelector('[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)')?.getAttribute('aria-pressed') === 'true'",
+            )),
+            Action::Into("[data-dnacalc=macro-card] input", "Module1.WriteIt"),
+            Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Public Sub WriteIt()")),
+            Action::Click("[data-dnacalc=macro-confirm]"),
+            Action::Wait(Check::Text("[data-prompt=save-file] h2", "Save it")),
+            Action::Wait(Check::Value("[data-prompt-text]", "report.txt")),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Finished")),
+            Action::Wait(Check::Text("[data-cell=A1]", "Boolean")),
+            Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
+            Action::Wait(Check::Js("the macro is reviewed again", "document.querySelector('[data-dnacalc=macro-confirm]')?.disabled === false")),
+            Action::Click("[data-dnacalc=macro-confirm]"),
+            Action::Wait(Check::Text("[data-prompt=save-file] h2", "Save it")),
+            Action::Into("[data-prompt-text]", "first"),
+            Action::KeyChord("", "\u{e007}"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Finished")),
+            Action::Wait(Check::Text("[data-cell=A1]", "String")),
+            Action::Into("[data-dnacalc=macro-card] input", "Module1.ReadThem"),
+            Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Public Sub ReadThem()")),
+            Action::Click("[data-dnacalc=macro-confirm]"),
+            Action::Wait(Check::Text("[data-prompt=open-file] h2", "Which?")),
+            Action::Wait(Check::Js(
+                "the second filter is chosen, and the first one narrows the chooser",
+                "(() => { const kinds = document.querySelector('[data-dnacalc=file-prompt-type]'); const input = document.querySelector('[data-dnacalc=file-prompt-input]'); if (kinds.value !== '1' || input.accept !== '' || !input.multiple) return false; kinds.value = '0'; kinds.dispatchEvent(new Event('change', { bubbles: true })); return true; })()",
+            )),
+            Action::Wait(Check::Attr("file-prompt-input", "accept", ".txt,.csv")),
+            Action::UploadDownloadsTo(&["first.txt", "second.csv"], "file-prompt-input"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Finished")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", "first.txt done"),
+            Check::Text("[data-cell=A2]", "second.csv two"),
+            Check::Absent("[data-dnacalc=macro-prompt]"),
+        ],
+    },
     // U0.27, dc-x7czy.
     Case {
         name: "Views of one's own from the Excel ribbon, a blank page and Retro stand alone, change and come back after a reload",
@@ -21139,7 +21189,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 558;
+const DIALOG_CASES: usize = 559;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -25628,5 +25678,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("arrange-views", 554),
     dialog_single_case("retro", 555),
     dialog_single_case("file-page", 556),
-    dialog_single_case("own-views", 557),
+    dialog_single_case("classic-macro-files", 557),
+    dialog_single_case("own-views", 558),
 ];
