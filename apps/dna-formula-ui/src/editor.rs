@@ -81,9 +81,12 @@ pub fn draft_grid_references(
     spills: &[Area],
     pointed_name: Option<((usize, usize), Area)>,
 ) -> Vec<(TextSpan, Vec<Area>)> {
-    let Some(at) = at.cell().filter(|_| text.trim_start().starts_with('=')) else {
+    let Some(at) = at.cell().filter(|_| calc_skin::drafts_formula(text)) else {
         return Vec::new();
     };
+    // `+A1` is parsed as the formula it becomes, one character further on.
+    let signed = !text.trim_start().starts_with('=');
+    let text = &if signed { format!("={text}") } else { text.to_owned() };
     let anchor = FormulaAnchor::new(at);
     let catalog = DraftCatalog { sheets, tables };
     let formula = parse_formula(text);
@@ -125,6 +128,7 @@ pub fn draft_grid_references(
                     vec![area]
                 }
             };
+            let span = TextSpan::new(span.start - usize::from(signed), span.len);
             (!areas.is_empty()).then_some((span, areas))
         })
         .collect();
@@ -450,7 +454,7 @@ fn axis_endpoint(text: &str) -> Option<bool> {
 /// The A1 reference at the caret, or the complete cell/range selection around it.
 /// Strings, function names and sheet qualifiers are never editable reference endpoints.
 pub fn reference_span(text: &str, start: usize, end: usize) -> Option<TextSpan> {
-    if !text.trim_start().starts_with('=') {
+    if !calc_skin::drafts_formula(text) {
         return None;
     }
     let spans = cell_reference_spans(text);
@@ -495,7 +499,7 @@ pub fn point_reference_span(text: &str, start: usize, end: usize) -> Option<Text
 
 /// A formula caret where a pointed reference can be inserted without joining two operands.
 pub fn expects_reference(text: &str, start: usize, end: usize) -> bool {
-    if !text.trim_start().starts_with('=') {
+    if !calc_skin::drafts_formula(text) {
         return false;
     }
     let tokens = lex(text);
@@ -765,6 +769,7 @@ mod tests {
         assert_eq!(cycle_anchors("=XFE1", 5, 5), None);
         assert_eq!(cycle_anchors("=A1048577", 9, 9), None);
         assert_eq!(cycle_anchors("text A1", 7, 7), None);
+        assert_eq!(cycle_anchors("-A1", 3, 3).unwrap().0, "-$A$1");
         assert_eq!(
             cycle_anchors("=SUM(A1:B3)", 5, 10).unwrap().0,
             "=SUM($A$1:$B$3)"
@@ -781,7 +786,7 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn a_point_slot_excludes_text_and_does_not_concatenate_operands() {
-        for text in ["=", "=A1+", "=SUM(", "=IF(A1, ", "=A1:"] {
+        for text in ["=", "=A1+", "=SUM(", "=IF(A1, ", "=A1:", "+", "-", "+A1*"] {
             assert!(
                 expects_reference(
                     text,
@@ -798,6 +803,8 @@ mod tests {
             ("=42", 3),
             ("=A1", 3),
             ("=SUM(A1)", 8),
+            ("-5", 2),
+            ("+A1", 3),
         ] {
             assert!(!expects_reference(text, at, at), "{text}");
         }

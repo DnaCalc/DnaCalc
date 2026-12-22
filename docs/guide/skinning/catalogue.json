@@ -667,7 +667,7 @@
     {"args":null,"id":"view.other","label":"Go to the other view"},
     {"args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"},"id":"view.show","label":"Show a view"}
   ],
-  "contract": "1.23",
+  "contract": "1.24",
   "examples": [
     {"file":"examples/calm-review.dnaskin.json","schema":"dna.skin/1"},
     {"file":"examples/classic-and-app.dnaarrangement.json","schema":"dna.arrangement/1"},

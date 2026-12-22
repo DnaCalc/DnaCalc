@@ -77,8 +77,19 @@ pub struct QatSlot {
     pub tip: Option<String>,
 }
 
-/// The digits after Alt. Excel's tips for a tenth command and later are not known here, so those have none.
-pub const TIPS: usize = 9;
+/// How many commands have keys after Alt: 1 to 9, then 09 down to 01, then 0A to 0Z, as Excel 16.0.20625 shows
+/// them (docs/research, dc-sun2w). What Excel shows past 0Z is not measured, so later commands have none.
+pub const TIPS: usize = 9 + 9 + 26;
+
+/// The keys of the command at a place counted from 1, with a space between two keys.
+pub fn tip(place: usize) -> Option<String> {
+    match place {
+        1..=9 => Some(place.to_string()),
+        10..=18 => Some(format!("0 {}", 19 - place)),
+        19..=TIPS => Some(format!("0 {}", (b'A' + (place - 19) as u8) as char)),
+        _ => None,
+    }
+}
 
 /// What is wrong with a list of placements, each at its place.
 pub fn faults(placements: &[QatPlacement], at: &str) -> Vec<String> {
@@ -125,7 +136,7 @@ impl Qat {
                 }
             } else if available(&placement.command) {
                 commands += 1;
-                let tip = (commands <= TIPS).then(|| commands.to_string());
+                let tip = tip(commands);
                 slots.push(QatSlot { placement: placement.clone(), scope, tip });
             }
         }
@@ -257,13 +268,22 @@ mod tests {
         spaced.insert_separator(usize::MAX);
         assert_eq!(order(&spaced.shown(&[], ALL)), ["1:file.save", "|", "2:edit.undo", "3:edit.redo"]);
         assert_eq!(order(&spaced.shown(&[], &|command| command == "file.save")), ["1:file.save"]);
-        // Past nine commands there is no digit.
+        // Past nine commands the keys are 09 down to 01, then 0A to 0Z, as measured in Excel. A workbook's own
+        // places go on in the same count, and a separator takes none. After 0Z there are no keys.
         let mut long = Qat::default();
         for n in 0..8 {
             long.add("grid.bold", serde_json::json!(n));
         }
-        let shown = long.shown(&[], ALL);
-        assert_eq!((shown.len(), shown[8].tip.as_deref(), shown[9].tip.as_deref()), (11, Some("9"), None));
+        long.insert_separator(9);
+        let book: Vec<QatPlacement> = (0..40).map(|n| QatPlacement::command(&format!("book-{n}"), "edit.undo")).collect();
+        let shown: Vec<QatSlot> = long.shown(&book, ALL).into_iter().filter(|slot| !slot.placement.separator).collect();
+        let tips = |range: std::ops::Range<usize>| shown[range].iter().map(|slot| slot.tip.clone().unwrap_or_default()).collect::<Vec<_>>().join(",");
+        assert_eq!(shown.len(), 51);
+        assert_eq!(tips(7..12), "8,9,0 9,0 8,0 7");
+        assert_eq!((shown[11].scope, shown[10].scope), (QatScope::Book, QatScope::Shared));
+        assert_eq!(tips(16..21), "0 2,0 1,0 A,0 B,0 C");
+        assert_eq!(tips(42..46), "0 Y,0 Z,,");
+        assert_eq!(at_tip(&shown, "0 A").map(|slot| slot.placement.key.as_str()), Some("book-7"));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

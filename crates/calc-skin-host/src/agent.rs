@@ -192,6 +192,13 @@ pub struct AgentMessage {
     pub name: Option<String>,
 }
 
+impl AgentMessage {
+    /// `header` gives the value of a header that the request holds once.
+    pub fn new(body: String, header: impl Fn(&str) -> Option<String>) -> Self {
+        Self { body, version: header("mcp-protocol-version"), method: header("mcp-method"), name: header("mcp-name") }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AgentReply {
     /// An HTTP status and a JSON body.

@@ -24,6 +24,7 @@ mod embedded;
 mod engine;
 #[cfg(windows)]
 mod fetch;
+mod agent_door;
 mod carrier;
 #[cfg(any(windows, test))]
 mod journal;

@@ -2,108 +2,35 @@
 //! server, and takes the messages of the Model Context Protocol over HTTP there. The address is the capability. It
 //! holds nothing of the page's own address, which can do everything, and it ends when the person closes the door.
 use super::{Policy, ToOwner};
+use calc_platform_desktop::loopback::{Asked, Posted, answer_post};
 use calc_skin_host::{AgentMessage, AgentReply};
-use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
 
 pub(super) const PATH: &str = "/agent/";
-/// The longest message: a proposal of five hundred changes is far below it.
-const MAX_BODY: usize = 1024 * 1024;
-/// How often a message that waits for the person asks again.
-const AGAIN: Duration = Duration::from_millis(100);
 
-pub(super) fn connection(
-    mut stream: TcpStream, request: &httparse::Request<'_, '_>, complete: bool, path: &str, policy: &Policy,
-) -> Result<(), String> {
-    let all = |name: &str| {
-        request.headers.iter().filter(|header| header.name.eq_ignore_ascii_case(name))
-            .map(|header| std::str::from_utf8(header.value).unwrap_or("\0")).collect::<Vec<_>>()
-    };
-    let one = |name: &str| match all(name).as_slice() { [value] => Some((*value).to_owned()), _ => None };
-    let length = one("content-length").and_then(|length| length.parse::<usize>().ok());
-    let refuse = |stream: &mut TcpStream, status: &str| {
-        // What was sent is read first: a connection closed on unread bytes loses the answer.
-        let _ = std::io::copy(&mut Read::by_ref(stream).take(length.unwrap_or(0).min(MAX_BODY) as u64), &mut std::io::sink());
-        reply(stream, status, "")
-    };
-    // A page in a browser always says where it comes from. No page has business here.
-    if !complete || one("host").as_deref() != Some(policy.authority.as_str()) || !all("origin").is_empty() || !all("sec-fetch-site").is_empty() {
-        return refuse(&mut stream, "403 Forbidden");
-    }
-    if request.method != Some("POST") {
-        return refuse(&mut stream, "405 Method Not Allowed");
-    }
-    let json = one("content-type").is_some_and(|kind| kind.split(';').next().unwrap_or_default().trim().eq_ignore_ascii_case("application/json"));
-    let Some(length) = length.filter(|_| json && all("transfer-encoding").is_empty()) else {
-        return refuse(&mut stream, "400 Bad Request");
-    };
-    if length > MAX_BODY {
-        return reply(&mut stream, "413 Content Too Large", "");
-    }
-    if one("expect").is_some_and(|expect| expect.eq_ignore_ascii_case("100-continue")) {
-        stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").map_err(|error| error.to_string())?;
-    }
-    let mut body = vec![0; length];
-    stream.read_exact(&mut body).map_err(|_| "incomplete agent message")?;
-    let Ok(body) = String::from_utf8(body) else { return reply(&mut stream, "400 Bad Request", "") };
-    let message = AgentMessage { body, version: one("mcp-protocol-version"), method: one("mcp-method"), name: one("mcp-name") };
-
-    let address = format!("{}{path}", policy.origin);
+pub(super) fn connection(stream: TcpStream, request: &httparse::Request<'_, '_>, complete: bool, policy: &Policy) -> Result<(), String> {
     let owner = policy.owner.lock().map_err(|_| "owner unavailable")?.clone();
-    let ask = |message: Option<AgentMessage>, last| {
+    answer_post(stream, request, complete, &policy.authority, |post, asked| {
+        let message = (asked != Asked::Gone)
+            .then(|| AgentMessage::new(post.body.clone(), |name| post.header(name).map(str::to_owned)));
         let (send, answer) = mpsc::channel();
-        owner.send(ToOwner::Agent(address.clone(), message, last, send)).map_err(|_| "owner unavailable")?;
-        answer.recv().map_err(|_| "owner unavailable")
-    };
-    let arrived = Instant::now();
-    let mut last = false;
-    loop {
-        match ask(Some(message.clone()), last)? {
-            AgentReply::Answer(status, body) => {
-                let status = match status { 200 => "200 OK", 404 => "404 Not Found", _ => "400 Bad Request" };
-                return reply(&mut stream, status, &body);
-            }
-            AgentReply::Accepted => return reply(&mut stream, "202 Accepted", ""),
-            AgentReply::Refused => return reply(&mut stream, "404 Not Found", ""),
-            AgentReply::Later { seconds } => {
-                if gone(&stream) {
-                    ask(None, true)?;
-                    return Ok(());
-                }
-                last = arrived.elapsed() >= Duration::from_secs(seconds);
-                std::thread::sleep(AGAIN);
-            }
-        }
-    }
-}
-
-/// Whether the agent hung up. What the person says next is then kept for its next question.
-fn gone(stream: &TcpStream) -> bool {
-    if stream.set_nonblocking(true).is_err() {
-        return true;
-    }
-    let gone = match stream.peek(&mut [0]) {
-        Ok(count) => count == 0,
-        Err(error) => error.kind() != std::io::ErrorKind::WouldBlock,
-    };
-    stream.set_nonblocking(false).is_err() || gone
-}
-
-fn reply(stream: &mut TcpStream, status: &str, body: &str) -> Result<(), String> {
-    write!(
-        stream,
-        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n\
-         X-Content-Type-Options: nosniff\r\n\r\n{body}",
-        body.len()
-    ).map_err(|error| error.to_string())
+        owner.send(ToOwner::Agent(format!("{}{}", policy.origin, post.path), message, asked == Asked::Last, send))
+            .map_err(|_| "owner unavailable")?;
+        Ok(match answer.recv().map_err(|_| "owner unavailable")? {
+            AgentReply::Answer(status, body) => Posted::Answer(status, body),
+            AgentReply::Accepted => Posted::Accepted,
+            AgentReply::Later { seconds } => Posted::Later { seconds },
+            AgentReply::Refused => Posted::Refused,
+        })
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::{connection as serve, tests::runner, STACK};
     use super::*;
+    use std::io::{Read, Write};
     use calc_skin::{AgentChat, AgentDoor, Envelope, Message, Operation, Packet, WorkbookQuery, WorkbookReply, WorkbookRequest, decode};
     use tungstenite::client::IntoClientRequest;
 

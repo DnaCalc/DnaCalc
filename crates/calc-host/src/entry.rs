@@ -48,6 +48,27 @@ pub(crate) fn read_entry_at(
     }
 }
 
+/// [`read_entry_at`] for a person's typing or pasting: a text that starts with `+` or `-` and is no number is a
+/// formula ([`calc_formula_kernel::entry::signed_formula`]).
+pub(crate) fn person_entry_at(
+    text: &str,
+    environment: &CalcEnvironment,
+    model: &calc_doc_model::ModelRoot,
+    at: calc_doc_model::value::CellKey,
+) -> Result<(Option<CellInput>, EntryFormat), EntryRefusal> {
+    match read_entry_at(text, environment, model, at) {
+        Err(refusal @ EntryRefusal::Signed { .. }) => {
+            let formula = entry::signed_formula(text)?.ok_or(refusal)?;
+            read_entry_at(&formula, environment, model, at)
+        }
+        Ok((Some(CellInput::Text(_)), _)) if text.starts_with('@') => {
+            entry::signed_formula(text)?;
+            read_entry_at(text, environment, model, at)
+        }
+        read => read,
+    }
+}
+
 /// What a program's text is in a cell: a text such as `+abc` or `--5` stays text
 /// ([`calc_formula_kernel::entry::program_entry_in`]).
 pub(crate) fn program_entry(
