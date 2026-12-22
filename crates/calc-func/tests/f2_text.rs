@@ -2953,6 +2953,27 @@ fn textsplit_fuzz_representatives_540_to_545() {
     error(call("TEXTSPLIT", vec![h(0), h(0), h(0xbffb2f31c3e0d72f), h(0x40773ef8a55fec49), h(0x3f11c8a749cd7b73), h(0xbfa63aa8e6feeb65)]), Calc);
 }
 
+/// Excel 16.0.20625 (2026-12-22, textsplit-next): TEXTSPLIT splits a text as long as a cell holds and
+/// answers #VALUE! one unit further, after an error in a delimiter or ignore_empty and whatever
+/// pad_with holds. A longer delimiter is accepted, and TEXTBEFORE takes a longer text.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn textsplit_refuses_a_text_longer_than_a_cell_holds() {
+    let long = |units: usize| {
+        let text = format!("a,{}", "b".repeat(units - 2));
+        calc_func::value::CalcValue::text(calc_func::value::ExcelText::from_utf16_code_units(text.encode_utf16().collect()))
+    };
+    let split = call("TEXTSPLIT", vec![long(32_767), t(",")]).unwrap();
+    assert_eq!(split.as_array().unwrap().shape().cols, 2);
+    error(call("TEXTSPLIT", vec![long(32_768), t(",")]), Value);
+    error(call("TEXTSPLIT", vec![long(32_768), e(Div0)]), Div0);
+    error(call("TEXTSPLIT", vec![long(32_768), t(","), e(NA)]), NA);
+    error(call("TEXTSPLIT", vec![long(32_768), t(","), missing(), e(Div0)]), Div0);
+    error(call("TEXTSPLIT", vec![long(32_768), t(","), missing(), missing(), missing(), e(Div0)]), Value);
+    assert_eq!(call("TEXTSPLIT", vec![t("a,b"), long(32_768)]).unwrap().as_array().unwrap().shape().cols, 1);
+    text(call("TEXTBEFORE", vec![long(32_768), t(",")]), "a");
+}
+
 /// dc-7fjrd: USDOLLAR (BIFF 204) answers as DOLLAR does; Excel 20625 en-ZA, gt2 bank rows:
 /// `=USDOLLAR(1)` is "R1.00" and `=USDOLLAR(-1234.567,1)` is "-R1 234.6".
 #[cfg_attr(not(target_arch = "wasm32"), test)]

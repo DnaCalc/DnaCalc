@@ -573,9 +573,13 @@ fn worse(before: &Value, now: &Value) -> Vec<Value> {
 }
 
 /// Whether a changed file is code that functions of every kind run through: anything but a
-/// catalogue area, a ported kernel or a document.
+/// catalogue area, a ported kernel, the declarations of the ported functions or a document.
 fn shared(file: &str) -> bool {
-    let area = ["crates/calc-func/src/catalogue/", "crates/calc-func/src/ported/"];
+    let area = [
+        "crates/calc-func/src/catalogue/",
+        "crates/calc-func/src/ported/",
+        "crates/calc-catalogue/src/ported.rs",
+    ];
     file.ends_with("/kit.rs")
         || file.ends_with(".rs") && !area.iter().any(|folder| file.starts_with(folder))
 }
