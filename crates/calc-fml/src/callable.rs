@@ -214,6 +214,10 @@ fn keeps_measured_concurrency(policy: Option<calc_func::UserReevaluationReason>)
     )
 }
 
+/// What Excel writes before the name of an XLL's function in a workbook file: a sheet's
+/// `=MyFunc(A1)` is stored as `_xll.MyFunc(A1)` (docs/architecture/XLL_COM_HOSTING.md).
+const XLL_CALL_PREFIX: &str = "_xll.";
+
 /// Runtime supplying a user-defined worksheet function, independent of its lookup name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CallableProvider {
@@ -277,8 +281,13 @@ impl CallableTable {
                 .collect(),
             entries: self
                 .entries
-                .iter()
-                .map(|(key, r)| (key.clone(), r.handle))
+                .values()
+                .filter(|r| r.kind == Some(CallableProvider::Xll))
+                .map(|r| {
+                    let stored = format!("{XLL_CALL_PREFIX}{}", r.name);
+                    (Self::key(r.provider.as_deref(), &stored), r.handle)
+                })
+                .chain(self.entries.iter().map(|(key, r)| (key.clone(), r.handle)))
                 .collect(),
             non_functions: self.non_functions.clone(),
             workbook_project: self.workbook_project,
@@ -308,9 +317,18 @@ impl CallableTable {
         }
     }
     /// Resolves a registration name to its generation-checked callable identity.
+    /// An XLL's function also answers to the name a workbook file stores its calls under,
+    /// `_xll.NAME` ([`XLL_CALL_PREFIX`]).
     pub fn bind(&self, provider: Option<&str>, name: &str) -> Option<CallableHandle> {
+        let stored = || {
+            let name = calc_catalogue::strip_ascii_prefix(name, XLL_CALL_PREFIX)?;
+            self.entries
+                .get(&Self::key(provider, name))
+                .filter(|r| r.kind == Some(CallableProvider::Xll))
+        };
         self.entries
             .get(&Self::key(provider, name))
+            .or_else(stored)
             .map(|r| r.handle)
     }
     /// Borrows the executable adapter if the handle identifies a live slot in this table.
@@ -890,6 +908,19 @@ mod tests {
         }
 
         let native = table.bind(None, "NativeFn").unwrap();
+        // A file stores a call of an XLL's function, and of no other, with `_xll.`; the inventory
+        // keeps the one name.
+        for (stored, bound) in [
+            ("_xll.NativeFn", Some(native)),
+            ("_XLL.nativefn", Some(native)),
+            ("_xll.Module1.VbaFn", None),
+            ("_xll.Addin.ScriptFn", None),
+            ("_xll.Missing", None),
+        ] {
+            assert_eq!(table.bind(None, stored), bound, "{stored}");
+            assert_eq!(table.bindings().bind(None, stored), bound, "{stored}");
+        }
+        assert_eq!(table.names().count(), 4);
         assert_eq!(table.clone().admitted(Unguarded).descriptors().count(), 4);
         let guarded = table.clone().admitted(Guarded);
         assert_eq!(guarded.descriptors().count(), 2);
