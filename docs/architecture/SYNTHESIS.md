@@ -189,7 +189,7 @@ struct PublicationUnit; struct CompletionReceipt;          // receipt per comman
   [Engine default](../../crates/calc-engine/src/state.rs#L817) ·
   [Thread controls](../../crates/calc-host/tests/threads.rs#L34) ·
   [Desktop driver](../../apps/dna-calc-desktop/src/app.rs#L711) ·
-  [Browser worker](../../apps/dna-calc-worker/src/worker.rs#L96) ·
+  [Browser worker](https://github.com/DnaCalc/DnaCalc/blob/56b41f0aecf8/apps/dna-calc-worker/src/worker.rs#L96) ·
   [Pool admission](../../crates/calc-engine/src/recalc.rs#L1521).
 - Owner-lane mailbox with **invocation-aware reentry**: engine waits on VBA, VBA calls the host, the host request
   queues behind the waiting activation: a deadlock with no lock held (RT 7). Cached reads, WorksheetFunction
