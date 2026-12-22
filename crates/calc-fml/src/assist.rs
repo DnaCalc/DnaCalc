@@ -215,6 +215,11 @@ mod formula_display_tests {
                 "=SUM(Sales[@[Qty]:[Price]])",
             ),
             ("=Sales[[#This Row],[It''s '#1]]", "=[@[It''s '#1]]", "=Sales[@[It''s '#1]]"),
+            (
+                "=Sales[[#This Row],[A|b]]+Sales[[#This Row],[€–\u{a0}é]]+Sales[[#This Row],[A_b]]",
+                "=[@A|b]+[@€–\u{a0}é]+[@[A_b]]",
+                "=Sales[@A|b]+Sales[@€–\u{a0}é]+Sales[@[A_b]]",
+            ),
             ("=ROWS(Sales[])", "=ROWS(Sales)", "=ROWS(Sales)"),
             ("=SUBTOTAL(109,Sales[Qty])", "=SUBTOTAL(109,[Qty])", "=SUBTOTAL(109,Sales[Qty])"),
             ("=SUM(Sales[#All])", "=SUM(Sales[#All])", "=SUM(Sales[#All])"),
