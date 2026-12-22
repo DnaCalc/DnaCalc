@@ -10,6 +10,7 @@ mod find;
 mod special_cells;
 mod comparison;
 mod contributions;
+mod customization;
 mod custom_geometry;
 mod dependencies;
 mod drawn;
@@ -790,6 +791,7 @@ impl SkinHost {
                 macro_review: Default::default(),
                 macro_views: Vec::new(),
                 macro_ended: false,
+                customization: None,
             }),
         }
     }
@@ -946,6 +948,8 @@ struct Local {
     macro_review: macros::PendingReview,
     macro_views: Vec<ViewRequest>,
     macro_ended: bool,
+    /// The ribbon settings file this connection read or wrote last.
+    customization: Option<customization::Kept>,
 }
 
 struct CopiedCells {
@@ -2096,6 +2100,24 @@ impl Connection {
             (Message::WorkbookRequest(WorkbookRequest::BlankWorkbook), None) => {
                 self.blank_workbook().map(|(name, bytes)| (WorkbookReply::SaveCopy { name }, Some(bytes)))
             }
+            (Message::WorkbookRequest(WorkbookRequest::ReadCustomization { format: _ }), Some(bytes)) => {
+                // A refused file leaves the one kept before as it was.
+                customization::read(&bytes).map(|(kept, said)| {
+                    self.local.borrow_mut().customization = Some(kept);
+                    (WorkbookReply::Customization(said), None)
+                })
+            }
+            (Message::WorkbookRequest(WorkbookRequest::WriteCustomization { base, edits, format }), None) => {
+                let mut local = self.local.borrow_mut();
+                match local.customization.as_ref() {
+                    None => Err(invalid("No settings file has been read on this connection")),
+                    Some(kept) => customization::write(kept, &base, &edits).map(|(kept, bytes)| {
+                        let revision = kept.revision.clone();
+                        local.customization = Some(kept);
+                        (WorkbookReply::CustomizationFile { name: format.file_name().to_owned(), revision }, Some(bytes))
+                    }),
+                }
+            }
             (Message::WorkbookRequest(WorkbookRequest::Run(Operation::RunMacro { approval })), None) if later => {
                 let run = self.run_macro(&mut self.host.borrow_mut(), approval, Some(request));
                 match run {
@@ -2429,6 +2451,8 @@ impl Connection {
             WorkbookRequest::Open { .. } => return Err(invalid("The workbook file is missing")),
             WorkbookRequest::GrantFile { .. } => return Err(invalid("A granted file needs a binary carrier")),
             WorkbookRequest::BlankWorkbook => return Err(invalid("A new workbook needs a binary carrier")),
+            WorkbookRequest::ReadCustomization { .. } => return Err(invalid("The settings file is missing")),
+            WorkbookRequest::WriteCustomization { .. } => return Err(invalid("A settings file needs a binary carrier")),
             WorkbookRequest::SaveCopy { .. } => return Err(invalid("A workbook copy needs a binary carrier")),
             WorkbookRequest::Ask { query, budget } => {
                 WorkbookReply::Answer(self.ask(query, budget)?)

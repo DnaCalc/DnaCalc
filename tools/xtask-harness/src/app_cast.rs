@@ -195,6 +195,7 @@ impl Fixture {
                 display_objects: None,
                 sheets: BTreeMap::new(),
                 protections: BTreeMap::new(),
+                // The cast states no workbook protection: what the file has stays.
                 book_protection: None,
             })),
             ..Default::default()
