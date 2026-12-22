@@ -1011,6 +1011,7 @@ fn dc_hsa5_6__conditional_colour_filter_refuses_external_cache_decisions_atomica
             rank: 10,
             percent: false,
             stop: false,
+            format: Box::default(),
         },
     };
     assert!(book.dispatch(SkinIntent::Command(condition)).accepted());

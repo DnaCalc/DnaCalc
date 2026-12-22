@@ -11,6 +11,7 @@ use crate::view::PartContext;
 use calc_skin::ViewToolbar;
 use dna_skin_runtime::blocks::{BlockFocus, BlockSpec, COMMAND_NODES, Region};
 use dna_skin_runtime::commands::{Reading, StateValue};
+use dna_skin_runtime::ribbon::context::{self, ContextTabs};
 use dna_skin_runtime::nodes::{self, Appearance, CommandNode, MenuNav, NavKey, NavOutcome, NodeKind, NodeLine};
 use leptos::leptos_dom::helpers::{request_animation_frame, window_event_listener};
 use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys};
@@ -947,6 +948,11 @@ pub fn profile_tabs(profile: &str) -> Option<Vec<ViewToolbar>> {
 #[derive(Clone, Copy, Default)]
 struct RibbonTabs(RwSignal<BTreeMap<String, String>>);
 
+/// The last tab of its own each ribbon showed, by the ribbon's mount: where it goes back to when a contextual
+/// tab's selection is gone.
+#[derive(Clone, Copy, Default)]
+struct RibbonLasting(RwSignal<BTreeMap<String, String>>);
+
 /// The groups of a ribbon tab: each begins at a separator, whose label is the group's name.
 fn ribbon_groups(items: &[CommandNode]) -> Vec<(String, Vec<CommandNode>)> {
     let mut groups: Vec<(String, Vec<CommandNode>)> = Vec::new();
@@ -972,24 +978,56 @@ fn opening_tab(tabs: &[ViewToolbar]) -> Option<&ViewToolbar> {
 
 /// Draws a view's own ribbon. `id` names the mount. Folded, only the tabs show, and choosing one asks `unfold`.
 pub fn ribbon(session: Session, id: String, tabs: Vec<ViewToolbar>, folded: Signal<bool>, unfold: Callback<()>) -> AnyView {
+    ribbon_with(session, id, tabs, Vec::new(), folded, unfold)
+}
+
+/// The contextual sets of a registered ribbon profile, as [`ribbon_with`] draws them.
+pub fn profile_contextual(profile: &str) -> Vec<ContextTabs> {
+    dna_skin_runtime::ribbon::RibbonProfile::named(profile).map(|profile| profile.contextual()).unwrap_or_default()
+}
+
+/// [`ribbon`], with the tabs that stand after its own while their kind of thing is selected
+/// ([`Session::selection_targets`]). Selecting such a thing shows the tabs and leaves the person on theirs;
+/// when it is deselected the ribbon is back on the tab it was on before.
+pub fn ribbon_with(
+    session: Session, id: String, tabs: Vec<ViewToolbar>, sets: Vec<ContextTabs>, folded: Signal<bool>, unfold: Callback<()>,
+) -> AnyView {
     let state = session.local::<RibbonTabs>().0;
+    let lasting = session.local::<RibbonLasting>().0;
     let opening = opening_tab(&tabs).map(|tab| tab.id.clone()).unwrap_or_default();
     let tabs = StoredValue::new(tabs);
+    let sets = StoredValue::new(sets);
     let mount = StoredValue::new(id);
-    let known = move |id: &str| tabs.with_value(|tabs| tabs.iter().any(|tab| tab.id == id && tab.command.is_none()));
+    // The tabs that show their items now: the ribbon's own, and those of the sets whose kind is selected.
+    let strip_tabs = Memo::new(move |_| {
+        let selected = session.selection_targets();
+        tabs.with_value(|tabs| sets.with_value(|sets| context::strip(tabs, sets, &selected)))
+    });
+    let known = move |id: &str| strip_tabs.with_untracked(|strip| strip.iter().any(|tab| tab.id == id));
     let shown = Memo::new(move |_| {
-        let chosen = state.with(|chosen| mount.with_value(|mount| chosen.get(mount).cloned()));
-        chosen.filter(|id| known(id)).unwrap_or_else(|| opening.clone())
+        let of = |held: RwSignal<BTreeMap<String, String>>| held.with(|held| mount.with_value(|mount| held.get(mount).cloned()));
+        let (chosen, before) = (of(state), of(lasting));
+        strip_tabs.with(|strip| context::open_tab(strip, chosen.as_deref(), before.as_deref(), &opening))
     });
     let choose = move |id: String| {
         if known(&id) && untrack(|| shown.get()) != id {
+            if strip_tabs.with_untracked(|strip| strip.iter().any(|tab| tab.id == id && tab.set.is_none())) {
+                lasting.update(|held| drop(held.insert(mount.get_value(), id.clone())));
+            }
             state.update(|chosen| drop(chosen.insert(mount.get_value(), id)));
         }
+    };
+    // Every tab with its set's name, own tabs first.
+    let every = move || -> Vec<(ViewToolbar, Option<String>)> {
+        let own = tabs.with_value(|tabs| tabs.iter().cloned().map(|tab| (tab, None)).collect::<Vec<_>>());
+        let brought = sets.with_value(|sets| sets.iter()
+            .flat_map(|set| set.tabs.iter().cloned().map(|tab| (tab, Some(set.label.clone())))).collect::<Vec<_>>());
+        own.into_iter().chain(brought).collect()
     };
     // The keys after Alt show the tab they go into.
     Effect::new(move |_| {
         let Some(first) = session.key_tip_path().and_then(|path| path.split(' ').next().map(str::to_owned)) else { return };
-        if let Some(id) = tabs.with_value(|tabs| tabs.iter().find(|tab| tab.keytip.as_deref() == Some(first.as_str())).map(|tab| tab.id.clone())) {
+        if let Some(id) = every().into_iter().find(|(tab, _)| tab.keytip.as_deref() == Some(first.as_str())).map(|(tab, _)| tab.id) {
             choose(id);
         }
     });
@@ -998,7 +1036,7 @@ pub fn ribbon(session: Session, id: String, tabs: Vec<ViewToolbar>, folded: Sign
         if event.is_composing() || event.ctrl_key() || event.alt_key() || event.meta_key() || event.shift_key() {
             return;
         }
-        let ids: Vec<String> = tabs.with_value(|tabs| tabs.iter().filter(|tab| tab.command.is_none()).map(|tab| tab.id.clone()).collect());
+        let ids: Vec<String> = strip_tabs.with_untracked(|strip| strip.iter().map(|tab| tab.id.clone()).collect());
         if ids.is_empty() {
             return;
         }
@@ -1034,11 +1072,11 @@ pub fn ribbon(session: Session, id: String, tabs: Vec<ViewToolbar>, folded: Sign
                     })
                 }).collect_view()}
                 <div role="tablist" aria-label="Ribbon tabs" data-dna-key-component="ribbon" node_ref=strip on:keydown=on_key>
-                {tabs.get_value().into_iter().filter(|tab| tab.command.is_none()).map(|tab| {
+                {move || every().into_iter().filter(|(tab, _)| strip_tabs.with(|strip| strip.iter().any(|shown| shown.id == tab.id))).map(|(tab, set)| {
                     let (id, pressed) = (tab.id.clone(), tab.id.clone());
                     let current = Memo::new(move |_| shown.get() == id);
                     view! {
-                        <button type="button" role="tab" data-ribbon-tab=tab.id
+                        <button type="button" role="tab" data-ribbon-tab=tab.id data-contextual=set.clone() title=set
                             aria-selected=move || current.get().to_string()
                             tabindex=move || if current.get() { "0" } else { "-1" }
                             on:mousedown=move |event| event.prevent_default()
@@ -1054,7 +1092,7 @@ pub fn ribbon(session: Session, id: String, tabs: Vec<ViewToolbar>, folded: Sign
             </div>
             {move || (!folded.get()).then(|| {
                 let id = shown.get();
-                let tab = tabs.with_value(|tabs| tabs.iter().find(|tab| tab.id == id).cloned())?;
+                let tab = every().into_iter().map(|(tab, _)| tab).find(|tab| tab.id == id)?;
                 let groups = ribbon_groups(&tab.items).into_iter().enumerate().map(|(index, (label, nodes))| {
                     let bar = format!("{}/{}/{index}", mount.get_value(), tab.id);
                     let named = if label.is_empty() { tab.label.clone() } else { label.clone() };

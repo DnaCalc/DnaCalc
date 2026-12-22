@@ -17,6 +17,7 @@ use crate::blocks::Fault;
 use crate::commands::{CommandArgs, KeyTip, KeyTipAction, KeyTree};
 use crate::nodes::{Choice, CommandNode, NodeKind, NodeLine, Unavailable};
 
+pub mod context;
 pub mod customize;
 mod inventory;
 

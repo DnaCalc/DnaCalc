@@ -2624,6 +2624,20 @@ fn worksheet(
         }
     });
     let worksheet_objects = (editable || excerpt.is_some()).then(|| session.following::<query::Objects>());
+    // The kinds of the selected objects, for a ribbon's contextual tabs. Cells give none.
+    if let (Some(watch), true, true) = (worksheet_objects, editable, excerpt.is_none()) {
+        Effect::new(move |_| {
+            let kinds = session.selection().and_then(|selection| {
+                let (sheet, names) = selection.target.object_names()?;
+                match watch.at(Some(query::Objects { sheet })) {
+                    Live::Ready(answer) => Some(objects::target_kinds(&answer.body, names)),
+                    _ => None,
+                }
+            });
+            session.set_selection_targets(kinds.unwrap_or_default());
+        });
+        on_cleanup(move || session.set_selection_targets(Vec::new()));
+    }
     let chart_scroll = RwSignal::new((0, 0));
     let selected = Memo::new(move |_| if excerpt.is_some() { Vec::new() } else { selected_areas(session) });
     let clipboard_outline = Memo::new(move |_| {
