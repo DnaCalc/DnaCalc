@@ -294,7 +294,7 @@ fn step(
     Ok(())
 }
 
-fn source_cell(target: &DependencyTarget) -> Option<Key> {
+pub(crate) fn source_cell(target: &DependencyTarget) -> Option<Key> {
     match target {
         DependencyTarget::Source(SourceRef::Cells { areas, .. }) => {
             areas.first().map(|area| area.0)

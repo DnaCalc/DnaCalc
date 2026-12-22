@@ -21493,10 +21493,67 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc='explorer-dock']")],
     },
+    // U4.01, dc-t8a64.
+    Case {
+        name: "Inspector shows what a cell reads and what reads it, follows the direct keys and stays current",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Into("formula-bar", "1"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-cell=A2]"),
+            Action::Into("formula-bar", "2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-cell=A3]"),
+            Action::Into("formula-bar", "=A1+A2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-cell=A4]"),
+            Action::Into("formula-bar", "=A3*2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A4]", "6")),
+            Action::Click("[data-command='inspector.dock']"),
+            Action::Click("[data-cell=A3]"),
+            Action::Wait(Check::Text("[data-inspector=reads]", "ReadsSheet1!A11Sheet1!A22")),
+            Action::Wait(Check::Text("[data-inspector=readers]", "Read bySheet1!A46")),
+            Action::Wait(Check::Text("[data-inspector=follow-value]", "3")),
+            // The keys go to what the cell reads, and from there back to it.
+            Action::KeyChord("\u{e009}", "["),
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Wait(Check::Count("[data-cell][aria-selected=true]", 2)),
+            Action::Wait(Check::Text("[data-inspector=reads]", "ReadsNo cells")),
+            Action::Wait(Check::Text("[data-inspector=readers]", "Read bySheet1!A33")),
+            Action::KeyChord("\u{e009}", "]"),
+            Action::Wait(Check::Value("name-box", "A3")),
+            Action::KeyChord("\u{e009}", "]"),
+            Action::Wait(Check::Value("name-box", "A4")),
+            Action::Wait(Check::Text("[data-inspector=reads]", "ReadsSheet1!A33")),
+            Action::Wait(Check::Text("[data-inspector=readers]", "Read byNo cells")),
+            Action::KeyChord("\u{e009}", "["),
+            Action::Wait(Check::Value("name-box", "A3")),
+            // An input changes: the panel and the full view follow without a new selection.
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Text("[data-inspector=readers]", "Read bySheet1!A33")),
+            Action::Into("formula-bar", "5"),
+            Action::Keys("formula-bar", "\u{e009}\u{e007}\u{e000}"),
+            Action::Wait(Check::Text("[data-inspector=readers]", "Read bySheet1!A37")),
+            Action::Click("[data-command='inspector.enlarge']"),
+            Action::Wait(Check::Js("Inspector is the view", "__dnaProbe().view === 'inspector'")),
+            Action::Wait(Check::Text("[data-inspector=readers]", "Read bySheet1!A37")),
+            Action::Click("[data-inspector=readers] [data-command='inspector.reveal']"),
+            Action::Wait(Check::Text("[data-inspector=reads]", "ReadsSheet1!A15Sheet1!A22")),
+            // A conditional formula has a trace.
+            Action::Click("[data-command='view.classic']"),
+            Action::Click("[data-cell=B1]"),
+            Action::Into("formula-bar", "=COUNTIFS(A1:A4,\">4\")"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-cell=B1]"),
+            Action::Wait(Check::TextContains("[data-inspector=follow-trace]", "COUNTIFS · 3 of 4 match")),
+        ],
+        checks: &[Check::Text("[data-inspector=reads]", "ReadsSheet1!A1:A4")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 564;
+const DIALOG_CASES: usize = 565;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -25992,4 +26049,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("app-scope", 561),
     dialog_single_case("notebook-small", 562),
     dialog_single_case("explore-formula", 563),
+    dialog_single_case("inspector-follow", 564),
 ];
