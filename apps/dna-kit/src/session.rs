@@ -108,6 +108,7 @@ struct Inner {
     notebook_profile: RefCell<Option<ViewId>>,
     passive_views: RefCell<Vec<ViewId>>,
     layouts: RefCell<BTreeMap<ViewId, crate::view::ViewLayout>>,
+    block_cancels: RefCell<Vec<(String, fn(Session) -> bool)>>,
     after_commit: RefCell<Option<Box<dyn FnOnce(Stamp)>>>,
     type_ahead: TypeAhead,
     macro_view: RefCell<Option<Rc<dyn Fn(ViewRequest)>>>,
@@ -233,6 +234,7 @@ impl Session {
                 notebook_profile: RefCell::new(None),
                 passive_views: RefCell::default(),
                 layouts: RefCell::default(),
+                block_cancels: RefCell::default(),
                 after_commit: RefCell::new(None),
                 type_ahead: TypeAhead::default(),
                 macro_view: RefCell::new(None),
@@ -1543,6 +1545,17 @@ impl Session {
     /// The layout a view declared; a view that is not registered has placed nothing.
     pub fn layout_of(self, view: &ViewId) -> crate::view::ViewLayout {
         self.inner().layouts.borrow().get(view).copied().unwrap_or_default()
+    }
+
+    pub(crate) fn install_block_cancels(self, cancels: Vec<(String, fn(Session) -> bool)>) {
+        self.inner().block_cancels.replace(cancels);
+    }
+
+    /// Closes the innermost thing a stage block of the view on stage has open. False when nothing was open.
+    pub fn cancel_stage(self) -> bool {
+        let layout = self.layout_of(&self.view.get_untracked());
+        let cancels = self.inner().block_cancels.borrow().clone();
+        cancels.into_iter().any(|(block, cancel)| layout.places(&block) && cancel(self))
     }
 
     fn stage_blocks(self, view: &ViewId) -> Vec<String> {

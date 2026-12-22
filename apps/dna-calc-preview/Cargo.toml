@@ -13,6 +13,7 @@ portability = "portable"
 calc-skin = { path = "../../crates/calc-skin" }
 dna-kit = { path = "../dna-kit" }
 dna-shell = { path = "../dna-shell" }
+dna-grid = { path = "../dna-grid" }
 dna-skin-runtime = { path = "../dna-skin-runtime" }
 dna-view-classic = { path = "../dna-view-classic" }
 dna-view-explorer = { path = "../dna-view-explorer" }

@@ -9,7 +9,7 @@ use super::model::{Choice, Field, FieldId, Focus, KeyAction, Kind, Spec, State, 
 use crate::session::DraftInsertion;
 use crate::{Live, Seam, Session, ViewCommand};
 use calc_skin::grid::{Area, Key, Sheet};
-use calc_skin::{Batch, Change, ModelChange, Operation, Revision, SourceRef, ViewId, WorkbookId};
+use calc_skin::{Batch, Change, ModelChange, Operation, Revision, SourceRef, WorkbookId};
 use dna_skin_runtime::commands::KeyInput;
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
@@ -256,7 +256,7 @@ pub(crate) fn open_with_target(
 }
 
 /// The open commands of these families, with OK and Cancel.
-pub fn commands(view: &ViewId, session: Session, families: &'static [&'static Family]) -> Vec<ViewCommand> {
+pub fn commands(view: &crate::view::Scope, session: Session, families: &'static [&'static Family]) -> Vec<ViewCommand> {
     let mut commands: Vec<_> = families
         .iter()
         .copied()

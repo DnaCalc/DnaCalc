@@ -7,7 +7,7 @@ use crate::{Live, Session, ViewCommand};
 use calc_skin::grid::Sheet;
 use dna_skin_runtime::client::Watch;
 use leptos::prelude::*;
-use calc_skin::{ModelChange, PaletteColor, Refusal, ViewId, query};
+use calc_skin::{ModelChange, PaletteColor, Refusal, query};
 
 pub const DELETE: &str = "classic.delete-sheet";
 pub const MOVE_COPY: &str = "classic.move-copy-sheet";
@@ -266,7 +266,7 @@ fn color_commit(state: &State, target: &Target) -> Result<Commit, String> {
     Ok(Commit::Edit(target.batch("Tab Color", ModelChange::SetTabColor { sheet: target.sheet, color })))
 }
 
-pub fn commands(view: &ViewId, session: Session) -> Vec<ViewCommand> {
+pub fn commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand> {
     vec![
         ViewCommand::new(view, DELETE, "Delete Sheet", &[], move |_| {
             let target = Target::sheet(session)?;

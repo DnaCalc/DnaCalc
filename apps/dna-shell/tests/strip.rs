@@ -306,3 +306,49 @@ fn dc_e65oi__a_view_cannot_declare_a_stage_block_that_is_not_one() {
         registry.view(Declared("custom.wrong", dna_kit::ViewLayout { stage: &["sheet-tabs"], ..Default::default() }));
     });
 }
+
+/// Native-only: it runs the views against a real host session.
+#[test]
+fn dc_e65oi__the_worksheets_commands_are_registered_once_and_follow_the_block() {
+    let page = declared(|registry| {
+        dna_view_classic::install(registry);
+        dna_view_app::install(registry);
+        registry.view(Declared("custom.ledger", dna_kit::ViewLayout { stage: &["grid", "print-preview"], ..LEDGER }));
+    });
+    let session = page.session;
+    let table = session.command_descriptors();
+    let when = |id: &str| table.iter().find(|command| command.id == id).unwrap_or_else(|| panic!("{id}")).enabled_when.clone();
+    // Cells, paste, the cell dialogs and printing ask for their block; only Classic's own command names Classic.
+    for id in ["grid.edit-cell", "grid.bold", "classic.format-painter", "classic.format-cells"] {
+        assert!(when(id).starts_with("block:grid"), "{id}: {}", when(id));
+    }
+    assert!(when("classic.print-preview").starts_with("block:print-preview"), "{}", when("classic.print-preview"));
+    let classic: Vec<_> = table.iter().filter(|command| command.enabled_when.contains("view:classic"))
+        .map(|command| command.id.as_str()).collect();
+    assert_eq!(classic, ["classic.key-tips"]);
+
+    // The same key and the same command work in Classic and in a second view that places the worksheet.
+    for view in ["classic", "custom.ledger"] {
+        show(&page, view);
+        assert!(page.press("F2", Focus::Stage), "{view}");
+        assert_eq!(session.mode(), dna_kit::InputMode::Edit, "{view}");
+        assert!(page.press("Escape", Focus::Stage));
+        run(&page, "grid.bold", json!(null)).unwrap_or_else(|refused| panic!("{view}: {refused:?}"));
+        run(&page, "grid.bold", json!(null)).unwrap();
+        run(&page, "classic.print-preview", json!(null)).unwrap_or_else(|refused| panic!("{view}: {refused:?}"));
+        assert!(dna_grid::printing::is_open(session), "{view}");
+        assert!(page.press("Escape", Focus::Stage));
+        assert!(!dna_grid::printing::is_open(session), "{view}: Escape closes the preview without the view's help");
+    }
+
+    // A page-only layout has no worksheet command and typing on its stage starts no entry.
+    show(&page, "app");
+    let model = session.stamp().unwrap().model;
+    for id in ["grid.edit-cell", "grid.bold", "classic.print-preview", "classic.format-painter"] {
+        assert!(matches!(run(&page, id, json!(null)), Err(CommandError::NotNow(_))), "{id}");
+    }
+    assert!(!page.press("F2", Focus::Stage));
+    page.press("7", Focus::Stage);
+    assert_eq!(session.mode(), dna_kit::InputMode::Ready);
+    assert_eq!(session.stamp().unwrap().model, model);
+}
