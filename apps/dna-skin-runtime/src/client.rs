@@ -17,7 +17,8 @@ use crate::Live;
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, Query};
 use calc_skin::{
-    Agreement, Answer, Batch, Budget, Capabilities, CellFormatting, Change, CopyMarkArea, Envelope, FormulaOperation, FormulaQuery, Offer,
+    Agreement, Answer, Batch, Budget, Capabilities, CellFormatting, Change, CopyMarkArea, DebugFacts, Envelope, FormulaOperation, FormulaQuery,
+    Offer, SurfaceAnswer, SurfaceEnd, SurfaceFault, SurfaceId, SurfaceInput, SurfaceMessage, SurfaceRequest,
     Event, FormulaReply, Frame, LookOffer, Message, ModelChange, Operation, Packet, Preview, PreviewDepth, Refusal,
     RawValue, Revision, Selection, SourceRef, Stamp, Target, ViewRequest, WatchId, WorkbookId, WorkbookQuery, WorkbookReply,
     WorkbookRequest,
@@ -134,6 +135,8 @@ pub struct Changes {
     /// The marked copy was told: [`Client::copy_mark`] is what is marked now. It counts even when nothing was marked
     /// before, because it also ends a mark this page made.
     pub copy_mark: bool,
+    /// A host surface opened, changed or ended ([`Client::take_surface_messages`]), or the debug facts moved.
+    pub surfaces: bool,
 }
 
 impl Changes {
@@ -154,6 +157,7 @@ impl Changes {
         self.look |= other.look;
         self.status |= other.status;
         self.copy_mark |= other.copy_mark;
+        self.surfaces |= other.surfaces;
     }
 }
 
@@ -181,6 +185,8 @@ enum Pending {
     Resolve,
     Navigate,
     Complete(Box<dyn FnOnce(Result<WorkbookReply, Refusal>)>),
+    /// An answer or input for a surface. `ends` says the surface is over once the host takes it.
+    Surface { id: SurfaceId, ends: bool, complete: Box<dyn FnOnce(Result<(), Refusal>)> },
 }
 
 struct Slot {
@@ -232,6 +238,13 @@ pub struct Client {
     /// The host runtime the last Welcome named, and the window the connection shows.
     incarnation: Option<u64>,
     window: Option<u32>,
+    /// The host surfaces open on this view, as last sent, and the messages a presenter has yet to take. They
+    /// are apart from the edit barrier: a prompt arrives and is answered while a commit is in flight.
+    surfaces: BTreeMap<SurfaceId, SurfaceRequest>,
+    surface_inbox: Vec<SurfaceMessage>,
+    /// Surfaces whose one answer is on its way: a second is not sent.
+    answering: BTreeSet<SurfaceId>,
+    debug: DebugFacts,
     next_request: u64,
     scroll_seq: u64,
     reported_scroll: Option<(Sheet, u32, u32)>,
@@ -749,6 +762,118 @@ impl Client {
         self.window
     }
 
+    // Host surfaces
+
+    /// The surfaces open on this view, oldest first.
+    pub fn surfaces(&self) -> impl Iterator<Item = &SurfaceRequest> {
+        self.surfaces.values()
+    }
+
+    /// The modal surface the person must answer first, when one is open.
+    pub fn top_modal_surface(&self) -> Option<&SurfaceRequest> {
+        self.surfaces.values().rev().find(|surface| surface.modal)
+    }
+
+    /// What the host said about surfaces since the last call, in order: for the presenter.
+    pub fn take_surface_messages(&mut self) -> Vec<SurfaceMessage> {
+        std::mem::take(&mut self.surface_inbox)
+    }
+
+    /// Whether a debugger can attach and where a macro is stopped, as the host last published it.
+    pub fn debug(&self) -> &DebugFacts {
+        &self.debug
+    }
+
+    /// Send the one answer of surface `id`. It is sent once: a second answer, one for a surface that is not
+    /// open and one that does not fit the surface are refused here and never sent.
+    pub fn answer_surface(&mut self, id: SurfaceId, answer: SurfaceAnswer, complete: impl FnOnce(Result<(), Refusal>) + 'static) {
+        let fault = match self.surfaces.get(&id) {
+            None => Some(SurfaceFault::Unknown),
+            Some(_) if self.answering.contains(&id) => Some(SurfaceFault::Unknown),
+            Some(surface) if surface.body.persists(surface.modal) || !answer.fits(&surface.body) => Some(SurfaceFault::WrongType),
+            Some(_) => None,
+        };
+        if let Some(why) = fault {
+            self.completions.push(Box::new(move || complete(Err(Refusal::SurfaceRefused { id, why }))));
+            return;
+        }
+        let SurfaceRequest { incarnation, revision, .. } = self.surfaces[&id];
+        self.answering.insert(id);
+        self.send(
+            WorkbookRequest::AnswerSurface { id, incarnation, revision, answer },
+            None,
+            Pending::Surface { id, ends: true, complete: Box::new(complete) },
+        );
+    }
+
+    /// Send what the person did on a surface that stays open.
+    pub fn surface_input(&mut self, id: SurfaceId, input: SurfaceInput, complete: impl FnOnce(Result<(), Refusal>) + 'static) {
+        let Some(surface) = self.surfaces.get(&id).filter(|surface| input.fits(&surface.body)) else {
+            let why = if self.surfaces.contains_key(&id) { SurfaceFault::WrongType } else { SurfaceFault::Unknown };
+            self.completions.push(Box::new(move || complete(Err(Refusal::SurfaceRefused { id, why }))));
+            return;
+        };
+        let (incarnation, revision) = (surface.incarnation, surface.revision);
+        let ends = matches!(input, SurfaceInput::Closed | SurfaceInput::Pane(calc_skin::PaneOutcome::Closed));
+        self.send(
+            WorkbookRequest::SurfaceInput { id, incarnation, revision, input },
+            None,
+            Pending::Surface { id, ends, complete: Box::new(complete) },
+        );
+    }
+
+    fn surface_message(&mut self, message: SurfaceMessage) -> Changes {
+        // Outside what was agreed nothing is shown, so nothing can be answered.
+        if !self.agreement().is_some_and(|agreed| agreed.has(calc_skin::SURFACES)) {
+            return Changes::default();
+        }
+        let known = |incarnation: u64| self.incarnation.is_none_or(|welcomed| welcomed == incarnation);
+        match &message {
+            SurfaceMessage::Open(request) => {
+                if !known(request.incarnation) {
+                    return Changes::default();
+                }
+                self.surfaces.insert(request.id, request.clone());
+            }
+            SurfaceMessage::Update { id, incarnation, revision, patch } => {
+                let Some(surface) = self.surfaces.get_mut(id).filter(|surface| surface.incarnation == *incarnation) else {
+                    return Changes::default();
+                };
+                if *revision <= surface.revision {
+                    return Changes::default();
+                }
+                surface.revision = *revision;
+                surface.body.apply(patch);
+            }
+            SurfaceMessage::Cancel { id, incarnation, .. } => {
+                if !self.surfaces.get(id).is_some_and(|surface| surface.incarnation == *incarnation) {
+                    return Changes::default();
+                }
+                self.surfaces.remove(id);
+                self.answering.remove(id);
+            }
+        }
+        self.surface_inbox.push(message);
+        Changes { surfaces: true, ..Changes::default() }
+    }
+
+    /// The connection is gone, and with it every surface it showed: a presenter is told each one ended.
+    fn drop_surfaces(&mut self) -> Changes {
+        let dropped: Vec<SurfaceMessage> = std::mem::take(&mut self.surfaces)
+            .into_values()
+            .map(|surface| SurfaceMessage::Cancel {
+                id: surface.id,
+                incarnation: surface.incarnation,
+                revision: surface.revision,
+                reason: SurfaceEnd::Disconnected,
+            })
+            .collect();
+        self.answering.clear();
+        let changes = Changes { surfaces: !dropped.is_empty(), ..Changes::default() };
+        self.surface_inbox.extend(dropped);
+        changes
+    }
+
     /// The carrier has a new connection in place of a lost one. Requests in flight are answered as lost, since
     /// their numbers mean nothing to the new connection. A new Hello goes first and every watch the page still
     /// holds is asked for again behind it.
@@ -758,7 +883,8 @@ impl Client {
         self.link = Link::Unsent;
         self.tiles = TileFrames::default();
         self.orphans.clear();
-        let mut changes = Changes::default();
+        // The host ends what waited on the lost client and sends what persists again after the Hello.
+        let mut changes = self.drop_surfaces();
         for (_, pending) in std::mem::take(&mut self.pending) {
             if !matches!(pending, Pending::Quiet | Pending::Watch(_)) {
                 changes.merge(self.reply(pending, Err(Refusal::Transport("The connection was lost.".into())), None));
@@ -1579,6 +1705,7 @@ impl Client {
             Message::WorkbookRequest(_) => {
                 self.refuse(Refusal::Transport("Unexpected workbook request".into()))
             }
+            Message::Surface(message) => self.surface_message(message),
         }
     }
 
@@ -1597,6 +1724,10 @@ impl Client {
         let offered_at = frame.stamp;
         let look = frame.events.iter().rev().find_map(|event| match event {
             Event::TryOn(offer) => Some(offer.clone()),
+            _ => None,
+        });
+        let debug = frame.events.iter().rev().find_map(|event| match event {
+            Event::Debug(facts) => Some(facts.clone()),
             _ => None,
         });
         let macro_views = frame.events.iter().filter_map(|event| match event {
@@ -1632,6 +1763,10 @@ impl Client {
             selection: before.1.as_ref() != self.selection(),
             ..Changes::default()
         };
+        if let Some(debug) = debug.filter(|facts| *facts != self.debug) {
+            self.debug = debug;
+            changes.surfaces = true;
+        }
         let current = |offer: &LookOffer| {
             offer.at.workbook == offered_at.workbook
                 && offer.at.model == offered_at.model
@@ -1703,6 +1838,18 @@ impl Client {
                 Changes::default()
             }
             (Pending::Quiet, _) => Changes::default(),
+            (Pending::Surface { id, ends, complete }, result) => {
+                self.answering.remove(&id);
+                // The surface is over when the host took what ended it, and when the host no longer knows it.
+                let gone = match &result {
+                    Ok(_) => ends,
+                    Err(Refusal::SurfaceRefused { why, .. }) => matches!(why, SurfaceFault::Unknown | SurfaceFault::Foreign),
+                    Err(_) => false,
+                };
+                let removed = gone && self.surfaces.remove(&id).is_some();
+                self.completions.push(Box::new(move || complete(result.map(|_| ()))));
+                Changes { surfaces: removed, ..Changes::default() }
+            }
             (Pending::Watch(key), Ok(WorkbookReply::Watching(id))) => {
                 if self.orphans.remove(&key) {
                     self.send(WorkbookRequest::Unwatch(id), None, Pending::Quiet);
@@ -2018,6 +2165,7 @@ pub fn refusal_text(reason: Refusal) -> String {
             "This page and DNA Calc are different versions. Reload the page.".into()
         }
         Refusal::NotNegotiated { what, .. } => format!("{what} is not available on this connection."),
+        Refusal::SurfaceRefused { .. } => "That prompt is no longer waiting for an answer.".into(),
         reason => format!("{reason:?}"),
     }
 }
@@ -2106,8 +2254,8 @@ mod tests {
         let calc = client.watch(query::CalcState);
         client.report_scroll(Sheet(0, 0), 40, 3);
         let first = sent(&mut client);
-        let minor = calc_skin::CONTRACT_MINOR;
-        assert_eq!(first, [(1, WorkbookRequest::Hello { major: 1, minor, features: Vec::new() })]);
+        let Offer { major, minor, features } = Offer::current();
+        assert_eq!(first, [(1, WorkbookRequest::Hello { major, minor, features })]);
         assert_eq!(client.link(), &Link::Greeting(1));
         assert!(sent(&mut client).is_empty());
 
@@ -2692,5 +2840,181 @@ mod tests {
             },
         ));
         assert_eq!(client.notice(), "Nothing to redo");
+    }
+
+    fn surface_packet(message: SurfaceMessage) -> Packet {
+        Packet { envelope: Envelope::new(0, Message::Surface(message)), bytes: None }
+    }
+
+    fn surface(id: u64, modal: bool, body: calc_skin::SurfaceBody) -> SurfaceRequest {
+        SurfaceRequest {
+            id: SurfaceId(id),
+            parent: None,
+            incarnation: 9,
+            window: 1,
+            workbook: WorkbookId(1),
+            owner: calc_skin::SurfaceOwner::Application,
+            revision: 1,
+            modal,
+            body,
+        }
+    }
+
+    fn msgbox() -> calc_skin::SurfaceBody {
+        calc_skin::SurfaceBody::Prompt(calc_skin::Prompt::MsgBox {
+            title: None,
+            text: "Go on?".into(),
+            buttons: calc_skin::MsgBoxButtons::OkCancel,
+            icon: None,
+            default_button: 1,
+            help: None,
+        })
+    }
+
+    fn side_pane() -> calc_skin::SurfaceBody {
+        calc_skin::SurfaceBody::Pane(calc_skin::Pane {
+            instance: 1,
+            provider: "acme".into(),
+            title: "Prices".into(),
+            side: calc_skin::PaneSide::Right,
+            size: 300.0,
+            content: calc_skin::ContentHandle("acme/prices".into()),
+            visible: true,
+            focus: false,
+        })
+    }
+
+    type Answers = std::rc::Rc<std::cell::RefCell<Vec<Result<(), Refusal>>>>;
+
+    fn run(client: &mut Client) {
+        client.take_completions().into_iter().for_each(|complete| complete());
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_prompt_reaches_the_presenter_during_an_edit_and_is_answered_once() {
+        let mut client = opened();
+        client.begin_edit(A1, Some("=1+".into()), "");
+        sent(&mut client);
+        let changes = client.deliver(surface_packet(SurfaceMessage::Open(surface(3, true, msgbox()))));
+        assert!(changes.surfaces);
+        assert!(client.edit().is_some(), "a prompt does not end the draft");
+        assert_eq!(client.top_modal_surface().map(|surface| surface.id), Some(SurfaceId(3)));
+        assert!(matches!(client.take_surface_messages()[..], [SurfaceMessage::Open(_)]));
+        assert!(client.take_surface_messages().is_empty());
+
+        let answers = Answers::default();
+        let seen = answers.clone();
+        // Text does not fit a MsgBox, nor a button it does not show: neither is sent.
+        client.answer_surface(SurfaceId(3), SurfaceAnswer::Button(6), { let seen = seen.clone(); move |result| seen.borrow_mut().push(result) });
+        client.answer_surface(SurfaceId(8), SurfaceAnswer::Button(1), { let seen = seen.clone(); move |result| seen.borrow_mut().push(result) });
+        run(&mut client);
+        assert_eq!(*answers.borrow(), [
+            Err(Refusal::SurfaceRefused { id: SurfaceId(3), why: SurfaceFault::WrongType }),
+            Err(Refusal::SurfaceRefused { id: SurfaceId(8), why: SurfaceFault::Unknown }),
+        ]);
+        assert!(sent(&mut client).is_empty());
+        answers.borrow_mut().clear();
+
+        client.answer_surface(SurfaceId(3), SurfaceAnswer::Button(1), { let seen = seen.clone(); move |result| seen.borrow_mut().push(result) });
+        // A second click before the host has replied.
+        client.answer_surface(SurfaceId(3), SurfaceAnswer::Button(2), { let seen = seen.clone(); move |result| seen.borrow_mut().push(result) });
+        let requests = sent(&mut client);
+        let [(request, WorkbookRequest::AnswerSurface { id: SurfaceId(3), incarnation: 9, revision: 1, answer: SurfaceAnswer::Button(1) })] = &requests[..] else {
+            panic!("one answer, got {requests:?}");
+        };
+        run(&mut client);
+        assert_eq!(*answers.borrow(), [Err(Refusal::SurfaceRefused { id: SurfaceId(3), why: SurfaceFault::Unknown })]);
+        let changes = client.deliver(reply(*request, WorkbookReply::Accepted));
+        assert!(changes.surfaces);
+        run(&mut client);
+        assert_eq!(answers.borrow().last(), Some(&Ok(())));
+        assert_eq!(client.surfaces().count(), 0);
+        assert!(client.edit().is_some());
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_standing_surface_is_patched_takes_input_and_ends_when_the_host_says_so() {
+        let mut client = opened();
+        client.deliver(surface_packet(SurfaceMessage::Open(surface(4, false, side_pane()))));
+        assert!(client.top_modal_surface().is_none());
+        let patch = calc_skin::SurfacePatch::Pane { title: Some("Prices (live)".into()), size: None, visible: None, focus: None };
+        let update = SurfaceMessage::Update { id: SurfaceId(4), incarnation: 9, revision: 2, patch };
+        assert!(client.deliver(surface_packet(update.clone())).surfaces);
+        // The same update again, and one from another runtime, change nothing.
+        assert!(!client.deliver(surface_packet(update.clone())).surfaces);
+        let SurfaceMessage::Update { id, revision, patch, .. } = update else { unreachable!() };
+        assert!(!client.deliver(surface_packet(SurfaceMessage::Update { id, incarnation: 10, revision: revision + 1, patch })).surfaces);
+        let shown = client.surfaces().next().unwrap();
+        assert!(matches!(&shown.body, calc_skin::SurfaceBody::Pane(pane) if pane.title == "Prices (live)" && shown.revision == 2));
+        assert_eq!(client.take_surface_messages().len(), 2);
+
+        // A pane has no one answer; its input carries the revision the page last saw.
+        let answers = Answers::default();
+        let seen = answers.clone();
+        client.answer_surface(SurfaceId(4), SurfaceAnswer::Closed, { let seen = seen.clone(); move |result| seen.borrow_mut().push(result) });
+        client.surface_input(SurfaceId(4), SurfaceInput::Pane(calc_skin::PaneOutcome::Resized { size: 280.0 }), { let seen = seen.clone(); move |result| seen.borrow_mut().push(result) });
+        let requests = sent(&mut client);
+        let [(request, WorkbookRequest::SurfaceInput { id: SurfaceId(4), incarnation: 9, revision: 2, .. })] = &requests[..] else {
+            panic!("one input, got {requests:?}");
+        };
+        client.deliver(reply(*request, WorkbookReply::Accepted));
+        run(&mut client);
+        assert_eq!(*answers.borrow(), [Err(Refusal::SurfaceRefused { id: SurfaceId(4), why: SurfaceFault::WrongType }), Ok(())]);
+        assert_eq!(client.surfaces().count(), 1, "input that does not close leaves the pane open");
+
+        // A cancel from another runtime is not for this surface; the host's own ends it.
+        let cancel = |incarnation| SurfaceMessage::Cancel { id: SurfaceId(4), incarnation, revision: 2, reason: SurfaceEnd::ProviderUnloaded };
+        assert!(!client.deliver(surface_packet(cancel(10))).surfaces);
+        assert!(client.deliver(surface_packet(cancel(9))).surfaces);
+        assert_eq!(client.surfaces().count(), 0);
+        assert!(matches!(client.take_surface_messages()[..], [SurfaceMessage::Cancel { reason: SurfaceEnd::ProviderUnloaded, .. }]));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_lost_connection_ends_every_surface_and_a_late_answer_is_not_sent() {
+        let mut client = opened();
+        client.deliver(surface_packet(SurfaceMessage::Open(surface(3, true, msgbox()))));
+        client.deliver(surface_packet(SurfaceMessage::Open(surface(4, false, side_pane()))));
+        client.take_surface_messages();
+        let answers = Answers::default();
+        let seen = answers.clone();
+        client.answer_surface(SurfaceId(3), SurfaceAnswer::Button(1), { let seen = seen.clone(); move |result| seen.borrow_mut().push(result) });
+        sent(&mut client);
+
+        assert!(client.reconnect().surfaces);
+        run(&mut client);
+        assert!(matches!(answers.borrow()[..], [Err(Refusal::Transport(_))]));
+        let ended = client.take_surface_messages();
+        assert_eq!(ended.len(), 2);
+        assert!(ended.iter().all(|message| matches!(message, SurfaceMessage::Cancel { reason: SurfaceEnd::Disconnected, .. })));
+        assert_eq!(client.surfaces().count(), 0);
+        client.answer_surface(SurfaceId(3), SurfaceAnswer::Button(1), move |result| seen.borrow_mut().push(result));
+        run(&mut client);
+        assert_eq!(answers.borrow().last(), Some(&Err(Refusal::SurfaceRefused { id: SurfaceId(3), why: SurfaceFault::Unknown })));
+        assert!(!sent(&mut client).iter().any(|(_, request)| matches!(request, WorkbookRequest::AnswerSurface { .. })));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_surface_request_is_never_sent_on_a_connection_that_did_not_agree_surfaces() {
+        let mut client = Client::default();
+        client.report_scroll(Sheet(0, 0), 1, 1);
+        sent(&mut client);
+        // The host is a 1.0 build, of the runtime the surface below names.
+        client.deliver(welcome(1, 0, &[], 9));
+        sent(&mut client);
+        // A surface from such a host is outside what was agreed: the page shows nothing and answers nothing.
+        assert!(!client.deliver(surface_packet(SurfaceMessage::Open(surface(3, true, msgbox())))).surfaces);
+        assert_eq!(client.surfaces().count(), 0);
+        assert!(client.take_surface_messages().is_empty());
+        let answers = Answers::default();
+        let seen = answers.clone();
+        client.answer_surface(SurfaceId(3), SurfaceAnswer::Button(1), move |result| seen.borrow_mut().push(result));
+        run(&mut client);
+        assert_eq!(*answers.borrow(), [Err(Refusal::SurfaceRefused { id: SurfaceId(3), why: SurfaceFault::Unknown })]);
+        assert!(sent(&mut client).is_empty());
     }
 }

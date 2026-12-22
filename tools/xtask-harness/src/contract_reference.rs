@@ -471,7 +471,9 @@ fn findings(model: &Model, baseline: &serde_json::Value, added: &[calc_skin::Add
             Body::Enum(variants) => {
                 let frozen = enums.and_then(|enums| enums.get(name)).and_then(serde_json::Value::as_object);
                 for variant in variants {
-                    let listed = added.iter().any(|entry| entry.family == definition.name && entry.variant == variant.name);
+                    // An entry for the whole enum (`*`) lists a variant only of an enum that is itself new.
+                    let listed = calc_skin::added_entry(added, &definition.name, &variant.name)
+                        .is_some_and(|entry| entry.variant != "*" || frozen.is_none());
                     match frozen.and_then(|frozen| frozen.get(&variant.name)) {
                         Some(_) if listed => out.push(format!(
                             "{name}::{} is in the 1.0 baseline and in calc_skin::ADDED: it can be only one",
@@ -506,11 +508,20 @@ fn findings(model: &Model, baseline: &serde_json::Value, added: &[calc_skin::Add
     }
     for entry in added {
         let known = model.types.values().any(|definition| match &definition.body {
-            Body::Enum(variants) => definition.name == entry.family && variants.iter().any(|variant| variant.name == entry.variant),
+            Body::Enum(variants) => {
+                definition.name == entry.family
+                    && (entry.variant == "*" || variants.iter().any(|variant| variant.name == entry.variant))
+            }
             Body::Struct(_) => false,
         });
         if !known {
             out.push(format!("calc_skin::ADDED lists {}::{}, which the sources do not define", entry.family, entry.variant));
+        }
+        if entry.variant == "*" && enums.is_some_and(|enums| enums.contains_key(entry.family)) {
+            out.push(format!(
+                "calc_skin::ADDED lists every variant of {}, which is a 1.0 enum: list each added variant by name",
+                entry.family
+            ));
         }
         if entry.feature.is_some_and(|feature| !calc_skin::FEATURES.iter().any(|known| known.name == feature)) {
             out.push(format!("{}::{} names a feature calc_skin::FEATURES does not list", entry.family, entry.variant));
@@ -564,7 +575,7 @@ fn field_list(fields: &[Field]) -> String {
 }
 
 fn since(family: &str, variant: &str, added: &[calc_skin::Added]) -> (String, String) {
-    match added.iter().find(|entry| entry.family == family && entry.variant == variant) {
+    match calc_skin::added_entry(added, family, variant) {
         Some(entry) => (format!("1.{}", entry.minor), entry.feature.unwrap_or("").to_owned()),
         None => ("1.0".into(), String::new()),
     }
@@ -613,7 +624,7 @@ fn render(model: &Model, added: &[calc_skin::Added]) -> String {
          1. Every control message is an `Envelope { schema, request, message }`, as JSON, beside an optional binary \
          payload. A receiver refuses another `schema` with `Refusal::SchemaMismatch` before it reads the message.\n\
          2. The first request on a connection is `WorkbookRequest::Hello { major, minor, features }`. The host answers \
-         `WorkbookReply::Welcome` with the same major, the lesser minor and the features both sides listed, then the \
+         `WorkbookReply::Welcome` with the same major, the lesser minor and the features both sides listed that the agreed minor has, then the \
          connection's capabilities, the host runtime's incarnation and the window the connection shows.\n\
          3. A different major is `Refusal::ContractMismatch`. Any other request before a Welcome is \
          `Refusal::HelloRequired`. Neither reaches the workbook, and the host publishes nothing to that client.\n\
@@ -862,6 +873,15 @@ mod tests {
         assert!(problems(&dropped, &[])[0].contains("Request::Hello is in the 1.0 baseline but not in the sources"));
         let narrowed = V1.replace("Ask { query: Query, budget: Budget }", "Ask { query: Query }");
         assert!(problems(&narrowed, &[]).iter().any(|found| found.contains("Request::Ask lost its 1.0 field `budget`")));
+
+        // A new enum is listed once, and a 1.0 enum never as a whole.
+        let new_enum = V1.replace("pub struct Budget { pub cells: u64 }", "pub struct Budget { pub cells: u64, pub mode: Option<Mode> }\npub enum Mode { Fast, Slow }");
+        assert_eq!(problems(&new_enum, &[]).len(), 2);
+        let whole = [calc_skin::Added { family: "Mode", variant: "*", minor: 1, feature: None }];
+        assert!(problems(&new_enum, &whole).is_empty());
+        let later = V1.replace("Summary, CellFormat", "Summary, CellFormat, Rights");
+        let whole = [calc_skin::Added { family: "Query", variant: "*", minor: 1, feature: None }];
+        assert!(problems(&later, &whole).iter().any(|found| found.contains("which is a 1.0 enum")));
 
         let stale = [calc_skin::Added { family: "Request", variant: "Gone", minor: 1, feature: None }];
         assert!(problems(V1, &stale)[0].contains("which the sources do not define"));
