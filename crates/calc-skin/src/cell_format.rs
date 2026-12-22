@@ -76,6 +76,9 @@ pub enum UnderlineStyle {
 pub enum FormatColor {
     Automatic,
     Rgb([u8; 3]),
+    /// A color of the workbook's theme, as [`PaletteColor::Theme`](crate::PaletteColor::Theme) counts it. A
+    /// change states one; the host answers with the color it draws. New in 1.17.
+    Theme { index: u8, tint: i16 },
 }
 
 /// The Border tab's line styles, in the order of its Style box, after None.

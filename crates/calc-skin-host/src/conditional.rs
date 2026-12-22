@@ -91,6 +91,7 @@ fn differential(look: &ConditionalLook) -> Result<DifferentialFormat, Refusal> {
             color: Some(match stroke.color {
                 FormatColor::Automatic => StyleColor { auto: true, ..Default::default() },
                 FormatColor::Rgb(rgb) => color(rgb),
+                FormatColor::Theme { index, tint } => crate::palette::style_color(&calc_skin::PaletteColor::Theme { index, tint })?,
             }),
         });
         Ok(Border { left: edge.clone(), right: edge.clone(), top: edge.clone(), bottom: edge, ..Default::default() })

@@ -4,7 +4,7 @@ use crate::{State, grid_area, invalid, unavailable};
 use calc_doc_model::{Border, BorderEdge, Fill, Font, StyleColor};
 use calc_host::value::{CellKey, GridArea};
 use calc_host::{
-    CellEdit, EdgeChange, EdgeLine, FillColor, FormatPatch, HostState, InteriorPatch, RangeEdges,
+    CellEdit, EdgeChange, EdgeLine, FillColor, FiniteNumber, FormatPatch, HostState, InteriorPatch, RangeEdges,
     WorkbookCommand, decompose_edge,
 };
 use calc_skin::grid::{Area, Key};
@@ -126,11 +126,21 @@ fn fill_color(color: FormatColor) -> FillColor {
     match color {
         FormatColor::Automatic => FillColor::Automatic,
         FormatColor::Rgb(rgb) => FillColor::Rgb(hex(rgb)),
+        FormatColor::Theme { index, .. } => FillColor::Theme(index),
     }
+}
+
+/// The tint of a theme color, from -1 to 1. Another color has none.
+fn tint(color: Option<FormatColor>) -> Option<FiniteNumber> {
+    let Some(FormatColor::Theme { tint, .. }) = color else { return None };
+    FiniteNumber::new(f64::from(tint.max(-i16::MAX)) / f64::from(i16::MAX))
 }
 
 fn edge(stroke: Option<EdgeStroke>) -> Result<Option<EdgeChange>, Refusal> {
     let Some(stroke) = stroke else { return Ok(None) };
+    if matches!(stroke.color, FormatColor::Theme { tint, .. } if tint != 0) {
+        return Err(unavailable(OWNER, "Format Cells: borders in a tinted theme color"));
+    }
     if stroke.line == BorderLine::None {
         return Ok(Some(EdgeChange {
             line: Some(EdgeLine::None),
@@ -283,8 +293,8 @@ pub(crate) fn prepare(
                 (_, color) => color.map(fill_color),
             },
             pattern_color: format.pattern_color.map(fill_color),
-            tint: None,
-            pattern_tint: None,
+            tint: tint(format.fill_color),
+            pattern_tint: tint(format.pattern_color),
         });
     use calc_skin::NumberFormatShortcut;
     let regional = match format.number_shortcut {
@@ -314,10 +324,16 @@ pub(crate) fn prepare(
         strike: format.strikethrough,
         superscript: format.superscript,
         subscript: format.subscript,
-        font_color: format.font_color.map(|color| match color {
-            FormatColor::Automatic => String::new(),
-            FormatColor::Rgb(rgb) => hex(rgb),
+        font_color: format.font_color.and_then(|color| match color {
+            FormatColor::Automatic => Some(String::new()),
+            FormatColor::Rgb(rgb) => Some(hex(rgb)),
+            FormatColor::Theme { .. } => None,
         }),
+        font_color_theme: format.font_color.and_then(|color| match color {
+            FormatColor::Theme { index, .. } => Some(index),
+            _ => None,
+        }),
+        font_tint: tint(format.font_color),
         interior,
         locked: format.locked,
         hidden: format.hidden,

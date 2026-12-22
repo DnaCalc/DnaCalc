@@ -138,7 +138,7 @@ mod format_edges;
 pub use filter::current_region;
 pub use filter::{
     AutoFilter, FilterChange, FilterCriteria, FilterOperator, FilterPredicate, filter_header_area,
-    filter_header_values, filter_values, filter_values_for, prepare_filter_header, prepare_filter_reapply,
+    filter_header_values, filter_values, filter_values_for, prepare_filter_clear, prepare_filter_header, prepare_filter_reapply,
     prepare_filter_by_cell, prepare_filter_toggle, SelectedCellFilter,
 };
 mod clear;

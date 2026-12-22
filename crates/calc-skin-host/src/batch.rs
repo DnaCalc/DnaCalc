@@ -1619,10 +1619,14 @@ fn prepare_one(
                         .map_err(|reason| Refusal::Excel { reason })?);
                     filter_sheets.insert(selected.sheet());
                 }
-                ModelChange::ReapplyFilter { at } => {
+                ModelChange::ReapplyFilter { at } | ModelChange::ClearFilter { at } => {
                     require_current_model(request, base.model)?;
                     let at = cell(*at)?;
-                    edits.extend(calc_host::prepare_filter_reapply(state.session().host(), at)
+                    let prepare = match change {
+                        ModelChange::ClearFilter { .. } => calc_host::prepare_filter_clear,
+                        _ => calc_host::prepare_filter_reapply,
+                    };
+                    edits.extend(prepare(state.session().host(), at)
                         .map_err(|reason| Refusal::Excel { reason })?);
                     filter_sheets.insert(at.sheet());
                 }

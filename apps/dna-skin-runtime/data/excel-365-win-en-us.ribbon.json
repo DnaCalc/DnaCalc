@@ -524,6 +524,10 @@
     }
    ]
   },
+  "FontColorMoreColorsDialogExcel": {
+   "kind": "button",
+   "command": "classic.font-colors"
+  },
   "FontColorPicker": {
    "kind": "split",
    "command": "grid.font-color",
@@ -1058,6 +1062,9 @@
    "kind": "button",
    "command": "classic.insert-rows"
   },
+  "SheetTabColorGallery": {
+   "kind": "menu"
+  },
   "SheetTabColorMoreColorsDialog": {
    "kind": "button",
    "command": "classic.tab-color"
@@ -1074,6 +1081,10 @@
    "kind": "button",
    "command": "classic.sort-ascending",
    "image": "sort-ascending"
+  },
+  "SortClear": {
+   "kind": "button",
+   "command": "grid.clear-filter"
   },
   "SortCustomExcel": {
    "kind": "button",
@@ -1277,6 +1288,11 @@
    "command": "grid.fill-color",
    "args": "#92D050",
    "image": "#92D050"
+  },
+  "dna:fill-color.more": {
+   "kind": "button",
+   "label": "More Colors...",
+   "command": "classic.fill-colors"
   },
   "dna:fill-color.no-fill": {
    "kind": "button",
@@ -1502,6 +1518,82 @@
    "kind": "button",
    "label": "Customisation Studio",
    "command": "studio.open"
+  },
+  "dna:tab-color.blue": {
+   "kind": "button",
+   "label": "Blue",
+   "command": "classic.set-tab-color",
+   "args": "#0070C0",
+   "image": "#0070C0"
+  },
+  "dna:tab-color.dark-blue": {
+   "kind": "button",
+   "label": "Dark Blue",
+   "command": "classic.set-tab-color",
+   "args": "#002060",
+   "image": "#002060"
+  },
+  "dna:tab-color.dark-red": {
+   "kind": "button",
+   "label": "Dark Red",
+   "command": "classic.set-tab-color",
+   "args": "#C00000",
+   "image": "#C00000"
+  },
+  "dna:tab-color.green": {
+   "kind": "button",
+   "label": "Green",
+   "command": "classic.set-tab-color",
+   "args": "#00B050",
+   "image": "#00B050"
+  },
+  "dna:tab-color.light-blue": {
+   "kind": "button",
+   "label": "Light Blue",
+   "command": "classic.set-tab-color",
+   "args": "#00B0F0",
+   "image": "#00B0F0"
+  },
+  "dna:tab-color.light-green": {
+   "kind": "button",
+   "label": "Light Green",
+   "command": "classic.set-tab-color",
+   "args": "#92D050",
+   "image": "#92D050"
+  },
+  "dna:tab-color.no-color": {
+   "kind": "button",
+   "label": "No Color",
+   "command": "classic.set-tab-color",
+   "args": "automatic"
+  },
+  "dna:tab-color.orange": {
+   "kind": "button",
+   "label": "Orange",
+   "command": "classic.set-tab-color",
+   "args": "#FFC000",
+   "image": "#FFC000"
+  },
+  "dna:tab-color.purple": {
+   "kind": "button",
+   "label": "Purple",
+   "command": "classic.set-tab-color",
+   "args": "#7030A0",
+   "image": "#7030A0"
+  },
+  "dna:tab-color.red": {
+   "kind": "button",
+   "label": "Red",
+   "command": "classic.set-tab-color",
+   "args": "#FF0000",
+   "image": "#FF0000"
+  },
+  "dna:tab-color.yellow": {
+   "kind": "button",
+   "label": "Yellow",
+   "command": "classic.set-tab-color",
+   "args": "#FFFF00",
+   "image": "#FFFF00"
   }
  },
  "backstage": [
@@ -1713,10 +1805,6 @@
        "ref": "CellFillColorPicker",
        "children": [
         {
-         "key": "TabHome.GroupFont.CellFillColorPicker.no-fill",
-         "ref": "dna:fill-color.no-fill"
-        },
-        {
          "key": "TabHome.GroupFont.CellFillColorPicker.dark-red",
          "ref": "dna:fill-color.dark-red"
         },
@@ -1755,6 +1843,15 @@
         {
          "key": "TabHome.GroupFont.CellFillColorPicker.purple",
          "ref": "dna:fill-color.purple"
+        },
+        {
+         "key": "TabHome.GroupFont.CellFillColorPicker.no-fill",
+         "ref": "dna:fill-color.no-fill"
+        },
+        {
+         "key": "TabHome.GroupFont.CellFillColorPicker.more",
+         "ref": "dna:fill-color.more",
+         "keytip": "M"
         }
        ]
       },
@@ -2035,6 +2132,56 @@
         {
          "key": "h-o-r",
          "ref": "SheetRename"
+        },
+        {
+         "key": "h-o-t",
+         "ref": "SheetTabColorGallery",
+         "children": [
+          {
+           "key": "h-o-t-dark-red",
+           "ref": "dna:tab-color.dark-red"
+          },
+          {
+           "key": "h-o-t-red",
+           "ref": "dna:tab-color.red"
+          },
+          {
+           "key": "h-o-t-orange",
+           "ref": "dna:tab-color.orange"
+          },
+          {
+           "key": "h-o-t-yellow",
+           "ref": "dna:tab-color.yellow"
+          },
+          {
+           "key": "h-o-t-light-green",
+           "ref": "dna:tab-color.light-green"
+          },
+          {
+           "key": "h-o-t-green",
+           "ref": "dna:tab-color.green"
+          },
+          {
+           "key": "h-o-t-light-blue",
+           "ref": "dna:tab-color.light-blue"
+          },
+          {
+           "key": "h-o-t-blue",
+           "ref": "dna:tab-color.blue"
+          },
+          {
+           "key": "h-o-t-dark-blue",
+           "ref": "dna:tab-color.dark-blue"
+          },
+          {
+           "key": "h-o-t-purple",
+           "ref": "dna:tab-color.purple"
+          },
+          {
+           "key": "h-o-t-no-color",
+           "ref": "dna:tab-color.no-color"
+          }
+         ]
         },
         {
          "key": "h-o-e",

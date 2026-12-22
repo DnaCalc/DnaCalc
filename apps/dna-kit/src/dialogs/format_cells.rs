@@ -291,7 +291,8 @@ fn poll(session: Session, target: &Target, state: &mut State) -> Live<()> {
 
 fn color_value(color: Option<FormatColor>) -> Value {
     Value::Choice(color.map(|color| match color {
-        FormatColor::Automatic => "auto".to_owned(),
+        // The host answers with the color a theme color draws.
+        FormatColor::Automatic | FormatColor::Theme { .. } => "auto".to_owned(),
         FormatColor::Rgb([red, green, blue]) => format!("{red:02X}{green:02X}{blue:02X}"),
     }))
 }
