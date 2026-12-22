@@ -358,6 +358,8 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
             chrome.search.set(false);
         } else if session.mode().editing() || !matches!(session.seam(), Seam::Idle) {
             session.cancel();
+        } else if dna_kit::page::input::cancel(session) {
+            return Ok(());
         } else if chrome.proposals.close() {
             return Ok(());
         } else if chrome.macros.close() {
@@ -759,6 +761,20 @@ fn keyboard_component(event: &leptos::ev::KeyboardEvent) -> Option<String> {
         .get_attribute("data-dna-key-component")
 }
 
+/// The Deck button that opens and closes a panel.
+fn dock_button(session: Session, dock: &dna_kit::DockSpec) -> impl IntoView + use<> {
+    let command = CommandId::from(dock.command.as_str());
+    view! {
+        <button type="button" data-command=dock.command.clone() title={
+            let command = command.clone();
+            move || {
+                session.mode();
+                session.chords_for(&command).first().map(ToString::to_string).unwrap_or_default()
+            }
+        } on:click=move |_| { let _ = session.run(&Invocation::of(command.clone())); }>{dock.label.clone()}</button>
+    }
+}
+
 /// A Deck button: its label, its state and its key come from the command.
 fn command_button(session: Session, id: &'static str, label: &'static str) -> impl IntoView {
     deck_button(session, id, label, false)
@@ -907,7 +923,7 @@ pub fn workbook(
     let specs = registry.views();
     let views = chrome.views;
     let docks: Vec<_> = registry.docks().collect();
-    let dock_buttons = docks.iter().map(|dock| command_button(session, dock.command, dock.label)).collect_view();
+    let dock_buttons = docks.iter().map(|dock| dock_button(session, dock)).collect_view();
     let right_docks = docks.iter().map(|dock| (dock.mount)(session, DockSide::Right)).collect_view();
     let bottom_docks = docks.iter().map(|dock| (dock.mount)(session, DockSide::Bottom)).collect_view();
     let on_stage = move || {
@@ -1170,6 +1186,7 @@ pub fn workbook(
                 {key_tip_deck(session, chrome, stage_node)}
             </nav>
             {dna_kit::workbook_open::mount(session)}
+            {dna_kit::dialog::mount(session)}
             {chrome.macros.mount(session)}
             {move || {
                 let Live::Ready(history) = session.read(chrome.history) else { return None; };

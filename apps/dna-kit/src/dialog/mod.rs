@@ -5,7 +5,7 @@ pub mod model;
 
 pub(crate) use frame::{complete, open_with_target};
 pub use frame::{
-    ACCEPT, CANCEL, Commit, Family, STANDARD_COLORS, Target, accept, change, close, commands, is_ready, key,
+    ACCEPT, CANCEL, Commit, Family, STANDARD_COLORS, Target, accept, change, close, close_left, commands, is_ready, key,
     mount, mount_docked, open, poll, press, probe, read, say, show, state, target,
 };
 pub use model::{Choice, Field, FieldId, Focus, KeyAction, Kind, Spec, State, Tab, Value, caption};

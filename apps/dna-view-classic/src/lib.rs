@@ -72,7 +72,6 @@ impl View for Classic {
             <div class="dna-classic-stage">
                 {dna_kit::dialog::mount_docked(session)}
                 {dna_grid::stage::mount(session, dna_grid::stage::SheetStage::active(tints))}
-                {dna_kit::dialog::mount(session)}
                 {dna_grid::printing::mount(session)}
             </div>
         })

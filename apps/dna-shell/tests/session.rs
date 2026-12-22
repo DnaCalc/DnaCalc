@@ -7,6 +7,7 @@ use calc_skin::grid::{Key, Sheet};
 use calc_skin::{Interest, Origin, Packet, SelectionCause, ViewId, WritePolicy, query};
 use calc_skin_host::{Connection, SkinHost};
 use dna_kit::commands::CommandError;
+use dna_kit::page::blocks::Region;
 use dna_kit::{Focus, InputMode, KeyInput, Live, Registry, Seam, Session};
 use leptos::prelude::*;
 use std::cell::RefCell;
@@ -6272,9 +6273,14 @@ fn dc_y5w7h__the_page_refuses_a_document_with_the_command_lines_words_and_checks
         check(serde_json::json!({"kind": "part", "id": "rate", "component": "gauge"})),
         Err("root.children[0].component · Page part rate names the unknown component gauge".into())
     );
-    // Every published block's example mounts here: its commands are in the running table and take the
-    // arguments the example supplies.
-    for spec in page.session.blocks().iter() {
+    // Every block that belongs in a page mounts here: its commands are in the running table and take the
+    // arguments its example supplies. A panel, a page and a dialog belong to a layout, and a page refuses them.
+    let (inside, around): (Vec<_>, Vec<_>) =
+        page.session.blocks().iter().cloned().partition(|spec| spec.regions.contains(&Region::Page));
+    for spec in around {
+        assert!(check(spec.example.clone()).is_err_and(|refusal| refusal.contains("cannot be placed here")), "{}", spec.id);
+    }
+    for spec in inside {
         assert_eq!(check(spec.example.clone()), Ok(()), "{}", spec.id);
     }
 }
