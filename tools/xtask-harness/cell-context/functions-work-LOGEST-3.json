@@ -1,0 +1,6 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"work-LOGEST-3":{"names":{},"sheets":[{"cells":{"B1":"text:z","B2":"0xc010000000000000","B3":"0x4018000000000000"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=LOGEST(B1:B3,{1;2;3})","function":"LOGEST","id":"work-LOGEST-3 0000","layout":"work-LOGEST-3","layout_sha":"dc75503dfc42d7e740e0e4601af97bf33ded8aba3914680f4fb2822b8152396a"},
+{"at":"D!AC1","formula":"=LOGEST({6;3;0;\"z\"},{4;3;2;1})","function":"LOGEST","id":"work-LOGEST-3 0001","layout":"work-LOGEST-3","layout_sha":"6ba8efc0e5ea263123ec7003af80bd14a1b7352e18462a066aa5a60219ff3b47"},
+{"at":"D!AC1","formula":"=GROWTH({6,0;\"z\",3},{1,2;3,4},5)","function":"GROWTH","id":"work-LOGEST-3 0002","layout":"work-LOGEST-3","layout_sha":"34ca55035c9dcca98f55e3ce159e69ca9b8947c4ed66b9658a126849e5f0989e"},
+{"at":"D!AC1","formula":"=GROWTH({6,\"z\";0,3},{1,2;3,4},5)","function":"GROWTH","id":"work-LOGEST-3 0003","layout":"work-LOGEST-3","layout_sha":"8dac03ee632b5137b16e83db32398f9595f501d60c4aa958a2809588c5c57771"}
+]}
