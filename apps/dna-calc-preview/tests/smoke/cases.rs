@@ -20559,10 +20559,48 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("classic-print-preview"),
         ],
     },
+    // dc-95izh (U0.22): a window follows the person's own settings from its first view, and settings that cannot be
+    // read are left alone until the person decides.
+    Case {
+        name: "A window opens on the views its person saved, and unreadable settings can be reset",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+            Action::Wait(Check::Js("another window saved an arrangement", r#"
+                (() => {
+                    localStorage.setItem('dna.workspace/1', JSON.stringify({ schema: 'dna.workspace/1', revision: 1,
+                        arrangement: { schema: 'dna.arrangement/1', id: 'chosen', name: 'Chosen', views: ['map', 'classic'],
+                            first: 'map', switch: true, configure: true } }));
+                    return true;
+                })()"#)),
+            Action::Reload,
+            RECOVERY_WORKBOOK_READY,
+            Action::Wait(Check::Attr("[data-command='view.map']", "aria-pressed", "true")),
+            Action::Wait(Check::Js("only the chosen views are offered, in their order",
+                "[...document.querySelectorAll('.dna-book-view')].map(b => b.dataset.command).join() === 'view.map,view.classic'")),
+            Action::Click("[data-command='view.classic']"),
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+            Action::Wait(Check::Js("the settings are damaged", "(localStorage.setItem('dna.workspace/1', '{'), true)")),
+            Action::Reload,
+            Action::Wait(Check::Rendered("settings-bar", true)),
+            Action::Wait(Check::Js("the damaged text is kept", "localStorage.getItem('dna.workspace/1') === '{'")),
+            Action::Click("[data-command='arrange.reset-settings']"),
+            Action::Wait(Check::Absent("settings-bar")),
+            Action::Click("[data-command='arrange.dismiss']"),
+        ],
+        checks: &[
+            Check::Absent("settings-outcome"),
+            Check::Js("Default is back", "__dnaProbe().arrangement.source === 'default' && __dnaProbe().arrangement.settings === 'saved'"),
+            Check::Js("the store holds settings that choose nothing", "(() => {
+                const held = JSON.parse(localStorage.getItem('dna.workspace/1'));
+                localStorage.removeItem('dna.workspace/1');
+                return held.arrangement === undefined;
+            })()"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 549;
+const DIALOG_CASES: usize = 550;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -25043,4 +25081,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-macro-input-box", 546),
     dialog_single_case("classic-tab-color", 547),
     dialog_single_case("classic-macro-page-work", 548),
+    dialog_single_case("arrangement-settings", 549),
 ];
