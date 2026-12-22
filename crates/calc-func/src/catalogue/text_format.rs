@@ -532,7 +532,11 @@ fn textsplit(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
     let pad = pad_with(site, a, sv)?;
     // Empty input has no text to split. Excel's typed Value2 observation
     // w111typed-00282-textsplit-arg1-empty-text is #VALUE!, not a cell of empty text (dc-zsn.7).
-    if text.len_utf16_code_units() == 0 {
+    // A text longer than a cell holds is #VALUE! too, however short its pieces: 32,767 units split,
+    // 32,768 do not. An error in a delimiter, ignore_empty or match_mode comes first, one in pad_with does
+    // not, and a delimiter may be longer; TEXTBEFORE and TEXTAFTER have no such limit (Excel
+    // 16.0.20625, 2026-12-22, textsplit-next, 49 questions).
+    if !(1..=crate::value::EXCEL_TEXT_MAX_UTF16_CODE_UNITS).contains(&text.len_utf16_code_units()) {
         return fail(WorksheetErrorCode::Value);
     }
     let rows = k::split_grid(&text, columns.as_deref(), rows_by.as_deref(), ignore_empty, case_insensitive);
@@ -550,8 +554,8 @@ fn textsplit(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
     if (height as u64).saturating_mul(width as u64) > super::kit::BUILT_LIMIT {
         return Err(site.not_modelled(None));
     }
-    // A text that splits into one part gives an array of one element (Excel 16.0.20625, eval1 q1:
-    // `=TYPE(TEXTSPLIT("p",","))` is 64 and `=SUM(TEXTSPLIT("123",","))` 0).
+    // One piece is an array of one cell, as `{"p"}` is, not its text (Excel 16.0.20625, 2026-12-22,
+    // text1-one-cell-arrays: `=TYPE(TEXTSPLIT("solo",","))` 64, `=SUM(TEXTSPLIT("77",","))` 0).
     let mut cells = Vec::with_capacity(height * width);
     for row in rows {
         let len = row.len();
@@ -970,9 +974,8 @@ fn regex_text(chars: &[char], (start, end): (usize, usize)) -> CalcValue {
     CalcValue::text(ExcelText::from_utf16_code_units(units))
 }
 
-/// The matches or groups of REGEXEXTRACT's modes 1 and 2 as a row, an array when there is one too
-/// (Excel 16.0.20625, eval1 q1: `=TYPE(REGEXEXTRACT("a1","[0-9]",1))` and
-/// `=TYPE(REGEXEXTRACT("a1","([0-9])",2))` are 64, mode 0's 2).
+/// REGEXEXTRACT's row of matches or groups, an array for one of them too (text1-one-cell-arrays:
+/// `=TYPE(REGEXEXTRACT("a77b","[0-9]+",1))` is 64, `=SUM(..)` of it 0).
 fn regex_row(cells: Vec<CalcValue>) -> CalcValue {
     CalcValue::array(
         CalcArray::new(
@@ -1443,6 +1446,9 @@ fn filterxml(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         };
         cells.push(vec![cell]);
     }
+    // One node gives its value, not an array of one cell, unlike TEXTSPLIT and REGEXEXTRACT (Excel
+    // 16.0.20625, one-element-results: `=TYPE(FILTERXML("<a><b>1</b></a>","//b"))` is 1, with two
+    // nodes 64).
     if cells.len() == 1 {
         return Ok(cells.remove(0).remove(0));
     }

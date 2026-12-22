@@ -309,6 +309,15 @@ pub fn text(result: Result<CalcValue, FunctionFault>, expected: &str) {
     }
 }
 
+/// Asserts the call computed an array of one cell holding this text, not the text itself.
+#[track_caller]
+pub fn one_text(result: Result<CalcValue, FunctionFault>, expected: &str) {
+    let value = result.expect("an array of one cell");
+    let array = value.as_array().unwrap_or_else(|| panic!("expected an array of one cell, got {value:?}"));
+    assert_eq!((array.shape().rows, array.shape().cols), (1, 1));
+    text(Ok(array.get(0, 0).expect("one cell").clone()), expected);
+}
+
 /// Asserts the call was refused as not modelled.
 #[track_caller]
 pub fn refused(result: Result<CalcValue, FunctionFault>) {

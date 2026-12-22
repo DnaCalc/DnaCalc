@@ -415,6 +415,7 @@ fn a_change_to_shared_code_is_judged_on_every_function() {
     assert!(!shared("crates/calc-func/src/ported/coth.rs") && !shared("docs/a.md"));
     assert!(shared("crates/calc-func/src/catalogue/kit.rs") && shared("crates/calc-func/src/coerce.rs"));
     assert!(shared("crates/calc-fml/src/eval/compile.rs"));
+    assert!(!shared("crates/calc-catalogue/src/ported.rs") && shared("crates/calc-catalogue/src/lifting.rs"));
 }
 
 #[test]

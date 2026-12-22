@@ -33,6 +33,7 @@ mod column_completion;
 mod column_entries;
 mod edit_cell;
 mod fill_handle;
+mod formatting;
 mod grid_text;
 mod headings;
 mod object_menu;
@@ -362,6 +363,16 @@ fn toggle_cell_format(
     label: &'static str,
     toggle: fn(&CellFormatting) -> Option<CellFormatting>,
 ) -> Result<(), String> {
+    change_cell_format(session, label, move |format, _| toggle(format))
+}
+
+/// Submits what `next` makes of the format the selected cells share, or of the active cell's where they differ.
+/// `next` also gets the facts the format came with.
+fn change_cell_format(
+    session: Session,
+    label: &'static str,
+    next: impl Fn(&CellFormatting, &calc_skin::CellFormatFacts) -> Option<CellFormatting> + 'static,
+) -> Result<(), String> {
     let (Some(selection), Some(stamp)) = (session.selection(), session.stamp()) else {
         return Err("Select worksheet cells to format.".into());
     };
@@ -385,8 +396,9 @@ fn toggle_cell_format(
         };
         // A toggle on a mixed selection gives every cell the opposite of the active cell's: Bold, Italic,
         // Underline, Strikethrough and Wrap Text all do in Excel 16.0.20625 (dc-28yxi).
-        let from_active = answer.body.active_format.as_deref().and_then(toggle);
-        let Some(format) = toggle(&answer.body.common).or(from_active) else {
+        let facts = &answer.body;
+        let from_active = || facts.active_format.as_deref().and_then(|format| next(format, facts));
+        let Some(format) = next(&facts.common, facts).or_else(from_active) else {
             return session.refuse(Refusal::NotModelled {
                 owner: "dc-s2xup".into(),
                 what: format!("{label} for a mixed-format selection"),
@@ -1258,14 +1270,6 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         ViewCommand::new(view, id, label, chords, move |_| toggle_cell_format(session, label, toggle))
             .when("mode:ready && writable")
             .state(binding)
-            .office(match id {
-                "grid.bold" => &["Bold"],
-                "grid.italic" => &["Italic"],
-                "grid.underline" => &["Underline"],
-                "grid.strikethrough" => &["Strikethrough"],
-                "grid.wrap-text" => &["WrapText"],
-                _ => &[],
-            })
     };
     let mut commands = vec![
         navigation("grid.move-down", "Move down", "ArrowDown", Direction::Down, false, false),
@@ -1827,6 +1831,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         .when("mode:ready && writable"),
     ];
     commands.extend(trace::commands(view, session));
+    commands.extend(formatting::commands(view, session));
     commands.push(hyperlinks::command(view, session));
     commands.extend(fill_handle::menu_commands(view, session));
     commands.extend(range_drop::commands(view, session));
@@ -3084,6 +3089,7 @@ fn worksheet(
                         let shrink = align.shrink && piece.is_none() && !displays_formula;
                         let general = number.then(|| alignment::NumberFit {
                             general: cell.is_some_and(|cell| cell.general_number), digit, zoom: layout.scale,
+                            slack: cell.and_then(|cell| cell.face.as_deref()).or(normal_face.as_ref()).map_or(0., |face| face.number_slack()),
                         });
                         let overflow = (matches!(value, Some(RawValue::Text(_))) && !wrap && !shrink && !turned).then(|| {
                             alignment::overflow(key, &text, horizontal, piece.is_some(),
@@ -3133,7 +3139,8 @@ fn worksheet(
                             cells: &cells,
                             joined: &|a, b| merged::joined(&merge_slots, &sheet_merges, a, b),
                             column: &column_width, row: &|row| layout.height(row),
-                            at: &|row, column| (layout.col_start(column) * column_scale, layout.row_start(row)),
+                            at: &|row, column| (
+                                layout.header_w + layout.col_start(column) * column_scale, layout.header_h + layout.row_start(row)),
                             shown: &|at| {
                                 row_bands.iter().any(|&(a, b)| (a..=b).contains(&at.2))
                                     && layout.height(at.2) > 0. && columns.binary_search(&at.3).is_ok()
@@ -3187,6 +3194,7 @@ fn worksheet(
                             ("color", ink),
                             ("--dna-sheet-cell-fill", fill),
                             ("--dna-cell-indent", indent),
+                            ("--dna-cell-below", cell.and_then(|cell| alignment::below(cell, normal_face.as_ref(), layout.scale))),
                             ("border-block-end-color", borders.bottom),
                             ("border-inline-end-color", borders.end),
                         ]).and(borders.layers)

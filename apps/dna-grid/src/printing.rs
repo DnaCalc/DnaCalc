@@ -985,6 +985,7 @@ fn region(
             let shrink = align.shrink && piece.is_none();
             let general = cell.filter(|c| matches!(c.shown.value,RawValue::Number{..})).map(|c| alignment::NumberFit {
                 general: c.general_number, digit: super::headings::digit(doc.geometry.default_digit_px), zoom: 1.,
+                slack: face.or(normal).map_or(0., |face| face.number_slack()),
             });
             let entry = if turned {
                 alignment::turned_text(text, align, false, None)
@@ -1016,6 +1017,7 @@ fn region(
             });
             let style = CssText::of([
                 ("--dna-cell-indent", indent),
+                ("--dna-cell-below", cell.and_then(|cell| alignment::below(cell, doc.geometry.normal_face.as_ref(), 1.))),
                 ("--dna-sheet-cell-fill", cells.get(&key).and_then(|c| c.display_fill()).map(rgb)),
                 ("color", cell.and_then(|c| c.font_color).map(rgb)),
                 ("border-right-color", edges.end),

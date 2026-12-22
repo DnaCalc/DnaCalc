@@ -212,7 +212,7 @@ pub fn try_offer(session: Session) -> Result<(), String> {
 }
 
 /// Shows a view the person is writing as the window would show it. It may be a new state of one they have.
-pub fn try_view(session: Session, view: ViewManifest) -> Result<(), String> {
+pub fn try_view(session: Session, view: ViewManifest, missing: Vec<String>) -> Result<(), String> {
     amendable(session)?;
     not_the_installations(session, &view.id)?;
     session.define_view(&view)?;
@@ -225,7 +225,7 @@ pub fn try_view(session: Session, view: ViewManifest) -> Result<(), String> {
     let kept = (!now.include_installed && wider != now).then(|| wider.clone());
     let arrangement = Arrangement { first: id, switch: true, ..wider };
     begin(session, Trial {
-        suggestion: Suggestion { arrangement, views: vec![view], missing: Vec::new() },
+        suggestion: Suggestion { arrangement, views: vec![view], missing },
         in_file: false,
         origin: Origin::Draft(kept),
     })
@@ -234,6 +234,9 @@ pub fn try_view(session: Session, view: ViewManifest) -> Result<(), String> {
 fn begin(session: Session, trial: Trial) -> Result<(), String> {
     if session.mode().editing() || !matches!(session.seam(), crate::Seam::Idle) {
         return Err("Finish the entry first.".into());
+    }
+    if untrack(|| editor::is_open(session)) {
+        return Err("Apply or cancel the views you are arranging first.".into());
     }
     let state = session.local::<Suggesting>();
     if state.trial.with_untracked(Option::is_none) {

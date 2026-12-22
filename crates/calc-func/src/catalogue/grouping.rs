@@ -924,10 +924,12 @@ fn level_totals(
     Ok(out)
 }
 
-/// The table `rows`, an array when it is one cell too (Excel 16.0.20625, eval1 q4:
-/// `=TYPE(GROUPBY(1,,SUM,0,0))` and `=TYPE(PIVOTBY(,,5,SUM,0))` are 64).
+/// The table as an array, one cell too (Excel 16.0.20625, 2026-12-22, text1-one-cell-arrays:
+/// `=TYPE(PIVOTBY(,,{1;2},SUM))` is 64 and `=EXPAND({5},2,2,PIVOTBY(,,{1;2},SUM))` #VALUE!).
 fn result(rows: Vec<Vec<CalcValue>>) -> Step<CalcValue> {
-    Ok(CalcValue::array(CalcArray::from_rows(rows).ok_or(Exit::Error(W::Value))?))
+    Ok(CalcValue::array(
+        CalcArray::from_rows(rows).ok_or(Exit::Error(W::Value))?,
+    ))
 }
 
 /// The values of argument `index` for fields of `height` rows: left out, a table of no columns, so

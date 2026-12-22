@@ -7,7 +7,7 @@ The scope statements below describe OxDoc at the source revision. CalcDoc also r
 Excel workbooks. The [MS-XLSB chart-sheet specification](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-xlsb/3e08e9aa-bad3-4b65-821e-8f9b8219494d)
 and [legacy format work](plan/BULK_PORT_PLAN.md) provide further context for binary inputs.
 
-This document gathers the authoritative reference material OxDoc should use when building its document model, `.xlsx` reader/writer, preservation policy, and conformance fixtures. It also records where the wider DNA Calc project already mirrors or extracts those sources in `Foundation`.
+This document gathers the authoritative reference material OxDoc should use when building its document model, `.xlsx` reader/writer, preservation policy, and conformance fixtures. It also records where our copies of those sources are kept.
 
 ## OxDoc fixtures used by CalcDoc
 
@@ -34,7 +34,7 @@ Use references in this order:
 
 1. **Normative OOXML standard**: ECMA-376 / ISO/IEC 29500 for package structure, SpreadsheetML, markup compatibility, and transitional features.
 2. **Microsoft Open Specifications**: MS-XLSX for Excel `.xlsx` extensions, plus MS-OI29500 and MS-OE376 for Microsoft Office implementation notes, known deviations, and extension behavior.
-3. **Foundation mirrors and extraction runs**: byte-preserved downloads, SHA-256 hashes, source ids, and processed `SPEC-*` / `CONF-*` candidates under `C:/Work/DnaCalc/Foundation/reference/`.
+3. **Our copies of the specifications**: the plain text of each Microsoft specification in the private [DnaCalc-Specs](https://github.com/DnaCalc/DnaCalc-Specs) repository, and the byte-preserved downloads with Foundation's processing runs in R2 (see [where the specifications are kept](#where-the-specifications-are-kept)).
 4. **Excel-observed evidence**: OxXlPlay/OxReplay bundles and OxDoc corpus fixtures for behavior the written specs do not settle.
 
 Do not treat blogs, Stack Overflow answers, library behavior, or Wikipedia-like summaries as normative sources. They may be discovery aids only.
@@ -67,39 +67,45 @@ Do not treat blogs, Stack Overflow answers, library behavior, or Wikipedia-like 
   - Foundation source id: `REFX-005`.
 - MS-OVBA, Office VBA File Format Structure: `https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-ovba/b39ac32f-0ce1-4533-9297-2ff3ff62c9ec`
   - Use for `vbaProject.bin` CFB storage, compressed `VBA/dir`, module stream metadata, `MODULEOFFSET`, `PROJECTCODEPAGE`, and MS-OVBA source compression/decompression.
-  - Foundation mirror path: `../../Foundation/reference/downloads/learn.microsoft.com/en-us/openspecs/office_file_formats/ms-ovba/b39ac32f-0ce1-4533-9297-2ff3ff62c9ec.md`.
+  - Text: DnaCalc-Specs `specs/MS-OVBA.md`. Mirrored page: `r2:dnacalc-corpus/sources/ms-openspecs/downloads/learn.microsoft.com/en-us/openspecs/office_file_formats/ms-ovba/b39ac32f-0ce1-4533-9297-2ff3ff62c9ec.md`.
 
 The Microsoft OpenSpecs URLs above were checked live on 2026-06-16. The ECMA-376 page identifies the standard as Office Open XML file formats, 5th edition, and lists the four parts and ISO/IEC number 29500.
 
-## Foundation provenance already available
+## Where the specifications are kept
 
-Foundation already has the reference-processing doctrine and most Microsoft Office format source mirrors OxDoc needs:
+The specification documents were downloaded once, on 2026-03-23, by Foundation (now archived).
+Before fetching any of them again, look in these places, in this order (recorded 2026-12-22):
 
-- `../../Foundation/REFERENCE_SPEC_FORMAT_AND_CONFORMANCE.md`
-  - Defines the raw mirror, normalized reference, conformance-candidate, empirical finding, and unified conformance-source layers.
-- `../../Foundation/reference/spec_seeds.csv`
-  - Seeds Microsoft OpenSpecs discovery, including `MS-OFFSTANDLP`, `MS-XLS`, `MS-XLSB`, and Office 2003 XML references.
-- `../../Foundation/reference/index.csv`
-  - Source registry with local paths, download status, byte sizes, captured timestamps, and SHA-256 hashes.
-- `../../Foundation/reference/conformance/excel-worksheet-engine/SOURCE_BINDINGS.csv`
-  - Bridges evidence ids such as `ECS-*`, `REFX-*`, `EMP-*`, and `INT-*` to sources used by worksheet-engine requirements.
-- `../../Foundation/reference/runs/20260305-ms-formatting-formal-pass-01/outputs/`
-  - Processed extraction run over `MS-XLSX`, `MS-OI29500`, `MS-OE376`, and related OpenSpecs pages.
+1. **Plain text, one file per specification:** the private repository
+   [DnaCalc-Specs](https://github.com/DnaCalc/DnaCalc-Specs), `specs/<ID>.md` (for example
+   `specs/MS-XLSX.md`). Headings carry the specification's own section numbers, so cite
+   "MS-XLSX 2.2.2". Its `index.csv` gives each specification's version, source URL, SHA-256 and
+   R2 location. 27 specifications: MS-XLSX, MS-XLSB, MS-XLS, MS-OI29500, MS-OE376, MS-OVBA,
+   MS-VBAL, MS-OFORMS, MS-OAUT, MS-DTYP, MS-CUSTOMUI and the other Office extensions.
+2. **Originals as downloaded** (568 MB, 123 files: `.docx`, `.pdf`, learn.microsoft.com pages,
+   Office 2003 XML and SheetJS xlml schemas, two Microsoft zip bundles):
+   `r2:dnacalc-corpus/sources/ms-openspecs/downloads/`, laid out as host/path of the source URL.
+   For example the MS-XLSX `.docx` (SHA-256 `8bdea2143ec7478df201b91184c66cbc4f2ae92fd3462d4d14dd9b5d4590fbfa`) is
+   `r2:dnacalc-corpus/sources/ms-openspecs/downloads/officeprotocoldocs-f5hpbjgea6b8gneq.b02.azurefd.net/files/MS-XLSX/[MS-XLSX]-260108.docx`.
+3. **Foundation's processing runs** (3.7 GB: extracted text, segments, `SPEC-*` spec items,
+   `CONF-*` conformance candidates, images, run manifests):
+   `r2:dnacalc-corpus/sources/ms-openspecs/processing-runs/<run id>/`, for example
+   `20260305-ms-formatting-formal-pass-01/outputs/` (MS-XLSX, MS-OI29500, MS-OE376).
+4. **The download registry:** `r2:dnacalc-corpus/sources/ms-openspecs/index.csv` (URL, time,
+   size and SHA-256 of every file fetched), with `spec_seeds.csv` and `Update-SpecMirror.ps1`
+   beside it.
 
-Important mirrored Microsoft artifacts:
+R2 is reached with the `r2:` rclone remote the DnaCalc tools use. Nothing under
+`sources/ms-openspecs/` is deleted without the owner's yes. No full specification is copied
+into this public repository.
 
-- `../../Foundation/reference/downloads/officeprotocoldocs-f5hpbjgea6b8gneq.b02.azurefd.net/files/MS-XLSX/[MS-XLSX].pdf`
-  - SHA-256 in Foundation selected sources: `81aeb7f35ce906eb673eabb05a6dfb5d36ec7a5fb1fb8caf7f82812cceab42cc`.
-- `../../Foundation/reference/downloads/officeprotocoldocs-f5hpbjgea6b8gneq.b02.azurefd.net/files/MS-XLSX/[MS-XLSX]-260108.docx`
-  - SHA-256: `8bdea2143ec7478df201b91184c66cbc4f2ae92fd3462d4d14dd9b5d4590fbfa`.
-- `../../Foundation/reference/downloads/learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/2c5dee00-eff2-4b22-92b6-0738acd4475e.md`
-  - SHA-256: `e10a0e5a4c37246fd326e9dc281a0e0bd3124d4cc5fd60051a41937119aeae4c`.
-- `../../Foundation/reference/downloads/officeprotocoldocs-f5hpbjgea6b8gneq.b02.azurefd.net/files/MS-OI29500/`
-  - Microsoft implementation notes for ISO/IEC 29500.
-- `../../Foundation/reference/downloads/officeprotocoldocs-f5hpbjgea6b8gneq.b02.azurefd.net/files/MS-OE376/`
-  - Microsoft implementation notes for ECMA-376.
+Foundation's reference doctrine and source bindings stay readable in the archived repository:
+[REFERENCE_SPEC_FORMAT_AND_CONFORMANCE.md](https://github.com/DnaCalc/Foundation/blob/4736b348a2f88864e17364de44a430095cce9f5e/REFERENCE_SPEC_FORMAT_AND_CONFORMANCE.md) (raw
+mirror, normalized reference, conformance candidate, empirical finding layers) and
+[SOURCE_BINDINGS.csv](https://github.com/DnaCalc/Foundation/blob/4736b348a2f88864e17364de44a430095cce9f5e/reference/conformance/excel-worksheet-engine/SOURCE_BINDINGS.csv)
+(evidence ids `ECS-*`, `REFX-*`, `EMP-*`, `INT-*` and their sources).
 
-Foundation does not appear to mirror the ECMA-376 PDF parts directly yet. Until that is added, cite the ECMA public page plus the exact part and clause, and pair any implementation-sensitive decision with Microsoft OpenSpecs or Excel-observed evidence.
+We do not keep a copy of the ECMA-376 PDF parts yet. Until that is added, cite the ECMA public page plus the exact part and clause, and pair any implementation-sensitive decision with Microsoft OpenSpecs or Excel-observed evidence.
 
 ## How OxDoc should cite sources
 

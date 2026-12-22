@@ -6,7 +6,9 @@ use calc_skin::{
     Batch, Change, Coverage, Level, Page, PresentationChange, SkinManifest, TryOnPayload, ViewId, WorkbookId,
 };
 use dna_kit::{DockSide, dock, Invocation, Live, Seam, Session, ViewCommand, commands::CommandId};
+use dna_skin_runtime::commands::takes_skin;
 use dna_skin_runtime::skin::{self, Document};
+use dna_skin_runtime::starters;
 use leptos::prelude::*;
 
 const OPEN: &str = "studio.open";
@@ -22,6 +24,7 @@ const CLEAR_PROFILE: &str = "studio.clear-personal-skin";
 #[cfg(target_arch = "wasm32")]
 const PROFILE_STORAGE: &str = "dna.workbook-skin/1";
 const DISCARD: &str = "studio.discard";
+const MAKE_VIEW: &str = "studio.make-view";
 const CLOSE: &str = "studio.close";
 const RESTORE_CLASSIC: &str = "studio.restore-classic";
 const PAGES: &str = "studio.pages";
@@ -54,7 +57,7 @@ impl Appearance {
 }
 
 /// A worksheet with its usual surroundings, to start a view from.
-fn starter(id: &ViewId) -> serde_json::Value {
+fn plain_sheet(id: &ViewId) -> serde_json::Value {
     serde_json::json!({
         "schema": "dna.view/1", "id": id, "name": "My view",
         "stage": { "id": "main", "block": "grid" },
@@ -62,11 +65,29 @@ fn starter(id: &ViewId) -> serde_json::Value {
     })
 }
 
+/// What a new view can start from, as `studio.new-view` takes it. Retro is what it starts from when nothing is said.
+const STARTERS: [(&str, &str); 2] = [("retro", "Retro: menus and toolbars"), ("sheet", "Worksheet only")];
+
+/// The text of a new view that starts from this one.
+fn starter(session: Session, name: &str) -> Result<String, String> {
+    let view = match name {
+        "sheet" => plain_sheet(&arrange::free_view_id(session, "custom.my-view")?),
+        _ => serde_json::to_value(starters::retro(arrange::free_view_id(session, "custom.retro")?)).expect("a view is plain data"),
+    };
+    Ok(serde_json::to_string_pretty(&view).expect("a view is plain data"))
+}
+
+/// Tries on a view that has everything of the skin that a view can have.
+fn make_view(session: Session, skin: &SkinManifest) -> Result<(), String> {
+    let id = arrange::free_view_id(session, &format!("custom.{}", skin.id))?;
+    let (view, lost) = skin::as_view(skin, id);
+    suggest::try_view(session, view, lost)
+}
+
 #[derive(Clone, PartialEq)]
 struct Preview {
     workbook: WorkbookId,
     appearance: Appearance,
-    departures: usize,
 }
 
 #[derive(Clone, PartialEq)]
@@ -80,6 +101,8 @@ struct FileSkin {
 pub(super) struct Studio {
     editor: RwSignal<bool>,
     source: RwSignal<String>,
+    /// The text a new view started with. Until it is changed, another start is offered.
+    started: RwSignal<Option<String>>,
     error: RwSignal<Option<String>>,
     pages: RwSignal<Option<(WorkbookId, Option<String>)>>,
     offer: RwSignal<Option<FileSkin>>,
@@ -93,6 +116,7 @@ impl Studio {
         Self {
             editor: RwSignal::new(false),
             source: RwSignal::new(String::new()),
+            started: RwSignal::new(None),
             error: RwSignal::new(None),
             pages: RwSignal::new(None),
             offer: RwSignal::new(None),
@@ -179,13 +203,17 @@ impl Studio {
                 self.editor.set(true);
                 Ok(())
             }),
-            ViewCommand::global(NEW_VIEW, "New Custom view", &[], move |_| {
-                let id = arrange::free_view_id(session, "custom.my-view")?;
-                self.source.set(serde_json::to_string_pretty(&starter(&id)).expect("a view is plain data"));
+            ViewCommand::global(NEW_VIEW, "New Custom view", &[], move |invocation| {
+                let source = starter(session, invocation.args.as_str().unwrap_or(STARTERS[0].0))?;
+                self.source.set(source.clone());
+                self.started.set(Some(source));
                 self.error.set(None);
                 self.editor.set(true);
                 Ok(())
-            }),
+            })
+            .args(dna_kit::commands::Args::Schema(serde_json::json!({
+                "type": ["null", "string"], "enum": [null, STARTERS[0].0, STARTERS[1].0],
+            }))),
             ViewCommand::global(SUGGEST, "Apply suggested accessible values", &[], move |_| {
                 let source = self.source.get_untracked();
                 let revised = skin::accessible_draft(&source).ok_or("There is no checked replacement for this draft")?;
@@ -266,6 +294,12 @@ impl Studio {
             ViewCommand::global(DISCARD, "Discard the skin preview", &[], move |_| {
                 self.discard(session)
             }),
+            ViewCommand::global(MAKE_VIEW, "Make a view of the skin", &[], move |_| {
+                let skin = self.appearance_untracked().ok_or("Try on a skin first")?;
+                make_view(session, &skin)?;
+                // The skin stays where it is kept, and a trial of it stays in the editor's text.
+                self.discard(session)
+            }).when("!editing"),
             ViewCommand::global(PAGES, "Workbook pages", &[], move |_| {
                 let workbook = session.stamp().ok_or("Open a workbook first")?.workbook;
                 self.pages.set(Some((workbook, None)));
@@ -327,17 +361,16 @@ impl Studio {
         }
         if let Document::View(view) = &validated.document {
             self.source.set(serde_json::to_string_pretty(view).map_err(|error| error.to_string())?);
-            suggest::try_view(session, (**view).clone())?;
+            suggest::try_view(session, (**view).clone(), Vec::new())?;
             self.error.set(None);
             self.editor.set(false);
             return Ok(());
         }
         let appearance = Appearance::from_skin(validated)?;
-        let departures = session.set_skin_layer(Some(&appearance.manifest))?;
+        session.set_skin_layer(Some(&appearance.manifest))?;
         self.preview.set(Some(Preview {
             workbook,
             appearance,
-            departures,
         }));
         self.error.set(None);
         self.editor.set(false);
@@ -435,7 +468,6 @@ impl Studio {
             .or(personal.as_ref());
         session
             .set_skin_layer(baseline.map(|skin| &*skin.manifest))
-            .map(|_| ())
     }
 
     fn discard(self, session: Session) -> Result<(), String> {
@@ -482,6 +514,15 @@ impl Studio {
             .or_else(|| self.personal.with(|personal| personal.as_ref().map(&read)))
     }
 
+    /// The skin the window has on, for the person or for the file, when Classic leaves out a part of it.
+    pub(super) fn cut_skin(self) -> Option<SkinManifest> {
+        self.appearance(|skin| (*skin.manifest).clone()).filter(|skin| !skin::left_out(skin).is_empty())
+    }
+
+    fn appearance_untracked(self) -> Option<SkinManifest> {
+        untrack(|| self.appearance(|skin| (*skin.manifest).clone()))
+    }
+
     pub(super) fn style(self) -> Option<String> {
         self.appearance(|skin| skin.style.clone())
     }
@@ -494,8 +535,8 @@ impl Studio {
         self.appearance(|skin| skin.manifest.theme.density.clone())
     }
 
-    pub(super) fn compact_deck(self) -> bool {
-        self.appearance(|skin| skin.manifest.shell.deck.as_deref() == Some("compact"))
+    pub(super) fn compact_deck(self, session: Session) -> bool {
+        takes_skin(&session.view()) && self.appearance(|skin| skin.manifest.shell.deck.as_deref() == Some("compact"))
             .unwrap_or(false)
     }
 
@@ -510,22 +551,21 @@ impl Studio {
     pub(super) fn banner(self, session: Session) -> impl IntoView {
         move || {
             if let Some(preview) = self.preview.get() {
-                let departures = format!(
-                    "Departs from Excel in {} {}",
-                    preview.departures,
-                    if preview.departures == 1 {
-                        "key"
-                    } else {
-                        "keys"
-                    },
-                );
+                let left_out = skin::left_out(&preview.appearance.manifest);
+                let more = !left_out.is_empty();
+                let classic = if more {
+                    format!("Classic takes its look and leaves out {}", left_out.join(", "))
+                } else {
+                    "Changes the look alone".into()
+                };
                 view! {
                     <aside class="dna-skin-banner" data-dnacalc="skin-try-on" aria-label="Skin preview">
                         <strong>{format!("Trying {}", preview.appearance.manifest.name)}</strong>
-                        <span>{departures}</span>
+                        <span>{classic}</span>
                         <small>"Presentation only · 0 cells, formulas or names changed"</small>
                         {command_button(session, KEEP_FILE, "Keep for file")}
                         {command_button(session, KEEP_ME, "Keep for me")}
+                        {more.then(|| command_button(session, MAKE_VIEW, "Make a view of it"))}
                         {command_button(session, OPEN, "Edit")}
                         {command_button(session, DISCARD, "Discard")}
                         {command_button(session, RESTORE_CLASSIC, "Restore Classic")}
@@ -641,6 +681,15 @@ impl Studio {
             <Show when=move || self.editor.get()>
                 <aside class="dna-book-details dna-skin-studio" data-dnacalc="skin-studio">
                     <h2>"Customisation Studio"</h2>
+                    {move || self.started.with(|started| started.as_ref() == Some(&self.source.get())).then(|| view! {
+                        <p data-dnacalc="view-starters">"Start from "
+                            {STARTERS.map(|(name, label)| view! {
+                                <button type="button" data-dna-action-field data-starter=name on:click=move |_| {
+                                    let _ = session.run(&Invocation { command: CommandId::new(NEW_VIEW), args: name.into() });
+                                }>{label}</button>
+                            })}
+                        </p>
+                    })}
                     <label>"Skin JSON"
                         <textarea data-dnacalc="skin-source" data-dna-action-field
                             node_ref=source_field spellcheck="false" rows="16"
@@ -713,9 +762,13 @@ fn key_trial(session: Session, draft: RwSignal<String>) -> impl IntoView {
                             return;
                         }
                         let trial = skin::validate(&draft.get_untracked()).and_then(|candidate| {
-                            let Document::Skin(manifest) = candidate.document
-                                else { return Err("Use a dna.skin/1 declaration for the key trial".into()) };
-                            session.trial_key(&manifest, &input, now)
+                            let view = match candidate.document {
+                                // Classic keeps its own keys, so a skin's are tried in the view it can become.
+                                Document::Skin(skin) => skin::as_view(&skin, ViewId("custom.trial".into())).0,
+                                Document::View(view) => *view,
+                                _ => return Err("Use a dna.skin/1 or dna.view/1 declaration for the key trial".into()),
+                            };
+                            session.trial_key(&view, &input, now)
                         });
                         match trial {
                             Ok(Some((command, _))) if command.as_str() == "grid.edit-cell" => {

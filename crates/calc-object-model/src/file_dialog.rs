@@ -3,21 +3,26 @@
 /// One entry of the dialog's list of file types.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileType {
+    /// What the list shows.
     pub label: String,
     /// Patterns such as `*.txt`.
     pub patterns: Vec<String>,
 }
 
+/// What the macro asked the dialog for.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FileDialog {
     /// `GetSaveAsFilename`: the person names a file to write.
     pub save: bool,
+    /// The text of the title bar, when the macro gives one.
     pub title: Option<String>,
+    /// The file types to choose from.
     pub types: Vec<FileType>,
     /// The type chosen at first, counted from 1.
     pub type_index: u32,
     /// The name suggested for the file to save. Without one it is the workbook's.
     pub suggested: Option<String>,
+    /// More than one file may be chosen.
     pub multi_select: bool,
 }
 

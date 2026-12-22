@@ -136,8 +136,8 @@ pub trait AutomationHost: ApplicationHost {
         None
     }
 
-    /// Print or preview a worksheet on the page that runs the macro. `begin` raises BeforePrint, once, and says
-    /// whether the job goes on. `None` when no page runs the macro.
+    /// Print or preview a worksheet on the page that runs the macro. `begin` raises BeforePrint and says
+    /// whether the job goes on. It is called again when a handler of the event waited. `None` when no page runs the macro.
     fn print_worksheet(&self, _sheet: SheetId, _preview: bool, _begin: &mut dyn FnMut() -> bool) -> Option<Result<(), AutoError>> {
         None
     }

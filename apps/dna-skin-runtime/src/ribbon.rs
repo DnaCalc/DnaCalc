@@ -1,0 +1,669 @@
+//! An application's command surface as data: the tabs, groups, Quick Access Toolbar, backstage and older
+//! menu paths of one Office build and locale, apart from any view.
+//!
+//! A [`ControlDef`] says what a control is and what it runs. A [`Placement`] puts a definition somewhere, with
+//! its key tip, and one definition can be placed many times. [`RibbonProfile::resolve`] turns the profile into
+//! one ordered list, and the painted group ([`Resolved::nodes`]), the key tips ([`Resolved::tips`]), search
+//! and the Office ID mapping ([`Resolved::command_for`]) all read that list, so they cannot disagree.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::OnceLock;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::blocks::Fault;
+use crate::commands::{CommandArgs, KeyTip, KeyTipAction};
+use crate::nodes::{CommandNode, NodeKind, Unavailable};
+
+/// The profile's own namespace, for a definition whose Office `idMso` is not checked yet.
+pub const LOCAL: &str = "dna";
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RibbonProfile {
+    /// The keymap profile this belongs to (`excel-365-win-en-us`).
+    pub id: String,
+    /// The Office build the inventory was taken from, or `unrecorded`.
+    pub build: String,
+    pub locale: String,
+    /// Where the inventory comes from and how far it is checked.
+    pub evidence: String,
+    /// The definitions, by identifier. An identifier without a namespace is a built-in Office `idMso` and is
+    /// case-sensitive; `dna:<name>` is this profile's own; `<namespace>:<name>` belongs to a provider.
+    pub nodes: BTreeMap<String, ControlDef>,
+    #[serde(default)]
+    pub backstage: Vec<Placement>,
+    pub tabs: Vec<Placement>,
+    #[serde(default)]
+    pub contextual_sets: Vec<ContextualSet>,
+    #[serde(default)]
+    pub qat: Vec<Placement>,
+    /// Controls of the title bar that have a key tip, such as the search box.
+    #[serde(default)]
+    pub title_bar: Vec<Placement>,
+    #[serde(default)]
+    pub context_menus: BTreeMap<String, Vec<Placement>>,
+    /// Compatibility paths such as Alt E S. They take keys and are never painted as tabs.
+    #[serde(default)]
+    pub legacy_paths: Vec<Placement>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ControlKind {
+    Tab,
+    Group,
+    Menu,
+    Button,
+    Toggle,
+    Split,
+    /// A numbered Quick Access place: it runs whatever Alt and its digit are bound to.
+    QuickAccess,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ControlDef {
+    pub kind: ControlKind,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+    /// The state binding the control shows, as the command table names it (`bold`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    /// A condition in the command table's words; the control is left out while it does not hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visible_when: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub args: Value,
+    /// Who owes the control, when nothing runs yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing: Option<Unavailable>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Size {
+    Large,
+    #[default]
+    Normal,
+    Small,
+}
+
+/// One place a definition appears. Its parent and order are its position in the profile.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Placement {
+    /// The place, unique in the profile.
+    pub key: String,
+    #[serde(rename = "ref")]
+    pub def: String,
+    /// The key or keys that reach it from its parent. A place without one is passed through.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keytip: Option<String>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub size: Size,
+    /// A label for this place alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Takes keys but is not shown among the tips.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub hidden: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<Placement>,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
+/// Tabs that show only for a kind of selection.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContextualSet {
+    pub key: String,
+    pub label: String,
+    pub when: String,
+    pub tabs: Vec<Placement>,
+}
+
+/// Whose a definition is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source<'a> {
+    /// An Office `idMso`.
+    BuiltIn,
+    /// This profile's own, until its `idMso` is checked.
+    Local,
+    Provider(&'a str),
+}
+
+pub fn source(id: &str) -> Source<'_> {
+    match id.split_once(':') {
+        None => Source::BuiltIn,
+        Some((LOCAL, _)) => Source::Local,
+        Some((namespace, _)) => Source::Provider(namespace),
+    }
+}
+
+/// Where in the profile a place is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Section {
+    Backstage,
+    Tabs,
+    Contextual(String),
+    Qat,
+    TitleBar,
+    ContextMenu(String),
+    Legacy,
+}
+
+/// A place with its definition applied.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Control {
+    pub key: String,
+    pub def: String,
+    pub section: Section,
+    pub parent: Option<String>,
+    /// Its position among the places of its parent.
+    pub order: usize,
+    pub depth: usize,
+    pub kind: ControlKind,
+    pub label: String,
+    /// The keys from Alt to this place, or `None` when it has no key tip.
+    pub path: Option<String>,
+    pub size: Size,
+    pub hidden: bool,
+    pub command: Option<String>,
+    pub args: Value,
+    pub state: Option<String>,
+    pub visible_when: Option<String>,
+    pub image: Option<String>,
+    pub missing: Option<Unavailable>,
+    pub has_children: bool,
+}
+
+/// What a key tip does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TipAction {
+    Group,
+    Command(String),
+    /// Runs the command and keeps the next keys of this path available.
+    CommandGroup(String),
+    QuickAccess,
+    Missing { owner: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tip {
+    /// Space-delimited key names from Alt.
+    pub path: String,
+    pub label: String,
+    pub action: TipAction,
+    pub hidden: bool,
+}
+
+/// The profile as one ordered list, in reading order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Resolved {
+    pub controls: Vec<Control>,
+}
+
+impl RibbonProfile {
+    /// The built-in Excel profile for Windows, en-US.
+    pub fn excel() -> &'static Self {
+        static PROFILE: OnceLock<RibbonProfile> = OnceLock::new();
+        PROFILE.get_or_init(|| {
+            serde_json::from_str(include_str!("../data/excel-365-win-en-us.ribbon.json"))
+                .expect("the built-in Excel profile parses")
+        })
+    }
+
+    /// A registered profile by its keymap profile name.
+    pub fn named(id: &str) -> Option<&'static Self> {
+        (id == Self::excel().id).then(Self::excel)
+    }
+
+    fn sections(&self) -> Vec<(Section, &[Placement])> {
+        let mut sections = vec![(Section::Backstage, &self.backstage[..]), (Section::Tabs, &self.tabs[..])];
+        sections.extend(self.contextual_sets.iter().map(|set| (Section::Contextual(set.key.clone()), &set.tabs[..])));
+        sections.push((Section::Qat, &self.qat[..]));
+        sections.push((Section::TitleBar, &self.title_bar[..]));
+        sections.extend(self.context_menus.iter().map(|(menu, places)| (Section::ContextMenu(menu.clone()), &places[..])));
+        sections.push((Section::Legacy, &self.legacy_paths[..]));
+        sections
+    }
+
+    /// Every problem in the profile, in reading order. With the known commands, a control's command must be
+    /// registered and take the arguments the definition supplies.
+    pub fn check(&self, commands: Option<&dyn CommandArgs>) -> Vec<Fault> {
+        let mut faults = Vec::new();
+        for (id, def) in &self.nodes {
+            let mut fault = |at: &str, reason: String| faults.push(Fault { path: format!("nodes.{id}{at}"), reason });
+            let name_ok = |name: &str| !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'));
+            let id_ok = match id.split_once(':') {
+                None => name_ok(id) && !id.contains(['.', '-']),
+                Some((namespace, name)) => name_ok(namespace) && name_ok(name),
+            };
+            if !id_ok {
+                fault("", format!("{id} is not an Office idMso or a namespace:name"));
+            }
+            if def.label.trim().is_empty() {
+                fault(".label", format!("{id} needs a label"));
+            }
+            let container = matches!(def.kind, ControlKind::Tab | ControlKind::Group | ControlKind::Menu);
+            match (&def.command, &def.missing) {
+                (Some(_), Some(_)) => fault(".missing", format!("{id} both runs a command and is missing")),
+                (None, None) if !container && def.kind != ControlKind::QuickAccess => {
+                    fault(".command", format!("{id} names no command and does not say who owes it"))
+                }
+                (Some(_), _) | (_, Some(_)) if matches!(def.kind, ControlKind::Tab | ControlKind::Group | ControlKind::QuickAccess) => {
+                    fault(".command", format!("{id} is a {:?} and runs nothing itself", def.kind))
+                }
+                _ => {}
+            }
+            if def.missing.as_ref().is_some_and(|missing| missing.owner.trim().is_empty() || missing.reason.trim().is_empty()) {
+                fault(".missing", format!("{id} must name an owner and a reason"));
+            }
+            if def.command.is_none() && !def.args.is_null() {
+                fault(".args", format!("{id} has arguments and no command"));
+            }
+            if let (Some(command), Some(known)) = (&def.command, commands) {
+                match known.args_of(command) {
+                    None => fault(".command", format!("{id} · command {command} is not available")),
+                    Some(args) => {
+                        if let Err(reason) = args.check(&def.args) {
+                            fault(".args", format!("{id} · {command}: {reason}"));
+                        }
+                    }
+                }
+            }
+        }
+        let mut keys = BTreeSet::new();
+        for (section, places) in self.sections() {
+            let root = match &section {
+                Section::Backstage => "backstage".to_owned(),
+                Section::Tabs => "tabs".to_owned(),
+                Section::Contextual(set) => format!("contextual_sets.{set}"),
+                Section::Qat => "qat".to_owned(),
+                Section::TitleBar => "title_bar".to_owned(),
+                Section::ContextMenu(menu) => format!("context_menus.{menu}"),
+                Section::Legacy => "legacy_paths".to_owned(),
+            };
+            self.check_places(places, &root, &mut keys, &mut faults);
+        }
+        // Key paths are one space from Alt: two places cannot answer the same keys.
+        let mut paths = BTreeSet::new();
+        for control in self.resolve().controls {
+            if let Some(path) = control.path
+                && !paths.insert(path.clone())
+            {
+                faults.push(Fault { path: format!("{}.keytip", control.key), reason: format!("The keys {path} already reach another place") });
+            }
+        }
+        faults
+    }
+
+    fn check_places<'a>(&'a self, places: &'a [Placement], root: &str, keys: &mut BTreeSet<&'a str>, faults: &mut Vec<Fault>) {
+        for (index, place) in places.iter().enumerate() {
+            let path = format!("{root}[{index}]");
+            if place.key.is_empty() || !keys.insert(&place.key) {
+                faults.push(Fault { path: format!("{path}.key"), reason: format!("Invalid or duplicate place {}", place.key) });
+            }
+            match self.nodes.get(&place.def) {
+                None => faults.push(Fault { path: format!("{path}.ref"), reason: format!("Place {} names the unknown definition {}", place.key, place.def) }),
+                Some(def) => {
+                    let leaf = matches!(def.kind, ControlKind::Button | ControlKind::Toggle | ControlKind::QuickAccess);
+                    if leaf && !place.children.is_empty() && def.command.is_none() {
+                        faults.push(Fault { path: format!("{path}.children"), reason: format!("Place {} cannot hold other places", place.key) });
+                    }
+                }
+            }
+            if place.keytip.as_ref().is_some_and(|tip| tip.is_empty() || tip.contains(' ') || tip != &tip.to_uppercase()) {
+                faults.push(Fault { path: format!("{path}.keytip"), reason: format!("Place {} needs an upper-case key tip without spaces", place.key) });
+            }
+            self.check_places(&place.children, &format!("{path}.children"), keys, faults);
+        }
+    }
+
+    /// The single resolved list every reader uses. A place whose definition is unknown is left out; [`check`]
+    /// reports it.
+    ///
+    /// [`check`]: Self::check
+    pub fn resolve(&self) -> Resolved {
+        let mut controls = Vec::new();
+        for (section, places) in self.sections() {
+            self.resolve_places(places, &section, None, None, 0, &mut controls);
+        }
+        Resolved { controls }
+    }
+
+    fn resolve_places(&self, places: &[Placement], section: &Section, parent: Option<&str>, keys: Option<&str>, depth: usize, out: &mut Vec<Control>) {
+        for (order, place) in places.iter().enumerate() {
+            let Some(def) = self.nodes.get(&place.def) else { continue };
+            let path = place.keytip.as_ref().map(|tip| match keys {
+                Some(before) => format!("{before} {tip}"),
+                None => tip.clone(),
+            });
+            out.push(Control {
+                key: place.key.clone(),
+                def: place.def.clone(),
+                section: section.clone(),
+                parent: parent.map(str::to_owned),
+                order,
+                depth,
+                kind: def.kind,
+                label: place.label.clone().unwrap_or_else(|| def.label.clone()),
+                path: path.clone(),
+                size: place.size,
+                hidden: place.hidden,
+                command: def.command.clone(),
+                args: def.args.clone(),
+                state: def.state.clone(),
+                visible_when: def.visible_when.clone(),
+                image: def.image.clone(),
+                missing: def.missing.clone(),
+                has_children: !place.children.is_empty(),
+            });
+            // A place without a key tip is passed through: its children are reached from its parent's keys.
+            self.resolve_places(&place.children, section, Some(&place.key), path.as_deref().or(keys), depth + 1, out);
+        }
+    }
+
+    /// The command a built-in Office control stands for. Only an `idMso` is looked up: a local or provider
+    /// identifier never answers for one. A definition answers whether or not it is placed anywhere.
+    pub fn command_for(&self, id_mso: &str) -> Option<&str> {
+        if source(id_mso) != Source::BuiltIn {
+            return None;
+        }
+        self.nodes.get(id_mso).and_then(|def| def.command.as_deref())
+    }
+
+    /// The built-in Office identifiers that stand for each command, in order of identifier.
+    pub fn office_ids(&self) -> BTreeMap<String, Vec<String>> {
+        let mut ids: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for (id, def) in &self.nodes {
+            if let (Source::BuiltIn, Some(command)) = (source(id), &def.command) {
+                ids.entry(command.clone()).or_default().push(id.clone());
+            }
+        }
+        ids
+    }
+
+    /// Moves a place to `index` among the places inside `parent`, another place's key. A draft copy changes;
+    /// the profile it was copied from does not. A refused move changes nothing.
+    pub fn move_place(&mut self, key: &str, parent: &str, index: usize) -> Result<(), String> {
+        fn take(places: &mut Vec<Placement>, key: &str) -> Option<Placement> {
+            if let Some(at) = places.iter().position(|place| place.key == key) {
+                return Some(places.remove(at));
+            }
+            places.iter_mut().find_map(|place| take(&mut place.children, key))
+        }
+        fn find<'a>(places: &'a mut [Placement], key: &str) -> Option<&'a mut Placement> {
+            for place in places {
+                if place.key == key {
+                    return Some(place);
+                }
+                if let Some(found) = find(&mut place.children, key) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        let resolved = self.resolve();
+        if resolved.control(key).is_none() {
+            return Err(format!("There is no place {key}"));
+        }
+        let mut above = resolved.control(parent).ok_or_else(|| format!("There is no place {parent}"))?;
+        loop {
+            if above.key == key {
+                return Err(format!("{parent} is {key} or inside it"));
+            }
+            match above.parent.as_deref().and_then(|up| resolved.control(up)) {
+                Some(up) => above = up,
+                None => break,
+            }
+        }
+        let mut lists: Vec<&mut Vec<Placement>> =
+            vec![&mut self.backstage, &mut self.tabs, &mut self.qat, &mut self.title_bar, &mut self.legacy_paths];
+        lists.extend(self.contextual_sets.iter_mut().map(|set| &mut set.tabs));
+        lists.extend(self.context_menus.values_mut());
+        let moved = lists.iter_mut().find_map(|list| take(list, key)).expect("the place was resolved");
+        let target = lists.iter_mut().find_map(|list| find(list, parent)).expect("the parent was resolved");
+        let at = index.min(target.children.len());
+        target.children.insert(at, moved);
+        Ok(())
+    }
+}
+
+impl Resolved {
+    /// The key tips, in reading order.
+    pub fn tips(&self) -> Vec<Tip> {
+        self.controls
+            .iter()
+            .filter_map(|control| {
+                let path = control.path.clone()?;
+                let action = match (&control.command, &control.missing, control.kind) {
+                    (_, _, ControlKind::QuickAccess) => TipAction::QuickAccess,
+                    (_, Some(missing), _) => TipAction::Missing { owner: missing.owner.clone() },
+                    (Some(command), _, _) if control.has_children => TipAction::CommandGroup(command.clone()),
+                    (Some(command), _, _) => TipAction::Command(command.clone()),
+                    (None, None, _) => TipAction::Group,
+                };
+                Some(Tip { path, label: control.label.clone(), action, hidden: control.hidden })
+            })
+            .collect()
+    }
+
+    pub fn control(&self, key: &str) -> Option<&Control> {
+        self.controls.iter().find(|control| control.key == key)
+    }
+
+    /// The places inside `parent` as command nodes, for a menu bar or toolbar to draw. A node's identifier is
+    /// its place, so two places of one definition stay apart.
+    pub fn nodes(&self, parent: &str) -> Vec<CommandNode> {
+        self.controls
+            .iter()
+            .filter(|control| control.parent.as_deref() == Some(parent) && !control.hidden)
+            .filter(|control| control.kind != ControlKind::QuickAccess)
+            .map(|control| {
+                let children = self.nodes(&control.key);
+                let kind = match control.kind {
+                    ControlKind::Toggle => NodeKind::Toggle,
+                    ControlKind::Split => NodeKind::Split,
+                    ControlKind::Button if children.is_empty() => NodeKind::Button,
+                    _ => NodeKind::Menu,
+                };
+                let mut node = CommandNode::of(&control.key, kind, &control.label);
+                node.icon = control.image.clone();
+                if matches!(kind, NodeKind::Menu) {
+                    node.children = children;
+                } else {
+                    node.command = control.command.clone();
+                    node.args = control.args.clone();
+                    node.unavailable = control.missing.clone();
+                    if kind == NodeKind::Split {
+                        node.children = children;
+                    }
+                }
+                node
+            })
+            .collect()
+    }
+}
+
+/// The key tips of a registered profile, by its keymap profile name.
+pub fn key_tips(profile: &str) -> Option<&'static [KeyTip]> {
+    RibbonProfile::named(profile).map(|_| excel_key_tips())
+}
+
+/// The built-in Excel profile's key tips in the keymap's form. They are made once and kept for the life of
+/// the program, because the keymap holds them by reference.
+pub fn excel_key_tips() -> &'static [KeyTip] {
+    static TIPS: OnceLock<Vec<KeyTip>> = OnceLock::new();
+    TIPS.get_or_init(|| {
+        let keep = |text: String| -> &'static str { Box::leak(text.into_boxed_str()) };
+        RibbonProfile::excel()
+            .resolve()
+            .tips()
+            .into_iter()
+            .map(|tip| KeyTip {
+                path: keep(tip.path),
+                label: keep(tip.label),
+                action: match tip.action {
+                    TipAction::Group => KeyTipAction::Group,
+                    TipAction::Command(id) => KeyTipAction::Command(keep(id)),
+                    TipAction::CommandGroup(id) => KeyTipAction::CommandGroup(keep(id)),
+                    TipAction::QuickAccess => KeyTipAction::QuickAccess,
+                    TipAction::Missing { owner } => KeyTipAction::NotModelled { owner: keep(owner) },
+                },
+                hidden: tip.hidden,
+            })
+            .collect()
+    })
+}
+
+#[cfg(test)]
+#[allow(non_snake_case)]
+mod tests {
+    use super::*;
+    use crate::commands::{About, CommandId, CommandSpec, CommandTable, When};
+
+    fn table(ids: &[&str]) -> CommandTable {
+        let mut table = CommandTable::default();
+        for id in ids {
+            let spec = CommandSpec {
+                id: CommandId::from(*id),
+                label: (*id).to_owned().into(),
+                enabled: When::ALWAYS,
+                state: None,
+                about: About::default(),
+            };
+            table.register(spec, |_| Ok(()));
+        }
+        table
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_asxai__the_excel_profile_is_well_formed_and_one_list_feeds_tips_paint_and_office_ids() {
+        let profile = RibbonProfile::excel();
+        assert_eq!(profile.check(None), Vec::new());
+        assert_eq!((profile.id.as_str(), profile.locale.as_str()), ("excel-365-win-en-us", "en-US"));
+        let resolved = profile.resolve();
+        let tips = resolved.tips();
+        assert_eq!((profile.nodes.len(), resolved.controls.len(), tips.len()), (143, 152, 149));
+
+        // Bold is bound once, in its definition; the tip, the painted node and the Office ID all come from it.
+        let bold = resolved.control("h-1").unwrap();
+        assert_eq!((bold.def.as_str(), bold.command.as_deref(), bold.path.as_deref()), ("Bold", Some("grid.bold"), Some("H 1")));
+        assert_eq!((bold.parent.as_deref(), bold.order, bold.state.as_deref()), (Some("home-font"), 0, Some("bold")));
+        assert!(tips.contains(&Tip { path: "H 1".into(), label: "Bold".into(), action: TipAction::Command("grid.bold".into()), hidden: false }));
+        assert_eq!(profile.command_for("Bold"), Some("grid.bold"));
+        assert_eq!(profile.command_for("bold"), None, "an idMso is case-sensitive");
+        assert_eq!(profile.command_for("dna:classic.paste-values"), None, "a local identifier is not an Office one");
+        assert_eq!(profile.office_ids().get("grid.bold"), Some(&vec!["Bold".to_owned()]));
+        assert_eq!(profile.office_ids().len(), 5);
+        let font: Vec<_> = resolved.nodes("home-font").into_iter().map(|node| (node.id, node.kind, node.command)).collect();
+        assert_eq!(font, [
+            ("h-1".to_owned(), NodeKind::Toggle, Some("grid.bold".to_owned())),
+            ("h-2".to_owned(), NodeKind::Toggle, Some("grid.italic".to_owned())),
+            ("h-3".to_owned(), NodeKind::Toggle, Some("grid.underline".to_owned())),
+        ]);
+        assert_eq!(crate::nodes::check(&resolved.nodes("home-font"), "nodes", None), Vec::new());
+
+        // A group has no key tip, so the keys pass through it; a compatibility path stays out of the tabs.
+        assert_eq!(resolved.control("home-font").unwrap().path, None);
+        let legacy = resolved.control("e-s").unwrap();
+        assert_eq!((legacy.section.clone(), legacy.path.as_deref()), (Section::Legacy, Some("E S")));
+        assert!(tips.contains(&Tip { path: "E S".into(), label: "Paste Special".into(), action: TipAction::CommandGroup("classic.paste-special".into()), hidden: false }));
+        assert!(tips.iter().any(|tip| tip.path == "E" && tip.hidden));
+        assert!(resolved.controls.iter().filter(|control| control.section == Section::Tabs).all(|control| !control.path.as_deref().unwrap_or("").starts_with('E')));
+        // One definition, two places.
+        let values: Vec<_> = resolved.controls.iter().filter(|control| control.def == "dna:classic.paste-values").map(|control| control.path.clone().unwrap()).collect();
+        assert_eq!(values, ["H V V", "E S V ENTER"]);
+        // What is not built says who owes it.
+        let seek = tips.iter().find(|tip| tip.path == "A W G").unwrap();
+        assert_eq!(seek.action, TipAction::Missing { owner: "dc-s2xup".into() });
+        assert_eq!((source("Bold"), source("dna:tab.home"), source("contoso:Report")), (Source::BuiltIn, Source::Local, Source::Provider("contoso")));
+        // The keymap's form is the same list.
+        let keymap = excel_key_tips();
+        assert_eq!(keymap.len(), tips.len());
+        assert!(keymap.iter().zip(&tips).all(|(kept, tip)| kept.path == tip.path && kept.label == tip.label && kept.hidden == tip.hidden));
+        assert_eq!(key_tips("jupyter"), None);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_asxai__a_draft_copy_moves_bold_without_changing_the_profile_it_came_from() {
+        let profile = RibbonProfile::excel();
+        let before = profile.resolve();
+        let mut draft = profile.clone();
+        draft.move_place("h-1", "home-alignment", 0).unwrap();
+        let moved = draft.resolve();
+        let bold = moved.control("h-1").unwrap();
+        assert_eq!((bold.parent.as_deref(), bold.order, bold.path.as_deref()), (Some("home-alignment"), 0, Some("H 1")));
+        assert_eq!(moved.nodes("home-font").len(), 2);
+        assert_eq!(moved.nodes("home-alignment")[0].command.as_deref(), Some("grid.bold"));
+        assert_eq!(draft.check(None), Vec::new());
+        // Into a menu with its own key, Bold's keys change in the draft alone.
+        draft.move_place("h-1", "h-m", 0).unwrap();
+        assert_eq!(draft.resolve().control("h-1").unwrap().path.as_deref(), Some("H M 1"));
+        assert_eq!(profile.resolve(), before);
+        assert_eq!(excel_key_tips().iter().find(|tip| tip.label == "Bold").unwrap().path, "H 1");
+        // A refused move changes nothing.
+        let kept = draft.clone();
+        assert_eq!(draft.move_place("h-m", "h-1", 0).unwrap_err(), "h-1 is h-m or inside it");
+        assert_eq!(draft.move_place("nowhere", "h-m", 0).unwrap_err(), "There is no place nowhere");
+        assert_eq!(draft.move_place("h-2", "nowhere", 0).unwrap_err(), "There is no place nowhere");
+        assert_eq!(draft, kept);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_asxai__a_malformed_profile_names_each_fault_and_its_place() {
+        let mut profile: RibbonProfile = serde_json::from_value(serde_json::json!({
+            "id": "test", "build": "unrecorded", "locale": "en-US", "evidence": "a test",
+            "nodes": {
+                "TabHome": { "kind": "tab", "label": "Home" },
+                "Bold": { "kind": "toggle", "label": "Bold", "command": "grid.bold" },
+                "Italic": { "kind": "toggle", "label": "Italic", "command": "grid.italics" },
+                "Nothing": { "kind": "button", "label": "Nothing" },
+                "Both": { "kind": "button", "label": "Both", "command": "grid.bold", "missing": { "owner": "dc-x", "reason": "soon" } },
+                "bad id": { "kind": "button", "label": "", "missing": { "owner": "", "reason": "soon" } },
+                "TabRuns": { "kind": "tab", "label": "Runs", "command": "grid.bold" },
+                "Args": { "kind": "button", "label": "Args", "command": "grid.bold", "args": { "on": true } }
+            },
+            "tabs": [
+                { "key": "home", "ref": "TabHome", "keytip": "H", "children": [
+                    { "key": "bold", "ref": "Bold", "keytip": "1" },
+                    { "key": "bold", "ref": "Italic", "keytip": "1" },
+                    { "key": "lost", "ref": "Gone", "keytip": "x y" }
+                ] }
+            ]
+        })).unwrap();
+        let known = table(&["grid.bold"]);
+        let faults: Vec<String> = profile.check(Some(&known)).into_iter().map(|fault| fault.to_string()).collect();
+        assert_eq!(faults, [
+            "nodes.Args.args · Args · grid.bold: it takes no arguments",
+            "nodes.Both.missing · Both both runs a command and is missing",
+            "nodes.Italic.command · Italic · command grid.italics is not available",
+            "nodes.Nothing.command · Nothing names no command and does not say who owes it",
+            "nodes.TabRuns.command · TabRuns is a Tab and runs nothing itself",
+            "nodes.bad id · bad id is not an Office idMso or a namespace:name",
+            "nodes.bad id.label · bad id needs a label",
+            "nodes.bad id.missing · bad id must name an owner and a reason",
+            "tabs[0].children[1].key · Invalid or duplicate place bold",
+            "tabs[0].children[2].ref · Place lost names the unknown definition Gone",
+            "tabs[0].children[2].keytip · Place lost needs an upper-case key tip without spaces",
+            "bold.keytip · The keys H 1 already reach another place",
+        ]);
+        // An unknown field is refused where the document is read.
+        profile.tabs.clear();
+        assert!(serde_json::from_str::<RibbonProfile>(r#"{"id":"x","build":"b","locale":"l","evidence":"e","nodes":{},"tabs":[],"ribbon":1}"#).is_err());
+        // Against the real table, every command the Excel profile names must exist (checked in the shell's tests).
+        assert_eq!(profile.check(None).len(), 6);
+    }
+}

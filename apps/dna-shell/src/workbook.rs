@@ -17,6 +17,7 @@ use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bind
 use std::rc::Rc;
 
 mod arrangement;
+mod arranging;
 pub mod bridge;
 mod document_chrome;
 mod macros;
@@ -32,6 +33,8 @@ mod studio;
 mod system_clipboard;
 mod view_menu;
 mod view_requests;
+
+pub use document_chrome::bar_shown;
 use proposals::Proposals;
 use studio::Studio;
 
@@ -300,6 +303,11 @@ pub fn start(registry: &Registry, session: Session, startup: dna_kit::arrange::S
     };
     register(session, chrome, &views);
     session.install(strip::commands(session));
+    session.install(document_chrome::commands(session));
+    // The program around the window does these where it can, and registers them itself.
+    for (id, label) in [("file.open", "Open"), ("file.save", "Save"), ("file.save-as", "Save As")] {
+        session.declare(spec(id, label, "mode:ready"));
+    }
     session.install(vec![dna_kit::page::clock::command(session)]);
     session.install(dna_kit::workbook_open::commands(session));
     session.install(dna_kit::recovery::commands(session));
@@ -307,6 +315,7 @@ pub fn start(registry: &Registry, session: Session, startup: dna_kit::arrange::S
     registry.install_commands(session);
     view_requests::install(registry, session);
     session.install(arrangement::commands(session));
+    session.install(arranging::commands(session));
     session.install(suggestion::commands(session));
     registry.arrange(session, startup);
     chrome
@@ -384,6 +393,8 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
             return Ok(());
         } else if chrome.side_pane.get_untracked() == Some(SidePane::Help) {
             chrome.side_pane.set(None);
+        } else if dna_kit::arrange::editor::escape(session) {
+            // Nothing the person arranged was in the window yet.
         } else if suggestion::escape(session) {
             // What stood there before the trial is back.
         } else if chrome.studio.escape(session) {
@@ -644,6 +655,7 @@ pub fn probe(session: Session) -> serde_json::Value {
         "stage": session.staged(Slot::Stage).map(|view| view.0),
         "companion": session.staged(Slot::Companion).map(|view| view.0),
         "arrangement": arrangement::probe(session),
+        "arranging": arranging::probe(session),
         "view_menu": view_menu::probe(session),
         "suggestion": suggestion::probe(session),
         "mode": session.mode().label(),
@@ -1115,12 +1127,21 @@ pub fn workbook(
             {document_chrome::bars(session)}
             // A view document says what stands around it, and the shell's own commands are not part of that.
             <nav class="dna-book-deck" aria-label="Workbook commands" hidden=move || own_chrome.get()
-                data-compact=move || chrome.studio.compact_deck().to_string()>
+                data-compact=move || chrome.studio.compact_deck(session).to_string()>
                 <div style:display=move || if chrome.deck_folded.get() { "none" } else { "contents" }>
                     {file_control}
                     {command_button(session, "edit.undo", "Undo")}
                     {command_button(session, "edit.redo", "Redo")}
                     {command_button(session, "calc.calculate", "Calculate")}
+                    {move || {
+                        // The view's ribbon groups, each drawn by the public block from its profile.
+                        let profile = chrome.views.with_value(|views| views.iter()
+                            .find(|view| view.spec().id == session.view()).map(|view| view.spec().profile));
+                        session.layout().ribbon_groups.iter().filter_map(|group| {
+                            session.mount_block("ribbon-group", &format!("ribbon.{group}"),
+                                serde_json::json!({ "group": group, "profile": profile }))
+                        }).collect_view()
+                    }}
                     {move || {
                         session.layout().contributions.iter()
                             .map(|button| deck_button(session, button.command, button.label, true))
@@ -1236,6 +1257,7 @@ pub fn workbook(
                     {stage}
                     {chrome.studio.editor(session)}
                     {chrome.studio.page_drawer(session)}
+                    {arranging::panel(session, chrome.studio)}
                     {chrome.proposals.panel(session)}
                     <Show when=move || chrome.side_pane.get() == Some(SidePane::Details)>
                     <aside class="dna-book-details">

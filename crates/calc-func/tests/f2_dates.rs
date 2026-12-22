@@ -2868,7 +2868,7 @@ fn delimited_split_regex_and_conversions() {
         ),
         "none",
     );
-    text(one_element(c(&e, "TEXTSPLIT", vec![t("ab"), t("-")])), "ab");
+    one_text(c(&e, "TEXTSPLIT", vec![t("ab"), t("-")]), "ab");
     let (rows, cols, _) = {
         let value = c(&e, "TEXTSPLIT", vec![t("1,2;3"), t(","), t(";")]).unwrap();
         let array = value.as_array().expect("an array").clone();

@@ -121,6 +121,7 @@ mod tests {
                 wrap_text: false,
                 font_effects: Default::default(),
                 face: None,
+                row_face: None,
                 font_color: None,
                 solid_fill: None,
                 fill_art: None,

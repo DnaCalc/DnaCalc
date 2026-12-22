@@ -1,5 +1,8 @@
 //! Portable validation for declarative skins and pages.
 
+mod classic;
+pub use classic::{as_view, left_out};
+
 use crate::blocks::{Blocks, Fault, Placement};
 use crate::commands::{Keymap, KeymapError};
 use crate::view::{self, Known};

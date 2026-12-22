@@ -2780,13 +2780,48 @@ fn dc_ztvv_26_14_text_fixed_dollar_enforce_255_utf16_output_cap() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn textsplit_flags_take_any_number_as_logical() {
     let b = |bits: u64| n(f64::from_bits(bits));
-    text(
-        one_element(call("TEXTSPLIT", vec![b(0xc02a_0010_0000_0000), b(0x4077_0000_0000_0000), b(0x4055_8000_0000_0002), b(0x4074_c000_0000_0020)])),
+    one_text(
+        call("TEXTSPLIT", vec![b(0xc02a_0010_0000_0000), b(0x4077_0000_0000_0000), b(0x4055_8000_0000_0002), b(0x4074_c000_0000_0020)]),
         "-13.0001220703125",
     );
-    text(one_element(call("TEXTSPLIT", vec![t("ba."), t("|"), t("b-0\nZ"), b(0xbff0_0000_0000_0000)])), "ba.");
-    text(one_element(call("TEXTSPLIT", vec![t("123"), t("x"), t("y"), b(0xc014_0000_0000_0000), b(0x3ff0_0000_0000_0000)])), "123");
-    text(one_element(call("TEXTSPLIT", vec![t("single"), t("\n"), t("3b.b3105,."), b(0xc000_0000_0000_0000), b(0), t("")])), "single");
+    one_text(call("TEXTSPLIT", vec![t("ba."), t("|"), t("b-0\nZ"), b(0xbff0_0000_0000_0000)]), "ba.");
+    one_text(call("TEXTSPLIT", vec![t("123"), t("x"), t("y"), b(0xc014_0000_0000_0000), b(0x3ff0_0000_0000_0000)]), "123");
+    one_text(call("TEXTSPLIT", vec![t("single"), t("\n"), t("3b.b3105,."), b(0xc000_0000_0000_0000), b(0), t("")]), "single");
+}
+
+/// Excel 16.0.20625 (2026-12-22, text1-one-cell-arrays): an array of one cell stays an array.
+/// TEXTSPLIT with one piece and REGEXEXTRACT with one match (mode 1) or one group (mode 2) answer
+/// what `{"77"}` does in every caller: `=TYPE(TEXTSPLIT("solo",","))` is 64,
+/// `=SUM(TEXTSPLIT("77",","))` 0 and `=EXPAND({5},2,2,TEXTSPLIT("solo",","))` #VALUE!. REGEXEXTRACT's
+/// mode 0 gives a value, `=SUM(REGEXEXTRACT("a77b","[0-9]+"))` 77.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_array_of_one_cell_stays_an_array() {
+    let whole = || t("a77b");
+    let made = [
+        ("TEXTSPLIT", vec![t("77"), t(",")]),
+        ("TEXTSPLIT", vec![t("77"), missing(), t(";")]),
+        ("TEXTSPLIT", vec![t("77"), t(","), t(";")]),
+        ("TEXTSPLIT", vec![t("77,"), t(","), missing(), b(true)]),
+        ("TEXTSPLIT", vec![t(",;77;"), t(","), t(";"), b(true)]),
+        ("REGEXEXTRACT", vec![whole(), t("[0-9]+"), n(1.0)]),
+        ("REGEXEXTRACT", vec![whole(), t("([0-9]+)"), n(2.0)]),
+        ("REGEXEXTRACT", vec![whole(), t("a([0-9]+)"), n(2.0)]),
+    ];
+    for (name, arguments) in made {
+        let one = call(name, arguments).unwrap();
+        one_text(Ok(one.clone()), "77");
+        exact(call("TYPE", vec![one.clone()]), 64.0);
+        exact(call("COUNT", vec![one.clone()]), 0.0);
+        exact(call("COUNTA", vec![one.clone()]), 1.0);
+        exact(call("SUM", vec![n(1.0), one.clone()]), 1.0);
+        error(call("AVERAGE", vec![one.clone()]), Div0);
+        error(call("EXPAND", vec![arr(vec![vec![5.0]]), n(2.0), n(2.0), one.clone()]), Value);
+        error(call("TEXTSPLIT", vec![t("h,i"), t(","), t(";"), b(false), n(0.0), one]), Value);
+    }
+    let value = call("REGEXEXTRACT", vec![whole(), t("[0-9]+")]).unwrap();
+    text(Ok(value.clone()), "77");
+    exact(call("SUM", vec![value]), 77.0);
 }
 
 /// Excel 20527 (standing fuzz sweep, dc-j9k.159, .160, .173, .174): an explicit instance with
@@ -2916,6 +2951,27 @@ fn textsplit_fuzz_representatives_540_to_545() {
     let kept = call("TEXTSPLIT", vec![t("a,;,b"), t(","), t(";"), n(1.0)]).unwrap();
     assert_eq!((kept.as_array().unwrap().shape().rows, kept.as_array().unwrap().shape().cols), (2, 1));
     error(call("TEXTSPLIT", vec![h(0), h(0), h(0xbffb2f31c3e0d72f), h(0x40773ef8a55fec49), h(0x3f11c8a749cd7b73), h(0xbfa63aa8e6feeb65)]), Calc);
+}
+
+/// Excel 16.0.20625 (2026-12-22, textsplit-next): TEXTSPLIT splits a text as long as a cell holds and
+/// answers #VALUE! one unit further, after an error in a delimiter or ignore_empty and whatever
+/// pad_with holds. A longer delimiter is accepted, and TEXTBEFORE takes a longer text.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn textsplit_refuses_a_text_longer_than_a_cell_holds() {
+    let long = |units: usize| {
+        let text = format!("a,{}", "b".repeat(units - 2));
+        calc_func::value::CalcValue::text(calc_func::value::ExcelText::from_utf16_code_units(text.encode_utf16().collect()))
+    };
+    let split = call("TEXTSPLIT", vec![long(32_767), t(",")]).unwrap();
+    assert_eq!(split.as_array().unwrap().shape().cols, 2);
+    error(call("TEXTSPLIT", vec![long(32_768), t(",")]), Value);
+    error(call("TEXTSPLIT", vec![long(32_768), e(Div0)]), Div0);
+    error(call("TEXTSPLIT", vec![long(32_768), t(","), e(NA)]), NA);
+    error(call("TEXTSPLIT", vec![long(32_768), t(","), missing(), e(Div0)]), Div0);
+    error(call("TEXTSPLIT", vec![long(32_768), t(","), missing(), missing(), missing(), e(Div0)]), Value);
+    assert_eq!(call("TEXTSPLIT", vec![t("a,b"), long(32_768)]).unwrap().as_array().unwrap().shape().cols, 1);
+    text(call("TEXTBEFORE", vec![long(32_768), t(",")]), "a");
 }
 
 /// dc-7fjrd: USDOLLAR (BIFF 204) answers as DOLLAR does; Excel 20625 en-ZA, gt2 bank rows:

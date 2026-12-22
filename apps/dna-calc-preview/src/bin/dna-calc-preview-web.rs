@@ -175,7 +175,7 @@ mod browser {
             dna_view_custom::install(&mut registry);
             dna_shell::workbook::install_blocks(&mut registry);
             let _ = ready.set_attribute("data-dnacalc-preview-ready", "true");
-            state.install(vec![ViewCommand::global(SAVE_COPY, "Download a copy", &[], move |_| {
+            let download = move || {
                 state.save_copy(move |result| {
                     let result = result.and_then(|(name, bytes)| {
                         dna_formula_ui::web::download_bytes(&name, "application/octet-stream", &bytes)
@@ -186,7 +186,10 @@ mod browser {
                     }
                 });
                 Ok(())
-            }).when("mode:ready")]);
+            };
+            state.install(vec![
+                ViewCommand::global(SAVE_COPY, "Download a copy", &[], move |_| download()).when("mode:ready"),
+            ]);
             let desktop = desktop_command(&window);
             if let Some(command) = desktop.clone() {
                 if let Err(error) = receive_desktop_close(&window, state, command.clone()) {
@@ -203,6 +206,20 @@ mod browser {
                     ViewCommand::global(OPEN, "Open", &["Ctrl+O"], move |_| open(OPEN)).when("mode:ready"),
                     ViewCommand::global(SAVE, "Save", &["Ctrl+S"], move |_| save(SAVE)).when("mode:ready"),
                     ViewCommand::global(SAVE_AS, "Save As", &["F12"], move |_| save_as(SAVE_AS)).when("mode:ready"),
+                ]);
+            } else {
+                // A browser opens a file through its own chooser, and saves one by downloading it.
+                let document = document.clone();
+                state.install(vec![
+                    ViewCommand::global(OPEN, "Open", &[], move |_| {
+                        let chooser = document.query_selector("[data-dnacalc=open-file]").ok().flatten()
+                            .and_then(|field| field.dyn_into::<web_sys::HtmlElement>().ok())
+                            .ok_or("This page cannot open a file")?;
+                        chooser.click();
+                        Ok(())
+                    }).when("mode:ready"),
+                    ViewCommand::global(SAVE, "Save", &[], move |_| download()).when("mode:ready"),
+                    ViewCommand::global(SAVE_AS, "Save As", &[], move |_| download()).when("mode:ready"),
                 ]);
                 if let Err(error) = receive_desktop_opens(&window, state) {
                     state.refuse(Refusal::Transport(format!("{error:?}")));

@@ -20,6 +20,7 @@ use calc_skin::{
 use dna_skin_runtime::Live;
 use dna_skin_runtime::workspace::WindowArrangement;
 use dna_skin_runtime::client::{Changes, Client, EditSession, EditSurface, Seam, Watch, WatchKey, PAGE_BUDGET};
+use dna_skin_runtime::commands::takes_skin;
 use dna_skin_runtime::commands::{
     Chord, CommandDescriptor, CommandError, CommandId, CommandSpec, CommandState, CommandTable, Context, Fact, InputMode, Invocation,
     KeyInput, KeyTip, KeyTipAction, Keymap, Layer, Resolution, StateFacts, When,
@@ -111,6 +112,8 @@ struct Inner {
     geometry: Cell<Option<(Sheet, Watch<query::Geometry>)>>,
     /// The watches every command's state is read from, aimed at one selection ([`Session::command_state`]).
     state_watches: RefCell<Option<StateWatches>>,
+    /// How many drawn bars read command states now ([`Session::command_states_shown`]).
+    state_readers: Cell<usize>,
     /// A cell whose entry was asked to open before it arrived.
     opening: RefCell<Option<OpeningEdit>>,
     notebook_profile: RefCell<Option<ViewId>>,
@@ -178,6 +181,10 @@ struct OpeningViews {
     views: Vec<Rc<dyn View>>,
     opened: Option<WorkbookId>,
 }
+
+/// See [`Session::menu_call`].
+#[derive(Clone, Copy, Default)]
+struct MenuCall(RwSignal<(u64, Option<char>)>);
 
 #[derive(Clone, Copy)]
 pub struct Session {
@@ -249,6 +256,7 @@ impl Session {
                 entry: Cell::new(None),
                 geometry: Cell::new(None),
                 state_watches: RefCell::new(None),
+                state_readers: Cell::new(0),
                 opening: RefCell::new(None),
                 notebook_profile: RefCell::new(None),
                 passive_views: RefCell::default(),
@@ -1535,6 +1543,33 @@ impl Session {
         self.inner().pages.borrow().iter().find(|page| page.id == id).cloned()
     }
 
+    /// Whether a command's state is read from the workbook: its checked mark, value or permission follows the
+    /// selection. A command without such a binding costs the host nothing to show.
+    pub fn command_reads_workbook(self, id: &CommandId) -> bool {
+        self.inner().commands.borrow().spec(id).is_some_and(|spec| spec.state.is_some())
+    }
+
+    /// A drawn bar with such a command says it shows command states from now on. It must say [`Session::command_states_hidden`]
+    /// when it goes.
+    pub fn command_states_shown(self) {
+        let readers = &self.inner().state_readers;
+        readers.set(readers.get() + 1);
+    }
+
+    /// A drawn bar went. When the last one goes, the two watches behind command states are released, so a view
+    /// that draws no bar leaves the host's watch allowance to its own pages.
+    pub fn command_states_hidden(self) {
+        let inner = self.inner();
+        let left = inner.state_readers.get().saturating_sub(1);
+        inner.state_readers.set(left);
+        if left == 0
+            && let Some(old) = inner.state_watches.borrow_mut().take()
+        {
+            self.unwatch(old.format);
+            self.unwatch(old.permissions);
+        }
+    }
+
     /// How many watches are open. A surface that closes takes its own with it.
     pub fn open_watches(self) -> usize {
         self.inner().ticks.borrow().len()
@@ -1543,6 +1578,15 @@ impl Session {
     /// The descriptors of every block a document may place in this window.
     pub fn blocks(self) -> dna_skin_runtime::blocks::Blocks {
         self.inner().blocks.borrow().specs.clone()
+    }
+
+    /// Mounts an installed block outside a page, as the shell does for a view's ribbon groups. `None` when
+    /// no such block is installed.
+    pub fn mount_block(self, block: &str, id: &str, props: serde_json::Value) -> Option<leptos::prelude::AnyView> {
+        let mount = self.block_mount(block)?;
+        let props: BTreeMap<String, serde_json::Value> = serde_json::from_value(props).unwrap_or_default();
+        let label = props.get("label").and_then(|value| value.as_str()).unwrap_or(id).to_owned();
+        Some(mount(crate::view::PartContext { session: self, id: id.to_owned(), label, bind: BTreeMap::new(), props }))
     }
 
     pub(crate) fn block_mount(self, id: &str) -> Option<crate::view::BlockMount> {
@@ -1926,6 +1970,9 @@ impl Session {
                 Fact::Unsupported => Fact::Unsupported,
             },
         });
+        if inner.commands.borrow().is_declared(&spec.id) {
+            (state.enabled, state.reason) = (false, Some(crate::commands::NOT_IN_THIS_WINDOW.into()));
+        }
         if let Some(reason) = inner.withheld.borrow().get(spec.id.as_str()) {
             (state.enabled, state.reason) = (false, Some(reason.clone()));
         }
@@ -1938,6 +1985,11 @@ impl Session {
         handler: impl Fn(&Invocation) -> Result<(), String> + 'static,
     ) {
         self.inner().commands.borrow_mut().register(spec, handler);
+    }
+
+    /// See [`crate::commands::CommandTable::declare`].
+    pub fn declare(self, spec: CommandSpec) {
+        self.inner().commands.borrow_mut().declare(spec);
     }
 
     pub fn bind(self, layer: Layer, when: When, chord: &str, command: CommandId) {
@@ -2075,8 +2127,53 @@ impl Session {
     /// Bare Alt activates the Deck only after release, without swallowing Alt chords.
     pub fn key_released(self, input: &KeyInput) {
         if input.key == "Alt" && self.inner().alt_tap.replace(false) {
-            self.toggle_key_tips();
+            if self.menus_answer_alt() {
+                self.call_menu(None);
+            } else {
+                self.toggle_key_tips();
+            }
         }
+    }
+
+    /// The view with the keys has a menu bar of its own and no ribbon, so Alt and F10 are the menu bar's.
+    fn menus_answer_alt(self) -> bool {
+        untrack(|| self.document())
+            .is_some_and(|document| !document.manifest.chrome.menus.is_empty() && document.manifest.chrome.ribbon.is_none())
+    }
+
+    fn call_menu(self, letter: Option<char>) {
+        self.local::<MenuCall>().0.update(|(count, called)| {
+            *count += 1;
+            *called = letter;
+        });
+    }
+
+    /// How often the keys have gone to the view's menu bar, and the letter of the menu to open the last time.
+    pub fn menu_call(self) -> (u64, Option<char>) {
+        self.local::<MenuCall>().0.get()
+    }
+
+    /// Alt with a menu's letter opens that menu, and F10 goes to the first. True when it was such a key.
+    fn menu_key(self, input: &KeyInput) -> bool {
+        if input.ctrl || input.shift || input.meta || input.alt_graph || input.composing || !self.menus_answer_alt() {
+            return false;
+        }
+        if !input.alt {
+            let menu = input.key == "F10";
+            if menu {
+                self.call_menu(None);
+            }
+            return menu;
+        }
+        let mut letters = input.key.chars().flat_map(char::to_lowercase);
+        let (Some(letter), None) = (letters.next(), letters.next()) else { return false };
+        let opens = untrack(|| self.document()).is_some_and(|document| {
+            document.manifest.chrome.menus.iter().any(|menu| menu.mnemonic.is_some_and(|own| own.to_lowercase().eq([letter])))
+        });
+        if opens {
+            self.call_menu(Some(letter));
+        }
+        opens
     }
 
     /// Registers a view's commands with their profile keys.
@@ -2091,17 +2188,30 @@ impl Session {
         }
     }
 
+    /// Every problem a ribbon profile has in this window: the profile's own, and each control whose command
+    /// is not registered here or does not take the arguments the profile supplies.
+    pub fn ribbon_faults(self, profile: &dna_skin_runtime::ribbon::RibbonProfile) -> Vec<dna_skin_runtime::blocks::Fault> {
+        let inner = self.inner();
+        let commands = inner.commands.borrow();
+        profile.check(Some(&*commands))
+    }
+
+    /// Takes the Office identifiers of the registered commands from a profile: the profile is where an
+    /// `idMso` is bound to a command, once, and the command table and its export repeat it.
+    pub(crate) fn install_office_ids(self, profile: &dna_skin_runtime::ribbon::RibbonProfile) {
+        let inner = self.inner();
+        let mut commands = inner.commands.borrow_mut();
+        for (command, ids) in profile.office_ids() {
+            commands.set_office(&CommandId::from(command.as_str()), ids.into_iter().map(Into::into).collect());
+        }
+    }
+
     /// Replace the manifest's part of the one command table and keymap atomically.
-    pub fn set_skin_layer(self, skin: Option<&calc_skin::SkinManifest>) -> Result<usize, String> {
+    pub fn set_skin_layer(self, skin: Option<&calc_skin::SkinManifest>) -> Result<(), String> {
         let inner = self.inner();
         let workbook = skin.map(|_| self.peek(Client::stamp).map(|stamp| stamp.workbook)
             .ok_or("Open a workbook to try on a skin")).transpose()?;
         let (commands, keymap) = self.skin_layer(skin)?;
-        let classic = ViewId("classic".into());
-        let departures = keymap.departures(&Context {
-            blocks: self.stage_blocks(&classic), view: classic, mode: InputMode::Ready, read_only: false,
-            component: None,
-        }).len();
         *inner.commands.borrow_mut() = commands;
         *inner.keymap.borrow_mut() = keymap;
         inner.skin_workbook.set(workbook);
@@ -2109,7 +2219,7 @@ impl Session {
             *revision = revision.wrapping_add(1);
             *manifest = skin.cloned().map(Box::new);
         });
-        Ok(departures)
+        Ok(())
     }
 
     fn skin_layer(self, skin: Option<&SkinManifest>) -> Result<(CommandTable, Keymap), String> {
@@ -2137,24 +2247,29 @@ impl Session {
         Ok((commands, keymap))
     }
 
-    /// Resolve a key under a draft layer using the session's Excel profile and commands.
-    /// The Studio shows its action without calling a command handler.
+    /// What a key would do in the view that a draft makes, without calling a command.
     pub fn trial_key(
         self,
-        skin: &SkinManifest,
+        view: &calc_skin::ViewManifest,
         input: &KeyInput,
         mode: InputMode,
     ) -> Result<Option<(CommandId, String)>, String> {
-        let (commands, keys) = self.skin_layer(Some(skin))?;
-        let classic = ViewId("classic".into());
+        let inner = self.inner();
+        let bindings = view.keymap.as_ref().map_or(&[][..], |keys| &keys.bindings);
+        let mut keys = inner.keymap.borrow().clone();
+        keys.set_view(&view.id, Some(bindings));
         let context = Context {
-            blocks: self.stage_blocks(&classic),
-            view: classic,
+            blocks: vec![view.stage.block.clone()],
+            view: view.id.clone(),
             mode,
             read_only: false,
             component: None,
         };
         let Resolution::Command(command) = keys.resolve(input, &context) else { return Ok(None) };
+        if let Some(own) = view.commands.iter().find(|own| own.id == command.as_str()) {
+            return Ok(Some((command, own.label.clone())));
+        }
+        let commands = inner.commands.borrow();
         if !commands.can_run(&command, &context) {
             return Ok(None);
         }
@@ -2162,8 +2277,12 @@ impl Session {
     }
 
     /// Read a view-owned setting. A workbook's authored settings apply at open.
+    /// Classic and a view document take none.
     pub fn view_setting(self, view: &str, setting: &str) -> Option<serde_json::Value> {
         let id = ViewId(view.into());
+        if !takes_skin(&id) {
+            return None;
+        }
         self.skin
             .with(|(_, skin)| skin.as_ref()?.views.get(&id)?.get(setting).cloned())
             .or_else(|| {
@@ -2177,8 +2296,12 @@ impl Session {
             })
     }
 
-    /// Pages authored with the workbook and any offered layout under an active Try-On.
+    /// Pages authored with the workbook and any offered layout under an active Try-On, in a view that takes
+    /// them.
     pub fn skin_pages(self) -> BTreeMap<String, calc_skin::Page> {
+        if !takes_skin(&self.view()) {
+            return BTreeMap::new();
+        }
         let authored = match self.view_part() {
             Live::Ready(part) if self.stamp().is_some_and(|stamp| stamp.workbook == part.stamp.workbook) =>
                 part.body.skin.map(|skin| skin.pages),
@@ -2195,6 +2318,9 @@ impl Session {
 
     /// An opted-in layer's panel placement and the revision that owns it.
     pub fn skin_panel(self, id: &str) -> Option<(u64, DockSide, Option<u16>)> {
+        if !takes_skin(&self.view()) {
+            return None;
+        }
         self.skin.with(|(revision, skin)| {
             let skin = skin.as_ref()?;
             for side in [DockSide::Right, DockSide::Bottom] {
@@ -2325,12 +2451,15 @@ impl Session {
         if input.key == "Alt" && deck_keys
             && matches!(context.mode, InputMode::Ready | InputMode::KeyTips)
             && !input.ctrl && !input.shift && !input.meta && !input.alt_graph && !input.composing
-            && !self.inner().keymap.borrow().key_tips(&context.view).is_empty()
+            && (!self.inner().keymap.borrow().key_tips(&context.view).is_empty() || self.menus_answer_alt())
         {
             self.inner().alt_tap.set(true);
             return true;
         }
         self.inner().alt_tap.set(false);
+        if deck_keys && context.mode == InputMode::Ready && self.menu_key(input) {
+            return true;
+        }
         if component.is_some() && input.key == "Tab" && !input.ctrl && !input.alt && !input.meta {
             return false;
         }
