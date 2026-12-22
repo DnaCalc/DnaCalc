@@ -58,6 +58,10 @@ pub const TIME_TYPES: [(&str, &str); 9] = [
     ("m/d/yy h:mm;@", "3/14/12 13:30"),
 ];
 
+/// What the Currency Style and Comma Style buttons apply.
+pub const CURRENCY_STYLE: &str = "_($* #,##0.00_);_($* (#,##0.00);_($* \"-\"??_);_(@_)";
+pub const COMMA_STYLE: &str = "_(* #,##0.00_);_(* (#,##0.00);_(* \"-\"??_);_(@_)";
+
 pub const FRACTION_TYPES: [(&str, &str); 9] = [
     ("# ?/?", "Up to one digit (1/4)"),
     ("# ??/??", "Up to two digits (21/25)"),
@@ -113,8 +117,8 @@ pub const CUSTOM_CODES: [&str; 36] = [
     "[h]:mm:ss",
     "_($* #,##0_);_($* (#,##0);_($* \"-\"_);_(@_)",
     "_(* #,##0_);_(* (#,##0);_(* \"-\"_);_(@_)",
-    "_($* #,##0.00_);_($* (#,##0.00);_($* \"-\"??_);_(@_)",
-    "_(* #,##0.00_);_(* (#,##0.00);_(* \"-\"??_);_(@_)",
+    CURRENCY_STYLE,
+    COMMA_STYLE,
 ];
 
 /// The types a category lists, or none where the category has no Type list.

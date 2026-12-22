@@ -145,6 +145,16 @@ pub(crate) fn text(report: &Value) -> String {
             let verdict = need["verdict"].as_str().unwrap_or_default();
             lines.push(format!("  Host member {member}  {verdict}"));
         }
+        let outside = vba["outside"].as_array().into_iter().flatten();
+        let (told, late): (Vec<_>, Vec<_>) =
+            outside.partition(|found| !found["class"].is_null() || found["request"] != "call");
+        for found in told {
+            lines.push(format!("  Outside {}", outside_text(found)));
+        }
+        if !late.is_empty() {
+            // Most are the workbook's own objects held in an Object variable.
+            lines.push(format!("  Late bound calls of an object only a run knows: {}", late.len()));
+        }
         for entry in vba["procedures"].as_array().into_iter().flatten() {
             let module = entry["module"].as_str().unwrap_or_default();
             let procedure = entry["procedure"].as_str().unwrap_or_default();
@@ -156,4 +166,41 @@ pub(crate) fn text(report: &Value) -> String {
         }
     }
     lines.join("\n")
+}
+
+/// One request about an object outside the project, such as `create DAO.DBEngine.120, early bound:
+/// error 429 (linux has no such class); Module1 line 3`.
+fn outside_text(found: &Value) -> String {
+    let word = |key: &str| found[key].as_str().unwrap_or_default().replace('_', " ");
+    let mut text = match (found["class"].as_str(), found["member"].as_str()) {
+        (Some(class), Some(member)) => format!("{} {class}.{member}", word("request")),
+        (Some(class), None) => format!("{} {class}", word("request")),
+        (None, Some(member)) => format!("{} .{member}", word("request")),
+        (None, None) => word("request"),
+    };
+    match found["early"].as_bool() {
+        Some(true) => text.push_str(", early bound"),
+        Some(false) => text.push_str(", late bound"),
+        None => {}
+    }
+    text.push_str(": ");
+    match (found["error"].as_i64(), found["route"].as_str()) {
+        (Some(number), _) => text.push_str(&format!("error {number}")),
+        (None, Some(route)) => text.push_str(&route.replace('_', " ")),
+        (None, None) if found["support"] == "reject" => text.push_str("not available"),
+        (None, None) => text.push_str("not known before a run"),
+    }
+    if let Some(reason) = found["reason"].as_str() {
+        text.push_str(&format!(" ({reason})"));
+    }
+    let sites: Vec<String> = found["sites"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|site| {
+            let module = site["module"].as_str().unwrap_or_default();
+            site["line"].as_u64().map_or_else(|| module.to_owned(), |line| format!("{module} line {line}"))
+        })
+        .collect();
+    format!("{text}; {}", sites.join(", "))
 }

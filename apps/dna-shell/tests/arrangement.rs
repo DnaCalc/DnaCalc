@@ -42,6 +42,7 @@ fn views(registry: &mut Registry) {
     dna_view_notebook::install(registry);
     dna_view_map::install(registry);
     dna_view_app::install(registry);
+    dna_view_custom::install(registry);
 }
 
 fn start(deployment: Result<Option<Deployment>, String>, store: &Store) -> Page {
@@ -120,7 +121,7 @@ fn dc_95izh__a_workbook_cannot_widen_or_overrule_what_was_chosen() {
     let personal = Store(Rc::new(RefCell::new(Some(mine.source()))));
     let none = Store::default();
     for (deployment, store, view) in [
-        (Ok(None), &none, "app"),
+        (Ok(None), &none, "classic"),
         (Ok(None), &personal, "map"),
         (deployment(Arrangement::classic_only(), true), &personal, "classic"),
         (deployment(chosen(&["notebook", "app"]), true), &personal, "notebook"),
@@ -144,10 +145,10 @@ fn dc_95izh__a_choice_is_kept_and_removed_views_leave_the_stage() {
     let session = page.session;
     assert_eq!(offered(session), Arrangement::BUILT_IN);
     session.command("view.inspector").unwrap();
-    assert!(session.offers_dock("explorer.dock") && session.offers_dock("inspector.dock"));
+    assert!(session.offers_command("explorer.dock") && session.offers_command("inspector.dock"));
     arrange::choose(session, Some(chosen(&["map", "classic"]))).unwrap();
     assert_eq!(session.view().0, "map", "the view on stage is gone, so the first one opens");
-    assert!(!session.offers_dock("explorer.dock") && !session.offers_dock("inspector.dock"));
+    assert!(!session.offers_command("explorer.dock") && !session.offers_command("inspector.dock"));
     assert_eq!(arrange::condition(session), (Condition::Saved, false));
     let refused = arrange::choose(session, Some(chosen(&["classic", "custom.gone"]))).unwrap_err();
     assert!(refused.contains("custom.gone"), "{refused}");

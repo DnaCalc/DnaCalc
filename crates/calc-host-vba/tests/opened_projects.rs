@@ -1418,6 +1418,22 @@ fn linked_workbook_qualified_formulas_bind_providers_published_under_their_open_
     }
 }
 
+const UDF_FOLDER: &str = r"C:\Work\DnaCalc\DnaCalc-cdoc\crates\calc-doc\tests\fixtures\vba_udf_names";
+
+fn load_udf_book(path: &str) -> Result<Vec<u8>, String> {
+    match path.strip_prefix(UDF_FOLDER).unwrap_or("") {
+        r"\consumer.xlsx" => Ok(include_bytes!(
+            "../../calc-doc/tests/fixtures/vba_udf_names/consumer.xlsx"
+        )
+        .to_vec()),
+        r"\provider.xlsm" => Ok(include_bytes!(
+            "../../calc-doc/tests/fixtures/vba_udf_names/provider.xlsm"
+        )
+        .to_vec()),
+        _ => Err(format!("missing {path}")),
+    }
+}
+
 /// The product route of a provider workbook (dc-snz.9): a macro opens consumer.xlsx, and later
 /// provider.xlsm, with `Workbooks.Open` from the folder the consumer's links name, and closes the
 /// provider again; between the macros the consumer is calculated in full, as F9 does. Excel
@@ -1428,15 +1444,14 @@ fn linked_workbook_qualified_formulas_bind_providers_published_under_their_open_
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn a_provider_workbook_opened_beside_its_consumer_supplies_its_qualified_calls() {
     use std::rc::Rc;
-    const FOLDER: &str = r"C:\Work\DnaCalc\DnaCalc-cdoc\crates\calc-doc\tests\fixtures\vba_udf_names";
     let driver_source = format!(
         r#"
 Public Sub OpenConsumer()
- Workbooks.Open "{FOLDER}\consumer.xlsx", 0
+ Workbooks.Open "{UDF_FOLDER}\consumer.xlsx", 0
 End Sub
 
 Public Sub OpenProvider()
- Workbooks.Open "{FOLDER}\provider.xlsm", 0
+ Workbooks.Open "{UDF_FOLDER}\provider.xlsm", 0
 End Sub
 
 Public Sub CloseProvider()
@@ -1462,19 +1477,7 @@ End Sub
         context: Default::default(),
         max_steps: 1_000_000,
         backend: Some(calc_vba::Backend::Interpreter),
-        loader: Some(Rc::new(move |path: &str| {
-            match path.strip_prefix(FOLDER).unwrap_or("") {
-                r"\consumer.xlsx" => Ok(include_bytes!(
-                    "../../calc-doc/tests/fixtures/vba_udf_names/consumer.xlsx"
-                )
-                .to_vec()),
-                r"\provider.xlsm" => Ok(include_bytes!(
-                    "../../calc-doc/tests/fixtures/vba_udf_names/provider.xlsm"
-                )
-                .to_vec()),
-                _ => Err(format!("missing {path}")),
-            }
-        })),
+        loader: Some(Rc::new(load_udf_book)),
         saver: None,
         grant: Some(grant()),
     });
@@ -5120,6 +5123,99 @@ fn designer_controls_are_members_of_the_form_and_of_the_code_that_shows_it() {
     }
 }
 
+/// dc-gzua2: the portability report compiles a form's module with the controls the form declares, as
+/// a run does, so it refuses exactly the procedures that a run refuses.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn the_portability_report_knows_the_controls_of_a_form() {
+    let original = include_bytes!(
+        "../../calc-engine/tests/fixtures/excel-calc-probes/P04/plain-settles-full-01.xlsm"
+    );
+    let form = "Option Explicit\r\nPublic Function Greeting() As String\r\n Dim fso As Object\r\n Set fso = CreateObject(\"Scripting.FileSystemObject\")\r\n TextBox1.Text = \"x\"\r\n Greeting = \"bound\"\r\nEnd Function\r\nPublic Sub Misspelt()\r\n TextBox9.Text = \"x\"\r\nEnd Sub\r\n";
+    let controls = form_stream::form_stream(&[("TextBox1", true)], form_stream::Font::TextProps);
+    let bytes = vba_project::replace_with_designer(original, "ProbeEvents", form, &controls);
+    let session = opened(&bytes, "designer.xlsm");
+    let report = calc_host_vba::file_portability(
+        session.host(),
+        &[calc_host::portability::HostKind::Linux],
+    )
+    .unwrap()
+    .remove(0)
+    .unwrap()
+    .vba;
+    let refused: Vec<_> = report
+        .procedures
+        .iter()
+        .filter(|procedure| {
+            procedure.must.iter().any(|effect| effect.feature == "Procedure the compiler refuses")
+        })
+        .map(|procedure| procedure.procedure.as_str())
+        .collect();
+    assert_eq!(refused, ["Misspelt"], "{:#?}", report.procedures);
+    assert!(
+        report.outside.iter().any(|found| {
+            found.class.as_deref() == Some("Scripting.FileSystemObject")
+                && found.sites.iter().any(|site| site.procedure.as_deref() == Some("Greeting"))
+        }),
+        "{:#?}",
+        report.outside
+    );
+    // The line is the one the VBA editor shows, whatever declarations the compile adds.
+    let lines: Vec<_> = report
+        .outside
+        .iter()
+        .filter(|found| found.class.as_deref() == Some("Scripting.FileSystemObject"))
+        .flat_map(|found| &found.sites)
+        .map(|site| (site.procedure.as_deref(), site.line))
+        .collect();
+    assert_eq!(lines, [(Some("Greeting"), Some(4))]);
+}
+
+/// Only the members of Excel's `_Global` interface can be named without a qualifier. Another name of
+/// `Application`, or a worksheet function's, is the project's own undeclared variable. Corpus
+/// projects count with `Count` and keep a `Price` and were refused.
+/// https://learn.microsoft.com/dotnet/api/microsoft.office.interop.excel._global
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_undeclared_name_is_a_variable_unless_excels_global_has_it() {
+    use calc_doc::{SourceModule, SourceModuleKind, source_vba_package};
+    let source = r#"
+Public Function Own() As String
+    For Count = 1 To 3
+        Price = Price + Count
+    Next Count
+    Value = "v"
+    Own = Count & Price & Value & "|" & TypeName(Cells) & TypeName(WorksheetFunction) & WorksheetFunction.Max(1, 2)
+End Function
+"#;
+    let explicit = "Option Explicit\nPublic Sub Undeclared()\n    ScreenUpdating = False\nEnd Sub\n";
+    let bytes = source_vba_package(&[
+        SourceModule { name: "Module1", kind: SourceModuleKind::Standard, source },
+        SourceModule { name: "Module2", kind: SourceModuleKind::Standard, source: explicit },
+    ])
+    .unwrap();
+    for backend in backends() {
+        let name = "global-names.xlsm";
+        let mut session = opened(&bytes, name);
+        let runtime = calc_host::automation::HostRuntime::new();
+        let project = calc_host_vba::open_file_project(
+            &calc_host_vba::Placement::new_book_in(&runtime), &grant(), &mut session, name, 100_000, Some(backend),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            project.run_procedure(&mut session, "Module1.Own", &[]).outcome,
+            calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Text("46v|RangeWorksheetFunction2".into())),
+            "{backend:?}"
+        );
+        let refused = project.run_procedure(&mut session, "Module2.Undeclared", &[]).outcome;
+        assert!(
+            matches!(&refused, calc_host_vba::Outcome::Failed(why) if why.contains("Variable not defined")),
+            "{backend:?}: {refused:?}"
+        );
+    }
+}
+
 /// dc-minol (HOST_LAYERS 1.3, 8.2 acceptance 3): a worksheet function reads `Selection` as Excel's
 /// hidden session answers (fixture/vba/active-objects-measured.json, `same-sheet-selection-elsewhere`):
 /// the user's whole selection (`$B$2:$C$3`), its active cell (`$B$2`) and its sheet, not the caller's.
@@ -5830,5 +5926,109 @@ End Property
         assert!(
             matches!(host.model().cell(cell), Some(calc_host::CellInput::Number(n)) if n.get() == 29.0)
         );
+    }
+}
+
+/// Excel 16.0.20527 (dc-4ddgt) reads a Double 4 before the macro returns.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_file_macro_recalculates_its_own_worksheet_function() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    let bytes = calc_doc::source_vba_package(&[calc_doc::SourceModule {
+        name: "Module1",
+        kind: calc_doc::SourceModuleKind::Standard,
+        source: r#"
+Public Function Twice(ByVal n As Double) As Double
+    Twice = n * 2
+End Function
+Public Function LocalReentry() As String
+    Dim sheet As Worksheet
+    Set sheet = ThisWorkbook.Worksheets(1)
+    sheet.Range("Z1").Formula = "=Twice(2)"
+    Application.CalculateFullRebuild
+    LocalReentry = TypeName(sheet.Range("Z1").Value2) & "|" & sheet.Range("Z1").Text
+End Function
+"#,
+    }])
+    .unwrap();
+    for backend in backends() {
+        let mut session = opened(&bytes, "Local.xlsm");
+        let runtime = calc_host::automation::HostRuntime::new();
+        let placement = calc_host_vba::Placement::new_book_in(&runtime);
+        let project = calc_host_vba::open_file_project(
+            &placement,
+            &grant(),
+            &mut session,
+            "Local.xlsm",
+            100_000,
+            Some(backend),
+        )
+        .unwrap()
+        .unwrap();
+        let run = project.run_procedure(&mut session, "Module1.LocalReentry", &[]);
+        assert_eq!(run.outcome, Outcome::Success(ProcedureResult::Text("Double|4".into())), "{backend:?}");
+    }
+}
+
+/// Excel 16.0.20527 (dc-4ddgt) also evaluates the qualified function
+/// of another open file project during the macro's rebuild.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_file_macro_recalculates_an_open_providers_worksheet_function() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    use std::rc::Rc;
+    let source = format!(
+        r#"
+Public Function ExternalReentry() As String
+    Dim consumer As Workbook
+    Workbooks.Open "{UDF_FOLDER}\provider.xlsm", 0
+    Set consumer = Workbooks.Open("{UDF_FOLDER}\consumer.xlsx", 0)
+    Application.CalculateFullRebuild
+    ExternalReentry = consumer.Worksheets(1).Range("B1").Text
+End Function
+"#
+    );
+    let bytes = calc_doc::source_vba_package(&[calc_doc::SourceModule {
+        name: "Module1",
+        kind: calc_doc::SourceModuleKind::Standard,
+        source: &source,
+    }])
+    .unwrap();
+    for (backend, waiting) in backends().into_iter().flat_map(|b| [(b, false), (b, true)]) {
+        let runtime = calc_host::automation::HostRuntime::new();
+        let placement = calc_host_vba::Placement::new_book_in(&runtime);
+        let mut session = opened(&bytes, "Driver.xlsm");
+        let project = calc_host_vba::open_file_project(
+            &placement,
+            &grant(),
+            &mut session,
+            "Driver.xlsm",
+            1_000_000,
+            Some(backend),
+        )
+        .unwrap()
+        .unwrap();
+        calc_host_vba::install_application_in(
+            &runtime,
+            calc_host_vba::ApplicationOptions {
+                context: Default::default(),
+                max_steps: 1_000_000,
+                backend: Some(backend),
+                loader: Some(Rc::new(load_udf_book)),
+                saver: None,
+                grant: Some(grant()),
+            },
+        );
+        let entry = "Module1.ExternalReentry";
+        let run = if waiting {
+            let calc_host_vba::MacroProgress::Finished(run, _) = project.run_procedure_waiting(&mut session, entry) else {
+                panic!("unexpected prompt");
+            };
+            run
+        } else {
+            project.run_procedure(&mut session, entry, &[])
+        };
+        runtime.set_book_factory(None);
+        assert_eq!(run.outcome, Outcome::Success(ProcedureResult::Text("2002".into())), "{backend:?}");
     }
 }

@@ -378,21 +378,31 @@ pub(super) struct Viewport<'a> {
 }
 
 #[derive(Clone, Copy)]
-struct PaneAxis {
-    origin: f64,
-    extent: f64,
-    offset: f64,
-    frozen: bool,
+pub(super) struct PaneAxis {
+    pub origin: f64,
+    pub extent: f64,
+    pub offset: f64,
+    pub frozen: bool,
 }
 
 impl PaneAxis {
+    /// The name of the pane where these rows cross those columns.
+    pub(super) fn pane(self, columns: Self) -> &'static str {
+        match (self.frozen, columns.frozen) {
+            (true, true) => "corner",
+            (true, false) => "top",
+            (false, true) => "left",
+            (false, false) => "body",
+        }
+    }
+
     // Only the contents of a scrolling pane move inside its visible clip.
-    fn scroll(self, position: i32) -> f64 {
+    pub(super) fn scroll(self, position: i32) -> f64 {
         if self.frozen { 0.0 } else { f64::from(position) }
     }
 }
 
-fn pane_axes(
+pub(super) fn pane_axes(
     first: u32,
     last: u32,
     frozen: u32,
@@ -412,7 +422,7 @@ fn pane_axes(
     panes
 }
 
-fn pixels(length: f64) -> String {
+pub(super) fn pixels(length: f64) -> String {
     format!("{length}px")
 }
 
@@ -427,7 +437,9 @@ pub(super) fn layer(
         |index| layout.col_start(index) * column_scale);
     let rows = pane_axes(first.2, last.2, frozen_rows, layout.header_h, |index| layout.row_start(index));
     let objects: Vec<_> = paintable(objects, Sheet(first.0, first.1)).into_iter().filter_map(|object| {
+        // Excel draws an object from the grid line before its first cell: one pixel up and to the left, at every zoom.
         let anchor = object.bounds.rect(layout, column_scale);
+        let anchor = calc_skin::ObjectRect { x: anchor.x - 1.0, y: anchor.y - 1.0, ..anchor };
         let calc_skin::ObjectRect { x, y, width, height } = anchor;
         if ![x, y, width, height].iter().all(|value| value.is_finite()) || width < 0.0 || height < 0.0 {
             return None;
@@ -445,12 +457,7 @@ pub(super) fn layer(
     let mut panes = Vec::new();
     for row in rows {
         for &column in &columns {
-            let pane = match (row.frozen, column.frozen) {
-                (true, true) => "corner",
-                (true, false) => "top",
-                (false, true) => "left",
-                (false, false) => "body",
-            };
+            let pane = row.pane(column);
             let fragments: Vec<_> = objects.iter().filter_map(|(object, placed, outline)| {
                 let SourceRef::Object { sheet, name } = &object.source else { return None };
                 let (sheet, selected) = (*sheet, name.clone());

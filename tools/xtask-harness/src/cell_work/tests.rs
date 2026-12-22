@@ -259,15 +259,15 @@ fn a_failed_check_goes_back_to_the_repairer_with_its_reason() {
 }
 
 #[test]
-fn a_check_that_failed_for_another_reason_is_made_again_over_new_fresh_questions() {
+fn a_check_that_failed_for_another_reason_is_made_again() {
     let service = service(Vec::new(), excel);
     let mut bench = Pretend::new("another-reason", repaired_once).repairs(1);
     bench.results.push_back(Some(Result_::Again { again: "a slow machine".to_owned() }));
     bench.checks = VecDeque::from([false, true]);
-    let mut work = function("=1\n", &["=3\n", "=4\n"]);
+    let mut work = function("=1\n", &["=3\n"]);
     assert_eq!(go(&mut work, &service, &mut bench), End::Landed);
     assert_eq!((work.repairs.len(), work.results), (1, 2));
-    assert_eq!(asked(&service), ["=1", "=3", "=4"]);
+    assert_eq!(asked(&service), ["=1", "=3"]);
 }
 
 #[test]
@@ -415,4 +415,17 @@ fn a_change_to_shared_code_is_judged_on_every_function() {
     assert!(!shared("crates/calc-func/src/ported/coth.rs") && !shared("docs/a.md"));
     assert!(shared("crates/calc-func/src/catalogue/kit.rs") && shared("crates/calc-func/src/coerce.rs"));
     assert!(shared("crates/calc-fml/src/eval/compile.rs"));
+    assert!(!shared("crates/calc-catalogue/src/ported.rs") && shared("crates/calc-catalogue/src/lifting.rs"));
+}
+
+#[test]
+fn two_questions_that_keep_excel_busy_end_the_asking_and_the_others_wait() {
+    let service = service(vec![Does::PastDeadline, Does::PastDeadline], excel);
+    let mut bench = Pretend::new("two-slow", |f, _| excel(f));
+    let questions: String = (1..=TOGETHER + 1).map(|n| format!("={n}\n")).collect();
+    let mut work = function(&questions, &[]);
+    assert!(matches!(go(&mut work, &service, &mut bench), End::Later(_)));
+    assert_eq!(asked(&service).len(), TOGETHER);
+    assert_eq!(go(&mut work, &service, &mut bench), End::Landed);
+    assert_eq!(asked(&service).len(), TOGETHER + 1);
 }

@@ -67,12 +67,12 @@ fn holds(area: Area, at: Key) -> bool {
 /// each filled out to the grid's size. Paging, scroll reports and Freeze Panes read the same one.
 pub(super) fn projected(session: Session, at: Key) -> Area {
     let workbook = session.stamp().map(|stamp| stamp.workbook);
-    let viewport = session.local::<Paging>().current.get();
+    let viewport = session.mounted::<Paging>().current.get();
     let paged = viewport
         .filter(|page| workbook == Some(page.workbook) && (page.stationary == Some(at) || holds(page.area, at)))
         .map(|page| page.area);
     let drawn = || {
-        session.local::<Drawn>().0.get_value()
+        session.mounted::<Drawn>().0.get_value()
             .filter(|(shown, area)| workbook == Some(*shown) && holds(*area, at))
             .map(|(_, area)| area)
     };
@@ -83,7 +83,7 @@ pub(super) fn projected(session: Session, at: Key) -> Area {
 pub(super) fn draw(session: Session, at: Key) -> Area {
     let area = projected(session, at);
     if let Some(stamp) = session.stamp() {
-        session.local::<Drawn>().0.set_value(Some((stamp.workbook, area)));
+        session.mounted::<Drawn>().0.set_value(Some((stamp.workbook, area)));
     }
     area
 }
@@ -93,7 +93,7 @@ pub(super) fn draw(session: Session, at: Key) -> Area {
 /// last row blank), within the cells one page request may ask for.
 fn fill_viewport(session: Session, area: Area) -> Area {
     let Area(first, last) = area;
-    let (width, height) = session.local::<super::GridViewport>().0.get();
+    let (width, height) = session.mounted::<super::GridViewport>().0.get();
     let Live::Ready(answer) = session.worksheet_geometry() else {
         return area;
     };
@@ -120,7 +120,7 @@ fn fill_viewport(session: Session, area: Area) -> Area {
 }
 
 pub(super) fn restore(session: Session, area: Area) {
-    let viewport = session.local::<Paging>();
+    let viewport = session.mounted::<Paging>();
     if let Some(page) = viewport
         .pending
         .get_untracked()
@@ -132,7 +132,7 @@ pub(super) fn restore(session: Session, area: Area) {
                 if viewport.pending.try_get_untracked().flatten() != Some(page) {
                     return;
                 }
-                let Some(grid) = session.local::<super::autofit::GridElement>().0.get_untracked() else { return };
+                let Some(grid) = session.mounted::<super::autofit::GridElement>().0.get_untracked() else { return };
                 let now = viewport.offset.get_untracked();
                 let from = viewport.moved_from.get_untracked().map_or(now, |(from, _)| from);
                 let moved = Page { scroll: (page.scroll.0 + now.0 - from.0, page.scroll.1 + now.1 - from.1), ..page };
@@ -151,7 +151,7 @@ pub(super) fn restore(session: Session, area: Area) {
                 return;
             }
             if let Some(grid) = session
-                .local::<super::autofit::GridElement>()
+                .mounted::<super::autofit::GridElement>()
                 .0
                 .get_untracked()
             {
@@ -340,13 +340,13 @@ fn pan(session: Session, axis: Axis, forward: bool, distance: Distance, extend: 
         _ => return Err("The worksheet geometry is still loading.".into()),
     };
     let grid = session
-        .local::<super::autofit::GridElement>()
+        .mounted::<super::autofit::GridElement>()
         .0
         .get_untracked()
         .ok_or("Open the worksheet grid first.")?;
     let drawn = projected(session, at);
     let Area(first, last) = drawn;
-    let model = session.local::<Paging>();
+    let model = session.mounted::<Paging>();
     let matches = |page: &Page| page.workbook == workbook && fill_viewport(session, page.area) == drawn;
     let pending = model.pending.get_untracked().filter(matches);
     let (left, top) = pending.map_or_else(
@@ -513,8 +513,8 @@ impl Position {
         let workbook = session.stamp()?.workbook;
         let Live::Ready(answer) = session.worksheet_geometry() else { return None };
         let geometry = answer.body;
-        let grid = session.local::<super::autofit::GridElement>().0.get_untracked()?;
-        let (shown_workbook, shown) = session.local::<Paging>().shown.get_untracked()?;
+        let grid = session.mounted::<super::autofit::GridElement>().0.get_untracked()?;
+        let (shown_workbook, shown) = session.mounted::<Paging>().shown.get_untracked()?;
         if shown_workbook != workbook || (shown.0.0, shown.0.1) != (at.0, at.1) {
             return None;
         }
@@ -579,7 +579,7 @@ impl Position {
     /// the left of it, so a scroll back has room as well. The table already drawn stays until
     /// the new one arrives ([`restore`] then puts it under the position reached meanwhile).
     fn move_to(&self, session: Session, offset: (f64, f64), follow: bool) {
-        let model = session.local::<Paging>();
+        let model = session.mounted::<Paging>();
         let column = self.column_at(offset.0 - 0.25 * self.columns.available);
         let row = self.row_at(offset.1 - 0.5 * self.rows.available);
         let key = |row, column| Key(self.at.0, self.at.1, row, column);
@@ -589,7 +589,7 @@ impl Position {
         model.current.set(Some(page));
         if area == self.shown {
             model.pending.set(None);
-            if let Some(grid) = session.local::<super::autofit::GridElement>().0.get_untracked() {
+            if let Some(grid) = session.mounted::<super::autofit::GridElement>().0.get_untracked() {
                 page.apply(&grid);
             }
         } else {
@@ -606,7 +606,7 @@ fn now() -> f64 {
 /// The table the grid has just drawn, for [`follow`].
 pub(super) fn shown(session: Session, area: Area) {
     if let Some(stamp) = session.stamp() {
-        let shown = session.local::<Paging>().shown;
+        let shown = session.mounted::<Paging>().shown;
         if shown.get_untracked() != Some((stamp.workbook, area)) {
             shown.set(Some((stamp.workbook, area)));
         }
@@ -617,7 +617,7 @@ pub(super) fn shown(session: Session, area: Area) {
 /// it nears an edge of the drawn window the window moves with it, so a scroll never stops at the
 /// edge of what is drawn (dc-necv1). The active cell stays where it is, as in Excel.
 pub(super) fn follow(session: Session) {
-    let model = session.local::<Paging>();
+    let model = session.mounted::<Paging>();
     let Some(position) = Position::read(session) else { return };
     let offset = (position.columns.offset, position.rows.offset);
     model.offset.set(offset);
@@ -649,14 +649,14 @@ pub(super) fn follow(session: Session) {
 
 /// The scroll bars' position and reach, in painted pixels (columns, rows).
 pub(super) fn scroll_bars(session: Session) -> (RwSignal<(f64, f64)>, RwSignal<(f64, f64)>) {
-    let model = session.local::<Paging>();
+    let model = session.mounted::<Paging>();
     (model.offset, model.extent)
 }
 
 /// The first scrolling row or column where the scroll bars stand, which can be ahead of the window drawn.
 pub(super) fn first_band(session: Session, rows: bool) -> Option<String> {
     let position = Position::read(session)?;
-    let (column, row) = session.local::<Paging>().offset.get_untracked();
+    let (column, row) = session.mounted::<Paging>().offset.get_untracked();
     // A band shown by less than half a pixel counts as passed.
     Some(if rows {
         format!("Row {}", position.row_at(row + 0.5))
@@ -670,7 +670,7 @@ pub(super) fn scroll_to(session: Session, rows: bool, offset: f64) {
     let Some(position) = Position::read(session) else { return };
     let current = (position.columns.offset, position.rows.offset);
     let target = if rows { (current.0, offset) } else { (offset, current.1) };
-    let model = session.local::<Paging>();
+    let model = session.mounted::<Paging>();
     model.offset.set(target);
     model.extent.set(position.extent());
     // A scroll bar jumps: the window is drawn at the target, not where the body was.
@@ -701,7 +701,7 @@ const SETTLE_MS: u64 = 150;
 
 /// A scroll of the grid: the report of its settled top left cell waits for the scrolling to rest.
 pub(super) fn scrolled(session: Session) {
-    let model = session.local::<Paging>();
+    let model = session.mounted::<Paging>();
     if let Some(handle) = model.settling.get_untracked() {
         handle.clear();
     }
@@ -721,8 +721,8 @@ fn report_settled(session: Session) {
     let Some(at) = session.active() else { return; };
     let Live::Ready(answer) = session.worksheet_geometry() else { return; };
     let geometry = answer.body;
-    let Some(grid) = session.local::<super::autofit::GridElement>().0.get_untracked() else { return; };
-    let shown = session.local::<Paging>().shown.get_untracked()
+    let Some(grid) = session.mounted::<super::autofit::GridElement>().0.get_untracked() else { return; };
+    let shown = session.mounted::<Paging>().shown.get_untracked()
         .filter(|(workbook, area)| session.stamp().is_some_and(|stamp| stamp.workbook == *workbook)
             && (area.0.0, area.0.1) == (at.0, at.1))
         .map(|(_, area)| area);
@@ -744,7 +744,7 @@ fn report_settled(session: Session) {
 pub(super) fn restore_from_runtime(session: Session) {
     let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else { return; };
     let sheet = Sheet(at.0, at.1);
-    let model = session.local::<Paging>();
+    let model = session.mounted::<Paging>();
     if model.asked.get_untracked() == Some((stamp.workbook, sheet)) {
         return;
     }

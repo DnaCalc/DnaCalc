@@ -25,7 +25,7 @@ fn sheet_of(at: Key) -> Sheet {
 }
 
 pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCommand; 3] {
-    let traces = session.local::<Traces>().0;
+    let traces = session.mounted::<Traces>().0;
     let trace = |id, title, direction| {
         ViewCommand::new(view, id, title, &[], move |_| {
             let root = session
@@ -88,7 +88,7 @@ pub(super) fn layer(
     content: NodeRef<leptos::html::Div>,
     page: Memo<Option<Area>>,
 ) -> impl IntoView {
-    let traces = session.local::<Traces>().0;
+    let traces = session.mounted::<Traces>().0;
     view! {
         <div class="dna-sheet-traces">
             <For

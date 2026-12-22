@@ -234,7 +234,7 @@
       <tr><td><code>fit(&amp;Census) -&gt; Fit</code></td><td>Decided from counts before anything mounts: <code>Whole</code>, <code>Simplified { shown, total, explanation }</code> or <code>Declined { reason, alternatives }</code>. Each alternative is a command.</td></tr>
       <tr><td><code>commands(Session)</code></td><td>Called once when the shell starts, before any mount. A command acts on the session, not on a mounted component, so a key, a button, a skin sequence and an agent's request do the same thing.</td></tr>
       <tr><td><code>mount(Session) -&gt; MountedView</code></td><td>Returns <code>body</code>, <code>locate(&amp;Selection) -&gt; Located</code> (<code>Exact</code>, <code>Within { label }</code>, <code>Absent</code>) and <code>reveal(&amp;Target)</code>.</td></tr>
-      <tr><td><code>dock()</code>, <code>cell_editor()</code>, <code>can_open_preferred()</code>, <code>cancel_interaction()</code></td><td>Optional: offer a dockable instrument, opt out of the worksheet editor, open as the workbook's preferred view, cancel a view-local interaction on <kbd>Esc</kbd>.</td></tr>
+      <tr><td><code>dock()</code>, <code>cell_editor()</code>, <code>missing()</code>, <code>cancel_interaction()</code></td><td>Optional: offer a dockable instrument, opt out of the worksheet editor, say what a workbook lacks for the view to open, cancel a view-local interaction on <kbd>Esc</kbd>.</td></tr>
     </tbody>
   </table></div>
 
@@ -340,7 +340,7 @@
       </g>
       <g>
         <text x="596" y="52" class="ink3 sm">AltGr with a printable key,</text><text x="596" y="67" class="ink3 sm">and input-method composition,</text><text x="596" y="82" class="ink3 sm">are text and never commands.</text>
-        <text x="596" y="150" class="ink3 sm">Keymap::departures counts</text><text x="596" y="165" class="ink3 sm">the chords where a skin changes</text><text x="596" y="180" class="ink3 sm">what the view's profile does.</text>
+        <text x="596" y="150" class="ink3 sm">Classic and a view document</text><text x="596" y="165" class="ink3 sm">keep their own keys: a skin's</text><text x="596" y="180" class="ink3 sm">keys work in the other views.</text>
       </g>
       <text x="14" y="254" class="ink3 sm">Conditions: view:&lt;id&gt; · mode:&lt;ready|enter|edit|point|…&gt; · editing · writable · ! for not · &amp;&amp; for and</text>
     </svg>

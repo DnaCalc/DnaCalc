@@ -1261,6 +1261,8 @@ fn regexextract_publishes_all_matches_and_capture_results() {
     let mut session = Session::new("Sheet1").unwrap();
     session.set_form(calc_fml::FormulaForm::Dynamic);
     let text = |s| CalcValue::text(calc_func::value::ExcelText::from_interop_assignment(s));
+    // One match or group is an array of one cell (text1-one-cell-arrays: TYPE of it is 64).
+    let one = |s| CalcValue::array(calc_func::value::CalcArray::from_rows(vec![vec![text(s)]]).unwrap());
     let groups = calc_verdict::CaptureRecord::decode(include_bytes!(
         "../../../tests/corpus-examples/formulas/regex-groups-optional/oracle.capture.json"
     ))
@@ -1284,7 +1286,7 @@ fn regexextract_publishes_all_matches_and_capture_results() {
             "=REGEXEXTRACT(\"DylanWilliams\",\"[A-Z][a-z]+\")",
             text("Dylan"),
         ),
-        ("=REGEXEXTRACT(\"Dylan\",\"[A-Z][a-z]+\",1)", text("Dylan")),
+        ("=REGEXEXTRACT(\"Dylan\",\"[A-Z][a-z]+\",1)", one("Dylan")),
         (
             "=REGEXEXTRACT(\"123\",\"[A-Z][a-z]+\",1)",
             CalcValue::error(WorksheetErrorCode::NA),
@@ -1301,10 +1303,10 @@ fn regexextract_publishes_all_matches_and_capture_results() {
             "=REGEXEXTRACT(\"abc\",\"[0-9]+\",2)",
             CalcValue::error(WorksheetErrorCode::Value),
         ),
-        ("=REGEXEXTRACT(\"a12b\",\"([0-9]+)\",2)", text("12")),
+        ("=REGEXEXTRACT(\"a12b\",\"([0-9]+)\",2)", one("12")),
         // Alternation and a counted group read (dc-zmk.12).
-        ("=REGEXEXTRACT(\"a12b\",\"([0-9]+|b)\",2)", text("12")),
-        ("=REGEXEXTRACT(\"a12b\",\"([0-9]+){1}\",2)", text("12")),
+        ("=REGEXEXTRACT(\"a12b\",\"([0-9]+|b)\",2)", one("12")),
+        ("=REGEXEXTRACT(\"a12b\",\"([0-9]+){1}\",2)", one("12")),
         (
             "=REGEXEXTRACT(\"abc\",\"([0-9]+)\",2)",
             CalcValue::error(WorksheetErrorCode::NA),

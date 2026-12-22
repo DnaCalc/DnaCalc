@@ -13,7 +13,7 @@ use calc_skin::{
     CellFormatFacts, EditPermissions, HorizontalAlignment, KeyBinding, Stamp, UnderlineStyle, ViewId, WorksheetGeometry,
 };
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::rc::Rc;
 
@@ -360,6 +360,12 @@ impl KeyInput {
     }
 }
 
+/// Whether a skin changes more of this view than its look: its keys, panels, pages and settings. Classic is
+/// Excel's grid under any skin, and a view document says all of this for itself.
+pub fn takes_skin(view: &ViewId) -> bool {
+    view.0 != calc_skin::Arrangement::CLASSIC && !view.0.starts_with("custom.")
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Layer {
     /// Never rebound by a skin or a view: Esc, Ctrl+Z, Ctrl+Y, Alt+Q, the return to Classic.
@@ -413,6 +419,8 @@ pub enum KeymapError {
 #[derive(Clone, Debug, Default)]
 pub struct Keymap {
     bindings: Vec<Binding>,
+    /// The keys each view document brings, apart so that one can be replaced or removed whole.
+    views: BTreeMap<ViewId, Vec<Binding>>,
     key_tips: Option<(ViewId, &'static [KeyTip])>,
 }
 
@@ -463,6 +471,42 @@ impl Keymap {
             chord,
             command,
         });
+    }
+
+    fn all(&self) -> impl Iterator<Item = &Binding> {
+        self.bindings.iter().chain(self.views.values().flatten())
+    }
+
+    /// The bindings that count in this view. Classic keeps Excel's keys and a view document has its own, so
+    /// neither takes a skin's.
+    fn known_in(&self, view: &ViewId) -> impl Iterator<Item = &Binding> {
+        let skinned = takes_skin(view);
+        self.bindings.iter().filter(move |binding| skinned || binding.layer != Layer::Skin).chain(self.views.values().flatten())
+    }
+
+    /// Replaces the keys of one view document, or removes them. They hold in that view alone, whatever
+    /// their own condition says. The document was checked before, so a binding that does not parse is left out.
+    pub fn set_view(&mut self, view: &ViewId, bindings: Option<&[KeyBinding]>) {
+        let here = When::view(&view.0);
+        let enter = Binding {
+            layer: Layer::Editor,
+            when: here.clone().and(When::parse("editing").expect("a built-in condition parses")),
+            chord: Chord::parse("Enter").expect("a built-in chord parses"),
+            command: CommandId::new("edit.commit"),
+        };
+        self.bindings.retain(|binding| *binding != enter);
+        let Some(bindings) = bindings else {
+            self.views.remove(view);
+            return;
+        };
+        // Before every other key: a stage block with its own Enter, such as the grid that also moves on, wins.
+        self.bindings.insert(0, enter);
+        let (mut parsed, _) = Self::parse_skin_bindings(bindings);
+        parsed.retain(|binding| !self.is_protected(&binding.chord));
+        for binding in &mut parsed {
+            binding.when = here.clone().and(binding.when.clone());
+        }
+        self.views.insert(view.clone(), parsed);
     }
 
     /// Replaces the skin layer with a manifest's bindings. Every problem is reported and nothing
@@ -567,14 +611,13 @@ impl Keymap {
 
     /// The winning binding at or below `from` in the resolution order.
     fn lookup(&self, chord: &Chord, context: &Context, from: Layer) -> Option<&Binding> {
-        self.bindings
-            .iter()
+        self.known_in(&context.view)
             .enumerate()
             .filter(|(_, b)| b.layer >= from && b.chord == *chord && b.when.holds(context))
             .filter(|(_, b)| {
                 from > Layer::Skin
                     || b.layer != Layer::View
-                    || !self.bindings.iter().any(|skin| {
+                    || !self.known_in(&context.view).any(|skin| {
                         skin.layer == Layer::Skin
                             && skin.command == b.command
                             && skin.chord != b.chord
@@ -589,36 +632,11 @@ impl Keymap {
     /// The chords a command answers to in this context, for menus, tooltips and the search list.
     pub fn chords_for(&self, command: &CommandId, context: &Context) -> Vec<Chord> {
         let mut chords: Vec<Chord> = self
-            .bindings
-            .iter()
+            .known_in(&context.view)
             .filter(|b| b.command == *command && b.when.holds(context))
             .filter(|b| {
                 self.lookup(&b.chord, context, Layer::Safety)
                     .is_some_and(|winner| winner.command == *command)
-            })
-            .map(|b| b.chord.clone())
-            .collect();
-        chords.sort();
-        chords.dedup();
-        chords
-    }
-
-    /// The chords where the skin makes the view's own profile do something else
-    /// ("Departs from Excel in 2 keys").
-    pub fn departures(&self, context: &Context) -> Vec<Chord> {
-        let mut chords: Vec<Chord> = self
-            .bindings
-            .iter()
-            .filter(|binding| binding.layer == Layer::View && binding.when.holds(context))
-            .filter(|binding| {
-                let chord = &binding.chord;
-                let original = self
-                    .lookup(chord, context, Layer::View)
-                    .map(|binding| &binding.command);
-                let active = self
-                    .lookup(chord, context, Layer::Skin)
-                    .map(|binding| &binding.command);
-                original != active
             })
             .map(|b| b.chord.clone())
             .collect();
@@ -1062,9 +1080,28 @@ pub type Handler = Rc<dyn Fn(&Invocation) -> Result<(), String>>;
 #[derive(Clone, Default)]
 pub struct CommandTable {
     commands: BTreeMap<CommandId, (CommandSpec, Handler)>,
+    /// Commands that only the program around the window can do, and that it has not registered.
+    declared: BTreeSet<CommandId>,
 }
 
+/// Why a command that is only declared does nothing.
+pub const NOT_IN_THIS_WINDOW: &str = "This window cannot do this.";
+
 impl CommandTable {
+    /// Makes a command known that the program around the window does, such as Save. A menu can name it in any
+    /// window. It is refused until the program registers it, before this or after.
+    pub fn declare(&mut self, spec: CommandSpec) {
+        let id = spec.id.clone();
+        if !self.commands.contains_key(&id) {
+            self.register(spec, |_| Err(NOT_IN_THIS_WINDOW.into()));
+            self.declared.insert(id);
+        }
+    }
+
+    pub fn is_declared(&self, id: &CommandId) -> bool {
+        self.declared.contains(id)
+    }
+
     /// Registers a command. Registering an identity twice is a programming error: two owners of
     /// one command would make a key do different things depending on load order.
     pub fn register(
@@ -1074,7 +1111,7 @@ impl CommandTable {
     ) {
         let id = spec.id.clone();
         let previous = self.commands.insert(id.clone(), (spec, Rc::new(handler)));
-        assert!(previous.is_none(), "command {id} registered twice");
+        assert!(self.declared.remove(&id) || previous.is_none(), "command {id} registered twice");
     }
 
     /// Registers a skin's named sequence. It runs its steps in order and stops at the first that
@@ -1102,13 +1139,40 @@ impl CommandTable {
             CommandSpec {
                 id,
                 label: Cow::Owned(label.to_owned()),
-                enabled: When::ALWAYS,
+                enabled: When::parse("!view:classic").expect("a built-in condition parses"),
                 state: None,
                 about: About { scope: Scope::Skin, ..About::default() },
             },
             move |_| steps.iter().try_for_each(&dispatch),
         );
         Ok(())
+    }
+
+    /// Replaces the sequences one view document brings, or removes them with an empty list. Each can run only
+    /// in that view, and they are found under the view's ID as the provider.
+    pub fn set_view_sequences(
+        &mut self,
+        view: &ViewId,
+        sequences: &[calc_skin::CommandSequence],
+        dispatch: impl Fn(&Invocation) -> Result<(), String> + Clone + 'static,
+    ) {
+        self.remove_contributions(&view.0);
+        for sequence in sequences {
+            let steps: Vec<Invocation> = sequence.steps.iter()
+                .map(|(command, args)| Invocation { command: CommandId::from(command.as_str()), args: args.clone() })
+                .collect();
+            let dispatch = dispatch.clone();
+            self.register(
+                CommandSpec {
+                    id: CommandId::from(sequence.id.as_str()),
+                    label: Cow::Owned(sequence.label.clone()),
+                    enabled: When::view(&view.0),
+                    state: None,
+                    about: About { scope: Scope::Contribution(view.0.clone()), ..About::default() },
+                },
+                move |_| steps.iter().try_for_each(&dispatch),
+            );
+        }
     }
 
     /// Clear the manifest's commands before replacing the skin layer.
@@ -1118,6 +1182,17 @@ impl CommandTable {
 
     pub fn spec(&self, id: &CommandId) -> Option<&CommandSpec> {
         self.commands.get(id).map(|(spec, _)| spec)
+    }
+
+    /// Names the Office controls a registered command stands for. False when there is no such command.
+    pub fn set_office(&mut self, id: &CommandId, ids: Vec<Cow<'static, str>>) -> bool {
+        match self.commands.get_mut(id) {
+            Some((spec, _)) => {
+                spec.about.office = ids;
+                true
+            }
+            None => false,
+        }
     }
 
     pub fn can_run(&self, id: &CommandId, context: &Context) -> bool {
@@ -1153,8 +1228,7 @@ impl CommandTable {
                 state_binding: spec.state.as_ref().map(StateBinding::key),
                 id_mso: spec.about.office.iter().map(|id| id.to_string()).collect(),
                 chords: keymap
-                    .bindings
-                    .iter()
+                    .all()
                     .filter(|binding| binding.command == spec.id)
                     .map(|binding| ChordDescriptor {
                         chord: binding.chord.to_string(),
@@ -1485,31 +1559,30 @@ mod tests {
             keymap.resolve(&press("z", true, false), &ready),
             Resolution::Command(UNDO)
         );
-        assert!(keymap.departures(&ready).is_empty());
 
         keymap
             .set_skin(
                 &[
-                    skin("view:classic && mode:ready", "ArrowDown", "inspector.next-issue"),
-                    skin("view:classic", "Alt+Shift+X", "inspector.next-issue"),
+                    skin("mode:ready", "ArrowDown", "inspector.next-issue"),
+                    skin("mode:ready", "Alt+Shift+X", "inspector.next-issue"),
                 ],
                 &commands,
             )
             .unwrap();
-        assert_eq!(
-            keymap.resolve(&press("ArrowDown", false, false), &ready),
-            Resolution::Command(NEXT_ISSUE)
-        );
-        // Only the chord the profile already used is a departure.
-        assert_eq!(keymap.departures(&ready), [Chord::parse("ArrowDown").unwrap()]);
-        assert!(keymap.chords_for(&DOWN, &ready).is_empty());
-        assert_eq!(keymap.chords_for(&NEXT_ISSUE, &ready).len(), 2);
+        let down = press("ArrowDown", false, false);
+        // Classic and a view document keep their own keys under any skin.
+        for view in ["classic", "custom.ledger"] {
+            let own = context(view, InputMode::Ready);
+            assert!(keymap.resolve(&down, &own) != Resolution::Command(NEXT_ISSUE), "{view}");
+        }
+        assert_eq!(keymap.resolve(&down, &ready), Resolution::Command(DOWN));
+        assert!(!keymap.chords_for(&DOWN, &ready).is_empty());
+        let notebook = context("notebook", InputMode::Ready);
+        assert_eq!(keymap.resolve(&down, &notebook), Resolution::Command(NEXT_ISSUE));
+        assert_eq!(keymap.chords_for(&NEXT_ISSUE, &notebook).len(), 2);
         // Setting the skin again replaces the layer.
         keymap.set_skin(&[], &commands).unwrap();
-        assert_eq!(
-            keymap.resolve(&press("ArrowDown", false, false), &ready),
-            Resolution::Command(DOWN)
-        );
+        assert!(keymap.resolve(&down, &notebook) != Resolution::Command(NEXT_ISSUE));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -1562,9 +1635,10 @@ mod tests {
         );
         log.borrow_mut().clear();
         commands
-            .run(&Invocation::of("skin.tidy".into()), &classic)
+            .run(&Invocation::of("skin.tidy".into()), &notebook)
             .unwrap();
         assert_eq!(*log.borrow(), ["inspector.next-issue", "edit.undo"]);
+        assert_eq!(commands.run(&Invocation::of("skin.tidy".into()), &classic), Err(CommandError::NotNow("skin.tidy".into())));
 
         let labels = |text: &str, context: &Context| -> Vec<String> {
             commands
@@ -1819,7 +1893,7 @@ mod tests {
         );
         assert_eq!((bold.scope.as_str(), bold.temporary), ("built-in", false));
         assert_eq!((listed[1].scope.as_str(), listed[1].temporary, listed[1].unavailable_owner.as_deref()), ("contribution:acme", true, Some("dc-x")));
-        assert_eq!((listed[2].scope.as_str(), listed[2].temporary, listed[2].enabled_when.as_str()), ("skin", true, ""));
+        assert_eq!((listed[2].scope.as_str(), listed[2].temporary, listed[2].enabled_when.as_str()), ("skin", true, "!view:classic"));
         assert!(listed[3].id_mso.is_empty() && listed[3].chords.is_empty());
         // The JSON has the Office spelling, and nothing of a handler.
         let json = serde_json::to_value(&listed[0]).unwrap();

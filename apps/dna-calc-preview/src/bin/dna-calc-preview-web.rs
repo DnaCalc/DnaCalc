@@ -13,20 +13,13 @@ mod system_clipboard;
 #[cfg(target_arch = "wasm32")]
 mod browser {
     use calc_skin::{Packet, Refusal, ViewId, decode};
-    use dna_kit::{InputMode, Seam, Session, ViewCommand};
+    use dna_kit::{Session, files};
     use dna_shell::workbook::workbook;
     use leptos::prelude::*;
     use std::cell::RefCell;
     use std::rc::Rc;
     use wasm_bindgen::{JsCast, JsValue, closure::Closure, prelude::wasm_bindgen};
     use web_sys::{ErrorEvent, MessageEvent, Worker, WorkerOptions, WorkerType};
-
-    const SAVE_COPY: &str = "file.download-copy";
-    /// In DNA Calc's own window the program opens and saves files itself, because it knows where a
-    /// workbook's file is (dc-7e5b6, dc-dac89): these ask it to.
-    const OPEN: &str = "file.open";
-    const SAVE: &str = "file.save";
-    const SAVE_AS: &str = "file.save-as";
 
     /// The program's command route when the page runs in DNA Calc's window (the desktop bridge's
     /// `__dnacalcDesktop.command`), or `None` in a browser.
@@ -71,6 +64,24 @@ mod browser {
         window.add_event_listener_with_callback("dnacalc-desktop-open", opened.as_ref().unchecked_ref())?;
         opened.forget();
         Ok(())
+    }
+
+    /// Reads every file a file input's `change` event brings, and empties the input so that the same choice counts again.
+    fn read_files(event: &web_sys::Event, done: impl FnOnce(Result<Vec<(String, Vec<u8>)>, String>) + 'static) {
+        let input: web_sys::HtmlInputElement = event_target(event);
+        let chosen = input.files();
+        let files: Vec<web_sys::File> = chosen.iter().flat_map(|files| (0..files.length()).filter_map(|index| files.item(index))).collect();
+        input.set_value("");
+        wasm_bindgen_futures::spawn_local(async move {
+            let mut read = Vec::new();
+            for file in files {
+                match wasm_bindgen_futures::JsFuture::from(file.array_buffer()).await {
+                    Ok(bytes) => read.push((file.name(), js_sys::Uint8Array::new(&bytes).to_vec())),
+                    Err(_) => return done(Err(format!("Could not read {}", file.name()))),
+                }
+            }
+            done(Ok(read));
+        });
     }
 
     #[wasm_bindgen(start)]
@@ -172,82 +183,46 @@ mod browser {
             dna_view_notebook::install(&mut registry);
             dna_view_map::install(&mut registry);
             dna_view_app::install(&mut registry);
+            dna_view_custom::install(&mut registry);
             dna_shell::workbook::install_blocks(&mut registry);
             let _ = ready.set_attribute("data-dnacalc-preview-ready", "true");
-            state.install(vec![ViewCommand::global(SAVE_COPY, "Download a copy", &[], move |_| {
-                state.save_copy(move |result| {
-                    let result = result.and_then(|(name, bytes)| {
-                        dna_formula_ui::web::download_bytes(&name, "application/octet-stream", &bytes)
-                            .map_err(Refusal::Transport)
-                    });
-                    if let Err(reason) = result {
-                        state.refuse(reason);
-                    }
-                });
-                Ok(())
-            }).when("mode:ready")]);
+            // In DNA Calc's own window the program opens and saves files itself, because it knows where a
+            // workbook's file is (dc-7e5b6, dc-dac89). A browser has this input and downloads.
             let desktop = desktop_command(&window);
-            if let Some(command) = desktop.clone() {
+            if let Some(command) = &desktop {
                 if let Err(error) = receive_desktop_close(&window, state, command.clone()) {
                     state.refuse(Refusal::Transport(format!("{error:?}")));
                 }
-                let ask = move |name: &'static str| -> Result<(), String> {
-                    command
-                        .call1(&JsValue::NULL, &JsValue::from_str(name))
-                        .map(|_| ())
-                        .map_err(|error| format!("The program did not take {name}: {error:?}"))
-                };
-                let (open, save, save_as) = (ask.clone(), ask.clone(), ask);
-                state.install(vec![
-                    ViewCommand::global(OPEN, "Open", &["Ctrl+O"], move |_| open(OPEN)).when("mode:ready"),
-                    ViewCommand::global(SAVE, "Save", &["Ctrl+S"], move |_| save(SAVE)).when("mode:ready"),
-                    ViewCommand::global(SAVE_AS, "Save As", &["F12"], move |_| save_as(SAVE_AS)).when("mode:ready"),
-                ]);
                 if let Err(error) = receive_desktop_opens(&window, state) {
                     state.refuse(Refusal::Transport(format!("{error:?}")));
                 }
             }
-            let ready_to_save = move || {
-                state.stamp().is_some() && state.mode() == InputMode::Ready && matches!(state.seam(), Seam::Idle)
-            };
-            let open = if desktop.is_some() {
-                view! {
-                    <button type="button" data-dnacalc="desktop-open" on:click=move |_| { let _ = state.command(OPEN); }>
-                        "Open…"
-                    </button>
-                    <button type="button" data-dnacalc="desktop-save" disabled=move || !ready_to_save()
-                        on:click=move |_| { let _ = state.command(SAVE); }>
-                        "Save"
-                    </button>
-                    <button type="button" data-dnacalc="desktop-save-as" disabled=move || !ready_to_save()
-                        on:click=move |_| { let _ = state.command(SAVE_AS); }>
-                        "Save As…"
-                    </button>
-                }.into_any()
-            } else { view! {
-                <label class="dna-book-open">
-                    "Open workbook"
-                    <input type="file" accept=".xlsx,.xlsm,.xlsb,.xls" data-dnacalc="open-file" on:change=move |event| {
-                        let input: web_sys::HtmlInputElement = event_target(&event);
-                        let file = input.files().and_then(|files| files.item(0));
-                        input.set_value("");
-                        if let Some(file) = file {
-                            wasm_bindgen_futures::spawn_local(async move {
-                                match wasm_bindgen_futures::JsFuture::from(file.array_buffer()).await {
-                                    Ok(bytes) => dna_kit::workbook_open::request(state, file.name(), js_sys::Uint8Array::new(&bytes).to_vec()),
-                                    Err(_) => state.refuse(Refusal::Transport("Could not read the workbook file".into())),
-                                }
-                            });
-                        }
+            let chooser = NodeRef::<leptos::html::Input>::new();
+            files::serve(state, files::Carrier {
+                program: desktop.map(|command| Rc::new(move |name: &'static str| {
+                    command
+                        .call1(&JsValue::NULL, &JsValue::from_str(name))
+                        .map(|_| ())
+                        .map_err(|error| format!("The program did not take {name}: {error:?}"))
+                }) as Rc<dyn Fn(&'static str) -> Result<(), String>>),
+                choose: Rc::new(move || {
+                    chooser.get_untracked().ok_or("The page has no file chooser")?.click();
+                    Ok(())
+                }),
+                read: Rc::new(|event, done| read_files(event, done)),
+                download: Rc::new(|name, bytes| {
+                    dna_formula_ui::web::download_bytes(name, "application/octet-stream", bytes)
+                }),
+            });
+            let open = view! {
+                <input type="file" hidden=true accept=".xlsx,.xlsm,.xlsb,.xls" data-dnacalc="open-file" node_ref=chooser
+                    on:change=move |event| {
+                        read_files(&event, move |read| match read {
+                            Ok(files) => files.into_iter().for_each(|(name, bytes)| dna_kit::workbook_open::request(state, name, bytes)),
+                            Err(why) => state.refuse(Refusal::Transport(why)),
+                        });
                     }/>
-                </label>
-                <button type="button" data-dnacalc="download-file" data-dna-action-field
-                    disabled=move || state.stamp().is_none() || state.mode() != InputMode::Ready
-                        || !matches!(state.seam(), Seam::Idle)
-                    on:click=move |_| { let _ = state.command(SAVE_COPY); }>
-                    "Download a copy"
-                </button>
-            }.into_any() };
+            }.into_any();
             let chrome = dna_shell::workbook::start(&registry, state, crate::startup::read(&window, desktop_command(&window)));
             crate::startup::follow(&window, state);
             crate::system_clipboard::install(state);

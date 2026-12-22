@@ -461,7 +461,7 @@ pub(super) fn install(state: State) -> Vec<ViewCommand> {
                 let source = snapshot
                     .source(id)
                     .ok_or("This item has no worksheet source.")?;
-                state.session.show(ViewId("classic".into()));
+                state.session.request_view(ViewId("classic".into()), dna_kit::session::ViewCause::Person)?;
                 state.session.navigate(Target::Source(source.clone()));
                 Ok(())
             },

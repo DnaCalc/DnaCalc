@@ -137,6 +137,13 @@ pub trait WorkbookEventHandler {
         session: &mut HostSession,
         operation: SaveOperation,
     ) -> Result<BeforeSaveOutcome, String>;
+    /// Whether the event just delivered waits at a question to the person. The session keeps it with the
+    /// events after it, and delivers it again after [`Self::resume`] ([`HostSession::resume_events`]).
+    fn paused(&self) -> bool {
+        false
+    }
+    /// The next event delivered is the last one that paused, which goes on where it stopped.
+    fn resume(&self) {}
 }
 
 /// A projection observes the same committed events after the owning VBA handler.
@@ -354,6 +361,30 @@ struct DeferredCalculation {
     pending_changes: Vec<WorksheetChange>,
 }
 
+/// One event the session tells its owner, then its observers.
+enum Notice {
+    Open { observers: bool },
+    Change { sheet: SheetId, target: Vec<GridArea>, active: ActiveChange },
+    Selection { sheet: SheetId, target: Vec<GridArea> },
+    Calculate { sheet: SheetId },
+    AfterCalculate,
+    /// A document event that nobody can cancel, or a macro's `BeforePrint`.
+    Document(DocumentEvent),
+}
+
+impl Notice {
+    fn event(&self) -> WorkbookEvent {
+        match self {
+            Self::Open { .. } => WorkbookEvent::Open,
+            Self::Change { sheet, target, .. } => WorkbookEvent::WorksheetChange { sheet: *sheet, target: target.clone() },
+            Self::Selection { sheet, target } => WorkbookEvent::SelectionChanged { sheet: *sheet, target: target.clone() },
+            Self::Calculate { sheet } => WorkbookEvent::WorksheetCalculate { sheet: *sheet },
+            Self::AfterCalculate => WorkbookEvent::AfterCalculate,
+            Self::Document(event) => WorkbookEvent::Document(event.clone()),
+        }
+    }
+}
+
 struct ActiveChange {
     ingress: CommandIngress,
     entry: Option<EntryUndo>,
@@ -392,6 +423,12 @@ pub(crate) struct WorkbookEventState {
     pending_changes: Vec<WorksheetChange>,
     active_change: Option<ActiveChange>,
     automation_print: bool,
+    /// Whether the macro's `BeforePrint` told last was cancelled.
+    print_cancelled: bool,
+    /// An event of the running host call waits, so the call's later events queue behind it.
+    holding: bool,
+    /// The waiting events with those behind them: one queue for each host call that raised them, innermost first.
+    paused: Vec<VecDeque<Notice>>,
 }
 impl Default for WorkbookEventState {
     fn default() -> Self {
@@ -416,6 +453,9 @@ impl Default for WorkbookEventState {
             pending_changes: Vec::new(),
             active_change: None,
             automation_print: false,
+            print_cancelled: false,
+            holding: false,
+            paused: Vec::new(),
         }
     }
 }
@@ -433,17 +473,124 @@ impl HostSession {
             && !std::mem::replace(&mut self.workbook_events.owner_open_delivered, true);
         let notify_observers =
             !std::mem::replace(&mut self.workbook_events.observer_open_delivered, true);
-        if notify_owner
-            && let Some(owner) = self.event_owner()
-            && let Err(reason) = owner.workbook_open(self)
-        {
-            self.record_event_failure(WorkbookEvent::Open, reason);
+        if notify_owner && self.event_owner().is_some() {
+            self.notify(Notice::Open { observers: notify_observers });
+        } else if notify_observers {
+            let _ = self.notify_observers(WorkbookEvent::Open, |observer, session| observer.workbook_open(session));
         }
-        if notify_observers {
-            let _ = self.notify_observers(WorkbookEvent::Open, |observer, session| {
-                observer.workbook_open(session)
-            });
+    }
+
+    /// Deliver `notice`, or queue it behind one of the same host call that waits.
+    fn notify(&mut self, notice: Notice) {
+        if self.workbook_events.holding {
+            let queue = self.workbook_events.paused.last_mut().expect("an event that waits has a queue");
+            queue.push_back(notice);
+        } else if let Some(paused) = self.deliver(notice, false) {
+            self.workbook_events.holding = true;
+            self.workbook_events.paused.push(VecDeque::from([paused]));
         }
+    }
+
+    /// Go on with the event that waits, and deliver those queued behind it.
+    pub fn resume_events(&mut self) {
+        let Some(mut queue) = self.workbook_events.paused.pop() else { return };
+        self.workbook_events.holding = false;
+        let mut resumes = true;
+        while let Some(notice) = queue.pop_front() {
+            if let Some(paused) = self.deliver(notice, std::mem::take(&mut resumes)) {
+                queue.push_front(paused);
+                self.workbook_events.holding = true;
+                self.workbook_events.paused.push(queue);
+                return;
+            }
+        }
+    }
+
+    /// Whether an event waits at a question to the person.
+    pub fn events_wait(&self) -> bool {
+        !self.workbook_events.paused.is_empty()
+    }
+
+    /// Give up the events that wait and those behind them.
+    pub fn abandon_events(&mut self) {
+        self.workbook_events.holding = false;
+        self.workbook_events.paused.clear();
+    }
+
+    /// Tell the owner and then the observers of `notice`. It comes back when the owner's handler waits.
+    fn deliver(&mut self, mut notice: Notice, resumes: bool) -> Option<Notice> {
+        // The handler that waited may have turned events off, or removed its own sheet.
+        if !resumes {
+            let sheet = match &notice {
+                Notice::Change { sheet, .. } | Notice::Calculate { sheet } => Some(*sheet),
+                _ => None,
+            };
+            if !self.workbook_events_enabled() && !matches!(notice, Notice::Selection { .. } | Notice::Document(_))
+                || sheet.is_some_and(|sheet| self.host.model().sheet_by_id(sheet).is_none())
+            {
+                return None;
+            }
+        }
+        let owner = if resumes { self.workbook_events.owner.clone() } else { self.event_owner() };
+        // Swapped in for the handler, which can read and use it.
+        let mut enclosing = None;
+        let changes = if let Notice::Change { active, .. } = &mut notice {
+            let idle = ActiveChange { ingress: active.ingress, entry: None, discard_history: false };
+            enclosing = self.workbook_events.active_change.replace(std::mem::replace(active, idle));
+            true
+        } else {
+            false
+        };
+        let mut cancel = false;
+        if let Some(owner) = owner {
+            if resumes {
+                owner.resume();
+            }
+            let told = match &notice {
+                Notice::Open { .. } => owner.workbook_open(self),
+                Notice::Change { sheet, target, .. } => owner.worksheet_change(self, *sheet, target),
+                Notice::Selection { sheet, target } => owner.selection_changed(self, *sheet, target),
+                Notice::Calculate { sheet } => owner.worksheet_calculate(self, *sheet),
+                Notice::Document(event) => owner.document_event(self, event).map(|cancelled| cancel = cancelled),
+                Notice::AfterCalculate => Ok(()),
+            };
+            if !matches!(notice, Notice::AfterCalculate) && owner.paused() {
+                if let Notice::Change { active, .. } = &mut notice {
+                    let change = std::mem::replace(&mut self.workbook_events.active_change, enclosing);
+                    *active = change.expect("the change being told");
+                }
+                return Some(notice);
+            }
+            if let Err(reason) = told {
+                self.record_event_failure(notice.event(), reason);
+            }
+        }
+        // Nested handler writes finish their own VBA and native events before these.
+        let present = |session: &Self, sheet: SheetId| session.host.model().sheet_by_id(sheet).is_some();
+        let _ = match &notice {
+            Notice::Open { observers: false } => Ok(()),
+            Notice::Change { sheet, .. } | Notice::Selection { sheet, .. } | Notice::Calculate { sheet }
+                if !present(self, *sheet) => Ok(()),
+            _ => self.notify_observers(notice.event(), |observer, session| match &notice {
+                Notice::Open { .. } => observer.workbook_open(session),
+                Notice::Change { sheet, target, .. } => observer.worksheet_change(session, *sheet, target),
+                Notice::Selection { sheet, target } => observer.selection_changed(session, *sheet, target),
+                // The native projection's SheetCalculate follows the owning VBA handler's, as its SheetChange does.
+                Notice::Calculate { sheet } => observer.worksheet_calculate(session, *sheet),
+                Notice::AfterCalculate => observer.after_calculate(session),
+                Notice::Document(event) => observer.document_event(session, event, &mut cancel),
+            }),
+        };
+        if matches!(notice, Notice::Document(DocumentEvent::BeforePrint)) {
+            self.workbook_events.print_cancelled = cancel;
+        }
+        if changes {
+            let change = std::mem::replace(&mut self.workbook_events.active_change, enclosing);
+            if change.is_some_and(|change| change.discard_history) {
+                self.discard_undo_history();
+            }
+        }
+        None
     }
     /// Replace or clear the owning handler and refresh the workbook context.
     pub fn set_workbook_event_handler(&mut self, owner: Option<Rc<dyn WorkbookEventHandler>>) {
@@ -680,57 +827,26 @@ impl HostSession {
         ingress: CommandIngress,
         mut entry: Option<EntryUndo>,
     ) {
-        if !self.workbook_events_enabled() {
+        // Behind an event that waits, each is judged when its turn comes.
+        let holding = self.workbook_events.holding;
+        if !holding && !self.workbook_events_enabled() {
             return;
         }
-        let owner = self.event_owner();
+        let owner = self.event_owner().filter(|_| !holding);
         let mut targets: BTreeMap<SheetId, Vec<GridArea>> = BTreeMap::new();
         for area in areas.iter().copied() {
             targets.entry(area.sheet()).or_default().push(area);
         }
         for (sheet, target) in targets {
-            if !self.workbook_events_enabled()
-                || owner
-                    .as_ref()
-                    .is_some_and(|owner| !self.event_owner_still_active(owner))
+            if !self.workbook_events.holding
+                && (!self.workbook_events_enabled()
+                    || owner.as_ref().is_some_and(|owner| !self.event_owner_still_active(owner)))
             {
                 break;
             }
-            if self.host.model().sheet_by_id(sheet).is_none() {
-                continue;
-            }
             let target = crate::copy_metadata::merge(target);
-            let undo = entry.take_if(|entry| target == [GridArea::cell(entry.at)]);
-            let enclosing = self.workbook_events.active_change.replace(ActiveChange {
-                ingress,
-                entry: undo,
-                discard_history: false,
-            });
-            if let Some(owner) = &owner {
-                if let Err(reason) = owner.worksheet_change(self, sheet, &target) {
-                    self.record_event_failure(
-                        WorkbookEvent::WorksheetChange {
-                            sheet,
-                            target: target.clone(),
-                        },
-                        reason,
-                    );
-                }
-            }
-            // Nested handler writes finish their own VBA and native events before this target.
-            if self.host.model().sheet_by_id(sheet).is_some() {
-                let _ = self.notify_observers(
-                    WorkbookEvent::WorksheetChange {
-                        sheet,
-                        target: target.clone(),
-                    },
-                    |observer, session| observer.worksheet_change(session, sheet, &target),
-                );
-            }
-            let change = std::mem::replace(&mut self.workbook_events.active_change, enclosing);
-            if change.is_some_and(|change| change.discard_history) {
-                self.discard_undo_history();
-            }
+            let entry = entry.take_if(|entry| target == [GridArea::cell(entry.at)]);
+            self.notify(Notice::Change { sheet, target, active: ActiveChange { ingress, entry, discard_history: false } });
         }
     }
 
@@ -765,26 +881,7 @@ impl HostSession {
         sheet: SheetId,
         target: &[GridArea],
     ) {
-        if let Some(owner) = self.event_owner()
-            && let Err(reason) = owner.selection_changed(self, sheet, target)
-        {
-            self.record_event_failure(
-                WorkbookEvent::SelectionChanged {
-                    sheet,
-                    target: target.to_vec(),
-                },
-                reason,
-            );
-        }
-        if self.host.model().sheet_by_id(sheet).is_some() {
-            let _ = self.notify_observers(
-                WorkbookEvent::SelectionChanged {
-                    sheet,
-                    target: target.to_vec(),
-                },
-                |observer, session| observer.selection_changed(session, sheet, target),
-            );
-        }
+        self.notify(Notice::Selection { sheet, target: target.to_vec() });
     }
     pub(crate) fn refuse_automation_change(&mut self, receipt: &CommandReceipt) {
         if !self.workbook_events_enabled()
@@ -903,34 +1000,16 @@ impl HostSession {
     ) {
         let owner = self.event_owner();
         for sheet in sheets {
-            if !self.workbook_events_enabled()
-                || owner
-                    .as_ref()
-                    .is_some_and(|owner| !self.event_owner_still_active(owner))
+            if !self.workbook_events.holding
+                && (!self.workbook_events_enabled()
+                    || owner.as_ref().is_some_and(|owner| !self.event_owner_still_active(owner)))
             {
                 break;
             }
-            if self.host.model().sheet_by_id(sheet).is_none() {
-                continue;
-            }
-            if let Some(owner) = &owner
-                && let Err(reason) = owner.worksheet_calculate(self, sheet)
-            {
-                self.record_event_failure(WorkbookEvent::WorksheetCalculate { sheet }, reason);
-            }
-            // The native projection's SheetCalculate follows the owning VBA handler's, as its
-            // SheetChange does.
-            if self.host.model().sheet_by_id(sheet).is_some() {
-                let _ = self.notify_observers(
-                    WorkbookEvent::WorksheetCalculate { sheet },
-                    |observer, session| observer.worksheet_calculate(session, sheet),
-                );
-            }
+            self.notify(Notice::Calculate { sheet });
         }
         if after_calculate(&mut self.host) {
-            let _ = self.notify_observers(WorkbookEvent::AfterCalculate, |observer, session| {
-                observer.after_calculate(session)
-            });
+            self.notify(Notice::AfterCalculate);
         }
         for change in pending {
             self.notify_change_of(&change.areas, CommandIngress::UserInterface, change.entry);
@@ -939,6 +1018,13 @@ impl HostSession {
 
     /// Raise a document event, calling the owning handler before the observers.
     pub(crate) fn notify_document_event(&mut self, event: DocumentEvent) -> bool {
+        if !matches!(
+            event,
+            DocumentEvent::BeforeClose | DocumentEvent::BeforePrint | DocumentEvent::BeforeDoubleClick { .. }
+        ) {
+            self.notify(Notice::Document(event));
+            return false;
+        }
         let mut cancel = false;
         if let Some(owner) = self.event_owner() {
             match owner.document_event(self, &event) {
@@ -952,10 +1038,7 @@ impl HostSession {
             WorkbookEvent::Document(event.clone()),
             |observer, session| observer.document_event(session, &event, &mut cancel),
         );
-        cancel && matches!(
-            event,
-            DocumentEvent::BeforeClose | DocumentEvent::BeforePrint | DocumentEvent::BeforeDoubleClick { .. }
-        )
+        cancel
     }
 
     /// Notify the outgoing window and then the incoming one, after activation is visible.
@@ -990,11 +1073,18 @@ impl HostSession {
         self.notify_document_event(DocumentEvent::BeforePrint)
     }
 
-    pub(crate) fn notify_before_automation_print(&mut self) -> bool {
+    /// A macro prints: whether a handler cancelled it. `None` when the handler waits, and this is called again.
+    pub(crate) fn notify_before_automation_print(&mut self) -> Option<bool> {
+        let before = DocumentEvent::BeforePrint;
         let previous = std::mem::replace(&mut self.workbook_events.automation_print, true);
-        let cancelled = self.notify_before_print();
+        let waited = self.workbook_events.paused.last().and_then(VecDeque::front);
+        if matches!(waited, Some(Notice::Document(event)) if *event == before) {
+            self.resume_events();
+        } else {
+            self.notify(Notice::Document(before));
+        }
         self.workbook_events.automation_print = previous;
-        cancelled
+        (!self.workbook_events.holding).then_some(self.workbook_events.print_cancelled)
     }
 
     pub(crate) fn automation_print_active(&self) -> bool {

@@ -3,7 +3,7 @@
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, ViewDocumentFacts, ViewPartFacts};
 use calc_skin::{
-    AnchorId, Batch, Bound, Change, Coverage, DocId, InputCandidate, InputPolicy, InputSignal,
+    AnchorId, Arrangement, Batch, Bound, Change, Coverage, DocId, InputCandidate, InputPolicy, InputSignal,
     InventoryItem, InventoryKind, ModelChange, Page, PageNode, PageSchema, PresentationChange,
     Refusal, ScenarioRef, SourceRef, Stamp, TableInfo, ViewId,
 };
@@ -57,8 +57,8 @@ impl View for Surface {
     fn spec(&self) -> ViewSpec {
         ViewSpec {
             id: ViewId(self.id.to_owned()),
-            title: self.title,
-            profile: "excel-365-win-en-us",
+            title: self.title.into(),
+            profile: "excel-365-win-en-us".into(),
         }
     }
 
@@ -66,8 +66,14 @@ impl View for Surface {
         false
     }
 
-    fn can_open_preferred(&self, part: &ViewPartFacts) -> bool {
-        self.id == APP && app_document(part).is_some_and(|doc| decode(doc).is_ok())
+    fn missing(&self, part: &ViewPartFacts) -> Option<String> {
+        if self.id != APP {
+            return None;
+        }
+        match app_document(part).map(decode) {
+            None => Some("This workbook has no App page.".into()),
+            Some(page) => page.err(),
+        }
     }
 
     fn commands(&self, session: Session) -> Vec<ViewCommand> {
@@ -188,11 +194,11 @@ impl View for Surface {
                     draft(session).set(None);
                     Ok(())
                 }),
-                ViewCommand::new(&id, "forms.prefer-app", "Open this workbook in App", &[], move |_| {
+                ViewCommand::new(&id, "forms.prefer-app", "Suggest App with this workbook", &[], move |_| {
                     state.prefer_app(true)
                 })
                 .when("writable"),
-                ViewCommand::new(&id, "forms.prefer-classic", "Open this workbook in Classic", &[], move |_| {
+                ViewCommand::new(&id, "forms.prefer-classic", "Stop suggesting App with this workbook", &[], move |_| {
                     state.prefer_app(false)
                 })
                 .when("writable"),
@@ -359,7 +365,7 @@ impl State {
         }
         self.submit(
             stamp,
-            if preferred { "Open in App" } else { "Open in Classic" },
+            if preferred { "Suggested App" } else { "Suggested no view" },
             vec![PresentationChange::PreferView {
                 view: preferred.then(|| ViewId(APP.into())),
                 expect_view_rev: stamp.view,
@@ -375,6 +381,9 @@ impl State {
         let page = serde_json::from_value(invocation.args.clone())
             .map_err(|error| format!("Choose a dna.page/1 declaration ({error})"))?;
         self.session.validate_page(&page)?;
+        if !untrack(|| self.session.offers(&ViewId(APP.into()))) {
+            return Err("This window does not offer App.".into());
+        }
         trial::reset(self.session);
         preview_state(self.session).set(Some(PagePreview {
             stamp,
@@ -886,9 +895,23 @@ fn current_draft(session: Session) -> Option<Draft> {
 }
 
 fn button(session: Session, command: &'static str, label: &'static str) -> impl IntoView {
-    view! { <button type="button" data-command=command on:click=move |_| {
+    // A draft is worked on in the Forms maker, so it is offered only with it.
+    let opens = if command == "app.draft-from-file" { "view.forms" } else { command };
+    view! { <button type="button" data-command=command hidden=move || !session.offers_command(opens) on:click=move |_| {
         let _ = session.command(command);
     }>{label}</button> }
+}
+
+/// The way back to another view, in a window that has no Classic to go to.
+fn way_back(session: Session) -> impl IntoView {
+    move || session.way_back().filter(|view| view.0 != Arrangement::CLASSIC).map(|view| {
+        let command = dna_kit::session::show_command(session, &view);
+        view! {
+            <button type="button" data-dnacalc="way-back" on:click=move |_| { let _ = session.run(&command); }>
+                {format!("Back to {}", session.view_title(&view))}
+            </button>
+        }
+    })
 }
 
 #[derive(Clone, PartialEq)]
@@ -949,6 +972,7 @@ fn operator(session: Session, state: State) -> AnyView {
                             <header class="dna-page-tools">
                                 {button(session, "view.forms", "Edit page…")}
                                 {button(session, "view.classic", "See the cells")}
+                                {way_back(session)}
                                 {has_inputs.then(|| button(session, "app.reset-inputs", "Reset to opening inputs"))}
                                 {has_comparison.then(|| button(session, "app.pin-baseline", "Pin current as baseline"))}
                                 {printing::open_button(session)}
@@ -980,6 +1004,7 @@ fn operator(session: Session, state: State) -> AnyView {
                             }}
                             {button(session, "view.forms", "Open Forms maker")}
                             {button(session, "view.classic", "Open Classic")}
+                            {way_back(session)}
                         </section>
                     }.into_any(),
                 }
@@ -1018,9 +1043,12 @@ fn forms(session: Session, state: State) -> AnyView {
                                 let prefer_app = matches!(session.view_part(), Live::Ready(answer)
                                     if answer.body.preferred.as_ref().is_some_and(|view| view.0 == APP));
                                 if prefer_app {
-                                    button(session, "forms.prefer-classic", "Open this workbook in Classic")
+                                    view! {
+                                        <span>"Whoever opens this workbook is offered App. It opens in the view they chose."</span>
+                                        {button(session, "forms.prefer-classic", "Stop suggesting App")}
+                                    }.into_any()
                                 } else {
-                                    button(session, "forms.prefer-app", "Open this workbook in App")
+                                    button(session, "forms.prefer-app", "Suggest App to whoever opens this workbook").into_any()
                                 }
                             }}
                         </div>

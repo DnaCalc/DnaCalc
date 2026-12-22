@@ -1,13 +1,21 @@
 //! The arrangement a window follows: read before anything is drawn, and asked wherever a view or a tool opens.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use calc_skin::{Arrangement, ViewId, ViewManifest};
+use calc_skin::{Arrangement, ViewId, ViewManifest, WorkbookId};
+use dna_skin_runtime::definition::Definition;
+use dna_skin_runtime::suggestion::Suggestion;
 use dna_skin_runtime::workspace::{self, Condition, Deployment, Registered, Settings, SettingsStore, WindowArrangement};
 use leptos::prelude::*;
 
 use crate::{Registry, Session};
+
+pub mod editor;
+pub mod suggest;
+
+const NO_ARRANGEMENT: &str = "This window has no arrangement";
 
 /// What the program that starts a window gives it. Nothing here comes from a workbook.
 pub struct Startup {
@@ -28,6 +36,8 @@ impl Default for Startup {
 struct Held {
     deployment: Result<Option<Deployment>, String>,
     settings: Settings,
+    /// Followed instead of the person's settings until they keep or discard it.
+    trial: Option<Suggestion>,
     stages: Vec<ViewId>,
     tools: Vec<String>,
     /// The commands that open a view or a tool, by the view or the tool's own command.
@@ -70,6 +80,7 @@ impl Held {
         Self {
             deployment: startup.deployment,
             settings: Settings::open(startup.settings),
+            trial: None,
             stages: views.into_iter().map(|spec| spec.id).collect(),
             tools,
             commands,
@@ -77,24 +88,39 @@ impl Held {
         }
     }
 
-    fn with_registered<T>(&self, session: Session, run: impl FnOnce(&Registered<'_>) -> T) -> T {
+    /// `opens` receives every view document this window can open.
+    fn with_registered<T>(&self, session: Session, opens: &RefCell<Vec<Rc<Definition>>>, run: impl FnOnce(&Registered<'_>) -> T) -> T {
         let tools: Vec<&str> = self.tools.iter().map(String::as_str).collect();
         let custom = |view: &ViewManifest| {
-            let source = serde_json::to_string(view).map_err(|error| error.to_string())?;
-            session.validate_declaration(&source)?;
-            // The view is sound. What is missing is the frame to open it in.
-            Err("This version cannot open a view document yet".to_owned())
+            opens.borrow_mut().push(session.define_view(view)?);
+            Ok(())
         };
         run(&Registered { stages: &self.stages, tools: &tools, custom: &custom })
     }
 
-    fn resolve(&self, session: Session) -> WindowArrangement {
-        match &self.deployment {
+    fn resolve(&self, session: Session) -> (WindowArrangement, Vec<Rc<Definition>>) {
+        self.resolve_as(session, self.trial.as_ref())
+    }
+
+    fn given(&self) -> Option<&Deployment> {
+        self.deployment.as_ref().ok().and_then(Option::as_ref)
+    }
+
+    /// What the window offers with the person's settings, or with a suggestion in their place.
+    fn resolve_as(&self, session: Session, suggestion: Option<&Suggestion>) -> (WindowArrangement, Vec<Rc<Definition>>) {
+        self.resolve_with(session, suggestion.map(|suggestion| self.over(suggestion)))
+    }
+
+    /// The same with these settings in the place of the person's.
+    fn resolve_with(&self, session: Session, tried: Option<workspace::Workspace>) -> (WindowArrangement, Vec<Rc<Definition>>) {
+        let opens = RefCell::default();
+        let arrangement = match &self.deployment {
             Err(reason) => workspace::refused(reason.clone()),
-            Ok(deployment) => self.with_registered(session, |registered| {
-                workspace::resolve(deployment.as_ref(), self.settings.current(), registered)
+            Ok(deployment) => self.with_registered(session, &opens, |registered| {
+                workspace::resolve(deployment.as_ref(), tried.as_ref().or(self.settings.current()), registered)
             }),
-        }
+        };
+        (arrangement, opens.into_inner())
     }
 
     fn withheld(&self, arrangement: &WindowArrangement) -> BTreeMap<String, String> {
@@ -122,12 +148,13 @@ fn settle(session: Session) {
     let state = session.local::<Arranging>();
     let resolved = state.held.with_value(|held| {
         held.as_ref().map(|held| {
-            let arrangement = held.resolve(session);
+            let (arrangement, documents) = held.resolve(session);
             let withheld = held.withheld(&arrangement);
-            (arrangement, withheld)
+            (arrangement, withheld, documents)
         })
     });
-    if let Some((arrangement, withheld)) = resolved {
+    if let Some((arrangement, withheld, documents)) = resolved {
+        session.install_documents(documents);
         session.follow_arrangement(arrangement, withheld);
     }
     state.settings.update(|count| *count += 1);
@@ -148,7 +175,7 @@ fn settings<T>(session: Session, act: impl FnOnce(&mut Settings) -> T) -> Result
         .held
         .try_update_value(|held| held.as_mut().map(|held| act(&mut held.settings)))
         .flatten()
-        .ok_or("This window has no arrangement")?;
+        .ok_or(NO_ARRANGEMENT)?;
     settle(session);
     Ok(done)
 }
@@ -156,16 +183,14 @@ fn settings<T>(session: Session, act: impl FnOnce(&mut Settings) -> T) -> Result
 /// Follows an arrangement the person chose, or the one that would apply without their choice, and saves that.
 /// It is refused where the installation holds its arrangement, and when it names something that is not there.
 pub fn choose(session: Session, arrangement: Option<Arrangement>) -> Result<(), String> {
-    if !session.arrangement().is_none_or(|now| now.can_amend()) {
-        return Err("This installation holds its arrangement".into());
-    }
+    amend_ready(session)?;
     let state = session.local::<Arranging>();
     let revision = state.held.with_value(|held| {
-        let held = held.as_ref().ok_or("This window has no arrangement")?;
+        let held = held.as_ref().ok_or(NO_ARRANGEMENT)?;
         let deployment = held.deployment.as_ref().map_err(Clone::clone)?.as_ref();
         let draft = workspace::Workspace { arrangement: arrangement.clone(), ..held.settings.current().cloned().unwrap_or_default() };
-        held.with_registered(session, |registered| workspace::check(&draft, deployment, registered))?;
-        Ok::<_, String>(deployment.filter(|given| given.arrangement.is_some()).map(|given| given.revision.clone()))
+        held.with_registered(session, &RefCell::default(), |registered| workspace::check(&draft, deployment, registered))?;
+        Ok::<_, String>(held.amended())
     })?;
     settings(session, |settings| {
         settings.change(|workspace| {
@@ -173,6 +198,76 @@ pub fn choose(session: Session, arrangement: Option<Arrangement>) -> Result<(), 
             workspace.arrangement = arrangement;
         });
     })
+}
+
+/// Adds a view of the person's own, or puts this document in the place of the one with its ID, and saves that.
+/// A document that cannot open is refused, and what was there stays as it was.
+pub fn install_view(session: Session, view: ViewManifest) -> Result<(), String> {
+    amend_ready(session)?;
+    not_the_installations(session, &view.id)?;
+    session.define_view(&view)?;
+    settings(session, |settings| {
+        settings.change(|workspace| match workspace.views.iter_mut().find(|held| held.id == view.id) {
+            Some(held) => *held = view,
+            None => workspace.views.push(view),
+        });
+    })
+}
+
+/// This ID, or one like it that no view of the window has.
+pub fn free_view_id(session: Session, wanted: &str) -> Result<ViewId, String> {
+    amendable(session)?;
+    session.local::<Arranging>().held.with_value(|held| {
+        let held = held.as_ref().ok_or(NO_ARRANGEMENT)?;
+        let taken = |id: &ViewId| held.known().iter().any(|view| view.id == *id);
+        let numbered = (2..).map(|number| ViewId(format!("{wanted}-{number}")));
+        Ok(std::iter::once(ViewId(wanted.into())).chain(numbered).find(|id| !taken(id)).expect("numbers do not end"))
+    })
+}
+
+/// Takes one of the person's own views away, also from the arrangement they chose. The others stay.
+pub fn remove_view(session: Session, view: &ViewId) -> Result<(), String> {
+    amend_ready(session)?;
+    settings(session, |settings| {
+        if !settings.current().is_some_and(|own| own.views.iter().any(|held| held.id == *view)) {
+            return Err(format!("You have no view {}", view.0));
+        }
+        settings.change(|workspace| {
+            workspace.views.retain(|held| held.id != *view);
+            if let Some(arrangement) = &mut workspace.arrangement {
+                arrangement.views.retain(|held| held != view);
+                match arrangement.views.first().cloned() {
+                    Some(next) if arrangement.first == *view => arrangement.first = next,
+                    Some(_) => {}
+                    None => workspace.arrangement = None,
+                }
+            }
+        });
+        Ok(())
+    })?
+}
+
+fn not_the_installations(session: Session, view: &ViewId) -> Result<(), String> {
+    let taken = session.local::<Arranging>().held.with_value(|held| {
+        let deployment = held.as_ref().and_then(|held| held.deployment.as_ref().ok()?.as_ref());
+        deployment.is_some_and(|given| given.bundled_views.iter().any(|own| own.id == *view))
+    });
+    if taken { Err(format!("The installation has a view with the ID {}", view.0)) } else { Ok(()) }
+}
+
+/// The person may change their settings, and the window follows them.
+fn amend_ready(session: Session) -> Result<(), String> {
+    if untrack(|| suggest::trial(session)).is_some() {
+        return Err("Keep or discard the views you are trying on first.".into());
+    }
+    amendable(session)
+}
+
+fn amendable(session: Session) -> Result<(), String> {
+    if session.arrangement().is_none_or(|now| now.can_amend()) {
+        return Ok(());
+    }
+    Err("This installation holds its arrangement".into())
 }
 
 /// Saves again a change that did not reach the store; `over` replaces what another window saved.

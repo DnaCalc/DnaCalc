@@ -4,9 +4,11 @@ pub mod arrange;
 pub mod command_bar;
 pub mod dialog;
 pub mod dialogs;
+pub mod icons;
 pub mod dock;
 #[cfg(target_arch = "wasm32")]
 mod extension;
+pub mod files;
 pub mod workbook_open;
 pub mod worksheet_menu;
 pub mod formula_bar;
@@ -23,7 +25,7 @@ pub mod sort_dialog;
 pub mod stale_values;
 pub mod system_clipboard;
 pub mod view;
-pub use session::{Focus, Following, Session};
+pub use session::{Focus, Following, Session, Slot};
 pub use view::{
     Contribution, DockSide, DockSpec, Fit, Located, MountedView, PageSpec, StripContents, ToolSpec, View,
     ViewCommand, ViewLayout, ViewSpec, WayForward,
@@ -32,6 +34,8 @@ pub use view::{
 pub use dna_skin_runtime::Live;
 pub use dna_skin_runtime::client::{EditSession, EditSurface, PAGE_BUDGET, Seam, Watch, refusal_text};
 pub use dna_skin_runtime::commands::{self, InputMode, Invocation, KeyInput};
+/// The command surface of an Office build as data: tabs, groups, key tips and Office identifiers.
+pub use dna_skin_runtime::ribbon;
 
 use calc_skin::{
     ARRAY_PAGE_COLUMNS, ARRAY_PAGE_ROWS, ArrayPosition, FormulaPort, Provenance, RawValue, Shown,
@@ -72,6 +76,7 @@ pub struct Registry {
     block_cancels: Vec<(String, fn(Session) -> bool)>,
     pages: Vec<PageSpec>,
     blocks: view::InstalledBlocks,
+    custom: Option<session::CustomView>,
 }
 
 impl Registry {

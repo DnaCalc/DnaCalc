@@ -30,12 +30,16 @@ calc-func = { path = "../../crates/calc-func" }
 calc-host = { path = "../../crates/calc-host" }
 calc-host-vba = { path = "../../crates/calc-host-vba" }
 calc-vba = { path = "../../crates/calc-vba" }
-calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "85afbc619826975f3ef13a8ae44b022be3fd870a" }
+calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "f371d8c1ea11bf25a95553a444295eab23948ece" }
 # DNACALC_TRUST_ALL_MACROS=1 trusts every workbook file's project beside the manifest (dc-15dk).
 calc-macro-security = { path = "../../crates/calc-macro-security" }
 calc-verdict = { path = "../calc-verdict" }
 # The site pages the applications link to (`calc_skin::site`); the content pack checks each is built.
 calc-skin = { path = "../../crates/calc-skin" }
+# The skin reference checks the shipped documents with the runtime's own check and resolves their bindings
+# in a host (`skin_reference.rs`, dc-ceqxn).
+dna-skin-runtime = { path = "../../apps/dna-skin-runtime" }
+calc-skin-host = { path = "../../crates/calc-skin-host" }
 # The token stylesheet the app bundles start with (`cargo xtask app bundle`, dc-xib).
 dna-strand = { path = "../../apps/dna-strand" }
 # `cargo xtask witness judge --bank full` reads the evidence repository's gzip blobs in place with
@@ -49,7 +53,6 @@ syn = { version = "3", default-features = false, features = ["full", "parsing", 
 proc-macro2 = { version = "1", default-features = false }
 
 [dev-dependencies]
-calc-skin-host = { path = "../../crates/calc-skin-host" }
 
 # calc-oracle-excel is the one Excel capture adapter `cargo xtask capture` runs. It is native-only
 # and refuses wasm32 itself, so it is left out of a wasm32 build of xtask (and so is the capture

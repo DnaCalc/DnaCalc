@@ -1,0 +1,533 @@
+function	family	state	read_by	checked_by	commit	bead	note
+REGEXREPLACE	Text functions	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B08-engineering)
+REGEXEXTRACT	Text functions	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B08-engineering)
+REGEXTEST	Text functions	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B08-engineering)
+SEARCH	Text functions	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (12-text-functions)
+SEARCHB	Text functions	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (12-text-functions)
+TEXTBEFORE	Text functions	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (12-text-functions)
+TEXTAFTER	Text functions	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (12-text-functions)
+LOWER	Text functions	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (12-text-functions)
+PROPER	Text functions	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (12-text-functions)
+UPPER	Text functions	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (12-text-functions)
+CONCAT	Text functions	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B25-distributions)
+CODE	Text functions	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T12-text-functions)
+TEXTSPLIT	Text	ticked	claude	astra	af672bc146c3b7fbaff77390e094e54064bbd728	dc-mdn6p.1	crates/calc-func/src/ported/text_more.rs:170-219 scans left to right, choosing the longest column match before trying row delimiters and dropping empty fields and rows when requested. crates/calc-func/src/catalogue/text_format.rs:514-542 checks delimiter and flag errors before applying the measured 32,767 UTF-16 unit limit to the whole input. Lines 557-567 build the same padded array for every successful split, including 1×1. Both repairs apply general rules. The existing sweep report shows 295 of 295 TEXTSPLIT cases matched Excel (100%, 0 failures).
+TEXTJOIN	Text	check	astra			dc-mdn6p.1	leave, special-casing none: Existing join and limit behavior is supported, isolate the nested WRAPROWS refusal. See docs/research/function-sweep-2026-12/text.md
+FIND	Text	check	astra			dc-mdn6p.1	check, special-casing none: Character-boundary search is sound on available evidence, nested long concatenation remains unanswered. See docs/research/function-sweep-2026-12/text.md
+LEFT	Text	repair	astra			dc-mdn6p.1	check, special-casing doubtful: Verify the terminal-high-surrogate fallback and compatibility-version independence. See docs/research/function-sweep-2026-12/text.md
+RIGHTB	Text	repair	astra			dc-mdn6p.1	rework, special-casing doubtful: Resolve exceptional counts and implement measured double-byte behavior for refused profiles. See docs/research/function-sweep-2026-12/text.md
+LEN	Text	check	astra			dc-mdn6p.1	leave, special-casing none: Compatibility versions explain the two historical discrepancies. See docs/research/function-sweep-2026-12/text.md
+REPT	Text	check	astra			dc-mdn6p.1	check, special-casing none: Ordinary bounds are supported, isolate the exceptional-count discrepancy. See docs/research/function-sweep-2026-12/text.md
+UNICODE	Text	check	astra			dc-mdn6p.1	leave, special-casing none: Measured UTF-16 behavior is coherent, all listed failures originate in TEXT. See docs/research/function-sweep-2026-12/text.md
+VALUE	Reading text as numbers	repair	astra			dc-mdn6p.2	check, special-casing doubtful: Strong decimal kernel, host-dependent lexical classification needs independent coverage. See docs/research/function-sweep-2026-12/text.md
+DATEVALUE	Reading text as numbers	repair	astra			dc-mdn6p.2	check, special-casing doubtful: Retain the shared serial reader, verify year expansion, locale order and calendar limits. See docs/research/function-sweep-2026-12/text.md
+TIMEVALUE	Reading text as numbers	repair	astra			dc-mdn6p.2	check, special-casing doubtful: Stored serial extraction is supported, unusual field and millisecond rules need fresh boundaries. See docs/research/function-sweep-2026-12/text.md
+NUMBERVALUE	Reading text as numbers	repair	astra			dc-mdn6p.2	check, special-casing doubtful: All listed discrepancies have plausible environment explanations, verify normalization and fallback equivalence. See docs/research/function-sweep-2026-12/text.md
+DECIMAL	Reading text as numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (02-reading-text-as-numbers)
+TEXT	Formatting numbers as text	repair	astra			dc-mdn6p.3	rework, special-casing clear: Unify format interpretation, resolve contradictory scientific behavior and missing calendar letters. See docs/research/function-sweep-2026-12/text.md
+DOLLAR	Formatting numbers as text	repair	astra			dc-mdn6p.3	check, special-casing doubtful: Preserve common formatting, independently establish the extreme signed-position calculation. See docs/research/function-sweep-2026-12/text.md
+USDOLLAR	Formatting numbers as text	repair	astra			dc-mdn6p.3	check, special-casing doubtful: Current alias and locale behavior are supported, shares DOLLAR's extreme-place uncertainty. See docs/research/function-sweep-2026-12/text.md
+VALUETOTEXT	Formatting numbers as text	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S02-text-formats)
+ARRAYTOTEXT	Formatting numbers as text	repair	astra			dc-mdn6p.3	check, special-casing doubtful: Listed disagreements originate in produced arrays, verify locale punctuation and scalar/reference distinctions. See docs/research/function-sweep-2026-12/text.md
+INDEX	Arrays	repair	astra			dc-mdn6p.4	rework, special-casing clear: Selection identity and array interpretation are decided independently in two layers. `C/lookup.rs:2039–2115`, `R:5308–5312` See docs/research/function-sweep-2026-12/eval.md
+MDETERM	Arrays	check	astra			dc-mdn6p.4	check, special-casing none: Preserve measured LU arithmetic and resolve conflicting singleton-status evidence. `P/matrix_family.rs:86–126` See docs/research/function-sweep-2026-12/eval.md
+FREQUENCY	Arrays	repair	astra			dc-mdn6p.4	rework, special-casing none: Fix omission and reference-array admission while preserving exact bin counting. `C/statistics.rs:631–671,943–955` See docs/research/function-sweep-2026-12/eval.md
+EXPAND	Arrays	repair	astra			dc-mdn6p.4	rework, special-casing none: Materializes impossible references before deciding shape and inherits lost singleton arrays. `C/arrays.rs:1245–1280` See docs/research/function-sweep-2026-12/eval.md
+RANDARRAY	Arrays	repair	astra			dc-mdn6p.4	rework, special-casing clear: Premature spill rejection, missing status classification and an insufficiently established exceptional-bound transformation. `C/random.rs:79–124,196–235` See docs/research/function-sweep-2026-12/eval.md
+COLUMNS	Arrays	ticked	neon	astra	5075813627c5d0541b355ee319f231b6a84458d0	dc-mdn6p.4	At crates/calc-func/src/catalogue/lookup.rs:2258-2285, COLUMNS shares the ROWS extent logic. It reads a single area's column count or an array's width, counts scalars and callables as one, and handles errors by argument type. No branch depends on recorded inputs. The older 16,385-column case comes from RANDARRAY returning #SPILL! at crates/calc-func/src/catalogue/random.rs:194-196 before COLUMNS receives an array. There are no commits since the base or new reported differences.
+MUNIT	Arrays	check	astra			dc-mdn6p.4	leave, special-casing none: Straight identity construction with an explicit resource refusal. `C/math.rs:482–497` See docs/research/function-sweep-2026-12/eval.md
+WRAPCOLS	Arrays	check	astra			dc-mdn6p.4	check, special-casing none: Shares the singleton-array defect with WRAPROWS. `P/dynamic_array_reshape_family.rs:579–600` See docs/research/function-sweep-2026-12/eval.md
+WRAPROWS	Arrays	check	astra			dc-mdn6p.4	check, special-casing none: Reshape is coherent. Verify lifted count and pad behavior after producer repair. `P/dynamic_array_reshape_family.rs:535–576` See docs/research/function-sweep-2026-12/eval.md
+MATCH	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (11-lookup-and-arrays)
+XMATCH	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B18-bonds)
+LOOKUP	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T11-lookup-and-arrays)
+VLOOKUP	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S12-lookup-and-arrays)
+HLOOKUP	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S12-lookup-and-arrays)
+XLOOKUP	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B18-bonds)
+CHOOSE	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T11-lookup-and-arrays)
+ROW	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B19-aggregate)
+COLUMN	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B17-aggregate)
+INDIRECT	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T11-lookup-and-arrays)
+FILTER	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (11-lookup-and-arrays)
+UNIQUE	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S12-lookup-and-arrays)
+SORT	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B12-arrays)
+SORTBY	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B12-arrays)
+SUMIF	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B06-aggregate)
+SUMIFS	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B06-aggregate)
+AVERAGEIF	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B06-aggregate)
+AVERAGEIFS	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B06-aggregate)
+DGET	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: tidy, special-casing none (B09-bonds)
+DAVERAGE	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B09-bonds)
+DCOUNT	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B09-bonds)
+DCOUNTA	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B09-bonds)
+DMAX	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B09-bonds)
+DMIN	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B09-bonds)
+DPRODUCT	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B09-bonds)
+DSTDEV	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B09-bonds)
+DVAR	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B09-bonds)
+DSUM	Database	repair	astra			dc-mdn6p.5	rework, special-casing doubtful: Nested criterion calls do not have complete floating-point-status behavior. See docs/research/function-sweep-2026-12/money.md
+DSTDEVP	Database	repair	astra			dc-mdn6p.5	rework, special-casing doubtful: The raised-status singleton shortcut conflicts with recorded population results. See docs/research/function-sweep-2026-12/money.md
+DVARP	Database	repair	astra			dc-mdn6p.5	rework, special-casing doubtful: Resolve the same singleton and criterion-state conflict before changing variance arithmetic. See docs/research/function-sweep-2026-12/money.md
+ADDRESS	Information logic and dates	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B01-aggregate)
+CELL	Information logic and dates	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B01-aggregate)
+SHEET	Information logic and dates	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B08-engineering)
+SHEETS	Information logic and dates	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T15-information-logic-and-dates)
+GETPIVOTDATA	Information logic and dates	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B26-aggregate)
+FORMULATEXT	Information logic and dates	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T15-information-logic-and-dates)
+ISFORMULA	Information logic and dates	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T15-information-logic-and-dates)
+NOT	Information logic and dates	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B17-aggregate)
+SWITCH	Information logic and dates	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (15-information-logic-and-dates)
+NETWORKDAYS	Information logic and dates	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T15-information-logic-and-dates)
+NETWORKDAYS.INTL	Information logic and dates	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S18-information-logic-and-dates)
+WORKDAY	Information logic and dates	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S18-information-logic-and-dates)
+WORKDAY.INTL	Information logic and dates	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (15-information-logic-and-dates)
+INFO	Session and clock	repair	astra			dc-mdn6p.6	rework, special-casing none: Needs application-session worksheet count and current-directory facts. See docs/research/function-sweep-2026-12/money.md
+NOW	Session and clock	open				dc-mdn6p.6	was missing from the old list
+TODAY	Session and clock	open				dc-mdn6p.6	was missing from the old list
+RAND	Session and clock	open				dc-mdn6p.6	was missing from the old list
+PV	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T07-time-value-and-cash-flow)
+FV	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T07-time-value-and-cash-flow)
+PMT	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22: Neon: tidy, special-casing none (T07-time-value-and-cash-flow)
+NPER	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T07-time-value-and-cash-flow)
+IPMT	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T07-time-value-and-cash-flow)
+PPMT	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T07-time-value-and-cash-flow)
+ISPMT	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (T07-time-value-and-cash-flow)
+CUMIPMT	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (07-time-value-and-cash-flow)
+CUMPRINC	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (07-time-value-and-cash-flow)
+EFFECT	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (T07-time-value-and-cash-flow)
+NOMINAL	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T07-time-value-and-cash-flow)
+RRI	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S07-time-value-and-cash-flow)
+FVSCHEDULE	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S07-time-value-and-cash-flow)
+MIRR	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T07-time-value-and-cash-flow)
+XNPV	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B11-arrays)
+RATE	Rates	ticked	sol	astra	0205e5ab5434c90c4e32560c11bc6cecb574b4c2	dc-mdn6p.7	crates/calc-func/src/catalogue/financial.rs:548-562 checks the guess after conversion and before rejecting other overflows. crates/calc-func/src/ported/financial_time_value_family.rs:434-682 uses the annuity balance, a bounded secant search and measured convergence limits. The flat-slope and overflow paths depend on the arithmetic, with no recorded-input exceptions. crates/calc-func/src/float_status.rs:606 preserves raised formula status on success and error. All 728 kept cases matched.
+XIRR	Rates	ticked	sol	astra	0205e5ab5434c90c4e32560c11bc6cecb574b4c2	dc-mdn6p.7	crates/calc-func/src/catalogue/financial.rs:704-714 lets either stored overflow NaN pass the early <= -1 check. Pair errors can then surface before crates/calc-func/src/ported/cashflow_rate_family.rs:725-730 rejects a nonfinite guess. The eight Excel cases added in 0205e5ab5 confirm this order. Both signs gave #DIV/0! for the bad date and #N/A for the single pair and bad flow. A finite -1 gave #NUM! before the bad date. A sign-based rejection would break these cases. The bisection at lines 731-787 uses general bounds and residual tests. crates/calc-func/src/float_status.rs:610 preserves raised formula status. All 506 kept cases matched.
+PRICE	Bonds	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (08b-bonds)
+YIELD	Bonds	repair	astra			dc-mdn6p.8	check, special-casing doubtful: Resolve exceptional-input boundary cases and retain the staged one-coupon and Newton paths. See docs/research/function-sweep-2026-12/money.md
+DURATION	Bonds	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (08b-bonds)
+MDURATION	Bonds	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (08b-bonds)
+PRICEMAT	Bonds	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T08b-bonds)
+YIELDMAT	Bonds	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T08b-bonds)
+ODDFPRICE	Bonds	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B07-aggregate)
+ODDFYIELD	Bonds	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B07-aggregate)
+ODDLPRICE	Bonds	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B07-aggregate)
+ODDLYIELD	Bonds	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B07-aggregate)
+COUPDAYS	Bonds	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B20-bonds)
+TBILLEQ	Bonds	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (T08b-bonds)
+TBILLPRICE	Bonds	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (08b-bonds)
+ACCRINT	Bonds	check	astra			dc-mdn6p.8	check, special-casing none: Verify exceptional rate/par handling and later-error precedence without changing coupon arithmetic. See docs/research/function-sweep-2026-12/money.md
+AMORLINC	Depreciation	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B14-arrays)
+AMORDEGRC	Depreciation	repair	astra			dc-mdn6p.9	check, special-casing doubtful: Identical fractional-period calls have contradictory recorded Excel answers. See docs/research/function-sweep-2026-12/money.md
+DB	Depreciation	check	astra			dc-mdn6p.9	check, special-casing none: Preserve the stored recurrence and power rules, complete the outstanding boundary questions. See docs/research/function-sweep-2026-12/money.md
+DDB	Depreciation	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B23-arrays)
+VDB	Depreciation	ticked	sol	astra	3fc4812b781e43f31636e8f067eb84fa719d3161	dc-mdn6p.9	crates/calc-func/src/ported/depreciation_family.rs:450-517 prorates annual DDB charges when switching is disabled. Lines 537-671 track book value and remaining life, switch when straight-line depreciation exceeds the clipped declining charge by the measured threshold, and handle empty intervals through the same charge comparison. No branch selects recorded inputs or fitted answers. crates/calc-func/src/float_status.rs:610 passes raised formula status through VDB for all arguments, with success and domain-error cases in crates/calc-fml/tests/acceptance/f3.rs:816-818. HEAD equals the supplied base and the sweep reports zero VDB differences.
+SYD	Depreciation	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B22-cube-functions)
+DOLLARDE	Depreciation	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (08a-depreciation)
+DOLLARFR	Depreciation	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (08a-depreciation)
+ATAN2	Elementary rounding and x87	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T10-elementary-rounding-and-x87)
+ATANH	Elementary rounding and x87	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S11-elementary-rounding-and-x87)
+POWER	Elementary rounding and x87	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S11-elementary-rounding-and-x87)
+CEILING	Elementary rounding and x87	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T10-elementary-rounding-and-x87)
+ECMA.CEILING	Elementary rounding and x87	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T10-elementary-rounding-and-x87)
+CEILING.MATH	Elementary rounding and x87	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S11-elementary-rounding-and-x87)
+CEILING.PRECISE	Elementary rounding and x87	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T10-elementary-rounding-and-x87)
+ISO.CEILING	Elementary rounding and x87	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T10-elementary-rounding-and-x87)
+FLOOR	Elementary rounding and x87	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T10-elementary-rounding-and-x87)
+FLOOR.MATH	Elementary rounding and x87	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S11-elementary-rounding-and-x87)
+FLOOR.PRECISE	Elementary rounding and x87	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T10-elementary-rounding-and-x87)
+ROUNDUP	Elementary rounding and x87	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S11-elementary-rounding-and-x87)
+ROUNDDOWN	Elementary rounding and x87	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S11-elementary-rounding-and-x87)
+TRUNC	Elementary rounding and x87	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S11-elementary-rounding-and-x87)
+SERIESSUM	Elementary rounding and x87	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B08-engineering)
+CONVERT	Elementary rounding and x87	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B22-cube-functions)
+RANDBETWEEN	Elementary rounding and x87	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T10-elementary-rounding-and-x87)
+AGGREGATE	Elementary rounding and x87	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B01-aggregate)
+SUBTOTAL	Elementary rounding and x87	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B18-bonds)
+PERCENTOF	Elementary rounding and x87	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S11-elementary-rounding-and-x87)
+SKEW	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S17-descriptive-statistics)
+SKEW.P	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S17-descriptive-statistics)
+KURT	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S17-descriptive-statistics)
+STDEV	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (14-descriptive-statistics.1)
+STDEV.S	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T14-descriptive-statistics)
+STDEV.P	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T14-descriptive-statistics)
+STDEVP	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (14-descriptive-statistics)
+STDEVA	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (14-descriptive-statistics)
+STDEVPA	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (14-descriptive-statistics)
+VAR	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (14-descriptive-statistics.1)
+VAR.S	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T14-descriptive-statistics)
+VAR.P	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T14-descriptive-statistics)
+VARP	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (14-descriptive-statistics)
+VARA	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (14-descriptive-statistics)
+VARPA	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (14-descriptive-statistics.1)
+HARMEAN	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (14-descriptive-statistics)
+AVEDEV	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (14-descriptive-statistics.1)
+TRIMMEAN	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T14-descriptive-statistics)
+MODE	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (14-descriptive-statistics)
+MODE.SNGL	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (T14-descriptive-statistics)
+MODE.MULT	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (T14-descriptive-statistics)
+PERCENTRANK	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S17-descriptive-statistics)
+PERCENTRANK.INC	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S17-descriptive-statistics)
+PERCENTRANK.EXC	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S17-descriptive-statistics)
+LINEST	Regression	repair	astra			dc-mdn6p.10	check, special-casing doubtful: Full wide-spill and flag behavior remains unresolved, QR has substantial supporting evidence. See docs/research/function-sweep-2026-12/money.md
+LOGEST	Regression	ticked	sol	astra	fda95c18f43f1c3c5efa2d0b850b4b3c1d33812a	dc-mdn6p.10	crates/calc-func/src/ported/regression_forecast_family.rs:200-216 checks the log domain only up to the first nonnumeric observation after shape and flag checks. Lines 839-855 and 1082-1104 fit ln(y) by pivoted QR, exponentiate the reversed coefficients and intercept, and keep statistics on the log scale. The rank threshold at line 529 is supported by measurements across designs. No input-specific branches or retained differences found.
+TREND	Regression	repair	astra			dc-mdn6p.10	check, special-casing doubtful: Inspect full wide results and flag-status handling before changing prediction arithmetic. See docs/research/function-sweep-2026-12/money.md
+GROWTH	Regression	ticked	sol	astra	fda95c18f43f1c3c5efa2d0b850b4b3c1d33812a	dc-mdn6p.10	crates/calc-func/src/ported/regression_forecast_family.rs:1111-1151 fits the same log model before checking new predictors and preserves the prediction shape. Lines 814-823 multiply exponential terms in predictor order, then apply the intercept. All three differences are known uninvoked LAMBDA cases (docs/research/function-sweep-2026-12/known.md:770-772). A callable carries #CALC! at crates/calc-value/src/value.rs:1434-1437, which crates/calc-func/src/catalogue/statistics.rs:752-765 propagates before the callable conversion at line 779. These unusual arguments do not block the ordinary regression code.
+FORECAST	Regression and matrices	ticked	neon				ticked by rule.py before 2026-12-22: Neon: tidy, special-casing none (B06-aggregate)
+FORECAST.LINEAR	Regression and matrices	ticked	neon				ticked by rule.py before 2026-12-22: Neon: tidy, special-casing none (B06-aggregate)
+CORREL	Regression and matrices	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (06-regression-and-matrices.1)
+PEARSON	Regression and matrices	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (06-regression-and-matrices.1)
+RSQ	Regression and matrices	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (06-regression-and-matrices.1)
+COVAR	Regression and matrices	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B01-aggregate)
+COVARIANCE.P	Regression and matrices	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B01-aggregate)
+COVARIANCE.S	Regression and matrices	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B08-engineering)
+SLOPE	Regression and matrices	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (06-regression-and-matrices.1)
+INTERCEPT	Regression and matrices	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (06-regression-and-matrices.1)
+STEYX	Regression and matrices	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B05-arrays)
+MINVERSE	Regression and matrices	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S06-regression-and-matrices)
+MMULT	Regression and matrices	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S06-regression-and-matrices)
+SUMX2MY2	Regression and matrices	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S06-regression-and-matrices)
+SUMX2PY2	Regression and matrices	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S06-regression-and-matrices)
+SUMXMY2	Regression and matrices	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S06-regression-and-matrices)
+IMABS	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (09-complex-numbers)
+IMAGINARY	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (09-complex-numbers)
+IMARGUMENT	Complex numbers	ticked	astra	neon	51747274bb6e45795f5fa6516be069f958fa124d	dc-mdn6p.11	crates/calc-func/src/catalogue/engineering.rs:69-112,161-181,359 and crates/calc-func/src/ported/complex_family.rs:30-32,169-196 compute the stored x87 im/re ratio and reduced arctangent with quadrant offset (crates/calc-func/src/ported/excel_numeric/mod.rs:458-471), handling zero/subnormal divisors and non-finite ratios with #DIV/0! and flushing subnormal results to 0. Float-status checks are declared at crates/calc-func/src/float_status.rs:475,647 and ToolPak rules at crates/calc-catalogue/src/ported.rs:491 and crates/calc-catalogue/src/arguments.rs:149. Date-like coefficients route cleanly through complex_of -> Site::coerced_text (crates/calc-func/src/kernel.rs:205-239) using the workbook CalcEnvironment wired from crates/calc-host/src/state.rs:914-936 through crates/calc-fml/src/eval/run.rs:116-143,2876-2888 (IMARGUMENT("2/5 ") verified at crates/calc-func/tests/f1_engineering.rs:3412-3425), while unattested calls without locale or clock are intentionally refused. Zero differences and no input-specific special-casing.
+IMCONJUGATE	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S10-complex-numbers)
+IMCOS	Complex numbers	ticked	astra	neon	51747274bb6e45795f5fa6516be069f958fa124d	dc-mdn6p.11	crates/calc-func/src/catalogue/engineering.rs:147-159,362 and crates/calc-func/src/ported/complex_family.rs:22-24,285-312,708-813 enforce the measured whole-class real bound |re| <= 2^27 - 1 (crates/calc-func/src/ported/real_policy.rs:134), evaluate Excel's FPTAN circular factors (crates/calc-func/src/ported/excel_numeric/mod.rs:479-502) and ToolPak hyperbolic parts from EXP(im) and its stored x87 reciprocal up to ENGINEERING_EXP_LIMIT 709.7 with subnormal exp rejection (crates/calc-func/src/ported/real_policy.rs:6), and form cos(x)*cosh(y) - i*sin(x)*sinh(y) via subnormal-flushed x87 products formatted with operand suffix. Float-status checks are at crates/calc-func/src/float_status.rs:475,648 and ToolPak rules at crates/calc-catalogue/src/ported.rs:494 and crates/calc-catalogue/src/arguments.rs:152. Date-text parsing uses the same host-wired complex_of -> Site::coerced_text path (IMCOS("5/4") verified at crates/calc-func/tests/f1_engineering.rs:3403). Zero differences and no special-casing.
+IMCOSH	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B26-aggregate)
+IMCOT	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B26-aggregate)
+IMCSC	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B26-aggregate)
+IMCSCH	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B26-aggregate)
+IMDIV	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (09-complex-numbers)
+IMEXP	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S10-complex-numbers)
+IMLN	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (09-complex-numbers)
+IMLOG10	Complex numbers	ticked	astra	neon	51747274bb6e45795f5fa6516be069f958fa124d	dc-mdn6p.11	crates/calc-func/src/catalogue/engineering.rs:137-144,379 and crates/calc-func/src/ported/complex_family.rs:147-149,219-266 compute z.ln() and scale both parts by the standard constant std::f64::consts::LOG10_E via subnormal-flushed x87 products, using axis magnitudes directly and staged x87 sqrt(re^2 + im^2) off-axis with excel_log (crates/calc-func/src/ported/excel_numeric/x87_chains.rs:716-718), IMARGUMENT's angle off the real axis, and 0/pi on the real axis. Float-status checks are at crates/calc-func/src/float_status.rs:476,648 and ToolPak rules at crates/calc-catalogue/src/ported.rs:501 and crates/calc-catalogue/src/arguments.rs:159. Contextual parsing routes through complex_of -> Site::coerced_text (crates/calc-func/src/catalogue/engineering.rs:69-112, crates/calc-func/src/kernel.rs:205-239; IMLOG10("44/2") verified with and without host profile at crates/calc-func/tests/f1_engineering.rs:3820-3843). Zero differences and no special-casing.
+IMLOG2	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (09-complex-numbers)
+IMPOWER	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B04-distributions)
+IMPRODUCT	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S10-complex-numbers)
+IMREAL	Complex numbers	ticked	astra	neon	51747274bb6e45795f5fa6516be069f958fa124d	dc-mdn6p.11	crates/calc-func/src/catalogue/engineering.rs:69-112,161-181,360 and crates/calc-func/src/ported/complex_family.rs:705-707,824-895 parse complex inputs with a clean single-split grammar plus numeric-argument coercion fallback, normalize -0.0 to 0.0, preserve Excel's overflow number and computed subnormals (crates/calc-func/src/catalogue/kit.rs:367-375), and clear float status (crates/calc-func/src/float_status.rs:437,629; ToolPak declaration at crates/calc-catalogue/src/ported.rs:492 and crates/calc-catalogue/src/arguments.rs:150). Host date interpretation is already delivered through HostState::entry_environment and set_clock (crates/calc-host/src/state.rs:914-936) -> EvalServices::with_environment (crates/calc-fml/src/eval/run.rs:116-143,2876-2888) -> Site::coerced_text (crates/calc-func/src/kernel.rs:205-239) -> value_text::read_argument (crates/calc-func/src/value_text.rs:188-190,876-940), matching IMREAL("2/4 ") and IMREAL("5/4") at crates/calc-func/tests/f1_engineering.rs:3351-3407 and refusing unattested context-free calls. Zero differences and no special-casing.
+IMSEC	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B26-aggregate)
+IMSECH	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B26-aggregate)
+IMSIN	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S10-complex-numbers)
+IMSINH	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B26-aggregate)
+IMSQRT	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S10-complex-numbers)
+IMSUB	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S10-complex-numbers)
+IMSUM	Complex numbers	repair	astra			dc-mdn6p.11	rework, special-casing none: Supply date-text context and convert nested unsupported operand shapes to the appropriate error. See docs/research/function-sweep-2026-12/money.md
+IMTAN	Complex numbers	check	astra			dc-mdn6p.11	check, special-casing none: Verify contextual parsing and preserve the measured asymmetric imaginary limits. See docs/research/function-sweep-2026-12/money.md
+FORECAST.ETS	ETS	repair	astra			dc-mdn6p.12	rework, special-casing clear: Repair timeline grouping and fractional horizon arithmetic, then consume the replacement detector. See docs/research/function-sweep-2026-12/money.md
+FORECAST.ETS.CONFINT	ETS	repair	astra			dc-mdn6p.12	rework, special-casing clear: Shares fitted timeline and detector logic, with additional extreme-variance controls to preserve. See docs/research/function-sweep-2026-12/money.md
+FORECAST.ETS.SEASONALITY	ETS	repair	astra			dc-mdn6p.12	replace, special-casing clear: Period-specific recovery and competing hill-selection rules fail across multiple harmonic families. See docs/research/function-sweep-2026-12/money.md
+FORECAST.ETS.STAT	ETS	repair	astra			dc-mdn6p.12	rework, special-casing clear: Fix timeline preparation and shared detection, preserve the measured statistic arithmetic. See docs/research/function-sweep-2026-12/money.md
+NEGBINOMDIST	Beta f t binomial	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (T04-beta-f-t-binomial)
+NEGBINOM.DIST	Beta f t binomial	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B05-arrays)
+BETA.DIST	Beta f t binomial	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B23-arrays)
+T.DIST.2T	Beta f t binomial	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B31-arrays)
+TDIST	Beta f t binomial	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B31-arrays)
+T.TEST	Beta f t binomial	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B05-arrays)
+TTEST	Beta f t binomial	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B05-arrays)
+T.INV	Beta f t binomial	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B07-aggregate)
+CONFIDENCE.T	Beta f t binomial	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B31-arrays)
+F.INV.RT	Beta f t binomial	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T04-beta-f-t-binomial)
+FINV	Beta f t binomial	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T04-beta-f-t-binomial)
+F.TEST	Beta f t binomial	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B02-cube-functions)
+FTEST	Beta f t binomial	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B02-cube-functions)
+T.DIST	Beta, F, t and binomial	ticked	claude	astra	29deec6abc123af867e29f960fdcc62446a75a13	dc-mdn6p.13	crates/calc-func/src/catalogue/distributions.rs:208-218 reads all arguments and lets the density check truncated degrees first. In crates/calc-func/src/ported/chi_f_t_family.rs:410-425 this gives #DIV/0! for zero degrees even when x overflows. Lines 427-544 use the one- and two-degree density identities, a general deviance/log calculation and a reflected incomplete-beta tail. The branches follow the formulas and error order.
+BETADIST	Beta, F, t and binomial	ticked	claude	astra	29deec6abc123af867e29f960fdcc62446a75a13	dc-mdn6p.13	crates/calc-func/src/ported/beta_gamma_stats_family.rs:80-129 handles endpoints before scaling and sends the normalized coordinate to the shared beta CDF. In crates/calc-func/src/ported/excel_numeric/x87_chains.rs:1799-1821 the 2^-970 cutoff applies to an uncorrected tail. Tests in crates/calc-func/tests/f1_stats.rs:744-780 and 804-853 separate correction, seed and rescaling at that boundary. All 54 coefficients at x87_chains.rs:1824-1863 agree with the stated rational recurrence.
+T.INV.2T	Beta, F, t and binomial	ticked	claude	astra	29deec6abc123af867e29f960fdcc62446a75a13	dc-mdn6p.13	crates/calc-func/src/ported/chi_f_t_family.rs:603-656 halves and reflects the probability, then uses the Cauchy reciprocal or a beta quantile. I accept the measured step limit in crates/calc-func/src/ported/beta_gamma_stats_family.rs:419-466. On positive product overflow the direct-square path tightens the bound by one factor of three, the search's existing damping factor. The log path keeps the previous adjustment as the bound. Adjacent probabilities in crates/calc-func/tests/f1_stats.rs:13318-13365 distinguish both limits. Excel's underlying reason remains open in dc-8hfuy.
+TINV	Beta, F, t and binomial	ticked	claude	astra	29deec6abc123af867e29f960fdcc62446a75a13	dc-mdn6p.13	crates/calc-func/src/catalogue/distributions.rs:236-243 routes both names through the same argument checks and two-tail kernel. The signed results above probability one are covered in crates/calc-func/tests/f1_stats.rs:5893-5908. The overflow rule in crates/calc-func/src/ported/beta_gamma_stats_family.rs:306-321,419-438 uses the solver's existing square or log path and a measured step bound. The shared beta tests at f1_stats.rs:13323-13365 distinguish those paths. I accept that class-wide rule while dc-8hfuy investigates its origin.
+BETA.INV	Beta, F, t and binomial	ticked	claude	astra	38b328fcdf5e996a1513356def014df07e7ce4ab	dc-mdn6p.13	crates/calc-func/src/ported/beta_gamma_stats_family.rs:306-321,418-466 applies a measured step limit when successive full corrections have a positive product that overflows. Direct squaring tightens the bound by one existing damping factor of three. The log path retains the previous adjustment as the bound. Adjacent Excel probabilities in crates/calc-func/tests/f1_stats.rs:13323-13365 isolate the overflow, the squared-density boundary and both limits. This supports a general rule even though its origin remains open in dc-8hfuy.
+BETAINV	Beta, F, t and binomial	ticked	claude	astra	38b328fcdf5e996a1513356def014df07e7ce4ab	dc-mdn6p.13	crates/calc-func/src/catalogue/distributions.rs:43-47,277-282 sends both spellings through the same bound handling and inverse. In crates/calc-func/src/ported/beta_gamma_stats_family.rs:429-466 the overflow test changes the step bound. The ordinary trial budget still decides whether the search succeeds. The paired Excel tests at crates/calc-func/tests/f1_stats.rs:13323-13365 cover both spellings and distinguish the two bounds.
+F.INV	Beta, F, t and binomial	ticked	claude	astra	38b328fcdf5e996a1513356def014df07e7ce4ab	dc-mdn6p.13	crates/calc-func/src/ported/chi_f_t_family.rs:340-387 validates the degrees, selects the smaller tail, and converts the unflushed beta root to an F quantile in log space. It propagates search errors. The shared bound at crates/calc-func/src/ported/beta_gamma_stats_family.rs:429-438 depends only on correction overflow and the arithmetic path, with both limits tested at crates/calc-func/tests/f1_stats.rs:13347-13365.
+BINOM.DIST	Beta, F, t and binomial	ticked	claude	astra	38b328fcdf5e996a1513356def014df07e7ce4ab	dc-mdn6p.13	crates/calc-func/src/ported/discrete_dist.rs:387-443 checks counts and probability before handling endpoints and uses the incomplete beta complement for interior cumulative probabilities. Lines 149-171 and 241-248 use endpoint powers and Loader's saddle-point mass. The small-count table at lines 51-87 follows one stated truncation rule for Stirling errors. I found no fitted answers or input-specific exceptions.
+BINOMDIST	Beta, F, t and binomial	ticked	claude	astra	26bb88b3ce5010940ac13702f2f5b1d9da05df14	dc-mdn6p.13	crates/calc-func/src/catalogue/distributions.rs:334-345 routes both spellings to the same kernel. crates/calc-func/src/ported/discrete_dist.rs:149-172,387-442 uses endpoint powers, Loader’s interior mass and the complementary incomplete beta for cumulative counts, including n−1. The Stirling table at lines 51-64 comes from a formula. No branch selects a recorded example.
+BINOM.DIST.RANGE	Beta, F, t and binomial	ticked	claude	astra	26bb88b3ce5010940ac13702f2f5b1d9da05df14	dc-mdn6p.13	crates/calc-func/src/ported/discrete_dist.rs:457-574 treats omitted and equal upper counts alike and checks subnormal endpoint tails consistently. It switches to upper tails above 0.9 and sums masses when the difference is below 0.001 times the subtracted tail. This one cancellation rule covers negative differences and leaves two zero tails at zero. Tests at lines 1323-1369 and 1800-1825 cover both switches.
+BINOM.INV	Beta, F, t and binomial	ticked	neon	astra	26bb88b3ce5010940ac13702f2f5b1d9da05df14	dc-mdn6p.13	crates/calc-func/src/ported/discrete_dist.rs:577-619 returns zero only for alpha strictly below the zero-success mass, then finds the first positive count whose cumulative probability reaches alpha by binary search. The measured equality rule applies across trial counts and probabilities. Commit 26bb88b3c adds tests at zero and two successes.
+CRITBINOM	Beta, F, t and binomial	ticked	neon	astra	26bb88b3ce5010940ac13702f2f5b1d9da05df14	dc-mdn6p.13	crates/calc-func/src/catalogue/distributions.rs:354-361 reads the same three arguments as BINOM.INV and calls the same search at crates/calc-func/src/ported/discrete_dist.rs:601-618. Commit 26bb88b3c exercises both equality cases through BINOMDIST and CRITBINOM. There is no separate adjustment for the legacy spelling.
+HYPGEOM.DIST	Beta, F, t and binomial	ticked	claude	astra	a3554e8faa76aab2e8b426f93eb18d6b5476fecf	dc-mdn6p.13	crates/calc-func/src/ported/discrete_dist.rs:662–688 computes the mass as a ratio of three binomial masses. It retries at n/N only when the denominator underflows. Lines 693–728 sum adjacent mass ratios at or below the mean and complement the failure count above it. Lines 739–766 enforce count and support limits. The Excel cases at lines 1761–1796 exercise both sides of the fallback and mean switches. No branch selects a recorded input.
+F.DIST	Beta, F, t and binomial	ticked	claude	astra	a3554e8faa76aab2e8b426f93eb18d6b5476fecf	dc-mdn6p.13	crates/calc-func/src/ported/chi_f_t_family.rs:144–229 uses the density limits at zero and a logarithmic formula with Stirling corrections elsewhere. I verified ln(2√π) and the six shared Stirling values in crates/calc-func/src/ported/discrete_dist.rs:51–64 from their definitions. Lines 249–288 and 306–333 of chi_f_t_family.rs orient the incomplete beta call by d1*x > d2 and preserve subnormal powers for a unit second shape. These are general arithmetic rules supported by Excel observations. I found no fitted coefficients or input-specific exceptions.
+CHIDIST	Gamma and chi-square	ticked	neon	astra	3c12a7cc50048f72ee581a5845383bee48d102f0	dc-mdn6p.14	crates/calc-func/src/catalogue/distributions.rs:158-160 reads both arguments before checking overflow. crates/calc-func/src/ported/chi_f_t_family.rs:52-68 validates x and truncates degrees, then uses ERFC at one degree, EXP at two and the upper gamma ratio otherwise. Each identity applies across the full range of x for that degree.
+CHISQ.DIST.RT	Gamma and chi-square	ticked	neon	astra	3c12a7cc50048f72ee581a5845383bee48d102f0	dc-mdn6p.14	crates/calc-func/src/catalogue/distributions.rs:154-160 shares the CHIDIST kernel and preserves subnormal results on the two-degree exponential path. In crates/calc-func/src/ported/special_math_common.rs:327-395 the choice of method follows shape and argument size. I verified all 67 entries at lines 38-90 against the Temme series and the two factorial formulas.
+CHISQ.INV	Gamma and chi-square	ticked	claude	astra	3c12a7cc50048f72ee581a5845383bee48d102f0	dc-mdn6p.14	crates/calc-func/src/ported/chi_f_t_family.rs:71-80 uses the lower gamma inverse at half the truncated degrees and scale two. crates/calc-func/src/ported/beta_gamma_stats_family.rs:957-1004 handles probability endpoints, uses inverse erf and the exponential inverse for the two simple shapes, and otherwise runs the shared Halley solver. No input-specific corrections found.
+CHIINV	Gamma and chi-square	ticked	claude	astra	3c12a7cc50048f72ee581a5845383bee48d102f0	dc-mdn6p.14	crates/calc-func/src/ported/chi_f_t_family.rs:83-141 checks the right-tail domain, returns zero at q = 1 and uses closed forms for one and two degrees. For higher degrees, crates/calc-func/src/ported/beta_gamma_stats_family.rs:853-875 solves against Q directly and switches to the complementary tail near one. The comment at chi_f_t_family.rs:129 says damped, but the solver takes plain Halley steps at beta_gamma_stats_family.rs:929-932. This is a comment discrepancy only.
+CHISQ.INV.RT	Gamma and chi-square	ticked	claude	astra	7011e7257ca8b39324f5ab32fee53b6c00201033	dc-mdn6p.14	crates/calc-func/src/ported/chi_f_t_family.rs:83-141 validates the right-tail probability and truncated degrees, uses the inverse error function for one degree and the exponential inverse for two, then solves the upper gamma tail for higher degrees. The shared solver in crates/calc-func/src/ported/beta_gamma_stats_family.rs:783-955 uses published starting estimates and Halley steps with a measured tail switch and convergence limits. No branch selects a recorded answer.
+CHISQ.DIST	Gamma and chi-square	ticked	claude	astra	7011e7257ca8b39324f5ab32fee53b6c00201033	dc-mdn6p.14	crates/calc-func/src/ported/chi_f_t_family.rs:31-50 uses the gamma distribution with shape equal to half the truncated degrees and scale 2. The density at zero for two degrees is the exponential limit of 1/2. This rule covers fractional degrees that truncate to two, as confirmed by crates/calc-func/tests/fixtures/distribution-answers.txt:11079-11081 and 13015.
+GAMMA.DIST	Gamma and chi-square	ticked	claude	astra	7011e7257ca8b39324f5ab32fee53b6c00201033	dc-mdn6p.14	crates/calc-func/src/ported/beta_gamma_stats_family.rs:652-768 uses the half-shape and unit-shape identities, the incomplete gamma ratio for other cumulative calls, and a scaled Poisson mass for positive densities. The zero-density argument and subnormal scale checks apply across shapes. All 67 constants in the three tables at crates/calc-func/src/ported/special_math_common.rs:35-90 agree with the Temme series and the two factorial formulas.
+GAMMADIST	Gamma and chi-square	ticked	claude	astra	7011e7257ca8b39324f5ab32fee53b6c00201033	dc-mdn6p.14	crates/calc-func/src/catalogue/distributions.rs:283-294 reads the numbers and cumulative flag in the same order for both spellings, then calls the same gamma kernel. Its zero-argument density rule at crates/calc-func/src/ported/beta_gamma_stats_family.rs:757-768 distinguishes a zero divisor from a normal scale across shapes above one. The legacy spelling has its own Excel controls at crates/calc-func/tests/fixtures/distribution-answers.txt:9077-9105.
+POISSON	Gamma and chi-square	ticked	claude	astra	29ef1e3dac992e31ae659290223873b046bc52b3	dc-mdn6p.14	crates/calc-func/src/catalogue/distributions.rs:368-372 reads the cumulative flag before judging numeric overflow. In crates/calc-func/src/ported/discrete_dist.rs:622-655 the sign check precedes truncation, then every zero count takes EXP(-mean) before mean validation. This explains fractional counts and negative means with one rule for both flag values.
+POISSON.DIST	Gamma and chi-square	ticked	claude	astra	29ef1e3dac992e31ae659290223873b046bc52b3	dc-mdn6p.14	crates/calc-func/src/catalogue/distributions.rs:362-366 calls the same kernel as POISSON. crates/calc-func/src/ported/discrete_dist.rs:291-340,649-655 uses a measured 1.1 cutoff between compensated and saddle-point masses, and Q(k+1, mean) for the cumulative result. I verified the Stirling entries at lines 51-64 and the Temme and reciprocal tables in crates/calc-func/src/ported/special_math_common.rs:35-90 against their mathematical definitions.
+GAMMA.INV	Gamma and chi-square	ticked	claude	astra	29ef1e3dac992e31ae659290223873b046bc52b3	dc-mdn6p.14	crates/calc-func/src/catalogue/distributions.rs:50-63,295-297 reads all three arguments and requires positive shape and scale even at zero probability. crates/calc-func/src/ported/beta_gamma_stats_family.rs:771-955,957-1004 uses the inverse-erf and exponential identities at shapes 1/2 and 1, otherwise a seeded Halley iteration with residual and step checks. The scale is applied last.
+GAMMAINV	Gamma and chi-square	ticked	claude	astra	29ef1e3dac992e31ae659290223873b046bc52b3	dc-mdn6p.14	crates/calc-func/src/catalogue/distributions.rs:298-300 uses the shared gamma_inverse entry. The large-shape checks in crates/calc-func/src/ported/beta_gamma_stats_family.rs:531-554,602-640,975-981 derive the start from Goldstein's leading coefficient and test the solver bound, density and scaled start for overflow. These operations explain the error boundaries across probabilities and scales without matching individual inputs.
+EXPON.DIST	Gamma and chi-square	ticked	neon	astra	f8b1c9e8091b5077be2a7fe5b6e4354bf7471ed7	dc-mdn6p.14	crates/calc-func/src/catalogue/distributions.rs:321-326 reads x, lambda and the cumulative flag before judging overflow. crates/calc-func/src/ported/discrete_dist.rs:365-384 computes -expm1(-lambda*x) for the cumulative probability and lambda*exp(-lambda*x) for the density. The tiny-rate cutoff uses the shared measured zero test in crates/calc-func/src/catalogue/kit.rs:309-319. No branch targets a recorded input.
+EXPONDIST	Gamma and chi-square	ticked	neon	astra	f8b1c9e8091b5077be2a7fe5b6e4354bf7471ed7	dc-mdn6p.14	crates/calc-func/src/catalogue/distributions.rs:327-332 uses the same coercions and kernel as EXPON.DIST. The overflow and subnormal checks in crates/calc-func/src/ported/discrete_dist.rs:343-353 and 365-384 apply to whole numeric ranges. The cumulative correction in crates/calc-func/src/ported/excel_numeric/mod.rs:621-650 avoids cancellation near zero using shared arithmetic, with no fitted coefficients or special cases for the legacy name.
+GAMMA	Gamma chi poisson	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S05-gamma-chi-poisson)
+CHISQ.TEST	Gamma chi poisson	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B01-aggregate)
+CHITEST	Gamma chi poisson	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B01-aggregate)
+NORM.INV	Normal	ticked	neon	astra	4bb00f25d9e0b386f929e3c0fcf07749a48be1e9	dc-mdn6p.15	crates/calc-func/src/catalogue/distributions.rs:92-95 and crates/calc-func/src/ported/normal_log_family.rs:402-413 validate the arguments, scale the standard quantile, then add the mean. The inverse at lines 109-312 uses AS241 tails and three rational approximations. The central coefficients follow a Chebyshev interpolation with one shared rounding adjustment, independently checked in docs/articles/last-bit-normsinv.md:91-109. No branch selects a recorded input.
+NORMINV	Normal	ticked	neon	astra	4bb00f25d9e0b386f929e3c0fcf07749a48be1e9	dc-mdn6p.15	crates/calc-func/src/catalogue/distributions.rs:96-99 uses the same reader and kernel as NORM.INV. At crates/calc-func/src/ported/normal_log_family.rs:402-413 the underflow rule applies to every scaled deviation and preserves subnormal sums from cancellation. Both spellings have Excel midpoint tests at crates/calc-func/tests/f1_stats.rs:5408-5420.
+CONFIDENCE	Normal	ticked	neon	astra	4bb00f25d9e0b386f929e3c0fcf07749a48be1e9	dc-mdn6p.15	crates/calc-func/src/catalogue/distributions.rs:133-136 calls the shared normal confidence kernel at crates/calc-func/src/ported/normal_log_family.rs:491-516. It checks alpha and deviation, truncates size, rejects sizes below one and multiplies the upper quantile by the standard error. No constants or branches depend on individual examples.
+CONFIDENCE.NORM	Normal	ticked	neon	astra	4bb00f25d9e0b386f929e3c0fcf07749a48be1e9	dc-mdn6p.15	crates/calc-func/src/catalogue/distributions.rs:137-140 and crates/calc-func/src/ported/normal_log_family.rs:506-516 use the shared inverse at the stored 1 - alpha/2 and scale it by the stored deviation divided by the square root of the truncated size. Excel comparisons at crates/calc-func/tests/f1_stats.rs:2021-2042 and 13661-13673 support this arithmetic order for both names.
+NORM.DIST	Normal	ticked	neon	astra	111c1ea066749147401366c9ebf8e338202ff5fb	dc-mdn6p.15	crates/calc-func/src/catalogue/distributions.rs:80-85 reads the cumulative flag before judging numeric range. crates/calc-func/src/ported/normal_log_family.rs:350-385 checks the scale and standardizes x for both modes. The density divides the exponential by sigma before applying 1/sqrt(2π), preserving small intermediates. The scale and overflow checks apply across the domain.
+NORMDIST	Normal	ticked	neon	astra	111c1ea066749147401366c9ebf8e338202ff5fb	dc-mdn6p.15	crates/calc-func/src/catalogue/distributions.rs:80-91 gives both spellings the same argument order and kernel. The stored subtraction and division in crates/calc-func/src/ported/normal_log_family.rs:361-375 have Excel controls for both names in crates/calc-func/tests/f1_stats.rs:2088-2109. There is no exception for a recorded input.
+NORM.S.DIST	Normal	ticked	neon	astra	111c1ea066749147401366c9ebf8e338202ff5fb	dc-mdn6p.15	crates/calc-func/src/ported/normal_log_family.rs:39-60 and 342-347 use PHI for density and half of ERFC or its complement for the cumulative probability. The shared rational coefficients were recovered from Excel observations. Fresh tests that distinguish neighboring coefficients support those tables across the intervals (crates/calc-func/src/ported/normal_dist_common.rs:51-60 and 192-220). No input selects a recorded answer.
+LOGINV	Normal	ticked	neon	astra	111c1ea066749147401366c9ebf8e338202ff5fb	dc-mdn6p.15	crates/calc-func/src/catalogue/distributions.rs:125-132 shares the LOGNORM.INV entry logic. crates/calc-func/src/ported/normal_log_family.rs:402-413 and 480-489 apply EXP to the stored scaled normal quantile after checking for overflow. The inverse uses AS 241 tails and rational approximations at lines 109-312. Independent probes support the central interpolation and its rounding adjustment (docs/research/normal-inverse-central-2026-11-17.md:90-102).
+LOGNORM.INV	Normal	ticked	neon	astra	1c8ef577b0362a38dea61adc13be03174638d310	dc-mdn6p.15	Both spellings read all three arguments through the same path (crates/calc-func/src/catalogue/distributions.rs:125-132). In crates/calc-func/src/ported/normal_log_family.rs:402-413 and 480-489, LOGNORM.INV takes EXP of the stored NORM.INV result and returns #NUM! if that intermediate overflows. The domain checks and rounding apply across argument ranges. I found no lookup by recorded input or lognormal-specific fitted coefficients. HEAD equals the base and the request reports no new differences.
+LOGNORM.DIST	Normal bessel and others	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B09-bonds)
+LOGNORMDIST	Normal bessel and others	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S16-normal-bessel-and-others)
+Z.TEST	Normal bessel and others	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (13-normal-bessel-and-others)
+ZTEST	Normal bessel and others	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (13-normal-bessel-and-others)
+WEIBULL	Normal bessel and others	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B12-arrays)
+WEIBULL.DIST	Normal bessel and others	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B12-arrays)
+BESSELI	Normal bessel and others	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T13-normal-bessel-and-others)
+BESSELJ	Normal bessel and others	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S16-normal-bessel-and-others)
+BESSELK	Normal bessel and others	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T13-normal-bessel-and-others)
+BESSELY	Normal bessel and others	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S16-normal-bessel-and-others)
+ERF	Error functions	ticked	claude	astra	a30086154d211f98af82edf4936340e941052a65	dc-mdn6p.16	crates/calc-func/src/ported/special_dist_family.rs:10-24 uses the same function at either endpoint and subtracts the stored values. In crates/calc-func/src/ported/normal_dist_common.rs:41-83,113-127 all small arguments use one degree (4,5) rational in x². Its first two series terms agree with erf(x)/x. On an independent 1,025-point grid through 0.5 the unrounded ratio had relative error below 1e-16. This supports a genuine approximation over the interval, with no exceptions for recorded inputs.
+ERF.PRECISE	Error functions	ticked	claude	astra	a30086154d211f98af82edf4936340e941052a65	dc-mdn6p.16	crates/calc-func/src/ported/special_dist_family.rs:27-31 calls the shared ERF directly. docs/research/erf-low-bits-2026-12-05/README.md:101-127 describes how bounds from stored Horner steps left two denominator pairs in the tested range. I replayed crates/calc-func/src/ported/normal_dist_common.rs:455-515 with independent rounding. Both pairs matched the first 42 cases and only the committed pair matched the last three. Those three are included in the 11,347 fresh predictions. This supports recovery of a fixed table even though its published source remains unknown.
+ERFC	Error functions	ticked	claude	astra	a30086154d211f98af82edf4936340e941052a65	dc-mdn6p.16	crates/calc-func/src/ported/special_dist_family.rs:48-66 takes the complement of the shared ERF through magnitude 0.5, reflects the stored positive result for negative inputs and flushes subnormal tails. crates/calc-func/src/ported/normal_dist_common.rs:184-235 uses exp(-x²) times a rational, switching at the measured boundary of 4. Independent approximation calculations support the degrees and intervals. The branches apply uniformly across each range.
+ERFC.PRECISE	Error functions	ticked	claude	astra	a30086154d211f98af82edf4936340e941052a65	dc-mdn6p.16	crates/calc-func/src/ported/special_dist_family.rs:69-70 delegates directly to ERFC. The upper coefficients were searched against recorded answers, but the predicted rounding transitions and 9,600 fresh Excel checks sensitive to coefficient changes support the two fixed tables (crates/calc-func/src/ported/normal_dist_common.rs:201-220). Some neighboring tail constants give indistinguishable results. The code makes no input-specific corrections.
+COUNT	Aggregates	ticked	neon	astra	e6ef91b9fcc46214cfb07608f06a9214d5480ada	dc-mdn6p.17	crates/calc-func/src/catalogue/aggregate.rs:395-450 counts held numbers, coerces direct logicals and numeric text, and skips errors. In whole-r15-helper-cells 0001, SCAN returns #CALC! for a multi-cell LAMBDA result (crates/calc-func/src/catalogue/lambda_helpers.rs:188-205,664-668). That explains the zero and the paired SUM error without any special case in COUNT.
+GEOMEAN	Aggregates	repair	astra			dc-mdn6p.17	rework, special-casing clear: The equal-input shortcut bypasses product overflow and three root-chain words remain unexplained. See docs/research/function-sweep-2026-12/money.md
+SUM	Aggregates	ticked	neon	astra	e6ef91b9fcc46214cfb07608f06a9214d5480ada	dc-mdn6p.17	crates/calc-func/src/catalogue/aggregate.rs:92-145 checks direct errors first and adds numbers in order. The final cancellation rule is measured across scales (crates/calc-func/src/lib.rs:149-166). Ten differences involve a zero-weighted SUM and WEEKNUM return type 99, which reads prior state (crates/calc-func/src/catalogue/dates.rs:432-451). Seven involve passing nested GROUPBY arrays through LAMBDAs. The remaining SUM(G1,G2) uses opposite subnormals and is already recorded in docs/research/function-sweep-2026-12/known.md:1158.
+AVERAGE	Aggregates	ticked	neon	astra	e6ef91b9fcc46214cfb07608f06a9214d5480ada	dc-mdn6p.17	crates/calc-func/src/catalogue/aggregate.rs:223-229,263-293,1000-1021 coerces direct arguments, skips held text, logicals and blanks, and divides the adjusted sum by the number included. An empty count gives #DIV/0! through crates/calc-func/src/kernel.rs:321-326. No new differences or input-specific branches.
+AVERAGEA	Aggregates	ticked	neon	astra	e6ef91b9fcc46214cfb07608f06a9214d5480ada	dc-mdn6p.17	crates/calc-func/src/catalogue/aggregate.rs:232-236,256-284,1008-1021 counts held text as zero, includes logicals in references, skips array logicals and ignores blanks. Counting held text or FALSE without adding a numeric zero preserves the measured final cancellation behavior. The array distinction is covered by crates/calc-func/tests/acceptance.rs:5786-5795. No new differences.
+MAX	Aggregates	ticked	neon	astra	5f4d4a0103c8088da0668571038a9c44b7402fa8	dc-mdn6p.17	crates/calc-func/src/catalogue/aggregate.rs:311,347-389,1000-1021 coerces direct arguments, skips nonnumeric cells, propagates errors and selects the largest number, defaulting to zero only when none qualify. D!AC1 is already recorded under LET in docs/research/function-sweep-2026-12/known.md:872. SCAN rejects a multi-cell lambda result with #CALC! before MAX compares numbers (crates/calc-func/src/catalogue/lambda_helpers.rs:188-204,664-668). No input-specific branch.
+COUNTBLANK	Aggregates	ticked	neon	astra	5f4d4a0103c8088da0668571038a9c44b7402fa8	dc-mdn6p.17	crates/calc-func/src/catalogue/aggregate.rs:541-566 subtracts nonblank cells from a single area's size, counting empty text as blank. Lines 579-613 apply one rule to distinct empty 16-row edge blocks with cells below. The block size is measured across range boundaries (docs/research/countblank-blocks-2026-12-03/README.md:7-9). The reader checks current cells (crates/calc-engine/src/read.rs:2322-2331), so prior clearing or formatting can still matter. No fixture-specific condition or new discrepancy.
+COUNTA	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B26-aggregate)
+DEVSQ	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S17-descriptive-statistics)
+EDATE	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B12-arrays)
+GCD	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S11-elementary-rounding-and-x87)
+HSTACK	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B23-arrays)
+HYPERLINK	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S13-lookup-and-arrays)
+IRR	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S07-time-value-and-cash-flow)
+LCM	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S11-elementary-rounding-and-x87)
+MEDIAN	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S17-descriptive-statistics)
+MULTINOMIAL	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S11-elementary-rounding-and-x87)
+NPV	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S07-time-value-and-cash-flow)
+OFFSET	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B20-bonds)
+PERCENTILE	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S17-descriptive-statistics)
+PERCENTILE.EXC	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S17-descriptive-statistics)
+QUARTILE	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S17-descriptive-statistics)
+QUARTILE.EXC	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S17-descriptive-statistics)
+ROWS	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B24-cube-functions)
+PRODUCT	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: tidy, special-casing none (S17-descriptive-statistics)
+SUMPRODUCT	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B07-aggregate)
+UNICHAR	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B08-engineering)
+ACCRINTM	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B14-arrays)
+BYROW	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B01-aggregate)
+COUPDAYBS	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S09-08b-bonds)
+COUPDAYSNC	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S09-08b-bonds)
+COUPNCD	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S09-08b-bonds)
+COUPPCD	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S09-08b-bonds)
+DISC	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S09-08b-bonds)
+EOMONTH	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B17-aggregate)
+GESTEP	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S11-elementary-rounding-and-x87)
+INTRATE	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S09-08b-bonds)
+PRICEDISC	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S09-08b-bonds)
+QUOTIENT	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B20-bonds)
+RECEIVED	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S09-08b-bonds)
+WEEKNUM	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S18-information-logic-and-dates)
+YEARFRAC	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S18-information-logic-and-dates)
+YIELDDISC	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S09-08b-bonds)
+CHOOSECOLS	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B23-arrays)
+CHOOSEROWS	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B23-arrays)
+DROP	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B23-arrays)
+LARGE	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S17-descriptive-statistics)
+TAKE	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B23-arrays)
+TOCOL	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B23-arrays)
+MAKEARRAY	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B01-aggregate)
+SEQUENCE	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B19-aggregate)
+TOROW	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B23-arrays)
+TRIMRANGE	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B23-arrays)
+ACOTH	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B01-aggregate)
+CSCH	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S11-elementary-rounding-and-x87)
+DAYS360	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B02-cube-functions)
+FISHERINV	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S17-descriptive-statistics)
+SECH	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B22-cube-functions)
+SMALL	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S17-descriptive-statistics)
+TRANSPOSE	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B12-arrays)
+BIN2DEC	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S19-bases-and-bits)
+BIN2HEX	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S19-bases-and-bits)
+BIN2OCT	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S19-bases-and-bits)
+DEC2BIN	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N01-bases-and-bits)
+DEC2HEX	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N01-bases-and-bits)
+DEC2OCT	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N01-bases-and-bits)
+HEX2BIN	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S19-bases-and-bits)
+HEX2DEC	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S19-bases-and-bits)
+HEX2OCT	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S19-bases-and-bits)
+OCT2BIN	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S19-bases-and-bits)
+OCT2DEC	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S19-bases-and-bits)
+OCT2HEX	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S19-bases-and-bits)
+BITAND	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (N01-bases-and-bits)
+BITOR	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (N01-bases-and-bits)
+BITXOR	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (N01-bases-and-bits)
+BITLSHIFT	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N01-bases-and-bits)
+BITRSHIFT	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N01-bases-and-bits)
+BASE	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N01-bases-and-bits)
+ARABIC	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S19-bases-and-bits)
+ROMAN	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S19-bases-and-bits)
+COMPLEX	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B04-distributions)
+ACOS	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N02-elementary)
+ACOSH	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (N02-elementary)
+ACOT	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N02-elementary)
+ASIN	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N02-elementary)
+ASINH	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: tidy, special-casing none (N02-elementary)
+ATAN	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (N02-elementary)
+COS	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (N02-elementary)
+COSH	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N02-elementary)
+COT	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B21-arrays)
+CSC	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (N02-elementary)
+SEC	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (N02-elementary)
+SIN	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (N02-elementary)
+SINH	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N02-elementary)
+TAN	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (N02-elementary)
+EXP	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (N02-elementary)
+LN	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N02-elementary)
+LOG	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N02-elementary)
+LOG10	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N02-elementary)
+SQRT	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B17-aggregate)
+SQRTPI	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N02-elementary)
+PI	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (N02-elementary)
+DEGREES	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N02-elementary)
+RADIANS	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N02-elementary)
+SIGN	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (N03-integers-and-counting)
+INT	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S20-integers-and-counting)
+MOD	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B04-distributions)
+MROUND	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B12-arrays)
+EVEN	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N03-integers-and-counting)
+ODD	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N03-integers-and-counting)
+ISEVEN	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B04-distributions)
+ISODD	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B14-arrays)
+COMBIN	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N03-integers-and-counting)
+COMBINA	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N03-integers-and-counting)
+PERMUT	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N03-integers-and-counting)
+PERMUTATIONA	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N03-integers-and-counting)
+SUMSQ	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S20-integers-and-counting)
+HYPGEOMDIST	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N04-discrete-f-t-and-tests)
+F.DIST.RT	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N04-discrete-f-t-and-tests)
+FDIST	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N04-discrete-f-t-and-tests)
+T.DIST.RT	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N04-discrete-f-t-and-tests)
+PROB	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B06-aggregate)
+NORMSDIST	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S22-normal-and-friends)
+NORM.S.INV	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N05-normal-and-friends)
+NORMSINV	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N05-normal-and-friends)
+GAMMALN	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B11-arrays)
+GAMMALN.PRECISE	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B11-arrays)
+FISHER	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (N05-normal-and-friends)
+GAUSS	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S22-normal-and-friends)
+PHI	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: tidy, special-casing none (N05-normal-and-friends)
+STANDARDIZE	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (N05-normal-and-friends)
+MAXA	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S23-aggregates-and-ranks)
+MIN	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S23-aggregates-and-ranks)
+MINA	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S23-aggregates-and-ranks)
+MAXIFS	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B06-aggregate)
+MINIFS	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B06-aggregate)
+COUNTIF	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B06-aggregate)
+COUNTIFS	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B06-aggregate)
+PERCENTILE.INC	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B06-aggregate)
+QUARTILE.INC	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B04-distributions)
+RANK	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N06-aggregates-and-ranks)
+RANK.AVG	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N06-aggregates-and-ranks)
+RANK.EQ	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N06-aggregates-and-ranks)
+DATE	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B26-aggregate)
+DATEDIF	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S24-dates-times-and-money)
+DAY	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N07-dates-times-and-money)
+DAYS	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N07-dates-times-and-money)
+HOUR	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S24-dates-times-and-money)
+ISOWEEKNUM	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N07-dates-times-and-money)
+MINUTE	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S24-dates-times-and-money)
+MONTH	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N07-dates-times-and-money)
+SECOND	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S24-dates-times-and-money)
+TIME	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (N07-dates-times-and-money)
+WEEKDAY	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N07-dates-times-and-money)
+YEAR	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N07-dates-times-and-money)
+COUPNUM	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B23-arrays)
+PDURATION	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N07-dates-times-and-money)
+SLN	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B22-cube-functions)
+TBILLYIELD	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N07-dates-times-and-money)
+FINDB	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N08-text-pieces)
+LEFTB	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S25-text-pieces)
+RIGHT	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B10-aggregate)
+MID	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N08-text-pieces)
+MIDB	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N08-text-pieces)
+LENB	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N08-text-pieces)
+REPLACE	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N08-text-pieces)
+REPLACEB	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N08-text-pieces)
+SUBSTITUTE	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B10-aggregate)
+EXACT	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (N08-text-pieces)
+CONCATENATE	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N08-text-pieces)
+TRIM	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: tidy, special-casing none (N08-text-pieces)
+CLEAN	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N08-text-pieces)
+CHAR	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S26-characters-and-scripts)
+ASC	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B10-aggregate)
+DBCS	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B10-aggregate)
+BAHTTEXT	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S26-characters-and-scripts)
+FIXED	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S26-characters-and-scripts)
+T	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S26-characters-and-scripts)
+ENCODEURL	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B12-arrays)
+PHONETIC	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S26-characters-and-scripts)
+AND	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S27-logic-and-information)
+OR	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S27-logic-and-information)
+XOR	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S27-logic-and-information)
+IFS	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B12-arrays)
+ISBLANK	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B18-bonds)
+ISERR	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B04-distributions)
+ISLOGICAL	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B04-distributions)
+ISNA	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B24-cube-functions)
+ISNUMBER	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B14-arrays)
+ISREF	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B19-aggregate)
+ISTEXT	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B04-distributions)
+VSTACK	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B23-arrays)
+FLATTEN	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N11-arrays-and-hosts)
+AREAS	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B19-aggregate)
+RTD	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B11-arrays)
+FIELDVALUE	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S28-arrays-and-hosts)
+FILTERXML	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B20-bonds)
+HAS	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N11-arrays-and-hosts)
+HASALL	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N11-arrays-and-hosts)
+HASANY	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (N11-arrays-and-hosts)
+IMPORTCSV	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B17-aggregate)
+IMPORTTEXT	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B17-aggregate)
+BYCOL	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B01-aggregate)
+SCAN	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B01-aggregate)
+CUBEKPIMEMBER	Cube	check	astra			dc-mdn6p.18	check, special-casing none: Valid KPI metadata is absent from the model and remains a genuine capability gap. See docs/research/function-sweep-2026-12/money.md
+CUBEMEMBER	Cube	ticked	sol	astra	8f2720f01aa8ead450684f813d2cafd82ea2b019	dc-mdn6p.18	crates/calc-func/src/catalogue/cube_functions.rs:155-171,196-235 defers member arrays and references until connection lookup. Scalar errors and caption errors retain their precedence. The tuple check rejects repeated hierarchies uniformly. All 37 retained cases matched.
+CUBEMEMBERPROPERTY	Cube	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B24-cube-functions)
+CUBERANKEDMEMBER	Cube	check	astra			dc-mdn6p.18	check, special-casing none: Verify real-model rank, caption and set-expression semantics. See docs/research/function-sweep-2026-12/money.md
+CUBESET	Cube	ticked	sol	astra	8f2720f01aa8ead450684f813d2cafd82ea2b019	dc-mdn6p.18	crates/calc-catalogue/src/ported.rs:760 and crates/calc-func/src/catalogue/cube_functions.rs:155-174,287-329 keep the set expression intact while reading the caption and sort arguments per cell. This explains the error order without testing for any recorded input. All 49 retained cases matched.
+CUBESETCOUNT	Cube	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B16-bonds)
+CUBEVALUE	Cube	ticked	sol	astra	8f2720f01aa8ead450684f813d2cafd82ea2b019	dc-mdn6p.18	crates/calc-func/src/catalogue/cube_functions.rs:155-171,266-285 applies the same rule to every member argument. Scalar errors propagate before lookup and held filters are read afterward. The column-wide sum rule in crates/calc-func/src/cube.rs:867-915 documents the remaining uncertainty in its scaling threshold. All 31 retained cases matched.
+GROUPBY	Grouping	repair	astra			dc-mdn6p.19	rework, special-casing doubtful: Role-specific error precedence, aggregate execution order and callback retention need repair. `C/grouping.rs:82–107,464–539,821–902` See docs/research/function-sweep-2026-12/eval.md
+PIVOTBY	Grouping	repair	astra			dc-mdn6p.19	rework, special-casing doubtful: Filter precedence, value ranking and total layout have contradictory cases. `C/grouping.rs:1127–1150,1209–1265` See docs/research/function-sweep-2026-12/eval.md
+TYPE	Logic and information	repair	astra			dc-mdn6p.20	rework, special-casing doubtful: Correct ordinary classification, but nested boxed arrays can reach a scalar-only refusal. `C/information.rs:391–421` See docs/research/function-sweep-2026-12/eval.md
+DELTA	Logic and information	check	neon			dc-mdn6p.20	read as reasonable, no special-casing; 2 known wrong answers
+TRUE	Logic and information	check	neon			dc-mdn6p.20	read as reasonable, no special-casing; Neon's questions not asked yet
+FALSE	Logic and information	check	neon			dc-mdn6p.20	read as reasonable, no special-casing; Neon's questions not asked yet
+IF	Logic and information	repair	astra			dc-mdn6p.20	rework, special-casing doubtful: Preserve lazy selection and the actual pending element across waits. `R:3467–3487,3729–3733` See docs/research/function-sweep-2026-12/eval.md
+IFERROR	Logic and information	repair	astra			dc-mdn6p.20	rework, special-casing clear: Fallback demand, suspended selection and returned-array interpretation overlap. `R:3492–3567,3607–3617` See docs/research/function-sweep-2026-12/eval.md
+IFNA	Logic and information	check	neon			dc-mdn6p.20	read as reasonable, no special-casing; Neon's questions not asked yet
+ERROR.TYPE	Logic and information	check	neon			dc-mdn6p.20	read as reasonable, no special-casing; Neon's questions not asked yet
+ISERROR	Logic and information	check	astra			dc-mdn6p.20	check, special-casing none: Scalar predicate is sound. Verify suspended, lifted and boxed inputs. `C/information.rs:125–133` See docs/research/function-sweep-2026-12/eval.md
+ISNONTEXT	Logic and information	check	neon			dc-mdn6p.20	read as reasonable, no special-casing; Neon's questions not asked yet
+N	Logic and information	repair	astra			dc-mdn6p.20	rework, special-casing doubtful: Resolve subnormal reference behavior and centralize array exposure. `C/information.rs:289–338,439–469` See docs/research/function-sweep-2026-12/eval.md
+NA	Logic and information	check	neon			dc-mdn6p.20	read as reasonable, no special-casing; Neon's questions not asked yet
+LET	LET and LAMBDA	repair	astra			dc-mdn6p.21	rework, special-casing clear: Binding and return transitions lose or change array interpretations. `R:5485–5506` See docs/research/function-sweep-2026-12/eval.md
+LAMBDA	LET and LAMBDA	repair	astra			dc-mdn6p.21	rework, special-casing doubtful: Dual body execution and synchronous invocation cannot reliably preserve suspended work. `R:3760–3867` See docs/research/function-sweep-2026-12/eval.md
+MAP	LET and LAMBDA	repair	astra			dc-mdn6p.21	rework, special-casing clear: F2 loses a child and callback-cell admission rejects valid scalar interpretations. `R:3786`, `C/lambda_helpers.rs:188–205` See docs/research/function-sweep-2026-12/eval.md
+REDUCE	LET and LAMBDA	repair	astra			dc-mdn6p.21	rework, special-casing clear: Accumulator exposure uses timing and read-history heuristics, with a status-order failure. `C/lambda_helpers.rs:686–712` See docs/research/function-sweep-2026-12/eval.md
+ISOMITTED	LET and LAMBDA	open				dc-mdn6p.21	was missing from the old list
+COTH	Elementary	check	claude			dc-mdn6p.22	repaired by the distribution lane (dc-51lkt, 00abec6d8)
+TANH	Elementary	check	claude			dc-mdn6p.22	repaired by the distribution lane (dc-51lkt, 00abec6d8)
+ABS	Elementary	check	neon			dc-mdn6p.22	read as reasonable, no special-casing; 13 known wrong answers
+ROUND	Elementary	check	neon			dc-mdn6p.22	read as reasonable, no special-casing; 8 known wrong answers
+FACT	Elementary	check	neon			dc-mdn6p.22	read as reasonable, no special-casing; 1 known wrong answer
+FACTDOUBLE	Elementary	check	neon			dc-mdn6p.22	read as reasonable, no special-casing; 1 known wrong answer
+JIS	Add-in, web and outside	deferred				dc-mdn6p.23	left out by the owner
+EUROCONVERT	Add-in, web and outside	check	astra			dc-mdn6p.23	check, special-casing none: Fixed-rate conversion is coherent, while quotient precision and additional host contexts need validation. See docs/research/function-sweep-2026-12/money.md
+IMAGE	Add-in, web and outside	open				dc-mdn6p.23	was missing from the old list
+WEBSERVICE	Add-in, web and outside	open				dc-mdn6p.23	was missing from the old list
+CALL	Add-in, web and outside	open				dc-mdn6p.23	was missing from the old list
+REGISTER.ID	Add-in, web and outside	open				dc-mdn6p.23	was missing from the old list
+COPILOT	Add-in, web and outside	deferred				dc-mdn6p.23	left out by the owner
+DETECTLANGUAGE	Add-in, web and outside	deferred				dc-mdn6p.23	left out by the owner
+PY	Add-in, web and outside	deferred				dc-mdn6p.23	left out by the owner
+STOCKHISTORY	Add-in, web and outside	deferred				dc-mdn6p.23	left out by the owner
+TRANSLATE	Add-in, web and outside	deferred				dc-mdn6p.23	left out by the owner

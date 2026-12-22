@@ -105,6 +105,103 @@ pub(crate) fn with_event_read<T>(
     })
 }
 
+/// An event handler that waits for the page, for the delivery that goes on with it.
+pub(crate) struct PausedRaise {
+    name: String,
+    /// Which event of its delivery it handles, and which subscriber of that event it is.
+    raise: usize,
+    handler: usize,
+    lease: u64,
+    refused: Option<EventRefusal>,
+}
+
+/// One delivery of a host event ([`LoadedProject::deliver_event`]), which raises one or more VBA events.
+#[derive(Default)]
+struct Delivery {
+    raised: usize,
+    /// The handler that waited and is still ahead. The events before its own are done.
+    resumes: Option<PausedRaise>,
+    /// A handler of its own events waits.
+    paused: bool,
+}
+
+/// A procedure that a running one started with `Application.Run`, while it waits for the page.
+pub(crate) struct PausedProcedure {
+    bound: api::BoundProcedure,
+    args: Vec<calcvba_runtime::Variant>,
+}
+
+thread_local! {
+    /// The deliveries whose events may wait, innermost last. `None` marks a running handler, whose own events
+    /// belong to their own delivery.
+    static DELIVERIES: RefCell<Vec<Option<Delivery>>> = const { RefCell::new(Vec::new()) };
+}
+
+struct DeliveryScope;
+
+impl DeliveryScope {
+    fn enter(delivery: Option<Delivery>) -> Self {
+        DELIVERIES.with_borrow_mut(|deliveries| deliveries.push(delivery));
+        Self
+    }
+    /// The delivery of the event whose handler runs in the current scope.
+    fn handled(use_it: impl FnOnce(&mut Delivery)) {
+        DELIVERIES.with_borrow_mut(|deliveries| deliveries.iter_mut().rev().nth(1)?.as_mut().map(use_it));
+    }
+    fn current<T>(use_it: impl FnOnce(&mut Delivery) -> T) -> Option<T> {
+        DELIVERIES.with_borrow_mut(|deliveries| deliveries.last_mut()?.as_mut().map(use_it))
+    }
+}
+
+impl Drop for DeliveryScope {
+    fn drop(&mut self) {
+        DELIVERIES.with_borrow_mut(|deliveries| deliveries.pop());
+    }
+}
+
+/// Whether the current delivery goes back to a handler that waited: what it checked on the way there held then.
+pub fn resuming() -> bool {
+    DeliveryScope::current(|delivery| delivery.resumes.is_some()).unwrap_or(false)
+}
+
+/// Where the events that no VBA run raised may wait: set by a host whose page answers prompts.
+#[derive(Default)]
+pub struct EventPage {
+    pub answers: std::cell::Cell<bool>,
+    /// The event that waits.
+    pub waiting: RefCell<Option<PausedEvent>>,
+}
+
+/// The prompts of a host event no VBA run raised, while one of its handlers waits. Dropping it gives the handler up.
+pub struct PausedEvent {
+    session: Rc<OwnedSession>,
+    exchange: RefCell<Exchange>,
+}
+
+impl PausedEvent {
+    /// The question the handler waits at, once.
+    pub fn question(&mut self) -> Option<DialogQuestion> {
+        self.exchange.get_mut().question.take()
+    }
+    /// The VBA event whose handler waits.
+    pub fn event(&self) -> String {
+        self.exchange.borrow().handlers.last().map(|waited| waited.name.clone()).unwrap_or_default()
+    }
+    /// The answer, for the delivery that goes on.
+    pub fn answer(&mut self, reply: DialogReply) {
+        self.exchange.get_mut().reply = Some(reply);
+    }
+}
+
+impl Drop for PausedEvent {
+    fn drop(&mut self) {
+        if !self.exchange.get_mut().handlers.is_empty() {
+            api::Session::cancel_waiting(&*self.session);
+            crate::forms::end_failed_run();
+        }
+    }
+}
+
 enum EventFailure {
     Runtime(String),
     Host(String),
@@ -521,11 +618,29 @@ impl EventSource {
         arguments: &mut [api::Value],
         context: Option<&dyn EventReadContext>,
         max_steps: u64,
-        lease: u64,
+        mut lease: u64,
     ) -> Result<(), EventFailure> {
+        let mut waited = None;
+        let raise = DeliveryScope::current(|delivery| {
+            delivery.raised += 1;
+            waited = delivery.resumes.take_if(|waited| waited.raise < delivery.raised);
+            (delivery.raised - 1, delivery.resumes.is_some())
+        });
+        if let Some((_, true)) = raise {
+            return Ok(());
+        }
+        // Its Target is valid under the lease it was raised with.
+        if let Some(waited) = &waited {
+            lease = waited.lease;
+        }
+        let may_wait = raise.map(|(raise, _)| raise)
+            .filter(|_| crate::dialog::exchange(|_| ()).is_some())
+            .filter(|_| !callback_active() || calcvba_hal::wait::allowed());
+        let mut waiting = Waiting { raise: may_wait, waited };
+        let _handler = DeliveryScope::enter(None);
         if callback_active() {
             match api::with_native_callback_context(|budget| {
-                self.raise_in_context(name, arguments, context, budget, lease, true)
+                self.raise_in_context(name, arguments, context, budget, lease, true, &mut waiting)
             }) {
                 Ok(result) => return result,
                 Err(_) if RUN_DEPTH.with(|d| d.get() > 0) => {}
@@ -539,9 +654,10 @@ impl EventSource {
         let mut budget = api::TypedContext {
             remaining_blocks: max_steps,
         };
-        self.raise_in_context(name, arguments, context, &mut budget, lease, false)
+        self.raise_in_context(name, arguments, context, &mut budget, lease, false, &mut waiting)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn raise_in_context(
         &self,
         name: &str,
@@ -550,17 +666,31 @@ impl EventSource {
         budget: &mut api::TypedContext,
         lease: u64,
         nested: bool,
+        waiting: &mut Waiting,
     ) -> Result<(), EventFailure> {
+        use calcvba_hal::wait;
         let ids = self.hub.matching_ids(name);
-        let refused = RefCell::new(None);
+        let waited = waiting.waited.take();
+        let first = waited.as_ref().map_or(0, |waited| waited.handler);
+        let resumes = waited.is_some();
+        let refused = RefCell::new(waited.and_then(|waited| waited.refused));
+        let mut paused = None;
         let result = crate::runtime::spreadsheet::with_context(&EventSpreadsheet, || {
             EVENT_SCOPE.set((context, lease, &refused), || {
                 api::with_native_call(budget, || {
-                    for id in ids {
+                    for (handler, id) in ids.into_iter().enumerate().skip(first) {
                         // Release the source table before entering user code. A reset/drop can
                         // unsubscribe a later callback; a newly subscribed callback waits for a new event.
                         if let Some(callback) = self.hub.callback(id) {
-                            callback(arguments).map_err(|number| {
+                            let how = if resumes && handler == first { wait::Delivery::Resume } else { wait::Delivery::Start };
+                            let delivery = waiting.raise.map(|_| wait::deliver(how));
+                            let told = callback(arguments);
+                            drop(delivery);
+                            if waiting.raise.is_some() && wait::take_paused() {
+                                paused = Some(handler);
+                                return Ok(());
+                            }
+                            told.map_err(|number| {
                                 crate::runtime::Error::Backend(format!(
                                     "VBA {name} event failed ({number}, dc-hsa5.12)"
                                 ))
@@ -577,6 +707,14 @@ impl EventSource {
             })
         })
         .map_err(|e| format!("{e} (dc-hsa5.12)"));
+        if let (Some(handler), Some(raise)) = (paused, waiting.raise) {
+            let refused = refused.into_inner();
+            DeliveryScope::handled(|delivery| delivery.paused = true);
+            crate::dialog::exchange(|exchange| {
+                exchange.handlers.push(PausedRaise { name: name.to_owned(), raise, handler, lease, refused });
+            });
+            return Err(EventFailure::Host(format!("VBA {name} waits for an answer")));
+        }
         if result.is_err() && !nested {
             crate::forms::end_failed_run();
         }
@@ -620,6 +758,12 @@ impl EventSource {
     }
 }
 
+/// How one raise may wait: its place in the delivery when it may, and the handler that waited before.
+struct Waiting {
+    raise: Option<usize>,
+    waited: Option<PausedRaise>,
+}
+
 /// One argument of a procedure a host runs by name.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ProcedureArg {
@@ -658,6 +802,8 @@ pub enum ProcedureError {
     NotAvailableHere { facility: Unavailable, member: String },
     Budget,
     Backend(String),
+    /// Not an end: the nested procedure waits for the page, and the call that started it is made again.
+    Waiting,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -836,6 +982,55 @@ impl super::LoadedProject {
         self.run_with_arguments(module, name, Some(argument), arguments, max_steps, true).0
     }
 
+    fn identity(&self) -> usize {
+        Rc::as_ptr(&self.session).addr()
+    }
+
+    /// Deliver one host event through `call`, which raises its VBA events. A handler of theirs may wait for an
+    /// answer (`true`): the delivery is then made again with `resumes`, and goes on from that handler. Events of a
+    /// macro wait with its run, and others in `page`.
+    pub fn deliver_event<T>(&self, resumes: bool, page: &EventPage, call: impl FnOnce() -> T) -> (T, bool) {
+        let deliver = |call: &mut dyn FnMut()| {
+            let resumes = crate::dialog::exchange(|exchange| if resumes { exchange.handlers.pop() } else { None }).flatten();
+            let _scope = DeliveryScope::enter(Some(Delivery { resumes, ..Delivery::default() }));
+            call();
+            DeliveryScope::current(|delivery| delivery.paused) == Some(true)
+        };
+        let mut call = Some(call);
+        let mut result = None;
+        let mut once = || result = call.take().map(|call| call());
+        let paused = match crate::dialog::exchange(|exchange| exchange.project) {
+            Some(project) if project == self.identity() => {
+                let paused = deliver(&mut once);
+                if paused && callback_active() {
+                    crate::dialog::exchange(|exchange| exchange.event_waits = true);
+                }
+                paused
+            }
+            None if page.answers.get() && !callback_active() => {
+                let event = page.waiting.take().unwrap_or_else(|| PausedEvent {
+                    session: self.session.clone(),
+                    exchange: RefCell::new(Exchange { project: self.identity(), ..Exchange::default() }),
+                });
+                let paused = crate::dialog::exchanging(&event.exchange, || deliver(&mut once));
+                if paused {
+                    page.waiting.replace(Some(event));
+                } else if resumes {
+                    // Nothing of the handler is left, unless its event no longer reached it.
+                    api::Session::cancel_waiting(&*self.session);
+                }
+                paused
+            }
+            // Another project's run: its page cannot keep this one's handler.
+            _ => {
+                let _scope = DeliveryScope::enter(None);
+                once();
+                false
+            }
+        };
+        (result.expect("the event was delivered"), paused)
+    }
+
     /// [`run_procedure_recorded`](Self::run_procedure_recorded) for a caller that can answer the
     /// procedure's prompts later: at one the run is paused, and the caller gets the question.
     pub fn run_procedure_waiting(
@@ -859,13 +1054,58 @@ impl super::LoadedProject {
             session: self.session.clone(),
             lease: next_lease(),
             max_steps,
+            callbacks: api::TypedContext { remaining_blocks: max_steps },
             refused: RefCell::default(),
             host_refused: None,
             denials: Vec::new(),
-            exchange: RefCell::default(),
+            exchange: RefCell::new(Exchange { project: self.identity(), ..Exchange::default() }),
             waiting: false,
         };
         run.slice(|session| api::Session::call_bound_waiting(session, &call.bound, &call.args, max_steps))
+    }
+
+    /// Go on with the procedure that `Application.Run` started and that waited, when the call that is made
+    /// again started it. It may wait once more ([`ProcedureError::Waiting`]).
+    pub fn resume_procedure(&self, max_steps: u64) -> Option<Result<ProcedureResult, ProcedureError>> {
+        use calcvba_hal::wait;
+        if !wait::repeated() || crate::dialog::exchange(|exchange| exchange.project) != Some(self.identity()) {
+            return None;
+        }
+        let PausedProcedure { bound, args } = crate::dialog::exchange(|exchange| exchange.procedures.pop()).flatten()?;
+        let _ = wait::take_repeated();
+        let (result, _) = self.nest(max_steps, |_| {
+            match self.call_nested(wait::Delivery::Resume, &bound, &args) {
+                None => Err(ProcedureError::Waiting),
+                Some(Ok(value)) => finish_call(&self.session, Ok(value), None, None),
+                Some(Err(error)) => Err(map_error(error)),
+            }
+        });
+        Some(result)
+    }
+
+    /// Run a procedure on the run of this project that is waiting for the host. `None` when it waits for the page:
+    /// the host call that started it then fails, and is made again ([`Self::resume_procedure`]).
+    fn call_nested(
+        &self,
+        how: calcvba_hal::wait::Delivery,
+        bound: &api::BoundProcedure,
+        args: &[calcvba_runtime::Variant],
+    ) -> Option<Result<calcvba_runtime::Variant, api::Error>> {
+        use calcvba_hal::wait;
+        let may_wait = wait::allowed()
+            && crate::dialog::exchange(|exchange| exchange.project) == Some(self.identity());
+        let delivery = may_wait.then(|| wait::deliver(how));
+        let result = api::Session::call_bound_reentrant(&*self.session, bound, args);
+        drop(delivery);
+        if !may_wait || !wait::take_paused() {
+            return Some(result);
+        }
+        assert!(wait::request(), "a procedure waits only where its call can");
+        crate::dialog::exchange(|exchange| {
+            exchange.procedures.push(PausedProcedure { bound: bound.clone(), args: args.to_vec() });
+            exchange.results.push(None);
+        });
+        None
     }
 
     fn run_with_arguments(
@@ -877,8 +1117,16 @@ impl super::LoadedProject {
         max_steps: u64,
         getter: bool,
     ) -> (Result<ProcedureResult, ProcedureError>, Vec<(String, String)>) {
-        // A nested run (`Application.Run` from a procedure) leaves its denials in the log for the
-        // outermost run to return.
+        self.nest(max_steps, |nested| self.run_inner(module, name, leading, arguments, max_steps, nested, getter))
+    }
+
+    /// Make a call that may be nested in another (`Application.Run` from a procedure), which `call` is told. A nested
+    /// one leaves its denials in the log for the outermost to return.
+    fn nest(
+        &self,
+        max_steps: u64,
+        call: impl FnOnce(bool) -> Result<ProcedureResult, ProcedureError>,
+    ) -> (Result<ProcedureResult, ProcedureError>, Vec<(String, String)>) {
         let depth = RUN_DEPTH.with(|d| d.replace(d.get() + 1));
         let start = if depth == 0 {
             OBJECT_DENIALS.with(|d| d.borrow_mut().clear());
@@ -886,8 +1134,9 @@ impl super::LoadedProject {
         } else {
             OBJECT_DENIALS.with(|d| d.borrow().len())
         };
-        let result = self.run_inner(module, name, leading, arguments, max_steps, depth > 0, getter);
-        let result = if depth == 0 { end_run(result, max_steps) } else { result };
+        let result = call(depth > 0);
+        let waits = matches!(result, Err(ProcedureError::Waiting));
+        let result = if depth == 0 && !waits { end_run(result, max_steps) } else { result };
         RUN_DEPTH.with(|d| d.set(depth));
         let denials = OBJECT_DENIALS.with(|d| {
             if depth == 0 {
@@ -1009,7 +1258,9 @@ impl super::LoadedProject {
             };
             crate::runtime::spreadsheet::with_context(&EventSpreadsheet, call)
         } else {
-            let reentrant = api::Session::call_bound_reentrant(&*self.session, &bound, &args);
+            let Some(reentrant) = self.call_nested(calcvba_hal::wait::Delivery::Start, &bound, &args) else {
+                return Err(ProcedureError::Waiting);
+            };
             match reentrant {
                 Err(api::Error::Reentry) => {
                     // No procedure of this session is running further up this thread: a top-level call.
@@ -1017,19 +1268,22 @@ impl super::LoadedProject {
                     // context of that run is already in place.
                     let call = || {
                         EVENT_SCOPE.set((None, lease, &refused), || {
-                            api::Session::call_bound(&*self.session, &bound, &args, max_steps).map_err(
-                                |e| {
-                                    *failure.borrow_mut() = Some(e);
-                                    crate::runtime::Error::Backend(String::new())
-                                },
-                            )
+                            // The pinned dynamic entry has no typed context. Share one
+                            // allowance across provider callbacks for this whole macro.
+                            let mut callbacks = api::TypedContext { remaining_blocks: max_steps };
+                            api::with_native_call(&mut callbacks, || {
+                                api::Session::call_bound(&*self.session, &bound, &args, max_steps)
+                            }).map_err(|e| {
+                                *failure.borrow_mut() = Some(e);
+                                crate::runtime::Error::Backend(String::new())
+                            })
                         })
                     };
                     if nested {
-                    call()
-                } else {
-                    crate::runtime::spreadsheet::with_context(&EventSpreadsheet, call)
-                }
+                        call()
+                    } else {
+                        crate::runtime::spreadsheet::with_context(&EventSpreadsheet, call)
+                    }
                 }
                 other => other.map_err(|e| {
                     *failure.borrow_mut() = Some(e);
@@ -1125,6 +1379,7 @@ pub struct PausedRun {
     session: Rc<OwnedSession>,
     lease: u64,
     max_steps: u64,
+    callbacks: api::TypedContext,
     refused: RefCell<Option<EventRefusal>>,
     /// The first refusal the spreadsheet context recorded, which decides the outcome.
     host_refused: Option<crate::runtime::Error>,
@@ -1151,7 +1406,7 @@ impl PausedRun {
         let context = crate::dialog::exchanging(&self.exchange, || {
             crate::runtime::spreadsheet::with_context(&EventSpreadsheet, || {
                 EVENT_SCOPE.set((None, self.lease, &self.refused), || {
-                    progress = Some(call(&self.session));
+                    progress = Some(api::with_native_call(&mut self.callbacks, || call(&self.session)));
                 });
                 Ok(())
             })

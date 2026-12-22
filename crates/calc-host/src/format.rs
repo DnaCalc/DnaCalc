@@ -507,11 +507,9 @@ impl FormatPatch {
 }
 fn defaults(table: &mut StyleTable) {
     if table.fonts.is_empty() {
-        table.fonts.push(Font {
-            name: Some("Calibri".into()),
-            size: Some("11".into()),
-            ..Default::default()
-        });
+        // The font the workbook has had so far: the first format must not give the other cells a new one.
+        let (name, size) = crate::facts::default_font(table).map_or((None, None), |(name, size)| (Some(name.into()), Some(size.to_string())));
+        table.fonts.push(Font { name, size, ..Default::default() });
     }
     if table.fills.is_empty() {
         table.fills.extend([

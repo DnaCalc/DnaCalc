@@ -1,8 +1,9 @@
 # Publishing DNA Calc - Formula Explorer and DNA Calc: the owner's steps (dc-ysl.5)
 
 The plan is `docs/plan/PUBLISHING_PLAN.md`; the tools are `cargo xtask site`
-(`tools/xtask-harness/src/site.rs`), `deploy/host/dnacalc-site-receive` and `deploy/caddy/`. Every
-publish is run or approved by the owner.
+(`tools/xtask-harness/src/site.rs`), `deploy/host/dnacalc-site-receive` and `deploy/caddy/`. The
+nightly build publishes `content` after every night that passes (owner, 2026-12-22;
+`tools/xtask/src/nightly.rs`). Every other publish is run or approved by the owner.
 
 | Site | Host | Root on the host |
 |---|---|---|

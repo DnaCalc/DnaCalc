@@ -12,6 +12,9 @@ use calc_host::{ChartKind, ChartView, PlotView};
 use std::fmt::Write;
 
 const AXIS: &str = "#595959";
+/// Text a file gives no colour: black, 10 points and an 18 point title that is not bold
+/// (Excel 16.0 pictures of 2026-12-22, dc-a5pyx).
+const TEXT: &str = "#000000";
 const GRID: &str = "#d9d9d9";
 
 /// `text` with XML's special characters escaped.
@@ -44,7 +47,20 @@ fn axis_label(chart: &ChartView, axis_id: u32, value: f64, step: f64) -> String 
     let format = chart.axes.iter().find(|axis| axis.id == axis_id).and_then(|axis| axis.number_format.as_deref());
     format.and_then(|code| calc_func::cell_text(&chart.format_profile, chart.date_system,
         &calc_value::CalcValue::number(value), code).ok())
-        .unwrap_or_else(|| label(value, step))
+        .unwrap_or_else(|| {
+            if chart.plots.iter().any(|plot| plot.percent && plot.axis_ids.contains(&axis_id)) {
+                format!("{}%", (value * 100.).round())
+            } else {
+                label(value, step)
+            }
+        })
+}
+/// A bar's width and how far the next series' bar starts after it, for `count` bars side by side in `band`: the gap
+/// and the overlap are shares of a bar.
+fn bar_widths(plot: &PlotView, band: f64, count: usize) -> (f64, f64) {
+    let step = 1. - plot.bar_overlap;
+    let width = band / (1. + (count.max(1) - 1) as f64 * step + plot.bar_gap);
+    (width, width * step)
 }
 
 /// A validated explicit gridline RGB, or the existing default.
@@ -68,7 +84,64 @@ fn font_pixels(chart: &ChartView) -> f64 {
         .text_style
         .size
         .filter(|n| (100..=40900).contains(n))
-        .map_or(11., |n| f64::from(n) / 100. * 96. / 72.)
+        .map_or(10. * 96. / 72., |n| f64::from(n) / 100. * 96. / 72.)
+}
+/// The pixels of one element's text: its own size, or the chart's.
+fn element_pixels(chart: &ChartView, target: &str) -> f64 {
+    chart
+        .element_text
+        .get(target)
+        .and_then(|style| style.size)
+        .filter(|n| (100..=40900).contains(n))
+        .map_or_else(|| font_pixels(chart), |n| f64::from(n) / 100. * 96. / 72.)
+}
+/// How much larger than 11 pixels an axis's labels are: the layout's distances are for 11.
+fn axis_room(chart: &ChartView, axis: u32) -> f64 {
+    element_pixels(chart, &format!("axis:{axis}")) / 11.
+}
+/// How the names along a category axis are drawn.
+#[derive(Clone, Copy)]
+struct CategoryLabels {
+    /// Turned 45 degrees, as Excel does when they do not fit side by side.
+    turned: bool,
+    /// One name in this many is drawn.
+    every: usize,
+    /// The room under the plot.
+    height: f64,
+    /// The most characters a name shows.
+    characters: usize,
+}
+fn category_labels(chart: &ChartView, plot: &PlotView, axis: u32, count: usize, area: &Area, width: f64) -> CategoryLabels {
+    if chart.axes.iter().any(|a| a.id == axis && a.tick_labels_hidden) {
+        return CategoryLabels { turned: false, every: 1, height: 18., characters: usize::MAX };
+    }
+    let pixels = element_pixels(chart, &format!("axis:{axis}"));
+    let widest = plot.series.iter().find(|s| !s.categories.is_empty()).map_or_else(
+        || count.to_string().len(),
+        |s| s.categories.iter().flatten().map(|v| text_of(v).chars().count()).max().unwrap_or(1),
+    ) as f64 * pixels * 0.55;
+    let band = width / count.max(1) as f64;
+    let level = 18. / 11. * pixels;
+    if widest <= band {
+        return CategoryLabels { turned: false, every: 1, height: level, characters: usize::MAX };
+    }
+    let slope = std::f64::consts::FRAC_1_SQRT_2;
+    let most = ((area.bottom - area.top) * 0.4).max(level);
+    let height = (widest * slope + level).min(most);
+    CategoryLabels {
+        turned: true,
+        // Turned lines need their own height between them, measured along the axis.
+        every: ((pixels * 1.2 / slope / band.max(0.01)).ceil() as usize).max(1),
+        height,
+        characters: (((height - level) / slope / (pixels * 0.55)).ceil() as usize).max(1),
+    }
+}
+/// A name cut to `most` characters, the last an ellipsis.
+fn shortened(text: String, most: usize) -> String {
+    if text.chars().count() <= most {
+        return text;
+    }
+    text.chars().take(most.saturating_sub(1)).chain(['\u{2026}']).collect()
 }
 /// Generated SVG attributes are double quoted; only text tags enter this formatter.
 fn svg_attribute(tag: &mut String, name: &str, value: &str) {
@@ -94,7 +167,7 @@ fn text_colour(svg: String, chart: &ChartView) -> String {
         };
         let mut tag = rest[..=end].to_owned();
         if let Some(color) = &chart.text_style.color {
-            if tag.contains(&format!("fill=\"{AXIS}\"")) {
+            if tag.contains(&format!("fill=\"{TEXT}\"")) {
                 svg_attribute(&mut tag, "fill", &format!("#{}", escape(color)));
             }
         }
@@ -198,17 +271,10 @@ pub fn chart_comparison_svg(
 fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usize>) -> String {
     let mut svg = String::new();
     let text_pixels = font_pixels(chart);
-    let family = chart
-        .text_style
-        .family
-        .as_ref()
-        .map(|s| {
-            format!(
-                "\"{}\",Calibri,'Segoe UI',system-ui,sans-serif",
-                s.replace('\\', "\\\\").replace('"', "\\\"")
-            )
-        })
-        .unwrap_or_else(|| "Calibri,'Segoe UI',system-ui,sans-serif".into());
+    let family = format!(
+        "\"{}\",Calibri,'Segoe UI',system-ui,sans-serif",
+        chart.text_style.family.as_ref().unwrap_or(&chart.body_font).replace('\\', "\\\\").replace('"', "\\\"")
+    );
     let weight = if chart.text_style.bold == Some(true) {
         "700"
     } else {
@@ -232,13 +298,21 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
     );
     let mut top = 10.0;
     if let Some(title) = &chart.title {
+        let pixels = chart
+            .element_text
+            .get("title")
+            .and_then(|style| style.size)
+            .or(chart.text_style.size.map(|size| size.saturating_mul(6) / 5))
+            .filter(|n| (100..=40900).contains(n))
+            .map_or(24., |n| f64::from(n) / 100. * 96. / 72.);
         let _ = write!(
             svg,
-            "<text data-dnacalc=\"chart-title\" data-chart-text=\"title\" x=\"{:.1}\" y=\"22\" text-anchor=\"middle\" font-size=\"14\" font-weight=\"600\" fill=\"{AXIS}\">{}</text>",
+            "<text data-dnacalc=\"chart-title\" data-chart-text=\"title\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" font-size=\"{pixels:.2}\" font-weight=\"400\" fill=\"{TEXT}\">{}</text>",
             width / 2.0,
+            10. + pixels * 0.86,
             escape(title)
         );
-        top = 34.0;
+        top = pixels + 20.;
     }
     if !calc_host::chart::axes_associated(chart) {
         axis_notice(
@@ -257,16 +331,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
     if chart.plots.len() > 1 && !calc_host::chart::combination_supported(chart) {
         let _ = write!(
             svg,
-            "<text data-dnacalc=\"chart-notice\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{AXIS}\">Combination chart preserved; its plots are not drawn here</text></svg>",
-            width / 2.,
-            height / 2.
-        );
-        return text_colour(svg, chart);
-    }
-    if chart.plots.iter().any(|p| p.percent) {
-        let _ = write!(
-            svg,
-            "<text data-dnacalc=\"chart-notice\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{AXIS}\">Percent-stacked chart preserved; its plots are not drawn here</text></svg>",
+            "<text data-dnacalc=\"chart-notice\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">Combination chart preserved; its plots are not drawn here</text></svg>",
             width / 2.,
             height / 2.
         );
@@ -276,7 +341,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
     if cached {
         let _ = write!(
             svg,
-            "<text data-dnacalc=\"chart-cache\" x=\"10\" y=\"{:.1}\" fill=\"{AXIS}\">Includes saved chart values</text>",
+            "<text data-dnacalc=\"chart-cache\" x=\"10\" y=\"{:.1}\" fill=\"{TEXT}\">Includes saved chart values</text>",
             height - 5.
         );
     }
@@ -298,7 +363,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
                 (
                     name,
                     if plot.vary_colors && !series.is_some_and(|s| s.explicit_color) {
-                        chart.palette[j % chart.palette.len().max(1)].clone()
+                        calc_host::chart::automatic_colour(&chart.palette, j, count)
                     } else {
                         series.map(|s| s.color.clone()).unwrap_or_default()
                     },
@@ -318,12 +383,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
     let mut right = width - 10.;
     let mut bottom = height - if cached { 26. } else { 10. };
     if chart.legend.is_some() && !entries.is_empty() {
-        let legend_pixels = chart
-            .element_text
-            .get("legend")
-            .and_then(|s| s.size)
-            .filter(|n| (100..=40900).contains(n))
-            .map_or_else(|| font_pixels(chart), |n| f64::from(n) / 100. * 96. / 72.);
+        let legend_pixels = element_pixels(chart, "legend");
         let position = match chart.legend.as_deref() {
             Some("l") => "l",
             Some("t") => "t",
@@ -361,8 +421,8 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
         if max_h >= row_height && max_w >= 24. {
             let desired = entries
                 .iter()
-                .map(|(n, _)| n.chars().count() as f64 * legend_pixels * 0.6 + 22.)
-                .fold(80., f64::max)
+                .map(|(n, _)| n.chars().count() as f64 * legend_pixels * 0.6 + 20.)
+                .fold(if horizontal { 80. } else { 40. }, f64::max)
                 .min(160.);
             let rows = (max_h / row_height).floor().max(1.) as usize;
             let max_columns = (max_w / 80.).floor().max(1.) as usize;
@@ -417,8 +477,9 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
                 let (x, y) = (x + col as f64 * slot, y + row as f64 * row_height);
                 let _ = write!(
                     svg,
-                    "<g data-dnacalc=\"chart-legend\" data-position=\"{position}\" aria-label=\"{}\"><svg x=\"{x:.1}\" y=\"{y:.1}\" width=\"{slot:.1}\" height=\"{row_height:.1}\" overflow=\"hidden\"><rect x=\"0\" y=\"4\" width=\"7\" height=\"7\" fill=\"#{color}\"/><text data-chart-text=\"legend\" x=\"11\" y=\"{baseline:.1}\" fill=\"{AXIS}\">{}</text></svg></g>",
+                    "<g data-dnacalc=\"chart-legend\" data-position=\"{position}\" aria-label=\"{}\"><svg x=\"{x:.1}\" y=\"{y:.1}\" width=\"{slot:.1}\" height=\"{row_height:.1}\" overflow=\"hidden\"><rect x=\"0\" y=\"{:.1}\" width=\"7\" height=\"7\" fill=\"#{color}\"/><text data-chart-text=\"legend\" x=\"11\" y=\"{baseline:.1}\" fill=\"{TEXT}\">{}</text></svg></g>",
                     escape(name),
+                    baseline - legend_pixels * 0.32 - 3.5,
                     escape(name)
                 );
             }
@@ -428,7 +489,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
                 let row = if horizontal { i / columns } else { i % rows };
                 let _ = write!(
                     svg,
-                    "<svg x=\"{:.1}\" y=\"{:.1}\" width=\"{slot:.1}\" height=\"{row_height:.1}\" overflow=\"hidden\"><text data-dnacalc=\"chart-legend-overflow\" data-chart-text=\"legend\" x=\"0\" y=\"{baseline:.1}\" fill=\"{AXIS}\">+{} entries</text></svg>",
+                    "<svg x=\"{:.1}\" y=\"{:.1}\" width=\"{slot:.1}\" height=\"{row_height:.1}\" overflow=\"hidden\"><text data-dnacalc=\"chart-legend-overflow\" data-chart-text=\"legend\" x=\"0\" y=\"{baseline:.1}\" fill=\"{TEXT}\">+{} entries</text></svg>",
                     x + col as f64 * slot,
                     y + row as f64 * row_height,
                     entries.len() - visible
@@ -444,31 +505,32 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             if !chart.plots.iter().any(|plot| plot.axis_ids.contains(&axis.id)) {
                 continue;
             }
+            let k = element_pixels(chart, &format!("axis-title:{}", axis.id)) / 11.;
             let (x, y, rotation) = match axis.position.as_deref() {
                 Some("l") if right - left > 80. => {
-                    let x = left + 11.;
-                    left += 20.;
+                    let x = left + 11. * k;
+                    left += 20. * k;
                     (x, (top + bottom) / 2., -90)
                 }
                 Some("r") if right - left > 80. => {
-                    let x = right - 7.;
-                    right -= 20.;
+                    let x = right - 7. * k;
+                    right -= 20. * k;
                     (x, (top + bottom) / 2., 90)
                 }
                 Some("t") if bottom - top > 80. => {
-                    let y = top + 12.;
-                    top += 20.;
+                    let y = top + 12. * k;
+                    top += 20. * k;
                     ((left + right) / 2., y, 0)
                 }
                 Some("b") if bottom - top > 80. => {
-                    let y = bottom - 3.;
-                    bottom -= 20.;
+                    let y = bottom - 3. * k;
+                    bottom -= 20. * k;
                     ((left + right) / 2., y, 0)
                 }
                 _ => continue,
             };
             let _ = write!(svg,
-                "<text data-dnacalc=\"chart-axis-title\" data-chart-text=\"axis-title:{}\" data-axis=\"{}\" x=\"{x:.1}\" y=\"{y:.1}\" text-anchor=\"middle\" transform=\"rotate({rotation} {x:.1} {y:.1})\" fill=\"{AXIS}\">{}</text>",
+                "<text data-dnacalc=\"chart-axis-title\" data-chart-text=\"axis-title:{}\" data-axis=\"{}\" x=\"{x:.1}\" y=\"{y:.1}\" text-anchor=\"middle\" transform=\"rotate({rotation} {x:.1} {y:.1})\" fill=\"{TEXT}\">{}</text>",
                 axis.id, axis.id, escape(title));
         }
     }
@@ -519,7 +581,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             ChartKind::Other(kind) if kind.starts_with("cx:") => {
                 let _ = write!(
                     svg,
-                    "<text data-dnacalc=\"chart-notice\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{AXIS}\">An Excel 2016 {} chart is preserved but not drawn here (dc-zjsg.6)</text>",
+                    "<text data-dnacalc=\"chart-notice\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">An Excel 2016 {} chart is preserved but not drawn here (dc-zjsg.6)</text>",
                     width / 2.0,
                     height / 2.0,
                     escape(&kind[3..])
@@ -528,7 +590,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             ChartKind::Other(kind) => {
                 let _ = write!(
                     svg,
-                    "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{AXIS}\">A {} is not drawn here</text>",
+                    "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">A {} is not drawn here</text>",
                     width / 2.0,
                     height / 2.0,
                     escape(kind)
@@ -772,6 +834,7 @@ fn combination_layouts(chart: &ChartView, area: Area) -> Result<Vec<CategoryLayo
             .len()
             .max(axis_label(chart, id, s.maximum, s.step).len()) as f64
             * 6.5
+            * axis_room(chart, id)
             + 8.
     };
     let mut right = 0.;
@@ -795,6 +858,12 @@ fn combination_layouts(chart: &ChartView, area: Area) -> Result<Vec<CategoryLayo
         .max()
         .unwrap_or(1)
         .max(1);
+    let first_plot = &chart.plots[0];
+    let strip = first_plot
+        .axis_ids
+        .iter()
+        .find(|id| **id != first_axis.id)
+        .map_or(18., |id| category_labels(chart, first_plot, *id, count, &area, x1 - x0).height);
     let mut seen = std::collections::BTreeSet::new();
     let mut offset = 0;
     let mut layouts = Vec::new();
@@ -803,7 +872,7 @@ fn combination_layouts(chart: &ChartView, area: Area) -> Result<Vec<CategoryLayo
             x0,
             x1,
             y0: area.top,
-            y1: area.bottom - 18.,
+            y1: area.bottom - strip,
             count,
             index,
             offset,
@@ -860,6 +929,7 @@ fn category_marks(
         return;
     };
 
+    let (value_room, category_room) = (axis_room(chart, value_axis), axis_room(chart, category_axis));
     // Room for the value labels and the category labels.
     let widest = [min, max]
         .iter()
@@ -867,9 +937,17 @@ fn category_marks(
         .max()
         .unwrap_or(1) as f64;
     let (plot_left, plot_bottom) = if horizontal {
-        (area.left + 40.0, area.bottom - 16.0)
+        let names = plot
+            .series
+            .iter()
+            .find(|s| !s.categories.is_empty())
+            .and_then(|s| s.categories.iter().flatten().map(|v| text_of(v).chars().count()).max())
+            .unwrap_or(1) as f64;
+        let names = (names * category_room * 6.5 + 8.).clamp(24., (area.right - area.left).max(60.) * 0.4);
+        (area.left + names, area.bottom - 16.0 * value_room)
     } else {
-        (area.left + widest * 6.5 + 8.0, area.bottom - 18.0)
+        let left = area.left + widest * 6.5 * value_room + 8.0;
+        (left, area.bottom - category_labels(chart, plot, category_axis, count, &area, area.right - left).height)
     };
     let (x0, x1, y0, y1) = layout.map_or((plot_left, area.right, area.top, plot_bottom), |l| {
         (l.x0, l.x1, l.y0, l.y1)
@@ -905,9 +983,9 @@ fn category_marks(
         if layout.is_some_and(|l| l.secondary) {
             let _ = write!(
                 svg,
-                "<text data-dnacalc=\"chart-axis-tick\" data-chart-text=\"axis:{value_axis}\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"start\" fill=\"{AXIS}\">{}</text>",
+                "<text data-dnacalc=\"chart-axis-tick\" data-chart-text=\"axis:{value_axis}\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"start\" fill=\"{TEXT}\">{}</text>",
                 x1 + 4.,
-                p + 4.,
+                p + 4. * value_room,
                 escape(&axis_label(chart, value_axis, v, step))
             );
             continue;
@@ -915,16 +993,16 @@ fn category_marks(
         if horizontal {
             let _ = write!(
                 svg,
-                "<line x1=\"{p:.1}\" y1=\"{y0:.1}\" x2=\"{p:.1}\" y2=\"{y1:.1}\" stroke=\"{grid_color}\"/><text data-dnacalc=\"chart-axis-tick\" data-chart-text=\"axis:{value_axis}\" x=\"{p:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{AXIS}\">{}</text>",
-                y1 + 13.0,
+                "<line x1=\"{p:.1}\" y1=\"{y0:.1}\" x2=\"{p:.1}\" y2=\"{y1:.1}\" stroke=\"{grid_color}\"/><text data-dnacalc=\"chart-axis-tick\" data-chart-text=\"axis:{value_axis}\" x=\"{p:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">{}</text>",
+                y1 + 13.0 * value_room,
                 escape(&axis_label(chart, value_axis, v, step))
             );
         } else {
             let _ = write!(
                 svg,
-                "<line x1=\"{x0:.1}\" y1=\"{p:.1}\" x2=\"{x1:.1}\" y2=\"{p:.1}\" stroke=\"{grid_color}\"/><text data-dnacalc=\"chart-axis-tick\" data-chart-text=\"axis:{value_axis}\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{AXIS}\">{}</text>",
+                "<line x1=\"{x0:.1}\" y1=\"{p:.1}\" x2=\"{x1:.1}\" y2=\"{p:.1}\" stroke=\"{grid_color}\"/><text data-dnacalc=\"chart-axis-tick\" data-chart-text=\"axis:{value_axis}\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{TEXT}\">{}</text>",
                 x0 - 4.0,
-                p + 4.0,
+                p + 4.0 * value_room,
                 escape(&axis_label(chart, value_axis, v, step))
             );
         }
@@ -969,9 +1047,13 @@ fn category_marks(
         .find(|s| !s.categories.is_empty())
         .map(|s| s.categories.clone())
         .unwrap_or_default();
+    let labels = category_labels(chart, plot, category_axis, count, &area, x1 - x0);
     for j in 0..count {
         if layout.is_some_and(|l| l.index > 0) {
             break;
+        }
+        if !horizontal && j % labels.every != 0 {
+            continue;
         }
         let text = categories
             .get(j)
@@ -983,16 +1065,23 @@ fn category_marks(
         if horizontal {
             let _ = write!(
                 svg,
-                "<text data-chart-text=\"axis:{category_axis}\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{AXIS}\">{}</text>",
+                "<text data-chart-text=\"axis:{category_axis}\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{TEXT}\">{}</text>",
                 x0 - 4.0,
-                middle + 4.0,
+                middle + 4.0 * category_room,
                 escape(&text)
+            );
+        } else if labels.turned {
+            let y = y1 + 9.0 * category_room;
+            let _ = write!(
+                svg,
+                "<text data-chart-text=\"axis:{category_axis}\" x=\"{middle:.1}\" y=\"{y:.1}\" text-anchor=\"end\" transform=\"rotate(-45 {middle:.1} {y:.1})\" fill=\"{TEXT}\">{}</text>",
+                escape(&shortened(text, labels.characters))
             );
         } else {
             let _ = write!(
                 svg,
-                "<text data-chart-text=\"axis:{category_axis}\" x=\"{middle:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{AXIS}\">{}</text>",
-                y1 + 13.0,
+                "<text data-chart-text=\"axis:{category_axis}\" x=\"{middle:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">{}</text>",
+                y1 + 13.0 * category_room,
                 escape(&text)
             );
         }
@@ -1007,16 +1096,14 @@ fn category_marks(
         y1 - y0
     );
     let zero = value_at(0.0_f64.clamp(min, max));
+    let totals = calc_host::chart::stack_totals(plot);
+    // A bar chart runs upwards: its first series is the lowest of a category, as its first category is.
+    let place_of = |i: usize, count: usize| if horizontal { count - 1 - i } else { i };
     let mut data_labels = String::new();
     match plot.kind {
         ChartKind::Column | ChartKind::Bar => {
-            // Excel's default gap between categories is 150% of a bar.
-            let group = band / 2.5;
-            let width = if plot.stacked {
-                group
-            } else {
-                group / plot.series.len().max(1) as f64
-            };
+            let (width, next) = bar_widths(plot, band, plot.series.len());
+            let group = width + plot.series.len().saturating_sub(1) as f64 * next;
             let mut up = vec![0.0f64; count];
             let mut down = vec![0.0f64; count];
             for (i, series) in plot.series.iter().enumerate() {
@@ -1028,14 +1115,14 @@ fn category_marks(
                     let (from, to) = if plot.stacked {
                         let base = if v >= 0.0 { &mut up[j] } else { &mut down[j] };
                         let from = *base;
-                        *base += v;
+                        *base += v / totals[j];
                         (value_at(from), value_at(*base))
                     } else {
                         (zero, value_at(v))
                     };
                     let bar_offset = band_start(j)
                         + (band - group) / 2.0
-                        + if plot.stacked { 0.0 } else { i as f64 * width };
+                        + place_of(i, plot.series.len()) as f64 * next;
                     let (x, y, w, h) = if horizontal {
                         (from.min(to), bar_offset, (to - from).abs(), width)
                     } else {
@@ -1052,7 +1139,7 @@ fn category_marks(
                     if let Some(label) = composed.as_ref().or(series.value_labels.get(j).and_then(Option::as_ref)) {
                         if horizontal {
                             let (x, anchor) = if v >= 0. { (to - 4., "end") } else { (to + 4., "start") };
-                            let _ = write!(data_labels, "<text data-dnacalc=\"chart-value-label\" data-series=\"{}\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"{anchor}\" fill=\"{AXIS}\">{}</text>", i + offset, y + h / 2. + 4., escape(label));
+                            let _ = write!(data_labels, "<text data-dnacalc=\"chart-value-label\" data-series=\"{}\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"{anchor}\" fill=\"{TEXT}\">{}</text>", i + offset, y + h / 2. + 4., escape(label));
                         } else {
                             // A column's label sits past its end (outEnd) unless the file puts it inside (Excel's default,
                             // dw2 Windows item 8), at the middle or at the base.
@@ -1062,7 +1149,7 @@ fn category_marks(
                                 Some("inBase") => if v >= 0. { from - 4. } else { from + 12. },
                                 _ => if v >= 0. { to - 4. } else { to + 12. },
                             };
-                            let _ = write!(data_labels, "<text data-dnacalc=\"chart-value-label\" data-series=\"{}\" data-point=\"{j}\" x=\"{:.1}\" y=\"{y:.1}\" text-anchor=\"middle\" fill=\"{AXIS}\">{}</text>", i + offset, x + w / 2., escape(label));
+                            let _ = write!(data_labels, "<text data-dnacalc=\"chart-value-label\" data-series=\"{}\" data-point=\"{j}\" x=\"{:.1}\" y=\"{y:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">{}</text>", i + offset, x + w / 2., escape(label));
                         }
                     }
                 }
@@ -1083,7 +1170,7 @@ fn category_marks(
                 let tops: Vec<(f64, f64)> = points
                     .iter()
                     .map(|&(j, v)| {
-                        let total = if plot.stacked { base[j] + v } else { v };
+                        let total = if plot.stacked { base[j] + v / totals[j] } else { v };
                         (x_at(j), value_at(total))
                     })
                     .collect();
@@ -1141,10 +1228,10 @@ fn category_marks(
                     shapes.push_str("/>");
                     let composed = if series.value_labels.is_empty() { label_text(series, j, v, None, &series.name) } else { None };
                     if plot.kind == ChartKind::Line && let Some(label) = composed.as_ref().or(series.value_labels.get(j).and_then(Option::as_ref)) {
-                        let _ = write!(data_labels, "<text data-dnacalc=\"chart-value-label\" data-series=\"{i}\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{AXIS}\">{}</text>", y - 4., escape(label));
+                        let _ = write!(data_labels, "<text data-dnacalc=\"chart-value-label\" data-series=\"{i}\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">{}</text>", y - 4., escape(label));
                     }
                     if plot.stacked {
-                        base[j] += v;
+                        base[j] += v / totals[j];
                     }
                 }
             }
@@ -1225,14 +1312,14 @@ fn category_marks(
         }
     }
     if !plot.stacked && matches!(plot.kind, ChartKind::Column | ChartKind::Bar | ChartKind::Line | ChartKind::Area) {
-        let group = band / 2.5;
-        let width = group / active_series.len().max(1) as f64;
+        let (width, next) = bar_widths(plot, band, active_series.len());
+        let group = width + active_series.len().saturating_sub(1) as f64 * next;
         for (i, series) in active_series.iter().enumerate() {
             for bars in series.error_bars.iter().filter(|b| b.direction.as_deref() != Some("x")) {
                 for (j, extent) in error_extents(bars, &series.values).into_iter().enumerate() {
                     let Some((low, high, _)) = extent else { continue };
                     let along = if matches!(plot.kind, ChartKind::Column | ChartKind::Bar) {
-                        band_start(j) + (band - group) / 2.0 + i as f64 * width + width / 2.0
+                        band_start(j) + (band - group) / 2.0 + place_of(i, active_series.len()) as f64 * next + width / 2.0
                     } else {
                         middle_of(j)
                     };
@@ -1331,12 +1418,13 @@ fn histogram_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: A
     let total: usize = bars.iter().map(|b| b.1).sum();
     let high = bars.iter().map(|b| b.1).max().unwrap_or(1) as f64;
     let Ok(scale) = calc_host::chart::chart_scale(0.0, high, None) else { return };
-    let right = if plot.pareto { 36.0 } else { 0.0 };
-    let (x0, x1, y0, y1) = (area.left + 40.0, area.right - right, area.top, area.bottom - 18.0);
+    let right = if plot.pareto { 36.0 * font_pixels(chart) / 11. } else { 0.0 };
+    let room = font_pixels(chart) / 11.;
+    let (x0, x1, y0, y1) = (area.left + 40.0 * room, area.right - right, area.top, area.bottom - 18.0 * room);
     let y_of = |v: f64| y1 - scale.position(v).unwrap_or(0.0) * (y1 - y0);
     for v in scale.ticks() {
         let y = y_of(v);
-        let _ = write!(svg, "<line x1=\"{x0:.1}\" y1=\"{y:.1}\" x2=\"{x1:.1}\" y2=\"{y:.1}\" stroke=\"{GRID}\"/><text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{AXIS}\">{}</text>", x0 - 4.0, y + 4.0, escape(&label(v, scale.step)));
+        let _ = write!(svg, "<line x1=\"{x0:.1}\" y1=\"{y:.1}\" x2=\"{x1:.1}\" y2=\"{y:.1}\" stroke=\"{GRID}\"/><text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{TEXT}\">{}</text>", x0 - 4.0, y + 4.0 * room, escape(&label(v, scale.step)));
     }
     let band = (x1 - x0) / bars.len() as f64;
     // Excel's own histograms/Pareto write gapWidth="0" (touching bars with a 1 px white border, dw3 Windows item 6);
@@ -1358,7 +1446,7 @@ fn histogram_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: A
         );
         mark(svg, 0, j, *count as f64);
         svg.push_str("/>");
-        let _ = write!(svg, "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{AXIS}\">{}</text>", x + band / 2.0, y1 + 13.0, escape(text));
+        let _ = write!(svg, "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">{}</text>", x + band / 2.0, y1 + 13.0 * room, escape(text));
         running += count;
         if plot.pareto && total > 0 {
             let share = running as f64 / total as f64;
@@ -1368,7 +1456,7 @@ fn histogram_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: A
     if plot.pareto && total > 0 {
         let _ = write!(svg, "<path data-dnacalc=\"chart-pareto\" d=\"{}\" fill=\"none\" stroke=\"#{}\" stroke-width=\"2\"/>", line.trim_end(), chart.palette[1 % chart.palette.len()]);
         for pct in [0, 20, 40, 60, 80, 100] {
-            let _ = write!(svg, "<text x=\"{:.1}\" y=\"{:.1}\" fill=\"{AXIS}\">{pct}%</text>", x1 + 4.0, y1 - pct as f64 / 100.0 * (y1 - y0) + 4.0);
+            let _ = write!(svg, "<text x=\"{:.1}\" y=\"{:.1}\" fill=\"{TEXT}\">{pct}%</text>", x1 + 4.0, y1 - pct as f64 / 100.0 * (y1 - y0) + 4.0 * room);
         }
     }
     let _ = write!(svg, "<line x1=\"{x0:.1}\" y1=\"{y1:.1}\" x2=\"{x1:.1}\" y2=\"{y1:.1}\" stroke=\"{AXIS}\"/>");
@@ -1428,7 +1516,7 @@ fn surface_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
     }
     for v in ticks {
         let (x, y) = at(0, 0, v);
-        let _ = write!(svg, "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{AXIS}\">{}</text>", x - 4.0, y + 4.0, escape(&label(v, scale.step)));
+        let _ = write!(svg, "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{TEXT}\">{}</text>", x - 4.0, y + 4.0, escape(&label(v, scale.step)));
     }
 }
 
@@ -1462,7 +1550,7 @@ fn treemap_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
                     let strip = if h > 40.0 { 16.0 } else { 0.0 };
                     let _ = write!(svg, "<rect data-dnacalc=\"chart-group\" x=\"{x:.1}\" y=\"{y:.1}\" width=\"{w:.1}\" height=\"{h:.1}\" fill=\"#{colour}\" fill-opacity=\"0.25\" stroke=\"#{colour}\"/>");
                     if strip > 0.0 {
-                        let _ = write!(svg, "<text x=\"{:.1}\" y=\"{:.1}\" fill=\"{AXIS}\">{}</text>", x + 3.0, y + 12.0, escape(&tile.name));
+                        let _ = write!(svg, "<text x=\"{:.1}\" y=\"{:.1}\" fill=\"{TEXT}\">{}</text>", x + 3.0, y + 12.0, escape(&tile.name));
                     }
                     place(svg, chart, &tile.children, (x + 2.0, y + strip, (w - 4.0).max(0.0), (h - strip - 2.0).max(0.0)), depth + 1, Some(top));
                 }
@@ -1546,11 +1634,12 @@ fn waterfall_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: A
     }
     let (low, high) = spans.iter().flatten().fold((0.0f64, 0.0f64), |(a, b), (f, t, _)| (a.min(f.min(*t)), b.max(f.max(*t))));
     let Ok(scale) = calc_host::chart::chart_scale(low, high, None) else { return };
-    let (x0, x1, y0, y1) = (area.left + 40.0, area.right, area.top, area.bottom - 18.0);
+    let room = font_pixels(chart) / 11.;
+    let (x0, x1, y0, y1) = (area.left + 40.0 * room, area.right, area.top, area.bottom - 18.0 * room);
     let y_of = |v: f64| y1 - scale.position(v).unwrap_or(0.0) * (y1 - y0);
     for v in scale.ticks() {
         let y = y_of(v);
-        let _ = write!(svg, "<line x1=\"{x0:.1}\" y1=\"{y:.1}\" x2=\"{x1:.1}\" y2=\"{y:.1}\" stroke=\"{GRID}\"/><text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{AXIS}\">{}</text>", x0 - 4.0, y + 4.0, escape(&label(v, scale.step)));
+        let _ = write!(svg, "<line x1=\"{x0:.1}\" y1=\"{y:.1}\" x2=\"{x1:.1}\" y2=\"{y:.1}\" stroke=\"{GRID}\"/><text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{TEXT}\">{}</text>", x0 - 4.0, y + 4.0 * room, escape(&label(v, scale.step)));
     }
     let band = (x1 - x0) / count as f64;
     // Excel (dw2 Windows item 8): a bar is the band over one plus the gap width (the file's, 0.5 without), and thin light-grey
@@ -1578,7 +1667,7 @@ fn waterfall_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: A
             }
         }
         let text = series.categories.get(j).cloned().flatten().map(|v| text_of(&v)).unwrap_or_else(|| (j + 1).to_string());
-        let _ = write!(svg, "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{AXIS}\">{}</text>", x + band / 2.0, y1 + 13.0, escape(&text));
+        let _ = write!(svg, "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">{}</text>", x + band / 2.0, y1 + 13.0 * room, escape(&text));
     }
     let zero = y_of(0.0);
     let _ = write!(svg, "<line x1=\"{x0:.1}\" y1=\"{zero:.1}\" x2=\"{x1:.1}\" y2=\"{zero:.1}\" stroke=\"{AXIS}\"/>");
@@ -1674,17 +1763,18 @@ fn box_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area) {
         return;
     }
     let Ok(scale) = calc_host::chart::chart_scale(low.min(0.0), high, None) else { return };
-    let (x0, x1, y0, y1) = (area.left + 40.0, area.right, area.top, area.bottom - 18.0);
+    let room = font_pixels(chart) / 11.;
+    let (x0, x1, y0, y1) = (area.left + 40.0 * room, area.right, area.top, area.bottom - 18.0 * room);
     let y_of = |v: f64| y1 - scale.position(v).unwrap_or(0.0) * (y1 - y0);
     for v in scale.ticks() {
         let y = y_of(v);
-        let _ = write!(svg, "<line x1=\"{x0:.1}\" y1=\"{y:.1}\" x2=\"{x1:.1}\" y2=\"{y:.1}\" stroke=\"{GRID}\"/><text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{AXIS}\">{}</text>", x0 - 4.0, y + 4.0, escape(&label(v, scale.step)));
+        let _ = write!(svg, "<line x1=\"{x0:.1}\" y1=\"{y:.1}\" x2=\"{x1:.1}\" y2=\"{y:.1}\" stroke=\"{GRID}\"/><text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{TEXT}\">{}</text>", x0 - 4.0, y + 4.0 * room, escape(&label(v, scale.step)));
     }
     let band = (x1 - x0) / groups.len() as f64;
     let width = band * 0.6 / plot.series.len().max(1) as f64;
     let [mean_marker, _, outliers, _] = plot.box_visibility;
     for (g, name) in groups.iter().enumerate() {
-        let _ = write!(svg, "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{AXIS}\">{}</text>", x0 + band * (g as f64 + 0.5), y1 + 13.0, escape(name));
+        let _ = write!(svg, "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">{}</text>", x0 + band * (g as f64 + 0.5), y1 + 13.0 * room, escape(name));
         for (i, series) in plot.series.iter().enumerate() {
             let Some(b) = &stats[i][g] else { continue };
             let left = x0 + band * g as f64 + band * 0.2 + i as f64 * width;
@@ -1737,7 +1827,7 @@ fn funnel_marks(svg: &mut String, plot: &PlotView, area: Area) {
     for (j, v) in series.values.iter().enumerate() {
         let y = y0 + j as f64 * band;
         let text = series.categories.get(j).cloned().flatten().map(|v| text_of(&v)).unwrap_or_else(|| (j + 1).to_string());
-        let _ = write!(svg, "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{AXIS}\">{}</text>", x0 - 4.0, y + band / 2.0 + 4.0, escape(&text));
+        let _ = write!(svg, "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{TEXT}\">{}</text>", x0 - 4.0, y + band / 2.0 + 4.0, escape(&text));
         // Excel draws no bar for a negative value (dw2 Windows item 8).
         let Some(v) = v.filter(|v| v.is_finite() && *v >= 0.0) else { continue };
         let w = (x1 - x0) * v / widest;
@@ -1784,7 +1874,9 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
         return;
     }
     let (cx, cy) = ((area.left + area.right) / 2.0, (area.top + area.bottom) / 2.0);
-    let radius = ((area.right - area.left).min(area.bottom - area.top) / 2.0 - 18.0).max(4.0);
+    let category_axis = chart.axes.iter().find(|a| plot.axis_ids.contains(&a.id) && a.id != value_axis).map_or(0, |a| a.id);
+    let (value_room, category_room) = (axis_room(chart, value_axis), axis_room(chart, category_axis));
+    let radius = ((area.right - area.left).min(area.bottom - area.top) / 2.0 - 18.0 * category_room).max(4.0);
     let angle = |j: usize| (-90.0 + 360.0 * j as f64 / count as f64).to_radians();
     let at = |t: f64, j: usize| (cx + radius * t * angle(j).cos(), cy + radius * t * angle(j).sin());
     let fraction = |v: f64| scale.position(v);
@@ -1800,14 +1892,13 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
         let (x, y) = at(t, 0);
         let _ = write!(
             svg,
-            "<text data-chart-text=\"axis:{value_axis}\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{AXIS}\">{}</text>",
+            "<text data-chart-text=\"axis:{value_axis}\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{TEXT}\">{}</text>",
             x - 3.0,
-            y + 4.0,
+            y + 4.0 * value_room,
             escape(&axis_label(chart, value_axis, v, scale.step))
         );
     }
     let categories = plot.series.iter().find(|s| !s.categories.is_empty()).map(|s| s.categories.clone()).unwrap_or_default();
-    let category_axis = chart.axes.iter().find(|a| plot.axis_ids.contains(&a.id) && a.id != value_axis).map_or(0, |a| a.id);
     for j in 0..count {
         let (x, y) = at(1.0, j);
         let _ = write!(svg, "<line x1=\"{cx:.1}\" y1=\"{cy:.1}\" x2=\"{x:.1}\" y2=\"{y:.1}\" stroke=\"{grid}\"/>");
@@ -1816,8 +1907,8 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
         let text = categories.get(j).cloned().flatten().map(|v| text_of(&v)).unwrap_or_else(|| (j + 1).to_string());
         let _ = write!(
             svg,
-            "<text data-chart-text=\"axis:{category_axis}\" x=\"{lx:.1}\" y=\"{:.1}\" text-anchor=\"{anchor}\" fill=\"{AXIS}\">{}</text>",
-            ly + 4.0,
+            "<text data-chart-text=\"axis:{category_axis}\" x=\"{lx:.1}\" y=\"{:.1}\" text-anchor=\"{anchor}\" fill=\"{TEXT}\">{}</text>",
+            ly + 4.0 * category_room,
             escape(&text)
         );
     }
@@ -1896,7 +1987,7 @@ fn pie_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: &Area) 
         };
         let sweep = v / total * std::f64::consts::TAU;
         let color = if plot.vary_colors && !series.explicit_color {
-            chart.palette[j % chart.palette.len().max(1)].clone()
+            calc_host::chart::automatic_colour(&chart.palette, j, series.values.len())
         } else {
             series.color.clone()
         };
@@ -1943,7 +2034,7 @@ fn pie_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: &Area) 
             let anchor = if reach > r { if x >= cx { "start" } else { "end" } } else { "middle" };
             let _ = write!(
                 labels,
-                "<text data-dnacalc=\"chart-data-label\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"{anchor}\" fill=\"{AXIS}\">{}</text>",
+                "<text data-dnacalc=\"chart-data-label\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"{anchor}\" fill=\"{TEXT}\">{}</text>",
                 y + 4.0,
                 escape(&text)
             );
@@ -2032,10 +2123,10 @@ fn scatter_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
     let (ymin, ymax, ystep) = (yscale.minimum, yscale.maximum, yscale.step);
     let widest = axis_label(chart, y_axis, ymax, ystep).len().max(axis_label(chart, y_axis, ymin, ystep).len()) as f64;
     let (x0, x1, y0, y1) = (
-        area.left + widest * 6.5 + 8.0,
+        area.left + widest * 6.5 * axis_room(chart, y_axis) + 8.0,
         area.right,
         area.top,
-        area.bottom - 18.0,
+        area.bottom - 18.0 * axis_room(chart, x_axis),
     );
     let px = |x: f64| {
         let t = xscale.position(x).unwrap_or(0.);
@@ -2048,22 +2139,22 @@ fn scatter_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
     for v in yscale.ticks() {
         let _ = write!(
             svg,
-            "<line x1=\"{x0:.1}\" y1=\"{:.1}\" x2=\"{x1:.1}\" y2=\"{:.1}\" stroke=\"{grid_y}\"/><text data-chart-text=\"axis:{y_axis}\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{AXIS}\">{}</text>",
+            "<line x1=\"{x0:.1}\" y1=\"{:.1}\" x2=\"{x1:.1}\" y2=\"{:.1}\" stroke=\"{grid_y}\"/><text data-chart-text=\"axis:{y_axis}\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{TEXT}\">{}</text>",
             py(v),
             py(v),
             x0 - 4.0,
-            py(v) + 4.0,
+            py(v) + 4.0 * axis_room(chart, y_axis),
             escape(&axis_label(chart, y_axis, v, ystep))
         );
     }
     for v in xscale.ticks() {
         let _ = write!(
             svg,
-            "<line x1=\"{:.1}\" y1=\"{y0:.1}\" x2=\"{:.1}\" y2=\"{y1:.1}\" stroke=\"{grid_x}\"/><text data-chart-text=\"axis:{x_axis}\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{AXIS}\">{}</text>",
+            "<line x1=\"{:.1}\" y1=\"{y0:.1}\" x2=\"{:.1}\" y2=\"{y1:.1}\" stroke=\"{grid_x}\"/><text data-chart-text=\"axis:{x_axis}\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">{}</text>",
             px(v),
             px(v),
             px(v),
-            y1 + 13.0,
+            y1 + 13.0 * axis_room(chart, x_axis),
             escape(&axis_label(chart, x_axis, v, xstep))
         );
     }
@@ -3330,6 +3421,30 @@ mod ui29_chart_tests {
         HostOptions, HostSession, MemorySource, OpenPolicy, SkinIntent, WorkbookCommand,
     };
     use std::sync::Arc;
+    /// A column chart of East 3 and West 4.
+    fn small_chart() -> ChartView {
+        let mut book = HostSession::open(
+            Arc::new(MemorySource::new(calc_host::blank_package())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap();
+        let sheet = book.host().sheets()[0].id();
+        let at = |row, col| calc_host::value::CellKey::new(sheet, row, col).unwrap();
+        for (row, col, text) in [(1, 2, "Sales"), (2, 1, "East"), (2, 2, "3"), (3, 1, "West"), (3, 2, "4")] {
+            assert!(book.dispatch(SkinIntent::EnterCell { at: at(row, col), text: text.into() }).accepted());
+        }
+        let result = book.dispatch(SkinIntent::Command(WorkbookCommand::ChartCreate {
+            revision: book.host().revision().get(),
+            area: calc_host::value::GridArea::new(at(1, 1), at(3, 2)).unwrap(),
+            kind: "column".into(),
+            rows: false,
+            headers: true,
+            categories: true,
+        }));
+        assert!(result.accepted(), "{result:?}");
+        book.host().charts(sheet).0.remove(0)
+    }
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn chart_three_plot_stacks_share_primary_extents_and_draw_each_axis_once() {
@@ -3527,7 +3642,56 @@ mod ui29_chart_tests {
             .split('<')
             .find(|t| t.contains("data-dnacalc=\"chart-title\""))
             .unwrap();
-        assert!(title.contains("font-size=\"14\"") && title.contains("fill=\"#595959\""));
+        assert!(title.contains("font-size=\"24.00\"") && title.contains("fill=\"#000000\""));
         assert!(svg.contains("fill=\"#209040\"") && svg.contains("fill=\"#2030C0\""));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn shares_reach_one_hundred_percent_and_bars_follow_gap_and_overlap() {
+        let mut chart = small_chart();
+        let mut second = chart.plots[0].series[0].clone();
+        chart.plots[0].series[0].values = vec![Some(3.), Some(4.)];
+        second.values = vec![Some(1.), Some(-4.)];
+        chart.plots[0].series.push(second);
+        let rects = |chart: &ChartView| -> Vec<(f64, f64)> {
+            let svg = chart_svg(chart, 640., 360.);
+            let read = |tag: &str, name: &str| tag.split(&format!(" {name}=\"")).nth(1).unwrap().split('"').next().unwrap().parse::<f64>().unwrap();
+            svg.split('<').filter(|t| t.starts_with("rect data-dnacalc=\"chart-mark\"")).map(|t| (read(t, "x"), read(t, "width"))).collect()
+        };
+        // Two bars side by side and a gap of one and a half: a band is three and a half bars.
+        let bars = rects(&chart);
+        let band = bars[1].0 - bars[0].0;
+        assert!((band / bars[0].1 - 3.5).abs() < 0.02 && (bars[2].0 - bars[0].0 - bars[0].1).abs() < 0.2, "{bars:?}");
+        chart.plots[0].bar_gap = 2.19;
+        chart.plots[0].bar_overlap = -0.27;
+        let bars = rects(&chart);
+        assert!((band / bars[0].1 - 4.46).abs() < 0.03 && ((bars[2].0 - bars[0].0) / bars[0].1 - 1.27).abs() < 0.01, "{bars:?}");
+        chart.plots[0].bar_overlap = 1.;
+        chart.plots[0].stacked = true;
+        chart.plots[0].percent = true;
+        assert_eq!(calc_host::chart::stack_totals(&chart.plots[0]), [4., 8.]);
+        assert_eq!(calc_host::chart::plot_value_range(&chart.plots[0]), (-0.5, 1.));
+        chart.plots[0].series[1].values[1] = Some(4.);
+        let scale = calc_host::chart::category_scale(&chart, &chart.plots[0]).unwrap();
+        assert_eq!((scale.minimum, scale.maximum), (0., 1.));
+        let svg = chart_svg(&chart, 640., 360.);
+        assert!(svg.contains(">100%</text>") && !svg.contains(">120%</text>") && !svg.contains("chart-notice"), "{svg}");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn names_that_do_not_fit_turn_and_then_thin_out() {
+        let chart = small_chart();
+        let axis = chart.axes.iter().find(|a| a.kind == "catAx").unwrap().id;
+        let area = Area { left: 0., top: 0., right: 400., bottom: 200. };
+        let labels = |count, width| category_labels(&chart, &chart.plots[0], axis, count, &area, width);
+        let wide = labels(3, 4000.);
+        assert!(!wide.turned && wide.every == 1);
+        let narrow = labels(3, 60.);
+        assert!(narrow.turned && narrow.height > wide.height && narrow.height <= 80.);
+        assert!(labels(300, 400.).every > 1);
+        assert_eq!(shortened("North region".into(), 6), "North\u{2026}");
+        assert_eq!(shortened("North".into(), 5), "North");
     }
 }

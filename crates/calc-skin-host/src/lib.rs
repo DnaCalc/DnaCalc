@@ -1,6 +1,7 @@
 //! Level-one serving of the authoritative CalcHost workbook through the skin contract.
 
 mod application_input;
+mod file_grants;
 mod batch;
 mod cell_format;
 mod conditional;
@@ -29,7 +30,6 @@ mod publication;
 mod query;
 mod rows;
 mod selection_stats;
-mod shape_colour;
 mod snapshot;
 mod structure;
 mod surfaces;
@@ -149,6 +149,8 @@ struct State {
     opened_at: Stamp,
     /// The workbook as its file holds it: as opened, then as last saved.
     saved_at: Stamp,
+    /// The highest `Book` number given to a new workbook.
+    new_books: u32,
     save_revision: u64,
     /// What the last Save As wrote; until then the workbook is in the format it was opened in.
     save_format: Option<calc_host::SpreadsheetFormat>,
@@ -171,6 +173,8 @@ struct State {
     waiting_macro: Option<waiting_macro::WaitingMacro>,
     /// How the runs that paused ended, until their connections send it.
     macro_results: Vec<waiting_macro::MacroResult>,
+    /// The files macros wrote where a page granted a name to save under, for that page.
+    written_files: Vec<file_grants::Written>,
 }
 
 #[derive(Clone, Copy)]
@@ -721,6 +725,7 @@ impl SkinHost {
                 read_only,
                 opened_at,
                 saved_at: opened_at,
+                new_books: 0,
                 save_revision: 0,
                 save_format: None,
                 baseline: None,
@@ -736,6 +741,7 @@ impl SkinHost {
                 surface_settled: Vec::new(),
                 waiting_macro: None,
                 macro_results: Vec::new(),
+                written_files: Vec::new(),
             })),
         })
     }
@@ -803,7 +809,16 @@ impl SkinHost {
             let progress = state.session_mut().advance_calculation();
             state.record_calculation(before, Some(&progress));
         }
-        state.session().has_pending_calculation()
+        let pending = state.session().has_pending_calculation();
+        drop(state);
+        self.show_waiting_prompt();
+        pending
+    }
+
+    /// Show the page the prompt of an event handler, or of a macro the application started, that waits now. A
+    /// carrier calls this after it runs a due `Application.OnTime` macro.
+    pub fn show_waiting_prompt(&self) {
+        waiting_macro::show_started(&self.state, None);
     }
 
     /// The program's keyboard formats apply to each workbook opened on this connection.
@@ -884,6 +899,8 @@ impl SkinHost {
         }
         state.record_touch(before, None, Vec::new());
         state.record_calculation(before, None);
+        drop(state);
+        self.show_waiting_prompt();
         result
     }
 }
@@ -1918,13 +1935,16 @@ impl Connection {
     }
 
     /// A settled scroll report goes to the runtime as a view command by the person; stale reports are refused.
-    fn report_scroll(&self, sheet: Sheet, row: u32, column: u32, client_seq: u64) -> Result<(), Refusal> {
+    fn report_scroll(&self, sheet: Sheet, row: u32, column: u32, client_seq: u64, workbook: Option<WorkbookId>) -> Result<(), Refusal> {
         let mut local = self.local.borrow_mut();
         if client_seq <= local.last_scroll_seq {
             return Err(invalid("The scroll report is older than one already taken"));
         }
         local.last_scroll_seq = client_seq;
         let state = self.host.borrow();
+        if workbook.is_some_and(|workbook| workbook != state.stamp().workbook) {
+            return Err(invalid("The scroll report is for a workbook that is no longer open here"));
+        }
         state
             .runtime
             .execute_view(
@@ -2049,8 +2069,16 @@ impl Connection {
             (Message::WorkbookRequest(WorkbookRequest::Open { name }), Some(bytes)) => {
                 self.open(name, bytes).map(|stamp| (WorkbookReply::Stamp(stamp), None))
             }
+            (Message::WorkbookRequest(WorkbookRequest::GrantFile { id, incarnation, revision, name }), content) => {
+                let key = (id, incarnation, revision);
+                let granted = self.host.borrow_mut().surfaces.grant(self.id, key, name, content);
+                granted.map(|file| (WorkbookReply::Granted(file), None))
+            }
             (Message::WorkbookRequest(WorkbookRequest::SaveCopy { workbook }), None) => {
                 self.save_copy(workbook).map(|(name, bytes)| (WorkbookReply::SaveCopy { name }, Some(bytes)))
+            }
+            (Message::WorkbookRequest(WorkbookRequest::BlankWorkbook), None) => {
+                self.blank_workbook().map(|(name, bytes)| (WorkbookReply::SaveCopy { name }, Some(bytes)))
             }
             (Message::WorkbookRequest(WorkbookRequest::Run(Operation::RunMacro { approval })), None) if later => {
                 let run = self.run_macro(&mut self.host.borrow_mut(), approval, Some(request));
@@ -2063,6 +2091,7 @@ impl Connection {
             (Message::WorkbookRequest(message), None) => self.request(message).map(|reply| (reply, None)),
             _ => Err(invalid("Unexpected workbook packet")),
         };
+        waiting_macro::show_started(&self.host, Some(self.id));
         let (message, bytes) = match result {
             Ok((reply, bytes)) => (Message::WorkbookReply(reply), bytes),
             Err(reason) => (Message::Failure(reason), None),
@@ -2076,6 +2105,22 @@ impl Connection {
             envelope: Envelope::new(request, message),
             bytes,
         })
+    }
+
+    /// An empty workbook under the next free `Book` number of this host, as Excel counts them in one run.
+    fn blank_workbook(&self) -> Result<(String, Vec<u8>), Refusal> {
+        if !matches!(self.policy, WritePolicy::Commit) || !matches!(self.origin, Origin::User { .. }) {
+            return Err(Refusal::PolicyRefused);
+        }
+        let mut state = self.host.borrow_mut();
+        let shown = {
+            let session = state.session();
+            let name = session.host().model().definitions().workbook_name().unwrap_or("Book1");
+            let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+            stem.strip_prefix("Book").and_then(|number| number.parse::<u32>().ok()).unwrap_or(0)
+        };
+        state.new_books = state.new_books.max(shown).saturating_add(1);
+        Ok((format!("Book{}", state.new_books), calc_host::blank_package()))
     }
 
     fn save_copy(&self, workbook: WorkbookId) -> Result<(String, Vec<u8>), Refusal> {
@@ -2115,7 +2160,7 @@ impl Connection {
         let (Ok(state), Ok(local)) = (self.host.try_borrow(), self.local.try_borrow()) else {
             return false;
         };
-        if self.agreement.borrow().is_some() && (state.surfaces.pending(self.id) || state.has_macro_result(self.id)) {
+        if self.agreement.borrow().is_some() && (state.surfaces.pending(self.id) || state.has_macro_result(self.id) || state.has_written_file(self.id)) {
             return true;
         }
         if local.awaiting_tiles.is_some() {
@@ -2154,6 +2199,7 @@ impl Connection {
                 .into_iter()
                 .filter(|message| agreed.admits(message).is_ok())
                 .map(|message| Packet { envelope: Envelope::new(0, Message::Surface(message)), bytes: None })
+                .chain(self.written_files(&mut state))
                 .chain(self.macro_replies(&mut state))
                 .collect(),
             _ => Vec::new(),
@@ -2365,6 +2411,8 @@ impl Connection {
                 WorkbookReply::Accepted
             }
             WorkbookRequest::Open { .. } => return Err(invalid("The workbook file is missing")),
+            WorkbookRequest::GrantFile { .. } => return Err(invalid("A granted file needs a binary carrier")),
+            WorkbookRequest::BlankWorkbook => return Err(invalid("A new workbook needs a binary carrier")),
             WorkbookRequest::SaveCopy { .. } => return Err(invalid("A workbook copy needs a binary carrier")),
             WorkbookRequest::Ask { query, budget } => {
                 WorkbookReply::Answer(self.ask(query, budget)?)
@@ -2400,8 +2448,8 @@ impl Connection {
                 self.select(selection, client_seq)?;
                 WorkbookReply::Accepted
             }
-            WorkbookRequest::ReportScroll { sheet, row, column, client_seq } => {
-                self.report_scroll(sheet, row, column, client_seq)?;
+            WorkbookRequest::ReportScroll { sheet, row, column, client_seq, workbook } => {
+                self.report_scroll(sheet, row, column, client_seq, workbook)?;
                 WorkbookReply::Accepted
             }
             WorkbookRequest::AskScroll { sheet } => {

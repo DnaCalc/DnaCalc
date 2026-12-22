@@ -168,6 +168,7 @@ impl PausableMacro {
 impl Drop for PausableMacro {
     fn drop(&mut self) {
         self.runtime.app.macro_waits.set(false);
+        self.runtime.app.invoking_undo.set(false);
         if self.owns_cancel_key {
             self.runtime.app.cancel_key.set(None);
         }
@@ -460,6 +461,10 @@ impl HostRuntime {
             let _scope = self.app.begin_undo_callback();
             runner.run_registered_macro(&job.procedure)
         };
+        if self.macro_waits() {
+            self.app.invoking_undo.set(true);
+            return outcome.map(|_| true);
+        }
         // Excel turns ScreenUpdating back on when the Undo macro ends (evidence ww27, 16.0.20625).
         self.app.screen_updating.set(true);
         outcome.map(|_| true)
@@ -497,6 +502,11 @@ impl HostRuntime {
         PausableMacro { runtime: self.clone(), owns_cancel_key }
     }
 
+    /// A macro the application started waits at a prompt, until a [`PausableMacro`] takes it over.
+    pub fn hold_for_macro(&self) {
+        self.app.macro_waits.set(true);
+    }
+
     /// Whether a macro of this application is paused at a prompt. Until it goes on, the application is modal, as
     /// Excel is: no workbook of it takes an edit, a command or another macro.
     pub fn macro_waits(&self) -> bool {
@@ -513,7 +523,9 @@ impl HostRuntime {
             .ok_or(AutoError::Disconnected)
             .and_then(|runner| runner.run_registered_macro(&procedure));
         // Excel turns ScreenUpdating back on when an OnTime macro ends (16.0.20625, dc-x13zl).
-        self.app.screen_updating.set(true);
+        if !self.macro_waits() {
+            self.app.screen_updating.set(true);
+        }
         Some(outcome.map(|_| ()))
     }
 

@@ -2,6 +2,7 @@
 use super::*;
 use crate::SessionCommand;
 use crate::facts::EXCEL_OPERATING_SYSTEM;
+use calc_object_model::{FileDialog, file_types};
 use crate::runtime::app_state::CancelKey;
 
 /// The Excel build the captures record (16.0.20527).
@@ -384,28 +385,37 @@ impl WorkbookAutomation {
         })
     }
 
+    /// `Application.GetOpenFilename(FileFilter, FilterIndex, Title, ButtonText, MultiSelect)`
+    /// (Microsoft Learn, Application.GetOpenFilename method).
     fn get_open_filename(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.with_write(|_| {
-            if call.args.len() > 5 {
-                return Err(geometry::bad_count());
+        let multi_select = match call.arg(4) {
+            AutoValue::Missing | AutoValue::Empty => false,
+            other => geometry::boolean(other)?,
+        };
+        let picked = self.pick_files(call, [0, 1, 2], FileDialog { save: false, multi_select, ..Default::default() })?;
+        Ok(match picked.as_deref() {
+            None | Some([]) => AutoValue::Bool(false),
+            Some(paths) if multi_select => {
+                AutoValue::Array(Box::new(AutoArray::vector(1, paths.iter().map(|path| AutoValue::text(path)).collect())))
             }
-            let title = optional_dialog_text(call.arg(2))?;
-            let multi_select = match call.arg(4) {
-                AutoValue::Missing | AutoValue::Empty => false,
-                other => geometry::boolean(other)?,
-            };
-            match self
-                .host
-                .get_open_filename(title.as_deref(), multi_select)?
-            {
-                None => Ok(AutoValue::Bool(false)),
-                Some(path) if multi_select => Ok(AutoValue::Array(Box::new(AutoArray::vector(
-                    1,
-                    vec![AutoValue::text(&path)],
-                )))),
-                Some(path) => Ok(AutoValue::text(&path)),
-            }
+            Some([path, ..]) => AutoValue::text(path),
         })
+    }
+
+    /// The dialog whose file types, first type and title are the arguments at `places`.
+    fn pick_files(&self, call: &Call<'_>, places: [usize; 3], dialog: FileDialog) -> Result<Option<Vec<String>>, AutoError> {
+        if call.args.len() > 5 {
+            return Err(geometry::bad_count());
+        }
+        let [filter, index, title] = places.map(|place| call.arg(place));
+        let types = file_types(optional_dialog_text(filter)?.as_deref()).ok_or_else(|| AutoError::excel(1004, ""))?;
+        let type_index = match index {
+            AutoValue::Missing | AutoValue::Empty => 1,
+            other => dialog_number(other)? as usize,
+        };
+        // Excel shows the first type for an index outside the list.
+        let type_index = if (1..=types.len()).contains(&type_index) { type_index as u32 } else { 1 };
+        self.host.pick_files(&FileDialog { types, type_index, title: optional_dialog_text(title)?, ..dialog })
     }
 
     /// `Application.InputBox(Prompt, Title, Default, Left, Top, HelpFile, HelpContextID, Type)`
@@ -465,21 +475,12 @@ impl WorkbookAutomation {
         }
     }
 
+    /// `Application.GetSaveAsFilename(InitialFilename, FileFilter, FilterIndex, Title, ButtonText)`
+    /// (Microsoft Learn, Application.GetSaveAsFilename method).
     fn get_save_as_filename(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.with_write(|_| {
-            if call.args.len() > 5 {
-                return Err(geometry::bad_count());
-            }
-            let initial = optional_dialog_text(call.arg(0))?;
-            let title = optional_dialog_text(call.arg(3))?;
-            match self
-                .host
-                .get_save_as_filename(initial.as_deref(), title.as_deref())?
-            {
-                None => Ok(AutoValue::Bool(false)),
-                Some(path) => Ok(AutoValue::text(&path)),
-            }
-        })
+        let suggested = optional_dialog_text(call.arg(0))?;
+        let picked = self.pick_files(call, [1, 2, 3], FileDialog { save: true, suggested, ..Default::default() })?;
+        Ok(picked.and_then(|paths| paths.into_iter().next()).map_or(AutoValue::Bool(false), |path| AutoValue::text(&path)))
     }
 
     /// Reads a setting: from the session, or inside a worksheet function call from the settings

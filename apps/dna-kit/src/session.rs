@@ -18,8 +18,9 @@ use calc_skin::{
     ViewRequest, WorkbookId, WorkbookSummary, WorksheetGeometry,
 };
 use dna_skin_runtime::Live;
-use dna_skin_runtime::workspace::{Source, WindowArrangement};
+use dna_skin_runtime::workspace::WindowArrangement;
 use dna_skin_runtime::client::{Changes, Client, EditSession, EditSurface, Seam, Watch, WatchKey, PAGE_BUDGET};
+use dna_skin_runtime::commands::takes_skin;
 use dna_skin_runtime::commands::{
     Chord, CommandDescriptor, CommandError, CommandId, CommandSpec, CommandState, CommandTable, Context, Fact, InputMode, Invocation,
     KeyInput, KeyTip, KeyTipAction, Keymap, Layer, Resolution, StateFacts, When,
@@ -84,7 +85,12 @@ impl DraftInsertion {
     }
 }
 
+mod mounts;
+pub use mounts::{CLOSE_COMPANION, CustomView, OPEN_COMPANION, OTHER, SHOW, Slot, ViewCause, show_command};
+pub(crate) use mounts::{Places, commands as mount_commands};
+
 struct Inner {
+    mounts: mounts::Mounts,
     owner: Option<Owner>,
     client: RefCell<Client>,
     send: Box<dyn Fn(Packet)>,
@@ -106,11 +112,13 @@ struct Inner {
     geometry: Cell<Option<(Sheet, Watch<query::Geometry>)>>,
     /// The watches every command's state is read from, aimed at one selection ([`Session::command_state`]).
     state_watches: RefCell<Option<StateWatches>>,
+    /// How many drawn bars read command states now ([`Session::command_states_shown`]).
+    state_readers: Cell<usize>,
     /// A cell whose entry was asked to open before it arrived.
     opening: RefCell<Option<OpeningEdit>>,
     notebook_profile: RefCell<Option<ViewId>>,
     passive_views: RefCell<Vec<ViewId>>,
-    layouts: RefCell<BTreeMap<ViewId, crate::view::ViewLayout>>,
+    layouts: RefCell<BTreeMap<ViewId, crate::view::Layout>>,
     block_cancels: RefCell<Vec<(String, fn(Session) -> bool)>>,
     after_commit: RefCell<Option<Box<dyn FnOnce(Stamp)>>>,
     type_ahead: TypeAhead,
@@ -137,6 +145,8 @@ struct TypeAhead {
     replaying: Cell<bool>,
     /// Some commands read their inputs asynchronously before starting an edit.
     reads: Cell<usize>,
+    /// How many of those the browser answers. It may never do so, or only after a person allows it.
+    browser_reads: Cell<usize>,
     generation: Cell<u64>,
 }
 
@@ -145,6 +155,7 @@ impl TypeAhead {
         self.pending.borrow_mut().clear();
         self.edit_frame.set(None);
         self.reads.set(0);
+        self.browser_reads.set(0);
         self.generation.set(self.generation.get().wrapping_add(1));
     }
 }
@@ -171,6 +182,10 @@ struct OpeningViews {
     opened: Option<WorkbookId>,
 }
 
+/// See [`Session::menu_call`].
+#[derive(Clone, Copy, Default)]
+struct MenuCall(RwSignal<(u64, Option<char>)>);
+
 #[derive(Clone, Copy)]
 pub struct Session {
     inner: StoredValue<Rc<Inner>, LocalStorage>,
@@ -187,7 +202,11 @@ pub struct Session {
     surfaces: RwSignal<u64>,
     skin: RwSignal<(u64, Option<Box<SkinManifest>>)>,
     live_tree_approval: RwSignal<Option<(WorkbookId, dna_ext_sdk::InstalledExtension)>>,
+    /// The view that has the focus.
     view: RwSignal<ViewId>,
+    placed: mounts::Placed,
+    /// The mount this handle was given to. `None` everywhere else.
+    mount: Option<mounts::MountId>,
     /// What this window offers. `None` in a surface that follows no arrangement.
     arrangement: RwSignal<Option<WindowArrangement>>,
     tip_path: RwSignal<Option<&'static str>>,
@@ -218,6 +237,7 @@ impl Session {
     pub fn new(view: ViewId, send: impl Fn(Packet) + 'static) -> Self {
         let session = Self {
             inner: StoredValue::new_local(Rc::new(Inner {
+                mounts: mounts::Mounts::default(),
                 owner: Owner::current(),
                 client: RefCell::default(),
                 send: Box::new(send),
@@ -236,6 +256,7 @@ impl Session {
                 entry: Cell::new(None),
                 geometry: Cell::new(None),
                 state_watches: RefCell::new(None),
+                state_readers: Cell::new(0),
                 opening: RefCell::new(None),
                 notebook_profile: RefCell::new(None),
                 passive_views: RefCell::default(),
@@ -261,7 +282,9 @@ impl Session {
             surfaces: RwSignal::new(0),
             skin: RwSignal::new((0, None)),
             live_tree_approval: RwSignal::new(None),
+            placed: mounts::Placed::new(view.clone()),
             view: RwSignal::new(view),
+            mount: None,
             arrangement: RwSignal::new(None),
             tip_path: RwSignal::new(None),
         };
@@ -317,6 +340,7 @@ impl Session {
             let ticks = inner.ticks.borrow();
             changes.watches.iter().filter_map(|key| ticks.get(key).cloned()).collect()
         };
+        self.follow_book(&inner);
         self.choose_opening_view(&inner);
         if let Some(workbook) = inner.skin_workbook.get()
             && self.peek(Client::stamp).map(|stamp| stamp.workbook) != Some(workbook)
@@ -605,6 +629,14 @@ impl Session {
         self.update(|client| client.deliver(packet));
     }
 
+    /// Does what a macro asked of the window, as [`Self::on_macro_view`] was told to.
+    pub fn follow_macro(self, request: ViewRequest) {
+        let handle = self.inner().macro_view.borrow().clone();
+        if let Some(handle) = handle {
+            handle(request);
+        }
+    }
+
     /// The shell owns presentation requests. The session holds them while a text draft is active.
     pub fn on_macro_view(self, handle: impl Fn(ViewRequest) + 'static) {
         self.inner().macro_view.replace(Some(Rc::new(handle)));
@@ -613,6 +645,11 @@ impl Session {
     /// Shows a failure the carrier met (a worker that would not start, a file that would not read).
     pub fn refuse(self, reason: Refusal) {
         self.update(|client| client.refuse(reason));
+    }
+
+    /// Shows on the Strip what an action did.
+    pub fn say(self, text: impl Into<String>) {
+        self.update(|client| client.say(text));
     }
 
     pub(crate) fn refuse_in_dialog(self, reason: Refusal) {
@@ -833,6 +870,27 @@ impl Session {
     pub fn debug_facts(self) -> calc_skin::DebugFacts {
         self.surfaces.track();
         self.peek(|client| client.debug().clone())
+    }
+
+    /// Hands the host a file for the file prompt `id` ([`Client::grant_file`]).
+    pub fn grant_file(
+        self,
+        id: calc_skin::SurfaceId,
+        name: String,
+        content: Option<Vec<u8>>,
+        complete: impl FnOnce(Result<calc_skin::GrantedFile, Refusal>) + 'static,
+    ) {
+        self.update(|client| {
+            client.grant_file(id, name, content, complete);
+            Changes::default()
+        });
+    }
+
+    pub(crate) fn on_written_file(self, take: impl Fn(String, Vec<u8>) + 'static) {
+        self.update(|client| {
+            client.on_written_file(take);
+            Changes::default()
+        });
     }
 
     /// Sends the one answer of a host surface; see [`Client::answer_surface`].
@@ -1306,6 +1364,20 @@ impl Session {
         }
     }
 
+    /// [`Self::before_next_input`] for an answer that comes from the browser. A view switch does not wait for it.
+    pub(crate) fn before_browser_read<T>(self, complete: impl FnOnce(T) + 'static) -> impl FnOnce(T) + 'static {
+        let inner = self.inner();
+        let generation = inner.type_ahead.generation.get();
+        inner.type_ahead.browser_reads.set(inner.type_ahead.browser_reads.get() + 1);
+        self.before_next_input(move |result| {
+            let input = &self.inner().type_ahead;
+            if input.generation.get() == generation {
+                input.browser_reads.set(input.browser_reads.get() - 1);
+            }
+            complete(result);
+        })
+    }
+
     /// An entry is on its way to the workbook, or a command still reads what it needs: the next keys
     /// wait in the type-ahead queue, whichever field has the focus.
     pub fn awaiting_input(self) -> bool {
@@ -1471,6 +1543,14 @@ impl Session {
         self.update(|client| client.open(name, bytes));
     }
 
+    /// Requests an empty workbook's name and package. Nothing opens until [`Session::open`] is given them.
+    pub fn blank_workbook(self, complete: impl FnOnce(Result<(String, Vec<u8>), Refusal>) + 'static) {
+        self.update(|client| {
+            client.blank_workbook(complete);
+            Changes::default()
+        });
+    }
+
     /// Requests the current workbook as a file, with its active view.
     pub fn save_copy(self, complete: impl FnOnce(Result<(String, Vec<u8>), Refusal>) + 'static) {
         self.update(|client| client.save_copy(complete));
@@ -1497,6 +1577,33 @@ impl Session {
         self.inner().pages.borrow().iter().find(|page| page.id == id).cloned()
     }
 
+    /// Whether a command's state is read from the workbook: its checked mark, value or permission follows the
+    /// selection. A command without such a binding costs the host nothing to show.
+    pub fn command_reads_workbook(self, id: &CommandId) -> bool {
+        self.inner().commands.borrow().spec(id).is_some_and(|spec| spec.state.is_some())
+    }
+
+    /// A drawn bar with such a command says it shows command states from now on. It must say [`Session::command_states_hidden`]
+    /// when it goes.
+    pub fn command_states_shown(self) {
+        let readers = &self.inner().state_readers;
+        readers.set(readers.get() + 1);
+    }
+
+    /// A drawn bar went. When the last one goes, the two watches behind command states are released, so a view
+    /// that draws no bar leaves the host's watch allowance to its own pages.
+    pub fn command_states_hidden(self) {
+        let inner = self.inner();
+        let left = inner.state_readers.get().saturating_sub(1);
+        inner.state_readers.set(left);
+        if left == 0
+            && let Some(old) = inner.state_watches.borrow_mut().take()
+        {
+            self.unwatch(old.format);
+            self.unwatch(old.permissions);
+        }
+    }
+
     /// How many watches are open. A surface that closes takes its own with it.
     pub fn open_watches(self) -> usize {
         self.inner().ticks.borrow().len()
@@ -1507,8 +1614,23 @@ impl Session {
         self.inner().blocks.borrow().specs.clone()
     }
 
+    /// Mounts an installed block outside a page, as the shell does for a view's ribbon groups. `None` when
+    /// no such block is installed.
+    pub fn mount_block(self, block: &str, id: &str, props: serde_json::Value) -> Option<leptos::prelude::AnyView> {
+        let mount = self.block_mount(block)?;
+        let props: BTreeMap<String, serde_json::Value> = serde_json::from_value(props).unwrap_or_default();
+        let label = props.get("label").and_then(|value| value.as_str()).unwrap_or(id).to_owned();
+        Some(mount(crate::view::PartContext { session: self, id: id.to_owned(), label, bind: BTreeMap::new(), props }))
+    }
+
     pub(crate) fn block_mount(self, id: &str) -> Option<crate::view::BlockMount> {
         self.inner().blocks.borrow().mounts.get(id).cloned()
+    }
+
+    /// Where the selection is in a mounted block.
+    pub fn located_in(self, part: &crate::view::PartContext, block: &str, selection: &Selection) -> crate::Located {
+        let locate = self.inner().blocks.borrow().locates.get(block).copied();
+        locate.map_or(crate::Located::Absent, |locate| locate(part, selection))
     }
 
     /// Every problem that keeps the page from mounting here, with the path to each. It is the check the
@@ -1547,12 +1669,23 @@ impl Session {
     /// that a skin brought are left out: they are that skin's own.
     pub fn installed(self) -> dna_skin_runtime::view::Installed {
         use dna_skin_runtime::commands::{Args, Scope};
+        let commands: BTreeMap<String, Args> = self.inner().commands.borrow().iter()
+            .filter(|spec| match &spec.about.scope {
+                Scope::Skin => false,
+                // An installed view's own commands are that view's.
+                Scope::Contribution(provider) => !provider.starts_with("custom."),
+                Scope::BuiltIn => true,
+            })
+            .map(|spec| (spec.id.as_str().to_owned(), Args::from_schema(spec.about.args.schema())))
+            .collect();
+        let about = self.command_descriptors().iter()
+            .filter(|known| commands.contains_key(&known.id))
+            .map(|known| (known.id.clone(), known.into()))
+            .collect();
         dna_skin_runtime::view::Installed {
             blocks: self.blocks(),
-            commands: self.inner().commands.borrow().iter()
-                .filter(|spec| spec.about.scope != Scope::Skin)
-                .map(|spec| (spec.id.as_str().to_owned(), Args::from_schema(spec.about.args.schema())))
-                .collect(),
+            commands,
+            about,
             panels: self.panel_ids(),
             extensions: crate::live_tree::installed(),
         }
@@ -1566,17 +1699,20 @@ impl Session {
     // Views
 
     pub(crate) fn install_layout(self, view: ViewId, layout: crate::view::ViewLayout) {
-        self.inner().layouts.borrow_mut().insert(view, layout);
+        self.inner().layouts.borrow_mut().insert(view, layout.into());
     }
 
     /// The layout the view on stage declared. It follows the view.
-    pub fn layout(self) -> crate::view::ViewLayout {
+    pub fn layout(self) -> crate::view::Layout {
+        self.placed.companion.track();
         self.layout_of(&self.view())
     }
 
     /// The layout a view declared; a view that is not registered has placed nothing.
-    pub fn layout_of(self, view: &ViewId) -> crate::view::ViewLayout {
-        self.inner().layouts.borrow().get(view).copied().unwrap_or_default()
+    pub fn layout_of(self, view: &ViewId) -> crate::view::Layout {
+        self.inner().layouts.borrow().get(view).cloned()
+            .or_else(|| self.document_layout(view))
+            .unwrap_or_default()
     }
 
     pub(crate) fn install_block_cancels(self, cancels: Vec<(String, fn(Session) -> bool)>) {
@@ -1591,7 +1727,7 @@ impl Session {
     }
 
     fn stage_blocks(self, view: &ViewId) -> Vec<String> {
-        self.layout_of(view).stage.iter().map(|block| (*block).to_owned()).collect()
+        self.layout_of(view).stage.to_vec()
     }
 
     pub(crate) fn install_opening_views(self, views: Vec<Rc<dyn View>>) {
@@ -1606,7 +1742,7 @@ impl Session {
     }
 
     fn choose_opening_view(self, inner: &Inner) {
-        let selected = {
+        {
             let mut opening = inner.opening_views.borrow_mut();
             let Some(opening) = opening.as_mut() else {
                 return;
@@ -1617,27 +1753,10 @@ impl Session {
             if opening.opened == Some(stamp.workbook) {
                 return;
             }
-            // A workbook's own wish counts only where nobody chose, and never opens what is not offered.
-            let preferred = match self.peek(|client| client.read(opening.watch)) {
-                Live::Ready(answer) if answer.stamp.workbook == stamp.workbook => {
-                    let part = answer.body;
-                    part.preferred.clone().filter(|id| {
-                        self.arrangement.with_untracked(|now| {
-                            now.as_ref().is_none_or(|now| now.source == Source::Default && now.offers(id))
-                        }) && !part.opaque
-                            && answer.coverage == Coverage::Complete
-                            && opening.views.iter().any(|view| {
-                                view.spec().id == *id && view.can_open_preferred(&part)
-                            })
-                    })
-                }
-                Live::Refused(_) => None,
-                _ => return,
-            };
             opening.opened = Some(stamp.workbook);
-            preferred.unwrap_or_else(|| self.first_view())
-        };
-        self.show(selected);
+        }
+        // What a workbook suggests is offered and does not open by itself.
+        self.show_now(self.first_view());
     }
 
     /// The view a window opens on: none when its arrangement offers nothing that can open.
@@ -1651,12 +1770,15 @@ impl Session {
     pub(crate) fn follow_arrangement(self, now: WindowArrangement, withheld: BTreeMap<String, String>) {
         let first_time = self.arrangement.with_untracked(Option::is_none);
         self.inner().withheld.replace(withheld);
-        let stays = !first_time && now.offers(&self.view.get_untracked());
+        let stays = !first_time && now.offers(&self.placed.stage.get_untracked());
         if self.arrangement.with_untracked(|held| held.as_ref() != Some(&now)) {
             self.arrangement.set(Some(now));
         }
+        if self.placed.companion.with_untracked(|beside| beside.as_ref().is_some_and(|beside| !untrack(|| self.offers(beside)))) {
+            self.close_companion();
+        }
         if !stays {
-            self.show(self.first_view());
+            self.show_now(self.first_view());
         }
     }
 
@@ -1670,8 +1792,8 @@ impl Session {
         self.arrangement.with(|now| now.as_ref().is_none_or(|now| now.offers(view)))
     }
 
-    /// Whether the window may open the panel.
-    pub fn offers_dock(self, command: &str) -> bool {
+    /// Whether the command opens something this window offers. True for every command that opens no view or tool.
+    pub fn offers_command(self, command: &str) -> bool {
         self.arrangement.track();
         !self.inner().withheld.borrow().contains_key(command)
     }
@@ -1704,25 +1826,64 @@ impl Session {
         self.view.get()
     }
 
+    /// Puts a view on the stage, or gives the input to it where it already stands beside the stage. Keys that
+    /// wait for an entry to reach the workbook go first, in the view they were typed in; those that wait for
+    /// the browser's clipboard, which may never answer, are dropped with that read.
     pub fn show(self, view: ViewId) {
-        let previous = self.view.get_untracked();
-        if previous != view {
-            if !view.0.is_empty() && !untrack(|| self.offers(&view)) {
-                self.refuse(Refusal::Invalid { reason: format!("This window does not offer the view {}.", view.0) });
-                return;
-            }
-            self.tip_path.set(None);
-            self.inner().type_ahead.reset();
-            if self.notebook_profile(&previous) && self.edit().is_some() && matches!(self.seam(), Seam::Idle) {
-                self.cancel();
-            }
-            if self.peek(|client| client.extending_selection() || client.adding_selection() || client.end_mode()) {
-                self.update(Client::reset_navigation_flags);
-            }
-            self.view.set(view);
-            // A dialog acts on the view it was opened over.
-            crate::dialog::close(self);
+        if self.view.get_untracked() == view {
+            return;
         }
+        if let Err(reason) = self.request_view(view, ViewCause::Person) {
+            self.refuse(Refusal::Invalid { reason });
+        }
+    }
+
+    /// Shows a view, if the window offers it. Every way to a view comes through here: a command, a key, a
+    /// link in a page, a macro and the way back. A refusal has changed nothing, so the caller stops there.
+    pub fn request_view(self, view: ViewId, cause: ViewCause) -> Result<(), String> {
+        if self.view.get_untracked() == view {
+            return Ok(());
+        }
+        self.may_show(&view)?;
+        if untrack(|| self.find_view(&view)).is_none() {
+            return Err(format!("There is no view {}.", view.0));
+        }
+        if cause == ViewCause::Macro && untrack(|| crate::dialog::open(self)).is_some() {
+            return Err("Close the dialog before a macro shows another view.".into());
+        }
+        self.show_in_turn(view);
+        Ok(())
+    }
+
+    fn show_in_turn(self, view: ViewId) {
+        let inner = self.inner();
+        if inner.type_ahead.browser_reads.get() == 0 && !inner.type_ahead.pending.borrow().is_empty() {
+            self.after_input(move || self.show_in_turn(view));
+            return;
+        }
+        self.show_now(view);
+    }
+
+    fn show_now(self, view: ViewId) {
+        if self.placed.companion.with_untracked(|beside| beside.as_ref() == Some(&view)) {
+            return self.focus_slot(Slot::Companion);
+        }
+        if self.view.get_untracked() == view {
+            return;
+        }
+        if !view.0.is_empty()
+            && let Err(reason) = self.may_show(&view)
+        {
+            self.refuse(Refusal::Invalid { reason });
+            return;
+        }
+        self.inner().type_ahead.reset();
+        self.leave_view();
+        self.placed.stage.set(view.clone());
+        self.placed.focus.set(Slot::Stage);
+        self.view.set(view);
+        // A dialog acts on the view it was opened over.
+        crate::dialog::close(self);
     }
 
     // Commands and keys
@@ -1849,6 +2010,13 @@ impl Session {
                 Fact::Unsupported => Fact::Unsupported,
             },
         });
+        if inner.commands.borrow().is_declared(&spec.id) {
+            (state.enabled, state.reason) = (false, Some(crate::commands::NOT_IN_THIS_WINDOW.into()));
+        }
+        let limit = || crate::files::limit(self, spec.id.as_str());
+        if state.enabled && let Some(why) = if aim { limit() } else { untrack(limit) } {
+            (state.enabled, state.reason) = (false, Some(why));
+        }
         if let Some(reason) = inner.withheld.borrow().get(spec.id.as_str()) {
             (state.enabled, state.reason) = (false, Some(reason.clone()));
         }
@@ -1861,6 +2029,11 @@ impl Session {
         handler: impl Fn(&Invocation) -> Result<(), String> + 'static,
     ) {
         self.inner().commands.borrow_mut().register(spec, handler);
+    }
+
+    /// See [`crate::commands::CommandTable::declare`].
+    pub fn declare(self, spec: CommandSpec) {
+        self.inner().commands.borrow_mut().declare(spec);
     }
 
     pub fn bind(self, layer: Layer, when: When, chord: &str, command: CommandId) {
@@ -1998,8 +2171,53 @@ impl Session {
     /// Bare Alt activates the Deck only after release, without swallowing Alt chords.
     pub fn key_released(self, input: &KeyInput) {
         if input.key == "Alt" && self.inner().alt_tap.replace(false) {
-            self.toggle_key_tips();
+            if self.menus_answer_alt() {
+                self.call_menu(None);
+            } else {
+                self.toggle_key_tips();
+            }
         }
+    }
+
+    /// The view with the keys has a menu bar of its own and no ribbon, so Alt and F10 are the menu bar's.
+    fn menus_answer_alt(self) -> bool {
+        untrack(|| self.document())
+            .is_some_and(|document| !document.manifest.chrome.menus.is_empty() && document.manifest.chrome.ribbon.is_none())
+    }
+
+    fn call_menu(self, letter: Option<char>) {
+        self.local::<MenuCall>().0.update(|(count, called)| {
+            *count += 1;
+            *called = letter;
+        });
+    }
+
+    /// How often the keys have gone to the view's menu bar, and the letter of the menu to open the last time.
+    pub fn menu_call(self) -> (u64, Option<char>) {
+        self.local::<MenuCall>().0.get()
+    }
+
+    /// Alt with a menu's letter opens that menu, and F10 goes to the first. True when it was such a key.
+    fn menu_key(self, input: &KeyInput) -> bool {
+        if input.ctrl || input.shift || input.meta || input.alt_graph || input.composing || !self.menus_answer_alt() {
+            return false;
+        }
+        if !input.alt {
+            let menu = input.key == "F10";
+            if menu {
+                self.call_menu(None);
+            }
+            return menu;
+        }
+        let mut letters = input.key.chars().flat_map(char::to_lowercase);
+        let (Some(letter), None) = (letters.next(), letters.next()) else { return false };
+        let opens = untrack(|| self.document()).is_some_and(|document| {
+            document.manifest.chrome.menus.iter().any(|menu| menu.mnemonic.is_some_and(|own| own.to_lowercase().eq([letter])))
+        });
+        if opens {
+            self.call_menu(Some(letter));
+        }
+        opens
     }
 
     /// Registers a view's commands with their profile keys.
@@ -2014,17 +2232,30 @@ impl Session {
         }
     }
 
+    /// Every problem a ribbon profile has in this window: the profile's own, and each control whose command
+    /// is not registered here or does not take the arguments the profile supplies.
+    pub fn ribbon_faults(self, profile: &dna_skin_runtime::ribbon::RibbonProfile) -> Vec<dna_skin_runtime::blocks::Fault> {
+        let inner = self.inner();
+        let commands = inner.commands.borrow();
+        profile.check(Some(&*commands))
+    }
+
+    /// Takes the Office identifiers of the registered commands from a profile: the profile is where an
+    /// `idMso` is bound to a command, once, and the command table and its export repeat it.
+    pub(crate) fn install_office_ids(self, profile: &dna_skin_runtime::ribbon::RibbonProfile) {
+        let inner = self.inner();
+        let mut commands = inner.commands.borrow_mut();
+        for (command, ids) in profile.office_ids() {
+            commands.set_office(&CommandId::from(command.as_str()), ids.into_iter().map(Into::into).collect());
+        }
+    }
+
     /// Replace the manifest's part of the one command table and keymap atomically.
-    pub fn set_skin_layer(self, skin: Option<&calc_skin::SkinManifest>) -> Result<usize, String> {
+    pub fn set_skin_layer(self, skin: Option<&calc_skin::SkinManifest>) -> Result<(), String> {
         let inner = self.inner();
         let workbook = skin.map(|_| self.peek(Client::stamp).map(|stamp| stamp.workbook)
             .ok_or("Open a workbook to try on a skin")).transpose()?;
         let (commands, keymap) = self.skin_layer(skin)?;
-        let classic = ViewId("classic".into());
-        let departures = keymap.departures(&Context {
-            blocks: self.stage_blocks(&classic), view: classic, mode: InputMode::Ready, read_only: false,
-            component: None,
-        }).len();
         *inner.commands.borrow_mut() = commands;
         *inner.keymap.borrow_mut() = keymap;
         inner.skin_workbook.set(workbook);
@@ -2032,7 +2263,7 @@ impl Session {
             *revision = revision.wrapping_add(1);
             *manifest = skin.cloned().map(Box::new);
         });
-        Ok(departures)
+        Ok(())
     }
 
     fn skin_layer(self, skin: Option<&SkinManifest>) -> Result<(CommandTable, Keymap), String> {
@@ -2060,24 +2291,29 @@ impl Session {
         Ok((commands, keymap))
     }
 
-    /// Resolve a key under a draft layer using the session's Excel profile and commands.
-    /// The Studio shows its action without calling a command handler.
+    /// What a key would do in the view that a draft makes, without calling a command.
     pub fn trial_key(
         self,
-        skin: &SkinManifest,
+        view: &calc_skin::ViewManifest,
         input: &KeyInput,
         mode: InputMode,
     ) -> Result<Option<(CommandId, String)>, String> {
-        let (commands, keys) = self.skin_layer(Some(skin))?;
-        let classic = ViewId("classic".into());
+        let inner = self.inner();
+        let bindings = view.keymap.as_ref().map_or(&[][..], |keys| &keys.bindings);
+        let mut keys = inner.keymap.borrow().clone();
+        keys.set_view(&view.id, Some(bindings));
         let context = Context {
-            blocks: self.stage_blocks(&classic),
-            view: classic,
+            blocks: vec![view.stage.block.clone()],
+            view: view.id.clone(),
             mode,
             read_only: false,
             component: None,
         };
         let Resolution::Command(command) = keys.resolve(input, &context) else { return Ok(None) };
+        if let Some(own) = view.commands.iter().find(|own| own.id == command.as_str()) {
+            return Ok(Some((command, own.label.clone())));
+        }
+        let commands = inner.commands.borrow();
         if !commands.can_run(&command, &context) {
             return Ok(None);
         }
@@ -2085,8 +2321,12 @@ impl Session {
     }
 
     /// Read a view-owned setting. A workbook's authored settings apply at open.
+    /// Classic and a view document take none.
     pub fn view_setting(self, view: &str, setting: &str) -> Option<serde_json::Value> {
         let id = ViewId(view.into());
+        if !takes_skin(&id) {
+            return None;
+        }
         self.skin
             .with(|(_, skin)| skin.as_ref()?.views.get(&id)?.get(setting).cloned())
             .or_else(|| {
@@ -2100,8 +2340,12 @@ impl Session {
             })
     }
 
-    /// Pages authored with the workbook and any offered layout under an active Try-On.
+    /// Pages authored with the workbook and any offered layout under an active Try-On, in a view that takes
+    /// them.
     pub fn skin_pages(self) -> BTreeMap<String, calc_skin::Page> {
+        if !takes_skin(&self.view()) {
+            return BTreeMap::new();
+        }
         let authored = match self.view_part() {
             Live::Ready(part) if self.stamp().is_some_and(|stamp| stamp.workbook == part.stamp.workbook) =>
                 part.body.skin.map(|skin| skin.pages),
@@ -2118,6 +2362,9 @@ impl Session {
 
     /// An opted-in layer's panel placement and the revision that owns it.
     pub fn skin_panel(self, id: &str) -> Option<(u64, DockSide, Option<u16>)> {
+        if !takes_skin(&self.view()) {
+            return None;
+        }
         self.skin.with(|(revision, skin)| {
             let skin = skin.as_ref()?;
             for side in [DockSide::Right, DockSide::Bottom] {
@@ -2148,7 +2395,8 @@ impl Session {
         if matches!(
             invocation.command.as_str(),
             OPEN | OPEN_ALIGNMENT | OPEN_FONT | OPEN_NUMBER | crate::paste_special::PASTE
-                | "file.save" | "file.save-as" | "file.download-copy"
+                | crate::files::NEW | crate::files::OPEN | crate::files::SAVE | crate::files::SAVE_AS
+                | crate::files::DOWNLOAD | crate::files::PRINT | crate::files::CLOSE
                 | "classic.print-preview" | "classic.print-selection"
         ) && self.awaiting_input() {
             inner.type_ahead.pending.borrow_mut().push_back(AfterEntry::Command(invocation.clone()));
@@ -2248,12 +2496,15 @@ impl Session {
         if input.key == "Alt" && deck_keys
             && matches!(context.mode, InputMode::Ready | InputMode::KeyTips)
             && !input.ctrl && !input.shift && !input.meta && !input.alt_graph && !input.composing
-            && !self.inner().keymap.borrow().key_tips(&context.view).is_empty()
+            && (!self.inner().keymap.borrow().key_tips(&context.view).is_empty() || self.menus_answer_alt())
         {
             self.inner().alt_tap.set(true);
             return true;
         }
         self.inner().alt_tap.set(false);
+        if deck_keys && context.mode == InputMode::Ready && self.menu_key(input) {
+            return true;
+        }
         if component.is_some() && input.key == "Tab" && !input.ctrl && !input.alt && !input.meta {
             return false;
         }
@@ -2302,7 +2553,7 @@ impl Session {
             Resolution::Text | Resolution::Unbound => {
                 let typed = (component.is_none() && focus == Focus::Stage
                     && matches!(context.mode, InputMode::Ready | InputMode::Enter)
-                    && !self.inner().passive_views.borrow().contains(&context.view))
+                    && !self.passive(&context))
                     .then(|| input.text())
                     .flatten()
                     .zip(self.peek(Client::active));
@@ -2338,7 +2589,7 @@ impl Session {
             return true;
         }
         let context = self.context();
-        if self.inner().passive_views.borrow().contains(&context.view) {
+        if self.passive(&context) {
             return false;
         }
         let Some(at) = self.peek(Client::active) else { return false };
@@ -2357,6 +2608,13 @@ impl Session {
             }
             _ => false,
         }
+    }
+
+    /// A view that takes no typed entry: one that says so, or a document that places no worksheet.
+    fn passive(self, context: &Context) -> bool {
+        let inner = self.inner();
+        inner.passive_views.borrow().contains(&context.view)
+            || context.view.0.starts_with("custom.") && !context.blocks.iter().any(|block| block == "grid")
     }
 
     pub(crate) fn disable_stage_entry(self, view: ViewId) {

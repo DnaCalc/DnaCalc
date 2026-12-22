@@ -33,6 +33,7 @@ mod column_completion;
 mod column_entries;
 mod edit_cell;
 mod fill_handle;
+mod formatting;
 mod grid_text;
 mod headings;
 mod object_menu;
@@ -46,6 +47,7 @@ pub mod printing;
 mod range_drag;
 mod range_drop;
 mod worksheet_menu;
+mod selection_layer;
 mod selection_pane;
 mod hyperlinks;
 mod merged;
@@ -361,6 +363,16 @@ fn toggle_cell_format(
     label: &'static str,
     toggle: fn(&CellFormatting) -> Option<CellFormatting>,
 ) -> Result<(), String> {
+    change_cell_format(session, label, move |format, _| toggle(format))
+}
+
+/// Submits what `next` makes of the format the selected cells share, or of the active cell's where they differ.
+/// `next` also gets the facts the format came with.
+fn change_cell_format(
+    session: Session,
+    label: &'static str,
+    next: impl Fn(&CellFormatting, &calc_skin::CellFormatFacts) -> Option<CellFormatting> + 'static,
+) -> Result<(), String> {
     let (Some(selection), Some(stamp)) = (session.selection(), session.stamp()) else {
         return Err("Select worksheet cells to format.".into());
     };
@@ -384,8 +396,9 @@ fn toggle_cell_format(
         };
         // A toggle on a mixed selection gives every cell the opposite of the active cell's: Bold, Italic,
         // Underline, Strikethrough and Wrap Text all do in Excel 16.0.20625 (dc-28yxi).
-        let from_active = answer.body.active_format.as_deref().and_then(toggle);
-        let Some(format) = toggle(&answer.body.common).or(from_active) else {
+        let facts = &answer.body;
+        let from_active = || facts.active_format.as_deref().and_then(|format| next(format, facts));
+        let Some(format) = next(&facts.common, facts).or_else(from_active) else {
             return session.refuse(Refusal::NotModelled {
                 owner: "dc-s2xup".into(),
                 what: format!("{label} for a mixed-format selection"),
@@ -528,7 +541,7 @@ fn data_edge_command(direction: Direction, extend: bool) -> &'static str {
 }
 
 fn extend_selection(session: Session, at: Key) {
-    session.local::<AddSelection>().0.set(None);
+    session.mounted::<AddSelection>().0.set(None);
     let sheet = Sheet(at.0, at.1);
     let mut areas = match session.selection().map(|selection| selection.target) {
         Some(SourceRef::Cells { sheet: selected, areas }) if selected == sheet => areas,
@@ -548,7 +561,7 @@ fn extend_selection(session: Session, at: Key) {
 }
 
 fn move_added_range(session: Session, active: Key, update: impl FnOnce(&mut AdditionalRange)) {
-    let pending = session.local::<AddSelection>().0;
+    let pending = session.mounted::<AddSelection>().0;
     let mut range = pending.get_untracked().filter(|range| range.anchor == active)
         .unwrap_or_else(|| AdditionalRange {
             previous: selected_areas(session),
@@ -624,7 +637,7 @@ fn add_selection_query<Q: query::Query>(
 }
 
 fn added_corner(session: Session, active: Key) -> Key {
-    let cursor = session.local::<AddSelection>().0.with_untracked(|pending| {
+    let cursor = session.mounted::<AddSelection>().0.with_untracked(|pending| {
         pending.as_ref().filter(|range| range.anchor == active).map_or(active, |range| range.cursor)
     });
     selection_rectangle(session, active, cursor).opposite(active)
@@ -958,7 +971,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
                     .collect();
             }
             tab_run.set_value(None);
-            session.local::<AddSelection>().0.set(None);
+            session.mounted::<AddSelection>().0.set(None);
             session.select(selection);
             Ok(())
         })
@@ -1036,7 +1049,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
             let offset = if forward { 1 } else { areas.len() - 1 };
             selection.active = Some(areas[(current + offset) % areas.len()].0);
             tab_run.set_value(None);
-            session.local::<AddSelection>().0.set(None);
+            session.mounted::<AddSelection>().0.set(None);
             session.select(selection);
             Ok(())
         })
@@ -1083,7 +1096,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
                     .map_err(|_| "Choose a worksheet cell.")?;
                 (at, vec![Area(at, at)])
             };
-            session.local::<AddSelection>().0.set(None);
+            session.mounted::<AddSelection>().0.set(None);
             session.select_special(query::SpecialCellsOf { areas, active, kind });
             Ok(())
         })
@@ -1106,7 +1119,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
             };
             let Area(first, _) = paging::projected(session, at);
             let off_origin = (first.2, first.3) != (1, 1)
-                || session.local::<ViewportScroll>().scrolled.get_untracked();
+                || session.mounted::<ViewportScroll>().scrolled.get_untracked();
             let workbook = stamp.workbook;
             let operation = match band {
                 Some(band) => Operation::FreezeLeadingBand { workbook, at, band, off_origin },
@@ -1257,14 +1270,6 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         ViewCommand::new(view, id, label, chords, move |_| toggle_cell_format(session, label, toggle))
             .when("mode:ready && writable")
             .state(binding)
-            .office(match id {
-                "grid.bold" => &["Bold"],
-                "grid.italic" => &["Italic"],
-                "grid.underline" => &["Underline"],
-                "grid.strikethrough" => &["Strikethrough"],
-                "grid.wrap-text" => &["WrapText"],
-                _ => &[],
-            })
     };
     let mut commands = vec![
         navigation("grid.move-down", "Move down", "ArrowDown", Direction::Down, false, false),
@@ -1279,14 +1284,14 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         })
         .when("mode:ready"),
         ViewCommand::new(view, "grid.add-selection-mode", "Add to Selection", &["Shift+F8"], move |_| {
-            session.local::<AddSelection>().0.set(None);
+            session.mounted::<AddSelection>().0.set(None);
             session.toggle_add_selection();
             Ok(())
         })
         .when("mode:ready"),
         ViewCommand::new(view, "grid.select-active-cell", "Select only the active cell", &["Shift+Backspace"], move |_| {
             let active = session.active().ok_or("No worksheet cell is selected.")?;
-            session.local::<AddSelection>().0.set(None);
+            session.mounted::<AddSelection>().0.set(None);
             axes.with_untracked(|(_, merges)| select_cell_or_merge(session, active, merges));
             Ok(())
         })
@@ -1392,7 +1397,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         .when("mode:object"),
         ViewCommand::new(view, "grid.select-all", "Select Region or Worksheet", &["Ctrl+a", "Ctrl+Shift+Space"], move |_| {
             let active = session.active().ok_or("No worksheet cell is selected.")?;
-            session.local::<AddSelection>().0.set(None);
+            session.mounted::<AddSelection>().0.set(None);
             session.select_special(query::SpecialCellsOf {
                 areas: selected_areas(session),
                 active,
@@ -1403,7 +1408,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         .when("mode:ready"),
         ViewCommand::new(view, "grid.select-current-region", "Select the Current Region", &["Ctrl+Shift+*"], move |_| {
             let active = session.active().ok_or("No worksheet cell is selected.")?;
-            session.local::<AddSelection>().0.set(None);
+            session.mounted::<AddSelection>().0.set(None);
             session.select_special(query::SpecialCellsOf {
                 areas: selected_areas(session),
                 active,
@@ -1414,7 +1419,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         .when("mode:ready"),
         ViewCommand::new(view, "grid.select-visible", "Visible Cells Only", &["Alt+;"], move |_| {
             let active = session.active().ok_or("No worksheet cell is selected.")?;
-            session.local::<AddSelection>().0.set(None);
+            session.mounted::<AddSelection>().0.set(None);
             session.select_special(query::SpecialCellsOf {
                 areas: selected_areas(session),
                 active,
@@ -1441,7 +1446,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         boundary("grid.extend-to-used-end", "Extend the selection to the last used cell", "Ctrl+Shift+End", SheetBoundary::UsedEnd, true),
         ViewCommand::new(view, "grid.reveal-active", "Scroll to the active cell", &["Ctrl+Backspace"], move |_| {
             let active = session.active().ok_or("No worksheet cell is selected.")?;
-            session.local::<ViewportScroll>().reveal_active.set(Some(active));
+            session.mounted::<ViewportScroll>().reveal_active.set(Some(active));
             Ok(())
         }).when("mode:ready"),
         navigation(data_edge_command(Direction::Up, false), "Go to the data edge above", "Ctrl+ArrowUp", Direction::Up, false, true),
@@ -1826,6 +1831,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         .when("mode:ready && writable"),
     ];
     commands.extend(trace::commands(view, session));
+    commands.extend(formatting::commands(view, session));
     commands.push(hyperlinks::command(view, session));
     commands.extend(fill_handle::menu_commands(view, session));
     commands.extend(range_drop::commands(view, session));
@@ -1982,8 +1988,8 @@ fn formula_bar_pointing(
         sheets.into_iter().find(|sheet| sheet.sheet == selected).map(|sheet| (sheet.name, None))
     });
     let focused_cell = move || mounted_editor.get_untracked().filter(|cell| cell.has_focus());
-    let grid = session.local::<autofit::GridElement>().0;
-    bridge.set_sheet_picker(move |move_focus| {
+    let grid = session.mounted::<autofit::GridElement>().0;
+    let pick_sheet = move |move_focus: bool| {
         let cell = focused_cell();
         let can_pick = session.mode().editing() && cell.map_or_else(
             || assist.has_focus() && assist.can_pick_reference(),
@@ -2007,7 +2013,7 @@ fn formula_bar_pointing(
             }));
         }
         true
-    });
+    };
     Effect::new(move |_| {
         if session.edit().is_none() && !session.local::<dna_kit::range_pick::RangePick>().active()
             && (bridge.point_sheet().is_some() || bridge.point_span().is_some()) {
@@ -2017,14 +2023,14 @@ fn formula_bar_pointing(
     Effect::new(move |previous: Option<Option<(Sheet, Sheet)>>| {
         let span = bridge.point_span();
         if previous != Some(span) && (span.is_some() || previous.flatten().is_some())
-            && session.mode().editing() && assist.has_focus()
+            && session.mode().editing() && assist.has_focus() && session.has_focus()
         {
             assist.refresh_pointed_reference();
         }
         span
     });
     let point_edge = point_edge::PointEdge::new(session, bridge);
-    bridge.set_point_key(move |input| {
+    let point_key = move |input: &dna_kit::KeyInput| {
         if input.alt || input.meta || input.alt_graph || input.composing {
             return false;
         }
@@ -2040,10 +2046,27 @@ fn formula_bar_pointing(
             session.start_caret_edit();
         }
         picked
+    };
+    // The formula bar is the window's. Of two worksheets side by side, the one with the focus serves it.
+    let attach = move || {
+        bridge.set_sheet_picker(pick_sheet);
+        bridge.set_point_key(point_key);
+    };
+    if untrack(|| session.has_focus()) {
+        attach();
+    }
+    Effect::new(move |before: Option<bool>| {
+        let focused = session.has_focus();
+        if focused && before == Some(false) {
+            attach();
+        }
+        focused
     });
     on_cleanup(move || {
-        bridge.clear_point_key();
-        bridge.clear_sheet_picker();
+        if untrack(|| session.has_focus()) {
+            bridge.clear_point_key();
+            bridge.clear_sheet_picker();
+        }
     });
     assist
 }
@@ -2237,9 +2260,9 @@ fn select_heading(session: Session, args: &serde_json::Value) -> Result<(), Stri
     } else {
         area.0
     };
-    session.local::<AddSelection>().0.set(None);
+    session.mounted::<AddSelection>().0.set(None);
     if action == "drag"
-        && let Some(original) = session.local::<HeadingDragState>().current.get_untracked()
+        && let Some(original) = session.mounted::<HeadingDragState>().current.get_untracked()
             .filter(|drag| drag.sheet == Sheet(at.0, at.1) && Some((drag.rows, drag.anchor)) == heading)
             .and_then(|drag| drag.toggle)
     {
@@ -2367,7 +2390,7 @@ fn heading_click(session: Session, event: leptos::ev::MouseEvent, heading: Optio
         return;
     }
     if heading.is_some() {
-        let moved = session.local::<HeadingDragState>().moved;
+        let moved = session.mounted::<HeadingDragState>().moved;
         if moved.get_untracked() {
             moved.set(false);
             return;
@@ -2469,7 +2492,7 @@ fn worksheet(
     editable: bool,
     provenance_tints: impl Fn() -> bool + Send + 'static,
 ) -> impl IntoView {
-    let focus = if editable { session.local::<autofit::GridElement>().0 } else { NodeRef::new() };
+    let focus = if editable { session.mounted::<autofit::GridElement>().0 } else { NodeRef::new() };
     if editable {
         autofit::automatic_rows(session, focus);
         autofit::serve_macros(session, focus);
@@ -2591,7 +2614,7 @@ fn worksheet(
     }
     let inline_edit = Memo::new(move |_| {
         editable.then(|| session.edit()).flatten()
-            .filter(|draft| draft.surface == EditSurface::Cell)
+            .filter(|draft| draft.surface == EditSurface::Cell && session.has_focus())
             .map(|draft| draft.at)
     });
     let mounted_editor = RwSignal::<Option<FormulaAssist>, LocalStorage>::new_local(None);
@@ -2632,9 +2655,15 @@ fn worksheet(
     });
     if let Some(bridge) = bridge {
         Effect::new(move |_| {
-            bridge.set_reference_badges(point_marks.with(|marks| point_marks::sheet_badges(marks)));
+            if session.has_focus() {
+                bridge.set_reference_badges(point_marks.with(|marks| point_marks::sheet_badges(marks)));
+            }
         });
-        on_cleanup(move || bridge.clear_reference_badges());
+        on_cleanup(move || {
+            if untrack(|| session.has_focus()) {
+                bridge.clear_reference_badges();
+            }
+        });
     }
     let dragging = RwSignal::new(None::<SelectionDrag>);
     let dragged_addition = RwSignal::new(false);
@@ -2642,7 +2671,7 @@ fn worksheet(
     let link_press = RwSignal::new(None::<(Key, f64)>);
     let pointing_drag = RwSignal::new(false);
     let heading_drag = if editable {
-        session.local::<HeadingDragState>()
+        session.mounted::<HeadingDragState>()
     } else {
         HeadingDragState::default()
     };
@@ -2651,7 +2680,7 @@ fn worksheet(
         pointing_drag.set(false);
         heading_drag.current.set(None);
     };
-    let scroll = session.local::<ViewportScroll>();
+    let scroll = session.mounted::<ViewportScroll>();
     if editable {
         scroll.scrolled.set(false);
         // A cell that becomes active is scrolled into view, as Excel's arrow keys, Enter and Tab
@@ -3060,6 +3089,7 @@ fn worksheet(
                         let shrink = align.shrink && piece.is_none() && !displays_formula;
                         let general = number.then(|| alignment::NumberFit {
                             general: cell.is_some_and(|cell| cell.general_number), digit, zoom: layout.scale,
+                            slack: cell.and_then(|cell| cell.face.as_deref()).or(normal_face.as_ref()).map_or(0., |face| face.number_slack()),
                         });
                         let overflow = (matches!(value, Some(RawValue::Text(_))) && !wrap && !shrink && !turned).then(|| {
                             alignment::overflow(key, &text, horizontal, piece.is_some(),
@@ -3109,7 +3139,8 @@ fn worksheet(
                             cells: &cells,
                             joined: &|a, b| merged::joined(&merge_slots, &sheet_merges, a, b),
                             column: &column_width, row: &|row| layout.height(row),
-                            at: &|row, column| (layout.col_start(column) * column_scale, layout.row_start(row)),
+                            at: &|row, column| (
+                                layout.header_w + layout.col_start(column) * column_scale, layout.header_h + layout.row_start(row)),
                             shown: &|at| {
                                 row_bands.iter().any(|&(a, b)| (a..=b).contains(&at.2))
                                     && layout.height(at.2) > 0. && columns.binary_search(&at.3).is_ok()
@@ -3163,6 +3194,7 @@ fn worksheet(
                             ("color", ink),
                             ("--dna-sheet-cell-fill", fill),
                             ("--dna-cell-indent", indent),
+                            ("--dna-cell-below", cell.and_then(|cell| alignment::below(cell, normal_face.as_ref(), layout.scale))),
                             ("border-block-end-color", borders.bottom),
                             ("border-inline-end-color", borders.end),
                         ]).and(borders.layers)
@@ -3251,7 +3283,7 @@ fn worksheet(
                                         return;
                                     }
                                     if !event.shift_key() && (modifier_add || session.adding_selection()) {
-                                        session.local::<AddSelection>().0.set(None);
+                                        session.mounted::<AddSelection>().0.set(None);
                                         let previous = selected_areas(session);
                                         let subtract_from = if modifier_add && contains_cell(&previous, key) {
                                             session.active()
@@ -3460,6 +3492,12 @@ fn worksheet(
                         {contents}</tr> }
                 }).collect_view();
                 let chart_layout = layout.clone();
+                let sheet_merges: std::sync::Arc<[Area]> = geometry.as_ref().map_or_else(Default::default, |g| g.merges.as_slice().into());
+                let selection = selection_layer::layer(
+                    selection_layer::Selected { areas: selected, active, corner: fill_corner },
+                    sheet_merges,
+                    objects::Viewport { page: Area(first, last), layout: &layout, column_scale, frozen_rows, frozen_columns,
+                        scroll: chart_scroll });
                 let table_style = CssText(format!("width:{table_width};--dna-sheet-digit:{heading_digit};"))
                     .and(normal_face.as_ref().map(|face| face.css(layout.scale, Some(digit))));
                 view! {
@@ -3483,6 +3521,7 @@ fn worksheet(
                         </tr></thead>
                         <tbody>{rows}</tbody>
                     </table>
+                    {selection}
                     {move || {
                         let watch = worksheet_objects?;
                         let query = show_drawing_objects.then_some(query::Objects { sheet: Sheet(first.0, first.1) });
@@ -3539,7 +3578,7 @@ fn worksheet(
     }
     .add_any_attr(wheel);
     if editable {
-        scrollbars::layout(session, focus, content, session.local::<GridViewport>().0, worksheet).into_any()
+        scrollbars::layout(session, focus, content, session.mounted::<GridViewport>().0, worksheet).into_any()
     } else {
         worksheet.into_any()
     }

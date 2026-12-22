@@ -1,0 +1,1611 @@
+{
+ "id": "excel-365-win-en-us",
+ "build": "unrecorded",
+ "locale": "en-US",
+ "evidence": "Key paths carried over from the Classic conformance table. Only definitions without a dna: prefix carry a checked Office idMso. U2.01 (dc-xsjc1) completes and verifies the inventory against Excel.",
+ "nodes": {
+  "Bold": {
+   "kind": "toggle",
+   "label": "Bold",
+   "command": "grid.bold",
+   "state": "bold"
+  },
+  "Italic": {
+   "kind": "toggle",
+   "label": "Italic",
+   "command": "grid.italic",
+   "state": "italic"
+  },
+  "Strikethrough": {
+   "kind": "toggle",
+   "label": "Strikethrough",
+   "command": "grid.strikethrough",
+   "state": "strikethrough"
+  },
+  "Underline": {
+   "kind": "toggle",
+   "label": "Underline",
+   "command": "grid.underline",
+   "state": "underline"
+  },
+  "WrapText": {
+   "kind": "toggle",
+   "label": "Wrap Text",
+   "command": "grid.wrap-text",
+   "state": "wrap"
+  },
+  "dna:classic.add-print-area": {
+   "kind": "button",
+   "label": "Add to Print Area",
+   "command": "classic.add-print-area"
+  },
+  "dna:classic.clear-print-area": {
+   "kind": "button",
+   "label": "Clear Print Area",
+   "command": "classic.clear-print-area"
+  },
+  "dna:classic.column-width": {
+   "kind": "button",
+   "label": "Column Width",
+   "command": "classic.column-width"
+  },
+  "dna:classic.conditional-new-rule": {
+   "kind": "button",
+   "label": "New Rule",
+   "command": "classic.conditional-new-rule"
+  },
+  "dna:classic.conditional-rules-manager": {
+   "kind": "button",
+   "label": "Manage Rules",
+   "command": "classic.conditional-rules-manager"
+  },
+  "dna:classic.create-table": {
+   "kind": "button",
+   "label": "Table",
+   "command": "classic.create-table"
+  },
+  "dna:classic.data-validation": {
+   "kind": "button",
+   "label": "Data Validation",
+   "command": "classic.data-validation"
+  },
+  "dna:classic.define-name": {
+   "kind": "button",
+   "label": "Define Name",
+   "command": "classic.define-name"
+  },
+  "dna:classic.delete-cells": {
+   "kind": "button",
+   "label": "Delete Cells",
+   "command": "classic.delete-cells"
+  },
+  "dna:classic.delete-columns": {
+   "kind": "button",
+   "label": "Delete Sheet Columns",
+   "command": "classic.delete-columns"
+  },
+  "dna:classic.delete-rows": {
+   "kind": "button",
+   "label": "Delete Sheet Rows",
+   "command": "classic.delete-rows"
+  },
+  "dna:classic.fill-series": {
+   "kind": "button",
+   "label": "Series",
+   "command": "classic.fill-series"
+  },
+  "dna:classic.find": {
+   "kind": "button",
+   "label": "Find",
+   "command": "classic.find"
+  },
+  "dna:classic.format-cells": {
+   "kind": "button",
+   "label": "Format Cells",
+   "command": "classic.format-cells"
+  },
+  "dna:classic.format-cells-alignment": {
+   "kind": "button",
+   "label": "Alignment Settings",
+   "command": "classic.format-cells-alignment"
+  },
+  "dna:classic.format-cells-font": {
+   "kind": "button",
+   "label": "Font Settings",
+   "command": "classic.format-cells-font"
+  },
+  "dna:classic.format-cells-number": {
+   "kind": "button",
+   "label": "Number Format",
+   "command": "classic.format-cells-number"
+  },
+  "dna:classic.format-painter": {
+   "kind": "button",
+   "label": "Format Painter",
+   "command": "classic.format-painter"
+  },
+  "dna:classic.go-to": {
+   "kind": "button",
+   "label": "Go To",
+   "command": "classic.go-to"
+  },
+  "dna:classic.go-to-special": {
+   "kind": "button",
+   "label": "Go To Special",
+   "command": "classic.go-to-special"
+  },
+  "dna:classic.insert-cells": {
+   "kind": "button",
+   "label": "Insert Cells",
+   "command": "classic.insert-cells"
+  },
+  "dna:classic.insert-columns": {
+   "kind": "button",
+   "label": "Insert Sheet Columns",
+   "command": "classic.insert-columns"
+  },
+  "dna:classic.insert-page-break": {
+   "kind": "button",
+   "label": "Insert Page Break",
+   "command": "classic.insert-page-break"
+  },
+  "dna:classic.insert-rows": {
+   "kind": "button",
+   "label": "Insert Sheet Rows",
+   "command": "classic.insert-rows"
+  },
+  "dna:classic.merge-across": {
+   "kind": "button",
+   "label": "Merge Across",
+   "command": "classic.merge-across"
+  },
+  "dna:classic.merge-cells": {
+   "kind": "button",
+   "label": "Merge Cells",
+   "command": "classic.merge-cells"
+  },
+  "dna:classic.merge-center": {
+   "kind": "button",
+   "label": "Merge & Center",
+   "command": "classic.merge-center"
+  },
+  "dna:classic.name-manager": {
+   "kind": "button",
+   "label": "Name Manager",
+   "command": "classic.name-manager"
+  },
+  "dna:classic.page-setup": {
+   "kind": "button",
+   "label": "Page Setup",
+   "command": "classic.page-setup"
+  },
+  "dna:classic.paste-all": {
+   "kind": "button",
+   "label": "Paste",
+   "command": "classic.paste-all"
+  },
+  "dna:classic.paste-formatting": {
+   "kind": "button",
+   "label": "Paste Formatting",
+   "command": "classic.paste-formatting"
+  },
+  "dna:classic.paste-formulas": {
+   "kind": "button",
+   "label": "Paste Formulas",
+   "command": "classic.paste-formulas"
+  },
+  "dna:classic.paste-formulas-number-formats": {
+   "kind": "button",
+   "label": "Paste Formulas and Number Formatting",
+   "command": "classic.paste-formulas-number-formats"
+  },
+  "dna:classic.paste-link": {
+   "kind": "button",
+   "label": "Paste Link",
+   "command": "classic.paste-link"
+  },
+  "dna:classic.paste-no-borders": {
+   "kind": "button",
+   "label": "Paste No Borders",
+   "command": "classic.paste-no-borders"
+  },
+  "dna:classic.paste-special": {
+   "kind": "button",
+   "label": "Paste Special",
+   "command": "classic.paste-special"
+  },
+  "dna:classic.paste-transpose": {
+   "kind": "button",
+   "label": "Paste Transpose",
+   "command": "classic.paste-transpose"
+  },
+  "dna:classic.paste-values": {
+   "kind": "button",
+   "label": "Paste Values",
+   "command": "classic.paste-values"
+  },
+  "dna:classic.paste-values-number-formats": {
+   "kind": "button",
+   "label": "Paste Values and Number Formatting",
+   "command": "classic.paste-values-number-formats"
+  },
+  "dna:classic.print-preview": {
+   "kind": "button",
+   "label": "Print",
+   "command": "classic.print-preview"
+  },
+  "dna:classic.print-titles": {
+   "kind": "button",
+   "label": "Print Titles",
+   "command": "classic.print-titles"
+  },
+  "dna:classic.remove-page-break": {
+   "kind": "button",
+   "label": "Remove Page Break",
+   "command": "classic.remove-page-break"
+  },
+  "dna:classic.replace": {
+   "kind": "button",
+   "label": "Replace",
+   "command": "classic.replace"
+  },
+  "dna:classic.reset-page-breaks": {
+   "kind": "button",
+   "label": "Reset All Page Breaks",
+   "command": "classic.reset-page-breaks"
+  },
+  "dna:classic.row-height": {
+   "kind": "button",
+   "label": "Row Height",
+   "command": "classic.row-height"
+  },
+  "dna:classic.scenarios": {
+   "kind": "button",
+   "label": "Scenario Manager",
+   "command": "classic.scenarios"
+  },
+  "dna:classic.select-paste-special-values": {
+   "kind": "button",
+   "label": "Values",
+   "command": "classic.select-paste-special-values"
+  },
+  "dna:classic.set-print-area": {
+   "kind": "button",
+   "label": "Set Print Area",
+   "command": "classic.set-print-area"
+  },
+  "dna:classic.sort": {
+   "kind": "button",
+   "label": "Sort",
+   "command": "classic.sort"
+  },
+  "dna:classic.unmerge-cells": {
+   "kind": "button",
+   "label": "Unmerge Cells",
+   "command": "classic.unmerge-cells"
+  },
+  "dna:explorer.dock": {
+   "kind": "button",
+   "label": "Evaluate Formula",
+   "command": "explorer.dock"
+  },
+  "dna:file.close": {
+   "kind": "button",
+   "label": "Close",
+   "command": "file.close"
+  },
+  "dna:file.new": {
+   "kind": "button",
+   "label": "New",
+   "command": "file.new"
+  },
+  "dna:file.open": {
+   "kind": "button",
+   "label": "Open",
+   "command": "file.open"
+  },
+  "dna:file.options": {
+   "kind": "button",
+   "label": "Options",
+   "command": "file.options"
+  },
+  "dna:file.save": {
+   "kind": "button",
+   "label": "Save",
+   "command": "file.save"
+  },
+  "dna:file.save-as": {
+   "kind": "button",
+   "label": "Save As",
+   "command": "file.save-as"
+  },
+  "dna:grid.all-borders": {
+   "kind": "button",
+   "label": "All Borders",
+   "command": "grid.all-borders"
+  },
+  "dna:grid.autofit-columns": {
+   "kind": "button",
+   "label": "AutoFit Column Width",
+   "command": "grid.autofit-columns"
+  },
+  "dna:grid.autofit-rows": {
+   "kind": "button",
+   "label": "AutoFit Row Height",
+   "command": "grid.autofit-rows"
+  },
+  "dna:grid.bottom-border": {
+   "kind": "button",
+   "label": "Bottom Border",
+   "command": "grid.bottom-border"
+  },
+  "dna:grid.clear-contents": {
+   "kind": "button",
+   "label": "Clear Contents",
+   "command": "grid.clear-contents"
+  },
+  "dna:grid.clear-traces": {
+   "kind": "button",
+   "label": "Remove All Arrows",
+   "command": "grid.clear-traces"
+  },
+  "dna:grid.double-bottom-border": {
+   "kind": "button",
+   "label": "Bottom Double Border",
+   "command": "grid.double-bottom-border"
+  },
+  "dna:grid.fill-down": {
+   "kind": "button",
+   "label": "Down",
+   "command": "grid.fill-down"
+  },
+  "dna:grid.fill-left": {
+   "kind": "button",
+   "label": "Left",
+   "command": "grid.fill-left"
+  },
+  "dna:grid.fill-right": {
+   "kind": "button",
+   "label": "Right",
+   "command": "grid.fill-right"
+  },
+  "dna:grid.fill-up": {
+   "kind": "button",
+   "label": "Up",
+   "command": "grid.fill-up"
+  },
+  "dna:grid.flash-fill": {
+   "kind": "button",
+   "label": "Flash Fill",
+   "command": "grid.flash-fill"
+  },
+  "dna:grid.freeze-first-column": {
+   "kind": "button",
+   "label": "Freeze First Column",
+   "command": "grid.freeze-first-column"
+  },
+  "dna:grid.freeze-panes": {
+   "kind": "button",
+   "label": "Freeze Panes",
+   "command": "grid.freeze-panes"
+  },
+  "dna:grid.freeze-top-row": {
+   "kind": "button",
+   "label": "Freeze Top Row",
+   "command": "grid.freeze-top-row"
+  },
+  "dna:grid.group": {
+   "kind": "button",
+   "label": "Group",
+   "command": "grid.group"
+  },
+  "dna:grid.hide-columns": {
+   "kind": "button",
+   "label": "Hide Columns",
+   "command": "grid.hide-columns"
+  },
+  "dna:grid.hide-detail": {
+   "kind": "button",
+   "label": "Hide Detail",
+   "command": "grid.hide-detail"
+  },
+  "dna:grid.hide-rows": {
+   "kind": "button",
+   "label": "Hide Rows",
+   "command": "grid.hide-rows"
+  },
+  "dna:grid.left-border": {
+   "kind": "button",
+   "label": "Left Border",
+   "command": "grid.left-border"
+  },
+  "dna:grid.no-border": {
+   "kind": "button",
+   "label": "No Border",
+   "command": "grid.no-border"
+  },
+  "dna:grid.outline-border": {
+   "kind": "button",
+   "label": "Outside Borders",
+   "command": "grid.outline-border"
+  },
+  "dna:grid.right-border": {
+   "kind": "button",
+   "label": "Right Border",
+   "command": "grid.right-border"
+  },
+  "dna:grid.show-detail": {
+   "kind": "button",
+   "label": "Show Detail",
+   "command": "grid.show-detail"
+  },
+  "dna:grid.thick-bottom-border": {
+   "kind": "button",
+   "label": "Thick Bottom Border",
+   "command": "grid.thick-bottom-border"
+  },
+  "dna:grid.thick-outside-borders": {
+   "kind": "button",
+   "label": "Thick Outside Borders",
+   "command": "grid.thick-outside-borders"
+  },
+  "dna:grid.toggle-filter": {
+   "kind": "button",
+   "label": "Filter",
+   "command": "grid.toggle-filter"
+  },
+  "dna:grid.toggle-formulas": {
+   "kind": "button",
+   "label": "Show Formulas",
+   "command": "grid.toggle-formulas"
+  },
+  "dna:grid.toggle-gridlines": {
+   "kind": "toggle",
+   "label": "Gridlines",
+   "command": "grid.toggle-gridlines",
+   "state": "gridlines"
+  },
+  "dna:grid.top-border": {
+   "kind": "button",
+   "label": "Top Border",
+   "command": "grid.top-border"
+  },
+  "dna:grid.top-bottom-border": {
+   "kind": "button",
+   "label": "Top and Bottom Border",
+   "command": "grid.top-bottom-border"
+  },
+  "dna:grid.top-double-bottom-border": {
+   "kind": "button",
+   "label": "Top and Double Bottom Border",
+   "command": "grid.top-double-bottom-border"
+  },
+  "dna:grid.top-thick-bottom-border": {
+   "kind": "button",
+   "label": "Top and Thick Bottom Border",
+   "command": "grid.top-thick-bottom-border"
+  },
+  "dna:grid.trace-dependents": {
+   "kind": "button",
+   "label": "Trace Dependents",
+   "command": "grid.trace-dependents"
+  },
+  "dna:grid.trace-precedents": {
+   "kind": "button",
+   "label": "Trace Precedents",
+   "command": "grid.trace-precedents"
+  },
+  "dna:grid.ungroup": {
+   "kind": "button",
+   "label": "Ungroup",
+   "command": "grid.ungroup"
+  },
+  "dna:grid.unhide-columns": {
+   "kind": "button",
+   "label": "Unhide Columns",
+   "command": "grid.unhide-columns"
+  },
+  "dna:grid.unhide-rows": {
+   "kind": "button",
+   "label": "Unhide Rows",
+   "command": "grid.unhide-rows"
+  },
+  "dna:grid.view-normal": {
+   "kind": "button",
+   "label": "Normal View",
+   "command": "grid.view-normal"
+  },
+  "dna:grid.view-page-break-preview": {
+   "kind": "button",
+   "label": "Page Break Preview",
+   "command": "grid.view-page-break-preview"
+  },
+  "dna:grid.view-page-layout": {
+   "kind": "button",
+   "label": "Page Layout View",
+   "command": "grid.view-page-layout"
+  },
+  "dna:group.a-g-group": {
+   "kind": "menu",
+   "label": "Group"
+  },
+  "dna:group.a-s-sort": {
+   "kind": "menu",
+   "label": "Sort"
+  },
+  "dna:group.a-u-ungroup": {
+   "kind": "menu",
+   "label": "Ungroup"
+  },
+  "dna:group.a-v-data-tools": {
+   "kind": "menu",
+   "label": "Data Tools"
+  },
+  "dna:group.a-w-what-if-analysis": {
+   "kind": "menu",
+   "label": "What-If Analysis"
+  },
+  "dna:group.h-b-borders": {
+   "kind": "menu",
+   "label": "Borders"
+  },
+  "dna:group.h-d-delete": {
+   "kind": "menu",
+   "label": "Delete"
+  },
+  "dna:group.h-e-clear": {
+   "kind": "menu",
+   "label": "Clear"
+  },
+  "dna:group.h-f-d-find-and-select": {
+   "kind": "menu",
+   "label": "Find and Select"
+  },
+  "dna:group.h-f-editing": {
+   "kind": "menu",
+   "label": "Editing"
+  },
+  "dna:group.h-f-i-fill": {
+   "kind": "menu",
+   "label": "Fill"
+  },
+  "dna:group.h-i-insert": {
+   "kind": "menu",
+   "label": "Insert"
+  },
+  "dna:group.h-l-conditional-formatting": {
+   "kind": "menu",
+   "label": "Conditional Formatting"
+  },
+  "dna:group.h-m-merge-center": {
+   "kind": "menu",
+   "label": "Merge & Center"
+  },
+  "dna:group.h-o-format": {
+   "kind": "menu",
+   "label": "Format"
+  },
+  "dna:group.h-o-u-hide-and-unhide": {
+   "kind": "menu",
+   "label": "Hide and Unhide"
+  },
+  "dna:group.h-v-paste": {
+   "kind": "menu",
+   "label": "Paste"
+  },
+  "dna:group.home.alignment": {
+   "kind": "group",
+   "label": "Alignment"
+  },
+  "dna:group.home.clipboard": {
+   "kind": "group",
+   "label": "Clipboard"
+  },
+  "dna:group.home.font": {
+   "kind": "group",
+   "label": "Font"
+  },
+  "dna:group.m-a-remove-arrows": {
+   "kind": "menu",
+   "label": "Remove Arrows"
+  },
+  "dna:group.m-m-define-name": {
+   "kind": "menu",
+   "label": "Define Name"
+  },
+  "dna:group.p-b-breaks": {
+   "kind": "menu",
+   "label": "Breaks"
+  },
+  "dna:group.p-r-print-area": {
+   "kind": "menu",
+   "label": "Print Area"
+  },
+  "dna:group.p-s-page-setup": {
+   "kind": "menu",
+   "label": "Page Setup"
+  },
+  "dna:group.r-p-protect": {
+   "kind": "menu",
+   "label": "Protect"
+  },
+  "dna:group.w-f-freeze-panes": {
+   "kind": "menu",
+   "label": "Freeze Panes"
+  },
+  "dna:group.w-v-show": {
+   "kind": "menu",
+   "label": "Show"
+  },
+  "dna:menu.edit": {
+   "kind": "menu",
+   "label": "Edit"
+  },
+  "dna:pending.across-worksheets": {
+   "kind": "button",
+   "label": "Across Worksheets",
+   "missing": {
+    "owner": "dc-s2xup",
+    "reason": "Not modelled yet"
+   }
+  },
+  "dna:pending.goal-seek": {
+   "kind": "button",
+   "label": "Goal Seek",
+   "missing": {
+    "owner": "dc-s2xup",
+    "reason": "Not modelled yet"
+   }
+  },
+  "dna:pending.justify": {
+   "kind": "button",
+   "label": "Justify",
+   "missing": {
+    "owner": "dc-s2xup",
+    "reason": "Not modelled yet"
+   }
+  },
+  "dna:pending.protect-sheet": {
+   "kind": "button",
+   "label": "Protect Sheet",
+   "missing": {
+    "owner": "dc-s2xup",
+    "reason": "Not modelled yet"
+   }
+  },
+  "dna:qat.slot": {
+   "kind": "quick-access",
+   "label": "Quick Access"
+  },
+  "dna:sheet.rename": {
+   "kind": "button",
+   "label": "Rename Sheet",
+   "command": "sheet.rename"
+  },
+  "dna:shell.search": {
+   "kind": "button",
+   "label": "Command Search",
+   "command": "shell.search"
+  },
+  "dna:studio.open": {
+   "kind": "button",
+   "label": "Customisation Studio",
+   "command": "studio.open"
+  },
+  "dna:tab.data": {
+   "kind": "tab",
+   "label": "Data"
+  },
+  "dna:tab.developer": {
+   "kind": "tab",
+   "label": "Developer"
+  },
+  "dna:tab.file": {
+   "kind": "button",
+   "label": "File",
+   "command": "file.page"
+  },
+  "dna:tab.formulas": {
+   "kind": "tab",
+   "label": "Formulas"
+  },
+  "dna:tab.home": {
+   "kind": "tab",
+   "label": "Home"
+  },
+  "dna:tab.insert": {
+   "kind": "tab",
+   "label": "Insert"
+  },
+  "dna:tab.page-layout": {
+   "kind": "tab",
+   "label": "Page Layout"
+  },
+  "dna:tab.review": {
+   "kind": "tab",
+   "label": "Review"
+  },
+  "dna:tab.view": {
+   "kind": "tab",
+   "label": "View"
+  }
+ },
+ "backstage": [
+  {
+   "key": "f",
+   "ref": "dna:tab.file",
+   "keytip": "F",
+   "children": [
+    {
+     "key": "f-n",
+     "ref": "dna:file.new",
+     "keytip": "N"
+    },
+    {
+     "key": "f-o",
+     "ref": "dna:file.open",
+     "keytip": "O"
+    },
+    {
+     "key": "f-s",
+     "ref": "dna:file.save",
+     "keytip": "S"
+    },
+    {
+     "key": "f-a",
+     "ref": "dna:file.save-as",
+     "keytip": "A"
+    },
+    {
+     "key": "f-p",
+     "ref": "dna:classic.print-preview",
+     "keytip": "P"
+    },
+    {
+     "key": "f-c",
+     "ref": "dna:file.close",
+     "keytip": "C"
+    },
+    {
+     "key": "f-t",
+     "ref": "dna:file.options",
+     "keytip": "T"
+    }
+   ]
+  }
+ ],
+ "tabs": [
+  {
+   "key": "h",
+   "ref": "dna:tab.home",
+   "keytip": "H",
+   "children": [
+    {
+     "key": "home-clipboard",
+     "ref": "dna:group.home.clipboard",
+     "children": [
+      {
+       "key": "h-v",
+       "ref": "dna:group.h-v-paste",
+       "keytip": "V",
+       "children": [
+        {
+         "key": "h-v-v",
+         "ref": "dna:classic.paste-values",
+         "keytip": "V"
+        },
+        {
+         "key": "h-v-f",
+         "ref": "dna:classic.paste-formulas",
+         "keytip": "F"
+        },
+        {
+         "key": "h-v-t",
+         "ref": "dna:classic.paste-transpose",
+         "keytip": "T"
+        },
+        {
+         "key": "h-v-p",
+         "ref": "dna:classic.paste-all",
+         "keytip": "P"
+        },
+        {
+         "key": "h-v-a",
+         "ref": "dna:classic.paste-values-number-formats",
+         "keytip": "A"
+        },
+        {
+         "key": "h-v-o",
+         "ref": "dna:classic.paste-formulas-number-formats",
+         "keytip": "O"
+        },
+        {
+         "key": "h-v-r",
+         "ref": "dna:classic.paste-formatting",
+         "keytip": "R"
+        },
+        {
+         "key": "h-v-b",
+         "ref": "dna:classic.paste-no-borders",
+         "keytip": "B"
+        },
+        {
+         "key": "h-v-n",
+         "ref": "dna:classic.paste-link",
+         "keytip": "N"
+        },
+        {
+         "key": "h-v-s",
+         "ref": "dna:classic.paste-special",
+         "keytip": "S"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "key": "home-font",
+     "ref": "dna:group.home.font",
+     "children": [
+      {
+       "key": "h-1",
+       "ref": "Bold",
+       "keytip": "1"
+      },
+      {
+       "key": "h-2",
+       "ref": "Italic",
+       "keytip": "2"
+      },
+      {
+       "key": "h-3",
+       "ref": "Underline",
+       "keytip": "3"
+      }
+     ]
+    },
+    {
+     "key": "home-alignment",
+     "ref": "dna:group.home.alignment",
+     "children": [
+      {
+       "key": "h-w",
+       "ref": "WrapText",
+       "keytip": "W"
+      },
+      {
+       "key": "h-m",
+       "ref": "dna:group.h-m-merge-center",
+       "keytip": "M",
+       "children": [
+        {
+         "key": "h-m-c",
+         "ref": "dna:classic.merge-center",
+         "keytip": "C"
+        },
+        {
+         "key": "h-m-a",
+         "ref": "dna:classic.merge-across",
+         "keytip": "A"
+        },
+        {
+         "key": "h-m-m",
+         "ref": "dna:classic.merge-cells",
+         "keytip": "M"
+        },
+        {
+         "key": "h-m-u",
+         "ref": "dna:classic.unmerge-cells",
+         "keytip": "U"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "key": "h-e",
+     "ref": "dna:group.h-e-clear",
+     "keytip": "E",
+     "children": [
+      {
+       "key": "h-e-c",
+       "ref": "dna:grid.clear-contents",
+       "keytip": "C"
+      }
+     ]
+    },
+    {
+     "key": "h-o",
+     "ref": "dna:group.h-o-format",
+     "keytip": "O",
+     "children": [
+      {
+       "key": "h-o-r",
+       "ref": "dna:sheet.rename",
+       "keytip": "R"
+      },
+      {
+       "key": "h-o-i",
+       "ref": "dna:grid.autofit-columns",
+       "keytip": "I"
+      },
+      {
+       "key": "h-o-a",
+       "ref": "dna:grid.autofit-rows",
+       "keytip": "A"
+      },
+      {
+       "key": "h-o-u",
+       "ref": "dna:group.h-o-u-hide-and-unhide",
+       "keytip": "U",
+       "children": [
+        {
+         "key": "h-o-u-c",
+         "ref": "dna:grid.hide-columns",
+         "keytip": "C"
+        },
+        {
+         "key": "h-o-u-r",
+         "ref": "dna:grid.hide-rows",
+         "keytip": "R"
+        },
+        {
+         "key": "h-o-u-o",
+         "ref": "dna:grid.unhide-rows",
+         "keytip": "O"
+        },
+        {
+         "key": "h-o-u-l",
+         "ref": "dna:grid.unhide-columns",
+         "keytip": "L"
+        }
+       ]
+      },
+      {
+       "key": "h-o-e",
+       "ref": "dna:classic.format-cells",
+       "keytip": "E"
+      },
+      {
+       "key": "h-o-h",
+       "ref": "dna:classic.row-height",
+       "keytip": "H"
+      },
+      {
+       "key": "h-o-w",
+       "ref": "dna:classic.column-width",
+       "keytip": "W"
+      }
+     ]
+    },
+    {
+     "key": "h-b",
+     "ref": "dna:group.h-b-borders",
+     "keytip": "B",
+     "children": [
+      {
+       "key": "h-b-o",
+       "ref": "dna:grid.bottom-border",
+       "keytip": "O"
+      },
+      {
+       "key": "h-b-p",
+       "ref": "dna:grid.top-border",
+       "keytip": "P"
+      },
+      {
+       "key": "h-b-l",
+       "ref": "dna:grid.left-border",
+       "keytip": "L"
+      },
+      {
+       "key": "h-b-r",
+       "ref": "dna:grid.right-border",
+       "keytip": "R"
+      },
+      {
+       "key": "h-b-a",
+       "ref": "dna:grid.all-borders",
+       "keytip": "A"
+      },
+      {
+       "key": "h-b-s",
+       "ref": "dna:grid.outline-border",
+       "keytip": "S"
+      },
+      {
+       "key": "h-b-t",
+       "ref": "dna:grid.thick-outside-borders",
+       "keytip": "T"
+      },
+      {
+       "key": "h-b-n",
+       "ref": "dna:grid.no-border",
+       "keytip": "N"
+      },
+      {
+       "key": "h-b-b",
+       "ref": "dna:grid.double-bottom-border",
+       "keytip": "B"
+      },
+      {
+       "key": "h-b-h",
+       "ref": "dna:grid.thick-bottom-border",
+       "keytip": "H"
+      },
+      {
+       "key": "h-b-d",
+       "ref": "dna:grid.top-bottom-border",
+       "keytip": "D"
+      },
+      {
+       "key": "h-b-c",
+       "ref": "dna:grid.top-thick-bottom-border",
+       "keytip": "C"
+      },
+      {
+       "key": "h-b-u",
+       "ref": "dna:grid.top-double-bottom-border",
+       "keytip": "U"
+      }
+     ]
+    },
+    {
+     "key": "h-l",
+     "ref": "dna:group.h-l-conditional-formatting",
+     "keytip": "L",
+     "children": [
+      {
+       "key": "h-l-n",
+       "ref": "dna:classic.conditional-new-rule",
+       "keytip": "N"
+      },
+      {
+       "key": "h-l-r",
+       "ref": "dna:classic.conditional-rules-manager",
+       "keytip": "R"
+      }
+     ]
+    },
+    {
+     "key": "h-f",
+     "ref": "dna:group.h-f-editing",
+     "keytip": "F",
+     "children": [
+      {
+       "key": "h-f-p",
+       "ref": "dna:classic.format-painter",
+       "keytip": "P"
+      },
+      {
+       "key": "h-f-i",
+       "ref": "dna:group.h-f-i-fill",
+       "keytip": "I",
+       "children": [
+        {
+         "key": "h-f-i-d",
+         "ref": "dna:grid.fill-down",
+         "keytip": "D"
+        },
+        {
+         "key": "h-f-i-r",
+         "ref": "dna:grid.fill-right",
+         "keytip": "R"
+        },
+        {
+         "key": "h-f-i-u",
+         "ref": "dna:grid.fill-up",
+         "keytip": "U"
+        },
+        {
+         "key": "h-f-i-l",
+         "ref": "dna:grid.fill-left",
+         "keytip": "L"
+        },
+        {
+         "key": "h-f-i-a",
+         "ref": "dna:pending.across-worksheets",
+         "keytip": "A"
+        },
+        {
+         "key": "h-f-i-s",
+         "ref": "dna:classic.fill-series",
+         "keytip": "S"
+        },
+        {
+         "key": "h-f-i-j",
+         "ref": "dna:pending.justify",
+         "keytip": "J"
+        },
+        {
+         "key": "h-f-i-f",
+         "ref": "dna:grid.flash-fill",
+         "keytip": "F"
+        }
+       ]
+      },
+      {
+       "key": "h-f-n",
+       "ref": "dna:classic.format-cells-font",
+       "keytip": "N"
+      },
+      {
+       "key": "h-f-m",
+       "ref": "dna:classic.format-cells-number",
+       "keytip": "M"
+      },
+      {
+       "key": "h-f-a",
+       "ref": "dna:classic.format-cells-alignment",
+       "keytip": "A"
+      },
+      {
+       "key": "h-f-d",
+       "ref": "dna:group.h-f-d-find-and-select",
+       "keytip": "D",
+       "children": [
+        {
+         "key": "h-f-d-g",
+         "ref": "dna:classic.go-to",
+         "keytip": "G"
+        },
+        {
+         "key": "h-f-d-s",
+         "ref": "dna:classic.go-to-special",
+         "keytip": "S"
+        },
+        {
+         "key": "h-f-d-f",
+         "ref": "dna:classic.find",
+         "keytip": "F"
+        },
+        {
+         "key": "h-f-d-r",
+         "ref": "dna:classic.replace",
+         "keytip": "R"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "key": "h-i",
+     "ref": "dna:group.h-i-insert",
+     "keytip": "I",
+     "children": [
+      {
+       "key": "h-i-i",
+       "ref": "dna:classic.insert-cells",
+       "keytip": "I"
+      },
+      {
+       "key": "h-i-r",
+       "ref": "dna:classic.insert-rows",
+       "keytip": "R"
+      },
+      {
+       "key": "h-i-c",
+       "ref": "dna:classic.insert-columns",
+       "keytip": "C"
+      }
+     ]
+    },
+    {
+     "key": "h-d",
+     "ref": "dna:group.h-d-delete",
+     "keytip": "D",
+     "children": [
+      {
+       "key": "h-d-d",
+       "ref": "dna:classic.delete-cells",
+       "keytip": "D"
+      },
+      {
+       "key": "h-d-r",
+       "ref": "dna:classic.delete-rows",
+       "keytip": "R"
+      },
+      {
+       "key": "h-d-c",
+       "ref": "dna:classic.delete-columns",
+       "keytip": "C"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "n",
+   "ref": "dna:tab.insert",
+   "keytip": "N",
+   "children": [
+    {
+     "key": "n-t",
+     "ref": "dna:classic.create-table",
+     "keytip": "T"
+    }
+   ]
+  },
+  {
+   "key": "p",
+   "ref": "dna:tab.page-layout",
+   "keytip": "P",
+   "children": [
+    {
+     "key": "p-s",
+     "ref": "dna:group.p-s-page-setup",
+     "keytip": "S",
+     "children": [
+      {
+       "key": "p-s-p",
+       "ref": "dna:classic.page-setup",
+       "keytip": "P"
+      }
+     ]
+    },
+    {
+     "key": "p-r",
+     "ref": "dna:group.p-r-print-area",
+     "keytip": "R",
+     "children": [
+      {
+       "key": "p-r-s",
+       "ref": "dna:classic.set-print-area",
+       "keytip": "S"
+      },
+      {
+       "key": "p-r-a",
+       "ref": "dna:classic.add-print-area",
+       "keytip": "A"
+      },
+      {
+       "key": "p-r-c",
+       "ref": "dna:classic.clear-print-area",
+       "keytip": "C"
+      }
+     ]
+    },
+    {
+     "key": "p-b",
+     "ref": "dna:group.p-b-breaks",
+     "keytip": "B",
+     "children": [
+      {
+       "key": "p-b-i",
+       "ref": "dna:classic.insert-page-break",
+       "keytip": "I"
+      },
+      {
+       "key": "p-b-r",
+       "ref": "dna:classic.remove-page-break",
+       "keytip": "R"
+      },
+      {
+       "key": "p-b-a",
+       "ref": "dna:classic.reset-page-breaks",
+       "keytip": "A"
+      }
+     ]
+    },
+    {
+     "key": "p-i",
+     "ref": "dna:classic.print-titles",
+     "keytip": "I"
+    }
+   ]
+  },
+  {
+   "key": "m",
+   "ref": "dna:tab.formulas",
+   "keytip": "M",
+   "children": [
+    {
+     "key": "m-n",
+     "ref": "dna:classic.name-manager",
+     "keytip": "N"
+    },
+    {
+     "key": "m-m",
+     "ref": "dna:group.m-m-define-name",
+     "keytip": "M",
+     "children": [
+      {
+       "key": "m-m-d",
+       "ref": "dna:classic.define-name",
+       "keytip": "D"
+      }
+     ]
+    },
+    {
+     "key": "m-h",
+     "ref": "dna:grid.toggle-formulas",
+     "keytip": "H"
+    },
+    {
+     "key": "m-p",
+     "ref": "dna:grid.trace-precedents",
+     "keytip": "P"
+    },
+    {
+     "key": "m-d",
+     "ref": "dna:grid.trace-dependents",
+     "keytip": "D"
+    },
+    {
+     "key": "m-a",
+     "ref": "dna:group.m-a-remove-arrows",
+     "keytip": "A",
+     "children": [
+      {
+       "key": "m-a-a",
+       "ref": "dna:grid.clear-traces",
+       "keytip": "A"
+      }
+     ]
+    },
+    {
+     "key": "m-v",
+     "ref": "dna:explorer.dock",
+     "keytip": "V"
+    }
+   ]
+  },
+  {
+   "key": "a",
+   "ref": "dna:tab.data",
+   "keytip": "A",
+   "children": [
+    {
+     "key": "a-v",
+     "ref": "dna:group.a-v-data-tools",
+     "keytip": "V",
+     "children": [
+      {
+       "key": "a-v-v",
+       "ref": "dna:classic.data-validation",
+       "keytip": "V"
+      }
+     ]
+    },
+    {
+     "key": "a-g",
+     "ref": "dna:group.a-g-group",
+     "keytip": "G",
+     "children": [
+      {
+       "key": "a-g-g",
+       "ref": "dna:grid.group",
+       "keytip": "G"
+      }
+     ]
+    },
+    {
+     "key": "a-u",
+     "ref": "dna:group.a-u-ungroup",
+     "keytip": "U",
+     "children": [
+      {
+       "key": "a-u-u",
+       "ref": "dna:grid.ungroup",
+       "keytip": "U"
+      }
+     ]
+    },
+    {
+     "key": "a-j",
+     "ref": "dna:grid.show-detail",
+     "keytip": "J"
+    },
+    {
+     "key": "a-h",
+     "ref": "dna:grid.hide-detail",
+     "keytip": "H"
+    },
+    {
+     "key": "a-s",
+     "ref": "dna:group.a-s-sort",
+     "keytip": "S",
+     "children": [
+      {
+       "key": "a-s-s",
+       "ref": "dna:classic.sort",
+       "keytip": "S"
+      }
+     ]
+    },
+    {
+     "key": "a-t",
+     "ref": "dna:grid.toggle-filter",
+     "keytip": "T"
+    },
+    {
+     "key": "a-w",
+     "ref": "dna:group.a-w-what-if-analysis",
+     "keytip": "W",
+     "children": [
+      {
+       "key": "a-w-g",
+       "ref": "dna:pending.goal-seek",
+       "keytip": "G"
+      },
+      {
+       "key": "a-w-s",
+       "ref": "dna:classic.scenarios",
+       "keytip": "S"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "r",
+   "ref": "dna:tab.review",
+   "keytip": "R",
+   "children": [
+    {
+     "key": "r-p",
+     "ref": "dna:group.r-p-protect",
+     "keytip": "P",
+     "children": [
+      {
+       "key": "r-p-s",
+       "ref": "dna:pending.protect-sheet",
+       "keytip": "S"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": "w",
+   "ref": "dna:tab.view",
+   "keytip": "W",
+   "children": [
+    {
+     "key": "w-f",
+     "ref": "dna:group.w-f-freeze-panes",
+     "keytip": "F",
+     "children": [
+      {
+       "key": "w-f-f",
+       "ref": "dna:grid.freeze-panes",
+       "keytip": "F"
+      },
+      {
+       "key": "w-f-r",
+       "ref": "dna:grid.freeze-top-row",
+       "keytip": "R"
+      },
+      {
+       "key": "w-f-c",
+       "ref": "dna:grid.freeze-first-column",
+       "keytip": "C"
+      }
+     ]
+    },
+    {
+     "key": "w-v",
+     "ref": "dna:group.w-v-show",
+     "keytip": "V",
+     "children": [
+      {
+       "key": "w-v-g",
+       "ref": "dna:grid.toggle-gridlines",
+       "keytip": "G"
+      }
+     ]
+    },
+    {
+     "key": "w-l",
+     "ref": "dna:grid.view-normal",
+     "keytip": "L"
+    },
+    {
+     "key": "w-p",
+     "ref": "dna:grid.view-page-layout",
+     "keytip": "P"
+    },
+    {
+     "key": "w-u",
+     "ref": "dna:studio.open",
+     "keytip": "U"
+    },
+    {
+     "key": "w-i",
+     "ref": "dna:grid.view-page-break-preview",
+     "keytip": "I"
+    }
+   ]
+  },
+  {
+   "key": "l",
+   "ref": "dna:tab.developer",
+   "keytip": "L"
+  }
+ ],
+ "contextual_sets": [],
+ "qat": [
+  {
+   "key": "1",
+   "ref": "dna:qat.slot",
+   "keytip": "1"
+  },
+  {
+   "key": "2",
+   "ref": "dna:qat.slot",
+   "keytip": "2"
+  },
+  {
+   "key": "3",
+   "ref": "dna:qat.slot",
+   "keytip": "3"
+  },
+  {
+   "key": "4",
+   "ref": "dna:qat.slot",
+   "keytip": "4"
+  },
+  {
+   "key": "5",
+   "ref": "dna:qat.slot",
+   "keytip": "5"
+  },
+  {
+   "key": "6",
+   "ref": "dna:qat.slot",
+   "keytip": "6"
+  },
+  {
+   "key": "7",
+   "ref": "dna:qat.slot",
+   "keytip": "7"
+  },
+  {
+   "key": "8",
+   "ref": "dna:qat.slot",
+   "keytip": "8"
+  },
+  {
+   "key": "9",
+   "ref": "dna:qat.slot",
+   "keytip": "9"
+  }
+ ],
+ "title_bar": [
+  {
+   "key": "q",
+   "ref": "dna:shell.search",
+   "keytip": "Q"
+  }
+ ],
+ "context_menus": {},
+ "legacy_paths": [
+  {
+   "key": "e",
+   "ref": "dna:menu.edit",
+   "keytip": "E",
+   "hidden": true,
+   "children": [
+    {
+     "key": "e-s",
+     "ref": "dna:classic.paste-special",
+     "keytip": "S",
+     "children": [
+      {
+       "key": "e-s-v",
+       "ref": "dna:classic.select-paste-special-values",
+       "keytip": "V",
+       "children": [
+        {
+         "key": "e-s-v-enter",
+         "ref": "dna:classic.paste-values",
+         "keytip": "ENTER"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

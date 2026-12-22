@@ -81,8 +81,8 @@ pub(super) fn corner(session: Session) -> Option<Key> {
 }
 
 pub(super) fn preview(session: Session) -> Option<FillTarget> {
-    session.local::<FillDrag>().0.get().and_then(|drag| drag.target)
-        .or_else(|| session.local::<FillMenu>().0.get().map(|menu| FillTarget::Extend(menu.to)))
+    session.mounted::<FillDrag>().0.get().and_then(|drag| drag.target)
+        .or_else(|| session.mounted::<FillMenu>().0.get().map(|menu| FillTarget::Extend(menu.to)))
 }
 
 fn handle_element(event: &PointerEvent) -> Option<Element> {
@@ -141,12 +141,12 @@ fn begin(session: Session, event: PointerEvent) {
     }
     event.prevent_default();
     event.stop_propagation();
-    session.local::<FillMenu>().0.set(None);
-    session.local::<FillDrag>().0.set(Some(Drag { pointer, button, stamp, from, target: None }));
+    session.mounted::<FillMenu>().0.set(None);
+    session.mounted::<FillDrag>().0.set(Some(Drag { pointer, button, stamp, from, target: None }));
 }
 
 fn update(session: Session, event: PointerEvent) {
-    let state = session.local::<FillDrag>().0;
+    let state = session.mounted::<FillDrag>().0;
     let Some(mut drag) = state.get_untracked().filter(|drag| drag.pointer == event.pointer_id()) else {
         return;
     };
@@ -158,7 +158,7 @@ fn update(session: Session, event: PointerEvent) {
 }
 
 fn finish(session: Session, event: PointerEvent) {
-    let state = session.local::<FillDrag>().0;
+    let state = session.mounted::<FillDrag>().0;
     let Some(drag) = state.get_untracked().filter(|drag| drag.pointer == event.pointer_id()) else {
         return;
     };
@@ -171,7 +171,7 @@ fn finish(session: Session, event: PointerEvent) {
     };
     if drag.button == 2 {
         if let FillTarget::Extend(to) = target {
-            session.local::<FillMenu>().0.set(Some(Menu {
+            session.mounted::<FillMenu>().0.set(Some(Menu {
                 stamp: drag.stamp, from: drag.from, to, x: event.client_x(), y: event.client_y(),
             }));
         }
@@ -245,33 +245,33 @@ fn double_click(session: Session, event: MouseEvent) {
 }
 
 fn cancel(session: Session, event: PointerEvent) {
-    let state = session.local::<FillDrag>().0;
+    let state = session.mounted::<FillDrag>().0;
     if state.get_untracked().is_some_and(|drag| drag.pointer == event.pointer_id()) {
         state.set(None);
     }
 }
 
 fn close_menu(session: Session) -> Option<Menu> {
-    let menu = session.local::<FillMenu>().0.try_update(Option::take).flatten()?;
+    let menu = session.mounted::<FillMenu>().0.try_update(Option::take).flatten()?;
     focus_grid(session);
     Some(menu)
 }
 
 pub(super) fn cancel_active(session: Session) -> bool {
     close_menu(session).is_some()
-        || session.local::<FillDrag>().0.try_update(Option::take).flatten().is_some()
+        || session.mounted::<FillDrag>().0.try_update(Option::take).flatten().is_some()
 }
 
 pub(super) fn suppress_context_menu(session: Session, event: &MouseEvent) {
-    if !event.shift_key() && (session.local::<FillMenu>().0.get_untracked().is_some()
-        || session.local::<FillDrag>().0.get_untracked().is_some_and(|drag| drag.button == 2))
+    if !event.shift_key() && (session.mounted::<FillMenu>().0.get_untracked().is_some()
+        || session.mounted::<FillDrag>().0.get_untracked().is_some_and(|drag| drag.button == 2))
     {
         event.prevent_default();
     }
 }
 
 pub(super) fn outside_menu(session: Session, event: &PointerEvent) {
-    if session.local::<FillMenu>().0.get_untracked().is_none() {
+    if session.mounted::<FillMenu>().0.get_untracked().is_none() {
         return;
     }
     let inside = event.target().and_then(|target| target.dyn_into::<Element>().ok())
@@ -404,7 +404,7 @@ pub(super) fn menu_commands(view: &dna_kit::view::Scope, session: Session) -> Ve
         ("grid.previous-fill-choice", "Previous Fill Choice", "ArrowUp", MENU_ITEMS.len() - 1),
     ].map(|(id, label, key, step)| {
         ViewCommand::new(view, id, label, &[key], move |_| {
-            if session.local::<FillMenu>().0.get_untracked().is_some() {
+            if session.mounted::<FillMenu>().0.get_untracked().is_some() {
                 let current = document().active_element()
                     .and_then(|node| node.get_attribute("data-command"));
                 let next = MENU_ITEMS.iter().position(|(_, command, _)| current.as_deref() == Some(*command))
@@ -418,7 +418,7 @@ pub(super) fn menu_commands(view: &dna_kit::view::Scope, session: Session) -> Ve
 }
 
 pub(super) fn menu(session: Session) -> impl IntoView {
-    let menu = session.local::<FillMenu>().0;
+    let menu = session.mounted::<FillMenu>().0;
     Effect::new(move |_| {
         if menu.get().is_some() {
             request_animation_frame(move || {

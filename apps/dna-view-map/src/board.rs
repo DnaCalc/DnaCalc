@@ -667,7 +667,8 @@ fn pagination(session: Session, command: &'static str, page: usize, pages: usize
 }
 
 pub(super) fn button(session: Session, id: &'static str, title: &'static str) -> impl IntoView {
-    view! { <button type="button" data-command=id on:click=move |_| { let _ = session.command(id); }>{title}</button> }
+    view! { <button type="button" data-command=id hidden=move || !session.offers_command(id)
+        on:click=move |_| { let _ = session.command(id); }>{title}</button> }
 }
 
 pub(super) fn open_button(

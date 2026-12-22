@@ -167,10 +167,10 @@
     <tbody>
       <tr><td>Manifest and page types</td><td><code>calc_skin::SkinManifest</code>, <code>Page</code>, <code>PageNode</code></td><td><span class="st built">Built</span></td></tr>
       <tr><td>Validation: schema, tokens, contrast, keys, sequences, page parts</td><td><code>dna_skin_runtime::skin::validate</code></td><td><span class="st built">Built</span></td></tr>
-      <tr><td>Skin key layer and departure count</td><td><code>Keymap::set_skin</code>, <code>Keymap::departures</code></td><td><span class="st built">Built</span></td></tr>
+      <tr><td>Skin key layer, in every view but Classic and a view document</td><td><code>Keymap::set_skin</code>, <code>takes_skin</code></td><td><span class="st built">Built</span></td></tr>
       <tr><td>Named sequences</td><td><code>CommandTable::register_sequence</code></td><td><span class="st built">Built</span></td></tr>
       <tr><td>Excel key tips in Classic</td><td class="wrapc">a table of 131 sequences: 85 run a command, 2 a command group, 9 are Quick Access slots, 31 are groups (one, <kbd>E</kbd>, a hidden Excel 2003 accelerator), 4 answer not-modelled naming <code>dc-s2xup</code>; <kbd>Alt</kbd> <kbd>H</kbd> <kbd>V</kbd> <kbd>V</kbd> is Paste Values</td><td><span class="st build">In build</span></td></tr>
-      <tr><td>Loading a manifest into a running page (theme, keys, panels)</td><td>the Studio mounts a pasted manifest: in the capture of section 7 its theme, a key departure count and two panels showed. Strip pins were not checked</td><td><span class="st built">Built</span></td></tr>
+      <tr><td>Loading a manifest into a running page (theme, keys, panels)</td><td>the Studio mounts a pasted manifest: Classic takes its theme, type and density. The other built-in views also take its keys and panels, and <em>Make a view of it</em> turns all of it into a view of your own</td><td><span class="st built">Built</span></td></tr>
       <tr><td>Try-On banner, Keep for file, Keep for me, Discard</td><td><code>apps/dna-shell/src/workbook/studio.rs</code>; seen in the preview bundle at <span class="mono">57bbc9976</span>. <kbd>Esc</kbd> discards a trial that is showing, after the editor and search have closed (<code>studio.rs</code> <code>escape</code>)</td><td><span class="st built">Built</span></td></tr>
     </tbody>
   </table></div>
@@ -193,7 +193,7 @@
     </li>
     <li>
       <h4>Rebind a key <span class="st built">Built</span></h4>
-      <p>Give Classic's "Edit the cell" a second chord while the grid is in Ready mode:</p>
+      <p>Give "Edit the cell" a second chord while the grid is in Ready mode. Classic keeps Excel's keys under every skin, so this one works in the view that <em>Make a view of it</em> makes of the skin:</p>
 <pre><span class="k">"keymap"</span>: { <span class="k">"profile"</span>: <span class="s">"excel-365-win-en-us"</span>, <span class="k">"bindings"</span>: [
   { <span class="k">"when"</span>: <span class="s">"view:classic &amp;&amp; mode:ready"</span>, <span class="k">"chord"</span>: <span class="s">"Ctrl+Shift+E"</span>, <span class="k">"command"</span>: <span class="s">"grid.edit-cell"</span> } ] }</pre>
       <p>Try <code>"chord": "Escape"</code> and the answer is <code>Escape is reserved</code>. Bind the same chord twice under conditions that can both hold and it is <code>Overlapping skin bindings for Ctrl+Shift+E</code>. Command ids are the ones the command search (<kbd>Alt+Q</kbd>) lists: <code>grid.edit-cell</code>, <code>grid.move-down</code>, <code>grid.clear-contents</code>, <code>edit.undo</code>, <code>calc.calculate</code>, <code>view.notebook</code>, <code>inspector.details</code> and the rest.</p>
@@ -203,8 +203,8 @@
       <p>Write a <code>dna.page/1</code> tree under <code>pages</code> and name its id in <code>shell.panels.right</code>, as the <code>audit-rail</code> page in section 6 does. The page validates today; docking a skin's page in the running shell waits for manifest loading.</p>
     </li>
     <li>
-      <h4>Restyle Classic <span class="st build">In build</span></h4>
-      <p>Combine the pieces: a dark base, larger formula text, a compact Deck and a trace instrument docked at 320 px. That is the complete example in section 6. Note what it leaves alone: row heights and cell formats are workbook content, and changing them would be a model change, not a skin.</p>
+      <h4>Restyle Classic <span class="st built">Built</span></h4>
+      <p>Combine the pieces: a dark base and larger formula text for Classic, and a trace instrument docked at 320 px for the view made of the skin. That is the complete example in section 6. Note what it leaves alone: row heights and cell formats are workbook content, and changing them would be a model change, not a skin.</p>
     </li>
     <li>
       <h4>A three-line App <span class="st built">Built</span></h4>
@@ -233,8 +233,27 @@ dnacalc: Loan!B1: Source missing                          <span class="c"># exit
   <p class="src">Output of <code>dnacalc skin validate</code> built at HEAD on 2026-12-04, run on the two files in <code>docs/guide/skinning/examples/</code>; the report prints its keys in sorted order <span class="st built">Built</span></p>
   <p>Without <code>--workbook</code> the check is the document alone: schema, tokens, contrast, keys, sequences, page parts. With it, the CLI opens the workbook read-only in manual calculation, connects as <code>Origin::Automation</code> with <code>WritePolicy::Look</code>, and asks <code>ResolveBound</code> for every binding. A binding whose anchor and address do not resolve to the same source fails, with no guessing at a nearby cell.</p>
 
+  <h3>The catalogue and the schemas <span class="st built">Built</span></h3>
+  <p>Everything a document may name is published as data, generated from the definitions and from what a running window registers:</p>
+  <div class="tw"><table>
+    <thead><tr><th>File or command</th><th>What it holds</th></tr></thead>
+    <tbody>
+      <tr><td><code>schemas/dna.view-1.schema.json</code>, <code>dna.arrangement-1</code>, <code>dna.skin-1</code>, <code>dna.page-1</code><br><code>dnacalc skin schema dna.view/1</code></td><td>One JSON Schema (draft 2020-12) per kind of document: members, which are required, defaults, the names also read (<code>Stack</code> for <code>stack</code>) and the <code>kind</code> tag of a page node. Each lists under <code>x-dna-semantic</code> what a schema cannot decide.</td></tr>
+      <tr><td><code>catalogue.json</code><br><code>dnacalc skin catalogue</code></td><td>Every block with its regions, properties, slots, commands, states and an example; every command with its label, arguments, the condition it runs under, the state it shows, its keys with their layer, and its Office id; the panels; the key layers in the order they win; a minimal document for each region; and what a set of broken documents is refused for.</td></tr>
+      <tr><td><code>docs/generated/skin-catalogue.md</code></td><td>The same as tables, for reading.</td></tr>
+      <tr><td><code>examples/minimal/</code></td><td>The smallest document that fills each region: stage, bridge, chrome, sheet tabs, status, dock and page.</td></tr>
+    </tbody>
+  </table></div>
+  <p>A schema says which shapes are read. Whether a block exists, a property fits it, a chord is free or an anchor is in the workbook needs the installation or the workbook, so <code>dnacalc skin validate</code> decides those. With <code>--json</code> a refusal carries each fault as a path and a reason:</p>
+<pre><span class="c">$</span> dnacalc skin validate page.json --json                  <span class="c"># a part names the component "gauge"</span>
+{ <span class="k">"error"</span>: <span class="s">"page.json: root.children[0].children[1].component · Page part rate names the unknown component gauge"</span>,
+  <span class="k">"exit"</span>: <span class="n">2</span>,
+  <span class="k">"faults"</span>: [ { <span class="k">"path"</span>: <span class="s">"root.children[0].children[1].component"</span>,
+                <span class="k">"reason"</span>: <span class="s">"Page part rate names the unknown component gauge"</span> } ] }</pre>
+  <p class="src"><code>cargo xtask skin-reference --write</code> writes the four schemas and the catalogue; <code>--check</code> fails when a definition, a block or a command changed and they were not written again, when a shipped example is refused by its schema or by the runtime, or when one of the broken documents is accepted or refused somewhere else.</p>
+
   <h3>Try it on, and keep it <span class="st built">Built</span></h3>
-  <p>The Customisation Studio (Deck button <em>Customise</em>) opens a panel with a <em>Skin JSON</em> field, a <em>Try on</em> button, an <em>Agent trail</em> button and <em>Close</em>. Pasting a manifest and pressing <em>Try on</em> mounts it and shows one banner: <em>Trying "Calm Review" · Departs from Excel in 1 key · Presentation only · 0 cells, formulas or names changed</em>, with <em>Keep for file</em>, <em>Keep for me</em>, <em>Edit</em>, <em>Discard</em> and <em>Restore Classic</em>. The model revision does not move while a skin is on trial. When a workbook you receive carries a skin, its pages and per-view settings apply on open, and its theme, key bindings and shell layout are only offered under the same banner. A file never rebinds your keyboard unasked.</p>
+  <p>The Customisation Studio (Deck button <em>Customise</em>) opens a panel with a <em>Skin JSON</em> field, a <em>Try on</em> button, an <em>Agent trail</em> button and <em>Close</em>. Pasting a manifest and pressing <em>Try on</em> mounts it and shows one banner: <em>Trying Calm Review · Classic takes its look and leaves out 1 key, 1 command, 2 panels, … · Presentation only · 0 cells, formulas or names changed</em>, with <em>Keep for file</em>, <em>Keep for me</em>, <em>Make a view of it</em>, <em>Edit</em>, <em>Discard</em> and <em>Restore Classic</em>. The model revision does not move while a skin is on trial. When a workbook you receive carries a skin, its pages and per-view settings apply on open, and its theme, key bindings and shell layout are only offered under the same banner. A file never rebinds your keyboard unasked. Classic always keeps Excel's keys, panels and cells: a skin changes its colors, type and density alone. <em>Make a view of it</em> opens the rest as a Custom view, and the skin stays as it is. <em>Arrange views…</em> in the title bar's view menu imports a skin the same way.</p>
   <figure class="fig">
     <div class="scroll"><div class="w640"><div class="shot"><img alt="The Classic preview with the Calm Review skin on trial, its banner, and the Contributions and Audit panels" src="{{IMG:try-on.webp}}" width="1280" height="760"></div></div></div>
     <figcaption>A real capture of <code>examples/calm-review.dnaskin.json</code> on trial over the loan model. The two <em>Source missing</em> lines in the Audit panel are the example's bindings, whose anchors are not in this workbook: a page does not guess a nearby cell. Bind them to cells of your own workbook before keeping the skin.</figcaption>

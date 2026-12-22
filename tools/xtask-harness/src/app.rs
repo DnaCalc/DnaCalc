@@ -1425,6 +1425,8 @@ pub enum Action {
     WriteDownload(&'static str, &'static [u8]),
     UploadDownload(&'static str),
     UploadDownloadTo(&'static str, &'static str),
+    /// Choose several files of the downloads folder at once in one file input. They need not be workbooks.
+    UploadDownloadsTo(&'static [&'static str], &'static str),
     /// Prepare an explicitly manual cache fixture with the existing package-part editor.
     ManualDownloadFixture,
     /// The same view-part editor applied to a named downloaded workbook.
@@ -2251,6 +2253,19 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
                 &path,
             )
         }
+        Action::UploadDownloadsTo(names, role) => {
+            let paths: Vec<PathBuf> = names.iter().map(|name| session.downloads.join(name)).collect();
+            let started = Instant::now();
+            while let Some(missing) = paths.iter().find(|path| !path.is_file()) {
+                if started.elapsed() > Duration::from_secs(10) {
+                    return Err(format!("{} was never downloaded", missing.display()));
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+            // WebDriver takes several files as one text with a line for each.
+            let lines = paths.iter().map(|path| uploadable(path)).collect::<Result<Vec<_>, _>>()?;
+            session.keys(&select(app, role), &lines.join("\n"))
+        }
         Action::DiscardReplacement => {
             let (dialog, confirm, pending) = if app.key == "classic-preview" {
                 (
@@ -2819,13 +2834,17 @@ fn downloaded_bytes(path: &Path) -> Result<Vec<u8>, String> {
 
 /// Chooses the file `path` in the file input `name`.
 fn upload(app: &App, session: &Session, name: &str, path: &Path) -> Result<(), String> {
+    session.keys(&select(app, name), &uploadable(path)?)
+}
+
+/// A file's full path as a browser's file input takes it.
+fn uploadable(path: &Path) -> Result<String, String> {
     let path = path
         .canonicalize()
         .map_err(|e| format!("no file {}: {e}", path.display()))?;
     let text = path.display().to_string();
     // Windows' canonical form starts with \\?\, which a browser's file input does not take.
-    let text = text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned();
-    session.keys(&select(app, name), &text)
+    Ok(text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned())
 }
 
 /// Waits until `check` holds or `settle` passes; the failure, if any.
@@ -3020,8 +3039,21 @@ fn reveal(session: &Session, css: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A view is chosen in the title bar's menu, unless the page itself has a button for it.
+fn open_view_menu(session: &Session, selector: &str) -> Result<(), String> {
+    let quoted = serde_json::to_string(selector).unwrap();
+    session.script(&format!(
+        "if (![...document.querySelectorAll({quoted})].some(e => e.getClientRects().length)) \
+         document.querySelector(\"[data-dnacalc=view-menu] [data-node='views']\")?.click(); return null;"
+    ))?;
+    Ok(())
+}
+
 fn act_click(app: &App, session: &Session, name: &str) -> Result<(), String> {
     let selector = select(app, name);
+    if name.starts_with("[data-command='view.") {
+        open_view_menu(session, &selector)?;
+    }
     if app.role_attribute == "data-onecalc" {
         reveal(session, &selector)?;
     }
@@ -3205,7 +3237,9 @@ fn run_skin_workbook(
     let before = wait_skin(session, &format!(
         "const probe = window.__dnaProbe?.(); return document.querySelector('.dna-book-title')?.textContent === {file} && probe?.stamp && probe?.seam === 'idle' ? probe.stamp : null;"
     ), "the workbook failed to open")?;
-    let classic = session.element("[data-command='view.classic']")?;
+    const CLASSIC: &str = "[data-command='view.classic']";
+    open_view_menu(session, CLASSIC)?;
+    let classic = session.element(CLASSIC)?;
     session.post(&format!("/element/{classic}/click"), json!({}))?;
     wait_skin(session,
         "return window.__dnaProbe?.().view === 'classic' && !!document.querySelector('.dna-sheet tbody tr');",
@@ -3573,6 +3607,26 @@ pub(crate) fn smoke(
             ..Default::default()
         },
     )
+}
+
+/// Those of `groups` that this app has, in one browser.
+pub(crate) fn smoke_groups(
+    ws: &Workspace,
+    app: &App,
+    target: SmokeTarget,
+    browser: &str,
+    groups: &[&str],
+) -> ExitCode {
+    let selection = SmokeSelection {
+        groups: groups.iter().map(|g| (*g).to_owned()).collect(),
+        ..Default::default()
+    };
+    smoke_selected(ws, app, target, Some(browser), None, &selection)
+}
+
+#[cfg(test)]
+pub(crate) fn has_group(app: &App, name: &str) -> bool {
+    app.groups.iter().any(|g| g.name == name)
 }
 
 fn smoke_selected(

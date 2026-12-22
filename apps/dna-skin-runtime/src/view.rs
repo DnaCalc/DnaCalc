@@ -45,6 +45,8 @@ impl<'a> Known<'a> {
 pub struct Installed {
     pub blocks: Blocks,
     pub commands: BTreeMap<String, Args>,
+    /// What the catalogue says of each command beside its arguments.
+    pub about: BTreeMap<String, CommandAbout>,
     pub panels: BTreeSet<String>,
     pub extensions: BTreeMap<String, String>,
 }
@@ -61,6 +63,54 @@ struct Export {
 struct ExportedCommand {
     id: String,
     args: Value,
+    #[serde(flatten)]
+    about: CommandAbout,
+}
+
+/// A command as the published catalogue describes it: nothing of a workbook and nothing executable.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CommandAbout {
+    #[serde(default)]
+    pub label: String,
+    /// The condition as a document writes it; empty when the command can always run.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub enabled_when: String,
+    /// The state a control of this command shows, when it follows the workbook.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_binding: Option<String>,
+    #[serde(default, rename = "idMso", skip_serializing_if = "Vec::is_empty")]
+    pub id_mso: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chords: Vec<ChordAbout>,
+    /// What the host must be able to do for the command to run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capability: Option<calc_skin::Capability>,
+}
+
+/// One key of a command: the chord, the condition it holds under and the keymap layer that owns it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChordAbout {
+    pub chord: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub when: String,
+    pub layer: String,
+}
+
+impl From<&crate::commands::CommandDescriptor> for CommandAbout {
+    fn from(known: &crate::commands::CommandDescriptor) -> Self {
+        Self {
+            label: known.label.clone(),
+            enabled_when: known.enabled_when.clone(),
+            state_binding: known.state_binding.clone(),
+            id_mso: known.id_mso.clone(),
+            chords: known
+                .chords
+                .iter()
+                .map(|chord| ChordAbout { chord: chord.chord.clone(), when: chord.when.clone(), layer: chord.layer.to_owned() })
+                .collect(),
+            capability: known.capability.clone(),
+        }
+    }
 }
 
 impl CommandArgs for BTreeMap<String, Args> {
@@ -87,6 +137,7 @@ impl Installed {
         }
         Ok(Self {
             blocks,
+            about: export.commands.iter().map(|command| (command.id.clone(), command.about.clone())).collect(),
             commands: export.commands.into_iter().map(|command| (command.id, Args::from_schema(command.args))).collect(),
             panels: export.panels,
             extensions: export.extensions,
@@ -104,7 +155,11 @@ impl Installed {
         format!(
             "{{\n  \"blocks\": [\n{}\n  ],\n  \"commands\": [\n{}\n  ],\n  \"panels\": [\n{}\n  ],\n  \"extensions\": {}\n}}\n",
             lines(self.blocks.iter()),
-            lines(self.commands.iter().map(|(id, args)| ExportedCommand { id: id.clone(), args: args.schema() })),
+            lines(self.commands.iter().map(|(id, args)| ExportedCommand {
+                id: id.clone(),
+                args: args.schema(),
+                about: self.about.get(id).cloned().unwrap_or_default(),
+            })),
             lines(self.panels.iter()),
             serde_json::to_string(&self.extensions).expect("plain data"),
         )
@@ -184,6 +239,10 @@ struct Local<'a> {
 
 impl CommandArgs for Local<'_> {
     fn args_of(&self, id: &str) -> Option<Args> {
+        // The name an installed view's own sequence has in the window.
+        if id.contains(crate::definition::OWN) {
+            return None;
+        }
         if id.starts_with(SEQUENCE) {
             return self.sequences.iter().any(|sequence| sequence.id == id).then_some(Args::None);
         }
@@ -192,7 +251,7 @@ impl CommandArgs for Local<'_> {
 }
 
 /// What the ID of an authored sequence starts with.
-const SEQUENCE: &str = "skin.";
+pub(crate) const SEQUENCE: &str = "skin.";
 
 fn valid_place(id: &str) -> bool {
     id.len() <= 128 && id.split('.').all(valid_name)

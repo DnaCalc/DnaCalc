@@ -191,6 +191,10 @@ pub struct PlotView {
     pub style: Option<String>,
     /// Bubble scale as a percentage of the default size.
     pub bubble_scale: f64,
+    /// The gap between a bar plot's categories, as a share of a bar's width.
+    pub bar_gap: f64,
+    /// How far a category's bars lie over each other, as a share of a bar's width; negative for a gap.
+    pub bar_overlap: f64,
     /// Whether the bubble size denotes its width. The default is area.
     pub bubble_width: bool,
     /// Whether a stock or line plot shows high-low lines.
@@ -239,6 +243,8 @@ pub struct ChartView {
     pub date_system: calc_func::locale::DateSystem,
     /// The theme's accent colours, accent1 to accent6, `RRGGBB`: a varied plot's point colours.
     pub palette: Vec<String>,
+    /// The theme's typeface for text, of a chart that names none.
+    pub body_font: String,
     /// Default chart text style.
     pub text_style: calc_doc_model::ChartTextStyle,
     /// Text style overrides keyed by chart element.
@@ -264,6 +270,22 @@ impl HostState {
         match self.loaded.theme_colors() {
             [] => &OFFICE,
             own => own,
+        }
+    }
+
+    /// The typeface a chart's or a shape's text has: its own, or the theme's where it names none or names the theme's
+    /// (`+mn-lt` for text, `+mj-lt` for headings). Without one there, the Office theme's of current Excel.
+    pub fn theme_typeface(&self, named: Option<&str>) -> String {
+        let heading = match named {
+            Some(name) if name.starts_with("+mj") => true,
+            Some(name) if !name.is_empty() && !name.starts_with("+mn") => return name.to_owned(),
+            _ => false,
+        };
+        let own = &self.loaded.theme_fonts()[usize::from(!heading)];
+        if own.is_empty() {
+            if heading { "Aptos Display" } else { "Aptos Narrow" }.to_owned()
+        } else {
+            own.clone()
         }
     }
 
@@ -336,7 +358,7 @@ impl HostState {
         let palette: Vec<String> = (0..6)
             .map(|i| self.theme_accent(i).expect("six theme accents"))
             .collect();
-        let scheme = |name: &str| -> Option<String> {
+        let scheme_name = |name: &str| -> Option<String> {
             let slot = match name {
                 "dk1" | "tx1" => 0,
                 "lt1" | "bg1" => 1,
@@ -348,6 +370,17 @@ impl HostState {
                 return palette.get(slot - 4).cloned();
             }
             theme.get(slot).filter(|c| c.len() == 6).cloned()
+        };
+        // A scheme colour's name, then the modifiers of its element.
+        let scheme = |colour: &str| -> Option<String> {
+            let mut parts = colour.split('+');
+            let base = scheme_name(parts.next()?)?;
+            let modifiers = parts
+                .filter_map(|part| part.split_once('='))
+                .filter_map(|(name, value)| Some((name.to_owned(), value.parse().ok()?)))
+                .collect::<Vec<(String, i64)>>();
+            let rgb = u32::from_str_radix(&base, 16).ok()?;
+            Some(format!("{:06X}", crate::shape_colour::modify(rgb, &modifiers).rgb))
         };
         let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
         let mut views = Vec::new();
@@ -366,6 +399,7 @@ impl HostState {
                 continue;
             };
             let layouts = layouts.as_ref().filter(|_| chart.plot_visible_only);
+            let colours = chart.plots.iter().map(|plot| plot.series.len()).sum::<usize>();
             let plots = chart
                 .plots
                 .iter()
@@ -413,6 +447,13 @@ impl HostState {
                         three_d: plot.kind.contains("3D"),
                         style: plot.style.clone(),
                         bubble_scale: f64::from(plot.bubble_scale.unwrap_or(100).min(300)),
+                        bar_gap: f64::from(plot.bar_gap.min(500)) / 100.,
+                        // A 3-D plot states no overlap: its stacks always lie on each other.
+                        bar_overlap: if plot.kind == "bar3DChart" && matches!(grouping, "stacked" | "percentStacked") {
+                            1.
+                        } else {
+                            f64::from(plot.bar_overlap.clamp(-100, 100)) / 100.
+                        },
                         bubble_width: plot.bubble_width,
                         high_low_lines: plot.high_low_lines,
                         drop_lines: plot.drop_lines,
@@ -494,7 +535,7 @@ impl HostState {
                                             scheme(fill)
                                         }
                                     })
-                                    .unwrap_or_else(|| palette[series.index as usize % 6].clone());
+                                    .unwrap_or_else(|| automatic_colour(&palette, series.index as usize, colours));
                                 let sizes = series
                                     .bubble_sizes
                                     .as_ref()
@@ -620,11 +661,18 @@ impl HostState {
                                 scheme(c)
                             }
                         });
+                        if font.family.as_deref().is_some_and(|name| name.starts_with('+')) {
+                            font.family = Some(self.theme_typeface(font.family.as_deref()));
+                        }
                         (key.clone(), font)
                     })
                     .collect(),
+                body_font: self.theme_typeface(None),
                 text_style: {
                     let mut style = chart.text_style.clone();
+                    if style.family.as_deref().is_some_and(|name| name.starts_with('+')) {
+                        style.family = Some(self.theme_typeface(style.family.as_deref()));
+                    }
                     style.color = style.color.as_ref().and_then(|c| {
                         if c.len() == 6 && c.bytes().all(|b| b.is_ascii_hexdigit()) {
                             Some(c.clone())
@@ -1769,6 +1817,51 @@ fn logarithmic_scale(
     })
 }
 
+/// What a percent-stacked plot's values are shares of: each category's sum of absolute values. One for other plots.
+pub fn stack_totals(plot: &PlotView) -> Vec<f64> {
+    let count = plot.series.iter().map(|s| s.values.len()).max().unwrap_or(0);
+    (0..count)
+        .map(|j| {
+            let total: f64 = plot.series.iter().filter_map(|s| s.values.get(j).copied().flatten()).map(f64::abs).sum();
+            if plot.percent && total > 0. && total.is_finite() { total } else { 1. }
+        })
+        .collect()
+}
+
+/// The colour Excel gives the automatic series or point `index` of `count`. Up to six take the accents as they are.
+/// More go round them again, in rounds from darker to lighter: two rounds are shaded to 76% and tinted to 77% (Excel
+/// 16.0.20625's eight readings for seven series, dc-qmzzl). The steps of three and more rounds are ASSUMED.
+pub fn automatic_colour(accents: &[String], index: usize, count: usize) -> String {
+    let Some(accent) = accents.get(index % accents.len().max(1)) else {
+        return "000000".into();
+    };
+    let rounds = count.max(index + 1).div_ceil(accents.len());
+    let round = index / accents.len();
+    let shades: &[i64] = match rounds {
+        0 | 1 => return accent.clone(),
+        2 => &[76_000],
+        3 => &[65_000],
+        4 => &[58_000, 86_000],
+        5 => &[53_000, 76_000],
+        _ => &[50_000, 70_000, 90_000],
+    };
+    // More rounds than Excel's steps are known for repeat them.
+    let round = round % 6;
+    let mirrored = rounds.min(6) - 1 - round.min(rounds.min(6) - 1);
+    let modifier = if let Some(shade) = shades.get(round) {
+        ("shade".to_owned(), *shade)
+    } else if let Some(shade) = shades.get(mirrored) {
+        // The tints answer the shades from the other end, one point lighter where the shade is 76 or 53.
+        ("tint".to_owned(), if matches!(shade, 76_000 | 53_000) { shade + 1_000 } else { *shade })
+    } else {
+        return accent.clone();
+    };
+    match u32::from_str_radix(accent, 16) {
+        Ok(rgb) => format!("{:06X}", crate::shape_colour::modify(rgb, &[modifier]).rgb),
+        Err(_) => accent.clone(),
+    }
+}
+
 /// The value extent of a category plot, including separate positive/negative stacks.
 pub fn plot_value_range(plot: &PlotView) -> (f64, f64) {
     let (mut low, mut high) = (0f64, 0f64);
@@ -1779,10 +1872,11 @@ pub fn plot_value_range(plot: &PlotView) -> (f64, f64) {
             .map(|s| s.values.len())
             .max()
             .unwrap_or(0);
+        let totals = stack_totals(plot);
         for j in 0..count {
             let (mut up, mut down) = (0., 0.);
             for s in &plot.series {
-                let v = s.values.get(j).copied().flatten().unwrap_or(0.);
+                let v = s.values.get(j).copied().flatten().unwrap_or(0.) / totals[j];
                 if v >= 0. { up += v } else { down += v }
             }
             low = low.min(down);
@@ -1971,7 +2065,11 @@ pub fn category_scale(chart: &ChartView, plot: &PlotView) -> Result<ChartScale, 
         low,
         high,
         Some(axis),
-        Some(AxisFit::for_plot(kind, chart.size, font)),
+        // Shares end at 100%: no room is left past them.
+        Some(AxisFit {
+            pad_maximum: *kind != ChartKind::Radar && !sharing().any(|p| p.percent),
+            ..AxisFit::for_plot(kind, chart.size, font)
+        }),
     )
 }
 
@@ -2344,8 +2442,21 @@ pub(crate) fn prepare_type(
     if pie(next) && stacked {
         return Err("Pie and doughnut charts do not have stacked grouping".into());
     }
+    let was_bars = p.kind == "barChart";
     p.kind = next.into();
     p.bar_direction = direction.map(str::to_owned);
+    let bars = next == "barChart";
+    // As the change is saved: a stack's bars lie on each other, others side by side.
+    if !bars {
+        (p.bar_gap, p.bar_overlap) = (0, 0);
+    } else {
+        if !was_bars {
+            p.bar_gap = 150;
+        }
+        if !was_bars || p.grouping.as_deref() != Some(if stacked { "stacked" } else { "clustered" }) {
+            p.bar_overlap = if stacked { 100 } else { 0 };
+        }
+    }
     p.grouping = category(next).then(|| {
         if stacked {
             "stacked"
@@ -2946,6 +3057,8 @@ fn assemble(
         value_labels_source_linked: false,
         series,
         axis_ids: if pie { Vec::new() } else { vec![1, 2] },
+        bar_gap: if plot_kind == "barChart" { 150 } else { 0 },
+        bar_overlap: if percent && plot_kind == "barChart" { 100 } else { 0 },
         ..ChartPlot::default()
     }];
     if kind == "combo-three" {
@@ -2973,6 +3086,7 @@ fn assemble(
         plots.push(ChartPlot {
             kind: second.into(),
             bar_direction: (second == "barChart").then(|| "col".into()),
+            bar_gap: if second == "barChart" { 150 } else { 0 },
             grouping: Some(
                 if second == "barChart" {
                     "clustered"
@@ -3746,5 +3860,19 @@ mod histogram_tests {
         let bins = histogram_bins(&values, None);
         assert_eq!(bins.iter().map(|b| b.count).collect::<Vec<_>>(), [5, 5]);
         assert!((bins[0].high - bins[0].low - 4.905).abs() < 0.01);
+    }
+
+    /// Excel 16.0.20625 through VBA, seven series and an accent of FF0000 (dc-qmzzl).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn automatic_series_colours_go_round_the_accents_from_darker_to_lighter() {
+        let accents = ["156082", "E97132", "196B24", "0F9ED5", "A02B93", "4EA72E"].map(String::from);
+        let colours = |count| (0..count).map(|i| super::automatic_colour(&accents, i, count)).collect::<Vec<_>>();
+        assert_eq!(colours(7), ["115472", "CE632B", "155E1F", "0C8BBC", "8D2582", "449328", "8599AA"]);
+        assert_eq!(colours(6), accents);
+        assert_eq!(super::automatic_colour(&["FF0000".into()], 0, 2), "E20000");
+        // Three rounds: the middle one is the accents themselves.
+        assert_eq!(colours(13)[6..12], accents);
+        assert_eq!(colours(40).len(), 40);
     }
 }

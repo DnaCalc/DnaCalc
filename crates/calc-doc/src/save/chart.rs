@@ -207,6 +207,10 @@ fn source_with_xml(
         retained.kind = old.kind.clone();
         retained.bar_direction = old.bar_direction.clone();
         retained.grouping = old.grouping.clone();
+        // The gap and overlap follow a change of type; alone they are not saved.
+        if plot_type_changed(old, new) {
+            (retained.bar_gap, retained.bar_overlap) = (old.bar_gap, old.bar_overlap);
+        }
         if retained != *old || !valid_plot_type(old, new) {
             return Err(invalid(
                 "Changing these plot properties is not modelled (dc-zjsg)",
@@ -1125,7 +1129,7 @@ fn plot_series(
                         span,
                         end,
                         "overlap",
-                        Some(if after.grouping.as_deref() == Some("stacked") {
+                        Some(if matches!(after.grouping.as_deref(), Some("stacked" | "percentStacked")) {
                             "100"
                         } else {
                             "0"
@@ -1210,7 +1214,7 @@ fn plot_series(
             (at, at),
             fresh_number(
                 "overlap",
-                if after.grouping.as_deref() == Some("stacked") {
+                if matches!(after.grouping.as_deref(), Some("stacked" | "percentStacked")) {
                     "100"
                 } else {
                     "0"

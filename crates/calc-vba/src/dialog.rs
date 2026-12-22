@@ -92,6 +92,10 @@ pub enum DialogQuestion {
         /// The sum of the kinds of value it accepts.
         type_mask: u16,
     },
+    /// `Application.GetOpenFilename` or `GetSaveAsFilename`.
+    Files(calc_object_model::FileDialog),
+    /// The host asks before it goes on, as with `Worksheet.Delete` while `DisplayAlerts` is on.
+    Confirm { text: String, accept: String, reason: &'static str },
     /// `Range.AutoFit`: measure the displayed text of the rows or columns of an area. Nobody is asked.
     FitContents { area: GridArea, rows: bool },
     /// `Worksheet.PrintOut` or `PrintPreview`.
@@ -116,6 +120,10 @@ pub enum DialogReply {
     Value(calc_object_model::AutoValue),
     /// The address of the range picked for `Application.InputBox`, with its worksheet.
     Range(String),
+    /// The paths of the files granted, in the macro's own file namespace.
+    Files(Vec<String>),
+    /// The person goes on with what the host asked about.
+    Confirmed,
     /// The sizes of the rows or columns measured for `Range.AutoFit`.
     Sizes(Vec<(u32, f64)>),
     /// The worksheet was printed or its preview was closed.
@@ -133,6 +141,59 @@ pub(crate) struct Exchange {
     pub reply: Option<DialogReply>,
     /// Every dialog the run reached. One without an answer could not wait.
     pub calls: Vec<DialogCall>,
+    /// The project whose events may wait with the run.
+    pub project: usize,
+    /// The event handlers that wait, innermost first.
+    pub handlers: Vec<crate::events::PausedRaise>,
+    /// An event that the running host call raised waits.
+    pub event_waits: bool,
+    /// The call that raised it is then made in full again, because its handlers decide what it does.
+    pub again: bool,
+    /// The running host call is such a call: the reply is for what it waits for, not for the call.
+    pub remade: bool,
+    /// The procedures of `Application.Run` that wait, innermost first.
+    pub procedures: Vec<crate::events::PausedProcedure>,
+    /// The host calls that wait for those events and nested procedures, innermost first: what one returned
+    /// before its events, or `None` for one that is made in full again (`Application.Run`).
+    pub results: Vec<Option<Result<Variant, calcvba_host_api::TypedFault>>>,
+}
+
+/// The exchange of the run a page answers, if one is active.
+pub(crate) fn exchange<T>(use_it: impl FnOnce(&mut Exchange) -> T) -> Option<T> {
+    WAITING.is_set().then(|| WAITING.with(|exchange| use_it(&mut exchange.borrow_mut())))
+}
+
+/// Make a host call of a running procedure, whose events may wait for the page. The call then fails for
+/// now. Made again, it goes on with its events through `resume` and returns what it returned before them.
+pub(crate) fn with_events(
+    call: impl FnOnce() -> Result<Variant, calcvba_host_api::TypedFault>,
+    resume: impl FnOnce(),
+) -> Result<Variant, calcvba_host_api::TypedFault> {
+    let made = if wait::repeated() { exchange(|exchange| exchange.results.pop()).flatten() } else { None };
+    exchange(|exchange| exchange.remade = matches!(made, Some(None)));
+    let result = match made.flatten() {
+        Some(result) => {
+            let _ = wait::take_repeated();
+            resume();
+            result
+        }
+        None => call(),
+    };
+    if exchange(|exchange| std::mem::take(&mut exchange.event_waits)) != Some(true) {
+        return result;
+    }
+    assert!(wait::request(), "an event waits only where its call can");
+    exchange(|exchange| {
+        let again = std::mem::take(&mut exchange.again);
+        exchange.results.push((!again).then_some(result));
+    });
+    Err(calcvba_host_api::TypedFault {
+        number: 5,
+        description: "The event waits for its answer".into(),
+        source: None,
+        help_file: None,
+        help_context: None,
+    })
 }
 
 scoped_tls_hkt::scoped_thread_local!(static WAITING: RefCell<Exchange>);
@@ -164,6 +225,8 @@ fn ask(
                 DialogReply::Text(text) => Some(DialogAnswer::Text(text.clone())),
                 DialogReply::Value(value) => Some(DialogAnswer::Text(value.as_text().unwrap_or_else(|| format!("{value:?}")))),
                 DialogReply::Range(address) => Some(DialogAnswer::Text(address.clone())),
+                DialogReply::Files(paths) => Some(DialogAnswer::File(Some(paths.join(";")))),
+                DialogReply::Confirmed => Some(DialogAnswer::Text("confirmed".into())),
                 DialogReply::Cancelled => Some(DialogAnswer::Text(String::new())),
                 DialogReply::Unavailable | DialogReply::Sizes(_) | DialogReply::Printed => None,
             };
@@ -188,7 +251,8 @@ pub enum Served {
     Reply(DialogReply),
     /// `question` had nothing for the page to do.
     Withdrawn,
-    /// The call fails for now, and is made again with the reply.
+    /// The call fails for now, and is made again: with the reply, or to call `question` again when an event that
+    /// it raised waited.
     Later,
     /// The run cannot wait at this call, so it fails.
     CannotWait,
@@ -200,17 +264,33 @@ pub fn serve(question: impl FnOnce() -> Option<DialogQuestion>) -> Option<Served
         return None;
     }
     if wait::take_repeated()
-        && let Some(reply) = WAITING.with(|exchange| exchange.borrow_mut().reply.take())
+        && let Some(reply) = WAITING.with(|exchange| {
+            let mut exchange = exchange.borrow_mut();
+            if exchange.remade { None } else { exchange.reply.take() }
+        })
     {
         return Some(Served::Reply(reply));
     }
     // Outside the loan: it may raise an event whose handler prompts.
-    let Some(question) = question() else { return Some(Served::Withdrawn) };
-    if wait::request() {
+    let Some(question) = question() else {
+        // An event that may withdraw the question waits itself.
+        let waits = exchange(|exchange| {
+            exchange.again = exchange.event_waits;
+            exchange.again
+        });
+        return Some(if waits == Some(true) { Served::Later } else { Served::Withdrawn });
+    };
+    // One thing at a time: an event this call raised may wait already.
+    if exchange(|exchange| exchange.event_waits) == Some(false) && wait::request() {
         WAITING.with(|exchange| exchange.borrow_mut().question = Some(question));
         return Some(Served::Later);
     }
     Some(Served::CannotWait)
+}
+
+/// Whether the host call being made is a macro's and can wait for the page.
+pub fn call_can_wait() -> bool {
+    WAITING.is_set() && wait::allowed()
 }
 
 fn help(file: &Variant, context: &Variant) -> Option<DialogHelp> {
@@ -276,6 +356,18 @@ pub(crate) fn input_box(call: &InputBoxCall) -> Result<Option<Variant>, &'static
 pub fn application_input(question: &DialogQuestion) -> Option<Result<DialogReply, &'static str>> {
     let DialogQuestion::ApplicationInput { prompt, .. } = question else { return None };
     ask("Application.InputBox", Some(prompt.clone()), |_| Some(question.clone()))
+}
+
+/// A file dialog in a run whose page answers later; `None` where there is no such run.
+pub fn pick_files(dialog: &calc_object_model::FileDialog) -> Option<Result<DialogReply, &'static str>> {
+    let member = if dialog.save { "GetSaveAsFilename" } else { "GetOpenFilename" };
+    let title = Some(dialog.title.clone().unwrap_or_default());
+    ask(member, title, |_| Some(DialogQuestion::Files(dialog.clone())))
+}
+
+/// Ask the person to confirm `text` where a page runs the macro; `None` where none does.
+pub fn confirm(text: &str, accept: &str, reason: &'static str) -> Option<Result<DialogReply, &'static str>> {
+    ask("Confirm", Some(text.to_owned()), |text| Some(DialogQuestion::Confirm { text, accept: accept.to_owned(), reason }))
 }
 
 scoped_tls_hkt::scoped_thread_local!(static ACTIVE: for<'a> (

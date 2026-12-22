@@ -45,6 +45,9 @@ const STATE: &str = "dnacalc-function-work/1";
 /// How often a question is asked that fails for a reason of its own.
 const TRIES: u32 = 3;
 const REPAIRS: usize = 3;
+/// After so many questions that kept Excel busy a run asks no more: the service closes for
+/// everyone at six within the hour.
+const SLOW_ONES: usize = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -157,7 +160,7 @@ struct Work {
 enum Result_ {
     Commit { commit: String, notes: String, reaches: Vec<String> },
     Stop { stop: String },
-    /// The failed check is not the repair's: compare and check once more, over new fresh questions.
+    /// The failed check is not the repair's: check once more.
     Again { again: String },
 }
 
@@ -392,6 +395,9 @@ fn ask_step(work: &mut Work, client: &Client, patience: &Patience, bench: &mut d
         if work.items(open).is_empty() && trouble.is_none() {
             break;
         }
+        if slow_formulas(&bench.slow_path()).len() >= slow.len() + SLOW_ONES {
+            return Err(End::Later("some questions kept Excel busy: the others are asked later".to_owned()));
+        }
         if let Some(why) = trouble {
             round += 1;
             if round >= patience.rounds {
@@ -409,6 +415,7 @@ fn ask_step(work: &mut Work, client: &Client, patience: &Patience, bench: &mut d
 /// Asks every open question once, saving after each group; ends early at a trouble of the
 /// service, which it returns.
 fn ask_once(work: &mut Work, client: &Client, wait: Duration, bench: &mut dyn Bench) -> Result<Option<Failure>, End> {
+    let known = slow_formulas(&bench.slow_path()).len();
     for at in 0..work.batches.len() {
         if work.batches[at].used == Use::Closed {
             continue;
@@ -456,7 +463,8 @@ fn ask_once(work: &mut Work, client: &Client, wait: Duration, bench: &mut dyn Be
                     "Excel ended on {formula}: look at it and at the cells of its sheet before asking more"
                 )));
             }
-            if trouble.is_some() {
+            let slow = slow_formulas(&bench.slow_path()).len() >= known + SLOW_ONES;
+            if trouble.is_some() || slow {
                 return Ok(trouble);
             }
         }
@@ -514,11 +522,8 @@ fn no_fresh() -> End {
 }
 
 fn repair_step(work: &mut Work, bench: &mut dyn Bench) -> Result<Step, End> {
-    // Whatever the repairer is shown is evidence.
-    for batch in work.batches.iter_mut().filter(|batch| batch.used == Use::Fresh) {
-        batch.used = Use::Evidence;
-    }
-    if !work.batches.iter().any(|batch| batch.used == Use::Closed) {
+    let failed = work.checks.iter().any(|check| !check.passed);
+    if !failed && !work.batches.iter().any(|batch| batch.used == Use::Closed) {
         return Err(no_fresh());
     }
     if work.repairs.len() >= REPAIRS {
@@ -536,12 +541,15 @@ fn repair_step(work: &mut Work, bench: &mut dyn Bench) -> Result<Step, End> {
                 return Err(End::Stopped(format!("there is no repair to check again: {again}")));
             }
             work.results = round;
-            work.checks.clear();
-            Ok(Step::Compare)
+            Ok(Step::Test)
         }
         Some(Result_::Stop { stop }) => Err(End::Stopped(format!("the repairer stopped: {stop}"))),
         Some(Result_::Commit { commit, notes, reaches }) => {
             bench.accept(work, &commit)?;
+            // The repairer was shown every answer so far: they are evidence for the new rule.
+            for batch in work.batches.iter_mut().filter(|batch| batch.used == Use::Fresh) {
+                batch.used = Use::Evidence;
+            }
             work.results = round;
             work.repairs.push(Repair { commit, notes, reaches });
             work.checks.clear();
@@ -565,9 +573,13 @@ fn worse(before: &Value, now: &Value) -> Vec<Value> {
 }
 
 /// Whether a changed file is code that functions of every kind run through: anything but a
-/// catalogue area, a ported kernel or a document.
+/// catalogue area, a ported kernel, the declarations of the ported functions or a document.
 fn shared(file: &str) -> bool {
-    let area = ["crates/calc-func/src/catalogue/", "crates/calc-func/src/ported/"];
+    let area = [
+        "crates/calc-func/src/catalogue/",
+        "crates/calc-func/src/ported/",
+        "crates/calc-catalogue/src/ported.rs",
+    ];
     file.ends_with("/kit.rs")
         || file.ends_with(".rs") && !area.iter().any(|folder| file.starts_with(folder))
 }
@@ -656,7 +668,7 @@ impl Clone_ {
         let mut passed = false;
         for _ in 0..2 {
             let mut cargo = Command::new(cargo_program());
-            passed = passed || self.run(cargo.args(["xtask", "check", "--base", "origin/master"]), &log)?;
+            passed = passed || self.run(cargo.args(["xtask", "check"]), &log)?;
         }
         Ok(Check { name: "cargo xtask check".to_owned(), passed, detail: json!({"log": log}) })
     }
@@ -985,6 +997,8 @@ pub fn run(args: &[String]) -> ExitCode {
         }
     }
 }
+
+pub mod sweep;
 
 #[cfg(test)]
 mod tests;

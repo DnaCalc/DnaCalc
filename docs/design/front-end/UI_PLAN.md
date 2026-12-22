@@ -1026,6 +1026,13 @@ fixture. Alt+Q resolves the same actions as the controls. Record missing leaves 
 
 **dc-wunvo** · Needs U0.24, U0.16
 
+*Built 2026-12-22:* `dna_kit::files` holds the one set of commands (`file.page`, `file.new`,
+`file.open`, `file.save`, `file.save-as`, `file.print`, `file.close`, `file.options`). A program
+or page passes what it can do in a `Carrier`. The File page is `dna-shell/workbook/file_page.rs`.
+A browser page cannot write to the file a workbook came from, so Save says so and Save As
+downloads a copy. New asks the host for an empty workbook (`BlankWorkbook`, contract 1.11). A page
+shows one workbook, so New, Open and Close replace it after the review of unsaved work.
+
 `dna-calc-preview/src/bin/dna-calc-preview-web.rs` registers `file.open`, `file.save` and
 `file.save-as` on desktop, and `file.download-copy` plus a browser input elsewhere.
 Unify the public command IDs with capability-specific adapters. Put New, Open, Save,
@@ -1180,8 +1187,11 @@ own scopes when focus changes. A page cannot override a pin or a denied file ori
 *Built 2026-12-22:* a reviewed macro parks at its prompt on CalcVBA's VM3 with no loan held
 (`calc-skin-host/waiting_macro.rs`); the answer continues the same activation once and the
 reply to the run is sent when it ends (`Connection::handle_later`). While it waits every edit
-is refused and reads go on. Only a run a page asks for can wait: a prompt inside an event
-handler, or in a macro started by OnTime, OnKey or a button, still gets the typed refusal.
+is refused and reads go on. A prompt inside an event handler waits too, whether a macro, a
+page's edit or opening the workbook raised it, and so does one in a macro started by OnTime,
+OnKey or OnUndo. The host keeps the events that come after it in Excel's order. A handler that
+can cancel its event (BeforeClose, BeforePrint, BeforeSave, BeforeDoubleClick), a `WithEvents`
+application handler, `Application.Run` and another workbook's handler still get the typed refusal.
 The rest of this section describes the state before that change.
 
 `calc-vba/dialog.rs::DialogAnswers` and `calc-host-vba/command.rs` support headless
@@ -1208,8 +1218,8 @@ under debug. Check one execution of each side effect and no stuck modal state.
 *Built 2026-12-22:* `dna-kit/dialog/prompt.rs` presents the three prompts over every view
 (`mount_prompts`). The host reads an `Application.InputBox` entry by its `Type`
 (`calc-skin-host/application_input.rs`), so a wrong kind keeps the box open. While the box
-takes a reference, `dna-kit/range_pick.rs` writes the cells picked in the grid into it,
-without changing the host's selection.
+is open, `dna-kit/range_pick.rs` writes the cells picked in the grid into it, without changing
+the host's selection. The values and messages are Excel's for each `Type` (dc-6jmhe).
 
 Connect U0.02 prompts to `dna-kit/dialog/{model,frame}.rs` and
 `dna-shell/workbook/macros.rs`. Preserve title, text, default button, icon, help and
@@ -1226,6 +1236,18 @@ Repeat under an attached debugger on a capable host, including after Continue.
 ### U3.04 Present macro file pickers and alerts
 
 **dc-39cqo** · Needs U3.02, U3.01, U2.04
+
+*Built 2026-12-22 (dc-2qcff), the host half:* `GetOpenFilename` and `GetSaveAsFilename` in a
+macro a page runs open a file prompt (contract 1.10). The page sends each chosen file with
+`GrantFile` and answers with the handles it gets. The macro finds the files in a file system of
+its own (`calc-skin-host/file_grants.rs`) that holds nothing else and takes no other write. A file
+it writes under a granted name goes back to that page as `Message::FileWritten`. Deleting a sheet
+that holds a value asks through `SurfaceBody::Alert` while `DisplayAlerts` is on.
+
+*Built 2026-12-22, the page's half:* the dialog is `dna-kit/dialog/file_prompt.rs`. It opens the
+browser's chooser, or takes a name, and gives a name without an extension the chosen filter's. A
+file the macro writes is downloaded. Not built: `Workbooks.Open` of a granted file, and saving a
+workbook from a macro (`Save`, `SaveAs`, `SaveCopyAs`), with its question about overwriting.
 
 Extend `calc-vba/dialog.rs`, `calc-skin-host/macros.rs`, the kit dialog frame and U2's
 file adapters. Route GetOpenFilename, GetSaveAsFilename and confirmation through the

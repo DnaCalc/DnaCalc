@@ -1941,6 +1941,36 @@ fn a_view_document_round_trips_without_editing_the_workbook_model() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_vvu5q_a_workbook_holds_one_readable_suggestion() {
+    let (host, _) = workbook();
+    let connection = port(&host);
+    let mut id = 0;
+    let mut create = |tag: &str, schema, body: serde_json::Value| {
+        id += 1;
+        connection.commit(batch(id, vec![Change::Presentation(PresentationChange::CreateDoc {
+            doc: DocId(NonZeroU128::new(id.into()).unwrap()),
+            expect_view_rev: None,
+            view: ViewId(tag.into()),
+            sheet: None,
+            schema,
+            body,
+        })]))
+    };
+    let arrangement = serde_json::to_value(calc_skin::Arrangement::classic_only()).unwrap();
+    let view = serde_json::json!({
+        "schema": "dna.view/1", "id": "custom.ledger", "name": "Ledger", "stage": { "id": "main", "block": "grid" }
+    });
+    assert!(create("arrangement", 2, arrangement.clone()).is_err());
+    assert!(create("arrangement", 1, serde_json::json!({})).is_err());
+    assert!(create("custom.other", 1, view.clone()).is_err());
+    create("arrangement", 1, arrangement.clone()).unwrap();
+    assert!(create("arrangement", 1, arrangement).is_err());
+    create("custom.ledger", 1, view.clone()).unwrap();
+    assert!(create("custom.ledger", 1, view).is_err());
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn expression_structure_reads_live_let_bindings_through_the_workbook() {
     use calc_skin::query::ExpressionTree;
 
@@ -3566,6 +3596,25 @@ fn classic_numeric_entry_and_format_cells_use_the_measured_column_widths() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_a5pyx__a_number_under_the_text_format_lies_left_unless_it_is_aligned() {
+    let (host, sheet) = localized_workbook();
+    let operator = port(&host);
+    let area = Area(Key(sheet.0, sheet.1, 2, 2), Key(sheet.0, sheet.1, 2, 2));
+    operator.commit(batch(1, vec![enter(area.0, "1234.5")])).unwrap();
+    let align = || ask(&operator, query::Cells { interest: Interest::Area(area) }).cells[0].alignment.horizontal;
+    let set = |id, format| {
+        let stamp = operator.ask(query::Cells { interest: Interest::Area(area) }.request(), BUDGET).unwrap().stamp;
+        operator.commit(format_cells(id, stamp, vec![area], format)).unwrap();
+    };
+    assert_eq!(align(), HorizontalAlignment::General);
+    set(2, CellFormatting { number_format: Some("@".into()), ..Default::default() });
+    assert_eq!(align(), HorizontalAlignment::Left);
+    set(3, CellFormatting { horizontal: Some(HorizontalAlignment::Right), ..Default::default() });
+    assert_eq!(align(), HorizontalAlignment::Right);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn format_cells_applies_every_tab_in_one_undo_step_and_reads_back_mixed_properties() {
     // The Sample is the grid's text, which is formatted only under a locale.
     let (host, sheet) = localized_workbook();
@@ -3580,7 +3629,7 @@ fn format_cells_applies_every_tab_in_one_undo_step_and_reads_back_mixed_properti
     assert_eq!(facts.common.number_format.as_deref(), Some("General"));
     assert_eq!(facts.common.horizontal, Some(HorizontalAlignment::General));
     assert_eq!(facts.common.vertical, Some(VerticalAlignment::Bottom));
-    assert_eq!(facts.common.font_name.as_deref(), Some("Calibri"));
+    assert_eq!(facts.common.font_name.as_deref(), Some("Aptos Narrow"));
     assert_eq!(facts.common.font_size.as_deref(), Some("11"));
     assert_eq!(facts.common.underline, Some(UnderlineStyle::None));
     assert_eq!(facts.common.pattern, Some(FillPattern::None));
@@ -5665,7 +5714,8 @@ fn a_settled_scroll_report_is_kept_by_the_runtime() {
     let host = SkinHost::attach(runtime, issued, false, HostProfile::new(HostKind::local())).unwrap();
     let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
     page.welcome().unwrap();
-    let report = |row, column, client_seq| {
+    let shown = page.ask(query::CalcState.request(), BUDGET).unwrap().stamp.workbook;
+    let report = |row, column, client_seq, workbook| {
         let reply = page.handle(Packet {
             envelope: Envelope::new(
                 client_seq,
@@ -5674,16 +5724,19 @@ fn a_settled_scroll_report_is_kept_by_the_runtime() {
                     row,
                     column,
                     client_seq,
+                    workbook,
                 }),
             ),
             bytes: None,
         });
         reply.envelope.message
     };
-    assert_eq!(report(40, 3, 1), Message::WorkbookReply(WorkbookReply::Accepted));
+    assert_eq!(report(40, 3, 1, Some(shown)), Message::WorkbookReply(WorkbookReply::Accepted));
     assert_eq!(shared.borrow().host().sheet_view(sheet_id).unwrap().top_left, Some((40, 3)));
     // An older report does not move it back.
-    assert!(matches!(report(2, 2, 1), Message::Failure(_)));
+    assert!(matches!(report(2, 2, 1, None), Message::Failure(_)));
+    // Nor does one that left the page for a workbook that has closed since.
+    assert!(matches!(report(9, 9, 2, Some(calc_skin::WorkbookId(shown.0 + 1))), Message::Failure(_)));
     assert_eq!(shared.borrow().host().sheet_view(sheet_id).unwrap().top_left, Some((40, 3)));
 }
 
@@ -6022,7 +6075,7 @@ fn a_page_attached_to_a_window_reports_scroll_to_that_window() {
         let reply = page.handle(Packet {
             envelope: Envelope::new(
                 client_seq,
-                Message::WorkbookRequest(WorkbookRequest::ReportScroll { sheet: Sheet::of(sheet_id), row, column, client_seq }),
+                Message::WorkbookRequest(WorkbookRequest::ReportScroll { sheet: Sheet::of(sheet_id), row, column, client_seq, workbook: None }),
             ),
             bytes: None,
         });
@@ -6073,7 +6126,7 @@ fn a_reconnected_page_is_told_where_its_window_was_scrolled() {
         send(&page, 1, WorkbookRequest::AskScroll { sheet }),
         Message::WorkbookReply(WorkbookReply::Scroll { sheet, row: 1, column: 1, zoom: 100 })
     );
-    send(&page, 2, WorkbookRequest::ReportScroll { sheet, row: 40, column: 3, client_seq: 1 });
+    send(&page, 2, WorkbookRequest::ReportScroll { sheet, row: 40, column: 3, client_seq: 1, workbook: None });
     // The page reloads: a new connection, a new host, the same runtime.
     drop(page);
     drop(first);

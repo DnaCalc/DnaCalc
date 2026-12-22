@@ -238,7 +238,7 @@ struct Declared(&'static str, dna_kit::ViewLayout);
 
 impl dna_kit::View for Declared {
     fn spec(&self) -> dna_kit::ViewSpec {
-        dna_kit::ViewSpec { id: ViewId(self.0.into()), title: "Declared", profile: "excel-365-win-en-us" }
+        dna_kit::ViewSpec { id: ViewId(self.0.into()), title: "Declared".into(), profile: "excel-365-win-en-us".into() }
     }
     fn layout(&self) -> dna_kit::ViewLayout {
         self.1
@@ -252,6 +252,7 @@ const LEDGER: dna_kit::ViewLayout = dna_kit::ViewLayout {
     stage: &["grid", "chart-sheet"],
     strip: dna_kit::StripContents::Excel,
     contributions: &[dna_kit::Contribution { command: "sheet.rename", label: "Rename Sheet" }],
+    ribbon_groups: &[],
 };
 
 fn declared(install: impl FnOnce(&mut dna_kit::Registry)) -> Page {
@@ -277,7 +278,7 @@ fn dc_e65oi__the_shell_reads_a_views_declared_layout_and_never_its_name() {
 
     // The same declaration under another name gets Excel's strip, the tab actions and the worksheet condition.
     show(&page, "custom.ledger");
-    assert_eq!(session.layout(), LEDGER);
+    assert_eq!(session.layout(), LEDGER.into());
     assert_eq!(session.context().blocks, ["grid", "chart-sheet"]);
     assert_eq!(now(&page), Some(StripLayout::classic()));
     assert!(run(&page, HIDE, json!(null)).is_err(), "a view with Excel's strip keeps it");
@@ -288,13 +289,13 @@ fn dc_e65oi__the_shell_reads_a_views_declared_layout_and_never_its_name() {
 
     // A view that declares nothing gets the general strip and no worksheet condition, so no tab actions.
     show(&page, "custom.plain");
-    assert_eq!(session.layout(), dna_kit::ViewLayout::default());
+    assert_eq!(session.layout(), dna_kit::ViewLayout::default().into());
     assert!(session.context().blocks.is_empty());
     assert_eq!(now(&page), Some(StripLayout::general()));
     assert!(run(&page, "sheet.rename", json!(null)).is_err());
     run(&page, HIDE, json!(null)).unwrap();
     assert_eq!(now(&page), None);
-    assert_eq!(session.layout_of(&ViewId("nobody".into())), dna_kit::ViewLayout::default());
+    assert_eq!(session.layout_of(&ViewId("nobody".into())), dna_kit::ViewLayout::default().into());
 }
 
 /// Native-only: it installs a registry into a real session.

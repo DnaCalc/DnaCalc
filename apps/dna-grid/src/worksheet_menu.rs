@@ -6,7 +6,7 @@ use leptos::prelude::*;
 pub(super) use dna_kit::worksheet_menu::{focus_item, focus_item_in, panel_with_handler};
 
 pub(super) fn focus_grid(session: Session) {
-    if let Some(grid) = session.local::<super::autofit::GridElement>().0.try_get_untracked().flatten() {
+    if let Some(grid) = session.mounted::<super::autofit::GridElement>().0.try_get_untracked().flatten() {
         let _ = grid.focus();
     }
 }

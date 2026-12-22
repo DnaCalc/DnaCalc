@@ -1218,6 +1218,70 @@ fn dc_dyh4q__skin_validate_round_trips_a_view_and_refuses_a_bad_one_at_its_path(
     }
 }
 
+/// Native-only: it runs the command line.
+#[test]
+#[allow(non_snake_case)]
+fn dc_ceqxn__skin_validate_names_the_member_at_fault_and_the_schemas_and_catalogue_are_printed() {
+    let examples = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/guide/skinning/examples");
+    let read = |name: &str| serde_json::from_str::<Value>(&std::fs::read_to_string(format!("{examples}/{name}")).unwrap()).unwrap();
+    let catalogue = {
+        let (catalogue, code, text) = dnacalc(&["skin", "catalogue"]);
+        assert_eq!(code, 0, "{text}");
+        catalogue
+    };
+    assert_eq!(catalogue["catalogue"], "dna.catalogue/1");
+    assert_eq!(catalogue, serde_json::from_str::<Value>(&std::fs::read_to_string(format!("{examples}/../catalogue.json")).unwrap()).unwrap());
+    // The catalogue's blocks are the ones the check runs against.
+    let (listed, _, _) = dnacalc(&["skin", "blocks", "--json"]);
+    assert_eq!(catalogue["blocks"], listed["blocks"]);
+    for entry in catalogue["schemas"].as_array().unwrap() {
+        let name = entry["schema"].as_str().unwrap();
+        let (schema, code, text) = dnacalc(&["skin", "schema", name]);
+        assert_eq!(code, 0, "{text}");
+        assert_eq!(schema["title"], name);
+        assert_eq!(schema["$schema"], "https://json-schema.org/draft/2020-12/schema");
+    }
+    let (_, code, text) = dnacalc(&["skin", "schema", "dna.deck/1"]);
+    assert_eq!(code, 2);
+    assert!(text.contains("Unknown schema dna.deck/1"), "{text}");
+    // Every shipped document passes, and each one of a region is the catalogue's minimal document for it.
+    let path = temp("catalogue-case.json");
+    for example in catalogue["examples"].as_array().unwrap() {
+        let file = format!("{examples}/../{}", example["file"].as_str().unwrap());
+        let (report, code, text) = dnacalc(&["skin", "validate", &file, "--json"]);
+        assert_eq!(code, 0, "{file}: {text}");
+        assert_eq!(report["schema"], example["schema"]);
+    }
+    assert!(catalogue["examples"].as_array().unwrap().len() >= 11);
+    // Every refusal the catalogue lists is what the command line says, with the path as data.
+    let workbook = temp("catalogue-case.xlsx");
+    std::fs::write(&workbook, calc_host::blank_package()).unwrap();
+    let refusals = catalogue["refusals"].as_array().unwrap();
+    for refusal in refusals {
+        let mut document = read(refusal["of"].as_str().unwrap());
+        for (pointer, value) in refusal["set"].as_object().unwrap() {
+            let (parent, name) = pointer.rsplit_once('/').unwrap();
+            match document.pointer_mut(parent).unwrap() {
+                Value::Array(list) => list[name.parse::<usize>().unwrap()] = value.clone(),
+                parent => parent[name] = value.clone(),
+            }
+        }
+        std::fs::write(&path, document.to_string()).unwrap();
+        let mut args = vec!["skin", "validate", path.as_str(), "--json"];
+        if refusal["needs_workbook"] == true {
+            args.extend(["--workbook", workbook.as_str()]);
+        }
+        let (report, code, text) = dnacalc(&args);
+        assert_eq!(code, 2, "{}: {text}", refusal["why"]);
+        assert_eq!(report["faults"][0]["path"], refusal["path"], "{}", refusal["why"]);
+        assert_eq!(report["faults"][0]["reason"], refusal["reason"], "{}", refusal["why"]);
+        assert!(report["error"].as_str().unwrap().contains(refusal["reason"].as_str().unwrap()), "{text}");
+    }
+    for why in ["missing component", "bad prop", "invalid chord", "binding the workbook does not hold"] {
+        assert!(refusals.iter().any(|refusal| refusal["why"].as_str().unwrap().starts_with(why)), "{why}");
+    }
+}
+
 #[cfg(not(windows))]
 #[test]
 fn headless_file_dialogs_reverse_map_mounted_paths_and_support_cancel() {
@@ -1434,6 +1498,25 @@ fn a_failed_outside_object_is_explained_in_the_report() {
                 assert_eq!(failure["decided_by"], layer);
             }
         }
+    }
+    // dc-gzua2: without running it, the portability report says the same of both statements.
+    let (report, code, text) = dnacalc(&["portability", &book, "--host", "all", "--json"]);
+    assert_eq!(code, 0, "{text}");
+    let here = if cfg!(windows) { "windows" } else { "linux" };
+    let profile = report["profiles"].as_array().unwrap().iter().find(|p| p["host"] == here).unwrap();
+    let [said] = &profile["vba"]["outside"].as_array().unwrap()[..] else {
+        panic!("one request, made in two places: {}", profile["vba"]["outside"]);
+    };
+    assert_eq!((&said["request"], &said["class"]), (&"create".into(), &"No.Such.Class".into()));
+    assert_eq!((&said["early"], &said["error"]), (&false.into(), &429.into()));
+    let lines: Vec<_> = said["sites"].as_array().unwrap().iter()
+        .map(|site| (site["module"].as_str().unwrap(), site["line"].as_u64().unwrap(), site["handles_errors"].as_bool().unwrap()))
+        .collect();
+    assert_eq!(lines, [("Dialogs", 4, true), ("Dialogs", 9, false)]);
+    if cfg!(target_os = "linux") {
+        let (_, _, text) = dnacalc(&["portability", &book, "--host", "linux"]);
+        let line = "  Outside create No.Such.Class, late bound: error 429 (linux has no such class); Dialogs line 4, Dialogs line 9";
+        assert!(text.lines().any(|found| found == line), "{text}");
     }
 }
 

@@ -583,7 +583,8 @@ fn chip(session: Session, address: String) -> impl IntoView {
 
 pub(super) fn button(session: Session, id: &'static str, label: &'static str) -> impl IntoView {
     view! {
-        <button type="button" data-command=id on:click=move |_| { let _ = session.command(id); }>
+        <button type="button" data-command=id hidden=move || !session.offers_command(id)
+            on:click=move |_| { let _ = session.command(id); }>
             {label}
         </button>
     }

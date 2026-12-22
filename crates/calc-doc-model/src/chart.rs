@@ -132,7 +132,7 @@ pub struct ChartSeries {
     /// What the series' `c:dLbls` shows, for drawing (dc-zjsg.6).
     pub labels: Option<ChartLabels>,
     /// The series' fill (`c:spPr/a:solidFill`): `RRGGBB` (`a:srgbClr`) or a scheme colour's name
-    /// (`a:schemeClr`, e.g. `accent2`).
+    /// (`a:schemeClr`, e.g. `accent2`) with the modifiers it holds (`accent2+lumMod=60000`).
     pub fill: Option<String>,
     /// The series' own outline (`c:spPr/a:ln`): a bar's border, a line's line (dc-oxh8w.67).
     pub line: ChartBorder,
@@ -167,6 +167,10 @@ pub struct ChartPlot {
     pub style: Option<String>,
     /// A bubble plot's `c:bubbleScale` (percent, 100 when absent) and `c:sizeRepresents` (`area` or `w`).
     pub bubble_scale: Option<u32>,
+    /// A bar plot's `c:gapWidth` and `c:overlap`, in hundredths of a bar's width, for drawing: 150 and 0 where the
+    /// file states none. Zero for other plots.
+    pub bar_gap: u32,
+    pub bar_overlap: i32,
     pub bubble_width: bool,
     /// A stock or line plot's `c:hiLowLines` and a stock plot's `c:upDownBars` (dc-zjsg.6).
     pub high_low_lines: bool,

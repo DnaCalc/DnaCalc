@@ -113,32 +113,20 @@ pub trait AutomationHost: ApplicationHost {
         None
     }
 
-    /// Answer `Application.GetOpenFilename` with a Windows persona path (`Some`), Cancel
-    /// (`None`), or an unavailability or access error.
-    fn get_open_filename(
-        &self,
-        _title: Option<&str>,
-        _multi_select: bool,
-    ) -> Result<Option<String>, AutoError> {
+    /// Answer `Application.GetOpenFilename` or `GetSaveAsFilename` with paths in the macro's own file
+    /// namespace, Cancel (`None`), or an unavailability or access error.
+    fn pick_files(&self, dialog: &calc_object_model::FileDialog) -> Result<Option<Vec<String>>, AutoError> {
         Err(AutoError::NotAvailableHere {
             capability: calc_object_model::descriptor::Need::FileDialog,
             route: Some("DNA Calc desktop"),
-            subject: "_Application.GetOpenFilename".into(),
+            subject: if dialog.save { "_Application.GetSaveAsFilename" } else { "_Application.GetOpenFilename" }.into(),
         })
     }
 
-    /// Answer `Application.GetSaveAsFilename` with a Windows persona path (`Some`), Cancel
-    /// (`None`), or an unavailability or access error.
-    fn get_save_as_filename(
-        &self,
-        _initial_filename: Option<&str>,
-        _title: Option<&str>,
-    ) -> Result<Option<String>, AutoError> {
-        Err(AutoError::NotAvailableHere {
-            capability: calc_object_model::descriptor::Need::FileDialog,
-            route: Some("DNA Calc desktop"),
-            subject: "_Application.GetSaveAsFilename".into(),
-        })
+    /// Whether the person goes on with what `text` says. `accept` is the button that does. `None` where no page
+    /// runs the macro. As with a question, the error may be that the answer comes later.
+    fn confirm(&self, _text: &str, _accept: &str, _reason: &'static str) -> Option<Result<bool, AutoError>> {
+        None
     }
 
     /// The sizes `Range.AutoFit` gives the rows or columns of `area`, from a page that measures displayed text:
@@ -148,8 +136,8 @@ pub trait AutomationHost: ApplicationHost {
         None
     }
 
-    /// Print or preview a worksheet on the page that runs the macro. `begin` raises BeforePrint, once, and says
-    /// whether the job goes on. `None` when no page runs the macro.
+    /// Print or preview a worksheet on the page that runs the macro. `begin` raises BeforePrint and says
+    /// whether the job goes on. It is called again when a handler of the event waited. `None` when no page runs the macro.
     fn print_worksheet(&self, _sheet: SheetId, _preview: bool, _begin: &mut dyn FnMut() -> bool) -> Option<Result<(), AutoError>> {
         None
     }
@@ -2069,6 +2057,9 @@ impl ObjectModel for WorkbookAutomation {
                 return;
             }
         }
+    }
+    fn resume_events(&self) {
+        let _ = self.with_lent_session(HostSession::resume_events);
     }
     fn released(&self, target: &ObjectRef) {
         if self.foreign_release(target) {

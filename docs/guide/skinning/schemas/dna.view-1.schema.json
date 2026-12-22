@@ -1,0 +1,800 @@
+{
+  "$defs": {
+    "AnchorId": {
+      "description": "A stable identifier in UUID notation (8-4-4-4-12 hexadecimal digits), not all zeros.",
+      "format": "uuid",
+      "maxLength": 36,
+      "minLength": 36,
+      "type": "string"
+    },
+    "BlockRef": {
+      "additionalProperties": false,
+      "description": "One public block placed in a view. `id` names the place, unique in the document.",
+      "properties": {
+        "bind": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Bound"
+          },
+          "default": {},
+          "type": "object"
+        },
+        "block": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "props": {
+          "additionalProperties": {},
+          "default": {},
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "block"
+      ],
+      "type": "object"
+    },
+    "Bound": {
+      "description": "Both identities must resolve to the same source before a binding can write.",
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "anchor": {
+          "$ref": "#/$defs/AnchorId"
+        }
+      },
+      "required": [
+        "anchor",
+        "address"
+      ],
+      "type": "object"
+    },
+    "Choice": {
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "value": {}
+      },
+      "required": [
+        "label",
+        "value"
+      ],
+      "type": "object"
+    },
+    "CommandNode": {
+      "properties": {
+        "args": {
+          "default": null
+        },
+        "children": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/CommandNode"
+          },
+          "type": "array"
+        },
+        "choices": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Choice"
+          },
+          "type": "array"
+        },
+        "command": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "icon": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "id": {
+          "description": "The place, unique in its tree. It is never a command identifier's stand-in: two places can run one command.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/NodeKind"
+        },
+        "label": {
+          "default": "",
+          "type": "string"
+        },
+        "mnemonic": {
+          "anyOf": [
+            {
+              "maxLength": 1,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The underlined letter. It must be a letter or digit of the label."
+        },
+        "state": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The command whose state the node shows, when that is not the command it runs."
+        },
+        "unavailable": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Unavailable"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "CommandSequence": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "steps": {
+          "items": {
+            "items": false,
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {}
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "steps"
+      ],
+      "type": "object"
+    },
+    "ExtensionRequirement": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "version"
+      ],
+      "type": "object"
+    },
+    "InputPolicy": {
+      "enum": [
+        "live",
+        "batched"
+      ]
+    },
+    "KeyBinding": {
+      "properties": {
+        "chord": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "when": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "when",
+        "chord",
+        "command"
+      ],
+      "type": "object"
+    },
+    "Keymap": {
+      "properties": {
+        "bindings": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/KeyBinding"
+          },
+          "type": "array"
+        },
+        "profile": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "profile"
+      ],
+      "type": "object"
+    },
+    "NodeKind": {
+      "enum": [
+        "menu",
+        "separator",
+        "button",
+        "toggle",
+        "split",
+        "list",
+        "combo"
+      ],
+      "x-dna-values": {
+        "combo": "A list that also takes typed text; the text is the command's argument.",
+        "list": "A fixed set of choices; picking one runs the command with that choice's value.",
+        "menu": "Opens its children.",
+        "separator": "A line between groups. Its label, when it has one, heads the group that follows.",
+        "split": "A default action and a menu of alternatives, opened apart from it.",
+        "toggle": "A button that shows the checked state of its command."
+      }
+    },
+    "Page": {
+      "properties": {
+        "input": {
+          "$ref": "#/$defs/InputPolicy",
+          "default": "live"
+        },
+        "root": {
+          "$ref": "#/$defs/PageNode"
+        },
+        "schema": {
+          "$ref": "#/$defs/PageSchema"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "title",
+        "root"
+      ],
+      "type": "object"
+    },
+    "PageNode": {
+      "discriminator": {
+        "propertyName": "kind"
+      },
+      "oneOf": [
+        {
+          "$comment": "stack is the name written; Stack is also read.",
+          "properties": {
+            "children": {
+              "items": {
+                "$ref": "#/$defs/PageNode"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "enum": [
+                "stack",
+                "Stack"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "children"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "row is the name written; Row is also read.",
+          "properties": {
+            "children": {
+              "items": {
+                "$ref": "#/$defs/PageNode"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "enum": [
+                "row",
+                "Row"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "children"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "grid is the name written; Grid is also read.",
+          "properties": {
+            "children": {
+              "items": {
+                "$ref": "#/$defs/PageNode"
+              },
+              "type": "array"
+            },
+            "columns": {
+              "maximum": 255,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "kind": {
+              "enum": [
+                "grid",
+                "Grid"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "columns",
+            "children"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "section is the name written; Section is also read.",
+          "properties": {
+            "children": {
+              "items": {
+                "$ref": "#/$defs/PageNode"
+              },
+              "type": "array"
+            },
+            "folded": {
+              "default": false,
+              "type": "boolean"
+            },
+            "kind": {
+              "enum": [
+                "section",
+                "Section"
+              ]
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "title",
+            "children"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "tabs is the name written; Tabs is also read.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "tabs",
+                "Tabs"
+              ]
+            },
+            "tabs": {
+              "items": {
+                "$ref": "#/$defs/PageTab"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "tabs"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "part is the name written; Part is also read.",
+          "properties": {
+            "bind": {
+              "additionalProperties": {
+                "$ref": "#/$defs/Bound"
+              },
+              "default": {},
+              "type": "object"
+            },
+            "component": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "part",
+                "Part"
+              ]
+            },
+            "props": {
+              "additionalProperties": {},
+              "default": {},
+              "type": "object"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "component"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PageSchema": {
+      "const": "dna.page/1"
+    },
+    "PageTab": {
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/PageNode"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "body"
+      ],
+      "type": "object"
+    },
+    "PanelSide": {
+      "enum": [
+        "right",
+        "bottom"
+      ]
+    },
+    "Requirements": {
+      "properties": {
+        "extensions": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ExtensionRequirement"
+          },
+          "type": "array"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "ThemeSettings": {
+      "properties": {
+        "base": {
+          "type": "string"
+        },
+        "density": {
+          "type": "string"
+        },
+        "overrides": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "type": "object"
+        }
+      },
+      "required": [
+        "base",
+        "density"
+      ],
+      "type": "object"
+    },
+    "Unavailable": {
+      "description": "Why a leaf does nothing yet, and who owns making it work.",
+      "properties": {
+        "owner": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "owner",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "ViewChrome": {
+      "additionalProperties": false,
+      "description": "What stands around the stage. A region that is not written is not there.",
+      "properties": {
+        "bridge": {
+          "default": [],
+          "description": "Blocks of the band above the stage, in order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "context_menus": {
+          "additionalProperties": {
+            "items": {
+              "$ref": "#/$defs/CommandNode"
+            },
+            "type": "array"
+          },
+          "default": {},
+          "description": "Context menus by what was clicked.",
+          "type": "object"
+        },
+        "menus": {
+          "default": [],
+          "description": "The menu bar's menus, in order.",
+          "items": {
+            "$ref": "#/$defs/CommandNode"
+          },
+          "type": "array"
+        },
+        "qat": {
+          "default": [],
+          "description": "The quick access toolbar.",
+          "items": {
+            "$ref": "#/$defs/CommandNode"
+          },
+          "type": "array"
+        },
+        "ribbon": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ViewRibbon"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sheet_tabs": {
+          "default": false,
+          "type": "boolean"
+        },
+        "status": {
+          "default": [],
+          "description": "The parts of the status strip, in order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "toolbars": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ViewToolbar"
+          },
+          "type": "array"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "ViewId": {
+      "type": "string"
+    },
+    "ViewManifest": {
+      "additionalProperties": false,
+      "description": "A complete workbook view as one document: its stage, what stands around it, its keys and its look. It places public blocks and names registered commands. It carries no code, no style text and no authority, and a member it does not know is refused.",
+      "properties": {
+        "chrome": {
+          "$ref": "#/$defs/ViewChrome"
+        },
+        "commands": {
+          "default": [],
+          "description": "Command sequences of this view alone. A step may name another of them.",
+          "items": {
+            "$ref": "#/$defs/CommandSequence"
+          },
+          "type": "array"
+        },
+        "companion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BlockRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A second work area beside the stage."
+        },
+        "id": {
+          "$ref": "#/$defs/ViewId",
+          "description": "`custom.` and a lowercase slug. Renaming the view leaves it as it is."
+        },
+        "keymap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Keymap"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "name": {
+          "type": "string"
+        },
+        "pages": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Page"
+          },
+          "default": {},
+          "description": "The pages a `page` block names.",
+          "type": "object"
+        },
+        "panels": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ViewPanel"
+          },
+          "type": "array"
+        },
+        "requires": {
+          "$ref": "#/$defs/Requirements"
+        },
+        "schema": {
+          "$ref": "#/$defs/ViewSchema"
+        },
+        "stage": {
+          "$ref": "#/$defs/BlockRef"
+        },
+        "theme": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ThemeSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Absent, the view takes the look it is opened in."
+        }
+      },
+      "required": [
+        "schema",
+        "id",
+        "name",
+        "stage"
+      ],
+      "type": "object"
+    },
+    "ViewPanel": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "$ref": "#/$defs/BlockRef"
+        },
+        "id": {
+          "type": "string"
+        },
+        "side": {
+          "$ref": "#/$defs/PanelSide"
+        },
+        "width_px": {
+          "anyOf": [
+            {
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "side",
+        "content"
+      ],
+      "type": "object"
+    },
+    "ViewRibbon": {
+      "additionalProperties": false,
+      "description": "A copy of a ribbon profile: the profile it was taken from and its tabs, each a toolbar's worth of groups.",
+      "properties": {
+        "profile": {
+          "type": "string"
+        },
+        "tabs": {
+          "items": {
+            "$ref": "#/$defs/ViewToolbar"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "profile",
+        "tabs"
+      ],
+      "type": "object"
+    },
+    "ViewSchema": {
+      "const": "dna.view/1"
+    },
+    "ViewToolbar": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/CommandNode"
+          },
+          "type": "array"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "items"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "urn:dnacalc:schema:dna.view:1",
+  "$ref": "#/$defs/ViewManifest",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A complete workbook view as one document: its stage, what stands around it, its keys and its look. It places public blocks and names registered commands. It carries no code, no style text and no authority, and a member it does not know is refused.",
+  "title": "dna.view/1",
+  "x-dna-semantic": [
+    "Size: at most 1 MiB, 64 levels deep, 50,000 values and 50,000 texts of at most 32 KiB each, and no member named twice in one object.",
+    "id: custom. and a slug of lowercase letters and digits joined by single hyphens, and not a name the shell keeps.",
+    "stage, companion and panel content: the block is installed, may sit in that region, and its props and bindings fit its descriptor. A page block names a page of this view. A panel block names an installed panel that is not the shell's own.",
+    "chrome: bridge and status parts exist and none is listed twice. Context menus are for cell, column, row or sheet-tab. With a ribbon, menus take no mnemonic. Toolbar IDs are unique and not reserved.",
+    "Command nodes: IDs are unique in their tree, a mnemonic is a letter of the label and is not taken beside it, a node has the children and choices its kind takes, and each command is installed and takes the given arguments.",
+    "keymap: the profile is known, each chord and condition parses, no chord is one of the safety keys, and no two bindings overlap.",
+    "commands: each ID starts with skin., steps name installed commands with arguments that fit, no command runs itself, and there are at most 256 commands of at most 1,000 steps.",
+    "requires: each extension is installed in a version that fits.",
+    "Page parts: IDs are unique in the page, each component is an installed block that may sit in a page, its props fit the block's props schema, and its bindings are the block's slots, with every required slot bound to a source address that is not empty.",
+    "theme: base and density are known names, each override is an sRGB hex colour on a token that may be changed, and the resulting colours keep their contrast.",
+    "bind: the anchor and the address of each binding name the same source in the workbook. This needs the workbook: `dnacalc skin validate <file> --workbook <book>`."
+  ]
+}

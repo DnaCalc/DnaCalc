@@ -16,7 +16,7 @@
 //! clean tree unless `--allow-dirty` (`ci_audit.rs`).
 //!
 //! `cargo xtask check` runs the light per-commit checks. `--dependents` includes dependent
-//! packages; `cargo xtask keep --once` performs periodic dependent and full checks.
+//! packages; `cargo xtask nightly` is the nightly build on dna-koderbot.
 //! `cargo xtask sweep` runs structural checks and browser tests at milestones.
 //!
 //! `cargo xtask evidence verify [--all | --sample N] [--seed S]` and `cargo xtask evidence restore
@@ -150,6 +150,8 @@ mod trusted_code;
 // The view contract's generated reference and its check (dc-gu3wk).
 #[cfg(not(target_arch = "wasm32"))]
 mod contract_reference;
+/// `cargo xtask skin-reference`: the four document schemas and the published catalogue (dc-ceqxn).
+mod skin_reference;
 #[cfg(not(target_arch = "wasm32"))]
 mod corpus;
 #[cfg(not(target_arch = "wasm32"))]
@@ -222,11 +224,12 @@ fn main() -> ExitCode {
     match args.split_first() {
         Some((command, rest)) if command == "accept" => accept::run(rest),
         Some((command, rest)) if command == "check" => check::run(rest),
-        Some((command, rest)) if command == "keep" => xtask::keep::run(rest),
+        Some((command, rest)) if command == "nightly" => xtask::nightly::run(rest),
         Some((command, rest)) if command == "health" => xtask::health::run(rest),
         Some((command, rest)) if command == "sweep" => sweep::run(rest),
         Some((command, rest)) if command == "name-tables" => name_tables::run(rest),
         Some((command, rest)) if command == "contract-reference" => contract_reference::run(rest),
+        Some((command, rest)) if command == "skin-reference" => skin_reference::run(rest),
         Some((command, rest)) if command == "ci" => ci::run(rest),
         Some((command, rest)) if command == "ci-audit" => ci_audit::run(rest),
         Some((command, rest)) if command == "evidence" => evidence::run(rest),
@@ -266,11 +269,12 @@ fn main() -> ExitCode {
             let mut usages = vec![
                 accept::USAGE,
                 check::USAGE,
-                xtask::keep::USAGE,
+                xtask::nightly::USAGE,
                 xtask::health::USAGE,
                 sweep::USAGE,
                 name_tables::USAGE,
                 contract_reference::USAGE,
+                skin_reference::USAGE,
                 ci::USAGE,
                 ci_audit::USAGE,
                 evidence::USAGE,
