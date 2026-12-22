@@ -782,7 +782,7 @@ fn dock_button(session: Session, dock: &dna_kit::DockSpec) -> impl IntoView + us
     let command = CommandId::from(dock.command.as_str());
     let offered = dock.command.clone();
     view! {
-        <button type="button" data-command=dock.command.clone() hidden=move || !session.offers_dock(&offered) title={
+        <button type="button" data-command=dock.command.clone() hidden=move || !session.offers_command(&offered) title={
             let command = command.clone();
             move || {
                 session.mode();
@@ -943,7 +943,7 @@ pub fn workbook(
     let dock_buttons = docks.iter().map(|dock| dock_button(session, dock)).collect_view();
     let mount_docks = |side: DockSide| docks.iter().map(|dock| {
         let (mount, command) = (StoredValue::new_local(dock.mount.clone()), dock.command.clone());
-        let offered = Memo::new(move |_| session.offers_dock(&command));
+        let offered = Memo::new(move |_| session.offers_command(&command));
         move || offered.get().then(|| mount.with_value(|mount| mount(session, side)))
     }).collect_view();
     let right_docks = mount_docks(DockSide::Right);

@@ -144,10 +144,10 @@ fn dc_95izh__a_choice_is_kept_and_removed_views_leave_the_stage() {
     let session = page.session;
     assert_eq!(offered(session), Arrangement::BUILT_IN);
     session.command("view.inspector").unwrap();
-    assert!(session.offers_dock("explorer.dock") && session.offers_dock("inspector.dock"));
+    assert!(session.offers_command("explorer.dock") && session.offers_command("inspector.dock"));
     arrange::choose(session, Some(chosen(&["map", "classic"]))).unwrap();
     assert_eq!(session.view().0, "map", "the view on stage is gone, so the first one opens");
-    assert!(!session.offers_dock("explorer.dock") && !session.offers_dock("inspector.dock"));
+    assert!(!session.offers_command("explorer.dock") && !session.offers_command("inspector.dock"));
     assert_eq!(arrange::condition(session), (Condition::Saved, false));
     let refused = arrange::choose(session, Some(chosen(&["classic", "custom.gone"]))).unwrap_err();
     assert!(refused.contains("custom.gone"), "{refused}");
