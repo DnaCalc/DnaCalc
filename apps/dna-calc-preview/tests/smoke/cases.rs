@@ -21,9 +21,11 @@ const CLASSIC_VIEWPORT_POINT: &str = r#"
             const colNumber = [...letters].reduce((n, c) => 26*n + c.charCodeAt(0) - 64, 0);
             const rowSize = row.getBoundingClientRect().height;
             const colSize = cell.getBoundingClientRect().width;
+            // The drawn rows and columns stand at their own place in the scrolled body.
+            const place = getComputedStyle(grid.querySelector('.dna-sheet-window'));
             return {
-                x: (colNumber-1) * colSize + grid.scrollLeft,
-                y: (rowNumber-1) * rowSize + grid.scrollTop,
+                x: (colNumber-1) * colSize + grid.scrollLeft - parseFloat(place.marginLeft),
+                y: (rowNumber-1) * rowSize + grid.scrollTop - parseFloat(place.marginTop),
                 w: grid.clientWidth - row.querySelector('th').offsetWidth,
                 h: grid.clientHeight - head.offsetHeight,
             };
@@ -3134,7 +3136,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                     " const a = cell('A1'), c = cell('C4');",
                     " if (!a || !c || getComputedStyle(a).position !== 'sticky'",
                     " || getComputedStyle(c).position === 'sticky') return false;",
-                    " const r = a.getBoundingClientRect(), body = c.getBoundingClientRect();",
+                    " const r = a.getBoundingClientRect(), body = cell('F8').getBoundingClientRect();",
                     " window.freezePositions = [r.x, r.y, body.x, body.y]; return true; })()",
                 ),
             )),
@@ -3143,7 +3145,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "the frozen cells stay put while the body scrolls",
                 concat!(
                     "(() => { const rect = n => document.querySelector('[data-cell='+n+']').getBoundingClientRect();",
-                    " const a = rect('A1'), c = rect('C4'), p = window.freezePositions;",
+                    " const a = rect('A1'), c = rect('F8'), p = window.freezePositions;",
                     " return Math.abs(a.x-p[0])<2 && Math.abs(a.y-p[1])<2",
                     " && c.x<p[2]-50 && c.y<p[3]-50; })()",
                 ),
@@ -9341,8 +9343,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                     " const chart = document.querySelector(\"[data-object-pane='\" + pane",
                     " + \"'] [data-worksheet-chart='Chart 1']\");",
                     " const a = chart.getBoundingClientRect(), b = chart.parentElement.getBoundingClientRect();",
-                    " const left = Math.max(a.left,b.left), right = Math.min(a.right,b.right);",
-                    " const top = Math.max(a.top,b.top), bottom = Math.min(a.bottom,b.bottom);",
+                    // The scrolling panes go on under the pinned ones.
+                    " const pinned = document.querySelector(\"[data-object-pane='corner']\").getBoundingClientRect();",
+                    " const left = Math.max(a.left, b.left, pane === 'top' || pane === 'body' ? pinned.right : 0);",
+                    " const top = Math.max(a.top, b.top, pane === 'left' || pane === 'body' ? pinned.bottom : 0);",
+                    " const right = Math.min(a.right,b.right), bottom = Math.min(a.bottom,b.bottom);",
                     " return right > left && bottom > top && document.elementFromPoint(",
                     " (left+right)/2, (top+bottom)/2)?.closest('[data-worksheet-chart]') === chart;",
                     " })",
@@ -20133,7 +20138,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[
             Check::Text("mode", "Ready"),
-            Check::Js("the sheet is no wider for its text", "document.querySelector('.dna-sheet-content').scrollWidth <= document.querySelector('.dna-sheet-content').clientWidth + 1"),
+            Check::Js("the sheet is no wider for its text", "document.querySelector('.dna-sheet-window').scrollWidth <= document.querySelector('.dna-sheet-window').clientWidth + 1"),
         ],
     },
     Case {
@@ -21315,7 +21320,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='views.beside']"),
             Action::Click("[data-node='views.beside.inspector']"),
             Action::Wait(Check::Js("the Inspector is beside the page", "!!document.querySelector('[data-slot=companion]')")),
-            Action::Click("[data-dnacalc=grid] tbody tr:nth-child(12) td:nth-of-type(3)"),
+            // Rows are drawn above the view as well; this one is in it.
+            Action::Click("[data-dnacalc=grid] tbody tr:nth-child(18) td:nth-of-type(3)"),
             Action::KeyChord("", "\u{e015}"),
             Action::Wait(Check::Js("the Inspector names the new cell and the page has the keys", r#"(() => {
                 const cell = document.querySelector('[data-dnacalc=grid] td.dna-active')?.dataset.cell;
@@ -22709,10 +22715,30 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("dialog")],
     },
+    Case {
+        name: "Classic's Default Width widens the columns that have no width of their own",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Ribbon("h", &["h-o", "h-o-w"]),
+            Action::Wait(Check::Rendered("[data-dialog='column-width'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field=size]", "12"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("B has its own width", "__dnaProbe().stamp.model === 1")),
+            Action::Ribbon("h", &["h-o", "TabHome.GroupCells.FormatCellsMenu.ColumnWidthDefault"]),
+            Action::Wait(Check::Rendered("[data-dialog='default-width'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field=size]", "8.43")),
+            Action::Into("[data-field=size]", "20"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("A and D are 145 pixels wide and B keeps its 89", "(() => { \
+                const wide = at => Math.round(document.querySelector(`[data-cell=${at}]`).getBoundingClientRect().width); \
+                return __dnaProbe().stamp.model === 2 && wide('A1') === 145 && wide('B1') === 89 && wide('D1') === 145; })()")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 591;
+const DIALOG_CASES: usize = 592;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -27235,4 +27261,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-theme-colors", 588),
     dialog_single_case("classic-page-layout", 589),
     dialog_single_case("classic-protection", 590),
+    dialog_single_case("classic-default-width", 591),
 ];

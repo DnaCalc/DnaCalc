@@ -132,6 +132,13 @@ pub enum CellEdit {
         /// The authored height, or no override to the imported default.
         height: Option<calc_doc_model::FiniteNumber>,
     },
+    /// Change the width of the columns that have none of their own, or restore the imported default.
+    DefaultColumnWidth {
+        /// The worksheet to edit.
+        sheet: calc_value::SheetId,
+        /// The authored width as the file stores it, or no override to the imported default.
+        width: Option<calc_doc_model::FiniteNumber>,
+    },
     /// Changes a worksheet window's frozen leading bands without changing cells.
     PaneLayout {
         /// The worksheet to edit.
@@ -285,6 +292,10 @@ impl CellEdit {
             CellEdit::DefaultRowHeight { sheet, height } => WorkbookOp::SetDefaultRowHeight {
                 sheet: *sheet,
                 height: *height,
+            },
+            CellEdit::DefaultColumnWidth { sheet, width } => WorkbookOp::SetDefaultColumnWidth {
+                sheet: *sheet,
+                width: *width,
             },
             CellEdit::PaneLayout { sheet, layout } => WorkbookOp::SetPaneLayout {
                 sheet: *sheet,
@@ -1457,6 +1468,7 @@ fn stage_slice<T>(
             op,
             WorkbookOp::SetAxisFormat(_)
                 | WorkbookOp::SetDefaultRowHeight { .. }
+                | WorkbookOp::SetDefaultColumnWidth { .. }
                 | WorkbookOp::SetAutoFilter { .. }
         )
     });

@@ -434,6 +434,7 @@ pub fn prepare_edit<'s, 'r>(
             WorkbookOp::SetIteration(_) => {}
             WorkbookOp::SetAxisFormat(edit) => require_sheet(inputs, operation, edit.sheet())?,
             WorkbookOp::SetDefaultRowHeight { sheet, .. }
+            | WorkbookOp::SetDefaultColumnWidth { sheet, .. }
             | WorkbookOp::SetAutoFilter { sheet, .. }
             | WorkbookOp::SetPageSetup { sheet, .. }
             | WorkbookOp::SetTabColor { sheet, .. }
@@ -640,6 +641,7 @@ pub fn prepare_edit<'s, 'r>(
                 op,
                 WorkbookOp::SetAxisFormat(_)
                     | WorkbookOp::SetDefaultRowHeight { .. }
+                    | WorkbookOp::SetDefaultColumnWidth { .. }
                     | WorkbookOp::SetAutoFilter { .. }
                     | WorkbookOp::SetDataModel(_)
             )
@@ -931,6 +933,7 @@ fn structural_moves(
                 | WorkbookOp::SetIteration(_)
                 | WorkbookOp::SetAxisFormat(_)
                 | WorkbookOp::SetDefaultRowHeight { .. }
+                | WorkbookOp::SetDefaultColumnWidth { .. }
                 | WorkbookOp::SetPageSetup { .. }
                 | WorkbookOp::SetTabColor { .. }
                 | WorkbookOp::SetValidations { .. }
@@ -976,6 +979,7 @@ fn structural_moves(
             | WorkbookOp::SetIteration(_)
             | WorkbookOp::SetAxisFormat(_)
             | WorkbookOp::SetDefaultRowHeight { .. }
+            | WorkbookOp::SetDefaultColumnWidth { .. }
             | WorkbookOp::SetPageSetup { .. }
             | WorkbookOp::SetTabColor { .. }
             | WorkbookOp::SetValidations { .. }

@@ -1075,7 +1075,7 @@ impl Client {
             Some(Live::Idle) => Live::Idle,
             Some(Live::Outdated) => Live::Outdated,
             Some(Live::Refused(reason)) => Live::Refused(reason.clone()),
-            Some(Live::Ready(answer)) => match Q::decode(answer.clone()) {
+            Some(Live::Ready(answer)) => match Q::read(answer) {
                 Ok(answer) => Live::Ready(answer),
                 Err(reason) => Live::Refused(reason),
             },
@@ -2271,6 +2271,7 @@ fn repeated_on(change: &ModelChange, source: Sheet, sheet: Sheet) -> Option<Mode
         ModelChange::SetRowsHidden { sheet: at, .. }
         | ModelChange::SetColumnsHidden { sheet: at, .. }
         | ModelChange::SetAxisSize { sheet: at, .. }
+        | ModelChange::DefaultColumnWidth { sheet: at, .. }
         | ModelChange::GroupBands { sheet: at, .. }
         | ModelChange::OutlineDetail { sheet: at, .. }
         | ModelChange::OutlineLevel { sheet: at, .. } if *at == source => *at = sheet,

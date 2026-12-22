@@ -230,6 +230,10 @@ fn axis_properties(
     let mut sheets = BTreeMap::<_, ((bool, bool), (bool, bool))>::new();
     let mut outlined = BTreeSet::new();
     for edit in edits {
+        if let CellEdit::DefaultColumnWidth { sheet, .. } = edit {
+            let width = |root: &calc_doc_model::Definitions| root.axis_layouts().default_column_width(*sheet);
+            sheets.entry(*sheet).or_default().1.1 |= width(before) != width(after);
+        }
         let CellEdit::AxisFormat(edit) = edit else { continue };
         let layout = |root: &calc_doc_model::Definitions| {
             root.axis_layouts().get(edit.sheet(), edit.axis(), edit.index())
@@ -1745,6 +1749,12 @@ fn prepare_one(
                 ModelChange::SetAxisSize { sheet, rows, bands, size } => {
                     require_current_model(request, base.model)?;
                     let prepared = calc_host::prepare_axis_sizes(state.session().host(), sheet.id(), *rows, bands, *size)
+                        .map_err(|reason| Refusal::Excel { reason })?;
+                    edits.extend(prepared);
+                }
+                ModelChange::DefaultColumnWidth { sheet, width } => {
+                    require_current_model(request, base.model)?;
+                    let prepared = calc_host::prepare_default_column_width(state.session().host(), sheet.id(), *width)
                         .map_err(|reason| Refusal::Excel { reason })?;
                     edits.extend(prepared);
                 }
