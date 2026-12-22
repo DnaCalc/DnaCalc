@@ -1586,6 +1586,24 @@ impl Session {
         self.inner().commands.borrow().spec(id).is_some_and(|spec| spec.state.is_some())
     }
 
+    /// A command's state as a drawn bar reads it. `counted` is the bar's own mark: the bar is counted among those
+    /// that show workbook states ([`Session::command_states_shown`]) at its first read of such a state, whenever
+    /// the command was registered, and gives the mark back with [`Session::bar_gone`].
+    pub fn bar_reads(self, id: &CommandId, counted: &mut bool) -> Option<CommandState> {
+        if !*counted && self.command_reads_workbook(id) {
+            *counted = true;
+            self.command_states_shown();
+        }
+        self.command_state(id)
+    }
+
+    /// The bar with this mark is no longer drawn.
+    pub fn bar_gone(self, counted: bool) {
+        if counted {
+            self.command_states_hidden();
+        }
+    }
+
     /// A drawn bar with such a command says it shows command states from now on. It must say [`Session::command_states_hidden`]
     /// when it goes.
     pub fn command_states_shown(self) {
