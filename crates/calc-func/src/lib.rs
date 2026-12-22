@@ -224,22 +224,17 @@ pub enum EditedNumber {
     Plain,
     /// The number times 100 with a percent sign.
     Percent,
-    /// A date, a time or both.
-    DateTime,
+    /// A date, a time or both, as the format shows them.
+    DateTime { date: bool, time: bool },
 }
 
 /// How a number is edited in a cell of number format `code`, by the format's first section.
 pub fn edited_number(code: &str) -> EditedNumber {
-    use format::datetime::{DateTimeFormat, classify_datetime_format};
-    if code.eq_ignore_ascii_case("General") {
-        return EditedNumber::Plain;
-    }
+    use format::datetime::{DateTimeFormat, classify_datetime_format, shown_parts};
     let sections = format::format_sections(code);
     let first = sections.first().map_or("", String::as_str);
-    if matches!(classify_datetime_format(first, '.'), DateTimeFormat::DateTime | DateTimeFormat::NamedDateTime) {
-        return EditedNumber::DateTime;
-    }
     let mut characters = first.chars();
+    let mut unquoted = String::new();
     while let Some(character) = characters.next() {
         match character {
             '"' => while characters.next().is_some_and(|c| c != '"') {},
@@ -247,11 +242,18 @@ pub fn edited_number(code: &str) -> EditedNumber {
             '\\' | '_' | '*' => {
                 characters.next();
             }
-            '%' => return EditedNumber::Percent,
-            _ => {}
+            _ => unquoted.push(character),
         }
     }
-    EditedNumber::Plain
+    // `General%` is edited as a plain number, and so is a percent sign in quotes (Excel 16.0.20625).
+    if unquoted.to_ascii_lowercase().contains("general") {
+        return EditedNumber::Plain;
+    }
+    if matches!(classify_datetime_format(first, '.'), DateTimeFormat::DateTime | DateTimeFormat::NamedDateTime) {
+        let (date, time) = shown_parts(first);
+        return EditedNumber::DateTime { date, time };
+    }
+    if unquoted.contains('%') { EditedNumber::Percent } else { EditedNumber::Plain }
 }
 
 /// A number in Excel's General format under a locale profile, as a cell shows it.

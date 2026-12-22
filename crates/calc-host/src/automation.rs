@@ -60,7 +60,7 @@ mod chart_format;
 mod chart_labels;
 mod chart_sheets;
 pub(crate) mod find;
-mod formula;
+pub(crate) mod formula;
 mod mutation;
 mod navigation;
 mod pivot_tables;
