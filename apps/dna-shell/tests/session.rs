@@ -6339,3 +6339,53 @@ fn dc_p3yx5__the_name_box_and_formula_bar_are_blocks_and_entry_needs_neither() {
     assert_eq!(page.shown(page.at(2, 2)), "75");
     assert!(!session.mode().editing());
 }
+
+/// Native-only: it runs the page against a real host session.
+#[test]
+fn dc_86afj__the_sheet_tabs_are_a_block_whose_commands_are_in_the_running_table() {
+    let page = Page::open();
+    let session = page.session;
+    let spec = dna_shell::workbook::sheet_tabs::block_spec();
+    assert_eq!(session.blocks().get("sheet-tabs"), Some(&spec));
+    let check = |children: serde_json::Value| {
+        let document = serde_json::from_value(serde_json::json!({
+            "schema": "dna.page/1", "title": "Tabs", "root": {"kind": "stack", "children": children}
+        }))
+        .expect("a page");
+        session.validate_page(&document)
+    };
+    // The tabs above the grid, without the New Sheet button.
+    assert_eq!(
+        check(serde_json::json!([
+            {"kind": "part", "id": "tabs", "component": "sheet-tabs", "props": {"show_add": false}},
+            {"kind": "part", "id": "sheet", "component": "grid"},
+        ])),
+        Ok(())
+    );
+    assert_eq!(
+        check(serde_json::json!([
+            {"kind": "part", "id": "tabs", "component": "sheet-tabs", "props": {"overflow": "scroll"}},
+        ])),
+        Err("root.children[0].props.overflow · Page part tabs · sheet-tabs has no overflow property".into())
+    );
+    assert_eq!(
+        check(serde_json::json!([
+            {"kind": "part", "id": "tabs", "component": "sheet-tabs"},
+            {"kind": "part", "id": "more", "component": "sheet-tabs"},
+        ])),
+        Err("root.children[1].component · Page part more · a document takes one sheet-tabs".into())
+    );
+    // The two commands the block names are the ones the tabs run: + adds a sheet after the active one, and
+    // Undo takes it away again.
+    let sheets = || session.summary().expect("a workbook").sheets.len();
+    let before = sheets();
+    for command in &spec.commands {
+        assert!(session.command_descriptors().iter().any(|known| known.id == command.id), "{}", command.id);
+    }
+    session.command("grid.new-worksheet").expect("a new sheet");
+    page.settle();
+    assert_eq!(sheets(), before + 1);
+    assert!(page.press("Ctrl+Z", Focus::Stage));
+    page.settle();
+    assert_eq!(sheets(), before);
+}

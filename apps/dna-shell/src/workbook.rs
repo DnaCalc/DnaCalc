@@ -10,7 +10,7 @@ use calc_skin::query::{self, Census};
 use calc_skin::{ModelProperty, ModelPropertyDiff, Operation, Origin, Selection, SheetSummary, SourceRef, ViewId, address};
 use dna_kit::commands::{CommandId, CommandSpec, Layer, When};
 use dna_kit::{
-    DockSide, Fit, Focus, InputMode, Invocation, KeyInput, Live, Located, Registry, Seam, Session, View, Watch,
+    DockSide, Fit, Focus, Invocation, KeyInput, Live, Located, Registry, Seam, Session, View, Watch,
 };
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast};
 use std::rc::Rc;
@@ -20,6 +20,7 @@ mod macros;
 mod proposals;
 mod sheet_rename;
 mod sheet_tab_menu;
+pub mod sheet_tabs;
 mod status_bar;
 mod studio;
 mod system_clipboard;
@@ -263,6 +264,7 @@ fn select_tab(session: Session, entry: &SheetSummary, extend_reference: bool) {
 /// root calls it while it builds the registry, before [`install`].
 pub fn install_blocks(registry: &mut Registry) {
     bridge::install_blocks(registry);
+    sheet_tabs::install_blocks(registry);
 }
 
 pub fn install(registry: &Registry, session: Session) -> Chrome {
@@ -998,8 +1000,7 @@ pub fn workbook(
     let search_text = RwSignal::new(String::new());
     let formula_bar = session.local::<dna_kit::formula_bar::FormulaBar>();
     let formula_input = formula_bar.field;
-    let stage_node = NodeRef::<leptos::html::Main>::new();
-    let sheet_rename = session.local::<sheet_rename::SheetRename>();
+    let stage_node = session.local::<sheet_tabs::StageNode>().0;
     let sheet_tab_menu = session.local::<sheet_tab_menu::SheetTabMenu>();
     // A draft that starts on the stage moves the caret into the editor; when it ends the keys
     // go back to the stage.
@@ -1061,12 +1062,6 @@ pub fn workbook(
             });
         }
         (editing, trying)
-    });
-    let sheet = move || formula_bar.point_sheet().or_else(|| session.active_sheet());
-    let reference_tabs = Memo::new(move |_| {
-        let Some(book) = session.summary() else { return Vec::new() };
-        formula_bar.point_sheet_extent(&book.sheets).unwrap_or_default()
-            .iter().map(|sheet| sheet.sheet).collect::<Vec<_>>()
     });
     let comparison = session.following::<calc_skin::query::CompareCells>();
     let zoom = move || match session.worksheet_geometry() {
@@ -1292,84 +1287,7 @@ pub fn workbook(
                 <div class="dna-book-dock-right">{right_docks}{chrome.studio.dock_pages(session, DockSide::Right)}</div>
                 <div class="dna-book-dock-bottom">{bottom_docks}{chrome.studio.dock_pages(session, DockSide::Bottom)}</div>
             </main>
-            <nav class="dna-book-sheets" aria-label="Worksheets">
-                {move || session.summary().into_iter().flat_map(|book| book.sheets)
-                    .filter(|entry| visible_tab(session, entry)).map(|entry| {
-                        let id = entry.sheet;
-                        let worksheet = entry.worksheet;
-                        let chart = entry.chart;
-                        let name = entry.name.clone();
-                        let context_entry = entry.clone();
-                        let select_context_tab = move || {
-                            if session.active_sheet() != Some(id) {
-                                select_tab(session, &context_entry, false);
-                            }
-                        };
-                        let select_keyboard_tab = select_context_tab.clone();
-                        let renaming = move || sheet_rename.showing(session, id);
-                        let badges = Memo::new(move |_| {
-                            if sheet() == Some(id) { Vec::new() } else { formula_bar.reference_badges(id) }
-                        });
-                        view! {
-                            <button type="button" aria-current=move || (sheet() == Some(id)).to_string()
-                                hidden=renaming
-                                data-worksheet-slot=worksheet.then_some(id.0)
-                                data-worksheet-generation=worksheet.then_some(id.1)
-                                data-sheet-tab=format!("{}:{}", id.0, id.1)
-                                aria-haspopup=move || {
-                                    let context = session.context();
-                                    (context.view.0 == "classic" && !context.read_only).then_some("menu")
-                                }
-                                data-dnacalc=chart.then_some("chart-tab")
-                                disabled=move || chart && session.mode().editing()
-                                data-point-span=move || reference_tabs.with(|tabs| tabs.contains(&id)).then_some("true")
-                                data-grouped=move || session.selection().is_some_and(|s| s.grouped.contains(&id)).then_some("true")
-                                aria-description=move || badges.with(|badges| (!badges.is_empty()).then(|| {
-                                    let numbers = badges.iter().map(|badge| (badge.slot + 1).to_string()).collect::<Vec<_>>();
-                                    format!("Formula references {}", numbers.join(", "))
-                                }))
-                                on:pointerdown=move |event: leptos::ev::PointerEvent| {
-                                    if event.button() == 0 && formula_bar.can_point_on_sheet() {
-                                        event.prevent_default();
-                                    }
-                                }
-                                on:click=move |event: leptos::ev::MouseEvent| click_tab(session, &entry, event.ctrl_key(), event.shift_key())
-                                on:contextmenu=move |event: leptos::ev::MouseEvent| {
-                                    if sheet_tab_menu.mouse(session, id, &event) {
-                                        select_context_tab();
-                                    }
-                                }
-                                on:keydown=move |event: leptos::ev::KeyboardEvent| {
-                                    if sheet_tab_menu.keyboard(session, id, &event) {
-                                        select_keyboard_tab();
-                                    }
-                                }
-                                on:dblclick=move |_| {
-                                    let _ = sheet_rename.open(session, id);
-                                }>
-                                {name}
-                                {move || badges.get().into_iter().map(|badge| view! {
-                                    <span class="dna-sheet-reference" data-dnacalc="sheet-reference"
-                                        data-slot=badge.slot data-label=badge.label
-                                        data-active=badge.current.to_string() aria-hidden="true"></span>
-                                }).collect_view()}
-                            </button>
-                            <Show when=renaming>
-                                {sheet_rename.input(session, stage_node)}
-                            </Show>
-                        }
-                    }).collect_view()}
-                // Excel's New Sheet button: a worksheet after the active one (dc-e0v7r).
-                <button type="button" class="dna-book-new-sheet" data-dnacalc="new-sheet"
-                    aria-label="New sheet" title="New sheet"
-                    hidden=move || {
-                        let context = session.context();
-                        context.view.0 != "classic" || context.read_only
-                    }
-                    disabled=move || session.mode() != InputMode::Ready
-                    on:click=move |_| { let _ = session.command("grid.new-worksheet"); }>"+"</button>
-            </nav>
-            {sheet_tab_menu.view(session)}
+            {sheet_tabs::sheet_tabs(session, sheet_tabs::SheetTabs::default())}
             {status_bar::chooser(session)}
             <footer class="dna-book-strip" role="status" data-dnacalc="strip"
                 on:contextmenu=move |event: leptos::ev::MouseEvent| status_bar::open_chooser(session, &event)>
