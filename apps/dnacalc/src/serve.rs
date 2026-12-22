@@ -963,6 +963,9 @@ impl Owner {
         };
         let result = self.runtime.run_due_scheduled_macro(ready);
         if let Some(result) = result {
+            if let Some(Entry::Skin(skin, _)) = entry {
+                skin.host().show_waiting_prompt();
+            }
             if let Err(error) = result
                 && let Some(entry) = self.conns.get_mut(&id).and_then(|conn| conn.channels.get_mut(&channel))
             {

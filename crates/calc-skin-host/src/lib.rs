@@ -803,7 +803,16 @@ impl SkinHost {
             let progress = state.session_mut().advance_calculation();
             state.record_calculation(before, Some(&progress));
         }
-        state.session().has_pending_calculation()
+        let pending = state.session().has_pending_calculation();
+        drop(state);
+        self.show_waiting_prompt();
+        pending
+    }
+
+    /// Show the page the prompt of an event handler, or of a macro the application started, that waits now. A
+    /// carrier calls this after it runs a due `Application.OnTime` macro.
+    pub fn show_waiting_prompt(&self) {
+        waiting_macro::show_started(&self.state, None);
     }
 
     /// The program's keyboard formats apply to each workbook opened on this connection.
@@ -884,6 +893,8 @@ impl SkinHost {
         }
         state.record_touch(before, None, Vec::new());
         state.record_calculation(before, None);
+        drop(state);
+        self.show_waiting_prompt();
         result
     }
 }
@@ -2063,6 +2074,7 @@ impl Connection {
             (Message::WorkbookRequest(message), None) => self.request(message).map(|reply| (reply, None)),
             _ => Err(invalid("Unexpected workbook packet")),
         };
+        waiting_macro::show_started(&self.host, Some(self.id));
         let (message, bytes) = match result {
             Ok((reply, bytes)) => (Message::WorkbookReply(reply), bytes),
             Err(reason) => (Message::Failure(reason), None),

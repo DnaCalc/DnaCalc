@@ -66,6 +66,9 @@ fn refused(id: SurfaceId, why: SurfaceFault) -> Refusal {
 }
 
 impl Surfaces {
+    pub(crate) fn listens(&self, connection: u64) -> bool {
+        self.listeners.contains_key(&connection)
+    }
     fn send(&mut self, connection: u64, message: SurfaceMessage) {
         if let Some((_, queue)) = self.listeners.get_mut(&connection) {
             queue.push_back(message);

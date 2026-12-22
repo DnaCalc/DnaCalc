@@ -1768,7 +1768,12 @@ impl HostSession {
         let parent_command = self.active_command.replace(Some(ActiveCommand {
             seq,
             cell_entry: ingress == CommandIngress::UserInterface
-                && matches!(intent, SkinIntent::EnterCell { .. }),
+                && match intent {
+                    SkinIntent::EnterCell { .. } => true,
+                    // A page's own edit. Only one that is a single cell's entry can be undone.
+                    SkinIntent::Edit { .. } => history.is_some(),
+                    _ => false,
+                },
         }));
         let _loan = CommandLoan {
             active: self.active_command.clone(),

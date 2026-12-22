@@ -170,6 +170,8 @@ pub trait ObjectModel {
     }
     /// Record a tagged value when it returns from VBA to the workbook host.
     fn record_observation_tag(&self, _tag: std::num::NonZeroU32) {}
+    /// Go on with the event the last member call raised, whose handler waited for an answer.
+    fn resume_events(&self) {}
     /// The projection released its last wrapper of `target` (a Range releases its tracker slot).
     fn released(&self, _target: &ObjectRef) {}
     /// Record a refusal the projection is about to return, so a worksheet invocation that
