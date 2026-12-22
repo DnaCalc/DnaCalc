@@ -1,0 +1,5 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"sweep-DSUM-20261222T1741-1":{"names":{},"sheets":[{"cells":{"A1":"text:K","A2":"0x3ff0000000000000","A3":"0x4000000000000000","A4":"0x4008000000000000","A5":"0x4010000000000000","B1":"text:V","B2":"0x41cdcd6500000000","B3":"0x41cdcd6503000000","B4":"text:skip","B5":"0x4051800000000000","D1":"text:K","D2":"text:>=1","D3":"text:>=2","E1":"text:K","E2":"text:<=2","E3":"text:<=3"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=DSUM(A1:B5,\"V\",D1:E3)","function":"DSUM","id":"sweep-DSUM-20261222T1741-1 0000","layout":"sweep-DSUM-20261222T1741-1","layout_sha":"fe2c70daeb64735223d47aff6606c176b0374ecdbbf7cd8f4b2292e63b7fe866"},
+{"at":"D!AC1","formula":"=DSTDEVP(A1:B5,\"V\",D1:E3)","function":"DSTDEVP","id":"sweep-DSUM-20261222T1741-1 0001","layout":"sweep-DSUM-20261222T1741-1","layout_sha":"84110590a42f380a6251f2f91489d17a33b9564d727489d9e21c13fab736fa15"},
+{"at":"D!AC1","formula":"=DVARP(A1:B5,\"V\",D1:E3)","function":"DVARP","id":"sweep-DSUM-20261222T1741-1 0002","layout":"sweep-DSUM-20261222T1741-1","layout_sha":"32d2430c9be42c51e210f5a546ea4b0887fa106a47801d5eba2914f8340a424d"}
+]}
