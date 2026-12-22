@@ -33,6 +33,7 @@ mod column_completion;
 mod column_entries;
 mod edit_cell;
 mod fill_handle;
+mod formatting;
 mod grid_text;
 mod headings;
 mod object_menu;
@@ -362,6 +363,16 @@ fn toggle_cell_format(
     label: &'static str,
     toggle: fn(&CellFormatting) -> Option<CellFormatting>,
 ) -> Result<(), String> {
+    change_cell_format(session, label, move |format, _| toggle(format))
+}
+
+/// Submits what `next` makes of the format the selected cells share, or of the active cell's where they differ.
+/// `next` also gets the facts the format came with.
+fn change_cell_format(
+    session: Session,
+    label: &'static str,
+    next: impl Fn(&CellFormatting, &calc_skin::CellFormatFacts) -> Option<CellFormatting> + 'static,
+) -> Result<(), String> {
     let (Some(selection), Some(stamp)) = (session.selection(), session.stamp()) else {
         return Err("Select worksheet cells to format.".into());
     };
@@ -385,8 +396,9 @@ fn toggle_cell_format(
         };
         // A toggle on a mixed selection gives every cell the opposite of the active cell's: Bold, Italic,
         // Underline, Strikethrough and Wrap Text all do in Excel 16.0.20625 (dc-28yxi).
-        let from_active = answer.body.active_format.as_deref().and_then(toggle);
-        let Some(format) = toggle(&answer.body.common).or(from_active) else {
+        let facts = &answer.body;
+        let from_active = || facts.active_format.as_deref().and_then(|format| next(format, facts));
+        let Some(format) = next(&facts.common, facts).or_else(from_active) else {
             return session.refuse(Refusal::NotModelled {
                 owner: "dc-s2xup".into(),
                 what: format!("{label} for a mixed-format selection"),
@@ -1827,6 +1839,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         .when("mode:ready && writable"),
     ];
     commands.extend(trace::commands(view, session));
+    commands.extend(formatting::commands(view, session));
     commands.push(hyperlinks::command(view, session));
     commands.extend(fill_handle::menu_commands(view, session));
     commands.extend(range_drop::commands(view, session));

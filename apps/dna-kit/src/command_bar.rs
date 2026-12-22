@@ -19,6 +19,8 @@ use std::collections::BTreeMap;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BarKind {
     Menu,
+    /// The menu bar of the view: Alt with a menu's letter, and F10, come here.
+    ViewMenu,
     /// A toolbar moves what does not fit under one More menu.
     Toolbar,
 }
@@ -26,9 +28,13 @@ pub enum BarKind {
 impl BarKind {
     fn component(self) -> &'static str {
         match self {
-            Self::Menu => "menu-bar",
+            Self::Menu | Self::ViewMenu => "menu-bar",
             Self::Toolbar => "toolbar",
         }
+    }
+
+    fn menus(self) -> bool {
+        self != Self::Toolbar
     }
 }
 
@@ -43,6 +49,8 @@ struct Bar {
     nav: RwSignal<MenuNav>,
     shown: Memo<Vec<CommandNode>>,
     shortcuts: StoredValue<BTreeMap<String, String>>,
+    /// What was last chosen from a split's menu, by the split, where its entries run the split's own command.
+    last: RwSignal<BTreeMap<String, Value>>,
     /// Runs the node with this placement identifier.
     invoke: Callback<String>,
     /// Runs a list or combo node with the chosen or typed value.
@@ -58,6 +66,20 @@ impl Bar {
         }
         look
     }
+
+    /// The arguments a press of this node sends.
+    fn args(self, node: &CommandNode) -> Value {
+        self.last.with(|last| last.get(&node.id).cloned()).unwrap_or_else(|| node.args.clone())
+    }
+}
+
+/// The split under which this node is another choice of the split's own command.
+fn choice_of<'a>(tree: &'a [CommandNode], id: &str) -> Option<&'a CommandNode> {
+    tree.iter().find_map(|node| {
+        let holds = node.kind == NodeKind::Split
+            && node.children.iter().any(|child| child.id == id && child.command == node.command);
+        if holds { Some(node) } else { choice_of(&node.children, id) }
+    })
 }
 
 /// Says that an entry is on or off, where that is a fact of the window and not of its command.
@@ -87,7 +109,7 @@ pub fn command_bar_with(
     let shown = Memo::new(move |_| {
         all.with_value(|tree| match kind {
             BarKind::Toolbar => nodes::overflow(&mount, tree, fit.get()),
-            BarKind::Menu => tree.clone(),
+            BarKind::Menu | BarKind::ViewMenu => tree.clone(),
         })
     });
     let nav = RwSignal::new(MenuNav::default());
@@ -113,12 +135,17 @@ pub fn command_bar_with(
         let Some(command) = &node.command else { return };
         let _ = session.run(&Invocation { command: CommandId::from(command.as_str()), args });
     };
+    let last = RwSignal::new(BTreeMap::<String, Value>::new());
     let invoke = Callback::new(move |id: String| {
         let tree = shown.get_untracked();
         let Some(node) = find(&tree, &id) else { return };
         let enabled = untrack(|| nodes::appearance(node, &|id| session.command_state(&CommandId::from(id))).enabled);
         if enabled && !matches!(node.kind, NodeKind::List | NodeKind::Combo) {
-            run(node, node.args.clone());
+            let args = last.with_untracked(|last| last.get(&node.id).cloned()).unwrap_or_else(|| node.args.clone());
+            if let Some(split) = choice_of(&tree, &id) {
+                last.update(|last| drop(last.insert(split.id.clone(), args.clone())));
+            }
+            run(node, args);
         }
         give_back();
     });
@@ -129,26 +156,81 @@ pub fn command_bar_with(
         }
         give_back();
     });
-    let bar = Bar { session, kind, checked, nav, shown, shortcuts, invoke, choose };
+    let bar = Bar { session, kind, checked, nav, shown, shortcuts, last, invoke, choose };
 
+    let focus_node = move |id: &str| {
+        let node = root.get_untracked()
+            .and_then(|bar| bar.query_selector(&format!("[data-node='{id}']")).ok().flatten())
+            .and_then(|node| node.dyn_into::<web_sys::HtmlElement>().ok());
+        node.is_some_and(|node| node.focus().is_ok())
+    };
+    // Puts the page's focus where the keys are. An entry of a menu that has just opened is drawn a moment later;
+    // until then its menu holds the focus, so that no key typed meanwhile goes to the worksheet.
     let focus_current = move || {
-        request_animation_frame(move || {
+        let target = move || {
             let tree = shown.get_untracked();
-            let Some(bar) = root.get_untracked() else { return };
-            let Some(id) = nav.with_untracked(|nav| nav.focused(&tree).map(|node| node.id.clone())) else { return };
-            if let Some(node) = bar
-                .query_selector(&format!("[data-node='{id}']"))
-                .ok()
-                .flatten()
-                .and_then(|node| node.dyn_into::<web_sys::HtmlElement>().ok())
-            {
-                let _ = node.focus();
+            nav.with_untracked(|nav| {
+                let top = nav.open_path(&tree).first().map(|id| (*id).to_owned());
+                Some((nav.focused(&tree)?.id.clone(), top))
+            })
+        };
+        let Some((id, top)) = target() else { return };
+        if focus_node(&id) {
+            return;
+        }
+        if let Some(top) = top {
+            // The page's focus moves; the keys stay on the entry.
+            let keys = nav.get_untracked();
+            focus_node(&top);
+            nav.set(keys);
+        }
+        request_animation_frame(move || {
+            if let Some((id, _)) = target() {
+                focus_node(&id);
             }
         });
     };
+    // Opens the menu with this letter, or puts the keys on the first menu.
+    let open_letter = move |letter: Option<char>| {
+        let tree = shown.get_untracked();
+        let is = |node: &CommandNode| match letter {
+            Some(letter) => node.mnemonic.is_some_and(|own| own.to_lowercase().eq(letter.to_lowercase())),
+            None => node.kind != NodeKind::Separator,
+        };
+        let Some(node) = tree.iter().find(|node| is(node)) else { return false };
+        nav.update(|nav| {
+            nav.close_all();
+            nav.focus_node(&tree, &node.id);
+            if letter.is_some() {
+                nav.descend(&tree);
+            }
+        });
+        focus_current();
+        true
+    };
+    if kind == BarKind::ViewMenu {
+        Effect::new(move |seen: Option<u64>| {
+            let (count, letter) = session.menu_call();
+            if seen.is_some_and(|seen| seen != count) {
+                open_letter(letter);
+            }
+            count
+        });
+    }
 
     let on_key = move |event: leptos::ev::KeyboardEvent| {
-        if event.is_composing() || event.ctrl_key() || event.meta_key() || event.alt_key() {
+        if event.is_composing() || event.ctrl_key() || event.meta_key() {
+            return;
+        }
+        if event.alt_key() {
+            // From one open menu straight to another.
+            let mut letters = event.key().chars().collect::<Vec<_>>().into_iter();
+            if let (BarKind::ViewMenu, Some(letter), None) = (kind, letters.next(), letters.next())
+                && open_letter(Some(letter))
+            {
+                event.stop_propagation();
+                event.prevent_default();
+            }
             return;
         }
         let pressed = event.key();
@@ -226,7 +308,7 @@ pub fn command_bar_with(
     });
     on_cleanup(move || away.remove());
 
-    if kind == BarKind::Toolbar {
+    if !kind.menus() {
         let refit = move || {
             let (Some(bar), Some(row)) = (root.get_untracked(), measure.get_untracked()) else { return };
             let available = bar.client_width();
@@ -262,17 +344,15 @@ pub fn command_bar_with(
         on_cleanup(move || resized.remove());
     }
 
-    let role = if kind == BarKind::Menu { "menubar" } else { "toolbar" };
+    let role = if kind.menus() { "menubar" } else { "toolbar" };
     view! {
         <div class="dna-bar" role=role aria-label=label data-dnacalc=kind.component() data-bar=id
             data-dna-key-component=kind.component() node_ref=root
             on:keydown=on_key on:focusin=on_focus_in>
-            {(kind == BarKind::Toolbar).then(|| view! {
+            {(!kind.menus()).then(|| view! {
                 // The whole toolbar at its natural width, out of sight, to measure what fits.
                 <div class="dna-bar-measure" aria-hidden="true" node_ref=measure>
-                    {all.with_value(|tree| tree.iter().map(|node| view! {
-                        <span class="dna-bar-item" data-kind=kind_name(node.kind)>{node.label.clone()}</span>
-                    }).collect_view())}
+                    {all.with_value(|tree| tree.iter().map(measured).collect_view())}
                 </div>
             })}
             {move || level(bar, shown.get(), false)}
@@ -306,6 +386,58 @@ fn caption(label: &str, mnemonic: Option<char>) -> AnyView {
         }
         None => label.to_owned().into_any(),
     }
+}
+
+/// The picture of a node's icon. An icon can be a color, `#RRGGBB`, which is a swatch.
+fn picture(node: &CommandNode) -> Option<AnyView> {
+    let name = node.icon.as_deref()?;
+    if is_color(name) {
+        return Some(view! { <span class="dna-bar-swatch" style=format!("background:{name}") aria-hidden="true"></span> }.into_any());
+    }
+    crate::icons::picture(name).map(|inside| view! {
+        <svg class="dna-bar-icon" viewBox="0 0 16 16" aria-hidden="true" inner_html=inside></svg>
+    }.into_any())
+}
+
+fn is_color(text: &str) -> bool {
+    text.strip_prefix('#').is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}
+
+/// A toolbar's entry as wide as it will be, to measure.
+fn measured(node: &CommandNode) -> AnyView {
+    let arrow = (node.kind == NodeKind::Split).then(|| view! { <span class="dna-bar-arrow">"▾"</span> });
+    match node.kind {
+        NodeKind::Separator => view! { <span class="dna-bar-separator"></span> }.into_any(),
+        NodeKind::Combo => view! {
+            <span class="dna-bar-field" data-kind="combo"><span class="dna-bar-box" data-wide=wide(node)></span></span>
+        }.into_any(),
+        _ => match picture(node) {
+            Some(picture) => view! { <span class="dna-bar-entry"><span class="dna-bar-item" data-pictured="true">{picture}</span>{arrow}</span> }.into_any(),
+            None => view! {
+                <span class="dna-bar-entry"><span class="dna-bar-item" data-kind=kind_name(node.kind)>{node.label.clone()}</span>{arrow}</span>
+            }.into_any(),
+        },
+    }
+}
+
+/// A box for names is wider than one for numbers.
+fn wide(node: &CommandNode) -> String {
+    node.choices.iter().any(|choice| choice.label.chars().count() > 5).to_string()
+}
+
+/// What a box shows for its command's value: the label of the choice that has it, or the value written as
+/// the choices are (`110%` beside `100%`).
+fn shown_value(node: &CommandNode, value: &StateValue) -> String {
+    let text = match value {
+        StateValue::Text(text) => text.clone(),
+        StateValue::Number(number) => number.to_string(),
+    };
+    let plain = |value: &Value| value.as_str().map_or_else(|| value.to_string(), str::to_owned);
+    if let Some(choice) = node.choices.iter().find(|choice| plain(&choice.value) == text) {
+        return choice.label.clone();
+    }
+    let unit = node.choices.first().and_then(|choice| choice.label.strip_prefix(&plain(&choice.value)).map(str::to_owned));
+    text + &unit.unwrap_or_default()
 }
 
 fn level(bar: Bar, entries: Vec<CommandNode>, in_menu: bool) -> AnyView {
@@ -357,29 +489,83 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
             .into_any()
         }
         NodeKind::Combo => {
-            let options = format!("dna-bar-options-{}", node.id);
+            let current = move || match look().value {
+                Reading::Known(value) => stored.with_value(|node| shown_value(node, &value)),
+                // The selected cells differ, or the answer is on its way.
+                _ => String::new(),
+            };
+            let field = NodeRef::<leptos::html::Input>::new();
+            let put = move |text: &str| {
+                if let Some(field) = field.get_untracked() {
+                    field.set_value(text);
+                }
+            };
             let typed = id.clone();
+            let picked = id.clone();
+            let chosen = move |id: &str, text: &str| {
+                let wanted = text.trim();
+                let value = stored.with_value(|node| {
+                    node.choices.iter().find(|choice| choice.label.eq_ignore_ascii_case(wanted)).map(|choice| choice.value.clone())
+                });
+                bar.choose.run((id.to_owned(), value.unwrap_or_else(|| Value::String(text.to_owned()))));
+                // What the command made of it is shown, also when it refused.
+                put(&untrack(current));
+            };
+            // The arrows walk the choices in the box; Enter applies the one that is there.
+            let walk = move |down: bool| {
+                let Some(now) = field.get_untracked().map(|field| field.value()) else { return };
+                stored.with_value(|node| {
+                    let at = node.choices.iter().position(|choice| choice.label == now);
+                    let to = match (at, down) {
+                        (Some(at), true) => at + 1,
+                        (Some(at), false) => at.wrapping_sub(1),
+                        (None, _) => 0,
+                    };
+                    if let Some(choice) = node.choices.get(to) {
+                        put(&choice.label);
+                    }
+                });
+            };
             view! {
-                <label class="dna-bar-field" title=move || look().reason>
-                    <span>{node.label.clone()}</span>
-                    <input type="text" data-node=id data-command=node.command.clone() tabindex=tab_index
-                        list=options.clone() disabled=move || !look().enabled
-                        prop:value=move || match look().value {
-                            Reading::Known(StateValue::Text(text)) => text,
-                            Reading::Known(StateValue::Number(number)) => number.to_string(),
-                            _ => String::new(),
-                        }
-                        on:keydown=move |event: leptos::ev::KeyboardEvent| {
-                            if event.key() == "Enter" && !event.is_composing() {
+                <span class="dna-bar-field" data-kind="combo" title=move || look().reason.unwrap_or_else(|| stored.with_value(|node| node.label.clone()))>
+                    {in_menu.then(|| view! { <span>{node.label.clone()}</span> })}
+                    <span class="dna-bar-box" data-wide=wide(&node)>
+                        <input type="text" node_ref=field data-node=id data-command=node.command.clone() tabindex=tab_index
+                            aria-label=node.label.clone() disabled=move || !look().enabled
+                            prop:value=current
+                            on:focus=move |_| if let Some(field) = field.get_untracked() { field.select() }
+                            on:blur=move |_| put(&untrack(current))
+                            on:keydown=move |event: leptos::ev::KeyboardEvent| {
+                                if event.is_composing() || event.alt_key() || event.ctrl_key() || event.meta_key() {
+                                    return;
+                                }
+                                match event.key().as_str() {
+                                    "Enter" => chosen(&typed, &event_target_value(&event)),
+                                    "ArrowDown" => walk(true),
+                                    "ArrowUp" => walk(false),
+                                    _ => return,
+                                }
                                 event.prevent_default();
                                 event.stop_propagation();
-                                bar.choose.run((typed.clone(), Value::String(event_target_value(&event))));
-                            }
-                        }/>
-                    <datalist id=options>
-                        {node.choices.iter().map(|choice| view! { <option value=choice.label.clone()></option> }).collect_view()}
-                    </datalist>
-                </label>
+                            }/>
+                        {(!node.choices.is_empty()).then(|| view! {
+                            <select data-node-choices=picked.clone() tabindex="-1" aria-label=format!("{} choices", node.label)
+                                disabled=move || !look().enabled
+                                on:change=move |event| {
+                                    let field: web_sys::HtmlSelectElement = event_target(&event);
+                                    let label = field.value();
+                                    // The same choice can be made again.
+                                    field.set_selected_index(-1);
+                                    if !label.is_empty() {
+                                        chosen(&picked, &label);
+                                    }
+                                }>
+                                <option value="" selected=true hidden=true></option>
+                                {node.choices.iter().map(|choice| view! { <option>{choice.label.clone()}</option> }).collect_view()}
+                            </select>
+                        })}
+                    </span>
+                </span>
             }
             .into_any()
         }
@@ -400,7 +586,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
             let role = match (in_menu, toggle) {
                 (true, true) => "menuitemcheckbox",
                 (true, false) => "menuitem",
-                (false, _) if bar.kind == BarKind::Menu => "menuitem",
+                (false, _) if bar.kind.menus() => "menuitem",
                 (false, _) => "button",
             };
             let shortcut = node.command.as_ref().and_then(|command| bar.shortcuts.with_value(|all| all.get(command).cloned()));
@@ -419,6 +605,17 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                     });
                 }
             };
+            // While one menu of a menu bar is open, the pointer opens the others by passing over them.
+            let pass = {
+                let open = open.clone();
+                let flip = flip.clone();
+                move |_| {
+                    let another = bar.nav.with_untracked(|nav| !nav.open.is_empty()) && !untrack(&open);
+                    if bar.kind.menus() && !in_menu && opens && another {
+                        flip();
+                    }
+                }
+            };
             let click = {
                 let id = id.clone();
                 let flip = flip.clone();
@@ -432,11 +629,28 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
             };
             let children = StoredValue::new(node.children.clone());
             let menu_label = node.label.clone();
+            let palette = node.children.iter().any(|child| child.icon.as_deref().is_some_and(is_color));
+            let pictured = picture(&node);
+            // A toolbar shows only the picture, and says the rest when the pointer rests on it.
+            let bare = pictured.is_some() && (!in_menu || node.icon.as_deref().is_some_and(is_color));
+            let hint = {
+                let (label, chord) = (node.label.clone(), shortcut.clone());
+                move || look().reason.or_else(|| bare.then(|| match &chord {
+                    Some(chord) => format!("{label} ({chord})"),
+                    None => label.clone(),
+                }))
+            };
+            let color = move || stored.with_value(|node| {
+                split.then(|| bar.args(node).as_str().filter(|args| is_color(args)).map(str::to_owned)).flatten()
+            });
             let open_for_menu = open.clone();
             let open_for_main = open.clone();
             view! {
-                <span class="dna-bar-entry" data-kind=kind_name(node.kind) data-open=move || open().to_string()>
+                <span class="dna-bar-entry" data-kind=kind_name(node.kind) data-open=move || open().to_string()
+                    on:pointerenter=pass>
                     <button type="button" class="dna-bar-item" role=role data-node=id.clone()
+                        data-pictured=bare.then_some("true") aria-label=bare.then(|| node.label.clone())
+                        style:--dna-bar-color=color
                         data-command=node.command.clone() tabindex=tab_index
                         aria-disabled=move || (!look().enabled).to_string()
                         aria-checked=move || (toggle && in_menu).then(checked).flatten()
@@ -444,12 +658,12 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                         aria-haspopup=(opens && !split).then_some("menu")
                         aria-expanded=move || (opens && !split).then(|| open_for_main().to_string())
                         aria-keyshortcuts=shortcut.clone()
-                        title=move || look().reason
+                        title=hint
                         // The caret stays where it is: a click runs the command and moves no focus.
                         on:mousedown=move |event| event.prevent_default()
                         on:click=click>
-                        {node.icon.clone().map(|icon| view! { <span class="dna-bar-icon" data-icon=icon aria-hidden="true"></span> })}
-                        <span class="dna-bar-label">{caption(&node.label, node.mnemonic)}</span>
+                        {pictured}
+                        {(!bare).then(|| view! { <span class="dna-bar-label">{caption(&node.label, node.mnemonic)}</span> })}
                         {shortcut.clone().filter(|_| in_menu).map(|chord| view! { <kbd>{chord}</kbd> })}
                     </button>
                     {split.then(|| {
@@ -464,7 +678,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                         }
                     })}
                     {move || open_for_menu().then(|| view! {
-                        <div class="dna-bar-menu" role="menu" aria-label=menu_label.clone()>
+                        <div class="dna-bar-menu" role="menu" data-palette=palette.then_some("true") aria-label=menu_label.clone()>
                             {level(bar, children.get_value(), true)}
                         </div>
                     })}
@@ -473,16 +687,6 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
             .into_any()
         }
     }
-}
-
-/// Puts the keys on the first menu bar of the page. A profile binds its own key to this.
-pub fn focus_menu_bar() -> bool {
-    document()
-        .query_selector("[data-dnacalc='menu-bar'] [data-node][tabindex='0']")
-        .ok()
-        .flatten()
-        .and_then(|node| node.dyn_into::<web_sys::HtmlElement>().ok())
-        .is_some_and(|node| node.focus().is_ok())
 }
 
 /// The descriptors of the menu bar and the toolbar blocks. Each takes its nodes as a property, which the
