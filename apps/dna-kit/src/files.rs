@@ -3,6 +3,7 @@
 //! DNA Calc's own window has the program's dialogs and knows where the file is; a browser page has a
 //! file chooser and downloads, and can never write to the file a workbook came from.
 
+use crate::commands::NOT_IN_THIS_WINDOW;
 use crate::workbook_open::{self, Next};
 use crate::{Session, ViewCommand};
 use calc_skin::{Capability, Refusal};
@@ -53,6 +54,7 @@ pub enum Section {
 struct Files {
     page: RwSignal<Option<Section>>,
     program: RwSignal<bool>,
+    served: RwSignal<bool>,
     carrier: StoredValue<Option<Carrier>, LocalStorage>,
 }
 
@@ -66,6 +68,7 @@ pub fn serve(session: Session, carrier: Carrier) {
         Err(why) => session.refuse(Refusal::Transport(why)),
     });
     files.carrier.set_value(Some(carrier));
+    files.served.set(true);
 }
 
 fn carrier(session: Session) -> Result<Carrier, String> {
@@ -103,9 +106,11 @@ pub fn in_program(session: Session) -> bool {
     session.local::<Files>().program.get()
 }
 
-/// Why this window cannot do what `command` asks, in words for the person.
+/// Why this window cannot do what `command` asks, in words for the person. Every menu and button shows it.
 pub fn limit(session: Session, command: &str) -> Option<String> {
     let why = match command {
+        // Read as a signal, so that a menu follows a window that gets its files later.
+        OPEN | SAVE | SAVE_AS | DOWNLOAD if !session.local::<Files>().served.get() => NOT_IN_THIS_WINDOW,
         SAVE if !in_program(session) => {
             "A browser page cannot write to the file a workbook came from. Save As downloads a copy."
         }

@@ -182,6 +182,10 @@ struct OpeningViews {
     opened: Option<WorkbookId>,
 }
 
+/// See [`Session::menu_call`].
+#[derive(Clone, Copy, Default)]
+struct MenuCall(RwSignal<(u64, Option<char>)>);
+
 #[derive(Clone, Copy)]
 pub struct Session {
     inner: StoredValue<Rc<Inner>, LocalStorage>,
@@ -2000,6 +2004,13 @@ impl Session {
                 Fact::Unsupported => Fact::Unsupported,
             },
         });
+        if inner.commands.borrow().is_declared(&spec.id) {
+            (state.enabled, state.reason) = (false, Some(crate::commands::NOT_IN_THIS_WINDOW.into()));
+        }
+        let limit = || crate::files::limit(self, spec.id.as_str());
+        if state.enabled && let Some(why) = if aim { limit() } else { untrack(limit) } {
+            (state.enabled, state.reason) = (false, Some(why));
+        }
         if let Some(reason) = inner.withheld.borrow().get(spec.id.as_str()) {
             (state.enabled, state.reason) = (false, Some(reason.clone()));
         }
@@ -2012,6 +2023,11 @@ impl Session {
         handler: impl Fn(&Invocation) -> Result<(), String> + 'static,
     ) {
         self.inner().commands.borrow_mut().register(spec, handler);
+    }
+
+    /// See [`crate::commands::CommandTable::declare`].
+    pub fn declare(self, spec: CommandSpec) {
+        self.inner().commands.borrow_mut().declare(spec);
     }
 
     pub fn bind(self, layer: Layer, when: When, chord: &str, command: CommandId) {
@@ -2149,8 +2165,53 @@ impl Session {
     /// Bare Alt activates the Deck only after release, without swallowing Alt chords.
     pub fn key_released(self, input: &KeyInput) {
         if input.key == "Alt" && self.inner().alt_tap.replace(false) {
-            self.toggle_key_tips();
+            if self.menus_answer_alt() {
+                self.call_menu(None);
+            } else {
+                self.toggle_key_tips();
+            }
         }
+    }
+
+    /// The view with the keys has a menu bar of its own and no ribbon, so Alt and F10 are the menu bar's.
+    fn menus_answer_alt(self) -> bool {
+        untrack(|| self.document())
+            .is_some_and(|document| !document.manifest.chrome.menus.is_empty() && document.manifest.chrome.ribbon.is_none())
+    }
+
+    fn call_menu(self, letter: Option<char>) {
+        self.local::<MenuCall>().0.update(|(count, called)| {
+            *count += 1;
+            *called = letter;
+        });
+    }
+
+    /// How often the keys have gone to the view's menu bar, and the letter of the menu to open the last time.
+    pub fn menu_call(self) -> (u64, Option<char>) {
+        self.local::<MenuCall>().0.get()
+    }
+
+    /// Alt with a menu's letter opens that menu, and F10 goes to the first. True when it was such a key.
+    fn menu_key(self, input: &KeyInput) -> bool {
+        if input.ctrl || input.shift || input.meta || input.alt_graph || input.composing || !self.menus_answer_alt() {
+            return false;
+        }
+        if !input.alt {
+            let menu = input.key == "F10";
+            if menu {
+                self.call_menu(None);
+            }
+            return menu;
+        }
+        let mut letters = input.key.chars().flat_map(char::to_lowercase);
+        let (Some(letter), None) = (letters.next(), letters.next()) else { return false };
+        let opens = untrack(|| self.document()).is_some_and(|document| {
+            document.manifest.chrome.menus.iter().any(|menu| menu.mnemonic.is_some_and(|own| own.to_lowercase().eq([letter])))
+        });
+        if opens {
+            self.call_menu(Some(letter));
+        }
+        opens
     }
 
     /// Registers a view's commands with their profile keys.
@@ -2429,12 +2490,15 @@ impl Session {
         if input.key == "Alt" && deck_keys
             && matches!(context.mode, InputMode::Ready | InputMode::KeyTips)
             && !input.ctrl && !input.shift && !input.meta && !input.alt_graph && !input.composing
-            && !self.inner().keymap.borrow().key_tips(&context.view).is_empty()
+            && (!self.inner().keymap.borrow().key_tips(&context.view).is_empty() || self.menus_answer_alt())
         {
             self.inner().alt_tap.set(true);
             return true;
         }
         self.inner().alt_tap.set(false);
+        if deck_keys && context.mode == InputMode::Ready && self.menu_key(input) {
+            return true;
+        }
         if component.is_some() && input.key == "Tab" && !input.ctrl && !input.alt && !input.meta {
             return false;
         }
