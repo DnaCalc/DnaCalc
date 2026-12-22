@@ -7,6 +7,7 @@ use calc_skin::grid::{Key, Sheet};
 use calc_skin::{Interest, Origin, Packet, SelectionCause, ViewId, WritePolicy, query};
 use calc_skin_host::{Connection, SkinHost};
 use dna_kit::commands::CommandError;
+use dna_kit::page::blocks::Region;
 use dna_kit::{Focus, InputMode, KeyInput, Live, Registry, Seam, Session};
 use leptos::prelude::*;
 use std::cell::RefCell;
@@ -268,6 +269,38 @@ fn macro_run_reports_a_denial_handled_by_vba() {
     assert!(run.error.is_none());
     assert_eq!(run.denials.len(), 1);
     assert_eq!(page.shown(page.at(1, 1)), "70");
+}
+
+/// Native-only: runs VBA through the workbook carrier.
+/// dc-63dlo: the desktop's message says what kind of failure it was. An error VBA raised is never
+/// called a missing part of DNA Calc, and a failed outside object says who decided.
+#[test]
+fn a_failed_macro_names_the_real_cause() {
+    use calc_skin::{MacroSecurity, Refusal};
+    let run = |level: MacroSecurity, body: &str| {
+        let page = macro_page(&format!("Public Sub Fill()\n Dim o As Object\n {body}\nEnd Sub\n"));
+        macro_level(&page, level);
+        run_macro(&page, macro_review(&page).approval.unwrap()).unwrap()
+    };
+    let create = "Set o = CreateObject(\"No.Such.Class\")";
+
+    let own = run(MacroSecurity::Guarded, "Err.Raise 1000, , \"Mine\"");
+    assert_eq!(own.error, Some(Refusal::Excel { reason: "VBA error 1000 · Mine".into() }));
+    assert_eq!(own.explanation, None);
+
+    let refused = run(MacroSecurity::Guarded, "ActiveWindow.Split = True");
+    assert!(matches!(&refused.error, Some(Refusal::NotModelled { owner, .. }) if owner.starts_with("dc-")), "{refused:?}");
+    assert_eq!(refused.explanation, None);
+
+    let denied = run(MacroSecurity::Guarded, create);
+    assert!(matches!(&denied.error, Some(Refusal::Excel { reason }) if reason.contains("429")), "{denied:?}");
+    let why = denied.explanation.expect("the record");
+    assert!(why.starts_with("Module1 line 3: create No.Such.Class (late bound)"), "{why}");
+    assert!(why.contains("decided by the policy"), "{why}");
+
+    let caught = run(MacroSecurity::Guarded, &format!("On Error Resume Next\n {create}"));
+    assert_eq!(caught.error, None);
+    assert!(caught.explanation.is_some_and(|why| why.starts_with("Module1 line 4: ")));
 }
 
 /// Native-only: checks the host's workbook checkpoint through the macro and history carrier.
@@ -1749,7 +1782,7 @@ fn classic_control_period_cycles_the_active_cell_around_one_selection() {
 
 /// Native-only: drives the workbook page's key dispatch against CalcHost.
 #[test]
-fn classic_f2_toggles_point_mode_on_the_existing_formula_draft() {
+fn classic_f2_switches_the_formula_draft_between_edit_and_enter() {
     let page = Page::open();
     let session = page.session;
     let at = page.at(2, 2);
@@ -1760,8 +1793,9 @@ fn classic_f2_toggles_point_mode_on_the_existing_formula_draft() {
     let stamp = session.stamp().unwrap();
     let selection = session.selection();
     assert_eq!(session.mode(), dna_kit::InputMode::Edit);
+    // Excel goes to Enter and never straight to Point (dc-kiafv).
     assert!(page.press("F2", Focus::Editor));
-    assert_eq!(session.mode(), dna_kit::InputMode::Point);
+    assert_eq!(session.mode(), dna_kit::InputMode::Enter);
     assert_eq!(session.edit().unwrap().at, at);
     assert_eq!(session.entry(), "=1+");
     assert!(page.press("F2", Focus::Editor));
@@ -6239,9 +6273,69 @@ fn dc_y5w7h__the_page_refuses_a_document_with_the_command_lines_words_and_checks
         check(serde_json::json!({"kind": "part", "id": "rate", "component": "gauge"})),
         Err("root.children[0].component · Page part rate names the unknown component gauge".into())
     );
-    // Every published block's example mounts here: its commands are in the running table and take the
-    // arguments the example supplies.
-    for spec in page.session.blocks().iter() {
+    // Every block that belongs in a page mounts here: its commands are in the running table and take the
+    // arguments its example supplies. A panel, a page and a dialog belong to a layout, and a page refuses them.
+    let (inside, around): (Vec<_>, Vec<_>) =
+        page.session.blocks().iter().cloned().partition(|spec| spec.regions.contains(&Region::Page));
+    for spec in around {
+        assert!(check(spec.example.clone()).is_err_and(|refusal| refusal.contains("cannot be placed here")), "{}", spec.id);
+    }
+    for spec in inside {
         assert_eq!(check(spec.example.clone()), Ok(()), "{}", spec.id);
     }
+}
+
+/// Native-only: it runs the page against a real host session.
+#[test]
+fn dc_p3yx5__the_name_box_and_formula_bar_are_blocks_and_entry_needs_neither() {
+    let page = Page::open();
+    let session = page.session;
+    let blocks = session.blocks();
+    let [name, bar] = dna_shell::workbook::bridge::block_specs();
+    assert_eq!(blocks.get("name-box"), Some(&name));
+    assert_eq!(blocks.get("formula-bar"), Some(&bar));
+    let check = |children: serde_json::Value| {
+        let document = serde_json::from_value(serde_json::json!({
+            "schema": "dna.page/1", "title": "Bridge", "root": {"kind": "row", "children": children}
+        }))
+        .expect("a page");
+        session.validate_page(&document)
+    };
+    // Both sit on a page with the worksheet; the bar's toggle command is in the running table.
+    assert_eq!(
+        check(serde_json::json!([
+            {"kind": "part", "id": "name", "component": "name-box"},
+            {"kind": "part", "id": "bar", "component": "formula-bar"},
+            {"kind": "part", "id": "sheet", "component": "grid"},
+        ])),
+        Ok(())
+    );
+    // The session has one entry field outside the cell.
+    assert_eq!(
+        check(serde_json::json!([
+            {"kind": "part", "id": "bar", "component": "formula-bar"},
+            {"kind": "part", "id": "again", "component": "formula-bar"},
+        ])),
+        Err("root.children[1].component · Page part again · a document takes one formula-bar".into())
+    );
+
+    // What the Name Box does is the session's: an address moves the selection.
+    session.go_to("B2".into());
+    page.settle();
+    assert_eq!(session.active(), Some(page.at(2, 2)));
+    // No bar is mounted in this harness, and a cell is still entered in place, at the caret the draft
+    // holds; Escape leaves the cell as it was.
+    assert!(page.press("7", Focus::Stage));
+    session.edit_text("75".into());
+    assert!(page.press("Enter", Focus::Editor));
+    page.settle();
+    assert_eq!(page.shown(page.at(2, 2)), "75");
+    session.go_to("B2".into());
+    page.settle();
+    assert!(page.press("F2", Focus::Stage));
+    session.edit_text("=B1+".into());
+    assert!(page.press("Escape", Focus::Editor));
+    page.settle();
+    assert_eq!(page.shown(page.at(2, 2)), "75");
+    assert!(!session.mode().editing());
 }

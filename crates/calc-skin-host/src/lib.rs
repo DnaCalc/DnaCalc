@@ -7,7 +7,9 @@ mod find;
 mod special_cells;
 mod comparison;
 mod contributions;
+mod custom_geometry;
 mod dependencies;
+mod drawn;
 mod effects;
 mod file;
 mod inventory;
@@ -15,7 +17,9 @@ mod hyperlinks;
 mod issues;
 mod macros;
 mod names;
+mod omml;
 mod page_setup;
+mod picture;
 mod objects;
 mod placement;
 mod proposal;
@@ -23,6 +27,7 @@ mod publication;
 mod query;
 mod rows;
 mod selection_stats;
+mod shape_colour;
 mod snapshot;
 mod structure;
 mod surfaces;
@@ -1402,7 +1407,10 @@ impl WorkbookPort for Connection {
                 let receipt = match prepared.change {
                     batch::PreparedChange::Paste(paste, _) => state.session_mut().dispatch_skin_paste(paste, entry),
                     batch::PreparedChange::Edits(edits) => match prepared.show {
-                        Some(sheet) => state.session_mut().dispatch_skin_edit_showing(edits, sheet, entry),
+                        Some(sheet) => {
+                            let selection = prepared.copied.as_ref().map(|copy| copy.selection().clone());
+                            state.session_mut().dispatch_skin_edit_showing(edits, sheet, selection, entry)
+                        }
                         None => state.session_mut().dispatch_skin_edit(edits, entry),
                     },
                 };

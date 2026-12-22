@@ -5839,7 +5839,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
-        name: "Classic F2 switches the in-cell formula between Edit and Point",
+        name: "Classic F2 switches the in-cell formula from Edit to Enter, and from Point to Edit",
         actions: &[
             Action::Wait(Check::Rendered("[data-cell=C2]", true)),
             Action::Click("[data-cell=C2]"),
@@ -5851,7 +5851,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "")),
             Action::Into("[data-cell=B2] [data-dna-editor] textarea", "="),
             Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e032}"),
-            Action::Wait(Check::Text("mode", "Point")),
+            Action::Wait(Check::Text("mode", "Enter")),
             Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e014}"),
             Action::Wait(Check::Value("formula-bar", "=C2")),
             Action::Wait(Check::Value("name-box", "B2")),
@@ -6430,7 +6430,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Focused("[data-cell=B2] [data-dna-editor] textarea")),
             Action::Into("[data-cell=B2] [data-dna-editor] textarea", "=SUM("),
             Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e032}"),
-            Action::Wait(Check::Text("mode", "Point")),
+            Action::Wait(Check::Text("mode", "Enter")),
             Action::Click("[data-cell=A1]"),
             Action::Wait(Check::Value("formula-bar", "=SUM(A1")),
             Action::Wait(Check::Focused("[data-cell=B2] [data-dna-editor] textarea")),
@@ -6464,7 +6464,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Focused("[data-cell=B2] [data-dna-editor] textarea")),
             Action::Into("[data-cell=B2] [data-dna-editor] textarea", "=SUM("),
             Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e032}"),
-            Action::Wait(Check::Text("mode", "Point")),
+            Action::Wait(Check::Text("mode", "Enter")),
             Action::Click("[data-cell=A1]"),
             Action::Wait(Check::Value("formula-bar", "=SUM(A1")),
             Action::CtrlClick("[data-cell=A3]"),
@@ -7085,7 +7085,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-cell=B2]"),
             Action::Keys("grid", "ABCDEFGHIJKL\u{e007}"),
             Action::Wait(Check::Text("[data-cell=B2]", "ABCDEFGHIJKL")),
-            Action::Wait(Check::Js("the centre of B2 is over the middle of its text", "(() => { const b = document.querySelector('[data-cell=B2]').getBoundingClientRect(); const p = document.caretPositionFromPoint(Math.floor(b.x + b.width / 2), Math.floor(b.y + b.height / 2)); return p?.offset > 0 && p.offset < 12 && (window.classicClickedCaret = p.offset); })()")),
+            Action::Wait(Check::Js("the centre of B2 is over the middle of its text",
+                r#"(() => { const cell = document.querySelector('[data-cell=B2]'), b = cell.getBoundingClientRect(), x = Math.floor(b.x + b.width / 2);
+                const text = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT).nextNode(), letter = document.createRange();
+                const before = [...text.data].filter((_, i) => { letter.setStart(text, i); letter.setEnd(text, i + 1); const r = letter.getBoundingClientRect(); return r.x + r.width / 2 < x; }).length;
+                return before > 0 && before < 12 && (window.classicClickedCaret = before); })()"#)),
             Action::DoubleClick("[data-cell=B2]"),
             Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "ABCDEFGHIJKL")),
             Action::Wait(Check::Js("the edit caret matches the click", "document.activeElement.matches('[data-cell=B2] textarea') && document.activeElement.selectionStart === window.classicClickedCaret && document.activeElement.selectionEnd === window.classicClickedCaret")),
@@ -7175,7 +7179,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
-        name: "Classic Wrap Text keeps a long word on one line inside a narrow column",
+        name: "Classic Wrap Text breaks a word wider than its column onto more lines, as Excel does",
         actions: &[
             Action::Wait(Check::Rendered("[data-cell=B2]", true)),
             Action::Click("[data-cell=B2]"),
@@ -7196,7 +7200,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[
             Check::Js(
-                "every character of the overflowing word lies on the same line",
+                "the word fills several lines, none wider than the column",
                 r#"(() => {
                     const span = document.querySelector('[data-cell=B2] .dna-wrapped-text');
                     if (!span) return false;
@@ -7206,7 +7210,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                     range.setStart(text, 0);
                     range.setEnd(text, text.data.indexOf('\n'));
                     const lines = Array.from(range.getClientRects());
-                    return lines.length === 1 && lines[0].width > span.getBoundingClientRect().width;
+                    const width = span.getBoundingClientRect().width;
+                    return lines.length > 3 && lines.every(line => line.width <= width + 0.5);
                 })()"#,
             ),
         ],
@@ -7832,7 +7837,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e03a}hoi"),
             Action::Wait(Check::Js("the measured entry fits", r#"(() => {
                 const cell = document.querySelector('[data-cell=B2]');
-                return cell.getBoundingClientRect().width > 33 && cell.scrollWidth <= cell.clientWidth;
+                const long = cell.querySelector('.dna-overflow-text > span');
+                return cell.getBoundingClientRect().width > 33 && (long ? long.getBoundingClientRect().right < cell.getBoundingClientRect().right : cell.scrollWidth <= cell.clientWidth);
             })()"#)),
             Action::Wait(Check::Js("AutoFit adds one workbook edit", "__dnaProbe().stamp.model === 3")),
             Action::KeyChord("\u{e009}", "z"),
@@ -7889,7 +7895,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         checks: &[
             Check::Js("the off-page calculated text now fits", r#"(() => {
                 const cell = document.querySelector('[data-cell=B60]');
-                return cell.scrollWidth <= cell.clientWidth;
+                const long = cell.querySelector('.dna-overflow-text > span');
+                return (long ? long.getBoundingClientRect().right < cell.getBoundingClientRect().right : cell.scrollWidth <= cell.clientWidth);
             })()"#),
             Check::Value("formula-bar", "=REPT(\"W\",16)"),
             Check::Js("reading the source does not write to the workbook", "__dnaProbe().stamp.model === 4"),
@@ -7962,7 +7969,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::DoubleClick("[data-axis='column'][data-band='2']"),
             Action::Wait(Check::Js("the divider fits the displayed entry", r#"(() => {
                 const cell = document.querySelector('[data-cell=B2]');
-                return cell.getBoundingClientRect().width > 33 && cell.scrollWidth <= cell.clientWidth;
+                const long = cell.querySelector('.dna-overflow-text > span');
+                return cell.getBoundingClientRect().width > 33 && (long ? long.getBoundingClientRect().right < cell.getBoundingClientRect().right : cell.scrollWidth <= cell.clientWidth);
             })()"#)),
         ],
         checks: &[
@@ -8288,7 +8296,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Focused("[data-cell=F2] [data-dna-editor] textarea")),
             Action::Into("[data-cell=F2] [data-dna-editor] textarea", "=SUM("),
             Action::Keys("[data-cell=F2] [data-dna-editor] textarea", "\u{e032}"),
-            Action::Wait(Check::Text("mode", "Point")),
+            Action::Wait(Check::Text("mode", "Enter")),
             Action::Click("[aria-label='Worksheet'] thead tr th:nth-child(2)"),
             Action::Wait(Check::Value("formula-bar", "=SUM(A:A")),
             Action::Wait(Check::Focused("[data-cell=F2] [data-dna-editor] textarea")),
@@ -9552,7 +9560,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("formula-bar", "\u{e011}\u{e010}"),
             Action::Wait(Check::Text("mode", "Edit")),
             Action::Keys("formula-bar", "\u{e032}"),
-            Action::Wait(Check::Text("mode", "Point")),
+            Action::Wait(Check::Text("mode", "Enter")),
             Action::Keys("formula-bar", "\u{e008}\u{e014}\u{e000}"),
             Action::Wait(Check::Value("formula-bar", "=SUM(F2:G2")),
             Action::Wait(Check::Focused("formula-bar")),
@@ -19515,7 +19523,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("mode", "Ready")),
         ],
         checks: &[
-            Check::Rendered("[data-worksheet-shape='Group 5']", false),
+            Check::Rendered("[data-worksheet-shape='Group 5'][data-object-selected=false]", true),
             Check::Absent("[data-worksheet-shape='Oval 6'], [data-worksheet-shape='Rectangle 7']"),
             Check::Js("the workbook is unchanged", "__dnaProbe().stamp.model === 0"),
         ],
@@ -19690,7 +19698,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
-        name: "Classic arrows point only after an operator in Enter mode and F2 cycles Enter, Edit and Point",
+        name: "Classic arrows point only after an operator in Enter mode and F2 switches between Enter and Edit",
         actions: &[
             Action::Wait(Check::Value("name-box", "A1")),
             Action::Click("[data-cell=D1]"),
@@ -19707,7 +19715,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("[data-cell=D1] [data-dna-editor] textarea", "\u{e012}\u{e012}"),
             Action::Wait(Check::Js("Edit mode moves the caret", "document.querySelector('[data-cell=D1] [data-dna-editor] textarea').selectionStart === 4")),
             Action::Keys("[data-cell=D1] [data-dna-editor] textarea", "\u{e032}"),
-            Action::Wait(Check::Text("mode", "Point")),
+            Action::Wait(Check::Text("mode", "Enter")),
             Action::Keys("[data-cell=D1] [data-dna-editor] textarea", "\u{e032}"),
             Action::Wait(Check::Text("mode", "Edit")),
             Action::Keys("[data-cell=D1] [data-dna-editor] textarea", "\u{e00c}"),
@@ -19728,13 +19736,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("mode", "Edit")),
             Action::Keys("[data-cell=F2] [data-dna-editor] textarea", "\u{e032}"),
             Action::Wait(Check::Text("mode", "Enter")),
-            Action::Keys("[data-cell=F2] [data-dna-editor] textarea", "\u{e00c}"),
+            Action::Keys("[data-cell=F2] [data-dna-editor] textarea", "\u{e011}"),
         ],
         checks: &[
             Check::Text("mode", "Ready"),
             Check::Text("[data-cell=D1]", ""),
-            Check::Text("[data-cell=F2]", ""),
-            Check::Value("name-box", "F2"),
+            Check::Text("[data-cell=F2]", "x"),
+            Check::Value("name-box", "A2"),
         ],
     },
     // U1, dc-necv1: the grid scrolls through the whole sheet and resizes as Excel's does.
@@ -20004,6 +20012,122 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=B5]", "taken back"), Check::Text("[data-cell=B3]", "rang")],
     },
+    Case {
+        name: "Classic draws text wider than its cell over empty cells and stops at the first one with content",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Click("[data-cell=A2]"),
+            Action::Into("formula-bar", "A sentence that is a good deal wider than three of the default columns together"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-cell=D2]"),
+            Action::Into("formula-bar", "=\"\""),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=D2]", "data-provenance", "calculated")),
+            Action::Wait(Check::Js("the text covers B2 and C2 and ends at D2, whose formula returns empty text",
+                r#"(() => { const box = q => document.querySelector(q).getBoundingClientRect(), shown = box('[data-cell=A2] .dna-overflow-text');
+                return Math.abs(shown.right - box('[data-cell=D2]').left) <= 1.5 && box('[data-cell=A2] .dna-overflow-text > span').right > shown.right })()"#)),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::Wait(Check::Value("formula-bar", "")),
+            Action::Into("formula-bar", "5"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Absent("[data-cell=A2] .dna-overflow-text")),
+            Action::Click("[data-cell=F4]"),
+            Action::Into("formula-bar", "Aligned to the right edge"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-cell=F4]"),
+            Action::KeyChord("\u{e009}", "1"),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::Click("[data-dialog-tab='alignment']"),
+            Action::Choose("[data-field='align.horizontal']", "right"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='format-cells']")),
+            Action::Wait(Check::Js("right-aligned text runs to the left",
+                r#"(() => { const box = q => document.querySelector(q)?.getBoundingClientRect(), text = box('[data-cell=F4] .dna-overflow-text > span'), cell = box('[data-cell=F4]');
+                return text && text.left < cell.left - 20 && text.right < cell.right })()"#)),
+            Action::Click("[data-cell=A2]"),
+            Action::DoubleClick("[data-cell=F4]"),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Wait(Check::Js("a double-click puts the caret inside the text",
+                "(() => { const editor = document.querySelector('[data-cell=F4] [data-dna-editor] textarea'); return editor && editor.selectionStart > 5 && editor.selectionStart < editor.value.length })()")),
+            Action::Keys("[data-cell=F4] [data-dna-editor] textarea", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Js("the sheet is no wider for its text", "document.querySelector('.dna-sheet-content').scrollWidth <= document.querySelector('.dna-sheet-content').clientWidth + 1"),
+        ],
+    },
+    Case {
+        name: "Classic paints shapes where the file puts them and takes hold of them only where they are painted",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/shapes-paint.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "shapes-paint.xlsx")),
+            Action::Wait(Check::Rendered("[data-worksheet-shape='Rectangle 1']", true)),
+            Action::Wait(Check::Js("a filled rectangle, an unfilled outline and a line",
+                r#"(() => { const path = name => document.querySelector(`[data-worksheet-shape='${name}'] svg path`);
+                return path('Rectangle 1').getAttribute('fill') === '#FFC000'
+                    && path('Rounded 2').getAttribute('fill') === 'none'
+                    && path('Line 4').getAttribute('stroke').startsWith('#') })()"#)),
+            Action::Wait(Check::Js("only painted parts answer the pointer",
+                r#"(() => { const at = name => { const r = document.querySelector(`[data-worksheet-shape='${name}']`).getBoundingClientRect();
+                    return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest('[data-worksheet-shape]')?.dataset.worksheetShape };
+                return at('Rectangle 1') === 'Rectangle 1' && at('Rounded 2') !== 'Rounded 2' })()"#)),
+            Action::Click("[data-worksheet-shape='Rectangle 1'] p"),
+            Action::Wait(Check::Attr("[data-worksheet-shape='Rectangle 1']", "aria-pressed", "true")),
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/layers.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "layers.xlsx")),
+            Action::Wait(Check::Rendered("[data-worksheet-shape='Panel']", true)),
+            Action::Wait(Check::Js("the charts lie over the panel and under the badge",
+                r#"(() => { const all = [...document.querySelectorAll('.dna-sheet-object')].map(object => object.dataset.worksheetShape ?? 'chart');
+                return all.join() === 'Panel,chart,chart,Badge' })()"#)),
+        ],
+        checks: &[Check::Js("the workbook is unchanged", "__dnaProbe().stamp.model === 0")],
+    },
+    Case {
+        name: "Classic goes on drawing long text past a freeze line and after its own column has scrolled away",
+        actions: &[
+            Action::Window(960, 600),
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "A title that is a good deal wider than four of the default columns taken together"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Rendered("[data-cell=B2] .dna-overflow-text", true)),
+            Action::Click("[data-cell=C4]"),
+            Action::Keys("grid", "\u{e03a}wff"),
+            Action::Wait(Check::Js("the text crosses the freeze line where it left off",
+                r#"(() => { const box = q => document.querySelector(q)?.getBoundingClientRect(), range = document.createRange(), own = (range.selectNodeContents(document.querySelector('[data-cell=B2]')), range.getBoundingClientRect()), on = box('[data-cell=C2] .dna-incoming-text > span');
+                return on && getComputedStyle(document.querySelector('[data-cell=B2]')).position === 'sticky'
+                    && Math.abs(own.left - on.left) <= 1.5 && Math.abs(own.right - on.right) <= 1.5 })()"#)),
+            Action::Keys("grid", "\u{e03a}wff"),
+            Action::Wait(Check::Js("the panes are gone and one cell draws the text",
+                "getComputedStyle(document.querySelector('[data-cell=B2]')).position !== 'sticky' && !document.querySelector('.dna-incoming-text')")),
+            Action::Into("name-box", "K2"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=K2]", "aria-selected", "true")),
+            Action::Into("formula-bar", "A second title, so long that it runs over the eight columns between its own cell and the first one left in view and then goes on well past that one, whatever the width of the letters"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Rendered("[data-cell=K2] .dna-overflow-text", true)),
+            Action::Into("name-box", "AZ2"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=AZ2]", "aria-selected", "true")),
+            Action::Into("name-box", "S2"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=S2]", "aria-selected", "true")),
+            Action::Wait(Check::Js("the text runs in from the columns on the left",
+                r#"(() => { const cells = [...document.querySelectorAll('[aria-rowindex="2"] td[data-cell]')], first = cells[0], text = first?.querySelector('.dna-incoming-text > span')?.getBoundingClientRect();
+                return first && first.dataset.cell !== 'K2' && text && text.left < first.getBoundingClientRect().left - 20 && text.right > document.querySelector('[data-cell=S2]').getBoundingClientRect().right })()"#)),
+            Action::Wait(Check::Value("formula-bar", "")),
+            Action::Into("formula-bar", "5"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=S2]", "5")),
+        ],
+        checks: &[
+            Check::Js("the text stops before the new number",
+                r#"(() => { const box = q => document.querySelector(q)?.getBoundingClientRect(), shown = box('.dna-incoming-text');
+                return !shown || shown.right <= box('[data-cell=S2]').left + 1.5 })()"#),
+            Check::Js("a cell under the text keeps its own text", "[...document.querySelectorAll('.dna-incoming-text')].every(shown => shown.textContent === '')"),
+        ],
+    },
     // dc-3uddm, dc-6jmhe: Module1.Ask counts in B2, asks with MsgBox into B3 and InputBox into B4, counts in B5.
     Case {
         name: "Classic answers a macro's MsgBox and InputBox and the macro runs on from there",
@@ -20063,7 +20187,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 540;
+const DIALOG_CASES: usize = 543;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -24534,5 +24658,8 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-status-views", 536),
     dialog_single_case("classic-reviewed-macro", 537),
     dialog_single_case("classic-macro-callbacks", 538),
-    dialog_single_case("classic-macro-prompts", 539),
+    dialog_single_case("classic-text-overflow", 539),
+    dialog_single_case("classic-shapes", 540),
+    dialog_single_case("classic-text-runs-in", 541),
+    dialog_single_case("classic-macro-prompts", 542),
 ];

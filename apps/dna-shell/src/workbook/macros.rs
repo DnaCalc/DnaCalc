@@ -241,6 +241,9 @@ impl MacroCard {
                             <p role="status">{report.error.map_or_else(
                                 || format!("Finished {}", report.procedure), refusal_text,
                             )}</p>
+                            {report.explanation.map(|why| view! {
+                                <p data-dnacalc="macro-explanation">{format!("Last failed outside object · {why}")}</p>
+                            })}
                             <ul>{denials}</ul>
                         }
                     })}

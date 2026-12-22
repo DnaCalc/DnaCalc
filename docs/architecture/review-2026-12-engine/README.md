@@ -66,6 +66,7 @@ These run beside stage 1. They need no repair and change no calculation.
    | window | `SUM(B1:B12)` moving down | Overlapping ranges |
    | literal, fixed | `A2*2, A3*3`, and `A2*2, A3*2` | What one differing number costs |
    | table | a what-if data table | What each scenario prepares again |
+   | exact | VLOOKUP with FALSE for a different key in each row | How far the shared key column is searched |
 
    Each recalculation is split into start, evaluate and publish. Asking whether every result is current becomes its own phase, because the review found that it grows with the square too. Work is counted as well as timed: cells visited and formulas compiled do not vary with the machine.
 2. **Corpus files** (dc-tfm6e). The twenty are listed with their hashes in [bench-corpus-twenty.tsv](../../../tools/xtask-harness/bench-corpus-twenty.tsv), with a cell to edit in each. The scorecard against Excel (dc-f4ueu) uses the same ones. All have Excel answers, and in earlier debug runs all but one calculated completely: SkyGen, with three what-if tables, gave no result in 1,407 seconds. They have not yet been run together through the bench.
@@ -120,6 +121,55 @@ Counted on 22 December 2026 from the formula text of 9,557 different .xlsx workb
 
 The scan and its output are on dna-koderbot in `~/codex-runs/engine-campaign`.
 
-## Baseline figures
+## Growth by work count (dc-mml26)
+
+At `4860c5ded` two Linux runs of `cargo xtask bench --growth --counts --timeout 7200 --out <dir>`
+gave [byte-identical counts](growth-counts.tsv) for 51 shape and rung pairs, 153 recalculations and
+612 phases per run. Use separate directories and compare `counts.tsv` after both runs exit successfully.
+Each run checked 420,006 cells (every formula, spill member and table output) after initial calculation, full calculation,
+the edit, reopening the saved cache and recalculating the save. Only calculated values pass a calculation
+check. No clock baseline was taken.
+
+Each row below gives cell visits during the **first evaluation**. Growth describes these three rungs.
+The TSV also gives start, publish and current for all three calculations, with compilation counts in
+each phase. The regular timing run retains the longer ladder for the smaller workloads.
+
+| Shape | 1,000 | 4,000 | 16,000 | Observed growth |
+|---|---:|---:|---:|---|
+| chain | 4,997 | 19,997 | 79,997 | linear |
+| fan | 2,000 | 8,000 | 32,000 | linear |
+| lookup | 11,978 | 55,906 | 255,618 | roughly n log n |
+| sumifs | 201,000 | 804,000 | 3,216,000 | linear |
+| column | 1,048,577,000 | 4,194,308,000 | 16,777,232,000 | linear |
+| spill | 6,001 | 24,001 | 96,001 | linear |
+| volatile | 2,000 | 8,000 | 32,000 | linear |
+| sheets | 4,997 | 19,997 | 79,997 | linear |
+| distinct | 3,000 | 12,000 | 48,000 | linear |
+| share | 4,007,000 | 64,028,000 | 1,024,112,000 | quadratic |
+| share-helper | 15,001 | 60,001 | 240,001 | linear |
+| prefix | 501,500 | 8,006,000 | 128,024,000 | quadratic |
+| window | 12,934 | 51,934 | 207,934 | linear |
+| literal | 2,000 | 8,000 | 32,000 | linear |
+| fixed | 2,000 | 8,000 | 32,000 | linear |
+| table | 1,006,003 | 16,024,003 | 256,096,003 | quadratic |
+| exact | 627,216 | 8,512,320 | 130,071,808 | quadratic |
+
+Visits count pending and scheduled formulas, dependency closure members, evaluations, cell reads,
+formula producers inspected for version checks, staged results installed and freshness requests.
+A read counts cells delivered in a run, including batched lookahead and compressed blanks. Thus
+`column` includes the whole column even though most blanks arrive together. These counts describe
+logical work at those sites. They do not measure allocations or CPU instructions. Compilations count
+worksheet formulas passed to the compiler after template reuse. The growth child alone enables the
+counters and folds in each worker's totals after its work.
+
+At 16,000 rows, `literal` compiled 16,000 formulas at start and `fixed` compiled 1.
+Checking freshness took 256,048,000 visits for `share` and 80,001 for `share-helper`.
+Both use B = 2 × A and choose A1 to make the sum a power of two before and after the edit, so
+every quotient is exactly representable. Prefix and window sum numeric inputs. A separate trial with
+a formula in every B cell exceeded the 900-second limit for the 16,000-row prefix.
+The what-if table certified 1 of 16,001 results (the source formula).
+Its scenario results were all calculated and checked independently of certification.
+
+## Timing baseline
 
 None yet (dc-zf3n3).

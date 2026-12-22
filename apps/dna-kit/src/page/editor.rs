@@ -1,6 +1,5 @@
 //! Shared literal editors for App inputs, through the same draft and apply commands.
 use super::PageInput;
-use crate::commands::{CommandId, Invocation};
 use crate::{Live, Session};
 use calc_skin::grid::Key;
 use calc_skin::query::{self, InputChoice, InputEditor};
@@ -20,22 +19,15 @@ struct Field {
 impl Field {
     fn focus(self, on: bool) {
         self.focused.set(on);
-        (self.input.focus)(self.session, on.then(|| self.bound.get_value()));
+        self.input.focus(self.session, on.then(|| self.bound.get_value()));
     }
 
     fn draft(self, text: String) -> bool {
-        self.session.run(&Invocation {
-            command: CommandId::new(self.input.draft_command),
-            args: serde_json::to_value((self.bound.get_value(), text))
-                .expect("the input draft serializes"),
-        }).is_ok()
+        self.session.run(&self.input.enter(self.session, self.bound.get_value(), text)).is_ok()
     }
 
     fn apply(self) {
-        let _ = self.session.run(&Invocation {
-            command: CommandId::new(self.input.command),
-            args: serde_json::to_value(self.bound.get_value()).expect("a binding serializes"),
-        });
+        let _ = self.session.run(&self.input.commit(self.session, self.bound.get_value()));
     }
 
     fn choose(self, text: String) {
@@ -130,12 +122,17 @@ pub(super) fn mount(
     let bound = StoredValue::new(bound);
     let field = Field {
         session, input, bound,
-        value: Memo::new(move |_| (input.draft)(session, &bound.get_value())
+        value: Memo::new(move |_| input.draft_text(session, &bound.get_value())
             .or_else(|| read.get().map(|cell| cell.input)).unwrap_or_default()),
         enabled: Memo::new(move |_| facts.with(|facts| facts.as_ref().is_some_and(|facts| facts.refusal.is_none()))
             && read.get().is_some_and(|cell| !cell.input.starts_with('='))),
         focused: RwSignal::new(false),
     };
+    on_cleanup(move || {
+        if let Some(bound) = bound.try_get_value() {
+            input.leave(session, bound);
+        }
+    });
     let editor = Memo::new(move |_| {
         let editor = facts.with(|facts| facts.as_ref()
             .map(|facts| facts.input_editor.clone()).unwrap_or_default());
@@ -160,7 +157,7 @@ pub(super) fn mount(
             <Show when=move || field.focused.get()>
                 <small>{move || format!("Model change · {}", bound.get_value().address)}</small>
             </Show>
-            {move || (input.error)(session, &bound.get_value(), at).map(|error| view! {
+            {move || input.error(session, &bound.get_value(), at).map(|error| view! {
                 <p class="dna-page-error" role="alert">{error}</p>
             })}
         </form>

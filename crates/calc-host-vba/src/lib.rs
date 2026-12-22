@@ -20,6 +20,7 @@ mod application_events;
 mod ribbon;
 mod forms;
 mod trust;
+pub use calc_vba::policy::OutsideCall;
 pub use addin::{VbaAddin, excel_path};
 pub use calc_doc::{RibbonDocument, RibbonElement, RibbonKind};
 pub use ribbon::RibbonInput;

@@ -63,6 +63,9 @@ pub struct InvocationRecord {
     pub allowed: u64,
     /// Dialog calls made by this invocation when the caller supplied a headless answer source.
     pub dialogs: Vec<DialogCall>,
+    /// The last request about an outside object that failed during the call, even when VBA caught
+    /// its error: what was asked, the route, who decided and what the COM server answered.
+    pub outside_failure: Option<Box<calc_vba::policy::OutsideCall>>,
 }
 
 enum ShapeClick<'a> {
@@ -341,6 +344,7 @@ impl WorkbookEvents {
             denials: vec![],
             allowed: 0,
             dialogs: vec![],
+            outside_failure: None,
         };
         self.invocations.borrow_mut().push(record.clone());
         record
@@ -468,6 +472,16 @@ impl WorkbookEvents {
             allowed: audit.total.saturating_sub(audit.denied) + formula_allowed,
             denials,
             dialogs,
+            // The pinned CalcVBA also keeps the errors of DNA Calc's own objects there; those
+            // are not outside objects (OBJECT_MODEL.md 8a) and say themselves what is wrong.
+            outside_failure: audit.last_failure
+                .filter(|call| call.decided_by != calc_vba::policy::Decider::Host)
+                .map(|mut call| {
+                    if let Some(at) = &mut call.location {
+                        at.line = self.project.editor_line(&at.module, at.line);
+                    }
+                    Box::new(call)
+                }),
         }
     }
 
@@ -501,6 +515,7 @@ impl WorkbookEvents {
                 denials: vec![],
                 allowed: 0,
                 dialogs: vec![],
+                outside_failure: None,
             },
             Ok(entry) => {
                 if let Some(audit) = &self.audit {

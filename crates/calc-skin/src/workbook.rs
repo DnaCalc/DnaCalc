@@ -428,7 +428,11 @@ pub struct WorksheetPrint {
     /// One image per visible chart, clipped to each printed region by the view.
     #[serde(default)]
     pub charts: Vec<(crate::ObjectFrame, crate::ChartImage)>,
-    /// Printable raster pictures intersecting the page bodies or repeated titles.
+    /// Each chart's place among the charts and drawings, as [`crate::ChartObject::layer`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chart_layers: Vec<u32>,
+    /// Printable drawings, in drawing order: pictures intersecting the page bodies or repeated titles, and
+    /// shapes, text boxes, connectors and groups with an appearance.
     #[serde(default)]
     pub pictures: Vec<crate::DrawingObject>,
     pub settings: crate::print::PageSettings,

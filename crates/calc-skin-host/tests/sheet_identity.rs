@@ -505,6 +505,38 @@ fn dc_e0v7r_1__a_page_copies_a_sheet_before_a_tab_and_to_the_end() {
     assert_eq!(again.entry("Notes (3)"), "=Data!A1*2");
 }
 
+/// dc-99tlz (Excel 16.0.20625, 2026-12-22): the page shows the copy with the source's selection, also after Redo; the
+/// copy of a hidden sheet is hidden and the page stays on its tab.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_99tlz__a_page_sees_the_copy_as_it_saw_the_source() {
+    let page = Page::open(package());
+    let copy = |name: &str| ModelChange::CopySheet { sheet: page.sheet(name), before: None };
+    let selected = || page.host.with_session(SelectionCause::History, |book| {
+        let selection = book.selection();
+        let active = selection.active.unwrap();
+        let areas = selection.areas.iter().map(|area| (area.first().row(), area.last().row())).collect::<Vec<_>>();
+        ((active.row(), active.column()), areas)
+    });
+    page.go("Notes");
+    let sheet = page.sheet("Notes");
+    let at = Key(sheet.0, sheet.1, 6, 2);
+    page.port.select(Selection { seq: 0, target: SourceRef::Cells { sheet, areas: vec![calc_skin::grid::Area(at, Key(sheet.0, sheet.1, 8, 3))] }, active: Some(at), grouped: Vec::new(), item: None }, 50).unwrap();
+    page.selections();
+    let source = selected();
+    assert_eq!(source, ((6, 2), vec![(6, 8)]));
+    assert_eq!(page.commit(copy("Notes")), "Notes (2)");
+    assert_eq!(selected(), source);
+    assert_eq!(page.undo(), "Notes");
+    assert_eq!(page.redo(), "Notes (2)");
+    assert_eq!(selected(), source);
+
+    assert_eq!(page.commit(copy("Away")), "Notes (2)");
+    assert_eq!(page.tabs(), "Data|Chart1|Notes|Away~|Secret~~|Notes (2)|Away (2)~");
+    assert_eq!(page.undo(), "Notes (2)");
+    assert_eq!(page.tabs(), "Data|Chart1|Notes|Away~|Secret~~|Notes (2)");
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_e0v7r_1__a_refused_sheet_copy_leaves_stamp_and_history_untouched() {

@@ -485,10 +485,12 @@ pub struct SkinMove {
 
 enum SkinHistory {
     Single(calc_session_types::HistoryEntry),
-    /// One entry whose edits show `sheet`: a sheet they insert or unhide.
+    /// One entry whose edits show `sheet`, a sheet they insert or unhide, with these cells selected or those
+    /// it last had.
     Showing {
         entry: calc_session_types::HistoryEntry,
         sheet: SheetId,
+        selection: Option<Selection>,
     },
     Group {
         units: Vec<SkinEditUnit>,
@@ -1314,6 +1316,11 @@ impl HostSession {
         self.view.borrow().borrow().remembered.get(&sheet).cloned()
     }
 
+    /// The selection `sheet` gets when it is next activated.
+    pub(crate) fn remember_selection(&self, sheet: SheetId, selection: Selection) {
+        self.view.borrow().borrow_mut().remembered.insert(sheet, selection);
+    }
+
     /// Sets the clock NOW and TODAY read ([`HostState::set_clock`]).
     pub fn set_clock(&mut self, now: Option<f64>) {
         self.host.set_clock(now);
@@ -1694,17 +1701,19 @@ impl HostSession {
         )
     }
 
-    /// Commit a prepared skin edit that inserts or unhides `sheet`, and show that sheet, in one history step.
+    /// Commit a prepared skin edit that inserts or unhides `sheet`, and show that sheet, in one history step:
+    /// with `selection` on it (a copied sheet), else with the cells it last had selected.
     pub fn dispatch_skin_edit_showing(
         &mut self,
         edits: Vec<CellEdit>,
         sheet: SheetId,
+        selection: Option<Selection>,
         entry: calc_session_types::HistoryEntry,
     ) -> IntentReceipt {
         self.dispatch_with_history(
             CommandIngress::UserInterface,
             SkinIntent::Edit { edits },
-            Some(SkinHistory::Showing { entry, sheet }),
+            Some(SkinHistory::Showing { entry, sheet, selection }),
         )
     }
 
@@ -1924,8 +1933,8 @@ impl HostSession {
                     let edits = self.authored_edits(edits);
                     let anchors = self.spills_entered_into(&edits);
                     let shown = history.as_ref().and_then(|history| {
-                        if let SkinHistory::Showing { sheet, .. } = history {
-                            return Some(self.shown_on(*sheet));
+                        if let SkinHistory::Showing { sheet, selection, .. } = history {
+                            return Some(selection.clone().map_or_else(|| self.shown_on(*sheet), Shown::from));
                         }
                         self.selection_after_merge(&edits).map(Shown::from).or_else(|| {
                             // The tab menu's Delete and Hide leave the sheet for the next visible
@@ -2460,9 +2469,9 @@ impl HostSession {
         crate::sheet_copy::prepare(self, source, before)
     }
 
-    /// Give a committed copy the display settings and the protection of its source.
+    /// Give a committed copy the display settings, the selection and the protection of its source.
     pub fn finish_sheet_copy(&mut self, copy: &crate::SheetCopy) {
-        crate::sheet_copy::finish(&mut self.host, copy);
+        crate::sheet_copy::finish(self, copy);
     }
 
     /// Stage worksheet insertion, rename, moves, deletion and visibility, cell contents, worksheet properties, PivotTable caches and view-part edits as for commit.
