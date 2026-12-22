@@ -22849,6 +22849,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
             Action::Wait(Check::Rendered("[data-node='fmt.size']", true)),
             Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Js("11 point is none of the list's choices, so none is shown as chosen",
+                "document.querySelector(\"[data-node='fmt.size']\").selectedIndex === -1")),
             Action::Choose("[data-node='fmt.size']", "Large"),
             Action::Wait(Check::Js("B2 is 18 point", "getComputedStyle(document.querySelector('[data-cell=B2]')).fontSize === '24px'")),
             Action::Wait(Check::Value("[data-node='fmt.size']", "Large")),
@@ -22856,6 +22858,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("B2 is 9 point", "getComputedStyle(document.querySelector('[data-cell=B2]')).fontSize === '12px'")),
             // A draft, then the menu by mouse, then Escape.
             Action::Click("[data-cell=B3]"),
+            Action::Wait(Check::Js("on a cell of 11 point the list shows none again",
+                "document.querySelector(\"[data-node='fmt.size']\").selectedIndex === -1")),
             Action::Keys("grid", "12"),
             Action::Wait(Check::Value("formula-bar", "12")),
             Action::Click("[data-node='menu.view']"),
