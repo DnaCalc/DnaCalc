@@ -13,7 +13,7 @@ use calc_skin::{
     grid::{Area, Key, Sheet},
 };
 use dna_kit::{
-    DockSide, DockSpec, Invocation, Live, Located, MountedView, Registry, Session, View,
+    DockSide, DockSpec, Invocation, dock, Live, Located, MountedView, Registry, Session, View,
     ViewCommand, ViewSpec, commands::CommandId,
 };
 use leptos::prelude::*;
@@ -83,8 +83,6 @@ impl Instrument {
 #[derive(Clone, Copy, Default)]
 struct State {
     instrument: RwSignal<Instrument>,
-    dock: RwSignal<Option<DockSide>>,
-    skin_dock: RwSignal<Option<(u64, Option<DockSide>)>>,
     back: RwSignal<Option<(calc_skin::WorkbookId, Key)>>,
     tracing: RwSignal<bool>,
     trace_window: RwSignal<Option<trace::TraceWindow>>,
@@ -96,25 +94,15 @@ struct State {
 
 const TRACE_PANEL: &str = "inspector.trace";
 
-impl State {
-    fn dock_placement(self, session: Session) -> Option<(DockSide, Option<u16>, bool)> {
-        if let Some((revision, side, width)) = session.skin_panel(TRACE_PANEL) {
-            let side = self
-                .skin_dock
-                .get()
-                .filter(|(chosen, _)| *chosen == revision)
-                .map_or(Some(side), |(_, side)| side);
-            return side.map(|side| (side, width, true));
-        }
-        self.dock.get().map(|side| (side, None, false))
-    }
+/// Inspector is on the stage or docked.
+fn on_page(session: Session) -> bool {
+    session.context().view.0 == ID || untrack(|| dock::placed(session, TRACE_PANEL)).is_some()
+}
 
-    fn place_dock(self, session: Session, side: Option<DockSide>) {
-        if let Some((revision, _, _)) = untrack(|| session.skin_panel(TRACE_PANEL)) {
-            self.skin_dock.set(Some((revision, side)));
-        } else {
-            self.dock.set(side);
-        }
+/// Opens the panel on the right when Inspector is neither docked nor on the stage.
+fn show_docked(session: Session) {
+    if !on_page(session) {
+        dock::place(session, TRACE_PANEL, Some(DockSide::Right));
     }
 }
 
@@ -143,17 +131,14 @@ impl View for Inspector {
                     if instrument == Instrument::Precedents {
                         state.tracing.set(false);
                     }
-                    if session.context().view.0 != ID && state.dock.get_untracked().is_none() {
-                        state.dock.set(Some(DockSide::Right));
-                    }
+                    show_docked(session);
                     Ok(())
                 })
             })
             .collect::<Vec<_>>();
         commands.extend([
             ViewCommand::global("inspector.dock", "Inspector panel", &[], move |_| {
-                let closed = untrack(|| state.dock_placement(session)).is_none();
-                state.place_dock(session, closed.then_some(DockSide::Right));
+                dock::toggle(session, TRACE_PANEL);
                 Ok(())
             }),
             ViewCommand::global(
@@ -161,12 +146,8 @@ impl View for Inspector {
                 "Move Inspector panel",
                 &[],
                 move |_| {
-                    let placement = untrack(|| state.dock_placement(session));
-                    let next = match placement.map(|(side, _, _)| side) {
-                        Some(DockSide::Right) => DockSide::Bottom,
-                        _ => DockSide::Right,
-                    };
-                    state.place_dock(session, Some(next));
+                    let placed = untrack(|| dock::placed(session, TRACE_PANEL));
+                    dock::place(session, TRACE_PANEL, Some(placed.map_or(DockSide::Right, |placed| placed.side.other())));
                     Ok(())
                 },
             ),
@@ -265,7 +246,7 @@ impl View for Inspector {
             return true;
         }
         let state = session.local::<State>();
-        if (session.context().view.0 == ID || state.dock.get_untracked().is_some())
+        if on_page(session)
             && state.tracing.get_untracked()
             && state.instrument.get_untracked() == Instrument::Precedents
             && state.trace_window.get_untracked().is_some()
@@ -278,9 +259,11 @@ impl View for Inspector {
 
     fn dock(&self) -> Option<DockSpec> {
         Some(DockSpec {
-            command: "inspector.dock",
-            label: "Inspector panel",
-            mount: dock,
+            id: TRACE_PANEL.into(),
+            command: "inspector.dock".into(),
+            label: "Inspector panel".into(),
+            mount: std::rc::Rc::new(panel),
+            movable: true,
             panel: Some(dna_kit::view::PanelSpec {
                 id: TRACE_PANEL,
                 visibility_command: "inspector.trace.visibility",
@@ -300,19 +283,14 @@ impl View for Inspector {
     }
 }
 
-fn dock(session: Session, side: DockSide) -> AnyView {
-    let state = session.local::<State>();
-    let placement = Memo::new(move |_| {
-        state.dock_placement(session)
-            .filter(|(position, _, _)| *position == side)
-    });
+fn panel(session: Session, side: DockSide) -> AnyView {
+    let here = Memo::new(move |_| dock::placed(session, TRACE_PANEL).filter(|placed| placed.side == side));
     view! {
-        <Show when=move || session.view().0 != ID && placement.with(Option::is_some)>
+        <Show when=move || session.view().0 != ID && here.with(Option::is_some)>
             <aside class="dna-inspector-dock" aria-label="Inspector panel" data-inspector-dock=side.label()
-                style:width=move || placement.get().and_then(|(_, width, _)| width)
-                    .filter(|_| side == DockSide::Right).map(|width| format!("{width}px"))>
-                {move || match placement.get() {
-                    Some((_, _, true)) => trace_panel(session).into_any(),
+                style:width=move || here.get().and_then(dock::Placed::width_style)>
+                {move || match here.get() {
+                    Some(placed) if placed.by_skin => trace_panel(session).into_any(),
                     _ => bench(session, true).into_any(),
                 }}
             </aside>
@@ -405,12 +383,10 @@ fn trace_commands(session: Session) -> Vec<ViewCommand> {
                 if shown {
                     state.tracing.set(true);
                     state.instrument.set(Instrument::Precedents);
-                    if session.context().view.0 != ID && !untrack(|| state.dock_placement(session).is_some()) {
-                        state.place_dock(session, Some(DockSide::Right));
-                    }
+                    show_docked(session);
                 } else if trace_visible(session) {
                     state.tracing.set(false);
-                    state.place_dock(session, None);
+                    dock::place(session, TRACE_PANEL, None);
                 }
                 Ok(())
             },
@@ -423,9 +399,7 @@ fn trace_commands(session: Session) -> Vec<ViewCommand> {
             move |_| {
                 state.tracing.set(true);
                 state.instrument.set(Instrument::Precedents);
-                if session.context().view.0 != ID && state.dock.get_untracked().is_none() {
-                    state.dock.set(Some(DockSide::Right));
-                }
+                show_docked(session);
                 Ok(())
             },
         )
@@ -508,7 +482,7 @@ fn trace_commands(session: Session) -> Vec<ViewCommand> {
 fn trace_visible(session: Session) -> bool {
     let state = session.local::<State>();
     state.tracing.get_untracked() && state.instrument.get_untracked() == Instrument::Precedents
-        && (session.context().view.0 == ID || untrack(|| state.dock_placement(session).is_some()))
+        && on_page(session)
 }
 
 fn preview_repair(

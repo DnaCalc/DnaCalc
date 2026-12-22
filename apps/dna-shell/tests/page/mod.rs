@@ -57,6 +57,17 @@ impl Page {
     }
 
     pub fn from_workbook(workbook: HostSession) -> Self {
+        Self::with_registry(workbook, |registry| {
+            dna_view_classic::install(registry);
+            dna_view_inspector::install(registry);
+            dna_view_notebook::install(registry);
+            dna_view_map::install(registry);
+            dna_view_app::install(registry);
+        })
+    }
+
+    /// A page with the views and the panels `install` registers, and no others.
+    pub fn with_registry(workbook: HostSession, install: impl FnOnce(&mut Registry)) -> Self {
         let owner = Owner::new();
         owner.set();
         let sheet = Sheet::of(workbook.host().sheets()[0].id());
@@ -73,11 +84,7 @@ impl Page {
             move |packet| sent.borrow_mut().push_back(patient(packet))
         });
         let mut registry = Registry::default();
-        dna_view_classic::install(&mut registry);
-        dna_view_inspector::install(&mut registry);
-        dna_view_notebook::install(&mut registry);
-        dna_view_map::install(&mut registry);
-        dna_view_app::install(&mut registry);
+        install(&mut registry);
         dna_shell::workbook::install_blocks(&mut registry);
         dna_shell::workbook::install(&registry, session);
         let page = Self {
