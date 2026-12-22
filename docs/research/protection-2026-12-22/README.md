@@ -37,3 +37,38 @@ list.)
 4. Protect Sheet cancelled; Unprotect Sheet with a wrong password.
 5. Redo: type 1, type 2, Ctrl+Z, Protect Sheet, then Ctrl+Y.
 6. Does Protect Sheet show any warning that it cannot be undone?
+
+## Answers, parts 1 and 3
+
+Excel 16.0.20625, 2026-12-22, new workbooks and made-up passwords.
+
+**Object model** (`structure.tsv`, `selection.tsv`, `saved.tsv`)
+
+- `Protect` without a Structure argument switches: called on a book whose structure is protected it unprotects it, also
+  over a password (`Protect "abc"` twice). With Structure True it stays protected.
+- Protecting again over a password needs no password. `Protect "xyz", True` over `abc` is accepted, and `Protect "abc",
+  False` then unprotects the structure. Not asked: whether `xyz` had replaced `abc`, and Structure False without the
+  right password.
+- `Protect "xyz", True` over a protection without a password is accepted but sets none: any `Unprotect` then works.
+- Windows does nothing: ProtectWindows stays False and nothing is saved for it.
+- A wrong password is error 1004 with the text in `structure.tsv`; case counts. A number is taken as its text (123).
+- `Unprotect` of a book without a password accepts any password, also when nothing is protected.
+- A protected structure refuses adding, copying, moving, deleting, hiding and naming a sheet (its own name too) and
+  Tab.Color. It allows cell values, names, sheet protection, and copying a sheet to a new book, which is not protected.
+- Saved: `lockStructure="1"`, with SHA-512 and 100,000 rounds for a password. An empty password saves none.
+- `EnableSelection` does not stop `Range.Select` from code. It is saved as `selectLockedCells` (1) or with
+  `selectUnlockedCells` (-4142), and read again on opening.
+
+**Undo list** (`undo.json`; keys sent to the grid, the dialogs opened by their ribbon commands)
+
+| Step after typing 1 and 2 | Undo and Redo lists |
+|---|---|
+| Nothing (control) | `Typing '2' in A2`, `Typing '1' in A1`; Ctrl+Z twice empties both cells |
+| Protect Sheet | both empty; Ctrl+Z does nothing |
+| Protect Sheet, Unprotect Sheet | stay empty |
+| Protect Workbook, and then Unprotect | unchanged; Ctrl+Z still undoes the typing, also while protected |
+| Protect Sheet cancelled | unchanged |
+| Unprotect Sheet, wrong password | empty since Protect Sheet |
+| 1, 2, Ctrl+Z, Protect Sheet, Ctrl+Y | the redo is gone; the cell stays empty and a window came up (text not recorded) |
+
+Neither command warns that it cannot be undone, and neither puts an item of its own in the list.
