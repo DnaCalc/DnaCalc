@@ -2070,6 +2070,9 @@ impl ObjectModel for WorkbookAutomation {
             }
         }
     }
+    fn resume_events(&self) {
+        let _ = self.with_lent_session(HostSession::resume_events);
+    }
     fn released(&self, target: &ObjectRef) {
         if self.foreign_release(target) {
             return;

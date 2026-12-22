@@ -48,10 +48,18 @@ pub struct WorkbookEvents {
     application: Rc<VbaAutomationHost>,
     /// VBA opened this workbook (`Workbooks.Open`): Excel runs no `Auto_Open` then.
     opened_by_program: std::cell::Cell<bool>,
+    /// The page that answers what waits in this project outside a macro of the page's own.
+    page: calc_vba::events::EventPage,
+    /// The next event delivered is the last one that waited.
+    resumes: Cell<bool>,
+    /// The event just delivered waits.
+    paused: Cell<bool>,
+    /// A macro the application started waits at this prompt.
+    waiting_macro: std::cell::RefCell<Option<(DialogQuestion, PausedMacro)>>,
 }
 
 pub use command::{
-    Denial, InvocationKind, InvocationRecord, MacroProgress, Outcome, PausedMacro, ProcedureArg, ProcedureEntry,
+    Denial, InvocationKind, InvocationRecord, MacroProgress, Outcome, PausedMacro, PausedPrompt, ProcedureArg, ProcedureEntry,
     ProcedureKind, ProcedureResult,
 };
 pub use calc_vba::{
@@ -1093,6 +1101,10 @@ fn prepare_project(
         invocations: Default::default(),
         application: application.clone(),
         opened_by_program: std::cell::Cell::new(false),
+        page: Default::default(),
+        resumes: Cell::new(false),
+        paused: Cell::new(false),
+        waiting_macro: Default::default(),
     };
     // Attach all new identities before replacing any live registration. A failed
     // attachment drops only the new project; its handlers have never been raised.
@@ -1124,15 +1136,20 @@ fn prepare_project(
     Ok(owner)
 }
 
-impl WorkbookEventHandler for WorkbookEvents {
-    fn context_changed(&self, session: &calc_host::HostSession) {
-        self.automation.context_changed(session);
+impl WorkbookEvents {
+    /// Tell the project one host event, a handler of which may wait for the page.
+    fn delivering<T>(&self, tell: impl FnOnce() -> T) -> T {
+        let (told, paused) = self.project.deliver_event(self.resumes.take(), &self.page, tell);
+        self.paused.set(paused);
+        if paused {
+            self.automation.runtime().hold_for_macro();
+        }
+        told
     }
-    fn file_identity_changed(&self, name: &str) {
-        self.automation.set_full_name(name);
+    fn events_on(&self, session: &calc_host::HostSession) -> bool {
+        session.workbook_events_enabled() || calc_vba::events::resuming()
     }
-    fn workbook_open(&self, session: &mut calc_host::HostSession) -> Result<(), String> {
-        self.require_automatic_events()?;
+    fn open_events(&self, session: &mut calc_host::HostSession) -> Result<(), String> {
         if let Some(source) = &self.book {
             self.automation
                 .with_event_session(session, self.file_project, || {
@@ -1153,115 +1170,14 @@ impl WorkbookEventHandler for WorkbookEvents {
                     })?;
             }
         }
-        // Auto_Open runs when a person opens the book, after Workbook_Open; not when VBA opens it.
-        if !self.opened_by_program.get() {
-            self.run_auto_open(session)?;
-        }
         Ok(())
     }
-    fn worksheet_change(
-        &self,
-        session: &mut calc_host::HostSession,
-        sheet: SheetId,
-        target: &[GridArea],
-    ) -> Result<(), String> {
-        self.require_automatic_events()?;
-        if let Some(source) = self.sheets.get(&sheet) {
-            let reference =
-                ReferenceLike::from_areas(target.to_vec()).map_err(|e| e.to_string())?;
-            let target_obj = self
-                .automation
-                .acquire_event_range(session, &reference)
-                .map_err(|e| e.description())?;
-            self.automation
-                .with_event_session(session, self.file_project, || {
-                    source.change_object(target_obj, self.max_steps)
-                })?;
-        }
-        // Excel raises the workbook's Sheet event after the sheet's own.
-        if session.workbook_events_enabled()
-            && let Some(book) = &self.book
-        {
-            let reference =
-                ReferenceLike::from_areas(target.to_vec()).map_err(|e| e.to_string())?;
-            let target_obj = self
-                .automation
-                .acquire_event_range(session, &reference)
-                .map_err(|e| e.description())?;
-            let sheet_obj = self.automation.worksheet_object(sheet).map_err(|e| e.description())?;
-            self.automation
-                .with_event_session(session, self.file_project, || {
-                    book.sheet_change_object(sheet_obj, target_obj, self.max_steps)
-                })?;
-        }
-        Ok(())
-    }
-    fn worksheet_calculate(
-        &self,
-        session: &mut calc_host::HostSession,
-        sheet: SheetId,
-    ) -> Result<(), String> {
-        self.require_automatic_events()?;
-        if let Some(source) = self.sheets.get(&sheet) {
-            self.automation
-                .with_event_session(session, self.file_project, || {
-                    source.calculate_model(self.max_steps)
-                })?;
-        }
-        if session.workbook_events_enabled()
-            && let Some(book) = &self.book
-        {
-            let sheet_obj = self.automation.worksheet_object(sheet).map_err(|e| e.description())?;
-            self.automation
-                .with_event_session(session, self.file_project, || {
-                    book.sheet_calculate_object(sheet_obj, self.max_steps)
-                })?;
-        }
-        Ok(())
-    }
-    fn selection_changed(
-        &self,
-        session: &mut calc_host::HostSession,
-        sheet: SheetId,
-        target: &[GridArea],
-    ) -> Result<(), String> {
-        self.require_automatic_events()?;
-        if let Some(source) = self.sheets.get(&sheet) {
-            let reference =
-                ReferenceLike::from_areas(target.to_vec()).map_err(|e| e.to_string())?;
-            let target_obj = self
-                .automation
-                .acquire_event_range(session, &reference)
-                .map_err(|e| e.description())?;
-            self.automation
-                .with_event_session(session, self.file_project, || {
-                    source.range_event_object("SelectionChange", target_obj, self.max_steps)
-                })?;
-        }
-        if session.workbook_events_enabled()
-            && let Some(book) = &self.book
-        {
-            let reference =
-                ReferenceLike::from_areas(target.to_vec()).map_err(|e| e.to_string())?;
-            let target_obj = self
-                .automation
-                .acquire_event_range(session, &reference)
-                .map_err(|e| e.description())?;
-            let sheet_obj = self.automation.worksheet_object(sheet).map_err(|e| e.description())?;
-            self.automation
-                .with_event_session(session, self.file_project, || {
-                    book.sheet_selection_change_object(sheet_obj, target_obj, self.max_steps)
-                })?;
-        }
-        Ok(())
-    }
-    fn document_event(
+    fn document_events(
         &self,
         session: &mut calc_host::HostSession,
         event: &calc_host::DocumentEvent,
     ) -> Result<bool, String> {
         use calc_host::DocumentEvent as E;
-        self.require_automatic_events()?;
         let steps = self.max_steps;
         let mut cancel = false;
         match *event {
@@ -1299,7 +1215,7 @@ impl WorkbookEventHandler for WorkbookEvents {
                         source.before_double_click_object(None, target, false, steps)
                     })?;
                 }
-                if session.workbook_events_enabled() && let Some(book) = &self.book {
+                if self.events_on(session) && let Some(book) = &self.book {
                     let target = self.automation.acquire_event_range(session, &reference)
                         .map_err(|error| error.description())?;
                     let sheet = self.automation.worksheet_object(at.sheet())
@@ -1332,7 +1248,7 @@ impl WorkbookEventHandler for WorkbookEvents {
                             source.plain_model(own, steps)
                         })?;
                 }
-                if session.workbook_events_enabled()
+                if self.events_on(session)
                     && let Some(book) = &self.book
                 {
                     self.automation.context_changed(session);
@@ -1355,6 +1271,146 @@ impl WorkbookEventHandler for WorkbookEvents {
             }
         }
         Ok(cancel)
+    }
+}
+
+impl WorkbookEventHandler for WorkbookEvents {
+    fn context_changed(&self, session: &calc_host::HostSession) {
+        self.automation.context_changed(session);
+    }
+    fn file_identity_changed(&self, name: &str) {
+        self.automation.set_full_name(name);
+    }
+    fn paused(&self) -> bool {
+        self.paused.take()
+    }
+    fn resume(&self) {
+        self.resumes.set(true);
+    }
+    fn workbook_open(&self, session: &mut calc_host::HostSession) -> Result<(), String> {
+        self.require_automatic_events()?;
+        self.delivering(|| self.open_events(session))?;
+        // Auto_Open runs when a person opens the book, after Workbook_Open; not when VBA opens it.
+        if !self.paused.get() && !self.opened_by_program.get() {
+            self.run_auto_open(session)?;
+        }
+        Ok(())
+    }
+    fn worksheet_change(
+        &self,
+        session: &mut calc_host::HostSession,
+        sheet: SheetId,
+        target: &[GridArea],
+    ) -> Result<(), String> {
+        self.require_automatic_events()?;
+        self.delivering(|| {
+            if let Some(source) = self.sheets.get(&sheet) {
+                let reference =
+                    ReferenceLike::from_areas(target.to_vec()).map_err(|e| e.to_string())?;
+                let target_obj = self
+                    .automation
+                    .acquire_event_range(session, &reference)
+                    .map_err(|e| e.description())?;
+                self.automation
+                    .with_event_session(session, self.file_project, || {
+                        source.change_object(target_obj, self.max_steps)
+                    })?;
+            }
+            // Excel raises the workbook's Sheet event after the sheet's own.
+            if self.events_on(session)
+                && let Some(book) = &self.book
+            {
+                let reference =
+                    ReferenceLike::from_areas(target.to_vec()).map_err(|e| e.to_string())?;
+                let target_obj = self
+                    .automation
+                    .acquire_event_range(session, &reference)
+                    .map_err(|e| e.description())?;
+                let sheet_obj = self.automation.worksheet_object(sheet).map_err(|e| e.description())?;
+                self.automation
+                    .with_event_session(session, self.file_project, || {
+                        book.sheet_change_object(sheet_obj, target_obj, self.max_steps)
+                    })?;
+            }
+            Ok(())
+        })
+    }
+    fn worksheet_calculate(
+        &self,
+        session: &mut calc_host::HostSession,
+        sheet: SheetId,
+    ) -> Result<(), String> {
+        self.require_automatic_events()?;
+        self.delivering(|| {
+            if let Some(source) = self.sheets.get(&sheet) {
+                self.automation
+                    .with_event_session(session, self.file_project, || {
+                        source.calculate_model(self.max_steps)
+                    })?;
+            }
+            if self.events_on(session)
+                && let Some(book) = &self.book
+            {
+                let sheet_obj = self.automation.worksheet_object(sheet).map_err(|e| e.description())?;
+                self.automation
+                    .with_event_session(session, self.file_project, || {
+                        book.sheet_calculate_object(sheet_obj, self.max_steps)
+                    })?;
+            }
+            Ok(())
+        })
+    }
+    fn selection_changed(
+        &self,
+        session: &mut calc_host::HostSession,
+        sheet: SheetId,
+        target: &[GridArea],
+    ) -> Result<(), String> {
+        self.require_automatic_events()?;
+        self.delivering(|| {
+            if let Some(source) = self.sheets.get(&sheet) {
+                let reference =
+                    ReferenceLike::from_areas(target.to_vec()).map_err(|e| e.to_string())?;
+                let target_obj = self
+                    .automation
+                    .acquire_event_range(session, &reference)
+                    .map_err(|e| e.description())?;
+                self.automation
+                    .with_event_session(session, self.file_project, || {
+                        source.range_event_object("SelectionChange", target_obj, self.max_steps)
+                    })?;
+            }
+            if self.events_on(session)
+                && let Some(book) = &self.book
+            {
+                let reference =
+                    ReferenceLike::from_areas(target.to_vec()).map_err(|e| e.to_string())?;
+                let target_obj = self
+                    .automation
+                    .acquire_event_range(session, &reference)
+                    .map_err(|e| e.description())?;
+                let sheet_obj = self.automation.worksheet_object(sheet).map_err(|e| e.description())?;
+                self.automation
+                    .with_event_session(session, self.file_project, || {
+                        book.sheet_selection_change_object(sheet_obj, target_obj, self.max_steps)
+                    })?;
+            }
+            Ok(())
+        })
+    }
+    fn document_event(
+        &self,
+        session: &mut calc_host::HostSession,
+        event: &calc_host::DocumentEvent,
+    ) -> Result<bool, String> {
+        use calc_host::DocumentEvent as E;
+        self.require_automatic_events()?;
+        // What a handler may cancel is decided before the host goes on, so these do not wait.
+        if matches!(event, E::BeforeClose | E::BeforePrint | E::BeforeDoubleClick { .. }) {
+            self.document_events(session, event)
+        } else {
+            self.delivering(|| self.document_events(session, event))
+        }
     }
     fn before_save(
         &self,

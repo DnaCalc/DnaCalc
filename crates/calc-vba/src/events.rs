@@ -11,10 +11,11 @@ mod real_libraries;
 #[cfg(test)]
 mod tests;
 pub use source::{
-    EventReadContext, EventSource, ProcedureArg, ProcedureEntry, ProcedureError, ProcedureKind,
-    FinishedRun, ParameterKind, PausedRun, ProcedureParameter, ProcedureResult, RunProgress,
+    EventPage, EventReadContext, EventSource, PausedEvent, ProcedureArg, ProcedureEntry, ProcedureError, ProcedureKind,
+    FinishedRun, ParameterKind, PausedRun, ProcedureParameter, ProcedureResult, RunProgress, resuming,
 };
 pub(crate) use source::{
+    PausedRaise,
     callback_active, lease_is_active, record_event_refusal, record_event_unavailable,
     record_object_denial, with_event_read,
 };
