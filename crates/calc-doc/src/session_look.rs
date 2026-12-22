@@ -328,7 +328,7 @@ fn dxf_of(
 fn add_format(table: &mut StyleTable, format: &SessionFormat) -> Result<u32, SessionRefusal> {
     if table.fonts.is_empty() {
         table.fonts.push(Font {
-            name: Some("Calibri".into()),
+            name: Some("Aptos Narrow".into()),
             size: Some("11".into()),
             ..Default::default()
         });

@@ -1367,13 +1367,14 @@ fn finish(
             if text.wrap { "pre-wrap" } else { "pre" },
             if text.clip { "clip" } else if text.clip_across { "clip visible" } else { "visible" },
         );
-        if text.clip {
+        let columns = text.clip && text.wrap;
+        if columns {
             // Excel leaves out a line that does not fit whole. Here such a line goes on in a second column, which
-            // starts past the shape's side and is cut off with everything there. The browser cuts a line too long for
-            // its column in the middle of the gap, so that lies past the side too.
+            // starts past the shape's side and is cut off with everything there. A line that does not wrap has no
+            // column: the browser would cut it off at the column's side.
             let _ = write!(
                 out, "<div style=\"flex:none;max-height:{}px;column-count:1;column-fill:auto;column-gap:{}px\">",
-                number((rb - rt - t - b).max(1.0)), number(2.0 * r + 2.0)
+                number((rb - rt - t - b).max(1.0)), number(r + 1.0)
             );
         }
         for paragraph in &text.paragraphs {
@@ -1397,7 +1398,7 @@ fn finish(
             }
             out.push_str("</p>");
         }
-        out.push_str(if text.clip { "</div></div>" } else { "</div>" });
+        out.push_str(if columns { "</div></div>" } else { "</div>" });
     }
     if let Some(math) = &shape.math {
         let [l, t, r, b] = math.inset.map(|v| v * zoom);
@@ -2150,7 +2151,7 @@ mod tests {
         text.clip = true;
         text.inset = [9.6, 4.8, 9.6, 4.8];
         let markup = shape_markup(&shape, 80.0, 40.0, 1.0).unwrap();
-        assert!(markup.contains("overflow:clip;\"><div style=\"flex:none;max-height:30.4px;column-count:1;column-fill:auto;column-gap:21.2px\"><p"), "{markup}");
+        assert!(markup.contains("overflow:clip;\"><div style=\"flex:none;max-height:30.4px;column-count:1;column-fill:auto;column-gap:10.6px\"><p"), "{markup}");
         assert!(markup.ends_with("</p></div></div>"), "{markup}");
     }
 
