@@ -22140,7 +22140,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("both cells have an icon and C5 has none",
                 "['A1', 'A2', 'C5'].map(at => getComputedStyle(document.querySelector(`[data-cell=${at}]`)).backgroundImage.includes('url(')).join() === 'true,true,false'")),
             Action::Click("[data-cell=A2]"),
-            Action::Ribbon("h", &["TabHome.GroupEditingExcel.ClearMenu", "TabHome.GroupEditingExcel.ClearMenu.ClearAll"]),
+            Action::Ribbon("h", &["h-e", "TabHome.GroupEditingExcel.ClearMenu.ClearAll"]),
             Action::Wait(Check::Text("[data-cell=A2]", "")),
         ],
         checks: &[
