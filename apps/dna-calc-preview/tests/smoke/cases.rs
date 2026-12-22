@@ -21733,6 +21733,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='file.page']"),
             Action::Click("[data-dnacalc=file-page] [data-command='file.save-as']"),
             Action::UploadDownloadTo("Book1 (copy).xlsx", "open-file"),
+            // A download leaves the open workbook unsaved.
+            Action::Click("[data-command='file.replace-workbook']"),
             Action::Wait(Check::Js("the copy is open", "__dnaProbe().stamp.model === 0")),
             Action::Click("[data-command='view.app']"),
             Action::Wait(Check::TextContains("[data-page-part=cell-2] output", "28")),
