@@ -411,7 +411,7 @@ fn input(digest: &mut Sha256, input: &CellInput, spelling: FormulaSpelling) {
                 FormulaSpelling::Stored => sized(digest, source.as_bytes()),
                 FormulaSpelling::Display => {
                     // The writer adds file prefixes to functions and LET/LAMBDA bindings.
-                    let display = calc_fml::assist::display_formula(&format!("={source}"));
+                    let display = calc_fml::assist::display_formula_functions(&format!("={source}"));
                     sized(digest, display[1..].as_bytes());
                 }
             }

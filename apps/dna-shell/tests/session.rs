@@ -3337,7 +3337,7 @@ fn notebook_names_a_spill_renames_its_callers_and_defines_a_lambda() {
     };
     assert!(
         created.body.iter().any(|record| matches!(record, InventoryItem::Name { scope: NameScope::Workbook, name, formula, .. }
-            if name == "scopeOrders" && formula == "=_xlfn.ANCHORARRAY(Analysis!$A$10)")),
+            if name == "scopeOrders" && formula == "=Analysis!$A$10#")),
         "Workbook names: {:?}; {}",
         created.body,
         session.notice()

@@ -21780,6 +21780,51 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         checks: &[Check::Rendered("[data-command='app.apply-inputs']", true)],
     },
     Case {
+        name: "Formulas read as Excel writes them: a table's own row, a spill, a whole table",
+        actions: &[
+            Action::WriteCast("ClassicTable"),
+            Action::UploadDownloadTo("ClassicTable.xlsx", "open-file"),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] button:nth-child(1)", "Src")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(1)"),
+            Action::Wait(Check::Text("[data-cell=D3]", "30")),
+            Action::Click("[data-cell=E3]"),
+            Action::Into("formula-bar", "=[@Amount]*2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=E3]", "60")),
+            Action::Click("[data-cell=G3]"),
+            Action::Into("formula-bar", "=EntryTable[@Amount]+1"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=G3]", "31")),
+            Action::Click("[data-cell=G5]"),
+            Action::Into("formula-bar", "=SEQUENCE(3)"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=G7]", "3")),
+            Action::Click("[data-cell=H5]"),
+            Action::Into("formula-bar", "=SUM(G5#)+ROWS(EntryTable)"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=H5]", "18")),
+            Action::Click("[data-cell=E3]"),
+            Action::Wait(Check::Value("formula-bar", "=[@Amount]*2")),
+            Action::Click("[data-cell=H5]"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(G5#)+ROWS(EntryTable)")),
+            Action::Click("[data-command='file.page']"),
+            Action::Click("[data-dnacalc=file-page] [data-command='file.save-as']"),
+            Action::UploadDownloadTo("ClassicTable (copy).xlsx", "open-file"),
+            Action::Click("[data-command='file.replace-workbook']"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicTable (copy).xlsx")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(1)"),
+            Action::Wait(Check::Text("[data-cell=H5]", "18")),
+            Action::Click("[data-cell=H5]"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(G5#)+ROWS(EntryTable)")),
+            Action::Click("[data-cell=G3]"),
+            Action::Wait(Check::Value("formula-bar", "=EntryTable[@Amount]+1")),
+            Action::Click("[data-cell=E3]"),
+            Action::Wait(Check::Value("formula-bar", "=[@Amount]*2")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=E3]", "60"),
+            Check::Text("[data-cell=G3]", "31"),
+    },
         name: "The File page shows what the file states of itself",
         actions: &[
             Action::Click("[data-command='file.page']"),
@@ -21803,7 +21848,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 570;
+const DIALOG_CASES: usize = 571;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -26304,5 +26349,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("authored-view", 566),
     dialog_single_case("classic-ribbon-tabs", 567),
     dialog_single_case("app-journey", 568),
-    dialog_single_case("file-properties", 569),
+    dialog_single_case("formula-spelling", 569),
+    dialog_single_case("file-properties", 570),
 ];

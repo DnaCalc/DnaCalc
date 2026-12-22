@@ -12,18 +12,35 @@
 //! compiler alone decides whether a formula's names resolve.
 
 use crate::syntax::{SyntaxChild, SyntaxKind, SyntaxNode, SyntaxTree, TextSpan, TokenKind, lex};
+pub use crate::reference::display_table_references;
 use calc_func::{FunctionCallTarget, Notation, catalogue};
 
-/// Friendly spelling of recognized function calls, without changing stored formula text.
-/// Tokens keep their syntax roles: strings, sheet/table names and defined names are retained.
-/// Incomplete or unsupported syntax stays exactly as authored.
+/// Stored formula text as Excel shows it to a person, for a formula that stands in no table:
+/// [`display_formula_in`] without one.
 pub fn display_formula(text: &str) -> String {
+    display_formula_in(text, None)
+}
+
+/// Stored formula text as the formula bar shows it, in a cell of the table `own_table` when it
+/// stands in one. The file's function prefixes go, a spill reads `A1#`, the row of a table `[@Qty]`
+/// in that table and `Sales[@Qty]` elsewhere, and a whole table its name (dc-2gup3).
+/// The stored text is unchanged. Strings, sheet names and defined names are retained, and
+/// incomplete or unsupported syntax stays exactly as authored.
+pub fn display_formula_in(text: &str, own_table: Option<&str>) -> String {
+    let shown = crate::eval::display_saved_reference_operators(&display_formula_functions(text));
+    display_table_references(&shown, own_table).unwrap_or(shown)
+}
+
+/// Stored formula text with only its function and parameter names as Excel shows them. Saved
+/// views identify their cells by a digest of this text, so its spelling does not change.
+pub fn display_formula_functions(text: &str) -> String {
     display_formula_tokens(text, false)
 }
 
 /// A formula as read by worksheet FORMULATEXT, which returns #N/A when the
-/// displayed source exceeds 8,192 UTF-16 code units including its leading `=`.
-pub fn worksheet_formula_display(text: &str, legacy: bool) -> Option<String> {
+/// displayed source exceeds 8,192 UTF-16 code units including its leading `=`. `own_table` is the
+/// table the formula's cell stands in.
+pub fn worksheet_formula_display(text: &str, legacy: bool, own_table: Option<&str>) -> Option<String> {
     const LIMIT: usize = 8_192;
     let text = crate::eval::display_saved_reference_operators(text);
     let mut shown = display_formula_tokens(&text, true);
@@ -33,6 +50,9 @@ pub fn worksheet_formula_display(text: &str, legacy: bool) -> Option<String> {
             // Legacy file form omits the explicit intersection of a whole-formula range.
             shown = crate::eval::explicit_legacy_intersections(&shown, |_| None).unwrap_or(shown);
         }
+    }
+    if let Some(tables) = display_table_references(&shown, own_table) {
+        shown = tables;
     }
     // A numeric literal expands to at most 21 units per source byte. A short
     // formula cannot reach the limit even if every byte were a numeric literal.
@@ -166,6 +186,56 @@ mod formula_display_tests {
         ] {
             assert_eq!(display_formula(stored), shown, "{stored}");
         }
+    }
+
+    /// Excel 16.0.20625, engine cases probe-basic and tables: the file's text and Formula2.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn spills_and_tables_show_as_excel_shows_them() {
+        use super::display_formula_in;
+        use crate::reference::stored_table_references;
+        for (stored, inside, outside) in [
+            ("=SUM(_xlfn.ANCHORARRAY(C1))", "=SUM(C1#)", "=SUM(C1#)"),
+            ("=SUM(_xlfn.ANCHORARRAY('My sheet'!$C$1))", "=SUM('My sheet'!$C$1#)", "=SUM('My sheet'!$C$1#)"),
+            ("=_xlfn.ANCHORARRAY(orders)", "=orders#", "=orders#"),
+            ("=\"_xlfn.ANCHORARRAY(C1)\"", "=\"_xlfn.ANCHORARRAY(C1)\"", "=\"_xlfn.ANCHORARRAY(C1)\""),
+            (
+                "=Sales[[#This Row],[Qty]]*Sales[[#This Row],[Price]]",
+                "=[@Qty]*[@Price]",
+                "=Sales[@Qty]*Sales[@Price]",
+            ),
+            (
+                "=Sales[[#This Row],[Unit Price]]+Other[[#This Row],[Qty]]",
+                "=[@[Unit Price]]+Other[@Qty]",
+                "=Sales[@[Unit Price]]+Other[@Qty]",
+            ),
+            (
+                "=SUM(Sales[[#This Row],[Qty]:[Price]])",
+                "=SUM(Sales[@[Qty]:[Price]])",
+                "=SUM(Sales[@[Qty]:[Price]])",
+            ),
+            ("=Sales[[#This Row],[It''s '#1]]", "=[@[It''s '#1]]", "=Sales[@[It''s '#1]]"),
+            ("=ROWS(Sales[])", "=ROWS(Sales)", "=ROWS(Sales)"),
+            ("=SUBTOTAL(109,Sales[Qty])", "=SUBTOTAL(109,[Qty])", "=SUBTOTAL(109,Sales[Qty])"),
+            ("=SUM(Sales[#All])", "=SUM(Sales[#All])", "=SUM(Sales[#All])"),
+            ("=Sales[[#Headers],[Qty]]", "=Sales[[#Headers],[Qty]]", "=Sales[[#Headers],[Qty]]"),
+            ("=SUM(Sales[[Qty]:[Price]])", "=SUM(Sales[[Qty]:[Price]])", "=SUM(Sales[[Qty]:[Price]])"),
+        ] {
+            assert_eq!(display_formula_in(stored, Some("SALES")), inside, "{stored}");
+            assert_eq!(display_formula(stored), outside, "{stored}");
+            // Entered again, each spelling names the same cells in the stored form.
+            for (shown, own) in [(inside, Some("Sales")), (outside, None)] {
+                let tables = |name: &str| name.eq_ignore_ascii_case("Sales");
+                let back = stored_table_references(shown, own, &tables).unwrap_or(shown.to_owned());
+                let operators = crate::eval::display_saved_reference_operators(stored);
+                assert_eq!(back, operators, "{shown}");
+            }
+        }
+        // A parameter keeps its spelling, also where a table or a column has the name.
+        for typed in ["=LAMBDA([Qty],Qty+1)(2)", "=LET(Sales,2,Sales+1)", "=Sales(1)", "='x'!Sales"] {
+            assert_eq!(stored_table_references(typed, Some("Sales"), &|_| true), None, "{typed}");
+        }
+        assert_eq!(stored_table_references("=[@Qty]", None, &|_| true), None);
     }
 
     /// A typed forced call is stored as a literal name (dc-snz.10).

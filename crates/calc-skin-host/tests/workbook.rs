@@ -6443,7 +6443,7 @@ fn a_proposal_group_moves_a_spill_with_an_edit_and_undoes_each_unit() {
         assert_eq!(cell(at(1, 8)).0, "=SEQUENCE(3,2)");
         assert_eq!(cell(at(3, 9)).1, RawValue::Number { bits: 6.0f64.to_bits() });
         // The caller of the spill follows the move, as Excel moves a referenced cut range.
-        assert_eq!(cell(at(6, 1)).0, "=SUM(_xlfn.ANCHORARRAY(H1))");
+        assert_eq!(cell(at(6, 1)).0, "=SUM(H1#)");
         let history = ask(&operator, query::History);
         assert_eq!(history.undo.len(), 3);
         assert_eq!(history.undo[0].group, history.undo[1].group);
@@ -6454,7 +6454,7 @@ fn a_proposal_group_moves_a_spill_with_an_edit_and_undoes_each_unit() {
         if edit_first {
             assert_eq!(cell(at(1, 1)).0, "=SEQUENCE(3,2)");
             assert_eq!(cell(at(1, 8)).0, "");
-            assert_eq!(cell(at(6, 1)).0, "=SUM(_xlfn.ANCHORARRAY(A1))");
+            assert_eq!(cell(at(6, 1)).0, "=SUM(A1#)");
             assert_eq!(cell(at(1, 5)).0, "9");
         } else {
             assert_eq!(cell(at(1, 5)).0, "7");
@@ -6464,7 +6464,7 @@ fn a_proposal_group_moves_a_spill_with_an_edit_and_undoes_each_unit() {
         while host.advance() {}
         assert_eq!(cell(at(1, 1)).0, "=SEQUENCE(3,2)");
         assert_eq!(cell(at(1, 5)).0, "7");
-        assert_eq!(cell(at(6, 1)).0, "=SUM(_xlfn.ANCHORARRAY(A1))");
+        assert_eq!(cell(at(6, 1)).0, "=SUM(A1#)");
         assert_eq!(cell(at(3, 2)).1, RawValue::Number { bits: 6.0f64.to_bits() });
     }
 }
@@ -6542,7 +6542,7 @@ fn redo_of_a_grouped_spill_move_replays_each_unit_in_commit_order() {
         assert_eq!(cell(at(1, 5)).0, "9");
         assert_eq!(cell(at(1, 1)).0, "");
         assert_eq!(cell(at(1, 8)).0, "=SEQUENCE(3,2)");
-        assert_eq!(cell(at(6, 1)).0, "=SUM(_xlfn.ANCHORARRAY(H1))");
+        assert_eq!(cell(at(6, 1)).0, "=SUM(H1#)");
         assert_eq!(cell(at(3, 9)).1, RawValue::Number { bits: 6.0f64.to_bits() });
     }
 }

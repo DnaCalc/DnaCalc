@@ -104,6 +104,9 @@ pub struct Workspace {
     /// The revision of the deployment whose arrangement the person amended. Absent when there was none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deployment: Option<String>,
+    /// The person's Quick Access Toolbar. Absent while they have not changed the ordinary one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qat: Option<crate::qat::Qat>,
 }
 
 /// Saved settings that could not be read.
@@ -128,6 +131,9 @@ impl Workspace {
         let mut faults = repeated(&workspace.views, "views");
         if let Some(arrangement) = &workspace.arrangement {
             faults.extend(arrangement_faults(arrangement).iter().map(|issue| format!("arrangement.{issue}")));
+        }
+        if let Some(qat) = &workspace.qat {
+            faults.extend(qat.faults().iter().map(|fault| format!("qat.{fault}")));
         }
         if faults.is_empty() { Ok(workspace) } else { Err(Unread { reason: faults.join("\n"), newer: false }) }
     }
@@ -166,8 +172,15 @@ impl Workspace {
                 Err(fault) => lost.push(format!("arrangement.{fault}")),
             }
         }
+        if let Some(qat) = members.get("qat").filter(|qat| !qat.is_null()) {
+            match strict::typed::<crate::qat::Qat>(qat) {
+                Ok(qat) if qat.faults().is_empty() => repaired.qat = Some(qat),
+                Ok(qat) => lost.extend(qat.faults().iter().map(|fault| format!("qat.{fault}"))),
+                Err(fault) => lost.push(format!("qat.{fault}")),
+            }
+        }
         for name in members.keys() {
-            if !["schema", "revision", "views", "arrangement", "deployment"].contains(&name.as_str()) {
+            if !["schema", "revision", "views", "arrangement", "deployment", "qat"].contains(&name.as_str()) {
                 lost.push(format!("{name} · Nothing reads this member"));
             }
         }
