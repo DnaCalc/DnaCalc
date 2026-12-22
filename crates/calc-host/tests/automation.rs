@@ -17702,6 +17702,54 @@ fn dc_xki2a__chart_sheet_visibility_uses_the_workbook_tab() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j43xd__a_macro_that_deletes_or_hides_the_active_sheet_shows_the_chart_sheet_beside_it() {
+    for hides in [false, true] {
+        let mut session = HostSession::open(
+            Arc::new(MemorySource::new(include_bytes!(
+                "../../calc-doc/tests/fixtures/preserved_sheets/chart-and-dialog-sheets.xlsx"
+            ).to_vec())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        ).unwrap();
+        session.select_default();
+        let chart = session.host().sheets()[1].id();
+        let (host, model) = setup_session(session);
+        let app = model.application();
+        let sheet = obj(invoke(&model, &app, "ActiveSheet", vec![]).unwrap());
+        assert_eq!(text(&model, &sheet, "Name"), "Data");
+        if hides {
+            invoke_kind(&model, &sheet, "Visible", InvokeKind::Put, vec![AutoValue::Bool(false)]).unwrap();
+        } else {
+            invoke_kind(&model, &sheet, "Delete", InvokeKind::Method, vec![]).unwrap();
+        }
+        let active = obj(invoke(&model, &app, "ActiveSheet", vec![]).unwrap());
+        assert_eq!(text(&model, &active, "Name"), "Chart1", "hides {hides}");
+        assert_eq!(host.session.borrow().active_chart(), Some(chart), "hides {hides}");
+        assert!(matches!(invoke(&model, &app, "Selection", vec![]), Ok(AutoValue::Empty)), "hides {hides}");
+    }
+}
+
+/// A program that only runs macros may never have selected anything.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j43xd__deleting_the_saved_active_sheet_with_nothing_selected_leaves_an_active_sheet() {
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(include_bytes!(
+            "../../calc-doc/tests/fixtures/preserved_sheets/chart-and-dialog-sheets.xlsx"
+        ).to_vec())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    ).unwrap();
+    let (_host, model) = setup_session(session);
+    let app = model.application();
+    let sheet = obj(invoke(&model, &app, "ActiveSheet", vec![]).unwrap());
+    invoke_kind(&model, &sheet, "Delete", InvokeKind::Method, vec![]).unwrap();
+    let active = obj(invoke(&model, &app, "ActiveSheet", vec![]).unwrap());
+    assert_eq!(text(&model, &active, "Name"), "Chart1");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn chart_tab_activation_is_visible_to_automation() {
     use calc_host::automation::{Actor, HostRuntime, ViewCommand};
 

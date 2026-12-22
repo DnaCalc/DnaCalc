@@ -89,7 +89,11 @@ impl WorkbookAutomation {
     pub(crate) fn session_active_sheet(session: &HostSession) -> Option<SheetId> {
         session
             .selected_sheet()
-            .or_else(|| session.host().loaded().active_sheet())
+            .or_else(|| {
+                // The sheet the file was saved on may have been deleted since.
+                let saved = session.host().loaded().active_sheet()?;
+                session.host().model().sheet_by_id(saved).map(|tab| tab.id())
+            })
             .or_else(|| session.host().sheets().first().map(|s| s.id()))
     }
 
