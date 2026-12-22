@@ -1173,9 +1173,8 @@ fn stage_slice<T>(
             let refusal = if host.model.sheet_by_id(*sheet).is_none() {
                 Some("The sheet is unavailable")
             } else if host.loaded.structure_protected() {
+                // Protection of the sheet itself does not refuse it (measured in Excel, dc-e0v7r.2).
                 Some("Workbook structure is protected")
-            } else if host.sheet_edit_refused(*sheet) {
-                Some("The sheet is protected")
             } else if host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet()) {
                 Some("The tab color of a macro sheet cannot be saved (dc-e0v7r.2)")
             } else {
@@ -1350,9 +1349,8 @@ fn stage_slice<T>(
                 .model
                 .definitions()
                 .all_charts()
-                .map(|(_, charts)| charts.len())
-                .sum::<usize>()
-                != host.loaded.sheets().iter().map(|s| s.charts().charts.len()).sum::<usize>();
+                .flat_map(|(_, charts)| charts)
+                .any(|chart| !crate::chart::file_held(host, &chart.part));
             if host.loaded.defined_names_outside_model() != 0
                 || !host.loaded.layout_warnings().is_empty()
                 || host.model.definitions().unloaded_cells().next().is_some()

@@ -8,6 +8,7 @@ use calc_host::{
 };
 use calc_object_model::{AutoError, AutoValue, profile::ApplicationHost};
 use calc_value::{GridArea, ReferenceLike, SheetId};
+use calc_vba::dialog::Served;
 use calc_vba::events::{EventSource, LoadedProject, ModuleKind, ProjectModule};
 use std::{
     cell::Cell,
@@ -132,6 +133,11 @@ impl VbaAutomationHost {
     }
 }
 
+/// The run parks on this error, so VBA never sees it. A typed refusal would count as one in the run's report.
+fn later() -> AutoError {
+    AutoError::excel(1004, "The page has not answered yet")
+}
+
 impl AutomationHost for VbaAutomationHost {
     /// A person is asked by whoever runs the macro, on every platform; `input_box` refuses a run that has nobody.
     fn host_profile(&self) -> calc_host::portability::HostProfile {
@@ -166,6 +172,30 @@ impl AutomationHost for VbaAutomationHost {
                 subject: "_Application.GetOpenFilename".into(),
             }),
         }
+    }
+
+    fn fit_contents(&self, area: GridArea, rows: bool) -> Option<Result<Vec<(u32, f64)>, AutoError>> {
+        let served = calc_vba::dialog::serve(|| Some(DialogQuestion::FitContents { area, rows }))?;
+        Some(match served {
+            Served::Reply(DialogReply::Sizes(sizes)) => Ok(sizes),
+            Served::Later => Err(later()),
+            Served::CannotWait => Err(AutoError::not_modelled("Range.AutoFit where the macro cannot wait for the page", "dc-z412h")),
+            _ => Err(AutoError::not_modelled("Range.AutoFit: the page could not measure this text", "dc-igr0p")),
+        })
+    }
+
+    fn print_worksheet(&self, sheet: SheetId, preview: bool, begin: &mut dyn FnMut() -> bool) -> Option<Result<(), AutoError>> {
+        let served = calc_vba::dialog::serve(|| begin().then_some(DialogQuestion::PrintWorksheet { sheet, preview }))?;
+        Some(match served {
+            Served::Withdrawn | Served::Reply(DialogReply::Printed | DialogReply::Cancelled) => Ok(()),
+            Served::Later => Err(later()),
+            Served::CannotWait => Err(AutoError::not_modelled("Printing where the macro cannot wait for the page", "dc-z412h")),
+            Served::Reply(_) => Err(AutoError::NotAvailableHere {
+                capability: calc_object_model::descriptor::Need::Print,
+                route: None,
+                subject: "_Worksheet.PrintOut".into(),
+            }),
+        })
     }
 
     fn input_box(&self, question: &InputBoxQuestion) -> Result<InputBoxAnswer, AutoError> {

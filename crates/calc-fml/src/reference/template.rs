@@ -13,6 +13,15 @@
 //!
 //! Text the template cannot be sure of has none: a number beside a `:` (a row reference such as
 //! `1:3`, which the A1 speller would read relative to the anchor).
+//!
+//! What a formula reads can also depend on more than its text and its offsets, and the template
+//! says so rather than leave it to the caller to guess (dc-05w1k):
+//!
+//! - the first name of an unquoted sheet span (`A:C!$A$1`, `Jan:Dec!A1`) is spelled like a column
+//!   or a cell, so it is kept both as written and by its offset: two formulas share a template
+//!   only when the text is the same whichever way the binder reads it;
+//! - a structured reference that names no table (`[Qty]`, `[@Qty]`) belongs to the table that
+//!   holds its formula ([`FormulaTemplate::reads_own_table`]).
 
 use super::notation::{self, Spelled};
 use super::{AxisRef, FormulaAnchor};
@@ -31,31 +40,62 @@ pub fn template_key(text: &str, anchor: FormulaAnchor) -> Option<String> {
 /// decodes a stored formula's UTF-16 text into characters once, for its template and, when the
 /// template is new, its compilation).
 pub fn template_key_of_chars(chars: &[char], anchor: FormulaAnchor) -> Option<String> {
-    template_placement_key(chars, anchor).map(|(key, _)| key)
+    formula_template(chars, anchor).map(|template| template.key)
 }
 
-/// The same template together with whether its spelling has the same key at any
-/// position on the anchor's worksheet.
-pub fn template_placement_key(chars: &[char], anchor: FormulaAnchor) -> Option<(String, bool)> {
+/// A formula's template and what else its meaning depends on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FormulaTemplate {
+    /// The template's text ([`template_key`]).
+    pub key: String,
+    /// Whether the formula's text has this key at any position on the anchor's worksheet.
+    pub position_independent: bool,
+    /// Whether the formula holds a bracket group that names no table (`[Qty]`), which is read in
+    /// the table that contains the formula: formulas in two tables share a key and not a meaning,
+    /// so a caller that keeps plans adds that table to the key.
+    pub reads_own_table: bool,
+}
+
+/// The template of the formula `chars` with what else its meaning depends on; `None` as
+/// [`template_key`].
+pub fn formula_template(chars: &[char], anchor: FormulaAnchor) -> Option<FormulaTemplate> {
     let tokens = lex_chars(chars);
     let mut position_independent = true;
+    let mut reads_own_table = false;
     let mut key = String::with_capacity(chars.len() + 16);
     let mut word = String::new();
-    let significant = |index: usize, step: isize| -> Option<TokenKind> {
+    // The `skip`-th token before (`step` -1) or after (`step` 1) a token, whitespace apart.
+    let nth = |index: usize, step: isize, skip: usize| -> Option<TokenKind> {
         let mut at = index as isize + step;
+        let mut left = skip;
         while at >= 0 && (at as usize) < tokens.len() {
             let kind = tokens[at as usize].0;
             if kind != TokenKind::Whitespace {
-                return Some(kind);
+                if left == 0 {
+                    return Some(kind);
+                }
+                left -= 1;
             }
             at += step;
         }
         None
     };
+    let significant = |index: usize, step: isize| nth(index, step, 0);
+    // The `.` of a trim reference (`A.:.A`) stands between an end and its `:`.
+    let ends_range = |index: usize, step: isize| match nth(index, step, 0) {
+        Some(TokenKind::Dot) => nth(index, step, 1) == Some(TokenKind::Colon),
+        next => next == Some(TokenKind::Colon),
+    };
     let at = anchor.cell();
     for (index, &(kind, start, end)) in tokens.iter().enumerate() {
-        let beside_colon = significant(index, 1) == Some(TokenKind::Colon)
-            || significant(index, -1) == Some(TokenKind::Colon);
+        let beside_colon = ends_range(index, 1) || ends_range(index, -1);
+        // `A` of `A:C!$A$1`; not of `Data!A1:Data!B2`, whose first end has its own qualifier.
+        let opens_sheet_span = significant(index, 1) == Some(TokenKind::Colon)
+            && nth(index, 1, 2) == Some(TokenKind::Bang)
+            && significant(index, -1) != Some(TokenKind::Bang);
+        // A bracket group before a `!` is a workbook (`[1]Sheet1!A1`).
+        reads_own_table |=
+            kind == TokenKind::BracketedQualifier && significant(index, 1) != Some(TokenKind::Bang);
         // A cell's spelling is a reference wherever it stands (no name looks like a cell), a
         // row's or a column's only as an end of a range: alone, `A` is a name.
         let spelled = match kind {
@@ -88,39 +128,42 @@ pub fn template_placement_key(chars: &[char], anchor: FormulaAnchor) -> Option<(
             _ => None,
         };
         key.push(char::from(b'A' + kind as u8));
-        match spelled {
-            Some(spelled) => {
-                key.push('<');
-                match spelled {
-                    Spelled::Cell(cell) => {
-                        key.push('c');
-                        position_independent &= matches!(cell.row, AxisRef::Absolute(_))
-                            && matches!(cell.column, AxisRef::Absolute(_));
-                        push_axis(&mut key, cell.row);
-                        push_axis(&mut key, cell.column);
-                    }
-                    Spelled::Row(row) => {
-                        key.push('r');
-                        position_independent &= matches!(row, AxisRef::Absolute(_));
-                        push_axis(&mut key, row);
-                    }
-                    Spelled::Column(column) => {
-                        key.push('k');
-                        position_independent &= matches!(column, AxisRef::Absolute(_));
-                        push_axis(&mut key, column);
-                    }
-                    Spelled::OutsideGrid(_) => unreachable!("kept as written"),
+        let as_written = spelled.is_none() || opens_sheet_span;
+        if as_written {
+            key.push('\u{1}');
+            key.extend(&chars[start..end]);
+            key.push('\u{1}');
+        }
+        if let Some(spelled) = spelled {
+            key.push('<');
+            match spelled {
+                Spelled::Cell(cell) => {
+                    key.push('c');
+                    position_independent &= matches!(cell.row, AxisRef::Absolute(_))
+                        && matches!(cell.column, AxisRef::Absolute(_));
+                    push_axis(&mut key, cell.row);
+                    push_axis(&mut key, cell.column);
                 }
-                key.push('>');
+                Spelled::Row(row) => {
+                    key.push('r');
+                    position_independent &= matches!(row, AxisRef::Absolute(_));
+                    push_axis(&mut key, row);
+                }
+                Spelled::Column(column) => {
+                    key.push('k');
+                    position_independent &= matches!(column, AxisRef::Absolute(_));
+                    push_axis(&mut key, column);
+                }
+                Spelled::OutsideGrid(_) => unreachable!("kept as written"),
             }
-            None => {
-                key.push('\u{1}');
-                key.extend(&chars[start..end]);
-                key.push('\u{1}');
-            }
+            key.push('>');
         }
     }
-    Some((key, position_independent))
+    Some(FormulaTemplate {
+        key,
+        position_independent,
+        reads_own_table,
+    })
 }
 
 /// Appends an axis to a template: `$` and the coordinate, or `~` and the offset, in decimal
@@ -182,12 +225,11 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn position_independence_requires_absolute_axes() {
         let at = anchor(15, 4);
-        let inspect =
-            |formula: &str| template_placement_key(&formula.chars().collect::<Vec<_>>(), at);
-        assert!(inspect("ROW()*4+15").unwrap().1);
-        assert!(inspect("Data!$A$1").unwrap().1);
-        assert!(!inspect("Data!$A1").unwrap().1);
-        assert!(!inspect("R2(10)").unwrap().1);
+        let inspect = |formula: &str| formula_template(&formula.chars().collect::<Vec<_>>(), at);
+        assert!(inspect("ROW()*4+15").unwrap().position_independent);
+        assert!(inspect("Data!$A$1").unwrap().position_independent);
+        assert!(!inspect("Data!$A1").unwrap().position_independent);
+        assert!(!inspect("R2(10)").unwrap().position_independent);
         assert!(inspect("SUM(1:3)").is_none());
     }
 
@@ -219,5 +261,69 @@ mod tests {
         // A sheet named like a cell is kept as written.
         assert_ne!(key("=A1!B2", 1, 1), key("=A2!B3", 2, 1));
         assert_eq!(key("=Data!B2", 1, 1), key("=Data!B3", 2, 1));
+    }
+
+    /// dc-05w1k: sheet names spelled like columns or cells at equal offsets from their formulas
+    /// are different sheets. A fill down keeps its shared template, and so does a range whose two
+    /// ends are qualified.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_sheet_span_keeps_its_names() {
+        let key = |text: &str, row, column| template_key(text, anchor(row, column)).unwrap();
+        for (one, other) in [
+            ("=SUM(A:C!$A$1)", "=SUM(B:C!$A$1)"),
+            ("=SUM(A : C!$A$1)", "=SUM(B : C!$A$1)"),
+            ("=SUM(Jan:Dec!$A$1)", "=SUM(Jao:Dec!$A$1)"),
+            ("=SUM(S1:S3!$A$1)", "=SUM(T1:S3!$A$1)"),
+        ] {
+            assert_ne!(key(one, 5, 5), key(other, 5, 6), "{one} {other}");
+        }
+        assert_eq!(key("=SUM(Jan:Dec!A1)", 5, 5), key("=SUM(Jan:Dec!A2)", 6, 5));
+        assert_eq!(key("=SUM(D!A1:D!B2)", 5, 5), key("=SUM(D!A2:D!B3)", 6, 5));
+    }
+
+    /// dc-05w1k: the ends of a trimmed column range are offsets, as an untrimmed range's are, and
+    /// a trimmed row range has no template.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_trimmed_range_is_read_as_a_range() {
+        let key = |text: &str, row, column| template_key(text, anchor(row, column));
+        for trimmed in ["=ROWS(A.:.A)", "=ROWS(A.:A)", "=ROWS(A:.A)"] {
+            assert_ne!(key(trimmed, 1, 3), key(trimmed, 1, 4), "{trimmed}");
+            let moved = trimmed.replace('A', "B");
+            assert_eq!(key(trimmed, 1, 3), key(&moved, 1, 4), "{trimmed}");
+        }
+        for rows in ["=ROWS(1.:.3)", "=ROWS(1:.3)", "=ROWS(1.:3)"] {
+            assert_eq!(key(rows, 1, 1), None, "{rows}");
+        }
+    }
+
+    /// dc-05w1k: only a bracket group that names no table and no workbook depends on the table
+    /// around the formula.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn an_unqualified_selector_reads_its_own_table() {
+        let own = |text: &str| {
+            formula_template(&text.chars().collect::<Vec<_>>(), anchor(2, 2))
+                .unwrap()
+                .reads_own_table
+        };
+        for text in [
+            "=SUM([Qty])",
+            "=[@Qty]*2",
+            "=SUM(Data![Qty])",
+            "=[[#This Row],[Qty]]",
+        ] {
+            assert!(own(text), "{text}");
+        }
+        for text in [
+            "=SUM(Sales[Qty])",
+            "=Sales[@Qty]",
+            "=[1]Data!A1",
+            "=A1",
+            "=\"[Qty]\"",
+        ] {
+            assert!(!own(text), "{text}");
+        }
     }
 }

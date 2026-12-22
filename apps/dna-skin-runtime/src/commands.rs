@@ -472,7 +472,8 @@ impl Keymap {
         bindings: &[KeyBinding],
         commands: &CommandTable,
     ) -> Result<(), Vec<KeymapError>> {
-        let (parsed, mut errors) = Self::parse_skin_bindings(bindings);
+        let (parsed, errors) = Self::parse_skin_bindings(bindings);
+        let mut errors: Vec<KeymapError> = errors.into_iter().map(|(_, error)| error).collect();
         for source in bindings {
             if commands.spec(&CommandId::from(source.command.as_str())).is_none() {
                 errors.push(KeymapError::UnknownCommand(source.command.clone()));
@@ -493,11 +494,16 @@ impl Keymap {
 
     /// Checks a manifest's binding syntax without requiring the installation's command table.
     pub fn validate_skin_bindings(bindings: &[KeyBinding]) -> Result<(), Vec<KeymapError>> {
-        let (_, errors) = Self::parse_skin_bindings(bindings);
-        if errors.is_empty() { Ok(()) } else { Err(errors) }
+        let errors = Self::skin_binding_errors(bindings);
+        if errors.is_empty() { Ok(()) } else { Err(errors.into_iter().map(|(_, error)| error).collect()) }
     }
 
-    fn parse_skin_bindings(bindings: &[KeyBinding]) -> (Vec<Binding>, Vec<KeymapError>) {
+    /// The same check with the index of the binding at fault.
+    pub fn skin_binding_errors(bindings: &[KeyBinding]) -> Vec<(usize, KeymapError)> {
+        Self::parse_skin_bindings(bindings).1
+    }
+
+    fn parse_skin_bindings(bindings: &[KeyBinding]) -> (Vec<Binding>, Vec<(usize, KeymapError)>) {
         // These keys must remain reachable even when a particular view hasn't mounted.
         const RESERVED: &[&str] = &[
             "Esc", "Ctrl+Z", "Ctrl+Y", "F4", "Ctrl+Enter", "Alt+Q", "Ctrl+Alt+1", "Alt+Shift+1"
@@ -507,7 +513,7 @@ impl Keymap {
         let classic_ready = When::parse("view:classic && mode:ready").expect("built-in context");
         let mut errors = Vec::new();
         let mut parsed: Vec<Binding> = Vec::new();
-        for binding in bindings {
+        for (index, binding) in bindings.iter().enumerate() {
             let chord = Chord::parse(&binding.chord).map_err(|reason| KeymapError::Chord {
                 chord: binding.chord.clone(),
                 reason,
@@ -518,13 +524,13 @@ impl Keymap {
             });
             match (chord, when) {
                 (Ok(chord), Ok(_)) if reserved.contains(&chord) => {
-                    errors.push(KeymapError::Protected(chord));
+                    errors.push((index, KeymapError::Protected(chord)));
                 }
                 (Ok(chord), Ok(when))
                     if (chord == flash_fill && when.overlaps(&classic_ready))
                         || parsed.iter().any(|other| other.chord == chord && other.when.overlaps(&when)) =>
                 {
-                    errors.push(KeymapError::Collision(chord));
+                    errors.push((index, KeymapError::Collision(chord)));
                 }
                 (Ok(chord), Ok(when)) => {
                     parsed.push(Binding {
@@ -534,7 +540,9 @@ impl Keymap {
                         command: CommandId::from(binding.command.as_str()),
                     });
                 }
-                (chord, when) => errors.extend(chord.err().into_iter().chain(when.err())),
+                (chord, when) => {
+                    errors.extend(chord.err().into_iter().chain(when.err()).map(|error| (index, error)));
+                }
             }
         }
         (parsed, errors)
@@ -656,6 +664,15 @@ impl Args {
         }
     }
 
+    /// The arguments an exported schema describes.
+    pub fn from_schema(schema: serde_json::Value) -> Self {
+        match &schema {
+            serde_json::Value::Null => Self::None,
+            serde_json::Value::Object(members) if members.is_empty() => Self::Any,
+            _ => Self::Schema(schema),
+        }
+    }
+
     pub fn check(&self, args: &serde_json::Value) -> Result<(), String> {
         match self {
             Self::None if args.is_null() => Ok(()),
@@ -663,6 +680,19 @@ impl Args {
             Self::Any => Ok(()),
             Self::Schema(schema) => fits(schema, args, "arguments"),
         }
+    }
+}
+
+/// The known commands as a check needs them: what each one takes. A window answers from its command table and
+/// the command line from the list of a full installation.
+pub trait CommandArgs {
+    /// `None` when there is no such command.
+    fn args_of(&self, id: &str) -> Option<Args>;
+}
+
+impl CommandArgs for CommandTable {
+    fn args_of(&self, id: &str) -> Option<Args> {
+        self.spec(&CommandId::from(id)).map(|spec| spec.about.args.clone())
     }
 }
 

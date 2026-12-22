@@ -248,29 +248,23 @@ pub struct ChartView {
     pub size: Option<(f64, f64)>,
 }
 
-/// Excel's 2013 theme in scheme order (dk1, lt1, dk2, lt2, the accents, hlink, folHlink), for a workbook without one.
+/// The Office theme of a workbook that current Excel creates, in scheme order (dk1, lt1, dk2, lt2, the accents,
+/// hlink, folHlink). A workbook without a theme part has it for everything: cells, sheet tabs, charts, tables and
+/// shapes (measured on 16.0.20625, dc-e0v7r.2).
 const OFFICE_THEME: [&str; 12] = [
-    "000000", "FFFFFF", "44546A", "E7E6E6", "4472C4", "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47", "0563C1", "954F72",
+    "000000", "FFFFFF", "0E2841", "E8E8E8", "156082", "E97132", "196B24", "0F9ED5", "A02B93", "4EA72E", "467886", "96607D",
 ];
 
 impl HostState {
     /// The workbook theme's twelve colours as `RRGGBB` in scheme order (dk1, lt1, dk2, lt2, accent1 to
-    /// accent6, hlink, folHlink); empty when the workbook has no theme part (drawing colours, dc-zjsg.2).
+    /// accent6, hlink, folHlink): the Office theme's when the workbook has no theme part.
     pub fn theme_colours(&self) -> &[String] {
-        self.loaded.theme_colors()
-    }
-
-    /// [`Self::resolved_style_color`] for a color chosen from the theme's palette, which a workbook without a theme
-    /// part offers too: Excel's 2013 theme stands in.
-    pub fn resolved_palette_color(&self, color: &calc_doc_model::StyleColor) -> Option<String> {
-        if self.theme_colours().is_empty() && color.theme.is_some() {
-            let office = OFFICE_THEME.map(str::to_owned);
-            return match calc_doc::look::resolve_color(color, &office)? {
-                crate::LookColor::Rgb(rgb) => Some(rgb),
-                crate::LookColor::Indexed(index) => self.indexed_color(index),
-            };
+        static OFFICE: std::sync::LazyLock<Vec<String>> =
+            std::sync::LazyLock::new(|| OFFICE_THEME.iter().map(|&rgb| rgb.to_owned()).collect());
+        match self.loaded.theme_colors() {
+            [] => &OFFICE,
+            own => own,
         }
-        self.resolved_style_color(color)
     }
 
     /// The widths in EMU of the theme's line styles, for a shape's `a:lnRef` (dc-zjsg.2).
@@ -278,18 +272,13 @@ impl HostState {
         self.loaded.theme_line_widths()
     }
 
-    /// The workbook's accent1–accent6, with the same Office fallback for charts and tables.
+    /// The workbook's accent1–accent6; one that its theme does not give is the Office theme's.
     pub fn theme_accent(&self, index: usize) -> Option<String> {
-        let fallback = OFFICE_THEME[4..10].get(index)?;
-        Some(
-            self.loaded
-                .theme_colors()
-                .get(4 + index)
-                .filter(|c| c.len() == 6)
-                .cloned()
-                .unwrap_or_else(|| (*fallback).to_owned()),
-        )
+        let office = OFFICE_THEME[4..10].get(index)?;
+        let own = self.theme_colours().get(4 + index).filter(|c| c.len() == 6);
+        Some(own.map_or_else(|| (*office).to_owned(), Clone::clone))
     }
+
     /// Visible charts and series on `sheet` in drawing order, and the count of unread charts.
     pub fn charts(&self, sheet: SheetId) -> (Vec<ChartView>, usize) {
         self.charts_matching(sheet, |chart| !chart.hidden, false)
@@ -343,7 +332,7 @@ impl HostState {
             None if is_chart_sheet(self, sheet) => &no_charts,
             None => return (Vec::new(), 0),
         };
-        let theme = self.loaded.theme_colors();
+        let theme = self.theme_colours();
         let palette: Vec<String> = (0..6)
             .map(|i| self.theme_accent(i).expect("six theme accents"))
             .collect();

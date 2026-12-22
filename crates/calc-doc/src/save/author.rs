@@ -622,7 +622,10 @@ pub(super) fn plan(
         .definitions()
         .all_shapes()
         .ne(model.definitions().all_shapes());
-    let charts_changed = charts_changed || shapes_changed;
+    // A chart sheet has to be saved with a chart, also when the model has none for it (dc-ls3gu).
+    let charts_changed = charts_changed
+        || shapes_changed
+        || sheets.iter().any(|sheet| super::chart::without_chart(package, sheet, model));
     let sparklines_changed = base
         .definitions()
         .all_sparklines()
