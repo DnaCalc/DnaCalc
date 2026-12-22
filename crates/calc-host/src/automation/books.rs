@@ -791,6 +791,7 @@ impl WorkbookAutomation {
     pub(super) fn register_books(handlers: &mut Handlers<Self>) {
         handlers.on("Application", "OnKey", InvokeKind::Method, Self::on_key);
         handlers.on("Application", "OnTime", InvokeKind::Method, Self::schedule_macro);
+        handlers.on("Application", "Wait", InvokeKind::Method, Self::wait);
         handlers.on("Application", "OnUndo", InvokeKind::Method, Self::on_undo);
         handlers.on(
             "Application",

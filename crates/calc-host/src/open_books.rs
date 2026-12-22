@@ -1,5 +1,5 @@
-//! What the workbooks open in one runtime publish to each other (dc-snz.9): each workbook's own
-//! VBA project, under the workbook's full name. A workbook-qualified call names its provider by
+//! What the workbooks open in one runtime publish to each other: their number of worksheets, and (dc-snz.9)
+//! each workbook's own VBA project, under the workbook's full name. A workbook-qualified call names its provider by
 //! the path its link saved (`[1]!OtherFunc(2)` with a link to `file:///C:\...\provider.xlsm`);
 //! Excel ran it with provider.xlsm open at that path, gave #NAME? with it closed, and gave #NAME?
 //! for a file of the same name open elsewhere (VBA_UDF_NAMES_IN_FILES.md section 2).
@@ -12,6 +12,8 @@ use std::collections::BTreeMap;
 pub(crate) struct OpenProviders {
     generation: Cell<u64>,
     books: RefCell<BTreeMap<u64, (String, calc_fml::CallableTable)>>,
+    /// Each open workbook's number of worksheets, which INFO("numfile") adds up.
+    worksheets: RefCell<BTreeMap<u64, u32>>,
 }
 
 impl OpenProviders {
@@ -32,6 +34,17 @@ impl OpenProviders {
     /// Workbook `book` closed: what it published goes with it.
     pub(crate) fn withdraw(&self, book: u64) {
         self.publish(book, "", None);
+        self.worksheets.borrow_mut().remove(&book);
+    }
+
+    /// Workbook `book` has `count` worksheets.
+    pub(crate) fn set_worksheets(&self, book: u64, count: u32) {
+        self.worksheets.borrow_mut().insert(book, count);
+    }
+
+    /// The worksheets of the workbooks other than `book`.
+    pub(crate) fn other_worksheets(&self, book: u64) -> u32 {
+        self.worksheets.borrow().iter().filter(|(id, _)| **id != book).map(|(_, count)| count).sum()
     }
 
     /// Advances whenever a publication changes.
