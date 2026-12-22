@@ -25,7 +25,7 @@
 pub(crate) mod cell_info;
 mod calendars;
 mod code;
-mod datetime;
+pub(crate) mod datetime;
 mod names;
 mod numerals;
 mod tagged_calendar_names;

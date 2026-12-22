@@ -33,7 +33,7 @@ struct UserFormView(calc_platform_desktop::form_window::FormWindow);
 
 impl calc_vba::forms::FormPresenter for UserFormPresenter {
     fn present(&self, form: &calc_vba::forms::FormWindow) -> Result<Rc<dyn calc_vba::forms::FormView>, String> {
-        let view = calc_platform_desktop::form_window::FormWindow::open(self.0, &form.caption, form.geometry)?;
+        let view = calc_platform_desktop::form_window::FormWindow::open(self.0, &form.caption, form.geometry, form.start_up_position)?;
         Ok(Rc::new(UserFormView(view)))
     }
 }
@@ -41,6 +41,7 @@ impl calc_vba::forms::FormPresenter for UserFormPresenter {
 impl calc_vba::forms::FormView for UserFormView {
     fn visible(&self) -> bool { self.0.visible() }
     fn close(&self) { self.0.close(); }
+    fn corner(&self) -> Option<[f32; 2]> { self.0.corner() }
     fn set_caption(&self, caption: &str) -> Result<(), String> { self.0.set_caption(caption) }
     fn wait_until_closed(&self) -> Result<(), String> { self.0.wait_until_closed() }
 }

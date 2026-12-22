@@ -1,0 +1,90 @@
+[
+  "build 16.0.20625",
+  "SheetProtect label [Protect Sheet...] enabled True",
+  "ReviewProtectWorkbook label [Protect Workbook...] enabled True",
+  "SheetUnprotect no such command",
+  "ProtectWorkbook no such command",
+  {
+    "case": "0 control: nothing done",
+    "rows": [
+      "typed: A1=[1] A2=[2] at A3 sheet protected False structure False | Undo enabled True list(2) [Typing '2' in A2 | Typing '1' in A1] | Redo enabled False list() []",
+      "Ctrl+Z -> A1=[1] A2=[] at A2 sheet protected False structure False | Undo enabled True list(1) [Typing '1' in A1] | Redo enabled True list(1) [Typing '2' in A2]",
+      "Ctrl+Z -> A1=[] A2=[] at A1 sheet protected False structure False | Undo enabled False list() [] | Redo enabled True list(2) [Typing '1' in A1 | Typing '2' in A2]"
+    ]
+  },
+  {
+    "case": "1 Protect Sheet, no password",
+    "rows": [
+      "typed: A1=[1] A2=[2] at A3 sheet protected False structure False | Undo enabled True list(2) [Typing '2' in A2 | Typing '1' in A1] | Redo enabled False list() []",
+      "sheet1: NUIDialog [Protect Sheet] 293x427 focus RICHEDIT60W",
+      "after: A1=[1] A2=[2] at A3 sheet protected True structure False | Undo enabled False list() [] | Redo enabled False list() []",
+      "Ctrl+Z -> A1=[1] A2=[2] at A3 sheet protected True structure False | Undo enabled False list() [] | Redo enabled False list() []",
+      "Ctrl+Z -> A1=[1] A2=[2] at A3 sheet protected True structure False | Undo enabled False list() [] | Redo enabled False list() []"
+    ]
+  },
+  {
+    "case": "2 Protect Sheet, Unprotect Sheet",
+    "rows": [
+      "typed: A1=[1] A2=[2] at A3 sheet protected False structure False | Undo enabled True list(2) [Typing '2' in A2 | Typing '1' in A1] | Redo enabled False list() []",
+      "protected: A1=[1] A2=[2] at A3 sheet protected True structure False | Undo enabled False list() [] | Redo enabled False list() []",
+      "unprotected: A1=[1] A2=[2] at A3 sheet protected False structure False | Undo enabled False list() [] | Redo enabled False list() []",
+      "Ctrl+Z -> A1=[1] A2=[2] at A3 sheet protected False structure False | Undo enabled False list() [] | Redo enabled False list() []",
+      "Ctrl+Z -> A1=[1] A2=[2] at A3 sheet protected False structure False | Undo enabled False list() [] | Redo enabled False list() []"
+    ]
+  },
+  {
+    "case": "3a Protect Workbook",
+    "rows": [
+      "typed: A1=[1] A2=[2] at A3 sheet protected False structure False | Undo enabled True list(2) [Typing '2' in A2 | Typing '1' in A1] | Redo enabled False list() []",
+      "book1: bosa_sdm_XL9 [Protect Structure and Windows] 284x188 focus EDTBX",
+      "after: A1=[1] A2=[2] at A3 sheet protected False structure True | Undo enabled True list(2) [Typing '2' in A2 | Typing '1' in A1] | Redo enabled False list() []",
+      "Ctrl+Z -> A1=[1] A2=[] at A2 sheet protected False structure True | Undo enabled True list(1) [Typing '1' in A1] | Redo enabled True list(1) [Typing '2' in A2]",
+      "Ctrl+Z -> A1=[] A2=[] at A1 sheet protected False structure True | Undo enabled False list() [] | Redo enabled True list(2) [Typing '1' in A1 | Typing '2' in A2]"
+    ]
+  },
+  {
+    "case": "3b Protect Workbook, Unprotect",
+    "rows": [
+      "typed: A1=[1] A2=[2] at A3 sheet protected False structure False | Undo enabled True list(2) [Typing '2' in A2 | Typing '1' in A1] | Redo enabled False list() []",
+      "protected: A1=[1] A2=[2] at A3 sheet protected False structure True | Undo enabled True list(2) [Typing '2' in A2 | Typing '1' in A1] | Redo enabled False list() []",
+      "unprotected: A1=[1] A2=[2] at A3 sheet protected False structure False | Undo enabled True list(2) [Typing '2' in A2 | Typing '1' in A1] | Redo enabled False list() []",
+      "Ctrl+Z -> A1=[1] A2=[] at A2 sheet protected False structure False | Undo enabled True list(1) [Typing '1' in A1] | Redo enabled True list(1) [Typing '2' in A2]",
+      "Ctrl+Z -> A1=[] A2=[] at A1 sheet protected False structure False | Undo enabled False list() [] | Redo enabled True list(2) [Typing '1' in A1 | Typing '2' in A2]"
+    ]
+  },
+  {
+    "case": "4a Protect Sheet cancelled",
+    "rows": [
+      "typed: A1=[1] A2=[2] at A3 sheet protected False structure False | Undo enabled True list(2) [Typing '2' in A2 | Typing '1' in A1] | Redo enabled False list() []",
+      "after: A1=[1] A2=[2] at A3 sheet protected False structure False | Undo enabled True list(2) [Typing '2' in A2 | Typing '1' in A1] | Redo enabled False list() []",
+      "Ctrl+Z -> A1=[1] A2=[] at A2 sheet protected False structure False | Undo enabled True list(1) [Typing '1' in A1] | Redo enabled True list(1) [Typing '2' in A2]",
+      "Ctrl+Z -> A1=[] A2=[] at A1 sheet protected False structure False | Undo enabled False list() [] | Redo enabled True list(2) [Typing '1' in A1 | Typing '2' in A2]"
+    ]
+  },
+  {
+    "case": "4b Unprotect Sheet with a wrong password",
+    "rows": [
+      "typed: A1=[2] A2=[] at A1 sheet protected False structure False | Undo enabled True list(2) [Typing '2' in A1 | Typing '1' in A1] | Redo enabled False list() []",
+      "focus: NUIDialog [Protect Sheet] 293x427 focus RICHEDIT60W",
+      "typed: NUIDialog [Protect Sheet] 293x427 focus RICHEDIT60W",
+      "confirm: NUIDialog [Confirm Password] 300x179 focus RICHEDIT60W",
+      "protected: A1=[2] A2=[] at A1 sheet protected True structure False | Undo enabled False list() [] | Redo enabled False list() []",
+      "unprotect: NUIDialog [Unprotect Sheet] 360x103 focus RICHEDIT60W",
+      "wrong: NUIDialog [Microsoft Excel] 375x202 focus NetUIHWND",
+      "after: A1=[2] A2=[] at A1 sheet protected True structure False | Undo enabled False list() [] | Redo enabled False list() []",
+      "Ctrl+Z -> A1=[2] A2=[] at A1 sheet protected True structure False | Undo enabled False list() [] | Redo enabled False list() []",
+      "Ctrl+Z -> A1=[2] A2=[] at A1 sheet protected True structure False | Undo enabled False list() [] | Redo enabled False list() []"
+    ]
+  },
+  {
+    "case": "5 Ctrl+Z, Protect Sheet, Ctrl+Y",
+    "rows": [
+      "typed: A1=[1] A2=[2] at A3 sheet protected False structure False | Undo enabled True list(2) [Typing '2' in A2 | Typing '1' in A1] | Redo enabled False list() []",
+      "Ctrl+Z -> A1=[1] A2=[] at A2 sheet protected False structure False | Undo enabled True list(1) [Typing '1' in A1] | Redo enabled True list(1) [Typing '2' in A2]",
+      "protected: A1=[1] A2=[] at A2 sheet protected True structure False | Undo enabled False list() [] | Redo enabled False list() []",
+      "Ctrl+Y -> a window came up: [] A1=[1] A2=[] at A2 sheet protected True structure False | Undo enabled False list() [] | Redo enabled False list() []",
+      "Ctrl+Z -> A1=[1] A2=[] at A2 sheet protected True structure False | Undo enabled False list() [] | Redo enabled False list() []",
+      "Ctrl+Z -> A1=[1] A2=[] at A2 sheet protected True structure False | Undo enabled False list() [] | Redo enabled False list() []"
+    ]
+  }
+]

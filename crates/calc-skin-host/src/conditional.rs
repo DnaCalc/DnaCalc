@@ -235,6 +235,9 @@ pub(crate) fn prepare(
         return Ok((prepare_change(state, sheet, revision, None, change)?, areas));
     }
     let (mut rank, mut percentage) = (0, false);
+    // Where the relative references of the stored formula start.
+    let origin = areas.first().map(|area| address::local_area(GridArea::cell(area.first())))
+        .ok_or_else(|| invalid("Select cells to format"))?;
     let (kind, operator, formulas) = match &rule.test {
         ConditionalTest::Formula(formula) => ("expression", "", vec![formula.clone()]),
         ConditionalTest::CellValue {
@@ -259,6 +262,13 @@ pub(crate) fn prepare(
                 (false, _) => "stdDev",
             };
             (if *below { "belowAverage" } else { "aboveAverage" }, bound, Vec::new())
+        }
+        ConditionalTest::Contains(text) if text.is_empty() => return Err(invalid("Enter the text to look for")),
+        ConditionalTest::Contains(text) => {
+            ("containsText", text.as_str(), vec![calc_formula_host::cf::contains_formula(text, &origin)])
+        }
+        ConditionalTest::Dates(period) => {
+            ("timePeriod", period.name(), vec![calc_formula_host::cf::period_formula(period.name(), &origin)])
         }
         ConditionalTest::Repeated { unique } => {
             (if *unique { "uniqueValues" } else { "duplicateValues" }, "", Vec::new())

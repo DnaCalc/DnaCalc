@@ -568,7 +568,12 @@ fn database(
                 let replaces = match best.as_ref().and_then(CalcValue::as_number) {
                     None => true,
                     Some(prior) => {
-                        let order = super::comparison::overflow_numbers(site, n, prior)?;
+                        // Bit for bit as MAX and MIN, not to 15 digits as the operators compare:
+                        // 2^53 is above 2^53 - 1 (Excel 16.0.20625, dc-7odft).
+                        let order = match n.partial_cmp(&prior) {
+                            Some(order) => order,
+                            None => super::comparison::overflow_numbers(site, n, prior)?,
+                        };
                         if kind == Kind::Max { order.is_gt() } else { order.is_lt() }
                     }
                 };

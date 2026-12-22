@@ -42,3 +42,35 @@ S 11).
 - `formulas2.tsv`: 1,405 formulas through Formula, and 10 through Formula2 with the cell below each.
 - `existing2.tsv`: 560 entries over other formats, 13 of them in General cells. `protected.tsv`: 14 entries in a protected sheet.
 - No entry was refused. The author's name was taken out of `formats2.xlsx` afterwards.
+
+## Typed signs, pasted and replaced text (dc-g0n31, round three)
+
+Excel 16.0.20625, South African region, asked 2026-12-22. A1 = 7 in the typed cases.
+
+**`typed-signs.tsv`: keys sent to the grid, then Enter.** A number stays a number (`+5`, `-R5`, `-1 1/2`, `+50%`, `- 5`, `+1e3`).
+Anything else that starts with + or - becomes a formula, which `Range.Formula` does not do:
+
+| Typed | Formula |
+|---|---|
+| `+A1`, `-A1`, `+ A1`, `+"a"`, `+sum(a1,1)` | `=+A1`, `=-A1`, `=+ A1`, `=+"a"`, `=+SUM(A1,1)` |
+| `+abc`, `-abc` | `=+abc`, `=-abc`: #NAME? |
+| `--5`, `+-5`, `--A1` | `=--5`, `=+-5`, `=--A1` |
+| `++5`, `-+5`, `+5-3`, `+1/2` | `=+5`, `=-5`, `=5-3`, `=1/2`: a + directly before a number goes |
+| `-1/2`, `-(5)`, `+(5)`, `-TRUE` | `=-1/2`, `=-(5)`, `=+(5)`, `=-TRUE` |
+| `-1:30` | `=-1:30`, rows 1 to 30 negated: #SPILL! |
+| `+2020-01-03` | `=2020-1-3`: 2016 |
+
+`+` and `-` alone stay text. `+1:30`, `+$5`, `@A1` and `@abc` were not accepted: the cell stayed in edit, and what Excel shows
+then was not recorded. In a Text cell all stay text. In a `0.00%` cell `-5` is -5%, and `-1:30` becomes `=-1:30%`. `=+A1`
+over a date in a General cell takes the date's format.
+
+**`pasted.tsv`: plain text on the clipboard, pasted by `Worksheet.Paste`,** 31 texts over eight formats. It is read like
+typing, in the user's region and with the same formats, and `+A1`, `-A1`, `--5` and `-1:30` become formulas. In a Text cell
+all stay text. A leading apostrophe stays part of the text (`'50%`).
+
+**`replaced.tsv`: `Range.Replace`.** The new text is read in the user's region and takes the same formats, but like
+`FormulaLocal`: `+A1`, `--5` and `-1:30` stay text, and a leading apostrophe is a prefix. A Text cell does not keep
+text: `50%` there becomes 0.5 with `0%`, `001` becomes 1, and `=1/2` a formula. A replacement inside `50%` works on the
+text `50%`: 5 by 6 gives 60%, and % by nothing gives 50, shown as 5000%.
+
+Not asked: a US region. This would need the PC's region changed.
