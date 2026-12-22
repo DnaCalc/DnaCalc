@@ -126,6 +126,7 @@ mod tests {
                 solid_fill: None,
                 fill_art: None,
                 conditional_fill: None,
+                mark: None,
                 pivot_reference: pivot.clone(),
                 hyperlink: hyperlink.clone(),
                 review: review.clone(),
