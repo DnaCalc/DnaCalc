@@ -126,6 +126,6 @@ Between these steps, below 1240 px, Queries & Connections takes any width from 8
 - A workbook's own commands (`documentControls` in the file) stand after the shared ones and go on with the same digits:
   four shared ones took 1 to 4, the workbook's first took 5. In another workbook's window they are not there.
 - When the toolbar has no room, the commands at the end go behind a button `More controls`, at the place of the
-  Customize button. The commands that still show keep their key tips. At 1200 px 25 of 36 commands showed.
+  Customize button. The commands that still show keep their key tips. At 1200 px 22 of 36 commands showed.
 - Shown by default: AutoSave (1), Save (2), Undo (3), Redo (4), above the ribbon in the title bar. This Excel's profile has
   never had its toolbar customized; a profile made new was not looked at.
