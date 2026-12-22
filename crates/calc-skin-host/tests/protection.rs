@@ -332,3 +332,123 @@ fn dc_7z17s__selecting_stays_where_the_protection_lets_it() {
     assert_eq!(press(K::Enter), (8, 1), "a locked cell too");
     assert_eq!(press(K::Tab), (2, 2));
 }
+
+/// Microsoft's documentation of Worksheet.Protect: a person changes the choices of a filter that is there, and does not
+/// switch it on or off. Links, notes and scenarios as in docs/plan/windows-evidence/mvf1.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_5m6h8__a_person_filters_links_and_annotates_where_the_list_allows_it() {
+    let page = Page::with_cells();
+    let sheet = page.sheet();
+    let target = ProtectionTarget::Sheet(sheet);
+    let list = Area(key(sheet, 1, 1), key(sheet, 3, 1));
+    let toggle = || ModelChange::ToggleAutoFilter { selected: list };
+    let only_two = || ModelChange::SetColumnFilter { at: key(sheet, 1, 1), values: vec!["2".into()], blank: false, clear: false };
+    let clear = || ModelChange::ClearFilter { at: key(sheet, 1, 1) };
+    let link = |row, column| ModelChange::SetCellHyperlink {
+        at: key(sheet, row, column),
+        target: HyperlinkTarget::External { address: "https://example.org".into(), location: None },
+        display: None,
+        tooltip: None,
+    };
+    let unlink = |row, column| ModelChange::Clear { areas: vec![one(sheet, row, column)], what: ClearWhat::Links };
+    let note = || ModelChange::ReviewCell {
+        at: key(sheet, 1, 1),
+        change: ReviewChange::NewNote { author: "Reader".into(), text: "Look".into() },
+    };
+    let rename = || ModelChange::EditScenario {
+        scenario: ScenarioRef { sheet, name: "Low".into() },
+        change: ScenarioChange::Rename { to: "High".into() },
+    };
+    let protected = |change: ModelChange| {
+        let answer = page.commit(change.clone());
+        assert!(matches!(answer, Err(Refusal::Protected(_))), "{change:?}: {answer:?}");
+    };
+    let choices = || {
+        let entries = query::ColumnEntries { at: key(sheet, 1, 1), use_validation: true };
+        page.port.ask(entries.request(), BUDGET)
+    };
+    page.commit(ModelChange::SaveScenarioCells {
+        scenario: ScenarioRef { sheet, name: "Low".into() },
+        areas: vec![one(sheet, 2, 1)],
+    }).unwrap();
+
+    // Without a filter there is nothing to change, whatever is ticked.
+    let base = SheetAllowance::default();
+    let filter = SheetAllowance { filter: true, ..base };
+    page.protect(target, filter, None).unwrap();
+    protected(toggle());
+    protected(ModelChange::FilterByCell { at: key(sheet, 2, 1), by: CellFilter::Value });
+    page.unprotect(target, None).unwrap();
+    page.commit(toggle()).unwrap();
+
+    page.protect(target, base, None).unwrap();
+    for change in [toggle(), only_two(), clear(), link(2, 2), note()] {
+        protected(change);
+    }
+    assert!(matches!(choices(), Err(Refusal::Protected(_))));
+    protected(rename());
+    page.commit(ModelChange::Enter { at: key(sheet, 4, 4), text: "5".into() }).unwrap();
+    page.commit(ModelChange::SaveScenarioCells {
+        scenario: ScenarioRef { sheet, name: "Added".into() },
+        areas: vec![one(sheet, 4, 4)],
+    }).unwrap();
+    page.unprotect(target, None).unwrap();
+
+    page.protect(target, filter, None).unwrap();
+    choices().unwrap();
+    page.commit(only_two()).unwrap();
+    let hidden = |row| page.host.with_session(SelectionCause::History, |book| {
+        let filter = book.host().model().definitions().auto_filter(sheet.id()).unwrap();
+        filter.filtered_rows.contains(&row)
+    });
+    assert!(hidden(2) && !hidden(3));
+    page.commit(ModelChange::ReapplyFilter { at: key(sheet, 1, 1) }).unwrap();
+    page.commit(clear()).unwrap();
+    assert!(!hidden(2));
+    page.commit(ModelChange::FilterByCell { at: key(sheet, 2, 1), by: CellFilter::Value }).unwrap();
+    assert!(!hidden(2) && hidden(3));
+    protected(toggle());
+    page.unprotect(target, None).unwrap();
+
+    page.protect(target, SheetAllowance { insert_hyperlinks: true, objects: true, scenarios: true, ..base }, None).unwrap();
+    page.commit(link(2, 2)).unwrap();
+    page.commit(unlink(2, 2)).unwrap();
+    protected(link(2, 1));
+    protected(unlink(2, 1));
+    page.commit(note()).unwrap();
+    page.commit(ModelChange::Clear { areas: vec![one(sheet, 1, 1)], what: ClearWhat::Notes }).unwrap();
+    page.commit(rename()).unwrap();
+}
+
+/// Pasting into unlocked cells brings the format along, without "Format cells" (mvf1: Copy and PasteSpecial).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_5m6h8__a_paste_into_unlocked_cells_brings_its_format() {
+    let page = Page::with_cells();
+    let sheet = page.sheet();
+    page.commit(ModelChange::FormatCells {
+        areas: vec![one(sheet, 1, 1)],
+        format: Box::new(CellFormatting { bold: Some(true), ..Default::default() }),
+    }).unwrap();
+    page.protect(ProtectionTarget::Sheet(sheet), SheetAllowance::default(), None).unwrap();
+    let workbook = page.book().stamp.workbook;
+    page.port.run(Operation::CopyCells { workbook, copy: 1, from: one(sheet, 1, 1) }).unwrap();
+    let paste = |row, column, part| page.commit(ModelChange::PasteCopied {
+        copy: 1,
+        to: one(sheet, row, column),
+        contents: PasteContents::Special { part, transpose: false, skip_blanks: false, arithmetic: None },
+    });
+    assert!(paste(2, 1, PastePart::All).is_err());
+    paste(2, 2, PastePart::All).unwrap();
+    paste(4, 4, PastePart::Formats).unwrap();
+    assert_eq!(page.input(2, 2), "3");
+    page.host.with_session(SelectionCause::History, |book| {
+        let host = book.host();
+        for (row, column) in [(2, 2), (4, 4)] {
+            let at = key(sheet, row, column);
+            let at = calc_host::value::CellKey::new(sheet.id(), at.2, at.3).unwrap();
+            assert_eq!(host.cell_style(at), host.cell_style(calc_host::value::CellKey::new(sheet.id(), 1, 1).unwrap()));
+        }
+    });
+}

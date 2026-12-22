@@ -355,6 +355,8 @@ pub enum VisualRule {
 pub enum VisualThreshold {
     Lowest,
     Highest,
+    /// Excel's own end of a data bar with a [`BarFill`]: zero, or the values' end beyond it.
+    Automatic,
     Number(String),
     Percent(String),
     Percentile(String),
@@ -364,6 +366,7 @@ pub enum VisualThreshold {
 pub fn new_visual_rule(areas: Vec<GridArea>, rule: &VisualRule) -> Result<ConditionalRuleSource, String> {
     let threshold = |at: &VisualThreshold| {
         let (kind, value) = match at {
+            VisualThreshold::Automatic => return Err("Only a data bar with a solid or gradient fill has automatic ends".into()),
             VisualThreshold::Lowest => return Ok("<cfvo type=\"min\"/>".to_owned()),
             VisualThreshold::Highest => return Ok("<cfvo type=\"max\"/>".to_owned()),
             VisualThreshold::Number(value) => ("num", value),
@@ -387,14 +390,17 @@ pub fn new_visual_rule(areas: Vec<GridArea>, rule: &VisualRule) -> Result<Condit
             ("colorScale", format!("<colorScale>{thresholds}{colors}</colorScale>"))
         }
         VisualRule::DataBar { low, high, rgb, show_value, fill } => {
+            // An older reader of the file takes the lowest and highest value for an automatic end.
+            let plain = |at: &VisualThreshold, end| threshold(if fill.is_some() && *at == VisualThreshold::Automatic { &end } else { at });
             let bar = format!("<dataBar minLength=\"0\" maxLength=\"100\" showValue=\"{}\">{}{}{}</dataBar>",
-                u8::from(*show_value), threshold(low)?, threshold(high)?, color(*rgb));
+                u8::from(*show_value), plain(low, VisualThreshold::Lowest)?, plain(high, VisualThreshold::Highest)?, color(*rgb));
             let Some(fill) = fill else {
                 return visual_source(areas, "dataBar", &bar, "");
             };
-            let extended = |at: &VisualThreshold| Ok::<_, String>(match at {
-                VisualThreshold::Lowest => "<x14:cfvo type=\"autoMin\"/>".to_owned(),
-                VisualThreshold::Highest => "<x14:cfvo type=\"autoMax\"/>".to_owned(),
+            let extended = |at: &VisualThreshold, automatic: &str| Ok::<_, String>(match at {
+                VisualThreshold::Automatic => format!("<x14:cfvo type=\"{automatic}\"/>"),
+                VisualThreshold::Lowest => "<x14:cfvo type=\"min\"/>".to_owned(),
+                VisualThreshold::Highest => "<x14:cfvo type=\"max\"/>".to_owned(),
                 VisualThreshold::Number(value) | VisualThreshold::Percent(value) | VisualThreshold::Percentile(value) => {
                     let kind = match at {
                         VisualThreshold::Number(_) => "num",
@@ -407,7 +413,7 @@ pub fn new_visual_rule(areas: Vec<GridArea>, rule: &VisualRule) -> Result<Condit
             });
             let [red, green, blue] = rgb;
             let (rule, list) = conditional_bars::authored(
-                *fill, &format!("FF{red:02X}{green:02X}{blue:02X}"), &extended(low)?, &extended(high)?);
+                *fill, &format!("FF{red:02X}{green:02X}{blue:02X}"), &extended(low, "autoMin")?, &extended(high, "autoMax")?);
             return visual_source(areas, "dataBar", &(bar + &rule), &list);
         }
         VisualRule::IconSet { name, reverse, show_value } => {

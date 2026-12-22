@@ -22214,11 +22214,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-field='conditional.kind'] [value='all']"),
             Action::Choose("[data-field='conditional.format-style']", "Data Bar"),
             Action::Wait(Check::Rendered("[data-field='conditional.bar-color']", true)),
+            Action::Choose("[data-field='conditional.bar-minimum']", "Lowest value"),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dialog='conditional-new-rule']")),
-            Action::Wait(Check::Js("the highest value has a bar and the lowest none", "(() => { \
+            Action::Wait(Check::Js("the highest value has a solid bar and the lowest none", "(() => { \
                 const paint = at => getComputedStyle(document.querySelector(`[data-cell=${at}]`)).backgroundImage; \
-                return paint('A3').includes('linear-gradient(90deg') && !paint('A1').includes('90deg'); })()")),
+                const solid = 'linear-gradient(rgb(99, 142, 198) 0px'; \
+                return paint('A3').includes(solid) && !paint('A3').includes('90deg') && !paint('A1').includes(solid); })()")),
             Action::Keys("grid", "\u{e03a}hln"),
             Action::Wait(Check::Rendered("[data-dialog='conditional-new-rule'][data-dialog-ready='true']", true)),
             Action::Click("[data-field='conditional.kind'] [value='all']"),
@@ -22969,10 +22971,55 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    // dc-5m6h8: with "Use AutoFilter" ticked a person changes the choices of a filter, and does not switch it off.
+    Case {
+        name: "A protected sheet filters through its arrows where Use AutoFilter is ticked, and keeps the filter",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "Size\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A2")),
+            Action::Keys("grid", "1\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A3")),
+            Action::Keys("grid", "2\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "2")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e009}\u{e008}l\u{e000}"),
+            Action::Wait(Check::Attr("[data-cell=A1]", "data-filter-header", "true")),
+            Action::Ribbon("r", &["r-p-s"]),
+            Action::Wait(Check::Rendered("[data-dialog='protect-sheet'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='allow.filter']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::Click("[data-cell=A1]"),
+            Action::KeyChord("\u{e00a}", "\u{e015}"),
+            Action::Wait(Check::Rendered("[role=dialog][aria-label=AutoFilter]", true)),
+            Action::SetChecked("[aria-label='Filter values'] input[value='1']", false),
+            Action::Click("[role=dialog][aria-label=AutoFilter] .dna-filter-list-buttons button:first-child"),
+            Action::Wait(Check::Js("row 2 is hidden", "!document.querySelector('[data-cell=A2]')?.getBoundingClientRect().height")),
+            Action::Keys("grid", "\u{e009}\u{e008}l\u{e000}"),
+            Action::Wait(Check::TextContains("strip", "protected")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A3]", "2"),
+            Check::Attr("[data-cell=A1]", "data-filter-header", "true"),
+        ],
+    },
+    // dc-1vsn6.6 item 2: the window checks what its views ask of it after the first frame, and says what it found.
+    Case {
+        name: "the window checks its views when it starts and finds nothing missing",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Wait(Check::Js(
+                "the check ran on Classic and found no fault",
+                "(found => !!found && found.views.includes('classic') && found.faults.length === 0)(__dnaProbe().composition)",
+            )),
+        ],
+        checks: &[Check::Js("no view outside the window's own was checked", "__dnaProbe().composition.views.every(view => !view.startsWith('custom.'))")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 597;
+const DIALOG_CASES: usize = 599;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -27501,4 +27548,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("list-node-and-draft", 594),
     dialog_single_case("classic-typed-sign", 595),
     dialog_single_case("classic-view-switches", 596),
+    dialog_single_case("protected-filter", 597),
+    dialog_single_case("start-check", 598),
 ];

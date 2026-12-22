@@ -38,7 +38,8 @@ cargo xtask fuzz smart explore [--looks N] [--seed N] [FUNCTION...]    our side 
 cargo xtask fuzz smart recheck [--folder F]    judges the findings again with today's code
 cargo xtask fuzz smart keep [--folder F] [FUNCTION...]    makes the findings permanent tests
 cargo xtask fuzz smart status [--folder F]
-F is ~/function-fuzzer unless given; while a file PAUSE is in it, or the --reserved file is there, nothing is asked";
+F is ~/function-fuzzer unless given; nothing is asked while a file PAUSE is in it, or while the --reserved file is there
+(~/codex-runs/EXCEL-RESERVED unless given)";
 
 /// After this many questions that kept Excel busy or ended it, the run ends: six within an hour close the
 /// service to everyone.
@@ -66,7 +67,7 @@ fn options(args: &[String]) -> Result<Options, String> {
         folder: home.join("function-fuzzer"),
         endpoint: None,
         seed: None,
-        reserved: None,
+        reserved: Some(home.join("codex-runs/EXCEL-RESERVED")),
         culture: "en-ZA".to_owned(),
         looks: 20_000,
         functions: Vec::new(),

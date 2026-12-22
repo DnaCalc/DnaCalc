@@ -48,6 +48,7 @@ pub enum Failure {
     Timeout,
     WorkerDown(String),
     /// Six slow or fatal questions within the hour: the service takes no more of this kind now.
+    /// Or somebody has reserved Excel ([`reserved`]).
     Busy(String),
     /// The formula kept Excel busy past the service's limit.
     Deadline(String),
@@ -229,12 +230,32 @@ pub fn ask_sheet(
     Ok((given, source(&reply)?.0.clone()))
 }
 
-/// Sends every question at once and waits up to `wait` for all of them together.
+/// Why nobody may use Excel now, by the text of `~/codex-runs/EXCEL-RESERVED`: a planned slot that
+/// needs a quiet PC, as a timing does. Small questions may go on in any other slot.
+fn reserved(slot: &str) -> Option<String> {
+    let words = slot.to_lowercase();
+    let quiet = words
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|word| ["jit", "quiet", "timing", "timings"].contains(&word));
+    quiet.then(|| format!("Excel is reserved: {}", slot.trim()))
+}
+
+/// The text of the reservation. The tests have an Excel of their own, which nobody reserves.
+fn slot() -> Option<String> {
+    let home = std::env::var_os("HOME").filter(|_| cfg!(not(test)))?;
+    std::fs::read_to_string(std::path::Path::new(&home).join("codex-runs/EXCEL-RESERVED")).ok()
+}
+
+/// Sends every question at once and waits up to `wait` for all of them together. Sends none while
+/// Excel is [`reserved`].
 pub fn ask(
     client: &Client,
     questions: &[Question],
     wait: Duration,
 ) -> Vec<Result<Reading, Failure>> {
+    if let Some(why) = slot().as_deref().and_then(reserved) {
+        return questions.iter().map(|_| Err(Failure::Busy(why.clone()))).collect();
+    }
     let started = Instant::now();
     let sent: Vec<_> = questions
         .iter()
@@ -420,6 +441,15 @@ mod tests {
         let cells = cells();
         let question = Question { cells: &cells, formula: "=A1*2" };
         ask(&service.client, &[question], wait).remove(0)
+    }
+
+    #[test]
+    fn a_slot_that_needs_a_quiet_pc_keeps_every_question_back() {
+        let why = reserved("JIT timing until 04:00, planning thread\n").unwrap();
+        assert_eq!(why, "Excel is reserved: JIT timing until 04:00, planning thread");
+        assert!(reserved("Windows tests; then a quiet PC").is_some());
+        assert_eq!(reserved("Windows tests until 03:00"), None);
+        assert_eq!(reserved(""), None);
     }
 
     #[test]

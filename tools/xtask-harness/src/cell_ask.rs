@@ -486,12 +486,10 @@ fn ask_when_free(
         let put_off: Vec<usize> = (0..answers.len())
             .filter(|i| matches!(answers[*i], Err(Failure::Busy(_))))
             .collect();
-        if put_off.is_empty() {
+        let Some(Err(why)) = put_off.first().map(|i| &answers[*i]) else {
             return answers;
-        }
-        println!(
-            "Excel takes no such questions now: six slow formulas within the hour. Trying again every 3 minutes."
-        );
+        };
+        println!("Trying again every 3 minutes: {why}");
         std::thread::sleep(Duration::from_secs(180));
         let again: Vec<Question> = put_off.iter().map(|i| questions[*i]).collect();
         for (i, answer) in put_off.into_iter().zip(ask(client, &again, QUEUE)) {

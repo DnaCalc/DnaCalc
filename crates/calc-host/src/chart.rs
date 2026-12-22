@@ -1288,7 +1288,7 @@ pub(crate) fn prepare_properties(
     if source.is_none() && !is_chart_sheet(host, sheet) {
         return Err("The chart worksheet no longer exists".into());
     }
-    if source.is_some_and(|s| s.is_macro_sheet()) || host.sheet_edit_refused(sheet) {
+    if source.is_some_and(|s| s.is_macro_sheet()) || host.protection_refuses(sheet, crate::ProtectedEdit::Objects).unwrap_or(true) {
         return Err(
             "Editing charts on this protected or macro worksheet is not modelled (dc-zjsg)".into(),
         );
@@ -2638,7 +2638,7 @@ fn editable(host: &HostState, sheet: SheetId, fail: &dyn Fn(&str) -> String) -> 
             "Save and reopen the new worksheet before creating a chart",
         ));
     }
-    if source.is_some_and(|s| s.is_macro_sheet()) || host.sheet_edit_refused(sheet) {
+    if source.is_some_and(|s| s.is_macro_sheet()) || host.protection_refuses(sheet, crate::ProtectedEdit::Objects).unwrap_or(true) {
         return Err(fail("Creating charts requires an editable worksheet"));
     }
     if host.loaded().workbook_part().ends_with(".bin") {

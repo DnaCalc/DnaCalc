@@ -71,7 +71,7 @@ lists them in `crates/calc-func/function-leftovers.tsv` under the family's bead.
 ## Rules
 
 - At most one of the Excels at a time, 6 hours of Excel's time a day, and none while a slot is reserved
-  (`--reserved FILE`, on dna-firehorse `~/codex-runs/EXCEL-RESERVED`, looked at before each request). An hourly run of
+  (`--reserved FILE`, `~/codex-runs/EXCEL-RESERVED` unless given, looked at before each request). An hourly run of
   900 seconds keeps to that. A run starts only when the service answers a simple question within a minute.
 - Culture and separators are recorded with each answer, and kept answers of other settings are left aside.
 - Excel takes the Windows region when it starts. A run names the culture it expects (`--culture`), and answers of
