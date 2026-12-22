@@ -195,11 +195,40 @@ pub struct ToolSpec {
     pub commands: fn(Session) -> Vec<ViewCommand>,
 }
 
-/// A command the active view shows on the Deck.
-#[derive(Clone, Copy)]
-pub struct DeckButton {
+/// A command a view adds to the shell's command surface while it is on stage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Contribution {
     pub command: &'static str,
     pub label: &'static str,
+}
+
+/// What the status strip holds in a view.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StripContents {
+    /// The strip any view gets.
+    #[default]
+    General,
+    /// Excel's contents, changed only by Excel's own customization.
+    Excel,
+}
+
+/// The fixed layout a view declares: the public blocks it places on the stage and what it asks of the
+/// shell around it. The shell and the kit decide from this what to offer, never from a view's identity,
+/// so a second view that declares the same layout gets the same worksheet, tabs and strip.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ViewLayout {
+    /// The stage blocks the view places, by block id (`grid`, `chart-sheet`, `print-preview`). A view
+    /// that places `grid` gets the worksheet's commands and the sheet tab actions with it.
+    pub stage: &'static [&'static str],
+    pub strip: StripContents,
+    /// Commands shown with the shell's own while this view is on stage.
+    pub contributions: &'static [Contribution],
+}
+
+impl ViewLayout {
+    pub fn places(&self, block: &str) -> bool {
+        self.stage.contains(&block)
+    }
 }
 
 /// What a block's mount function is given: the part as its document wrote it.
@@ -271,9 +300,9 @@ pub trait View: 'static {
         None
     }
 
-    /// Extra Deck commands for this view.
-    fn deck_buttons(&self) -> &'static [DeckButton] {
-        &[]
+    /// The view's fixed layout. It is checked against the installed blocks before any view mounts.
+    fn layout(&self) -> ViewLayout {
+        ViewLayout::default()
     }
 
     /// Cancels an open view-local interaction when the shell has no edit or review to cancel.
@@ -310,8 +339,17 @@ impl crate::Registry {
 
     /// Registers every view's commands and keys with the session. The shell calls this once.
     pub fn install_commands(&self, session: Session) {
-        session.install_opening_views(self.views.clone());
         session.install_blocks(self.blocks.clone());
+        for view in &self.views {
+            let (id, layout) = (view.spec().id, view.layout());
+            for block in layout.stage {
+                let known = self.blocks.specs.get(block)
+                    .is_some_and(|spec| spec.regions.contains(&dna_skin_runtime::blocks::Region::Stage));
+                assert!(known, "view {} places {block}, which is not an installed stage block", id.0);
+            }
+            session.install_layout(id, layout);
+        }
+        session.install_opening_views(self.views.clone());
         session.install_docks(self.docks().collect(), self.pages.clone());
         session.install(crate::dock::commands(session, &self.pages));
         session.install(crate::page::input::commands(session));

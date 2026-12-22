@@ -20452,6 +20452,69 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the selection never moved", "document.querySelector('[data-cell=A1]')?.getAttribute('aria-selected') === 'true'"),
         ],
     },
+    // U0.10, dc-e0v7r.2: a theme tint, a standard and a custom color, then No Color.
+    Case {
+        name: "Classic's Tab Color paints the tab, and Undo, Redo and No Color follow",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("new-sheet"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-of-type(2)", "aria-current", "true")),
+            Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(1)", false),
+            Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.tab-color']"),
+            Action::Wait(Check::Rendered("[data-dialog='tab-color'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("the palette opens on No Color with six rows of theme colors and a row of standard ones", r#"(() => {
+                const dialog = document.querySelector("[data-dialog='tab-color']");
+                const rows = [...dialog.querySelectorAll('.dna-dialog-swatches')].map(row => row.children.length).join('|');
+                return rows === '60|10' && dialog.querySelector("input[value='none']").checked;
+            })()"#)),
+            Action::Click("[data-dialog='tab-color'] input[title='Accent 6, Lighter 60%']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("the selected tab is washed with the theme color", r#"(() => {
+                const tab = document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)");
+                const style = getComputedStyle(tab);
+                return tab.dataset.tabColor === 'dark' && style.backgroundImage.startsWith('linear-gradient')
+                    && tab.style.getPropertyValue('--dna-tab-color') === '#C6E0B4';
+            })()"#)),
+            Action::Click("[aria-label='Worksheets'] button:nth-of-type(2)"),
+            Action::Wait(Check::Js("the tab behind is filled with it", r#"(() => {
+                const style = getComputedStyle(document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)"));
+                return style.backgroundImage === 'none' && style.backgroundColor === 'rgb(198, 224, 180)';
+            })()"#)),
+            Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(2)", false),
+            Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.tab-color']"),
+            Action::Wait(Check::Rendered("[data-dialog='tab-color'][data-dialog-ready='true']", true)),
+            Action::Click("[data-dialog='tab-color'] input[title='Dark Blue']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-of-type(2)", "data-tab-color", "light")),
+            Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(1)", false),
+            Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.tab-color']"),
+            Action::Wait(Check::Rendered("[data-dialog='tab-color'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("the palette opens on the tab's own color", r#"document.querySelector("[data-dialog='tab-color'] input[title='Accent 6, Lighter 60%']").checked"#)),
+            Action::Wait(Check::Js("More Colors takes any color", r##"(() => {
+                const more = document.querySelector("[data-field-more='tab-color.color']");
+                more.value = '#12ab3f';
+                more.dispatchEvent(new Event('input', { bubbles: true }));
+                return true;
+            })()"##)),
+            Action::Wait(Check::Rendered("[data-dialog='tab-color'] input[value='12AB3F']", true)),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("the tab has the custom color", r##"document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)").style.getPropertyValue('--dna-tab-color') === '#12AB3F'"##)),
+            Action::KeyChord("\u{e009}", "z"),
+            Action::Wait(Check::Js("Undo brings the theme color back", r##"document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)").style.getPropertyValue('--dna-tab-color') === '#C6E0B4'"##)),
+            Action::KeyChord("\u{e009}", "y"),
+            Action::Wait(Check::Js("Redo brings the custom color back", r##"document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)").style.getPropertyValue('--dna-tab-color') === '#12AB3F'"##)),
+            Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(1)", false),
+            Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.tab-color']"),
+            Action::Wait(Check::Rendered("[data-dialog='tab-color'][data-dialog-ready='true']", true)),
+            Action::Click("[data-dialog='tab-color'] input[value='none']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("No Color clears this tab and leaves the other", r#"(() => {
+                const tabs = document.querySelectorAll("[aria-label='Worksheets'] button[data-worksheet-slot]");
+                return !tabs[0].hasAttribute('data-tab-color') && tabs[1].getAttribute('data-tab-color') === 'light';
+            })()"#)),
+        ],
+        checks: &[Check::Text("mode", "Ready")],
+    },
     // dc-rti9g: Module1.Page fits column C to its text, previews the sheet and prints it.
     Case {
         name: "Classic measures, previews and prints for a macro, which goes on once after each",
@@ -20492,7 +20555,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 548;
+const DIALOG_CASES: usize = 549;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -24971,5 +25034,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("blocks-menu-toolbars", 544),
     dialog_single_case("classic-cell-look", 545),
     dialog_single_case("classic-macro-input-box", 546),
-    dialog_single_case("classic-macro-page-work", 547),
+    dialog_single_case("classic-tab-color", 547),
+    dialog_single_case("classic-macro-page-work", 548),
 ];

@@ -5336,3 +5336,53 @@ fn move_or_copy_makes_a_copy_before_the_chosen_sheet_or_at_the_end() {
     assert_eq!(tabs(), format!("{first}|{first} (2)"));
     assert_eq!(shown(&format!("{first} (2)")), "21");
 }
+
+/// Native-only: links the workbook service to drive Tab Color over the shell's packet carrier (U0.10, dc-e0v7r.2).
+#[test]
+fn dc_e0v7r_2__tab_color_offers_the_theme_and_colors_every_sheet_of_the_group() {
+    use dna_kit::dialogs::sheet_tabs::TAB_COLOR;
+    let page = Page::open();
+    let session = page.session;
+    let colors = || session.summary().unwrap().sheets.iter()
+        .map(|entry| entry.tab_color.as_ref().map(|tab| (tab.color.clone(), tab.rgb.clone()))).collect::<Vec<_>>();
+    let choose = |value: &str| {
+        set(&page, "tab-color.color", Value::Choice(Some(value.into())));
+        dialog::accept(session).unwrap();
+        page.settle();
+        assert_eq!(dialog::open(session), None, "{value}: {:?}", session.last_refusal());
+    };
+    session.command("grid.new-worksheet").unwrap();
+    page.settle();
+    assert_eq!(colors(), [None, None]);
+
+    let state = open(&page, TAB_COLOR);
+    assert_eq!(state.choice("tab-color.color"), Some("none"));
+    let theme = state.list_choices("tab-color.color");
+    assert_eq!(theme.len(), 60);
+    let light = theme.iter().find(|choice| choice.label == "Accent 2, Lighter 60%").unwrap().value.clone();
+    choose(&light);
+    let tint = calc_skin::PaletteColor::Theme { index: 5, tint: 19660 };
+    assert_eq!(colors()[1].as_ref().map(|(color, _)| color), Some(&tint));
+    // The dialog opens on the color the tab has.
+    assert_eq!(open(&page, TAB_COLOR).choice("tab-color.color"), Some(light.as_str()));
+    dialog::close(session);
+
+    // A group of sheets with different colors shows none chosen and takes one color, undone in one step.
+    let before = colors();
+    session.command("classic.select-all-sheets").unwrap();
+    page.settle();
+    assert_eq!(open(&page, TAB_COLOR).choice("tab-color.color"), None);
+    choose("FFC000");
+    let orange = Some((calc_skin::PaletteColor::Rgb("FFC000".into()), "FFC000".to_owned()));
+    assert_eq!(colors(), [orange.clone(), orange]);
+    session.command("edit.undo").unwrap();
+    page.settle();
+    assert_eq!(colors(), before);
+    session.command("edit.redo").unwrap();
+    page.settle();
+    session.command("classic.select-all-sheets").unwrap();
+    page.settle();
+    open(&page, TAB_COLOR);
+    choose("none");
+    assert_eq!(colors(), [None, None]);
+}
