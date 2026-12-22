@@ -761,6 +761,7 @@ fn display_window(state: &State, host: &HostState, areas: Vec<GridArea>, page: &
         }
     }
     let mut review_bytes = (budget.bytes / 4).min(1024 * 1024) as usize;
+    let low_rows = low_rows(host, &areas);
     let cells = page
         .cells()
         .iter()
@@ -834,6 +835,10 @@ fn display_window(state: &State, host: &HostState, areas: Vec<GridArea>, page: &
                 cell.conditional_fill = fill;
                 cell.font_color = ink.or(cell.font_color);
                 cell.pivot_reference = pivot_reference;
+                cell.row_face = low_rows.get(&(at.sheet(), at.row())).filter(|face| {
+                    cell.alignment.vertical == calc_skin::VerticalAlignment::Bottom
+                        && cell.face.as_ref().is_none_or(|own| own.descent(1.) < face.descent(1.))
+                }).cloned().map(Box::new);
                 cell
             })
         })
@@ -842,6 +847,41 @@ fn display_window(state: &State, host: &HostState, areas: Vec<GridArea>, page: &
         areas: areas.into_iter().map(Area::of).collect(),
         cells,
     }
+}
+
+/// The rows of `areas` with bottom-aligned content whose face reaches lower than the Normal style's, and the lowest
+/// such face. Every cell of the row counts, also outside the areas: the text must not move as the sheet scrolls.
+fn low_rows(host: &HostState, areas: &[GridArea]) -> BTreeMap<(calc_host::value::SheetId, u32), calc_skin::CellFace> {
+    let mut rows = BTreeMap::new();
+    let normal = crate::cell_format::normal_face(host).map_or(4., |face| face.descent(1.));
+    let low: Vec<_> = (0..host.styles().cell_formats.len())
+        .map(|style| crate::cell_format::cell_face(host, style as u32).filter(|face| face.descent(1.) > normal))
+        .collect();
+    if low.iter().all(Option::is_none) {
+        return rows;
+    }
+    let wanted: BTreeSet<_> = areas.iter()
+        .flat_map(|area| (area.first().row()..=area.last().row()).map(|row| (area.sheet(), row)))
+        .collect();
+    for (sheet, row) in wanted {
+        let whole = GridArea::full_sheet(sheet);
+        let (Ok(first), Ok(last)) = (
+            CellKey::new(sheet, row, whole.first().column()), CellKey::new(sheet, row, whole.last().column()),
+        ) else { continue };
+        let Ok(line) = GridArea::new(first, last) else { continue };
+        let mut lowest: Option<&calc_skin::CellFace> = None;
+        for (at, _) in host.model().cells(line).into_iter().flatten() {
+            let Some(face) = low.get(host.cell_style(at) as usize).and_then(Option::as_ref) else { continue };
+            let bottom = host.cell_alignment(at).and_then(|alignment| alignment.vertical.as_deref()).is_none_or(|v| v == "bottom");
+            if bottom && lowest.is_none_or(|other| face.descent(1.) > other.descent(1.)) {
+                lowest = Some(face);
+            }
+        }
+        if let Some(face) = lowest {
+            rows.insert((sheet, row), face.clone());
+        }
+    }
+    rows
 }
 
 pub(crate) fn project_areas(
@@ -1094,6 +1134,7 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
         wrap_text: alignment.is_some_and(|alignment| alignment.wrap_text),
         font_effects,
         face: crate::cell_format::cell_face(host, style).map(Box::new),
+        row_face: None,
         font_color,
         solid_fill,
         fill_art: crate::cell_format::fill_art(host, style).map(Box::new),

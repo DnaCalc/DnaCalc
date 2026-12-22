@@ -247,6 +247,12 @@ pub struct ShapeText {
     /// `t`, `ctr` or `b`.
     pub anchor: String,
     pub wrap: bool,
+    /// Lines that do not fit between the upper and lower insets are left out, and text ends at the shape's sides.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub clip: bool,
+    /// Text ends at the shape's sides.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub clip_across: bool,
     /// Font size in pixels at 100%.
     pub size: f64,
     pub bold: bool,
@@ -1021,6 +1027,10 @@ fn inner_markup(shape: &DrawnShape, w: f64, h: f64, zoom: f64, id: &str, images:
     if let Some(line) = &shape.line {
         let width = line.width * zoom;
         stroke_rest = format!("stroke-width=\"{}\"", number(width));
+        // A level or upright line fills whole pixels.
+        if open && (w == 0.0 || h == 0.0) {
+            stroke_rest.push_str(" shape-rendering=\"crispEdges\"");
+        }
         let dashes = dash_pattern(&line.dash);
         if !dashes.is_empty() {
             let list: Vec<String> = dashes.iter().map(|d| number(d * width)).collect();
@@ -1106,9 +1116,9 @@ fn inner_markup(shape: &DrawnShape, w: f64, h: f64, zoom: f64, id: &str, images:
             );
         }
     }
-    // A plain rectangle's solid outline as Excel 16 draws it (dw1 Windows run, 2026-11-20, results.md 1b): whole
-    // pixels in the full line colour, just outside the frame (0.5 and 1 pt one pixel, 1.5 pt two), not antialiased on
-    // the edge.
+    // A plain rectangle's solid outline as Excel 16 draws it: whole pixels in the full line colour, not antialiased.
+    // One pixel is the first in the frame and the first past it, two pixels the one before each of those as well, and
+    // three one on either side (pictures at 100%, dc-a5pyx).
     let crisp = (!custom && shape.geometry == "rect" && shape.rotation == 0.0)
         .then_some(shape.line.as_ref())
         .flatten()
@@ -1116,12 +1126,12 @@ fn inner_markup(shape: &DrawnShape, w: f64, h: f64, zoom: f64, id: &str, images:
     let (fill_path, stroke_path) = match (&filled_part, crisp) {
         (_, Some(line)) => {
             let width = (line.width * zoom).round().max(1.0);
-            let half = width / 2.0;
+            let start = (width / 2.0).fract();
             (
                 format!("<path d=\"{d}\" fill=\"{fill}\" stroke=\"none\"/>"),
                 format!(
                     "<rect data-outline=\"crisp\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\" shape-rendering=\"crispEdges\"/>",
-                    number(-half), number(-half), number(w + width), number(h + width), line.colour, number(width)
+                    number(start), number(start), number(w), number(h), line.colour, number(width)
                 ),
             )
         }
@@ -1238,7 +1248,7 @@ pub fn pattern_cells(preset: &str) -> [u8; 8] {
         "smGrid" => [0xFF, 0x88, 0x88, 0x88, 0xFF, 0x88, 0x88, 0x88],
         "dotGrid" => [0xAA, 0, 0x80, 0, 0x80, 0, 0x80, 0],
         "diagCross" => [0x84, 0x48, 0x30, 0x30, 0x48, 0x84, 0x03, 0x03],
-        "smCheck" => [0xCC, 0xCC, 0x33, 0x33, 0xCC, 0xCC, 0x33, 0x33],
+        "smCheck" => [0x99, 0x66, 0x66, 0x99, 0x99, 0x66, 0x66, 0x99],
         "lgCheck" => [0xF0, 0xF0, 0xF0, 0xF0, 0x0F, 0x0F, 0x0F, 0x0F],
         "solidDmnd" => [0x10, 0x38, 0x7C, 0xFE, 0x7C, 0x38, 0x10, 0],
         "openDmnd" => [0x80, 0x41, 0x22, 0x14, 0x08, 0x14, 0x22, 0x41],
@@ -1317,8 +1327,9 @@ fn finish(
         let _ = write!(
             out,
             "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" overflow=\"visible\" style=\"display:block;position:absolute;left:0;top:0\">{defs}{paths}</svg>",
-            number(w),
-            number(h)
+            // An svg without a width or height is not drawn, also when a line in it leaves its box.
+            number(w.max(1.0)),
+            number(h.max(1.0))
         );
     }
     if let Some(text) = &shape.text {
@@ -1337,9 +1348,10 @@ fn finish(
         };
         let _ = write!(
             out,
-            "<div class=\"dna-shape-text\" style=\"position:absolute;left:{}px;top:{}px;width:{}px;height:{}px;box-sizing:border-box;padding:{}px {}px {}px {}px;display:flex;flex-direction:column;justify-content:{justify};font-size:{}px;line-height:1.2;color:{};font-weight:{};font-style:{}{}{};white-space:{};overflow:visible;{turn}\">",
+            "<div class=\"dna-shape-text\" style=\"position:absolute;left:{}px;top:{}px;width:{}px;height:{}px;box-sizing:border-box;padding:{}px {}px {}px {}px;display:flex;flex-direction:column;justify-content:{justify};font-size:{}px;line-height:1.2;color:{};font-weight:{};font-style:{}{}{};white-space:{};overflow:{};{turn}\">",
             number(rl),
-            number(rt),
+            // Excel's line of text lies one pixel lower than its box, at every zoom.
+            number(rt + 1.0),
             number((rr - rl).max(0.0)),
             number((rb - rt).max(0.0)),
             number(t),
@@ -1353,7 +1365,18 @@ fn finish(
             Some(font_family(text.face.as_deref())).filter(|f| !f.is_empty()).unwrap_or_else(|| format!(";font-family:{FALLBACK_FACES}")),
             if text.underline { ";text-decoration:underline" } else { "" },
             if text.wrap { "pre-wrap" } else { "pre" },
+            if text.clip { "clip" } else if text.clip_across { "clip visible" } else { "visible" },
         );
+        let columns = text.clip && text.wrap;
+        if columns {
+            // Excel leaves out a line that does not fit whole. Here such a line goes on in a second column, which
+            // starts past the shape's side and is cut off with everything there. A line that does not wrap has no
+            // column: the browser would cut it off at the column's side.
+            let _ = write!(
+                out, "<div style=\"flex:none;max-height:{}px;column-count:1;column-fill:auto;column-gap:{}px\">",
+                number((rb - rt - t - b).max(1.0)), number(r + 1.0)
+            );
+        }
         for paragraph in &text.paragraphs {
             let align = match paragraph.align.as_str() {
                 "ctr" => "center",
@@ -1375,7 +1398,7 @@ fn finish(
             }
             out.push_str("</p>");
         }
-        out.push_str("</div>");
+        out.push_str(if columns { "</div></div>" } else { "</div>" });
     }
     if let Some(math) = &shape.math {
         let [l, t, r, b] = math.inset.map(|v| v * zoom);
@@ -1504,6 +1527,8 @@ mod tests {
                 inset: [9.6, 4.8, 9.6, 4.8],
                 anchor: "ctr".into(),
                 wrap: true,
+                clip: false,
+                clip_across: false,
                 size: 14.666,
                 bold: true,
                 italic: false,
@@ -1722,7 +1747,7 @@ mod tests {
     fn dc_zjsg_2__a_triangle_arrowhead_sits_on_the_end_and_shortens_the_line() {
         // A 2 px line: a medium head is 3 line widths long and wide.
         let markup = shape_markup(&line_shape(None, Some("triangle"), 2.0), 100.0, 0.0, 1.0).unwrap();
-        assert!(markup.contains("<path d=\"M0 0L94 0\" fill=\"none\" stroke=\"#FF0000\" stroke-width=\"2\"/>"), "{markup}");
+        assert!(markup.contains("<path d=\"M0 0L94 0\" fill=\"none\" stroke=\"#FF0000\" stroke-width=\"2\" shape-rendering=\"crispEdges\"/>"), "{markup}");
         assert!(markup.contains("<path d=\"M100 0L94 3L94 -3Z\" fill=\"#FF0000\" stroke=\"none\"/>"), "{markup}");
         // At the start the head points back along the line.
         let markup = shape_markup(&line_shape(Some("triangle"), None, 2.0), 100.0, 0.0, 1.0).unwrap();
@@ -1992,7 +2017,7 @@ mod tests {
         let mut shape = sample();
         shape.geometry = "diamond".into();
         let markup = shape_markup(&shape, 100.0, 40.0, 1.0).unwrap();
-        assert!(markup.contains("class=\"dna-shape-text\" style=\"position:absolute;left:25px;top:10px;width:50px;height:20px;"), "{markup}");
+        assert!(markup.contains("class=\"dna-shape-text\" style=\"position:absolute;left:25px;top:11px;width:50px;height:20px;"), "{markup}");
         // A preset not worked out keeps the whole frame.
         assert_eq!(text_rect("hexagon", 100.0, 40.0, &[]), [0.0, 0.0, 100.0, 40.0]);
     }
@@ -2104,18 +2129,40 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[allow(non_snake_case)]
-    fn dc_zjsg_2__a_rectangles_thin_outline_is_whole_pixels_outside_its_frame() {
+    fn dc_zjsg_2__a_rectangles_thin_outline_is_whole_pixels() {
         let mut shape = sample();
         shape.text = None;
         shape.line = Some(ShapeStroke { width: 1.33, colour: "#AE5A21".into(), dash: "solid".into(), head: None, tail: None });
         let markup = shape_markup(&shape, 80.0, 40.0, 1.0).unwrap();
-        // 1 pt (1.33 px) is one pixel, centred half a pixel outside the frame.
-        assert!(markup.contains("<rect data-outline=\"crisp\" x=\"-0.5\" y=\"-0.5\" width=\"81\" height=\"41\" fill=\"none\" stroke=\"#AE5A21\" stroke-width=\"1\" shape-rendering=\"crispEdges\"/>"), "{markup}");
+        // 1 pt (1.33 px) is one pixel, the first inside the left edge and the first past the right one.
+        assert!(markup.contains("<rect data-outline=\"crisp\" x=\"0.5\" y=\"0.5\" width=\"80\" height=\"40\" fill=\"none\" stroke=\"#AE5A21\" stroke-width=\"1\" shape-rendering=\"crispEdges\"/>"), "{markup}");
         // 1.5 pt is two pixels; a dashed or turned rectangle keeps its stroke on the edge.
         shape.line.as_mut().unwrap().width = 2.0;
-        assert!(shape_markup(&shape, 80.0, 40.0, 1.0).unwrap().contains("x=\"-1\" y=\"-1\" width=\"82\" height=\"42\""));
+        assert!(shape_markup(&shape, 80.0, 40.0, 1.0).unwrap().contains("x=\"0\" y=\"0\" width=\"80\" height=\"40\""));
         shape.rotation = 30.0;
         assert!(!shape_markup(&shape, 80.0, 40.0, 1.0).unwrap().contains("data-outline"));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_a5pyx__clipped_text_leaves_out_lines_that_do_not_fit() {
+        let mut shape = sample();
+        let text = shape.text.as_mut().unwrap();
+        text.clip = true;
+        text.inset = [9.6, 4.8, 9.6, 4.8];
+        let markup = shape_markup(&shape, 80.0, 40.0, 1.0).unwrap();
+        assert!(markup.contains("overflow:clip;\"><div style=\"flex:none;max-height:30.4px;column-count:1;column-fill:auto;column-gap:10.6px\"><p"), "{markup}");
+        assert!(markup.ends_with("</p></div></div>"), "{markup}");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_a5pyx__a_level_line_has_an_svg_to_be_drawn_in() {
+        let mut shape = sample();
+        shape.geometry = "straightConnector1".into();
+        shape.text = None;
+        let markup = shape_markup(&shape, 80.0, 0.0, 1.0).unwrap();
+        assert!(markup.contains("width=\"80\" height=\"1\""), "{markup}");
     }
 }
 

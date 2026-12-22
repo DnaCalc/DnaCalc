@@ -549,7 +549,9 @@ fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: 
         }
         out.extend(
             format!(
-                "<xdr:txBody><a:bodyPr vertOverflow=\"clip\" horzOverflow=\"clip\"{}{body_attributes} rtlCol=\"0\" anchor=\"{}\"/><a:lstStyle/>",
+                "<xdr:txBody><a:bodyPr vertOverflow=\"{}\" horzOverflow=\"{}\"{}{body_attributes} rtlCol=\"0\" anchor=\"{}\"/><a:lstStyle/>",
+                attribute_text(body.vertical_overflow.as_deref().unwrap_or("clip")),
+                attribute_text(body.horizontal_overflow.as_deref().unwrap_or("clip")),
                 if text_box { " vert=\"horz\"" } else { "" },
                 attribute_text(body.anchor.as_deref().unwrap_or("t")),
             )
