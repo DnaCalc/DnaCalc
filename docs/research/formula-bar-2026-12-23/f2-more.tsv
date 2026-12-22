@@ -1,0 +1,639 @@
+thousands	format	cell value	kind	cell shows	F2 shows	after Enter	value after	kind after	format after	note
+space	yyyy/mm/dd	46024.999999	Double	2026/01/03	2026/01/02  00:00:00	changed	46024	Double		
+space	yyyy/mm/dd	46024.50000694	Double	2026/01/02	2026/01/02  12:00:01	changed	46024.50001157408	Double		
+space	yyyy/mm/dd	46024.500004	Double	2026/01/02	2026/01/02  12:00:00	changed	46024.5	Double		
+space	yyyy/mm/dd	0.999999	Double	1900/01/01	1900/01/00  00:00:00	changed	1900/01/00  00:00:00	String		
+space	yyyy/mm/dd	0.5	Double	1900/01/00	1900/01/00  12:00:00	changed	1900/01/00  12:00:00	String		
+space	yyyy/mm/dd	0	Double	1900/01/00	1900/01/00	changed	1900/01/00	String		
+space	yyyy/mm/dd	1.5	Double	1900/01/01	1900/01/01  12:00:00	kept				
+space	yyyy/mm/dd	1.999999	Double	1900/01/02	1900/01/01  00:00:00	changed	1	Double		
+space	yyyy/mm/dd	46024.500004629626	Double	2026/01/02	2026/01/02  12:00:00	changed	46024.5	Double		
+space	yyyy/mm/dd	46024.500005787035	Double	2026/01/02	2026/01/02  12:00:00	changed	46024.5	Double		
+space	yyyy/mm/dd	46024.50000694444	Double	2026/01/02	2026/01/02  12:00:01	changed	46024.50001157408	Double		
+space	yyyy/mm/dd	46024.50001736111	Double	2026/01/02	2026/01/02  12:00:02	changed	46024.500023148146	Double		
+space	yyyy/mm/dd	46024.50002893519	Double	2026/01/02	2026/01/02  12:00:03	changed	46024.50003472222	Double		
+space	yyyy/mm/dd	0.500005787037037	Double	1900/01/00	1900/01/00  12:00:00	changed	1900/01/00  12:00:00	String		
+space	yyyy/mm/dd	0.5000173611111111	Double	1900/01/00	1900/01/00  12:00:01	changed	1900/01/00  12:00:01	String		
+space	yyyy/mm/dd	0.5000289351851852	Double	1900/01/00	1900/01/00  12:00:02	changed	1900/01/00  12:00:02	String		
+space	yyyy/mm/dd	46024.999994212965	Double	2026/01/03	2026/01/02  00:00:00	changed	46024	Double		
+space	yyyy/mm/dd	46024.99999305556	Double	2026/01/02	2026/01/02  23:59:59	changed	46024.99998842592	Double		
+space	yyyy/mm/dd	46024.999995370374	Double	2026/01/03	2026/01/02  00:00:00	changed	46024	Double		
+space	yyyy/mm/dd	59.999999	Double	1900/02/29	1900/02/28  00:00:00	changed	59	Double		
+space	yyyy/mm/dd	60.5	Double	1900/02/29	1900/02/29  12:00:00	kept				
+space	yyyy/mm/dd	46024.00001	Double	2026/01/02	2026/01/02  00:00:01	changed	46024.00001157408	Double		
+space	yyyy/mm/dd	46024.000001	Double	2026/01/02	2026/01/02  00:00:00	changed	46024	Double		
+space	yyyy/mm/dd	46024.0000001	Double	2026/01/02	2026/01/02  00:00:00	changed	46024	Double		
+space	hh:mm	46024.999999	Double	00:00	2026/01/02  00:00:00	changed	46024	Double	yyyy/mm/dd hh:mm	
+space	hh:mm	46024.50000694	Double	12:00	2026/01/02  12:00:01	changed	46024.50001157408	Double	yyyy/mm/dd hh:mm	
+space	hh:mm	46024.500004	Double	12:00	2026/01/02  12:00:00	changed	46024.5	Double	yyyy/mm/dd hh:mm	
+space	hh:mm	0.999999	Double	00:00	00:00:00	changed	0	Double		
+space	hh:mm	0.5	Double	12:00	12:00:00	kept				
+space	hh:mm	0	Double	00:00	00:00:00	kept				
+space	hh:mm	1.5	Double	12:00	1900/01/01  12:00:00	kept			yyyy/mm/dd hh:mm	
+space	hh:mm	1.999999	Double	00:00	1900/01/01  00:00:00	changed	1	Double	yyyy/mm/dd hh:mm	
+space	hh:mm	46024.500004629626	Double	12:00	2026/01/02  12:00:00	changed	46024.5	Double	yyyy/mm/dd hh:mm	
+space	hh:mm	46024.500005787035	Double	12:00	2026/01/02  12:00:00	changed	46024.5	Double	yyyy/mm/dd hh:mm	
+space	hh:mm	46024.50000694444	Double	12:00	2026/01/02  12:00:01	changed	46024.50001157408	Double	yyyy/mm/dd hh:mm	
+space	hh:mm	46024.50001736111	Double	12:00	2026/01/02  12:00:02	changed	46024.500023148146	Double	yyyy/mm/dd hh:mm	
+space	hh:mm	46024.50002893519	Double	12:00	2026/01/02  12:00:03	changed	46024.50003472222	Double	yyyy/mm/dd hh:mm	
+space	hh:mm	0.500005787037037	Double	12:00	12:00:00	changed	0.5	Double		
+space	hh:mm	0.5000173611111111	Double	12:00	12:00:01	changed	0.500011574074074	Double		
+space	hh:mm	0.5000289351851852	Double	12:00	12:00:02	changed	0.5000231481481482	Double		
+space	hh:mm	46024.999994212965	Double	00:00	2026/01/02  00:00:00	changed	46024	Double	yyyy/mm/dd hh:mm	
+space	hh:mm	46024.99999305556	Double	23:59	2026/01/02  23:59:59	changed	46024.99998842592	Double	yyyy/mm/dd hh:mm	
+space	hh:mm	46024.999995370374	Double	00:00	2026/01/02  00:00:00	changed	46024	Double	yyyy/mm/dd hh:mm	
+space	hh:mm	59.999999	Double	00:00	1900/02/28  00:00:00	changed	59	Double	yyyy/mm/dd hh:mm	
+space	hh:mm	60.5	Double	12:00	1900/02/29  12:00:00	kept			yyyy/mm/dd hh:mm	
+space	hh:mm	46024.00001	Double	00:00	2026/01/02  00:00:01	changed	46024.00001157408	Double	yyyy/mm/dd hh:mm	
+space	hh:mm	46024.000001	Double	00:00	2026/01/02  00:00:00	changed	46024	Double	yyyy/mm/dd hh:mm	
+space	hh:mm	46024.0000001	Double	00:00	2026/01/02  00:00:00	changed	46024	Double	yyyy/mm/dd hh:mm	
+space	yyyy/mm/dd h:mm	46024.999999	Double	2026/01/03 0:00	2026/01/02  00:00:00	changed	46024	Double		
+space	yyyy/mm/dd h:mm	46024.50000694	Double	2026/01/02 12:00	2026/01/02  12:00:01	changed	46024.50001157408	Double		
+space	yyyy/mm/dd h:mm	46024.500004	Double	2026/01/02 12:00	2026/01/02  12:00:00	changed	46024.5	Double		
+space	yyyy/mm/dd h:mm	0.999999	Double	1900/01/01 0:00	1900/01/00  00:00:00	changed	1900/01/00  00:00:00	String		
+space	yyyy/mm/dd h:mm	0.5	Double	1900/01/00 12:00	1900/01/00  12:00:00	changed	1900/01/00  12:00:00	String		
+space	yyyy/mm/dd h:mm	0	Double	1900/01/00 0:00	1900/01/00  00:00:00	changed	1900/01/00  00:00:00	String		
+space	yyyy/mm/dd h:mm	1.5	Double	1900/01/01 12:00	1900/01/01  12:00:00	kept				
+space	yyyy/mm/dd h:mm	1.999999	Double	1900/01/02 0:00	1900/01/01  00:00:00	changed	1	Double		
+space	yyyy/mm/dd h:mm	46024.500004629626	Double	2026/01/02 12:00	2026/01/02  12:00:00	changed	46024.5	Double		
+space	yyyy/mm/dd h:mm	46024.500005787035	Double	2026/01/02 12:00	2026/01/02  12:00:00	changed	46024.5	Double		
+space	yyyy/mm/dd h:mm	46024.50000694444	Double	2026/01/02 12:00	2026/01/02  12:00:01	changed	46024.50001157408	Double		
+space	yyyy/mm/dd h:mm	46024.50001736111	Double	2026/01/02 12:00	2026/01/02  12:00:02	changed	46024.500023148146	Double		
+space	yyyy/mm/dd h:mm	46024.50002893519	Double	2026/01/02 12:00	2026/01/02  12:00:03	changed	46024.50003472222	Double		
+space	yyyy/mm/dd h:mm	0.500005787037037	Double	1900/01/00 12:00	1900/01/00  12:00:00	changed	1900/01/00  12:00:00	String		
+space	yyyy/mm/dd h:mm	0.5000173611111111	Double	1900/01/00 12:00	1900/01/00  12:00:01	changed	1900/01/00  12:00:01	String		
+space	yyyy/mm/dd h:mm	0.5000289351851852	Double	1900/01/00 12:00	1900/01/00  12:00:02	changed	1900/01/00  12:00:02	String		
+space	yyyy/mm/dd h:mm	46024.999994212965	Double	2026/01/03 0:00	2026/01/02  00:00:00	changed	46024	Double		
+space	yyyy/mm/dd h:mm	46024.99999305556	Double	2026/01/02 23:59	2026/01/02  23:59:59	changed	46024.99998842592	Double		
+space	yyyy/mm/dd h:mm	46024.999995370374	Double	2026/01/03 0:00	2026/01/02  00:00:00	changed	46024	Double		
+space	yyyy/mm/dd h:mm	59.999999	Double	1900/02/29 0:00	1900/02/28  00:00:00	changed	59	Double		
+space	yyyy/mm/dd h:mm	60.5	Double	1900/02/29 12:00	1900/02/29  12:00:00	kept				
+space	yyyy/mm/dd h:mm	46024.00001	Double	2026/01/02 0:00	2026/01/02  00:00:01	changed	46024.00001157408	Double		
+space	yyyy/mm/dd h:mm	46024.000001	Double	2026/01/02 0:00	2026/01/02  00:00:00	changed	46024	Double		
+space	yyyy/mm/dd h:mm	46024.0000001	Double	2026/01/02 0:00	2026/01/02  00:00:00	changed	46024	Double		
+space	h:mm:ss	46024.999999	Double	0:00:00	2026/01/02  00:00:00	changed	46024	Double		
+space	h:mm:ss	46024.50000694	Double	12:00:01	2026/01/02  12:00:01	changed	46024.50001157408	Double		
+space	h:mm:ss	46024.500004	Double	12:00:00	2026/01/02  12:00:00	changed	46024.5	Double		
+space	h:mm:ss	0.999999	Double	0:00:00	00:00:00	changed	0	Double		
+space	h:mm:ss	0.5	Double	12:00:00	12:00:00	kept				
+space	h:mm:ss	0	Double	0:00:00	00:00:00	kept				
+space	h:mm:ss	1.5	Double	12:00:00	1900/01/01  12:00:00	kept				
+space	h:mm:ss	1.999999	Double	0:00:00	1900/01/01  00:00:00	changed	1	Double		
+space	h:mm:ss	46024.500004629626	Double	12:00:00	2026/01/02  12:00:00	changed	46024.5	Double		
+space	h:mm:ss	46024.500005787035	Double	12:00:00	2026/01/02  12:00:00	changed	46024.5	Double		
+space	h:mm:ss	46024.50000694444	Double	12:00:01	2026/01/02  12:00:01	changed	46024.50001157408	Double		
+space	h:mm:ss	46024.50001736111	Double	12:00:01	2026/01/02  12:00:02	changed	46024.500023148146	Double		
+space	h:mm:ss	46024.50002893519	Double	12:00:03	2026/01/02  12:00:03	changed	46024.50003472222	Double		
+space	h:mm:ss	0.500005787037037	Double	12:00:00	12:00:00	changed	0.5	Double		
+space	h:mm:ss	0.5000173611111111	Double	12:00:01	12:00:01	changed	0.500011574074074	Double		
+space	h:mm:ss	0.5000289351851852	Double	12:00:02	12:00:02	changed	0.5000231481481482	Double		
+space	h:mm:ss	46024.999994212965	Double	0:00:00	2026/01/02  00:00:00	changed	46024	Double		
+space	h:mm:ss	46024.99999305556	Double	23:59:59	2026/01/02  23:59:59	changed	46024.99998842592	Double		
+space	h:mm:ss	46024.999995370374	Double	0:00:00	2026/01/02  00:00:00	changed	46024	Double		
+space	h:mm:ss	59.999999	Double	0:00:00	1900/02/28  00:00:00	changed	59	Double		
+space	h:mm:ss	60.5	Double	12:00:00	1900/02/29  12:00:00	kept				
+space	h:mm:ss	46024.00001	Double	0:00:01	2026/01/02  00:00:01	changed	46024.00001157408	Double		
+space	h:mm:ss	46024.000001	Double	0:00:00	2026/01/02  00:00:00	changed	46024	Double		
+space	h:mm:ss	46024.0000001	Double	0:00:00	2026/01/02  00:00:00	changed	46024	Double		
+space	[h]:mm	46024.999999	Double	1104600:00	2026/01/02  00:00:00	changed	46024	Double		
+space	[h]:mm	46024.50000694	Double	1104588:00	2026/01/02  12:00:01	changed	46024.50001157408	Double		
+space	[h]:mm	46024.500004	Double	1104588:00	2026/01/02  12:00:00	changed	46024.5	Double		
+space	[h]:mm	0.999999	Double	24:00	00:00:00	changed	0	Double		
+space	[h]:mm	0.5	Double	12:00	12:00:00	kept				
+space	[h]:mm	0	Double	0:00	00:00:00	kept				
+space	[h]:mm	1.5	Double	36:00	1900/01/01  12:00:00	kept				
+space	[h]:mm	1.999999	Double	48:00	1900/01/01  00:00:00	changed	1	Double		
+space	[h]:mm	46024.500004629626	Double	1104588:00	2026/01/02  12:00:00	changed	46024.5	Double		
+space	[h]:mm	46024.500005787035	Double	1104588:00	2026/01/02  12:00:00	changed	46024.5	Double		
+space	[h]:mm	46024.50000694444	Double	1104588:00	2026/01/02  12:00:01	changed	46024.50001157408	Double		
+space	[h]:mm	46024.50001736111	Double	1104588:00	2026/01/02  12:00:02	changed	46024.500023148146	Double		
+space	[h]:mm	46024.50002893519	Double	1104588:00	2026/01/02  12:00:03	changed	46024.50003472222	Double		
+space	[h]:mm	0.500005787037037	Double	12:00	12:00:00	changed	0.5	Double		
+space	[h]:mm	0.5000173611111111	Double	12:00	12:00:01	changed	0.500011574074074	Double		
+space	[h]:mm	0.5000289351851852	Double	12:00	12:00:02	changed	0.5000231481481482	Double		
+space	[h]:mm	46024.999994212965	Double	1104600:00	2026/01/02  00:00:00	changed	46024	Double		
+space	[h]:mm	46024.99999305556	Double	1104599:59	2026/01/02  23:59:59	changed	46024.99998842592	Double		
+space	[h]:mm	46024.999995370374	Double	1104600:00	2026/01/02  00:00:00	changed	46024	Double		
+space	[h]:mm	59.999999	Double	1440:00	1900/02/28  00:00:00	changed	59	Double		
+space	[h]:mm	60.5	Double	1452:00	1900/02/29  12:00:00	kept				
+space	[h]:mm	46024.00001	Double	1104576:00	2026/01/02  00:00:01	changed	46024.00001157408	Double		
+space	[h]:mm	46024.000001	Double	1104576:00	2026/01/02  00:00:00	changed	46024	Double		
+space	[h]:mm	46024.0000001	Double	1104576:00	2026/01/02  00:00:00	changed	46024	Double		
+space	General	0.30000000000000004	Double	0.3	0.3	changed	0.3	Double		
+space	0%	0.30000000000000004	Double	30%	30%	changed	0.3	Double		
+space	0.00	0.30000000000000004	Double	0.30	0.3	changed	0.3	Double		
+space	#,##0.00	0.30000000000000004	Double	,0.30	0.3	changed	0.3	Double		
+space	General	0.3333333333333333	Double	0.333333333	0.333333333333333	changed	0.333333333333333	Double		
+space	0%	0.3333333333333333	Double	33%	33.3333333333333%	changed	0.333333333333333	Double		
+space	0.00	0.3333333333333333	Double	0.33	0.333333333333333	changed	0.333333333333333	Double		
+space	#,##0.00	0.3333333333333333	Double	,0.33	0.333333333333333	changed	0.333333333333333	Double		
+space	General	0.6666666666666666	Double	0.666666667	0.666666666666667	changed	0.666666666666667	Double		
+space	0%	0.6666666666666666	Double	67%	66.6666666666667%	changed	0.666666666666667	Double		
+space	0.00	0.6666666666666666	Double	0.67	0.666666666666667	changed	0.666666666666667	Double		
+space	#,##0.00	0.6666666666666666	Double	,0.67	0.666666666666667	changed	0.666666666666667	Double		
+space	General	1234567.891	Double	1234567.891	1234567.891	kept				
+space	0%	1234567.891	Double	123456789%	123456789.1%	kept				
+space	0.00	1234567.891	Double	1234567.89	1234567.891	kept				
+space	#,##0.00	1234567.891	Double	1234,567.89	1234567.891	kept				
+space	General	12345678901234568	Double	1.23457E+16	12345678901234600	changed	12345678901234600	Double		
+space	0%	12345678901234568	Double	1234567890123460000%	1234567890123460000%	changed	12345678901234600	Double		
+space	0.00	12345678901234568	Double	12345678901234600.00	12345678901234600	changed	12345678901234600	Double		
+space	#,##0.00	12345678901234568	Double	12345678901234,600.00	12345678901234600	changed	12345678901234600	Double		
+space	General	0.12345678901234566	Double	0.123456789	0.123456789012346	changed	0.123456789012346	Double		
+space	0%	0.12345678901234566	Double	12%	12.3456789012346%	changed	0.123456789012346	Double		
+space	0.00	0.12345678901234566	Double	0.12	0.123456789012346	changed	0.123456789012346	Double		
+space	#,##0.00	0.12345678901234566	Double	,0.12	0.123456789012346	changed	0.123456789012346	Double		
+space	General	9.999999999999998	Double	10	10	changed	10	Double		
+space	0%	9.999999999999998	Double	1000%	1000%	changed	10	Double		
+space	0.00	9.999999999999998	Double	10.00	10	changed	10	Double		
+space	#,##0.00	9.999999999999998	Double	,10.00	10	changed	10	Double		
+space	General	1.0000000000000002	Double	1	1	changed	1	Double		
+space	0%	1.0000000000000002	Double	100%	100%	changed	1	Double		
+space	0.00	1.0000000000000002	Double	1.00	1	changed	1	Double		
+space	#,##0.00	1.0000000000000002	Double	,1.00	1	changed	1	Double		
+space	General	123456789.12345679	Double	123456789.1	123456789.123457	changed	123456789.123457	Double		
+space	0%	123456789.12345679	Double	12345678912%	12345678912.3457%	changed	123456789.123457	Double		
+space	0.00	123456789.12345679	Double	123456789.12	123456789.123457	changed	123456789.123457	Double		
+space	#,##0.00	123456789.12345679	Double	123456,789.12	123456789.123457	changed	123456789.123457	Double		
+space	General	1000000000000000	Double	1E+15	1000000000000000	kept				
+space	0%	1000000000000000	Double	100000000000000000%	100000000000000000%	kept				
+space	0.00	1000000000000000	Double	1000000000000000.00	1000000000000000	kept				
+space	#,##0.00	1000000000000000	Double	1000000000000,000.00	1000000000000000	kept				
+space	General	10000000000000000	Double	1E+16	10000000000000000	kept				
+space	0%	10000000000000000	Double	1000000000000000000%	1000000000000000000%	kept				
+space	0.00	10000000000000000	Double	10000000000000000.00	10000000000000000	kept				
+space	#,##0.00	10000000000000000	Double	10000000000000,000.00	10000000000000000	kept				
+space	General	1E-09	Double	0.000000001	0.000000001	kept				
+space	0%	1E-09	Double	0%	0.0000001%	kept				
+space	0.00	1E-09	Double	0.00	0.000000001	kept				
+space	#,##0.00	1E-09	Double	,0.00	0.000000001	kept				
+space	General	1.234E-09	Double	1.234E-09	0.000000001234	kept				
+space	0%	1.234E-09	Double	0%	0.0000001234%	kept				
+space	0.00	1.234E-09	Double	0.00	0.000000001234	kept				
+space	#,##0.00	1.234E-09	Double	,0.00	0.000000001234	kept				
+space	General	1E-15	Double	1E-15	0.000000000000001	kept				
+space	0%	1E-15	Double	0%	0.0000000000001%	kept				
+space	0.00	1E-15	Double	0.00	0.000000000000001	kept				
+space	#,##0.00	1E-15	Double	,0.00	0.000000000000001	kept				
+space	General	1E-19	Double	1E-19	0.0000000000000000001	kept				
+space	0%	1E-19	Double	0%	0.00000000000000001%	kept				
+space	0.00	1E-19	Double	0.00	0.0000000000000000001	kept				
+space	#,##0.00	1E-19	Double	,0.00	0.0000000000000000001	kept				
+space	General	1E-20	Double	1E-20	1E-20	kept			0.00E+00	
+space	0%	1E-20	Double	0%	0.000000000000000001%	kept				
+space	0.00	1E-20	Double	0.00	1E-20	kept				
+space	#,##0.00	1E-20	Double	,0.00	1E-20	kept				
+space	General	1.23456789012345E-07	Double	1.23457E-07	1.23456789012345E-07	kept			0.00E+00	
+space	0%	1.23456789012345E-07	Double	0%	0.0000123456789012345%	kept				
+space	0.00	1.23456789012345E-07	Double	0.00	1.23456789012345E-07	kept				
+space	#,##0.00	1.23456789012345E-07	Double	,0.00	1.23456789012345E-07	kept				
+space	General	1.23456789012345E+20	Double	1.23457E+20	123456789012345000000	kept				
+space	0%	1.23456789012345E+20	Double	12345678901234500000000%	1.23456789012345E+22%	kept			0.00E+00	
+space	0.00	1.23456789012345E+20	Double	123456789012345000000.00	123456789012345000000	kept				
+space	#,##0.00	1.23456789012345E+20	Double	123456789012345000,000.00	123456789012345000000	kept				
+space	General	1.5E+300	Double	1.5E+300	1.5E+300	kept			0.00E+00	
+space	0%	1.5E+300	Double	############################################################	1.5E+302%	kept			0.00E+00	
+space	0.00	1.5E+300	Double	############################################################	1.5E+300	kept				
+space	#,##0.00	1.5E+300	Double	############################################################	1.5E+300	kept				
+space	# ?/?	0.5	Double							NumberFormat refused
+space	# ?/?	1234.5	Double							NumberFormat refused
+space	# ?/?	0.3333333333333333	Double							NumberFormat refused
+space	# ?/?	-0.25	Double							NumberFormat refused
+space	# ??/??	0.5	Double							NumberFormat refused
+space	# ??/??	1234.5	Double							NumberFormat refused
+space	# ??/??	0.3333333333333333	Double							NumberFormat refused
+space	# ??/??	-0.25	Double							NumberFormat refused
+space	# ?/8	0.5	Double							NumberFormat refused
+space	# ?/8	1234.5	Double							NumberFormat refused
+space	# ?/8	0.3333333333333333	Double							NumberFormat refused
+space	# ?/8	-0.25	Double							NumberFormat refused
+space	?/?	0.5	Double	1/2	0.5	kept				
+space	?/?	1234.5	Double	2469/2	1234.5	kept				
+space	?/?	0.3333333333333333	Double	1/3	0.333333333333333	changed	0.333333333333333	Double		
+space	?/?	-0.25	Double	-1/4	-0.25	kept				
+space	# ?/?%	0.5	Double							NumberFormat refused
+space	# ?/?%	1234.5	Double							NumberFormat refused
+space	# ?/?%	0.3333333333333333	Double							NumberFormat refused
+space	# ?/?%	-0.25	Double							NumberFormat refused
+space	#?/?	0.5	Double	1/2	0.5	kept				
+space	#?/?	1234.5	Double	2469/2	1234.5	kept				
+space	#?/?	0.3333333333333333	Double	1/3	0.333333333333333	changed	0.333333333333333	Double		
+space	#?/?	-0.25	Double	-1/4	-0.25	kept				
+space	0%	milk	String	milk	milk	kept				
+space	0%	50%	String	50%	50%	changed	0.5	Double		
+space	0%	1/2	String	1/2	1/2	changed	0.5	Double	#" "?/?	
+space	0%	=no	String	=no	=no	changed	-2146826259	Int32		
+space	0%	5	String	5	5	changed	5	Double		
+space	0%	-5-	String	-5-	-5-	changed	-5	Double		
+space	0%	'x	String	x	'x	kept				
+space	0%	TRUE	String	TRUE	TRUE	changed	True	Boolean		
+space	0%	True	Boolean	TRUE	TRUE	kept				
+space	0%	False	Boolean	FALSE	FALSE	kept				
+space	yyyy/mm/dd	milk	String	milk	milk	kept				
+space	yyyy/mm/dd	50%	String	50%	50%	changed	0.5	Double	0%	
+space	yyyy/mm/dd	1/2	String	1/2	1/2	changed	46024	Double		
+space	yyyy/mm/dd	=no	String	=no	=no	changed	-2146826259	Int32		
+space	yyyy/mm/dd	5	String	5	5	changed	5	Double		
+space	yyyy/mm/dd	-5-	String	-5-	-5-	changed	-5	Double		
+space	yyyy/mm/dd	'x	String	x	'x	kept				
+space	yyyy/mm/dd	TRUE	String	TRUE	TRUE	changed	True	Boolean		
+space	yyyy/mm/dd	True	Boolean	TRUE	TRUE	kept				
+space	yyyy/mm/dd	False	Boolean	FALSE	FALSE	kept				
+space	h:mm	milk	String	milk	milk	kept				
+space	h:mm	50%	String	50%	50%	changed	0.5	Double		
+space	h:mm	1/2	String	1/2	1/2	changed	46024	Double		
+space	h:mm	=no	String	=no	=no	changed	-2146826259	Int32		
+space	h:mm	5	String	5	5	changed	5	Double		
+space	h:mm	-5-	String	-5-	-5-	changed	-5	Double		
+space	h:mm	'x	String	x	'x	kept				
+space	h:mm	TRUE	String	TRUE	TRUE	changed	True	Boolean		
+space	h:mm	True	Boolean	TRUE	TRUE	kept				
+space	h:mm	False	Boolean	FALSE	FALSE	kept				
+space	@	milk	String	milk	milk	kept				
+space	@	50%	String	50%	50%	kept				
+space	@	1/2	String	1/2	1/2	kept				
+space	@	=no	String	=no	=no	kept				
+space	@	5	String	5	5	kept				
+space	@	-5-	String	-5-	-5-	kept				
+space	@	'x	String	x	'x	kept				
+space	@	TRUE	String	TRUE	TRUE	kept				
+space	@	True	Boolean	TRUE	TRUE	changed	TRUE	String		
+space	@	False	Boolean	FALSE	FALSE	changed	FALSE	String		
+space	General	milk	String	milk	milk	kept				
+space	General	50%	String	50%	50%	changed	0.5	Double	0%	
+space	General	1/2	String	1/2	1/2	changed	46024	Double	dd-mmm	
+space	General	=no	String	=no	=no	changed	-2146826259	Int32		
+space	General	5	String	5	5	changed	5	Double		
+space	General	-5-	String	-5-	-5-	changed	-5	Double		
+space	General	'x	String	x	'x	kept				
+space	General	TRUE	String	TRUE	TRUE	changed	True	Boolean		
+space	General	True	Boolean	TRUE	TRUE	kept				
+space	General	False	Boolean	FALSE	FALSE	kept				
+space	#,##0.00	milk	String	milk	milk	kept				
+space	#,##0.00	50%	String	50%	50%	changed	0.5	Double		
+space	#,##0.00	1/2	String	1/2	1/2	changed	0.5	Double		
+space	#,##0.00	=no	String	=no	=no	changed	-2146826259	Int32		
+space	#,##0.00	5	String	5	5	changed	5	Double		
+space	#,##0.00	-5-	String	-5-	-5-	changed	-5	Double		
+space	#,##0.00	'x	String	x	'x	kept				
+space	#,##0.00	TRUE	String	TRUE	TRUE	changed	True	Boolean		
+space	#,##0.00	True	Boolean	TRUE	TRUE	kept				
+space	#,##0.00	False	Boolean	FALSE	FALSE	kept				
+space	m/d/yyyy	46024	Double	1/2/2026	2026/01/02	kept				
+space	m/d/yyyy	46024.25	Double	1/2/2026	2026/01/02  06:00:00	kept				
+space	m/d/yyyy	0.25	Double	1/0/1900	1900/01/00  06:00:00	changed	1900/01/00  06:00:00	String		
+space	m/d/yyyy h:mm	46024	Double	1/2/2026 0:00	2026/01/02  00:00:00	kept				
+space	m/d/yyyy h:mm	46024.25	Double	1/2/2026 6:00	2026/01/02  06:00:00	kept				
+space	m/d/yyyy h:mm	0.25	Double	1/0/1900 6:00	1900/01/00  06:00:00	changed	1900/01/00  06:00:00	String		
+space	mm:ss	46024	Double	00:00	2026/01/02  00:00:00	kept			yyyy/mm/dd hh:mm	
+space	mm:ss	46024.25	Double	00:00	2026/01/02  06:00:00	kept			yyyy/mm/dd hh:mm	
+space	mm:ss	0.25	Double	00:00	06:00:00	kept				
+space	mmm yyyy	46024	Double	Jan 2026	2026/01/02	kept				
+space	mmm yyyy	46024.25	Double	Jan 2026	2026/01/02  06:00:00	kept				
+space	mmm yyyy	0.25	Double	Jan 1900	1900/01/00  06:00:00	changed	1900/01/00  06:00:00	String		
+space	h	46024	Double	0	2026/01/02  00:00:00	kept				
+space	h	46024.25	Double	6	2026/01/02  06:00:00	kept				
+space	h	0.25	Double	6	06:00:00	kept				
+space	ss	46024	Double	00	2026/01/02  00:00:00	kept				
+space	ss	46024.25	Double	00	2026/01/02  06:00:00	kept				
+space	ss	0.25	Double	00	06:00:00	kept				
+space	yyyy	46024	Double	2026	2026/01/02	kept				
+space	yyyy	46024.25	Double	2026	2026/01/02  06:00:00	kept				
+space	yyyy	0.25	Double	1900	1900/01/00  06:00:00	changed	1900/01/00  06:00:00	String		
+space	d	46024	Double	2	2026/01/02	kept				
+space	d	46024.25	Double	2	2026/01/02  06:00:00	kept				
+space	d	0.25	Double	0	1900/01/00  06:00:00	changed	1900/01/00  06:00:00	String		
+space	[s]	46024	Double	3976473600	2026/01/02  00:00:00	kept				
+space	[s]	46024.25	Double	3976495200	2026/01/02  06:00:00	kept				
+space	[s]	0.25	Double	21600	06:00:00	kept				
+space	0.0 "h:mm"	46024	Double	46.0h:mm	46024	kept				
+space	0.0 "h:mm"	46024.25	Double	46.0h:mm	46024.25	kept				
+space	0.0 "h:mm"	0.25	Double	0.0h:mm	0.25	kept				
+space	[Red]yyyy/mm/dd	46024	Double	2026/01/02	2026/01/02	kept				
+space	[Red]yyyy/mm/dd	46024.25	Double	2026/01/02	2026/01/02  06:00:00	kept				
+space	[Red]yyyy/mm/dd	0.25	Double	1900/01/00	1900/01/00  06:00:00	changed	1900/01/00  06:00:00	String		
+space	yyyy/mm/dd;@	46024	Double	2026/01/02	2026/01/02	kept				
+space	yyyy/mm/dd;@	46024.25	Double	2026/01/02	2026/01/02  06:00:00	kept				
+space	yyyy/mm/dd;@	0.25	Double	1900/01/00	1900/01/00  06:00:00	changed	1900/01/00  06:00:00	String		
+space	@;@;@;@	46024	Double							NumberFormat refused
+space	@;@;@;@	46024.25	Double							NumberFormat refused
+space	@;@;@;@	0.25	Double							NumberFormat refused
+,	yyyy/mm/dd	46024.999999	Double	2026/01/03	2026/01/02  00:00:00	changed	46024	Double		
+,	yyyy/mm/dd	46024.50000694	Double	2026/01/02	2026/01/02  12:00:01	changed	46024.50001157408	Double		
+,	yyyy/mm/dd	46024.500004	Double	2026/01/02	2026/01/02  12:00:00	changed	46024.5	Double		
+,	yyyy/mm/dd	0.999999	Double	1900/01/01	1900/01/00  00:00:00	changed	1900/01/00  00:00:00	String		
+,	yyyy/mm/dd	0.5	Double	1900/01/00	1900/01/00  12:00:00	changed	1900/01/00  12:00:00	String		
+,	yyyy/mm/dd	0	Double	1900/01/00	1900/01/00	changed	1900/01/00	String		
+,	yyyy/mm/dd	1.5	Double	1900/01/01	1900/01/01  12:00:00	kept				
+,	yyyy/mm/dd	1.999999	Double	1900/01/02	1900/01/01  00:00:00	changed	1	Double		
+,	yyyy/mm/dd	46024.500004629626	Double	2026/01/02	2026/01/02  12:00:00	changed	46024.5	Double		
+,	yyyy/mm/dd	46024.500005787035	Double	2026/01/02	2026/01/02  12:00:00	changed	46024.5	Double		
+,	yyyy/mm/dd	46024.50000694444	Double	2026/01/02	2026/01/02  12:00:01	changed	46024.50001157408	Double		
+,	yyyy/mm/dd	46024.50001736111	Double	2026/01/02	2026/01/02  12:00:02	changed	46024.500023148146	Double		
+,	yyyy/mm/dd	46024.50002893519	Double	2026/01/02	2026/01/02  12:00:03	changed	46024.50003472222	Double		
+,	yyyy/mm/dd	0.500005787037037	Double	1900/01/00	1900/01/00  12:00:00	changed	1900/01/00  12:00:00	String		
+,	yyyy/mm/dd	0.5000173611111111	Double	1900/01/00	1900/01/00  12:00:01	changed	1900/01/00  12:00:01	String		
+,	yyyy/mm/dd	0.5000289351851852	Double	1900/01/00	1900/01/00  12:00:02	changed	1900/01/00  12:00:02	String		
+,	yyyy/mm/dd	46024.999994212965	Double	2026/01/03	2026/01/02  00:00:00	changed	46024	Double		
+,	yyyy/mm/dd	46024.99999305556	Double	2026/01/02	2026/01/02  23:59:59	changed	46024.99998842592	Double		
+,	yyyy/mm/dd	46024.999995370374	Double	2026/01/03	2026/01/02  00:00:00	changed	46024	Double		
+,	yyyy/mm/dd	59.999999	Double	1900/02/29	1900/02/28  00:00:00	changed	59	Double		
+,	yyyy/mm/dd	60.5	Double	1900/02/29	1900/02/29  12:00:00	kept				
+,	yyyy/mm/dd	46024.00001	Double	2026/01/02	2026/01/02  00:00:01	changed	46024.00001157408	Double		
+,	yyyy/mm/dd	46024.000001	Double	2026/01/02	2026/01/02  00:00:00	changed	46024	Double		
+,	yyyy/mm/dd	46024.0000001	Double	2026/01/02	2026/01/02  00:00:00	changed	46024	Double		
+,	hh:mm	46024.999999	Double	00:00	2026/01/02  00:00:00	changed	46024	Double	yyyy/mm/dd hh:mm	
+,	hh:mm	46024.50000694	Double	12:00	2026/01/02  12:00:01	changed	46024.50001157408	Double	yyyy/mm/dd hh:mm	
+,	hh:mm	46024.500004	Double	12:00	2026/01/02  12:00:00	changed	46024.5	Double	yyyy/mm/dd hh:mm	
+,	hh:mm	0.999999	Double	00:00	00:00:00	changed	0	Double		
+,	hh:mm	0.5	Double	12:00	12:00:00	kept				
+,	hh:mm	0	Double	00:00	00:00:00	kept				
+,	hh:mm	1.5	Double	12:00	1900/01/01  12:00:00	kept			yyyy/mm/dd hh:mm	
+,	hh:mm	1.999999	Double	00:00	1900/01/01  00:00:00	changed	1	Double	yyyy/mm/dd hh:mm	
+,	hh:mm	46024.500004629626	Double	12:00	2026/01/02  12:00:00	changed	46024.5	Double	yyyy/mm/dd hh:mm	
+,	hh:mm	46024.500005787035	Double	12:00	2026/01/02  12:00:00	changed	46024.5	Double	yyyy/mm/dd hh:mm	
+,	hh:mm	46024.50000694444	Double	12:00	2026/01/02  12:00:01	changed	46024.50001157408	Double	yyyy/mm/dd hh:mm	
+,	hh:mm	46024.50001736111	Double	12:00	2026/01/02  12:00:02	changed	46024.500023148146	Double	yyyy/mm/dd hh:mm	
+,	hh:mm	46024.50002893519	Double	12:00	2026/01/02  12:00:03	changed	46024.50003472222	Double	yyyy/mm/dd hh:mm	
+,	hh:mm	0.500005787037037	Double	12:00	12:00:00	changed	0.5	Double		
+,	hh:mm	0.5000173611111111	Double	12:00	12:00:01	changed	0.500011574074074	Double		
+,	hh:mm	0.5000289351851852	Double	12:00	12:00:02	changed	0.5000231481481482	Double		
+,	hh:mm	46024.999994212965	Double	00:00	2026/01/02  00:00:00	changed	46024	Double	yyyy/mm/dd hh:mm	
+,	hh:mm	46024.99999305556	Double	23:59	2026/01/02  23:59:59	changed	46024.99998842592	Double	yyyy/mm/dd hh:mm	
+,	hh:mm	46024.999995370374	Double	00:00	2026/01/02  00:00:00	changed	46024	Double	yyyy/mm/dd hh:mm	
+,	hh:mm	59.999999	Double	00:00	1900/02/28  00:00:00	changed	59	Double	yyyy/mm/dd hh:mm	
+,	hh:mm	60.5	Double	12:00	1900/02/29  12:00:00	kept			yyyy/mm/dd hh:mm	
+,	hh:mm	46024.00001	Double	00:00	2026/01/02  00:00:01	changed	46024.00001157408	Double	yyyy/mm/dd hh:mm	
+,	hh:mm	46024.000001	Double	00:00	2026/01/02  00:00:00	changed	46024	Double	yyyy/mm/dd hh:mm	
+,	hh:mm	46024.0000001	Double	00:00	2026/01/02  00:00:00	changed	46024	Double	yyyy/mm/dd hh:mm	
+,	yyyy/mm/dd h:mm	46024.999999	Double	2026/01/03 0:00	2026/01/02  00:00:00	changed	46024	Double		
+,	yyyy/mm/dd h:mm	46024.50000694	Double	2026/01/02 12:00	2026/01/02  12:00:01	changed	46024.50001157408	Double		
+,	yyyy/mm/dd h:mm	46024.500004	Double	2026/01/02 12:00	2026/01/02  12:00:00	changed	46024.5	Double		
+,	yyyy/mm/dd h:mm	0.999999	Double	1900/01/01 0:00	1900/01/00  00:00:00	changed	1900/01/00  00:00:00	String		
+,	yyyy/mm/dd h:mm	0.5	Double	1900/01/00 12:00	1900/01/00  12:00:00	changed	1900/01/00  12:00:00	String		
+,	yyyy/mm/dd h:mm	0	Double	1900/01/00 0:00	1900/01/00  00:00:00	changed	1900/01/00  00:00:00	String		
+,	yyyy/mm/dd h:mm	1.5	Double	1900/01/01 12:00	1900/01/01  12:00:00	kept				
+,	yyyy/mm/dd h:mm	1.999999	Double	1900/01/02 0:00	1900/01/01  00:00:00	changed	1	Double		
+,	yyyy/mm/dd h:mm	46024.500004629626	Double	2026/01/02 12:00	2026/01/02  12:00:00	changed	46024.5	Double		
+,	yyyy/mm/dd h:mm	46024.500005787035	Double	2026/01/02 12:00	2026/01/02  12:00:00	changed	46024.5	Double		
+,	yyyy/mm/dd h:mm	46024.50000694444	Double	2026/01/02 12:00	2026/01/02  12:00:01	changed	46024.50001157408	Double		
+,	yyyy/mm/dd h:mm	46024.50001736111	Double	2026/01/02 12:00	2026/01/02  12:00:02	changed	46024.500023148146	Double		
+,	yyyy/mm/dd h:mm	46024.50002893519	Double	2026/01/02 12:00	2026/01/02  12:00:03	changed	46024.50003472222	Double		
+,	yyyy/mm/dd h:mm	0.500005787037037	Double	1900/01/00 12:00	1900/01/00  12:00:00	changed	1900/01/00  12:00:00	String		
+,	yyyy/mm/dd h:mm	0.5000173611111111	Double	1900/01/00 12:00	1900/01/00  12:00:01	changed	1900/01/00  12:00:01	String		
+,	yyyy/mm/dd h:mm	0.5000289351851852	Double	1900/01/00 12:00	1900/01/00  12:00:02	changed	1900/01/00  12:00:02	String		
+,	yyyy/mm/dd h:mm	46024.999994212965	Double	2026/01/03 0:00	2026/01/02  00:00:00	changed	46024	Double		
+,	yyyy/mm/dd h:mm	46024.99999305556	Double	2026/01/02 23:59	2026/01/02  23:59:59	changed	46024.99998842592	Double		
+,	yyyy/mm/dd h:mm	46024.999995370374	Double	2026/01/03 0:00	2026/01/02  00:00:00	changed	46024	Double		
+,	yyyy/mm/dd h:mm	59.999999	Double	1900/02/29 0:00	1900/02/28  00:00:00	changed	59	Double		
+,	yyyy/mm/dd h:mm	60.5	Double	1900/02/29 12:00	1900/02/29  12:00:00	kept				
+,	yyyy/mm/dd h:mm	46024.00001	Double	2026/01/02 0:00	2026/01/02  00:00:01	changed	46024.00001157408	Double		
+,	yyyy/mm/dd h:mm	46024.000001	Double	2026/01/02 0:00	2026/01/02  00:00:00	changed	46024	Double		
+,	yyyy/mm/dd h:mm	46024.0000001	Double	2026/01/02 0:00	2026/01/02  00:00:00	changed	46024	Double		
+,	h:mm:ss	46024.999999	Double	0:00:00	2026/01/02  00:00:00	changed	46024	Double		
+,	h:mm:ss	46024.50000694	Double	12:00:01	2026/01/02  12:00:01	changed	46024.50001157408	Double		
+,	h:mm:ss	46024.500004	Double	12:00:00	2026/01/02  12:00:00	changed	46024.5	Double		
+,	h:mm:ss	0.999999	Double	0:00:00	00:00:00	changed	0	Double		
+,	h:mm:ss	0.5	Double	12:00:00	12:00:00	kept				
+,	h:mm:ss	0	Double	0:00:00	00:00:00	kept				
+,	h:mm:ss	1.5	Double	12:00:00	1900/01/01  12:00:00	kept				
+,	h:mm:ss	1.999999	Double	0:00:00	1900/01/01  00:00:00	changed	1	Double		
+,	h:mm:ss	46024.500004629626	Double	12:00:00	2026/01/02  12:00:00	changed	46024.5	Double		
+,	h:mm:ss	46024.500005787035	Double	12:00:00	2026/01/02  12:00:00	changed	46024.5	Double		
+,	h:mm:ss	46024.50000694444	Double	12:00:01	2026/01/02  12:00:01	changed	46024.50001157408	Double		
+,	h:mm:ss	46024.50001736111	Double	12:00:01	2026/01/02  12:00:02	changed	46024.500023148146	Double		
+,	h:mm:ss	46024.50002893519	Double	12:00:03	2026/01/02  12:00:03	changed	46024.50003472222	Double		
+,	h:mm:ss	0.500005787037037	Double	12:00:00	12:00:00	changed	0.5	Double		
+,	h:mm:ss	0.5000173611111111	Double	12:00:01	12:00:01	changed	0.500011574074074	Double		
+,	h:mm:ss	0.5000289351851852	Double	12:00:02	12:00:02	changed	0.5000231481481482	Double		
+,	h:mm:ss	46024.999994212965	Double	0:00:00	2026/01/02  00:00:00	changed	46024	Double		
+,	h:mm:ss	46024.99999305556	Double	23:59:59	2026/01/02  23:59:59	changed	46024.99998842592	Double		
+,	h:mm:ss	46024.999995370374	Double	0:00:00	2026/01/02  00:00:00	changed	46024	Double		
+,	h:mm:ss	59.999999	Double	0:00:00	1900/02/28  00:00:00	changed	59	Double		
+,	h:mm:ss	60.5	Double	12:00:00	1900/02/29  12:00:00	kept				
+,	h:mm:ss	46024.00001	Double	0:00:01	2026/01/02  00:00:01	changed	46024.00001157408	Double		
+,	h:mm:ss	46024.000001	Double	0:00:00	2026/01/02  00:00:00	changed	46024	Double		
+,	h:mm:ss	46024.0000001	Double	0:00:00	2026/01/02  00:00:00	changed	46024	Double		
+,	[h]:mm	46024.999999	Double	1104600:00	2026/01/02  00:00:00	changed	46024	Double		
+,	[h]:mm	46024.50000694	Double	1104588:00	2026/01/02  12:00:01	changed	46024.50001157408	Double		
+,	[h]:mm	46024.500004	Double	1104588:00	2026/01/02  12:00:00	changed	46024.5	Double		
+,	[h]:mm	0.999999	Double	24:00	00:00:00	changed	0	Double		
+,	[h]:mm	0.5	Double	12:00	12:00:00	kept				
+,	[h]:mm	0	Double	0:00	00:00:00	kept				
+,	[h]:mm	1.5	Double	36:00	1900/01/01  12:00:00	kept				
+,	[h]:mm	1.999999	Double	48:00	1900/01/01  00:00:00	changed	1	Double		
+,	[h]:mm	46024.500004629626	Double	1104588:00	2026/01/02  12:00:00	changed	46024.5	Double		
+,	[h]:mm	46024.500005787035	Double	1104588:00	2026/01/02  12:00:00	changed	46024.5	Double		
+,	[h]:mm	46024.50000694444	Double	1104588:00	2026/01/02  12:00:01	changed	46024.50001157408	Double		
+,	[h]:mm	46024.50001736111	Double	1104588:00	2026/01/02  12:00:02	changed	46024.500023148146	Double		
+,	[h]:mm	46024.50002893519	Double	1104588:00	2026/01/02  12:00:03	changed	46024.50003472222	Double		
+,	[h]:mm	0.500005787037037	Double	12:00	12:00:00	changed	0.5	Double		
+,	[h]:mm	0.5000173611111111	Double	12:00	12:00:01	changed	0.500011574074074	Double		
+,	[h]:mm	0.5000289351851852	Double	12:00	12:00:02	changed	0.5000231481481482	Double		
+,	[h]:mm	46024.999994212965	Double	1104600:00	2026/01/02  00:00:00	changed	46024	Double		
+,	[h]:mm	46024.99999305556	Double	1104599:59	2026/01/02  23:59:59	changed	46024.99998842592	Double		
+,	[h]:mm	46024.999995370374	Double	1104600:00	2026/01/02  00:00:00	changed	46024	Double		
+,	[h]:mm	59.999999	Double	1440:00	1900/02/28  00:00:00	changed	59	Double		
+,	[h]:mm	60.5	Double	1452:00	1900/02/29  12:00:00	kept				
+,	[h]:mm	46024.00001	Double	1104576:00	2026/01/02  00:00:01	changed	46024.00001157408	Double		
+,	[h]:mm	46024.000001	Double	1104576:00	2026/01/02  00:00:00	changed	46024	Double		
+,	[h]:mm	46024.0000001	Double	1104576:00	2026/01/02  00:00:00	changed	46024	Double		
+,	General	0.30000000000000004	Double	0.3	0.3	changed	0.3	Double		
+,	0%	0.30000000000000004	Double	30%	30%	changed	0.3	Double		
+,	0.00	0.30000000000000004	Double	0.30	0.3	changed	0.3	Double		
+,	#,##0.00	0.30000000000000004	Double	0.30	0.3	changed	0.3	Double		
+,	General	0.3333333333333333	Double	0.333333333	0.333333333333333	changed	0.333333333333333	Double		
+,	0%	0.3333333333333333	Double	33%	33.3333333333333%	changed	0.333333333333333	Double		
+,	0.00	0.3333333333333333	Double	0.33	0.333333333333333	changed	0.333333333333333	Double		
+,	#,##0.00	0.3333333333333333	Double	0.33	0.333333333333333	changed	0.333333333333333	Double		
+,	General	0.6666666666666666	Double	0.666666667	0.666666666666667	changed	0.666666666666667	Double		
+,	0%	0.6666666666666666	Double	67%	66.6666666666667%	changed	0.666666666666667	Double		
+,	0.00	0.6666666666666666	Double	0.67	0.666666666666667	changed	0.666666666666667	Double		
+,	#,##0.00	0.6666666666666666	Double	0.67	0.666666666666667	changed	0.666666666666667	Double		
+,	General	1234567.891	Double	1234567.891	1234567.891	kept				
+,	0%	1234567.891	Double	123456789%	123456789.1%	kept				
+,	0.00	1234567.891	Double	1234567.89	1234567.891	kept				
+,	#,##0.00	1234567.891	Double	1,234,567.89	1234567.891	kept				
+,	General	12345678901234568	Double	1.23457E+16	12345678901234600	changed	12345678901234600	Double		
+,	0%	12345678901234568	Double	1234567890123460000%	1234567890123460000%	changed	12345678901234600	Double		
+,	0.00	12345678901234568	Double	12345678901234600.00	12345678901234600	changed	12345678901234600	Double		
+,	#,##0.00	12345678901234568	Double	12,345,678,901,234,600.00	12345678901234600	changed	12345678901234600	Double		
+,	General	0.12345678901234566	Double	0.123456789	0.123456789012346	changed	0.123456789012346	Double		
+,	0%	0.12345678901234566	Double	12%	12.3456789012346%	changed	0.123456789012346	Double		
+,	0.00	0.12345678901234566	Double	0.12	0.123456789012346	changed	0.123456789012346	Double		
+,	#,##0.00	0.12345678901234566	Double	0.12	0.123456789012346	changed	0.123456789012346	Double		
+,	General	9.999999999999998	Double	10	10	changed	10	Double		
+,	0%	9.999999999999998	Double	1000%	1000%	changed	10	Double		
+,	0.00	9.999999999999998	Double	10.00	10	changed	10	Double		
+,	#,##0.00	9.999999999999998	Double	10.00	10	changed	10	Double		
+,	General	1.0000000000000002	Double	1	1	changed	1	Double		
+,	0%	1.0000000000000002	Double	100%	100%	changed	1	Double		
+,	0.00	1.0000000000000002	Double	1.00	1	changed	1	Double		
+,	#,##0.00	1.0000000000000002	Double	1.00	1	changed	1	Double		
+,	General	123456789.12345679	Double	123456789.1	123456789.123457	changed	123456789.123457	Double		
+,	0%	123456789.12345679	Double	12345678912%	12345678912.3457%	changed	123456789.123457	Double		
+,	0.00	123456789.12345679	Double	123456789.12	123456789.123457	changed	123456789.123457	Double		
+,	#,##0.00	123456789.12345679	Double	123,456,789.12	123456789.123457	changed	123456789.123457	Double		
+,	General	1000000000000000	Double	1E+15	1000000000000000	kept				
+,	0%	1000000000000000	Double	100000000000000000%	100000000000000000%	kept				
+,	0.00	1000000000000000	Double	1000000000000000.00	1000000000000000	kept				
+,	#,##0.00	1000000000000000	Double	1,000,000,000,000,000.00	1000000000000000	kept				
+,	General	10000000000000000	Double	1E+16	10000000000000000	kept				
+,	0%	10000000000000000	Double	1000000000000000000%	1000000000000000000%	kept				
+,	0.00	10000000000000000	Double	10000000000000000.00	10000000000000000	kept				
+,	#,##0.00	10000000000000000	Double	10,000,000,000,000,000.00	10000000000000000	kept				
+,	General	1E-09	Double	0.000000001	0.000000001	kept				
+,	0%	1E-09	Double	0%	0.0000001%	kept				
+,	0.00	1E-09	Double	0.00	0.000000001	kept				
+,	#,##0.00	1E-09	Double	0.00	0.000000001	kept				
+,	General	1.234E-09	Double	1.234E-09	0.000000001234	kept				
+,	0%	1.234E-09	Double	0%	0.0000001234%	kept				
+,	0.00	1.234E-09	Double	0.00	0.000000001234	kept				
+,	#,##0.00	1.234E-09	Double	0.00	0.000000001234	kept				
+,	General	1E-15	Double	1E-15	0.000000000000001	kept				
+,	0%	1E-15	Double	0%	0.0000000000001%	kept				
+,	0.00	1E-15	Double	0.00	0.000000000000001	kept				
+,	#,##0.00	1E-15	Double	0.00	0.000000000000001	kept				
+,	General	1E-19	Double	1E-19	0.0000000000000000001	kept				
+,	0%	1E-19	Double	0%	0.00000000000000001%	kept				
+,	0.00	1E-19	Double	0.00	0.0000000000000000001	kept				
+,	#,##0.00	1E-19	Double	0.00	0.0000000000000000001	kept				
+,	General	1E-20	Double	1E-20	1E-20	kept			0.00E+00	
+,	0%	1E-20	Double	0%	0.000000000000000001%	kept				
+,	0.00	1E-20	Double	0.00	1E-20	kept				
+,	#,##0.00	1E-20	Double	0.00	1E-20	kept				
+,	General	1.23456789012345E-07	Double	1.23457E-07	1.23456789012345E-07	kept			0.00E+00	
+,	0%	1.23456789012345E-07	Double	0%	0.0000123456789012345%	kept				
+,	0.00	1.23456789012345E-07	Double	0.00	1.23456789012345E-07	kept				
+,	#,##0.00	1.23456789012345E-07	Double	0.00	1.23456789012345E-07	kept				
+,	General	1.23456789012345E+20	Double	1.23457E+20	123456789012345000000	kept				
+,	0%	1.23456789012345E+20	Double	12345678901234500000000%	1.23456789012345E+22%	kept			0.00E+00	
+,	0.00	1.23456789012345E+20	Double	123456789012345000000.00	123456789012345000000	kept				
+,	#,##0.00	1.23456789012345E+20	Double	123,456,789,012,345,000,000.00	123456789012345000000	kept				
+,	General	1.5E+300	Double	1.5E+300	1.5E+300	kept			0.00E+00	
+,	0%	1.5E+300	Double	############################################################	1.5E+302%	kept			0.00E+00	
+,	0.00	1.5E+300	Double	############################################################	1.5E+300	kept				
+,	#,##0.00	1.5E+300	Double	############################################################	1.5E+300	kept				
+,	# ?/?	0.5	Double	 1/2	0.5	kept				
+,	# ?/?	1234.5	Double	1234 1/2	1234.5	kept				
+,	# ?/?	0.3333333333333333	Double	 1/3	0.333333333333333	changed	0.333333333333333	Double		
+,	# ?/?	-0.25	Double	- 1/4	-0.25	kept				
+,	# ??/??	0.5	Double	  1/2 	0.5	kept				
+,	# ??/??	1234.5	Double	1234  1/2 	1234.5	kept				
+,	# ??/??	0.3333333333333333	Double	  1/3 	0.333333333333333	changed	0.333333333333333	Double		
+,	# ??/??	-0.25	Double	-  1/4 	-0.25	kept				
+,	# ?/8	0.5	Double	 4/8	0.5	kept				
+,	# ?/8	1234.5	Double	1234 4/8	1234.5	kept				
+,	# ?/8	0.3333333333333333	Double	 3/8	0.333333333333333	changed	0.333333333333333	Double		
+,	# ?/8	-0.25	Double	- 2/8	-0.25	kept				
+,	?/?	0.5	Double	1/2	0.5	kept				
+,	?/?	1234.5	Double	2469/2	1234.5	kept				
+,	?/?	0.3333333333333333	Double	1/3	0.333333333333333	changed	0.333333333333333	Double		
+,	?/?	-0.25	Double	-1/4	-0.25	kept				
+,	# ?/?%	0.5	Double	50    %	0.5	kept				
+,	# ?/?%	1234.5	Double	123450    %	1234.5	kept				
+,	# ?/?%	0.3333333333333333	Double	33 1/3%	0.333333333333333	changed	0.333333333333333	Double		
+,	# ?/?%	-0.25	Double	-25    %	-0.25	kept				
+,	#?/?	0.5	Double	1/2	0.5	kept				
+,	#?/?	1234.5	Double	2469/2	1234.5	kept				
+,	#?/?	0.3333333333333333	Double	1/3	0.333333333333333	changed	0.333333333333333	Double		
+,	#?/?	-0.25	Double	-1/4	-0.25	kept				
+,	0%	milk	String	milk	milk	kept				
+,	0%	50%	String	50%	50%	changed	0.5	Double		
+,	0%	1/2	String	1/2	1/2	changed	0.5	Double	# ?/?	
+,	0%	=no	String	=no	=no	changed	-2146826259	Int32		
+,	0%	5	String	5	5	changed	5	Double		
+,	0%	-5-	String	-5-	-5-	changed	-5	Double		
+,	0%	'x	String	x	'x	kept				
+,	0%	TRUE	String	TRUE	TRUE	changed	True	Boolean		
+,	0%	True	Boolean	TRUE	TRUE	kept				
+,	0%	False	Boolean	FALSE	FALSE	kept				
+,	yyyy/mm/dd	milk	String	milk	milk	kept				
+,	yyyy/mm/dd	50%	String	50%	50%	changed	0.5	Double	0%	
+,	yyyy/mm/dd	1/2	String	1/2	1/2	changed	46024	Double		
+,	yyyy/mm/dd	=no	String	=no	=no	changed	-2146826259	Int32		
+,	yyyy/mm/dd	5	String	5	5	changed	5	Double		
+,	yyyy/mm/dd	-5-	String	-5-	-5-	changed	-5	Double		
+,	yyyy/mm/dd	'x	String	x	'x	kept				
+,	yyyy/mm/dd	TRUE	String	TRUE	TRUE	changed	True	Boolean		
+,	yyyy/mm/dd	True	Boolean	TRUE	TRUE	kept				
+,	yyyy/mm/dd	False	Boolean	FALSE	FALSE	kept				
+,	h:mm	milk	String	milk	milk	kept				
+,	h:mm	50%	String	50%	50%	changed	0.5	Double		
+,	h:mm	1/2	String	1/2	1/2	changed	46024	Double		
+,	h:mm	=no	String	=no	=no	changed	-2146826259	Int32		
+,	h:mm	5	String	5	5	changed	5	Double		
+,	h:mm	-5-	String	-5-	-5-	changed	-5	Double		
+,	h:mm	'x	String	x	'x	kept				
+,	h:mm	TRUE	String	TRUE	TRUE	changed	True	Boolean		
+,	h:mm	True	Boolean	TRUE	TRUE	kept				
+,	h:mm	False	Boolean	FALSE	FALSE	kept				
+,	@	milk	String	milk	milk	kept				
+,	@	50%	String	50%	50%	kept				
+,	@	1/2	String	1/2	1/2	kept				
+,	@	=no	String	=no	=no	kept				
+,	@	5	String	5	5	kept				
+,	@	-5-	String	-5-	-5-	kept				
+,	@	'x	String	x	'x	kept				
+,	@	TRUE	String	TRUE	TRUE	kept				
+,	@	True	Boolean	TRUE	TRUE	changed	TRUE	String		
+,	@	False	Boolean	FALSE	FALSE	changed	FALSE	String		
+,	General	milk	String	milk	milk	kept				
+,	General	50%	String	50%	50%	changed	0.5	Double	0%	
+,	General	1/2	String	1/2	1/2	changed	46024	Double	dd-mmm	
+,	General	=no	String	=no	=no	changed	-2146826259	Int32		
+,	General	5	String	5	5	changed	5	Double		
+,	General	-5-	String	-5-	-5-	changed	-5	Double		
+,	General	'x	String	x	'x	kept				
+,	General	TRUE	String	TRUE	TRUE	changed	True	Boolean		
+,	General	True	Boolean	TRUE	TRUE	kept				
+,	General	False	Boolean	FALSE	FALSE	kept				
+,	#,##0.00	milk	String	milk	milk	kept				
+,	#,##0.00	50%	String	50%	50%	changed	0.5	Double		
+,	#,##0.00	1/2	String	1/2	1/2	changed	0.5	Double		
+,	#,##0.00	=no	String	=no	=no	changed	-2146826259	Int32		
+,	#,##0.00	5	String	5	5	changed	5	Double		
+,	#,##0.00	-5-	String	-5-	-5-	changed	-5	Double		
+,	#,##0.00	'x	String	x	'x	kept				
+,	#,##0.00	TRUE	String	TRUE	TRUE	changed	True	Boolean		
+,	#,##0.00	True	Boolean	TRUE	TRUE	kept				
+,	#,##0.00	False	Boolean	FALSE	FALSE	kept				
+,	m/d/yyyy	46024	Double	1/2/2026	2026/01/02	kept				
+,	m/d/yyyy	46024.25	Double	1/2/2026	2026/01/02  06:00:00	kept				
+,	m/d/yyyy	0.25	Double	1/0/1900	1900/01/00  06:00:00	changed	1900/01/00  06:00:00	String		
+,	m/d/yyyy h:mm	46024	Double	1/2/2026 0:00	2026/01/02  00:00:00	kept				
+,	m/d/yyyy h:mm	46024.25	Double	1/2/2026 6:00	2026/01/02  06:00:00	kept				
+,	m/d/yyyy h:mm	0.25	Double	1/0/1900 6:00	1900/01/00  06:00:00	changed	1900/01/00  06:00:00	String		
+,	mm:ss	46024	Double	00:00	2026/01/02  00:00:00	kept			yyyy/mm/dd hh:mm	
+,	mm:ss	46024.25	Double	00:00	2026/01/02  06:00:00	kept			yyyy/mm/dd hh:mm	
+,	mm:ss	0.25	Double	00:00	06:00:00	kept				
+,	mmm yyyy	46024	Double	Jan 2026	2026/01/02	kept				
+,	mmm yyyy	46024.25	Double	Jan 2026	2026/01/02  06:00:00	kept				
+,	mmm yyyy	0.25	Double	Jan 1900	1900/01/00  06:00:00	changed	1900/01/00  06:00:00	String		
+,	h	46024	Double	0	2026/01/02  00:00:00	kept				
+,	h	46024.25	Double	6	2026/01/02  06:00:00	kept				
+,	h	0.25	Double	6	06:00:00	kept				
+,	ss	46024	Double	00	2026/01/02  00:00:00	kept				
+,	ss	46024.25	Double	00	2026/01/02  06:00:00	kept				
+,	ss	0.25	Double	00	06:00:00	kept				
+,	yyyy	46024	Double	2026	2026/01/02	kept				
+,	yyyy	46024.25	Double	2026	2026/01/02  06:00:00	kept				
+,	yyyy	0.25	Double	1900	1900/01/00  06:00:00	changed	1900/01/00  06:00:00	String		
+,	d	46024	Double	2	2026/01/02	kept				
+,	d	46024.25	Double	2	2026/01/02  06:00:00	kept				
+,	d	0.25	Double	0	1900/01/00  06:00:00	changed	1900/01/00  06:00:00	String		
+,	[s]	46024	Double	3976473600	2026/01/02  00:00:00	kept				
+,	[s]	46024.25	Double	3976495200	2026/01/02  06:00:00	kept				
+,	[s]	0.25	Double	21600	06:00:00	kept				
+,	0.0 "h:mm"	46024	Double	46024.0 h:mm	46024	kept				
+,	0.0 "h:mm"	46024.25	Double	46024.3 h:mm	46024.25	kept				
+,	0.0 "h:mm"	0.25	Double	0.3 h:mm	0.25	kept				
+,	[Red]yyyy/mm/dd	46024	Double	2026/01/02	2026/01/02	kept				
+,	[Red]yyyy/mm/dd	46024.25	Double	2026/01/02	2026/01/02  06:00:00	kept				
+,	[Red]yyyy/mm/dd	0.25	Double	1900/01/00	1900/01/00  06:00:00	changed	1900/01/00  06:00:00	String		
+,	yyyy/mm/dd;@	46024	Double	2026/01/02	2026/01/02	kept				
+,	yyyy/mm/dd;@	46024.25	Double	2026/01/02	2026/01/02  06:00:00	kept				
+,	yyyy/mm/dd;@	0.25	Double	1900/01/00	1900/01/00  06:00:00	changed	1900/01/00  06:00:00	String		
+,	@;@;@;@	46024	Double							NumberFormat refused
+,	@;@;@;@	46024.25	Double							NumberFormat refused
+,	@;@;@;@	0.25	Double							NumberFormat refused
