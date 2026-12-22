@@ -432,6 +432,8 @@ pub struct KeyTip {
     pub path: String,
     pub label: String,
     pub action: KeyTipAction,
+    /// What the command is given. Null for a command that takes nothing.
+    pub args: serde_json::Value,
     pub hidden: bool,
 }
 
@@ -467,6 +469,12 @@ struct KeyNode {
 pub struct KeyChoice {
     pub keys: String,
     pub tip: KeyTip,
+}
+
+impl Default for KeyTree {
+    fn default() -> Self {
+        Self::new([])
+    }
 }
 
 impl KeyTree {
@@ -535,9 +543,13 @@ impl KeyTree {
 }
 
 impl Keymap {
-    /// Gives a view its key tips, in place of the ones it had.
+    /// Gives a view its key tips, in place of the ones it had, or with none takes them away.
     pub fn set_key_tips(&mut self, view: ViewId, tips: Arc<KeyTree>) {
-        self.key_tips.insert(view, tips);
+        if tips.tips().is_empty() {
+            self.key_tips.remove(&view);
+        } else {
+            self.key_tips.insert(view, tips);
+        }
     }
 
     pub fn key_tips(&self, view: &ViewId) -> Option<&Arc<KeyTree>> {

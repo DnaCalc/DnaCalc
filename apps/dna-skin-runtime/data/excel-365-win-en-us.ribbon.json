@@ -876,7 +876,7 @@
          "keytip": "P"
         },
         {
-         "key": "TabHome/GroupClipboard/PasteMenu/PasteGallery",
+         "key": "TabHome.GroupClipboard.PasteMenu.PasteGallery",
          "ref": "PasteGallery",
          "children": [
           {
@@ -950,7 +950,7 @@
        "keytip": "2"
       },
       {
-       "key": "TabHome/GroupFont/UnderlineGallery",
+       "key": "TabHome.GroupFont.UnderlineGallery",
        "ref": "UnderlineGallery",
        "children": [
         {
@@ -1083,7 +1083,7 @@
      ]
     },
     {
-     "key": "TabHome/GroupNumber",
+     "key": "TabHome.GroupNumber",
      "ref": "GroupNumber",
      "children": [
       {
@@ -1094,7 +1094,7 @@
      ]
     },
     {
-     "key": "TabHome/GroupStyles",
+     "key": "TabHome.GroupStyles",
      "ref": "GroupStyles",
      "children": [
       {
@@ -1117,7 +1117,7 @@
      ]
     },
     {
-     "key": "TabHome/GroupCells",
+     "key": "TabHome.GroupCells",
      "ref": "GroupCells",
      "children": [
       {
@@ -1330,7 +1330,7 @@
    "keytip": "N",
    "children": [
     {
-     "key": "TabInsert/GroupInsertTablesExcel",
+     "key": "TabInsert.GroupInsertTablesExcel",
      "ref": "GroupInsertTablesExcel",
      "children": [
       {
@@ -1415,7 +1415,7 @@
    "keytip": "M",
    "children": [
     {
-     "key": "TabFormulas/GroupNamedCells",
+     "key": "TabFormulas.GroupNamedCells",
      "ref": "GroupNamedCells",
      "children": [
       {
@@ -1438,7 +1438,7 @@
      ]
     },
     {
-     "key": "TabFormulas/GroupFormulaAuditing",
+     "key": "TabFormulas.GroupFormulaAuditing",
      "ref": "GroupFormulaAuditing",
      "children": [
       {
@@ -1483,7 +1483,7 @@
    "keytip": "A",
    "children": [
     {
-     "key": "TabData/GroupSortFilter",
+     "key": "TabData.GroupSortFilter",
      "ref": "GroupSortFilter",
      "children": [
       {
@@ -1517,7 +1517,7 @@
      ]
     },
     {
-     "key": "TabData/GroupForecast",
+     "key": "TabData.GroupForecast",
      "ref": "GroupForecast",
      "children": [
       {
@@ -1540,7 +1540,7 @@
      ]
     },
     {
-     "key": "TabData/GroupOutline",
+     "key": "TabData.GroupOutline",
      "ref": "GroupOutline",
      "children": [
       {
@@ -1605,7 +1605,7 @@
    "keytip": "W",
    "children": [
     {
-     "key": "TabView/GroupWorkbookViews",
+     "key": "TabView.GroupWorkbookViews",
      "ref": "GroupWorkbookViews",
      "children": [
       {
@@ -1637,7 +1637,7 @@
      ]
     },
     {
-     "key": "TabView/GroupWindow",
+     "key": "TabView.GroupWindow",
      "ref": "GroupWindow",
      "children": [
       {

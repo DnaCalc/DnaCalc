@@ -9,6 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
+use calc_skin::{ViewRibbon, ViewToolbar};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -201,6 +202,8 @@ pub struct Control {
     pub depth: usize,
     pub kind: ControlKind,
     pub label: String,
+    /// The key or keys from its parent.
+    pub keytip: Option<String>,
     /// The keys from Alt to this place, or `None` when it has no key tip.
     pub path: Option<String>,
     pub size: Size,
@@ -233,6 +236,8 @@ pub struct Tip {
     pub path: String,
     pub label: String,
     pub action: TipAction,
+    /// What the command is given.
+    pub args: Value,
     pub hidden: bool,
 }
 
@@ -423,6 +428,7 @@ impl RibbonProfile {
                 depth,
                 kind: def.kind,
                 label: place.label.clone().unwrap_or_else(|| def.label.clone()),
+                keytip: place.keytip.clone(),
                 path: path.clone(),
                 size: place.size,
                 hidden: place.hidden,
@@ -459,6 +465,28 @@ impl RibbonProfile {
             }
         }
         ids
+    }
+
+    /// The tabs as a view document holds them: whole and its own, so that it can be changed in any way. The
+    /// File menu is the first of them. What a provider put into the profile stays behind, because only its
+    /// provider can run it, and so do the numbered Quick Access places, which are a person's own, and a tab
+    /// whose caption is not captured.
+    pub fn snapshot(&self) -> ViewRibbon {
+        let resolved = self.resolve();
+        let tabs: Vec<ViewToolbar> = resolved.controls.iter()
+            .filter(|control| control.parent.is_none() && !control.hidden && !control.uncaptioned && matches!(control.section, Section::Backstage | Section::Tabs))
+            .filter_map(|tab| {
+                let items = resolved.tab_items(&tab.key);
+                (!items.is_empty()).then(|| ViewToolbar {
+                    id: tab.key.clone(),
+                    label: tab.label.clone(),
+                    keytip: tab.path.clone(),
+                    command: tab.command.clone(),
+                    items,
+                })
+            })
+            .collect();
+        ViewRibbon { profile: self.id.clone(), revision: Some(revision(&tabs)), tabs }
     }
 
     /// Moves a place to `index` among the places inside `parent`, another place's key. A draft copy changes;
@@ -521,7 +549,7 @@ impl Resolved {
                     (Some(command), _, _) => TipAction::Command(command.clone()),
                     (None, None, _) => TipAction::Group,
                 };
-                Some(Tip { path, label: control.label.clone(), action, hidden: control.hidden })
+                Some(Tip { path, label: control.label.clone(), action, args: control.args.clone(), hidden: control.hidden })
             })
             .collect()
     }
@@ -530,65 +558,205 @@ impl Resolved {
         self.controls.iter().find(|control| control.key == key)
     }
 
+    /// A tab's places in one list. A named separator begins each group, and an unnamed one what no group holds.
+    fn tab_items(&self, tab: &str) -> Vec<CommandNode> {
+        let mut items = Vec::new();
+        let mut in_group = false;
+        for control in self.controls.iter().filter(|control| control.parent.as_deref() == Some(tab)) {
+            if control.kind == ControlKind::Group {
+                let held = self.nodes(&control.key);
+                if !held.is_empty() {
+                    items.push(if control.uncaptioned {
+                        CommandNode::separator(&format!("{}-line", control.key))
+                    } else {
+                        CommandNode::of(&control.key, NodeKind::Separator, &control.label)
+                    });
+                    items.extend(held);
+                    in_group = true;
+                }
+                continue;
+            }
+            let held = self.drawn(control);
+            if !held.is_empty() && std::mem::take(&mut in_group) {
+                items.push(CommandNode::separator(&format!("{}-line", control.key)));
+            }
+            items.extend(held);
+        }
+        items
+    }
+
     /// The places inside `parent` as command nodes, for a menu bar or toolbar to draw. A node's identifier is
     /// its place, so two places of one definition stay apart. A control whose caption is not captured is left
     /// out, and what a menu of that kind holds is drawn in its place.
     pub fn nodes(&self, parent: &str) -> Vec<CommandNode> {
-        self.controls
+        let places: Vec<_> = self
+            .controls
             .iter()
-            .filter(|control| control.parent.as_deref() == Some(parent) && !control.hidden)
-            .filter(|control| !matches!(control.kind, ControlKind::QuickAccess | ControlKind::Label))
-            .flat_map(|control| {
-                let children = self.nodes(&control.key);
-                if control.uncaptioned {
-                    return children;
+            .filter(|control| control.parent.as_deref() == Some(parent))
+            .map(|control| (control, self.drawn(control)))
+            .collect();
+        // A command that a menu without a caption passes up may have a place of its own here already.
+        let own: Vec<_> = places.iter().filter(|(control, _)| !control.uncaptioned).filter_map(|(control, _)| control.command.clone()).collect();
+        let shown = |control: &Control, node: &CommandNode| !control.uncaptioned || node.command.as_ref().is_none_or(|command| !own.contains(command));
+        places.into_iter().flat_map(|(control, nodes)| nodes.into_iter().filter(|node| shown(control, node)).collect::<Vec<_>>()).collect()
+    }
+
+    /// What is drawn for one place: nothing for a place that is hidden or that a provider owns, and what it
+    /// holds for one whose caption is not captured.
+    fn drawn(&self, control: &Control) -> Vec<CommandNode> {
+        if control.hidden || matches!(control.kind, ControlKind::QuickAccess | ControlKind::Label) || matches!(source(&control.def), Source::Provider(_)) {
+            return Vec::new();
+        }
+        let mut children = self.nodes(&control.key);
+        if control.uncaptioned {
+            // Its keys still come first.
+            if let Some(before) = &control.keytip {
+                for tip in children.iter_mut().filter_map(|node| node.keytip.as_mut()) {
+                    *tip = format!("{before} {tip}");
                 }
-                let kind = match control.kind {
-                    ControlKind::Toggle | ControlKind::CheckBox => NodeKind::Toggle,
-                    ControlKind::Split => NodeKind::Split,
-                    ControlKind::Combo => NodeKind::Combo,
-                    ControlKind::Button | ControlKind::Gallery | ControlKind::Custom if children.is_empty() => NodeKind::Button,
-                    _ => NodeKind::Menu,
-                };
-                let mut node = CommandNode::of(&control.key, kind, &control.label);
-                node.icon = control.image.clone();
-                if matches!(kind, NodeKind::Menu) {
-                    node.children = children;
-                } else {
-                    node.command = control.command.clone();
-                    node.args = control.args.clone();
-                    node.unavailable = control.missing.clone();
-                    if kind == NodeKind::Split {
-                        node.children = children;
-                    }
-                }
-                vec![node]
-            })
-            .collect()
+            }
+            return children;
+        }
+        let kind = match control.kind {
+            ControlKind::Toggle | ControlKind::CheckBox => NodeKind::Toggle,
+            ControlKind::Split => NodeKind::Split,
+            ControlKind::Combo => NodeKind::Combo,
+            ControlKind::Button | ControlKind::Gallery | ControlKind::Custom if children.is_empty() => NodeKind::Button,
+            _ if children.is_empty() => return Vec::new(),
+            _ => NodeKind::Menu,
+        };
+        let mut node = CommandNode::of(&control.key, kind, &control.label);
+        node.icon = control.image.clone();
+        node.keytip = control.keytip.clone();
+        if kind != NodeKind::Menu {
+            node.command = control.command.clone();
+            node.args = control.args.clone();
+            node.unavailable = control.missing.clone();
+        }
+        node.children = children;
+        vec![node]
     }
 }
 
-impl Resolved {
-    /// The key tips as the keymap uses them. Made again from the list whenever the list changes.
-    pub fn key_tree(&self) -> KeyTree {
-        KeyTree::new(self.tips().into_iter().map(|tip| KeyTip {
-            path: tip.path,
-            label: tip.label,
-            action: match tip.action {
-                TipAction::Group => KeyTipAction::Group,
-                TipAction::Command(id) => KeyTipAction::Command(id),
-                TipAction::CommandGroup(id) => KeyTipAction::CommandGroup(id),
-                TipAction::QuickAccess => KeyTipAction::QuickAccess,
-                TipAction::Missing { owner } => KeyTipAction::NotModelled { owner },
-            },
-            hidden: tip.hidden,
-        }))
+/// What these tabs are, in short: other tabs have another name.
+fn revision(tabs: &[ViewToolbar]) -> String {
+    let text = serde_json::to_string(tabs).expect("plain data");
+    // FNV-1a: small, and the same in every build.
+    let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3));
+    format!("{hash:016x}")
+}
+
+/// The profile a view's ribbon was copied from has other tabs now.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Renewal {
+    pub ribbon: ViewRibbon,
+    /// The view's own tabs are no longer what was copied, and taking the new ones loses that.
+    pub edited: bool,
+}
+
+/// The profile's tabs, when they are not those this ribbon was copied from. Nothing changes a view by itself.
+pub fn renewal(own: &ViewRibbon) -> Option<Renewal> {
+    let copied = own.revision.as_ref()?;
+    let ribbon = RibbonProfile::named(&own.profile)?.snapshot();
+    (ribbon.revision.as_ref() != Some(copied)).then(|| Renewal { ribbon, edited: revision(&own.tabs) != *copied })
+}
+
+/// A place of a view's ribbon that a key reaches.
+struct Reached<'a> {
+    /// Where it stands in the document.
+    at: String,
+    path: String,
+    tab: Option<&'a ViewToolbar>,
+    node: Option<&'a CommandNode>,
+}
+
+/// The places with a key tip, in reading order. A place without one is passed through.
+fn reached(tabs: &[ViewToolbar]) -> Vec<Reached<'_>> {
+    fn inside<'a>(nodes: &'a [CommandNode], at: &str, keys: &str, out: &mut Vec<Reached<'a>>) {
+        for (index, node) in nodes.iter().enumerate() {
+            let at = format!("{at}[{index}]");
+            let path = node.keytip.as_ref().map(|tip| if keys.is_empty() { tip.clone() } else { format!("{keys} {tip}") });
+            if let Some(path) = &path {
+                out.push(Reached { at: at.clone(), path: path.clone(), tab: None, node: Some(node) });
+            }
+            inside(&node.children, &format!("{at}.children"), path.as_deref().unwrap_or(keys), out);
+        }
     }
+    let mut out = Vec::new();
+    for (index, tab) in tabs.iter().enumerate() {
+        let at = format!("[{index}]");
+        if let Some(tip) = &tab.keytip {
+            out.push(Reached { at: at.clone(), path: tip.clone(), tab: Some(tab), node: None });
+        }
+        inside(&tab.items, &format!("{at}.items"), tab.keytip.as_deref().unwrap_or(""), &mut out);
+    }
+    out
+}
+
+/// What is wrong with the key tips of a view's ribbon.
+pub fn key_tip_faults(ribbon: &ViewRibbon, root: &str) -> Vec<Fault> {
+    let mut faults = Vec::new();
+    let mut paths = BTreeSet::new();
+    for Reached { at, path, tab, node } in reached(&ribbon.tabs) {
+        let tip = tab.and_then(|tab| tab.keytip.as_deref()).or_else(|| node.and_then(|node| node.keytip.as_deref())).unwrap_or("");
+        let reason = if tip.split(' ').any(str::is_empty) || tip != tip.to_uppercase() {
+            format!("A key tip is an upper-case key, or several with one space between, not {tip:?}")
+        } else if node.is_some_and(|node| matches!(node.kind, NodeKind::Separator | NodeKind::List | NodeKind::Combo)) {
+            "Only a tab, a menu and a button have a key tip".into()
+        } else if !paths.insert(path.clone()) {
+            format!("The keys {path} already reach another place")
+        } else {
+            continue;
+        };
+        faults.push(Fault { path: format!("{root}{at}.keytip"), reason });
+    }
+    faults
+}
+
+/// The key tips of a view's own ribbon. The older menu paths and the title bar's tips of the profile it was
+/// copied from go on working, except where a tab of the view has their first key.
+pub fn view_key_tips(ribbon: &ViewRibbon) -> Arc<KeyTree> {
+    let mut tips: Vec<Tip> = reached(&ribbon.tabs).into_iter().map(|Reached { path, tab, node, .. }| {
+        let label = tab.map(|tab| &tab.label).or_else(|| node.map(|node| &node.label)).cloned().unwrap_or_default();
+        let action = match node {
+            Some(CommandNode { unavailable: Some(missing), .. }) => TipAction::Missing { owner: missing.owner.clone() },
+            Some(node) if !node.opens() => node.command.clone().map_or(TipAction::Group, TipAction::Command),
+            Some(_) => TipAction::Group,
+            None => tab.and_then(|tab| tab.command.clone()).map_or(TipAction::Group, TipAction::CommandGroup),
+        };
+        let args = node.filter(|_| matches!(action, TipAction::Command(_))).map(|node| node.args.clone()).unwrap_or_default();
+        Tip { path, label, action, args, hidden: false }
+    }).collect();
+    let first = |path: &str| path.split(' ').next().map(str::to_owned);
+    let taken: BTreeSet<_> = tips.iter().map(|tip| first(&tip.path)).collect();
+    let profile = RibbonProfile::named(&ribbon.profile).map(RibbonProfile::resolve);
+    tips.extend(profile.into_iter().flat_map(|mut resolved| {
+        resolved.controls.retain(|control| matches!(control.section, Section::Legacy | Section::TitleBar));
+        resolved.tips()
+    }).filter(|tip| !taken.contains(&first(&tip.path))));
+    Arc::new(key_tree(tips))
+}
+
+/// Key tips as the keymap uses them. Made again from the list whenever the list changes.
+fn key_tree(tips: Vec<Tip>) -> KeyTree {
+    KeyTree::new(tips.into_iter().map(|tip| KeyTip {
+        path: tip.path,
+        label: tip.label,
+        action: match tip.action {
+            TipAction::Group => KeyTipAction::Group,
+            TipAction::Command(id) => KeyTipAction::Command(id),
+            TipAction::CommandGroup(id) => KeyTipAction::CommandGroup(id),
+            TipAction::QuickAccess => KeyTipAction::QuickAccess,
+            TipAction::Missing { owner } => KeyTipAction::NotModelled { owner },
+        },
+        args: tip.args,
+        hidden: tip.hidden,
+    }))
 }
 
 /// The key tips of a registered profile, by its keymap profile name.
 pub fn key_tips(profile: &str) -> Option<Arc<KeyTree>> {
-    RibbonProfile::resolved(profile).map(|resolved| Arc::new(resolved.key_tree()))
+    RibbonProfile::resolved(profile).map(|resolved| Arc::new(key_tree(resolved.tips())))
 }
 
 #[cfg(test)]
@@ -626,7 +794,7 @@ mod tests {
         let bold = resolved.control("h-1").unwrap();
         assert_eq!((bold.def.as_str(), bold.command.as_deref(), bold.path.as_deref()), ("Bold", Some("grid.bold"), Some("H 1")));
         assert_eq!((bold.parent.as_deref(), bold.state.as_deref()), (Some("home-font"), Some("bold")));
-        assert!(tips.contains(&Tip { path: "H 1".into(), label: "Bold".into(), action: TipAction::Command("grid.bold".into()), hidden: false }));
+        assert!(tips.contains(&Tip { path: "H 1".into(), label: "Bold".into(), action: TipAction::Command("grid.bold".into()), args: Value::Null, hidden: false }));
         assert_eq!(profile.command_for("Bold"), Some("grid.bold"));
         assert_eq!(profile.command_for("bold"), None, "an idMso is case-sensitive");
         assert_eq!(profile.command_for("dna:grid.flash-fill"), None, "a local identifier is not an Office one");
@@ -635,14 +803,14 @@ mod tests {
         assert_eq!(profile.office_ids().len(), 117);
         let font: Vec<_> = resolved.nodes("home-font").into_iter().map(|node| (node.id, node.kind, node.command)).collect();
         assert_eq!(font, [
-            ("TabHome/GroupFont/Font".to_owned(), NodeKind::Combo, Some("grid.font-name".to_owned())),
-            ("TabHome/GroupFont/FontSize".to_owned(), NodeKind::Combo, Some("grid.font-size".to_owned())),
+            ("TabHome.GroupFont.Font".to_owned(), NodeKind::Combo, Some("grid.font-name".to_owned())),
+            ("TabHome.GroupFont.FontSize".to_owned(), NodeKind::Combo, Some("grid.font-size".to_owned())),
             ("h-1".to_owned(), NodeKind::Toggle, Some("grid.bold".to_owned())),
             ("h-2".to_owned(), NodeKind::Toggle, Some("grid.italic".to_owned())),
             ("h-3".to_owned(), NodeKind::Toggle, Some("grid.underline".to_owned())),
             ("h-b".to_owned(), NodeKind::Menu, None),
-            ("TabHome/GroupFont/CellFillColorPicker".to_owned(), NodeKind::Combo, Some("grid.fill-color".to_owned())),
-            ("TabHome/GroupFont/FontColorPicker".to_owned(), NodeKind::Combo, Some("grid.font-color".to_owned())),
+            ("TabHome.GroupFont.CellFillColorPicker".to_owned(), NodeKind::Combo, Some("grid.fill-color".to_owned())),
+            ("TabHome.GroupFont.FontColorPicker".to_owned(), NodeKind::Combo, Some("grid.font-color".to_owned())),
             ("h-f-n".to_owned(), NodeKind::Button, Some("classic.format-cells-font".to_owned())),
         ]);
         assert_eq!(crate::nodes::check(&resolved.nodes("home-font"), "nodes", None), Vec::new());
@@ -651,7 +819,7 @@ mod tests {
         assert_eq!(resolved.control("home-font").unwrap().path, None);
         let legacy = resolved.control("e-s").unwrap();
         assert_eq!((legacy.section.clone(), legacy.path.as_deref()), (Section::Legacy, Some("E S")));
-        assert!(tips.contains(&Tip { path: "E S".into(), label: "Paste Special".into(), action: TipAction::CommandGroup("classic.paste-special".into()), hidden: false }));
+        assert!(tips.contains(&Tip { path: "E S".into(), label: "Paste Special".into(), action: TipAction::CommandGroup("classic.paste-special".into()), args: Value::Null, hidden: false }));
         assert!(tips.iter().any(|tip| tip.path == "E" && tip.hidden));
         assert!(resolved.controls.iter().filter(|control| control.section == Section::Tabs).all(|control| !control.path.as_deref().unwrap_or("").starts_with('E')));
         // One definition, two places.
@@ -797,6 +965,73 @@ mod tests {
         assert!(faults.contains(&"h-f-p.keytip · The keys H F already reach h-1, before H F P".to_owned()), "{faults:?}");
         // What is inside the place goes on from its keys, and is no fault.
         assert!(!faults.iter().any(|fault| fault.contains("before H V")));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_x7czy__a_copy_of_the_ribbon_is_whole_and_leaves_what_a_provider_owns() {
+        let copy = RibbonProfile::excel().snapshot();
+        let tabs: Vec<_> = copy.tabs.iter().map(|tab| (tab.label.as_str(), tab.keytip.as_deref())).collect();
+        assert_eq!(tabs[..3], [("File", Some("F")), ("Home", Some("H")), ("Insert", Some("N"))]);
+        let home = copy.tabs.iter().find(|tab| tab.label == "Home").unwrap();
+        let bold = home.items.iter().find(|node| node.command.as_deref() == Some("grid.bold")).unwrap();
+        assert_eq!((bold.kind, bold.keytip.as_deref()), (NodeKind::Toggle, Some("1")));
+        assert!(home.items.iter().any(|node| node.kind == NodeKind::Separator && node.label == "Font"));
+        assert_eq!(key_tip_faults(&copy, "tabs"), Vec::new());
+        // The keys of the copy reach what the profile's own reach.
+        let own = view_key_tips(&copy);
+        for tip in key_tips("excel-365-win-en-us").unwrap().tips().iter().filter(|tip| matches!(tip.action, KeyTipAction::Command(_))) {
+            assert!(own.tips().iter().any(|copied| copied.path == tip.path && copied.action == tip.action && copied.args == tip.args), "{}", tip.path);
+        }
+
+        // A provider's entry stays behind.
+        let mut profile = RibbonProfile::excel().clone();
+        profile.nodes.insert("contoso:Report".into(), profile.nodes["Bold"].clone());
+        fn first_group(places: &mut [Placement]) -> &mut Vec<Placement> { &mut places[0].children[0].children }
+        let mut added = first_group(&mut profile.tabs)[0].clone();
+        (added.key, added.def, added.children) = ("contoso".into(), "contoso:Report".into(), Vec::new());
+        first_group(&mut profile.tabs).push(added);
+        assert!(profile.resolve().control("contoso").is_some());
+        assert_eq!(profile.snapshot(), copy);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_x7czy__a_view_hears_of_a_new_ribbon_and_of_what_it_would_lose() {
+        let copy = RibbonProfile::excel().snapshot();
+        assert_eq!(renewal(&copy), None);
+        let mut own = copy.clone();
+        own.tabs.reverse();
+        assert_eq!(renewal(&own), None, "a change of one's own is not a new Excel ribbon");
+        // A copy of an older ribbon, as it was taken and with a change.
+        let mut older = copy.clone();
+        older.tabs.pop();
+        older.revision = Some(revision(&older.tabs));
+        assert_eq!(renewal(&older), Some(Renewal { ribbon: copy.clone(), edited: false }));
+        older.tabs.reverse();
+        assert_eq!(renewal(&older), Some(Renewal { ribbon: copy.clone(), edited: true }));
+        assert_eq!(renewal(&ViewRibbon { revision: None, ..older.clone() }), None);
+        assert_eq!(renewal(&ViewRibbon { profile: "another".into(), ..older }), None);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_x7czy__key_tips_of_a_view_must_be_keys_and_reach_one_place() {
+        let mut own = RibbonProfile::excel().snapshot();
+        own.tabs.truncate(2);
+        own.tabs[1].keytip = Some("f".into());
+        let bold = own.tabs[1].items.iter().position(|node| node.command.as_deref() == Some("grid.bold")).unwrap();
+        own.tabs[1].items[bold + 1].keytip = Some("1".into());
+        let faults: Vec<_> = key_tip_faults(&own, "tabs").iter().map(ToString::to_string).collect();
+        assert_eq!(faults, [
+            "tabs[1].keytip · A key tip is an upper-case key, or several with one space between, not \"f\"".to_owned(),
+            format!("tabs[1].items[{}].keytip · The keys f 1 already reach another place", bold + 1),
+        ]);
+        // A tab that takes a letter of the old menus has it.
+        own.tabs[1].keytip = Some("E".into());
+        let tips = view_key_tips(&own);
+        assert!(tips.tips().iter().all(|tip| tip.path != "E S V ENTER"));
+        assert!(tips.tips().iter().any(|tip| tip.path == "E 3"));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

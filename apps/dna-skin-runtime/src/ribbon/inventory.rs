@@ -99,7 +99,7 @@ fn places(nodes: &mut BTreeMap<String, ControlDef>, rows: &[Row<'_>], parent: &s
             continue;
         }
         define(nodes, row, owner);
-        let key = if parent.is_empty() { row.id.to_owned() } else { format!("{parent}/{}", row.id) };
+        let key = if parent.is_empty() { row.id.to_owned() } else { format!("{parent}.{}", row.id) };
         // The list repeats a few controls under one parent, for builds that show one or the other.
         if out.iter().any(|place: &Placement| place.def == row.id) {
             continue;
@@ -149,7 +149,7 @@ pub(super) fn complete(profile: &mut RibbonProfile) {
     for menu in section(CONTROLS, "context").into_iter().filter(|menu| menu.id != "-") {
         define(nodes, &menu, "dc-1r82v");
         let own = profile.context_menus.remove(menu.id).unwrap_or_default();
-        let key = format!("context/{}", menu.id);
+        let key = format!("context.{}", menu.id);
         let children = places(nodes, &menu.children, &key, own, "dc-1r82v");
         profile.context_menus.insert(menu.id.to_owned(), children);
     }
