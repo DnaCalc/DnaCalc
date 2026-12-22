@@ -1447,6 +1447,7 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-bar-item kbd { margin-inline-start: 1.5rem; float: right; font: inherit; opacity: 0.7; }
 .dna-bar-separator { flex: none; align-self: stretch; border-inline-start: 1px solid var(--dna-ink-3); margin-inline: 0.2rem; }
 .dna-bar-field { display: inline-flex; flex: none; align-items: center; gap: 0.3rem; }
+.dna-ribbon .dna-bar-caption { min-inline-size: 2.7rem; }
 /* A box to type in, with its choices under the arrow. */
 .dna-bar-box { position: relative; display: inline-flex; inline-size: 4.2rem; block-size: 1.6rem; margin-inline-end: 0.15rem; }
 .dna-bar-box[data-wide=true] { inline-size: 9.5rem; }
