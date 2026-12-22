@@ -3,6 +3,7 @@
 
 use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy, blank_package};
 use calc_skin::grid::{Area, Key, Sheet};
+use calc_skin::query::Query;
 use calc_skin::*;
 use calc_skin_host::{Connection, SkinHost, WireSession};
 use std::sync::Arc;
@@ -252,4 +253,29 @@ fn a_second_hello_starts_the_connection_afresh() {
     };
     assert_ne!(second, first);
     assert_eq!(updates(page.next_packets().unwrap()), [second]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_28yxi__a_query_added_in_a_later_minor_is_refused_to_a_client_that_agreed_an_earlier_one() {
+    let (host, sheet) = workbook();
+    let at = Key(sheet.0, sheet.1, 1, 1);
+    let ask = || WorkbookRequest::Ask { query: WorkbookQuery::EditPermissions { areas: vec![Area(at, at)], active: at }, budget: BUDGET };
+    // A 1.1 page: the query is from 1.2.
+    let older = host.connect(user(), WritePolicy::Commit);
+    assert!(matches!(hello(&older, CONTRACT_MAJOR, 1, &[]), Message::WorkbookReply(WorkbookReply::Welcome { minor: 1, .. })));
+    assert_eq!(
+        send(&older, 2, ask(), None),
+        Message::Failure(Refusal::NotNegotiated { what: "WorkbookQuery::EditPermissions".into(), minor: 2, feature: None })
+    );
+    // A current page is answered.
+    let current = host.connect(user(), WritePolicy::Commit);
+    hello(&current, CONTRACT_MAJOR, CONTRACT_MINOR, &[]);
+    let Message::WorkbookReply(WorkbookReply::Answer(answer)) = send(&current, 2, ask(), None) else {
+        panic!("the query is answered at 1.2");
+    };
+    assert_eq!(
+        query::EditPermissionsFor::decode(answer).unwrap().body,
+        EditPermissions { read_only: false, protected: false, entry: true, format: true }
+    );
 }

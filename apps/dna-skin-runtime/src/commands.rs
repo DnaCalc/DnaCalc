@@ -9,7 +9,9 @@
 //! component, the active skin, the active view's profile, the shell. A skin can bind any chord
 //! except a safety key, and every binding that changes what the view's profile does is counted.
 
-use calc_skin::{KeyBinding, ViewId};
+use calc_skin::{
+    CellFormatFacts, EditPermissions, HorizontalAlignment, KeyBinding, Stamp, UnderlineStyle, ViewId, WorksheetGeometry,
+};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -181,6 +183,11 @@ impl When {
                 })
             })
         })
+    }
+
+    /// Whether the condition asks for a writable workbook.
+    pub fn needs_writable(&self) -> bool {
+        self.0.iter().any(|(wanted, atom)| *wanted && *atom == Atom::Writable)
     }
 
     pub fn holds(&self, context: &Context) -> bool {
@@ -563,6 +570,194 @@ pub struct CommandSpec {
     pub label: Cow<'static, str>,
     /// When the command can run. The Deck greys it out and the search list hides it otherwise.
     pub enabled: When,
+    /// What a control that runs the command shows of the selection, and so which permission the command needs.
+    pub state: Option<StateBinding>,
+}
+
+/// The fact of the selection or its sheet that a command reflects: Bold is checked on bold cells, the Zoom box
+/// holds the sheet's zoom. Every surface that offers the command reads the same [`CommandState`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StateBinding {
+    Bold,
+    Italic,
+    Underline,
+    Strikethrough,
+    Wrap,
+    FontName,
+    FontSize,
+    /// The number format code as its value; with a code, checked when the selection has that format.
+    NumberFormat(Option<Cow<'static, str>>),
+    /// Checked when every selected cell has this horizontal alignment.
+    Horizontal(HorizontalAlignment),
+    /// Checked when the sheet has frozen panes.
+    Freeze,
+    Gridlines,
+    Zoom,
+}
+
+impl StateBinding {
+    /// The command changes cell formats, so it needs the selection's format permission.
+    pub fn formats(&self) -> bool {
+        !matches!(self, Self::Freeze | Self::Gridlines | Self::Zoom)
+    }
+}
+
+/// One reading of a command's state. `Mixed` and `Pending` are not false and not blank: a control shows them
+/// as such (an indeterminate toggle, an empty box that is not "General").
+#[derive(Clone, Debug, PartialEq)]
+pub enum Reading<T> {
+    /// The command has no state of this kind, or the host cannot say.
+    Unsupported,
+    /// The answer for the current selection has not arrived.
+    Pending,
+    /// The selected cells differ.
+    Mixed,
+    Known(T),
+}
+
+impl<T> Reading<T> {
+    pub fn known(&self) -> Option<&T> {
+        match self {
+            Self::Known(value) => Some(value),
+            _ => None,
+        }
+    }
+
+    fn of(fact: &Fact<impl Sized>, read: impl FnOnce() -> Option<T>) -> Self {
+        match fact {
+            Fact::Unsupported => Self::Unsupported,
+            Fact::Pending => Self::Pending,
+            Fact::Known(_) => read().map_or(Self::Mixed, Self::Known),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum StateValue {
+    Text(String),
+    Number(f64),
+}
+
+/// What every surface shows for one command now.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CommandState {
+    /// The command would run if asked now. The same reading is taken again when it is dispatched.
+    pub enabled: bool,
+    pub checked: Reading<bool>,
+    pub value: Reading<StateValue>,
+    /// Why the command is not enabled, for a tooltip or the Strip.
+    pub reason: Option<String>,
+    /// The workbook state the readings describe.
+    pub stamp: Option<Stamp>,
+    /// The selection the readings describe.
+    pub selection_seq: u64,
+}
+
+/// A fact the page asked the host for, for the current selection.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Fact<T> {
+    /// The host refused or does not answer this query.
+    Unsupported,
+    /// Asked and not answered for this selection, or answered in part.
+    Pending,
+    Known(T),
+}
+
+/// What the page knows for the current selection when a command's state is resolved.
+#[derive(Clone, Copy, Debug)]
+pub struct StateFacts<'a> {
+    pub stamp: Option<Stamp>,
+    pub selection_seq: u64,
+    pub format: Fact<&'a CellFormatFacts>,
+    pub geometry: Fact<&'a WorksheetGeometry>,
+    pub permissions: Fact<EditPermissions>,
+}
+
+pub const PROTECTED: &str = "The cells are protected.";
+
+impl CommandSpec {
+    /// The command's state for `context` and `facts`. A command that formats is not enabled once the host has
+    /// said the selection cannot be formatted; while that answer is pending it stays enabled, and the host
+    /// refuses the write itself.
+    pub fn state(&self, context: &Context, facts: &StateFacts) -> CommandState {
+        let mut state = CommandState {
+            enabled: self.enabled.holds(context),
+            checked: Reading::Unsupported,
+            value: Reading::Unsupported,
+            reason: None,
+            stamp: facts.stamp,
+            selection_seq: facts.selection_seq,
+        };
+        if !state.enabled {
+            state.reason = Some(if context.read_only && self.enabled.needs_writable() {
+                "The workbook is read-only.".into()
+            } else {
+                "The command is not available here.".into()
+            });
+        }
+        let Some(binding) = &self.state else { return state };
+        if binding.formats()
+            && state.enabled
+            && let Fact::Known(permissions) = facts.permissions
+            && !permissions.format
+        {
+            state.enabled = false;
+            state.reason = Some(if permissions.read_only { "The workbook is read-only.".into() } else { PROTECTED.into() });
+        }
+        let format = |read: &dyn Fn(&CellFormatFacts) -> Option<bool>| {
+            Reading::of(&facts.format, || match facts.format { Fact::Known(format) => read(format), _ => None })
+        };
+        let text = |read: &dyn Fn(&CellFormatFacts) -> Option<String>| {
+            Reading::of(&facts.format, || match facts.format {
+                Fact::Known(format) => read(format).map(StateValue::Text),
+                _ => None,
+            })
+        };
+        let geometry = |read: &dyn Fn(&WorksheetGeometry) -> bool| {
+            Reading::of(&facts.geometry, || match facts.geometry { Fact::Known(geometry) => Some(read(geometry)), _ => None })
+        };
+        match binding {
+            StateBinding::Bold => state.checked = format(&|format| format.common.bold),
+            StateBinding::Italic => state.checked = format(&|format| format.common.italic),
+            StateBinding::Underline => {
+                state.checked = format(&|format| format.common.underline.map(|style| style != UnderlineStyle::None));
+            }
+            StateBinding::Strikethrough => state.checked = format(&|format| format.common.strikethrough),
+            StateBinding::Wrap => state.checked = format(&|format| format.common.wrap),
+            StateBinding::FontName => state.value = text(&|format| format.common.font_name.clone()),
+            StateBinding::FontSize => state.value = text(&|format| format.common.font_size.clone()),
+            StateBinding::NumberFormat(code) => {
+                state.value = text(&|format| format.common.number_format.clone());
+                if let Some(code) = code {
+                    // A mixed selection has no one format, so it does not have this one.
+                    state.checked = match &state.value {
+                        Reading::Known(StateValue::Text(current)) => Reading::Known(current == code),
+                        Reading::Mixed => Reading::Known(false),
+                        Reading::Pending => Reading::Pending,
+                        _ => Reading::Unsupported,
+                    };
+                }
+            }
+            StateBinding::Horizontal(alignment) => {
+                state.checked = match format(&|format| format.common.horizontal.map(|current| current == *alignment)) {
+                    Reading::Mixed => Reading::Known(false),
+                    reading => reading,
+                };
+            }
+            StateBinding::Freeze => {
+                state.checked = geometry(&|geometry| geometry.frozen_rows > 0 || geometry.frozen_columns > 0);
+            }
+            // The file states gridlines only when they are off.
+            StateBinding::Gridlines => state.checked = geometry(&|geometry| geometry.show_grid_lines != Some(false)),
+            StateBinding::Zoom => {
+                state.value = Reading::of(&facts.geometry, || match facts.geometry {
+                    Fact::Known(geometry) => Some(StateValue::Number(f64::from(geometry.zoom))),
+                    _ => None,
+                });
+            }
+        }
+        state
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -636,6 +831,7 @@ impl CommandTable {
                 id,
                 label: Cow::Owned(label.to_owned()),
                 enabled: When::ALWAYS,
+                state: None,
             },
             move |_| steps.iter().try_for_each(&dispatch),
         );
@@ -754,6 +950,7 @@ mod tests {
                 id: UNDO,
                 label: "Undo".into(),
                 enabled: When::parse("!editing").unwrap(),
+                state: None,
             },
             |_| Ok(()),
         );
@@ -814,6 +1011,7 @@ mod tests {
                     id,
                     label: label.into(),
                     enabled,
+                    state: None,
                 },
                 move |call| {
                     if call.args == serde_json::json!("refuse") {
@@ -1013,5 +1211,140 @@ mod tests {
         assert_eq!(labels("view show", &classic), ["Show Classic view"]);
         assert!(!labels("", &notebook).contains(&"Move down".to_owned()));
         assert!(!labels("", &locked).contains(&"Undo".to_owned()));
+    }
+
+    fn format_facts(common: calc_skin::CellFormatting) -> CellFormatFacts {
+        CellFormatFacts {
+            common,
+            active: calc_skin::grid::Key(0, 0, 1, 1),
+            sample: calc_skin::RawValue::Blank,
+            sample_text: String::new(),
+            custom_formats: Vec::new(),
+            normal_font: ("Calibri".into(), "11".into()),
+            date1904: false,
+            merge_discards: false,
+            merge_across_discards: false,
+        }
+    }
+
+    fn geometry(frozen_rows: u32, zoom: u16, show_grid_lines: Option<bool>) -> WorksheetGeometry {
+        serde_json::from_value(serde_json::json!({
+            "rows": [], "columns": [], "default_row_height": 15.0, "default_column_width": 8.43,
+            "default_digit_px": 7.0, "merges": [], "frozen_rows": frozen_rows, "frozen_columns": 0,
+            "zoom": zoom, "show_grid_lines": show_grid_lines,
+        }))
+        .unwrap()
+    }
+
+    fn bound(id: &'static str, binding: StateBinding) -> CommandSpec {
+        CommandSpec {
+            id: CommandId::new(id),
+            label: id.into(),
+            enabled: When::parse("mode:ready && writable").unwrap(),
+            state: Some(binding),
+        }
+    }
+
+    const OPEN: EditPermissions = EditPermissions { read_only: false, protected: false, entry: true, format: true };
+
+    fn facts<'a>(format: Fact<&'a CellFormatFacts>, geometry: Fact<&'a WorksheetGeometry>, permissions: Fact<EditPermissions>) -> StateFacts<'a> {
+        StateFacts { stamp: None, selection_seq: 7, format, geometry, permissions }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_28yxi__a_bound_command_reads_known_mixed_pending_and_unsupported_apart() {
+        use calc_skin::CellFormatting;
+        let ready = context("classic", InputMode::Ready);
+        let bold = bound("grid.bold", StateBinding::Bold);
+        let checked = |format| bold.state(&ready, &facts(format, Fact::Pending, Fact::Known(OPEN))).checked;
+        let on = format_facts(CellFormatting { bold: Some(true), ..Default::default() });
+        let off = format_facts(CellFormatting { bold: Some(false), ..Default::default() });
+        let mixed = format_facts(CellFormatting::default());
+        assert_eq!(checked(Fact::Known(&on)), Reading::Known(true));
+        assert_eq!(checked(Fact::Known(&off)), Reading::Known(false));
+        assert_eq!(checked(Fact::Known(&mixed)), Reading::Mixed);
+        assert_eq!(checked(Fact::Pending), Reading::Pending);
+        assert_eq!(checked(Fact::Unsupported), Reading::Unsupported);
+        // The reading names the selection it is for, and a toggle has no value.
+        let state = bold.state(&ready, &facts(Fact::Known(&on), Fact::Pending, Fact::Known(OPEN)));
+        assert_eq!((state.selection_seq, state.enabled, &state.value, &state.reason), (7, true, &Reading::Unsupported, &None));
+
+        // Each format binding reads its own property.
+        let styled = format_facts(CellFormatting {
+            italic: Some(true),
+            underline: Some(UnderlineStyle::Single),
+            strikethrough: Some(false),
+            wrap: Some(true),
+            font_name: Some("Aptos".into()),
+            font_size: Some("10.5".into()),
+            number_format: Some("0%".into()),
+            horizontal: Some(HorizontalAlignment::Center),
+            ..Default::default()
+        });
+        let read = |binding, format: &CellFormatFacts| {
+            let state = bound("x", binding).state(&ready, &facts(Fact::Known(format), Fact::Pending, Fact::Known(OPEN)));
+            (state.checked, state.value)
+        };
+        let text = |text: &str| Reading::Known(StateValue::Text(text.into()));
+        assert_eq!(read(StateBinding::Italic, &styled), (Reading::Known(true), Reading::Unsupported));
+        assert_eq!(read(StateBinding::Underline, &styled).0, Reading::Known(true));
+        assert_eq!(read(StateBinding::Strikethrough, &styled).0, Reading::Known(false));
+        assert_eq!(read(StateBinding::Wrap, &styled).0, Reading::Known(true));
+        assert_eq!(read(StateBinding::FontName, &styled), (Reading::Unsupported, text("Aptos")));
+        assert_eq!(read(StateBinding::FontSize, &styled).1, text("10.5"));
+        assert_eq!(read(StateBinding::NumberFormat(None), &styled), (Reading::Unsupported, text("0%")));
+        assert_eq!(read(StateBinding::NumberFormat(Some("0%".into())), &styled), (Reading::Known(true), text("0%")));
+        assert_eq!(read(StateBinding::NumberFormat(Some("General".into())), &styled).0, Reading::Known(false));
+        assert_eq!(read(StateBinding::Horizontal(HorizontalAlignment::Center), &styled).0, Reading::Known(true));
+        assert_eq!(read(StateBinding::Horizontal(HorizontalAlignment::Left), &styled).0, Reading::Known(false));
+        // A mixed font has no name to show, which is not an empty name; a mixed selection is not left-aligned.
+        assert_eq!(read(StateBinding::FontName, &mixed).1, Reading::Mixed);
+        assert_eq!(read(StateBinding::NumberFormat(Some("0%".into())), &mixed), (Reading::Known(false), Reading::Mixed));
+        assert_eq!(read(StateBinding::Horizontal(HorizontalAlignment::Left), &mixed).0, Reading::Known(false));
+
+        // The sheet's view settings come from its geometry and need no format answer.
+        let view = |binding, geometry: Fact<&WorksheetGeometry>| {
+            let state = bound("x", binding).state(&ready, &facts(Fact::Unsupported, geometry, Fact::Pending));
+            (state.checked, state.value)
+        };
+        let (plain, frozen) = (geometry(0, 100, None), geometry(2, 85, Some(false)));
+        assert_eq!(view(StateBinding::Freeze, Fact::Known(&plain)).0, Reading::Known(false));
+        assert_eq!(view(StateBinding::Freeze, Fact::Known(&frozen)).0, Reading::Known(true));
+        assert_eq!(view(StateBinding::Gridlines, Fact::Known(&plain)).0, Reading::Known(true));
+        assert_eq!(view(StateBinding::Gridlines, Fact::Known(&frozen)).0, Reading::Known(false));
+        assert_eq!(view(StateBinding::Zoom, Fact::Known(&frozen)).1, Reading::Known(StateValue::Number(85.0)));
+        assert_eq!(view(StateBinding::Zoom, Fact::Pending), (Reading::Unsupported, Reading::Pending));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_28yxi__availability_follows_the_context_and_the_hosts_permissions() {
+        let ready = context("classic", InputMode::Ready);
+        let bold = bound("grid.bold", StateBinding::Bold);
+        let zoom = bound("grid.zoom-in", StateBinding::Zoom);
+        let with = |spec: &CommandSpec, context: &Context, permissions| {
+            let state = spec.state(context, &facts(Fact::Pending, Fact::Pending, permissions));
+            (state.enabled, state.reason)
+        };
+        let protected = EditPermissions { protected: true, entry: false, format: false, ..OPEN };
+        let locked = EditPermissions { read_only: true, entry: false, format: false, ..OPEN };
+        assert_eq!(with(&bold, &ready, Fact::Known(OPEN)), (true, None));
+        // While the host has not said, and when it cannot say, the command stays available: the host checks the write.
+        assert_eq!(with(&bold, &ready, Fact::Pending), (true, None));
+        assert_eq!(with(&bold, &ready, Fact::Unsupported), (true, None));
+        assert_eq!(with(&bold, &ready, Fact::Known(protected)), (false, Some(PROTECTED.into())));
+        assert_eq!(with(&bold, &ready, Fact::Known(locked)), (false, Some("The workbook is read-only.".into())));
+        // A view setting is not a cell format.
+        assert_eq!(with(&zoom, &ready, Fact::Known(protected)), (true, None));
+        // The command's own condition comes first, and says why.
+        let editing = context("classic", InputMode::Edit);
+        assert_eq!(with(&bold, &editing, Fact::Known(OPEN)), (false, Some("The command is not available here.".into())));
+        let read_only = Context { read_only: true, ..ready.clone() };
+        assert_eq!(with(&zoom, &read_only, Fact::Known(OPEN)), (false, Some("The workbook is read-only.".into())));
+        // A command with no binding has no state beyond its condition.
+        let plain = CommandSpec { state: None, ..bold.clone() };
+        let state = plain.state(&ready, &facts(Fact::Pending, Fact::Pending, Fact::Known(protected)));
+        assert_eq!((state.enabled, state.checked, state.value), (true, Reading::Unsupported, Reading::Unsupported));
     }
 }

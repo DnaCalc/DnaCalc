@@ -169,6 +169,10 @@ query!(
     CellFormatFor { areas: Vec<Area>, active: Key } => crate::CellFormatFacts,
     |q: &CellFormatFor| WorkbookQuery::CellFormat { areas: q.areas.clone(), active: q.active });
 query!(
+    /// What a person may change in the selected areas now.
+    EditPermissionsFor { areas: Vec<Area>, active: Key } => crate::EditPermissions,
+    |q: &EditPermissionsFor| WorkbookQuery::EditPermissions { areas: q.areas.clone(), active: q.active });
+query!(
     /// The whole data validation rule of the selected rectangle.
     ValidationRuleFor { selected: Area } => crate::ValidationRule,
     |q: &ValidationRuleFor| WorkbookQuery::ValidationRule { selected: q.selected });

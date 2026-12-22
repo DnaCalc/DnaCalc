@@ -167,6 +167,7 @@ fn spec(id: &'static str, label: &'static str, when: &str) -> CommandSpec {
         id: CommandId::new(id),
         label: label.into(),
         enabled: When::parse(when).expect("a built-in condition parses"),
+        state: None,
     }
 }
 
@@ -507,6 +508,7 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
                 id: command.clone(),
                 label: format!("Show {}", view.spec().title).into(),
                 enabled: When::ALWAYS,
+                state: None,
             },
             move |_| {
                 session.show(id.clone());
