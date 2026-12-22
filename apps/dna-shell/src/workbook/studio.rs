@@ -185,6 +185,7 @@ impl Studio {
                 };
                 self.preview_source(session, source)
             })
+            .args(dna_kit::commands::Args::Any)
             .when("!editing"),
             ViewCommand::global(TRY_FILE, "Try on the workbook skin", &[], move |_| {
                 let workbook = session
@@ -260,7 +261,8 @@ impl Studio {
                 }
                 self.pages.set(Some((workbook, Some(id.into()))));
                 Ok(())
-            }).when("!editing"),
+            })
+            .args(dna_kit::commands::Args::Schema(serde_json::json!({ "type": "string" }))).when("!editing"),
             ViewCommand::global(CLOSE_PAGES, "Close workbook pages", &[], move |_| {
                 self.pages.set(None);
                 Ok(())

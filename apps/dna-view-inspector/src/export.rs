@@ -104,7 +104,8 @@ pub(super) fn commands(session: Session) -> Vec<ViewCommand> {
                     .ok_or("Wait for the evidence to arrive.")?;
                 copy(text, export)
             },
-        ),
+        )
+            .args(dna_kit::commands::Args::Any),
         ViewCommand::global(
             "inspector.print-report",
             "Print report",
@@ -116,7 +117,8 @@ pub(super) fn commands(session: Session) -> Vec<ViewCommand> {
                     .ok_or("Wait for the evidence to arrive.")?;
                 print(text)
             },
-        ),
+        )
+            .args(dna_kit::commands::Args::Any),
     ]
 }
 

@@ -8,7 +8,7 @@
 use crate::session::Session;
 use calc_skin::query::Census;
 use calc_skin::{Selection, Target, ViewId};
-use dna_skin_runtime::commands::{CommandId, CommandSpec, Invocation, Layer, StateBinding, When};
+use dna_skin_runtime::commands::{Args, CommandId, CommandSpec, Invocation, Layer, StateBinding, When};
 use leptos::prelude::*;
 use std::rc::Rc;
 
@@ -102,6 +102,7 @@ impl ViewCommand {
                 label: label.into(),
                 enabled: here.clone(),
                 state: None,
+                about: Default::default(),
             },
             chords: chords.iter().map(|chord| (Layer::View, here.clone(), *chord)).collect(),
             run: Rc::new(run),
@@ -123,6 +124,18 @@ impl ViewCommand {
     /// need the selection's format permission.
     pub fn state(mut self, binding: StateBinding) -> Self {
         self.spec.state = Some(binding);
+        self
+    }
+
+    /// What the command takes. A command that declares nothing takes nothing, and is refused anything else.
+    pub fn args(mut self, args: Args) -> Self {
+        self.spec.about.args = args;
+        self
+    }
+
+    /// The Office control IDs (`idMso`) this command stands for.
+    pub fn office(mut self, ids: &[&'static str]) -> Self {
+        self.spec.about.office = ids.iter().map(|id| (*id).into()).collect();
         self
     }
 

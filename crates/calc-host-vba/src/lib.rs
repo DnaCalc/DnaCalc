@@ -24,7 +24,7 @@ pub use addin::{VbaAddin, excel_path};
 pub use calc_doc::{RibbonDocument, RibbonElement, RibbonKind};
 pub use ribbon::RibbonInput;
 pub use calc_vba::Backend;
-pub use trust::{FileOrigin, GrantReason, MacroBlock, ProjectGrant};
+pub use trust::{FileOrigin, GrantReason, MacroBlock, ProjectGrant, VbaPolicy};
 
 pub struct WorkbookEvents {
     project: LoadedProject,

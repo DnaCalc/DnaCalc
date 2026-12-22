@@ -137,6 +137,7 @@ pub(crate) fn commands(view: &ViewId, session: Session) -> [ViewCommand; 1] {
             Ok(())
         },
     )
+            .args(crate::commands::Args::Any)
     .when("mode:ready && writable")]
 }
 

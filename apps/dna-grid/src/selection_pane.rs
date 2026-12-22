@@ -59,6 +59,7 @@ pub(super) fn commands(view: &ViewId, session: Session) -> [ViewCommand; 2] {
                 Ok(())
             },
         )
+            .args(dna_kit::commands::Args::Schema(serde_json::json!({ "type": "boolean" })))
         .when("!editing"),
     ]
 }

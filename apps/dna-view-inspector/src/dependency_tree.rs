@@ -202,6 +202,7 @@ pub(crate) fn commands(session: Session) -> Vec<ViewCommand> {
         ViewCommand::global(id, label, chords, move |invocation| {
             step(session, state, action, invocation)
         })
+            .args(dna_kit::commands::Args::Any)
         .when("!editing && !mode:key-tips")
         .in_component(COMPONENT)
     })
