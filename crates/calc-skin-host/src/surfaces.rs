@@ -93,6 +93,11 @@ impl Surfaces {
         }
     }
 
+    /// Take surface `id` from its view, when what it told of is over. Its continuation is not wanted any more.
+    pub(crate) fn withdraw(&mut self, id: SurfaceId) {
+        self.end(id, SurfaceEnd::Closed, true, &mut Vec::new());
+    }
+
     fn end_where(&mut self, reason: SurfaceEnd, notify: bool, which: impl Fn(&Open) -> bool) -> Settled {
         let ids: Vec<SurfaceId> = self.open.iter().filter(|(_, open)| which(open)).map(|(id, _)| *id).collect();
         let mut settled = Vec::new();

@@ -17,7 +17,7 @@ pub(super) struct ScheduledMacros {
     clock: RefCell<Option<WallClock>>,
     jobs: RefCell<BTreeMap<(i64, u64, String), Job>>,
     /// See [`HostRuntime::set_wait_pump`].
-    pump: RefCell<Option<Rc<dyn Fn()>>>,
+    pump: RefCell<Option<Rc<dyn Fn() -> bool>>>,
 }
 
 struct Job {
@@ -31,13 +31,15 @@ impl HostRuntime {
         self.scheduled_macros.now()
     }
 
-    /// What keeps the application's window answering while `Application.Wait` holds this thread. It is called again and
-    /// again, and must not run anything that needs a workbook: the waiting macro may hold it.
-    pub fn set_wait_pump(&self, pump: impl Fn() + 'static) {
+    /// What keeps the application's window answering while `Application.Wait` holds this thread, and tells whether the
+    /// person stops the wait. It is called again and again, and must not run anything that needs a workbook: the
+    /// waiting macro may hold it.
+    pub fn set_wait_pump(&self, pump: impl Fn() -> bool + 'static) {
         self.scheduled_macros.pump.replace(Some(Rc::new(pump)));
     }
 
-    /// Hold this thread for `seconds`, as Excel does in `Application.Wait`. A browser's worker cannot.
+    /// Hold this thread for `seconds`, as Excel does in `Application.Wait`. A browser's worker cannot. A person who stops
+    /// it raises the error of an interrupted macro (Microsoft Learn, Application.EnableCancelKey: error 18).
     #[cfg(not(target_arch = "wasm32"))]
     fn hold(&self, seconds: f64) -> Result<(), AutoError> {
         use std::time::{Duration, Instant};
@@ -46,7 +48,9 @@ impl HostRuntime {
         while let Some(left) = length.checked_sub(began.elapsed()).filter(|left| !left.is_zero()) {
             match &pump {
                 Some(pump) => {
-                    pump();
+                    if pump() {
+                        return Err(AutoError::excel(18, "User interrupt occurred"));
+                    }
                     std::thread::sleep(left.min(Duration::from_millis(10)));
                 }
                 None => std::thread::sleep(left),
@@ -124,7 +128,7 @@ impl WorkbookAutomation {
         let now = scheduler.now().ok_or_else(|| {
             AutoError::not_modelled("Application.OnTime without a local clock", OWNER)
         })?;
-        let requested = date_serial(call.arg(0), "OnTime")?;
+        let requested = date_serial(call.arg(0))?;
         let due = dispatch_time(requested, now).round() as i64;
         let key = (due, meta.workbook, procedure.to_ascii_lowercase());
         let schedule = call.arg(3).is_missing() || geometry::boolean(call.arg(3))?;
@@ -133,7 +137,7 @@ impl WorkbookAutomation {
             let expires = if call.arg(2).is_missing() {
                 None
             } else {
-                Some(dispatch_time(date_serial(call.arg(2), "OnTime")?, now))
+                Some(dispatch_time(date_serial(call.arg(2))?, now))
             };
             jobs.insert(key, Job { procedure, expires });
         } else {
@@ -149,8 +153,8 @@ impl WorkbookAutomation {
         Ok(AutoValue::Empty)
     }
 
-    /// `Application.Wait(Time)`: True once the time has come (Microsoft Learn, Application.Wait method). A time
-    /// without a date is today's, also when it is past: its example waits until "18:23:00" today.
+    /// `Application.Wait(Time)`: True once the time has come (Microsoft Learn, Application.Wait method), at
+    /// once when it is past. A time without a date is the next one of that time.
     pub(super) fn wait(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         if call.args.len() != 1 {
             return Err(geometry::bad_count());
@@ -163,14 +167,29 @@ impl WorkbookAutomation {
         let now = self.runtime().local_time().or_else(|| self.host.local_time()).ok_or_else(|| {
             AutoError::not_modelled("Application.Wait without a local clock", "dc-hgdyh")
         })?;
-        let serial = match call.arg(0).as_text() {
-            Some(text) => {
-                let date = self.host.date_from_text(&text).ok_or_else(geometry::type_mismatch)?;
-                date_serial(&AutoValue::Date(date), "Wait")?
-            }
-            None => date_serial(call.arg(0), "Wait")?,
+        // What Excel 16.0 build 20625 does with these (2026-12-22, bang1 round 3).
+        let failed = || AutoError::excel(1004, "Method 'Wait' of object '_Application' failed");
+        let serial = match call.arg(0) {
+            AutoValue::Null => return Ok(AutoValue::Bool(true)),
+            AutoValue::Empty | AutoValue::Bool(false) => 0.0,
+            AutoValue::Bool(true) => -1.0,
+            AutoValue::Text(_) => call.arg(0).as_text()
+                .and_then(|text| self.host.date_from_text(&text))
+                .ok_or_else(failed)?,
+            AutoValue::Error(_) => return Err(failed()),
+            other => number(other).ok_or_else(geometry::type_mismatch)?,
         };
-        let due = if serial < 1.0 { now.floor() + serial } else { serial };
+        if serial.is_nan() || serial >= END_OF_CALENDAR {
+            return Err(failed());
+        }
+        let due = if (0.0..1.0).contains(&serial) {
+            // Of today, or of tomorrow when it has gone by. The second that runs now has not.
+            let today = now.floor() + serial;
+            let second = (now * SECONDS_PER_DAY + SECOND_TOLERANCE).floor() / SECONDS_PER_DAY;
+            if seconds_until(second, today) > 0.0 { today + 1.0 } else { today }
+        } else {
+            serial
+        };
         let seconds = seconds_until(due, now);
         match self.host.wait_until(due, seconds) {
             Some(done) => done?,
@@ -187,16 +206,20 @@ pub fn seconds_until(due: f64, now: f64) -> f64 {
     if seconds <= SECOND_TOLERANCE { 0.0 } else { seconds }
 }
 
-fn date_serial(value: &AutoValue, member: &str) -> Result<f64, AutoError> {
-    let serial = match value {
+fn number(value: &AutoValue) -> Option<f64> {
+    Some(match value {
         AutoValue::Date(value) | AutoValue::R8(value) => *value,
         AutoValue::R4(value) => f64::from(*value),
         AutoValue::I2(value) => f64::from(*value),
         AutoValue::I4(value) => f64::from(*value),
-        _ => return Err(geometry::type_mismatch()),
-    };
+        _ => return None,
+    })
+}
+
+fn date_serial(value: &AutoValue) -> Result<f64, AutoError> {
+    let serial = number(value).ok_or_else(geometry::type_mismatch)?;
     if !(0.0..END_OF_CALENDAR).contains(&serial) {
-        return Err(AutoError::excel(1004, format!("Invalid Application.{member} date")));
+        return Err(AutoError::excel(1004, "Invalid Application.OnTime date"));
     }
     Ok(serial)
 }

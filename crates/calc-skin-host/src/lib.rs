@@ -846,7 +846,7 @@ impl SkinHost {
     }
 
     /// Publish due values through the workbook's ordinary sequenced RTD input, and go on with a macro whose
-    /// `Application.Wait` is over. Whether either happened.
+    /// `Application.Wait` is over. Whether the page has news of either.
     pub fn advance_model_clock(&self, elapsed: std::time::Duration) -> bool {
         let resumed = waiting_macro::resume_due(&self.state);
         if resumed {

@@ -303,11 +303,13 @@ thread_local! {
 }
 
 /// The window's messages while `Application.Wait` holds the thread, as in an add-in's `Auto_Open` (dc-hgdyh). A macro
-/// of the page's own workbook is parked instead, and the page goes on meanwhile.
-fn wait_pump() {
+/// of the page's own workbook is parked instead, and the page goes on meanwhile. Escape stops the wait, as it
+/// interrupts a macro in Excel, and so does closing the window.
+fn wait_pump(frame: *mut std::ffi::c_void) -> bool {
     HOLDING.set(true);
-    calc_platform_desktop::pump_window_messages();
+    let escaped = calc_platform_desktop::pump_window_messages();
     HOLDING.set(false);
+    escaped || calc_platform_desktop::client_size(frame).is_none()
 }
 
 impl App {
@@ -990,7 +992,7 @@ Open the download page now?"
         session.borrow_mut().set_workbook_event_observer(Some(automation_observer.clone()));
         // The add-ins below load before Classic's workbook opens.
         runtime.set_regional_options(&crate::carrier::regional_options());
-        runtime.set_wait_pump(wait_pump);
+        runtime.set_wait_pump(move || wait_pump(frame));
         set.projection_handle().set_registered_com_addins(
             macro_policy.level() == calc_macro_security::MacroSecurity::Unguarded,
         )?;

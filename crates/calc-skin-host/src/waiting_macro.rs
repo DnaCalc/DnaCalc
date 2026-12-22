@@ -4,7 +4,8 @@
 //! loan is held, and the prompt is a surface on the page that asked for the run. The answer continues the same run
 //! once. The reply to the original request is queued when the run ends.
 //!
-//! `Application.Wait` parks the run too (dc-hgdyh). Nobody is asked: the carrier's clock tick takes the run on.
+//! `Application.Wait` parks the run too (dc-hgdyh). Nobody is asked: the carrier's clock tick takes the run on. While
+//! the wait is a long one, a box on the page says until when, and stops the run if the person wants that.
 //!
 //! What a page did not ask to run waits the same way (dc-z412h): the handler of an event its edit raised, and a
 //! macro the application started. Nobody gets a reply for those, so their prompt is the only thing sent.
@@ -17,7 +18,7 @@ use calc_object_model::{FileDialog, FileType};
 use calc_skin::grid::{Area, Sheet};
 use calc_skin::{
     Alert, AlertChoice, Envelope, FileFilter, FileKind, FilePrompt, HelpTopic, MacroRun, Message, MsgBoxButtons, MsgBoxIcon, Packet, Prompt, PromptPosition, PromptValue,
-    Refusal, SelectionCause, Service, ServiceJob, ServiceOutcome, Stamp, SurfaceAnswer, SurfaceBody, SurfaceEnd, SurfaceOwner, ViewRequest,
+    Refusal, SelectionCause, Service, ServiceJob, ServiceOutcome, Stamp, SurfaceAnswer, SurfaceBody, SurfaceEnd, SurfaceId, SurfaceOwner, ViewRequest,
     WorkbookReply, WorkbookRequest,
 };
 use crate::surfaces::{SurfaceOutcome, SurfaceSpec};
@@ -28,6 +29,8 @@ use std::rc::{Rc, Weak};
 enum Came {
     Surface(SurfaceOutcome),
     Time,
+    /// The person stopped the wait.
+    Stop,
 }
 
 /// What a run that can pause keeps from its start to its end.
@@ -52,8 +55,15 @@ pub(crate) struct MacroStart {
 pub(crate) struct WaitingMacro {
     start: MacroStart,
     paused: Paused,
-    /// The local time it goes on at (a 1900-system serial), when it waits for that and not for an answer.
-    until: Option<f64>,
+    /// Set when it waits for a time and not for an answer.
+    until: Option<Until>,
+}
+
+struct Until {
+    /// The local time it goes on at, a 1900-system serial.
+    time: f64,
+    /// The box that can stop it, while a page shows it.
+    shown: Option<SurfaceId>,
 }
 
 enum Paused {
@@ -82,8 +92,28 @@ fn help(topic: Option<DialogHelp>) -> Option<HelpTopic> {
     topic.map(|DialogHelp { file, context }| HelpTopic { file, context: u32::try_from(context).unwrap_or(0) })
 }
 
-/// The choice of an alert that goes on.
+/// The choice of an alert that goes on, and the one that does not.
 const GO_ON: i32 = 1;
+const STOP: i32 = 2;
+
+/// The page shows a box while more than this many seconds of an `Application.Wait` are left.
+const LONG_WAIT: f64 = 10.0;
+
+fn choice(code: i32, label: impl Into<String>) -> AlertChoice {
+    AlertChoice { code, label: label.into() }
+}
+
+/// The time of `until` as a person reads it at `now`.
+fn time_text(until: f64, now: f64) -> String {
+    let seconds = (until * 86_400.0).round() as i64;
+    let (days, second) = (seconds.div_euclid(86_400) - now.floor() as i64, seconds.rem_euclid(86_400));
+    let day = match days {
+        i64::MIN..=0 => String::new(),
+        1 => " tomorrow".into(),
+        days => format!(" in {days} days"),
+    };
+    format!("{}:{:02}:{:02}{day}", second / 3600, second / 60 % 60, second % 60)
+}
 
 /// The prompt as the page shows it. VBA sums the buttons, the icon and the default button (Microsoft Learn, MsgBox
 /// function).
@@ -109,10 +139,9 @@ fn body(question: DialogQuestion, stamp: Stamp) -> SurfaceBody {
             });
         }
         DialogQuestion::Confirm { text, accept, reason } => {
-            let choice = |code, label: String| AlertChoice { code, label };
             return SurfaceBody::Alert(Alert {
                 text,
-                choices: vec![choice(GO_ON, accept), choice(2, "Cancel".into())],
+                choices: vec![choice(GO_ON, accept), choice(STOP, "Cancel")],
                 default: GO_ON,
                 reason: reason.into(),
             });
@@ -225,7 +254,7 @@ impl State {
             if local_time(&self.runtime).is_none() {
                 return Some((start, paused));
             }
-            self.park(start, paused, Some(time), before);
+            self.park(start, paused, Some(Until { time, shown: None }), before);
             return None;
         }
         if let DialogQuestion::Files(FileDialog { save: true, suggested: suggested @ None, .. }) = &mut question {
@@ -251,10 +280,34 @@ impl State {
 
     /// Keep the run until its answer or its time comes. The page shows what the run has done so far, as Excel's
     /// window does behind a dialog.
-    fn park(&mut self, start: MacroStart, paused: Paused, until: Option<f64>, before: Stamp) {
+    fn park(&mut self, start: MacroStart, paused: Paused, until: Option<Until>, before: Stamp) {
         self.record_macro_changes(before, &paused.procedure());
         start.application.set_waiting(true);
         self.waiting_macro = Some(WaitingMacro { start, paused, until });
+    }
+
+    /// Show the page until when a macro waits, with a way to stop it. Whether a page shows it now.
+    fn show_wait(&mut self, now: f64) -> bool {
+        let Some(WaitingMacro { start, paused, until: Some(until) }) = &self.waiting_macro else { return false };
+        let procedure = paused.procedure();
+        let state = start.state.clone();
+        let spec = SurfaceSpec {
+            connection: start.connection,
+            parent: None,
+            modal: true,
+            body: SurfaceBody::Alert(Alert {
+                text: format!("{procedure} is waiting until {}.", time_text(until.time, now)),
+                choices: vec![choice(GO_ON, "Keep waiting"), choice(STOP, "Stop")],
+                default: GO_ON,
+                reason: "wait".into(),
+            }),
+            owner: SurfaceOwner::Macro { procedure },
+        };
+        let Ok(id) = self.open_surface(spec, Box::new(move |outcome| wait_box_ended(&state, outcome))) else { return false };
+        if let Some(until) = self.waiting_macro.as_mut().and_then(|waiting| waiting.until.as_mut()) {
+            until.shown = Some(id);
+        }
+        true
     }
 
     /// The client on `connection` is gone. A run that waits for a time needs nobody, so it goes on, and its end is
@@ -272,13 +325,14 @@ impl State {
     /// Go on with a run that was parked, with the answer or without one: nobody can continue it then, so it is
     /// given up.
     fn go_on(&mut self, waiting: WaitingMacro, came: Came) {
-        let WaitingMacro { mut start, paused, .. } = waiting;
+        let WaitingMacro { mut start, paused, until } = waiting;
         start.application.set_waiting(false);
         let before = self.stamp();
         let reply = match came {
             Came::Time => Ok(DialogReply::TimeReached),
             Came::Surface(SurfaceOutcome::Answered(answer)) => Ok(self.reply(&start, answer)),
             Came::Surface(SurfaceOutcome::Ended(reason)) => Err(reason),
+            Came::Stop => Err(SurfaceEnd::Cancelled),
         };
         let paused = match paused {
             Paused::Asked(paused) => paused,
@@ -312,7 +366,8 @@ impl State {
                 if reason == SurfaceEnd::Disconnected {
                     return;
                 }
-                (Err(Refusal::Excel { reason: format!("{procedure} was stopped at its prompt.") }), Vec::new())
+                let place = if until.is_some() { "while it waited" } else { "at its prompt" };
+                (Err(Refusal::Excel { reason: format!("{procedure} was stopped {place}.") }), Vec::new())
             }
         };
         if let Some((connection, request)) = asker {
@@ -376,11 +431,10 @@ impl State {
 
     /// Why nothing changes the workbook now.
     pub(crate) fn macro_waits(&self) -> Refusal {
-        let reason = match self.waiting_macro.as_ref().and_then(|waiting| waiting.until) {
-            Some(until) => {
-                let second = (until * 86_400.0).round() as i64 % 86_400;
-                let (hour, minute, second) = (second / 3600, second / 60 % 60, second % 60);
-                format!("A macro is waiting until {hour}:{minute:02}:{second:02}. Change the workbook when it has ended.")
+        let reason = match self.waiting_macro.as_ref().and_then(|waiting| waiting.until.as_ref()) {
+            Some(Until { time, .. }) => {
+                let until = time_text(*time, local_time(&self.runtime).unwrap_or(*time));
+                format!("A macro is waiting until {until}. Change the workbook when it has ended.")
             }
             None => "A macro is waiting for an answer. Answer its message first.".into(),
         };
@@ -408,14 +462,36 @@ fn local_time(runtime: &HostRuntime) -> Option<f64> {
     runtime.local_time()
 }
 
-/// Take a run on whose `Application.Wait` is over. Whether there was one.
+/// The person answered the box of a long wait, or its page is gone: then the next tick shows it to another.
+fn wait_box_ended(state: &Weak<RefCell<State>>, outcome: SurfaceOutcome) {
+    let Some(state) = state.upgrade() else { return };
+    let mut state = state.borrow_mut();
+    let Some(until) = state.waiting_macro.as_mut().and_then(|waiting| waiting.until.as_mut()) else { return };
+    until.shown = None;
+    let waits = matches!(
+        outcome,
+        SurfaceOutcome::Answered(SurfaceAnswer::Choice(GO_ON)) | SurfaceOutcome::Ended(SurfaceEnd::Disconnected)
+    );
+    if !waits && let Some(waiting) = state.waiting_macro.take() {
+        state.go_on(waiting, Came::Stop);
+    }
+}
+
+/// Take a run on whose `Application.Wait` is over, or show a page that it still waits. Whether the page has news.
 pub(crate) fn resume_due(host: &Rc<RefCell<State>>) -> bool {
     let Ok(mut state) = host.try_borrow_mut() else { return false };
-    let State { waiting_macro, runtime, .. } = &mut *state;
-    let due = |waiting: &mut WaitingMacro| {
-        waiting.until.zip(local_time(runtime)).is_some_and(|(until, now)| seconds_until(until, now) <= 0.0)
+    let Some(&Until { time, shown }) = state.waiting_macro.as_ref().and_then(|waiting| waiting.until.as_ref()) else {
+        return false;
     };
-    let Some(waiting) = waiting_macro.take_if(due) else { return false };
+    let Some(now) = local_time(&state.runtime) else { return false };
+    let left = seconds_until(time, now);
+    if left > 0.0 {
+        return left > LONG_WAIT && shown.is_none() && state.show_wait(now);
+    }
+    if let Some(id) = shown {
+        state.surfaces.withdraw(id);
+    }
+    let waiting = state.waiting_macro.take().expect("it waits");
     state.go_on(waiting, Came::Time);
     true
 }
