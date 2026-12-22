@@ -174,7 +174,7 @@ impl WorkbookAutomation {
                 let mut begin = || {
                     let cancelled = session.notify_before_automation_print();
                     self.context_changed(session);
-                    !cancelled
+                    cancelled == Some(false)
                 };
                 if let Some(printed) = self.host.print_worksheet(sheet, preview, &mut begin) {
                     return printed.map(|()| AutoValue::Empty);
@@ -182,7 +182,7 @@ impl WorkbookAutomation {
             }
             let cancelled = session.notify_before_automation_print();
             self.context_changed(session);
-            if cancelled {
+            if cancelled != Some(false) {
                 return Ok(AutoValue::Empty);
             }
             if !PRINT_OUTPUT.is_set() {

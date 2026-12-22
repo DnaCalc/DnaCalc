@@ -96,7 +96,7 @@ impl WorkbookEventObserver for Prints {
     fn document_event(&self, _: &mut HostSession, event: &DocumentEvent, cancel: &mut bool) -> Result<(), String> {
         if matches!(event, DocumentEvent::BeforePrint) {
             self.told.set(self.told.get() + 1);
-            *cancel = self.told.get() > self.let_through;
+            *cancel |= self.told.get() > self.let_through;
         }
         Ok(())
     }
@@ -720,6 +720,48 @@ End Sub
     assert!(bench.host.end_surface(bench.prompt().id, SurfaceEnd::Cancelled));
     assert_eq!(bench.column(4)[3..], ["times", "C1 1"]);
     assert!(!bench.runtime.macro_waits() && !bench.session.borrow().events_wait());
+}
+
+/// A handler asks, twice, whether the macro may print.
+#[test]
+fn a_prompt_in_before_print_decides_what_a_macro_prints() {
+    let bench = Bench::trusted(&format!("{LOG}Public Sub PrintThem()
+ Range(\"F1\").Value = 1
+ ActiveSheet.PrintOut
+ Note \"first\"
+ ActiveSheet.PrintOut
+ Note \"second\"
+End Sub
+"), "", "Private Sub Workbook_BeforePrint(Cancel As Boolean)
+ Note \"before\"
+ If MsgBox(\"Print?\", 4) = 7 Then Cancel = True
+ Range(\"F2\").Value2 = MsgBox(\"Sure?\", 4)
+End Sub
+");
+    let prints = Rc::new(Prints { let_through: 9, ..Prints::default() });
+    let _observing = bench.session.borrow_mut().add_workbook_event_observer(prints.clone());
+    let (run, reply) = bench.start("PrintThem");
+    assert!(reply.is_none(), "{reply:?}");
+    bench.press("Print?", 6);
+    bench.press("Sure?", 6);
+    let print = bench.prompt();
+    assert!(matches!(print.body, SurfaceBody::Service(Service::PrintSheet { preview: false, .. })), "{print:?}");
+    assert_eq!((bench.column(4), prints.told.get()), (vec!["before".into()], 1));
+    bench.answer(&print, SurfaceAnswer::Service(ServiceOutcome::Printed { pages: 1 })).unwrap();
+    bench.press("Print?", 7);
+    bench.press("Sure?", 7);
+    // The page is not asked to print this one. The observer is told, as for one that did not wait.
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.column(4), ["before", "first", "before", "second"]);
+    assert_eq!(bench.cell(2, 6), "7");
+    assert!(bench.failures().is_empty() && !bench.session.borrow().events_wait(), "{:?}", bench.failures());
+    // Given up in the handler, nothing more runs, and the workbook prints again.
+    bench.start("PrintThem");
+    bench.press("Print?", 6);
+    assert!(bench.host.end_surface(bench.prompt().id, SurfaceEnd::Cancelled));
+    assert!(!bench.runtime.macro_waits() && !bench.session.borrow().events_wait());
+    bench.start("PrintThem");
+    bench.press("Print?", 6);
 }
 
 /// The common validation handler: ask, then take the person's entry back.

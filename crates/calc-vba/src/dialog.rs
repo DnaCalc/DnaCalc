@@ -147,6 +147,10 @@ pub(crate) struct Exchange {
     pub handlers: Vec<crate::events::PausedRaise>,
     /// An event that the running host call raised waits.
     pub event_waits: bool,
+    /// The call that raised it is then made in full again, because its handlers decide what it does.
+    pub again: bool,
+    /// The running host call is such a call: the reply is for what it waits for, not for the call.
+    pub remade: bool,
     /// The procedures of `Application.Run` that wait, innermost first.
     pub procedures: Vec<crate::events::PausedProcedure>,
     /// The host calls that wait for those events and nested procedures, innermost first: what one returned
@@ -165,8 +169,9 @@ pub(crate) fn with_events(
     call: impl FnOnce() -> Result<Variant, calcvba_host_api::TypedFault>,
     resume: impl FnOnce(),
 ) -> Result<Variant, calcvba_host_api::TypedFault> {
-    let made = if wait::repeated() { exchange(|exchange| exchange.results.pop()).flatten().flatten() } else { None };
-    let result = match made {
+    let made = if wait::repeated() { exchange(|exchange| exchange.results.pop()).flatten() } else { None };
+    exchange(|exchange| exchange.remade = matches!(made, Some(None)));
+    let result = match made.flatten() {
         Some(result) => {
             let _ = wait::take_repeated();
             resume();
@@ -178,7 +183,10 @@ pub(crate) fn with_events(
         return result;
     }
     assert!(wait::request(), "an event waits only where its call can");
-    exchange(|exchange| exchange.results.push(Some(result)));
+    exchange(|exchange| {
+        let again = std::mem::take(&mut exchange.again);
+        exchange.results.push((!again).then_some(result));
+    });
     Err(calcvba_host_api::TypedFault {
         number: 5,
         description: "The event waits for its answer".into(),
@@ -243,7 +251,8 @@ pub enum Served {
     Reply(DialogReply),
     /// `question` had nothing for the page to do.
     Withdrawn,
-    /// The call fails for now, and is made again with the reply.
+    /// The call fails for now, and is made again: with the reply, or to call `question` again when an event that
+    /// it raised waited.
     Later,
     /// The run cannot wait at this call, so it fails.
     CannotWait,
@@ -255,18 +264,33 @@ pub fn serve(question: impl FnOnce() -> Option<DialogQuestion>) -> Option<Served
         return None;
     }
     if wait::take_repeated()
-        && let Some(reply) = WAITING.with(|exchange| exchange.borrow_mut().reply.take())
+        && let Some(reply) = WAITING.with(|exchange| {
+            let mut exchange = exchange.borrow_mut();
+            if exchange.remade { None } else { exchange.reply.take() }
+        })
     {
         return Some(Served::Reply(reply));
     }
     // Outside the loan: it may raise an event whose handler prompts.
-    let Some(question) = question() else { return Some(Served::Withdrawn) };
+    let Some(question) = question() else {
+        // An event that may withdraw the question waits itself.
+        let waits = exchange(|exchange| {
+            exchange.again = exchange.event_waits;
+            exchange.again
+        });
+        return Some(if waits == Some(true) { Served::Later } else { Served::Withdrawn });
+    };
     // One thing at a time: an event this call raised may wait already.
     if exchange(|exchange| exchange.event_waits) == Some(false) && wait::request() {
         WAITING.with(|exchange| exchange.borrow_mut().question = Some(question));
         return Some(Served::Later);
     }
     Some(Served::CannotWait)
+}
+
+/// Whether the host call being made is a macro's and can wait for the page.
+pub fn call_can_wait() -> bool {
+    WAITING.is_set() && wait::allowed()
 }
 
 fn help(file: &Variant, context: &Variant) -> Option<DialogHelp> {
