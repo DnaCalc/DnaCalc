@@ -69,7 +69,7 @@ These run beside stage 1. They need no repair and change no calculation.
    | exact | VLOOKUP with FALSE for a different key in each row | How far the shared key column is searched |
 
    Each recalculation is split into start, evaluate and publish. Asking whether every result is current becomes its own phase, because the review found that it grows with the square too. Work is counted as well as timed: cells visited and formulas compiled do not vary with the machine.
-2. **Corpus files** (dc-tfm6e). The twenty are listed with their hashes in [bench-corpus-twenty.tsv](../../../tools/xtask-harness/bench-corpus-twenty.tsv), with a cell to edit in each. The scorecard against Excel (dc-f4ueu) uses the same ones. All have Excel answers, and in earlier debug runs all but one calculated completely: SkyGen, with three what-if tables, gave no result in 1,407 seconds. They have not yet been run together through the bench.
+2. **Corpus files** (dc-tfm6e). The twenty are listed with their hashes in [bench-corpus-twenty.tsv](../../../tools/xtask-harness/bench-corpus-twenty.tsv), with a cell to edit in each. The scorecard against Excel (dc-f4ueu) uses the same ones. All have Excel answers. At `47b4ae93c` one run of all twenty finished with none failed. The run before it, at `676ca1883`, failed five of them (AppalPay, Capacity_rates, customers, Proforma.SeaBreeze and SkyGen) for one reason: the bench set no clock, so `NOW()` and `TODAY()` were refused. It now uses the clock of the Excel capture, as `cargo xtask compare` does.
    The three files that reach a two-minute limit on opening (dc-6hmir, dc-4ctsy, dc-8im1j) are not among them. They hold macros and have no Excel answers, which the bench needs. Time them with the opening check they were found with.
 3. **How often it matters** (dc-0oaox). Counted, below.
 4. **The recorded baseline** (dc-zf3n3). In a quiet window on dna-koderbot, with the correctness counts of the same commit beside the times.
@@ -82,7 +82,7 @@ In the order the corpus count gives:
 
 | | What it saves | Evidence | Bead |
 |---|---|---|---|
-| 1. What-if tables | Working out the affected cells again for every scenario | Few workbooks, but the worst single case found | dc-o2rgq |
+| 1. What-if tables ([landed](#what-if-tables-landed-dc-o2rgq)) | Working out the affected cells again for every scenario | Few workbooks, but the worst single case found | dc-o2rgq |
 | 2. Repeated lookups | Searching the same column from the top for each exact lookup | 68 workbooks search over a million cells | dc-69lqt |
 | 3. Shared sum | The same range added up once, not once for each formula | Review: 499 ms against 16 ms at 1,024 rows. Corpus: 2 workbooks save over 100,000 cells | dc-flmmy |
 | 4. One number varies | Compiling each formula of a column that differs in one number | Review: start of 74 ms against 13 ms at 4,096 rows. Corpus: at most 561 formulas in one workbook | dc-gvr0l |
@@ -169,6 +169,59 @@ every quotient is exactly representable. Prefix and window sum numeric inputs. A
 a formula in every B cell exceeded the 900-second limit for the 16,000-row prefix.
 The what-if table certified 1 of 16,001 results (the source formula).
 Its scenario results were all calculated and checked independently of certification.
+
+## What-if tables: landed (dc-o2rgq)
+
+The profile of SkyGen's first calculation changed what was worth doing. Its 1,239 table cells work with
+three groups of input cells, and a group reaches some 3,100 formulas on average.
+
+| Cost in the table cells | Share of the time before |
+|---|---|
+| Working out the affected formulas again for each table cell, the bead's subject | 1% |
+| Looking at all of them again for each area a formula reads | 82% |
+
+So the set is worked out once for each group, and is also held in cell order, so that an area finds its
+members without looking at the whole set. No value is shared between table cells.
+
+Counts over the first 4,900 of the 4,956 table cells of four SkyGen calculations (first, full, an edit and
+the edit back):
+
+| | Before | After |
+|---|---:|---:|
+| Sets worked out | 4,900 | 11 |
+| Set members looked at | 84,891,247,217 | 103,099,178 |
+| Areas read | 26,706,659 | 26,706,659 |
+| Formula evaluations in table cells | 5,217,296 | 5,217,296 |
+
+SkyGen's times in seconds, on a busy 16-core machine, before and after taken alternately. A workbook with
+what-if tables is calculated on one thread.
+
+| First calculation | Round 1 | Round 2 | Round 3 |
+|---|---:|---:|---:|
+| Before (`676ca1883`) | 475 | 571 | 517 |
+| After (`47b4ae93c`) | 71 | 40 | 53 |
+
+The `table` shape of our own cases works its set out once in a calculation, where it did so once for each
+table cell. Its members looked at grow with the rows and no longer with their square. The first calculation
+of 16,000 rows took 177 and 152 s before (a third run was stopped at 300 s), and 0.2, 1.4 and 0.2 s after.
+
+| Rows | Sets worked out, two calculations | Members looked at |
+|---:|---:|---:|
+| 1,000 | 2,000 → 2 | 4,004,000 → 4,000 |
+| 4,000 | 8,000 → 2 | 64,016,000 → 16,000 |
+
+These counts come from a temporary program with the two versions of the engine. `growth-counts.tsv` holds
+the counts of `4860c5ded` still; its `table` rows need the next run of `bench --growth --counts`.
+
+- **Answers:** all 24,492 formula values of the four calculations are the same bits, and SkyGen's 6,123
+  cells match Excel before and after. The oracle corpus (78,368 of 78,392 pass) and the function bank
+  (4,981,318 of 4,982,165 rows) are unchanged.
+- **No gain elsewhere:** the other two of the twenty with what-if tables have 6 and 126 scenarios. Their
+  times, taken alternately, differ by less than the clock's spread.
+- **What is left** in SkyGen is the calculation of the formulas themselves: 92% of the time in its table
+  cells. Finding the affected cells of an area is now 8%.
+- **Not changed:** a table whose formula reads a whole column that holds an affected cell still reads that
+  column one row at a time. SkyGen reads 1.3 cells at a time on average.
 
 ## Timing baseline
 
