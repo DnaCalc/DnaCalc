@@ -16826,6 +16826,12 @@ fn dc_99tlz__worksheet_copy_makes_what_excel_makes() {
     assert_eq!(sheet_names(&host).join(","), "Sheet1,Other,Sheet1 (2),Sheet1 (3)");
     let hidden = invoke(&model, &sheet(4), "Visible", vec![]).unwrap();
     assert!(matches!(hidden, AutoValue::I4(0)), "{hidden:?}");
+    let refused = method(&source, "Copy", vec![]);
+    assert!(
+        matches!(&refused, Err(AutoError::Excel { number: 1004, description, .. })
+            if description == "We couldn't copy this sheet."),
+        "{refused:?}"
+    );
     put(&source, "Visible", AutoValue::I4(2));
     for args in [vec![AutoValue::Object(copy.clone())], vec![]] {
         let refused = method(&source, "Copy", args);

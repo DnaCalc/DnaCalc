@@ -2220,7 +2220,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `MacroDenial` | `capability: String`, `subject: String` | `crates/calc-skin/src/macros.rs` |
 | `MacroPolicy` | `level: MacroSecurity`, `pinned?: Option<Pin>` | `crates/calc-macro-security/src/lib.rs` |
 | `MacroReview` | `mode: MacroSecurity`, `available_modes: Vec<MacroSecurity>`, `procedure?: Option<String>`, `module_source?: Option<String>`, `reach: Vec<String>`, `grants: Vec<String>`, `blocked?: Option<String>`, `approval?: Option<u64>` | `crates/calc-skin/src/macros.rs` |
-| `MacroRun` | `stamp: Stamp`, `procedure: String`, `denials: Vec<MacroDenial>`, `error?: Option<Refusal>` | `crates/calc-skin/src/macros.rs` |
+| `MacroRun` | `stamp: Stamp`, `procedure: String`, `denials: Vec<MacroDenial>`, `error?: Option<Refusal>`, `explanation?: Option<String>` | `crates/calc-skin/src/macros.rs` |
 | `ModelWriteDiff` | `at: Key`, `before?: Option<String>`, `after?: Option<String>` | `crates/calc-skin/src/workbook.rs` |
 | `NamedErrorEvidence` | `name: String`, `scope: NameScope`, `formula: String` | `crates/calc-skin/src/instruments.rs` |
 | `NamedPort` | `name: String`, `scope: NameScope`, `area: Area` | `crates/calc-skin/src/instruments.rs` |

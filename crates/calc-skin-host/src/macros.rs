@@ -1,9 +1,10 @@
+use crate::waiting_macro::MacroStart;
 use crate::{Connection, SkinHost, State, invalid};
 use calc_host::portability::{HostKind, Need};
-use calc_host_vba::{FileOrigin, MacroBlock, Outcome, ProjectGrant, VbaPolicy, WorkbookEvents};
+use calc_host_vba::{FileOrigin, InvocationRecord, MacroBlock, Outcome, ProjectGrant, VbaPolicy, WorkbookEvents};
 use calc_skin::{FileMacros, MacroPolicy, WorkbookId};
 use calc_skin::{
-    Capability, MacroDenial, MacroReview, MacroRun, MacroSecurity, Origin, Refusal, SelectionCause, Stamp,
+    Capability, MacroDenial, MacroReview, MacroRun, MacroSecurity, Origin, Refusal, SURFACES, SelectionCause, Stamp,
 };
 use std::rc::Rc;
 
@@ -414,7 +415,9 @@ impl Connection {
         outcome.map(|_| state.stamp()).map_err(|error| invalid(error.description().to_string()))
     }
 
-    pub(super) fn run_macro(&self, state: &mut State, id: u64) -> Result<MacroRun, Refusal> {
+    /// Run the reviewed macro. With `later`, the number of a request whose reply can come later, the run may pause
+    /// at a prompt: `None` then, and [`Connection::next_packets`] has the reply when it ends.
+    pub(super) fn run_macro(&self, state: &mut State, id: u64, later: Option<u64>) -> Result<Option<MacroRun>, Refusal> {
         self.check_macro_operator(state)?;
         let before = state.stamp();
         let approval = {
@@ -459,26 +462,48 @@ impl Connection {
             state.set_scope(project.clone());
             project
         };
-        let (result, view_requests) = state.session_mut().with_macro_history(
-            format!("{}:{id}", self.id),
-            &approval.procedure,
-            |session| project.run_procedure_with_views(session, &approval.procedure),
-        );
+        let run = format!("{}:{id}", self.id);
+        let later = later.filter(|_| self.agreement.borrow().as_ref().is_some_and(|agreed| agreed.has(SURFACES)));
+        let (receipt, view_requests) = if let Some(request) = later {
+            let application = state.runtime.begin_pausable_macro();
+            let history = state.session_mut().begin_macro_history();
+            let progress = project.run_procedure_waiting(&mut state.session_mut(), &approval.procedure);
+            let start = MacroStart {
+                state: Rc::downgrade(&self.host),
+                connection: self.id,
+                request,
+                project,
+                run,
+                procedure: approval.procedure,
+                history,
+                application,
+            };
+            match state.advance_macro(start, progress, before) {
+                Some(finished) => finished,
+                None => return Ok(None),
+            }
+        } else {
+            let (record, views) = state.session_mut().with_macro_history(run, &approval.procedure, |session| {
+                project.run_procedure_with_views(session, &approval.procedure)
+            });
+            (state.macro_receipt(&project, record, before), views)
+        };
         {
             let mut local = self.local.borrow_mut();
             local.macro_ended = true;
             local.macro_views.extend(view_requests);
         }
+        Ok(Some(receipt))
+    }
+}
+
+impl State {
+    /// What a finished run is reported as, with the page brought up to what it did since `before`.
+    pub(super) fn macro_receipt(&mut self, project: &WorkbookEvents, result: InvocationRecord, before: Stamp) -> MacroRun {
         // An output needs a carrier that can display and deliver the file. No export is
         // delivered by the skin carrier as a side effect of confirming a macro review.
         let outputs = project.take_output_files();
-        if state.selection_moved() {
-            state.update_selection(SelectionCause::Macro {
-                procedure: result.entry.clone(),
-            });
-        }
-        state.record_touch(before, None, Vec::new());
-        state.record_calculation(before, None);
+        self.record_macro_changes(before, &result.entry);
         let error = match result.outcome {
             Outcome::Success(_) if outputs.is_empty() => None,
             Outcome::Success(_) => {
@@ -508,8 +533,8 @@ impl Connection {
             }),
             Outcome::NotCallable(reason) | Outcome::Failed(reason) => Some(invalid(reason)),
         };
-        Ok(MacroRun {
-            stamp: state.stamp(),
+        MacroRun {
+            stamp: self.stamp(),
             procedure: result.entry,
             denials: result
                 .denials
@@ -520,7 +545,8 @@ impl Connection {
                 })
                 .collect(),
             error,
-        })
+            explanation: result.outside_failure.map(|call| call.to_string()),
+        }
     }
 }
 

@@ -23,7 +23,9 @@ mod projection;
 mod runtime;
 pub mod typelib_table;
 mod virtual_fs;
-pub use dialog::{DialogAnswer, DialogAnswers, DialogCall, InputBoxHandler, MsgBoxHandler};
+pub use dialog::{
+    DialogAnswer, DialogAnswers, DialogCall, DialogHelp, DialogQuestion, DialogReply, InputBoxHandler, MsgBoxHandler,
+};
 pub use office::{
     OfficeModule, OfficeModuleKind, OfficeProject, OfficeReadLimits, OfficeReference,
     read_office_project, read_office_project_for_execution, read_office_project_with,
@@ -261,7 +263,7 @@ fn prepare_project(
         });
         functions.register_provider(calc_fml::CallableProvider::Vba, None, &name, function, None)?;
     }
-    Ok(events::LoadedProject { session, functions })
+    Ok(events::LoadedProject { session, functions, hidden_lines: Default::default() })
 }
 
 struct RefusedVbaFunction {
