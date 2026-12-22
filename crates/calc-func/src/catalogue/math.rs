@@ -154,20 +154,19 @@ ported_shared_family! {
         })
     }
     // COTH takes the reciprocal of its odd hyperbolic ratio: with e^-|x| zeroed under a raised
-    // floating-point status, positive arguments give 1, negative normals give -1, and Excel's
+    // floating-point status it is the argument's sign, a subnormal's too, 1 at 0, and Excel's
     // overflow number (handed on as NaN) gives 0 via compared_sign (fx-fn-99s-2, fx-fn-99s-3,
-    // fx-fn-nfx7-3). Subnormal arguments are flushed to +0 first via excel_underflow_to_zero,
-    // matching clear-status #DIV/0! and keeping raised-status subnormals at 1.0 (unconfirmed for
-    // negative subnormals; see QUESTIONS.txt).
+    // fx-fn-nfx7-3; Excel 16.0.20625.20232, dc-51lkt: -1 at nine negative subnormals from -2^-1074 to
+    // -7/8 2^-1022). With the status clear a subnormal argument is a zero divisor, #DIV/0!.
     13 coth |s, a, sv| {
-        let x = k::real_policy::excel_underflow_to_zero(reciprocal_argument(s, a)?);
+        let x = reciprocal_argument(s, a)?;
         let with_zero = if x == 0.0 {
             1.0
         } else {
             k::real_policy::compared_sign(x)
         };
         reciprocal_form(s, sv, x, ExcelRealPolicy::PASS, with_zero, |x| {
-            out(s, k::coth::coth_kernel(x))
+            out(s, k::coth::coth_kernel(k::real_policy::excel_underflow_to_zero(x)))
         })
     }
     14 csc |s, a, sv| {

@@ -24,7 +24,7 @@ pub use calc_vba::policy::OutsideCall;
 pub use addin::{VbaAddin, excel_path};
 pub use calc_doc::{RibbonDocument, RibbonElement, RibbonKind};
 pub use ribbon::RibbonInput;
-pub use calc_vba::Backend;
+pub use calc_vba::{Backend, JitDecline, JitReport};
 pub use trust::{FileOrigin, GrantReason, MacroBlock, ProjectGrant, VbaPolicy};
 
 pub struct WorkbookEvents {
@@ -654,6 +654,10 @@ fn add_replacement_worksheet_modules(
 }
 
 impl WorkbookEvents {
+    /// The engine the project's VBA runs on.
+    pub fn backend(&self) -> Backend {
+        self.project.backend()
+    }
     fn require_automatic_events(&self) -> Result<(), String> {
         if self.automatic_events {
             Ok(())

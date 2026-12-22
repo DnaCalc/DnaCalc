@@ -208,6 +208,20 @@ pub(crate) fn call<'m>(
     end(entry, services, arguments, begun, result)
 }
 
+/// The distributions with a cumulative argument, and its place: its test raises the status when it
+/// is Excel's number past the largest, whatever the other arguments are, an error or text before it
+/// too (Excel 16.0.20625.20232, dc-51lkt, A1 past the largest, A3 #N/A, A5 text: `=POISSON.DIST(1,2,A1)*0+
+/// IFERROR(ROUND(5,0)*0,1)` is 1, as is `=IFERROR(f*0,0)+IFERROR(ROUND(5,0)*0,1)` with f
+/// `POISSON.DIST(-1,2,A1)`, `POISSON.DIST(A3,2,A1)` or `NORM.DIST(A5,2,3,A1)`; 80 calls of the 20
+/// functions and 20 that fail). In a D function's criterion the call is then checked: over three
+/// records `POISSON.DIST(K,2,A1)>0` holds for none and `ISERROR(NORM.DIST(K,2,3,A1))` for each.
+const CUMULATIVE: &[(&str, usize)] = &[
+    ("BETA.DIST", 3), ("BINOM.DIST", 3), ("BINOMDIST", 3), ("CHISQ.DIST", 2), ("EXPON.DIST", 2),
+    ("EXPONDIST", 2), ("F.DIST", 3), ("GAMMA.DIST", 3), ("GAMMADIST", 3), ("HYPGEOM.DIST", 4),
+    ("LOGNORM.DIST", 3), ("NEGBINOM.DIST", 3), ("NORM.DIST", 3), ("NORM.S.DIST", 1), ("NORMDIST", 3),
+    ("POISSON", 2), ("POISSON.DIST", 2), ("T.DIST", 2), ("WEIBULL", 3), ("WEIBULL.DIST", 3),
+];
+
 /// How the call of `entry` met the status as it started ([`begin`]), kept until it ends
 /// ([`end`]): the error it handed on, or whether it met the status raised in a formula.
 #[derive(Debug, Clone, Copy)]
@@ -231,6 +245,11 @@ pub(crate) fn begin(entry: &CatalogueEntry, services: &EvalServices<'_>, argumen
             raised = true;
         }
         starting(entry.spelling, services);
+    }
+    if let Ok(at) = CUMULATIVE.binary_search_by(|(name, _)| (*name).cmp(entry.spelling))
+        && let Some(cumulative) = arguments.get(CUMULATIVE[at].1)
+    {
+        tested(services, cumulative);
     }
     Begun { handed_on, raised }
 }
@@ -329,7 +348,7 @@ const RECIPROCAL_FORMS: &[&str] = &["COT", "COTH", "CSC", "CSCH", "SEC", "SECH",
 /// raised, which it lowers. So, as a negative power is 0 while it is raised ([`negative_power`]),
 /// the function is its form with that reciprocal 0, in a formula and in a criterion alike: COT, CSC,
 /// SEC, CSCH and SECH are 0, COTH the sign of its argument (1 for 0, 0 for Excel's overflow number,
-/// and 1 for subnormals flushed to +0 pending confirmation) and TANH the sign of its argument (1 for 0), also where the
+/// a subnormal's sign too) and TANH the sign of its argument (1 for 0), also where the
 /// divisor is 0 (Excel 16.0.20625, cfr2 fx-fn-99s-2, J1 past the largest: `=IF(J1,1,2)*0+COT(0)` is 0, alike `COT(1)`, `COT(-1)`,
 /// `CSC(0)`, `CSC(1)`, `SEC(0)`, `SEC(1)`, `CSCH(0)`, `CSCH(1)` and `SECH(1)`, `COTH(0)`,
 /// `COTH(1)`, `TANH(0)`, `TANH(0.5)` and `TANH(1)` are 1, in fx-fn-nfx7-1 and fx-fn-99s-3
@@ -562,31 +581,33 @@ const CRITERION_CHECKS: &[&str] = &[
 // `=IF(K1,1,2)*0+IFERROR((GAMMA.INV(0.5,2,1)="")*0,10)+IFERROR(ROUND(5,0)*0,1)` and the same with
 // `GAMMAINV(0.5,2,1)` are 1 (cfr2 B09-bonds).
 // ACCRINT stays unmeasured.
+// BINOM.DIST, BINOMDIST, CHISQ.DIST, CHISQ.INV, F.INV, GAMMA.DIST, GAMMADIST, HYPGEOM.DIST,
+// NEGBINOM.DIST, NEGBINOMDIST, POISSON and POISSON.DIST pass it over: with f a valid call of each the
+// formula is 1, and with an argument that makes it #NUM! 11 (dc-51lkt, two calls each).
 const FORMULA_PASSES: &[&str] = &[
-    "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "ADDRESS", "ASC", "AVEDEV", "BESSELI",
-    "BESSELJ", "BESSELK", "BESSELY", "BETA.DIST", "BETA.INV", "BETADIST", "BETAINV", "BINOM.DIST.RANGE", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "CELL",
-    "CHAR", "CHIINV", "CHISQ.INV.RT", "CHOOSE", "CHOOSECOLS", "CHOOSEROWS", "CLEAN", "CODE", "CONFIDENCE", "CONFIDENCE.NORM",
-    "CONFIDENCE.T", "COUPDAYBS", "COUPDAYS", "COUPDAYSNC", "COUPNCD", "COUPPCD", "DATEDIF",
-    "DAVERAGE", "DAYS", "DB", "DBCS", "DCOUNT", "DCOUNTA", "DDB", "DEGREES",
-    "DELTA", "DEVSQ", "DGET", "DISC", "DMAX", "DMIN", "DOLLAR", "DOLLARDE", "DOLLARFR", "DPRODUCT",
-    "DSTDEV", "DSTDEVP", "DURATION", "DVAR", "DVARP", "EDATE", "EFFECT", "ENCODEURL", "EOMONTH", "ERF.PRECISE",
-    "ERFC", "ERFC.PRECISE", "ERROR.TYPE", "EXPON.DIST", "EXPONDIST", "F.DIST", "F.DIST.RT",
-    "F.TEST", "FDIST", "FILTER", "FILTERXML", "FIND", "FINDB", "FISHER", "FISHERINV", "FIXED", "FORMULATEXT", "FREQUENCY",
-    "FTEST", "FV", "GAMMA.INV", "GAMMAINV", "GAUSS", "GEOMEAN", "GESTEP", "GETPIVOTDATA", "GROWTH", "HARMEAN", "HLOOKUP", "HSTACK",
-    "HYPERLINK", "IF", "IFERROR", "IFNA", "IFS", "IMPRODUCT", "IMSUM", "INDEX", "INDIRECT", "INFO",
-    "INTRATE", "IPMT", "ISEVEN", "ISFORMULA", "ISODD", "ISOWEEKNUM", "ISPMT", "KURT", "LENB",
-    "LINEST", "LOGEST", "LOGINV", "LOGNORM.DIST", "LOGNORM.INV", "LOGNORMDIST", "LOOKUP", "LOWER",
-    "MATCH", "MDURATION", "MIDB", "MIRR", "MOD", "N", "NOMINAL", "NORM.DIST", "NORM.INV", "NORM.S.DIST",
-    "NORM.S.INV", "NORMDIST", "NORMINV", "NORMSDIST", "NORMSINV", "NPV", "NUMBERVALUE", "OFFSET",
-    "PDURATION", "PERCENTRANK", "PERCENTRANK.EXC", "PERCENTRANK.INC", "PHI", "PHONETIC", "PMT",
-    "POWER", "PPMT", "PRICE", "PRICEDISC", "PRICEMAT", "PROPER", "PV", "QUOTIENT", "RADIANS", "RANK",
-    "RANK.AVG", "RANK.EQ", "RECEIVED", "REPLACE", "REPLACEB", "RRI", "SEARCH", "SEARCHB", "SEQUENCE", "SIGN",
-    "SKEW", "SKEW.P", "SLN", "SORT", "SORTBY", "SQRTPI", "STANDARDIZE", "SUBSTITUTE", "SUMSQ",
-    "SWITCH", "SYD", "T", "T.DIST", "T.DIST.2T", "T.DIST.RT", "T.INV.2T", "T.TEST", "TDIST",
-    "TEXT", "TEXTSPLIT", "TINV", "TRANSPOSE", "TREND", "TTEST", "UNIQUE", "UPPER", "USDOLLAR",
-    "VALUE", "VLOOKUP",
-    "VSTACK", "WEEKNUM", "WEIBULL", "WEIBULL.DIST", "XLOOKUP", "XMATCH", "XNPV", "YEARFRAC",
-    "YIELD", "YIELDDISC", "YIELDMAT", "Z.TEST", "ZTEST", "^",
+    "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "ADDRESS", "ASC", "AVEDEV", "BESSELI", "BESSELJ",
+    "BESSELK", "BESSELY", "BETA.DIST", "BETA.INV", "BETADIST", "BETAINV", "BINOM.DIST", "BINOM.DIST.RANGE",
+    "BINOMDIST", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "CELL", "CHAR", "CHIINV", "CHISQ.DIST",
+    "CHISQ.INV", "CHISQ.INV.RT", "CHOOSE", "CHOOSECOLS", "CHOOSEROWS", "CLEAN", "CODE", "CONFIDENCE",
+    "CONFIDENCE.NORM", "CONFIDENCE.T", "COUPDAYBS", "COUPDAYS", "COUPDAYSNC", "COUPNCD", "COUPPCD", "DATEDIF",
+    "DAVERAGE", "DAYS", "DB", "DBCS", "DCOUNT", "DCOUNTA", "DDB", "DEGREES", "DELTA", "DEVSQ", "DGET", "DISC",
+    "DMAX", "DMIN", "DOLLAR", "DOLLARDE", "DOLLARFR", "DPRODUCT", "DSTDEV", "DSTDEVP", "DURATION", "DVAR", "DVARP",
+    "EDATE", "EFFECT", "ENCODEURL", "EOMONTH", "ERF.PRECISE", "ERFC", "ERFC.PRECISE", "ERROR.TYPE", "EXPON.DIST",
+    "EXPONDIST", "F.DIST", "F.DIST.RT", "F.INV", "F.TEST", "FDIST", "FILTER", "FILTERXML", "FIND", "FINDB",
+    "FISHER", "FISHERINV", "FIXED", "FORMULATEXT", "FREQUENCY", "FTEST", "FV", "GAMMA.DIST", "GAMMA.INV",
+    "GAMMADIST", "GAMMAINV", "GAUSS", "GEOMEAN", "GESTEP", "GETPIVOTDATA", "GROWTH", "HARMEAN", "HLOOKUP", "HSTACK",
+    "HYPERLINK", "HYPGEOM.DIST", "IF", "IFERROR", "IFNA", "IFS", "IMPRODUCT", "IMSUM", "INDEX", "INDIRECT", "INFO",
+    "INTRATE", "IPMT", "ISEVEN", "ISFORMULA", "ISODD", "ISOWEEKNUM", "ISPMT", "KURT", "LENB", "LINEST", "LOGEST",
+    "LOGINV", "LOGNORM.DIST", "LOGNORM.INV", "LOGNORMDIST", "LOOKUP", "LOWER", "MATCH", "MDURATION", "MIDB", "MIRR",
+    "MOD", "N", "NEGBINOM.DIST", "NEGBINOMDIST", "NOMINAL", "NORM.DIST", "NORM.INV", "NORM.S.DIST", "NORM.S.INV",
+    "NORMDIST", "NORMINV", "NORMSDIST", "NORMSINV", "NPV", "NUMBERVALUE", "OFFSET", "PDURATION", "PERCENTRANK",
+    "PERCENTRANK.EXC", "PERCENTRANK.INC", "PHI", "PHONETIC", "PMT", "POISSON", "POISSON.DIST", "POWER", "PPMT",
+    "PRICE", "PRICEDISC", "PRICEMAT", "PROPER", "PV", "QUOTIENT", "RADIANS", "RANK", "RANK.AVG", "RANK.EQ",
+    "RECEIVED", "REPLACE", "REPLACEB", "RRI", "SEARCH", "SEARCHB", "SEQUENCE", "SIGN", "SKEW", "SKEW.P", "SLN",
+    "SORT", "SORTBY", "SQRTPI", "STANDARDIZE", "SUBSTITUTE", "SUMSQ", "SWITCH", "SYD", "T", "T.DIST", "T.DIST.2T",
+    "T.DIST.RT", "T.INV.2T", "T.TEST", "TDIST", "TEXT", "TEXTSPLIT", "TINV", "TRANSPOSE", "TREND", "TTEST",
+    "UNIQUE", "UPPER", "USDOLLAR", "VALUE", "VLOOKUP", "VSTACK", "WEEKNUM", "WEIBULL", "WEIBULL.DIST", "XLOOKUP",
+    "XMATCH", "XNPV", "YEARFRAC", "YIELD", "YIELDDISC", "YIELDMAT", "Z.TEST", "ZTEST", "^",
 ];
 
 const FORMULA_CLEARS: &[&str] = &[
@@ -631,6 +652,7 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn the_tables_are_sorted_and_apart() {
+        assert!(CUMULATIVE.windows(2).all(|pair| pair[0].0 < pair[1].0));
         for [passes, clears, checks] in [FloatStatus::formula().table(), FloatStatus::criterion().table()] {
             for names in [passes, clears, checks] {
                 assert!(names.windows(2).all(|pair| pair[0] < pair[1]));
@@ -1005,9 +1027,100 @@ mod tests {
         assert!(!left(&[one(), one(), one()], na()));
     }
 
+    /// Excel 16.0.20625.20232 (dc-51lkt), a formula's status raised:
+    /// `=IF($A$1,1,2)*0+IFERROR((BINOM.DIST(1,3,0.5,TRUE)="")*0,10)+IFERROR(ROUND(5,0)*0,1)` is 1, and 11
+    /// with -1 successes: BINOM.DIST passes the status over, alike each function here.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_distributions_pass_a_formula_status_over() {
+        let names = CUMULATIVE.iter().map(|&(name, _)| name);
+        for name in names.chain(["CHISQ.INV", "F.INV", "NEGBINOMDIST"]) {
+            let entry = crate::catalogue::catalogue()
+                .entries()
+                .find(|target| target.entry.spelling == name)
+                .expect("declared")
+                .entry;
+            for answer in [CalcValue::number(0.5), CalcValue::error(WorksheetErrorCode::Num)] {
+                let status = FloatStatus::formula();
+                let numeric = crate::value::NumericMode::Fast;
+                let mut services = EvalServices::new(&numeric).with_float_status(&status);
+                status.raise();
+                let result = call(entry, &mut services, &[CalcValue::number(1.0)], |_| Ok(answer.clone()));
+                assert_eq!(result.ok(), Some(answer), "{name}");
+                assert!(status.is_raised(), "{name}");
+            }
+        }
+    }
+
+    /// Excel 16.0.20625.20232 (dc-51lkt): a distribution's test of its cumulative argument raises the
+    /// status when that is the number past the largest, of either sign, and the call leaves it raised:
+    /// `=POISSON.DIST(1,2,A1)*0+IFERROR(ROUND(5,0)*0,1)` with A1 = ROUND(8E+307*2,-308) is 1, and 0
+    /// with TRUE or 1 there; alike for each function here (80 calls).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_distribution_testing_its_cumulative_argument_raises_the_status() {
+        let measured: &[(&str, &[f64])] = &[
+            ("BETA.DIST", &[0.5, 2.0, 3.0]),
+            ("BINOM.DIST", &[1.0, 3.0, 0.5]),
+            ("BINOMDIST", &[1.0, 3.0, 0.5]),
+            ("CHISQ.DIST", &[1.0, 2.0]),
+            ("EXPON.DIST", &[1.0, 2.0]),
+            ("EXPONDIST", &[1.0, 2.0]),
+            ("F.DIST", &[1.0, 2.0, 3.0]),
+            ("GAMMA.DIST", &[1.0, 2.0, 3.0]),
+            ("GAMMADIST", &[1.0, 2.0, 3.0]),
+            ("HYPGEOM.DIST", &[1.0, 2.0, 3.0, 6.0]),
+            ("LOGNORM.DIST", &[1.0, 2.0, 3.0]),
+            ("NEGBINOM.DIST", &[1.0, 2.0, 0.5]),
+            ("NORM.DIST", &[1.0, 2.0, 3.0]),
+            ("NORM.S.DIST", &[1.0]),
+            ("NORMDIST", &[1.0, 2.0, 3.0]),
+            ("POISSON", &[1.0, 2.0]),
+            ("POISSON.DIST", &[1.0, 2.0]),
+            ("T.DIST", &[1.0, 2.0]),
+            ("WEIBULL", &[1.0, 2.0, 3.0]),
+            ("WEIBULL.DIST", &[1.0, 2.0, 3.0]),
+        ];
+        for &(name, numbers) in measured {
+            let entry = crate::catalogue::catalogue()
+                .entries()
+                .find(|target| target.entry.spelling == name)
+                .expect("declared")
+                .entry;
+            let crate::catalogue::Kernel::Eager(kernel) = entry.kernel else {
+                panic!("{name} is eager");
+            };
+            for (cumulative, raises) in [
+                (CalcValue::excel_overflow_number(f64::NAN).unwrap(), true),
+                (CalcValue::excel_overflow_number(-f64::NAN).unwrap(), true),
+                (CalcValue::logical(true), false),
+                (CalcValue::number(1.0), false),
+            ] {
+                let status = FloatStatus::formula();
+                let numeric = crate::value::NumericMode::Fast;
+                let mut services = EvalServices::new(&numeric).with_float_status(&status);
+                let mut arguments: Vec<CalcValue> = numbers.iter().map(|&x| CalcValue::number(x)).collect();
+                arguments.push(cumulative);
+                let result = call(entry, &mut services, &arguments, |services| kernel(&arguments, services));
+                assert!(result.expect("worked out").as_error().is_none(), "{name}");
+                assert_eq!(status.is_raised(), raises, "{name}");
+                // In a criterion the raised status ends the call: ISERROR(NORM.DIST(K,2,3,A1)) holds for
+                // every record, and POISSON.DIST(K,2,A1)>0 for none.
+                if ["BINOM.DIST", "NORM.DIST", "POISSON.DIST", "T.DIST"].contains(&name) {
+                    let status = FloatStatus::criterion();
+                    let mut services = EvalServices::new(&numeric).with_float_status(&status);
+                    let result = call(entry, &mut services, &arguments, |services| kernel(&arguments, services));
+                    let error = raises.then_some(WorksheetErrorCode::Num);
+                    assert_eq!(result.expect("worked out").as_error(), error, "{name}");
+                    assert!(!status.is_raised(), "{name}");
+                }
+            }
+        }
+    }
+
     /// Excel (cfr2 fx-fn-99s-2, fx-fn-99s-3, fx-fn-nfx7-3, the status raised): COT, CSC, SEC,
-    /// CSCH and SECH are 0, TANH is 1 at 1, and COTH is 1 at 0 and 1 (and subnormals flushed to
-    /// +0 pending confirmation), -1 at negative normals, and 0 at Excel's overflow number, also
+    /// CSCH and SECH are 0, COTH and TANH are 1 with their argument's sign, a subnormal's too, and 1
+    /// at 0 (Excel 16.0.20625.20232, dc-51lkt: 68 calls), COTH is 0 at Excel's overflow number, also
     /// COT(0), CSC(0) and COTH(0), whose divisor is 0, and the status is lowered; COT(134217728) is
     /// #NUM! by its limit and lowers it as well; with the status clear COT(1) is its value and
     /// COT(0) and COTH(subnormal) are #DIV/0!.
@@ -1044,9 +1157,10 @@ mod tests {
             ("SEC", &[0.0, 1.0], 0.0),
             ("CSCH", &[0.0, 1.0], 0.0),
             ("SECH", &[1.0], 0.0),
-            ("COTH", &[0.0, 1.0, POS_SUBNORMAL, NEG_SUBNORMAL], 1.0),
-            ("COTH", &[-0.5, -1.0, -30.0, -1e-300], -1.0),
-            ("TANH", &[1.0], 1.0),
+            ("COTH", &[0.0, 1.0, POS_SUBNORMAL], 1.0),
+            ("COTH", &[-0.5, -1.0, -30.0, -1e-300, NEG_SUBNORMAL], -1.0),
+            ("TANH", &[0.0, 1.0, POS_SUBNORMAL], 1.0),
+            ("TANH", &[-0.5, -1e-300, NEG_SUBNORMAL], -1.0),
         ];
         let criterion: &[(&str, &[f64], f64)] = &[("COT", &[0.0, 1.0], 0.0), ("CSC", &[0.0, 1.0], 0.0)];
         for (status, measured) in [(FloatStatus::formula(), formula), (FloatStatus::criterion(), criterion)] {

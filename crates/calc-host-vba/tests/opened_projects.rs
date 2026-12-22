@@ -2827,6 +2827,19 @@ fn dynamic_native_sinks_cannot_hide_an_unsupported_subscription_or_retry_a_prefi
     #[cfg(not(target_arch = "wasm32"))]
     {
         let session = opened(&bytes, "sink.xlsm");
+        // The reason is listed for a load on either engine (dc-jod42).
+        for (backend, loads) in [(calc_vba::Backend::Interpreter, true), (calc_vba::Backend::Jit, false)] {
+            let report = calc_host_vba::JitReport::default();
+            let placement = calc_host_vba::Placement::thread_default();
+            let context = placement.context().clone().with_jit_report(report.clone());
+            let loaded = calc_host_vba::prepare_file_project_with_events(
+                &placement.with_context(context), &grant(), session.host(), "sink.xlsm", 100_000, Some(backend), false,
+            );
+            assert_eq!(loaded.is_ok(), loads);
+            let declines = report.declines().expect("the project compiled");
+            let constructs: Vec<_> = declines.iter().map(|decline| decline.construct.as_deref()).collect();
+            assert_eq!(constructs, [Some("WithEvents")], "{declines:?}");
+        }
         let error = calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default(), 
             &grant(),
             session.host(),
