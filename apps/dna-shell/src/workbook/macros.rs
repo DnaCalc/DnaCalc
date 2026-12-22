@@ -124,11 +124,21 @@ impl MacroCard {
             } else {
                 "Macros disabled for this workbook."
             };
+            // What the bar cannot enable for the whole file, the person can still review and run one at a time.
+            let review = !file.enabled && !enable
+                && (file.policy.pinned().is_none() || file.policy.level() != MacroSecurity::Off);
             Some(view! {
                 <section class="dna-book-review" data-dnacalc="macro-bar" aria-label="Workbook macros">
                     <span role="status">{file.policy.summary()}" · "{status}</span>
                     {file.blocked.map(|why| view! { <span>{why}</span> })}
                     {file.error.map(|why| view! { <span role="alert">{why}</span> })}
+                    {review.then(|| view! {
+                        <button type="button" data-dnacalc="review-file-macro"
+                            disabled=move || self.busy.get() || session.mode().editing()
+                            on:click=move |_| {
+                                let _ = session.run(&Invocation { command: COMMAND.into(), args: Default::default() });
+                            }>"Review a macro…"</button>
+                    })}
                     {enable.then(|| view! {
                         <button type="button" data-dnacalc="enable-file-macros"
                             disabled=move || self.busy.get() || session.mode().editing()

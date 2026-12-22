@@ -32,7 +32,8 @@ mod validation_rule;
 mod wire_session;
 
 pub use file::WorkbookFile;
-pub use macros::RunningProject;
+pub use macros::{MacroCarrier, RunningProject};
+pub use calc_host_vba::FileOrigin;
 pub use wire_session::{SKIN_HANDSHAKE, WireSession, is_skin_control};
 
 use calc_host::value::{CellKey, GridArea, Selection as HostSelection};
@@ -1840,6 +1841,16 @@ impl Connection {
         self.agreement.borrow().clone()
     }
 
+    /// Whether `message` is the person acting in this page's workbook, which makes it the active one. A page in
+    /// the background still asks, watches and acknowledges.
+    fn acts(&self, message: &Message) -> bool {
+        use WorkbookRequest as R;
+        matches!(self.origin, Origin::User { .. })
+            && matches!(message, Message::WorkbookRequest(
+                R::Open { .. } | R::Select { .. } | R::Navigate(_) | R::ReviewMacro { .. } | R::Commit(_) | R::Run(_)
+            ))
+    }
+
     /// Dispatch one control packet on this connection. The origin and write policy stay at the host.
     pub fn handle(&self, packet: Packet) -> Packet {
         let request = packet.envelope.request;
@@ -1852,6 +1863,9 @@ impl Connection {
             None => Err(Refusal::HelloRequired { major: self.offer.major, minor: self.offer.minor }),
             Some(agreed) => agreed.admits(&packet.envelope.message),
         };
+        if entered.is_ok() && gate.is_ok() && self.acts(&packet.envelope.message) {
+            self.host.borrow().focus_scope();
+        }
         let result = match (packet.envelope.message, packet.bytes) {
             _ if entered.is_err() => Err(entered.as_ref().err().cloned().expect("refused")),
             _ if gate.is_err() => gate.map(|()| unreachable!("refused")),

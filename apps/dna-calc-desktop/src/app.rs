@@ -374,7 +374,7 @@ impl App {
         if let Some(functions) = self.functions.borrow().clone() {
             wire.host().set_external_functions(functions)?;
         }
-        wire.host().start_desktop_macros(self.macro_policy.get(), origin)
+        wire.host().start_file_macros(calc_skin_host::MacroCarrier::Desktop, self.macro_policy.get(), origin)
             .map_err(|why| format!("Classic macro policy: {why:?}"))?;
         Ok(wire)
     }

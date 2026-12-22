@@ -19908,6 +19908,37 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Value("[data-dnacalc='zoom-range']", "100")],
     },
+    // dc-5rokn: the file is authored with calc-doc's `vba_workbook` example. Its Workbook_Open writes C3, so C3
+    // stays empty while the unverified file is held; Module1.Fill adds 7 to B2.
+    Case {
+        name: "Classic runs a reviewed workbook macro at Guarded and nothing while macros are Off",
+        actions: &[
+            Action::WriteDownload("ReviewedMacro.xlsm", include_bytes!("../fixtures/reviewed-macro.xlsm")),
+            Action::UploadDownloadTo("ReviewedMacro.xlsm", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ReviewedMacro.xlsm")),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-bar]", "Macros disabled for this workbook.")),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-bar]", "The file origin could not be verified")),
+            Action::Wait(Check::Absent("[data-dnacalc=enable-file-macros]")),
+            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Into("[data-dnacalc=macro-card] input", "Module1.Fill"),
+            Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Macro security is Off.")),
+            Action::Wait(Check::Absent("[data-dnacalc=macro-confirm]")),
+            Action::Wait(Check::Js(
+                "a page is never offered Unguarded",
+                "[...document.querySelectorAll('[data-dnacalc=macro-card] [role=group] button')].map(b => b.textContent + ':' + b.disabled).join() === 'Off:false,Guarded:false,Unguarded:true'",
+            )),
+            Action::Wait(Check::Text("[data-cell=B2]", "")),
+            Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Public Sub Fill()")),
+            Action::Wait(Check::Text("[data-cell=B2]", "")),
+            Action::Click("[data-dnacalc=macro-confirm]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Finished")),
+            Action::Wait(Check::Text("[data-cell=B2]", "7")),
+            Action::Wait(Check::Absent("[data-dnacalc=macro-confirm]")),
+        ],
+        checks: &[Check::Text("[data-cell=B2]", "7"), Check::Text("[data-cell=C3]", "")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
@@ -24329,4 +24360,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-tab-menu", 534),
     dialog_single_case("classic-status-figures", 535),
     dialog_single_case("classic-status-views", 536),
+    dialog_single_case("classic-reviewed-macro", 537),
 ];

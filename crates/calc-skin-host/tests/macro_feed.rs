@@ -366,7 +366,7 @@ fn macro_status(page: &calc_skin_host::Connection) -> (WorkbookId, FileMacros, b
 fn desktop_enable_belongs_to_one_file_and_never_uses_another_files_origin() {
     use calc_host_vba::FileOrigin;
     let host = SkinHost::new(session(SOURCE));
-    host.start_desktop_macros(MacroPolicy::default(), FileOrigin::Local).unwrap();
+    host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, MacroPolicy::default(), FileOrigin::Local).unwrap();
     let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
     page.welcome().unwrap();
     let bytes = open_events_book();
@@ -415,7 +415,7 @@ fn desktop_levels_run_workbook_open_before_auto_open_and_respect_pins() {
             &OpenPolicy::default(), HostOptions::default(), "Start.xlsm").unwrap();
         let sheet = session.host().sheets()[0].id();
         let host = SkinHost::new(session);
-        host.start_desktop_macros(policy, FileOrigin::Local).unwrap();
+        host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, policy, FileOrigin::Local).unwrap();
         let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
         page.welcome().unwrap();
         let (workbook, status, edited) = macro_status(&page);
@@ -439,4 +439,198 @@ fn desktop_levels_run_workbook_open_before_auto_open_and_respect_pins() {
             assert!(!macro_status(&page).1.enabled);
         }
     }
+}
+
+/// A page of the browser worker or `dnacalc serve`, whose files are opened from bytes the page hands over.
+struct PageBook {
+    host: SkinHost,
+    page: calc_skin_host::Connection,
+}
+
+const REVIEWED: &str = "Public Sub Fill()\n Range(\"A1\").Value2 = Range(\"A1\").Value2 + 7\nEnd Sub\n";
+
+fn reviewed_book() -> Vec<u8> {
+    vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", REVIEWED),
+        ("PrivateModule", "Option Private Module\n"),
+        ("Sheet1", ""),
+        ("ThisWorkbook", "Public Sub Workbook_Open()\n Range(\"B1\").Value2 = 40\nEnd Sub\n"),
+    ]))
+}
+
+impl PageBook {
+    fn new(runtime: &Rc<HostRuntime>, policy: MacroPolicy) -> Self {
+        let blank = HostSession::open(
+            Arc::new(MemorySource::new(calc_host::blank_package())), &OpenPolicy::default(), HostOptions::default(),
+        ).unwrap();
+        let id = runtime.adopt(Rc::new(RefCell::new(blank)));
+        let host = SkinHost::attach(runtime.clone(), id, false, HostProfile::new(HostKind::local())).unwrap();
+        host.start_file_macros(calc_skin_host::MacroCarrier::Page, policy, calc_skin_host::FileOrigin::Unknown).unwrap();
+        let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        page.welcome().unwrap();
+        Self { host, page }
+    }
+
+    fn open(&self, bytes: Vec<u8>) {
+        let reply = self.page.handle(Packet {
+            envelope: Envelope::new(1, Message::WorkbookRequest(WorkbookRequest::Open { name: "Page.xlsm".into() })),
+            bytes: Some(bytes),
+        });
+        assert!(matches!(reply.envelope.message, Message::WorkbookReply(WorkbookReply::Stamp(_))), "{reply:?}");
+    }
+
+    /// Opens `bytes` as a file the host itself placed: only then does the host know its origin.
+    fn open_from(&self, bytes: Vec<u8>, origin: calc_skin_host::FileOrigin) {
+        self.host.stage_desktop_file("Page.xlsm".into(), "/books/Page.xlsm".into(), bytes.clone(), origin);
+        self.open(bytes);
+    }
+
+    fn run(&self, operation: Operation) -> Message {
+        request(&self.page, 2, WorkbookRequest::Run(operation))
+    }
+
+    fn review(&self) -> MacroReview {
+        match request(&self.page, 3, WorkbookRequest::ReviewMacro { procedure: Some("Module1.Fill".into()) }) {
+            Message::WorkbookReply(WorkbookReply::MacroReview(review)) => review,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The number shown in column `column` of row 1, 0 for an empty cell.
+    fn shown(&self, column: u32) -> f64 {
+        let sheet = self.host.with_session(SelectionCause::Open, |session| session.host().sheets()[0].id());
+        let at = Key::of(calc_host::value::CellKey::new(sheet, 1, column).unwrap());
+        let q = query::Cells { interest: Interest::Area(calc_skin::grid::Area(at, at)) };
+        let budget = Budget { cells: 1024, nodes: 1024, edges: 1024, bytes: 1 << 20, millis: 1000 };
+        let answer = query::Cells::decode(self.page.ask(q.request(), budget).unwrap()).unwrap();
+        match answer.body.cells.first().map(|cell| cell.shown.value.clone()) {
+            Some(RawValue::Number { bits }) => f64::from_bits(bits),
+            _ => 0.0,
+        }
+    }
+}
+
+/// dc-5rokn: with macros Off nothing of the file runs and nothing is approved; at Guarded, which the person chose in
+/// the page, the procedure they reviewed runs once. A file the browser handed over never runs by itself.
+#[test]
+fn a_page_runs_only_the_reviewed_procedure_and_only_when_allowed() {
+    let book = PageBook::new(&HostRuntime::new(), MacroPolicy::default());
+    book.open(reviewed_book());
+    let (id, held, edited) = macro_status(&book.page);
+    assert!(!held.enabled && !edited && held.blocked.is_some(), "{held:?}");
+    let off = book.review();
+    assert!(off.approval.is_none() && off.blocked.is_some(), "{off:?}");
+    assert_eq!(off.available_modes, [MacroSecurity::Off, MacroSecurity::Guarded]);
+    assert!(matches!(book.run(Operation::RunMacro { approval: 1 }), Message::Failure(_)));
+    assert!(matches!(book.run(Operation::EnableFileMacros { workbook: id }), Message::Failure(_)));
+    assert!(matches!(book.run(Operation::SetMacroSecurity(MacroSecurity::Unguarded)), Message::Failure(_)));
+    assert_eq!((book.shown(1), book.shown(2)), (0.0, 0.0));
+
+    book.run(Operation::SetMacroSecurity(MacroSecurity::Guarded));
+    // Reopened at the level the page chose, the unverified file is still held.
+    book.open(reviewed_book());
+    assert!(!macro_status(&book.page).1.enabled);
+    assert_eq!((book.shown(1), book.shown(2)), (0.0, 0.0));
+    let approval = book.review().approval.expect("a Guarded review approves");
+    let ran = book.run(Operation::RunMacro { approval });
+    assert!(matches!(&ran, Message::WorkbookReply(WorkbookReply::MacroRun(run)) if run.error.is_none()), "{ran:?}");
+    assert_eq!((book.shown(1), book.shown(2)), (7.0, 0.0));
+    assert!(matches!(book.run(Operation::RunMacro { approval }), Message::Failure(_)), "an approval runs once");
+    assert_eq!(book.shown(1), 7.0);
+
+    // Off again takes the approval of a review made before it.
+    let approval = book.review().approval.unwrap();
+    book.run(Operation::SetMacroSecurity(MacroSecurity::Off));
+    assert!(matches!(book.run(Operation::RunMacro { approval }), Message::Failure(_)));
+    assert_eq!(book.shown(1), 7.0);
+}
+
+/// dc-5rokn: a page changes neither the operator's pin nor what the host knows about a file's origin.
+#[test]
+fn a_page_overrides_neither_a_pin_nor_a_denied_origin() {
+    use calc_skin_host::FileOrigin;
+    for (level, runs) in [(MacroSecurity::Off, false), (MacroSecurity::Guarded, true)] {
+        let policy = MacroPolicy::pinned_for_serve(level);
+        let book = PageBook::new(&HostRuntime::new(), policy);
+        book.open(reviewed_book());
+        for other in MacroSecurity::ALL.into_iter().filter(|other| *other != level) {
+            assert!(matches!(book.run(Operation::SetMacroSecurity(other)), Message::Failure(_)), "{other:?}");
+        }
+        assert_eq!(book.host.macro_policy(), policy);
+        let (id, status, _) = macro_status(&book.page);
+        assert_eq!(status.enabled, runs, "the operator's level decides what runs on open: {status:?}");
+        assert!(matches!(book.run(Operation::EnableFileMacros { workbook: id }), Message::Failure(_)));
+        assert_eq!(book.shown(2), if runs { 40.0 } else { 0.0 });
+        let review = book.review();
+        assert_eq!(review.approval.is_some(), runs, "{review:?}");
+        assert!(review.available_modes.is_empty());
+    }
+    let book = PageBook::new(&HostRuntime::new(), MacroPolicy::default());
+    book.run(Operation::SetMacroSecurity(MacroSecurity::Guarded));
+    for origin in [FileOrigin::Zone(3), FileOrigin::Zone(4), FileOrigin::Network] {
+        book.open_from(reviewed_book(), origin);
+        let (id, status, _) = macro_status(&book.page);
+        assert!(!status.enabled && status.blocked.is_some(), "{status:?}");
+        let review = book.review();
+        assert!(review.approval.is_none() && review.blocked == status.blocked.map(|why| why + "."), "{review:?}");
+        assert!(matches!(book.run(Operation::EnableFileMacros { workbook: id }), Message::Failure(_)));
+        assert_eq!((book.shown(1), book.shown(2)), (0.0, 0.0));
+    }
+    // A file the host opened itself from this computer runs at the chosen level, and Enable gives it Guarded.
+    book.open_from(reviewed_book(), FileOrigin::Local);
+    assert!(macro_status(&book.page).1.enabled);
+    assert_eq!(book.shown(2), 40.0);
+    book.run(Operation::SetMacroSecurity(MacroSecurity::Off));
+    book.open_from(reviewed_book(), FileOrigin::Local);
+    let (id, held, _) = macro_status(&book.page);
+    assert!(!held.enabled && held.blocked.is_none());
+    assert!(!matches!(book.run(Operation::EnableFileMacros { workbook: id }), Message::Failure(_)));
+    assert!(book.review().reach.iter().any(|line| line.contains("Guarded")));
+}
+
+/// dc-5rokn: two pages of one runtime. The one the person acts in is `ActiveWorkbook`; each macro writes its own
+/// book, and what a stopped project registered with the application goes with it.
+#[test]
+fn two_page_books_keep_their_scopes_when_focus_changes() {
+    let runtime = HostRuntime::new();
+    let books = [(); 2].map(|()| PageBook::new(&runtime, MacroPolicy::default()));
+    let keys = "Public Sub Fill()\n Range(\"A1\").Value2 = Range(\"A1\").Value2 + 7\n Application.OnKey \"^+m\", \"Press\"\nEnd Sub\n\
+        Public Sub Press()\n ActiveWorkbook.Worksheets(1).Range(\"C1\").Value2 = ActiveWorkbook.Worksheets(1).Range(\"C1\").Value2 + 1\nEnd Sub\n";
+    let bytes = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", keys), ("PrivateModule", "Option Private Module\n"), ("Sheet1", ""), ("ThisWorkbook", ""),
+    ]));
+    let ids: Vec<u64> = books.iter().map(|book| {
+        book.open(bytes.clone());
+        runtime.active_workbook().unwrap()
+    }).collect();
+    assert_ne!(ids[0], ids[1]);
+    let fill = |book: &PageBook| {
+        book.run(Operation::SetMacroSecurity(MacroSecurity::Guarded));
+        let approval = book.review().approval.unwrap();
+        let ran = book.run(Operation::RunMacro { approval });
+        assert!(matches!(&ran, Message::WorkbookReply(WorkbookReply::MacroRun(run)) if run.error.is_none()), "{ran:?}");
+    };
+    fill(&books[0]);
+    assert_eq!(runtime.active_workbook(), Some(ids[0]));
+    assert_eq!((books[0].shown(1), books[1].shown(1)), (7.0, 0.0));
+    // Reading does not take the focus.
+    let _ = books[1].shown(1);
+    assert_eq!(runtime.active_workbook(), Some(ids[0]));
+    assert!(runtime.press_shortcut("^+m").unwrap());
+    assert_eq!((books[0].shown(3), books[1].shown(3)), (1.0, 0.0));
+    // The person acts in the second page: the first book's key now reaches the second book, as in Excel.
+    let _ = books[1].review();
+    assert_eq!(runtime.active_workbook(), Some(ids[1]));
+    assert!(runtime.press_shortcut("^+m").unwrap());
+    assert_eq!((books[0].shown(3), books[1].shown(3)), (1.0, 1.0));
+    fill(&books[1]);
+    assert_eq!((books[0].shown(1), books[1].shown(1)), (7.0, 7.0));
+    // The second book registered the key last; turning its macros off takes the key back.
+    books[1].run(Operation::SetMacroSecurity(MacroSecurity::Off));
+    assert!(!runtime.press_shortcut("^+m").unwrap());
+    // Opening another file ends what the first book's project scheduled.
+    fill(&books[0]);
+    assert!(runtime.press_shortcut("^+m").unwrap());
+    books[0].open(reviewed_book());
+    assert!(!runtime.press_shortcut("^+m").unwrap());
 }
