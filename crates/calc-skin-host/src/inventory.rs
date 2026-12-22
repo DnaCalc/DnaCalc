@@ -133,6 +133,12 @@ pub(crate) fn inventory(
     Ok(items)
 }
 
+/// Whether the sheet is protected without "Edit scenarios": hidden scenarios are not listed then, and those with
+/// Prevent changes cannot be edited or deleted.
+pub(crate) fn scenarios_protected(host: &HostState, sheet: calc_host::value::SheetId) -> bool {
+    host.sheet_limits(sheet).is_some_and(|limits| limits.scenarios)
+}
+
 pub(crate) fn worksheet_scenarios(
     host: &HostState,
     sheet: Sheet,
@@ -145,7 +151,7 @@ pub(crate) fn worksheet_scenarios(
     host.model().definitions().scenarios(id)
         .into_iter()
         .flat_map(|records| &records.entries)
-        .filter(move |scenario| visible && (!scenario.hidden || !host.sheet_contents_protected(id)))
+        .filter(move |scenario| visible && (!scenario.hidden || !scenarios_protected(host, id)))
 }
 
 pub(crate) fn sources(

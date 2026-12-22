@@ -290,7 +290,7 @@ pub(crate) fn prepare_clear_legacy_notes(
 }
 
 fn editable(host: &HostState, sheet: SheetId) -> Result<(), String> {
-    if host.sheet_edit_refused(sheet) {
+    if host.protection_refuses(sheet, crate::ProtectedEdit::Objects).unwrap_or(true) {
         return Err(
             "Review editing needs an editable worksheet with readable review metadata".into(),
         );

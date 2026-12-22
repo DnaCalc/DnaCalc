@@ -138,7 +138,9 @@ fn stated(name: &str) -> Option<Value> {
     match name {
         "AnchorId" => Some(json!({
             "description": "A stable identifier in UUID notation (8-4-4-4-12 hexadecimal digits), not all zeros.",
-            "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36
+            "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36,
+            "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$",
+            "not": { "const": "00000000-0000-0000-0000-000000000000" }
         })),
         _ => None,
     }
@@ -623,7 +625,55 @@ const ANNOTATIONS: &[&str] = &[
 const CONSTRAINTS: &[&str] = &[
     "$ref", "type", "const", "enum", "properties", "required", "additionalProperties", "items", "prefixItems", "minItems", "maxItems",
     "uniqueItems", "minimum", "maximum", "minLength", "maxLength", "minProperties", "maxProperties", "anyOf", "oneOf", "allOf",
+    "pattern", "not",
 ];
+
+/// Whether `text` fits a pattern of the one form the generator writes: `^`, then single characters and
+/// classes of characters and ranges (`[0-9A-Fa-f]`), each taken once or `{n}` times, then `$`. `None` for any
+/// other pattern, which the check does not apply.
+fn fits_pattern(pattern: &str, text: &str) -> Option<bool> {
+    let body: Vec<char> = pattern.strip_prefix('^')?.strip_suffix('$')?.chars().collect();
+    let mut wanted: Vec<Vec<(char, char)>> = Vec::new();
+    let mut at = 0;
+    while at < body.len() {
+        let set = match body[at] {
+            '[' => {
+                let end = at + body[at..].iter().position(|letter| *letter == ']')?;
+                let inside = &body[at + 1..end];
+                let mut set = Vec::new();
+                let mut index = 0;
+                while index < inside.len() {
+                    if inside[index] == '^' || inside[index] == '\\' {
+                        return None;
+                    }
+                    if index + 2 < inside.len() && inside[index + 1] == '-' {
+                        set.push((inside[index], inside[index + 2]));
+                        index += 3;
+                    } else {
+                        set.push((inside[index], inside[index]));
+                        index += 1;
+                    }
+                }
+                at = end + 1;
+                set
+            }
+            letter if letter.is_ascii_alphanumeric() || letter == '-' => {
+                at += 1;
+                vec![(letter, letter)]
+            }
+            _ => return None,
+        };
+        let mut times = 1;
+        if body.get(at) == Some(&'{') {
+            let end = at + body[at..].iter().position(|letter| *letter == '}')?;
+            times = body[at + 1..end].iter().collect::<String>().parse::<usize>().ok()?;
+            at = end + 1;
+        }
+        wanted.extend(std::iter::repeat_n(set, times));
+    }
+    let letters: Vec<char> = text.chars().collect();
+    Some(letters.len() == wanted.len() && letters.iter().zip(&wanted).all(|(letter, set)| set.iter().any(|(from, to)| from <= letter && letter <= to)))
+}
 
 /// Keywords in a schema that [`violations`] would pass over without applying.
 pub fn unknown_keywords(schema: &Value) -> BTreeSet<String> {
@@ -633,7 +683,10 @@ pub fn unknown_keywords(schema: &Value) -> BTreeSet<String> {
             match key.as_str() {
                 "properties" | "$defs" => value.as_object().into_iter().flatten().for_each(|(_, inner)| walk(inner, out)),
                 "anyOf" | "oneOf" | "allOf" | "prefixItems" => value.as_array().into_iter().flatten().for_each(|inner| walk(inner, out)),
-                "items" | "additionalProperties" => walk(value, out),
+                "items" | "additionalProperties" | "not" => walk(value, out),
+                "pattern" if value.as_str().is_none_or(|pattern| fits_pattern(pattern, "").is_none()) => {
+                    out.insert(format!("pattern {value}"));
+                }
                 key if ANNOTATIONS.contains(&key) || CONSTRAINTS.contains(&key) => {}
                 key => {
                     out.insert(key.to_owned());
@@ -708,7 +761,17 @@ fn apply(value: &Value, schema: &Value, root: &Value, path: &str, out: &mut Vec<
             out.push((path.to_owned(), format!("{value} is above {}", schema["maximum"])));
         }
     }
+    if let Some(refused) = schema.get("not")
+        && violations(value, &json!({ "$defs": root.get("$defs"), "allOf": [refused] })).is_empty()
+    {
+        out.push((path.to_owned(), format!("{value} is not allowed here")));
+    }
     if let Some(text) = value.as_str() {
+        if let Some(pattern) = schema.get("pattern").and_then(Value::as_str)
+            && fits_pattern(pattern, text) == Some(false)
+        {
+            out.push((path.to_owned(), format!("{value} does not fit {pattern}")));
+        }
         let length = text.chars().count() as u64;
         if schema.get("minLength").and_then(Value::as_u64).is_some_and(|minimum| length < minimum)
             || schema.get("maxLength").and_then(Value::as_u64).is_some_and(|maximum| length > maximum)
@@ -814,7 +877,7 @@ struct Refused {
     of: String,
     /// JSON pointers and what to put there.
     set: BTreeMap<String, Value>,
-    /// The workbook the bindings are resolved in: `blank` for a new one.
+    /// The workbook the bindings are resolved in: `blank` for a new one, or a workbook of the examples folder.
     #[serde(default)]
     workbook: Option<String>,
     /// The path of the first fault.
@@ -865,17 +928,17 @@ fn set_pointer(document: &mut Value, pointer: &str, value: Value) -> Result<(), 
 }
 
 /// Resolves each binding of a document in a workbook, as `dnacalc skin validate --workbook` does.
-fn binding_faults(document: &dna_skin_runtime::skin::Document) -> Vec<dna_skin_runtime::blocks::Fault> {
+fn binding_faults(document: &dna_skin_runtime::skin::Document, workbook: Vec<u8>) -> Vec<dna_skin_runtime::blocks::Fault> {
     use calc_skin::{Origin, WritePolicy};
     let session = calc_host::HostSession::open(
-        std::sync::Arc::new(calc_host::MemorySource::new(calc_host::blank_package())),
+        std::sync::Arc::new(calc_host::MemorySource::new(workbook)),
         &calc_host::OpenPolicy::default(),
         calc_host::HostOptions { calc_mode: Some(calc_host::CalcMode::Manual), ..calc_host::HostOptions::default() },
     )
-    .expect("a new workbook opens");
+    .expect("the workbook opens");
     let host = calc_skin_host::SkinHost::with_read_only(session, true);
     let port = host.connect(Origin::Automation, WritePolicy::Look);
-    dna_skin_runtime::skin::unbound(document, &port).expect("a new workbook answers")
+    dna_skin_runtime::skin::unbound(document, &port).expect("the workbook answers")
 }
 
 /// Everything the catalogue and the check are made from.
@@ -883,6 +946,17 @@ pub struct Reference {
     pub schemas: Vec<(&'static Kind, Value)>,
     pub catalogue: Value,
     pub findings: Vec<String>,
+}
+
+/// Each starting point of the Studio as a view document, by its path in the examples folder.
+fn starters() -> Vec<(String, Value)> {
+    dna_skin_runtime::starters::Starter::ALL
+        .into_iter()
+        .map(|starter| {
+            let view = starter.view(calc_skin::ViewId(format!("custom.{}", starter.key())));
+            (format!("{EXAMPLES}/starters/{}.dnaview.json", starter.key()), serde_json::to_value(view).expect("a view is plain data"))
+        })
+        .collect()
 }
 
 fn kind_named(document: &Value) -> Option<&'static Kind> {
@@ -910,7 +984,13 @@ pub fn reference(root: &Path) -> Result<Reference, String> {
     let schema_of = |kind: &Kind| schemas.iter().find(|(known, _)| known.name == kind.name).map(|(_, schema)| schema);
 
     // Every shipped document is read both ways.
-    let shipped = examples(root)?;
+    // The Studio's starting points are written from the code that offers them, so the file an author reads is
+    // the view a person gets. What is on disk is compared with them by the check.
+    let mut shipped = examples(root)?;
+    let starters = starters();
+    shipped.retain(|(name, _)| !starters.iter().any(|(starter, _)| starter == name));
+    shipped.extend(starters.iter().cloned());
+    shipped.sort_by(|left, right| left.0.cmp(&right.0));
     let mut minimal: BTreeMap<String, Value> = BTreeMap::new();
     let mut listed = Vec::new();
     for (name, document) in &shipped {
@@ -956,8 +1036,18 @@ pub fn reference(root: &Path) -> Result<Reference, String> {
             kind_named(&document).and_then(schema_of).map(|schema| violations(&document, schema)).unwrap_or_default();
         let by_runtime = match dna_skin_runtime::skin::faults_in(&document.to_string(), installed.known()) {
             Err(faults) => faults,
-            Ok(valid) if case.workbook.is_some() => binding_faults(&valid.document),
-            Ok(_) => Vec::new(),
+            Ok(valid) => match case.workbook.as_deref() {
+                None => Vec::new(),
+                Some("blank") => binding_faults(&valid.document, calc_host::blank_package()),
+                // Any other name is a workbook of the examples folder.
+                Some(name) => match fs::read(root.join(EXAMPLES).join(name)) {
+                    Ok(bytes) => binding_faults(&valid.document, bytes),
+                    Err(error) => {
+                        findings.push(format!("{REFUSED}: {}: cannot read the workbook {name}: {error}", case.why));
+                        continue;
+                    }
+                },
+            },
         };
         let Some(first) = by_runtime.first() else {
             findings.push(format!("{REFUSED}: {}: the runtime accepts the document", case.why));
@@ -1273,6 +1363,7 @@ fn render(reference: &Reference) -> String {
 fn files(reference: &Reference) -> Vec<(String, String)> {
     let mut files: Vec<(String, String)> =
         reference.schemas.iter().map(|(kind, schema)| (format!("{GUIDE}/schemas/{}", kind.file), pretty(schema))).collect();
+    files.extend(starters().into_iter().map(|(path, view)| (path, pretty(&view))));
     files.push((CATALOGUE.to_owned(), catalogue_text(&reference.catalogue)));
     files.push((INDEX.to_owned(), render(reference)));
     files
