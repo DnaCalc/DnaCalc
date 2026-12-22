@@ -529,7 +529,7 @@ fn clear_painter(state: &mut ClipboardState, painter: Painter) -> bool {
 
 /// Whether the current workbook has an active Format Painter.
 pub fn painter_active(session: Session) -> bool {
-    session.view().0 == "classic" && session.mode() == crate::InputMode::Ready
+    session.layout().places("grid") && session.mode() == crate::InputMode::Ready
         && session.stamp().and_then(|stamp| session.local::<Clipboard>().painter_for(stamp.workbook)).is_some()
 }
 

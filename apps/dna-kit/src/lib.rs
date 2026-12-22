@@ -23,7 +23,8 @@ pub mod system_clipboard;
 pub mod view;
 pub use session::{Focus, Following, Session};
 pub use view::{
-    DockSide, DockSpec, Fit, Located, MountedView, PageSpec, ToolSpec, View, ViewCommand, ViewSpec, WayForward,
+    Contribution, DockSide, DockSpec, Fit, Located, MountedView, PageSpec, StripContents, ToolSpec, View,
+    ViewCommand, ViewLayout, ViewSpec, WayForward,
 };
 /// The runtime types a view meets through the session, so a view crate needs no second import.
 pub use dna_skin_runtime::Live;
