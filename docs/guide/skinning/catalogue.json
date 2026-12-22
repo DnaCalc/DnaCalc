@@ -165,6 +165,9 @@
     {"args":null,"chords":[{"chord":"Enter","layer":"editor","when":"editing && view:classic"},{"chord":"Enter","layer":"editor","when":"editing && view:inspector"},{"chord":"Enter","layer":"editor","when":"editing && view:map"},{"chord":"Enter","layer":"editor","when":"editing && view:app"},{"chord":"Enter","layer":"editor","when":"editing && view:forms"}],"enabled_when":"editing","id":"edit.commit","label":"Enter"},
     {"args":null,"chords":[{"chord":"Ctrl+Y","layer":"safety","when":"!editing"}],"enabled_when":"!editing","id":"edit.redo","label":"Redo"},
     {"args":null,"chords":[{"chord":"Ctrl+Z","layer":"safety","when":"!editing"}],"enabled_when":"!editing","id":"edit.undo","label":"Undo"},
+    {"args":{},"enabled_when":"writable && !editing","id":"explorer.apply","label":"Apply Explorer formula to the caller"},
+    {"args":null,"id":"explorer.close","label":"Close Formula Explorer"},
+    {"args":null,"chords":[{"chord":"Shift+F3","layer":"view","when":"!editing"},{"chord":"Alt+Shift+E","layer":"view","when":"!editing"}],"enabled_when":"!editing","id":"explorer.dock","label":"Explore formula"},
     {"args":null,"chords":[{"chord":"Ctrl+W","layer":"view","when":"mode:ready"}],"enabled_when":"mode:ready","id":"file.close","idMso":["FileClose"],"label":"Close"},
     {"args":null,"enabled_when":"mode:ready","id":"file.download-copy","label":"Download a copy"},
     {"args":null,"id":"file.keep-open","label":"Keep the current workbook open"},
@@ -614,6 +617,7 @@
     "rule": "For one chord the binding of the earliest layer whose condition holds runs; within a layer the latest binding. A document cannot bind a chord of the safety layer."
   },
   "panels": [
+    "formula-explorer",
     "inspector.trace",
     "selection-pane"
   ],

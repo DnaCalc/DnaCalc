@@ -24,10 +24,6 @@ fn faults(page: &Page, view: &str) -> Vec<String> {
     page.session.composition_faults(&ViewId(view.into())).iter().map(ToString::to_string).collect()
 }
 
-/// Evaluate Formula opens the Formula Explorer, which these windows and the exported catalogue do not install.
-/// The check of the ribbon says so.
-const NO_EXPLORER: &str = "ribbon.tabs[4].items[8].command · Node m-v · command explorer.dock is not available";
-
 /// A worksheet view like Classic, under another name.
 const LEDGER: Composition = Composition {
     id: "custom.ledger",
@@ -48,6 +44,7 @@ const LEDGER: Composition = Composition {
 fn dc_bvceo__classic_and_retro_pass_the_same_layout_check_in_one_window() {
     let page = window(|registry| {
         dna_view_classic::install(registry);
+        dna_view_explorer::install_docked(registry);
         dna_view_custom::install(registry);
     });
     for command in ["studio.new-view", "studio.try-on", "arrange.keep-suggestion-for-me"] {
@@ -74,7 +71,7 @@ fn dc_bvceo__classic_and_retro_pass_the_same_layout_check_in_one_window() {
     assert_eq!(retro.stage, ["grid", "chart-sheet", "print-preview"]);
     assert_eq!((retro.panel, retro.commands.len()), (None, 9));
 
-    assert_eq!(faults(&page, "classic"), [NO_EXPLORER]);
+    assert_eq!(faults(&page, "classic"), Vec::<String>::new());
     assert_eq!(faults(&page, RETRO), Vec::<String>::new());
 }
 
@@ -89,7 +86,7 @@ fn dc_bvceo__classic_is_made_of_the_published_catalogue_alone() {
     );
     assert_eq!(classic.commands.len(), 12);
     let found: Vec<String> = composed_faults(&classic, installed.known()).iter().map(ToString::to_string).collect();
-    assert_eq!(found, [NO_EXPLORER]);
+    assert_eq!(found, Vec::<String>::new());
 
     // The same check refuses what the catalogue does not hold, each at its place.
     let mut wrong = classic.clone();
@@ -110,7 +107,7 @@ fn dc_bvceo__classic_is_made_of_the_published_catalogue_alone() {
     let mut poorer = installed.clone();
     poorer.commands.remove("grid.bold");
     let found: Vec<String> = composed_faults(&classic, poorer.known()).iter().map(ToString::to_string).collect();
-    assert_eq!(found, ["ribbon.tabs[1].items[6].command · Node h-1 · command grid.bold is not available", NO_EXPLORER]);
+    assert_eq!(found, ["ribbon.tabs[1].items[6].command · Node h-1 · command grid.bold is not available"]);
 }
 
 /// Native-only: it runs the views against a real host session.
@@ -129,18 +126,19 @@ fn dc_bvceo__an_unknown_command_and_a_hidden_shell_button_are_found_in_a_window(
     };
     let page = window(|registry| {
         dna_view_classic::install(registry);
+        dna_view_explorer::install_docked(registry);
         registry.compose(LEDGER);
         registry.compose(WRONG);
     });
-    assert_eq!(faults(&page, "custom.ledger"), [NO_EXPLORER]);
-    assert_eq!(faults(&page, "custom.wrong"), [NO_EXPLORER, "contributions[1].command · command classic.mail-merge is not available"]);
+    assert_eq!(faults(&page, "custom.ledger"), Vec::<String>::new());
+    assert_eq!(faults(&page, "custom.wrong"), ["contributions[1].command · command classic.mail-merge is not available"]);
 
     // A button the shell draws for a command the catalogue does not hold fails every view's check.
     let mut deck = dna_shell::workbook::deck_commands();
     deck.push("shell.secret");
     page.session.install_shell_controls("shell.deck", &deck);
     for view in ["classic", "custom.ledger"] {
-        assert_eq!(faults(&page, view), [NO_EXPLORER, "shell.deck[9] · command shell.secret is not available"], "{view}");
+        assert_eq!(faults(&page, view), ["shell.deck[9] · command shell.secret is not available"], "{view}");
     }
 }
 

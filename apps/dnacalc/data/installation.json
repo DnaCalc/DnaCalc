@@ -164,6 +164,9 @@
     {"id":"edit.commit","args":null,"label":"Enter","enabled_when":"editing","chords":[{"chord":"Enter","when":"editing && view:classic","layer":"editor"},{"chord":"Enter","when":"editing && view:inspector","layer":"editor"},{"chord":"Enter","when":"editing && view:map","layer":"editor"},{"chord":"Enter","when":"editing && view:app","layer":"editor"},{"chord":"Enter","when":"editing && view:forms","layer":"editor"}]},
     {"id":"edit.redo","args":null,"label":"Redo","enabled_when":"!editing","chords":[{"chord":"Ctrl+Y","when":"!editing","layer":"safety"}]},
     {"id":"edit.undo","args":null,"label":"Undo","enabled_when":"!editing","chords":[{"chord":"Ctrl+Z","when":"!editing","layer":"safety"}]},
+    {"id":"explorer.apply","args":{},"label":"Apply Explorer formula to the caller","enabled_when":"writable && !editing"},
+    {"id":"explorer.close","args":null,"label":"Close Formula Explorer"},
+    {"id":"explorer.dock","args":null,"label":"Explore formula","enabled_when":"!editing","chords":[{"chord":"Shift+F3","when":"!editing","layer":"view"},{"chord":"Alt+Shift+E","when":"!editing","layer":"view"}]},
     {"id":"file.close","args":null,"label":"Close","enabled_when":"mode:ready","idMso":["FileClose"],"chords":[{"chord":"Ctrl+W","when":"mode:ready","layer":"view"}]},
     {"id":"file.download-copy","args":null,"label":"Download a copy","enabled_when":"mode:ready"},
     {"id":"file.keep-open","args":null,"label":"Keep the current workbook open"},
@@ -582,6 +585,7 @@
     {"id":"view.show","args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"},"label":"Show a view"}
   ],
   "panels": [
+    "formula-explorer",
     "inspector.trace",
     "selection-pane"
   ],
