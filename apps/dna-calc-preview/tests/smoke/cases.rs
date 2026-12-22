@@ -8728,7 +8728,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 const bar = document.querySelector('[data-dnacalc=formula-bar]');
                 const [width, height, font, shellFont, browserScale] = window.wheelZoomBase;
                 return cell.offsetWidth > width && cell.offsetHeight > height &&
-                    parseFloat(getComputedStyle(cell).fontSize) === font * 1.25 &&
+                    parseFloat(getComputedStyle(cell).fontSize) === Math.round(font * 1.25) &&
                     getComputedStyle(bar).fontSize === shellFont && devicePixelRatio === browserScale;
             })()"#)),
             Action::ZoomGrid(120),

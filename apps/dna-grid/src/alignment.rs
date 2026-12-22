@@ -512,6 +512,9 @@ impl NumberFit {
     }
 }
 
+/// How far Excel lets a number that fits reach into the space beside it: 2/29/2024 shows in a 64 pixel column.
+const NUMBER_SLACK: f64 = 2.;
+
 fn fit_number(text: &str, fit: NumberFit, content: f64, measure: &dyn Fn(&str) -> f64) -> String {
     let width = fit.available(content);
     if fit.general && let Some(narrower) = calc_skin::narrow_general(text, width.min(content), &|candidate| {
@@ -560,7 +563,10 @@ pub(super) fn fitted(
             }
             return;
         }
-        let content = f64::from(container.client_width());
+        // The box of a number is two pixels wider than its cell's content (`.dna-number > .dna-fit-text`): a number
+        // that needs them is still shown, but a shortened one and the mask leave them free.
+        let inside = f64::from(container.client_width());
+        let content = inside - NUMBER_SLACK;
         if let Some(fit) = number.filter(|fit| {
             unit > width || (!shrink && fit.minimum(&text) > fit.available(content)) || text == "#####"
         }) {
@@ -576,7 +582,7 @@ pub(super) fn fitted(
             }
             let shown = fit_number(&text, fit, content, &|candidate| {
                 probe.set_text_content(Some(candidate));
-                probe.get_bounding_client_rect().width() * content / width
+                probe.get_bounding_client_rect().width() * inside / width
             });
             probe.remove();
             if shown.starts_with('#') {
