@@ -79,6 +79,7 @@ pub struct AxisLayouts {
     rows: BTreeMap<(SheetId, u32), AxisFormat>,
     columns: BTreeMap<(SheetId, u32), AxisFormat>,
     default_row_heights: BTreeMap<SheetId, FiniteNumber>,
+    default_column_widths: BTreeMap<SheetId, FiniteNumber>,
     summary_before: std::collections::BTreeSet<(SheetId, bool)>,
 }
 impl AxisLayouts {
@@ -141,6 +142,7 @@ impl AxisLayouts {
             .chain(self.columns.keys())
             .map(|(s, _)| *s)
             .chain(self.default_row_heights.keys().copied())
+            .chain(self.default_column_widths.keys().copied())
     }
     /// An authored change to the default row height, in points.
     pub fn default_row_height(&self, sheet: SheetId) -> Option<FiniteNumber> {
@@ -153,10 +155,22 @@ impl AxisLayouts {
             self.default_row_heights.remove(&sheet);
         }
     }
+    /// An authored change to the width of the columns that have none of their own, as the file stores it.
+    pub fn default_column_width(&self, sheet: SheetId) -> Option<FiniteNumber> {
+        self.default_column_widths.get(&sheet).copied()
+    }
+    pub(crate) fn set_default_column_width(&mut self, sheet: SheetId, width: Option<FiniteNumber>) {
+        if let Some(width) = width {
+            self.default_column_widths.insert(sheet, width);
+        } else {
+            self.default_column_widths.remove(&sheet);
+        }
+    }
     pub fn without_sheet(&mut self, sheet: SheetId) {
         self.rows.retain(|(s, _), _| *s != sheet);
         self.columns.retain(|(s, _), _| *s != sheet);
         self.default_row_heights.remove(&sheet);
+        self.default_column_widths.remove(&sheet);
         self.summary_before.retain(|(s, _)| *s != sheet);
     }
     pub fn moved(&self, edit: AxisEdit) -> Self {
@@ -313,6 +327,11 @@ impl AxisLayouts {
                 .default_row_heights
                 .range(sheet..=sheet)
                 .map(|(&sheet, &height)| (sheet, height))
+                .collect(),
+            default_column_widths: self
+                .default_column_widths
+                .range(sheet..=sheet)
+                .map(|(&sheet, &width)| (sheet, width))
                 .collect(),
             summary_before: self
                 .summary_before

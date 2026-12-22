@@ -2,7 +2,7 @@
 
 use super::sheet_rename::{COMMAND, SheetRename};
 use calc_skin::{Refusal, WorkbookId, grid::Sheet};
-use dna_kit::{InputMode, Seam, Session, dialogs::sheet_tabs, worksheet_menu};
+use dna_kit::{InputMode, Seam, Session, dialogs::{protection, sheet_tabs}, worksheet_menu};
 
 /// Excel's tab menu Insert: a new worksheet before the tab, as Shift+F11 makes.
 const INSERT: &str = "grid.insert-worksheet";
@@ -139,19 +139,22 @@ impl SheetTabMenu {
         });
         move || {
             self.0.get().map(|target| {
-                // Excel's tab menu, in its order. View Code and Protect Sheet are left out: there
-                // is no VBA editor or sheet protection in this view yet.
+                // Excel's tab menu, in its order. View Code is left out: there is no VBA editor in this view yet.
                 let hidden = session.summary().is_some_and(|book| book.sheets.iter().any(|entry| entry.can_unhide()));
                 let choices = [
-                    ((INSERT, "Insert..."), None),
-                    ((sheet_tabs::DELETE, "Delete"), None),
-                    ((COMMAND, "Rename"), None),
-                    ((sheet_tabs::MOVE_COPY, "Move or Copy..."), None),
-                    ((sheet_tabs::TAB_COLOR, "Tab Color"), None),
-                    ((sheet_tabs::HIDE, "Hide"), None),
-                    ((sheet_tabs::UNHIDE, "Unhide..."), (!hidden).then_some("No sheets are hidden.")),
-                    ((sheet_tabs::SELECT_ALL, "Select All Sheets"), None),
-                ];
+                    (INSERT, "Insert..."),
+                    (sheet_tabs::DELETE, "Delete"),
+                    (COMMAND, "Rename"),
+                    (sheet_tabs::MOVE_COPY, "Move or Copy..."),
+                    (protection::SHEET, protection::sheet_caption(session)),
+                    (sheet_tabs::TAB_COLOR, "Tab Color"),
+                    (sheet_tabs::HIDE, "Hide"),
+                    (sheet_tabs::UNHIDE, "Unhide..."),
+                    (sheet_tabs::SELECT_ALL, "Select All Sheets"),
+                ].map(|choice| {
+                    let none = (choice.0 == sheet_tabs::UNHIDE && !hidden).then_some("No sheets are hidden.");
+                    (choice, protection::limit(session, choice.0).or(none))
+                });
                 worksheet_menu::panel_with_submenus(
                     MENU,
                     "Worksheet tab commands",

@@ -1,0 +1,5 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"sweep-TEXTJOIN-20261222T2015-1":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=FIND(\"b\",REPT(\"a\",32766)&\"b\")","function":"FIND","id":"sweep-TEXTJOIN-20261222T2015-1 0000","layout":"sweep-TEXTJOIN-20261222T2015-1","layout_sha":"3034914068f56830609c372a065adaed53425ac87b016a6a3ca80b1c1861630d"},
+{"at":"D!AC1","formula":"=FIND(\"b\",REPT(\"a\",32767)&\"b\")","function":"FIND","id":"sweep-TEXTJOIN-20261222T2015-1 0001","layout":"sweep-TEXTJOIN-20261222T2015-1","layout_sha":"e688141cf304ba9147cfbea6f897a11233d6e41288ec95a7878e5c897e5648bd"},
+{"at":"D!AC1","formula":"=LEN(REPT(\"a\",32767)&\"b\")","function":"LEN","id":"sweep-TEXTJOIN-20261222T2015-1 0003","layout":"sweep-TEXTJOIN-20261222T2015-1","layout_sha":"8f5eaf16d6a2facb7108d1f58471330e680c43eaba3cfae1f7bb21d9a172f34b"}
+]}

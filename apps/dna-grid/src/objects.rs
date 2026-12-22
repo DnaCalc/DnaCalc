@@ -375,6 +375,9 @@ pub(super) struct Viewport<'a> {
     pub frozen_rows: u32,
     pub frozen_columns: u32,
     pub scroll: RwSignal<(i32, i32)>,
+    /// Where the body's scroll range begins on the sheet, when the layer stands on the sheet and not on the window
+    /// drawn (columns, rows).
+    pub range: Option<RwSignal<(f64, f64)>>,
 }
 
 #[derive(Clone, Copy)]
@@ -382,6 +385,8 @@ pub(super) struct PaneAxis {
     pub origin: f64,
     pub extent: f64,
     pub offset: f64,
+    /// How far on the sheet the pane's first band is from the first one that scrolls.
+    pub away: f64,
     pub frozen: bool,
 }
 
@@ -396,10 +401,30 @@ impl PaneAxis {
         }
     }
 
-    // Only the contents of a scrolling pane move inside its visible clip.
-    pub(super) fn scroll(self, position: i32) -> f64 {
-        if self.frozen { 0.0 } else { f64::from(position) }
+    /// Where the pane starts in the scrolling body. A frozen pane goes along with the scroll. The others stand still
+    /// in the body, so that the browser moves them with the cells; the headings and frozen cells lie over them.
+    pub(super) fn start(self, scroll: i32, range: Option<f64>) -> f64 {
+        if self.frozen {
+            self.offset + f64::from(scroll)
+        } else {
+            self.offset + range.map_or(0.0, |range| self.away - range)
+        }
     }
+}
+
+/// The left and top of the pane where `row` crosses `column`, as styles.
+pub(super) fn pane_place(
+    column: PaneAxis,
+    row: PaneAxis,
+    scroll: RwSignal<(i32, i32)>,
+    range: Option<RwSignal<(f64, f64)>>,
+) -> (impl Fn() -> String + Copy + Send + 'static, impl Fn() -> String + Copy + Send + 'static) {
+    // Only a frozen axis reads the scroll: the others have nothing to do at each scroll event.
+    let scrolled = move |axis: PaneAxis| if axis.frozen { scroll.get() } else { (0, 0) };
+    (
+        move || pixels(column.start(scrolled(column).0, range.map(|range| range.get().0))),
+        move || pixels(row.start(scrolled(row).1, range.map(|range| range.get().1))),
+    )
 }
 
 pub(super) fn pane_axes(
@@ -412,12 +437,12 @@ pub(super) fn pane_axes(
     let pinned_extent = at(frozen + 1);
     let mut panes = Vec::with_capacity(2);
     if pinned_extent > 0.0 {
-        panes.push(PaneAxis { origin: 0.0, extent: pinned_extent, offset: heading, frozen: true });
+        panes.push(PaneAxis { origin: 0.0, extent: pinned_extent, offset: heading, away: 0.0, frozen: true });
     }
     let origin = at(first.max(frozen + 1));
     let extent = at(last + 1) - origin;
     if extent > 0.0 {
-        panes.push(PaneAxis { origin, extent, offset: heading + pinned_extent, frozen: false });
+        panes.push(PaneAxis { origin, extent, offset: heading + pinned_extent, away: origin - pinned_extent, frozen: false });
     }
     panes
 }
@@ -432,7 +457,7 @@ pub(super) fn layer(
     viewport: Viewport<'_>,
     objects: WorksheetObjects,
 ) -> AnyView {
-    let Viewport { page: Area(first, last), layout, column_scale, frozen_rows, frozen_columns, scroll } = viewport;
+    let Viewport { page: Area(first, last), layout, column_scale, frozen_rows, frozen_columns, scroll, range } = viewport;
     let columns = pane_axes(first.3, last.3, frozen_columns, layout.header_w,
         |index| layout.col_start(index) * column_scale);
     let rows = pane_axes(first.2, last.2, frozen_rows, layout.header_h, |index| layout.row_start(index));
@@ -536,8 +561,7 @@ pub(super) fn layer(
                                 .is_some_and(|(owner, names)| owner == sheet && names.contains(&pressed)))
                                 .to_string()
                         })
-                        style:left=move || pixels(left - column.scroll(scroll.get().0))
-                        style:top=move || pixels(top - row.scroll(scroll.get().1))
+                        style:left=pixels(left) style:top=pixels(top)
                         style:width=pixels(width) style:height=pixels(height) style:transform=transform
                         on:contextmenu=move |event| super::object_menu::on_context(session, &context_target, event)
                         on:click=move |event: leptos::ev::MouseEvent| {
@@ -562,12 +586,11 @@ pub(super) fn layer(
             if fragments.is_empty() {
                 continue;
             }
+            let (pane_left, pane_top) = pane_place(column, row, scroll, range);
             panes.push(view! {
                 <div class="dna-sheet-objects" data-object-pane=pane
-                    style:left=move || pixels(column.offset + f64::from(scroll.get().0))
-                    style:top=move || pixels(row.offset + f64::from(scroll.get().1))
-                    style:width=move || pixels((column.extent - column.scroll(scroll.get().0)).max(0.0))
-                    style:height=move || pixels((row.extent - row.scroll(scroll.get().1)).max(0.0))>
+                    style:left=pane_left style:top=pane_top
+                    style:width=pixels(column.extent) style:height=pixels(row.extent)>
                     {fragments.collect_view()}
                 </div>
             });

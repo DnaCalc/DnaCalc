@@ -10,6 +10,7 @@ use leptos::prelude::*;
 
 pub const ROW_HEIGHT: &str = "classic.row-height";
 pub const COLUMN_WIDTH: &str = "classic.column-width";
+pub const DEFAULT_WIDTH: &str = "classic.default-width";
 
 pub static ROWS: Family = Family {
     id: "row-height",
@@ -55,6 +56,38 @@ pub static COLUMNS: Family = Family {
     modal: true,
 };
 
+/// The width of every column that has none of its own.
+pub static DEFAULT: Family = Family {
+    id: "default-width",
+    command: DEFAULT_WIDTH,
+    label: "Default Width",
+    chords: &[],
+    when: "mode:ready && writable",
+    target: Target::selection,
+    spec: |_| spec("default-width", "Standard Width", "&Standard column width:"),
+    begin,
+    poll: |session, target, state| {
+        read(session, target, state, |geometry| Some(column_characters(geometry.default_column_width, geometry.default_digit_px)))
+    },
+    end,
+    enabled: Family::always,
+    shown: Family::always,
+    changed: Family::unlinked,
+    press: Family::unlinked,
+    custom: Family::no_custom,
+    commit: |state, target| {
+        if !state.changed(SIZE) {
+            return Ok(Commit::Nothing);
+        }
+        let width = state.text(SIZE).trim().parse::<f64>().ok().filter(|width| *width > 0.0 && *width <= 255.0)
+            .ok_or("Standard width must be more than 0 and at most 255.")?;
+        Ok(Commit::Edit(target.batch("Default Width", ModelChange::DefaultColumnWidth { sheet: target.sheet, width })))
+    },
+    act: Family::no_act,
+    done: Family::no_done,
+    modal: true,
+};
+
 const SIZE: FieldId = "size";
 
 fn spec(id: &'static str, title: &'static str, label: &'static str) -> Spec {
@@ -90,15 +123,20 @@ fn end(session: Session) {
 }
 
 fn poll(session: Session, target: &Target, state: &mut State, rows: bool) -> Live<()> {
+    read(session, target, state, |geometry| {
+        let size = shared_size(geometry, &bands(target, rows), rows)?;
+        Some(if rows { size } else { column_characters(size, geometry.default_digit_px) })
+    })
+}
+
+/// Puts the size that the sheet's geometry gives in the box.
+fn read(session: Session, target: &Target, state: &mut State, size: impl Fn(&WorksheetGeometry) -> Option<f64>) -> Live<()> {
     let Some(watch) = session.local::<Reading>().watch.get() else {
         return Live::Idle;
     };
     match session.read(watch) {
         Live::Ready(answer) if answer.stamp.workbook == target.workbook && answer.stamp.model == target.revision => {
-            let size = shared_size(&answer.body, &bands(target, rows), rows);
-            state.set_text(SIZE, size.map(|size| {
-                shown(if rows { size } else { column_characters(size, answer.body.default_digit_px) })
-            }).unwrap_or_default());
+            state.set_text(SIZE, size(&answer.body).map(shown).unwrap_or_default());
             Live::Ready(())
         }
         Live::Refused(reason) => Live::Refused(reason),

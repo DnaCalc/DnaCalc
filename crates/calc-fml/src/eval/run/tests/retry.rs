@@ -387,6 +387,15 @@ const CASES: &[(&str, bool)] = &[
     ("=REDUCE(0,{1;2;3},LAMBDA(a,v,a+v+RAND()+B3))", true),
     ("=BYROW({1,2;3,4},LAMBDA(r,SUM(r)+RAND()+B3))", true),
     ("=MAKEARRAY(2,2,LAMBDA(r,c,r+c+RAND()+B3))", true),
+    // The LAMBDA gives a cell still to be calculated, which the kernel reads after the call: the
+    // calls it has made are kept, and a formula with a call that draws draws once (dc-mdn6p.21).
+    ("=MAP({2;3},LAMBDA(i,IF(i=2,RAND(),INDEX($B$1:$B$4,i))))", true),
+    ("=MAP({2;3},LAMBDA(i,IF(RAND()>2,0,INDEX($B$1:$B$4,i))))", true),
+    ("=SCAN(0,{2;3},LAMBDA(a,i,IF(i=2,RAND(),INDEX($B$1:$B$4,i))))", true),
+    ("=BYROW({2;3},LAMBDA(i,IF(SUM(i)=2,RAND(),INDEX($B$1:$B$4,SUM(i)))))", true),
+    ("=MAKEARRAY(3,1,LAMBDA(r,c,IF(r<3,RAND(),INDEX($B$1:$B$4,r))))", true),
+    ("=LET(f,MAP,f({2;3},LAMBDA(i,IF(i=2,RAND(),INDEX($B$1:$B$4,i)))))", true),
+    ("=SUM(MAP({1;2},LAMBDA(x,SUM(MAP({2;3},LAMBDA(i,IF(i=2,RAND(),INDEX($B$1:$B$4,i))))))))", true),
     // GROUPBY and PIVOTBY call their LAMBDA through the retained helper path too (dc-hsa5.19, D2).
     (
         "=GROUPBY({\"a\";\"b\";\"a\"},{1;2;3},LAMBDA(x,SUM(x)+RAND()+B3))",

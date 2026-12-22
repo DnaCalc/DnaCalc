@@ -2565,6 +2565,7 @@ impl HostSession {
                     | CellEdit::RestoreNames(_)
                     | CellEdit::AxisFormat(_)
                     | CellEdit::DefaultRowHeight { .. }
+                    | CellEdit::DefaultColumnWidth { .. }
                     | CellEdit::Axis(_)
                     | CellEdit::PageSetup { .. }
                     | CellEdit::TabColor { .. }

@@ -1171,6 +1171,7 @@ pub fn workbook(
                         <div class="dna-book-bars dna-deck-ribbon">
                             {dna_kit::command_bar::ribbon_with(session, format!("{}/ribbon", session.view().0), tabs,
                                 dna_kit::command_bar::profile_contextual(&profile),
+                                dna_kit::command_bar::profile_steps(&profile),
                                 chrome.deck_folded.into(), Callback::new(move |()| chrome.deck_folded.set(false)))}
                         </div>
                     })

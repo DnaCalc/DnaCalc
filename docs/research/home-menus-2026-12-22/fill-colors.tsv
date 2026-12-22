@@ -1,0 +1,72 @@
+place	tooltip	theme	tint	rgb
+1	White, Background 1	1	0	FFFFFF
+2	Black, Text 1	2	0	000000
+3	Light Gray, Background 2	3	0	E8E8E8
+4	Dark Blue, Text 2	4	0	0E2841
+5	Dark Teal, Accent 1	5	0	156082
+6	Orange, Accent 2	6	0	E97132
+7	Dark Green, Accent 3	7	0	196B24
+8	Turquoise, Accent 4	8	0	0F9ED5
+9	Plum, Accent 5	9	0	A02B93
+10	Green, Accent 6	10	0	4EA72E
+11	White, Background 1, Darker 5%	1	-0.0499893185216834	F2F2F2
+12	Black, Text 1, Lighter 50%	2	0.499984740745262	808080
+13	Light Gray, Background 2, Darker 10%	3	-0.0999786370433668	D0D0D0
+14	Dark Blue, Text 2, Lighter 90%	4	0.8999908444471572	DAE9F8
+15	Dark Teal, Accent 1, Lighter 80%	5	0.7999816888943144	C0E6F5
+16	Orange, Accent 2, Lighter 80%	6	0.7999816888943144	FBE2D5
+17	Dark Green, Accent 3, Lighter 80%	7	0.7999816888943144	C1F0C8
+18	Turquoise, Accent 4, Lighter 80%	8	0.7999816888943144	CAEDFB
+19	Plum, Accent 5, Lighter 80%	9	0.7999816888943144	F2CEEF
+20	Green, Accent 6, Lighter 80%	10	0.7999816888943144	DAF2D0
+21	White, Background 1, Darker 15%	1	-0.1499984740745262	D9D9D9
+22	Black, Text 1, Lighter 35%	2	0.3499862666707358	595959
+23	Light Gray, Background 2, Darker 25%	3	-0.249977111117893	ADADAD
+24	Dark Blue, Text 2, Lighter 75%	4	0.749992370372631	A6C9EC
+25	Dark Teal, Accent 1, Lighter 60%	5	0.5999938962981048	83CCEB
+26	Orange, Accent 2, Lighter 60%	6	0.5999938962981048	F7C7AC
+27	Dark Green, Accent 3, Lighter 60%	7	0.5999938962981048	83E28E
+28	Turquoise, Accent 4, Lighter 60%	8	0.5999938962981048	94DCF8
+29	Plum, Accent 5, Lighter 60%	9	0.5999938962981048	E49EDD
+30	Green, Accent 6, Lighter 60%	10	0.5999938962981048	B5E6A2
+31	White, Background 1, Darker 25%	1	-0.249977111117893	BFBFBF
+32	Black, Text 1, Lighter 25%	2	0.249977111117893	404040
+33	Light Gray, Background 2, Darker 50%	3	-0.499984740745262	747474
+34	Dark Blue, Text 2, Lighter 50%	4	0.499984740745262	4D93D9
+35	Dark Teal, Accent 1, Lighter 40%	5	0.3999755851924192	44B3E1
+36	Orange, Accent 2, Lighter 40%	6	0.3999755851924192	F1A983
+37	Dark Green, Accent 3, Lighter 40%	7	0.3999755851924192	47D359
+38	Turquoise, Accent 4, Lighter 40%	8	0.3999755851924192	61CBF3
+39	Plum, Accent 5, Lighter 40%	9	0.3999755851924192	D86DCD
+40	Green, Accent 6, Lighter 40%	10	0.3999755851924192	8ED973
+41	White, Background 1, Darker 35%	1	-0.3499862666707358	A6A6A6
+42	Black, Text 1, Lighter 15%	2	0.1499984740745262	262626
+43	Light Gray, Background 2, Darker 75%	3	-0.749992370372631	393939
+44	Dark Blue, Text 2, Lighter 25%	4	0.249977111117893	215C98
+45	Dark Teal, Accent 1, Darker 25%	5	-0.249977111117893	104861
+46	Orange, Accent 2, Darker 25%	6	-0.249977111117893	BE5014
+47	Dark Green, Accent 3, Darker 25%	7	-0.249977111117893	12501A
+48	Turquoise, Accent 4, Darker 25%	8	-0.249977111117893	0C769E
+49	Plum, Accent 5, Darker 25%	9	-0.249977111117893	782170
+50	Green, Accent 6, Darker 25%	10	-0.249977111117893	3C7D22
+51	White, Background 1, Darker 50%	1	-0.499984740745262	808080
+52	Black, Text 1, Lighter 5%	2	0.0499893185216834	0D0D0D
+53	Light Gray, Background 2, Darker 90%	3	-0.8999908444471572	161616
+54	Dark Blue, Text 2, Lighter 10%	4	0.0999786370433668	153D64
+55	Dark Teal, Accent 1, Darker 50%	5	-0.499984740745262	0B3040
+56	Orange, Accent 2, Darker 50%	6	-0.499984740745262	7E350E
+57	Dark Green, Accent 3, Darker 50%	7	-0.499984740745262	0D3512
+58	Turquoise, Accent 4, Darker 50%	8	-0.499984740745262	074F69
+59	Plum, Accent 5, Darker 50%	9	-0.499984740745262	51154A
+60	Green, Accent 6, Darker 50%	10	-0.499984740745262	275317
+61	Dark Red	0	0	C00000
+62	Red	0	0	FF0000
+63	Orange	0	0	FFC000
+64	Yellow	0	0	FFFF00
+65	Light Green	0	0	92D050
+66	Green	0	0	00B050
+67	Light Blue	0	0	00B0F0
+68	Blue	0	0	0070C0
+69	Dark Blue	0	0	002060
+70	Purple	0	0	7030A0
+71	No Fill	-4142	0	FFFFFF

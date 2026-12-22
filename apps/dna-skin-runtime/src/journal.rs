@@ -190,7 +190,7 @@ fn replays(operation: &Operation) -> Option<bool> {
         | Operation::CopyAreas { .. }
         | Operation::TakeMarkedCopy { .. } => true,
         // These change the workbook in ways a second run would not repeat exactly.
-        Operation::EnableFileMacros { .. } | Operation::RunMacro { .. } | Operation::RestoreCheckpoint { .. } | Operation::Decide { .. } => false,
+        Operation::EnableFileMacros { .. } | Operation::RunMacro { .. } | Operation::Protect { .. } | Operation::Unprotect { .. } | Operation::RestoreCheckpoint { .. } | Operation::Decide { .. } => false,
         // These leave the workbook as it is.
         Operation::SetMacroSecurity(_)
         | Operation::Propose(_)
@@ -420,6 +420,8 @@ fn operation_label(operation: &Operation) -> &'static str {
         Operation::ToggleFreezePanes { .. } | Operation::FreezeLeadingBand { .. } => "Freeze Panes",
         Operation::CopyCells { .. } | Operation::CopyAreas { .. } | Operation::TakeMarkedCopy { .. } => "Copy",
         Operation::CutCells { .. } => "Cut",
+        Operation::Protect { .. } => "Protection",
+        Operation::Unprotect { .. } => "Unprotect",
         Operation::ClearCopyMark { .. } => "Clear copy mark",
         Operation::PinBaseline { .. } => "Baseline",
     }

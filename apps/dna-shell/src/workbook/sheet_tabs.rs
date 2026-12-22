@@ -6,7 +6,7 @@
 
 use super::{click_tab, select_tab, sheet_rename, sheet_tab_menu, visible_tab};
 use dna_kit::page::blocks::{BlockCommand, BlockFocus, BlockSpec, Cardinality, Region, props};
-use dna_kit::{InputMode, Registry, Session};
+use dna_kit::{InputMode, Registry, Session, dialogs::protection};
 use leptos::prelude::*;
 use serde_json::json;
 
@@ -116,7 +116,11 @@ pub fn sheet_tabs(session: Session, options: SheetTabs) -> impl IntoView {
                             }
                         }
                         on:dblclick=move |_| {
-                            let _ = sheet_rename.open(session, id);
+                            if protection::structure_protected(session) {
+                                session.say(protection::STRUCTURE_LOCKED);
+                            } else {
+                                let _ = sheet_rename.open(session, id);
+                            }
                         }>
                         {name}
                         {move || badges.get().into_iter().map(|badge| view! {
@@ -137,7 +141,7 @@ pub fn sheet_tabs(session: Session, options: SheetTabs) -> impl IntoView {
                 let context = session.context();
                 !options.show_add || !session.layout().places("grid") || context.read_only
             }
-            disabled=move || session.mode() != InputMode::Ready
+            disabled=move || session.mode() != InputMode::Ready || protection::structure_protected(session)
             on:click=move |_| { let _ = session.command("grid.new-worksheet"); }>"+"</button>
     </nav>
     {options.context_menu.then(|| sheet_tab_menu.view(session))}

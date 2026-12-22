@@ -21,9 +21,11 @@ const CLASSIC_VIEWPORT_POINT: &str = r#"
             const colNumber = [...letters].reduce((n, c) => 26*n + c.charCodeAt(0) - 64, 0);
             const rowSize = row.getBoundingClientRect().height;
             const colSize = cell.getBoundingClientRect().width;
+            // The drawn rows and columns stand at their own place in the scrolled body.
+            const place = getComputedStyle(grid.querySelector('.dna-sheet-window'));
             return {
-                x: (colNumber-1) * colSize + grid.scrollLeft,
-                y: (rowNumber-1) * rowSize + grid.scrollTop,
+                x: (colNumber-1) * colSize + grid.scrollLeft - parseFloat(place.marginLeft),
+                y: (rowNumber-1) * rowSize + grid.scrollTop - parseFloat(place.marginTop),
                 w: grid.clientWidth - row.querySelector('th').offsetWidth,
                 h: grid.clientHeight - head.offsetHeight,
             };
@@ -3134,7 +3136,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                     " const a = cell('A1'), c = cell('C4');",
                     " if (!a || !c || getComputedStyle(a).position !== 'sticky'",
                     " || getComputedStyle(c).position === 'sticky') return false;",
-                    " const r = a.getBoundingClientRect(), body = c.getBoundingClientRect();",
+                    " const r = a.getBoundingClientRect(), body = cell('F8').getBoundingClientRect();",
                     " window.freezePositions = [r.x, r.y, body.x, body.y]; return true; })()",
                 ),
             )),
@@ -3143,7 +3145,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "the frozen cells stay put while the body scrolls",
                 concat!(
                     "(() => { const rect = n => document.querySelector('[data-cell='+n+']').getBoundingClientRect();",
-                    " const a = rect('A1'), c = rect('C4'), p = window.freezePositions;",
+                    " const a = rect('A1'), c = rect('F8'), p = window.freezePositions;",
                     " return Math.abs(a.x-p[0])<2 && Math.abs(a.y-p[1])<2",
                     " && c.x<p[2]-50 && c.y<p[3]-50; })()",
                 ),
@@ -9341,8 +9343,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                     " const chart = document.querySelector(\"[data-object-pane='\" + pane",
                     " + \"'] [data-worksheet-chart='Chart 1']\");",
                     " const a = chart.getBoundingClientRect(), b = chart.parentElement.getBoundingClientRect();",
-                    " const left = Math.max(a.left,b.left), right = Math.min(a.right,b.right);",
-                    " const top = Math.max(a.top,b.top), bottom = Math.min(a.bottom,b.bottom);",
+                    // The scrolling panes go on under the pinned ones.
+                    " const pinned = document.querySelector(\"[data-object-pane='corner']\").getBoundingClientRect();",
+                    " const left = Math.max(a.left, b.left, pane === 'top' || pane === 'body' ? pinned.right : 0);",
+                    " const top = Math.max(a.top, b.top, pane === 'left' || pane === 'body' ? pinned.bottom : 0);",
+                    " const right = Math.min(a.right,b.right), bottom = Math.min(a.bottom,b.bottom);",
                     " return right > left && bottom > top && document.elementFromPoint(",
                     " (left+right)/2, (top+bottom)/2)?.closest('[data-worksheet-chart]') === chart;",
                     " })",
@@ -19944,7 +19949,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("new-sheet"),
             Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-of-type(3)", "aria-current", "true")),
             Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(1)", false),
-            Action::Wait(Check::Js("Excel's tab commands", r#"[...document.querySelectorAll("[data-dnacalc='worksheet-tab-menu'] [role=menuitem]")].map(b => b.textContent.trim()).join('|') === 'Insert...|Delete|Rename|Move or Copy...|Tab Color|Hide|Unhide...|Select All Sheets'"#)),
+            Action::Wait(Check::Js("Excel's tab commands", r#"[...document.querySelectorAll("[data-dnacalc='worksheet-tab-menu'] [role=menuitem]")].map(b => b.textContent.trim()).join('|') === 'Insert...|Delete|Rename|Move or Copy...|Protect Sheet...|Tab Color|Hide|Unhide...|Select All Sheets'"#)),
             Action::Wait(Check::Js("Unhide waits for a hidden sheet", "document.querySelector(\"[data-dnacalc='worksheet-tab-menu'] [data-command='classic.unhide-sheet']\").disabled")),
             Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.move-copy-sheet']"),
             Action::Wait(Check::Rendered("[data-dialog='move-copy'][data-dialog-ready='true']", true)),
@@ -20133,7 +20138,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[
             Check::Text("mode", "Ready"),
-            Check::Js("the sheet is no wider for its text", "document.querySelector('.dna-sheet-content').scrollWidth <= document.querySelector('.dna-sheet-content').clientWidth + 1"),
+            Check::Js("the sheet is no wider for its text", "document.querySelector('.dna-sheet-window').scrollWidth <= document.querySelector('.dna-sheet-window').clientWidth + 1"),
         ],
     },
     Case {
@@ -21315,7 +21320,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='views.beside']"),
             Action::Click("[data-node='views.beside.inspector']"),
             Action::Wait(Check::Js("the Inspector is beside the page", "!!document.querySelector('[data-slot=companion]')")),
-            Action::Click("[data-dnacalc=grid] tbody tr:nth-child(12) td:nth-of-type(3)"),
+            // Rows are drawn above the view as well; this one is in it.
+            Action::Click("[data-dnacalc=grid] tbody tr:nth-child(18) td:nth-of-type(3)"),
             Action::KeyChord("", "\u{e015}"),
             Action::Wait(Check::Js("the Inspector names the new cell and the page has the keys", r#"(() => {
                 const cell = document.querySelector('[data-dnacalc=grid] td.dna-active')?.dataset.cell;
@@ -22383,35 +22389,60 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
-    // U2.03 (dc-sei2d), the narrow window: a tab's groups stay in one row, and a group without room is one
-    // button that opens the whole group. Which group gives way first in Excel is not measured; here the last
-    // that is narrower as a button.
+    // U2.03 (dc-sei2d), the narrow window: a tab's groups stay in one row. They give way in the order measured
+    // in Excel (docs/research/ribbon-widths-2026-12-22), first to reduced forms and then to one button that
+    // opens the whole group. The widths at which a step is taken are ours, not Excel's.
     Case {
-        name: "A narrow window draws ribbon groups as one button each, and the button opens the whole group",
+        name: "A narrowing window reduces ribbon groups in Excel's order, then draws them as one button that opens the whole group",
         actions: &[
             Action::Window(1900, 1000),
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
-            Action::Wait(Check::Js("a wide window draws Clipboard and Font in full",
-                "['Clipboard', 'Font'].every(name => document.querySelector(`.dna-ribbon-panel > [data-group='${name}']`)?.dataset.narrow === 'false')")),
-            Action::Window(960, 1000),
-            Action::Wait(Check::Js("at 960 Editing is a button, Font is in full, and the groups fit in one row",
+            Action::Wait(Check::Js("a wide window draws every Home group in full",
+                "[...document.querySelector('.dna-ribbon-panel').children].every(group => group.dataset.narrow === 'false' && group.dataset.form === '')")),
+            Action::Window(1280, 1000),
+            Action::Wait(Check::Js("at 1280 Cells is in its stacked form, no group is a button, and the groups fit in one row",
                 "(() => { const panel = document.querySelector('.dna-ribbon-panel'); const groups = [...panel.children]; \
-                 const narrow = name => panel.querySelector(`:scope > [data-group='${name}']`).dataset.narrow; \
-                 return narrow('Editing') === 'true' && narrow('Font') === 'false' && panel.dataset.crowded === 'false' \
+                 return panel.querySelector(`:scope > [data-group='Cells']`).dataset.form === 'stack' \
+                    && groups.every(group => group.dataset.narrow === 'false') && panel.dataset.crowded === 'false' \
+                    && groups.at(-1).getBoundingClientRect().right <= panel.getBoundingClientRect().right + 1 \
+                    && groups.every(group => Math.abs(group.getBoundingClientRect().top - groups[0].getBoundingClientRect().top) < 1); })()")),
+            Action::Wait(Check::Js("stacked, Cells keeps its three captions, one below the other",
+                "(() => { const items = [...document.querySelectorAll(`.dna-ribbon-panel > [data-group='Cells'] > .dna-bar .dna-bar-item`)].filter(item => item.getBoundingClientRect().width > 0); \
+                 const tops = items.map(item => item.getBoundingClientRect().top); \
+                 return items.length === 3 && tops[0] < tops[1] && tops[1] < tops[2] && items.every(item => item.textContent.trim().length > 0); })()")),
+            Action::Window(1100, 1000),
+            Action::Wait(Check::Js("at 1100 Editing is a button before Font is, Font has narrower boxes, and the groups fit in one row",
+                "(() => { const panel = document.querySelector('.dna-ribbon-panel'); const groups = [...panel.children]; \
+                 const of = name => panel.querySelector(`:scope > [data-group='${name}']`).dataset; \
+                 return of('Editing').narrow === 'true' && of('Font').narrow === 'false' && of('Font').form === 'slim' && of('Styles').narrow === 'false' \
+                    && panel.dataset.crowded === 'false' \
                     && groups.at(-1).getBoundingClientRect().right <= panel.getBoundingClientRect().right + 1 \
                     && groups.every(group => Math.abs(group.getBoundingClientRect().top - groups[0].getBoundingClientRect().top) < 1); })()")),
             Action::Window(520, 1000),
             Action::Wait(Check::Attr("[data-dnacalc=ribbon-group][data-group='Font']", "data-narrow", "true")),
+            Action::Wait(Check::Attr("[data-dnacalc=ribbon-group][data-group='Styles']", "data-narrow", "false")),
             Action::Wait(Check::Absent("[data-node='h-1']")),
             Action::Wait(Check::Js("at 520 every group can still be reached",
                 "[...document.querySelector('.dna-ribbon-panel').children].every(group => { const box = group.getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth + 1 && box.width > 0; })")),
             Action::Click("[data-dnacalc=ribbon-group][data-group='Font'] > [class~='dna-ribbon-group-button']"),
             Action::Wait(Check::Rendered("[class~='dna-ribbon-flyout'] [data-node='h-1']", true)),
-            Action::Wait(Check::Js("the opened group is inside the window",
-                "(() => { const box = document.querySelector('.dna-ribbon-flyout').getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth + 1; })()")),
+            Action::Wait(Check::Js("the opened group is inside the window and drawn in full",
+                "(() => { const fly = document.querySelector('.dna-ribbon-flyout'); const box = fly.getBoundingClientRect(); \
+                 return box.left >= 0 && box.right <= innerWidth + 1 && fly.querySelector('[data-form~=slim], [data-form~=stack], [data-form~=bare]') === null; })()")),
             Action::Wait(Check::Attr("[data-node='h-1']", "aria-pressed", "false")),
+            // A command that runs closes the opened group.
             Action::Click("[data-node='h-1']"),
+            Action::Wait(Check::Absent("[class~='dna-ribbon-flyout']")),
+            // Opening a menu in it does not, and choosing from the menu does.
+            Action::Click("[data-dnacalc=ribbon-group][data-group='Font'] > [class~='dna-ribbon-group-button']"),
             Action::Wait(Check::Attr("[data-node='h-1']", "aria-pressed", "true")),
+            Action::Click("[data-node-open='h-b']"),
+            Action::Wait(Check::Rendered("[class~='dna-ribbon-flyout'] [data-node='h-b-a']", true)),
+            Action::Click("[data-node='h-b-a']"),
+            Action::Wait(Check::Absent("[class~='dna-ribbon-flyout']")),
+            // A press elsewhere closes it too.
+            Action::Click("[data-dnacalc=ribbon-group][data-group='Font'] > [class~='dna-ribbon-group-button']"),
+            Action::Wait(Check::Rendered("[class~='dna-ribbon-flyout'] [data-node='h-1']", true)),
             Action::Click("[data-cell=B2]"),
             Action::Wait(Check::Absent("[class~='dna-ribbon-flyout']")),
             Action::Click("[data-cell=A1]"),
@@ -22420,9 +22451,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-node='h-1']", "aria-pressed", "true")),
         ],
         checks: &[
-            Check::Js("Bold from the opened group was one edit", "__dnaProbe().stamp.model === 1"),
-            Check::Js("wide again, no group is a button that was in full before",
-                "['Clipboard', 'Font'].every(name => document.querySelector(`.dna-ribbon-panel > [data-group='${name}']`)?.dataset.narrow === 'false')"),
+            Check::Js("Bold and the border from the opened group were one edit each", "__dnaProbe().stamp.model === 2"),
+            Check::Js("wide again, every group is in full",
+                "[...document.querySelector('.dna-ribbon-panel').children].every(group => group.dataset.narrow === 'false' && group.dataset.form === '')"),
         ],
     },
     // dc-uzzx8.
@@ -22608,10 +22639,106 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    // U0.11, dc-7z17s: Excel's dialogs and what protection lets a person do (docs/research/protection-2026-12-22).
+    Case {
+        name: "a sheet and the workbook's structure are protected and unprotected in Excel's dialogs",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "5\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "5")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Attr("[data-cell=B2]", "aria-selected", "true")),
+            Action::KeyChord("\u{e009}", "1"),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::Click("[data-dialog-tab='protection']"),
+            Action::Click("[data-field='protect.locked']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            // The tab's menu opens Protect Sheet with the caret in the password.
+            Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(1)", false),
+            Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.protect-sheet']"),
+            Action::Wait(Check::Rendered("[data-dialog='protect-sheet'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("the caret is in the hidden password",
+                "document.activeElement.dataset.field === 'protection.password' && document.activeElement.type === 'password'")),
+            Action::Click("[data-field='protection.contents']"),
+            Action::Wait(Check::Js("OK is grey without contents", "document.querySelector(\"[data-dnacalc='dialog-ok']\").disabled")),
+            Action::Click("[data-field='protection.contents']"),
+            Action::Click("[data-field='allow.select-locked']"),
+            Action::Keys("[data-field='protection.password']", "Sesame"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='confirm-sheet-password'][data-dialog-ready='true']", true)),
+            Action::Keys("[data-field='protection.again']", "sesame"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Text("dialog-message", "Confirmation password is not identical.")),
+            Action::Wait(Check::Js("no probe tells the password", "!JSON.stringify(__dnaProbe()).includes('Sesame')")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='confirm-sheet-password'][data-dialog-ready='true']", true)),
+            Action::Keys("[data-field='protection.again']", "Sesame"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            // Only the unlocked cell can be selected, and it takes an entry.
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Attr("[data-cell=B2]", "aria-selected", "true")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "7\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "7")),
+            Action::Wait(Check::Js("A1 keeps its value and is not selected",
+                "document.querySelector('[data-cell=A1]').textContent.trim() === '5' && document.querySelector('[data-cell=A1]').getAttribute('aria-selected') !== 'true'")),
+            // Review's button is Unprotect Sheet now. A wrong password changes nothing.
+            Action::Click("[data-ribbon-tab='r']"),
+            Action::Click("[data-group='Protect'] > button"),
+            Action::Wait(Check::Text("[data-node='r-p-s']", "Unprotect Sheet")),
+            Action::Ribbon("r", &["r-p-s"]),
+            Action::Wait(Check::Rendered("[data-dialog='unprotect-sheet'][data-dialog-ready='true']", true)),
+            Action::Keys("[data-field='protection.password']", "sesame\u{e007}"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::Wait(Check::TextContains("strip", "The password you supplied is not correct.")),
+            Action::Ribbon("r", &["r-p-s"]),
+            Action::Wait(Check::Rendered("[data-dialog='unprotect-sheet'][data-dialog-ready='true']", true)),
+            Action::Keys("[data-field='protection.password']", "Sesame\u{e007}"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            // Protect Workbook greys what changes the sheets.
+            Action::Ribbon("r", &["r-p-w"]),
+            Action::Wait(Check::Rendered("[data-dialog='protect-workbook'][data-dialog-ready='true']", true)),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("the new sheet button is grey", "document.querySelector(\"[data-dnacalc='new-sheet']\").disabled")),
+            Action::DoubleClick("[aria-label='Worksheets'] button:nth-of-type(1)"),
+            Action::Wait(Check::TextContains("strip", "Workbook is protected and cannot be changed.")),
+            Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(1)", false),
+            Action::Wait(Check::Js("the tab menu keeps Protect Sheet and Select All Sheets",
+                "[...document.querySelectorAll(\"[data-dnacalc='worksheet-tab-menu'] [role=menuitem]\")].filter(b => !b.disabled).map(b => b.textContent.trim()).join('|') === 'Protect Sheet...|Select All Sheets'")),
+            Action::Keys("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.protect-sheet']", "\u{e00c}"),
+            Action::Ribbon("r", &["r-p-w"]),
+            Action::Wait(Check::Js("without a password it opens at once", "!document.querySelector(\"[data-dnacalc='new-sheet']\").disabled")),
+        ],
+        checks: &[Check::Absent("dialog")],
+    },
+    Case {
+        name: "Classic's Default Width widens the columns that have no width of their own",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Ribbon("h", &["h-o", "h-o-w"]),
+            Action::Wait(Check::Rendered("[data-dialog='column-width'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field=size]", "12"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("B has its own width", "__dnaProbe().stamp.model === 1")),
+            Action::Ribbon("h", &["h-o", "TabHome.GroupCells.FormatCellsMenu.ColumnWidthDefault"]),
+            Action::Wait(Check::Rendered("[data-dialog='default-width'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field=size]", "8.43")),
+            Action::Into("[data-field=size]", "20"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("A and D are 145 pixels wide and B keeps its 89", "(() => { \
+                const wide = at => Math.round(document.querySelector(`[data-cell=${at}]`).getBoundingClientRect().width); \
+                return __dnaProbe().stamp.model === 2 && wide('A1') === 145 && wide('B1') === 89 && wide('D1') === 145; })()")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 590;
+const DIALOG_CASES: usize = 592;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -27133,4 +27260,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("agentic-speech", 587),
     dialog_single_case("classic-theme-colors", 588),
     dialog_single_case("classic-page-layout", 589),
+    dialog_single_case("classic-protection", 590),
+    dialog_single_case("classic-default-width", 591),
 ];

@@ -413,6 +413,7 @@ impl BlockCursor {
                     .cursor
                     .waiting_input()
             })
+            .or_else(|| self.pending.as_ref()?.waiting_input)
             .or_else(|| self.child.as_ref()?.cursor.waiting_input())
             .or_else(|| self.lazy.as_ref()?.cursor.waiting_input())
     }
@@ -451,6 +452,8 @@ struct PendingCall {
     arguments: Vec<CalcValue>,
     scratch: FunctionCallScratch,
     callback: Callback,
+    /// The cell its kernel waits for, the callbacks it has made kept.
+    waiting_input: Option<CellKey>,
     synthetic: bool,
     retain: bool,
     start: usize,
@@ -2160,6 +2163,7 @@ impl Run<'_, '_> {
                 arguments,
                 scratch: self.calls.pop().unwrap_or_default(),
                 callback: Callback::default(),
+                waiting_input: None,
                 synthetic,
                 retain,
                 start,
@@ -2206,6 +2210,7 @@ impl Run<'_, '_> {
         pending: &mut Option<Box<PendingCall>>,
         quantum: usize,
     ) -> Result<bool, EvalFault> {
+        call.waiting_input = None;
         let result = self.eager_chunk(
             call.target,
             &call.arguments,
@@ -2218,12 +2223,21 @@ impl Run<'_, '_> {
             *pending = Some(call);
             return Ok(false);
         }
+        if let Err(EvalFault::MissingInput { cell }) = result
+            && call.scratch.reads_again()
+            && self.reader.pending_producer(cell)
+        {
+            call.waiting_input = Some(cell);
+            *pending = Some(call);
+            return Ok(false);
+        }
         let completed = result.map(|value| {
             let value = value.expect("terminal call has a result");
             self.complete_call(call.start, call.retain, &call.arguments, value)
         });
         call.arguments.clear();
         *self.arguments = call.arguments;
+        call.scratch.abandon();
         self.calls.push(call.scratch);
         completed.map(|()| true)
     }
@@ -2260,6 +2274,7 @@ impl Run<'_, '_> {
             &mut callback,
             usize::MAX,
         );
+        scratch.abandon();
         self.calls.push(scratch);
         match result? {
             Some(value) => Ok(value),
