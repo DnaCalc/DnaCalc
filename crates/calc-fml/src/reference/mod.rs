@@ -49,7 +49,7 @@ pub use read::{
 pub use structured::{
     TableColumnContext, TableInfo, TableLookup, quote_table_column, rename_table_column,
 };
-pub use template::{template_key, template_key_of_chars, template_placement_key};
+pub use template::{FormulaTemplate, formula_template, template_key, template_key_of_chars};
 pub use text::{bind_text, bind_text_without_context};
 pub(crate) use text::bind_text_with_spill;
 pub use transform::{

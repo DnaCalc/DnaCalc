@@ -189,6 +189,25 @@ pub(crate) fn beside_anchor(extent: GridArea) -> impl Iterator<Item = GridArea> 
     row_rest.into_iter().chain(below)
 }
 
+/// Whether `extent` holds a cell of `area` other than its own first cell.
+pub(crate) fn covers_beside_anchor(extent: GridArea, area: GridArea) -> bool {
+    beside_anchor(extent).any(|beside| meets(beside, area))
+}
+
+/// The merged areas of `sheet`: the authored set, or while the sheet keeps its imported ones,
+/// what the host's facts say.
+pub(crate) fn merged_areas(
+    state: &crate::EngineState,
+    inputs: &calc_doc_model::ModelRoot,
+    sheet: SheetId,
+) -> std::sync::Arc<[GridArea]> {
+    match (inputs.definitions().merges(sheet), &state.workbook_facts) {
+        (Some(authored), _) => authored.into(),
+        (None, Some(facts)) => facts.merged_areas(sheet),
+        (None, None) => std::sync::Arc::from([]),
+    }
+}
+
 const ROW_BLOCK: u32 = 256;
 const COLUMN_BLOCK: u32 = 64;
 const MAX_BLOCKS: u64 = 64;
