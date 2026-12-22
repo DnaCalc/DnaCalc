@@ -1,13 +1,15 @@
 //! Conditional Formatting reads and prepares changes on the workbook's authored rules.
 
 use crate::{State, batch, grid_area, invalid, query};
+use calc_doc_model::{Border, BorderEdge, DifferentialFormat, Font, NumberFormat, StyleColor};
 use calc_host::{
     CellEdit, ConditionalChange, WorkbookCommand, conditional_rule,
     value::{GridArea, SheetId},
 };
 use calc_skin::{
-    ConditionalComparison, ConditionalRuleEdit, ConditionalRuleSummary, ConditionalTest,
-    NewConditionalRule, Refusal, Revision, address,
+    BorderLine, ConditionalComparison, ConditionalLook, ConditionalRuleEdit,
+    ConditionalRuleSummary, ConditionalTest, FormatColor, NewConditionalRule, Refusal, Revision,
+    address,
     grid::{Area, Sheet},
 };
 
@@ -46,6 +48,53 @@ fn operator(comparison: ConditionalComparison) -> &'static str {
     }
 }
 
+/// The differential format of a rule, without its fill.
+fn differential(look: &ConditionalLook) -> Result<DifferentialFormat, Refusal> {
+    let color = |[red, green, blue]: [u8; 3]| StyleColor {
+        rgb: Some(format!("FF{red:02X}{green:02X}{blue:02X}")),
+        ..Default::default()
+    };
+    let font = Font {
+        color: look.font_rgb.map(color),
+        bold: look.bold == Some(true),
+        bold_off: look.bold == Some(false),
+        italic: look.italic == Some(true),
+        italic_off: look.italic == Some(false),
+        underline: look.underline.then(|| "single".to_owned()),
+        strike: look.strikethrough,
+        ..Default::default()
+    };
+    let border = look.outline.map(|stroke| {
+        if !matches!(
+            stroke.line,
+            BorderLine::Hair | BorderLine::Dotted | BorderLine::DashDotDot | BorderLine::DashDot
+                | BorderLine::Dashed | BorderLine::Thin
+        ) {
+            return Err(invalid("A conditional format can draw thin border lines only"));
+        }
+        let edge = Some(BorderEdge {
+            style: Some(stroke.line.name().into()),
+            color: Some(match stroke.color {
+                FormatColor::Automatic => StyleColor { auto: true, ..Default::default() },
+                FormatColor::Rgb(rgb) => color(rgb),
+            }),
+        });
+        Ok(Border { left: edge.clone(), right: edge.clone(), top: edge.clone(), bottom: edge, ..Default::default() })
+    }).transpose()?;
+    let number_format = look.number_format.clone().map(|code| {
+        calc_host::FormatPatch { number_format: Some(code.clone()), ..Default::default() }
+            .validate().map_err(invalid)?;
+        // The edit gives the code its place in the workbook's list.
+        Ok(NumberFormat { id: 0, code })
+    }).transpose()?;
+    Ok(DifferentialFormat {
+        number_format,
+        font: (font != Font::default()).then_some(font),
+        border,
+        ..Default::default()
+    })
+}
+
 pub(crate) fn prepare(
     state: &State,
     sheet: Sheet,
@@ -64,6 +113,7 @@ pub(crate) fn prepare(
             "A conditional rule's ranges must be on its worksheet",
         ));
     }
+    let (mut rank, mut percentage) = (0, false);
     let (kind, operator, formulas) = match &rule.test {
         ConditionalTest::Formula(formula) => ("expression", "", vec![formula.clone()]),
         ConditionalTest::CellValue {
@@ -74,6 +124,23 @@ pub(crate) fn prepare(
             let mut formulas = vec![first.clone()];
             formulas.extend(second.iter().cloned());
             ("cellIs", operator(*comparison), formulas)
+        }
+        ConditionalTest::Ranked { bottom, count, percent } => {
+            (rank, percentage) = (*count, *percent);
+            (if *bottom { "bottom10" } else { "top10" }, "", Vec::new())
+        }
+        ConditionalTest::Average { below, or_equal, deviations } => {
+            rank = u32::from(*deviations);
+            let bound = match (or_equal, deviations) {
+                (true, 0) => "orEqual",
+                (true, _) => return Err(invalid("Choose either the average itself or a number of standard deviations")),
+                (false, 0) => "",
+                (false, _) => "stdDev",
+            };
+            (if *below { "belowAverage" } else { "aboveAverage" }, bound, Vec::new())
+        }
+        ConditionalTest::Repeated { unique } => {
+            (if *unique { "uniqueValues" } else { "duplicateValues" }, "", Vec::new())
         }
     };
     let applies = areas
@@ -88,8 +155,9 @@ pub(crate) fn prepare(
         color: rule.fill_rgb.clone().unwrap_or_default(),
         formulas,
         operator: operator.into(),
-        rank: 0,
-        percent: false,
+        rank,
+        percent: percentage,
+        format: Box::new(differential(&rule.look)?),
         stop: rule.stop_if_true,
     };
     Ok((prepare_change(state, sheet, revision, None, change)?, areas))

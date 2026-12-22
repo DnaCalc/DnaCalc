@@ -22005,10 +22005,52 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Text("[data-cell=N1]", "400.0%"),
         ],
     },
+    Case {
+        name: "Classic makes a top 2 rule with a bold font, a border and a number format",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Into("formula-bar", "7"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A2")),
+            Action::Into("formula-bar", "9"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A3")),
+            Action::Into("formula-bar", "3"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "3")),
+            Action::Into("name-box", "A1:A3"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=A3]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}hln"),
+            Action::Wait(Check::Rendered("[data-dialog='conditional-new-rule'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='conditional.kind'] [value='ranked']"),
+            Action::Wait(Check::Rendered("[data-field='conditional.formula']", false)),
+            Action::Into("[data-field='conditional.count']", "2"),
+            Action::Click("[data-dialog-tab='new-rule-format']"),
+            Action::Choose("[data-field='conditional.font-style']", "Bold"),
+            Action::Choose("[data-field='conditional.border']", "Thin"),
+            Action::Into("[data-field='conditional.number-format']", "0.0"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='conditional-new-rule']")),
+            Action::Wait(Check::Text("[data-cell=A2]", "9.0")),
+            Action::Click("[data-cell=C5]"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", "7.0"),
+            Check::Text("[data-cell=A3]", "3"),
+            Check::Js("the two highest are bold on the default fill", "['A1', 'A2', 'A3'].map(at => { \
+                const style = getComputedStyle(document.querySelector(`[data-cell=${at}]`)); \
+                return `${Number(style.fontWeight) >= 600} ${style.backgroundColor === 'rgb(255, 199, 206)'}`; \
+            }).join() === 'true true,true true,false false'"),
+            Check::Js("they have a border and the third cell has none below", "(() => { \
+                const line = at => getComputedStyle(document.querySelector(`[data-cell=${at}]`)).borderBottomColor; \
+                return line('A1') !== line('C1') && line('A2') !== line('C1') && line('A3') === line('C1'); })()"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 575;
+const DIALOG_CASES: usize = 576;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -26515,4 +26557,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("quick-access", 572),
     dialog_single_case("classic-grouped-structure", 573),
     dialog_single_case("classic-conditional-marks", 574),
+    dialog_single_case("classic-conditional-new-look", 575),
 ];

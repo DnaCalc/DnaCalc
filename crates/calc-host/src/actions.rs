@@ -81,7 +81,7 @@ pub enum SheetChange {
 /// Edit to a worksheet's conditional formatting rules.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ConditionalChange {
-    /// Add a cell, formula, statistical or duplicate condition with a solid fill.
+    /// Add a cell, formula, statistical or duplicate condition with its format.
     Condition {
         /// Rule kind understood by the conditional formatting builder.
         kind: String,
@@ -99,6 +99,8 @@ pub enum ConditionalChange {
         percent: bool,
         /// Whether a match stops evaluation of lower-priority rules.
         stop: bool,
+        /// The rest of the rule's format. `color` gives its fill, and a number format gets its id here.
+        format: Box<calc_doc_model::DifferentialFormat>,
     },
     /// Append a preset rule with a solid fill.
     Add {
@@ -142,6 +144,48 @@ pub enum ConditionalChange {
         dxf: Box<calc_doc_model::DifferentialFormat>,
     },
 }
+/// `code` as a differential format holds it, under the id the workbook already gives it, or the next free one.
+pub(crate) fn differential_number_format(
+    styles: &calc_doc_model::StyleTable,
+    code: &str,
+) -> calc_doc_model::NumberFormat {
+    let id = (0..=163)
+        .find(|n| {
+            calc_doc_model::builtin_number_format(*n).is_some_and(|c| {
+                c == code
+                    || (c.eq_ignore_ascii_case("general")
+                        && code.eq_ignore_ascii_case("general"))
+            })
+        })
+        .or_else(|| {
+            styles
+                .differential_formats
+                .iter()
+                .filter_map(|d| d.number_format.as_ref())
+                .find(|n| n.code == code)
+                .map(|n| n.id)
+        })
+        .or_else(|| {
+            styles
+                .number_formats
+                .iter()
+                .find(|n| n.code == code)
+                .map(|n| n.id)
+        })
+        .unwrap_or_else(|| {
+            styles
+                .differential_formats
+                .iter()
+                .filter_map(|d| d.number_format.as_ref().map(|n| n.id))
+                .chain(styles.number_formats.iter().map(|n| n.id))
+                .max()
+                .unwrap_or(163)
+                .max(163)
+                .saturating_add(1)
+        });
+    calc_doc_model::NumberFormat { id, code: code.to_owned() }
+}
+
 /// Edit to the workbook's named cell styles (dc-orxz0, dc-lj4j5).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StyleChange {
@@ -2186,25 +2230,24 @@ pub(crate) fn conditional_edits(
             rank,
             percent,
             stop,
+            format,
         } => {
             let areas = ranges(applies)?;
-            // An empty colour is a rule without formatting (what `FormatConditions.Add` makes): its own
-            // format, never shared, so a later `Format` change touches this rule only.
-            let unformatted = color.trim().is_empty();
-            let dxf = if unformatted {
-                calc_doc_model::DifferentialFormat::default()
-            } else {
-                let color = crate::format::color(color)?.ok_or("Choose a fill colour")?;
-                calc_doc_model::DifferentialFormat {
-                    fill: Some(calc_doc_model::Fill {
-                        pattern_type: Some("solid".into()),
-                        // Excel takes a differential format's solid fill from bgColor.
-                        bg_color: Some(color),
-                        ..Default::default()
-                    }),
+            let mut dxf = (**format).clone();
+            if let Some(color) = crate::format::color(color.trim())? {
+                dxf.fill = Some(calc_doc_model::Fill {
+                    pattern_type: Some("solid".into()),
+                    // Excel takes a differential format's solid fill from bgColor.
+                    bg_color: Some(color),
                     ..Default::default()
-                }
-            };
+                });
+            }
+            if let Some(number) = &mut dxf.number_format {
+                *number = differential_number_format(host.styles(), &number.code);
+            }
+            // A rule without formatting (what `FormatConditions.Add` makes) has its own format, never
+            // shared, so a later `Format` change touches this rule only.
+            let unformatted = dxf == calc_doc_model::DifferentialFormat::default();
             let mut styles = (**host.styles()).clone();
             let id = styles
                 .differential_formats
