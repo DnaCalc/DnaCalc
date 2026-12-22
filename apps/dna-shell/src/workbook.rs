@@ -818,10 +818,6 @@ fn dock_button(session: Session, dock: &dna_kit::DockSpec) -> impl IntoView + us
 
 /// A Deck button: its label, its state and its key come from the command.
 fn command_button(session: Session, id: &'static str, label: &'static str) -> impl IntoView {
-    deck_button(session, id, label, false)
-}
-
-fn deck_button(session: Session, id: &'static str, label: &'static str, count_clicks: bool) -> impl IntoView {
     let command = CommandId::new(id);
     let hint = {
         let command = command.clone();
@@ -835,16 +831,7 @@ fn deck_button(session: Session, id: &'static str, label: &'static str, count_cl
         }
     };
     view! {
-        <button type="button" data-command=id title=hint on:click=move |event: leptos::ev::MouseEvent| {
-            if count_clicks && event.detail() > 1 {
-                let _ = session.run(&Invocation {
-                    command: CommandId::new(id),
-                    args: serde_json::json!({ "click_count": event.detail() }),
-                });
-            } else {
-                let _ = session.command(id);
-            }
-        }>{label}</button>
+        <button type="button" data-command=id title=hint on:click=move |_| { let _ = session.command(id); }>{label}</button>
     }
 }
 
@@ -980,6 +967,7 @@ pub fn workbook(
     });
     let stage = stage::areas(session, chrome.studio, census);
     let own_chrome = Memo::new(move |_| session.document().is_some());
+    let own_ribbon = Memo::new(move |_| session.layout().ribbon && !own_chrome.get());
     let bridge_parts = Memo::new(move |_| document_chrome::bridge(session));
     let tabs = Memo::new(move |_| document_chrome::sheet_tabs(session));
     let search = NodeRef::<leptos::html::Input>::new();
@@ -1130,23 +1118,16 @@ pub fn workbook(
             // A view document says what stands around it, and the shell's own commands are not part of that.
             <nav class="dna-book-deck" aria-label="Workbook commands" hidden=move || own_chrome.get()
                 data-compact=move || chrome.studio.compact_deck(session).to_string()>
-                <div style:display=move || if chrome.deck_folded.get() { "none" } else { "contents" }>
-                    {command_button(session, dna_kit::files::PAGE, "File")}
+                // Folding takes the ribbon's groups away where there is a ribbon, and these buttons elsewhere.
+                <div style:display=move || if chrome.deck_folded.get() && !own_ribbon.get() { "none" } else { "contents" }>
+                    // A ribbon has File as its first tab.
+                    {move || (!own_ribbon.get()).then(|| command_button(session, dna_kit::files::PAGE, "File"))}
                     {command_button(session, "edit.undo", "Undo")}
                     {command_button(session, "edit.redo", "Redo")}
                     {command_button(session, "calc.calculate", "Calculate")}
                     {move || {
-                        // The view's ribbon groups, each drawn by the public block from its profile.
-                        let profile = chrome.views.with_value(|views| views.iter()
-                            .find(|view| view.spec().id == session.view()).map(|view| view.spec().profile));
-                        session.layout().ribbon_groups.iter().filter_map(|group| {
-                            session.mount_block("ribbon-group", &format!("ribbon.{group}"),
-                                serde_json::json!({ "group": group, "profile": profile }))
-                        }).collect_view()
-                    }}
-                    {move || {
                         session.layout().contributions.iter()
-                            .map(|button| deck_button(session, button.command, button.label, true))
+                            .map(|button| command_button(session, button.command, button.label))
                             .collect_view()
                     }}
                     {move || session.summary().filter(|book| book.macros).map(|_| command_button(session, macros::COMMAND, "Run macro…"))}
@@ -1161,6 +1142,17 @@ pub fn workbook(
                     on:click=move |_| { let _ = session.command("shell.toggle-deck"); }>
                     {move || if chrome.deck_folded.get() { "Expand Deck" } else { "Collapse Deck" }}
                 </button>
+                {move || own_ribbon.get().then(|| {
+                    let profile = chrome.views.with_value(|views| views.iter()
+                        .find(|view| view.spec().id == session.view()).map(|view| view.spec().profile))?;
+                    let tabs = dna_kit::command_bar::profile_tabs(&profile)?;
+                    Some(view! {
+                        <div class="dna-book-bars dna-deck-ribbon">
+                            {dna_kit::command_bar::ribbon(session, format!("{}/ribbon", session.view().0), tabs,
+                                chrome.deck_folded.into(), Callback::new(move |()| chrome.deck_folded.set(false)))}
+                        </div>
+                    })
+                })}
                 {move || (!own_chrome.get()).then(|| key_tip_deck(session, chrome, stage_node))}
             </nav>
             {file_control}

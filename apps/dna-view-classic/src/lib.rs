@@ -34,21 +34,9 @@ impl View for Classic {
     }
 
     fn layout(&self) -> dna_kit::ViewLayout {
-        use dna_kit::{Contribution, dialogs::merge};
+        use dna_kit::Contribution;
+        // Excel has these on its File page.
         const CONTRIBUTIONS: &[Contribution] = &[
-            Contribution { command: dna_kit::paste_special::FORMAT_PAINTER, label: "Format Painter" },
-            Contribution { command: merge::CENTER, label: "Merge & Center" },
-            Contribution { command: merge::ACROSS, label: "Merge Across" },
-            Contribution { command: merge::CELLS, label: "Merge Cells" },
-            Contribution { command: merge::UNMERGE, label: "Unmerge Cells" },
-            Contribution { command: dna_kit::dialogs::page_setup::SET_AREA, label: "Set Print Area" },
-            Contribution { command: dna_kit::dialogs::page_setup::ADD_AREA, label: "Add to Print Area" },
-            Contribution { command: dna_kit::dialogs::page_setup::CLEAR_AREA, label: "Clear Print Area" },
-            Contribution { command: dna_kit::dialogs::page_setup::INSERT_BREAK, label: "Insert Page Break" },
-            Contribution { command: dna_kit::dialogs::page_setup::REMOVE_BREAK, label: "Remove Page Break" },
-            Contribution { command: dna_kit::dialogs::page_setup::RESET_BREAKS, label: "Reset All Page Breaks" },
-            Contribution { command: dna_kit::dialogs::page_setup::PRINT_TITLES, label: "Print Titles…" },
-            Contribution { command: dna_kit::dialogs::page_setup::OPEN, label: "Page Setup…" },
             Contribution { command: dna_grid::printing::OPEN, label: "Print…" },
             Contribution { command: dna_grid::printing::SELECTION, label: "Print Selection…" },
         ];
@@ -56,7 +44,7 @@ impl View for Classic {
             stage: &["grid", "chart-sheet", "print-preview"],
             strip: dna_kit::StripContents::Excel,
             contributions: CONTRIBUTIONS,
-            ribbon_groups: &["home-font"],
+            ribbon: true,
         }
     }
 

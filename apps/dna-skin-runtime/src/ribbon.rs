@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use crate::blocks::Fault;
 use crate::commands::{CommandArgs, KeyTip, KeyTipAction, KeyTree};
-use crate::nodes::{CommandNode, NodeKind, Unavailable};
+use crate::nodes::{Choice, CommandNode, NodeKind, Unavailable};
 
 pub mod customize;
 mod inventory;
@@ -98,6 +98,9 @@ pub struct ControlDef {
     pub command: Option<String>,
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub args: Value,
+    /// The values a box offers beside what is typed into it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<Choice>,
     /// Who owes the control, when nothing runs yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub missing: Option<Unavailable>,
@@ -216,6 +219,7 @@ pub struct Control {
     pub state: Option<String>,
     pub visible_when: Option<String>,
     pub image: Option<String>,
+    pub choices: Vec<Choice>,
     pub missing: Option<Unavailable>,
     pub has_children: bool,
 }
@@ -440,6 +444,7 @@ impl RibbonProfile {
                 state: def.state.clone(),
                 visible_when: def.visible_when.clone(),
                 image: def.image.clone(),
+                choices: def.choices.clone(),
                 missing: def.missing.clone(),
                 has_children: !place.children.is_empty(),
             });
@@ -546,6 +551,8 @@ impl Resolved {
                 let action = match (&control.command, &control.missing, control.kind) {
                     (_, _, ControlKind::QuickAccess) => TipAction::QuickAccess,
                     (_, Some(missing), _) => TipAction::Missing { owner: missing.owner.clone() },
+                    // The keys of a split open what it holds; only a press runs its own command.
+                    (_, _, ControlKind::Split) if control.has_children => TipAction::Group,
                     (Some(command), _, _) if control.has_children => TipAction::CommandGroup(command.clone()),
                     (Some(command), _, _) => TipAction::Command(command.clone()),
                     (None, None, _) => TipAction::Group,
@@ -633,6 +640,9 @@ impl Resolved {
             node.command = control.command.clone();
             node.args = control.args.clone();
             node.unavailable = control.missing.clone();
+        }
+        if kind == NodeKind::Combo {
+            node.choices = control.choices.clone();
         }
         node.children = children;
         vec![node]
@@ -810,8 +820,8 @@ mod tests {
             ("h-2".to_owned(), NodeKind::Toggle, Some("grid.italic".to_owned())),
             ("h-3".to_owned(), NodeKind::Toggle, Some("grid.underline".to_owned())),
             ("h-b".to_owned(), NodeKind::Menu, None),
-            ("TabHome.GroupFont.CellFillColorPicker".to_owned(), NodeKind::Combo, Some("grid.fill-color".to_owned())),
-            ("TabHome.GroupFont.FontColorPicker".to_owned(), NodeKind::Combo, Some("grid.font-color".to_owned())),
+            ("TabHome.GroupFont.CellFillColorPicker".to_owned(), NodeKind::Split, Some("grid.fill-color".to_owned())),
+            ("TabHome.GroupFont.FontColorPicker".to_owned(), NodeKind::Split, Some("grid.font-color".to_owned())),
             ("h-f-n".to_owned(), NodeKind::Button, Some("classic.format-cells-font".to_owned())),
         ]);
         assert_eq!(crate::nodes::check(&resolved.nodes("home-font"), "nodes", None), Vec::new());
@@ -897,8 +907,12 @@ mod tests {
         let tabs = placed(&|section| *section == Section::Tabs);
         let ours = |path: &String| !published["tabs"].contains(path);
         assert_eq!(tabs.iter().filter(|path| !ours(path)).cloned().collect::<Vec<_>>(), published["tabs"]);
-        // What the profile adds to the tabs: the choices of two galleries, which the list does not open, and ours.
-        let added: Vec<_> = tabs.iter().filter(|path| ours(path)).map(|path| path.rsplit('/').next().unwrap()).collect();
+        // What the profile adds to the tabs: the choices of galleries, which the list does not open, and ours. Each
+        // color button holds its default and the ten standard colors.
+        let colors = |path: &&str| path.starts_with("dna:fill-color.") || path.starts_with("dna:font-color.");
+        let (palette, added): (Vec<_>, Vec<_>) =
+            tabs.iter().filter(|path| ours(path)).map(|path| path.rsplit('/').next().unwrap()).partition(colors);
+        assert_eq!(palette.len(), 22);
         assert_eq!(added, [
             "PasteValues", "PasteFormulas", "PasteTranspose", "PasteValuesAndNumberFormatting", "PasteFormulasAndNumberFormatting",
             "PasteFormatting", "PasteNoBorders", "PasteLink", "dna:grid.flash-fill", "dna:explorer.dock", "FreezePanes",

@@ -1396,6 +1396,9 @@ pub enum Action {
     SetChecked(&'static str, bool),
     /// Clicks the element.
     Click(&'static str),
+    /// Clicks its way through the ribbon as a person does: the tab, when it is not the one shown, then each
+    /// place in turn, opening the menus on the way.
+    Ribbon(&'static str, &'static [&'static str]),
     /// Two real pointer clicks at the element's centre.
     DoubleClick(&'static str),
     /// Hold the primary pointer button at an element for this many milliseconds.
@@ -2356,6 +2359,33 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             }
             result => result,
         },
+        Action::Ribbon(tab, places) => {
+            let shown = format!("[data-ribbon-tab='{tab}'][aria-selected=true]");
+            let press = |selector: &str| -> Result<(), String> {
+                let started = Instant::now();
+                loop {
+                    let found = session.element(selector)
+                        .and_then(|element| session.post(&format!("/element/{element}/click"), json!({})));
+                    match found {
+                        Err(reason) if started.elapsed() < settle() && !reason.contains("intercepted") => {
+                            std::thread::sleep(Duration::from_millis(30));
+                        }
+                        result => return result.map(|_| ()).map_err(|reason| format!("{selector}: {reason}")),
+                    }
+                }
+            };
+            if session.element(&shown).is_err() {
+                press(&format!("[data-ribbon-tab='{tab}']"))?;
+            }
+            let (last, menus) = places.split_last().ok_or("A ribbon click names a place")?;
+            for menu in menus {
+                // A split opens at its arrow, a menu at its button.
+                let arrow = format!("[data-node-open='{menu}']");
+                let split = session.element(&arrow).is_ok();
+                press(&if split { arrow } else { format!("[data-node='{menu}']") })?;
+            }
+            press(&format!("[data-node='{last}']"))
+        }
         Action::CtrlClick(name) | Action::ShiftClick(name) => {
             let modifier = if matches!(action, Action::CtrlClick(_)) { "\u{E009}" } else { "\u{E008}" };
             let element = session.element(&select(app, name))?;

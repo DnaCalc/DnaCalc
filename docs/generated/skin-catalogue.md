@@ -171,7 +171,7 @@ Profile `excel-365-win-en-us`. Layers, first to win: safety, editor, component, 
 | `classic.format-cells-alignment` | Format Cells: Alignment |  | block:grid && mode:ready && writable |  |  | CellAlignmentOptions |  |
 | `classic.format-cells-font` | Format Cells: Font |  | block:grid && mode:ready && writable |  | Ctrl+Shift+F (view), Ctrl+Shift+P (view) | FormatCellsFontDialog |  |
 | `classic.format-cells-number` | Format Cells: Number |  | block:grid && mode:ready && writable |  |  | FormatCellsNumberDialog |  |
-| `classic.format-painter` | Format Painter | `{}` | block:grid && mode:ready && writable |  |  | FormatPainter |  |
+| `classic.format-painter` | Format Painter | `{"additionalProperties":false,"properties":{"click_count":{"type":"integer"}},"type":["object","null"]}` | block:grid && mode:ready && writable |  |  | FormatPainter |  |
 | `classic.go-to` | Go To |  | block:grid && mode:ready |  | F5 (view), Ctrl+G (view), F5 (editor), Ctrl+G (editor) | GoTo |  |
 | `classic.go-to-special` | Go To Special |  | block:grid && mode:ready |  |  | GoToSpecial |  |
 | `classic.group-cells` | Group |  | block:grid && mode:ready && writable |  |  |  |  |
@@ -186,12 +186,12 @@ Profile `excel-365-win-en-us`. Layers, first to win: safety, editor, component, 
 | `classic.key-tips` | Key tips |  | view:classic && !editing |  | F10 (view) |  |  |
 | `classic.merge-across` | Merge Across |  | block:grid && mode:ready && writable |  |  | MergeCellsAcross |  |
 | `classic.merge-cells` | Merge Cells |  | block:grid && mode:ready && writable |  |  | MergeCells |  |
-| `classic.merge-center` | Merge & Center |  | block:grid && mode:ready && writable |  |  | MergeCenter |  |
+| `classic.merge-center` | Merge & Center |  | block:grid && mode:ready && writable |  |  | MergeCenter, MergeCenterMenu |  |
 | `classic.move-copy-sheet` | Move or Copy |  | block:grid && mode:ready && writable |  |  |  |  |
 | `classic.name-manager` | Name Manager |  | block:grid && mode:ready |  | Ctrl+F3 (view), Ctrl+F3 (editor) | NameManager |  |
 | `classic.page-setup` | Page Setup |  | block:grid && mode:ready && writable |  |  | PageSetupPageDialog |  |
 | `classic.paint-formats` | Paint formats |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.paste-all` | Paste | `{}` | block:grid && mode:ready && writable |  | Ctrl+V (view) | Paste |  |
+| `classic.paste-all` | Paste | `{}` | block:grid && mode:ready && writable |  | Ctrl+V (view) | Paste, PasteMenu |  |
 | `classic.paste-formatting` | Paste Formatting | `{}` | block:grid && mode:ready && writable |  |  | PasteFormatting |  |
 | `classic.paste-formulas` | Paste Formulas | `{}` | block:grid && mode:ready && writable |  |  | PasteFormulas |  |
 | `classic.paste-formulas-number-formats` | Paste Formulas and Number Formatting | `{}` | block:grid && mode:ready && writable |  |  | PasteFormulasAndNumberFormatting |  |

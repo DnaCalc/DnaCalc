@@ -72,6 +72,17 @@ impl Bar {
         look
     }
 
+    /// Runs a command that asks how often it was clicked with the second click of two. Returns whether it did.
+    fn clicked_again(self, node: &CommandNode, clicks: i32) -> bool {
+        let Some(command) = node.command.as_deref().filter(|_| clicks > 1 && untrack(|| self.look(node)).enabled) else { return false };
+        let counts = self.session.command_descriptors().into_iter()
+            .any(|known| known.id == command && known.args_schema["properties"].get("click_count").is_some());
+        counts && {
+            let _ = self.session.run(&Invocation { command: CommandId::from(command), args: json!({ "click_count": clicks }) });
+            true
+        }
+    }
+
     /// The arguments a press of this node sends.
     fn args(self, node: &CommandNode) -> Value {
         self.last.with(|last| last.get(&node.id).cloned()).unwrap_or_else(|| node.args.clone())
@@ -641,14 +652,14 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
             let click = {
                 let id = id.clone();
                 let flip = flip.clone();
-                move |_| {
+                move |event: leptos::ev::MouseEvent| {
                     // The press that follows the pointer onto a menu keeps it open; the next one closes it.
                     let passed = bar.passed.try_update_value(Option::take).flatten();
                     if opens && !split {
                         if passed.as_ref() != Some(&id) {
                             flip();
                         }
-                    } else {
+                    } else if !stored.with_value(|node| bar.clicked_again(node, event.detail())) {
                         bar.invoke.run(id.clone());
                     }
                 }
@@ -833,6 +844,13 @@ pub fn ribbon_spec() -> BlockSpec {
     ] }))
 }
 
+/// The tabs of a registered ribbon profile, as [`ribbon`] draws them.
+pub fn profile_tabs(profile: &str) -> Option<Vec<ViewToolbar>> {
+    use dna_skin_runtime::ribbon::RibbonProfile;
+    let excel = RibbonProfile::excel();
+    (excel.id == profile).then(|| excel.snapshot().tabs)
+}
+
 /// The tab each ribbon shows, by the ribbon's mount.
 #[derive(Clone, Copy, Default)]
 struct RibbonTabs(RwSignal<BTreeMap<String, String>>);
@@ -916,7 +934,7 @@ pub fn ribbon(session: Session, id: String, tabs: Vec<ViewToolbar>, folded: Sign
                 {tabs.get_value().into_iter().filter_map(|tab| {
                     let command = CommandId::from(tab.command?.as_str());
                     Some(view! {
-                        <button type="button" data-ribbon-tab=tab.id
+                        <button type="button" data-ribbon-tab=tab.id data-command=command.to_string()
                             on:mousedown=move |event| event.prevent_default()
                             on:click=move |_| {
                                 let _ = session.run(&Invocation { command: command.clone(), args: Value::Null });
