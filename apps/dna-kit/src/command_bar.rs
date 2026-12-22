@@ -23,18 +23,20 @@ pub enum BarKind {
     ViewMenu,
     /// A toolbar moves what does not fit under one More menu.
     Toolbar,
+    /// A toolbar that keeps every entry: a ribbon group is as wide as what it holds and never folds.
+    Group,
 }
 
 impl BarKind {
     fn component(self) -> &'static str {
         match self {
             Self::Menu | Self::ViewMenu => "menu-bar",
-            Self::Toolbar => "toolbar",
+            Self::Toolbar | Self::Group => "toolbar",
         }
     }
 
     fn menus(self) -> bool {
-        self != Self::Toolbar
+        matches!(self, Self::Menu | Self::ViewMenu)
     }
 }
 
@@ -51,6 +53,8 @@ struct Bar {
     shortcuts: StoredValue<BTreeMap<String, String>>,
     /// What was last chosen from a split's menu, by the split, where its entries run the split's own command.
     last: RwSignal<BTreeMap<String, Value>>,
+    /// The menu the pointer opened by passing over it.
+    passed: StoredValue<Option<String>>,
     /// Runs the node with this placement identifier.
     invoke: Callback<String>,
     /// Runs a list or combo node with the chosen or typed value.
@@ -109,7 +113,7 @@ pub fn command_bar_with(
     let shown = Memo::new(move |_| {
         all.with_value(|tree| match kind {
             BarKind::Toolbar => nodes::overflow(&mount, tree, fit.get()),
-            BarKind::Menu | BarKind::ViewMenu => tree.clone(),
+            BarKind::Menu | BarKind::ViewMenu | BarKind::Group => tree.clone(),
         })
     });
     let nav = RwSignal::new(MenuNav::default());
@@ -156,7 +160,7 @@ pub fn command_bar_with(
         }
         give_back();
     });
-    let bar = Bar { session, kind, checked, nav, shown, shortcuts, last, invoke, choose };
+    let bar = Bar { session, kind, checked, nav, shown, shortcuts, last, passed: StoredValue::new(None), invoke, choose };
 
     let focus_node = move |id: &str| {
         let node = root.get_untracked()
@@ -308,7 +312,7 @@ pub fn command_bar_with(
     });
     on_cleanup(move || away.remove());
 
-    if !kind.menus() {
+    if kind == BarKind::Toolbar {
         let refit = move || {
             let (Some(bar), Some(row)) = (root.get_untracked(), measure.get_untracked()) else { return };
             let available = bar.client_width();
@@ -349,7 +353,7 @@ pub fn command_bar_with(
         <div class="dna-bar" role=role aria-label=label data-dnacalc=kind.component() data-bar=id
             data-dna-key-component=kind.component() node_ref=root
             on:keydown=on_key on:focusin=on_focus_in>
-            {(!kind.menus()).then(|| view! {
+            {(kind == BarKind::Toolbar).then(|| view! {
                 // The whole toolbar at its natural width, out of sight, to measure what fits.
                 <div class="dna-bar-measure" aria-hidden="true" node_ref=measure>
                     {all.with_value(|tree| tree.iter().map(measured).collect_view())}
@@ -561,7 +565,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                                     }
                                 }>
                                 <option value="" selected=true hidden=true></option>
-                                {node.choices.iter().map(|choice| view! { <option>{choice.label.clone()}</option> }).collect_view()}
+                                {node.choices.iter().map(|choice| view! { <option value=choice.label.clone()>{choice.label.clone()}</option> }).collect_view()}
                             </select>
                         })}
                     </span>
@@ -609,10 +613,12 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
             let pass = {
                 let open = open.clone();
                 let flip = flip.clone();
+                let id = id.clone();
                 move |_| {
                     let another = bar.nav.with_untracked(|nav| !nav.open.is_empty()) && !untrack(&open);
                     if bar.kind.menus() && !in_menu && opens && another {
                         flip();
+                        bar.passed.set_value(Some(id.clone()));
                     }
                 }
             };
@@ -620,8 +626,12 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                 let id = id.clone();
                 let flip = flip.clone();
                 move |_| {
+                    // The press that follows the pointer onto a menu keeps it open; the next one closes it.
+                    let passed = bar.passed.try_update_value(Option::take).flatten();
                     if opens && !split {
-                        flip();
+                        if passed.as_ref() != Some(&id) {
+                            flip();
+                        }
                     } else {
                         bar.invoke.run(id.clone());
                     }
@@ -736,11 +746,67 @@ fn mount(kind: BarKind, part: PartContext) -> AnyView {
     command_bar(part.session, part.id, kind, part.label, tree)
 }
 
-/// Registers the menu bar and the toolbar with the kit's own blocks.
+/// The descriptor of the ribbon group block: one group of a ribbon profile, drawn as a toolbar. It names the
+/// group by its place in the profile, so the buttons, their key tips and their Office identifiers are the
+/// profile's and the page repeats none of them.
+pub fn ribbon_group_spec() -> BlockSpec {
+    let mut spec = BlockSpec::new("ribbon-group", "Ribbon group", &[Region::Chrome, Region::Page])
+        .states(&["shown", "overflowing", "missing"])
+        .focus(BlockFocus::Owns);
+    spec.props_schema = json!({
+        "type": "object",
+        "properties": {
+            "label": { "type": "string" },
+            "profile": { "type": "string" },
+            "group": { "type": "string" },
+        },
+        "required": ["group"],
+        "additionalProperties": false,
+    });
+    spec.example(json!({}), json!({ "group": "home-font" }))
+}
+
+/// The nodes of a profile's group and its label, or why there are none.
+pub fn ribbon_group(profile: Option<&str>, group: &str) -> Result<(String, Vec<CommandNode>), String> {
+    use dna_skin_runtime::ribbon::RibbonProfile;
+    let name = profile.unwrap_or(&RibbonProfile::excel().id);
+    let profile = RibbonProfile::named(name).ok_or_else(|| format!("There is no ribbon profile {name}"))?;
+    let resolved = profile.resolve();
+    let place = resolved.control(group).ok_or_else(|| format!("The profile {name} has no place {group}"))?;
+    let nodes = resolved.nodes(group);
+    if nodes.is_empty() {
+        return Err(format!("{} holds nothing to show", place.label));
+    }
+    Ok((place.label.clone(), nodes))
+}
+
+fn mount_ribbon_group(part: PartContext) -> AnyView {
+    let text = |name: &str| part.props.get(name).and_then(Value::as_str).map(str::to_owned);
+    let group = text("group").unwrap_or_default();
+    match ribbon_group(text("profile").as_deref(), &group) {
+        Ok((label, nodes)) => {
+            let label = text("label").unwrap_or(label);
+            view! {
+                <div class="dna-ribbon-group" data-dnacalc="ribbon-group" data-group=group>
+                    {command_bar(part.session, part.id, BarKind::Group, label.clone(), nodes)}
+                    <span class="dna-ribbon-group-label" aria-hidden="true">{label}</span>
+                </div>
+            }
+            .into_any()
+        }
+        Err(reason) => view! {
+            <p class="dna-page-card" data-dnacalc="ribbon-group" data-state="missing" role="status">{reason}</p>
+        }
+        .into_any(),
+    }
+}
+
+/// Registers the menu bar, the toolbar and the ribbon group with the kit's own blocks.
 pub(crate) fn install_blocks(blocks: &mut crate::view::InstalledBlocks) {
     let [menu, toolbar] = block_specs();
     blocks.install(menu, |part| mount(BarKind::Menu, part));
     blocks.install(toolbar, |part| mount(BarKind::Toolbar, part));
+    blocks.install(ribbon_group_spec(), mount_ribbon_group);
 }
 
 #[cfg(test)]
@@ -767,6 +833,24 @@ mod tests {
             assert_eq!(blocks.get(&spec.id), Some(&spec));
             assert_eq!(faults(spec.example.clone()), [""; 0], "{}", spec.id);
         }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_asxai__a_ribbon_group_is_a_block_that_draws_the_profiles_places() {
+        let blocks = crate::Registry::default().blocks();
+        let spec = ribbon_group_spec();
+        assert_eq!(blocks.get("ribbon-group"), Some(&spec));
+        assert_eq!(faults(spec.example.clone()), [""; 0]);
+        let part = |props: Value| json!({ "kind": "part", "id": "font", "component": "ribbon-group", "props": props });
+        assert_eq!(faults(part(json!({}))), ["root.props · Page part font needs the group property"]);
+        let (label, nodes) = ribbon_group(None, "home-font").unwrap();
+        let shown: Vec<_> = nodes.iter().map(|node| (node.label.as_str(), node.command.as_deref())).collect();
+        assert_eq!(label, "Font");
+        assert_eq!(shown, [("Bold", Some("grid.bold")), ("Italic", Some("grid.italic")), ("Underline", Some("grid.underline"))]);
+        assert_eq!(ribbon_group(None, "home-fonts").unwrap_err(), "The profile excel-365-win-en-us has no place home-fonts");
+        assert_eq!(ribbon_group(Some("excel-2003"), "home-font").unwrap_err(), "There is no ribbon profile excel-2003");
+        assert_eq!(ribbon_group(None, "h-1").unwrap_err(), "Bold holds nothing to show");
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

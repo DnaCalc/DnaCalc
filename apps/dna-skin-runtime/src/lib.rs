@@ -7,6 +7,7 @@ pub mod definition;
 pub mod draft;
 pub mod journal;
 pub mod nodes;
+pub mod ribbon;
 pub mod skin;
 pub mod starters;
 pub mod suggestion;

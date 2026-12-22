@@ -1181,6 +1181,17 @@ impl CommandTable {
         self.commands.get(id).map(|(spec, _)| spec)
     }
 
+    /// Names the Office controls a registered command stands for. False when there is no such command.
+    pub fn set_office(&mut self, id: &CommandId, ids: Vec<Cow<'static, str>>) -> bool {
+        match self.commands.get_mut(id) {
+            Some((spec, _)) => {
+                spec.about.office = ids;
+                true
+            }
+            None => false,
+        }
+    }
+
     pub fn can_run(&self, id: &CommandId, context: &Context) -> bool {
         self.spec(id).is_some_and(|spec| spec.enabled.holds(context))
     }

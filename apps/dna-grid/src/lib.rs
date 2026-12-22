@@ -1270,14 +1270,6 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         ViewCommand::new(view, id, label, chords, move |_| toggle_cell_format(session, label, toggle))
             .when("mode:ready && writable")
             .state(binding)
-            .office(match id {
-                "grid.bold" => &["Bold"],
-                "grid.italic" => &["Italic"],
-                "grid.underline" => &["Underline"],
-                "grid.strikethrough" => &["Strikethrough"],
-                "grid.wrap-text" => &["WrapText"],
-                _ => &[],
-            })
     };
     let mut commands = vec![
         navigation("grid.move-down", "Move down", "ArrowDown", Direction::Down, false, false),

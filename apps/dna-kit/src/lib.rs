@@ -33,6 +33,8 @@ pub use view::{
 pub use dna_skin_runtime::Live;
 pub use dna_skin_runtime::client::{EditSession, EditSurface, PAGE_BUDGET, Seam, Watch, refusal_text};
 pub use dna_skin_runtime::commands::{self, InputMode, Invocation, KeyInput};
+/// The command surface of an Office build as data: tabs, groups, key tips and Office identifiers.
+pub use dna_skin_runtime::ribbon;
 
 use calc_skin::{
     ARRAY_PAGE_COLUMNS, ARRAY_PAGE_ROWS, ArrayPosition, FormulaPort, Provenance, RawValue, Shown,
