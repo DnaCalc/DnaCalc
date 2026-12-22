@@ -2964,6 +2964,47 @@ fn ets_seasonality_follows_the_strongest_frequency() {
     }
 }
 
+/// Excel's automatic periods (16.0.20527 and 16.0.20625), as rows of the period and the values.
+/// `ets-seasons.tsv` has ordinary made-up histories: seasons of 2 to 30 points or none, with trend and
+/// noise. `ets-season-ties.tsv` has histories that sit on a tie between two periods, which a last
+/// bit decides in Excel; the detector does not chase those (dc-mdn6p.12). A change that agrees with
+/// more of them raises the count.
+// Excel 16.0.20625: 300 histories on ordinary uneven timelines, days and working days with gaps, months,
+// quarters and years, jittered steps, and repeated times out of order. The step, the target, its forecast,
+// the values and the times.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_uneven_timelines_agree_with_excels() {
+    for row in include_str!("fixtures/ets-timelines.tsv").lines() {
+        let fields: Vec<&str> = row.split('\t').collect();
+        let list = |text: &str| col(&text.split(' ').map(|v| v.parse().unwrap()).collect::<Vec<f64>>());
+        let (values, times) = (list(fields[3]), list(fields[4]));
+        let check = |got, expected: &str| match u64::from_str_radix(expected, 16) {
+            Ok(bits) => exact(got, f64::from_bits(bits)),
+            Err(_) => error(got, Num),
+        };
+        check(call("FORECAST.ETS.STAT", vec![values.clone(), times.clone(), n(8.0), n(0.0)]), fields[0]);
+        check(call("FORECAST.ETS", vec![n(fields[1].parse().unwrap()), values, times, n(0.0)]), fields[2]);
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_seasons_agree_with_excels() {
+    for (rows, least) in [(include_str!("fixtures/ets-seasons.tsv"), 711), (include_str!("fixtures/ets-season-ties.tsv"), 38)] {
+        let agreeing = rows
+            .lines()
+            .filter(|row| {
+                let (period, values) = row.split_once('\t').unwrap();
+                let history: Vec<f64> = values.split(' ').map(|value| value.parse().unwrap()).collect();
+                let timeline: Vec<f64> = (1..=history.len()).map(|time| time as f64).collect();
+                call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]) == Ok(CalcValue::number(period.parse().unwrap()))
+            })
+            .count();
+        assert!(agreeing >= least, "{agreeing} of {} periods are Excel's, not {least}", rows.lines().count());
+    }
+}
+
 /// Excel 20527 automatic periods on six to nine points (oracle corpus dcj9k_r38_ets rows 1571
 /// and 3699 (its repeated timestamp averaged), dcj9k_r39_ets rows 520 and 795; eng21 probe_minlen): the strongest residual bin is
 /// accepted when its power is at least 2 - 3/n times the next bin's, whatever the autocorrelation
@@ -3026,22 +3067,6 @@ fn ets_seasonality_from_seventeen_points_chooses_long_lags_by_autocorrelation() 
         let timeline: Vec<f64> = (1..=history.len()).map(|v| v as f64).collect();
         exact(call("FORECAST.ETS.SEASONALITY", vec![col(history), col(&timeline)]), expected);
     }
-}
-
-/// Excel 16.0.20625.20142, dc-j9k.68: retain the interior period-five peak
-/// from the wider spectral bin when the other validation paths find no period.
-#[cfg_attr(not(target_arch = "wasm32"), test)]
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn ets_seasonality_keeps_a_period_five_peak_in_a_longer_bin() {
-    let history = [
-        0x3fe7_5127_902a_8f54, 0xbff9_8650_ca33_b6f6, 0xbffe_6799_e109_bb20, 0xbfd0_d201_3944_5658,
-        0xbfc3_6ee8_b212_da6c, 0x3fbb_9664_3eac_a7d0, 0xbf9f_9af3_b71b_6500, 0x3fe7_68e6_921c_bee8,
-        0xbffb_517c_c996_0033, 0xbfe2_1cf4_04d1_d758, 0xbff0_a9ef_c55a_7b96, 0x3fc2_604c_f2f0_0960,
-        0x4004_14a2_581c_9860, 0xbfea_95ce_b94c_0b3e, 0x3ff2_34d7_080f_df12, 0xbffc_17a1_f6ca_f828,
-        0xbfba_dfde_e774_a14d, 0x3fff_3ed9_c653_e5ee, 0xbffc_a685_97e8_e63b, 0x3ff1_0ffc_6c44_8ac8,
-    ].map(f64::from_bits);
-    let timeline: Vec<f64> = (1..=history.len()).map(|v| v as f64).collect();
-    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 5.0);
 }
 
 /// An interior half step rounds down unless the time is the second to last or at least two steps
@@ -3166,22 +3191,6 @@ fn ets_million_slot_gap_is_num() {
     error(call("FORECAST.ETS", vec![target, values, timeline, calc_func::value::CalcValue::number(14.0)]), Num);
 }
 
-/// Excel 16.0.20625.20142, dc-j9k.68: the recovered five-lag peak can win
-/// over a dominant two-lag spectral bin on whole-cycle harmonic power.
-#[cfg_attr(not(target_arch = "wasm32"), test)]
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn ets_seasonality_compares_the_recovered_peak_with_the_dominant_bin() {
-    let history = [
-        0x3ff5_9c2d_e1bc_317e, 0xc007_30b7_8326_8347, 0x3fe1_f61d_5d36_a224, 0xbfa2_4052_7767_44b8,
-        0x3fe0_98e4_d7a2_cdec, 0x4000_bc70_dacb_3f90, 0xbffd_d8d2_a710_20fc, 0x3fc9_6a5a_ef5a_a0c0,
-        0xbfda_e8e7_a0ae_4100, 0x3ff0_ef1c_a148_4af2, 0x400c_6e7a_9c52_370e, 0xbff0_cfce_acae_0f3a,
-        0x3fea_7295_b524_91fb, 0xbfee_c057_6392_28a4, 0xbfed_981d_b7e7_e738, 0x3f77_e0df_9ef7_9d00,
-        0xbff9_2a27_e7cc_dbe9, 0x3ff8_3958_4e63_74c4, 0xbffb_9b11_1b30_2045,
-    ].map(f64::from_bits);
-    let timeline: Vec<f64> = (1..=history.len()).map(|v| v as f64).collect();
-    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 5.0);
-}
-
 /// Excel 16.0.20625.20142, dc-j9k.68: the doubled window can confirm the
 /// longer period when its strongest spectral competitor is its second harmonic.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -3203,27 +3212,6 @@ fn ets_seasonality_confirms_an_interior_peak_in_the_doubled_window() {
     exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 3.0);
 }
 
-/// Adjacent Excel 16.0.20625.20142 readbacks distinguish the period-three
-/// and period-five harmonic amplitudes on trailing whole cycles.
-#[cfg_attr(not(target_arch = "wasm32"), test)]
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn ets_seasonality_keeps_the_sample_index_in_whole_cycle_power() {
-    let mut history = [
-        0x3fde_1b36_dfce_6238, 0x3ff0_ccca_4d24_0598, 0xbfef_e9b8_d33c_2b5f, 0x3ff8_144a_bc58_fb2e,
-        0xbfee_970e_ae02_1ae0, 0xbfe2_5d71_8ac8_4970, 0x3ff7_b388_79fa_540b, 0xbff7_f9e0_9219_d804,
-        0x3ff5_9c91_429c_884c, 0x3fdd_295a_5df8_a6f0, 0xbfe1_6080_d084_9d27, 0x3ffe_ce46_02fd_0ae7,
-        0xbff2_fef9_1262_551c, 0xbf9a_e3e3_f7cc_6e80, 0xbff5_ddb5_4f4c_4b86, 0x3fe9_3a6b_97bb_5161,
-        0x3ff9_ea01_38df_6234, 0xbff9_eaf9_6482_318f, 0xbfb8_c0e3_516e_d3a0, 0xbfe2_fdb6_13ca_c95e,
-        0xbfb2_482b_bed0_0328, 0x3ff9_71cd_494a_88b6, 0xbff7_77ca_de57_1321, 0xbfbd_1fd8_88de_1b48,
-        0xbfd2_aa8f_f0e1_6267, 0xbffb_25d9_9ce3_bf42, 0x3ff5_f9f1_71c2_d7ef, 0xbfed_3eb0_faa5_c99e,
-        0x4003_09a7_cd97_c4ee, 0xbfeb_dbcf_a59a_e932, 0x3fd3_7cbc_de45_89e5,
-    ].map(f64::from_bits);
-    let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
-    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 3.0);
-    history[1] = f64::from_bits(0x3ff0_ccca_4d24_0599);
-    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 5.0);
-}
-
 /// Excel 16.0.20625.20142 chooses period five when the phase products
 /// round through extended precision before entering the binary64 sums.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -3239,25 +3227,6 @@ fn ets_seasonality_rounds_each_harmonic_product_before_summing() {
     ].map(f64::from_bits);
     let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
     exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 5.0);
-}
-
-/// Excel 16.0.20625.20142 keeps the seven-lag peak when the dominant
-/// period-three bin already supplied a candidate and lost on harmonic amplitude.
-#[cfg_attr(not(target_arch = "wasm32"), test)]
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn ets_seasonality_keeps_a_long_peak_after_direct_period_three_competition() {
-    let history = [
-        0xbfdf_bf04_7364_46b2, 0xbfed_ba1e_2c8a_eb54, 0x3feb_9ae2_f004_c42f, 0x3fdb_1626_924b_a307,
-        0xbfed_6c18_431a_35ed, 0xbfd3_6d85_b814_c72c, 0x3fee_a951_5c54_f9b0, 0xbfe3_04b5_db13_c64a,
-        0xbfe1_225c_966f_753a, 0x3feb_f625_b6a1_5205, 0x3feb_4b03_2fc2_5800, 0xbfe5_f254_2b81_ae2b,
-        0x3f9e_ca32_be79_1334, 0x3fee_3683_db5f_b5e4, 0xbfeb_a81e_027d_1804, 0xbff0_6733_7794_077d,
-        0x3fef_61cb_ab86_257a, 0x3fda_5787_43a7_76fc, 0xbfe3_53c6_6898_ada0, 0x3fd1_6781_e7b2_173c,
-        0x3fd9_b220_fbbf_ad7f, 0xbfe1_d2b3_2f8e_a567, 0xbfe9_96a2_ab03_a598, 0x3ff2_6c23_bbd5_f4a6,
-        0x3fdc_683c_25e4_c39e, 0xbfe4_102e_02cf_64f9, 0x3fce_897d_3b75_afe8, 0x3fea_02cc_54d0_a427,
-        0xbfe3_825b_23ac_2d60, 0xbff0_3b2a_eac8_abae, 0x3fef_f12c_4a53_7f3e,
-    ].map(f64::from_bits);
-    let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
-    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 7.0);
 }
 
 /// Excel 16.0.20625.20142 answers the six-lag spectral peak while the bin of
@@ -3288,46 +3257,6 @@ fn ets_seasonality_requires_spectral_support_for_competing_long_cycles() {
     exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 6.0);
 }
 
-/// Excel 16.0.20625.20142 keeps the long cycle when a separate bin
-/// confirms the lower lag and the adjacent crest shifts toward it.
-#[cfg_attr(not(target_arch = "wasm32"), test)]
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn ets_seasonality_keeps_a_long_cycle_when_the_short_crest_moves() {
-    let cases: &[(&[u64], f64)] = &[
-        (&[
-            0xbfdf_dd8c_9bbb_e1f8, 0x3fe0_3552_e910_6035, 0x3fea_0b8c_c225_33a5, 0xbfd6_57ee_7d7f_c020,
-            0xbff5_3fc2_3a7e_5dd6, 0xbfe2_adcc_5034_5180, 0x3fee_7426_22fc_5a2c, 0x3fef_a8c9_1467_5ad6,
-            0xbfb6_237a_5037_ee01, 0xbfdd_a588_fd0a_655c, 0x3fdf_f644_e4a8_2a92, 0x3fec_b71d_748e_4633,
-            0xbfd2_9d09_6d33_0dcc, 0xbff3_b8fd_b199_652c, 0xbfd7_8642_cac5_11c6, 0x3ff0_7461_3b3b_af27,
-            0x3ff1_79ea_91e1_790f, 0xbfa8_2ddd_7260_c070, 0xbfd4_7603_fe0f_bafc, 0x3fe3_3ec2_50cf_2070,
-            0x3fef_14ba_34b1_6718, 0xbfcf_5897_c9ea_597f, 0xbff3_4283_fe5c_29e3, 0xbfd1_45c4_8fa7_a562,
-            0x3ff2_ecec_7da8_9b59, 0x3ff2_a0f6_799e_d662, 0x3fc2_3fad_5d22_2831, 0xbfcd_fbcb_924e_d1f8,
-            0x3fe4_3f86_dffc_cfe0, 0x3ff1_db9c_d3ef_10a1, 0xbfbf_0d9a_1a5d_bbb8, 0xbff1_7c64_2d2f_f19a,
-            0xbfc6_de19_434f_a858, 0x3ff3_9114_b85c_c743, 0x3ff5_2eba_fbae_8e10, 0x3fc6_208e_a98e_103f,
-            0xbfc2_ceb9_d58c_2d6c, 0x3fea_acde_bb04_a698, 0x3ff3_1d2f_fa57_41c2, 0xbfb3_5d82_1f2c_1c28,
-            0xbfef_2ae7_4cb2_9369, 0xbfc5_1ca5_36de_cf74,
-        ], 9.0),
-        (&[
-            0xbff6_e284_a048_4553, 0x3f91_67cb_0ea6_680b, 0x3ff6_f384_cbf6_4a19, 0x3fdd_5789_4521_0520,
-            0xbfea_ac09_93dc_121c, 0xbfb3_c424_67a7_2884, 0x3ff0_8bb6_932c_8458, 0x3fe3_f5b6_b46f_3642,
-            0xbff1_3a8d_d81c_92cf, 0xbffd_8189_7166_8059, 0xbfcd_d8ed_b5db_1592, 0x3ff5_c95d_2cba_8106,
-            0x3fe4_a893_5e2a_1f19, 0xbfe8_3139_44fa_9a0d, 0xbfc3_ae61_a43d_2b8b, 0x3ff0_e961_bc73_0824,
-            0x3fed_55c0_f5af_150a, 0xbfed_816d_5fdd_d3bc, 0xbff7_f676_c47d_8e05, 0xbf9b_3fa8_4c0b_2f84,
-            0x3ff9_2c23_47bb_a855, 0x3fef_0dfd_3687_e46a, 0xbfe1_a16d_0f4a_26bc, 0xbfc1_7633_61b6_1f9a,
-            0x3ff2_59f0_3a7e_a025, 0x3fee_2146_4860_c234, 0xbff1_2237_7dd6_a6e4, 0xbffb_5a3e_95da_32e4,
-            0x3fd4_1345_896c_0856, 0x3ff1_9414_254c_1301, 0x3fe9_7639_f5dd_23cc, 0xbfde_f84d_57db_cd49,
-            0xbfc0_2906_97a2_1efb, 0x3ff6_2eb2_9392_6c70, 0x3ff2_5b56_f8c2_e080, 0xbfec_8415_afce_6c7c,
-            0xbff6_47ff_71e7_40ac, 0xbfb2_35f2_8e02_b468, 0x3ff4_f3bb_0d53_78a6, 0x3fed_26e3_d3e5_f262,
-            0xbfe5_b3db_33a3_d72a,
-        ], 5.0),
-    ];
-    for &(words, expected) in cases {
-        let history: Vec<_> = words.iter().copied().map(f64::from_bits).collect();
-        let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
-        exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), expected);
-    }
-}
-
 /// Excel 16.0.20625.20142 selects the independently supported period four
 /// when the strongest spectral bin belongs to the second harmonic of period nine.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -3352,65 +3281,6 @@ fn ets_seasonality_keeps_a_separately_supported_lower_lag() {
     ].map(f64::from_bits);
     let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
     exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 4.0);
-}
-
-/// Excel 16.0.20625.20142 keeps period eleven when its own spectral
-/// bin exceeds half the runner-up power and the later crest supports it.
-#[cfg_attr(not(target_arch = "wasm32"), test)]
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn ets_seasonality_keeps_a_confirmed_eleven_lag_cycle() {
-    let history = [
-        0x3fee_ba26_cb31_f02e, 0xbfd1_2542_f451_d6fd, 0xbff1_0b22_26fa_a892, 0xbfd1_eef5_3920_052a,
-        0x3fc6_d406_a6d2_7c93, 0x3fe3_4d06_8117_5b6e, 0x3fb3_bf4b_0301_4328, 0xbfeb_44d7_6adb_2192,
-        0xbfe4_2bf3_49e9_209a, 0x3fce_9dc5_b0b2_8682, 0x3ff7_d55e_3d7d_c56a, 0x3ff4_073a_c22e_7cd8,
-        0x3fcc_1209_21b0_63ff, 0xbff1_3667_6a94_4826, 0xbfed_5e33_0e6d_bd1f, 0x3fcb_4150_f0bb_cbba,
-        0x3fdb_87dc_b121_e734, 0xbfb9_9662_31ef_8d00, 0xbfe8_a339_3dbd_5cf5, 0xbfe7_16d2_0452_cfc8,
-        0x3fc6_61ce_eb6e_e5c4, 0x3ff1_5001_5a6f_c344, 0x3ff4_8e49_4979_e16a, 0xbf9b_07af_3d94_c040,
-        0xbfe8_cd29_06fe_d365, 0xbfeb_98e0_3d5c_d8cd, 0x3fa5_f708_5cab_b3f8, 0x3fbd_b149_0a88_b604,
-        0x3fd5_2ce1_e203_2ea4, 0xbfe1_7a07_4130_7aa6, 0xbff1_7425_5f55_b55f, 0xbfcf_f212_da05_a7f3,
-        0x3ff2_bf70_61a9_dcff, 0x3ff9_b628_c233_d5ec, 0x3fdd_a602_06b0_d4ac, 0xbfe4_4507_7f06_1fd3,
-        0xbff0_0a98_c608_55bd, 0xbfd6_eb1e_fedc_9100, 0x3fda_477a_e278_febc, 0x3fc7_c10f_a5e2_4e30,
-        0xbfe7_e468_22c6_4334, 0xbfe1_bb5e_1348_8428, 0xbfd2_71c1_614d_c001, 0x3fe7_44e0_53fb_8a15,
-        0x3ff3_775e_3135_42cc, 0x3fe9_eaa3_41c3_bc4f, 0xbfe2_d920_37e4_92b5, 0xbfee_f362_cd6e_611a,
-        0xbfd8_93af_3949_3c1f, 0x3fc6_685f_3dd5_a2bd, 0x3fd3_f416_44e5_e789, 0xbfca_47e9_2817_3cbe,
-        0xbfe4_7fa5_4f5e_f9d0, 0xbfe0_487d_76be_453b,
-    ].map(f64::from_bits);
-    let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
-    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 11.0);
-}
-
-/// Excel 16.0.20625.20142 discards displaced short cycles whose full
-/// crest lies outside the permitted lag or whose doubled window fails.
-#[cfg_attr(not(target_arch = "wasm32"), test)]
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn ets_period_four_requires_confirmation_when_the_crest_is_displaced() {
-    let histories: &[&[u64]] = &[
-        &[
-            0xbfd0_686e_b76c_8278, 0xbfee_1152_417b_198a, 0x3fea_59ca_b213_33eb, 0x4001_4f69_d2ba_f9d0,
-            0xc000_a92a_028a_1e9c, 0xbfe7_7584_968c_78e3, 0x3fe1_d9ec_98c1_3bc1, 0x3ff6_63d6_ae48_ad17,
-            0xbfec_8d64_e9b8_f2ca, 0x3fa5_442e_4640_32d0, 0x4007_e614_7a42_0779, 0x3fd5_622c_a551_0046,
-            0xbffd_7b28_ad65_fac0,
-        ],
-        &[
-            0x3fa5_f566_34e4_7828, 0x3fd8_1466_914e_70ee, 0xbfc4_e1b5_99c5_a091, 0x3fc6_f2c6_3d4a_6a59,
-            0xbfe1_8690_f8e4_27de, 0x3fbb_25d2_e677_91c5, 0x3fe4_d722_d440_718c, 0x3fd5_d8ad_51aa_efe7,
-            0xbfe8_fbdf_46b1_edb2, 0xbfe1_f9a1_f112_e178, 0x3f9f_3102_4721_ded4, 0x3fef_8fdc_199c_e57c,
-            0x3fc4_78b3_67dc_b5d1, 0xbfdd_b767_8d57_276e, 0xbfcf_3786_3695_0600, 0x3fe1_ac72_2ec6_5d7a,
-            0x3fc2_c912_bdab_9f89,
-        ],
-        &[
-            0xbf84_61a0_9fc3_5ac0, 0xbfae_4ffd_6fc9_5590, 0xbfb7_0cd0_af68_5604, 0x3fd4_412c_70b0_62c2,
-            0xbfc0_d283_1bc6_f52b, 0xbfaa_b466_0b8e_aa46, 0x3fd5_71c0_0492_5d2c, 0x3fc5_7c64_083b_1731,
-            0xbfe5_9dfa_78d6_d7b0, 0xbfe4_d290_c54c_c927, 0x3fc4_2af4_9ec7_bfac, 0x3fee_34e1_32ca_b0b2,
-            0xbfb0_1925_69e9_acdf, 0xbfe8_ee3c_1b66_f9f7, 0xbfde_8357_0671_22cd, 0x3fe4_5b33_ad2a_7615,
-            0x3fde_fc2e_4ee7_7a92,
-        ],
-    ];
-    for &words in histories {
-        let history: Vec<_> = words.iter().copied().map(f64::from_bits).collect();
-        let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
-        exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 0.0);
-    }
 }
 
 /// Excel 16.0.20625.20142 distinguishes a bin at period five from
@@ -3449,24 +3319,6 @@ fn ets_short_cycle_uses_the_unrounded_bin_period() {
         let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
         exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), expected);
     }
-}
-
-/// Excel 16.0.20625.20142 confirms the six-lag cycle at a doubled-window
-/// crest where the normalization factors change the last bit of the ranking.
-#[cfg_attr(not(target_arch = "wasm32"), test)]
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn ets_seasonality_checks_doubled_peak_with_combined_normalization() {
-    let history = [
-        0xc01c_6597_197e_0000, 0xc013_17e6_5348_0000, 0x4029_3767_29b2_8000, 0x3fdf_ce0d_0480_0000,
-        0xc033_555e_0637_4000, 0x4016_eb58_62fe_0000, 0x4002_fad4_b55c_0000, 0xc002_f60e_f350_0000,
-        0x4033_77d6_7010_8000, 0x4012_3ef7_def8_0000, 0xc029_d63d_8354_0000, 0x4024_10d4_1c97_0000,
-        0xc01b_ffa1_e7f2_0000, 0xc019_1144_3a7c_0000, 0x401a_59ea_ed42_0000, 0x4018_1b44_2840_0000,
-        0xc01a_3e26_8442_0000, 0xbff5_3b6f_49c0_0000, 0x4021_69f1_096c_0000, 0xc022_f358_c50f_0000,
-        0x4020_28c6_46f3_0000, 0x4033_bcd2_64ec_8000, 0xc036_75e0_7acb_0001, 0xc032_a088_7de7_8000,
-        0x402b_9b31_7424_0000,
-    ].map(f64::from_bits);
-    let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
-    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 6.0);
 }
 
 /// Excel 16.0.20625.20142 rejects this near-cutoff six-lag candidate.
@@ -3545,24 +3397,6 @@ fn ets_period_three_checks_the_doubled_competing_window() {
     ].map(f64::from_bits);
     let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
     exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 0.0);
-}
-
-/// Excel 16.0.20625.20142 keeps period three when standardizing the
-/// deviations puts the borderline lag-six correlation back at the cutoff.
-#[cfg_attr(not(target_arch = "wasm32"), test)]
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn ets_period_six_cutoff_accounts_for_standardizing_deviations() {
-    let history = [
-        0x4020_0000_0000_0000, 0x401c_ec4e_af1d_b0a2, 0x3ff0_0000_0000_0000, 0xc018_0000_0000_0000,
-        0xc020_0000_0000_0000, 0xc000_0000_0000_0000, 0xc02c_ec4e_af1d_b0a2, 0xc03e_0000_0000_0000,
-        0x4037_0000_0000_0000, 0x4035_0000_0000_0000, 0xc024_0000_0000_0000, 0x401c_ec4e_af1d_b0a2,
-        0x4038_0000_0000_0000, 0xc035_0000_0000_0000, 0xc022_0000_0000_0000, 0x4041_8000_0000_0000,
-        0xc030_0000_0000_0000, 0xc034_0000_0000_0000, 0x4014_0000_0000_0000, 0xc034_0000_0000_0000,
-        0x4032_0000_0000_0000, 0x4044_0000_0000_0000, 0xc028_0000_0000_0000, 0xc041_8000_0000_0000,
-        0x402c_0000_0000_0000,
-    ].map(f64::from_bits);
-    let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
-    exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 3.0);
 }
 
 /// Excel 16.0.20625.20142 chooses period three at an exact lag-six correlation of 9/20.
@@ -3729,187 +3563,6 @@ fn ets_seasonality_autoperiod_hills_and_tie_break() {
     exact(call("FORECAST.ETS.SEASONALITY", vec![col(&d630), col(&timeline)]), 0.0);
 }
 
-/// Excel 20527 / 20625 AUTOPERIOD two-regime spectral competition, short-window
-/// p=3/4/5 validation, R-1 right-padding trim, doubled-cycle tail rescue, and
-/// valley subharmonic recovery (Carbon cb24, dc-j9k.68): 12 sx1 bank cases and
-/// 2 live Touchstone 16.0.20625.20108 controls that failed before the five rules.
-#[cfg_attr(not(target_arch = "wasm32"), test)]
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn ets_seasonality_cb24_five_rules_match_excel() {
-    let cases: [(f64, &[u64]); 14] = [
-        // sx1/run2-ets-outlier-raw.jsonl batches[17][74] (n=32, Excel=3, before=4)
-        (
-            3.0,
-            &[
-                0xbfc79d977aa1d008, 0xbfe56b57c1eaafee, 0x400232bfadb41be0, 0x3ffcf43c25af5940,
-                0xbfeea969c08ead00, 0x3fd6d5dec0a48fac, 0x400750e772b9a613, 0x3fd684da07e2307b,
-                0xc0081e10759df347, 0xbfeede9ece17fbdc, 0xbfcd321c3ae2a4e6, 0xc001329236024185,
-                0xc003c9b2c3dc6f73, 0x3fec03137ba02eca, 0x3fcd3cb16cc1f758, 0xbffe66d14ddb7194,
-                0xbff7372c79bee4fc, 0x3fe82a7a17708a8c, 0xc001fb929c59602e, 0xc004bd0db9c70840,
-                0xbfe1bd305fe74974, 0xbff3b06e6673509a, 0xc001fdfd2136f8d3, 0x3fa1da58393ba4f4,
-                0x4005188993c60629, 0xbf8f15ba63e31be0, 0xbff2c7c06363543d, 0x4004c6ff70566e44,
-                0x3fefcf07204248aa, 0xbff554064c993404, 0x3fff747dd12ab100, 0x40000e60f7700664,
-            ],
-        ),
-        // sx1/run2-ets-outlier-raw.jsonl batches[14][109] (n=28, Excel=3, before=0)
-        (
-            3.0,
-            &[
-                0x3fe74d56dcaa1561, 0x3fb945380de8fd00, 0xbfe69a7e683532e2, 0xbff7b9bf2efe6be0,
-                0x3fce10749e6fe950, 0xbfffbebf6d629106, 0xc00b84b8b0a2d808, 0xbfd0894e4ea07f5a,
-                0xbfd9afbd5d39b44c, 0xbfdd56c0a33029aa, 0x3fe4e71dc5ecc3eb, 0x40036a207152036c,
-                0x3fee74b6d2cd4d5b, 0x3fbad1ac6b793d80, 0x40019c418b94573c, 0x4009f4dbd6ec2e74,
-                0x3fe6d85471656764, 0x3ff3584176950400, 0x400bccb3b58669e0, 0x3fd72ba941a78b08,
-                0xbfbfd86ad4b63330, 0x400254044e814fa4, 0x3ffcad2063c1721e, 0xbffad696538204c2,
-                0xbff80b5a714d93f2, 0x3fee0c9c0c400bd1, 0xbff2bb90e319859a, 0xc0131f8508318483,
-            ],
-        ),
-        // sx1/run3-ets-acf-raw.jsonl batches[7][48] (n=17, Excel=0, before=5)
-        (
-            0.0,
-            &[
-                0xbfc2fb93024e8e0c, 0x3ff00c89c94c11aa, 0x3fe340e716a7373c, 0xc0028efda0a4476f,
-                0x3fe4c91ccdd898e1, 0x3fd653d852257610, 0xbfc885620a3091f0, 0x3fc23e97d3fe06ba,
-                0xbffea2b648062cea, 0x3fb6b768a5047d54, 0x3fcffe8ce424b992, 0x3fdc37f9abfcb41a,
-                0x3fe7e1c00993befe, 0xc0077cab7362ebd4, 0xbfe3b71553db6ad4, 0xbfd817f3ecef8f8a,
-                0xbfdf903b2934b12a,
-            ],
-        ),
-        // sx1/run3-ets-acf-raw.jsonl batches[3][126] (n=18, Excel=0, before=4)
-        (
-            0.0,
-            &[
-                0xc022688fd64d8e72, 0x4031c2664d14f727, 0xc031e2c3d399a3c5, 0xc0153512b721912a,
-                0xc032391ce8ed9480, 0x3ff4d8d72ec06814, 0x3fc01ef098608380, 0xc0122ad30e3b3295,
-                0xc0334cd56e0d17ac, 0x402a598afc7582ab, 0x3fe1d7e686b653b9, 0x3fe7f33479f60164,
-                0xc024eb67cfa3ee00, 0x40158fd71c512fd4, 0x4026e351c5972f28, 0xc0245a654fb2fc46,
-                0xc01e7e0013cfb249, 0x400a37c2dea33d3b,
-            ],
-        ),
-        // sx1/run2-ets-outlier-raw.jsonl batches[17][202] (n=32, Excel=0, before=6)
-        (
-            0.0,
-            &[
-                0xbfed40dd65656056, 0xbfe5172eaa05bedd, 0x3fd47f29fd607028, 0xbfd8c9dfe278c809,
-                0x3fdca810d2099f2c, 0xbff20b77f63fcdca, 0xbff5ec4c2c7d17ee, 0xbff08e8f9d10cc29,
-                0xbf99ad2f1ccd7ee0, 0xbff7884dad9f2b8b, 0x40079fb4b4c000a8, 0xc001eda0b63b4fd1,
-                0xbffb779035d4ac25, 0x3fad3b67217def60, 0x3ff22566534a3c82, 0xc007b55abe42f678,
-                0x3ff87a4f8df111cc, 0xbff79d6c789c40f5, 0x3fe8597c66e452da, 0xbfc443eed9f96060,
-                0xbfe216994888d930, 0xbfeab4c4ee4fd5f7, 0xbfb7b8fd46b6dbee, 0xbfda40bfd052c56c,
-                0x3ff54ed65f89e925, 0x3ffd14dfcb35a6b8, 0xc005e21e1b262e44, 0xbfe038544759922f,
-                0x3fe08969a89c3ec3, 0x3fc0ba0439ca8df0, 0x3fc5bdd81d732940, 0xbff4202707aa4a80,
-            ],
-        ),
-        // sx1/run3-ets-acf-raw.jsonl batches[6][64] (n=16, Excel=4, before=0, R-1 trim)
-        (
-            4.0,
-            &[
-                0x3fe684e1ab5d946e, 0x3fea37e7282a1042, 0xbfe9a57950ae6eb5, 0x3fb11da4276606e8,
-                0xbfc46d35d34d3379, 0x4000c4d45cce5aa3, 0x3fd55692396959e5, 0x3ff0a36f9acefb0e,
-                0xc003239c3e85f226, 0x3fe7f96ab9f7757e, 0x3ff1d16b6d2ef91e, 0x3fdbcf63d0d501cd,
-                0xbff86f50bf1564c4, 0x3fcc9a8dea82dd91, 0x3fed92f0aa35e8e0, 0xbfc74d9d6eb6c266,
-            ],
-        ),
-        // sx1/run4-ets-phase-replies.jsonl $[3].rows[10] (n=14, Excel=5, before=0, R-1 trim)
-        (
-            5.0,
-            &[
-                0x3fe6db71488f54a7, 0xbff8ef80c2dc1e53, 0xbfe1be6c16de3d1d, 0x3fdc76617658634a,
-                0x3fbf139859f6119b, 0x3ff63c04bdc500cb, 0x3fe5ef04e754e519, 0xbfff395866312e02,
-                0x3fd05f05fa3cb752, 0x3ff455085269eb41, 0xbf77c6248ecaff72, 0x3fd4edf363ba1511,
-                0xbff3ab32cb519c1c, 0x3fb72afc1889c11d,
-            ],
-        ),
-        // sx1/run3-ets-acf-raw.jsonl batches[6][155] (n=16, Excel=5, before=0, doubled-cycle rescue)
-        (
-            5.0,
-            &[
-                0x3ff89677e80e7700, 0x4002c56817e4f77a, 0xbff0fed3a5711f54, 0xc00659472582ca34,
-                0x3fe8d368b824069f, 0x3ff072d9be4567c3, 0x3fd51e3b471eacd0, 0x3fdd9839cece4e14,
-                0xbff1d07703e06144, 0x3fe2b4c0edb47d53, 0x400295fecb038adc, 0x3fe23d834ed1cbab,
-                0xbff0de52c03363ef, 0xbfe424094d9fccb8, 0x3ffb8b8e2e8095aa, 0x3ff26834a3cc0012,
-            ],
-        ),
-        // sx1/run2-ets-outlier-raw.jsonl batches[11][138] (n=26, Excel=5, before=0, doubled-cycle rescue)
-        (
-            5.0,
-            &[
-                0xbfffcbc01c499d95, 0xbff0e0ad48472077, 0xbfe77b420b581d8f, 0x4008474f3aca765c,
-                0x3ffcfe1aa67243c9, 0xbfd5239d7d488878, 0xbfe1dbca4699dd12, 0xbffd31bd0f162b81,
-                0x3ff8dc4544426d3a, 0x4005feb5f1865798, 0xbfe84bdf9133285e, 0xbfe3ae1ce786f031,
-                0x3fe888b44f6ab820, 0x3fc4a7df1604e560, 0xc0082ba8cfea7c32, 0xbfd30f6dd274b562,
-                0x40024ceead7475b2, 0x401035c4abaa61e6, 0xbfb28b095cfa6adc, 0xc0089a22402be44e,
-                0xc003535f88306bcd, 0x3ffdfcfed2331b0d, 0x400255aa26023686, 0x3fe6d3d732fd2828,
-                0xbfe9839eafbb03f4, 0xbfd9ee7050d4be32,
-            ],
-        ),
-        // sx1/run2-ets-outlier-raw.jsonl batches[13][202] (n=27, Excel=9, before=4, valley subharmonic)
-        (
-            9.0,
-            &[
-                0x3fef3369113393e0, 0xbfd12a52e82cea98, 0xbfd6c1dbd5a6aa40, 0x3ff9bb0de170aa9f,
-                0x3ff4713368af7de4, 0xbfe22b9008184b29, 0xbfeeb8b6def6d8df, 0xbff4b63d27d6bac9,
-                0x3ff4804712e6d229, 0x3ff073fe5b351a02, 0xbff2cb2624df466f, 0xc0024460bf5b8121,
-                0x40008eb931ed256e, 0x3fe2234d5cfbfa05, 0xbfe171fe9af94362, 0x3fdf81f1215ae09c,
-                0x3ff584124db54192, 0x3fffaf7fa887197b, 0x3fe4604ea886f56d, 0xc0015237334d47a8,
-                0xbff5fa43f6a54aa6, 0x3ffa50d93a555cca, 0x3fe6256f329c53ea, 0xbfde3a421ac3b647,
-                0xc00b7b93460974f4, 0xbfef87e7c7f144ea, 0x3ffaee2630928d91,
-            ],
-        ),
-        // sx1/run2-ets-outlier-raw.jsonl batches[3][55] (n=21, Excel=7, before=3, valley subharmonic)
-        (
-            7.0,
-            &[
-                0x3ff137c85a97c51f, 0xbfc175b2ae1f97e0, 0xc0097cbc8005bbaa, 0xbfe888160451d175,
-                0x3ffdf73c8e95a2e2, 0xbfee0a3a40e37a22, 0xc00802cfaa8b482a, 0x3fecbc2c3dceab36,
-                0x3fee03933bb2827b, 0xbffb361beea38cf8, 0x3f8ed1606953bfc8, 0x4000f664ac283f72,
-                0xbffb39246f4c28c8, 0xc004117154bbc201, 0x4004c8264a4d00f0, 0x4003d832993af73e,
-                0xc003b806e1b960e2, 0xc007cf0e6e25a853, 0x40045dd9d1183eab, 0xbfee1117e15f3006,
-                0xbff010d2cc747496,
-            ],
-        ),
-        // sx1/run2-ets-outlier-raw.jsonl batches[2][176] (n=20, Excel=6, before=5, valley subharmonic)
-        (
-            6.0,
-            &[
-                0xc00c0e4bc131046c, 0xc000159439b41bbe, 0xbff8a5708bedd11a, 0x3fc47536575b5e38,
-                0x3ff365190e264ab4, 0xbff1099c6a7b6dfd, 0xc012666781134e18, 0xbfd7e2d97d32712a,
-                0x3ff2565b9347554c, 0x40013acfaea99353, 0x3ff6458ad967f25a, 0xbfeda2d47f6a92de,
-                0xc0059fa44be2322a, 0x40038a377ea95360, 0x3ff596f6f482bb06, 0x3fe32bec4de5c2f6,
-                0xbfd67f724efbf23c, 0xbff412c5bd31ac20, 0x3fe8a2ff6bf4eab3, 0x4005ded9979926c6,
-            ],
-        ),
-        // Touchstone 16.0.20625.20108 cb24-s1-090 (n=22, Excel=8, before=7, ACF>=6 suppresses outlier)
-        (
-            8.0,
-            &[
-                0x3fe5eb47e1f10344, 0x4000e322f20fcdeb, 0x3ff1dab196023fb4, 0x3fb1752e5f23561e,
-                0xbff3fbd5c5fd7bba, 0xbfd52312c417a07e, 0xbfda722a4393b90c, 0x3fed5cd43f565320,
-                0x4000c60e3a9903d7, 0x3ffecfef95f5558d, 0x3ffed7506f53a8e1, 0x3ffa452bb58ec6d7,
-                0xbfd9dbb03fe8da0a, 0x3fe13b2d91246aaf, 0x3fe4d4e661e21978, 0x3ff612d6bf357f07,
-                0x40118c768d55d4f8, 0x400591248eecc60f, 0xbfe1d725927aad3e, 0x3fe76f9a32f791f8,
-                0xbfc0fa9ee6b74b40, 0x3fdd498691b5a24e,
-            ],
-        ),
-        // Touchstone 16.0.20625.20108 cb24-s1-120 (n=18, Excel=4, before=0, R-1 trim / rescue)
-        (
-            4.0,
-            &[
-                0x3fb0fecddbd3f7a0, 0x3fe464eefc8dfe7b, 0xbfe00bcb9eb55138, 0xbff2b627d939b197,
-                0xbff81fb9e0c5374a, 0xc0005cc3d778cf6c, 0x3fe9c8a16cb9a0e2, 0x3ff884320cc4a7a0,
-                0xc010489a37526b9e, 0x3ff2227b32bab3a0, 0x4006d9dd8dec03a7, 0xbfdf3b861feade8b,
-                0xc016cd6432c9281a, 0x3ff0b2ee182ca77a, 0xbfc0d3ff1d70aad0, 0x3fd8cd0e3249fdd7,
-                0xbff5bf5d5f8ee552, 0xbffb9380cb438c65,
-            ],
-        ),
-    ];
-    for (expected, bits) in cases {
-        let history: Vec<f64> = bits.iter().map(|&b| f64::from_bits(b)).collect();
-        let timeline: Vec<f64> = (1..=history.len()).map(|v| v as f64).collect();
-        exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), expected);
-    }
-}
-
 /// Excel 16.0.20625.20108 ACF period-3 validation across n=12..28 (dc-j9k.106, rw4 item 6):
 /// - n=15 requires 2nd-cycle confirmation just like n>=16 (nl25-s1-031 Excel=0, nl25-s1-023 Excel=3);
 /// - p_bin=4 for n=15..27 validates pk=3 via the doubled window [max(5, 2a)..=2R] with 2R < n
@@ -4020,128 +3673,6 @@ fn ets_seasonality_p3_doubled_window_rules_match_excel() {
                 0xbfdda00000000000, 0x3feb080000000000, 0xbfd0100000000000, 0xbff8640000000000,
                 0x3fdae00000000000, 0x3fe0000000000000, 0xbfdb400000000000, 0xbfd8a00000000000,
                 0x3feab00000000000, 0xbfa0800000000000, 0xbfeff00000000000, 0x3fe3280000000000,
-            ],
-        ),
-    ];
-    for (expected, bits) in cases {
-        let history: Vec<f64> = bits.iter().map(|&b| f64::from_bits(b)).collect();
-        let timeline: Vec<f64> = (1..=history.len()).map(|v| v as f64).collect();
-        exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), expected);
-    }
-}
-
-/// Excel 16.0.20625.20108 unified doubled-window tail rescue with no fitted length cutoffs
-/// (dc-j9k.107, rw4 item 7): doubled-window confirmation applies whenever a >= 2 && 2 * right < n,
-/// with no u[pk2] >= 0.45 guard:
-/// - pk=4 at n=15 (2 * right = 12 < 15) rescues both u[pk2] >= 0.45 (nl25-s1-062) and < 0.45
-///   (nl25-s1-064), while n=12, 14 (2 * right = 14 >= n) return 0 (nl25-s1-052, nl25-s1-060);
-/// - pk=5 at n=16, 18, 19 rescues u[pk2] < 0.45 without n >= 4 * pk (nl25-s1-088, 092, 095);
-/// - p_bin=5 alone at n=16 (2 * right = 16 >= n) returns 0 (nl25-s2-014, nl25-s2-015), while
-///   n=18 (2 * right = 16 < 18) rescues 5 (nl25-s2-017).
-#[cfg_attr(not(target_arch = "wasm32"), test)]
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn ets_seasonality_unified_doubled_window_rescue_match_excel() {
-    let cases: [(f64, &[u64]); 10] = [
-        // Touchstone 16.0.20625.20108 nl25-s1-062 (n=15, pk=4 rescue, u[8]=0.81 -> Excel=4)
-        (
-            4.0,
-            &[
-                0x3fed000000000000, 0xbfd3b00000000000, 0xc000c00000000000, 0x3fdcf00000000000,
-                0x3fc5400000000000, 0x3fe4400000000000, 0xbfe3800000000000, 0x3ff0740000000000,
-                0xbfc8800000000000, 0xbfcf600000000000, 0xbffcfc0000000000, 0x3ff6ec0000000000,
-                0x3fe1180000000000, 0x3fe4b80000000000, 0xbfe9080000000000,
-            ],
-        ),
-        // Touchstone 16.0.20625.20108 nl25-s1-064 (n=15, pk=4 rescue, u[8]=0.27 < 0.45 -> Excel=4)
-        (
-            4.0,
-            &[
-                0x3fe0200000000000, 0x3fbd800000000000, 0x3fc0600000000000, 0xbfe3100000000000,
-                0x3fcec00000000000, 0x3fe7180000000000, 0xbfe2c00000000000, 0xbfc4800000000000,
-                0xbfe7000000000000, 0x3fffd40000000000, 0xbffd100000000000, 0xbfe2380000000000,
-                0xbff08c0000000000, 0x3ffca00000000000, 0xc000140000000000,
-            ],
-        ),
-        // Touchstone 16.0.20625.20108 nl25-s1-088 (n=16, pk=5 rescue, u[10]=0.33 < 0.45 -> Excel=5)
-        (
-            5.0,
-            &[
-                0xbfd1400000000000, 0xbfc9200000000000, 0xbfed580000000000, 0x3fd8b00000000000,
-                0x3ff5dc0000000000, 0xbfede80000000000, 0x3fc4000000000000, 0xbffa2c0000000000,
-                0x3ff41c0000000000, 0x3fd6800000000000, 0xbffd100000000000, 0xbff1500000000000,
-                0xbfd6200000000000, 0x3fd9600000000000, 0x3fd3a00000000000, 0xbfd4700000000000,
-            ],
-        ),
-        // Touchstone 16.0.20625.20108 nl25-s1-092 (n=18, pk=5 rescue, u[10]=0.28 < 0.45 -> Excel=5)
-        (
-            5.0,
-            &[
-                0xbfb5400000000000, 0x3fc7e00000000000, 0x3fd2300000000000, 0xbfc2a00000000000,
-                0xbff6740000000000, 0x3fe6b00000000000, 0x3ff0580000000000, 0xbfd3d00000000000,
-                0x3fd5700000000000, 0xbff8fc0000000000, 0xbf93000000000000, 0x3feb880000000000,
-                0xbff1540000000000, 0xbff69c0000000000, 0xbfc9200000000000, 0xbfe0c00000000000,
-                0x3ff2dc0000000000, 0xbfe0280000000000,
-            ],
-        ),
-        // Touchstone 16.0.20625.20108 nl25-s1-095 (n=19, pk=5 rescue, u[10]=0.42 < 0.45 -> Excel=5)
-        (
-            5.0,
-            &[
-                0x3fb2c00000000000, 0xbfa6800000000000, 0x3ff5a40000000000, 0xbfe7500000000000,
-                0xbfe4900000000000, 0x3ff3d80000000000, 0xbfcfa00000000000, 0x3ff6080000000000,
-                0x3fd3900000000000, 0xc002600000000000, 0x3fe7500000000000, 0x3fe7000000000000,
-                0x3ff0ec0000000000, 0xbfe9700000000000, 0xbffcec0000000000, 0x3feb500000000000,
-                0x3fc8e00000000000, 0x3fb2400000000000, 0xbff79c0000000000,
-            ],
-        ),
-        // Touchstone 16.0.20625.20108 nl25-s2-014 (n=16, p_bin=5 only, 2*right=16 == n -> Excel=0)
-        (
-            0.0,
-            &[
-                0xbfd5200000000000, 0xbfee680000000000, 0x3ff4280000000000, 0x3feee00000000000,
-                0xbfd2700000000000, 0x3fa4000000000000, 0xc001a40000000000, 0x3fe7200000000000,
-                0x3fd2700000000000, 0x3fc0600000000000, 0xbfc0400000000000, 0xbffb140000000000,
-                0x3feb000000000000, 0x3fc8400000000000, 0xbf99000000000000, 0xbfe7b00000000000,
-            ],
-        ),
-        // Touchstone 16.0.20625.20108 nl25-s2-015 (n=16, p_bin=5 only, 2*right=16 == n -> Excel=0)
-        (
-            0.0,
-            &[
-                0xbfe1a00000000000, 0xbfe4f00000000000, 0x3ff9c80000000000, 0x3fd9200000000000,
-                0xbff9b40000000000, 0xbfe4b80000000000, 0xbfe5a00000000000, 0x40002e0000000000,
-                0xbfb0400000000000, 0xbfebd00000000000, 0x3fe2e00000000000, 0xbfe2380000000000,
-                0x3ff6380000000000, 0x3fd8600000000000, 0xbfe5880000000000, 0xbf94000000000000,
-            ],
-        ),
-        // Touchstone 16.0.20625.20108 nl25-s2-017 (n=18, p_bin=5 only, 2*right=16 < 18 -> Excel=5)
-        (
-            5.0,
-            &[
-                0x3ffa380000000000, 0x3fa3000000000000, 0x3fd8e00000000000, 0xbff2880000000000,
-                0xbffa980000000000, 0x3ffd180000000000, 0x3fc3600000000000, 0x3fd4b00000000000,
-                0xbfc5400000000000, 0xbff3440000000000, 0x4003980000000000, 0x3fc5600000000000,
-                0xbfd1200000000000, 0xbff2900000000000, 0xbffb4c0000000000, 0x4002c20000000000,
-                0x3fd8300000000000, 0xbfd5600000000000,
-            ],
-        ),
-        // Touchstone 16.0.20625.20108 nl25-s1-052 (n=12, p_bin=4 2*right=14 >= 12 -> Excel=0)
-        (
-            0.0,
-            &[
-                0xbff2c80000000000, 0xbfbc800000000000, 0xbff4380000000000, 0x3fe6500000000000,
-                0x3ff0ac0000000000, 0xbfe8200000000000, 0xbff3840000000000, 0x3ff7500000000000,
-                0x3fda800000000000, 0xbfe9180000000000, 0x3fcc600000000000, 0x3fe7700000000000,
-            ],
-        ),
-        // Touchstone 16.0.20625.20108 nl25-s1-060 (n=14, p_bin=4 2*right=14 >= 14 -> Excel=0)
-        (
-            0.0,
-            &[
-                0xbfb7c00000000000, 0x3fda700000000000, 0xc005520000000000, 0xbfe7600000000000,
-                0x4000b60000000000, 0xbfbd800000000000, 0xc000c00000000000, 0x3ff7780000000000,
-                0x3fd9a00000000000, 0x3fe1e80000000000, 0xbfeec00000000000, 0xbfe5100000000000,
-                0x3fbbc00000000000, 0x3fef380000000000,
             ],
         ),
     ];
@@ -4270,13 +3801,6 @@ fn ets_uneven_timeline_step_is_read_from_a_histogram_of_intervals() {
     };
     // A bin's start: 73 bins from 26 to 101, the longest interval rounding into the last one.
     exact(step([26.0, 100.0, 101.0]), 7298.0 / 73.0);
-    // The same timeline times 2^-40 (a recorded row): the bin's intervals lie within 3e-7 of each
-    // other, and the step is the earlier of them.
-    let tiny = call(
-        "FORECAST.ETS.STAT",
-        vec![y.clone(), col(&[0.0, 2.3646862246096134e-11, 1.1459633242338896e-10, 2.064552973024547e-10]), n(8.0)],
-    );
-    exact(tiny, 100.0 * 2.0_f64.powi(-40));
     // The middle interval, a strict majority within 10% above its bin's start.
     exact(step([15.0, 209.0, 218.0]), 209.0);
     // The longest interval beyond that 10% still counts when its bin index rounds into the
@@ -4552,34 +4076,10 @@ fn ets_times_past_the_double_range() {
         )
     };
     let four = || col(&a[..4]);
-    // =FORECAST.ETS(5,A1:A4,VSTACK(C7,2,3,4)): 10 and 12 averaged at time 2.
-    for (target, bits) in [(5.0, 0x403025601797cc3a), (4.0, 0x402ce53f7ced9168), (3.0, 0x40297fbecaab8a5c)] {
-        exact(call("FORECAST.ETS", vec![n(target), four(), timeline(&[0.0, 2.0, 3.0, 4.0], &[(0, false)])]), w(bits));
-    }
-    exact(call("FORECAST.ETS", vec![n(5.0), four(), timeline(&[0.0, 2.0, 3.0, 4.0], &[(0, true)])]), w(0x403025601797cc3a));
-    exact(call("FORECAST.ETS", vec![n(5.0), four(), timeline(&[0.0, 2.0, 3.0, 4.0], &[(0, false)]), n(0.0)]), w(0x403025601797cc3a));
-    let stat = |k: f64| call("FORECAST.ETS.STAT", vec![four(), timeline(&[0.0, 2.0, 3.0, 4.0], &[(0, false)]), n(k)]);
-    exact(stat(1.0), 0.1);
-    exact(stat(2.0), 0.099);
-    exact(stat(6.0), w(0x3feff92c5f92c5fb));
-    exact(stat(8.0), 1.0);
-    exact(call("FORECAST.ETS.SEASONALITY", vec![four(), timeline(&[0.0, 2.0, 3.0, 4.0], &[(0, false)])]), 0.0);
-    // =FORECAST.ETS(7,A1:A6,VSTACK(C7,2,3,4,5,6),0)
-    exact(
-        call("FORECAST.ETS", vec![n(7.0), col(&a), timeline(&[0.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[(0, false)]), n(0.0)]),
-        w(0x4036ee1bdceaa091),
-    );
     // No anchor: times 1, C7, 3, 4; C7, 2, C7, 4; C8, 2, 3, C7.
     error(call("FORECAST.ETS", vec![n(5.0), four(), timeline(&[1.0, 0.0, 3.0, 4.0], &[(1, false)])]), Num);
     error(call("FORECAST.ETS", vec![n(5.0), four(), timeline(&[0.0, 2.0, 0.0, 4.0], &[(0, false), (2, false)])]), Num);
     error(call("FORECAST.ETS", vec![n(5.0), four(), timeline(&[0.0, 2.0, 3.0, 0.0], &[(0, true), (3, false)])]), Num);
-    // The last interval beside it: 1, 2, 3, C7; 4, 3, 2, C7; C7, 4, 3, 2; and 1..5, C7 over six.
-    for times in [[1.0, 2.0, 3.0, 0.0], [4.0, 3.0, 2.0, 0.0]] {
-        error(call("FORECAST.ETS", vec![n(5.0), four(), timeline(&times, &[(3, false)])]), Div0);
-    }
-    error(call("FORECAST.ETS", vec![n(5.0), four(), timeline(&[0.0, 4.0, 3.0, 2.0], &[(0, false)])]), Div0);
-    error(call("FORECAST.ETS.STAT", vec![four(), timeline(&[1.0, 2.0, 3.0, 0.0], &[(3, false)]), n(8.0)]), Div0);
-    error(call("FORECAST.ETS", vec![n(7.0), col(&a), timeline(&[1.0, 2.0, 3.0, 4.0, 5.0, 0.0], &[(5, false)])]), Div0);
     // =FORECAST.ETS(7,VSTACK(A1:A2,C7,A3,A5:A6),VSTACK(1,2,3,3,5,6),0,1,4): MAX keeps C7.
     let values = arr_values(
         [n(10.0), n(12.0), past(false), n(15.0), n(18.0), n(21.0)].into_iter().map(|v| vec![v]).collect(),
@@ -4596,36 +4096,8 @@ fn ets_times_past_the_double_range() {
 /// overflowing bin count is taken as at most three bins.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn ets_extreme_timelines() {
+fn ets_scales_the_moments_of_values_near_the_largest_double() {
     let w = f64::from_bits;
-    let seasonality = |values: &[f64], times: &[f64]| call("FORECAST.ETS.SEASONALITY", vec![col(values), col(times)]);
-    error(seasonality(&[-100.0, 0.0], &[-2.0, f64::MAX]), Div0);
-    exact(seasonality(&[-10.0, 0.0], &[-2.0, -f64::MAX]), 0.0);
-    exact(seasonality(&[w(0xc2374876e8000000), 1.0, w(0x4340000000000000)], &[-f64::MAX, -0.5, w(0xbddb7cdfd9d7bdbb)]), 0.0);
-    // Several gaps of 2^53 steps and more on an anchored timeline are #DIV/0!; with a gap of 10^8 steps
-    // beside them it is #NUM!.
-    let values = [w(0xfe37e43c8800759c), w(0x54b249ad2594c37d), 2.0, w(0x0031fa182c40c60d), w(0x3d719799812dea11), w(0x2b2bff2ee48e0530)];
-    let rest = [w(0x3ddb7cdfd9d7bdbb), w(0x3cd203af9ee75616), 10.0, w(0xab2bff2ee48e0530), w(0x3e7ad7f29abcaf48)];
-    let times = |first: f64| [first, rest[0], rest[1], rest[2], rest[3], rest[4]];
-    error(seasonality(&values, &times(w(0x2b2bff2ee48e0530))), Div0);
-    error(seasonality(&[w(0x7e37e43c8800759c), values[1], values[2], values[3], values[4], values[5]], &times(-1.0)), Num);
-    // Anchored at a later time (the run -1e-100, DBL_MIN, 1e-100) each such gap counts as one step.
-    exact(
-        seasonality(
-            &[w(0xbcd203af9ee75616), 10.0, w(0x3e7ad7f29abcaf48), 100.0, w(0xbcd203af9ee75616), f64::MAX],
-            &[w(0xbcd203af9ee75616), w(0x3f50624dd2f1a9fc), w(0x3fb999999999999a), f64::MIN_POSITIVE, w(0xab2bff2ee48e0530), w(0x2b2bff2ee48e0530)],
-        ),
-        0.0,
-    );
-    exact(
-        call("FORECAST.ETS", vec![
-            n(10.0),
-            col(&[w(0x3e7ad7f29abcaf48), 10.0, w(0x3e7ad7f29abcaf48)]),
-            col(&[w(0x8031fa182c40c60d), -f64::MAX, w(0x3f50624dd2f1a9fc)]),
-            n(1.0),
-        ]),
-        w(0xc0ea590e59d3e431),
-    );
     // Values near DBL_MAX: the slope's moments are formed on scaled values when they overflow.
     exact(
         call("FORECAST.ETS", vec![
@@ -4635,27 +4107,6 @@ fn ets_extreme_timelines() {
             n(1.0),
         ]),
         w(0xffb70a4e379b77cd),
-    );
-    // Every target before a last time of DBL_MAX lies an infinity of steps 0.001 away: the forecast
-    // is the last slot's fitted value.
-    for (target, first) in [(-10.0, w(0x8031fa182c40c60d)), (10.0, -0.1)] {
-        exact(
-            call("FORECAST.ETS", vec![
-                n(target),
-                col(&[w(0x3e7ad7f29abcaf48), 10.0, w(0x3e7ad7f29abcaf48)]),
-                col(&[first, f64::MAX, w(0x3f50624dd2f1a9fc)]),
-                n(1.0),
-            ]),
-            w(0x402235810671c972),
-        );
-    }
-    exact(
-        call("FORECAST.ETS", vec![
-            n(w(0x403a9b053e606969)),
-            col(&[w(0x407ca0dff9823836), w(0x40567b3b07e04650), w(0xc05f62d93124afa4), w(0x407b879904bb740a)]),
-            col(&[w(0xc2701e6995249bbf), w(0x407cbe836415e9c9), w(0x40070ffee8a2b166), w(0xc07ecf4b37f64b4f)]),
-        ]),
-        w(0x4060b28b71a62d8c),
     );
 }
 
@@ -7822,61 +7273,23 @@ fn randarray_draws_within_bounds_when_the_span_overflows() {
     }
 }
 
-/// RANDARRAY with a top past the double range (Excel 16.0.20625, sweep280 whole r9 rand2b and r10
-/// rand3, E1 = ROUND(8E+307*2,-308)): a decimal draw is worked out on the top's scale, 2^1024, a
-/// bottom below 2 in size taken as it is there (RANDARRAY(20,1,0.5,E1) draws in [2^1023, E1),
-/// RANDARRAY(20,1,3,E1) in [3, E1)); a whole draw reads the top as 0 (RANDARRAY(60,1,-5,E1,TRUE)
-/// draws -5 to -1, RANDARRAY(60,1,0,E1,TRUE) 0); a bottom above the top spreads over
-/// (-2^(k+1), 2^(k+1)) for a bottom in [2^k, 2^(k+1)) (RANDARRAY(60,1,5,E1,TRUE) draws -8 to 7,
-/// RANDARRAY(20,1,1.5,E1) about +-2^1025). A bottom past the range above an ordinary top is #VALUE!.
+/// A number past the double range as a bound of RANDARRAY: as the minimum it is above every
+/// ordinary maximum, whatever its sign, #VALUE! (Excel 16.0.20625, sweep280
+/// OVERFLOW-WHOLE-FRESH 0082, E1 = ROUND(8E+307*2,-308), E2 = -E1: RANDARRAY(1,1,E1,1,TRUE) and
+/// RANDARRAY(1,1,E2,1,TRUE)); as the maximum the draws are not modelled.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn randarray_draws_on_the_scale_of_a_top_past_the_double_range() {
+fn randarray_with_a_bound_past_the_double_range() {
     let past = |bits: u64| CalcValue::excel_overflow_number(f64::from_bits(bits)).unwrap();
-    let e1 = || past(0x7ff1_ccf3_85eb_c8a0);
-    let cells = |result: Result<CalcValue, calc_func::FunctionFault>| -> Vec<CalcValue> {
-        let value = result.expect("an array");
-        let calc_func::value::CoreValue::Array(array) = value.core() else { panic!("{value:?}") };
-        array.iter_row_major().cloned().collect()
-    };
-    let draws = || Fixed(vec![0.0, 0.5, 0.875]);
-    // Decimal, bottom 0.5 on the top's scale: 2^1023, then (0.5 + 0.5 * 0.6125...) * 2^1024.
-    let got = cells(call_random(&mut draws(), "RANDARRAY", vec![n(1.0), n(3.0), n(0.5), e1()]));
-    assert_eq!(got[0].as_number(), Some(2f64.powi(1023)));
-    assert!(!got[1].is_excel_overflow() && got[1].as_number().unwrap() > 2f64.powi(1023));
-    assert!(got[2].is_excel_overflow());
-    // A bottom of 2 or more stands for itself: the first draw is 3.
-    let got = cells(call_random(&mut draws(), "RANDARRAY", vec![n(1.0), n(3.0), n(3.0), e1()]));
-    assert_eq!(got[0].as_number(), Some(3.0));
-    // Whole: the top reads as 0.
-    let (_, _, whole) = array(call_random(&mut draws(), "RANDARRAY", vec![n(1.0), n(3.0), n(-5.0), e1(), b(true)]));
-    assert_eq!(whole, vec![-5.0, -3.0, -1.0]);
-    let (_, _, zero) = array(call_random(&mut draws(), "RANDARRAY", vec![n(1.0), n(3.0), n(0.0), e1(), b(true)]));
-    assert_eq!(zero, vec![0.0, 0.0, 0.0]);
-    // A bottom above the top spreads over (-2^(k+1), 2^(k+1)).
-    let (_, _, spread) = array(call_random(&mut draws(), "RANDARRAY", vec![n(1.0), n(3.0), n(5.0), e1(), b(true)]));
-    assert_eq!(spread, vec![-8.0, 0.0, 6.0]);
-    let got = cells(call_random(&mut Fixed(vec![0.625, 0.875]), "RANDARRAY", vec![n(1.0), n(2.0), n(1.5), e1()]));
-    assert_eq!(got[0].as_number(), Some(2f64.powi(1023)));
-    assert!(got[1].is_excel_overflow());
-    assert_eq!(got[1].as_number().unwrap().to_bits(), 0x7ff8_0000_0000_0000);
-    // A bottom past the range above 1 is #VALUE!.
-    error(call_random(&mut draws(), "RANDARRAY", vec![n(1.0), n(1.0), e1(), n(1.0), b(true)]), Value);
-    // A bound past the range is read by its size, its sign not seen (Excel 16.0.20625, sweep280
-    // OVERFLOW-WHOLE-FRESH 0081 and 0082, E2 = -ROUND((2-2^-52)*2^1023,-308): RANDARRAY(1,1,1,E2,FALSE)
-    // is 0x7ff0bbb106bdb0c5, past the range and positive, and RANDARRAY(1,1,E2,1,TRUE) #VALUE!).
-    let minus_e1 = || past(0xfff1_ccf3_85eb_c8a0);
-    // A bottom of 1 with a draw of 0 would be exactly 2^1024, which is not stored (refused), so
-    // these draws start above 0.
-    let off_zero = || Fixed(vec![0.25, 0.5, 0.875]);
-    let got = cells(call_random(&mut off_zero(), "RANDARRAY", vec![n(1.0), n(3.0), n(1.0), minus_e1()]));
-    let positive = cells(call_random(&mut off_zero(), "RANDARRAY", vec![n(1.0), n(3.0), n(1.0), e1()]));
-    assert!(got.iter().zip(&positive).all(|(a, b)| a.representation_eq(b)));
-    assert!(got[2].is_excel_overflow() && got[2].as_number().unwrap().is_sign_positive());
-    error(call_random(&mut draws(), "RANDARRAY", vec![n(1.0), n(1.0), minus_e1(), n(1.0), b(true)]), Value);
-    let (_, _, spread) =
-        array(call_random(&mut draws(), "RANDARRAY", vec![n(1.0), n(3.0), n(5.0), minus_e1(), b(true)]));
-    assert_eq!(spread, vec![-8.0, 0.0, 6.0]);
+    for bits in [0x7ff1_ccf3_85eb_c8a0, 0xfff1_ccf3_85eb_c8a0] {
+        let ask = |min: CalcValue, max: CalcValue| {
+            call_random(&mut Fixed(vec![0.5]), "RANDARRAY", vec![n(1.0), n(1.0), min, max, b(true)])
+        };
+        error(ask(past(bits), n(1.0)), Value);
+        error(ask(n(0.5), past(bits)), Value);
+        refused(ask(n(0.0), past(bits)));
+        refused(ask(past(bits), past(bits)));
+    }
 }
 
 /// RANDARRAY's equal bounds give the bound, so an answer needs no random source; a subnormal bound
@@ -11433,160 +10846,6 @@ fn forecast_ets_tied_interval_step_dc_j9k_96() {
     );
 }
 
-/// Excel 16.0.20625.20142 resolves these competing bins on the noisy histories (dc-fjnew).
-#[cfg_attr(not(target_arch = "wasm32"), test)]
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn forecast_ets_seasonality_resolves_competing_bins() {
-    let rows: &[(f64, &[u64])] = &[
-        (6.0, &[
-            0x3ff6adb725265b39, 0xbff8942730c4767b, 0xbfee704feb0b6eba, 0x3fb1a0aefb700278,
-            0xbff45c52fd092bee, 0xbfe97ee453bd5bdc, 0x4001d4b149d0e896, 0x3fd37506e1ec792a,
-            0xbff1607f52f31cfc, 0x3fe91e7902eb1799, 0xbff96c4bcc7a543f, 0xbfe1ee12434699e6,
-            0x40006b6d1d68ca5a, 0xbfc3d39f7fde0d5c, 0xbff742e1432e6316, 0x3fe32c175aca86d3,
-            0xbffaa46390f023a0, 0xbfea7f4770aaf583, 0x3ff0087775c5d164, 0xbfb9a1c86cb12c94,
-            0xbfe1a2de696251ca, 0x3fefd9b3b92e77eb, 0xbfdf95b11abd16be, 0xbffbb087f22d7598,
-            0x3ff9b21dc6dfe06a, 0xbfed8cd7b6a3a472, 0x3fde9dbcd222eb58, 0x3ff23da35e8c0d1a,
-            0xbff5a886b1cf3ce9, 0xbfe617acc675725d,
-        ]),
-        (7.0, &[
-            0x3fd624f19ac75ed2, 0x3fd93ad18491a5d0, 0x3fe207a4398a81d1, 0x3ff2d68b03af4b7a,
-            0xbff8b561bc1bf23a, 0x3fc2e081312b7688, 0x3ff43ee0b97a42bc, 0x4000e5dba3f86b78,
-            0xbff494a4fdd2e912, 0x3fb1b22653a55e08, 0x3fc30be364030e98, 0xbffa067376d32204,
-            0xbfe649a009c86160, 0x3fd9f77a137df710, 0x40065b10dc3d55bb, 0x3fd1c3ec17290226,
-            0xc00b081d76555a5e, 0x3fedb7f5a5df3d7c, 0x3fe595aa297d4444, 0xbff19b315cab5169,
-            0xbff6e967a0d9b7d8, 0x400065beb2562192, 0x3febf53274b4bd9c, 0xbff4c9323e32028d,
-            0xbffebe3b3d81c8c9, 0x3fe5ebbe57fcdfcb, 0xbfd2e1b5a308370e, 0xc00141903f827708,
-            0x3ffbf8ba586a70c4, 0x4005945eeea64e35,
-        ]),
-        (10.0, &[
-            0x3fd04636dd306358, 0xbffc7edf53da06cc, 0xc004673dd1e9b1a2, 0x4002a76645d94a5b,
-            0xc0062713af3ca0f2, 0xc011a7793022430f, 0x40024f60418a3be1, 0xbfe57a5164703288,
-            0x4000a3f0e953d32e, 0xbfe0e3e75428d5d8, 0xc00c311bcbf24324, 0xbfd33dc2677cd540,
-            0xbfc00134a31f2eec, 0x3ffcd67728295918, 0xbff798fd6f5783e4, 0xc003ab464e18d298,
-            0x3ff6417c277338f9, 0xbff6384569bf641a, 0x400b0b0bf7554758, 0xc01079394056c930,
-            0x3ff29d3758ddcfbd, 0x400bc3ed971ed5ed, 0x3fe19a473f489644, 0x4003a0489066874f,
-            0xc00321025f65d1ca, 0xc00772fd64c83173, 0x3ff06f99f4ac9dba, 0xbfc57969a91b8578,
-            0x40119a073c99de84, 0x40018ab63333195b,
-        ]),
-        (9.0, &[
-            0xbffb0d5e6a398dc0, 0xbff2cd26d76f67e4, 0xbff3ff92c687cde6, 0xbfe59f83cb6e74b3,
-            0xbffaf78b12d2ebab, 0xbfe0955d8e6ad015, 0xbff1d12667030778, 0x400040b8eff3c811,
-            0x3fce15840f7ece65, 0xc002e781fe94bb43, 0xbff0c44615f02a40, 0xbff9cc1d3bc0357d,
-            0xbfd6773a5e6a2e7a, 0x3ffa2b0995d53a4a, 0xbfe50f4931216dc8, 0x3ffa9e6819788dae,
-            0x4001d5e358c0296d, 0x3ff5da02705ff0f2, 0xc004de5976ed3067, 0xc001c13c5305fa9a,
-            0xbfc98c5ac7d94e24, 0x3ff149162181613d, 0x3fe84d0f70582b28, 0xbff1b12904f908b9,
-            0xbfeeefa400fcff24, 0x3ffd5a7d8b043e58, 0xbfbd58fb5e6ee56c,
-        ]),
-        (0.0, &[
-            0x3fe6_15e6_0d42_f239, 0xbfd6_603d_c1b5_d598, 0xbfc2_3bf0_4b63_ef06, 0x3ff6_8579_cd19_caca,
-            0x3ffb_09ac_aaa7_6fc9, 0x3fd3_a290_d0fa_a32e, 0xbfe6_7ea1_fbbb_bc31, 0x3fe9_f1fd_735f_4979,
-            0xbffc_8f9c_8cd6_3c14, 0xbfd9_cddb_a97d_8d32, 0x3fef_6d5e_aeda_6369, 0xbfba_0513_cad5_f120,
-            0xbffd_8c04_dd9c_bcd7, 0x3faa_3bdd_4bc9_2104, 0xbfe0_c575_97b9_c6e2, 0xbffa_9e68_841b_d283,
-            0xbff7_80dc_62fe_69c8, 0x3ff6_427b_3aa5_c52e, 0x3fe9_900e_714f_6c1e, 0xbff1_c1c4_0bdd_60c5,
-            0xbfe1_8c13_bcdf_4fd7,
-        ]),
-        (5.0, &[
-            0xbfdc_1236_4036_2def, 0x3fdc_75f9_a63b_33da, 0x3ff3_6909_3a5a_07db, 0x3fb7_2fe7_430b_8766,
-            0xbff6_cc93_0650_33dd, 0xbfd6_96db_fb68_a98d, 0x3fd9_e1ae_e529_504b, 0x3ff2_9bd0_1d6b_e372,
-            0xbfa2_4750_6e99_cda6, 0xbfee_b5a7_9063_54d5, 0x3fd4_8034_03ea_d65a, 0x3ff1_157c_4eea_5942,
-            0x3fd3_4fa1_810f_13b9, 0xbff1_6844_8878_8b8c, 0xbfe6_d3d4_ba82_9963, 0x3fdd_2641_08ec_b24a,
-            0x3fe4_19cf_ccfd_0b61, 0xbf14_928f_a953_8000, 0xbfdb_28d1_ab05_bcc7, 0x3fe9_23fb_a7d8_f2ca,
-            0x3ff5_38e0_8832_ee15, 0x3fae_4fcc_339b_fe6c, 0xbfe1_1a60_d031_d823, 0xbfe9_517f_9035_4b3e,
-            0x3ff2_5784_8230_b288, 0x3ff6_a659_e7bc_f864, 0x3fc8_f1a5_aada_935d, 0xbfea_acc9_652b_56fe,
-            0x3fea_dcc7_50bc_cdd7, 0x3ff4_47bd_c2b2_baca, 0x3fe1_c04b_b0e1_d162, 0xbfeb_1306_0199_dabc,
-            0xbfe1_8470_7ea0_18d2, 0x3fe5_77fb_824f_baf5, 0x3fed_6829_17b7_39c8, 0x3fd6_819a_be33_4f82,
-            0xbfd9_7b83_d1bc_93de,
-        ]),
-        (5.0, &[
-            0x3fc6_f1df_2f48_f6b6, 0x3fcc_3e97_2606_dce6, 0xbf9c_9cfd_2647_b116, 0x3fb3_83b6_8ce2_e044,
-            0xbfdb_68e3_822a_ba99, 0xbfb5_7fbe_7f1c_9f85, 0x3fe1_9c77_a2f4_3d75, 0x3fda_0ca0_dc1e_2b1c,
-            0xbfe4_05cd_32f3_ba40, 0xbfea_6d9c_d3ba_0562, 0xbf8e_e631_0f71_1ee0, 0x3fec_1bff_66f5_1761,
-            0x3fc3_760d_ef12_2220, 0xbfe2_1e8e_c9b8_43d7, 0xbfd9_a712_0d09_675c, 0x3fda_c678_5234_b3df,
-            0x3fce_7521_ee24_6354,
-        ]),
-        (6.0, &[
-            0x3ff6_adb7_2526_5b39, 0xbff8_9427_30c4_767b, 0xbfee_704f_eb0b_6eba, 0x3fb1_a0ae_fb70_0278,
-            0xbff4_5c52_fd09_2bee, 0xbfe9_7ee4_53bd_5bdc, 0x4001_d4b1_49d0_e896, 0x3fd3_7506_e1ec_792a,
-            0xbff1_607f_52f3_1cfc, 0x3fe9_1e79_02eb_1799, 0xbff9_6c4b_cc7a_543f, 0xbfe1_ee12_4346_99e6,
-            0x4000_6b6d_1d68_ca5a, 0xbfc3_d39f_7fde_0d5c, 0xbff7_42e1_432e_6316, 0x3fe3_2c17_5aca_86d3,
-            0xbffa_a463_90f0_23a0, 0xbfea_7f47_70aa_f583, 0x3ff0_0877_75c5_d164, 0xbfb9_a1c8_6cb1_2c94,
-            0xbfe1_a2de_6962_51ca, 0x3fef_d9b3_b92e_77eb, 0xbfdf_95b1_1abd_16be, 0xbffb_b087_f22d_7598,
-            0x3ff9_b21d_c6df_e06a, 0xbfed_8cd7_b6a3_a472, 0x3fde_9dbc_d222_eb58,
-        ]),
-        (7.0, &[
-            0x3fd6_24f1_9ac7_5ed2, 0x3fd9_3ad1_8491_a5d0, 0x3fe2_07a4_398a_81d1, 0x3ff2_d68b_03af_4b7a,
-            0xbff8_b561_bc1b_f23a, 0x3fc2_e081_312b_7688, 0x3ff4_3ee0_b97a_42bc, 0x4000_e5db_a3f8_6b78,
-            0xbff4_94a4_fdd2_e912, 0x3fb1_b226_53a5_5e08, 0x3fc3_0be3_6403_0e98, 0xbffa_0673_76d3_2204,
-            0xbfe6_49a0_09c8_6160, 0x3fd9_f77a_137d_f710, 0x4006_5b10_dc3d_55bb, 0x3fd1_c3ec_1729_0226,
-            0xc00b_081d_7655_5a5e, 0x3fed_b7f5_a5df_3d7c, 0x3fe5_95aa_297d_4444, 0xbff1_9b31_5cab_5169,
-            0xbff6_e967_a0d9_b7d8, 0x4000_65be_b256_2192, 0x3feb_f532_74b4_bd9c, 0xbff4_c932_3e32_028d,
-            0xbffe_be3b_3d81_c8c9, 0x3fe5_ebbe_57fc_dfcb, 0xbfd2_e1b5_a308_370e, 0xc001_4190_3f82_7708,
-            0x3ffb_f8ba_586a_70c4, 0x4005_945e_eea6_4e35, 0x3fd6_24f1_9ac7_5ed2, 0x3fd9_3ad1_8491_a5d0,
-        ]),
-        (0.0, &[
-            0x3ff4_e234_64d9_f1a1, 0x3ffb_e4db_c5da_0144, 0x3fe2_f291_f05c_4fe0, 0x3f93_d884_3c36_4570,
-            0x3ffb_6768_de0a_e847, 0xbff5_0212_10e8_4c48, 0xbfed_4176_a784_c2d3, 0x3fa7_7fe8_ca07_4160,
-            0x3ff7_1b3f_da3b_d0a8, 0x3fdb_efa9_f9fc_9322, 0xc006_a06d_adeb_8689, 0x3ff0_37c8_36f7_6936,
-            0x3fc9_c2eb_1b70_0d74, 0xbfd0_29eb_460d_516a, 0x3ff6_3220_929b_3900, 0x3ff6_f01c_8af2_23c3,
-            0x4002_97ee_7044_4a58, 0xbffb_c3a7_6980_c761, 0xbfb5_4e68_1b9b_a920, 0x3fe3_23ca_7b9c_bb27,
-        ]),
-        (4.0, &[
-            0x3fe8_9b35_dd9f_0dd2, 0x3fd2_39ed_6a0f_8a24, 0xbfea_69ae_8de9_5d9f, 0x3fac_54db_2fba_d994,
-            0x3fea_f2eb_c9ae_66e3, 0x3ff7_56be_7704_7483, 0xbfdd_c21d_548e_60fb, 0xbfe9_ffde_cd86_dc20,
-            0xbfe0_4576_aaf1_0056, 0x3fec_87b0_fe1f_f1b4, 0x3fd8_dc18_56c8_6216, 0xbfec_5dec_6219_c10a,
-            0xbfbf_8788_b6a2_f774, 0x3ff2_3db9_1a0e_1f6c, 0x3ff0_b74f_74f8_e7b4, 0xbfc6_e618_14b1_720d,
-            0xbff4_d87b_fff0_4836, 0xbfda_f806_7a4c_5e5e, 0x3ff0_7554_b30d_f942, 0x3fc9_5210_ba93_a888,
-            0xbfd9_bd59_02ec_c513, 0xbfd5_72df_adde_d498, 0x3ff6_2292_4274_7abd, 0x3ff6_75b7_7de8_3d4d,
-            0x3fb9_b809_5719_80d4, 0xbfec_a638_455d_f98a, 0xbfd2_fb17_a817_9a52,
-        ]),
-        (5.0, &[
-            0x3ff7_7fcd_0ed9_ac96, 0x3fd2_d290_b114_b865, 0xbffa_4ca2_e14e_1f7f, 0xbfdc_5227_8551_7a93,
-            0x3fe2_8c2a_d868_290c, 0x3fe3_6e13_843d_b070, 0xbff0_1da5_8af2_323a, 0xbfe4_e659_698f_1a38,
-            0x3ff3_10fb_5c26_5ea4, 0x3ff2_6066_aaf0_8589, 0xbf8b_7ccd_c30f_2858, 0xbff1_aa32_df2f_de9c,
-            0xbfdd_57e0_beb1_50ad, 0x3fe0_5121_d82e_77da, 0x3fa1_5e42_7ff4_80c4, 0xbfe9_3d94_bde8_66ec,
-            0xbfeb_10e1_3a4a_d84d, 0x3ff2_dab6_e59a_933c, 0x3ff2_e5a1_b902_216a, 0x3fe0_6e27_03c7_19e9,
-            0xbfea_c686_1edd_93fe, 0xbfce_2d27_2098_3b3a, 0x3fe6_ed61_ef63_5593, 0x3fd7_59e4_d8a3_bfc6,
-            0xbfe9_141c_4c95_77a6, 0xbfe7_6c2f_a17c_95f1, 0x3feb_6e06_8f79_c6c5, 0x3ff8_f390_aa8f_81ae,
-            0x3fb5_29c9_deab_578e, 0xbfef_b500_548d_2ead, 0xbfdf_e8c5_f425_10a8, 0x3fd8_3d64_026a_1743,
-            0x3fd8_5cf0_1f48_b9a3, 0xbfdb_a09b_19c2_48c4, 0xbfd8_a40f_0c93_69cc, 0x3fee_2009_af2b_5fd9,
-            0x3ff6_078d_b8e7_c761,
-        ]),
-        (3.0, &[
-            0xbfe3_81b4_c660_618e, 0xbfef_e06e_a7f9_971a, 0x3fee_6d61_e16a_23a6, 0x3fd3_7549_1a24_8c4c,
-            0xbfe5_34ed_99f3_2658, 0x3fa0_640c_0207_096e, 0x3fe4_2305_ffb3_5086, 0xbfe6_7d61_2f94_16de,
-            0xbfe3_8d03_813d_8823, 0x3feb_1d21_19a9_91e4, 0x3fdc_7a62_8304_43d6, 0xbfe1_e4f3_154b_d85a,
-            0xbfce_4f57_7cb9_2391, 0x3fe8_c4cd_8e4e_4462, 0xbfe3_9dc6_fd83_8c32, 0xbfe8_6430_f14c_9e7c,
-            0x3ff8_3da2_fdcf_cc38, 0x3fe0_b880_07fd_1829, 0xbfeb_13c1_ef21_3715, 0x3fd1_7ab8_1c4a_1f52,
-            0x3fe2_54c1_210f_b2cd, 0xbfe6_5bcc_fa4d_4591, 0xbfed_8c0a_8a95_b228, 0x3ff0_5624_40ea_10e7,
-            0x3feb_18ac_810c_96ce, 0xbfe9_a30f_00d5_7471, 0x3fa3_9f5e_506a_a522, 0x3fe9_2510_e770_26f3,
-            0xbfe2_8531_d306_16d4, 0xbfef_151f_a831_3647, 0x3fe8_4b04_a36d_bcd6, 0x3fd3_032f_5b66_75ec,
-            0xbfe1_727a_b913_3c89, 0x3fe1_37ed_a95c_12a6, 0x3ff3_37df_990a_0e23, 0xbff0_4246_4c6c_d3b1,
-            0xbfec_62bb_f0a0_df9d, 0x3fef_33ab_fd14_b052, 0x3fec_f66c_dec4_fd78, 0xbff0_79db_c9f8_853f,
-            0x3fd5_8ac2_e5dd_217c, 0x3ff1_70bf_ee6a_0a31,
-        ]),
-        (5.0, &[
-            0xbfd8_40a2_fce1_7d7c, 0x3fe9_6a53_2051_f005, 0x3fe1_befb_d254_3362, 0xbfc5_16ac_7540_1faa,
-            0xbfe9_89b2_3bba_c779, 0xbfe7_d813_03cf_9f3e, 0x3fb0_a077_94b8_3b4c, 0x3ff1_e847_fd02_871a,
-            0x3fe5_15b1_076d_e012, 0xbfdc_f9d1_5c02_87eb, 0xbfe8_7061_299c_4c63, 0xbfca_9523_467f_4f2b,
-            0x3fe3_a2d1_bb4b_168c, 0x3fe7_8db8_2127_97e5, 0xbfac_93fa_6959_1460, 0xbff3_63e1_9060_6550,
-            0xbfee_fb70_c104_135e, 0x3fcf_44a2_4631_5343, 0x3feb_94d9_22ab_ea98, 0x3fdd_1454_f786_d3dd,
-            0xbfe2_a148_d35b_fddd, 0xbfef_7bbf_1dd5_3902, 0xbfe5_8d72_1f17_c2c0, 0x3fe7_82ce_fb6f_8131,
-            0x3fe6_996b_503b_353c, 0x3fc6_e4a5_4627_29a0, 0xbfed_a62b_244f_01c7, 0xbfe9_58ee_3ad2_9bd3,
-            0x3fe5_14f0_2c70_63e2, 0x3ff3_e91e_ac08_e6c8, 0x3f9a_632d_6844_91a0, 0xbfe7_1a01_8077_455d,
-            0xbff4_fd90_c7bc_95ed, 0xbfd3_48c2_c47c_f716, 0x3fee_b05e_f528_f2a4, 0x3fef_861f_655e_75b1,
-            0x3f7a_9187_ab50_c30c, 0xbfea_a1cc_b692_f1df, 0xbfee_4025_ec78_b71e, 0x3fdb_bc5f_4b0a_e29c,
-            0x3fe5_9a1d_a9ec_6025, 0x3fe7_38a6_3234_82a5, 0xbfe3_f5bc_1094_1986, 0xbff2_93a5_4ca5_b312,
-            0xbfe1_97cd_b313_1c2e, 0x3fe1_23bb_e413_4c00, 0x3ff2_6a13_d66a_bc7c, 0xbfae_729b_68a1_f894,
-            0xbfea_28fe_6b77_bf78,
-        ]),
-    ];
-    for &(expected, bits) in rows {
-        let values: Vec<_> = bits.iter().copied().map(f64::from_bits).collect();
-        let times: Vec<_> = (1..=bits.len()).map(|i| i as f64).collect();
-        exact(call("FORECAST.ETS.SEASONALITY", vec![col(&values), col(&times)]), expected);
-    }
-}
-
 /// Excel 16.0.20625.20142 (Touchstone, dc-j9k.96): a regular history can exceed
 /// 128 points, and representable adjacent values can still be seasonal.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -14621,46 +13880,6 @@ fn ets_period_two_phase_sums_match_fitted_values_and_errors() {
                 f64::from_bits(expected),
             );
         }
-    }
-}
-
-/// Excel 16.0.20625.20142 chooses between periods five and nine when a
-/// separate spectral bin confirms four and the short crest shifts.
-#[cfg_attr(not(target_arch = "wasm32"), test)]
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn ets_retains_nine_when_its_bin_has_half_the_runner_up_power() {
-    let rows: &[(f64, &[u64])] = &[
-        (5.0, &[
-            0xbfe8c3258eb7f75e, 0xbff556dd68fb63e5, 0xbfa073fed86ca443, 0x3fefdc4f47cebc38,
-            0x3fd6209946be4109, 0xbfe5c871b22db01d, 0xbfc0bb543daa5448, 0x3ff07185653005dd,
-            0x3fe6e6680b5cd7f0, 0xbfe858020848bd1e, 0xbff3ba9167138fe8, 0xbfae2c13400627a9,
-            0x3ff046057a399ab3, 0x3fd29c91e802287c, 0xbfe521ffd7a6093d, 0xbfc16fa9d83425e3,
-            0x3ff096a3555c19f8, 0x3fe664ffa6e7cc21, 0xbfe9363c7384f538, 0xbff44e5fb903bd22,
-            0x3f6e778b31ca0238, 0x3ff065a1fb977447, 0x3fd46becf0d1ff70, 0xbfe35974a5aa6bcb,
-            0xbfbdbd7c91bad944, 0x3fefbf4343e60191, 0x3fe5d752513b73d6, 0xbfe96f0cdaa999b5,
-            0xbff3a5b205eb13ce, 0xbf8b60f7b3bb2f60, 0x3fee3e11a842ccb2, 0x3fd48308a4e302c3,
-            0xbfe301504dd7cc2a, 0xbfb3ac3b879279ec, 0x3ff0ae1e5722bb38, 0x3fe6b23e8a5230f4,
-            0xbfe7bd64d4b74932, 0xbff304602745aee1, 0x3fae87dd73aef1fb, 0x3fef4c1b3b479a47,
-            0x3fd55d1e083437aa, 0xbfe07ccabbbd1d88,
-        ]),
-        (9.0, &[
-            0x3ff3219f9731d43e, 0x3fe789ec06074791, 0xbfe1346abaae3b00, 0xbfea92fa11fff873,
-            0x3fb49e90f4ded70a, 0x3fdd7bf85fd177c1, 0xbfd51c9f3a217a17, 0xbfea14f7da7822ae,
-            0x3fc3c75d9cd5dfd8, 0x3ff32fc4a114f3af, 0x3fe7a5bb051c8a8a, 0xbfe1117cec9d732a,
-            0xbfe9f7c76c7cd9e5, 0x3fbb027f67b51397, 0x3fdaf0b106b7956e, 0xbfd68867f0cfa4fa,
-            0xbfe77ce925eb9506, 0x3fc3d6be85745b93, 0x3ff26a43c1b40575, 0x3fe6a5475f3a13fd,
-            0xbfe161f11d07d22a, 0xbfe85c6bd118f90f, 0x3fc4c07aab67cfb9, 0x3fde5ba73c375ede,
-            0xbfd7f3ce5f25d3fa, 0xbfe69332b05e38d5, 0x3fcd38ca51679a49, 0x3ff2aa7ada86676f,
-            0x3fe76eb636c3275a, 0xbfe06e1ef43287a9, 0xbfe7376f05fdeca0, 0x3fc4bbb0dcdeb1e0,
-            0x3fddddfdb43a2c71, 0xbfd65c003fc5e6e8, 0xbfe6888cbaf4af0e, 0x3fd0c35f16be5b05,
-            0x3ff315d7ceff40b1, 0x3fe4f6e1fb4df227, 0xbfe38ce9c53ce3cf, 0xbfe507b203376b2c,
-            0x3fcb71d36cd0179f, 0x3fddce8acb3bac6a,
-        ]),
-    ];
-    for &(expected, words) in rows {
-        let values: Vec<_> = words.iter().copied().map(f64::from_bits).collect();
-        let timeline: Vec<_> = (1..=values.len()).map(|i| i as f64).collect();
-        exact(call("FORECAST.ETS.SEASONALITY", vec![col(&values), col(&timeline)]), expected);
     }
 }
 

@@ -96,8 +96,8 @@ host level (skin 0). The Formula Explorer is also a tool inside DNA Calc.
    function is in `docs/plan/RESEARCH_SOURCES.md`: four source tiers, and an analyst/implementer
    split for sources whose code we may not use.
 
-   `cargo xtask sweep` runs the slow and structural validation: the three architecture checks
-   (dependencies, os-imports, wasm-refusal), the licence ledger (every path it lists is a tracked file), the dependency ceiling (dna-onecalc and
+   `cargo xtask sweep` runs the slow and structural validation: the four architecture checks
+   (dependencies, os-imports, wasm-refusal, and views: every `dna-view-*` crate has its layering rule and Classic stays one declaration), the licence ledger (every path it lists is a tracked file), the dependency ceiling (dna-onecalc and
    dna-formula-ui never reach calc-engine or calc-host, and may use calc-doc; dna-onecalc-desktop
    reaches no calc-host and no calc-engine; dna-calc does not depend on dna-onecalc, nor dna-calc-desktop), the portable packages' tests in headless Chrome and Firefox (a test that is
    neither run there nor marked `Native-only:` fails it), and xtask's acceptance suite. It takes

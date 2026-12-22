@@ -34,6 +34,11 @@
     gap: var(--dna-gap-3);
     align-items: start;
 }
+.dna-page-scope { margin-block: var(--dna-gap-3); }
+.dna-page-scope > summary > h2 { display: inline; }
+.dna-page-scope h3 { margin-block: var(--dna-gap-3) var(--dna-gap-1); font-size: 1rem; }
+.dna-page-scope ul { display: grid; gap: var(--dna-gap-1); margin: 0; padding-inline-start: var(--dna-gap-4); }
+.dna-page-scope :is(section > p, section li) { margin: 0; overflow-wrap: anywhere; }
 .dna-page-control { display: grid; gap: var(--dna-gap-1); }
 .dna-page-control-selected {
     outline: 2px solid var(--dna-amber-ink);
@@ -292,12 +297,12 @@
     padding: var(--dna-gap-2) var(--dna-gap-3);
 }
 .dna-dialog-docked h2 { font-size: 1rem; margin-block: 0 var(--dna-gap-1); }
-/* Classic's stage is a column: a docked dialog's strip first, then the grid in what is left. */
-.dna-classic-stage { display: flex; flex-direction: column; flex: 1 1 auto; min-inline-size: 0; min-block-size: 0; }
-.dna-classic-stage > .dna-sheet { flex: 1 1 0; min-block-size: 0; }
+/* The stage of a composed view (Classic) is a column: a docked dialog's strip first, then the grid in what is left. */
+.dna-composed-stage { display: flex; flex-direction: column; flex: 1 1 auto; min-inline-size: 0; min-block-size: 0; }
+.dna-composed-stage > .dna-sheet { flex: 1 1 0; min-block-size: 0; }
 .dna-classic-chart-sheet { flex: 1 1 0; min-block-size: 0; overflow: auto; padding: var(--dna-gap-5); }
 /* The Model map's Classic companion keeps its least height through the column. */
-.dna-map-companion > .dna-classic-stage > .dna-sheet { min-block-size: 9rem; }
+.dna-map-companion > .dna-composed-stage > .dna-sheet { min-block-size: 9rem; }
 .dna-dialog-docked[open] { flex: 0 0 auto; overflow: auto; }
 .dna-find-results { inline-size: 100%; border-collapse: collapse; }
 .dna-find-results :is(th, td) { text-align: start; padding: 2px var(--dna-gap-2); border-block-end: 1px solid var(--dna-line); }

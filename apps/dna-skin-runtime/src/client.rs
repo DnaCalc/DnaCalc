@@ -1585,7 +1585,11 @@ impl Client {
         }
         self.next_batch += 1;
         batch.id = self.next_batch.to_string();
-        batch.selection_seq = Some(selection.seq);
+        // A page's own control names its cell, so a selection that moves meanwhile does not matter.
+        let bound_only = batch.changes.iter().all(|change| {
+            matches!(change, Change::Model(ModelChange::EnterBound { .. } | ModelChange::IncrementBound { .. }))
+        });
+        batch.selection_seq = (!bound_only).then_some(selection.seq);
         self.send(
             WorkbookRequest::Preview {
                 batch: batch.clone(),
@@ -2160,11 +2164,18 @@ fn expand_grouped_change(batch: &mut Batch, selection: &Selection, submission: S
         return Err(Refusal::StaleSelection);
     }
     if let ModelChange::FormatCells { areas, format } = change {
-        if submission != Submission::Direct || format.merge.is_some() {
+        if submission != Submission::Direct {
             return Err(unsupported());
         }
         if !matches!(&selection.target, SourceRef::Cells { areas: confirmed, .. } if confirmed == areas) {
             return Err(Refusal::StaleSelection);
+        }
+        // Merging plans each sheet by its own merged cells and contents.
+        if format.merge.is_some() {
+            batch.changes = selection.grouped.iter().map(|&sheet| Ok(Change::Model(ModelChange::FormatCells {
+                areas: areas_on_sheet(sheet, areas)?, format: format.clone(),
+            }))).collect::<Result<_, Refusal>>()?;
+            return Ok(());
         }
         // All members must patch the same style table. Keep the explicit rectangles
         // in one change so recovery can replay it without the original tab selection.
@@ -2173,6 +2184,18 @@ fn expand_grouped_change(batch: &mut Batch, selection: &Selection, submission: S
             selected.extend(areas_on_sheet(sheet, areas)?);
         }
         batch.changes = vec![Change::Model(ModelChange::FormatCells { areas: selected, format: format.clone() })];
+        return Ok(());
+    }
+    if let ModelChange::StepIndent { areas, more } = change {
+        let mut selected = Vec::new();
+        for &sheet in &selection.grouped {
+            selected.extend(areas_on_sheet(sheet, areas)?);
+        }
+        batch.changes = vec![Change::Model(ModelChange::StepIndent { areas: selected, more: *more })];
+        return Ok(());
+    }
+    if let Some(repeated) = selection.grouped.iter().map(|&sheet| repeated_on(change, source, sheet)).collect::<Option<Vec<_>>>() {
+        batch.changes = repeated.into_iter().map(Change::Model).collect();
         return Ok(());
     }
     let mut changes = Vec::new();
@@ -2203,6 +2226,36 @@ fn expand_grouped_change(batch: &mut Batch, selection: &Selection, submission: S
     }
     batch.changes = changes;
     Ok(())
+}
+
+/// A change of `source`'s rows, columns or cells, as it stands on another sheet of the group: Excel repeats
+/// these on every selected worksheet. `None` for any other change, or one that names other cells.
+fn repeated_on(change: &ModelChange, source: Sheet, sheet: Sheet) -> Option<ModelChange> {
+    let area = |area: &Area| {
+        let on = |at: Key| (Sheet(at.0, at.1) == source).then_some(Key(sheet.0, sheet.1, at.2, at.3));
+        Some(Area(on(area.0)?, on(area.1)?))
+    };
+    let areas = |areas: &[Area]| areas.iter().map(area).collect::<Option<Vec<_>>>();
+    let mut repeated = change.clone();
+    match &mut repeated {
+        ModelChange::InsertCells { selected, .. }
+        | ModelChange::DeleteCells { selected, .. }
+        | ModelChange::FillRange { selected, .. }
+        | ModelChange::FillSeries { selected, .. }
+        | ModelChange::FlashFill { selected } => *selected = area(selected)?,
+        ModelChange::ExtendFill { from, to, .. } | ModelChange::MoveRange { from, to, .. } | ModelChange::ExtendFillWithChoice { from, to, .. } => {
+            (*from, *to) = (area(from)?, area(to)?);
+        }
+        ModelChange::MergeAcross { areas: selected } => *selected = areas(selected)?,
+        ModelChange::SetRowsHidden { sheet: at, .. }
+        | ModelChange::SetColumnsHidden { sheet: at, .. }
+        | ModelChange::SetAxisSize { sheet: at, .. }
+        | ModelChange::GroupBands { sheet: at, .. }
+        | ModelChange::OutlineDetail { sheet: at, .. }
+        | ModelChange::OutlineLevel { sheet: at, .. } if *at == source => *at = sheet,
+        _ => return None,
+    }
+    Some(repeated)
 }
 
 pub fn cell_source(at: Key) -> SourceRef {
@@ -2597,6 +2650,32 @@ mod tests {
             assert_eq!(client.deliver(welcome(hello, 0, &[], incarnation)).status, told);
         }
         assert_eq!(client.application_status(), None);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_page_control_does_not_depend_on_the_selection() {
+        let bound = || calc_skin::Bound {
+            anchor: calc_skin::AnchorId(std::num::NonZeroU128::MIN),
+            address: "A1".into(),
+        };
+        let count = Change::Model(ModelChange::IncrementBound { bound: bound() });
+        let clear = Change::Model(ModelChange::ClearContents { areas: vec![Area(A1, A1)] });
+        for (changes, seq) in [(vec![count.clone()], None), (vec![count, clear], Some(1))] {
+            let mut client = opened();
+            client.submit(Batch {
+                id: String::new(),
+                workbook: Some(WorkbookId(1)),
+                base: Some(Revision(0)),
+                expects: Vec::new(),
+                selection_seq: None,
+                label: None,
+                changes,
+            });
+            let (_, request) = sent(&mut client).pop().unwrap();
+            let WorkbookRequest::Preview { batch, .. } = request else { panic!("expected a preview") };
+            assert_eq!(batch.selection_seq, seq);
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

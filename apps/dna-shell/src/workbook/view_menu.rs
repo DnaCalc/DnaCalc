@@ -50,18 +50,30 @@ fn groups(session: Session) -> Vec<Vec<CommandNode>> {
         groups.push(vec![CommandNode::menu("views.beside", "Beside this view", beside)]);
     }
     let docks = session.docks();
+    let commands = session.command_descriptors();
+    // A tool about the selected cell is named by what it does with that cell.
+    let label = |dock: &dna_kit::DockSpec| match dock.panel.is_none() && !dock.movable {
+        true => commands.iter().find(|command| command.id == dock.command)
+            .map_or_else(|| dock.label.clone(), |command| command.label.clone()),
+        false => dock.label.clone(),
+    };
     let tools: Vec<_> = now.resolved.tools.iter()
         .filter_map(|command| docks.iter().find(|dock| dock.command == *command))
-        .map(|dock| CommandNode::toggle(&format!("{TOOL}{}", dock.id), &dock.label, &dock.command))
+        .map(|dock| CommandNode::toggle(&format!("{TOOL}{}", dock.id), &label(dock), &dock.command))
         .collect();
     if !tools.is_empty() {
         groups.push(tools);
     }
     if now.can_amend() {
-        groups.push(vec![
-            CommandNode::button("views.new", "New Custom view…", studio::NEW_VIEW),
-            CommandNode::button("views.arrange", "Arrange views…", arranging::OPEN),
-        ]);
+        let mut change = vec![CommandNode::button("views.new", "New Custom view…", studio::NEW_VIEW)];
+        if let Some(document) = session.document() {
+            change.push(CommandNode::button("views.edit", "Edit this view…", studio::EDIT_VIEW));
+            if document.source.chrome.ribbon.as_ref().and_then(dna_kit::ribbon::renewal).is_some() {
+                change.push(CommandNode::button("views.renew-ribbon", "Take the new Excel ribbon…", studio::RENEW_RIBBON));
+            }
+        }
+        change.push(CommandNode::button("views.arrange", "Arrange views…", arranging::OPEN));
+        groups.push(change);
     }
     groups
 }

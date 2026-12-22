@@ -116,6 +116,9 @@ fn validation_editor(
     let Some(list) = host.validation_list(at) else {
         return Ok(query::InputEditor::Field);
     };
+    // Excel enters a choice from a list written in the rule as if it had been typed, and copies the value
+    // of a list of cells, so there text stays text (dc-w8t2e).
+    let typed = host.validation_list_is_typed(at);
     let mut choices = Vec::with_capacity(list.len());
     for value in list {
         meter.work(1, 0, 0)?;
@@ -125,7 +128,7 @@ fn validation_editor(
         let Ok(label) = String::from_utf16(&value) else {
             return Ok(query::InputEditor::Field);
         };
-        choices.push(query::InputChoice { entry: format!("'{label}"), label });
+        choices.push(query::InputChoice { entry: if typed { label.clone() } else { format!("'{label}") }, label });
     }
     if allow_blank {
         choices.push(query::InputChoice { label: "Blank".into(), entry: String::new() });
@@ -149,7 +152,9 @@ fn column_entries(
                 entries.push(value);
             }
         }
-        return Ok(query::ColumnEntryChoices { validation: true, entries, filter: None });
+        return Ok(query::ColumnEntryChoices {
+            validation: true, typed: host.validation_list_is_typed(at), entries, filter: None,
+        });
     }
 
     if use_validation && let Some(area) = calc_host::filter_header_area(host, at) {
@@ -158,7 +163,7 @@ fn column_entries(
             .map_err(|reason| Refusal::Excel { reason })?;
         let filter = query::ColumnFilterChoices { values, blank };
         meter.charge_bytes(&filter)?;
-        return Ok(query::ColumnEntryChoices { validation: false, entries: Vec::new(), filter: Some(filter) });
+        return Ok(query::ColumnEntryChoices { validation: false, typed: false, entries: Vec::new(), filter: Some(filter) });
     }
 
     let area = calc_host::adjacent_column_area(host, at);
@@ -181,7 +186,7 @@ fn column_entries(
             }
         }
     }
-    Ok(query::ColumnEntryChoices { validation: false, entries: entries.into_values().collect(), filter: None })
+    Ok(query::ColumnEntryChoices { validation: false, typed: false, entries: entries.into_values().collect(), filter: None })
 }
 
 pub(crate) fn raw(value: &CalcValue) -> RawValue {
@@ -529,6 +534,8 @@ pub(crate) fn invalidated(
         WorkbookQuery::PageSetup { .. } => authored,
         // The theme is the file's.
         WorkbookQuery::ColorPalette => false,
+        // So are the properties, and nothing here edits them.
+        WorkbookQuery::Properties => false,
         WorkbookQuery::ConditionalRules { .. } => authored,
         WorkbookQuery::ValidationRule { .. } => authored,
         WorkbookQuery::FormulaNames { .. } => authored,
@@ -540,6 +547,7 @@ pub(crate) fn invalidated(
         WorkbookQuery::InputCandidates { .. } | WorkbookQuery::OutputCandidates { .. } => {
             authored || recalculated
         }
+        WorkbookQuery::CalculationScope { .. } => authored || presentation || recalculated,
         WorkbookQuery::Objects { .. } => authored || recalculated || rtd_changed,
         WorkbookQuery::ChartImage { comparison, .. } => {
             authored || recalculated || rtd_changed || (comparison.is_some() && presentation)
@@ -924,7 +932,7 @@ fn trial_for(state: &State, at: Key, budget: Budget) -> Result<Trial, Refusal> {
         trial.number_format = format.into();
     }
     let precedents = if matches!(input, Some(calc_doc_model::CellInput::Formula(_))) {
-        trial.formula = calc_formula_kernel::display::formula(&entry_text(input));
+        trial.formula = calc_host::shown_formula_text(host.model(), cell, &entry_text(input));
         let areas = host.precedents(cell)
             .ok_or_else(|| invalid("Calculate the workbook to capture this formula's inputs."))?;
         if areas.iter().any(|area| area.contains(cell)) {
@@ -1071,7 +1079,10 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
         Some(calc_doc_model::CellInput::Formula(_))
     );
     let input = if formula {
-        calc_formula_kernel::display::formula(&input)
+        calc_host::shown_formula_text(host.model(), at, &input)
+    } else if projected.input().is_none() {
+        // What a data table fills shows its `=TABLE(…)`.
+        calc_host::shown_formula(host.model(), at).unwrap_or(input)
     } else {
         input
     };
@@ -1213,6 +1224,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         | WorkbookQuery::Structure { .. }
         | WorkbookQuery::OutputCandidates { .. } => Some("Choose a smaller worksheet area"),
         WorkbookQuery::InputCandidates { .. } => Some("Choose a smaller worksheet area or open Forms maker"),
+        WorkbookQuery::CalculationScope { .. } => Some("Show fewer results on the page"),
         WorkbookQuery::Objects { .. } => Some("Choose a sheet with fewer objects or increase the budget"),
         WorkbookQuery::ChartImage { .. } => Some("Choose a chart with fewer points"),
         WorkbookQuery::Deps { .. } => Some("Choose a smaller area or dependency depth"),
@@ -1352,6 +1364,9 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::OutputCandidates { scope } => {
             query::OutputCandidates::encode(&structure::outputs(state, scope, &mut meter)?)?
         }
+        WorkbookQuery::CalculationScope { inputs, outputs } => {
+            query::CalculationScopeOf::encode(&crate::calculation::scope(state, inputs, outputs, &mut meter)?)?
+        }
         WorkbookQuery::Objects { sheet } => {
             query::Objects::encode(&crate::objects::worksheet_objects(host, *sheet, None, &mut meter)?)?
         }
@@ -1467,6 +1482,12 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             meter.work(1, 0, 0)?;
             query::PaletteOf::encode(&crate::palette::palette(host))?
         }
+        WorkbookQuery::Properties => {
+            meter.work(1, 0, 0)?;
+            let properties = crate::properties::facts(host)?;
+            meter.charge_bytes(&properties)?;
+            query::PropertiesOf::encode(&properties)?
+        }
         WorkbookQuery::PageSetup { sheet } => {
             meter.work(1, 0, 0)?;
             query::PageSetupOf::encode(&crate::page_setup::facts(state, *sheet)?)?
@@ -1536,13 +1557,13 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 .and_then(|sheet| sheet.formula(at.row(), at.column()))
                 .and_then(|formula| formula.cache())
                 .map(|cache| query::AsSavedFormula {
-                    entry: calc_formula_kernel::display::formula(&entry_text(loaded.model().cell(at))),
+                    entry: calc_host::shown_formula(loaded.model(), at).unwrap_or_default(),
                     value: raw(&cache.value().to_value()),
                 });
             let authored = formula.then(|| text.clone());
             query::Formula::encode(&query::FormulaFacts {
                 input: if formula {
-                    calc_formula_kernel::display::formula(&text)
+                    calc_host::shown_formula_text(host.model(), at, &text)
                 } else {
                     text
                 },
@@ -1777,7 +1798,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             let is_formula = matches!(cell, Some(calc_doc_model::CellInput::Formula(_)));
             let writable = !state.read_only && !is_formula && batch::rules(&state.session(), at).is_ok();
             query::BoundInput::encode(&query::BoundInputFacts {
-                input: if is_formula { calc_formula_kernel::display::formula(&input) } else { input },
+                input: if is_formula { calc_host::shown_formula_text(host.model(), at, &input) } else { input },
                 writable,
             })?
         }
@@ -2231,7 +2252,7 @@ fn expression_tree(
         });
     };
     let mut evaluator = WorkbookExpression { host, at, meter };
-    let formula = calc_formula_kernel::display::formula(&entry_text(Some(input)));
+    let formula = calc_host::shown_formula_text(host.model(), at, &entry_text(Some(input)));
     let body = calc_formula_kernel::parts::trace(&mut evaluator, &formula);
     meter.check()?;
     Ok(Evidence::Derived {

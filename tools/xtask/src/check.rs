@@ -154,6 +154,10 @@ pub fn touched_packages(ws: &Workspace, paths: &BTreeSet<String>) -> BTreeSet<St
         if path.starts_with("tools/xtask-harness/cell-context/") {
             continue;
         }
+        // The function sweep's two lists: calc-func neither builds nor tests them.
+        if matches!(path.as_str(), "crates/calc-func/function-sweep.tsv" | "crates/calc-func/function-leftovers.tsv") {
+            continue;
+        }
         if let Some((_, name)) = dirs
             .iter()
             .filter(|(dir, _)| path.starts_with(&format!("{dir}/")))
@@ -188,6 +192,21 @@ fn with_dependents(
         }
     }
     packages
+}
+
+/// Whether a check that passed on `checked` says the same of `head`, a merge of it with what others
+/// pushed: this clone's own changes against `base` touch no package that the merged changes touch or
+/// that depends on one they touch, so a check would build and test the same sources again.
+pub fn still_holds(ws: &Workspace, base: &str, checked: &str, head: &str) -> Result<bool, String> {
+    let merged = cargo::git(&ws.root, &["diff", "--no-renames", "--name-only", "-z", checked, head])?;
+    let merged = merged.split('\0').filter(|path| !path.is_empty()).map(str::to_owned).collect();
+    let theirs = touched_packages(ws, &merged);
+    let ours = touched_packages(ws, &changed_paths(&ws.root, base)?);
+    if theirs.is_empty() || ours.is_empty() {
+        return Ok(true);
+    }
+    let resolved = Resolved::load(ws, &cargo::rustc_version()?.0)?;
+    Ok(with_dependents(ws, &resolved, &theirs).is_disjoint(&ours))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -640,6 +659,10 @@ mod tests {
         assert_eq!(
             touched_packages(&ws, &paths(&["crates/calc-func/src/lib.rs", "docs/a.md"])),
             BTreeSet::from(["calc-func".to_owned()])
+        );
+        assert_eq!(
+            touched_packages(&ws, &paths(&["crates/calc-func/function-sweep.tsv"])),
+            BTreeSet::new()
         );
         assert_eq!(
             touched_packages(&ws, &paths(&["crates/calc-funcs/x.rs", "AGENTS.md"])),

@@ -142,7 +142,7 @@ pub use filter::{
     prepare_filter_by_cell, prepare_filter_toggle, SelectedCellFilter,
 };
 mod merge;
-pub use merge::merge_discards;
+pub use merge::{merge_discards, prepare_block_merges};
 mod model_clock;
 mod name_calculation;
 mod names;
@@ -150,7 +150,7 @@ pub use calc_engine::DependencySpelling;
 pub use facts::alignment as style_alignment;
 pub use format::{
     BorderPatch, FillColor, FormatPatch, InteriorPatch, RangeEdges, border_affected_areas,
-    border_for_style, format_regions, format_samples, patched_style, prepare_all_borders,
+    border_for_style, format_regions, format_samples, indent_step, patched_style, prepare_all_borders,
     prepare_format_cells, prepare_horizontal_borders, prepare_no_borders, prepare_outline_border,
     prepare_side_border, prepare_thick_outline_border,
 };
@@ -201,6 +201,7 @@ mod shift;
 pub use sheet_copy::{SheetCopy, SheetCopyRefusal};
 pub use shift::shift_cell_edits;
 mod session;
+mod shown;
 mod session_command;
 mod state;
 mod trial;
@@ -211,6 +212,7 @@ pub use chart::{ChartCorner, ChartKind, ChartPlace, ChartView, PlotView, SeriesV
 pub use command::{CellEdit, CommandError, CommandReceipt, HostCommand, dispatch, dispatch_slice};
 pub use conditional::{BarLook, CellLook, ConditionalFormats, IconLook, LookColor};
 pub use copy::{COPY_LIMIT, CopyRefusal, CopySnapshot, PasteMode, check_destination};
+pub use shown::{shown_formula, shown_formula_text};
 pub use entry::{EntryRefusal, interpret_entry, interpret_entry_in};
 pub use history::{Irreversible, IrreversibleReason, Selection};
 pub use runtime::window_table::WindowView;
@@ -251,7 +253,7 @@ pub use calc_doc::{
     VbaReadError, VbaReadPolicy, WriteError,
 };
 pub use calc_doc::{
-    ColumnSpan, DisplayObjects, LoadedSheet, LoadedWorkbook, RowFormat, SheetGeometry, SheetView,
+    ColumnSpan, CustomProperty, DisplayObjects, DocumentProperties, PropertiesError, PropertyKind, LoadedSheet, LoadedWorkbook, RowFormat, SheetGeometry, SheetView,
     SheetViewMode,
 };
 /// An add-in file's (`.xlam`) VBA project part, for a desktop host that loads VBA add-ins.
@@ -286,7 +288,7 @@ pub use calc_engine::{
 };
 pub use calc_fml::reference::CellRun;
 pub use calc_fml::{
-    CallableHandle, CallableTable, FormatProfile, NameResultKind, RtdConnection, RtdConnector,
+    CallableHandle, CallableProvider, CallableTable, FormatProfile, NameResultKind, RtdConnection, RtdConnector,
     RtdLease, TopicKey,
 };
 

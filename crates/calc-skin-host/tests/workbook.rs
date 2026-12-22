@@ -1384,6 +1384,32 @@ fn dependency_query_preserves_spill_reference_identity() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_n5u9c__a_spill_does_not_read_the_cells_it_fills_or_wants() {
+    for blocked in [false, true] {
+        let (host, sheet) = workbook();
+        let connection = port(&host);
+        let at = |row, column| Key(sheet.0, sheet.1, row, column);
+        let mut entries = vec![enter(at(1, 1), "2"), enter(at(3, 3), "=SEQUENCE(A1,2)")];
+        if blocked {
+            entries.push(enter(at(4, 3), "7"));
+        }
+        connection.commit(batch(1, entries)).unwrap();
+        while host.advance() {}
+        let query = query::Deps {
+            of: target(at(3, 3)),
+            dir: DependencyDirection::Precedents,
+            depth: 1,
+            group: DependencyGrouping::Reference,
+        };
+        let answer = query::Deps::decode(connection.ask(query.request(), BUDGET).unwrap()).unwrap();
+        let Evidence::Derived { body, .. } = answer.body else { panic!("the graph is derived") };
+        let read: Vec<_> = body.edges.iter().map(|edge| &body.nodes[edge.to]).collect();
+        assert_eq!(read, [&DependencyTarget::Source(target(at(1, 1)))], "blocked: {blocked}");
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dependency_query_retains_bound_table_selectors() {
     let (host, sheet) = workbook();
     let connection = port(&host);
@@ -3300,19 +3326,120 @@ fn input_editors_follow_linked_controls_and_excel_validation() {
         editor(at(9, 2)),
         InputEditor::Choices(["North", "001", "=East"].iter().map(|label| InputChoice {
             label: (*label).into(),
-            entry: format!("'{label}"),
+            entry: (*label).into(),
         }).collect())
     );
-    let list = at(9, 2);
-    operator.commit(batch(1, vec![enter(list, "'001")])).unwrap();
-    let rows = ask(&operator, query::Rows {
-        source: target(list),
-        filter: Vec::new(),
-        sort: Vec::new(),
-        window: RowWindow { offset: 0, limit: 1 },
-    });
-    assert_eq!(rows.rows[0].cells[0].shown.value, RawValue::Text("001".encode_utf16().collect()));
+}
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_9d7pp__the_files_document_properties_are_told_as_it_states_them() {
+    let (host, _) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/properties/properties.xlsx"));
+    let some = |text: &str| Some(text.to_owned());
+    let custom = |name: &str, kind, value: &str| CustomWorkbookProperty { name: name.into(), kind, value: value.into() };
+    let stated = WorkbookProperties {
+        title: some("Budget & plan"),
+        subject: None,
+        author: some("Ada Example"),
+        manager: some("Cy Example"),
+        company: some("Example Ltd"),
+        category: some("Planning"),
+        tags: some("budget; 2026"),
+        comments: some("First line\nSecond line"),
+        status: some("Draft"),
+        last_modified_by: some("Ben Example"),
+        created: some("2026-01-02T08:30:00Z"),
+        modified: some("2026-12-01T16:05:00Z"),
+        last_printed: None,
+        program: some("Microsoft Excel"),
+        custom: vec![
+            custom("Client", WorkbookPropertyKind::Text, "North"),
+            custom("Checked", WorkbookPropertyKind::YesNo, "true"),
+            custom("Pages", WorkbookPropertyKind::Number, "12"),
+            custom("Due", WorkbookPropertyKind::Date, "2026-12-24T10:00:00Z"),
+        ],
+    };
+    assert_eq!(ask(&port(&host), query::PropertiesOf {}), stated);
+    // A saved copy still has them.
+    let mut bytes = Vec::new();
+    host.save_as("Copy.xlsx", calc_host::SpreadsheetFormat::Xlsx, |saved| {
+        bytes = saved.to_vec();
+        Ok(())
+    }).unwrap();
+    assert_eq!(ask(&port(&object_fixture(&bytes).0), query::PropertiesOf {}), stated);
+    // A new workbook states nothing of the kind.
+    assert_eq!(ask(&port(&workbook().0), query::PropertiesOf {}), WorkbookProperties::default());
+}
+
+/// Excel 16.0.20625 (dc-w8t2e): a choice from a list written in the rule is entered as if typed, and one from a
+/// list of cells brings the cell's value with its type.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_w8t2e__a_validation_choice_is_typed_or_copied_as_in_excel() {
+    let (host, sheet) = localized_workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    operator.commit(batch(1, vec![
+        enter(at(1, 8), "2"), enter(at(2, 8), "'4"), enter(at(3, 8), "'001"), enter(at(4, 8), "50%"),
+    ])).unwrap();
+    let rule = |areas: Vec<(u32, u32, u32, u32)>, source: &str| calc_doc_model::Validation {
+        areas, kind: "list".into(), in_cell_dropdown: true, show_error: true, error_style: "stop".into(),
+        formula1: Some(source.into()), authored_copy: false, source: None, operator: "between".into(),
+        allow_blank: false, show_input: false, error_title: None, error: None, prompt_title: None, prompt: None,
+        formula2: None,
+    };
+    host.with_session(SelectionCause::History, |session| {
+        let receipt = session.dispatch(calc_host::SkinIntent::Edit { edits: vec![calc_host::CellEdit::Validations {
+            sheet: sheet.id(),
+            rules: vec![
+                rule(vec![(1, 1, 9, 1)], r#""2,4,6,001,1/2,TRUE,=East,50%""#),
+                rule(vec![(1, 2, 9, 2)], "$H$1:$H$4"),
+            ],
+        }] });
+        assert!(receipt.accepted(), "{receipt:?}");
+    });
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let list = |key| ask(&operator, query::ColumnEntries { at: key, use_validation: true });
+    let text = |text: &str| RawValue::Text(text.encode_utf16().collect());
+    let number = |value: f64| RawValue::Number { bits: value.to_bits() };
+    let shown = |key| ask(&operator, query::Rows {
+        source: target(key), filter: Vec::new(), sort: Vec::new(), window: RowWindow { offset: 0, limit: 1 },
+    }).rows[0].cells[0].shown.value.clone();
+
+    let typed = list(at(1, 1));
+    assert!(typed.validation && typed.typed);
+    // The rule lets every one of its own items through, in the form typing gives it.
+    for (row, choice) in typed.entries.iter().enumerate() {
+        let RawValue::Text(units) = choice else { panic!("a typed list has text items") };
+        let key = at(row as u32 + 1, 1);
+        let entered = String::from_utf16(units).unwrap();
+        let reply = operator.commit(revised(row as u64 + 10, stamp(), ModelChange::Enter { at: key, text: entered.clone() }));
+        // Excel enters 2 January. A typed date is refused everywhere until dc-b1l reads it.
+        if entered == "1/2" {
+            assert!(matches!(reply, Err(Refusal::Excel { ref reason }) if reason.contains("dc-b1l")), "{reply:?}");
+        } else {
+            reply.unwrap();
+        }
+    }
+    while host.advance() {}
+    for (row, value) in [(2, number(4.0)), (4, number(1.0)), (6, RawValue::Logical(true)),
+        (7, RawValue::Error("#NAME?".into())), (8, number(0.5))] {
+        assert_eq!(shown(at(row, 1)), value, "row {row}");
+    }
+    let outside = |id, words: &str| operator.commit(revised(id, stamp(), ModelChange::Enter { at: at(9, 1), text: words.into() }));
+    assert!(matches!(outside(30, "5"), Err(Refusal::Validation { .. })));
+    assert!(matches!(outside(31, "FALSE"), Err(Refusal::Validation { .. })));
+
+    let copied = list(at(1, 2));
+    assert!(copied.validation && !copied.typed);
+    assert_eq!(copied.entries, [number(2.0), text("4"), text("001"), number(0.5)]);
+    for (row, value) in copied.entries.into_iter().enumerate() {
+        let key = at(row as u32 + 1, 2);
+        operator.commit(revised(row as u64 + 40, stamp(), ModelChange::EnterLiteral {
+            at: key, areas: vec![Area(key, key)], value: value.clone(),
+        })).unwrap();
+        assert_eq!(shown(key), value);
+    }
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -6316,7 +6443,7 @@ fn a_proposal_group_moves_a_spill_with_an_edit_and_undoes_each_unit() {
         assert_eq!(cell(at(1, 8)).0, "=SEQUENCE(3,2)");
         assert_eq!(cell(at(3, 9)).1, RawValue::Number { bits: 6.0f64.to_bits() });
         // The caller of the spill follows the move, as Excel moves a referenced cut range.
-        assert_eq!(cell(at(6, 1)).0, "=SUM(_xlfn.ANCHORARRAY(H1))");
+        assert_eq!(cell(at(6, 1)).0, "=SUM(H1#)");
         let history = ask(&operator, query::History);
         assert_eq!(history.undo.len(), 3);
         assert_eq!(history.undo[0].group, history.undo[1].group);
@@ -6327,7 +6454,7 @@ fn a_proposal_group_moves_a_spill_with_an_edit_and_undoes_each_unit() {
         if edit_first {
             assert_eq!(cell(at(1, 1)).0, "=SEQUENCE(3,2)");
             assert_eq!(cell(at(1, 8)).0, "");
-            assert_eq!(cell(at(6, 1)).0, "=SUM(_xlfn.ANCHORARRAY(A1))");
+            assert_eq!(cell(at(6, 1)).0, "=SUM(A1#)");
             assert_eq!(cell(at(1, 5)).0, "9");
         } else {
             assert_eq!(cell(at(1, 5)).0, "7");
@@ -6337,7 +6464,7 @@ fn a_proposal_group_moves_a_spill_with_an_edit_and_undoes_each_unit() {
         while host.advance() {}
         assert_eq!(cell(at(1, 1)).0, "=SEQUENCE(3,2)");
         assert_eq!(cell(at(1, 5)).0, "7");
-        assert_eq!(cell(at(6, 1)).0, "=SUM(_xlfn.ANCHORARRAY(A1))");
+        assert_eq!(cell(at(6, 1)).0, "=SUM(A1#)");
         assert_eq!(cell(at(3, 2)).1, RawValue::Number { bits: 6.0f64.to_bits() });
     }
 }
@@ -6415,7 +6542,7 @@ fn redo_of_a_grouped_spill_move_replays_each_unit_in_commit_order() {
         assert_eq!(cell(at(1, 5)).0, "9");
         assert_eq!(cell(at(1, 1)).0, "");
         assert_eq!(cell(at(1, 8)).0, "=SEQUENCE(3,2)");
-        assert_eq!(cell(at(6, 1)).0, "=SUM(_xlfn.ANCHORARRAY(H1))");
+        assert_eq!(cell(at(6, 1)).0, "=SUM(H1#)");
         assert_eq!(cell(at(3, 9)).1, RawValue::Number { bits: 6.0f64.to_bits() });
     }
 }
@@ -7194,4 +7321,34 @@ fn the_status_bar_figures_count_cells_and_sum_numbers() {
     assert_eq!((stats.text.min.as_str(), stats.text.max.as_str()), ("1", "6"));
     let whole = ask(&operator, query::SelectionStatsOf { areas: vec![Area(at(1, 1), at(1_048_576, 2))] });
     assert_eq!((whole.count, whole.numbers, whole.text.sum.as_str()), (4, 3, "9"));
+}/// Excel 16.0.20625 (dc-t8a64): neighbours join whatever their order in the formula, separate cells keep it.
+#[test]
+fn dc_t8a64__direct_precedents_follow_the_formula() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let key = |row, column| Key(sheet.0, sheet.1, row, column);
+    let one = |row, column| Area(key(row, column), key(row, column));
+    operator.commit(batch(1, vec![
+        enter(key(1, 1), "1"), enter(key(2, 1), "2"), enter(key(3, 1), "=A2+A1"), enter(key(4, 1), "=A3*2"),
+        enter(key(6, 1), "=C5+A1+B3"),
+    ])).unwrap();
+    while host.advance() {}
+    let find = |areas: Vec<Area>, active: Key, kind| {
+        let request = query::SpecialCellsOf { areas, active, kind };
+        operator.ask(request.request(), BUDGET).map(|answer| query::SpecialCellsOf::decode(answer).unwrap().body).unwrap()
+    };
+    let reads = SpecialCells::Precedents { all_levels: false };
+    let first = SpecialCellsFound { areas: vec![Area(key(1, 1), key(2, 1))], active: key(1, 1) };
+    assert_eq!(find(vec![one(3, 1)], key(3, 1), reads), first);
+    assert_eq!(find(vec![one(6, 1)], key(6, 1), reads), SpecialCellsFound {
+        areas: vec![one(5, 3), one(1, 1), one(3, 2)],
+        active: key(5, 3),
+    });
+    assert_eq!(find(first.areas.clone(), key(2, 1), SpecialCells::Dependents { all_levels: false }).areas, vec![one(3, 1)]);
+    // Twice from A4.
+    let back = find(vec![one(4, 1)], key(4, 1), reads);
+    assert_eq!(back, SpecialCellsFound { areas: vec![one(3, 1)], active: key(3, 1) });
+    assert_eq!(find(back.areas, back.active, reads), first);
 }
+
+

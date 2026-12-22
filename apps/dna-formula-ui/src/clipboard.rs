@@ -1,5 +1,6 @@
 //! Read a clipboard table without inserting pasted content into the page.
-use calc_skin::clipboard::{CellStyle, TableStyles, escape, matrix_shape};
+use calc_skin::clipboard::{COPY_CELL_LIMIT, CellStyle, TableStyles, escape, matrix_shape};
+use calc_skin::{BorderLine, EdgeStroke, FormatColor};
 use leptos::prelude::{document, window};
 use wasm_bindgen::JsCast;
 
@@ -92,7 +93,19 @@ pub async fn read_system() -> Result<(String, String), wasm_bindgen::JsValue> {
     Ok((text, html))
 }
 
+/// A CSS colour: `#rgb`, `#rrggbb`, `rgb(…)`, or one of the names Office writes for its
+/// standard colours (the sixteen of HTML 4).
 fn rgb(value: &str) -> Option<[u8; 3]> {
+    const NAMES: [(&str, u32); 19] = [
+        ("black", 0), ("silver", 0xc0c0c0), ("gray", 0x808080), ("grey", 0x808080), ("white", 0xffffff),
+        ("maroon", 0x800000), ("red", 0xff0000), ("purple", 0x800080), ("fuchsia", 0xff00ff),
+        ("magenta", 0xff00ff), ("green", 0x008000), ("lime", 0x00ff00), ("olive", 0x808000),
+        ("yellow", 0xffff00), ("navy", 0x000080), ("blue", 0x0000ff), ("teal", 0x008080),
+        ("aqua", 0x00ffff), ("cyan", 0x00ffff),
+    ];
+    if let Some((_, n)) = NAMES.iter().find(|(name, _)| *name == value) {
+        return Some([(n >> 16) as u8, (n >> 8) as u8, *n as u8]);
+    }
     if let Some(hex) = value.strip_prefix('#') {
         if !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
             return None;
@@ -110,13 +123,94 @@ fn rgb(value: &str) -> Option<[u8; 3]> {
     parts.next().is_none().then_some(rgb)
 }
 
+/// One border: `.5pt solid windowtext`, `2px dashed #ccc`, `none`. Widths and line names are the
+/// ones Office writes (Microsoft Office HTML and XML Reference); a page's own in pixels count
+/// one, two and three or more as thin, medium and thick.
+fn stroke(value: &str) -> Option<EdgeStroke> {
+    let mut width = 1; // CSS's own default, medium.
+    let mut line = None;
+    let mut color = FormatColor::Automatic;
+    for word in value.replace(", ", ",").split_ascii_whitespace() {
+        let sized = |unit: &str| word.strip_suffix(unit).and_then(|n| n.parse::<f64>().ok());
+        if let Some(points) = sized("pt") {
+            width = if points <= 0.0 { return Some(EdgeStroke::NONE) } else if points < 1.0 { 0 } else if points < 1.5 { 1 } else { 2 };
+        } else if let Some(pixels) = sized("px") {
+            width = if pixels <= 0.0 { return Some(EdgeStroke::NONE) } else if pixels < 2.0 { 0 } else if pixels < 3.0 { 1 } else { 2 };
+        } else {
+            match word {
+                "0" | "none" | "hidden" => return Some(EdgeStroke::NONE),
+                "thin" => width = 0,
+                "medium" => width = 1,
+                "thick" => width = 2,
+                "solid" | "double" | "hairline" | "dotted" | "dashed" | "dot-dash" | "dot-dot-dash"
+                | "dot-dash-slanted" => line = Some(word.to_owned()),
+                "windowtext" => {}
+                other => color = FormatColor::Rgb(rgb(other)?),
+            }
+        }
+    }
+    let pick = |thin, medium| if width == 0 { thin } else { medium };
+    Some(EdgeStroke {
+        line: match line?.as_str() {
+            "solid" if width == 2 => BorderLine::Thick,
+            "solid" => pick(BorderLine::Thin, BorderLine::Medium),
+            "double" => BorderLine::Double,
+            "hairline" => BorderLine::Hair,
+            "dotted" => BorderLine::Dotted,
+            "dashed" => pick(BorderLine::Dashed, BorderLine::MediumDashed),
+            "dot-dash" => pick(BorderLine::DashDot, BorderLine::MediumDashDot),
+            "dot-dot-dash" => pick(BorderLine::DashDotDot, BorderLine::MediumDashDotDot),
+            _ => BorderLine::SlantDashDot,
+        },
+        color,
+    })
+}
+
+/// The code of an `mso-number-format`. Office escapes punctuation with a backslash and writes a
+/// character as four hex digits (`\#\,\#\#0\.00`, `\0022kg\0022`), and names some built-in formats.
+fn number_format(value: &str) -> Option<String> {
+    let mut code = String::new();
+    let mut chars = value.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch != '\\' {
+            code.push(ch);
+            continue;
+        }
+        let mut hex = String::new();
+        while hex.len() < 4 && let Some(digit) = chars.next_if(char::is_ascii_hexdigit) {
+            hex.push(digit);
+        }
+        if hex.is_empty() {
+            code.push(chars.next()?);
+        } else {
+            code.push(char::from_u32(u32::from_str_radix(&hex, 16).ok()?)?);
+        }
+    }
+    let named = match code.to_ascii_lowercase().as_str() {
+        "general" | "general number" => "General",
+        "fixed" => "0.00",
+        "standard" => "#,##0.00",
+        "percent" => "0.00%",
+        "scientific" => "0.00E+00",
+        "short date" => "m/d/yyyy",
+        "medium date" => "d-mmm-yy",
+        "short time" => "h:mm",
+        "medium time" => "h:mm AM/PM",
+        "long time" => "h:mm:ss AM/PM",
+        "general date" | "long date" | "currency" | "yes/no" | "true/false" | "on/off" | "" => return None,
+        _ => return Some(code),
+    };
+    Some(named.into())
+}
+
 /// Accept literal cell properties only. No CSS, URLs or class names reach the document.
-fn inline_style(value: &str) -> CellStyle {
-    use calc_skin::HorizontalAlignment;
+fn cell_style(css: &Css, declarations: &str) -> CellStyle {
+    use calc_skin::{HorizontalAlignment, VerticalAlignment};
     let mut style = CellStyle::default();
-    for declaration in value.split(';') {
+    for declaration in declarations.split(';') {
         let Some((key, value)) = declaration.split_once(':') else { continue };
-        let value = value.trim().to_ascii_lowercase();
+        let written = value.trim();
+        let value = written.to_ascii_lowercase();
         match (key.trim().to_ascii_lowercase().as_str(), value.as_str()) {
             ("font-weight", "bold" | "700" | "800" | "900") => style.bold = Some(true),
             ("font-weight", "normal" | "400") => style.bold = Some(false),
@@ -136,35 +230,54 @@ fn inline_style(value: &str) -> CellStyle {
             ("text-align", "center") => style.horizontal = Some(HorizontalAlignment::Center),
             ("text-align", "left") => style.horizontal = Some(HorizontalAlignment::Left),
             ("text-align", "right") => style.horizontal = Some(HorizontalAlignment::Right),
+            ("vertical-align", "top") => style.vertical = Some(VerticalAlignment::Top),
+            ("vertical-align", "middle") => style.vertical = Some(VerticalAlignment::Center),
+            ("vertical-align", "bottom") => style.vertical = Some(VerticalAlignment::Bottom),
+            ("white-space", "normal") => style.wrap = Some(true),
+            ("white-space", "nowrap") => style.wrap = Some(false),
+            ("font-size", value) => {
+                if let Some(points) = value.strip_suffix("pt").and_then(|n| n.parse::<f64>().ok())
+                    && (1.0..=409.0).contains(&points)
+                {
+                    style.font_size = Some(points.to_string());
+                }
+            }
+            ("font-family", _) => {
+                let first = css.text(written.split(',').next().unwrap_or_default().trim());
+                let generic = ["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "inherit", "initial"];
+                if !first.is_empty() && first.chars().count() <= 31
+                    && first.chars().all(|c| c.is_alphanumeric() || " -_.".contains(c))
+                    && !generic.contains(&first.to_ascii_lowercase().as_str())
+                {
+                    style.font_name = Some(first.to_owned());
+                }
+            }
+            ("mso-number-format", _) => style.number_format = number_format(css.text(written)).or(style.number_format),
+            ("border", value) => if let Some(line) = stroke(value) { style.borders = [Some(line); 4] },
+            ("border-top", value) => style.borders[0] = stroke(value).or(style.borders[0]),
+            ("border-right", value) => style.borders[1] = stroke(value).or(style.borders[1]),
+            ("border-bottom", value) => style.borders[2] = stroke(value).or(style.borders[2]),
+            ("border-left", value) => style.borders[3] = stroke(value).or(style.borders[3]),
             _ => {}
         }
     }
     style
 }
 
-/// A class can occur in several rules and a cell can have several classes. Keep
-/// source order per property so looking up a cell never scans the whole sheet.
-#[derive(Default)]
-struct ClassStyle {
-    bold: Option<(usize, bool)>,
-    italic: Option<(usize, bool)>,
-    underline: Option<(usize, bool)>,
-    strike: Option<(usize, bool)>,
-    color: Option<(usize, [u8; 3])>,
-    background: Option<(usize, [u8; 3])>,
-    horizontal: Option<(usize, calc_skin::HorizontalAlignment)>,
-}
-
+/// A class can occur in several rules and a cell can have several classes. The rules keep their
+/// source order, and each class attribute is resolved once, so a cell never scans the sheet.
 #[derive(Default)]
 struct ClassRules {
-    classes: std::collections::BTreeMap<String, ClassStyle>,
+    classes: std::collections::BTreeMap<String, Vec<(usize, CellStyle)>>,
+    resolved: std::collections::BTreeMap<String, CellStyle>,
     order: usize,
 }
 
 impl ClassRules {
-    fn read(&mut self, css: &str) {
-        let literals = literal_css(css);
-        let mut rest = literals.trim().trim_start_matches("<!--");
+    fn read(&mut self, sheet: &str) {
+        self.resolved.clear();
+        let css = Css::read(sheet);
+        let mut rest = css.literals.trim().trim_start_matches("<!--");
         while let Some((selector, body)) = rest.split_once('{') {
             // Skip a whole nested block (for example @media), including all
             // its rules, without dropping the unconditional rules after it.
@@ -194,82 +307,82 @@ impl ClassRules {
             {
                 continue;
             }
-            let style = inline_style(declarations);
+            let style = cell_style(&css, declarations);
             if style == CellStyle::default() {
                 continue;
             }
             self.order += 1;
-            let rule = self.classes.entry(class.to_owned()).or_default();
-            let order = self.order;
-            rule.bold = style.bold.map(|v| (order, v)).or(rule.bold);
-            rule.italic = style.italic.map(|v| (order, v)).or(rule.italic);
-            rule.underline = style.underline.map(|v| (order, v)).or(rule.underline);
-            rule.strike = style.strike.map(|v| (order, v)).or(rule.strike);
-            rule.color = style.color.map(|v| (order, v)).or(rule.color);
-            rule.background = style.background.map(|v| (order, v)).or(rule.background);
-            rule.horizontal = style.horizontal.map(|v| (order, v)).or(rule.horizontal);
+            self.classes.entry(class.to_owned()).or_default().push((self.order, style));
         }
     }
 
-    fn resolve(&self, names: &str, inline: CellStyle) -> CellStyle {
-        fn last<T>(values: impl Iterator<Item = (usize, T)>) -> Option<T> {
-            values.max_by_key(|&(order, _)| order).map(|(_, v)| v)
+    fn resolve(&mut self, names: &str, inline: CellStyle) -> CellStyle {
+        if !self.resolved.contains_key(names) {
+            let mut rules: Vec<_> = names.split_ascii_whitespace().filter_map(|s| self.classes.get(s)).flatten().collect();
+            rules.sort_by_key(|(order, _)| *order);
+            let style = rules.into_iter().fold(CellStyle::default(), |style, (_, rule)| style.under(rule.clone()));
+            self.resolved.insert(names.to_owned(), style);
         }
-        let rules: Vec<_> = names
-            .split_ascii_whitespace()
-            .filter_map(|s| self.classes.get(s))
-            .collect();
-        if rules.is_empty() {
-            return inline;
-        }
-        CellStyle {
-            bold: inline.bold.or_else(|| last(rules.iter().filter_map(|r| r.bold))),
-            italic: inline.italic.or_else(|| last(rules.iter().filter_map(|r| r.italic))),
-            underline: inline
-                .underline
-                .or_else(|| last(rules.iter().filter_map(|r| r.underline))),
-            strike: inline.strike.or_else(|| last(rules.iter().filter_map(|r| r.strike))),
-            color: inline.color.or_else(|| last(rules.iter().filter_map(|r| r.color))),
-            background: inline
-                .background
-                .or_else(|| last(rules.iter().filter_map(|r| r.background))),
-            horizontal: inline
-                .horizontal
-                .or_else(|| last(rules.iter().filter_map(|r| r.horizontal))),
-        }
+        self.resolved[names].clone().under(inline)
     }
 }
 
-/// Do not interpret punctuation inside comments or strings (including quoted
-/// spreadsheet formats) as rule or declaration boundaries.
-fn literal_css(css: &str) -> String {
-    let mut out = String::new();
-    let mut chars = css.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '/' if chars.next_if_eq(&'*').is_some() => {
-                while let Some(c) = chars.next() {
-                    if c == '*' && chars.next_if_eq(&'/').is_some() {
-                        break;
-                    }
-                }
-                out.push(' ');
-            }
-            '\'' | '"' => {
-                while let Some(ch) = chars.next() {
-                    if ch == c {
-                        break;
-                    }
-                    if ch == '\\' {
-                        chars.next();
-                    }
-                }
-                out.push('?');
-            }
-            _ => out.push(c),
-        }
+/// Style text whose strings are set aside, so that punctuation inside comments or strings
+/// (including quoted spreadsheet formats) is no rule or declaration boundary.
+struct Css {
+    literals: String,
+    strings: Vec<String>,
+}
+
+impl Css {
+    const STRING: char = '\u{e000}';
+
+    /// A value's text: the string it names, or the value as written.
+    fn text<'a>(&'a self, value: &'a str) -> &'a str {
+        let index = value.strip_prefix(Self::STRING).and_then(|n| n.parse::<usize>().ok());
+        index.and_then(|index| self.strings.get(index)).map_or(value, String::as_str)
     }
-    out
+
+    fn read(css: &str) -> Self {
+        let mut out = String::new();
+        let mut strings = Vec::new();
+        let mut chars = css.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '/' if chars.next_if_eq(&'*').is_some() => {
+                    while let Some(c) = chars.next() {
+                        if c == '*' && chars.next_if_eq(&'/').is_some() {
+                            break;
+                        }
+                    }
+                    out.push(' ');
+                }
+                '\'' | '"' => {
+                    let mut text = String::new();
+                    while let Some(ch) = chars.next() {
+                        if ch == c {
+                            break;
+                        }
+                        text.push(ch);
+                        if ch == '\\' {
+                            text.extend(chars.next());
+                        }
+                    }
+                    out.push_str(&format!("{}{}", Self::STRING, strings.len()));
+                    strings.push(text);
+                }
+                _ => out.push(c),
+            }
+        }
+        Self { literals: out, strings }
+    }
+}
+
+/// A `style` attribute, whose quotes can be written as entities.
+fn inline_style(attribute: &str) -> CellStyle {
+    let plain = attribute.replace("&quot;", "\"").replace("&#34;", "\"").replace("&#39;", "'").replace("&amp;", "&");
+    let css = Css::read(&plain);
+    cell_style(&css, &css.literals)
 }
 
 fn unconditional_css(attrs: &str) -> bool {
@@ -413,12 +526,26 @@ fn markup(html: &str, mut styles: Option<&mut Vec<CellStyle>>) -> String {
         let mut classes = "";
         let mut inline = CellStyle::default();
         for (key, value) in attributes(if closing { "" } else { attrs }) {
+            if key == "style" && styles.is_some() {
+                let written: String = value.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_ascii_lowercase();
+                // Office lets a long text run over empty cells with a colspan that is no merged
+                // cell, and ends a table with a row that only carries the column widths.
+                if cell && written.contains("mso-ignore:colspan") {
+                    out.push_str(" data-overflow=\"1\"");
+                } else if name == "tr" && written.contains("display:none") {
+                    out.push_str(" data-hidden=\"1\"");
+                }
+            }
             if cell {
                 match key.as_str() {
                     "class" => classes = value,
                     "style" => inline = inline_style(value),
                     _ => {}
                 }
+            }
+            // The number behind the shown text, where Office gives it.
+            if cell && key == "x:num" && value.trim().parse::<f64>().is_ok_and(f64::is_finite) {
+                out.push_str(&format!(" data-number=\"{}\"", escape(value.trim())));
             }
             if matches!(
                 key.as_str(),
@@ -434,7 +561,7 @@ fn markup(html: &str, mut styles: Option<&mut Vec<CellStyle>>) -> String {
         // A browser can repair the table or reorder rows. Carry an index through
         // that repair instead of assuming source order matches the decoded cells.
         if cell && !closing && let Some(styles) = styles.as_deref_mut() {
-            let style = rules.resolve(classes, inline);
+            let style = rules.resolve(classes, std::mem::take(&mut inline));
             if style != CellStyle::default() {
                 out.push_str(&format!(" data-cell-style=\"{}\"", styles.len()));
                 styles.push(style);
@@ -469,8 +596,6 @@ pub fn decode_html(html: &str) -> Result<Option<HtmlTable>, String> {
         .map_err(|_| "HTML parsing is unavailable")?;
     let mut cell_styles = Vec::new();
     template.set_inner_html(&markup(html, Some(&mut cell_styles)));
-    let mut styles = TableStyles::new();
-    let mut offset = 0;
     let Some(table) = template
         .content()
         .query_selector("table")
@@ -489,28 +614,37 @@ pub fn decode_html(html: &str) -> Result<Option<HtmlTable>, String> {
     let elements = table
         .query_selector_all("tr")
         .map_err(|_| "Cannot read the clipboard rows")?;
-    let mut rows = Vec::new();
-    for i in 0..elements.length() {
+    let count = elements.length() as usize;
+    // Every cell by its place: a cell that spans rows or columns fills the ones it covers.
+    let mut grid: Vec<Vec<Option<(String, CellStyle)>>> = vec![Vec::new(); count];
+    let mut hidden = vec![false; count];
+    let mut total = 0;
+    for i in 0..count {
         let tr = elements
-            .item(i)
+            .item(i as u32)
             .unwrap()
             .dyn_into::<web_sys::Element>()
             .unwrap();
+        hidden[i] = tr.has_attribute("data-hidden");
         let cells = tr
             .query_selector_all(":scope > td, :scope > th")
             .map_err(|_| "Cannot read clipboard cells")?;
-        let mut row = Vec::new();
+        let mut column = 0;
         for j in 0..cells.length() {
             let cell = cells
                 .item(j)
                 .unwrap()
                 .dyn_into::<web_sys::Element>()
                 .unwrap();
-            if ["rowspan", "colspan"]
-                .iter()
-                .any(|attr| cell.get_attribute(attr).is_some_and(|v| v != "1"))
-            {
-                return Err("Pasted merged HTML cells are not modelled; paste an unmerged table or plain text".to_owned());
+            let span = |name: &str| match cell.get_attribute(name) {
+                Some(text) => text.trim().parse::<usize>().ok().filter(|n| (1..=COPY_CELL_LIMIT).contains(n))
+                    .ok_or("A cell of the clipboard table has an unusable span"),
+                None => Ok(1),
+            };
+            let (down, across) = (span("rowspan")?.min(count - i), span("colspan")?);
+            total += down.saturating_mul(across);
+            if total > COPY_CELL_LIMIT {
+                return Err("The clipboard table is too large".to_owned());
             }
             // Replace only inert break elements, then read text. Hidden/script content is removed.
             for tag in ["script,style,template", "br"] {
@@ -528,21 +662,79 @@ pub fn decode_html(html: &str) -> Result<Option<HtmlTable>, String> {
                     }
                 }
             }
-            if let Some(style) = cell.get_attribute("data-cell-style")
+            let style = cell.get_attribute("data-cell-style")
                 .and_then(|id| id.parse::<usize>().ok())
                 .and_then(|id| cell_styles.get(id))
-            {
-                styles.insert(offset, *style);
+                .cloned()
+                .unwrap_or_default();
+            // Office writes an empty cell that has a border as one no-break space.
+            let number = cell.get_attribute("data-number");
+            let text = number.or_else(|| cell.text_content()).filter(|text| text != "\u{a0}").unwrap_or_default();
+            while grid[i].get(column).is_some_and(Option::is_some) {
+                column += 1;
+            }
+            place(&mut grid, (i, column), (down, across), text, style, cell.has_attribute("data-overflow"))?;
+            column += across;
+        }
+    }
+    let mut rows = Vec::new();
+    let mut styles = TableStyles::new();
+    let mut offset = 0;
+    for (row, hidden) in grid.into_iter().zip(hidden) {
+        let blank = |cell: &Option<(String, CellStyle)>| {
+            cell.as_ref().is_none_or(|(text, style)| text.trim().is_empty() && style.merge.is_none())
+        };
+        if row.is_empty() || (hidden && row.iter().all(blank)) {
+            continue;
+        }
+        rows.push(row.into_iter().map(|cell| {
+            let (text, style) = cell.unwrap_or_default();
+            if style != CellStyle::default() {
+                styles.insert(offset, style);
             }
             offset += 1;
-            row.push(cell.text_content().unwrap_or_default());
-        }
-        if !row.is_empty() {
-            rows.push(row);
-        }
+            text
+        }).collect::<Vec<_>>());
     }
     matrix_shape(&rows)?;
     Ok(Some(HtmlTable { rows, styles, token }))
+}
+
+/// Puts a cell and the cells it covers in the grid. The parts of a merged cell share its format,
+/// each with the edges it has on the outside, as Excel keeps them.
+fn place(
+    grid: &mut [Vec<Option<(String, CellStyle)>>],
+    (top, left): (usize, usize),
+    (down, across): (usize, usize),
+    text: String,
+    style: CellStyle,
+    overflow: bool,
+) -> Result<(), String> {
+    let merge = !overflow && down * across > 1;
+    let mut text = Some(text);
+    for row in 0..down {
+        let line = &mut grid[top + row];
+        if line.len() < left + across {
+            line.resize(left + across, None);
+        }
+        for column in 0..across {
+            let mut style = style.clone();
+            if merge {
+                let outside = [row == 0, column + 1 == across, row + 1 == down, column == 0];
+                for (edge, outside) in style.borders.iter_mut().zip(outside) {
+                    *edge = edge.filter(|_| outside);
+                }
+                if row == 0 && column == 0 {
+                    style.merge = Some((down as u32, across as u32));
+                }
+            }
+            let slot = &mut line[left + column];
+            if slot.replace((text.take().unwrap_or_default(), style)).is_some() {
+                return Err("Cells of the clipboard table overlap".to_owned());
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -577,8 +769,8 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(styles, [
-            CellStyle { italic: Some(true), color: Some([153, 85, 17]), ..first },
-            CellStyle { bold: Some(true), color: Some([34, 102, 68]), ..first },
+            CellStyle { italic: Some(true), color: Some([153, 85, 17]), ..first.clone() },
+            CellStyle { bold: Some(true), color: Some([34, 102, 68]), ..first.clone() },
             first,
         ]);
         assert_eq!(table_markup(html), "<table><tr><td>A</td><th>B</th><td></td><td>C</td></tr></table>");
@@ -603,6 +795,7 @@ mod tests {
         );
         assert_eq!(styles, [CellStyle {
             horizontal: Some(calc_skin::HorizontalAlignment::Right),
+            number_format: Some("0; color:#fed; }".into()),
             underline: Some(true),
             strike: Some(false),
             ..Default::default()
@@ -644,5 +837,71 @@ mod tests {
             }
         ]);
         assert_eq!(table_markup(html), "<table><tr><th>A</th><td>B</td><td></td><td>C</td></tr></table>");
+    }
+
+    /// The shapes Office writes: Microsoft Office HTML and XML Reference.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn office_number_formats_borders_and_fonts_are_read() {
+        let html = concat!(
+            "<style><!--table\n\t{mso-displayed-decimal-separator:\"\\.\";}\n",
+            "td\n\t{color:black; font-size:11.0pt; mso-number-format:General; border:none;}\n",
+            ".xl65\n\t{mso-number-format:\"\\#\\,\\#\\#0\\.00\\0022 kg\\0022\";\n\tborder:.5pt solid windowtext;\n\tborder-left:none;}\n",
+            ".xl66\n\t{mso-number-format:\"\\@\";font-size:14.0pt;font-family:\"Aptos Display\", sans-serif;\n",
+            "\tborder-bottom:2.0pt double red;vertical-align:middle;white-space:normal;}\n--></style>",
+            "<table><tr><td class=xl65>1,234.50 kg</td>",
+            "<td class=xl66 style='border-top:1.0pt dot-dash #4472C4;mso-number-format:&quot;m\\/d\\/yyyy&quot;'>x</td>",
+            "<td style='mso-number-format:Percent;border:2px solid rgb(1, 2, 3)'>5%</td>",
+            "<td colspan=2 style='mso-ignore:colspan'>long</td></tr>",
+            "<tr height=0 style='display:none'><td width=64></td></tr></table>"
+        );
+        let mut styles = Vec::new();
+        let markup = markup(html, Some(&mut styles));
+        assert!(markup.contains("<td colspan=\"2\" data-overflow=\"1\">") || markup.contains("<td data-overflow=\"1\" colspan=\"2\">"), "{markup}");
+        assert!(markup.contains("<tr data-hidden=\"1\">"), "{markup}");
+        let edge = |line, color| Some(EdgeStroke { line, color });
+        let thin = edge(BorderLine::Thin, FormatColor::Automatic);
+        assert_eq!(styles, [
+            CellStyle {
+                number_format: Some("#,##0.00\" kg\"".into()),
+                borders: [thin, thin, thin, Some(EdgeStroke::NONE)],
+                ..Default::default()
+            },
+            CellStyle {
+                number_format: Some("m/d/yyyy".into()),
+                font_size: Some("14".into()),
+                font_name: Some("Aptos Display".into()),
+                vertical: Some(calc_skin::VerticalAlignment::Center),
+                wrap: Some(true),
+                borders: [
+                    edge(BorderLine::MediumDashDot, FormatColor::Rgb([0x44, 0x72, 0xc4])),
+                    None,
+                    edge(BorderLine::Double, FormatColor::Rgb([255, 0, 0])),
+                    None,
+                ],
+                ..Default::default()
+            },
+            CellStyle {
+                number_format: Some("0.00%".into()),
+                borders: [edge(BorderLine::Medium, FormatColor::Rgb([1, 2, 3])); 4],
+                ..Default::default()
+            },
+        ]);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_merged_cell_fills_what_it_covers_and_keeps_its_outside_edges() {
+        let mut grid = vec![Vec::new(); 2];
+        let line = Some(EdgeStroke { line: BorderLine::Thin, color: FormatColor::Automatic });
+        let style = CellStyle { bold: Some(true), borders: [line; 4], ..Default::default() };
+        place(&mut grid, (0, 1), (2, 2), "Total".into(), style, false).unwrap();
+        let at = |row: usize, column: usize| grid[row][column].clone().unwrap();
+        assert_eq!(grid[0][0], None);
+        assert_eq!((at(0, 1).0.as_str(), at(0, 1).1.merge), ("Total", Some((2, 2))));
+        assert_eq!(at(0, 1).1.borders, [line, None, None, line]);
+        assert_eq!((at(1, 2).0.as_str(), at(1, 2).1.merge, at(1, 2).1.bold), ("", None, Some(true)));
+        assert_eq!(at(1, 2).1.borders, [None, line, line, None]);
+        assert!(place(&mut grid, (1, 2), (1, 1), String::new(), CellStyle::default(), false).is_err());
     }
 }

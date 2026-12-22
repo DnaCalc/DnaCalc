@@ -110,6 +110,18 @@
           "description": "The place, unique in its tree. It is never a command identifier's stand-in: two places can run one command.",
           "type": "string"
         },
+        "keytip": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The key that reaches the place from the one that holds it, after Alt. Only a view's ribbon has key tips."
+        },
         "kind": {
           "$ref": "#/$defs/NodeKind"
         },
@@ -734,10 +746,22 @@
     },
     "ViewRibbon": {
       "additionalProperties": false,
-      "description": "A copy of a ribbon profile: the profile it was taken from and its tabs, each a toolbar's worth of groups.",
+      "description": "A copy of a ribbon profile: the profile it was taken from and its tabs. In a tab each separator starts a group, and its label is the name of the group.",
       "properties": {
         "profile": {
           "type": "string"
+        },
+        "revision": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the tabs were when they were copied, as `dna_skin_runtime::ribbon` names it. A copy without one is not compared with its profile again."
         },
         "tabs": {
           "items": {
@@ -758,6 +782,18 @@
     "ViewToolbar": {
       "additionalProperties": false,
       "properties": {
+        "command": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What a ribbon tab runs instead of showing its items, as Excel's File does. It stands before the other tabs, and the keys after Alt still reach the items. A toolbar has none."
+        },
         "id": {
           "type": "string"
         },
@@ -766,6 +802,18 @@
             "$ref": "#/$defs/CommandNode"
           },
           "type": "array"
+        },
+        "keytip": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The key that reaches a ribbon tab after Alt. A toolbar has none."
         },
         "label": {
           "type": "string"

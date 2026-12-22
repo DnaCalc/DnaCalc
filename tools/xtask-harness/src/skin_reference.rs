@@ -850,7 +850,7 @@ fn set_pointer(document: &mut Value, pointer: &str, value: Value) -> Result<(), 
 
 /// Resolves each binding of a document in a workbook, as `dnacalc skin validate --workbook` does.
 fn binding_faults(document: &dna_skin_runtime::skin::Document) -> Vec<dna_skin_runtime::blocks::Fault> {
-    use calc_skin::{Origin, WorkbookPort, WritePolicy, query, query::Query};
+    use calc_skin::{Origin, WritePolicy};
     let session = calc_host::HostSession::open(
         std::sync::Arc::new(calc_host::MemorySource::new(calc_host::blank_package())),
         &calc_host::OpenPolicy::default(),
@@ -859,18 +859,7 @@ fn binding_faults(document: &dna_skin_runtime::skin::Document) -> Vec<dna_skin_r
     .expect("a new workbook opens");
     let host = calc_skin_host::SkinHost::with_read_only(session, true);
     let port = host.connect(Origin::Automation, WritePolicy::Look);
-    dna_skin_runtime::skin::bindings(document)
-        .into_iter()
-        .filter_map(|(at, bound)| {
-            let request = query::ResolveBound { bound: bound.clone() };
-            let reason = match port.ask(request.request(), dna_skin_runtime::client::PAGE_BUDGET).and_then(query::ResolveBound::decode) {
-                Ok(resolved) if matches!(resolved.coverage, calc_skin::Coverage::Partial { .. }) => "source resolution was incomplete".to_owned(),
-                Ok(_) => return None,
-                Err(reason) => dna_skin_runtime::client::refusal_text(reason),
-            };
-            Some(dna_skin_runtime::blocks::Fault { path: at, reason: format!("{}: {reason}", bound.address) })
-        })
-        .collect()
+    dna_skin_runtime::skin::unbound(document, &port).expect("a new workbook answers")
 }
 
 /// Everything the catalogue and the check are made from.

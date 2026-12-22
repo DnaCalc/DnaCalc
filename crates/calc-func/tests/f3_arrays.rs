@@ -610,15 +610,14 @@ fn sort_orders_adjacent_binary64_keys_exactly() {
 }
 
 /// dc-ztvv.26.132: Excel 16.0.20527 (Touchstone, 2026-11-25): a SEQUENCE or RANDARRAY dimension
-/// above 1,048,576 after flooring is #VALUE! (checked before the zero-dimension #CALC!). RANDARRAY
-/// of more than 16,384 columns is #SPILL!. SEQUENCE's array wider than the sheet is an array inside
-/// a formula, which only a cell's spill refuses (Excel 16.0.20625, cfr2 rel-B06-10:
-/// `=COLUMNS(CHOOSECOLS(A1:B2,SEQUENCE(1,16385,1,0)))` is 16385); one of more cells than this
+/// above 1,048,576 after flooring is #VALUE! (checked before the zero-dimension #CALC!). An array
+/// wider than the sheet is an array inside a formula, which only a cell's spill refuses (Excel
+/// 16.0.20625: `=COLUMNS(CHOOSECOLS(A1:B2,SEQUENCE(1,16385,1,0)))`, cfr2 rel-B06-10, and
+/// `=COLUMNS(RANDARRAY(1,16385,1,1))` are 16385); one of more cells than this
 /// engine builds is refused at once, without building the cells.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn sequence_and_randarray_beyond_the_grid_answer_without_allocating() {
-    use calc_func::value::WorksheetErrorCode::Spill;
     let huge = f64::from_bits(0x68db_eece_93c9_0823);
     for name in ["SEQUENCE", "RANDARRAY"] {
         error(call(name, vec![n(huge)]), Value);
@@ -629,8 +628,7 @@ fn sequence_and_randarray_beyond_the_grid_answer_without_allocating() {
         error(call(name, vec![n(1_048_577.0), n(0.0)]), Value);
         error(call(name, vec![n(0.0), n(1e300)]), Value);
     }
-    error(call("RANDARRAY", vec![n(1.0), n(16_385.0)]), Spill);
-    error(call("RANDARRAY", vec![n(1.0), n(1_048_576.0)]), Spill);
+    assert_eq!(array(call("RANDARRAY", vec![n(1.0), n(16_385.0), n(1.0), n(1.0)])).1, 16_385);
     assert_eq!(array(call("SEQUENCE", vec![n(1.0), n(16_385.0)])).1, 16_385);
     refused(call("SEQUENCE", vec![n(2.0), n(1_048_576.0)]));
     refused(call("SEQUENCE", vec![n(1_048_576.0), n(1_048_576.0)]));
@@ -717,25 +715,22 @@ fn wraprows_and_wrapcols_count_and_argument_order() {
 }
 
 /// Excel 16.0.20527 (Touchstone, 2026-11-25; dc-j9k.314 onwards): a RANDARRAY whose minimum exceeds its
-/// maximum is #VALUE! even where the size alone would be #SPILL! or too big to model; a zero size is
-/// #CALC! before that check.
+/// maximum is #VALUE! whatever its size, one too big to model too; a zero size is #CALC! before that
+/// check.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn randarray_minimum_above_maximum_is_value_before_spill() {
-    use calc_func::value::WorksheetErrorCode::Spill;
+fn randarray_minimum_above_maximum_is_value_whatever_the_size() {
     error(call("RANDARRAY", vec![n(10.5), n(32768.0), n(664.0)]), Value);
     error(call("RANDARRAY", vec![n(10.0), n(16385.0), n(664.0)]), Value);
     error(call("RANDARRAY", vec![n(2000.0), n(2000.0), n(5.0), n(1.0)]), Value);
     error(call("RANDARRAY", vec![n(0.0), n(1.0), n(5.0), n(1.0)]), Calc);
     error(call("RANDARRAY", vec![n(1.0), n(1.0), n(1.2), n(1.5), b(true)]), Value);
-    error(call("RANDARRAY", vec![n(10.5), n(32768.0)]), Spill);
 }
 
 /// Excel 16.0.20625.20142 (Touchstone, dc-j9k.822).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn randarray_whole_numbers_require_integral_bounds_before_spill() {
-    use calc_func::value::WorksheetErrorCode::Spill;
+fn randarray_whole_numbers_require_integral_bounds() {
     let representative = [
         0x406c_8000_0000_0000,
         0x4130_0000_0006_8db7,
@@ -751,7 +746,6 @@ fn randarray_whole_numbers_require_integral_bounds_before_spill() {
     error(call("RANDARRAY", vec![n(1.0), n(1.0), n(above_one), n(4.0), b(true)]), Value);
     error(call("RANDARRAY", vec![n(1.0), n(1.0), n(0.0), n(above_one), b(true)]), Value);
     error(call("RANDARRAY", vec![n(0.0), n(1.0), n(above_one), n(4.0), b(true)]), Calc);
-    error(call("RANDARRAY", vec![n(1.0), n(16_385.0), n(above_one), n(4.0), b(false)]), Spill);
 }
 
 /// Excel 16.0.20527 (Touchstone, dc-j9k.351 to .353): SEQUENCE floors a dimension the way RANDARRAY does,

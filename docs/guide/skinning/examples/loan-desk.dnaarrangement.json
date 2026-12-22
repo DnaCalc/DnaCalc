@@ -1,0 +1,9 @@
+{
+  "schema": "dna.arrangement/1",
+  "id": "loan-desk",
+  "name": "Loan desk and Classic",
+  "views": [ "classic", "custom.loan-desk" ],
+  "first": "custom.loan-desk",
+  "switch": true,
+  "configure": true
+}

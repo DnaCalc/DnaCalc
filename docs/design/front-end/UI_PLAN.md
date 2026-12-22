@@ -418,6 +418,11 @@ with a path to the problem. Missing optional capabilities have a visible fallbac
 
 **dc-5rng3** · Needs U0.15
 
+*Built 2026-12-22 (dc-aj4f3):* a `grid` for a sheet that is not active, and the new block
+`sheet-excerpt`, show the sheet live and read-only (`dna-grid/excerpt.rs`). Each has its own window
+of cells and scroll position. A document takes one `grid`, which holds the cell editor, and any
+number of excerpts. On a page a worksheet is 28rem high, or 60% of a lower window.
+
 Register `SheetStage { sheet: Active | Fixed, provenance_tints, interactive }` through
 `dna-grid/lib.rs`. Reuse `mount_with_tints`, `EditorSlot`, `paging.rs`, `objects.rs`,
 `printing.rs` and the `Objects` watch in `dna-view-classic/lib.rs::chart_stage`. Select
@@ -827,6 +832,13 @@ hide/show, Esc and undo. Run beside another Custom while Classic stays unchanged
 ### U0.27 Create views from Retro, Excel Ribbon or Blank
 
 **dc-x7czy** · Needs U0.25, U0.26, U0.18
+
+*Built 2026-12-22:* `dna_skin_runtime::starters::Starter` holds the three, and the Studio
+(`dna-shell/workbook/studio.rs`) offers them, with a name, an export and a file to open.
+`RibbonProfile::snapshot` copies the ribbon with a revision, and `ribbon::renewal` says when the
+profile has another one. The block `ribbon` draws a view's tabs, and Alt follows them. "Include my
+Excel customizations" is shown but cannot be used until DNA Calc reads Excel's settings
+(dc-8fl4w). A change to a view is made in its JSON text.
 
 In Studio's New Custom view dialog offer Retro selected, Excel Ribbon and Blank. Request
 name, allocate a unique stable ID, deep-copy the chosen template, validate, preview and

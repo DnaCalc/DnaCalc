@@ -97,7 +97,6 @@ struct Series {
     first: f64,
     last: f64,
     step: f64,
-    check_slot_start: bool,
     /// Months per step when Excel reads the timeline as a calendar one (see `calendar_months`).
     calendar: Option<i64>,
 }
@@ -153,31 +152,19 @@ fn calendar_months(step: f64, first: f64, last: f64, intervals: &[f64], slotting
     }
     let minimum = intervals.iter().copied().fold(f64::INFINITY, f64::min);
     let maximum = intervals.iter().copied().fold(0.0, f64::max);
-    // Use the width of the selected bin after refinement, as for
-    // years above. At 181.41669660334867 days the original width
-    // misses 181.5, but the selected bin spans it (fb1 ref13g1120).
+    // A step that is the start of a bin has that bin's width.
     let width = if let Slotting::BinStart(width) = slotting {
         width
     } else if minimum == maximum {
         0.0
     } else {
-        let bins = crate::ported::excel_numeric::excel_x87_bin_floor(maximum, minimum) + 1.0;
-        (maximum - minimum) / bins
-    };
-    // A filled bin can report an interval above the calendar band.
-    // With 100, 100, 84, 94, 238 the bin starts near 90.7. Excel
-    // reports 94 on a shifted timeline but uses quarters at serial
-    // zero, where the short first quarter adds a slot (fb1 offset21).
-    let lower = if width > 0.0 && !matches!(slotting, Slotting::BinStart(_)) {
-        minimum + ((step - minimum) / width).floor() * width
-    } else {
-        step
+        (maximum - minimum) / ((25.0 * (maximum - minimum) / minimum).floor() + 1.0)
     };
     let (months, _) = [(1, 0.5), (3, 1.0), (6, 1.5)]
         .into_iter()
         .find(|&(months, band)| {
             let days = calendar_days(months);
-            lower <= days + band && lower + width >= days - band
+            step <= days + band && step + width >= days - band
         })?;
     subannual_grid(months, step, minimum, width, intervals).then_some(months)
 }
@@ -200,13 +187,8 @@ fn subannual_grid(months: i64, step: f64, minimum: f64, width: f64, intervals: &
     }
 
     // Count each filled bin that intersects the half-day band about
-    // a whole number of days. One bin can support two lengths. An
-    // unrepresentable upper index leaves the calendar candidate in
-    // place (cal12j, one timeline ULP either side of 2^31).
+    // a whole number of days. One bin can support two lengths.
     let index = |edge: f64| ((edge - minimum) / width).floor();
-    if index(if months == 1 { 31.5 } else { 92.5 }) > i32::MAX as f64 {
-        return true;
-    }
     let count = |days: f64| {
         let first = index(days - 0.5);
         let last = index(days + 0.5);
@@ -263,29 +245,6 @@ fn calendar_dates(last: f64, months: i64, clip: bool) -> impl Fn(i64) -> f64 {
     }
 }
 
-/// The first slot on a calendar grid can be shorter than a full period.
-/// Find the last aligned observation going forward from the selected run,
-/// then walk back to the start. At each reset measure the tenth-step band
-/// around the calendar date, using the reported step for its width.
-/// Excel 16.0.20625, fb1 edge14m through p: after a 2.85-period gap a
-/// reading 1.08 periods later can reset the walk from the opposite end.
-fn calendar_gap(times: &[f64], slots: &[usize], next: usize, mut anchor: usize, step: f64, months: i64) -> bool {
-    for i in (next..anchor).rev() {
-        let gap = slots[i] as i64 - slots[anchor] as i64;
-        let at = calendar_dates(times[anchor], months, true);
-        if gap != 0 && (times[i] - at(gap)).abs() <= 0.1 * step {
-            anchor = i;
-        }
-    }
-    // Count back from this anchor. If the earlier candidate clips to
-    // serial zero, choose it only below the midpoint. For instance, one
-    // three-year period before day 1235 is day 140. Day 70 is a tie and
-    // belongs to the later slot, while day 69 adds a missing observation.
-    let at = calendar_dates(times[anchor], months, true);
-    let periods = slots[anchor] as i64;
-    at(-periods - 1) == 0.0 && 2.0 * times[next - 1] < at(-periods)
-}
-
 /// The horizon of `target` from `last` in calendar periods of `months`: whole periods counted by
 /// DATE from `last` (a day past a month's end runs into the next month, Excel's 29 February 1900
 /// included; times on 28 February plus six months fall on 1 March), the rest the fraction of the
@@ -313,108 +272,140 @@ fn calendar_horizon(last: f64, target: f64, months: i64) -> Option<f64> {
     Some(n as f64 + (target - a) / (b - a))
 }
 
-// Relative agreement establishes the run for placement. The absolute
-// band decides whether its gaps also represent a single measured step.
-fn regular_interval(a: f64, b: f64) -> bool {
-    (a - b).abs() <= a.min(b) * 1e-9
+/// The times on the grid the walk found: one time for each occupied slot, and the reading from
+/// which the horizon of a forecast is measured.
+struct GridTimes {
+    times: Vec<f64>,
+    last: usize,
 }
 
-fn close_intervals(a: f64, b: f64) -> bool {
-    (a - b).abs() <= 3e-7 && regular_interval(a, b)
-}
-
-/// Intervals the step selection counts as one: within 3e-7 and below 1% of the shorter
-/// (dc-d53zp, Excel 16.0.20625, lane cbn1: four intervals (s, s(1 + r), s(1 - r), s) are one at
-/// s = 1 up to r = 3e-7, at s = 100 up to r = 1e-9 and at s = 1e-9 up to r = 1e-3; the recorded
-/// rows bisected the relative bound at 1%).
-fn same_interval(a: f64, b: f64) -> bool {
-    let difference = (a - b).abs();
-    difference <= 3e-7 && difference < a.min(b) * 0.01
+/// How the times are laid on the step.
+#[derive(Clone, Copy, PartialEq)]
+enum Slotting {
+    /// Every interval is close to the step: count from the first time.
+    Walk,
+    /// Count outwards from a run of readings about one step apart.
+    Anchored,
+    /// As `Anchored`, on a step that is the start of a histogram bin of this width.
+    BinStart(f64),
 }
 
 struct WindowStep {
     step: f64,
     support: usize,
+    /// The step is a bin's start, not one of the intervals.
     at_start: bool,
     width: f64,
 }
 
+/// The most bins of a histogram of intervals, less one.
 const LAST_BIN: f64 = 2999.0;
+
+/// The shortest interval that sets the width of the bins.
 const MINIMUM_BIN_SCALE: f64 = 1e-5;
 
-/// The narrowest power-of-two multiple of the original width that
-/// keeps the local histogram below 2,900 bins (fb1 ref13f).
-fn refinement_width(half_span: f64, finest: f64) -> f64 {
-    let mut width = finest;
-    while half_span / width * 2.0 >= 2900.0 {
-        width *= 2.0;
-    }
-    width
+/// Whether an interval is within a tenth of the step.
+fn run_interval(distance: f64, step: f64) -> bool {
+    distance > 0.9 * step && distance < 1.1 * step
 }
 
-/// The step for four or more intervals
-/// (dc-d53zp; Excel 16.0.20625 through Touchstone, lane cbn1 with Gemini 4 Carbon round c-step2,
-/// which named the counting over bin starts). The histogram's bins `0..=bins` (the longest interval
-/// can sit in bin `bins`) count their intervals; the window of a bin start `x` holds the intervals
-/// whose bin START lies in `[0.9 x, 1.1 x]`, not the intervals themselves. When the most any window
-/// holds is a strict majority and at least three (or all), the fullest filled bin holding that most
-/// (then the first) supplies the step. An empty bin needs two intervals beyond the fullest
-/// bin in its window. Measured on Excel's STAT(8) on 247 random timelines from the fuzz failures
-/// 92 -> 190, the 50,082 other measured steps and the full witness bank unchanged. Three intervals
-/// follow the passes below (the (a, 100, c) grid needs them). `None` is #NUM!.
-fn window_step(intervals: &[f64], minimum: f64, bins: f64, maximum: f64) -> Option<WindowStep> {
-    let span = maximum - minimum;
+/// The first of the intervals in timeline order when the others are all within 3e-7 of it: a bin of
+/// one repeated interval reports the interval itself.
+fn bin_interval(mut members: impl Iterator<Item = f64>) -> Option<f64> {
+    let first = members.next()?;
+    members.all(|gap| (gap - first).abs() <= 3e-7).then_some(first)
+}
+
+/// The timeline's step, and how its times are laid on it (dc-d53zp). Excel takes the step from a
+/// histogram of the intervals between the times, with bins from the shortest interval up, each a
+/// twenty-fifth of that interval wide. FORECAST.ETS.STAT(…, 8) shows the step.
+fn timeline_step(intervals: &[f64]) -> Step<(f64, Slotting)> {
+    let minimum = intervals.iter().copied().fold(f64::INFINITY, f64::min);
+    let maximum = intervals.iter().copied().fold(0.0, f64::max);
+    if !maximum.is_finite() {
+        return fail(WorksheetErrorCode::Num);
+    }
+    if minimum == maximum {
+        return Ok((minimum, Slotting::Anchored));
+    }
+    let count = intervals.len();
     let finest = minimum.max(MINIMUM_BIN_SCALE) / 5.0 / 5.0;
-    // At exactly 2999 fine widths Excel still uses the ordinary
-    // floor(quotient) + 1 bins. Immediately above that it puts
-    // the maximum at index 2999 (fb1 ref13k, STAT 8).
+    let bins = ((maximum - minimum) / finest).floor() + 1.0;
+    if !bins.is_finite() {
+        return fail(WorksheetErrorCode::Num);
+    }
+    // Intervals this close need no vote over a window: the fullest bin has the step, the lower one
+    // on a tie (28 twice and 30 and 31 three times each give 30).
+    if bins <= 3.0 {
+        let width = (maximum - minimum) / bins;
+        let index = |gap: f64| ((gap - minimum) / width).min(bins) as usize;
+        let mut counts = [0usize; 4];
+        for &gap in intervals {
+            counts[index(gap)] += 1;
+        }
+        let fullest = (1..4).fold(0, |best, k| if counts[k] > counts[best] { k } else { best });
+        let members = intervals.iter().copied().filter(|&gap| index(gap) == fullest);
+        return Ok((bin_interval(members).unwrap_or(minimum + fullest as f64 * width), Slotting::Walk));
+    }
+    let step = match count {
+        // Two intervals further apart have no majority.
+        2 => None,
+        3 => three_interval_step(intervals, minimum, maximum, bins).map(|step| (step, Slotting::Anchored)),
+        _ => window_step(intervals, minimum, maximum, finest, bins).map(|window| {
+            let slotting = if window.support == count {
+                Slotting::Walk
+            } else if window.at_start {
+                Slotting::BinStart(window.width)
+            } else {
+                Slotting::Anchored
+            };
+            (window.step, slotting)
+        }),
+    };
+    step.map_or_else(|| fail(WorksheetErrorCode::Num), Ok)
+}
+
+/// The step of four or more intervals, from one histogram, or from finer and finer ones around the
+/// step when the intervals differ too much for one: a histogram has at most 3,000 bins.
+fn window_step(intervals: &[f64], minimum: f64, maximum: f64, finest: f64, bins: f64) -> Option<WindowStep> {
+    let span = maximum - minimum;
     if span / finest <= LAST_BIN {
         return histogram_step(intervals, minimum, bins, span / bins, Some(span));
     }
-
-    // Excel 16.0.20625, fb1 grid10, grid11, ref13a through ref13k.
-    // A bin start is an estimate. Recenter a local histogram on it,
-    // spanning four fifths of the estimate on either side. Quantize
-    // the full span before halving it: an odd count shifts the origin
-    // by half a bin. Use the finest power-of-two multiple that fits.
-    // STAT 8 changes spacing at 2900 local bins (ref13f brackets the
-    // transition by 0.001 bin across four centers and three scales).
-    // At the midpoint in fb1 edge14m and ref13g the quotient
-    // rounds first to 64 significant bits, then to binary64.
-    let mut previous = crate::ported::excel_numeric::excel_x87_div(span, LAST_BIN);
+    let mut previous = span / LAST_BIN;
     let mut result = histogram_step(intervals, minimum, LAST_BIN, previous, None)?;
     while result.at_start {
+        // The next histogram reaches four fifths of the step to either side, in the narrowest bins,
+        // a power of two times the finest, that make fewer than 2,900.
         let center = result.step;
         let half_span = center / 5.0 * 4.0;
-        let width = refinement_width(half_span, finest);
+        let mut width = finest;
+        while half_span / width * 2.0 >= 2900.0 {
+            width *= 2.0;
+        }
         let count = (half_span / width * 2.0).floor();
-        let origin = center - count * (width / 2.0);
-        result = histogram_step(intervals, origin, LAST_BIN, width, None)?;
-        // The last pass still selects a bin when its width does
-        // not decrease. Stop once it cannot get any finer.
+        result = histogram_step(intervals, center - count * (width / 2.0), LAST_BIN, width, None)?;
         if width >= previous || width == finest {
             break;
         }
         previous = width;
     }
-    (result.support != 0).then_some(result)
+    Some(result)
 }
 
-// A competing center has to improve on each covered bin by at least
-// two readings and at least 15% of the window's support. Excel
-// 16.0.20625, fb1 sheetvote20: for 100 and 115 the center 107.5
-// wins at 17:3, 34:6, ... 119:21, but one more 100 keeps 100.
-// Gaps outside the window do not vote (vote20).
+/// Whether a window with `support` intervals beats a bin with `count` of them: by two intervals at
+/// least, and by 15% of the window's.
 fn displaces_bin(support: usize, count: usize) -> bool {
     let extra = support.saturating_sub(count);
-    extra >= 2 && 20 * extra as u64 >= 3 * support as u64
+    extra >= 2 && 20 * extra >= 3 * support
 }
 
+/// The step a histogram of the intervals gives. The window of a bin starting at `x` holds the
+/// intervals whose bins start within a tenth of `x`. A window needs more than half of the intervals,
+/// and three of them or all. `span` is the distance from the shortest interval to the longest when
+/// the histogram covers them all.
 fn histogram_step(intervals: &[f64], minimum: f64, bins: f64, width: f64, span: Option<f64>) -> Option<WindowStep> {
-    let capped = span.is_none();
-    // Store the product before the sum. In fb1 edge14m the sum
-    // at bin 1004 rounds to a midpoint before the binary64 store.
-    let start = |k: f64| crate::ported::excel_numeric::excel_x87_add(minimum, k * width);
+    let start = |k: f64| minimum + k * width;
     // (bin index, interval count)
     let mut filled: Vec<(f64, usize)> = Vec::new();
     for &interval in intervals {
@@ -427,1488 +418,150 @@ fn histogram_step(intervals: &[f64], minimum: f64, bins: f64, width: f64, span: 
         }
     }
     filled.sort_by(|a, b| a.0.total_cmp(&b.0));
-    // Measure the tenth-step band in whole bin spacings. For the
-    // ordinary histogram, multiply through by the bin count before
-    // rounding the width. Three bins at k=4 for gaps 80 through
-    // 120 lie exactly on the edge (26 * 40 == 13 * 80). At gaps
-    // 1, 1.1, 0.8999999999999999, 1 three bins exceed a tenth
-    // (Excel 16.0.20625, fb1 det12x and tenth21).
-    let ordinary = span.map(|range| {
-        // With at most 3000 bins, dividing both sides by 2^15
-        // leaves room for the factor of ten at the largest distance.
-        let scale = if (minimum * bins).is_finite() { 1.0 } else { 1.0 / 32768.0 };
-        (range * scale, minimum * scale * bins)
-    });
-    // A refinement has a stored width. Compare in units of that
-    // width before adding the bin index. At k = 1136 the window
-    // reaches 142 bins only if the origin is at least 284 widths.
-    // Adding 1136 first can round a smaller ratio up (fb1 ref13j).
-    let (range, base) = ordinary.unwrap_or_else(|| (1.0, minimum / width));
+    // Bin j is in the window of bin k when |j - k| <= (minimum / width + k) / 10. Compare in whole
+    // bins and without the division: 80, 100 and 120 lie on the edge, 1, 1.1 and 0.9 just beyond.
+    let (range, base) = span.map_or((1.0, minimum / width), |span| (span, minimum * bins));
     let within = |k: f64, j: f64| (10.0 * (j - k).abs() - k) * range <= base;
-    let held = |k: f64| {
-        filled
-            .iter()
-            .filter(|bin| within(k, bin.0))
-            .map(|bin| bin.1)
-            .sum::<usize>()
-    };
+    let held = |k: f64| filled.iter().filter(|bin| within(k, bin.0)).map(|bin| bin.1).sum::<usize>();
     // Every window that holds the most starts at the first bin whose window reaches some filled
-    // bin's start, so only those bins need counting.
-    let mut entries = Vec::with_capacity(filled.len());
-    for bin in &filled {
-        let target = start(bin.0);
-        let mut k = ((target / 1.1 - minimum) / width).ceil().clamp(0.0, bin.0);
-        while k > 0.0 && within(k - 1.0, bin.0) {
-            k -= 1.0;
-        }
-        while k < bin.0 && !within(k, bin.0) {
-            k += 1.0;
-        }
-        entries.push(k);
-    }
+    // bin, so only those bins need counting.
+    let entries: Vec<f64> = filled
+        .iter()
+        .map(|bin| {
+            let mut k = ((start(bin.0) / 1.1 - minimum) / width).ceil().clamp(0.0, bin.0);
+            while k > 0.0 && within(k - 1.0, bin.0) {
+                k -= 1.0;
+            }
+            while k < bin.0 && !within(k, bin.0) {
+                k += 1.0;
+            }
+            k
+        })
+        .collect();
     let most = entries.iter().map(|&k| held(k)).max().unwrap_or(0);
     let count = intervals.len();
     if !(2 * most > count && (most >= 3 || most == count)) {
         return None;
     }
-    let mut fullest: Vec<_> = filled.iter().collect();
-    fullest.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.total_cmp(&b.0)));
-    let representative = |k: f64| {
-        bin_interval(intervals.iter().copied().filter(|&gap| ((gap - minimum) / width).floor() == k))
+    let found = |k: f64, support: usize| {
+        let interval =
+            bin_interval(intervals.iter().copied().filter(|&gap| ((gap - minimum) / width).floor() == k));
+        WindowStep { width, step: interval.unwrap_or_else(|| start(k)), support, at_start: interval.is_none() }
     };
-    // Count a majority in the same bins as its competitors. For
-    // example, three gaps of 120 and one just below can split 3:1.
-    // A window holding five then beats three by two, even though
-    // all four gaps are close (Excel 16.0.20625, fb1 split22).
-    if !capped
-        && let Some(bin) = fullest.first()
-        && 2 * bin.1 > count
-        && !displaces_bin(most, bin.1)
+    let mut fullest = filled.clone();
+    fullest.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.total_cmp(&b.0)));
+    // A bin with more than half of the intervals has the step, unless a window displaces it.
+    if span.is_some()
+        && let Some(&(k, held)) = fullest.first()
+        && 2 * held > count
+        && !displaces_bin(most, held)
     {
-        return Some(WindowStep {
-            width,
-            step: representative(bin.0).unwrap_or_else(|| start(bin.0)),
-            support: bin.1,
-            at_start: false,
-        });
+        return Some(WindowStep { at_start: false, ..found(k, held) });
     }
-    if let Some(bin) = fullest.iter().find(|bin| held(bin.0) == most) {
-        // A competing center needs two additional readings even
-        // when the leading bin combines different interval lengths
-        // (fb1 mixedbin21). Only bins in this window compete.
-        if filled.iter().any(|other| {
-            other.1 > bin.1 && within(bin.0, other.0) && !displaces_bin(most, other.1)
-        }) {
-            return None;
-        }
-        // A window competes at its bin start. A gap at 113
-        // in a bin starting at 110.909... can therefore count
-        // 100 even though 100 falls below 90% of 113. Placement
-        // then checks for an anchor at the reported step (fb1 broad21).
-        // As in the majority pass, preserve the first spelling of a
-        // single interval, otherwise take the bin start.
-        let gap = representative(bin.0);
-        return Some(WindowStep {
-            width,
-            step: gap.unwrap_or_else(|| start(bin.0)),
-            support: most,
-            at_start: gap.is_none(),
-        });
-    }
-    // Excel 16.0.20625, fb1 edge14f: the gaps 1045.725
-    // and 1056 share one bin, 1182.6 and 1204.7 another. With 2190 outside
-    // the window, STAT 8 selects the empty bin at 1086.5919642857143.
-    // Removing 1056 leaves only one extra reading and gives #NUM!.
-    entries
+    // Then the fullest bin whose own window holds the most, else the first empty bin whose window
+    // does. Either has to displace every fuller bin in its window.
+    let (k, own) = fullest
         .iter()
         .copied()
-        .filter(|&k| held(k) == most && !filled.iter().any(|bin| bin.0 == k))
-        .fold(None, |first: Option<f64>, k| Some(first.map_or(k, |f| f.min(k))))
-        .filter(|&k| filled.iter().filter(|bin| within(k, bin.0)).all(|bin| displaces_bin(most, bin.1)))
-        .map(|k| WindowStep {
-            width,
-            step: start(k),
-            at_start: true,
-            support: most,
-        })
-        .or_else(|| {
-            // Two distinct gaps can share the fullest bin. Use
-            // that bin as the next center so a finer grid can
-            // separate them. It has no support as a final answer
-            // until a window qualifies (fb1 ref13h).
-            let bin = fullest.first()?;
-            (capped && bin.1 > 1).then(|| WindowStep {
-                width,
-                step: start(bin.0),
-                support: 0,
-                at_start: true,
-            })
-        })
+        .find(|bin| held(bin.0) == most)
+        .or_else(|| entries.iter().copied().filter(|&k| held(k) == most).reduce(f64::min).map(|k| (k, 0)))?;
+    let beaten = |bin: &(f64, usize)| !within(k, bin.0) || bin.1 <= own || displaces_bin(most, bin.1);
+    filled.iter().all(beaten).then(|| found(k, most))
 }
 
-/// How `prepare` lays a timeline's times on its step.
-#[derive(Clone, Copy, PartialEq)]
-enum Slotting {
-    /// The histogram count overflowed. Every distinct time takes one slot.
-    Consecutive,
-    /// The short histogram or a window covering every gap needs no anchor.
-    Walk,
-    /// Count outwards from a run of observations spaced about one step apart.
-    Anchored,
-    /// Anchored with every gap except the distant endpoint in the first bin.
-    EndpointBin,
-    /// Anchored on a histogram bin start. Keep its final width so
-    /// calendar recognition can test the whole bin (fb1 edge14m).
-    BinStart(f64),
-}
-
-impl WindowStep {
-    fn selection(&self, count: usize) -> (f64, Slotting) {
-        // In fb1 broad21 a window covering every interval still
-        // answers when no two adjacent gaps align to its reported step.
-        let slotting = if self.support == count {
-            Slotting::Walk
-        } else if self.at_start {
-            Slotting::BinStart(self.width)
-        } else {
-            Slotting::Anchored
-        };
-        (self.step, slotting)
-    }
-}
-
-/// A whole slot count that cannot be represented by a signed 32-bit index.
-fn oversized_gap(steps: f64) -> bool {
-    steps >= 2_147_483_648.0
-}
-
-/// With a distant endpoint, a different gap at the other end must
-/// separate from the step in the first bin. Excel 16.0.20625,
-/// fb1 huge14l through r: one coarse histogram and nine refinements,
-/// each spanning two previous widths. With step 1 and a gap of 2^40,
-/// the first failing maximum is 2999 * 29 * 2^85. The first local
-/// width doubles at that value, then each pass divides it by 1024.
-fn separate_end_gaps(intervals: &[f64]) -> bool {
-    let first = intervals[0];
-    let last = intervals[intervals.len() - 1];
-    let minimum = intervals.iter().copied().fold(f64::INFINITY, f64::min);
-    resolves_spacing(minimum, first.max(last), first.min(last) - minimum)
-}
-
-fn resolves_spacing(minimum: f64, maximum: f64, spacing: f64) -> bool {
-    let finest = minimum.max(MINIMUM_BIN_SCALE) / 5.0 / 5.0;
-    let mut width = (maximum - minimum) / LAST_BIN;
-    for _ in 0..9 {
-        if spacing >= width {
-            return true;
-        }
-        width = refinement_width(width, finest);
-    }
-    spacing >= width
-}
-
-/// Compare with the first interval in timeline order. The smallest
-/// and largest in a bin can be further apart than the tolerance even
-/// when both are close to the first (Excel 16.0.20625, fb1 cluster18).
-fn bin_interval(mut members: impl Iterator<Item = f64>) -> Option<f64> {
-    let first = members.next()?;
-    members.all(|gap| (gap - first).abs() <= 3e-7).then_some(first)
-}
-
-/// Subtract the time after the aligned run from the full span.
-/// Even with a distant leading date the two binary64 differences
-/// can coincide (fb1 gap9hold, CONFINT 129 and SEASONALITY 231).
-fn run_duration_cancelled(times: &[f64], end: usize) -> bool {
-    let last = times[times.len() - 1];
-    let span = last - times[0];
-    span.is_finite() && last - times[end] == span
-}
-
-/// A distant final observation can leave zero duration for the
-/// initial run (Excel 16.0.20625, fb1 span, gap9e and gap9limit).
-/// Of 600 scaled and shifted runs in span, the 301 with equal
-/// binary64 differences give #DIV/0!, in either order. For an
-/// irregular prefix, step selection must first succeed.
-fn cancelled_prefix(times: &[f64], intervals: &[f64], sorted: &[(usize, f64)], minimum_width: f64) -> Option<WorksheetErrorCode> {
-    let count = intervals.len();
-    let span = times[count] - times[0];
-    if count < 3 || !span.is_finite() {
-        return None;
-    }
-    let minimum = sorted[0].1;
-    let maximum = sorted[count - 1].1;
-    let spread = sorted[count - 2].1 - minimum;
-    if span != intervals[count - 1] {
-        // With one oversized gap and the prefix in one bin, measure
-        // from the end of the aligned run. In fb1 slot, with step
-        // 2^-100, subtracting one step from 2^54 steps rounds back
-        // to the span. The intervening gap of 2^31 - 1 steps still
-        // fits a signed slot count.
-        if spread >= minimum_width
-            || !oversized_gap((intervals[count - 1] / minimum).round())
-            || oversized_gap((sorted[count - 2].1 / minimum).round())
-        {
-            return None;
-        }
-        let (start, end) = anchor_run(times, minimum)?;
-        if start != 0 || times[count] - times[end] != span {
-            return None;
-        }
-    }
-    if spread <= 3e-7 {
-        return Some(WorksheetErrorCode::Div0);
-    }
-    // A spread of 3.1e-7 still fits the 4e-7 width floor, but
-    // needs a bin start instead of a measured interval. At 2^74
-    // the refinements reach that width. At 2^100 they do not.
-    // With another gap outside the bin, it suffices to separate
-    // that gap from the majority (fb1 gap9c, huge14p).
-    let first_count = sorted.partition_point(|&(_, gap)| gap - minimum < minimum_width);
-    // As in histogram_step, test the tenth-step window in bin
-    // spacings. Its rightmost center k that reaches bin zero has
-    // 9k <= base. In fb1 spandiff the gaps 1 and 1.125 fit, but
-    // only the order starting with 1 has a placement anchor.
-    let base = minimum / minimum_width;
-    let center = (base / 9.0).floor();
-    let last = (spread / minimum_width).floor();
-    let window_covers_prefix = 10.0 * (last - center) - center <= base;
-    if first_count > count / 2 || (run_interval(intervals[0], minimum) && window_covers_prefix) {
-        let spacing = if first_count >= count - 1 { minimum_width } else { sorted[first_count].1 - minimum };
-        if !resolves_spacing(minimum, maximum, spacing) {
-            return Some(WorksheetErrorCode::Num);
-        }
-        return Some(WorksheetErrorCode::Div0);
-    }
-    None
-}
-
-/// The timeline's step, and how its times are laid on it.
-fn timeline_step(site: &Site<'_>, times: &[f64], intervals: &[f64]) -> Step<(f64, Slotting)> {
-    let mut sorted: Vec<_> = intervals.iter().copied().enumerate().collect();
-    sorted.sort_by(|a, b| a.1.total_cmp(&b.1));
-    let minimum = sorted[0].1;
-    // A timeline whose shortest interval overflows has no step: #NUM!, whatever the seasonality
-    // (Excel 16.0.20625, sweep280 stats r11 s01 and s01b: `=FORECAST.ETS(5,A1:A2,VSTACK(-C6,C6))`
-    // over times -DBL_MAX and DBL_MAX, with seasonality 0 too).
-    if minimum == f64::INFINITY {
-        return fail(WorksheetErrorCode::Num);
-    }
-    if !minimum.is_finite() || minimum <= 0.0 {
-        return Err(unfinished(site));
-    }
-
-    // Close binary64 spellings of a decimal interval share one count.
-    // Retain the representative from the earliest occurrence on the timeline.
-    let mut best = (0, 0);
-    let mut tied = false;
-    let mut start = 0;
-    let mut distinct = 0;
-    while start < sorted.len() {
-        distinct += 1;
-        let representative = sorted[start].1;
-        let mut first = sorted[start].0;
-        let mut end = start + 1;
-        while end < sorted.len() && same_interval(representative, sorted[end].1) {
-            first = first.min(sorted[end].0);
-            end += 1;
-        }
-        let count = end - start;
-        if count > best.0 {
-            best = (count, first);
-            tied = false;
-        } else if count == best.0 {
-            tied = true;
-        }
-        start = end;
-    }
-    // A strict majority of one interval (close spellings counted together) is a candidate.
-    // The full bin decides whether the step is a measured gap or the bin start (lane cbn1: times 1, 1.99, 3, ..., 12 are
-    // step 0.99 and 1, 2, 2.99951171875, 4, ..., 12 step 0.99951171875 in Excel's forecasts, while
-    // intervals 1, 1, 1, x and 96.5, 100, 100 keep their majority; 6,000 re-asked fuzz rows +2/-0,
-    // the witness banks, the recorded rows and every measured step set unchanged but the one
-    // measured fuzz step it fixes).
-    let count = intervals.len();
-    let maximum = sorted[count - 1].1;
-    let single_bin = (25.0 * (maximum - minimum) / minimum).floor() < 1.0;
-    let majority = !tied && 2 * best.0 > count && !(distinct >= 3 && single_bin);
-
-    // A majority at the maximum still determines the step (e.g.
-    // -X,0,s,X when X-s rounds to X). An interior majority does not
-    // bypass histogram overflow (fb1 major58, 384 STAT 8 calls).
-    // For the overflow check the width is divided by five twice, with a binary64 store
-    // after each division. The same stored width sets the later window count.
-    // Excel 16.0.20625, dc-d53zp: all 225 triples bracketing the first infinite quotient
-    // distinguish the boundary (25 times the range over the minimum misses 70 rows). Another 234 probes
-    // straddle 1e-5 and the adjacent widths. All eight statistics on 0,s,3s,99s,X then
-    // match 0,s,2s,3s,4s, even though the middle gaps would normally fail completion.
-    let minimum_width = minimum.max(MINIMUM_BIN_SCALE) / 5.0 / 5.0;
-    // Keep relative spacing through a maximum gap of 1e-5. Six
-    // fb1 confirm55 timelines give #NUM! at that gap and its predecessor.
-    // Its successor places all three smaller gaps in the first bin.
-    // Across that boundary, 9e-6 and 1.017e-5 span 2.925 widths
-    // at the floor, giving three bins (fb1 micro500, STAT 8).
-    let short_width = if maximum <= MINIMUM_BIN_SCALE { minimum / 5.0 / 5.0 } else { minimum_width };
-    let widths = if short_width > 0.0 { (maximum - minimum) / short_width } else { f64::INFINITY };
-    // Use the ordinary histogram's actual bin count before the cap.
-    // In gap9hold SEASONALITY 22 the third gap fits bin zero of
-    // 30. Using 2999 here would split the three votes.
-    let first_width = if widths <= LAST_BIN {
-        (maximum - minimum) / (widths.floor() + 1.0)
-    } else {
-        minimum_width.min((maximum - minimum) / LAST_BIN)
-    };
-    let in_first = |gap: f64| gap - minimum < first_width;
-    let first_majority = in_first(sorted[count / 2].1);
-    if (!majority || !same_interval(intervals[best.1], maximum))
-        && maximum.is_finite()
-        && ((maximum - minimum) / minimum_width).is_infinite()
-    {
-        // Even when the bin count overflows, a majority in the first
-        // bin can supply a measured step. Check all gaps below the
-        // maximum together. With equal distant end gaps the first
-        // interior gap wins, but moving one end by one ULP leaves a
-        // second distinct gap and forces the bin start (fb1 span58).
-        let step = if first_majority {
-            bin_interval(intervals.iter().copied().filter(|&gap| gap < maximum)).unwrap_or(minimum)
-        } else {
-            minimum
-        };
-        return Ok((step, Slotting::Consecutive));
-    }
-
-    // Histogram overflow above uses consecutive observations and
-    // needs no division by the remaining duration.
-    if let Some(error) = cancelled_prefix(times, intervals, &sorted, minimum_width) {
-        return fail(error);
-    }
-    // Two gaps can exceed the signed slot count but still be small
-    // on the timeline's absolute scale. Count a strict majority in
-    // bin zero only if it survives both the initial and finest widths.
-    // In fb1 gap9b (Excel 16.0.20625), with s=1e-100, -2^55 s, 0,
-    // s, 2^90 s gives 2^55 s. In gap9c, 0, s, 2^60 s, 2^62 s
-    // splits at the coarse width and gives #NUM!.
-    let multiple_oversized = count >= 3 && oversized_gap((sorted[count - 2].1 / minimum).round());
-    if multiple_oversized && maximum.is_finite() && first_majority {
-        let endpoint = in_first(sorted[count - 2].1) && (intervals[0] == maximum || intervals[count - 1] == maximum);
-        // A leading majority can also precede several distant dates.
-        // For s=1e-6 in gap9d, gaps s,s,1.2s vote together before
-        // 2^35 and 2^73. Replacing 1.2s with 1.5s loses that vote.
-        if endpoint || intervals[..=count / 2].iter().copied().all(in_first) {
-            let step = match bin_interval(intervals.iter().copied().filter(|&gap| in_first(gap))) {
-                Some(first) => first,
-                None if resolves_spacing(minimum, maximum, minimum_width) => minimum,
-                None => return fail(WorksheetErrorCode::Num),
-            };
-            if endpoint {
-                return Ok((step, Slotting::EndpointBin));
-            }
-            // Measure through the last aligned reading. Subtracting
-            // one step can leave the span unchanged even when subtracting
-            // the whole run does not (fb1 gap9hold, SEASONALITY 122).
-            // Readings sharing the second slot do not extend the run.
-            let end = intervals
-                .iter()
-                .take_while(|&&d| run_interval(d, step))
-                .count();
-            if step == intervals[0] && run_duration_cancelled(times, end) {
-                return fail(WorksheetErrorCode::Div0);
-            }
-            return Ok((step, Slotting::Anchored));
-        }
-    }
-    // Before a distant endpoint, a regular prefix fits in the first
-    // histogram bin even when the dates are so large that one ULP
-    // exceeds the absolute band. In fb1 span0 row 4, the four gaps
-    // differ by four ULPs. Excel reports the bin start (the minimum),
-    // despite three identical longer gaps. Use the same bin test as
-    // for shorter timelines before accepting a repeated interval.
-    let prefix = &intervals[..count - 1];
-    if prefix.len() >= 2
-        && oversized_gap(intervals[count - 1] / minimum)
-        && maximum.is_finite()
-        && prefix.iter().all(|&d| regular_interval(d, minimum))
-        && bin_interval(prefix.iter().copied()).is_none()
-    {
-        // A bin start needs a resolved width. For the 1e36 run
-        // in fb1 gap9limit, nine refinements reach the finest
-        // width at a final date of 2^90 steps but not at 2^120.
-        if !resolves_spacing(minimum, maximum, minimum_width) {
-            return fail(WorksheetErrorCode::Num);
-        }
-        return Ok((minimum, Slotting::Anchored));
-    }
-    // With just two gaps the short histogram is decisive. Store its
-    // width after each division, as for the window count.
-    // For gaps 3e-6 and 3.36e-6 (and their doubles) the quotient is
-    // exactly three, giving four bins and #NUM! (fb1 micro, STAT 8).
-    // For 267.99073290565144 and 300.1496208543296 the quotient stays
-    // below three, so the shorter gap wins (cbn1, fuzz seed 20261219).
-    let bins = if count == 2 && short_width > 0.0 {
-        widths.floor() + 1.0
-    } else {
-        // Keep the extended count for longer timelines and when the
-        // relative width would underflow.
-        crate::ported::excel_numeric::excel_x87_bin_floor(maximum, minimum) + 1.0
-    };
-    // Up to three bins, the whole range fits the short histogram.
-    // Count the upper edge as a possible fourth start. Choose the
-    // fullest bin (lower on ties) before grouping close spellings.
-    // For example, 28 twice and 30 and 31 three times each give 30.
-    // Even two spellings of 111.99 can vote in separate bins beside
-    // 100 (Excel 16.0.20625, fb1 shortbin21 and splitbin21).
-    if bins <= 3.0 && minimum < maximum {
-        let width = (maximum - minimum) / bins;
-        let index = |gap: f64| ((gap - minimum) / width).min(bins) as usize;
-        let mut counts = [0usize; 4];
-        let mut fullest = 0;
-        for &gap in intervals {
-            let k = index(gap);
-            counts[k] += 1;
-            if counts[k] > counts[fullest] || (counts[k] == counts[fullest] && k < fullest) {
-                fullest = k;
-            }
-        }
-        let members = intervals.iter().copied().filter(|&gap| index(gap) == fullest);
-        let step = bin_interval(members).unwrap_or(minimum + fullest as f64 * width);
-        // Each adjacent pair advances one slot. Alternating 100 and
-        // 111.25 needs no anchor, even when the accumulated difference
-        // exceeds half a step (fb1 alternate21 and drift21).
-        return Ok((step, Slotting::Walk));
-    }
-    // The capped histogram has 3000 starts including the maximum.
-    // Use the stored width and binary64 quotient. For minimum 0.025 and
-    // maximum 3.01 that gives 2986 starts before the upper edge, versus
-    // 2985 with the extended quotient (fb1 det12w, det12y).
-    let windows = ((maximum - minimum) / minimum_width).floor() + 1.0;
-    // Four or more gaps use the histogram vote throughout. Equal
-    // frequencies of whole multiples do not by themselves reject a
-    // timeline: 1, 5, 5, 6, 6 has a winning window between 5 and 6.
-    // Conversely, retrying rejected windows with rounded 0.9 and 1.1
-    // bounds admits both extremes of 25, 27.499999999999996,
-    // 22.499999999999996, 25 (fb1 tied22 and edge22).
-    if count >= 4 && bins <= (1u64 << 50) as f64 {
-        if windows == 1.0 && majority {
-            return Ok((intervals[best.1], Slotting::Anchored));
-        }
-        let window = window_step(intervals, minimum, windows, maximum);
-        // Beyond the cap each refinement covers only part of the
-        // original range. Compare its support to the repeated gap
-        // across the entire timeline (fb1 refine22).
-        if majority
-            && (maximum - minimum) / minimum_width > LAST_BIN
-            && !window.as_ref().is_some_and(|w| displaces_bin(w.support, best.0))
-        {
-            return Ok((intervals[best.1], Slotting::Anchored));
-        }
-        return match window {
-            Some(window) => Ok(window.selection(count)),
-            None => fail(WorksheetErrorCode::Num),
-        };
-    }
-    // With three gaps, two close spellings at the top can straddle
-    // the last bin boundary even inside the absolute width floor.
-    // Leave them to the forward window below. In fb1 slot at s=2^-100,
-    // -X,0,s,X gives X-s for X=2^31 s through 2^53 s. From 2^54 s
-    // the two gaps round to the same value and share the upper bin.
-    let split_upper_pair = count == 3
-        && windows == 1.0
-        && oversized_gap((maximum / minimum).round())
-        && (sorted[1].1 - minimum) / first_width < LAST_BIN
-        && (maximum - minimum) / first_width >= LAST_BIN
-        && same_interval(sorted[1].1, maximum);
-    if majority && !split_upper_pair {
-        // A repeated interval can share its bin with a different
-        // gap. Use all the readings in the bin to decide whether to
-        // report its start (fb1 mode18), even with a strict majority.
-        if windows > 1.0 && (maximum - minimum) / minimum_width <= LAST_BIN {
-            let width = (maximum - minimum) / windows;
-            let index = |gap: f64| ((gap - minimum) / width).floor();
-            let k = index(intervals[best.1]);
-            let members = intervals.iter().copied().filter(|&d| index(d) == k);
-            if 2 * members.clone().count() > count {
-                return Ok((bin_interval(members).unwrap_or(minimum + k * width), Slotting::Anchored));
-            }
-        }
-        return Ok((intervals[best.1], Slotting::Anchored));
-    }
-    // For spans beyond the window calculation, retain the rejection
-    // of tied repeated multiples. Three intervals cannot tie twice.
-    if tied
-        && best.0 >= 2
-        && intervals.iter().all(|&d| {
-            let ratio = d / minimum;
-            ratio.is_finite() && ratio.fract() == 0.0
-        })
-    {
-        return fail(WorksheetErrorCode::Num);
-    }
-    // Otherwise a histogram of the intervals decides (dc-d53zp, Excel 16.0.20625 through
-    // Touchstone, lane cbn1 with two Gemini 4 Carbon rounds): `bins` equal bins from the
-    // shortest interval, `bins = floor(25 (max - min) / min) + 1`, interval `d` in bin
-    // `floor((d - min) / width)` when that is below `bins` (so the longest is outside unless the
-    // division rounds it in). Bin `k` starts at `min + k width`. Measured on FORECAST.ETS.STAT(8):
-    // 48,335 of 48,400 timelines with intervals (a, 100, c), 401/401 and 401/401 on two fine
-    // scans, 240/240 on every order of {90, 100, x}, and 2,760 of 2,780 recorded rows that the
-    // earlier rule had all wrong.
-    // Two intervals beyond that are #NUM! (dc-j9k.827/.835: 222 timelines). If only the
-    // unclamped count overflowed, the histogram has no representable positive width.
-    if count == 2 || bins == f64::INFINITY {
-        return fail(WorksheetErrorCode::Num);
+/// The step of three intervals. Measured with STAT(…, 8) on 48,400 timelines with the intervals
+/// (a, 100, c) and on every order of (90, 100, x).
+fn three_interval_step(intervals: &[f64], minimum: f64, maximum: f64, bins: f64) -> Option<f64> {
+    // Two equal intervals.
+    let same = |a: f64, b: f64| (a - b).abs() <= 3e-7 && (a - b).abs() < a.min(b) * 0.01;
+    if let Some(&gap) = intervals.iter().find(|&&a| intervals.iter().filter(|&&b| same(a, b)).count() >= 2) {
+        return Some(gap);
     }
     let width = (maximum - minimum) / bins;
-    if !bins.is_finite() || !(width > 0.0) {
-        return Err(unfinished(site));
-    }
+    let index = |gap: f64| ((gap - minimum) / width).floor();
     let start = |k: f64| minimum + k * width;
-    let mut filled: Vec<(f64, Vec<f64>)> = Vec::new();
-    for &interval in intervals {
-        let k = ((interval - minimum) / width).floor();
-        if k < bins {
-            match filled.iter_mut().find(|bin| bin.0 == k) {
-                Some(bin) => bin.1.push(interval),
-                None => filled.push((k, vec![interval])),
-            }
-        }
+    let in_bin = |k: f64| intervals.iter().copied().filter(move |&gap| index(gap) == k);
+    // Bins of two intervals first, then in order. The longest interval is past the last bin.
+    let mut filled: Vec<f64> = intervals.iter().map(|&gap| index(gap)).filter(|&k| k < bins).collect();
+    filled.sort_by(f64::total_cmp);
+    filled.dedup();
+    // Two intervals in one bin.
+    if let Some(&k) = filled.iter().find(|&&k| in_bin(k).count() >= 2) {
+        return Some(bin_interval(in_bin(k)).unwrap_or_else(|| start(k)));
     }
-    filled.sort_by(|a, b| a.0.total_cmp(&b.0));
-    // A filled bin answers with its earliest interval in timeline order (close spellings of one
-    // interval differ in their last bits).
-    let earliest = |members: &[f64]| members[0];
-    // 1. A bin holding a strict majority: its start, or its earliest interval when its intervals
-    //    lie within the closeness band's absolute 3e-7 of the first (lane cbn1: (26, 100, 101) is
-    //    the bin start 7298/73 but times 2^-40 or 2^-30 it is the earlier of 100 and 101, 6
-    //    recorded rows on shifted, negative and scaled timelines).
-    if let Some(bin) = filled.iter().find(|bin| 2 * bin.1.len() > count) {
-        let step = bin_interval(bin.1.iter().copied()).unwrap_or_else(|| start(bin.0));
-        return Ok((step, Slotting::Anchored));
+    // Every interval within a tenth of a bin's start: the interval in the first such bin, else the
+    // start of the first such empty bin. The shortest interval leaves only a few bins to look at.
+    let within = |x: f64| intervals.iter().all(|&gap| gap >= 0.9 * x && gap <= 1.1 * x);
+    if let Some(&k) = filled.iter().find(|&&k| within(start(k))) {
+        return in_bin(k).next();
     }
-    // 2. Every interval within 10% of a bin's start: the earliest interval of the first such
-    //    filled bin, else the start of the first such empty bin. Only the first few bins can
-    //    qualify (the shortest interval must reach 90% of the start).
-    // Filled bins are tried fullest first, then in order (lane cbn1: four intervals (1, 1 + r,
-    // 1 - r, 1) at r = 0.02 .. 0.03 give 1, the start of the bin holding both 1s, though the
-    // first bin's start 1 - r also has every interval within 10%).
-    let within = |x: f64| intervals.iter().all(|&d| d >= 0.9 * x && d <= 1.1 * x);
-    let mut fullest: Vec<_> = filled.iter().collect();
-    fullest.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then(a.0.total_cmp(&b.0)));
-    if let Some(bin) = fullest.into_iter().find(|bin| within(start(bin.0))) {
-        return Ok((earliest(&bin.1), Slotting::Anchored));
+    let last = index(minimum / 0.9).min(bins - 1.0) as usize;
+    if let Some(k) = (0..=last + 1).map(|k| k as f64).find(|&k| k < bins && within(start(k))) {
+        return Some(start(k));
     }
-    let last = ((minimum / 0.9 - minimum) / width).floor().min(bins - 1.0) + 1.0;
-    let mut k = 0.0;
-    while k <= last && k < bins {
-        if !filled.iter().any(|bin| bin.0 == k) && within(start(k)) {
-            return Ok((start(k), Slotting::Anchored));
-        }
-        k += 1.0;
-    }
-    // 3. Choose the fullest forward window with a strict majority.
-    // The maximum votes at its bin start in the initial histogram.
-    // At exactly 2999 widths there are still 3000 bins. Just above
-    // that, use 2999 spacings and store the extended quotient before
-    // flooring the index. In fb1 confirm60 the maximum can land in
-    // bin 2998, within 10% of bin 2726, or in 2999, outside the band.
-    // Keep finer membership for the other intervals. Counting those
-    // at coarse bin starts would merge short gaps in fb1 gap9hold.
-    let capped = widths > LAST_BIN;
-    let spacing = if capped {
-        crate::ported::excel_numeric::excel_x87_div(maximum - minimum, LAST_BIN)
-    } else {
-        (maximum - minimum) / (widths.floor() + 1.0)
-    };
-    let index =
-        |gap: f64| crate::ported::excel_numeric::excel_x87_div(gap - minimum, spacing).floor();
+    // Two intervals within a tenth above a bin's start. The longest counts at the start of its bin.
     let upper = index(maximum);
-    let mut forward = (0, None);
-    for bin in &filled {
-        let j = index(earliest(&bin.1));
-        let x = if capped {
-            minimum + j * spacing
-        } else {
-            start(bin.0)
-        };
-        // As in histogram_step, compare the distance in bin spacings
-        // with one tenth of the start, preserving the fractional origin.
-        let includes_max = 10.0 * (upper - j) - j <= minimum / spacing;
-        let held = intervals
-            .iter()
-            .filter(|&&d| {
-                let k = ((d - minimum) / width).floor();
-                let in_window = if d == maximum {
-                    includes_max
-                } else {
-                    d < 1.1 * x
-                };
-                k == bin.0 || (k > bin.0 && in_window)
-            })
-            .count();
-        if held > forward.0 {
-            forward = (held, Some(bin));
-        }
-    }
-    if let (held, Some(bin)) = forward
-        && 2 * held > count
-    {
-        return Ok((earliest(&bin.1), Slotting::Anchored));
-    }
-    // 4. The first interval, when it is the shortest and a strict majority of the intervals lie
-    //    below the fourth bin's start: the one place the order of the timeline enters (lane cbn1:
-    //    times 1, 2, 4, 5.1153833 are step 1 in Excel and #NUM! once the last interval reaches the
-    //    fourth bin's start 1 + 3/26; 52 re-asked fuzz rows and 15 measured fuzz timelines). No 10%
-    //    test applies to the intervals held (lane cbn1, run 7: times o, o + a, o + a + 100,
-    //    o + a + 100 + c with a near 89.8 answer a wherever 100 lies below the fourth bin's start, on
-    //    4,420 scaled and shifted copies 3,961 cells against 987 with the earlier test 0.9 d <= first).
-    //    Open: with the first time in [0, 92 - a), times 0, 89.8, 189.8, 189.8 + c are #NUM! for c in
-    //    130.6..166 and above 174 though the same times scaled by 0.5, 0.8, 1.2 or 2, or shifted below 0
-    //    or by 2.2 or more, answer a; the values play no part. That absolute effect of the times was
-    //    the evidence for the earlier test (17 cells of the (a, 100, c) grid at a = 89.5, which now
-    //    differ). This step also needs an anchor (lane cbn1: times
-    //    10, 108.78, 218.78, 455.28 are #NUM!, the last 4.508 steps after the first though 2.4 after
-    //    the time before it; 500 cells of a scan over the last time, no other row changed).
-    let first = intervals[0];
-    if same_interval(first, minimum) {
-        let fourth = minimum + 3.0 * width;
-        if 2 * intervals.iter().filter(|&&d| d < fourth).count() > count {
-            return Ok((first, Slotting::Anchored));
-        }
-    }
-    // 5. Calendar-shaped gaps: every interval within 10% of a whole multiple of the shortest.
-    // Two unrepresentable slot counts cannot establish a grid by rounding to multiples.
-    // The shortest interval must already have support from a majority in the first bin,
-    // including the absolute width floor. Earlier passes can still select another step.
-    // Excel 16.0.20625 (dc-d53zp): -X,0,s,2s,Z is #NUM! for distant endpoints, while
-    // inserting 3s makes s a majority and allows the walk. For steps below 1e-5
-    // the absolute width floor still requires support in the initial bin (fb1 slot).
-    if multiple_oversized && !first_majority {
-        return fail(WorksheetErrorCode::Num);
-    }
-    if intervals.iter().all(|&d| {
-        let periods = (d / minimum).round();
-        periods.is_finite()
-            && periods >= 1.0
-            && d <= (periods * minimum) * 1.1
-            && d >= (periods * minimum) * 0.9
-    }) {
-        return Ok((minimum, Slotting::Anchored));
-    }
-    fail(WorksheetErrorCode::Num)
-}
-
-/// Place the tail and return the time used to fill any gap before it.
-fn place_distant_ends(
-    times: &[f64],
-    step: f64,
-    positions: &mut [usize],
-    regular: bool,
-    run_end: usize,
-) -> Step<Option<f64>> {
-    let end = times.len() - 1;
-    // Walk the tail in both directions. Each leg rounds its own
-    // step count. Adding 0.5 in binary64 matters even for whole counts
-    // above 2^52. From 5 to 2^53 + 2 at unit step the forward mark is
-    // 2^53 + 4 and the return mark is 4 (fb1 half16, Excel 16.0.20625).
-    let steps = |gap: f64| (gap / step + 0.5).floor();
-    let mut mark = times[run_end];
-    for &next in &times[run_end + 1..] {
-        let count = steps(next - mark);
-        if count.is_infinite() {
-            // Adjacent endpoint probes in inf16 and pulse16: when the
-            // quotient overflows, the last two readings share a slot.
-            positions[end] = positions[end - 1];
-            return Ok(None);
-        }
-        mark += count * step;
-    }
-    // A return can reach the start of the interior before traversing
-    // all the gaps. In fb1 gap9hold 9 the first subtraction reaches
-    // zero, so even the penultimate reading shares the slot at zero.
-    let mut at = end;
-    while at > run_end {
-        at -= 1;
-        mark -= steps(mark - times[at]) * step;
-        if !mark.is_finite() {
-            return Ok(None);
-        }
-        if mark <= times[1] {
-            break;
-        }
-    }
-    let previous = times[at];
-    let collapsed = times[1] >= 0.0 && mark == 0.0;
-    if !collapsed && (mark == previous || !regular) {
-        return Ok(None);
-    }
-    // Count backwards to the first interior time. On a half step
-    // the later slot wins, so -0.5 belongs to zero and -0.51 does not.
-    let steps = ((mark - times[1]) / step - 0.5).ceil().max(0.0);
-    // Include the leading gap and the remaining tail. Even with no
-    // collisions, at least 70% of the grid must be occupied.
-    if (steps + positions[1] as f64 + (times.len() - at) as f64) * 7.0 > times.len() as f64 * 10.0 {
-        return fail(WorksheetErrorCode::Num);
-    }
-    // STAT 7 pulse probes put missing slots before this mark.
-    // If it moves earlier, the displaced tail shares its slot.
-    let returned = steps as usize + positions[1];
-    for slot in &mut positions[1..at] {
-        *slot = (*slot).min(returned);
-    }
-    // With at least one empty slot, a mark exactly halfway between
-    // slots also puts the last two readings before the gap together.
-    // STAT 7 with zero completion gives each half the response of the
-    // earlier slot (fb1 tied15). Count this collision as missing below.
-    if at >= 3 && returned > positions[at] && ((mark - previous) / step).fract() == 0.5 {
-        positions[at - 1] = positions[at - 2];
-    }
-    for (i, slot) in positions[at..].iter_mut().enumerate() {
-        *slot = returned + i;
-    }
-    Ok(Some(mark))
-}
-
-/// Keep the first reading in each occupied slot. A distant final
-/// observation can move the penultimate mark. Count back from this
-/// mark, aligning to the earlier reading within a tenth of a step.
-fn distant_grid(times: &[f64], positions: &[usize], step: f64, mark: Option<f64>) -> GridTimes {
-    let mut occupied = vec![times[0]];
-    let mut last = 0;
-    for i in 1..times.len() {
-        let gap = positions[i] - positions[last];
-        if gap == 0 {
-            continue;
-        }
-        let mut next = times[i];
-        if gap > 1 {
-            let distance = gap as f64 * step;
-            if i + 2 == times.len()
-                && let Some(returned) = mark
-            {
-                // In fb1 otherend15 the walk returns to 12. Three
-                // steps of 0.7000000000000002 give a mark near 9.9,
-                // outside the alignment band around 9.8.
-                next = returned;
-                let previous = returned - distance;
-                if (previous - times[last]).abs() > 0.1 * step {
-                    *occupied.last_mut().unwrap() = previous;
-                }
-            } else if ((next - times[last]) - distance).abs() > 0.1 * step {
-                next = times[last] + distance;
-            }
-        }
-        occupied.push(next);
-        last = i;
-    }
-    GridTimes { times: occupied, last, aligned: last }
-}
-
-/// Equal times normally aggregate. When the walk separates them, their
-/// order is visible in STAT 7. Excel 16.0.20625, fb1 perm18, multi19 and
-/// round19: leave ordered input alone. On permutations, the first maximum
-/// moves to the back on short ranges. Longer ranges partition around the
-/// median of the two ends and the middle, with equals on the left.
-fn order_readings(mut pairs: &mut [(f64, f64)]) {
-    while pairs.len() > 8 {
-        let middle = pairs.len() / 2;
-        let last = pairs.len() - 1;
-        for (i, j) in [(0, middle), (0, last), (middle, last)] {
-            if excel_order(pairs[i].0, pairs[j].0).is_gt() {
-                pairs.swap(i, j);
-            }
-        }
-        let pivot = pairs[middle].0;
-        let (mut left, mut right) = (1, last - 1);
-        loop {
-            while left <= last && excel_order(pairs[left].0, pivot).is_le() {
-                left += 1;
-            }
-            while excel_order(pairs[right].0, pivot).is_gt() {
-                right -= 1;
-            }
-            if left >= right {
-                break;
-            }
-            pairs.swap(left, right);
-            left += 1;
-            right -= 1;
-        }
-        let (lower, upper) = pairs.split_at_mut(left);
-        let mut end = right + 1;
-        while end > 0 && excel_order(lower[end - 1].0, pivot).is_eq() {
-            end -= 1;
-        }
-        let lower = &mut lower[..end];
-        // Recurse on the smaller side to bound the stack.
-        if lower.len() < upper.len() {
-            order_readings(lower);
-            pairs = upper;
-        } else {
-            order_readings(upper);
-            pairs = lower;
-        }
-    }
-    for end in (1..pairs.len()).rev() {
-        let mut largest = 0;
-        for i in 1..=end {
-            if excel_order(pairs[i].0, pairs[largest].0).is_gt() {
-                largest = i;
-            }
-        }
-        pairs.swap(largest, end);
-    }
-}
-
-/// A negative infinite difference does not trigger a reorder like a
-/// finite decrease. Look for an otherwise ordered run up to the maximum
-/// followed by a run from the minimum (fb1 transpose19 and drop19).
-fn descending_span(times: &[f64]) -> Option<usize> {
-    let split = times.windows(2).position(|p| p[1] < p[0])? + 1;
-    let (before, after) = times.split_at(split);
-    let high = before[split - 1];
-    (after[0] - high == f64::NEG_INFINITY
-        && after[0] <= before[0]
-        && after[after.len() - 1] <= high
-        && after.windows(2).all(|p| p[0] <= p[1]))
-    .then_some(split)
-}
-
-/// Excel's comparisons with a time past the double range (its NaN bits) are all false, so the
-/// time is in order wherever it stands ([`prepare`]), sorting treats it as equal to every time
-/// ([`excel_order`]) and its distance from the reading before it is no step at all: its reading
-/// shares that reading's slot, or the next one's when it comes first. The timeline as read, the
-/// unordered times kept, is returned for the anchor and duration tests in [`prepare`]; one with
-/// no time that is a number is #NUM!. Excel 16.0.20625, sweep280 fx-fn-pe5-1, with A1:A6 = 10,
-/// 12, 15, 14, 18, 21 and C7 = ROUND(8E+307*2,-308), C8 = -C7: `=FORECAST.ETS(5,A1:A4,
-/// VSTACK(C7,2,3,4))` is 16.1459975 (10 and 12 averaged at time 2; MAE 0.9991666666666669, step
-/// 1), as with C8 and with seasonality 0; `=FORECAST.ETS(7,A1:A6,VSTACK(C7,2,3,4,5,6),0)`
-/// 22.930112654954943; times 1, C7, 3, 4 and C7, 2, C7, 4 and C8, 2, 3, C7 are #NUM! (no anchor);
-/// 1, 2, 3, C7 and 4, 3, 2, C7 (sorted 2, 3, C7, 4) and C7, 4, 3, 2 (sorted 2, 3, 4, C7) #DIV/0!.
-fn unordered_times(pairs: &mut [(f64, f64)]) -> Step<Option<Vec<f64>>> {
-    if !pairs.iter().any(|p| p.0.is_nan()) {
-        return Ok(None);
-    }
-    let Some(first) = pairs.iter().map(|p| p.0).find(|t| !t.is_nan()) else {
-        return fail(WorksheetErrorCode::Num);
-    };
-    let mut given: Vec<f64> = pairs.iter().map(|p| p.0).collect();
-    given.dedup_by(|a, b| *a == *b);
-    let mut previous = first;
-    for pair in pairs.iter_mut() {
-        if pair.0.is_nan() {
-            pair.0 = previous;
-        } else {
-            previous = pair.0;
-        }
-    }
-    Ok(Some(given))
-}
-
-/// Excel's sort comparison: a pair no comparison orders (a time past the double range) is equal.
-fn excel_order(a: f64, b: f64) -> std::cmp::Ordering {
-    a.partial_cmp(&b).unwrap_or(std::cmp::Ordering::Equal)
-}
-
-fn prepare(
-    site: &Site<'_>,
-    y: Vec<f64>,
-    t: Vec<f64>,
-    completion: f64,
-    aggregation: f64,
-) -> Step<Series> {
-    if y.len() != t.len() {
-        return fail(WorksheetErrorCode::NA);
-    }
-    if y.len() < 2 {
-        return fail(WorksheetErrorCode::Div0);
-    }
-    // Excel finds the timeline in order when no time is greater than the next (a time past the
-    // double range, see `unordered_times`, is greater than none).
-    let ordered = !t.windows(2).any(|p| p[0] > p[1]);
-    let turn = if ordered { None } else { descending_span(&t) };
-    let tail = turn.filter(|&i| t[i] == t[t.len() - 1]).map_or(0, |i| t.len() - i);
-    let mut pairs: Vec<_> = t.iter().copied().zip(y).collect();
-    // With only copies of the minimum before the high point, the
-    // regular run after the drop supplies the anchor. Walking back
-    // across a negative infinite gap puts the high point in the slot
-    // of the minimum immediately following it (fb1 transpose19).
-    // Keep that pair together even if projecting the preceding copies
-    // of the minimum separates them into different slots.
-    let folded_high = turn
-        .filter(|&i| {
-            let low = t[i];
-            let after = &t[i..];
-            let run = &after[after.partition_point(|&v| v == low)..];
-            if run.len() < 3 || !t[..i - 1].iter().all(|&v| v == low) {
-                return false;
-            }
-            let step = run[1] - run[0];
-            step > 0.0
-                && oversized_gap(((run[0] - low) / step).round())
-                && run.windows(2).all(|p| close_intervals(p[1] - p[0], step))
-        })
-        .map(|i| (i - 1, pairs.remove(i - 1).1));
-    if tail > 0 {
-        // Put the minimum first for interval selection, preserving the
-        // order of its copies for the placement walk below.
-        pairs.rotate_right(tail);
-    } else if !ordered && folded_high.is_none() {
-        order_readings(&mut pairs);
-    }
-    let unordered = unordered_times(&mut pairs)?;
-    let mut times: Vec<_> = pairs.iter().map(|p| p.0).collect();
-    times.dedup_by(|a, b| *a == *b);
-    if times.len() < 2 {
-        return fail(WorksheetErrorCode::Num);
-    }
-    let intervals: Vec<_> = times.windows(2).map(|p| p[1] - p[0]).collect();
-    // Given in time order with the largest double as its shortest interval, a timeline is #DIV/0!;
-    // given out of order it answers (lane cbn1, run 7, Excel 16.0.20625: SEASONALITY of times -2,
-    // DBL_MAX is #DIV/0! and of -2, -DBL_MAX 0; 651 re-asked rows of fuzz seeds 20261217 and 20261219,
-    // all two-point timelines, move to Excel's answer, none away).
-    if ordered && intervals.iter().copied().fold(f64::INFINITY, f64::min) == f64::MAX {
-        return fail(WorksheetErrorCode::Div0);
-    }
-    let span = times[times.len() - 1] - times[0];
-    let (step, slotting) = timeline_step(site, &times, &intervals)?;
-    if let Some(given) = unordered {
-        // The intervals beside a time that is no number are never within a tenth of the step, so
-        // such a timeline needs its anchor among the others ([`aligned_runs`]), and a last interval
-        // that is no number leaves the timeline no duration.
-        if aligned_runs(&given, step).is_empty() {
-            return fail(WorksheetErrorCode::Num);
-        }
-        if given[given.len() - 2..].iter().any(|t| t.is_nan()) {
-            return fail(WorksheetErrorCode::Div0);
-        }
-    }
-    if let Some(split) = turn
-        && t[0] > times[0]
-        && t[0] < t[split - 1]
-        && slotting == Slotting::Consecutive
-    {
-        // With no new anchor after the drop, measure the run up to
-        // the maximum. If its last gap consumes the span there is no
-        // duration left to fit (fb1 rotate19 and fall19).
-        let (before, after) = t.split_at(split);
-        if anchor_run(after, step).is_none() {
-            if anchor_run(before, step).is_none() {
-                return fail(WorksheetErrorCode::Num);
-            }
-            if before[split - 1] - before[0] == before[split - 1] - before[split - 2] {
-                return fail(WorksheetErrorCode::Div0);
-            }
-        }
-    }
-    drop(t);
-    // Exact duplicates still need a grid anchor for aggregation when the histogram
-    // overflows. With no anchor the grid is invalid. With one, a final gap equal
-    // to the span leaves zero length before that gap (as in timeline_step).
-    // Excel 16.0.20625, dc-d53zp: adding a duplicate to 0,s,X gives #DIV/0!,
-    // to -X,0,s gives #NUM!, and to -X,0,s,2s keeps s. 660 STAT(8) probes.
-    if slotting == Slotting::Consecutive && pairs.len() != times.len() {
-        let (&gap, prefix) = intervals.split_last().unwrap();
-        let cancelled = span.is_finite() && span == gap;
-        let close_run = cancelled && prefix.iter().all(|&d| (d - step).abs() <= 3e-7);
-        if !close_run && anchor_run(&times, step).is_none() {
-            return fail(WorksheetErrorCode::Num);
-        }
-        if cancelled {
-            return fail(WorksheetErrorCode::Div0);
-        }
-    }
-    let mut positions = Vec::with_capacity(times.len());
-    positions.push(0usize);
-    // A walk from the first slot also checks the gap lengths before any
-    // allocation for missing observations. Oversized gaps use the special
-    // counts below and cannot be projected onto a finite grid.
-    let huge_gaps = intervals.iter().filter(|&&d| oversized_gap((d / step).round())).count();
-    let lone_huge_gap = huge_gaps == 1;
-    // A regular interior run supplies its own anchor. Each oversized
-    // end gap takes one slot as soon as the rounded count no longer
-    // fits in i32, including counts still exact in binary64 (fb1 gaps16,
-    // grow16 and sideok16). Duplicates require the walk even when the
-    // histogram overflows, so a shorter gap still needs completion.
-    let final_gap = intervals[intervals.len() - 1];
-    let first_huge = oversized_gap((intervals[0] / step).round());
-    let last_huge = oversized_gap((final_gap / step).round());
-    let walk = slotting != Slotting::Consecutive || pairs.len() != times.len();
-    let regular_run = walk
-        && (first_huge || last_huge)
-        && intervals.len() >= 3
-        && intervals[1..intervals.len() - 1].iter().all(|&d| regular_interval(d, step));
-    let mut every_huge_one = regular_run;
-    let mut tail_anchor = None;
-    // For irregular histories the earlier anchor rule remains.
-    // Two or more such gaps, the largest at least 2^53 steps and none between 10^6 and 2^31 steps, are
-    // #DIV/0! where the timeline is anchored at its first time; anchored at a later time (the first
-    // time of its last run of three, see `anchored_positions`) each such gap counts as one step and
-    // the timeline answers (seed 20261219: 295 SEASONALITY rows such as -1e-15, -1e-100, DBL_MIN,
-    // 1e-100, 0.001, 0.1 are 0, none lost); with no anchor it stays #NUM!: lane cbn1,
-    // run 7, Excel 16.0.20625 on re-asked fuzz rows, e.g. SEASONALITY of times -1e-100, 1e-100, 1e-15,
-    // 1e-10, 1e-7, 10 (step 2e-100) is #DIV/0! and with -1 for 1e-10 (no anchor) #NUM!; seed 20261219
-    // +3,433 SEASONALITY rows, seed 20261217 +897 SEASONALITY and +1 CONFINT. Lost: 56 rows Excel answers
-    // #NUM! (24 SEASONALITY of mixed shapes, 29 FORECAST.ETS and CONFINT whose target may decide first,
-    // 2 STAT with near-equal times 1.9999999999999998 and 2, 1 of the 6,000-row set); open, dc-d53zp.
-    if huge_gaps >= 2 && walk && !regular_run {
-        let gaps: Vec<f64> = times.windows(2).map(|p| ((p[1] - p[0]) / step).round()).collect();
-        let largest = gaps.iter().copied().fold(0.0, f64::max);
-        let moderate = gaps.iter().any(|&gap| gap > 1_000_000.0 && !oversized_gap(gap));
-        let prefix = intervals.len() - huge_gaps;
-        if (prefix > huge_gaps || slotting == Slotting::EndpointBin)
-            && intervals[..prefix]
-                .iter()
-                .all(|&d| regular_interval(d, step))
-        {
-            // Consecutive oversized gaps after a regular majority
-            // each advance one slot. A shared endpoint bin already
-            // has that majority, even if a member exceeds i32 steps.
-            // In fb1 gap9c (Excel 16.0.20625), appending 2^32 and
-            // 2^36 to 0,1,2 gives #NUM! but appending them to
-            // 0,1,2,3 gives step 1.
-            if run_duration_cancelled(&times, prefix) {
-                return fail(WorksheetErrorCode::Div0);
-            }
-            every_huge_one = true;
-        } else if largest < 9_007_199_254_740_992.0 {
-            // The first step can also be followed by readings that
-            // all round to its slot (fb1 gap9hold, SEASONALITY 167).
-            every_huge_one = prefix > huge_gaps
-                && regular_interval(intervals[0], step)
-                && (times[prefix] - times[1]) / step < 0.5;
-        } else if !moderate {
-            match anchor_run(&times, step) {
-                None if slotting != Slotting::Walk => return fail(WorksheetErrorCode::Num),
-                Some((anchor, end)) if anchor > 0 => {
-                    if run_duration_cancelled(&times, end) {
-                        return fail(WorksheetErrorCode::Div0);
-                    }
-                    // An oversized first gap, the aligned run, then
-                    // only oversized gaps. Count back through all of
-                    // them before aggregating coincident readings.
-                    if first_huge
-                        && anchor == 1
-                        && huge_gaps > 2
-                        && gaps[end..].iter().all(|&d| oversized_gap(d))
-                    {
-                        tail_anchor = Some(end);
-                    }
-                    every_huge_one = true;
-                }
-                _ => return fail(WorksheetErrorCode::Div0),
-            }
-        }
-    }
-    let distant_ends = every_huge_one && last_huge && (regular_run || (huge_gaps == 2 && first_huge));
-    if (regular_run || distant_ends) && slotting != Slotting::Consecutive {
-        let other = if first_huge { final_gap } else { intervals[0] };
-        // A shared bin has already won the majority vote, but its
-        // representative still needs a placement anchor. Otherwise
-        // the interior must win alone and the shorter gap must resolve.
-        if slotting == Slotting::EndpointBin {
-            if anchor_run(&times, step).is_none() {
-                return fail(WorksheetErrorCode::Num);
-            }
-        } else if !regular_interval(other, step)
-            && ((regular_run && intervals.len() - 2 <= intervals.len() / 2) || !separate_end_gaps(&intervals))
-        {
-            return fail(WorksheetErrorCode::Num);
-        }
-        if span.is_finite() && span == final_gap {
-            return fail(WorksheetErrorCode::Div0);
-        }
-    }
-    let mut anchor = times[0];
-    for i in 0..intervals.len() {
-        if slotting == Slotting::Consecutive && !regular_run {
-            positions.push(i + 1);
-            continue;
-        }
-        let mut raw_gap = (times[i + 1] - anchor) / step;
-        let mut rounded = raw_gap.round();
-        if oversized_gap(rounded) && (every_huge_one || (lone_huge_gap && (rounded < 9_007_199_254_740_992.0 || rounded == f64::INFINITY))) {
-            raw_gap = 1.0;
-            rounded = 1.0;
-        }
-        if !rounded.is_finite() {
-            return Err(unfinished(site));
-        }
-        if rounded > 1_000_000.0 {
-            // A gap of a million slots leaves more than 30% of the grid missing for any history
-            // under 700,000 points, which the missing-point rule below answers #NUM! (Excel 16.0.20625:
-            // recorded FORECAST.ETS and SEASONALITY rows with intervals of 0.003 beside 13,000).
-            if times.len() < 700_000 {
-                return fail(WorksheetErrorCode::Num);
-            }
-            return Err(unfinished(site));
-        }
-        // An interior time exactly half a step past a whole number of steps from its anchor rounds
-        // down (0.5 merges into the anchor's slot, 1.5 is one step on), but up when it is the
-        // second-to-last time or at least two steps from the anchor; the last time rounds up
-        // (Excel 16.0.20625 through Touchstone, lane cbn1: 0, 100, 150, 253 puts 150 in its own slot
-        // and 0, 100, 150, 250, 350, 450 merges it; 0, 250, 350, ... takes three steps for 250).
-        // Measured: 120 half-gap rows 103 -> 114, 114 half-step rows 107 -> 112, 6,000 re-asked
-        // fuzz rows +79/-0, against the earlier half-to-even slot. Open: recorded SEASONALITY row
-        // 1, 2, 3.5, 5, 6..11 needs 5 two slots past 3.5 (exactly four steps from the first time).
-        let gap = if raw_gap.fract() == 0.5 && i + 1 < intervals.len() {
-            if i + 2 == intervals.len() || raw_gap >= 2.0 { raw_gap.ceil() } else { raw_gap.floor() }
-        } else {
-            rounded
-        } as usize;
-        let position = positions[i].checked_add(gap).ok_or_else(|| unfinished(site))?;
-        if gap > 0 || position == 0 {
-            anchor = times[i + 1];
-        }
-        positions.push(position);
-    }
-    let copies = if regular_run && first_huge { pairs.partition_point(|p| p.0 == times[0]) } else { 0 };
-    let project_first = |from: f64| from - ((from - times[0]) / step + 0.5).floor() * step;
-    let infinite_return = if tail > 0 && copies > 0 {
-        let first = project_first(times[1]);
-        if copies == tail || first == times[0] {
-            // The final time is the projected start, or the final gap
-            // consumes the entire span. Either leaves zero duration.
-            return fail(WorksheetErrorCode::Div0);
-        }
-        !first.is_finite()
-    } else {
-        false
-    };
-    // A single trailing minimum follows a negative infinite gap.
-    // With a finite projection, keep it with the preceding maximum
-    // even one ULP short of the minimum (fb1 fall19).
-    let trailing = if copies > 0 { tail } else { 0 };
-    // With a finite projection and a zero final gap, the return starts
-    // at the minimum itself. All preceding times are at or above that
-    // mark. Only the last reading occupies the second slot, still dated
-    // at the maximum (Excel 20625, fb1 targets50 and hold58).
-    let repeated_end = trailing > 1 && !infinite_return;
-    let infinite_end = trailing == 1 && !infinite_return && (final_gap / step).is_infinite();
-    let mark = if repeated_end {
-        positions.fill(0);
-        *positions.last_mut().unwrap() = 1;
-        None
-    } else if infinite_end {
-        // Only the forward projection overflows. The last two readings
-        // share the maximum's slot and the first interior reading shares
-        // the minimum's (fb1 confirm58 and return58, impulse forecasts).
-        for position in &mut positions[1..] {
-            *position -= 1;
-        }
-        None
-    } else if infinite_return {
-        // The infinite return across the last gap leaves both endpoints
-        // with the last interior reading. Further copies advance again.
-        let end = positions.len() - 1;
-        positions[end] = positions[end - 1];
-        None
-    } else if distant_ends {
-        place_distant_ends(&times, step, &mut positions, regular_run, times.len() - 2)?
-    } else if let Some(end) = tail_anchor {
-        place_distant_ends(&times, step, &mut positions, true, end)?
-    } else {
-        None
-    };
-    let mut extra_leading = 0;
-    let mut leading_missing = 0;
-    let mut leading_mark = None;
-    if !repeated_end && !infinite_end && copies > trailing + 1 {
-        // Count back from the returned mark across both end gaps.
-        // When the right end absorbs the whole interior, project
-        // from that mark itself (fb1 bound19 and both20).
-        let anchor = mark.map_or(times[1], |m| {
-            let interior = positions[positions.len() - 2] - positions[1];
-            m - interior as f64 * step
+    for &k in &filled {
+        let includes_longest = 10.0 * (upper - k) - k <= minimum / width;
+        let held = intervals.iter().filter(|&&gap| {
+            index(gap) == k
+                || index(gap) > k && if gap == maximum { includes_longest } else { gap < 1.1 * start(k) }
         });
-        let first = project_first(anchor);
-        if !first.is_finite() {
-            // An infinite projection leaves no anchor for subsequent
-            // copies (fb1 round19, multi19 and perm18).
-            extra_leading = copies - trailing - 1;
-        } else if times[0] < first - 0.5 * step {
-            // Test the half-step boundaries at the projected mark and
-            // its neighbour before dividing. At -2^53 a half step can
-            // round back to the mark itself (fb1 round20 and edge20).
-            // Beyond the adjacent slot, use the whole distance unless
-            // the step count overflows the index, as for the end gaps.
-            let gap = ((first - times[0]) / step + 0.5).floor();
-            if times[0] < first - step - 0.5 * step && !oversized_gap(gap) {
-                leading_missing = (gap as usize).saturating_sub(1);
-            }
-            leading_mark = Some(first);
-            extra_leading = 1;
+        if held.count() >= 2 {
+            return in_bin(k).next();
         }
     }
-    let calendar = calendar_months(step, times[0], times[times.len() - 1], &intervals, slotting);
-    // A step beyond the short histogram needs an anchor (lane cbn1, run 7, Excel
-    // 16.0.20625: the intervals 601.71, 190.43, 231.12, 197.96, 71.84 (step 209.32, a bin start) answer
-    // in 84 of their 120 orders and are #NUM! in the 36 where neither the first interval nor two
-    // adjacent ones lie within a tenth of a step; so for the five-interval set 487.44, 256.60, 146.30,
-    // 217.80, 222.50 (36 of 120) and for 539.28, 446.22, 6.78, 476.40 (4 of 24); fuzz seed 20261219
-    // 3,602 rows, 404 of them on window steps that are intervals, none lost on the four seed-20261217
-    // re-asks). Three-point timelines with a short histogram answer without
-    // one (times -528.06, 269.44, 987.51, intervals 797.51 and 718.07).
-    let grid = if regular_run {
-        Some(distant_grid(&times, &positions, step, mark))
-    } else if matches!(slotting, Slotting::Anchored | Slotting::EndpointBin | Slotting::BinStart(_)) {
-        let Some(run) = anchor_run(&times, step) else {
-            return fail(WorksheetErrorCode::Num);
-        };
-        if huge_gaps == 0 {
-            anchored_positions(&times, step, run, &mut positions, calendar, slotting)
-        } else {
-            None
-        }
-    } else {
-        None
-    };
-    // A series that already fits one reading per period needs no
-    // placement walk. Otherwise check the first two occupied slots
-    // before applying the 30% limit on missing observations.
-    let mut extra_first = false;
-    if let Some(months) = calendar
-        && let Some(grid) = &grid
-        && !intervals.iter().all(|&d| run_interval(d, step))
-    {
-        let next = positions.partition_point(|&p| p == 0);
-        // The first occupied date after the start can already be
-        // several periods away. In fb1 ref13g1120, two 15-year
-        // periods before day 12452 still leave a partial period
-        // between the projected date and day zero.
-        if next < positions.len() && calendar_gap(&times, &positions, next, grid.aligned, step, months) {
-            for position in &mut positions[next..] {
-                *position = position.checked_add(1).ok_or_else(|| unfinished(site))?;
-            }
-            extra_first = true;
-        }
-    }
-    let last_position = *positions.last().unwrap();
-    // A finite separation contributes one more observation and the
-    // intervening empty slots to the 30% check (fb1 count20). Keep
-    // the distinct timeline for an infinite projection (fb1 multi19).
-    let separated = usize::from(leading_mark.is_some());
-    let count = last_position.checked_add(1 + leading_missing + separated).ok_or_else(|| unfinished(site))?;
-    let observed = 1 + separated + positions.windows(2).filter(|p| p[0] != p[1]).count();
-    if observed < 2 {
-        return fail(WorksheetErrorCode::Num);
-    }
-    let allowed_missing = count / 10 * 3 + count % 10 * 3 / 10;
-    if count - observed > allowed_missing {
-        return fail(WorksheetErrorCode::Num);
-    }
-
-    let last = match &grid {
-        // Across an overflowing drop with an infinite return, the longer
-        // end gap determines the forecast origin. A tie keeps the final
-        // minimum. The largest double cannot win as a leading interval
-        // (fb1 drop58 and limit58, including its immediate predecessor).
-        _ if infinite_return && (final_gap >= intervals[0] || intervals[0] == f64::MAX) => times[0],
-        Some(grid) => times[grid.last],
-        None => times[positions.partition_point(|&position| position < last_position)],
-    };
-    // Apply the projected slots to the individual readings before aggregation.
-    let mut time_positions = times.iter().copied().zip(positions);
-    let mut current = time_positions.next().unwrap();
-    let mut pairs: Vec<_> = pairs
-        .into_iter()
-        .map(|(time, value)| {
-            if time != current.0 {
-                current = time_positions.next().unwrap();
-            }
-            (current.1, value)
-        })
-        .collect();
-    if trailing > 0 {
-        pairs.rotate_left(trailing);
-        if repeated_end {
-            let (last, earlier) = pairs.split_last_mut().unwrap();
-            for pair in earlier {
-                pair.0 = 0;
-            }
-            last.0 = last_position;
-        } else {
-            let start = pairs.len() - trailing;
-            for (i, pair) in pairs[start..].iter_mut().enumerate() {
-                pair.0 = last_position + i;
-            }
-        }
-    }
-    if extra_leading > 0 {
-        // The last copy is nearest to the interior in the backwards walk.
-        let first_split = copies - trailing - extra_leading;
-        for (i, pair) in pairs[first_split..].iter_mut().enumerate() {
-            pair.0 += leading_missing + (i + 1).min(extra_leading);
-        }
-    }
-    if let Some((i, value)) = folded_high {
-        pairs.insert(i, (pairs[i].0, value));
-    }
-    let mut positions = Vec::with_capacity(observed);
-    let mut values = Vec::new();
-    let mut i = 0;
-    while i < pairs.len() {
-        let start = i;
-        let time = pairs[i].0;
-        while i < pairs.len() && pairs[i].0 == time {
-            i += 1;
-        }
-        let mut group: Vec<_> = pairs[start..i].iter().map(|p| p.1).collect();
-        // The walk accumulates each group from the last reading back
-        // to the first. Cancellation distinguishes the order for both
-        // sums and means (fb1 sum19 and mean19).
-        // A sum or a mean of a time's values that overflows is stored, as the fit stores one: 0
-        // ([`stored`]; Excel 16.0.20625, sweep280 stats r11 s01 and s01b: with SUM, 9E+307 twice
-        // at one time among 1, 2, 4, 5 forecasts as 0 there, 7.223221070288287, and at the last
-        // time 1.278823021363857; with AVERAGE or SUM, 9E+307 or -9E+307 twice at the first time
-        // before 1E+307..4E+307 forecasts 3.893557044399001e307, as 0 there does). MAX, MIN and
-        // the middle of an odd MEDIAN pick a reading and keep it as a lone reading keeps its own,
-        // the number past every one included (see Model::run): sweep280 fx-fn-pe5-1, with MAX,
-        // C7 = ROUND(8E+307*2,-308) and 15 at time 3 among 10, 12, 18, 21 at times 1, 2, 5, 6,
-        // `=FORECAST.ETS(7,VSTACK(A1:A2,C7,A3,A5:A6),VSTACK(1,2,3,3,5,6),0,1,4)` is
-        // 31.90973282165641, the series 10, 12, C7, 0, 18, 21 (the gap after C7 filled with 0).
-        let value = match aggregation as u8 {
-            2 | 3 => group.len() as f64,
-            _ if group.len() == 1 => group[0],
-            1 => stored(group.iter().rev().sum::<f64>()) / group.len() as f64,
-            4 => group.iter().copied().fold(f64::NEG_INFINITY, f64::max),
-            5 => {
-                group.sort_by(f64::total_cmp);
-                let m = group.len() / 2;
-                if group.len() % 2 == 0 {
-                    stored(group[m - 1] + group[m]) / 2.0
-                } else {
-                    group[m]
-                }
-            }
-            6 => group.iter().copied().fold(f64::INFINITY, f64::min),
-            7 => stored(group.iter().rev().sum()),
-            _ => unreachable!(),
-        };
-        positions.push(time);
-        values.push(value);
-    }
-    let mut completed = Vec::with_capacity(count);
-    completed.push(values[0]);
-    for (i, pair) in positions.windows(2).enumerate() {
-        let gap = pair[1] - pair[0];
-        let start = completed.len();
-        completed.resize(start + gap - 1, 0.0);
-        if completion != 0.0 && gap > 1 {
-            let endpoints = if i < extra_leading {
-                // Fill from the projected date. At this magnitude
-                // subtracting one step can leave it unchanged (fb1 fillcheck20).
-                leading_mark.map(|mark| (times[0], mark, step))
-            } else {
-                // The extra calendar slot and a calendar selected by a
-                // histogram bin interpolate by period, even when the dates
-                // are uneven (fb1 edge14l and quartertail18).
-                grid.as_ref()
-                    .filter(|_| i != 0 || !extra_first)
-                    .filter(|_| calendar.is_none() || !matches!(slotting, Slotting::BinStart(_)))
-                    .map(|g| {
-                        // Monthly, quarterly and half-year dates locate the
-                        // slots. Interpolate in whole periods, multiplying
-                        // the change before dividing by the period count.
-                        // Scaling both distances by 178.98911036467177 days
-                        // changes three of four fills in fb1 avg11c960.
-                        if calendar.is_some_and(|months| months < 12) {
-                            (0.0, gap as f64, 1.0)
-                        } else {
-                            (g.times[i - extra_leading], g.times[i + 1 - extra_leading], step)
-                        }
-                    })
-            };
-            let mut time = endpoints.map_or(0.0, |(_, next, _)| next);
-            // Count back one step at a time. Storing each subtraction matters
-            // when two or more slots need filling (Excel 16.0.20625).
-            for j in (1..gap).rev() {
-                let cell = &mut completed[start + j - 1];
-                if let Some((previous, next, stride)) = endpoints
-                    && previous < next
-                {
-                    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_sub};
-                    time = excel_x87_sub(time, stride);
-                    // The change between the neighbours is stored, past the range as 0 ([`stored`]),
-                    // and so is the filled value: -9E+307 and 9E+307 two steps apart fill -9E+307
-                    // (Excel 16.0.20625, sweep280 stats r11 s01: `=FORECAST.ETS(6,P1:P4,Q1:Q4,0,1)`
-                    // over -9E+307, 9E+307, 1, 2 at times 1, 3, 4, 5 is -7.920899999999802e305).
-                    let change = stored(excel_x87_sub(values[i + 1], values[i]));
-                    let product = excel_x87_mul(change, excel_x87_sub(time, previous));
-                    let delta = excel_x87_div(product, excel_x87_sub(next, previous));
-                    if delta.is_finite() {
-                        *cell = stored(excel_x87_add(values[i], delta));
-                        continue;
-                    }
-                }
-                let change = stored(values[i + 1] - values[i]);
-                *cell = stored(values[i] + stored(change * (j as f64 / gap as f64)));
-            }
-        }
-        completed.push(values[i + 1]);
-    }
-    Ok(Series {
-        calendar,
-        values: completed,
-        first: times[0],
-        last,
-        step,
-        check_slot_start: slotting == Slotting::Consecutive || regular_run,
-    })
+    // The first interval when it is the shortest and another lies below the fourth bin: times 1, 2,
+    // 4, 5.1153833 have step 1, and none once the last interval reaches 1 + 3/26.
+    let close = intervals.iter().filter(|&&gap| gap < start(3.0)).count();
+    (intervals[0] == minimum && close >= 2).then_some(minimum)
 }
 
-struct GridTimes {
-    /// Time of each occupied slot, used to complete gaps.
-    times: Vec<f64>,
-    /// Observation used to measure the forecast horizon.
-    last: usize,
-    /// Observation from which to count back on the calendar.
-    aligned: usize,
+/// The first and last indices of the run from which the times are counted: three or more times a
+/// step apart, or the first two. The run with the most intervals times the distance of its end from
+/// the first time wins.
+fn anchor_run(times: &[f64], step: f64) -> Option<(usize, usize)> {
+    let mut run = None;
+    let mut best = 0.0;
+    let mut start = 0;
+    for end in 0..times.len() {
+        if end + 1 < times.len() && run_interval(times[end + 1] - times[end], step) {
+            continue;
+        }
+        let score = (end - start) as f64 * (times[end] - times[0]);
+        if (end - start >= 2 || start == 0 && end == 1) && score > best {
+            best = score;
+            run = Some((start, end));
+        }
+        start = end + 1;
+    }
+    run
 }
 
-/// When a tail skips or shares slots, measure its final slot
-/// from the end of the run. Then count back across the gaps.
-/// Excel 16.0.20625, fb1 inter18: from day 700 at step 104.28571428571428
-/// the last mark for day 1203 is 700 + 5 steps. Day 1005 aligns on
-/// the way back. Adding later readings distinguishes projecting the
-/// final mark once from advancing the grid one step at a time.
-/// Return the index of the nearest reading in the final slot.
-fn place_tail(times: &[f64], step: f64, months: Option<i64>, slots: &mut [f64], grid: &mut [f64]) -> Option<usize> {
+/// Count the slots of `times` back from the last one, whose mark is a whole number of steps from the
+/// first time. A time within a tenth of a step of its mark becomes the mark for the times before it.
+/// Returns the time nearest the mark of the final slot.
+fn place_tail(times: &[f64], step: f64, slots: &mut [f64], grid: &mut [f64]) -> Option<usize> {
     let project = |from: f64, to: f64| {
-        let (count, mark) = if let Some(k) = months {
-            // As in the prefix walk, the later calendar date wins a tie.
-            // From day 623, day 485 is halfway between 439 and 531
-            // (fb1 checkgap21). It belongs to 531, one quarter back.
-            let raw = calendar_horizon(from, to, k)?;
-            let count = if raw.fract() == -0.5 { raw.trunc() } else { raw.round() };
-            (count, calendar_dates(from, k, true)(count as i64))
-        } else {
-            let raw = (to - from) / step;
-            // As in the walk from the run, an adjacent half-step
-            // tie goes to the later slot. At step 112, an offset of
-            // -168 therefore goes back one slot (fb1 tail22).
-            let count = if raw.fract() == -0.5 && raw > -2.0 {
-                raw.trunc()
-            } else {
-                raw.round()
-            };
-            (count, from + count * step)
-        };
-        Some((count, mark))
+        let raw = (to - from) / step;
+        // A half step back goes to the later slot.
+        let count = if raw.fract() == -0.5 && raw > -2.0 { raw.trunc() } else { raw.round() };
+        (count, from + count * step)
     };
-    let last = times.len() - 1;
-    let (count, mut projected) = project(times[0], times[last])?;
-    slots[last] = slots[0] + count;
     let align = |time: f64, mark: f64| (time - mark).abs() <= 0.1 * step;
+    let last = times.len() - 1;
+    let (count, mut projected) = project(times[0], times[last]);
+    slots[last] = slots[0] + count;
     grid[last] = if count != 0.0 && align(times[last], projected) { times[last] } else { projected };
-    // Compare readings in a shared slot to the projected mark, before
-    // alignment. Walking backwards keeps the later one on a tie. At
-    // mark 600, 590 loses to 610 but 591 wins (fb1 walk11b).
     let mut nearest = last;
     let mut horizon = last;
     for i in (1..last).rev() {
-        let (shift, mark) = project(grid[i + 1], times[i])?;
+        let (shift, mark) = project(grid[i + 1], times[i]);
         slots[i] = slots[i + 1] + shift;
         if shift != 0.0 {
             projected = mark;
             nearest = i;
-        } else if months.is_none() && (times[i] - projected).abs() < (times[nearest] - projected).abs() {
+        } else if (times[i] - projected).abs() < (times[nearest] - projected).abs() {
             nearest = i;
             if slots[i] == slots[last] {
                 horizon = i;
@@ -1916,45 +569,22 @@ fn place_tail(times: &[f64], step: f64, months: Option<i64>, slots: &mut [f64], 
         }
         grid[i] = if nearest == i && align(times[i], projected) { times[i] } else { mark };
     }
-    if months.is_some() {
-        split_calendar_slots(times, step, slots, grid, last);
-    } else if slots[0] == slots[1] && grid[1] - times[0] > 0.5 * step {
-        // After realignment on the return walk the first mark can
-        // be more than half a step beyond the run (fb1 det12q).
-        // The run then ends one slot before that mark.
-        for slot in &mut slots[1..] {
-            *slot += 1.0;
-        }
-    } else if slots[0] == slots[1] {
-        // The run's endpoint can share a slot whose mark has moved
-        // out of reach. Three 12s and 170 project to 206, then back
-        // to 6. The reading at 12 aligns, leaving 194 between marks.
-        if !align(times[0], grid[1]) {
-            grid[0] = grid[1];
-        }
-        if slots[0] == slots[last] && (times[0] - projected).abs() < (times[horizon] - projected).abs() {
-            horizon = 0;
-        }
+    if slots[0] == slots[last] && (times[0] - projected).abs() < (times[horizon] - projected).abs() {
+        horizon = 0;
     }
     slots.windows(2).all(|p| p[0] <= p[1]).then_some(horizon)
 }
 
-/// Count back from the final mark across a skip. Keep the interpolation
-/// marks and the horizon together if the walk returns to the anchor.
-/// Even an aligned first reading can lose to a nearer one in the same
-/// slot. In fb1 ref13g1120 row 99 the last reading is 4.096526 steps
-/// from the anchor. One step back picks 3.096526 over 3.091517.
+/// Count back across missing slots after the run. The count stands when it returns to the end of
+/// the run within a tenth of a step.
 fn realign_across_gap(times: &[f64], step: f64, slots: &mut [f64], grid: &mut [f64]) -> Option<usize> {
-    // The last slot of the run may contain several readings (fb1 ref13g).
     let first = slots.partition_point(|&slot| slot == slots[0]);
-    let gap = slots.get(first)? - slots[0];
-    if gap <= 1.0 {
+    if slots.get(first)? - slots[0] <= 1.0 {
         return None;
     }
-
     let mut projected = slots.to_vec();
     let mut marks = grid.to_vec();
-    let horizon = place_tail(times, step, None, &mut projected, &mut marks)?;
+    let horizon = place_tail(times, step, &mut projected, &mut marks)?;
     let back = marks[first] - (projected[first] - projected[0]) * step;
     if (back - times[0]).abs() > 0.1 * step {
         return None;
@@ -1964,28 +594,7 @@ fn realign_across_gap(times: &[f64], step: f64, slots: &mut [f64], grid: &mut [f
     Some(horizon)
 }
 
-// A quarter can be wider than the histogram step. Two readings
-// nearest the same calendar mark still need separate slots if the
-// earlier one is over half a reported step away (fb1 checkq18).
-fn split_calendar_slots(times: &[f64], step: f64, slots: &mut [f64], grid: &[f64], end: usize) {
-    let mut extra = 0.0;
-    for i in 1..end {
-        let split = slots[i] == slots[i + 1] && (grid[i] - times[i]).abs() > 0.5 * step;
-        slots[i] += extra;
-        if split {
-            extra += 1.0;
-        }
-    }
-    for slot in &mut slots[end..] {
-        *slot += extra;
-    }
-}
-
-/// Find the slot preceding each calendar mark, counting back from
-/// the end of the run. A half-period tie goes to the later slot.
-/// Test the half-step distance separately because calendar periods
-/// vary in length. In fb1 checkgap21, days 93 and 177 share a slot
-/// when followed by 304, 404 and 504 at a step of 93 days.
+/// Count the slots before `end` back by calendar date. A half period goes to the later slot.
 fn place_calendar_prefix(
     times: &[f64],
     step: f64,
@@ -1997,8 +606,7 @@ fn place_calendar_prefix(
     grid[end] = times[end];
     for i in (0..end).rev() {
         let mark = grid[i + 1];
-        let raw = calendar_horizon(mark, times[i], months)?;
-        let mut shift = (raw + 0.5).floor();
+        let mut shift = (calendar_horizon(mark, times[i], months)? + 0.5).floor();
         if shift == -1.0 && mark - times[i] <= 0.5 * step {
             shift = 0.0;
         }
@@ -2006,16 +614,13 @@ fn place_calendar_prefix(
         slots[i] = slots[i + 1] + shift;
         grid[i] = if shift != 0.0 && (at - times[i]).abs() <= 0.1 * step { times[i] } else { at };
     }
-    split_calendar_slots(times, step, slots, grid, end);
     slots[..=end].windows(2).all(|p| p[0] <= p[1]).then_some(())
 }
 
-/// Excel 16.0.20625, dc-d53zp. Count in both directions from the run.
-/// A reading within a tenth of a step of a new slot becomes the anchor
-/// for later readings in that direction. More distant readings occupy
-/// their nearest slot without changing the anchor. For example, on 0,100,200,300,370,422 the two
-/// final readings share slot four. The nearest, 422, sets the horizon.
-/// With 390 in place of 370, the horizon is measured from 390 instead.
+/// Count slots in both directions from the run. A time within a tenth of a step of a new slot
+/// becomes the anchor for the times after it in that direction. Other times take their nearest slot
+/// and leave the anchor: on 0, 100, 200, 300, 370, 422 the last two share slot four, and 422, the
+/// nearer, sets the horizon. `None` leaves the count from the first time as it is.
 fn anchored_positions(
     times: &[f64],
     step: f64,
@@ -2024,199 +629,77 @@ fn anchored_positions(
     months: Option<i64>,
     slotting: Slotting,
 ) -> Option<GridTimes> {
-    // When the selected run starts in the first period, its preceding
-    // mark clips to zero. Align forward by calendar date.
-    let calendar = months.filter(|&k| calendar_dates(times[origin], k, true)(-1) == 0.0);
     let mut slots = vec![0.0; times.len()];
     let mut grid = times.to_vec();
     let mut last = origin;
-    let mut aligned = origin;
-    // At a shared first slot, count back from the reading closest
-    // to one step before the next observation. Keep the later one
-    // on a tie, as at the end of a run. At step 100 before day 909,
-    // 816 beats 818 and realigns at 707 (fb1 loss12h and loss12i).
-    let earlier = origin > 0 && origin < end && {
-        let next = times[origin + 1];
-        (next - times[origin - 1] - step).abs() < (next - times[origin] - step).abs()
-    };
-    // A regular interval can still miss the alignment band when
-    // the projected time rounds. Walk back through the run itself.
-    // Shared starts already have a selected reading, and calendar
-    // periods have their own backward walk below.
-    let back = if earlier {
-        origin - 1
-    } else if months.is_none() {
-        // A contiguous tail can realign at its end even if one
-        // interval missed the run. In fb1 rep11a1120 row 42, 159 is
-        // within a tenth of a step of -44 + 2 steps. Counting back
-        // aligns at 67 and misses -44, moving the earlier gap.
-        let last = times.len() - 1;
-        let projected = times[end] + (last - end) as f64 * step;
-        if (times[last] - projected).abs() <= 0.1 * step
-            && times[end..].windows(2).all(|p| ((p[1] - p[0]) / step).round() == 1.0)
-        {
-            last
-        } else {
-            end
-        }
-    } else {
-        origin
-    };
+    let back = if months.is_none() { end } else { origin };
     for (reverse, start) in [(true, back), (false, origin)] {
         let mut anchor = start;
         let mut nearest = start;
         let mut best = 0.0;
         let count = if reverse { start } else { times.len() - start - 1 };
         for j in 1..=count {
-            let i = if reverse { start - j } else { start + j };
-            let distance = times[i] - times[anchor];
-            let raw = distance / step;
-            if !raw.is_finite() {
-                // A long span can overflow even with finite individual gaps.
-                // Keep the walk in this case.
-                return None;
-            }
-            // An adjacent half-step tie goes to the later slot. Measure
-            // adjacency from the previous occupied slot, even if it did
-            // not reset the anchor. A gap across missing slots rounds
-            // away from the anchor (fb1 det12h through det12p).
-            let adjacent = reverse && raw.fract() == -0.5 && slots[i + 1] - slots[anchor] - raw < 2.0;
+            let (i, previous) = if reverse { (start - j, start - j + 1) } else { (start + j, start + j - 1) };
+            let raw = (times[i] - times[anchor]) / step;
+            // A half step back from the slot next to it goes to the later slot.
+            let adjacent = reverse && raw.fract() == -0.5 && slots[previous] - slots[anchor] - raw < 2.0;
             let shift = if adjacent { raw.trunc() } else { raw.round() };
             slots[i] = slots[anchor] + shift;
-            let offset = shift * step;
-            let error = match calendar {
-                Some(months) if shift > 0.0 => {
-                    let at = calendar_dates(times[anchor], months, true);
-                    (times[i] - at(shift as i64)).abs()
-                }
-                // At a step of 1150/11 the mark from 610 rounds
-                // inside the band around 495. From 710 it rounds
-                // outside the band around 595 (fb1 loss12d).
-                _ if reverse => (times[i] - (times[anchor] + offset)).abs(),
-                _ => (distance - offset).abs(),
-            };
+            let error = (times[i] - (times[anchor] + shift * step)).abs();
             if shift != 0.0 && error <= 0.1 * step {
                 anchor = i;
                 nearest = i;
                 best = 0.0;
             } else {
-                // Outside the alignment band, the later reading wins an
-                // equal-distance tie (370 and 430 around slot 400).
+                // The later of two equally near times is the nearest.
                 if slots[i] != slots[nearest] || (best != 0.0 && error <= best) {
                     nearest = i;
                     best = error;
                 }
-                let prev = if reverse { i + 1 } else { i - 1 };
-                grid[i] = grid[prev] + (slots[i] - slots[prev]) * step;
+                grid[i] = grid[previous] + (slots[i] - slots[previous]) * step;
             }
         }
-        if !reverse {
-            last = nearest;
-            // The run was selected by elapsed intervals. Count back
-            // from at least its end, even if its final gap misses the
-            // calendar date. At days 1, 93, 193.5 the gap of 100.5 is
-            // within 9.2 of 92 but misses 2 July by 9.5 (fb1 edge14r).
-            aligned = if calendar.is_some() { anchor.max(end) } else { anchor };
-        }
+        last = nearest;
     }
-    // For periods shorter than a year, measure the final slot
-    // from the end of the run. In fb1 vote21 a final gap of 230
-    // days can round to three quarters even with a 94-day step.
-    let subannual = months.filter(|&k| k < 12);
-    if let Some(k) = subannual {
-        if end + 1 < times.len() && !matches!(slotting, Slotting::BinStart(_)) {
-            let i = times.len() - 1;
-            let proposed = slots[end] + calendar_horizon(times[end], times[i], k)?.round();
-            if proposed >= slots[i - 1] {
-                slots[i] = proposed;
+    // Months, quarters and half years: count to the last time and back from the run by date.
+    if let Some(months) = months.filter(|&k| k < 12) {
+        let final_time = times.len() - 1;
+        if end < final_time && !matches!(slotting, Slotting::BinStart(_)) {
+            let slot = slots[end] + calendar_horizon(times[end], times[final_time], months)?.round();
+            if slot >= slots[final_time - 1] {
+                slots[final_time] = slot;
             }
         }
-        // A run starting at the first reading can drift by more than
-        // half a calendar period before the first irregular gap. Count
-        // back through the interior of the run. In fb1 compact22, day
-        // 801 projects to 711, ten days away from 701. The missed
-        // alignment leaves an empty quarter between days 201 and 301.
-        // Leave the first interval to calendar_gap, which also handles
-        // a clipped first period and later realignments (fb1 vote21).
         if origin == 0 && end + 1 < times.len() {
-            place_calendar_prefix(&times[1..], step, k, end - 1, &mut slots[1..], &mut grid[1..])?;
+            place_calendar_prefix(&times[1..], step, months, end - 1, &mut slots[1..], &mut grid[1..])?;
             slots[0] = slots[1] - 1.0;
         } else if slots[origin] > slots[0] {
-            // Leave a shared first slot to calendar_gap. At a later
-            // shared slot count back from the reading nearer the
-            // mark one period before the next observation. One
-            // quarter before 1109.125 is 1017.125, so 1019 wins over
-            // 1008 even though the gap from 1008 exceeds 1.1 steps.
-            let mut start = end;
-            if end + 2 < times.len() && slots[end + 1] == slots[end] && slots[end + 2] == slots[end] + 1.0 {
-                let at = calendar_dates(times[end + 2], k, true)(-1);
-                let error = (times[end] - at).abs();
-                if error <= 0.1 * step && (times[end + 1] - at).abs() <= error {
-                    start += 1;
-                }
-            }
-            place_calendar_prefix(times, step, k, start, &mut slots, &mut grid)?;
+            place_calendar_prefix(times, step, months, end, &mut slots, &mut grid)?;
         }
     }
-    // A short gap outside the alignment band can still advance one
-    // slot. When later readings share a slot, count back from the
-    // projected end. After three 112s, ten 100s and 140, the fifth
-    // and sixth 100s share a slot (fb1 inside22 and tail22).
-    // When two readings share the run's last slot, the later
-    // reading can anchor the prefix. Project the final mark from
-    // the first reading in that slot (fb1 ref13g). In wide11a the
-    // last reading is 5.52 steps away. Resetting at the next reading
-    // leaves only two missing slots instead of three out of nine.
-    let shared_end = months.is_none() && origin == end && end > 0 && slots[end - 1] == slots[end];
-    let tail = &slots[end..];
-    let skips = tail.windows(2).any(|p| p[1] - p[0] > 1.0);
-    let next = tail.get(1).map(|&slot| slot - tail[0]);
-    // A reading outside the alignment band can share the last
-    // slot or advance one slot. Either way, project the final mark
-    // before counting back, even when the forward walk found no
-    // collisions. After 100s, gaps of 50 and 160 put the last mark
-    // at 210. Counting back puts 50 in slot zero (fb1 compact22).
-    let off_grid = months.is_none() && next.is_some_and(|gap| {
-        gap <= 1.0 && (times[end + 1] - times[end] - gap * step).abs() > 0.1 * step
-    });
-    let mut projected_tail = if off_grid {
-        true
-    } else if next == Some(1.0) {
-        (shared_end && skips)
-            || (matches!(slotting, Slotting::BinStart(_)) && (subannual.is_some() || skips))
-    } else {
-        // After a skip, count back from the final mark if the walk
-        // never realigns or the later slots have no regular interval.
-        // In fb1 calendar21 the final 100s are over 1.1 steps each.
-        // Their combined displacement can still put the last reading
-        // within a tenth of a step of the grid.
-        let unaligned = next.is_some_and(|gap| gap > 1.0)
-            && (aligned == end
-                || (tail[tail.len() - 1] > tail[1]
-                    && !times[end + 1..].windows(2).any(|p| run_interval(p[1] - p[0], step))));
-        // A shared endpoint leaves two possible origins for the
-        // projection. Count back from the final mark projected from
-        // the first reading, even if neither reading aligns with its
-        // successor. In fb1 ref13g480 row 93 the next gap is 1.10015
-        // steps and the final mark is five steps from the first.
-        months.is_none() && (unaligned || (next == Some(0.0) && skips))
-    };
-    if projected_tail {
-        let start = end - usize::from(shared_end);
-        let horizon = place_tail(&times[start..], step, months, &mut slots[start..], &mut grid[start..])?;
-        if off_grid {
-            last = start + horizon;
+    // Count back from the last time when the time after the run is off the grid, or when slots are
+    // missing after the run.
+    let mut from_the_last = false;
+    if months.is_none() {
+        let tail = &slots[end..];
+        let off_grid = tail.get(1).is_some_and(|&next| {
+            let gap = next - tail[0];
+            gap <= 1.0 && (times[end + 1] - times[end] - gap * step).abs() > 0.1 * step
+        });
+        let horizon = if off_grid {
+            Some(place_tail(&times[end..], step, &mut slots[end..], &mut grid[end..])?)
+        } else if tail.windows(2).any(|p| p[1] - p[0] > 1.0) {
+            realign_across_gap(&times[end..], step, &mut slots[end..], &mut grid[end..])
+        } else {
+            None
+        };
+        if let Some(horizon) = horizon {
+            from_the_last = true;
+            last = end + horizon;
         }
-    } else if months.is_none() && skips
-        && let Some(horizon) = realign_across_gap(&times[end..], step, &mut slots[end..], &mut grid[end..])
-    {
-        projected_tail = true;
-        last = end + horizon;
     }
-    // Keep one time per occupied slot. A forward gap can use both
-    // observed endpoints when the later observation aligns to the
-    // grid and the gap also aligns locally. Otherwise fill whole
-    // steps from the preceding grid point (fb1 loss12a through d).
+    // Keep one time for each occupied slot. Missing slots after the run are filled between the times
+    // on either side when their distance fits the step, else in whole steps from the earlier one.
     let mut before = 0;
     let mut occupied = 1;
     for i in 1..slots.len() {
@@ -2225,8 +708,8 @@ fn anchored_positions(
         if gap == 0.0 {
             continue;
         }
-        let error = (times[i] - times[before]) - gap * step;
-        if i > origin && gap > 1.0 && !projected_tail {
+        if i > origin && gap > 1.0 && !from_the_last {
+            let error = (times[i] - times[before]) - gap * step;
             if grid[i] == times[i] && error.abs() <= 0.1 * step {
                 grid[occupied - 1] = times[before];
                 grid[occupied] = times[i];
@@ -2236,82 +719,147 @@ fn anchored_positions(
         } else {
             grid[occupied] = grid[i];
         }
-        // A shared slot before a gap can supply more than one
-        // interpolation endpoint. Count back from the next mark and
-        // use the nearest aligned reading, keeping the later on a tie.
-        if gap > 1.0 && i > before + 1 && months.is_none() {
-            let at = grid[occupied] - gap * step;
-            let mut error = 0.1 * step;
-            for &time in &times[before..i] {
-                let distance = (time - at).abs();
-                if distance <= error {
-                    grid[occupied - 1] = time;
-                    error = distance;
-                }
-            }
-        }
         occupied += 1;
         before = i;
     }
     grid.truncate(occupied);
-    Some(GridTimes { times: grid, last, aligned })
+    Some(GridTimes { times: grid, last })
 }
 
-fn run_interval(distance: f64, step: f64) -> bool {
-    distance > 0.9 * step && distance < 1.1 * step
+/// The slot of each time, counted from the first one. A time that shares a slot leaves the count at
+/// the time before it.
+fn walked_positions(times: &[f64], step: f64) -> Step<Vec<usize>> {
+    let mut positions = vec![0usize];
+    let mut anchor = times[0];
+    for i in 1..times.len() {
+        let steps = (times[i] - anchor) / step;
+        // A million missing slots are more than the missing readings allowed in any column.
+        if steps > 1_000_000.0 {
+            return fail(WorksheetErrorCode::Num);
+        }
+        // A half step goes down inside the timeline when it is the first from the anchor, else up:
+        // 0, 100, 150, 250, 350, 450 puts 150 with 100, and 0, 100, 150, 253 in a slot of its own.
+        let gap = if steps == 0.5 || steps == 1.5 {
+            if i + 2 >= times.len() { steps.ceil() } else { steps.floor() }
+        } else {
+            steps.round()
+        } as usize;
+        let position = positions[i - 1] + gap;
+        if gap > 0 || position == 0 {
+            anchor = times[i];
+        }
+        positions.push(position);
+    }
+    Ok(positions)
 }
 
-/// The runs that can anchor placement, as (start, length): three or more times a step apart, or
-/// the first two.
-fn aligned_runs(times: &[f64], step: f64) -> Vec<(usize, usize)> {
-    let n = times.len();
-    let mut runs = Vec::new();
-    let mut start = 0;
-    for i in 1..=n {
-        // Strictly inside 0.9 to 1.1 steps (lane cbn1, run 7: times 0, 7, 107, 217 answer 100 with
-        // 110 below 1.1 * 100 = 110.00000000000001; 19 rows of fuzz seed 20261219 whose 231.122 equals
-        // 1.1 times the step 210.111 are #NUM!).
-        if i == n || !run_interval(times[i] - times[i - 1], step) {
-            if i - start >= 3 || (start == 0 && i - start == 2) {
-                runs.push((start, i - start));
-            }
-            start = i;
+/// The value of the readings that share a slot. A sum past the range is 0 ([`stored`]).
+fn aggregate(group: &mut [f64], aggregation: f64) -> f64 {
+    let total = |group: &[f64]| stored(group.iter().rev().sum::<f64>());
+    match aggregation as u8 {
+        2 | 3 => group.len() as f64,
+        _ if group.len() == 1 => group[0],
+        1 => total(group) / group.len() as f64,
+        4 => group.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+        5 => {
+            group.sort_by(f64::total_cmp);
+            let m = group.len() / 2;
+            if group.len().is_multiple_of(2) { stored(group[m - 1] + group[m]) / 2.0 } else { group[m] }
+        }
+        6 => group.iter().copied().fold(f64::INFINITY, f64::min),
+        7 => total(group),
+        _ => unreachable!(),
+    }
+}
+
+/// The readings as a series with one value for each step: sort them, find the step, give each time
+/// its slot, aggregate the readings of a slot and complete the missing ones.
+fn prepare(y: Vec<f64>, t: Vec<f64>, completion: f64, aggregation: f64) -> Step<Series> {
+    if y.len() != t.len() {
+        return fail(WorksheetErrorCode::NA);
+    }
+    if y.len() < 2 {
+        return fail(WorksheetErrorCode::Div0);
+    }
+    // Times past the double range (Excel's NaN bits) are in no order.
+    if t.iter().any(|time| time.is_nan()) {
+        return fail(WorksheetErrorCode::Num);
+    }
+    let mut pairs: Vec<_> = t.into_iter().zip(y).collect();
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut times: Vec<_> = pairs.iter().map(|p| p.0).collect();
+    times.dedup_by(|a, b| *a == *b);
+    if times.len() < 2 {
+        return fail(WorksheetErrorCode::Num);
+    }
+    let intervals: Vec<_> = times.windows(2).map(|p| p[1] - p[0]).collect();
+    let (step, slotting) = timeline_step(&intervals)?;
+    let calendar = calendar_months(step, times[0], times[times.len() - 1], &intervals, slotting);
+    let mut positions = walked_positions(&times, step)?;
+    // A step that not every interval is close to needs a run of times that fit it.
+    let grid = if slotting == Slotting::Walk {
+        None
+    } else {
+        let Some(run) = anchor_run(&times, step) else {
+            return fail(WorksheetErrorCode::Num);
+        };
+        anchored_positions(&times, step, run, &mut positions, calendar, slotting)
+    };
+    // Three slots in ten can be missing.
+    let last_position = positions[positions.len() - 1];
+    let count = last_position + 1;
+    let observed = 1 + positions.windows(2).filter(|p| p[0] != p[1]).count();
+    if observed < 2 || count - observed > count * 3 / 10 {
+        return fail(WorksheetErrorCode::Num);
+    }
+    let last = match &grid {
+        Some(grid) => times[grid.last],
+        None => times[positions.partition_point(|&position| position < last_position)],
+    };
+
+    let mut slots: Vec<(usize, Vec<f64>)> = Vec::with_capacity(observed);
+    let mut at = 0;
+    for (time, value) in pairs {
+        while times[at] != time {
+            at += 1;
+        }
+        match slots.last_mut() {
+            Some((position, group)) if *position == positions[at] => group.push(value),
+            _ => slots.push((positions[at], vec![value])),
         }
     }
-    runs
-}
-
-/// The first and last indices of the run used for placement.
-fn anchor_run(times: &[f64], step: f64) -> Option<(usize, usize)> {
-    let n = times.len();
-    let runs = aligned_runs(times, step);
-    // Score each aligned run by the number of gaps and the
-    // distance of its end from the start of the series. On two
-    // runs of lengths 8 and 5, a half step between them anchors
-    // on the left but a step and a half anchors on the right.
-    // Excel 16.0.20625, fb1 det12l and det12n.
-    let mut origin = None;
-    let mut best = 0.0;
-    for (start, length) in runs {
-        let end = start + length - 1;
-        let score = (length - 1) as f64 * (times[end] - times[0]);
-        if score > best {
-            best = score;
-            origin = Some((start, end));
-            // Two observations can occupy the last slot of the run.
-            // If skipping one still spans one step, count back from
-            // the reading nearest to one step before the next slot.
-            // On a tie use the later reading (fb1 loss12f through j).
-            if end + 2 < n {
-                let distance = times[end + 2] - times[end];
-                let next = times[end + 2] - times[end + 1];
-                if run_interval(distance, step) && (next - step).abs() <= (distance - step).abs() {
-                    origin = Some((end + 1, end + 1));
-                }
+    let slots: Vec<(usize, f64)> =
+        slots.into_iter().map(|(position, mut group)| (position, aggregate(&mut group, aggregation))).collect();
+    let mut completed = Vec::with_capacity(count);
+    completed.push(slots[0].1);
+    for (i, pair) in slots.windows(2).enumerate() {
+        let ((from, before), (to, after)) = (pair[0], pair[1]);
+        let gap = to - from;
+        let start = completed.len();
+        completed.resize(start + gap - 1, 0.0);
+        if completion != 0.0 && gap > 1 {
+            // Fill along the line between the readings on either side: by date, or in whole periods on
+            // a calendar step shorter than a year. Excel counts back one step at a time and stores
+            // each time, the change and the filled value.
+            use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_sub};
+            let ends = grid
+                .as_ref()
+                .filter(|_| calendar.is_none() || !matches!(slotting, Slotting::BinStart(_)))
+                .filter(|_| calendar.is_none_or(|months| months >= 12))
+                .map(|grid| (grid.times[i], grid.times[i + 1], step));
+            let (previous, next, stride) = ends.unwrap_or((0.0, gap as f64, 1.0));
+            let change = stored(excel_x87_sub(after, before));
+            let mut time = next;
+            for cell in completed[start..].iter_mut().rev() {
+                time = excel_x87_sub(time, stride);
+                let product = excel_x87_mul(change, excel_x87_sub(time, previous));
+                let delta = excel_x87_div(product, excel_x87_sub(next, previous));
+                *cell = stored(excel_x87_add(before, delta));
             }
         }
+        completed.push(after);
     }
-    origin
+    Ok(Series { calendar, values: completed, first: times[0], last, step })
 }
 
 /// TwoSum retains the addition's rounding residue. Final extrapolation is
@@ -2920,350 +1468,6 @@ fn detrended(y: &[f64]) -> Vec<f64> {
         .collect()
 }
 
-#[derive(Clone, Copy)]
-struct LagSlope {
-    sxy: f64,
-    sxx: f64,
-}
-
-impl LagSlope {
-    const FLAT: Self = Self { sxy: 0.0, sxx: 1.0 };
-
-    fn value(self) -> f64 {
-        self.sxy / self.sxx
-    }
-
-    // A hill needs a strict slope change. Keep ties in either the
-    // stored slopes or their cross products. At 21 points the slopes
-    // differ by one ULP but both products round to 38.11645230512051
-    // (fb1 det12a, Excel 20625). At 18 points the products can differ
-    // by one ULP while the stored slopes agree (dc-9ikqp).
-    fn above(self, other: Self) -> bool {
-        self.value() > other.value() && self.sxy * other.sxx > other.sxy * self.sxx
-    }
-}
-
-#[derive(Clone, Copy)]
-struct LagFit {
-    mean: f64,
-    slope: LagSlope,
-}
-
-/// Ordinary least-squares line through evenly spaced lags.
-fn lag_fit(vals: &[f64], from_right: bool) -> LagFit {
-    let m = vals.len();
-    if m < 2 {
-        return LagFit {
-            mean: vals.first().copied().unwrap_or_default(),
-            slope: LagSlope::FLAT,
-        };
-    }
-    let mf = m as f64;
-    let xm = 0.5 * (mf - 1.0);
-    let sum = if from_right { vals.iter().rev().sum::<f64>() } else { vals.iter().sum::<f64>() };
-    let ym = sum / mf;
-    let sxx = mf * (mf * mf - 1.0) / 12.0;
-    let products = vals.iter().enumerate().map(|(i, &v)| (i as f64 - xm) * (v - ym));
-    let sxy = if from_right { products.rev().sum() } else { products.sum() };
-    LagFit {
-        mean: ym,
-        slope: LagSlope { sxy, sxx },
-    }
-}
-
-enum LagResidual {
-    Centered,
-    Predicted,
-}
-
-fn lag_mse(vals: &[f64], fit: LagFit, from_right: bool, residual: LagResidual) -> f64 {
-    let m = vals.len() as f64;
-    let mid = 0.5 * (m - 1.0);
-    let slope = fit.slope.value();
-    let squares = vals.iter().enumerate().map(|(i, &v)| {
-        let offset = slope * (i as f64 - mid);
-        let res = match residual {
-            LagResidual::Centered => (v - fit.mean) - offset,
-            LagResidual::Predicted => v - (fit.mean + offset),
-        };
-        res * res
-    });
-    let sse = if from_right { squares.rev().sum::<f64>() } else { squares.sum::<f64>() };
-    sse / m
-}
-
-// For centered observations y, fitted changes p and residuals r = y - p,
-// the normal equation gives sum(r*p) = 0. Thus mean(r*y) and
-// mean(r*(y+p)) both measure the unexplained variance, mean(r*r).
-// Accumulate both from the outer edge of the segment toward the split.
-fn lag_error_projections(vals: &[f64], fit: LagFit, from_right: bool) -> (f64, f64) {
-    let m = vals.len() as f64;
-    let mid = 0.5 * (m - 1.0);
-    let slope = fit.slope.value();
-    let terms = vals.iter().enumerate().map(|(i, &v)| {
-        let y = v - fit.mean;
-        let p = slope * (i as f64 - mid);
-        let r = y - p;
-        (r * y, r * (y + p))
-    });
-    let add = |(a, b), (x, y)| (a + x, b + y);
-    let (covariance, variance) = if from_right {
-        terms.rev().fold((0.0, 0.0), add)
-    } else {
-        terms.fold((0.0, 0.0), add)
-    };
-    (covariance / m, variance / m)
-}
-
-// On three equally spaced lags the residuals are proportional to
-// [1, -2, 1]. Project onto that vector directly (squared norm six)
-// to check the saving independently of the rounded mean and slope.
-fn three_lag_mse(a: f64, b: f64, c: f64) -> f64 {
-    let end = (a + c - 2.0 * b) / 6.0;
-    let middle = -2.0 * end;
-    (end * end + middle * middle + end * end) / 3.0
-}
-
-// Increase in squared error when extending a line by one equally
-// spaced lag. The prediction is (m+1)/2 steps from the center. For
-// leverage h = 1/m + ((m+1)/2)^2 / Sxx the refit retains 1/(1+h)
-// of the squared prediction error, or m(m-1)/((m+1)(m+2)).
-fn lag_extension_sse(values: &[f64], next: f64, prepend: bool) -> f64 {
-    let m = values.len() as f64;
-    let fit = lag_fit(values, prepend);
-    let rise = fit.slope.value() * ((m + 1.0) * 0.5);
-    let predicted = if prepend {
-        fit.mean - rise
-    } else {
-        fit.mean + rise
-    };
-    let residual = next - predicted;
-    residual * residual * ((m * (m - 1.0)) / ((m + 1.0) * (m + 2.0)))
-}
-
-/// Check for a hill or valley against the flanking lags at their original
-/// indices. Excel 20625 rejects ties in either the centered moments
-/// (fb1 det12a0 row 61) or the raw regression equation (dc-9ikqp).
-fn flank_turns(
-    u: &[f64],
-    indices: &[usize],
-    split: usize,
-    paired_lag: impl Fn(usize) -> f64,
-    normalized_lag: impl Fn(usize) -> Option<f64>,
-    (left, left_lags): (LagSlope, &[f64]),
-    (right, right_lags): (LagSlope, &[f64]),
-) -> (bool, bool) {
-    use std::cmp::Ordering::{Greater, Less};
-
-    let turns = |up: LagSlope, down: LagSlope, flank: LagSlope| up.above(flank) && flank.above(down);
-    if indices.len() < 2 {
-        return (turns(left, right, LagSlope::FLAT), turns(right, left, LagSlope::FLAT));
-    }
-    let mf = indices.len() as f64;
-    let (mut sx, mut sy, mut xx, mut xy) = (0.0, 0.0, 0.0, 0.0);
-    for &i in indices {
-        let x = i as f64;
-        sx += x;
-        sy += u[i];
-        xx += x * x;
-        xy += x * u[i];
-    }
-    let (mx, my) = (sx / mf, sy / mf);
-    let (mut sxx, mut sxy) = (0.0, 0.0);
-    for &i in indices {
-        let dx = i as f64 - mx;
-        sxx += dx * dx;
-        sxy += dx * (u[i] - my);
-    }
-    let centered = LagSlope { sxy, sxx };
-    // At side slope p/q the raw normal equation is
-    // q (m Σxy) - p (m Σxx - (Σx)²) = q (Σx Σy).
-    // Keep the offset on the right. On det12c640 row 114 both sides
-    // round to -47.25343049854547. Subtracting the offset from m Σxy
-    // first gives a spurious rise and period six instead of zero.
-    let raw = |side: LagSlope, sy: f64, xy: f64| {
-        let lhs = side.sxx * (mf * xy) - side.sxy * (mf * xx - sx * sx);
-        lhs.partial_cmp(&(side.sxx * (sx * sy)))
-    };
-    let hill = |up, down| {
-        turns(up, down, centered)
-            && raw(up, sy, xy) == Some(Less)
-            && raw(down, sy, xy) == Some(Greater)
-    };
-    let (peak, valley) = (hill(left, right), hill(right, left));
-    if !peak && !valley {
-        return (false, false);
-    }
-
-    let mut sum = 0.0;
-    let mut cross = 0.0;
-    for &i in indices {
-        let v = paired_lag(i);
-        sum += v;
-        cross += i as f64 * v;
-    }
-    let flank_mean = sum / mf;
-
-    // On three consecutive lags the fitted slope is exactly half the
-    // endpoint difference. Check that chord with lag products paired
-    // from opposite ends, so reversing the samples preserves each sum.
-    if left_lags.len() == 3 || right_lags.len() == 3 {
-        let chord = |i| {
-            let (a, b, c) = (paired_lag(i), paired_lag(i + 1), paired_lag(i + 2));
-            // Subtract the fitted line from the flank. Its remaining slope
-            // is the difference of the two slopes. In fb1 det12a160 row 14
-            // the raw comparison differs by one ULP but both residual
-            // products round to -26.35545853063446. Excel 20625 keeps zero.
-            let mean = (a + b + c) / 3.0;
-            let slope = (c - a) * 0.5;
-            let mut residual_sum = 0.0;
-            let mut residual_cross = 0.0;
-            for &j in indices {
-                let dx = j as f64 - (i + 1) as f64;
-                let residual = paired_lag(j) - (mean + dx * slope);
-                residual_sum += residual;
-                residual_cross += j as f64 * residual;
-            }
-            if mf * residual_cross == sx * residual_sum {
-                return Some(std::cmp::Ordering::Equal);
-            }
-            // For three consecutive indices around x, 3 Σxx - (Σx)² = 6
-            // at any origin. Measure heights from the flank mean and
-            // sum the endpoints first (fb1 det12b800 row 148).
-            let (first, mid, last) = (a - flank_mean, b - flank_mean, c - flank_mean);
-            let side = |x: f64| {
-                let xy = (x - 1.0) * first + (x + 1.0) * last + x * mid;
-                LagSlope {
-                    sxy: 3.0 * xy - (3.0 * x) * (first + last + mid),
-                    sxx: 6.0,
-                }
-            };
-            // With both coordinates relative to the flank centroid, the
-            // raw equation ties on det12a160 row 21 and its reversal.
-            // Confirm the tie using centered moments of the standardized
-            // correlations. Both products round to 5.7594538588281114 on
-            // row 21. They differ by two ULPs on the reversal, where
-            // Excel 20625 keeps six (fb1 confirm93000 row 20).
-            let relative = side((i + 1) as f64 - mx);
-            if raw(relative, sum, cross) == Some(std::cmp::Ordering::Equal)
-                && let Some(lags) = indices
-                    .iter()
-                    .copied()
-                    .map(&normalized_lag)
-                    .collect::<Option<Vec<_>>>()
-            {
-                let mean = lags.iter().sum::<f64>() / mf;
-                let xy = indices
-                    .iter()
-                    .zip(lags)
-                    .map(|(&j, v)| (j as f64 - mx) * (v - mean))
-                    .sum::<f64>();
-                if relative.sxy * sxx == relative.sxx * xy {
-                    return Some(std::cmp::Ordering::Equal);
-                }
-            }
-            // Otherwise use local indices 0, 1, 2 (det12a160 row 27).
-            raw(side(1.0), sum, cross)
-        };
-        let rising = if peak { Less } else { Greater };
-        if (left_lags.len() == 3 && chord(split - 2) != Some(rising))
-            || (right_lags.len() == 3 && chord(split) != Some(rising.reverse()))
-        {
-            return (false, false);
-        }
-    }
-
-    // Subtracting a constant height leaves the slope unchanged. For a
-    // three-lag chord, measure the flank from the middle lag and use
-    // the endpoint difference directly. In fb1 det12a0 row 20 this
-    // reverses the apparent rise and Excel 20625 keeps four. Subtracting
-    // the middle height from each endpoint before taking their difference
-    // also reverses det12c480 row 96, where Excel keeps eight.
-    let relative_slope = |start: usize, len: usize, side: LagSlope| {
-        let origin = paired_lag(if len == 3 { start + 1 } else { start });
-        let height = |i| paired_lag(i) - origin;
-        let (mut sum, mut cross) = (0.0, 0.0);
-        for &i in indices {
-            let v = height(i);
-            sum += v;
-            cross += i as f64 * v;
-        }
-        let moment = if len == 3 {
-            paired_lag(start + 2) - paired_lag(start)
-        } else {
-            // Pair equidistant lags relative to the first height. In
-            // det12a0 row 7 the apparent fall over lags 9..13 disappears.
-            let mid = (len - 1) as f64 * 0.5;
-            (0..len / 2)
-                .map(|i| (mid - i as f64) * (height(start + len - 1 - i) - height(start + i)))
-                .sum::<f64>()
-        };
-        (moment * (mf * xx - sx * sx)).partial_cmp(&(side.sxx * (mf * cross - sx * sum)))
-    };
-    let rising = if peak { Greater } else { Less };
-    if relative_slope(split + 1 - left_lags.len(), left_lags.len(), left) != Some(rising)
-        || relative_slope(split, right_lags.len(), right) != Some(rising.reverse())
-    {
-        return (false, false);
-    }
-
-    let flank_xy = indices.iter().map(|&i| (i as f64 - mx) * (paired_lag(i) - flank_mean)).sum::<f64>();
-    let flank_slope = flank_xy / sxx;
-    if left_lags.len() == right_lags.len() {
-        // Reflected sides have the same regression denominator. Subtract
-        // the fitted flank and compare the two numerators with zero,
-        // accumulating both from the outside toward the split. On fb1
-        // det12a0 row 6 the right products tie at 25.52732903983997.
-        // Starting at the split loses eight on det12c320 row 68.
-        let len = left_lags.len();
-        let residual_turn = |right: bool| {
-            let (mut sx, mut sy, mut xy) = (0.0, 0.0, 0.0);
-            for offset in (0..len).rev() {
-                let i = if right {
-                    split + offset
-                } else {
-                    split - offset
-                };
-                let x = i as f64;
-                let residual = paired_lag(i) - (flank_mean + (x - mx) * flank_slope);
-                sx += x;
-                sy += residual;
-                xy += x * residual;
-            }
-            (len as f64 * xy).partial_cmp(&(sx * sy))
-        };
-        let turn =
-            residual_turn(false) == Some(rising) && residual_turn(true) == Some(rising.reverse());
-        return (turn && peak, turn && valley);
-    }
-
-    // Compare the fitted lines over the same unit interval, centered
-    // on the flanking lags. In exact arithmetic each change is its slope.
-    // Form the intercept first. In fb1 det12a0 row 3 both changes round
-    // to 0.008213937974920926 and Excel 20625 keeps four. On det12c480
-    // row 97 the paired products preserve a strict rise and period eight.
-    let change = |mid: f64, mean: f64, slope: f64| {
-        let intercept = mean - mid * slope;
-        let at = |x: f64| intercept + x * slope;
-        at(mx + 0.5) - at(mx - 0.5)
-    };
-    let flank_change = change(mx, flank_mean, flank_slope);
-    let side_turn = |start: usize, len: usize, side: LagSlope| {
-        let lags = start..start + len;
-        let mid = start as f64 + (len - 1) as f64 * 0.5;
-        let mean = lags.clone().map(&paired_lag).sum::<f64>() / len as f64;
-        let xy = lags.map(|i| (i as f64 - mid) * (paired_lag(i) - mean)).sum::<f64>();
-        change(mid, mean, xy / side.sxx).partial_cmp(&flank_change)
-    };
-    let left_turn = side_turn(split + 1 - left_lags.len(), left_lags.len(), left);
-    let right_turn = side_turn(split, right_lags.len(), right);
-    match (left_turn, right_turn) {
-        (Some(Greater), Some(Less)) => (peak, false),
-        (Some(Less), Some(Greater)) => (false, valley),
-        _ => (false, false),
-    }
-}
-
 /// Fundamental harmonic amplitude on the trailing whole cycles of the raw series `y`.
 /// Excel 20625's near ties distinguish the unwrapped angles, the separately
 /// rounded phase products and the normalization after the magnitude is formed.
@@ -3297,46 +1501,6 @@ fn push_unique(cands: &mut Vec<usize>, p: usize) {
     }
 }
 
-fn sum_lag_products(samples: &[f64], lag: usize) -> f64 {
-    let mut sums = [0.0, 0.0];
-    for (index, (&left, &right)) in samples.iter().zip(&samples[lag..]).enumerate() {
-        sums[index % 2] += left * right;
-    }
-    sums[0] + sums[1]
-}
-
-// Pair products at opposite ends of the overlap before accumulating.
-fn paired_lag_sum(samples: &[f64], lag: usize, mean: f64) -> f64 {
-    let count = samples.len() - lag;
-    let product = |i: usize| (samples[i] - mean) * (samples[i + lag] - mean);
-    let mut sum = 0.0;
-    for i in 0..count / 2 {
-        sum += product(i) + product(count - 1 - i);
-    }
-    if count % 2 == 1 {
-        sum += product(count / 2);
-    }
-    sum
-}
-
-// Difference of two mean lag products on standardized samples. Subtract
-// contributions at the same starting sample before summing. The longer
-// lag runs out first, leaving only the crest's contribution at the end.
-fn lag_drop(samples: &[f64], crest: usize, lag: usize) -> f64 {
-    let crest_count = samples.len() - crest;
-    let lag_count = samples.len() - lag;
-    let mut drop = 0.0;
-    for i in 0..crest_count {
-        let peak = samples[i] * samples[i + crest] / crest_count as f64;
-        drop += if i < lag_count {
-            peak - samples[i] * samples[i + lag] / lag_count as f64
-        } else {
-            peak
-        };
-    }
-    drop
-}
-
 // The spectral calculation stores each product separately. Both an overflow
 // and a subnormal product contribute zero (dc-uekq2, Excel 20625).
 fn spectral_store(value: f64) -> f64 {
@@ -3347,1164 +1511,304 @@ fn spectral_power(re: f64, im: f64) -> f64 {
     stored(spectral_store(re * re) + spectral_store(im * im))
 }
 
-// The cosine taper covers a tenth of each end. Its mean square over
-// a ramp is 3/8, giving an energy correction of 0.8 + 0.2 * 3/8 = 7/8.
-// Excel uses this divisor even when the number of tapered points rounds down.
-fn periodogram_divisor(n: usize) -> f64 {
-    n as f64 * 0.875
-}
-
-struct Periodograms {
-    power: Vec<f64>,
-    standardized_power: Vec<f64>,
-    paired_mean: f64,
-    lost_power: bool,
-}
-
-fn periodograms(samples: &[f64], deviation: f64) -> Periodograms {
-    let n = samples.len();
-    let divisor = periodogram_divisor(n);
+/// The power of each whole number of cycles from 1 to n/2 in the residuals, their ends weighted by
+/// a cosine over a tenth of the history. Index 0 is unused.
+fn periodogram(residuals: &[f64]) -> Vec<f64> {
+    let n = residuals.len();
+    let ends = n / 10;
+    let mut tapered: Vec<f64> = residuals
+        .iter()
+        .enumerate()
+        .map(|(t, &v)| {
+            let from_end = t.min(n - 1 - t);
+            if from_end < ends {
+                v * 0.5 * (1.0 - excel_cos(std::f64::consts::PI * (from_end as f64 + 0.5) / ends as f64))
+            } else {
+                v
+            }
+        })
+        .collect();
+    let mean = tapered.iter().sum::<f64>() / n as f64;
+    for v in &mut tapered {
+        *v -= mean;
+    }
     let mut power = vec![0.0; n / 2 + 1];
-    let mut standardized = vec![0.0; power.len()];
-    let scaled: Vec<_> = samples.iter().map(|&v| if deviation > 0.0 { v / deviation } else { 0.0 }).collect();
-    let mut lost_power = false;
-    let mut paired_total = 0.0;
-    for (k, slot) in power.iter_mut().enumerate().skip(1) {
+    for (cycles, slot) in power.iter_mut().enumerate().skip(1) {
         let (mut re, mut im) = (0.0, 0.0);
-        let (mut scaled_re, mut scaled_im) = (0.0, 0.0);
-        let (mut paired_re, mut paired_im) = (scaled[0], 0.0);
-        for (t, &v) in samples.iter().enumerate() {
-            let angle = -2.0 * std::f64::consts::PI * ((k * t) % n) as f64 / n as f64;
-            let (cos, sin) = (excel_cos(angle), excel_sin(angle));
-            re += v * cos;
-            im += v * sin;
-            scaled_re += scaled[t] * cos;
-            scaled_im += scaled[t] * sin;
-            // Samples t and n-t have conjugate phase factors. Pair them
-            // before multiplication for an independent sum of bin powers.
-            if t > 0 && t < n - t {
-                paired_re += (scaled[t] + scaled[n - t]) * cos;
-                paired_im += (scaled[t] - scaled[n - t]) * sin;
+        for (t, &v) in tapered.iter().enumerate() {
+            let angle = 2.0 * std::f64::consts::PI * ((cycles * t) % n) as f64 / n as f64;
+            re += v * excel_cos(angle);
+            im += v * excel_sin(angle);
+        }
+        *slot = re * re + im * im;
+    }
+    power
+}
+
+/// The least-squares line through values at the given places: its slope and mean squared error.
+fn line_fit(places: &[usize], values: &[f64]) -> (f64, f64) {
+    let count = places.len() as f64;
+    let middle = places.iter().sum::<usize>() as f64 / count;
+    let mean = places.iter().map(|&i| values[i]).sum::<f64>() / count;
+    let (mut sxx, mut sxy) = (0.0, 0.0);
+    for &i in places {
+        let x = i as f64 - middle;
+        sxx += x * x;
+        sxy += x * (values[i] - mean);
+    }
+    let slope = sxy / sxx;
+    let squares: f64 = places.iter().map(|&i| (values[i] - mean - slope * (i as f64 - middle)).powi(2)).sum();
+    (slope, squares / count)
+}
+
+/// Lags of the autocorrelation around a period: the `core` that the neighbouring frequencies span,
+/// and the two lags after it that also count for the shape.
+#[derive(Clone, Copy)]
+struct Window {
+    first: usize,
+    core_end: usize,
+    last: usize,
+}
+
+impl Window {
+    /// The window of a period in a history of n points: one frequency either way, n/k +- 1.
+    fn around(period: usize, n: usize) -> Self {
+        let nearest = |a: usize, b: usize| (2 * a + b) / (2 * b);
+        let core_end = nearest(n * period, n - period) - 1;
+        Self { first: (nearest(n * period, n + period) - 1).max(1), core_end, last: (core_end + 2).min(n - 1) }
+    }
+
+    /// Two lines of three lags or more, sharing one.
+    fn holds_two_lines(self) -> bool {
+        self.last >= self.first + 4
+    }
+
+    /// Whether the correlation rises to a crest and falls from it here: of the two lines through
+    /// the window with the least error, the first is steeper than the lags just outside the core
+    /// run and the second less steep.
+    fn is_hill(self, correlation: &[f64]) -> bool {
+        if !self.holds_two_lines() {
+            return false;
+        }
+        let lags: Vec<usize> = (self.first..=self.last).collect();
+        let mut best = (f64::INFINITY, 0.0, 0.0);
+        for turn in 2..lags.len() - 2 {
+            let (rise, before) = line_fit(&lags[..=turn], correlation);
+            let (fall, after) = line_fit(&lags[turn..], correlation);
+            if before + after < best.0 {
+                best = (before + after, rise, fall);
             }
         }
-        // The unpaired midpoint has phase k*pi.
-        if n % 2 == 0 {
-            let midpoint = scaled[n / 2];
-            paired_re += if k % 2 == 0 { midpoint } else { -midpoint };
-        }
-        // On radix-two lengths the Nyquist bin is exactly real. A rounded
-        // sin(pi) can otherwise supply a spurious runner-up after overflow.
-        if n.is_power_of_two() && 2 * k == n {
-            im = 0.0;
-            scaled_im = 0.0;
-        }
-        // Keep the common scale for ratios and ranks, but a density that
-        // vanished on division cannot compete.
-        let bin = |re, im| {
-            let energy = spectral_power(re, im);
-            if (energy / divisor).is_normal() { energy } else { 0.0 }
-        };
-        *slot = bin(re, im);
-        standardized[k] = bin(scaled_re, scaled_im);
-        paired_total += bin(paired_re, paired_im);
-        lost_power |= *slot != re * re + im * im;
-    }
-    Periodograms {
-        power,
-        standardized_power: standardized,
-        paired_mean: paired_total / (n / 2) as f64,
-        lost_power,
+        let start = self.first.saturating_sub(3).max(2);
+        let outside: Vec<usize> = (start..self.first)
+            .chain((self.core_end + 1..correlation.len()).take(3))
+            .collect();
+        let level = if start < self.first && outside.len() > 1 { line_fit(&outside, correlation).0 } else { 0.0 };
+        best.1 > level && level > best.2
     }
 }
 
-fn spectral_outlier(power: &[f64], top: usize, n: usize) -> bool {
-    // Excel 20625 keeps the autocorrelation peak when the spectral
-    // z-score rounds to exactly 2.5. Multiplying the deviation by 2.5
-    // first can put that same peak above the cutoff (dc-9ikqp).
-    let exceeds_cutoff = |excess: f64, variance: f64| {
-        let deviation = variance.max(0.0).sqrt();
-        if deviation == 0.0 {
-            excess > 0.0
-        } else {
-            excess / deviation > 2.5
-        }
-    };
-    let count = (power.len() - 1) as f64;
-    let divisor = periodogram_divisor(n);
-    let peak = power[top] / divisor;
-    let (total, squares) = power[1..].iter().fold((0.0, 0.0), |(sum, squares), &bin| {
-        let density = bin / divisor;
-        (stored(sum + density), stored(squares + spectral_store(density * density)))
-    });
-    let mean = spectral_store(total / count);
-    let variance = spectral_store(squares / (count - 1.0)) - spectral_store(mean * mean);
-    // Normalizing by the peak cancels the scale at which the second
-    // moment vanishes. Keep the density score alone at the range limits.
-    let square = peak * peak;
-    if !(square / (count * count)).is_normal() || !(square * count).is_finite() {
-        return exceeds_cutoff(peak - mean, variance);
-    }
-    // Require a strict outlier in density units as well as a strict
-    // normalized score. At 18 points the peak can equal the rounded
-    // upper bound even when the normalized score exceeds 2.5. Excel
-    // keeps lag five in that tie (fb1 confirm54, dc-9ikqp).
-    if peak <= mean + 2.5 * variance.max(0.0).sqrt() {
-        return false;
-    }
-    // Measure the excess in bin order. For the variance, accumulate
-    // both moments of the smaller bins before adding the unit peak.
-    // Adding it early can absorb the low bits of several squared terms
-    // and move a score of 2.5 above the cutoff (fb1 det12a0 row 38).
-    let mut total = 0.0;
-    let (mut rest, mut squares) = (0.0, 0.0);
-    for (k, &bin) in power.iter().enumerate().skip(1) {
-        let normalized = bin / power[top];
-        total += normalized;
-        if k != top {
-            rest += normalized;
-            squares += normalized * normalized;
-        }
-    }
-    let excess = 1.0 - total / count;
-    let mean = (rest + 1.0) / count;
-    let normalized_variance = (squares + 1.0) / (count - 1.0) - mean * mean;
-    // Variance scales with the square of the peak. Normalizing before
-    // or after taking moments can round the score to opposite sides of
-    // the strict test. Excel keeps five when either score ties at 2.5
-    // (fb1 confirm54224 row 4 and confirm54032 row 18, dc-9ikqp).
-    let rescaled_variance = variance / square;
-    exceeds_cutoff(excess, normalized_variance.max(rescaled_variance))
-}
-
-/// Compare peak / second >= (2n - 3) / n without rounding the cutoff
-/// or the product. At n = 26 a rounded product admits peaks just below
-/// 49/26, while a strict comparison loses an exact tie (fb1 det12d,
-/// Excel 16.0.20625). The periodogram keeps only normal positive powers.
-fn dominant_bin(peak: f64, second: f64, n: usize) -> bool {
-    if second == 0.0 {
-        return false;
-    }
-    if peak >= 2.0 * second {
-        return true;
-    }
-    // The powers are less than a factor of two apart, so aligning
-    // their 53-bit significands takes at most one extra bit.
-    const UNIT: u64 = 1 << 52;
-    let significand = |v: f64| ((v.to_bits() & (UNIT - 1)) | UNIT) as u128;
-    let shift = (peak.to_bits() >> 52) - (second.to_bits() >> 52);
-    let n = n as u128;
-    (significand(peak) << shift) * n >= significand(second) * (2 * n - 3)
-}
-
-/// The automatic period of FORECAST.ETS.SEASONALITY and seasonality 1.
-/// Measured on Excel 20527 / 20625 (eng24, ig1, sx1, Carbon cb24, dc-j9k.68,
-/// dc-j9k.106, dc-j9k.107):
-/// - n = 5..10: dominant-bin ratio `>= 2 - 3/n` on the cosine-tapered residual
-///   periodogram (no taper below 10; `floor(n/10)` end points from 10).
-/// - n >= 11: AUTOPERIOD (Vlachos, Yu & Castelli 2005) over nonzero bins at or above the mean
-///   `k >= 2` with rounded period `p_bin in 3..=floor(2n/5)`. Each bin maps to
-///   ACF core `[a, b]` and hill window `[max(1, a), min(n-1, b+2)]`, validated
-///   by a 2-segment piecewise-linear hill (minimizing sum of segment MSEs)
-///   whose left/right slopes bracket the flanking slope (0 when the left flank
-///   is empty), peak unbiased ACF `> 0.45`, short-window `p_bin` checks,
-///   trimming the two extra lags for short peaks, doubled-window tail
-///   confirmation (`a >= 2 && 2*right < n`, searching
-///   `[(2*a).max(cand+2)..=2*right]`, including a short peak just beyond the core),
-///   and valley subharmonic recovery for `p_bin >= 5`. A full doubled
-///   window can also confirm the first window's interior peak when the
-///   strongest spectral bin is its second harmonic and the first peak
-///   correlation is strictly above 0.45. A direct long peak needs a
-///   top-three or isolated bin before comparing overlapping peaks.
-/// - Two-regime spectral competition: `sp = dominant_period` (`p_top <= 5`) or
-///   `outlier_period` (`p_top >= 6`, 2.5-sigma spectral outlier) enters the
-///   candidate set when no ACF-validated candidate has `p >= 6`. Two long
-///   peaks compete on power with the dominant short period. A short
-///   peak from the leading bin paired with a long peak also competes
-///   on power with the spectral period. Other ties break by
-///   fundamental amplitude on trailing whole cycles of raw `y` (strict `>`, keeping
-///   the earlier candidate).
-/// - If no ACF candidate remains, a longer bin can supply a short interior peak
-///   when the next four lags have a declining fitted slope. Such peaks compete
-///   with the spectral period on fundamental amplitude.
+/// The automatic period of FORECAST.ETS.SEASONALITY and of a seasonality of 1, 0 for none.
+///
+/// The published AUTOPERIOD method (Vlachos, Yu and Castelli, 2005) on the history less its trend: the
+/// spectrum suggests periods, and the autocorrelation confirms those it has a hill at. Excel
+/// publishes no method. The windows, the cutoffs and the choice among periods are read from its
+/// answers (dc-9ikqp, dc-j9k), and dc-mdn6p.12 has what they leave unexplained: histories built on a
+/// tie between two periods, which a last bit decides.
 fn detect_period(y: &[f64]) -> usize {
-    const MIN_PEAK_CORRELATION: f64 = 0.45;
-    const MAX_SHORT_PERIOD: usize = 5;
+    const LEAST_CORRELATION: f64 = 0.45;
+    /// The longest period whose hill is too short to confirm it by itself.
+    const SHORT: usize = 5;
     let n = y.len();
     let last_lag = 2 * n / 5;
     if last_lag < 2 {
         return 0;
     }
-    let e = detrended(y);
-    let mean = e.iter().sum::<f64>() / n as f64;
-    let mut d: Vec<f64> = e.iter().map(|v| v - mean).collect();
-    let lag_product = |samples: &[f64], lag: usize| {
-        samples.iter().zip(&samples[lag..]).map(|(&left, &right)| left * right).sum::<f64>()
-    };
-    let mut denominator = lag_product(&d, 0);
-    if denominator == 0.0 || denominator.is_nan() {
+    let mut residuals = detrended(y);
+    let mean = residuals.iter().sum::<f64>() / n as f64;
+    // Only ratios matter below, so the largest residual is the unit: no square leaves the range.
+    let largest = residuals.iter().fold(0.0_f64, |largest, v| largest.max((v - mean).abs()));
+    if !largest.is_normal() {
         return 0;
     }
-
-    let ends = n / 10;
-    let mut te: Vec<f64> = if n >= 10 {
-        (0..n)
-            .map(|t| {
-                let j = t.min(n - 1 - t);
-                let w = if j >= ends {
-                    1.0
-                } else {
-                    // Keep the cosine even for a one-point ramp. At the
-                    // stored pi/2 the weight rounds just below 0.5. Using
-                    // exactly half moves the spectral z-score above 2.5
-                    // on fb1 det12c0 row 41 (Excel 20625 keeps five).
-                    0.5 * (1.0 - excel_cos(std::f64::consts::PI * (j as f64 + 0.5) / ends as f64))
-                };
-                e[t] * w
-            })
-            .collect()
-    } else {
-        e
-    };
-    let te_mean = te.iter().sum::<f64>() / n as f64;
-    for v in &mut te {
-        *v -= te_mean;
+    for v in &mut residuals {
+        *v = (*v - mean) / largest;
     }
 
-    let half = n / 2;
-    let sum = d.iter().fold(0.0, |sum, &v| stored(sum + spectral_store(v * v)));
-    let variance = spectral_store(sum / (n - 1) as f64);
-    let deviation = variance.sqrt();
-    let Periodograms {
-        mut power,
-        standardized_power,
-        paired_mean,
-        lost_power,
-    } = periodograms(&te, deviation);
-    if n == 5 && !lost_power && denominator.is_normal() {
-        // Measured five-point boundary (eng21 five_quadric: 22 switch points
-        // on 12 residual planes fit one quadric to 7e-7): period two exactly
-        // when the residual periodogram at frequency two exceeds 1.4 times
-        // the one at frequency one.
-        let r = |k| lag_product(&d, k) / denominator;
-        let c1 = r(1) + r(4);
-        let c2 = r(2) + r(3);
-        let (w1, w2) = (excel_cos(2.0 * std::f64::consts::PI / 5.0), excel_cos(4.0 * std::f64::consts::PI / 5.0));
-        let p1 = 1.0 + 2.0 * c1 * w1 + 2.0 * c2 * w2;
-        let p2 = 1.0 + 2.0 * c1 * w2 + 2.0 * c2 * w1;
-        return if p2 > 1.4 * p1 { 2 } else { 0 };
-    }
-
-    let top = argmax_slice(&power, 1, half);
-    let runner_up = |bins: &[f64], leader: usize| {
-        (1..=half).filter(|&k| k != leader).map(|k| bins[k]).fold(0.0_f64, f64::max)
-    };
-    let mut second = runner_up(&power, top);
-    // The short-period ratio needs two surviving bins.
-    let dominant = dominant_bin(power[top], second, n);
-    let p_top = (n as f64 / top as f64 - 0.5 - 1e-12).ceil() as usize;
-    let dominant_period = if dominant && p_top >= 2 && p_top <= last_lag.min(5) { p_top } else { 0 };
+    let power = periodogram(&residuals);
+    let bins = n / 2;
+    let top = argmax_slice(&power, 1, bins);
+    // The nearest whole number of points in its cycle, a half down.
+    let top_period = (2 * n - top).div_ceil(2 * top);
+    let second = (1..=bins).filter(|&k| k != top).map(|k| power[k]).fold(0.0, f64::max);
+    // A short period stands out from the spectrum when it has about twice the power of any other,
+    // a long one when it is 2.5 standard deviations above the mean.
+    let dominant = second > 0.0
+        && (2..=last_lag.min(SHORT)).contains(&top_period)
+        && power[top] * n as f64 >= second * (2 * n - 3) as f64;
     if n <= 10 {
-        return dominant_period;
+        return if dominant { top_period } else { 0 };
     }
+    let mean_power = power[1..].iter().sum::<f64>() / bins as f64;
+    let squares = power[1..].iter().map(|p| p * p).sum::<f64>();
+    let deviation = (squares / (bins - 1) as f64 - mean_power * mean_power).max(0.0).sqrt();
+    let outlier = (SHORT + 1..=last_lag).contains(&top_period) && power[top] - mean_power > 2.5 * deviation;
+    let dominant_period = if dominant { top_period } else { 0 };
+    let spectral_period = if dominant || outlier { top_period } else { 0 };
 
-    let outlier_period = if (6..=last_lag).contains(&p_top) && power[top] > 0.0 && spectral_outlier(&power, top, n) {
-        p_top
-    } else {
-        0
-    };
-
-    // The raw spectrum can still nominate a period when no sample
-    // variance remains to standardize the autocorrelation search.
-    if variance == 0.0 {
-        return dominant_period.max(outlier_period);
-    }
-    let raw_peak = power[top];
-    // In particular, summing the bins for the mean can overflow even
-    // when the individual powers fit.
-    let rescale = lost_power || !denominator.is_finite() || !power.iter().sum::<f64>().is_finite();
-    if rescale {
-        // The standardized spectrum can retain bins lost in the raw
-        // series. Its runner-up is the one the hill search compares.
-        if !denominator.is_finite() {
-            for v in &mut d {
-                *v /= deviation;
-            }
-            denominator = lag_product(&d, 0);
-        }
-        power.clone_from(&standardized_power);
-        let strongest = argmax_slice(&power, 1, half);
-        second = runner_up(&power, strongest);
-    }
-
-    let mut u = Vec::with_capacity(n);
-    let mut lag_products = Vec::with_capacity(n);
-    u.push(1.0);
-    lag_products.push(denominator);
-    for k in 1..n {
-        let product = lag_product(&d, k);
-        lag_products.push(product);
-        u.push((product / denominator) * n as f64 / (n - k) as f64);
-    }
-
-    // At the qualification cutoff, Excel readbacks also track the rounded
-    // covariance of the standardized deviations. Keep the strict comparison
-    // against the original autocorrelation so an exact cutoff stays rejected.
-    let rms = (sum_lag_products(&d, 0) / n as f64).sqrt();
-    let standardized = (rms.is_finite() && rms > 0.0)
-        .then(|| d.iter().map(|value| value / rms).collect::<Vec<_>>());
-    let standardized_correlation = |lag: usize| {
-        standardized.as_ref().map(|samples| sum_lag_products(samples, lag) / (n - lag) as f64)
-    };
-    let standardized_energy = standardized.as_ref().map(|samples| lag_product(samples, 0));
-    // The stored standardized samples can have a rounded lag-zero
-    // product other than n. Normalize by their measured energy.
-    let normalized_lag = |lag: usize| {
-        standardized.as_ref().zip(standardized_energy).map(|(samples, energy)| {
-            (lag_product(samples, lag) / energy) * n as f64 / (n - lag) as f64
+    // The mean product of points a lag apart, over the mean square.
+    let energy: f64 = residuals.iter().map(|v| v * v).sum();
+    let correlation: Vec<f64> = (0..n)
+        .map(|lag| {
+            let products: f64 = residuals.iter().zip(&residuals[lag..]).map(|(a, b)| a * b).sum();
+            products / energy * n as f64 / (n - lag) as f64
         })
+        .collect();
+    let crest_in = |first: usize, last: usize| argmax_slice(&correlation, first, last);
+    let is_crest = |lag: usize| lag + 1 < n && correlation[lag] > correlation[lag - 1] && correlation[lag] > correlation[lag + 1];
+    // The power of the frequency nearest to one cycle a lag.
+    let own_power = |lag: usize| {
+        let below = n / lag;
+        let distance = |k: usize| (1.0 / lag as f64 - k as f64 / n as f64).abs();
+        power[if below < bins && distance(below + 1) < distance(below) { below + 1 } else { below }]
     };
-    let qualifies = |lag: usize| {
-        u[lag] > MIN_PEAK_CORRELATION
-            && standardized_correlation(lag).is_none_or(|value| value > MIN_PEAK_CORRELATION)
-            && normalized_lag(lag).is_none_or(|value| value > MIN_PEAK_CORRELATION)
-    };
-    let paired_product =
-        |lag: usize| (paired_lag_sum(&d, lag, 0.0) / denominator) * n as f64 / (n - lag) as f64;
-    // Overlapping sides and flanks share the same paired correlations.
-    let paired = vec![std::cell::OnceCell::new(); n];
-    let paired_lag = |lag: usize| *paired[lag].get_or_init(|| paired_product(lag));
-    let adjusted_lag = |k: usize| lag_products[k] * (n as f64 / (n - k) as f64) / denominator;
-    let doubled_tail_declines = |peak: usize| {
-        let (a, b) = (peak + 1, peak + 2);
-        // A one-step fall can disappear when measured from the crest.
-        // In fb1 laggen250 row 122 both drops round to 0.8129080577430594
-        // and the standardized lags reverse order. Excel 20625 rejects
-        // four. In laggen250 row 146 the standardized lags tie but
-        // pairing the products reverses them.
-        if b >= n || u[a].partial_cmp(&u[b]) != Some(std::cmp::Ordering::Greater) {
-            return false;
-        }
-        let tied = u[peak] - u[a] == u[peak] - u[b];
-        let da = paired_lag(peak) - paired_lag(a);
-        let db = paired_lag(peak) - paired_lag(b);
-        if !tied && da != db {
-            // With distinct drops, reject a fall if the raw slope at
-            // the two lag indices is positive in both normalizations.
-            // In fb1 det12a0 row 133, Σxy rounds to -4.854438657221677
-            // and mean(x) Σy to -4.854438657221678 either way. A tie
-            // in either comparison leaves the direct order intact.
-            let rises =
-                |x: f64, y: f64| a as f64 * x + b as f64 * y > (a + b) as f64 * 0.5 * (x + y);
-            return !(rises(u[a], u[b]) && rises(adjusted_lag(a), adjusted_lag(b)));
-        }
-        if tied {
-            // In laggen25160 row 11 both lag comparisons tie. Taking the
-            // difference before summing gives 0.7653393923291194 then
-            // 0.7653393923291193. Excel rejects four.
-            if paired_lag(a) < paired_lag(b)
-                || standardized
-                    .as_ref()
-                    .is_some_and(|z| lag_drop(z, peak, a) > lag_drop(z, peak, b))
-            {
-                return false;
-            }
-            if da != db {
-                // Fit the two distinct drops at their original lag indices.
-                // A positive slope requires Σxy > mean(x) Σy. In det12a0
-                // row 127 the left moment rounds below the right by one ULP.
-                let xy = a as f64 * da + b as f64 * db;
-                let midpoint = (a + b) as f64 * 0.5;
-                if xy <= midpoint * (da + db) {
-                    return false;
-                }
-            }
-        }
-        if da == db
-            && let Some(z) = &standardized
-        {
-            // Equal drops have zero slope. Resolve their order on the
-            // standardized samples, whose rounded mean can be nonzero.
-            // The paired means reverse on mirror250 row 81 but keep the
-            // fall on the scaled history in row 82.
-            let mean = z.iter().sum::<f64>() / n as f64;
-            let covariance = |lag| paired_lag_sum(z, lag, mean) / (n - lag) as f64;
-            if covariance(a) < covariance(b) {
-                return false;
-            }
-        }
-        normalized_lag(a)
-            .zip(normalized_lag(b))
-            .is_none_or(|(x, y)| x >= y)
-    };
+    // The frequency of two cycles a lag.
+    let harmonic_of = |lag: usize| (4 * n + lag) / (2 * lag);
 
-    let check_hill = |a: usize, b: usize, left: usize, right: usize| -> (bool, usize, bool) {
-        use LagResidual::{Centered, Predicted};
+    // The frequencies of at least the mean power, with their periods.
+    let suggested: Vec<(usize, usize)> = (2..=bins)
+        .filter(|&k| power[k] >= mean_power)
+        .map(|k| (k, (2 * n + k) / (2 * k)))
+        .filter(|(_, period)| (3..=last_lag).contains(period))
+        .collect();
+    // A long period needs one of the three strongest of them, or one with four times the power of
+    // its neighbours.
+    let mut ranked: Vec<f64> = suggested.iter().filter(|(_, period)| *period > 3).map(|&(k, _)| power[k]).collect();
+    ranked.sort_by(|a, b| b.total_cmp(a));
+    let third = ranked.get(2).copied().unwrap_or(0.0);
+    let is_strong = |k: usize| power[k] >= third || power[k] > 4.0 * power[k - 1].max(power.get(k + 1).copied().unwrap_or(0.0));
 
-        if right < left + 4 {
-            return (false, left, false);
+    let mut seasons: Vec<usize> = Vec::new();
+    let mut top_confirms_short = false;
+    let mut crest_at_edge = None;
+    let mut spans_three = None;
+    for (k, period) in suggested {
+        let window = Window::around(period, n);
+        let Window { first, core_end, last } = window;
+        if period > 3 && first <= 3 {
+            spans_three = Some(last);
         }
-        let flat = LagFit {
-            mean: 0.0,
-            slope: LagSlope::FLAT,
-        };
-        let (mut best_err, mut best_sl, mut best_sr, mut best_t) =
-            (f64::INFINITY, flat, flat, left + 2);
-        let mut best_left = 0.0;
-        for t in (left + 2)..=(right - 2) {
-            let sl = lag_fit(&u[left..=t], false);
-            let sr = lag_fit(&u[t..=right], false);
-            let mse_l = lag_mse(&u[left..=t], sl, false, Centered);
-            let mse_r = lag_mse(&u[t..=right], sr, false, Centered);
-            let total = mse_l + mse_r;
-            let reflected_split = t > best_t && best_t - left == right - t;
-            let adjacent_tie = total == best_err && reflected_split && t == best_t + 1;
-            if total < best_err || adjacent_tie {
-                // Reflected splits exchange the two segment lengths. Compare
-                // like lengths from the outside in, keeping the earlier split
-                // on a tie. At lags 7 and 11 in fb1 det12a0 row 85 the two
-                // changes are both 0.017509152389340837. The totals alone
-                // favor 11 by one ULP and lose period eight (Excel 20625).
-                if reflected_split {
-                    let from_right = |split, fit| lag_mse(&u[split..=right], fit, true, Centered);
-                    let old_right = from_right(best_t, best_sr);
-                    let new_right = from_right(t, sr);
-                    // Adjacent splits move the boundary by one lag. When
-                    // the totals tie, compare the cost of extending each
-                    // side by that lag. In fb1 det12a160 row 5 the left
-                    // extension costs one ULP less. Excel 20625 takes six.
-                    if adjacent_tie && mse_l - best_left >= old_right - new_right {
-                        continue;
-                    }
-                    let increase = mse_l - old_right;
-                    if increase >= best_left - new_right {
-                        continue;
-                    }
-                    // At the two extreme splits, reject a reversal in the
-                    // three-lag projection. A tie there leaves the fitted
-                    // comparison intact (fb1 det12b800 rows 42 and 37
-                    // respectively, Excel 20625).
-                    if best_t == left + 2 {
-                        let before = three_lag_mse(u[left], u[left + 1], u[best_t]);
-                        let after = three_lag_mse(u[t], u[t + 1], u[right]);
-                        // Reflect the entire long fit for this projection.
-                        // In det12a0 row 75 summing the centered products
-                        // from the right changes the moment by one ULP.
-                        // The increase then exceeds the three-lag saving
-                        // and Excel keeps the earlier split (period eight).
-                        let long_right = &u[best_t..=right];
-                        let reflected = lag_fit(long_right, true);
-                        let saving = before - after;
-                        if mse_l - lag_mse(long_right, reflected, true, Centered) > saving {
-                            continue;
-                        }
-                        // Rounding the predicted heights before subtraction
-                        // can also reverse the comparison. In det12a0 row 78
-                        // the increase moves from 0.016164506279221447 to
-                        // 0.016164506279221502, above the saving of
-                        // 0.01616450627922148. Excel 20625 keeps period eight.
-                        let predicted = lag_mse(&u[left..=t], sl, false, Predicted)
-                            - lag_mse(long_right, reflected, true, Predicted);
-                        if predicted > saving {
-                            continue;
-                        }
-                        // Only accept a reversal in the projected error if
-                        // both forms agree. In fb1 det12a0 row 76 both give
-                        // 0.016164504377802202 against a saving of
-                        // 0.016164504377802195. Excel 20625 keeps eight.
-                        // On det12c160 rows 105 and 113 opposite forms
-                        // reverse alone and Excel keeps four on each.
-                        let (cov_l, var_l) = lag_error_projections(&u[left..=t], sl, false);
-                        let (cov_r, var_r) = lag_error_projections(long_right, reflected, true);
-                        if cov_l - cov_r > saving && var_l - var_r > saving {
-                            continue;
-                        }
-                        // Both long fits contain best_t..=t. With more
-                        // than two points this shared fit can have its
-                        // own error. Cancel it before adding the two
-                        // outer lags on each side. In fb1 det12a0 row
-                        // 73 the resulting increase exceeds the saving
-                        // by one ULP. Excel 20625 keeps period eight.
-                        if t - best_t > 1 {
-                            let shared = &u[best_t..=t];
-                            let extra_left = lag_extension_sse(shared, u[best_t - 1], true)
-                                + lag_extension_sse(&u[best_t - 1..=t], u[left], true);
-                            let extra_right = lag_extension_sse(shared, u[t + 1], false)
-                                + lag_extension_sse(&u[best_t..=t + 1], u[right], false);
-                            if (extra_left - extra_right) / (t - left + 1) as f64 > saving {
-                                continue;
-                            }
-                        }
-                    }
-                }
-                best_left = mse_l;
-                (best_err, best_sl, best_sr, best_t) = (total, sl, sr, t);
-            }
-        }
-        let lfs = a.saturating_sub(3).max(2);
-        let flank = if lfs >= a {
-            Vec::new()
+        let core_crest = crest_in(first, core_end.max(period).min(n - 1));
+        let crest = crest_in(first, last);
+        let hill = if !window.holds_two_lines() {
+            // Too few lags: the five around the crest are tested instead.
+            let crest = if period == 3 { 3 } else if period <= SHORT { core_crest } else { crest };
+            let around = Window { first: crest.saturating_sub(2), core_end: crest + 2, last: crest + 2 };
+            (crest <= SHORT && crest + 2 < n && around.is_hill(&correlation)).then_some(crest)
+        } else if window.is_hill(&correlation) {
+            Some(if period <= 4 { core_crest } else { crest })
         } else {
-            (lfs..a).chain((b + 1)..(b + 4).min(n)).collect()
+            // A short period's hill may lie before the lags added for the shape.
+            let shorter = Window { core_end: core_end - 1, last: last - 1, ..window };
+            let core = Window { core_end: core_end - 2, last: core_end, ..window };
+            (period <= SHORT
+                && matches!(crest, 4 | 5)
+                && crest < last
+                && is_crest(crest)
+                && (!shorter.holds_two_lines() || shorter.is_hill(&correlation) || core.is_hill(&correlation)))
+            .then_some(crest)
         };
-        let (hill, valley) = flank_turns(
-            &u,
-            &flank,
-            best_t,
-            paired_lag,
-            normalized_lag,
-            (best_sl.slope, &u[left..=best_t]),
-            (best_sr.slope, &u[best_t..=right]),
-        );
-        (hill, best_t, valley)
-    };
-
-    let mean_power = power[1..].iter().sum::<f64>() / half as f64;
-    // Dividing the samples by their deviation before the transform
-    // can preserve a tie lost when the raw components are squared.
-    // Bin four falls one ULP short in both det12a0 row 54 and det12d160
-    // row 53. Only the former reaches the standardized mean, and Excel
-    // gives nine and four respectively (dc-9ikqp, Excel 20625).
-    let standardized_mean = standardized_power[1..].iter().sum::<f64>() / half as f64;
-    // Keep a bin reaching either mean, using its original power for
-    // both comparisons. In det12a0 row 52 bin four ties the paired
-    // mean at 24.705067646764387, while row 54 ties only the direct
-    // mean. Excel 20625 gives nine on both. Pairing the candidate
-    // too loses period four on det12d160 row 53 (dc-9ikqp).
-    let standardized_mean = if !rescale && paired_mean.is_normal() {
-        standardized_mean.min(paired_mean)
-    } else {
-        standardized_mean
-    };
-    let eligible_power = |k: usize| {
-        let score = power[k];
-        score > 0.0
-            && (score >= mean_power
-                || (standardized_power[k] > 0.0 && standardized_power[k] >= standardized_mean))
-    };
-    let is_peak = |lag: usize| lag > 0 && lag + 1 < n && u[lag] > u[lag - 1] && u[lag] > u[lag + 1];
-    let tail_declines = |lag: usize| {
-        // Correct each product sum for its overlap before normalizing
-        // by the lag-zero energy. In fb1 det12a0 row 95 this raises
-        // lags six and seven by one ULP and lowers nine by one. The
-        // fitted slope changes sign and Excel 20625 keeps five.
-        let adjusted = [1, 2, 3, 4].map(|i| adjusted_lag(lag + i));
-        let slope = lag_fit(&adjusted, false).slope.value();
-        // A fall means increasing drops from the crest. The centered
-        // lag weights doubled are [-3, -1, 1, 3].
-        let weighted = |[a, b, c, d]: [f64; 4]| (3.0 * a + b, 3.0 * d + c);
-        // On relative drops from the positive peak, the sign of the
-        // slope is the sign of the first moment about offset 1.5.
-        let relative_moment = || {
-            let peak = u[lag];
-            let drops = [1, 2, 3, 4].map(|i| (peak - u[lag + i]) / peak);
-            let [a, b, c, d] = drops;
-            let moment = b + 2.0 * c + 3.0 * d;
-            let midpoint = 1.5 * (a + b + c + d);
-            (moment, midpoint, drops)
-        };
-        if slope == 0.0 {
-            // In fb1 det12a0 row 96 the moment exceeds the midpoint by
-            // one ULP and Excel 20625 keeps five. On a second tie compare
-            // the centered weights directly (det12c640 row 42).
-            let (moment, midpoint, drops) = relative_moment();
-            let (early, late) = weighted(drops);
-            return moment > midpoint || (moment == midpoint && late > early);
-        }
-        let declines = if slope.is_finite() {
-            slope < 0.0
-        } else {
-            lag_fit(&u[lag + 1..=lag + 4], false).slope.value() < 0.0
-        };
-        let tail = [1, 2, 3, 4].map(|i| paired_lag(lag + i));
-        // A decline needs both the fitted fall and no reversal in the
-        // weighted drops. Resolve equal weights with the relative moment.
-        // In det12a0 row 159 both weights round to 2.1132759758382056
-        // but the moment falls one ULP short and Excel keeps zero.
-        // In det12c0 row 158 the moment rises but so does the fitted tail.
-        let peak = paired_lag(lag);
-        let (early, late) = weighted(tail.map(|v| peak - v));
-        if !declines || early > late {
-            return false;
-        }
-        let (moment, midpoint, _) = relative_moment();
-        if early == late {
-            if moment == midpoint
-                && let Some(samples) = &standardized
-            {
-                // Both comparisons tie in fb1 det12a0 row 101. Subtract
-                // the overlapping products before summing each drop.
-                // The late weight is then one ULP smaller, reversing
-                // the fitted fall. An exact tie retains the fitted sign.
-                let (early, late) = weighted([1, 2, 3, 4].map(|i| lag_drop(samples, lag, lag + i)));
-                return late >= early;
+        if let Some(lag) = hill {
+            if !(3..=last_lag).contains(&lag) || correlation[lag] <= LEAST_CORRELATION || correlation[lag] <= correlation[lag - 1] {
+                continue;
             }
-            return moment >= midpoint;
-        }
-        // If the relative moment does not confirm the fall, check the
-        // centroid of the drops at offsets 1 through 4. A declining
-        // tail puts it beyond 2.5. In fb1 det12a0 row 112 the cross
-        // product ties, but the quotient rounds just below 2.5.
-        if moment <= midpoint
-            && let Some(samples) = &standardized
-        {
-            let height = |k| paired_lag_sum(samples, k, 0.0) / (n - k) as f64;
-            let peak = height(lag);
-            let [a, b, c, d] = [1, 2, 3, 4].map(|i| (peak - height(lag + i)) / peak);
-            let sum = a + b + c + d;
-            if sum > 0.0 && (a + 2.0 * b + 3.0 * c + 4.0 * d) / sum < 2.5 {
-                return false;
-            }
-        }
-        true
-    };
-    let second_harmonic_bin = |lag: usize| (2.0 * n as f64 / lag as f64).round() as usize;
-    let fundamental_bin = |lag: usize| (n as f64 / lag as f64).round() as usize;
-    let eleven_bin = fundamental_bin(11);
-    let hill_bounds = |p_bin: usize| {
-        let (inv_p, inv_n) = (1.0 / p_bin as f64, 1.0 / n as f64);
-        let a = ((1.0 / (inv_p + inv_n) + 0.5).floor() as usize).saturating_sub(1);
-        // The slow edge has period np/(n-p). Subtracting rounded
-        // reciprocals drops the last lag at exact halves, including
-        // 7.5 at n=15, p=5 and 19.5 at n=39, p=13.
-        let upper = n as f64 * p_bin as f64 / (n - p_bin) as f64;
-        let b = upper.round() as usize - 1;
-        let left = a.max(1);
-        let right = (b + 2).min(n - 1);
-        (left, b, right)
-    };
-
-    // Rank frequencies separately even when their rounded periods
-    // coincide. At n=28 bins 7 and 8 both count against bin 3. A bin
-    // outside the top three can still support a long peak when its
-    // amplitude exceeds twice each neighbor's (four times the power).
-    // Moving either neighbor across that boundary displaced lag 11,
-    // while moving bin 6 across it kept 11 (dc-fl2j2).
-    let bin_period = |k: usize| (n as f64 / k as f64 + 0.5).floor() as usize;
-    let mut strongest = [0.0; 3];
-    let mut consider = |mut score: f64| {
-        for slot in &mut strongest {
-            if score > *slot {
-                std::mem::swap(slot, &mut score);
-            }
-        }
-    };
-    for (k, &score) in power.iter().enumerate().skip(2) {
-        if (4..=last_lag).contains(&bin_period(k)) && eligible_power(k) {
-            consider(score);
-        }
-    }
-    let long_peak_floor = strongest[2];
-    let isolated = |k: usize| power[k] > 4.0 * power[k - 1].max(power[k + 1]);
-    let supports_long_peak = |k: usize| power[k] >= long_peak_floor || isolated(k);
-    let mut candidates = Vec::new();
-    let mut fallbacks = Vec::new();
-    // Keep interior crests from ranked or isolated bins even when
-    // they cannot nominate the period directly. A later, shorter
-    // window can end at the same lag.
-    let mut interior_crests = Vec::new();
-    let mut long_core = None;
-    let mut leading_bin_confirms_short = false;
-    let mut left_edge_peak = None;
-    let mut first_is_harmonic = false;
-    let mut valley_confirms_short = false;
-    let mut doubled_scores = None;
-    let adjacent_to_short = dominant_period + 1;
-    let mut dominant_bin_checked_three = false;
-    let mut separate_bin_confirms_four = false;
-    let mut neighboring_four_bins = [false; 2];
-    let mut eleven_bin_confirms_eleven = false;
-    let mut narrow_spectral_peak = false;
-    let mut wide_window_confirms_adjacent = false;
-    let mut three_support_right = None;
-    for k in 2..=half {
-        if !eligible_power(k) {
-            continue;
-        }
-        let p_bin = bin_period(k);
-        if p_bin < 3 || p_bin > last_lag {
-            continue;
-        }
-        let (left, b, right) = hill_bounds(p_bin);
-        let a = left;
-        // Frequencies increase, so the last covering window is the
-        // nearest longer period. Five can cover lag three when four
-        // is below the mean. If both cover it, use four (dc-fl2j2).
-        if p_bin > 3 && left <= 3 {
-            three_support_right = Some(right);
-        }
-        let mut full_window_peak = 0;
-        let (mut pk, mut best_t, mut valley) = (0usize, left, false);
-        let mut hill;
-        let narrow = right < left + 4;
-        if narrow {
-            // A window shorter than the five lags of two three-lag segments
-            // is tested on the five lags centred on its crest, as a wider
-            // window is tested on its own lags (sweep280 stats r10: walks,
-            // trends and AR(1) histories of 36 to 150 points, where a
-            // declining or flat autocorrelation took lag four as a hill).
-            pk = if p_bin == 3 {
-                3
-            } else if p_bin <= MAX_SHORT_PERIOD {
-                // The two extension lags are for fitting. In a short
-                // window [4, 5, 6, 7] they cannot nominate six instead
-                // of five. Five still needs a declining tail below.
-                argmax_slice(&u, left, b.max(p_bin).min(n - 1))
+            if lag > SHORT {
+                if !is_strong(k) || lag == last {
+                    continue;
+                }
+                if lag == first {
+                    crest_at_edge = Some(lag);
+                    continue;
+                }
             } else {
-                argmax_slice(&u, left, right)
-            };
-            // Only a wider fit can confirm a long peak directly. A peak
-            // at half the lag can belong to a shorter cycle, so leave
-            // that choice to the doubled window below.
-            let supported = pk <= MAX_SHORT_PERIOD || interior_crests.contains(&pk);
-            hill = supported && pk >= 2 && pk + 2 < n && check_hill(pk - 2, pk + 2, pk - 2, pk + 2).0;
-            if !hill {
-                pk = 0;
-            }
-        } else {
-            let peak = argmax_slice(&u, left, right);
-            (hill, best_t, valley) = check_hill(a, b, left, right);
-            if hill {
-                pk = if p_bin <= 4 {
-                    argmax_slice(&u, left, b.max(p_bin).min(n - 1))
-                } else {
-                    peak
+                // A short hill counts where the correlation goes on falling after it, or where two
+                // periods on there is another.
+                let falls = match lag {
+                    4 => correlation[5] > correlation[6],
+                    5 => is_crest(5) && line_fit(&[6, 7, 8, 9], &correlation).0 < 0.0,
+                    _ => false,
                 };
-                if p_bin == 4 {
-                    full_window_peak = peak;
-                }
-            } else if p_bin <= 5 {
-                // Keep the crest of the full window. After trimming one
-                // extra lag, try trimming both if the core still spans
-                // two segments of at least three points.
-                // This recovers the lag-four hills of dc-j9k.839 without
-                // hiding a stronger crest at the last lag.
-                if matches!(peak, 4 | 5)
-                    && peak < right
-                    && is_peak(peak)
-                    && (right - 1 < left + 4
-                        || check_hill(a, b.saturating_sub(1), left, right - 1).0
-                        || (b >= left + 4 && check_hill(a, b - 2, left, b).0))
-                {
-                    (pk, hill) = (peak, true);
-                }
-            }
-        }
-
-        if hill {
-            // Compare the two crests of the independently supported long cycle
-            // in the standardized series before selecting a candidate.
-            if k == eleven_bin && outlier_period == 6 && n >= 6 * 11 && top + 1 == second_harmonic_bin(11)
-                && matches!(pk, 11 | 12) && left <= 11 && 12 <= right
-                && let Some(samples) = &standardized
-            {
-                let eleven = lag_product(samples, 11) / (n - 11) as f64;
-                let twelve = lag_product(samples, 12) / (n - 12) as f64;
-                pk = if eleven >= twelve { 11 } else { 12 };
-            }
-            if pk > MAX_SHORT_PERIOD && (left + 1..right).contains(&pk) && supports_long_peak(k) {
-                push_unique(&mut interior_crests, pk);
-            }
-            let first = (3..=last_lag).contains(&pk).then_some(pk);
-            let next_lag = b.max(p_bin) + 1;
-            let spillover = (p_bin > 3
-                && next_lag <= right.min(last_lag).min(MAX_SHORT_PERIOD)
-                && pk != next_lag
-                && argmax_slice(&u, left, right) == next_lag)
-                .then_some(next_lag);
-            for cand in first.into_iter().chain(spillover) {
-                let displaced_four = p_bin == 4 && cand == 4 && full_window_peak > cand;
-                if displaced_four && full_window_peak > last_lag {
-                    continue;
-                }
-                // A crest needs the autocorrelation to rise into it: a lag
-                // at the foot of a falling stretch is no hill, also at a
-                // window's first lag (sweep280 stats r10 walk1, walk2).
-                if !qualifies(cand) || u[cand] <= u[cand - 1] {
-                    continue;
-                }
-                if cand == MAX_SHORT_PERIOD && !narrow && !is_peak(cand) {
-                    continue;
-                }
-                let mut t_ok = if cand >= 6 {
-                    true
-                } else if cand == 4 {
-                    // A displaced crest needs confirmation in the doubled window.
-                    // When the bin's unrounded period reaches five, its odd second
-                    // crest must win under both autocorrelation calculations.
-                    let odd_crest = 2 * cand + 1;
-                    !displaced_four && 6 < n && u[5] > u[6]
-                        && (n < (cand + 1) * k
-                            || u[odd_crest] <= u[cand]
-                            || standardized_correlation(odd_crest)
-                                .zip(standardized_correlation(cand))
-                                .is_some_and(|(odd, first)| odd <= first))
-                } else if cand == MAX_SHORT_PERIOD {
-                    // The tail can decline even when six exceeds five.
-                    // In that case five needs the doubled crest below.
-                    is_peak(cand) && tail_declines(cand)
-                } else {
-                    false
+                let repeats = || {
+                    let reach = if lag == 3 { spans_three.unwrap_or(last).max(last) } else { last };
+                    let (from, to) = ((2 * first).max(lag + 2), (2 * reach).min(n - 1));
+                    if first < 2 || 2 * last >= n || (lag > 3 && lag < period) || from > to {
+                        return false;
+                    }
+                    let second = crest_in(from, to);
+                    second / 2 == lag && second + 2 < n && correlation[second + 1] > correlation[second + 2]
                 };
-                if !t_ok && cand <= 5 && a >= 2 && 2 * right < n && (cand == 3 || cand >= p_bin) {
-                    // Use the same window that lets three compete. A
-                    // larger crest at fourteen can displace seven here.
-                    let confirmation_right = if cand == 3 {
-                        three_support_right.unwrap_or(right).max(right)
-                    } else {
-                        right
-                    };
-                    let (s_lo, s_hi) = ((2 * a).max(cand + 2), (2 * confirmation_right).min(n - 1));
-                    if s_lo <= s_hi {
-                        let pk2 = argmax_slice(&u, s_lo, s_hi);
-                        dominant_bin_checked_three |= k == top && p_bin == 3 && cand == 3;
-                        let p3_ok = cand != 3
-                            || (u[3] > u[2] && 6 < n && u[4] > u[5] && u[4] > u[6] && pk2 == 7);
-                        t_ok = p3_ok && pk2 / 2 == cand && doubled_tail_declines(pk2);
-                    }
-                }
-                if t_ok {
-                    // The three-lag bin alone is too short for a two-segment
-                    // hill. Its doubled crest can confirm the long cycle, but
-                    // three needs another eligible bin spanning that lag
-                    // to compete on amplitude (dc-fjnew, nl25-s1-027 and -028).
-                    if cand == 3 && three_support_right.is_none() {
-                        continue;
-                    }
-                    if cand > MAX_SHORT_PERIOD {
-                        // Neither endpoint establishes both sides of a
-                        // crest. A peak at the start can still be confirmed
-                        // by a later bin in its doubled window.
-                        if cand == right || !supports_long_peak(k) {
-                            continue;
-                        }
-                        if cand == left {
-                            left_edge_peak = Some(cand);
-                            continue;
-                        }
-                        if cand <= b {
-                            long_core = Some((cand, k));
-                        }
-                    }
-                    push_unique(&mut candidates, cand);
-                    leading_bin_confirms_short |= k == top && cand <= MAX_SHORT_PERIOD;
-                    separate_bin_confirms_four |= k != top && cand == 4;
-                    if cand == 4 && (top + 1..=top + 2).contains(&k) {
-                        neighboring_four_bins[k - top - 1] = true;
-                    }
-                    eleven_bin_confirms_eleven |= k == eleven_bin && cand == 11;
-                    if cand == adjacent_to_short {
-                        narrow_spectral_peak |= k == top && right < left + 4;
-                        wide_window_confirms_adjacent |= right >= left + 4;
-                    }
-                }
-            }
-        }
-        // A narrow window can borrow a neighboring peak from an earlier
-        // fit. Its own spectral outlier can still compete if the doubled
-        // window confirms the shorter cycle (dc-fl2j2).
-        let narrow_outlier = narrow && k == top && p_bin == outlier_period;
-        if (!hill || narrow_outlier) && p_bin >= MAX_SHORT_PERIOD {
-            let peak = argmax_slice(&u, left, right);
-            if p_bin > MAX_SHORT_PERIOD
-                && (left + 1..right).contains(&peak)
-                && (3..=last_lag.min(MAX_SHORT_PERIOD)).contains(&peak)
-                && is_peak(peak)
-                && u[peak] >= MIN_PEAK_CORRELATION
-                && tail_declines(peak)
-            {
-                push_unique(&mut fallbacks, peak);
-            }
-            let doubled_left = 2 * a;
-            let doubled_right = (2 * right).min(n - 1);
-            let start = if valley { best_t } else { doubled_left };
-            // An odd crest just beyond the core can confirm the lower
-            // half period directly. In the 31-point histories, when lag
-            // 11 overtakes lag 22 in the valley window, five competes
-            // with six even without a hill over the full doubled window.
-            let odd_crest = 2 * dominant_period + 1;
-            valley_confirms_short |= valley && dominant_period != 0
-                && (b + 1..right).contains(&odd_crest)
-                && supports_long_peak(k) && qualifies(dominant_period)
-                && is_peak(odd_crest) && argmax_slice(&u, start, doubled_right) == odd_crest;
-            let starts = std::iter::once(start).chain((start != doubled_left).then_some(doubled_left));
-            for doubled_start in starts {
-                if doubled_right < doubled_start + 4
-                    || !check_hill(doubled_start, doubled_right - 2, doubled_start, doubled_right).0
-                {
+                if !(falls || repeats()) || (lag == 3 && spans_three.is_none()) {
                     continue;
                 }
-                let confirmed_period = |peak: usize| {
-                    let period = peak / 2;
-                    if !(6..=last_lag).contains(&period) || !qualifies(period) {
-                        return None;
-                    }
-                    // Map the adjacent lags at the midpoint directly to the second harmonic.
-                    // Rounding the fundamental bin first can skip the strongest bin.
-                    let upper_period = peak.div_ceil(2);
-                    // For an odd doubled lag a crest centered on the bin
-                    // can support its lower neighbor (8 and 7 at n=32).
-                    // At the slow edge the lower lag is the last core
-                    // lag and the upper lag is the first extension. The
-                    // doubled crest can confirm that boundary (21 for
-                    // 10 and 11). Inside the core require the lower
-                    // period's own bin or an earlier core. At n=39 bin 3
-                    // centers on 13, so its crest at 12 alone cannot
-                    // establish 11 (bin 4).
-                    let supports_upper = period == b || p_bin == upper_period || k == fundamental_bin(period)
-                        || long_core.is_some_and(|(longer, _)| longer == upper_period);
-                    let harmonic = doubled_start == doubled_left
-                        && (second_harmonic_bin(upper_period)..=second_harmonic_bin(period)).contains(&top)
-                        && (period..=upper_period).contains(&(2 * p_top))
-                        && (left + 1..right).contains(&period)
-                        && (is_peak(period) || (supports_upper && is_peak(upper_period)));
-                    // At n=26 the first hill starts at lag six. The next
-                    // bin confirms six when lag 12 beats both 17 and 22,
-                    // even though six is inside its core (dc-fl2j2).
-                    let supported = period >= b
-                        || (doubled_start == doubled_left && left_edge_peak == Some(period));
-                    let crest = is_peak(period) || (narrow_outlier && period == outlier_period);
-                    ((supported && crest) || harmonic).then_some(period)
-                };
-                let peak = argmax_slice(&u, doubled_start, doubled_right);
-                let half_peak = peak / 2;
-                if doubled_start == doubled_left && (left + 1..right).contains(&half_peak) && supports_long_peak(k) {
-                    push_unique(&mut interior_crests, half_peak);
-                }
-                let found = confirmed_period(peak).or_else(|| {
-                    // Combining the lag-count and variance factors before applying
-                    // them to the lag product can change which crest wins near a tie.
-                    let scores = doubled_scores.get_or_insert_with(|| {
-                        let normalization = n as f64 / denominator;
-                        lag_products
-                            .iter()
-                            .enumerate()
-                            .map(|(lag, &product)| {
-                                let weight = excel_x87_mul(normalization, ((n - lag) as f64).recip());
-                                if weight.is_normal() { product * weight } else { u[lag] }
-                            })
-                            .collect::<Vec<_>>()
-                    });
-                    confirmed_period(argmax_slice(scores, doubled_start, doubled_right))
-                });
-                if let Some(period) = found {
-                    // A maximum at the last lag has no descending side.
-                    // A fit starting at the valley can also hide the
-                    // rising side. At the slow edge require a complete
-                    // window with the crest inside it (dc-fl2j2).
-                    if period >= b && (period == right || doubled_start != doubled_left)
-                        && !interior_crests.contains(&period)
-                    {
-                        continue;
-                    }
-                    // A long bin can recover a crest at the slow edge
-                    // only if the complete doubled window confirms the
-                    // hill. Starting at the valley alone can admit lag 11
-                    // when the fit over lags 10..=24 rejects it (n=31).
-                    if p_bin > MAX_SHORT_PERIOD && period >= b
-                        && (!supports_long_peak(k)
-                            || (doubled_start != doubled_left
-                                && !check_hill(doubled_left, doubled_right - 2, doubled_left, doubled_right).0))
-                    {
-                        continue;
-                    }
-                    // Without a valley a first nomination inside the core
-                    // can come solely from harmonic support. A later
-                    // independent long peak takes precedence over it.
-                    if candidates.is_empty() {
-                        first_is_harmonic = period < b && !valley;
-                    }
-                    // The doubled fit can be the only fit available. A
-                    // confirmed peak on the core boundary still competes
-                    // with its half period on the same terms as a direct fit.
-                    if narrow && period == b {
-                        long_core = Some((period, k));
-                    }
-                    push_unique(&mut candidates, period);
-                    wide_window_confirms_adjacent |= period == adjacent_to_short;
-                    break;
-                }
+                top_confirms_short |= k == top;
+            }
+            push_unique(&mut seasons, lag);
+        } else if period >= SHORT {
+            // No hill at the period: one at twice its lags has its crest at two periods.
+            let twice = Window { first: 2 * first, core_end: (2 * last).min(n - 1) - 2, last: (2 * last).min(n - 1) };
+            if !twice.is_hill(&correlation) {
+                continue;
+            }
+            let crest = crest_in(twice.first, twice.last);
+            let (half, half_up) = (crest / 2, crest.div_ceil(2));
+            if !(SHORT + 1..=last_lag).contains(&half) || correlation[half] <= LEAST_CORRELATION || half == last {
+                continue;
+            }
+            let at_edge = (half >= core_end || crest_at_edge == Some(half)) && is_crest(half);
+            // The strongest frequency is this period's second harmonic.
+            let harmonic = (harmonic_of(half_up)..=harmonic_of(half)).contains(&top)
+                && (half..=half_up).contains(&(2 * top_period))
+                && half > first
+                && (is_crest(half) || is_crest(half_up));
+            if at_edge || harmonic {
+                push_unique(&mut seasons, half);
             }
         }
     }
 
-    let adjacent_pair = valley_confirms_short && candidates.as_slice() == [adjacent_to_short];
-    if adjacent_pair {
-        candidates.push(dominant_period);
-    }
-    // Two independent long peaks compete even with a spectral outlier.
-    // Once three full cycles confirm eleven, the six-lag outlier can
-    // be its second harmonic. Keep that pair for the band check below.
-    let check_eleven = outlier_period == 6 && n >= 3 * 11 && eleven_bin_confirms_eleven;
-    if let &[first, second] = candidates.as_slice()
-        && !(check_eleven && first.min(second) == 6)
+    if let &[a, b] = seasons.as_slice()
+        && a.max(b) > SHORT
+        && (a.min(b) > SHORT || top_confirms_short)
     {
-        let both_long = first.min(second) > MAX_SHORT_PERIOD;
-        if both_long && first_is_harmonic {
-            return second;
+        // Two periods, one of them long: the higher crest, unless the other has twice its power.
+        let (higher, lower) = if correlation[a] >= correlation[b] { (a, b) } else { (b, a) };
+        let (power_higher, power_lower) = (own_power(higher), own_power(lower));
+        let rival = if a.min(b) <= SHORT { spectral_period } else { dominant_period };
+        let competing = if lower == rival { power_higher } else if higher == rival { power_lower } else { power_higher.max(power_lower) };
+        if rival != 0 && power[top] > 2.0 * competing {
+            return rival;
         }
-        let half_cycle = long_core.is_some_and(|(period, bin)| {
-            period == 2 * first.min(second) && isolated(bin) && u[period] > u[period / 2]
-        });
-        // A short crest in the leading bin's own window competes with
-        // the long crest on power. A neighboring bin alone can nominate
-        // four beside nine or five beside eleven without that comparison.
-        let mixed_pair = leading_bin_confirms_short && first.max(second) > MAX_SHORT_PERIOD;
-        if both_long || mixed_pair || (outlier_period == 0 && (half_cycle || adjacent_pair)) {
-            // Compare distances to the represented frequencies. At
-            // exactly 2.5 cycles Excel selects bin 3 for 10 in 25,
-            // but bin 2 for 16 in 40 and 18 in 45.
-            let bin_power = |lag: usize| {
-                let k = n / lag;
-                let frequency = 1.0 / lag as f64;
-                let lower = k as f64 / n as f64;
-                let upper = (k + 1) as f64 / n as f64;
-                power[if k == half || frequency - lower <= upper - frequency { k } else { k + 1 }]
-            };
-            let (winner, other) = if u[first] >= u[second] { (first, second) } else { (second, first) };
-            let (winning_power, other_power) = (bin_power(winner), bin_power(other));
-            // Scaling the history changes the raw power but cancels from
-            // the two powers divided by the detrended sample variance.
-            let power_scale = if rescale { 1.0 } else { variance };
-            // The leading bin can be a long-period outlier even when
-            // its window peaks at a short lag (six and five at n=34).
-            // Compare only against periods distinct from the spectral one.
-            let spectral = if mixed_pair { dominant_period.max(outlier_period) } else { dominant_period };
-            let competing_power = if other == spectral {
-                winning_power
-            } else if winner == spectral {
-                other_power
-            } else {
-                winning_power.max(other_power)
-            };
-            if spectral != 0 && raw_peak > 2.0 * (competing_power / power_scale) {
-                return spectral;
-            }
-            // Overturn the correlation winner only at more than twice its power.
-            // A short crest that wins this way stands for the spectral peak,
-            // so the spectral period is the season when there is one (sweep280
-            // stats r13 f1, v1a: Excel gives 6 where lag 5 is the crest).
-            if other_power > 2.0 * winning_power {
-                return if spectral != 0 && other < winner { spectral } else { other };
-            }
-            return winner;
-        }
+        return if power_lower <= 2.0 * power_higher { higher } else if rival != 0 && lower < higher { rival } else { lower };
     }
-    if candidates.is_empty() {
-        candidates = fallbacks;
+    if spectral_period != 0 && seasons.iter().all(|&season| season <= SHORT) {
+        push_unique(&mut seasons, spectral_period);
     }
-    if !candidates.iter().any(|&p| p >= 6) {
-        let sp = if p_top <= 5 { dominant_period } else { outlier_period };
-        if sp != 0 {
-            push_unique(&mut candidates, sp);
-        }
-    }
-    let Some(&first) = candidates.first() else {
+    let Some(season) = seasons
+        .into_iter()
+        .map(|season| (season, fundamental_amplitude(y, season)))
+        .reduce(|best, next| if next.1 > best.1 { next } else { best })
+        .map(|(season, _)| season)
+    else {
         return 0;
     };
-    let mut best_p = first;
-    if candidates.len() > 1 {
-        let mut best_score = fundamental_amplitude(y, first);
-        for &p in &candidates[1..] {
-            let s = fundamental_amplitude(y, p);
-            if s > best_score {
-                (best_p, best_score) = (p, s);
-            }
-        }
-    }
-    if best_p > MAX_SHORT_PERIOD {
-        // A centered bin needs the full-cycle crest to reach the six-lag
-        // crest. Three complete cycles suffice when the bin's upper period
-        // edge reaches at most six. Otherwise the centered bin needs four
-        // cycles. The adjacent lower bin needs six cycles and independent
-        // confirmation of the full-cycle crest.
-        if best_p == 6 && check_eleven {
-            let harmonic_bin = second_harmonic_bin(11);
-            let spectral_period = n as f64 / top as f64;
-            // The upper period edge of bin k is n / (k - 0.5).
-            let band_ends_by_six = 2 * n <= 6 * (2 * top - 1);
-            if (top == harmonic_bin && (n >= 4 * 11 || band_ends_by_six)
-                && u[11] >= u[6]
-                && (spectral_period - 5.5).abs() < (spectral_period - 6.0).abs())
-                || (n >= 6 * 11 && top + 1 == harmonic_bin)
-            {
-                return 11;
-            }
-        }
-        if dominant_period == 5 && matches!(best_p, 6 | 11)
-            && eleven_bin_confirms_eleven && candidates.contains(&6)
-        {
-            // A confirmed eleven-lag cycle can win when the two leading
-            // bins support the adjacent short periods and its own bin
-            // exceeds half the runner-up power. Compare the crest gaps
-            // again after two long cycles.
-            let six_bin = fundamental_bin(6);
-            if top == second_harmonic_bin(11)
-                && power[six_bin] == second
-                && power[eleven_bin] > 0.5 * second
-                && u[6] > u[5]
-                && u[22] - u[23] > u[6] - u[5]
-                && fundamental_amplitude(y, 11) > fundamental_amplitude(y, 5)
-            {
-                return 11;
-            }
-        }
-        // At an odd peak the short cycle lies between adjacent lags.
-        // Both correlations must support the shorter choice from its dominant bin.
-        let supports_short_cycle = |peak: usize| {
-            let (lower, upper) = (peak / 2, peak.div_ceil(2));
-            lower < upper
-                && (lower..=upper).contains(&dominant_period)
-                && top == second_harmonic_bin(peak)
-                && u[lower].min(u[upper]) >= MIN_PEAK_CORRELATION
-        };
-        // A direct period-three bin already checked the doubled peak.
-        // Do not reinstate three if it lost that comparison.
-        // The odd-cycle recovery still applies when the dominant bin rounded to four.
-        // When another bin confirmed lag four and the next crest shifts from
-        // lag five toward lag four, the nine-lag winner still needs more
-        // than half the runner-up power in its own bin. With five complete
-        // cycles, an exact spectral second harmonic leaves the short cycles
-        // competing, as do two neighboring bins that both confirmed four.
-        let nine_bin = fundamental_bin(9);
-        let exact_long_harmonic = n >= 5 * 9 && top == 2 * nine_bin;
-        let short_crest_shifts = best_p == 9
-            && dominant_period == 5
-            && separate_bin_confirms_four
-            && neighboring_four_bins != [true, true]
-            && !exact_long_harmonic
-            && power[nine_bin] > 0.5 * second
-            && u[4] <= u[5]
-            && u[13] > u[14];
-        if supports_short_cycle(best_p) && !dominant_bin_checked_three && !short_crest_shifts {
-            if best_p == 9 && dominant_period == 5 && separate_bin_confirms_four {
-                // A bin outside the dominant harmonic's immediate neighbors
-                // can support lag four over both competing cycles.
-                let four_bin = fundamental_bin(4);
-                if four_bin > top + 1
-                    && power[four_bin] > power[nine_bin]
-                    && fundamental_amplitude(y, 4) > fundamental_amplitude(y, 5)
-                {
-                    return 4;
-                }
-            }
-            return dominant_period;
-        }
-        // A narrow window can nominate a peak without testing a full hill.
-        // If a wider window did not confirm that peak, compare its odd second
-        // cycle against the unrounded dominant spectral period.
-        if best_p == adjacent_to_short && narrow_spectral_peak && !wide_window_confirms_adjacent {
-            let second_peak = best_p + dominant_period;
-            let spectral_period = n as f64 / top as f64;
-            let midpoint = second_peak as f64 / 2.0;
-            if is_peak(second_peak)
-                && supports_short_cycle(second_peak)
-                && (spectral_period - midpoint).abs() < (spectral_period - dominant_period as f64).abs()
-            {
-                return dominant_period;
-            }
-        }
-    }
-    best_p
+    // A period whose half falls between two lags: the short period next to it has the spectrum.
+    let halves = [season / 2, season.div_ceil(2)];
+    let is_double = season > SHORT
+        && season % 2 == 1
+        && halves.contains(&dominant_period)
+        && top == harmonic_of(season)
+        && halves.iter().all(|&half| correlation[half] >= LEAST_CORRELATION);
+    if is_double { dominant_period } else { season }
 }
 
 /// The five candidates Excel 20527 selects among for period two on five
@@ -4830,22 +2134,15 @@ pub(super) fn evaluate(
     // `=FORECAST.ETS(9,{1;"a";3;4;5;6;7;8},{1;1;2;3;4;5;6;7},0,1,3)` is 0.7729386482033315, as with
     // TRUE in place of "a").
     let (y, t) = numeric_pairs(vector(&history, aggregation == 3.0)?, vector(&timeline, false)?, completion);
-    let series = prepare(site, y, t, completion, aggregation)?;
+    let series = prepare(y, t, completion, aggregation)?;
     let target = target.unwrap_or(series.last);
-    // Both signs of infinite distance in steps forecast at the last
-    // slot. The preceding finite quotient still hits the index limit
-    // (fb1 bound58 and limit58, Excel 16.0.20625).
     let distance_in_steps = (target - series.last) / series.step;
+    // A target an infinity of steps away, either way, forecasts at the last slot; the largest finite
+    // number of steps is past the limit of the horizon below (Excel 16.0.20625).
     let infinite_forecast = output == Output::Forecast && distance_in_steps.is_infinite();
-    // Consecutive slots can cover much less time than the original timestamps.
-    // This also happens when a regular run has an oversized end gap compressed
-    // to one slot. Apply the prehistory limit from the first fitted slot,
-    // len - 1 steps before the last, even for targets inside the input range.
-    // Excel 16.0.20625, dc-d53zp, 420 probes with -DBL_MAX as the first time
-    // and fb1 back27 and translate27 with a distant first or last time.
+    // The first fitted slot.
     let first_horizon = -((series.values.len() - 1) as f64);
-    let before_slots = series.check_slot_start && output == Output::Forecast && distance_in_steps < first_horizon;
-    if (target < series.first || before_slots) && !infinite_forecast {
+    if target < series.first && !infinite_forecast {
         // An unordered timeline forecasts within one step before its first time as a sorted one
         // does (lane cbn1: 205 recorded rows of times -24.39, 402.99, 185.14, 418.33), and further
         // before it is #NUM! as a sorted one is (all 46 such re-asked fuzz and bank rows, shuffled
@@ -4904,19 +2201,7 @@ pub(super) fn evaluate(
         return fail(WorksheetErrorCode::Num);
     }
     let horizon = if offset == 1 {
-        // 2^31 times a finite positive binary64 step is exact when finite.
-        // A rounded subtraction strictly above that representable bound is
-        // also above it exactly, even when the subtraction cannot be stored
-        // without loss. Excel rejects this horizon before fitting the model.
-        let distance_bound = (i32::MAX as f64 + 1.0) * series.step;
         let rounded_distance = target - series.last;
-        if distance_bound.is_finite()
-            && rounded_distance.is_finite()
-            && !infinite_forecast
-            && rounded_distance > distance_bound
-        {
-            return fail(WorksheetErrorCode::Num);
-        }
         if output == Output::Confidence && rounded_distance.is_finite()
             && rounded_distance < (i32::MAX as f64) * series.step
         {
@@ -4940,12 +2225,7 @@ pub(super) fn evaluate(
         if calendar.is_some() && h <= first_horizon - 1.0 {
             return fail(WorksheetErrorCode::Num);
         }
-        // A target whose distance from the last time overflows in steps forecasts at the last
-        // slot (lane cbn1, run 7, Excel 16.0.20625: times -1e-307, DBL_MAX, 0.001 forecast the
-        // fitted value of the last slot for every target from -10 to 1e300; with 8.94e303 for DBL_MAX,
-        // a finite 8.9e306 steps before it, target 10 is #NUM!; re-asked fuzz seed 20261217 +1,091
-        // FORECAST.ETS rows, none lost).
-        let h = if infinite_forecast && calendar.is_none() { 0.0 } else { h };
+        let h = if infinite_forecast { 0.0 } else { h };
         if h == f64::INFINITY {
             return fail(WorksheetErrorCode::Num);
         }

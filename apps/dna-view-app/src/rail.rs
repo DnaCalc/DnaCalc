@@ -3,10 +3,30 @@
 use super::qualified;
 use calc_skin::grid::{Key, Sheet};
 use calc_skin::query;
-use calc_skin::{InputSignal, InventoryItem, SourceRef, ViewId};
+use calc_skin::{AnchorId, InputSignal, InventoryItem, Page, SourceRef, ViewId};
 use dna_kit::commands::CommandId;
 use dna_kit::{Invocation, Live, Session, ViewCommand, Watch};
 use leptos::prelude::*;
+
+/// A cell to put on the page: what `forms.add-cell` takes besides the label of the selected cell.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(super) struct Source {
+    pub at: Key,
+    #[serde(default)]
+    pub label: Option<String>,
+    /// The page shows the cell and takes no input for it.
+    #[serde(default)]
+    pub output: bool,
+}
+
+/// The cells the page's controls are bound to now, also after they moved.
+fn placed(session: Session, anchors: &[AnchorId]) -> Vec<Key> {
+    let Live::Ready(part) = session.view_part() else { return Vec::new() };
+    part.body.anchors.iter()
+        .filter(|anchor| anchors.contains(&anchor.id))
+        .filter_map(|anchor| anchor.area.filter(|area| area.0 == area.1).map(|area| area.0))
+        .collect()
+}
 
 const PICK: &str = "forms.pick-cell";
 
@@ -54,9 +74,12 @@ pub(super) fn companion(session: Session) -> impl IntoView {
     }
 }
 
-pub(super) fn rail(session: Session, inventory: Watch<query::Inventory>) -> impl IntoView {
+pub(super) fn rail(session: Session, inventory: Watch<query::Inventory>, page: &Page) -> impl IntoView + use<> {
     let inputs = session.following::<query::InputCandidates>();
     let outputs = session.following::<query::OutputCandidates>();
+    let mut anchors = Vec::new();
+    page.root.for_each_part(&mut |_, _, bind| anchors.extend(bind.values().map(|bound| bound.anchor)));
+    let on_page = Memo::new(move |_| placed(session, &anchors));
     let sheet = move || session.active().map(|at| Sheet(at.0, at.1));
     view! {
         <aside class="dna-page-card" aria-label="Worksheet sources">
@@ -71,7 +94,8 @@ pub(super) fn rail(session: Session, inventory: Watch<query::Inventory>) -> impl
                                 InputSignal::UnlockedOnProtectedSheet => "Unlocked on protected sheet",
                                 InputSignal::LinkedFormControl => "Linked Form Control",
                             };
-                            pick_cell(session, candidate.at, Some(reason))
+                            let source = Source { at: candidate.at, label: candidate.label, output: false };
+                            pick_cell(session, source, Some(reason), on_page)
                         }).collect_view()}</ul>
                     }.into_any(),
                     Live::Ready(_) => view! { <p>"No input candidates on this sheet."</p> }.into_any(),
@@ -83,7 +107,9 @@ pub(super) fn rail(session: Session, inventory: Watch<query::Inventory>) -> impl
                 <summary>"Outputs"</summary>
                 {move || match outputs.at(sheet().map(|sheet| query::OutputCandidates { scope: SourceRef::Sheet(sheet) })) {
                     Live::Ready(answer) if !answer.body.is_empty() => view! {
-                        <ul>{answer.body.into_iter().map(|at| pick_cell(session, at, None)).collect_view()}</ul>
+                        <ul>{answer.body.into_iter().map(|at| {
+                            pick_cell(session, Source { at, label: None, output: true }, None, on_page)
+                        }).collect_view()}</ul>
                     }.into_any(),
                     Live::Ready(_) => view! { <p>"No terminal outputs on this sheet."</p> }.into_any(),
                     Live::Refused(_) => view! { <p>"Output candidates are unavailable for this sheet."</p> }.into_any(),
@@ -127,16 +153,35 @@ fn add_object(session: Session, command: &'static str, name: String, args: serde
     }
 }
 
-fn pick_cell(session: Session, at: Key, detail: Option<&'static str>) -> impl IntoView {
+fn pick_cell(session: Session, source: Source, detail: Option<&'static str>, on_page: Memo<Vec<Key>>) -> impl IntoView {
+    let at = source.at;
+    let label = source.label.clone();
+    let args = serde_json::to_value(source).expect("a cell source serializes");
     view! {
         <li>
-            <button type="button" data-command=PICK on:click=move |_| {
-                let _ = session.run(&Invocation {
-                    command: CommandId::new(PICK),
-                    args: serde_json::to_value(at).expect("cell identities serialize"),
-                });
-            }>{qualified(session, at)}</button>
+            {pick_button(session, at, qualified(session, at))}
+            <small>{label}</small>
             <small>{detail}</small>
+            {move || if on_page.with(|cells| cells.contains(&at)) {
+                view! { <small>"On the page"</small> }.into_any()
+            } else {
+                let args = args.clone();
+                view! { <button type="button" data-command="forms.add-cell" on:click=move |_| {
+                    let _ = session.run(&Invocation { command: CommandId::new("forms.add-cell"), args: args.clone() });
+                }>"Add"</button> }.into_any()
+            }}
         </li>
+    }
+}
+
+/// A button that selects the worksheet cell `at`.
+pub(super) fn pick_button(session: Session, at: Key, address: Option<String>) -> impl IntoView {
+    view! {
+        <button type="button" data-command=PICK on:click=move |_| {
+            let _ = session.run(&Invocation {
+                command: CommandId::new(PICK),
+                args: serde_json::to_value(at).expect("cell identities serialize"),
+            });
+        }>{address}</button>
     }
 }

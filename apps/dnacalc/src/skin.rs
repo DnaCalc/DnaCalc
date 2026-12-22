@@ -14,7 +14,8 @@ fn installed() -> Installed {
 }
 
 const USAGE: &str = "usage: dnacalc skin validate <manifest.json> [--workbook <file>] [--json] | dnacalc skin blocks [--json] \
-                     | dnacalc skin catalogue | dnacalc skin schema <name>";
+                     | dnacalc skin catalogue | dnacalc skin schema <name> | dnacalc skin anchors <book> [--json] \
+                     | dnacalc skin bind <book> <address>... --out <file> [--json]";
 
 /// The catalogue and the schemas `cargo xtask skin-reference` writes. They are data: the command line links no
 /// renderer to print or apply them.
@@ -62,6 +63,11 @@ pub(crate) fn validate(args: &[String]) -> Result<serde_json::Value, Failure> {
         };
         return serde_json::from_str(schema).map_err(|error| fail(format!("the schema does not read: {error}")));
     }
+    if let [subcommand, book, rest @ ..] = args
+        && (subcommand == "bind" || subcommand == "anchors")
+    {
+        return anchors(book, rest, subcommand == "bind");
+    }
     let [subcommand, path, options @ ..] = args else {
         return Err(fail(USAGE));
     };
@@ -98,23 +104,24 @@ pub(crate) fn validate(args: &[String]) -> Result<serde_json::Value, Failure> {
             },
         )
         .map_err(|error| fail(format!("{book}: {error}")))?;
+        let sheets: Vec<String> = session.host().sheets().iter().map(|sheet| sheet.name().text().to_string_lossy()).collect();
         let host = calc_skin_host::SkinHost::with_read_only(session, true);
         let port = host.connect(Origin::Automation, WritePolicy::Look);
-        for (at, bound) in &bindings {
-            let request = query::ResolveBound {
-                bound: (*bound).clone(),
-            };
-            let unresolved = |reason: String| {
-                let fault = Fault { path: at.clone(), reason: format!("{}: {reason}", bound.address) };
-                Failure { faults: Some(serde_json::json!([fault])), ..fail(fault.to_string()) }
-            };
-            let resolved = port
-                .ask(request.request(), PAGE_BUDGET)
-                .and_then(query::ResolveBound::decode)
-                .map_err(|reason| unresolved(dna_skin_runtime::client::refusal_text(reason)))?;
-            if let calc_skin::Coverage::Partial { .. } = resolved.coverage {
-                return Err(unresolved("source resolution was incomplete".into()));
+        // Every binding is checked, so one run names all there is to change.
+        let mut faults = skin::unbound(&valid.document, &port)
+            .map_err(|reason| fail(format!("{book}: {}", dna_skin_runtime::client::refusal_text(reason))))?;
+        // A worksheet a view fixes its grid to must be in the workbook.
+        if let skin::Document::View(view) = &valid.document {
+            for (at, block) in view.blocks() {
+                if let Some(sheet) = block.props.get("sheet").and_then(|sheet| sheet.as_str()).filter(|_| block.block == "grid")
+                    && !sheets.iter().any(|known| known.eq_ignore_ascii_case(sheet))
+                {
+                    faults.push(Fault { path: format!("{at}.props.sheet"), reason: format!("The workbook has no sheet called {sheet}: it has {}", sheets.join(", ")) });
+                }
             }
+        }
+        if !faults.is_empty() {
+            return Err(refused(path, &faults));
         }
     }
     let schema = match &valid.document {
@@ -140,4 +147,89 @@ pub(crate) fn validate(args: &[String]) -> Result<serde_json::Value, Failure> {
         "bindings": bindings.len(),
         "bindings_checked": workbook.is_some().then_some(bindings.len()),
     }))
+}
+
+/// `skin anchors` lists what a workbook's cells and ranges are bound under. `skin bind` gives each address an
+/// anchor (the one it has, or the lowest free one), saves the workbook with `--out`, and prints each as the
+/// `bind` value a page part or a view takes. An anchor is the workbook's own name for a source: it follows the
+/// cells when rows move, and a document that names it reads and writes only there.
+fn anchors(book: &str, rest: &[String], bind: bool) -> Result<serde_json::Value, Failure> {
+    use calc_skin::{AddressBook, AnchorId, Batch, Change, NameScope, Notation, PresentationChange, SourceRef};
+    use calc_skin::grid::Sheet;
+    let mut addresses = Vec::new();
+    let mut out = None;
+    let mut options = rest.iter();
+    while let Some(option) = options.next() {
+        match option.as_str() {
+            "--json" => {}
+            "--out" if bind && out.is_none() => {
+                out = Some(options.next().filter(|name| !name.starts_with("--")).ok_or_else(|| fail("--out needs a file"))?);
+            }
+            option if option.starts_with("--") => return Err(fail(format!("Unknown skin option {option}"))),
+            address if bind => addresses.push(address.to_owned()),
+            other => return Err(fail(format!("skin anchors takes a workbook alone, not {other}"))),
+        }
+    }
+    if bind && addresses.is_empty() {
+        return Err(fail("skin bind needs at least one address, such as Loan!B2 or Loan!A9:D20"));
+    }
+    let out = match (bind, out) {
+        (true, None) => return Err(fail("skin bind writes a workbook: name it with --out <file> (it may be the same file)")),
+        (_, out) => out,
+    };
+    let bytes = std::fs::read(book).map_err(|error| fail(format!("{book}: {error}")))?;
+    // The workbook is saved again, so it opens as it was saved: its own calculation mode stays.
+    let session = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default())
+        .map_err(|error| fail(format!("{book}: {error}")))?;
+    let names = AddressBook {
+        sheets: session.host().sheets().iter().map(|sheet| (Sheet::of(sheet.id()), sheet.name().text().to_string_lossy())).collect(),
+        names: session.host().defined_names().iter().map(|name| (NameScope::Workbook, name.name.clone())).collect(),
+        ..AddressBook::default()
+    };
+    let host = calc_skin_host::SkinHost::with_read_only(session, !bind);
+    let port = host.connect(Origin::Automation, if bind { WritePolicy::Commit } else { WritePolicy::Look });
+    let refused = |what: &str, reason| fail(format!("{what}: {}", dna_skin_runtime::client::refusal_text(reason)));
+    let held = || -> Result<Vec<query::AnchorFacts>, Failure> {
+        let part = port.ask(query::ViewPartOf.request(), PAGE_BUDGET).and_then(query::ViewPartOf::decode)
+            .map_err(|reason| refused(book, reason))?;
+        Ok(part.body.anchors)
+    };
+    let mut known = held()?;
+    let mut bound = Vec::new();
+    for (index, address) in addresses.iter().enumerate() {
+        let source = SourceRef::parse(address, Notation::A1, &names)
+            .map_err(|error| fail(format!("{address}: not a cell, a range or a name of this workbook ({error:?}). Write the sheet with it, as in Loan!B2")))?;
+        let anchor = match known.iter().find(|anchor| anchor.source.as_ref() == Some(&source)) {
+            Some(anchor) => anchor.id,
+            None => {
+                let free = (1u128..).filter_map(std::num::NonZeroU128::new).map(AnchorId)
+                    .find(|id| known.iter().all(|anchor| anchor.id != *id)).expect("fewer anchors than identifiers");
+                let batch = Batch {
+                    id: (index + 1).to_string(), workbook: None, base: None, expects: Vec::new(), selection_seq: None,
+                    label: None, changes: vec![Change::Presentation(PresentationChange::Bind { anchor: free, source: source.clone() })],
+                };
+                port.commit(batch).map_err(|reason| refused(address, reason))?;
+                known = held()?;
+                free
+            }
+        };
+        let address = source.display(&names).unwrap_or_else(|| address.clone());
+        // The pair is what a document writes: it must resolve as written.
+        let pair = calc_skin::Bound { anchor, address: address.clone() };
+        port.ask(query::ResolveBound { bound: pair.clone() }.request(), PAGE_BUDGET)
+            .and_then(query::ResolveBound::decode)
+            .map_err(|reason| refused(&address, reason))?;
+        bound.push(serde_json::json!({ "bind": pair }));
+    }
+    let listed: Vec<serde_json::Value> = known.iter().map(|anchor| {
+        let address = anchor.source.as_ref().and_then(|source| source.display(&names));
+        serde_json::json!({ "anchor": anchor.id, "address": address })
+    }).collect();
+    let mut report = serde_json::json!({ "book": book, "anchors": listed });
+    if let Some(out) = out {
+        let written = host.with_session(calc_skin::SelectionCause::Open, |session| crate::session::save(session, book, out))?;
+        report["bound"] = serde_json::json!(bound);
+        report["saved"] = serde_json::json!({ "path": out, "bytes": written });
+    }
+    Ok(report)
 }

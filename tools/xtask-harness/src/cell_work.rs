@@ -716,7 +716,9 @@ impl Clone_ {
         format!("{}: {}: Excel's answers to {answered} questions, kept as a test", work.bead, work.function)
     }
 
-    /// Pulls and pushes. `check` must pass on what is pushed, unless that is the commit `checked`.
+    /// Pulls and pushes. `check` must pass on what is pushed, unless that is the commit `checked` or
+    /// one that differs from it only where the check does not look: on a busy machine master would
+    /// otherwise move on during every check.
     fn push(
         &self,
         root: &Path,
@@ -731,7 +733,14 @@ impl Clone_ {
             }
             let head = git(root, &["rev-parse", "HEAD"])?.trim().to_owned();
             if checked.as_ref() != Some(&head) {
-                check()?;
+                let holds = |checked: &String| {
+                    let ws = Workspace::load(root)?;
+                    crate::check::still_holds(&ws, "origin/master", checked, &head)
+                };
+                // Where that cannot be told, the check runs.
+                if !checked.as_ref().is_some_and(|checked| holds(checked).unwrap_or(false)) {
+                    check()?;
+                }
                 checked = Some(head.clone());
             }
             match git(root, &["push", "-q", "origin", "HEAD:master"]) {
