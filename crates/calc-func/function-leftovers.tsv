@@ -3,6 +3,7 @@ COUNT	other	dc-mdn6p.17	functions/whole-r15-helper-cells 0001	=LET(t,TRANSPOSE(I
 GROWTH	other	dc-mdn6p.10	functions/arguments 0125	=GROWTH({1;2;4},{1;2;3},LAMBDA(x,x))	{"spill":null,"value":"error:Value"}	{"spill":null,"value":"error:Calc"}
 GROWTH	other	dc-mdn6p.10	functions/arguments 0126	=GROWTH({1;2;4},LAMBDA(x,x))	{"spill":null,"value":"error:Ref"}	{"spill":null,"value":"error:Calc"}
 GROWTH	other	dc-mdn6p.10	functions/stats-review-follow-up 0070	=GROWTH({1;2;3},{1;2},LAMBDA(x,x))	{"spill":null,"value":"error:Ref"}	{"spill":null,"value":"error:Calc"}
+IFNA	other	dc-mdn6p.20	functions/whole-r11-lambda-call-fresh2 0015	=LET(t,TRANSPOSE(INDEX(GROUPBY({"m";"n"},{4;6},LAMBDA(x,{6,3,7,2}),0,0),1,2)),ROWS(LAMBDA(v,IFNA(v,0))(t)))	{"spill":null,"value":"0x4010000000000000"}	{"spill":null,"value":"0x3ff0000000000000"}
 MAX	other	dc-mdn6p.17	functions/whole-r15-helper-cells 0012	=LET(t,TRANSPOSE(INDEX(GROUPBY({"m";"n"},{4;6},LAMBDA(x,{6,1,8}),0,0),1,2)),MAX(SCAN(0,{1;2},LAMBDA(a,v,t))))	{"spill":null,"value":"0x4018000000000000"}	{"spill":null,"value":"error:Calc"}
 SUM	other	dc-mdn6p.17	functions/money-r13-ed6 0005	=0*WEEKNUM(41000,1)+0*SUM(EDATE({0;0},1))+WEEKNUM(41000,99)	{"spill":null,"value":"error:Num"}	{"spill":null,"value":"0x402c000000000000"}
 SUM	other	dc-mdn6p.17	functions/money-r13-lf1 0000	=0*WEEKNUM(41000,1)+0*SUM(EDATE({0},1))+WEEKNUM(41000,99)	{"spill":null,"value":"error:Num"}	{"spill":null,"value":"0x402c000000000000"}
