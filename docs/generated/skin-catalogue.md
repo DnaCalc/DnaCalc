@@ -681,4 +681,4 @@ Each is a shipped example with members set, and what `dnacalc skin validate` say
 | member the view schema does not have | `ledger.dnaview.json` | `colour` | unknown field `colour`, expected one of `schema`, `id`, `name`, `stage`, `companion`, `chrome`, `panels`, `pages`, `keymap`, `theme`, `commands`, `requires` | refuses at `colour` |
 | first view that is not listed | `classic-and-app.dnaarrangement.json` | `first` | notebook is not one of the views | accepts |
 | view listed twice | `classic-and-app.dnaarrangement.json` | `views[2]` | classic is already listed at index 0 | accepts |
-| binding the workbook does not hold (an anchor and an address that disagree get the same refusal) (with a workbook) | `loan-planner.dnapage.json` | `root.children[0].children[0].bind.value` | Loan!B1: Source missing | accepts |
+| binding the workbook does not hold: the anchor is not in it (with a workbook) | `loan-planner.dnapage.json` | `root.children[0].children[0].bind.value` | Loan!B1: the workbook has no anchor 00000000-0000-0000-0000-000000000001. `dnacalc skin bind <book> Loan!B1 --out <file>` binds the address and prints the pair to write | accepts |
