@@ -6180,13 +6180,19 @@ fn dc_28yxi__every_surface_reads_one_command_state_for_the_selection() {
     assert_eq!(command_state(&page, "grid.toggle-gridlines").checked, Reading::Known(true));
     assert_eq!(command_state(&page, "grid.freeze-panes").checked, Reading::Known(false));
     assert_eq!(command_state(&page, "grid.zoom-in").value, Reading::Known(StateValue::Number(100.0)));
+    assert_eq!(command_state(&page, "grid.toggle-headings").checked, Reading::Known(true));
+    assert_eq!(command_state(&page, "shell.show-formula-bar").checked, Reading::Known(true));
+    session.command("shell.show-formula-bar").unwrap();
+    assert_eq!(command_state(&page, "shell.show-formula-bar").checked, Reading::Known(false));
     session.command("grid.toggle-gridlines").unwrap();
+    session.command("grid.toggle-headings").unwrap();
     session.command("grid.zoom-in").unwrap();
     session.select_cell(page.at(3, 2));
     page.settle();
     session.command("grid.freeze-panes").unwrap();
     page.settle();
     assert_eq!(command_state(&page, "grid.toggle-gridlines").checked, Reading::Known(false));
+    assert_eq!(command_state(&page, "grid.toggle-headings").checked, Reading::Known(false));
     assert_eq!(command_state(&page, "grid.freeze-panes").checked, Reading::Known(true));
     assert_eq!(command_state(&page, "grid.zoom-in").value, Reading::Known(StateValue::Number(125.0)));
 

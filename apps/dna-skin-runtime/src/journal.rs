@@ -179,6 +179,7 @@ fn replays(operation: &Operation) -> Option<bool> {
         | Operation::CalculateRebuild
         | Operation::CalculateObserved
         | Operation::ToggleGridlines { .. }
+        | Operation::ToggleHeadings { .. }
         | Operation::ToggleFormulas { .. }
         | Operation::ToggleOutlineSymbols { .. }
         | Operation::SetSheetView { .. }
@@ -417,6 +418,7 @@ fn operation_label(operation: &Operation) -> &'static str {
         | Operation::CalculateObserved => "Calculate",
         Operation::CancelCalculation => "Cancel calculation",
         Operation::ToggleGridlines { .. } => "Gridlines",
+        Operation::ToggleHeadings { .. } => "Headings",
         Operation::ToggleFormulas { .. } => "Show Formulas",
         Operation::ToggleOutlineSymbols { .. } => "Outline symbols",
         Operation::SetSheetView { .. } => "Sheet view",
@@ -536,6 +538,7 @@ impl Recovered {
                     }
                     match &mut operation {
                         Operation::ToggleGridlines { workbook, .. }
+                        | Operation::ToggleHeadings { workbook, .. }
                         | Operation::ToggleFormulas { workbook, .. }
                         | Operation::ToggleOutlineSymbols { workbook, .. }
                         | Operation::SetSheetView { workbook, .. }

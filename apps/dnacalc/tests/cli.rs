@@ -2158,3 +2158,49 @@ fn dc_udmtf__skin_bind_gives_a_workbook_its_anchors_and_validate_says_what_is_mi
     assert_eq!(code, 0, "{text}");
     assert_eq!(payment["cells"][0]["value"]["value"], json!(1073.643246024278), "{payment}");
 }
+
+/// dc-1vsn6.7 items 2 and 10. Native-only: runs the command line on files.
+#[test]
+fn dc_1vsn6_7_skin_validate_checks_an_arrangement_against_the_view_files_beside_it() {
+    let view = temp("ledger.dnaview.json");
+    std::fs::write(&view, serde_json::json!({
+        "schema": "dna.view/1", "id": "custom.ledger", "name": "Ledger", "stage": { "id": "main", "block": "grid" },
+    }).to_string()).unwrap();
+    let path = temp("desk.arrangement.json");
+    let arrangement = |views: Value| serde_json::json!({
+        "schema": "dna.arrangement/1", "id": "desk", "name": "Desk", "views": views, "first": "classic",
+        "switch": true, "configure": false,
+    }).to_string();
+
+    // A mistyped custom id passes the document's own check, and is found with the view file beside it.
+    std::fs::write(&path, arrangement(serde_json::json!(["classic", "custom.leger"]))).unwrap();
+    let (_, code, text) = dnacalc(&["skin", "validate", &path]);
+    assert_eq!(code, 0, "{text}");
+    let (result, code, text) = dnacalc(&["skin", "validate", &path, "--views", &view, "--json"]);
+    assert_eq!(code, 2, "{text}");
+    assert_eq!(result["faults"][0]["path"], "views[1]");
+    assert!(text.contains("There is no view custom.leger") && text.contains("the files give custom.ledger"), "{text}");
+
+    std::fs::write(&path, arrangement(serde_json::json!(["classic", "custom.ledger"]))).unwrap();
+    let (result, code, text) = dnacalc(&["skin", "validate", &path, "--views", &view, "--json"]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(result["views_checked"], 2);
+
+    // The option is for arrangements and for view files, and says so.
+    let (_, code, text) = dnacalc(&["skin", "validate", &view, "--views", &view]);
+    assert_eq!(code, 2);
+    assert!(text.contains("--views goes with an arrangement"), "{text}");
+    let (_, code, text) = dnacalc(&["skin", "validate", &path, "--views", &path]);
+    assert_eq!(code, 2);
+    assert!(text.contains("--views takes view documents"), "{text}");
+    let (_, code, text) = dnacalc(&["skin", "validate", &path, "--views"]);
+    assert_eq!(code, 2);
+    assert!(text.contains("--views needs at least one view file"), "{text}");
+
+    // The plain report of a view no longer prints the whole view on one line; --json still has it.
+    let (_, code, text) = dnacalc(&["skin", "validate", &view]);
+    assert_eq!(code, 0, "{text}");
+    assert!(!text.contains("document:") && text.contains("schema: dna.view/1"), "{text}");
+    let (result, _, _) = dnacalc(&["skin", "validate", &view, "--json"]);
+    assert_eq!(result["document"]["id"], "custom.ledger");
+}

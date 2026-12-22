@@ -23,9 +23,8 @@
   "evidence_repository": {
     "url": "https://github.com/DnaCalc/CalcFunc-Evidence",
     "branch": "master",
-    "commit": "4287ba192d2e3a7fd54671ea1cee1c34cb2e84e2",
+    "commit": "b4818a6a23947e34d11e169a7fe7c648381ee9e3",
     "local_checkout": "<legacy root>/CalcFunc-Evidence",
-    "originals": "<legacy root>/OxFunc/smart-fuzzer",
     "legacy_root": "the parent directory of the DnaCalc checkout, or the directory DNACALC_LEGACY_ROOT names",
     "script": "archive-evidence.py",
     "commands": [
@@ -104,13 +103,13 @@
       "gz_bytes",
       "gz_sha256"
     ],
-    "sha256": "bd4ae7e103de0594a26ad8975bd9b637efcd03827275c10b0af2ce4749115ec7",
-    "git_blob": "e3def94d7631f660e9338b1e656cb52e7653614b",
-    "archived_files": 28339,
+    "sha256": "261699ce01378e695f56bf2d0019bee0fefddf17f709736ddc88c5723e41f6ba",
+    "git_blob": "65251dadbdc61864b698c5b3d506ee22b8e412d3",
+    "archived_files": 28333,
     "cache_files": 1618,
-    "runs_files": 26721,
-    "raw_bytes": 2704067457,
-    "gz_bytes": 260301129
+    "runs_files": 26715,
+    "raw_bytes": 2703552956,
+    "gz_bytes": 260028745
   },
   "excluded": {
     "path": "excluded.tsv",
@@ -129,7 +128,7 @@
     "commit": "6b01e31f5f2466c3b821b0afc44b10a9fdcd5df0",
     "files": 21,
     "raw_bytes": 739402,
-    "reason": "dc-96l.4, the licence cleanup of the evidence repository: the third-party sources under runs/w108a-reference-hunt and the probe built from them, and the candidate copies of OxFunc code files under five runs/w111-*-20260929/candidate folders, were removed from its tree and from manifest.tsv at this commit (its parent's manifest.tsv lists each with these sizes); the measurements stay. The originals keep these files, so the local originals are manifest.tsv plus excluded.tsv plus these paths",
+    "reason": "dc-96l.4, the licence cleanup of the evidence repository: the third-party sources under runs/w108a-reference-hunt and the probe built from them, and the candidate copies of OxFunc code files under five runs/w111-*-20260929/candidate folders, were removed from its tree and from manifest.tsv at this commit (its parent's manifest.tsv lists each with these sizes); the measurements stay. Six more built files under runs/w108a-reference-hunt (dbg, hello and ucrt_probe, each .exe and .obj) left the tree later, and manifest.tsv at the pinned commit. OxFunc's working folder, the source of the archive, is gone (dc-jnt.4)",
     "paths": [
       {"path": "runs/w108a-reference-hunt/e_exp_data_229.c", "raw_bytes": 7072, "raw_sha256": "0f6372322ad50c3b3675337605352f76a43a671cf6d31ad9bc785d9296102689"},
       {"path": "runs/w108a-reference-hunt/g229_e_exp.c", "raw_bytes": 5704, "raw_sha256": "b398cff7a85012952eb6bf96015c5eaf5c45b1e25bedb245c5806e3de61f175d"},
@@ -162,7 +161,7 @@
     "entries": "one entry per directory directly under cache/ or runs/ (its path ends in /) and per file directly in cache/ or runs/, for each one that holds at least one path of manifest.tsv or excluded.tsv; files counts those paths",
     "path_rule": "a path component build-<digits> of an inventory path names that Excel build; its source is the directory up to that component",
     "path_only_rule": "a run folder is read from its path only when its name starts with w108 or w109, ignoring case (the W108/W109 identification runs that the infra-m0.5 reading rule keeps closed), or when an entry of modules or classes in migration/numeric-provenance.json with disposition tainted or unresolved selects one of its files as the OxFunc path smart-fuzzer/<path> (a module by its path; a class by its selector's paths, or by its prefixes and suffixes together) or names smart-fuzzer/runs/<folder> in any of its strings. Such a folder is labelled by the path rule alone and none of its files is opened; path_only lists each one with every reason that applies",
-    "metadata_rule": "every other entry also reads each of its JSON files (inventory paths ending in .json) at any depth below the entry, from the local originals. Only top-level metadata fields are read: excel_build of the document object, and build and excel_build of its objects excel_environment, environment, version_axes and profile, of capture_provenance.environment, of environment.excel, and of each object in its array environments. A value is a build when it is a string of ASCII digits or a non-negative integer; the version fields (16.0) name no build and are not read. A file whose text does not hold build\" holds no such field and is not parsed; a file that is not a JSON object contributes nothing; capture rows are never read",
+    "metadata_rule": "every other entry also reads each of its JSON files (inventory paths ending in .json) at any depth below the entry, from its blob at the pinned commit. Only top-level metadata fields are read: excel_build of the document object, and build and excel_build of its objects excel_environment, environment, version_axes and profile, of capture_provenance.environment, of environment.excel, and of each object in its array environments. A value is a build when it is a string of ASCII digits or a non-negative integer; the version fields (16.0) name no build and are not read. A file whose text does not hold build\" holds no such field and is not parsed; a file that is not a JSON object contributes nothing; capture rows are never read",
     "unread_rule": "a JSON file of such an entry that is empty, holds NUL bytes, is not UTF-8, or holds the text build\" and does not parse is listed in unread_metadata with its reason and holds_build_key: whether a key build or excel_build with a build value appears anywhere in its text, searched with NUL bytes dropped so that UTF-16 text is searched too. A listed file with holds_build_key true would hide a label, and the infra-m0.6 case fails on it",
     "outside_rule": "an entry that is not path-only and has no source at all is searched in the text of its JSON and JSONL files for a key build or excel_build with a build value at any nesting; each one found is listed in builds_outside_rule with those files and builds. It stays unknown, the conservative label, because its build sits outside the permitted fields (for example in the capture_provenance of each row of a top-level array), and the list counts it. Bead dc-h9au owns the decision whether a per-row capture build may label such an entry",
     "label": "known when the path rule and the metadata rule give exactly one build, with each source listed; unknown when they give none, or more than one (then listed in conflicting_builds)",
@@ -177,7 +176,7 @@
   ],
   "counts": {
     "entries": 564,
-    "files": 28371,
+    "files": 28365,
     "known": 370,
     "unknown": 194,
     "path_only_entries": 5,
@@ -508,7 +507,7 @@
     {"entry": "runs/w108-b2-financial/", "files": 26, "reading": "path only", "label": "unknown", "excel_build": null, "sources": [], "certifies_exact_target": null},
     {"entry": "runs/w108-power-phaseD/", "files": 2, "reading": "path only", "label": "unknown", "excel_build": null, "sources": [], "certifies_exact_target": null},
     {"entry": "runs/w108a-elementary-cr-vs-svml/", "files": 3, "reading": "path only", "label": "unknown", "excel_build": null, "sources": [], "certifies_exact_target": null},
-    {"entry": "runs/w108a-reference-hunt/", "files": 49, "reading": "path only", "label": "unknown", "excel_build": null, "sources": [], "certifies_exact_target": null},
+    {"entry": "runs/w108a-reference-hunt/", "files": 43, "reading": "path only", "label": "unknown", "excel_build": null, "sources": [], "certifies_exact_target": null},
     {"entry": "runs/w109-phase-e-replay/", "files": 1, "reading": "path only", "label": "unknown", "excel_build": null, "sources": [], "certifies_exact_target": null},
     {"entry": "runs/w111-5-20260924/", "files": 27, "reading": "path and metadata", "label": "known", "excel_build": "20430", "sources": [{"file": "runs/w111-5-20260924/answers/answers-w1115-accrintm.json", "field": "capture_provenance.environment.excel_build", "build": "20430"}, {"file": "runs/w111-5-20260924/answers/answers-w1115-acosh.json", "field": "capture_provenance.environment.excel_build", "build": "20430"}, {"file": "runs/w111-5-20260924/answers/answers-w1115-asinh.json", "field": "capture_provenance.environment.excel_build", "build": "20430"}, {"file": "runs/w111-5-20260924/answers/answers-w1115-bahttext.json", "field": "capture_provenance.environment.excel_build", "build": "20430"}, {"file": "runs/w111-5-20260924/answers/answers-w1115-coupdaybs.json", "field": "capture_provenance.environment.excel_build", "build": "20430"}, {"file": "runs/w111-5-20260924/answers/answers-w1115-coupdays.json", "field": "capture_provenance.environment.excel_build", "build": "20430"}, {"file": "runs/w111-5-20260924/answers/answers-w1115-coupdaysnc.json", "field": "capture_provenance.environment.excel_build", "build": "20430"}, {"file": "runs/w111-5-20260924/answers/answers-w1115-coupncd.json", "field": "capture_provenance.environment.excel_build", "build": "20430"}, {"file": "runs/w111-5-20260924/answers/answers-w1115-coupnum.json", "field": "capture_provenance.environment.excel_build", "build": "20430"}, {"file": "runs/w111-5-20260924/answers/answers-w1115-couppcd.json", "field": "capture_provenance.environment.excel_build", "build": "20430"}, {"file": "runs/w111-5-20260924/answers/answers-w1115-days360.json", "field": "capture_provenance.environment.excel_build", "build": "20430"}, {"file": "runs/w111-5-20260924/answers/answers-w1115-dollarde.json", "field": "capture_provenance.environment.excel_build", "build": "20430"}, {"file": "runs/w111-5-20260924/answers/answers-w1115-kurt.json", "field": "capture_provenance.environment.excel_build", "build": "20430"}, {"file": "runs/w111-5-20260924/answers/answers-w1115-lognorm.dist.json", "field": "capture_provenance.environment.excel_build", "build": "20430"}, {"file": "runs/w111-5-20260924/answers/answers-w1115-networkdays.intl.json", "field": "capture_provenance.environment.excel_build", "build": "20430"}, {"file": "runs/w111-5-20260924/answers/answers-w1115-networkdays.json", "field": "capture_provenance.environment.excel_build", "build": "20430"}, {"file": "runs/w111-5-20260924/answers/answers-w1115-normdist.json", "field": "capture_provenance.environment.excel_build", "build": "20430"}, {"file": "runs/w111-5-20260924/answers/answers-w1115-pricemat.json", "field": "capture_provenance.environment.excel_build", "build": "20430"}, {"file": "runs/w111-5-20260924/answers/answers-w1115-skew.json", "field": "capture_provenance.environment.excel_build", "build": "20430"}, {"file": "runs/w111-5-20260924/answers/answers-w1115-tbilleq.json", "field": "capture_provenance.environment.excel_build", "build": "20430"}, {"file": "runs/w111-5-20260924/answers/answers-w1115-tbillprice.json", "field": "capture_provenance.environment.excel_build", "build": "20430"}, {"file": "runs/w111-5-20260924/answers/answers-w1115-workday.intl.json", "field": "capture_provenance.environment.excel_build", "build": "20430"}, {"file": "runs/w111-5-20260924/answers/answers-w1115-workday.json", "field": "capture_provenance.environment.excel_build", "build": "20430"}, {"file": "runs/w111-5-20260924/answers/answers-w1115-yearfrac.json", "field": "capture_provenance.environment.excel_build", "build": "20430"}], "certifies_exact_target": "excel-build-20430"},
     {"entry": "runs/w111-acos-caller-20260929/", "files": 3, "reading": "path and metadata", "label": "known", "excel_build": "20430", "sources": [{"file": "runs/w111-acos-caller-20260929/answers-acos.json", "field": "capture_provenance.environment.excel_build", "build": "20430"}], "certifies_exact_target": "excel-build-20430"},

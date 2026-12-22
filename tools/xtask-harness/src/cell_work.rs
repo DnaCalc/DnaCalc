@@ -386,16 +386,16 @@ fn ask_step(work: &mut Work, client: &Client, patience: &Patience, bench: &mut d
             }
         }
     }
-    let mut round = 0;
+    let (mut round, mut late) = (0, 0);
     loop {
-        let trouble = ask_once(work, client, patience.answer, bench)?;
+        let trouble = ask_once(work, client, patience.answer, bench, &mut late)?;
         let open = |batch: &Batch, item: &Item| {
             batch.used != Use::Closed && matches!(item.asked, Asked::Waiting | Asked::Failed { .. })
         };
         if work.items(open).is_empty() && trouble.is_none() {
             break;
         }
-        if slow_formulas(&bench.slow_path()).len() >= slow.len() + SLOW_ONES {
+        if late >= SLOW_ONES {
             return Err(End::Later("some questions kept Excel busy: the others are asked later".to_owned()));
         }
         if let Some(why) = trouble {
@@ -413,9 +413,15 @@ fn ask_step(work: &mut Work, client: &Client, patience: &Patience, bench: &mut d
 }
 
 /// Asks every open question once, saving after each group; ends early at a trouble of the
-/// service, which it returns.
-fn ask_once(work: &mut Work, client: &Client, wait: Duration, bench: &mut dyn Bench) -> Result<Option<Failure>, End> {
-    let known = slow_formulas(&bench.slow_path()).len();
+/// service, which it returns, or once `late` answers have missed the deadline. A formula is a slow one
+/// after its second missed deadline: at the first, Excel itself may have been stuck.
+fn ask_once(
+    work: &mut Work,
+    client: &Client,
+    wait: Duration,
+    bench: &mut dyn Bench,
+    late: &mut usize,
+) -> Result<Option<Failure>, End> {
     for at in 0..work.batches.len() {
         if work.batches[at].used == Use::Closed {
             continue;
@@ -439,16 +445,23 @@ fn ask_once(work: &mut Work, client: &Client, wait: Duration, bench: &mut dyn Be
                     Asked::Failed { tries, .. } => tries,
                     _ => 0,
                 };
+                let was_late = matches!(item.asked, Asked::Failed { why: Failure::Deadline(_), .. });
                 item.asked = match answer {
                     Ok(reading) => Asked::Answered(reading),
                     Err(why) if why.of_the_service() => {
                         trouble = Some(why.clone());
                         Asked::Failed { why, tries }
                     }
-                    Err(why) if why.never_again() || tries + 1 >= TRIES => {
-                        if let Failure::Deadline(_) = why {
+                    Err(why @ Failure::Deadline(_)) => {
+                        *late += 1;
+                        if was_late {
                             add_slow_formula(&bench.slow_path(), &item.formula)?;
+                            Asked::Held { why: why.to_string() }
+                        } else {
+                            Asked::Failed { why, tries }
                         }
+                    }
+                    Err(why) if why.never_again() || tries + 1 >= TRIES => {
                         if let Failure::ExcelEnded(_) = why {
                             ended = Some(item.formula.clone());
                         }
@@ -463,8 +476,7 @@ fn ask_once(work: &mut Work, client: &Client, wait: Duration, bench: &mut dyn Be
                     "Excel ended on {formula}: look at it and at the cells of its sheet before asking more"
                 )));
             }
-            let slow = slow_formulas(&bench.slow_path()).len() >= known + SLOW_ONES;
-            if trouble.is_some() || slow {
+            if trouble.is_some() || *late >= SLOW_ONES {
                 return Ok(trouble);
             }
         }

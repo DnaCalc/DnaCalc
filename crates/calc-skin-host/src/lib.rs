@@ -1627,13 +1627,16 @@ impl WorkbookPort for Connection {
                 return Err(unavailable("dc-zh096", "Reverting an earlier edit"));
             }
             Operation::ToggleGridlines { workbook, sheet }
+            | Operation::ToggleHeadings { workbook, sheet }
             | Operation::ToggleFormulas { workbook, sheet }
             | Operation::ToggleOutlineSymbols { workbook, sheet } => {
                 self.check_write(&state)?;
                 if workbook != before.workbook {
                     return Err(Refusal::StaleSelection);
                 }
-                if matches!(operation, Operation::ToggleOutlineSymbols { .. }) {
+                if matches!(operation, Operation::ToggleHeadings { .. }) {
+                    state.session_mut().toggle_headings(sheet.id()).map_err(batch::refusal)?;
+                } else if matches!(operation, Operation::ToggleOutlineSymbols { .. }) {
                     state.session_mut().toggle_outline_symbols(sheet.id()).map_err(batch::refusal)?;
                 } else if matches!(operation, Operation::ToggleFormulas { .. }) {
                     state.session_mut().toggle_formulas(sheet.id()).map_err(batch::refusal)?;

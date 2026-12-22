@@ -7,8 +7,8 @@
 //! implementation of both; nothing here reads a blob. The evidence checkout is
 //! `<legacy root>/CalcFunc-Evidence`, where the legacy root is the workspace root's parent or
 //! `DNACALC_LEGACY_ROOT`. The script runs with `python` on Windows and `python3` elsewhere, with
-//! `--dest` naming the checkout and no `--source`: neither subcommand reads the originals, so a
-//! restore needs only the checkout. Before the script runs, the command prints the commit that
+//! `--dest` naming the checkout and no `--source`: a restore needs only the checkout. Before the
+//! script runs, the command prints the commit that
 //! `migration/evidence/oxfunc-smart-fuzzer.json` pins, the checkout's HEAD and whether its tree is
 //! clean, with a warning line for each difference; the command still exits with the script's exit
 //! code, which it also prints.

@@ -274,6 +274,24 @@ pub(crate) fn classify_datetime_format(section: &str, decimal: char) -> DateTime
     }
 }
 
+/// Whether a date or time section shows a date, and whether it shows a time of day.
+pub(crate) fn shown_parts(section: &str) -> (bool, bool) {
+    use DateTimeTokenKind as Kind;
+    let (_, body) = calendar_prefix(section);
+    let (mut date, mut time) = (false, false);
+    let mut parts = tokenize_datetime_format(body, None, '.', None).parts;
+    classify_minute_tokens(&mut parts);
+    for part in parts {
+        let DateTimePart::Token { kind, .. } = part else { continue };
+        match kind {
+            Kind::Hour | Kind::Minute | Kind::Second | Kind::ElapsedHour | Kind::ElapsedMinute | Kind::ElapsedSecond
+            | Kind::SubSecond | Kind::AmPmUpper | Kind::AmPmLower => time = true,
+            _ => date = true,
+        }
+    }
+    (date, time)
+}
+
 pub(super) fn render_with_datetime_tokens(
     profile: &FormatProfile,
     date_system: WorkbookDateSystem,

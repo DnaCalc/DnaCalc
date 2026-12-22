@@ -437,37 +437,7 @@ impl HostState {
         let dxf = rule
             .dxf
             .and_then(|i| self.styles().differential_formats.get(i as usize))
-            .map(|d| DxfLook {
-                fill: d.fill.as_ref().and_then(|fill| {
-                    let color = match fill.pattern_type.as_deref() {
-                        Some("solid") => fill.bg_color.as_ref(), // Excel: a dxf solid fill is its bgColor
-                        _ => fill.bg_color.as_ref().or(fill.fg_color.as_ref()),
-                    }?;
-                    resolve(self, color)
-                }),
-                font_color: d
-                    .font
-                    .as_ref()
-                    .and_then(|font| font.color.as_ref())
-                    .and_then(|color| resolve(self, color)),
-                bold: d.font.as_ref().and_then(|f| {
-                    f.bold
-                        .then_some(true)
-                        .or_else(|| f.bold_off.then_some(false))
-                }),
-                italic: d.font.as_ref().and_then(|f| {
-                    f.italic
-                        .then_some(true)
-                        .or_else(|| f.italic_off.then_some(false))
-                }),
-                underline: d
-                    .font
-                    .as_ref()
-                    .and_then(|f| f.underline.as_deref().map(LookUnderline::named)),
-                strike: d.font.as_ref().and_then(|f| f.strike.then_some(true)),
-                number_format: d.number_format.as_ref().map(|n| n.code.clone()),
-                border: d.border.clone(),
-            })
+            .map(|format| look::appearance(format, self.theme_colours()))
             .unwrap_or_default();
         Prepared {
             source_index: 0,

@@ -16,7 +16,7 @@
 //! palette ([`LookColor::Indexed`]).
 
 use crate::{BarAxis, ConditionalRule, DataBar, Threshold};
-use calc_doc_model::StyleColor;
+use calc_doc_model::{DifferentialFormat, StyleColor};
 use calc_doc_model::value::{CalcValue, CoreRef};
 use std::collections::BTreeMap;
 
@@ -178,6 +178,27 @@ pub struct Appearance {
     pub number_format: Option<String>,
     /// Borders declared by the differential style.
     pub border: Option<calc_doc_model::Border>,
+}
+
+/// What a differential format gives a cell, in the colours of `theme`.
+pub fn appearance(format: &DifferentialFormat, theme: &[String]) -> Appearance {
+    let font = format.font.as_ref();
+    Appearance {
+        fill: format.fill.as_ref().and_then(|fill| {
+            let color = match fill.pattern_type.as_deref() {
+                Some("solid") => fill.bg_color.as_ref(), // Excel: a dxf solid fill is its bgColor
+                _ => fill.bg_color.as_ref().or(fill.fg_color.as_ref()),
+            }?;
+            resolve_color(color, theme)
+        }),
+        font_color: font.and_then(|font| font.color.as_ref()).and_then(|color| resolve_color(color, theme)),
+        bold: font.and_then(|font| font.bold.then_some(true).or_else(|| font.bold_off.then_some(false))),
+        italic: font.and_then(|font| font.italic.then_some(true).or_else(|| font.italic_off.then_some(false))),
+        underline: font.and_then(|font| font.underline.as_deref().map(LookUnderline::named)),
+        strike: font.and_then(|font| font.strike.then_some(true)),
+        number_format: format.number_format.as_ref().map(|number| number.code.clone()),
+        border: format.border.clone(),
+    }
 }
 
 /// What a rule reads over its whole areas.

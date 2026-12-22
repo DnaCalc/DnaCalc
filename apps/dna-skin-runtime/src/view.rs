@@ -462,6 +462,19 @@ fn keys(view: &ViewManifest, commands: Option<&dyn CommandArgs>, check: &mut Che
             (index, Fault { path, reason: crate::skin::keymap_error(error) })
         })
         .collect();
+    // A view's keys hold in that view alone (`Keymap::set_view`), so a condition that asks for another view, or
+    // against this one, never holds.
+    for (index, binding) in keymap.bindings.iter().enumerate() {
+        let Ok(when) = crate::commands::When::parse(&binding.when) else { continue };
+        for (wanted, named) in when.views() {
+            let reason = match (wanted, *named == view.id) {
+                (true, false) => format!("This view is {}: a key for view:{} never runs in it", view.id.0, named.0),
+                (false, true) => format!("This view is {}: a key for !view:{} never runs in it", view.id.0, named.0),
+                _ => continue,
+            };
+            faults.push((index, Fault { path: format!("keymap.bindings[{index}].when"), reason }));
+        }
+    }
     if let Some(commands) = commands {
         for (index, binding) in keymap.bindings.iter().enumerate() {
             if let Err(reason) = fits(commands, &binding.command, &Value::Null) {

@@ -1274,6 +1274,7 @@ pub(super) fn load_sheet(
     let mut sheet_data = false;
     let mut sheet_properties = false;
     let mut bars = BTreeMap::new();
+    let mut icons = Vec::new();
     loop {
         match events.next()? {
             Some(XmlEvent::Start(element)) if element.name.is(MAIN_NAMESPACE, "ignoredErrors") => {
@@ -1341,6 +1342,7 @@ pub(super) fn load_sheet(
                 let (unread, conditional_extensions, ranges) = super::conditional::read_extensions(
                     &mut events,
                     &mut bars,
+                    &mut icons,
                     &mut sheet.load.validations,
                     &mut sheet.load.sparklines,
                 )?;
@@ -1517,6 +1519,7 @@ pub(super) fn load_sheet(
     }
     load.conditional_formats =
         super::conditional::with_extensions(std::mem::take(&mut load.conditional_formats), &bars);
+    load.conditional_formats.extend(icons.iter().map(super::conditional::ExtensionIcons::block));
     if !load.conditional_formats.is_empty() {
         load.conditional_sources =
             crate::save::conditional::sources(&xml, id).map_err(|_| LoadError::InvalidPart {

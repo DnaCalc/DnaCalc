@@ -1833,6 +1833,17 @@ impl HostState {
         self.overrides().borrow_mut().entry(sheet).or_default().mode = Some(mode);
     }
 
+    pub(crate) fn set_sheet_headings(&mut self, sheet: SheetId, show: bool) {
+        if self.sheet_view(sheet).and_then(|view| view.show_row_col_headers) != Some(show) {
+            self.skin_view += 1;
+        }
+        self.overrides()
+            .borrow_mut()
+            .entry(sheet)
+            .or_default()
+            .show_row_col_headers = Some(show);
+    }
+
     pub(crate) fn set_sheet_outline_symbols(&mut self, sheet: SheetId, show: bool) {
         if self.sheet_view(sheet).and_then(|view| view.show_outline_symbols) != Some(show) {
             self.skin_view += 1;
