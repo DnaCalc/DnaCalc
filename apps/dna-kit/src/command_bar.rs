@@ -227,6 +227,19 @@ pub fn command_bar_with(
         }
     });
     on_cleanup(move || away.remove());
+    // The states that follow the selection cost two watches at the host. They are held only while a bar that
+    // shows such a state is drawn: the View menu, which shows none, must not hold them in every view.
+    fn reads_workbook(session: Session, tree: &[CommandNode]) -> bool {
+        tree.iter().any(|node| {
+            node.state.as_deref().or(node.command.as_deref())
+                .is_some_and(|id| session.command_reads_workbook(&CommandId::from(id)))
+                || reads_workbook(session, &node.children)
+        })
+    }
+    if all.with_value(|tree| reads_workbook(session, tree)) {
+        session.command_states_shown();
+        on_cleanup(move || session.command_states_hidden());
+    }
 
     if kind == BarKind::Toolbar {
         let refit = move || {

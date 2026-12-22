@@ -47,7 +47,20 @@ fn axis_label(chart: &ChartView, axis_id: u32, value: f64, step: f64) -> String 
     let format = chart.axes.iter().find(|axis| axis.id == axis_id).and_then(|axis| axis.number_format.as_deref());
     format.and_then(|code| calc_func::cell_text(&chart.format_profile, chart.date_system,
         &calc_value::CalcValue::number(value), code).ok())
-        .unwrap_or_else(|| label(value, step))
+        .unwrap_or_else(|| {
+            if chart.plots.iter().any(|plot| plot.percent && plot.axis_ids.contains(&axis_id)) {
+                format!("{}%", (value * 100.).round())
+            } else {
+                label(value, step)
+            }
+        })
+}
+/// A bar's width and how far the next series' bar starts after it, for `count` bars side by side in `band`: the gap
+/// and the overlap are shares of a bar.
+fn bar_widths(plot: &PlotView, band: f64, count: usize) -> (f64, f64) {
+    let step = 1. - plot.bar_overlap;
+    let width = band / (1. + (count.max(1) - 1) as f64 * step + plot.bar_gap);
+    (width, width * step)
 }
 
 /// A validated explicit gridline RGB, or the existing default.
@@ -326,15 +339,6 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
         let _ = write!(
             svg,
             "<text data-dnacalc=\"chart-notice\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">Combination chart preserved; its plots are not drawn here</text></svg>",
-            width / 2.,
-            height / 2.
-        );
-        return text_colour(svg, chart);
-    }
-    if chart.plots.iter().any(|p| p.percent) {
-        let _ = write!(
-            svg,
-            "<text data-dnacalc=\"chart-notice\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">Percent-stacked chart preserved; its plots are not drawn here</text></svg>",
             width / 2.,
             height / 2.
         );
@@ -1099,16 +1103,14 @@ fn category_marks(
         y1 - y0
     );
     let zero = value_at(0.0_f64.clamp(min, max));
+    let totals = calc_host::chart::stack_totals(plot);
+    // A bar chart runs upwards: its first series is the lowest of a category, as its first category is.
+    let place_of = |i: usize, count: usize| if horizontal { count - 1 - i } else { i };
     let mut data_labels = String::new();
     match plot.kind {
         ChartKind::Column | ChartKind::Bar => {
-            // Excel's default gap between categories is 150% of a bar.
-            let group = band / 2.5;
-            let width = if plot.stacked {
-                group
-            } else {
-                group / plot.series.len().max(1) as f64
-            };
+            let (width, next) = bar_widths(plot, band, plot.series.len());
+            let group = width + plot.series.len().saturating_sub(1) as f64 * next;
             let mut up = vec![0.0f64; count];
             let mut down = vec![0.0f64; count];
             for (i, series) in plot.series.iter().enumerate() {
@@ -1120,14 +1122,14 @@ fn category_marks(
                     let (from, to) = if plot.stacked {
                         let base = if v >= 0.0 { &mut up[j] } else { &mut down[j] };
                         let from = *base;
-                        *base += v;
+                        *base += v / totals[j];
                         (value_at(from), value_at(*base))
                     } else {
                         (zero, value_at(v))
                     };
                     let bar_offset = band_start(j)
                         + (band - group) / 2.0
-                        + if plot.stacked { 0.0 } else { i as f64 * width };
+                        + place_of(i, plot.series.len()) as f64 * next;
                     let (x, y, w, h) = if horizontal {
                         (from.min(to), bar_offset, (to - from).abs(), width)
                     } else {
@@ -1175,7 +1177,7 @@ fn category_marks(
                 let tops: Vec<(f64, f64)> = points
                     .iter()
                     .map(|&(j, v)| {
-                        let total = if plot.stacked { base[j] + v } else { v };
+                        let total = if plot.stacked { base[j] + v / totals[j] } else { v };
                         (x_at(j), value_at(total))
                     })
                     .collect();
@@ -1236,7 +1238,7 @@ fn category_marks(
                         let _ = write!(data_labels, "<text data-dnacalc=\"chart-value-label\" data-series=\"{i}\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">{}</text>", y - 4., escape(label));
                     }
                     if plot.stacked {
-                        base[j] += v;
+                        base[j] += v / totals[j];
                     }
                 }
             }
@@ -1317,14 +1319,14 @@ fn category_marks(
         }
     }
     if !plot.stacked && matches!(plot.kind, ChartKind::Column | ChartKind::Bar | ChartKind::Line | ChartKind::Area) {
-        let group = band / 2.5;
-        let width = group / active_series.len().max(1) as f64;
+        let (width, next) = bar_widths(plot, band, active_series.len());
+        let group = width + active_series.len().saturating_sub(1) as f64 * next;
         for (i, series) in active_series.iter().enumerate() {
             for bars in series.error_bars.iter().filter(|b| b.direction.as_deref() != Some("x")) {
                 for (j, extent) in error_extents(bars, &series.values).into_iter().enumerate() {
                     let Some((low, high, _)) = extent else { continue };
                     let along = if matches!(plot.kind, ChartKind::Column | ChartKind::Bar) {
-                        band_start(j) + (band - group) / 2.0 + i as f64 * width + width / 2.0
+                        band_start(j) + (band - group) / 2.0 + place_of(i, active_series.len()) as f64 * next + width / 2.0
                     } else {
                         middle_of(j)
                     };
@@ -3426,6 +3428,30 @@ mod ui29_chart_tests {
         HostOptions, HostSession, MemorySource, OpenPolicy, SkinIntent, WorkbookCommand,
     };
     use std::sync::Arc;
+    /// A column chart of East 3 and West 4.
+    fn small_chart() -> ChartView {
+        let mut book = HostSession::open(
+            Arc::new(MemorySource::new(calc_host::blank_package())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap();
+        let sheet = book.host().sheets()[0].id();
+        let at = |row, col| calc_host::value::CellKey::new(sheet, row, col).unwrap();
+        for (row, col, text) in [(1, 2, "Sales"), (2, 1, "East"), (2, 2, "3"), (3, 1, "West"), (3, 2, "4")] {
+            assert!(book.dispatch(SkinIntent::EnterCell { at: at(row, col), text: text.into() }).accepted());
+        }
+        let result = book.dispatch(SkinIntent::Command(WorkbookCommand::ChartCreate {
+            revision: book.host().revision().get(),
+            area: calc_host::value::GridArea::new(at(1, 1), at(3, 2)).unwrap(),
+            kind: "column".into(),
+            rows: false,
+            headers: true,
+            categories: true,
+        }));
+        assert!(result.accepted(), "{result:?}");
+        book.host().charts(sheet).0.remove(0)
+    }
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn chart_three_plot_stacks_share_primary_extents_and_draw_each_axis_once() {
@@ -3629,28 +3655,41 @@ mod ui29_chart_tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn shares_reach_one_hundred_percent_and_bars_follow_gap_and_overlap() {
+        let mut chart = small_chart();
+        let mut second = chart.plots[0].series[0].clone();
+        chart.plots[0].series[0].values = vec![Some(3.), Some(4.)];
+        second.values = vec![Some(1.), Some(-4.)];
+        chart.plots[0].series.push(second);
+        let rects = |chart: &ChartView| -> Vec<(f64, f64)> {
+            let svg = chart_svg(chart, 640., 360.);
+            let read = |tag: &str, name: &str| tag.split(&format!(" {name}=\"")).nth(1).unwrap().split('"').next().unwrap().parse::<f64>().unwrap();
+            svg.split('<').filter(|t| t.starts_with("rect data-dnacalc=\"chart-mark\"")).map(|t| (read(t, "x"), read(t, "width"))).collect()
+        };
+        // Two bars side by side and a gap of one and a half: a band is three and a half bars.
+        let bars = rects(&chart);
+        let band = bars[1].0 - bars[0].0;
+        assert!((band / bars[0].1 - 3.5).abs() < 0.02 && (bars[2].0 - bars[0].0 - bars[0].1).abs() < 0.2, "{bars:?}");
+        chart.plots[0].bar_gap = 2.19;
+        chart.plots[0].bar_overlap = -0.27;
+        let bars = rects(&chart);
+        assert!((band / bars[0].1 - 4.46).abs() < 0.03 && ((bars[2].0 - bars[0].0) / bars[0].1 - 1.27).abs() < 0.01, "{bars:?}");
+        chart.plots[0].bar_overlap = 1.;
+        chart.plots[0].stacked = true;
+        chart.plots[0].percent = true;
+        assert_eq!(calc_host::chart::stack_totals(&chart.plots[0]), [4., 8.]);
+        assert_eq!(calc_host::chart::plot_value_range(&chart.plots[0]), (-0.5, 1.));
+        chart.plots[0].series[1].values[1] = Some(4.);
+        let scale = calc_host::chart::category_scale(&chart, &chart.plots[0]).unwrap();
+        assert_eq!((scale.minimum, scale.maximum), (0., 1.));
+        let svg = chart_svg(&chart, 640., 360.);
+        assert!(svg.contains(">100%</text>") && !svg.contains(">120%</text>") && !svg.contains("chart-notice"), "{svg}");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn names_that_do_not_fit_turn_and_then_thin_out() {
-        let mut book = HostSession::open(
-            Arc::new(MemorySource::new(calc_host::blank_package())),
-            &OpenPolicy::default(),
-            HostOptions::default(),
-        )
-        .unwrap();
-        let sheet = book.host().sheets()[0].id();
-        let at = |row, col| calc_host::value::CellKey::new(sheet, row, col).unwrap();
-        for (row, col, text) in [(1, 2, "Sales"), (2, 1, "East"), (2, 2, "3"), (3, 1, "West"), (3, 2, "4")] {
-            assert!(book.dispatch(SkinIntent::EnterCell { at: at(row, col), text: text.into() }).accepted());
-        }
-        let result = book.dispatch(SkinIntent::Command(WorkbookCommand::ChartCreate {
-            revision: book.host().revision().get(),
-            area: calc_host::value::GridArea::new(at(1, 1), at(3, 2)).unwrap(),
-            kind: "column".into(),
-            rows: false,
-            headers: true,
-            categories: true,
-        }));
-        assert!(result.accepted(), "{result:?}");
-        let chart = book.host().charts(sheet).0.remove(0);
+        let chart = small_chart();
         let axis = chart.axes.iter().find(|a| a.kind == "catAx").unwrap().id;
         let area = Area { left: 0., top: 0., right: 400., bottom: 200. };
         let labels = |count, width| category_labels(&chart, &chart.plots[0], axis, count, &area, width);
