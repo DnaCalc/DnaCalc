@@ -31,7 +31,7 @@
 //! The agents are programs named in a JSON file, `{"NAME": {"argv": [...], "minutes": 60}}`. `{prompt}`,
 //! `{request}` and `{result}` in `argv` stand for the task in words and the two files. An agent's answer is
 //! the result file; one that can write no file has `"prints": true`, and what it prints must be the
-//! same JSON and nothing else. An answer in another form is asked for once more, then left for later.
+//! same JSON and nothing else (`tools/xtask-harness/sweep-agents.json` holds the ones in use). An answer in another form is asked for once more, then left for later.
 //!
 //! Without `--repairer` a run only reads and checks: what needs a repair goes back to the list.
 //!
@@ -50,6 +50,8 @@ pub const USAGE: &str = "cargo xtask cells sweep status | cargo xtask cells swee
     [--trailer <commit trailer>]...";
 const LIST: &str = "crates/calc-func/function-sweep.tsv";
 const LEFT: &str = "crates/calc-func/function-leftovers.tsv";
+/// The readings of December 2026 the list names.
+const REVIEWS: &str = "docs/research/function-sweep-2026-12";
 const HEAD: &str = "function\tfamily\tstate\tread_by\tchecked_by\tcommit\tbead\tnote";
 const LEFT_HEAD: &str = "function\tkind\tbead\tcase\tformula\texcel\tours";
 const ROUNDS: usize = 3;
@@ -327,7 +329,8 @@ impl Unit {
             })
             .collect();
         json!({"task": task(role), "functions": rows, "base": self.base, "commits": self.commits,
-            "repairer_notes": self.notes, "failed_checks": self.failed, "differences": shown})
+            "repairer_notes": self.notes,
+            "known_before_the_sweep": format!("{REVIEWS}/known.md: older differences by function, not judged again"), "failed_checks": self.failed, "differences": shown})
     }
 
     /// Takes the batches a reader raised. A batch that cannot be read is an error of the reader.
@@ -850,6 +853,7 @@ impl Hands for Real {
             Bench::land(&mut self.clone, &work)?;
         }
         self.tick(unit)?;
+        let _ = std::fs::remove_file(self.clone.file("before"));
         std::fs::rename(self.clone.file("unit.json"), self.clone.file("done.json")).map_err(|e| e.to_string())
     }
 }

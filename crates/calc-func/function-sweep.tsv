@@ -11,33 +11,33 @@ PROPER	Text functions	ticked	neon				ticked by rule.py before 2026-12-22: Neon: 
 UPPER	Text functions	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (12-text-functions)
 CONCAT	Text functions	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B25-distributions)
 CODE	Text functions	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T12-text-functions)
-TEXTSPLIT	Text	repair	astra				rework, special-casing clear: Incorrect singleton scalarization and an unresolved oversize-cell limit. See docs/research/function-sweep-2026-12/text.md
-TEXTJOIN	Text	check	astra				leave, special-casing none: Existing join and limit behavior is supported, isolate the nested WRAPROWS refusal. See docs/research/function-sweep-2026-12/text.md
-FIND	Text	check	astra				check, special-casing none: Character-boundary search is sound on available evidence, nested long concatenation remains unanswered. See docs/research/function-sweep-2026-12/text.md
-LEFT	Text	repair	astra				check, special-casing doubtful: Verify the terminal-high-surrogate fallback and compatibility-version independence. See docs/research/function-sweep-2026-12/text.md
-RIGHTB	Text	repair	astra				rework, special-casing doubtful: Resolve exceptional counts and implement measured double-byte behavior for refused profiles. See docs/research/function-sweep-2026-12/text.md
-LEN	Text	check	astra				leave, special-casing none: Compatibility versions explain the two historical discrepancies. See docs/research/function-sweep-2026-12/text.md
-REPT	Text	check	astra				check, special-casing none: Ordinary bounds are supported, isolate the exceptional-count discrepancy. See docs/research/function-sweep-2026-12/text.md
-UNICODE	Text	check	astra				leave, special-casing none: Measured UTF-16 behavior is coherent, all listed failures originate in TEXT. See docs/research/function-sweep-2026-12/text.md
-VALUE	Reading text as numbers	repair	astra				check, special-casing doubtful: Strong decimal kernel, host-dependent lexical classification needs independent coverage. See docs/research/function-sweep-2026-12/text.md
-DATEVALUE	Reading text as numbers	repair	astra				check, special-casing doubtful: Retain the shared serial reader, verify year expansion, locale order and calendar limits. See docs/research/function-sweep-2026-12/text.md
-TIMEVALUE	Reading text as numbers	repair	astra				check, special-casing doubtful: Stored serial extraction is supported, unusual field and millisecond rules need fresh boundaries. See docs/research/function-sweep-2026-12/text.md
-NUMBERVALUE	Reading text as numbers	repair	astra				check, special-casing doubtful: All listed discrepancies have plausible environment explanations, verify normalization and fallback equivalence. See docs/research/function-sweep-2026-12/text.md
+TEXTSPLIT	Text	repair	astra			dc-mdn6p.1	rework, special-casing clear: Incorrect singleton scalarization and an unresolved oversize-cell limit. See docs/research/function-sweep-2026-12/text.md
+TEXTJOIN	Text	check	astra			dc-mdn6p.1	leave, special-casing none: Existing join and limit behavior is supported, isolate the nested WRAPROWS refusal. See docs/research/function-sweep-2026-12/text.md
+FIND	Text	check	astra			dc-mdn6p.1	check, special-casing none: Character-boundary search is sound on available evidence, nested long concatenation remains unanswered. See docs/research/function-sweep-2026-12/text.md
+LEFT	Text	repair	astra			dc-mdn6p.1	check, special-casing doubtful: Verify the terminal-high-surrogate fallback and compatibility-version independence. See docs/research/function-sweep-2026-12/text.md
+RIGHTB	Text	repair	astra			dc-mdn6p.1	rework, special-casing doubtful: Resolve exceptional counts and implement measured double-byte behavior for refused profiles. See docs/research/function-sweep-2026-12/text.md
+LEN	Text	check	astra			dc-mdn6p.1	leave, special-casing none: Compatibility versions explain the two historical discrepancies. See docs/research/function-sweep-2026-12/text.md
+REPT	Text	check	astra			dc-mdn6p.1	check, special-casing none: Ordinary bounds are supported, isolate the exceptional-count discrepancy. See docs/research/function-sweep-2026-12/text.md
+UNICODE	Text	check	astra			dc-mdn6p.1	leave, special-casing none: Measured UTF-16 behavior is coherent, all listed failures originate in TEXT. See docs/research/function-sweep-2026-12/text.md
+VALUE	Reading text as numbers	repair	astra			dc-mdn6p.2	check, special-casing doubtful: Strong decimal kernel, host-dependent lexical classification needs independent coverage. See docs/research/function-sweep-2026-12/text.md
+DATEVALUE	Reading text as numbers	repair	astra			dc-mdn6p.2	check, special-casing doubtful: Retain the shared serial reader, verify year expansion, locale order and calendar limits. See docs/research/function-sweep-2026-12/text.md
+TIMEVALUE	Reading text as numbers	repair	astra			dc-mdn6p.2	check, special-casing doubtful: Stored serial extraction is supported, unusual field and millisecond rules need fresh boundaries. See docs/research/function-sweep-2026-12/text.md
+NUMBERVALUE	Reading text as numbers	repair	astra			dc-mdn6p.2	check, special-casing doubtful: All listed discrepancies have plausible environment explanations, verify normalization and fallback equivalence. See docs/research/function-sweep-2026-12/text.md
 DECIMAL	Reading text as numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (02-reading-text-as-numbers)
-TEXT	Formatting numbers as text	repair	astra				rework, special-casing clear: Unify format interpretation, resolve contradictory scientific behavior and missing calendar letters. See docs/research/function-sweep-2026-12/text.md
-DOLLAR	Formatting numbers as text	repair	astra				check, special-casing doubtful: Preserve common formatting, independently establish the extreme signed-position calculation. See docs/research/function-sweep-2026-12/text.md
-USDOLLAR	Formatting numbers as text	repair	astra				check, special-casing doubtful: Current alias and locale behavior are supported, shares DOLLAR's extreme-place uncertainty. See docs/research/function-sweep-2026-12/text.md
+TEXT	Formatting numbers as text	repair	astra			dc-mdn6p.3	rework, special-casing clear: Unify format interpretation, resolve contradictory scientific behavior and missing calendar letters. See docs/research/function-sweep-2026-12/text.md
+DOLLAR	Formatting numbers as text	repair	astra			dc-mdn6p.3	check, special-casing doubtful: Preserve common formatting, independently establish the extreme signed-position calculation. See docs/research/function-sweep-2026-12/text.md
+USDOLLAR	Formatting numbers as text	repair	astra			dc-mdn6p.3	check, special-casing doubtful: Current alias and locale behavior are supported, shares DOLLAR's extreme-place uncertainty. See docs/research/function-sweep-2026-12/text.md
 VALUETOTEXT	Formatting numbers as text	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S02-text-formats)
-ARRAYTOTEXT	Formatting numbers as text	repair	astra				check, special-casing doubtful: Listed disagreements originate in produced arrays, verify locale punctuation and scalar/reference distinctions. See docs/research/function-sweep-2026-12/text.md
-INDEX	Arrays	repair	astra				rework, special-casing clear: Selection identity and array interpretation are decided independently in two layers. `C/lookup.rs:2039–2115`, `R:5308–5312` See docs/research/function-sweep-2026-12/eval.md
-MDETERM	Arrays	check	astra				check, special-casing none: Preserve measured LU arithmetic and resolve conflicting singleton-status evidence. `P/matrix_family.rs:86–126` See docs/research/function-sweep-2026-12/eval.md
-FREQUENCY	Arrays	repair	astra				rework, special-casing none: Fix omission and reference-array admission while preserving exact bin counting. `C/statistics.rs:631–671,943–955` See docs/research/function-sweep-2026-12/eval.md
-EXPAND	Arrays	repair	astra				rework, special-casing none: Materializes impossible references before deciding shape and inherits lost singleton arrays. `C/arrays.rs:1245–1280` See docs/research/function-sweep-2026-12/eval.md
-RANDARRAY	Arrays	repair	astra				rework, special-casing clear: Premature spill rejection, missing status classification and an insufficiently established exceptional-bound transformation. `C/random.rs:79–124,196–235` See docs/research/function-sweep-2026-12/eval.md
-COLUMNS	Arrays	check	neon				read as reasonable, no special-casing; 1 known wrong answer
-MUNIT	Arrays	check	astra				leave, special-casing none: Straight identity construction with an explicit resource refusal. `C/math.rs:482–497` See docs/research/function-sweep-2026-12/eval.md
-WRAPCOLS	Arrays	check	astra				check, special-casing none: Shares the singleton-array defect with WRAPROWS. `P/dynamic_array_reshape_family.rs:579–600` See docs/research/function-sweep-2026-12/eval.md
-WRAPROWS	Arrays	check	astra				check, special-casing none: Reshape is coherent. Verify lifted count and pad behavior after producer repair. `P/dynamic_array_reshape_family.rs:535–576` See docs/research/function-sweep-2026-12/eval.md
+ARRAYTOTEXT	Formatting numbers as text	repair	astra			dc-mdn6p.3	check, special-casing doubtful: Listed disagreements originate in produced arrays, verify locale punctuation and scalar/reference distinctions. See docs/research/function-sweep-2026-12/text.md
+INDEX	Arrays	repair	astra			dc-mdn6p.4	rework, special-casing clear: Selection identity and array interpretation are decided independently in two layers. `C/lookup.rs:2039–2115`, `R:5308–5312` See docs/research/function-sweep-2026-12/eval.md
+MDETERM	Arrays	check	astra			dc-mdn6p.4	check, special-casing none: Preserve measured LU arithmetic and resolve conflicting singleton-status evidence. `P/matrix_family.rs:86–126` See docs/research/function-sweep-2026-12/eval.md
+FREQUENCY	Arrays	repair	astra			dc-mdn6p.4	rework, special-casing none: Fix omission and reference-array admission while preserving exact bin counting. `C/statistics.rs:631–671,943–955` See docs/research/function-sweep-2026-12/eval.md
+EXPAND	Arrays	repair	astra			dc-mdn6p.4	rework, special-casing none: Materializes impossible references before deciding shape and inherits lost singleton arrays. `C/arrays.rs:1245–1280` See docs/research/function-sweep-2026-12/eval.md
+RANDARRAY	Arrays	repair	astra			dc-mdn6p.4	rework, special-casing clear: Premature spill rejection, missing status classification and an insufficiently established exceptional-bound transformation. `C/random.rs:79–124,196–235` See docs/research/function-sweep-2026-12/eval.md
+COLUMNS	Arrays	check	neon			dc-mdn6p.4	read as reasonable, no special-casing; 1 known wrong answer
+MUNIT	Arrays	check	astra			dc-mdn6p.4	leave, special-casing none: Straight identity construction with an explicit resource refusal. `C/math.rs:482–497` See docs/research/function-sweep-2026-12/eval.md
+WRAPCOLS	Arrays	check	astra			dc-mdn6p.4	check, special-casing none: Shares the singleton-array defect with WRAPROWS. `P/dynamic_array_reshape_family.rs:579–600` See docs/research/function-sweep-2026-12/eval.md
+WRAPROWS	Arrays	check	astra			dc-mdn6p.4	check, special-casing none: Reshape is coherent. Verify lifted count and pad behavior after producer repair. `P/dynamic_array_reshape_family.rs:535–576` See docs/research/function-sweep-2026-12/eval.md
 MATCH	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (11-lookup-and-arrays)
 XMATCH	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B18-bonds)
 LOOKUP	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T11-lookup-and-arrays)
@@ -65,9 +65,9 @@ DMIN	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon:
 DPRODUCT	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B09-bonds)
 DSTDEV	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B09-bonds)
 DVAR	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B09-bonds)
-DSUM	Database	repair	astra				rework, special-casing doubtful: Nested criterion calls do not have complete floating-point-status behavior. See docs/research/function-sweep-2026-12/money.md
-DSTDEVP	Database	repair	astra				rework, special-casing doubtful: The raised-status singleton shortcut conflicts with recorded population results. See docs/research/function-sweep-2026-12/money.md
-DVARP	Database	repair	astra				rework, special-casing doubtful: Resolve the same singleton and criterion-state conflict before changing variance arithmetic. See docs/research/function-sweep-2026-12/money.md
+DSUM	Database	repair	astra			dc-mdn6p.5	rework, special-casing doubtful: Nested criterion calls do not have complete floating-point-status behavior. See docs/research/function-sweep-2026-12/money.md
+DSTDEVP	Database	repair	astra			dc-mdn6p.5	rework, special-casing doubtful: The raised-status singleton shortcut conflicts with recorded population results. See docs/research/function-sweep-2026-12/money.md
+DVARP	Database	repair	astra			dc-mdn6p.5	rework, special-casing doubtful: Resolve the same singleton and criterion-state conflict before changing variance arithmetic. See docs/research/function-sweep-2026-12/money.md
 ADDRESS	Information logic and dates	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B01-aggregate)
 CELL	Information logic and dates	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B01-aggregate)
 SHEET	Information logic and dates	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B08-engineering)
@@ -81,10 +81,10 @@ NETWORKDAYS	Information logic and dates	ticked	neon				ticked by rule.py before 
 NETWORKDAYS.INTL	Information logic and dates	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S18-information-logic-and-dates)
 WORKDAY	Information logic and dates	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S18-information-logic-and-dates)
 WORKDAY.INTL	Information logic and dates	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (15-information-logic-and-dates)
-INFO	Session and clock	repair	astra				rework, special-casing none: Needs application-session worksheet count and current-directory facts. See docs/research/function-sweep-2026-12/money.md
-NOW	Session and clock	open					was missing from the old list
-TODAY	Session and clock	open					was missing from the old list
-RAND	Session and clock	open					was missing from the old list
+INFO	Session and clock	repair	astra			dc-mdn6p.6	rework, special-casing none: Needs application-session worksheet count and current-directory facts. See docs/research/function-sweep-2026-12/money.md
+NOW	Session and clock	open				dc-mdn6p.6	was missing from the old list
+TODAY	Session and clock	open				dc-mdn6p.6	was missing from the old list
+RAND	Session and clock	open				dc-mdn6p.6	was missing from the old list
 PV	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T07-time-value-and-cash-flow)
 FV	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T07-time-value-and-cash-flow)
 PMT	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22: Neon: tidy, special-casing none (T07-time-value-and-cash-flow)
@@ -100,10 +100,10 @@ RRI	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22:
 FVSCHEDULE	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S07-time-value-and-cash-flow)
 MIRR	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T07-time-value-and-cash-flow)
 XNPV	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B11-arrays)
-RATE	Rates	repair	astra				rework, special-casing none: Add formula-status handling and retain the measured secant solver. See docs/research/function-sweep-2026-12/money.md
-XIRR	Rates	repair	astra				rework, special-casing none: Add status handling and settle invalid-guess precedence before pair traversal. See docs/research/function-sweep-2026-12/money.md
+RATE	Rates	repair	astra			dc-mdn6p.7	rework, special-casing none: Add formula-status handling and retain the measured secant solver. See docs/research/function-sweep-2026-12/money.md
+XIRR	Rates	repair	astra			dc-mdn6p.7	rework, special-casing none: Add status handling and settle invalid-guess precedence before pair traversal. See docs/research/function-sweep-2026-12/money.md
 PRICE	Bonds	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (08b-bonds)
-YIELD	Bonds	repair	astra				check, special-casing doubtful: Resolve exceptional-input boundary cases and retain the staged one-coupon and Newton paths. See docs/research/function-sweep-2026-12/money.md
+YIELD	Bonds	repair	astra			dc-mdn6p.8	check, special-casing doubtful: Resolve exceptional-input boundary cases and retain the staged one-coupon and Newton paths. See docs/research/function-sweep-2026-12/money.md
 DURATION	Bonds	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (08b-bonds)
 MDURATION	Bonds	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (08b-bonds)
 PRICEMAT	Bonds	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T08b-bonds)
@@ -115,12 +115,12 @@ ODDLYIELD	Bonds	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave,
 COUPDAYS	Bonds	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B20-bonds)
 TBILLEQ	Bonds	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (T08b-bonds)
 TBILLPRICE	Bonds	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (08b-bonds)
-ACCRINT	Bonds	check	astra				check, special-casing none: Verify exceptional rate/par handling and later-error precedence without changing coupon arithmetic. See docs/research/function-sweep-2026-12/money.md
+ACCRINT	Bonds	check	astra			dc-mdn6p.8	check, special-casing none: Verify exceptional rate/par handling and later-error precedence without changing coupon arithmetic. See docs/research/function-sweep-2026-12/money.md
 AMORLINC	Depreciation	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B14-arrays)
-AMORDEGRC	Depreciation	repair	astra				check, special-casing doubtful: Identical fractional-period calls have contradictory recorded Excel answers. See docs/research/function-sweep-2026-12/money.md
-DB	Depreciation	check	astra				check, special-casing none: Preserve the stored recurrence and power rules, complete the outstanding boundary questions. See docs/research/function-sweep-2026-12/money.md
+AMORDEGRC	Depreciation	repair	astra			dc-mdn6p.9	check, special-casing doubtful: Identical fractional-period calls have contradictory recorded Excel answers. See docs/research/function-sweep-2026-12/money.md
+DB	Depreciation	check	astra			dc-mdn6p.9	check, special-casing none: Preserve the stored recurrence and power rules, complete the outstanding boundary questions. See docs/research/function-sweep-2026-12/money.md
 DDB	Depreciation	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B23-arrays)
-VDB	Depreciation	repair	astra				rework, special-casing doubtful: Repair status handling and verify fractional remaining-life arithmetic. See docs/research/function-sweep-2026-12/money.md
+VDB	Depreciation	repair	astra			dc-mdn6p.9	rework, special-casing doubtful: Repair status handling and verify fractional remaining-life arithmetic. See docs/research/function-sweep-2026-12/money.md
 SYD	Depreciation	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B22-cube-functions)
 DOLLARDE	Depreciation	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (08a-depreciation)
 DOLLARFR	Depreciation	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (08a-depreciation)
@@ -168,10 +168,10 @@ MODE.MULT	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12
 PERCENTRANK	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S17-descriptive-statistics)
 PERCENTRANK.INC	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S17-descriptive-statistics)
 PERCENTRANK.EXC	Descriptive statistics	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S17-descriptive-statistics)
-LINEST	Regression	repair	astra				check, special-casing doubtful: Full wide-spill and flag behavior remains unresolved, QR has substantial supporting evidence. See docs/research/function-sweep-2026-12/money.md
-LOGEST	Regression	repair	astra				rework, special-casing doubtful: Ordered logarithm-domain validation is lost in the current matrix-wide check. See docs/research/function-sweep-2026-12/money.md
-TREND	Regression	repair	astra				check, special-casing doubtful: Inspect full wide results and flag-status handling before changing prediction arithmetic. See docs/research/function-sweep-2026-12/money.md
-GROWTH	Regression	repair	astra				rework, special-casing doubtful: Fix observation order and callable-role handling, retain exponential-product prediction. See docs/research/function-sweep-2026-12/money.md
+LINEST	Regression	repair	astra			dc-mdn6p.10	check, special-casing doubtful: Full wide-spill and flag behavior remains unresolved, QR has substantial supporting evidence. See docs/research/function-sweep-2026-12/money.md
+LOGEST	Regression	repair	astra			dc-mdn6p.10	rework, special-casing doubtful: Ordered logarithm-domain validation is lost in the current matrix-wide check. See docs/research/function-sweep-2026-12/money.md
+TREND	Regression	repair	astra			dc-mdn6p.10	check, special-casing doubtful: Inspect full wide results and flag-status handling before changing prediction arithmetic. See docs/research/function-sweep-2026-12/money.md
+GROWTH	Regression	repair	astra			dc-mdn6p.10	rework, special-casing doubtful: Fix observation order and callable-role handling, retain exponential-product prediction. See docs/research/function-sweep-2026-12/money.md
 FORECAST	Regression and matrices	ticked	neon				ticked by rule.py before 2026-12-22: Neon: tidy, special-casing none (B06-aggregate)
 FORECAST.LINEAR	Regression and matrices	ticked	neon				ticked by rule.py before 2026-12-22: Neon: tidy, special-casing none (B06-aggregate)
 CORREL	Regression and matrices	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (06-regression-and-matrices.1)
@@ -190,9 +190,9 @@ SUMX2PY2	Regression and matrices	ticked	neon				ticked by rule.py before 2026-12
 SUMXMY2	Regression and matrices	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S06-regression-and-matrices)
 IMABS	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (09-complex-numbers)
 IMAGINARY	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (09-complex-numbers)
-IMARGUMENT	Complex numbers	check	astra				check, special-casing none: Resolve date-text context and preserve ratio, quadrant and axis behavior. See docs/research/function-sweep-2026-12/money.md
+IMARGUMENT	Complex numbers	check	astra			dc-mdn6p.11	check, special-casing none: Resolve date-text context and preserve ratio, quadrant and axis behavior. See docs/research/function-sweep-2026-12/money.md
 IMCONJUGATE	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S10-complex-numbers)
-IMCOS	Complex numbers	check	astra				check, special-casing none: Recorded misses concern date-like text, with no demonstrated circular or hyperbolic kernel error. See docs/research/function-sweep-2026-12/money.md
+IMCOS	Complex numbers	check	astra			dc-mdn6p.11	check, special-casing none: Recorded misses concern date-like text, with no demonstrated circular or hyperbolic kernel error. See docs/research/function-sweep-2026-12/money.md
 IMCOSH	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B26-aggregate)
 IMCOT	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B26-aggregate)
 IMCSC	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B26-aggregate)
@@ -200,23 +200,23 @@ IMCSCH	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon:
 IMDIV	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (09-complex-numbers)
 IMEXP	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S10-complex-numbers)
 IMLN	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (09-complex-numbers)
-IMLOG10	Complex numbers	check	astra				check, special-casing none: Verify contextual parsing and retain the staged off-axis modulus calculation. See docs/research/function-sweep-2026-12/money.md
+IMLOG10	Complex numbers	check	astra			dc-mdn6p.11	check, special-casing none: Verify contextual parsing and retain the staged off-axis modulus calculation. See docs/research/function-sweep-2026-12/money.md
 IMLOG2	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (09-complex-numbers)
 IMPOWER	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B04-distributions)
 IMPRODUCT	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S10-complex-numbers)
-IMREAL	Complex numbers	check	astra				check, special-casing none: Deliver the host date interpretation used by recorded Excel calculations. See docs/research/function-sweep-2026-12/money.md
+IMREAL	Complex numbers	check	astra			dc-mdn6p.11	check, special-casing none: Deliver the host date interpretation used by recorded Excel calculations. See docs/research/function-sweep-2026-12/money.md
 IMSEC	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B26-aggregate)
 IMSECH	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B26-aggregate)
 IMSIN	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S10-complex-numbers)
 IMSINH	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B26-aggregate)
 IMSQRT	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S10-complex-numbers)
 IMSUB	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S10-complex-numbers)
-IMSUM	Complex numbers	repair	astra				rework, special-casing none: Supply date-text context and convert nested unsupported operand shapes to the appropriate error. See docs/research/function-sweep-2026-12/money.md
-IMTAN	Complex numbers	check	astra				check, special-casing none: Verify contextual parsing and preserve the measured asymmetric imaginary limits. See docs/research/function-sweep-2026-12/money.md
-FORECAST.ETS	ETS	repair	astra				rework, special-casing clear: Repair timeline grouping and fractional horizon arithmetic, then consume the replacement detector. See docs/research/function-sweep-2026-12/money.md
-FORECAST.ETS.CONFINT	ETS	repair	astra				rework, special-casing clear: Shares fitted timeline and detector logic, with additional extreme-variance controls to preserve. See docs/research/function-sweep-2026-12/money.md
-FORECAST.ETS.SEASONALITY	ETS	repair	astra				replace, special-casing clear: Period-specific recovery and competing hill-selection rules fail across multiple harmonic families. See docs/research/function-sweep-2026-12/money.md
-FORECAST.ETS.STAT	ETS	repair	astra				rework, special-casing clear: Fix timeline preparation and shared detection, preserve the measured statistic arithmetic. See docs/research/function-sweep-2026-12/money.md
+IMSUM	Complex numbers	repair	astra			dc-mdn6p.11	rework, special-casing none: Supply date-text context and convert nested unsupported operand shapes to the appropriate error. See docs/research/function-sweep-2026-12/money.md
+IMTAN	Complex numbers	check	astra			dc-mdn6p.11	check, special-casing none: Verify contextual parsing and preserve the measured asymmetric imaginary limits. See docs/research/function-sweep-2026-12/money.md
+FORECAST.ETS	ETS	repair	astra			dc-mdn6p.12	rework, special-casing clear: Repair timeline grouping and fractional horizon arithmetic, then consume the replacement detector. See docs/research/function-sweep-2026-12/money.md
+FORECAST.ETS.CONFINT	ETS	repair	astra			dc-mdn6p.12	rework, special-casing clear: Shares fitted timeline and detector logic, with additional extreme-variance controls to preserve. See docs/research/function-sweep-2026-12/money.md
+FORECAST.ETS.SEASONALITY	ETS	repair	astra			dc-mdn6p.12	replace, special-casing clear: Period-specific recovery and competing hill-selection rules fail across multiple harmonic families. See docs/research/function-sweep-2026-12/money.md
+FORECAST.ETS.STAT	ETS	repair	astra			dc-mdn6p.12	rework, special-casing clear: Fix timeline preparation and shared detection, preserve the measured statistic arithmetic. See docs/research/function-sweep-2026-12/money.md
 NEGBINOMDIST	Beta f t binomial	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (T04-beta-f-t-binomial)
 NEGBINOM.DIST	Beta f t binomial	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B05-arrays)
 BETA.DIST	Beta f t binomial	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B23-arrays)
@@ -230,46 +230,46 @@ F.INV.RT	Beta f t binomial	ticked	neon				ticked by rule.py before 2026-12-22: N
 FINV	Beta f t binomial	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T04-beta-f-t-binomial)
 F.TEST	Beta f t binomial	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B02-cube-functions)
 FTEST	Beta f t binomial	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B02-cube-functions)
-T.DIST	Beta, F, t and binomial	repair	astra				rework, special-casing none: The worksheet entry prevents the proven zero-degree density error from winning. D:196–200, AR:148–169 See docs/research/function-sweep-2026-12/dist.md
-BETADIST	Beta, F, t and binomial	repair	astra				check, special-casing doubtful: Algorithm 708 is appropriate. Consolidate and verify the scattered tiny-tail decisions. B:1194–1197,1444–1484 See docs/research/function-sweep-2026-12/dist.md
-T.INV.2T	Beta, F, t and binomial	check	astra				check, special-casing none: Preserve probability halving, reflection and Cauchy reciprocal. Verify both beta-coordinate joins. C:614–672 See docs/research/function-sweep-2026-12/dist.md
-TINV	Beta, F, t and binomial	check	astra				check, special-casing none: Same implementation and unusual but supported domain. D:224–227 See docs/research/function-sweep-2026-12/dist.md
-BETA.INV	Beta, F, t and binomial	repair	astra				check, special-casing doubtful: Strong AS 109 evidence, with a questionable overflow-dependent thirding condition. G:410–429 See docs/research/function-sweep-2026-12/dist.md
-BETAINV	Beta, F, t and binomial	open					BETA.INV: Neon: check, special-casing doubtful; Neon: check, special-casing doubtful
-F.INV	Beta, F, t and binomial	check	astra				check, special-casing none: Unflushed beta-root route is supported. Missing formula-status coverage. C:355–402 See docs/research/function-sweep-2026-12/dist.md
-BINOM.DIST	Beta, F, t and binomial	check	astra				check, special-casing none: Supported Loader and beta algorithms. Verify missing formula-status coverage. P:378–437 See docs/research/function-sweep-2026-12/dist.md
-BINOMDIST	Beta, F, t and binomial	check	neon				read as reasonable, no special-casing; BINOM.DIST: 1 known wrong answer; 1 known wrong answer
-BINOM.DIST.RANGE	Beta, F, t and binomial	repair	astra				check, special-casing doubtful: Several asymmetric tail and subnormal rules have direct evidence but need one coherent explanation. P:440–566 See docs/research/function-sweep-2026-12/dist.md
-BINOM.INV	Beta, F, t and binomial	check	neon				read as reasonable, no special-casing; 1 known wrong answer; CRITBINOM: 1 known wrong answer
-CRITBINOM	Beta, F, t and binomial	check	neon				read as reasonable, no special-casing; BINOM.INV: 1 known wrong answer; 1 known wrong answer
-HYPGEOM.DIST	Beta, F, t and binomial	check	astra				check, special-casing none: Strong mass and tail evidence. Check missing formula-status coverage and large-count comparisons. P:649–758 See docs/research/function-sweep-2026-12/dist.md
-F.DIST	Beta, F, t and binomial	check	astra				check, special-casing none: Strong density evidence. Recheck beta orientation and inherited error-function approximations. C:159–333 See docs/research/function-sweep-2026-12/dist.md
-CHIDIST	Gamma and chi-square	check	neon				read as reasonable, no special-casing; 1 known wrong answer; CHISQ.DIST.RT: 1 known wrong answer
-CHISQ.DIST.RT	Gamma and chi-square	check	neon				read as reasonable, no special-casing; CHIDIST: 1 known wrong answer; 1 known wrong answer
-CHISQ.INV	Gamma and chi-square	check	astra				check, special-casing none: Correct shared gamma route, with missing formula-status coverage. C:86–96 See docs/research/function-sweep-2026-12/dist.md
-CHIINV	Gamma and chi-square	repair	astra				check, special-casing doubtful: Same right-tail solver and initialization concern. D:158–161 See docs/research/function-sweep-2026-12/dist.md
-CHISQ.INV.RT	Gamma and chi-square	repair	astra				check, special-casing doubtful: Preserve direct upper-tail inversion. Review duplicated huge-shape initialization. C:98–157 See docs/research/function-sweep-2026-12/dist.md
-CHISQ.DIST	Gamma and chi-square	check	astra				check, special-casing none: Gamma identity is supported. Verify missing formula-status classification and inherited ERF behaviour. C:31–65 See docs/research/function-sweep-2026-12/dist.md
-GAMMA.DIST	Gamma and chi-square	repair	astra				rework, special-casing none: Zero-density scale precedence and missing formula-status classification. G:662–749 See docs/research/function-sweep-2026-12/dist.md
-GAMMADIST	Gamma and chi-square	open					GAMMA.DIST: 3 known wrong answers; GAMMA.DIST: Neon: rework, special-casing none; 1 known wrong answer; Neon: rework, special-casing none
-POISSON	Gamma and chi-square	repair	astra				rework, special-casing none: Same status failure. Keep the measured zero-count rule. P:613–646 See docs/research/function-sweep-2026-12/dist.md
-POISSON.DIST	Gamma and chi-square	repair	astra				rework, special-casing none: Missing formula-status classification and one logical/status interaction. K:4139–4148 See docs/research/function-sweep-2026-12/dist.md
-GAMMA.INV	Gamma and chi-square	repair	astra				rework, special-casing doubtful: Zero-probability precedence and detached huge-shape setup. G:593–629,938–968 See docs/research/function-sweep-2026-12/dist.md
-GAMMAINV	Gamma and chi-square	repair	astra				rework, special-casing doubtful: Same endpoint and initialization issues. D:283–286 See docs/research/function-sweep-2026-12/dist.md
-EXPON.DIST	Gamma and chi-square	check	neon				read as reasonable, no special-casing; 1 known wrong answer; EXPONDIST: 1 known wrong answer
-EXPONDIST	Gamma and chi-square	check	neon				read as reasonable, no special-casing; EXPON.DIST: 1 known wrong answer; 1 known wrong answer
+T.DIST	Beta, F, t and binomial	repair	astra			dc-mdn6p.13	rework, special-casing none: The worksheet entry prevents the proven zero-degree density error from winning. D:196–200, AR:148–169 See docs/research/function-sweep-2026-12/dist.md
+BETADIST	Beta, F, t and binomial	repair	astra			dc-mdn6p.13	check, special-casing doubtful: Algorithm 708 is appropriate. Consolidate and verify the scattered tiny-tail decisions. B:1194–1197,1444–1484 See docs/research/function-sweep-2026-12/dist.md
+T.INV.2T	Beta, F, t and binomial	check	astra			dc-mdn6p.13	check, special-casing none: Preserve probability halving, reflection and Cauchy reciprocal. Verify both beta-coordinate joins. C:614–672 See docs/research/function-sweep-2026-12/dist.md
+TINV	Beta, F, t and binomial	check	astra			dc-mdn6p.13	check, special-casing none: Same implementation and unusual but supported domain. D:224–227 See docs/research/function-sweep-2026-12/dist.md
+BETA.INV	Beta, F, t and binomial	repair	astra			dc-mdn6p.13	check, special-casing doubtful: Strong AS 109 evidence, with a questionable overflow-dependent thirding condition. G:410–429 See docs/research/function-sweep-2026-12/dist.md
+BETAINV	Beta, F, t and binomial	open				dc-mdn6p.13	BETA.INV: Neon: check, special-casing doubtful; Neon: check, special-casing doubtful
+F.INV	Beta, F, t and binomial	check	astra			dc-mdn6p.13	check, special-casing none: Unflushed beta-root route is supported. Missing formula-status coverage. C:355–402 See docs/research/function-sweep-2026-12/dist.md
+BINOM.DIST	Beta, F, t and binomial	check	astra			dc-mdn6p.13	check, special-casing none: Supported Loader and beta algorithms. Verify missing formula-status coverage. P:378–437 See docs/research/function-sweep-2026-12/dist.md
+BINOMDIST	Beta, F, t and binomial	check	neon			dc-mdn6p.13	read as reasonable, no special-casing; BINOM.DIST: 1 known wrong answer; 1 known wrong answer
+BINOM.DIST.RANGE	Beta, F, t and binomial	repair	astra			dc-mdn6p.13	check, special-casing doubtful: Several asymmetric tail and subnormal rules have direct evidence but need one coherent explanation. P:440–566 See docs/research/function-sweep-2026-12/dist.md
+BINOM.INV	Beta, F, t and binomial	check	neon			dc-mdn6p.13	read as reasonable, no special-casing; 1 known wrong answer; CRITBINOM: 1 known wrong answer
+CRITBINOM	Beta, F, t and binomial	check	neon			dc-mdn6p.13	read as reasonable, no special-casing; BINOM.INV: 1 known wrong answer; 1 known wrong answer
+HYPGEOM.DIST	Beta, F, t and binomial	check	astra			dc-mdn6p.13	check, special-casing none: Strong mass and tail evidence. Check missing formula-status coverage and large-count comparisons. P:649–758 See docs/research/function-sweep-2026-12/dist.md
+F.DIST	Beta, F, t and binomial	check	astra			dc-mdn6p.13	check, special-casing none: Strong density evidence. Recheck beta orientation and inherited error-function approximations. C:159–333 See docs/research/function-sweep-2026-12/dist.md
+CHIDIST	Gamma and chi-square	check	neon			dc-mdn6p.14	read as reasonable, no special-casing; 1 known wrong answer; CHISQ.DIST.RT: 1 known wrong answer
+CHISQ.DIST.RT	Gamma and chi-square	check	neon			dc-mdn6p.14	read as reasonable, no special-casing; CHIDIST: 1 known wrong answer; 1 known wrong answer
+CHISQ.INV	Gamma and chi-square	check	astra			dc-mdn6p.14	check, special-casing none: Correct shared gamma route, with missing formula-status coverage. C:86–96 See docs/research/function-sweep-2026-12/dist.md
+CHIINV	Gamma and chi-square	repair	astra			dc-mdn6p.14	check, special-casing doubtful: Same right-tail solver and initialization concern. D:158–161 See docs/research/function-sweep-2026-12/dist.md
+CHISQ.INV.RT	Gamma and chi-square	repair	astra			dc-mdn6p.14	check, special-casing doubtful: Preserve direct upper-tail inversion. Review duplicated huge-shape initialization. C:98–157 See docs/research/function-sweep-2026-12/dist.md
+CHISQ.DIST	Gamma and chi-square	check	astra			dc-mdn6p.14	check, special-casing none: Gamma identity is supported. Verify missing formula-status classification and inherited ERF behaviour. C:31–65 See docs/research/function-sweep-2026-12/dist.md
+GAMMA.DIST	Gamma and chi-square	repair	astra			dc-mdn6p.14	rework, special-casing none: Zero-density scale precedence and missing formula-status classification. G:662–749 See docs/research/function-sweep-2026-12/dist.md
+GAMMADIST	Gamma and chi-square	open				dc-mdn6p.14	GAMMA.DIST: 3 known wrong answers; GAMMA.DIST: Neon: rework, special-casing none; 1 known wrong answer; Neon: rework, special-casing none
+POISSON	Gamma and chi-square	repair	astra			dc-mdn6p.14	rework, special-casing none: Same status failure. Keep the measured zero-count rule. P:613–646 See docs/research/function-sweep-2026-12/dist.md
+POISSON.DIST	Gamma and chi-square	repair	astra			dc-mdn6p.14	rework, special-casing none: Missing formula-status classification and one logical/status interaction. K:4139–4148 See docs/research/function-sweep-2026-12/dist.md
+GAMMA.INV	Gamma and chi-square	repair	astra			dc-mdn6p.14	rework, special-casing doubtful: Zero-probability precedence and detached huge-shape setup. G:593–629,938–968 See docs/research/function-sweep-2026-12/dist.md
+GAMMAINV	Gamma and chi-square	repair	astra			dc-mdn6p.14	rework, special-casing doubtful: Same endpoint and initialization issues. D:283–286 See docs/research/function-sweep-2026-12/dist.md
+EXPON.DIST	Gamma and chi-square	check	neon			dc-mdn6p.14	read as reasonable, no special-casing; 1 known wrong answer; EXPONDIST: 1 known wrong answer
+EXPONDIST	Gamma and chi-square	check	neon			dc-mdn6p.14	read as reasonable, no special-casing; EXPON.DIST: 1 known wrong answer; 1 known wrong answer
 GAMMA	Gamma chi poisson	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S05-gamma-chi-poisson)
 CHISQ.TEST	Gamma chi poisson	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B01-aggregate)
 CHITEST	Gamma chi poisson	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B01-aggregate)
-NORM.INV	Normal	check	neon				read as reasonable, no special-casing; 1 known wrong answer; NORMINV: 1 known wrong answer
-NORMINV	Normal	check	neon				read as reasonable, no special-casing; NORM.INV: 1 known wrong answer; 1 known wrong answer
-CONFIDENCE	Normal	check	neon				read as reasonable, no special-casing; 1 known wrong answer; CONFIDENCE.NORM: 1 known wrong answer
-CONFIDENCE.NORM	Normal	check	neon				read as reasonable, no special-casing; CONFIDENCE: 1 known wrong answer; 1 known wrong answer
-NORM.DIST	Normal	check	neon				read as reasonable, no special-casing; 1 known wrong answer; NORMDIST: 1 known wrong answer
-NORMDIST	Normal	check	neon				read as reasonable, no special-casing; NORM.DIST: 1 known wrong answer; 1 known wrong answer
-NORM.S.DIST	Normal	check	neon				read as reasonable, no special-casing; 2 known wrong answers
-LOGINV	Normal	check	neon				read as reasonable, no special-casing; 1 known wrong answer; LOGNORM.INV: 1 known wrong answer
-LOGNORM.INV	Normal	check	neon				read as reasonable, no special-casing; LOGINV: 1 known wrong answer; 1 known wrong answer
+NORM.INV	Normal	check	neon			dc-mdn6p.15	read as reasonable, no special-casing; 1 known wrong answer; NORMINV: 1 known wrong answer
+NORMINV	Normal	check	neon			dc-mdn6p.15	read as reasonable, no special-casing; NORM.INV: 1 known wrong answer; 1 known wrong answer
+CONFIDENCE	Normal	check	neon			dc-mdn6p.15	read as reasonable, no special-casing; 1 known wrong answer; CONFIDENCE.NORM: 1 known wrong answer
+CONFIDENCE.NORM	Normal	check	neon			dc-mdn6p.15	read as reasonable, no special-casing; CONFIDENCE: 1 known wrong answer; 1 known wrong answer
+NORM.DIST	Normal	check	neon			dc-mdn6p.15	read as reasonable, no special-casing; 1 known wrong answer; NORMDIST: 1 known wrong answer
+NORMDIST	Normal	check	neon			dc-mdn6p.15	read as reasonable, no special-casing; NORM.DIST: 1 known wrong answer; 1 known wrong answer
+NORM.S.DIST	Normal	check	neon			dc-mdn6p.15	read as reasonable, no special-casing; 2 known wrong answers
+LOGINV	Normal	check	neon			dc-mdn6p.15	read as reasonable, no special-casing; 1 known wrong answer; LOGNORM.INV: 1 known wrong answer
+LOGNORM.INV	Normal	check	neon			dc-mdn6p.15	read as reasonable, no special-casing; LOGINV: 1 known wrong answer; 1 known wrong answer
 LOGNORM.DIST	Normal bessel and others	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B09-bonds)
 LOGNORMDIST	Normal bessel and others	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S16-normal-bessel-and-others)
 Z.TEST	Normal bessel and others	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (13-normal-bessel-and-others)
@@ -280,17 +280,17 @@ BESSELI	Normal bessel and others	ticked	neon				ticked by rule.py before 2026-12
 BESSELJ	Normal bessel and others	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S16-normal-bessel-and-others)
 BESSELK	Normal bessel and others	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T13-normal-bessel-and-others)
 BESSELY	Normal bessel and others	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S16-normal-bessel-and-others)
-ERF	Error functions	repair	astra				replace, special-casing clear: Disproved low rational and 22 unresolved tiny-argument errors. N:29–81, K:214–265 See docs/research/function-sweep-2026-12/dist.md
-ERF.PRECISE	Error functions	repair	astra				replace, special-casing clear: Shares the disproved low rational. Keep its distinct worksheet entry. S:27–32 See docs/research/function-sweep-2026-12/dist.md
-ERFC	Error functions	repair	astra				rework, special-casing clear: Inherits low rational errors and has searched upper-table bits requiring independent derivation. N:143–230 See docs/research/function-sweep-2026-12/dist.md
-ERFC.PRECISE	Error functions	repair	astra				rework, special-casing clear: Direct alias of the same numerical kernel. S:69–71 See docs/research/function-sweep-2026-12/dist.md
-COUNT	Aggregates	check	neon				read as reasonable, no special-casing; 3 known wrong answers
-GEOMEAN	Aggregates	repair	astra				rework, special-casing clear: The equal-input shortcut bypasses product overflow and three root-chain words remain unexplained. See docs/research/function-sweep-2026-12/money.md
-SUM	Aggregates	check	neon				read as reasonable, no special-casing; 8 known wrong answers
-AVERAGE	Aggregates	check	neon				read as reasonable, no special-casing; 4 known wrong answers
-AVERAGEA	Aggregates	check	neon				read as reasonable, no special-casing; 1 known wrong answer
-MAX	Aggregates	check	neon				read as reasonable, no special-casing; 3 known wrong answers
-COUNTBLANK	Aggregates	check	neon				read as reasonable, no special-casing; 10 known wrong answers
+ERF	Error functions	repair	astra			dc-mdn6p.16	replace, special-casing clear: Disproved low rational and 22 unresolved tiny-argument errors. N:29–81, K:214–265 See docs/research/function-sweep-2026-12/dist.md
+ERF.PRECISE	Error functions	repair	astra			dc-mdn6p.16	replace, special-casing clear: Shares the disproved low rational. Keep its distinct worksheet entry. S:27–32 See docs/research/function-sweep-2026-12/dist.md
+ERFC	Error functions	repair	astra			dc-mdn6p.16	rework, special-casing clear: Inherits low rational errors and has searched upper-table bits requiring independent derivation. N:143–230 See docs/research/function-sweep-2026-12/dist.md
+ERFC.PRECISE	Error functions	repair	astra			dc-mdn6p.16	rework, special-casing clear: Direct alias of the same numerical kernel. S:69–71 See docs/research/function-sweep-2026-12/dist.md
+COUNT	Aggregates	check	neon			dc-mdn6p.17	read as reasonable, no special-casing; 3 known wrong answers
+GEOMEAN	Aggregates	repair	astra			dc-mdn6p.17	rework, special-casing clear: The equal-input shortcut bypasses product overflow and three root-chain words remain unexplained. See docs/research/function-sweep-2026-12/money.md
+SUM	Aggregates	check	neon			dc-mdn6p.17	read as reasonable, no special-casing; 8 known wrong answers
+AVERAGE	Aggregates	check	neon			dc-mdn6p.17	read as reasonable, no special-casing; 4 known wrong answers
+AVERAGEA	Aggregates	check	neon			dc-mdn6p.17	read as reasonable, no special-casing; 1 known wrong answer
+MAX	Aggregates	check	neon			dc-mdn6p.17	read as reasonable, no special-casing; 3 known wrong answers
+COUNTBLANK	Aggregates	check	neon			dc-mdn6p.17	read as reasonable, no special-casing; 10 known wrong answers
 COUNTA	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B26-aggregate)
 DEVSQ	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (S17-descriptive-statistics)
 EDATE	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B12-arrays)
@@ -488,46 +488,46 @@ IMPORTCSV	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check,
 IMPORTTEXT	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B17-aggregate)
 BYCOL	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B01-aggregate)
 SCAN	Other	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B01-aggregate)
-CUBEKPIMEMBER	Cube	check	astra				check, special-casing none: Valid KPI metadata is absent from the model and remains a genuine capability gap. See docs/research/function-sweep-2026-12/money.md
-CUBEMEMBER	Cube	repair	astra				rework, special-casing none: Defer error arrays in the held member-expression slot. See docs/research/function-sweep-2026-12/money.md
+CUBEKPIMEMBER	Cube	check	astra			dc-mdn6p.18	check, special-casing none: Valid KPI metadata is absent from the model and remains a genuine capability gap. See docs/research/function-sweep-2026-12/money.md
+CUBEMEMBER	Cube	repair	astra			dc-mdn6p.18	rework, special-casing none: Defer error arrays in the held member-expression slot. See docs/research/function-sweep-2026-12/money.md
 CUBEMEMBERPROPERTY	Cube	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B24-cube-functions)
-CUBERANKEDMEMBER	Cube	check	astra				check, special-casing none: Verify real-model rank, caption and set-expression semantics. See docs/research/function-sweep-2026-12/money.md
-CUBESET	Cube	repair	astra				rework, special-casing none: Preserve singleton arrays through connection validation. See docs/research/function-sweep-2026-12/money.md
+CUBERANKEDMEMBER	Cube	check	astra			dc-mdn6p.18	check, special-casing none: Verify real-model rank, caption and set-expression semantics. See docs/research/function-sweep-2026-12/money.md
+CUBESET	Cube	repair	astra			dc-mdn6p.18	rework, special-casing none: Preserve singleton arrays through connection validation. See docs/research/function-sweep-2026-12/money.md
 CUBESETCOUNT	Cube	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B16-bonds)
-CUBEVALUE	Cube	repair	astra				rework, special-casing doubtful: Defer expression arrays and identify the scaled-integer aggregation boundary. See docs/research/function-sweep-2026-12/money.md
-GROUPBY	Grouping	repair	astra				rework, special-casing doubtful: Role-specific error precedence, aggregate execution order and callback retention need repair. `C/grouping.rs:82–107,464–539,821–902` See docs/research/function-sweep-2026-12/eval.md
-PIVOTBY	Grouping	repair	astra				rework, special-casing doubtful: Filter precedence, value ranking and total layout have contradictory cases. `C/grouping.rs:1127–1150,1209–1265` See docs/research/function-sweep-2026-12/eval.md
-TYPE	Logic and information	repair	astra				rework, special-casing doubtful: Correct ordinary classification, but nested boxed arrays can reach a scalar-only refusal. `C/information.rs:391–421` See docs/research/function-sweep-2026-12/eval.md
-DELTA	Logic and information	check	neon				read as reasonable, no special-casing; 2 known wrong answers
-TRUE	Logic and information	check	neon				read as reasonable, no special-casing; Neon's questions not asked yet
-FALSE	Logic and information	check	neon				read as reasonable, no special-casing; Neon's questions not asked yet
-IF	Logic and information	repair	astra				rework, special-casing doubtful: Preserve lazy selection and the actual pending element across waits. `R:3467–3487,3729–3733` See docs/research/function-sweep-2026-12/eval.md
-IFERROR	Logic and information	repair	astra				rework, special-casing clear: Fallback demand, suspended selection and returned-array interpretation overlap. `R:3492–3567,3607–3617` See docs/research/function-sweep-2026-12/eval.md
-IFNA	Logic and information	check	neon				read as reasonable, no special-casing; Neon's questions not asked yet
-ERROR.TYPE	Logic and information	check	neon				read as reasonable, no special-casing; Neon's questions not asked yet
-ISERROR	Logic and information	check	astra				check, special-casing none: Scalar predicate is sound. Verify suspended, lifted and boxed inputs. `C/information.rs:125–133` See docs/research/function-sweep-2026-12/eval.md
-ISNONTEXT	Logic and information	check	neon				read as reasonable, no special-casing; Neon's questions not asked yet
-N	Logic and information	repair	astra				rework, special-casing doubtful: Resolve subnormal reference behavior and centralize array exposure. `C/information.rs:289–338,439–469` See docs/research/function-sweep-2026-12/eval.md
-NA	Logic and information	check	neon				read as reasonable, no special-casing; Neon's questions not asked yet
-LET	LET and LAMBDA	repair	astra				rework, special-casing clear: Binding and return transitions lose or change array interpretations. `R:5485–5506` See docs/research/function-sweep-2026-12/eval.md
-LAMBDA	LET and LAMBDA	repair	astra				rework, special-casing doubtful: Dual body execution and synchronous invocation cannot reliably preserve suspended work. `R:3760–3867` See docs/research/function-sweep-2026-12/eval.md
-MAP	LET and LAMBDA	repair	astra				rework, special-casing clear: F2 loses a child and callback-cell admission rejects valid scalar interpretations. `R:3786`, `C/lambda_helpers.rs:188–205` See docs/research/function-sweep-2026-12/eval.md
-REDUCE	LET and LAMBDA	repair	astra				rework, special-casing clear: Accumulator exposure uses timing and read-history heuristics, with a status-order failure. `C/lambda_helpers.rs:686–712` See docs/research/function-sweep-2026-12/eval.md
-ISOMITTED	LET and LAMBDA	open					was missing from the old list
-COTH	Elementary	repair	astra				rework, special-casing clear: Provisional preflush destroys the negative sign under raised status. M:156–171 See docs/research/function-sweep-2026-12/dist.md
-TANH	Elementary	check	astra				tidy, special-casing none: The measured `expm1`/EXP composition is sound. Clarify the status explanation and extend join tests. `ported/tanh.rs:3–26` See docs/research/function-sweep-2026-12/dist.md
-ABS	Elementary	check	neon				read as reasonable, no special-casing; 13 known wrong answers
-ROUND	Elementary	check	neon				read as reasonable, no special-casing; 8 known wrong answers
-FACT	Elementary	check	neon				read as reasonable, no special-casing; 1 known wrong answer
-FACTDOUBLE	Elementary	check	neon				read as reasonable, no special-casing; 1 known wrong answer
-JIS	Add-in, web and outside	deferred					left out by the owner
-EUROCONVERT	Add-in, web and outside	check	astra				check, special-casing none: Fixed-rate conversion is coherent, while quotient precision and additional host contexts need validation. See docs/research/function-sweep-2026-12/money.md
-IMAGE	Add-in, web and outside	open					was missing from the old list
-WEBSERVICE	Add-in, web and outside	open					was missing from the old list
-CALL	Add-in, web and outside	open					was missing from the old list
-REGISTER.ID	Add-in, web and outside	open					was missing from the old list
-COPILOT	Add-in, web and outside	deferred					left out by the owner
-DETECTLANGUAGE	Add-in, web and outside	deferred					left out by the owner
-PY	Add-in, web and outside	deferred					left out by the owner
-STOCKHISTORY	Add-in, web and outside	deferred					left out by the owner
-TRANSLATE	Add-in, web and outside	deferred					left out by the owner
+CUBEVALUE	Cube	repair	astra			dc-mdn6p.18	rework, special-casing doubtful: Defer expression arrays and identify the scaled-integer aggregation boundary. See docs/research/function-sweep-2026-12/money.md
+GROUPBY	Grouping	repair	astra			dc-mdn6p.19	rework, special-casing doubtful: Role-specific error precedence, aggregate execution order and callback retention need repair. `C/grouping.rs:82–107,464–539,821–902` See docs/research/function-sweep-2026-12/eval.md
+PIVOTBY	Grouping	repair	astra			dc-mdn6p.19	rework, special-casing doubtful: Filter precedence, value ranking and total layout have contradictory cases. `C/grouping.rs:1127–1150,1209–1265` See docs/research/function-sweep-2026-12/eval.md
+TYPE	Logic and information	repair	astra			dc-mdn6p.20	rework, special-casing doubtful: Correct ordinary classification, but nested boxed arrays can reach a scalar-only refusal. `C/information.rs:391–421` See docs/research/function-sweep-2026-12/eval.md
+DELTA	Logic and information	check	neon			dc-mdn6p.20	read as reasonable, no special-casing; 2 known wrong answers
+TRUE	Logic and information	check	neon			dc-mdn6p.20	read as reasonable, no special-casing; Neon's questions not asked yet
+FALSE	Logic and information	check	neon			dc-mdn6p.20	read as reasonable, no special-casing; Neon's questions not asked yet
+IF	Logic and information	repair	astra			dc-mdn6p.20	rework, special-casing doubtful: Preserve lazy selection and the actual pending element across waits. `R:3467–3487,3729–3733` See docs/research/function-sweep-2026-12/eval.md
+IFERROR	Logic and information	repair	astra			dc-mdn6p.20	rework, special-casing clear: Fallback demand, suspended selection and returned-array interpretation overlap. `R:3492–3567,3607–3617` See docs/research/function-sweep-2026-12/eval.md
+IFNA	Logic and information	check	neon			dc-mdn6p.20	read as reasonable, no special-casing; Neon's questions not asked yet
+ERROR.TYPE	Logic and information	check	neon			dc-mdn6p.20	read as reasonable, no special-casing; Neon's questions not asked yet
+ISERROR	Logic and information	check	astra			dc-mdn6p.20	check, special-casing none: Scalar predicate is sound. Verify suspended, lifted and boxed inputs. `C/information.rs:125–133` See docs/research/function-sweep-2026-12/eval.md
+ISNONTEXT	Logic and information	check	neon			dc-mdn6p.20	read as reasonable, no special-casing; Neon's questions not asked yet
+N	Logic and information	repair	astra			dc-mdn6p.20	rework, special-casing doubtful: Resolve subnormal reference behavior and centralize array exposure. `C/information.rs:289–338,439–469` See docs/research/function-sweep-2026-12/eval.md
+NA	Logic and information	check	neon			dc-mdn6p.20	read as reasonable, no special-casing; Neon's questions not asked yet
+LET	LET and LAMBDA	repair	astra			dc-mdn6p.21	rework, special-casing clear: Binding and return transitions lose or change array interpretations. `R:5485–5506` See docs/research/function-sweep-2026-12/eval.md
+LAMBDA	LET and LAMBDA	repair	astra			dc-mdn6p.21	rework, special-casing doubtful: Dual body execution and synchronous invocation cannot reliably preserve suspended work. `R:3760–3867` See docs/research/function-sweep-2026-12/eval.md
+MAP	LET and LAMBDA	repair	astra			dc-mdn6p.21	rework, special-casing clear: F2 loses a child and callback-cell admission rejects valid scalar interpretations. `R:3786`, `C/lambda_helpers.rs:188–205` See docs/research/function-sweep-2026-12/eval.md
+REDUCE	LET and LAMBDA	repair	astra			dc-mdn6p.21	rework, special-casing clear: Accumulator exposure uses timing and read-history heuristics, with a status-order failure. `C/lambda_helpers.rs:686–712` See docs/research/function-sweep-2026-12/eval.md
+ISOMITTED	LET and LAMBDA	open				dc-mdn6p.21	was missing from the old list
+COTH	Elementary	repair	astra			dc-mdn6p.22	rework, special-casing clear: Provisional preflush destroys the negative sign under raised status. M:156–171 See docs/research/function-sweep-2026-12/dist.md
+TANH	Elementary	check	astra			dc-mdn6p.22	tidy, special-casing none: The measured `expm1`/EXP composition is sound. Clarify the status explanation and extend join tests. `ported/tanh.rs:3–26` See docs/research/function-sweep-2026-12/dist.md
+ABS	Elementary	check	neon			dc-mdn6p.22	read as reasonable, no special-casing; 13 known wrong answers
+ROUND	Elementary	check	neon			dc-mdn6p.22	read as reasonable, no special-casing; 8 known wrong answers
+FACT	Elementary	check	neon			dc-mdn6p.22	read as reasonable, no special-casing; 1 known wrong answer
+FACTDOUBLE	Elementary	check	neon			dc-mdn6p.22	read as reasonable, no special-casing; 1 known wrong answer
+JIS	Add-in, web and outside	deferred				dc-mdn6p.23	left out by the owner
+EUROCONVERT	Add-in, web and outside	check	astra			dc-mdn6p.23	check, special-casing none: Fixed-rate conversion is coherent, while quotient precision and additional host contexts need validation. See docs/research/function-sweep-2026-12/money.md
+IMAGE	Add-in, web and outside	open				dc-mdn6p.23	was missing from the old list
+WEBSERVICE	Add-in, web and outside	open				dc-mdn6p.23	was missing from the old list
+CALL	Add-in, web and outside	open				dc-mdn6p.23	was missing from the old list
+REGISTER.ID	Add-in, web and outside	open				dc-mdn6p.23	was missing from the old list
+COPILOT	Add-in, web and outside	deferred				dc-mdn6p.23	left out by the owner
+DETECTLANGUAGE	Add-in, web and outside	deferred				dc-mdn6p.23	left out by the owner
+PY	Add-in, web and outside	deferred				dc-mdn6p.23	left out by the owner
+STOCKHISTORY	Add-in, web and outside	deferred				dc-mdn6p.23	left out by the owner
+TRANSLATE	Add-in, web and outside	deferred				dc-mdn6p.23	left out by the owner
