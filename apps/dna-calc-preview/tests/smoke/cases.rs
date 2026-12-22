@@ -21152,7 +21152,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='views.new']"),
             Action::Wait(Check::Js("Retro is chosen first", "document.querySelector('[data-starter=retro]').checked")),
             Action::Click("[data-starter='excel-ribbon']"),
-            Action::Wait(Check::Js("one's own Excel settings are not offered yet", "document.querySelector('[data-dnacalc=include-excel-customizations]').disabled")),
+            Action::Wait(Check::Js("one's own Excel settings file can be chosen", "document.querySelector('[data-dnacalc=include-excel-customizations]').type === 'file'")),
             Action::Into("[data-dnacalc=view-name]", "My Ribbon"),
             Action::Keys("[data-dnacalc=view-name]", "\u{e004}"),
             Action::Wait(Check::Text("view-id", "custom.my-ribbon")),
@@ -22743,10 +22743,56 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    // U2.06 (dc-8fl4w): a new view from the Excel ribbon takes a person's Excel settings file. The host reads
+    // the file; the page gets what it says. The file here is written by hand from MS-CUSTOMUI2, in the shape
+    // Excel gives its own files: no file written by Excel has been read yet.
+    Case {
+        name: "A new view from the Excel ribbon takes the tabs of an Excel settings file, and a broken file changes nothing",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.new']"),
+            Action::Click("[data-starter='excel-ribbon']"),
+            Action::Wait(Check::Rendered("[data-dnacalc=include-excel-customizations]", true)),
+            Action::WriteDownload("Broken.officeUI", b"<mso:customUI xmlns:mso=\"http://schemas.microsoft.com/office/2009/07/customui\"><mso:ribbon>"),
+            Action::UploadDownloadsTo(&["Broken.officeUI"], "include-excel-customizations"),
+            Action::Wait(Check::Js("the broken file is refused in words and nothing is taken",
+                "[...document.querySelectorAll('aside [role=alert]')].some(alert => alert.textContent.trim().length > 0) \
+                 && document.querySelector('[data-dnacalc=excel-customizations]') === null")),
+            Action::WriteDownload("Excel.officeUI", b"<mso:customUI xmlns:mso=\"http://schemas.microsoft.com/office/2009/07/customui\"><mso:ribbon>\
+                <mso:qat><mso:sharedControls><mso:control idQ=\"mso:Bold\" visible=\"true\"/></mso:sharedControls></mso:qat>\
+                <mso:tabs><mso:tab idQ=\"mso:TabInsert\" visible=\"false\"/>\
+                <mso:tab id=\"mso_c1.EE0C1\" label=\"My Tab\" insertBeforeQ=\"mso:TabFormulas\">\
+                <mso:group id=\"mso_c2.EE0C2\" label=\"Mine\" autoScaleEnabled=\"true\"><mso:control idQ=\"mso:Bold\" visible=\"true\"/></mso:group>\
+                </mso:tab></mso:tabs></mso:ribbon></mso:customUI>"),
+            Action::UploadDownloadsTo(&["Excel.officeUI"], "include-excel-customizations"),
+            Action::Wait(Check::Js("the page says the file was taken and that its toolbar was not",
+                "(() => { const said = document.querySelector('[data-dnacalc=excel-customizations]')?.textContent ?? ''; \
+                 return said.includes('Quick Access Toolbar') && said.includes('commands of ours on it: 1'); })()")),
+            Action::Into("[data-dnacalc=view-name]", "File Ribbon"),
+            Action::Keys("[data-dnacalc=view-name]", "\u{e004}"),
+            Action::Wait(Check::Text("view-id", "custom.file-ribbon")),
+            Action::Click("[data-command='studio.try-on']"),
+            Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
+            Action::Wait(Check::Js("the view has the file's tabs: no Insert, My Tab before Formulas",
+                "(() => { if (window.__dnaProbe().view !== 'custom.file-ribbon') return false; \
+                 const tabs = [...document.querySelectorAll('.dna-ribbon-tabs [data-ribbon-tab]')].map(tab => tab.textContent.trim()); \
+                 return !tabs.includes('Insert') && tabs.includes('Home') && tabs.indexOf('My Tab') >= 0 && tabs.indexOf('My Tab') + 1 === tabs.indexOf('Formulas'); })()")),
+            Action::Click("[data-ribbon-tab='person.mso_c1.ee0c1']"),
+            Action::Wait(Check::Js("the tab has the file's one group with Bold in it",
+                "(() => { const groups = [...document.querySelectorAll('.dna-ribbon-panel > [data-group]')]; \
+                 return groups.length === 1 && groups[0].dataset.group === 'Mine' && groups[0].querySelectorAll('button[data-node]').length === 1; })()")),
+            Action::Click("[data-dnacalc=ribbon-group][data-group='Mine'] button[data-node]"),
+            Action::Wait(Check::Attr("[data-dnacalc=ribbon-group][data-group='Mine'] button[data-node]", "aria-pressed", "true")),
+        ],
+        checks: &[
+            Check::Js("Bold from the file's own tab was one edit", "__dnaProbe().stamp.model === 1"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 592;
+const DIALOG_CASES: usize = 593;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -27270,4 +27316,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-page-layout", 589),
     dialog_single_case("classic-protection", 590),
     dialog_single_case("classic-default-width", 591),
+    dialog_single_case("excel-settings-file", 592),
 ];

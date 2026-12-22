@@ -119,6 +119,8 @@ pub(super) struct Studio {
     preview: RwSignal<Option<Preview>>,
     kept_file: RwSignal<Option<Preview>>,
     personal: RwSignal<Option<Appearance>>,
+    /// What was said about the Excel settings file whose changes the view being begun has taken.
+    excel_file: RwSignal<Option<Vec<String>>>,
 }
 
 impl Studio {
@@ -133,6 +135,7 @@ impl Studio {
             preview: RwSignal::new(None),
             kept_file: RwSignal::new(None),
             personal: RwSignal::new(None),
+            excel_file: RwSignal::new(None),
         }
     }
 
@@ -223,6 +226,7 @@ impl Studio {
                 let fresh = begin(session, starter, name)?;
                 self.open(fresh.source.clone());
                 self.fresh.set(Some(fresh));
+                self.excel_file.set(None);
                 Ok(())
             })
             .args(dna_kit::commands::Args::Schema(serde_json::json!({
@@ -385,6 +389,34 @@ impl Studio {
         self.fresh.set(None);
         self.error.set(None);
         self.editor.set(true);
+    }
+
+    /// Asks the host to read a person's Excel settings file and gives the view being begun its changes.
+    fn include_excel(self, session: Session, name: &str, bytes: Vec<u8>) {
+        let exported = name.rsplit('.').next().is_some_and(|ending| ending.eq_ignore_ascii_case("exportedUI"));
+        let format = if exported { calc_skin::CustomizationFormat::ExportedUi } else { calc_skin::CustomizationFormat::OfficeUi };
+        session.read_customization(format, bytes, move |result| {
+            let taken = result.map_err(dna_kit::refusal_text).and_then(|file| self.take_excel(&file));
+            self.error.set(taken.err());
+        });
+    }
+
+    /// Puts the Excel ribbon as a settings file changes it into the view that is being begun from the Excel
+    /// ribbon. The copy starts from Excel's ribbon again, so a second file replaces the first.
+    fn take_excel(self, file: &calc_skin::UiCustomization) -> Result<(), String> {
+        let mut fresh = self.fresh.get_untracked().filter(|fresh| fresh.starter == Starter::ExcelRibbon)
+            .ok_or("Start a new view from the Excel ribbon first")?;
+        if fresh.source != self.source.get_untracked() {
+            return Err("The view's text was changed by hand; start the view again to take a settings file".into());
+        }
+        let mut view = read_view(&fresh.source).ok_or("The text is not a view yet")?;
+        let (ribbon, notes) = ribbon::settings::excel_with(file);
+        view.chrome.ribbon = Some(ribbon);
+        fresh.source = write_view(&view);
+        self.source.set(fresh.source.clone());
+        self.fresh.set(Some(fresh));
+        self.excel_file.set(Some(notes));
+        Ok(())
     }
 
     /// Gives the view in the text a name. Until a new view is tried on its ID follows; later it stays.
@@ -807,10 +839,18 @@ impl Studio {
                     </label>
                 })}
                 {(chosen == Starter::ExcelRibbon).then(|| view! {
-                    <label title="DNA Calc cannot read Excel's own settings yet (dc-8fl4w)">
-                        <input type="checkbox" data-dnacalc="include-excel-customizations" disabled/>
-                        "Include my Excel customizations "<small>"DNA Calc cannot read Excel's own settings yet"</small>
+                    <label>
+                        "Include my Excel customizations "
+                        <input type="file" accept=".officeUI,.exportedUI" data-dnacalc="include-excel-customizations"
+                            on:change=move |event| arranging::read_bytes(&event, move |name, bytes| self.include_excel(session, &name, bytes))/>
+                        <small>"Choose Excel.officeUI or a file exported from Excel's options. Its tabs, groups and names are taken; its toolbar is not."</small>
                     </label>
+                    {move || self.excel_file.get().map(|notes| view! {
+                        <div role="status" data-dnacalc="excel-customizations">
+                            {if notes.is_empty() { "The file's changes are in this view." } else { "The file's changes are in this view, except:" }}
+                            <ul>{notes.into_iter().map(|note| view! { <li>{note}</li> }).collect_view()}</ul>
+                        </div>
+                    })}
                 })}
             </fieldset>
         })
