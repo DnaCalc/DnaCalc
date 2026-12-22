@@ -152,6 +152,8 @@ command or document, look for the one that already exists and extend it. There i
 - one verdict path;
 - one program that takes a function from questions to a landed repair, `cargo xtask cells work` (dc-zqans): it is
   changed only by commit with its tests passing, never while it runs.
+- one list of the worksheet functions whose code has been reviewed, `crates/calc-func/function-sweep.tsv` (dc-mdn6p); only
+  `cargo xtask cells sweep` sets a tick in it.
 
 A merge conflict in a shared file is cheaper than a second copy of it: pull often, keep your
 additions in their own section, and resolve conflicts keeping both sides. If you believe a

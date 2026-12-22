@@ -64,6 +64,10 @@ pub enum WorkbookRequest {
         row: u32,
         column: u32,
         client_seq: u64,
+        /// The workbook the page showed. Another one can open before the report arrives, and its sheets have the
+        /// same keys, so a report for a workbook that is gone is refused.
+        #[serde(default)]
+        workbook: Option<crate::WorkbookId>,
     },
     /// Ask where the runtime holds this connection's window scrolled on `sheet` (a reloaded page restores it).
     AskScroll { sheet: crate::grid::Sheet },

@@ -18,6 +18,7 @@ use calc_skin::{
     ViewRequest, WorkbookId, WorkbookSummary, WorksheetGeometry,
 };
 use dna_skin_runtime::Live;
+use dna_skin_runtime::workspace::{Source, WindowArrangement};
 use dna_skin_runtime::client::{Changes, Client, EditSession, EditSurface, Seam, Watch, WatchKey, PAGE_BUDGET};
 use dna_skin_runtime::commands::{
     Chord, CommandDescriptor, CommandError, CommandId, CommandSpec, CommandState, CommandTable, Context, Fact, InputMode, Invocation,
@@ -95,6 +96,8 @@ struct Inner {
     summary: Cell<Option<Watch<query::Summary>>>,
     initial_view: ViewId,
     opening_views: RefCell<Option<OpeningViews>>,
+    /// The commands that open what this window does not offer, and why.
+    withheld: RefCell<BTreeMap<String, String>>,
     blocks: RefCell<crate::view::InstalledBlocks>,
     docks: RefCell<Rc<[DockSpec]>>,
     pages: RefCell<Vec<PageSpec>>,
@@ -185,6 +188,8 @@ pub struct Session {
     skin: RwSignal<(u64, Option<Box<SkinManifest>>)>,
     live_tree_approval: RwSignal<Option<(WorkbookId, dna_ext_sdk::InstalledExtension)>>,
     view: RwSignal<ViewId>,
+    /// What this window offers. `None` in a surface that follows no arrangement.
+    arrangement: RwSignal<Option<WindowArrangement>>,
     tip_path: RwSignal<Option<&'static str>>,
 }
 
@@ -224,6 +229,7 @@ impl Session {
                 summary: Cell::new(None),
                 initial_view: view.clone(),
                 opening_views: RefCell::default(),
+                withheld: RefCell::default(),
                 blocks: RefCell::default(),
                 docks: RefCell::new(Rc::from([])),
                 pages: RefCell::default(),
@@ -256,6 +262,7 @@ impl Session {
             skin: RwSignal::new((0, None)),
             live_tree_approval: RwSignal::new(None),
             view: RwSignal::new(view),
+            arrangement: RwSignal::new(None),
             tip_path: RwSignal::new(None),
         };
         let summary = session.watch(query::Summary);
@@ -1610,11 +1617,14 @@ impl Session {
             if opening.opened == Some(stamp.workbook) {
                 return;
             }
+            // A workbook's own wish counts only where nobody chose, and never opens what is not offered.
             let preferred = match self.peek(|client| client.read(opening.watch)) {
                 Live::Ready(answer) if answer.stamp.workbook == stamp.workbook => {
                     let part = answer.body;
                     part.preferred.clone().filter(|id| {
-                        !part.opaque
+                        self.arrangement.with_untracked(|now| {
+                            now.as_ref().is_none_or(|now| now.source == Source::Default && now.offers(id))
+                        }) && !part.opaque
                             && answer.coverage == Coverage::Complete
                             && opening.views.iter().any(|view| {
                                 view.spec().id == *id && view.can_open_preferred(&part)
@@ -1625,9 +1635,45 @@ impl Session {
                 _ => return,
             };
             opening.opened = Some(stamp.workbook);
-            preferred.unwrap_or_else(|| inner.initial_view.clone())
+            preferred.unwrap_or_else(|| self.first_view())
         };
         self.show(selected);
+    }
+
+    /// The view a window opens on: none when its arrangement offers nothing that can open.
+    fn first_view(self) -> ViewId {
+        self.arrangement.with_untracked(|now| match now {
+            Some(now) => now.resolved.first.clone().unwrap_or_else(|| ViewId(String::new())),
+            None => self.inner().initial_view.clone(),
+        })
+    }
+
+    pub(crate) fn follow_arrangement(self, now: WindowArrangement, withheld: BTreeMap<String, String>) {
+        let first_time = self.arrangement.with_untracked(Option::is_none);
+        self.inner().withheld.replace(withheld);
+        let stays = !first_time && now.offers(&self.view.get_untracked());
+        if self.arrangement.with_untracked(|held| held.as_ref() != Some(&now)) {
+            self.arrangement.set(Some(now));
+        }
+        if !stays {
+            self.show(self.first_view());
+        }
+    }
+
+    /// What this window offers and who decided it.
+    pub fn arrangement(self) -> Option<WindowArrangement> {
+        self.arrangement.get()
+    }
+
+    /// Whether the window may show the view.
+    pub fn offers(self, view: &ViewId) -> bool {
+        self.arrangement.with(|now| now.as_ref().is_none_or(|now| now.offers(view)))
+    }
+
+    /// Whether the command opens something this window offers. True for every command that opens no view or tool.
+    pub fn offers_command(self, command: &str) -> bool {
+        self.arrangement.track();
+        !self.inner().withheld.borrow().contains_key(command)
     }
 
     /// The workbook's authored presentation, including opening preferences.
@@ -1661,6 +1707,10 @@ impl Session {
     pub fn show(self, view: ViewId) {
         let previous = self.view.get_untracked();
         if previous != view {
+            if !view.0.is_empty() && !untrack(|| self.offers(&view)) {
+                self.refuse(Refusal::Invalid { reason: format!("This window does not offer the view {}.", view.0) });
+                return;
+            }
             self.tip_path.set(None);
             self.inner().type_ahead.reset();
             if self.notebook_profile(&previous) && self.edit().is_some() && matches!(self.seam(), Seam::Idle) {
@@ -1700,6 +1750,7 @@ impl Session {
     pub fn command_state(self, id: &CommandId) -> Option<CommandState> {
         let spec = self.inner().commands.borrow().spec(id).cloned()?;
         self.view.track();
+        self.arrangement.track();
         self.mode();
         Some(self.state_of(&spec, true))
     }
@@ -1787,7 +1838,7 @@ impl Session {
         let active = cells.as_ref().map(|(_, active)| *active);
         let sheet = active.map(|at| Sheet(at.0, at.1));
         let on_sheet = inner.geometry.get().map(|(sheet, _)| sheet) == sheet;
-        spec.state(&context, &StateFacts {
+        let mut state = spec.state(&context, &StateFacts {
             stamp,
             selection_seq: selection.as_ref().map_or(0, |selection| selection.seq),
             format: fact(&format, |facts| Some(facts.active) == active),
@@ -1797,7 +1848,11 @@ impl Session {
                 Fact::Pending => Fact::Pending,
                 Fact::Unsupported => Fact::Unsupported,
             },
-        })
+        });
+        if let Some(reason) = inner.withheld.borrow().get(spec.id.as_str()) {
+            (state.enabled, state.reason) = (false, Some(reason.clone()));
+        }
+        state
     }
 
     pub fn register(
@@ -2106,6 +2161,8 @@ impl Session {
         // The state every surface shows is read again here, so a key or a sequence meets the same answer a
         // greyed-out control gives. The table is released before the handler runs.
         let bound = inner.commands.borrow().spec(&invocation.command).filter(|spec| spec.state.is_some()).cloned();
+        let withheld = inner.withheld.borrow().get(invocation.command.as_str()).cloned();
+        let handler = withheld.map_or(handler, |reason| Err(CommandError::Refused(reason)));
         let handler = handler.and_then(|run| match bound.map(|spec| self.state_of(&spec, false)) {
             Some(CommandState { enabled: false, reason, .. }) => Err(CommandError::Refused(
                 reason.unwrap_or_else(|| "The command is not available here.".into()),
@@ -2322,6 +2379,7 @@ impl Session {
             .borrow()
             .search(text, &self.context())
             .into_iter()
+            .filter(|spec| !self.inner().withheld.borrow().contains_key(spec.id.as_str()))
             .cloned()
             .collect()
     }

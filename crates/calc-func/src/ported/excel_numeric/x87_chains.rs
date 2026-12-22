@@ -84,11 +84,6 @@ pub(crate) fn excel_exp(x: f64) -> f64 {
     exp_with::<Native>(x, CW)
 }
 
-/// Excel's `EXP` with the final rounding toward zero.
-pub(crate) fn excel_exp_rz(x: f64) -> f64 {
-    exp_with::<Native>(x, CW_RZ)
-}
-
 /// `exp(start - terms[0] - terms[1] ...)` as Excel forms the exponential of a difference. Each
 /// subtraction is stored and what the store dropped is kept via magnitude-ordered Fast2Sum: the
 /// exponential is the public EXP of the last stored difference, then one stored multiply by
@@ -1761,13 +1756,21 @@ fn beta_bgrat_prefactor<F: Fpu>(b: f64, z: f64, ln_gamma_b: f64) -> f64 {
 }
 
 /// Excel's asymptotic expansion for the incomplete beta ratio `I_x(a, b)` when `a > b` and
-/// `b <= 1` (TOMS 708 `bgrat`, dc-i2wk3). When `r * exp(g)` underflows to zero, keeps
-/// `q * exp(g)` above `2^-970` and the recurrence seed `w` below `2^-970`. Otherwise, for
-/// `b < 1`, Bol'shev's leading incomplete gamma tail `q = Q(b, z)` already equals
-/// `q exp(g) (1 + sum_k d_k (b)_{2k} / (4 nu^2)^k)`: Excel scales the standalone `j_0 = 0`
-/// correction, stores it to binary64 (flushing subnormals below `DBL_MIN`), adds the
-/// stored correction directly to `q`, stores the tail, and adds `w` (dc-7me49). When the
-/// correction flushes, the tail must reach `2^-970` on its own (dc-od6en).
+/// `b <= 1` (TOMS 708 `bgrat`, dc-i2wk3), added to the seed `w`; the flag is 1 when the tail is
+/// dropped. Bol'shev's leading incomplete gamma tail `q = Q(b, z)` already equals
+/// `q exp(g) (1 + sum_k d_k (b)_{2k} / (4 nu^2)^k)`, so what is added to it is the standalone
+/// `j_0 = 0` correction alone, stored, its subnormals dropped (dc-7me49). There is none where the
+/// prefactor `r` stores as zero, where the expansion may exceed the tail, nor for `b = 1`, whose
+/// coefficients all vanish.
+///
+/// Without a correction the tail must pass `2^-970 = DBL_MIN / DBL_EPSILON` on its own, below which
+/// `eps * tail` flushes: dropped at equality for `b < 1`, where the gap to its predecessor is
+/// still subnormal (dc-od6en, dc-r5av2), and only under it for `b = 1` (dc-7me49, adjacent BINOM.DIST
+/// rows). A dropped tail leaves the seed: a normal one stays below `2^-970` for `b < 1`, and is
+/// held to that bound itself for `b = 1`.
+///
+/// TOMS 708's own `exp(g)` was formed here too until dc-51lkt; it decided nothing: 300,000 inputs across every edge
+/// above, 66,073 of them dropping the tail, gave the same bits without it.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn excel_beta_bgrat(
     a: f64,
@@ -1793,87 +1796,29 @@ fn beta_bgrat<F: Fpu>(
     q: f64,
     w: f64,
 ) -> (f64, i32) {
-    // `DBL_MIN / f64::EPSILON = 2^-970`: below this, `eps * tail` flushes to zero.
     const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
-    if b == 1.0 && q < TWO_TO_MINUS_970 {
-        // Excel 16.0.20625.20142 (dc-7me49), adjacent BINOM.DIST rows at both
-        // cutoffs. Here q = exp(-z) and the correction terms vanish. Excel
-        // drops q and compares the recurrence seed itself with 2^-970.
-        return (if w < TWO_TO_MINUS_970 { 0.0 } else { w }, 1);
-    }
-    let one = ext_one();
-    let two = load(2.0);
-    let la = load(a);
-    let lb = load(b);
-    let lr = load(r);
-    let lq = load(q);
-    let lw = load(w);
-
-    // dc-od6en, Excel 16.0.20625. A finite shift cannot lift a discarded
-    // gamma tail into range. The bup_160 caller tests the remaining seed
-    // separately, while bup_140 keeps even a normal seed below 2^-970.
-    // dc-r5av2: Excel drops the stored tail at equality too. At 2^-970
-    // the gap to its predecessor is still subnormal (2^-1023). One step
-    // above, the gap is DBL_MIN. Test before adding the seed.
-    let discard_tail = |tail: f64| tail <= TWO_TO_MINUS_970;
-    let uncorrected_sum = |tail: f64| {
-        if discard_tail(tail) {
-            if b == 1.0 || w.is_subnormal() { 0.0 } else { w }
-        } else {
-            F::store(&F::add(&lw, &load(tail), CW), CW)
-        }
-    };
-
-    let log_parts = |u: &Ext80| {
-        let v = F::div(u, &F::add(&two, u, CW), CW);
-        (v, atanh_series_tail::<F, false>(&v))
-    };
-    let h = F::div(&lb, &la, CW);
-    let (v, tail) = log_parts(&h);
-    let rl = F::sub(&F::mul(&h, &v, CW), &F::mul(&two, &tail, CW), CW);
-    let lp1 = F::mul(&two, &F::add(&v, &tail, CW), CW);
-    let b_minus_one = F::sub(&lb, &one, CW);
-    let h2 = F::div(&b_minus_one, &F::mul(&two, &la, CW), CW);
-    let (v2, tail2) = log_parts(&h2);
-    let lp2 = F::mul(&two, &F::add(&v2, &tail2, CW), CW);
-
-    let t1 = ext_chs(&F::mul(&la, &rl, CW), CW);
-    let t2_g = F::mul(&F::sub(&lb, &load(0.5), CW), &lp1, CW);
-    let t3 = F::mul(&lb, &lp2, CW);
-    let t4 = F::sub(
-        &stirling_series::<F, false>(&F::add(&la, &lb, CW)),
-        &stirling_series::<F, false>(&la),
-        CW,
-    );
-    let g = F::add(&F::sub(&F::add(&t1, &t2_g, CW), &t3, CW), &t4, CW);
-
-    let eg = exp_ext::<F>(&g);
-    let u = F::mul(&lr, &eg, CW);
-    if F::store(&u, CW) == 0.0 {
-        let qe = F::store(&F::mul(&lq, &eg, CW), CW);
-        return (uncorrected_sum(qe), 1);
-    }
-
-    if q <= 0.0 {
-        return (w, 1);
-    }
+    let store_sum = |x: f64, y: f64| F::store(&F::add(&load(x), &load(y), CW), CW);
     if b == 1.0 {
-        // All correction coefficients vanish for the unit shape.
-        let prod = F::store(&F::mul(&u, &F::div(&lq, &lr, CW), CW), CW);
-        let total = F::store(&F::add(&lw, &load(prod), CW), CW);
-        return if total < TWO_TO_MINUS_970 { (0.0, 1) } else { (total, 0) };
+        return if q < TWO_TO_MINUS_970 {
+            (if w < TWO_TO_MINUS_970 { 0.0 } else { w }, 1)
+        } else {
+            (store_sum(w, q), 0)
+        };
     }
-
-    let correction = beta_bgrat_scaled_correction::<F>(a, b, nu, lnx, z);
-    let corr_stored = F::store(&correction, CW);
-    if corr_stored.abs() < f64::MIN_POSITIVE {
-        return (uncorrected_sum(q), i32::from(discard_tail(q)));
+    let correction = if r == 0.0 || q == 0.0 {
+        0.0
+    } else {
+        F::store(&beta_bgrat_scaled_correction::<F>(a, b, nu, lnx, z), CW)
+    };
+    if correction.abs() < f64::MIN_POSITIVE {
+        return if q <= TWO_TO_MINUS_970 {
+            (if w.is_subnormal() { 0.0 } else { w }, 1)
+        } else {
+            (store_sum(w, q), 0)
+        };
     }
-
-    let tail = F::add(&lq, &load(corr_stored), CW);
     // Adding w to the extended tail moves answers in the seeded arm (dc-7me49).
-    let stored_tail = F::store(&tail, CW);
-    (F::store(&F::add(&lw, &load(stored_tail), CW), CW), 0)
+    (store_sum(w, store_sum(q, correction)), 0)
 }
 
 /// Coefficients of (sinh(t)/t)^(b-1), by increasing even power 2k of t.

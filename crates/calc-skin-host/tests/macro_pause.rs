@@ -399,7 +399,7 @@ fn the_page_reads_but_nothing_changes_the_workbook_while_a_macro_waits() {
     assert!(bench.summary().is_ok(), "the page still reads");
     let sheet = bench.sheet();
     assert!(bench.ask(WorkbookRequest::AskScroll { sheet }).is_ok());
-    assert!(bench.ask(WorkbookRequest::ReportScroll { sheet, row: 9, column: 2, client_seq: 1 }).is_ok());
+    assert!(bench.ask(WorkbookRequest::ReportScroll { sheet, row: 9, column: 2, client_seq: 1, workbook: None }).is_ok());
     let waiting = |refused: Refusal| matches!(&refused, Refusal::Excel { reason } if reason.contains("waiting for an answer"));
     assert!(waiting(bench.ask(WorkbookRequest::Run(Operation::Undo)).unwrap_err()));
     for operation in [Operation::CalculateFull, Operation::SetMacroSecurity(MacroSecurity::Off)] {

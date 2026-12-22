@@ -997,7 +997,7 @@ fn parse(args: &[String]) -> Result<(String, Option<String>, Option<PathBuf>, Ve
 
 /// Whether a judge limited to `functions` compares `case`: its function is one of them, or its
 /// formula calls one.
-fn judged(functions: &[String], case: &Value) -> bool {
+pub(crate) fn judged(functions: &[String], case: &Value) -> bool {
     if functions.is_empty() {
         return true;
     }
@@ -1048,6 +1048,9 @@ fn run_on_this_thread(args: &[String]) -> ExitCode {
     }
     if args.first().is_some_and(|verb| verb == "work") {
         return crate::cell_work::run(&args[1..]);
+    }
+    if args.first().is_some_and(|verb| verb == "sweep") {
+        return crate::cell_work::sweep::run(&args[1..]);
     }
     match run_inner(args) {
         Ok(code) => code,

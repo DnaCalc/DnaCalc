@@ -416,3 +416,15 @@ fn a_change_to_shared_code_is_judged_on_every_function() {
     assert!(shared("crates/calc-func/src/catalogue/kit.rs") && shared("crates/calc-func/src/coerce.rs"));
     assert!(shared("crates/calc-fml/src/eval/compile.rs"));
 }
+
+#[test]
+fn two_questions_that_keep_excel_busy_end_the_asking_and_the_others_wait() {
+    let service = service(vec![Does::PastDeadline, Does::PastDeadline], excel);
+    let mut bench = Pretend::new("two-slow", |f, _| excel(f));
+    let questions: String = (1..=TOGETHER + 1).map(|n| format!("={n}\n")).collect();
+    let mut work = function(&questions, &[]);
+    assert!(matches!(go(&mut work, &service, &mut bench), End::Later(_)));
+    assert_eq!(asked(&service).len(), TOGETHER);
+    assert_eq!(go(&mut work, &service, &mut bench), End::Landed);
+    assert_eq!(asked(&service).len(), TOGETHER + 1);
+}
