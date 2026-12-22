@@ -551,7 +551,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                     {in_menu.then(|| view! { <span>{node.label.clone()}</span> })}
                     <span class="dna-bar-box" data-wide=wide(&node)>
                         <input type="text" node_ref=field data-node=id data-command=node.command.clone() tabindex=tab_index
-                            aria-label=node.label.clone() disabled=move || !look().enabled
+                            aria-label=node.label.clone() placeholder=node.label.clone() disabled=move || !look().enabled
                             prop:value=current
                             on:focus=move |_| if let Some(field) = field.get_untracked() { field.select() }
                             on:blur=move |_| put(&untrack(current))
@@ -786,8 +786,7 @@ pub fn ribbon_group_spec() -> BlockSpec {
 pub fn ribbon_group(profile: Option<&str>, group: &str) -> Result<(String, Vec<CommandNode>), String> {
     use dna_skin_runtime::ribbon::RibbonProfile;
     let name = profile.unwrap_or(&RibbonProfile::excel().id);
-    let profile = RibbonProfile::named(name).ok_or_else(|| format!("There is no ribbon profile {name}"))?;
-    let resolved = profile.resolve();
+    let resolved = RibbonProfile::resolved(name).ok_or_else(|| format!("There is no ribbon profile {name}"))?;
     let place = resolved.control(group).ok_or_else(|| format!("The profile {name} has no place {group}"))?;
     let nodes = resolved.nodes(group);
     if nodes.is_empty() {
@@ -879,8 +878,8 @@ pub fn ribbon(session: Session, id: String, tabs: Vec<ViewToolbar>, folded: Sign
     };
     // The keys after Alt show the tab they go into.
     Effect::new(move |_| {
-        let Some(first) = session.key_tip_path().and_then(|path| path.split(' ').next()) else { return };
-        if let Some(id) = tabs.with_value(|tabs| tabs.iter().find(|tab| tab.keytip.as_deref() == Some(first)).map(|tab| tab.id.clone())) {
+        let Some(first) = session.key_tip_path().and_then(|path| path.split(' ').next().map(str::to_owned)) else { return };
+        if let Some(id) = tabs.with_value(|tabs| tabs.iter().find(|tab| tab.keytip.as_deref() == Some(first.as_str())).map(|tab| tab.id.clone())) {
             choose(id);
         }
     });
@@ -1016,7 +1015,17 @@ mod tests {
         let (label, nodes) = ribbon_group(None, "home-font").unwrap();
         let shown: Vec<_> = nodes.iter().map(|node| (node.label.as_str(), node.command.as_deref())).collect();
         assert_eq!(label, "Font");
-        assert_eq!(shown, [("Bold", Some("grid.bold")), ("Italic", Some("grid.italic")), ("Underline", Some("grid.underline"))]);
+        assert_eq!(shown, [
+            ("Font", Some("grid.font-name")),
+            ("Font Size", Some("grid.font-size")),
+            ("Bold", Some("grid.bold")),
+            ("Italic", Some("grid.italic")),
+            ("Underline", Some("grid.underline")),
+            ("Borders", None),
+            ("Fill Color", Some("grid.fill-color")),
+            ("Font Color", Some("grid.font-color")),
+            ("Font Settings", Some("classic.format-cells-font")),
+        ]);
         assert_eq!(ribbon_group(None, "home-fonts").unwrap_err(), "The profile excel-365-win-en-us has no place home-fonts");
         assert_eq!(ribbon_group(Some("excel-2003"), "home-font").unwrap_err(), "There is no ribbon profile excel-2003");
         assert_eq!(ribbon_group(None, "h-1").unwrap_err(), "Bold holds nothing to show");

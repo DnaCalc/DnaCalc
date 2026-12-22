@@ -20738,8 +20738,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Wait(Check::Rendered("[data-dnacalc=ribbon-group][data-group=home-font] [data-node='h-1']", true)),
-            Action::Wait(Check::Js("the group holds the profile's three places under its name",
-                "(() => { const group = document.querySelector('[data-dnacalc=ribbon-group][data-group=home-font]'); return [...group.querySelectorAll('[data-node]')].map(node => node.dataset.node + ':' + node.textContent.trim()).join() === 'h-1:Bold,h-2:Italic,h-3:Underline' && group.querySelector('[role=toolbar]').getAttribute('aria-label') === 'Font' })()")),
+            Action::Wait(Check::Js("the group holds the profile's places under its name, in Excel's order",
+                "(() => { const group = document.querySelector('[data-dnacalc=ribbon-group][data-group=home-font]'); return [...group.querySelectorAll('[data-node]')].map(node => node.dataset.node).join() === 'TabHome.GroupFont.Font,TabHome.GroupFont.FontSize,h-1,h-2,h-3,h-b,TabHome.GroupFont.CellFillColorPicker,TabHome.GroupFont.FontColorPicker,h-f-n' && group.querySelector('[role=toolbar]').getAttribute('aria-label') === 'Font' })()")),
             Action::Wait(Check::Attr("[data-node='h-1']", "aria-pressed", "false")),
             Action::Keys("grid", "\u{e03a}h1"),
             Action::Wait(Check::Attr("[data-node='h-1']", "aria-pressed", "true")),
