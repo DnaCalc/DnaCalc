@@ -748,21 +748,21 @@ fn region(
     let drawings = (!doc.charts.is_empty() || !doc.pictures.is_empty()).then(|| {
         let left = |x| px(x - layout.col_start(first.3));
         let top = |y| px(y - layout.row_start(first.2));
-        let charts = doc.charts.iter().filter_map(|(frame, image)| {
+        let charts = doc.charts.iter().enumerate().filter_map(|(index, (frame, image))| {
             let rect = frame.rect(&layout, 1.);
             if !rect.intersects(&layout, region) {
                 return None;
             }
             pending.update(|count| *count += 1);
-            Some(view! {
+            Some((doc.chart_layers.get(index).copied().unwrap_or(0), view! {
                 <img data-print-chart=image.label.clone() alt=image.label.clone()
                     style:position="absolute" style:left=left(rect.x) style:top=top(rect.y)
                     style:width=px(rect.width) style:height=px(rect.height)
                     on:load=move |_| { pending.try_update(|count| *count -= 1); }
                     on:error=move |_| { failed.try_set(true); }
                     src=image.data_url.clone() />
-            })
-        }).collect_view();
+            }.into_any()))
+        });
         let pictures = doc.pictures.iter().filter_map(|drawing| {
             if let Some(appearance) = &drawing.appearance {
                 let degrees = appearance.rotation;
@@ -773,11 +773,11 @@ fn region(
                     return None;
                 }
                 let markup = super::objects::shape_markup(appearance, &BTreeMap::new(), rect.width, rect.height, 1.)?;
-                return Some(view! {
+                return Some((drawing.layer, view! {
                     <div data-print-shape=drawing.name.clone() style:position="absolute"
                         style:left=left(rect.x) style:top=top(rect.y) style:width=px(rect.width) style:height=px(rect.height)
                         style:transform=(degrees != 0.).then(|| format!("rotate({degrees}deg)")) use:styled=markup />
-                }.into_any());
+                }.into_any()));
             }
             let style = super::objects::PictureStyle::of(drawing)?;
             let degrees = drawing.rotation as f64 / 60_000.;
@@ -789,7 +789,7 @@ fn region(
             let src = image.data_url.clone()?;
             let [x, y, width, height] = style.crop_box();
             pending.update(|count| *count += 1);
-            Some(view! {
+            Some((drawing.layer, view! {
                 <div data-print-picture=drawing.name.clone() style:position="absolute" style:overflow="hidden"
                     style:left=left(rect.x) style:top=top(rect.y) style:width=px(rect.width) style:height=px(rect.height)
                     style:transform=style.transform()>
@@ -799,11 +799,14 @@ fn region(
                         on:error=move |_| { failed.try_set(true); }
                         src=src />
                 </div>
-            }.into_any())
-        }).collect_view();
+            }.into_any()))
+        });
+        let mut drawn: Vec<_> = charts.chain(pictures).collect();
+        drawn.sort_by_key(|&(layer, _)| layer);
+        let drawn = drawn.into_iter().map(|(_, object)| object).collect_view();
         view! { <div style:position="absolute" style:left="0" style:top="0" style:overflow="hidden"
             style:width=px(region.width) style:height=px(region.height)
-            style:filter=monochrome.then_some("grayscale(1)")>{charts}{pictures}</div> }
+            style:filter=monochrome.then_some("grayscale(1)")>{drawn}</div> }
     });
     let rows = (first.2..=last.2)
         .filter(|&r| layout.height(r) > 0.)

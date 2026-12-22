@@ -8,7 +8,7 @@ use calc_skin::{
     DrawingObject, FormControlObject, ObjectColor, ObjectCorner, ObjectFrame, PictureObject,
     Refusal, SourceRef, SparklineObject, WorksheetObjects,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Include every repeated title strip as well as each worksheet body.
 /// Only explicit ranges can exclude objects that do not extend the used area.
@@ -75,6 +75,10 @@ pub(crate) fn worksheet_objects(
     let chart_count = definitions.charts(id).len();
     meter.work(0, chart_count as u64, 0)?;
 
+    let layers = loaded.map_or(&[][..], |sheet| sheet.shapes().layers.as_slice());
+    let shape_ids: BTreeSet<_> = host.shapes(id).iter().map(|shape| shape.id).collect();
+    // An object this session made lies over those the file holds.
+    let layer = |is: &dyn Fn(&(u32, String)) -> bool| layers.iter().position(is).unwrap_or(layers.len()) as u32;
     let restricted = print.filter(|regions| regions.explicit);
     let (views, unread_charts) = host.charts(id);
     let charts = views
@@ -82,6 +86,8 @@ pub(crate) fn worksheet_objects(
         .filter(|chart| print.is_none_or(|regions| regions.intersects(chart.place, 0)))
         .map(|chart| {
             let image = render_chart_image(&chart, None, print.is_some(), meter)?;
+            // A chart keeps its name but not its id. Its frame is no drawing the reader holds.
+            let layer = layer(&|(id, name)| *name == chart.name && !shape_ids.contains(id));
             let plots = chart
                 .plots
                 .into_iter()
@@ -112,6 +118,7 @@ pub(crate) fn worksheet_objects(
                 },
                 frame: frame(chart.place),
                 image,
+                layer,
                 data: ChartData { plots },
             })
         })
@@ -131,6 +138,7 @@ pub(crate) fn worksheet_objects(
             continue;
         }
         let mut object = drawing(host, sheet, shape, meter)?;
+        object.layer = layer(&|(id, _)| *id == shape.id);
         if shape.kind != ShapeKind::Picture
             && let Some(appearance) = crate::drawn::drawn(shape, host.theme_colours(), host.theme_line_widths())
         {
@@ -268,6 +276,7 @@ fn drawing(
         picture,
         children,
         appearance: None,
+        layer: 0,
     })
 }
 

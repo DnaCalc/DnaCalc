@@ -1895,6 +1895,7 @@ fn print_preview(
         print_area,
         print_titles,
         notes,
+        chart_layers: charts.iter().map(|chart| chart.layer).collect(),
         charts: charts.into_iter().map(|chart| (chart.frame, chart.image)).collect(),
         pictures: drawings,
         geometry,

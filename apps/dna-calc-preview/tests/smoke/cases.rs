@@ -20057,6 +20057,12 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 return at('Rectangle 1') === 'Rectangle 1' && at('Rounded 2') !== 'Rounded 2' })()"#)),
             Action::Click("[data-worksheet-shape='Rectangle 1'] p"),
             Action::Wait(Check::Attr("[data-worksheet-shape='Rectangle 1']", "aria-pressed", "true")),
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/layers.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "layers.xlsx")),
+            Action::Wait(Check::Rendered("[data-worksheet-shape='Panel']", true)),
+            Action::Wait(Check::Js("the charts lie over the panel and under the badge",
+                r#"(() => { const all = [...document.querySelectorAll('.dna-sheet-object')].map(object => object.dataset.worksheetShape ?? 'chart');
+                return all.join() === 'Panel,chart,chart,Badge' })()"#)),
         ],
         checks: &[Check::Js("the workbook is unchanged", "__dnaProbe().stamp.model === 0")],
     },

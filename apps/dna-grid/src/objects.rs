@@ -287,38 +287,39 @@ pub(super) fn shape_markup(
 
 fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
     let control_ids = control_ids(&objects);
-    objects.charts.into_iter().map(|chart| {
+    // The file's own order: a panel behind a chart stays behind it.
+    let mut drawn: Vec<_> = objects.charts.into_iter().map(|chart| {
         let title = if chart.image.uses_saved_values {
             format!("{}. Uses saved chart data", chart.image.label)
         } else {
             chart.image.label.clone()
         };
-        PaintedObject {
+        (chart.layer, PaintedObject {
             source: chart.source,
             bounds: chart.frame,
             description: chart.image.label,
             title,
             visual: Visual::Image { url: chart.image.data_url, picture: None },
-        }
+        })
     }).chain(objects.drawings.into_iter().filter_map(|shape| {
         if shape.hidden || control_ids.contains(&shape.id) {
             return None;
         }
         if shape.kind != DrawingKind::Picture {
             let images = images(&shape);
-            return Some(PaintedObject {
+            return Some((shape.layer, PaintedObject {
                 source: SourceRef::Object { sheet, name: shape.name.clone() },
                 bounds: shape.frame?,
                 description: shape.name.clone(),
                 title: shape.name,
                 visual: Visual::Shape { drawn: shape.appearance?, images },
-            });
+            }));
         }
         let style = PictureStyle::of(&shape)?;
         let data = shape.picture?;
         let description = data.description.filter(|text| !text.is_empty())
             .unwrap_or_else(|| shape.name.clone());
-        Some(PaintedObject {
+        Some((shape.layer, PaintedObject {
             source: SourceRef::Object { sheet, name: shape.name.clone() },
             bounds: shape.frame?,
             description,
@@ -327,8 +328,10 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
                 url: data.data_url?,
                 picture: Some(style),
             },
-        })
-    })).chain(objects.controls.into_iter().filter_map(|control| {
+        }))
+    })).collect();
+    drawn.sort_by_key(|&(layer, _)| layer);
+    drawn.into_iter().map(|(_, object)| object).chain(objects.controls.into_iter().filter_map(|control| {
         Some(PaintedObject {
             source: SourceRef::Object { sheet, name: control.name.clone() },
             bounds: control.frame?,

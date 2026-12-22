@@ -3093,6 +3093,16 @@ fn worksheet_shapes_carry_their_appearance_and_print() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn charts_and_shapes_share_the_order_the_file_stacks_them_in() {
+    let (host, sheet) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/drawing/layers.xlsx"));
+    let objects = read_objects(&port(&host), sheet);
+    let shapes: Vec<_> = objects.drawings.iter().map(|shape| (shape.name.as_str(), shape.layer)).collect();
+    assert_eq!(shapes, [("Panel", 0), ("Badge", 3)]);
+    assert_eq!(objects.charts.iter().map(|chart| chart.layer).collect::<Vec<_>>(), [1, 2]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn worksheet_objects_keep_pictures_sparklines_and_linked_controls() {
     let (host, sheet) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/drawing/pictures-paint.xlsx"));
     let connection = port(&host);
