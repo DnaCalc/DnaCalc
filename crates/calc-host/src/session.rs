@@ -2429,6 +2429,21 @@ impl HostSession {
         Ok((sheet, edit))
     }
 
+    /// Plan a copy of the worksheet `source` before the sheet `before`, or at the end: one batch, whose
+    /// insertion comes first. Commit [`crate::SheetCopy::edits`], then call [`HostSession::finish_sheet_copy`].
+    pub fn prepare_sheet_copy(
+        &self,
+        source: calc_value::SheetId,
+        before: Option<calc_value::SheetId>,
+    ) -> Result<crate::SheetCopy, crate::SheetCopyRefusal> {
+        crate::sheet_copy::prepare(self, source, before)
+    }
+
+    /// Give a committed copy the display settings and the protection of its source.
+    pub fn finish_sheet_copy(&mut self, copy: &crate::SheetCopy) {
+        crate::sheet_copy::finish(&mut self.host, copy);
+    }
+
     /// Stage worksheet insertion, rename, moves, deletion and visibility, cell contents, worksheet properties, PivotTable caches and view-part edits as for commit.
     /// The returned root is for inspection only; the live model, history and calculation stay put.
     pub fn preview_edits(
@@ -2459,6 +2474,8 @@ impl HostSession {
                     | CellEdit::DefaultRowHeight { .. }
                     | CellEdit::Axis(_)
                     | CellEdit::PageSetup { .. }
+                    | CellEdit::FrozenPanes { .. }
+                    | CellEdit::PaneLayout { .. }
                     | CellEdit::Charts { .. }
                     | CellEdit::Shapes { .. }
                     | CellEdit::View(_)

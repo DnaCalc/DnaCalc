@@ -12,7 +12,7 @@
 //! modelled.
 
 use super::financial::{OFFSET_1904, date_1900, handed_on, required_num, required_number};
-use super::kit::{checked_date_serial, fail, given, num_as_stored, num_without_logical};
+use super::kit::{Read, checked_date_serial, fail, given, num_as_stored, num_without_logical, read_from, read_given};
 use crate::call::EvalServices;
 use crate::kernel::{Site, Step};
 use crate::locale::DateSystem;
@@ -35,6 +35,16 @@ fn required_handed_on(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<f6
     handed_on(site, a, index)
 }
 
+/// `N` required amounts from argument `from` on: rates, yields, prices and par values. A bond
+/// function judges each date, the frequency and the basis as it reads them, and an amount past the
+/// double range only once it has read every argument (Excel 16.0.20625, dc-6tn5f: with A1 =
+/// ROUND(8E+307*2,-308), `=PRICE(45000,46000,A1,0.06,100,2,"x")` is #VALUE! as its basis comes
+/// first, `=DURATION(45000,46000,A1,0.06,"x",0)` #VALUE!, `=DURATION(45000,46000,0.05,0.06,A1,"x")`
+/// and `=DURATION(A1,46000,0.05,0.06,2,"x")` #NUM!).
+fn amounts<const N: usize>(site: &Site<'_>, a: &[CalcValue], from: usize) -> Step<Read<N>> {
+    read_from(site, a, from, required_number)
+}
+
 /// PRICE, YIELD and YIELDDISC validate their optional basis before required arguments.
 fn validated_bond_basis(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<f64> {
     let basis = if given(a, index) { num_without_logical(site, a, index)? } else { 0.0 };
@@ -54,7 +64,7 @@ fn security_arguments(
 ) -> Step<(f64, f64, f64, f64, Option<f64>)> {
     let basis = if given(a, 4) { Some(validated_bond_basis(site, a, 4)?) } else { None };
     let (settlement, maturity) = (bond_date(site, a, 0, sv)?, bond_date(site, a, 1, sv)?);
-    let (third, fourth) = (required_num(site, a, 2)?, required_num(site, a, 3)?);
+    let [third, fourth] = amounts(site, a, 2)?.judged()?;
     Ok((settlement, maturity, third, fourth, basis))
 }
 
@@ -82,10 +92,10 @@ fn bond_frequency(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<f64> {
 fn duration_args(site: &Site<'_>, a: &[CalcValue], sv: &EvalServices<'_>) -> Step<[f64; 6]> {
     let settlement = bond_date(site, a, 0, sv)?;
     let maturity = bond_date(site, a, 1, sv)?;
-    let coupon = required_num(site, a, 2)?;
-    let yield_rate = required_num(site, a, 3)?;
+    let rates = amounts(site, a, 2)?;
     let frequency = bond_frequency(site, a, 4)?;
     let basis = if given(a, 5) { num_without_logical(site, a, 5)? } else { 0.0 };
+    let [coupon, yield_rate] = rates.judged()?;
     if settlement < 1.0 || maturity < 1.0 {
         return fail(WorksheetErrorCode::Num);
     }
@@ -128,6 +138,15 @@ fn odd_frequency(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<f64> {
         return fail(odd::map_odd_bond_error_to_ws(&error));
     }
     Ok(frequency)
+}
+
+/// What follows the dates of an odd-bond function, from argument `from` on: its three amounts, its
+/// frequency and its optional basis.
+fn odd_terms(site: &Site<'_>, a: &[CalcValue], from: usize) -> Step<([f64; 3], f64, Option<f64>)> {
+    let amounts = amounts(site, a, from)?;
+    let frequency = odd_frequency(site, a, from + 3)?;
+    let basis = if given(a, from + 4) { Some(num_without_logical(site, a, from + 4)?) } else { None };
+    Ok((amounts.judged()?, frequency, basis))
 }
 
 fn coupon_out(site: &Site<'_>, result: Result<f64, WorksheetErrorCode>) -> Step<CalcValue> {
@@ -200,10 +219,9 @@ ported_shared_family! {
         let basis = validated_bond_basis(s, a, 6)?;
         let settlement = bond_date(s, a, 0, sv)?;
         let maturity = bond_date(s, a, 1, sv)?;
-        let rate = required_num(s, a, 2)?;
-        let yield_rate = required_num(s, a, 3)?;
-        let redemption = required_num(s, a, 4)?;
+        let amounts = amounts(s, a, 2)?;
         let frequency = bond_frequency(s, a, 5)?;
+        let [rate, yield_rate, redemption] = amounts.judged()?;
         if settlement < 1.0 || maturity < 1.0 {
             return fail(WorksheetErrorCode::Num);
         }
@@ -216,8 +234,9 @@ ported_shared_family! {
         let basis = validated_bond_basis(s, a, 6)?;
         let settlement = bond_date(s, a, 0, sv)?;
         let maturity = bond_date(s, a, 1, sv)?;
-        let (rate, price, redemption) = (required_num(s, a, 2)?, required_num(s, a, 3)?, required_num(s, a, 4)?);
+        let amounts = amounts(s, a, 2)?;
         let frequency = required_num(s, a, 5)?;
+        let [rate, price, redemption] = amounts.judged()?;
         bond_out(s, bond::yield_kernel(settlement, maturity, rate, price, redemption, frequency, Some(basis)))
     }
     3 duration_fn |s, a, sv| {
@@ -247,7 +266,7 @@ ported_shared_family! {
         // Excel reads and validates the optional basis before its required slots.
         let basis = validated_bond_basis(s, a, 4)?;
         let (settlement, maturity) = (bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?);
-        let (price, redemption) = (required_num(s, a, 2)?, required_num(s, a, 3)?);
+        let [price, redemption] = amounts(s, a, 2)?.judged()?;
         bond_out(s, bond::yielddisc_kernel(settlement, maturity, price, redemption, Some(basis)))
     }
     8 accrint_fn |s, a, sv| {
@@ -268,8 +287,8 @@ ported_shared_family! {
         let (issue, first, settlement) = (bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?);
         // A left-out rate is #N/A before par is read, as in the other bond functions (sweep280,
         // Excel 16.0.20625: ACCRINT(45000,45180,45100,,#DIV/0!,2,0) is #N/A).
-        let rate = required_num(s, a, 3)?;
-        let par = if given(a, 4) { num_without_logical(s, a, 4)? } else { 1000.0 };
+        let rate = amounts(s, a, 3)?;
+        let par = if given(a, 4) { amounts(s, a, 4)? } else { read_given(s, a, 4, [1000.0])? };
         let frequency = bond_frequency(s, a, 5)?;
         let basis = if given(a, 6) { num_without_logical(s, a, 6)? } else { 0.0 };
         // calc_method is TRUE for every number but zero: fractions in (-1, 0) U (0, 1) (Excel 20625,
@@ -278,6 +297,7 @@ ported_shared_family! {
         // ROUND(8E+307*2,-308), ACCRINT(44000,45180,45100,0.05,1000,2,0,B3) is 150.69444444444443,
         // the TRUE answer). A blank is 0, FALSE; left out, TRUE.
         let calc_method = if given(a, 7) { num_as_stored(s, a, 7)? != 0.0 } else { true };
+        let ([rate], [par]) = (rate.judged()?, par.judged()?);
         bond_out(s, bond::accrint_kernel(issue, first, settlement, rate, Some(par), frequency, Some(basis), Some(calc_method)))
     }
     // ACCRINTM takes 4 or 5 arguments (dc-mx3x, Excel 16.0.20527, 2026-11-07, Formula2 and Formula
@@ -360,24 +380,26 @@ ported_shared_family! {
     }
     23 oddfprice_fn |s, a, sv| {
         let dates = [bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?, bond_date(s, a, 3, sv)?];
+        let (amounts, frequency, basis) = odd_terms(s, a, 4)?;
         // A sum of stored terms, as PRICE.
-        let price = odd::oddfprice_kernel(dates[0], dates[1], dates[2], dates[3], required_num(s, a, 4)?, required_num(s, a, 5)?, required_num(s, a, 6)?, odd_frequency(s, a, 7)?, if given(a, 8) { Some(num_without_logical(s, a, 8)?) } else { None });
+        let price = odd::oddfprice_kernel(dates[0], dates[1], dates[2], dates[3], amounts[0], amounts[1], amounts[2], frequency, basis);
         super::kit::out_with_subnormal(s, price.map_err(|error| odd::map_odd_bond_error_to_ws(&error)))
     }
     24 oddfyield_fn |s, a, sv| {
         let dates = [bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?, bond_date(s, a, 3, sv)?];
-        let (rate, price, redemption, frequency) = (required_num(s, a, 4)?, required_num(s, a, 5)?, required_num(s, a, 6)?, odd_frequency(s, a, 7)?);
         // ODDFYIELD keeps frequency before basis, unlike YIELD.
-        let basis = if given(a, 8) { Some(num_without_logical(s, a, 8)?) } else { None };
+        let ([rate, price, redemption], frequency, basis) = odd_terms(s, a, 4)?;
         odd_out(s, odd::oddfyield_kernel(dates[0], dates[1], dates[2], dates[3], rate, price, redemption, frequency, basis))
     }
     25 oddlprice_fn |s, a, sv| {
         let dates = [bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?];
+        let (amounts, frequency, basis) = odd_terms(s, a, 3)?;
         // Its last step is a difference, which keeps a result below the normal range.
-        odd_subnormal_out(s, odd::oddlprice_kernel(dates[0], dates[1], dates[2], required_num(s, a, 3)?, required_num(s, a, 4)?, required_num(s, a, 5)?, odd_frequency(s, a, 6)?, if given(a, 7) { Some(num_without_logical(s, a, 7)?) } else { None }))
+        odd_subnormal_out(s, odd::oddlprice_kernel(dates[0], dates[1], dates[2], amounts[0], amounts[1], amounts[2], frequency, basis))
     }
     26 oddlyield_fn |s, a, sv| {
         let dates = [bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?];
-        odd_out(s, odd::oddlyield_kernel(dates[0], dates[1], dates[2], required_num(s, a, 3)?, required_num(s, a, 4)?, required_num(s, a, 5)?, odd_frequency(s, a, 6)?, if given(a, 7) { Some(num_without_logical(s, a, 7)?) } else { None }))
+        let (amounts, frequency, basis) = odd_terms(s, a, 3)?;
+        odd_out(s, odd::oddlyield_kernel(dates[0], dates[1], dates[2], amounts[0], amounts[1], amounts[2], frequency, basis))
     }
 }

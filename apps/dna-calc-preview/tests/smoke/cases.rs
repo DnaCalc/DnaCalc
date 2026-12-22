@@ -19865,9 +19865,22 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("Unhide waits for a hidden sheet", "document.querySelector(\"[data-dnacalc='worksheet-tab-menu'] [data-command='classic.unhide-sheet']\").disabled")),
             Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.move-copy-sheet']"),
             Action::Wait(Check::Rendered("[data-dialog='move-copy'][data-dialog-ready='true']", true)),
-            Action::Choose("[data-field='move-copy.before']", "3/1"),
+            Action::Choose("[data-field='move-copy.before']", "3/1/"),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Js("Sheet1 moved to the end", r#"[...document.querySelectorAll('[aria-label=Worksheets] button[data-worksheet-slot]')].map(t => t.textContent.trim()).join('|') === 'Sheet2|Sheet3|Sheet1'"#)),
+            Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(1)", false),
+            Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.move-copy-sheet']"),
+            Action::Wait(Check::Rendered("[data-dialog='move-copy'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='move-copy.before']", "3/1/"),
+            Action::Click("[data-field='move-copy.copy']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("A copy of Sheet2 is at the end and active", r#"(() => {
+                const tabs = [...document.querySelectorAll('[aria-label=Worksheets] button[data-worksheet-slot]')];
+                return tabs.map(t => t.textContent.trim()).join('|') === 'Sheet2|Sheet3|Sheet1|Sheet2 (2)'
+                    && tabs[3].getAttribute('aria-current') === 'true';
+            })()"#)),
+            Action::KeyChord("\u{e009}", "z"),
+            Action::Wait(Check::Js("Undo removes the copy", r#"[...document.querySelectorAll('[aria-label=Worksheets] button[data-worksheet-slot]')].map(t => t.textContent.trim()).join('|') === 'Sheet2|Sheet3|Sheet1'"#)),
             Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(3)", false),
             Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.hide-sheet']"),
             Action::Wait(Check::Js("Sheet1 is hidden and the sheet before it is active", r#"(() => {

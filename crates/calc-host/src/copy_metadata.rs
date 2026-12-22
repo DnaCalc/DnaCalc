@@ -665,6 +665,39 @@ pub(crate) fn append(
     }
     Ok(())
 }
+/// The notes and threaded comments of `source`, at the same cells of the sheet `added` that a copy makes,
+/// under identities of their own.
+pub(crate) fn copy_sheet_notes(
+    host: &HostState,
+    source: SheetId,
+    added: SheetId,
+    edits: &mut Vec<CellEdit>,
+) -> Result<(), CopyRefusal> {
+    let cells = || host.model().definitions().review_notes(source).iter().map(|note| note.at);
+    let (Some(top), Some(left)) = (cells().map(|at| at.row()).min(), cells().map(|at| at.column()).min())
+    else {
+        return Ok(());
+    };
+    let bottom = cells().map(|at| at.row()).max().unwrap_or(top);
+    let right = cells().map(|at| at.column()).max().unwrap_or(left);
+    let area = |sheet| {
+        GridArea::new(
+            CellKey::new(sheet, top, left).expect("a note's row and column"),
+            CellKey::new(sheet, bottom, right).expect("a note's row and column"),
+        )
+        .expect("both corners are on one sheet")
+    };
+    append_notes(
+        host,
+        host.model(),
+        &CopyShape::rectangle(area(source)),
+        area(added),
+        false,
+        false,
+        edits,
+    )
+}
+
 fn append_notes(
     host: &HostState,
     source: &ModelRoot,

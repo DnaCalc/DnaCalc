@@ -193,7 +193,11 @@ ported_shared_family! {
     40 t_dist |s, a, sv| {
         let numbers = read(s, a)?;
         let cumulative = flag(s, a, 2)?;
-        let [x, df] = numbers.judged()?;
+        // The density judges the degrees of freedom before it uses x: with A1 =
+        // ROUND(8E+307*2,-308), T.DIST(A1,0,FALSE) and T.DIST(A1,-0.5,FALSE) are #DIV/0!, as
+        // T.DIST(1,0,FALSE) is, and T.DIST(A1,1,FALSE) and T.DIST(A1,-1,FALSE) #NUM! (Excel
+        // 16.0.20625, dc-6tn5f).
+        let [x, df] = if cumulative { numbers.judged()? } else { numbers.stored() };
         let result = cft::t_dist_kernel(x, df, cumulative);
         // The density at 2 degrees of freedom is a stored power, published when subnormal (dc-7me49).
         if !cumulative && df.trunc() == 2.0 { out_with_subnormal(s, result) } else { out(s, result) }
@@ -690,8 +694,8 @@ mod tests {
 
     /// Excel 16.0.20625 (fx-fn-9ir-4): T.DIST reads every argument before judging a number past
     /// the double range, so a later argument's error or bad text wins over an earlier overflow
-    /// NaN, while valid later arguments still produce #NUM! (including |df| < 1 until Excel
-    /// answers whether `t_pdf`'s zero-df #DIV/0! precedes the overflow check).
+    /// NaN, while valid later arguments still produce #NUM!, except that the density's division by
+    /// its truncated degrees of freedom comes first (dc-6tn5f).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn t_dist_checks_overflow_after_reading_all_arguments() {
@@ -726,19 +730,21 @@ mod tests {
                 .as_error(),
             Some(WorksheetErrorCode::Div0),
         );
-        for (x, df, cumulative) in [
-            (overflow.clone(), two.clone(), false),
-            (overflow.clone(), two.clone(), true),
-            (overflow.clone(), zero, false),
-            (overflow.clone(), CalcValue::number(0.5), false),
-            (overflow.clone(), CalcValue::number(-0.5), false),
-            (one, overflow, false),
+        for (x, df, cumulative, expected) in [
+            (overflow.clone(), two.clone(), false, WorksheetErrorCode::Num),
+            (overflow.clone(), two.clone(), true, WorksheetErrorCode::Num),
+            (overflow.clone(), zero.clone(), true, WorksheetErrorCode::Num),
+            (overflow.clone(), zero, false, WorksheetErrorCode::Div0),
+            (overflow.clone(), CalcValue::number(0.5), false, WorksheetErrorCode::Div0),
+            (overflow.clone(), CalcValue::number(-0.5), false, WorksheetErrorCode::Div0),
+            (overflow.clone(), CalcValue::number(-1.0), false, WorksheetErrorCode::Num),
+            (one, overflow, false, WorksheetErrorCode::Num),
         ] {
             assert_eq!(
                 call("T.DIST", &[x, df, CalcValue::logical(cumulative)])
                     .unwrap()
                     .as_error(),
-                Some(WorksheetErrorCode::Num),
+                Some(expected),
             );
         }
     }

@@ -430,6 +430,7 @@ fn apply(
     let before = state.stamp();
     let mut ordinary = Vec::new();
     let mut paste = None;
+    let mut copied = Vec::new();
     let single = units.len() == 1;
     let mut scope_changed = false;
     for (unit, prepared) in units.iter().zip(prepared) {
@@ -467,6 +468,7 @@ fn apply(
             proposal_unit: Some(unit.id.clone()),
             unreviewed: false,
         };
+        copied.extend(prepared.copied);
         match prepared.change {
             batch::PreparedChange::Edits(edits) => ordinary.push(SkinEditUnit {
                 edits,
@@ -493,6 +495,9 @@ fn apply(
     };
     if let Some(error) = receipt.error {
         return Err(batch::refusal(error));
+    }
+    for copy in &copied {
+        state.session_mut().finish_sheet_copy(copy);
     }
     let Some(commit) = receipt.committed else {
         return Err(invalid("The proposal did not commit a model change"));
