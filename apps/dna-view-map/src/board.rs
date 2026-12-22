@@ -1,5 +1,5 @@
 use super::*;
-use crate::{commands::excerpt_at, detail};
+use crate::{commands::excerpt_at, detail, model};
 use calc_skin::query::{self, SheetCensus};
 use calc_skin::{
     Dependencies, DependencyAtlas, DependencyAtlasLink, DependencyDirection, DependencyGrouping,
@@ -47,6 +47,7 @@ pub(super) fn mount(session: Session, state: MapState) -> impl IntoView {
     let structure = session.following_with_budget::<query::StructureOf>(SURVEY);
     let port_values = session.following::<query::Cells>();
     let dependencies = session.following::<query::Deps>();
+    let connections = session.following_with_budget::<query::Deps>(SURVEY);
     let graph = Memo::new(move |_| {
         let active = session
             .active()
@@ -102,15 +103,50 @@ pub(super) fn mount(session: Session, state: MapState) -> impl IntoView {
                         }
                         match current {
                             Scope::Book => {
-                                let atlas = atlas.at(Some(query::DependencyAtlasOf));
-                                structure.at(None);
-                                port_values.at(None);
                                 let stats = census.at(Some(query::CensusOf { scope: SourceRef::Workbook }));
+                                let small = matches!(&stats, Live::Ready(answer)
+                                    if (1..=model::SMALL_FORMULAS).contains(&answer.body.formulas)
+                                        && answer.body.sheets.len() <= OVERVIEW_NODES);
+                                let read = structure.at(small.then_some(query::StructureOf { scope: SourceRef::Workbook }));
+                                let links = connections.at(small.then_some(query::Deps {
+                                    of: SourceRef::Workbook,
+                                    dir: DependencyDirection::Precedents,
+                                    depth: 1,
+                                    group: DependencyGrouping::Reference,
+                                }));
+                                match (read, links) {
+                                    (Live::Ready(read), Live::Ready(links)) => {
+                                        let whole = evidence(read.body).zip(evidence(links.body))
+                                            .and_then(|(structure, graph)| Some((model::model(&structure, &graph)?, structure)));
+                                        if let Some((model, structure)) = whole {
+                                            atlas.at(None);
+                                            let areas: Vec<_> = model.items.iter().map(|item| item.area)
+                                                .filter(|area| area.0 == area.1).collect();
+                                            let cells = match port_values.at((!areas.is_empty()).then_some(query::Cells {
+                                                interest: Interest::Areas(areas),
+                                            })) {
+                                                Live::Ready(cells) => cells.body.cells,
+                                                _ => Vec::new(),
+                                            };
+                                            return whole_model(session, state, model, structure.formulas, cells).into_any();
+                                        }
+                                    }
+                                    (Live::Refused(_), _) | (_, Live::Refused(_)) => {}
+                                    _ if small => {
+                                        return view! {
+                                            <p class="dna-map-status" role="status" aria-busy="true">"Reading the workbook’s connections…"</p>
+                                        }.into_any();
+                                    }
+                                    _ => {}
+                                }
+                                port_values.at(None);
+                                let atlas = atlas.at(Some(query::DependencyAtlasOf));
                                 overview(session, state, atlas, stats).into_any()
                             }
                             Scope::Sheet(_) | Scope::Block(_) => {
                                 let sheet = current.sheet().expect("worksheet scope");
                                 atlas.at(None);
+                                connections.at(None);
                                 let source = match current {
                                     Scope::Block(area) => area_source(area),
                                     _ => SourceRef::Sheet(sheet),
@@ -135,6 +171,7 @@ pub(super) fn mount(session: Session, state: MapState) -> impl IntoView {
                             }
                             Scope::Excerpt(area) => {
                                 atlas.at(None);
+                                connections.at(None);
                                 structure.at(None);
                                 census.at(None);
                                 port_values.at(None);
@@ -156,6 +193,110 @@ pub(super) fn mount(session: Session, state: MapState) -> impl IntoView {
             </div>
         </section>
     }
+}
+
+/// A small workbook, drawn whole: each input above the formulas that read it.
+fn whole_model(
+    session: Session,
+    state: MapState,
+    model: model::Model,
+    formulas: u64,
+    cells: Vec<WorkbookCell>,
+) -> impl IntoView {
+    let active = session.active();
+    let worksheets: Vec<_> = session
+        .summary()
+        .map(|summary| summary.sheets)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|sheet| sheet.worksheet)
+        .collect();
+    let several = worksheets.len() > 1;
+    let place = |area: Area| {
+        if several {
+            format!("{}!{}", sheet_name(session, Sheet(area.0.0, area.0.1)), extent(area))
+        } else {
+            extent(area)
+        }
+    };
+    let cells: BTreeMap<_, _> = cells.into_iter().map(|cell| (cell.at, cell)).collect();
+    let nodes: Vec<_> = model
+        .items
+        .iter()
+        .map(|item| {
+            let single = item.area.0 == item.area.1;
+            let at = item.name.is_some().then(|| place(item.area));
+            let detail = match item.role {
+                model::Role::Table => Some("Table".to_owned()),
+                model::Role::Run => Some("Filled formula".to_owned()),
+                _ if !single => Some("Range".to_owned()),
+                _ => None,
+            };
+            let cell = cells.get(&item.area.0).filter(|_| single);
+            let value = cell.map(|cell| if cell.text.is_empty() { "Empty".into() } else { cell.text.clone() });
+            let formula = cell.filter(|_| item.role == model::Role::Formula).map(|cell| cell.input.clone());
+            Node {
+                label: item.name.clone().unwrap_or_else(|| place(item.area)),
+                detail: [at, detail, value, formula].into_iter().flatten().collect::<Vec<_>>().join(" · "),
+                kind: match item.role {
+                    model::Role::Input if item.name.is_some() => "port",
+                    model::Role::Input => "input",
+                    model::Role::Formula => "formula",
+                    model::Role::Run => "run",
+                    model::Role::Table => "table",
+                },
+                action: match item.role {
+                    model::Role::Run | model::Role::Table => Action::Scope(Scope::Block(item.area)),
+                    _ => Action::Cell(item.area.0),
+                },
+                selected: active.is_some_and(|at| contains(item.area, at)),
+                area: Some(item.area),
+                source: None,
+            }
+        })
+        .collect();
+    let labels: Vec<_> = nodes.iter().map(|node| node.label.clone()).collect();
+    let connections = state.listing.get().then(|| {
+        let entries = model.links.iter().map(|link| view! {
+            <li>{labels[link.source].clone()}<span aria-label="feeds">" → "</span>{labels[link.reader].clone()}</li>
+        }).collect_view();
+        view! {
+            <section class="dna-map-list" aria-label="Workbook connections">
+                <h2>{format!("{} connections", model.links.len())}</h2>
+                <ul>{entries}</ul>
+            </section>
+        }
+    });
+    let wires = model
+        .links
+        .iter()
+        .map(|link| Wire { source: link.source, reader: link.reader, dynamic: link.dynamic })
+        .collect();
+    let slots = slots(&model.rows);
+    view! {
+        <div class="dna-map-caption">
+            <h2>"The whole workbook"</h2>
+            <p data-map-coverage="model" data-map-formulas=formulas>
+                {format!("Every formula and what it reads. Arrows point to the reader. {formulas} formulas.")}
+            </p>
+            {model.notes.into_iter().map(|note| view! { <p data-map-note>{note}</p> }).collect_view()}
+            <div class="dna-map-tools">
+                {worksheets.into_iter().map(|sheet| open_button(session, sheet.name, Scope::Sheet(sheet.sheet))).collect_view()}
+            </div>
+        </div>
+        {diagram_at(session, nodes, wires, slots)}
+        {connections}
+    }
+}
+
+/// Where each item stands on the board: a row of the picture takes as many lines as it needs.
+fn slots(rows: &[usize]) -> Vec<usize> {
+    let mut slots: Vec<usize> = Vec::with_capacity(rows.len());
+    for (at, row) in rows.iter().enumerate() {
+        let next = slots.last().map_or(0, |slot| slot + 1);
+        slots.push(if at > 0 && rows[at - 1] != *row { next.next_multiple_of(BOARD_COLUMNS) } else { next });
+    }
+    slots
 }
 
 fn overview(
@@ -690,18 +831,23 @@ pub(super) fn open_button(
 }
 
 fn diagram(session: Session, nodes: Vec<Node>, wires: Vec<Wire>) -> impl IntoView {
+    let slots = (0..nodes.len()).collect();
+    diagram_at(session, nodes, wires, slots)
+}
+
+fn diagram_at(session: Session, nodes: Vec<Node>, wires: Vec<Wire>, slots: Vec<usize>) -> impl IntoView {
     let node_count = nodes.len();
     let edge_count = wires.len();
     let height =
-        INSET * 2 + node_count.div_ceil(BOARD_COLUMNS).saturating_sub(1) * Y_STEP + NODE_HEIGHT;
+        INSET * 2 + slots.last().map_or(0, |slot| slot / BOARD_COLUMNS) * Y_STEP + NODE_HEIGHT;
     let width = INSET * 2 + (BOARD_COLUMNS - 1) * X_STEP + NODE_WIDTH;
     let canvas = NodeRef::<leptos::html::Canvas>::new();
-    paint(canvas, wires);
-    let items = nodes.into_iter().map(|node| {
+    paint(canvas, wires, slots.clone());
+    let items = nodes.into_iter().zip(slots).map(|(node, slot)| {
         let command = match node.action {
             Action::Scope(_) => "map.open",
             Action::Cell(_) => "map.select",
-        Action::Inventory => "map.inventory",
+            Action::Inventory => "map.inventory",
         };
         let label = node.label;
         let detail = node.detail;
@@ -709,8 +855,9 @@ fn diagram(session: Session, nodes: Vec<Node>, wires: Vec<Wire>) -> impl IntoVie
         let node_title = label.clone();
         let detail_title = detail.clone();
         view! {
-            <li class="dna-map-node">
-                <button type="button" data-command=command data-map-node=node.kind data-map-name=name aria-pressed=node.selected
+            <li class="dna-map-node" style:grid-row=(slot / BOARD_COLUMNS + 1).to_string()
+                style:grid-column=(slot % BOARD_COLUMNS + 1).to_string()>
+                <button type="button" data-command=command data-map-node=node.kind data-map-name=name aria-pressed=node.selected.to_string()
                     on:click=move |_| match node.action {
                         Action::Scope(scope) => invoke(session, command, scope),
                         Action::Cell(at) => invoke(session, command, at),
@@ -739,10 +886,10 @@ fn diagram(session: Session, nodes: Vec<Node>, wires: Vec<Wire>) -> impl IntoVie
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn paint(_: NodeRef<leptos::html::Canvas>, _: Vec<Wire>) {}
+fn paint(_: NodeRef<leptos::html::Canvas>, _: Vec<Wire>, _: Vec<usize>) {}
 
 #[cfg(target_arch = "wasm32")]
-fn paint(canvas: NodeRef<leptos::html::Canvas>, wires: Vec<Wire>) {
+fn paint(canvas: NodeRef<leptos::html::Canvas>, wires: Vec<Wire>, slots: Vec<usize>) {
     use wasm_bindgen::JsCast;
     use web_sys::CanvasRenderingContext2d;
 
@@ -773,8 +920,8 @@ fn paint(canvas: NodeRef<leptos::html::Canvas>, wires: Vec<Wire>) {
         context.set_stroke_style_str("#4b9191");
         context.set_fill_style_str("#4b9191");
         for wire in &wires {
-            let (sx, sy) = origin(wire.source);
-            let (rx, ry) = origin(wire.reader);
+            let (sx, sy) = origin(slots[wire.source]);
+            let (rx, ry) = origin(slots[wire.reader]);
             let dash = js_dash(wire.dynamic);
             let _ = context.set_line_dash(&dash);
             if wire.source == wire.reader {
@@ -797,17 +944,37 @@ fn paint(canvas: NodeRef<leptos::html::Canvas>, wires: Vec<Wire>) {
                 context.fill();
                 continue;
             }
-            let from = (sx + NODE_WIDTH as f64 / 2.0, sy + NODE_HEIGHT as f64);
-            let to = (rx + NODE_WIDTH as f64 / 2.0, ry);
-            let bend = (from.1 + to.1) / 2.0;
+            let (width, height) = (NODE_WIDTH as f64, NODE_HEIGHT as f64);
+            let (from, to) = (sx + width / 2.0, rx + width / 2.0);
+            let gap = (Y_STEP - NODE_HEIGHT) as f64 / 2.0;
+            // The arrow's point, and which way it goes: 1 is down onto the top edge.
+            let (point, way) = if sy == ry && sx < rx { (ry + height, -1.0) } else { (ry, 1.0) };
             context.begin_path();
-            context.move_to(from.0, from.1);
-            context.bezier_curve_to(from.0, bend + 16.0, to.0, bend - 16.0, to.0, to.1 - 4.0);
+            if sy == ry {
+                // Neighbors that read each other: one arrow goes below them and one above.
+                let edge = if sx < rx { sy + height } else { sy };
+                let bend = edge - way * gap * 1.2;
+                context.move_to(from, edge);
+                context.bezier_curve_to(from, bend, to, bend, to, point - way * 4.0);
+            } else if ry - sy == Y_STEP as f64 {
+                let bend = (sy + height + ry) / 2.0;
+                context.move_to(from, sy + height);
+                context.bezier_curve_to(from, bend + 16.0, to, bend - 16.0, to, ry - 4.0);
+            } else {
+                // Past other rows it runs beside the boxes, never behind them.
+                let beside = rx + width + (X_STEP - NODE_WIDTH) as f64 / 2.0;
+                context.move_to(from, sy + height);
+                context.line_to(from, sy + height + gap);
+                context.line_to(beside, sy + height + gap);
+                context.line_to(beside, ry - gap);
+                context.line_to(to, ry - gap);
+                context.line_to(to, ry - 4.0);
+            }
             context.stroke();
             context.begin_path();
-            context.move_to(to.0, to.1);
-            context.line_to(to.0 - 4.0, to.1 - 7.0);
-            context.line_to(to.0 + 4.0, to.1 - 7.0);
+            context.move_to(to, point);
+            context.line_to(to - 4.0, point - way * 7.0);
+            context.line_to(to + 4.0, point - way * 7.0);
             context.fill();
         }
     });
