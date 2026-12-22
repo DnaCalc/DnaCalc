@@ -6278,3 +6278,58 @@ fn dc_y5w7h__the_page_refuses_a_document_with_the_command_lines_words_and_checks
         assert_eq!(check(spec.example.clone()), Ok(()), "{}", spec.id);
     }
 }
+
+/// Native-only: it runs the page against a real host session.
+#[test]
+fn dc_p3yx5__the_name_box_and_formula_bar_are_blocks_and_entry_needs_neither() {
+    let page = Page::open();
+    let session = page.session;
+    let blocks = session.blocks();
+    let [name, bar] = dna_shell::workbook::bridge::block_specs();
+    assert_eq!(blocks.get("name-box"), Some(&name));
+    assert_eq!(blocks.get("formula-bar"), Some(&bar));
+    let check = |children: serde_json::Value| {
+        let document = serde_json::from_value(serde_json::json!({
+            "schema": "dna.page/1", "title": "Bridge", "root": {"kind": "row", "children": children}
+        }))
+        .expect("a page");
+        session.validate_page(&document)
+    };
+    // Both sit on a page with the worksheet; the bar's toggle command is in the running table.
+    assert_eq!(
+        check(serde_json::json!([
+            {"kind": "part", "id": "name", "component": "name-box"},
+            {"kind": "part", "id": "bar", "component": "formula-bar"},
+            {"kind": "part", "id": "sheet", "component": "grid"},
+        ])),
+        Ok(())
+    );
+    // The session has one entry field outside the cell.
+    assert_eq!(
+        check(serde_json::json!([
+            {"kind": "part", "id": "bar", "component": "formula-bar"},
+            {"kind": "part", "id": "again", "component": "formula-bar"},
+        ])),
+        Err("root.children[1].component · Page part again · a document takes one formula-bar".into())
+    );
+
+    // What the Name Box does is the session's: an address moves the selection.
+    session.go_to("B2".into());
+    page.settle();
+    assert_eq!(session.active(), Some(page.at(2, 2)));
+    // No bar is mounted in this harness, and a cell is still entered in place, at the caret the draft
+    // holds; Escape leaves the cell as it was.
+    assert!(page.press("7", Focus::Stage));
+    session.edit_text("75".into());
+    assert!(page.press("Enter", Focus::Editor));
+    page.settle();
+    assert_eq!(page.shown(page.at(2, 2)), "75");
+    session.go_to("B2".into());
+    page.settle();
+    assert!(page.press("F2", Focus::Stage));
+    session.edit_text("=B1+".into());
+    assert!(page.press("Escape", Focus::Editor));
+    page.settle();
+    assert_eq!(page.shown(page.at(2, 2)), "75");
+    assert!(!session.mode().editing());
+}
