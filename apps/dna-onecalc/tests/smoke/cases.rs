@@ -1374,7 +1374,11 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
     Case {
         name: "skin 0 opens and calculates an exact formula link without a grid",
         actions: &[],
-        checks: &[Check::Text("[data-skin0=raw]", "3"), Check::Absent("grid")],
+        checks: &[
+            Check::Text("[data-skin0=raw]", "3"),
+            Check::Absent("grid"),
+            Check::Absent("[data-command='explorer.apply']"),
+        ],
     },
     Case {
         name: "skin 0 preserves raw numbers when applying a format",

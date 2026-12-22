@@ -4890,8 +4890,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::UploadDownloadTo("StockTicked.xlsx", "open-file"),
             Action::Wait(Check::TextContains("[aria-label='Worksheets']", "Stock (ticked)")),
             Action::Click("[data-command='view.map']"),
-            Action::Wait(Check::Rendered("[data-map-name='Stock (ticked)']", true)),
-            Action::Click("[data-map-name='Stock (ticked)']"),
+            // It is small enough to be shown whole; its sheet has the clock.
+            Action::Wait(Check::Rendered("[data-map-coverage='model']", true)),
+            Action::Click("[data-map-open='sheet']"),
             Action::WaitWorkbook(Check::TextContains("[data-map-tick]", "0")),
             Action::Click("[data-clock-action='Step']"),
             Action::WaitWorkbook(Check::TextContains("[data-map-tick]", "1")),
@@ -21433,10 +21434,180 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // U4.05, dc-h33jn.
+    Case {
+        name: "Explore formula opens on the selected cell, is applied to it from elsewhere, once, and closes with the workbook",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Into("formula-bar", "1"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-cell=A2]"),
+            Action::Into("formula-bar", "2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-cell=A3]"),
+            Action::Into("formula-bar", "=A1+A2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-cell=A4]"),
+            Action::Into("formula-bar", "=A3*2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A4]", "6")),
+            Action::Click("[data-cell=A3]"),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.tool.formula-explorer']"),
+            Action::Wait(Check::Text("explorer-caller", "Sheet1!A3")),
+            Action::Wait(Check::Text("explorer-inputs", "Reads A1 = 1, A2 = 2")),
+            Action::Wait(Check::Value("[data-onecalc='formula']", "=A1+A2")),
+            // The trial stays with A3 while the selection goes on.
+            Action::Click("[data-cell=C6]"),
+            Action::Wait(Check::Value("name-box", "C6")),
+            Action::Into("[data-onecalc='formula']", "=A1-A2"),
+            Action::Wait(Check::Text("[data-skin0='raw']", "-1")),
+            Action::Wait(Check::Text("[data-cell=A3]", "3")),
+            Action::Click("[data-command='explorer.apply']"),
+            Action::Wait(Check::TextContains("seam-review", "=A1-A2")),
+            Action::Wait(Check::Text("[data-cell=A3]", "3")),
+            Action::Click("[data-command='edit.apply-review']"),
+            Action::Wait(Check::Text("[data-cell=A3]", "-1")),
+            Action::Wait(Check::Text("[data-cell=A4]", "-2")),
+            Action::Wait(Check::Js("no other cell was written", "document.querySelector('[data-cell=C6]').textContent.trim() === ''")),
+            // A second formula from the same reading is refused.
+            Action::Into("[data-onecalc='formula']", "=A1*A2"),
+            Action::Wait(Check::Text("[data-skin0='raw']", "2")),
+            Action::Click("[data-command='explorer.apply']"),
+            Action::Wait(Check::TextContains("strip", "The workbook changed")),
+            Action::Wait(Check::Absent("[data-dnacalc='seam-review']")),
+            Action::Wait(Check::Text("[data-cell=A3]", "-1")),
+            Action::Click("[data-command='edit.undo']"),
+            Action::Wait(Check::Text("[data-cell=A3]", "3")),
+            // The search opens it on another cell.
+            Action::Click("[data-cell=A4]"),
+            Action::Click("[data-command='shell.search']"),
+            Action::Into("[aria-label='Find a command or cell']", "explore formula"),
+            Action::Click("[aria-label=Commands] [data-command='explorer.dock']"),
+            Action::Wait(Check::Text("explorer-caller", "Sheet1!A4")),
+            Action::Wait(Check::Text("explorer-inputs", "Reads A3 = 3")),
+            // A new workbook has no caller for it.
+            Action::Click("[data-command='file.page']"),
+            Action::Click("[data-dnacalc=file-page] [data-command='file.new']"),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Text("[data-cell=A1]", "")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc='explorer-dock']")],
+    },
+    Case {
+        name: "The Model map shows a small workbook whole, with inputs above their readers, and a click goes to the cell",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}mn"),
+            Action::Wait(Check::Rendered("[data-dialog='name-manager'][data-dialog-ready='true']", true)),
+            Action::Into("name-manager-name", "Start"),
+            Action::Into("name-manager-formula", "=Sheet1!$A$1"),
+            Action::Keys("name-manager-formula", "\u{e007}"),
+            Action::Wait(Check::TextContains("name-manager-list", "Start")),
+            Action::Keys("name-manager-name", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dialog='name-manager']")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "1\u{e007}2\u{e007}=Start+A2\u{e007}=A3*2\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A4]", "6")),
+            Action::Click("[data-command='view.map']"),
+            Action::Wait(Check::Js("all four cells are drawn with what they hold", r#"
+                [...document.querySelectorAll('[data-map-node]')].map((node) =>
+                    [node.dataset.mapNode, ...[...node.children].map((part) => part.textContent)].join(' ')).join('|')
+                    === 'port Start A1 · 1|input A2 2|formula A3 3 · =Start+A2|formula A4 6 · =A3*2'
+            "#)),
+            Action::Wait(Check::Js("each reader stands below what it reads", r#"(() => {
+                const top = (name) => document.querySelector(`[data-map-name='${name}']`).getBoundingClientRect().top;
+                return top('Start') === top('A2') && top('A2') < top('A3') && top('A3') < top('A4');
+            })()"#)),
+            Action::Wait(Check::Attr("[data-map-node-count]", "data-map-edge-count", "3")),
+            Action::Click("[data-command='map.connections']"),
+            Action::Wait(Check::Js("the arrows are listed from input to reader", r#"
+                [...document.querySelectorAll("[aria-label='Workbook connections'] li")].map((row) => row.textContent).join('|')
+                    === 'Start → A3|A2 → A3|A3 → A4'
+            "#)),
+            Action::Click("[data-map-name='A3']"),
+            Action::Wait(Check::Value("name-box", "A3")),
+            Action::Wait(Check::Attr("[data-map-name='A3']", "aria-pressed", "true")),
+            // An edit from here shows at once.
+            Action::Into("formula-bar", "=Start+A2+4"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::TextContains("[data-map-name='A4']", "14")),
+            Action::Click("[data-map-name='A3']"),
+            Action::Wait(Check::Value("name-box", "A3")),
+            // The sheet can still be opened, and left again.
+            Action::Click("[data-map-open='sheet']"),
+            Action::Wait(Check::TextContains("[data-map-coverage='formulas']", "2 outside runs")),
+            Action::Click("[data-map-open='workbook']"),
+            Action::Wait(Check::Rendered("[data-map-coverage='model']", true)),
+            Action::Click("[class~='dna-map-selection'] [data-command='view.classic']"),
+            Action::Wait(Check::Attr("[data-cell=A3]", "aria-selected", "true")),
+        ],
+        checks: &[
+            Check::Value("formula-bar", "=Start+A2+4"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
+    // U4.01, dc-t8a64.
+    Case {
+        name: "Inspector shows what a cell reads and what reads it, follows the direct keys and stays current",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Into("formula-bar", "1"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-cell=A2]"),
+            Action::Into("formula-bar", "2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-cell=A3]"),
+            Action::Into("formula-bar", "=A1+A2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-cell=A4]"),
+            Action::Into("formula-bar", "=A3*2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A4]", "6")),
+            Action::Click("[data-command='inspector.dock']"),
+            Action::Click("[data-cell=A3]"),
+            Action::Wait(Check::Text("[data-inspector=reads]", "ReadsSheet1!A11Sheet1!A22")),
+            Action::Wait(Check::Text("[data-inspector=readers]", "Read bySheet1!A46")),
+            Action::Wait(Check::Text("[data-inspector=follow-value]", "3")),
+            // The keys go to what the cell reads, and from there back to it.
+            Action::KeyChord("\u{e009}", "["),
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Wait(Check::Count("[data-cell][aria-selected=true]", 2)),
+            Action::Wait(Check::Text("[data-inspector=reads]", "ReadsNo cells")),
+            Action::Wait(Check::Text("[data-inspector=readers]", "Read bySheet1!A33")),
+            Action::KeyChord("\u{e009}", "]"),
+            Action::Wait(Check::Value("name-box", "A3")),
+            Action::KeyChord("\u{e009}", "]"),
+            Action::Wait(Check::Value("name-box", "A4")),
+            Action::Wait(Check::Text("[data-inspector=reads]", "ReadsSheet1!A33")),
+            Action::Wait(Check::Text("[data-inspector=readers]", "Read byNo cells")),
+            Action::KeyChord("\u{e009}", "["),
+            Action::Wait(Check::Value("name-box", "A3")),
+            // An input changes: the panel and the full view follow without a new selection.
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Text("[data-inspector=readers]", "Read bySheet1!A33")),
+            Action::Into("formula-bar", "5"),
+            Action::Keys("formula-bar", "\u{e009}\u{e007}\u{e000}"),
+            Action::Wait(Check::Text("[data-inspector=readers]", "Read bySheet1!A37")),
+            Action::Click("[data-command='inspector.enlarge']"),
+            Action::Wait(Check::Js("Inspector is the view", "__dnaProbe().view === 'inspector'")),
+            Action::Wait(Check::Text("[data-inspector=readers]", "Read bySheet1!A37")),
+            Action::Click("[data-inspector=readers] [data-command='inspector.reveal']"),
+            Action::Wait(Check::Text("[data-inspector=reads]", "ReadsSheet1!A15Sheet1!A22")),
+            // A conditional formula has a trace.
+            Action::Click("[data-command='view.classic']"),
+            Action::Click("[data-cell=B1]"),
+            Action::Into("formula-bar", "=COUNTIFS(A1:A4,\">4\")"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-cell=B1]"),
+            Action::Wait(Check::TextContains("[data-inspector=follow-trace]", "COUNTIFS · 3 of 4 match")),
+        ],
+        checks: &[Check::Text("[data-inspector=reads]", "ReadsSheet1!A1:A4")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 563;
+const DIALOG_CASES: usize = 566;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -25931,4 +26102,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("page-worksheets", 560),
     dialog_single_case("app-scope", 561),
     dialog_single_case("notebook-small", 562),
+    dialog_single_case("explore-formula", 563),
+    dialog_single_case("map-small", 564),
+    dialog_single_case("inspector-follow", 565),
 ];

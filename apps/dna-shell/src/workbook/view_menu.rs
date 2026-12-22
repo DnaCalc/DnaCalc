@@ -50,9 +50,16 @@ fn groups(session: Session) -> Vec<Vec<CommandNode>> {
         groups.push(vec![CommandNode::menu("views.beside", "Beside this view", beside)]);
     }
     let docks = session.docks();
+    let commands = session.command_descriptors();
+    // A tool about the selected cell is named by what it does with that cell.
+    let label = |dock: &dna_kit::DockSpec| match dock.panel.is_none() && !dock.movable {
+        true => commands.iter().find(|command| command.id == dock.command)
+            .map_or_else(|| dock.label.clone(), |command| command.label.clone()),
+        false => dock.label.clone(),
+    };
     let tools: Vec<_> = now.resolved.tools.iter()
         .filter_map(|command| docks.iter().find(|dock| dock.command == *command))
-        .map(|dock| CommandNode::toggle(&format!("{TOOL}{}", dock.id), &dock.label, &dock.command))
+        .map(|dock| CommandNode::toggle(&format!("{TOOL}{}", dock.id), &label(dock), &dock.command))
         .collect();
     if !tools.is_empty() {
         groups.push(tools);

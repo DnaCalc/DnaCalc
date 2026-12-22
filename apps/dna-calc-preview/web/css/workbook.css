@@ -1052,6 +1052,7 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
     background: var(--dna-paper-2);
 }
 .dna-explorer-dock > header button { margin-inline-start: auto; }
+.dna-explorer-inputs { margin: 0; padding: var(--dna-gap-2) var(--dna-gap-2) 0; overflow-wrap: anywhere; }
 .dna-explorer-dock .dna-fe-workbench { grid-template-columns: minmax(0, 1fr); }
 .dna-explorer-dock > [role=status] { padding-inline: var(--dna-gap-2); }
 .dna-book-dock-bottom { grid-column: 1 / -1; }
@@ -1117,6 +1118,12 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
     color: var(--dna-accent-ink);
     box-shadow: inset 0 -2px var(--dna-accent-ink);
 }
+.dna-inspector-follow { padding: var(--dna-gap-2) var(--dna-gap-3) 0; }
+.dna-inspector-follow p { margin: 0; }
+.dna-inspector-follow .dna-inspector-columns { margin-block-start: var(--dna-gap-2); }
+.dna-inspector .dna-inspector-follow ul { list-style: none; margin-block: var(--dna-gap-1) 0; padding: 0; }
+.dna-inspector-follow h3 { margin: 0; font-size: inherit; }
+.dna-inspector-follow [data-inspector=follow-trace] { margin-block-start: var(--dna-gap-2); }
 .dna-inspector-instrument { display: grid; gap: var(--dna-gap-3); padding: var(--dna-gap-3); }
 .dna-inspector-card {
     min-width: 0;
