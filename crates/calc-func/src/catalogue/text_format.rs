@@ -942,20 +942,29 @@ fn regex_up_to(
     case_sensitive: bool,
     limit: Option<usize>,
 ) -> Step<k::RegexMatches> {
+    let compiled = compiled_regex(site, text, pattern, case_sensitive)?;
+    compiled.matches(&text.to_string_lossy(), limit).map_err(|error| regex_exit(site, error))
+}
+
+/// `pattern`, ready to search `text`.
+fn compiled_regex(
+    site: &Site<'_>,
+    text: &ExcelText,
+    pattern: &ExcelText,
+    case_sensitive: bool,
+) -> Step<k::RegexPattern> {
     // Half of a surrogate pair is no text to PCRE2 (Excel 16.0.20625: REGEXTEST of one is #VALUE!).
     if !tk::is_well_formed(text) || !tk::is_well_formed(pattern) {
         return fail(WorksheetErrorCode::Value);
     }
-    k::regex_matches_up_to(
-        &text.to_string_lossy(),
-        &pattern.to_string_lossy(),
-        case_sensitive,
-        limit,
-    )
-    .map_err(|error| match error {
+    k::parse_regex_pattern(&pattern.to_string_lossy(), case_sensitive).map_err(|error| regex_exit(site, error))
+}
+
+fn regex_exit(site: &Site<'_>, error: k::PatternError) -> Exit {
+    match error {
         k::PatternError::Invalid => Exit::Error(WorksheetErrorCode::Value),
         k::PatternError::Unsupported => site.not_modelled(Some(1)),
-    })
+    }
 }
 
 fn regextest(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
@@ -989,6 +998,10 @@ fn regex_row(cells: Vec<CalcValue>) -> CalcValue {
     )
 }
 
+/// REGEXEXTRACT: the first match (return_mode 0), a row of every match (1) or a row of the first
+/// match's groups (2). A fraction of return_mode is cut off. Its value is checked once
+/// case_sensitivity is read and before the pattern is: `=REGEXEXTRACT("ab","a",3,1/0)` and
+/// `=REGEXEXTRACT("ab","[",3,1/0)` are #DIV/0! (Excel 16.0.20625, 2026-12-23).
 fn regexextract(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let text = text_arg(site, a, 0)?;
     let pattern = text_arg(site, a, 1)?;
@@ -998,40 +1011,34 @@ fn regexextract(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         0.0
     };
     let sensitive = case_sensitive(site, a, 3)?;
-    let k::RegexMatches {
-        chars,
-        found,
-        group_count,
-        ..
-    } = regex(site, &text, &pattern, sensitive, mode == 0.0 || mode == 2.0)?;
-    match (mode as i64, found.as_slice()) {
-        (0 | 1, []) => fail(WorksheetErrorCode::NA),
-        (0, [first, ..]) => Ok(regex_text(&chars, first.whole)),
-        // Fn5 regex003..005 settle the horizontal shape. Lifted fn2 roots078/079
-        // retain each call's first cell through the existing evaluator.
-        (1, matches) => Ok(regex_row(
-            matches
-                .iter()
-                .map(|m| regex_text(&chars, m.whole))
-                .collect(),
-        )),
-        // A group-free pattern is Value even without a match (fn5 regex001/006).
-        (2, _) if group_count == 0 => fail(WorksheetErrorCode::Value),
-        (2, [first, ..]) => Ok(regex_row(
-            first
-                .groups
-                .iter()
-                .map(|group| {
-                    group.map_or_else(
-                        || CalcValue::error(WorksheetErrorCode::NA),
-                        |range| regex_text(&chars, range),
-                    )
-                })
-                .collect(),
-        )),
-        (2, []) => fail(WorksheetErrorCode::NA),
-        _ => fail(WorksheetErrorCode::Value),
+    let (every_match, groups) = (mode == 1.0, mode == 2.0);
+    if !(mode == 0.0 || every_match || groups) {
+        return fail(WorksheetErrorCode::Value);
     }
+    let compiled = compiled_regex(site, &text, &pattern, sensitive)?;
+    // Groups of a pattern without any are #VALUE!, with a match or not (fn5 regex001/006).
+    if groups && compiled.group_count() == 0 {
+        return fail(WorksheetErrorCode::Value);
+    }
+    let k::RegexMatches { chars, found, .. } = compiled
+        .matches(&text.to_string_lossy(), (!every_match).then_some(1))
+        .map_err(|error| regex_exit(site, error))?;
+    let Some(first) = found.first() else {
+        return fail(WorksheetErrorCode::NA);
+    };
+    // Fn5 regex003..005 settle the horizontal shape. Lifted fn2 roots078/079
+    // retain each call's first cell through the existing evaluator.
+    Ok(if every_match {
+        regex_row(found.iter().map(|m| regex_text(&chars, m.whole)).collect())
+    } else if groups {
+        let group = |range: &Option<_>| match range {
+            Some(range) => regex_text(&chars, *range),
+            None => CalcValue::error(WorksheetErrorCode::NA),
+        };
+        regex_row(first.groups.iter().map(group).collect())
+    } else {
+        regex_text(&chars, first.whole)
+    })
 }
 
 /// REGEXREPLACE: the selected matches replaced, the replacement read as PCRE2's extended
