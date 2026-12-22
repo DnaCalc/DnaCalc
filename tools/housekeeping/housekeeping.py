@@ -199,7 +199,11 @@ def check_stopped(hosts, open_beads):
         with open(os.path.join(lane, 'loop.log'), errors='replace') as f:
             ended = re.search(r'(loop done|end exit 0)$', f.read().rstrip())  # 16 Dec: one-shot lanes such as wck1 end so
         if not ended and f' {pid} ' not in (run('tasklist', '/NH', '/FI', f'PID eq {pid}') or ''):
-            yield 60, f'the Windows lane {os.path.basename(lane)} died without finishing'
+            # 22 Dec: vbe2 died on 10 Dec asking the owner for four minutes at the keyboard; that ask was listed two days, then never again
+            report = os.path.join(lane, 'report.md')
+            filed = any('owner-question' in (b.get('labels') or []) and os.path.basename(lane) in b['title'] for b in open_beads)
+            asks = not filed and os.path.exists(report) and re.search(r'^#+ *For the owner', open(report, encoding='utf-8', errors='replace').read(), re.M | re.I)
+            yield 60, f'the Windows lane {os.path.basename(lane)} died without finishing' + ('; its report asks the owner for something: put each ask in an owner-question bead' if asks else '')
 
 
 def check_stale(hosts, open_beads):
