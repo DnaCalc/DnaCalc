@@ -16,6 +16,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::rc::Rc;
+use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct CommandId(pub Cow<'static, str>);
@@ -421,45 +422,126 @@ pub struct Keymap {
     bindings: Vec<Binding>,
     /// The keys each view document brings, apart so that one can be replaced or removed whole.
     views: BTreeMap<ViewId, Vec<Binding>>,
-    key_tips: Option<(ViewId, &'static [KeyTip])>,
+    /// Each view's own, made from its resolved profile.
+    key_tips: BTreeMap<ViewId, Arc<KeyTree>>,
 }
 
-/// One entry in the active view's Deck profile. Paths hold space-delimited key names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// One key tip. Paths hold space-delimited key names.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeyTip {
-    pub path: &'static str,
-    pub label: &'static str,
+    pub path: String,
+    pub label: String,
     pub action: KeyTipAction,
     pub hidden: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KeyTipAction {
     Group,
-    Command(&'static str),
+    Command(String),
     /// Runs a command while keeping the next keys available on this path.
-    CommandGroup(&'static str),
+    CommandGroup(String),
     /// Resolve this numbered tip through the same binding as Alt plus its digit.
     QuickAccess,
-    NotModelled { owner: &'static str },
+    NotModelled { owner: String },
 }
 
-impl KeyTip {
-    pub fn key(self) -> &'static str {
-        self.path.rsplit(' ').next().expect("a tip contains a key")
+/// The key tips of one resolved profile as a prefix tree. A control can have a tip of several keys (`H F P`),
+/// so a path can stop between two tips.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyTree {
+    /// In reading order.
+    tips: Vec<KeyTip>,
+    /// The tree's nodes: the keys that go on from each, and the tip that ends there. The first is the root.
+    nodes: Vec<KeyNode>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct KeyNode {
+    next: BTreeMap<String, usize>,
+    tip: Option<usize>,
+}
+
+/// A tip that shows at some path, with the keys still to press.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyChoice {
+    pub keys: String,
+    pub tip: KeyTip,
+}
+
+impl KeyTree {
+    /// Of two tips with one path the first counts; the profile's check reports the second.
+    pub fn new(tips: impl IntoIterator<Item = KeyTip>) -> Self {
+        let mut tree = Self { tips: Vec::new(), nodes: vec![KeyNode::default()] };
+        for tip in tips {
+            let mut at = 0;
+            for key in tip.path.split(' ') {
+                at = match tree.nodes[at].next.get(key) {
+                    Some(next) => *next,
+                    None => {
+                        tree.nodes.push(KeyNode::default());
+                        let new = tree.nodes.len() - 1;
+                        tree.nodes[at].next.insert(key.to_owned(), new);
+                        new
+                    }
+                };
+            }
+            if tree.nodes[at].tip.is_none() {
+                tree.nodes[at].tip = Some(tree.tips.len());
+                tree.tips.push(tip);
+            }
+        }
+        tree
+    }
+
+    pub fn tips(&self) -> &[KeyTip] {
+        &self.tips
+    }
+
+    fn node(&self, path: &str) -> Option<usize> {
+        path.split(' ').filter(|key| !key.is_empty()).try_fold(0, |at, key| self.nodes[at].next.get(key).copied())
+    }
+
+    /// The tip that ends at exactly this path.
+    pub fn tip(&self, path: &str) -> Option<&KeyTip> {
+        self.nodes[self.node(path)?].tip.map(|tip| &self.tips[tip])
+    }
+
+    /// The path after one more key, or `None` when no tip goes on with it. Letters match in either case.
+    pub fn step(&self, path: &str, key: &str) -> Option<String> {
+        let (key, _) = self.nodes[self.node(path)?].next.iter().find(|(known, _)| known.eq_ignore_ascii_case(key))?;
+        Some(if path.is_empty() { key.clone() } else { format!("{path} {key}") })
+    }
+
+    /// The tips that show at a path, in reading order: every tip that can still be reached from it without
+    /// passing another tip.
+    pub fn choices(&self, path: &str) -> Vec<KeyChoice> {
+        let Some(at) = self.node(path) else { return Vec::new() };
+        let mut found = Vec::new();
+        let mut open: Vec<usize> = self.nodes[at].next.values().copied().collect();
+        while let Some(at) = open.pop() {
+            match self.nodes[at].tip {
+                Some(tip) => found.push(tip),
+                None => open.extend(self.nodes[at].next.values()),
+            }
+        }
+        found.sort_unstable();
+        found
+            .into_iter()
+            .map(|tip| &self.tips[tip])
+            .map(|tip| KeyChoice { keys: tip.path[path.len()..].trim_start().to_owned(), tip: tip.clone() })
+            .collect()
     }
 }
 
 impl Keymap {
-    pub fn set_key_tips(&mut self, view: ViewId, tips: &'static [KeyTip]) {
-        self.key_tips = Some((view, tips));
+    /// Gives a view its key tips, in place of the ones it had.
+    pub fn set_key_tips(&mut self, view: ViewId, tips: Arc<KeyTree>) {
+        self.key_tips.insert(view, tips);
     }
 
-    pub fn key_tips(&self, view: &ViewId) -> &'static [KeyTip] {
-        self.key_tips
-            .as_ref()
-            .filter(|(owner, _)| owner == view)
-            .map_or(&[], |(_, tips)| *tips)
+    pub fn key_tips(&self, view: &ViewId) -> Option<&Arc<KeyTree>> {
+        self.key_tips.get(view)
     }
 
     /// Adds a built-in binding. Within one layer a later binding wins.

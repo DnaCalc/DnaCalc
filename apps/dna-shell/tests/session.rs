@@ -951,7 +951,7 @@ fn classic_fill_menu_copies_from_the_bottom_and_right_edges() {
         for key in ["F10", "h", "f", "i"] {
             assert!(page.press(key, Focus::Stage));
         }
-        assert_eq!(session.key_tip_path(), Some("H F I"));
+        assert_eq!(session.key_tip_path().as_deref(), Some("H F I"));
     };
 
     session.select_cell(page.at(1, 2));
@@ -1078,7 +1078,7 @@ fn classic_key_tips_keep_the_excel_path_and_return_to_the_grid() {
     assert_eq!(session.mode(), InputMode::KeyTips);
     assert!(page.press("Tab", Focus::Stage));
     assert!(page.press("ArrowRight", Focus::Stage));
-    assert_eq!(session.key_tip_path(), Some(""));
+    assert_eq!(session.key_tip_path().as_deref(), Some(""));
     assert_eq!(session.active(), Some(page.at(1, 1)));
     assert_eq!(session.stamp().unwrap().model, model);
     for key in ["h", "o", "Escape", "o", "i"] {
@@ -1129,9 +1129,9 @@ fn classic_key_tips_keep_the_excel_path_and_return_to_the_grid() {
 fn a_skins_alt_digits_work_in_a_view_made_from_it_and_not_in_classic() {
     let page = Page::open();
     let session = page.session;
-    let key_tips = || session.key_tip_choices().into_iter().map(|tip| tip.key()).collect::<Vec<_>>();
+    let key_tips = || session.key_tip_choices().into_iter().map(|choice| choice.keys).collect::<Vec<_>>();
     assert!(page.press("F10", Focus::Stage));
-    assert!(!key_tips().contains(&"1"));
+    assert!(!key_tips().contains(&"1".to_owned()));
     assert!(page.press("Escape", Focus::Stage));
 
     let skin = serde_json::json!({
@@ -1152,7 +1152,7 @@ fn a_skins_alt_digits_work_in_a_view_made_from_it_and_not_in_classic() {
     try_on(&page, &skin);
     assert!(!page.press("Alt+1", Focus::Stage), "Classic keeps Excel's keys");
     assert!(page.press("F10", Focus::Stage));
-    assert!(!key_tips().contains(&"1"));
+    assert!(!key_tips().contains(&"1".to_owned()));
     assert!(page.press("Escape", Focus::Stage));
 
     make_view(&page);

@@ -23,7 +23,7 @@ use dna_skin_runtime::client::{Changes, Client, EditSession, EditSurface, Seam, 
 use dna_skin_runtime::commands::takes_skin;
 use dna_skin_runtime::commands::{
     Chord, CommandDescriptor, CommandError, CommandId, CommandSpec, CommandState, CommandTable, Context, Fact, InputMode, Invocation,
-    KeyInput, KeyTip, KeyTipAction, Keymap, Layer, Resolution, StateFacts, When,
+    KeyChoice, KeyInput, KeyTip, KeyTipAction, KeyTree, Keymap, Layer, Resolution, StateFacts, When,
 };
 use leptos::prelude::*;
 use std::any::{Any, TypeId};
@@ -209,7 +209,7 @@ pub struct Session {
     mount: Option<mounts::MountId>,
     /// What this window offers. `None` in a surface that follows no arrangement.
     arrangement: RwSignal<Option<WindowArrangement>>,
-    tip_path: RwSignal<Option<&'static str>>,
+    tip_path: RwSignal<Option<String>>,
 }
 
 impl FormulaPort for Session {
@@ -2043,11 +2043,22 @@ impl Session {
             .bind(layer, when, chord, command);
     }
 
-    pub fn set_key_tips(self, view: ViewId, tips: &'static [KeyTip]) {
+    /// Gives a view the key tips of its resolved ribbon profile, in place of the ones it had. An open path
+    /// that is no longer there closes.
+    pub fn set_key_tips(self, view: ViewId, tips: std::sync::Arc<KeyTree>) {
+        let gone = self.view.get_untracked() == view
+            && self.tip_path.get_untracked().is_some_and(|path| !path.is_empty() && tips.choices(&path).is_empty() && tips.tip(&path).is_none());
         self.inner().keymap.borrow_mut().set_key_tips(view, tips);
+        if gone {
+            self.dismiss_key_tips();
+        }
     }
 
-    pub fn key_tip_path(self) -> Option<&'static str> {
+    fn key_tree(self, view: &ViewId) -> Option<std::sync::Arc<KeyTree>> {
+        self.inner().keymap.borrow().key_tips(view).cloned()
+    }
+
+    pub fn key_tip_path(self) -> Option<String> {
         self.tip_path.get()
     }
 
@@ -2057,28 +2068,31 @@ impl Session {
         }
     }
 
-    pub fn key_tip_choices(self) -> Vec<KeyTip> {
+    /// The tips that show now. One with two keys, such as Format Painter's F P, shows both until the first
+    /// is pressed.
+    pub fn key_tip_choices(self) -> Vec<KeyChoice> {
         let Some(path) = self.key_tip_path() else {
             return Vec::new();
         };
         self.skin.track();
-        self.inner().keymap.borrow().key_tips(&self.view()).iter()
-            .copied()
-            .filter(|tip| tip.path.rsplit_once(' ').map_or("", |(parent, _)| parent) == path)
-            .filter(|tip| !tip.hidden)
-            .filter(|tip| tip.action != KeyTipAction::QuickAccess
-                || self.quick_access_command(tip.key()).is_some())
+        self.key_tree(&self.view())
+            .map(|tree| tree.choices(&path))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|choice| !choice.tip.hidden)
+            .filter(|choice| choice.tip.action != KeyTipAction::QuickAccess
+                || self.quick_access_command(&choice.keys).is_some())
             .collect()
     }
 
-    pub fn key_tip_label(self, tip: KeyTip) -> String {
+    pub fn key_tip_label(self, tip: &KeyTip) -> String {
         if tip.action == KeyTipAction::QuickAccess
-            && let Some(command) = self.quick_access_command(tip.key())
+            && let Some(command) = self.quick_access_command(&tip.path)
             && let Some(spec) = self.inner().commands.borrow().spec(&command)
         {
             return spec.label.to_string();
         }
-        tip.label.into()
+        tip.label.clone()
     }
 
     fn quick_access_command(self, digit: &str) -> Option<CommandId> {
@@ -2105,16 +2119,15 @@ impl Session {
             return false;
         };
         let view = self.view.get_untracked();
-        let command_group = self.inner().keymap.borrow().key_tips(&view).iter().any(|tip| {
-            tip.path == path && matches!(tip.action, KeyTipAction::CommandGroup(_))
-        });
+        let command_group = self.key_tree(&view)
+            .is_some_and(|tree| tree.tip(&path).is_some_and(|tip| matches!(tip.action, KeyTipAction::CommandGroup(_))));
         if command_group && close_group_dialog() {
             self.dismiss_key_tips();
             return true;
         }
-        self.tip_path.set(match path {
+        self.tip_path.set(match path.as_str() {
             "" => None,
-            _ => Some(path.rsplit_once(' ').map_or("", |(parent, _)| parent)),
+            path => Some(path.rsplit_once(' ').map_or("", |(parent, _)| parent).to_owned()),
         });
         true
     }
@@ -2122,43 +2135,51 @@ impl Session {
     pub fn toggle_key_tips(self) {
         let context = self.context();
         if matches!(context.mode, InputMode::Ready | InputMode::KeyTips)
-            && !self.inner().keymap.borrow().key_tips(&context.view).is_empty()
+            && self.inner().keymap.borrow().key_tips(&context.view).is_some()
         {
-            self.tip_path.update(|path| *path = path.is_none().then_some(""));
+            self.tip_path.update(|path| *path = path.is_none().then(String::new));
         }
     }
 
+    /// Presses one key while the key tips show. A key that no tip goes on with does nothing.
     pub fn choose_key_tip(self, key: &str) {
         let Some(path) = self.tip_path.get_untracked() else {
             return;
         };
-        let at = self.view.get_untracked();
-        let next = self.inner().keymap.borrow().key_tips(&at).iter().copied().find(|tip| {
-            tip.path.rsplit_once(' ').map_or("", |(parent, _)| parent) == path
-                && tip.key().eq_ignore_ascii_case(key)
-        });
-        if let Some(tip) = next {
-            match tip.action {
-                KeyTipAction::Group => self.tip_path.set(Some(tip.path)),
-                KeyTipAction::Command(id) => {
+        let Some(tree) = self.key_tree(&self.view.get_untracked()) else {
+            return;
+        };
+        let Some(path) = tree.step(&path, key) else {
+            return;
+        };
+        match tree.tip(&path).cloned() {
+            Some(tip) => self.take_key_tip(tip),
+            None => self.tip_path.set(Some(path)),
+        }
+    }
+
+    /// Does what a shown tip does, as a click on it asks.
+    pub fn take_key_tip(self, tip: KeyTip) {
+        match tip.action {
+            KeyTipAction::Group => self.tip_path.set(Some(tip.path)),
+            KeyTipAction::Command(id) => {
+                self.dismiss_key_tips();
+                let _ = self.run(&Invocation::of(CommandId::from(id.as_str())));
+            }
+            KeyTipAction::CommandGroup(id) => {
+                self.dismiss_key_tips();
+                let _ = self.run(&Invocation::of(CommandId::from(id.as_str())));
+                self.tip_path.set(Some(tip.path));
+            }
+            KeyTipAction::QuickAccess => {
+                if let Some(command) = self.quick_access_command(&tip.path) {
                     self.dismiss_key_tips();
-                    let _ = self.command(id);
+                    let _ = self.run(&Invocation::of(command));
                 }
-                KeyTipAction::CommandGroup(id) => {
-                    self.dismiss_key_tips();
-                    let _ = self.command(id);
-                    self.tip_path.set(Some(tip.path));
-                }
-                KeyTipAction::QuickAccess => {
-                    if let Some(command) = self.quick_access_command(tip.key()) {
-                        self.dismiss_key_tips();
-                        let _ = self.run(&Invocation::of(command));
-                    }
-                }
-                KeyTipAction::NotModelled { owner } => {
-                    self.dismiss_key_tips();
-                    self.refuse(Refusal::NotModelled { owner: owner.into(), what: tip.label.into() });
-                }
+            }
+            KeyTipAction::NotModelled { owner } => {
+                self.dismiss_key_tips();
+                self.refuse(Refusal::NotModelled { owner, what: tip.label });
             }
         }
     }
@@ -2496,7 +2517,7 @@ impl Session {
         if input.key == "Alt" && deck_keys
             && matches!(context.mode, InputMode::Ready | InputMode::KeyTips)
             && !input.ctrl && !input.shift && !input.meta && !input.alt_graph && !input.composing
-            && (!self.inner().keymap.borrow().key_tips(&context.view).is_empty() || self.menus_answer_alt())
+            && (self.inner().keymap.borrow().key_tips(&context.view).is_some() || self.menus_answer_alt())
         {
             self.inner().alt_tap.set(true);
             return true;

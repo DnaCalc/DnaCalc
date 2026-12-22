@@ -785,8 +785,7 @@ pub fn ribbon_group_spec() -> BlockSpec {
 pub fn ribbon_group(profile: Option<&str>, group: &str) -> Result<(String, Vec<CommandNode>), String> {
     use dna_skin_runtime::ribbon::RibbonProfile;
     let name = profile.unwrap_or(&RibbonProfile::excel().id);
-    let profile = RibbonProfile::named(name).ok_or_else(|| format!("There is no ribbon profile {name}"))?;
-    let resolved = profile.resolve();
+    let resolved = RibbonProfile::resolved(name).ok_or_else(|| format!("There is no ribbon profile {name}"))?;
     let place = resolved.control(group).ok_or_else(|| format!("The profile {name} has no place {group}"))?;
     let nodes = resolved.nodes(group);
     if nodes.is_empty() {
