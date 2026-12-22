@@ -548,6 +548,7 @@ impl WorkbookEvents {
                     route: facility.route,
                 }
             }
+            Err(ProcedureError::Waiting) => unreachable!("only a nested procedure waits for its caller"),
             Err(ProcedureError::Budget) => {
                 Outcome::Failed("the step budget was exhausted".into())
             }
@@ -729,6 +730,10 @@ impl WorkbookEvents {
         use calc_skin::{ViewId, ViewRequest};
         use calc_object_model::{AutoError, AutoValue};
 
+        // The procedure this call started waited for the page. The names below may mean something else by now.
+        if let Some(result) = RunDepth::enter().and_then(|_depth| self.project.resume_procedure(self.max_steps)) {
+            return run_result(name, result);
+        }
         let verb = name.trim();
         if verb.eq_ignore_ascii_case("DnaCalc.View.Select") || verb.eq_ignore_ascii_case("DnaCalc.Select") {
             let [address] = arguments else {
@@ -840,42 +845,53 @@ impl WorkbookEvents {
         };
         let (result, _denials) =
             self.project.run_procedure_recorded(&entry.module, &entry.name, &args, self.max_steps);
-        match result {
-            Ok(ProcedureResult::Empty) => Ok(AutoValue::Empty),
-            Ok(ProcedureResult::Bool(b)) => Ok(AutoValue::Bool(b)),
-            Ok(ProcedureResult::Number(n)) => Ok(AutoValue::R8(n)),
-            Ok(ProcedureResult::Text(t)) => Ok(AutoValue::Text(calc_value::ExcelText::from_utf16_code_units(t.encode_utf16().collect()))),
-            Ok(ProcedureResult::Other(kind)) => Err(AutoError::not_modelled(
-                format!("_Application.Run returning a {kind} value"),
-                "dc-oxh8w",
-            )),
-            Err(ProcedureError::Runtime { number, description, .. }) => {
-                Err(AutoError::excel(number, description))
-            }
-            Err(ProcedureError::Refused(reason)) => {
-                let (member, owner) = split_refusal(&reason);
-                Err(AutoError::not_modelled(member, interned(owner)))
-            }
-            Err(ProcedureError::NotAvailableHere { facility, member }) => {
-                Err(AutoError::NotAvailableHere {
-                    subject: member,
-                    capability: facility.capability,
-                    route: facility.route,
-                })
-            }
-            Err(ProcedureError::Arguments) => Err(AutoError::excel(
-                1004,
-                format!("Cannot run the macro '{name}' with these arguments."),
-            )),
-            Err(ProcedureError::Backend(why)) if why.contains("reentry") => {
-                // CalcVBA's dynamic call is not reentrant (dc-80m0f).
-                Err(AutoError::not_modelled(
-                    "_Application.Run of a project procedure from a running procedure",
-                    "dc-oxh8w",
-                ))
-            }
-            Err(other) => Err(AutoError::excel(1004, format!("Application.Run: {other:?}"))),
+        run_result(name, result)
+    }
+}
+
+/// What `Application.Run` of `name` returns.
+fn run_result(
+    name: &str,
+    result: Result<ProcedureResult, ProcedureError>,
+) -> Result<calc_object_model::AutoValue, calc_object_model::AutoError> {
+    use calc_object_model::{AutoError, AutoValue};
+    match result {
+        Ok(ProcedureResult::Empty) => Ok(AutoValue::Empty),
+        Ok(ProcedureResult::Bool(b)) => Ok(AutoValue::Bool(b)),
+        Ok(ProcedureResult::Number(n)) => Ok(AutoValue::R8(n)),
+        Ok(ProcedureResult::Text(t)) => Ok(AutoValue::Text(calc_value::ExcelText::from_utf16_code_units(t.encode_utf16().collect()))),
+        Ok(ProcedureResult::Other(kind)) => Err(AutoError::not_modelled(
+            format!("_Application.Run returning a {kind} value"),
+            "dc-oxh8w",
+        )),
+        Err(ProcedureError::Runtime { number, description, .. }) => {
+            Err(AutoError::excel(number, description))
         }
+        Err(ProcedureError::Refused(reason)) => {
+            let (member, owner) = split_refusal(&reason);
+            Err(AutoError::not_modelled(member, interned(owner)))
+        }
+        Err(ProcedureError::NotAvailableHere { facility, member }) => {
+            Err(AutoError::NotAvailableHere {
+                subject: member,
+                capability: facility.capability,
+                route: facility.route,
+            })
+        }
+        // No VBA code sees this one: the calling procedure waits at the call.
+        Err(ProcedureError::Waiting) => Err(AutoError::excel(5, "The macro waits for an answer")),
+        Err(ProcedureError::Arguments) => Err(AutoError::excel(
+            1004,
+            format!("Cannot run the macro '{name}' with these arguments."),
+        )),
+        Err(ProcedureError::Backend(why)) if why.contains("reentry") => {
+            // CalcVBA's dynamic call is not reentrant (dc-80m0f).
+            Err(AutoError::not_modelled(
+                "_Application.Run of a project procedure from a running procedure",
+                "dc-oxh8w",
+            ))
+        }
+        Err(other) => Err(AutoError::excel(1004, format!("Application.Run: {other:?}"))),
     }
 }
 
