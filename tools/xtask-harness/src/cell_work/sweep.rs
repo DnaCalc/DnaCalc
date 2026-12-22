@@ -536,6 +536,23 @@ fn check(unit: &mut Unit, hands: &mut dyn Hands) -> Result<At, End> {
     Ok(At::Land)
 }
 
+/// Pulls. Another run may have ticked its functions meanwhile: where only the two lists conflict,
+/// master's stand, and this unit's rows are written into them afterwards.
+fn pull_lists(root: &Path) -> Result<(), String> {
+    let Err(why) = git(root, &["pull", "-q", "--no-rebase", "--no-edit"]) else { return Ok(()) };
+    let open = git(root, &["diff", "--name-only", "--diff-filter=U"])?;
+    let mut files = open.lines().peekable();
+    if files.peek().is_none() || files.any(|file| ![LIST, LEFT].contains(&file)) {
+        let _ = git(root, &["merge", "--abort"]);
+        return Err(why);
+    }
+    for file in open.lines() {
+        git(root, &["checkout", "-q", "--theirs", "--", file])?;
+        git(root, &["add", "--", file])?;
+    }
+    git(root, &["commit", "-q", "--no-edit"]).map(drop)
+}
+
 /// Whether two answers are numbers a few units in the last place apart.
 fn last_bit(excel: &Value, ours: &Value) -> bool {
     let bits = |answer: &Value| {
@@ -657,9 +674,7 @@ impl Real {
         let root = &self.clone.root;
         let mut last = String::new();
         for _ in 0..REPAIRS {
-            git(root, &["pull", "-q", "--no-rebase", "--no-edit"]).inspect_err(|_| {
-                let _ = git(root, &["merge", "--abort"]);
-            })?;
+            pull_lists(root)?;
             let read = |file: &str| std::fs::read_to_string(root.join(file)).map_err(|e| format!("{file}: {e}"));
             let mut rows = read_list(&read(LIST)?)?;
             for done in &unit.rows {

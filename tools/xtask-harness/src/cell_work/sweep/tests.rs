@@ -316,3 +316,42 @@ fn the_list_holds_every_worksheet_function_and_nothing_else() {
         .collect();
     assert_eq!(listed.symmetric_difference(&declared).collect::<Vec<_>>(), Vec::<&&str>::new());
 }
+
+#[test]
+fn two_runs_that_tick_neighbouring_rows_both_keep_theirs() {
+    let base = std::env::temp_dir().join(format!("cells-sweep-git-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let (one, two) = (base.join("one"), base.join("two"));
+    let list = |states: [State; 2]| write_list(&[row("PRICE", states[0]), row("YIELD", states[1])]);
+    let put = |root: &Path, file: &str, text: &str| {
+        std::fs::write(root.join(file), text).unwrap();
+        git(root, &["add", "-A"]).unwrap();
+        git(root, &["commit", "-q", "-m", "x"]).unwrap();
+    };
+    std::fs::create_dir_all(&base).unwrap();
+    git(&base, &["init", "-q", "--bare", "-b", "master", "origin.git"]).unwrap();
+    for name in ["one", "two"] {
+        git(&base, &["clone", "-q", "origin.git", name]).unwrap();
+        for (key, value) in [("user.name", "t"), ("user.email", "t@example.invalid"), ("commit.gpgsign", "false")] {
+            git(&base.join(name), &["config", key, value]).unwrap();
+        }
+        if name == "one" {
+            std::fs::create_dir_all(one.join("crates/calc-func")).unwrap();
+            put(&one, LIST, &list([State::Check, State::Check]));
+            git(&one, &["push", "-q", "origin", "HEAD:master"]).unwrap();
+        }
+    }
+    put(&one, LIST, &list([State::Ticked, State::Check]));
+    git(&one, &["push", "-q", "origin", "HEAD:master"]).unwrap();
+    put(&two, LIST, &list([State::Check, State::Ticked]));
+    pull_lists(&two).unwrap();
+    // Master's list stands; the caller writes its own rows into it.
+    assert_eq!(std::fs::read_to_string(two.join(LIST)).unwrap(), list([State::Ticked, State::Check]));
+    // A conflict anywhere else is left to a person, with nothing half merged.
+    put(&one, "code.rs", "one");
+    git(&one, &["push", "-q", "origin", "HEAD:master"]).unwrap();
+    put(&two, "code.rs", "two");
+    assert!(pull_lists(&two).is_err());
+    assert_eq!(git(&two, &["status", "--porcelain"]).unwrap(), "");
+    std::fs::remove_dir_all(&base).unwrap();
+}
