@@ -24,20 +24,33 @@ pub(super) fn layout(
     viewport: RwSignal<(i32, i32)>,
     worksheet: impl IntoView,
 ) -> impl IntoView {
+    observe(grid, content, move |size| {
+        if viewport.get_untracked() != size {
+            viewport.set(size);
+        }
+        super::paging::follow(session);
+    });
+
+    view! {
+        <div class="dna-sheet-scroll-layout">
+            {worksheet}
+            {thumb(session, Axis::Row, grid)}
+            {thumb(session, Axis::Column, grid)}
+        </div>
+    }
+}
+
+/// Calls `resized` with the grid's client size once it is on the page and whenever it or its content has
+/// another size.
+pub(super) fn observe(grid: NodeRef<Div>, content: NodeRef<Div>, resized: impl Fn((i32, i32)) + Clone + 'static) {
     let observer = StoredValue::new_local(None::<(ResizeObserver, Closure<dyn FnMut()>)>);
     Effect::new(move |_| {
         if let (Some(grid), Some(content)) = (grid.get(), content.get())
             && observer.with_value(Option::is_none)
         {
             let update = {
-                let grid = grid.clone();
-                move || {
-                    let size = (grid.client_width(), grid.client_height());
-                    if viewport.get_untracked() != size {
-                        viewport.set(size);
-                    }
-                    super::paging::follow(session);
-                }
+                let (grid, resized) = (grid.clone(), resized.clone());
+                move || resized((grid.client_width(), grid.client_height()))
             };
             update();
             let callback = Closure::<dyn FnMut()>::new(update);
@@ -55,14 +68,6 @@ pub(super) fn layout(
             }
         })
     });
-
-    view! {
-        <div class="dna-sheet-scroll-layout">
-            {worksheet}
-            {thumb(session, Axis::Row, grid)}
-            {thumb(session, Axis::Column, grid)}
-        </div>
-    }
 }
 
 fn thumb(session: dna_kit::Session, axis: Axis, grid: NodeRef<Div>) -> impl IntoView {

@@ -109,7 +109,10 @@ fn complex_of(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<ParsedCo
         CoreRef::Logical(_) => fail(WorksheetErrorCode::Value),
         CoreRef::Error(code) => fail(code),
         CoreRef::Empty | CoreRef::Missing => Ok(ParsedComplex::new(0.0, 0.0, None)),
-        CoreRef::Array(_) | CoreRef::Reference(_) => Err(site.not_modelled(Some(index))),
+        // An array an array holds as an element is no complex number (Excel 16.0.20625:
+        // IMSUM(GROUPBY({1;2},{3;4},LAMBDA(x,x),0,0)) is #VALUE!, with {"3i";"4i"} too).
+        CoreRef::Array(_) => fail(WorksheetErrorCode::Value),
+        CoreRef::Reference(_) => Err(site.not_modelled(Some(index))),
     }
 }
 

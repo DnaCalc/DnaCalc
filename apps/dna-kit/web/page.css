@@ -34,6 +34,11 @@
     gap: var(--dna-gap-3);
     align-items: start;
 }
+.dna-page-scope { margin-block: var(--dna-gap-3); }
+.dna-page-scope > summary > h2 { display: inline; }
+.dna-page-scope h3 { margin-block: var(--dna-gap-3) var(--dna-gap-1); font-size: 1rem; }
+.dna-page-scope ul { display: grid; gap: var(--dna-gap-1); margin: 0; padding-inline-start: var(--dna-gap-4); }
+.dna-page-scope :is(section > p, section li) { margin: 0; overflow-wrap: anywhere; }
 .dna-page-control { display: grid; gap: var(--dna-gap-1); }
 .dna-page-control-selected {
     outline: 2px solid var(--dna-amber-ink);

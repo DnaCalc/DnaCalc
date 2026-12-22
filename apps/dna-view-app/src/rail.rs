@@ -130,13 +130,20 @@ fn add_object(session: Session, command: &'static str, name: String, args: serde
 fn pick_cell(session: Session, at: Key, detail: Option<&'static str>) -> impl IntoView {
     view! {
         <li>
-            <button type="button" data-command=PICK on:click=move |_| {
-                let _ = session.run(&Invocation {
-                    command: CommandId::new(PICK),
-                    args: serde_json::to_value(at).expect("cell identities serialize"),
-                });
-            }>{qualified(session, at)}</button>
+            {pick_button(session, at, qualified(session, at))}
             <small>{detail}</small>
         </li>
+    }
+}
+
+/// A button that selects the worksheet cell `at`.
+pub(super) fn pick_button(session: Session, at: Key, address: Option<String>) -> impl IntoView {
+    view! {
+        <button type="button" data-command=PICK on:click=move |_| {
+            let _ = session.run(&Invocation {
+                command: CommandId::new(PICK),
+                args: serde_json::to_value(at).expect("cell identities serialize"),
+            });
+        }>{address}</button>
     }
 }

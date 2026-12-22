@@ -1677,6 +1677,16 @@ pub(crate) fn prepare(
                     areas.extend(touched.iter().copied());
                     ranges_with_metadata.extend(touched);
                 }
+                ModelChange::StepIndent { areas: selected, more } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Change the indent as one workbook change"));
+                    }
+                    let (prepared, touched) = crate::cell_format::step_indent(state, selected, *more, request.selection_seq.is_some())?;
+                    edits.extend(prepared);
+                    areas.extend(touched.iter().copied());
+                    ranges_with_metadata.extend(touched);
+                }
                 ModelChange::MergeAcross { areas: selected } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {

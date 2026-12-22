@@ -2,17 +2,16 @@
 //! No view has its own. The value travels as the command's argument.
 
 use calc_skin::grid::Sheet;
-use calc_skin::{CellFormatFacts, CellFormatting, FormatColor, HorizontalAlignment, Operation};
+use calc_skin::{CellFormatFacts, CellFormatting, FormatColor, HorizontalAlignment, ModelChange, Operation};
 use dna_kit::commands::{Args, StateBinding};
 use dna_kit::dialogs::number_format::{self, Choices};
 use dna_kit::{Session, ViewCommand};
 use serde_json::{Value, json};
 
-use super::{change_cell_format, format_batch, selected_areas};
+use super::{change_cell_format, format_batch, model_batch, selected_areas};
 
 /// The most decimals Format Cells offers.
 const MAX_DECIMALS: usize = 30;
-const MAX_INDENT: u16 = 250;
 /// Windows' limit on a font's name, which Excel's Font box keeps.
 const MAX_FONT_NAME: usize = 31;
 
@@ -32,6 +31,15 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
     // A step from what the cells have now.
     let step = |id, label: &'static str, next: fn(&CellFormatting, &CellFormatFacts) -> Option<CellFormatting>| {
         edits(ViewCommand::new(view, id, label, &[], move |_| change_cell_format(session, label, next)))
+    };
+    // The host steps each cell from its own level.
+    let indent = |id, label: &'static str, more| {
+        edits(ViewCommand::new(view, id, label, &[], move |_| {
+            let areas = selected_areas(session);
+            let stamp = session.stamp().filter(|_| !areas.is_empty()).ok_or("Select worksheet cells to format.")?;
+            session.submit(model_batch(stamp, label, ModelChange::StepIndent { areas, more }));
+            Ok(())
+        }))
     };
     let align = |id, label, to: HorizontalAlignment| {
         edits(ViewCommand::new(view, id, label, &[], move |_| {
@@ -62,10 +70,10 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         align("grid.align-left", "Align Left", HorizontalAlignment::Left),
         align("grid.align-center", "Center", HorizontalAlignment::Center),
         align("grid.align-right", "Align Right", HorizontalAlignment::Right),
-        step("grid.increase-indent", "Increase Indent", |now, _| indented(now, true)),
-        step("grid.decrease-indent", "Decrease Indent", |now, _| indented(now, false)),
-        step("grid.increase-decimal", "Increase Decimal", |now, facts| decimals(now, facts, true)),
-        step("grid.decrease-decimal", "Decrease Decimal", |now, facts| decimals(now, facts, false)),
+        indent("grid.increase-indent", "Increase Indent", true),
+        indent("grid.decrease-indent", "Decrease Indent", false),
+        step("grid.increase-decimal", "Increase Decimal", |_, facts| decimals(facts, true)),
+        step("grid.decrease-decimal", "Decrease Decimal", |_, facts| decimals(facts, false)),
         code("grid.currency-style", "Currency Style", number_format::CURRENCY_STYLE),
         code("grid.comma-style", "Comma Style", number_format::COMMA_STYLE),
         edits(ViewCommand::new(view, "grid.zoom", "Zoom", &[], move |invocation| {
@@ -135,22 +143,13 @@ fn aligned(now: &CellFormatting, to: HorizontalAlignment) -> CellFormatting {
     CellFormatting { horizontal: Some(to), indent: (!keeps_indent).then_some(0), ..Default::default() }
 }
 
-fn indented(now: &CellFormatting, more: bool) -> Option<CellFormatting> {
-    use HorizontalAlignment::{Distributed, Left, Right};
-    let (horizontal, indent) = (now.horizontal?, now.indent?);
-    let next = if more { (indent + 1).min(MAX_INDENT) } else { indent.saturating_sub(1) };
-    // Only these three have an indent. More of it makes any other Left; less of it leaves it alone.
-    let horizontal = match horizontal {
-        Left | Right | Distributed => horizontal,
-        _ if more => Left,
-        other => other,
-    };
-    Some(CellFormatting { horizontal: Some(horizontal), indent: Some(next), ..Default::default() })
-}
-
-fn decimals(now: &CellFormatting, facts: &CellFormatFacts, more: bool) -> Option<CellFormatting> {
-    let code = stepped(now.number_format.as_deref()?, &facts.sample_text, more);
-    Some(CellFormatting { number_format: Some(code), ..Default::default() })
+/// The active cell's whole format, one decimal more or less, goes to every selected cell. Where it cannot step,
+/// as in a date, no cell changes (Excel 16.0.20625, dc-ellhu).
+fn decimals(facts: &CellFormatFacts, more: bool) -> Option<CellFormatting> {
+    let active = facts.active_format.as_deref().unwrap_or(&facts.common);
+    let code = active.number_format.as_deref()?;
+    let next = stepped(code, &facts.sample_text, more);
+    Some(CellFormatting { number_format: (next != code).then_some(next), ..Default::default() })
 }
 
 /// A format code with one decimal more or less. `shown` is what General shows of the active cell, from which
@@ -253,6 +252,7 @@ mod tests {
             (r#"_(* \(#,##0.00\);_(* "-"??_)"#, r#"_(* \(#,##0.000\);_(* "-"???_)"#, r#"_(* \(#,##0.0\);_(* "-"?_)"#),
             (r#"[<0.5]"0.0; "0.0" kg";#"#, r#"[<0.5]"0.0; "0.00" kg";#.0"#, r#"[<0.5]"0.0; "0" kg";#"#),
             ("d-mmm-yy", "d-mmm-yy", "d-mmm-yy"),
+            ("0.0;[Red]-0.00;0", "0.00;[Red]-0.000;0.0", "0;[Red]-0.0;0"),
             ("mm:ss.0", "mm:ss.0", "mm:ss.0"),
             ("# ?/?", "# ?/?", "# ?/?"),
             ("@", "@", "@"),
@@ -284,17 +284,12 @@ mod tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn dc_ellhu__alignment_and_indent_step_from_what_the_cells_have() {
-        use HorizontalAlignment::{Center, General, Left, Right};
+    fn dc_ellhu__alignment_turns_on_and_off_and_keeps_an_indent_where_it_can() {
+        use HorizontalAlignment::{Center, General, Left};
         let now = |horizontal, indent| CellFormatting { horizontal: Some(horizontal), indent: Some(indent), ..Default::default() };
         let is = |format: Option<CellFormatting>| format.map(|format| (format.horizontal.unwrap(), format.indent));
         assert_eq!(is(Some(aligned(&now(General, 0), Left))), Some((Left, None)));
         assert_eq!(is(Some(aligned(&now(Left, 2), Left))), Some((General, Some(0))));
         assert_eq!(is(Some(aligned(&now(Left, 2), Center))), Some((Center, Some(0))));
-        assert_eq!(is(indented(&now(General, 0), true)), Some((Left, Some(1))));
-        assert_eq!(is(indented(&now(Right, 1), true)), Some((Right, Some(2))));
-        assert_eq!(is(indented(&now(Center, 0), false)), Some((Center, Some(0))));
-        assert_eq!(is(indented(&now(Left, MAX_INDENT), true)), Some((Left, Some(MAX_INDENT))));
-        assert_eq!(indented(&CellFormatting::default(), true), None);
     }
 }

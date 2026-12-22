@@ -2247,30 +2247,6 @@ impl FractionLayout {
 }
 
 
-/// Whether `section` is a fraction with an integer part set off by the group separator, under a
-/// locale whose group separator is a space: Excel 16.0.20430 under en-ZA gave #VALUE! for every
-/// such code it was given (`# ?/?`, `# ??/??`, `# ???/???`, `# ?/8`, `# ?/100`, `0 ?/?`,
-/// `#,##0 ?/?`; dc-uar, the catalogue oracle's sheet dcuar_text).
-fn mixed_fraction_under_space_grouping(section: &str, profile: &FormatProfile) -> bool {
-    if profile.format_code_group_token != " " {
-        return false;
-    }
-    let Some((whole, fraction)) = section.rsplit_once(' ') else {
-        return false;
-    };
-    let placeholders = |s: &str| !s.is_empty() && s.chars().all(|c| matches!(c, '0' | '#' | '?'));
-    whole.chars().any(|c| matches!(c, '0' | '#'))
-        && whole.chars().all(|c| matches!(c, '0' | '#' | '?' | ','))
-        && fraction.split_once('/').is_some_and(|(top, bottom)| {
-            placeholders(top)
-                && (placeholders(bottom)
-                    || (!bottom.is_empty()
-                        && bottom.len() <= 9
-                        && bottom.chars().all(|c| c.is_ascii_digit())
-                        && !bottom.starts_with('0')))
-        })
-}
-
 /// The last convergent of `x`'s continued fraction, computed in binary64, whose denominator is
 /// at most `largest`.
 fn convergent(x: f64, largest: u64) -> Option<(u64, u64)> {
@@ -2777,9 +2753,6 @@ fn render_text_overflow(profile: &FormatProfile, value: f64, code: &str) -> Rend
     if matches!(date_format, DateTime | NamedDateTime | InvalidDateTime) {
         return Err(Failure::Value);
     }
-    if mixed_fraction_under_space_grouping(&stripped, profile) {
-        return Err(Failure::Value);
-    }
     if matches!(
         fraction_layout(&stripped, profile),
         Ok(Some(_)) | Err(Failure::Value)
@@ -3008,9 +2981,6 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
             numbering,
         )?;
         return Ok(if value < 0.0 && !signed_section { format!("-{rendered}") } else { rendered });
-    }
-    if mixed_fraction_under_space_grouping(&stripped, profile) {
-        return Err(Failure::Value);
     }
     if let Some(layout) = fraction_layout(&stripped, profile)? {
         return layout.render(profile, value, !magnitude_only, decimal_digits);
@@ -3306,6 +3276,17 @@ mod tests {
         ] {
             assert_eq!(text_of_text("a", code, &host()), Ok(excel.to_owned()), "TEXT(\"a\", {code:?})");
         }
+    }
+
+    /// A space that groups digits cannot set a fraction off from its integer part (Excel
+    /// 16.0.20430 under en-ZA, dc-uar); quoted it can.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_grouping_space_before_a_fraction_is_an_error() {
+        for code in ["# ?/?", "# ??/??", "# ???/???", "# ?/8", "# ?/100", "0 ?/?", "#,##0 ?/?"] {
+            assert_eq!(t(2.5, code), Err(Failure::Value), "{code}");
+        }
+        assert_eq!(t(2.5, "0\" \"?/?"), Ok("2 1/2".to_owned()));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

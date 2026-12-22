@@ -951,7 +951,7 @@ fn classic_fill_menu_copies_from_the_bottom_and_right_edges() {
         for key in ["F10", "h", "f", "i"] {
             assert!(page.press(key, Focus::Stage));
         }
-        assert_eq!(session.key_tip_path(), Some("H F I"));
+        assert_eq!(session.key_tip_path().as_deref(), Some("H F I"));
     };
 
     session.select_cell(page.at(1, 2));
@@ -1078,7 +1078,7 @@ fn classic_key_tips_keep_the_excel_path_and_return_to_the_grid() {
     assert_eq!(session.mode(), InputMode::KeyTips);
     assert!(page.press("Tab", Focus::Stage));
     assert!(page.press("ArrowRight", Focus::Stage));
-    assert_eq!(session.key_tip_path(), Some(""));
+    assert_eq!(session.key_tip_path().as_deref(), Some(""));
     assert_eq!(session.active(), Some(page.at(1, 1)));
     assert_eq!(session.stamp().unwrap().model, model);
     for key in ["h", "o", "Escape", "o", "i"] {
@@ -1129,9 +1129,9 @@ fn classic_key_tips_keep_the_excel_path_and_return_to_the_grid() {
 fn a_skins_alt_digits_work_in_a_view_made_from_it_and_not_in_classic() {
     let page = Page::open();
     let session = page.session;
-    let key_tips = || session.key_tip_choices().into_iter().map(|tip| tip.key()).collect::<Vec<_>>();
+    let key_tips = || session.key_tip_choices().into_iter().map(|choice| choice.keys).collect::<Vec<_>>();
     assert!(page.press("F10", Focus::Stage));
-    assert!(!key_tips().contains(&"1"));
+    assert!(!key_tips().contains(&"1".to_owned()));
     assert!(page.press("Escape", Focus::Stage));
 
     let skin = serde_json::json!({
@@ -1152,7 +1152,7 @@ fn a_skins_alt_digits_work_in_a_view_made_from_it_and_not_in_classic() {
     try_on(&page, &skin);
     assert!(!page.press("Alt+1", Focus::Stage), "Classic keeps Excel's keys");
     assert!(page.press("F10", Focus::Stage));
-    assert!(!key_tips().contains(&"1"));
+    assert!(!key_tips().contains(&"1".to_owned()));
     assert!(page.press("Escape", Focus::Stage));
 
     make_view(&page);
@@ -3034,6 +3034,91 @@ fn notebook_linking_and_reordering_only_edit_the_view_part() {
     assert_eq!(page.shown(a1), "42", "unlinking preserves the referenced worksheet cell");
 }
 
+/// Native-only: drives the real workbook service by packets.
+#[test]
+fn dc_n5u9c__a_lone_formula_and_its_inputs_start_a_notebook_both_ways() {
+    for command in ["notebook.draft", "notebook.link"] {
+        let page = Page::open();
+        let session = page.session;
+        for (row, text) in [(1, "1"), (2, "2"), (3, "=A1+A2")] {
+            session.begin_edit(page.at(row, 1), Some(text.into()));
+            session.commit_edit();
+            page.settle();
+        }
+        session.select_cell(page.at(3, 1));
+        session.command("view.notebook").unwrap();
+        page.settle();
+        let before = session.stamp().unwrap();
+        let part = session.watch(query::ViewPartOf);
+        let places = || {
+            page.settle();
+            let Live::Ready(answer) = session.read(part) else { panic!("the view part is read") };
+            let Some(document) = answer.body.documents.iter().find(|doc| doc.view.0 == dna_view_notebook::ID) else {
+                return Vec::new();
+            };
+            let cells = document.body["cells"].as_array().unwrap();
+            cells
+                .iter()
+                .map(|item| {
+                    let anchor = answer.body.anchors.iter().find(|anchor| item["id"] == serde_json::json!(anchor.id));
+                    anchor.unwrap().area.unwrap().0
+                })
+                .collect::<Vec<_>>()
+        };
+        session.command(command).unwrap();
+        page.settle();
+        if command == "notebook.draft" {
+            assert_eq!(session.stamp(), Some(before), "a draft changes nothing");
+            session.command("notebook.keep").unwrap();
+        }
+        let expected = [page.at(1, 1), page.at(2, 1), page.at(3, 1)];
+        assert_eq!(places(), expected, "{command}");
+        assert_eq!(session.stamp().unwrap().model, before.model);
+
+        // Linking what is there already adds nothing.
+        session.select_cell(page.at(3, 1));
+        session.command("notebook.link").unwrap();
+        assert_eq!(places(), expected);
+
+        session.begin_edit(page.at(3, 1), Some("=A1*A2+40".into()));
+        session.commit_edit();
+        page.settle();
+        assert_eq!(page.shown(page.at(3, 1)), "42");
+        session.command("edit.undo").unwrap();
+        assert_eq!(places(), expected);
+        assert_eq!(page.shown(page.at(3, 1)), "3");
+        session.command("edit.undo").unwrap();
+        assert!(places().is_empty(), "one step back takes the whole Notebook away");
+        session.command("edit.redo").unwrap();
+        assert_eq!(places(), expected);
+    }
+}
+
+/// Native-only: drives the real workbook service by packets.
+#[test]
+fn dc_n5u9c__an_empty_or_changed_workbook_keeps_no_draft() {
+    let page = Page::open();
+    let session = page.session;
+    session.command("view.notebook").unwrap();
+    session.command("notebook.draft").unwrap();
+    page.settle();
+    let before = session.stamp().unwrap();
+    let _ = session.command("notebook.keep");
+    page.settle();
+    assert_eq!(session.stamp(), Some(before), "an empty draft is not kept");
+
+    session.begin_edit(page.at(1, 1), Some("=6*7".into()));
+    session.commit_edit();
+    page.settle();
+    let changed = session.stamp().unwrap();
+    let _ = session.command("notebook.keep");
+    page.settle();
+    assert_eq!(session.stamp(), Some(changed), "the draft is read again first");
+    session.command("notebook.keep").unwrap();
+    page.settle();
+    assert!(session.stamp().unwrap().view > changed.view);
+}
+
 /// Native-only: drives Notebook authoring, placement and undo through the workbook service.
 #[test]
 fn notebook_authors_scalar_and_array_anchors_in_one_history_step_each() {
@@ -4454,6 +4539,13 @@ fn app_pins_live_values_and_line_chart_without_editing_the_workbook() {
     };
     let ask = |query| page.port.ask(query, page::BUDGET).unwrap();
     let compared = || query::NumericComparisonOf::decode(ask(numeric.request())).unwrap().body;
+    let scope = query::CalculationScopeOf {
+        inputs: Vec::new(),
+        outputs: vec![bindings["value"].clone(), bindings["chart"].clone()],
+    };
+    let scope = query::CalculationScopeOf::decode(ask(scope.request())).unwrap().body;
+    assert!(scope.outputs.iter().all(|output| output.source.is_some() && !output.linked), "{scope:?}");
+    assert!(scope.formulas > 0 && !scope.fixed.is_empty() && scope.obstacles.is_empty(), "{scope:?}");
     let first = compared().expect("pin the calculated total");
     assert_eq!((first.baseline, first.current), (20f64.to_bits(), 20f64.to_bits()));
     page.host.with_session(SelectionCause::Open, |book| {

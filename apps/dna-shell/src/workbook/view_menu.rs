@@ -58,10 +58,15 @@ fn groups(session: Session) -> Vec<Vec<CommandNode>> {
         groups.push(tools);
     }
     if now.can_amend() {
-        groups.push(vec![
-            CommandNode::button("views.new", "New Custom view…", studio::NEW_VIEW),
-            CommandNode::button("views.arrange", "Arrange views…", arranging::OPEN),
-        ]);
+        let mut change = vec![CommandNode::button("views.new", "New Custom view…", studio::NEW_VIEW)];
+        if let Some(document) = session.document() {
+            change.push(CommandNode::button("views.edit", "Edit this view…", studio::EDIT_VIEW));
+            if document.source.chrome.ribbon.as_ref().and_then(dna_kit::ribbon::renewal).is_some() {
+                change.push(CommandNode::button("views.renew-ribbon", "Take the new Excel ribbon…", studio::RENEW_RIBBON));
+            }
+        }
+        change.push(CommandNode::button("views.arrange", "Arrange views…", arranging::OPEN));
+        groups.push(change);
     }
     groups
 }

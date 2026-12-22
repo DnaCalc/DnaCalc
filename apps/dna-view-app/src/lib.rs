@@ -28,6 +28,7 @@ const REVIEW_SCENARIO: &str = "app.review-scenario";
 const SAVE_SCENARIO: &str = "app.save-scenario";
 
 mod controls;
+mod depends;
 mod printing;
 mod rail;
 mod trial;
@@ -1066,6 +1067,7 @@ fn forms(session: Session, state: State) -> AnyView {
                         </aside>
                         {reader_tools(session)}
                         {button(session, "forms.add-scenario-picker", "Add scenario picker")}
+                        {depends::panel(session, &document)}
                         <div class="dna-page-author-layout">
                             {rail::rail(session, state.inventory.expect("Forms has an inventory watch"))}
                             {controls::inspector(session, id, document.clone())}

@@ -763,6 +763,31 @@ impl HostState {
         Some((rows, area))
     }
 
+    /// The cells a worksheet's chart is drawn from: its series' names, categories, values and
+    /// bubble sizes. `None` without a chart of that name.
+    pub fn chart_reads(&self, sheet: SheetId, name: &str) -> Option<Vec<calc_value::GridArea>> {
+        if !self.has_named_chart(sheet, name) {
+            return None;
+        }
+        let origin = CellKey::new(sheet, 1, 1).ok()?;
+        let charts = self.model().definitions().charts(sheet);
+        let chart = charts.iter().find(|chart| chart.name == name)?;
+        let mut areas = Vec::new();
+        for series in chart.plots.iter().flat_map(|plot| &plot.series) {
+            for data in [&series.name, &series.categories, &series.values, &series.bubble_sizes] {
+                let formula = data.as_ref().and_then(|data| data.formula.as_deref());
+                if let Some(formula) = formula
+                    && let crate::ReferenceTarget::Area(area) =
+                        self.resolve_reference_text(origin, formula.trim_start_matches('='))
+                    && !areas.contains(&area)
+                {
+                    areas.push(area);
+                }
+            }
+        }
+        Some(areas)
+    }
+
     /// The name a series shows: the text of the cell it names, else `Series<n>` (dc-piw0 Q6).
     pub fn series_display_name(
         &self,

@@ -3,6 +3,7 @@
 mod application_input;
 mod file_grants;
 mod batch;
+mod calculation;
 mod cell_format;
 mod conditional;
 mod find;

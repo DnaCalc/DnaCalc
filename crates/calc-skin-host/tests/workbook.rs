@@ -1384,6 +1384,32 @@ fn dependency_query_preserves_spill_reference_identity() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_n5u9c__a_spill_does_not_read_the_cells_it_fills_or_wants() {
+    for blocked in [false, true] {
+        let (host, sheet) = workbook();
+        let connection = port(&host);
+        let at = |row, column| Key(sheet.0, sheet.1, row, column);
+        let mut entries = vec![enter(at(1, 1), "2"), enter(at(3, 3), "=SEQUENCE(A1,2)")];
+        if blocked {
+            entries.push(enter(at(4, 3), "7"));
+        }
+        connection.commit(batch(1, entries)).unwrap();
+        while host.advance() {}
+        let query = query::Deps {
+            of: target(at(3, 3)),
+            dir: DependencyDirection::Precedents,
+            depth: 1,
+            group: DependencyGrouping::Reference,
+        };
+        let answer = query::Deps::decode(connection.ask(query.request(), BUDGET).unwrap()).unwrap();
+        let Evidence::Derived { body, .. } = answer.body else { panic!("the graph is derived") };
+        let read: Vec<_> = body.edges.iter().map(|edge| &body.nodes[edge.to]).collect();
+        assert_eq!(read, [&DependencyTarget::Source(target(at(1, 1)))], "blocked: {blocked}");
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dependency_query_retains_bound_table_selectors() {
     let (host, sheet) = workbook();
     let connection = port(&host);

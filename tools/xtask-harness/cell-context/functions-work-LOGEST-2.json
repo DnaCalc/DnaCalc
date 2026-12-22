@@ -1,0 +1,14 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"work-LOGEST-2":{"names":{},"sheets":[{"cells":{"A1":"0x4014000000000000","A2":"0x0000000000000000","A3":"text:text","A4":"0x4000000000000000","A5":"logical:true"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=LOGEST(A1:A4,{1;2;3;4})","function":"LOGEST","id":"work-LOGEST-2 0000","layout":"work-LOGEST-2","layout_sha":"58aff6756d0240add10331f44706ec87a29e13a98c68c54d5f896c8e25c50114"},
+{"at":"D!AC1","formula":"=LOGEST({5,2;\"x\",-3},{1,2;3,5})","function":"LOGEST","id":"work-LOGEST-2 0001","layout":"work-LOGEST-2","layout_sha":"cf8b0564d1cbd4f0ef9c8665301db184332af5135a4a88fb2c09f58e93fbd538"},
+{"at":"D!AC1","formula":"=LOGEST({5,-2;3,\"x\"},{1,2;3,5})","function":"LOGEST","id":"work-LOGEST-2 0002","layout":"work-LOGEST-2","layout_sha":"183298a2875b21117e39ca03374dac485d8d81793b78bfb37997878b1b5b5db3"},
+{"at":"D!AC1","formula":"=LOGEST({4;7;-1E-300;FALSE;2},{1;2;3;4;5})","function":"LOGEST","id":"work-LOGEST-2 0003","layout":"work-LOGEST-2","layout_sha":"937db3ec615bfa4e2b1cbf476a0362981cdcac8003ec09585912af0f985d4202"},
+{"at":"D!AC1","formula":"=LOGEST({4;7;FALSE;-2;2},{1;2;3;4;5})","function":"LOGEST","id":"work-LOGEST-2 0004","layout":"work-LOGEST-2","layout_sha":"bf4375232fb081535355361ae0a24396254d72adccb934318428e3763ce5fed0"},
+{"at":"D!AC1","formula":"=LOGEST({4,0,\"q\"},{1,2,3})","function":"LOGEST","id":"work-LOGEST-2 0005","layout":"work-LOGEST-2","layout_sha":"3a0ba259790366f8c03e953814375ebd44b3563598f4973cc1bdee6fb4a7fda6"},
+{"at":"D!AC1","formula":"=LOGEST({4,\"q\",0},{1,2,3},FALSE)","function":"LOGEST","id":"work-LOGEST-2 0006","layout":"work-LOGEST-2","layout_sha":"0f654666bd0f41b36b2e5f7ed064ff4b8abe7e54c045feb793a4bf38f163f331"},
+{"at":"D!AC1","formula":"=LOGEST({4,0,\"q\"},{1,2,3},FALSE,TRUE)","function":"LOGEST","id":"work-LOGEST-2 0007","layout":"work-LOGEST-2","layout_sha":"0ade37481d1a2a6e036bbc43d2e0222c62f6a44ebbd656ab1ba41113c0edf9c1"},
+{"at":"D!AC1","formula":"=LOGEST({0;\"q\";4},{1,5;2,3;3,1})","function":"LOGEST","id":"work-LOGEST-2 0008","layout":"work-LOGEST-2","layout_sha":"c3207507476a4515fc574027fad9a66413f7d76e0404e7e5caaeaa7d088fe43b"},
+{"at":"D!AC1","formula":"=GROWTH({-1;\"b\";3},{1;2;3},4)","function":"GROWTH","id":"work-LOGEST-2 0009","layout":"work-LOGEST-2","layout_sha":"f258ddabef6cf11d4a2481a9d91ae7d5d815647df45b84f2daca0b2f1180d45f"},
+{"at":"D!AC1","formula":"=GROWTH({1;\"b\";-3},{1;2;3},4)","function":"GROWTH","id":"work-LOGEST-2 0010","layout":"work-LOGEST-2","layout_sha":"61163c90825c47400a97f529db9ce9bf9eb985f501618e6275b2a336cb2473f6"},
+{"at":"D!AC1","formula":"=LOGEST({4,0,\"q\"},{1,\"r\",3})","function":"LOGEST","id":"work-LOGEST-2 0011","layout":"work-LOGEST-2","layout_sha":"e1a896a3bdd2261f41a6ac94153615597c0c8da560840902bd75bfd0d1b27429"}
+]}
