@@ -1310,6 +1310,14 @@ impl Client {
         }
     }
 
+    /// Takes a text that already has the percent sign a percent cell would add, or had it removed.
+    pub fn edit_completed_text(&mut self, text: String) -> Changes {
+        if let Some(edit) = &mut self.edit {
+            edit.over = false;
+        }
+        self.edit_text(text)
+    }
+
     /// A manual line break also requests Wrap Text when the draft is accepted.
     pub fn edit_with_line_break(&mut self, text: String) -> Changes {
         let Some(edit) = self.edit.as_mut() else {
@@ -2809,6 +2817,34 @@ mod tests {
         // Esc drops it.
         assert!(client.cancel().edit);
         assert!(client.edit().is_none());
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn an_entry_says_whether_it_was_typed_over_the_cell() {
+        let entered = |begin: &dyn Fn(&mut Client)| {
+            let mut client = opened();
+            begin(&mut client);
+            client.commit_edit();
+            let request = sent(&mut client).pop().unwrap().1;
+            let WorkbookRequest::Preview { batch, .. } = request else { panic!("{request:?}") };
+            let [Change::Model(ModelChange::Enter { over, .. })] = batch.changes.as_slice() else { panic!("{batch:?}") };
+            *over
+        };
+        assert!(entered(&|client| {
+            client.begin_edit(A1, Some("7".into()), "");
+            client.edit_text("75".into());
+        }));
+        // F2, the formula bar, and a draft that got its percent sign there.
+        assert!(!entered(&|client| {
+            client.begin_edit(A1, None, "50%");
+            client.edit_text("7".into());
+        }));
+        assert!(!entered(&|client| { client.begin_formula_bar_edit(A1, "7".into()); }));
+        assert!(!entered(&|client| {
+            client.begin_edit(A1, Some("7".into()), "");
+            client.edit_completed_text("7%".into());
+        }));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

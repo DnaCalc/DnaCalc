@@ -23015,8 +23015,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Value("[data-cell=A1] [data-dna-editor] textarea", "-")),
             Action::Wait(Check::Absent("[data-cell=A1] [data-onecalc=automatic-suffix]")),
             Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "12.5"),
-            Action::Wait(Check::Js("the cell and the formula bar show -12.5%", "[...document.querySelectorAll('[data-onecalc=highlight]')] \
-                .filter(text => text.textContent.trim() === '-12.5%').length === 2")),
+            Action::Wait(Check::Js("the cell shows -12.5%", "document.querySelector('[data-cell=A1] [data-onecalc=highlight]') \
+                .textContent.trim() === '-12.5%'")),
+            Action::Wait(Check::Value("formula-bar", "-12.5%")),
             Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "%"),
             Action::Wait(Check::Value("[data-cell=A1] [data-dna-editor] textarea", "-12.5%")),
             Action::Wait(Check::Absent("[data-cell=A1] [data-onecalc=automatic-suffix]")),
