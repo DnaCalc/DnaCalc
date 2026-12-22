@@ -66,6 +66,24 @@ mod browser {
         Ok(())
     }
 
+    /// Reads every file a file input's `change` event brings, and empties the input so that the same choice counts again.
+    fn read_files(event: &web_sys::Event, done: impl FnOnce(Result<Vec<(String, Vec<u8>)>, String>) + 'static) {
+        let input: web_sys::HtmlInputElement = event_target(event);
+        let chosen = input.files();
+        let files: Vec<web_sys::File> = chosen.iter().flat_map(|files| (0..files.length()).filter_map(|index| files.item(index))).collect();
+        input.set_value("");
+        wasm_bindgen_futures::spawn_local(async move {
+            let mut read = Vec::new();
+            for file in files {
+                match wasm_bindgen_futures::JsFuture::from(file.array_buffer()).await {
+                    Ok(bytes) => read.push((file.name(), js_sys::Uint8Array::new(&bytes).to_vec())),
+                    Err(_) => return done(Err(format!("Could not read {}", file.name()))),
+                }
+            }
+            done(Ok(read));
+        });
+    }
+
     #[wasm_bindgen(start)]
     pub fn start() -> Result<(), JsValue> {
         let window = web_sys::window().ok_or("No browser window")?;
@@ -191,6 +209,7 @@ mod browser {
                     chooser.get_untracked().ok_or("The page has no file chooser")?.click();
                     Ok(())
                 }),
+                read: Rc::new(|event, done| read_files(event, done)),
                 download: Rc::new(|name, bytes| {
                     dna_formula_ui::web::download_bytes(name, "application/octet-stream", bytes)
                 }),
@@ -198,17 +217,10 @@ mod browser {
             let open = view! {
                 <input type="file" hidden=true accept=".xlsx,.xlsm,.xlsb,.xls" data-dnacalc="open-file" node_ref=chooser
                     on:change=move |event| {
-                        let input: web_sys::HtmlInputElement = event_target(&event);
-                        let file = input.files().and_then(|files| files.item(0));
-                        input.set_value("");
-                        if let Some(file) = file {
-                            wasm_bindgen_futures::spawn_local(async move {
-                                match wasm_bindgen_futures::JsFuture::from(file.array_buffer()).await {
-                                    Ok(bytes) => dna_kit::workbook_open::request(state, file.name(), js_sys::Uint8Array::new(&bytes).to_vec()),
-                                    Err(_) => state.refuse(Refusal::Transport("Could not read the workbook file".into())),
-                                }
-                            });
-                        }
+                        read_files(&event, move |read| match read {
+                            Ok(files) => files.into_iter().for_each(|(name, bytes)| dna_kit::workbook_open::request(state, name, bytes)),
+                            Err(why) => state.refuse(Refusal::Transport(why)),
+                        });
                     }/>
             }.into_any();
             let chrome = dna_shell::workbook::start(&registry, state, crate::startup::read(&window, desktop_command(&window)));

@@ -872,6 +872,27 @@ impl Session {
         self.peek(|client| client.debug().clone())
     }
 
+    /// Hands the host a file for the file prompt `id` ([`Client::grant_file`]).
+    pub fn grant_file(
+        self,
+        id: calc_skin::SurfaceId,
+        name: String,
+        content: Option<Vec<u8>>,
+        complete: impl FnOnce(Result<calc_skin::GrantedFile, Refusal>) + 'static,
+    ) {
+        self.update(|client| {
+            client.grant_file(id, name, content, complete);
+            Changes::default()
+        });
+    }
+
+    pub(crate) fn on_written_file(self, take: impl Fn(String, Vec<u8>) + 'static) {
+        self.update(|client| {
+            client.on_written_file(take);
+            Changes::default()
+        });
+    }
+
     /// Sends the one answer of a host surface; see [`Client::answer_surface`].
     pub fn answer_surface(
         self,

@@ -28,6 +28,8 @@ const PRINT_SHEET: &str = "classic.print-preview";
 const CLOSE_WINDOW: &str = "window.close";
 
 type Ask = Rc<dyn Fn(&'static str) -> Result<(), String>>;
+/// The names and contents of files a person chose, or why they could not be read.
+type Chosen = Box<dyn FnOnce(Result<Vec<(String, Vec<u8>)>, String>)>;
 
 /// What carries out the file commands in this window.
 #[derive(Clone)]
@@ -36,6 +38,8 @@ pub struct Carrier {
     pub program: Option<Ask>,
     /// Shows the browser's file chooser. Browsers allow it only while a key press or a click is handled.
     pub choose: Rc<dyn Fn() -> Result<(), String>>,
+    /// Reads the files a file input's `change` event brings.
+    pub read: Rc<dyn Fn(&leptos::ev::Event, Chosen)>,
     /// Gives the person a file by its name and content.
     pub download: Rc<dyn Fn(&str, &[u8]) -> Result<(), String>>,
 }
@@ -58,12 +62,25 @@ struct Files {
 pub fn serve(session: Session, carrier: Carrier) {
     let files = session.local::<Files>();
     files.program.set(carrier.program.is_some());
+    let download = carrier.download.clone();
+    session.on_written_file(move |name, bytes| match download(&name, &bytes) {
+        Ok(()) => session.say(format!("A macro wrote {name}. It is in your downloads.")),
+        Err(why) => session.refuse(Refusal::Transport(why)),
+    });
     files.carrier.set_value(Some(carrier));
     files.served.set(true);
 }
 
 fn carrier(session: Session) -> Result<Carrier, String> {
     session.local::<Files>().carrier.get_value().ok_or_else(|| "This window has no files to open or save.".into())
+}
+
+/// Reads the files a file input just got, with this window's carrier.
+pub(crate) fn read(session: Session, event: &leptos::ev::Event, done: impl FnOnce(Result<Vec<(String, Vec<u8>)>, String>) + 'static) {
+    match carrier(session) {
+        Ok(carrier) => (carrier.read)(event, Box::new(done)),
+        Err(why) => done(Err(why)),
+    }
 }
 
 /// Asks the program around the page, or says there is none.

@@ -274,6 +274,7 @@ fn dc_ellhu__a_file_command_works_once_the_program_around_the_window_has_it() {
             saved.update(|count| *count += 1);
             Ok(())
         })),
+        read: Rc::new(|_, done| done(Ok(Vec::new()))),
         choose: Rc::new(|| Ok(())),
         download: Rc::new(|_, _| Ok(())),
     });

@@ -28,6 +28,7 @@ fn start(program: bool) -> (Page, Done) {
             asked.borrow_mut().push(name);
             Ok(())
         }) as Rc<dyn Fn(&'static str) -> Result<(), String>>),
+        read: Rc::new(|_, done| done(Ok(Vec::new()))),
         choose: Rc::new(move || {
             chosen.borrow_mut().push("choose");
             Ok(())
