@@ -95,8 +95,8 @@ for q in ('queue', 'hqueue'):
     if work and q + '.sh' not in alive:
         out['lanes'].append([q, (time.time() - mtime(f)) / 86400, [work[0] + ' waits in it and it is ' + ('stopped on purpose' if mtime(f[:-3] + 'stop') else 'not running')]])
 s = os.statvfs('/'); out['free_gb'] = s.f_bavail * s.f_frsize / 1e9
-out['nightly'] = (open(H + '/keeper/nightly.tsv').read().rstrip().splitlines() or [''])[-1].split('\t') if mtime(H + '/keeper/nightly.tsv') else None
-out['green'] = ([l.split('\t') for l in open(H + '/keeper/nightly.tsv').read().splitlines() if l.split('\t')[2:3] == ['green']] or [None])[-1] if mtime(H + '/keeper/nightly.tsv') else None
+out['nightly'] = (open(H + '/nightly-build/nights.tsv').read().rstrip().splitlines() or [''])[-1].split('\t') if mtime(H + '/nightly-build/nights.tsv') else None
+out['green'] = ([l.split('\t') for l in open(H + '/nightly-build/nights.tsv').read().splitlines() if l.split('\t')[2:3] == ['green']] or [None])[-1] if mtime(H + '/nightly-build/nights.tsv') else None
 out['fuzz_bin'] = open(H + '/codex-runs/deep/bin/CURRENT').read().strip() if mtime(H + '/codex-runs/deep/bin/CURRENT') else None
 if SWEEP:
     S = H + '/codex-runs/sweep'; F = {}; C = {}
@@ -184,12 +184,14 @@ def check_stopped(hosts, open_beads):
         if h['free_gb'] < 12:
             yield 50, f'{name} has {h["free_gb"]:.0f} GB free'
     # 20 Dec: AGENTS.md said keepers checked all of master every ten minutes; the last one had stopped on 24 November.
-    # Now tools/xtask/nightly-check.sh runs once a night on dna-koderbot and writes one line.
+    # Now the nightly build (tools/xtask/src/nightly.rs) runs once a night on dna-koderbot and writes one line.
     last = max((h['nightly'] for h in hosts.values() if h and h.get('nightly') and h['nightly'][0][:2] == '20'), default=None)
     if any(hosts.values()) and (not last or age(last[0]) > 2):
-        yield 70, 'no full check of master ' + (f'since {last[0]}' if last else 'has run yet') + ' (dna-koderbot:~/keeper/nightly.tsv)'
+        yield 70, 'no nightly build ' + (f'since {last[0]}' if last else 'has run yet') + ' (dna-koderbot:~/nightly-build/nights.tsv)'
     elif last and last[2] != 'green':
-        yield 80, f'full check of master on {last[0]} at {last[1]}: {last[2]}, {last[4]} failed ({last[6]}); log in dna-koderbot:~/keeper/nightly/; one master-red bead, see AGENTS.md'
+        yield 80, f'nightly build of {last[0]} at {last[1]}: {last[2]}, {last[4]} failed ({last[6]}); logs in dna-koderbot:~/nightly-build/logs/; one master-red bead, see AGENTS.md'
+    elif last and last[8:9] and last[8][:2] != '20':
+        yield 80, f'nightly build of {last[0]} passed, but dnacalc.com was {last[8]}; log dna-koderbot:~/nightly-build/logs/{last[0]}.publish.log'
     for pid_file in glob.glob(os.path.join(ROOT, '..', 'codex-runs', '*', 'loop.pid')):  # 10 Dec 2026: an app restart killed one
         lane = os.path.dirname(pid_file)
         with open(pid_file) as f:
@@ -342,7 +344,7 @@ def check_public(hosts, open_beads):
             yield 60, f'dnacalc.com: the certificate runs out in {day(left)}'
     except OSError as e:
         yield 99, f'dnacalc.com: {e}'
-    # Owner 21 Dec 2026: the Handbook and the fuzzer run on the newest commit whose nightly full check passed.
+    # Owner 21 Dec 2026: the Handbook and the fuzzer run on the newest commit whose nightly build passed.
     # (13 Dec: the live Handbook ran the engine of 9 November; 16-21 Dec the fuzzer kept the engine of 16 Dec.)
     good = next((h['green'][1] for h in hosts.values() if h and h.get('green')), None) or GOOD_BEFORE_FIRST_GREEN
     when = lambda c: int(run('git', '-C', ROOT, 'log', '-1', '--format=%ct', c).strip() or 0)
@@ -351,12 +353,12 @@ def check_public(hosts, open_beads):
         rev = get('https://handbook.dnacalc.com/api/build.json')['source_revision']
         pin = get(f'https://raw.githubusercontent.com/DnaCalc/ExcelFunctionsHandbook/{rev}/tools/efh-engine/source.json')['revision']
         if not pin.startswith(good) and when(pin) < when(good):
-            yield (time.time() - when(pin)) / 86400, f'handbook.dnacalc.com computes with {pin[:9]}, not {good[:9]} (the newest full check that passed): pin it in ExcelFunctionsHandbook tools/efh-engine/source.json (revision and `git archive {good[:9]} | sha256sum` on dna-koderbot), push, run ~/codex-runs/handbook-daily/handbook-daily.sh there'
+            yield (time.time() - when(pin)) / 86400, f'handbook.dnacalc.com computes with {pin[:9]}, not {good[:9]} (the newest nightly build that passed): pin it in ExcelFunctionsHandbook tools/efh-engine/source.json (revision and `git archive {good[:9]} | sha256sum` on dna-koderbot), push, run ~/codex-runs/handbook-daily/handbook-daily.sh there'
     except Exception as e:
         yield 99, f'handbook.dnacalc.com engine: {e}'
     fz = next((h['fuzz_bin'] for h in hosts.values() if h and h.get('fuzz_bin')), None)
     if fz and not good.startswith(fz) and when(fz) < when(good):
-        yield (time.time() - when(fz)) / 86400, f'the fuzzer runs {fz}, not {good[:9]} (the newest full check that passed): on dna-firehorse, bash ~/codex-runs/deep/refresh-binary.sh {good[:9]}'
+        yield (time.time() - when(fz)) / 86400, f'the fuzzer runs {fz}, not {good[:9]} (the newest nightly build that passed): on dna-firehorse, bash ~/codex-runs/deep/refresh-binary.sh {good[:9]}'
     built = [os.path.getmtime(f) for f in glob.glob(os.path.join(ROOT, '..', 'codex-runs', '*', 'installer', '**', '*.msi'), recursive=True)]
     old = (time.time() - max(built)) / 86400 if built else None
     if old is None or old > 14:
