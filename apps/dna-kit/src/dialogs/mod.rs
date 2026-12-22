@@ -10,6 +10,7 @@ pub mod fill_series;
 pub mod find_replace;
 pub mod format_cells;
 pub mod go_to;
+pub mod highlight_rules;
 pub mod hyperlink;
 pub mod insert_delete;
 pub mod merge;
@@ -53,6 +54,19 @@ pub const FAMILIES: &[&Family] = &[
     &conditional_formatting::MANAGER,
     &conditional_formatting::NEW_RULE_DIALOG,
     &conditional_formatting::EDIT_RULE_DIALOG,
+    &highlight_rules::FAMILIES[0],
+    &highlight_rules::FAMILIES[1],
+    &highlight_rules::FAMILIES[2],
+    &highlight_rules::FAMILIES[3],
+    &highlight_rules::FAMILIES[4],
+    &highlight_rules::FAMILIES[5],
+    &highlight_rules::FAMILIES[6],
+    &highlight_rules::FAMILIES[7],
+    &highlight_rules::FAMILIES[8],
+    &highlight_rules::FAMILIES[9],
+    &highlight_rules::FAMILIES[10],
+    &highlight_rules::FAMILIES[11],
+    &highlight_rules::FAMILIES[12],
     &paste_special::FAMILY,
     &sort_dialog::FAMILY,
     &name_manager::FAMILY,

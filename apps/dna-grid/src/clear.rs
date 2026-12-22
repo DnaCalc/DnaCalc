@@ -1,0 +1,35 @@
+//! The Clear menu's commands besides Clear Contents, and Clear Rules.
+
+use calc_skin::grid::Sheet;
+use calc_skin::{ClearWhat, ModelChange};
+use dna_kit::{Session, ViewCommand};
+
+use super::{model_batch, selected_areas};
+
+pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Session) -> Vec<ViewCommand> {
+    let clear = |id, label: &'static str, what| {
+        ViewCommand::new(view, id, label, &[], move |_| {
+            let areas = selected_areas(session);
+            let stamp = session.stamp().filter(|_| !areas.is_empty()).ok_or("Select worksheet cells to clear.")?;
+            session.submit(model_batch(stamp, label, ModelChange::Clear { areas, what }));
+            Ok(())
+        })
+        .when("mode:ready && writable")
+    };
+    vec![
+        clear("grid.clear-all", "Clear All", ClearWhat::All),
+        clear("grid.clear-formats", "Clear Formats", ClearWhat::Formats),
+        clear("grid.clear-notes", "Clear Comments and Notes", ClearWhat::Notes),
+        clear("grid.clear-hyperlinks", "Clear Hyperlinks", ClearWhat::Links),
+        clear("grid.remove-hyperlinks", "Remove Hyperlinks", ClearWhat::LinksAndFormats),
+        clear("grid.clear-rules", "Clear Rules from Selected Cells", ClearWhat::ConditionalRules),
+        ViewCommand::new(view, "grid.clear-sheet-rules", "Clear Rules from Entire Sheet", &[], move |_| {
+            let (stamp, at) = session.stamp().zip(session.active()).ok_or("Open a worksheet first.")?;
+            // Keeping none of the rules removes them all.
+            let change = ModelChange::ArrangeConditionalRules { sheet: Sheet(at.0, at.1), order: Vec::new() };
+            session.submit(model_batch(stamp, "Clear Rules from Entire Sheet", change));
+            Ok(())
+        })
+        .when("mode:ready && writable"),
+    ]
+}
