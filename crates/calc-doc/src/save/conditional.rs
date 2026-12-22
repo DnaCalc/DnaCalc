@@ -295,6 +295,91 @@ pub fn conditional_rule(source: &ConditionalRuleSource) -> Result<load::Conditio
     Ok(rule)
 }
 
+/// A color scale, data bar or icon set to write as a rule.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VisualRule {
+    /// Two or three thresholds with their RGB colors.
+    ColorScale(Vec<(VisualThreshold, [u8; 3])>),
+    /// A gradient bar between two thresholds, with or without the cell's value.
+    DataBar { low: VisualThreshold, high: VisualThreshold, rgb: [u8; 3], show_value: bool },
+    /// A set of the standard namespace, whose icons split the range in equal shares.
+    IconSet { name: String, reverse: bool, show_value: bool },
+}
+
+/// A threshold: its `cfvo` type and the number it takes, if any, as the file writes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VisualThreshold {
+    Lowest,
+    Highest,
+    Number(String),
+    Percent(String),
+    Percentile(String),
+}
+
+/// Creates a rule that formats all cells by their values.
+pub fn new_visual_rule(areas: Vec<GridArea>, rule: &VisualRule) -> Result<ConditionalRuleSource, String> {
+    let threshold = |at: &VisualThreshold| {
+        let (kind, value) = match at {
+            VisualThreshold::Lowest => return Ok("<cfvo type=\"min\"/>".to_owned()),
+            VisualThreshold::Highest => return Ok("<cfvo type=\"max\"/>".to_owned()),
+            VisualThreshold::Number(value) => ("num", value),
+            VisualThreshold::Percent(value) => ("percent", value),
+            VisualThreshold::Percentile(value) => ("percentile", value),
+        };
+        let number = value.parse::<f64>().ok().filter(|number| number.is_finite());
+        if !number.is_some_and(|number| kind == "num" || (0.0..=100.0).contains(&number)) {
+            return Err("Enter a number, and a percentage from 0 to 100".to_owned());
+        }
+        Ok(format!("<cfvo type=\"{kind}\" val=\"{value}\"/>"))
+    };
+    let color = |[red, green, blue]: [u8; 3]| format!("<color rgb=\"FF{red:02X}{green:02X}{blue:02X}\"/>");
+    let (kind, body) = match rule {
+        VisualRule::ColorScale(points) => {
+            if !matches!(points.len(), 2 | 3) {
+                return Err("A color scale has two or three colors".into());
+            }
+            let thresholds = points.iter().map(|(at, _)| threshold(at)).collect::<Result<String, _>>()?;
+            let colors: String = points.iter().map(|(_, rgb)| color(*rgb)).collect();
+            ("colorScale", format!("<colorScale>{thresholds}{colors}</colorScale>"))
+        }
+        VisualRule::DataBar { low, high, rgb, show_value } => (
+            "dataBar",
+            format!("<dataBar minLength=\"0\" maxLength=\"100\" showValue=\"{}\">{}{}{}</dataBar>",
+                u8::from(*show_value), threshold(low)?, threshold(high)?, color(*rgb)),
+        ),
+        VisualRule::IconSet { name, reverse, show_value } => {
+            // Excel's starting thresholds for a set of this many icons.
+            let shares: &[u8] = match name.as_str() {
+                "3Arrows" | "3ArrowsGray" | "3Flags" | "3TrafficLights1" | "3TrafficLights2" | "3Signs" | "3Symbols"
+                | "3Symbols2" => &[0, 33, 67],
+                "4Arrows" | "4ArrowsGray" | "4RedToBlack" | "4Rating" | "4TrafficLights" => &[0, 25, 50, 75],
+                "5Arrows" | "5ArrowsGray" | "5Rating" | "5Quarters" => &[0, 20, 40, 60, 80],
+                _ => return Err("Choose one of the listed icon sets".into()),
+            };
+            let thresholds: String = shares.iter().map(|share| format!("<cfvo type=\"percent\" val=\"{share}\"/>")).collect();
+            ("iconSet", format!("<iconSet iconSet=\"{name}\" reverse=\"{}\" showValue=\"{}\">{thresholds}</iconSet>",
+                u8::from(*reverse), u8::from(*show_value)))
+        }
+    };
+    visual_source(areas, kind, &body)
+}
+
+fn visual_source(areas: Vec<GridArea>, kind: &str, body: &str) -> Result<ConditionalRuleSource, String> {
+    if areas.is_empty() {
+        return Err("Choose a rule range".into());
+    }
+    let source=format!("<worksheet xmlns=\"{MAIN_NAMESPACE}\"><conditionalFormatting xmlns=\"{MAIN_NAMESPACE}\" sqref=\"{}\"><cfRule type=\"{kind}\" priority=\"1\">{body}</cfRule></conditionalFormatting></worksheet>",sqref(&areas)).into_bytes();
+    Ok(ConditionalRuleSource {
+        source: source.into(),
+        areas,
+        priority: 1,
+        stop: false,
+        formulas: Vec::new(),
+        threshold_formulas: Vec::new(),
+        authored: true,
+    })
+}
+
 /// Creates one of the supported visual rules, with original application artwork supplied by UI.
 pub fn new_conditional_rule(
     areas: Vec<GridArea>,
@@ -310,16 +395,7 @@ pub fn new_conditional_rule(
         "iconSet"=>"<iconSet iconSet=\"3Arrows\"><cfvo type=\"percent\" val=\"0\"/><cfvo type=\"percent\" val=\"33\"/><cfvo type=\"percent\" val=\"67\"/></iconSet>".into(),
         _=>return Err("This rule type cannot be authored yet (dc-971p)".into())
     };
-    let source=format!("<worksheet xmlns=\"{MAIN_NAMESPACE}\"><conditionalFormatting xmlns=\"{MAIN_NAMESPACE}\" sqref=\"{}\"><cfRule type=\"{kind}\" priority=\"1\">{body}</cfRule></conditionalFormatting></worksheet>",sqref(&areas)).into_bytes();
-    Ok(ConditionalRuleSource {
-        source: source.into(),
-        areas,
-        priority: 1,
-        stop: false,
-        formulas: Vec::new(),
-        threshold_formulas: Vec::new(),
-        authored: true,
-    })
+    visual_source(areas, kind, &body)
 }
 
 /// A standard non-visual rule, whose formulas have already passed the host formula route.

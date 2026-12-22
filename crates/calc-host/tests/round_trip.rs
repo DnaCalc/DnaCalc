@@ -25305,6 +25305,7 @@ fn dc_971p_37__conditional_colour_priority_and_stale_rules_are_atomic() {
             applies: "A2:A4".into(),
             formulas: vec!["$D$1>0".into()],
             stop: true,
+            format: None,
         },
     }));
     assert!(receipt.accepted(), "{receipt:?}");
