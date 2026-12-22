@@ -20078,8 +20078,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-cell=C4]"),
             Action::Keys("grid", "\u{e03a}wff"),
             Action::Wait(Check::Js("the text crosses the freeze line where it left off",
-                r#"(() => { const box = q => document.querySelector(q)?.getBoundingClientRect(), own = box('[data-cell=B2] .dna-overflow-text > span'), on = box('[data-cell=C2] .dna-incoming-text > span');
-                return own && on && getComputedStyle(document.querySelector('[data-cell=B2]')).position === 'sticky'
+                r#"(() => { const box = q => document.querySelector(q)?.getBoundingClientRect(), range = document.createRange(), own = (range.selectNodeContents(document.querySelector('[data-cell=B2]')), range.getBoundingClientRect()), on = box('[data-cell=C2] .dna-incoming-text > span');
+                return on && getComputedStyle(document.querySelector('[data-cell=B2]')).position === 'sticky'
                     && Math.abs(own.left - on.left) <= 1.5 && Math.abs(own.right - on.right) <= 1.5 })()"#)),
             Action::Keys("grid", "\u{e03a}wff"),
             Action::Wait(Check::Js("the panes are gone and one cell draws the text",
