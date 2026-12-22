@@ -18,7 +18,7 @@ use calc_skin::{
     ViewRequest, WorkbookId, WorkbookSummary, WorksheetGeometry,
 };
 use dna_skin_runtime::Live;
-use dna_skin_runtime::workspace::{Source, WindowArrangement};
+use dna_skin_runtime::workspace::WindowArrangement;
 use dna_skin_runtime::client::{Changes, Client, EditSession, EditSurface, Seam, Watch, WatchKey, PAGE_BUDGET};
 use dna_skin_runtime::commands::{
     Chord, CommandDescriptor, CommandError, CommandId, CommandSpec, CommandState, CommandTable, Context, Fact, InputMode, Invocation,
@@ -86,7 +86,7 @@ impl DraftInsertion {
 
 mod mounts;
 pub use mounts::{CLOSE_COMPANION, CustomView, OPEN_COMPANION, OTHER, SHOW, Slot, show_command};
-pub(crate) use mounts::commands as mount_commands;
+pub(crate) use mounts::{Places, commands as mount_commands};
 
 struct Inner {
     mounts: mounts::Mounts,
@@ -1650,7 +1650,7 @@ impl Session {
     }
 
     fn choose_opening_view(self, inner: &Inner) {
-        let selected = {
+        {
             let mut opening = inner.opening_views.borrow_mut();
             let Some(opening) = opening.as_mut() else {
                 return;
@@ -1661,27 +1661,10 @@ impl Session {
             if opening.opened == Some(stamp.workbook) {
                 return;
             }
-            // A workbook's own wish counts only where nobody chose, and never opens what is not offered.
-            let preferred = match self.peek(|client| client.read(opening.watch)) {
-                Live::Ready(answer) if answer.stamp.workbook == stamp.workbook => {
-                    let part = answer.body;
-                    part.preferred.clone().filter(|id| {
-                        self.arrangement.with_untracked(|now| {
-                            now.as_ref().is_none_or(|now| now.source == Source::Default && now.offers(id))
-                        }) && !part.opaque
-                            && answer.coverage == Coverage::Complete
-                            && opening.views.iter().any(|view| {
-                                view.spec().id == *id && view.can_open_preferred(&part)
-                            })
-                    })
-                }
-                Live::Refused(_) => None,
-                _ => return,
-            };
             opening.opened = Some(stamp.workbook);
-            preferred.unwrap_or_else(|| self.first_view())
-        };
-        self.show_now(selected);
+        }
+        // What a workbook suggests is offered and does not open by itself.
+        self.show_now(self.first_view());
     }
 
     /// The view a window opens on: none when its arrangement offers nothing that can open.

@@ -11,9 +11,10 @@ use crate::{Connection, State};
 use calc_host::{HostSession, MacroHistory};
 use calc_host::automation::PausableMacro;
 use calc_host_vba::{DialogHelp, DialogQuestion, DialogReply, MacroProgress, PausedMacro, PausedPrompt, WorkbookEvents};
+use calc_object_model::{FileDialog, FileType};
 use calc_skin::grid::{Area, Sheet};
 use calc_skin::{
-    Envelope, HelpTopic, MacroRun, Message, MsgBoxButtons, MsgBoxIcon, Packet, Prompt, PromptPosition, PromptValue,
+    Alert, AlertChoice, Envelope, FileFilter, FileKind, FilePrompt, HelpTopic, MacroRun, Message, MsgBoxButtons, MsgBoxIcon, Packet, Prompt, PromptPosition, PromptValue,
     Refusal, SelectionCause, Service, ServiceJob, ServiceOutcome, Stamp, SurfaceAnswer, SurfaceBody, SurfaceEnd, SurfaceOwner, ViewRequest,
     WorkbookReply, WorkbookRequest,
 };
@@ -71,6 +72,9 @@ fn help(topic: Option<DialogHelp>) -> Option<HelpTopic> {
     topic.map(|DialogHelp { file, context }| HelpTopic { file, context: u32::try_from(context).unwrap_or(0) })
 }
 
+/// The choice of an alert that goes on.
+const GO_ON: i32 = 1;
+
 /// The prompt as the page shows it. VBA sums the buttons, the icon and the default button (Microsoft Learn, MsgBox
 /// function).
 fn body(question: DialogQuestion, stamp: Stamp) -> SurfaceBody {
@@ -82,6 +86,25 @@ fn body(question: DialogQuestion, stamp: Stamp) -> SurfaceBody {
         }
         DialogQuestion::PrintWorksheet { sheet, preview } => {
             return SurfaceBody::Service(Service::PrintSheet { job, sheet: Sheet::of(sheet), preview });
+        }
+        DialogQuestion::Files(FileDialog { save, title, types, type_index, suggested, multi_select }) => {
+            return SurfaceBody::FilePrompt(FilePrompt {
+                kind: if save { FileKind::SaveAs } else { FileKind::Open },
+                filters: types.into_iter().map(|FileType { label, patterns }| FileFilter { label, patterns }).collect(),
+                filter_index: type_index,
+                suggested_name: suggested,
+                multi_select,
+                title,
+            });
+        }
+        DialogQuestion::Confirm { text, accept, reason } => {
+            let choice = |code, label: String| AlertChoice { code, label };
+            return SurfaceBody::Alert(Alert {
+                text,
+                choices: vec![choice(GO_ON, accept), choice(2, "Cancel".into())],
+                default: GO_ON,
+                reason: reason.into(),
+            });
         }
         DialogQuestion::MsgBox { prompt, title, buttons, help: topic } => Prompt::MsgBox {
             title,
@@ -136,12 +159,20 @@ fn reply(session: &HostSession, start: &MacroStart, answer: SurfaceAnswer) -> Di
         SurfaceAnswer::Value(value) if application => crate::application_input::reply(session, value),
         SurfaceAnswer::Button(button) => DialogReply::Button(button),
         SurfaceAnswer::Value(PromptValue::Text(text)) => DialogReply::Text(text),
-        SurfaceAnswer::Cancelled => DialogReply::Cancelled,
+        SurfaceAnswer::Choice(GO_ON) => DialogReply::Confirmed,
+        SurfaceAnswer::Cancelled | SurfaceAnswer::Choice(_) => DialogReply::Cancelled,
         _ => DialogReply::Unavailable,
     }
 }
 
 impl State {
+    fn reply(&mut self, start: &MacroStart, answer: SurfaceAnswer) -> DialogReply {
+        match answer {
+            SurfaceAnswer::Files(_) => self.grant_files(),
+            answer => reply(&self.session(), start, answer),
+        }
+    }
+
     /// Take the run as far as it goes: to a prompt the page now shows (`None`) or to its end.
     pub(crate) fn advance_macro(
         &mut self,
@@ -177,6 +208,10 @@ impl State {
         paused: Paused,
         before: Stamp,
     ) -> Option<(MacroStart, Paused)> {
+        let mut question = question;
+        if let DialogQuestion::Files(FileDialog { save: true, suggested: suggested @ None, .. }) = &mut question {
+            *suggested = self.session().host().model().definitions().workbook_name().map(str::to_owned);
+        }
         start.application_input = matches!(question, DialogQuestion::ApplicationInput { .. });
         start.asked_at = self.stamp();
         let state = start.state.clone();
@@ -244,6 +279,7 @@ impl State {
 
     /// Bring what the page is told up to what a macro has done since `before`.
     pub(crate) fn record_macro_changes(&mut self, before: Stamp, procedure: &str) {
+        self.collect_written_files();
         if self.selection_moved() {
             self.update_selection(SelectionCause::Macro { procedure: procedure.to_owned() });
         }
@@ -267,7 +303,7 @@ fn resume(state: &Weak<RefCell<State>>, outcome: SurfaceOutcome) {
         Paused::Asked(paused) => paused,
         started => {
             if let SurfaceOutcome::Answered(answer) = outcome {
-                let reply = reply(&state.session(), &start, answer);
+                let reply = state.reply(&start, answer);
                 let waiting = state.answer_started(started, reply);
                 state.advance_started(start, waiting, before);
             } else {
@@ -281,7 +317,7 @@ fn resume(state: &Weak<RefCell<State>>, outcome: SurfaceOutcome) {
     let (connection, request) = (start.connection.expect("its page"), start.request.expect("its request"));
     let (result, views) = match outcome {
         SurfaceOutcome::Answered(answer) => {
-            let reply = reply(&state.session(), &start, answer);
+            let reply = state.reply(&start, answer);
             let progress = paused.answer(&mut state.session_mut(), reply);
             match state.advance_macro(start, progress, before) {
                 Some((run, views)) => (Ok(run), views),
@@ -331,7 +367,7 @@ impl Connection {
     pub(crate) fn passes_waiting_macro(message: &Message) -> bool {
         use WorkbookRequest as R;
         matches!(message, Message::WorkbookRequest(
-            R::Hello { .. } | R::AnswerSurface { .. } | R::SurfaceInput { .. } | R::Ask { .. } | R::Watch { .. }
+            R::Hello { .. } | R::AnswerSurface { .. } | R::GrantFile { .. } | R::SurfaceInput { .. } | R::Ask { .. } | R::Watch { .. }
                 | R::Unwatch(_) | R::AcknowledgeTiles { .. } | R::ResetTiles | R::ReportScroll { .. }
                 | R::AskScroll { .. } | R::FormulaQuery(_)
         ))

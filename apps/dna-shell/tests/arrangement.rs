@@ -121,7 +121,7 @@ fn dc_95izh__a_workbook_cannot_widen_or_overrule_what_was_chosen() {
     let personal = Store(Rc::new(RefCell::new(Some(mine.source()))));
     let none = Store::default();
     for (deployment, store, view) in [
-        (Ok(None), &none, "app"),
+        (Ok(None), &none, "classic"),
         (Ok(None), &personal, "map"),
         (deployment(Arrangement::classic_only(), true), &personal, "classic"),
         (deployment(chosen(&["notebook", "app"]), true), &personal, "notebook"),

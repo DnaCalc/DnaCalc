@@ -1941,6 +1941,36 @@ fn a_view_document_round_trips_without_editing_the_workbook_model() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_vvu5q_a_workbook_holds_one_readable_suggestion() {
+    let (host, _) = workbook();
+    let connection = port(&host);
+    let mut id = 0;
+    let mut create = |tag: &str, schema, body: serde_json::Value| {
+        id += 1;
+        connection.commit(batch(id, vec![Change::Presentation(PresentationChange::CreateDoc {
+            doc: DocId(NonZeroU128::new(id.into()).unwrap()),
+            expect_view_rev: None,
+            view: ViewId(tag.into()),
+            sheet: None,
+            schema,
+            body,
+        })]))
+    };
+    let arrangement = serde_json::to_value(calc_skin::Arrangement::classic_only()).unwrap();
+    let view = serde_json::json!({
+        "schema": "dna.view/1", "id": "custom.ledger", "name": "Ledger", "stage": { "id": "main", "block": "grid" }
+    });
+    assert!(create("arrangement", 2, arrangement.clone()).is_err());
+    assert!(create("arrangement", 1, serde_json::json!({})).is_err());
+    assert!(create("custom.other", 1, view.clone()).is_err());
+    create("arrangement", 1, arrangement.clone()).unwrap();
+    assert!(create("arrangement", 1, arrangement).is_err());
+    create("custom.ledger", 1, view.clone()).unwrap();
+    assert!(create("custom.ledger", 1, view).is_err());
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn expression_structure_reads_live_let_bindings_through_the_workbook() {
     use calc_skin::query::ExpressionTree;
 
