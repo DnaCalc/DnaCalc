@@ -9,11 +9,14 @@ pub struct CellFace {
     pub size: f64,
 }
 
-/// What a view needs to know of a typeface it may not have: a digit's advance and a line's height, both in ems,
+/// What a view needs to know of a typeface it may not have: a digit's advance and a line's height, in ems,
 /// and the faces that stand in for it.
 struct Shape {
     digit: Option<f64>,
     line: f64,
+    /// How far the face reaches above and below its baseline.
+    ascent: f64,
+    descent: f64,
     stand_in: &'static str,
 }
 
@@ -25,20 +28,40 @@ const CALIBRI_ROWS: [(f64, f64); 16] = [
 
 impl CellFace {
     fn shape(&self) -> Shape {
-        let shape = |digit, line, stand_in| Shape { digit, line, stand_in };
+        let shape = |digit, line, (ascent, descent), stand_in| Shape { digit, line, ascent, descent, stand_in };
+        const CALIBRI: (f64, f64) = (0.952, 0.269);
         match self.name.to_ascii_lowercase().as_str() {
-            "calibri" | "calibri light" | "carlito" => shape(Some(0.507), 1.2207, "Calibri,Carlito,'Segoe UI',sans-serif"),
-            "aptos narrow" => shape(Some(0.507), 1.2207, "Calibri,Carlito,'Segoe UI',sans-serif"),
-            "arial" | "helvetica" => shape(Some(0.556), 1.149, "Arial,'Liberation Sans',Helvetica,sans-serif"),
-            "times new roman" | "times" => shape(Some(0.5), 1.149, "'Times New Roman','Liberation Serif',serif"),
-            "courier new" | "courier" => shape(Some(0.6), 1.133, "'Courier New','Liberation Mono',monospace"),
-            "consolas" => shape(Some(0.55), 1.171, "monospace"),
-            "cambria" | "georgia" | "garamond" | "book antiqua" => shape(None, 1.2, "serif"),
-            "verdana" => shape(Some(0.636), 1.215, "sans-serif"),
-            "tahoma" => shape(Some(0.546), 1.207, "sans-serif"),
-            "segoe ui" => shape(Some(0.539), 1.33, "sans-serif"),
-            _ => shape(None, 1.2207, "Calibri,Carlito,'Segoe UI',sans-serif"),
+            "calibri" | "calibri light" | "carlito" => shape(Some(0.507), 1.2207, CALIBRI, "Calibri,Carlito,'Segoe UI',sans-serif"),
+            "aptos narrow" => shape(Some(0.507), 1.2207, CALIBRI, "Calibri,Carlito,'Segoe UI',sans-serif"),
+            "arial" | "helvetica" => shape(Some(0.556), 1.149, (0.905, 0.212), "Arial,'Liberation Sans',Helvetica,sans-serif"),
+            "times new roman" | "times" => shape(Some(0.5), 1.149, (0.891, 0.216), "'Times New Roman','Liberation Serif',serif"),
+            "courier new" | "courier" => shape(Some(0.6), 1.133, (0.833, 0.300), "'Courier New','Liberation Mono',monospace"),
+            "consolas" => shape(Some(0.55), 1.171, (0.914, 0.257), "monospace"),
+            "cambria" | "georgia" | "garamond" | "book antiqua" => shape(None, 1.2, (0.950, 0.222), "serif"),
+            "verdana" => shape(Some(0.636), 1.215, (1.005, 0.210), "sans-serif"),
+            "tahoma" => shape(Some(0.546), 1.207, (1.000, 0.207), "sans-serif"),
+            "segoe ui" => shape(Some(0.539), 1.33, (1.079, 0.251), "sans-serif"),
+            _ => shape(None, 1.2207, CALIBRI, "Calibri,Carlito,'Segoe UI',sans-serif"),
         }
+    }
+
+    /// How far the font reaches below its baseline, in whole pixels at `zoom`.
+    pub fn descent(&self, zoom: f64) -> f64 {
+        (self.shape().descent * self.pixels(zoom)).round()
+    }
+
+    /// The width in whole pixels of a digit in a font `pixels` high. Calibri's hinted digits are narrower than their
+    /// outline at two sizes (Excel's pictures at 75, 100 and 150%, dc-a5pyx).
+    fn digit(&self, pixels: f64) -> Option<f64> {
+        let shape = self.shape();
+        let digit = shape.digit? * pixels;
+        Some(if shape.line != 1.2207 {
+            (digit + 0.35).floor()
+        } else if pixels == 13. || pixels == 15. {
+            digit.floor()
+        } else {
+            digit.round()
+        })
     }
 
     /// The font's height in pixels at 96 DPI and `zoom` (1 is 100%): Excel draws whole pixels.
@@ -74,8 +97,15 @@ impl CellFace {
             out.push_str("',");
         }
         let _ = write!(out, "{};--dna-cell-size:{pixels}px;--dna-cell-line:{}px", shape.stand_in, self.line() * zoom);
-        // Excel spaces digits by whole pixels at 100%: Calibri 11 has 7 pixel digits at a height of 15.
-        let advance = normal_digit.or_else(|| shape.digit.map(|digit| (digit * self.pixels(1.) + 0.35).floor()));
+        // From 150% on Excel leaves room between a bottom-aligned line and the grid line.
+        let _ = write!(out, ";--dna-cell-gap:{}px", (zoom.round() - 1.).max(0.));
+        // The space beside the text grows with the font, and one line of text fills its box from the font's highest
+        // to its lowest point (measured in Excel's pictures at 75, 100 and 150%, dc-a5pyx).
+        let _ = write!(out, ";--dna-cell-pad:{}px;--dna-cell-text:{}px",
+            (0.15 * pixels).round().max(1.), (shape.ascent * pixels).round() + self.descent(zoom));
+        // Excel spaces digits by whole pixels: 7 for Calibri 11 at 100%, 11 at 150%.
+        let advance = normal_digit.filter(|_| zoom == 1.).or_else(|| self.digit(pixels))
+            .or(normal_digit.map(|digit| (digit * zoom).round()));
         let digit = shape.digit.or(normal_digit.map(|digit| digit * zoom / pixels));
         if let Some(digit) = digit {
             let _ = write!(out, ";--dna-cell-adjust:ch-width {digit:.4}");
@@ -84,7 +114,7 @@ impl CellFace {
         }
         match (advance, digit) {
             (Some(advance), Some(digit)) => {
-                let _ = write!(out, ";--dna-cell-digit:{:.3}px", advance * zoom - digit * pixels);
+                let _ = write!(out, ";--dna-cell-digit:{:.3}px", advance - digit * pixels);
             }
             _ => out.push_str(";--dna-cell-digit:0px"),
         }
@@ -108,7 +138,13 @@ mod tests {
         assert_eq!((face("Calibri", 20.).pixels(1.), face("Calibri", 20.).line()), (27., 35.));
         assert_eq!(face("Arial", 10.).line(), 16.);
         let css = normal.css(1., Some(7.));
-        assert!(css.contains("--dna-cell-size:15px;--dna-cell-line:20px;--dna-cell-adjust:ch-width 0.5070;--dna-cell-digit:-0.605px"), "{css}");
+        assert!(css.contains("--dna-cell-adjust:ch-width 0.5070;--dna-cell-digit:-0.605px"), "{css}");
+        assert!(css.contains("--dna-cell-pad:2px;--dna-cell-text:18px"), "{css}");
+        // Digits are 6 and 11 pixels wide at 75 and 150%, not 5.25 and 10.5.
+        assert!(normal.css(0.75, Some(7.)).ends_with("--dna-cell-pad:2px;--dna-cell-text:13px;--dna-cell-adjust:ch-width 0.5070;--dna-cell-digit:0.423px"));
+        assert!(normal.css(1.5, Some(7.)).ends_with("--dna-cell-pad:3px;--dna-cell-text:27px;--dna-cell-adjust:ch-width 0.5070;--dna-cell-digit:-0.154px"));
+        assert_eq!([0.75, 1., 1.5].map(|zoom| normal.descent(zoom)), [3., 4., 6.]);
+        assert!(css.contains("--dna-cell-size:15px;--dna-cell-line:20px;"), "{css}");
         // A face with no known digit keeps the pitch the columns were measured in.
         let css = face("Yu Gothic", 11.).css(1., Some(8.));
         assert!(css.contains("--dna-cell-adjust:ch-width 0.5333;--dna-cell-digit:0.000px"), "{css}");

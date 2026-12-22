@@ -3164,6 +3164,7 @@ fn worksheet(
                             ("color", ink),
                             ("--dna-sheet-cell-fill", fill),
                             ("--dna-cell-indent", indent),
+                            ("--dna-cell-below", cell.and_then(|cell| alignment::below(cell, normal_face.as_ref(), layout.scale))),
                             ("border-block-end-color", borders.bottom),
                             ("border-inline-end-color", borders.end),
                         ]).and(borders.layers)

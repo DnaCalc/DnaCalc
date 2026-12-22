@@ -2896,14 +2896,14 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e03a}wvg"),
             Action::Wait(Check::Js(
                 "worksheet cell borders are transparent when gridlines are off",
-                reading_lines!(r#"return line('A1', 'right') === 'none';"#),
+                "(() => { const [, , , a = 1] = getComputedStyle(document.querySelector('[data-cell=A1]')).borderInlineEndColor.match(/[\\d.]+/g).map(Number); return a === 0; })()",
             )),
             Action::Keys("grid", "\u{e03a}wvg"),
         ],
         checks: &[
             Check::Js(
                 "gridlines returned and the workbook model stamp stayed unchanged",
-                reading_lines!(r#"return line('A1', 'right') !== 'none' && __dnaProbe().stamp.model === 0;"#),
+                "(() => { const [, , , a = 1] = getComputedStyle(document.querySelector('[data-cell=A1]')).borderInlineEndColor.match(/[\\d.]+/g).map(Number); return a > 0 && __dnaProbe().stamp.model === 0; })()",
             ),
         ],
     },

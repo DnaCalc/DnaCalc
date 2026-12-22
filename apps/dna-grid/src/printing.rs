@@ -1016,6 +1016,7 @@ fn region(
             });
             let style = CssText::of([
                 ("--dna-cell-indent", indent),
+                ("--dna-cell-below", cell.and_then(|cell| alignment::below(cell, doc.geometry.normal_face.as_ref(), 1.))),
                 ("--dna-sheet-cell-fill", cells.get(&key).and_then(|c| c.display_fill()).map(rgb)),
                 ("color", cell.and_then(|c| c.font_color).map(rgb)),
                 ("border-right-color", edges.end),

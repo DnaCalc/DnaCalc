@@ -1,5 +1,7 @@
 //! The selection as Excel draws it: one border around the selected range, a shade over every selected cell but the
-//! active one, and the fill handle's square. Measured in Excel's pictures at 100%.
+//! active one, and the fill handle's square. Of several ranges none has the border or the handle: the shade takes the
+//! grid line before each range as well, and the active cell has a thin line. Inside each edge lies a line of paper.
+//! Measured in Excel's pictures at 100%.
 use super::merged;
 use super::objects::{PaneAxis, Viewport, pane_axes, pixels};
 use calc_skin::grid::{Area, Key, Sheet};
@@ -31,6 +33,17 @@ impl Span {
             starts: from >= 0.,
             ends: to <= pane.extent,
         })
+    }
+
+    /// The line of paper on the outermost pixels of the range, inside its grid line.
+    fn inside(self) -> (f64, f64) {
+        (self.from, if self.ends { self.to - 1. } else { self.to })
+    }
+
+    /// The thin line around the active cell of several ranges, inside that line of paper.
+    fn thin(self) -> (f64, f64) {
+        let (from, to) = self.inside();
+        (if self.starts { from + 1. } else { from }, if self.ends { to - 1. } else { to })
     }
 
     /// The outside of the border: at the start of a pane it lies on the first pixels of the range instead.
@@ -85,31 +98,44 @@ pub(super) fn layer(selected: Selected, merges: Arc<[Area]>, viewport: Viewport<
                 let boxed = |(left, right): (f64, f64), (top, bottom): (f64, f64)| {
                     (move || at(left, column, scroll.get().0), move || at(top, row, scroll.get().1), pixels(right - left), pixels(bottom - top))
                 };
-                let shades = ranges.iter().filter(|&&range| Some(range) != active).filter_map(|&range| {
-                    let (x, y) = place(range)?;
-                    let clip = active.filter(|&active| merged::overlaps(range, active)).and_then(&place).map(|(hole_x, hole_y)| {
-                        around((x.to - x.from, y.to - y.from),
-                            [hole_x.from - x.from, hole_y.from - y.from, hole_x.to - x.from, hole_y.to - y.from])
-                    });
-                    let (left, top, width, height) = boxed((x.from, x.to), (y.from, y.to));
-                    Some(view! {
-                        <div class="dna-selection-shade" style:left=left style:top=top style:width=width style:height=height
-                            style:clip-path=clip.unwrap_or_else(|| "none".into())></div>
-                    })
-                }).collect_view();
-                // Several ranges have no border of their own; the active cell keeps one.
                 let several = ranges.len() > 1;
-                let outlined = if several { active } else { ranges.first().copied() };
-                let border = outlined.and_then(&place).map(|(x, y)| {
-                    let (left, top, width, height) = boxed(x.border(column), y.border(row));
-                    let line = |drawn: bool| if drawn { pixels(LINE) } else { "0px".into() };
+                // A box with lines of `wide` pixels where the range starts and ends in this pane.
+                let lined = |class: &'static str, wide: f64, (x, y): (Span, Span), across: (f64, f64), down: (f64, f64)| {
+                    let (left, top, width, height) = boxed(across, down);
+                    let line = |drawn: bool| if drawn { pixels(wide) } else { "0px".into() };
                     view! {
-                        <div class="dna-selection-box" data-dnacalc="selection-box"
+                        <div class=class data-dnacalc=(class == "dna-selection-box").then_some("selection-box")
                             style:left=left style:top=top style:width=width style:height=height
                             style:border-top-width=line(y.starts) style:border-bottom-width=line(y.ends)
                             style:border-left-width=line(x.starts) style:border-right-width=line(x.ends)></div>
                     }
-                });
+                };
+                let shades = ranges.iter().filter(|&&range| several || Some(range) != active).filter_map(|&range| {
+                    let (x, y) = place(range)?;
+                    let before = |span: Span| if several && span.starts { (span.from - 1.).max(0.) } else { span.from };
+                    let (from_x, from_y) = (before(x), before(y));
+                    let clip = active.filter(|&active| merged::overlaps(range, active)).and_then(&place).map(|(hole_x, hole_y)| {
+                        // The grid line around the active cell keeps the shade.
+                        let line = f64::from(u8::from(several));
+                        around((x.to - from_x, y.to - from_y),
+                            [hole_x.from - from_x, hole_y.from - from_y, hole_x.to - line - from_x, hole_y.to - line - from_y])
+                    });
+                    let (left, top, width, height) = boxed((from_x, x.to), (from_y, y.to));
+                    Some(view! {
+                        <div class="dna-selection-shade" style:left=left style:top=top style:width=width style:height=height
+                            style:clip-path=clip.unwrap_or_else(|| "none".into())></div>
+                        {lined("dna-selection-inside", 1., (x, y), x.inside(), y.inside())}
+                    })
+                }).collect_view();
+                let border = if several {
+                    active.and_then(&place).map(|(x, y)| view! {
+                        {lined("dna-selection-inside", 1., (x, y), x.inside(), y.inside())}
+                        {lined("dna-selection-box", 1., (x, y), x.thin(), y.thin())}
+                    }.into_any())
+                } else {
+                    ranges.first().copied().and_then(&place)
+                        .map(|(x, y)| lined("dna-selection-box", LINE, (x, y), x.border(column), y.border(row)).into_any())
+                };
                 let handle = (!several).then(|| corner.get()).flatten().filter(on_sheet)
                     .and_then(|corner| place(Area(corner, corner))).filter(|(x, y)| x.ends && y.ends).map(|(x, y)| {
                         let square = |end: f64, pane: PaneAxis| {
@@ -147,6 +173,8 @@ mod tests {
         assert_eq!(columns.border(pane(0., 560.)), (110., 281.));
         let first = Span::of(0., 20., pane(0., 400.)).unwrap();
         assert_eq!(first.border(pane(0., 400.)), (0., 21.));
+        // Of several ranges D2:E4 has its line of paper on pixels 168 to 278, and the active cell C2 a line within its own.
+        assert_eq!((columns.inside(), Span::of(112., 168., pane(0., 560.)).unwrap().thin()), ((112., 279.), (113., 166.)));
         // A range that goes on into the next pane has no border between the two.
         let left = Span::of(56., 168., pane(0., 112.)).unwrap();
         assert!(left.starts && !left.ends);

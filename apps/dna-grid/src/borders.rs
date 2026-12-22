@@ -45,10 +45,27 @@ fn dashes(line: BorderLine) -> &'static [u8] {
     }
 }
 
-/// The border drawn between two cells that each have one there: the wider, else the lower or right cell's.
+/// The border drawn between two cells that each have one there: the heavier, whichever cell stores it, else the lower
+/// or right cell's. Excel draws thin over dashed and hair, dashed over dotted, medium over thin and double over medium.
 fn stronger(before: Option<CellBorder>, after: Option<CellBorder>) -> Option<CellBorder> {
-    let wide = |border: Option<CellBorder>| border.map_or(0, |border| width(line(border).0));
-    if wide(before) > wide(after) { before } else { after.or(before) }
+    use BorderLine as L;
+    let weight = |border: Option<CellBorder>| border.map_or(0, |border| match line(border).0 {
+        L::None => 0,
+        L::Hair => 1,
+        L::Dotted => 2,
+        L::DashDotDot => 3,
+        L::DashDot => 4,
+        L::Dashed => 5,
+        L::Thin => 6,
+        L::MediumDashDotDot => 7,
+        L::SlantDashDot => 8,
+        L::MediumDashDot => 9,
+        L::MediumDashed => 10,
+        L::Medium => 11,
+        L::Thick => 12,
+        L::Double => 12,
+    });
+    if weight(before) > weight(after) { before } else { after.or(before) }
 }
 
 /// The drawn sheet around one cell.
@@ -494,13 +511,18 @@ mod tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn the_wider_of_two_borders_is_drawn_and_else_the_right_hand_cells() {
+    fn the_heavier_of_two_borders_is_drawn_whichever_cell_stores_it() {
         let shown = |left, right| stronger(Some(CellBorder::Line { line: left, rgb: None }), Some(CellBorder::Line { line: right, rgb: None }))
             .map(|border| line(border).0);
         assert_eq!(shown(BorderLine::Thick, BorderLine::Dotted), Some(BorderLine::Thick));
         assert_eq!(shown(BorderLine::Medium, BorderLine::Thick), Some(BorderLine::Thick));
         assert_eq!(shown(BorderLine::Hair, BorderLine::DashDot), Some(BorderLine::DashDot));
         assert_eq!(shown(BorderLine::SlantDashDot, BorderLine::Thin), Some(BorderLine::SlantDashDot));
+        // The pairs in Excel's picture (16.0.20625, dc-a5pyx).
+        for (heavy, light) in [(BorderLine::Thin, BorderLine::Dashed), (BorderLine::Thin, BorderLine::Hair),
+            (BorderLine::Dashed, BorderLine::Dotted), (BorderLine::Medium, BorderLine::Thin), (BorderLine::Double, BorderLine::Medium)] {
+            assert_eq!((shown(heavy, light), shown(light, heavy)), (Some(heavy), Some(heavy)));
+        }
         assert_eq!(stronger(Some(CellBorder::Automatic), None), Some(CellBorder::Automatic));
     }
 

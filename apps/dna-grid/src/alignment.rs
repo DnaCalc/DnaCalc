@@ -187,10 +187,11 @@ pub(super) fn overflow(
 }
 
 impl Overflow {
-    /// Paper over the gridlines the text runs across, no wider than the text: Excel leaves them out under it.
+    /// Paper over the gridlines the text runs across, no wider than the text: Excel leaves them out under it, over the
+    /// row's whole height.
     /// Positions are taken from the end of the text that the alignment holds in place.
     fn paper(&self, align: H, cell: f64) -> Option<String> {
-        let inset = "var(--dna-gap-1) - var(--dna-cell-indent, 0px)";
+        let inset = "var(--dna-cell-pad, var(--dna-gap-1)) - var(--dna-cell-indent, 0px)";
         let position = |line: &f64, right: bool| match align {
             H::Left => format!("left calc({}px - {inset}) top", cell - 1. + line),
             H::Right => format!("right calc({}px - {inset}) top", cell - 1. + line),
@@ -207,6 +208,18 @@ impl Overflow {
 /// The height in pixels of the font text is drawn in.
 pub(super) fn em(face: Option<&CellFace>, scale: f64) -> f64 {
     face.map_or(15. * scale, |face| face.pixels(scale))
+}
+
+/// How much higher than its font needs a bottom-aligned line stands, for the lowest reaching face in its row. Excel
+/// stands a row's bottom-aligned lines on one baseline, that of the Normal style's face at least.
+pub(super) fn below(cell: &WorkbookCell, normal: Option<&CellFace>, scale: f64) -> Option<String> {
+    if cell.alignment.vertical != V::Bottom {
+        return None;
+    }
+    let descent = |face: Option<&CellFace>| face.map_or(0., |face| face.descent(scale));
+    let own = descent(cell.face.as_deref().or(normal));
+    let lift = descent(cell.row_face.as_deref()).max(descent(normal)) - own;
+    (lift > 0.).then(|| format!("{lift}px"))
 }
 
 /// How many columns left of the drawn ones are read for text that reaches into them.
@@ -301,13 +314,23 @@ pub(super) fn incoming(
     ].concat();
     let start = match align {
         H::Center => format!("{}px", own / 2. - distance),
-        _ => format!("calc(var(--dna-gap-1) + {indent} - {distance}px)"),
+        _ => format!("calc(var(--dna-cell-pad, var(--dna-gap-1)) + {indent} - {distance}px)"),
     };
     let paper = room.paper(align, own).map(|paper| paper.replace("var(--dna-cell-indent, 0px)", &indent));
     let style = CssText::of([
         ("margin-left", Some(start)),
         ("transform", (align == H::Center).then(|| "translateX(-50%)".to_owned())),
-        ("background", paper),
+        ("--dna-text-paper", paper),
+        ("--dna-paper-end", (source.alignment.vertical == V::Bottom).then(|| "calc(-1 * var(--dna-text-rise))".into())),
+        ("--dna-text-rise", (source.alignment.vertical == V::Bottom).then(|| {
+            format!("calc(var(--dna-cell-gap, 0px) + {})", below(source, normal, scale).as_deref().unwrap_or("0px"))
+        })),
+        ("margin-bottom", (source.alignment.vertical == V::Bottom).then(|| "var(--dna-text-rise)".into())),
+        ("margin-top", match source.alignment.vertical {
+            V::Top | V::Justify => Some("1px".into()),
+            V::Center | V::Distributed => Some("2px".into()),
+            V::Bottom => None,
+        }),
     ]).and(source.face.as_deref().or(normal).map(|face| format!(
         "{};font-family:var(--dna-cell-family);font-size:var(--dna-cell-size);font-size-adjust:var(--dna-cell-adjust);",
         face.css(scale, None))));
@@ -317,7 +340,7 @@ pub(super) fn incoming(
                 V::Top | V::Justify => "flex-start", V::Bottom => "flex-end", V::Center | V::Distributed => "center",
             }
             style:color=ink
-            style:margin-left=if indented { "calc(-1 * var(--dna-gap-1) - var(--dna-cell-indent, 0px))" } else { "calc(-1 * var(--dna-gap-1))" }
+            style:margin-left=if indented { "calc(-1 * var(--dna-cell-pad, var(--dna-gap-1)) - var(--dna-cell-indent, 0px))" } else { "calc(-1 * var(--dna-cell-pad, var(--dna-gap-1)))" }
             style:width=format!("{reach}px") style:height=format!("{}px", (height - 1.).max(0.))>
             <span style=style data-text=source.text.clone()></span>
         </span>
@@ -338,7 +361,8 @@ pub(super) fn turned_text(text: String, align: CellAlignment, stale: bool, strik
     let horizontal = match align.horizontal {
         H::Left | H::Fill | H::Justify => H::Left,
         H::Right => H::Right,
-        H::General if !stacked && align.rotation > 0 => H::Left,
+        // Straight up or down it is the other way round.
+        H::General if !stacked && (align.rotation > 0) != (align.rotation.abs() == 90) => H::Left,
         H::General if !stacked => H::Right,
         _ => H::Center,
     };
@@ -438,12 +462,12 @@ pub(super) fn overflow_text(
     view! {
         <span class="dna-overflow-text"
             style:justify-content=match align { H::Left => "flex-start", H::Right => "flex-end", _ => "center" }
-            style:margin-left=format!("calc(-1 * var(--dna-gap-1) - {left}px)")
-            style:width=format!("calc(100% + 2 * var(--dna-gap-1) + {}px)", left + right)
-            style:padding-left=format!("calc(var(--dna-gap-1) + {left}px)")
-            style:padding-right=format!("calc(var(--dna-gap-1) + {right}px)")>
+            style:margin-left=format!("calc(-1 * var(--dna-cell-pad, var(--dna-gap-1)) - {left}px)")
+            style:width=format!("calc(100% + 2 * var(--dna-cell-pad, var(--dna-gap-1)) + {}px)", left + right)
+            style:padding-left=format!("calc(var(--dna-cell-pad, var(--dna-gap-1)) + {left}px)")
+            style:padding-right=format!("calc(var(--dna-cell-pad, var(--dna-gap-1)) + {right}px)")>
             <span class:dna-stale-text=stale style:text-decoration-line=strike
-                style:background=room.paper(align, cell)>{text}</span>
+                style=("--dna-text-paper", room.paper(align, cell))>{text}</span>
         </span>
     }
     .into_any()
@@ -635,6 +659,7 @@ pub(crate) mod tests {
             wrap_text: false,
             font_effects: Default::default(),
             face: None,
+            row_face: None,
             font_color: None,
             solid_fill: None,
             fill_art: None,
