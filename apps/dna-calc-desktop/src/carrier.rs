@@ -6,6 +6,7 @@
 
 #![cfg_attr(not(windows), allow(dead_code))]
 
+use crate::agent_door::AgentDoors;
 use calc_skin_host::{SKIN_HANDSHAKE, WireSession, is_skin_control};
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -111,6 +112,7 @@ pub struct SkinCarrier {
     /// How long the last update sent to a page took to prepare. In a large workbook this is far
     /// longer than one tick's calculation, which then gets as much time (dc-sr88m).
     publish_cost: Cell<Duration>,
+    agents: AgentDoors,
 }
 
 /// The longest a tick calculates before the window handles its messages again.
@@ -138,6 +140,7 @@ impl SkinCarrier {
     pub fn set_primary(&mut self, session: WireSession) {
         self.closing = None;
         self.extras.clear();
+        self.agents.offer(&session);
         self.primary = Some(session);
     }
 
@@ -203,7 +206,10 @@ impl SkinCarrier {
         if channel == 0 {
             if self.primary.is_none() && is_skin_control(control) {
                 match WireSession::open_blank(regional_options()) {
-                    Ok(session) => self.primary = Some(session),
+                    Ok(session) => {
+                        self.agents.offer(&session);
+                        self.primary = Some(session);
+                    }
                     Err(reason) => {
                         let envelope =
                             calc_skin::Envelope::new(0, calc_skin::Message::Failure(reason));
@@ -245,6 +251,7 @@ impl SkinCarrier {
     /// `slice_budget`, or as long as the last update took to prepare, up to [`LONGEST_SLICE`].
     pub fn tick(&self, elapsed: Duration, slice_budget: Duration) -> Vec<(u32, String, Option<Vec<u8>>)> {
         let slice_budget = slice_budget.max(self.publish_cost.get().min(LONGEST_SLICE));
+        self.agents.serve(self.primary.as_ref());
         let mut out = Vec::new();
         let drive = |channel: u32,
                      skin: &WireSession,
