@@ -18,6 +18,7 @@ use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, Query};
 use calc_skin::{
     Agreement, Answer, Batch, Budget, Capabilities, CellFormatting, Change, CopyMarkArea, DebugFacts, EditReceipt, Envelope, FormulaOperation, FormulaQuery,
+    GrantedFile,
     Offer, SurfaceAnswer, SurfaceEnd, SurfaceFault, SurfaceId, SurfaceInput, SurfaceMessage, SurfaceRequest,
     Event, FormulaReply, Frame, LookOffer, Message, ModelChange, Operation, Packet, Preview, PreviewDepth, Refusal,
     RawValue, Revision, Selection, SourceRef, Stamp, Target, ViewRequest, WatchId, WorkbookId, WorkbookQuery, WorkbookReply,
@@ -25,6 +26,7 @@ use calc_skin::{
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::marker::PhantomData;
+use std::rc::Rc;
 
 /// The budget of an ordinary page request.
 pub const PAGE_BUDGET: Budget = Budget {
@@ -235,6 +237,7 @@ pub struct Client {
     /// What requests that could not be sent changed, until the binding asks ([`Client::settle`]).
     unsettled: Changes,
     capabilities: Option<Capabilities>,
+    written_file: Option<Rc<dyn Fn(String, Vec<u8>)>>,
     /// The host runtime the last Welcome named, and the window the connection shows.
     incarnation: Option<u64>,
     window: Option<u32>,
@@ -806,6 +809,33 @@ impl Client {
             None,
             Pending::Surface { id, ends: true, complete: Box::new(complete) },
         );
+    }
+
+    /// Hand the host a file the person chose in the file prompt `id`: its content to read, or a name alone to save
+    /// under. The answer to the prompt then names what the host granted.
+    pub fn grant_file(
+        &mut self,
+        id: SurfaceId,
+        name: String,
+        content: Option<Vec<u8>>,
+        complete: impl FnOnce(Result<GrantedFile, Refusal>) + 'static,
+    ) {
+        let Some(SurfaceRequest { incarnation, revision, .. }) = self.surfaces.get(&id).filter(|_| !self.answering.contains(&id)) else {
+            self.completions.push(Box::new(move || complete(Err(Refusal::SurfaceRefused { id, why: SurfaceFault::Unknown }))));
+            return;
+        };
+        let request = WorkbookRequest::GrantFile { id, incarnation: *incarnation, revision: *revision, name };
+        self.send(request, content, Pending::Complete(Box::new(move |result| {
+            complete(result.and_then(|reply| match reply {
+                WorkbookReply::Granted(file) => Ok(file),
+                _ => Err(Refusal::Transport("The host did not answer with a granted file".into())),
+            }));
+        })));
+    }
+
+    /// Who takes the files a macro writes under a name this page granted.
+    pub fn on_written_file(&mut self, take: impl Fn(String, Vec<u8>) + 'static) {
+        self.written_file = Some(Rc::new(take));
     }
 
     /// Send what the person did on a surface that stays open.
@@ -1715,8 +1745,13 @@ impl Client {
                 self.refuse(Refusal::Transport("Unexpected workbook request".into()))
             }
             Message::Surface(message) => self.surface_message(message),
-            // No page grants a name to save under yet (dc-39cqo).
-            Message::FileWritten(_) => self.refuse(Refusal::Transport("Unexpected written file".into())),
+            Message::FileWritten(file) => match (self.written_file.clone(), packet.bytes) {
+                (Some(take), Some(bytes)) => {
+                    self.completions.push(Box::new(move || take(file.name, bytes)));
+                    Changes::default()
+                }
+                _ => self.refuse(Refusal::Transport("Unexpected written file".into())),
+            },
         }
     }
 
@@ -2966,6 +3001,46 @@ mod tests {
         assert_eq!(answers.borrow().last(), Some(&Ok(())));
         assert_eq!(client.surfaces().count(), 0);
         assert!(client.edit().is_some());
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_chosen_file_is_granted_to_an_open_prompt_and_a_written_one_goes_to_its_taker() {
+        let mut client = opened();
+        let prompt = calc_skin::SurfaceBody::FilePrompt(calc_skin::FilePrompt {
+            kind: calc_skin::FileKind::Open,
+            filters: Vec::new(),
+            filter_index: 1,
+            suggested_name: None,
+            multi_select: false,
+            title: None,
+        });
+        client.deliver(surface_packet(SurfaceMessage::Open(surface(3, true, prompt))));
+        let granted = Rc::new(std::cell::RefCell::new(Vec::new()));
+        for id in [3, 8] {
+            let seen = granted.clone();
+            client.grant_file(SurfaceId(id), "a.txt".into(), Some(b"one".to_vec()), move |file| seen.borrow_mut().push(file));
+        }
+        run(&mut client);
+        assert_eq!(granted.take(), [Err(Refusal::SurfaceRefused { id: SurfaceId(8), why: SurfaceFault::Unknown })]);
+        let packets = client.take_outbox();
+        let [packet] = &packets[..] else { panic!("one grant, got {packets:?}") };
+        assert_eq!(packet.bytes.as_deref(), Some(&b"one"[..]));
+        assert!(matches!(&packet.envelope.message, Message::WorkbookRequest(WorkbookRequest::GrantFile { id: SurfaceId(3), incarnation: 9, revision: 1, name }) if name == "a.txt"));
+        let file = GrantedFile { handle: "file-1".into(), name: "a.txt".into() };
+        client.deliver(reply(packet.envelope.request, WorkbookReply::Granted(file.clone())));
+        run(&mut client);
+        assert_eq!(granted.take(), [Ok(file.clone())]);
+        assert_eq!(client.surfaces().count(), 1, "the prompt waits for its answer");
+
+        let written = Packet { envelope: Envelope::new(0, Message::FileWritten(file)), bytes: Some(b"two".to_vec()) };
+        assert!(client.deliver(written.clone()).notice, "nobody takes files here");
+        let taken = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let seen = taken.clone();
+        client.on_written_file(move |name, bytes| seen.borrow_mut().push((name, bytes)));
+        client.deliver(written);
+        run(&mut client);
+        assert_eq!(taken.take(), [("a.txt".to_owned(), b"two".to_vec())]);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
