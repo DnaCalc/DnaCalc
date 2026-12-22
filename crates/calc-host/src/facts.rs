@@ -685,7 +685,8 @@ impl WorkbookFacts for HostFacts {
             calc_doc_model::Axis::Columns,
             column,
         );
-        let default_characters = || match geometry.default_column_width {
+        let authored = self.model.definitions().axis_layouts().default_column_width(sheet);
+        let default_characters = || match authored.map(|width| width.get()).or(geometry.default_column_width) {
             Some(width) => shown_characters(width, mdw),
             None => {
                 let base = geometry.base_column_width.unwrap_or(8.0);

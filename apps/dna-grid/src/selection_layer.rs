@@ -3,7 +3,7 @@
 //! grid line before each range as well, and the active cell has a thin line. Inside each edge lies a line of paper.
 //! Measured in Excel's pictures at 100%.
 use super::merged;
-use super::objects::{PaneAxis, Viewport, pane_axes, pixels};
+use super::objects::{PaneAxis, Viewport, pane_axes, pane_place, pixels};
 use calc_skin::grid::{Area, Key, Sheet};
 use leptos::prelude::*;
 use std::sync::Arc;
@@ -68,7 +68,7 @@ pub(super) struct Selected {
 
 /// The selection over the cells of every pane. `merges` are the sheet's merged areas.
 pub(super) fn layer(selected: Selected, merges: Arc<[Area]>, viewport: Viewport<'_>) -> AnyView {
-    let Viewport { page: Area(first, last), layout, column_scale, frozen_rows, frozen_columns, scroll } = viewport;
+    let Viewport { page: Area(first, last), layout, column_scale, frozen_rows, frozen_columns, scroll, range } = viewport;
     let Selected { areas, active, corner } = selected;
     let columns = pane_axes(first.3, last.3, frozen_columns, layout.header_w, |index| layout.col_start(index) * column_scale);
     let rows = pane_axes(first.2, last.2, frozen_rows, layout.header_h, |index| layout.row_start(index));
@@ -94,9 +94,8 @@ pub(super) fn layer(selected: Selected, merges: Arc<[Area]>, viewport: Viewport<
                 if ranges.is_empty() {
                     ranges.extend(active);
                 }
-                let at = |position: f64, axis: PaneAxis, scrolled: i32| pixels(position - axis.scroll(scrolled));
                 let boxed = |(left, right): (f64, f64), (top, bottom): (f64, f64)| {
-                    (move || at(left, column, scroll.get().0), move || at(top, row, scroll.get().1), pixels(right - left), pixels(bottom - top))
+                    (pixels(left), pixels(top), pixels(right - left), pixels(bottom - top))
                 };
                 let several = ranges.len() > 1;
                 // A box with lines of `wide` pixels where the range starts and ends in this pane.
@@ -147,12 +146,11 @@ pub(super) fn layer(selected: Selected, merges: Arc<[Area]>, viewport: Viewport<
                     });
                 view! { {shades}{border}{handle} }
             };
+            let (pane_left, pane_top) = pane_place(column, row, scroll, range);
             panes.push(view! {
                 <div class="dna-sheet-selection" aria-hidden="true" data-object-pane=row.pane(column)
-                    style:left=move || pixels(column.offset + f64::from(scroll.get().0))
-                    style:top=move || pixels(row.offset + f64::from(scroll.get().1))
-                    style:width=move || pixels((column.extent - column.scroll(scroll.get().0)).max(0.))
-                    style:height=move || pixels((row.extent - row.scroll(scroll.get().1)).max(0.))>
+                    style:left=pane_left style:top=pane_top
+                    style:width=pixels(column.extent) style:height=pixels(row.extent)>
                     {boxes}
                 </div>
             });
@@ -167,7 +165,7 @@ mod tests {
 
     #[test]
     fn dc_a5pyx__the_selection_border_lies_around_the_range_and_stays_in_its_pane() {
-        let pane = |origin, extent| PaneAxis { origin, extent, offset: 0., frozen: false };
+        let pane = |origin, extent| PaneAxis { origin, extent, offset: 0., away: 0., frozen: false };
         // C2:E4 in columns of 56 pixels and rows of 20, as in Excel's picture.
         let columns = Span::of(112., 280., pane(0., 560.)).unwrap();
         assert_eq!(columns.border(pane(0., 560.)), (110., 281.));

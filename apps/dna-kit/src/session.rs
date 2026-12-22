@@ -1482,6 +1482,22 @@ impl Session {
         });
     }
 
+    /// Runs the operation `make` builds from the handle of `password`, which goes to the host once and beside it.
+    pub(crate) fn operate_with_secret(
+        self,
+        password: Option<String>,
+        make: impl FnOnce(Option<calc_skin::SecretHandle>) -> Operation + 'static,
+    ) {
+        let Some(password) = password else { return self.operate(make(None), None) };
+        self.update(|client| {
+            client.hold_secret(password, move |held| match held {
+                Ok(handle) => self.operate(make(Some(handle)), None),
+                Err(reason) => self.refuse(reason),
+            });
+            Changes::default()
+        });
+    }
+
     pub fn review_macro(
         self, procedure: Option<String>,
         complete: impl FnOnce(Result<calc_skin::MacroReview, Refusal>) + 'static,
@@ -2095,11 +2111,14 @@ impl Session {
         let active = cells.as_ref().map(|(_, active)| *active);
         let sheet = active.map(|at| Sheet(at.0, at.1));
         let on_sheet = inner.geometry.get().map(|(sheet, _)| sheet) == sheet;
+        let protected = |read: fn(Self) -> bool| if aim { read(self) } else { untrack(|| read(self)) };
         let mut state = spec.state(&context, &StateFacts {
             stamp,
             selection_seq: selection.as_ref().map_or(0, |selection| selection.seq),
             format: fact(&format, |facts| Some(facts.active) == active),
             geometry: fact(&geometry, |_| on_sheet),
+            sheet_protected: protected(crate::dialogs::protection::sheet_protected),
+            structure_protected: protected(crate::dialogs::protection::structure_protected),
             permissions: match fact(&permissions, |_| true) {
                 Fact::Known(permissions) => Fact::Known(*permissions),
                 Fact::Pending => Fact::Pending,
@@ -2109,7 +2128,10 @@ impl Session {
         if inner.commands.borrow().is_declared(&spec.id) {
             (state.enabled, state.reason) = (false, Some(crate::commands::NOT_IN_THIS_WINDOW.into()));
         }
-        let limit = || crate::files::limit(self, spec.id.as_str());
+        let limit = || {
+            let id = spec.id.as_str();
+            crate::files::limit(self, id).or_else(|| crate::dialogs::protection::limit(self, id).map(str::to_owned))
+        };
         if state.enabled && let Some(why) = if aim { limit() } else { untrack(limit) } {
             (state.enabled, state.reason) = (false, Some(why));
         }
@@ -2520,7 +2542,9 @@ impl Session {
         // The state every surface shows is read again here, so a key or a sequence meets the same answer a
         // greyed-out control gives. The table is released before the handler runs.
         let bound = inner.commands.borrow().spec(&invocation.command).filter(|spec| spec.state.is_some()).cloned();
-        let withheld = inner.withheld.borrow().get(invocation.command.as_str()).cloned();
+        let withheld = inner.withheld.borrow().get(invocation.command.as_str()).cloned().or_else(|| {
+            untrack(|| crate::dialogs::protection::limit(self, invocation.command.as_str())).map(str::to_owned)
+        });
         let handler = withheld.map_or(handler, |reason| Err(CommandError::Refused(reason)));
         let handler = handler.and_then(|run| match bound.map(|spec| self.state_of(&spec, false)) {
             Some(CommandState { enabled: false, reason, .. }) => Err(CommandError::Refused(

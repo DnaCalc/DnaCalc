@@ -494,7 +494,7 @@ impl HostState {
         let geometry = self.loaded().sheet(sheet).map(|s| s.geometry());
         let pixels = match format
             .size()
-            .or_else(|| geometry.and_then(|g| g.default_column_width))
+            .or_else(|| self.default_column_width(sheet))
         {
             Some(width) => crate::facts::column_pixels(width, mdw),
             None => crate::facts::default_column_pixels(
@@ -529,7 +529,7 @@ impl HostState {
         let geometry = self.loaded().sheet(sheet).map(|s| s.geometry());
         match format
             .size()
-            .or_else(|| geometry.and_then(|g| g.default_column_width))
+            .or_else(|| self.default_column_width(sheet))
         {
             Some(width) => crate::facts::shown_characters(width, mdw),
             None => {
@@ -538,6 +538,16 @@ impl HostState {
                 (((pixels - 5.0) / mdw * 100.0 + 0.5).trunc() / 100.0).max(0.0)
             }
         }
+    }
+
+    /// The width a sheet states for its columns that have none of their own: the authored one, else the file's.
+    pub(crate) fn default_column_width(&self, sheet: SheetId) -> Option<f64> {
+        self.model()
+            .definitions()
+            .axis_layouts()
+            .default_column_width(sheet)
+            .map(calc_doc_model::FiniteNumber::get)
+            .or_else(|| self.loaded().sheet(sheet).and_then(|s| s.geometry().default_column_width))
     }
 
     pub(crate) fn row_points(&self, sheet: SheetId, row: u32) -> f64 {
@@ -1894,6 +1904,10 @@ pub(crate) fn kept_sizes(host: &HostState, sheet: SheetId, edits: &[CellEdit]) -
         ),
         _ => None,
     });
+    let column_default = edits.iter().rev().find_map(|edit| match edit {
+        CellEdit::DefaultColumnWidth { sheet: owner, width } if *owner == sheet => *width,
+        _ => None,
+    });
     use calc_doc_model::Axis;
     let changed: std::collections::BTreeMap<(bool, u32), calc_doc_model::AxisFormat> = edits
         .iter()
@@ -1904,18 +1918,19 @@ pub(crate) fn kept_sizes(host: &HostState, sheet: SheetId, edits: &[CellEdit]) -
             _ => None,
         })
         .collect();
-    if changed.is_empty() && row_default.is_none() {
+    if changed.is_empty() && row_default.is_none() && column_default.is_none() {
         return Vec::new();
     }
     let layouts = host.model().definitions().axis_layouts();
     let column_new = |c: u32| {
-        host.column_points_of(
-            sheet,
-            changed
-                .get(&(false, c))
-                .copied()
-                .unwrap_or_else(|| layouts.get(sheet, Axis::Columns, c)),
-        )
+        let format = changed
+            .get(&(false, c))
+            .copied()
+            .unwrap_or_else(|| layouts.get(sheet, Axis::Columns, c));
+        let sized = column_default
+            .filter(|_| format.size().is_none())
+            .and_then(|width| format.with_size(Some(width.get()), false));
+        host.column_points_of(sheet, sized.unwrap_or(format))
     };
     let row_new = |r: u32| {
         let format = changed

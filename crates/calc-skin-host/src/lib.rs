@@ -29,6 +29,7 @@ mod picture;
 mod objects;
 mod placement;
 mod proposal;
+mod protection;
 mod publication;
 mod query;
 mod rows;
@@ -792,6 +793,8 @@ impl SkinHost {
                 macro_views: Vec::new(),
                 macro_ended: false,
                 customization: None,
+                secret: None,
+                last_secret: 0,
             }),
         }
     }
@@ -950,6 +953,9 @@ struct Local {
     macro_ended: bool,
     /// The ribbon settings file this connection read or wrote last.
     customization: Option<customization::Kept>,
+    /// A password for the next operation that names it ([`WorkbookRequest::HoldSecret`]), and the last handle given.
+    secret: Option<(calc_skin::SecretHandle, protection::Secret)>,
+    last_secret: u64,
 }
 
 struct CopiedCells {
@@ -1181,6 +1187,7 @@ impl WorkbookPort for Connection {
             ).map_err(|error| Refusal::Excel { reason: error.description() })?;
             state.update_selection(cause);
         } else {
+            self.may_select(&state, &selection.target)?;
             self.select_source(&mut state, selection.target, selection.active, cause)?;
         }
         state.selection_sender = Some(self.id);
@@ -1189,7 +1196,13 @@ impl WorkbookPort for Connection {
 
     fn navigate(&self, target: Target) -> Result<(), Refusal> {
         let mut state = self.host.borrow_mut();
+        // A sheet comes back with its own selection, and a key goes where protection lets it.
+        let checked = !matches!(target, Target::Sheet(_) | Target::LimitedKey(_));
         let (source, active) = match target {
+            Target::LimitedKey(key) => {
+                let Some(at) = protection::key_destination(&state, key)? else { return Ok(()) };
+                (batch::source_area(GridArea::cell(at)), None)
+            }
             Target::ReturnToCells => {
                 // Object selection overlays the window's cells. They already
                 // contain the right areas and active cell, even after Tab.
@@ -1275,6 +1288,9 @@ impl WorkbookPort for Connection {
             },
             _ => SelectionCause::Open,
         };
+        if checked {
+            self.may_select(&state, &source)?;
+        }
         self.select_source(&mut state, source, active, cause)
     }
 
@@ -1624,6 +1640,26 @@ impl WorkbookPort for Connection {
                     calc_skin::SheetViewMode::PageBreakPreview => calc_host::SheetViewMode::PageBreakPreview,
                 };
                 state.session_mut().set_sheet_view_mode(sheet.id(), mode).map_err(batch::refusal)?;
+                return Ok(state.stamp());
+            }
+            Operation::Protect { workbook, target, allowed, credential } => {
+                let secret = self.take_secret(credential)?;
+                self.check_write(&state)?;
+                if workbook != before.workbook {
+                    return Err(Refusal::StaleSelection);
+                }
+                if let Some(at) = protection::protect(&mut state, target, allowed, secret)? {
+                    self.select_source(&mut state, batch::source_area(GridArea::cell(at)), None, SelectionCause::Open)?;
+                }
+                return Ok(state.stamp());
+            }
+            Operation::Unprotect { workbook, target, credential } => {
+                let secret = self.take_secret(credential)?;
+                self.check_write(&state)?;
+                if workbook != before.workbook {
+                    return Err(Refusal::StaleSelection);
+                }
+                protection::unprotect(&mut state, target, secret)?;
                 return Ok(state.stamp());
             }
             Operation::StepWorksheetZoom { workbook, sheet, inward } => {
@@ -2094,6 +2130,9 @@ impl Connection {
                 let granted = self.host.borrow_mut().surfaces.grant(self.id, key, name, content);
                 granted.map(|file| (WorkbookReply::Granted(file), None))
             }
+            (Message::WorkbookRequest(WorkbookRequest::HoldSecret), Some(bytes)) => {
+                self.hold_secret(bytes).map(|handle| (WorkbookReply::SecretHeld(handle), None))
+            }
             (Message::WorkbookRequest(WorkbookRequest::SaveCopy { workbook }), None) => {
                 self.save_copy(workbook).map(|(name, bytes)| (WorkbookReply::SaveCopy { name }, Some(bytes)))
             }
@@ -2450,6 +2489,7 @@ impl Connection {
             }
             WorkbookRequest::Open { .. } => return Err(invalid("The workbook file is missing")),
             WorkbookRequest::GrantFile { .. } => return Err(invalid("A granted file needs a binary carrier")),
+            WorkbookRequest::HoldSecret => return Err(invalid("A password needs a binary carrier")),
             WorkbookRequest::BlankWorkbook => return Err(invalid("A new workbook needs a binary carrier")),
             WorkbookRequest::ReadCustomization { .. } => return Err(invalid("The settings file is missing")),
             WorkbookRequest::WriteCustomization { .. } => return Err(invalid("A settings file needs a binary carrier")),

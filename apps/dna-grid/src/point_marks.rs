@@ -19,6 +19,12 @@ pub(super) struct Mark {
     spelling: Option<ReferenceSpelling>,
 }
 
+impl Mark {
+    pub(super) fn area(&self) -> Area {
+        self.area
+    }
+}
+
 struct Drag {
     pointer: i32,
     grabbed: Key,

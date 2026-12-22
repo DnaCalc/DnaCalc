@@ -3609,6 +3609,36 @@ fn format_cells_sizes_calculated_numbers_together_with_the_format() {
     assert_eq!(widths(), before_manual, "a stale formula result must not drive resizing");
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_coi23__default_width_reaches_every_column_without_its_own_and_is_saved() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    fn width(operator: &impl WorkbookPort, sheet: Sheet, column: u32) -> f64 {
+        worksheet_metrics(&ask(operator, query::Geometry { sheet })).width(column)
+    }
+    operator.commit(revised(1, stamp(), ModelChange::SetAxisSize { sheet, rows: false, bands: vec![(2, 2)], size: 12.0 })).unwrap();
+    let own = width(&operator, sheet, 2);
+    assert_eq!(width(&operator, sheet, 1), 64.0);
+    operator.commit(revised(2, stamp(), ModelChange::DefaultColumnWidth { sheet, width: 20.0 })).unwrap();
+    // 20 characters of 7 pixels and 5 of padding.
+    assert_eq!([width(&operator, sheet, 1), width(&operator, sheet, 2), width(&operator, sheet, 900)], [145.0, own, 145.0]);
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(width(&operator, sheet, 1), 64.0);
+    operator.run(Operation::Redo).unwrap();
+    for (id, refused) in [(3, 0.0), (4, 256.0)] {
+        assert!(operator.commit(revised(id, stamp(), ModelChange::DefaultColumnWidth { sheet, width: refused })).is_err());
+    }
+    let mut bytes = Vec::new();
+    host.with_session(SelectionCause::History, |session| {
+        session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+    });
+    let (reopened, _) = object_fixture(&bytes);
+    let reopened = port(&reopened);
+    assert_eq!([width(&reopened, sheet, 1), width(&reopened, sheet, 2), width(&reopened, sheet, 900)], [145.0, own, 145.0]);
+}
+
 // A stored format code keeps "." and "," whatever the region: only what it writes is regional.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

@@ -61,6 +61,20 @@ pub enum SheetBoundary {
     RowEnd,
 }
 
+/// The keys that move the active cell by one. On a protected sheet that limits selecting, the host decides where
+/// they lead ([`Target::LimitedKey`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LimitedKey {
+    Left,
+    Right,
+    Up,
+    Down,
+    Tab,
+    BackTab,
+    Enter,
+    BackEnter,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Target {
     Source(SourceRef),
@@ -75,6 +89,9 @@ pub enum Target {
     ReturnToCells,
     /// A worksheet, with the cells it last had selected or was saved with. Sent from contract 1.6 on.
     Sheet(Sheet),
+    /// Where this key leads on a protected sheet whose locked or unlocked cells cannot be selected. Sent from
+    /// contract 1.20 on.
+    LimitedKey(LimitedKey),
 }
 
 /// Both identities must resolve to the same source before a binding can write.

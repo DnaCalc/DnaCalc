@@ -885,13 +885,24 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
             let color = move || stored.with_value(|node| {
                 split.then(|| bar.args(node).as_str().and_then(color_shown)).flatten()
             });
-            let named = if in_group(NodeLine::Tall) {
-                let (first, second) = tall_lines(face(&node.label));
-                view! { <span>{first.to_owned()}</span>{second.map(|second| view! { <span>{second.to_owned()}</span> })} }.into_any()
-            } else if bar.kind == BarKind::Group && !in_menu {
-                caption(face(&node.label), node.mnemonic)
-            } else {
-                caption(&node.label, node.mnemonic)
+            let tall = in_group(NodeLine::Tall);
+            // Protect Sheet is called Unprotect Sheet while the sheet is protected.
+            let called = {
+                let look = look.clone();
+                let label = node.label.clone();
+                Memo::new(move |_| look().caption.map_or_else(|| label.clone(), str::to_owned))
+            };
+            let mnemonic = node.mnemonic;
+            let named = move || {
+                let label = called.get();
+                if tall {
+                    let (first, second) = tall_lines(face(&label));
+                    view! { <span>{first.to_owned()}</span>{second.map(|second| view! { <span>{second.to_owned()}</span> })} }.into_any()
+                } else if bar.kind == BarKind::Group && !in_menu {
+                    caption(face(&label), mnemonic)
+                } else {
+                    caption(&label, mnemonic)
+                }
             };
             let open_for_menu = open.clone();
             let open_for_main = open.clone();
@@ -899,7 +910,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                 <span class="dna-bar-entry" data-kind=kind_name(node.kind) data-unbuilt=unbuilt data-open=move || open().to_string()
                     on:pointerenter=pass>
                     <button type="button" class="dna-bar-item" role=role data-node=id.clone()
-                        data-pictured=bare.then_some("true") aria-label=bare.then(|| node.label.clone())
+                        data-pictured=bare.then_some("true") aria-label=move || bare.then(|| called.get())
                         style:--dna-bar-color=color
                         data-command=node.command.clone() tabindex=tab_index
                         aria-disabled=move || (!look().enabled).to_string()

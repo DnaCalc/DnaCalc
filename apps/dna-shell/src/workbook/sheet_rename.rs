@@ -25,6 +25,9 @@ impl SheetRename {
         {
             return Err("Select an editable sheet to rename.".into());
         }
+        if dna_kit::dialogs::protection::structure_protected(session) {
+            return Err(dna_kit::dialogs::protection::STRUCTURE_LOCKED.into());
+        }
         let stamp = session.stamp().ok_or("The workbook is unavailable.")?;
         let name = session.summary().and_then(|book| {
             book.sheets.into_iter().find(|entry| entry.sheet == sheet)
