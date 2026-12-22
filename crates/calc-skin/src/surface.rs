@@ -15,7 +15,7 @@
 //!
 //! The whole family is the `surfaces` feature of contract 1.1.
 
-use crate::grid::Area;
+use crate::grid::{Area, Sheet};
 use crate::{Refusal, SourceRef, Stamp, WorkbookId};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -399,6 +399,11 @@ pub enum Service {
     Print { job: ServiceJob, areas: Vec<Area>, copies: u32 },
     Preview { job: ServiceJob, areas: Vec<Area> },
     MeasureText { job: ServiceJob, runs: Vec<TextRun>, wrap_width: Option<f32> },
+    /// `Range.AutoFit`: measure the rows or columns of `area`, whose text the view asks for with
+    /// [`crate::query::AutoFitContentsFor`].
+    FitContents { job: ServiceJob, area: Area, rows: bool },
+    /// `Worksheet.PrintOut` and `PrintPreview`: the sheet as [`crate::query::PrintPreviewOf`] lays it out.
+    PrintSheet { job: ServiceJob, sheet: Sheet, preview: bool },
 }
 
 impl Service {
@@ -407,7 +412,8 @@ impl Service {
 
     pub fn job(&self) -> ServiceJob {
         match self {
-            Self::Print { job, .. } | Self::Preview { job, .. } | Self::MeasureText { job, .. } => *job,
+            Self::Print { job, .. } | Self::Preview { job, .. } | Self::MeasureText { job, .. }
+            | Self::FitContents { job, .. } | Self::PrintSheet { job, .. } => *job,
         }
     }
 
@@ -415,6 +421,7 @@ impl Service {
         match self {
             Self::Print { areas, .. } | Self::Preview { areas, .. } => areas.len(),
             Self::MeasureText { runs, .. } => runs.len(),
+            Self::FitContents { .. } | Self::PrintSheet { .. } => 1,
         }
     }
 }
@@ -481,12 +488,14 @@ pub enum PaneOutcome {
     Closed,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ServiceOutcome {
     Printed { pages: u32 },
     Previewed { pages: u32 },
     /// The measured text's extent in points and its line count.
     Measured { width: f32, height: f32, lines: u32 },
+    /// Points for each row that has text, or characters for each column.
+    Fitted { sizes: Vec<(u32, f64)> },
     /// The person cancelled the job.
     Cancelled,
 }
@@ -581,6 +590,12 @@ impl SurfaceAnswer {
             (SurfaceBody::Form(_), Self::Closed) => true,
             (SurfaceBody::Service(Service::Print { .. }), Self::Service(ServiceOutcome::Printed { .. } | ServiceOutcome::Cancelled)) => true,
             (SurfaceBody::Service(Service::Preview { .. }), Self::Service(ServiceOutcome::Previewed { .. } | ServiceOutcome::Cancelled)) => true,
+            (SurfaceBody::Service(Service::FitContents { area: Area(first, last), rows, .. }), Self::Service(ServiceOutcome::Fitted { sizes })) => {
+                let bands = if *rows { first.2..=last.2 } else { first.3..=last.3 };
+                sizes.iter().all(|(band, size)| bands.contains(band) && size.is_finite() && *size > 0.0)
+            }
+            (SurfaceBody::Service(Service::PrintSheet { .. }),
+                Self::Service(ServiceOutcome::Printed { .. } | ServiceOutcome::Previewed { .. } | ServiceOutcome::Cancelled)) => true,
             (SurfaceBody::Service(Service::MeasureText { .. }), Self::Service(ServiceOutcome::Measured { .. })) => true,
             _ => false,
         }

@@ -1,5 +1,6 @@
 //! Answers for VBA and file dialogs supplied by the workbook host.
 
+use calc_func::value::{GridArea, SheetId};
 use calcvba_hal::{InputBoxCall, MsgBoxCall, wait};
 use calcvba_oxir::OxTy;
 use calcvba_runtime::Variant;
@@ -91,6 +92,10 @@ pub enum DialogQuestion {
         /// The sum of the kinds of value it accepts.
         type_mask: u16,
     },
+    /// `Range.AutoFit`: measure the displayed text of the rows or columns of an area. Nobody is asked.
+    FitContents { area: GridArea, rows: bool },
+    /// `Worksheet.PrintOut` or `PrintPreview`.
+    PrintWorksheet { sheet: SheetId, preview: bool },
 }
 
 /// The help file and context number a prompt's Help button opens.
@@ -111,6 +116,10 @@ pub enum DialogReply {
     Value(calc_object_model::AutoValue),
     /// The address of the range picked for `Application.InputBox`, with its worksheet.
     Range(String),
+    /// The sizes of the rows or columns measured for `Range.AutoFit`.
+    Sizes(Vec<(u32, f64)>),
+    /// The worksheet was printed or its preview was closed.
+    Printed,
     /// Cancel, which VBA gets as empty text from its own `InputBox`.
     Cancelled,
     /// The prompt could not be shown: the call fails as it does where there are no dialogs.
@@ -156,7 +165,7 @@ fn ask(
                 DialogReply::Value(value) => Some(DialogAnswer::Text(value.as_text().unwrap_or_else(|| format!("{value:?}")))),
                 DialogReply::Range(address) => Some(DialogAnswer::Text(address.clone())),
                 DialogReply::Cancelled => Some(DialogAnswer::Text(String::new())),
-                DialogReply::Unavailable => None,
+                DialogReply::Unavailable | DialogReply::Sizes(_) | DialogReply::Printed => None,
             };
             record(&mut exchange, answer);
             return match reply {
@@ -172,6 +181,34 @@ fn ask(
         record(&mut exchange, None);
         Err("A prompt cannot wait for its answer here")
     }))
+}
+
+/// What a page did for a call that needs its fonts or its printer, where nobody is asked a question.
+pub enum Served {
+    Reply(DialogReply),
+    /// `question` had nothing for the page to do.
+    Withdrawn,
+    /// The error parks the run at this call when it can wait, and otherwise reaches VBA.
+    Waits(&'static str),
+}
+
+/// Have the page do `question`, which is called once for the whole call. `None` when no page runs the macro.
+pub fn serve(question: impl FnOnce() -> Option<DialogQuestion>) -> Option<Served> {
+    if !WAITING.is_set() {
+        return None;
+    }
+    if wait::take_repeated()
+        && let Some(reply) = WAITING.with(|exchange| exchange.borrow_mut().reply.take())
+    {
+        return Some(Served::Reply(reply));
+    }
+    // Outside the loan: it may raise an event whose handler prompts.
+    let Some(question) = question() else { return Some(Served::Withdrawn) };
+    if wait::request() {
+        WAITING.with(|exchange| exchange.borrow_mut().question = Some(question));
+        return Some(Served::Waits("The page has not answered yet"));
+    }
+    Some(Served::Waits("The macro cannot wait for the page here"))
 }
 
 fn help(file: &Variant, context: &Variant) -> Option<DialogHelp> {

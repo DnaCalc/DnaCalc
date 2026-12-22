@@ -8,6 +8,7 @@ use calc_host::{
 };
 use calc_object_model::{AutoError, AutoValue, profile::ApplicationHost};
 use calc_value::{GridArea, ReferenceLike, SheetId};
+use calc_vba::dialog::Served;
 use calc_vba::events::{EventSource, LoadedProject, ModuleKind, ProjectModule};
 use std::{
     cell::Cell,
@@ -166,6 +167,28 @@ impl AutomationHost for VbaAutomationHost {
                 subject: "_Application.GetOpenFilename".into(),
             }),
         }
+    }
+
+    fn fit_contents(&self, area: GridArea, rows: bool) -> Option<Result<Vec<(u32, f64)>, AutoError>> {
+        let served = calc_vba::dialog::serve(|| Some(DialogQuestion::FitContents { area, rows }))?;
+        Some(match served {
+            Served::Reply(DialogReply::Sizes(sizes)) => Ok(sizes),
+            Served::Waits(reason) => Err(AutoError::not_modelled(format!("Range.AutoFit: {reason}"), "dc-igr0p")),
+            _ => Err(AutoError::not_modelled("Range.AutoFit: the page could not measure this text", "dc-igr0p")),
+        })
+    }
+
+    fn print_worksheet(&self, sheet: SheetId, preview: bool, begin: &mut dyn FnMut() -> bool) -> Option<Result<(), AutoError>> {
+        let served = calc_vba::dialog::serve(|| begin().then_some(DialogQuestion::PrintWorksheet { sheet, preview }))?;
+        Some(match served {
+            Served::Withdrawn | Served::Reply(DialogReply::Printed | DialogReply::Cancelled) => Ok(()),
+            Served::Waits(reason) => Err(AutoError::not_modelled(format!("Printing: {reason}"), "dc-eqdas")),
+            Served::Reply(_) => Err(AutoError::NotAvailableHere {
+                capability: calc_object_model::descriptor::Need::Print,
+                route: None,
+                subject: "_Worksheet.PrintOut".into(),
+            }),
+        })
     }
 
     fn input_box(&self, question: &InputBoxQuestion) -> Result<InputBoxAnswer, AutoError> {
