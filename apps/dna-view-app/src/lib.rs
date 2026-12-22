@@ -413,7 +413,7 @@ impl State {
         let (stamp, _) = self.snapshot()?;
         let page = serde_json::from_value(invocation.args.clone())
             .map_err(|error| format!("Choose a dna.page/1 declaration ({error})"))?;
-        dna_kit::page::validate_page(&page)?;
+        self.session.validate_page(&page)?;
         trial::reset(self.session);
         preview_state(self.session).set(Some(PagePreview {
             stamp,

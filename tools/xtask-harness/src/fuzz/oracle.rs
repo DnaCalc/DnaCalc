@@ -3761,7 +3761,8 @@ mod tests {
             "--endpoint",
             endpoint.to_str().unwrap(),
             "--function-timeout-seconds",
-            "4",
+            // Long enough to submit on a loaded machine, shorter than SWEEP_WAIT.
+            "10",
         ]
         .map(str::to_owned);
         let exit = super::super::run(&command);
@@ -5123,7 +5124,7 @@ mod tests {
         )
         .unwrap();
         let broker = thread::spawn(move || {
-            // Serve 3 runs: COUNTIF, VALUE, OFFSET
+            // Serve 3 runs: COUNTIF, VALUE, PHONETIC
             for _ in 0..3 {
                 serve_fake_fuzz_broker(&listener, true, None);
             }
@@ -5175,30 +5176,29 @@ mod tests {
         assert!(val.clusters.is_empty());
         assert!(!tmp.join("value-bank.json").exists());
 
-        // 3. OFFSET (without error-edge hints): every generated call faults with
-        // WitnessReferencePosition -> skipped cleanly after Round 0 with 0 Excel calls,
-        // 0 bank rows, and 0 clusters.
-        let mut off_cfg = cfg.clone();
-        off_cfg.function = "OFFSET".to_owned();
-        off_cfg.hints_dir = Some(tmp.join("no-hints"));
-        off_cfg.out_dir = tmp.join("offset");
-        off_cfg.bank_rows_out = Some(tmp.join("offset-bank.json"));
-        off_cfg.sweep = Some(SweepPolicy::new(tmp.join("PAUSE"), tmp.join("bank/OFFSET")));
-        let off = execute_live_run(&off_cfg).expect("OFFSET live run");
+        // 3. PHONETIC (not modelled): every generated call faults with NotImplemented
+        // -> skipped cleanly after Round 0 with 0 Excel calls, 0 bank rows, and 0 clusters.
+        let mut ph_cfg = cfg.clone();
+        ph_cfg.function = "PHONETIC".to_owned();
+        ph_cfg.hints_dir = Some(tmp.join("no-hints"));
+        ph_cfg.out_dir = tmp.join("phonetic");
+        ph_cfg.bank_rows_out = Some(tmp.join("phonetic-bank.json"));
+        ph_cfg.sweep = Some(SweepPolicy::new(tmp.join("PAUSE"), tmp.join("bank/PHONETIC")));
+        let ph = execute_live_run(&ph_cfg).expect("PHONETIC live run");
         assert!(
-            off.stop_reason.starts_with("skipped:dna-fault:"),
-            "expected OFFSET to record skipped reason, got {}",
-            off.stop_reason
+            ph.stop_reason.starts_with("skipped:dna-fault:"),
+            "expected PHONETIC to record skipped reason, got {}",
+            ph.stop_reason
         );
-        assert_eq!(off.total_mismatched, 0);
-        assert_eq!(off.total_matched, 0);
-        assert_eq!(off.total_harness_fault, off.total_asked);
-        assert!(off.clusters.is_empty());
+        assert_eq!(ph.total_mismatched, 0);
+        assert_eq!(ph.total_matched, 0);
+        assert_eq!(ph.total_harness_fault, ph.total_asked);
+        assert!(ph.clusters.is_empty());
         assert!(
-            off.worker_calls.is_empty(),
-            "skipped OFFSET must spend 0 Excel calls"
+            ph.worker_calls.is_empty(),
+            "skipped PHONETIC must spend 0 Excel calls"
         );
-        assert!(!tmp.join("offset-bank.json").exists());
+        assert!(!tmp.join("phonetic-bank.json").exists());
 
         broker.join().unwrap();
         let _ = std::fs::remove_dir_all(&tmp);
@@ -5677,7 +5677,7 @@ mod tests {
         let submissions = Arc::new(AtomicUsize::new(0));
         let sub_srv = Arc::clone(&submissions);
         let broker = thread::spawn(move || {
-            // Serve 2 runs: sweep mode and standalone mode, both 100% DNA-faulting OFFSET,
+            // Serve 2 runs: sweep mode and standalone mode, both 100% DNA-faulting PHONETIC,
             // plus a 3rd partially faulting OFFSET run (with hints) through the standard fake broker.
             for _ in 0..2 {
                 let (mut stream, _) = listener.accept().unwrap();
@@ -5713,8 +5713,8 @@ mod tests {
 
         // Case 1: Sweep mode with max_frontiers > 0 and fractal_depth > 0.
         // Budget 70 with max_frontiers = 8 yields main_round_budget = 65 -> Round 0 want = 64
-        // (100% WitnessReferencePosition faults on OFFSET without hints).
-        let mut cfg = FuzzConfig::default_for("OFFSET");
+        // (100% NotImplemented faults on PHONETIC).
+        let mut cfg = FuzzConfig::default_for("PHONETIC");
         cfg.seed = 20261124;
         cfg.budget = 70;
         cfg.min_budget = 70;
@@ -5726,10 +5726,10 @@ mod tests {
         cfg.frontier_window = 4;
         cfg.hints_dir = Some(tmp.join("no-hints"));
         cfg.endpoint = Some(endpoint.clone());
-        cfg.out_dir = tmp.join("offset-sweep");
-        cfg.sweep = Some(SweepPolicy::new(tmp.join("PAUSE"), tmp.join("bank/OFFSET")));
+        cfg.out_dir = tmp.join("phonetic-sweep");
+        cfg.sweep = Some(SweepPolicy::new(tmp.join("PAUSE"), tmp.join("bank/PHONETIC")));
 
-        let sweep_summary = execute_live_run(&cfg).expect("OFFSET sweep run");
+        let sweep_summary = execute_live_run(&cfg).expect("PHONETIC sweep run");
         assert!(
             sweep_summary.stop_reason.starts_with("skipped:dna-fault:"),
             "expected skipped:dna-fault:* stop_reason, got {}",
@@ -5757,8 +5757,8 @@ mod tests {
         // Case 2: Standalone mode (sweep = None) with max_frontiers > 0 also skips cleanly.
         let mut standalone_cfg = cfg.clone();
         standalone_cfg.sweep = None;
-        standalone_cfg.out_dir = tmp.join("offset-standalone");
-        let standalone_summary = execute_live_run(&standalone_cfg).expect("OFFSET standalone run");
+        standalone_cfg.out_dir = tmp.join("phonetic-standalone");
+        let standalone_summary = execute_live_run(&standalone_cfg).expect("PHONETIC standalone run");
         assert!(
             standalone_summary
                 .stop_reason
@@ -5773,6 +5773,7 @@ mod tests {
         // Case 3: Partially faulting OFFSET (with default hints) and max_frontiers > 0
         // never emits any DNA-fault frontier or chases a fault edge on Excel.
         let mut partial_cfg = cfg.clone();
+        partial_cfg.function = "OFFSET".to_owned();
         partial_cfg.hints_dir = None;
         partial_cfg.out_dir = tmp.join("offset-partial");
         partial_cfg.sweep = Some(SweepPolicy::new(

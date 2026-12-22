@@ -824,6 +824,65 @@ fn dc_20efh__a_new_connection_and_a_reconnect_are_seeded_with_status_and_mark() 
     assert_eq!(told(&page), vec![(Some(Some("Still working".into())), None)]);
 }
 
+/// dc-rp33q: a page takes over what a macro's `Range.Copy` marked and pastes it as it was copied. COM and the other
+/// connection still read the same mark; a page that names other cells, or a cut, is refused.
+#[test]
+fn dc_rp33q__a_page_takes_over_a_macros_copy_and_pastes_it() {
+    use calc_object_model::AutoValue;
+    let Joined { runtime, session, host, page, .. } = joined(SOURCE);
+    let second = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    second.welcome().unwrap();
+    let sheet = calc_skin::grid::Sheet::of(session.borrow().host().sheets()[0].id());
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let area = |a: Key, b: Key| calc_skin::grid::Area(a, b);
+    let commit = |id: u64, change| {
+        let stamp = page.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        page.commit(Batch {
+            id: id.to_string(),
+            workbook: Some(stamp.workbook),
+            base: Some(stamp.model),
+            expects: Vec::new(),
+            selection_seq: None,
+            label: None,
+            changes: vec![Change::Model(change)],
+        })
+    };
+    let named = |page: &calc_skin_host::Connection| {
+        told(page).into_iter().filter_map(|(_, mark)| mark).next_back().map(|mark| mark.map(|m| m.copy))
+    };
+    let paste = |copy, to| ModelChange::PasteCopied { copy, to: area(to, to), contents: PasteContents::Formulas };
+    let value = |row: u32, column: u32| {
+        let interest = calc_skin::Interest::Area(area(at(row, column), at(row, column)));
+        let answer = page.ask(WorkbookQuery::Cells { interest }, BUDGET).unwrap();
+        answer.body["cells"][0]["text"].as_str().map(str::to_owned)
+    };
+
+    commit(1, ModelChange::Enter { at: at(2, 2), text: "=1+1".into() }).unwrap();
+    run_fill(&page);
+    assert_eq!((named(&page), named(&second)), (Some(Some(None)), Some(Some(None))));
+    let copied = value(2, 2);
+    let workbook = page.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+    let marked = area(at(2, 2), at(3, 3));
+    assert!(commit(2, paste(4, at(8, 2))).is_err(), "it is not the page's yet");
+    page.run(Operation::TakeMarkedCopy { workbook, copy: 4, from: area(at(2, 2), at(2, 2)) }).unwrap_err();
+    page.run(Operation::TakeMarkedCopy { workbook, copy: 4, from: marked }).unwrap();
+    assert_eq!((named(&page), named(&second)), (Some(Some(Some(4))), None));
+    assert!(matches!(com(&runtime, &session, "CutCopyMode", None), AutoValue::I4(1)));
+    commit(3, paste(4, at(8, 2))).unwrap();
+    assert_eq!(value(8, 2), copied);
+
+    // The second page takes it from the first, which hears that.
+    second.run(Operation::TakeMarkedCopy { workbook, copy: 9, from: marked }).unwrap();
+    assert_eq!((named(&page), named(&second)), (Some(Some(None)), Some(Some(Some(9)))));
+    assert!(commit(4, paste(4, at(9, 2))).is_err());
+
+    // Nothing to take once it is cleared, and never a cut.
+    com(&runtime, &session, "CutCopyMode", Some(AutoValue::Bool(false)));
+    page.run(Operation::TakeMarkedCopy { workbook, copy: 10, from: marked }).unwrap_err();
+    second.run(Operation::CutCells { workbook, copy: 10, from: marked }).unwrap();
+    page.run(Operation::TakeMarkedCopy { workbook, copy: 11, from: marked }).unwrap_err();
+}
+
 /// dc-20efh: a page's copy and cut are the application's. Each connection knows its own by number, Esc ends the mark
 /// for every face and keeps the page's copy, and an edit ends a cut.
 #[test]

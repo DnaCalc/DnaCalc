@@ -9,7 +9,9 @@ use crate::session::Session;
 use calc_skin::query::Census;
 use calc_skin::{Selection, Target, ViewId};
 use dna_skin_runtime::commands::{Args, CommandId, CommandSpec, Invocation, Layer, StateBinding, When};
+use dna_skin_runtime::blocks::{BlockSpec, Blocks};
 use leptos::prelude::*;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 /// What the shell shows about a view before it mounts it.
@@ -224,6 +226,34 @@ pub struct DeckButton {
     pub label: &'static str,
 }
 
+/// What a block's mount function is given: the part as its document wrote it.
+pub struct PartContext {
+    pub session: Session,
+    pub id: String,
+    /// The `label` property, or the part's identifier when it has none.
+    pub label: String,
+    pub bind: BTreeMap<String, calc_skin::Bound>,
+    pub props: BTreeMap<String, serde_json::Value>,
+}
+
+pub type BlockMount = Rc<dyn Fn(PartContext) -> AnyView>;
+
+/// The blocks an application root has installed beside the kit's own page parts.
+#[derive(Clone)]
+pub(crate) struct InstalledBlocks {
+    pub(crate) specs: Blocks,
+    pub(crate) mounts: BTreeMap<String, BlockMount>,
+}
+
+impl Default for InstalledBlocks {
+    fn default() -> Self {
+        Self {
+            specs: Blocks::standard(),
+            mounts: BTreeMap::new(),
+        }
+    }
+}
+
 pub trait View: 'static {
     fn spec(&self) -> ViewSpec;
 
@@ -291,6 +321,7 @@ impl crate::Registry {
     /// Registers every view's commands and keys with the session. The shell calls this once.
     pub fn install_commands(&self, session: Session) {
         session.install_opening_views(self.views.clone());
+        session.install_blocks(self.blocks.clone());
         for view in &self.views {
             if !view.cell_editor() {
                 session.disable_stage_entry(view.spec().id);
@@ -302,6 +333,22 @@ impl crate::Registry {
         }
     }
 
+    /// Registers a block: its descriptor and the function that mounts it. The kit knows neither the grid
+    /// nor any view, so an application root installs those here. A descriptor that is malformed or already
+    /// registered is a programming error.
+    pub fn block(&mut self, spec: BlockSpec, mount: impl Fn(PartContext) -> AnyView + 'static) {
+        let id = spec.id.clone();
+        if let Err(reason) = self.blocks.specs.register(spec) {
+            panic!("{reason}");
+        }
+        self.blocks.mounts.insert(id, Rc::new(mount));
+    }
+
+    /// Every block a document may place here: the published page parts and the installed ones.
+    pub fn blocks(&self) -> Blocks {
+        self.blocks.specs.clone()
+    }
+
     pub fn tool(&mut self, tool: ToolSpec) {
         self.tools.push(tool);
     }
@@ -309,5 +356,53 @@ impl crate::Registry {
     pub fn docks(&self) -> impl Iterator<Item = DockSpec> + '_ {
         self.views.iter().filter_map(|view| view.dock())
             .chain(self.tools.iter().map(|tool| tool.dock))
+    }
+}
+
+#[cfg(test)]
+mod block_tests {
+    use super::*;
+    use dna_skin_runtime::blocks;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_y5w7h__every_published_block_has_a_renderer_and_every_renderer_a_descriptor() {
+        let described: Vec<String> = Blocks::standard().iter().map(|spec| spec.id.clone()).collect();
+        let mut rendered: Vec<&str> = crate::page::rendered_blocks().collect();
+        rendered.sort_unstable();
+        assert_eq!(described, rendered);
+        assert_eq!(blocks::LIVE_TREE, crate::live_tree::ID);
+        for id in ["dnakode.live-tree", "acme.gauge", "value", "Acme.Gauge", "a..b", ""] {
+            assert_eq!(blocks::is_extension_id(id), dna_ext_sdk::is_extension_id(id), "{id}");
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_y5w7h__an_installed_block_joins_the_published_ones_with_its_mount() {
+        let mut registry = crate::Registry::default();
+        let mut spec = Blocks::standard().get("value").expect("value").clone();
+        spec.id = "test-stage".into();
+        spec.regions = vec![blocks::Region::Stage, blocks::Region::Page];
+        registry.block(spec, |part| part.label.into_any());
+        let known = registry.blocks();
+        assert_eq!(known.iter().count(), 11);
+        assert!(known.get("test-stage").is_some());
+        assert!(registry.blocks.mounts.contains_key("test-stage"));
+        // A page that places it is checked against its descriptor like any other part.
+        let page: calc_skin::Page = serde_json::from_value(serde_json::json!({
+            "schema": "dna.page/1", "title": "T",
+            "root": { "kind": "part", "id": "s", "component": "test-stage", "props": { "tint": true } }
+        }))
+        .expect("a page");
+        let faults: Vec<String> = known
+            .page_faults(&page, blocks::Placement::page())
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert_eq!(faults, [
+            "root.bind · Page part s needs the value binding",
+            "root.props.tint · Page part s · test-stage has no tint property",
+        ]);
     }
 }

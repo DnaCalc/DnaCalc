@@ -62,6 +62,7 @@ pub struct Registry {
     formula: Option<fn(FormulaContext) -> AnyView>,
     views: Vec<Rc<dyn View>>,
     tools: Vec<ToolSpec>,
+    blocks: view::InstalledBlocks,
 }
 
 impl Registry {

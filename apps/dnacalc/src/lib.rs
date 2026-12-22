@@ -55,6 +55,7 @@ use std::io::Write;
 pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
   serve [--port <n>] [--assets <dir>]     open the printed loopback URL in your browser (Ctrl+C stops it)
   skin validate <manifest.json> [--workbook <file>]   check a declarative skin or page
+  skin blocks                                        list the blocks a page can place
   recalc <book> [--out <file>]            recalculate; save the result with --out
   diff   <book> [--cells]                 recalculate; compare every formula cell with the file's cached values
   get    <book> <cell>...                 a cell's formula, cached value and calculated value

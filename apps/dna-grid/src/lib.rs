@@ -369,9 +369,9 @@ fn toggle_cell_format(
             Ok(_) => return,
             Err(reason) => return session.refuse(reason),
         };
-        // Bold on a mixed selection gives every cell the opposite of the active cell's (Excel 16.0.20625,
-        // dc-28yxi). The other toggles were not observed on a mixed selection and still refuse it.
-        let from_active = answer.body.active_format.as_deref().filter(|_| label == "Bold").and_then(toggle);
+        // A toggle on a mixed selection gives every cell the opposite of the active cell's: Bold, Italic,
+        // Underline, Strikethrough and Wrap Text all do in Excel 16.0.20625 (dc-28yxi).
+        let from_active = answer.body.active_format.as_deref().and_then(toggle);
         let Some(format) = toggle(&answer.body.common).or(from_active) else {
             return session.refuse(Refusal::NotModelled {
                 owner: "dc-s2xup".into(),
