@@ -387,7 +387,6 @@ fn b2__this_row_selectors_stay_in_their_table() {
 
 /// R1: a copied formula keeps its sheet span and its trim markers.
 #[test]
-#[ignore = "dc-pt9uz"]
 fn r1__a_copy_keeps_the_span_and_the_trim_markers() {
     let (ids, entries) = sheets(&["Ja", "Fe", "Ma", "F"]);
     let f = ids[3];
@@ -398,6 +397,18 @@ fn r1__a_copy_keeps_the_span_and_the_trim_markers() {
         ("SUM('Ja:Ma'!$A$1)", "SUM('Ja:Ma'!$A$1)"),
         ("SUM(Ja:Ma!$A$1)", "SUM(Ja:Ma!$A$1)"),
         ("ROWS(A1.:.A4)", "ROWS(A2.:.A5)"),
+        ("SUM(Ja:Ma!A1:B$2)", "SUM(Ja:Ma!A2:B$2)"),
+        ("SUM(Ja:Ma!A:B)", "SUM(Ja:Ma!A:B)"),
+        ("SUM(Ja:Ma!1:2)", "SUM(Ja:Ma!2:3)"),
+        ("SUM('Ja':Ma!A1)", "SUM('Ja':Ma!A2)"),
+        ("SUM(Ja!A1:Ja!B2)", "SUM(Ja!A2:B3)"),
+        ("ROWS(A1.:A4)", "ROWS(A2.:A5)"),
+        ("ROWS(Ja!A1:.$A$4)", "ROWS(Ja!A2:.$A$4)"),
+        ("ROWS(A4.:.B1)", "ROWS(A5.:.B2)"),
+        ("ROWS(A1.:.A1)", "ROWS(A2.:.A2)"),
+        ("COLUMNS(A.:.C)", "COLUMNS(A.:.C)"),
+        ("ROWS(A.:.A)", "ROWS(A.:.A)"),
+        ("ROWS(1.:.3)", "ROWS(2.:.4)"),
     ] {
         let source_text = formula_text(source);
         for (route, got) in [
@@ -410,15 +421,79 @@ fn r1__a_copy_keeps_the_span_and_the_trim_markers() {
                 relocate_formula_losslessly(&root, &source_text, at(f, 5, 3), at(f, 6, 3)),
             ),
         ] {
-            // A refusal is safe; another expression is not.
-            if let Some(got) = got
-                && got != formula_text(copied)
-            {
+            if got != Some(formula_text(copied)) {
                 wrong.push(format!("{route} {source}: {got:?}"));
             }
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// R1: the R1C1 spelling and the way back keep the reference as written, and a sheet name after
+/// the colon that qualifies only a range's second end is no span.
+#[test]
+fn r1__the_r1c1_spelling_keeps_the_reference() {
+    let (ids, entries) = sheets(&["Ja", "Fe", "Ma", "Q2 Data"]);
+    let here = at(ids[0], 5, 3);
+    let root = root(entries, vec![], none());
+    let (a1, r1c1) = (ReferenceNotation::A1, ReferenceNotation::R1C1);
+    for (source, spelled) in [
+        ("SUM(Ja:Ma!$A$1)", "SUM(Ja:Ma!R1C1)"),
+        ("SUM(Ja:Ma!A1:B$2)", "SUM(Ja:Ma!R[-4]C[-2]:R2C[-1])"),
+        ("SUM('Ja:Q2 Data'!A1)", "SUM('Ja:Q2 Data'!R[-4]C[-2])"),
+        ("ROWS(A1.:.A4)", "ROWS(R[-4]C[-2].:.R[-1]C[-2])"),
+        ("ROWS(Ma!$A.:$A)", "ROWS(Ma!C1.:C1)"),
+        ("ROWS($1:.$3)", "ROWS(R1:.R3)"),
+        ("ROWS($A$1.:.$A$1)", "ROWS(R1C1.:.R1C1)"),
+    ] {
+        let to = calc_engine::convert_formula_notation(&root, source, here, a1, r1c1);
+        assert_eq!(to.as_deref(), Some(spelled), "{source}");
+        let back = calc_engine::convert_formula_notation(&root, spelled, here, r1c1, a1);
+        assert_eq!(back.as_deref(), Some(source), "{spelled}");
+    }
+    for (source, copied) in [
+        // Read as a span from a sheet A1, which this workbook has not: left as written.
+        ("SUM(A1:Ja!B2)", "SUM(A1:Ja!B2)"),
+        // Before a quoted name A1 is a cell, and both ends move.
+        ("SUM(A1:'Q2 Data'!B2)", "SUM(A2:'Q2 Data'!B3)"),
+        ("SUM(Ja!A1:Ja!B2)", "SUM(Ja!A2:B3)"),
+    ] {
+        let copy = relocate_formula(&root, &formula_text(source), here, at(ids[0], 6, 3));
+        let copy = copy.unwrap().text().utf16_code_units().to_vec();
+        assert_eq!(String::from_utf16(&copy).unwrap(), copied);
+    }
+}
+
+/// R1, the same fault in a structural edit: a row inserted above moves a trimmed range and keeps
+/// its markers, and a sheet span keeps its text.
+#[test]
+fn r1__an_inserted_row_keeps_the_trim_markers() {
+    use calc_doc_model::{Axis, AxisChange, AxisEdit, FormulaRewriter, StructuralChange};
+    let (ids, entries) = sheets(&["S"]);
+    let s = ids[0];
+    let root = root(entries, vec![], none());
+    let insert = StructuralChange::Axis(AxisEdit::new(s, Axis::Rows, AxisChange::Insert, 1, 1).unwrap());
+    for (source, moved) in [
+        ("ROWS(A1.:.A4)", "ROWS(A2.:.A5)"),
+        ("ROWS(A1:.A4)", "ROWS(A2:.A5)"),
+        ("ROWS(1.:3)", "ROWS(2.:4)"),
+    ] {
+        let got = calc_engine::ReferenceRewriter.formula(
+            &root,
+            &formula_text(source),
+            at(s, 9, 9),
+            &insert,
+        );
+        assert_eq!(got, Some(formula_text(moved)), "{source}");
+    }
+    let moved = calc_engine::move_references(
+        &root,
+        &formula_text("ROWS(A1.:.A4)"),
+        at(s, 9, 9),
+        area(s, 1, 1, 4, 1),
+        at(s, 11, 1),
+    );
+    assert_eq!(moved, Some(formula_text("ROWS(A11.:.A14)")));
 }
 
 /// R2: `Data!C:C` is a column, as `C:C` is.

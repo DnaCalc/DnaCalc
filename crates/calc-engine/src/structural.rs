@@ -296,8 +296,9 @@ pub fn shift_formula(
     })
 }
 
-/// Relocate through the ordinary copy route only when every grid reference binds and its
-/// canonical relative spelling survives. This refuses off-grid rebases that would collapse
+/// Relocate through the ordinary copy route only when every grid reference binds, its canonical
+/// relative spelling survives, and the copy's references bind to the same sheets, offsets and
+/// absolute cells: two texts can lose the same part of a reference and still be equal (dc-pt9uz). This refuses off-grid rebases that would collapse
 /// a relative reference to a literal #REF! for subsequent conditional-format areas.
 pub fn relocate_formula_losslessly(
     root: &ModelRoot,
@@ -310,25 +311,22 @@ pub fn relocate_formula_losslessly(
     let relative = |formula: &FormulaText, at: CellKey| {
         let text = String::from_utf16(formula.text().utf16_code_units()).ok()?;
         let tree = calc_fml::parse_formula(&format!("={text}"));
-        if !tree.diagnostics().is_empty()
-            || bind_references(
-                &tree,
-                ReferenceNotation::A1,
-                FormulaAnchor::new(at),
-                &catalog,
-            )
-            .iter()
-            .any(|site| site.binding.is_err())
-        {
+        if !tree.diagnostics().is_empty() {
             return None;
         }
-        convert_notation(
+        let anchor = FormulaAnchor::new(at);
+        let bound = bind_references(&tree, ReferenceNotation::A1, anchor, &catalog)
+            .into_iter()
+            .map(|site| site.binding.ok())
+            .collect::<Option<Vec<_>>>()?;
+        let spelled = convert_notation(
             &text,
             at,
             ReferenceNotation::A1,
             ReferenceNotation::R1C1,
             &catalog,
-        )
+        )?;
+        Some((bound, spelled))
     };
     let before = relative(formula, from)?;
     let placed = relocate_formula(root, formula, from, to)?;

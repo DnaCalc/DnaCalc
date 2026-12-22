@@ -746,7 +746,7 @@ fn mixed_name_site(
         let row = if digits.is_empty() { "" } else { row };
         written.push(format!("{end_qualifier}{column}{letters}{row}{digits}"));
     }
-    let rewritten = format!("{qualifier}{}", written.join(":"));
+    let rewritten = format!("{qualifier}{}", written.join(range_operator(body)));
     (rewritten != text).then_some(rewritten)
 }
 
@@ -794,6 +794,7 @@ fn axis_site(
     let text = String::from_utf16(&units[site.span.start..site.span.end()]).ok()?;
     let (qualifier, body) = split_qualifier(&text);
     let ends: Vec<&str> = split_range(body);
+    let operator = range_operator(body);
     let deleted = || format!("{qualifier}#REF!");
     match operand.shape {
         ReferenceShape::Deleted => None,
@@ -822,7 +823,7 @@ fn axis_site(
             let (first_text, first_qualifier) = split_end(first);
             let (last_text, last_qualifier) = split_end(last);
             Some(format!(
-                "{qualifier}{first_qualifier}{}:{last_qualifier}{}",
+                "{qualifier}{first_qualifier}{}{operator}{last_qualifier}{}",
                 cell_text(first_text, moved.first().row(), moved.first().column()),
                 cell_text(last_text, moved.last().row(), moved.last().column())
             ))
@@ -860,7 +861,7 @@ fn axis_site(
                     render(only, end)
                 )),
                 [(a, qa), (b, qb)] => Some(format!(
-                    "{qualifier}{qa}{}:{qb}{}",
+                    "{qualifier}{qa}{}{operator}{qb}{}",
                     render(a, start),
                     render(b, end)
                 )),
@@ -1001,6 +1002,7 @@ fn move_site(
     let text = String::from_utf16(&units[site.span.start..site.span.end()]).ok()?;
     let (qualifier, body) = split_qualifier(&text);
     let ends: Vec<&str> = split_range(body);
+    let operator = range_operator(body);
     let qualified = !qualifier.is_empty() || ends.iter().any(|end| !split_end(end).1.is_empty());
     // A formula moving to another sheet: an unqualified reference that does not follow names
     // its old sheet.
@@ -1042,7 +1044,7 @@ fn move_site(
             ("", "")
         };
         Some(format!(
-            "{qualifier}{first_qualifier}{}:{last_qualifier}{}",
+            "{qualifier}{first_qualifier}{}{operator}{last_qualifier}{}",
             cell_text(first_text, area.top, area.left),
             cell_text(last_text, area.bottom, area.right)
         ))
@@ -1231,6 +1233,14 @@ fn convert_notation_impl(
             ReferenceNotation::R1C1 => r1c1_text(shape),
             ReferenceNotation::A1 => a1_text(shape, at, placing != Placing::Formula),
         };
+        let body = match range_operator(selector) {
+            ":" => body,
+            // A range of one cell, or R1C1's one whole row or column, is written without its colon.
+            trimmed if !body.contains(':') && !body.starts_with('#') => {
+                format!("{body}{trimmed}{body}")
+            }
+            trimmed => body.replacen(':', trimmed, 1),
+        };
         replacements.push((site.span, format!("{qualifier}{body}")));
     }
     replacements.sort_by_key(|(span, _)| span.start);
@@ -1414,8 +1424,18 @@ fn a1_text(shape: ReferenceShape, at: CellKey, wrap: bool) -> String {
     text.unwrap_or_else(|| "#REF!".to_owned())
 }
 
-/// A site's text split into its leading qualifier (`Sheet2!`, `'Q2 Data'!`, `#REF!` or nothing)
-/// and the rest.
+/// Where the qualifier ends when `rest`, the text after a sheet's name, goes on as a sheet span
+/// does: a `:`, an unquoted name and a `!` (`:Ma!` of `Ja:Ma!A1`), as the parser reads one.
+fn span_tail(rest: &str) -> Option<usize> {
+    let name = rest.trim_start().strip_prefix(':')?;
+    let bang = name.find('!')?;
+    let last = name[..bang].trim();
+    (!last.is_empty() && !last.starts_with('.') && !last.contains([':', '\'']))
+        .then(|| rest.len() - name.len() + bang + 1)
+}
+
+/// A site's text split into its leading qualifier (`Sheet2!`, `'Q2 Data'!`, `Ja:Ma!`, `#REF!` or
+/// nothing) and the rest.
 fn split_qualifier(text: &str) -> (&str, &str) {
     if let Some(rest) = text.strip_prefix('\'') {
         // A quoted qualifier: its closing quote is followed by `!`.
@@ -1430,6 +1450,9 @@ fn split_qualifier(text: &str) -> (&str, &str) {
                 if text[end..].starts_with('!') {
                     return (&text[..end + 1], &text[end + 1..]);
                 }
+                if let Some(tail) = span_tail(&text[end..]) {
+                    return text.split_at(end + tail);
+                }
                 return ("", text);
             }
         }
@@ -1437,7 +1460,14 @@ fn split_qualifier(text: &str) -> (&str, &str) {
     }
     match text.find('!') {
         Some(bang) if !text[..bang].contains(':') => (&text[..bang + 1], &text[bang + 1..]),
-        _ => ("", text),
+        Some(_) => {
+            let colon = text.find(':').expect("a colon before the bang");
+            match span_tail(&text[colon..]) {
+                Some(tail) if !text[..colon].ends_with('.') => text.split_at(colon + tail),
+                _ => ("", text),
+            }
+        }
+        None => ("", text),
     }
 }
 
@@ -1448,17 +1478,41 @@ fn split_end(end: &str) -> (&str, &str) {
     (rest, qualifier)
 }
 
-/// A range's two ends, or the one text of a cell, split at the `:` outside quotes.
-fn split_range(text: &str) -> Vec<&str> {
+/// Where the `:` outside quotes stands that joins a range's two ends.
+fn range_colon(text: &str) -> Option<usize> {
     let mut quoted = false;
-    for (at, c) in text.char_indices() {
-        match c {
-            '\'' => quoted = !quoted,
-            ':' if !quoted => return vec![&text[..at], &text[at + 1..]],
-            _ => {}
+    text.char_indices().find_map(|(at, c)| {
+        if c == '\'' {
+            quoted = !quoted;
         }
+        (c == ':' && !quoted).then_some(at)
+    })
+}
+
+/// A range's two ends, or the one text of a cell, split at its operator ([`range_operator`]).
+fn split_range(text: &str) -> Vec<&str> {
+    let Some(at) = range_colon(text) else {
+        return vec![text];
+    };
+    let (first, last) = (&text[..at], &text[at + 1..]);
+    vec![
+        first.strip_suffix('.').unwrap_or(first),
+        last.strip_prefix('.').unwrap_or(last),
+    ]
+}
+
+/// The operator between a range's ends as written: `:`, or the trim operator `.:`, `:.` or `.:.`,
+/// which a rewritten reference keeps (dc-pt9uz).
+fn range_operator(text: &str) -> &'static str {
+    let Some(at) = range_colon(text) else {
+        return ":";
+    };
+    match (text[..at].ends_with('.'), text[at + 1..].starts_with('.')) {
+        (false, false) => ":",
+        (true, false) => ".:",
+        (false, true) => ":.",
+        (true, true) => ".:.",
     }
-    vec![text]
 }
 
 /// A cell written as `written` was (its `$`s kept) at `row` and `column`.
