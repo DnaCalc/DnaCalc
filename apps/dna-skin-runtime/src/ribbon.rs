@@ -17,6 +17,7 @@ use crate::blocks::Fault;
 use crate::commands::{CommandArgs, KeyTip, KeyTipAction, KeyTree};
 use crate::nodes::{Choice, CommandNode, NodeKind, NodeLine, Unavailable};
 
+pub mod context;
 pub mod customize;
 mod inventory;
 
@@ -823,7 +824,7 @@ mod tests {
         assert_eq!((profile.id.as_str(), profile.locale.as_str()), ("excel-365-win-en-us", "en-US"));
         let resolved = profile.resolve();
         let tips = resolved.tips();
-        assert_eq!(tips.len(), 595);
+        assert_eq!(tips.len(), 596);
 
         // Bold is bound once, in its definition; the tip, the painted node and the Office ID all come from it.
         let bold = resolved.control("h-1").unwrap();

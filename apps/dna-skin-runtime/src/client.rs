@@ -2253,6 +2253,12 @@ fn repeated_on(change: &ModelChange, source: Sheet, sheet: Sheet) -> Option<Mode
         | ModelChange::GroupBands { sheet: at, .. }
         | ModelChange::OutlineDetail { sheet: at, .. }
         | ModelChange::OutlineLevel { sheet: at, .. } if *at == source => *at = sheet,
+        // The print area, titles and page breaks name cells of one sheet: Excel does not offer them for a group.
+        ModelChange::PageSetup { sheet: at, settings } if *at == source && settings.print_area.is_none()
+            && settings.print_titles.is_none() && settings.row_breaks.is_none() && settings.column_breaks.is_none() =>
+        {
+            *at = sheet;
+        }
         _ => return None,
     }
     Some(repeated)
