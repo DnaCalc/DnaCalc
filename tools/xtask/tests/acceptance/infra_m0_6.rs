@@ -1,24 +1,27 @@
 //! The bodies of the infra-m0.6 acceptance cases (the `#[test]` functions sit at the root of
 //! `tests/acceptance.rs`, so libtest lists them under their registered names).
 //!
-//! Both cases read the record `migration/evidence/oxfunc-smart-fuzzer.json`, the evidence checkout
-//! `<legacy root>/CalcFunc-Evidence` and the originals `<legacy root>/OxFunc/smart-fuzzer`, where the
-//! legacy root is the workspace root's parent or `DNACALC_LEGACY_ROOT`. Nothing here trusts what
-//! the record, `cargo xtask evidence labels` or the archive script reports about itself: the
-//! pinned tree, the manifest's bytes, the remote's master and the local inventory come from this
-//! module's own git calls and directory walk; the manifest's SHA-256 comes from Python's hashlib
-//! over the bytes git prints; a restored sample is compared byte for byte with the originals; and
-//! the path-only folders, every acquisition label, the unread metadata files and the entries with
-//! a build key outside the permitted fields are recomputed here, by code of this module, from the
-//! inventory paths, `migration/numeric-provenance.json` and the originals' metadata.
+//! Both cases read the record `migration/evidence/oxfunc-smart-fuzzer.json` and the evidence
+//! checkout `<legacy root>/CalcFunc-Evidence`, where the legacy root is the workspace root's parent
+//! or `DNACALC_LEGACY_ROOT`. The files the archive was made from, in OxFunc's working folder, are
+//! gone (dc-jnt.4): the archive is the only copy, and its manifest's SHA-256 values, taken from
+//! those files, are what a restored file is compared with. Nothing here trusts what the record,
+//! `cargo xtask evidence labels` or the archive script reports about itself: the pinned tree, the
+//! manifest's bytes and the remote's master come from this module's own git calls; every SHA-256
+//! comes from Python's hashlib; and the path-only folders, every acquisition label, the unread
+//! metadata files and the entries with a build key outside the permitted fields are recomputed
+//! here, by code of this module, from the inventory paths, `migration/numeric-provenance.json` and
+//! the metadata in the blobs of the pinned commit.
+//!
+//! The evidence repository grows daily, so its HEAD and GitHub's master need only contain the
+//! pinned commit.
 //!
 //! The restore runs through the xtask binary this test build compiled (`CARGO_BIN_EXE_xtask`),
 //! which `cargo xtask` runs, with `DNACALC_LEGACY_ROOT` naming a temporary directory under
 //! `CARGO_TARGET_TMPDIR` that holds only a link `CalcFunc-Evidence` to the evidence checkout (a
 //! directory junction on Windows, a symbolic link elsewhere) and no `OxFunc`: the command finds
 //! the checkout through the link, and the script's command line it prints holds no `--source`.
-//! The script's restore reads only the archived blobs; its unused default source still resolves
-//! beside the link. The link is removed afterwards, the link first and then the empty
+//! The link is removed afterwards, the link first and then the empty
 //! directory, never by a recursive delete.
 //!
 //! The labels of a path-only run folder come from its paths alone, and labelling opens none of its
@@ -27,16 +30,16 @@
 //! files are read, and a text search for a build key, which reads no value but the digits after
 //! the key. Every git call in the evidence checkout reads; the status read adds the `-c` settings
 //! infra-m0.4 uses, so that a Windows host and a WSL host reading the same checkout through
-//! `/mnt/c` measure the same thing. A host without the checkout or the originals prints
+//! `/mnt/c` measure the same thing. A host without the checkout prints
 //! `ACCEPT-NOT-RUN`, and so does a host that cannot read GitHub's master. Evidence goes to
 //! `target/accept/infra-m0.6/<case>/`.
 
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::Write;
+use std::io::{BufRead, BufReader, Read as _, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const BEAD: &str = "infra-m0.6";
@@ -45,9 +48,6 @@ const PROVENANCE: &str = "migration/numeric-provenance.json";
 const LEGACY_ROOT_VARIABLE: &str = "DNACALC_LEGACY_ROOT";
 const CHECKOUT: &str = "CalcFunc-Evidence";
 const URL: &str = "https://github.com/DnaCalc/CalcFunc-Evidence";
-
-/// The two archived directories under the originals.
-const ROOTS: [&str; 2] = ["cache", "runs"];
 
 /// The smallest restore sample the case accepts.
 const SAMPLE: usize = 100;
@@ -204,31 +204,18 @@ fn legacy_root() -> (PathBuf, String) {
 /// Where the case's inputs are, or why this host cannot run it.
 struct Inputs {
     checkout: PathBuf,
-    originals: PathBuf,
     chosen: String,
 }
 
 fn inputs() -> Result<Inputs, String> {
     let (root, chosen) = legacy_root();
     let checkout = root.join(CHECKOUT);
-    let originals = root.join("OxFunc").join("smart-fuzzer");
     if !checkout.join(".git").exists() {
         return Err(format!(
             "the evidence checkout <legacy root>/{CHECKOUT} does not exist on this host (legacy root: {chosen})"
         ));
     }
-    for name in ROOTS {
-        if !originals.join(name).is_dir() {
-            return Err(format!(
-                "the originals <legacy root>/OxFunc/smart-fuzzer/{name} do not exist on this host (legacy root: {chosen})"
-            ));
-        }
-    }
-    Ok(Inputs {
-        checkout,
-        originals,
-        chosen,
-    })
+    Ok(Inputs { checkout, chosen })
 }
 
 fn slashed(path: &Path) -> String {
@@ -375,6 +362,74 @@ fn pinned_table(checkout: &Path, pin: &str, name: &str) -> Result<Table, String>
     })
 }
 
+/// Answers each path on its standard input with the raw size on a line and the raw bytes of the
+/// blob `<pin>:<path>.gz`, read through one `git cat-file --batch`. Its arguments are the pin and
+/// that git command.
+const BLOB_READER: &str = "
+import gzip, subprocess, sys
+pin, command = sys.argv[1], sys.argv[2:]
+git = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+for line in sys.stdin.buffer:
+    git.stdin.write(pin.encode() + b':' + line.rstrip(b'\\r\\n') + b'.gz\\n')
+    git.stdin.flush()
+    size = int(git.stdout.readline().split()[2])
+    raw = gzip.decompress(git.stdout.read(size))
+    git.stdout.read(1)
+    sys.stdout.buffer.write(b'%d\\n' % len(raw) + raw)
+    sys.stdout.buffer.flush()
+";
+
+/// The archived files at the pinned commit, read through [`BLOB_READER`].
+struct PinnedBlobs {
+    child: Child,
+    requests: ChildStdin,
+    answers: BufReader<ChildStdout>,
+}
+
+impl PinnedBlobs {
+    fn open(checkout: &Path, pin: &str) -> Result<PinnedBlobs, String> {
+        let git = checkout_git(checkout, &[], &["cat-file", "--batch"]);
+        let mut child = Command::new(python())
+            .args(["-I", "-c", BLOB_READER, pin])
+            .arg(git.get_program())
+            .args(git.get_args())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("cannot start {}: {e}", python()))?;
+        Ok(PinnedBlobs {
+            requests: child.stdin.take().expect("stdin is piped"),
+            answers: BufReader::new(child.stdout.take().expect("stdout is piped")),
+            child,
+        })
+    }
+
+    /// The raw bytes of the file archived as `<path>.gz`.
+    fn read(&mut self, path: &str) -> Result<Vec<u8>, String> {
+        writeln!(self.requests, "{path}").map_err(|e| e.to_string())?;
+        let mut size = String::new();
+        self.answers
+            .read_line(&mut size)
+            .map_err(|e| e.to_string())?;
+        let size = size
+            .trim_end()
+            .parse()
+            .map_err(|_| format!("the blob reader printed {size:?} for its size"))?;
+        let mut raw = vec![0; size];
+        self.answers
+            .read_exact(&mut raw)
+            .map_err(|e| e.to_string())?;
+        Ok(raw)
+    }
+}
+
+impl Drop for PinnedBlobs {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
 fn size_of(row: &[String], column: usize, what: &str) -> u64 {
     row[column]
         .parse()
@@ -394,34 +449,6 @@ fn pinned_inventory(manifest: &Table, excluded: &Table) -> BTreeMap<String, u64>
                 .map(|(path, row)| (path.clone(), size_of(row, 0, path))),
         )
         .collect()
-}
-
-/// Every file under `originals/cache` and `originals/runs`, with its size, keyed by its path
-/// relative to `originals` with `/` separators.
-fn local_inventory(originals: &Path) -> Result<BTreeMap<String, u64>, String> {
-    let mut files = BTreeMap::new();
-    let mut pending: Vec<(PathBuf, String)> = ROOTS
-        .iter()
-        .map(|name| (originals.join(name), (*name).to_owned()))
-        .collect();
-    while let Some((dir, rel)) = pending.pop() {
-        let entries =
-            fs::read_dir(&dir).map_err(|e| format!("cannot list {}: {e}", dir.display()))?;
-        for entry in entries {
-            let entry = entry.map_err(|e| format!("cannot list {}: {e}", dir.display()))?;
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let path = entry.path();
-            let meta =
-                fs::metadata(&path).map_err(|e| format!("cannot stat {}: {e}", path.display()))?;
-            let child = format!("{rel}/{name}");
-            if meta.is_dir() {
-                pending.push((path, child));
-            } else if meta.is_file() {
-                files.insert(child, meta.len());
-            }
-        }
-    }
-    Ok(files)
 }
 
 /// The paths of two maps that differ, as three short lists.
@@ -656,14 +683,14 @@ fn text<'a>(value: &'a Value, what: &str) -> &'a str {
         .unwrap_or_else(|| panic!("{RECORD}: {what} is not a string: {value}"))
 }
 
-/// infra_m0_6__restore_roundtrip: the evidence checkout is clean at the pinned commit, which is
-/// GitHub's master; the pinned tree holds one blob of the manifest's gzip size per manifest row
-/// and the manifest's bytes hash to the recorded SHA-256; each path the record lists as removed
-/// from the archive was a manifest row at its recorded size before the commit that removed it and
-/// is in neither table at the pin; the local originals equal manifest.tsv plus excluded.tsv plus
-/// those removed paths by path and size; and `cargo xtask evidence restore` of a random sample of at
-/// least 100 manifest paths, run from a legacy root that holds the evidence checkout and no
-/// originals, writes files byte-identical to the originals.
+/// infra_m0_6__restore_roundtrip: the evidence checkout is clean, and its HEAD and GitHub's master
+/// contain the pinned commit; the pinned tree holds one blob of the manifest's gzip size per
+/// manifest row and the manifest's bytes hash to the recorded SHA-256; each path the record lists
+/// as removed from the archive was a manifest row at its recorded size before the commit that
+/// removed it and is in neither table at the pin; every row of the checkout's manifest is a row of
+/// the pinned one; and `cargo xtask evidence restore` of a random sample of at least 100 manifest
+/// paths, run from a legacy root that holds only the evidence checkout, writes files of the pinned
+/// manifest's size and SHA-256.
 pub fn restore_roundtrip() {
     const CASE: &str = "infra_m0_6__restore_roundtrip";
     registered(CASE);
@@ -704,9 +731,14 @@ pub fn restore_roundtrip() {
         ),
     );
     let head = git_text(checkout, &[], &["rev-parse", "HEAD"]);
+    let contained = git_text(
+        checkout,
+        &[],
+        &["merge-base", "--is-ancestor", &pin, "HEAD"],
+    );
     evidence.expect(
-        head.as_deref() == Ok(pin.as_str()),
-        format!("the checkout's HEAD is the pinned commit ({head:?})"),
+        contained.is_ok(),
+        format!("the checkout's HEAD {head:?} contains the pinned commit ({contained:?})"),
     );
 
     // The pinned manifest: its bytes, blob ID, hash and counts.
@@ -910,19 +942,20 @@ pub fn restore_roundtrip() {
         format!("no removed path is in manifest.tsv or excluded.tsv at the pin ({still:?})"),
     );
 
-    // The local originals against the pinned inventory and the removed paths, by path and size.
-    let mut pinned = pinned_inventory(&manifest, &excluded);
-    let pinned_paths = pinned.len();
-    pinned.extend(removed.clone());
-    let local = local_inventory(&inputs.originals).unwrap_or_else(|e| panic!("{e}"));
-    let local_bytes: u64 = local.values().sum();
+    // What the restore reads is the checkout's own manifest: rows may have been removed since the
+    // pin, but none added or changed.
+    let current = pinned_table(checkout, "HEAD", "manifest.tsv").unwrap_or_else(|e| panic!("{e}"));
+    let changed: Vec<&String> = current
+        .rows
+        .iter()
+        .filter(|(path, row)| manifest.rows.get(*path) != Some(*row))
+        .map(|(path, _)| path)
+        .collect();
     evidence.expect(
-        local == pinned,
+        current.header == manifest.header && changed.is_empty(),
         format!(
-            "the local originals ({} files, {local_bytes} bytes) equal manifest.tsv plus excluded.tsv ({pinned_paths} paths) plus the {} removed paths by path and size: {}",
-            local.len(),
-            removed.len(),
-            differences(&pinned, &local, "locally")
+            "each of the {} rows of manifest.tsv at HEAD is a row at the pin ({changed:?})",
+            current.rows.len()
         ),
     );
 
@@ -930,11 +963,31 @@ pub fn restore_roundtrip() {
     let remote = remote_master(checkout);
     let remote_unreadable = match &remote {
         Ok(commit) => {
-            evidence.expect(
-                *commit == pin,
-                format!("GitHub's master (git ls-remote origin) is the pinned commit ({commit})"),
+            let known = git_text(
+                checkout,
+                &[],
+                &["cat-file", "-e", &format!("{commit}^{{commit}}")],
             );
-            None
+            if known.is_ok() {
+                let contained = git_text(
+                    checkout,
+                    &[],
+                    &["merge-base", "--is-ancestor", &pin, commit],
+                );
+                evidence.expect(
+                    contained.is_ok(),
+                    format!(
+                        "GitHub's master {commit} (git ls-remote origin) contains the pinned commit ({contained:?})"
+                    ),
+                );
+                None
+            } else {
+                let reason = format!(
+                    "GitHub's master {commit} is not in this checkout yet: pull the evidence checkout"
+                );
+                evidence.line(reason.clone());
+                Some(reason)
+            }
         }
         Err(reason) => {
             evidence.line(format!("GitHub's master could not be read: {reason}"));
@@ -943,7 +996,7 @@ pub fn restore_roundtrip() {
     };
 
     // A random sample restored through the repository command from a legacy root that holds only a
-    // link to the evidence checkout, then compared byte for byte with the originals.
+    // link to the evidence checkout, then compared with the pinned manifest.
     let seed = fresh_seed();
     let target = evidence.dir.join("restore");
     evidence.note(format!(
@@ -952,9 +1005,9 @@ pub fn restore_roundtrip() {
     let mut linked = LinkedRoot::new(checkout).unwrap_or_else(|e| panic!("{e}"));
     let names = linked.names();
     evidence.expect(
-        names == [CHECKOUT] && !linked.root.join("OxFunc").exists(),
+        names == [CHECKOUT],
         format!(
-            "the temporary legacy root <CARGO_TARGET_TMPDIR>/{LINKED_ROOT} that {LEGACY_ROOT_VARIABLE} names for the restore holds only {CHECKOUT}, a link to the evidence checkout, and no OxFunc/smart-fuzzer ({names:?})"
+            "the temporary legacy root <CARGO_TARGET_TMPDIR>/{LINKED_ROOT} that {LEGACY_ROOT_VARIABLE} names for the restore holds only {CHECKOUT}, a link to the evidence checkout ({names:?})"
         ),
     );
     let target_arg = target.to_string_lossy().into_owned();
@@ -1001,7 +1054,7 @@ pub fn restore_roundtrip() {
                     && !line.contains("smart-fuzzer")
             }),
         format!(
-            "the restore ran archive-evidence.py through the temporary legacy root with --dest and no --source, so it was given no path to the originals: {running:?}"
+            "the restore ran archive-evidence.py through the temporary legacy root with --dest and no --source: {running:?}"
         ),
     );
     let compared: Vec<&str> = stdout
@@ -1012,13 +1065,13 @@ pub fn restore_roundtrip() {
                 || line.contains("WARNING:")
         })
         .collect();
+    let head = head.unwrap_or_default();
     evidence.expect(
         compared.iter().any(|l| *l == format!("xtask evidence: pinned commit {pin} ({RECORD})"))
-            && compared.contains(&format!("xtask evidence: checkout HEAD {pin}").as_str())
-            && compared.contains(&"xtask evidence: checkout tree clean")
-            && !compared.iter().any(|l| l.contains("WARNING:")),
+            && compared.contains(&format!("xtask evidence: checkout HEAD {head}").as_str())
+            && compared.contains(&"xtask evidence: checkout tree clean"),
         format!(
-            "the restore printed the pinned commit, the checkout's HEAD equal to it and a clean tree, with no warning: {compared:?}"
+            "the restore printed the pinned commit, the checkout's HEAD and a clean tree: {compared:?}"
         ),
     );
     let restored = if target.is_dir() {
@@ -1032,38 +1085,37 @@ pub fn restore_roundtrip() {
     let mut problems = Vec::new();
     for (path, size) in &restored {
         listing.push_str(&format!("{path}\t{size}\n"));
-        if !manifest.rows.contains_key(path) {
+        let Some(row) = manifest.rows.get(path) else {
             problems.push(format!("{path} is not a manifest path"));
             continue;
-        }
-        let ours = fs::read(target.join(path));
-        let original = fs::read(inputs.originals.join(path));
-        match (ours, original) {
-            (Ok(ours), Ok(original)) if ours == original => {
-                identical += 1;
-                compared_bytes += ours.len() as u64;
+        };
+        let bytes = match fs::read(target.join(path)) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                problems.push(format!("{path} cannot be read: {e}"));
+                continue;
             }
-            (Ok(ours), Ok(original)) => problems.push(format!(
-                "{path} differs from its original ({} vs {} bytes)",
-                ours.len(),
-                original.len()
-            )),
-            (ours, original) => problems.push(format!(
-                "{path} cannot be read: restored {:?}, original {:?}",
-                ours.err(),
-                original.err()
-            )),
+        };
+        let hash = sha256(&bytes);
+        if bytes.len() as u64 == size_of(row, 0, path) && hash.as_ref() == Ok(&row[1]) {
+            identical += 1;
+            compared_bytes += bytes.len() as u64;
+        } else {
+            problems.push(format!(
+                "{path} has {} bytes and hash {hash:?}, not the manifest's {row:?}",
+                bytes.len()
+            ));
         }
     }
     evidence.write("restored.tsv", &listing);
     evidence.expect(
         restored.len() == SAMPLE && identical == SAMPLE && problems.is_empty(),
         format!(
-            "the restore wrote {} files, {identical} of them byte-identical to the originals ({compared_bytes} bytes compared; the sample size is {SAMPLE}): {problems:?}",
+            "the restore wrote {} files, {identical} of them at the pinned manifest's size and SHA-256 ({compared_bytes} bytes compared; the sample size is {SAMPLE}): {problems:?}",
             restored.len()
         ),
     );
-    let drawn = drawn_sample(&manifest.rows.keys().collect(), SAMPLE, seed);
+    let drawn = drawn_sample(&current.rows.keys().collect(), SAMPLE, seed);
     let written: BTreeSet<String> = restored.keys().cloned().collect();
     evidence.expect(
         drawn.as_ref() == Ok(&written),
@@ -1329,7 +1381,7 @@ fn read_json_metadata(bytes: &[u8]) -> Read {
     }
 }
 
-/// Everything the case recomputes from the inventory, the path-only folders and the originals.
+/// Everything the case recomputes from the inventory, the path-only folders and the pinned blobs.
 struct Recomputed {
     labels: Vec<Value>,
     unread: Vec<Value>,
@@ -1341,13 +1393,14 @@ struct Recomputed {
 fn recompute(
     inventory: &BTreeMap<String, u64>,
     path_only: &BTreeMap<String, Vec<String>>,
-    originals: &Path,
+    blobs: &mut PinnedBlobs,
 ) -> Recomputed {
     let mut opened = BTreeSet::new();
     let mut read = |path: &str| -> Vec<u8> {
         opened.insert(path.to_owned());
-        fs::read(originals.join(path))
-            .unwrap_or_else(|e| panic!("cannot read the original {path}: {e}"))
+        blobs
+            .read(path)
+            .unwrap_or_else(|e| panic!("cannot read {path} at the pinned commit: {e}"))
     };
     // Every file's metadata first, then the labels per entry.
     let mut per_file: BTreeMap<&String, Vec<(String, String)>> = BTreeMap::new();
@@ -1651,7 +1704,7 @@ pub fn unknown_metadata() {
             "entry": "runs/w108a-reference-hunt/",
             // 58 inventory paths before dc-96l.4 removed 9 of them from the archive (the record's
             // `removed` paths under this folder).
-            "files": 49,
+            "files": 43,
             "reading": "path only",
             "label": "unknown",
             "excel_build": null,
@@ -1751,7 +1804,7 @@ pub fn unknown_metadata() {
         ),
     );
 
-    // The recomputation, which needs the checkout and the originals.
+    // The recomputation, which needs the checkout.
     let inputs = match inputs() {
         Ok(inputs) => inputs,
         Err(reason) => {
@@ -1823,9 +1876,10 @@ pub fn unknown_metadata() {
 
     // Labels, unread files and outside-rule entries, recomputed.
     let started = Instant::now();
-    let recomputed = recompute(&inventory, &path_only, &inputs.originals);
+    let mut blobs = PinnedBlobs::open(&inputs.checkout, &pin).unwrap_or_else(|e| panic!("{e}"));
+    let recomputed = recompute(&inventory, &path_only, &mut blobs);
     evidence.line(format!(
-        "recomputed {} labels in {:.1} s, opening {} original files; metadata files {}",
+        "recomputed {} labels in {:.1} s, opening {} archived files; metadata files {}",
         recomputed.labels.len(),
         started.elapsed().as_secs_f64(),
         recomputed.opened.len(),

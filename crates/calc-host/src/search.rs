@@ -309,15 +309,18 @@ pub fn entry_text(input: Option<&CellInput>) -> String {
     }
 }
 
-/// The text of the cell `at` as Excel edits, finds and replaces it: [`entry_text`], with a percentage as `50%`
-/// and a date or a time in the region's short date and long time. `Range.Replace` in Excel 16.0.20625 works on
-/// that text (docs/research/entry-formats-2026-12-22/replaced.tsv).
+/// The text of the cell `at` as Excel edits, finds and replaces it: [`entry_text`], with a number as its format
+/// asks for it (Excel 16.0.20625, dc-7xbin). A percentage is `50%`; a date is the region's short date, with two
+/// spaces and the long time when the number or the format has a time of day; any other number has 15 digits.
 pub fn edited_text(host: &HostState, at: CellKey, input: Option<&CellInput>) -> String {
     let plain = entry_text(input);
     let Some(CellInput::Number(number)) = input else { return plain };
     let environment = host.entry_environment();
-    let (Some(profile), Some(code)) = (environment.profile, host.number_format(at)) else { return plain };
+    let Some(profile) = environment.profile else { return plain };
     let number = number.get();
+    let digits = |number| {
+        crate::automation::formula::number_digits(number, 21).replacen('.', profile.decimal_separator, 1)
+    };
     let shown = |number: f64, code: &str| {
         let system = if host.declared_date1904() {
             calc_func::locale::DateSystem::System1904
@@ -326,29 +329,40 @@ pub fn edited_text(host: &HostState, at: CellKey, input: Option<&CellInput>) -> 
         };
         calc_func::cell_text(&profile, system, &calc_value::CalcValue::number(number), code).ok()
     };
-    let text = match calc_func::edited_number(code) {
+    let kind = host.number_format(at).map_or(calc_func::EditedNumber::Plain, calc_func::edited_number);
+    let text = match kind {
         calc_func::EditedNumber::Plain => None,
-        // The digits a cell holds: 0.07 is 7%, not 7.000000000000001%.
-        calc_func::EditedNumber::Percent => {
-            format!("{:.14e}", number * 100.0).parse::<f64>().ok().map(|percent| format!("{percent}%"))
-        }
-        calc_func::EditedNumber::DateTime if number < 0.0 => None,
-        calc_func::EditedNumber::DateTime => {
-            let date = profile.short_date_pattern.to_ascii_lowercase();
-            let time = if host.options().time_leading_zero { "hh:mm:ss" } else { "h:mm:ss AM/PM" };
-            match (number.trunc(), number.fract()) {
-                (_, 0.0) => shown(number, &date),
-                (0.0, _) => shown(number, time),
-                _ => shown(number, &format!("{date} {time}")),
+        calc_func::EditedNumber::Percent => Some(format!("{}%", digits(number * 100.0))),
+        calc_func::EditedNumber::DateTime { .. } if number < 0.0 => None,
+        calc_func::EditedNumber::DateTime { date: shows_date, time: shows_time } => {
+            let day = number.trunc();
+            // To the nearest second. Excel keeps the day when the time rounds up to midnight, so 46024.999999 is
+            // edited as `2026/01/02  00:00:00`, a day less.
+            let seconds = (number.fract() * 86_400.0).round() % 86_400.0;
+            let long_time = if host.options().time_leading_zero { "hh:mm:ss" } else { "h:mm:ss AM/PM" };
+            let date = || shown(day, &profile.short_date_pattern.to_ascii_lowercase());
+            let time = || shown(seconds / 86_400.0, long_time);
+            if day == 0.0 && !shows_date {
+                time()
+            } else if number.fract() == 0.0 && !shows_time {
+                date()
+            } else {
+                date().zip(time()).map(|(date, time)| format!("{date}  {time}"))
             }
         }
     };
-    // A region whose dates or percentages are not read back is edited by the number.
-    text.filter(|text| {
+    // A region whose dates, percentages or decimals are not read back is edited by the bare number. The day 0 is no
+    // date to Excel either, which makes `1900/01/00` a text when it is entered.
+    let day_zero = matches!(kind, calc_func::EditedNumber::DateTime { .. }) && (0.0..1.0).contains(&number);
+    let reads_back = |text: &String| {
         let units: Vec<u16> = text.encode_utf16().collect();
-        matches!(calc_fml::read_entry_text(&units, &environment), Ok(Some(_)))
-    })
-    .unwrap_or(plain)
+        match calc_fml::read_entry_text(&units, &environment) {
+            Ok(Some(_)) => true,
+            Ok(None) => day_zero,
+            Err(_) => false,
+        }
+    };
+    text.filter(reads_back).or_else(|| Some(digits(number)).filter(reads_back)).unwrap_or(plain)
 }
 
 /// Search live workbook projections using the caller's cell-to-text conversion.

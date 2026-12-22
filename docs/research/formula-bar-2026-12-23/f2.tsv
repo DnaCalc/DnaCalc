@@ -1,0 +1,998 @@
+thousands	format	cell value	kind	cell shows	F2 shows	after Enter	value after	kind after	format after	note
+space	yyyy/mm/dd	46024	Double	2026/01/02	2026/01/02	kept				
+space	yyyy/mm/dd	46024.5	Double	2026/01/02	2026/01/02  12:00:00	kept				
+space	yyyy/mm/dd	46024.520833333336	Double	2026/01/02	2026/01/02  12:30:00	kept				
+space	m/d/yyyy	46024	Double	1/2/2026	2026/01/02	kept				
+space	m/d/yyyy	46024.5	Double	1/2/2026	2026/01/02  12:00:00	kept				
+space	m/d/yyyy	46024.520833333336	Double	1/2/2026	2026/01/02  12:30:00	kept				
+space	dd-mmm-yy	46024	Double	02-Jan-26	2026/01/02	kept				
+space	dd-mmm-yy	46024.5	Double	02-Jan-26	2026/01/02  12:00:00	kept				
+space	dd-mmm-yy	46024.520833333336	Double	02-Jan-26	2026/01/02  12:30:00	kept				
+space	mmm-yy	46024	Double	Jan-26	2026/01/02	kept				
+space	mmm-yy	46024.5	Double	Jan-26	2026/01/02  12:00:00	kept				
+space	mmm-yy	46024.520833333336	Double	Jan-26	2026/01/02  12:30:00	kept				
+space	dddd	46024	Double	Friday	2026/01/02	kept				
+space	dddd	46024.5	Double	Friday	2026/01/02  12:00:00	kept				
+space	dddd	46024.520833333336	Double	Friday	2026/01/02  12:30:00	kept				
+space	[$-F800]dddd, mmmm dd, yyyy	46024	Double	2 January 2026	2026/01/02	kept				
+space	[$-F800]dddd, mmmm dd, yyyy	46024.5	Double	2 January 2026	2026/01/02  12:00:00	kept				
+space	[$-F800]dddd, mmmm dd, yyyy	46024.520833333336	Double	2 January 2026	2026/01/02  12:30:00	kept				
+space	[$-409]d-mmm-yyyy;@	46024	Double	2-Jan-2026	2026/01/02	kept				
+space	[$-409]d-mmm-yyyy;@	46024.5	Double	2-Jan-2026	2026/01/02  12:00:00	kept				
+space	[$-409]d-mmm-yyyy;@	46024.520833333336	Double	2-Jan-2026	2026/01/02  12:30:00	kept				
+space	yyyy/mm/dd h:mm	46024	Double	2026/01/02 0:00	2026/01/02  00:00:00	kept				
+space	yyyy/mm/dd h:mm	46024.5	Double	2026/01/02 12:00	2026/01/02  12:00:00	kept				
+space	yyyy/mm/dd h:mm	46024.520833333336	Double	2026/01/02 12:30	2026/01/02  12:30:00	kept				
+space	m/d/yyyy h:mm	46024	Double	1/2/2026 0:00	2026/01/02  00:00:00	kept				
+space	m/d/yyyy h:mm	46024.5	Double	1/2/2026 12:00	2026/01/02  12:00:00	kept				
+space	m/d/yyyy h:mm	46024.520833333336	Double	1/2/2026 12:30	2026/01/02  12:30:00	kept				
+space	"on "d mmm	46024	Double	on 2 Jan	2026/01/02	kept				
+space	"on "d mmm	46024.5	Double	on 2 Jan	2026/01/02  12:00:00	kept				
+space	"on "d mmm	46024.520833333336	Double	on 2 Jan	2026/01/02  12:30:00	kept				
+space	[>50000]0.00;yyyy-mm-dd	46024	Double	2026-01-02	2026/01/02	kept				
+space	[>50000]0.00;yyyy-mm-dd	46024.5	Double	2026-01-02	2026/01/02  12:00:00	kept				
+space	[>50000]0.00;yyyy-mm-dd	46024.520833333336	Double	2026-01-02	2026/01/02  12:30:00	kept				
+space	yyyy/mm/dd	0	Double	1900/01/00	1900/01/00	changed	1900/01/00	String		
+space	yyyy/mm/dd	1	Double	1900/01/01	1900/01/01	kept				
+space	yyyy/mm/dd	59	Double	1900/02/28	1900/02/28	kept				
+space	yyyy/mm/dd	60	Double	1900/02/29	1900/02/29	kept				
+space	yyyy/mm/dd	61	Double	1900/03/01	1900/03/01	kept				
+space	yyyy/mm/dd	46024.123456789	Double	2026/01/02	2026/01/02  02:57:47	changed	46024.123460648145	Double		
+space	yyyy/mm/dd	46024.99999	Double	2026/01/02	2026/01/02  23:59:59	changed	46024.99998842592	Double		
+space	yyyy/mm/dd	46024.999999	Double	2026/01/03	2026/01/02  00:00:00	changed	46024	Double		
+space	yyyy/mm/dd	46024.9999999	Double	2026/01/03	2026/01/02  00:00:00	changed	46024	Double		
+space	yyyy/mm/dd	2958465	Double	9999/12/31	9999/12/31	kept				
+space	yyyy/mm/dd	2958465.99999	Double	9999/12/31	9999/12/31  23:59:59	changed	2958465.999988426	Double		
+space	yyyy/mm/dd	2958466	Double	############################################################	2958466	kept				
+space	yyyy/mm/dd	-1	Double	############################################################	-1	kept				
+space	h:mm	0	Double	0:00	00:00:00	kept				
+space	h:mm	0.5	Double	12:00	12:00:00	kept				
+space	h:mm	0.75	Double	18:00	18:00:00	kept				
+space	h:mm	0.5208449074074074	Double	12:30	12:30:01	kept				
+space	h:mm	0.123456789	Double	2:57	02:57:47	changed	0.12346064814814815	Double		
+space	h:mm	1	Double	0:00	1900/01/01  00:00:00	kept				
+space	h:mm	1.5	Double	12:00	1900/01/01  12:00:00	kept				
+space	h:mm	2.25	Double	6:00	1900/01/02  06:00:00	kept				
+space	h:mm	31	Double	0:00	1900/01/31  00:00:00	kept				
+space	h:mm	0.999999	Double	0:00	00:00:00	changed	0	Double		
+space	h:mm	-0.5	Double	############################################################	-0.5	kept				
+space	h:mm:ss	0	Double	0:00:00	00:00:00	kept				
+space	h:mm:ss	0.5	Double	12:00:00	12:00:00	kept				
+space	h:mm:ss	0.75	Double	18:00:00	18:00:00	kept				
+space	h:mm:ss	0.5208449074074074	Double	12:30:01	12:30:01	kept				
+space	h:mm:ss	0.123456789	Double	2:57:47	02:57:47	changed	0.12346064814814815	Double		
+space	h:mm:ss	1	Double	0:00:00	1900/01/01  00:00:00	kept				
+space	h:mm:ss	1.5	Double	12:00:00	1900/01/01  12:00:00	kept				
+space	h:mm:ss	2.25	Double	6:00:00	1900/01/02  06:00:00	kept				
+space	h:mm:ss	31	Double	0:00:00	1900/01/31  00:00:00	kept				
+space	h:mm:ss	0.999999	Double	0:00:00	00:00:00	changed	0	Double		
+space	h:mm:ss	-0.5	Double	############################################################	-0.5	kept				
+space	h:mm AM/PM	0	Double	12:00 am	00:00:00	kept				
+space	h:mm AM/PM	0.5	Double	12:00 pm	12:00:00	kept				
+space	h:mm AM/PM	0.75	Double	6:00 pm	18:00:00	kept				
+space	h:mm AM/PM	0.5208449074074074	Double	12:30 pm	12:30:01	kept				
+space	h:mm AM/PM	0.123456789	Double	2:57 am	02:57:47	changed	0.12346064814814815	Double		
+space	h:mm AM/PM	1	Double	12:00 am	1900/01/01  00:00:00	kept			yyyy/mm/dd hh:mm	
+space	h:mm AM/PM	1.5	Double	12:00 pm	1900/01/01  12:00:00	kept			yyyy/mm/dd hh:mm	
+space	h:mm AM/PM	2.25	Double	6:00 am	1900/01/02  06:00:00	kept			yyyy/mm/dd hh:mm	
+space	h:mm AM/PM	31	Double	12:00 am	1900/01/31  00:00:00	kept			yyyy/mm/dd hh:mm	
+space	h:mm AM/PM	0.999999	Double	12:00 am	00:00:00	changed	0	Double		
+space	h:mm AM/PM	-0.5	Double	############################################################	-0.5	kept				
+space	[h]:mm	0	Double	0:00	00:00:00	kept				
+space	[h]:mm	0.5	Double	12:00	12:00:00	kept				
+space	[h]:mm	0.75	Double	18:00	18:00:00	kept				
+space	[h]:mm	0.5208449074074074	Double	12:30	12:30:01	kept				
+space	[h]:mm	0.123456789	Double	2:57	02:57:47	changed	0.12346064814814815	Double		
+space	[h]:mm	1	Double	24:00	1900/01/01  00:00:00	kept				
+space	[h]:mm	1.5	Double	36:00	1900/01/01  12:00:00	kept				
+space	[h]:mm	2.25	Double	54:00	1900/01/02  06:00:00	kept				
+space	[h]:mm	31	Double	744:00	1900/01/31  00:00:00	kept				
+space	[h]:mm	0.999999	Double	24:00	00:00:00	changed	0	Double		
+space	[h]:mm	-0.5	Double	############################################################	-0.5	kept				
+space	[h]:mm:ss	0	Double	0:00:00	00:00:00	kept				
+space	[h]:mm:ss	0.5	Double	12:00:00	12:00:00	kept				
+space	[h]:mm:ss	0.75	Double	18:00:00	18:00:00	kept				
+space	[h]:mm:ss	0.5208449074074074	Double	12:30:01	12:30:01	kept				
+space	[h]:mm:ss	0.123456789	Double	2:57:47	02:57:47	changed	0.12346064814814815	Double		
+space	[h]:mm:ss	1	Double	24:00:00	1900/01/01  00:00:00	kept			yyyy/mm/dd hh:mm	
+space	[h]:mm:ss	1.5	Double	36:00:00	1900/01/01  12:00:00	kept			yyyy/mm/dd hh:mm	
+space	[h]:mm:ss	2.25	Double	54:00:00	1900/01/02  06:00:00	kept			yyyy/mm/dd hh:mm	
+space	[h]:mm:ss	31	Double	744:00:00	1900/01/31  00:00:00	kept			yyyy/mm/dd hh:mm	
+space	[h]:mm:ss	0.999999	Double	24:00:00	00:00:00	changed	0	Double		
+space	[h]:mm:ss	-0.5	Double	############################################################	-0.5	kept				
+space	[mm]:ss	0	Double	00:00	00:00:00	kept				
+space	[mm]:ss	0.5	Double	720:00	12:00:00	kept				
+space	[mm]:ss	0.75	Double	1080:00	18:00:00	kept				
+space	[mm]:ss	0.5208449074074074	Double	750:01	12:30:01	kept				
+space	[mm]:ss	0.123456789	Double	177:47	02:57:47	changed	0.12346064814814815	Double		
+space	[mm]:ss	1	Double	1440:00	1900/01/01  00:00:00	kept				
+space	[mm]:ss	1.5	Double	2160:00	1900/01/01  12:00:00	kept				
+space	[mm]:ss	2.25	Double	3240:00	1900/01/02  06:00:00	kept				
+space	[mm]:ss	31	Double	44640:00	1900/01/31  00:00:00	kept				
+space	[mm]:ss	0.999999	Double	1440:00	00:00:00	changed	0	Double		
+space	[mm]:ss	-0.5	Double	############################################################	-0.5	kept				
+space	mm:ss.0	0	Double	00:00.0	00:00:00	kept				
+space	mm:ss.0	0.5	Double	00:00.0	12:00:00	kept				
+space	mm:ss.0	0.75	Double	00:00.0	18:00:00	kept				
+space	mm:ss.0	0.5208449074074074	Double	30:01.0	12:30:01	kept				
+space	mm:ss.0	0.123456789	Double	57:46.7	02:57:47	changed	0.12346064814814815	Double		
+space	mm:ss.0	1	Double	00:00.0	1900/01/01  00:00:00	kept			yyyy/mm/dd hh:mm	
+space	mm:ss.0	1.5	Double	00:00.0	1900/01/01  12:00:00	kept			yyyy/mm/dd hh:mm	
+space	mm:ss.0	2.25	Double	00:00.0	1900/01/02  06:00:00	kept			yyyy/mm/dd hh:mm	
+space	mm:ss.0	31	Double	00:00.0	1900/01/31  00:00:00	kept			yyyy/mm/dd hh:mm	
+space	mm:ss.0	0.999999	Double	59:59.9	00:00:00	changed	0	Double		
+space	mm:ss.0	-0.5	Double	############################################################	-0.5	kept				
+space	h:mm:ss.000	0	Double	0:00:00.000	00:00:00	kept				
+space	h:mm:ss.000	0.5	Double	12:00:00.000	12:00:00	kept				
+space	h:mm:ss.000	0.75	Double	18:00:00.000	18:00:00	kept				
+space	h:mm:ss.000	0.5208449074074074	Double	12:30:01.000	12:30:01	kept				
+space	h:mm:ss.000	0.123456789	Double	2:57:46.667	02:57:47	changed	0.12346064814814815	Double		
+space	h:mm:ss.000	1	Double	0:00:00.000	1900/01/01  00:00:00	kept				
+space	h:mm:ss.000	1.5	Double	12:00:00.000	1900/01/01  12:00:00	kept				
+space	h:mm:ss.000	2.25	Double	6:00:00.000	1900/01/02  06:00:00	kept				
+space	h:mm:ss.000	31	Double	0:00:00.000	1900/01/31  00:00:00	kept				
+space	h:mm:ss.000	0.999999	Double	23:59:59.914	00:00:00	changed	0	Double		
+space	h:mm:ss.000	-0.5	Double	############################################################	-0.5	kept				
+space	[$-F400]h:mm:ss AM/PM	0	Double	00:00:00	00:00:00	kept				
+space	[$-F400]h:mm:ss AM/PM	0.5	Double	12:00:00	12:00:00	kept				
+space	[$-F400]h:mm:ss AM/PM	0.75	Double	18:00:00	18:00:00	kept				
+space	[$-F400]h:mm:ss AM/PM	0.5208449074074074	Double	12:30:01	12:30:01	kept				
+space	[$-F400]h:mm:ss AM/PM	0.123456789	Double	02:57:47	02:57:47	changed	0.12346064814814815	Double		
+space	[$-F400]h:mm:ss AM/PM	1	Double	00:00:00	1900/01/01  00:00:00	kept				
+space	[$-F400]h:mm:ss AM/PM	1.5	Double	12:00:00	1900/01/01  12:00:00	kept				
+space	[$-F400]h:mm:ss AM/PM	2.25	Double	06:00:00	1900/01/02  06:00:00	kept				
+space	[$-F400]h:mm:ss AM/PM	31	Double	00:00:00	1900/01/31  00:00:00	kept				
+space	[$-F400]h:mm:ss AM/PM	0.999999	Double	00:00:00	00:00:00	changed	0	Double		
+space	[$-F400]h:mm:ss AM/PM	-0.5	Double	############################################################	-0.5	kept				
+space	yyyy/mm/dd	0	Double	1900/01/00	1900/01/00	changed	1900/01/00	String		
+space	yyyy/mm/dd	0.5	Double	1900/01/00	1900/01/00  12:00:00	changed	1900/01/00  12:00:00	String		
+space	yyyy/mm/dd	0.75	Double	1900/01/00	1900/01/00  18:00:00	changed	1900/01/00  18:00:00	String		
+space	yyyy/mm/dd	0.5208449074074074	Double	1900/01/00	1900/01/00  12:30:01	changed	1900/01/00  12:30:01	String		
+space	yyyy/mm/dd	0.123456789	Double	1900/01/00	1900/01/00  02:57:47	changed	1900/01/00  02:57:47	String		
+space	yyyy/mm/dd	1	Double	1900/01/01	1900/01/01	kept				
+space	yyyy/mm/dd	1.5	Double	1900/01/01	1900/01/01  12:00:00	kept				
+space	yyyy/mm/dd	2.25	Double	1900/01/02	1900/01/02  06:00:00	kept				
+space	yyyy/mm/dd	31	Double	1900/01/31	1900/01/31	kept				
+space	yyyy/mm/dd	0.999999	Double	1900/01/01	1900/01/00  00:00:00	changed	1900/01/00  00:00:00	String		
+space	yyyy/mm/dd	-0.5	Double	############################################################	-0.5	kept				
+space	yyyy/mm/dd h:mm	0	Double	1900/01/00 0:00	1900/01/00  00:00:00	changed	1900/01/00  00:00:00	String		
+space	yyyy/mm/dd h:mm	0.5	Double	1900/01/00 12:00	1900/01/00  12:00:00	changed	1900/01/00  12:00:00	String		
+space	yyyy/mm/dd h:mm	0.75	Double	1900/01/00 18:00	1900/01/00  18:00:00	changed	1900/01/00  18:00:00	String		
+space	yyyy/mm/dd h:mm	0.5208449074074074	Double	1900/01/00 12:30	1900/01/00  12:30:01	changed	1900/01/00  12:30:01	String		
+space	yyyy/mm/dd h:mm	0.123456789	Double	1900/01/00 2:57	1900/01/00  02:57:47	changed	1900/01/00  02:57:47	String		
+space	yyyy/mm/dd h:mm	1	Double	1900/01/01 0:00	1900/01/01  00:00:00	kept				
+space	yyyy/mm/dd h:mm	1.5	Double	1900/01/01 12:00	1900/01/01  12:00:00	kept				
+space	yyyy/mm/dd h:mm	2.25	Double	1900/01/02 6:00	1900/01/02  06:00:00	kept				
+space	yyyy/mm/dd h:mm	31	Double	1900/01/31 0:00	1900/01/31  00:00:00	kept				
+space	yyyy/mm/dd h:mm	0.999999	Double	1900/01/01 0:00	1900/01/00  00:00:00	changed	1900/01/00  00:00:00	String		
+space	yyyy/mm/dd h:mm	-0.5	Double	############################################################	-0.5	kept				
+space	0%	0.5	Double	50%	50%	kept				
+space	0%	0.123456789012345	Double	12%	12.3456789012345%	kept				
+space	0%	0.3333333333333333	Double	33%	33.3333333333333%	changed	0.333333333333333	Double		
+space	0%	0.07	Double	7%	7%	kept				
+space	0%	0.29	Double	29%	29%	kept				
+space	0%	0.57	Double	57%	57%	kept				
+space	0%	1.1	Double	110%	110%	kept				
+space	0%	12.345	Double	1235%	1234.5%	kept				
+space	0%	1234.5	Double	123450%	123450%	kept				
+space	0%	0	Double	0%	0%	kept				
+space	0%	-0.5	Double	-50%	-50%	kept				
+space	0%	1E-10	Double	0%	0.00000001%	kept				
+space	0%	10000000000	Double	1000000000000%	1000000000000%	kept				
+space	0%	1E+18	Double	100000000000000000000%	100000000000000000000%	kept				
+space	0%	1E+19	Double	1000000000000000000000%	1E+21%	kept			0.00E+00	
+space	0%	0.1	Double	10%	10%	kept				
+space	0%	0.2	Double	20%	20%	kept				
+space	0.00%	0.5	Double	50.00%	50%	kept				
+space	0.00%	0.123456789012345	Double	12.35%	12.3456789012345%	kept				
+space	0.00%	0.3333333333333333	Double	33.33%	33.3333333333333%	changed	0.333333333333333	Double		
+space	0.00%	0.07	Double	7.00%	7%	kept				
+space	0.00%	0.29	Double	29.00%	29%	kept				
+space	0.00%	0.57	Double	57.00%	57%	kept				
+space	0.00%	1.1	Double	110.00%	110%	kept				
+space	0.00%	12.345	Double	1234.50%	1234.5%	kept				
+space	0.00%	1234.5	Double	123450.00%	123450%	kept				
+space	0.00%	0	Double	0.00%	0%	kept				
+space	0.00%	-0.5	Double	-50.00%	-50%	kept				
+space	0.00%	1E-10	Double	0.00%	0.00000001%	kept				
+space	0.00%	10000000000	Double	1000000000000.00%	1000000000000%	kept				
+space	0.00%	1E+18	Double	100000000000000000000.00%	100000000000000000000%	kept				
+space	0.00%	1E+19	Double	1000000000000000000000.00%	1E+21%	kept			0.00E+00	
+space	0.00%	0.1	Double	10.00%	10%	kept				
+space	0.00%	0.2	Double	20.00%	20%	kept				
+space	#,##0%	0.5	Double	,50%	50%	kept				
+space	#,##0%	0.123456789012345	Double	,12%	12.3456789012345%	kept				
+space	#,##0%	0.3333333333333333	Double	,33%	33.3333333333333%	changed	0.333333333333333	Double		
+space	#,##0%	0.07	Double	,7%	7%	kept				
+space	#,##0%	0.29	Double	,29%	29%	kept				
+space	#,##0%	0.57	Double	,57%	57%	kept				
+space	#,##0%	1.1	Double	,110%	110%	kept				
+space	#,##0%	12.345	Double	1,235%	1234.5%	kept				
+space	#,##0%	1234.5	Double	123,450%	123450%	kept				
+space	#,##0%	0	Double	,0%	0%	kept				
+space	#,##0%	-0.5	Double	-,50%	-50%	kept				
+space	#,##0%	1E-10	Double	,0%	0.00000001%	kept				
+space	#,##0%	10000000000	Double	1000000000,000%	1000000000000%	kept				
+space	#,##0%	1E+18	Double	100000000000000000,000%	100000000000000000000%	kept				
+space	#,##0%	1E+19	Double	1000000000000000000,000%	1E+21%	kept				
+space	#,##0%	0.1	Double	,10%	10%	kept				
+space	#,##0%	0.2	Double	,20%	20%	kept				
+space	0%;(0%)	0.5	Double	50%	50%	kept				
+space	0%;(0%)	0.123456789012345	Double	12%	12.3456789012345%	kept				
+space	0%;(0%)	0.3333333333333333	Double	33%	33.3333333333333%	changed	0.333333333333333	Double		
+space	0%;(0%)	0.07	Double	7%	7%	kept				
+space	0%;(0%)	0.29	Double	29%	29%	kept				
+space	0%;(0%)	0.57	Double	57%	57%	kept				
+space	0%;(0%)	1.1	Double	110%	110%	kept				
+space	0%;(0%)	12.345	Double	1235%	1234.5%	kept				
+space	0%;(0%)	1234.5	Double	123450%	123450%	kept				
+space	0%;(0%)	0	Double	0%	0%	kept				
+space	0%;(0%)	-0.5	Double	(50%)	-50%	kept				
+space	0%;(0%)	1E-10	Double	0%	0.00000001%	kept				
+space	0%;(0%)	10000000000	Double	1000000000000%	1000000000000%	kept				
+space	0%;(0%)	1E+18	Double	100000000000000000000%	100000000000000000000%	kept				
+space	0%;(0%)	1E+19	Double	1000000000000000000000%	1E+21%	kept				
+space	0%;(0%)	0.1	Double	10%	10%	kept				
+space	0%;(0%)	0.2	Double	20%	20%	kept				
+space	General%	0.5	Double	0.5%	0.5	kept				
+space	General%	0.123456789012345	Double	0.123456789%	0.123456789012345	kept				
+space	General%	0.3333333333333333	Double	0.333333333%	0.333333333333333	changed	0.333333333333333	Double		
+space	General%	0.07	Double	0.07%	0.07	kept				
+space	General%	0.29	Double	0.29%	0.29	kept				
+space	General%	0.57	Double	0.57%	0.57	kept				
+space	General%	1.1	Double	1.1%	1.1	kept				
+space	General%	12.345	Double	12.345%	12.345	kept				
+space	General%	1234.5	Double	1234.5%	1234.5	kept				
+space	General%	0	Double	0%	0	kept				
+space	General%	-0.5	Double	-0.5%	-0.5	kept				
+space	General%	1E-10	Double	1E-10%	0.0000000001	kept				
+space	General%	10000000000	Double	10000000000%	10000000000	kept				
+space	General%	1E+18	Double	1E+18%	1000000000000000000	kept				
+space	General%	1E+19	Double	1E+19%	10000000000000000000	kept				
+space	General%	0.1	Double	0.1%	0.1	kept				
+space	General%	0.2	Double	0.2%	0.2	kept				
+space	0.0"%"	0.5	Double	0.5%	0.5	kept				
+space	0.0"%"	0.123456789012345	Double	0.1%	0.123456789012345	kept				
+space	0.0"%"	0.3333333333333333	Double	0.3%	0.333333333333333	changed	0.333333333333333	Double		
+space	0.0"%"	0.07	Double	0.1%	0.07	kept				
+space	0.0"%"	0.29	Double	0.3%	0.29	kept				
+space	0.0"%"	0.57	Double	0.6%	0.57	kept				
+space	0.0"%"	1.1	Double	1.1%	1.1	kept				
+space	0.0"%"	12.345	Double	12.3%	12.345	kept				
+space	0.0"%"	1234.5	Double	1234.5%	1234.5	kept				
+space	0.0"%"	0	Double	0.0%	0	kept				
+space	0.0"%"	-0.5	Double	-0.5%	-0.5	kept				
+space	0.0"%"	1E-10	Double	0.0%	0.0000000001	kept				
+space	0.0"%"	10000000000	Double	10000000000.0%	10000000000	kept				
+space	0.0"%"	1E+18	Double	1000000000000000000.0%	1000000000000000000	kept				
+space	0.0"%"	1E+19	Double	10000000000000000000.0%	10000000000000000000	kept				
+space	0.0"%"	0.1	Double	0.1%	0.1	kept				
+space	0.0"%"	0.2	Double	0.2%	0.2	kept				
+space	0.00E+00%	0.5	Double	5.00E-01%	0.5	kept				
+space	0.00E+00%	0.123456789012345	Double	1.23E-01%	0.123456789012345	kept				
+space	0.00E+00%	0.3333333333333333	Double	3.33E-01%	0.333333333333333	changed	0.333333333333333	Double		
+space	0.00E+00%	0.07	Double	7.00E-02%	0.07	kept				
+space	0.00E+00%	0.29	Double	2.90E-01%	0.29	kept				
+space	0.00E+00%	0.57	Double	5.70E-01%	0.57	kept				
+space	0.00E+00%	1.1	Double	1.10E+00%	1.1	kept				
+space	0.00E+00%	12.345	Double	1.23E+01%	12.345	kept				
+space	0.00E+00%	1234.5	Double	1.23E+03%	1234.5	kept				
+space	0.00E+00%	0	Double	0.00E+00%	0	kept				
+space	0.00E+00%	-0.5	Double	-5.00E-01%	-0.5	kept				
+space	0.00E+00%	1E-10	Double	1.00E-10%	0.0000000001	kept				
+space	0.00E+00%	10000000000	Double	1.00E+10%	10000000000	kept				
+space	0.00E+00%	1E+18	Double	1.00E+18%	1000000000000000000	kept				
+space	0.00E+00%	1E+19	Double	1.00E+19%	10000000000000000000	kept				
+space	0.00E+00%	0.1	Double	1.00E-01%	0.1	kept				
+space	0.00E+00%	0.2	Double	2.00E-01%	0.2	kept				
+space	# ?/?%	0.5	Double							NumberFormat refused
+space	# ?/?%	0.123456789012345	Double							NumberFormat refused
+space	# ?/?%	0.3333333333333333	Double							NumberFormat refused
+space	# ?/?%	0.07	Double							NumberFormat refused
+space	# ?/?%	0.29	Double							NumberFormat refused
+space	# ?/?%	0.57	Double							NumberFormat refused
+space	# ?/?%	1.1	Double							NumberFormat refused
+space	# ?/?%	12.345	Double							NumberFormat refused
+space	# ?/?%	1234.5	Double							NumberFormat refused
+space	# ?/?%	0	Double							NumberFormat refused
+space	# ?/?%	-0.5	Double							NumberFormat refused
+space	# ?/?%	1E-10	Double							NumberFormat refused
+space	# ?/?%	10000000000	Double							NumberFormat refused
+space	# ?/?%	1E+18	Double							NumberFormat refused
+space	# ?/?%	1E+19	Double							NumberFormat refused
+space	# ?/?%	0.1	Double							NumberFormat refused
+space	# ?/?%	0.2	Double							NumberFormat refused
+space	General	0.5	Double	0.5	0.5	kept				
+space	General	1234.5	Double	1234.5	1234.5	kept				
+space	General	-1234.5	Double	-1234.5	-1234.5	kept				
+space	General	0.3333333333333333	Double	0.333333333	0.333333333333333	changed	0.333333333333333	Double		
+space	General	123456789012	Double	1.23457E+11	123456789012	kept				
+space	General	1E+20	Double	1E+20	100000000000000000000	kept				
+space	General	1E+21	Double	1E+21	1E+21	kept			0.00E+00	
+space	General	1.5E-07	Double	0.00000015	0.00000015	kept				
+space	General	0.0001	Double	0.0001	0.0001	kept				
+space	General	1E-05	Double	0.00001	0.00001	kept				
+space	General	0.1	Double	0.1	0.1	kept				
+space	General	0.2	Double	0.2	0.2	kept				
+space	0	0.5	Double	1	0.5	kept				
+space	0	1234.5	Double	1235	1234.5	kept				
+space	0	-1234.5	Double	-1235	-1234.5	kept				
+space	0	0.3333333333333333	Double	0	0.333333333333333	changed	0.333333333333333	Double		
+space	0	123456789012	Double	123456789012	123456789012	kept				
+space	0	1E+20	Double	100000000000000000000	100000000000000000000	kept				
+space	0	1E+21	Double	1000000000000000000000	1E+21	kept				
+space	0	1.5E-07	Double	0	0.00000015	kept				
+space	0	0.0001	Double	0	0.0001	kept				
+space	0	1E-05	Double	0	0.00001	kept				
+space	0	0.1	Double	0	0.1	kept				
+space	0	0.2	Double	0	0.2	kept				
+space	0.00	0.5	Double	0.50	0.5	kept				
+space	0.00	1234.5	Double	1234.50	1234.5	kept				
+space	0.00	-1234.5	Double	-1234.50	-1234.5	kept				
+space	0.00	0.3333333333333333	Double	0.33	0.333333333333333	changed	0.333333333333333	Double		
+space	0.00	123456789012	Double	123456789012.00	123456789012	kept				
+space	0.00	1E+20	Double	100000000000000000000.00	100000000000000000000	kept				
+space	0.00	1E+21	Double	1000000000000000000000.00	1E+21	kept				
+space	0.00	1.5E-07	Double	0.00	0.00000015	kept				
+space	0.00	0.0001	Double	0.00	0.0001	kept				
+space	0.00	1E-05	Double	0.00	0.00001	kept				
+space	0.00	0.1	Double	0.10	0.1	kept				
+space	0.00	0.2	Double	0.20	0.2	kept				
+space	#,##0	0.5	Double	,1	0.5	kept				
+space	#,##0	1234.5	Double	1,235	1234.5	kept				
+space	#,##0	-1234.5	Double	-1,235	-1234.5	kept				
+space	#,##0	0.3333333333333333	Double	,0	0.333333333333333	changed	0.333333333333333	Double		
+space	#,##0	123456789012	Double	123456789,012	123456789012	kept				
+space	#,##0	1E+20	Double	100000000000000000,000	100000000000000000000	kept				
+space	#,##0	1E+21	Double	1000000000000000000,000	1E+21	kept				
+space	#,##0	1.5E-07	Double	,0	0.00000015	kept				
+space	#,##0	0.0001	Double	,0	0.0001	kept				
+space	#,##0	1E-05	Double	,0	0.00001	kept				
+space	#,##0	0.1	Double	,0	0.1	kept				
+space	#,##0	0.2	Double	,0	0.2	kept				
+space	#,##0.00	0.5	Double	,0.50	0.5	kept				
+space	#,##0.00	1234.5	Double	1,234.50	1234.5	kept				
+space	#,##0.00	-1234.5	Double	-1,234.50	-1234.5	kept				
+space	#,##0.00	0.3333333333333333	Double	,0.33	0.333333333333333	changed	0.333333333333333	Double		
+space	#,##0.00	123456789012	Double	123456789,012.00	123456789012	kept				
+space	#,##0.00	1E+20	Double	100000000000000000,000.00	100000000000000000000	kept				
+space	#,##0.00	1E+21	Double	1000000000000000000,000.00	1E+21	kept				
+space	#,##0.00	1.5E-07	Double	,0.00	0.00000015	kept				
+space	#,##0.00	0.0001	Double	,0.00	0.0001	kept				
+space	#,##0.00	1E-05	Double	,0.00	0.00001	kept				
+space	#,##0.00	0.1	Double	,0.10	0.1	kept				
+space	#,##0.00	0.2	Double	,0.20	0.2	kept				
+space	$#,##0.00	0.5	Double	$,0.50	0.5	kept				
+space	$#,##0.00	1234.5	Double	$1,234.50	1234.5	kept				
+space	$#,##0.00	-1234.5	Double	-$1,234.50	-1234.5	kept				
+space	$#,##0.00	0.3333333333333333	Double	$,0.33	0.333333333333333	changed	0.333333333333333	Double		
+space	$#,##0.00	123456789012	Double	$123456789,012.00	123456789012	kept				
+space	$#,##0.00	1E+20	Double	$100000000000000000,000.00	100000000000000000000	kept				
+space	$#,##0.00	1E+21	Double	$1000000000000000000,000.00	1E+21	kept				
+space	$#,##0.00	1.5E-07	Double	$,0.00	0.00000015	kept				
+space	$#,##0.00	0.0001	Double	$,0.00	0.0001	kept				
+space	$#,##0.00	1E-05	Double	$,0.00	0.00001	kept				
+space	$#,##0.00	0.1	Double	$,0.10	0.1	kept				
+space	$#,##0.00	0.2	Double	$,0.20	0.2	kept				
+space	[$R-1C09] #,##0.00	0.5	Double	R ,0.50	0.5	kept				
+space	[$R-1C09] #,##0.00	1234.5	Double	R 1,234.50	1234.5	kept				
+space	[$R-1C09] #,##0.00	-1234.5	Double	-R 1,234.50	-1234.5	kept				
+space	[$R-1C09] #,##0.00	0.3333333333333333	Double	R ,0.33	0.333333333333333	changed	0.333333333333333	Double		
+space	[$R-1C09] #,##0.00	123456789012	Double	R 123456789,012.00	123456789012	kept				
+space	[$R-1C09] #,##0.00	1E+20	Double	R 100000000000000000,000.00	100000000000000000000	kept				
+space	[$R-1C09] #,##0.00	1E+21	Double	R 1000000000000000000,000.00	1E+21	kept				
+space	[$R-1C09] #,##0.00	1.5E-07	Double	R ,0.00	0.00000015	kept				
+space	[$R-1C09] #,##0.00	0.0001	Double	R ,0.00	0.0001	kept				
+space	[$R-1C09] #,##0.00	1E-05	Double	R ,0.00	0.00001	kept				
+space	[$R-1C09] #,##0.00	0.1	Double	R ,0.10	0.1	kept				
+space	[$R-1C09] #,##0.00	0.2	Double	R ,0.20	0.2	kept				
+space	[$€-2] #,##0.00	0.5	Double	€ ,0.50	0.5	kept				
+space	[$€-2] #,##0.00	1234.5	Double	€ 1,234.50	1234.5	kept				
+space	[$€-2] #,##0.00	-1234.5	Double	-€ 1,234.50	-1234.5	kept				
+space	[$€-2] #,##0.00	0.3333333333333333	Double	€ ,0.33	0.333333333333333	changed	0.333333333333333	Double		
+space	[$€-2] #,##0.00	123456789012	Double	€ 123456789,012.00	123456789012	kept				
+space	[$€-2] #,##0.00	1E+20	Double	€ 100000000000000000,000.00	100000000000000000000	kept				
+space	[$€-2] #,##0.00	1E+21	Double	€ 1000000000000000000,000.00	1E+21	kept				
+space	[$€-2] #,##0.00	1.5E-07	Double	€ ,0.00	0.00000015	kept				
+space	[$€-2] #,##0.00	0.0001	Double	€ ,0.00	0.0001	kept				
+space	[$€-2] #,##0.00	1E-05	Double	€ ,0.00	0.00001	kept				
+space	[$€-2] #,##0.00	0.1	Double	€ ,0.10	0.1	kept				
+space	[$€-2] #,##0.00	0.2	Double	€ ,0.20	0.2	kept				
+space	_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)	0.5	Double	 $                                                                                                                              ,0.50 	0.5	kept				
+space	_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)	1234.5	Double	 $                                                                                                                       1,234.50 	1234.5	kept				
+space	_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)	-1234.5	Double	 $                                                                                                                    (1,234.50)	-1234.5	kept				
+space	_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)	0.3333333333333333	Double	 $                                                                                                                              ,0.33 	0.333333333333333	changed	0.333333333333333	Double		
+space	_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)	123456789012	Double	 $                                                                                                    123456789,012.00 	123456789012	kept				
+space	_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)	1E+20	Double	 $                                                                               100000000000000000,000.00 	100000000000000000000	kept				
+space	_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)	1E+21	Double	 $                                                                             1000000000000000000,000.00 	1E+21	kept				
+space	_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)	1.5E-07	Double	 $                                                                                                                              ,0.00 	0.00000015	kept				
+space	_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)	0.0001	Double	 $                                                                                                                              ,0.00 	0.0001	kept				
+space	_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)	1E-05	Double	 $                                                                                                                              ,0.00 	0.00001	kept				
+space	_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)	0.1	Double	 $                                                                                                                              ,0.10 	0.1	kept				
+space	_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)	0.2	Double	 $                                                                                                                              ,0.20 	0.2	kept				
+space	# ?/?	0.5	Double							NumberFormat refused
+space	# ?/?	1234.5	Double							NumberFormat refused
+space	# ?/?	-1234.5	Double							NumberFormat refused
+space	# ?/?	0.3333333333333333	Double							NumberFormat refused
+space	# ?/?	123456789012	Double							NumberFormat refused
+space	# ?/?	1E+20	Double							NumberFormat refused
+space	# ?/?	1E+21	Double							NumberFormat refused
+space	# ?/?	1.5E-07	Double							NumberFormat refused
+space	# ?/?	0.0001	Double							NumberFormat refused
+space	# ?/?	1E-05	Double							NumberFormat refused
+space	# ?/?	0.1	Double							NumberFormat refused
+space	# ?/?	0.2	Double							NumberFormat refused
+space	# ??/??	0.5	Double							NumberFormat refused
+space	# ??/??	1234.5	Double							NumberFormat refused
+space	# ??/??	-1234.5	Double							NumberFormat refused
+space	# ??/??	0.3333333333333333	Double							NumberFormat refused
+space	# ??/??	123456789012	Double							NumberFormat refused
+space	# ??/??	1E+20	Double							NumberFormat refused
+space	# ??/??	1E+21	Double							NumberFormat refused
+space	# ??/??	1.5E-07	Double							NumberFormat refused
+space	# ??/??	0.0001	Double							NumberFormat refused
+space	# ??/??	1E-05	Double							NumberFormat refused
+space	# ??/??	0.1	Double							NumberFormat refused
+space	# ??/??	0.2	Double							NumberFormat refused
+space	0.00E+00	0.5	Double	5.00E-01	0.5	kept				
+space	0.00E+00	1234.5	Double	1.23E+03	1234.5	kept				
+space	0.00E+00	-1234.5	Double	-1.23E+03	-1234.5	kept				
+space	0.00E+00	0.3333333333333333	Double	3.33E-01	0.333333333333333	changed	0.333333333333333	Double		
+space	0.00E+00	123456789012	Double	1.23E+11	123456789012	kept				
+space	0.00E+00	1E+20	Double	1.00E+20	100000000000000000000	kept				
+space	0.00E+00	1E+21	Double	1.00E+21	1E+21	kept				
+space	0.00E+00	1.5E-07	Double	1.50E-07	0.00000015	kept				
+space	0.00E+00	0.0001	Double	1.00E-04	0.0001	kept				
+space	0.00E+00	1E-05	Double	1.00E-05	0.00001	kept				
+space	0.00E+00	0.1	Double	1.00E-01	0.1	kept				
+space	0.00E+00	0.2	Double	2.00E-01	0.2	kept				
+space	##0.0E+0	0.5	Double	500.0E-3	0.5	kept				
+space	##0.0E+0	1234.5	Double	1.2E+3	1234.5	kept				
+space	##0.0E+0	-1234.5	Double	-1.2E+3	-1234.5	kept				
+space	##0.0E+0	0.3333333333333333	Double	333.3E-3	0.333333333333333	changed	0.333333333333333	Double		
+space	##0.0E+0	123456789012	Double	123.5E+9	123456789012	kept				
+space	##0.0E+0	1E+20	Double	100.0E+18	100000000000000000000	kept				
+space	##0.0E+0	1E+21	Double	1.0E+21	1E+21	kept				
+space	##0.0E+0	1.5E-07	Double	150.0E-9	0.00000015	kept				
+space	##0.0E+0	0.0001	Double	100.0E-6	0.0001	kept				
+space	##0.0E+0	1E-05	Double	10.0E-6	0.00001	kept				
+space	##0.0E+0	0.1	Double	100.0E-3	0.1	kept				
+space	##0.0E+0	0.2	Double	200.0E-3	0.2	kept				
+space	00000	0.5	Double	00001	0.5	kept				
+space	00000	1234.5	Double	01235	1234.5	kept				
+space	00000	-1234.5	Double	-01235	-1234.5	kept				
+space	00000	0.3333333333333333	Double	00000	0.333333333333333	changed	0.333333333333333	Double		
+space	00000	123456789012	Double	123456789012	123456789012	kept				
+space	00000	1E+20	Double	100000000000000000000	100000000000000000000	kept				
+space	00000	1E+21	Double	1000000000000000000000	1E+21	kept				
+space	00000	1.5E-07	Double	00000	0.00000015	kept				
+space	00000	0.0001	Double	00000	0.0001	kept				
+space	00000	1E-05	Double	00000	0.00001	kept				
+space	00000	0.1	Double	00000	0.1	kept				
+space	00000	0.2	Double	00000	0.2	kept				
+space	0,	0.5	Double	1,	0.5	kept				
+space	0,	1234.5	Double	1235,	1234.5	kept				
+space	0,	-1234.5	Double	-1235,	-1234.5	kept				
+space	0,	0.3333333333333333	Double	0,	0.333333333333333	changed	0.333333333333333	Double		
+space	0,	123456789012	Double	123456789012,	123456789012	kept				
+space	0,	1E+20	Double	100000000000000000000,	100000000000000000000	kept				
+space	0,	1E+21	Double	1000000000000000000000,	1E+21	kept				
+space	0,	1.5E-07	Double	0,	0.00000015	kept				
+space	0,	0.0001	Double	0,	0.0001	kept				
+space	0,	1E-05	Double	0,	0.00001	kept				
+space	0,	0.1	Double	0,	0.1	kept				
+space	0,	0.2	Double	0,	0.2	kept				
+space	"x"0	0.5	Double	x1	0.5	kept				
+space	"x"0	1234.5	Double	x1235	1234.5	kept				
+space	"x"0	-1234.5	Double	-x1235	-1234.5	kept				
+space	"x"0	0.3333333333333333	Double	x0	0.333333333333333	changed	0.333333333333333	Double		
+space	"x"0	123456789012	Double	x123456789012	123456789012	kept				
+space	"x"0	1E+20	Double	x100000000000000000000	100000000000000000000	kept				
+space	"x"0	1E+21	Double	x1000000000000000000000	1E+21	kept				
+space	"x"0	1.5E-07	Double	x0	0.00000015	kept				
+space	"x"0	0.0001	Double	x0	0.0001	kept				
+space	"x"0	1E-05	Double	x0	0.00001	kept				
+space	"x"0	0.1	Double	x0	0.1	kept				
+space	"x"0	0.2	Double	x0	0.2	kept				
+space	;;;	0.5	Double		0.5	kept				
+space	;;;	1234.5	Double		1234.5	kept				
+space	;;;	-1234.5	Double		-1234.5	kept				
+space	;;;	0.3333333333333333	Double		0.333333333333333	changed	0.333333333333333	Double		
+space	;;;	123456789012	Double		123456789012	kept				
+space	;;;	1E+20	Double		100000000000000000000	kept				
+space	;;;	1E+21	Double		1E+21	kept				
+space	;;;	1.5E-07	Double		0.00000015	kept				
+space	;;;	0.0001	Double		0.0001	kept				
+space	;;;	1E-05	Double		0.00001	kept				
+space	;;;	0.1	Double		0.1	kept				
+space	;;;	0.2	Double		0.2	kept				
+space	0.00_);[Red](0.00)	0.5	Double	0.50 	0.5	kept				
+space	0.00_);[Red](0.00)	1234.5	Double	1234.50 	1234.5	kept				
+space	0.00_);[Red](0.00)	-1234.5	Double	(1234.50)	-1234.5	kept				
+space	0.00_);[Red](0.00)	0.3333333333333333	Double	0.33 	0.333333333333333	changed	0.333333333333333	Double		
+space	0.00_);[Red](0.00)	123456789012	Double	123456789012.00 	123456789012	kept				
+space	0.00_);[Red](0.00)	1E+20	Double	100000000000000000000.00 	100000000000000000000	kept				
+space	0.00_);[Red](0.00)	1E+21	Double	1000000000000000000000.00 	1E+21	kept				
+space	0.00_);[Red](0.00)	1.5E-07	Double	0.00 	0.00000015	kept				
+space	0.00_);[Red](0.00)	0.0001	Double	0.00 	0.0001	kept				
+space	0.00_);[Red](0.00)	1E-05	Double	0.00 	0.00001	kept				
+space	0.00_);[Red](0.00)	0.1	Double	0.10 	0.1	kept				
+space	0.00_);[Red](0.00)	0.2	Double	0.20 	0.2	kept				
+space	@	0.5	Double	0.5	0.5	changed	0.5	String		
+space	@	1234.5	Double	1234.5	1234.5	changed	1234.5	String		
+space	@	-1234.5	Double	-1234.5	-1234.5	changed	-1234.5	String		
+space	@	0.3333333333333333	Double	0.333333333	0.333333333333333	changed	0.333333333333333	String		
+space	@	123456789012	Double	1.23457E+11	123456789012	changed	123456789012	String		
+space	@	1E+20	Double	1E+20	100000000000000000000	changed	100000000000000000000	String		
+space	@	1E+21	Double	1E+21	1E+21	changed	1E+21	String		
+space	@	1.5E-07	Double	0.00000015	0.00000015	changed	0.00000015	String		
+space	@	0.0001	Double	0.0001	0.0001	changed	0.0001	String		
+space	@	1E-05	Double	0.00001	0.00001	changed	0.00001	String		
+space	@	0.1	Double	0.1	0.1	changed	0.1	String		
+space	@	0.2	Double	0.2	0.2	changed	0.2	String		
+space	0%	milk	String							not asked: Unable to cast object of type 'System.String' to type 'Syste
+space	0%	50%	String							not asked: Unable to cast object of type 'System.String' to type 'Syste
+space	0%	1/2	String							not asked: Unable to cast object of type 'System.String' to type 'Syste
+space	0%	=no	String							not asked: Unable to cast object of type 'System.String' to type 'Syste
+space	0%	True	Boolean							not asked: Unable to cast object of type 'System.Boolean' to type 'Syst
+space	yyyy/mm/dd	milk	String							not asked: Unable to cast object of type 'System.String' to type 'Syste
+space	yyyy/mm/dd	50%	String							not asked: Unable to cast object of type 'System.String' to type 'Syste
+space	yyyy/mm/dd	1/2	String							not asked: Unable to cast object of type 'System.String' to type 'Syste
+space	yyyy/mm/dd	=no	String							not asked: Unable to cast object of type 'System.String' to type 'Syste
+space	yyyy/mm/dd	True	Boolean							not asked: Unable to cast object of type 'System.Boolean' to type 'Syst
+space	@	milk	String							not asked: Unable to cast object of type 'System.String' to type 'Syste
+space	@	50%	String							not asked: Unable to cast object of type 'System.String' to type 'Syste
+space	@	1/2	String							not asked: Unable to cast object of type 'System.String' to type 'Syste
+space	@	=no	String							not asked: Unable to cast object of type 'System.String' to type 'Syste
+space	@	True	Boolean							not asked: Unable to cast object of type 'System.Boolean' to type 'Syst
+space	General	milk	String							not asked: Unable to cast object of type 'System.String' to type 'Syste
+space	General	50%	String							not asked: Unable to cast object of type 'System.String' to type 'Syste
+space	General	1/2	String							not asked: Unable to cast object of type 'System.String' to type 'Syste
+space	General	=no	String							not asked: Unable to cast object of type 'System.String' to type 'Syste
+space	General	True	Boolean							not asked: Unable to cast object of type 'System.Boolean' to type 'Syst
+space	0%	=1/2	formula	50%	=1/2	kept				
+space	0%	=46024+0	formula	4602400%	=46024+0	kept				
+space	yyyy/mm/dd	=1/2	formula	1900/01/00	=1/2	kept				
+space	yyyy/mm/dd	=46024+0	formula	2026/01/02	=46024+0	kept				
+space	h:mm	=1/2	formula	12:00	=1/2	kept				
+space	h:mm	=46024+0	formula	0:00	=46024+0	kept				
+,	yyyy/mm/dd	46024	Double	2026/01/02	2026/01/02	kept				
+,	yyyy/mm/dd	46024.5	Double	2026/01/02	2026/01/02  12:00:00	kept				
+,	yyyy/mm/dd	46024.520833333336	Double	2026/01/02	2026/01/02  12:30:00	kept				
+,	m/d/yyyy	46024	Double	1/2/2026	2026/01/02	kept				
+,	m/d/yyyy	46024.5	Double	1/2/2026	2026/01/02  12:00:00	kept				
+,	m/d/yyyy	46024.520833333336	Double	1/2/2026	2026/01/02  12:30:00	kept				
+,	dd-mmm-yy	46024	Double	02-Jan-26	2026/01/02	kept				
+,	dd-mmm-yy	46024.5	Double	02-Jan-26	2026/01/02  12:00:00	kept				
+,	dd-mmm-yy	46024.520833333336	Double	02-Jan-26	2026/01/02  12:30:00	kept				
+,	mmm-yy	46024	Double	Jan-26	2026/01/02	kept				
+,	mmm-yy	46024.5	Double	Jan-26	2026/01/02  12:00:00	kept				
+,	mmm-yy	46024.520833333336	Double	Jan-26	2026/01/02  12:30:00	kept				
+,	dddd	46024	Double	Friday	2026/01/02	kept				
+,	dddd	46024.5	Double	Friday	2026/01/02  12:00:00	kept				
+,	dddd	46024.520833333336	Double	Friday	2026/01/02  12:30:00	kept				
+,	[$-F800]dddd, mmmm dd, yyyy	46024	Double	2 January 2026	2026/01/02	kept				
+,	[$-F800]dddd, mmmm dd, yyyy	46024.5	Double	2 January 2026	2026/01/02  12:00:00	kept				
+,	[$-F800]dddd, mmmm dd, yyyy	46024.520833333336	Double	2 January 2026	2026/01/02  12:30:00	kept				
+,	[$-409]d-mmm-yyyy;@	46024	Double	2-Jan-2026	2026/01/02	kept				
+,	[$-409]d-mmm-yyyy;@	46024.5	Double	2-Jan-2026	2026/01/02  12:00:00	kept				
+,	[$-409]d-mmm-yyyy;@	46024.520833333336	Double	2-Jan-2026	2026/01/02  12:30:00	kept				
+,	yyyy/mm/dd h:mm	46024	Double	2026/01/02 0:00	2026/01/02  00:00:00	kept				
+,	yyyy/mm/dd h:mm	46024.5	Double	2026/01/02 12:00	2026/01/02  12:00:00	kept				
+,	yyyy/mm/dd h:mm	46024.520833333336	Double	2026/01/02 12:30	2026/01/02  12:30:00	kept				
+,	m/d/yyyy h:mm	46024	Double	1/2/2026 0:00	2026/01/02  00:00:00	kept				
+,	m/d/yyyy h:mm	46024.5	Double	1/2/2026 12:00	2026/01/02  12:00:00	kept				
+,	m/d/yyyy h:mm	46024.520833333336	Double	1/2/2026 12:30	2026/01/02  12:30:00	kept				
+,	"on "d mmm	46024	Double	on 2 Jan	2026/01/02	kept				
+,	"on "d mmm	46024.5	Double	on 2 Jan	2026/01/02  12:00:00	kept				
+,	"on "d mmm	46024.520833333336	Double	on 2 Jan	2026/01/02  12:30:00	kept				
+,	[>50000]0.00;yyyy-mm-dd	46024	Double	2026-01-02	2026/01/02	kept				
+,	[>50000]0.00;yyyy-mm-dd	46024.5	Double	2026-01-02	2026/01/02  12:00:00	kept				
+,	[>50000]0.00;yyyy-mm-dd	46024.520833333336	Double	2026-01-02	2026/01/02  12:30:00	kept				
+,	yyyy/mm/dd	0	Double	1900/01/00	1900/01/00	changed	1900/01/00	String		
+,	yyyy/mm/dd	1	Double	1900/01/01	1900/01/01	kept				
+,	yyyy/mm/dd	59	Double	1900/02/28	1900/02/28	kept				
+,	yyyy/mm/dd	60	Double	1900/02/29	1900/02/29	kept				
+,	yyyy/mm/dd	61	Double	1900/03/01	1900/03/01	kept				
+,	yyyy/mm/dd	46024.123456789	Double	2026/01/02	2026/01/02  02:57:47	changed	46024.123460648145	Double		
+,	yyyy/mm/dd	46024.99999	Double	2026/01/02	2026/01/02  23:59:59	changed	46024.99998842592	Double		
+,	yyyy/mm/dd	46024.999999	Double	2026/01/03	2026/01/02  00:00:00	changed	46024	Double		
+,	yyyy/mm/dd	46024.9999999	Double	2026/01/03	2026/01/02  00:00:00	changed	46024	Double		
+,	yyyy/mm/dd	2958465	Double	9999/12/31	9999/12/31	kept				
+,	yyyy/mm/dd	2958465.99999	Double	9999/12/31	9999/12/31  23:59:59	changed	2958465.999988426	Double		
+,	yyyy/mm/dd	2958466	Double	############################################################	2958466	kept				
+,	yyyy/mm/dd	-1	Double	############################################################	-1	kept				
+,	h:mm	0	Double	0:00	00:00:00	kept				
+,	h:mm	0.5	Double	12:00	12:00:00	kept				
+,	h:mm	0.75	Double	18:00	18:00:00	kept				
+,	h:mm	0.5208449074074074	Double	12:30	12:30:01	kept				
+,	h:mm	0.123456789	Double	2:57	02:57:47	changed	0.12346064814814815	Double		
+,	h:mm	1	Double	0:00	1900/01/01  00:00:00	kept				
+,	h:mm	1.5	Double	12:00	1900/01/01  12:00:00	kept				
+,	h:mm	2.25	Double	6:00	1900/01/02  06:00:00	kept				
+,	h:mm	31	Double	0:00	1900/01/31  00:00:00	kept				
+,	h:mm	0.999999	Double	0:00	00:00:00	changed	0	Double		
+,	h:mm	-0.5	Double	############################################################	-0.5	kept				
+,	h:mm:ss	0	Double	0:00:00	00:00:00	kept				
+,	h:mm:ss	0.5	Double	12:00:00	12:00:00	kept				
+,	h:mm:ss	0.75	Double	18:00:00	18:00:00	kept				
+,	h:mm:ss	0.5208449074074074	Double	12:30:01	12:30:01	kept				
+,	h:mm:ss	0.123456789	Double	2:57:47	02:57:47	changed	0.12346064814814815	Double		
+,	h:mm:ss	1	Double	0:00:00	1900/01/01  00:00:00	kept				
+,	h:mm:ss	1.5	Double	12:00:00	1900/01/01  12:00:00	kept				
+,	h:mm:ss	2.25	Double	6:00:00	1900/01/02  06:00:00	kept				
+,	h:mm:ss	31	Double	0:00:00	1900/01/31  00:00:00	kept				
+,	h:mm:ss	0.999999	Double	0:00:00	00:00:00	changed	0	Double		
+,	h:mm:ss	-0.5	Double	############################################################	-0.5	kept				
+,	h:mm AM/PM	0	Double	12:00 am	00:00:00	kept				
+,	h:mm AM/PM	0.5	Double	12:00 pm	12:00:00	kept				
+,	h:mm AM/PM	0.75	Double	6:00 pm	18:00:00	kept				
+,	h:mm AM/PM	0.5208449074074074	Double	12:30 pm	12:30:01	kept				
+,	h:mm AM/PM	0.123456789	Double	2:57 am	02:57:47	changed	0.12346064814814815	Double		
+,	h:mm AM/PM	1	Double	12:00 am	1900/01/01  00:00:00	kept			yyyy/mm/dd hh:mm	
+,	h:mm AM/PM	1.5	Double	12:00 pm	1900/01/01  12:00:00	kept			yyyy/mm/dd hh:mm	
+,	h:mm AM/PM	2.25	Double	6:00 am	1900/01/02  06:00:00	kept			yyyy/mm/dd hh:mm	
+,	h:mm AM/PM	31	Double	12:00 am	1900/01/31  00:00:00	kept			yyyy/mm/dd hh:mm	
+,	h:mm AM/PM	0.999999	Double	12:00 am	00:00:00	changed	0	Double		
+,	h:mm AM/PM	-0.5	Double	############################################################	-0.5	kept				
+,	[h]:mm	0	Double	0:00	00:00:00	kept				
+,	[h]:mm	0.5	Double	12:00	12:00:00	kept				
+,	[h]:mm	0.75	Double	18:00	18:00:00	kept				
+,	[h]:mm	0.5208449074074074	Double	12:30	12:30:01	kept				
+,	[h]:mm	0.123456789	Double	2:57	02:57:47	changed	0.12346064814814815	Double		
+,	[h]:mm	1	Double	24:00	1900/01/01  00:00:00	kept				
+,	[h]:mm	1.5	Double	36:00	1900/01/01  12:00:00	kept				
+,	[h]:mm	2.25	Double	54:00	1900/01/02  06:00:00	kept				
+,	[h]:mm	31	Double	744:00	1900/01/31  00:00:00	kept				
+,	[h]:mm	0.999999	Double	24:00	00:00:00	changed	0	Double		
+,	[h]:mm	-0.5	Double	############################################################	-0.5	kept				
+,	[h]:mm:ss	0	Double	0:00:00	00:00:00	kept				
+,	[h]:mm:ss	0.5	Double	12:00:00	12:00:00	kept				
+,	[h]:mm:ss	0.75	Double	18:00:00	18:00:00	kept				
+,	[h]:mm:ss	0.5208449074074074	Double	12:30:01	12:30:01	kept				
+,	[h]:mm:ss	0.123456789	Double	2:57:47	02:57:47	changed	0.12346064814814815	Double		
+,	[h]:mm:ss	1	Double	24:00:00	1900/01/01  00:00:00	kept			yyyy/mm/dd hh:mm	
+,	[h]:mm:ss	1.5	Double	36:00:00	1900/01/01  12:00:00	kept			yyyy/mm/dd hh:mm	
+,	[h]:mm:ss	2.25	Double	54:00:00	1900/01/02  06:00:00	kept			yyyy/mm/dd hh:mm	
+,	[h]:mm:ss	31	Double	744:00:00	1900/01/31  00:00:00	kept			yyyy/mm/dd hh:mm	
+,	[h]:mm:ss	0.999999	Double	24:00:00	00:00:00	changed	0	Double		
+,	[h]:mm:ss	-0.5	Double	############################################################	-0.5	kept				
+,	[mm]:ss	0	Double	00:00	00:00:00	kept				
+,	[mm]:ss	0.5	Double	720:00	12:00:00	kept				
+,	[mm]:ss	0.75	Double	1080:00	18:00:00	kept				
+,	[mm]:ss	0.5208449074074074	Double	750:01	12:30:01	kept				
+,	[mm]:ss	0.123456789	Double	177:47	02:57:47	changed	0.12346064814814815	Double		
+,	[mm]:ss	1	Double	1440:00	1900/01/01  00:00:00	kept				
+,	[mm]:ss	1.5	Double	2160:00	1900/01/01  12:00:00	kept				
+,	[mm]:ss	2.25	Double	3240:00	1900/01/02  06:00:00	kept				
+,	[mm]:ss	31	Double	44640:00	1900/01/31  00:00:00	kept				
+,	[mm]:ss	0.999999	Double	1440:00	00:00:00	changed	0	Double		
+,	[mm]:ss	-0.5	Double	############################################################	-0.5	kept				
+,	mm:ss.0	0	Double	00:00.0	00:00:00	kept				
+,	mm:ss.0	0.5	Double	00:00.0	12:00:00	kept				
+,	mm:ss.0	0.75	Double	00:00.0	18:00:00	kept				
+,	mm:ss.0	0.5208449074074074	Double	30:01.0	12:30:01	kept				
+,	mm:ss.0	0.123456789	Double	57:46.7	02:57:47	changed	0.12346064814814815	Double		
+,	mm:ss.0	1	Double	00:00.0	1900/01/01  00:00:00	kept			yyyy/mm/dd hh:mm	
+,	mm:ss.0	1.5	Double	00:00.0	1900/01/01  12:00:00	kept			yyyy/mm/dd hh:mm	
+,	mm:ss.0	2.25	Double	00:00.0	1900/01/02  06:00:00	kept			yyyy/mm/dd hh:mm	
+,	mm:ss.0	31	Double	00:00.0	1900/01/31  00:00:00	kept			yyyy/mm/dd hh:mm	
+,	mm:ss.0	0.999999	Double	59:59.9	00:00:00	changed	0	Double		
+,	mm:ss.0	-0.5	Double	############################################################	-0.5	kept				
+,	h:mm:ss.000	0	Double	0:00:00.000	00:00:00	kept				
+,	h:mm:ss.000	0.5	Double	12:00:00.000	12:00:00	kept				
+,	h:mm:ss.000	0.75	Double	18:00:00.000	18:00:00	kept				
+,	h:mm:ss.000	0.5208449074074074	Double	12:30:01.000	12:30:01	kept				
+,	h:mm:ss.000	0.123456789	Double	2:57:46.667	02:57:47	changed	0.12346064814814815	Double		
+,	h:mm:ss.000	1	Double	0:00:00.000	1900/01/01  00:00:00	kept				
+,	h:mm:ss.000	1.5	Double	12:00:00.000	1900/01/01  12:00:00	kept				
+,	h:mm:ss.000	2.25	Double	6:00:00.000	1900/01/02  06:00:00	kept				
+,	h:mm:ss.000	31	Double	0:00:00.000	1900/01/31  00:00:00	kept				
+,	h:mm:ss.000	0.999999	Double	23:59:59.914	00:00:00	changed	0	Double		
+,	h:mm:ss.000	-0.5	Double	############################################################	-0.5	kept				
+,	[$-F400]h:mm:ss AM/PM	0	Double	00:00:00	00:00:00	kept				
+,	[$-F400]h:mm:ss AM/PM	0.5	Double	12:00:00	12:00:00	kept				
+,	[$-F400]h:mm:ss AM/PM	0.75	Double	18:00:00	18:00:00	kept				
+,	[$-F400]h:mm:ss AM/PM	0.5208449074074074	Double	12:30:01	12:30:01	kept				
+,	[$-F400]h:mm:ss AM/PM	0.123456789	Double	02:57:47	02:57:47	changed	0.12346064814814815	Double		
+,	[$-F400]h:mm:ss AM/PM	1	Double	00:00:00	1900/01/01  00:00:00	kept				
+,	[$-F400]h:mm:ss AM/PM	1.5	Double	12:00:00	1900/01/01  12:00:00	kept				
+,	[$-F400]h:mm:ss AM/PM	2.25	Double	06:00:00	1900/01/02  06:00:00	kept				
+,	[$-F400]h:mm:ss AM/PM	31	Double	00:00:00	1900/01/31  00:00:00	kept				
+,	[$-F400]h:mm:ss AM/PM	0.999999	Double	00:00:00	00:00:00	changed	0	Double		
+,	[$-F400]h:mm:ss AM/PM	-0.5	Double	############################################################	-0.5	kept				
+,	yyyy/mm/dd	0	Double	1900/01/00	1900/01/00	changed	1900/01/00	String		
+,	yyyy/mm/dd	0.5	Double	1900/01/00	1900/01/00  12:00:00	changed	1900/01/00  12:00:00	String		
+,	yyyy/mm/dd	0.75	Double	1900/01/00	1900/01/00  18:00:00	changed	1900/01/00  18:00:00	String		
+,	yyyy/mm/dd	0.5208449074074074	Double	1900/01/00	1900/01/00  12:30:01	changed	1900/01/00  12:30:01	String		
+,	yyyy/mm/dd	0.123456789	Double	1900/01/00	1900/01/00  02:57:47	changed	1900/01/00  02:57:47	String		
+,	yyyy/mm/dd	1	Double	1900/01/01	1900/01/01	kept				
+,	yyyy/mm/dd	1.5	Double	1900/01/01	1900/01/01  12:00:00	kept				
+,	yyyy/mm/dd	2.25	Double	1900/01/02	1900/01/02  06:00:00	kept				
+,	yyyy/mm/dd	31	Double	1900/01/31	1900/01/31	kept				
+,	yyyy/mm/dd	0.999999	Double	1900/01/01	1900/01/00  00:00:00	changed	1900/01/00  00:00:00	String		
+,	yyyy/mm/dd	-0.5	Double	############################################################	-0.5	kept				
+,	yyyy/mm/dd h:mm	0	Double	1900/01/00 0:00	1900/01/00  00:00:00	changed	1900/01/00  00:00:00	String		
+,	yyyy/mm/dd h:mm	0.5	Double	1900/01/00 12:00	1900/01/00  12:00:00	changed	1900/01/00  12:00:00	String		
+,	yyyy/mm/dd h:mm	0.75	Double	1900/01/00 18:00	1900/01/00  18:00:00	changed	1900/01/00  18:00:00	String		
+,	yyyy/mm/dd h:mm	0.5208449074074074	Double	1900/01/00 12:30	1900/01/00  12:30:01	changed	1900/01/00  12:30:01	String		
+,	yyyy/mm/dd h:mm	0.123456789	Double	1900/01/00 2:57	1900/01/00  02:57:47	changed	1900/01/00  02:57:47	String		
+,	yyyy/mm/dd h:mm	1	Double	1900/01/01 0:00	1900/01/01  00:00:00	kept				
+,	yyyy/mm/dd h:mm	1.5	Double	1900/01/01 12:00	1900/01/01  12:00:00	kept				
+,	yyyy/mm/dd h:mm	2.25	Double	1900/01/02 6:00	1900/01/02  06:00:00	kept				
+,	yyyy/mm/dd h:mm	31	Double	1900/01/31 0:00	1900/01/31  00:00:00	kept				
+,	yyyy/mm/dd h:mm	0.999999	Double	1900/01/01 0:00	1900/01/00  00:00:00	changed	1900/01/00  00:00:00	String		
+,	yyyy/mm/dd h:mm	-0.5	Double	############################################################	-0.5	kept				
+,	0%	0.5	Double	50%	50%	kept				
+,	0%	0.123456789012345	Double	12%	12.3456789012345%	kept				
+,	0%	0.3333333333333333	Double	33%	33.3333333333333%	changed	0.333333333333333	Double		
+,	0%	0.07	Double	7%	7%	kept				
+,	0%	0.29	Double	29%	29%	kept				
+,	0%	0.57	Double	57%	57%	kept				
+,	0%	1.1	Double	110%	110%	kept				
+,	0%	12.345	Double	1235%	1234.5%	kept				
+,	0%	1234.5	Double	123450%	123450%	kept				
+,	0%	0	Double	0%	0%	kept				
+,	0%	-0.5	Double	-50%	-50%	kept				
+,	0%	1E-10	Double	0%	0.00000001%	kept				
+,	0%	10000000000	Double	1000000000000%	1000000000000%	kept				
+,	0%	1E+18	Double	100000000000000000000%	100000000000000000000%	kept				
+,	0%	1E+19	Double	1000000000000000000000%	1E+21%	kept			0.00E+00	
+,	0%	0.1	Double	10%	10%	kept				
+,	0%	0.2	Double	20%	20%	kept				
+,	0.00%	0.5	Double	50.00%	50%	kept				
+,	0.00%	0.123456789012345	Double	12.35%	12.3456789012345%	kept				
+,	0.00%	0.3333333333333333	Double	33.33%	33.3333333333333%	changed	0.333333333333333	Double		
+,	0.00%	0.07	Double	7.00%	7%	kept				
+,	0.00%	0.29	Double	29.00%	29%	kept				
+,	0.00%	0.57	Double	57.00%	57%	kept				
+,	0.00%	1.1	Double	110.00%	110%	kept				
+,	0.00%	12.345	Double	1234.50%	1234.5%	kept				
+,	0.00%	1234.5	Double	123450.00%	123450%	kept				
+,	0.00%	0	Double	0.00%	0%	kept				
+,	0.00%	-0.5	Double	-50.00%	-50%	kept				
+,	0.00%	1E-10	Double	0.00%	0.00000001%	kept				
+,	0.00%	10000000000	Double	1000000000000.00%	1000000000000%	kept				
+,	0.00%	1E+18	Double	100000000000000000000.00%	100000000000000000000%	kept				
+,	0.00%	1E+19	Double	1000000000000000000000.00%	1E+21%	kept			0.00E+00	
+,	0.00%	0.1	Double	10.00%	10%	kept				
+,	0.00%	0.2	Double	20.00%	20%	kept				
+,	#,##0%	0.5	Double	50%	50%	kept				
+,	#,##0%	0.123456789012345	Double	12%	12.3456789012345%	kept				
+,	#,##0%	0.3333333333333333	Double	33%	33.3333333333333%	changed	0.333333333333333	Double		
+,	#,##0%	0.07	Double	7%	7%	kept				
+,	#,##0%	0.29	Double	29%	29%	kept				
+,	#,##0%	0.57	Double	57%	57%	kept				
+,	#,##0%	1.1	Double	110%	110%	kept				
+,	#,##0%	12.345	Double	1,235%	1234.5%	kept				
+,	#,##0%	1234.5	Double	123,450%	123450%	kept				
+,	#,##0%	0	Double	0%	0%	kept				
+,	#,##0%	-0.5	Double	-50%	-50%	kept				
+,	#,##0%	1E-10	Double	0%	0.00000001%	kept				
+,	#,##0%	10000000000	Double	1,000,000,000,000%	1000000000000%	kept				
+,	#,##0%	1E+18	Double	100,000,000,000,000,000,000%	100000000000000000000%	kept				
+,	#,##0%	1E+19	Double	1,000,000,000,000,000,000,000%	1E+21%	kept				
+,	#,##0%	0.1	Double	10%	10%	kept				
+,	#,##0%	0.2	Double	20%	20%	kept				
+,	0%;(0%)	0.5	Double	50%	50%	kept				
+,	0%;(0%)	0.123456789012345	Double	12%	12.3456789012345%	kept				
+,	0%;(0%)	0.3333333333333333	Double	33%	33.3333333333333%	changed	0.333333333333333	Double		
+,	0%;(0%)	0.07	Double	7%	7%	kept				
+,	0%;(0%)	0.29	Double	29%	29%	kept				
+,	0%;(0%)	0.57	Double	57%	57%	kept				
+,	0%;(0%)	1.1	Double	110%	110%	kept				
+,	0%;(0%)	12.345	Double	1235%	1234.5%	kept				
+,	0%;(0%)	1234.5	Double	123450%	123450%	kept				
+,	0%;(0%)	0	Double	0%	0%	kept				
+,	0%;(0%)	-0.5	Double	(50%)	-50%	kept				
+,	0%;(0%)	1E-10	Double	0%	0.00000001%	kept				
+,	0%;(0%)	10000000000	Double	1000000000000%	1000000000000%	kept				
+,	0%;(0%)	1E+18	Double	100000000000000000000%	100000000000000000000%	kept				
+,	0%;(0%)	1E+19	Double	1000000000000000000000%	1E+21%	kept				
+,	0%;(0%)	0.1	Double	10%	10%	kept				
+,	0%;(0%)	0.2	Double	20%	20%	kept				
+,	General%	0.5	Double	0.5%	0.5	kept				
+,	General%	0.123456789012345	Double	0.123456789%	0.123456789012345	kept				
+,	General%	0.3333333333333333	Double	0.333333333%	0.333333333333333	changed	0.333333333333333	Double		
+,	General%	0.07	Double	0.07%	0.07	kept				
+,	General%	0.29	Double	0.29%	0.29	kept				
+,	General%	0.57	Double	0.57%	0.57	kept				
+,	General%	1.1	Double	1.1%	1.1	kept				
+,	General%	12.345	Double	12.345%	12.345	kept				
+,	General%	1234.5	Double	1234.5%	1234.5	kept				
+,	General%	0	Double	0%	0	kept				
+,	General%	-0.5	Double	-0.5%	-0.5	kept				
+,	General%	1E-10	Double	1E-10%	0.0000000001	kept				
+,	General%	10000000000	Double	10000000000%	10000000000	kept				
+,	General%	1E+18	Double	1E+18%	1000000000000000000	kept				
+,	General%	1E+19	Double	1E+19%	10000000000000000000	kept				
+,	General%	0.1	Double	0.1%	0.1	kept				
+,	General%	0.2	Double	0.2%	0.2	kept				
+,	0.0"%"	0.5	Double	0.5%	0.5	kept				
+,	0.0"%"	0.123456789012345	Double	0.1%	0.123456789012345	kept				
+,	0.0"%"	0.3333333333333333	Double	0.3%	0.333333333333333	changed	0.333333333333333	Double		
+,	0.0"%"	0.07	Double	0.1%	0.07	kept				
+,	0.0"%"	0.29	Double	0.3%	0.29	kept				
+,	0.0"%"	0.57	Double	0.6%	0.57	kept				
+,	0.0"%"	1.1	Double	1.1%	1.1	kept				
+,	0.0"%"	12.345	Double	12.3%	12.345	kept				
+,	0.0"%"	1234.5	Double	1234.5%	1234.5	kept				
+,	0.0"%"	0	Double	0.0%	0	kept				
+,	0.0"%"	-0.5	Double	-0.5%	-0.5	kept				
+,	0.0"%"	1E-10	Double	0.0%	0.0000000001	kept				
+,	0.0"%"	10000000000	Double	10000000000.0%	10000000000	kept				
+,	0.0"%"	1E+18	Double	1000000000000000000.0%	1000000000000000000	kept				
+,	0.0"%"	1E+19	Double	10000000000000000000.0%	10000000000000000000	kept				
+,	0.0"%"	0.1	Double	0.1%	0.1	kept				
+,	0.0"%"	0.2	Double	0.2%	0.2	kept				
+,	0.00E+00%	0.5	Double	5.00E-01%	0.5	kept				
+,	0.00E+00%	0.123456789012345	Double	1.23E-01%	0.123456789012345	kept				
+,	0.00E+00%	0.3333333333333333	Double	3.33E-01%	0.333333333333333	changed	0.333333333333333	Double		
+,	0.00E+00%	0.07	Double	7.00E-02%	0.07	kept				
+,	0.00E+00%	0.29	Double	2.90E-01%	0.29	kept				
+,	0.00E+00%	0.57	Double	5.70E-01%	0.57	kept				
+,	0.00E+00%	1.1	Double	1.10E+00%	1.1	kept				
+,	0.00E+00%	12.345	Double	1.23E+01%	12.345	kept				
+,	0.00E+00%	1234.5	Double	1.23E+03%	1234.5	kept				
+,	0.00E+00%	0	Double	0.00E+00%	0	kept				
+,	0.00E+00%	-0.5	Double	-5.00E-01%	-0.5	kept				
+,	0.00E+00%	1E-10	Double	1.00E-10%	0.0000000001	kept				
+,	0.00E+00%	10000000000	Double	1.00E+10%	10000000000	kept				
+,	0.00E+00%	1E+18	Double	1.00E+18%	1000000000000000000	kept				
+,	0.00E+00%	1E+19	Double	1.00E+19%	10000000000000000000	kept				
+,	0.00E+00%	0.1	Double	1.00E-01%	0.1	kept				
+,	0.00E+00%	0.2	Double	2.00E-01%	0.2	kept				
+,	# ?/?%	0.5	Double	50    %	0.5	kept				
+,	# ?/?%	0.123456789012345	Double	12 1/3%	0.123456789012345	kept				
+,	# ?/?%	0.3333333333333333	Double	33 1/3%	0.333333333333333	changed	0.333333333333333	Double		
+,	# ?/?%	0.07	Double	7    %	0.07	kept				
+,	# ?/?%	0.29	Double	29    %	0.29	kept				
+,	# ?/?%	0.57	Double	57    %	0.57	kept				
+,	# ?/?%	1.1	Double	110    %	1.1	kept				
+,	# ?/?%	12.345	Double	1234 1/2%	12.345	kept				
+,	# ?/?%	1234.5	Double	123450    %	1234.5	kept				
+,	# ?/?%	0	Double	0    %	0	kept				
+,	# ?/?%	-0.5	Double	-50    %	-0.5	kept				
+,	# ?/?%	1E-10	Double	0    %	0.0000000001	kept				
+,	# ?/?%	10000000000	Double	1000000000000    %	10000000000	kept				
+,	# ?/?%	1E+18	Double	100000000000000000000    %	1000000000000000000	kept				
+,	# ?/?%	1E+19	Double	1000000000000000000000    %	10000000000000000000	kept				
+,	# ?/?%	0.1	Double	10    %	0.1	kept				
+,	# ?/?%	0.2	Double	20    %	0.2	kept				
+,	General	0.5	Double	0.5	0.5	kept				
+,	General	1234.5	Double	1234.5	1234.5	kept				
+,	General	-1234.5	Double	-1234.5	-1234.5	kept				
+,	General	0.3333333333333333	Double	0.333333333	0.333333333333333	changed	0.333333333333333	Double		
+,	General	123456789012	Double	1.23457E+11	123456789012	kept				
+,	General	1E+20	Double	1E+20	100000000000000000000	kept				
+,	General	1E+21	Double	1E+21	1E+21	kept			0.00E+00	
+,	General	1.5E-07	Double	0.00000015	0.00000015	kept				
+,	General	0.0001	Double	0.0001	0.0001	kept				
+,	General	1E-05	Double	0.00001	0.00001	kept				
+,	General	0.1	Double	0.1	0.1	kept				
+,	General	0.2	Double	0.2	0.2	kept				
+,	0	0.5	Double	1	0.5	kept				
+,	0	1234.5	Double	1235	1234.5	kept				
+,	0	-1234.5	Double	-1235	-1234.5	kept				
+,	0	0.3333333333333333	Double	0	0.333333333333333	changed	0.333333333333333	Double		
+,	0	123456789012	Double	123456789012	123456789012	kept				
+,	0	1E+20	Double	100000000000000000000	100000000000000000000	kept				
+,	0	1E+21	Double	1000000000000000000000	1E+21	kept				
+,	0	1.5E-07	Double	0	0.00000015	kept				
+,	0	0.0001	Double	0	0.0001	kept				
+,	0	1E-05	Double	0	0.00001	kept				
+,	0	0.1	Double	0	0.1	kept				
+,	0	0.2	Double	0	0.2	kept				
+,	0.00	0.5	Double	0.50	0.5	kept				
+,	0.00	1234.5	Double	1234.50	1234.5	kept				
+,	0.00	-1234.5	Double	-1234.50	-1234.5	kept				
+,	0.00	0.3333333333333333	Double	0.33	0.333333333333333	changed	0.333333333333333	Double		
+,	0.00	123456789012	Double	123456789012.00	123456789012	kept				
+,	0.00	1E+20	Double	100000000000000000000.00	100000000000000000000	kept				
+,	0.00	1E+21	Double	1000000000000000000000.00	1E+21	kept				
+,	0.00	1.5E-07	Double	0.00	0.00000015	kept				
+,	0.00	0.0001	Double	0.00	0.0001	kept				
+,	0.00	1E-05	Double	0.00	0.00001	kept				
+,	0.00	0.1	Double	0.10	0.1	kept				
+,	0.00	0.2	Double	0.20	0.2	kept				
+,	#,##0	0.5	Double	1	0.5	kept				
+,	#,##0	1234.5	Double	1,235	1234.5	kept				
+,	#,##0	-1234.5	Double	-1,235	-1234.5	kept				
+,	#,##0	0.3333333333333333	Double	0	0.333333333333333	changed	0.333333333333333	Double		
+,	#,##0	123456789012	Double	123,456,789,012	123456789012	kept				
+,	#,##0	1E+20	Double	100,000,000,000,000,000,000	100000000000000000000	kept				
+,	#,##0	1E+21	Double	1,000,000,000,000,000,000,000	1E+21	kept				
+,	#,##0	1.5E-07	Double	0	0.00000015	kept				
+,	#,##0	0.0001	Double	0	0.0001	kept				
+,	#,##0	1E-05	Double	0	0.00001	kept				
+,	#,##0	0.1	Double	0	0.1	kept				
+,	#,##0	0.2	Double	0	0.2	kept				
+,	#,##0.00	0.5	Double	0.50	0.5	kept				
+,	#,##0.00	1234.5	Double	1,234.50	1234.5	kept				
+,	#,##0.00	-1234.5	Double	-1,234.50	-1234.5	kept				
+,	#,##0.00	0.3333333333333333	Double	0.33	0.333333333333333	changed	0.333333333333333	Double		
+,	#,##0.00	123456789012	Double	123,456,789,012.00	123456789012	kept				
+,	#,##0.00	1E+20	Double	100,000,000,000,000,000,000.00	100000000000000000000	kept				
+,	#,##0.00	1E+21	Double	1,000,000,000,000,000,000,000.00	1E+21	kept				
+,	#,##0.00	1.5E-07	Double	0.00	0.00000015	kept				
+,	#,##0.00	0.0001	Double	0.00	0.0001	kept				
+,	#,##0.00	1E-05	Double	0.00	0.00001	kept				
+,	#,##0.00	0.1	Double	0.10	0.1	kept				
+,	#,##0.00	0.2	Double	0.20	0.2	kept				
+,	$#,##0.00	0.5	Double	$0.50	0.5	kept				
+,	$#,##0.00	1234.5	Double	$1,234.50	1234.5	kept				
+,	$#,##0.00	-1234.5	Double	-$1,234.50	-1234.5	kept				
+,	$#,##0.00	0.3333333333333333	Double	$0.33	0.333333333333333	changed	0.333333333333333	Double		
+,	$#,##0.00	123456789012	Double	$123,456,789,012.00	123456789012	kept				
+,	$#,##0.00	1E+20	Double	$100,000,000,000,000,000,000.00	100000000000000000000	kept				
+,	$#,##0.00	1E+21	Double	$1,000,000,000,000,000,000,000.00	1E+21	kept				
+,	$#,##0.00	1.5E-07	Double	$0.00	0.00000015	kept				
+,	$#,##0.00	0.0001	Double	$0.00	0.0001	kept				
+,	$#,##0.00	1E-05	Double	$0.00	0.00001	kept				
+,	$#,##0.00	0.1	Double	$0.10	0.1	kept				
+,	$#,##0.00	0.2	Double	$0.20	0.2	kept				
+,	[$R-1C09] #,##0.00	0.5	Double	R 0.50	0.5	kept				
+,	[$R-1C09] #,##0.00	1234.5	Double	R 1,234.50	1234.5	kept				
+,	[$R-1C09] #,##0.00	-1234.5	Double	-R 1,234.50	-1234.5	kept				
+,	[$R-1C09] #,##0.00	0.3333333333333333	Double	R 0.33	0.333333333333333	changed	0.333333333333333	Double		
+,	[$R-1C09] #,##0.00	123456789012	Double	R 123,456,789,012.00	123456789012	kept				
+,	[$R-1C09] #,##0.00	1E+20	Double	R 100,000,000,000,000,000,000.00	100000000000000000000	kept				
+,	[$R-1C09] #,##0.00	1E+21	Double	R 1,000,000,000,000,000,000,000.00	1E+21	kept				
+,	[$R-1C09] #,##0.00	1.5E-07	Double	R 0.00	0.00000015	kept				
+,	[$R-1C09] #,##0.00	0.0001	Double	R 0.00	0.0001	kept				
+,	[$R-1C09] #,##0.00	1E-05	Double	R 0.00	0.00001	kept				
+,	[$R-1C09] #,##0.00	0.1	Double	R 0.10	0.1	kept				
+,	[$R-1C09] #,##0.00	0.2	Double	R 0.20	0.2	kept				
+,	[$€-2] #,##0.00	0.5	Double	€ 0.50	0.5	kept				
+,	[$€-2] #,##0.00	1234.5	Double	€ 1,234.50	1234.5	kept				
+,	[$€-2] #,##0.00	-1234.5	Double	-€ 1,234.50	-1234.5	kept				
+,	[$€-2] #,##0.00	0.3333333333333333	Double	€ 0.33	0.333333333333333	changed	0.333333333333333	Double		
+,	[$€-2] #,##0.00	123456789012	Double	€ 123,456,789,012.00	123456789012	kept				
+,	[$€-2] #,##0.00	1E+20	Double	€ 100,000,000,000,000,000,000.00	100000000000000000000	kept				
+,	[$€-2] #,##0.00	1E+21	Double	€ 1,000,000,000,000,000,000,000.00	1E+21	kept				
+,	[$€-2] #,##0.00	1.5E-07	Double	€ 0.00	0.00000015	kept				
+,	[$€-2] #,##0.00	0.0001	Double	€ 0.00	0.0001	kept				
+,	[$€-2] #,##0.00	1E-05	Double	€ 0.00	0.00001	kept				
+,	[$€-2] #,##0.00	0.1	Double	€ 0.10	0.1	kept				
+,	[$€-2] #,##0.00	0.2	Double	€ 0.20	0.2	kept				
+,	_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)	0.5	Double	 $                                                                                                                               0.50 	0.5	kept				
+,	_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)	1234.5	Double	 $                                                                                                                       1,234.50 	1234.5	kept				
+,	_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)	-1234.5	Double	 $                                                                                                                    (1,234.50)	-1234.5	kept				
+,	_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)	0.3333333333333333	Double	 $                                                                                                                               0.33 	0.333333333333333	changed	0.333333333333333	Double		
+,	_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)	123456789012	Double	 $                                                                                                 123,456,789,012.00 	123456789012	kept				
+,	_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)	1E+20	Double	 $                                                                        100,000,000,000,000,000,000.00 	100000000000000000000	kept				
+,	_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)	1E+21	Double	 $                                                                     1,000,000,000,000,000,000,000.00 	1E+21	kept				
+,	_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)	1.5E-07	Double	 $                                                                                                                               0.00 	0.00000015	kept				
+,	_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)	0.0001	Double	 $                                                                                                                               0.00 	0.0001	kept				
+,	_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)	1E-05	Double	 $                                                                                                                               0.00 	0.00001	kept				
+,	_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)	0.1	Double	 $                                                                                                                               0.10 	0.1	kept				
+,	_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)	0.2	Double	 $                                                                                                                               0.20 	0.2	kept				
+,	# ?/?	0.5	Double	 1/2	0.5	kept				
+,	# ?/?	1234.5	Double	1234 1/2	1234.5	kept				
+,	# ?/?	-1234.5	Double	-1234 1/2	-1234.5	kept				
+,	# ?/?	0.3333333333333333	Double	 1/3	0.333333333333333	changed	0.333333333333333	Double		
+,	# ?/?	123456789012	Double	123456789012    	123456789012	kept				
+,	# ?/?	1E+20	Double	100000000000000000000    	100000000000000000000	kept				
+,	# ?/?	1E+21	Double	1000000000000000000000    	1E+21	kept			0.00E+00	
+,	# ?/?	1.5E-07	Double	0    	0.00000015	kept				
+,	# ?/?	0.0001	Double	0    	0.0001	kept				
+,	# ?/?	1E-05	Double	0    	0.00001	kept				
+,	# ?/?	0.1	Double	0    	0.1	kept				
+,	# ?/?	0.2	Double	 1/5	0.2	kept				
+,	# ??/??	0.5	Double	  1/2 	0.5	kept				
+,	# ??/??	1234.5	Double	1234  1/2 	1234.5	kept				
+,	# ??/??	-1234.5	Double	-1234  1/2 	-1234.5	kept				
+,	# ??/??	0.3333333333333333	Double	  1/3 	0.333333333333333	changed	0.333333333333333	Double		
+,	# ??/??	123456789012	Double	123456789012      	123456789012	kept				
+,	# ??/??	1E+20	Double	100000000000000000000      	100000000000000000000	kept				
+,	# ??/??	1E+21	Double	1000000000000000000000      	1E+21	kept			0.00E+00	
+,	# ??/??	1.5E-07	Double	0      	0.00000015	kept				
+,	# ??/??	0.0001	Double	0      	0.0001	kept				
+,	# ??/??	1E-05	Double	0      	0.00001	kept				
+,	# ??/??	0.1	Double	  1/10	0.1	kept				
+,	# ??/??	0.2	Double	  1/5 	0.2	kept				
+,	0.00E+00	0.5	Double	5.00E-01	0.5	kept				
+,	0.00E+00	1234.5	Double	1.23E+03	1234.5	kept				
+,	0.00E+00	-1234.5	Double	-1.23E+03	-1234.5	kept				
+,	0.00E+00	0.3333333333333333	Double	3.33E-01	0.333333333333333	changed	0.333333333333333	Double		
+,	0.00E+00	123456789012	Double	1.23E+11	123456789012	kept				
