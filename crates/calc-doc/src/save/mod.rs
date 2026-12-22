@@ -24,7 +24,7 @@ pub(crate) mod controls;
 mod controls_edit;
 pub use conditional::{
     conditional_rule, conditional_with_dxf, copied_conditional_source, new_condition_rule,
-    new_conditional_rule,
+    VisualRule, VisualThreshold, new_conditional_rule, new_visual_rule,
 };
 pub use validation::copied_validation_source;
 mod diff;

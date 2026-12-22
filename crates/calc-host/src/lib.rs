@@ -176,7 +176,7 @@ mod paste;
 pub mod search;
 pub use actions::{
     ChartSeriesSource, ConditionalChange, PivotValueField, SheetChange, SortKey, SortOptions,
-    StyleChange, WorkbookCommand, prepare_axis_sizes, prepare_column_visibility,
+    StyleChange, WorkbookCommand, conditional_fill, prepare_axis_sizes, prepare_column_visibility,
     prepare_row_visibility, prepare_sort_rows, stored_axis_size,
 };
 pub use calc_session_types::FillHandleChoice;
@@ -210,7 +210,7 @@ pub mod validation;
 
 pub use chart::{ChartCorner, ChartKind, ChartPlace, ChartView, PlotView, SeriesView};
 pub use command::{CellEdit, CommandError, CommandReceipt, HostCommand, dispatch, dispatch_slice};
-pub use conditional::{BarLook, CellLook, ConditionalFormats, IconLook, LookColor};
+pub use conditional::{BarLook, CellLook, ConditionalFormats, IconLook, LookColor, LookUnderline};
 pub use copy::{COPY_LIMIT, CopyRefusal, CopySnapshot, PasteMode, check_destination};
 pub use shown::{shown_formula, shown_formula_text};
 pub use entry::{EntryRefusal, interpret_entry, interpret_entry_in};
@@ -260,7 +260,7 @@ pub use calc_doc::{
 pub use calc_doc::{SessionVba, read_vba_file};
 pub use calc_doc::{
     blank_package, conditional_rule, convert_binary_workbook, file_form_with_links,
-    new_conditional_rule,
+    new_conditional_rule, VisualRule, VisualThreshold,
 };
 pub use calc_doc_model::pivot::PivotSnapshotOrigin;
 pub use calc_doc_model::value;

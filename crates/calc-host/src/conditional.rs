@@ -38,7 +38,7 @@ use calc_engine::DetachedFormula;
 // The look types and the arithmetic that works out a rule's look from a range's values are
 // calc-doc's `look` module, which DNA OneCalc runs too (it depends on neither calc-host nor
 // calc-engine). This module prepares a sheet's rules over the engine's published values.
-pub use calc_doc::look::{BarLook, CellLook, IconLook, LookColor};
+pub use calc_doc::look::{BarLook, CellLook, IconLook, LookColor, LookUnderline};
 
 /// A differential format's look (a rule's `dxfId`).
 type DxfLook = Appearance;
@@ -463,7 +463,7 @@ impl HostState {
                 underline: d
                     .font
                     .as_ref()
-                    .and_then(|f| f.underline.as_ref().map(|u| u != "none")),
+                    .and_then(|f| f.underline.as_deref().map(LookUnderline::named)),
                 strike: d.font.as_ref().and_then(|f| f.strike.then_some(true)),
                 number_format: d.number_format.as_ref().map(|n| n.code.clone()),
                 border: d.border.clone(),
