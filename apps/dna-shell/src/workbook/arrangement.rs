@@ -58,7 +58,7 @@ pub(super) fn commands(session: Session) -> Vec<ViewCommand> {
     ]
 }
 
-/// The views to switch between, in the arrangement's order. One view alone is no choice.
+/// The views to switch between, in the arrangement's order.
 pub(super) fn choices(session: Session) -> Vec<ViewId> {
     let Some(now) = session.arrangement().filter(|now| now.resolved.can_switch) else { return Vec::new() };
     now.resolved.stages().cloned().collect()

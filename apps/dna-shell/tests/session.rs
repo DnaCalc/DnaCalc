@@ -6,6 +6,7 @@ use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy, SkinIntent, 
 use calc_skin::grid::{Key, Sheet};
 use calc_skin::{Interest, Origin, Packet, SelectionCause, ViewId, WritePolicy, query};
 use calc_skin_host::{Connection, SkinHost};
+use dna_kit::arrange::suggest;
 use dna_kit::commands::CommandError;
 use dna_kit::page::blocks::Region;
 use dna_kit::{Focus, InputMode, KeyInput, Live, Registry, Seam, Session};
@@ -3766,7 +3767,7 @@ fn notebook_delete_prefix_does_not_carry_into_a_reopened_workbook() {
 
 /// Native-only: opens generated workbooks through the real workbook service.
 #[test]
-fn opening_app_requires_a_saved_preference_and_a_readable_page() {
+fn a_preferred_app_is_offered_and_never_opens_by_itself() {
     const APP: &str = r#"<decl id="00000000-0000-0000-0000-000000000001" view="app" schema="1"><![CDATA[{"schema":"dna.page/1","title":"Planner","root":{"kind":"Stack","children":[]}}]]></decl>"#;
 
     let page = Page::open();
@@ -3799,16 +3800,22 @@ fn opening_app_requires_a_saved_preference_and_a_readable_page() {
     assert_eq!(session.view().0, "classic", "page alone is not consent");
 
     let preferred = r#"<prefs preferred="app"/>"#;
+    assert!(suggest::offer(session).is_none(), "a page alone suggests nothing");
     open(preferred, APP);
-    assert_eq!(session.view().0, "app");
-    assert!(page.press("Alt+Shift+1", Focus::Stage));
     assert_eq!(session.view().0, "classic");
+    let offer = suggest::offer(session).unwrap().unwrap();
+    assert_eq!((offer.suggestion.arrangement.first.0.as_str(), offer.can_try, offer.missing.len()), ("app", true, 0));
+    session.command("view.map").unwrap();
     assert!(page.press("F9", Focus::Stage));
-    assert_eq!(session.view().0, "classic", "later frames preserve the chosen view");
+    assert_eq!(session.view().0, "map", "later frames preserve the chosen view");
 
     for docs in ["".into(), APP.replace("dna.page/1", "dna.page/2")] {
         session.command("view.app").unwrap();
         open(preferred, &docs);
+        assert_eq!(session.view().0, "classic");
+        let offer = suggest::offer(session).unwrap().unwrap();
+        assert!(!offer.can_try && offer.missing[0].starts_with("App · "), "{:?}", offer.missing);
+        assert!(session.command("arrange.try-suggestion").is_err());
         assert_eq!(session.view().0, "classic");
     }
 }
@@ -3842,9 +3849,11 @@ fn forms_saves_and_undoes_the_opening_preference_as_presentation() {
     session.open("Planner.xlsx".into(), classic_bytes);
     page.settle();
     assert_eq!(session.view().0, "classic");
+    assert!(suggest::offer(session).is_none());
     session.open("Planner.xlsx".into(), app_bytes);
     page.settle();
-    assert_eq!(session.view().0, "app");
+    assert_eq!(session.view().0, "classic");
+    assert!(suggest::offer(session).unwrap().unwrap().can_try);
 
     session.command("view.forms").unwrap();
     session.command("forms.prefer-classic").unwrap();
@@ -3852,6 +3861,7 @@ fn forms_saves_and_undoes_the_opening_preference_as_presentation() {
     session.open("Planner.xlsx".into(), save());
     page.settle();
     assert_eq!(session.view().0, "classic");
+    assert!(suggest::offer(session).is_none());
 }
 
 /// Native-only: exercises the App and Forms commands through the real workbook service.
@@ -6464,7 +6474,7 @@ fn dc_dyh4q__the_command_line_knows_what_a_full_window_has_registered() {
 
 /// Native-only: it runs the Studio against a real host session.
 #[test]
-fn dc_dyh4q__the_studio_checks_a_view_and_a_refused_one_leaves_the_skin_on_trial_alone() {
+fn dc_dyh4q__the_studio_opens_a_view_and_a_refused_one_leaves_the_skin_on_trial_alone() {
     let page = Page::open();
     let session = page.session;
     for source in [views::LEDGER, views::PAGE_ONLY] {
@@ -6498,6 +6508,8 @@ fn dc_dyh4q__the_studio_checks_a_view_and_a_refused_one_leaves_the_skin_on_trial
     }
     for source in [views::LEDGER, views::PAGE_ONLY] {
         try_on(source).unwrap();
+        assert!(session.view().0.starts_with("custom."));
+        session.command("arrange.discard-suggestion").unwrap();
         assert_eq!((session.view(), bold()), (view.clone(), chords));
     }
 }

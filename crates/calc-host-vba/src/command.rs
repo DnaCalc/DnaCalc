@@ -120,7 +120,103 @@ impl PausedMacro {
     }
 }
 
+/// What waits in a project outside a macro the page asked for ([`WorkbookEvents::take_prompt`]): the handler of an
+/// event, or a macro the application started. Dropping it gives the code up.
+pub enum PausedPrompt {
+    Event(Rc<WorkbookEvents>, calc_vba::events::PausedEvent),
+    Macro(PausedMacro),
+}
+
+impl PausedPrompt {
+    /// Answer the prompt on the workbook's session: the next prompt, if there is one, and the reason the macro
+    /// failed, if it did. A failed event handler joins the workbook's event failures.
+    pub fn answer(
+        self,
+        session: &mut HostSession,
+        reply: DialogReply,
+    ) -> (Option<(DialogQuestion, PausedPrompt)>, Option<String>) {
+        match self {
+            Self::Event(events, mut waiting) => {
+                waiting.answer(reply);
+                events.page.waiting.replace(Some(waiting));
+                session.resume_events();
+                (events.take_prompt(), None)
+            }
+            Self::Macro(paused) => {
+                let events = paused.events.clone();
+                let failed = events.started(paused.answer(session, reply)).err();
+                (events.take_prompt(), failed.map(|error| error.description()))
+            }
+        }
+    }
+
+    /// The macro, or the event whose handler waits.
+    pub fn procedure(&self) -> String {
+        match self {
+            Self::Event(_, waiting) => waiting.event(),
+            Self::Macro(paused) => paused.procedure(),
+        }
+    }
+}
+
 impl WorkbookEvents {
+    /// Let the prompts of event handlers, and of the macros the application starts, wait for a page that takes
+    /// them with [`Self::take_prompt`] after everything that can run them.
+    pub fn wait_for_page(&self) {
+        self.page.answers.set(true);
+    }
+
+    /// The prompt that waits outside a macro the page asked for, once.
+    pub fn take_prompt(self: &Rc<Self>) -> Option<(DialogQuestion, PausedPrompt)> {
+        if let Some((question, paused)) = self.waiting_macro.take() {
+            return Some((question, PausedPrompt::Macro(paused)));
+        }
+        let mut waiting = self.page.waiting.take()?;
+        let question = waiting.question()?;
+        Some((question, PausedPrompt::Event(self.clone(), waiting)))
+    }
+
+    /// Run the macro an application command registered (`OnTime`, `OnKey`, `OnUndo`), which may wait for the page.
+    /// `None` when it cannot: the caller runs it to its end.
+    pub(crate) fn start_registered(
+        self: &Rc<Self>,
+        session: &mut HostSession,
+        name: &str,
+    ) -> Option<Result<calc_object_model::AutoValue, calc_object_model::AutoError>> {
+        if !self.page.answers.get() || self.automation.is_lent() {
+            return None;
+        }
+        let request = match name.rsplit_once('!') {
+            Some((book, request)) => {
+                self.automation.locate_book(&unquote_book(book)).ok()
+                    .filter(|target| matches!(target, BookTarget::This))?;
+                request
+            }
+            None => name,
+        };
+        let entry = self.resolve(request.trim().trim_matches('\'')).ok()?;
+        let progress = self.begin(session, entry);
+        Some(self.started(progress))
+    }
+
+    /// The outcome of a macro the application started. One that waits is kept for [`Self::take_prompt`].
+    fn started(&self, progress: MacroProgress) -> Result<calc_object_model::AutoValue, calc_object_model::AutoError> {
+        use calc_object_model::{AutoError, AutoValue};
+        match progress {
+            MacroProgress::Waiting(question, paused) => {
+                self.waiting_macro.replace(Some((question, paused)));
+                self.automation.runtime().hold_for_macro();
+                Ok(AutoValue::Empty)
+            }
+            MacroProgress::Finished(record, _) => match record.outcome {
+                Outcome::Success(_) => Ok(AutoValue::Empty),
+                Outcome::RuntimeError { number, description, .. } => Err(AutoError::excel(number, description)),
+                Outcome::Refused { member, owner, .. } => Err(AutoError::excel(1004, format!("DNA Calc does not model {member} yet ({owner})"))),
+                other => Err(AutoError::excel(1004, format!("{}: {other:?}", record.entry))),
+            },
+        }
+    }
+
     /// Run the project's `Auto_Open`, a Sub without arguments in a standard module, as Excel does after `Workbook_Open`
     /// when a person opens the workbook (Microsoft, Workbook.RunAutoMacros; mvr1 finding 6). Nothing to run is Ok.
     pub(crate) fn run_auto_open(&self, session: &mut HostSession) -> Result<(), String> {
@@ -133,6 +229,12 @@ impl WorkbookEvents {
         }) else {
             return Ok(());
         };
+        let owner = self.application.owner.borrow().upgrade();
+        if let Some(owner) = owner.filter(|_| self.page.answers.get() && !self.automation.is_lent()) {
+            let name = format!("{}.Auto_Open", entry.module);
+            let progress = owner.begin(session, entry);
+            return owner.started(progress).map(|_| ()).map_err(|error| format!("{name}: {}", error.description()));
+        }
         let (result, _) = self.automation.with_event_session(session, self.file_project, || {
             self.project.run_procedure_recorded(&entry.module, &entry.name, &[], self.max_steps)
         });
@@ -256,6 +358,10 @@ impl WorkbookEvents {
             }
         };
         self.application.view_requests.replace(Some(Vec::new()));
+        self.begin(session, entry)
+    }
+
+    fn begin(self: &Rc<Self>, session: &mut HostSession, entry: ProcedureEntry) -> MacroProgress {
         if let Some(audit) = &self.audit {
             let _ = audit.drain();
         }

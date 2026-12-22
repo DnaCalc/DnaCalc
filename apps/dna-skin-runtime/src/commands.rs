@@ -413,6 +413,8 @@ pub enum KeymapError {
 #[derive(Clone, Debug, Default)]
 pub struct Keymap {
     bindings: Vec<Binding>,
+    /// The keys each view document brings, apart so that one can be replaced or removed whole.
+    views: BTreeMap<ViewId, Vec<Binding>>,
     key_tips: Option<(ViewId, &'static [KeyTip])>,
 }
 
@@ -463,6 +465,32 @@ impl Keymap {
             chord,
             command,
         });
+    }
+
+    fn all(&self) -> impl Iterator<Item = &Binding> {
+        self.bindings.iter().chain(self.views.values().flatten())
+    }
+
+    /// Replaces the keys of one view document, or removes them. They hold in that view alone, whatever
+    /// their own condition says. The document was checked before, so a binding that does not parse is left out.
+    pub fn set_view(&mut self, view: &ViewId, bindings: Option<&[KeyBinding]>) {
+        let Some(bindings) = bindings else {
+            self.views.remove(view);
+            return;
+        };
+        let here = When::view(&view.0);
+        let (mut parsed, _) = Self::parse_skin_bindings(bindings);
+        parsed.retain(|binding| !self.is_protected(&binding.chord));
+        for binding in &mut parsed {
+            binding.when = here.clone().and(binding.when.clone());
+        }
+        parsed.push(Binding {
+            layer: Layer::Editor,
+            when: here.and(When::parse("editing").expect("a built-in condition parses")),
+            chord: Chord::parse("Enter").expect("a built-in chord parses"),
+            command: CommandId::new("edit.commit"),
+        });
+        self.views.insert(view.clone(), parsed);
     }
 
     /// Replaces the skin layer with a manifest's bindings. Every problem is reported and nothing
@@ -567,14 +595,13 @@ impl Keymap {
 
     /// The winning binding at or below `from` in the resolution order.
     fn lookup(&self, chord: &Chord, context: &Context, from: Layer) -> Option<&Binding> {
-        self.bindings
-            .iter()
+        self.all()
             .enumerate()
             .filter(|(_, b)| b.layer >= from && b.chord == *chord && b.when.holds(context))
             .filter(|(_, b)| {
                 from > Layer::Skin
                     || b.layer != Layer::View
-                    || !self.bindings.iter().any(|skin| {
+                    || !self.all().any(|skin| {
                         skin.layer == Layer::Skin
                             && skin.command == b.command
                             && skin.chord != b.chord
@@ -589,8 +616,7 @@ impl Keymap {
     /// The chords a command answers to in this context, for menus, tooltips and the search list.
     pub fn chords_for(&self, command: &CommandId, context: &Context) -> Vec<Chord> {
         let mut chords: Vec<Chord> = self
-            .bindings
-            .iter()
+            .all()
             .filter(|b| b.command == *command && b.when.holds(context))
             .filter(|b| {
                 self.lookup(&b.chord, context, Layer::Safety)
@@ -607,8 +633,7 @@ impl Keymap {
     /// ("Departs from Excel in 2 keys").
     pub fn departures(&self, context: &Context) -> Vec<Chord> {
         let mut chords: Vec<Chord> = self
-            .bindings
-            .iter()
+            .all()
             .filter(|binding| binding.layer == Layer::View && binding.when.holds(context))
             .filter(|binding| {
                 let chord = &binding.chord;
@@ -1111,6 +1136,33 @@ impl CommandTable {
         Ok(())
     }
 
+    /// Replaces the sequences one view document brings, or removes them with an empty list. Each can run only
+    /// in that view, and they are found under the view's ID as the provider.
+    pub fn set_view_sequences(
+        &mut self,
+        view: &ViewId,
+        sequences: &[calc_skin::CommandSequence],
+        dispatch: impl Fn(&Invocation) -> Result<(), String> + Clone + 'static,
+    ) {
+        self.remove_contributions(&view.0);
+        for sequence in sequences {
+            let steps: Vec<Invocation> = sequence.steps.iter()
+                .map(|(command, args)| Invocation { command: CommandId::from(command.as_str()), args: args.clone() })
+                .collect();
+            let dispatch = dispatch.clone();
+            self.register(
+                CommandSpec {
+                    id: CommandId::from(sequence.id.as_str()),
+                    label: Cow::Owned(sequence.label.clone()),
+                    enabled: When::view(&view.0),
+                    state: None,
+                    about: About { scope: Scope::Contribution(view.0.clone()), ..About::default() },
+                },
+                move |_| steps.iter().try_for_each(&dispatch),
+            );
+        }
+    }
+
     /// Clear the manifest's commands before replacing the skin layer.
     pub fn clear_skin_sequences(&mut self) {
         self.commands.retain(|id, _| !id.as_str().starts_with("skin."));
@@ -1164,8 +1216,7 @@ impl CommandTable {
                 state_binding: spec.state.as_ref().map(StateBinding::key),
                 id_mso: spec.about.office.iter().map(|id| id.to_string()).collect(),
                 chords: keymap
-                    .bindings
-                    .iter()
+                    .all()
                     .filter(|binding| binding.command == spec.id)
                     .map(|binding| ChordDescriptor {
                         chord: binding.chord.to_string(),

@@ -1,6 +1,7 @@
 //! Level-one serving of the authoritative CalcHost workbook through the skin contract.
 
 mod application_input;
+mod file_grants;
 mod batch;
 mod cell_format;
 mod conditional;
@@ -171,6 +172,8 @@ struct State {
     waiting_macro: Option<waiting_macro::WaitingMacro>,
     /// How the runs that paused ended, until their connections send it.
     macro_results: Vec<waiting_macro::MacroResult>,
+    /// The files macros wrote where a page granted a name to save under, for that page.
+    written_files: Vec<file_grants::Written>,
 }
 
 #[derive(Clone, Copy)]
@@ -736,6 +739,7 @@ impl SkinHost {
                 surface_settled: Vec::new(),
                 waiting_macro: None,
                 macro_results: Vec::new(),
+                written_files: Vec::new(),
             })),
         })
     }
@@ -803,7 +807,16 @@ impl SkinHost {
             let progress = state.session_mut().advance_calculation();
             state.record_calculation(before, Some(&progress));
         }
-        state.session().has_pending_calculation()
+        let pending = state.session().has_pending_calculation();
+        drop(state);
+        self.show_waiting_prompt();
+        pending
+    }
+
+    /// Show the page the prompt of an event handler, or of a macro the application started, that waits now. A
+    /// carrier calls this after it runs a due `Application.OnTime` macro.
+    pub fn show_waiting_prompt(&self) {
+        waiting_macro::show_started(&self.state, None);
     }
 
     /// The program's keyboard formats apply to each workbook opened on this connection.
@@ -884,6 +897,8 @@ impl SkinHost {
         }
         state.record_touch(before, None, Vec::new());
         state.record_calculation(before, None);
+        drop(state);
+        self.show_waiting_prompt();
         result
     }
 }
@@ -2052,6 +2067,11 @@ impl Connection {
             (Message::WorkbookRequest(WorkbookRequest::Open { name }), Some(bytes)) => {
                 self.open(name, bytes).map(|stamp| (WorkbookReply::Stamp(stamp), None))
             }
+            (Message::WorkbookRequest(WorkbookRequest::GrantFile { id, incarnation, revision, name }), content) => {
+                let key = (id, incarnation, revision);
+                let granted = self.host.borrow_mut().surfaces.grant(self.id, key, name, content);
+                granted.map(|file| (WorkbookReply::Granted(file), None))
+            }
             (Message::WorkbookRequest(WorkbookRequest::SaveCopy { workbook }), None) => {
                 self.save_copy(workbook).map(|(name, bytes)| (WorkbookReply::SaveCopy { name }, Some(bytes)))
             }
@@ -2066,6 +2086,7 @@ impl Connection {
             (Message::WorkbookRequest(message), None) => self.request(message).map(|reply| (reply, None)),
             _ => Err(invalid("Unexpected workbook packet")),
         };
+        waiting_macro::show_started(&self.host, Some(self.id));
         let (message, bytes) = match result {
             Ok((reply, bytes)) => (Message::WorkbookReply(reply), bytes),
             Err(reason) => (Message::Failure(reason), None),
@@ -2118,7 +2139,7 @@ impl Connection {
         let (Ok(state), Ok(local)) = (self.host.try_borrow(), self.local.try_borrow()) else {
             return false;
         };
-        if self.agreement.borrow().is_some() && (state.surfaces.pending(self.id) || state.has_macro_result(self.id)) {
+        if self.agreement.borrow().is_some() && (state.surfaces.pending(self.id) || state.has_macro_result(self.id) || state.has_written_file(self.id)) {
             return true;
         }
         if local.awaiting_tiles.is_some() {
@@ -2157,6 +2178,7 @@ impl Connection {
                 .into_iter()
                 .filter(|message| agreed.admits(message).is_ok())
                 .map(|message| Packet { envelope: Envelope::new(0, Message::Surface(message)), bytes: None })
+                .chain(self.written_files(&mut state))
                 .chain(self.macro_replies(&mut state))
                 .collect(),
             _ => Vec::new(),
@@ -2368,6 +2390,7 @@ impl Connection {
                 WorkbookReply::Accepted
             }
             WorkbookRequest::Open { .. } => return Err(invalid("The workbook file is missing")),
+            WorkbookRequest::GrantFile { .. } => return Err(invalid("A granted file needs a binary carrier")),
             WorkbookRequest::SaveCopy { .. } => return Err(invalid("A workbook copy needs a binary carrier")),
             WorkbookRequest::Ask { query, budget } => {
                 WorkbookReply::Answer(self.ask(query, budget)?)

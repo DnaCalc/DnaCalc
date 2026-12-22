@@ -118,9 +118,8 @@ fn flag(value: Option<&CalcValue>, default: bool) -> Result<bool, WorksheetError
 /// known x "53.130000000000003" #REF!, and `LINEST(5,"1")` #VALUE!).
 struct ShapeFirst<T> {
     value: T,
-    non_numeric: bool,
-    /// Whether the first cell is no number.
-    first_non_numeric: bool,
+    /// The position of the first cell that is no number.
+    first_non_numeric: Option<usize>,
 }
 
 /// A cell of known_y, known_x or new_x read for its shape: a number as it is; text, a logical, a
@@ -146,7 +145,7 @@ fn shape_first_matrix(arg: &CalcValue) -> Result<ShapeFirst<NumericMatrix>, Work
         return Err(WorksheetErrorCode::Value);
     }
     let mut non_numeric = false;
-    let mut first_non_numeric = false;
+    let mut first_non_numeric = None;
     let value = match arg.core_ref() {
         CoreRef::Array(array) => {
             let shape = array.shape();
@@ -158,7 +157,9 @@ fn shape_first_matrix(arg: &CalcValue) -> Result<ShapeFirst<NumericMatrix>, Work
                 } else {
                     values.push(shape_first_cell(cell, &mut non_numeric)?);
                 }
-                first_non_numeric |= values.len() == 1 && non_numeric;
+                if non_numeric {
+                    first_non_numeric.get_or_insert(values.len() - 1);
+                }
             }
             NumericMatrix {
                 rows: shape.rows,
@@ -168,11 +169,11 @@ fn shape_first_matrix(arg: &CalcValue) -> Result<ShapeFirst<NumericMatrix>, Work
         }
         _ => {
             let values = vec![shape_first_cell(arg, &mut non_numeric)?];
-            first_non_numeric = non_numeric;
+            first_non_numeric = non_numeric.then_some(0);
             NumericMatrix { rows: 1, cols: 1, values }
         }
     };
-    Ok(ShapeFirst { value, non_numeric, first_non_numeric })
+    Ok(ShapeFirst { value, first_non_numeric })
 }
 
 /// The most columns a fit takes, the constant's included ([`shape_first_inputs`]).
@@ -199,9 +200,17 @@ pub(crate) struct FitInputs {
 fn shape_first_inputs(
     args: &[CalcValue],
     const_index: usize,
+    kind: FitKind,
 ) -> Result<FitInputs, WorksheetErrorCode> {
     let inputs = shape_first_checked(args, const_index)?;
-    if inputs.y_non_numeric {
+    if let Some(first) = inputs.y_first_non_numeric {
+        // LOGEST and GROWTH check each preceding observation's log domain before
+        // the nonnumeric cell. Shape, flags, known_x and first-cell checks already ran.
+        if kind == FitKind::Exponential
+            && inputs.fit.known_y.values[..first].iter().copied().any(outside_log_domain)
+        {
+            return Err(WorksheetErrorCode::Num);
+        }
         return Err(WorksheetErrorCode::Value);
     }
     Ok(inputs.fit)
@@ -221,8 +230,8 @@ pub(crate) fn checked_before_numbers(args: &[CalcValue], const_index: usize) -> 
 
 struct CheckedInputs {
     fit: FitInputs,
-    /// Whether a cell of known_y after its first is no number.
-    y_non_numeric: bool,
+    /// The position of the first nonnumeric cell of known_y, if any.
+    y_first_non_numeric: Option<usize>,
 }
 
 /// known_y and known_x as read for their shapes.
@@ -231,10 +240,8 @@ struct Shapes {
     known_x: PreparedPredictorInput,
     /// Whether a cell of known_x is no number.
     x_non_numeric: bool,
-    /// Whether the first cell of known_y is no number.
-    y_first_non_numeric: bool,
-    /// Whether a cell of known_y after its first is no number.
-    y_non_numeric: bool,
+    /// The position of the first nonnumeric cell of known_y, if any.
+    y_first_non_numeric: Option<usize>,
 }
 
 fn shapes(args: &[CalcValue]) -> Result<Shapes, WorksheetErrorCode> {
@@ -272,14 +279,13 @@ fn shapes(args: &[CalcValue]) -> Result<Shapes, WorksheetErrorCode> {
         (rows, cols) => VectorShape::Matrix { rows, cols },
     };
     let y = NumericVector { values: y.values, shape };
-    let x_non_numeric = known_x_raw.as_ref().is_some_and(|x| x.non_numeric);
+    let x_non_numeric = known_x_raw.as_ref().is_some_and(|x| x.first_non_numeric.is_some());
     let known_x = predictor_input(known_x_raw.map(|x| x.value), &y)?;
     Ok(Shapes {
         known_y: y,
         known_x,
         x_non_numeric,
         y_first_non_numeric: known_y.first_non_numeric,
-        y_non_numeric: known_y.non_numeric,
     })
 }
 
@@ -287,7 +293,7 @@ fn shape_first_checked(
     args: &[CalcValue],
     const_index: usize,
 ) -> Result<CheckedInputs, WorksheetErrorCode> {
-    let Shapes { known_y: y, known_x, x_non_numeric, y_first_non_numeric, y_non_numeric } = shapes(args)?;
+    let Shapes { known_y: y, known_x, x_non_numeric, y_first_non_numeric } = shapes(args)?;
     // At most 65 columns fit, the constant's column counted unless const reads FALSE; more are
     // #REF!, as shapes that do not agree are, before a value that is no number (Excel 16.0.20625,
     // sweep280 stats overflow: `=LINEST(SEQUENCE(66),SEQUENCE(66,65))`, `=LOGEST(..)`,
@@ -300,10 +306,10 @@ fn shape_first_checked(
     if known_x.predictors.cols + usize::from(use_const) > MAX_COLUMNS {
         return Err(WorksheetErrorCode::Ref);
     }
-    if y_first_non_numeric || x_non_numeric {
+    if y_first_non_numeric == Some(0) || x_non_numeric {
         return Err(WorksheetErrorCode::Value);
     }
-    Ok(CheckedInputs { fit: FitInputs { known_y: y, known_x, use_const, stats }, y_non_numeric })
+    Ok(CheckedInputs { fit: FitInputs { known_y: y, known_x, use_const, stats }, y_first_non_numeric })
 }
 
 impl NumericMatrix {
@@ -826,6 +832,10 @@ fn exponential_model_from_data(
     exponential_fit_from_data(known_y, known_x, use_const).map(|fit| fit.model)
 }
 
+fn outside_log_domain(value: f64) -> bool {
+    value <= 0.0 || !value.is_finite()
+}
+
 fn exponential_fit_from_data(
     known_y: &NumericVector,
     known_x: &PreparedPredictorInput,
@@ -833,7 +843,7 @@ fn exponential_fit_from_data(
 ) -> Result<RegressionFit, WorksheetErrorCode> {
     let mut log_y = Vec::with_capacity(known_y.values.len());
     for value in &known_y.values {
-        if *value <= 0.0 || !value.is_finite() {
+        if outside_log_domain(*value) {
             return Err(WorksheetErrorCode::Num);
         }
         log_y.push(excel_numeric::excel_log(*value));
@@ -1095,11 +1105,11 @@ fn logest_kernel(
 }
 
 pub(crate) fn eval_trend_surface(args: &[CalcValue]) -> Result<CalcValue, WorksheetErrorCode> {
-    evaluate_forecast_series(args, linear_model_from_data, linear_prediction)
+    evaluate_forecast_series(args, linear_model_from_data, linear_prediction, FitKind::Linear)
 }
 
 pub(crate) fn eval_growth_surface(args: &[CalcValue]) -> Result<CalcValue, WorksheetErrorCode> {
-    evaluate_forecast_series(args, exponential_model_from_data, exponential_prediction)
+    evaluate_forecast_series(args, exponential_model_from_data, exponential_prediction, FitKind::Exponential)
 }
 
 fn evaluate_forecast_series(
@@ -1107,18 +1117,19 @@ fn evaluate_forecast_series(
     fit: fn(&NumericVector, &PreparedPredictorInput, bool)
         -> Result<LinearRegressionModel, WorksheetErrorCode>,
     predict: fn(&LinearRegressionModel, &[f64]) -> f64,
+    kind: FitKind,
 ) -> Result<CalcValue, WorksheetErrorCode> {
     // Excel 16.0 b20625 (dc-j9k.582-.584): GROWTH and TREND validate `const` (an error held in
     // its cell is `#VALUE!`) and fit the model (checking non-positive `known_y` -> `#NUM!` for
     // GROWTH) before reading and shape-checking `new_x`.
-    let FitInputs { known_y, known_x, use_const, .. } = shape_first_inputs(args, 3)?;
+    let FitInputs { known_y, known_x, use_const, .. } = shape_first_inputs(args, 3, kind)?;
     let model = fit(&known_y, &known_x, use_const)?;
     let new_x_shape_first = args
         .get(2)
         .filter(|arg| !matches!(arg.core_ref(), CoreRef::Missing))
         .map(shape_first_matrix)
         .transpose()?;
-    let new_x_non_numeric = new_x_shape_first.as_ref().is_some_and(|x| x.non_numeric);
+    let new_x_non_numeric = new_x_shape_first.as_ref().is_some_and(|x| x.first_non_numeric.is_some());
     let new_x_raw = new_x_shape_first.map(|x| x.value);
     // One observation has no axis of its own. A column of predictors puts
     // observations in columns in new_x, just like a row-shaped known_y.
@@ -1141,12 +1152,12 @@ fn evaluate_forecast_series(
 }
 
 pub(crate) fn eval_linest_surface(args: &[CalcValue]) -> Result<CalcValue, WorksheetErrorCode> {
-    let FitInputs { known_y, known_x, use_const, stats } = shape_first_inputs(args, 2)?;
+    let FitInputs { known_y, known_x, use_const, stats } = shape_first_inputs(args, 2, FitKind::Linear)?;
     linest_kernel(&known_y, &known_x, use_const, stats)
 }
 
 pub(crate) fn eval_logest_surface(args: &[CalcValue]) -> Result<CalcValue, WorksheetErrorCode> {
-    let FitInputs { known_y, known_x, use_const, stats } = shape_first_inputs(args, 2)?;
+    let FitInputs { known_y, known_x, use_const, stats } = shape_first_inputs(args, 2, FitKind::Exponential)?;
     logest_kernel(&known_y, &known_x, use_const, stats)
 }
 #[cfg(test)]

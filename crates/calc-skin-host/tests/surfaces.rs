@@ -60,6 +60,16 @@ fn answer(page: &Connection, surface: &SurfaceRequest, answer: SurfaceAnswer) ->
     send(page, Message::WorkbookRequest(WorkbookRequest::AnswerSurface { id, incarnation, revision, answer }))
 }
 
+/// Give the host a file the person chose for the file prompt `surface`.
+fn grant(page: &Connection, surface: &SurfaceRequest, name: &str) -> GrantedFile {
+    let SurfaceRequest { id, incarnation, revision, .. } = *surface;
+    let message = Message::WorkbookRequest(WorkbookRequest::GrantFile { id, incarnation, revision, name: name.into() });
+    match page.handle(Packet { envelope: Envelope::new(7, message), bytes: Some(vec![1]) }).envelope.message {
+        Message::WorkbookReply(WorkbookReply::Granted(file)) => file,
+        other => panic!("{other:?}"),
+    }
+}
+
 fn input(page: &Connection, surface: &SurfaceRequest, input: SurfaceInput) -> Message {
     let SurfaceRequest { id, incarnation, revision, .. } = *surface;
     send(page, Message::WorkbookRequest(WorkbookRequest::SurfaceInput { id, incarnation, revision, input }))
@@ -185,6 +195,7 @@ fn each_family_that_takes_one_answer_crosses_and_resumes_its_caller_once() {
                 multi_select: true,
                 title: Some("Open prices".into()),
             }),
+            // The host names a file it was given. A handle it never gave out opens nothing.
             SurfaceAnswer::Files(vec![
                 GrantedFile { handle: "h-1".into(), name: "a.xlsx".into() },
                 GrantedFile { handle: "h-2".into(), name: "b.xlsx".into() },
@@ -209,12 +220,19 @@ fn each_family_that_takes_one_answer_crosses_and_resumes_its_caller_once() {
             SurfaceAnswer::Service(ServiceOutcome::Measured { width: 29.5, height: 15.0, lines: 1 }),
         ),
     ];
-    for (body, reply) in cases {
+    for (body, mut reply) in cases {
         let (id, outcomes) = open(&host, true, None, body.clone());
         let surface = opened(&page);
         assert_eq!(Ok(surface.id), id);
         assert_eq!((surface.body.clone(), surface.revision, surface.window, surface.workbook), (body, 1, 1, stamp.workbook));
         assert_eq!(surface.owner, SurfaceOwner::Macro { procedure: "Module1.Ask".into() });
+        if let SurfaceAnswer::Files(files) = &mut reply {
+            let invented = answer(&page, &surface, SurfaceAnswer::Files(files.clone()));
+            assert!(matches!(invented, Message::Failure(_)), "{invented:?}");
+            for file in files {
+                *file = grant(&page, &surface, &file.name);
+            }
+        }
         assert!(outcomes.borrow().is_empty());
         assert_eq!(answer(&page, &surface, reply.clone()), ACCEPTED);
         assert_eq!(*outcomes.borrow(), [SurfaceOutcome::Answered(reply.clone())]);

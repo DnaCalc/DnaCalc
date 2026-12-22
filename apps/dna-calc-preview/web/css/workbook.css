@@ -21,9 +21,17 @@
     color: var(--dna-chrome-ink);
 }
 .dna-book-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dna-book-view { margin-inline-start: auto; }
-.dna-book-view ~ .dna-book-view { margin-inline-start: 0; }
-.dna-book-view[aria-pressed=true] { font-weight: 600; }
+.dna-view-menu { margin-inline-start: auto; }
+.dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item { font-weight: 600; }
+.dna-view-menu .dna-bar > .dna-bar-entry[data-open=true] > .dna-bar-item { background: var(--dna-paper); }
+.dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item::after { content: " ▾"; }
+/* It stands at the end of the title bar, so it opens towards the middle. */
+.dna-view-menu .dna-bar-menu { inset-inline-start: auto; inset-inline-end: 0; }
+.dna-view-menu .dna-bar-menu .dna-bar-menu { inset-inline: auto 100%; }
+.dna-view-menu .dna-bar-menu .dna-bar-item { border-color: transparent; background: none; color: var(--dna-ink); }
+.dna-view-menu .dna-bar-menu .dna-bar-item:is(:hover, :focus-visible), .dna-view-menu [data-open=true] > .dna-bar-item { background: var(--dna-paper-2); }
+.dna-view-menu [aria-checked]::before { content: ""; display: inline-block; inline-size: 1.2rem; }
+.dna-view-menu [aria-checked="true"]::before { content: "✓"; }
 .dna-book-found { display: contents; list-style: none; }
 .dna-book-found li { display: contents; }
 .dna-book-declined, .dna-book-simplified { padding: var(--dna-gap-3); }
@@ -921,6 +929,40 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
     grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) auto;
 }
 .dna-book-work { display: flex; min-width: 0; min-height: 0; }
+/* One view with its own look. Two stand side by side, and one above the other in a narrow window. */
+.dna-book-mount {
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    background: var(--dna-paper);
+    color: var(--dna-ink);
+}
+.dna-book-mount[data-slot=companion] { flex-direction: column; border-inline-start: 1px solid var(--dna-line); }
+.dna-book-companion {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--dna-gap-1) var(--dna-gap-2);
+    border-block-end: 1px solid var(--dna-line);
+    background: var(--dna-paper-2);
+}
+.dna-book-mount[data-focused=true] > .dna-book-companion { box-shadow: inset 0 2px var(--dna-accent-ink); }
+.dna-book-companion-body { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; }
+.dna-custom-view { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; }
+.dna-custom-areas { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; }
+.dna-custom-area { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; overflow: auto; }
+.dna-custom-area + .dna-custom-area { border-inline-start: 1px solid var(--dna-line); }
+.dna-custom-area > .dna-page { box-sizing: border-box; flex: 1 1 auto; padding: var(--dna-gap-3); }
+.dna-custom-panel { box-sizing: border-box; min-height: 0; overflow: auto; border: 0 solid var(--dna-line); }
+.dna-custom-areas > .dna-custom-panel { inline-size: min(20rem, 42vw); border-inline-start-width: 1px; }
+.dna-custom-view > .dna-custom-panel { max-block-size: 36vh; border-block-start-width: 1px; }
+.dna-book-bars { grid-row: 2; background: var(--dna-paper-2); border-block-end: 1px solid var(--dna-line); }
+.dna-book-deck[hidden] { display: none; }
+@media (max-width: 48rem) {
+    .dna-book-work:has(> [data-slot=companion]) { flex-direction: column; }
+    .dna-book-mount[data-slot=companion] { border-inline-start: 0; border-block-start: 1px solid var(--dna-line); }
+}
 .dna-book-dock-right { min-height: 0; display: flex; }
 .dna-explorer-dock {
     box-sizing: border-box;

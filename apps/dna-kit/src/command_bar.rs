@@ -41,6 +41,7 @@ const MORE_PX: i32 = 64;
 struct Bar {
     session: Session,
     kind: BarKind,
+    checked: StoredValue<Checked, LocalStorage>,
     nav: RwSignal<MenuNav>,
     shown: Memo<Vec<CommandNode>>,
     shortcuts: StoredValue<BTreeMap<String, String>>,
@@ -53,9 +54,16 @@ struct Bar {
 impl Bar {
     fn look(self, node: &CommandNode) -> Appearance {
         let session = self.session;
-        nodes::appearance(node, &|id| session.command_state(&CommandId::from(id)))
+        let mut look = nodes::appearance(node, &|id| session.command_state(&CommandId::from(id)));
+        if let Some(checked) = self.checked.with_value(|of| of(node)) {
+            look.checked = Reading::Known(checked);
+        }
+        look
     }
 }
+
+/// Says that an entry is on or off, where that is a fact of the window and not of its command.
+pub type Checked = std::rc::Rc<dyn Fn(&CommandNode) -> Option<bool>>;
 
 fn find<'a>(tree: &'a [CommandNode], id: &str) -> Option<&'a CommandNode> {
     tree.iter().find_map(|node| if node.id == id { Some(node) } else { find(&node.children, id) })
@@ -67,6 +75,14 @@ fn element(target: Option<web_sys::EventTarget>) -> Option<web_sys::Element> {
 
 /// Mounts one bar. `id` names the mount: it prefixes the overflow menu and tells two toolbars apart.
 pub fn command_bar(session: Session, id: String, kind: BarKind, label: String, tree: Vec<CommandNode>) -> AnyView {
+    command_bar_with(session, id, kind, label, tree, std::rc::Rc::new(|_| None))
+}
+
+/// [`command_bar`], with entries whose mark its caller knows.
+pub fn command_bar_with(
+    session: Session, id: String, kind: BarKind, label: String, tree: Vec<CommandNode>, checked: Checked,
+) -> AnyView {
+    let checked = StoredValue::new_local(checked);
     let all = StoredValue::new(tree);
     let fit = RwSignal::new(usize::MAX);
     let mount = id.clone();
@@ -115,7 +131,7 @@ pub fn command_bar(session: Session, id: String, kind: BarKind, label: String, t
         }
         give_back();
     });
-    let bar = Bar { session, kind, nav, shown, shortcuts, invoke, choose };
+    let bar = Bar { session, kind, checked, nav, shown, shortcuts, invoke, choose };
 
     let focus_current = move || {
         request_animation_frame(move || {

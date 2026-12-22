@@ -3,10 +3,12 @@
 pub mod blocks;
 pub mod client;
 pub mod commands;
+pub mod definition;
 pub mod journal;
 pub mod nodes;
 pub mod ribbon;
 pub mod skin;
+pub mod suggestion;
 pub mod strict;
 pub mod view;
 pub mod workbook;

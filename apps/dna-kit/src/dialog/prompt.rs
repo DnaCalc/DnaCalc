@@ -6,7 +6,7 @@
 
 use crate::Session;
 use calc_skin::{
-    Capability, HelpTopic, MsgBoxButtons, MsgBoxIcon, Prompt, PromptPosition, PromptValue, Refusal, SurfaceAnswer,
+    Alert, AlertChoice, Capability, EntryFault, HelpTopic, MsgBoxButtons, MsgBoxIcon, Prompt, PromptPosition, PromptValue, Refusal, SurfaceAnswer,
     SurfaceBody, SurfaceFault, SurfaceId,
 };
 use leptos::prelude::*;
@@ -60,31 +60,40 @@ struct Asked {
     id: SurfaceId,
     element: NodeRef<leptos::html::Dialog>,
     error: RwSignal<Option<String>>,
+    /// The message box over this one: what is wrong with the last entry.
+    wrong: RwSignal<Option<&'static str>>,
     /// What `Application.InputBox` takes.
     kinds: Option<u16>,
 }
 
-/// `Application.InputBox` takes a picked reference unless it asks for text or a logical value only.
-fn picks(mask: u16) -> bool {
-    mask == 0 || mask & (1 | 8 | 64) != 0
-}
-
-/// What to type in place of an entry the prompt does not take.
-fn wanted(mask: u16) -> String {
-    let kinds = [(1, "a number"), (4, "TRUE or FALSE"), (8, "a cell reference"), (16, "an error value"), (64, "an array")];
-    let kinds: Vec<_> = kinds.into_iter().filter(|(kind, _)| mask & kind != 0).map(|(_, name)| name).collect();
-    format!("That entry is not valid. Enter {}.", kinds.join(" or "))
+/// What the message box says of an entry the prompt does not take.
+fn fault_text(why: EntryFault) -> &'static str {
+    match why {
+        EntryFault::Number => "Number is not valid.",
+        EntryFault::Logical => "Logical value is not valid.",
+        EntryFault::Array => "Array value is not valid.",
+        EntryFault::Reference => "The reference is not valid, or a reference is needed here. Select the cells with the mouse, or type a reference such as A1.",
+        EntryFault::Formula => "There is a problem with this formula.",
+        EntryFault::Incomplete => "This is an incomplete formula.",
+    }
 }
 
 impl Asked {
     fn answer(self, answer: SurfaceAnswer) {
+        self.error.set(None);
         self.session.answer_surface(self.id, answer, move |sent| {
             if let Err(why) = sent {
-                let text = match (&why, self.kinds) {
-                    (Refusal::SurfaceRefused { why: SurfaceFault::WrongType, .. }, Some(mask)) => wanted(mask),
-                    _ => crate::refusal_text(why),
-                };
-                self.error.try_set(Some(text));
+                match (&why, self.kinds) {
+                    (Refusal::SurfaceRefused { why: SurfaceFault::Entry { why, silent }, .. }, _) => {
+                        self.wrong.try_set((!silent).then(|| fault_text(*why)));
+                    }
+                    (Refusal::SurfaceRefused { why: SurfaceFault::WrongType, .. }, Some(_)) => {
+                        self.error.try_set(Some("DNA Calc cannot read that entry.".into()));
+                    }
+                    _ => {
+                        self.error.try_set(Some(crate::refusal_text(why)));
+                    }
+                }
             }
         });
     }
@@ -99,7 +108,7 @@ pub fn mount_prompts(session: Session) -> impl IntoView {
             SurfaceBody::Prompt(Prompt::ApplicationInput { type_mask, .. }) => Some(*type_mask),
             _ => None,
         };
-        let asked = Asked { session, id: request.id, element: NodeRef::new(), error: RwSignal::new(None), kinds };
+        let asked = Asked { session, id: request.id, element: NodeRef::new(), error: RwSignal::new(None), wrong: RwSignal::new(None), kinds };
         match request.body {
             SurfaceBody::Prompt(Prompt::MsgBox { title, text, buttons, icon, default_button, help }) => {
                 Some(msg_box(asked, title, text, buttons, icon, default_button, help).into_any())
@@ -116,6 +125,7 @@ pub fn mount_prompts(session: Session) -> impl IntoView {
                 let title = title.or_else(|| Some("Input".into()));
                 Some(input_box(asked, title, prompt, default, position, help, Some(type_mask)).into_any())
             }
+            SurfaceBody::Alert(alert) => Some(alert_box(asked, alert).into_any()),
             SurfaceBody::Service(service) => {
                 crate::services::run(session, request.id, service);
                 None
@@ -139,7 +149,7 @@ fn frame(
     body: impl IntoView,
 ) -> impl IntoView {
     // A box that takes picked cells leaves the worksheet in reach.
-    let picks = asked.kinds.is_some_and(picks);
+    let picks = asked.kinds.is_some();
     if picks {
         super::show_docked(asked.element);
     } else {
@@ -191,6 +201,25 @@ fn help_button(topic: Option<HelpTopic>) -> impl IntoView {
     })
 }
 
+/// A confirmation the host needs. Escape takes its last choice, which is always to stop.
+fn alert_box(asked: Asked, Alert { text, choices, default, .. }: Alert) -> impl IntoView {
+    let choose = move |code: i32| asked.answer(SurfaceAnswer::Choice(code));
+    let stop = choices.last().map(|choice| choice.code);
+    let dismiss = move || {
+        if let Some(code) = stop {
+            choose(code);
+        }
+    };
+    let choices = choices.into_iter().map(|AlertChoice { code, label }| view! {
+        <button type="button" data-prompt-button=code.to_string() autofocus=code == default
+            data-default=(code == default).then_some("") on:click=move |_| choose(code)>{label}</button>
+    }).collect_view();
+    frame(asked, "alert", None, None, dismiss, |_| false, view! {
+        <p id="dna-prompt-text">{text}</p>
+        <footer>{choices}</footer>
+    })
+}
+
 fn msg_box(
     asked: Asked,
     title: Option<String>,
@@ -236,6 +265,39 @@ fn msg_box(
     })
 }
 
+/// The message box over an `Application.InputBox` that did not take its entry. The entry stays, selected.
+fn wrong_entry(asked: Asked, text: &'static str, field: NodeRef<leptos::html::Input>) -> impl IntoView {
+    let element = NodeRef::<leptos::html::Dialog>::new();
+    super::show_modal(element);
+    let close = move || {
+        // Nothing behind an open modal dialog takes the focus.
+        if let Some(dialog) = element.get_untracked() {
+            dialog.close();
+        }
+        asked.wrong.set(None);
+        if let Some(field) = field.get_untracked() {
+            let _ = field.focus();
+            field.select();
+        }
+    };
+    view! {
+        <dialog class="dna-workbook-dialog dna-dialog dna-prompt" node_ref=element role="alertdialog" data-dnacalc="entry-message"
+            aria-labelledby="dna-entry-title" aria-describedby="dna-entry-text"
+            on:cancel=move |event: leptos::ev::Event| { event.prevent_default(); close(); }
+            on:keydown=move |event: leptos::ev::KeyboardEvent| {
+                event.stop_propagation();
+                if event.key() == "Escape" {
+                    event.prevent_default();
+                    close();
+                }
+            }>
+            <h2 id="dna-entry-title">{APPLICATION}</h2>
+            <p id="dna-entry-text">{text}</p>
+            <footer><button type="button" autofocus data-default="" on:click=move |_| close()>"OK"</button></footer>
+        </dialog>
+    }
+}
+
 fn input_box(
     asked: Asked,
     title: Option<String>,
@@ -260,7 +322,7 @@ fn input_box(
             asked.answer(SurfaceAnswer::Value(if kinds.is_some() { PromptValue::Entry(text) } else { PromptValue::Text(text) }));
         }
     };
-    if let Some(mask) = kinds.filter(|mask| picks(*mask)) {
+    if let Some(mask) = kinds {
         crate::range_pick::start(asked.session, asked.element, move |reference| {
             if let Some(field) = field.get_untracked() {
                 field.set_value(&if mask & 8 != 0 { reference } else { format!("={reference}") });
@@ -273,6 +335,7 @@ fn input_box(
         <form on:submit=submit>
             <p id="dna-prompt-text">{prompt}</p>
             <input type="text" node_ref=field data-prompt-text aria-labelledby="dna-prompt-text" autofocus value=default/>
+            {move || asked.wrong.get().map(|text| wrong_entry(asked, text, field))}
             <footer>
                 <button type="submit" data-prompt-button="ok" data-default="">"OK"</button>
                 <button type="button" data-prompt-button="cancel" on:click=move |_| cancel()>"Cancel"</button>

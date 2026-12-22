@@ -1017,7 +1017,7 @@ fn form_members(source: &str, design: &calc_vba::forms::FormDesign, others: &[St
     }
     for name in others {
         if is_identifier(name) && seen.insert(name.to_lowercase()) {
-            declarations.push_str(&format!("Public {name} As Object\r\n"));
+            declarations.push_str(&control_declaration(name));
         }
     }
     let procedures = event_procedures(source, &names);
@@ -1104,8 +1104,12 @@ fn control_declarations(controls: &[String]) -> String {
     controls
         .iter()
         .filter(|name| is_identifier(name) && seen.insert(name.to_lowercase()))
-        .map(|name| format!("Public {name} As Object\r\n"))
+        .map(|name| control_declaration(name))
         .collect()
+}
+
+fn control_declaration(name: &str) -> String {
+    format!("Public {name} As Object{}\r\n", calc_vba::forms::DECLARED_LINE)
 }
 
 /// `source` with the declarations [`declare_controls`] put into it for `controls` taken out: the
@@ -1601,10 +1605,10 @@ mod tests {
             ["TextBox1", "textbox1", "not valid", "1st", "lstInfo"].map(String::from).to_vec();
         assert_eq!(
             declare_controls("Option Explicit\r\n' note\r\nPrivate Sub A()\r\nEnd Sub\r\n", &names),
-            "Option Explicit\r\n' note\r\nPublic TextBox1 As Object\r\nPublic lstInfo As Object\r\nPrivate Sub A()\r\nEnd Sub\r\n"
+            "Option Explicit\r\n' note\r\nPublic TextBox1 As Object ' DNA Calc: a control of the form\r\nPublic lstInfo As Object ' DNA Calc: a control of the form\r\nPrivate Sub A()\r\nEnd Sub\r\n"
         );
-        assert_eq!(declare_controls("Sub A()\nEnd Sub", &names[4..]), "Public lstInfo As Object\r\nSub A()\nEnd Sub");
-        assert_eq!(declare_controls("Option Explicit", &names[4..]), "Option Explicit\r\nPublic lstInfo As Object\r\n");
+        assert_eq!(declare_controls("Sub A()\nEnd Sub", &names[4..]), "Public lstInfo As Object ' DNA Calc: a control of the form\r\nSub A()\nEnd Sub");
+        assert_eq!(declare_controls("Option Explicit", &names[4..]), "Option Explicit\r\nPublic lstInfo As Object ' DNA Calc: a control of the form\r\n");
         assert_eq!(declare_controls("Sub A()\nEnd Sub", &[]), "Sub A()\nEnd Sub");
     }
 

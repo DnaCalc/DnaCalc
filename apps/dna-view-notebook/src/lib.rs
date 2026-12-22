@@ -31,8 +31,8 @@ impl View for Notebook {
     fn spec(&self) -> ViewSpec {
         ViewSpec {
             id: ViewId(ID.into()),
-            title: "Notebook",
-            profile: "jupyter",
+            title: "Notebook".into(),
+            profile: "jupyter".into(),
         }
     }
 

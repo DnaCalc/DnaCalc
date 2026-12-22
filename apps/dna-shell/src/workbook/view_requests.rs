@@ -1,6 +1,6 @@
 use calc_skin::{Refusal, Selection, ViewId, ViewRequest, WorkbookId};
 use dna_kit::commands::{CommandId, Layer, When};
-use dna_kit::{Invocation, Registry, Session, view::PanelSpec};
+use dna_kit::{Invocation, Registry, Session, session::ViewCause, view::PanelSpec};
 use leptos::prelude::*;
 
 enum Navigation {
@@ -69,7 +69,7 @@ pub(super) fn install(registry: &Registry, session: Session) {
                 .flatten();
             match previous {
                 Some(Navigation::View { view, selection }) => {
-                    show_view(session, &view)?;
+                    session.request_view(view, ViewCause::Person)?;
                     if let Some(selection) = selection {
                         session.select(selection);
                     }
@@ -113,7 +113,10 @@ fn switch_view(session: Session, view: ViewId, sheet: Option<String>) -> Option<
     if previous == view && sheet.is_none() {
         return None;
     }
-    show_view(session, &view).ok()?;
+    if let Err(reason) = session.request_view(view, ViewCause::Macro) {
+        session.refuse(Refusal::Invalid { reason });
+        return None;
+    }
     if let Some(sheet) = sheet
         && !session.active().is_some_and(|at| (at.0, at.1) == (sheet.0, sheet.1))
     {
@@ -123,14 +126,6 @@ fn switch_view(session: Session, view: ViewId, sheet: Option<String>) -> Option<
         view: previous,
         selection,
     })
-}
-
-fn show_view(session: Session, view: &ViewId) -> Result<(), String> {
-    session
-        .run(&Invocation::of(CommandId::from(
-            format!("view.{}", view.0).as_str(),
-        )))
-        .map_err(|error| format!("{error:?}"))
 }
 
 fn set_panel(session: Session, panel: PanelSpec, shown: bool) -> Result<(), String> {
