@@ -227,7 +227,7 @@ impl<G: std::ops::Deref<Target = HostSession>> Drop for WindowSession<G> {
 }
 
 /// Regional formats supplied by the program for worksheet shortcuts only.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct NumberShortcuts {
     pub date: Option<String>,
     pub time: Option<String>,
@@ -963,11 +963,11 @@ fn capture_copy(state: &State, areas: &[GridArea]) -> Result<Vec<CopySnapshot>, 
         return Ok(vec![capture(areas)?]);
     }
     // Recovery replays the explicit sheets, independently of the current selection.
-    if cell_format::areas_per_sheet(areas, None)? != 1 {
-        return Err(unavailable("dc-971p.74", "Copying separate ranges on grouped worksheets"));
+    let per_sheet = cell_format::areas_per_sheet(areas, None)?;
+    for area in &areas[..per_sheet] {
+        batch::check_group_size(*area, areas.len())?;
     }
-    batch::check_group_size(*first, areas.len())?;
-    areas.chunks(1).map(capture).collect()
+    areas.chunks(per_sheet).map(capture).collect()
 }
 
 pub struct Connection {
@@ -1432,6 +1432,7 @@ impl WorkbookPort for Connection {
                 };
                 let receipt = match prepared.change {
                     batch::PreparedChange::Paste(paste, _) => state.session_mut().dispatch_skin_paste(paste, entry),
+                    batch::PreparedChange::Moves(moves) => state.session_mut().dispatch_skin_moves(moves, entry),
                     batch::PreparedChange::Edits(edits) => match prepared.show {
                         Some(sheet) => {
                             let selection = prepared.copied.as_ref().map(|copy| copy.selection().clone());

@@ -21876,10 +21876,42 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the table came in one edit", "__dnaProbe().stamp.model === 1"),
         ],
     },
+    Case {
+        name: "Classic repeats inserted rows, a merge and a cut on both grouped sheets",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Into("formula-bar", "=6*7"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "42")),
+            Action::Click("[data-cell=A1]"),
+            Action::KeyChord("\u{e008}", "\u{e03b}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "")),
+            Action::Into("formula-bar", "=2*4"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "8")),
+            Action::Click("[data-cell=A1]"),
+            Action::CtrlClick("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Text("[data-dnacalc=grouped-sheets]", "Grouped: 2 sheets")),
+            // Select A1:B1, merge, then insert a row above with Home > Insert Sheet Rows.
+            Action::Keys("grid", "\u{e008}\u{e014}\u{e000}"),
+            Action::Wait(Check::Attr("[data-cell=B1]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}hmc"),
+            Action::Wait(Check::Attr("[data-cell=A1]", "colspan", "2")),
+            Action::Keys("grid", "\u{e03a}hir"),
+            Action::Wait(Check::Attr("[data-cell=A2]", "colspan", "2")),
+            Action::Wait(Check::Text("[data-cell=A2]", "8")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Text("[data-cell=A2]", "42")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", ""),
+            Check::Attr("[data-cell=A2]", "colspan", "2"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 571;
+const DIALOG_CASES: usize = 572;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -26382,4 +26414,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("app-journey", 568),
     dialog_single_case("formula-spelling", 569),
     dialog_single_case("classic-paste-office", 570),
+    dialog_single_case("classic-grouped-structure", 571),
 ];

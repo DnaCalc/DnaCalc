@@ -5908,13 +5908,7 @@ fn classic_grouped_tabs_enter_clear_and_undo_both_sheets() {
         assert_eq!(page::format_of(&page, Area(at(sheet), end(sheet))).common.bold, Some(false));
     }
 
-    // Never apply a grouped merge only to the active sheet.
     let before = session.stamp().unwrap().model;
-    session.command("classic.merge-center").unwrap();
-    page.settle();
-    assert!(matches!(session.last_refusal(),
-        Some(calc_skin::Refusal::NotModelled { owner, .. }) if owner == "dc-971p.74"));
-    assert_eq!(session.stamp().unwrap().model, before);
     session.group_worksheets(vec![new, new]);
     page.settle();
     assert!(matches!(session.last_refusal(), Some(calc_skin::Refusal::Excel { .. })));

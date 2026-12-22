@@ -138,6 +138,8 @@ pub(crate) enum PreparedChange {
     Edits(Vec<CellEdit>),
     /// The plan for a single commit, and its edits for a commit inside a proposal group.
     Paste(calc_host::PastePlan, calc_host::SkinMove),
+    /// The same cells moved on each sheet of a group.
+    Moves(Vec<calc_host::SkinMove>),
 }
 
 fn range_properties(
@@ -629,10 +631,8 @@ fn check_paste_group(state: &State, request: &Batch, copied: &CopiedCells) -> Re
         return Err(Refusal::Excel { reason: "You can't paste cells copied from grouped worksheets onto a single sheet.".into() });
     }
     let targets = request.changes.iter().map(|change| match change {
-        Change::Model(ModelChange::PasteCopied { copy, to, contents: PasteContents::Special {
-            part: PastePart::All, transpose: false, skip_blanks: false, arithmetic: None,
-        } }) if *copy == copied.id => grid_area(*to),
-        _ => Err(unavailable("dc-971p.74", "Paste Special on grouped worksheets")),
+        Change::Model(ModelChange::PasteCopied { copy, to, .. }) if *copy == copied.id => grid_area(*to),
+        _ => Err(invalid("Copy worksheet cells again before pasting.")),
     }).collect::<Result<Vec<_>, _>>()?;
     if crate::cell_format::areas_per_sheet(&targets, request.selection_seq.map(|_| state))? != 1 {
         return Err(invalid("Select one paste destination per worksheet."));
@@ -644,10 +644,134 @@ fn check_paste_group(state: &State, request: &Batch, copied: &CopiedCells) -> Re
     check_group_size(expanded, targets.len())
 }
 
+/// The worksheet of a change that a group of worksheets repeats, planned one sheet after the other: what
+/// one sheet's plan replaces for the whole workbook (its styles, its rich text) or rewrites on other
+/// sheets has to be there when the next is planned.
+fn grouped_sheet(change: &Change) -> Option<SheetId> {
+    let Change::Model(change) = change else { return None };
+    let one = |areas: &[Area]| {
+        let first = areas.first()?.0;
+        areas.iter().all(|area| (area.0.0, area.0.1) == (first.0, first.1)).then(|| Sheet(first.0, first.1).id())
+    };
+    match change {
+        ModelChange::MoveRange { from, to, .. } => one(&[*from, *to]),
+        ModelChange::PasteCopied { to: area, .. }
+        | ModelChange::InsertCells { selected: area, .. }
+        | ModelChange::DeleteCells { selected: area, .. }
+        | ModelChange::FillRange { selected: area, .. }
+        | ModelChange::FillSeries { selected: area, .. }
+        | ModelChange::FlashFill { selected: area }
+        | ModelChange::ExtendFill { to: area, .. }
+        | ModelChange::ExtendFillWithChoice { to: area, .. } => one(&[*area]),
+        ModelChange::FormatCells { areas, .. } | ModelChange::MergeAcross { areas } => one(areas),
+        ModelChange::GroupBands { sheet, .. }
+        | ModelChange::OutlineDetail { sheet, .. }
+        | ModelChange::OutlineLevel { sheet, .. } => Some(sheet.id()),
+        _ => None,
+    }
+}
+
+/// Whether the change plans from calculated values of its own sheet.
+fn reads_values(change: &Change) -> bool {
+    matches!(change, Change::Model(
+        ModelChange::PasteCopied { contents: PasteContents::Special { arithmetic: Some(_), .. }, .. }
+        | ModelChange::FillSeries { .. } | ModelChange::FlashFill { .. }
+        | ModelChange::ExtendFill { .. } | ModelChange::ExtendFillWithChoice { .. }
+        | ModelChange::FormatCells { .. }
+    ))
+}
+
 pub(crate) fn prepare(
     state: &mut State,
     request: &Batch,
     copied: Option<&CopiedCells>,
+) -> Result<Prepared, Refusal> {
+    let [first, rest @ ..] = request.changes.as_slice() else { return prepare_one(state, request, copied, false) };
+    let sheets = request.changes.iter().map_while(grouped_sheet).collect::<Vec<_>>();
+    if rest.is_empty() || sheets.len() != request.changes.len()
+        || rest.iter().any(|change| match (change, first) {
+            (Change::Model(a), Change::Model(b)) => std::mem::discriminant(a) != std::mem::discriminant(b),
+            _ => true,
+        })
+        || sheets.iter().collect::<BTreeSet<_>>().len() != sheets.len()
+    {
+        return prepare_one(state, request, copied, false);
+    }
+    prepare_grouped(state, request, copied, &sheets)
+}
+
+/// Plans one change of a worksheet group on each of its sheets, as one edit of the workbook.
+fn prepare_grouped(
+    state: &mut State,
+    request: &Batch,
+    copied: Option<&CopiedCells>,
+    sheets: &[SheetId],
+) -> Result<Prepared, Refusal> {
+    let base = state.stamp();
+    state.check_base(request)?;
+    require_current_model(request, base.model)?;
+    if let Some(seq) = request.selection_seq
+        && (seq != state.selection_seq || !state.grouped.iter().map(|sheet| sheet.id()).eq(sheets.iter().copied()))
+    {
+        return Err(Refusal::StaleSelection);
+    }
+    if matches!(request.changes[0], Change::Model(ModelChange::PasteCopied { .. })) {
+        check_paste_group(state, request, copied.ok_or_else(|| invalid("Copy worksheet cells again before pasting."))?)?;
+    }
+    let before = state.session().host().model().clone();
+    let mut edits = Vec::new();
+    let mut moves = Vec::new();
+    let mut preview = Preview {
+        base, writes: Vec::new(), properties: Vec::new(), effects: Vec::new(),
+        presentation: Vec::new(), warnings: Vec::new(), refusal: None,
+    };
+    let mut written = BTreeSet::new();
+    let mut after = before.clone();
+    for (index, change) in request.changes.iter().enumerate() {
+        let mut member = Batch { changes: vec![change.clone()], selection_seq: None, ..request.clone() };
+        let next = if index == 0 {
+            prepare_one(state, &member, copied, true)?
+        } else {
+            let owner = crate::SkinHost::new(state.session().for_staged_edits(after.clone()));
+            let mut staging = owner.state.borrow_mut();
+            staging.number_shortcuts = state.number_shortcuts.clone();
+            if reads_values(change)
+                && let Some(error) = staging.session_mut().dispatch(calc_host::SkinIntent::Recalculate).error
+            {
+                return Err(refusal(error));
+            }
+            let stamp = staging.stamp();
+            (member.workbook, member.base) = (Some(stamp.workbook), Some(stamp.model));
+            let copied = copied.map(|copied| CopiedCells {
+                workbook: stamp.workbook, id: copied.id, snapshots: copied.snapshots.clone(),
+            });
+            prepare_one(&mut staging, &member, copied.as_ref(), true)?
+        };
+        match next.change {
+            PreparedChange::Edits(planned) => edits.extend(planned),
+            PreparedChange::Paste(_, moved) => moves.push(moved),
+            PreparedChange::Moves(_) => unreachable!("one sheet's plan"),
+        }
+        written.extend(next.preview.writes.iter().map(|write| write.at));
+        preview.properties.extend(next.preview.properties);
+        for warning in next.preview.warnings {
+            if !preview.warnings.contains(&warning) {
+                preview.warnings.push(warning);
+            }
+        }
+        after = next.after;
+    }
+    preview.writes = crate::proposal::write_diffs(&before, &after, written.into_iter().filter_map(Key::cell));
+    let change = if moves.is_empty() { PreparedChange::Edits(edits) } else { PreparedChange::Moves(moves) };
+    Ok(Prepared { change, preview, after, show: None, copied: None, unconfirmed: false })
+}
+
+/// `member`: one sheet's part of a group's change, whose shape [`prepare_grouped`] has checked.
+fn prepare_one(
+    state: &mut State,
+    request: &Batch,
+    copied: Option<&CopiedCells>,
+    member: bool,
 ) -> Result<Prepared, Refusal> {
     let base = state.stamp();
     state.check_base(request)?;
@@ -1203,7 +1327,7 @@ pub(crate) fn prepare(
                     let copied = copied
                         .filter(|copied| (copied.workbook, copied.id) == (base.workbook, *copy))
                         .ok_or_else(|| invalid("Copy worksheet cells again before pasting."))?;
-                    if !checked_copy {
+                    if !checked_copy && !member {
                         check_paste_group(state, request, copied)?;
                         checked_copy = true;
                     }
@@ -1278,13 +1402,7 @@ pub(crate) fn prepare(
                     if !ranges_with_metadata.contains(&target) {
                         ranges_with_metadata.push(target);
                     }
-                    let planned = plan.into_edits(host).map_err(excel)?;
-                    // Each plan starts at the same workbook revision. Replacing the
-                    // global style table twice could invalidate the first sheet's XFs.
-                    if request.changes.len() > 1 && planned.iter().any(|edit| matches!(edit, CellEdit::Styles(_))) {
-                        return Err(unavailable("dc-971p.74", "Restoring workbook styles during a grouped paste"));
-                    }
-                    edits.extend(planned);
+                    edits.extend(plan.into_edits(host).map_err(excel)?);
                 }
                 ModelChange::FillRange { selected, direction } => {
                     require_current_model(request, base.model)?;
