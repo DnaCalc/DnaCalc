@@ -29,3 +29,21 @@ Not yet known:
 - Whether a NaN made any other way does the same.
 - Whether other machines or Excel builds show it.
 - Why single-threaded calculation is immune.
+
+## Single-threaded: the formula written below reaches the one above (2026-12-22, dc-51lkt)
+
+A formula that ends with the floating-point status raised leaves it raised for the formula Excel calculates
+next, which in a batch of the answer service is the one written above it. With A1 = ROUND(8E+307*2,-308):
+
+| written in this order | answers |
+|---|---|
+| `=ROUND(5,0)+0`, `=IF(A1,1,2)` | #NUM!, 2 |
+| `=IF(A1,1,2)`, `=ROUND(5,0)+0` | 2, 5 |
+
+So a batch must not hold a formula that ends raised (`=IF(A1,1,2)`, a distribution whose cumulative argument
+is A1) below one that is checked (ROUND, SUM, EXP, ERF ...). End each such formula with a checked call inside
+IFERROR, as `...+IFERROR(ROUND(5,0)*0,1)` does, or ask it in a batch of its own. A formula with two
+different answers in two batches is this until shown otherwise.
+
+ERF's #NUM! for tiny arguments (22 answers of `B20-bonds` and `fx-fn-dt3-13` to `-15`) was a recording of the
+multi-threaded kind above: each sheet holds a negated NaN. Asked again single-threaded, all 22 are numbers.

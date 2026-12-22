@@ -297,7 +297,7 @@ impl Studio {
             .ok_or("Open a workbook to try on a skin")?
             .workbook;
         self.source.set(source.clone());
-        let validated = skin::validate(&source)?;
+        let validated = session.validate_declaration(&source)?;
         if let Document::Page(page) = &validated.document {
             return self.preview_app_page(session, page);
         }

@@ -98,6 +98,34 @@ D4 -56 (or -57), D5 +7,957 against the set above (offsets against `emu.h`: 0 0 5
 | 616,135 | witness bank rows of ERF.PRECISE with 0 < x < 0.5 | 616,135 | 616,135 |
 | 3,997 | recorded differences (fnb, 2026-12-10), matching | 3,973 | 3,997 |
 
-Open: the training rows were chosen beside boundaries of earlier readings; cbn1/erf2/newbound.txt on
-dna-firehorse holds 9,194 arguments beside boundaries of the morning's reading, not yet asked
-(Touchstone down since 05:17), and the fuzz run on ERF.PRECISE waits for it too.
+## 2026-12-22: the denominator solved, not searched (lane dist1, dc-51lkt)
+
+70 later questions (sweep280 `fx-fn-dt3-3`) sat where the table above was weakest: 30 were one bit wrong.
+A search by match count could not say whether a better table existed. This does:
+
+- With the numerator known, one answer of Excel bounds the stored D(t). Every operation is stored and is
+  monotone in the one before, so the bounds go back exactly, through each stored sum and product, to
+  bounds on the stored tail `h3 = D3 + D4 t + D5 t^2` (`iv.h`, `h3.cpp`).
+- For a given D2 the tail is a parabola between those bounds: a linear program (`lp.py`). D2 one ulp up or down
+  misses by hundreds of ulp; at D2 as committed there is room. `box.py` gives the ranges of D3, D4, D5
+  that remain: D3 only as committed.
+- Every D4 and D5 in the range (51 by 4,801) evaluated exactly on the 169,747 recorded rows (`enum.cpp`): two
+  survive, D4 -1 with D5 +165 or +166 ulp. With either, N2 +-1, N3 +-400 and N4 +-9,000 leave only the
+  committed numerator (`enumn.cpp`).
+- Predictions were saved before Excel was asked (`gen.cpp`): 11,347 of 11,347 agree (ERF.PRECISE, Excel
+  16.0.20625.20232). 3 of them part the two survivors and all three choose +165; 12 part the old table from
+  the new; 11,332 change with one ulp in N2, N3, D2 or D3.
+
+| rows | what | before | after |
+|---|---|---|---|
+| 169,677 | recorded ERF.PRECISE rows of the earlier lanes | 169,677 | 169,677 |
+| 70 | `fx-fn-dt3-3` | 40 | 70 |
+| 11,347 | fresh, predicted first | 11,335 | 11,347 |
+
+N0, N1, D0 and D1 were taken as committed; one ulp in any of them loses 1,800 to 10,100 of the fresh rows
+and the 70. No published table with these coefficients was found, so their origin stays open; their
+values do not.
+
+The upper tables were tested the same way, by fresh ERFC.PRECISE arguments at which one ulp in one
+coefficient changes the answer, 150 for each neighbour that any argument tells apart: 9,600 of 9,600. Above 4
+the neighbours of N0, N1, N2, D0, D1, D2 and D4, and one side of N3 and D3, change no answer.

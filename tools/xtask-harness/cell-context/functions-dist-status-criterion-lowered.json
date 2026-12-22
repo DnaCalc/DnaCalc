@@ -1,0 +1,3 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"dist-status-criterion-lowered":{"names":{},"sheets":[{"cells":{"A1":"=ROUND(8E+307*2,-308)","A3":"=NA()","A5":"text:abc","D1":"text:K","D2":"0x3ff0000000000000","D3":"0x4000000000000000","D4":"0x4008000000000000","E1":"text:V","E2":"0x3ff0000000000000","E3":"0x4024000000000000","E4":"0x4059000000000000","G1":"text:c","G2":"=IF(D2=1,ISERROR(POISSON.DIST(D2,2,$A$1)),ISERROR(ROUND(1,0)))"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=DSUM(D1:E4,\"V\",G1:G2)","function":"DSUM","id":"dist-status-criterion-lowered 0000","layout":"dist-status-criterion-lowered","layout_sha":"392ffa819ab587b450ef6e5d775e41c576a0e116204156a23892501e42c34d00"}
+]}

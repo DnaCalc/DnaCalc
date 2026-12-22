@@ -6389,3 +6389,53 @@ fn dc_86afj__the_sheet_tabs_are_a_block_whose_commands_are_in_the_running_table(
     page.settle();
     assert_eq!(sheets(), before);
 }
+
+/// Native-only: it runs the page against a real host session.
+#[test]
+fn dc_n5uh3__a_page_with_menus_and_toolbars_is_checked_against_the_window_and_its_commands() {
+    let page = Page::open();
+    let session = page.session;
+    let source = |second: &str| {
+        serde_json::json!({
+            "schema": "dna.page/1", "title": "Bars", "root": {"kind": "stack", "children": [
+                {"kind": "part", "id": "main", "component": "menu-bar", "props": {"nodes": [
+                    {"id": "menu.view", "kind": "menu", "label": "View", "mnemonic": "V", "children": [
+                        {"id": "menu.view.bar", "kind": "button", "label": "Formula Bar", "mnemonic": "F",
+                         "command": "shell.toggle-formula-bar"},
+                        {"id": "menu.view.help", "kind": "button", "label": "Help", "mnemonic": second,
+                         "command": "shell.help"},
+                    ]},
+                ]}},
+                {"kind": "part", "id": "standard", "component": "toolbar", "props": {"nodes": [
+                    {"id": "standard.bold", "kind": "toggle", "label": "Bold", "command": "grid.bold"},
+                ]}},
+                {"kind": "part", "id": "second", "component": "toolbar", "props": {"nodes": [
+                    {"id": "second.bold", "kind": "toggle", "label": "Bold", "command": "grid.bold"},
+                ]}},
+            ]}
+        })
+        .to_string()
+    };
+    // The window knows the bar blocks; the published page blocks alone do not.
+    let good = source("H");
+    let validated = session.validate_declaration(&good).expect("the window's blocks include the bars");
+    let dna_kit::page::Document::Page(document) = validated.document else { panic!("a page") };
+    assert_eq!(session.validate_page(&document), Ok(()));
+    assert_eq!(
+        dna_kit::page::validate_declaration(&good).unwrap_err(),
+        "root.children[0].component · Page part main names the unknown component menu-bar"
+    );
+    assert_eq!(
+        session.validate_declaration(&source("f")).unwrap_err(),
+        "root.children[0].props.nodes[0].children[1].mnemonic · Page part main · Node menu.view.help · f is not a letter of its label"
+    );
+    // With the running table, a node's command must be one the window has.
+    let unknown = good.replace("shell.help", "shell.helm");
+    let dna_kit::page::Document::Page(document) = session.validate_declaration(&unknown).unwrap().document else {
+        panic!("a page")
+    };
+    assert_eq!(
+        session.validate_page(&document),
+        Err("root.children[0].props.nodes[0].children[1].command · Page part main · Node menu.view.help · command shell.helm is not available".into())
+    );
+}
