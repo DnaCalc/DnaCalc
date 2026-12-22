@@ -80,7 +80,6 @@ impl Bar {
     }
 
     fn look(self, node: &CommandNode) -> Appearance {
-        let session = self.session;
         let mut look = nodes::appearance(node, &|id| self.reads(&CommandId::from(id)));
         if let Some(checked) = self.checked.with_value(|of| of(node)) {
             look.checked = Reading::Known(checked);

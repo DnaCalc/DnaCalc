@@ -2538,8 +2538,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Keys("grid", "\u{e03a}"),
             Action::Wait(Check::Js(
-                "the Deck shows the Excel tab letters",
-                "Array.from(document.querySelectorAll('[data-key-tip]'), tip => tip.dataset.keyTip).join('') === 'FHNPMARWLQ'",
+                "the Deck shows the Excel tab letters and the three Quick Access digits",
+                "Array.from(document.querySelectorAll('[data-key-tip]'), tip => tip.dataset.keyTip).join('') === 'FHNPMARWL123Q'",
             )),
             Action::Keys("grid", "hv\u{e00c}"),
         ],
@@ -3908,7 +3908,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::KeyChord("\u{e00a}", "1"),
             Action::Keys("grid", "\u{e03a}"),
             Action::Wait(Check::Rendered("[data-key-tip]", true)),
-            Action::Wait(Check::Absent("[data-key-tip='1']")),
+            // The digit is the Quick Access Toolbar's first place, not the skin's key.
+            Action::Wait(Check::TextContains("[data-key-tip='1']", "Save")),
             Action::Keys("grid", "\u{e00c}"),
             Action::Wait(Check::Value("name-box", "A1")),
             Action::Click("[data-command='studio.make-view']"),
@@ -21824,10 +21825,56 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Text("[data-cell=G3]", "31"),
         ],
     },
+    // U2.05 (dc-sun2w). The Quick Access Toolbar: buttons, digits after Alt and saved order are one list.
+    Case {
+        name: "The Quick Access Toolbar runs by mouse and by Alt digit, and follows the person's saved order",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Into("formula-bar", "5"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "5")),
+            Action::Wait(Check::Js("Save, Undo and Redo stand in the title bar",
+                "[...document.querySelectorAll('.dna-book-mast [data-dnacalc=quick-access][data-position=above] button')].map(b => b.textContent.trim()).join() === 'Save,Undo,Redo'")),
+            Action::Click("[data-dnacalc=quick-access] [data-command='edit.undo']"),
+            Action::Wait(Check::Text("[data-cell=A1]", "")),
+            // Alt, then the digit of the third place.
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}"),
+            Action::Wait(Check::TextContains("[data-key-tip='1']", "Save")),
+            Action::Wait(Check::TextContains("[data-key-tip='3']", "Redo")),
+            Action::Keys("grid", "3"),
+            Action::Wait(Check::Text("[data-cell=A1]", "5")),
+            // The person's order, as another window saved it: Redo first, a separator, Save hidden, below the ribbon.
+            Action::Wait(Check::Js("another window saved a toolbar", r#"
+                (() => {
+                    localStorage.setItem('dna.workspace/1', JSON.stringify({ schema: 'dna.workspace/1', revision: 1,
+                        qat: { position: 'below', placements: [
+                            { key: 'redo', ref: 'edit.redo' }, { key: 'separator', separator: true },
+                            { key: 'save', ref: 'file.save', hidden: true }, { key: 'undo', ref: 'edit.undo' } ] } }));
+                    return true;
+                })()"#)),
+            Action::Reload,
+            RECOVERY_WORKBOOK_READY,
+            Action::Wait(Check::Js("the toolbar is below the ribbon with Redo first",
+                "[...document.querySelectorAll('.dna-book-deck [data-dnacalc=quick-access][data-position=below] button')].map(b => b.textContent.trim()).join() === 'Redo,Undo'")),
+            Action::Wait(Check::Absent(".dna-book-mast [data-dnacalc=quick-access]")),
+            Action::Wait(Check::Js("the slots are the same list",
+                "__dnaProbe().quick_access.slots.map(s => s.separator ? '|' : s.tip + ':' + s.command).join() === '1:edit.redo,|,2:edit.undo'")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}"),
+            Action::Wait(Check::TextContains("[data-key-tip='1']", "Redo")),
+            Action::Wait(Check::TextContains("[data-key-tip='2']", "Undo")),
+            Action::Wait(Check::Absent("[data-key-tip='3']")),
+            Action::Keys("grid", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Js("the saved toolbar is taken away again", "(localStorage.removeItem('dna.workspace/1'), true)"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 570;
+const DIALOG_CASES: usize = 571;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -26329,4 +26376,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-ribbon-tabs", 567),
     dialog_single_case("app-journey", 568),
     dialog_single_case("formula-spelling", 569),
+    dialog_single_case("quick-access", 570),
 ];
