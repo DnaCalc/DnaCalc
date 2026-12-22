@@ -341,6 +341,18 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<f64, WorksheetErrorCode> 
     const MAX_TRIALS: usize = 700;
     const STEP_LIMIT: usize = 500;
     const STEP_TOLERANCE: f64 = 1e-12;
+    // A search out of steps answers when its residual is within 1e-12 of p. The test divides by p, so a
+    // subnormal p is #DIV/0! there (Excel 16.0.20625.20232, dc-51lkt: F.INV(p, 1, 1e9) is #DIV/0! at every
+    // subnormal p and #NUM! from DBL_MIN; F.INV(2^-1074, 2, 100) is #DIV/0!).
+    let out_of_steps = |x: f64, residual: f64| {
+        if p.is_subnormal() {
+            Err(WorksheetErrorCode::Div0)
+        } else if excel_x87_div(residual, p) <= STEP_TOLERANCE {
+            Ok(x)
+        } else {
+            Err(WorksheetErrorCode::Num)
+        }
+    };
     // dc-j9k.558-561, dc-vrs6u. The searched shape must have a finite
     // square and a finite 10/a². Both stores round through x87.
     let square = excel_x87_mul(a, a);
@@ -389,11 +401,7 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<f64, WorksheetErrorCode> 
         // reached decides (BETAINV(1e-228, 30.9, 1e-10) answers, 1e-229 is #NUM!; on 700 fresh crawl
         // rows 0 differ in answer-or-#NUM!, against 2 with the 700-trial cap alone).
         if iters >= STEP_LIMIT {
-            return if best_err <= STEP_TOLERANCE * p {
-                Ok(best_x)
-            } else {
-                Err(WorksheetErrorCode::Num)
-            };
+            return out_of_steps(best_x, best_err);
         }
         if err_df == 0.0 {
             return Ok(best_x);
@@ -435,11 +443,7 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<f64, WorksheetErrorCode> 
         loop {
             trials += 1;
             if trials >= MAX_TRIALS {
-                return if best_err <= 1e-12 * p {
-                    Ok(best_x)
-                } else {
-                    Err(WorksheetErrorCode::Num)
-                };
+                return out_of_steps(best_x, best_err);
             }
             let scaled = flush_subnormal(excel_x87_mul(factor, df));
             if scaled == 0.0 {
@@ -477,7 +481,12 @@ pub(crate) fn beta_inv_kernel(
         return Err(WorksheetErrorCode::Num);
     }
     use crate::ported::excel_numeric::{excel_x87_add, excel_x87_mul, excel_x87_sub};
-    let z = beta_inv_unit_root(probability, alpha, beta)?;
+    // The search's #DIV/0! is #NUM! here: BETAINV(2^-1026, 0.5, 5E+8) where F.INV(2^-1026, 1, 1E+9),
+    // the same search, is #DIV/0! (Excel 16.0.20625.20232, dc-51lkt).
+    let z = beta_inv_unit_root(probability, alpha, beta).map_err(|error| match error {
+        WorksheetErrorCode::Div0 => WorksheetErrorCode::Num,
+        other => other,
+    })?;
     // Only the stored product flushes. A subnormal root can scale up to a
     // normal offset, and cancellation in the final sum can leave a subnormal
     // answer of either sign (dc-tvlcf, Touchstone Excel 16.0.20625).
@@ -612,8 +621,10 @@ fn large_shape_start(shape: f64) -> f64 {
 /// 1 / A0^3 and its sum `x + A0^3 x` stays finite. Excel forms the density before it refuses p = 1
 /// (GAMMA.INV(1,6E+307,2.85) is #DIV/0!) and after the start at the caller's scale (#NUM! at scale
 /// 3), all p-independently, so this set-up stands at entry. The 1.1 x 2 x start #NUM! has no other
-/// place in our solver. Every GAMMA* shape at or above 1E+10 is on the ask service's never-list
-/// (HANG.md), so neither its step nor the scale check below 2.86E+307 can be measured.
+/// place in our solver. Below 2.86E+307 the set-up has nothing to refuse: a start past DBL_MAX at the
+/// caller's scale is there a quantile past it, #NUM! by the last product (GAMMA.INV(0.5,1E+9,1E+300),
+/// GAMMAINV(0.5,5E+9,1E+300)), GAMMAINV(1,100,1E+307) is p = 1's #NUM!, and CHISQ.INV.RT(0.5,5.7E+307) is
+/// the start (Excel 16.0.20625.20232, dc-51lkt).
 pub(crate) fn huge_shape_inverse_error(shape: f64, scale: f64) -> Option<WorksheetErrorCode> {
     use crate::ported::excel_numeric::excel_x87_mul;
     let start = large_shape_start(shape);

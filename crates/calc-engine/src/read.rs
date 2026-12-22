@@ -893,6 +893,12 @@ impl ReferenceCatalog for SnapshotCatalog<'_> {
 }
 
 /// A document table as CalcFml's binding reads it.
+/// Whether formulas bind to the tables `a` as they bind to `b`: the facts binding reads
+/// ([`table_info`]) are the same, whatever the style, filter or labels.
+pub(crate) fn same_table_bindings(a: &[calc_doc_model::Table], b: &[calc_doc_model::Table]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| table_info(a) == table_info(b))
+}
+
 fn table_info(table: &calc_doc_model::Table) -> TableInfo {
     TableInfo {
         name: table.display_name.clone(),

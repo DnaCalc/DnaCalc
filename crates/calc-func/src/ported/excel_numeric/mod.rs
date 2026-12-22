@@ -84,7 +84,6 @@ pub(crate) use x87_chains::{
     excel_beta_basym, excel_beta_bgrat, excel_beta_bgrat_prefactor, excel_beta_bup160_rescaled,
     excel_beta_fraction, excel_beta_power_series, excel_beta_up_sum, excel_deviance_series,
     excel_exp, excel_exp_compensated, excel_exp_of_sum, excel_exp_running, excel_exp_running_over,
-    excel_exp_rz,
     excel_geomean, excel_log, excel_log1p_times, excel_log10,
     excel_rlog1, excel_stirling_recurrence,
 };

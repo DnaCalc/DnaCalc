@@ -439,6 +439,16 @@ impl crate::Registry {
         self.tools.push(tool);
     }
 
+    pub(crate) fn tool_docks(&self) -> impl Iterator<Item = &DockSpec> {
+        self.tools.iter().map(|tool| &tool.dock)
+    }
+
+    /// Decides what this window offers, from what the installation says and what the person saved. Called
+    /// after every command is registered and before anything is mounted.
+    pub fn arrange(&self, session: Session, startup: crate::arrange::Startup) {
+        crate::arrange::install(self, session, startup);
+    }
+
     /// Registers a page that can be opened as a side panel, by the command `panel.<id>`, and placed by a
     /// layout. A name that is taken, or that the shell keeps for itself, is a programming error.
     pub fn page(&mut self, page: PageSpec) {

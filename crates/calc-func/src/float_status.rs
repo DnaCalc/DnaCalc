@@ -336,9 +336,10 @@ pub(crate) fn starting(spelling: &str, services: &EvalServices<'_>) {
 }
 
 /// The functions worked out through one reciprocal: COT of TAN, CSC of SIN, SEC of COS, CSCH of
-/// SINH, SECH of COSH, COTH as 1 + 2/(e^2x - 1) and TANH as SINH/COSH of |x| given x's sign, both
+/// SINH, SECH of COSH, COTH of TANH, and TANH as SINH/COSH of |x| given x's sign, both
 /// e^|x| -+ e^-|x| with e^-|x| the reciprocal, so that with it 0 TANH is sign(x) (the kernel,
-/// `tanh_kernel` in ported/tanh.rs, is that ratio).
+/// `tanh_kernel` in ported/tanh.rs, is that ratio). TANH's reciprocal comes first and lowers the
+/// status, so COTH is then 1/sign(x).
 /// They clear the status in both places, not as they start but as they take that reciprocal
 /// ([`reciprocal_is_zero`]), and again as they end.
 const RECIPROCAL_FORMS: &[&str] = &["COT", "COTH", "CSC", "CSCH", "SEC", "SECH", "TANH"];
@@ -516,9 +517,8 @@ const CRITERION_CHECKS: &[&str] = &[
 // CUBESETCOUNT of text, #N/A (cfr2 fx-fn-9zd-2 0008: `=IF(N1,1,2)*0+IFERROR(CUBESETCOUNT("s")*0,0)+
 // IFERROR(ROUND(5,0)*0,1)` is 0). An error result cannot tell clearing from being checked; they
 // stand with the lookup functions that clear.
-// BETA.DIST is not checked: `=IF(C1,1,2)*0+BETA.DIST(0.5,2,3,TRUE)` is 0.6875 (cfr2 rel-B06-10);
-// that answer cannot tell passing over from clearing, and BETA.DIST and BETADIST stand with the
-// distributions below that pass it over.
+// BETA.DIST passes it over, `=IF($A$1,1,2)*0+IFERROR((BETA.DIST(0.5,2,3,TRUE)="")*0,10)+
+// IFERROR(ROUND(5,0)*0,1)` is 1 (dc-51lkt), and BETADIST stands with it.
 // F.DIST, F.DIST.RT and FDIST pass it over: with I4 = ROUND(8E+307*2,-308),
 // `=IF(I4,1,2)*0+IFERROR((F.DIST(2,3,4,TRUE)="")*0,10)+IFERROR(ROUND(5,0)*0,1)` is 1, alike for
 // F.DIST(2,3,4,FALSE), F.DIST.RT(2,3,4) and FDIST(2,3,4) (cfr2 flag-8).

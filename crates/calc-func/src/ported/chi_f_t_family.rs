@@ -28,24 +28,14 @@ fn validate_nonnegative_x(x: f64) -> Result<f64, WorksheetErrorCode> {
     }
 }
 
-pub fn chisq_pdf_kernel(x: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorCode> {
-    let x = validate_nonnegative_x(x)?;
-    let k = truncate_positive_integer(deg_freedom)?;
-    if x == 0.0 {
-        return if k == 1.0 {
-            // CDF limit is finite but density diverges to +inf; Excel returns #NUM!
-            Err(WorksheetErrorCode::Num)
-        } else if k == 2.0 {
-            Ok(0.5)
-        } else {
-            Ok(0.0)
-        };
-    }
-    // Excel 20527: 513 paired controls, including overflowing direct gamma
-    // normalizers, identify the same stored Poisson-mass density as GAMMA.DIST.
-    crate::ported::beta_gamma_stats_family::gamma_dist_kernel(x, k / 2.0, 2.0, false)
-}
-
+/// `CHISQ.DIST(x, df, cumulative)` is `GAMMA.DIST(x, df/2, 2, cumulative)` with its errors: 88 of 88
+/// cumulative rows across df in {1,2,3,4,5,6,8,10} (Excel 16.0 b20228), where `1 - CHIDIST` holds 49;
+/// 513 paired densities, overflowing gamma normalizers among them (Excel 20527).
+///
+/// The density at 0 with two degrees is its own answer, 1/2, where GAMMA.DIST(0,1,2,FALSE) is #NUM!.
+/// It is no exponential density: at the least normal x both are #NUM!, at a subnormal one #DIV/0!, and
+/// at 1E-17 both fall short of 1/2 by the same 26 ulp, where EXPON.DIST gives 1/2 at all of them
+/// (Excel 16.0.20625.20232, dc-51lkt, 220 of 220).
 pub fn chisq_dist_kernel(
     x: f64,
     deg_freedom: f64,
@@ -53,15 +43,10 @@ pub fn chisq_dist_kernel(
 ) -> Result<f64, WorksheetErrorCode> {
     let x = validate_nonnegative_x(x)?;
     let k = truncate_positive_integer(deg_freedom)?;
-    if cumulative {
-        // CHISQ.DIST(x, df, TRUE) is GAMMA.DIST(x, df/2, 2, TRUE) (live Excel 16.0 b20228: 88 of 88
-        // across df in {1,2,3,4,5,6,8,10}; at df = 1 ERF.PRECISE(SQRT(x/2)) on 154 of 154, where the
-        // stagings SQRT(x)/SQRT(2) and SQRT(x)*(1/SQRT(2)) fail; 1 - CHIDIST is not the CDF, 49 of 88),
-        // a subnormal probability published as zero there.
-        crate::ported::beta_gamma_stats_family::gamma_dist_kernel(x, k / 2.0, 2.0, true)
-    } else {
-        chisq_pdf_kernel(x, k)
+    if !cumulative && x == 0.0 && k == 2.0 {
+        return Ok(0.5);
     }
+    crate::ported::beta_gamma_stats_family::gamma_dist_kernel(x, k / 2.0, 2.0, cumulative)
 }
 
 pub fn chisq_dist_rt_kernel(x: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorCode> {
@@ -1182,11 +1167,11 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn chisq_pdf_x0_df1_returns_num_not_inf() {
-        assert_eq!(chisq_pdf_kernel(0.0, 1.0), Err(WorksheetErrorCode::Num));
+        assert_eq!(chisq_dist_kernel(0.0, 1.0, false), Err(WorksheetErrorCode::Num));
         // df=2 at x=0 is finite (0.5); must not be broken by the fix.
-        assert!((chisq_pdf_kernel(0.0, 2.0).unwrap() - 0.5).abs() < 1e-15);
+        assert!((chisq_dist_kernel(0.0, 2.0, false).unwrap() - 0.5).abs() < 1e-15);
         // df=3 at x=0 is 0.0.
-        assert_eq!(chisq_pdf_kernel(0.0, 3.0), Ok(0.0));
+        assert_eq!(chisq_dist_kernel(0.0, 3.0, false), Ok(0.0));
     }
 
     // BUG-FUNC-039 item 1: F.DIST(0, d1<2, d2, FALSE) -> #NUM!.

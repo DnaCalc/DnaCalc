@@ -51,7 +51,7 @@ pub(crate) fn style_color(color: &PaletteColor) -> Result<StyleColor, Refusal> {
 }
 
 fn resolved(host: &HostState, color: &StyleColor) -> Option<String> {
-    digits(&host.resolved_palette_color(color)?)
+    digits(&host.resolved_style_color(color)?)
 }
 
 /// What a page shows of a tab color. A palette index or an automatic color shows as the color it draws.

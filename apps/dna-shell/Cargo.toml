@@ -29,6 +29,7 @@ cfb = "=0.10.0"
 miniz_oxide = "=0.8.9"
 dna-grid = { path = "../dna-grid" }
 dna-view-classic = { path = "../dna-view-classic" }
+dna-view-explorer = { path = "../dna-view-explorer" }
 dna-view-inspector = { path = "../dna-view-inspector" }
 dna-view-notebook = { path = "../dna-view-notebook" }
 dna-view-app = { path = "../dna-view-app" }

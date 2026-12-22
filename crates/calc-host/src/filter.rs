@@ -1126,15 +1126,6 @@ fn font_color(
     host: &HostState,
     font: Option<&calc_doc_model::Font>,
 ) -> Result<Option<String>, String> {
-    if font.and_then(|f| f.color.as_ref()).is_some_and(|c| {
-        c.theme.as_deref() == Some("1")
-            && c.rgb.is_none()
-            && c.indexed.is_none()
-            && c.tint.as_deref().is_none_or(|v| v.parse::<f64>() == Ok(0.))
-    }) && host.loaded().theme_colors().is_empty()
-    {
-        return Ok(Some("#000000".into()));
-    }
     color_value(host, font.and_then(|f| f.color.as_ref()), Some("#000000"))
 }
 fn fill_color(

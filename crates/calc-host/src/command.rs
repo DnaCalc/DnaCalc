@@ -1349,9 +1349,8 @@ fn stage_slice<T>(
                 .model
                 .definitions()
                 .all_charts()
-                .map(|(_, charts)| charts.len())
-                .sum::<usize>()
-                != host.loaded.sheets().iter().map(|s| s.charts().charts.len()).sum::<usize>();
+                .flat_map(|(_, charts)| charts)
+                .any(|chart| !crate::chart::file_held(host, &chart.part));
             if host.loaded.defined_names_outside_model() != 0
                 || !host.loaded.layout_warnings().is_empty()
                 || host.model.definitions().unloaded_cells().next().is_some()

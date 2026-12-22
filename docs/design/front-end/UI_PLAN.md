@@ -1286,6 +1286,14 @@ stop typing and Bold do not change the workbook during or after Continue.
 
 **dc-rti9g** · Needs U3.02, U3.01, U0.15a
 
+*Built 2026-12-22:* `Range.AutoFit`, `Worksheet.PrintOut` and `PrintPreview` in a macro a page
+runs wait for the page (contract 1.9, `Service::FitContents` and `Service::PrintSheet`). The
+grid measures with the probes of its own AutoFit command, and the print preview serves the
+job without its settings, which cannot change while the macro waits. The browser does not say
+whether its print dialog was cancelled, so a job counts as printed once that dialog closes.
+Sizes measured for another state of the workbook are refused. Not built: copies, page ranges
+and printing a whole workbook or a range, which keep their typed refusals.
+
 `hello:vba-dialogs` and `hello:vba-autofit` disappeared with the old server.
 Extend `calc-host/automation/print.rs`, `calc-skin-host/macros.rs`, `dna-grid/{printing,autofit}.rs`
 and the shell's service handling. Send a stamped print job for PrintOut/PrintPreview or

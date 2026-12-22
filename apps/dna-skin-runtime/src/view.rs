@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use crate::blocks::{BlockSpec, Blocks, Check, Fault, Placement, Region, is_extension_id, is_reserved, valid_name};
 use crate::commands::{Args, CommandArgs, Keymap};
-use crate::strict::{self, Limits, member};
+use crate::strict;
 
 /// The one key profile there is.
 pub const PROFILE: &str = "excel-365-win-en-us";
@@ -111,47 +111,9 @@ impl Installed {
     }
 }
 
-/// Reads a document and gives every part of it a type. Sizes are bounded, no member is written twice, and no
-/// member is there that nothing reads.
+/// Reads a view and gives every part of it a type.
 pub fn parse(source: &str) -> Result<ViewManifest, Fault> {
-    let value = strict::parse(source, Limits::default())?;
-    let view: ViewManifest = serde_path_to_error::deserialize(&value).map_err(|error| {
-        let path = error.path().to_string();
-        Fault { path: if path == "." { "$".into() } else { path }, reason: error.into_inner().to_string() }
-    })?;
-    let kept = serde_json::to_value(&view).expect("a view is plain data");
-    match unread(&value, &kept, "") {
-        Some(path) => Err(Fault { path, reason: "Nothing reads this member".into() }),
-        None => Ok(view),
-    }
-}
-
-/// The first member of `written` that the typed document does not hold. An empty member that is left out when
-/// the document is written again says nothing, and is no fault.
-fn unread(written: &Value, kept: &Value, path: &str) -> Option<String> {
-    match (written, kept) {
-        (Value::Object(written), Value::Object(kept)) => written.iter().find_map(|(name, value)| {
-            let at = member(path, name);
-            match kept.get(name) {
-                Some(kept) => unread(value, kept, &at),
-                None => {
-                    let empty = match value {
-                        Value::Null | Value::Bool(false) => true,
-                        Value::Array(list) => list.is_empty(),
-                        Value::Object(members) => members.is_empty(),
-                        _ => false,
-                    };
-                    (!empty).then_some(at)
-                }
-            }
-        }),
-        (Value::Array(written), Value::Array(kept)) => written
-            .iter()
-            .zip(kept)
-            .enumerate()
-            .find_map(|(index, (value, kept))| unread(value, kept, &format!("{path}[{index}]"))),
-        _ => None,
-    }
+    strict::read(source)
 }
 
 /// Every problem in the view apart from its theme, in reading order. Empty when it can open.
