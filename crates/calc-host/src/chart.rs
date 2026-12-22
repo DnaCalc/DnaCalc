@@ -243,6 +243,8 @@ pub struct ChartView {
     pub date_system: calc_func::locale::DateSystem,
     /// The theme's accent colours, accent1 to accent6, `RRGGBB`: a varied plot's point colours.
     pub palette: Vec<String>,
+    /// The theme's typeface for text, of a chart that names none.
+    pub body_font: String,
     /// Default chart text style.
     pub text_style: calc_doc_model::ChartTextStyle,
     /// Text style overrides keyed by chart element.
@@ -268,6 +270,22 @@ impl HostState {
         match self.loaded.theme_colors() {
             [] => &OFFICE,
             own => own,
+        }
+    }
+
+    /// The typeface a chart's or a shape's text has: its own, or the theme's where it names none or names the theme's
+    /// (`+mn-lt` for text, `+mj-lt` for headings). Without one there, the Office theme's of current Excel.
+    pub fn theme_typeface(&self, named: Option<&str>) -> String {
+        let heading = match named {
+            Some(name) if name.starts_with("+mj") => true,
+            Some(name) if !name.is_empty() && !name.starts_with("+mn") => return name.to_owned(),
+            _ => false,
+        };
+        let own = &self.loaded.theme_fonts()[usize::from(!heading)];
+        if own.is_empty() {
+            if heading { "Aptos Display" } else { "Aptos Narrow" }.to_owned()
+        } else {
+            own.clone()
         }
     }
 
@@ -643,11 +661,18 @@ impl HostState {
                                 scheme(c)
                             }
                         });
+                        if font.family.as_deref().is_some_and(|name| name.starts_with('+')) {
+                            font.family = Some(self.theme_typeface(font.family.as_deref()));
+                        }
                         (key.clone(), font)
                     })
                     .collect(),
+                body_font: self.theme_typeface(None),
                 text_style: {
                     let mut style = chart.text_style.clone();
+                    if style.family.as_deref().is_some_and(|name| name.starts_with('+')) {
+                        style.family = Some(self.theme_typeface(style.family.as_deref()));
+                    }
                     style.color = style.color.as_ref().and_then(|c| {
                         if c.len() == 6 && c.bytes().all(|b| b.is_ascii_hexdigit()) {
                             Some(c.clone())

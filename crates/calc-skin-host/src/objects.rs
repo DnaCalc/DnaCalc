@@ -140,8 +140,9 @@ pub(crate) fn worksheet_objects(
         let mut object = drawing(host, sheet, shape, meter)?;
         object.layer = layer(&|(id, _)| *id == shape.id);
         if shape.kind != ShapeKind::Picture
-            && let Some(appearance) = crate::drawn::drawn(shape, host.theme_colours(), host.theme_line_widths())
+            && let Some(mut appearance) = crate::drawn::drawn(shape, host.theme_colours(), host.theme_line_widths())
         {
+            crate::drawn::name_typeface(&mut appearance, &host.theme_typeface(None));
             meter.charge_payload(serde_json::to_vec(&appearance).map_or(0, |json| json.len() as u64))?;
             object.appearance = Some(Box::new(appearance));
         }

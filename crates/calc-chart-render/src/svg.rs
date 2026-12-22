@@ -271,17 +271,10 @@ pub fn chart_comparison_svg(
 fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usize>) -> String {
     let mut svg = String::new();
     let text_pixels = font_pixels(chart);
-    let family = chart
-        .text_style
-        .family
-        .as_ref()
-        .map(|s| {
-            format!(
-                "\"{}\",Calibri,'Segoe UI',system-ui,sans-serif",
-                s.replace('\\', "\\\\").replace('"', "\\\"")
-            )
-        })
-        .unwrap_or_else(|| "Calibri,'Segoe UI',system-ui,sans-serif".into());
+    let family = format!(
+        "\"{}\",Calibri,'Segoe UI',system-ui,sans-serif",
+        chart.text_style.family.as_ref().unwrap_or(&chart.body_font).replace('\\', "\\\\").replace('"', "\\\"")
+    );
     let weight = if chart.text_style.bold == Some(true) {
         "700"
     } else {

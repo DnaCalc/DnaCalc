@@ -7336,6 +7336,11 @@ fn dc_qmzzl__chart_scheme_colours_keep_their_modifiers() {
         .find_map(|s| book.host().charts(s.id()).0.into_iter().find(|c| c.part == "xl/charts/chart1.xml").map(|c| (s.id(), c)))
         .unwrap();
     assert_eq!(chart.text_style.color.as_deref(), Some("595959"));
+    // dc-to9xy: without a theme part the fonts are the Office theme's.
+    let blank = session(&calc_host::blank_package());
+    let named = |name| blank.host().theme_typeface(name);
+    assert_eq!([named(None), named(Some("+mn-lt")), named(Some("+mj-lt")), named(Some("Arial"))],
+        ["Aptos Narrow", "Aptos Narrow", "Aptos Display", "Arial"]);
     assert_eq!(chart.plots[0].series[0].color, "264478");
     let revision = book.host().revision().get();
     let result = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::ChartProperties {
