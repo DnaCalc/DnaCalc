@@ -46,6 +46,21 @@ Public Sub Handled()
  Range(\"C1\").Value = MsgBox(\"One\")
  Range(\"C2\").Value = Err.Number
 End Sub
+Public Sub Typed()
+ Dim answer As Variant, picked As Range
+ Bump \"A1\"
+ answer = Application.InputBox(\"How many?\", \"Count\", 3, Type:=1)
+ Range(\"B1\").Value2 = TypeName(answer) & \" \" & answer
+ answer = Application.InputBox(\"Name\")
+ Range(\"B2\").Value2 = TypeName(answer) & \" \" & answer
+ Set picked = Application.InputBox(\"Where?\", Default:=Range(\"A1:A2\"), Type:=8)
+ Range(\"B3\").Value2 = picked.Address & \" \" & picked.Cells(1, 1).Value2
+ answer = Application.InputBox(\"Table\", Type:=64 + 4)
+ Range(\"C1\").Value2 = UBound(answer, 1) & \"x\" & UBound(answer, 2) & \" \" & answer(2, 1)
+ answer = Application.InputBox(\"Last\", Type:=1 + 2)
+ Range(\"C2\").Value2 = TypeName(answer) & \" \" & answer
+ Bump \"A2\"
+End Sub
 Public Sub Nested()
  Range(\"D1\").Value = 1
 End Sub
@@ -170,6 +185,45 @@ impl Bench {
         };
         self.ask(WorkbookRequest::Run(Operation::RestoreCheckpoint { workbook, entry })).unwrap();
     }
+}
+
+/// `Application.InputBox` returns what its `Type` asks for, read on the host; an entry of another kind leaves it open.
+#[test]
+fn application_input_box_takes_the_kinds_of_its_type() {
+    let bench = Bench::new();
+    let (run, reply) = bench.start("Typed");
+    assert!(reply.is_none(), "{reply:?}");
+    let entry = |text: &str| SurfaceAnswer::Value(PromptValue::Entry(text.into()));
+    let wrong = |prompt: &SurfaceRequest, text: &str| {
+        let refused = bench.answer(prompt, entry(text));
+        assert!(matches!(refused, Err(Refusal::SurfaceRefused { why: SurfaceFault::WrongType, .. })), "{text}: {refused:?}");
+    };
+    let count = bench.prompt();
+    assert_eq!(count.body, SurfaceBody::Prompt(Prompt::ApplicationInput {
+        title: Some("Count".into()),
+        prompt: "How many?".into(),
+        default: Some(PromptValue::Text("3".into())),
+        position: None,
+        help: None,
+        type_mask: 1,
+    }));
+    wrong(&count, "many");
+    wrong(&count, "TRUE");
+    bench.answer(&count, entry("=A1+11")).unwrap();
+    bench.answer(&bench.prompt(), entry("12")).unwrap();
+    let place = bench.prompt();
+    assert!(matches!(&place.body, SurfaceBody::Prompt(Prompt::ApplicationInput { default: Some(PromptValue::Text(text)), type_mask: 8, .. })
+        if text.ends_with("!$A$1:$A$2")), "{place:?}");
+    wrong(&place, "12");
+    wrong(&place, "nowhere");
+    bench.answer(&place, entry("=$A$1:$B$2")).unwrap();
+    let table = bench.prompt();
+    wrong(&table, "text");
+    bench.answer(&table, entry("={1,2;3,4}")).unwrap();
+    bench.answer(&bench.prompt(), SurfaceAnswer::Cancelled).unwrap();
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.cells(), ["1", "1", "", "Double 12", "String 12", "$A$1:$B$2 1"]);
+    assert_eq!((bench.cell(1, 3), bench.cell(2, 3)), ("2x2 3".into(), "Boolean False".into()));
 }
 
 #[test]

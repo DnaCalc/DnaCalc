@@ -28,6 +28,28 @@ fn optional_dialog_text(value: &AutoValue) -> Result<Option<String>, AutoError> 
     }
 }
 
+fn dialog_number(value: &AutoValue) -> Result<f64, AutoError> {
+    match value {
+        AutoValue::I2(v) => Ok(f64::from(*v)),
+        AutoValue::I4(v) => Ok(f64::from(*v)),
+        AutoValue::R4(v) => Ok(f64::from(*v)),
+        AutoValue::R8(v) => Ok(*v),
+        AutoValue::Text(_) => value.as_text().and_then(|text| text.trim().parse().ok()).ok_or_else(geometry::type_mismatch),
+        _ => Err(geometry::type_mismatch()),
+    }
+}
+
+/// `areas` of the worksheet `sheet` as reference text: `'Q1 data'!$A$1:$B$2,'Q1 data'!$D$4`.
+pub fn qualified_address(sheet: &str, areas: &[GridArea]) -> String {
+    let quoted = if calc_func::sheet_name_needs_quotes(sheet) {
+        format!("'{}'", sheet.replace('\'', "''"))
+    } else {
+        sheet.to_owned()
+    };
+    let areas: Vec<_> = areas.iter().map(|area| format!("{quoted}!{}", crate::print_members::area_text(area))).collect();
+    areas.join(",")
+}
+
 impl WorkbookAutomation {
     pub(super) fn register_application(handlers: &mut Handlers<Self>) {
         handlers.on(
@@ -151,6 +173,7 @@ impl WorkbookAutomation {
             InvokeKind::Method,
             Self::get_open_filename,
         );
+        handlers.on("Application", "InputBox", InvokeKind::Method, Self::input_box);
         handlers.on(
             "Application",
             "GetSaveAsFilename",
@@ -383,6 +406,63 @@ impl WorkbookAutomation {
                 Some(path) => Ok(AutoValue::text(&path)),
             }
         })
+    }
+
+    /// `Application.InputBox(Prompt, Title, Default, Left, Top, HelpFile, HelpContextID, Type)`
+    /// (Microsoft Learn, Application.InputBox method).
+    fn input_box(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.is_empty() || call.args.len() > 8 {
+            return Err(geometry::bad_count());
+        }
+        let text = |index: usize| match call.arg(index) {
+            AutoValue::Missing | AutoValue::Empty => Ok(None),
+            AutoValue::Text(_) => Ok(call.arg(index).as_text()),
+            AutoValue::Bool(value) => Ok(Some(if *value { "TRUE" } else { "FALSE" }.to_owned())),
+            other => dialog_number(other).map(|number| Some(number.to_string())),
+        };
+        let number = |index: usize| match call.arg(index) {
+            AutoValue::Missing | AutoValue::Empty => Ok(None),
+            other => dialog_number(other).map(Some),
+        };
+        let default = match call.arg(2) {
+            AutoValue::Object(ObjectRef {
+                key: ObjectKey::Range(reference) | ObjectKey::RangeView { reference, .. },
+                ..
+            }) if self.owns_range(reference) => {
+                let mut address = String::new();
+                self.with_target(target, |access, meta| {
+                    let reference = self.resolve(access, reference)?;
+                    address = qualified_address(&sheet_name(meta, reference.sheet())?, reference.areas());
+                    Ok(AutoValue::Empty)
+                })?;
+                Some(address)
+            }
+            _ => text(2)?,
+        };
+        let (left, top) = (number(3)?, number(4)?);
+        let kinds = number(7)?.unwrap_or(2.0);
+        if kinds.fract() != 0.0 || !(0.0..=127.0).contains(&kinds) || kinds as u16 & 32 != 0 {
+            return Err(AutoError::excel(1004, ""));
+        }
+        let question = InputBoxQuestion {
+            prompt: text(0)?.ok_or_else(geometry::type_mismatch)?,
+            title: text(1)?,
+            default,
+            position: (left.is_some() || top.is_some()).then(|| (left.unwrap_or(0.0), top.unwrap_or(0.0))),
+            help: text(5)?.map(|file| Ok::<_, AutoError>((file, number(6)?.unwrap_or(0.0) as i32))).transpose()?,
+            type_mask: kinds as u16,
+        };
+        match self.host.input_box(&question)? {
+            InputBoxAnswer::Cancelled => Ok(AutoValue::Bool(false)),
+            InputBoxAnswer::Value(value) => Ok(value),
+            InputBoxAnswer::Range(address) => {
+                self.with_target(target, |access, meta| {
+                    let Call { interface, member, lcid, .. } = *call;
+                    let args = vec![AutoValue::text(&address)];
+                    self.get_range(access, meta, None, &Call { interface, member, args, lcid })
+                })
+            }
+        }
     }
 
     fn get_save_as_filename(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {

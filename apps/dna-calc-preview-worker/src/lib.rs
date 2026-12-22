@@ -1,7 +1,7 @@
 //! The browser carrier for level-one workbook serving: the runtime is built first and the page attaches
 //! to it as a face (HOST_LAYERS 4.9, 8.2). The wasm entry point is in `bin/`; this part is portable.
 use calc_host::automation::HostRuntime;
-use calc_host::portability::{HostKind, HostProfile};
+use calc_host::portability::{HostKind, HostProfile, Need, Provision};
 use calc_host::{
     FormatProfile, HostOptions, HostSession, MemorySource, OpenPolicy, WorkBudget, blank_package,
 };
@@ -53,12 +53,17 @@ pub fn build(language: Option<&str>) -> Result<Hosted, String> {
     .map_err(|error| format!("{error:?}"))?;
     session.set_calculation_budget(WorkBudget::evaluations(64));
     let workbook = runtime.adopt(Rc::new(RefCell::new(session)));
-    let host = SkinHost::attach(runtime.clone(), workbook, false, HostProfile::new(HostKind::local()))
+    let host = SkinHost::attach(runtime.clone(), workbook, false, host_profile())
         .ok_or("the runtime did not hold the new workbook")?;
     // The browser hands over a file's name and bytes and nothing on where it came from.
     host.start_file_macros(MacroCarrier::Page, MacroPolicy::default(), FileOrigin::Unknown)
         .map_err(|why| format!("macro policy: {why:?}"))?;
     Ok(Hosted { runtime, host: Rc::new(host), workbook })
+}
+
+/// The page shows a macro's prompts, and the macro waits for the answer without holding the worker.
+fn host_profile() -> HostProfile {
+    HostProfile::new(HostKind::local()).with_provision(Need::Dialog, Provision::Host)
 }
 
 #[cfg(test)]

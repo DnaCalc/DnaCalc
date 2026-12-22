@@ -80,6 +80,17 @@ pub enum DialogQuestion {
         position: Option<(f64, f64)>,
         help: Option<DialogHelp>,
     },
+    /// The host application's own input box, `Application.InputBox`.
+    ApplicationInput {
+        prompt: String,
+        title: Option<String>,
+        default: Option<String>,
+        /// Points from the left and top of the screen.
+        position: Option<(f64, f64)>,
+        help: Option<DialogHelp>,
+        /// The sum of the kinds of value it accepts.
+        type_mask: u16,
+    },
 }
 
 /// The help file and context number a prompt's Help button opens.
@@ -90,13 +101,17 @@ pub struct DialogHelp {
 }
 
 /// What a paused run is given for its prompt.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub enum DialogReply {
     /// A `MsgBox` result.
     Button(i32),
     /// The text of an `InputBox`.
     Text(String),
-    /// Cancel in an `InputBox`, which VBA gets as empty text.
+    /// A value of `Application.InputBox`.
+    Value(calc_object_model::AutoValue),
+    /// The address of the range picked for `Application.InputBox`, with its worksheet.
+    Range(String),
+    /// Cancel, which VBA gets as empty text from its own `InputBox`.
     Cancelled,
     /// The prompt could not be shown: the call fails as it does where there are no dialogs.
     Unavailable,
@@ -121,7 +136,7 @@ pub(crate) fn exchanging<T>(exchange: &RefCell<Exchange>, call: impl FnOnce() ->
 /// parks the run at this call when it can wait, and otherwise reaches VBA.
 fn ask(
     member: &'static str,
-    prompt: &Variant,
+    prompt: Option<String>,
     question: impl FnOnce(String) -> Option<DialogQuestion>,
 ) -> Option<Result<DialogReply, &'static str>> {
     if !WAITING.is_set() {
@@ -129,7 +144,6 @@ fn ask(
     }
     Some(WAITING.with(|exchange| {
         let mut exchange = exchange.borrow_mut();
-        let prompt = text_argument(prompt);
         let record = |exchange: &mut Exchange, answer| {
             exchange.calls.push(DialogCall { member, prompt: prompt.clone(), answer });
         };
@@ -139,6 +153,8 @@ fn ask(
             let answer = match &reply {
                 DialogReply::Button(button) => Some(DialogAnswer::Button(*button)),
                 DialogReply::Text(text) => Some(DialogAnswer::Text(text.clone())),
+                DialogReply::Value(value) => Some(DialogAnswer::Text(value.as_text().unwrap_or_else(|| format!("{value:?}")))),
+                DialogReply::Range(address) => Some(DialogAnswer::Text(address.clone())),
                 DialogReply::Cancelled => Some(DialogAnswer::Text(String::new())),
                 DialogReply::Unavailable => None,
             };
@@ -175,7 +191,7 @@ fn long_argument(value: &Variant) -> Option<i32> {
 /// VBA's `MsgBox` in the host the running macro has: `None` leaves it to the platform.
 pub(crate) fn msg_box(call: &MsgBoxCall) -> Result<Option<Variant>, &'static str> {
     let buttons = long_argument(&call.buttons).unwrap_or(0);
-    let asked = ask("MsgBox", &call.prompt, |prompt| {
+    let asked = ask("MsgBox", text_argument(&call.prompt), |prompt| {
         // The button sets VBA documents: vbOKOnly (0) to vbRetryCancel (5).
         (buttons & 0xf <= 5).then(|| DialogQuestion::MsgBox {
             prompt,
@@ -194,7 +210,7 @@ pub(crate) fn msg_box(call: &MsgBoxCall) -> Result<Option<Variant>, &'static str
 
 /// VBA's `InputBox` in the host the running macro has: `None` leaves it to the platform.
 pub(crate) fn input_box(call: &InputBoxCall) -> Result<Option<Variant>, &'static str> {
-    let asked = ask("InputBox", &call.prompt, |prompt| {
+    let asked = ask("InputBox", text_argument(&call.prompt), |prompt| {
         let default = text_argument(&call.default).unwrap_or_default();
         // Twips: 20 to the point.
         let place = |value: &Variant| long_argument(value).map(|twips| f64::from(twips) / 20.0);
@@ -215,6 +231,12 @@ pub(crate) fn input_box(call: &InputBoxCall) -> Result<Option<Variant>, &'static
         Some(Err(reason)) => Err(reason),
         None => inputbox(&call.prompt, &call.default),
     }
+}
+
+/// `Application.InputBox` in a run whose page answers later; `None` where there is no such run.
+pub fn application_input(question: &DialogQuestion) -> Option<Result<DialogReply, &'static str>> {
+    let DialogQuestion::ApplicationInput { prompt, .. } = question else { return None };
+    ask("Application.InputBox", Some(prompt.clone()), |_| Some(question.clone()))
 }
 
 scoped_tls_hkt::scoped_thread_local!(static ACTIVE: for<'a> (
