@@ -4,6 +4,8 @@ use crate::{Backend, LoadContext, Module, OwnedSession, UserFunctions};
 use std::{collections::BTreeMap, rc::Rc};
 mod sheet_controls;
 mod source;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod com_matrix;
 #[cfg(test)]
 mod tests;
 pub use source::{
