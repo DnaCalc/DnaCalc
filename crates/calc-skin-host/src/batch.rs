@@ -663,7 +663,7 @@ fn grouped_sheet(change: &Change) -> Option<SheetId> {
         | ModelChange::FlashFill { selected: area }
         | ModelChange::ExtendFill { to: area, .. }
         | ModelChange::ExtendFillWithChoice { to: area, .. } => one(&[*area]),
-        ModelChange::FormatCells { areas, .. } | ModelChange::MergeAcross { areas } => one(areas),
+        ModelChange::FormatCells { areas, .. } | ModelChange::MergeAcross { areas } | ModelChange::Clear { areas, .. } => one(areas),
         ModelChange::GroupBands { sheet, .. }
         | ModelChange::OutlineDetail { sheet, .. }
         | ModelChange::OutlineLevel { sheet, .. }
@@ -1464,11 +1464,13 @@ fn prepare_one(
                     let down = fill_axis(from, to)?;
                     let held = state.session(); let host = held.host();
                     let plan = match change {
-                        ModelChange::ExtendFill { invert_series, .. } => {
-                            prepare_fill_handle(host, from, to, down, *invert_series)
-                        }
-                        ModelChange::ExtendFillWithChoice { choice, .. } => {
-                            prepare_fill_handle_choice(host, from, to, down, *choice)
+                        ModelChange::ExtendFill {
+                            invert_series,
+                            lists,
+                            ..
+                        } => prepare_fill_handle(host, from, to, down, *invert_series, lists),
+                        ModelChange::ExtendFillWithChoice { choice, lists, .. } => {
+                            prepare_fill_handle_choice(host, from, to, down, *choice, lists)
                         }
                         _ => unreachable!("only Fill Handle commands enter this arm"),
                     }.map_err(|reason| Refusal::Excel { reason })?;
@@ -1629,13 +1631,29 @@ fn prepare_one(
                 ModelChange::FilterByCell { at, by } => {
                     require_current_model(request, base.model)?;
                     let at = cell(*at)?;
-                    let by = match by {
-                        CellFilter::Value => calc_host::SelectedCellFilter::Value,
-                        CellFilter::Fill => calc_host::SelectedCellFilter::Fill,
-                        CellFilter::Font => calc_host::SelectedCellFilter::Font,
-                    };
-                    edits.extend(calc_host::prepare_filter_by_cell(state.session().host(), at, by)
-                        .map_err(|reason| Refusal::Excel { reason })?);
+                    let held = state.session();
+                    let host = held.host();
+                    edits.extend(
+                        match by {
+                            CellFilter::Value => calc_host::prepare_filter_by_cell(
+                                host,
+                                at,
+                                calc_host::SelectedCellFilter::Value,
+                            ),
+                            CellFilter::Fill => calc_host::prepare_filter_by_cell(
+                                host,
+                                at,
+                                calc_host::SelectedCellFilter::Fill,
+                            ),
+                            CellFilter::Font => calc_host::prepare_filter_by_cell(
+                                host,
+                                at,
+                                calc_host::SelectedCellFilter::Font,
+                            ),
+                            CellFilter::Icon => calc_host::prepare_filter_by_icon(host, at),
+                        }
+                        .map_err(|reason| Refusal::Excel { reason })?,
+                    );
                     filter_sheets.insert(at.sheet());
                 }
                 ModelChange::SetColumnFilter { at, values, blank, clear } => {
@@ -1816,6 +1834,16 @@ fn prepare_one(
                     areas.extend(touched.iter().copied());
                     ranges_with_metadata.extend(touched);
                 }
+                ModelChange::Clear { areas: selected, what } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Clear cells as one workbook change"));
+                    }
+                    let (prepared, touched) = crate::cell_format::clear(state, selected, *what)?;
+                    edits.extend(prepared);
+                    areas.extend(touched.iter().copied());
+                    ranges_with_metadata.extend(touched);
+                }
                 ModelChange::MergeAcross { areas: selected } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
@@ -1900,7 +1928,37 @@ fn prepare_one(
                     edits.extend(state.session().prepare_pivot_refresh(at.sheet(), &table.part).map_err(refusal)?);
                     pivot_cache = Some(table.cache_id);
                 }
-                ModelChange::SortRows { selected, keys, header, case_sensitive } => {
+                ModelChange::SortOnTop { selected, at, by } => {
+                    require_current_model(request, base.model)?;
+                    let (selected, at) = (grid_area(*selected)?, cell(*at)?);
+                    let held = state.session();
+                    let host = held.host();
+                    if host.sheet_contents_protected(selected.sheet()) {
+                        return Err(unavailable("dc-s2xup", "Sorting a protected worksheet"));
+                    }
+                    let by = match by {
+                        CellFilter::Value => {
+                            return Err(invalid("Choose a fill, font color or icon to put on top"));
+                        }
+                        CellFilter::Fill => calc_host::MarkKind::Fill,
+                        CellFilter::Font => calc_host::MarkKind::Font,
+                        CellFilter::Icon => calc_host::MarkKind::Icon,
+                    };
+                    let (sorted, area) =
+                        calc_host::prepare_sort_on_top(host, selected, at, by, base.model.0)
+                            .map_err(|reason| Refusal::Excel { reason })?;
+                    edits.extend(sorted);
+                    areas.push(area);
+                    if !ranges_with_metadata.contains(&area) {
+                        ranges_with_metadata.push(area);
+                    }
+                }
+                ModelChange::SortRows {
+                    selected,
+                    keys,
+                    header,
+                    case_sensitive,
+                } => {
                     require_current_model(request, base.model)?;
                     let selected = grid_area(*selected)?;
                     let held = state.session(); let host = held.host();

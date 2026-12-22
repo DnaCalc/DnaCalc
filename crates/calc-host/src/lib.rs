@@ -137,10 +137,13 @@ mod format;
 mod format_edges;
 pub use filter::current_region;
 pub use filter::{
-    AutoFilter, FilterChange, FilterCriteria, FilterOperator, FilterPredicate, filter_header_area,
-    filter_header_values, filter_values, filter_values_for, prepare_filter_header, prepare_filter_reapply,
-    prepare_filter_by_cell, prepare_filter_toggle, SelectedCellFilter,
+    AutoFilter, FilterChange, FilterCriteria, FilterOperator, FilterPredicate, MarkKind,
+    SelectedCellFilter, filter_header_area, filter_header_values, filter_values, filter_values_for,
+    prepare_filter_by_cell, prepare_filter_by_icon, prepare_filter_header, prepare_filter_reapply,
+    prepare_filter_toggle,
 };
+mod clear;
+pub use clear::{ClearWhat, prepare_clear};
 mod merge;
 pub use merge::{merge_discards, prepare_block_merges};
 mod model_clock;
@@ -177,7 +180,7 @@ pub mod search;
 pub use actions::{
     ChartSeriesSource, ConditionalChange, PivotValueField, SheetChange, SortKey, SortOptions,
     StyleChange, WorkbookCommand, conditional_fill, prepare_axis_sizes, prepare_column_visibility,
-    prepare_row_visibility, prepare_sort_rows, stored_axis_size,
+    prepare_row_visibility, prepare_sort_on_top, prepare_sort_rows, stored_axis_size,
 };
 pub use calc_session_types::FillHandleChoice;
 pub use paste::{
@@ -299,7 +302,7 @@ pub use calc_fml::reference::TextReference as ReferenceTarget;
 
 mod presentation_commands;
 mod sheet_protection;
-pub use sheet_protection::{Allow, Editor, ProtectedEdit, SheetProtection};
+pub use sheet_protection::{Allow, Editor, ProtectSheet, ProtectedEdit, ProtectionRefusal, SheetProtection};
 pub use calc_engine::{
     AdmissionReceipt, CalcCommandId, CalcEvent, CalcPassId, CalcScope, CompletionReceipt,
     EvalSelection, ResultStamp,

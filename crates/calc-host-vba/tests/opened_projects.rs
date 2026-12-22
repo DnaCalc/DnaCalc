@@ -5833,6 +5833,56 @@ fn an_auto_open_writes_fields_with_a_bang_inside_a_with_block() {
     }
 }
 
+/// dc-hgdyh: an Auto_Open that waits a second goes on and writes its cells. Nobody takes the run on later here, so the
+/// call holds the thread. Native-only: a browser's worker cannot.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn an_auto_open_waits_a_second_and_then_writes_a_cell() {
+    use calc_doc::{SourceModule, SourceModuleKind, source_vba_package};
+    // Now has whole seconds, so a second from Now is up to a second away; the wait begins at the start of one.
+    let main = "Private seconds As Double, arrived As Variant\nSub Auto_Open()\n Dim start As Date, began As Double\n \
+                start = Now\n Do While Now = start: Loop\n began = Timer\n \
+                arrived = Application.Wait(Now() + TimeValue(\"0:00:01\"))\n seconds = Timer - began\n \
+                If seconds < 0 Then seconds = seconds + 86400\n Range(\"A1\").Value = \"written\"\nEnd Sub\n\
+                Public Function Trail() As String\n \
+                Trail = Range(\"A1\").Value & TypeName(arrived) & arrived & (seconds > 0.9)\nEnd Function\n";
+    let bytes =
+        source_vba_package(&[SourceModule { name: "Module1", kind: SourceModuleKind::Standard, source: main }]).unwrap();
+    assert_trail(&bytes, "writtenBooleanTrueTrue");
+}
+
+/// dc-hgdyh: where the call holds the thread, the application's window is served meanwhile and can stop the wait.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_wait_that_holds_the_thread_can_be_stopped() {
+    use calc_doc::{SourceModule, SourceModuleKind, source_vba_package};
+    use std::{cell::Cell, rc::Rc};
+    let main = "Public Function Waited() As String\n On Error Resume Next\n \
+                Waited = \"none\"\n Waited = Application.Wait(Now() + 1)\n Waited = Waited & Err.Number\nEnd Function\n";
+    let bytes =
+        source_vba_package(&[SourceModule { name: "Module1", kind: SourceModuleKind::Standard, source: main }]).unwrap();
+    for backend in backends() {
+        let (runtime, served) = (calc_host::automation::HostRuntime::new(), Rc::new(Cell::new(0)));
+        let turns = served.clone();
+        runtime.set_wait_pump(move || {
+            turns.set(turns.get() + 1);
+            turns.get() == 3
+        });
+        let mut session = opened(&bytes, "held.xlsm");
+        let placement = calc_host_vba::Placement::new_book_in(&runtime);
+        let project =
+            calc_host_vba::open_file_project(&placement, &grant(), &mut session, "held.xlsm", 1_000_000, Some(backend))
+                .unwrap()
+                .expect("the file has a project");
+        assert_eq!(
+            project.run_procedure(&mut session, "Module1.Waited", &[]).outcome,
+            calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Text("none18".into())),
+            "{backend:?}"
+        );
+        assert_eq!(served.get(), 3, "{backend:?}");
+    }
+}
+
 /// dc-z07hc: asked about a cell, IsError, IsNull, IsEmpty, IsNumeric, IsDate and VarType answer for its value, and TypeName
 /// for the Range. Excel 16.0 build 20625, 2026-12-22 (the bang1 Windows lane's answers and iserror.xlsm).
 #[cfg(not(target_arch = "wasm32"))]

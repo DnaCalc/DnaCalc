@@ -263,9 +263,7 @@ fn parse(xml: &XmlPart) -> Result<Vec<load::ConditionalFormat>, String> {
         for rule in &mut block.rules {
             if let Some(ext) = rule.extension_id.as_ref().and_then(|id| extensions.get(id)) {
                 if let Some(bar) = rule.data_bar.as_mut() {
-                    bar.min_length = ext.min_length;
-                    bar.max_length = ext.max_length;
-                    bar.gradient = ext.gradient;
+                    ext.apply(bar);
                 }
             }
         }
@@ -399,6 +397,7 @@ pub fn new_conditional_rule(
 }
 
 /// A standard non-visual rule, whose formulas have already passed the host formula route.
+/// `operator` is what the kind tests with: a comparison, the text of `containsText`, the period of `timePeriod`.
 pub fn new_condition_rule(
     areas: Vec<GridArea>,
     kind: &str,
@@ -434,6 +433,15 @@ pub fn new_condition_rule(
             (kind, format!(" operator=\"{operator}\""))
         }
         "expression" if formulas.len() == 1 => (kind, String::new()),
+        "containsText" if formulas.len() == 1 && !operator.is_empty() => {
+            let mut text = Vec::new();
+            super::text::xstring_attribute(&operator.encode_utf16().collect::<Vec<_>>(), &mut text);
+            let text = String::from_utf8(text).expect("XML writer emits UTF-8");
+            (kind, format!(" operator=\"containsText\" text={text}"))
+        }
+        "timePeriod" if formulas.len() == 1 && operator.bytes().all(|b| b.is_ascii_alphanumeric()) => {
+            (kind, format!(" timePeriod=\"{operator}\""))
+        }
         "top10" | "bottom10"
             if formulas.is_empty() && (1..=if percent { 100 } else { 1000 }).contains(&rank) =>
         {

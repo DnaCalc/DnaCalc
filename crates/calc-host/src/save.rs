@@ -253,6 +253,7 @@ pub fn prepare_save_with_cache_policy(
 pub(crate) fn effective_save_policy(host: &HostState, policy: &SavePolicy) -> SavePolicy {
     if host.overrides().borrow().is_empty()
         && host.sheet_protection_saves.is_empty()
+        && host.book_protection.is_none()
         && host.display_objects.is_none()
     {
         return policy.clone();
@@ -267,6 +268,7 @@ pub(crate) fn effective_save_policy(host: &HostState, policy: &SavePolicy) -> Sa
             sheets: BTreeMap::new(),
             display_objects: None,
             protections: BTreeMap::new(),
+            book_protection: None,
         });
     for (&sheet, o) in host.overrides().borrow().iter() {
         let Some(view) = host.sheet_view(sheet) else {
@@ -311,17 +313,11 @@ pub(crate) fn effective_save_policy(host: &HostState, policy: &SavePolicy) -> Sa
     }
     views.display_objects = host.display_objects.or(views.display_objects);
     for (&sheet, saved) in &host.sheet_protection_saves {
-        let Some(name) = host
-            .model
-            .sheet_by_id(sheet)
-            .map(|s| s.name().text().to_string_lossy())
-        else {
-            continue;
-        };
-        views
-            .protections
-            .insert(sheet, saved.as_ref().map(|saved| saved.to_save(&name)));
+        if host.model.sheet_by_id(sheet).is_some() {
+            views.protections.insert(sheet, saved.as_ref().map(|saved| saved.to_save()));
+        }
     }
+    views.book_protection = host.book_protection.clone().or(views.book_protection);
     SavePolicy {
         views: Some(Arc::new(views)),
         ..policy.clone()

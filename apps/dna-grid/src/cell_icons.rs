@@ -1,20 +1,46 @@
 //! The icons and data bars conditional formats draw in a cell.
 //!
-//! Sizes and the arrow colours are measured in Excel's print of `conditional-formats.xlsx` (calc-host's
-//! `fixtures/dc_6yw/cf-excel.pdf`): an icon takes 16 by 16 pixels at the lower left of the cell, and a data bar
-//! begins 2 pixels inside the cell and fades to its colour lightened by 85%. The other drawings are our own, after
-//! what each set's name says.
-use calc_skin::{CellIcon, DataBar, HorizontalAlignment, VerticalAlignment};
+//! Sizes, places and colours are measured in Excel 16.0.20625's window at 100% (dc-971p.74): an icon grows with the
+//! cell's font and stands at the left, at the height the cell's vertical alignment gives; a data bar leaves one pixel
+//! at the left and the top, and fades to its colour lightened by 85%. The drawings are our own.
+use calc_skin::{CellIcon, DataBar, VerticalAlignment};
 
-/// The side of an icon at 100%.
-pub(crate) const SIZE: f64 = 16.;
+/// The side of an icon at 100%, its distance from the cell's left edge and from the grid line under it, by the
+/// font's size in points.
+const SIZES: [(f64, [f64; 3]); 6] = [
+    (8., [12., 1., 2.]),
+    (11., [16., 1., 1.]),
+    (14., [20., 1., 1.]),
+    (18., [22., 2., 2.]),
+    (24., [28., 4., 3.]),
+    (36., [42., 7., 4.]),
+];
+
+fn measures(points: f64) -> [f64; 3] {
+    let at = SIZES
+        .iter()
+        .position(|(size, _)| points <= *size)
+        .unwrap_or(SIZES.len());
+    if at == 0 || at == SIZES.len() {
+        let (size, values) = SIZES[at.min(SIZES.len() - 1)];
+        return values.map(|value| value * points / size);
+    }
+    let ((low, from), (high, to)) = (SIZES[at - 1], SIZES[at]);
+    std::array::from_fn(|i| from[i] + (to[i] - from[i]) * (points - low) / (high - low))
+}
+
+/// The room an icon takes from left-aligned text in a font of `points`.
+pub(crate) fn room(points: f64, scale: f64) -> f64 {
+    (measures(points)[0] * scale).round()
+}
 
 const GREEN: (&str, &str) = ("68a490", "44806c");
-const YELLOW: (&str, &str) = ("eac282", "ab8436");
-const RED: (&str, &str) = ("d65532", "a13519");
-const GRAY: (&str, &str) = ("9a9a9a", "6b6b6b");
-const BLACK: (&str, &str) = ("404040", "202020");
-const PINK: (&str, &str) = ("eba89a", "b5705f");
+const YELLOW: (&str, &str) = ("eac282", "a4802b");
+const RED: (&str, &str) = ("d65532", "9e381c");
+const GRAY: (&str, &str) = ("808080", "646262");
+const BLACK: (&str, &str) = ("505050", "303030");
+const PINK: (&str, &str) = ("edb2a3", "d09b8d");
+const BLUE: (&str, &str) = ("4a7db1", "335f8c");
 const WHITE: (&str, &str) = ("ffffff", "6b6b6b");
 const GOLD: (&str, &str) = ("f2c14e", "ab8436");
 
@@ -60,18 +86,37 @@ fn drawing(set: &str, index: usize) -> Option<String> {
         }
         "TrafficLights1" => shape(DISC, color),
         "TrafficLights" => shape(DISC, [BLACK, RED, YELLOW, GREEN][index]),
-        "TrafficLights2" => format!("{}{}", shape("M1.5 1.5H14.5V14.5H1.5z", BLACK), shape("M8 3.2a4.8 4.8 0 1 0 .01 0z", color)),
-        "RedToBlack" => shape(DISC, [BLACK, GRAY, PINK, RED][index]),
+        "TrafficLights2" => format!(
+            "{}{}",
+            shape(
+                "M3 1H13A2 2 0 0 1 15 3V13A2 2 0 0 1 13 15H3A2 2 0 0 1 1 13V3A2 2 0 0 1 3 1z",
+                BLACK
+            ),
+            shape("M8 3.2a4.8 4.8 0 1 0 .01 0z", color)
+        ),
+        "RedToBlack" => shape(
+            DISC,
+            [BLACK, ("b1b1b1", "787878"), PINK, ("d86344", "9e381c")][index],
+        ),
         "Signs" => shape([DIAMOND, WARNING, DISC][index], color),
         name @ ("Symbols" | "Symbols2") => {
             let path = ["M5.2 5.2L10.8 10.8M10.8 5.2L5.2 10.8", "M8 4V8.6M8 11.6V11.7", "M4.8 8.4L7.2 10.8L11.4 5.4"][index];
             if name == "Symbols" {
                 format!("{}{}", shape(DISC, color), mark(path, "ffffff", 2.))
             } else {
-                mark(path, color.1, 2.6)
+                let path = [
+                    "M3 3L13 13M13 3L3 13",
+                    "M8 2.4V9.4M8 13.4V13.5",
+                    "M2.4 9.4L6 13L13.6 3.6",
+                ][index];
+                format!("{}{}", mark(path, color.1, 3.6), mark(path, color.0, 1.8))
             }
         }
-        "Flags" => format!("{}{}", shape("M4 1.8L13.5 5.4L4 9z", color), mark("M3.4 1.5V14.8", "6b6b6b", 1.2)),
+        "Flags" => format!(
+            "{}{}",
+            shape("M4 1.8L13.5 5.4L4 9z", color),
+            mark("M3.4 1.5V14.8", "727272", 1.2)
+        ),
         "Stars" => {
             const STAR: &str = "M8 1.2L10.1 5.7L15 6.3L11.4 9.6L12.3 14.5L8 12.1L3.7 14.5L4.6 9.6L1 6.3L5.9 5.7z";
             match index {
@@ -81,13 +126,29 @@ fn drawing(set: &str, index: usize) -> Option<String> {
                 _ => shape(STAR, GOLD),
             }
         }
-        "Triangles" => shape(["M2 5H14L8 12z", "M2 6.5H14V9.5H2z", "M2 11H14L8 4z"][index], color),
-        "Rating" => (0..count).map(|bar| {
-            let (wide, tall) = (13. / count as f64, 3. + 11. * (bar as f64 + 1.) / count as f64);
-            let (x, y) = (1.5 + wide * bar as f64, 15. - tall);
-            let filled = if bar <= index { ("5b9bd5", "3a6ea5") } else { ("d9d9d9", "a6a6a6") };
-            shape(&format!("M{x:.1} {y:.1}H{:.1}V15H{x:.1}z", x + wide - 0.8), filled)
-        }).collect(),
+        "Triangles" => shape(
+            ["M2 5H14L8 12z", "M2 6.5H14V9.5H2z", "M2 11H14L8 4z"][index],
+            color,
+        ),
+        "Rating" => (0..count)
+            .map(|bar| {
+                let (wide, tall) = (
+                    13. / count as f64,
+                    3. + 11. * (bar as f64 + 1.) / count as f64,
+                );
+                let (x, y) = (1.5 + wide * bar as f64, 15. - tall);
+                // The lowest of four fills one bar, the lowest of five none.
+                let filled = if bar + usize::from(count == 5) <= index {
+                    BLUE
+                } else {
+                    ("b3b3b3", "727272")
+                };
+                shape(
+                    &format!("M{x:.1} {y:.1}H{:.1}V15H{x:.1}z", x + wide - 0.8),
+                    filled,
+                )
+            })
+            .collect(),
         "Quarters" => {
             let part = match index {
                 0 => "",
@@ -96,13 +157,25 @@ fn drawing(set: &str, index: usize) -> Option<String> {
                 3 => "M8 8H1.5A6.5 6.5 0 1 0 8 1.5z",
                 _ => DISC,
             };
-            let part = if index == 3 { "M8 8V1.5A6.5 6.5 0 1 1 1.5 8z" } else { part };
-            format!("{}<path d='{part}' fill='#404040'/>", shape(DISC, WHITE))
+            let part = if index == 3 {
+                "M8 8V1.5A6.5 6.5 0 1 1 1.5 8z"
+            } else {
+                part
+            };
+            format!("{}<path d='{part}' fill='#505050'/>", shape(DISC, WHITE))
         }
-        "Boxes" => [(1.5, 8.5), (8.5, 8.5), (8.5, 1.5), (1.5, 1.5)].iter().enumerate().map(|(at, (x, y))| {
-            let filled = if at < index || last { ("5b9bd5", "3a6ea5") } else { ("ffffff", "a6a6a6") };
-            shape(&format!("M{x} {y}h6v6h-6z"), filled)
-        }).collect(),
+        "Boxes" => [(1.5, 8.5), (8.5, 8.5), (8.5, 1.5), (1.5, 1.5)]
+            .iter()
+            .enumerate()
+            .map(|(at, (x, y))| {
+                let filled = if at < index || last {
+                    BLUE
+                } else {
+                    ("b3b3b3", "727272")
+                };
+                shape(&format!("M{x} {y}h6v6h-6z"), filled)
+            })
+            .collect(),
         _ => return None,
     })
 }
@@ -114,41 +187,96 @@ pub(crate) fn image(icon: &CellIcon) -> Option<String> {
     Some(format!("url(\"data:image/svg+xml,{}\")", svg.replace('#', "%23").replace('<', "%3C").replace('>', "%3E")))
 }
 
-/// Where the icon stands in a cell of `width` by `height`: at the left with its value beside it, else at the
-/// place the cell's alignment gives.
+/// Where the icon stands in a cell of `height` with a font of `points`: always at the left, also when it stands
+/// for the value.
 pub(crate) fn place(
-    alone: bool, horizontal: HorizontalAlignment, vertical: VerticalAlignment, (width, height): (f64, f64), scale: f64,
+    points: f64,
+    vertical: VerticalAlignment,
+    height: f64,
+    scale: f64,
 ) -> (f64, f64, f64) {
-    use HorizontalAlignment as H;
-    let size = SIZE * scale;
-    let gap = scale.max(1.).round();
-    let left = match horizontal {
-        H::Center | H::CenterAcrossSelection if alone => (width - 1. - size) / 2.,
-        H::Right if alone => width - 1. - size - gap,
-        _ => gap,
-    };
+    let [size, left, bottom] = measures(points).map(|value| value * scale);
     let top = match vertical {
-        VerticalAlignment::Top => gap,
+        VerticalAlignment::Top => scale.max(1.),
         VerticalAlignment::Center => (height - 1. - size) / 2.,
-        _ => height - 1. - size - gap,
+        _ => height - 1. - size - bottom,
     };
-    (left.round(), top.round(), size.round())
+    (left.round().max(1.), top.round(), size.round())
 }
 
-/// The fill of a data bar.
-pub(crate) fn bar_paint(bar: &DataBar, color: &dyn Fn([u8; 3]) -> String) -> String {
-    let from = color(bar.rgb);
-    if !bar.gradient {
-        return format!("linear-gradient({from} 0 0)");
+/// One rectangle of a data bar (left, top, width, height) and its paint.
+pub(crate) type Piece = ((f64, f64, f64, f64), String);
+
+/// A data bar in a cell of `width` by `height`, the uppermost piece first: the axis line, the fill, and the border
+/// that shows around it.
+pub(crate) fn bar(
+    bar: &DataBar,
+    (width, height): (f64, f64),
+    color: &dyn Fn([u8; 3]) -> String,
+) -> Vec<Piece> {
+    // The bar leaves one pixel at the left and one before the grid line.
+    let room = width - 3.;
+    let mut pieces = Vec::new();
+    if room < 1. || height <= 5. {
+        return pieces;
     }
-    let to = color(bar.rgb.map(|channel| channel + ((255 - channel) as f64 * 0.85).round() as u8));
-    format!("linear-gradient(90deg,{from},{to})")
-}
-
-/// A data bar's left edge, top, width and height in a cell of `width` by `height`.
-pub(crate) fn bar_place(bar: &DataBar, (width, height): (f64, f64)) -> Option<(f64, f64, f64, f64)> {
-    let long = ((width - 5.).max(0.) * f64::from(bar.fraction)).round();
-    (long >= 1. && height > 5.).then_some((2., 1., long, height - 4.))
+    let long = (room * f64::from(bar.fraction)).round();
+    let axis = bar.axis.map(f64::from);
+    let line = axis.filter(|at| *at < 1.).map(|at| (room * at).round());
+    let (left, right) = match (axis, line) {
+        (Some(_), line) if bar.negative => {
+            let end = line.unwrap_or(room + 1.);
+            ((end - long).max(1.), end)
+        }
+        (Some(_), Some(line)) => (line + 1., (line + 1. + long).min(room + 1.)),
+        _ => (1., (1. + long).min(room + 1.)),
+    };
+    let mirrored = |x: f64, w: f64| {
+        if bar.right_to_left {
+            room + 2. - x - w
+        } else {
+            x
+        }
+    };
+    if let Some((line, rgb)) = line.zip(bar.axis_rgb) {
+        let ink = color(rgb);
+        pieces.push((
+            (mirrored(line, 1.), 0., 1., height - 1.),
+            format!("repeating-linear-gradient({ink} 0 2px,transparent 2px 3px,{ink} 3px 4px)"),
+        ));
+    }
+    let wide = right - left;
+    if wide < 1. {
+        return pieces;
+    }
+    let (x, tall) = (mirrored(left, wide), height - 4.);
+    let from = color(bar.rgb);
+    let paint = if bar.gradient {
+        let to = color(
+            bar.rgb
+                .map(|channel| channel + (f64::from(255 - channel) * 0.85).round() as u8),
+        );
+        let turn = if bar.negative == bar.right_to_left {
+            90
+        } else {
+            270
+        };
+        format!("linear-gradient({turn}deg,{from},{to})")
+    } else {
+        format!("linear-gradient({from} 0 0)")
+    };
+    if let Some(border) = bar.border {
+        if wide > 2. {
+            pieces.push(((x + 1., 2., wide - 2., tall - 2.), paint));
+        }
+        pieces.push((
+            (x, 1., wide, tall),
+            format!("linear-gradient({} 0 0)", color(border)),
+        ));
+    } else {
+        pieces.push(((x, 1., wide, tall), paint));
+    }
+    pieces
 }
 
 #[cfg(test)]
@@ -177,13 +305,93 @@ mod tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn a_data_bar_fills_its_share_of_the_cell_as_excel_prints_it() {
-        // Column G of the reference: 64 pixels of cell inside its margins, 8/9 of it for the value 9.
-        let bar = |fraction| DataBar { fraction, rgb: [0x63, 0x8E, 0xC6], gradient: true };
-        assert_eq!(bar_place(&bar(1.), (69., 20.)), Some((2., 1., 64., 16.)));
-        assert_eq!(bar_place(&bar(8. / 9.), (69., 20.)), Some((2., 1., 57., 16.)));
-        assert_eq!(bar_place(&bar(0.), (69., 20.)), None);
+    fn data_bars_stand_where_excel_draws_them() {
+        // Excel's window, a column of 96 pixels: values from -50 to 100.
         let rgb = |[r, g, b]: [u8; 3]| format!("rgb({r},{g},{b})");
-        assert_eq!(bar_paint(&bar(1.), &rgb), "linear-gradient(90deg,rgb(99,142,198),rgb(232,238,246))");
+        let blue = [0x63, 0x7B, 0xC6];
+        let place = |value: f32, axis: Option<f32>, back: bool| {
+            let whole = if axis == Some(0.5) { 200. } else { 150. };
+            let fraction = if axis.is_some() {
+                value.abs()
+            } else {
+                value + 50.
+            } / whole;
+            let look = DataBar {
+                fraction,
+                rgb: blue,
+                axis,
+                axis_rgb: Some([0; 3]),
+                negative: axis.is_some() && value < 0.,
+                right_to_left: back,
+                ..DataBar::default()
+            };
+            let pieces = bar(&look, (96., 32.), &rgb);
+            let line = pieces
+                .iter()
+                .find(|(_, paint)| paint.starts_with("repeating"))
+                .map(|(at, _)| at.0);
+            let fill = pieces
+                .iter()
+                .find(|(_, paint)| paint.starts_with("linear"))
+                .map(|(at, _)| (at.0, at.2));
+            (line, fill)
+        };
+        let third = Some(1. / 3.);
+        assert_eq!(place(-50., third, false), (Some(31.), Some((1., 30.))));
+        assert_eq!(place(-30., third, false), (Some(31.), Some((12., 19.))));
+        assert_eq!(place(0., third, false), (Some(31.), None));
+        assert_eq!(place(10., third, false), (Some(31.), Some((32., 6.))));
+        assert_eq!(place(100., third, false), (Some(31.), Some((32., 62.))));
+        assert_eq!(place(-50., Some(0.5), false), (Some(47.), Some((24., 23.))));
+        assert_eq!(place(-30., Some(0.5), false), (Some(47.), Some((33., 14.))));
+        assert_eq!(place(100., Some(0.5), false), (Some(47.), Some((48., 46.))));
+        assert_eq!(place(-50., third, true), (Some(63.), Some((64., 30.))));
+        assert_eq!(place(100., third, true), (Some(63.), Some((1., 62.))));
+        assert_eq!(place(-50., None, false), (None, None));
+        assert_eq!(place(-30., None, false), (None, Some((1., 12.))));
+        assert_eq!(place(100., None, false), (None, Some((1., 93.))));
+
+        let lined = DataBar {
+            fraction: 1.,
+            rgb: blue,
+            gradient: true,
+            border: Some([0; 3]),
+            ..DataBar::default()
+        };
+        assert_eq!(
+            bar(&lined, (96., 32.), &rgb),
+            [
+                (
+                    (2., 2., 91., 26.),
+                    "linear-gradient(90deg,rgb(99,123,198),rgb(232,235,246))".to_owned()
+                ),
+                (
+                    (1., 1., 93., 28.),
+                    "linear-gradient(rgb(0,0,0) 0 0)".to_owned()
+                ),
+            ]
+        );
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn an_icon_follows_the_font_and_the_vertical_alignment_not_the_row() {
+        assert_eq!(
+            [8., 11., 14., 18., 24., 36.].map(|points| room(points, 1.)),
+            [12., 16., 20., 22., 28., 42.]
+        );
+        assert_eq!(place(11., VerticalAlignment::Top, 39., 1.), (1., 1., 16.));
+        assert_eq!(
+            place(11., VerticalAlignment::Center, 39., 1.),
+            (1., 11., 16.)
+        );
+        assert_eq!(
+            place(11., VerticalAlignment::Bottom, 39., 1.),
+            (1., 21., 16.)
+        );
+        assert_eq!(
+            place(36., VerticalAlignment::Bottom, 63., 1.),
+            (7., 16., 42.)
+        );
     }
 }

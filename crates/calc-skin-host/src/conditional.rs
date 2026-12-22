@@ -229,11 +229,15 @@ pub(crate) fn prepare(
         .map(address::local_area)
         .collect::<Vec<_>>()
         .join(" ");
+    let first = |change| ConditionalChange::First(Box::new(change));
     if let Some(rule) = visual(&rule.test) {
-        let change = ConditionalChange::Visual { applies, rule };
+        let change = first(ConditionalChange::Visual { applies, rule });
         return Ok((prepare_change(state, sheet, revision, None, change)?, areas));
     }
     let (mut rank, mut percentage) = (0, false);
+    // Where the relative references of the stored formula start.
+    let origin = areas.first().map(|area| address::local_area(GridArea::cell(area.first())))
+        .ok_or_else(|| invalid("Select cells to format"))?;
     let (kind, operator, formulas) = match &rule.test {
         ConditionalTest::Formula(formula) => ("expression", "", vec![formula.clone()]),
         ConditionalTest::CellValue {
@@ -259,6 +263,13 @@ pub(crate) fn prepare(
             };
             (if *below { "belowAverage" } else { "aboveAverage" }, bound, Vec::new())
         }
+        ConditionalTest::Contains(text) if text.is_empty() => return Err(invalid("Enter the text to look for")),
+        ConditionalTest::Contains(text) => {
+            ("containsText", text.as_str(), vec![calc_formula_host::cf::contains_formula(text, &origin)])
+        }
+        ConditionalTest::Dates(period) => {
+            ("timePeriod", period.name(), vec![calc_formula_host::cf::period_formula(period.name(), &origin)])
+        }
         ConditionalTest::Repeated { unique } => {
             (if *unique { "uniqueValues" } else { "duplicateValues" }, "", Vec::new())
         }
@@ -266,7 +277,7 @@ pub(crate) fn prepare(
             unreachable!("a visual rule")
         }
     };
-    let change = ConditionalChange::Condition {
+    let change = first(ConditionalChange::Condition {
         kind: kind.into(),
         applies,
         color: rule.fill_rgb.clone().unwrap_or_default(),
@@ -276,7 +287,7 @@ pub(crate) fn prepare(
         percent: percentage,
         format: Box::new(differential(&rule.look)?),
         stop: rule.stop_if_true,
-    };
+    });
     Ok((prepare_change(state, sheet, revision, None, change)?, areas))
 }
 

@@ -59,6 +59,8 @@ mod import;
 #[path = "incremental.rs"]
 mod incremental;
 
+#[path = "protection.rs"]
+mod protection;
 #[path = "sheet_copy.rs"]
 mod sheet_copy;
 

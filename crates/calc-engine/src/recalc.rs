@@ -546,6 +546,8 @@ pub struct RecalcWork {
     /// With iteration off, the formulas a circular reference left uncalculated (dc-10y): those on
     /// a cycle that their evaluations met, and those whose evaluation read one of them.
     kept: BTreeSet<NodeId>,
+    /// The formulas each what-if table's input cells reach (dc-o2rgq).
+    pub(crate) table_sets: crate::data_table::AffectedSets,
 }
 
 #[derive(Debug, Default)]
@@ -709,6 +711,7 @@ pub(crate) struct EvalShared<'a> {
     pub(crate) kept: Option<&'a BTreeSet<NodeId>>,
     waits_on: &'a BTreeMap<NodeId, Wait>,
     pub(crate) cyclic: &'a BTreeSet<NodeId>,
+    table_sets: &'a crate::data_table::AffectedSets,
 }
 
 impl<'a> EvalShared<'a> {
@@ -812,6 +815,7 @@ macro_rules! shared_of {
             kept: (!$work.iteration.enabled()).then_some(&$work.kept),
             waits_on: &$work.waits_on,
             cyclic: &$work.cyclic,
+            table_sets: &$work.table_sets,
         }
     };
 }
@@ -1853,6 +1857,7 @@ fn begin_with_scope(
         passes: 0,
         iteration_complete: false,
         kept: BTreeSet::new(),
+        table_sets: Default::default(),
     })
     .map(|mut work| {
         work.add_cyclic(state, cyclic);
@@ -4198,7 +4203,7 @@ fn reads_unread_only(
 /// definitions, shared unchanged from one revision to the next until an edit changes them), the
 /// sheet order (a span's sheets) and whether data tables wait.
 #[derive(Debug, Clone)]
-struct ReadersKey {
+pub(crate) struct ReadersKey {
     index_epoch: u64,
     spill_epoch: u64,
     /// Counts the nodes added and removed (dc-dxm): a node with no edges (a formula of
@@ -4207,6 +4212,19 @@ struct ReadersKey {
     definitions: Arc<calc_doc_model::Definitions>,
     sheets: Vec<calc_value::SheetId>,
     tables_deferred: bool,
+}
+
+impl ReadersKey {
+    pub(crate) fn of(state: &EngineState, inputs: &ModelRoot) -> Self {
+        ReadersKey {
+            index_epoch: state.index.epoch(),
+            spill_epoch: state.spill_epoch,
+            definitions: Arc::clone(inputs.definitions()),
+            sheets: inputs.sheets().iter().map(|sheet| sheet.id()).collect(),
+            tables_deferred: state.tables_deferred,
+            anchor_epoch: state.anchor_epoch,
+        }
+    }
 }
 
 impl PartialEq for ReadersKey {
@@ -4262,14 +4280,7 @@ pub(crate) struct Levels {
 impl ReadersCache {
     /// Empties the cache unless it was filled under what `state` and `inputs` now hold.
     pub(crate) fn validate(&mut self, state: &EngineState, inputs: &ModelRoot) {
-        let key = ReadersKey {
-            index_epoch: state.index.epoch(),
-            spill_epoch: state.spill_epoch,
-            definitions: Arc::clone(inputs.definitions()),
-            sheets: inputs.sheets().iter().map(|sheet| sheet.id()).collect(),
-            tables_deferred: state.tables_deferred,
-            anchor_epoch: state.anchor_epoch,
-        };
+        let key = ReadersKey::of(state, inputs);
         if self.key.as_ref() != Some(&key) {
             self.entries.clear();
             self.groups.clear();
@@ -7630,6 +7641,7 @@ fn evaluate_unstamped(
                 shared.environment,
                 table,
                 formula,
+                shared.table_sets,
                 Some((&calculation, &mut *observer)),
             );
             if local.kept_read.get() {

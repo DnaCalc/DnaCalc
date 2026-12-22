@@ -500,16 +500,9 @@ impl WorkbookAutomation {
                     OWNER,
                 ));
             }
-            let clears_merge = check_clear_merges(host, &range)?;
+            check_clear_merges(host, &range)?;
             let refuse = |why: String| AutoError::not_modelled(format!("Range.Clear: {why}"), OWNER);
-            let mut edits = crate::copy_metadata::prepare_clear_cell_metadata(host, &range)
-                .map_err(|why| refuse(why.to_string()))?;
-            edits.extend(crate::review::prepare_clear_legacy_notes(host, &range).map_err(refuse)?);
-            if clears_merge {
-                edits.extend(crate::merge::prepare_unmerge(host, areas).map_err(refuse)?);
-            }
-            edits.extend(crate::format::prepare_clear_formats(host, areas).map_err(refuse)?);
-            edits.extend(areas.iter().map(|&area| CellEdit::Clear { area }));
+            let edits = crate::prepare_clear(host, &range, crate::ClearWhat::All).map_err(refuse)?;
             Ok(SessionCommand::Edit { edits })
         })?;
         Ok(AutoValue::Bool(true))
@@ -1050,8 +1043,7 @@ impl WorkbookAutomation {
     }
 }
 
-fn check_clear_merges(host: &HostState, range: &ReferenceLike) -> Result<bool, AutoError> {
-    let mut clears_merge = false;
+fn check_clear_merges(host: &HostState, range: &ReferenceLike) -> Result<(), AutoError> {
     for merged in host.merged_areas(range.sheet()) {
         let mut overlaps = range.areas().iter().filter_map(|area| area.intersection(merged));
         let Some(first) = overlaps.next() else {
@@ -1060,9 +1052,8 @@ fn check_clear_merges(host: &HostState, range: &ReferenceLike) -> Result<bool, A
         if first != merged && !overlaps.any(|area| area == merged) {
             return Err(AutoError::excel(1004, "We can't do that to a merged cell."));
         }
-        clears_merge = true;
     }
-    Ok(clears_merge)
+    Ok(())
 }
 
 /// Keep clear operations away from worksheet features whose edit is unavailable.

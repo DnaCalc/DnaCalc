@@ -2378,6 +2378,30 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
                 press(&format!("[data-ribbon-tab='{tab}']"))?;
             }
             let (last, menus) = places.split_last().ok_or("A ribbon click names a place")?;
+            // In a narrow window a group is one button. A person opens the group that holds the place; so
+            // does this, trying the groups in turn. The groups give way a frame after the tab is drawn.
+            let first = places[0];
+            let here = || session.element(&format!("[data-node='{first}'],[data-node-open='{first}']")).is_ok();
+            let started = Instant::now();
+            while !here() && started.elapsed() < settle() {
+                for at in 1..=16 {
+                    let button = format!("[role=tabpanel] > [data-narrow=true]:nth-child({at}) > button");
+                    let Ok(element) = session.element(&button) else { continue };
+                    if session.post(&format!("/element/{element}/click"), json!({})).is_err() {
+                        continue;
+                    }
+                    if here() {
+                        break;
+                    }
+                    // Not in this group: close it again.
+                    if let Ok(element) = session.element(&button) {
+                        let _ = session.post(&format!("/element/{element}/click"), json!({}));
+                    }
+                }
+                if !here() {
+                    std::thread::sleep(Duration::from_millis(30));
+                }
+            }
             for menu in menus {
                 // A split opens at its arrow, a menu at its button.
                 let arrow = format!("[data-node-open='{menu}']");

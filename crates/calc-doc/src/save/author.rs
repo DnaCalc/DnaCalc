@@ -1588,6 +1588,12 @@ pub(super) fn plan(
             super::panes::workbook_display_objects(xml, display)?,
         );
     }
+    if let Some(protection) = views.and_then(|v| v.book_protection.as_ref()) {
+        let original = super::strings::read_part(package, workbook_part)?;
+        let current = out.rewritten.remove(workbook_part).map(|bytes| original.with_bytes(bytes));
+        let bytes = super::protection::rewrite_workbook(current.as_ref().unwrap_or(&original), protection.as_ref())?;
+        out.rewritten.insert(workbook_part.to_owned(), bytes);
+    }
     if let Some(views) = views.filter(|v| !v.protections.is_empty()) {
         for sheet in sheets.iter().filter(|s| model.sheet_by_id(s.id()).is_some()) {
             let Some(protection) = views.protections.get(&sheet.id()) else { continue };

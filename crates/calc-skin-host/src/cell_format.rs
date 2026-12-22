@@ -414,6 +414,33 @@ pub(crate) fn step_indent(state: &State, selected: &[Area], more: bool, selectio
     Ok((edits, areas))
 }
 
+/// An entry of the Clear menu on the cells of one worksheet.
+pub(crate) fn clear(state: &State, selected: &[Area], what: calc_skin::ClearWhat) -> Result<(Vec<CellEdit>, Vec<GridArea>), Refusal> {
+    use calc_host::{ClearWhat, ProtectedEdit};
+    let session = &state.session();
+    let host = session.host();
+    let areas = selected.iter().map(|area| grid_area(*area)).collect::<Result<Vec<_>, _>>()?;
+    let range = calc_host::value::ReferenceLike::from_areas(areas.clone())
+        .map_err(|_| invalid("Select cells of one worksheet to clear."))?;
+    let what = match what {
+        calc_skin::ClearWhat::All => ClearWhat::All,
+        calc_skin::ClearWhat::Formats => ClearWhat::Formats,
+        calc_skin::ClearWhat::Notes => ClearWhat::Notes,
+        calc_skin::ClearWhat::Links => ClearWhat::Links,
+        calc_skin::ClearWhat::LinksAndFormats => ClearWhat::LinksAndFormats,
+        calc_skin::ClearWhat::ConditionalRules => ClearWhat::ConditionalRules,
+    };
+    // Formats go where the sheet lets a person format cells; everything else needs an unprotected sheet.
+    let sheet = range.sheet();
+    let edit = if what == ClearWhat::Formats { ProtectedEdit::Format } else { ProtectedEdit::Sheet };
+    if host.loaded().sheet(sheet).is_some_and(|sheet| sheet.is_macro_sheet())
+        || host.protection_refuses(sheet, edit).map_err(excel)?
+    {
+        return Err(Refusal::Protected(crate::batch::source_area(areas[0])));
+    }
+    Ok((calc_host::prepare_clear(host, &range, what).map_err(excel)?, areas))
+}
+
 /// Size the new format against the current result. Never recalculate for formatting
 /// or let a stale or file-cached result change the saved column width.
 fn current_number(host: &HostState, at: CellKey) -> Option<calc_host::value::CalcValue> {

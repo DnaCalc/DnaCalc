@@ -1,0 +1,283 @@
+how	start	input	NumberFormat	Value2type	Value2	Text	Formula
+paste a column	General	5	General	Double	5	5	5
+paste a column	General	50%	0%	Double	0.5	50%	0.5
+paste a column	General	1.5%	0.00%	Double	0.015	1.50%	0.015
+paste a column	General	1/2	dd-mmm	Double	46024	02-Jan	46024
+paste a column	General	1 1/2	# ?/?	Double	1.5	1 1/2	1.5
+paste a column	General	3 Jan 2020	dd-mmm-yy	Double	43833	03-Jan-20	43833
+paste a column	General	2020-01-03	yyyy/mm/dd	Double	43833	########	43833
+paste a column	General	2020-01-03 1:30	yyyy/mm/dd hh:mm	Double	43833.0625	########	43833.0625
+paste a column	General	13/2	dd-mmm	Double	46066	13-Feb	46066
+paste a column	General	1:30	hh:mm	Double	0.0625	01:30	0.0625
+paste a column	General	1:30 PM	h:mm am/pm	Double	0.5625	1:30 pm	0.5625
+paste a column	General	$5	General	String	$5	$5	$5
+paste a column	General	$1,234.50	General	String	$1,234.50	$1,234.50	$1,234.50
+paste a column	General	R5	R#,##0;[Red]-R#,##0	Double	5	R5	5
+paste a column	General	R1 234.50	General	String	R1 234.50	R1 234.50	R1 234.50
+paste a column	General	1,234.5	#,##0.00	Double	1234.5	1,234.50	1234.5
+paste a column	General	1 234	General	String	1 234	1 234	1 234
+paste a column	General	1e3	0.00E+00	Double	1000	1.00E+03	1000
+paste a column	General	001	General	Double	1	1	1
+paste a column	General	TRUE	General	Boolean	True	TRUE	TRUE
+paste a column	General	abc	General	String	abc	abc	abc
+paste a column	General	+A1	General	Double	5	5	=+A1
+paste a column	General	-A1	General	Double	-5	-5	=-A1
+paste a column	General	--5	General	Double	5	5	=--5
+paste a column	General	-1:30	General	Int32	-2146826243	#SPILL!	=-1:30
+paste a column	General	(5)	General	Double	-5	-5	-5
+paste a column	General	=TODAY()	yyyy/mm/dd	Double	46378	########	=TODAY()
+paste a column	General	=DATE(2020,1,3)	yyyy/mm/dd	Double	43833	########	=DATE(2020,1,3)
+paste a column	General	=PMT(0.01,12,100)	R#,##0.00;[Red]-R#,##0.00	Double	-8.88487886783417	-R8.88	=PMT(0.01,12,100)
+paste a column	General	=1/2	General	Double	0.5	0.5	=1/2
+paste a column	General	'50%	General	String	'50%	'50%	'50%
+paste a column	0.00	5	0.00	Double	5	5.00	5
+paste a column	0.00	50%	0.00	Double	0.5	0.50	0.5
+paste a column	0.00	1.5%	0.00	Double	0.015	0.02	0.015
+paste a column	0.00	1/2	0.00	Double	46024	46024.00	46024
+paste a column	0.00	1 1/2	0.00	Double	1.5	1.50	1.5
+paste a column	0.00	3 Jan 2020	0.00	Double	43833	43833.00	43833
+paste a column	0.00	2020-01-03	0.00	Double	43833	43833.00	43833
+paste a column	0.00	2020-01-03 1:30	0.00	Double	43833.0625	43833.06	43833.0625
+paste a column	0.00	13/2	0.00	Double	46066	46066.00	46066
+paste a column	0.00	1:30	0.00	Double	0.0625	0.06	0.0625
+paste a column	0.00	1:30 PM	0.00	Double	0.5625	0.56	0.5625
+paste a column	0.00	$5	0.00	String	$5	$5	$5
+paste a column	0.00	$1,234.50	0.00	String	$1,234.50	$1,234.50	$1,234.50
+paste a column	0.00	R5	0.00	Double	5	5.00	5
+paste a column	0.00	R1 234.50	0.00	String	R1 234.50	R1 234.50	R1 234.50
+paste a column	0.00	1,234.5	0.00	Double	1234.5	1234.50	1234.5
+paste a column	0.00	1 234	0.00	String	1 234	1 234	1 234
+paste a column	0.00	1e3	0.00	Double	1000	1000.00	1000
+paste a column	0.00	001	0.00	Double	1	1.00	1
+paste a column	0.00	TRUE	0.00	Boolean	True	TRUE	TRUE
+paste a column	0.00	abc	0.00	String	abc	abc	abc
+paste a column	0.00	+A1	0.00	Double	5	5.00	=+A1
+paste a column	0.00	-A1	0.00	Double	-5	-5.00	=-A1
+paste a column	0.00	--5	0.00	Double	5	5.00	=--5
+paste a column	0.00	-1:30	0.00	Int32	-2146826243	#SPILL!	=-1:30
+paste a column	0.00	(5)	0.00	Double	-5	-5.00	-5
+paste a column	0.00	=TODAY()	0.00	Double	46378	46378.00	=TODAY()
+paste a column	0.00	=DATE(2020,1,3)	0.00	Double	43833	43833.00	=DATE(2020,1,3)
+paste a column	0.00	=PMT(0.01,12,100)	0.00	Double	-8.88487886783417	-8.88	=PMT(0.01,12,100)
+paste a column	0.00	=1/2	0.00	Double	0.5	0.50	=1/2
+paste a column	0.00	'50%	0.00	String	'50%	'50%	'50%
+paste a column	#,##0	5	#,##0	Double	5	5	5
+paste a column	#,##0	50%	#,##0	Double	0.5	1	0.5
+paste a column	#,##0	1.5%	#,##0	Double	0.015	0	0.015
+paste a column	#,##0	1/2	#,##0	Double	46024	46,024	46024
+paste a column	#,##0	1 1/2	#,##0	Double	1.5	2	1.5
+paste a column	#,##0	3 Jan 2020	#,##0	Double	43833	43,833	43833
+paste a column	#,##0	2020-01-03	#,##0	Double	43833	43,833	43833
+paste a column	#,##0	2020-01-03 1:30	#,##0	Double	43833.0625	43,833	43833.0625
+paste a column	#,##0	13/2	#,##0	Double	46066	46,066	46066
+paste a column	#,##0	1:30	#,##0	Double	0.0625	0	0.0625
+paste a column	#,##0	1:30 PM	#,##0	Double	0.5625	1	0.5625
+paste a column	#,##0	$5	#,##0	String	$5	$5	$5
+paste a column	#,##0	$1,234.50	#,##0	String	$1,234.50	$1,234.50	$1,234.50
+paste a column	#,##0	R5	#,##0	Double	5	5	5
+paste a column	#,##0	R1 234.50	#,##0	String	R1 234.50	R1 234.50	R1 234.50
+paste a column	#,##0	1,234.5	#,##0	Double	1234.5	1,235	1234.5
+paste a column	#,##0	1 234	#,##0	String	1 234	1 234	1 234
+paste a column	#,##0	1e3	#,##0	Double	1000	1,000	1000
+paste a column	#,##0	001	#,##0	Double	1	1	1
+paste a column	#,##0	TRUE	#,##0	Boolean	True	TRUE	TRUE
+paste a column	#,##0	abc	#,##0	String	abc	abc	abc
+paste a column	#,##0	+A1	#,##0	Double	5	5	=+A1
+paste a column	#,##0	-A1	#,##0	Double	-5	-5	=-A1
+paste a column	#,##0	--5	#,##0	Double	5	5	=--5
+paste a column	#,##0	-1:30	#,##0	Int32	-2146826243	#SPILL!	=-1:30
+paste a column	#,##0	(5)	#,##0	Double	-5	-5	-5
+paste a column	#,##0	=TODAY()	#,##0	Double	46378	46,378	=TODAY()
+paste a column	#,##0	=DATE(2020,1,3)	#,##0	Double	43833	43,833	=DATE(2020,1,3)
+paste a column	#,##0	=PMT(0.01,12,100)	#,##0	Double	-8.88487886783417	-9	=PMT(0.01,12,100)
+paste a column	#,##0	=1/2	#,##0	Double	0.5	1	=1/2
+paste a column	#,##0	'50%	#,##0	String	'50%	'50%	'50%
+paste a column	0%	5	0%	Double	5	500%	5
+paste a column	0%	50%	0%	Double	0.5	50%	0.5
+paste a column	0%	1.5%	0%	Double	0.015	2%	0.015
+paste a column	0%	1/2	dd-mmm	Double	46024	02-Jan	46024
+paste a column	0%	1 1/2	# ?/?	Double	1.5	1 1/2	1.5
+paste a column	0%	3 Jan 2020	dd-mmm-yy	Double	43833	03-Jan-20	43833
+paste a column	0%	2020-01-03	yyyy/mm/dd	Double	43833	########	43833
+paste a column	0%	2020-01-03 1:30	yyyy/mm/dd hh:mm	Double	43833.0625	########	43833.0625
+paste a column	0%	13/2	dd-mmm	Double	46066	13-Feb	46066
+paste a column	0%	1:30	hh:mm	Double	0.0625	01:30	0.0625
+paste a column	0%	1:30 PM	h:mm am/pm	Double	0.5625	1:30 pm	0.5625
+paste a column	0%	$5	0%	String	$5	$5	$5
+paste a column	0%	$1,234.50	0%	String	$1,234.50	$1,234.50	$1,234.50
+paste a column	0%	R5	R#,##0;[Red]-R#,##0	Double	5	R5	5
+paste a column	0%	R1 234.50	0%	String	R1 234.50	R1 234.50	R1 234.50
+paste a column	0%	1,234.5	0%	Double	1234.5	123450%	1234.5
+paste a column	0%	1 234	0%	String	1 234	1 234	1 234
+paste a column	0%	1e3	0.00E+00	Double	1000	1.00E+03	1000
+paste a column	0%	001	0%	Double	1	100%	1
+paste a column	0%	TRUE	0%	Boolean	True	TRUE	TRUE
+paste a column	0%	abc	0%	String	abc	abc	abc
+paste a column	0%	+A1	0%	Double	5	500%	=+A1
+paste a column	0%	-A1	0%	Double	-5	-500%	=-A1
+paste a column	0%	--5	0%	Double	5	500%	=--5
+paste a column	0%	-1:30	0%	Int32	-2146826243	#SPILL!	=-1:30
+paste a column	0%	(5)	0%	Double	-5	-500%	-5
+paste a column	0%	=TODAY()	yyyy/mm/dd	Double	46378	########	=TODAY()
+paste a column	0%	=DATE(2020,1,3)	yyyy/mm/dd	Double	43833	########	=DATE(2020,1,3)
+paste a column	0%	=PMT(0.01,12,100)	R#,##0.00;[Red]-R#,##0.00	Double	-8.88487886783417	-R8.88	=PMT(0.01,12,100)
+paste a column	0%	=1/2	0%	Double	0.5	50%	=1/2
+paste a column	0%	'50%	0%	String	'50%	'50%	'50%
+paste a column	$#,##0.00	5	$#,##0.00	Double	5	$5.00	5
+paste a column	$#,##0.00	50%	$#,##0.00	Double	0.5	$0.50	0.5
+paste a column	$#,##0.00	1.5%	$#,##0.00	Double	0.015	$0.02	0.015
+paste a column	$#,##0.00	1/2	$#,##0.00	Double	46024	########	46024
+paste a column	$#,##0.00	1 1/2	$#,##0.00	Double	1.5	$1.50	1.5
+paste a column	$#,##0.00	3 Jan 2020	$#,##0.00	Double	43833	########	43833
+paste a column	$#,##0.00	2020-01-03	$#,##0.00	Double	43833	########	43833
+paste a column	$#,##0.00	2020-01-03 1:30	$#,##0.00	Double	43833.0625	########	43833.0625
+paste a column	$#,##0.00	13/2	$#,##0.00	Double	46066	########	46066
+paste a column	$#,##0.00	1:30	$#,##0.00	Double	0.0625	$0.06	0.0625
+paste a column	$#,##0.00	1:30 PM	$#,##0.00	Double	0.5625	$0.56	0.5625
+paste a column	$#,##0.00	$5	$#,##0.00	String	$5	$5	$5
+paste a column	$#,##0.00	$1,234.50	$#,##0.00	String	$1,234.50	$1,234.50	$1,234.50
+paste a column	$#,##0.00	R5	$#,##0.00	Double	5	$5.00	5
+paste a column	$#,##0.00	R1 234.50	$#,##0.00	String	R1 234.50	R1 234.50	R1 234.50
+paste a column	$#,##0.00	1,234.5	$#,##0.00	Double	1234.5	$1,234.50	1234.5
+paste a column	$#,##0.00	1 234	$#,##0.00	String	1 234	1 234	1 234
+paste a column	$#,##0.00	1e3	$#,##0.00	Double	1000	$1,000.00	1000
+paste a column	$#,##0.00	001	$#,##0.00	Double	1	$1.00	1
+paste a column	$#,##0.00	TRUE	$#,##0.00	Boolean	True	TRUE	TRUE
+paste a column	$#,##0.00	abc	$#,##0.00	String	abc	abc	abc
+paste a column	$#,##0.00	+A1	$#,##0.00	Double	5	$5.00	=+A1
+paste a column	$#,##0.00	-A1	$#,##0.00	Double	-5	-$5.00	=-A1
+paste a column	$#,##0.00	--5	$#,##0.00	Double	5	$5.00	=--5
+paste a column	$#,##0.00	-1:30	$#,##0.00	Int32	-2146826243	#SPILL!	=-1:30
+paste a column	$#,##0.00	(5)	$#,##0.00	Double	-5	-$5.00	-5
+paste a column	$#,##0.00	=TODAY()	$#,##0.00	Double	46378	########	=TODAY()
+paste a column	$#,##0.00	=DATE(2020,1,3)	$#,##0.00	Double	43833	########	=DATE(2020,1,3)
+paste a column	$#,##0.00	=PMT(0.01,12,100)	$#,##0.00	Double	-8.88487886783417	-$8.88	=PMT(0.01,12,100)
+paste a column	$#,##0.00	=1/2	$#,##0.00	Double	0.5	$0.50	=1/2
+paste a column	$#,##0.00	'50%	$#,##0.00	String	'50%	'50%	'50%
+paste a column	m/d/yyyy	5	m/d/yyyy	Double	5	1/5/1900	5
+paste a column	m/d/yyyy	50%	m/d/yyyy	Double	0.5	1/0/1900	0.5
+paste a column	m/d/yyyy	1.5%	m/d/yyyy	Double	0.015	1/0/1900	0.015
+paste a column	m/d/yyyy	1/2	m/d/yyyy	Double	46024	1/2/2026	46024
+paste a column	m/d/yyyy	1 1/2	m/d/yyyy	Double	1.5	1/1/1900	1.5
+paste a column	m/d/yyyy	3 Jan 2020	m/d/yyyy	Double	43833	1/3/2020	43833
+paste a column	m/d/yyyy	2020-01-03	m/d/yyyy	Double	43833	1/3/2020	43833
+paste a column	m/d/yyyy	2020-01-03 1:30	m/d/yyyy	Double	43833.0625	1/3/2020	43833.0625
+paste a column	m/d/yyyy	13/2	m/d/yyyy	Double	46066	2/13/2026	46066
+paste a column	m/d/yyyy	1:30	m/d/yyyy	Double	0.0625	1/0/1900	0.0625
+paste a column	m/d/yyyy	1:30 PM	m/d/yyyy	Double	0.5625	1/0/1900	0.5625
+paste a column	m/d/yyyy	$5	m/d/yyyy	String	$5	$5	$5
+paste a column	m/d/yyyy	$1,234.50	m/d/yyyy	String	$1,234.50	$1,234.50	$1,234.50
+paste a column	m/d/yyyy	R5	m/d/yyyy	Double	5	1/5/1900	5
+paste a column	m/d/yyyy	R1 234.50	m/d/yyyy	String	R1 234.50	R1 234.50	R1 234.50
+paste a column	m/d/yyyy	1,234.5	m/d/yyyy	Double	1234.5	5/18/1903	1234.5
+paste a column	m/d/yyyy	1 234	m/d/yyyy	String	1 234	1 234	1 234
+paste a column	m/d/yyyy	1e3	m/d/yyyy	Double	1000	9/26/1902	1000
+paste a column	m/d/yyyy	001	m/d/yyyy	Double	1	1/1/1900	1
+paste a column	m/d/yyyy	TRUE	m/d/yyyy	Boolean	True	TRUE	TRUE
+paste a column	m/d/yyyy	abc	m/d/yyyy	String	abc	abc	abc
+paste a column	m/d/yyyy	+A1	m/d/yyyy	Double	5	1/5/1900	=+A1
+paste a column	m/d/yyyy	-A1	m/d/yyyy	Double	-5	########	=-A1
+paste a column	m/d/yyyy	--5	m/d/yyyy	Double	5	1/5/1900	=--5
+paste a column	m/d/yyyy	-1:30	m/d/yyyy	Int32	-2146826243	#SPILL!	=-1:30
+paste a column	m/d/yyyy	(5)	m/d/yyyy	Double	-5	########	-5
+paste a column	m/d/yyyy	=TODAY()	m/d/yyyy	Double	46378	########	=TODAY()
+paste a column	m/d/yyyy	=DATE(2020,1,3)	m/d/yyyy	Double	43833	1/3/2020	=DATE(2020,1,3)
+paste a column	m/d/yyyy	=PMT(0.01,12,100)	m/d/yyyy	Double	-8.88487886783417	########	=PMT(0.01,12,100)
+paste a column	m/d/yyyy	=1/2	m/d/yyyy	Double	0.5	1/0/1900	=1/2
+paste a column	m/d/yyyy	'50%	m/d/yyyy	String	'50%	'50%	'50%
+paste a column	h:mm	5	h:mm	Double	5	0:00	5
+paste a column	h:mm	50%	h:mm	Double	0.5	12:00	0.5
+paste a column	h:mm	1.5%	h:mm	Double	0.015	0:21	0.015
+paste a column	h:mm	1/2	h:mm	Double	46024	0:00	46024
+paste a column	h:mm	1 1/2	h:mm	Double	1.5	12:00	1.5
+paste a column	h:mm	3 Jan 2020	h:mm	Double	43833	0:00	43833
+paste a column	h:mm	2020-01-03	h:mm	Double	43833	0:00	43833
+paste a column	h:mm	2020-01-03 1:30	h:mm	Double	43833.0625	1:30	43833.0625
+paste a column	h:mm	13/2	h:mm	Double	46066	0:00	46066
+paste a column	h:mm	1:30	h:mm	Double	0.0625	1:30	0.0625
+paste a column	h:mm	1:30 PM	h:mm	Double	0.5625	13:30	0.5625
+paste a column	h:mm	$5	h:mm	String	$5	$5	$5
+paste a column	h:mm	$1,234.50	h:mm	String	$1,234.50	$1,234.50	$1,234.50
+paste a column	h:mm	R5	h:mm	Double	5	0:00	5
+paste a column	h:mm	R1 234.50	h:mm	String	R1 234.50	R1 234.50	R1 234.50
+paste a column	h:mm	1,234.5	h:mm	Double	1234.5	12:00	1234.5
+paste a column	h:mm	1 234	h:mm	String	1 234	1 234	1 234
+paste a column	h:mm	1e3	h:mm	Double	1000	0:00	1000
+paste a column	h:mm	001	h:mm	Double	1	0:00	1
+paste a column	h:mm	TRUE	h:mm	Boolean	True	TRUE	TRUE
+paste a column	h:mm	abc	h:mm	String	abc	abc	abc
+paste a column	h:mm	+A1	h:mm	Double	5	0:00	=+A1
+paste a column	h:mm	-A1	h:mm	Double	-5	########	=-A1
+paste a column	h:mm	--5	h:mm	Double	5	0:00	=--5
+paste a column	h:mm	-1:30	h:mm	Int32	-2146826243	#SPILL!	=-1:30
+paste a column	h:mm	(5)	h:mm	Double	-5	########	-5
+paste a column	h:mm	=TODAY()	h:mm	Double	46378	0:00	=TODAY()
+paste a column	h:mm	=DATE(2020,1,3)	h:mm	Double	43833	0:00	=DATE(2020,1,3)
+paste a column	h:mm	=PMT(0.01,12,100)	h:mm	Double	-8.88487886783417	########	=PMT(0.01,12,100)
+paste a column	h:mm	=1/2	h:mm	Double	0.5	12:00	=1/2
+paste a column	h:mm	'50%	h:mm	String	'50%	'50%	'50%
+paste a column	@	5	@	String	5	5	5
+paste a column	@	50%	@	String	50%	50%	50%
+paste a column	@	1.5%	@	String	1.5%	1.5%	1.5%
+paste a column	@	1/2	@	String	1/2	1/2	1/2
+paste a column	@	1 1/2	@	String	1 1/2	1 1/2	1 1/2
+paste a column	@	3 Jan 2020	@	String	3 Jan 2020	3 Jan 2020	3 Jan 2020
+paste a column	@	2020-01-03	@	String	2020-01-03	2020-01-03	2020-01-03
+paste a column	@	2020-01-03 1:30	@	String	2020-01-03 1:30	2020-01-03 1:30	2020-01-03 1:30
+paste a column	@	13/2	@	String	13/2	13/2	13/2
+paste a column	@	1:30	@	String	1:30	1:30	1:30
+paste a column	@	1:30 PM	@	String	1:30 PM	1:30 PM	1:30 PM
+paste a column	@	$5	@	String	$5	$5	$5
+paste a column	@	$1,234.50	@	String	$1,234.50	$1,234.50	$1,234.50
+paste a column	@	R5	@	String	R5	R5	R5
+paste a column	@	R1 234.50	@	String	R1 234.50	R1 234.50	R1 234.50
+paste a column	@	1,234.5	@	String	1,234.5	1,234.5	1,234.5
+paste a column	@	1 234	@	String	1 234	1 234	1 234
+paste a column	@	1e3	@	String	1e3	1e3	1e3
+paste a column	@	001	@	String	001	001	001
+paste a column	@	TRUE	@	String	TRUE	TRUE	TRUE
+paste a column	@	abc	@	String	abc	abc	abc
+paste a column	@	+A1	@	String	+A1	+A1	+A1
+paste a column	@	-A1	@	String	-A1	-A1	-A1
+paste a column	@	--5	@	String	--5	--5	--5
+paste a column	@	-1:30	@	String	-1:30	-1:30	-1:30
+paste a column	@	(5)	@	String	(5)	(5)	(5)
+paste a column	@	=TODAY()	@	String	=TODAY()	=TODAY()	=TODAY()
+paste a column	@	=DATE(2020,1,3)	@	String	=DATE(2020,1,3)	=DATE(2020,1,3)	=DATE(2020,1,3)
+paste a column	@	=PMT(0.01,12,100)	@	String	=PMT(0.01,12,100)	=PMT(0.01,12,100)	=PMT(0.01,12,100)
+paste a column	@	=1/2	@	String	=1/2	=1/2	=1/2
+paste a column	@	'50%	@	String	'50%	'50%	'50%
+paste one text	General	5	General	Double	5	5	5
+paste one text	General	50%	0%	Double	0.5	50%	0.5
+paste one text	General	1.5%	0.00%	Double	0.015	1.50%	0.015
+paste one text	General	1/2	dd-mmm	Double	46024	02-Jan	46024
+paste one text	General	1 1/2	# ?/?	Double	1.5	1 1/2	1.5
+paste one text	General	3 Jan 2020	dd-mmm-yy	Double	43833	03-Jan-20	43833
+paste one text	General	2020-01-03	yyyy/mm/dd	Double	43833	########	43833
+paste one text	General	2020-01-03 1:30	yyyy/mm/dd hh:mm	Double	43833.0625	########	43833.0625
+paste one text	General	13/2	dd-mmm	Double	46066	13-Feb	46066
+paste one text	General	1:30	hh:mm	Double	0.0625	01:30	0.0625
+paste one text	General	1:30 PM	h:mm am/pm	Double	0.5625	1:30 pm	0.5625
+paste one text	General	$5	General	String	$5	$5	$5
+paste one text	General	$1,234.50	General	String	$1,234.50	$1,234.50	$1,234.50
+paste one text	General	R5	R#,##0;[Red]-R#,##0	Double	5	R5	5
+paste one text	General	R1 234.50	General	String	R1 234.50	R1 234.50	R1 234.50
+paste one text	General	1,234.5	#,##0.00	Double	1234.5	1,234.50	1234.5
+paste one text	General	1 234	General	String	1 234	1 234	1 234
+paste one text	General	1e3	0.00E+00	Double	1000	1.00E+03	1000
+paste one text	General	001	General	Double	1	1	1
+paste one text	General	TRUE	General	Boolean	True	TRUE	TRUE
+paste one text	General	abc	General	String	abc	abc	abc
+paste one text	General	+A1	General	Double	0	0	=+A1
+paste one text	General	-A1	General	Double	0	0	=-A1
+paste one text	General	--5	General	Double	5	5	=--5
+paste one text	General	-1:30	General	Int32	-2146826243	#SPILL!	=-1:30
+paste one text	General	(5)	General	Double	-5	-5	-5
+paste one text	General	=TODAY()	yyyy/mm/dd	Double	46378	########	=TODAY()
+paste one text	General	=DATE(2020,1,3)	yyyy/mm/dd	Double	43833	########	=DATE(2020,1,3)
+paste one text	General	=PMT(0.01,12,100)	R#,##0.00;[Red]-R#,##0.00	Double	-8.88487886783417	-R8.88	=PMT(0.01,12,100)
+paste one text	General	=1/2	General	Double	0.5	0.5	=1/2
+paste one text	General	'50%	General	String	'50%	'50%	'50%
+paste with tabs	General	column 6	General	Double	5	5	5
+paste with tabs	General	column 7	0%	Double	0.5	50%	0.5
+paste with tabs	General	column 8	hh:mm	Double	0.0625	01:30	0.0625

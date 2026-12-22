@@ -210,6 +210,23 @@ pub(super) fn read(
                             }
                             leaf(events, &mut filter.unsupported)?;
                         }
+                        Some(XmlEvent::Start(e)) if e.name.is(MAIN_NAMESPACE, "iconFilter") => {
+                            filter.unsupported |= !known(&e, &["iconSet", "iconId"]);
+                            let index = e.attribute("iconId").map(|v| v.parse::<u32>());
+                            if let (Some(set), None | Some(Ok(0..5))) =
+                                (e.attribute("iconSet"), &index)
+                            {
+                                filter.unsupported |= criteria
+                                    .replace(FilterCriteria::Icon {
+                                        set: set.to_owned(),
+                                        index: index.and_then(Result::ok),
+                                    })
+                                    .is_some();
+                            } else {
+                                filter.unsupported = true;
+                            }
+                            leaf(events, &mut filter.unsupported)?;
+                        }
                         Some(XmlEvent::Start(e)) if e.name.is(MAIN_NAMESPACE, "top10") => {
                             filter.unsupported |=
                                 !known(&e, &["top", "percent", "val", "filterVal"]);

@@ -105,7 +105,9 @@ mod load;
 pub mod look;
 pub use load::pivot;
 mod opc;
+mod password;
 mod policy;
+mod office_ui;
 mod ribbon;
 mod save;
 mod session;
@@ -127,19 +129,22 @@ pub use edit::{
 };
 pub use error::{OpenError, PartReadError, UnsafeName};
 pub use load::{
-    CalcMode, CellError, Chart, ChartAnchor, ChartData, ChartPlot, ChartSeries, ColorScale,
-    ColumnSpan, ConditionalFormat, ConditionalRule, CustomProperty, DataBar, DateSystem, DocumentProperties, DrawingPoint,
-    PropertiesError, PropertyKind,
+    BarAxis, BarExtension, CalcMode, CellError, Chart, ChartAnchor, ChartData, ChartPlot,
+    ChartSeries, ColorScale, ColumnSpan, ConditionalFormat, ConditionalRule, CustomProperty,
+    DataBar, DateSystem, DisplayObjects, DocumentProperties, DrawingPoint,
     FORMULA_MAX_UTF16_CODE_UNITS, FileProtection, FormulaRecord, IconSet, LayoutWarning, LoadError,
-    LoadRepair, LoadedSheet, LoadedWorkbook, ReviewLink, ReviewNote, RowFormat, SharedFormula,
-    SheetCharts, SheetGeometry, SheetReview, SheetView, SheetViewMode, SheetZooms, DisplayObjects, Threshold, Validation, load,
-    SheetActiveXControl, TextQueryTable, load_preserving_sheet_ids,
+    LoadRepair, LoadedSheet, LoadedWorkbook, PropertiesError, PropertyKind, ReviewLink, ReviewNote,
+    RowFormat, SharedFormula, SheetActiveXControl, SheetCharts, SheetGeometry, SheetReview,
+    SheetView, SheetViewMode, SheetZooms, TextQueryTable, Threshold, Validation, load,
+    load_preserving_sheet_ids,
 };
+pub use password::{BookProtection, PasswordHash};
 pub use opc::{
     CONTENT_TYPES_ENTRY, CONTENT_TYPES_NAMESPACE, ContentTypes, Package, Part,
     RELATIONSHIPS_NAMESPACE, Relationship, Relationships, TargetMode,
 };
 pub use policy::{OpenPolicy, PackageLimits};
+pub use office_ui::{CUSTOM_UI_2006, CUSTOM_UI_2009, OfficeUi, UiElement, UiId, UiPlace};
 pub use ribbon::{RibbonDocument, RibbonElement, RibbonKind};
 pub use save::file_form::{
     FileForm, FileFormError, file_form, file_form_with_links, file_form_with_lookup,

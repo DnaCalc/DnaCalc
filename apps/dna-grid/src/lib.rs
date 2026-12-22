@@ -30,6 +30,7 @@ mod css_text;
 mod autosum;
 mod axis_resize;
 mod cell_menu;
+mod clear;
 mod column_completion;
 mod column_entries;
 mod edit_cell;
@@ -1872,6 +1873,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
     ];
     commands.extend(trace::commands(view, session));
     commands.extend(formatting::commands(view, session));
+    commands.extend(clear::commands(view, session));
     commands.push(hyperlinks::command(view, session));
     commands.extend(fill_handle::menu_commands(view, session));
     commands.extend(range_drop::commands(view, session));
@@ -3387,7 +3389,7 @@ fn worksheet(
                         let align = cell.map(|cell| cell.alignment).unwrap_or_default();
                         let value = cell.filter(|_| !displays_formula).map(|cell| &cell.shown.value);
                         let horizontal = alignment::horizontal(align.horizontal, value);
-                        let indent = alignment::beside_icon(cell, horizontal, alignment::indent(align.indent, layout.scale), layout.scale);
+                        let indent = alignment::beside_icon(cell, horizontal, alignment::indent(align.indent, layout.scale), normal_face.as_ref(), layout.scale);
                         let wrap = horizontal != H::Fill && cell.is_some_and(|cell| {
                             (cell.wrap_text || matches!(horizontal, H::Justify | H::Distributed))
                                 && (displays_formula || matches!(cell.shown.value, RawValue::Text(_)))
@@ -3471,7 +3473,7 @@ fn worksheet(
                                 ((drawn.0.2..=drawn.1.2).contains(&at.2) || content.above == Some(at.2) || content.below == Some(at.2))
                                     && layout.height(at.2) > 0. && columns.binary_search(&at.3).is_ok()
                             },
-                            color: &rgb_css, scale: layout.scale,
+                            color: &rgb_css, scale: layout.scale, normal: normal_face.as_ref(),
                         }.paint(drawn, cell)).unwrap_or_default();
                         let error = !displays_formula && cell.is_some_and(|cell| matches!(cell.shown.value, RawValue::Error(_)));
                         // Use the print plan's body on the editable sheet. A repeated title

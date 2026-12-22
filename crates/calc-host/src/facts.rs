@@ -43,6 +43,7 @@ pub(crate) struct HostFacts {
     pub(crate) axis_edits: Arc<[AxisEdit]>,
     pub(crate) file: Option<WorkbookFile>,
     pub(crate) application: Option<ApplicationFacts>,
+    pub(crate) open_worksheets: u32,
     pub(crate) calc_mode: CalcMode,
     pub(crate) active_sheet: Option<SheetId>,
     /// Each sheet's last row with formatting, worked out when a formula first asks for it.
@@ -59,6 +60,7 @@ impl HostFacts {
             && self.axis_edits.as_ref() == host.axis_edits.as_slice()
             && self.file == host.file
             && self.application == host.application
+            && self.open_worksheets == host.open_worksheets()
             && self.calc_mode == host.calc_mode()
             && self.active_sheet == host.loaded.active_sheet()
     }
@@ -587,6 +589,10 @@ fn build_cube(data: &calc_doc_model::DataModel) -> calc_func::CubeLookup {
 }
 
 impl WorkbookFacts for HostFacts {
+    fn open_worksheets(&self) -> Option<u32> {
+        Some(self.open_worksheets)
+    }
+
     fn merged_areas(&self, sheet: SheetId) -> Arc<[GridArea]> {
         let mut known = self.merges.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let loaded = self.sheets.iter().find(|loaded| loaded.id() == sheet);
@@ -780,6 +786,7 @@ impl HostState {
             axis_edits: self.axis_edits.clone().into(),
             file: self.file.clone(),
             application: self.application.clone(),
+            open_worksheets: self.open_worksheets(),
             calc_mode: self.calc_mode(),
             active_sheet: self.loaded.active_sheet(),
             formatted_rows: Mutex::default(),
