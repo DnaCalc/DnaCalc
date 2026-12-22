@@ -1118,7 +1118,7 @@ pub enum ModelChange {
         text: String,
     },
     /// One field of plain text from another program. Read as if typed, but a leading apostrophe is part of the
-    /// text, and `1/2` is a day in every cell. New in 1.22.
+    /// text, and `1/2` is a day in every cell. New in 1.23.
     PasteText {
         at: Key,
         text: String,

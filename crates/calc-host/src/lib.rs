@@ -265,7 +265,7 @@ pub use calc_doc::{
 pub use calc_doc::{SessionVba, read_vba_file};
 pub use calc_doc::{
     blank_package, conditional_rule, convert_binary_workbook, file_form_with_links,
-    new_conditional_rule, VisualRule, VisualThreshold,
+    new_conditional_rule, BarFill, VisualRule, VisualThreshold,
 };
 pub use calc_doc_model::pivot::PivotSnapshotOrigin;
 pub use calc_doc_model::value;

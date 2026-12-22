@@ -7,7 +7,7 @@ use calc_host::{
     value::{GridArea, SheetId},
 };
 use calc_skin::{
-    BorderLine, ConditionalComparison, ConditionalLook, ConditionalRuleEdit, ConditionalRuleFormat,
+    BarFill, BorderLine, ConditionalComparison, ConditionalLook, ConditionalRuleEdit, ConditionalRuleFormat,
     ConditionalRuleSummary, ConditionalTest, EdgeStroke, FormatColor, NewConditionalRule, Refusal, Revision, ScaleValue, UnderlineStyle,
     address,
     grid::{Area, Sheet},
@@ -123,8 +123,12 @@ fn visual(test: &ConditionalTest) -> Option<VisualRule> {
         ConditionalTest::ColorScale { points } => {
             VisualRule::ColorScale(points.iter().map(|(value, rgb)| (at(*value), *rgb)).collect())
         }
-        ConditionalTest::DataBar { low, high, rgb, bar_only } => {
-            VisualRule::DataBar { low: at(*low), high: at(*high), rgb: *rgb, show_value: !bar_only }
+        ConditionalTest::DataBar { low, high, rgb, bar_only, fill } => {
+            let fill = fill.map(|fill| match fill {
+                BarFill::Gradient => calc_host::BarFill::Gradient,
+                BarFill::Solid => calc_host::BarFill::Solid,
+            });
+            VisualRule::DataBar { low: at(*low), high: at(*high), rgb: *rgb, show_value: !bar_only, fill }
         }
         ConditionalTest::IconSet { set, reverse, icon_only } => {
             VisualRule::IconSet { name: set.clone(), reverse: *reverse, show_value: !icon_only }
