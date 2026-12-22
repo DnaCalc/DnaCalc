@@ -58,6 +58,8 @@ pub enum ControlKind {
     Button,
     Toggle,
     Split,
+    /// A box that takes typed text or a picked value; the value is the command's argument, given at use.
+    Combo,
     /// A numbered Quick Access place: it runs whatever Alt and its digit are bound to.
     QuickAccess,
 }
@@ -273,6 +275,12 @@ impl RibbonProfile {
             if let (Some(command), Some(known)) = (&def.command, commands) {
                 match known.args_of(command) {
                     None => fault(".command", format!("{id} · command {command} is not available")),
+                    // A box's value comes when it is used, so its command must be one that takes a value.
+                    Some(args) if def.kind == ControlKind::Combo && def.args.is_null() => {
+                        if args.check(&Value::Null).is_ok() {
+                            fault(".kind", format!("{id} · {command} takes no value for a box to give"));
+                        }
+                    }
                     Some(args) => {
                         if let Err(reason) = args.check(&def.args) {
                             fault(".args", format!("{id} · {command}: {reason}"));
@@ -315,7 +323,7 @@ impl RibbonProfile {
             match self.nodes.get(&place.def) {
                 None => faults.push(Fault { path: format!("{path}.ref"), reason: format!("Place {} names the unknown definition {}", place.key, place.def) }),
                 Some(def) => {
-                    let leaf = matches!(def.kind, ControlKind::Button | ControlKind::Toggle | ControlKind::QuickAccess);
+                    let leaf = matches!(def.kind, ControlKind::Button | ControlKind::Toggle | ControlKind::Combo | ControlKind::QuickAccess);
                     if leaf && !place.children.is_empty() && def.command.is_none() {
                         faults.push(Fault { path: format!("{path}.children"), reason: format!("Place {} cannot hold other places", place.key) });
                     }
@@ -473,6 +481,7 @@ impl Resolved {
                 let kind = match control.kind {
                     ControlKind::Toggle => NodeKind::Toggle,
                     ControlKind::Split => NodeKind::Split,
+                    ControlKind::Combo => NodeKind::Combo,
                     ControlKind::Button if children.is_empty() => NodeKind::Button,
                     _ => NodeKind::Menu,
                 };
@@ -554,7 +563,7 @@ mod tests {
         assert_eq!((profile.id.as_str(), profile.locale.as_str()), ("excel-365-win-en-us", "en-US"));
         let resolved = profile.resolve();
         let tips = resolved.tips();
-        assert_eq!((profile.nodes.len(), resolved.controls.len(), tips.len()), (149, 158, 155));
+        assert_eq!((profile.nodes.len(), resolved.controls.len(), tips.len()), (164, 158, 155));
 
         // Bold is bound once, in its definition; the tip, the painted node and the Office ID all come from it.
         let bold = resolved.control("h-1").unwrap();
@@ -563,9 +572,10 @@ mod tests {
         assert!(tips.contains(&Tip { path: "H 1".into(), label: "Bold".into(), action: TipAction::Command("grid.bold".into()), hidden: false }));
         assert_eq!(profile.command_for("Bold"), Some("grid.bold"));
         assert_eq!(profile.command_for("bold"), None, "an idMso is case-sensitive");
-        assert_eq!(profile.command_for("dna:classic.paste-values"), None, "a local identifier is not an Office one");
+        assert_eq!(profile.command_for("dna:grid.flash-fill"), None, "a local identifier is not an Office one");
+        assert_eq!(profile.command_for("PasteValues"), Some("classic.paste-values"));
         assert_eq!(profile.office_ids().get("grid.bold"), Some(&vec!["Bold".to_owned()]));
-        assert_eq!(profile.office_ids().len(), 5);
+        assert_eq!(profile.office_ids().len(), 117);
         let font: Vec<_> = resolved.nodes("home-font").into_iter().map(|node| (node.id, node.kind, node.command)).collect();
         assert_eq!(font, [
             ("h-1".to_owned(), NodeKind::Toggle, Some("grid.bold".to_owned())),
@@ -582,12 +592,12 @@ mod tests {
         assert!(tips.iter().any(|tip| tip.path == "E" && tip.hidden));
         assert!(resolved.controls.iter().filter(|control| control.section == Section::Tabs).all(|control| !control.path.as_deref().unwrap_or("").starts_with('E')));
         // One definition, two places.
-        let values: Vec<_> = resolved.controls.iter().filter(|control| control.def == "dna:classic.paste-values").map(|control| control.path.clone().unwrap()).collect();
+        let values: Vec<_> = resolved.controls.iter().filter(|control| control.def == "PasteValues").map(|control| control.path.clone().unwrap()).collect();
         assert_eq!(values, ["H V V", "E S V ENTER"]);
         // What is not built says who owes it.
         let seek = tips.iter().find(|tip| tip.path == "A W G").unwrap();
         assert_eq!(seek.action, TipAction::Missing { owner: "dc-s2xup".into() });
-        assert_eq!((source("Bold"), source("dna:tab.home"), source("contoso:Report")), (Source::BuiltIn, Source::Local, Source::Provider("contoso")));
+        assert_eq!((source("Bold"), source("dna:menu.edit"), source("contoso:Report")), (Source::BuiltIn, Source::Local, Source::Provider("contoso")));
         // The keymap's form is the same list.
         let keymap = excel_key_tips();
         assert_eq!(keymap.len(), tips.len());
