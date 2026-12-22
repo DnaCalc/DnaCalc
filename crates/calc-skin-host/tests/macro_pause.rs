@@ -665,6 +665,63 @@ fn a_prompt_in_the_handler_of_an_edit_waits() {
     assert_eq!(bench.cell(8, 4), "book C5");
 }
 
+/// `Application.Run` of a macro that asks, itself and in the handler of an event it raises.
+#[test]
+fn a_prompt_in_a_macro_that_another_runs_waits() {
+    let source = format!("{LOG}Public Sub RunThem()
+ On Error GoTo Failed
+ Note \"start\"
+ Note \"got \" & Application.Run(\"Module1.Times\", 4)
+ Application.Run \"Breaks\"
+ Note \"not here\"
+Failed:
+ Note \"error \" & Err.Number
+End Sub
+Public Function Times(ByVal n As Long) As Long
+ Note \"times\"
+ Range(\"C1\").Value = n
+ Times = MsgBox(\"Times\", 3) * n
+End Function
+Public Sub Breaks()
+ Note \"answer \" & Application.Run(\"Times\", MsgBox(\"Break\", 1))
+ Err.Raise 11
+End Sub
+");
+    let handler = "Private Sub Worksheet_Change(ByVal Target As Range)
+ If Target.Column = 3 Then Note \"C1 \" & MsgBox(\"Change \" & Target.Value2)
+ If Target.Column = 5 Then Note \"E1 \" & Application.Run(\"Times\", Target.Value2)
+End Sub
+";
+    let bench = Bench::trusted(&source, handler, "");
+    let (run, reply) = bench.start("RunThem");
+    assert!(reply.is_none(), "{reply:?}");
+    bench.press("Change 4", 1);
+    assert_eq!(bench.column(4), ["start", "times", "C1 1"]);
+    bench.press("Times", 6);
+    assert_eq!(bench.column(4)[3..], ["got 24"]);
+    bench.press("Break", 2);
+    bench.press("Change 2", 1);
+    bench.press("Times", 7);
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.column(4)[4..], ["times", "C1 1", "answer 14", "error 11"]);
+    bench.restore();
+    assert!(bench.column(4).is_empty());
+    // A person's edit, whose handler runs the macro.
+    bench.enter(1, 5, "7").unwrap();
+    bench.settle();
+    bench.press("Change 7", 1);
+    bench.press("Times", 2);
+    assert_eq!(bench.column(4), ["times", "C1 1", "E1 14"]);
+    assert!(bench.failures().is_empty() && !bench.runtime.macro_waits(), "{:?}", bench.failures());
+    // Given up in there, nothing more of it runs.
+    bench.enter(1, 5, "8").unwrap();
+    bench.settle();
+    bench.press("Change 8", 1);
+    assert!(bench.host.end_surface(bench.prompt().id, SurfaceEnd::Cancelled));
+    assert_eq!(bench.column(4)[3..], ["times", "C1 1"]);
+    assert!(!bench.runtime.macro_waits() && !bench.session.borrow().events_wait());
+}
+
 /// The common validation handler: ask, then take the person's entry back.
 #[test]
 fn a_handler_undoes_the_entry_after_its_prompt() {

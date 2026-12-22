@@ -147,8 +147,11 @@ pub(crate) struct Exchange {
     pub handlers: Vec<crate::events::PausedRaise>,
     /// An event that the running host call raised waits.
     pub event_waits: bool,
-    /// What the host calls that raised those events returned, innermost first.
-    pub results: Vec<Result<Variant, calcvba_host_api::TypedFault>>,
+    /// The procedures of `Application.Run` that wait, innermost first.
+    pub procedures: Vec<crate::events::PausedProcedure>,
+    /// The host calls that wait for those events and nested procedures, innermost first: what one returned
+    /// before its events, or `None` for one that is made in full again (`Application.Run`).
+    pub results: Vec<Option<Result<Variant, calcvba_host_api::TypedFault>>>,
 }
 
 /// The exchange of the run a page answers, if one is active.
@@ -162,7 +165,7 @@ pub(crate) fn with_events(
     call: impl FnOnce() -> Result<Variant, calcvba_host_api::TypedFault>,
     resume: impl FnOnce(),
 ) -> Result<Variant, calcvba_host_api::TypedFault> {
-    let made = if wait::repeated() { exchange(|exchange| exchange.results.pop()).flatten() } else { None };
+    let made = if wait::repeated() { exchange(|exchange| exchange.results.pop()).flatten().flatten() } else { None };
     let result = match made {
         Some(result) => {
             let _ = wait::take_repeated();
@@ -175,7 +178,7 @@ pub(crate) fn with_events(
         return result;
     }
     assert!(wait::request(), "an event waits only where its call can");
-    exchange(|exchange| exchange.results.push(result));
+    exchange(|exchange| exchange.results.push(Some(result)));
     Err(calcvba_host_api::TypedFault {
         number: 5,
         description: "The event waits for its answer".into(),
