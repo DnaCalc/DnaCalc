@@ -925,7 +925,8 @@ impl Form {
                 Ok(Variant::empty())
             }
             ("show", Method, _) => self.show(args, context),
-            // VBA's `Load` and `Unload` statements. `false` tells CalcVBA that QueryClose kept the form.
+            // VBA's `Load` and `Unload` statements; CalcVBA also asks for `Load` on the first use of an unloaded
+            // form, which was loaded above. `false` tells CalcVBA that QueryClose kept the form.
             ("load", Method, []) => Ok(Variant::empty()),
             ("unload", Method, []) => {
                 let kept = self.initialized.get() && !self.unload(1, context)?;
