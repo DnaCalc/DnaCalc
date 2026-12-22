@@ -21824,7 +21824,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         checks: &[
             Check::Text("[data-cell=E3]", "60"),
             Check::Text("[data-cell=G3]", "31"),
+        ],
     },
+    Case {
         name: "The File page shows what the file states of itself",
         actions: &[
             Action::Click("[data-command='file.page']"),
