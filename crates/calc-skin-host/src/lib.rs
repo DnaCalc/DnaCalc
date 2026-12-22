@@ -1388,7 +1388,10 @@ impl WorkbookPort for Connection {
                 let receipt = match prepared.change {
                     batch::PreparedChange::Paste(paste, _) => state.session_mut().dispatch_skin_paste(paste, entry),
                     batch::PreparedChange::Edits(edits) => match prepared.show {
-                        Some(sheet) => state.session_mut().dispatch_skin_edit_showing(edits, sheet, entry),
+                        Some(sheet) => {
+                            let selection = prepared.copied.as_ref().map(|copy| copy.selection().clone());
+                            state.session_mut().dispatch_skin_edit_showing(edits, sheet, selection, entry)
+                        }
                         None => state.session_mut().dispatch_skin_edit(edits, entry),
                     },
                 };

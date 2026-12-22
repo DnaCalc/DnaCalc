@@ -597,13 +597,37 @@ fn stage_slice<T>(
     ) && batch.operations[1..].iter().any(|op| {
         !matches!(op, WorkbookOp::SetCell { .. } | WorkbookOp::SetArray { .. } | WorkbookOp::EditView(_))
     }) {
-        let mut staged = with_inserted_sheet(host, &edits[0])?.0;
-        preview_slice(&mut staged, &edits[1..])?;
+        let (mut staged, added) = with_inserted_sheet(host, &edits[0])?;
+        // The sheet's visibility changes nothing the other edits are checked against.
+        let contents: Vec<CellEdit> = edits[1..]
+            .iter()
+            .filter(|edit| {
+                !matches!(edit, CellEdit::Sheet(calc_doc_model::SheetEdit::SetVisibility { sheet, .. }) if *sheet == added)
+            })
+            .cloned()
+            .collect();
+        if !contents.is_empty() {
+            preview_slice(&mut staged, &contents)?;
+        }
         Some(staged)
     } else {
         None
     };
-    let formulas_in = filled.as_ref().map_or(&host.model, |staged| &staged.model);
+    // A formula that names the sheet its own batch inserts reads that sheet.
+    let named = match (&filled, edits) {
+        (None, [insert @ CellEdit::Sheet(calc_doc_model::SheetEdit::Insert { .. }), rest @ ..])
+            if rest.iter().any(|edit| {
+                matches!(
+                    edit,
+                    CellEdit::Set { input: CellInput::Formula(_), .. } | CellEdit::SetArray { .. }
+                )
+            }) =>
+        {
+            Some(with_inserted_sheet(host, insert)?.0)
+        }
+        _ => None,
+    };
+    let formulas_in = filled.as_ref().or(named.as_ref()).map_or(&host.model, |staged| &staged.model);
     // A formula set into a cell (typed, pasted, filled or written by a macro) whose qualifier
     // names a sheet the workbook does not hold keeps that qualifier unbound: Excel reads it as
     // another workbook's sheet, so a sheet of that name added later does not bind it (dc-s2nf4).
