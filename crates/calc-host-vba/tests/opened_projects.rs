@@ -5839,9 +5839,9 @@ fn an_auto_open_writes_fields_with_a_bang_inside_a_with_block() {
 #[test]
 fn an_auto_open_waits_a_second_and_then_writes_a_cell() {
     use calc_doc::{SourceModule, SourceModuleKind, source_vba_package};
-    // Now has whole seconds, so a second from Now is up to a second away; the wait begins at the start of one.
-    let main = "Private seconds As Double, arrived As Variant\nSub Auto_Open()\n Dim start As Date, began As Double\n \
-                start = Now\n Do While Now = start: Loop\n began = Timer\n \
+    // Now has whole seconds, so a second from Now is up to a second away: a first wait ends at the start of one.
+    let main = "Private seconds As Double, arrived As Variant\nSub Auto_Open()\n Dim began As Double\n \
+                Application.Wait Now() + TimeValue(\"0:00:01\")\n began = Timer\n \
                 arrived = Application.Wait(Now() + TimeValue(\"0:00:01\"))\n seconds = Timer - began\n \
                 If seconds < 0 Then seconds = seconds + 86400\n Range(\"A1\").Value = \"written\"\nEnd Sub\n\
                 Public Function Trail() As String\n \
