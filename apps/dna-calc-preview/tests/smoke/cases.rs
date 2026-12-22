@@ -4010,7 +4010,12 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[
             Check::Rendered("[data-cell=D1][class~=dna-frozen-row]", true),
-            Check::Absent("[data-cell=D2]"),
+            // The window drawn can still hold row 2 (dc-necv1); it must not be in view.
+            Check::Js("row 2 is scrolled out of view behind the frozen row", r#"(() => {
+                const row = document.querySelector('[data-cell=D2]');
+                return !row || row.getBoundingClientRect().bottom
+                    <= document.querySelector('[data-cell=D1]').getBoundingClientRect().bottom;
+            })()"#),
             Check::Absent("[data-cell][class~=dna-frozen-column]"),
         ],
     },
@@ -4028,7 +4033,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[
             Check::Rendered("[data-cell=A4][class~=dna-frozen-column]", true),
-            Check::Absent("[data-cell=B4]"),
+            Check::Js("column B is scrolled out of view behind the frozen column", r#"(() => {
+                const column = document.querySelector('[data-cell=B4]');
+                return !column || column.getBoundingClientRect().right
+                    <= document.querySelector('[data-cell=A4]').getBoundingClientRect().right;
+            })()"#),
             Check::Absent("[data-cell][class~=dna-frozen-row]"),
         ],
     },
@@ -7147,10 +7156,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 (() => {
                     const grid = document.querySelector('[data-dnacalc=grid]');
                     const cell = document.querySelector('[data-cell=C3]');
-                    if (!grid || !cell) return false;
-                    window.offscreenScroll = grid.scrollTop;
-                    return window.offscreenScroll > 50
-                        && cell.getBoundingClientRect().bottom < grid.getBoundingClientRect().top;
+                    if (!grid) return false;
+                    window.offscreenScroll = document.querySelector('[data-sheet-scroll=row]').value;
+                    return Number(window.offscreenScroll) > 50
+                        && (!cell || cell.getBoundingClientRect().bottom < grid.getBoundingClientRect().top);
                 })()
             "#)),
             Action::Keys("grid", "\u{e032}"),
@@ -7162,7 +7171,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         checks: &[
             Check::Value("name-box", "C3"),
             Check::Js("F2 keeps the viewport and model revision",
-                "document.querySelector('[data-dnacalc=grid]').scrollTop === window.offscreenScroll && __dnaProbe().stamp.model === 1"),
+                "document.querySelector('[data-sheet-scroll=row]').value === window.offscreenScroll && __dnaProbe().stamp.model === 1"),
         ],
     },
     Case {
@@ -7856,7 +7865,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Into("name-box", "B1:C1048576"),
             Action::Keys("name-box", "\u{e007}"),
             Action::Wait(Check::Rendered("[data-cell=B2]", true)),
-            Action::Wait(Check::Absent("[data-cell=B60]")),
+            Action::Wait(Check::Js("row 60 is outside the viewport", r#"(() => {
+                const cell = document.querySelector('[data-cell=B60]');
+                return !cell || cell.getBoundingClientRect().top
+                    >= document.querySelector('[data-dnacalc=grid]').getBoundingClientRect().bottom;
+            })()"#)),
             Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "true")),
             Action::Wait(Check::Js("the original widths are available", r#"(() => {
                 const width = address => document.querySelector(`[data-cell=${address}]`).getBoundingClientRect().width;
@@ -10406,7 +10419,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the suggestion is painted beside the text in the editor overlay", r#"
                 (() => {
                     const suggestion = document.querySelector('[data-onecalc=inline-literal-suggestion]');
-                    return getComputedStyle(suggestion.parentElement).position === 'absolute'
+                    return suggestion.closest('[data-cell=B3] [data-dna-editor]') !== null
+                        && Math.abs(suggestion.getBoundingClientRect().left
+                            - suggestion.previousElementSibling.getBoundingClientRect().right) < 1
                         && getComputedStyle(suggestion).color !== getComputedStyle(suggestion.previousElementSibling).color;
                 })()
             "#)),
@@ -11125,6 +11140,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "a"),
             Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "a")),
             Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "bcdef"),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e032}"),
+            Action::Wait(Check::Text("mode", "Edit")),
             Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e008}\u{e012}\u{e012}\u{e012}\u{e000}"),
             Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "Z"),
         ],
@@ -19339,7 +19356,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[
             Check::Text("[data-cell=B2]", ""),
-            Check::Count("[aria-label='Worksheets'] button", 3),
+            Check::Count("[aria-label='Worksheets'] button:not([data-dnacalc=new-sheet])", 3),
             Check::Count("[data-dnacalc=grouped-sheets]", 0),
         ],
     },
