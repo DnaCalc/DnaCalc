@@ -2812,6 +2812,10 @@ impl HostSession {
     ) -> CellEdit {
         let file_form = |formula: &FormulaText, sheet| {
             let lookup = |qualifier: Option<&str>, spelling: &str| {
+                if qualifier.is_none() && calc_fml::reference::is_current_row_cell(spelling) {
+                    // One value, as a name for a constant is.
+                    return Some("0");
+                }
                 let local = match qualifier {
                     Some(name) => model
                         .sheets()
@@ -2868,11 +2872,14 @@ impl HostSession {
             .ok()?;
             Some((text, dynamic))
         };
+        let stored = |formula: &FormulaText, at| {
+            crate::shown::stored_tables(model, at, formula).unwrap_or_else(|| formula.clone())
+        };
         match edit {
             CellEdit::Set {
                 at,
                 input: CellInput::Formula(formula),
-            } => match file_form(&formula, at.sheet()) {
+            } => match file_form(&stored(&formula, at), at.sheet()) {
                 Some((text, true)) => CellEdit::SetArray {
                     array: ArrayFormula::new(
                         GridArea::cell(at),
@@ -2891,7 +2898,7 @@ impl HostSession {
             },
             CellEdit::SetArray { array, formula } => {
                 let text =
-                    file_form(&formula, array.anchor().sheet()).map_or(formula, |(text, _)| text);
+                    file_form(&stored(&formula, array.anchor()), array.anchor().sheet()).map_or(formula, |(text, _)| text);
                 CellEdit::SetArray {
                     array,
                     formula: FormulaText::with_form(

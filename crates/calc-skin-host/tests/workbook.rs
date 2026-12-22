@@ -6342,7 +6342,7 @@ fn a_proposal_group_moves_a_spill_with_an_edit_and_undoes_each_unit() {
         assert_eq!(cell(at(1, 8)).0, "=SEQUENCE(3,2)");
         assert_eq!(cell(at(3, 9)).1, RawValue::Number { bits: 6.0f64.to_bits() });
         // The caller of the spill follows the move, as Excel moves a referenced cut range.
-        assert_eq!(cell(at(6, 1)).0, "=SUM(_xlfn.ANCHORARRAY(H1))");
+        assert_eq!(cell(at(6, 1)).0, "=SUM(H1#)");
         let history = ask(&operator, query::History);
         assert_eq!(history.undo.len(), 3);
         assert_eq!(history.undo[0].group, history.undo[1].group);
@@ -6353,7 +6353,7 @@ fn a_proposal_group_moves_a_spill_with_an_edit_and_undoes_each_unit() {
         if edit_first {
             assert_eq!(cell(at(1, 1)).0, "=SEQUENCE(3,2)");
             assert_eq!(cell(at(1, 8)).0, "");
-            assert_eq!(cell(at(6, 1)).0, "=SUM(_xlfn.ANCHORARRAY(A1))");
+            assert_eq!(cell(at(6, 1)).0, "=SUM(A1#)");
             assert_eq!(cell(at(1, 5)).0, "9");
         } else {
             assert_eq!(cell(at(1, 5)).0, "7");
@@ -6363,7 +6363,7 @@ fn a_proposal_group_moves_a_spill_with_an_edit_and_undoes_each_unit() {
         while host.advance() {}
         assert_eq!(cell(at(1, 1)).0, "=SEQUENCE(3,2)");
         assert_eq!(cell(at(1, 5)).0, "7");
-        assert_eq!(cell(at(6, 1)).0, "=SUM(_xlfn.ANCHORARRAY(A1))");
+        assert_eq!(cell(at(6, 1)).0, "=SUM(A1#)");
         assert_eq!(cell(at(3, 2)).1, RawValue::Number { bits: 6.0f64.to_bits() });
     }
 }
@@ -6441,7 +6441,7 @@ fn redo_of_a_grouped_spill_move_replays_each_unit_in_commit_order() {
         assert_eq!(cell(at(1, 5)).0, "9");
         assert_eq!(cell(at(1, 1)).0, "");
         assert_eq!(cell(at(1, 8)).0, "=SEQUENCE(3,2)");
-        assert_eq!(cell(at(6, 1)).0, "=SUM(_xlfn.ANCHORARRAY(H1))");
+        assert_eq!(cell(at(6, 1)).0, "=SUM(H1#)");
         assert_eq!(cell(at(3, 9)).1, RawValue::Number { bits: 6.0f64.to_bits() });
     }
 }
@@ -7220,4 +7220,34 @@ fn the_status_bar_figures_count_cells_and_sum_numbers() {
     assert_eq!((stats.text.min.as_str(), stats.text.max.as_str()), ("1", "6"));
     let whole = ask(&operator, query::SelectionStatsOf { areas: vec![Area(at(1, 1), at(1_048_576, 2))] });
     assert_eq!((whole.count, whole.numbers, whole.text.sum.as_str()), (4, 3, "9"));
+}/// Excel 16.0.20625 (dc-t8a64): neighbours join whatever their order in the formula, separate cells keep it.
+#[test]
+fn dc_t8a64__direct_precedents_follow_the_formula() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let key = |row, column| Key(sheet.0, sheet.1, row, column);
+    let one = |row, column| Area(key(row, column), key(row, column));
+    operator.commit(batch(1, vec![
+        enter(key(1, 1), "1"), enter(key(2, 1), "2"), enter(key(3, 1), "=A2+A1"), enter(key(4, 1), "=A3*2"),
+        enter(key(6, 1), "=C5+A1+B3"),
+    ])).unwrap();
+    while host.advance() {}
+    let find = |areas: Vec<Area>, active: Key, kind| {
+        let request = query::SpecialCellsOf { areas, active, kind };
+        operator.ask(request.request(), BUDGET).map(|answer| query::SpecialCellsOf::decode(answer).unwrap().body).unwrap()
+    };
+    let reads = SpecialCells::Precedents { all_levels: false };
+    let first = SpecialCellsFound { areas: vec![Area(key(1, 1), key(2, 1))], active: key(1, 1) };
+    assert_eq!(find(vec![one(3, 1)], key(3, 1), reads), first);
+    assert_eq!(find(vec![one(6, 1)], key(6, 1), reads), SpecialCellsFound {
+        areas: vec![one(5, 3), one(1, 1), one(3, 2)],
+        active: key(5, 3),
+    });
+    assert_eq!(find(first.areas.clone(), key(2, 1), SpecialCells::Dependents { all_levels: false }).areas, vec![one(3, 1)]);
+    // Twice from A4.
+    let back = find(vec![one(4, 1)], key(4, 1), reads);
+    assert_eq!(back, SpecialCellsFound { areas: vec![one(3, 1)], active: key(3, 1) });
+    assert_eq!(find(back.areas, back.active, reads), first);
 }
+
+

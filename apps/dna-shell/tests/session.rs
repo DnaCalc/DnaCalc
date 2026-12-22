@@ -3337,7 +3337,7 @@ fn notebook_names_a_spill_renames_its_callers_and_defines_a_lambda() {
     };
     assert!(
         created.body.iter().any(|record| matches!(record, InventoryItem::Name { scope: NameScope::Workbook, name, formula, .. }
-            if name == "scopeOrders" && formula == "=_xlfn.ANCHORARRAY(Analysis!$A$10)")),
+            if name == "scopeOrders" && formula == "=Analysis!$A$10#")),
         "Workbook names: {:?}; {}",
         created.body,
         session.notice()
@@ -4316,6 +4316,32 @@ fn app_saves_native_scenario_reviews_replay_and_undoes_it_once() {
     assert_eq!(session.seam(), Seam::Idle);
     assert_eq!(session.stamp(), Some(before));
     assert_eq!(page.shown(at(1)), "4");
+}
+
+/// Native-only: reads the page declaration back through the real workbook service.
+#[test]
+fn dc_54zkh__a_cell_offered_in_the_rail_is_added_without_selecting_it() {
+    let page = Page::open();
+    let session = page.session;
+    let run = |command, args| {
+        session.run(&dna_kit::Invocation { command: dna_kit::commands::CommandId::new(command), args }).unwrap();
+        page.settle();
+    };
+    run("view.forms", serde_json::Value::Null);
+    run("forms.create", serde_json::Value::Null);
+    let active = session.active();
+    let model = session.stamp().unwrap().model;
+    run("forms.add-cell", serde_json::json!({ "at": page.at(2, 1), "label": "Count" }));
+    run("forms.add-cell", serde_json::json!({ "at": page.at(3, 1), "output": true }));
+    assert_eq!(session.active(), active);
+    assert_eq!(session.stamp().unwrap().model, model);
+    let Live::Ready(part) = session.view_part() else { panic!("expected the App declaration") };
+    let document: calc_skin::Page = serde_json::from_value(part.body.documents[0].body.clone()).unwrap();
+    let mut parts = Vec::new();
+    document.root.for_each_part(&mut |_, component, bind| {
+        parts.push((component.to_owned(), bind["value"].address.clone()));
+    });
+    assert_eq!(parts, [("input".to_owned(), "Sheet1!A2".to_owned()), ("value".to_owned(), "Sheet1!A3".to_owned())]);
 }
 
 /// Native-only: this exercises the App command table without a browser print carrier.

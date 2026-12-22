@@ -341,7 +341,7 @@ impl HostState {
     ) -> Option<(String, Vec<(calc_fml::syntax::TextSpan, NameId)>)> {
         let (stored, uses) =
             calc_engine::cell_name_uses(&self.model, at, &self.user_function_bindings())?;
-        let text = calc_fml::assist::display_formula(&stored);
+        let text = crate::shown::shown_formula_text(&self.model, at, &stored);
         if text == stored {
             let links = uses
                 .into_iter()
@@ -349,8 +349,21 @@ impl HostState {
                 .collect();
             return Some((text, links));
         }
-        let stored_runs = calc_fml::assist::highlight(&stored);
-        let display_runs = calc_fml::assist::highlight(&text);
+        // The shown text has the stored names in the same order; the saved calls of the operators
+        // `#` and `@` go.
+        let names = |source: &str| -> Vec<_> {
+            use calc_fml::assist::TokenRole::{Function, Name};
+            let units: Vec<u16> = source.encode_utf16().collect();
+            let mut runs = calc_fml::assist::highlight(source);
+            runs.retain(|run| {
+                let spelled = String::from_utf16_lossy(&units[run.span.start..run.span.end()]);
+                matches!(run.role, Function | Name)
+                    && !["_xlfn.ANCHORARRAY", "_xlfn.SINGLE"].iter().any(|call| spelled.eq_ignore_ascii_case(call))
+            });
+            runs
+        };
+        let stored_runs = names(&stored);
+        let display_runs = names(&text);
         let links = if stored_runs.len() == display_runs.len() {
             uses.into_iter()
                 .filter_map(|usage| {

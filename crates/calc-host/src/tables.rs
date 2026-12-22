@@ -1224,7 +1224,15 @@ pub(crate) fn prepare(
                             ));
                         }
                     }
-                    table.column_formulas[i] = formula;
+                    // `[@Qty]` is stored as a file holds it, as an entry in the column is.
+                    let first = CellKey::new(table.sheet, table.area.first().row(), table.area.first().column())
+                        .unwrap();
+                    table.column_formulas[i] = formula.map(|source| {
+                        formula_text(&source)
+                            .ok()
+                            .and_then(|formula| crate::shown::stored_tables(host.model(), first, &formula))
+                            .map_or(source, |formula| formula.text().to_string_lossy())
+                    });
                     table.opaque = table.column_formulas.iter().any(Option::is_some);
                     if table.column_formulas[i].is_some() {
                         column_writes(

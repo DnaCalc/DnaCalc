@@ -21,6 +21,7 @@ use std::num::NonZeroU128;
 
 const APP: &str = "app";
 const FORMS: &str = "forms";
+const NO_APP: &str = "No App is defined yet";
 const APP_DOC: DocId = DocId(NonZeroU128::new(0x4150_5001).unwrap());
 const KEEP_PREVIEW: &str = "app.keep-preview";
 const DISCARD_PREVIEW: &str = "app.discard-preview";
@@ -246,6 +247,9 @@ impl View for Surface {
                     "Add selected cell to page",
                     &[],
                     move |invocation| {
+                        if let Ok(source) = serde_json::from_value(invocation.args.clone()) {
+                            return state.add_source(source);
+                        }
                         let label = invocation
                             .args
                             .as_str()
@@ -355,7 +359,7 @@ impl State {
             return Err("Keep or discard the App preview before changing its inputs".into());
         }
         let (_, doc) = self.snapshot()?;
-        let doc = doc.ok_or_else(|| "No App is defined yet".to_owned())?;
+        let doc = doc.ok_or_else(|| NO_APP.to_owned())?;
         Ok((decode(&doc)?, doc.id))
     }
 
@@ -559,6 +563,16 @@ impl State {
         )
     }
 
+    /// Adds a cell the rail offers. The cell need not be the selected one.
+    fn add_source(self, source: rail::Source) -> Result<(), String> {
+        let label = match source.label.filter(|label| !label.trim().is_empty()) {
+            Some(label) => label,
+            None => qualified(self.session, source.at).ok_or("The source worksheet is unavailable")?,
+        };
+        let component = if source.output { "value" } else { "input" };
+        self.append_bound("Add cell to App page", &label, component, "value", Area(source.at, source.at))
+    }
+
     fn inventory(self) -> Result<Vec<InventoryItem>, String> {
         let inventory = self.inventory.expect("Forms reports the workbook's inventory");
         let Live::Ready(answer) = self.session.read(inventory) else {
@@ -682,6 +696,7 @@ impl State {
             .map(|n| format!("cell-{n}"))
             .find(|id| !part_ids.contains(id))
             .expect("fewer controls than usize identifiers");
+        let added = id.clone();
         match &mut page.root {
             PageNode::Stack { children } => children.push(part),
             root => {
@@ -697,7 +712,10 @@ impl State {
             expect_view_rev: stamp.view,
             body: encode(&page)?,
         });
-        self.submit(stamp, action, changes)
+        self.submit(stamp, action, changes)?;
+        // Its properties open, so the label can be written at once.
+        controls::choose(self.session, stamp.workbook, current.id, added);
+        Ok(())
     }
 
     fn submit(
@@ -903,6 +921,17 @@ fn button(session: Session, command: &'static str, label: &'static str) -> impl 
     }>{label}</button> }
 }
 
+/// Starts the page in Forms maker, in a window that offers it.
+fn create_button(session: Session) -> impl IntoView {
+    view! { <button type="button" data-dnacalc="create-app" hidden=move || !session.offers_command("view.forms")
+        on:click=move |_| {
+            // The view request refuses in its own words, and then nothing is created.
+            if session.command("view.forms").is_ok() {
+                let _ = session.command("forms.create");
+            }
+        }>"Create App page"</button> }
+}
+
 /// The way back to another view, in a window that has no Classic to go to.
 fn way_back(session: Session) -> impl IntoView {
     move || session.way_back().filter(|view| view.0 != Arrangement::CLASSIC).map(|view| {
@@ -998,11 +1027,10 @@ fn operator(session: Session, state: State) -> AnyView {
                     Err(message) => view! {
                         <section class="dna-page-card">
                             <h1>{message.clone()}</h1>
-                            {if message == "No App is defined yet" {
-                                button(session, "app.draft-from-file", "Draft from file · Edit page…").into_any()
-                            } else {
-                                ().into_any()
-                            }}
+                            {(message == NO_APP && !session.context().read_only).then(|| view! {
+                                {create_button(session)}
+                                {button(session, "app.draft-from-file", "Draft from file · Edit page…")}
+                            })}
                             {button(session, "view.forms", "Open Forms maker")}
                             {button(session, "view.classic", "Open Classic")}
                             {way_back(session)}
@@ -1028,7 +1056,10 @@ fn forms(session: Session, state: State) -> AnyView {
             </header>
             {move || match page.get() {
                 Ok((document, id)) => {
-                    let input_mode = match document.input { InputPolicy::Live => "Live", InputPolicy::Batched => "Batched" };
+                    let input_mode = match document.input { 
+                        InputPolicy::Live => "Live: each input changes the workbook as it is entered.",
+                        InputPolicy::Batched => "Batched: inputs wait for Apply inputs and change the workbook together.",
+                    };
                     view! {
                         <div class="dna-page-tools">
                             <form on:submit=move |event: leptos::ev::SubmitEvent| {
@@ -1069,7 +1100,7 @@ fn forms(session: Session, state: State) -> AnyView {
                         {button(session, "forms.add-scenario-picker", "Add scenario picker")}
                         {depends::panel(session, &document)}
                         <div class="dna-page-author-layout">
-                            {rail::rail(session, state.inventory.expect("Forms has an inventory watch"))}
+                            {rail::rail(session, state.inventory.expect("Forms has an inventory watch"), &document)}
                             {controls::inspector(session, id, document.clone())}
                             <PageRenderer session document author=untrack(|| {
                                 PageAuthor::of(session, id, controls::SELECT, controls::is_selected)
