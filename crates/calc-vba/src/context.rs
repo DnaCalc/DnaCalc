@@ -5,6 +5,25 @@ use crate::{
     files::FileSession,
     policy::{AuditHandle, PolicyMode},
 };
+use calcvba_host::JitDecline;
+use std::{cell::RefCell, rc::Rc};
+
+/// What keeps each project loaded in a context off CalcVBA's JIT (dc-jod42), found by compiling for it without
+/// running anything. The project itself runs on the engine the load names, so the answer changes nothing.
+#[derive(Clone, Default)]
+pub struct JitReport(Rc<RefCell<Option<Vec<JitDecline>>>>);
+
+impl JitReport {
+    /// One entry for each refused procedure of the project loaded last, with the VBA editor's lines; empty when the
+    /// JIT takes it. `None` when no project compiled or this build has no JIT.
+    pub fn declines(&self) -> Option<Vec<JitDecline>> {
+        self.0.borrow().clone()
+    }
+
+    pub(crate) fn set(&self, declines: Option<Vec<JitDecline>>) {
+        *self.0.borrow_mut() = declines;
+    }
+}
 
 /// The file session and the policy a load runs under. The default has neither: a project then loads with no mounted
 /// files and no policy wrapper.
@@ -12,6 +31,7 @@ use crate::{
 pub struct LoadContext {
     files: Option<FileSession>,
     policy: Option<(PolicyMode, AuditHandle)>,
+    jit_report: Option<JitReport>,
 }
 
 impl LoadContext {
@@ -30,6 +50,16 @@ impl LoadContext {
             None => (mode, AuditHandle::default()),
         });
         self
+    }
+
+    /// Fill `report` for each project loaded in this context.
+    pub fn with_jit_report(mut self, report: JitReport) -> Self {
+        self.jit_report = Some(report);
+        self
+    }
+
+    pub(crate) fn jit_report(&self) -> Option<&JitReport> {
+        self.jit_report.as_ref()
     }
 
     /// The mounted files.

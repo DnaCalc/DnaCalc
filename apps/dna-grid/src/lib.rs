@@ -2009,7 +2009,8 @@ fn formula_bar_pointing(
         true
     });
     Effect::new(move |_| {
-        if session.edit().is_none() && (bridge.point_sheet().is_some() || bridge.point_span().is_some()) {
+        if session.edit().is_none() && !session.local::<dna_kit::range_pick::RangePick>().active()
+            && (bridge.point_sheet().is_some() || bridge.point_span().is_some()) {
             bridge.show_point_sheet(None, None);
         }
     });

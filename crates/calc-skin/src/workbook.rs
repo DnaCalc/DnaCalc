@@ -342,7 +342,7 @@ pub enum WorkbookQuery {
         areas: Vec<Area>,
         active: Key,
     },
-    /// The theme colors a color palette offers in this workbook. New in 1.7.
+    /// The theme colors a color palette offers in this workbook. New in 1.8.
     ColorPalette,
     /// What Page Setup shows for a worksheet: every setting, with Excel's default where the
     /// workbook states none.
@@ -457,7 +457,7 @@ pub struct SheetSummary {
     /// Which kind of hidden: `visible` cannot tell Hidden from VeryHidden. `None` from a host of contract 1.2 or before.
     #[serde(default)]
     pub visibility: Option<crate::SheetVisibility>,
-    /// The color of the sheet's tab; `None` is No Color. New in 1.7.
+    /// The color of the sheet's tab; `None` is No Color. New in 1.8.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tab_color: Option<TabColor>,
 }
@@ -1014,7 +1014,7 @@ pub enum ModelChange {
     /// The host names the copy "Name (2)" and shows it. A sheet with content a copy cannot hold yet is refused
     /// whole. New in 1.5.
     CopySheet { sheet: Sheet, before: Option<Sheet> },
-    /// Set the color of the sheet's tab; `None` is No Color. New in 1.7.
+    /// Set the color of the sheet's tab; `None` is No Color. New in 1.8.
     SetTabColor { sheet: Sheet, color: Option<PaletteColor> },
     /// Delete the sheet (the tab menu's Delete); formulas that read it then read `#REF!`. A preview warns when
     /// the sheet holds anything, and a commit then needs `confirmed`: the person accepted that warning.

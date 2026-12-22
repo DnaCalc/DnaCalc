@@ -745,8 +745,16 @@ pub fn gamma_dist_kernel(
     }
     // x == 0: the density is 0 above shape 1 and #NUM! at or below it, whatever the scale
     // (Excel 16.0.20625, lane fxd1 2026-12-11: 190 of 190 shapes 1e-300 .. DBL_MAX by scales
-    // DBL_MIN .. DBL_MAX). A log form gave NaN where `alpha * ln(beta)` overflows.
-    if alpha > 1.0 { Ok(0.0) } else { Err(WorksheetErrorCode::Num) }
+    // DBL_MIN .. DBL_MAX). A log form gave NaN where `alpha * ln(beta)` overflows. Above shape 1 a
+    // subnormal scale from 2^-1026 is a zero divisor, #DIV/0! (Excel 16.0.20625.20232, dc-51lkt: 88
+    // of 88, 11 shapes 2^-1074 .. 1000 by 8 scales 2^-1074 .. 1).
+    if alpha <= 1.0 {
+        Err(WorksheetErrorCode::Num)
+    } else if beta.is_subnormal() {
+        Err(WorksheetErrorCode::Div0)
+    } else {
+        Ok(0.0)
+    }
 }
 
 /// Excel's iterative unit-scale gamma inverse solver (cb6, dc-j9k.60; Goldstein 451 start dc-j9k.63):

@@ -1,5 +1,6 @@
 //! Level-one serving of the authoritative CalcHost workbook through the skin contract.
 
+mod application_input;
 mod batch;
 mod cell_format;
 mod conditional;
