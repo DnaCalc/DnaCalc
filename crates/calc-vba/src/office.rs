@@ -376,6 +376,24 @@ impl OfficeProject {
     /// [`OfficeProject::portability_analysis`] on a host of `kind`: the dialect host it reads as,
     /// under that host's profile of facility provisions. Nothing is resolved or run.
     pub fn portability_on(&self, kind: PortabilityHostKind) -> Result<PortabilityAnalysis, String> {
+        self.portability_with(kind, None)
+    }
+
+    /// [`Self::portability_on`] for the project of an open workbook, whose forms and sheets give
+    /// its modules the controls in `members`.
+    pub fn portability_in_workbook(
+        &self,
+        kind: PortabilityHostKind,
+        members: &WorkbookMembers,
+    ) -> Result<PortabilityAnalysis, String> {
+        self.portability_with(kind, Some(members))
+    }
+
+    fn portability_with(
+        &self,
+        kind: PortabilityHostKind,
+        members: Option<&WorkbookMembers>,
+    ) -> Result<PortabilityAnalysis, String> {
         let host = match kind {
             PortabilityHostKind::Windows => PortabilityHost::Windows,
             PortabilityHostKind::Macos => PortabilityHost::MacOs,
@@ -386,7 +404,7 @@ impl OfficeProject {
             PortabilityHostKind::Wasi => PortabilityHost::Wasi,
         };
         let profile = calc_object_model::policy::HostProfile::new(kind);
-        self.portability_analysis(host, &|need| profile.provision(need))
+        self.analyse(host, &|need| profile.provision(need), members)
     }
 
     /// Analyse this workbook's source and references without running VBA.
@@ -403,6 +421,15 @@ impl OfficeProject {
         &self,
         host: PortabilityHost,
         provision: &dyn Fn(calc_object_model::descriptor::Need) -> calc_object_model::policy::Provision,
+    ) -> Result<PortabilityAnalysis, String> {
+        self.analyse(host, provision, None)
+    }
+
+    fn analyse(
+        &self,
+        host: PortabilityHost,
+        provision: &dyn Fn(calc_object_model::descriptor::Need) -> calc_object_model::policy::Provision,
+        members: Option<&WorkbookMembers>,
     ) -> Result<PortabilityAnalysis, String> {
         use calcvba_symbol::portability::{ParseIssue, check_project};
 
@@ -443,9 +470,9 @@ impl OfficeProject {
                 mark_registered_references(&mut report, &manifest);
                 crate::portability::remap_report_findings(&mut report, provision);
                 #[cfg(not(target_arch = "wasm32"))]
-                if report.analysis_complete {
+                {
                     object_model_needs =
-                        bind_portability_effects(&manifest, &mut report, provision);
+                        bind_portability_effects(&manifest, &mut report, provision, members);
                 }
                 Ok(report)
             });
@@ -554,6 +581,65 @@ impl OfficeProject {
                     )
             })
             .collect()
+    }
+}
+
+/// The members an open workbook gives its project's modules, which the project's own source does
+/// not hold and a run declares before it compiles.
+#[derive(Clone, Debug, Default)]
+pub struct WorkbookMembers {
+    /// Each form's source with its controls declared, by module name.
+    pub forms: std::collections::BTreeMap<String, String>,
+    /// Carries the worksheets' controls
+    /// ([`crate::events::ProjectReferences::add_worksheet_controls`]).
+    pub references: crate::events::ProjectReferences,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl WorkbookMembers {
+    /// `manifest` as a run compiles it.
+    fn add_to(&self, manifest: &sym::SymbolProjectManifest) -> sym::SymbolProjectManifest {
+        let mut manifest = manifest.clone();
+        let mut msforms = self.references.msforms;
+        for module in &mut manifest.modules {
+            if module.module_kind == sym::ModuleKind::Form {
+                if let Some(source) = self.forms.get(&module.module_name) {
+                    module.source.clone_from(source);
+                }
+                module.module_kind = sym::ModuleKind::Document;
+                module.attributes.host_document_type = Some("MSForms.UserForm".into());
+                module.attributes.vb_predeclared_id = true;
+                msforms = true;
+            }
+            self.references.append_worksheet_controls(module);
+        }
+        // A run always supplies the first two, in this order before the project's own references.
+        let supplied = [
+            ("Excel", EXCEL_LIBRARY, true),
+            ("Office", OFFICE_LIBRARY, true),
+            ("MSForms", MSFORMS_LIBRARY, msforms),
+        ];
+        let mut at = 0;
+        for (name, guid, needed) in supplied {
+            let listed = manifest.references.iter().position(|reference| {
+                matches!(reference, sym::ProjectReference::TypeLibrary { name: known, .. } if known.eq_ignore_ascii_case(name))
+            });
+            let reference = match listed {
+                Some(index) => manifest.references.remove(index),
+                None if needed => sym::ProjectReference::TypeLibrary {
+                    name: name.into(),
+                    guid: Some(format!("{{{guid}}}")),
+                    version_major: None,
+                    version_minor: None,
+                    lcid: None,
+                    import_lib: None,
+                },
+                None => continue,
+            };
+            manifest.references.insert(at, reference);
+            at += 1;
+        }
+        manifest
     }
 }
 
@@ -674,12 +760,39 @@ fn mark_references_resolved_by(
     }
 }
 
+/// Whether DNA Calc itself serves what `found` asks: its object model's interfaces and events,
+/// and the application object of an unqualified member such as `ActiveSheet`. The report states
+/// those in `object_model_needs`.
+#[cfg(not(target_arch = "wasm32"))]
+fn is_own_object(found: &calcvba_symbol::portability::OutsideUse) -> bool {
+    use calc_object_model::descriptor::{Descriptor, Guid};
+    use calcvba_symbol::portability::OutsideRequest;
+    let described = |guid: &str| {
+        Guid::parse(guid)
+            .is_some_and(|guid| Descriptor::get().by_guid(&guid).is_some())
+    };
+    match (&found.iid, &found.class) {
+        (Some(iid), _) => described(iid),
+        (None, Some(class)) if found.request == OutsideRequest::ApplicationObject => {
+            described(class)
+                || class.eq_ignore_ascii_case(crate::descriptor::GLOBAL_GUID_TEXT)
+                || class
+                .split_once('.')
+                .is_some_and(|(library, name)| Descriptor::get().id_in(library, name).is_some())
+        }
+        _ => false,
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn bind_portability_effects(
     manifest: &sym::SymbolProjectManifest,
     report: &mut PortabilityReport,
     provision: &dyn Fn(calc_object_model::descriptor::Need) -> calc_object_model::policy::Provision,
+    members: Option<&WorkbookMembers>,
 ) -> Vec<ObjectModelNeed> {
+    let compiled = members.map(|members| members.add_to(manifest));
+    let manifest = compiled.as_ref().unwrap_or(manifest);
     let own = crate::descriptor::DescriptorTypeLibResolver {
         has_workbook: true,
         events: crate::events::DocumentEvents::All,
@@ -709,6 +822,10 @@ fn bind_portability_effects(
     ) else {
         return Vec::new();
     };
+    if members.is_none() && units.iter().any(|unit| !unit.refused.is_empty()) {
+        // A procedure may be refused only because it names a control of a form or a sheet.
+        return Vec::new();
+    }
     let Ok(programs) = units
         .iter()
         .map(|unit| calcvba_oxir::elaborate::elaborate(&unit.core))
@@ -717,8 +834,12 @@ fn bind_portability_effects(
         return Vec::new();
     };
     let program_refs: Vec<_> = programs.iter().collect();
-    let mut effects =
-        calcvba_engine::portability::check_programs(&program_refs, report.host, Default::default());
+    let mut effects = calcvba_bind::portability::check_bound_projects(
+        &units,
+        &program_refs,
+        report.host,
+        Default::default(),
+    );
     let object_model_needs =
         crate::portability::join_descriptor_effects(&program_refs, report, &mut effects, provision);
     let mut originals = std::collections::BTreeMap::new();
@@ -743,6 +864,16 @@ fn bind_portability_effects(
         })
         .collect();
     report.effects_complete = effects.effects_complete;
+    report.outside = effects.outside;
+    report.outside.retain(|found| !is_own_object(found));
+    let hidden = crate::events::hidden_lines(
+        manifest.modules.iter().map(|module| (module.module_name.as_str(), module.source.as_str())),
+    );
+    for site in report.outside.iter_mut().flat_map(|found| &mut found.sites) {
+        if let Some(line) = &mut site.line {
+            *line = crate::events::editor_line(&hidden, &site.module, *line);
+        }
+    }
     object_model_needs
 }
 

@@ -14,6 +14,20 @@ use calcvba_com::{
 use calcvba_symbol::TypeLibResolver;
 use std::collections::HashSet;
 
+/// The members of Excel's `_Global` interface, the names a project can use without a qualifier
+/// (<https://learn.microsoft.com/dotnet/api/microsoft.office.interop.excel._global>). Any other name
+/// of `Application`, and a worksheet function's, is an undeclared name there.
+const GLOBAL_MEMBERS: [&str; 49] = [
+    "ActiveCell", "ActiveChart", "ActiveDialog", "ActiveMenuBar", "ActivePrinter", "ActiveSheet",
+    "ActiveWindow", "ActiveWorkbook", "AddIns", "Application", "Assistant", "Cells", "Charts",
+    "Columns", "CommandBars", "Creator", "DDEAppReturnCode", "DialogSheets",
+    "Excel4IntlMacroSheets", "Excel4MacroSheets", "MenuBars", "Modules", "Names", "Parent",
+    "Range", "Rows", "Selection", "Sheets", "ShortcutMenus", "ThisWorkbook", "Toolbars",
+    "Windows", "Workbooks", "WorksheetFunction", "Worksheets", "_Evaluate", "_Run2", "Calculate",
+    "DDEExecute", "DDEInitiate", "DDEPoke", "DDERequest", "DDETerminate", "Evaluate",
+    "ExecuteExcel4Macro", "Intersect", "Run", "SendKeys", "Union",
+];
+
 /// Excel's real `_Global` interface GUID (`EXCEL.EXE`), used for the `Excel.Global` appobject.
 pub(crate) const GLOBAL_GUID_TEXT: &str = "{000208DB-0000-0000-C000-000000000046}";
 
@@ -547,6 +561,9 @@ pub(crate) fn resolve_library_from_descriptor(
             if member.dispid == 0 {
                 continue;
             }
+            if !GLOBAL_MEMBERS.iter().any(|name| member.name.eq_ignore_ascii_case(name)) {
+                continue;
+            }
             if !has_workbook && member.name.eq_ignore_ascii_case("ThisWorkbook") {
                 continue;
             }
@@ -561,7 +578,6 @@ pub(crate) fn resolve_library_from_descriptor(
             meta.vtable_slot_bound = Some(7);
             members.push(meta);
         }
-        members.extend(application_alias_metadata(descriptor, Some(global_iid)));
         let member_name_to_token = unique_name_tokens(&members);
         return Some(TypeLibMetadataBlob {
             constants: vec![],

@@ -386,17 +386,51 @@ pub fn file_portability(
     host: &HostState,
     kinds: &[calc_host::portability::HostKind],
 ) -> Result<Vec<Option<calc_vba::office::PortabilityAnalysis>>, FileProjectError> {
-    let project = read_file_project(host, calc_vba::read_office_project)?;
+    let project = read_file_project(host, calc_vba::read_office_project)?
+        .map(|(project, part)| workbook_members(host, &project, &part.bytes).map(|members| (project, members)))
+        .transpose()?;
     kinds
         .iter()
         .map(|kind| {
             project
                 .as_ref()
-                .map(|(project, _)| project.portability_on(*kind))
+                .map(|(project, members)| project.portability_in_workbook(*kind, members))
                 .transpose()
                 .map_err(FileProjectError::Preparation)
         })
         .collect()
+}
+
+/// The controls of the workbook's forms and sheets, which preparation declares in their modules.
+fn workbook_members(
+    host: &HostState,
+    project: &calc_vba::OfficeProject,
+    bytes: &[u8],
+) -> Result<calc_vba::office::WorkbookMembers, FileProjectError> {
+    let mut members = calc_vba::office::WorkbookMembers::default();
+    for module in project.modules() {
+        if module.kind == calc_vba::OfficeModuleKind::Designer {
+            let controls = forms::controls_of(bytes, &module.name, project.code_page());
+            let source = match forms::design_of(bytes, &module.name, project.code_page()) {
+                Ok(design) => {
+                    let others = untyped_controls(&design, &controls);
+                    forms::declare_form(&module.source, &design, &others)
+                }
+                Err(_) => forms::declare_controls(&module.source, &controls),
+            };
+            members.forms.insert(module.name.clone(), source);
+        }
+    }
+    for (name, sheet) in host.loaded().vba_document_names().map_err(FileProjectError::Read)? {
+        if let Some(sheet) = sheet {
+            let controls = host.loaded().worksheet_active_x_controls(sheet);
+            members.references.add_worksheet_controls(
+                &name,
+                controls.into_iter().map(|control| (control.name, control.class_id)),
+            );
+        }
+    }
+    Ok(members)
 }
 
 /// References that the current host cannot resolve, including libraries unused by any procedure.
