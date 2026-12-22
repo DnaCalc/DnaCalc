@@ -2780,13 +2780,48 @@ fn dc_ztvv_26_14_text_fixed_dollar_enforce_255_utf16_output_cap() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn textsplit_flags_take_any_number_as_logical() {
     let b = |bits: u64| n(f64::from_bits(bits));
-    text(
+    one_text(
         call("TEXTSPLIT", vec![b(0xc02a_0010_0000_0000), b(0x4077_0000_0000_0000), b(0x4055_8000_0000_0002), b(0x4074_c000_0000_0020)]),
         "-13.0001220703125",
     );
-    text(call("TEXTSPLIT", vec![t("ba."), t("|"), t("b-0\nZ"), b(0xbff0_0000_0000_0000)]), "ba.");
-    text(call("TEXTSPLIT", vec![t("123"), t("x"), t("y"), b(0xc014_0000_0000_0000), b(0x3ff0_0000_0000_0000)]), "123");
-    text(call("TEXTSPLIT", vec![t("single"), t("\n"), t("3b.b3105,."), b(0xc000_0000_0000_0000), b(0), t("")]), "single");
+    one_text(call("TEXTSPLIT", vec![t("ba."), t("|"), t("b-0\nZ"), b(0xbff0_0000_0000_0000)]), "ba.");
+    one_text(call("TEXTSPLIT", vec![t("123"), t("x"), t("y"), b(0xc014_0000_0000_0000), b(0x3ff0_0000_0000_0000)]), "123");
+    one_text(call("TEXTSPLIT", vec![t("single"), t("\n"), t("3b.b3105,."), b(0xc000_0000_0000_0000), b(0), t("")]), "single");
+}
+
+/// Excel 16.0.20625 (2026-12-22, text1-one-cell-arrays): an array of one cell stays an array.
+/// TEXTSPLIT with one piece and REGEXEXTRACT with one match (mode 1) or one group (mode 2) answer
+/// what `{"77"}` does in every caller: `=TYPE(TEXTSPLIT("solo",","))` is 64,
+/// `=SUM(TEXTSPLIT("77",","))` 0 and `=EXPAND({5},2,2,TEXTSPLIT("solo",","))` #VALUE!. REGEXEXTRACT's
+/// mode 0 gives a value, `=SUM(REGEXEXTRACT("a77b","[0-9]+"))` 77.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_array_of_one_cell_stays_an_array() {
+    let whole = || t("a77b");
+    let made = [
+        ("TEXTSPLIT", vec![t("77"), t(",")]),
+        ("TEXTSPLIT", vec![t("77"), missing(), t(";")]),
+        ("TEXTSPLIT", vec![t("77"), t(","), t(";")]),
+        ("TEXTSPLIT", vec![t("77,"), t(","), missing(), b(true)]),
+        ("TEXTSPLIT", vec![t(",;77;"), t(","), t(";"), b(true)]),
+        ("REGEXEXTRACT", vec![whole(), t("[0-9]+"), n(1.0)]),
+        ("REGEXEXTRACT", vec![whole(), t("([0-9]+)"), n(2.0)]),
+        ("REGEXEXTRACT", vec![whole(), t("a([0-9]+)"), n(2.0)]),
+    ];
+    for (name, arguments) in made {
+        let one = call(name, arguments).unwrap();
+        one_text(Ok(one.clone()), "77");
+        exact(call("TYPE", vec![one.clone()]), 64.0);
+        exact(call("COUNT", vec![one.clone()]), 0.0);
+        exact(call("COUNTA", vec![one.clone()]), 1.0);
+        exact(call("SUM", vec![n(1.0), one.clone()]), 1.0);
+        error(call("AVERAGE", vec![one.clone()]), Div0);
+        error(call("EXPAND", vec![arr(vec![vec![5.0]]), n(2.0), n(2.0), one.clone()]), Value);
+        error(call("TEXTSPLIT", vec![t("h,i"), t(","), t(";"), b(false), n(0.0), one]), Value);
+    }
+    let value = call("REGEXEXTRACT", vec![whole(), t("[0-9]+")]).unwrap();
+    text(Ok(value.clone()), "77");
+    exact(call("SUM", vec![value]), 77.0);
 }
 
 /// Excel 20527 (standing fuzz sweep, dc-j9k.159, .160, .173, .174): an explicit instance with
