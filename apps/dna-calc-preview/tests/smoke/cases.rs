@@ -2538,7 +2538,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Keys("grid", "\u{e03a}"),
             Action::Wait(Check::Js(
-                "the Deck shows the Excel tab letters and the three Quick Access digits",
+                "the Deck shows the Excel tab letters",
                 "Array.from(document.querySelectorAll('[data-key-tip]'), tip => tip.dataset.keyTip).join('') === 'FHNPMARWL123Q'",
             )),
             Action::Keys("grid", "hv\u{e00c}"),
@@ -21832,27 +21832,6 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
-        name: "The File page shows what the file states of itself",
-        actions: &[
-            Action::Click("[data-command='file.page']"),
-            Action::Wait(Check::TextContains("[data-file=properties]", "The file states no title")),
-            Action::Keys("[data-dnacalc=file-page] [data-file=back]", "\u{e00c}"),
-            Action::Wait(Check::Absent("[data-dnacalc=file-page]")),
-            Action::WriteDownload(
-                "Properties.xlsx",
-                include_bytes!("../../../../crates/calc-doc/tests/fixtures/properties/properties.xlsx"),
-            ),
-            Action::UploadDownloadTo("Properties.xlsx", "open-file"),
-            Action::Wait(Check::TextContains("[class~='dna-book-title']", "Properties.xlsx")),
-            Action::Click("[data-command='file.page']"),
-            Action::Wait(Check::TextContains("[data-file=properties] dl", "Budget & plan")),
-        ],
-        checks: &[
-            Check::Js("each property has Excel's name, and an empty one is left out", "(() => { const names = [...document.querySelectorAll('[data-file=properties] dt')].map(e => e.textContent).join(); return names === 'Title,Tags,Comments,Status,Categories,Company,Last Modified,Created,Manager,Author,Last Modified By,Program,Client,Checked,Pages,Due'; })()"),
-            Check::Js("a date is written for this place and Yes stands for true", "(() => { const at = name => [...document.querySelectorAll('[data-file=properties] dt')].find(e => e.textContent === name).nextElementSibling.textContent; return at('Checked') === 'Yes' && at('Pages') === '12' && at('Created') === new Date('2026-01-02T08:30:00Z').toLocaleString(); })()"),
-        ],
-    },
-    Case {
         name: "Classic pastes the table Excel writes: number formats, borders, fonts and a merged title",
         actions: &[
             Action::Wait(Check::Value("name-box", "A1")),
@@ -21898,6 +21877,27 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 return cell.classList.contains('dna-font-bold') && size('A1') > size('A3');
             })()"#),
             Check::Js("the table came in one edit", "__dnaProbe().stamp.model === 1"),
+        ],
+    },
+    Case {
+        name: "The File page shows what the file states of itself",
+        actions: &[
+            Action::Click("[data-command='file.page']"),
+            Action::Wait(Check::TextContains("[data-file=properties]", "The file states no title")),
+            Action::Keys("[data-dnacalc=file-page] [data-file=back]", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dnacalc=file-page]")),
+            Action::WriteDownload(
+                "Properties.xlsx",
+                include_bytes!("../../../../crates/calc-doc/tests/fixtures/properties/properties.xlsx"),
+            ),
+            Action::UploadDownloadTo("Properties.xlsx", "open-file"),
+            Action::Wait(Check::TextContains("[class~='dna-book-title']", "Properties.xlsx")),
+            Action::Click("[data-command='file.page']"),
+            Action::Wait(Check::TextContains("[data-file=properties] dl", "Budget & plan")),
+        ],
+        checks: &[
+            Check::Js("each property has Excel's name, and an empty one is left out", "(() => { const names = [...document.querySelectorAll('[data-file=properties] dt')].map(e => e.textContent).join(); return names === 'Title,Tags,Comments,Status,Categories,Company,Last Modified,Created,Manager,Author,Last Modified By,Program,Client,Checked,Pages,Due'; })()"),
+            Check::Js("a date is written for this place and Yes stands for true", "(() => { const at = name => [...document.querySelectorAll('[data-file=properties] dt')].find(e => e.textContent === name).nextElementSibling.textContent; return at('Checked') === 'Yes' && at('Pages') === '12' && at('Created') === new Date('2026-01-02T08:30:00Z').toLocaleString(); })()"),
         ],
     },
     // U2.05 (dc-sun2w). The Quick Access Toolbar: buttons, digits after Alt and saved order are one list.
@@ -26451,7 +26451,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-ribbon-tabs", 567),
     dialog_single_case("app-journey", 568),
     dialog_single_case("formula-spelling", 569),
-    dialog_single_case("file-properties", 570),
-    dialog_single_case("classic-paste-office", 571),
+    dialog_single_case("classic-paste-office", 570),
+    dialog_single_case("file-properties", 571),
     dialog_single_case("quick-access", 572),
 ];
