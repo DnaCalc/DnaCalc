@@ -38,8 +38,21 @@ const WORKSHEET_MENUS: [(&str, i32); 9] = [
     ("&Window", 30009),
     ("&Help", 30010),
 ];
+// Its Chart Menu Bar has a Chart menu in place of Data, and shows only while a chart is active.
+const CHART_MENUS: [(&str, i32); 9] = [
+    ("&File", 30002),
+    ("&Edit", 30003),
+    ("&View", 30004),
+    ("&Insert", 30005),
+    ("F&ormat", 30006),
+    ("&Tools", 30007),
+    ("&Chart", 30022),
+    ("&Window", 30009),
+    ("&Help", 30010),
+];
 const BAD_INDEX: i32 = 0x8002_000b_u32 as i32;
 const BAD_ARGUMENT: i32 = 0x8007_0057_u32 as i32;
+const FAILED: i32 = 0x8000_4005_u32 as i32;
 const BAR_FLOATING: i32 = 4;
 const BAR_POPUP: i32 = 5;
 const BAR_MENU: i32 = 6;
@@ -94,7 +107,9 @@ struct Entry {
     enabled: bool,
     begin_group: bool,
     face: i32,
+    style: i32,
     position: i32,
+    menu_bar: bool,
 }
 
 impl Entry {
@@ -114,7 +129,9 @@ impl Entry {
             enabled: true,
             begin_group: false,
             face: 0,
+            style: 0,
             position: BAR_FLOATING,
+            menu_bar: false,
         }
     }
 }
@@ -354,21 +371,27 @@ impl Default for CommandBars {
             popup: None,
         };
         state.insert(Entry::new(Kind::Bars, None, None));
-        let mut bar = Entry::new(Kind::Bar, Some(BAR_LIST), None);
-        bar.builtin = true;
-        bar.position = BAR_MENU;
-        bar.caption =
-            ExcelText::from_utf16_code_units("Worksheet Menu Bar".encode_utf16().collect());
-        let bar = state
-            .add(BAR_LIST, bar, &AutoValue::Missing)
-            .expect("initial command bar");
-        let controls = state.controls(bar).expect("initial command bar controls");
-        for (caption, id) in WORKSHEET_MENUS {
-            let mut menu = Entry::new(Kind::Popup, Some(controls), None);
-            menu.caption = ExcelText::from_utf16_code_units(caption.encode_utf16().collect());
-            menu.builtin = true;
-            menu.builtin_id = Some(id);
-            state.add(controls, menu, &AutoValue::Missing).expect("initial worksheet menu");
+        for (name, menus, visible) in [
+            ("Worksheet Menu Bar", WORKSHEET_MENUS, true),
+            ("Chart Menu Bar", CHART_MENUS, false),
+        ] {
+            let mut bar = Entry::new(Kind::Bar, Some(BAR_LIST), None);
+            bar.builtin = true;
+            bar.menu_bar = true;
+            bar.visible = visible;
+            bar.position = BAR_MENU;
+            bar.caption = ExcelText::from_utf16_code_units(name.encode_utf16().collect());
+            let bar = state
+                .add(BAR_LIST, bar, &AutoValue::Missing)
+                .expect("initial command bar");
+            let controls = state.controls(bar).expect("initial command bar controls");
+            for (caption, id) in menus {
+                let mut menu = Entry::new(Kind::Popup, Some(controls), None);
+                menu.caption = ExcelText::from_utf16_code_units(caption.encode_utf16().collect());
+                menu.builtin = true;
+                menu.builtin_id = Some(id);
+                state.add(controls, menu, &AutoValue::Missing).expect("initial menu");
+            }
         }
         let mut cell = Entry::new(Kind::Bar, Some(BAR_LIST), None);
         cell.builtin = true;
@@ -526,7 +549,7 @@ impl CommandBars {
             (Popup | Button, "Id", Get) => Ok(AutoValue::I4(entry.builtin_id.unwrap_or(CUSTOM_CONTROL_ID))),
             (Popup | Button, "Type", Get) => Ok(AutoValue::I4(entry.kind.control_type().unwrap())),
             (Bar, "Type", Get) if entry.builtin => {
-                Ok(AutoValue::I4(if token == BUILTIN_WORKSHEET_BAR { 1 } else { 2 }))
+                Ok(AutoValue::I4(if entry.menu_bar { 1 } else { 2 }))
             }
             (Bar | Popup | Button, "Delete", Method) => {
                 if entry.kind == Bar && entry.builtin {
@@ -536,6 +559,16 @@ impl CommandBars {
                     ));
                 }
                 state.remove(token);
+                Ok(AutoValue::Empty)
+            }
+            (Button, "Style", Get) => Ok(AutoValue::I4(entry.style)),
+            (Button, "Style", Put) => {
+                // Excel keeps every value from 0 to 15, also those MsoButtonStyle does not name.
+                let style = integer(call.arg(0))?;
+                if !(0..=15).contains(&style) {
+                    return Err(AutoError::Status(FAILED));
+                }
+                state.entries.get_mut(&token).unwrap().style = style;
                 Ok(AutoValue::Empty)
             }
             (Bar | Popup | Button, _, Get | Put) => {
@@ -843,5 +876,53 @@ mod tests {
         assert!(bars.menus().is_empty());
         let found = object(invoke(&bar, "FindControl", Method, vec![AutoValue::Missing, AutoValue::I4(30007)]));
         assert_eq!(tools, found);
+    }
+
+    /// An Excel-DNA add-in builds its menu like this when it starts, and Yahoo Finance's walks
+    /// both menu bars; the answers are Excel's (dc-sr88m).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn addin_menu_buttons_keep_a_style_and_both_menu_bars_exist() {
+        let bars = CommandBars::default();
+        let application = ObjectRef::new(
+            Descriptor::get().id("_Application").unwrap(),
+            ObjectKey::Application,
+        );
+        let invoke = |target: &ObjectRef, name, kind, args| {
+            let interface = target.interface;
+            let member = Descriptor::get().member(interface, name, kind).unwrap();
+            let call = Call { interface, member, args, lcid: 0 };
+            bars.invoke(application.clone(), target, &call, Some(1))
+        };
+        let object = |reply: Reply| {
+            let AutoValue::Object(object) = reply.unwrap() else { panic!("expected an object") };
+            object
+        };
+        let number = |reply: Reply| integer(&reply.unwrap()).unwrap();
+        let list = object(invoke(&application, "CommandBars", Get, vec![]));
+        let bar = |name| object(invoke(&list, "Item", Get, vec![AutoValue::text(name)]));
+        let chart = bar("Chart Menu Bar");
+        assert_eq!(chart, object(invoke(&list, "Item", Get, vec![AutoValue::I4(2)])));
+        assert_eq!(number(invoke(&chart, "Type", Get, vec![])), 1);
+        assert!(matches!(invoke(&chart, "Visible", Get, vec![]), Ok(AutoValue::Bool(false))));
+        let menus = object(invoke(&chart, "Controls", Get, vec![]));
+        assert_eq!(number(invoke(&menus, "Count", Get, vec![])), 9);
+        let menu = object(invoke(&menus, "Item", Get, vec![AutoValue::text("Chart")]));
+        assert_eq!(number(invoke(&menu, "Id", Get, vec![])), 30022);
+
+        let menus = object(invoke(&bar("Worksheet Menu Bar"), "Controls", Get, vec![]));
+        let popup = object(invoke(&menus, "Add", Method, vec![AutoValue::I4(10)]));
+        let items = object(invoke(&popup, "Controls", Get, vec![]));
+        let button = object(invoke(&items, "Add", Method, vec![AutoValue::I4(1)]));
+        assert_eq!(number(invoke(&button, "Style", Get, vec![])), 0);
+        for style in [2, 15] {
+            invoke(&button, "Style", Put, vec![AutoValue::I4(style)]).unwrap();
+            assert_eq!(number(invoke(&button, "Style", Get, vec![])), style);
+        }
+        for style in [-1, 16] {
+            let refused = invoke(&button, "Style", Put, vec![AutoValue::I4(style)]);
+            assert!(matches!(refused, Err(AutoError::Status(FAILED))));
+        }
+        assert_eq!(number(invoke(&button, "Style", Get, vec![])), 15);
     }
 }

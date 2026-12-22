@@ -449,7 +449,11 @@ impl WorkbookEvents {
                     allowed: audit.total.saturating_sub(audit.denied) + formula_allowed,
                     denials,
                     dialogs,
-                    outside_failure: audit.last_failure.map(|mut call| {
+                    // The pinned CalcVBA also keeps the errors of DNA Calc's own objects there; those
+                    // are not outside objects (OBJECT_MODEL.md 8a) and say themselves what is wrong.
+                    outside_failure: audit.last_failure.filter(|call| {
+                        call.decided_by != calc_vba::policy::Decider::Host
+                    }).map(|mut call| {
                         if let Some(at) = &mut call.location {
                             at.line = self.project.editor_line(&at.module, at.line);
                         }
