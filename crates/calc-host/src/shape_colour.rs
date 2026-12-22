@@ -13,7 +13,9 @@
 /// A resolved colour: `0xRRGGBB` and its opacity 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Resolved {
+    /// `0xRRGGBB`.
     pub rgb: u32,
+    /// Opacity, 0 to 1.
     pub alpha: f64,
 }
 

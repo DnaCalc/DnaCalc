@@ -7315,6 +7315,44 @@ fn contract_paste_cut_drops_overwritten_scope_locations_before_undo() {
 fn package_with_part(name: &str, rewrite: impl Fn(&str) -> String) -> Vec<u8> {
     package_with_part_from(&calc_host::blank_package(), name, rewrite)
 }
+/// dc-qmzzl: modern Excel colours a chart's text `tx1` at 65% and 35%, and a later series an accent at 60%. The
+/// modifiers count when it is drawn, and stay in the file.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_qmzzl__chart_scheme_colours_keep_their_modifiers() {
+    const TEXT: &str = r#"<a:schemeClr val="tx1"><a:lumMod val="65000"/><a:lumOff val="35000"/></a:schemeClr>"#;
+    const FILL: &str = r#"<a:schemeClr val="accent1"><a:lumMod val="60000"/></a:schemeClr>"#;
+    let kinds = include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-kinds.xlsx");
+    let bytes = package_with_part_from(kinds, "xl/charts/chart1.xml", |xml| {
+        let text = format!("<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr><a:solidFill>{TEXT}</a:solidFill></a:defRPr></a:pPr></a:p></c:txPr></c:chartSpace>");
+        let fill = format!("</c:tx><c:spPr><a:solidFill>{FILL}</a:solidFill></c:spPr>");
+        let at = xml.find("<c:ser>").unwrap();
+        let changed = format!("{}{}", &xml[..at], xml[at..].replacen("</c:tx>", &fill, 1)).replace("</c:chartSpace>", &text);
+        assert!(changed.contains(TEXT) && changed.contains(FILL));
+        changed
+    });
+    let mut book = session(&bytes);
+    let (sheet, chart) = book.host().sheets().iter()
+        .find_map(|s| book.host().charts(s.id()).0.into_iter().find(|c| c.part == "xl/charts/chart1.xml").map(|c| (s.id(), c)))
+        .unwrap();
+    assert_eq!(chart.text_style.color.as_deref(), Some("595959"));
+    // dc-to9xy: without a theme part the fonts are the Office theme's.
+    let blank = session(&calc_host::blank_package());
+    let named = |name| blank.host().theme_typeface(name);
+    assert_eq!([named(None), named(Some("+mn-lt")), named(Some("+mj-lt")), named(Some("Arial"))],
+        ["Aptos Narrow", "Aptos Narrow", "Aptos Display", "Arial"]);
+    assert_eq!(chart.plots[0].series[0].color, "264478");
+    let revision = book.host().revision().get();
+    let result = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::ChartProperties {
+        sheet, revision, part: chart.part.clone(), title: Some("Renamed".into()), set_title: true, legend: None,
+    }));
+    assert!(result.accepted(), "{result:?}");
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let xml = part_text(&saved, "xl/charts/chart1.xml");
+    assert!(xml.contains(TEXT) && xml.contains(FILL) && xml.contains("Renamed"), "{xml}");
+}
+
 /// A blank workbook whose Normal font is Calibri 11, as Excel wrote one before Aptos Narrow. Excel's page breaks
 /// recorded in PB1 are of such a workbook.
 pub(super) fn calibri_package() -> Vec<u8> {
@@ -31900,8 +31938,8 @@ fn dc_971p_61__chart_renaming_and_moving_keep_unchanged_theme_text_and_transform
     let fonts = book.host().model().definitions().charts(sheet)[0]
         .element_text
         .clone();
-    assert_eq!(fonts["title"].color.as_deref(), Some("accent2"));
-    assert_eq!(fonts["legend"].color.as_deref(), Some("accent2"));
+    assert_eq!(fonts["title"].color.as_deref(), Some("accent2+lumMod=50000"));
+    assert_eq!(fonts["legend"].color.as_deref(), Some("accent2+lumMod=50000"));
     for command in [calc_host::WorkbookCommand::ChartProperties {
         sheet,
         revision: book.host().revision().get(),
@@ -32101,7 +32139,7 @@ fn dc_971p_61__title_family_edit_keeps_rich_theme_fill_without_object_text_defau
     let sheet = book.host().sheets()[0].id();
     let mut style =
         book.host().model().definitions().charts(sheet)[0].element_text["title"].clone();
-    assert_eq!(style.color.as_deref(), Some("accent2"));
+    assert_eq!(style.color.as_deref(), Some("accent2+lumMod=50000"));
     style.family = Some("New family".into());
     let result = book.dispatch(SkinIntent::Command(
         calc_host::WorkbookCommand::ChartElementTextStyle {
