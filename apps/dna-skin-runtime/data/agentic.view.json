@@ -1,0 +1,31 @@
+{
+  "schema": "dna.view/1",
+  "id": "custom.agentic",
+  "name": "Agentic",
+  "stage": {"id": "main", "block": "grid"},
+  "chrome": {
+    "sheet_tabs": true,
+    "status": ["application-status", "mode", "notice", "calculation", "aggregates"]
+  },
+  "panels": [
+    {
+      "id": "assistant",
+      "side": "right",
+      "width_px": 360,
+      "content": {"id": "assistant-page", "block": "page", "props": {"page": "assistant"}}
+    }
+  ],
+  "pages": {
+    "assistant": {
+      "schema": "dna.page/1",
+      "title": "Assistant",
+      "root": {
+        "kind": "stack",
+        "children": [
+          {"kind": "part", "id": "suggestions", "component": "suggestions", "props": {"label": "Suggestions"}},
+          {"kind": "part", "id": "chat", "component": "chat", "props": {"label": "Chat"}}
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,415 @@
+//! The `suggestions` and `chat` blocks. Both offer changes as proposals: a card shows what the workbook's own
+//! preview says, and nothing is written before the person accepts it. No outside service is asked anything.
+use crate::{Live, Seam, Session, refusal_text};
+use calc_skin::address::{address, quoted_sheet};
+use calc_skin::grid::{Area, Key, Sheet};
+use calc_skin::{
+    Batch, Budget, Change, DependencyDirection, DependencyGrouping, Evidence, Interest, ModelPropertyDiff, Preview, PreviewDepth,
+    RawValue, Refusal, SourceRef, Stamp, WorkbookId, query,
+};
+use dna_skin_runtime::assistant::{self, EXAMPLES, Facts, Offer, Place, Reading};
+use dna_skin_runtime::blocks::{BlockFocus, BlockSpec, Region};
+use leptos::prelude::*;
+use serde_json::json;
+use std::collections::BTreeSet;
+
+mod speech;
+
+/// What reading around the active cell, and one preview, may cost.
+const BUDGET: Budget = Budget { cells: 32_768, nodes: 65_536, edges: 65_536, bytes: 4 * 1024 * 1024, millis: 1_000 };
+/// Changed cells written out on one card.
+const LINES: usize = 6;
+
+/// What was said in this window. It is not kept with the workbook.
+#[derive(Clone, Copy, Default)]
+struct Conversation {
+    workbook: RwSignal<Option<WorkbookId>>,
+    lines: RwSignal<Vec<Line>>,
+    dismissed: RwSignal<BTreeSet<String>>,
+}
+
+#[derive(Clone)]
+struct Line {
+    id: usize,
+    person: bool,
+    text: String,
+    proposal: Option<(Offer, RwSignal<Fate>)>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Fate {
+    #[default]
+    Open,
+    /// Accepted in words. It is written once its preview is there and allows it.
+    Wanted,
+    Accepted,
+    Dismissed,
+}
+
+impl Conversation {
+    fn of(session: Session) -> Self {
+        let held = session.local::<Self>();
+        Effect::new(move |_| {
+            let workbook = session.stamp().map(|stamp| stamp.workbook);
+            if held.workbook.get_untracked() != workbook {
+                held.workbook.set(workbook);
+                held.lines.set(Vec::new());
+                held.dismissed.set(BTreeSet::new());
+            }
+        });
+        held
+    }
+
+    fn add(self, person: bool, text: impl Into<String>, offer: Option<Offer>) {
+        self.lines.update(|lines| lines.push(Line {
+            id: lines.len(), person, text: text.into(), proposal: offer.map(|offer| (offer, RwSignal::new(Fate::Open))),
+        }));
+    }
+
+    /// The last proposal that waits for an answer.
+    fn waiting(self) -> Option<RwSignal<Fate>> {
+        self.lines.with_untracked(|lines| {
+            lines.iter().rev().filter_map(|line| line.proposal.as_ref()).map(|(_, fate)| *fate)
+                .find(|fate| fate.get_untracked() == Fate::Open)
+        })
+    }
+}
+
+pub(crate) fn install_blocks(blocks: &mut crate::view::InstalledBlocks) {
+    let spec = |id, label| {
+        BlockSpec::new(id, label, &[Region::Page])
+            .focus(BlockFocus::Tab)
+            .capability("write", false, "Proposals are shown and cannot be accepted")
+            .example(json!({}), json!({ "label": label }))
+    };
+    blocks.install(spec("suggestions", "Suggestions").states(&["reading", "empty", "ready"]), |part| {
+        suggestions(part.session, part.label).into_any()
+    });
+    blocks.install(spec("chat", "Chat").states(&["ready", "listening"]), |part| chat(part.session, part.label).into_any());
+}
+
+fn derived<T>(answer: Live<calc_skin::Answer<Evidence<T>>>) -> Option<T> {
+    match answer {
+        Live::Ready(answer) => match answer.body {
+            Evidence::Observed { body, .. } | Evidence::Derived { body, .. } => Some(body),
+            Evidence::Unavailable { .. } => None,
+        },
+        _ => None,
+    }
+}
+
+/// The cells the suggestions look at: 200 rows by 26 columns with the active cell in them.
+fn around(active: Key) -> Area {
+    let start = |at: u32, size: u32| if at <= size { 1 } else { at - size / 2 };
+    let (row, column) = (start(active.2, 200), start(active.3, 26));
+    Area(Key(active.0, active.1, row, column), Key(active.0, active.1, (row + 199).min(1_048_576), (column + 25).min(16_384)))
+}
+
+fn suggestions(session: Session, label: String) -> impl IntoView {
+    let conversation = Conversation::of(session);
+    let cells = session.following_with_budget::<query::Cells>(BUDGET);
+    let structure = session.following_with_budget::<query::StructureOf>(BUDGET);
+    let issues = session.following_with_budget::<query::IssuesIn>(BUDGET);
+    let dependencies = session.following_with_budget::<query::Deps>(BUDGET);
+    let place = Memo::new(move |_| session.active().map(around));
+    let sheet = Memo::new(move |_| {
+        let at = session.active().map(|at| Sheet(at.0, at.1))?;
+        Some((at, session.summary()?.sheets.into_iter().find(|own| own.sheet == at && own.worksheet)?.name))
+    });
+    // The offers last shown stay while new ones are read, so the list does not blink at every key.
+    let offers = Memo::new(move |before: Option<&Option<Vec<Offer>>>| {
+        let (Some(area), Some((at, name))) = (place.get(), sheet.get()) else { return Some(Vec::new()) };
+        let scope = SourceRef::Sheet(at);
+        let read = cells.at(Some(query::Cells { interest: Interest::Area(area) }));
+        let structure = derived(structure.at(Some(query::StructureOf { scope: scope.clone() })));
+        let issues = derived(issues.at(Some(query::IssuesIn { scope: scope.clone() })));
+        let dependencies = derived(dependencies.at(Some(query::Deps {
+            of: scope, dir: DependencyDirection::Precedents, depth: 1, group: DependencyGrouping::Reference,
+        })));
+        let Live::Ready(read) = read else { return before.cloned().flatten() };
+        Some(assistant::suggestions(Facts {
+            active: session.active()?, sheet_name: &name, cells: &read.body.cells, structure: structure.as_ref(),
+            issues: issues.as_ref(), dependencies: dependencies.as_ref(),
+        }))
+    });
+    let shown = Memo::new(move |_| {
+        offers.get().map(|offers| {
+            conversation.dismissed.with(|dismissed| {
+                offers.into_iter().filter(|offer| !dismissed.contains(&offer.title)).collect::<Vec<_>>()
+            })
+        })
+    });
+    let opened = RwSignal::new(None::<String>);
+    let name = label.clone();
+    view! {
+        <section class="dna-page-card dna-assistant" data-dnacalc="suggestions" aria-label=name
+            data-state=move || match shown.get() { None => "reading", Some(offers) if offers.is_empty() => "empty", _ => "ready" }>
+            <h2>{label}</h2>
+            <Show when=move || session.summary().is_some_and(|book| book.pending_proposals > 0)>
+                <p data-dnacalc="agent-waiting">"An agent has proposed changes to this workbook. "
+                    <button type="button" data-command="proposal.open" on:click=move |_| { let _ = session.command("proposal.open"); }>
+                        "Review proposals"
+                    </button>
+                </p>
+            </Show>
+            <Show when=move || shown.with(|offers| offers.as_ref().is_some_and(Vec::is_empty))>
+                <p>"Nothing to suggest here. Suggestions change as you work."</p>
+            </Show>
+            <ul>
+                <For each=move || shown.get().unwrap_or_default() key=|offer| (offer.title.clone(), offer.why.clone())
+                    children=move |offer| suggestion(session, conversation, opened, offer)/>
+            </ul>
+        </section>
+    }
+}
+
+fn suggestion(session: Session, conversation: Conversation, opened: RwSignal<Option<String>>, offer: Offer) -> impl IntoView {
+    let (title, at) = (offer.title.clone(), offer.at);
+    let points = offer.changes.is_empty();
+    let open = {
+        let title = title.clone();
+        Memo::new(move |_| !points && opened.with(|opened| opened.as_ref() == Some(&title)))
+    };
+    let dismiss = {
+        let title = title.clone();
+        move || conversation.dismissed.update(|dismissed| { dismissed.insert(title.clone()); })
+    };
+    let fate = RwSignal::new(Fate::Open);
+    Effect::new({
+        let dismiss = dismiss.clone();
+        move |_| if fate.get() == Fate::Dismissed { dismiss() }
+    });
+    view! {
+        <li data-suggestion=title.clone()>
+            <button type="button" class="dna-suggestion-title" aria-expanded=(!points).then_some(move || open.get().to_string())
+                on:click={
+                    let title = title.clone();
+                    move |_| {
+                        session.select_cell(at);
+                        opened.update(|opened| *opened = (opened.as_ref() != Some(&title)).then(|| title.clone()));
+                    }
+                }>{title.clone()}</button>
+            <small>{offer.why.clone()}</small>
+            {move || if open.get() {
+                proposal(session, offer.clone(), fate).into_any()
+            } else if points {
+                let dismiss = dismiss.clone();
+                view! { <button type="button" class="dna-quiet" on:click=move |_| dismiss()>"Dismiss"</button> }.into_any()
+            } else {
+                ().into_any()
+            }}
+        </li>
+    }
+}
+
+fn batch(offer: &Offer, base: &Stamp) -> Batch {
+    Batch {
+        id: String::new(),
+        workbook: Some(base.workbook.clone()),
+        base: Some(base.model),
+        expects: Vec::new(),
+        selection_seq: None,
+        label: Some(offer.title.clone()),
+        changes: offer.changes.iter().cloned().map(Change::Model).collect(),
+    }
+}
+
+/// One proposal: what it writes and what results change, for the workbook as it is now.
+fn proposal(session: Session, offer: Offer, fate: RwSignal<Fate>) -> impl IntoView {
+    let now = Memo::new(move |_| session.stamp().map(|stamp| (stamp.workbook, stamp.model)));
+    let seen = RwSignal::new(None::<Result<Preview, Refusal>>);
+    let ticket = StoredValue::new(0u32);
+    Effect::new({
+        let offer = offer.clone();
+        move |_| {
+            now.track();
+            let Some(stamp) = untrack(|| session.stamp()).filter(|_| matches!(fate.get_untracked(), Fate::Open | Fate::Wanted)) else { return };
+            ticket.update_value(|ticket| *ticket += 1);
+            let asked = ticket.get_value();
+            session.preview_batch(batch(&offer, &stamp), PreviewDepth::WithEffects { budget: BUDGET }, move |result| {
+                if ticket.try_get_value() == Some(asked) {
+                    seen.set(Some(result));
+                }
+            });
+        }
+    });
+    // Only what the card shows can be accepted, for the revision it was shown for.
+    let ready = Memo::new(move |_| {
+        let current = now.get();
+        matches!(session.seam(), Seam::Idle) && session.edit().is_none()
+            && seen.with(|seen| matches!(seen, Some(Ok(preview))
+                if preview.refusal.is_none() && current == Some((preview.base.workbook.clone(), preview.base.model))))
+    });
+    let accept = move || {
+        let Some(base) = seen.with_untracked(|seen| seen.as_ref()?.as_ref().ok().map(|preview| preview.base.clone())) else { return };
+        if ready.get_untracked() {
+            fate.set(Fate::Open);
+            session.submit_then(batch(&offer, &base), move || { let _ = fate.try_set(Fate::Accepted); });
+        }
+    };
+    Effect::new({
+        let accept = accept.clone();
+        move |_| if fate.get() == Fate::Wanted && ready.get() { accept() }
+    });
+    view! {
+        <div class="dna-proposal" data-dnacalc="proposal-card" data-ready=move || ready.get().to_string()>
+            {move || match seen.get() {
+                None => view! { <p aria-busy="true">"Working out what changes…"</p> }.into_any(),
+                Some(Err(reason)) => view! { <p role="alert">{refusal_text(reason)}</p> }.into_any(),
+                Some(Ok(preview)) => shown_preview(session, preview).into_any(),
+            }}
+            <div class="dna-page-tools">
+                <button type="button" data-dnacalc="proposal-accept" disabled=move || !ready.get() on:click=move |_| accept()>"Accept"</button>
+                <button type="button" data-dnacalc="proposal-dismiss" on:click=move |_| fate.set(Fate::Dismissed)>"Dismiss"</button>
+            </div>
+        </div>
+    }
+}
+
+fn place_of(session: Session, at: Key) -> String {
+    let here = address(at.2, at.3);
+    if untrack(|| session.active()).is_some_and(|active| (active.0, active.1) == (at.0, at.1)) {
+        return here;
+    }
+    untrack(|| session.summary()).and_then(|book| book.sheets.into_iter().find(|sheet| sheet.sheet == Sheet(at.0, at.1)))
+        .map_or(here.clone(), |sheet| format!("{}!{here}", quoted_sheet(&sheet.name)))
+}
+
+fn shown_preview(session: Session, preview: Preview) -> impl IntoView {
+    let empty = preview.kind().is_none() && preview.refusal.is_none();
+    let more = |count: usize| count.checked_sub(LINES).filter(|more| *more > 0).map(|more| view! { <li>{format!("and {more} more")}</li> });
+    let (writes, effects) = (preview.writes.len(), preview.effects.len());
+    let blank = |text: Option<String>| text.filter(|text| !text.is_empty()).unwrap_or_else(|| "blank".into());
+    view! {
+        {empty.then(|| view! { <p>"This changes nothing: the workbook already has it."</p> })}
+        <ul data-dnacalc="proposal-writes">
+            {preview.writes.into_iter().take(LINES).map(|write| view! {
+                <li><strong>{place_of(session, write.at)}</strong>" "<code>{blank(write.before)}</code>" becomes "<code>{blank(write.after)}</code></li>
+            }).collect_view()}
+            {more(writes)}
+            {preview.properties.into_iter().map(|property| view! { <li>{property_text(property)}</li> }).collect_view()}
+        </ul>
+        {(effects > 0).then(|| view! {
+            <ul data-dnacalc="proposal-effects">
+                {preview.effects.into_iter().take(LINES).map(|effect| view! {
+                    <li><strong>{place_of(session, effect.at)}</strong>" shows "<code>{shown_value(&effect.after.value)}</code></li>
+                }).collect_view()}
+                {more(effects)}
+            </ul>
+        })}
+        {preview.warnings.into_iter().map(|warning| view! { <p>{warning}</p> }).collect_view()}
+        {preview.refusal.map(|reason| view! { <p role="alert">{refusal_text(reason)}</p> })}
+    }
+}
+
+/// A result in at most Excel's fifteen digits.
+fn shown_value(value: &RawValue) -> String {
+    match value {
+        RawValue::Number { bits } => {
+            let number = f64::from_bits(*bits);
+            format!("{number:.14e}").parse::<f64>().unwrap_or(number).to_string()
+        }
+        other => other.display(),
+    }
+}
+
+fn property_text(property: ModelPropertyDiff) -> String {
+    match property {
+        ModelPropertyDiff::DefinedName { before: None, after: Some(name), .. } => format!("The name {} stands for {}", name.name, name.formula),
+        ModelPropertyDiff::DefinedName { after: Some(name), .. } => format!("The name {} changes to {}", name.name, name.formula),
+        ModelPropertyDiff::WorksheetInserted { name, .. } => format!("The sheet {name} is added"),
+        ModelPropertyDiff::WorksheetRenamed { before, after, .. } => format!("The sheet {before} becomes {after}"),
+        ModelPropertyDiff::CellFormat { at, .. } => format!("{} takes another format", address(at.2, at.3)),
+        _ => "Settings of the workbook change too".into(),
+    }
+}
+
+fn answer(session: Session, conversation: Conversation, text: String) {
+    let text = text.trim().to_owned();
+    if text.is_empty() {
+        return;
+    }
+    conversation.add(true, text.clone(), None);
+    let Some(active) = untrack(|| session.active()) else {
+        return conversation.add(false, "Select a worksheet cell first.", None);
+    };
+    let selected = match untrack(|| session.selection()).map(|selection| selection.target) {
+        Some(SourceRef::Cells { areas, .. }) if areas.len() == 1 => areas[0],
+        _ => Area(active, active),
+    };
+    let sheets: Vec<(Sheet, String)> = untrack(|| session.summary()).into_iter().flat_map(|book| book.sheets)
+        .filter(|sheet| sheet.worksheet).map(|sheet| (sheet.sheet, sheet.name)).collect();
+    let decide = |fate, words: &str| match conversation.waiting() {
+        Some(waiting) => waiting.set(fate),
+        None => conversation.add(false, words, None),
+    };
+    match assistant::read(&text, Place { selected, sheets: &sheets }) {
+        Reading::Offer(offer) => conversation.add(false, offer.title.clone(), Some(offer)),
+        Reading::GoTo(at) => {
+            session.select_cell(at);
+            conversation.add(false, format!("Went to {}.", address(at.2, at.3)), None);
+        }
+        Reading::Undo => match session.command("edit.undo") {
+            Ok(()) => conversation.add(false, "Undone.", None),
+            Err(_) => conversation.add(false, "There is nothing to undo.", None),
+        },
+        Reading::Accept => decide(Fate::Wanted, "No proposal is waiting."),
+        Reading::Reject => decide(Fate::Dismissed, "No proposal is waiting."),
+        Reading::Unread => conversation.add(
+            false, format!("No agent is connected, so only plain instructions are read. For example: {}.", EXAMPLES.join("; ")), None,
+        ),
+    }
+}
+
+fn chat(session: Session, label: String) -> impl IntoView {
+    let conversation = Conversation::of(session);
+    let draft = RwSignal::new(String::new());
+    let log = NodeRef::<leptos::html::Ol>::new();
+    Effect::new(move |_| {
+        conversation.lines.track();
+        if let Some(log) = log.get() {
+            leptos::prelude::request_animation_frame(move || log.set_scroll_top(log.scroll_height()));
+        }
+    });
+    let say = move |text: String| {
+        draft.set(String::new());
+        answer(session, conversation, text);
+    };
+    let name = label.clone();
+    let microphone = speech::Microphone::new(draft, move |heard| say(assistant::written(&heard)));
+    view! {
+        <section class="dna-page-card dna-assistant" data-dnacalc="chat" aria-label=name
+            data-state=move || if microphone.listening() { "listening" } else { "ready" }>
+            <h2>{label}</h2>
+            <ol node_ref=log class="dna-chat-log" role="log" data-dnacalc="chat-log">
+                <For each=move || conversation.lines.get() key=|line| line.id
+                    children=move |line| view! {
+                        <li data-by=if line.person { "person" } else { "assistant" }>
+                            <p>{line.text.clone()}</p>
+                            {line.proposal.map(|(offer, fate)| {
+                                let done = Memo::new(move |_| match fate.get() {
+                                    Fate::Open | Fate::Wanted => None,
+                                    Fate::Accepted => Some("Accepted"),
+                                    Fate::Dismissed => Some("Dismissed"),
+                                });
+                                move || match done.get() {
+                                    Some(done) => view! { <small>{done}</small> }.into_any(),
+                                    None => proposal(session, offer.clone(), fate).into_any(),
+                                }
+                            })}
+                        </li>
+                    }/>
+            </ol>
+            <form class="dna-chat-entry" on:submit=move |event: leptos::ev::SubmitEvent| {
+                event.prevent_default();
+                say(draft.get_untracked());
+            }>
+                <input type="text" data-dnacalc="chat-entry" data-dna-action-field aria-label="Write to the workbook"
+                    placeholder="Tell the workbook what to do" autocomplete="off"
+                    prop:value=draft on:input=move |event| draft.set(event_target_value(&event))/>
+                <button type="submit" data-dnacalc="chat-send">"Send"</button>
+                {microphone.button()}
+            </form>
+        </section>
+    }
+}

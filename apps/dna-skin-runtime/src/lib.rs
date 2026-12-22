@@ -1,5 +1,6 @@
 //! Formula view state independent of the UI toolkit and the host carrier.
 
+pub mod assistant;
 pub mod blocks;
 pub mod client;
 pub mod commands;
