@@ -2954,19 +2954,20 @@ fn textsplit_fuzz_representatives_540_to_545() {
 }
 
 /// Excel 16.0.20625 (2026-12-22, textsplit-next): TEXTSPLIT splits a text as long as a cell holds and
-/// answers #VALUE! one unit further, after an error in the column delimiter or ignore_empty and whatever
+/// answers #VALUE! one unit further, after an error in a delimiter or ignore_empty and whatever
 /// pad_with holds. A longer delimiter is accepted, and TEXTBEFORE takes a longer text.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn textsplit_refuses_a_text_longer_than_a_cell_holds() {
     let long = |units: usize| {
         let text = format!("a,{}", "b".repeat(units - 2));
-        CalcValue::text(ExcelText::from_utf16_code_units(text.encode_utf16().collect()))
+        calc_func::value::CalcValue::text(calc_func::value::ExcelText::from_utf16_code_units(text.encode_utf16().collect()))
     };
     let split = call("TEXTSPLIT", vec![long(32_767), t(",")]).unwrap();
     assert_eq!(split.as_array().unwrap().shape().cols, 2);
     error(call("TEXTSPLIT", vec![long(32_768), t(",")]), Value);
     error(call("TEXTSPLIT", vec![long(32_768), e(Div0)]), Div0);
+    error(call("TEXTSPLIT", vec![long(32_768), t(","), e(NA)]), NA);
     error(call("TEXTSPLIT", vec![long(32_768), t(","), missing(), e(Div0)]), Div0);
     error(call("TEXTSPLIT", vec![long(32_768), t(","), missing(), missing(), missing(), e(Div0)]), Value);
     assert_eq!(call("TEXTSPLIT", vec![t("a,b"), long(32_768)]).unwrap().as_array().unwrap().shape().cols, 1);

@@ -533,9 +533,9 @@ fn textsplit(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
     // Empty input has no text to split. Excel's typed Value2 observation
     // w111typed-00282-textsplit-arg1-empty-text is #VALUE!, not a cell of empty text (dc-zsn.7).
     // A text longer than a cell holds is #VALUE! too, however short its pieces: 32,767 units split,
-    // 32,768 do not. An error in the column delimiter, ignore_empty or match_mode comes first, one in pad_with does
+    // 32,768 do not. An error in a delimiter, ignore_empty or match_mode comes first, one in pad_with does
     // not, and a delimiter may be longer; TEXTBEFORE and TEXTAFTER have no such limit (Excel
-    // 16.0.20625, 2026-12-22, textsplit-next, 46 questions).
+    // 16.0.20625, 2026-12-22, textsplit-next, 49 questions).
     if !(1..=crate::value::EXCEL_TEXT_MAX_UTF16_CODE_UNITS).contains(&text.len_utf16_code_units()) {
         return fail(WorksheetErrorCode::Value);
     }
