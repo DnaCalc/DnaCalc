@@ -232,3 +232,77 @@ fn dc_ukty1__zoom_belongs_to_the_active_sheet_and_the_strip_is_a_block() {
         Err("root.children[0].props.items · Page part strip · items[1] is not one of the allowed values".into())
     );
 }
+
+/// A view that declares what Classic declares, under another name, and one that places nothing.
+struct Declared(&'static str, dna_kit::ViewLayout);
+
+impl dna_kit::View for Declared {
+    fn spec(&self) -> dna_kit::ViewSpec {
+        dna_kit::ViewSpec { id: ViewId(self.0.into()), title: "Declared", profile: "excel-365-win-en-us" }
+    }
+    fn layout(&self) -> dna_kit::ViewLayout {
+        self.1
+    }
+    fn mount(&self, _: dna_kit::Session) -> dna_kit::MountedView {
+        dna_kit::MountedView::exact(())
+    }
+}
+
+const LEDGER: dna_kit::ViewLayout = dna_kit::ViewLayout {
+    stage: &["grid", "chart-sheet"],
+    strip: dna_kit::StripContents::Excel,
+    contributions: &[dna_kit::Contribution { command: "sheet.rename", label: "Rename Sheet" }],
+};
+
+fn declared(install: impl FnOnce(&mut dna_kit::Registry)) -> Page {
+    Page::with_registry(
+        HostSession::open(std::sync::Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), HostOptions::default())
+            .unwrap(),
+        install,
+    )
+}
+
+/// Native-only: it runs the views against a real host session.
+#[test]
+fn dc_e65oi__the_shell_reads_a_views_declared_layout_and_never_its_name() {
+    let page = declared(|registry| {
+        dna_view_classic::install(registry);
+        registry.view(Declared("custom.ledger", LEDGER));
+        registry.view(Declared("custom.plain", dna_kit::ViewLayout::default()));
+    });
+    let session = page.session;
+    assert_eq!(session.context().blocks, ["grid", "chart-sheet", "print-preview"]);
+    assert_eq!(session.layout().strip, dna_kit::StripContents::Excel);
+    assert!(!session.layout().contributions.is_empty());
+
+    // The same declaration under another name gets Excel's strip, the tab actions and the worksheet condition.
+    show(&page, "custom.ledger");
+    assert_eq!(session.layout(), LEDGER);
+    assert_eq!(session.context().blocks, ["grid", "chart-sheet"]);
+    assert_eq!(now(&page), Some(StripLayout::classic()));
+    assert!(run(&page, HIDE, json!(null)).is_err(), "a view with Excel's strip keeps it");
+    assert!(run(&page, ARRANGE, json!({ "items": ["mode"] })).is_err());
+    run(&page, "sheet.rename", json!(null)).expect("a view that places the worksheet renames a sheet");
+    page.press("Escape", Focus::Stage);
+    page.settle();
+
+    // A view that declares nothing gets the general strip and no worksheet condition, so no tab actions.
+    show(&page, "custom.plain");
+    assert_eq!(session.layout(), dna_kit::ViewLayout::default());
+    assert!(session.context().blocks.is_empty());
+    assert_eq!(now(&page), Some(StripLayout::general()));
+    assert!(run(&page, "sheet.rename", json!(null)).is_err());
+    run(&page, HIDE, json!(null)).unwrap();
+    assert_eq!(now(&page), None);
+    assert_eq!(session.layout_of(&ViewId("nobody".into())), dna_kit::ViewLayout::default());
+}
+
+/// Native-only: it installs a registry into a real session.
+#[test]
+#[should_panic(expected = "view custom.wrong places sheet-tabs, which is not an installed stage block")]
+fn dc_e65oi__a_view_cannot_declare_a_stage_block_that_is_not_one() {
+    declared(|registry| {
+        dna_view_classic::install(registry);
+        registry.view(Declared("custom.wrong", dna_kit::ViewLayout { stage: &["sheet-tabs"], ..Default::default() }));
+    });
+}

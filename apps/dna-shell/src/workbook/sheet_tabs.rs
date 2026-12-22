@@ -88,7 +88,7 @@ pub fn sheet_tabs(session: Session, options: SheetTabs) -> impl IntoView {
                         data-sheet-tab=format!("{}:{}", id.0, id.1)
                         aria-haspopup=move || {
                             let context = session.context();
-                            (options.context_menu && context.view.0 == "classic" && !context.read_only).then_some("menu")
+                            (options.context_menu && session.layout().places("grid") && !context.read_only).then_some("menu")
                         }
                         data-dnacalc=chart.then_some("chart-tab")
                         data-tab-color=color.as_deref().map(ink)
@@ -136,7 +136,7 @@ pub fn sheet_tabs(session: Session, options: SheetTabs) -> impl IntoView {
             aria-label="New sheet" title="New sheet"
             hidden=move || {
                 let context = session.context();
-                !options.show_add || context.view.0 != "classic" || context.read_only
+                !options.show_add || !session.layout().places("grid") || context.read_only
             }
             disabled=move || session.mode() != InputMode::Ready
             on:click=move |_| { let _ = session.command("grid.new-worksheet"); }>"+"</button>
