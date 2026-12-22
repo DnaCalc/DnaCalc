@@ -45,6 +45,11 @@ pub enum WorkbookOp {
         sheet: SheetId,
         setup: crate::PageSetup,
     },
+    /// The color of the sheet's tab, as the file states it; `None` is No Color.
+    SetTabColor {
+        sheet: SheetId,
+        color: Option<crate::StyleColor>,
+    },
     SetCharts {
         sheet: SheetId,
         charts: Vec<crate::Chart>,

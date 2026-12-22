@@ -35,6 +35,7 @@ mod manifest;
 mod merges;
 mod outline;
 pub(crate) mod page_setup;
+pub(crate) mod tab_color;
 mod panes;
 mod protection;
 mod parts;

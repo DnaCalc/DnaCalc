@@ -35,25 +35,30 @@ impl View for Classic {
         commands
     }
 
-    fn deck_buttons(&self) -> &'static [dna_kit::view::DeckButton] {
-        use dna_kit::{dialogs::merge, view::DeckButton};
-        &[
-            DeckButton { command: dna_kit::paste_special::FORMAT_PAINTER, label: "Format Painter" },
-            DeckButton { command: merge::CENTER, label: "Merge & Center" },
-            DeckButton { command: merge::ACROSS, label: "Merge Across" },
-            DeckButton { command: merge::CELLS, label: "Merge Cells" },
-            DeckButton { command: merge::UNMERGE, label: "Unmerge Cells" },
-            DeckButton { command: dna_kit::dialogs::page_setup::SET_AREA, label: "Set Print Area" },
-            DeckButton { command: dna_kit::dialogs::page_setup::ADD_AREA, label: "Add to Print Area" },
-            DeckButton { command: dna_kit::dialogs::page_setup::CLEAR_AREA, label: "Clear Print Area" },
-            DeckButton { command: dna_kit::dialogs::page_setup::INSERT_BREAK, label: "Insert Page Break" },
-            DeckButton { command: dna_kit::dialogs::page_setup::REMOVE_BREAK, label: "Remove Page Break" },
-            DeckButton { command: dna_kit::dialogs::page_setup::RESET_BREAKS, label: "Reset All Page Breaks" },
-            DeckButton { command: dna_kit::dialogs::page_setup::PRINT_TITLES, label: "Print Titles…" },
-            DeckButton { command: dna_kit::dialogs::page_setup::OPEN, label: "Page Setup…" },
-            DeckButton { command: dna_grid::printing::OPEN, label: "Print…" },
-            DeckButton { command: dna_grid::printing::SELECTION, label: "Print Selection…" },
-        ]
+    fn layout(&self) -> dna_kit::ViewLayout {
+        use dna_kit::{Contribution, dialogs::merge};
+        const CONTRIBUTIONS: &[Contribution] = &[
+            Contribution { command: dna_kit::paste_special::FORMAT_PAINTER, label: "Format Painter" },
+            Contribution { command: merge::CENTER, label: "Merge & Center" },
+            Contribution { command: merge::ACROSS, label: "Merge Across" },
+            Contribution { command: merge::CELLS, label: "Merge Cells" },
+            Contribution { command: merge::UNMERGE, label: "Unmerge Cells" },
+            Contribution { command: dna_kit::dialogs::page_setup::SET_AREA, label: "Set Print Area" },
+            Contribution { command: dna_kit::dialogs::page_setup::ADD_AREA, label: "Add to Print Area" },
+            Contribution { command: dna_kit::dialogs::page_setup::CLEAR_AREA, label: "Clear Print Area" },
+            Contribution { command: dna_kit::dialogs::page_setup::INSERT_BREAK, label: "Insert Page Break" },
+            Contribution { command: dna_kit::dialogs::page_setup::REMOVE_BREAK, label: "Remove Page Break" },
+            Contribution { command: dna_kit::dialogs::page_setup::RESET_BREAKS, label: "Reset All Page Breaks" },
+            Contribution { command: dna_kit::dialogs::page_setup::PRINT_TITLES, label: "Print Titles…" },
+            Contribution { command: dna_kit::dialogs::page_setup::OPEN, label: "Page Setup…" },
+            Contribution { command: dna_grid::printing::OPEN, label: "Print…" },
+            Contribution { command: dna_grid::printing::SELECTION, label: "Print Selection…" },
+        ];
+        dna_kit::ViewLayout {
+            stage: &["grid", "chart-sheet", "print-preview"],
+            strip: dna_kit::StripContents::Excel,
+            contributions: CONTRIBUTIONS,
+        }
     }
 
     fn dock(&self) -> Option<dna_kit::view::DockSpec> {

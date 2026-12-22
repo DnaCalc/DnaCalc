@@ -216,6 +216,9 @@ pub enum PromptValue {
     Array(Vec<Vec<PromptValue>>),
     /// A range the person picked.
     Range(SourceRef),
+    /// What the person typed in an `Application.InputBox`, or the reference picked in the grid as text. The host
+    /// reads it as an entry of the workbook's locale and refuses what the prompt's `Type` does not take.
+    Entry(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -597,6 +600,8 @@ impl PromptValue {
             Self::Range(_) => mask & 8 != 0,
             Self::Error(_) => mask & 16 != 0,
             Self::Array(_) => mask & 64 != 0,
+            // Only the host can read it.
+            Self::Entry(_) => true,
         }
     }
 }

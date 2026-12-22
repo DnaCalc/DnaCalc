@@ -905,6 +905,7 @@ impl ModelRoot {
         let mut pivots = None;
         let mut data_model = None;
         let mut page_setups = Vec::new();
+        let mut tab_colors = Vec::new();
         let mut validations = Vec::new();
         let mut scenarios = Vec::new();
         let mut merges = Vec::new();
@@ -928,6 +929,10 @@ impl ModelRoot {
                         return Err(ApplyError::AxisEdit { operation });
                     }
                     page_setups.push((*sheet, setup.clone()));
+                }
+                WorkbookOp::SetTabColor { sheet, color } => {
+                    self.position_of(operation, *sheet)?;
+                    tab_colors.push((*sheet, color.clone()));
                 }
                 WorkbookOp::SetDataModel(value) => {
                     data_model = Some(value.clone());
@@ -1218,6 +1223,7 @@ impl ModelRoot {
             || !sparklines.is_empty()
             || !controls.is_empty()
             || !page_setups.is_empty()
+            || !tab_colors.is_empty()
             || !validations.is_empty()
             || !scenarios.is_empty()
             || !merges.is_empty()
@@ -1259,6 +1265,9 @@ impl ModelRoot {
             }
             for (sheet, setup) in page_setups {
                 next = next.with_page_setup(sheet, setup);
+            }
+            for (sheet, color) in tab_colors {
+                next = next.with_tab_color(sheet, color);
             }
             for (procedure, arguments) in vba_argument_help {
                 next.set_vba_argument_help(procedure, arguments);

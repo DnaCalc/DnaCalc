@@ -560,3 +560,95 @@ fn dc_e0v7r_1__a_refused_sheet_copy_leaves_stamp_and_history_untouched() {
     page.commit(ModelChange::DeleteSheet { sheet: gone, confirmed: true });
     page.refuse(page.batch(copy(notes, Some(gone))));
 }
+
+/// U0.10 (dc-e0v7r.2): the color of a sheet's tab.
+fn tab_color(page: &Page, name: &str) -> Option<TabColor> {
+    page.book().body.sheets.into_iter().find(|entry| entry.name == name).expect("the sheet").tab_color
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_e0v7r_2__a_tab_takes_a_theme_tint_a_standard_and_a_custom_color_then_none() {
+    let page = Page::open(package());
+    let paint = |name: &str, color: Option<PaletteColor>| {
+        let reply = page.send(page.batch(ModelChange::SetTabColor { sheet: page.sheet(name), color }));
+        assert!(matches!(reply, Message::WorkbookReply(WorkbookReply::Stamp(_))), "{reply:?}");
+    };
+    let palette = query::PaletteOf::decode(page.port.ask(query::PaletteOf {}.request(), BUDGET).unwrap()).unwrap().body;
+    assert_eq!(palette.rows.iter().map(Vec::len).collect::<Vec<_>>(), [10; 6]);
+    assert_eq!(palette.rows[0][0].name, "Background 1");
+    assert_eq!(palette.rows[0][0].rgb, "FFFFFF");
+    assert_eq!(palette.rows[1][0].name, "Background 1, Darker 5%");
+    assert_eq!(palette.rows[1][1].name, "Text 1, Lighter 50%");
+    let light = palette.rows[3][4].clone();
+    assert_eq!((light.name.as_str(), &light.color), ("Accent 1, Lighter 40%", &PaletteColor::Theme { index: 4, tint: 13106 }));
+
+    let depth = page.history().0;
+    let shown = |color: &PaletteColor, rgb: &str| Some(TabColor { color: color.clone(), rgb: rgb.into() });
+    let (standard, custom) = (PaletteColor::Rgb("FF0000".into()), PaletteColor::Rgb("12ab3F".into()));
+    paint("Notes", Some(light.color.clone()));
+    assert_eq!(tab_color(&page, "Notes"), shown(&light.color, &light.rgb));
+    paint("Data", Some(standard.clone()));
+    paint("Chart1", Some(custom));
+    assert_eq!(tab_color(&page, "Data"), shown(&standard, "FF0000"));
+    let custom = PaletteColor::Rgb("12AB3F".into());
+    assert_eq!(tab_color(&page, "Chart1"), shown(&custom, "12AB3F"));
+    assert_eq!(page.history(), (depth + 3, 0));
+
+    // The theme color is a theme color again after a reopen, not the color it drew.
+    let again = Page::open(page.copy());
+    for name in ["Data", "Chart1", "Notes", "Away"] {
+        assert_eq!(tab_color(&again, name), tab_color(&page, name), "{name}");
+    }
+    let stored = |page: &Page, name: &str| {
+        page.host.with_session(SelectionCause::History, |book| {
+            let host = book.host();
+            let id = host.sheets().iter().find(|sheet| sheet.name().text().to_string_lossy() == name).unwrap().id();
+            host.model().definitions().tab_color(id).cloned()
+        })
+    };
+    let theme = stored(&again, "Notes").unwrap();
+    assert_eq!((theme.theme.as_deref(), theme.rgb), (Some("4"), None));
+
+    // Undo and Redo, and No Color as an edit of its own.
+    paint("Notes", Some(standard.clone()));
+    page.port.run(Operation::Undo).unwrap();
+    assert_eq!(tab_color(&page, "Notes"), shown(&light.color, &light.rgb));
+    page.port.run(Operation::Redo).unwrap();
+    assert_eq!(tab_color(&page, "Notes"), shown(&standard, "FF0000"));
+    paint("Notes", None);
+    assert_eq!(tab_color(&page, "Notes"), None);
+    page.port.run(Operation::Undo).unwrap();
+    assert_eq!(tab_color(&page, "Notes"), shown(&standard, "FF0000"));
+    page.port.run(Operation::Redo).unwrap();
+    assert_eq!(tab_color(&Page::open(page.copy()), "Notes"), None);
+    // The color a sheet has already is no edit.
+    let depth = page.history();
+    page.send(page.batch(ModelChange::SetTabColor { sheet: page.sheet("Notes"), color: None }));
+    assert_eq!(page.history(), depth);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_e0v7r_2__a_copy_has_its_sources_tab_color_and_a_wrong_color_changes_nothing() {
+    let page = Page::open(package());
+    let notes = page.sheet("Notes");
+    let accent = PaletteColor::Theme { index: 7, tint: 0 };
+    page.send(page.batch(ModelChange::SetTabColor { sheet: notes, color: Some(accent.clone()) }));
+    assert_eq!(page.commit(ModelChange::CopySheet { sheet: notes, before: None }), "Notes (2)");
+    assert_eq!(tab_color(&page, "Notes (2)").unwrap().color, accent);
+    assert_eq!(tab_color(&Page::open(page.copy()), "Notes (2)").unwrap().color, accent);
+
+    let before = (page.stamp(), page.history());
+    let secret = page.sheet("Secret");
+    for (sheet, color) in [
+        (notes, PaletteColor::Theme { index: 12, tint: 0 }),
+        (notes, PaletteColor::Rgb("red".into())),
+        (notes, PaletteColor::Rgb("#FF0000".into())),
+        (secret, accent),
+    ] {
+        let reply = page.send(page.batch(ModelChange::SetTabColor { sheet, color: Some(color) }));
+        assert!(matches!(reply, Message::Failure(_)), "{reply:?}");
+        assert_eq!((page.stamp(), page.history()), before);
+    }
+}

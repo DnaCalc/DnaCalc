@@ -477,6 +477,7 @@ impl Connection {
                 procedure: approval.procedure,
                 history,
                 application,
+                application_input: false,
             };
             match state.advance_macro(start, progress, before) {
                 Some(finished) => finished,

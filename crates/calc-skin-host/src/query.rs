@@ -525,6 +525,8 @@ pub(crate) fn invalidated(
         WorkbookQuery::SpecialCells { .. } => authored || recalculated,
         WorkbookQuery::Find { .. } | WorkbookQuery::FindNext { .. } => authored || recalculated,
         WorkbookQuery::PageSetup { .. } => authored,
+        // The theme is the file's.
+        WorkbookQuery::ColorPalette => false,
         WorkbookQuery::ConditionalRules { .. } => authored,
         WorkbookQuery::ValidationRule { .. } => authored,
         WorkbookQuery::FormulaNames { .. } => authored,
@@ -1210,6 +1212,8 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                     worksheet: sheet.kind() == SheetKind::Worksheet,
                     chart: sheet.kind() == SheetKind::Chart,
                     visibility: Some(crate::inventory::visibility(sheet.visibility())),
+                    tab_color: host.model().definitions().tab_color(sheet.id())
+                        .and_then(|color| crate::palette::tab_color(host, color)),
                 }).collect(),
                 chart_sheet: held.active_chart().map(Sheet::of),
                 edited: stamp.model != state.saved_at.model,
@@ -1415,6 +1419,10 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::ValidationRule { selected } => {
             let rule = crate::validation_rule::facts(host, grid_area(*selected)?, || meter.work(1, 0, 0))?;
             query::ValidationRuleFor::encode(&rule)?
+        }
+        WorkbookQuery::ColorPalette => {
+            meter.work(1, 0, 0)?;
+            query::PaletteOf::encode(&crate::palette::palette(host))?
         }
         WorkbookQuery::PageSetup { sheet } => {
             meter.work(1, 0, 0)?;

@@ -38,6 +38,7 @@ mod error;
 mod external;
 pub(crate) mod filter;
 pub(crate) mod page_setup;
+mod tab_color;
 pub mod pivot;
 pub(crate) mod review;
 pub use review::{ReviewLink, ReviewNote, SheetReview};
@@ -184,6 +185,7 @@ pub struct LoadedSheet {
     pivots: Arc<pivot::SheetPivots>,
     shapes: Arc<SheetShapes>,
     page_setup: calc_doc_model::PageSetup,
+    tab_color: Option<calc_doc_model::StyleColor>,
     review: Arc<SheetReview>,
 }
 
@@ -226,6 +228,7 @@ impl LoadedSheet {
             pivots: Arc::new(pivot::SheetPivots::default()),
             shapes: Arc::new(SheetShapes::default()),
             page_setup: Default::default(),
+            tab_color: None,
             review: Arc::new(SheetReview::default()),
         }
     }
@@ -1792,6 +1795,11 @@ impl LoadedWorkbook {
                 WorkbookOp::SetArray { array, .. } => own_sheet(array.area().sheet())?,
                 WorkbookOp::SetPageSetup { sheet, .. } => own_sheet(*sheet)?,
                 WorkbookOp::SetScenarios { sheet, .. } => own_sheet(*sheet)?,
+                WorkbookOp::SetTabColor { sheet, .. } => {
+                    if let Some(sheet) = self.sheet(*sheet) {
+                        crate::save::tab_color::check(sheet)?;
+                    }
+                }
                 _ => {}
             }
         }
@@ -2741,6 +2749,12 @@ pub fn load_preserving_sheet_ids(
                     }),
                     pivots: Arc::new(loaded.pivots),
                     page_setup: loaded.page_setup,
+                    // A chart or dialog sheet stays preserved, and its tab has a color all the same.
+                    tab_color: if declared.preserved.is_some() {
+                        tab_color::read_part(package, &declared.part)
+                    } else {
+                        loaded.tab_color
+                    },
                     review: Arc::new(loaded.review),
                 });
             }
@@ -2961,6 +2975,7 @@ pub fn load_preserving_sheet_ids(
             .with_review_links(sheet.id, sheet.review.links.clone())
             .with_review_notes(sheet.id, sheet.review.notes.clone())
             .with_page_setup(sheet.id, sheet.page_setup.clone())
+            .with_tab_color(sheet.id, sheet.tab_color.clone())
             .with_validations(sheet.id, sheet.validations.to_vec())
             .with_charts(sheet.id, sheet.charts.charts.clone())
             .with_shapes(sheet.id, sheet.shapes.shapes.clone())

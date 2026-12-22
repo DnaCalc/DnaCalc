@@ -846,6 +846,31 @@
     background: color-mix(in srgb, var(--dna-accent-ink) 12%, var(--dna-paper));
 }
 .dna-book-sheets [aria-current="true"] { border-block-end: 2px solid var(--dna-accent-ink); }
+/* Tab colors (dc-e0v7r.2): a tab behind is filled with its color; a selected one is washed with it from below. */
+.dna-book-sheets [data-tab-color] { background: var(--dna-tab-color); color: #000; }
+.dna-book-sheets [data-tab-color="light"] { color: #fff; }
+.dna-book-sheets [data-tab-color]:is([aria-current="true"], [data-grouped="true"]) {
+    background: linear-gradient(var(--dna-paper) 55%, color-mix(in srgb, var(--dna-tab-color) 45%, var(--dna-paper)));
+    color: var(--dna-ink);
+    border-block-end-color: var(--dna-tab-color);
+}
+.dna-dialog-palette { display: grid; gap: 0.4rem; justify-items: start; }
+.dna-dialog-palette p { margin: 0; font-weight: 600; }
+.dna-dialog-palette label { display: flex; align-items: center; gap: 0.4rem; }
+.dna-dialog-swatches { display: grid; grid-template-columns: repeat(10, 1.25rem); gap: 0.2rem; }
+.dna-workbook input.dna-dialog-swatch, input.dna-dialog-swatch {
+    appearance: none;
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--dna-ink-3);
+    border-radius: 0;
+    background: var(--dna-swatch);
+    forced-color-adjust: none;
+}
+input.dna-dialog-swatch:checked { outline: 2px solid var(--dna-accent-ink); outline-offset: 1px; }
+input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outline-offset: 1px; }
 .dna-book-sheets [data-grouped="true"], .dna-book-strip [data-dnacalc="grouped-sheets"] {
     background: color-mix(in srgb, var(--dna-amber-ink, #8a5a00) 14%, var(--dna-paper));
     color: var(--dna-amber-ink, #8a5a00);

@@ -61,6 +61,7 @@ pub const FAMILIES: &[&Family] = &[
     &zoom::FAMILY,
     &sheet_tabs::MOVE_COPY_FAMILY,
     &sheet_tabs::UNHIDE_FAMILY,
+    &sheet_tabs::TAB_COLOR_FAMILY,
 ];
 
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands
