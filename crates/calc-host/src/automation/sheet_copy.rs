@@ -24,9 +24,8 @@ impl WorkbookAutomation {
             return self.with_write(|session| {
                 let meta = self.metadata()?;
                 self.validate(target, &meta)?;
-                if session.host().model().sheet_by_id(source).is_some_and(|sheet| {
-                    sheet.visibility() == calc_doc_model::SheetVisibility::VeryHidden
-                }) {
+                let very_hidden = calc_doc_model::SheetVisibility::VeryHidden;
+                if session.host().model().sheet_by_id(source).is_some_and(|sheet| sheet.visibility() == very_hidden) {
                     return Err(AutoError::excel(1004, crate::sheet_copy::VERY_HIDDEN));
                 }
                 self.copy_to_new_book(session, &[source], false, call)
@@ -95,9 +94,13 @@ impl WorkbookAutomation {
         call: &Call<'_>,
     ) -> Reply {
         let model = session.host().model();
-        let names: Vec<String> = sheets
+        let kept: Vec<_> = sheets.iter().filter_map(|s| model.sheet_by_id(*s)).collect();
+        // A new workbook has to show a sheet. One hidden beside a visible one comes along, still hidden.
+        if !remove && kept.iter().all(|sheet| sheet.visibility() != calc_doc_model::SheetVisibility::Visible) {
+            return Err(AutoError::excel(1004, "We couldn't copy this sheet."));
+        }
+        let names: Vec<String> = kept
             .iter()
-            .filter_map(|s| model.sheet_by_id(*s))
             .map(|s| s.name().text().to_string_lossy())
             .collect();
         if remove && model.definitions().macro_enabled() {
@@ -207,7 +210,10 @@ impl WorkbookAutomation {
                         .or(progress);
                 }
             }
-            if let Some((first, _)) = sheets.iter().find(|(_, name)| kept(name)) {
+            let first = |shown: bool| {
+                sheets.iter().find(|(sheet, name)| kept(name) && (!shown || Self::visible_sheet(session, *sheet)))
+            };
+            if let Some((first, _)) = first(true).or_else(|| first(false)) {
                 let at = CellKey::new(*first, 1, 1).map_err(|_| geometry::type_mismatch())?;
                 self.select_announced(session, crate::Selection::cell(at),
                 );

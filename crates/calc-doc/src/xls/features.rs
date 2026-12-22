@@ -348,8 +348,7 @@ impl Features {
                     && (8..=63).contains(&(b[16] & 0x7f)) {
                     self.tab_color = styles.rgb(u16::from(b[16] & 0x7f));
                 }
-                // Retained in the converted/saved package; the tab UI and optional fields
-                // are not modelled. Keep SheetExt counted as incomplete.
+                // The optional fields are not modelled. Keep SheetExt counted as incomplete.
                 return Ok(false);
             }
             0x009B => {

@@ -47,6 +47,21 @@ fn beta_inverse(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     out_with_subnormal(site, bg::beta_inv_kernel(p, alpha, beta, lower, upper))
 }
 
+/// GAMMA.INV and GAMMAINV: a shape or scale past the double range is a positive one as long as the
+/// answer does not need it, at a probability of 0, where the negative one is #NUM! as any negative is
+/// (Excel 16.0.20625.20232, dc-51lkt, A1 = ROUND(8E+307*2,-308), A2 = ROUND(-8E+307*2,-308):
+/// `=GAMMA.INV(0,A1,2)`, `(0,2,A1)` and `(0,A1,A1)` are 0, `(0,A2,2)`, `(0,2,A2)`, `(0,A1,-1)` and
+/// `(0,A1,0)` #NUM!, and at every other probability either is #NUM!; 70 calls at 0 and 8 elsewhere).
+fn gamma_inverse(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
+    let numbers = read::<3>(site, a)?;
+    let [p, alpha, beta] = numbers.stored();
+    if p == 0.0 && [alpha, beta].into_iter().all(|n| beyond_every_number(n) > 0.0) {
+        return out(site, Ok(0.0));
+    }
+    let [p, alpha, beta] = numbers.judged()?;
+    out(site, bg::gamma_inv_kernel(p, alpha, beta))
+}
+
 /// Argument `index`'s numbers by the aggregate rule.
 fn sample(
     site: &Site<'_>,
@@ -278,12 +293,10 @@ ported_shared_family! {
         out(s, bg::gamma_dist_kernel(x, alpha, beta, cumulative))
     }
     56 gamma_inv |s, a, sv| {
-        let [p, alpha, beta] = read(s, a)?.judged()?;
-        out(s, bg::gamma_inv_kernel(p, alpha, beta))
+        gamma_inverse(s, a)
     }
     57 gammainv |s, a, sv| {
-        let [p, alpha, beta] = read(s, a)?.judged()?;
-        out(s, bg::gamma_inv_kernel(p, alpha, beta))
+        gamma_inverse(s, a)
     }
     58 gamma |s, a, sv| { out(s, sd::gamma_kernel(num(s, a, 0)?)) }
     59 gammaln |s, a, sv| { out(s, sd::gammaln_kernel(num(s, a, 0)?)) }

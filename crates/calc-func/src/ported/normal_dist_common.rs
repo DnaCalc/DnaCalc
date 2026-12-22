@@ -30,7 +30,7 @@ pub fn phi_kernel(x: f64) -> f64 {
 /// Excel's answers (see [`erf_approx`]); the published table is not identified. Orders 0 and 1 are
 /// exact. Orders 2 and above were read from runs of 20,000 consecutive doubles at a dozen sites,
 /// then from 109,673 answers at arguments beside a rounding boundary of a Horner stage (dc-j9k.6,
-/// lane fbl4, Excel 16.0.20625.20142), and N3, N4 moved with the denominator below.
+/// lane fbl4, Excel 16.0.20625.20142); with the denominator below no neighbour of them holds.
 ///
 /// Not a published table we can name (sweep280 dist r10, cody_vs_ours.py). Cody's CALERF (netlib specfun
 /// `erf`, from W. J. Cody 1969) has other degrees, (4, 4) in `t` here, (8, 8) in `x` on [0.46875, 4] and a
@@ -48,36 +48,23 @@ const ERF_N: [u64; 5] = [
 /// `D(t)`, lowest power first, measured as [`ERF_N`]. The degrees (4, 5) are measured: a fifth
 /// term of `N` and a sixth of `D` fit to zero.
 ///
-/// D2..D5 come from where Excel breaks ties (dc-j9k.6, lane cbn1, 2026-12-11). At N's stages Excel
-/// resolved exact binary64 ties as we did, but at D's last three sums it took the other side in 7.5%
-/// to 19% of them, about half the time for x below 0.11 and almost never near x = 0.20 and 0.40. So
-/// the d2-stage value `D2 + D3 t + D4 t^2 + D5 t^3` was off by a cubic in t: one ulp of D2 at t = 0,
-/// zero near t = 0.043, 0.160 and 0.225. That move (D2 +1 ulp, D3 -272, D4 +35,374, D5 -2,645,995
-/// against fbl4's set), refined one coefficient at a time, holds 173,554 of 173,674 boundary and
-/// random answers (164,518 before), fresh random arguments 60,000 of 60,000 (59,996) and 12,000 of
-/// 12,000 (11,998), and all 616,135 bank arguments below 0.5.
-///
-/// The 96 boundary answers still missed sat in x = 0.18 .. 0.50, Excel 1 or 2 ulp above us, each
-/// reproduced by flipping one of D's late sums. A search whose moves add a polynomial in t to a
-/// Horner tail of N or D (lane cbn1, three seeds agreeing) holds all 169,674 boundary and random
-/// rows with N3 -1 ulp, N4 +43, D4 -56 and D5 +7,957; D5 is free over 52 ulp there and sits at the
-/// middle of that band. Unchanged: 72,000 fresh random arguments and 616,135 bank arguments below
-/// 0.5, all matching before and after.
-///
-/// Those low bits are still not Excel's table. 70 arguments in x = 0.447 .. 0.4995, each where
-/// moving D5 alone by k ulp (k in -26..26) flips the answer at one threshold (sweep280 cfr2
-/// fx-fn-dt3-3, Excel 16.0.20625), give no consistent k: A70 (x = 0.4810646433958563) needs
-/// k >= 24, A57 (x = 0.4517637778108011) k < 15, and A64..A66 k < 20..22. 30 of the 70 answers sit
-/// 1 or 2 ulp below ours, all between 0.47 and 0.52. So no single coefficient moves them, and the
-/// misses stay last-bit differences until the published table is found; another fit over these
-/// coefficients would be steered by the count.
+/// Every operation of the evaluation is stored and rises or falls with the one before it, so one
+/// answer of Excel bounds the stored value of every Horner stage exactly. Worked back through D's
+/// stages (dc-51lkt, 2026-12-22, docs/research/erf-low-bits-2026-12-05/README.md), 169,747 recorded
+/// answers leave D2 no neighbour, D3 no neighbour, and of all D4 and D5 in the range that is left
+/// two pairs, D5 one ulp apart; with either, no other N2, N3 or N4 in a box of 3 by 801 by 18,001 ulp
+/// holds them. Three fresh arguments that part the two pairs chose this one. It gave
+/// 11,347 of 11,347 fresh answers, 11,332 of them at arguments where one ulp in N2, N3, D2 or D3
+/// changes the answer; one ulp in any one of the eleven coefficients loses some of them, N4 up excepted,
+/// which the recorded answers exclude. So these are Excel's coefficients, found from its answers; the published
+/// table they come from is not identified.
 const ERF_D: [u64; 6] = [
     0x3fef_ada1_5778_ece6,
     0x3fdd_191a_ca8d_2499,
     0x3fb7_9f85_ba68_8040,
     0x3f85_6de5_da86_ad9c,
-    0x3f46_0975_1b5c_02ad,
-    0x3ef4_f20a_4711_97a0,
+    0x3f46_0975_1b5c_02ac,
+    0x3ef4_f20a_4711_9845,
 ];
 
 /// One Horner evaluation with every product and sum stored to binary64, as `erf_approx` needs.
@@ -223,32 +210,28 @@ const ERFC_TAIL_D: [u64; 10] = [
 /// over 140 windows. The low bits were not derived: a search of chained moves over the coefficients,
 /// on the squared last-bit error of 1,076,000 Excel answers, fixed them. That the search ended on
 /// the table rather than on a fit is shown by answers it did not see, not by its count.
+/// Fresh arguments at which one ulp in one coefficient, up or down, changes the answer agree: 6,300 for
+/// the 21 coefficients up to 4 and 3,300 above it, 150 for each neighbour that any argument tells
+/// apart (Excel 16.0.20625.20232, dc-51lkt).
 /// R35's adjacent-load probe leaves original tail literals undetermined: over
 /// `4 < x <= 26.5`, both neighboring loads of N0--N2, D1--D2 and D4 are absorbed at
 /// their first stored sum. N3 and D3 absorb the upward neighbor only;163 fresh
 /// separating questions reject their downward neighbors and the other tested
 /// changes. This identifies equivalent loads, not unique historical literals.
 pub fn erfc_upper(x: f64) -> f64 {
-    use crate::ported::excel_numeric::{excel_exp, excel_x87_mul};
+    use crate::ported::excel_numeric::{excel_exp, excel_x87_div, excel_x87_mul};
     let z = excel_x87_mul(x, x);
     let e = excel_exp(-z);
     if e == 0.0 {
         // Past about 27 the exponential is gone and the polynomials below can overflow.
         return 0.0;
     }
-    excel_x87_mul(e, erfc_scaled(x))
-}
-
-/// `exp(x*x)*erfc(x)` for `x >= 1/2`: the stored `F` of [`erfc_upper`] alone, with no exponential.
-/// NSWC's erfc1 with `ind = 1`, which Morris's Temme expansion calls.
-pub fn erfc_scaled(x: f64) -> f64 {
-    use crate::ported::excel_numeric::excel_x87_div;
     let (n, d): (&[u64], &[u64]) = if x > 4.0 {
         (&ERFC_TAIL_N, &ERFC_TAIL_D)
     } else {
         (&ERFC_MID_N, &ERFC_MID_D)
     };
-    excel_x87_div(stored_horner(n, x), stored_horner(d, x))
+    excel_x87_mul(e, excel_x87_div(stored_horner(n, x), stored_horner(d, x)))
 }
 
 /// Binary64 reciprocal-square-root constant used by the normal wrappers.
@@ -467,6 +450,69 @@ mod tests {
             let actual = erf_approx(f64::from_bits(x)).to_bits();
             assert_eq!(actual, excel, "ERF.PRECISE({x:#018x}): ours {actual:#018x}, Excel {excel:#018x}");
         }
+    }
+
+    /// Excel 16.0.20625.20232 (dc-51lkt, lane dist1). The first 30 rows are ERF's recorded answers that the
+    /// earlier denominator missed (sweep280 cfr2 fx-fn-dt3-3); the next 12 are fresh arguments where the two
+    /// denominators part, asked after the new one was fixed; the last 3 part D5 from D5 + 1 ulp.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn erf_denominator_is_the_one_excel_answers_leave() {
+        let rows: &[(u64, u64)] = &[
+            (0x3fdcb7169fb2fa6a, 0x3fde5a45ca111ec4),
+            (0x3fdcf12ff608fd14, 0x3fde8fca82c6cfc3),
+            (0x3fdd06ef4c0e27e1, 0x3fdea3c7a4e3245f),
+            (0x3fdd6573ec2715a8, 0x3fdefa5fef8acad0),
+            (0x3fdd66a5769dbaee, 0x3fdefb771ddc0942),
+            (0x3fddc9bb4061b3d9, 0x3fdf55bf31485f6a),
+            (0x3fddd4104cbd5134, 0x3fdf5f21c74c03d7),
+            (0x3fdde4584c0aeb9e, 0x3fdf6de8d827e119),
+            (0x3fdde73e7c21b671, 0x3fdf708a1ebf9454),
+            (0x3fde12355b91fad2, 0x3fdf9776afbb3c35),
+            (0x3fde155abf26d687, 0x3fdf9a4f603d19f5),
+            (0x3fde1e9b9723ee53, 0x3fdfa2addd88ece6),
+            (0x3fde5fccd55b4602, 0x3fdfdd840f29c8a0),
+            (0x3fde63af83afbe98, 0x3fdfe103fa40e5bc),
+            (0x3fde6c8b23ff78ba, 0x3fdfe8fdb1ee8680),
+            (0x3fde90116505bb80, 0x3fe00477b3339f66),
+            (0x3fdec9c35ba96a2c, 0x3fe01e565d74c06c),
+            (0x3fdecd23e20eb952, 0x3fe01fd9506666dc),
+            (0x3fdeddf4ce192412, 0x3fe0275efe0ac4c7),
+            (0x3fdef188c10433ab, 0x3fe0301e8983383a),
+            (0x3fdef8c1d44e7ee9, 0x3fe03358208b7514),
+            (0x3fdf2dcdf6f7aaca, 0x3fe04afcb126d6eb),
+            (0x3fdf3ad3bea2ddca, 0x3fe050c79ef6b02a),
+            (0x3fdf3f1523d1a7c1, 0x3fe052abf49d9f87),
+            (0x3fdf51911daa5518, 0x3fe05ae25205a117),
+            (0x3fdf6a19776fc0a1, 0x3fe065c507116aac),
+            (0x3fdf7849b85b00a6, 0x3fe06c0edb8735e9),
+            (0x3fdfa1cdaf9ca3f2, 0x3fe07e6d571efa84),
+            (0x3fdfa94318c3b536, 0x3fe081b8f03ca7a1),
+            (0x3fdfb5af44df10b8, 0x3fe0873521161a11),
+            (0x3fd47bc2096f87bb, 0x3fd658f97aa97b6c),
+            (0x3fd7c7bc23f5d540, 0x3fd9a5d2291e8445),
+            (0x3fd7dd82edb24bb0, 0x3fd9bb36bdc5b390),
+            (0x3fd87838791ebf16, 0x3fda529590115243),
+            (0x3fd990c27783dba3, 0x3fdb624733ed254e),
+            (0x3fdabece0ad18e89, 0x3fdc82abacfe9a87),
+            (0x3fdcd9427a481e5b, 0x3fde79c54358451f),
+            (0x3fdea094e403e5af, 0x3fe00be189f22dbe),
+            (0x3fdf2f33fe80b7a6, 0x3fe04b9c01627a1a),
+            (0x3fdf41400bb2b40e, 0x3fe053a29d32b543),
+            (0x3fdf959ebe063a79, 0x3fe0790a8a7ef087),
+            (0x3fdfc345160e6aaf, 0x3fe08d3389569268),
+            (0x3fdd835a1e5139ce, 0x3fdf15ac25d73ef3),
+            (0x3fdf4a0ad4727f88, 0x3fe0578ac5c5dd60),
+            (0x3fdf5b0907bb6a8e, 0x3fe05f165726f61c),
+        ];
+        let mut bad = Vec::new();
+        for &(x, excel) in rows {
+            let actual = erf_approx(f64::from_bits(x)).to_bits();
+            if actual != excel {
+                bad.push(format!("x={x:#x} ours={actual:#x} excel={excel:#x}"));
+            }
+        }
+        assert!(bad.is_empty(), "{} of {} rows differ\n{}", bad.len(), rows.len(), bad.join("\n"));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

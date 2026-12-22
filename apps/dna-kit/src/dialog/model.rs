@@ -57,6 +57,9 @@ pub enum Kind {
     Combo(Vec<Choice>),
     /// A colour box. Its value is `auto` or six hexadecimal digits.
     Color { automatic: &'static str },
+    /// The color palette: a choice without a color, the theme's colors, the standard colors and More Colors. Its
+    /// value is `none`, six hexadecimal digits, or a theme entry's value, which ends in the digits it draws.
+    Palette { none: &'static str, theme: Vec<Choice> },
     /// A push button that acts inside the dialog.
     Button,
     /// A button that stays pressed while its value is not `none`.
@@ -194,7 +197,8 @@ impl State {
             .filter_map(|field| {
                 Some((field.id, match field.kind {
                     Kind::Check => Value::Flag(Some(false)),
-                    Kind::Options(_) | Kind::DropDown(_) | Kind::List(..) | Kind::Toggle | Kind::Color { .. } => {
+                    Kind::Options(_) | Kind::DropDown(_) | Kind::List(..) | Kind::Toggle | Kind::Color { .. }
+                    | Kind::Palette { .. } => {
                         Value::Choice(None)
                     }
                     Kind::Edit { .. } | Kind::Multiline { .. } | Kind::Spin { .. } | Kind::Combo(_) => Value::Text(String::new()),
@@ -272,6 +276,7 @@ impl State {
                     Kind::Options(list) | Kind::DropDown(list) | Kind::List(list, _) | Kind::Combo(list) => {
                         *list = choices;
                     }
+                    Kind::Palette { theme, .. } => *theme = choices,
                     _ => {}
                 }
                 return;
@@ -281,7 +286,7 @@ impl State {
 
     pub fn list_choices(&self, id: &str) -> &[Choice] {
         match self.field(id).map(|field| &field.kind) {
-            Some(Kind::List(choices, _)) => choices,
+            Some(Kind::List(choices, _) | Kind::Palette { theme: choices, .. }) => choices,
             _ => &[],
         }
     }

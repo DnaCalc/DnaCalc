@@ -53,7 +53,9 @@ use serde_json::{Value, json};
 use std::io::Write;
 
 pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
-  serve [--port <n>] [--assets <dir>]     open the printed loopback URL in your browser (Ctrl+C stops it)
+  serve [--port <n>] [--assets <dir>] [--deployment <file>]   open the printed loopback URL in your browser (Ctrl+C stops it)
+         --deployment <file>  the views its windows offer and whether that is locked (dna.deployment/1);
+                              a dnacalc-deployment.json beside the program holds instead
   skin validate <manifest.json> [--workbook <file>]   check a declarative skin or page
   skin blocks                                        list the blocks a page can place
   recalc <book> [--out <file>]            recalculate; save the result with --out
@@ -63,7 +65,8 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
   run    <book> --open [<cell>...] [--out <file>]   open with macros and report event failures and selected cells
          --select <cell>, --enter <cell> <text>, --key <Excel key>, --calculate   actions after --open, in argument order
   run    <book> --macro <Module.Proc> [--arg <value>]... [--out <file>]   run a public VBA Sub or Function of the file's project
-         --vba-backend vm3|jit  explicitly select the file project's VBA execution engine
+         --vba-backend vm3|jit  explicitly select the file project's VBA execution engine (default vm3)
+         --jit-report  list each procedure the JIT does not compile, with its line and reason, in macros.jit_declines
   run    <book> --all [--fixtures] [--steps <n>]   run every public entry, each in its own session; --fixtures gives required scalar arguments a documented value (Number 1, Boolean True, Text 1); --steps <n> is the most steps one VBA call may take (default 50000000)
          --answers <file>  JSON answers for VBA command calls. Prompts match by exact text.
              {\"msgbox\":{\"Continue?\":6},\"inputbox\":{\"Name?\":\"Alice\"}}
@@ -71,6 +74,7 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
              \"userform_close\":[\"FormName\"] closes those UserForms after their activation.
          --sandbox  confine the run to its mounted folders, with no network, sockets or signals to other processes (Linux, Landlock ABI 6 or later)
   portability <book> [--host windows|macos|linux|server|web-hosted|web-wasm|wasi|all]   inspect VBA procedures and references
+         --jit-report  compile the project for the JIT, running nothing, and list each procedure it refuses
 workbook options: --json  one JSON document on stdout;  --macro-level off|guarded|unguarded  (default off)
          --addin <file>  load an add-in in run, recalc, diff or serve (repeatable)
                          Excel VBA add-ins (.xlam or .xla) require --macro-level guarded or unguarded.
@@ -121,6 +125,7 @@ pub(crate) struct Cli {
     pub(crate) fixtures: bool,
     pub(crate) steps: u64,
     pub(crate) vba_backend: Option<calc_host_vba::Backend>,
+    pub(crate) jit_report: bool,
     pub(crate) locale: String,
     pub(crate) portability_host: Option<String>,
     pub(crate) dialog_answers: Option<String>,
@@ -150,6 +155,7 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
         fixtures: false,
         steps: session::MAX_VBA_STEPS,
         vba_backend: None,
+        jit_report: false,
         locale: "en-US".into(),
         portability_host: None,
         dialog_answers: None,
@@ -195,6 +201,7 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
                     _ => return Err(fail(format!("--vba-backend {backend:?}: expected vm3 or jit"))),
                 });
             }
+            "--jit-report" if matches!(cli.command.as_str(), "run" | "portability") => cli.jit_report = true,
             "--arg" => cli.macro_args.push(value("a value")?),
             "--locale" => cli.locale = value("a culture such as en-US")?,
             "--host" if cli.command == "portability" => cli.portability_host = Some(value("a host kind or all")?),

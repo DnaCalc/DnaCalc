@@ -1,4 +1,4 @@
-//! Host the predeclared UserForm document and its visible lifetime.
+//! Host the default UserForm and the independent windows created from its design.
 
 use calcvba_com::{
     DynamicCallArg, DynamicCallKind, DynamicMemberSelector, TypeLibMemberInvokeKind,
@@ -133,7 +133,8 @@ pub(crate) struct Form {
     event_arguments: RefCell<Vec<Variant>>,
     attach_failure: RefCell<Option<String>>,
     unavailable_event: RefCell<Option<String>>,
-    has_lifecycle_handlers: Cell<bool>,
+    /// The session owns each subscription. A close or reset drops the callback.
+    callbacks: RefCell<std::collections::BTreeMap<i32, Weak<EventCallback>>>,
     caption: RefCell<String>,
     tag: RefCell<String>,
     geometry: Cell<[Option<f32>; 4]>,
@@ -159,12 +160,32 @@ pub(crate) fn attach(
     let events = descriptor
         .id_in("MSForms", "FormEvents")
         .ok_or("Missing FormEvents descriptor")?;
+    let form = new_form(
+        owner, name, design, interface_iid_bytes(descriptor.default_interface(form)),
+        interface_iid_bytes(events),
+    );
+    if let Err(error) = session.register_user_form(name, &form.object(form.interface)) {
+        // A designer may have an event signature the runtime cannot deliver yet.
+        // Retain the refusal on its container so it cannot make Show succeed silently.
+        *form.attach_failure.borrow_mut() =
+            Some(format!("UserForm.Show cannot attach {name}: {error}"));
+    }
+    Ok(())
+}
+
+fn new_form(
+    owner: Weak<calcvba_host::OwnedSession>,
+    name: &str,
+    design: Option<FormDesign>,
+    interface: InterfaceId,
+    events: InterfaceId,
+) -> Rc<Form> {
     let form = Rc::new_cyclic(|own| Form {
         owner,
         own: own.clone(),
         name: name.to_owned(),
-        interface: interface_iid_bytes(descriptor.default_interface(form)),
-        events: interface_iid_bytes(events),
+        interface,
+        events,
         id: NEXT_FORM.with(|next| {
             let id = next.get();
             next.set(id + 1);
@@ -190,7 +211,7 @@ pub(crate) fn attach(
         event_arguments: RefCell::new(Vec::new()),
         attach_failure: RefCell::new(None),
         unavailable_event: RefCell::new(None),
-        has_lifecycle_handlers: Cell::new(false),
+        callbacks: RefCell::new(Default::default()),
         tag: RefCell::new(String::new()),
         geometry: Cell::new([None; 4]),
         view: RefCell::new(None),
@@ -207,13 +228,7 @@ pub(crate) fn attach(
             .collect();
         *form.controls.borrow_mut() = controls;
     }
-    if let Err(error) = session.attach_document(name, &form.object(form.interface)) {
-        // A designer may have an event signature the runtime cannot deliver yet.
-        // Retain the refusal on its container so it cannot make Show succeed silently.
-        *form.attach_failure.borrow_mut() =
-            Some(format!("UserForm.Show cannot attach {name}: {error}"));
-    }
-    Ok(())
+    form
 }
 
 /// The index of [`CONTROL_EVENT`] among the VBE's form events.
@@ -708,6 +723,12 @@ impl Form {
         }
         // The instance is gone; a handler still running keeps reading its controls.
         self.dead.set(true);
+        // A close box or the generated Unload Me can bypass the VBA Unload statement.
+        // Retire this window even when the form has no Terminate handler.
+        if let (Some(session), Some(form)) = (self.owner.upgrade(), self.own.upgrade()) {
+            session.user_form_closed(&self.name, &form.object(self.interface))
+                .map_err(|error| refused(&format!("UserForm close: {error}")))?;
+        }
         Ok(true)
     }
 
@@ -735,15 +756,21 @@ impl Form {
 
     /// Run a form event; the outer error is the host's, the inner one the handler's.
     fn deliver(&self, event: i32, context: &mut TypedContext) -> Result<Result<(), String>, TypedFault> {
-        let owner = self
-            .owner
-            .upgrade()
-            .ok_or_else(|| refused("The UserForm project has closed"))?;
+        let _owner = self.owner.upgrade().ok_or_else(|| refused("The UserForm project has closed"))?;
+        // The module name addresses only the default instance. The callback supplied
+        // to this window is bound to the right Me, including during nested events.
+        let id = USERFORM_VBE_BASE + 0x100 + event;
+        let Some(callback) = self.callbacks.borrow().get(&id).and_then(Weak::upgrade) else {
+            return Ok(Ok(()));
+        };
         self.handling.set(self.handling.get() + 1);
-        let result = owner
-            .deliver_document_event(&self.name, self.events, USERFORM_VBE_BASE + 0x100 + event, &mut [], context)
-            .map_err(|error| error.to_string());
+        let result = api::with_native_call(context, || callback(&mut []));
         self.handling.set(self.handling.get() - 1);
+        let result = match api::take_unhandled_event_failure(context) {
+            Some(api::UnhandledEventFailure::Runtime(error)) => Err(error.description),
+            Some(api::UnhandledEventFailure::Compile(message)) => Err(message),
+            None => result.map_err(|number| fault(number).description),
+        };
         Ok(result)
     }
 
@@ -860,7 +887,7 @@ impl Form {
         let folded = name.to_ascii_lowercase();
         // Any member of an unloaded form loads it first (frm1 windows-answers, the life of a
         // form); DNA Calc's own members are the generated handler's, used while it is loaded.
-        let own = [CONTROL_EVENT_NAME, EVENT_ARGUMENT, UNLOAD_MEMBER].iter().any(|own| own.eq_ignore_ascii_case(name));
+        let own = [CONTROL_EVENT_NAME, EVENT_ARGUMENT, UNLOAD_MEMBER, "Unload"].iter().any(|own| own.eq_ignore_ascii_case(name));
         // Once no handler of the unloaded form runs, naming it is a new instance (Show included).
         if self.dead.get() && self.handling.get() == 0 {
             self.revive();
@@ -925,6 +952,13 @@ impl Form {
                 Ok(Variant::empty())
             }
             ("show", Method, _) => self.show(args, context),
+            // VBA's `Load` and `Unload` statements; CalcVBA also asks for `Load` on the first use of an unloaded
+            // form, which was loaded above. `false` tells CalcVBA that QueryClose kept the form.
+            ("load", Method, []) => Ok(Variant::empty()),
+            ("unload", Method, []) => {
+                let kept = self.initialized.get() && !self.unload(1, context)?;
+                Ok(if kept { Variant::from_bool(false) } else { Variant::empty() })
+            }
             (n, Method, []) if n == UNLOAD_MEMBER.to_ascii_lowercase() => {
                 self.unload(1, context)?;
                 Ok(Variant::empty())
@@ -1058,6 +1092,15 @@ impl Drop for Form {
 }
 
 impl HostObjectServices for Form {
+    fn new_user_form(&self) -> Result<HostObject, i32> {
+        let copy = new_form(self.owner.clone(), &self.name, self.design.clone(), self.interface, self.events);
+        Ok(copy.object(self.interface))
+    }
+
+    fn user_form_visible(&self) -> bool {
+        self.visible()
+    }
+
     fn resolve_interface(&self, interface: InterfaceId) -> Result<HostObject, i32> {
         if interface != self.interface {
             return Err(13);
@@ -1074,13 +1117,11 @@ impl HostObjectServices for Form {
             return Err(438);
         }
         // Excel 20625 never raised Deactivate for a form (frm1 windows-answers).
-        if matches!(event.name.as_str(), "Initialize" | "Activate" | "Terminate" | "Resize" | "Deactivate") {
-            self.has_lifecycle_handlers.set(true);
-        } else if event.name == CONTROL_EVENT {
-        } else {
+        if !matches!(event.name.as_str(), "Initialize" | "Activate" | "Terminate" | "Resize" | "Deactivate" | CONTROL_EVENT) {
             *self.unavailable_event.borrow_mut() = Some(event.name.clone());
         }
-        // The form delivers lifecycle notifications through its owning document session.
+        let callback = Rc::new(callback);
+        self.callbacks.borrow_mut().insert(event.dispatch_id, Rc::downgrade(&callback));
         Ok(EventSubscription::new(callback))
     }
 

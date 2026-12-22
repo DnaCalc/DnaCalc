@@ -53,6 +53,13 @@ impl App {
             "file.open" => self.open_command(),
             "file.save" => self.save_shown(false).map(drop),
             "file.save-as" => self.save_shown(true).map(drop),
+            // A window that nothing can open in offers this; a changed workbook is asked about as ever.
+            "window.close" => {
+                if self.may_close() {
+                    self.quit.set(true);
+                }
+                Ok(())
+            }
             other => Err(format!("DNA Calc has no command {other:?}")),
         };
         if let Err(why) = done {

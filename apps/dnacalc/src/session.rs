@@ -122,7 +122,7 @@ pub(crate) fn open_with_answers(
     ApplicationAddins::admit(&cli.addins, cli.level).map_err(fail)?;
     let session = open_session(cli)?;
     let addins = load_addins(cli, &session)?;
-    finish_open(cli, answers, session, addins)
+    finish_open(cli, answers, session, addins, cli.jit_report)
 }
 
 /// Read the input package once and discover its entries in an independent session.
@@ -137,7 +137,7 @@ pub(crate) fn open_for_entries(cli: &Cli) -> Result<(PreparedWorkbook, Book), Fa
         .map_err(|e| open_failure(cli, e))?;
     let session = initialize_session(cli, HostSession::new(host));
     let addins = load_addins(cli, &session)?;
-    let first = finish_open(cli, None, session, addins)?;
+    let first = finish_open(cli, None, session, addins, cli.jit_report)?;
     Ok((prepared, first))
 }
 
@@ -167,7 +167,7 @@ pub(crate) fn reopen_with_addins(
         .fresh_host(host_options(cli)?)
         .map_err(|e| open_failure(cli, e))?;
     let session = initialize_session(cli, HostSession::new(host));
-    finish_open(cli, Some(answers), session, addins)
+    finish_open(cli, Some(answers), session, addins, false)
 }
 
 fn finish_open(
@@ -175,6 +175,7 @@ fn finish_open(
     answers: Option<&calc_host_vba::DialogAnswers>,
     mut session: HostSession,
     addins: Rc<ApplicationAddins>,
+    jit_report: bool,
 ) -> Result<Book, Failure> {
     #[cfg(not(windows))]
     let (files, name) = crate::mounts::configure(cli, answers)?;
@@ -230,12 +231,25 @@ fn finish_open(
                 let by = format!("dnacalc --macro-level {}", cli.level.key());
                 let grant = calc_host_vba::ProjectGrant::trust_all(&by, policy);
                 let held = session.borrow();
+                let report = calc_host_vba::JitReport::default();
+                let placement = if jit_report {
+                    let context = placement.context().clone().with_jit_report(report.clone());
+                    placement.clone().with_context(context)
+                } else {
+                    placement.clone()
+                };
                 match calc_host_vba::prepare_file_project_with_events(
                     &placement, &grant, held.host(), &name, cli.steps, cli.vba_backend,
                     held.workbook_events_enabled(),
                 ) {
                     Ok(prepared) => {
                         project = prepared;
+                        if let Some(project) = &project {
+                            macros["engine"] = json!(match project.backend() {
+                                calc_host_vba::Backend::Interpreter => "vm3",
+                                calc_host_vba::Backend::Jit => "jit",
+                            });
+                        }
                         macros["ran"] = json!(true);
                         macros["policy"] = json!(match policy {
                             VbaPolicy::Guarded => "guarded",
@@ -246,6 +260,9 @@ fn finish_open(
                         macros["ran"] = json!(false);
                         macros["reason"] = json!(error.to_string());
                     }
+                }
+                if let Some(declines) = report.declines() {
+                    macros["jit_declines"] = jit_json(&declines);
                 }
             } else {
                 macros["ran"] = json!(false);
@@ -296,6 +313,22 @@ fn finish_open(
         macro_runtime: runtime,
         addins,
     })
+}
+
+/// What the JIT does not compile, one entry for each refused procedure.
+pub(crate) fn jit_json(declines: &[calc_host_vba::JitDecline]) -> Value {
+    declines
+        .iter()
+        .map(|decline| {
+            json!({
+                "construct": decline.construct,
+                "module": decline.module,
+                "procedure": decline.procedure,
+                "line": decline.line,
+                "reason": decline.reason,
+            })
+        })
+        .collect()
 }
 
 /// Runs the calculation of the whole workbook to its end (`ForceAll`: every formula, as Excel's

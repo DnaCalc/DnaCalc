@@ -37,24 +37,24 @@ pub(crate) fn read(xml: &XmlPart) -> Result<PageSetup, LoadError> {
     let mut setup = PageSetup::default();
     while let Some(event) = events.next()? {
         if let XmlEvent::Start(element) = event {
-            read_section(&mut events, &element, &mut setup, worksheet)?;
+            read_section(&mut events, &element, &mut setup, &mut None, worksheet)?;
         }
     }
     Ok(setup)
 }
 
-/// Reads print metadata from the worksheet child's start tag and, where needed, its children.
+/// Reads print metadata from the worksheet child's start tag and, where needed, its children. `sheetPr` holds the
+/// sheet's tab color too, which every kind of sheet has.
 pub(super) fn read_section(
     events: &mut Events<'_>,
     element: &XmlElement,
     setup: &mut PageSetup,
+    tab_color: &mut Option<calc_doc_model::StyleColor>,
     worksheet: bool,
 ) -> Result<(), LoadError> {
     let section = element.name.local.as_str();
     attributes(setup, element);
-    if !matches!(section, "headerFooter" | "rowBreaks" | "colBreaks")
-        && !(section == "sheetPr" && worksheet)
-    {
+    if !matches!(section, "headerFooter" | "rowBreaks" | "colBreaks" | "sheetPr") {
         return events.skip();
     }
     loop {
@@ -63,7 +63,8 @@ pub(super) fn read_section(
                 if child.name.namespace.as_deref() == Some(MAIN_NAMESPACE) {
                     let local = child.name.local.as_str();
                     match section {
-                        "sheetPr" => attributes(setup, &child),
+                        "sheetPr" if local == "tabColor" => *tab_color = Some(super::styles::color(&child)),
+                        "sheetPr" if worksheet => attributes(setup, &child),
                         "headerFooter" if HEADER_FIELDS.contains(&local) => {
                             let text = calc_doc_model::value::ExcelText::from_utf16_code_units(
                                 decode(&events.text()?),

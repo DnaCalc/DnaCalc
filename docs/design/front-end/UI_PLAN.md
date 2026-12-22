@@ -1177,6 +1177,13 @@ own scopes when focus changes. A page cannot override a pin or a denied file ori
 
 **dc-3uddm** · Needs U0.02
 
+*Built 2026-12-22:* a reviewed macro parks at its prompt on CalcVBA's VM3 with no loan held
+(`calc-skin-host/waiting_macro.rs`); the answer continues the same activation once and the
+reply to the run is sent when it ends (`Connection::handle_later`). While it waits every edit
+is refused and reads go on. Only a run a page asks for can wait: a prompt inside an event
+handler, or in a macro started by OnTime, OnKey or a button, still gets the typed refusal.
+The rest of this section describes the state before that change.
+
 `calc-vba/dialog.rs::DialogAnswers` and `calc-host-vba/command.rs` support headless
 answers. `dnacalc/cells.rs` fills answer tables and sets interactive handlers to None.
 The synchronous `Connection::handle` and `WireSession::handle_text` cannot wait for a
@@ -1197,6 +1204,12 @@ under debug. Check one execution of each side effect and no stuck modal state.
 ### U3.03 Present MsgBox, InputBox and Application.InputBox
 
 **dc-6jmhe** · Needs U0.02, U3.01, U3.02, dc-0xmyb
+
+*Built 2026-12-22:* `dna-kit/dialog/prompt.rs` presents the three prompts over every view
+(`mount_prompts`). The host reads an `Application.InputBox` entry by its `Type`
+(`calc-skin-host/application_input.rs`), so a wrong kind keeps the box open. While the box
+takes a reference, `dna-kit/range_pick.rs` writes the cells picked in the grid into it,
+without changing the host's selection.
 
 Connect U0.02 prompts to `dna-kit/dialog/{model,frame}.rs` and
 `dna-shell/workbook/macros.rs`. Preserve title, text, default button, icon, help and
@@ -1272,6 +1285,14 @@ stop typing and Bold do not change the workbook during or after Continue.
 ### U3.08 Serve macro printing and AutoFit through the page
 
 **dc-rti9g** · Needs U3.02, U3.01, U0.15a
+
+*Built 2026-12-22:* `Range.AutoFit`, `Worksheet.PrintOut` and `PrintPreview` in a macro a page
+runs wait for the page (contract 1.9, `Service::FitContents` and `Service::PrintSheet`). The
+grid measures with the probes of its own AutoFit command, and the print preview serves the
+job without its settings, which cannot change while the macro waits. The browser does not say
+whether its print dialog was cancelled, so a job counts as printed once that dialog closes.
+Sizes measured for another state of the workbook are refused. Not built: copies, page ranges
+and printing a whole workbook or a range, which keep their typed refusals.
 
 `hello:vba-dialogs` and `hello:vba-autofit` disappeared with the old server.
 Extend `calc-host/automation/print.rs`, `calc-skin-host/macros.rs`, `dna-grid/{printing,autofit}.rs`

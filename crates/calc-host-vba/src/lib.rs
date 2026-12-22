@@ -4,10 +4,11 @@
 //! (docs/architecture/OBJECT_MODEL.md section 8, dc-piw0.5).
 use calc_host::{
     BeforeSaveOutcome, HostState, SaveOperation, WorkbookEventHandler,
-    automation::{AutomationHost, WorkbookAutomation},
+    automation::{AutomationHost, InputBoxAnswer, InputBoxQuestion, WorkbookAutomation},
 };
 use calc_object_model::{AutoError, AutoValue, profile::ApplicationHost};
 use calc_value::{GridArea, ReferenceLike, SheetId};
+use calc_vba::dialog::Served;
 use calc_vba::events::{EventSource, LoadedProject, ModuleKind, ProjectModule};
 use std::{
     cell::Cell,
@@ -24,7 +25,7 @@ pub use calc_vba::policy::OutsideCall;
 pub use addin::{VbaAddin, excel_path};
 pub use calc_doc::{RibbonDocument, RibbonElement, RibbonKind};
 pub use ribbon::RibbonInput;
-pub use calc_vba::Backend;
+pub use calc_vba::{Backend, JitDecline, JitReport};
 pub use trust::{FileOrigin, GrantReason, MacroBlock, ProjectGrant, VbaPolicy};
 
 pub struct WorkbookEvents {
@@ -50,10 +51,12 @@ pub struct WorkbookEvents {
 }
 
 pub use command::{
-    Denial, InvocationKind, InvocationRecord, Outcome, ProcedureArg, ProcedureEntry,
+    Denial, InvocationKind, InvocationRecord, MacroProgress, Outcome, PausedMacro, ProcedureArg, ProcedureEntry,
     ProcedureKind, ProcedureResult,
 };
-pub use calc_vba::{DialogAnswer, DialogAnswers, DialogCall, InputBoxHandler, MsgBoxHandler};
+pub use calc_vba::{
+    DialogAnswer, DialogAnswers, DialogCall, DialogHelp, DialogQuestion, DialogReply, InputBoxHandler, MsgBoxHandler,
+};
 pub use calc_vba::files;
 /// UserForm windows: the presenter an application installs and the form model it draws (dc-3ir9d).
 pub use calc_vba::forms as userforms;
@@ -130,7 +133,18 @@ impl VbaAutomationHost {
     }
 }
 
+/// The run parks on this error, so VBA never sees it. A typed refusal would count as one in the run's report.
+fn later() -> AutoError {
+    AutoError::excel(1004, "The page has not answered yet")
+}
+
 impl AutomationHost for VbaAutomationHost {
+    /// A person is asked by whoever runs the macro, on every platform; `input_box` refuses a run that has nobody.
+    fn host_profile(&self) -> calc_host::portability::HostProfile {
+        use calc_host::portability::{HostKind, HostProfile, Need, Provision};
+        HostProfile::new(HostKind::local()).with_provision(Need::Dialog, Provision::Host)
+    }
+
     fn worksheet_control(&self, sheet: SheetId, name: &str) -> Option<Result<AutoValue, AutoError>> {
         let control = self.worksheet_controls.get(&sheet)?.iter()
             .find(|saved| saved.eq_ignore_ascii_case(name))?;
@@ -156,6 +170,55 @@ impl AutomationHost for VbaAutomationHost {
                 capability: calc_object_model::descriptor::Need::FileDialog,
                 route: Some("DNA Calc desktop"),
                 subject: "_Application.GetOpenFilename".into(),
+            }),
+        }
+    }
+
+    fn fit_contents(&self, area: GridArea, rows: bool) -> Option<Result<Vec<(u32, f64)>, AutoError>> {
+        let served = calc_vba::dialog::serve(|| Some(DialogQuestion::FitContents { area, rows }))?;
+        Some(match served {
+            Served::Reply(DialogReply::Sizes(sizes)) => Ok(sizes),
+            Served::Later => Err(later()),
+            Served::CannotWait => Err(AutoError::not_modelled("Range.AutoFit where the macro cannot wait for the page", "dc-z412h")),
+            _ => Err(AutoError::not_modelled("Range.AutoFit: the page could not measure this text", "dc-igr0p")),
+        })
+    }
+
+    fn print_worksheet(&self, sheet: SheetId, preview: bool, begin: &mut dyn FnMut() -> bool) -> Option<Result<(), AutoError>> {
+        let served = calc_vba::dialog::serve(|| begin().then_some(DialogQuestion::PrintWorksheet { sheet, preview }))?;
+        Some(match served {
+            Served::Withdrawn | Served::Reply(DialogReply::Printed | DialogReply::Cancelled) => Ok(()),
+            Served::Later => Err(later()),
+            Served::CannotWait => Err(AutoError::not_modelled("Printing where the macro cannot wait for the page", "dc-z412h")),
+            Served::Reply(_) => Err(AutoError::NotAvailableHere {
+                capability: calc_object_model::descriptor::Need::Print,
+                route: None,
+                subject: "_Worksheet.PrintOut".into(),
+            }),
+        })
+    }
+
+    fn input_box(&self, question: &InputBoxQuestion) -> Result<InputBoxAnswer, AutoError> {
+        let InputBoxQuestion { prompt, title, default, position, help, type_mask } = question.clone();
+        let asked = calc_vba::dialog::application_input(&DialogQuestion::ApplicationInput {
+            prompt,
+            title,
+            default,
+            position,
+            help: help.map(|(file, context)| DialogHelp { file, context }),
+            type_mask,
+        });
+        match asked {
+            Some(Ok(DialogReply::Value(value))) => Ok(InputBoxAnswer::Value(value)),
+            Some(Ok(DialogReply::Range(address))) => Ok(InputBoxAnswer::Range(address)),
+            Some(Ok(DialogReply::Cancelled)) => Ok(InputBoxAnswer::Cancelled),
+            Some(Ok(_)) => Err(AutoError::excel(1004, "The answer is not an input box value")),
+            // The run waits here, or its caller is told why the box cannot be shown.
+            Some(Err(reason)) => Err(AutoError::excel(1004, reason)),
+            None => Err(AutoError::NotAvailableHere {
+                capability: calc_object_model::descriptor::Need::Dialog,
+                route: None,
+                subject: "_Application.InputBox".into(),
             }),
         }
     }
@@ -652,6 +715,10 @@ fn add_replacement_worksheet_modules(
 }
 
 impl WorkbookEvents {
+    /// The engine the project's VBA runs on.
+    pub fn backend(&self) -> Backend {
+        self.project.backend()
+    }
     fn require_automatic_events(&self) -> Result<(), String> {
         if self.automatic_events {
             Ok(())

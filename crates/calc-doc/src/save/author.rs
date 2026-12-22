@@ -613,6 +613,7 @@ pub(super) fn plan(
         .definitions()
         .page_setups()
         .ne(model.definitions().page_setups());
+    let tab_colors_changed = base.definitions().tab_colors().ne(model.definitions().tab_colors());
     let charts_changed = base
         .definitions()
         .all_charts()
@@ -621,7 +622,10 @@ pub(super) fn plan(
         .definitions()
         .all_shapes()
         .ne(model.definitions().all_shapes());
-    let charts_changed = charts_changed || shapes_changed;
+    // A chart sheet has to be saved with a chart, also when the model has none for it (dc-ls3gu).
+    let charts_changed = charts_changed
+        || shapes_changed
+        || sheets.iter().any(|sheet| super::chart::without_chart(package, sheet, model));
     let sparklines_changed = base
         .definitions()
         .all_sparklines()
@@ -668,6 +672,7 @@ pub(super) fn plan(
         && !charts_changed
         && !pivots_changed
         && !page_setup_changed
+        && !tab_colors_changed
         && !sparklines_changed
         && !controls_changed
         && !links_changed
@@ -1709,6 +1714,22 @@ pub(super) fn plan(
                 model.definitions().review_links(sheet.id()),
             )?;
             out.rewritten.insert(sheet.part().name().to_owned(), bytes);
+        }
+    }
+    if tab_colors_changed {
+        for sheet in sheets.iter().filter(|s| model.sheet_by_id(s.id()).is_some()) {
+            let after = model.definitions().tab_color(sheet.id());
+            if base.definitions().tab_color(sheet.id()) == after {
+                continue;
+            }
+            super::tab_color::check(sheet)?;
+            if sheets.iter().any(|s| s.id() != sheet.id() && s.part().name().eq_ignore_ascii_case(sheet.part().name())) {
+                return Err(SaveRefusal::SharedSheetPart { part: sheet.part().name().into() });
+            }
+            let original = super::sheets::read_sheet(package, sheet.part().name())?;
+            let current = out.rewritten.remove(sheet.part().name()).map(|bytes| original.with_bytes(bytes));
+            let bytes = super::tab_color::rewrite(sheet, current.as_ref().unwrap_or(&original), after)?;
+            out.rewritten.insert(sheet.part().name().into(), bytes);
         }
     }
     if page_setup_changed {

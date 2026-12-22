@@ -47,6 +47,8 @@ pub(crate) struct HostFacts {
     pub(crate) active_sheet: Option<SheetId>,
     /// Each sheet's last row with formatting, worked out when a formula first asks for it.
     pub(crate) formatted_rows: Mutex<BTreeMap<SheetId, Option<u32>>>,
+    /// Each sheet's merged areas, worked out when a spill first asks for them.
+    pub(crate) merges: Mutex<BTreeMap<SheetId, Arc<[GridArea]>>>,
 }
 
 impl HostFacts {
@@ -234,7 +236,7 @@ pub(crate) const REFERENCE_DPI: f64 = 96.0;
 
 /// The default font of a workbook: the first cell style's font, else the first font, else
 /// Excel's default (Aptos Narrow 11 when the styles part has no font).
-fn default_font(styles: &StyleTable) -> Option<(&str, f64)> {
+pub(crate) fn default_font(styles: &StyleTable) -> Option<(&str, f64)> {
     let font = styles
         .cell_style_formats
         .first()
@@ -585,6 +587,15 @@ fn build_cube(data: &calc_doc_model::DataModel) -> calc_func::CubeLookup {
 }
 
 impl WorkbookFacts for HostFacts {
+    fn merged_areas(&self, sheet: SheetId) -> Arc<[GridArea]> {
+        let mut known = self.merges.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let loaded = self.sheets.iter().find(|loaded| loaded.id() == sheet);
+        known
+            .entry(sheet)
+            .or_insert_with(|| merged_areas(&self.model, loaded, &self.axis_edits, sheet).into())
+            .clone()
+    }
+
     fn cube_model(&self, connection: &str) -> calc_func::CubeLookup {
         let Some(model) = self.model.definitions().data_model() else {
             return calc_func::CubeLookup::NoConnection;
@@ -772,6 +783,7 @@ impl HostState {
             calc_mode: self.calc_mode(),
             active_sheet: self.loaded.active_sheet(),
             formatted_rows: Mutex::default(),
+            merges: Mutex::default(),
         })
     }
 

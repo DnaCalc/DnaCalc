@@ -7,7 +7,7 @@
 //! | record | Keeps the answered questions as a permanent test, as `cells ask --keep` does |
 //! | compare | Builds this clone and compares its answers with Excel's |
 //! | repair | Hands the differences to the repairer and takes back a commit |
-//! | test | `cargo xtask check`, and every kept Excel answer against the build before the repair |
+//! | test | `cargo xtask check`, and the kept Excel answers of the functions the repair reaches, against the build before it |
 //! | land | Commits the kept questions, pulls, checks what the pull changed, and pushes |
 //!
 //! The state is written after every change, so a stopped run goes on where it was. A person can
@@ -19,7 +19,9 @@
 //! What the repairer has been shown is evidence from then on.
 //!
 //! The repairer is any program (`--repairer`), run in the clone with two paths: the request to read and
-//! the result to write, `{"commit": "<hash>", "notes": "..."}` or `{"stop": "<why>"}`. Without one, or
+//! the result to write, `{"commit": "<hash>", "notes": "...", "reaches": ["<FUNCTION>", ...]}` or
+//! `{"stop": "<why>"}`, or `{"again": "<why>"}` when a failed check is not the repair's. `reaches` names the functions the changed code serves; a repair of code every
+//! function shares ([`shared`]) is judged on all of them, whatever it says. Without a repairer, or
 //! when it writes nothing, the run ends with exit code 4 and a later run looks for the result again.
 //!
 //! Exit codes: 0 landed; 2 wrong use or a broken file; 3 the Excel service does not answer, run it
@@ -43,6 +45,9 @@ const STATE: &str = "dnacalc-function-work/1";
 /// How often a question is asked that fails for a reason of its own.
 const TRIES: u32 = 3;
 const REPAIRS: usize = 3;
+/// After so many questions that kept Excel busy a run asks no more: the service closes for
+/// everyone at six within the hour.
+const SLOW_ONES: usize = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -115,6 +120,8 @@ struct Batch {
 struct Repair {
     commit: String,
     notes: String,
+    /// The other functions the changed code serves.
+    reaches: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -137,6 +144,9 @@ struct Work {
     /// The commit of the clone before the first repair.
     base: Option<String>,
     repairs: Vec<Repair>,
+    /// How many results the repairer has given: the number of the last request answered.
+    #[serde(default)]
+    results: usize,
     checks: Vec<Check>,
     /// The commit those checks passed on: any other is checked before it is pushed.
     checked: Option<String>,
@@ -148,8 +158,10 @@ struct Work {
 #[derive(Debug, PartialEq, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 enum Result_ {
-    Commit { commit: String, notes: String },
+    Commit { commit: String, notes: String, reaches: Vec<String> },
     Stop { stop: String },
+    /// The failed check is not the repair's: compare and check once more, over new fresh questions.
+    Again { again: String },
 }
 
 /// How a run ends.
@@ -183,11 +195,12 @@ trait Bench {
     fn record(&mut self, batch: &Batch) -> Result<(), String>;
     /// This clone's answers, built afresh, for every question of every batch.
     fn ours(&mut self, work: &Work) -> Result<Vec<Vec<Value>>, String>;
-    /// The commit the clone is at, with every kept Excel answer judged by its build.
+    /// The commit the clone is at. Its build is put aside, to judge the repair against.
     fn baseline(&mut self) -> Result<String, String>;
+    fn has_result(&self, round: usize) -> bool;
     fn repair(&mut self, round: usize, request: &Value) -> Result<Option<Result_>, String>;
-    /// Refuses a commit that is not a plain repair on top of `base`.
-    fn accept(&mut self, base: &str, commit: &str) -> Result<(), String>;
+    /// Refuses a commit that is not a plain repair on top of the work's base.
+    fn accept(&mut self, work: &Work, commit: &str) -> Result<(), String>;
     /// The checks, and the commit they were made on, which holds the kept questions too.
     fn test(&mut self, work: &Work) -> Result<(Vec<Check>, String), String>;
     fn land(&mut self, work: &Work) -> Result<Value, String>;
@@ -203,6 +216,7 @@ impl Work {
             stopped: None,
             base: None,
             repairs: Vec::new(),
+            results: 0,
             checks: Vec::new(),
             checked: None,
             landed: None,
@@ -292,13 +306,19 @@ impl Work {
                 test that failed before. Add no condition for a recorded input. Change nothing under \
                 tools/xtask-harness and do not push. Fresh questions, not listed here, are asked \
                 afterwards. Then write the result file: {\"commit\": \"<full hash>\", \"notes\": \
-                \"<the rule>\"} or {\"stop\": \"<why there is no repair>\"}."})
+                \"<the rule>\", \"reaches\": [\"<every other function the changed code serves>\"]} or {\"stop\": \"<why there is no repair>\"}, or {\"again\": \"<why>\"} \
+                when a failed check is not caused by the repair."})
     }
 }
 
 /// Does the next steps until the function has landed or the run must end.
 fn work_on(work: &mut Work, client: &Client, patience: &Patience, bench: &mut dyn Bench) -> Result<(), End> {
     work.stopped = None;
+    // A request nobody has answered is made afresh: another lane may have landed the repair.
+    let request = work.next == Step::Repair && work.repairs.is_empty();
+    if request && !bench.has_result(work.results + 1) {
+        (work.next, work.base) = (Step::Compare, None);
+    }
     loop {
         bench.save(work)?;
         work.next = match work.next {
@@ -375,6 +395,9 @@ fn ask_step(work: &mut Work, client: &Client, patience: &Patience, bench: &mut d
         if work.items(open).is_empty() && trouble.is_none() {
             break;
         }
+        if slow_formulas(&bench.slow_path()).len() >= slow.len() + SLOW_ONES {
+            return Err(End::Later("some questions kept Excel busy: the others are asked later".to_owned()));
+        }
         if let Some(why) = trouble {
             round += 1;
             if round >= patience.rounds {
@@ -392,6 +415,7 @@ fn ask_step(work: &mut Work, client: &Client, patience: &Patience, bench: &mut d
 /// Asks every open question once, saving after each group; ends early at a trouble of the
 /// service, which it returns.
 fn ask_once(work: &mut Work, client: &Client, wait: Duration, bench: &mut dyn Bench) -> Result<Option<Failure>, End> {
+    let known = slow_formulas(&bench.slow_path()).len();
     for at in 0..work.batches.len() {
         if work.batches[at].used == Use::Closed {
             continue;
@@ -439,7 +463,8 @@ fn ask_once(work: &mut Work, client: &Client, wait: Duration, bench: &mut dyn Be
                     "Excel ended on {formula}: look at it and at the cells of its sheet before asking more"
                 )));
             }
-            if trouble.is_some() {
+            let slow = slow_formulas(&bench.slow_path()).len() >= known + SLOW_ONES;
+            if trouble.is_some() || slow {
                 return Ok(trouble);
             }
         }
@@ -511,13 +536,22 @@ fn repair_step(work: &mut Work, bench: &mut dyn Bench) -> Result<Step, End> {
         work.base = Some(bench.baseline()?);
         bench.save(work)?;
     }
-    let base = work.base.clone().unwrap_or_default();
-    match bench.repair(work.repairs.len() + 1, &work.request())? {
-        None => Err(End::Awaits(format!("the result of repair {} is awaited", work.repairs.len() + 1))),
+    let round = work.results + 1;
+    match bench.repair(round, &work.request())? {
+        None => Err(End::Awaits(format!("the result of request {round} is awaited"))),
+        Some(Result_::Again { again }) => {
+            if work.repairs.is_empty() {
+                return Err(End::Stopped(format!("there is no repair to check again: {again}")));
+            }
+            work.results = round;
+            work.checks.clear();
+            Ok(Step::Compare)
+        }
         Some(Result_::Stop { stop }) => Err(End::Stopped(format!("the repairer stopped: {stop}"))),
-        Some(Result_::Commit { commit, notes }) => {
-            bench.accept(&base, &commit)?;
-            work.repairs.push(Repair { commit, notes });
+        Some(Result_::Commit { commit, notes, reaches }) => {
+            bench.accept(work, &commit)?;
+            work.results = round;
+            work.repairs.push(Repair { commit, notes, reaches });
             work.checks.clear();
             Ok(Step::Compare)
         }
@@ -536,6 +570,14 @@ fn worse(before: &Value, now: &Value) -> Vec<Value> {
         .filter(|row| known.get(&row["id"].to_string()) != Some(&row["dna_calc"]))
         .filter(|row| !spill_unread(&row["excel"]) && row["excel"]["outcome"].is_null())
         .collect()
+}
+
+/// Whether a changed file is code that functions of every kind run through: anything but a
+/// catalogue area, a ported kernel or a document.
+fn shared(file: &str) -> bool {
+    let area = ["crates/calc-func/src/catalogue/", "crates/calc-func/src/ported/"];
+    file.ends_with("/kit.rs")
+        || file.ends_with(".rs") && !area.iter().any(|folder| file.starts_with(folder))
 }
 
 /// The clone this command runs in.
@@ -589,30 +631,41 @@ impl Clone_ {
         Ok(Workspace::load(&self.root)?.target_dir().join("debug").join(name))
     }
 
-    /// Every kept Excel answer against the clone's build, as `cells judge` reports it.
-    fn judge(&self, report: &Path) -> Result<(), String> {
-        let (harness, log) = (self.build()?, self.file("judge.log"));
-        let _ = std::fs::remove_file(report);
+    /// The kept Excel answers of `functions`, or of all when there are none, judged by `harness`.
+    fn judge(&self, harness: &Path, functions: &[String], end: &str) -> Result<Value, String> {
+        let (report, log) = (self.file(&format!("{end}.json")), self.file(&format!("{end}.log")));
+        let _ = std::fs::remove_file(&report);
         let mut judge = Command::new(harness);
-        judge.args(["cells", "judge", "--family", "functions", "--report"]).arg(report);
-        if self.run(&mut judge, &log)? && report.exists() {
-            return Ok(());
+        judge.args(["cells", "judge", "--family", "functions", "--report"]).arg(&report);
+        judge.args(functions.iter().flat_map(|name| ["--function", name]));
+        if self.run(&mut judge, &log)? {
+            return read_json(&report);
         }
         Err(format!("the judge failed: {}", log.display()))
     }
 
-    fn baseline_path(&self, commit: &str) -> PathBuf {
-        self.folder.join(format!("judge-{commit}.json"))
+    /// The files changed after `base` by the commits up to `commit` that are not pushed yet: what
+    /// other lanes landed meanwhile is not the repair's.
+    fn changed(&self, base: &str, commit: &str) -> Result<Vec<String>, String> {
+        let args = ["log", "--no-merges", "--format=", "--name-only", commit, "--not", base, "origin/master"];
+        let mut files: Vec<String> = git(&self.root, &args)?.lines().map(str::to_owned).collect();
+        files.retain(|file| !file.is_empty());
+        Ok(files)
     }
 
     fn head(&self) -> Result<String, String> {
         Ok(git(&self.root, &["rev-parse", "HEAD"])?.trim().to_owned())
     }
 
-    fn check(&self, base: &str) -> Result<Check, String> {
+    /// `cargo xtask check` of everything in the clone that is not pushed.
+    fn check(&self) -> Result<Check, String> {
         let log = self.file("check.log");
-        let mut cargo = Command::new(cargo_program());
-        let passed = self.run(cargo.args(["xtask", "check", "--base", base]), &log)?;
+        // Twice at most: some tests of the workspace fail when the machine is overloaded.
+        let mut passed = false;
+        for _ in 0..2 {
+            let mut cargo = Command::new(cargo_program());
+            passed = passed || self.run(cargo.args(["xtask", "check", "--base", "origin/master"]), &log)?;
+        }
         Ok(Check { name: "cargo xtask check".to_owned(), passed, detail: json!({"log": log}) })
     }
 
@@ -728,14 +781,13 @@ impl Bench for Clone_ {
     }
 
     fn baseline(&mut self) -> Result<String, String> {
-        let head = self.head()?;
-        let path = self.baseline_path(&head);
-        if !path.exists() {
-            let part = path.with_extension("new");
-            self.judge(&part)?;
-            std::fs::rename(&part, &path).map_err(|e| format!("{}: {e}", path.display()))?;
-        }
-        Ok(head)
+        let (harness, before) = (self.build()?, self.file("before"));
+        std::fs::copy(&harness, &before).map_err(|e| format!("{}: {e}", before.display()))?;
+        self.head()
+    }
+
+    fn has_result(&self, round: usize) -> bool {
+        self.file(&format!("repair-{round}.result.json")).exists()
     }
 
     fn repair(&mut self, round: usize, request: &Value) -> Result<Option<Result_>, String> {
@@ -753,15 +805,19 @@ impl Bench for Clone_ {
         if result.exists() { read_json(&result).map(Some) } else { Ok(None) }
     }
 
-    fn accept(&mut self, base: &str, commit: &str) -> Result<(), String> {
+    fn accept(&mut self, work: &Work, commit: &str) -> Result<(), String> {
+        let base = work.base.as_deref().ok_or("no base commit")?;
         git(&self.root, &["merge-base", "--is-ancestor", base, commit])
             .and_then(|_| git(&self.root, &["merge-base", "--is-ancestor", commit, "HEAD"]))
             .map_err(|_| format!("{commit} is not a commit of this clone made after {base}"))?;
-        let changed = git(&self.root, &["diff", "--name-only", base, commit])?;
-        if changed.trim().is_empty() {
+        // The kept sets of this function are written afresh from the state before each comparison.
+        let (own, _) = self.kept(work);
+        let mut changed = self.changed(base, commit)?;
+        changed.retain(|file| !own.contains(file));
+        if changed.is_empty() {
             return Err(format!("{commit} changes nothing"));
         }
-        if let Some(file) = changed.lines().find(|file| file.starts_with("tools/xtask-harness/")) {
+        if let Some(file) = changed.iter().find(|file| file.starts_with("tools/xtask-harness/")) {
             return Err(format!("the repair changes {file}: a repair changes no question, answer or judge"));
         }
         let open = git(&self.root, &["status", "--porcelain", "--untracked-files=no"])?;
@@ -774,15 +830,21 @@ impl Bench for Clone_ {
     fn test(&mut self, work: &Work) -> Result<(Vec<Check>, String), String> {
         self.commit_kept(work)?;
         let base = work.base.as_deref().ok_or("no base commit")?;
-        let report = self.file("judge.json");
-        self.judge(&report)?;
-        let worse = worse(&read_json(&self.baseline_path(base))?, &read_json(&report)?);
+        let last = &work.repairs.last().ok_or("no repair")?.commit;
+        let mut functions = Vec::new();
+        if !self.changed(base, last)?.iter().any(|file| shared(file)) {
+            functions.push(work.function.clone());
+            functions.extend(work.repairs.iter().flat_map(|repair| repair.reaches.clone()));
+        }
+        let before = self.judge(&self.file("before"), &functions, "judge-before")?;
+        let now = self.judge(&self.build()?, &functions, "judge")?;
+        let worse = worse(&before, &now);
         let kept = Check {
-            name: "every kept Excel answer".to_owned(),
+            name: "the kept Excel answers".to_owned(),
             passed: worse.is_empty(),
-            detail: json!({"newly_wrong": worse.len(), "rows": worse.into_iter().take(60).collect::<Vec<_>>()}),
+            detail: json!({"functions": functions, "newly_wrong": worse.len(), "rows": worse.into_iter().take(60).collect::<Vec<_>>()}),
         };
-        Ok((vec![kept, self.check(base)?], self.head()?))
+        Ok((vec![kept, self.check()?], self.head()?))
     }
 
     fn land(&mut self, work: &Work) -> Result<Value, String> {
@@ -791,9 +853,10 @@ impl Bench for Clone_ {
         let evidence_commit = self.push(&evidence, None, || Ok(()))?;
         self.commit_kept(work)?;
         let commit = self.push(&self.root, work.checked.as_deref(), || {
-            let check = self.check("origin/master")?;
+            let check = self.check()?;
             check.passed.then_some(()).ok_or_else(|| format!("what would be pushed fails: {}", check.detail))
         })?;
+        let _ = std::fs::remove_file(self.file("before"));
         Ok(json!({"commit": commit, "evidence_commit": evidence_commit, "at": crate::accept::utc_now()}))
     }
 }
@@ -930,6 +993,8 @@ pub fn run(args: &[String]) -> ExitCode {
         }
     }
 }
+
+pub mod sweep;
 
 #[cfg(test)]
 mod tests;

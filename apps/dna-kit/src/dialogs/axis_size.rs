@@ -221,6 +221,7 @@ mod tests {
             default_row_height: 15.0,
             default_column_width: 8.43,
             default_digit_px: 7.0,
+            normal_face: None,
             merges: Vec::new(),
             frozen_rows: 0,
             frozen_columns: 0,

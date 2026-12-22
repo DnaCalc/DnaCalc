@@ -4,11 +4,13 @@ use crate::{Backend, LoadContext, Module, OwnedSession, UserFunctions};
 use std::{collections::BTreeMap, rc::Rc};
 mod sheet_controls;
 mod source;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod com_matrix;
 #[cfg(test)]
 mod tests;
 pub use source::{
     EventReadContext, EventSource, ProcedureArg, ProcedureEntry, ProcedureError, ProcedureKind,
-    ParameterKind, ProcedureParameter, ProcedureResult,
+    FinishedRun, ParameterKind, PausedRun, ProcedureParameter, ProcedureResult, RunProgress,
 };
 pub(crate) use source::{
     callback_active, lease_is_active, record_event_refusal, record_event_unavailable,
@@ -54,15 +56,21 @@ pub struct LoadedProject {
     pub(crate) hidden_lines: BTreeMap<String, Vec<u32>>,
     pub(crate) functions: UserFunctions,
 }
+fn editor_line(hidden_lines: &BTreeMap<String, Vec<u32>>, module: &str, line: u32) -> u32 {
+    let hidden = hidden_lines
+        .get(&calcvba_symbol::model::fold_identifier(module))
+        .map_or(0, |lines| lines.partition_point(|&hidden| hidden < line));
+    line - hidden as u32
+}
 impl LoadedProject {
     /// The line the VBA editor shows for line `line` of a module's stored source, which also
     /// holds the module's and its procedures' `Attribute` lines.
     pub fn editor_line(&self, module: &str, line: u32) -> u32 {
-        let hidden = self
-            .hidden_lines
-            .get(&calcvba_symbol::model::fold_identifier(module))
-            .map_or(0, |lines| lines.partition_point(|&hidden| hidden < line));
-        line - hidden as u32
+        editor_line(&self.hidden_lines, module, line)
+    }
+    /// The engine the project runs on.
+    pub fn backend(&self) -> Backend {
+        self.session.backend()
     }
     /// UDF entries and automatic handlers share this exact owning project session.
     pub fn functions(&self) -> UserFunctions {
@@ -480,9 +488,7 @@ fn load_project_impl(
                 format!("document project (dc-hsa5.12): {e}; VBA references {} cannot be resolved on this platform (dc-0f1k.4)", references.unavailable.join(", "))
             }
         })?;
-    let mut project = crate::prepare_project(module, max_steps, backend, profile, model)
-        .map_err(|e| format!("document project (dc-hsa5.12): {e}"))?;
-    project.hidden_lines = modules
+    let hidden_lines = modules
         .iter()
         .map(|module| {
             let hidden = module.source.lines().zip(1..).filter(|(line, _)| {
@@ -493,6 +499,18 @@ fn load_project_impl(
             (calcvba_symbol::model::fold_identifier(&module.name), hidden.map(|(_, at)| at).collect())
         })
         .collect();
+    if let Some(report) = context.jit_report() {
+        let mut declines = module.jit_declines();
+        for decline in declines.iter_mut().flatten() {
+            if let (Some(module), Some(line)) = (&decline.module, &mut decline.line) {
+                *line = editor_line(&hidden_lines, module, *line);
+            }
+        }
+        report.set(declines);
+    }
+    let mut project = crate::prepare_project(module, max_steps, backend, profile, model)
+        .map_err(|e| format!("document project (dc-hsa5.12): {e}"))?;
+    project.hidden_lines = hidden_lines;
     if private_worksheet_lookup {
         for procedure in calcvba_host_api::Session::procedures(&*project.session) {
             if procedure.kind == calcvba_host_api::ProcedureKind::PropertyGet

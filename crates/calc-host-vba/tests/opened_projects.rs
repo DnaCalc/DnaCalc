@@ -2775,7 +2775,7 @@ fn project_class_declarations_cannot_admit_conflicting_identities() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dynamic_native_sinks_cannot_hide_an_unsupported_subscription_or_retry_a_prefix() {
+fn a_subscription_the_host_refuses_ends_the_call_once_on_both_engines() {
     let original = include_bytes!(
         "../../calc-engine/tests/fixtures/excel-calc-probes/P04/plain-settles-full-01.xlsm"
     );
@@ -2794,7 +2794,13 @@ fn dynamic_native_sinks_cannot_hide_an_unsupported_subscription_or_retry_a_prefi
             ("ThisWorkbook", ""),
         ],
     );
-    for backend in [None, Some(calc_vba::Backend::Interpreter)] {
+    let backends = [
+        None,
+        Some(calc_vba::Backend::Interpreter),
+        #[cfg(not(target_arch = "wasm32"))]
+        Some(calc_vba::Backend::Jit),
+    ];
+    for backend in backends {
         let mut session = opened(&bytes, "sink.xlsm");
         session.dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual));
         session.set_workbook_events_enabled(false);
@@ -2827,20 +2833,14 @@ fn dynamic_native_sinks_cannot_hide_an_unsupported_subscription_or_retry_a_prefi
     #[cfg(not(target_arch = "wasm32"))]
     {
         let session = opened(&bytes, "sink.xlsm");
-        let error = calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default(), 
-            &grant(),
-            session.host(),
-            "sink.xlsm",
-            100_000,
-            Some(calc_vba::Backend::Jit),
-            false,
+        let report = calc_host_vba::JitReport::default();
+        let placement = calc_host_vba::Placement::thread_default();
+        let context = placement.context().clone().with_jit_report(report.clone());
+        calc_host_vba::prepare_file_project_with_events(
+            &placement.with_context(context), &grant(), session.host(), "sink.xlsm", 100_000, Some(calc_vba::Backend::Jit), false,
         )
-        .err()
-        .expect("explicit JIT refuses before entering this project");
-        assert!(
-            error.to_string().contains("dynamic native WithEvents"),
-            "{error}"
-        );
+        .unwrap();
+        assert_eq!(report.declines().map(|declines| declines.len()), Some(0));
     }
 }
 

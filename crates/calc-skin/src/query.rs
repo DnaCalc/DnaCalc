@@ -177,6 +177,9 @@ query!(
     ValidationRuleFor { selected: Area } => crate::ValidationRule,
     |q: &ValidationRuleFor| WorkbookQuery::ValidationRule { selected: q.selected });
 query!(
+    /// The theme colors a color palette offers.
+    PaletteOf {} => crate::ColorPalette, |_: &PaletteOf| WorkbookQuery::ColorPalette);
+query!(
     /// What Page Setup shows for a worksheet.
     PageSetupOf { sheet: Sheet } => crate::PageSettings,
     |q: &PageSetupOf| WorkbookQuery::PageSetup { sheet: q.sheet });

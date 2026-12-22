@@ -5,6 +5,7 @@
 //! reads comes through the session's typed watches, what it changes goes through the session's
 //! one seam, and what a person can ask it to do is a command.
 
+pub use crate::dock::{DockSide, DockSpec, PageSpec};
 use crate::session::Session;
 use calc_skin::query::Census;
 use calc_skin::{Selection, Target, ViewId};
@@ -70,15 +71,16 @@ pub struct ViewCommand {
 }
 
 impl ViewCommand {
-    /// A command that can run only in `view`, with keys bound under the same condition.
+    /// A command that can run only in `scope` (one view, or wherever a stage block is placed), with keys
+    /// bound under the same condition.
     pub fn new(
-        view: &ViewId,
+        scope: &(impl Scoped + ?Sized),
         id: &'static str,
         label: &'static str,
         chords: &[&'static str],
         run: impl Fn(&Invocation) -> Result<(), String> + 'static,
     ) -> Self {
-        Self::under(When::view(&view.0), id, label, chords, run)
+        Self::under(scope.scope(), id, label, chords, run)
     }
 
     /// A command available from any view, for an instrument that can be docked anywhere.
@@ -181,31 +183,6 @@ impl MountedView {
     }
 }
 
-/// The shell's shared panel positions. A view decides which instrument to mount in a slot.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DockSide {
-    Right,
-    Bottom,
-}
-
-impl DockSide {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Right => "right",
-            Self::Bottom => "bottom",
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-pub struct DockSpec {
-    pub command: &'static str,
-    pub label: &'static str,
-    pub mount: fn(Session, DockSide) -> AnyView,
-    /// A panel that the operator or a macro can show by its published name.
-    pub panel: Option<PanelSpec>,
-}
-
 #[derive(Clone, Copy)]
 pub struct PanelSpec {
     pub id: &'static str,
@@ -219,11 +196,77 @@ pub struct ToolSpec {
     pub commands: fn(Session) -> Vec<ViewCommand>,
 }
 
-/// A command the active view shows on the Deck.
-#[derive(Clone, Copy)]
-pub struct DeckButton {
+/// Where a set of commands is available. A view's own commands are scoped to the view. Commands that work
+/// on a public block are scoped to the block and registered once, so every view that places the block has them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Scope(When);
+
+impl Scope {
+    pub fn view(view: &ViewId) -> Self {
+        Self(When::view(&view.0))
+    }
+
+    /// Wherever the active view's layout places this stage block.
+    pub fn block(block: &str) -> Self {
+        Self(When::block(block))
+    }
+
+    pub fn when(&self) -> When {
+        self.0.clone()
+    }
+}
+
+/// Something that names where a command is available: a view's identity or a [`Scope`].
+pub trait Scoped {
+    fn scope(&self) -> When;
+}
+
+impl Scoped for ViewId {
+    fn scope(&self) -> When {
+        When::view(&self.0)
+    }
+}
+
+impl Scoped for Scope {
+    fn scope(&self) -> When {
+        self.when()
+    }
+}
+
+/// A command a view adds to the shell's command surface while it is on stage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Contribution {
     pub command: &'static str,
     pub label: &'static str,
+}
+
+/// What the status strip holds in a view.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StripContents {
+    /// The strip any view gets.
+    #[default]
+    General,
+    /// Excel's contents, changed only by Excel's own customization.
+    Excel,
+}
+
+/// The fixed layout a view declares: the public blocks it places on the stage and what it asks of the
+/// shell around it. The shell and the kit decide from this what to offer, never from a view's identity,
+/// so a second view that declares the same layout gets the same worksheet, tabs and strip.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ViewLayout {
+    /// The stage blocks the view places, by block id (`grid`, `chart-sheet`, `print-preview`). A view
+    /// that places `grid` gets the worksheet's commands and the sheet tab actions with it.
+    pub stage: &'static [&'static str],
+    pub strip: StripContents,
+    /// Commands shown with the shell's own while this view is on stage.
+    pub contributions: &'static [Contribution],
+}
+
+impl ViewLayout {
+    pub fn places(&self, block: &str) -> bool {
+        self.stage.contains(&block)
+    }
 }
 
 /// What a block's mount function is given: the part as its document wrote it.
@@ -247,10 +290,24 @@ pub(crate) struct InstalledBlocks {
 
 impl Default for InstalledBlocks {
     fn default() -> Self {
-        Self {
+        let mut blocks = Self {
             specs: Blocks::standard(),
             mounts: BTreeMap::new(),
+        };
+        crate::dock::install_blocks(&mut blocks);
+        crate::command_bar::install_blocks(&mut blocks);
+        blocks
+    }
+}
+
+impl InstalledBlocks {
+    pub(crate) fn install(&mut self, spec: BlockSpec, mount: impl Fn(PartContext) -> AnyView + 'static) {
+        let id = spec.id.clone();
+        assert!(!crate::dock::is_reserved(&id), "block {id} has a name the shell keeps for itself");
+        if let Err(reason) = self.specs.register(spec) {
+            panic!("{reason}");
         }
+        self.mounts.insert(id, Rc::new(mount));
     }
 }
 
@@ -281,9 +338,9 @@ pub trait View: 'static {
         None
     }
 
-    /// Extra Deck commands for this view.
-    fn deck_buttons(&self) -> &'static [DeckButton] {
-        &[]
+    /// The view's fixed layout. It is checked against the installed blocks before any view mounts.
+    fn layout(&self) -> ViewLayout {
+        ViewLayout::default()
     }
 
     /// Cancels an open view-local interaction when the shell has no edit or review to cancel.
@@ -320,8 +377,25 @@ impl crate::Registry {
 
     /// Registers every view's commands and keys with the session. The shell calls this once.
     pub fn install_commands(&self, session: Session) {
-        session.install_opening_views(self.views.clone());
         session.install_blocks(self.blocks.clone());
+        for view in &self.views {
+            let (id, layout) = (view.spec().id, view.layout());
+            for block in layout.stage {
+                let known = self.blocks.specs.get(block)
+                    .is_some_and(|spec| spec.regions.contains(&dna_skin_runtime::blocks::Region::Stage));
+                assert!(known, "view {} places {block}, which is not an installed stage block", id.0);
+            }
+            session.install_layout(id, layout);
+        }
+        session.install_opening_views(self.views.clone());
+        session.install_docks(self.docks().collect(), self.pages.clone());
+        session.install(crate::dock::commands(session, &self.pages));
+        session.install(crate::page::input::commands(session));
+        session.install_block_cancels(self.block_cancels.clone());
+        // A block's commands are registered once, for every view that places the block.
+        for (block, commands) in &self.block_commands {
+            session.install(commands(&Scope::block(block), session));
+        }
         for view in &self.views {
             if !view.cell_editor() {
                 session.disable_stage_entry(view.spec().id);
@@ -337,14 +411,26 @@ impl crate::Registry {
     /// nor any view, so an application root installs those here. A descriptor that is malformed or already
     /// registered is a programming error.
     pub fn block(&mut self, spec: BlockSpec, mount: impl Fn(PartContext) -> AnyView + 'static) {
-        let id = spec.id.clone();
-        if let Err(reason) = self.blocks.specs.register(spec) {
-            panic!("{reason}");
-        }
-        self.blocks.mounts.insert(id, Rc::new(mount));
+        self.blocks.install(spec, mount);
     }
 
     /// Every block a document may place here: the published page parts and the installed ones.
+    /// Registers the commands that work on an installed stage block. They are installed once and hold
+    /// wherever the view on stage places the block, so no view registers them for itself.
+    pub fn block_commands(&mut self, block: &str, commands: fn(&Scope, Session) -> Vec<ViewCommand>) {
+        let stage = self.blocks.specs.get(block)
+            .is_some_and(|spec| spec.regions.contains(&dna_skin_runtime::blocks::Region::Stage));
+        assert!(stage, "commands were registered for {block}, which is not an installed stage block");
+        self.block_commands.push((block.to_owned(), commands));
+    }
+
+    /// Registers what Escape closes in a stage block: an open preview, a gesture, a dialog. It is asked
+    /// wherever the view on stage places the block, in the order of registration, so no view passes it on.
+    pub fn block_cancel(&mut self, block: &str, cancel: fn(Session) -> bool) {
+        assert!(self.blocks.specs.get(block).is_some(), "a cancel was registered for the unknown block {block}");
+        self.block_cancels.push((block.to_owned(), cancel));
+    }
+
     pub fn blocks(&self) -> Blocks {
         self.blocks.specs.clone()
     }
@@ -353,9 +439,28 @@ impl crate::Registry {
         self.tools.push(tool);
     }
 
+    pub(crate) fn tool_docks(&self) -> impl Iterator<Item = &DockSpec> {
+        self.tools.iter().map(|tool| &tool.dock)
+    }
+
+    /// Decides what this window offers, from what the installation says and what the person saved. Called
+    /// after every command is registered and before anything is mounted.
+    pub fn arrange(&self, session: Session, startup: crate::arrange::Startup) {
+        crate::arrange::install(self, session, startup);
+    }
+
+    /// Registers a page that can be opened as a side panel, by the command `panel.<id>`, and placed by a
+    /// layout. A name that is taken, or that the shell keeps for itself, is a programming error.
+    pub fn page(&mut self, page: PageSpec) {
+        assert!(!crate::dock::is_reserved(&page.id), "page {} has a name the shell keeps for itself", page.id);
+        assert!(self.docks().all(|dock| dock.id != page.id), "panel {} registered twice", page.id);
+        self.pages.push(page);
+    }
+
     pub fn docks(&self) -> impl Iterator<Item = DockSpec> + '_ {
         self.views.iter().filter_map(|view| view.dock())
-            .chain(self.tools.iter().map(|tool| tool.dock))
+            .chain(self.tools.iter().map(|tool| tool.dock.clone()))
+            .chain(self.pages.iter().cloned().map(crate::dock::page_dock))
     }
 }
 
@@ -386,7 +491,7 @@ mod block_tests {
         spec.regions = vec![blocks::Region::Stage, blocks::Region::Page];
         registry.block(spec, |part| part.label.into_any());
         let known = registry.blocks();
-        assert_eq!(known.iter().count(), 11);
+        assert_eq!(known.iter().count(), 16);
         assert!(known.get("test-stage").is_some());
         assert!(registry.blocks.mounts.contains_key("test-stage"));
         // A page that places it is checked against its descriptor like any other part.

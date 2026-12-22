@@ -1138,12 +1138,15 @@ fn skin_validate_checks_reserved_and_overlapping_keys_and_page_bindings() {
     // The published blocks are listed, and a page is checked against them: the message names the path.
     let (listed, code, text) = dnacalc(&["skin", "blocks", "--json"]);
     assert_eq!(code, 0, "{text}");
-    let ids: Vec<&str> = listed["blocks"].as_array().unwrap().iter().map(|block| block["id"].as_str().unwrap()).collect();
-    assert_eq!(ids, [
+    let blocks = listed["blocks"].as_array().unwrap();
+    let block = |id: &str| blocks.iter().find(|block| block["id"] == id).unwrap_or_else(|| panic!("{id}"));
+    for id in [
         "action-button", "chart", "clock", "data-frame", "dnakode.live-tree", "input", "notebook-excerpt",
-        "rich-prose", "scenario-picker", "value",
-    ]);
-    assert_eq!(listed["blocks"][5]["slots"][0], serde_json::json!({
+        "rich-prose", "scenario-picker", "value", "grid", "page", "toolbar", "status-strip",
+    ] {
+        block(id);
+    }
+    assert_eq!(block("input")["slots"][0], serde_json::json!({
         "name": "value", "source_kind": "value", "direction": "read-write", "required": true, "many": false
     }));
     let bound = serde_json::json!({"anchor": "00000000-0000-0000-0000-000000000001", "address": "Sheet1!B3"});
@@ -1177,7 +1180,42 @@ fn skin_validate_checks_reserved_and_overlapping_keys_and_page_bindings() {
     assert!(result["bindings_checked"].is_null());
     let (_, code, text) = dnacalc(&["skin", "validate", &path, "--workbook", &workbook]);
     assert_eq!(code, 2);
-    assert!(text.contains("Sheet1!B3: Source missing"), "{text}");
+    assert!(text.contains("root.bind.value · Sheet1!B3: Source missing"), "{text}");
+}
+
+#[path = "../../dna-skin-runtime/tests/views/mod.rs"]
+mod views;
+
+/// Native-only: it runs the command line.
+#[test]
+fn dc_dyh4q__skin_validate_round_trips_a_view_and_refuses_a_bad_one_at_its_path() {
+    let path = temp("view.json");
+    let json = |source: &str| serde_json::from_str::<Value>(source).unwrap();
+    for (source, bindings) in [(views::LEDGER, 0), (views::PAGE_ONLY, 1)] {
+        std::fs::write(&path, source).unwrap();
+        let (first, code, text) = dnacalc(&["skin", "validate", &path, "--json"]);
+        assert_eq!(code, 0, "{text}");
+        assert_eq!(first["schema"], "dna.view/1");
+        assert_eq!(first["document"], json(source));
+        assert_eq!(first["bindings"], bindings);
+        std::fs::write(&path, first["document"].to_string()).unwrap();
+        let (again, code, text) = dnacalc(&["skin", "validate", &path, "--json"]);
+        assert_eq!(code, 0, "{text}");
+        assert_eq!(again, first);
+    }
+    // The page's cell is not in a new workbook, and the message says which binding asked for it.
+    let workbook = temp("view-bindings.xlsx");
+    std::fs::write(&workbook, calc_host::blank_package()).unwrap();
+    let (_, code, text) = dnacalc(&["skin", "validate", &path, "--workbook", &workbook]);
+    assert_eq!(code, 2);
+    assert!(text.contains("pages.loan.root.children[0].bind.value · Sheet1!B3: Source missing"), "{text}");
+    for case in views::refused() {
+        std::fs::write(&path, &case.source).unwrap();
+        let (_, code, text) = dnacalc(&["skin", "validate", &path]);
+        assert_eq!(code, 2, "{}: {text}", case.why);
+        let message = text.split_once(&format!("{path}: ")).unwrap_or_else(|| panic!("{}: {text}", case.why)).1;
+        case.assert(message.trim_end());
+    }
 }
 
 #[cfg(not(windows))]
@@ -1397,6 +1435,54 @@ fn a_failed_outside_object_is_explained_in_the_report() {
             }
         }
     }
+}
+
+/// Native-only: runs the CLI on an authored workbook.
+/// dc-jod42: the report names the engine that ran the project, and on request what the JIT would refuse. The macro
+/// itself still runs.
+#[test]
+fn the_report_names_the_engine_and_why_the_jit_declines_a_project() {
+    let plain = dialog_workbook(
+        "engine-plain.xlsm",
+        "Public Function Answer() As Long\n    Answer = 42\nEnd Function\n",
+    );
+    let path = temp("engine-events.xlsm");
+    let bytes = calc_doc::source_vba_package(&[
+        calc_doc::SourceModule {
+            name: "Dialogs",
+            kind: calc_doc::SourceModuleKind::Standard,
+            source: "Public Function Answer() As Long\n    Answer = 42\nEnd Function\n",
+        },
+        calc_doc::SourceModule {
+            name: "Listener",
+            kind: calc_doc::SourceModuleKind::Class,
+            source: "Public WithEvents App As Excel.Application\nPrivate Sub App_WorkbookOpen(ByVal Wb As Excel.Workbook)\nEnd Sub\n",
+        },
+    ])
+    .unwrap();
+    std::fs::write(&path, bytes).unwrap();
+    let run = |book: &str, extra: &[&str]| {
+        let mut args = vec!["run", book, "--macro", "Dialogs.Answer", "--macro-level", "guarded", "--json"];
+        args.extend(extra);
+        dnacalc(&args)
+    };
+
+    let (report, code, text) = run(&plain, &[]);
+    assert_eq!((code, &report["macros"]["engine"]), (0, &"vm3".into()), "{text}");
+    assert!(report["macros"].get("jit_declines").is_none(), "{text}");
+    let (report, code, text) = run(&plain, &["--vba-backend", "jit", "--jit-report"]);
+    assert_eq!((code, &report["macros"]["engine"]), (0, &"jit".into()), "{text}");
+    assert_eq!(report["macros"]["jit_declines"], serde_json::json!([]), "{text}");
+
+    let (report, code, text) = run(&path, &["--jit-report"]);
+    assert_eq!((code, &report["result"]["value"]), (0, &42.0.into()), "{text}");
+    assert_eq!(report["macros"]["engine"], "vm3");
+    assert_eq!(report["macros"]["jit_declines"], serde_json::json!([]), "{text}");
+
+    // The same list without running anything, for a corpus.
+    let (report, code, text) = dnacalc(&["portability", &path, "--jit-report", "--json"]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(report["jit"], serde_json::json!({"project": true, "declines": []}), "{text}");
 }
 
 /// Native-only: compiles a C library and runs it against an authored workbook.

@@ -40,6 +40,11 @@ fn review() -> Result<SignedExtension, ExtensionError> {
     Ok(signed)
 }
 
+/// The extensions that ship installed, with the version each signed package names.
+pub(crate) fn installed() -> std::collections::BTreeMap<String, String> {
+    review().ok().map(|package| (ID.to_owned(), package.manifest().version.clone())).into_iter().collect()
+}
+
 pub fn live_tree(session: Session, at: Key) -> impl IntoView {
     let approval = session.live_tree_approval();
     let workbook = untrack(|| session.stamp()).map(|stamp| stamp.workbook);

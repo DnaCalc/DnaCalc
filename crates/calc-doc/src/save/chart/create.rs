@@ -223,7 +223,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
     // A chart a macro makes (a two-cell anchor, dc-piw0 Q0/Q10) is the chart Excel's object model
     // builds, with the elements Excel writes for it: the language, corner and style header, the
     // data label defaults, outward tick marks, the data display extension and the print settings.
-    let excel = matches!(chart.anchor, ChartAnchor::TwoCell { .. });
+    let excel = matches!(chart.anchor, ChartAnchor::TwoCell { .. }) || chart.plots.iter().all(|plot| plot.series.is_empty());
     let mut bytes = if excel {
         format!(
             "<c:chartSpace xmlns:c=\"{C}\" xmlns:a=\"{A}\" xmlns:r=\"{REL}\" xmlns:c16r2=\"http://schemas.microsoft.com/office/drawing/2015/06/chart\"><c:date1904 val=\"0\"/><c:lang val=\"en-US\"/><c:roundedCorners val=\"0\"/><mc:AlternateContent xmlns:mc=\"{MC}\"><mc:Choice Requires=\"c14\" xmlns:c14=\"http://schemas.microsoft.com/office/drawing/2007/8/2/chart\"><c14:style val=\"102\"/></mc:Choice><mc:Fallback><c:style val=\"2\"/></mc:Fallback></mc:AlternateContent><c:chart>"
@@ -576,6 +576,59 @@ fn frame(chart: &Chart, id: u32, rel: &str) -> Result<Vec<u8>, SaveRefusal> {
     Ok(bytes)
 }
 
+/// Whether a chart sheet would be saved without a chart. Excel does not open such a workbook, nor repair it
+/// (dc-ls3gu).
+pub(crate) fn without_chart(package: &Package, sheet: &LoadedSheet, model: &ModelRoot) -> bool {
+    super::super::sheets::is_chart_sheet_part(sheet.part().name())
+        && model.sheet_by_id(sheet.id()).is_some()
+        && model.definitions().charts(sheet.id()).is_empty()
+        && package
+            .relationships_of(Some(sheet.part().name()))
+            .is_none_or(|relationships| relationships.items().iter().all(|r| r.kind != DRAWING))
+}
+
+/// The chart Excel writes for an empty chart sheet: columns with both axes and no series, filling the sheet.
+fn empty(part: String) -> Chart {
+    let axis = |id: u32, kind: &str, position: &str| ChartAxis {
+        id,
+        cross_axis: Some(3 - id),
+        kind: kind.into(),
+        position: Some(position.into()),
+        cross_between: (kind == "valAx").then(|| "between".into()),
+        ..ChartAxis::default()
+    };
+    Chart {
+        edit_as: None,
+        part,
+        name: "Chart 1".into(),
+        hidden: false,
+        anchor: ChartAnchor::Absolute { x: 0, y: 0, width: 9_293_678, height: 6_000_000 },
+        drawing_id: Some(2),
+        lang: None,
+        unique_next: 0,
+        title: None,
+        title_formula: None,
+        auto_title_deleted: false,
+        plot_visible_only: true,
+        legend: None,
+        plots: vec![calc_doc_model::ChartPlot {
+            kind: "barChart".into(),
+            bar_direction: Some("col".into()),
+            grouping: Some("clustered".into()),
+            axis_ids: vec![1, 2],
+            ..Default::default()
+        }],
+        axes: vec![axis(1, "catAx", "b"), axis(2, "valAx", "l")],
+        text_style: Default::default(),
+        area_fill: None,
+        plot_fill: None,
+        area_border: Default::default(),
+        plot_border: Default::default(),
+        element_text_complex: Default::default(),
+        element_text: Default::default(),
+    }
+}
+
 pub(super) fn finish(
     package: &Package,
     sheets: &[Cow<'_, LoadedSheet>],
@@ -592,6 +645,7 @@ pub(super) fn finish(
         .map(|(sheet, _)| sheet)
         .chain(after.definitions().all_shapes().map(|(sheet, _)| sheet))
         .chain(moves.values().map(|(from, _)| *from).filter(|from| after.sheet_by_id(*from).is_some()))
+        .chain(sheets.iter().filter(|sheet| without_chart(package, sheet, after)).map(|sheet| sheet.id()))
         .collect();
     for sheet in touched {
         let charts = after.definitions().charts(sheet);
@@ -616,6 +670,24 @@ pub(super) fn finish(
             .filter(|c| !original.iter().any(|o| o.part == c.part) && !arrived(c))
             .cloned()
             .collect();
+        let vacated = !removed.is_empty() && charts.is_empty();
+        let new = match sheets.iter().find(|s| s.id() == sheet) {
+            Some(source)
+                if new.is_empty()
+                    && (without_chart(package, source, after)
+                        || vacated && super::super::sheets::is_chart_sheet_part(source.part().name())) =>
+            {
+                let taken: Vec<String> = after
+                    .definitions()
+                    .all_charts()
+                    .flat_map(|(_, charts)| charts)
+                    .map(|chart| chart.part.clone())
+                    .chain(out.added.iter().map(|(name, _)| name.clone()))
+                    .collect();
+                vec![empty(super::super::available_part_name(package, "", "xl/charts/dnaChart", "xml", &taken))]
+            }
+            _ => new,
+        };
         let new = &new[..];
         let chart_anchors: Vec<(&Chart, &Chart)> = stays
             .iter()

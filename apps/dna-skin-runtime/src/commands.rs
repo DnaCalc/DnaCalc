@@ -108,10 +108,13 @@ pub struct Context {
     pub mode: InputMode,
     pub read_only: bool,
     pub component: Option<String>,
+    /// The stage blocks the active view's layout places, by block id. A command that works on the
+    /// worksheet asks for `block:grid`, so it runs in any view that places one and in no other.
+    pub blocks: Vec<String>,
 }
 
-/// A condition on the context: a conjunction of `view:<id>`, `mode:<mode>`, `editing`, `writable`
-/// and their negations with `!`. The skin manifest writes it as `view:classic && mode:ready`.
+/// A condition on the context: a conjunction of `view:<id>`, `block:<id>`, `mode:<mode>`, `editing`,
+/// `writable` and their negations with `!`. The skin manifest writes it as `view:classic && mode:ready`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct When(Vec<(bool, Atom)>);
 
@@ -119,6 +122,7 @@ pub struct When(Vec<(bool, Atom)>);
 enum Atom {
     View(ViewId),
     Component(String),
+    Block(String),
     Mode(InputMode),
     Editing,
     Writable,
@@ -136,6 +140,7 @@ impl When {
             };
             let atom = match part.split_once(':') {
                 Some(("view", id)) if !id.is_empty() => Atom::View(ViewId(id.to_owned())),
+                Some(("block", id)) if !id.is_empty() => Atom::Block(id.to_owned()),
                 Some(("mode", mode)) => Atom::Mode(
                     InputMode::parse(mode).ok_or_else(|| format!("unknown input mode {mode}"))?,
                 ),
@@ -152,6 +157,11 @@ impl When {
         Self(vec![(true, Atom::View(ViewId(view.to_owned())))])
     }
 
+    /// Holds in a view whose layout places the stage block.
+    pub fn block(block: &str) -> Self {
+        Self(vec![(true, Atom::Block(block.to_owned()))])
+    }
+
     pub fn component(component: &str) -> Self {
         Self(vec![(true, Atom::Component(component.to_owned()))])
     }
@@ -166,19 +176,31 @@ impl When {
         // An unmentioned view can have the same truth values only as another unmentioned view.
         let mut views = vec![ViewId(String::new())];
         let mut components = vec![None];
+        let mut blocks: Vec<&String> = Vec::new();
         for (_, atom) in self.0.iter().chain(&other.0) {
             match atom {
                 Atom::View(view) => views.push(view.clone()),
                 Atom::Component(component) => components.push(Some(component.clone())),
+                Atom::Block(block) if !blocks.contains(&block) => blocks.push(block),
                 _ => {}
             }
         }
+        // Which blocks a view places is not known here, so every mix of the named ones is tried.
+        let placed: Vec<Vec<String>> = (0..1usize << blocks.len().min(8))
+            .map(|mask| blocks.iter().enumerate().filter(|(bit, _)| mask >> bit & 1 == 1)
+                .map(|(_, block)| (*block).clone()).collect())
+            .collect();
         views.into_iter().any(|view| {
             InputMode::ALL.into_iter().any(|mode| {
                 [false, true].into_iter().any(|read_only| {
                     components.iter().any(|component| {
-                        let context = Context { view: view.clone(), mode, read_only, component: component.clone() };
-                        self.holds(&context) && other.holds(&context)
+                        placed.iter().any(|blocks| {
+                            let context = Context {
+                                view: view.clone(), mode, read_only, component: component.clone(),
+                                blocks: blocks.clone(),
+                            };
+                            self.holds(&context) && other.holds(&context)
+                        })
                     })
                 })
             })
@@ -194,6 +216,7 @@ impl When {
                 let text = match atom {
                     Atom::View(view) => format!("view:{}", view.0),
                     Atom::Component(component) => format!("component:{component}"),
+                    Atom::Block(block) => format!("block:{block}"),
                     Atom::Mode(mode) => format!("mode:{}", mode.key()),
                     Atom::Editing => "editing".into(),
                     Atom::Writable => "writable".into(),
@@ -215,6 +238,7 @@ impl When {
                 == match atom {
                     Atom::View(view) => *view == context.view,
                     Atom::Component(component) => context.component.as_ref() == Some(component),
+                    Atom::Block(block) => context.blocks.contains(block),
                     Atom::Mode(mode) => *mode == context.mode,
                     Atom::Editing => context.mode.editing(),
                     Atom::Writable => !context.read_only,
@@ -448,7 +472,8 @@ impl Keymap {
         bindings: &[KeyBinding],
         commands: &CommandTable,
     ) -> Result<(), Vec<KeymapError>> {
-        let (parsed, mut errors) = Self::parse_skin_bindings(bindings);
+        let (parsed, errors) = Self::parse_skin_bindings(bindings);
+        let mut errors: Vec<KeymapError> = errors.into_iter().map(|(_, error)| error).collect();
         for source in bindings {
             if commands.spec(&CommandId::from(source.command.as_str())).is_none() {
                 errors.push(KeymapError::UnknownCommand(source.command.clone()));
@@ -469,11 +494,16 @@ impl Keymap {
 
     /// Checks a manifest's binding syntax without requiring the installation's command table.
     pub fn validate_skin_bindings(bindings: &[KeyBinding]) -> Result<(), Vec<KeymapError>> {
-        let (_, errors) = Self::parse_skin_bindings(bindings);
-        if errors.is_empty() { Ok(()) } else { Err(errors) }
+        let errors = Self::skin_binding_errors(bindings);
+        if errors.is_empty() { Ok(()) } else { Err(errors.into_iter().map(|(_, error)| error).collect()) }
     }
 
-    fn parse_skin_bindings(bindings: &[KeyBinding]) -> (Vec<Binding>, Vec<KeymapError>) {
+    /// The same check with the index of the binding at fault.
+    pub fn skin_binding_errors(bindings: &[KeyBinding]) -> Vec<(usize, KeymapError)> {
+        Self::parse_skin_bindings(bindings).1
+    }
+
+    fn parse_skin_bindings(bindings: &[KeyBinding]) -> (Vec<Binding>, Vec<(usize, KeymapError)>) {
         // These keys must remain reachable even when a particular view hasn't mounted.
         const RESERVED: &[&str] = &[
             "Esc", "Ctrl+Z", "Ctrl+Y", "F4", "Ctrl+Enter", "Alt+Q", "Ctrl+Alt+1", "Alt+Shift+1"
@@ -483,7 +513,7 @@ impl Keymap {
         let classic_ready = When::parse("view:classic && mode:ready").expect("built-in context");
         let mut errors = Vec::new();
         let mut parsed: Vec<Binding> = Vec::new();
-        for binding in bindings {
+        for (index, binding) in bindings.iter().enumerate() {
             let chord = Chord::parse(&binding.chord).map_err(|reason| KeymapError::Chord {
                 chord: binding.chord.clone(),
                 reason,
@@ -494,13 +524,13 @@ impl Keymap {
             });
             match (chord, when) {
                 (Ok(chord), Ok(_)) if reserved.contains(&chord) => {
-                    errors.push(KeymapError::Protected(chord));
+                    errors.push((index, KeymapError::Protected(chord)));
                 }
                 (Ok(chord), Ok(when))
                     if (chord == flash_fill && when.overlaps(&classic_ready))
                         || parsed.iter().any(|other| other.chord == chord && other.when.overlaps(&when)) =>
                 {
-                    errors.push(KeymapError::Collision(chord));
+                    errors.push((index, KeymapError::Collision(chord)));
                 }
                 (Ok(chord), Ok(when)) => {
                     parsed.push(Binding {
@@ -510,7 +540,9 @@ impl Keymap {
                         command: CommandId::from(binding.command.as_str()),
                     });
                 }
-                (chord, when) => errors.extend(chord.err().into_iter().chain(when.err())),
+                (chord, when) => {
+                    errors.extend(chord.err().into_iter().chain(when.err()).map(|error| (index, error)));
+                }
             }
         }
         (parsed, errors)
@@ -617,7 +649,7 @@ pub enum Args {
     None,
     /// Any JSON. The handler reads and refuses it itself.
     Any,
-    /// A JSON Schema of `type` (a name or a list of names), `enum`, `properties`, `required` and
+    /// A JSON Schema of `type` (a name or a list of names), `enum`, `items`, `properties`, `required` and
     /// `additionalProperties: false`.
     Schema(serde_json::Value),
 }
@@ -632,6 +664,15 @@ impl Args {
         }
     }
 
+    /// The arguments an exported schema describes.
+    pub fn from_schema(schema: serde_json::Value) -> Self {
+        match &schema {
+            serde_json::Value::Null => Self::None,
+            serde_json::Value::Object(members) if members.is_empty() => Self::Any,
+            _ => Self::Schema(schema),
+        }
+    }
+
     pub fn check(&self, args: &serde_json::Value) -> Result<(), String> {
         match self {
             Self::None if args.is_null() => Ok(()),
@@ -639,6 +680,19 @@ impl Args {
             Self::Any => Ok(()),
             Self::Schema(schema) => fits(schema, args, "arguments"),
         }
+    }
+}
+
+/// The known commands as a check needs them: what each one takes. A window answers from its command table and
+/// the command line from the list of a full installation.
+pub trait CommandArgs {
+    /// `None` when there is no such command.
+    fn args_of(&self, id: &str) -> Option<Args>;
+}
+
+impl CommandArgs for CommandTable {
+    fn args_of(&self, id: &str) -> Option<Args> {
+        self.spec(&CommandId::from(id)).map(|spec| spec.about.args.clone())
     }
 }
 
@@ -666,6 +720,11 @@ pub(crate) fn fits(schema: &serde_json::Value, value: &serde_json::Value, path: 
         && !choices.contains(value)
     {
         return Err(format!("{path} is not one of the allowed values"));
+    }
+    if let (Some(schema), Some(members)) = (schema.get("items"), value.as_array()) {
+        for (at, member) in members.iter().enumerate() {
+            fits(schema, member, &format!("{path}[{at}]"))?;
+        }
     }
     let Some(object) = value.as_object() else { return Ok(()) };
     let properties = schema.get("properties").and_then(Value::as_object);
@@ -1189,6 +1248,7 @@ mod tests {
             mode,
             read_only: false,
             component: None,
+            blocks: Vec::new(),
         }
     }
 
@@ -1215,6 +1275,33 @@ mod tests {
             ..press("k", false, false)
         };
         assert_eq!(composing.text(), None);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_e65oi__a_block_condition_holds_in_any_view_that_places_the_block_and_in_no_other() {
+        let grid = When::parse("block:grid && !editing").unwrap();
+        assert_eq!(grid.text(), "block:grid && !editing");
+        assert_eq!(grid, When::block("grid").and(When::parse("!editing").unwrap()));
+        let mut classic = context("classic", InputMode::Ready);
+        classic.blocks = vec!["grid".into(), "chart-sheet".into()];
+        let mut custom = context("custom.ledger", InputMode::Ready);
+        custom.blocks = vec!["grid".into()];
+        let page_only = context("app", InputMode::Ready);
+        assert!(grid.holds(&classic) && grid.holds(&custom));
+        assert!(!grid.holds(&page_only), "a view that places no worksheet takes no worksheet command");
+        assert!(When::parse("!block:grid").unwrap().holds(&page_only));
+        assert_eq!(When::parse("block:").unwrap_err(), "unknown condition block:");
+
+        // The same key may mean one thing with a worksheet and another without; two worksheet meanings clash.
+        let mut keymap = Keymap::default();
+        keymap.bind(Layer::View, When::block("grid"), "F2", CommandId::new("grid.edit-cell"));
+        keymap.bind(Layer::View, When::parse("!block:grid").unwrap(), "F2", CommandId::new("app.edit-field"));
+        assert!(!When::block("grid").overlaps(&When::parse("!block:grid").unwrap()));
+        assert!(When::block("grid").overlaps(&When::view("classic")));
+        let f2 = KeyInput { key: "F2".into(), alt: false, ctrl: false, shift: false, meta: false, alt_graph: false, composing: false };
+        assert_eq!(keymap.resolve(&f2, &custom), Resolution::Command(CommandId::new("grid.edit-cell")));
+        assert_eq!(keymap.resolve(&f2, &page_only), Resolution::Command(CommandId::new("app.edit-field")));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

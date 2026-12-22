@@ -389,7 +389,7 @@ impl OfficeProject {
         self.portability_analysis(host, &|need| profile.provision(need))
     }
 
-    /// Analyse this workbook's source and references without resolving native libraries or running VBA.
+    /// Analyse this workbook's source and references without running VBA.
     pub fn portability_report(&self, host: PortabilityHost) -> Result<PortabilityReport, String> {
         Ok(self
             .portability_analysis(host, &|_| calc_object_model::policy::Provision::Native)?
@@ -397,7 +397,8 @@ impl OfficeProject {
     }
 
     /// Analyse this workbook's source, references, and object-model descriptor needs against a
-    /// target host's facility provisions without resolving native libraries or running VBA.
+    /// target host's facility provisions without running VBA. On Windows, a report for Windows
+    /// reads the registered type libraries the project refers to, as compiling it does.
     pub fn portability_analysis(
         &self,
         host: PortabilityHost,
@@ -439,6 +440,7 @@ impl OfficeProject {
             .and_then(|manifest| {
                 let mut report = check_project(std::slice::from_ref(&manifest), host)?;
                 apply_typelib_table(&mut report, &table, host);
+                mark_registered_references(&mut report, &manifest);
                 crate::portability::remap_report_findings(&mut report, provision);
                 #[cfg(not(target_arch = "wasm32"))]
                 if report.analysis_complete {
@@ -456,6 +458,7 @@ impl OfficeProject {
                 let manifest = source.to_manifest().map_err(|error| error.to_string())?;
                 let mut report = check_project(std::slice::from_ref(&manifest), host)?;
                 apply_typelib_table(&mut report, &table, host);
+                mark_registered_references(&mut report, &manifest);
                 crate::portability::remap_report_findings(&mut report, provision);
                 report.analysis_complete = false;
                 report.parse_errors.push(ParseIssue {
@@ -609,6 +612,68 @@ fn apply_typelib_table(
     }
 }
 
+/// Whether a report for `host` can ask this machine's registered type libraries.
+fn reads_registered_libraries(host: PortabilityHost) -> bool {
+    cfg!(windows) && host == PortabilityHost::Windows
+}
+
+fn mark_registered_references(
+    report: &mut PortabilityReport,
+    manifest: &sym::SymbolProjectManifest,
+) {
+    if reads_registered_libraries(report.host) {
+        mark_references_resolved_by(report, manifest, &calcvba_symbol::CatalogTypeLibResolver);
+    }
+}
+
+/// A reference no table knows is a working one when `resolver`, which compiles the project,
+/// finds its library.
+fn mark_references_resolved_by(
+    report: &mut PortabilityReport,
+    manifest: &sym::SymbolProjectManifest,
+    resolver: &dyn calcvba_symbol::TypeLibResolver,
+) {
+    for reference in &manifest.references {
+        let sym::ProjectReference::TypeLibrary {
+            name,
+            guid,
+            version_major,
+            version_minor,
+            lcid,
+            import_lib,
+        } = reference
+        else {
+            continue;
+        };
+        let Some(entry) = report.references.iter_mut().find(|entry| {
+            entry.state == TypeLibraryState::Unknown && entry.name == *name && entry.guid == *guid
+        }) else {
+            continue;
+        };
+        let request = calcvba_com::TypeLibResolveRequest {
+            reference_name: name.clone(),
+            requested_coclass: None,
+            importlib_hint: import_lib.clone(),
+            libid_hint: guid.clone(),
+            major_version_hint: *version_major,
+            minor_version_hint: *version_minor,
+            lcid_hint: *lcid,
+        };
+        if resolver.resolve(&request).is_none() {
+            continue;
+        }
+        entry.state = TypeLibraryState::Implemented;
+        let detail = guid.as_ref().map_or_else(|| name.clone(), |guid| format!("{name} ({guid})"));
+        for finding in &mut report.findings {
+            if finding.feature == "Early-bound reference"
+                && finding.detail.as_deref() == Some(detail.as_str())
+            {
+                finding.verdict = PortabilitySupport::Native;
+            }
+        }
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn bind_portability_effects(
     manifest: &sym::SymbolProjectManifest,
@@ -620,12 +685,18 @@ fn bind_portability_effects(
         events: crate::events::DocumentEvents::All,
     };
     let table = crate::typelib_table::TypeLibraryTable::new();
-    let libraries = vec![
+    let mut libraries = vec![
         "stdole".to_owned(),
         "Scripting".to_owned(),
         "VBScript_RegExp_55".to_owned(),
         "VBIDE".to_owned(),
     ];
+    if reads_registered_libraries(report.host) {
+        libraries.extend(manifest.references.iter().filter_map(|reference| match reference {
+            sym::ProjectReference::TypeLibrary { name, .. } => Some(name.clone()),
+            _ => None,
+        }));
+    }
     let resolver = crate::descriptor::WithReferences {
         own: &own,
         types_only: &table,
@@ -694,5 +765,86 @@ mod tests {
         );
         assert!(!OfficeReference::Control { name: "RefEdit".into() }.is_msforms());
         assert!(!OfficeReference::Project { name: "MSForms".into(), path: "x.xlam".into() }.is_msforms());
+    }
+
+    /// A project that refers to one library and to one nobody has.
+    fn two_references(known: (&str, &str)) -> sym::SymbolProjectManifest {
+        let library = |name: &str, guid: &str| sym::ProjectReference::TypeLibrary {
+            name: name.into(),
+            guid: Some(guid.into()),
+            version_major: Some(1),
+            version_minor: Some(0),
+            lcid: Some(0),
+            import_lib: None,
+        };
+        let mut manifest =
+            calcvba_symbol::portability::source_manifest("M", "Sub Go()\nEnd Sub\n");
+        manifest.references = vec![
+            library(known.0, known.1),
+            library("Nobody", "{11111111-2222-3333-4444-555555555555}"),
+        ];
+        manifest
+    }
+
+    fn report_with(
+        manifest: &sym::SymbolProjectManifest,
+        resolver: &dyn calcvba_symbol::TypeLibResolver,
+    ) -> Vec<(String, TypeLibraryState, PortabilitySupport)> {
+        let mut report = calcvba_symbol::portability::check_project(
+            std::slice::from_ref(manifest),
+            PortabilityHost::Windows,
+        )
+        .unwrap();
+        mark_references_resolved_by(&mut report, manifest, resolver);
+        let verdicts = report.findings.iter().filter(|f| f.feature == "Early-bound reference");
+        report
+            .references
+            .iter()
+            .zip(verdicts)
+            .map(|(reference, finding)| (reference.name.clone(), reference.state, finding.verdict))
+            .collect()
+    }
+
+    /// The report of the Windows host says of a reference what compiling the project finds
+    /// (dc-z07hc).
+    #[test]
+    fn a_reference_the_compiler_resolves_is_not_dormant() {
+        struct OneLibrary;
+        impl calcvba_symbol::TypeLibResolver for OneLibrary {
+            fn resolve(
+                &self,
+                request: &calcvba_com::TypeLibResolveRequest,
+            ) -> Option<calcvba_com::TypeLibMetadataBlob> {
+                (request.reference_name == "Known").then(|| {
+                    let mut catalog = request.clone();
+                    catalog.reference_name = "stdole".into();
+                    catalog.libid_hint = None;
+                    calcvba_symbol::CatalogTypeLibResolver.resolve(&catalog).unwrap()
+                })
+            }
+        }
+        let manifest = two_references(("Known", "{AAAAAAAA-2222-3333-4444-555555555555}"));
+        assert_eq!(
+            report_with(&manifest, &OneLibrary),
+            [
+                ("Known".into(), TypeLibraryState::Implemented, PortabilitySupport::Native),
+                ("Nobody".into(), TypeLibraryState::Unknown, PortabilitySupport::Reject),
+            ]
+        );
+    }
+
+    /// The Task Scheduler library, which every Windows registers and no table lists.
+    #[cfg(windows)]
+    #[test]
+    fn a_registered_library_is_not_dormant() {
+        let manifest =
+            two_references(("TaskScheduler", "{E34CB9F1-C7F7-424C-BE29-027DCC09363A}"));
+        assert_eq!(
+            report_with(&manifest, &calcvba_symbol::CatalogTypeLibResolver),
+            [
+                ("TaskScheduler".into(), TypeLibraryState::Implemented, PortabilitySupport::Native),
+                ("Nobody".into(), TypeLibraryState::Unknown, PortabilitySupport::Reject),
+            ]
+        );
     }
 }

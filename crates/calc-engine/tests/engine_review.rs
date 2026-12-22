@@ -192,7 +192,6 @@ fn f1(operation: &str, late: bool, budget: WorkBudget) -> CalcValue {
 }
 
 #[test]
-#[ignore = "dc-6l85e"]
 fn f1__a_lifted_operation_survives_a_wait() {
     for (operation, expected) in [("*10", 100.0), ("+1", 12.0)] {
         assert_eq!(
@@ -206,9 +205,52 @@ fn f1__a_lifted_operation_survives_a_wait() {
     }
 }
 
+/// F1 over what the late cell can hold: the operation works on the cell's value, whatever its kind,
+/// and a WEEKNUM element reads the week start the element before it left.
+#[test]
+fn f1__a_late_cell_of_any_kind_is_worked_on() {
+    let run = |formula_a1: &str, producer: &str, late: bool, budget: WorkBudget| {
+        let (ids, entries) = sheets(&["S"]);
+        let s = ids[0];
+        let mut cells = vec![
+            (at(s, 1, 1), formula(formula_a1)),
+            (at(s, 2, 2), number(1.0)),
+            (at(s, 4, 2), number(99.0)),
+            (at(s, 3, 3), formula("D3+0")),
+            (at(s, 3, 4), number(2.0)),
+        ];
+        let producer = format!("IF(C3=2,{producer},0)");
+        if late {
+            cells.push((at(s, 3, 2), formula(&producer)));
+        } else {
+            // A static reference orders the producer first.
+            cells[0].1 = formula(&format!("IF(COUNTA(B3)>0,{formula_a1},0)"));
+            cells.push((at(s, 3, 2), formula(&producer)));
+        }
+        let root = root(entries, cells, dynamic(at(s, 1, 1)));
+        let mut state = EngineState::new(&root);
+        state.set_environment(Some(CalcEnvironment::dates(DateSystem::System1900)));
+        calculate(&mut state, &root, budget);
+        value(&state, at(s, 1, 1))
+    };
+    for formula in [
+        "SUM(INDIRECT(\"B2:B4\")*10)",
+        "SUM(IFERROR(INDIRECT(\"B2:B4\")*10,7))",
+        "SUM(N(INDIRECT(\"B2:B4\")))",
+        "SUM(LEN(INDIRECT(\"B2:B4\")&\"x\"))",
+        "SUM(IFERROR(WEEKNUM(45000,INDIRECT(\"B2:B4\")),1000))",
+    ] {
+        for producer in ["2", "1/0", "\"\"", "\"3\"", "TRUE", "Z9"] {
+            let ready = run(formula, producer, false, WorkBudget::UNLIMITED);
+            for budget in [WorkBudget::UNLIMITED, budget_of_one()] {
+                assert_eq!(run(formula, producer, true, budget), ready, "{formula} over {producer}");
+            }
+        }
+    }
+}
+
 /// F3: WEEKNUM's element history must not depend on where a slice ends.
 #[test]
-#[ignore = "dc-nkkyu"]
 fn f3__lifted_weeknum_ignores_the_budget() {
     let source = "0*SUM(WEEKNUM(45000,{1;1}))+0*SUM(_xlfn.SEQUENCE(2048))+WEEKNUM(45000,{99;99})";
     let run = |budget| {
@@ -247,7 +289,6 @@ fn b1(names: [&str; 3], tracing: bool) -> (CalcValue, CalcValue) {
 }
 
 #[test]
-#[ignore = "dc-05w1k"]
 fn b1__two_spans_do_not_share_a_binding() {
     let expected = (n(6.0), n(5.0));
     assert_eq!(b1(["Ja", "Fe", "Ma"], false), expected, "control names");
@@ -257,7 +298,6 @@ fn b1__two_spans_do_not_share_a_binding() {
 
 /// B2: an unqualified structured reference belongs to the table that holds its formula.
 #[test]
-#[ignore = "dc-05w1k"]
 fn b2__each_table_reads_its_own_column() {
     let (ids, entries) = sheets(&["F"]);
     let f = ids[0];
@@ -285,9 +325,110 @@ fn b2__each_table_reads_its_own_column() {
     assert_eq!(state.dependents_at(&root, at(f, 2, 4)), [at(f, 2, 5)]);
 }
 
+/// B1: an edit reaches only the span that holds its sheet.
+#[test]
+fn b1__an_edit_reaches_only_its_own_span() {
+    let (ids, entries) = sheets(&["A", "B", "C", "F"]);
+    let f = ids[3];
+    let (first, second) = (at(f, 5, 5), at(f, 5, 6));
+    let mut cells: Cells = (0..3)
+        .map(|sheet| (at(ids[sheet], 1, 1), number(sheet as f64 + 1.0)))
+        .collect();
+    cells.push((first, formula("SUM(A:C!$A$1)")));
+    cells.push((second, formula("SUM(B:C!$A$1)")));
+    let root = root(entries, cells, none());
+    let mut state = EngineState::new(&root);
+    recalc(&mut state, &root);
+    assert_eq!(state.dependents_at(&root, at(ids[0], 1, 1)), [first]);
+    assert_eq!(
+        state.dependents_at(&root, at(ids[1], 1, 1)),
+        [first, second]
+    );
+    let root = edit(&mut state, &root, vec![set(at(ids[0], 1, 1), number(10.0))]);
+    recalc(&mut state, &root);
+    assert_eq!(
+        (value(&state, first), value(&state, second)),
+        (n(15.0), n(5.0))
+    );
+}
+
+/// B1, the same fault in a trimmed range: `A.:.A` moves with its formula, and the same text in
+/// the next column still reads column A.
+#[test]
+fn b1__a_trimmed_column_is_read_from_its_own_formula() {
+    let (ids, entries) = sheets(&["S"]);
+    let s = ids[0];
+    let (first, second) = (at(s, 1, 4), at(s, 1, 5));
+    let cells = vec![
+        (at(s, 1, 1), number(7.0)),
+        (at(s, 1, 2), number(19.0)),
+        (first, formula("SUM(A.:.A)")),
+        (second, formula("SUM(A.:.A)")),
+    ];
+    let root = root(entries, cells, none());
+    let mut state = EngineState::new(&root);
+    recalc(&mut state, &root);
+    assert_eq!(
+        (value(&state, first), value(&state, second)),
+        (n(7.0), n(7.0))
+    );
+}
+
+/// B2: this-row selectors down two tables, and an edit in the second one.
+#[test]
+fn b2__this_row_selectors_stay_in_their_table() {
+    for sales_first in [true, false] {
+        let (ids, entries) = sheets(&["F"]);
+        let f = ids[0];
+        let (sales, returns) = if sales_first { (1, 4) } else { (4, 1) };
+        let mut cells: Cells = Vec::new();
+        for (left, base) in [(sales, 7.0), (returns, 19.0)] {
+            cells.push((at(f, 1, left), text("Qty")));
+            cells.push((at(f, 1, left + 1), text("Total")));
+            for row in 2..4 {
+                cells.push((at(f, row, left), number(base + f64::from(row))));
+                cells.push((at(f, row, left + 1), formula("[@Qty]*2")));
+            }
+        }
+        let tables = vec![
+            table(
+                1,
+                "Sales",
+                area(f, 1, sales, 3, sales + 1),
+                &["Qty", "Total"],
+            ),
+            table(
+                2,
+                "Returns",
+                area(f, 1, returns, 3, returns + 1),
+                &["Qty", "Total"],
+            ),
+        ];
+        let root = root(entries, cells, Definitions::new(vec![], vec![], tables, []));
+        let mut state = EngineState::new(&root);
+        recalc(&mut state, &root);
+        let totals = |state: &EngineState| {
+            [
+                (2, sales + 1),
+                (3, sales + 1),
+                (2, returns + 1),
+                (3, returns + 1),
+            ]
+            .map(|(row, column)| value(state, at(f, row, column)))
+        };
+        assert_eq!(totals(&state), [n(18.0), n(20.0), n(42.0), n(44.0)]);
+        let root = edit(
+            &mut state,
+            &root,
+            vec![set(at(f, 3, returns), number(100.0))],
+        );
+        recalc(&mut state, &root);
+        assert_eq!(totals(&state), [n(18.0), n(20.0), n(42.0), n(200.0)]);
+    }
+}
+
 /// R1: a copied formula keeps its sheet span and its trim markers.
 #[test]
-#[ignore = "dc-pt9uz"]
 fn r1__a_copy_keeps_the_span_and_the_trim_markers() {
     let (ids, entries) = sheets(&["Ja", "Fe", "Ma", "F"]);
     let f = ids[3];
@@ -298,6 +439,18 @@ fn r1__a_copy_keeps_the_span_and_the_trim_markers() {
         ("SUM('Ja:Ma'!$A$1)", "SUM('Ja:Ma'!$A$1)"),
         ("SUM(Ja:Ma!$A$1)", "SUM(Ja:Ma!$A$1)"),
         ("ROWS(A1.:.A4)", "ROWS(A2.:.A5)"),
+        ("SUM(Ja:Ma!A1:B$2)", "SUM(Ja:Ma!A2:B$2)"),
+        ("SUM(Ja:Ma!A:B)", "SUM(Ja:Ma!A:B)"),
+        ("SUM(Ja:Ma!1:2)", "SUM(Ja:Ma!2:3)"),
+        ("SUM('Ja':Ma!A1)", "SUM('Ja':Ma!A2)"),
+        ("SUM(Ja!A1:Ja!B2)", "SUM(Ja!A2:B3)"),
+        ("ROWS(A1.:A4)", "ROWS(A2.:A5)"),
+        ("ROWS(Ja!A1:.$A$4)", "ROWS(Ja!A2:.$A$4)"),
+        ("ROWS(A4.:.B1)", "ROWS(A5.:.B2)"),
+        ("ROWS(A1.:.A1)", "ROWS(A2.:.A2)"),
+        ("COLUMNS(A.:.C)", "COLUMNS(A.:.C)"),
+        ("ROWS(A.:.A)", "ROWS(A.:.A)"),
+        ("ROWS(1.:.3)", "ROWS(2.:.4)"),
     ] {
         let source_text = formula_text(source);
         for (route, got) in [
@@ -310,10 +463,7 @@ fn r1__a_copy_keeps_the_span_and_the_trim_markers() {
                 relocate_formula_losslessly(&root, &source_text, at(f, 5, 3), at(f, 6, 3)),
             ),
         ] {
-            // A refusal is safe; another expression is not.
-            if let Some(got) = got
-                && got != formula_text(copied)
-            {
+            if got != Some(formula_text(copied)) {
                 wrong.push(format!("{route} {source}: {got:?}"));
             }
         }
@@ -321,15 +471,88 @@ fn r1__a_copy_keeps_the_span_and_the_trim_markers() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// R1: the R1C1 spelling and the way back keep the reference as written, and a sheet name after
+/// the colon that qualifies only a range's second end is no span.
+#[test]
+fn r1__the_r1c1_spelling_keeps_the_reference() {
+    let (ids, entries) = sheets(&["Ja", "Fe", "Ma", "Q2 Data"]);
+    let here = at(ids[0], 5, 3);
+    let root = root(entries, vec![], none());
+    let (a1, r1c1) = (ReferenceNotation::A1, ReferenceNotation::R1C1);
+    for (source, spelled) in [
+        ("SUM(Ja:Ma!$A$1)", "SUM(Ja:Ma!R1C1)"),
+        ("SUM(Ja:Ma!A1:B$2)", "SUM(Ja:Ma!R[-4]C[-2]:R2C[-1])"),
+        ("SUM('Ja:Q2 Data'!A1)", "SUM('Ja:Q2 Data'!R[-4]C[-2])"),
+        ("ROWS(A1.:.A4)", "ROWS(R[-4]C[-2].:.R[-1]C[-2])"),
+        ("ROWS(Ma!$A.:$A)", "ROWS(Ma!C1.:C1)"),
+        ("ROWS($1:.$3)", "ROWS(R1:.R3)"),
+        ("ROWS($A$1.:.$A$1)", "ROWS(R1C1.:.R1C1)"),
+    ] {
+        let to = calc_engine::convert_formula_notation(&root, source, here, a1, r1c1);
+        assert_eq!(to.as_deref(), Some(spelled), "{source}");
+        let back = calc_engine::convert_formula_notation(&root, spelled, here, r1c1, a1);
+        assert_eq!(back.as_deref(), Some(source), "{spelled}");
+    }
+    for (source, copied) in [
+        // Read as a span from a sheet A1, which this workbook has not: left as written.
+        ("SUM(A1:Ja!B2)", "SUM(A1:Ja!B2)"),
+        // Before a quoted name A1 is a cell, and both ends move.
+        ("SUM(A1:'Q2 Data'!B2)", "SUM(A2:'Q2 Data'!B3)"),
+        ("SUM(Ja!A1:Ja!B2)", "SUM(Ja!A2:B3)"),
+    ] {
+        let copy = relocate_formula(&root, &formula_text(source), here, at(ids[0], 6, 3));
+        let copy = copy.unwrap().text().utf16_code_units().to_vec();
+        assert_eq!(String::from_utf16(&copy).unwrap(), copied);
+    }
+}
+
+/// R1, the same fault in a structural edit: a row inserted above moves a trimmed range and keeps
+/// its markers, and a sheet span keeps its text.
+#[test]
+fn r1__an_inserted_row_keeps_the_trim_markers() {
+    use calc_doc_model::{Axis, AxisChange, AxisEdit, FormulaRewriter, StructuralChange};
+    let (ids, entries) = sheets(&["S"]);
+    let s = ids[0];
+    let root = root(entries, vec![], none());
+    let insert = StructuralChange::Axis(AxisEdit::new(s, Axis::Rows, AxisChange::Insert, 1, 1).unwrap());
+    for (source, moved) in [
+        ("ROWS(A1.:.A4)", "ROWS(A2.:.A5)"),
+        ("ROWS(A1:.A4)", "ROWS(A2:.A5)"),
+        ("ROWS(1.:3)", "ROWS(2.:4)"),
+    ] {
+        let got = calc_engine::ReferenceRewriter.formula(
+            &root,
+            &formula_text(source),
+            at(s, 9, 9),
+            &insert,
+        );
+        assert_eq!(got, Some(formula_text(moved)), "{source}");
+    }
+    let moved = calc_engine::move_references(
+        &root,
+        &formula_text("ROWS(A1.:.A4)"),
+        at(s, 9, 9),
+        area(s, 1, 1, 4, 1),
+        at(s, 11, 1),
+    );
+    assert_eq!(moved, Some(formula_text("ROWS(A11.:.A14)")));
+}
+
 /// R2: `Data!C:C` is a column, as `C:C` is.
 #[test]
-#[ignore = "dc-acjxx"]
 fn r2__a_qualified_column_reads_as_a1() {
     for source in [
         "=SUM(C:C)",
         "=SUM(Data!A:A)",
         "=SUM(Data!C:C)",
         "=SUM(Data!R:R)",
+        "=SUM('My Data'!C:C)",
+        "=SUM(Data!$C:$C)",
+        "=SUM(Data!C:Data!R)",
+        "=SUM(Ja:Ma!C:C)",
+        "=SUM(C.:.C)",
+        "=SUM(Data!C:.C)",
+        "=LET(x,Data!C:C,SUM(x))",
     ] {
         let tree = calc_fml::parse_formula(source);
         assert_eq!(
@@ -338,11 +561,19 @@ fn r2__a_qualified_column_reads_as_a1() {
             "{source}"
         );
     }
+    // A name that is a reference in R1C1 alone still takes the formula there.
+    for source in ["=SUM(Data!C)", "=Data!R1C1", "=SUM(Data!C:C)+R1C1"] {
+        let tree = calc_fml::parse_formula(source);
+        assert_eq!(
+            calc_fml::entry_notation(&tree),
+            Ok(ReferenceNotation::R1C1),
+            "{source}"
+        );
+    }
 }
 
 /// R3: the prefix of a forced call goes at the call, whatever the text before it holds.
 #[test]
-#[ignore = "dc-z5d6w"]
 fn r3__text_before_a_forced_call_does_not_move_its_prefix() {
     use calc_fml::eval::{literal_forced_calls as entered, saved_forced_calls as saved};
     for before in ["e", "\u{e9}", "\u{1f600}"] {
@@ -350,12 +581,23 @@ fn r3__text_before_a_forced_call_does_not_move_its_prefix() {
         let two = format!("=\"{before}\"&_xludf._xludf.SUM(2)");
         assert_eq!(entered(&one).as_deref(), Some(two.as_str()), "entry");
         assert_eq!(saved(&two).as_deref(), Some(one.as_str()), "save");
+        // Two calls, the first inside the second's arguments, with text between and after them.
+        let one = format!("=\"{before}\"&_XLUDF.F(\"{before}\",_xludf.G(1))&\"{before}\"");
+        let two = format!(
+            "=\"{before}\"&_xludf._XLUDF.F(\"{before}\",_xludf._xludf.G(1))&\"{before}\""
+        );
+        assert_eq!(entered(&one).as_deref(), Some(two.as_str()), "entry, two calls");
+        let back = two.replace("_xludf._XLUDF.", "_XLUDF.");
+        assert_eq!(
+            saved(&two).as_deref(),
+            Some(back.replace("_xludf._xludf.", "_xludf.").as_str()),
+            "save, two calls"
+        );
     }
 }
 
 /// G1: dropping the dynamic reason for a dependency leaves the static one.
 #[test]
-#[ignore = "dc-s9rw2"]
 fn g1__a_static_dependency_outlives_the_dynamic_one() {
     let (ids, entries) = sheets(&["S"]);
     let s = ids[0];
@@ -384,7 +626,6 @@ fn g1__a_static_dependency_outlives_the_dynamic_one() {
 
 /// G2: a sheet calculation that leaves another sheet stale leaves work for the workbook.
 #[test]
-#[ignore = "dc-ubtbx"]
 fn g2__a_sheet_calculation_leaves_the_workbook_demand_visible() {
     let (ids, entries) = sheets(&["F", "Data"]);
     let (f, data) = (ids[0], ids[1]);
@@ -424,9 +665,53 @@ fn g2__a_sheet_calculation_leaves_the_workbook_demand_visible() {
     );
 }
 
+/// G2: whatever a partial calculation leaves out is work for the workbook, however far from the
+/// edit, and the workbook's calculation leaves none.
+#[test]
+fn g2__work_left_outside_the_scope_is_reported_until_it_is_done() {
+    let (ids, entries) = sheets(&["F", "Data"]);
+    let (f, data) = (ids[0], ids[1]);
+    let cells = vec![
+        (at(f, 1, 1), number(1.0)),
+        (at(f, 1, 2), formula("A1+1")),
+        (at(f, 1, 3), formula("B1+1")),
+        (at(data, 1, 1), formula("F!C1+1")),
+        (at(data, 1, 2), formula("A1+1")),
+    ];
+    let mut root = root(entries, cells, none());
+    let mut state = EngineState::new(&root);
+    recalc(&mut state, &root);
+    assert!(!state.needs_recalc(&root), "all calculated");
+    for (input, scope, left) in [
+        (5.0, CalcScope::Range(vec![area(f, 1, 2, 1, 2)]), 3),
+        (6.0, CalcScope::Range(vec![area(f, 1, 2, 1, 3)]), 2),
+        (7.0, CalcScope::Sheet(f), 2),
+    ] {
+        root = edit(&mut state, &root, vec![set(at(f, 1, 1), number(input))]);
+        assert!(state.needs_recalc(&root), "edited to {input}");
+        let mut work = begin_recalc_scoped(
+            &mut state,
+            &root,
+            NumericMode::Fast,
+            scope,
+            EvalSelection::DirtyAndVolatile,
+        )
+        .unwrap();
+        let done = step(&state, &root, &mut work, WorkBudget::UNLIMITED, &mut Unobserved);
+        assert_eq!(done, RecalcProgress::Complete);
+        finish(&mut state, &root, work).unwrap();
+        assert_eq!(value(&state, at(f, 1, 2)), n(input + 1.0), "in the scope");
+        assert_eq!(state.stale(&root).map(|cells| cells.len()), Some(left));
+        assert!(state.needs_recalc(&root), "{left} cells left at {input}");
+        recalc(&mut state, &root);
+        assert_eq!(value(&state, at(data, 1, 2)), n(input + 4.0));
+        assert_eq!(state.stale(&root), Some(vec![]));
+        assert!(!state.needs_recalc(&root), "all calculated at {input}");
+    }
+}
+
 /// G3: a table's new size reaches the formulas that read it.
 #[test]
-#[ignore = "dc-gxxk3"]
 fn g3__a_table_resize_reaches_its_readers() {
     let (ids, entries) = sheets(&["S"]);
     let s = ids[0];
@@ -453,9 +738,62 @@ fn g3__a_table_resize_reaches_its_readers() {
     assert_eq!(value(&state, at(s, 1, 4)), n(3.0));
 }
 
+/// G3: renaming, moving, narrowing and removing a table reach a name, a selector and an
+/// unqualified selector inside the table; a new style alone calculates nothing.
+#[test]
+fn g3__every_table_change_reaches_its_readers() {
+    let (ids, entries) = sheets(&["S"]);
+    let s = ids[0];
+    let (rows, sum, own) = (at(s, 1, 6), at(s, 2, 6), at(s, 2, 2));
+    let cells = vec![
+        (at(s, 1, 1), text("Qty")),
+        (at(s, 1, 2), text("Twice")),
+        (at(s, 2, 1), number(5.0)),
+        (at(s, 3, 1), number(6.0)),
+        (at(s, 4, 1), number(7.0)),
+        (at(s, 1, 3), text("Other")),
+        (at(s, 2, 3), number(50.0)),
+        (at(s, 3, 3), number(60.0)),
+        (own, formula("SUM([Qty])")),
+        (rows, formula("ROWS(Sales)")),
+        (sum, formula("SUM(Sales[Qty])")),
+    ];
+    let sales = |last| table(1, "Sales", area(s, 1, 1, last, 3), &["Qty", "Twice", "Other"]);
+    let mut root = root(
+        entries,
+        cells,
+        Definitions::new(vec![], vec![], vec![sales(3)], []),
+    );
+    let mut state = EngineState::new(&root);
+    recalc(&mut state, &root);
+    let mut styled = sales(3);
+    styled.style.name = Some("TableStyleLight1".to_owned());
+    root = edit(&mut state, &root, vec![WorkbookOp::SetTables(vec![styled])]);
+    assert!(!state.needs_recalc(&root), "a style");
+    let mut renamed = sales(4);
+    renamed.name = "Orders".to_owned();
+    renamed.display_name = "Orders".to_owned();
+    let mut columns = sales(4);
+    columns.columns = ["Other", "Twice", "Qty"].map(str::to_owned).to_vec();
+    for tables in [vec![sales(4)], vec![sales(2)], vec![renamed], vec![columns], vec![], vec![sales(3)]] {
+        root = edit(&mut state, &root, vec![WorkbookOp::SetTables(tables.clone())]);
+        recalc(&mut state, &root);
+        let mut fresh = EngineState::new(&root);
+        recalc(&mut fresh, &root);
+        for at in [rows, sum, own] {
+            let shown = |state: &EngineState| format!("{:?}", state.result(at).map(|r| match r {
+                FormulaResult::Calculated { value, .. } => Ok(value.clone()),
+                FormulaResult::NotModeled { refusal, .. } => Err(refusal.clone()),
+                other => panic!("{other:?}"),
+            }));
+            assert_eq!(shown(&state), shown(&fresh), "{at:?} with {tables:?}");
+        }
+    }
+    assert_eq!((value(&state, rows), value(&state, sum), value(&state, own)), (n(2.0), n(11.0), n(11.0)));
+}
+
 /// G4: a merged region blocks a spill even when its cells are blank.
 #[test]
-#[ignore = "dc-0hs9q"]
 fn g4__a_blank_merge_blocks_a_spill() {
     let (ids, entries) = sheets(&["S"]);
     let s = ids[0];
@@ -468,6 +806,48 @@ fn g4__a_blank_merge_blocks_a_spill() {
     let mut state = EngineState::new(&root);
     recalc(&mut state, &root);
     assert!(state.spill(a1).is_none(), "A1 is {:?}", value(&state, a1));
+}
+
+/// G4: merging, moving and removing a merge places the spill again, and its readers follow. A
+/// merge beside the spill, or one of the anchor alone, does not block it.
+#[test]
+fn g4__an_edit_of_the_merges_places_the_spill_again() {
+    let (ids, entries) = sheets(&["S"]);
+    let s = ids[0];
+    let (a1, d1) = (at(s, 1, 1), at(s, 1, 4));
+    let cells = vec![(a1, formula("{1;2;3}")), (d1, formula("SUM(A1:A3)"))];
+    let mut root = root(entries, cells, dynamic(a1));
+    let mut state = EngineState::new(&root);
+    recalc(&mut state, &root);
+    assert_eq!(value(&state, d1), n(6.0));
+    let blocked = CalcValue::error(calc_doc_model::value::WorksheetErrorCode::Spill);
+    for (merges, spills) in [
+        (vec![area(s, 2, 1, 2, 2)], false),
+        (vec![area(s, 3, 1, 3, 2)], false),
+        (vec![area(s, 4, 1, 4, 2)], true),
+        (vec![area(s, 1, 2, 3, 2)], true),
+        (vec![area(s, 1, 1, 1, 2)], true),
+        (vec![area(s, 4, 1, 4, 2), area(s, 1, 1, 2, 1)], false),
+        (vec![], true),
+    ] {
+        root = edit(
+            &mut state,
+            &root,
+            vec![WorkbookOp::SetMerges {
+                sheet: s,
+                areas: merges.clone(),
+            }],
+        );
+        recalc(&mut state, &root);
+        let expected = if spills { n(1.0) } else { blocked.clone() };
+        assert_eq!(value(&state, a1), expected, "{merges:?}");
+        assert_eq!(state.spill(a1).is_some(), spills, "{merges:?}");
+        let sum = if spills { n(6.0) } else { blocked.clone() };
+        assert_eq!(value(&state, d1), sum, "{merges:?}");
+        let mut fresh = EngineState::new(&root);
+        recalc(&mut fresh, &root);
+        assert_eq!(value(&fresh, a1), value(&state, a1), "opened with {merges:?}");
+    }
 }
 
 /// G5 is a question for Excel, so this prints what the engine does and asserts nothing.
@@ -583,7 +963,6 @@ fn recalc_as_displayed(state: &mut EngineState, root: &ModelRoot, sheet: SheetId
 
 /// N1: a calculation pinned for a save rounds as the live one does.
 #[test]
-#[ignore = "dc-c9oeh"]
 fn n1__a_pinned_calculation_keeps_displayed_precision() {
     let (s, root) = precision_book();
     let (b1, c1) = (at(s, 1, 2), at(s, 1, 3));
@@ -602,6 +981,7 @@ fn n1__a_pinned_calculation_keeps_displayed_precision() {
         Rc::new(RtdLedger::default()),
         ReferenceTracker::new().pin(),
         facts(),
+        Some(as_displayed(s)),
     )
     .unwrap();
     assert_eq!(
@@ -623,7 +1003,6 @@ fn n1__a_pinned_calculation_keeps_displayed_precision() {
 
 /// N2: under precision as displayed, a new number format changes the number.
 #[test]
-#[ignore = "dc-c9oeh"]
 fn n2__a_format_change_rounds_again() {
     let (s, root) = precision_book();
     let (b1, c1) = (at(s, 1, 2), at(s, 1, 3));
@@ -643,9 +1022,34 @@ fn n2__a_format_change_rounds_again() {
     assert_eq!((value(&state, b1), value(&state, c1)), (n(0.33), n(33.0)));
 }
 
+/// N2: only the reformatted formula is calculated again with its readers, the format taken back
+/// gives the first number back, and at full precision a format calculates nothing.
+#[test]
+fn n2__a_format_change_calculates_only_what_it_rounds() {
+    let (s, root) = precision_book();
+    let (b1, c1) = (at(s, 1, 2), at(s, 1, 3));
+    let format = |at, format| vec![WorkbookOp::SetFormat { at, format }];
+    let mut state = EngineState::new(&root);
+    state.set_workbook_facts(Some(Arc::new(Formats { b1, code: "0.0" })));
+    recalc(&mut state, &root);
+    assert_eq!(value(&state, b1), n(1.0 / 3.0), "full precision");
+    let root = edit(&mut state, &root, format(b1, Some(2)));
+    assert!(!state.needs_recalc(&root), "a format at full precision");
+    state.mark_all_pending();
+    recalc_as_displayed(&mut state, &root, s);
+    let root = edit(&mut state, &root, format(c1, Some(2)));
+    assert_eq!(state.stale(&root), Some(vec![c1]), "only C1's format changed");
+    recalc_as_displayed(&mut state, &root, s);
+    let root = edit(&mut state, &root, format(c1, Some(2)));
+    assert!(!state.needs_recalc(&root), "the same format again");
+    let root = edit(&mut state, &root, format(b1, None));
+    assert_eq!(state.stale(&root), Some(vec![b1, c1]));
+    recalc_as_displayed(&mut state, &root, s);
+    assert_eq!((value(&state, b1), value(&state, c1)), (n(0.3), n(30.0)));
+}
+
 /// A3: rebuilding the state keeps the host's settings.
 #[test]
-#[ignore = "dc-gxxk3"]
 fn a3__a_rebuilt_state_keeps_its_threads() {
     let (_, root) = precision_book();
     let mut state = EngineState::new(&root);

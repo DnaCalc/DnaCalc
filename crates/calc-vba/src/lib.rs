@@ -6,7 +6,7 @@ use calc_fml::CallableTable as UserFunctions;
 use calc_func::value::{ArrayShape, CalcArray, CalcValue, CoreRef, ExcelText, WorksheetErrorCode};
 use calc_func::value::{CellKey, ReferenceLike, fold_workbook_name};
 use calc_func::{UserFunction, UserFunctionContext};
-pub use calcvba_host::Backend;
+pub use calcvba_host::{Backend, JitDecline};
 mod context;
 pub mod debug;
 mod descriptor;
@@ -23,12 +23,14 @@ mod projection;
 mod runtime;
 pub mod typelib_table;
 mod virtual_fs;
-pub use dialog::{DialogAnswer, DialogAnswers, DialogCall, InputBoxHandler, MsgBoxHandler};
+pub use dialog::{
+    DialogAnswer, DialogAnswers, DialogCall, DialogHelp, DialogQuestion, DialogReply, InputBoxHandler, MsgBoxHandler,
+};
 pub use office::{
     OfficeModule, OfficeModuleKind, OfficeProject, OfficeReadLimits, OfficeReference,
     read_office_project, read_office_project_for_execution, read_office_project_with,
 };
-pub use context::LoadContext;
+pub use context::{JitReport, LoadContext};
 use runtime::{CodeCache, Module, OwnedSession, Range, SpreadsheetContext, Value};
 use std::{cell::RefCell, collections::BTreeSet, fmt, rc::Rc};
 

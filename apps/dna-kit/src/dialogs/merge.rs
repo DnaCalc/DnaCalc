@@ -9,7 +9,7 @@ use crate::dialog::{Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Targ
 use crate::{InputMode, Session, ViewCommand};
 use calc_skin::grid::Area;
 use calc_skin::query::CellFormatFor;
-use calc_skin::{CellFormatFacts, CellFormatting, HorizontalAlignment, ModelChange, ViewId};
+use calc_skin::{CellFormatFacts, CellFormatting, HorizontalAlignment, ModelChange};
 
 pub const CENTER: &str = "classic.merge-center";
 pub const ACROSS: &str = "classic.merge-across";
@@ -151,7 +151,7 @@ fn run(session: Session, merge: Merge) -> Result<(), String> {
     Ok(())
 }
 
-pub fn commands(view: &ViewId, session: Session) -> Vec<ViewCommand> {
+pub fn commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand> {
     [(CENTER, Merge::Center), (ACROSS, Merge::Across), (CELLS, Merge::Cells), (UNMERGE, Merge::Unmerge)]
         .into_iter()
         .map(|(id, merge)| {

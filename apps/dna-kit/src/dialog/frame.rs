@@ -9,7 +9,7 @@ use super::model::{Choice, Field, FieldId, Focus, KeyAction, Kind, Spec, State, 
 use crate::session::DraftInsertion;
 use crate::{Live, Seam, Session, ViewCommand};
 use calc_skin::grid::{Area, Key, Sheet};
-use calc_skin::{Batch, Change, ModelChange, Operation, Revision, SourceRef, ViewId, WorkbookId};
+use calc_skin::{Batch, Change, ModelChange, Operation, Revision, SourceRef, WorkbookId};
 use dna_skin_runtime::commands::KeyInput;
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
@@ -256,7 +256,7 @@ pub(crate) fn open_with_target(
 }
 
 /// The open commands of these families, with OK and Cancel.
-pub fn commands(view: &ViewId, session: Session, families: &'static [&'static Family]) -> Vec<ViewCommand> {
+pub fn commands(view: &crate::view::Scope, session: Session, families: &'static [&'static Family]) -> Vec<ViewCommand> {
     let mut commands: Vec<_> = families
         .iter()
         .copied()
@@ -541,9 +541,40 @@ pub fn probe(session: Session) -> serde_json::Value {
     dialog
 }
 
-/// The open modal dialog, drawn. A view mounts this once.
+/// The places on the page that can draw the modal dialog, oldest first.
+#[derive(Clone, Copy, Default)]
+struct Overlays {
+    next: StoredValue<u32>,
+    mounted: RwSignal<Vec<u32>>,
+}
+
+/// The overlay the open modal dialog is drawn in. The shell mounts one above every view, before any layout
+/// mounts, and the oldest overlay draws: a layout that brings its own cannot take a dialog out of the
+/// shell's and out of sight.
 pub fn mount(session: Session) -> impl IntoView {
-    mount_where(session, true)
+    let overlays = session.local::<Overlays>();
+    let own = overlays.next.try_update_value(|next| {
+        *next += 1;
+        *next
+    }).expect("session state");
+    overlays.mounted.update(|mounted| mounted.push(own));
+    on_cleanup(move || {
+        overlays.mounted.try_update(|mounted| mounted.retain(|overlay| *overlay != own));
+    });
+    let drawing = Memo::new(move |_| overlays.mounted.with(|mounted| mounted.first() == Some(&own)));
+    Effect::new(move |_| {
+        close_left(session);
+    });
+    view! { <Show when=move || drawing.get()>{mount_where(session, true)}</Show> }
+}
+
+/// Closes a dialog whose workbook is no longer the open one. It acts on the workbook it read.
+pub fn close_left(session: Session) -> bool {
+    let host = session.local::<Host>();
+    let left = session.stamp().is_some_and(|stamp| {
+        host.target.with(|target| target.as_ref().is_some_and(|target| target.workbook != stamp.workbook))
+    });
+    left && untrack(|| close(session))
 }
 
 /// The open docked dialog, drawn. A view mounts this once, above its stage.
@@ -806,7 +837,8 @@ fn control(session: Session, host: Host, family: &'static Family, field: Field) 
     let chosen = move || read(session, |state| state.choice(id).map(str::to_owned)).flatten();
     let choices = Memo::new(move |_| {
         read(session, |state| match state.field(id).map(|field| &field.kind) {
-            Some(Kind::Options(list) | Kind::DropDown(list) | Kind::List(list, _) | Kind::Combo(list)) => list.clone(),
+            Some(Kind::Options(list) | Kind::DropDown(list) | Kind::List(list, _) | Kind::Combo(list)
+                | Kind::Palette { theme: list, .. }) => list.clone(),
             _ => Vec::new(),
         })
         .unwrap_or_default()
@@ -821,6 +853,7 @@ fn control(session: Session, host: Host, family: &'static Family, field: Field) 
         Kind::Spin { .. } => "spin",
         Kind::Combo(_) => "combo",
         Kind::Color { .. } => "color",
+        Kind::Palette { .. } => "palette",
         Kind::Button => "button",
         Kind::Toggle => "toggle",
         Kind::Custom => "custom",
@@ -926,6 +959,53 @@ fn control(session: Session, host: Host, family: &'static Family, field: Field) 
                             host.change(id, Value::Choice(Some(value.trim_start_matches('#').to_ascii_uppercase())));
                         }/>
                 </label>
+            }.into_any()
+        }
+        Kind::Palette { none, .. } => {
+            let swatch = move |value: String, name: String| {
+                let digits = value.rsplit(':').next().unwrap_or_default().to_owned();
+                let picked = value.clone();
+                view! {
+                    <input type="radio" name=id value=value aria-label=name.clone() title=name
+                        class="dna-dialog-swatch" style:--dna-swatch=format!("#{digits}")
+                        disabled=move || !enabled()
+                        prop:checked=move || chosen().as_deref() == Some(picked.as_str())
+                        on:change=pick/>
+                }
+            };
+            let standard = || STANDARD_COLORS[2..].iter();
+            // A color from neither part of the palette shows beside More Colors.
+            let custom = move || chosen().filter(|value| {
+                value != "none" && !standard().any(|(rgb, _)| rgb == value)
+                    && choices.with(|theme| theme.iter().all(|entry| entry.value != *value))
+            });
+            view! {
+                <fieldset class=class data-field=id hidden=hidden>
+                    <legend>{label(field.label)}</legend>
+                    <label><input type="radio" name=id value="none" disabled=move || !enabled()
+                        prop:checked=move || chosen().as_deref() == Some("none") on:change=pick/>{none}</label>
+                    <p>"Theme Colors"</p>
+                    <div class="dna-dialog-swatches">
+                        {move || choices.get().into_iter().map(|entry| swatch(entry.value, entry.label)).collect_view()}
+                    </div>
+                    <p>"Standard Colors"</p>
+                    <div class="dna-dialog-swatches">
+                        {standard().map(|(rgb, name)| swatch((*rgb).into(), (*name).into())).collect_view()}
+                    </div>
+                    <label>"More Colors"
+                        <input type="color" data-field-more=id disabled=move || !enabled()
+                            prop:value=move || format!("#{}", chosen().filter(|value| value != "none")
+                                .and_then(|value| value.rsplit(':').next().map(str::to_owned)).unwrap_or_else(|| "000000".into()))
+                            on:input=move |event| {
+                                let value = event_target_value(&event);
+                                host.change(id, Value::Choice(Some(value.trim_start_matches('#').to_ascii_uppercase())));
+                            }/>
+                        {move || custom().map(|value| {
+                            let digits = value.rsplit(':').next().unwrap_or_default().to_owned();
+                            swatch(value, format!("Custom color #{digits}"))
+                        })}
+                    </label>
+                </fieldset>
             }.into_any()
         }
         Kind::Button => view! {

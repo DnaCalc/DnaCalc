@@ -52,7 +52,7 @@ pub(crate) struct AppState {
     /// `Application.DisplayAlerts`: a flag the application holds; no dialog is shown here.
     pub display_alerts: Cell<bool>,
     /// `Application.EnableCancelKey`: an active macro's setting. Idle Excel reads xlInterrupt.
-    cancel_key: Cell<Option<CancelKey>>,
+    pub(crate) cancel_key: Cell<Option<CancelKey>>,
     /// `Application.StatusBar`: the text set, or None for the default status.
     pub status_bar: RefCell<Option<String>>,
     /// The main application's custom caption, or the default title.
@@ -79,6 +79,8 @@ pub(crate) struct AppState {
     pub custom_undo: RefCell<Option<UndoMacro>>,
     pub next_custom_undo: Cell<u64>,
     pub invoking_undo: Cell<bool>,
+    /// A macro is paused at a prompt: nothing else of the application runs or changes until it goes on.
+    pub macro_waits: Cell<bool>,
 }
 
 impl Default for AppState {
@@ -104,6 +106,7 @@ impl Default for AppState {
             custom_undo: RefCell::default(),
             next_custom_undo: Cell::new(1),
             invoking_undo: Cell::new(false),
+            macro_waits: Cell::new(false),
         }
     }
 }

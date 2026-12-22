@@ -58,6 +58,37 @@ pub(crate) fn automatic_rows(session: Session, grid: NodeRef<Div>) {
     });
 }
 
+/// `Range.AutoFit` in a macro: measure the area it names and answer with the sizes. The host asks with the same
+/// limits as the command below, and it changes the sheet itself.
+pub(crate) fn serve_macros(session: Session, grid: NodeRef<Div>) {
+    use calc_skin::{Service, ServiceOutcome, SurfaceAnswer};
+    use dna_kit::services::{ServiceKind, answer, offer};
+    offer(session, ServiceKind::Fit, move |id, service| {
+        let Service::FitContents { area, rows, .. } = service else {
+            let owner = "dc-rti9g".into();
+            let refused = Refusal::NotModelled { owner, what: "Measuring separate texts".into() };
+            return answer(session, id, SurfaceAnswer::Refused(refused));
+        };
+        let budget = calc_skin::Budget { cells: 65_536, millis: 500, ..dna_kit::PAGE_BUDGET };
+        session.ask_once_with_budget(query::AutoFitContentsFor { area, rows, bands: Vec::new() }, budget, move |result| {
+            let sizes = result.and_then(|contents| {
+                if contents.body.samples.is_empty() {
+                    return Ok(Vec::new());
+                }
+                // Column text is only offered when the Normal digit is seven pixels wide.
+                let digit = (!rows).then_some(7.0);
+                grid.try_get_untracked().flatten().filter(|grid| grid.is_connected())
+                    .and_then(|grid| measure(&grid, digit, &contents.body))
+                    .ok_or(Refusal::StaleSelection)
+            });
+            answer(session, id, match sizes {
+                Ok(sizes) => SurfaceAnswer::Service(ServiceOutcome::Fitted { sizes }),
+                Err(reason) => SurfaceAnswer::Refused(reason),
+            });
+        });
+    });
+}
+
 pub(crate) fn fit(
     session: Session,
     rows: bool,
@@ -171,8 +202,12 @@ fn label_width(text: &str, digit: f64) -> Option<f64> {
 // A column fit uses the Normal digit at 100%. Row fits measure line heights.
 fn measure(grid: &HtmlElement, column_digit: Option<f64>, contents: &AutoFitContents) -> Option<Vec<(u32, f64)>> {
     let document = grid.owner_document()?;
-    let probes = document.create_element("div").ok()?;
+    let probes = document.create_element("div").ok()?.dyn_into::<HtmlElement>().ok()?;
     probes.set_class_name("dna-autofit-probes");
+    let face = |face: Option<&calc_skin::CellFace>, digit| face.map(|face| face.css(1., digit));
+    if let Some(css) = face(contents.normal_face.as_ref(), Some(super::headings::digit(column_digit.unwrap_or(7.)))) {
+        probes.style().set_css_text(&css);
+    }
     let mut elements = Vec::with_capacity(contents.samples.len());
     for sample in &contents.samples {
         let probe = document
@@ -181,7 +216,7 @@ fn measure(grid: &HtmlElement, column_digit: Option<f64>, contents: &AutoFitCont
             .dyn_into::<HtmlElement>()
             .ok()?;
         probe.set_class_name(&format!(
-            "dna-autofit-sample {} {} {}",
+            "dna-autofit-sample {} {} {} {}",
             if sample.font.bold {
                 "dna-font-bold"
             } else {
@@ -197,24 +232,16 @@ fn measure(grid: &HtmlElement, column_digit: Option<f64>, contents: &AutoFitCont
             } else {
                 ""
             },
+            if sample.wrap_width.is_none() && super::alignment::figures(&sample.text) { "dna-number" } else { "" },
         ));
+        if let Some(css) = face(sample.face.as_deref(), None) {
+            probe.style().set_css_text(&css);
+        }
         let style = probe.style();
         if let Some(width) = sample.wrap_width {
             style
                 .set_property("inline-size", &format!("{width}px"))
                 .ok()?;
-        }
-        for (property, border) in [
-            ("border-inline-start", sample.borders.left),
-            ("border-inline-end", sample.borders.right),
-            ("border-block-start", sample.borders.top),
-            ("border-block-end", sample.borders.bottom),
-        ] {
-            if let Some(border) = border {
-                style
-                    .set_property(property, &super::border_css(border))
-                    .ok()?;
-            }
         }
         probe.set_text_content(Some(&sample.text));
         probes.append_child(&probe).ok()?;
@@ -225,8 +252,11 @@ fn measure(grid: &HtmlElement, column_digit: Option<f64>, contents: &AutoFitCont
     for (sample, probe) in contents.samples.iter().zip(elements) {
         let rect = probe.get_bounding_client_rect();
         let pixels = match column_digit {
-            None => rect.height(),
-            Some(digit) if sample.borders.is_empty() && !sample.font.italic => {
+            // Borders lie on the grid lines. Excel gives a row one more pixel for a medium or thick one above or
+            // below, the row's `thickTop` and `thickBot`, and none for a thin one.
+            None => rect.height() + [sample.borders.top, sample.borders.bottom].into_iter().flatten()
+                .filter(|&border| super::borders::width(super::borders::line(border).0) > 1).count() as f64,
+            Some(digit) if sample.face.is_none() && !sample.font.italic => {
                 let mut width = digit_run(&sample.text, digit);
                 if width.is_none() && !sample.font.bold {
                     width = label_width(&sample.text, digit);

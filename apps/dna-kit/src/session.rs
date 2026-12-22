@@ -9,7 +9,7 @@
 //! moves and at no other time, and a component that reads a watch runs again when a frame touches
 //! that watch.
 
-use crate::view::{DockSide, View, ViewCommand};
+use crate::view::{DockSide, DockSpec, PageSpec, View, ViewCommand};
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, Query};
 use calc_skin::{
@@ -18,6 +18,7 @@ use calc_skin::{
     ViewRequest, WorkbookId, WorkbookSummary, WorksheetGeometry,
 };
 use dna_skin_runtime::Live;
+use dna_skin_runtime::workspace::{Source, WindowArrangement};
 use dna_skin_runtime::client::{Changes, Client, EditSession, EditSurface, Seam, Watch, WatchKey, PAGE_BUDGET};
 use dna_skin_runtime::commands::{
     Chord, CommandDescriptor, CommandError, CommandId, CommandSpec, CommandState, CommandTable, Context, Fact, InputMode, Invocation,
@@ -95,7 +96,11 @@ struct Inner {
     summary: Cell<Option<Watch<query::Summary>>>,
     initial_view: ViewId,
     opening_views: RefCell<Option<OpeningViews>>,
+    /// The commands that open what this window does not offer, and why.
+    withheld: RefCell<BTreeMap<String, String>>,
     blocks: RefCell<crate::view::InstalledBlocks>,
+    docks: RefCell<Rc<[DockSpec]>>,
+    pages: RefCell<Vec<PageSpec>>,
     /// The watch on the active cell's entry, which the editor shows and F2 opens.
     entry: Cell<Option<(Key, Watch<query::Formula>)>>,
     geometry: Cell<Option<(Sheet, Watch<query::Geometry>)>>,
@@ -105,6 +110,8 @@ struct Inner {
     opening: RefCell<Option<OpeningEdit>>,
     notebook_profile: RefCell<Option<ViewId>>,
     passive_views: RefCell<Vec<ViewId>>,
+    layouts: RefCell<BTreeMap<ViewId, crate::view::ViewLayout>>,
+    block_cancels: RefCell<Vec<(String, fn(Session) -> bool)>>,
     after_commit: RefCell<Option<Box<dyn FnOnce(Stamp)>>>,
     type_ahead: TypeAhead,
     macro_view: RefCell<Option<Rc<dyn Fn(ViewRequest)>>>,
@@ -181,6 +188,8 @@ pub struct Session {
     skin: RwSignal<(u64, Option<Box<SkinManifest>>)>,
     live_tree_approval: RwSignal<Option<(WorkbookId, dna_ext_sdk::InstalledExtension)>>,
     view: RwSignal<ViewId>,
+    /// What this window offers. `None` in a surface that follows no arrangement.
+    arrangement: RwSignal<Option<WindowArrangement>>,
     tip_path: RwSignal<Option<&'static str>>,
 }
 
@@ -220,13 +229,18 @@ impl Session {
                 summary: Cell::new(None),
                 initial_view: view.clone(),
                 opening_views: RefCell::default(),
+                withheld: RefCell::default(),
                 blocks: RefCell::default(),
+                docks: RefCell::new(Rc::from([])),
+                pages: RefCell::default(),
                 entry: Cell::new(None),
                 geometry: Cell::new(None),
                 state_watches: RefCell::new(None),
                 opening: RefCell::new(None),
                 notebook_profile: RefCell::new(None),
                 passive_views: RefCell::default(),
+                layouts: RefCell::default(),
+                block_cancels: RefCell::default(),
                 after_commit: RefCell::new(None),
                 type_ahead: TypeAhead::default(),
                 macro_view: RefCell::new(None),
@@ -248,6 +262,7 @@ impl Session {
             skin: RwSignal::new((0, None)),
             live_tree_approval: RwSignal::new(None),
             view: RwSignal::new(view),
+            arrangement: RwSignal::new(None),
             tip_path: RwSignal::new(None),
         };
         let summary = session.watch(query::Summary);
@@ -1467,6 +1482,26 @@ impl Session {
         self.inner().blocks.replace(blocks);
     }
 
+    pub(crate) fn install_docks(self, docks: Vec<DockSpec>, pages: Vec<PageSpec>) {
+        let inner = self.inner();
+        inner.docks.replace(docks.into());
+        inner.pages.replace(pages);
+    }
+
+    /// Every panel this window can dock.
+    pub fn docks(self) -> Rc<[DockSpec]> {
+        self.inner().docks.borrow().clone()
+    }
+
+    pub(crate) fn registered_page(self, id: &str) -> Option<PageSpec> {
+        self.inner().pages.borrow().iter().find(|page| page.id == id).cloned()
+    }
+
+    /// How many watches are open. A surface that closes takes its own with it.
+    pub fn open_watches(self) -> usize {
+        self.inner().ticks.borrow().len()
+    }
+
     /// The descriptors of every block a document may place in this window.
     pub fn blocks(self) -> dna_skin_runtime::blocks::Blocks {
         self.inner().blocks.borrow().specs.clone()
@@ -1485,10 +1520,42 @@ impl Session {
         blocks.specs.page_faults(
             page,
             dna_skin_runtime::blocks::Placement {
-                commands: Some(&commands),
+                commands: Some(&*commands),
                 ..dna_skin_runtime::blocks::Placement::page()
             },
         )
+    }
+
+    /// Checks a declaration against this window, as the command line checks one against a full installation.
+    pub fn validate_declaration(self, source: &str) -> Result<dna_skin_runtime::skin::Validated, String> {
+        let inner = self.inner();
+        let blocks = inner.blocks.borrow();
+        let commands = inner.commands.borrow();
+        dna_skin_runtime::skin::validate_in(source, dna_skin_runtime::view::Known {
+            blocks: &blocks.specs,
+            commands: Some(&*commands),
+            panels: Some(&self.panel_ids()),
+            extensions: Some(&crate::live_tree::installed()),
+        })
+    }
+
+    fn panel_ids(self) -> std::collections::BTreeSet<String> {
+        self.docks().iter().map(|dock| dock.id.to_string()).collect()
+    }
+
+    /// Everything this window can place and run, as the command line reads it to check a document. Commands
+    /// that a skin brought are left out: they are that skin's own.
+    pub fn installed(self) -> dna_skin_runtime::view::Installed {
+        use dna_skin_runtime::commands::{Args, Scope};
+        dna_skin_runtime::view::Installed {
+            blocks: self.blocks(),
+            commands: self.inner().commands.borrow().iter()
+                .filter(|spec| spec.about.scope != Scope::Skin)
+                .map(|spec| (spec.id.as_str().to_owned(), Args::from_schema(spec.about.args.schema())))
+                .collect(),
+            panels: self.panel_ids(),
+            extensions: crate::live_tree::installed(),
+        }
     }
 
     /// The first of [`Self::page_faults`] as the message a page shows.
@@ -1497,6 +1564,35 @@ impl Session {
     }
 
     // Views
+
+    pub(crate) fn install_layout(self, view: ViewId, layout: crate::view::ViewLayout) {
+        self.inner().layouts.borrow_mut().insert(view, layout);
+    }
+
+    /// The layout the view on stage declared. It follows the view.
+    pub fn layout(self) -> crate::view::ViewLayout {
+        self.layout_of(&self.view())
+    }
+
+    /// The layout a view declared; a view that is not registered has placed nothing.
+    pub fn layout_of(self, view: &ViewId) -> crate::view::ViewLayout {
+        self.inner().layouts.borrow().get(view).copied().unwrap_or_default()
+    }
+
+    pub(crate) fn install_block_cancels(self, cancels: Vec<(String, fn(Session) -> bool)>) {
+        self.inner().block_cancels.replace(cancels);
+    }
+
+    /// Closes the innermost thing a stage block of the view on stage has open. False when nothing was open.
+    pub fn cancel_stage(self) -> bool {
+        let layout = self.layout_of(&self.view.get_untracked());
+        let cancels = self.inner().block_cancels.borrow().clone();
+        cancels.into_iter().any(|(block, cancel)| layout.places(&block) && cancel(self))
+    }
+
+    fn stage_blocks(self, view: &ViewId) -> Vec<String> {
+        self.layout_of(view).stage.iter().map(|block| (*block).to_owned()).collect()
+    }
 
     pub(crate) fn install_opening_views(self, views: Vec<Rc<dyn View>>) {
         let inner = self.inner();
@@ -1521,11 +1617,14 @@ impl Session {
             if opening.opened == Some(stamp.workbook) {
                 return;
             }
+            // A workbook's own wish counts only where nobody chose, and never opens what is not offered.
             let preferred = match self.peek(|client| client.read(opening.watch)) {
                 Live::Ready(answer) if answer.stamp.workbook == stamp.workbook => {
                     let part = answer.body;
                     part.preferred.clone().filter(|id| {
-                        !part.opaque
+                        self.arrangement.with_untracked(|now| {
+                            now.as_ref().is_none_or(|now| now.source == Source::Default && now.offers(id))
+                        }) && !part.opaque
                             && answer.coverage == Coverage::Complete
                             && opening.views.iter().any(|view| {
                                 view.spec().id == *id && view.can_open_preferred(&part)
@@ -1536,9 +1635,45 @@ impl Session {
                 _ => return,
             };
             opening.opened = Some(stamp.workbook);
-            preferred.unwrap_or_else(|| inner.initial_view.clone())
+            preferred.unwrap_or_else(|| self.first_view())
         };
         self.show(selected);
+    }
+
+    /// The view a window opens on: none when its arrangement offers nothing that can open.
+    fn first_view(self) -> ViewId {
+        self.arrangement.with_untracked(|now| match now {
+            Some(now) => now.resolved.first.clone().unwrap_or_else(|| ViewId(String::new())),
+            None => self.inner().initial_view.clone(),
+        })
+    }
+
+    pub(crate) fn follow_arrangement(self, now: WindowArrangement, withheld: BTreeMap<String, String>) {
+        let first_time = self.arrangement.with_untracked(Option::is_none);
+        self.inner().withheld.replace(withheld);
+        let stays = !first_time && now.offers(&self.view.get_untracked());
+        if self.arrangement.with_untracked(|held| held.as_ref() != Some(&now)) {
+            self.arrangement.set(Some(now));
+        }
+        if !stays {
+            self.show(self.first_view());
+        }
+    }
+
+    /// What this window offers and who decided it.
+    pub fn arrangement(self) -> Option<WindowArrangement> {
+        self.arrangement.get()
+    }
+
+    /// Whether the window may show the view.
+    pub fn offers(self, view: &ViewId) -> bool {
+        self.arrangement.with(|now| now.as_ref().is_none_or(|now| now.offers(view)))
+    }
+
+    /// Whether the command opens something this window offers. True for every command that opens no view or tool.
+    pub fn offers_command(self, command: &str) -> bool {
+        self.arrangement.track();
+        !self.inner().withheld.borrow().contains_key(command)
     }
 
     /// The workbook's authored presentation, including opening preferences.
@@ -1572,6 +1707,10 @@ impl Session {
     pub fn show(self, view: ViewId) {
         let previous = self.view.get_untracked();
         if previous != view {
+            if !view.0.is_empty() && !untrack(|| self.offers(&view)) {
+                self.refuse(Refusal::Invalid { reason: format!("This window does not offer the view {}.", view.0) });
+                return;
+            }
             self.tip_path.set(None);
             self.inner().type_ahead.reset();
             if self.notebook_profile(&previous) && self.edit().is_some() && matches!(self.seam(), Seam::Idle) {
@@ -1581,6 +1720,8 @@ impl Session {
                 self.update(Client::reset_navigation_flags);
             }
             self.view.set(view);
+            // A dialog acts on the view it was opened over.
+            crate::dialog::close(self);
         }
     }
 
@@ -1590,9 +1731,11 @@ impl Session {
         let summary = self.inner().summary.get();
         let view = self.view.get_untracked();
         let mode = self.mode_in(&view);
+        let blocks = self.stage_blocks(&view);
         self.peek(|client| Context {
             view,
             mode,
+            blocks,
             component: None,
             read_only: summary.is_some_and(|watch| match client.read(watch) {
                 Live::Ready(answer) => answer.body.capabilities.read_only,
@@ -1607,6 +1750,7 @@ impl Session {
     pub fn command_state(self, id: &CommandId) -> Option<CommandState> {
         let spec = self.inner().commands.borrow().spec(id).cloned()?;
         self.view.track();
+        self.arrangement.track();
         self.mode();
         Some(self.state_of(&spec, true))
     }
@@ -1694,7 +1838,7 @@ impl Session {
         let active = cells.as_ref().map(|(_, active)| *active);
         let sheet = active.map(|at| Sheet(at.0, at.1));
         let on_sheet = inner.geometry.get().map(|(sheet, _)| sheet) == sheet;
-        spec.state(&context, &StateFacts {
+        let mut state = spec.state(&context, &StateFacts {
             stamp,
             selection_seq: selection.as_ref().map_or(0, |selection| selection.seq),
             format: fact(&format, |facts| Some(facts.active) == active),
@@ -1704,7 +1848,11 @@ impl Session {
                 Fact::Pending => Fact::Pending,
                 Fact::Unsupported => Fact::Unsupported,
             },
-        })
+        });
+        if let Some(reason) = inner.withheld.borrow().get(spec.id.as_str()) {
+            (state.enabled, state.reason) = (false, Some(reason.clone()));
+        }
+        state
     }
 
     pub fn register(
@@ -1872,8 +2020,10 @@ impl Session {
         let workbook = skin.map(|_| self.peek(Client::stamp).map(|stamp| stamp.workbook)
             .ok_or("Open a workbook to try on a skin")).transpose()?;
         let (commands, keymap) = self.skin_layer(skin)?;
+        let classic = ViewId("classic".into());
         let departures = keymap.departures(&Context {
-            view: ViewId("classic".into()), mode: InputMode::Ready, read_only: false, component: None,
+            blocks: self.stage_blocks(&classic), view: classic, mode: InputMode::Ready, read_only: false,
+            component: None,
         }).len();
         *inner.commands.borrow_mut() = commands;
         *inner.keymap.borrow_mut() = keymap;
@@ -1919,8 +2069,10 @@ impl Session {
         mode: InputMode,
     ) -> Result<Option<(CommandId, String)>, String> {
         let (commands, keys) = self.skin_layer(Some(skin))?;
+        let classic = ViewId("classic".into());
         let context = Context {
-            view: ViewId("classic".into()),
+            blocks: self.stage_blocks(&classic),
+            view: classic,
             mode,
             read_only: false,
             component: None,
@@ -2009,6 +2161,8 @@ impl Session {
         // The state every surface shows is read again here, so a key or a sequence meets the same answer a
         // greyed-out control gives. The table is released before the handler runs.
         let bound = inner.commands.borrow().spec(&invocation.command).filter(|spec| spec.state.is_some()).cloned();
+        let withheld = inner.withheld.borrow().get(invocation.command.as_str()).cloned();
+        let handler = withheld.map_or(handler, |reason| Err(CommandError::Refused(reason)));
         let handler = handler.and_then(|run| match bound.map(|spec| self.state_of(&spec, false)) {
             Some(CommandState { enabled: false, reason, .. }) => Err(CommandError::Refused(
                 reason.unwrap_or_else(|| "The command is not available here.".into()),
@@ -2225,6 +2379,7 @@ impl Session {
             .borrow()
             .search(text, &self.context())
             .into_iter()
+            .filter(|spec| !self.inner().withheld.borrow().contains_key(spec.id.as_str()))
             .cloned()
             .collect()
     }

@@ -840,6 +840,16 @@ pub(crate) fn prepare(
                     edits.extend_from_slice(copy.edits());
                     sheet_copy = Some(copy);
                 }
+                ModelChange::SetTabColor { sheet, color } => {
+                    require_current_model(request, base.model)?;
+                    let session = state.session();
+                    let sheet = tab_sheet(session.host(), *sheet)?;
+                    let color = color.as_ref().map(crate::palette::style_color).transpose()?;
+                    edits.extend(session.prepare_workbook_command(calc_host::WorkbookCommand::Sheet {
+                        sheet: Some(sheet),
+                        change: calc_host::SheetChange::SetTabColor(color),
+                    }).map_err(refusal)?);
+                }
                 ModelChange::RenameSheet { sheet, name } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
@@ -2101,6 +2111,14 @@ pub(crate) fn prepare(
                 sheet: Sheet::of(*sheet),
                 before: prior.name().text().to_string_lossy(),
                 after: next.name().text().to_string_lossy(),
+            });
+        }
+        if let CellEdit::TabColor { sheet, .. } = edit
+            && before.definitions().tab_color(*sheet) != after.definitions().tab_color(*sheet)
+        {
+            properties.push(ModelPropertyDiff::Scope {
+                source: SourceRef::Sheet(Sheet::of(*sheet)),
+                property: ModelProperty::Worksheets,
             });
         }
         // A moved, deleted, hidden or unhidden sheet changes the workbook (dc-e0v7r).

@@ -7,6 +7,7 @@ use calc_skin::grid::{Key, Sheet};
 use calc_skin::{Interest, Origin, Packet, SelectionCause, ViewId, WritePolicy, query};
 use calc_skin_host::{Connection, SkinHost};
 use dna_kit::commands::CommandError;
+use dna_kit::page::blocks::Region;
 use dna_kit::{Focus, InputMode, KeyInput, Live, Registry, Seam, Session};
 use leptos::prelude::*;
 use std::cell::RefCell;
@@ -6272,9 +6273,14 @@ fn dc_y5w7h__the_page_refuses_a_document_with_the_command_lines_words_and_checks
         check(serde_json::json!({"kind": "part", "id": "rate", "component": "gauge"})),
         Err("root.children[0].component · Page part rate names the unknown component gauge".into())
     );
-    // Every published block's example mounts here: its commands are in the running table and take the
-    // arguments the example supplies.
-    for spec in page.session.blocks().iter() {
+    // Every block that belongs in a page mounts here: its commands are in the running table and take the
+    // arguments its example supplies. A panel, a page and a dialog belong to a layout, and a page refuses them.
+    let (inside, around): (Vec<_>, Vec<_>) =
+        page.session.blocks().iter().cloned().partition(|spec| spec.regions.contains(&Region::Page));
+    for spec in around {
+        assert!(check(spec.example.clone()).is_err_and(|refusal| refusal.contains("cannot be placed here")), "{}", spec.id);
+    }
+    for spec in inside {
         assert_eq!(check(spec.example.clone()), Ok(()), "{}", spec.id);
     }
 }
@@ -6332,4 +6338,166 @@ fn dc_p3yx5__the_name_box_and_formula_bar_are_blocks_and_entry_needs_neither() {
     page.settle();
     assert_eq!(page.shown(page.at(2, 2)), "75");
     assert!(!session.mode().editing());
+}
+
+/// Native-only: it runs the page against a real host session.
+#[test]
+fn dc_86afj__the_sheet_tabs_are_a_block_whose_commands_are_in_the_running_table() {
+    let page = Page::open();
+    let session = page.session;
+    let spec = dna_shell::workbook::sheet_tabs::block_spec();
+    assert_eq!(session.blocks().get("sheet-tabs"), Some(&spec));
+    let check = |children: serde_json::Value| {
+        let document = serde_json::from_value(serde_json::json!({
+            "schema": "dna.page/1", "title": "Tabs", "root": {"kind": "stack", "children": children}
+        }))
+        .expect("a page");
+        session.validate_page(&document)
+    };
+    // The tabs above the grid, without the New Sheet button.
+    assert_eq!(
+        check(serde_json::json!([
+            {"kind": "part", "id": "tabs", "component": "sheet-tabs", "props": {"show_add": false}},
+            {"kind": "part", "id": "sheet", "component": "grid"},
+        ])),
+        Ok(())
+    );
+    assert_eq!(
+        check(serde_json::json!([
+            {"kind": "part", "id": "tabs", "component": "sheet-tabs", "props": {"overflow": "scroll"}},
+        ])),
+        Err("root.children[0].props.overflow · Page part tabs · sheet-tabs has no overflow property".into())
+    );
+    assert_eq!(
+        check(serde_json::json!([
+            {"kind": "part", "id": "tabs", "component": "sheet-tabs"},
+            {"kind": "part", "id": "more", "component": "sheet-tabs"},
+        ])),
+        Err("root.children[1].component · Page part more · a document takes one sheet-tabs".into())
+    );
+    // The two commands the block names are the ones the tabs run: + adds a sheet after the active one, and
+    // Undo takes it away again.
+    let sheets = || session.summary().expect("a workbook").sheets.len();
+    let before = sheets();
+    for command in &spec.commands {
+        assert!(session.command_descriptors().iter().any(|known| known.id == command.id), "{}", command.id);
+    }
+    session.command("grid.new-worksheet").expect("a new sheet");
+    page.settle();
+    assert_eq!(sheets(), before + 1);
+    assert!(page.press("Ctrl+Z", Focus::Stage));
+    page.settle();
+    assert_eq!(sheets(), before);
+}
+
+/// Native-only: it runs the page against a real host session.
+#[test]
+fn dc_n5uh3__a_page_with_menus_and_toolbars_is_checked_against_the_window_and_its_commands() {
+    let page = Page::open();
+    let session = page.session;
+    let source = |second: &str| {
+        serde_json::json!({
+            "schema": "dna.page/1", "title": "Bars", "root": {"kind": "stack", "children": [
+                {"kind": "part", "id": "main", "component": "menu-bar", "props": {"nodes": [
+                    {"id": "menu.view", "kind": "menu", "label": "View", "mnemonic": "V", "children": [
+                        {"id": "menu.view.bar", "kind": "button", "label": "Formula Bar", "mnemonic": "F",
+                         "command": "shell.toggle-formula-bar"},
+                        {"id": "menu.view.help", "kind": "button", "label": "Help", "mnemonic": second,
+                         "command": "shell.help"},
+                    ]},
+                ]}},
+                {"kind": "part", "id": "standard", "component": "toolbar", "props": {"nodes": [
+                    {"id": "standard.bold", "kind": "toggle", "label": "Bold", "command": "grid.bold"},
+                ]}},
+                {"kind": "part", "id": "second", "component": "toolbar", "props": {"nodes": [
+                    {"id": "second.bold", "kind": "toggle", "label": "Bold", "command": "grid.bold"},
+                ]}},
+            ]}
+        })
+        .to_string()
+    };
+    // The window knows the bar blocks; the published page blocks alone do not.
+    let good = source("H");
+    let validated = session.validate_declaration(&good).expect("the window's blocks include the bars");
+    let dna_kit::page::Document::Page(document) = validated.document else { panic!("a page") };
+    assert_eq!(session.validate_page(&document), Ok(()));
+    assert_eq!(
+        dna_kit::page::validate_declaration(&good).unwrap_err(),
+        "root.children[0].component · Page part main names the unknown component menu-bar"
+    );
+    assert_eq!(
+        session.validate_declaration(&source("f")).unwrap_err(),
+        "root.children[0].props.nodes[0].children[1].mnemonic · Page part main · Node menu.view.help · f is not a letter of its label"
+    );
+    // With the running table, a node's command must be one the window has.
+    let unknown = good.replace("shell.help", "shell.helm");
+    let dna_kit::page::Document::Page(document) = session.validate_declaration(&unknown).unwrap().document else {
+        panic!("a page")
+    };
+    assert_eq!(
+        session.validate_page(&document),
+        Err("root.children[0].props.nodes[0].children[1].command · Page part main · Node menu.view.help · command shell.helm is not available".into())
+    );
+}
+
+#[path = "../../dna-skin-runtime/tests/views/mod.rs"]
+mod views;
+
+/// The command line checks a view against this list, so it must be what a full window registers.
+/// Native-only: it opens the page against a real host session and reads a file.
+#[test]
+fn dc_dyh4q__the_command_line_knows_what_a_full_window_has_registered() {
+    let page = Page::open();
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../dnacalc/data/installation.json");
+    let now = page.session.installed();
+    if std::env::var_os("DNACALC_WRITE_INSTALLATION").is_some() {
+        std::fs::write(path, now.to_json()).unwrap();
+    }
+    let kept = std::fs::read_to_string(path).unwrap_or_default().replace("\r\n", "\n");
+    assert!(
+        kept == now.to_json(),
+        "apps/dnacalc/data/installation.json is not what a window registers. Write it again with \
+         DNACALC_WRITE_INSTALLATION=1 cargo test -p dna-shell --test session the_command_line_knows"
+    );
+    assert_eq!(dna_skin_runtime::view::Installed::from_json(&kept).unwrap(), now);
+}
+
+/// Native-only: it runs the Studio against a real host session.
+#[test]
+fn dc_dyh4q__the_studio_checks_a_view_and_a_refused_one_leaves_the_skin_on_trial_alone() {
+    let page = Page::open();
+    let session = page.session;
+    for source in [views::LEDGER, views::PAGE_ONLY] {
+        let dna_skin_runtime::skin::Document::View(view) = session.validate_declaration(source).unwrap().document else {
+            panic!("a view")
+        };
+        let written = serde_json::to_string(&view).unwrap();
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&written).unwrap(), serde_json::from_str::<serde_json::Value>(source).unwrap());
+        assert_eq!(dna_skin_runtime::view::parse(&written).unwrap(), *view);
+    }
+    let try_on = |source: &str| {
+        session.run(&dna_kit::Invocation { command: "studio.try-on".into(), args: serde_json::json!(source) })
+    };
+    try_on(&serde_json::json!({
+        "schema": "dna.skin/1", "id": "kept", "name": "Kept",
+        "theme": { "base": "cockpit-dark", "density": "working" },
+        "keymap": { "profile": "excel-365-win-en-us", "bindings": [
+            { "when": "mode:ready", "chord": "Ctrl+Shift+Y", "command": "grid.bold" }
+        ] }
+    }).to_string())
+    .unwrap();
+    let bold = || {
+        let known = session.command_descriptors();
+        known.into_iter().find(|known| known.id == "grid.bold").unwrap().chords.len()
+    };
+    let (view, chords) = (session.view(), bold());
+    for case in views::refused() {
+        case.assert(&session.validate_declaration(&case.source).unwrap_err());
+        assert!(try_on(&case.source).is_err(), "{}", case.why);
+        assert_eq!((session.view(), bold()), (view.clone(), chords), "{}", case.why);
+    }
+    for source in [views::LEDGER, views::PAGE_ONLY] {
+        try_on(source).unwrap();
+        assert_eq!((session.view(), bold()), (view.clone(), chords));
+    }
 }

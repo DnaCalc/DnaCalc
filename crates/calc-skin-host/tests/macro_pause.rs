@@ -1,0 +1,439 @@
+//! dc-3uddm (UI_PLAN U3.02): a macro run from a page waits at its prompts and goes on once when each is answered,
+//! while the page stays live and nothing else changes the workbook.
+//! Native-only: loads a VBA project through the shared calc-doc fixture helpers.
+#![cfg(not(target_arch = "wasm32"))]
+
+use calc_host::automation::HostRuntime;
+use calc_host::portability::{HostKind, HostProfile};
+use calc_host::{DocumentEvent, WorkbookEventObserver, HostOptions, HostSession, MemorySource, OpenPolicy};
+use calc_skin::grid::{Area, Key, Sheet};
+use calc_skin::query::{self, Query};
+use calc_skin::*;
+use calc_skin_host::{Connection, SkinHost};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::Arc;
+
+#[path = "../../calc-doc/tests/cdoc_m1_1_support/mod.rs"]
+#[allow(dead_code)]
+mod support;
+#[path = "../../calc-doc/tests/cdoc_m1_1_support/vba_project.rs"]
+#[allow(dead_code)]
+mod vba_project;
+
+const MACRO_FIXTURE: &[u8] = include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/local.xlsm");
+
+/// Counts each statement in column A: A1 before, A2 between and A3 after the prompts; B1 and B2 hold the answers.
+const SOURCE: &str = "Private runs As Long
+Private Sub Bump(ByVal cell As String)
+ Range(cell).Value2 = Range(cell).Value2 + 1
+End Sub
+Public Sub Ask()
+ Dim answer As Long, name As String
+ Application.ScreenUpdating = False
+ Application.EnableCancelKey = 0
+ Bump \"A1\"
+ answer = MsgBox(\"Go on with \" & Range(\"A1\").Value2 & \"?\", 3 + 32 + 256, \"Two prompts\")
+ Range(\"B1\").Value = answer
+ Bump \"A2\"
+ name = InputBox(\"Name\", \"Who\", \"nobody\")
+ Range(\"B2\").Value = \"[\" & name & \"]\"
+ Range(\"B3\").Value = Application.EnableCancelKey
+ Bump \"A3\"
+End Sub
+Public Sub Handled()
+ On Error Resume Next
+ Range(\"C1\").Value = MsgBox(\"One\")
+ Range(\"C2\").Value = Err.Number
+End Sub
+Public Sub Typed()
+ Dim answer As Variant, picked As Range
+ Bump \"A1\"
+ answer = Application.InputBox(\"How many?\", \"Count\", 3, Type:=1)
+ Range(\"B1\").Value2 = TypeName(answer) & \" \" & answer
+ answer = Application.InputBox(\"Name\")
+ Range(\"B2\").Value2 = TypeName(answer) & \" \" & answer
+ Set picked = Application.InputBox(\"Where?\", Default:=Range(\"A1:A2\"), Type:=8)
+ Range(\"B3\").Value2 = picked.Address & \" \" & picked.Cells(1, 1).Value2
+ answer = Application.InputBox(\"Table\", Type:=64 + 4)
+ Range(\"C1\").Value2 = UBound(answer, 1) & \"x\" & UBound(answer, 2) & \" \" & answer(2, 1)
+ answer = Application.InputBox(\"Last\", Type:=1 + 2)
+ Range(\"C2\").Value2 = TypeName(answer) & \" \" & answer
+ Bump \"A2\"
+End Sub
+Public Sub Page()
+ Bump \"A1\"
+ Range(\"C1\").Value2 = \"Hello World\"
+ Columns(3).AutoFit
+ Range(\"B1\").Value2 = Columns(3).ColumnWidth
+ ActiveSheet.PrintOut
+ Bump \"A2\"
+ ActiveSheet.PrintPreview
+ Bump \"A3\"
+ ActiveSheet.PrintOut
+ Range(\"B2\").Value2 = \"done\"
+End Sub
+Public Sub Nested()
+ Range(\"D1\").Value = 1
+End Sub
+";
+
+/// Its prompt is inside an event the macro's write raised, on the host's stack, so it cannot wait.
+const SHEET: &str = "Private Sub Worksheet_Change(ByVal Target As Range)
+ If Target.Address = \"$D$1\" Then Range(\"D2\").Value = MsgBox(\"Nested\")
+End Sub
+";
+
+/// Counts the prints the workbook is told of, and cancels the one after `let_through`.
+#[derive(Default)]
+struct Prints {
+    told: Cell<u32>,
+    let_through: u32,
+}
+
+impl WorkbookEventObserver for Prints {
+    fn document_event(&self, _: &mut HostSession, event: &DocumentEvent, cancel: &mut bool) -> Result<(), String> {
+        if matches!(event, DocumentEvent::BeforePrint) {
+            self.told.set(self.told.get() + 1);
+            *cancel = self.told.get() > self.let_through;
+        }
+        Ok(())
+    }
+}
+
+fn session() -> HostSession {
+    let bytes = vba_project::replace_sources(
+        MACRO_FIXTURE,
+        &[("Module1", SOURCE), ("PrivateModule", "Option Private Module\n"), ("Sheet1", SHEET), ("ThisWorkbook", "")],
+    );
+    HostSession::open_named(
+        Arc::new(MemorySource::new(vba_project::minimal_control(&bytes))),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+        "Prompts.xlsm",
+    )
+    .unwrap()
+}
+
+const BUDGET: Budget = Budget { cells: 1024, nodes: 1024, edges: 1024, bytes: 256 * 1024, millis: 1000 };
+
+struct Bench {
+    runtime: Rc<HostRuntime>,
+    session: Rc<RefCell<HostSession>>,
+    host: SkinHost,
+    page: Connection,
+    next: Cell<u64>,
+}
+
+fn connect(host: &SkinHost) -> Connection {
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
+    page
+}
+
+impl Bench {
+    fn new() -> Self {
+        let runtime = HostRuntime::new();
+        let session = Rc::new(RefCell::new(session()));
+        let issued = runtime.adopt(session.clone());
+        let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
+        let page = connect(&host);
+        let bench = Self { runtime, session, host, page, next: Cell::new(1) };
+        bench.ask(WorkbookRequest::Run(Operation::SetMacroSecurity(MacroSecurity::Guarded))).unwrap();
+        bench
+    }
+    fn send(&self, request: WorkbookRequest) -> (u64, Option<Message>) {
+        let number = self.next.replace(self.next.get() + 1);
+        let packet = Packet { envelope: Envelope::new(number, Message::WorkbookRequest(request)), bytes: None };
+        (number, self.page.handle_later(packet).map(|reply| reply.envelope.message))
+    }
+    fn ask(&self, request: WorkbookRequest) -> Result<WorkbookReply, Refusal> {
+        match self.send(request).1.expect("an immediate reply") {
+            Message::WorkbookReply(reply) => Ok(reply),
+            Message::Failure(reason) => Err(reason),
+            other => panic!("{other:?}"),
+        }
+    }
+    fn start(&self, procedure: &str) -> (u64, Option<Message>) {
+        let procedure = Some(format!("Module1.{procedure}"));
+        let WorkbookReply::MacroReview(review) = self.ask(WorkbookRequest::ReviewMacro { procedure }).unwrap() else {
+            panic!("no review")
+        };
+        self.send(WorkbookRequest::Run(Operation::RunMacro { approval: review.approval.unwrap() }))
+    }
+    fn packets(&self) -> Vec<(u64, Message)> {
+        let packets = self.page.next_packets().unwrap();
+        packets.into_iter().map(|packet| (packet.envelope.request, packet.envelope.message)).collect()
+    }
+    /// The one prompt the page is sent now.
+    fn prompt(&self) -> SurfaceRequest {
+        let mut prompts = self.packets().into_iter().filter_map(|(_, message)| match message {
+            Message::Surface(SurfaceMessage::Open(request)) => Some(request),
+            _ => None,
+        });
+        let prompt = prompts.next().expect("a prompt");
+        assert!(prompts.next().is_none());
+        prompt
+    }
+    fn answer(&self, prompt: &SurfaceRequest, answer: SurfaceAnswer) -> Result<WorkbookReply, Refusal> {
+        let SurfaceRequest { id, incarnation, revision, .. } = *prompt;
+        self.ask(WorkbookRequest::AnswerSurface { id, incarnation, revision, answer })
+    }
+    /// The late reply to request `number`, and the run it reports.
+    fn finished(&self, number: u64) -> Result<MacroRun, Refusal> {
+        let mut replies = self.packets().into_iter().filter(|(request, _)| *request == number);
+        let reply = replies.next().expect("the reply to the run");
+        assert!(replies.next().is_none(), "one reply");
+        match reply.1 {
+            Message::WorkbookReply(WorkbookReply::MacroRun(run)) => Ok(run),
+            Message::Failure(reason) => Err(reason),
+            other => panic!("{other:?}"),
+        }
+    }
+    fn sheet(&self) -> Sheet {
+        Sheet::of(self.session.borrow().host().sheets()[0].id())
+    }
+    fn cell(&self, row: u32, column: u32) -> String {
+        let Sheet(slot, generation) = self.sheet();
+        let at = Key(slot, generation, row, column);
+        let query = query::Cells { interest: Interest::Area(Area(at, at)) };
+        let answer = query::Cells::decode(WorkbookPort::ask(&self.page, query.request(), BUDGET).unwrap()).unwrap();
+        answer.body.cells.first().map(|cell| cell.shown.value.display()).unwrap_or_default()
+    }
+    fn cells(&self) -> [String; 6] {
+        [(1, 1), (2, 1), (3, 1), (1, 2), (2, 2), (3, 2)].map(|(row, column)| self.cell(row, column))
+    }
+    fn summary(&self) -> Result<WorkbookReply, Refusal> {
+        self.ask(WorkbookRequest::Ask { query: WorkbookQuery::Summary, budget: BUDGET })
+    }
+    /// Take the last macro back as one step.
+    fn restore(&self) {
+        let (workbook, entry) = {
+            let session = self.session.borrow();
+            (session.host().skin_stamp().workbook, session.skin_entry_for_restore(false).expect("a step").id)
+        };
+        self.ask(WorkbookRequest::Run(Operation::RestoreCheckpoint { workbook, entry })).unwrap();
+    }
+}
+
+/// `Range.AutoFit` takes the page's measured sizes and printing waits for the page. Each statement and each event runs
+/// once.
+#[test]
+fn a_macro_waits_while_the_page_measures_and_prints() {
+    let bench = Bench::new();
+    let prints = Rc::new(Prints { let_through: 2, ..Prints::default() });
+    let _observing = bench.session.borrow_mut().add_workbook_event_observer(prints.clone());
+    let (run, reply) = bench.start("Page");
+    assert!(reply.is_none(), "{reply:?}");
+    let fit = bench.prompt();
+    let SurfaceBody::Service(Service::FitContents { area, rows: false, .. }) = fit.body else { panic!("{fit:?}") };
+    assert_eq!((area.0.3, area.1.3), (3, 3));
+    // The page reads what it measures while the macro waits.
+    let contents = query::AutoFitContentsFor { area, rows: false, bands: Vec::new() };
+    let contents = query::AutoFitContentsFor::decode(WorkbookPort::ask(&bench.page, contents.request(), BUDGET).unwrap()).unwrap();
+    assert_eq!(contents.body.samples.iter().map(|sample| (sample.band, sample.text.as_str())).collect::<Vec<_>>(), [(3, "Hello World")]);
+    let fitted = |band, size| SurfaceAnswer::Service(ServiceOutcome::Fitted { sizes: vec![(band, size)] });
+    let elsewhere = bench.answer(&fit, fitted(4, 10.0));
+    assert!(matches!(elsewhere, Err(Refusal::SurfaceRefused { why: SurfaceFault::WrongType, .. })), "{elsewhere:?}");
+    bench.answer(&fit, fitted(3, 10.0)).unwrap();
+    let print = bench.prompt();
+    assert!(matches!(print.body, SurfaceBody::Service(Service::PrintSheet { preview: false, sheet, .. }) if sheet == bench.sheet()));
+    assert_eq!(bench.cells(), ["1", "", "", "10", "", ""]);
+    bench.answer(&print, SurfaceAnswer::Service(ServiceOutcome::Printed { pages: 1 })).unwrap();
+    let preview = bench.prompt();
+    assert!(matches!(preview.body, SurfaceBody::Service(Service::PrintSheet { preview: true, .. })));
+    bench.answer(&preview, SurfaceAnswer::Service(ServiceOutcome::Cancelled)).unwrap();
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    // The workbook cancelled the third print, so the page was not asked.
+    assert_eq!(bench.cells(), ["1", "1", "1", "10", "done", ""]);
+    assert_eq!(prints.told.get(), 3);
+}
+
+/// `Application.InputBox` returns what its `Type` asks for, read on the host; an entry of another kind leaves it open.
+#[test]
+fn application_input_box_takes_the_kinds_of_its_type() {
+    let bench = Bench::new();
+    let (run, reply) = bench.start("Typed");
+    assert!(reply.is_none(), "{reply:?}");
+    let entry = |text: &str| SurfaceAnswer::Value(PromptValue::Entry(text.into()));
+    let wrong = |prompt: &SurfaceRequest, text: &str| {
+        let refused = bench.answer(prompt, entry(text));
+        assert!(matches!(refused, Err(Refusal::SurfaceRefused { why: SurfaceFault::WrongType, .. })), "{text}: {refused:?}");
+    };
+    let count = bench.prompt();
+    assert_eq!(count.body, SurfaceBody::Prompt(Prompt::ApplicationInput {
+        title: Some("Count".into()),
+        prompt: "How many?".into(),
+        default: Some(PromptValue::Text("3".into())),
+        position: None,
+        help: None,
+        type_mask: 1,
+    }));
+    wrong(&count, "many");
+    wrong(&count, "TRUE");
+    bench.answer(&count, entry("=A1+11")).unwrap();
+    bench.answer(&bench.prompt(), entry("12")).unwrap();
+    let place = bench.prompt();
+    assert!(matches!(&place.body, SurfaceBody::Prompt(Prompt::ApplicationInput { default: Some(PromptValue::Text(text)), type_mask: 8, .. })
+        if text.ends_with("!$A$1:$A$2")), "{place:?}");
+    wrong(&place, "12");
+    wrong(&place, "nowhere");
+    bench.answer(&place, entry("=$A$1:$B$2")).unwrap();
+    let table = bench.prompt();
+    wrong(&table, "text");
+    bench.answer(&table, entry("={1,2;3,4}")).unwrap();
+    bench.answer(&bench.prompt(), SurfaceAnswer::Cancelled).unwrap();
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.cells(), ["1", "1", "", "Double 12", "String 12", "$A$1:$B$2 1"]);
+    assert_eq!((bench.cell(1, 3), bench.cell(2, 3)), ("2x2 3".into(), "Boolean False".into()));
+}
+
+#[test]
+fn a_macro_goes_on_once_from_each_of_two_prompts() {
+    let bench = Bench::new();
+    let (run, reply) = bench.start("Ask");
+    assert!(reply.is_none(), "{reply:?}");
+    let first = bench.prompt();
+    assert!(first.modal);
+    assert_eq!(first.owner, SurfaceOwner::Macro { procedure: "Module1.Ask".into() });
+    assert_eq!(first.body, SurfaceBody::Prompt(Prompt::MsgBox {
+        title: Some("Two prompts".into()),
+        text: "Go on with 1?".into(),
+        buttons: MsgBoxButtons::YesNoCancel,
+        icon: Some(MsgBoxIcon::Question),
+        default_button: 2,
+        help: None,
+    }));
+    assert_eq!(bench.cells(), ["1", "", "", "", "", ""]);
+
+    // A wrong or a second answer runs nothing.
+    assert!(matches!(bench.answer(&first, SurfaceAnswer::Button(1)), Err(Refusal::SurfaceRefused { why: SurfaceFault::WrongType, .. })));
+    assert_eq!(bench.answer(&first, SurfaceAnswer::Button(7)), Ok(WorkbookReply::Accepted));
+    assert!(bench.answer(&first, SurfaceAnswer::Button(7)).is_err());
+    let second = bench.prompt();
+    assert_eq!(second.body, SurfaceBody::Prompt(Prompt::InputBox {
+        title: Some("Who".into()), prompt: "Name".into(), default: "nobody".into(), position: None, help: None,
+    }));
+    assert_eq!(bench.cells(), ["1", "1", "", "7", "", ""]);
+    bench.answer(&second, SurfaceAnswer::Value(PromptValue::Text("Ada".into()))).unwrap();
+    let done = bench.finished(run).unwrap();
+    assert_eq!((done.error, done.procedure.as_str()), (None, "Module1.Ask"));
+    // EnableCancelKey holds from slice to slice, and ScreenUpdating is back on at the end.
+    assert_eq!(bench.cells(), ["1", "1", "1", "7", "[Ada]", "0"]);
+    assert!(bench.session.borrow().screen_updating());
+    assert!(bench.host.open_surfaces().is_empty() && !bench.runtime.macro_waits());
+
+    // The whole run is one step.
+    bench.restore();
+    assert_eq!(bench.cells(), ["", "", "", "", "", ""]);
+    assert!(bench.session.borrow().skin_history().0.is_empty());
+}
+
+#[test]
+fn the_page_reads_but_nothing_changes_the_workbook_while_a_macro_waits() {
+    let bench = Bench::new();
+    let other_book = {
+        let session = Rc::new(RefCell::new(session()));
+        let issued = bench.runtime.adopt(session);
+        SkinHost::attach(bench.runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap()
+    };
+    let elsewhere = connect(&other_book);
+    let agent = connect(&bench.host);
+    let before = bench.summary().unwrap();
+    let WorkbookReply::Answer(Answer { .. }) = before else { panic!("{before:?}") };
+    let (run, reply) = bench.start("Ask");
+    assert!(reply.is_none());
+    let prompt = bench.prompt();
+
+    assert!(bench.summary().is_ok(), "the page still reads");
+    let sheet = bench.sheet();
+    assert!(bench.ask(WorkbookRequest::AskScroll { sheet }).is_ok());
+    assert!(bench.ask(WorkbookRequest::ReportScroll { sheet, row: 9, column: 2, client_seq: 1, workbook: None }).is_ok());
+    let waiting = |refused: Refusal| matches!(&refused, Refusal::Excel { reason } if reason.contains("waiting for an answer"));
+    assert!(waiting(bench.ask(WorkbookRequest::Run(Operation::Undo)).unwrap_err()));
+    for operation in [Operation::CalculateFull, Operation::SetMacroSecurity(MacroSecurity::Off)] {
+        assert!(waiting(bench.ask(WorkbookRequest::Run(operation)).unwrap_err()));
+    }
+    assert!(waiting(bench.ask(WorkbookRequest::ReviewMacro { procedure: None }).unwrap_err()));
+    // The application is modal: its other connections and its other workbooks wait too.
+    for page in [&agent, &elsewhere] {
+        let request = WorkbookRequest::Run(Operation::CalculateFull);
+        let reply = page.handle(Packet { envelope: Envelope::new(1, Message::WorkbookRequest(request)), bytes: None });
+        let Message::Failure(reason) = reply.envelope.message else { panic!("{reply:?}") };
+        assert!(waiting(reason));
+    }
+    // An answer from another connection is not the macro's.
+    let SurfaceRequest { id, incarnation, revision, .. } = prompt;
+    let request = WorkbookRequest::AnswerSurface { id, incarnation, revision, answer: SurfaceAnswer::Button(6) };
+    let reply = agent.handle(Packet { envelope: Envelope::new(2, Message::WorkbookRequest(request)), bytes: None });
+    assert!(matches!(reply.envelope.message, Message::Failure(Refusal::SurfaceRefused { why: SurfaceFault::Foreign, .. })));
+    assert_eq!(bench.cells(), ["1", "", "", "", "", ""]);
+
+    bench.answer(&prompt, SurfaceAnswer::Button(2)).unwrap();
+    let second = bench.prompt();
+    bench.answer(&second, SurfaceAnswer::Cancelled).unwrap();
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.cells(), ["1", "1", "1", "2", "[]", "0"]);
+    assert!(bench.ask(WorkbookRequest::Run(Operation::CalculateFull)).is_ok());
+}
+
+#[test]
+fn a_page_that_leaves_ends_the_run_where_it_waits() {
+    // The page's client reloads: it says Hello again on the same connection.
+    let mut bench = Bench::new();
+    let (run, _) = bench.start("Ask");
+    bench.prompt();
+    bench.page.welcome().unwrap();
+    assert!(!bench.runtime.macro_waits());
+    assert!(bench.packets().iter().all(|(request, _)| *request != run), "the new client did not ask for the run");
+    assert_eq!(bench.cells(), ["1", "", "", "", "", ""]);
+
+    // The macro runs again from its start, on what the first run left.
+    let (_, reply) = bench.start("Ask");
+    assert!(reply.is_none());
+    bench.prompt();
+    // The connection goes.
+    let next = connect(&bench.host);
+    drop(std::mem::replace(&mut bench.page, next));
+    assert!(!bench.runtime.macro_waits() && bench.host.open_surfaces().is_empty());
+    assert_eq!(bench.cells(), ["2", "", "", "", "", ""]);
+    bench.restore();
+    assert_eq!(bench.cells(), ["1", "", "", "", "", ""]);
+
+    // The host withdraws the prompt: the page is still there and is told.
+    let (run, _) = bench.start("Ask");
+    let prompt = bench.prompt();
+    assert!(bench.host.end_surface(prompt.id, SurfaceEnd::Cancelled));
+    assert!(matches!(bench.finished(run), Err(Refusal::Excel { .. })));
+    assert!(!bench.runtime.macro_waits());
+}
+
+#[test]
+fn on_error_does_not_see_the_wait_and_a_view_that_cannot_show_a_prompt_fails_the_call() {
+    let bench = Bench::new();
+    let (run, _) = bench.start("Handled");
+    let prompt = bench.prompt();
+    bench.answer(&prompt, SurfaceAnswer::Button(1)).unwrap();
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!([bench.cell(1, 3), bench.cell(2, 3)], ["1", "0"]);
+
+    let (run, _) = bench.start("Handled");
+    let prompt = bench.prompt();
+    bench.answer(&prompt, SurfaceAnswer::Refused(Refusal::PolicyRefused)).unwrap();
+    let error = bench.finished(run).unwrap().error;
+    assert!(matches!(error, Some(Refusal::NotAvailableHere { capability: Capability::Vba, .. })), "{error:?}");
+}
+
+/// The typed refusals: a carrier that replies at once, and a prompt inside an event the macro raised.
+#[test]
+fn a_prompt_that_cannot_wait_is_refused() {
+    let bench = Bench::new();
+    let WorkbookReply::MacroReview(review) =
+        bench.ask(WorkbookRequest::ReviewMacro { procedure: Some("Module1.Ask".into()) }).unwrap() else { panic!() };
+    let request = WorkbookRequest::Run(Operation::RunMacro { approval: review.approval.unwrap() });
+    let reply = bench.page.handle(Packet { envelope: Envelope::new(90, Message::WorkbookRequest(request)), bytes: None });
+    let Message::WorkbookReply(WorkbookReply::MacroRun(run)) = reply.envelope.message else { panic!("{reply:?}") };
+    assert!(run.error.is_some());
+    assert_eq!(bench.cells(), ["1", "", "", "", "", ""]);
+    assert!(!bench.runtime.macro_waits() && bench.host.open_surfaces().is_empty());
+}

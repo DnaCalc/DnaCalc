@@ -1,0 +1,17 @@
+{
+  "schema": "dna.view/1",
+  "id": "custom.ledger",
+  "name": "Ledger",
+  "stage": { "id": "main", "block": "grid" },
+  "chrome": {
+    "toolbars": [{
+      "id": "format", "label": "Format",
+      "items": [{ "id": "bold", "kind": "toggle", "label": "Bold", "command": "grid.bold" }]
+    }],
+    "bridge": ["name-box", "formula-bar"],
+    "sheet_tabs": true,
+    "status": ["mode", "aggregates", "zoom"]
+  },
+  "keymap": { "profile": "excel-365-win-en-us", "bindings": [] },
+  "theme": { "base": "cockpit-light", "density": "working" }
+}

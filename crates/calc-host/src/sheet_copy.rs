@@ -81,14 +81,14 @@ fn refused(why: impl ToString) -> SheetCopyRefusal {
     SheetCopyRefusal::Refused(why.to_string())
 }
 
-/// The part of a sheet name before its copy number, and that number: `Sheet1 (4)` is `Sheet1 ` and 4.
+/// The part of a sheet name before its copy number, and that number: `Sheet1 (4)` is `Sheet1 ` and 4, `(2)` is
+/// nothing and 2, and empty brackets count as 0.
 fn numbered(name: &str) -> Option<(&str, u32)> {
     let (base, number) = name.strip_suffix(')')?.rsplit_once('(')?;
-    let digits = !number.is_empty() && number.bytes().all(|c| c.is_ascii_digit());
-    if base.trim_end().is_empty() || !digits {
+    if !number.bytes().all(|c| c.is_ascii_digit()) {
         return None;
     }
-    Some((base, number.parse().ok()?))
+    Some((base, if number.is_empty() { 0 } else { number.parse().ok()? }))
 }
 
 /// Excel's name for a copy (16.0.20625, 2026-12-22, dc-99tlz): `Sheet1 (2)` for `Sheet1`, and a name that ends in
@@ -317,6 +317,9 @@ pub(crate) fn prepare(
         }
         edits.push(CellEdit::ConditionalRules { sheet: added, rules });
     }
+    if let Some(color) = defs.tab_color(source).cloned() {
+        edits.push(CellEdit::TabColor { sheet: added, color: Some(color) });
+    }
     let setup = defs.page_setup(source);
     if setup != Default::default() {
         edits.push(CellEdit::PageSetup { sheet: added, setup });
@@ -496,23 +499,7 @@ fn selection_on_copy(session: &crate::HostSession, source: SheetId, added: Sheet
     };
     let mut selection = Some(session.selection())
         .filter(on_source)
-        .or_else(|| session.remembered_selection(source).filter(on_source))
-        .or_else(|| {
-            let view = session.host().sheet_view(source)?;
-            let (row, column) = view.active_cell?;
-            let active = CellKey::new(source, row, column).ok()?;
-            let mut selection = Selection::cell(active);
-            if let Some((top, left, bottom, right)) = view.selection
-                && let (Ok(first), Ok(last)) =
-                    (CellKey::new(source, top, left), CellKey::new(source, bottom, right))
-                && let Ok(area) = GridArea::new(first, last)
-                && area.contains(active)
-            {
-                selection.areas = vec![area];
-            }
-            Some(selection)
-        })
-        .unwrap_or_else(|| Selection::cell(CellKey::new(source, 1, 1).expect("A1 is in the worksheet")));
+        .unwrap_or_else(|| session.selection_on(source));
     selection.active = selection.active.map(|at| on_sheet(GridArea::cell(at), added).first());
     for area in &mut selection.areas {
         *area = on_sheet(*area, added);

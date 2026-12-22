@@ -4,7 +4,7 @@ use super::command_button;
 use calc_skin::{
     Batch, Change, Coverage, Level, Page, PresentationChange, SkinManifest, TryOnPayload, ViewId, WorkbookId,
 };
-use dna_kit::{DockSide, Invocation, Live, Seam, Session, ViewCommand, commands::CommandId};
+use dna_kit::{DockSide, dock, Invocation, Live, Seam, Session, ViewCommand, commands::CommandId};
 use dna_skin_runtime::skin::{self, Document};
 use leptos::prelude::*;
 
@@ -70,6 +70,8 @@ pub(super) struct Studio {
     editor: RwSignal<bool>,
     source: RwSignal<String>,
     error: RwSignal<Option<String>>,
+    /// The view document that was checked last, and passed.
+    checked: RwSignal<Option<String>>,
     pages: RwSignal<Option<(WorkbookId, Option<String>)>>,
     offer: RwSignal<Option<FileSkin>>,
     preview: RwSignal<Option<Preview>>,
@@ -83,6 +85,7 @@ impl Studio {
             editor: RwSignal::new(false),
             source: RwSignal::new(String::new()),
             error: RwSignal::new(None),
+            checked: RwSignal::new(None),
             pages: RwSignal::new(None),
             offer: RwSignal::new(None),
             preview: RwSignal::new(None),
@@ -274,7 +277,10 @@ impl Studio {
                 self.personal.set(None);
                 self.offer.set(None);
                 self.editor.set(false);
-                session.show(ViewId("classic".into()));
+                let classic = ViewId(calc_skin::Arrangement::CLASSIC.into());
+                if session.offers(&classic) {
+                    session.show(classic);
+                }
                 Ok(())
             }).when("!editing"),
             ViewCommand::global(CLOSE, "Close Customisation Studio", &[], move |_| {
@@ -297,9 +303,18 @@ impl Studio {
             .ok_or("Open a workbook to try on a skin")?
             .workbook;
         self.source.set(source.clone());
-        let validated = skin::validate(&source)?;
+        self.checked.set(None);
+        let validated = session.validate_declaration(&source)?;
         if let Document::Page(page) = &validated.document {
             return self.preview_app_page(session, page);
+        }
+        if let Document::View(view) = &validated.document {
+            // Checked and written out again. Until a view can be opened from here, what is on screen stays.
+            self.source.set(serde_json::to_string_pretty(view).map_err(|error| error.to_string())?);
+            self.checked.set(Some(format!("{} passes every check. Views cannot be opened from the Studio yet.", view.name)));
+            self.error.set(None);
+            self.editor.set(true);
+            return Ok(());
         }
         let appearance = Appearance::from_skin(validated)?;
         let departures = session.set_skin_layer(Some(&appearance.manifest))?;
@@ -569,7 +584,15 @@ impl Studio {
                     {move || {
                         let (_, Some(id)) = open.get()? else { return None };
                         let page = declarations.with(|pages| pages.as_ref()?.get(&id).cloned())?;
-                        Some(render_skin_page(session, page))
+                        Some(view! {
+                            <button type="button" data-command=dock::PLACE on:click=move |_| {
+                                let _ = session.run(&Invocation {
+                                    command: CommandId::new(dock::PLACE),
+                                    args: serde_json::json!({ "panel": id, "side": "right" }),
+                                });
+                            }>"Dock on the right"</button>
+                            {render_skin_page(session, page)}
+                        })
                     }}
                 </aside>
             </Show>
@@ -579,13 +602,13 @@ impl Studio {
     pub(super) fn dock_pages(self, session: Session, side: DockSide) -> impl IntoView {
         let pages = Memo::new(move |_| {
             session.skin_pages().into_iter().filter_map(|(id, page)| {
-                let (_, position, width) = session.skin_panel(&id)?;
-                (position == side).then_some((page, width))
+                let placed = dock::placed(session, &id).filter(|placed| placed.side == side)?;
+                Some((id, page, placed))
             }).collect::<Vec<_>>()
         });
-        move || pages.get().into_iter().map(|(page, width)| view! {
-            <aside class="dna-skin-docked-page"
-                style:width=width.filter(|_| side == DockSide::Right).map(|width| format!("{width}px"))>
+        move || pages.get().into_iter().map(|(id, page, placed)| view! {
+            <aside class="dna-skin-docked-page" data-panel=id.clone() style:width=placed.width_style()>
+                {dock::controls(session, &id, side)}
                 {render_skin_page(session, page)}
             </aside>
         }).collect_view()
@@ -606,10 +629,14 @@ impl Studio {
                         <textarea data-dnacalc="skin-source" data-dna-action-field
                             node_ref=source_field spellcheck="false" rows="16"
                             prop:value=move || self.source.get()
-                            on:input=move |event| self.source.set(event_target_value(&event))>
+                            on:input=move |event| {
+                                self.checked.set(None);
+                                self.source.set(event_target_value(&event));
+                            }>
                         </textarea>
                     </label>
                     <p role="alert">{move || self.error.get()}</p>
+                    <p role="status" data-dnacalc="view-checked">{move || self.checked.get()}</p>
                     {move || {
                         let source = self.source.get();
                         skin::review_theme(&source).ok().map(|report| {
