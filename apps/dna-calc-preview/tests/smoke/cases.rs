@@ -22107,10 +22107,52 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // U2.03 (dc-sei2d), the narrow window: a tab's groups stay in one row, and a group without room is one
+    // button that opens the whole group. Which group gives way first in Excel is not measured; here the last
+    // that is narrower as a button.
+    Case {
+        name: "A narrow window draws ribbon groups as one button each, and the button opens the whole group",
+        actions: &[
+            Action::Window(1900, 1000),
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Wait(Check::Js("a wide window draws Clipboard and Font in full",
+                "['Clipboard', 'Font'].every(name => document.querySelector(`.dna-ribbon-panel > [data-group='${name}']`)?.dataset.narrow === 'false')")),
+            Action::Window(960, 1000),
+            Action::Wait(Check::Js("at 960 Editing is a button, Font is in full, and the groups fit in one row",
+                "(() => { const panel = document.querySelector('.dna-ribbon-panel'); const groups = [...panel.children]; \
+                 const narrow = name => panel.querySelector(`:scope > [data-group='${name}']`).dataset.narrow; \
+                 return narrow('Editing') === 'true' && narrow('Font') === 'false' && panel.dataset.crowded === 'false' \
+                    && groups.at(-1).getBoundingClientRect().right <= panel.getBoundingClientRect().right + 1 \
+                    && groups.every(group => Math.abs(group.getBoundingClientRect().top - groups[0].getBoundingClientRect().top) < 1); })()")),
+            Action::Window(520, 1000),
+            Action::Wait(Check::Attr("[data-dnacalc=ribbon-group][data-group='Font']", "data-narrow", "true")),
+            Action::Wait(Check::Absent("[data-node='h-1']")),
+            Action::Wait(Check::Js("at 520 every group can still be reached",
+                "[...document.querySelector('.dna-ribbon-panel').children].every(group => { const box = group.getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth + 1 && box.width > 0; })")),
+            Action::Click("[data-dnacalc=ribbon-group][data-group='Font'] > [class~='dna-ribbon-group-button']"),
+            Action::Wait(Check::Rendered("[class~='dna-ribbon-flyout'] [data-node='h-1']", true)),
+            Action::Wait(Check::Js("the opened group is inside the window",
+                "(() => { const box = document.querySelector('.dna-ribbon-flyout').getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth + 1; })()")),
+            Action::Wait(Check::Attr("[data-node='h-1']", "aria-pressed", "false")),
+            Action::Click("[data-node='h-1']"),
+            Action::Wait(Check::Attr("[data-node='h-1']", "aria-pressed", "true")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Absent("[class~='dna-ribbon-flyout']")),
+            Action::Click("[data-cell=A1]"),
+            Action::Window(1900, 1000),
+            Action::Wait(Check::Attr("[data-dnacalc=ribbon-group][data-group='Font']", "data-narrow", "false")),
+            Action::Wait(Check::Attr("[data-node='h-1']", "aria-pressed", "true")),
+        ],
+        checks: &[
+            Check::Js("Bold from the opened group was one edit", "__dnaProbe().stamp.model === 1"),
+            Check::Js("wide again, no group is a button that was in full before",
+                "['Clipboard', 'Font'].every(name => document.querySelector(`.dna-ribbon-panel > [data-group='${name}']`)?.dataset.narrow === 'false')"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 578;
+const DIALOG_CASES: usize = 579;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -26620,4 +26662,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-conditional-new-look", 575),
     dialog_single_case("contextual-targets", 576),
     dialog_single_case("classic-home-buttons", 577),
+    dialog_single_case("ribbon-narrow", 578),
 ];
