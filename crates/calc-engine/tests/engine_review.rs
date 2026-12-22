@@ -192,7 +192,6 @@ fn f1(operation: &str, late: bool, budget: WorkBudget) -> CalcValue {
 }
 
 #[test]
-#[ignore = "dc-6l85e"]
 fn f1__a_lifted_operation_survives_a_wait() {
     for (operation, expected) in [("*10", 100.0), ("+1", 12.0)] {
         assert_eq!(
@@ -206,9 +205,52 @@ fn f1__a_lifted_operation_survives_a_wait() {
     }
 }
 
+/// F1 over what the late cell can hold: the operation works on the cell's value, whatever its kind,
+/// and a WEEKNUM element reads the week start the element before it left.
+#[test]
+fn f1__a_late_cell_of_any_kind_is_worked_on() {
+    let run = |formula_a1: &str, producer: &str, late: bool, budget: WorkBudget| {
+        let (ids, entries) = sheets(&["S"]);
+        let s = ids[0];
+        let mut cells = vec![
+            (at(s, 1, 1), formula(formula_a1)),
+            (at(s, 2, 2), number(1.0)),
+            (at(s, 4, 2), number(99.0)),
+            (at(s, 3, 3), formula("D3+0")),
+            (at(s, 3, 4), number(2.0)),
+        ];
+        let producer = format!("IF(C3=2,{producer},0)");
+        if late {
+            cells.push((at(s, 3, 2), formula(&producer)));
+        } else {
+            // A static reference orders the producer first.
+            cells[0].1 = formula(&format!("IF(COUNTA(B3)>0,{formula_a1},0)"));
+            cells.push((at(s, 3, 2), formula(&producer)));
+        }
+        let root = root(entries, cells, dynamic(at(s, 1, 1)));
+        let mut state = EngineState::new(&root);
+        state.set_environment(Some(CalcEnvironment::dates(DateSystem::System1900)));
+        calculate(&mut state, &root, budget);
+        value(&state, at(s, 1, 1))
+    };
+    for formula in [
+        "SUM(INDIRECT(\"B2:B4\")*10)",
+        "SUM(IFERROR(INDIRECT(\"B2:B4\")*10,7))",
+        "SUM(N(INDIRECT(\"B2:B4\")))",
+        "SUM(LEN(INDIRECT(\"B2:B4\")&\"x\"))",
+        "SUM(IFERROR(WEEKNUM(45000,INDIRECT(\"B2:B4\")),1000))",
+    ] {
+        for producer in ["2", "1/0", "\"\"", "\"3\"", "TRUE", "Z9"] {
+            let ready = run(formula, producer, false, WorkBudget::UNLIMITED);
+            for budget in [WorkBudget::UNLIMITED, budget_of_one()] {
+                assert_eq!(run(formula, producer, true, budget), ready, "{formula} over {producer}");
+            }
+        }
+    }
+}
+
 /// F3: WEEKNUM's element history must not depend on where a slice ends.
 #[test]
-#[ignore = "dc-nkkyu"]
 fn f3__lifted_weeknum_ignores_the_budget() {
     let source = "0*SUM(WEEKNUM(45000,{1;1}))+0*SUM(_xlfn.SEQUENCE(2048))+WEEKNUM(45000,{99;99})";
     let run = |budget| {

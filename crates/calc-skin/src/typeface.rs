@@ -1,0 +1,126 @@
+//! A cell's typeface: how a view sizes and spaces it so that text takes the room it takes in Excel.
+use serde::{Deserialize, Serialize};
+use std::fmt::Write as _;
+
+/// A typeface and its size in points, as the workbook stores them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CellFace {
+    pub name: String,
+    pub size: f64,
+}
+
+/// What a view needs to know of a typeface it may not have: a digit's advance and a line's height, both in ems,
+/// and the faces that stand in for it.
+struct Shape {
+    digit: Option<f64>,
+    line: f64,
+    stand_in: &'static str,
+}
+
+/// The heights in points Excel gives a row of one line of Calibri at 96 DPI, by the font's size in points.
+const CALIBRI_ROWS: [(f64, f64); 16] = [
+    (8., 11.25), (9., 12.), (10., 12.75), (11., 15.), (12., 15.75), (14., 18.75), (16., 21.), (18., 23.25),
+    (20., 26.25), (22., 28.5), (24., 31.5), (26., 33.75), (28., 36.), (36., 46.5), (48., 61.5), (72., 93.75),
+];
+
+impl CellFace {
+    fn shape(&self) -> Shape {
+        let shape = |digit, line, stand_in| Shape { digit, line, stand_in };
+        match self.name.to_ascii_lowercase().as_str() {
+            "calibri" | "calibri light" | "carlito" => shape(Some(0.507), 1.2207, "Calibri,Carlito,'Segoe UI',sans-serif"),
+            "aptos narrow" => shape(Some(0.507), 1.2207, "Calibri,Carlito,'Segoe UI',sans-serif"),
+            "arial" | "helvetica" => shape(Some(0.556), 1.149, "Arial,'Liberation Sans',Helvetica,sans-serif"),
+            "times new roman" | "times" => shape(Some(0.5), 1.149, "'Times New Roman','Liberation Serif',serif"),
+            "courier new" | "courier" => shape(Some(0.6), 1.133, "'Courier New','Liberation Mono',monospace"),
+            "consolas" => shape(Some(0.55), 1.171, "monospace"),
+            "cambria" | "georgia" | "garamond" | "book antiqua" => shape(None, 1.2, "serif"),
+            "verdana" => shape(Some(0.636), 1.215, "sans-serif"),
+            "tahoma" => shape(Some(0.546), 1.207, "sans-serif"),
+            "segoe ui" => shape(Some(0.539), 1.33, "sans-serif"),
+            _ => shape(None, 1.2207, "Calibri,Carlito,'Segoe UI',sans-serif"),
+        }
+    }
+
+    /// The font's height in pixels at 96 DPI and `zoom` (1 is 100%): Excel draws whole pixels.
+    pub fn pixels(&self, zoom: f64) -> f64 {
+        let pixels = (self.size * 96. / 72. * zoom).round();
+        if pixels.is_finite() { pixels.clamp(1., 2_000.) } else { 15. }
+    }
+
+    /// The height in pixels at 100% of a row that holds one line of it, and the step between wrapped lines.
+    pub fn line(&self) -> f64 {
+        let shape = self.shape();
+        if shape.line == 1.2207
+            && let Some(&(_, points)) = CALIBRI_ROWS.iter().find(|&&(size, _)| size == self.size)
+        {
+            return points / 0.75;
+        }
+        let pixels = self.pixels(1.);
+        (pixels * shape.line).ceil() + (pixels / 15.).round().max(1.)
+    }
+
+    /// The custom properties the worksheet's stylesheet draws a cell in this face with. `normal_digit` is the
+    /// digit the columns are measured in, for the workbook's Normal face.
+    pub fn css(&self, zoom: f64, normal_digit: Option<f64>) -> String {
+        let shape = self.shape();
+        let pixels = self.pixels(zoom);
+        let mut out = String::from("--dna-cell-family:");
+        if !self.name.is_empty() && !self.name.chars().any(char::is_control) {
+            out.push('\'');
+            // As CSS escapes, so that a name from a file cannot leave its quotes.
+            for c in self.name.chars() {
+                let _ = write!(out, "\\{:x} ", c as u32);
+            }
+            out.push_str("',");
+        }
+        let _ = write!(out, "{};--dna-cell-size:{pixels}px;--dna-cell-line:{}px", shape.stand_in, self.line() * zoom);
+        // Excel spaces digits by whole pixels at 100%: Calibri 11 has 7 pixel digits at a height of 15.
+        let advance = normal_digit.or_else(|| shape.digit.map(|digit| (digit * self.pixels(1.) + 0.35).floor()));
+        let digit = shape.digit.or(normal_digit.map(|digit| digit * zoom / pixels));
+        if let Some(digit) = digit {
+            let _ = write!(out, ";--dna-cell-adjust:ch-width {digit:.4}");
+        } else {
+            out.push_str(";--dna-cell-adjust:none");
+        }
+        match (advance, digit) {
+            (Some(advance), Some(digit)) => {
+                let _ = write!(out, ";--dna-cell-digit:{:.3}px", advance * zoom - digit * pixels);
+            }
+            _ => out.push_str(";--dna-cell-digit:0px"),
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn face(name: &str, size: f64) -> CellFace {
+        CellFace { name: name.into(), size }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn calibri_takes_excels_pixels_digits_and_row_heights() {
+        let normal = face("Calibri", 11.);
+        assert_eq!((normal.pixels(1.), normal.pixels(1.5), normal.line()), (15., 22., 20.));
+        assert_eq!((face("Calibri", 20.).pixels(1.), face("Calibri", 20.).line()), (27., 35.));
+        assert_eq!(face("Arial", 10.).line(), 16.);
+        let css = normal.css(1., Some(7.));
+        assert!(css.contains("--dna-cell-size:15px;--dna-cell-line:20px;--dna-cell-adjust:ch-width 0.5070;--dna-cell-digit:-0.605px"), "{css}");
+        // A face with no known digit keeps the pitch the columns were measured in.
+        let css = face("Yu Gothic", 11.).css(1., Some(8.));
+        assert!(css.contains("--dna-cell-adjust:ch-width 0.5333;--dna-cell-digit:0.000px"), "{css}");
+        assert!(face("Wingdings", 11.).css(1., None).ends_with("--dna-cell-adjust:none;--dna-cell-digit:0px"));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_name_cannot_leave_its_quotes() {
+        let css = face("x';}</style>", 11.).css(1., None);
+        assert!(css.starts_with("--dna-cell-family:'\\78 \\27 \\3b "), "{css}");
+        assert!(!css.contains('<') && !css.contains('}'));
+        assert_eq!(face("Calibri", f64::NAN).pixels(1.), 15.);
+    }
+}

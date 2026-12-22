@@ -383,7 +383,16 @@ pub struct FormatSample {
 /// General's number text narrowed to `available` pixels the way Excel's cell does: rounded to
 /// fewer decimals (never to zero), then in scientific notation with fewer mantissa digits.
 /// `None` when no form fits (Excel shows `#`) or the text is not a plain number.
+/// The text may use a regional decimal separator, and the narrower text uses the same one.
 pub fn narrow_general(text: &str, available: f64, width_of: &dyn Fn(&str) -> f64) -> Option<String> {
+    let mark = text.chars().find(|c| !c.is_ascii_digit() && !matches!(c, '+' | '-' | 'e' | 'E' | '.'));
+    if let Some(mark) = mark {
+        if text.contains('.') {
+            return None;
+        }
+        let regional = |text: &str| text.replace('.', mark.encode_utf8(&mut [0; 4]));
+        return narrow_general(&text.replacen(mark, ".", 1), available, &|text| width_of(&regional(text))).map(|text| regional(&text));
+    }
     let value: f64 = text.parse().ok().filter(|v: &f64| v.is_finite())?;
     if width_of(text) <= available {
         return Some(text.to_owned());
@@ -432,4 +441,21 @@ pub fn narrow_general(text: &str, available: f64, width_of: &dyn Fn(&str) -> f64
         return Some("0".to_owned());
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_a5pyx__a_general_number_narrows_under_a_decimal_comma_too() {
+        let width = |text: &str| text.chars().count() as f64;
+        for (text, room, narrow) in [("12345.678", 7., "12345.7"), ("1.2345E-05", 5., "1E-05"), ("0.333333333", 4., "0.33")] {
+            assert_eq!(narrow_general(text, room, &width).as_deref(), Some(narrow));
+            assert_eq!(narrow_general(&text.replace('.', ","), room, &width), Some(narrow.replace('.', ",")));
+        }
+        assert_eq!(narrow_general("1,234.5", 20., &width), None);
+        assert_eq!(narrow_general("#N/A", 20., &width), None);
+    }
 }

@@ -209,14 +209,10 @@ impl HostRuntime {
                     return Ok(());
                 }
                 let active = crate::automation::WorkbookAutomation::session_active_sheet(session);
-                let selection = match session.remembered_selection(*sheet) {
-                    Some(kept) if active != Some(*sheet) => kept.clone(),
-                    _ if active == Some(*sheet) => return Ok(()),
-                    _ => {
-                        let a1 = calc_value::CellKey::new(*sheet, 1, 1).map_err(|_| failed())?;
-                        Selection { active: Some(a1), areas: vec![calc_value::GridArea::cell(a1)] }
-                    }
-                };
+                if active == Some(*sheet) {
+                    return Ok(());
+                }
+                let selection = session.selection_on(*sheet);
                 match session.dispatch_from(actor.ingress(), SkinIntent::Select(selection)).error {
                     None => Ok(()),
                     Some(_) => Err(failed()),

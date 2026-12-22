@@ -4,6 +4,7 @@ pub mod blocks;
 pub mod client;
 pub mod commands;
 pub mod journal;
+pub mod nodes;
 pub mod skin;
 pub mod workbook;
 pub mod workbook_tiles;

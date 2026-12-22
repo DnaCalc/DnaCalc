@@ -236,7 +236,7 @@ pub(crate) const REFERENCE_DPI: f64 = 96.0;
 
 /// The default font of a workbook: the first cell style's font, else the first font, else
 /// Excel's default (Aptos Narrow 11 when the styles part has no font).
-fn default_font(styles: &StyleTable) -> Option<(&str, f64)> {
+pub(crate) fn default_font(styles: &StyleTable) -> Option<(&str, f64)> {
     let font = styles
         .cell_style_formats
         .first()
