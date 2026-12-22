@@ -350,12 +350,15 @@ impl Connection {
                 let state = self.host.borrow();
                 state.surfaces.open.get(&key.0).and_then(|open| match &open.request.body {
                     SurfaceBody::Prompt(Prompt::ApplicationInput { type_mask, .. }) => {
-                        crate::application_input::read(&state.session(), value, *type_mask)
+                        Some(crate::application_input::read(&state.session(), value, *type_mask, state.runtime.display_alerts()))
                     }
                     _ => None,
                 })
             };
-            *value = read.ok_or(refused(key.0, SurfaceFault::WrongType))?;
+            *value = read.unwrap_or(Err(SurfaceFault::WrongType)).map_err(|why| {
+                let told = self.agreement.borrow().as_ref().is_none_or(|agreed| agreed.minor >= 10);
+                refused(key.0, if told { why } else { SurfaceFault::WrongType })
+            })?;
         }
         let settled = self.host.borrow_mut().surfaces.answer(self.id, key, answer)?;
         run(settled);

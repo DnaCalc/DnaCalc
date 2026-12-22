@@ -5,6 +5,7 @@
 
 use calc_host::automation::HostRuntime;
 use calc_host::portability::{HostKind, HostProfile};
+use calc_host::value::CellKey;
 use calc_host::{DocumentEvent, WorkbookEventObserver, HostOptions, HostSession, MemorySource, OpenPolicy};
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, Query};
@@ -149,7 +150,9 @@ impl Bench {
     fn trusted(module: &str, sheet: &str, workbook: &str) -> Self {
         let runtime = HostRuntime::new();
         let blank = HostSession::open(
-            Arc::new(MemorySource::new(calc_host::blank_package())), &OpenPolicy::default(), HostOptions::default(),
+            Arc::new(MemorySource::new(calc_host::blank_package())),
+            &OpenPolicy::default(),
+            HostOptions { locale: Some(calc_func::locale::format_profile(calc_func::locale::LocaleId::EnUs)), ..Default::default() },
         ).unwrap();
         let session = Rc::new(RefCell::new(blank));
         let issued = runtime.adopt(session.clone());
@@ -309,7 +312,7 @@ fn application_input_box_takes_the_kinds_of_its_type() {
     let entry = |text: &str| SurfaceAnswer::Value(PromptValue::Entry(text.into()));
     let wrong = |prompt: &SurfaceRequest, text: &str| {
         let refused = bench.answer(prompt, entry(text));
-        assert!(matches!(refused, Err(Refusal::SurfaceRefused { why: SurfaceFault::WrongType, .. })), "{text}: {refused:?}");
+        assert!(matches!(refused, Err(Refusal::SurfaceRefused { why: SurfaceFault::Entry { silent: false, .. }, .. })), "{text}: {refused:?}");
     };
     let count = bench.prompt();
     assert_eq!(count.body, SurfaceBody::Prompt(Prompt::ApplicationInput {
@@ -321,7 +324,6 @@ fn application_input_box_takes_the_kinds_of_its_type() {
         type_mask: 1,
     }));
     wrong(&count, "many");
-    wrong(&count, "TRUE");
     bench.answer(&count, entry("=A1+11")).unwrap();
     bench.answer(&bench.prompt(), entry("12")).unwrap();
     let place = bench.prompt();
@@ -337,6 +339,80 @@ fn application_input_box_takes_the_kinds_of_its_type() {
     assert_eq!(bench.finished(run).unwrap().error, None);
     assert_eq!(bench.cells(), ["1", "1", "", "Double 12", "String 12", "$A$1:$B$2 1"]);
     assert_eq!((bench.cell(1, 3), bench.cell(2, 3)), ("2x2 3".into(), "Boolean False".into()));
+}
+
+/// What Excel 16.0.20625 returned for these entries with C5 of sheet One selected and 5 in A1 (dc-6jmhe).
+#[test]
+fn application_input_box_returns_what_excel_does() {
+    use EntryFault as F;
+    let bench = Bench::trusted("Public Sub Kind()
+ Dim got As Variant, shown As String, rows As Long
+ Application.DisplayAlerts = Range(\"H2\").Value2 <> \"quiet\"
+ If Range(\"H1\").Value2 = 8 Then
+  Set got = Application.InputBox(\"?\", Type:=8)
+  shown = \"Range \" & got.Worksheet.Name & got.Address
+ Else
+  got = Application.InputBox(\"?\", Type:=Range(\"H1\").Value2)
+  shown = TypeName(got)
+  If IsArray(got) Then
+   shown = shown & \" \" & UBound(got)
+   On Error Resume Next
+   shown = shown & \"x\" & UBound(got, 2)
+   shown = shown & \" \" & TypeName(got(1, 1)) & \" \" & TypeName(got(2, 1))
+   On Error GoTo 0
+  ElseIf IsError(got) Then
+   shown = shown & \" \" & CStr(got)
+  Else
+   shown = shown & \" \" & got
+  End If
+ End If
+ Range(\"H3\").Value2 = \"[\" & shown & \"]\"
+End Sub
+", "", "");
+    bench.enter(1, 1, "5").unwrap();
+    let five = CellKey::new(bench.sheet().id(), 5, 3).unwrap();
+    bench.session.borrow_mut().dispatch(calc_host::SkinIntent::Select(calc_host::Selection::cell(five)));
+    let entry = |text: &str| SurfaceAnswer::Value(PromptValue::Entry(text.into()));
+    let ask = |kind: u16| {
+        bench.enter(1, 8, &kind.to_string()).unwrap();
+        let (run, reply) = bench.start("Kind");
+        assert!(reply.is_none(), "{kind}: {reply:?}");
+        run
+    };
+    for (kind, text, returned) in [
+        (3, "12", "Double 12"), (3, "\"12\"", "String \"12\""), (3, "abc", "String abc"), (3, "=1+2", "Double 3"),
+        (3, "TRUE", "Double 1"), (3, "50%", "Double 0.5"), (3, "1/2/2026", "String 1/2/2026"), (3, "=$B$2", "Double 0"),
+        (2, "12", "String 12"), (2, "=1+2", "String 3"), (2, "=\"a\"&\"b\"", "String ab"), (2, "abc", "String abc"),
+        (2, "\"12\"", "String \"12\""), (2, "", "String "), (2, "=$B$2", "String "),
+        (0, "=A1+1", "String =R[-4]C[-2]+1"), (0, "=C5+1", "String =RC+1"), (0, "12", "String =12"),
+        (0, "TRUE", "String =TRUE"), (0, "abc", "String =\"abc\""), (0, "=$B$2", "String =R2C2"),
+        (1, "=A1", "Double 5"), (1, "=A1+1", "Double 6"), (1, "TRUE", "Double 1"), (1, "1e3", "Double 1000"), (1, "=$B$2", "Double 0"),
+        (4, "TRUE", "Boolean True"), (4, "true", "Boolean True"), (4, "1", "Boolean True"), (4, "=1=1", "Boolean True"),
+        (4, "0", "Boolean False"), (4, "=$B$2", "Boolean False"),
+        (16, "#N/A", "Error Error 2042"), (16, "=NA()", "Error Error 2042"), (16, "abc", "Error Error 2015"), (16, "=$B$2", "Error Error 2015"),
+        (64, "={1,2;3,4}", "Variant() 2x2 Double Double"), (64, "12", "Variant() 1"), (64, "=A1:B2", "Variant() 2x2 Double Empty"),
+        (64, "A1:A2", "Variant() 2x1 Double Empty"), (64, "=$B$2", "Empty "),
+        (8, "B2", "Range Cases$B$2"), (8, "=B2", "Range Cases$B$2"), (8, "Cases!B2:C3", "Range Cases$B$2:$C$3"),
+    ] {
+        let run = ask(kind);
+        let taken = bench.answer(&bench.prompt(), entry(text));
+        assert!(taken.is_ok(), "{kind} {text}: {taken:?}");
+        assert_eq!(bench.finished(run).unwrap().error, None, "{kind} {text}");
+        assert_eq!(bench.cell(3, 8), format!("[{returned}]"), "{kind} {text}");
+    }
+    for (kind, text, why) in [
+        (1, "abc", F::Number), (4, "abc", F::Logical), (64, "abc", F::Array), (8, "12", F::Reference),
+        (0, "=1+", F::Incomplete), (2, "=1+", F::Incomplete), (1, "", F::Formula), (8, "", F::Formula),
+    ] {
+        for silent in [false, true] {
+            bench.enter(2, 8, if silent { "quiet" } else { "told" }).unwrap();
+            ask(kind);
+            let prompt = bench.prompt();
+            assert_eq!(bench.answer(&prompt, entry(text)),
+                Err(Refusal::SurfaceRefused { id: prompt.id, why: SurfaceFault::Entry { why, silent } }), "{kind} {text}");
+            assert!(bench.host.end_surface(prompt.id, SurfaceEnd::Cancelled));
+        }
+    }
 }
 
 #[test]

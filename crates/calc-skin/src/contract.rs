@@ -27,7 +27,7 @@ use serde::ser::{self, Serialize};
 /// The contract's major version. Sides with different majors do not talk.
 pub const CONTRACT_MAJOR: u32 = 1;
 /// The contract's minor version. Two sides use the lesser of their minors.
-pub const CONTRACT_MINOR: u32 = 9;
+pub const CONTRACT_MINOR: u32 = 10;
 
 /// A named, optional family of messages introduced after 1.0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,6 +79,9 @@ pub const ADDED: &[Added] = &[
     Added { family: "Service", variant: "FitContents", minor: 9, feature: Some(crate::SURFACES) },
     Added { family: "Service", variant: "PrintSheet", minor: 9, feature: Some(crate::SURFACES) },
     Added { family: "ServiceOutcome", variant: "Fitted", minor: 9, feature: Some(crate::SURFACES) },
+    Added { family: "PromptValue", variant: "Empty", minor: 10, feature: Some(crate::SURFACES) },
+    Added { family: "SurfaceFault", variant: "Entry", minor: 10, feature: Some(crate::SURFACES) },
+    Added { family: "EntryFault", variant: "*", minor: 10, feature: Some(crate::SURFACES) },
     surface("Message", "Surface"),
     surface("WorkbookRequest", "AnswerSurface"),
     surface("WorkbookRequest", "SurfaceInput"),
