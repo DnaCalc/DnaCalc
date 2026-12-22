@@ -195,9 +195,9 @@ enum GuessReading {
 }
 
 /// Optional IRR/XIRR guess through worksheet scalar coercion, by the call's [`GuessReading`];
-/// array guesses retain the existing reader. XIRR hands Excel's overflow number on as its stored
-/// NaN so later argument checks still run before the kernel rejects it with `#NUM!` (Excel
-/// 16.0.20625, cfr2 flag-186, flag-188..flag-195).
+/// array guesses retain the existing reader. Excel's overflow number is handed on as its stored
+/// NaN, for the function to judge once its other arguments are read (Excel 16.0.20625, cfr2
+/// flag-186, flag-188..flag-195).
 fn guess(
     site: &Site<'_>,
     a: &[CalcValue],
@@ -698,10 +698,13 @@ ported_shared_family! {
         // #DIV/0!, XIRR({-100,#N/A,50},{45000,45100,-5}) #N/A).
         // Logical guesses are VALUE; IRR's separate call admits them.
         // Excel's overflow number is handed on as stored NaN wherever XIRR reads a number (cfr2
-        // flag-186..flag-204): the guess misses `<= -1.0` and fails in the kernel, a single value
-        // or date reaches the single-pair `#N/A` check, and a pair's value lets later pairs fail
-        // before the kernel returns `#NUM!`.
-        let g = guess(s, a, 2, sv, GuessReading::ToolPak)?;
+        // flag-186..flag-204): a single value or date reaches the single-pair `#N/A` check, and a
+        // pair's value lets later pairs fail before the kernel returns `#NUM!`. As a guess it lies
+        // past every number with its sign, as XNPV's rate does: the negative one is below -1, #NUM!
+        // before any pair is read, and the positive one fails in the kernel, after an error in a
+        // pair (`=XIRR({-100,110},{45000,#DIV/0!},A7)` is #NUM!, flag-390, A7 taken to be the
+        // negative one, as it is in flag-186..flag-204; with the positive one it is #DIV/0!).
+        let g = guess(s, a, 2, sv, GuessReading::ToolPak)?.map(beyond_every_number);
         let values = one_number_as_stored(s, 0, flows(s, a, 0, sv)?)?;
         let dates = one_number_as_stored(s, 1, flows(s, a, 1, sv)?)?;
         if g.is_some_and(|value| value <= -1.0) { return fail(W::Num); }
@@ -897,6 +900,12 @@ mod tests {
         assert_eq!(call(&[col(vec![pos_overflow(), n(55.0), n(65.0)]), d_vals()]).unwrap(), err(W::Num));
         assert_eq!(call(&[c_vals(), d_vals(), neg_overflow()]).unwrap(), err(W::Num));
         assert_eq!(call(&[col(vec![n(-100.0), n(110.0)]), col(vec![n(45000.0), err(W::Div0)]), pos_overflow()]).unwrap(), err(W::Div0));
+        // The guess's domain is judged before the pairs are read, and the negative number is below
+        // it (flag-390), as -1 is.
+        for guess in [neg_overflow(), n(-1.0)] {
+            let dates = col(vec![n(45000.0), err(W::Div0)]);
+            assert_eq!(call(&[col(vec![n(-100.0), n(110.0)]), dates, guess]).unwrap(), err(W::Num));
+        }
         assert_eq!(call(&[err(W::NA), d_vals(), pos_overflow()]).unwrap(), err(W::NA));
         assert_eq!(call(&[text("x"), d_vals(), pos_overflow()]).unwrap(), err(W::Value));
         assert_eq!(call(&[c_vals(), col(vec![n(45000.0), text("x"), n(45365.0)]), pos_overflow()]).unwrap(), err(W::Value));

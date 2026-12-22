@@ -567,6 +567,10 @@ const CRITERION_CHECKS: &[&str] = &[
 // YIELD passes it over too: with f `YIELD(45000,46000,0.05,95,100,2,1)` or `(...,97,...)` the
 // formula is 1, and `=IF(C1,1,2)*0+YIELD(45000,46000,0.05,95,100,2,1)` is 0.07036322150603196
 // (cfr2 flag-264, flag-265, flag-274).
+// RATE and XIRR pass it over: with f `RATE(10,-100,1000)`, `RATE(2.5,-100,200)` or
+// `XIRR({-100,110},{45000,45365})` the formula is 1, with `RATE(10,100,1000)`, #NUM!,
+// `RATE(10,-100,1000,0,0,-2)`, #VALUE!, or `RATE(10,-100,1000,K1)`, K1 an error, 11, and
+// `=IF(J1,1,2)*0+RATE(10,-100,1000)` is -1.963351707292562E-10 (cfr2 flag-324, flag-352, flag-400).
 // COUPNUM lowers it, unlike its siblings: with f `COUPNUM(46000,45000,2,1)`, #NUM!,
 // `COUPNUM(#N/A,46000,2,1)` or `COUPNUM("x",46000,2,1)` the formula is 10 (cfr2 flag-143,
 // flag-281), a ToolPak function reading its own arguments. Inside a criterion it is checked, and
@@ -603,11 +607,11 @@ const FORMULA_PASSES: &[&str] = &[
     "NORMDIST", "NORMINV", "NORMSDIST", "NORMSINV", "NPV", "NUMBERVALUE", "OFFSET", "PDURATION", "PERCENTRANK",
     "PERCENTRANK.EXC", "PERCENTRANK.INC", "PHI", "PHONETIC", "PMT", "POISSON", "POISSON.DIST", "POWER", "PPMT",
     "PRICE", "PRICEDISC", "PRICEMAT", "PROPER", "PV", "QUOTIENT", "RADIANS", "RANK", "RANK.AVG", "RANK.EQ",
-    "RECEIVED", "REPLACE", "REPLACEB", "RRI", "SEARCH", "SEARCHB", "SEQUENCE", "SIGN", "SKEW", "SKEW.P", "SLN",
+    "RATE", "RECEIVED", "REPLACE", "REPLACEB", "RRI", "SEARCH", "SEARCHB", "SEQUENCE", "SIGN", "SKEW", "SKEW.P", "SLN",
     "SORT", "SORTBY", "SQRTPI", "STANDARDIZE", "SUBSTITUTE", "SUMSQ", "SWITCH", "SYD", "T", "T.DIST", "T.DIST.2T",
     "T.DIST.RT", "T.INV.2T", "T.TEST", "TDIST", "TEXT", "TEXTSPLIT", "TINV", "TRANSPOSE", "TREND", "TTEST",
-    "UNIQUE", "UPPER", "USDOLLAR", "VALUE", "VLOOKUP", "VSTACK", "WEEKNUM", "WEIBULL", "WEIBULL.DIST", "XLOOKUP",
-    "XMATCH", "XNPV", "YEARFRAC", "YIELD", "YIELDDISC", "YIELDMAT", "Z.TEST", "ZTEST", "^",
+    "UNIQUE", "UPPER", "USDOLLAR", "VALUE", "VLOOKUP", "VSTACK", "WEEKNUM", "WEIBULL", "WEIBULL.DIST", "XIRR",
+    "XLOOKUP", "XMATCH", "XNPV", "YEARFRAC", "YIELD", "YIELDDISC", "YIELDMAT", "Z.TEST", "ZTEST", "^",
 ];
 
 const FORMULA_CLEARS: &[&str] = &[
@@ -963,6 +967,62 @@ mod tests {
         });
         assert_eq!(result.ok(), Some(CalcValue::number(0.07036322150603196)));
         assert!(status.is_raised());
+    }
+
+    /// Excel (cfr2 flag-324, flag-352, flag-400), a formula's status raised:
+    /// `=IF(J1,1,2)*0+IFERROR((RATE(10,-100,1000)="")*0,10)+IFERROR(ROUND(5,0)*0,1)` is 1, alike with
+    /// `XIRR({-100,110},{45000,45365})`, and 11 with `RATE(10,100,1000)` or a guess of -2: RATE and
+    /// XIRR give the answer they give with the status clear, an error too, and pass it over. In a
+    /// criterion they are checked.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn rate_and_xirr_pass_a_formula_status_over() {
+        let n = CalcValue::number;
+        let error = CalcValue::error;
+        let row = |cells: [f64; 2]| {
+            CalcValue::array(crate::value::CalcArray::from_rows(vec![cells.map(n).to_vec()]).expect("a row"))
+        };
+        let calls = [
+            ("RATE", vec![n(10.0), n(-100.0), n(1000.0)], Some(n(-1.963351707292562e-10))),
+            ("RATE", vec![n(10.0), n(100.0), n(1000.0)], Some(error(WorksheetErrorCode::Num))),
+            (
+                "RATE",
+                vec![n(10.0), n(-100.0), n(1000.0), n(0.0), n(0.0), n(-2.0)],
+                Some(error(WorksheetErrorCode::Value)),
+            ),
+            ("XIRR", vec![row([-100.0, 110.0]), row([45000.0, 45365.0])], None),
+        ];
+        for (name, arguments, recorded) in calls {
+            let entry = crate::catalogue::catalogue()
+                .entries()
+                .find(|target| target.entry.spelling == name)
+                .expect("declared")
+                .entry;
+            let crate::catalogue::Kernel::Eager(kernel) = entry.kernel else {
+                panic!("{name} is eager");
+            };
+            let worked = |status: &FloatStatus| {
+                let numeric = crate::value::NumericMode::Fast;
+                let mut services = EvalServices::new(&numeric).with_float_status(status);
+                call(entry, &mut services, &arguments, |services| kernel(&arguments, services)).expect("worked out")
+            };
+            let status = FloatStatus::formula();
+            let clear = worked(&status);
+            match recorded {
+                Some(answer) => assert_eq!(clear, answer, "{name}"),
+                None => assert!(clear.as_error().is_none(), "{name}"),
+            }
+            assert!(!status.is_raised(), "{name}");
+            status.raise();
+            assert_eq!(worked(&status), clear, "{name}");
+            assert!(status.is_raised(), "{name}");
+
+            let status = FloatStatus::criterion();
+            status.raise();
+            let in_criterion = clear.as_error().unwrap_or(WorksheetErrorCode::Num);
+            assert_eq!(worked(&status), error(in_criterion), "{name}");
+            assert!(!status.is_raised(), "{name}");
+        }
     }
 
     /// Excel (cfr2 fx-fn-avt-5, a formula's status raised): MAX given #N/A in its list hands it on
