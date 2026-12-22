@@ -350,9 +350,9 @@ pub enum WorkbookQuery {
     },
     /// The theme colors a color palette offers in this workbook. New in 1.8.
     ColorPalette,
-    /// The table styles that the table at `at`, or a new one, can have. New in 1.26.
+    /// The table styles that the table at `at`, or a new one, can have. New in 1.27.
     TableStyles { at: Key },
-    /// The cell styles that a cell can have. New in 1.26.
+    /// The cell styles that a cell can have. New in 1.27.
     CellStyles { at: Key },
     /// What the workbook's file states of it as a document: title, author, dates. New in 1.14.
     Properties,
@@ -1284,16 +1284,16 @@ pub enum ModelChange {
         selected: Area,
         /// "My table has headers": unticked, Excel inserts a header row (Column1, Column2, ...) above the range.
         headers: bool,
-        /// The name of its style; Excel's default when it is not given. New in 1.26.
+        /// The name of its style; Excel's default when it is not given. New in 1.27.
         #[serde(default)]
         style: Option<String>,
     },
-    /// Format as Table on a cell of a table: the table at `at` gets the style `style`. New in 1.26.
+    /// Format as Table on a cell of a table: the table at `at` gets the style `style`. New in 1.27.
     StyleTable {
         at: Key,
         style: String,
     },
-    /// Cell Styles: the cells get the cell style `style`. New in 1.26.
+    /// Cell Styles: the cells get the cell style `style`. New in 1.27.
     ApplyCellStyle {
         areas: Vec<Area>,
         style: String,
