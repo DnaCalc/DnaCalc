@@ -1,0 +1,97 @@
+thousands	format	cell value	kind	cell shows	F2 shows	after Enter	value after	kind after	format after	note
+space	General	0.0001	Double	0.0001	0.0001	kept				
+space	General	1E-09	Double	0.000000001	0.000000001	kept				
+space	General	1E-10	Double	1E-10	0.0000000001	kept				
+space	General	1.5E-10	Double	1.5E-10	0.00000000015	kept				
+space	General	1.5E-20	Double	1.5E-20	1.5E-20	kept			0.00E+00	
+space	General	1.5E-19	Double	1.5E-19	1.5E-19	kept			0.00E+00	
+space	General	1.23456E-15	Double	1.23456E-15	1.23456E-15	kept			0.00E+00	
+space	General	0.000123456789012345	Double	0.000123457	0.000123456789012345	kept				
+space	General	1.23456789012345E-05	Double	1.23457E-05	0.0000123456789012345	kept				
+space	General	1.23456789012345E-06	Double	1.23457E-06	1.23456789012345E-06	kept			0.00E+00	
+space	General	1.2345678E-12	Double	1.23457E-12	0.0000000000012345678	kept				
+space	General	1.23456789E-15	Double	1.23457E-15	1.23456789E-15	kept			0.00E+00	
+space	General	9.99999999999999E+20	Double	1E+21	999999999999999000000	kept				
+space	General	1E+20	Double	1E+20	100000000000000000000	kept				
+space	General	-1E-10	Double	-1E-10	-0.0000000001	kept				
+space	General	-1.5E-20	Double	-1.5E-20	-1.5E-20	kept			0.00E+00	
+space	0%	0.0001	Double	0%	0.01%	kept				
+space	0%	1E-09	Double	0%	0.0000001%	kept				
+space	0%	1E-10	Double	0%	0.00000001%	kept				
+space	0%	1.5E-10	Double	0%	0.000000015%	kept				
+space	0%	1.5E-20	Double	0%	0.0000000000000000015%	kept				
+space	0%	1.5E-19	Double	0%	0.000000000000000015%	kept				
+space	0%	1.23456E-15	Double	0%	0.000000000000123456%	kept				
+space	0%	0.000123456789012345	Double	0%	0.0123456789012345%	kept				
+space	0%	1.23456789012345E-05	Double	0%	0.00123456789012345%	kept				
+space	0%	1.23456789012345E-06	Double	0%	0.000123456789012345%	kept				
+space	0%	1.2345678E-12	Double	0%	0.00000000012345678%	kept				
+space	0%	1.23456789E-15	Double	0%	1.23456789E-13%	kept			0.00E+00	
+space	0%	9.99999999999999E+20	Double	99999999999999900000000%	9.99999999999999E+22%	kept			0.00E+00	
+space	0%	1E+20	Double	10000000000000000000000%	1E+22%	kept			0.00E+00	
+space	0%	-1E-10	Double	0%	-0.00000001%	kept				
+space	0%	-1.5E-20	Double	0%	-0.0000000000000000015%	kept				
+space	0.00	0.0001	Double	0.00	0.0001	kept				
+space	0.00	1E-09	Double	0.00	0.000000001	kept				
+space	0.00	1E-10	Double	0.00	0.0000000001	kept				
+space	0.00	1.5E-10	Double	0.00	0.00000000015	kept				
+space	0.00	1.5E-20	Double	0.00	1.5E-20	kept				
+space	0.00	1.5E-19	Double	0.00	1.5E-19	kept				
+space	0.00	1.23456E-15	Double	0.00	1.23456E-15	kept				
+space	0.00	0.000123456789012345	Double	0.00	0.000123456789012345	kept				
+space	0.00	1.23456789012345E-05	Double	0.00	0.0000123456789012345	kept				
+space	0.00	1.23456789012345E-06	Double	0.00	1.23456789012345E-06	kept				
+space	0.00	1.2345678E-12	Double	0.00	0.0000000000012345678	kept				
+space	0.00	1.23456789E-15	Double	0.00	1.23456789E-15	kept				
+space	0.00	9.99999999999999E+20	Double	999999999999999000000.00	999999999999999000000	kept				
+space	0.00	1E+20	Double	100000000000000000000.00	100000000000000000000	kept				
+space	0.00	-1E-10	Double	0.00	-0.0000000001	kept				
+space	0.00	-1.5E-20	Double	0.00	-1.5E-20	kept				
+,	General	0.0001	Double	0.0001	0.0001	kept				
+,	General	1E-09	Double	0.000000001	0.000000001	kept				
+,	General	1E-10	Double	1E-10	0.0000000001	kept				
+,	General	1.5E-10	Double	1.5E-10	0.00000000015	kept				
+,	General	1.5E-20	Double	1.5E-20	1.5E-20	kept			0.00E+00	
+,	General	1.5E-19	Double	1.5E-19	1.5E-19	kept			0.00E+00	
+,	General	1.23456E-15	Double	1.23456E-15	1.23456E-15	kept			0.00E+00	
+,	General	0.000123456789012345	Double	0.000123457	0.000123456789012345	kept				
+,	General	1.23456789012345E-05	Double	1.23457E-05	0.0000123456789012345	kept				
+,	General	1.23456789012345E-06	Double	1.23457E-06	1.23456789012345E-06	kept			0.00E+00	
+,	General	1.2345678E-12	Double	1.23457E-12	0.0000000000012345678	kept				
+,	General	1.23456789E-15	Double	1.23457E-15	1.23456789E-15	kept			0.00E+00	
+,	General	9.99999999999999E+20	Double	1E+21	999999999999999000000	kept				
+,	General	1E+20	Double	1E+20	100000000000000000000	kept				
+,	General	-1E-10	Double	-1E-10	-0.0000000001	kept				
+,	General	-1.5E-20	Double	-1.5E-20	-1.5E-20	kept			0.00E+00	
+,	0%	0.0001	Double	0%	0.01%	kept				
+,	0%	1E-09	Double	0%	0.0000001%	kept				
+,	0%	1E-10	Double	0%	0.00000001%	kept				
+,	0%	1.5E-10	Double	0%	0.000000015%	kept				
+,	0%	1.5E-20	Double	0%	0.0000000000000000015%	kept				
+,	0%	1.5E-19	Double	0%	0.000000000000000015%	kept				
+,	0%	1.23456E-15	Double	0%	0.000000000000123456%	kept				
+,	0%	0.000123456789012345	Double	0%	0.0123456789012345%	kept				
+,	0%	1.23456789012345E-05	Double	0%	0.00123456789012345%	kept				
+,	0%	1.23456789012345E-06	Double	0%	0.000123456789012345%	kept				
+,	0%	1.2345678E-12	Double	0%	0.00000000012345678%	kept				
+,	0%	1.23456789E-15	Double	0%	1.23456789E-13%	kept			0.00E+00	
+,	0%	9.99999999999999E+20	Double	99999999999999900000000%	9.99999999999999E+22%	kept			0.00E+00	
+,	0%	1E+20	Double	10000000000000000000000%	1E+22%	kept			0.00E+00	
+,	0%	-1E-10	Double	0%	-0.00000001%	kept				
+,	0%	-1.5E-20	Double	0%	-0.0000000000000000015%	kept				
+,	0.00	0.0001	Double	0.00	0.0001	kept				
+,	0.00	1E-09	Double	0.00	0.000000001	kept				
+,	0.00	1E-10	Double	0.00	0.0000000001	kept				
+,	0.00	1.5E-10	Double	0.00	0.00000000015	kept				
+,	0.00	1.5E-20	Double	0.00	1.5E-20	kept				
+,	0.00	1.5E-19	Double	0.00	1.5E-19	kept				
+,	0.00	1.23456E-15	Double	0.00	1.23456E-15	kept				
+,	0.00	0.000123456789012345	Double	0.00	0.000123456789012345	kept				
+,	0.00	1.23456789012345E-05	Double	0.00	0.0000123456789012345	kept				
+,	0.00	1.23456789012345E-06	Double	0.00	1.23456789012345E-06	kept				
+,	0.00	1.2345678E-12	Double	0.00	0.0000000000012345678	kept				
+,	0.00	1.23456789E-15	Double	0.00	1.23456789E-15	kept				
+,	0.00	9.99999999999999E+20	Double	999999999999999000000.00	999999999999999000000	kept				
+,	0.00	1E+20	Double	100000000000000000000.00	100000000000000000000	kept				
+,	0.00	-1E-10	Double	0.00	-0.0000000001	kept				
+,	0.00	-1.5E-20	Double	0.00	-1.5E-20	kept				

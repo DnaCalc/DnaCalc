@@ -22214,11 +22214,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-field='conditional.kind'] [value='all']"),
             Action::Choose("[data-field='conditional.format-style']", "Data Bar"),
             Action::Wait(Check::Rendered("[data-field='conditional.bar-color']", true)),
+            Action::Choose("[data-field='conditional.bar-minimum']", "Lowest value"),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dialog='conditional-new-rule']")),
-            Action::Wait(Check::Js("the highest value has a bar and the lowest none", "(() => { \
+            Action::Wait(Check::Js("the highest value has a solid bar and the lowest none", "(() => { \
                 const paint = at => getComputedStyle(document.querySelector(`[data-cell=${at}]`)).backgroundImage; \
-                return paint('A3').includes('linear-gradient(90deg') && !paint('A1').includes('90deg'); })()")),
+                const solid = 'linear-gradient(rgb(99, 142, 198) 0px'; \
+                return paint('A3').includes(solid) && !paint('A3').includes('90deg') && !paint('A1').includes(solid); })()")),
             Action::Keys("grid", "\u{e03a}hln"),
             Action::Wait(Check::Rendered("[data-dialog='conditional-new-rule'][data-dialog-ready='true']", true)),
             Action::Click("[data-field='conditional.kind'] [value='all']"),
