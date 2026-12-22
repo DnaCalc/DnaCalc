@@ -107,7 +107,7 @@ Profile `excel-365-win-en-us`. Layers, first to win: safety, editor, component, 
 
 ## Commands
 
-67 of 638 commands say what they do (`does` in the catalogue, from `apps/dnacalc/data/command-notes.json`).
+122 of 638 commands say what they do (`does` in the catalogue, from `apps/dnacalc/data/command-notes.json`).
 
 | Command | Label | What it does | Arguments | Runs when | State | Keys (layer) | Office | Needs |
 |---|---|---|---|---|---|---|---|---|
@@ -131,25 +131,25 @@ Profile `excel-365-win-en-us`. Layers, first to win: safety, editor, component, 
 | `app.review-scenario` | Review saved scenario |  | `{}` | view:app && writable |  |  |  |  |
 | `app.save-scenario` | Save as scenario |  | `{}` | view:app && writable |  |  |  |  |
 | `app.try-page` | Try on an App page |  | `{}` | !editing |  |  |  |  |
-| `arrange.apply` | Apply the arranged views |  |  | !editing |  |  |  |  |
-| `arrange.cancel` | Cancel arranging the views |  |  |  |  |  |  |  |
-| `arrange.close-window` | Close the window |  |  |  |  |  |  |  |
-| `arrange.discard-suggestion` | Discard the suggested views |  |  |  |  |  |  |  |
-| `arrange.dismiss` | Dismiss the note on saved views |  |  |  |  |  |  |  |
-| `arrange.keep-mine` | Save my views over another window's |  |  |  |  |  |  |  |
-| `arrange.keep-suggestion-for-file` | Keep the suggested views for the file |  |  | !editing && writable |  |  |  |  |
-| `arrange.keep-suggestion-for-me` | Keep the suggested views for me |  |  | !editing |  |  |  |  |
-| `arrange.offer-suggestion-again` | Show the workbook's suggested views again |  |  |  |  |  |  |  |
-| `arrange.open` | Arrange views… |  |  | !editing |  |  |  |  |
-| `arrange.reload-settings` | Use the saved views |  |  |  |  |  |  |  |
-| `arrange.rename-suggested-view` | Give a suggested view another ID |  | `{"additionalProperties":false,"properties":{"id":{"type":"string"},"view":{"type":"string"}},"required":["view","id"],"type":"object"}` |  |  |  |  |  |
-| `arrange.repair-settings` | Repair my saved views |  |  |  |  |  |  |  |
-| `arrange.reset-settings` | Reset my saved views |  |  |  |  |  |  |  |
-| `arrange.retry` | Try to open the window again |  |  |  |  |  |  |  |
-| `arrange.save-settings` | Save my views again |  |  |  |  |  |  |  |
-| `arrange.suggest-my-views` | Suggest my views with this workbook |  |  | !editing && writable |  |  |  |  |
-| `arrange.try-suggestion` | Try on the workbook's views |  |  | !editing |  |  |  |  |
-| `arrange.withdraw-suggestion` | Stop suggesting views with this workbook |  |  | !editing && writable |  |  |  |  |
+| `arrange.apply` | Apply the arranged views | Saves the draft made in the Arrange views editor, and the window follows it. |  | !editing |  |  |  |  |
+| `arrange.cancel` | Cancel arranging the views | Forgets the draft made in the Arrange views editor. Nothing it changed was in the window or the settings. |  |  |  |  |  |  |
+| `arrange.close-window` | Close the window | Closes the window, where the program that started it can. A browser page says to close the tab. |  |  |  |  |  |  |
+| `arrange.discard-suggestion` | Discard the suggested views | Says no to the workbook's suggested views, tried on or only offered. The workbook keeps its suggestion. |  |  |  |  |  |  |
+| `arrange.dismiss` | Dismiss the note on saved views | Closes the note that says what a repair or reset of the saved views did. |  |  |  |  |  |  |
+| `arrange.keep-mine` | Save my views over another window's | Saves this window's views over what another window saved. |  |  |  |  |  |  |
+| `arrange.keep-suggestion-for-file` | Keep the suggested views for the file | Makes the workbook suggest the views that are tried on. Whoever opens it still decides. |  | !editing && writable |  |  |  |  |
+| `arrange.keep-suggestion-for-me` | Keep the suggested views for me | Saves the suggested views that are tried on in the person's own settings. |  | !editing |  |  |  |  |
+| `arrange.offer-suggestion-again` | Show the workbook's suggested views again | Offers the workbook's suggested views again after the person said no. |  |  |  |  |  |  |
+| `arrange.open` | Arrange views… | Opens the Arrange views editor on a draft of the window's views. |  | !editing |  |  |  |  |
+| `arrange.reload-settings` | Use the saved views | Takes the views that are saved now, and drops this window's change that is not. |  |  |  |  |  |  |
+| `arrange.rename-suggested-view` | Give a suggested view another ID | Gives a view of the workbook's suggestion an id that is free here. The workbook is not changed. | `{"additionalProperties":false,"properties":{"id":{"type":"string"},"view":{"type":"string"}},"required":["view","id"],"type":"object"}` |  |  |  |  |  |
+| `arrange.repair-settings` | Repair my saved views | Keeps what can be read of saved views that cannot be used, and says what was left out. |  |  |  |  |  |  |
+| `arrange.reset-settings` | Reset my saved views | Resets the person's saved views. |  |  |  |  |  |  |
+| `arrange.retry` | Try to open the window again | Reads the saved views again when no view could open; a browser page starts again if there is still none. |  |  |  |  |  |  |
+| `arrange.save-settings` | Save my views again | Saves again a change to the views that did not reach the store. |  |  |  |  |  |  |
+| `arrange.suggest-my-views` | Suggest my views with this workbook | Makes the workbook suggest the views this window has. |  | !editing && writable |  |  |  |  |
+| `arrange.try-suggestion` | Try on the workbook's views | Opens the window with the views the workbook suggests, for now. |  | !editing |  |  |  |  |
+| `arrange.withdraw-suggestion` | Stop suggesting views with this workbook | Takes the suggested views out of the workbook. |  | !editing && writable |  |  |  |  |
 | `calc.calculate` | Calculate | Calculates the workbook. |  |  |  | F9 (shell) | CalculateNow |  |
 | `calc.calculate-full` | Calculate all formulas | Calculates all formulas of the workbook. |  | !editing |  | Ctrl+Alt+F9 (shell) |  |  |
 | `calc.calculate-rebuild` | Rebuild dependencies and calculate | Rebuilds the dependencies between cells, then calculates. |  | !editing |  | Ctrl+Alt+Shift+F9 (shell) |  |  |
@@ -681,22 +681,22 @@ Profile `excel-365-win-en-us`. Layers, first to win: safety, editor, component, 
 | `page.commit-input` | Apply this page input | Writes one drafted input of a page to its cell. | `{"additionalProperties":false,"properties":{"place":{"type":"string"},"source":{"type":"object"}},"required":["place","source"],"type":"object"}` | writable |  |  |  |  |
 | `page.discard-inputs` | Discard page input drafts | Drops the drafts of a page. | `{"additionalProperties":false,"properties":{"place":{"type":"string"}},"required":["place"],"type":"object"}` |  |  |  |  |  |
 | `page.draft-input` | Draft a page input | Holds typed text for one input of a page as a draft. Nothing is written to the workbook. | `{"additionalProperties":false,"properties":{"place":{"type":"string"},"source":{"type":"object"},"text":{"type":"string"}},"required":["place","source","text"],"type":"object"}` | writable |  |  |  |  |
-| `proposal.accept` | Accept selected units |  |  | !editing && writable |  |  |  |  |
-| `proposal.close` | Close proposals |  |  |  |  |  |  |  |
-| `proposal.open` | Review proposals |  | `{}` | !editing |  |  |  |  |
-| `proposal.preview` | Preview selected effects |  |  | !editing |  |  |  |  |
-| `proposal.preview-writes` | Preview selected writes |  |  | !editing |  |  |  |  |
-| `proposal.reject` | Reject selected units |  |  | !editing && writable |  |  |  |  |
-| `proposal.toggle-unit` | Select a proposal unit |  | `{}` |  |  |  |  |  |
-| `proposal.trail` | Record the agent trail |  | `{"type":"boolean"}` | !editing && writable |  |  |  |  |
-| `qat.add` | Add to the Quick Access Toolbar |  | `{"additionalProperties":false,"properties":{"args":{},"book":{"type":"boolean"},"command":{"type":"string"}},"required":["command"],"type":"object"}` |  |  |  |  |  |
-| `qat.hide` | Hide on the Quick Access Toolbar |  | `{"additionalProperties":false,"properties":{"key":{"type":"string"}},"required":["key"],"type":"object"}` |  |  |  |  |  |
-| `qat.move` | Move on the Quick Access Toolbar |  | `{"additionalProperties":false,"properties":{"key":{"type":"string"},"to":{"minimum":0,"type":"integer"}},"required":["key","to"],"type":"object"}` |  |  |  |  |  |
-| `qat.position` | Put the Quick Access Toolbar above or below the ribbon |  | `{"enum":["above","below"]}` |  |  |  |  |  |
-| `qat.remove` | Remove from the Quick Access Toolbar |  | `{"additionalProperties":false,"properties":{"book":{"type":"boolean"},"key":{"type":"string"}},"required":["key"],"type":"object"}` |  |  |  |  |  |
-| `qat.reset` | Reset the Quick Access Toolbar |  |  |  |  |  |  |  |
-| `qat.separator` | Add a separator to the Quick Access Toolbar |  | `{"additionalProperties":false,"properties":{"at":{"minimum":0,"type":"integer"}},"required":["at"],"type":"object"}` |  |  |  |  |  |
-| `qat.show` | Show on the Quick Access Toolbar |  | `{"additionalProperties":false,"properties":{"key":{"type":"string"}},"required":["key"],"type":"object"}` |  |  |  |  |  |
+| `proposal.accept` | Accept selected units | Accepts the selected units of the open proposal. They must have been previewed first, and the preview not refused. |  | !editing && writable |  |  |  |  |
+| `proposal.close` | Close proposals | Closes the proposals card. |  |  |  |  |  |  |
+| `proposal.open` | Review proposals | Opens the proposals card on the workbook's proposals; the argument may name one. | `{}` | !editing |  |  |  |  |
+| `proposal.preview` | Preview selected effects | Previews the selected units with their effects on the workbook, within a fixed budget. |  | !editing |  |  |  |  |
+| `proposal.preview-writes` | Preview selected writes | Previews only what the selected units would write. |  | !editing |  |  |  |  |
+| `proposal.reject` | Reject selected units | Rejects the selected units of the open proposal. |  | !editing && writable |  |  |  |  |
+| `proposal.toggle-unit` | Select a proposal unit | Selects one pending unit of the open proposal, or takes it out of the selection. | `{}` |  |  |  |  |  |
+| `proposal.trail` | Record the agent trail | Turns the record of what an agent did in the workbook on (true) or off (false). | `{"type":"boolean"}` | !editing && writable |  |  |  |  |
+| `qat.add` | Add to the Quick Access Toolbar | Adds a command to the Quick Access Toolbar, for the person or, with book, for the open workbook. | `{"additionalProperties":false,"properties":{"args":{},"book":{"type":"boolean"},"command":{"type":"string"}},"required":["command"],"type":"object"}` |  |  |  |  |  |
+| `qat.hide` | Hide on the Quick Access Toolbar | Hides one place of the Quick Access Toolbar and keeps it in the list. | `{"additionalProperties":false,"properties":{"key":{"type":"string"}},"required":["key"],"type":"object"}` |  |  |  |  |  |
+| `qat.move` | Move on the Quick Access Toolbar | Moves one place of the Quick Access Toolbar to another position. | `{"additionalProperties":false,"properties":{"key":{"type":"string"},"to":{"minimum":0,"type":"integer"}},"required":["key","to"],"type":"object"}` |  |  |  |  |  |
+| `qat.position` | Put the Quick Access Toolbar above or below the ribbon | Puts the Quick Access Toolbar above the ribbon (in the title bar) or below it. | `{"enum":["above","below"]}` |  |  |  |  |  |
+| `qat.remove` | Remove from the Quick Access Toolbar | Takes one place off the Quick Access Toolbar, by its key. | `{"additionalProperties":false,"properties":{"book":{"type":"boolean"},"key":{"type":"string"}},"required":["key"],"type":"object"}` |  |  |  |  |  |
+| `qat.reset` | Reset the Quick Access Toolbar | Puts the ordinary Quick Access Toolbar back: Save, Undo, Redo. |  |  |  |  |  |  |
+| `qat.separator` | Add a separator to the Quick Access Toolbar | Adds a separator line to the Quick Access Toolbar at a position. | `{"additionalProperties":false,"properties":{"at":{"minimum":0,"type":"integer"}},"required":["at"],"type":"object"}` |  |  |  |  |  |
+| `qat.show` | Show on the Quick Access Toolbar | Shows a hidden place of the Quick Access Toolbar again. | `{"additionalProperties":false,"properties":{"key":{"type":"string"}},"required":["key"],"type":"object"}` |  |  |  |  |  |
 | `recovery.discard` | Discard recovered edits | Drops the recovered edits. |  |  |  |  |  |  |
 | `recovery.dismiss` | Dismiss the recovery notice | Closes the notice that says how the recovery went. |  |  |  |  |  |  |
 | `recovery.inspect` | Inspect recovered edits | Shows or hides the list of recovered edits. |  |  |  |  |  |  |
@@ -718,26 +718,26 @@ Profile `excel-365-win-en-us`. Layers, first to win: safety, editor, component, 
 | `strip.hide` | Hide the status strip | Hides the status strip. |  |  |  |  |  |  |
 | `strip.reset` | Reset the status strip | Puts the status strip of the view on show back to what the view gives. |  |  |  |  |  |  |
 | `strip.show` | Show the status strip | Shows the status strip. |  |  |  |  |  |  |
-| `studio.apply-accessible-colours` | Apply suggested accessible values |  |  |  |  |  |  |  |
-| `studio.clear-personal-skin` | Clear my saved skin |  |  | !editing |  |  |  |  |
-| `studio.close` | Close Customisation Studio |  |  |  |  |  |  |  |
-| `studio.close-pages` | Close workbook pages |  |  |  |  |  |  |  |
-| `studio.discard` | Discard the skin preview |  |  |  |  |  |  |  |
-| `studio.discard-agent` | Discard the agent proposal |  |  |  |  |  |  |  |
-| `studio.edit-view` | Edit this view |  | `{"type":["null","string"]}` |  |  |  |  |  |
-| `studio.keep-file` | Keep skin for file |  |  | !editing && writable |  |  |  |  |
-| `studio.keep-me` | Keep skin for me |  |  | !editing |  |  |  |  |
-| `studio.make-view` | Make a view of the skin |  |  | !editing |  |  |  |  |
-| `studio.name-view` | Name the view in the Studio |  | `{"type":"string"}` |  |  |  |  |  |
-| `studio.new-view` | New Custom view |  | `{"enum":[null,"retro","excel-ribbon","agentic","blank"],"type":["null","string"]}` |  |  |  |  |  |
-| `studio.open` | Customisation Studio |  |  |  |  |  |  |  |
-| `studio.open-page` | Open a workbook page |  | `{"type":"string"}` | !editing |  |  |  |  |
-| `studio.pages` | Workbook pages |  |  | !editing |  |  |  |  |
-| `studio.renew-ribbon` | Take the new Excel ribbon |  |  |  |  |  |  |  |
-| `studio.restore-classic` | Restore Classic |  |  | !editing |  |  |  |  |
-| `studio.try-agent` | Try on the agent proposal |  |  | !editing |  |  |  |  |
-| `studio.try-file` | Try on the workbook skin |  |  | !editing |  |  |  |  |
-| `studio.try-on` | Try on a skin |  | `{}` | !editing |  |  |  |  |
+| `studio.apply-accessible-colours` | Apply suggested accessible values | Replaces the Studio's draft with the checked version whose colours keep their contrast. |  |  |  |  |  |  |
+| `studio.clear-personal-skin` | Clear my saved skin | Removes the skin kept in the person's own settings. |  | !editing |  |  |  |  |
+| `studio.close` | Close Customisation Studio | Closes the Customisation Studio. |  |  |  |  |  |  |
+| `studio.close-pages` | Close workbook pages | Closes the workbook pages. |  |  |  |  |  |  |
+| `studio.discard` | Discard the skin preview | Ends the trial of a skin. |  |  |  |  |  |  |
+| `studio.discard-agent` | Discard the agent proposal | Drops what an agent proposed without trying it. |  |  |  |  |  |  |
+| `studio.edit-view` | Edit this view | Opens the document of the view on show, or of the view with the given id, in the Studio. DNA Calc's own views have none. | `{"type":["null","string"]}` |  |  |  |  |  |
+| `studio.keep-file` | Keep skin for file | Keeps the skin on trial in the workbook. |  | !editing && writable |  |  |  |  |
+| `studio.keep-me` | Keep skin for me | Keeps the skin on trial in the person's own settings. |  | !editing |  |  |  |  |
+| `studio.make-view` | Make a view of the skin | Makes a Custom view from the skin on trial, then ends the trial. |  | !editing |  |  |  |  |
+| `studio.name-view` | Name the view in the Studio | Names the view that is being begun in the Studio. | `{"type":"string"}` |  |  |  |  |  |
+| `studio.new-view` | New Custom view | Begins a new Custom view in the Studio from a starting point: retro, excel-ribbon, agentic or blank. | `{"enum":[null,"retro","excel-ribbon","agentic","blank"],"type":["null","string"]}` |  |  |  |  |  |
+| `studio.open` | Customisation Studio | Opens the Customisation Studio. |  |  |  |  |  |  |
+| `studio.open-page` | Open a workbook page | Opens one of the workbook's pages, by its id. | `{"type":"string"}` | !editing |  |  |  |  |
+| `studio.pages` | Workbook pages | Opens the list of the workbook's pages. |  | !editing |  |  |  |  |
+| `studio.renew-ribbon` | Take the new Excel ribbon | Replaces the ribbon in the view document open in the Studio with the newest Excel ribbon. |  |  |  |  |  |  |
+| `studio.restore-classic` | Restore Classic | Takes off every skin and suggestion, closes the Studio and shows Classic. |  | !editing |  |  |  |  |
+| `studio.try-agent` | Try on the agent proposal | Tries on the skin or page an agent proposed. |  | !editing |  |  |  |  |
+| `studio.try-file` | Try on the workbook skin | Tries on the skin the workbook brings. |  | !editing |  |  |  |  |
+| `studio.try-on` | Try on a skin | Tries on a skin or view for now: the Studio's text, or the document given as the argument. | `{}` | !editing |  |  |  |  |
 | `view.app` | Show App | Puts the App view on the stage. |  |  |  | Alt+Shift+5 (shell) |  |  |
 | `view.classic` | Show Classic | Puts the Classic view on the stage. |  |  |  | Ctrl+Alt+1 (shell), Alt+Shift+1 (shell) |  |  |
 | `view.close-companion` | Close the view beside this one | Closes the view beside the one on the stage. |  |  |  |  |  |  |
