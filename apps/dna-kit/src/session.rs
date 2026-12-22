@@ -2119,6 +2119,7 @@ impl Session {
             geometry: fact(&geometry, |_| on_sheet),
             sheet_protected: protected(crate::dialogs::protection::sheet_protected),
             structure_protected: protected(crate::dialogs::protection::structure_protected),
+            formula_bar: protected(|session| session.local::<crate::formula_bar::FormulaBar>().shown()),
             permissions: match fact(&permissions, |_| true) {
                 Fact::Known(permissions) => Fact::Known(*permissions),
                 Fact::Pending => Fact::Pending,

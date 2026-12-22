@@ -1,0 +1,438 @@
+# The 60 built-in table styles: style, region, format. One line per region that a style formats.
+# Source: ECMA-376 Part 1, 5th edition (December 2016), OfficeOpenXML-SpreadsheetMLStyles.zip,
+# presetTableStyles.xml. docs/FORMAT_REFERENCES.md gives the address and the hash.
+# ink and fill are theme:tint. A border is side=line,theme:tint. b is bold.
+Light1	wholeTable	ink=1 top=thin,1 bottom=thin,1
+Light1	headerRow	b ink=1 bottom=thin,1
+Light1	totalRow	b ink=1 top=thin,1
+Light1	firstColumn	b ink=1
+Light1	lastColumn	b ink=1
+Light1	firstRowStripe	fill=0:-0.14999847407452621
+Light1	firstColumnStripe	fill=0:-0.14999847407452621
+Light2	wholeTable	ink=4:-0.249977111117893 top=thin,4 bottom=thin,4
+Light2	headerRow	b ink=4:-0.249977111117893 bottom=thin,4
+Light2	totalRow	b ink=4:-0.249977111117893 top=thin,4
+Light2	firstColumn	b ink=4:-0.249977111117893
+Light2	lastColumn	b ink=4:-0.249977111117893
+Light2	firstRowStripe	fill=4:0.79998168889431442
+Light2	firstColumnStripe	fill=4:0.79998168889431442
+Light3	wholeTable	ink=5:-0.249977111117893 top=thin,5 bottom=thin,5
+Light3	headerRow	b ink=5:-0.249977111117893 bottom=thin,5
+Light3	totalRow	b ink=5:-0.249977111117893 top=thin,5
+Light3	firstColumn	b ink=5:-0.249977111117893
+Light3	lastColumn	b ink=5:-0.249977111117893
+Light3	firstRowStripe	fill=5:0.79998168889431442
+Light3	firstColumnStripe	fill=5:0.79998168889431442
+Light4	wholeTable	ink=6:-0.249977111117893 top=thin,6 bottom=thin,6
+Light4	headerRow	b ink=6:-0.249977111117893 bottom=thin,6
+Light4	totalRow	b ink=6:-0.249977111117893 top=thin,6
+Light4	firstColumn	b ink=6:-0.249977111117893
+Light4	lastColumn	b ink=6:-0.249977111117893
+Light4	firstRowStripe	fill=6:0.79998168889431442
+Light4	firstColumnStripe	fill=6:0.79998168889431442
+Light5	wholeTable	ink=7:-0.249977111117893 top=thin,7 bottom=thin,7
+Light5	headerRow	b ink=7:-0.249977111117893 bottom=thin,7
+Light5	totalRow	b ink=7:-0.249977111117893 top=thin,7
+Light5	firstColumn	b ink=7:-0.249977111117893
+Light5	lastColumn	b ink=7:-0.249977111117893
+Light5	firstRowStripe	fill=7:0.79998168889431442
+Light5	firstColumnStripe	fill=7:0.79998168889431442
+Light6	wholeTable	ink=8:-0.249977111117893 top=thin,8 bottom=thin,8
+Light6	headerRow	b ink=8:-0.249977111117893 bottom=thin,8
+Light6	totalRow	b ink=8:-0.249977111117893 top=thin,8
+Light6	firstColumn	b ink=8:-0.249977111117893
+Light6	lastColumn	b ink=8:-0.249977111117893
+Light6	firstRowStripe	fill=8:0.79998168889431442
+Light6	firstColumnStripe	fill=8:0.79998168889431442
+Light7	wholeTable	ink=9:-0.249977111117893 top=thin,9 bottom=thin,9
+Light7	headerRow	b ink=9:-0.249977111117893 bottom=thin,9
+Light7	totalRow	b ink=9:-0.249977111117893 top=thin,9
+Light7	firstColumn	b ink=9:-0.249977111117893
+Light7	lastColumn	b ink=9:-0.249977111117893
+Light7	firstRowStripe	fill=9:0.79998168889431442
+Light7	firstColumnStripe	fill=9:0.79998168889431442
+Light8	wholeTable	ink=1 left=thin,1 right=thin,1 top=thin,1 bottom=thin,1
+Light8	headerRow	b ink=0 fill=1
+Light8	totalRow	b ink=1 top=double,1
+Light8	firstColumn	b ink=1
+Light8	lastColumn	b ink=1
+Light8	firstRowStripe	top=thin,1
+Light8	secondRowStripe	top=thin,1
+Light8	firstColumnStripe	left=thin,1
+Light8	secondColumnStripe	left=thin,1
+Light9	wholeTable	ink=1 left=thin,4 right=thin,4 top=thin,4 bottom=thin,4
+Light9	headerRow	b ink=0 fill=4
+Light9	totalRow	b ink=1 top=double,4
+Light9	firstColumn	b ink=1
+Light9	lastColumn	b ink=1
+Light9	firstRowStripe	top=thin,4
+Light9	secondRowStripe	top=thin,4
+Light9	firstColumnStripe	left=thin,4
+Light9	secondColumnStripe	left=thin,4
+Light10	wholeTable	ink=1 left=thin,5 right=thin,5 top=thin,5 bottom=thin,5
+Light10	headerRow	b ink=0 fill=5
+Light10	totalRow	b ink=1 top=double,5
+Light10	firstColumn	b ink=1
+Light10	lastColumn	b ink=1
+Light10	firstRowStripe	top=thin,5
+Light10	secondRowStripe	top=thin,5
+Light10	firstColumnStripe	left=thin,5
+Light10	secondColumnStripe	left=thin,5
+Light11	wholeTable	ink=1 left=thin,6 right=thin,6 top=thin,6 bottom=thin,6
+Light11	headerRow	b ink=0 fill=6
+Light11	totalRow	b ink=1 top=double,6
+Light11	firstColumn	b ink=1
+Light11	lastColumn	b ink=1
+Light11	firstRowStripe	top=thin,6
+Light11	secondRowStripe	top=thin,6
+Light11	firstColumnStripe	left=thin,6
+Light11	secondColumnStripe	left=thin,6
+Light12	wholeTable	ink=1 left=thin,7 right=thin,7 top=thin,7 bottom=thin,7
+Light12	headerRow	b ink=0 fill=7
+Light12	totalRow	b ink=1 top=double,7
+Light12	firstColumn	b ink=1
+Light12	lastColumn	b ink=1
+Light12	firstRowStripe	top=thin,7
+Light12	secondRowStripe	top=thin,7
+Light12	firstColumnStripe	left=thin,7
+Light12	secondColumnStripe	left=thin,7
+Light13	wholeTable	ink=1 left=thin,8 right=thin,8 top=thin,8 bottom=thin,8
+Light13	headerRow	b ink=0 fill=8
+Light13	totalRow	b ink=1 top=double,8
+Light13	firstColumn	b ink=1
+Light13	lastColumn	b ink=1
+Light13	firstRowStripe	top=thin,8
+Light13	secondRowStripe	top=thin,8
+Light13	firstColumnStripe	left=thin,8
+Light13	secondColumnStripe	left=thin,8
+Light14	wholeTable	ink=1 left=thin,9 right=thin,9 top=thin,9 bottom=thin,9
+Light14	headerRow	b ink=0 fill=9
+Light14	totalRow	b ink=1 top=double,9
+Light14	firstColumn	b ink=1
+Light14	lastColumn	b ink=1
+Light14	firstRowStripe	top=thin,9
+Light14	secondRowStripe	top=thin,9
+Light14	firstColumnStripe	left=thin,9
+Light14	secondColumnStripe	left=thin,9
+Light15	wholeTable	ink=1 left=thin,1 right=thin,1 top=thin,1 bottom=thin,1 vertical=thin,1 horizontal=thin,1
+Light15	headerRow	b ink=1 bottom=medium,1
+Light15	totalRow	b ink=1 top=double,1
+Light15	firstColumn	b ink=1
+Light15	lastColumn	b ink=1
+Light15	firstRowStripe	fill=0:-0.14999847407452621
+Light15	firstColumnStripe	fill=0:-0.14999847407452621
+Light16	wholeTable	ink=1 left=thin,4 right=thin,4 top=thin,4 bottom=thin,4 vertical=thin,4 horizontal=thin,4
+Light16	headerRow	b ink=1 bottom=medium,4
+Light16	totalRow	b ink=1 top=double,4
+Light16	firstColumn	b ink=1
+Light16	lastColumn	b ink=1
+Light16	firstRowStripe	fill=4:0.79998168889431442
+Light16	firstColumnStripe	fill=4:0.79998168889431442
+Light17	wholeTable	ink=1 left=thin,5 right=thin,5 top=thin,5 bottom=thin,5 vertical=thin,5 horizontal=thin,5
+Light17	headerRow	b ink=1 bottom=medium,5
+Light17	totalRow	b ink=1 top=double,5
+Light17	firstColumn	b ink=1
+Light17	lastColumn	b ink=1
+Light17	firstRowStripe	fill=5:0.79998168889431442
+Light17	firstColumnStripe	fill=5:0.79998168889431442
+Light18	wholeTable	ink=1 left=thin,6 right=thin,6 top=thin,6 bottom=thin,6 vertical=thin,6 horizontal=thin,6
+Light18	headerRow	b ink=1 bottom=medium,6
+Light18	totalRow	b ink=1 top=double,6
+Light18	firstColumn	b ink=1
+Light18	lastColumn	b ink=1
+Light18	firstRowStripe	fill=6:0.79998168889431442
+Light18	firstColumnStripe	fill=6:0.79998168889431442
+Light19	wholeTable	ink=1 left=thin,7 right=thin,7 top=thin,7 bottom=thin,7 vertical=thin,7 horizontal=thin,7
+Light19	headerRow	b ink=1 bottom=medium,7
+Light19	totalRow	b ink=1 top=double,7
+Light19	firstColumn	b ink=1
+Light19	lastColumn	b ink=1
+Light19	firstRowStripe	fill=7:0.79998168889431442
+Light19	firstColumnStripe	fill=7:0.79998168889431442
+Light20	wholeTable	ink=1 left=thin,8 right=thin,8 top=thin,8 bottom=thin,8 vertical=thin,8 horizontal=thin,8
+Light20	headerRow	b ink=1 bottom=medium,8
+Light20	totalRow	b ink=1 top=double,8
+Light20	firstColumn	b ink=1
+Light20	lastColumn	b ink=1
+Light20	firstRowStripe	fill=8:0.79998168889431442
+Light20	firstColumnStripe	fill=8:0.79998168889431442
+Light21	wholeTable	ink=1 left=thin,9 right=thin,9 top=thin,9 bottom=thin,9 vertical=thin,9 horizontal=thin,9
+Light21	headerRow	b ink=1 bottom=medium,9
+Light21	totalRow	b ink=1 top=double,9
+Light21	firstColumn	b ink=1
+Light21	lastColumn	b ink=1
+Light21	firstRowStripe	fill=9:0.79998168889431442
+Light21	firstColumnStripe	fill=9:0.79998168889431442
+Medium1	wholeTable	ink=1 left=thin,1 right=thin,1 top=thin,1 bottom=thin,1 horizontal=thin,1
+Medium1	headerRow	b ink=0 fill=1
+Medium1	totalRow	b ink=1 top=double,1
+Medium1	firstColumn	b ink=1
+Medium1	lastColumn	b ink=1
+Medium1	firstRowStripe	fill=0:-0.14999847407452621
+Medium1	firstColumnStripe	fill=0:-0.14999847407452621
+Medium2	wholeTable	ink=1 left=thin,4:0.39997558519241921 right=thin,4:0.39997558519241921 top=thin,4:0.39997558519241921 bottom=thin,4:0.39997558519241921 horizontal=thin,4:0.39997558519241921
+Medium2	headerRow	b ink=0 fill=4
+Medium2	totalRow	b ink=1 top=double,4
+Medium2	firstColumn	b ink=1
+Medium2	lastColumn	b ink=1
+Medium2	firstRowStripe	fill=4:0.79998168889431442
+Medium2	firstColumnStripe	fill=4:0.79998168889431442
+Medium3	wholeTable	ink=1 left=thin,5:0.39997558519241921 right=thin,5:0.39997558519241921 top=thin,5:0.39997558519241921 bottom=thin,5:0.39997558519241921 horizontal=thin,5:0.39997558519241921
+Medium3	headerRow	b ink=0 fill=5
+Medium3	totalRow	b ink=1 top=double,5
+Medium3	firstColumn	b ink=1
+Medium3	lastColumn	b ink=1
+Medium3	firstRowStripe	fill=5:0.79998168889431442
+Medium3	firstColumnStripe	fill=5:0.79998168889431442
+Medium4	wholeTable	ink=1 left=thin,6:0.39997558519241921 right=thin,6:0.39997558519241921 top=thin,6:0.39997558519241921 bottom=thin,6:0.39997558519241921 horizontal=thin,6:0.39997558519241921
+Medium4	headerRow	b ink=0 fill=6
+Medium4	totalRow	b ink=1 top=double,6
+Medium4	firstColumn	b ink=1
+Medium4	lastColumn	b ink=1
+Medium4	firstRowStripe	fill=6:0.79998168889431442
+Medium4	firstColumnStripe	fill=6:0.79998168889431442
+Medium5	wholeTable	ink=1 left=thin,7:0.39997558519241921 right=thin,7:0.39997558519241921 top=thin,7:0.39997558519241921 bottom=thin,7:0.39997558519241921 horizontal=thin,7:0.39997558519241921
+Medium5	headerRow	b ink=0 fill=7
+Medium5	totalRow	b ink=1 top=double,7
+Medium5	firstColumn	b ink=1
+Medium5	lastColumn	b ink=1
+Medium5	firstRowStripe	fill=7:0.79998168889431442
+Medium5	firstColumnStripe	fill=7:0.79998168889431442
+Medium6	wholeTable	ink=1 left=thin,8:0.39997558519241921 right=thin,8:0.39997558519241921 top=thin,8:0.39997558519241921 bottom=thin,8:0.39997558519241921 horizontal=thin,8:0.39997558519241921
+Medium6	headerRow	b ink=0 fill=8
+Medium6	totalRow	b ink=1 top=double,8
+Medium6	firstColumn	b ink=1
+Medium6	lastColumn	b ink=1
+Medium6	firstRowStripe	fill=8:0.79998168889431442
+Medium6	firstColumnStripe	fill=8:0.79998168889431442
+Medium7	wholeTable	ink=1 left=thin,9:0.39997558519241921 right=thin,9:0.39997558519241921 top=thin,9:0.39997558519241921 bottom=thin,9:0.39997558519241921 horizontal=thin,9:0.39997558519241921
+Medium7	headerRow	b ink=0 fill=9
+Medium7	totalRow	b ink=1 top=double,9
+Medium7	firstColumn	b ink=1
+Medium7	lastColumn	b ink=1
+Medium7	firstRowStripe	fill=9:0.79998168889431442
+Medium7	firstColumnStripe	fill=9:0.79998168889431442
+Medium8	wholeTable	ink=1 fill=0:-0.14999847407452621 vertical=thin,0 horizontal=thin,0
+Medium8	headerRow	b ink=0 fill=1 bottom=thick,0
+Medium8	totalRow	b ink=0 fill=1 top=thick,0
+Medium8	firstColumn	b ink=0 fill=1
+Medium8	lastColumn	b ink=0 fill=1
+Medium8	firstRowStripe	fill=0:-0.34998626667073579
+Medium8	firstColumnStripe	fill=0:-0.34998626667073579
+Medium9	wholeTable	ink=1 fill=4:0.79998168889431442 vertical=thin,0 horizontal=thin,0
+Medium9	headerRow	b ink=0 fill=4 bottom=thick,0
+Medium9	totalRow	b ink=0 fill=4 top=thick,0
+Medium9	firstColumn	b ink=0 fill=4
+Medium9	lastColumn	b ink=0 fill=4
+Medium9	firstRowStripe	fill=4:0.59999389629810485
+Medium9	firstColumnStripe	fill=4:0.59999389629810485
+Medium10	wholeTable	ink=1 fill=5:0.79998168889431442 vertical=thin,0 horizontal=thin,0
+Medium10	headerRow	b ink=0 fill=5 bottom=thick,0
+Medium10	totalRow	b ink=0 fill=5 top=thick,0
+Medium10	firstColumn	b ink=0 fill=5
+Medium10	lastColumn	b ink=0 fill=5
+Medium10	firstRowStripe	fill=5:0.59999389629810485
+Medium10	firstColumnStripe	fill=5:0.59999389629810485
+Medium11	wholeTable	ink=1 fill=6:0.79998168889431442 vertical=thin,0 horizontal=thin,0
+Medium11	headerRow	b ink=0 fill=6 bottom=thick,0
+Medium11	totalRow	b ink=0 fill=6 top=thick,0
+Medium11	firstColumn	b ink=0 fill=6
+Medium11	lastColumn	b ink=0 fill=6
+Medium11	firstRowStripe	fill=6:0.59999389629810485
+Medium11	firstColumnStripe	fill=6:0.59999389629810485
+Medium12	wholeTable	ink=1 fill=7:0.79998168889431442 vertical=thin,0 horizontal=thin,0
+Medium12	headerRow	b ink=0 fill=7 bottom=thick,0
+Medium12	totalRow	b ink=0 fill=7 top=thick,0
+Medium12	firstColumn	b ink=0 fill=7
+Medium12	lastColumn	b ink=0 fill=7
+Medium12	firstRowStripe	fill=7:0.59999389629810485
+Medium12	firstColumnStripe	fill=7:0.59999389629810485
+Medium13	wholeTable	ink=1 fill=8:0.79998168889431442 vertical=thin,0 horizontal=thin,0
+Medium13	headerRow	b ink=0 fill=8 bottom=thick,0
+Medium13	totalRow	b ink=0 fill=8 top=thick,0
+Medium13	firstColumn	b ink=0 fill=8
+Medium13	lastColumn	b ink=0 fill=8
+Medium13	firstRowStripe	fill=8:0.59999389629810485
+Medium13	firstColumnStripe	fill=8:0.59999389629810485
+Medium14	wholeTable	ink=1 fill=9:0.79998168889431442 vertical=thin,0 horizontal=thin,0
+Medium14	headerRow	b ink=0 fill=9 bottom=thick,0
+Medium14	totalRow	b ink=0 fill=9 top=thick,0
+Medium14	firstColumn	b ink=0 fill=9
+Medium14	lastColumn	b ink=0 fill=9
+Medium14	firstRowStripe	fill=9:0.59999389629810485
+Medium14	firstColumnStripe	fill=9:0.59999389629810485
+Medium15	wholeTable	ink=1 left=thin,1 right=thin,1 top=medium,1 bottom=medium,1 vertical=thin,1 horizontal=thin,1
+Medium15	headerRow	b ink=0 fill=1 bottom=medium,1
+Medium15	totalRow	top=double,1
+Medium15	firstColumn	b ink=0 fill=1
+Medium15	lastColumn	b ink=0 fill=1
+Medium15	firstRowStripe	fill=0:-0.14999847407452621
+Medium15	firstColumnStripe	fill=0:-0.14999847407452621
+Medium16	wholeTable	ink=1 top=medium,1 bottom=medium,1
+Medium16	headerRow	b ink=0 fill=4 bottom=medium,1
+Medium16	totalRow	top=double,1
+Medium16	firstColumn	b ink=0 fill=4
+Medium16	lastColumn	b ink=0 fill=4
+Medium16	firstRowStripe	fill=0:-0.14999847407452621
+Medium16	firstColumnStripe	fill=0:-0.14999847407452621
+Medium17	wholeTable	ink=1 top=medium,1 bottom=medium,1
+Medium17	headerRow	b ink=0 fill=5 bottom=medium,1
+Medium17	totalRow	top=double,1
+Medium17	firstColumn	b ink=0 fill=5
+Medium17	lastColumn	b ink=0 fill=5
+Medium17	firstRowStripe	fill=0:-0.14999847407452621
+Medium17	firstColumnStripe	fill=0:-0.14999847407452621
+Medium18	wholeTable	ink=1 top=medium,1 bottom=medium,1
+Medium18	headerRow	b ink=0 fill=6 bottom=medium,1
+Medium18	totalRow	top=double,1
+Medium18	firstColumn	b ink=0 fill=6
+Medium18	lastColumn	b ink=0 fill=6
+Medium18	firstRowStripe	fill=0:-0.14999847407452621
+Medium18	firstColumnStripe	fill=0:-0.14999847407452621
+Medium19	wholeTable	ink=1 top=medium,1 bottom=medium,1
+Medium19	headerRow	b ink=0 fill=7 bottom=medium,1
+Medium19	totalRow	top=double,1
+Medium19	firstColumn	b ink=0 fill=7
+Medium19	lastColumn	b ink=0 fill=7
+Medium19	firstRowStripe	fill=0:-0.14999847407452621
+Medium19	firstColumnStripe	fill=0:-0.14999847407452621
+Medium20	wholeTable	ink=1 top=medium,1 bottom=medium,1
+Medium20	headerRow	b ink=0 fill=8 bottom=medium,1
+Medium20	totalRow	top=double,1
+Medium20	firstColumn	b ink=0 fill=8
+Medium20	lastColumn	b ink=0 fill=8
+Medium20	firstRowStripe	fill=0:-0.14999847407452621
+Medium20	firstColumnStripe	fill=0:-0.14999847407452621
+Medium21	wholeTable	ink=1 top=medium,1 bottom=medium,1
+Medium21	headerRow	b ink=0 fill=9 bottom=medium,1
+Medium21	totalRow	top=double,1
+Medium21	firstColumn	b ink=0 fill=9
+Medium21	lastColumn	b ink=0 fill=9
+Medium21	firstRowStripe	fill=0:-0.14999847407452621
+Medium21	firstColumnStripe	fill=0:-0.14999847407452621
+Medium22	wholeTable	ink=1 fill=0:-0.14999847407452621 left=thin,1 right=thin,1 top=thin,1 bottom=thin,1 vertical=thin,1 horizontal=thin,1
+Medium22	headerRow	b ink=1
+Medium22	totalRow	b ink=1 top=medium,1
+Medium22	firstColumn	b ink=1
+Medium22	lastColumn	b ink=1
+Medium22	firstRowStripe	fill=0:-0.34998626667073579
+Medium22	firstColumnStripe	fill=0:-0.34998626667073579
+Medium23	wholeTable	ink=1 fill=4:0.79998168889431442 left=thin,4:0.39997558519241921 right=thin,4:0.39997558519241921 top=thin,4:0.39997558519241921 bottom=thin,4:0.39997558519241921 vertical=thin,4:0.39997558519241921 horizontal=thin,4:0.39997558519241921
+Medium23	headerRow	b ink=1
+Medium23	totalRow	b ink=1 top=medium,4
+Medium23	firstColumn	b ink=1
+Medium23	lastColumn	b ink=1
+Medium23	firstRowStripe	fill=4:0.59999389629810485
+Medium23	firstColumnStripe	fill=4:0.59999389629810485
+Medium24	wholeTable	ink=1 fill=5:0.79998168889431442 left=thin,5:0.39997558519241921 right=thin,5:0.39997558519241921 top=thin,5:0.39997558519241921 bottom=thin,5:0.39997558519241921 vertical=thin,5:0.39997558519241921 horizontal=thin,5:0.39997558519241921
+Medium24	headerRow	b ink=1
+Medium24	totalRow	b ink=1 top=medium,5
+Medium24	firstColumn	b ink=1
+Medium24	lastColumn	b ink=1
+Medium24	firstRowStripe	fill=5:0.59999389629810485
+Medium24	firstColumnStripe	fill=5:0.59999389629810485
+Medium25	wholeTable	ink=1 fill=6:0.79998168889431442 left=thin,6:0.39997558519241921 right=thin,6:0.39997558519241921 top=thin,6:0.39997558519241921 bottom=thin,6:0.39997558519241921 vertical=thin,6:0.39997558519241921 horizontal=thin,6:0.39997558519241921
+Medium25	headerRow	b ink=1
+Medium25	totalRow	b ink=1 top=medium,6
+Medium25	firstColumn	b ink=1
+Medium25	lastColumn	b ink=1
+Medium25	firstRowStripe	fill=6:0.59999389629810485
+Medium25	firstColumnStripe	fill=6:0.59999389629810485
+Medium26	wholeTable	ink=1 fill=7:0.79998168889431442 left=thin,7:0.39997558519241921 right=thin,7:0.39997558519241921 top=thin,7:0.39997558519241921 bottom=thin,7:0.39997558519241921 vertical=thin,7:0.39997558519241921 horizontal=thin,7:0.39997558519241921
+Medium26	headerRow	b ink=1
+Medium26	totalRow	b ink=1 top=medium,7
+Medium26	firstColumn	b ink=1
+Medium26	lastColumn	b ink=1
+Medium26	firstRowStripe	fill=7:0.59999389629810485
+Medium26	firstColumnStripe	fill=7:0.59999389629810485
+Medium27	wholeTable	ink=1 fill=8:0.79998168889431442 left=thin,8:0.39997558519241921 right=thin,8:0.39997558519241921 top=thin,8:0.39997558519241921 bottom=thin,8:0.39997558519241921 vertical=thin,8:0.39997558519241921 horizontal=thin,8:0.39997558519241921
+Medium27	headerRow	b ink=1
+Medium27	totalRow	b ink=1 top=medium,8
+Medium27	firstColumn	b ink=1
+Medium27	lastColumn	b ink=1
+Medium27	firstRowStripe	fill=8:0.59999389629810485
+Medium27	firstColumnStripe	fill=8:0.59999389629810485
+Medium28	wholeTable	ink=1 fill=9:0.79998168889431442 left=thin,9:0.39997558519241921 right=thin,9:0.39997558519241921 top=thin,9:0.39997558519241921 bottom=thin,9:0.39997558519241921 vertical=thin,9:0.39997558519241921 horizontal=thin,9:0.39997558519241921
+Medium28	headerRow	b ink=1
+Medium28	totalRow	b ink=1 top=medium,9
+Medium28	firstColumn	b ink=1
+Medium28	lastColumn	b ink=1
+Medium28	firstRowStripe	fill=9:0.59999389629810485
+Medium28	firstColumnStripe	fill=9:0.59999389629810485
+Dark1	wholeTable	ink=0 fill=1:0.44999542222357858
+Dark1	headerRow	b ink=0 fill=1 bottom=medium,0
+Dark1	totalRow	b ink=0 fill=1:0.14999847407452621 top=medium,0
+Dark1	firstColumn	b ink=0 fill=1:0.249977111117893 right=medium,0
+Dark1	lastColumn	b ink=0 fill=1:0.249977111117893 left=medium,0
+Dark1	firstRowStripe	fill=1:0.249977111117893
+Dark1	firstColumnStripe	fill=1:0.249977111117893
+Dark2	wholeTable	ink=0 fill=4
+Dark2	headerRow	b ink=0 fill=1 bottom=medium,0
+Dark2	totalRow	b ink=0 fill=4:-0.499984740745262 top=medium,0
+Dark2	firstColumn	b ink=0 fill=4:-0.249977111117893 right=medium,0
+Dark2	lastColumn	b ink=0 fill=4:-0.249977111117893 left=medium,0
+Dark2	firstRowStripe	fill=4:-0.249977111117893
+Dark2	firstColumnStripe	fill=4:-0.249977111117893
+Dark3	wholeTable	ink=0 fill=5
+Dark3	headerRow	b ink=0 fill=1 bottom=medium,0
+Dark3	totalRow	b ink=0 fill=5:-0.499984740745262 top=medium,0
+Dark3	firstColumn	b ink=0 fill=5:-0.249977111117893 right=medium,0
+Dark3	lastColumn	b ink=0 fill=5:-0.249977111117893 left=medium,0
+Dark3	firstRowStripe	fill=5:-0.249977111117893
+Dark3	firstColumnStripe	fill=5:-0.249977111117893
+Dark4	wholeTable	ink=0 fill=6
+Dark4	headerRow	b ink=0 fill=1 bottom=medium,0
+Dark4	totalRow	b ink=0 fill=6:-0.499984740745262 top=medium,0
+Dark4	firstColumn	b ink=0 fill=6:-0.249977111117893 right=medium,0
+Dark4	lastColumn	b ink=0 fill=6:-0.249977111117893 left=medium,0
+Dark4	firstRowStripe	fill=6:-0.249977111117893
+Dark4	firstColumnStripe	fill=6:-0.249977111117893
+Dark5	wholeTable	ink=0 fill=7
+Dark5	headerRow	b ink=0 fill=1 bottom=medium,0
+Dark5	totalRow	b ink=0 fill=7:-0.499984740745262 top=medium,0
+Dark5	firstColumn	b ink=0 fill=7:-0.249977111117893 right=medium,0
+Dark5	lastColumn	b ink=0 fill=7:-0.249977111117893 left=medium,0
+Dark5	firstRowStripe	fill=7:-0.249977111117893
+Dark5	firstColumnStripe	fill=7:-0.249977111117893
+Dark6	wholeTable	ink=0 fill=8
+Dark6	headerRow	b ink=0 fill=1 bottom=medium,0
+Dark6	totalRow	b ink=0 fill=8:-0.499984740745262 top=medium,0
+Dark6	firstColumn	b ink=0 fill=8:-0.249977111117893 right=medium,0
+Dark6	lastColumn	b ink=0 fill=8:-0.249977111117893 left=medium,0
+Dark6	firstRowStripe	fill=8:-0.249977111117893
+Dark6	firstColumnStripe	fill=8:-0.249977111117893
+Dark7	wholeTable	ink=0 fill=9
+Dark7	headerRow	b ink=0 fill=1 bottom=medium,0
+Dark7	totalRow	b ink=0 fill=9:-0.499984740745262 top=medium,0
+Dark7	firstColumn	b ink=0 fill=9:-0.249977111117893 right=medium,0
+Dark7	lastColumn	b ink=0 fill=9:-0.249977111117893 left=medium,0
+Dark7	firstRowStripe	fill=9:-0.249977111117893
+Dark7	firstColumnStripe	fill=9:-0.249977111117893
+Dark8	wholeTable	fill=0:-0.14999847407452621
+Dark8	headerRow	ink=0 fill=1
+Dark8	totalRow	b ink=1 top=double,1
+Dark8	firstColumn	b ink=1
+Dark8	lastColumn	b ink=1
+Dark8	firstRowStripe	fill=0:-0.34998626667073579
+Dark8	firstColumnStripe	fill=0:-0.34998626667073579
+Dark9	wholeTable	fill=4:0.79998168889431442
+Dark9	headerRow	ink=0 fill=5
+Dark9	totalRow	b ink=1 top=double,1
+Dark9	firstColumn	b ink=1
+Dark9	lastColumn	b ink=1
+Dark9	firstRowStripe	fill=4:0.59999389629810485
+Dark9	firstColumnStripe	fill=4:0.59999389629810485
+Dark10	wholeTable	fill=6:0.79998168889431442
+Dark10	headerRow	ink=0 fill=7
+Dark10	totalRow	b ink=1 top=double,1
+Dark10	firstColumn	b ink=1
+Dark10	lastColumn	b ink=1
+Dark10	firstRowStripe	fill=6:0.59999389629810485
+Dark10	firstColumnStripe	fill=6:0.59999389629810485
+Dark11	wholeTable	fill=8:0.79998168889431442
+Dark11	headerRow	ink=0 fill=9
+Dark11	totalRow	b ink=1 top=double,1
+Dark11	firstColumn	b ink=1
+Dark11	lastColumn	b ink=1
+Dark11	firstRowStripe	fill=8:0.59999389629810485
+Dark11	firstColumnStripe	fill=8:0.59999389629810485

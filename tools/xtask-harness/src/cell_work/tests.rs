@@ -186,11 +186,19 @@ fn a_question_that_keeps_failing_by_itself_is_held_after_three_tries() {
 
 #[test]
 fn a_formula_past_the_deadline_or_fatal_to_excel_is_not_sent_again() {
-    let slow = service(vec![Does::PastDeadline], excel);
+    // Once may be Excel itself: the formula is asked again.
+    let once = service(vec![Does::PastDeadline], excel);
+    let mut bench = Pretend::new("late-once", |formula, _| excel(formula));
+    let mut work = function("=1\n=2\n", &[]);
+    assert_eq!(go(&mut work, &once, &mut bench), End::Landed);
+    assert_eq!(asked(&once), ["=1", "=2", "=1"]);
+    assert!(slow_formulas(&bench.slow).is_empty());
+
+    let slow = service(vec![Does::PastDeadline, Does::Number(4.0), Does::PastDeadline], excel);
     let mut bench = Pretend::new("slow", |formula, _| excel(formula));
     let mut work = function("=1\n=2\n", &[]);
-    assert_eq!(go(&mut work, &slow, &mut bench), End::Landed);
-    assert_eq!(asked(&slow), ["=1", "=2"]);
+    assert!(matches!(go(&mut work, &slow, &mut bench), End::Landed));
+    assert_eq!(asked(&slow), ["=1", "=2", "=1"]);
     assert_eq!(slow_formulas(&bench.slow).into_iter().collect::<Vec<_>>(), ["=1"]);
 
     let fatal = service(vec![Does::Crashes], excel);
@@ -462,5 +470,5 @@ fn two_questions_that_keep_excel_busy_end_the_asking_and_the_others_wait() {
     assert!(matches!(go(&mut work, &service, &mut bench), End::Later(_)));
     assert_eq!(asked(&service).len(), TOGETHER);
     assert_eq!(go(&mut work, &service, &mut bench), End::Landed);
-    assert_eq!(asked(&service).len(), TOGETHER + 1);
+    assert_eq!(asked(&service).len(), TOGETHER + 3);
 }

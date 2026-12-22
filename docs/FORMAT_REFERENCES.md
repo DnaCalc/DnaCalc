@@ -105,6 +105,12 @@ mirror, normalized reference, conformance candidate, empirical finding layers) a
 [SOURCE_BINDINGS.csv](https://github.com/DnaCalc/Foundation/blob/4736b348a2f88864e17364de44a430095cce9f5e/reference/conformance/excel-worksheet-engine/SOURCE_BINDINGS.csv)
 (evidence ids `ECS-*`, `REFX-*`, `EMP-*`, `INT-*` and their sources).
 
+The built-in table styles in `crates/calc-doc/data/table-styles.tsv` come from ECMA-376 Part 1, 5th edition (December 2016):
+`https://ecma-international.org/wp-content/uploads/ECMA-376-1_5th_edition_december_2016.zip` (43,501,721 bytes, SHA-256
+`9d0bcad9cf06054785b03762fcfadbf6bab7e54a5f9d69434e34b7fd464d4129`). Its `OfficeOpenXML-SpreadsheetMLStyles.zip` holds
+`presetTableStyles.xml` (60 table and 84 PivotTable styles; `dxfId` counts from 1 there) and `presetCellStyles.xml` (the built-in
+cell styles by `builtinId`). The parts of a table and the order they are laid over each other are in §18.8.41 and §18.18.77.
+
 We do not keep a copy of the ECMA-376 PDF parts yet. Until that is added, cite the ECMA public page plus the exact part and clause, and pair any implementation-sensitive decision with Microsoft OpenSpecs or Excel-observed evidence.
 
 ## How OxDoc should cite sources

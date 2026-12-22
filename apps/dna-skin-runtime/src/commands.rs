@@ -959,6 +959,10 @@ pub enum StateBinding {
     /// Checked when the sheet has frozen panes.
     Freeze,
     Gridlines,
+    /// Checked while the sheet shows its row and column headings.
+    Headings,
+    /// Checked while the window shows the formula bar.
+    FormulaBar,
     Zoom,
     /// Checked while the sheet is protected. The command is then called Unprotect Sheet.
     SheetProtected,
@@ -1065,6 +1069,8 @@ impl StateBinding {
             Self::Locked => "locked".into(),
             Self::Freeze => "freeze".into(),
             Self::Gridlines => "gridlines".into(),
+            Self::Headings => "headings".into(),
+            Self::FormulaBar => "formula-bar".into(),
             Self::Zoom => "zoom".into(),
             Self::SheetProtected => "sheet-protected".into(),
             Self::StructureProtected => "structure-protected".into(),
@@ -1074,7 +1080,8 @@ impl StateBinding {
 
     /// The command changes cell formats, so it needs the selection's format permission.
     pub fn formats(&self) -> bool {
-        !matches!(self, Self::Freeze | Self::Gridlines | Self::Zoom | Self::SheetProtected | Self::StructureProtected | Self::Page(_))
+        !matches!(self, Self::Freeze | Self::Gridlines | Self::Headings | Self::FormulaBar | Self::Zoom
+            | Self::SheetProtected | Self::StructureProtected | Self::Page(_))
     }
 }
 
@@ -1154,6 +1161,8 @@ pub struct StateFacts<'a> {
     pub permissions: Fact<EditPermissions>,
     pub sheet_protected: bool,
     pub structure_protected: bool,
+    /// The window shows the formula bar.
+    pub formula_bar: bool,
 }
 
 pub const PROTECTED: &str = "The cells are protected.";
@@ -1248,6 +1257,8 @@ impl CommandSpec {
             }
             // The file states gridlines only when they are off.
             StateBinding::Gridlines => state.checked = geometry(&|geometry| geometry.show_grid_lines != Some(false)),
+            StateBinding::Headings => state.checked = geometry(&|geometry| !geometry.hide_headings),
+            StateBinding::FormulaBar => state.checked = Reading::Known(facts.formula_bar),
             StateBinding::SheetProtected => {
                 state.checked = Reading::Known(facts.sheet_protected);
                 state.caption = facts.sheet_protected.then_some("Unprotect Sheet...");
@@ -1917,7 +1928,7 @@ mod tests {
     const OPEN: EditPermissions = EditPermissions { read_only: false, protected: false, entry: true, format: true };
 
     fn facts<'a>(format: Fact<&'a CellFormatFacts>, geometry: Fact<&'a WorksheetGeometry>, permissions: Fact<EditPermissions>) -> StateFacts<'a> {
-        StateFacts { stamp: None, selection_seq: 7, format, geometry, permissions, sheet_protected: false, structure_protected: false }
+        StateFacts { stamp: None, selection_seq: 7, format, geometry, permissions, sheet_protected: false, structure_protected: false, formula_bar: true }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -2005,6 +2016,9 @@ mod tests {
         assert_eq!(view(StateBinding::Freeze, Fact::Known(&frozen)).0, Reading::Known(true));
         assert_eq!(view(StateBinding::Gridlines, Fact::Known(&plain)).0, Reading::Known(true));
         assert_eq!(view(StateBinding::Gridlines, Fact::Known(&frozen)).0, Reading::Known(false));
+        assert_eq!(view(StateBinding::Headings, Fact::Known(&plain)).0, Reading::Known(true));
+        let bare = WorksheetGeometry { hide_headings: true, ..plain.clone() };
+        assert_eq!(view(StateBinding::Headings, Fact::Known(&bare)).0, Reading::Known(false));
         assert_eq!(view(StateBinding::Zoom, Fact::Known(&frozen)).1, Reading::Known(StateValue::Number(85.0)));
         assert_eq!(view(StateBinding::Zoom, Fact::Pending), (Reading::Unsupported, Reading::Pending));
     }
