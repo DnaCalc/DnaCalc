@@ -7085,7 +7085,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-cell=B2]"),
             Action::Keys("grid", "ABCDEFGHIJKL\u{e007}"),
             Action::Wait(Check::Text("[data-cell=B2]", "ABCDEFGHIJKL")),
-            Action::Wait(Check::Js("the centre of B2 is over the middle of its text", "(() => { const b = document.querySelector('[data-cell=B2]').getBoundingClientRect(); const p = document.caretPositionFromPoint(Math.floor(b.x + b.width / 2), Math.floor(b.y + b.height / 2)); return p?.offset > 0 && p.offset < 12 && (window.classicClickedCaret = p.offset); })()")),
+            Action::Wait(Check::Js("the centre of B2 is over the middle of its text",
+                r#"(() => { const cell = document.querySelector('[data-cell=B2]'), b = cell.getBoundingClientRect(), x = Math.floor(b.x + b.width / 2);
+                const text = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT).nextNode(), letter = document.createRange();
+                const before = [...text.data].filter((_, i) => { letter.setStart(text, i); letter.setEnd(text, i + 1); const r = letter.getBoundingClientRect(); return r.x + r.width / 2 < x; }).length;
+                return before > 0 && before < 12 && (window.classicClickedCaret = before); })()"#)),
             Action::DoubleClick("[data-cell=B2]"),
             Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "ABCDEFGHIJKL")),
             Action::Wait(Check::Js("the edit caret matches the click", "document.activeElement.matches('[data-cell=B2] textarea') && document.activeElement.selectionStart === window.classicClickedCaret && document.activeElement.selectionEnd === window.classicClickedCaret")),
