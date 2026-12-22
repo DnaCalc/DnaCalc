@@ -147,6 +147,8 @@ pub struct HostRuntime {
     pub(crate) feed: RefCell<Vec<std::rc::Weak<crate::runtime::feed::Subscription>>>,
     pub(super) application_event_observers:
         RefCell<std::collections::BTreeMap<u64, super::ApplicationObserverRegistration>>,
+    /// What names this runtime to its connections (HOST_LAYERS 5.7), set once by the first to ask.
+    incarnation: std::cell::OnceCell<u64>,
 }
 
 impl HostRuntime {
@@ -176,7 +178,14 @@ impl HostRuntime {
             scopes: Default::default(),
             feed: Default::default(),
             application_event_observers: Default::default(),
+            incarnation: Default::default(),
         }
+    }
+    /// This runtime's incarnation (HOST_LAYERS 5.7): one number for its whole life, which every connection
+    /// carries, so a client that reconnects can tell a restarted runtime from the one it knew. The first caller
+    /// supplies it through `issue`, because a portable runtime has no clock of its own to tell two runs apart.
+    pub fn incarnation(&self, issue: impl FnOnce() -> u64) -> u64 {
+        *self.incarnation.get_or_init(issue)
     }
     /// A new, empty runtime. Join it with [`WorkbookAutomation::with_runtime`].
     pub fn new() -> Rc<Self> {

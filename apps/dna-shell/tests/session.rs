@@ -5799,3 +5799,70 @@ fn classic_grouped_format_checks_the_other_sheet_before_changing_either() {
         assert_eq!(page.shown(at(sheet)), "");
     }
 }
+
+/// Native-only: joins the page core to a real workbook host by packets.
+#[test]
+fn dc_yxxe8__a_host_prompt_crosses_to_the_page_during_a_commit_and_its_answer_resumes_the_caller_once() {
+    use calc_skin::{MsgBoxButtons, Prompt, SurfaceAnswer, SurfaceBody, SurfaceFault, SurfaceOwner};
+    use calc_skin_host::{SurfaceOutcome, SurfaceSpec};
+    let page = Page::open();
+    let session = page.session;
+    let outcomes = Rc::new(RefCell::new(Vec::new()));
+    let ask = |text: &str| {
+        let seen = outcomes.clone();
+        let spec = SurfaceSpec {
+            connection: None,
+            parent: None,
+            owner: SurfaceOwner::Macro { procedure: "Module1.Ask".into() },
+            modal: true,
+            body: SurfaceBody::Prompt(Prompt::MsgBox {
+                title: None,
+                text: text.into(),
+                buttons: MsgBoxButtons::YesNo,
+                icon: None,
+                default_button: 1,
+                help: None,
+            }),
+        };
+        page.host.open_surface(spec, move |outcome| seen.borrow_mut().push(outcome)).unwrap()
+    };
+
+    // The page has sent a commit and its reply has not come back. The host asks, and the page is told.
+    session.begin_edit(page.at(1, 1), Some("12".into()));
+    session.commit_edit();
+    assert!(!page.sent.borrow().is_empty(), "the commit is on its way");
+    let id = ask("Reorder?");
+    for packet in page.port.next_packets().unwrap() {
+        session.deliver(packet);
+    }
+    let shown = session.top_modal_surface().expect("the prompt is open on the page");
+    assert_eq!((shown.id, session.surfaces().len()), (id, 1));
+    assert!(matches!(session.take_surface_messages()[..], [calc_skin::SurfaceMessage::Open(_)]));
+
+    let replies = Rc::new(RefCell::new(Vec::new()));
+    let answer = |button| {
+        let seen = replies.clone();
+        session.answer_surface(id, SurfaceAnswer::Button(button), move |result| seen.borrow_mut().push(result));
+    };
+    answer(6);
+    page.settle();
+    assert_eq!(*outcomes.borrow(), [SurfaceOutcome::Answered(SurfaceAnswer::Button(6))]);
+    assert_eq!(*replies.borrow(), [Ok(())]);
+    assert!(session.top_modal_surface().is_none());
+    assert_eq!(page.shown(page.at(1, 1)), "12", "the commit landed too");
+
+    // A second answer is refused on the page and the caller is not resumed again.
+    answer(7);
+    page.settle();
+    assert_eq!(replies.borrow().last(), Some(&Err(calc_skin::Refusal::SurfaceRefused { id, why: SurfaceFault::Unknown })));
+    assert_eq!(outcomes.borrow().len(), 1);
+
+    // The host withdraws a prompt: the page stops showing it.
+    let withdrawn = ask("Still there?");
+    page.settle();
+    assert_eq!(session.top_modal_surface().map(|surface| surface.id), Some(withdrawn));
+    assert!(page.host.end_surface(withdrawn, calc_skin::SurfaceEnd::Cancelled));
+    page.settle();
+    assert!(session.surfaces().is_empty());
+    assert_eq!(outcomes.borrow().last(), Some(&SurfaceOutcome::Ended(calc_skin::SurfaceEnd::Cancelled)));
+}

@@ -2819,8 +2819,10 @@ fn worksheet(
                 let (frozen_rows, frozen_columns) = (*frozen_rows, *frozen_columns);
                 let reference_sheet = point_sheet();
                 if editable && reference_sheet.is_none() {
-                    paging::restore_from_runtime(session);
+                    // Untracked: a read of the stamp or the selection here would draw the whole table
+                    // again at every calculation step.
                     untrack(|| {
+                        paging::restore_from_runtime(session);
                         paging::shown(session, Area(first, last));
                         paging::restore(session, Area(first, last));
                     });

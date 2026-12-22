@@ -29,6 +29,8 @@ mod carrier;
 mod journal;
 mod file_import;
 mod origin;
+#[cfg(any(windows, test))]
+mod vba_addins;
 mod vba_debug;
 #[cfg(any(windows, test))]
 mod xlc;
@@ -57,31 +59,20 @@ pub unsafe extern "system" fn MdCallBack12(
     unsafe { calc_xll_host::dispatch(function, count, args, result) }
 }
 
-/// Loads one add-in file into `set`: an `.xlam` (a VBA add-in: its project's public functions,
-/// installed as Excel's Add-ins dialog installs one, so `Workbook_Open` then
-/// `Workbook_AddinInstall` run) or else an `.xll`. Returns what the add-in's workbook events
-/// reported, for the caller to show.
+/// Loads one add-in file: a VBA add-in (`.xlam`) into `vba`, in the program's runtime, or else an
+/// `.xll` into `set`. Returns what the add-in's workbook events reported, for the caller to show.
 #[cfg(windows)]
 pub(crate) fn load_addin(
     set: &mut calc_addin_host::AddinHost,
+    vba: &mut vba_addins::VbaAddins,
+    level: calc_macro_security::MacroSecurity,
     path: &std::path::Path,
 ) -> Result<Vec<String>, String> {
-    let is_xlam = path
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("xlam"));
-    if !is_xlam {
-        set.load(path)?;
-        return Ok(Vec::new());
+    if vba_addins::is_vba_addin(path) {
+        return vba.load(&calc_host::automation::HostRuntime::thread_default(), level, path);
     }
-    let named = |why: String| format!("{}: {why}", path.display());
-    let bytes = std::fs::read(path).map_err(|e| named(e.to_string()))?;
-    let vba = calc_host::read_vba_file(bytes)
-        .map_err(|refusal| named(refusal.to_string()))?
-        .ok_or_else(|| named("the add-in has no VBA project".to_owned()))?;
-    let load = set
-        .load_vba_addin_part(path, &vba.project, true)
-        .map_err(named)?;
-    Ok(load.notes)
+    set.load(path)?;
+    Ok(Vec::new())
 }
 
 #[cfg(windows)]
@@ -258,8 +249,9 @@ fn run() -> Result<(), String> {
         .set_workbook_event_observer(Some(observer));
     addins.bind_sheet(opened.sheet, &opened.sheet_name);
     addins.set_active_sheet(&opened.sheet_name)?;
+    let mut vba_addins = vba_addins::VbaAddins::default();
     for xll in &xlls {
-        for note in load_addin(&mut addins, xll)? {
+        for note in load_addin(&mut addins, &mut vba_addins, policy.level(), xll)? {
             eprintln!("dna-calc-desktop: {}: {note}", xll.display());
         }
     }
@@ -296,6 +288,7 @@ fn run() -> Result<(), String> {
     let mut output = engine::run(
         &shell,
         &mut addins,
+        &vba_addins,
         &session,
         opened,
         &workbook_name,

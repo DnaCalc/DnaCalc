@@ -72,6 +72,7 @@ pub(crate) fn validate(args: &[String]) -> Result<serde_json::Value, Failure> {
     let schema = match &valid.document {
         skin::Document::Skin(_) => "dna.skin/1",
         skin::Document::Page(_) => "dna.page/1",
+        skin::Document::Arrangement(_) => "dna.arrangement/1",
     };
     Ok(serde_json::json!({
         "schema": schema,

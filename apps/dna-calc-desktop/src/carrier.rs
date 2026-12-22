@@ -401,6 +401,7 @@ mod tests {
         let mut carrier = SkinCarrier::new();
         let primary = WireSession::open_blank(regional_options()).unwrap();
         let runtime = primary.host().runtime();
+        primary.welcome().unwrap();
         assert!(!primary.drain_packets().is_empty());
         carrier.set_primary(primary);
         runtime.execute_app(Actor::Face, AppCommand::SetStatusBar(Some("Desktop status".into()))).unwrap();
@@ -435,6 +436,11 @@ mod tests {
         assert!(!is_skin_handshake("hello"));
         carrier.set_primary(WireSession::open_blank(regional_options()).unwrap());
 
+        let welcome = carrier.handle_message(0, &serde_json::to_string(&Envelope::hello(9)).unwrap(), None).expect("primary skin channel answers Hello");
+        assert!(matches!(
+            decode(welcome[0].0.as_bytes(), None).unwrap().envelope.message,
+            Message::WorkbookReply(WorkbookReply::Welcome { .. })
+        ));
         let summary_out = carrier
             .handle_message(0, &ask, None)
             .expect("primary skin channel answers Ask");
@@ -518,6 +524,7 @@ mod tests {
             }),
         ))
         .unwrap();
+        carrier.handle_message(0, &serde_json::to_string(&Envelope::hello(9)).unwrap(), None).expect("level-1 envelope upgrades channel");
         let out = carrier
             .handle_message(0, &ask, None)
             .expect("level-1 envelope upgrades channel");
@@ -546,6 +553,7 @@ mod tests {
             }),
         ))
         .unwrap();
+        carrier.handle_message(2, &serde_json::to_string(&Envelope::hello(9)).unwrap(), None).expect("extra channel answers Hello");
         let out = carrier
             .handle_message(2, &ask, None)
             .expect("extra channel answers");

@@ -36,6 +36,9 @@ pub(crate) fn capabilities(state: &State) -> Capabilities {
         read_only: state.read_only,
         supported,
         platform_reserved_chords: Vec::new(),
+        // Who a connection is and what it may write is the connection's to say, in its Welcome.
+        origin: None,
+        write: None,
     }
 }
 

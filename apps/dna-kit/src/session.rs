@@ -164,6 +164,7 @@ pub struct Session {
     seam: RwSignal<u64>,
     notice: RwSignal<u64>,
     look: RwSignal<u64>,
+    surfaces: RwSignal<u64>,
     skin: RwSignal<(u64, Option<Box<SkinManifest>>)>,
     live_tree_approval: RwSignal<Option<(WorkbookId, dna_ext_sdk::InstalledExtension)>>,
     view: RwSignal<ViewId>,
@@ -226,6 +227,7 @@ impl Session {
             seam: RwSignal::new(0),
             notice: RwSignal::new(0),
             look: RwSignal::new(0),
+            surfaces: RwSignal::new(0),
             skin: RwSignal::new((0, None)),
             live_tree_approval: RwSignal::new(None),
             view: RwSignal::new(view),
@@ -257,7 +259,9 @@ impl Session {
         let inner = self.inner();
         let mut changes = {
             let mut client = inner.client.borrow_mut();
-            let changes = call(&mut client);
+            let mut changes = call(&mut client);
+            // Requests the client answered itself (not negotiated with this host) changed things too.
+            changes.merge(client.settle());
             // Input can arrive between any commit receipt and its frame, even
             // when the queue was empty when the receipt arrived.
             if let Some(stamp) = changes.committed {
@@ -297,6 +301,7 @@ impl Session {
             (changes.seam, self.seam),
             (changes.notice, self.notice),
             (changes.look, self.look),
+            (changes.surfaces, self.surfaces),
         ] {
             if moved {
                 tick(signal);
@@ -728,6 +733,56 @@ impl Session {
     pub fn look_offer(self) -> Option<LookOffer> {
         self.look.track();
         self.peek(|client| client.look_offer().cloned())
+    }
+
+    /// The host surfaces open on this view, oldest first (prompts, forms, panes, contributions): a presenter
+    /// draws them. They move apart from the edit barrier, so a prompt can be answered during a commit.
+    pub fn surfaces(self) -> Vec<calc_skin::SurfaceRequest> {
+        self.surfaces.track();
+        self.peek(|client| client.surfaces().cloned().collect())
+    }
+
+    /// The modal surface the person must answer before anything else in the window.
+    pub fn top_modal_surface(self) -> Option<calc_skin::SurfaceRequest> {
+        self.surfaces.track();
+        self.peek(|client| client.top_modal_surface().cloned())
+    }
+
+    /// What the host said about surfaces since the last call, in order.
+    pub fn take_surface_messages(self) -> Vec<calc_skin::SurfaceMessage> {
+        self.inner().client.borrow_mut().take_surface_messages()
+    }
+
+    /// Whether a debugger can attach and where a macro is stopped.
+    pub fn debug_facts(self) -> calc_skin::DebugFacts {
+        self.surfaces.track();
+        self.peek(|client| client.debug().clone())
+    }
+
+    /// Sends the one answer of a host surface; see [`Client::answer_surface`].
+    pub fn answer_surface(
+        self,
+        id: calc_skin::SurfaceId,
+        answer: calc_skin::SurfaceAnswer,
+        complete: impl FnOnce(Result<(), Refusal>) + 'static,
+    ) {
+        self.update(|client| {
+            client.answer_surface(id, answer, complete);
+            Changes::default()
+        });
+    }
+
+    /// Sends what the person did on a host surface that stays open; see [`Client::surface_input`].
+    pub fn surface_input(
+        self,
+        id: calc_skin::SurfaceId,
+        input: calc_skin::SurfaceInput,
+        complete: impl FnOnce(Result<(), Refusal>) + 'static,
+    ) {
+        self.update(|client| {
+            client.surface_input(id, input, complete);
+            Changes::default()
+        });
     }
 
     pub fn take_look_offer(self) -> Option<LookOffer> {

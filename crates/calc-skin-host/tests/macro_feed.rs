@@ -59,6 +59,7 @@ fn dc_a1r06__a_macro_run_from_a_page_reaches_the_runtime_feed_and_the_page_conne
     let issued = runtime.adopt(session.clone());
     let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
     let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
     let feed = runtime.subscribe();
     let _ = page.next_frame();
     let sheet = session.borrow().host().sheets()[0].id();
@@ -131,6 +132,7 @@ fn dc_a1r06__a_page_scroll_report_is_what_a_macro_reads_as_the_window_scroll() {
     let issued = runtime.adopt(session.clone());
     let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
     let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
     let id = session.borrow().host().sheets()[0].id();
     let sheet = calc_skin::grid::Sheet::of(id);
     let report = |row, column, seq| {
@@ -160,6 +162,7 @@ fn dc_a1r06__a_page_run_macro_ends_with_screen_updating_back_on() {
     let issued = runtime.adopt(session.clone());
     let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
     let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
     assert!(session.borrow().screen_updating());
     run_fill(&page);
     assert!(session.borrow().screen_updating(), "the macro's end restores ScreenUpdating, as Excel does for a macro it started");
@@ -189,6 +192,7 @@ fn dc_svebc__a_selection_change_handler_calling_the_page_gets_a_refusal_not_a_pa
     let issued = runtime.adopt(session.clone());
     let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
     let page = Rc::new(host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit));
+    page.welcome().unwrap();
     let id = session.borrow().host().sheets()[0].id();
     let sheet = calc_skin::grid::Sheet::of(id);
     let slot = Rc::new(RefCell::new(Some(page.clone())));
@@ -217,6 +221,7 @@ fn dc_svebc__a_macro_copy_mark_reaches_the_page_as_an_event() {
     let issued = runtime.adopt(session.clone());
     let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
     let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
     let _ = page.next_frame();
     run_fill(&page);
     let mut events = Vec::new();
@@ -249,6 +254,7 @@ fn dc_svebc__a_page_view_toggle_and_zoom_are_what_a_macro_reads_from_the_window(
     let issued = runtime.adopt(session.clone());
     let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
     let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
     let stamp_workbook = page.next_frame().unwrap().expect("a first frame").stamp.workbook;
     let id = session.borrow().host().sheets()[0].id();
     let sheet = calc_skin::grid::Sheet::of(id);
@@ -308,7 +314,9 @@ fn dc_6rq9o__a_page_follows_the_selection_of_its_own_window() {
     .unwrap();
     let origin = || Origin::User { view: ViewId("classic".into()) };
     let page_one = one.connect(origin(), WritePolicy::Commit);
+    page_one.welcome().unwrap();
     let page_two = two.connect(origin(), WritePolicy::Commit);
+    page_two.welcome().unwrap();
     let drain = |page: &calc_skin_host::Connection| {
         let mut events = Vec::new();
         while let Some(frame) = page.next_frame().unwrap() {
@@ -360,6 +368,7 @@ fn desktop_enable_belongs_to_one_file_and_never_uses_another_files_origin() {
     let host = SkinHost::new(session(SOURCE));
     host.start_desktop_macros(MacroPolicy::default(), FileOrigin::Local).unwrap();
     let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
     let bytes = open_events_book();
     let name = "New.xlsm";
     let open = |origin, staged: Vec<u8>| {
@@ -408,6 +417,7 @@ fn desktop_levels_run_workbook_open_before_auto_open_and_respect_pins() {
         let host = SkinHost::new(session);
         host.start_desktop_macros(policy, FileOrigin::Local).unwrap();
         let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        page.welcome().unwrap();
         let (workbook, status, edited) = macro_status(&page);
         assert_eq!(status.policy, policy);
         assert_eq!(status.enabled, policy.runs_on_open().is_some(), "{status:?}");
