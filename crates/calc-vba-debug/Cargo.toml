@@ -19,6 +19,8 @@ calc-doc = { path = "../calc-doc" }
 calc-host = { path = "../calc-host" }
 calc-host-vba = { path = "../calc-host-vba" }
 calc-macro-security = { path = "../calc-macro-security" }
+calc-skin = { path = "../calc-skin" }
+calc-skin-host = { path = "../calc-skin-host" }
 calc-value = { path = "../calc-value" }
 cfb = "=0.10.0"
 miniz_oxide = "=0.8.9"

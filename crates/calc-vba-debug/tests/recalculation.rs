@@ -16,14 +16,14 @@ use calc_vba_debug::{DebugHost, Options};
 use serde_json::{Value, json};
 
 #[path = "support/ide.rs"]
-mod ide;
+pub(crate) mod ide;
 use ide::attached;
 #[path = "../../calc-doc/tests/cdoc_m1_1_support/mod.rs"]
 #[allow(dead_code)]
 mod support;
 #[path = "../../calc-doc/tests/cdoc_m1_1_support/vba_project.rs"]
 #[allow(dead_code)]
-mod vba_project;
+pub(crate) mod vba_project;
 
 const UDFS: &str = "Public Function Scale(ByVal x As Double) As Double\n    Dim factor As Double\n    factor = 3\n    Scale = x * factor\nEnd Function\n";
 /// `Scale` takes its factor from `Three`, which an edit at a stop in `Scale` can change.
@@ -32,7 +32,7 @@ const UDFS_CALLING: &str = "Public Function Scale(ByVal x As Double) As Double\n
 const UDFS_DESCRIBED: &str = "Attribute VB_Name = \"Module1\"\nPublic Function Scale(ByVal x As Double) As Double\nAttribute Scale.VB_Description = \"Scales x by three\"\n    Dim factor As Double\n    factor = Three()\n    Scale = x * factor\nEnd Function\n\nPrivate Function Three() As Double\n    Three = 3\nEnd Function\n";
 /// A workbook whose project has a standard module `Module1` (calc-doc's source-ingestion
 /// fixture; its module texts are replaced, nothing of Excel's is read from it).
-const LOCAL: &[u8] = include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/local.xlsm");
+pub(crate) const LOCAL: &[u8] = include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/local.xlsm");
 
 /// What the IDE thread saw while the recalculation was stopped.
 #[derive(Debug)]
@@ -45,7 +45,7 @@ struct Seen {
 }
 
 /// A process has one rendezvous file: one debug host at a time.
-static ONE_HOST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub(crate) static ONE_HOST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// The IDE: attach, set the breakpoint, tell the owner thread it may calculate, then read the
 /// stop and continue.

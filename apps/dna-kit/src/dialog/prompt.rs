@@ -7,7 +7,7 @@
 use crate::Session;
 use calc_skin::{
     Capability, HelpTopic, MsgBoxButtons, MsgBoxIcon, Prompt, PromptPosition, PromptValue, Refusal, SurfaceAnswer,
-    SurfaceBody, SurfaceId,
+    SurfaceBody, SurfaceFault, SurfaceId,
 };
 use leptos::prelude::*;
 
@@ -60,13 +60,31 @@ struct Asked {
     id: SurfaceId,
     element: NodeRef<leptos::html::Dialog>,
     error: RwSignal<Option<String>>,
+    /// What `Application.InputBox` takes.
+    kinds: Option<u16>,
+}
+
+/// `Application.InputBox` takes a picked reference unless it asks for text or a logical value only.
+fn picks(mask: u16) -> bool {
+    mask == 0 || mask & (1 | 8 | 64) != 0
+}
+
+/// What to type in place of an entry the prompt does not take.
+fn wanted(mask: u16) -> String {
+    let kinds = [(1, "a number"), (4, "TRUE or FALSE"), (8, "a cell reference"), (16, "an error value"), (64, "an array")];
+    let kinds: Vec<_> = kinds.into_iter().filter(|(kind, _)| mask & kind != 0).map(|(_, name)| name).collect();
+    format!("That entry is not valid. Enter {}.", kinds.join(" or "))
 }
 
 impl Asked {
     fn answer(self, answer: SurfaceAnswer) {
         self.session.answer_surface(self.id, answer, move |sent| {
             if let Err(why) = sent {
-                self.error.try_set(Some(crate::refusal_text(why)));
+                let text = match (&why, self.kinds) {
+                    (Refusal::SurfaceRefused { why: SurfaceFault::WrongType, .. }, Some(mask)) => wanted(mask),
+                    _ => crate::refusal_text(why),
+                };
+                self.error.try_set(Some(text));
             }
         });
     }
@@ -77,13 +95,26 @@ pub fn mount_prompts(session: Session) -> impl IntoView {
     let top = Memo::new(move |_| session.top_modal_surface());
     move || {
         let request = top.get()?;
-        let asked = Asked { session, id: request.id, element: NodeRef::new(), error: RwSignal::new(None) };
+        let kinds = match &request.body {
+            SurfaceBody::Prompt(Prompt::ApplicationInput { type_mask, .. }) => Some(*type_mask),
+            _ => None,
+        };
+        let asked = Asked { session, id: request.id, element: NodeRef::new(), error: RwSignal::new(None), kinds };
         match request.body {
             SurfaceBody::Prompt(Prompt::MsgBox { title, text, buttons, icon, default_button, help }) => {
                 Some(msg_box(asked, title, text, buttons, icon, default_button, help).into_any())
             }
             SurfaceBody::Prompt(Prompt::InputBox { title, prompt, default, position, help }) => {
-                Some(input_box(asked, title, prompt, default, position, help).into_any())
+                Some(input_box(asked, title, prompt, default, position, help, None).into_any())
+            }
+            SurfaceBody::Prompt(Prompt::ApplicationInput { title, prompt, default, position, help, type_mask }) => {
+                let default = match default {
+                    Some(PromptValue::Text(text) | PromptValue::Entry(text)) => text,
+                    Some(PromptValue::Number(number)) => number.to_string(),
+                    _ => String::new(),
+                };
+                let title = title.or_else(|| Some("Input".into()));
+                Some(input_box(asked, title, prompt, default, position, help, Some(type_mask)).into_any())
             }
             _ => {
                 asked.answer(SurfaceAnswer::Refused(Refusal::NotAvailableHere { capability: Capability::Vba, route: None }));
@@ -103,7 +134,13 @@ fn frame(
     key: impl Fn(&str) -> bool + 'static,
     body: impl IntoView,
 ) -> impl IntoView {
-    super::show_modal(asked.element);
+    // A box that takes picked cells leaves the worksheet in reach.
+    let picks = asked.kinds.is_some_and(picks);
+    if picks {
+        super::show_docked(asked.element);
+    } else {
+        super::show_modal(asked.element);
+    }
     // Closing before the element goes returns the focus to what had it.
     on_cleanup(move || {
         if let Some(dialog) = asked.element.try_get_untracked().flatten() {
@@ -114,7 +151,7 @@ fn frame(
         format!("margin: 0; inset-inline-start: {left}pt; inset-block-start: {top}pt;")
     });
     view! {
-        <dialog class="dna-workbook-dialog dna-dialog dna-prompt" node_ref=asked.element style=place
+        <dialog class="dna-workbook-dialog dna-dialog dna-prompt" class:dna-prompt-picks=picks node_ref=asked.element style=place
             data-dnacalc="macro-prompt" data-prompt=kind data-surface=asked.id.0.to_string() data-dna-action-field
             aria-labelledby="dna-prompt-title" aria-describedby="dna-prompt-text"
             on:cancel=move |event: leptos::ev::Event| { event.prevent_default(); dismiss(); }
@@ -202,6 +239,7 @@ fn input_box(
     default: String,
     position: Option<PromptPosition>,
     help: Option<HelpTopic>,
+    kinds: Option<u16>,
 ) -> impl IntoView {
     let field = NodeRef::<leptos::html::Input>::new();
     // VBA shows the default selected, so typing replaces it.
@@ -214,10 +252,20 @@ fn input_box(
     let submit = move |event: leptos::ev::SubmitEvent| {
         event.prevent_default();
         if let Some(field) = field.get_untracked() {
-            asked.answer(SurfaceAnswer::Value(PromptValue::Text(field.value())));
+            let text = field.value();
+            asked.answer(SurfaceAnswer::Value(if kinds.is_some() { PromptValue::Entry(text) } else { PromptValue::Text(text) }));
         }
     };
-    frame(asked, "inputbox", title, position, cancel, |_| false, view! {
+    if let Some(mask) = kinds.filter(|mask| picks(*mask)) {
+        crate::range_pick::start(asked.session, asked.element, move |reference| {
+            if let Some(field) = field.get_untracked() {
+                field.set_value(&if mask & 8 != 0 { reference } else { format!("={reference}") });
+                let _ = field.focus();
+            }
+        });
+    }
+    let kind = if kinds.is_some() { "application-input" } else { "inputbox" };
+    frame(asked, kind, title, position, cancel, |_| false, view! {
         <form on:submit=submit>
             <p id="dna-prompt-text">{prompt}</p>
             <input type="text" node_ref=field data-prompt-text aria-labelledby="dna-prompt-text" autofocus value=default/>

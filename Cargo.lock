@@ -816,6 +816,8 @@ dependencies = [
  "calc-host",
  "calc-host-vba",
  "calc-macro-security",
+ "calc-skin",
+ "calc-skin-host",
  "calc-value",
  "calc-vba",
  "calcvba-dap",
