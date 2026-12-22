@@ -107,9 +107,12 @@ struct State {
     /// The runtime's `Application.StatusBar` as the feed last reported it, with a change counter.
     status: Option<String>,
     status_seq: u64,
-    /// The runtime's marked copy as the feed last reported it, with a change counter.
+    /// The runtime's marked copy in this workbook as the feed last reported it, with a change counter.
     copy_mark: Option<calc_host::automation::MarkedArea>,
     copy_mark_seq: u64,
+    /// The connection and its number of the page copy or cut that is marked, with the model revision a cut was
+    /// made at.
+    page_mark: Option<PageMark>,
     host_profile: calc_host::portability::HostProfile,
     external_functions: Option<CallableTable>,
     /// The application's RTD client (a loaded add-in set's), carried into each workbook this
@@ -149,6 +152,15 @@ struct State {
     /// calculates. Without one the workbook has no time.
     wall_clock: Option<fn() -> Option<f64>>,
     number_shortcuts: NumberShortcuts,
+}
+
+#[derive(Clone, Copy)]
+struct PageMark {
+    connection: u64,
+    copy: u64,
+    area: Option<calc_host::automation::MarkedArea>,
+    /// A cut ends with the next change to the workbook.
+    cut_at: Option<calc_skin::Revision>,
 }
 
 /// A borrow of the session that shows the connection's window's selection while held and restores the one it
@@ -256,16 +268,21 @@ impl State {
     /// Take in what other faces did to this workbook through the runtime: a selection change an actor other
     /// than a page made becomes one selection event, with the actor as its cause.
     fn follow_runtime(&mut self) {
-        use calc_host::automation::{Actor, RuntimeEvent};
-        let mut cause = None;
+        use calc_host::automation::{Actor, AppCommand, RuntimeEvent};
+        let (mut cause, mut marked) = (None, None);
+        if self.page_mark.and_then(|mark| mark.cut_at).is_some_and(|at| at != self.stamp().model) {
+            self.page_mark = None;
+            let _ = self.runtime.execute_app(Actor::User, AppCommand::Unmark);
+        }
         for entry in self.feed.next_batch() {
             if let RuntimeEvent::StatusBar(text) = &entry.event {
                 self.status = text.clone();
                 self.status_seq += 1;
             }
             if let RuntimeEvent::CopyMark(mark) = &entry.event {
-                self.copy_mark = *mark;
+                self.copy_mark = mark.filter(|mark| mark.workbook == self.workbook);
                 self.copy_mark_seq += 1;
+                marked = Some(*mark);
             }
             if let RuntimeEvent::Selection { workbook, window } = entry.event
                 && workbook == self.workbook
@@ -277,6 +294,9 @@ impl State {
                     Actor::Macro | Actor::Face | Actor::Hosting => SelectionCause::Macro { procedure: String::new() },
                 });
             }
+        }
+        if marked.is_some_and(|now| self.page_mark.is_some_and(|page| page.area != now)) {
+            self.page_mark = None;
         }
         if self.selection_moved() {
             self.update_selection(cause.unwrap_or(SelectionCause::Open));
@@ -643,6 +663,8 @@ impl SkinHost {
                 held.grouped_worksheets().into_iter().map(Sheet::of).collect())
         };
         let feed = runtime.subscribe();
+        let status = runtime.status_bar();
+        let copy_mark = runtime.marked_copy().filter(|mark| mark.workbook == workbook);
         Some(Self {
             next_connection: Cell::new(1),
             offer: RefCell::default(),
@@ -656,10 +678,11 @@ impl SkinHost {
                 workbook,
                 window,
                 feed,
-                status: None,
+                status,
                 status_seq: 0,
-                copy_mark: None,
+                copy_mark,
                 copy_mark_seq: 0,
+                page_mark: None,
                 host_profile,
                 external_functions: None,
                 rtd_connector: None,
@@ -701,6 +724,7 @@ impl SkinHost {
     pub fn connect(&self, origin: Origin, policy: WritePolicy) -> Connection {
         let id = self.next_connection.get();
         self.next_connection.set(id + 1);
+        let state = self.state.borrow();
         Connection {
             id,
             host: self.state.clone(),
@@ -716,12 +740,12 @@ impl SkinHost {
                 last_stamp: None,
                 last_selection: 0,
                 last_chart_sheet: None,
-                last_status: self.state.borrow().status_seq,
-                last_copy_mark: self.state.borrow().copy_mark_seq,
+                last_status: state.status.is_none().then_some(state.status_seq),
+                last_copy_mark: state.copy_mark.is_none().then_some(state.copy_mark_seq),
                 last_rtd: 0,
                 last_baseline: 0,
                 last_save: 0,
-                last_look: self.state.borrow().look_revision,
+                last_look: state.look_revision,
                 last_proposal: 0,
                 last_macro: 0,
                 next_watch: 1,
@@ -849,8 +873,10 @@ struct Local {
     last_stamp: Option<Stamp>,
     last_selection: u64,
     last_chart_sheet: Option<Sheet>,
-    last_status: u64,
-    last_copy_mark: u64,
+    /// The changes of the application's status and marked copy this connection was told, or `None` when the
+    /// first frame is still to say what they are.
+    last_status: Option<u64>,
+    last_copy_mark: Option<u64>,
     last_rtd: u64,
     last_baseline: u64,
     last_save: u64,
@@ -1555,8 +1581,20 @@ impl WorkbookPort for Connection {
                 };
                 SkinIntent::Command(calc_host::WorkbookCommand::FreezePanes { sheet, rows, columns })
             }
-            operation @ (Operation::CopyCells { .. } | Operation::CopyAreas { .. }) => {
+            Operation::ClearCopyMark { workbook } => {
+                if workbook != before.workbook {
+                    return Err(Refusal::StaleSelection);
+                }
+                state
+                    .runtime
+                    .execute_app(calc_host::automation::Actor::User, calc_host::automation::AppCommand::Unmark)
+                    .map_err(|error| Refusal::Excel { reason: format!("{error:?}") })?;
+                return Ok(before);
+            }
+            operation @ (Operation::CopyCells { .. } | Operation::CopyAreas { .. } | Operation::CutCells { .. }) => {
+                let cut = matches!(operation, Operation::CutCells { .. });
                 let (workbook, copy, from) = match operation {
+                    Operation::CutCells { workbook, copy, from } => (workbook, copy, vec![from]),
                     Operation::CopyCells { workbook, copy, from } => (workbook, copy, vec![from]),
                     Operation::CopyAreas { workbook, copy, from } => (workbook, copy, from),
                     _ => unreachable!("only clipboard capture enters this arm"),
@@ -1575,8 +1613,10 @@ impl WorkbookPort for Connection {
                 }
                 let snapshots = capture_copy(&state, &areas)?;
                 let page = calc_host::automation::PageCopy { workbook: workbook.0, id: copy, areas };
-                let mark = calc_host::automation::MarkedCopy::from_page(snapshots, page)
+                let mark = calc_host::automation::MarkedCopy::from_page(state.workbook, snapshots, page, cut)
                     .ok_or_else(|| invalid("Select cells to copy."))?;
+                // What other faces did first is taken in first, so it cannot end this mark.
+                state.follow_runtime();
                 state
                     .runtime
                     .execute_app(
@@ -1584,6 +1624,12 @@ impl WorkbookPort for Connection {
                         calc_host::automation::AppCommand::MarkCopy(mark),
                     )
                     .map_err(|error| Refusal::Excel { reason: format!("{error:?}") })?;
+                state.page_mark = Some(PageMark {
+                    connection: self.id,
+                    copy,
+                    area: state.runtime.marked_copy(),
+                    cut_at: cut.then_some(before.model),
+                });
                 return Ok(before);
             }
         };
@@ -1630,11 +1676,20 @@ impl WorkbookPort for Connection {
         self.host.borrow_mut().follow_runtime();
         let state = self.host.borrow();
         let mut local = self.local.borrow_mut();
+        let stamp = state.stamp();
         if !state.session().screen_updating() && !local.macro_ended {
-            return Ok(None);
+            // Status is not painting: `ScreenUpdating = False` holds everything else back (HOST_LAYERS 5.6).
+            if local.last_status == Some(state.status_seq) {
+                return Ok(None);
+            }
+            local.last_status = Some(state.status_seq);
+            return Ok(Some(Frame {
+                stamp: local.last_stamp.unwrap_or(stamp),
+                events: vec![Event::StatusBar { text: state.status.clone() }],
+                updates: Vec::new(),
+            }));
         }
         local.macro_ended = false;
-        let stamp = state.stamp();
         let mut updates = Vec::new();
         let mut events: Vec<_> = local.macro_views.drain(..).map(Event::MacroView).collect();
         let prior = local.last_stamp;
@@ -1702,12 +1757,13 @@ impl WorkbookPort for Connection {
             slot.answer = Some(answer);
             slot.footprint = query::footprint(&state, &slot.query);
         }
-        if local.last_status != state.status_seq {
-            local.last_status = state.status_seq;
+        if local.last_status != Some(state.status_seq) {
+            local.last_status = Some(state.status_seq);
             events.push(Event::StatusBar { text: state.status.clone() });
         }
-        if local.last_copy_mark != state.copy_mark_seq {
-            local.last_copy_mark = state.copy_mark_seq;
+        if local.last_copy_mark != Some(state.copy_mark_seq) {
+            local.last_copy_mark = Some(state.copy_mark_seq);
+            let copy = state.page_mark.filter(|mark| mark.connection == self.id).map(|mark| mark.copy);
             events.push(Event::CopyMark {
                 mark: state.copy_mark.map(|m| CopyMarkArea {
                     sheet: Sheet::of(m.sheet),
@@ -1716,6 +1772,7 @@ impl WorkbookPort for Connection {
                     bottom: m.bottom,
                     right: m.right,
                     cut: m.cut,
+                    copy,
                 }),
             });
         }
@@ -1804,8 +1861,8 @@ impl Connection {
             local.last_stamp = None;
             local.last_selection = 0;
             local.last_chart_sheet = None;
-            local.last_status = state.status_seq;
-            local.last_copy_mark = state.copy_mark_seq;
+            local.last_status = None;
+            local.last_copy_mark = None;
             local.last_look = state.look_revision;
             local.awaiting_tiles = None;
             local.last_client_seq = 0;
@@ -1924,7 +1981,7 @@ impl Connection {
         }
         let Ok(session) = state.session.try_borrow() else { return false };
         if !session.screen_updating() && !local.macro_ended {
-            return false;
+            return state.feed.has_pending() || local.last_status != Some(state.status_seq);
         }
         if state.feed.has_pending() || local.macro_ended || !local.macro_views.is_empty() {
             return true;
@@ -1932,8 +1989,8 @@ impl Connection {
         let Some(last) = local.last_stamp else { return false };
         last != session.host().skin_stamp()
             || local.last_selection != state.selection_seq
-            || local.last_status != state.status_seq
-            || local.last_copy_mark != state.copy_mark_seq
+            || local.last_status != Some(state.status_seq)
+            || local.last_copy_mark != Some(state.copy_mark_seq)
             || local.last_rtd != session.host().rtd_revision()
             || local.last_baseline != state.baseline_revision
             || local.last_save != state.save_revision
@@ -2094,8 +2151,12 @@ impl Connection {
         *state.dependency_atlas.get_mut() = None;
         state.baseline = None;
         state.update_selection(SelectionCause::Open);
-        // A reload ends what the page copied; a mark someone else left stays.
-        if state.runtime.page_copy().is_some() {
+        // A reload ends what the page copied and any mark on the workbook it replaced; one in another workbook stays.
+        state.page_mark = None;
+        let replaced = state.workbook;
+        if state.runtime.page_copy().is_some()
+            || state.runtime.marked_copy().is_some_and(|mark| mark.workbook == replaced)
+        {
             let _ = state.runtime.execute_app(calc_host::automation::Actor::User, calc_host::automation::AppCommand::ClearMark);
         }
         let mut local = self.local.borrow_mut();

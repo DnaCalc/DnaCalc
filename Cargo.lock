@@ -746,6 +746,7 @@ dependencies = [
  "calc-func",
  "calc-host",
  "calc-host-vba",
+ "calc-object-model",
  "calc-skin",
  "calc-vba",
  "cfb",

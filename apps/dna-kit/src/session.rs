@@ -13,7 +13,7 @@ use crate::view::{DockSide, View, ViewCommand};
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, Query};
 use calc_skin::{
-    Answer, Batch, Budget, Coverage, DockPanel, FormulaOperation, FormulaPort, FormulaQuery, FormulaReply,
+    Answer, Batch, Budget, CopyMarkArea, Coverage, DockPanel, FormulaOperation, FormulaPort, FormulaQuery, FormulaReply,
     LookOffer, Operation, Packet, Refusal, Selection, SkinManifest, SourceRef, Stamp, Target, ViewId,
     ViewRequest, WorkbookId, WorkbookSummary, WorksheetGeometry,
 };
@@ -164,6 +164,8 @@ pub struct Session {
     seam: RwSignal<u64>,
     notice: RwSignal<u64>,
     look: RwSignal<u64>,
+    status: RwSignal<u64>,
+    copy_mark: RwSignal<u64>,
     skin: RwSignal<(u64, Option<Box<SkinManifest>>)>,
     live_tree_approval: RwSignal<Option<(WorkbookId, dna_ext_sdk::InstalledExtension)>>,
     view: RwSignal<ViewId>,
@@ -226,6 +228,8 @@ impl Session {
             seam: RwSignal::new(0),
             notice: RwSignal::new(0),
             look: RwSignal::new(0),
+            status: RwSignal::new(0),
+            copy_mark: RwSignal::new(0),
             skin: RwSignal::new((0, None)),
             live_tree_approval: RwSignal::new(None),
             view: RwSignal::new(view),
@@ -289,6 +293,9 @@ impl Session {
         {
             self.set_skin_layer(None).expect("the built-in keymap is valid");
         }
+        if changes.copy_mark {
+            crate::paste_special::follow_mark(self, self.peek(Client::copy_mark));
+        }
         touched.into_iter().for_each(tick);
         for (moved, signal) in [
             (changes.stamp, self.stamp),
@@ -299,6 +306,8 @@ impl Session {
             (changes.seam, self.seam),
             (changes.notice, self.notice),
             (changes.look, self.look),
+            (changes.status, self.status),
+            (changes.copy_mark, self.copy_mark),
         ] {
             if moved {
                 tick(signal);
@@ -725,6 +734,36 @@ impl Session {
     pub fn last_refusal(self) -> Option<Refusal> {
         self.notice.track();
         self.peek(|client| client.last_refusal().cloned())
+    }
+
+    /// The text a macro, an add-in or a COM client put on the status bar (`Application.StatusBar`), or `None` for
+    /// the default status.
+    pub fn application_status(self) -> Option<String> {
+        self.status.track();
+        self.peek(|client| client.application_status().map(str::to_owned))
+    }
+
+    /// The marked copy or cut in this workbook, whoever made it. [`crate::paste_special::clipboard_outline`] adds
+    /// the areas of this page's own copy.
+    pub fn copy_mark(self) -> Option<CopyMarkArea> {
+        self.copy_mark.track();
+        self.peek(Client::copy_mark)
+    }
+
+    /// Marks this page's cut for macros and other faces; see [`Client::cut_cells`].
+    pub(crate) fn mark_cut(self, workbook: WorkbookId, copy: u64, from: Area, complete: impl FnOnce() + 'static) {
+        self.update(|client| {
+            client.cut_cells(workbook, copy, from, complete);
+            Changes::default()
+        });
+    }
+
+    /// Ends the marked copy or cut, whoever made it; see [`Client::clear_copy_mark`].
+    pub(crate) fn clear_copy_mark(self) {
+        self.update(|client| {
+            client.clear_copy_mark();
+            Changes::default()
+        });
     }
 
     pub fn look_offer(self) -> Option<LookOffer> {
