@@ -1559,6 +1559,10 @@ pub struct EvalScratch {
     /// The evaluation's order of arrays given on as one value ([`calc_func::value::OneValueOrder`]):
     /// started afresh with it, kept while it is suspended, reaching no other evaluation.
     one_values: calc_func::value::OneValueOrder,
+    /// What a lifted WEEKNUM's elements left for the next ones, and whether a helper's element was
+    /// read as one value ([`run`]): the evaluation's, kept while it is suspended.
+    element_week: run::ElementWeek,
+    element_read: std::cell::Cell<bool>,
 }
 
 impl EvalScratch {
@@ -1583,6 +1587,8 @@ impl<'a> EvalFrame<'a> {
         scratch.locals.clear();
         scratch.float_status.take();
         scratch.one_values.restart();
+        scratch.element_week = Default::default();
+        scratch.element_read.set(false);
         EvalFrame { instance, scratch }
     }
 }
