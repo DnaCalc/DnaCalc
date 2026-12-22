@@ -20649,10 +20649,31 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the settings are put back", "(localStorage.removeItem('dna.workspace/1'), true)"),
         ],
     },
+    // dc-vvu5q (U0.23): a workbook's suggestion is tried on and put back.
+    Case {
+        name: "A suggested App is offered, tried on and put back by Escape",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+            Action::Click("[data-command='view.forms']"),
+            Action::Click("[data-command='forms.create']"),
+            Action::Click("[data-command='forms.prefer-app']"),
+            Action::Wait(Check::Rendered("[data-dnacalc=view-suggestion]", true)),
+            Action::Wait(Check::Js("the offer moves nothing", "__dnaProbe().view === 'forms' && __dnaProbe().suggestion.first === 'app' && __dnaProbe().suggestion.can_try")),
+            Action::Click("[data-command='arrange.try-suggestion']"),
+            Action::Wait(Check::Rendered("[data-dnacalc=view-trial]", true)),
+            Action::Wait(Check::Js("App is on the stage", "__dnaProbe().view === 'app' && __dnaProbe().stamp.model === 0")),
+            Action::Keys("body", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc=view-trial]"),
+            Check::Absent("[data-dnacalc=view-suggestion]"),
+            Check::Js("the view before is back and nothing was saved", "__dnaProbe().view === 'forms' && localStorage.getItem('dna.workspace/1') === null"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 551;
+const DIALOG_CASES: usize = 552;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -25135,4 +25156,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-macro-page-work", 548),
     dialog_single_case("arrangement-settings", 549),
     dialog_single_case("custom-side-by-side", 550),
+    dialog_single_case("suggested-views", 551),
 ];
