@@ -19,8 +19,9 @@
 //! request in `BATCH.answers.json`, an answered cell-context set, so a stopped run continues.
 //!
 //! A formula that keeps Excel busy past its deadline costs an Excel restart, and after six of
-//! those in an hour the service refuses everyone's questions. Such a formula is written to
-//! `slow-formulas.txt` beside the kept sets and is never sent again.
+//! those in an hour the service refuses everyone's questions. Excel can also be stuck on a formula it
+//! answers at once when it is asked again, so a formula is asked once more, and at the second missed
+//! deadline it is written to `slow-formulas.txt` beside the kept sets and never sent again.
 use crate::cargo::Workspace;
 use crate::cell_context::{
     ANSWERS, CASES, DEEP_STACK, FORMAT, a1, evaluate, recorded_clock, recorded_locale,
@@ -571,8 +572,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     .map(|formula| Question { cells: &cells, formula })
                     .collect();
                 let mut stop = None;
-                for (formula, answer) in part.iter().zip(ask_when_free(&client, &questions)) {
+                for (at, mut answer) in ask_when_free(&client, &questions).into_iter().enumerate() {
+                    let formula = &part[at];
                     asked += 1;
+                    if let Err(Failure::Deadline(_)) = answer {
+                        answer = ask_when_free(&client, &questions[at..=at]).remove(0);
+                    }
                     match answer {
                         Ok(reading) => {
                             excel.insert(formula.clone(), reading.answer);
