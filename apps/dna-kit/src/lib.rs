@@ -15,6 +15,7 @@ pub mod page;
 pub mod paste_special;
 pub mod range_pick;
 pub mod recovery;
+pub mod services;
 pub mod scenario_manager;
 pub mod session;
 pub mod sort_dialog;
@@ -66,6 +67,8 @@ pub struct Registry {
     formula: Option<fn(FormulaContext) -> AnyView>,
     views: Vec<Rc<dyn View>>,
     tools: Vec<ToolSpec>,
+    block_commands: Vec<(String, fn(&view::Scope, Session) -> Vec<ViewCommand>)>,
+    block_cancels: Vec<(String, fn(Session) -> bool)>,
     pages: Vec<PageSpec>,
     blocks: view::InstalledBlocks,
 }

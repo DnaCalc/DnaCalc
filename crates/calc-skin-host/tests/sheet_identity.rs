@@ -352,10 +352,9 @@ fn dc_qwlhk__a_forged_stale_or_last_visible_change_leaves_stamp_and_history_unto
 #[allow(dead_code)]
 mod support;
 
-/// Native-only: writes the protected package with the shared calc-doc fixture helpers.
+/// The [`package`] with `added` put before the first of `before` found in each named part.
 #[cfg(not(target_arch = "wasm32"))]
-#[test]
-fn dc_qwlhk__protected_workbook_structure_refuses_every_sheet_change_in_the_host() {
+fn edited(edits: &[(&str, &str, &str)]) -> Vec<u8> {
     let bytes = package();
     let entries: Vec<_> = support::parse_zip(&bytes).entries.iter().map(|entry| {
         let payload = entry.payload(&bytes);
@@ -363,14 +362,23 @@ fn dc_qwlhk__protected_workbook_structure_refuses_every_sheet_change_in_the_host
             0 => payload.to_vec(),
             _ => miniz_oxide::inflate::decompress_to_vec(payload).unwrap(),
         };
-        if entry.name == "xl/workbook.xml" {
+        for (_, before, added) in edits.iter().filter(|(part, ..)| *part == entry.name) {
             let xml = String::from_utf8(content).unwrap();
-            let at = xml.find("<bookViews").or_else(|| xml.find("<sheets")).unwrap();
-            content = format!("{}<workbookProtection lockStructure=\"1\"/>{}", &xml[..at], &xml[at..]).into_bytes();
+            let at = xml.find(before).unwrap_or_else(|| panic!("no {before} in {xml}"));
+            content = format!("{}{added}{}", &xml[..at], &xml[at..]).into_bytes();
         }
         support::RawEntry::stored(&entry.name, &content)
     }).collect();
-    let page = Page::open(support::build_zip(&entries));
+    support::build_zip(&entries)
+}
+
+const LOCKED: (&str, &str, &str) = ("xl/workbook.xml", "<sheets", r#"<workbookProtection lockStructure="1"/>"#);
+
+/// Native-only: writes the protected package with the shared calc-doc fixture helpers.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dc_qwlhk__protected_workbook_structure_refuses_every_sheet_change_in_the_host() {
+    let page = Page::open(edited(&[LOCKED]));
     let notes = page.sheet("Notes");
     for change in [
         ModelChange::InsertWorksheetBefore { before: notes },
@@ -650,5 +658,74 @@ fn dc_e0v7r_2__a_copy_has_its_sources_tab_color_and_a_wrong_color_changes_nothin
         let reply = page.send(page.batch(ModelChange::SetTabColor { sheet, color: Some(color) }));
         assert!(matches!(reply, Message::Failure(_)), "{reply:?}");
         assert_eq!((page.stamp(), page.history()), before);
+    }
+}
+
+/// Measured in Excel 16.0.20625 (dc-e0v7r.2): protection of a sheet lets its tab color change, protection of the
+/// workbook's structure does not, and a workbook without a theme part has the current Office theme on its tabs.
+/// Native-only: writes the packages with the shared calc-doc fixture helpers.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dc_e0v7r_2__a_protected_sheet_takes_a_tab_color_and_a_protected_structure_does_not() {
+    let sheet = "xl/worksheets/sheet1.xml";
+    let accent = (sheet, "<sheetData", r#"<sheetPr><tabColor theme="5" tint="0.6"/></sheetPr>"#);
+    let red = |page: &Page| {
+        let color = Some(PaletteColor::Rgb("FF0000".into()));
+        page.send(page.batch(ModelChange::SetTabColor { sheet: page.sheet("Data"), color }))
+    };
+    let page = Page::open(edited(&[accent, (sheet, "</worksheet>", r#"<sheetProtection sheet="1"/>"#)]));
+    assert_eq!(tab_color(&page, "Data").unwrap().rgb, "F7C7AC");
+    let reply = red(&page);
+    assert!(matches!(reply, Message::WorkbookReply(WorkbookReply::Stamp(_))), "{reply:?}");
+    assert_eq!(tab_color(&page, "Data").unwrap().rgb, "FF0000");
+    // A cell's theme colors are the same twelve.
+    let drawn = page.host.with_session(SelectionCause::History, |book| {
+        [0, 1, 2, 3, 4, 5, 9].map(|index: u32| {
+            let color = calc_doc_model::StyleColor { theme: Some(index.to_string()), ..Default::default() };
+            book.host().resolved_style_color(&color).unwrap().to_uppercase()
+        })
+    });
+    assert_eq!(drawn, ["#FFFFFF", "#000000", "#E8E8E8", "#0E2841", "#156082", "#E97132", "#4EA72E"]);
+    let page = Page::open(edited(&[accent, LOCKED]));
+    let reply = red(&page);
+    assert!(matches!(reply, Message::Failure(_)), "{reply:?}");
+    assert_eq!(tab_color(&page, "Data").unwrap().rgb, "F7C7AC");
+}
+
+/// Excel neither opens nor repairs a workbook with a chart sheet that has no chart (dc-ls3gu), so an empty one is saved
+/// with the empty chart Excel gives it, and stays the one chart sheet through further saves.
+/// Native-only: reads the packages with the shared calc-doc fixture helpers.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dc_ls3gu__an_empty_chart_sheet_is_saved_with_a_drawing_and_a_chart() {
+    let mut bytes = package();
+    for round in 0..3 {
+        let part = |name: &str| {
+            let zip = support::parse_zip(&bytes);
+            let entry = zip.entries.iter().find(|entry| entry.name.starts_with(name)).unwrap_or_else(|| panic!("round {round}: no {name}"));
+            let payload = entry.payload(&bytes);
+            let content = if entry.method == 0 { payload.to_vec() } else { miniz_oxide::inflate::decompress_to_vec(payload).unwrap() };
+            String::from_utf8(content).unwrap()
+        };
+        assert!(part("xl/chartsheets/dnaChart").contains("<drawing "));
+        assert!(part("xl/chartsheets/_rels/").contains("/drawings/"));
+        let drawing = part("xl/drawings/dnaDrawing");
+        assert!(drawing.contains("<xdr:absoluteAnchor") && drawing.contains("<xdr:graphicFrame"), "{drawing}");
+        assert!(part("xl/drawings/_rels/").contains("/charts/"));
+        let chart = part("xl/charts/dnaChart");
+        for element in ["<c:barChart>", "<c:barDir ", "<c:dLbls>", "<c:gapWidth", "<c:catAx>", "<c:valAx>"] {
+            assert!(chart.contains(element), "{element} in {chart}");
+        }
+        assert!(!chart.contains("<c:ser>"), "{chart}");
+        // Two edits and saves in one session, then the next round opens what was saved.
+        let page = Page::open(bytes);
+        assert_eq!(page.book().body.sheets.iter().filter(|entry| entry.chart).count(), 1);
+        for text in ["1", "2"] {
+            let sheet = page.sheet("Data");
+            let at = Key(sheet.0, sheet.1, 3, 1);
+            page.port.commit(page.batch(ModelChange::Enter { at, text: format!("{round}{text}") })).unwrap();
+            page.copy();
+        }
+        bytes = page.copy();
     }
 }

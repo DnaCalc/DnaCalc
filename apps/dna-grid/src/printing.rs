@@ -5,9 +5,10 @@ use calc_skin::grid::{Key, Sheet};
 use calc_skin::print::{
     HeaderContext, HeaderRun, MAX_PRINT_PAGES, PrintRegion, header_runs, page_header,
 };
+use calc_skin::{Service, ServiceOutcome, SurfaceAnswer, SurfaceId};
 use calc_skin::{
     Coverage, HorizontalAlignment as H, ModelChange, PageMargins, PageOrder, PageOrientation, PageScaling, PageSettings,
-    PrintComments, PrintErrors, RawValue, Refusal, Stamp, ViewId, WorkbookCell,
+    PrintComments, PrintErrors, RawValue, Refusal, Stamp, WorkbookCell,
     WorksheetPrint, address, query,
 };
 use dna_formula_ui::style::styled;
@@ -15,6 +16,7 @@ use dna_kit::dialogs::page_setup::{
     PAPERS, PRINT_ERRORS, PageBreakEdit, PrintAreaEdit, first_page_number, fit_pages, join_title_bands, manual_break_lines,
     print_error_id, print_error_mode, print_margins, print_percentage, selected_print_area, selected_title_band, title_bands,
 };
+use dna_kit::services::{self, ServiceKind};
 use dna_kit::{Session, ViewCommand};
 use leptos::prelude::*;
 use std::collections::BTreeMap;
@@ -47,9 +49,83 @@ struct Preview {
     show_margins: RwSignal<bool>,
     selection: RwSignal<Vec<calc_skin::grid::Area>>,
     document: RwSignal<Option<(Stamp, Arc<WorksheetPrint>, Scope)>>,
+    /// The macro waiting for the shown document.
+    job: RwSignal<Option<Job>>,
 }
 
-pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 2] {
+/// `Worksheet.PrintOut` or `PrintPreview` in a macro.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Job {
+    id: SurfaceId,
+    preview: bool,
+}
+
+impl Preview {
+    /// Take the document away and tell the macro waiting for it.
+    fn finish(self, session: Session, outcome: ServiceOutcome) {
+        self.document.try_set(None);
+        if let Some(job) = self.job.try_update(Option::take).flatten() {
+            services::answer(session, job.id, SurfaceAnswer::Service(outcome));
+        }
+    }
+}
+
+fn serve_macros(session: Session, preview: Preview) {
+    services::offer(session, ServiceKind::Print, move |id, service| {
+        let refuse = move |reason| services::answer(session, id, SurfaceAnswer::Refused(reason));
+        let Service::PrintSheet { sheet, preview: only_preview, .. } = service else {
+            return refuse(Refusal::NotModelled { owner: "dc-rti9g".into(), what: "Printing separate areas".into() });
+        };
+        preview.zoom.set("100".into());
+        preview.show_margins.set(false);
+        preview.document.set(None);
+        preview.generation.update(|value| *value = value.wrapping_add(1));
+        session.ask_once_with_budget(query::PrintPreviewOf { sheet }, BUDGET, move |result| {
+            let checked = result.and_then(|answer| {
+                if answer.coverage != Coverage::Complete {
+                    return Err(Refusal::Invalid { reason: "The print preview is incomplete.".into() });
+                }
+                check(&answer.body)?;
+                Ok(answer)
+            });
+            match checked {
+                Ok(answer) => {
+                    preview.selection.set(Vec::new());
+                    preview.job.set(Some(Job { id, preview: only_preview }));
+                    preview.document.set(Some((answer.stamp, Arc::new(answer.body), Scope::Sheet)));
+                }
+                Err(reason) => refuse(reason),
+            }
+        });
+    });
+}
+
+/// Refuse a document the page cannot print whole.
+fn check(document: &WorksheetPrint) -> Result<(), Refusal> {
+    if document.plan.pages.is_empty() {
+        return Err(Refusal::Invalid { reason: "There is nothing to print.".into() });
+    }
+    if document.plan.note_pages.iter().map(Vec::len).sum::<usize>() != document.notes.len() {
+        return Err(Refusal::Invalid {
+            reason: "The print preview is missing worksheet notes. Refresh it before printing.".into(),
+        });
+    }
+    for i in 0..document.plan.page_count() {
+        for footer in [false, true] {
+            runs(document, i, footer, "", "").map_err(|what| Refusal::NotModelled { owner: "dc-971p.57".into(), what })?;
+        }
+    }
+    Ok(())
+}
+
+const BUDGET: calc_skin::Budget = calc_skin::Budget {
+    cells: 65_536,
+    bytes: 16 * 1024 * 1024,
+    millis: 5000,
+    ..dna_kit::PAGE_BUDGET
+};
+
+pub fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCommand; 2] {
     [
         ViewCommand::new(view, OPEN, "Print…", &["Ctrl+P"], move |_| {
             open(session, Scope::Sheet)
@@ -78,12 +154,6 @@ fn open_at(session: Session, scope: Scope, stamp: Stamp) -> Result<(), String> {
     let sheet = Sheet(book, generation);
     let ticket = preview.generation.get_untracked().wrapping_add(1);
     preview.generation.set(ticket);
-    let budget = calc_skin::Budget {
-        cells: 65_536,
-        bytes: 16 * 1024 * 1024,
-        millis: 5000,
-        ..dna_kit::PAGE_BUDGET
-    };
     // Discard the previous pages and bounds before switching scope. Never
     // leave the old Print button live if the new request fails or is pending.
     preview.document.set(None);
@@ -108,25 +178,8 @@ fn open_at(session: Session, scope: Scope, stamp: Stamp) -> Result<(), String> {
         match result {
             Ok(answer) if answer.stamp == stamp && answer.coverage == Coverage::Complete => {
                 let document = answer.body;
-                if document.plan.pages.is_empty() {
-                    return session.refuse(Refusal::Invalid {
-                        reason: "There is nothing to print.".into(),
-                    });
-                }
-                if document.plan.note_pages.iter().map(Vec::len).sum::<usize>() != document.notes.len() {
-                    return session.refuse(Refusal::Invalid {
-                        reason: "The print preview is missing worksheet notes. Refresh it before printing.".into(),
-                    });
-                }
-                for i in 0..document.plan.page_count() {
-                    for footer in [false, true] {
-                        if let Err(what) = runs(&document, i, footer, "", "") {
-                            return session.refuse(Refusal::NotModelled {
-                                owner: "dc-971p.57".into(),
-                                what,
-                            });
-                        }
-                    }
+                if let Err(reason) = check(&document) {
+                    return session.refuse(reason);
                 }
                 preview.selection.set(requested.unwrap_or_default());
                 preview
@@ -140,11 +193,11 @@ fn open_at(session: Session, scope: Scope, stamp: Stamp) -> Result<(), String> {
         }
     };
     if let Some(areas) = selected {
-        session.ask_once_with_budget(query::PrintSelectionOf { sheet, areas }, budget, complete);
+        session.ask_once_with_budget(query::PrintSelectionOf { sheet, areas }, BUDGET, complete);
     } else if scope == Scope::IgnoreArea {
-        session.ask_once_with_budget(query::PrintIgnoringAreaOf { sheet }, budget, complete);
+        session.ask_once_with_budget(query::PrintIgnoringAreaOf { sheet }, BUDGET, complete);
     } else {
-        session.ask_once_with_budget(query::PrintPreviewOf { sheet }, budget, complete);
+        session.ask_once_with_budget(query::PrintPreviewOf { sheet }, BUDGET, complete);
     }
     Ok(())
 }
@@ -608,16 +661,23 @@ fn edit_preview(
     Ok(())
 }
 
+/// Whether a print preview is on the stage.
+pub fn is_open(session: Session) -> bool {
+    session.local::<Preview>().document.with_untracked(Option::is_some)
+}
+
 pub fn cancel(session: Session) -> bool {
     let preview = session.local::<Preview>();
     preview
         .generation
         .update(|value| *value = value.wrapping_add(1));
-    preview
-        .document
-        .try_update(Option::take)
-        .flatten()
-        .is_some()
+    let pages = preview.document.try_with_untracked(|shown| shown.as_ref().map(|(_, doc, _)| doc.plan.page_count())).flatten();
+    let closed = match preview.job.try_get_untracked().flatten() {
+        Some(Job { preview: true, .. }) => ServiceOutcome::Previewed { pages: pages.unwrap_or(0) as u32 },
+        _ => ServiceOutcome::Cancelled,
+    };
+    preview.finish(session, closed);
+    pages.is_some()
 }
 
 fn header_context<'a>(doc: &'a WorksheetPrint, index: usize, date: &'a str, time: &'a str) -> HeaderContext<'a> {
@@ -1374,6 +1434,8 @@ fn margin_form(session: Session, current: PageMargins) -> impl IntoView {
 
 pub fn mount(session: Session) -> impl IntoView {
     let preview = session.local::<Preview>();
+    serve_macros(session, preview);
+    on_cleanup(move || preview.finish(session, ServiceOutcome::Cancelled));
     move || {
         let (stamp, doc, scope) = preview.document.get()?;
         if session.stamp() != Some(stamp) {
@@ -1384,6 +1446,7 @@ pub fn mount(session: Session) -> impl IntoView {
             session.refuse(Refusal::Invalid {
                 reason: "The browser could not apply the print paper size.".into(),
             });
+            cancel(session);
             return None;
         }
         let cells = doc
@@ -1408,6 +1471,31 @@ pub fn mount(session: Session) -> impl IntoView {
         let pending = RwSignal::new(0usize);
         let failed = RwSignal::new(false);
         let ready = Memo::new(move |_| pages.get().is_some() && pending.get() == 0 && !failed.get());
+        let job = preview.job.get_untracked();
+        let print = move || {
+            if !ready.get_untracked() || session.stamp() != Some(stamp) {
+                return;
+            }
+            let printed = window().print().is_ok();
+            if !printed {
+                session.refuse(Refusal::NotAvailableHere { capability: calc_skin::Capability::Printing, route: None });
+            }
+            // The browser does not say whether the person printed or cancelled its own dialog.
+            if job.is_some_and(|job| preview.job.get_untracked() == Some(job)) {
+                let pages = pages.get_untracked().map_or(0, Iterator::count) as u32;
+                preview.finish(session, if printed { ServiceOutcome::Printed { pages } } else { ServiceOutcome::Cancelled });
+            }
+        };
+        // PrintOut asks for no preview: the browser's dialog opens once the pages are drawn.
+        if job.is_some_and(|job| !job.preview) {
+            Effect::new(move |asked: Option<bool>| {
+                let ready = ready.get();
+                if ready && asked != Some(true) {
+                    request_animation_frame(move || set_timeout(print, std::time::Duration::ZERO));
+                }
+                ready || asked == Some(true)
+            });
+        }
         let paper = (0..count).map(|_| NodeRef::<leptos::html::Article>::new()).collect::<Vec<_>>();
         let jump_options = (0..count).map(|index| {
             let position = index + 1;
@@ -1471,11 +1559,9 @@ pub fn mount(session: Session) -> impl IntoView {
                 }>
                 <div class="dna-print-actions">
                     <button node_ref=close on:click=move |_| {cancel(session);}>"Close preview"</button>
-                    <button data-dnacalc="classic-print" disabled=move || !ready.get() on:click=move |_| {
-                        if ready.get_untracked() && session.stamp()==Some(stamp) && window().print().is_err() {
-                            session.refuse(Refusal::NotAvailableHere { capability:calc_skin::Capability::Printing,route:None });
-                        }
-                    }>"Print…"</button>
+                    <button data-dnacalc="classic-print" disabled=move || !ready.get() on:click=move |_| print()>"Print…"</button>
+                    // A macro waits for this document, and the workbook takes no change until it goes on.
+                    {job.is_none().then(|| view! {
                     {[
                         ("print-setup", "Page Setup…", dna_kit::dialogs::page_setup::OPEN),
                         ("print-titles", "Print Titles…", dna_kit::dialogs::page_setup::PRINT_TITLES),
@@ -1513,7 +1599,9 @@ pub fn mount(session: Session) -> impl IntoView {
                                 }>{edit.label()}</button>
                         }
                     }).collect_view()}
+                    })}
                     <span>{format!("{} · {} pages · Print scale {:.0}%",doc.sheet,count,plan.scale*100.)}</span>
+                    {job.is_none().then(|| view! {
                     {setup_choice(session, "print-orientation", "Page orientation",
                         Some(current_orientation(&doc.settings).into()), "",
                         ORIENTATIONS.into_iter().map(|(id, label, _)| (id.into(), label)), set_orientation)}
@@ -1552,6 +1640,7 @@ pub fn mount(session: Session) -> impl IntoView {
                         doc.settings.flag("printOptions", "horizontalCentered", false), center_horizontally)}
                     {setup_checkbox(session, "print-center-vertical", "Center vertically",
                         doc.settings.flag("printOptions", "verticalCentered", false), center_vertically)}
+                    })}
                     <select data-dnacalc="print-jump" aria-label="Go to preview page"
                         disabled=move || pages.get().is_none()
                         on:change=move |event| {

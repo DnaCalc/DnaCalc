@@ -108,6 +108,7 @@ struct Inner {
     notebook_profile: RefCell<Option<ViewId>>,
     passive_views: RefCell<Vec<ViewId>>,
     layouts: RefCell<BTreeMap<ViewId, crate::view::ViewLayout>>,
+    block_cancels: RefCell<Vec<(String, fn(Session) -> bool)>>,
     after_commit: RefCell<Option<Box<dyn FnOnce(Stamp)>>>,
     type_ahead: TypeAhead,
     macro_view: RefCell<Option<Rc<dyn Fn(ViewRequest)>>>,
@@ -233,6 +234,7 @@ impl Session {
                 notebook_profile: RefCell::new(None),
                 passive_views: RefCell::default(),
                 layouts: RefCell::default(),
+                block_cancels: RefCell::default(),
                 after_commit: RefCell::new(None),
                 type_ahead: TypeAhead::default(),
                 macro_view: RefCell::new(None),
@@ -1511,17 +1513,42 @@ impl Session {
         blocks.specs.page_faults(
             page,
             dna_skin_runtime::blocks::Placement {
-                commands: Some(&commands),
+                commands: Some(&*commands),
                 ..dna_skin_runtime::blocks::Placement::page()
             },
         )
     }
 
-    /// Checks a skin or page declaration against this window's blocks, as the command line checks one
-    /// against the published blocks.
+    /// Checks a declaration against this window, as the command line checks one against a full installation.
     pub fn validate_declaration(self, source: &str) -> Result<dna_skin_runtime::skin::Validated, String> {
-        let blocks = self.blocks();
-        dna_skin_runtime::skin::validate_with(source, &blocks)
+        let inner = self.inner();
+        let blocks = inner.blocks.borrow();
+        let commands = inner.commands.borrow();
+        dna_skin_runtime::skin::validate_in(source, dna_skin_runtime::view::Known {
+            blocks: &blocks.specs,
+            commands: Some(&*commands),
+            panels: Some(&self.panel_ids()),
+            extensions: Some(&crate::live_tree::installed()),
+        })
+    }
+
+    fn panel_ids(self) -> std::collections::BTreeSet<String> {
+        self.docks().iter().map(|dock| dock.id.to_string()).collect()
+    }
+
+    /// Everything this window can place and run, as the command line reads it to check a document. Commands
+    /// that a skin brought are left out: they are that skin's own.
+    pub fn installed(self) -> dna_skin_runtime::view::Installed {
+        use dna_skin_runtime::commands::{Args, Scope};
+        dna_skin_runtime::view::Installed {
+            blocks: self.blocks(),
+            commands: self.inner().commands.borrow().iter()
+                .filter(|spec| spec.about.scope != Scope::Skin)
+                .map(|spec| (spec.id.as_str().to_owned(), Args::from_schema(spec.about.args.schema())))
+                .collect(),
+            panels: self.panel_ids(),
+            extensions: crate::live_tree::installed(),
+        }
     }
 
     /// The first of [`Self::page_faults`] as the message a page shows.
@@ -1543,6 +1570,17 @@ impl Session {
     /// The layout a view declared; a view that is not registered has placed nothing.
     pub fn layout_of(self, view: &ViewId) -> crate::view::ViewLayout {
         self.inner().layouts.borrow().get(view).copied().unwrap_or_default()
+    }
+
+    pub(crate) fn install_block_cancels(self, cancels: Vec<(String, fn(Session) -> bool)>) {
+        self.inner().block_cancels.replace(cancels);
+    }
+
+    /// Closes the innermost thing a stage block of the view on stage has open. False when nothing was open.
+    pub fn cancel_stage(self) -> bool {
+        let layout = self.layout_of(&self.view.get_untracked());
+        let cancels = self.inner().block_cancels.borrow().clone();
+        cancels.into_iter().any(|(block, cancel)| layout.places(&block) && cancel(self))
     }
 
     fn stage_blocks(self, view: &ViewId) -> Vec<String> {

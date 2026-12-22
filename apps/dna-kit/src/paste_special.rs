@@ -7,7 +7,7 @@ use crate::{Live, Session, ViewCommand};
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::{
     Batch, ModelChange, Operation, PasteArithmetic, PasteContents, PastePart, Refusal, Revision,
-    Stamp, ViewId, WorkbookId,
+    Stamp, WorkbookId,
 };
 use leptos::prelude::*;
 use std::sync::Arc;
@@ -677,7 +677,7 @@ fn paste_batch(target: &Target, copy: u64, label: &str, contents: PasteContents)
     )
 }
 
-pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 14] {
+pub fn commands(view: &crate::view::Scope, session: Session) -> [ViewCommand; 14] {
     let clipboard = session.local::<Clipboard>();
     let paste = |id, label, chords: &[&'static str], contents| {
         ViewCommand::new(view, id, label, chords, move |invocation| {

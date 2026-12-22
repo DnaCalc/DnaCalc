@@ -7,130 +7,18 @@
 
 use std::collections::BTreeSet;
 
-use serde::{Deserialize, Serialize};
+pub use calc_skin::nodes::*;
 use serde_json::Value;
 
 use crate::blocks::Fault;
-use crate::commands::{CommandId, CommandState, CommandTable, Reading, StateValue};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum NodeKind {
-    /// Opens its children.
-    Menu,
-    /// A line between groups. Its label, when it has one, heads the group that follows.
-    Separator,
-    Button,
-    /// A button that shows the checked state of its command.
-    Toggle,
-    /// A default action and a menu of alternatives, opened apart from it.
-    Split,
-    /// A fixed set of choices; picking one runs the command with that choice's value.
-    List,
-    /// A list that also takes typed text; the text is the command's argument.
-    Combo,
-}
-
-/// Why a leaf does nothing yet, and who owns making it work.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Unavailable {
-    pub owner: String,
-    pub reason: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Choice {
-    pub label: String,
-    pub value: Value,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct CommandNode {
-    /// The place, unique in its tree. It is never a command identifier's stand-in: two places can run one
-    /// command.
-    pub id: String,
-    pub kind: NodeKind,
-    #[serde(default)]
-    pub label: String,
-    /// The underlined letter. It must be a letter or digit of the label.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mnemonic: Option<char>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub icon: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub command: Option<String>,
-    #[serde(default, skip_serializing_if = "Value::is_null")]
-    pub args: Value,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub children: Vec<CommandNode>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub choices: Vec<Choice>,
-    /// The command whose state the node shows, when that is not the command it runs.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub state: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unavailable: Option<Unavailable>,
-}
-
-impl CommandNode {
-    fn of(id: &str, kind: NodeKind, label: &str) -> Self {
-        Self {
-            id: id.into(),
-            kind,
-            label: label.into(),
-            mnemonic: None,
-            icon: None,
-            command: None,
-            args: Value::Null,
-            children: Vec::new(),
-            choices: Vec::new(),
-            state: None,
-            unavailable: None,
-        }
-    }
-
-    pub fn button(id: &str, label: &str, command: &str) -> Self {
-        Self { command: Some(command.into()), ..Self::of(id, NodeKind::Button, label) }
-    }
-
-    pub fn toggle(id: &str, label: &str, command: &str) -> Self {
-        Self { command: Some(command.into()), ..Self::of(id, NodeKind::Toggle, label) }
-    }
-
-    pub fn menu(id: &str, label: &str, children: Vec<CommandNode>) -> Self {
-        Self { children, ..Self::of(id, NodeKind::Menu, label) }
-    }
-
-    pub fn split(id: &str, label: &str, command: &str, children: Vec<CommandNode>) -> Self {
-        Self { command: Some(command.into()), children, ..Self::of(id, NodeKind::Split, label) }
-    }
-
-    pub fn separator(id: &str) -> Self {
-        Self::of(id, NodeKind::Separator, "")
-    }
-
-    pub fn mnemonic(mut self, letter: char) -> Self {
-        self.mnemonic = Some(letter);
-        self
-    }
-
-    /// Whether the node opens a menu of children.
-    pub fn opens(&self) -> bool {
-        matches!(self.kind, NodeKind::Menu | NodeKind::Split)
-    }
-
-    /// The command whose state every appearance of this node shows.
-    pub fn state_command(&self) -> Option<&str> {
-        self.state.as_deref().or(self.command.as_deref())
-    }
-}
+use crate::commands::{CommandArgs, CommandState, Reading, StateValue};
 
 /// The deepest a tree may nest.
 pub const MAX_DEPTH: usize = 6;
 
 /// Every problem in the tree, in reading order, with the path to each from `root` (`nodes[1].children[0]`).
-/// With a command table, a leaf's command must be registered and take the arguments the node supplies.
-pub fn check(nodes: &[CommandNode], root: &str, commands: Option<&CommandTable>) -> Vec<Fault> {
+/// With the known commands, a leaf's command must be registered and take the arguments the node supplies.
+pub fn check(nodes: &[CommandNode], root: &str, commands: Option<&dyn CommandArgs>) -> Vec<Fault> {
     let mut faults = Vec::new();
     let mut ids = BTreeSet::new();
     check_level(nodes, root, 1, commands, &mut ids, &mut faults);
@@ -141,7 +29,7 @@ fn check_level<'a>(
     nodes: &'a [CommandNode],
     root: &str,
     depth: usize,
-    commands: Option<&CommandTable>,
+    commands: Option<&dyn CommandArgs>,
     ids: &mut BTreeSet<&'a str>,
     faults: &mut Vec<Fault>,
 ) {
@@ -200,7 +88,7 @@ fn check_level<'a>(
         if let Some(table) = commands {
             for (at, id) in [(".command", node.command.as_deref()), (".state", node.state.as_deref())] {
                 let Some(id) = id else { continue };
-                let Some(known) = table.spec(&CommandId::from(id)) else {
+                let Some(takes) = table.args_of(id) else {
                     fault(at, format!("Node {name} · command {id} is not available"));
                     continue;
                 };
@@ -219,7 +107,7 @@ fn check_level<'a>(
                     _ => vec![(".args".to_owned(), &node.args)],
                 };
                 for (at, args) in supplied {
-                    if let Err(reason) = known.about.args.check(args) {
+                    if let Err(reason) = takes.check(args) {
                         fault(&at, format!("Node {name} · command {id}: {reason}"));
                     }
                 }
@@ -542,6 +430,7 @@ fn step(nodes: &[CommandNode], from: usize, forward: bool) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::{CommandId, CommandTable};
     use serde_json::json;
 
     /// A nested menu and the two toolbars beside it: Bold is in the Format menu and on both toolbars.

@@ -20480,7 +20480,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 const tab = document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)");
                 const style = getComputedStyle(tab);
                 return tab.dataset.tabColor === 'dark' && style.backgroundImage.startsWith('linear-gradient')
-                    && tab.style.getPropertyValue('--dna-tab-color') === '#C6E0B4';
+                    && tab.style.getPropertyValue('--dna-tab-color') === '#B5E6A2';
             })()"#)),
             Action::Click("[aria-label='Worksheets'] button:nth-of-type(2)"),
             Action::Wait(Check::Js("the tab behind is filled with it", r#"(() => {
@@ -20507,7 +20507,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("dialog-ok"),
             Action::Wait(Check::Js("the tab has the custom color", r##"document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)").style.getPropertyValue('--dna-tab-color') === '#12AB3F'"##)),
             Action::KeyChord("\u{e009}", "z"),
-            Action::Wait(Check::Js("Undo brings the theme color back", r##"document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)").style.getPropertyValue('--dna-tab-color') === '#C6E0B4'"##)),
+            Action::Wait(Check::Js("Undo brings the theme color back", r##"document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)").style.getPropertyValue('--dna-tab-color') === '#B5E6A2'"##)),
             Action::KeyChord("\u{e009}", "y"),
             Action::Wait(Check::Js("Redo brings the custom color back", r##"document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)").style.getPropertyValue('--dna-tab-color') === '#12AB3F'"##)),
             Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(1)", false),
@@ -20522,10 +20522,47 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("mode", "Ready")],
     },
+    // dc-rti9g: Module1.Page fits column C to its text, previews the sheet and prints it.
+    Case {
+        name: "Classic measures, previews and prints for a macro, which goes on once after each",
+        actions: &[
+            Action::WriteDownload("MacroPage.xlsm", include_bytes!("../fixtures/macro-page-work.xlsm")),
+            Action::UploadDownloadTo("MacroPage.xlsm", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "MacroPage.xlsm")),
+            Action::Wait(Check::Js(
+                "the browser's print dialog is replaced by a count of the pages it would get",
+                "(window.__printed = [], window.print = () => window.__printed.push(document.querySelectorAll('[data-print-page]:not([hidden])').length), true)",
+            )),
+            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
+            Action::Wait(Check::Js(
+                "Guarded is chosen",
+                "document.querySelector('[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)')?.getAttribute('aria-pressed') === 'true'",
+            )),
+            Action::Into("[data-dnacalc=macro-card] input", "Module1.Page"),
+            Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Public Sub Page()")),
+            Action::Click("[data-dnacalc=macro-confirm]"),
+            Action::Wait(Check::Rendered("classic-print-preview", true)),
+            Action::Wait(Check::Js("the page is previewed with the text in it, and its settings cannot change now",
+                "document.querySelector('[data-print-page]').textContent.includes('Hello World') && !document.querySelector('[data-dnacalc=print-setup], [data-dnacalc=print-orientation]')")),
+            Action::Wait(Check::Text("[data-cell=A2]", "Fitted True")),
+            Action::Wait(Check::Text("[data-cell=A3]", "")),
+            Action::Click("[data-dnacalc='classic-print-preview'] button:first-child"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Finished")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", "1"),
+            Check::Text("[data-cell=A3]", "Previewed"),
+            Check::Text("[data-cell=A4]", "Printed"),
+            Check::Js("one page was printed once", "JSON.stringify(window.__printed) === '[1]'"),
+            Check::Absent("classic-print-preview"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 548;
+const DIALOG_CASES: usize = 549;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -25005,4 +25042,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-cell-look", 545),
     dialog_single_case("classic-macro-input-box", 546),
     dialog_single_case("classic-tab-color", 547),
+    dialog_single_case("classic-macro-page-work", 548),
 ];

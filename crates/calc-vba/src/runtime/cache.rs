@@ -267,31 +267,9 @@ fn split_module(
     )
 }
 impl Module {
-    /// The dynamic JIT drops a native WithEvents binding without calling the host's subscription
-    /// refusal, so such an image is declined before initialization or user code.
-    fn native_events_decline(&self) -> Option<crate::JitDecline> {
-        let native = self
-            .engine
-            .event_routes()
-            .iter()
-            .any(|route| route.document_class.is_none() && route.native.is_some());
-        if self.event_project || !native {
-            return None;
-        }
-        Some(crate::JitDecline {
-            procedure: None,
-            module: None,
-            line: None,
-            construct: Some("WithEvents".into()),
-            reason: "dynamic native WithEvents binding requires the interpreter (dc-snz)".into(),
-        })
-    }
-
     /// Everything that keeps this project off the JIT; `None` when this build has no JIT.
     pub(crate) fn jit_declines(&self) -> Option<Vec<crate::JitDecline>> {
-        let mut declines = self.engine.jit_declines().ok()?;
-        declines.extend(self.native_events_decline());
-        Some(declines)
+        self.engine.jit_declines().ok()
     }
 }
 pub struct CodeCache(calcvba_host::CodeCache);
@@ -315,11 +293,6 @@ impl CodeCache {
         model: Option<std::rc::Rc<dyn calc_object_model::ObjectModel>>,
         values_only: bool,
     ) -> Result<OwnedSession, Error> {
-        if backend == Backend::Jit
-            && let Some(decline) = module.native_events_decline()
-        {
-            return Err(Error::UnsupportedBackend(decline.reason));
-        }
         let context = module.context.clone();
         let (module, functions, spreadsheet, event_project, debug_modules) =
             split_module(module, model, values_only);

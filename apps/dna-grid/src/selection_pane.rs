@@ -38,7 +38,7 @@ fn show(session: Session, shown: bool) {
     }
 }
 
-pub(super) fn commands(view: &ViewId, session: Session) -> [ViewCommand; 2] {
+pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCommand; 2] {
     [
         ViewCommand::new(view, OPEN, "Selection Pane", &["Alt+F10"], move |_| {
             show(session, !visible(session));

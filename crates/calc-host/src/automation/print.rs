@@ -170,6 +170,16 @@ impl WorkbookAutomation {
             if session.automation_print_active() {
                 return Err(AutoError::not_modelled("Printing from a BeforePrint handler", "dc-oxh8w.55"));
             }
+            if let Ok(preview) = output_mode(call) {
+                let mut begin = || {
+                    let cancelled = session.notify_before_automation_print();
+                    self.context_changed(session);
+                    !cancelled
+                };
+                if let Some(printed) = self.host.print_worksheet(sheet, preview, &mut begin) {
+                    return printed.map(|()| AutoValue::Empty);
+                }
+            }
             let cancelled = session.notify_before_automation_print();
             self.context_changed(session);
             if cancelled {

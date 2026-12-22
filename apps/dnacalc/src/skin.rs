@@ -1,11 +1,16 @@
 use calc_host::{CalcMode, HostOptions, HostSession, MemorySource, OpenPolicy};
 use calc_skin::{Origin, WorkbookPort, WritePolicy, query, query::Query};
 use dna_skin_runtime::client::PAGE_BUDGET;
-use dna_skin_runtime::blocks as skin_blocks;
 use dna_skin_runtime::skin;
+use dna_skin_runtime::view::Installed;
 use std::sync::Arc;
 
 use crate::{Failure, fail};
+
+/// What a full installation has registered. A test in dna-shell writes this file from the running window.
+fn installed() -> Installed {
+    Installed::from_json(include_str!("../data/installation.json")).expect("the exported installation reads")
+}
 
 pub(crate) fn validate(args: &[String]) -> Result<serde_json::Value, Failure> {
     if let [subcommand, options @ ..] = args
@@ -14,7 +19,7 @@ pub(crate) fn validate(args: &[String]) -> Result<serde_json::Value, Failure> {
         if let Some(option) = options.iter().find(|option| *option != "--json") {
             return Err(fail(format!("Unknown skin option {option}")));
         }
-        let blocks: Vec<_> = skin_blocks::Blocks::standard().iter().cloned().collect();
+        let blocks: Vec<_> = installed().blocks.iter().cloned().collect();
         return Ok(serde_json::json!({ "blocks": blocks }));
     }
     let [subcommand, path, options @ ..] = args else {
@@ -42,7 +47,7 @@ pub(crate) fn validate(args: &[String]) -> Result<serde_json::Value, Failure> {
         }
     }
     let source = std::fs::read_to_string(path).map_err(|error| fail(format!("{path}: {error}")))?;
-    let valid = skin::validate(&source).map_err(|reason| fail(format!("{path}: {reason}")))?;
+    let valid = skin::validate_in(&source, installed().known()).map_err(|reason| fail(format!("{path}: {reason}")))?;
     let bindings = skin::bindings(&valid.document);
     if let Some(book) = workbook {
         let bytes = std::fs::read(book).map_err(|error| fail(format!("{book}: {error}")))?;
@@ -57,7 +62,7 @@ pub(crate) fn validate(args: &[String]) -> Result<serde_json::Value, Failure> {
         .map_err(|error| fail(format!("{book}: {error}")))?;
         let host = calc_skin_host::SkinHost::with_read_only(session, true);
         let port = host.connect(Origin::Automation, WritePolicy::Look);
-        for bound in &bindings {
+        for (at, bound) in &bindings {
             let request = query::ResolveBound {
                 bound: (*bound).clone(),
             };
@@ -66,14 +71,14 @@ pub(crate) fn validate(args: &[String]) -> Result<serde_json::Value, Failure> {
                 .and_then(query::ResolveBound::decode)
                 .map_err(|reason| {
                     fail(format!(
-                        "{}: {}",
+                        "{at} · {}: {}",
                         bound.address,
                         dna_skin_runtime::client::refusal_text(reason)
                     ))
                 })?;
             if let calc_skin::Coverage::Partial { .. } = resolved.coverage {
                 return Err(fail(format!(
-                    "{}: source resolution was incomplete",
+                    "{at} · {}: source resolution was incomplete",
                     bound.address
                 )));
             }
@@ -83,10 +88,17 @@ pub(crate) fn validate(args: &[String]) -> Result<serde_json::Value, Failure> {
         skin::Document::Skin(_) => "dna.skin/1",
         skin::Document::Page(_) => "dna.page/1",
         skin::Document::Arrangement(_) => "dna.arrangement/1",
+        skin::Document::View(_) => "dna.view/1",
+    };
+    // A view comes back as it was read, so what a tool wrote can be compared with what will open.
+    let document = match &valid.document {
+        skin::Document::View(view) => serde_json::to_value(view).map_err(|error| fail(error.to_string()))?,
+        _ => serde_json::Value::Null,
     };
     Ok(serde_json::json!({
         "schema": schema,
         "valid": true,
+        "document": document,
         "theme": valid.theme.map(|theme| theme.id()),
         "density": valid.density.map(|density| density.id()),
         "formula_font_px": valid.formula_size_px,
