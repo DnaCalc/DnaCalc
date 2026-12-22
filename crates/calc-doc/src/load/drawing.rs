@@ -943,6 +943,8 @@ fn text_body(body: &Node) -> ShapeBody {
         read.bottom_inset = properties.number("bIns");
         read.anchor = properties.attribute("anchor").map(str::to_owned);
         read.wrap = properties.attribute("wrap").map(str::to_owned);
+        read.vertical_overflow = properties.attribute("vertOverflow").map(str::to_owned);
+        read.horizontal_overflow = properties.attribute("horzOverflow").map(str::to_owned);
     }
     let paragraphs = || body.children.iter().filter(|p| p.local == "p");
     read.alignment = paragraphs()
