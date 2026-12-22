@@ -6755,3 +6755,49 @@ fn dc_asxai__command_states_cost_two_watches_only_while_a_bar_is_drawn() {
     assert_eq!(command_state(&page, "grid.bold").checked, dna_kit::commands::Reading::Known(false));
     assert_eq!(session.open_watches(), before + 2);
 }
+
+/// dc-1vsn6.4 item 8. A bar is counted when it first reads a workbook state, so a command registered after the
+/// bar was drawn is counted too, and the pair of watches goes when that bar goes.
+/// Native-only: it counts the watches of a page built on the native test host.
+#[test]
+#[allow(non_snake_case)]
+fn dc_1vsn6_4__a_command_registered_after_a_bar_is_drawn_is_counted_at_its_first_read() {
+    use dna_kit::commands::{CommandId, CommandSpec, StateBinding, When};
+    let page = Page::open();
+    let session = page.session;
+    page.settle();
+    let before = session.open_watches();
+    // The bar is drawn with one node, for a command nobody has registered yet, and one that reads nothing.
+    let (late, plain) = (CommandId::new("acme.embolden"), CommandId::new("view.classic"));
+    let mut counted = false;
+    assert!(session.bar_reads(&late, &mut counted).is_none());
+    assert!(session.bar_reads(&plain, &mut counted).is_some());
+    page.settle();
+    assert_eq!((counted, session.open_watches()), (false, before));
+    // An extension registers the command, with a state that follows the selection.
+    let spec = CommandSpec {
+        id: late.clone(),
+        label: "Embolden".into(),
+        enabled: When::ALWAYS,
+        state: Some(StateBinding::Bold),
+        about: Default::default(),
+    };
+    session.register(spec, |_| Ok(()));
+    assert!(session.bar_reads(&late, &mut counted).is_some());
+    page.settle();
+    assert_eq!((counted, session.open_watches()), (true, before + 2));
+    // A second read counts nothing more, and a second bar shares the pair.
+    session.bar_reads(&late, &mut counted);
+    let mut other = false;
+    session.bar_reads(&late, &mut other);
+    page.settle();
+    assert_eq!(session.open_watches(), before + 2);
+    session.bar_gone(other);
+    assert_eq!(session.open_watches(), before + 2);
+    // The first bar goes: nothing is left holding the watches.
+    session.bar_gone(counted);
+    assert_eq!(session.open_watches(), before);
+    // A bar that read no workbook state gives nothing back.
+    session.bar_gone(false);
+    assert_eq!(session.open_watches(), before);
+}

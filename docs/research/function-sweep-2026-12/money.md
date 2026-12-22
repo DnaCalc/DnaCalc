@@ -381,6 +381,20 @@ All four share the observation preparation and validation code at `E:61-105,4757
 
 ### 4.2 Timeline preparation and its fitted conditions
 
+**Done on 2026-12-22, the same way as the season detection (4.6).** 58 special branches were switched off
+one at a time and then together. Those that changed nothing on ordinary timelines are gone, about 1,500
+lines: gaps of 2^31 steps and more, durations that cancel, times past the double range, Excel's own
+sort order, end-of-run ties, and extended precision in the histogram. What is left is the histogram,
+the run of times that anchors the count, the calendar steps and the filling of gaps.
+
+| Timelines | Trimmed |
+|---|---:|
+| Ordinary uneven ones, step and forecast, asked after the choice of branches (Excel 16.0.20625) | 600 of 600 to the last bit, as before |
+| 8,000 and 12,000 more formulas against the code before | 2 and 1 differ |
+| Built at the limits (fb1): FORECAST.ETS, CONFINT, STAT | at least 907 of 1,043, 262 of 313, 1,569 of 2,555; before, all |
+
+The 600 are in `crates/calc-func/tests/fixtures/ets-timelines.tsv`. The table below describes the code before that.
+
 The timeline implementation combines several recognizers.
 
 | Source | Current condition or algorithm | Assessment |

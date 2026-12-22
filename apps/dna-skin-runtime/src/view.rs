@@ -170,12 +170,12 @@ impl Installed {
 /// registered it or a document described it, with what the shell adds to it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Composed {
-    /// The keymap profile the view's keys and ribbon groups follow.
+    /// The keymap profile the view's keys and ribbon follow.
     pub profile: String,
     /// The stage blocks it places.
     pub stage: Vec<String>,
-    /// The groups of the profile it shows.
-    pub ribbon_groups: Vec<String>,
+    /// It shows the tabs of the profile.
+    pub ribbon: bool,
     /// Every command a control stands for, with the place that names it: the view's contributions, its
     /// key tips, and the shell's own controls.
     pub commands: Vec<(String, String)>,
@@ -194,15 +194,12 @@ pub fn composed_faults(composed: &Composed, known: Known<'_>) -> Vec<Fault> {
     for (index, block) in composed.stage.iter().enumerate() {
         check.named(block, Region::Stage, &format!("stage[{index}]"));
     }
-    let ribbon = crate::ribbon::RibbonProfile::named(&composed.profile).map(crate::ribbon::RibbonProfile::resolve);
-    for (index, group) in composed.ribbon_groups.iter().enumerate() {
-        let path = format!("ribbon_groups[{index}]");
-        let Some(ribbon) = &ribbon else { continue };
-        match ribbon.control(group) {
-            Some(control) if control.kind == crate::ribbon::ControlKind::Group => {
-                check.faults.extend(crate::nodes::check(&ribbon.nodes(group), &path, known.commands));
-            }
-            _ => check.fault(path, format!("The profile has no group {group}")),
+    if composed.ribbon && check.faults.iter().all(|fault| fault.path != "profile") {
+        match crate::ribbon::RibbonProfile::named(&composed.profile) {
+            Some(ribbon) => for (index, tab) in ribbon.snapshot().tabs.iter().enumerate() {
+                check.faults.extend(crate::nodes::check(&tab.items, &format!("ribbon.tabs[{index}].items"), known.commands));
+            },
+            None => check.fault("ribbon", format!("The profile {} has no ribbon", composed.profile)),
         }
     }
     for (path, command) in &composed.commands {

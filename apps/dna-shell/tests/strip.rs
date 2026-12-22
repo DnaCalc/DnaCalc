@@ -252,7 +252,7 @@ const LEDGER: dna_kit::ViewLayout = dna_kit::ViewLayout {
     stage: &["grid", "chart-sheet"],
     strip: dna_kit::StripContents::Excel,
     contributions: &[dna_kit::Contribution { command: "sheet.rename", label: "Rename Sheet" }],
-    ribbon_groups: &[],
+    ribbon: false,
 };
 
 fn declared(install: impl FnOnce(&mut dna_kit::Registry)) -> Page {

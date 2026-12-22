@@ -213,10 +213,10 @@ IMSQRT	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon:
 IMSUB	Complex numbers	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S10-complex-numbers)
 IMSUM	Complex numbers	check	claude			dc-mdn6p.11	repaired: a held array is #VALUE!; date-like text needs the host's profile, which the recorded runs lacked
 IMTAN	Complex numbers	check	astra			dc-mdn6p.11	check, special-casing none: Verify contextual parsing and preserve the measured asymmetric imaginary limits. See docs/research/function-sweep-2026-12/money.md
-FORECAST.ETS	ETS	repair	astra			dc-mdn6p.12	rework, special-casing clear: Repair timeline grouping and fractional horizon arithmetic, then consume the replacement detector. See docs/research/function-sweep-2026-12/money.md
-FORECAST.ETS.CONFINT	ETS	repair	astra			dc-mdn6p.12	rework, special-casing clear: Shares fitted timeline and detector logic, with additional extreme-variance controls to preserve. See docs/research/function-sweep-2026-12/money.md
-FORECAST.ETS.SEASONALITY	ETS	repair	astra			dc-mdn6p.12	replace, special-casing clear: Period-specific recovery and competing hill-selection rules fail across multiple harmonic families. See docs/research/function-sweep-2026-12/money.md
-FORECAST.ETS.STAT	ETS	repair	astra			dc-mdn6p.12	rework, special-casing clear: Fix timeline preparation and shared detection, preserve the measured statistic arithmetic. See docs/research/function-sweep-2026-12/money.md
+FORECAST.ETS	ETS	check	claude			dc-mdn6p.12	timeline preparation and season detection trimmed to the rules ordinary histories need; limits and ties are leftovers in dc-mdn6p.12
+FORECAST.ETS.CONFINT	ETS	check	claude			dc-mdn6p.12	timeline preparation and season detection trimmed to the rules ordinary histories need; limits and ties are leftovers in dc-mdn6p.12
+FORECAST.ETS.SEASONALITY	ETS	check	claude			dc-mdn6p.12	timeline preparation and season detection trimmed to the rules ordinary histories need; limits and ties are leftovers in dc-mdn6p.12
+FORECAST.ETS.STAT	ETS	check	claude			dc-mdn6p.12	timeline preparation and season detection trimmed to the rules ordinary histories need; limits and ties are leftovers in dc-mdn6p.12
 NEGBINOMDIST	Beta f t binomial	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (T04-beta-f-t-binomial)
 NEGBINOM.DIST	Beta f t binomial	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B05-arrays)
 BETA.DIST	Beta f t binomial	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B23-arrays)

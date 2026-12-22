@@ -263,9 +263,8 @@ pub struct ViewLayout {
     pub strip: StripContents,
     /// Commands shown with the shell's own while this view is on stage.
     pub contributions: &'static [Contribution],
-    /// Groups of the view's ribbon profile shown with the shell's commands, by their place in the profile
-    /// (`home-font`). Each is drawn by the `ribbon-group` block.
-    pub ribbon_groups: &'static [&'static str],
+    /// The tabs of the view's ribbon profile stand under the shell's commands.
+    pub ribbon: bool,
 }
 
 /// The layout of a view as the session holds it, the same for a compiled view and an installed document.
@@ -274,7 +273,7 @@ pub struct Layout {
     pub stage: Rc<[String]>,
     pub strip: StripContents,
     pub contributions: &'static [Contribution],
-    pub ribbon_groups: &'static [&'static str],
+    pub ribbon: bool,
 }
 
 impl Default for Layout {
@@ -289,7 +288,7 @@ impl From<ViewLayout> for Layout {
             stage: layout.stage.iter().map(|block| (*block).to_owned()).collect(),
             strip: layout.strip,
             contributions: layout.contributions,
-            ribbon_groups: layout.ribbon_groups,
+            ribbon: layout.ribbon,
         }
     }
 }
@@ -327,7 +326,7 @@ impl Composition {
         dna_skin_runtime::view::Composed {
             profile: self.profile.to_owned(),
             stage: layout.stage.iter().map(|block| (*block).to_owned()).collect(),
-            ribbon_groups: layout.ribbon_groups.iter().map(|group| (*group).to_owned()).collect(),
+            ribbon: layout.ribbon,
             commands: contributions.collect(),
             panel: self.panel.map(str::to_owned),
         }
