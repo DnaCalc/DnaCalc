@@ -314,6 +314,7 @@ fn reduce_task(
         count,
         at,
         arguments: None,
+        returned: None,
         cells,
         read: false,
         one_value: given_as_one_value(&a[1]),
@@ -496,6 +497,8 @@ struct HelperTask {
     count: usize,
     at: usize,
     arguments: Option<Vec<CalcValue>>,
+    /// What the current call gave, a reference to a cell that could not be read yet.
+    returned: Option<CalcValue>,
     cells: Vec<CalcValue>,
     /// A call read an element where one value is taken ([`crate::call::CallableInvoker::took_element_value`]).
     read: bool,
@@ -542,6 +545,7 @@ fn helper(
         count,
         at: 0,
         arguments: None,
+        returned: None,
         cells: Vec::new(),
         read: false,
         one_value,
@@ -641,32 +645,42 @@ impl KernelTask for HelperTask {
                     *argument = std::mem::replace(argument, CalcValue::empty()).helper_element();
                 }
             }
-            let invoker = sv.callables().ok_or_else(refused)?;
-            let value = match invoker.call_slice_keeping_reference(&self.callee, args) {
-                Ok(Some(value)) => value.without_helper_mark(),
-                Ok(None) => return Ok(None),
-                Err(CallAbandoned) => return Err(refused()),
-            };
-            self.read |= invoker.took_element_value();
-            let keep = if let HelperInput::Reduce {
-                accumulator, scan, ..
-            } = &mut self.input
-            {
-                *accumulator = value.clone();
-                if self.first.is_none() {
-                    self.first = Some(value.clone());
-                }
-                *scan
+            // What the LAMBDA gave waits here while the cell it refers to is still to be read.
+            let returned = if let Some(returned) = self.returned.take() {
+                returned
             } else {
-                true
+                let invoker = sv.callables().ok_or_else(refused)?;
+                let returned = match invoker.call_slice_keeping_reference(&self.callee, args) {
+                    Ok(Some(value)) => value.without_helper_mark(),
+                    Ok(None) => return Ok(None),
+                    Err(CallAbandoned) => return Err(refused()),
+                };
+                self.read |= invoker.took_element_value();
+                returned
             };
-            let over_one_value = matches!(self.input, HelperInput::By { .. }) && self.one_value && self.at + 1 == self.count;
-            if keep {
-                let value = read_one_cell(self.id, value, sv)?;
+            let keep = !matches!(self.input, HelperInput::Reduce { scan: false, .. });
+            let shown = if keep {
+                match read_one_cell(self.id, returned.clone(), sv) {
+                    Ok(value) => Some(value),
+                    Err(fault) => {
+                        self.returned = Some(returned);
+                        return Err(fault);
+                    }
+                }
+            } else {
+                None
+            };
+            if let HelperInput::Reduce { accumulator, .. } = &mut self.input {
+                *accumulator = returned.clone();
+                if self.first.is_none() {
+                    self.first = Some(returned);
+                }
+            }
+            if let Some(value) = shown {
                 let Some(value) = cell(value) else {
                     return Ok(Some(CalcValue::error(W::Calc)));
                 };
-                if over_one_value {
+                if matches!(self.input, HelperInput::By { .. }) && self.one_value && self.at + 1 == self.count {
                     self.first = Some(value.without_helper_mark());
                 } else {
                     self.cells.push(value.without_helper_mark());
@@ -746,6 +760,9 @@ impl KernelTask for HelperTask {
         }))
     }
 
+    fn reads_again(&self) -> bool {
+        self.returned.is_some()
+    }
     fn completed_elements(&self) -> usize {
         self.at
     }
