@@ -8100,8 +8100,8 @@ fn dc_g0n31__typed_pasted_and_replaced_texts() {
     let cell = |row| ask(&operator, query::Formula { at: at(row) });
     assert_eq!((cell(2).input.as_str(), cell(3).input.as_str()), ("=+A1", "=-A1"));
     let shown = |row| {
-        let window = ask(&operator, query::Window { sheet, rows: (row, row), columns: (1, 1) });
-        window.cells[0].text.clone()
+        let cells = ask(&operator, query::Cells { interest: Interest::Area(Area(at(row), at(row))) });
+        cells.cells[0].text.clone()
     };
     assert_eq!([shown(2), shown(3), shown(4), shown(5)], ["7", "-7", "'50%", "50%"]);
     for refused in ["+$5", "+1:30", "@abc"] {

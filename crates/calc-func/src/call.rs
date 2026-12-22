@@ -788,6 +788,10 @@ pub(crate) trait KernelTask: std::fmt::Debug + Send {
         services: &mut EvalServices<'_>,
     ) -> Result<Option<CalcValue>, FunctionFault>;
     fn completed_elements(&self) -> usize;
+    /// Whether the fault it just ended with is a read it can ask for again, its progress kept.
+    fn reads_again(&self) -> bool {
+        false
+    }
 }
 
 pub(crate) type StartKernel =
@@ -815,6 +819,19 @@ impl FunctionCallScratch {
         self.task
             .as_ref()
             .map_or(0, |task| task.completed_elements())
+    }
+
+    /// Whether the call that ended with a fault goes on from its read when it is invoked again.
+    pub fn reads_again(&self) -> bool {
+        self.task.as_ref().is_some_and(|task| task.reads_again())
+    }
+
+    /// Give up a call that will not be invoked again, so that another can use this scratch.
+    pub fn abandon(&mut self) {
+        self.task = None;
+        self.task_target = None;
+        self.task_begun = None;
+        self.arguments.clear();
     }
 }
 
@@ -864,7 +881,11 @@ pub fn invoke(
         });
     }
     if target.is_resumable() {
-        return invoke_slice(target, arguments, services, scratch, usize::MAX).and_then(|value| {
+        let result = invoke_slice(target, arguments, services, scratch, usize::MAX);
+        if result.is_err() {
+            scratch.abandon();
+        }
+        return result.and_then(|value| {
             value.ok_or(FunctionFault::NotImplemented {
                 id: target.entry.id,
                 argument: None,
@@ -938,6 +959,9 @@ pub fn invoke(
 
 /// Advances an eager kernel, retaining its arguments and owned state between calls. Entries
 /// without a continuation run to completion and are explicitly non-preemptible here.
+///
+/// A fault after which [`FunctionCallScratch::reads_again`] is true keeps the call: the caller
+/// invokes it again once the cell can be read, or abandons the scratch.
 pub fn invoke_slice(
     target: FunctionCallTarget<'_>,
     arguments: &mut dyn PreparedArguments,
@@ -987,6 +1011,7 @@ pub fn invoke_slice(
     let result = match result {
         Ok(None) => return Ok(None),
         Ok(Some(value)) => Ok(value),
+        Err(fault) if scratch.reads_again() => return Err(fault),
         Err(fault) => Err(fault),
     };
     scratch.task = None;

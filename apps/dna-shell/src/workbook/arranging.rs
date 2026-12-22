@@ -309,3 +309,23 @@ pub(super) fn read_file(event: &leptos::ev::Event, take: impl FnOnce(String) + '
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn read_file(_: &leptos::ev::Event, _: impl FnOnce(String) + 'static) {}
+
+/// The chosen file's name and bytes, as they are.
+#[cfg(target_arch = "wasm32")]
+pub(super) fn read_bytes(event: &leptos::ev::Event, take: impl FnOnce(String, Vec<u8>) + 'static) {
+    use leptos::wasm_bindgen::{JsCast, closure::Closure};
+    let input: web_sys::HtmlInputElement = event_target(event);
+    let Some(file) = input.files().and_then(|files| files.item(0)) else { return };
+    input.set_value("");
+    let Ok(reader) = web_sys::FileReader::new() else { return };
+    let (done, name) = (reader.clone(), file.name());
+    let read = Closure::once_into_js(move || {
+        let Ok(buffer) = done.result() else { return };
+        take(name, web_sys::js_sys::Uint8Array::new(&buffer).to_vec());
+    });
+    reader.set_onloadend(Some(read.unchecked_ref()));
+    let _ = reader.read_as_array_buffer(&file);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn read_bytes(_: &leptos::ev::Event, _: impl FnOnce(String, Vec<u8>) + 'static) {}

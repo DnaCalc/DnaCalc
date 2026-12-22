@@ -1574,6 +1574,17 @@ impl Session {
         });
     }
 
+    /// Asks the host to read a person's Excel settings file. Nothing changes here until the answer is used.
+    pub fn read_customization(
+        self, format: calc_skin::CustomizationFormat, bytes: Vec<u8>,
+        complete: impl FnOnce(Result<calc_skin::UiCustomization, Refusal>) + 'static,
+    ) {
+        self.update(|client| {
+            client.read_customization(format, bytes, complete);
+            Changes::default()
+        });
+    }
+
     /// Requests the current workbook as a file, with its active view.
     pub fn save_copy(self, complete: impl FnOnce(Result<(String, Vec<u8>), Refusal>) + 'static) {
         self.update(|client| client.save_copy(complete));
