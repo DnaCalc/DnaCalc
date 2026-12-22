@@ -21373,7 +21373,6 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='view.classic']"),
         ],
         checks: &[Check::Value("name-box", "B1")],
-        ],
     },
     Case {
         name: "A Notebook starts from a lone formula with its inputs before it, from the workbook and from the selection",
