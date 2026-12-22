@@ -783,7 +783,7 @@ fn classic_show_formulas_respects_hidden_styles_on_protected_sheets() {
     let at = page.session.active().unwrap();
     let (hidden, visible) = (Key(at.0, at.1, 2, 2), Key(at.0, at.1, 2, 3));
     let request = query::Cells { interest: Interest::Area(Area(hidden, visible)) };
-    let answer = page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap();
+    let answer = page.port.ask(request.request(), page::BUDGET).unwrap();
     let window = query::Cells::decode(answer).unwrap().body;
     let cell = |at| window.cells.iter().find(|cell| cell.at == at).unwrap();
     assert_eq!(cell(hidden).text, "3");
@@ -3996,7 +3996,7 @@ fn only_the_unlocked_cell_of_a_protected_sheet_is_drafted_and_accepts_entry() {
 
     let sheet = session.summary().unwrap().sheets[0].sheet;
     let locked = Key(sheet.0, sheet.1, 1, 1);
-    let rules = page.port.ask(query::Rules { at: locked }.request(), dna_skin_runtime::client::PAGE_BUDGET);
+    let rules = page.port.ask(query::Rules { at: locked }.request(), page::BUDGET);
     assert!(matches!(query::Rules::decode(rules.unwrap()).unwrap().body.refusal, Some(calc_skin::Refusal::Protected(_))));
     session.command("view.app").unwrap();
     let run = |command, args| {
@@ -4038,7 +4038,7 @@ fn forms_and_app_share_the_page_and_history() {
     change("forms.add-cell", serde_json::json!("Term"));
     change("forms.toggle-input", serde_json::Value::Null);
     assert_eq!(session.stamp().unwrap().model, model);
-    let declaration = query::ViewPartOf::decode(page.port.ask(query::ViewPartOf.request(), dna_skin_runtime::client::PAGE_BUDGET).unwrap()).unwrap();
+    let declaration = query::ViewPartOf::decode(page.port.ask(query::ViewPartOf.request(), page::BUDGET).unwrap()).unwrap();
     let document: PageDocument = serde_json::from_value(declaration.body.documents[0].body.clone()).unwrap();
     assert_eq!(document.title, "Planner");
     let PageNode::Stack { children } = document.root else { panic!("expected a Stack"); };
@@ -4130,13 +4130,13 @@ fn app_saves_native_scenario_reviews_replay_and_undoes_it_once() {
     assert!(page.press("Ctrl+z", Focus::Stage));
     let inventory = query::Inventory { kinds: vec![InventoryKind::Scenarios] };
     assert!(query::Inventory::decode(
-        page.port.ask(inventory.request(), dna_skin_runtime::client::PAGE_BUDGET).unwrap()
+        page.port.ask(inventory.request(), page::BUDGET).unwrap()
     ).unwrap().body.is_empty());
     session.open("Scenarios.xlsx".into(), saved);
     page.settle();
     run("view.app", Value::Null);
     let answer = query::Inventory::decode(
-        page.port.ask(inventory.request(), dna_skin_runtime::client::PAGE_BUDGET).unwrap()
+        page.port.ask(inventory.request(), page::BUDGET).unwrap()
     ).unwrap();
     let [InventoryItem::Scenario(scenario)] = answer.body.as_slice() else {
         panic!("expected the scenario loaded from the worksheet");
@@ -4387,7 +4387,7 @@ fn app_pins_live_values_and_line_chart_without_editing_the_workbook() {
         object: SourceRef::Object { sheet, name: "Chart 3".into() },
         comparison: Some(bindings["chart"].clone()),
     };
-    let ask = |query| page.port.ask(query, dna_skin_runtime::client::PAGE_BUDGET).unwrap();
+    let ask = |query| page.port.ask(query, page::BUDGET).unwrap();
     let compared = || query::NumericComparisonOf::decode(ask(numeric.request())).unwrap().body;
     let first = compared().expect("pin the calculated total");
     assert_eq!((first.baseline, first.current), (20f64.to_bits(), 20f64.to_bits()));
@@ -4496,7 +4496,7 @@ fn forms_maker_binds_a_table_candidate_as_a_read_only_frame() {
     page.settle();
     let sheet = session.summary().unwrap().sheets[0].sheet;
     let structure = query::StructureOf { scope: SourceRef::Sheet(sheet) };
-    let answer = page.port.ask(structure.request(), dna_skin_runtime::client::PAGE_BUDGET).unwrap();
+    let answer = page.port.ask(structure.request(), page::BUDGET).unwrap();
     let Evidence::Derived { body, .. } = query::StructureOf::decode(answer).unwrap().body else {
         panic!("worksheet structure was unavailable");
     };
@@ -4536,7 +4536,7 @@ fn forms_maker_offers_only_formulas_with_no_readers_as_outputs() {
         assert!(page.press("Enter", Focus::Editor));
     }
     let query = query::OutputCandidates { scope: SourceRef::Sheet(page.sheet) };
-    let answer = page.port.ask(query.request(), dna_skin_runtime::client::PAGE_BUDGET).unwrap();
+    let answer = page.port.ask(query.request(), page::BUDGET).unwrap();
     assert_eq!(query::OutputCandidates::decode(answer).unwrap().body, [page.at(1, 3)]);
     session.command("view.forms").unwrap();
     session.command("forms.toggle-picker").unwrap();
@@ -4598,7 +4598,7 @@ fn forms_maker_authors_reader_prose_bound_to_the_selected_cell() {
     };
     let ask = |query| {
         page.port
-            .ask(query, dna_skin_runtime::client::PAGE_BUDGET)
+            .ask(query, page::BUDGET)
             .unwrap()
     };
     let resolved = query::ResolveBound::decode(ask(source.request()))
@@ -4643,7 +4643,7 @@ fn forms_maker_reopens_a_bound_workbook_chart_and_reads_its_image() {
     page.settle();
     let ask = |query| {
         page.port
-            .ask(query, dna_skin_runtime::client::PAGE_BUDGET)
+            .ask(query, page::BUDGET)
             .unwrap()
     };
     let inventory = query::Inventory {
@@ -4833,7 +4833,7 @@ fn app_clock_step_controls_a_workbook_source_and_keeps_its_formula() {
     use calc_skin::query::Query;
     let answer = page
         .port
-        .ask(formula_query.request(), dna_kit::PAGE_BUDGET)
+        .ask(formula_query.request(), page::BUDGET)
         .unwrap();
     assert_eq!(query::Formula::decode(answer).unwrap().body.input, formula);
     session.command("view.inspector").unwrap();
@@ -5292,7 +5292,7 @@ fn map_rewiring_previews_the_single_operand_and_keeps_one_undo_step() {
     assert_eq!(session.active(), Some(caller));
     assert!(page.press("w", Focus::Stage));
     let read = ReferenceOperandsOf { at: caller };
-    let operands = ReferenceOperandsOf::decode(page.port.ask(read.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap();
+    let operands = ReferenceOperandsOf::decode(page.port.ask(read.request(), page::BUDGET).unwrap()).unwrap();
     session.run(&dna_kit::Invocation {
         command: dna_kit::commands::CommandId::new("map.replace"),
         args: serde_json::json!({
