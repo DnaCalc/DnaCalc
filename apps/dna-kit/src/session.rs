@@ -1580,6 +1580,16 @@ impl Session {
         self.inner().pages.borrow().iter().find(|page| page.id == id).cloned()
     }
 
+    /// The label of a registered command.
+    pub fn command_label(self, id: &CommandId) -> Option<String> {
+        self.inner().commands.borrow().spec(id).map(|spec| spec.label.to_string())
+    }
+
+    /// Whether a command of this name is registered or declared now.
+    pub fn command_known(self, id: &CommandId) -> bool {
+        self.inner().commands.borrow().spec(id).is_some()
+    }
+
     /// Whether a command's state is read from the workbook: its checked mark, value or permission follows the
     /// selection. A command without such a binding costs the host nothing to show.
     pub fn command_reads_workbook(self, id: &CommandId) -> bool {
@@ -1992,7 +2002,11 @@ impl Session {
 
     /// Removes the commands a provider contributed. Returns how many went.
     pub fn remove_contributed_commands(self, provider: &str) -> usize {
-        self.inner().commands.borrow_mut().remove_contributions(provider)
+        let gone = self.inner().commands.borrow_mut().remove_contributions(provider);
+        if gone > 0 {
+            self.local::<crate::arrange::qat::Providers>().0.update(|count| *count += 1);
+        }
+        gone
     }
 
     /// `aim` moves the shared watches to the current selection and tracks them; without it the watches are
@@ -2081,7 +2095,11 @@ impl Session {
         spec: CommandSpec,
         handler: impl Fn(&Invocation) -> Result<(), String> + 'static,
     ) {
+        let contributed = matches!(spec.about.scope, dna_skin_runtime::commands::Scope::Contribution(_));
         self.inner().commands.borrow_mut().register(spec, handler);
+        if contributed {
+            self.local::<crate::arrange::qat::Providers>().0.update(|count| *count += 1);
+        }
     }
 
     /// See [`crate::commands::CommandTable::declare`].
@@ -2134,36 +2152,23 @@ impl Session {
             .into_iter()
             .filter(|choice| !choice.tip.hidden)
             .filter(|choice| choice.tip.action != KeyTipAction::QuickAccess
-                || self.quick_access_command(&choice.keys).is_some())
+                || self.quick_access(&choice.keys).is_some())
             .collect()
     }
 
     pub fn key_tip_label(self, tip: &KeyTip) -> String {
         if tip.action == KeyTipAction::QuickAccess
-            && let Some(command) = self.quick_access_command(&tip.path)
-            && let Some(spec) = self.inner().commands.borrow().spec(&command)
+            && let Some(run) = self.quick_access(&tip.path)
+            && let Some(spec) = self.inner().commands.borrow().spec(&run.command)
         {
             return spec.label.to_string();
         }
         tip.label.clone()
     }
 
-    fn quick_access_command(self, digit: &str) -> Option<CommandId> {
-        let mut context = self.context();
-        context.mode = InputMode::Ready;
-        let input = KeyInput {
-            key: digit.into(),
-            alt: true,
-            ctrl: false,
-            shift: false,
-            meta: false,
-            alt_graph: false,
-            composing: false,
-        };
-        match self.inner().keymap.borrow().resolve(&input, &context) {
-            Resolution::Command(command) => Some(command),
-            Resolution::Text | Resolution::Unbound => None,
-        }
+    /// What the digit after Alt runs: the command at that place of the Quick Access Toolbar as it shows now.
+    fn quick_access(self, digit: &str) -> Option<Invocation> {
+        crate::arrange::qat::at_tip(self, digit)
     }
 
     /// Cancel the pending dialog of a command group or return to the parent key tips.
@@ -2228,9 +2233,9 @@ impl Session {
                 self.tip_path.set(Some(tip.path));
             }
             KeyTipAction::QuickAccess => {
-                if let Some(command) = self.quick_access_command(&tip.path) {
+                if let Some(run) = self.quick_access(&tip.path) {
                     self.dismiss_key_tips();
-                    let _ = self.run(&Invocation::of(command));
+                    let _ = self.run(&run);
                 }
             }
             KeyTipAction::NotModelled { owner } => {

@@ -13,6 +13,7 @@ use leptos::prelude::*;
 use crate::{Registry, Session};
 
 pub mod editor;
+pub mod qat;
 pub mod suggest;
 
 const NO_ARRANGEMENT: &str = "This window has no arrangement";
