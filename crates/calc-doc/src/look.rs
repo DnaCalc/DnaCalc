@@ -505,14 +505,17 @@ pub fn resolve_color(color: &StyleColor, theme: &[String]) -> Option<LookColor> 
 }
 
 /// A colour with a tint applied as Windows' HLS arithmetic does (HLSMAX 240, ColorRGBToHLS and
-/// ColorHLSToRGB): the luminance moved toward black (`tint` < 0) or white.
+/// ColorHLSToRGB): the luminance moved toward black (`tint` < 0) or white, and cut to a whole step.
 pub fn tinted(rgb: (u8, u8, u8), tint: f64) -> (u8, u8, u8) {
+    // A tint is stored cut to 1/32767, which leaves the luminance up to 240/32767 short of the whole step it stands
+    // for: 0.79998 of accent 6 is a step of 80 %, not the one below.
+    const SHORT: f64 = 0.01;
     tinted_luminance(rgb, |l, max| {
         let lf = l as f64;
         if tint < 0.0 {
-            (lf * (1.0 + tint)).round() as i64
+            (lf * (1.0 + tint) + SHORT) as i64
         } else {
-            (lf * (1.0 - tint) + (max as f64 - max as f64 * (1.0 - tint))).round() as i64
+            (lf * (1.0 - tint) + (max as f64 - max as f64 * (1.0 - tint)) + SHORT) as i64
         }
     })
 }
@@ -647,6 +650,25 @@ pub fn average_formula(rule: &ConditionalRule, ranges: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Measured in Excel 16.0.20625 on a sheet tab with accent 1 = 156082 (dc-e0v7r.2).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_e0v7r_2__a_tint_is_the_color_excel_draws() {
+        for (percent, drawn) in [
+            (-90, "020A0D"), (-75, "05171F"), (-50, "0B3040"), (-35, "0E3F54"), (-25, "104861"), (-15, "12526D"),
+            (-10, "135673"), (-5, "145B7A"), (5, "176C91"), (10, "1A779F"), (15, "1D84AF"), (25, "229ACE"),
+            (35, "36ACDE"), (40, "44B3E1"), (50, "64BEE6"), (60, "83CCEB"), (75, "B0DEF2"), (80, "C0E6F5"),
+            (90, "E0F2FA"),
+        ] {
+            let tint = f64::from(percent * 32767 / 100) / 32767.0;
+            let color = hex(tinted((0x15, 0x60, 0x82), tint));
+            assert!(color.trim_start_matches('#').eq_ignore_ascii_case(drawn), "{percent} %: {color}, Excel {drawn}");
+        }
+        // Steps whose stored tint falls just short of a whole luminance (captured pivot styles; the 2013 palette).
+        assert_eq!(hex(tinted((0x4E, 0xA7, 0x2E), 0.7999816888943144)), hex((0xDA, 0xF2, 0xD0)));
+        assert_eq!(hex(tinted((0x70, 0xAD, 0x47), 0.7999816888943144)), hex((0xE2, 0xEF, 0xDA)));
+    }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
