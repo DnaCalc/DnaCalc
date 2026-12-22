@@ -67,6 +67,22 @@ pub(crate) fn edit_permissions(state: &State, areas: &[Area], active: Key) -> Re
     })
 }
 
+/// Refuse a filter command that the sheet's protection does not allow a person.
+pub(crate) fn may_filter(host: &calc_host::HostState, at: CellKey, toggle: bool) -> Result<(), Refusal> {
+    if calc_host::filter_protected(host, at, toggle) {
+        return Err(Refusal::Protected(source_area(GridArea::cell(at))));
+    }
+    Ok(())
+}
+
+/// Refuse an edit of `area` that the sheet's protection does not allow a person.
+pub(crate) fn allowed(host: &calc_host::HostState, area: GridArea, edit: calc_host::ProtectedEdit<'_>) -> Result<(), Refusal> {
+    if host.protection_refuses(area.sheet(), edit).unwrap_or(true) {
+        return Err(Refusal::Protected(source_area(area)));
+    }
+    Ok(())
+}
+
 fn editability(session: &HostSession, area: GridArea, entry: bool) -> Result<(), Refusal> {
     let host = session.host();
     if host.model().sheet_by_id(area.sheet()).is_none() {
@@ -1060,6 +1076,7 @@ fn prepare_one(
                         return Err(invalid("Edit one note or comment at a time."));
                     }
                     let at = cell(*at)?;
+                    allowed(state.session().host(), GridArea::cell(at), calc_host::ProtectedEdit::Objects)?;
                     let action = review_action(&before, at, change)?;
                     let command = calc_host::WorkbookCommand::ReviewAction {
                         at, revision: base.model.0, action,
@@ -1626,6 +1643,7 @@ fn prepare_one(
                 ModelChange::ToggleAutoFilter { selected } => {
                     require_current_model(request, base.model)?;
                     let selected = grid_area(*selected)?;
+                    may_filter(state.session().host(), selected.first(), true)?;
                     edits.extend(prepare_filter_toggle(state.session().host(), selected)
                         .map_err(|reason| Refusal::Excel { reason })?);
                     filter_sheets.insert(selected.sheet());
@@ -1633,6 +1651,7 @@ fn prepare_one(
                 ModelChange::ReapplyFilter { at } | ModelChange::ClearFilter { at } => {
                     require_current_model(request, base.model)?;
                     let at = cell(*at)?;
+                    may_filter(state.session().host(), at, false)?;
                     let prepare = match change {
                         ModelChange::ClearFilter { .. } => calc_host::prepare_filter_clear,
                         _ => calc_host::prepare_filter_reapply,
@@ -1646,6 +1665,7 @@ fn prepare_one(
                     let at = cell(*at)?;
                     let held = state.session();
                     let host = held.host();
+                    may_filter(host, at, false)?;
                     edits.extend(
                         match by {
                             CellFilter::Value => calc_host::prepare_filter_by_cell(
@@ -1672,6 +1692,7 @@ fn prepare_one(
                 ModelChange::SetColumnFilter { at, values, blank, clear } => {
                     require_current_model(request, base.model)?;
                     let at = cell(*at)?;
+                    may_filter(state.session().host(), at, false)?;
                     edits.extend(calc_host::prepare_filter_header(state.session().host(), at, values.clone(), *blank, *clear)
                         .map_err(|reason| Refusal::Excel { reason })?);
                     filter_sheets.insert(at.sheet());
@@ -2457,9 +2478,6 @@ enum ScenarioCells<'a> {
 fn scenario_records(state: &State, sheet: Sheet, edits: &[CellEdit]) -> Result<(SheetId, WorksheetScenarios), Refusal> {
     let held = state.session(); let host = held.host();
     let id = crate::query::checked_sheet(host, sheet)?;
-    if host.sheet_contents_protected(id) {
-        return Err(Refusal::Protected(SourceRef::Sheet(sheet)));
-    }
     let records = edits.iter().rev().find_map(|edit| match edit {
         CellEdit::Scenarios { sheet, records } if *sheet == id => Some(records.as_ref()),
         _ => None,
@@ -2481,6 +2499,10 @@ fn edit_scenario(state: &State, scenario: &ScenarioRef, change: &ScenarioChange,
     }
     let i = records.entries.iter().position(|record| record.name == scenario.name)
         .ok_or_else(|| invalid("The worksheet scenario is unavailable"))?;
+    // Anyone may add a scenario to a protected sheet; "Edit scenarios" is for those that prevent changes.
+    if records.entries[i].locked && crate::inventory::scenarios_protected(state.session().host(), id) {
+        return Err(Refusal::Protected(SourceRef::Sheet(scenario.sheet)));
+    }
     match change {
         ScenarioChange::Rename { to } => {
             if to == &scenario.name {
@@ -2585,7 +2607,8 @@ fn save_scenario(
         source_index: None,
         name: scenario.name.clone(),
         hidden: false,
-        locked: false,
+        // Prevent changes is on for a new scenario (Scenarios.Add: Locked is True when omitted).
+        locked: true,
         inputs: changing,
     });
     edits.push(CellEdit::Scenarios { sheet: id, records: Some(records) });
