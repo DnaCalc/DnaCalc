@@ -4,7 +4,7 @@
 //! call stops before them, writes them empty or passes on an omitted LAMBDA parameter
 //! (`CEILING.MATH(-10.3,,1)` is -11 in Excel 16.0.20625; a blank cell is still 0).
 
-use super::kit::{given, num_as_stored, out};
+use super::kit::{out, read, read_given};
 use crate::kernel::{Site, Step};
 use crate::ported::ceiling_floor_family as cf;
 use crate::value::{CalcValue, WorksheetErrorCode};
@@ -19,22 +19,14 @@ use calc_catalogue::ported::rounding_more::{CODE, ENTRIES as DECLARATIONS};
 // zero, and that NaN is not (sweep280, G2 = ROUND(2^1023*(2-2^-52),-307): CEILING.MATH(1.5,1,G2)
 // is 2, FLOOR.MATH(-1.5,1,G2) -1).
 
-/// The significance, 1 when left out; a subnormal one is kept for the kernel's rule (dc-hlpbw).
-fn significance(site: &Site<'_>, a: &[CalcValue]) -> Step<f64> {
-    if given(a, 1) {
-        num_as_stored(site, a, 1)
-    } else {
-        Ok(1.0)
-    }
-}
+// A significance left out is 1; a subnormal one is kept for the kernel's rule (dc-hlpbw).
 
 fn two(
     site: &Site<'_>,
     a: &[CalcValue],
     kernel: fn(f64, f64) -> Result<f64, WorksheetErrorCode>,
 ) -> Step<CalcValue> {
-    let x = num_as_stored(site, a, 0)?;
-    let significance = significance(site, a)?;
+    let ([x], [significance]) = (read(site, a)?.stored(), read_given(site, a, 1, [1.0])?.stored());
     out(site, kernel(x, significance))
 }
 
@@ -43,9 +35,7 @@ fn three(
     a: &[CalcValue],
     kernel: fn(f64, f64, f64) -> Result<f64, WorksheetErrorCode>,
 ) -> Step<CalcValue> {
-    let x = num_as_stored(site, a, 0)?;
-    let significance = significance(site, a)?;
-    let mode = if a.len() > 2 { num_as_stored(site, a, 2)? } else { 0.0 };
+    let ([x], [significance, mode]) = (read(site, a)?.stored(), read_given(site, a, 1, [1.0, 0.0])?.stored());
     out(site, kernel(x, significance, mode))
 }
 

@@ -150,6 +150,11 @@ pub fn touched_packages(ws: &Workspace, paths: &BTreeSet<String>) -> BTreeSet<St
             touched.extend(ws.members.iter().map(|member| member.name.clone()));
             continue;
         }
+        // Excel's kept questions are data that `cargo xtask cells judge` compares; no build or
+        // test reads them.
+        if path.starts_with("tools/xtask-harness/cell-context/") {
+            continue;
+        }
         if let Some((_, name)) = dirs
             .iter()
             .filter(|(dir, _)| path.starts_with(&format!("{dir}/")))
@@ -676,6 +681,8 @@ mod tests {
                 BTreeSet::from([app.to_owned(), "xtask-harness".to_owned()])
             );
         }
+        let kept = "tools/xtask-harness/cell-context/functions-ABS.json".to_owned();
+        assert_eq!(touched_packages(&ws, &BTreeSet::from([kept])), BTreeSet::new());
     }
     #[test]
     fn light_checks_only_touched_native_packages() {

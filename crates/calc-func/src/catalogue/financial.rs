@@ -15,7 +15,7 @@
 //! modelled.
 
 use super::aggregate::Held;
-use super::kit::{fail, given, grid, none_past_range, num, num_as_stored, numbers, opt, opt_flag, out, out_flushing_subnormal, out_with_subnormal, reject_logical, value_as_stored};
+use super::kit::{fail, given, grid, num, num_as_stored, numbers, opt, opt_flag, out, out_flushing_subnormal, out_with_subnormal, read, read_opt, reject_logical, value_as_stored};
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
 use crate::locale::DateSystem;
@@ -527,14 +527,7 @@ ported_shared_family! {
         tv_out(s, tv::nper(rate, pmt, pv, fv, balance_timing(s, a)?))
     }
     5 rate_fn |s, a, sv| {
-        let opt_stored = |index: usize| {
-            if index < a.len() { num_as_stored(s, a, index) } else { Ok(0.0) }
-        };
-        let nper = num_as_stored(s, a, 0)?;
-        let pmt = num_as_stored(s, a, 1)?;
-        let pv = num_as_stored(s, a, 2)?;
-        let fv = opt_stored(3)?;
-        let type_number = opt_stored(4)?;
+        let (required, optional) = (read(s, a)?, read_opt(s, a, 3, [0.0, 0.0])?);
         // The guess is handed to the kernel as stored: Excel's number past the largest double is no
         // number above -1, so it is #VALUE! as a guess of -1 is (cfr2 S07, Excel 16.0.20625, C6 =
         // ROUND(8E+307*2,-308): `=RATE(10,-100,1000,0,0,C6)` is #VALUE!).
@@ -544,7 +537,7 @@ ported_shared_family! {
         // ROUND(8E+307*2,-308): `=RATE(10,A5,1000,NA())` is #N/A, `=RATE(10,A5,1000,0,0,-2)` and
         // `=RATE(10,-100,1000,0,A5,A5)` #VALUE!).
         let guess = tv::rate_guess(g).map_err(|error| Exit::Error(tv_error(error)))?;
-        none_past_range(&[nper, pmt, pv, fv, type_number])?;
+        let ([nper, pmt, pv], [fv, type_number]) = (required.judged()?, optional.judged()?);
         let t = timing(crate::coerce::number_is_true(type_number));
         let value = tv::rate(nper, pmt, pv, fv, t, Some(guess));
         out_with_subnormal(s, value.map_err(tv_error))
