@@ -34,6 +34,7 @@ pub const FAMILIES: &[&Family] = &[
     &format_cells::FAMILY,
     &axis_size::ROWS,
     &axis_size::COLUMNS,
+    &axis_size::DEFAULT,
     &insert_delete::INSERT_FAMILY,
     &insert_delete::DELETE_FAMILY,
     &create_table::FAMILY,

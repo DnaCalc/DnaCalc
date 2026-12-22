@@ -1267,6 +1267,12 @@ pub enum ModelChange {
         bands: Vec<(u32, u32)>,
         size: f64,
     },
+    /// Default Width: the width, in characters of the default font, of every column that has none of its own.
+    /// New in 1.20.
+    DefaultColumnWidth {
+        sheet: Sheet,
+        width: f64,
+    },
     /// Apply content-fit sizes together, preserving each band's visibility.
     FitAxisSizes {
         sheet: Sheet,

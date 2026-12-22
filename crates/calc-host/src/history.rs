@@ -245,6 +245,7 @@ fn touched(edits: &[CellEdit]) -> Vec<GridArea> {
             | CellEdit::Sheet(_)
             | CellEdit::AxisFormat(_)
             | CellEdit::DefaultRowHeight { .. }
+            | CellEdit::DefaultColumnWidth { .. }
             | CellEdit::PaneLayout { .. }
             | CellEdit::FrozenPanes { .. }
             | CellEdit::SetFormat { .. }
@@ -520,6 +521,7 @@ pub(crate) fn inverse(
     let mut panes = BTreeSet::new();
     let mut dimensioned = BTreeSet::new();
     let mut default_height_sheets = BTreeSet::new();
+    let mut default_width_sheets = BTreeSet::new();
     for edit in edits {
         if let CellEdit::AxisFormat(edit) = edit
             && dimensioned.insert((
@@ -556,6 +558,14 @@ pub(crate) fn inverse(
             inverse.push(CellEdit::DefaultRowHeight {
                 sheet: *sheet,
                 height: definitions.axis_layouts().default_row_height(*sheet),
+            });
+        }
+        if let CellEdit::DefaultColumnWidth { sheet, .. } = edit
+            && default_width_sheets.insert(*sheet)
+        {
+            inverse.push(CellEdit::DefaultColumnWidth {
+                sheet: *sheet,
+                width: definitions.axis_layouts().default_column_width(*sheet),
             });
         }
         if let CellEdit::FrozenPanes { sheet, .. } | CellEdit::PaneLayout { sheet, .. } = edit

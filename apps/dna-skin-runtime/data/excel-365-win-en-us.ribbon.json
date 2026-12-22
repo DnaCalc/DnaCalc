@@ -227,6 +227,10 @@
    "kind": "button",
    "command": "grid.autofit-columns"
   },
+  "ColumnWidthDefault": {
+   "kind": "button",
+   "command": "classic.default-width"
+  },
   "ColumnsHide": {
    "kind": "button",
    "command": "grid.hide-columns"

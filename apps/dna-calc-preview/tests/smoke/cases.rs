@@ -22608,10 +22608,30 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    Case {
+        name: "Classic's Default Width widens the columns that have no width of their own",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Ribbon("h", &["h-o", "h-o-w"]),
+            Action::Wait(Check::Rendered("[data-dialog='column-width'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field=size]", "12"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("B has its own width", "__dnaProbe().stamp.model === 1")),
+            Action::Ribbon("h", &["h-o", "TabHome.GroupCells.FormatCellsMenu.ColumnWidthDefault"]),
+            Action::Wait(Check::Rendered("[data-dialog='default-width'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field=size]", "8.43")),
+            Action::Into("[data-field=size]", "20"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("A and D are 145 pixels wide and B keeps its 89", "(() => { \
+                const wide = at => Math.round(document.querySelector(`[data-cell=${at}]`).getBoundingClientRect().width); \
+                return __dnaProbe().stamp.model === 2 && wide('A1') === 145 && wide('B1') === 89 && wide('D1') === 145; })()")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 590;
+const DIALOG_CASES: usize = 591;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -27133,4 +27153,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("agentic-speech", 587),
     dialog_single_case("classic-theme-colors", 588),
     dialog_single_case("classic-page-layout", 589),
+    dialog_single_case("classic-default-width", 590),
 ];
