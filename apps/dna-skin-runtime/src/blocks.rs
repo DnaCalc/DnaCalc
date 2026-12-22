@@ -157,6 +157,15 @@ pub struct BlockSpec {
 }
 
 impl BlockSpec {
+    /// A block for the given regions with the optional `label` property and nothing else. The builder
+    /// methods and the public fields fill in the rest.
+    pub fn new(id: &str, label: &str, regions: &[Region]) -> Self {
+        Self {
+            regions: regions.to_vec(),
+            ..Self::page(id, label, Vec::new())
+        }
+    }
+
     /// A page block with the optional `label` property every page part takes.
     fn page(id: &str, label: &str, slots: Vec<SlotSpec>) -> Self {
         Self {
@@ -175,17 +184,17 @@ impl BlockSpec {
         }
     }
 
-    fn states(mut self, states: &[&str]) -> Self {
+    pub fn states(mut self, states: &[&str]) -> Self {
         self.states = states.iter().map(|state| (*state).to_owned()).collect();
         self
     }
 
-    fn focus(mut self, focus: BlockFocus) -> Self {
+    pub fn focus(mut self, focus: BlockFocus) -> Self {
         self.focus = focus;
         self
     }
 
-    fn capability(mut self, name: &str, required: bool, fallback: &str) -> Self {
+    pub fn capability(mut self, name: &str, required: bool, fallback: &str) -> Self {
         self.capabilities.push(Capability {
             name: name.into(),
             required,
@@ -194,7 +203,8 @@ impl BlockSpec {
         self
     }
 
-    fn example(mut self, bind: Value, props: Value) -> Self {
+    /// Sets the example part from its bindings and properties.
+    pub fn example(mut self, bind: Value, props: Value) -> Self {
         self.example = json!({
             "kind": "part",
             "id": format!("{}-1", self.id.rsplit('.').next().unwrap_or(&self.id)),

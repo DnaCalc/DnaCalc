@@ -47,6 +47,7 @@ mod selection_pane;
 mod hyperlinks;
 mod merged;
 mod scrollbars;
+pub mod stage;
 mod trace;
 
 const PAGE_ROWS: u32 = 36;
