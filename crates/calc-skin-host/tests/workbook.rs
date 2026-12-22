@@ -5184,6 +5184,58 @@ fn editing_one_part_of_a_rules_format_keeps_the_others_and_its_neighbours() {
     assert_eq!((cell.display_fill(), cell.font_effects.bold), (Some([0x83, 0xCC, 0xEB]), true));
 }
 
+/// A color chosen from the theme's palette draws as its swatch, stays a theme color in the file, and a tinted one
+/// is refused for a border line.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_coi23__a_theme_color_fills_a_cell_and_colors_its_text() {
+    let (host, sheet) = localized_workbook();
+    let operator = port(&host);
+    let at = Key(sheet.0, sheet.1, 1, 1);
+    let stamp = || operator.ask(query::Summary.request(), BUDGET).unwrap().stamp;
+    operator.commit(batch(1, vec![enter(at, "kiwi")])).unwrap();
+    let rows = ask(&operator, query::PaletteOf {}).rows;
+    let chosen = |row: usize, column: usize| {
+        let swatch = &rows[row][column];
+        let PaletteColor::Theme { index, tint } = swatch.color else { panic!("a theme color") };
+        let [_, red, green, blue] = u32::from_str_radix(&swatch.rgb, 16).unwrap().to_be_bytes();
+        (FormatColor::Theme { index, tint }, Some([red, green, blue]))
+    };
+    let looks = |host: &SkinHost, at: Key| {
+        let cell = ask(&port(host), query::Cells { interest: Interest::Area(Area(at, at)) }).cells.remove(0);
+        (cell.solid_fill, cell.font_color)
+    };
+    // Accent 1, Lighter 60% on Accent 5, Darker 50%; then the plain Accent 2 leaves no tint behind.
+    for (id, fill, font) in [(2, (2, 4), (5, 8)), (3, (0, 5), (0, 5))] {
+        let ((fill, fills), (font, colors)) = (chosen(fill.0, fill.1), chosen(font.0, font.1));
+        operator.commit(format_cells(id, stamp(), vec![Area(at, at)], CellFormatting {
+            fill_color: Some(fill), font_color: Some(font), ..Default::default()
+        })).unwrap();
+        assert_eq!(looks(&host, at), (fills, colors));
+        let saved = host.with_session(SelectionCause::Open, |session| {
+            let mut bytes = Vec::new();
+            session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+            bytes
+        });
+        let (opened, sheet) = fixture_with(&saved, HostOptions::default());
+        assert_eq!(looks(&opened, Key(sheet.0, sheet.1, 1, 1)), (fills, colors));
+        let theme = opened.with_session(SelectionCause::Open, |session| {
+            session.host().styles().fills.iter().filter_map(|fill| fill.fg_color.as_ref()?.theme.clone()).collect::<Vec<_>>()
+        });
+        assert!(!theme.is_empty(), "the file keeps the theme color");
+    }
+    let line = |tint| CellFormatting {
+        borders: RangeBorders {
+            left: Some(EdgeStroke { line: BorderLine::Thin, color: FormatColor::Theme { index: 4, tint } }),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    operator.commit(format_cells(4, stamp(), vec![Area(at, at)], line(0))).unwrap();
+    let refused = operator.commit(format_cells(5, stamp(), vec![Area(at, at)], line(8191)));
+    assert!(matches!(refused, Err(Refusal::NotModelled { .. })), "{refused:?}");
+}
+
 /// Each entry of the Clear menu takes only its own part of A1, leaves A2 as it is, and is one Undo.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -5452,6 +5504,30 @@ fn dc_yqcp1__rows_are_filtered_by_an_icon_and_put_on_top_by_icon_or_color() {
     assert_eq!(criteria, r#"{2: Icon { set: "3Arrows", index: Some(2) }}"#);
 }
 
+/// Excel's answers are in dc-q4i5y: a bold first row over text stays, a plain one is sorted along.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_q4i5y__a_bold_first_row_stays_when_a_color_goes_on_top() {
+    for (bold, order) in [(true, "hcab"), (false, "chab")] {
+        let (host, sheet) = workbook();
+        let operator = port(&host);
+        let at = |row| Key(sheet.0, sheet.1, row, 1);
+        let stamp = || operator.ask(query::Summary.request(), BUDGET).unwrap().stamp;
+        operator.commit(batch(1, (1..).zip(["h", "a", "b", "c"]).map(|(row, text)| enter(at(row), text)).collect())).unwrap();
+        let fill = CellFormatting { fill_color: Some(FormatColor::Rgb([255, 255, 0])), ..Default::default() };
+        operator.commit(format_cells(2, stamp(), vec![Area(at(4), at(4))], fill)).unwrap();
+        let header = CellFormatting { bold: Some(bold), ..Default::default() };
+        operator.commit(format_cells(3, stamp(), vec![Area(at(1), at(1))], header)).unwrap();
+        operator.commit(revised(4, stamp(), ModelChange::SortOnTop {
+            selected: Area(at(4), at(4)), at: at(4), by: CellFilter::Fill,
+        })).unwrap();
+        let shown: String = (1..=4).map(|row| {
+            query::Formula::decode(operator.ask(query::Formula { at: at(row) }.request(), BUDGET).unwrap()).unwrap().body.input
+        }).collect();
+        assert_eq!(shown, order, "bold: {bold}");
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_yqcp1__the_fill_handle_continues_the_users_own_lists() {
@@ -5470,6 +5546,9 @@ fn dc_yqcp1__the_fill_handle_continues_the_users_own_lists() {
         (3, "South"),
         (4, "Mon"),
         (5, "north"),
+        (6, "MON"),
+        (7, "mOn"),
+        (8, "mon"),
     ];
     operator
         .commit(batch(
@@ -5477,7 +5556,7 @@ fn dc_yqcp1__the_fill_handle_continues_the_users_own_lists() {
             entries
                 .iter()
                 .map(|(row, text)| enter(at(*row, 1), text))
-                .chain([enter(at(3, 2), "West"), enter(at(4, 2), "Late")])
+                .chain([enter(at(3, 2), "West"), enter(at(4, 2), "Late"), enter(at(8, 2), "Wed")])
                 .collect(),
         ))
         .unwrap();
@@ -5552,7 +5631,11 @@ fn dc_yqcp1__the_fill_handle_continues_the_users_own_lists() {
         ["Night", "Mon", "Late"],
         "only the own list holds both seeds"
     );
-    assert_eq!(fill(5, 1, &lists, None), ["north", "north", "north"]);
+    // The case follows the first seed, as Excel does with its own lists (dc-q4i5y).
+    assert_eq!(fill(5, 1, &lists, None), ["south", "east", "west"]);
+    assert_eq!(fill(6, 1, &[], None), ["TUE", "WED", "THU"]);
+    assert_eq!(fill(7, 1, &[], None), ["tue", "wed", "thu"]);
+    assert_eq!(fill(8, 2, &[], None), ["fri", "sun", "tue"]);
     assert_eq!(fill(1, 1, &[], None), ["North", "North", "North"]);
     assert_eq!(
         fill(1, 1, &lists, Some(calc_skin::FillHandleChoice::Copy)),
@@ -6017,6 +6100,13 @@ fn reapply_filter_hides_and_shows_rows_by_the_current_values_in_one_edit() {
     assert_eq!(stamp().model, Revision(before.0 + 1));
     operator.run(Operation::Undo).unwrap();
     assert_eq!(hidden(), vec![3]);
+    // Clear shows every row and leaves the filter to be used again (dc-coi23).
+    operator.commit(revised(7, stamp(), ModelChange::ClearFilter { at: at(2, 1) })).unwrap();
+    assert_eq!(hidden(), Vec::<u32>::new());
+    operator
+        .commit(revised(8, stamp(), ModelChange::SetColumnFilter { at: at(1, 1), values: vec!["b".into()], blank: false, clear: false }))
+        .unwrap();
+    assert_eq!(hidden(), vec![3, 4]);
 }
 
 /// A-068: Ctrl+8 hides and shows the outline symbols of one worksheet view; the grouping itself is untouched.

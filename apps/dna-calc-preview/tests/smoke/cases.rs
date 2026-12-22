@@ -22431,10 +22431,160 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "['Clipboard', 'Font'].every(name => document.querySelector(`.dna-ribbon-panel > [data-group='${name}']`)?.dataset.narrow === 'false')"),
         ],
     },
+    // dc-uzzx8.
+    Case {
+        name: "Agentic builds a small model by chat, each proposal accepted by the person, while the suggestions follow",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.new']"),
+            Action::Click("[data-starter='agentic']"),
+            Action::Click("[data-command='studio.try-on']"),
+            Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
+            Action::Wait(Check::Js("the grid stands beside the chat, without a ribbon or menus",
+                "window.__dnaProbe().view === 'custom.agentic' && !document.querySelector('.dna-ribbon, .dna-book-bars')")),
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+            Action::Wait(Check::Rendered("chat-entry", true)),
+            Action::Into("chat-entry", "make it better"),
+            Action::Keys("chat-entry", "\u{e007}"),
+            Action::Wait(Check::TextContains("chat-log", "No agent is connected")),
+            Action::Into("chat-entry", "put Item, Cost, With tax across A1"),
+            Action::Keys("chat-entry", "\u{e007}"),
+            Action::Wait(Check::TextContains("[data-dnacalc=proposal-card][data-ready=true] [data-dnacalc=proposal-writes]", "C1 blank becomes With tax")),
+            Action::Wait(Check::Js("nothing is written before it is accepted", "__dnaProbe().stamp.model === 0 && document.querySelector('[data-cell=A1]').textContent === ''")),
+            Action::Click("[data-dnacalc=proposal-card][data-ready=true] [data-dnacalc=proposal-accept]"),
+            Action::Wait(Check::Text("[data-cell=C1]", "With tax")),
+            Action::Wait(Check::Js("three cells are one step", "__dnaProbe().stamp.model === 1")),
+            Action::Into("chat-entry", "put 100, 20, 60 down B2"),
+            Action::Keys("chat-entry", "\u{e007}"),
+            Action::Click("[data-dnacalc=proposal-card][data-ready=true] [data-dnacalc=proposal-accept]"),
+            Action::Wait(Check::Text("[data-cell=B4]", "60")),
+            Action::Wait(Check::Rendered("[data-suggestion='Add up Cost in B5']", true)),
+            Action::Into("chat-entry", "set C2 to B2*1.15"),
+            Action::Keys("chat-entry", "\u{e007}"),
+            Action::Wait(Check::TextContains("[data-dnacalc=proposal-card][data-ready=true] [data-dnacalc=proposal-effects]", "C2 shows 115")),
+            Action::Into("chat-entry", "yes"),
+            Action::Keys("chat-entry", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C2]", "115")),
+            // The suggestions changed with the formula.
+            Action::Click("[data-suggestion='Fill C2 down to C4'] > .dna-suggestion-title"),
+            Action::Wait(Check::TextContains("[data-dnacalc=suggestions] [data-dnacalc=proposal-card][data-ready=true]", "C4 blank becomes =B4*1.15")),
+            Action::Click("[data-dnacalc=suggestions] [data-dnacalc=proposal-accept]"),
+            Action::Wait(Check::Text("[data-cell=C4]", "69")),
+            Action::Wait(Check::Absent("[data-suggestion='Fill C2 down to C4']")),
+            Action::Wait(Check::Rendered("[data-suggestion='Add up With tax in C5']", true)),
+            Action::Click("[data-suggestion='Add up Cost in B5'] > .dna-suggestion-title"),
+            Action::Click("[data-dnacalc=suggestions] [data-dnacalc=proposal-card][data-ready=true] [data-dnacalc=proposal-accept]"),
+            Action::Wait(Check::Text("[data-cell=B5]", "180")),
+            Action::Wait(Check::Absent("[data-suggestion='Add up Cost in B5']")),
+            // One that is dismissed changes nothing and stays away.
+            Action::Click("[data-suggestion='Add up With tax in C5'] > .dna-suggestion-title"),
+            Action::Click("[data-dnacalc=suggestions] [data-dnacalc=proposal-dismiss]"),
+            Action::Wait(Check::Absent("[data-suggestion='Add up With tax in C5']")),
+            Action::Wait(Check::Js("five changes were accepted", "__dnaProbe().stamp.model === 5")),
+            Action::Into("chat-entry", "undo"),
+            Action::Keys("chat-entry", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B5]", "")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=C4]", "69"),
+            Check::Js("one Undo took one proposal back", "__dnaProbe().stamp.model === 6"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
+    Case {
+        name: "Agentic takes speech only from recognition on this computer, and speech still needs an acceptance",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+            // First a browser whose recognition would go to a service, as most are.
+            Action::Wait(Check::Js("recognition that is not local", r#"(() => {
+                window.sent = 0;
+                window.SpeechRecognition = class { start() { window.sent += 1; } };
+                return true;
+            })()"#)),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.new']"),
+            Action::Click("[data-starter='agentic']"),
+            Action::Click("[data-command='studio.try-on']"),
+            Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
+            Action::Wait(Check::Rendered("[data-dnacalc=chat-microphone]:disabled", true)),
+            Action::Wait(Check::TextContains("chat-microphone-note", "does not send your voice to a service")),
+            Action::Click("[data-command='view.classic']"),
+            Action::Wait(Check::Absent("chat-entry")),
+            Action::Wait(Check::Js("recognition on this computer", r#"(() => {
+                window.SpeechRecognition = class {
+                    static available(options) { return Promise.resolve(options.processLocally ? 'available' : 'unavailable'); }
+                    static install() { return Promise.resolve(true); }
+                    get processLocally() { return this.local === true; }
+                    set processLocally(local) { this.local = local; }
+                    start() { window.listening = this; }
+                    stop() { this.onend(); }
+                    abort() {}
+                };
+                window.speak = (transcript) => {
+                    const heard = Object.assign([{ transcript }], { isFinal: true });
+                    window.listening.onresult({ results: [heard] });
+                    window.listening.onend();
+                    return true;
+                };
+                return true;
+            })()"#)),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.custom.agentic']"),
+            Action::Wait(Check::Rendered("[data-dnacalc=chat-microphone]:not(:disabled)", true)),
+            Action::Click("chat-microphone"),
+            Action::Wait(Check::Attr("chat-microphone", "aria-pressed", "true")),
+            Action::Wait(Check::Js("a person speaks", "window.listening.local === true && window.speak('put 40 in b 2')")),
+            Action::Wait(Check::TextContains("[data-dnacalc=proposal-card][data-ready=true]", "B2 blank becomes 40")),
+            Action::Wait(Check::Attr("chat-microphone", "aria-pressed", "false")),
+            Action::Wait(Check::Js("nothing is written yet", "__dnaProbe().stamp.model === 0")),
+            Action::Click("chat-microphone"),
+            Action::Wait(Check::Attr("chat-microphone", "aria-pressed", "true")),
+            Action::Wait(Check::Js("the person agrees", "window.speak('accept')")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "40"),
+            Check::Js("one step, and no sound went to a service", "__dnaProbe().stamp.model === 1 && window.sent === 0"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
+    Case {
+        name: "Classic's color menus offer the workbook's theme, repeat its colors and color the sheet's tab",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Click("[data-node-open='TabHome.GroupFont.CellFillColorPicker']"),
+            Action::Wait(Check::Js("six rows of ten theme colors stand before the ten standard ones",
+                "document.querySelectorAll('.dna-bar-menu[data-palette] .dna-bar-swatch').length === 70")),
+            Action::Click("[data-node='TabHome.GroupFont.CellFillColorPicker.theme-2-4']"),
+            Action::Wait(Check::Js("one edit filled B2", "__dnaProbe().stamp.model === 1")),
+            Action::Click("[data-cell=C3]"),
+            Action::Click("[data-node='TabHome.GroupFont.CellFillColorPicker']"),
+            Action::Wait(Check::Js("the button repeats the theme color", "(() => { \
+                const fill = at => getComputedStyle(document.querySelector(`[data-cell=${at}]`)).backgroundColor; \
+                return __dnaProbe().stamp.model === 2 && fill('B2') === fill('C3') && fill('B2') !== fill('E5'); })()")),
+            Action::Click("[data-node-open='TabHome.GroupFont.FontColorPicker']"),
+            Action::Click("[data-node='TabHome.GroupFont.FontColorPicker.FontColorMoreColorsDialogExcel']"),
+            Action::Wait(Check::Rendered("[data-dialog='font-colors'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='colors.color'] input[value='C00000']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("C3 has dark red text",
+                "getComputedStyle(document.querySelector('[data-cell=C3]')).color === 'rgb(192, 0, 0)'")),
+            Action::Ribbon("h", &["h-o", "h-o-t"]),
+            Action::Wait(Check::Js("the tab's menu has the theme too",
+                "document.querySelectorAll('.dna-bar-menu[data-palette] .dna-bar-swatch').length === 70")),
+            Action::Wait(Check::Js("the whole menu is in the window, with its colors apart", "(() => { \
+                const menu = document.querySelector('.dna-bar-menu[data-palette]').getBoundingClientRect(); \
+                const tops = [...document.querySelectorAll('.dna-bar-menu[data-palette] .dna-bar-swatch')].map(color => color.getBoundingClientRect()); \
+                return menu.left >= 0 && menu.right <= innerWidth && menu.bottom <= innerHeight && tops[10].top >= tops[0].bottom; })()")),
+            Action::Click("[data-node='h-o-t.theme-0-5']"),
+            Action::Wait(Check::Js("four edits were made", "__dnaProbe().stamp.model === 4")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 586;
+const DIALOG_CASES: usize = 589;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -26952,4 +27102,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-icon-sort-filter", 583),
     dialog_single_case("classic-autofit-group", 584),
     dialog_single_case("ribbon-narrow", 585),
+    dialog_single_case("agentic-chat", 586),
+    dialog_single_case("agentic-speech", 587),
+    dialog_single_case("classic-theme-colors", 588),
 ];

@@ -7,7 +7,7 @@ use calc_skin::{
     NewConditionalRule, Operation, TextOrientation, UnderlineStyle, VerticalAlignment,
 };
 use dna_kit::commands::{Args, StateBinding};
-use dna_kit::dialogs::format_cells;
+use dna_kit::dialogs::{colors, format_cells};
 use dna_kit::dialogs::number_format::{self, Choices};
 use dna_kit::{Session, ViewCommand};
 use serde_json::{Value, json};
@@ -230,10 +230,7 @@ fn color(args: &Value) -> Result<FormatColor, String> {
     if text == "automatic" {
         return Ok(FormatColor::Automatic);
     }
-    text.strip_prefix('#')
-        .filter(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
-        .and_then(|hex| u32::from_str_radix(hex, 16).ok())
-        .map(|rgb| FormatColor::Rgb([(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8]))
+    colors::format_color(text.strip_prefix('#').unwrap_or(text)).filter(|_| text.starts_with(['#', 't']))
         .ok_or_else(|| "Give a color as #RRGGBB, or automatic.".into())
 }
 

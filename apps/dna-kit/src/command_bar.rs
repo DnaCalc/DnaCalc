@@ -8,7 +8,10 @@
 use crate::Session;
 use crate::commands::{CommandId, Invocation};
 use crate::view::PartContext;
-use calc_skin::ViewToolbar;
+use crate::Live;
+use crate::dialogs::colors;
+use calc_skin::{ThemeSwatch, ViewToolbar, query};
+use dna_skin_runtime::client::Watch;
 use dna_skin_runtime::blocks::{BlockFocus, BlockSpec, COMMAND_NODES, Region};
 use dna_skin_runtime::commands::{Reading, StateValue};
 use dna_skin_runtime::ribbon::context::{self, ContextTabs};
@@ -121,6 +124,51 @@ struct Chosen {
     taken: RwSignal<BTreeMap<String, String>>,
 }
 
+/// The theme colors of the workbook as this window last read them.
+#[derive(Clone, Copy, Default)]
+struct ThemeColors(RwSignal<Vec<Vec<ThemeSwatch>>>);
+
+/// Whether the node opens a menu of colors.
+fn is_palette(node: &CommandNode) -> bool {
+    node.children.iter().any(|child| child.icon.as_deref().is_some_and(is_color))
+}
+
+fn holds_colors(tree: &[CommandNode]) -> bool {
+    tree.iter().any(|node| is_palette(node) || holds_colors(&node.children))
+}
+
+/// The tree with the theme's colors before the standard ones of each menu of colors, both under Excel's headings.
+/// They run what the standard colors run.
+fn with_theme(tree: &[CommandNode], theme: &[Vec<ThemeSwatch>]) -> Vec<CommandNode> {
+    tree.iter().map(|node| {
+        let mut node = node.clone();
+        node.children = with_theme(&node.children, theme);
+        let first = node.children.iter().position(|child| child.icon.as_deref().is_some_and(is_color));
+        if let Some(first) = first.filter(|_| !theme.is_empty()) {
+            let command = node.children[first].command.clone();
+            let heading = |name: &str, label| CommandNode::of(&format!("{}.{name}", node.id), NodeKind::Separator, label);
+            let mut colors = vec![heading("theme", "Theme Colors")];
+            for (row, swatches) in theme.iter().enumerate() {
+                colors.extend(swatches.iter().enumerate().map(|(column, swatch)| CommandNode {
+                    icon: Some(format!("#{}", swatch.rgb)),
+                    command: command.clone(),
+                    args: Value::String(colors::value(&swatch.color, &swatch.rgb)),
+                    ..CommandNode::of(&format!("{}.theme-{row}-{column}", node.id), NodeKind::Button, &swatch.name)
+                }));
+            }
+            colors.push(heading("standard", "Standard Colors"));
+            node.children.splice(first..first, colors);
+        }
+        node
+    }).collect()
+}
+
+/// The digits of the color that a color command's arguments state.
+fn color_shown(args: &str) -> Option<String> {
+    let color = args.rsplit(':').next().filter(|_| args.starts_with("theme:")).map_or_else(|| args.to_owned(), |rgb| format!("#{rgb}"));
+    is_color(&color).then_some(color)
+}
+
 /// The split that shows and repeats this entry from now on. An entry that opens a dialog is not repeated.
 fn remembering<'a>(tree: &'a [CommandNode], id: &str) -> Option<&'a CommandNode> {
     tree.iter().find_map(|node| {
@@ -162,13 +210,41 @@ pub fn command_bar_with(
     let all = StoredValue::new(tree);
     let fit = RwSignal::new(usize::MAX);
     let mount = id.clone();
+    let nav = RwSignal::new(MenuNav::default());
+    // A ribbon's color menus begin with the workbook's theme. It is read while such a menu is open, and the
+    // window keeps the answer for the next time.
+    let ThemeColors(theme) = session.local::<ThemeColors>();
+    if kind == BarKind::Group && all.with_value(|tree| holds_colors(tree)) {
+        let choosing = Memo::new(move |_| all.with_value(|tree| {
+            nav.with(|nav| nav.open_path(tree).into_iter().any(|id| find(tree, id).is_some_and(is_palette)))
+        }));
+        let reading = RwSignal::new(None::<Watch<query::PaletteOf>>);
+        let stop = move || if let Some(watch) = reading.try_get_untracked().flatten() {
+            session.unwatch(watch);
+            reading.set(None);
+        };
+        Effect::new(move |_| {
+            stop();
+            if choosing.get() {
+                reading.set(Some(session.watch(query::PaletteOf {})));
+            }
+        });
+        Effect::new(move |_| {
+            if let Some(Live::Ready(answer)) = reading.get().map(|watch| session.read(watch))
+                && theme.with_untracked(|theme| *theme != answer.body.rows)
+            {
+                theme.set(answer.body.rows);
+            }
+        });
+        on_cleanup(stop);
+    }
     let shown = Memo::new(move |_| {
         all.with_value(|tree| match kind {
             BarKind::Toolbar => nodes::overflow(&mount, tree, fit.get()),
-            BarKind::Menu | BarKind::ViewMenu | BarKind::Group => tree.clone(),
+            BarKind::Group => theme.with(|theme| with_theme(tree, theme)),
+            BarKind::Menu | BarKind::ViewMenu => tree.clone(),
         })
     });
-    let nav = RwSignal::new(MenuNav::default());
     let root = NodeRef::<leptos::html::Div>::new();
     let measure = NodeRef::<leptos::html::Div>::new();
     // Where the keys were before they came into the bar, to give them back.
@@ -783,7 +859,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
             };
             let children = StoredValue::new(node.children.clone());
             let menu_label = node.label.clone();
-            let palette = node.children.iter().any(|child| child.icon.as_deref().is_some_and(is_color));
+            let palette = is_palette(&node);
             let in_group = |line: NodeLine| bar.kind == BarKind::Group && !in_menu && node.line == Some(line);
             let corner = in_group(NodeLine::Corner);
             let pictured = if corner {
@@ -805,7 +881,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                 }))
             };
             let color = move || stored.with_value(|node| {
-                split.then(|| bar.args(node).as_str().filter(|args| is_color(args)).map(str::to_owned)).flatten()
+                split.then(|| bar.args(node).as_str().and_then(color_shown)).flatten()
             });
             let named = if in_group(NodeLine::Tall) {
                 let (first, second) = tall_lines(face(&node.label));
@@ -849,16 +925,36 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                                 on:click=move |_| flip()>"▾"</button>
                         }
                     })}
-                    {move || open_for_menu().then(|| view! {
-                        <div class="dna-bar-menu" role="menu" data-palette=palette.then_some("true") aria-label=menu_label.clone()>
-                            {level(bar, children.get_value(), true)}
-                        </div>
+                    {move || open_for_menu().then(|| {
+                        let menu = NodeRef::<leptos::html::Div>::new();
+                        view! {
+                            <div class="dna-bar-menu" role="menu" data-palette=palette.then_some("true") aria-label=menu_label.clone()
+                                data-side=side_with_room(menu) node_ref=menu>
+                                {level(bar, children.get_value(), true)}
+                            </div>
+                        }
                     })}
                 </span>
             }
             .into_any()
         }
     }
+}
+
+/// The side an open menu turns to when it would leave the window: `end` once it has been drawn past the edge.
+fn side_with_room(menu: NodeRef<leptos::html::Div>) -> Signal<Option<&'static str>> {
+    let side = RwSignal::new(None);
+    menu.on_load(move |menu| {
+        request_animation_frame(move || {
+            let width = window().inner_width().ok().and_then(|width| width.as_f64()).unwrap_or(f64::INFINITY);
+            let rect = menu.get_bounding_client_rect();
+            // A menu that is wider than the room on the other side stays where it is.
+            if rect.right() > width && rect.left() >= rect.width() {
+                side.try_set(Some("end"));
+            }
+        });
+    });
+    side.into()
 }
 
 /// The descriptors of the menu bar and the toolbar blocks. Each takes its nodes as a property, which the
@@ -1284,6 +1380,15 @@ mod tests {
         let sum = find(home, "TabHome.GroupEditingExcel.AutoSumMenu").unwrap();
         assert_eq!(sum.children.iter().filter(|child| child.command.is_some()).count(), 5);
         assert!(sum.children.iter().all(|child| split(&child.id).is_none()));
+    }
+
+    #[test]
+    fn dc_coi23__more_colors_stands_after_the_colors() {
+        for place in ["TabHome.GroupFont.CellFillColorPicker", "TabHome.GroupFont.FontColorPicker", "h-o-t"] {
+            let menu = resolved_node(place);
+            let more: Vec<_> = menu.children.iter().enumerate().filter(|(_, child)| child.label.starts_with("More Colors")).map(|(at, _)| at).collect();
+            assert_eq!(more, [menu.children.len() - 1], "{place}");
+        }
     }
 
     #[test]

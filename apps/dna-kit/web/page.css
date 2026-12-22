@@ -307,3 +307,29 @@
 .dna-find-results { inline-size: 100%; border-collapse: collapse; }
 .dna-find-results :is(th, td) { text-align: start; padding: 2px var(--dna-gap-2); border-block-end: 1px solid var(--dna-line); }
 .dna-find-results button { min-block-size: 0; border: 0; padding: 0; background: none; color: inherit; text-decoration: underline; cursor: pointer; }
+
+.dna-page:has(> .dna-page-stack > .dna-assistant) { padding: var(--dna-gap-3); }
+.dna-page:has(> .dna-page-stack > .dna-assistant) > h1 { margin-block: 0 var(--dna-gap-3); font-size: 1.25rem; }
+.dna-assistant { display: grid; gap: var(--dna-gap-2); align-content: start; }
+.dna-assistant h2 { margin: 0; font-size: 1rem; }
+.dna-assistant p { margin: 0; overflow-wrap: anywhere; }
+.dna-assistant :is(ul, ol) { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--dna-gap-2); }
+.dna-assistant > ul > li { display: grid; gap: var(--dna-gap-1); justify-items: start; }
+.dna-assistant code { overflow-wrap: anywhere; }
+.dna-suggestion-title { inline-size: 100%; text-align: start; font-weight: 600; }
+.dna-proposal {
+    display: grid;
+    gap: var(--dna-gap-2);
+    inline-size: 100%;
+    box-sizing: border-box;
+    padding: var(--dna-gap-2);
+    border: 1px solid var(--dna-line);
+    border-radius: var(--dna-radius-card);
+}
+/* Turned around, the log stays at its end while a card in it grows. */
+.dna-chat-log { display: flex; flex-direction: column-reverse; max-block-size: 40dvh; overflow: auto; }
+.dna-chat-log > ol > li { display: grid; gap: var(--dna-gap-1); }
+.dna-chat-log > ol > li[data-by="person"] { justify-self: end; max-inline-size: 85%; padding: var(--dna-gap-1) var(--dna-gap-2); border: 1px solid var(--dna-line); border-radius: var(--dna-radius-card); }
+.dna-chat-entry { display: flex; flex-wrap: wrap; gap: var(--dna-gap-2); }
+.dna-chat-entry input { flex: 1 1 12rem; min-inline-size: 0; }
+.dna-chat-entry small { flex-basis: 100%; }

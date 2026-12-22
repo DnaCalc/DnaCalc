@@ -13,23 +13,32 @@ pub const RETRO: &str = match core::str::from_utf8(include_bytes!("../data/retro
     Err(_) => panic!("the document is UTF-8"),
 };
 
+/// The grid, a chat area and suggestions: `docs/design/front-end/AGENTIC_VIEW.md`.
+pub const AGENTIC: &str = match core::str::from_utf8(include_bytes!("../data/agentic.view.json")) {
+    Ok(text) => text,
+    Err(_) => panic!("the document is UTF-8"),
+};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Starter {
     Retro,
     /// The public Excel ribbon as it is now, with none of a person's own Excel settings.
     ExcelRibbon,
+    /// Few controls: the grid, a chat area, a microphone and suggestions.
+    Agentic,
     /// One page with nothing on it.
     Blank,
 }
 
 impl Starter {
     /// In the order they are offered. The first is what a view starts from when nothing is said.
-    pub const ALL: [Self; 3] = [Self::Retro, Self::ExcelRibbon, Self::Blank];
+    pub const ALL: [Self; 4] = [Self::Retro, Self::ExcelRibbon, Self::Agentic, Self::Blank];
 
     pub fn key(self) -> &'static str {
         match self {
             Self::Retro => "retro",
             Self::ExcelRibbon => "excel-ribbon",
+            Self::Agentic => "agentic",
             Self::Blank => "blank",
         }
     }
@@ -39,6 +48,7 @@ impl Starter {
         match self {
             Self::Retro => "Retro",
             Self::ExcelRibbon => "Excel Ribbon",
+            Self::Agentic => "Agentic",
             Self::Blank => "Blank",
         }
     }
@@ -47,6 +57,7 @@ impl Starter {
         match self {
             Self::Retro => "Menus and toolbars, as in Excel 2003",
             Self::ExcelRibbon => "A copy of the Excel ribbon that you can change",
+            Self::Agentic => "The grid, a chat and suggestions, with few controls",
             Self::Blank => "An empty page to build on",
         }
     }
@@ -59,6 +70,7 @@ impl Starter {
     pub fn view(self, id: ViewId) -> ViewManifest {
         let view: ViewManifest = match self {
             Self::Retro => serde_json::from_str(RETRO),
+            Self::Agentic => serde_json::from_str(AGENTIC),
             Self::ExcelRibbon => serde_json::from_value(json!({
                 "schema": "dna.view/1", "id": "custom.excel-ribbon", "name": self.label(),
                 "stage": { "id": "main", "block": "grid" },
