@@ -188,8 +188,10 @@ pub enum Served {
     Reply(DialogReply),
     /// `question` had nothing for the page to do.
     Withdrawn,
-    /// The error parks the run at this call when it can wait, and otherwise reaches VBA.
-    Waits(&'static str),
+    /// The call fails for now, and is made again with the reply.
+    Later,
+    /// The run cannot wait at this call, so it fails.
+    CannotWait,
 }
 
 /// Have the page do `question`, which is called once for the whole call. `None` when no page runs the macro.
@@ -206,9 +208,9 @@ pub fn serve(question: impl FnOnce() -> Option<DialogQuestion>) -> Option<Served
     let Some(question) = question() else { return Some(Served::Withdrawn) };
     if wait::request() {
         WAITING.with(|exchange| exchange.borrow_mut().question = Some(question));
-        return Some(Served::Waits("The page has not answered yet"));
+        return Some(Served::Later);
     }
-    Some(Served::Waits("The macro cannot wait for the page here"))
+    Some(Served::CannotWait)
 }
 
 fn help(file: &Variant, context: &Variant) -> Option<DialogHelp> {

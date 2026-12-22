@@ -458,6 +458,11 @@ impl HostState {
         crate::facts::default_font_name(self.styles())
     }
 
+    /// The name and size in points of the workbook's default (Normal) font, if known.
+    pub fn default_font(&self) -> Option<(&str, f64)> {
+        crate::facts::default_font(self.styles())
+    }
+
     /// The default row height in points of the workbook's default font (15 pt for Calibri 11 and
     /// Aptos Narrow 11) when the sheet gives none.
     pub fn default_font_row_points(&self) -> f64 {

@@ -496,23 +496,7 @@ fn selection_on_copy(session: &crate::HostSession, source: SheetId, added: Sheet
     };
     let mut selection = Some(session.selection())
         .filter(on_source)
-        .or_else(|| session.remembered_selection(source).filter(on_source))
-        .or_else(|| {
-            let view = session.host().sheet_view(source)?;
-            let (row, column) = view.active_cell?;
-            let active = CellKey::new(source, row, column).ok()?;
-            let mut selection = Selection::cell(active);
-            if let Some((top, left, bottom, right)) = view.selection
-                && let (Ok(first), Ok(last)) =
-                    (CellKey::new(source, top, left), CellKey::new(source, bottom, right))
-                && let Ok(area) = GridArea::new(first, last)
-                && area.contains(active)
-            {
-                selection.areas = vec![area];
-            }
-            Some(selection)
-        })
-        .unwrap_or_else(|| Selection::cell(CellKey::new(source, 1, 1).expect("A1 is in the worksheet")));
+        .unwrap_or_else(|| session.selection_on(source));
     selection.active = selection.active.map(|at| on_sheet(GridArea::cell(at), added).first());
     for area in &mut selection.areas {
         *area = on_sheet(*area, added);

@@ -25,7 +25,7 @@ pub use calc_vba::policy::OutsideCall;
 pub use addin::{VbaAddin, excel_path};
 pub use calc_doc::{RibbonDocument, RibbonElement, RibbonKind};
 pub use ribbon::RibbonInput;
-pub use calc_vba::Backend;
+pub use calc_vba::{Backend, JitDecline, JitReport};
 pub use trust::{FileOrigin, GrantReason, MacroBlock, ProjectGrant, VbaPolicy};
 
 pub struct WorkbookEvents {
@@ -133,6 +133,11 @@ impl VbaAutomationHost {
     }
 }
 
+/// The run parks on this error, so VBA never sees it. A typed refusal would count as one in the run's report.
+fn later() -> AutoError {
+    AutoError::excel(1004, "The page has not answered yet")
+}
+
 impl AutomationHost for VbaAutomationHost {
     /// A person is asked by whoever runs the macro, on every platform; `input_box` refuses a run that has nobody.
     fn host_profile(&self) -> calc_host::portability::HostProfile {
@@ -173,7 +178,8 @@ impl AutomationHost for VbaAutomationHost {
         let served = calc_vba::dialog::serve(|| Some(DialogQuestion::FitContents { area, rows }))?;
         Some(match served {
             Served::Reply(DialogReply::Sizes(sizes)) => Ok(sizes),
-            Served::Waits(reason) => Err(AutoError::not_modelled(format!("Range.AutoFit: {reason}"), "dc-igr0p")),
+            Served::Later => Err(later()),
+            Served::CannotWait => Err(AutoError::not_modelled("Range.AutoFit where the macro cannot wait for the page", "dc-z412h")),
             _ => Err(AutoError::not_modelled("Range.AutoFit: the page could not measure this text", "dc-igr0p")),
         })
     }
@@ -182,7 +188,8 @@ impl AutomationHost for VbaAutomationHost {
         let served = calc_vba::dialog::serve(|| begin().then_some(DialogQuestion::PrintWorksheet { sheet, preview }))?;
         Some(match served {
             Served::Withdrawn | Served::Reply(DialogReply::Printed | DialogReply::Cancelled) => Ok(()),
-            Served::Waits(reason) => Err(AutoError::not_modelled(format!("Printing: {reason}"), "dc-eqdas")),
+            Served::Later => Err(later()),
+            Served::CannotWait => Err(AutoError::not_modelled("Printing where the macro cannot wait for the page", "dc-z412h")),
             Served::Reply(_) => Err(AutoError::NotAvailableHere {
                 capability: calc_object_model::descriptor::Need::Print,
                 route: None,
@@ -708,6 +715,10 @@ fn add_replacement_worksheet_modules(
 }
 
 impl WorkbookEvents {
+    /// The engine the project's VBA runs on.
+    pub fn backend(&self) -> Backend {
+        self.project.backend()
+    }
     fn require_automatic_events(&self) -> Result<(), String> {
         if self.automatic_events {
             Ok(())
