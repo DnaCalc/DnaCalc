@@ -60,8 +60,8 @@ DGET	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon:
 DAVERAGE	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B09-bonds)
 DCOUNT	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B09-bonds)
 DCOUNTA	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B09-bonds)
-DMAX	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B09-bonds)
-DMIN	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B09-bonds)
+DMAX	Lookup and arrays	check	claude				All of Neon's points are repaired in 567c8fccb: a number that is not finite is refused as the other D functions do, a field of several cells is #VALUE! before it is read, and the condition that could not be reached is gone. Excel's 29 answers, among them no match with a raised status, all agree with today's code.
+DMIN	Lookup and arrays	check	claude				All of Neon's points are repaired in 567c8fccb: a number that is not finite is refused as the other D functions do, a field of several cells is #VALUE! before it is read, and the condition that could not be reached is gone. Excel's 29 answers, among them no match with a raised status, all agree with today's code.
 DPRODUCT	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (B09-bonds)
 DSTDEV	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B09-bonds)
 DVAR	Lookup and arrays	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B09-bonds)
