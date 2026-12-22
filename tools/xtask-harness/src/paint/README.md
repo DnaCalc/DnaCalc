@@ -1,8 +1,10 @@
 # Excel sheet painting comparison
 
-`cargo xtask app paint-compare classic-preview --out DIR` builds the app, generates the four authored
+`cargo xtask app paint-compare classic-preview --out DIR` builds the app, generates the five authored
 inputs through the existing fixture writer, captures Excel at 100/75/150%, closes its owned
-process, and captures both DOM and Canvas in headless Chrome through the app's upload route.
+process, and captures Classic's worksheet in headless Chrome through the app's upload route.
+`classic.js` reads what the page drew (cells, headings, drawing objects, fonts) from its document.
+`--browser-only` captures Classic without Excel and compares nothing: it proves the page side on Linux.
 Use `--bundle DIR`, `--workbook FILE`, `--zooms 100` or `--excel EXE` to select existing inputs.
 `--normal-font "Arial,10"` changes Normal in generated inputs; imported workbooks keep their font.
 `--locale en-ZA` sets the headless browser's language before the worker opens a workbook.
@@ -34,10 +36,6 @@ thickness, joins and dashes, fill and text colour classes, pattern periods and v
 Every category gives pass, fail, measured and unmeasured/not-applicable counts. A cell may fail
 several checks. The viewer sorts by failed checks and never by pixel difference rate.
 Display text retains its value provenance; a literal or cached value is not a calculation pass.
-
-`gdi-advances.ps1 -Out FILE` rewrites `apps/dna-calc/src/grid/gdi-advances.bin`, the whole-pixel
-GDI advances of printable ASCII that both painters place Western text with. It reads installed
-fonts and opens no application.
 
 Ink boxes use core foreground pixels with a one-pixel edge tolerance. Baseline displacement
 is estimated by vertically registering ink-row profiles for identical text and matching visible
@@ -81,18 +79,14 @@ window operations cannot reach the owner's desktop. A per-worker lease still ter
 its owned Excel PID/start-time tuple if a step stalls, and `excel-session.json` records launches
 and cleanup. Security settings, Excel registrations and other Excel processes are untouched.
 
-The default four inputs measure Calibri 11 Normal at 96 DPI, the requested text/style cases
+The authored inputs measure Calibri 11 Normal at 96 DPI, the requested text/style cases
 and unscrolled frozen panes. Other Normal fonts, automatic heights, merged inputs and scrolled
-freeze panes require their own recorded captures. `--desktop EXE` adds the desktop: the same two painters inside the WebView2 of `dna-calc-desktop --app`, with
-the native workbook worker behind the page, as `desktop-dom` and `desktop-canvas` captures (the app is
+freeze panes require their own recorded captures. `--desktop EXE` adds the desktop: the same page inside the WebView2 of `dna-calc-desktop --app`, with
+the native workbook worker behind the page, as `desktop-classic` captures (the app is
 started and stopped by the command). chromedriver refuses WebView2's `Edg/` product string, so a proxy in
 front of the app's DevTools port rewrites that one field of `/json/version`; every other byte is relayed.
 The record's `desktop` entry names the executable, its hash and this substitution. Run the whole command on
 a private desktop (`tools/excel-session/on-private-desktop.ps1`) to keep the window off the owner's.
-
-Regional overrides can be passed with `--decimal-separator` and `--thousands-separator`.
-These use the application URL settings, copied to its workbook worker; the capture records them.
-Use the recorded Excel separators when the reference has host overrides that differ from browser defaults.
 
 Drawing objects (dc-tqul7): the Excel worker also lists each sheet shape (`Shape.Left/Top/Width/Height` in points, turn,
 flips, fill and outline colour and weight) and the page capture lists each `[data-dnacalc=shape]` element (client

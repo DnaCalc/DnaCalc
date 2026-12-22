@@ -1280,7 +1280,9 @@ impl Session {
         }
     }
 
-    fn awaiting_input(self) -> bool {
+    /// An entry is on its way to the workbook, or a command still reads what it needs: the next keys
+    /// wait in the type-ahead queue, whichever field has the focus.
+    pub fn awaiting_input(self) -> bool {
         let inner = self.inner();
         let input = &inner.type_ahead;
         input.reads.get() != 0 || input.edit_frame.get().is_some()

@@ -2081,8 +2081,10 @@ fn InlineCellEditor(
     // Excel's in-cell keys: in Enter mode an arrow that cannot point at a cell enters the draft and
     // moves the selection, as Enter does; Edit mode leaves the arrows to the caret.
     let on_key = Callback::new(move |event: leptos::ev::KeyboardEvent| {
-        if session.mode() != InputMode::Enter || event.ctrl_key() || event.alt_key() || event.meta_key()
-            || event.is_composing()
+        // After Enter the editor can still show the entry being committed. An arrow then belongs to
+        // the worksheet and waits its turn with the other keys.
+        if session.mode() != InputMode::Enter || session.awaiting_input()
+            || event.ctrl_key() || event.alt_key() || event.meta_key() || event.is_composing()
         {
             return;
         }
@@ -2399,11 +2401,7 @@ fn axis_dividers(session: Session, rows: bool, index: u32, hidden_before: bool) 
 }
 
 fn autofit_divider(session: Session, rows: bool, index: u32, reveal: bool, lead: bool) -> impl IntoView {
-    let (axis, command) = if rows {
-        ("row", "grid.autofit-rows")
-    } else {
-        ("column", "grid.autofit-columns")
-    };
+    let axis = if rows { "row" } else { "column" };
     view! {
         <span class="dna-axis-divider" data-axis=axis data-band=index
             aria-hidden="true" class:dna-axis-reveal=reveal class:dna-axis-lead=lead
@@ -2411,10 +2409,15 @@ fn autofit_divider(session: Session, rows: bool, index: u32, reveal: bool, lead:
             on:dblclick=move |event: leptos::ev::MouseEvent| {
                 if event.button() != 0 { return; }
                 event.stop_propagation();
-                let _ = session.run(&Invocation { command: CommandId::new(command), args: serde_json::json!(index) });
+                autofit_band(session, rows, index);
             }>
         </span>
     }
+}
+
+fn autofit_band(session: Session, rows: bool, index: u32) {
+    let command = if rows { "grid.autofit-rows" } else { "grid.autofit-columns" };
+    let _ = session.run(&Invocation { command: CommandId::new(command), args: serde_json::json!(index) });
 }
 
 fn insert_worksheet(session: Session, change: impl FnOnce(Sheet) -> ModelChange) -> Result<(), String> {
@@ -2790,6 +2793,11 @@ fn worksheet(
                     range_drag::lost_capture(session, &event);
                 }
             }
+            on:dblclick=move |event: leptos::ev::MouseEvent| {
+                if editable && let Some((rows, index)) = axis_resize::captured_divider(&event) {
+                    autofit_band(session, rows, index);
+                }
+            }
             on:pointerleave=move |_| {
                 pointing_drag.set(false);
                 heading_drag.current.set(None);
@@ -2921,7 +2929,36 @@ fn worksheet(
                 let sheet_merges: Vec<Area> = geometry.as_ref().map(|g| g.merges.iter().copied()
                     .filter(|Area(at, _)| (at.0, at.1) == (first.0, first.1)).collect()).unwrap_or_default();
                 let merge_slots = merged::slots(&sheet_merges, &row_segments, &column_segments);
+                // Dropping a cell's effect leaves its entry in the subscriber list of every memo it read
+                // (reactive_graph 0.2 only clears an effect that runs again), and that list is searched
+                // and shifted for each effect that does run. The cells therefore read memos that live
+                // as long as this drawing: read directly, the lists of the worksheet's own memos grew by
+                // thousands of dead cells at each redraw, until fast typing froze the page for seconds.
+                let active = Memo::new(move |_| active.get());
+                let selected = Memo::new(move |_| selected.get());
+                let clipboard_outline = Memo::new(move |_| clipboard_outline.get());
+                let point_marks = Memo::new(move |_| point_marks.get());
+                let fill_corner = Memo::new(move |_| fill_corner.get());
+                let fill_preview = Memo::new(move |_| fill_preview.get());
+                let move_preview = Memo::new(move |_| move_preview.get());
+                let inline_edit = Memo::new(move |_| inline_edit.get());
                 let rows = row_segments.iter().map(|&(row, _)| {
+                    // What changes with each selection move is read by row, so that a move runs the
+                    // effects of the rows it leaves and enters instead of every cell on the page.
+                    let in_row = move |at: &Key| (at.0, at.1, at.2) == (first.0, first.1, row);
+                    let active = Memo::new(move |_| active.get().filter(in_row));
+                    let inline_edit = Memo::new(move |_| inline_edit.get().filter(in_row));
+                    let selected_columns = Memo::new(move |_| selected.with(|areas| areas.iter()
+                        .filter(|Area(from, to)| (from.0, from.1) == (first.0, first.1) && (from.2..=to.2).contains(&row))
+                        .map(|Area(from, to)| (from.3, to.3)).collect::<Vec<_>>()));
+                    // A merged cell drawn in this row can reach down to a later one.
+                    let drawn_bottom = columns.iter()
+                        .map(|&column| merged::extent(Key(first.0, first.1, row, column),
+                            merge_slots.get(&(row, column)).copied()).1.2)
+                        .max().unwrap_or(row);
+                    let fill_corner = Memo::new(move |_| {
+                        fill_corner.get().filter(|corner| (row..=drawn_bottom).contains(&corner.2))
+                    });
                     let row_height = pixels(layout.height(row));
                     let pinned_top = (row <= frozen_rows)
                         .then(|| pixels(layout.header_h + layout.row_start(row)));
@@ -3059,11 +3096,8 @@ fn worksheet(
                         };
                         let location = format!("{}{row}", address::column_letters(column));
                         let is_selected = move || active.get() == Some(key)
-                            || selected.with(|areas| areas.iter().any(|Area(first, last)| {
-                                (first.0, first.1) == (key.0, key.1)
-                                    && (first.2..=last.2).contains(&key.2)
-                                    && (first.3..=last.3).contains(&key.3)
-                            }));
+                            || selected_columns.with(|ranges| ranges.iter()
+                                .any(|&(left, right)| (left..=right).contains(&key.3)));
                         Some(view! {
                             <td role="gridcell" aria-colindex=column
                                 colspan=piece.map(|piece| piece.columns.to_string())
