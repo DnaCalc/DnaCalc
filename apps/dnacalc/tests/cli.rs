@@ -1135,6 +1135,40 @@ fn skin_validate_checks_reserved_and_overlapping_keys_and_page_bindings() {
             "value": {"anchor": "00000000-0000-0000-0000-000000000001", "address": "Sheet1!B3"}
         }}
     }));
+    // The published blocks are listed, and a page is checked against them: the message names the path.
+    let (listed, code, text) = dnacalc(&["skin", "blocks", "--json"]);
+    assert_eq!(code, 0, "{text}");
+    let ids: Vec<&str> = listed["blocks"].as_array().unwrap().iter().map(|block| block["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, [
+        "action-button", "chart", "clock", "data-frame", "dnakode.live-tree", "input", "notebook-excerpt",
+        "rich-prose", "scenario-picker", "value",
+    ]);
+    assert_eq!(listed["blocks"][5]["slots"][0], serde_json::json!({
+        "name": "value", "source_kind": "value", "direction": "read-write", "required": true, "many": false
+    }));
+    let bound = serde_json::json!({"anchor": "00000000-0000-0000-0000-000000000001", "address": "Sheet1!B3"});
+    for (part, reason) in [
+        (serde_json::json!({"bind": {"value": bound, "rows": bound}}),
+            "root.children[0].bind.rows · Page part rate · input has no rows binding"),
+        (serde_json::json!({"bind": {"value": bound}, "props": {"colour": "red"}}),
+            "root.children[0].props.colour · Page part rate · input has no colour property"),
+        (serde_json::json!({"bind": {}}), "root.children[0].bind · Page part rate needs the value binding"),
+        (serde_json::json!({"component": "gauge"}),
+            "root.children[0].component · Page part rate names the unknown component gauge"),
+    ] {
+        let mut node = serde_json::json!({"kind": "part", "id": "rate", "component": "input"});
+        node.as_object_mut().unwrap().extend(part.as_object().unwrap().clone());
+        save(&serde_json::json!({
+            "schema": "dna.page/1", "title": "Loan", "root": {"kind": "stack", "children": [node]}
+        }));
+        let (_, code, text) = dnacalc(&["skin", "validate", &path]);
+        assert_eq!(code, 2);
+        assert!(text.contains(reason), "{text}");
+    }
+    save(&serde_json::json!({
+        "schema": "dna.page/1", "title": "Loan",
+        "root": {"kind": "Part", "id": "rate", "component": "input", "bind": {"value": bound}}
+    }));
     let workbook = temp("skin-bindings.xlsx");
     std::fs::write(&workbook, calc_host::blank_package()).unwrap();
     let (result, code, text) = dnacalc(&["skin", "validate", &path, "--json"]);

@@ -5911,7 +5911,7 @@ fn dc_28yxi__every_surface_reads_one_command_state_for_the_selection() {
     command_state(&page, "grid.bold");
     page.settle();
     // Excel's Bold follows the active cell on a mixed selection: A1 is active and bold, so it reads pressed, and
-    // one press clears bold on both cells. Italic was not observed there and reads as the selection.
+    // one press clears bold on both cells.
     let mixed = command_state(&page, "grid.bold");
     assert_eq!((mixed.checked, mixed.enabled), (Reading::Known(true), true));
     let bold_of = |at: Key| page::format_of(&page, calc_skin::grid::Area(at, at)).common.bold;
@@ -5933,6 +5933,26 @@ fn dc_28yxi__every_surface_reads_one_command_state_for_the_selection() {
     assert_eq!((bold_of(a1), bold_of(b1)), (Some(true), Some(true)));
     assert!(page.press("Ctrl+Z", Focus::Stage));
     assert_eq!((bold_of(a1), bold_of(b1)), (Some(true), Some(false)));
+    // Italic does the same: with A1 italic and the plain B1 active, it reads unpressed and one press makes both
+    // italic.
+    let italic_of = |at: Key| page::format_of(&page, calc_skin::grid::Area(at, at)).common.italic;
+    session.select_cell(a1);
+    page.settle();
+    assert!(page.press("Ctrl+I", Focus::Stage));
+    page.settle();
+    session.select_cell(b1);
+    page.settle();
+    assert!(page.press("Shift+ArrowLeft", Focus::Stage));
+    command_state(&page, "grid.italic");
+    page.settle();
+    assert_eq!((italic_of(a1), italic_of(b1)), (Some(true), Some(false)));
+    assert_eq!(command_state(&page, "grid.italic").checked, Reading::Known(false));
+    assert!(page.press("Ctrl+I", Focus::Stage));
+    page.settle();
+    assert_eq!((italic_of(a1), italic_of(b1)), (Some(true), Some(true)));
+    assert!(page.press("Ctrl+Z", Focus::Stage));
+    assert!(page.press("Ctrl+Z", Focus::Stage));
+    assert_eq!((italic_of(a1), italic_of(b1)), (Some(false), Some(false)));
     session.select_cell(a1);
     page.settle();
     assert!(page.press("Shift+ArrowRight", Focus::Stage));
@@ -6190,4 +6210,38 @@ fn dc_28yxi__a_protected_sheet_that_allows_formatting_cells_takes_a_format_on_lo
     page.settle();
     assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
     assert_eq!(page.shown(at), "");
+}
+
+/// Native-only: it runs the page against a real host session.
+#[test]
+fn dc_y5w7h__the_page_refuses_a_document_with_the_command_lines_words_and_checks_its_commands() {
+    let page = Page::open();
+    let bound = serde_json::json!({"anchor": "00000000-0000-0000-0000-000000000001", "address": "Sheet1!B3"});
+    let check = |root: serde_json::Value| {
+        let document = serde_json::from_value(serde_json::json!({
+            "schema": "dna.page/1", "title": "Loan", "root": {"kind": "stack", "children": [root]}
+        }))
+        .expect("a page");
+        page.session.validate_page(&document)
+    };
+    // The same words `dnacalc skin validate` prints for these documents (apps/dnacalc/tests/cli.rs).
+    assert_eq!(
+        check(serde_json::json!({"kind": "part", "id": "rate", "component": "input",
+            "bind": {"value": bound, "rows": bound}})),
+        Err("root.children[0].bind.rows · Page part rate · input has no rows binding".into())
+    );
+    assert_eq!(
+        check(serde_json::json!({"kind": "part", "id": "rate", "component": "input",
+            "bind": {"value": bound}, "props": {"colour": "red"}})),
+        Err("root.children[0].props.colour · Page part rate · input has no colour property".into())
+    );
+    assert_eq!(
+        check(serde_json::json!({"kind": "part", "id": "rate", "component": "gauge"})),
+        Err("root.children[0].component · Page part rate names the unknown component gauge".into())
+    );
+    // Every published block's example mounts here: its commands are in the running table and take the
+    // arguments the example supplies.
+    for spec in page.session.blocks().iter() {
+        assert_eq!(check(spec.example.clone()), Ok(()), "{}", spec.id);
+    }
 }
