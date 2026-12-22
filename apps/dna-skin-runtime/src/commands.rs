@@ -951,6 +951,10 @@ pub enum StateBinding {
     Freeze,
     Gridlines,
     Zoom,
+    /// Checked while the sheet is protected. The command is then called Unprotect Sheet.
+    SheetProtected,
+    /// Checked while the workbook's structure is protected.
+    StructureProtected,
     Page(PageState),
 }
 
@@ -1051,13 +1055,15 @@ impl StateBinding {
             Self::Freeze => "freeze".into(),
             Self::Gridlines => "gridlines".into(),
             Self::Zoom => "zoom".into(),
+            Self::SheetProtected => "sheet-protected".into(),
+            Self::StructureProtected => "structure-protected".into(),
             Self::Page(state) => state.key().into(),
         }
     }
 
     /// The command changes cell formats, so it needs the selection's format permission.
     pub fn formats(&self) -> bool {
-        !matches!(self, Self::Freeze | Self::Gridlines | Self::Zoom | Self::Page(_))
+        !matches!(self, Self::Freeze | Self::Gridlines | Self::Zoom | Self::SheetProtected | Self::StructureProtected | Self::Page(_))
     }
 }
 
@@ -1108,6 +1114,9 @@ pub struct CommandState {
     pub value: Reading<StateValue>,
     /// Why the command is not enabled, for a tooltip or the Strip.
     pub reason: Option<String>,
+    /// What the command is called now, where that differs from its label.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub caption: Option<&'static str>,
     /// The workbook state the readings describe.
     pub stamp: Option<Stamp>,
     /// The selection the readings describe.
@@ -1132,6 +1141,8 @@ pub struct StateFacts<'a> {
     pub format: Fact<&'a CellFormatFacts>,
     pub geometry: Fact<&'a WorksheetGeometry>,
     pub permissions: Fact<EditPermissions>,
+    pub sheet_protected: bool,
+    pub structure_protected: bool,
 }
 
 pub const PROTECTED: &str = "The cells are protected.";
@@ -1152,6 +1163,7 @@ impl CommandSpec {
             checked: Reading::Unsupported,
             value: Reading::Unsupported,
             reason: None,
+            caption: None,
             stamp: facts.stamp,
             selection_seq: facts.selection_seq,
         };
@@ -1225,6 +1237,11 @@ impl CommandSpec {
             }
             // The file states gridlines only when they are off.
             StateBinding::Gridlines => state.checked = geometry(&|geometry| geometry.show_grid_lines != Some(false)),
+            StateBinding::SheetProtected => {
+                state.checked = Reading::Known(facts.sheet_protected);
+                state.caption = facts.sheet_protected.then_some("Unprotect Sheet...");
+            }
+            StateBinding::StructureProtected => state.checked = Reading::Known(facts.structure_protected),
             StateBinding::Page(page) => {
                 let settings = || match facts.geometry { Fact::Known(geometry) => geometry.page.as_deref(), _ => None };
                 state.checked = Reading::of(&facts.geometry, || settings().and_then(|settings| page.checked(settings)));
@@ -1883,7 +1900,7 @@ mod tests {
     const OPEN: EditPermissions = EditPermissions { read_only: false, protected: false, entry: true, format: true };
 
     fn facts<'a>(format: Fact<&'a CellFormatFacts>, geometry: Fact<&'a WorksheetGeometry>, permissions: Fact<EditPermissions>) -> StateFacts<'a> {
-        StateFacts { stamp: None, selection_seq: 7, format, geometry, permissions }
+        StateFacts { stamp: None, selection_seq: 7, format, geometry, permissions, sheet_protected: false, structure_protected: false }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

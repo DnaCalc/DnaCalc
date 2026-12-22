@@ -7,6 +7,13 @@
 //! A call reaches a profile and a date system through its services
 //! ([`crate::EvalServices::with_environment`]); without one, a kernel that needs it is refused
 //! as not modelled.
+//!
+//! "en-ZA" in this crate's measurements names the Windows region of the Excel that answered, not
+//! South Africa's own separators, a decimal comma and a no-break space. That Excel had year-month-day
+//! dates and the currency `R`, but a decimal point: with a no-break space between thousands in the
+//! records up to November 2026, and with a comma in those from December, when Excel's "Use system
+//! separators" was off. A record that depends on them states its own. Only the import answers
+//! (`import.rs`) were taken with South Africa's own.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// Supported locale identities for parsing and formatting worksheet values.

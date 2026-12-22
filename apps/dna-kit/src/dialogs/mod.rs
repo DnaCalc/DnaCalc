@@ -21,6 +21,7 @@ pub mod outline_group;
 pub mod number_format;
 pub mod page_setup;
 mod paste_name;
+pub mod protection;
 pub mod review;
 pub mod sheet_tabs;
 pub mod zoom;
@@ -97,6 +98,7 @@ pub fn commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand>
     commands.extend(name_manager::commands(view, session));
     commands.extend(scenario_manager::commands(view, session));
     commands.extend(sheet_tabs::commands(view, session));
+    commands.extend(protection::commands(view, session));
     commands
 }
 

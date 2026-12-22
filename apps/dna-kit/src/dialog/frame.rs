@@ -87,6 +87,8 @@ pub enum Commit {
     /// One workbook edit that the review seam shows before it is applied.
     Review(Batch),
     Run(Operation, Option<String>),
+    /// Protect or unprotect, or ask for the password again first.
+    Protection(crate::dialogs::protection::Step),
     /// Keep these as the user's own fill lists. No workbook changes.
     FillLists(Vec<Vec<String>>),
     /// Move the selection to an address, as Go To does.
@@ -385,6 +387,9 @@ pub fn accept(session: Session) -> Result<(), String> {
         return complete_dialog(session, host, family, target, Commit::Edit(batch));
     }
     let state = host.state.get_untracked().ok_or("No dialog is open.")?;
+    if !state.accepts {
+        return Err("Choose what the dialog should do first.".into());
+    }
     let commit = match (family.commit)(&state, &target) {
         Ok(commit) => commit,
         Err(message) => {
@@ -455,6 +460,7 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
         close(session);
         (family.done)(session, target, commit);
     };
+    let confirmed = matches!(commit, Commit::Protection(_)).then(|| crate::dialogs::protection::confirmed(session)).flatten();
     if !matches!(commit, Commit::Edit(_)) {
         finish(&target, &commit);
     }
@@ -476,6 +482,7 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
             host.confirmation.set(Some(batch));
         }
         Commit::Review(batch) => session.submit_for_review(batch),
+        Commit::Protection(step) => crate::dialogs::protection::proceed(session, target, step, confirmed)?,
         Commit::Run(operation, notice) => session.operate(operation, notice),
         Commit::FillLists(lists) => crate::fill_lists::set(session, lists),
         Commit::GoTo(address) => session.go_to(address),
@@ -796,7 +803,7 @@ fn frame(session: Session, host: Host, family: &'static Family) -> impl IntoView
                 <footer>
                     {(!accept_label.is_empty()).then(|| view! {
                         <button type="submit" data-dnacalc="dialog-ok" data-command=ACCEPT
-                            disabled=move || !ready()>{accept_label}</button>
+                            disabled=move || !ready() || !read(session, |state| state.accepts).unwrap_or(true)>{accept_label}</button>
                     })}
                     {(!acknowledgement).then(|| view! {
                         <button type="button" data-dnacalc="dialog-cancel" data-command=CANCEL
@@ -855,7 +862,7 @@ fn control(session: Session, host: Host, family: &'static Family, field: Field) 
         Kind::Options(_) => "options",
         Kind::DropDown(_) => "drop-down",
         Kind::List(..) => "list",
-        Kind::Edit { .. } | Kind::Multiline { .. } => "edit",
+        Kind::Edit { .. } | Kind::Password { .. } | Kind::Multiline { .. } => "edit",
         Kind::Spin { .. } => "spin",
         Kind::Combo(_) => "combo",
         Kind::Color { .. } => "color",
@@ -906,6 +913,12 @@ fn control(session: Session, host: Host, family: &'static Family, field: Field) 
         Kind::Edit { max_length } => view! {
             <label class=class hidden=hidden>{label(field.label)}
                 <input type="text" data-field=id maxlength=max_length.to_string() disabled=move || !enabled()
+                    prop:value=text on:input=move |event| host.change(id, Value::Text(event_target_value(&event)))/>
+            </label>
+        }.into_any(),
+        Kind::Password { max_length } => view! {
+            <label class=class hidden=hidden>{label(field.label)}
+                <input type="password" autocomplete="off" data-field=id maxlength=max_length.to_string() disabled=move || !enabled()
                     prop:value=text on:input=move |event| host.change(id, Value::Text(event_target_value(&event)))/>
             </label>
         }.into_any(),

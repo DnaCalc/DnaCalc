@@ -50,6 +50,8 @@ pub enum Kind {
     /// A list box showing this many rows.
     List(Vec<Choice>, u8),
     Edit { max_length: u16 },
+    /// An edit box that hides what is typed. The test probe says only whether it holds anything.
+    Password { max_length: u16 },
     Multiline { max_length: u16 },
     /// An edit box with spin buttons over whole numbers.
     Spin { min: i32, max: i32 },
@@ -75,7 +77,7 @@ impl Kind {
     fn takes_text(&self) -> bool {
         matches!(
             self,
-            Kind::DropDown(_) | Kind::List(..) | Kind::Edit { .. } | Kind::Multiline { .. } | Kind::Spin { .. } | Kind::Combo(_) | Kind::Color { .. }
+            Kind::DropDown(_) | Kind::List(..) | Kind::Edit { .. } | Kind::Password { .. } | Kind::Multiline { .. } | Kind::Spin { .. } | Kind::Combo(_) | Kind::Color { .. }
         )
     }
 }
@@ -185,6 +187,8 @@ pub struct State {
     opened_lists: BTreeMap<FieldId, Vec<Choice>>,
     /// What the dialog says about an entry it cannot accept.
     pub message: Option<String>,
+    /// Whether OK can be chosen now. A family's `changed` clears it for values that OK is grey for.
+    pub accepts: bool,
 }
 
 impl State {
@@ -201,7 +205,7 @@ impl State {
                     | Kind::Palette { .. } => {
                         Value::Choice(None)
                     }
-                    Kind::Edit { .. } | Kind::Multiline { .. } | Kind::Spin { .. } | Kind::Combo(_) => Value::Text(String::new()),
+                    Kind::Edit { .. } | Kind::Password { .. } | Kind::Multiline { .. } | Kind::Spin { .. } | Kind::Combo(_) => Value::Text(String::new()),
                     Kind::Button | Kind::Custom | Kind::Note => return None,
                 }))
             })
@@ -214,6 +218,7 @@ impl State {
             opened_lists: BTreeMap::new(),
             values: all,
             message: None,
+            accepts: true,
         }
     }
 
@@ -438,6 +443,9 @@ impl State {
                 ((*id).to_owned(), match value {
                     Value::Flag(flag) => serde_json::json!(flag),
                     Value::Choice(choice) => serde_json::json!(choice),
+                    Value::Text(text) if self.field(id).is_some_and(|field| matches!(field.kind, Kind::Password { .. })) => {
+                        serde_json::json!(!text.is_empty())
+                    }
                     Value::Text(text) => serde_json::json!(text),
                 })
             })

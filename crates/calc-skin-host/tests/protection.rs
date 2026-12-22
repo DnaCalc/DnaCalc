@@ -1,0 +1,333 @@
+//! Protecting a worksheet and the workbook's structure from a page (UI_PLAN U0.11, dc-7z17s): a password travels once
+//! and is gone after the operation that names it, a refusal changes nothing, and people meet the rules macros meet.
+
+use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy, SavePolicy, blank_package};
+use calc_skin::grid::{Area, Key, Sheet};
+use calc_skin::query::{self, Query};
+use calc_skin::*;
+use calc_skin_host::{Connection, SkinHost};
+use std::cell::Cell;
+use std::sync::Arc;
+
+const BUDGET: Budget = Budget { cells: 1024, nodes: 1024, edges: 1024, bytes: 1024 * 1024, millis: 10_000 };
+
+struct Page {
+    host: SkinHost,
+    port: Connection,
+    next: Cell<u64>,
+}
+
+impl Page {
+    fn open(bytes: Vec<u8>) -> Self {
+        let source = Arc::new(MemorySource::new(bytes));
+        let book = HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let host = SkinHost::new(book);
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        port.handle(Packet { envelope: Envelope::hello(1), bytes: None });
+        Self { host, port, next: Cell::new(0) }
+    }
+
+    /// B2 and D4 are unlocked, and A1 to A3 hold 3, 1 and 2.
+    fn with_cells() -> Self {
+        let page = Self::open(blank_package());
+        let sheet = page.sheet();
+        for (row, text) in [(1, "3"), (2, "1"), (3, "2")] {
+            page.commit(ModelChange::Enter { at: key(sheet, row, 1), text: text.into() }).unwrap();
+        }
+        page.commit(ModelChange::FormatCells {
+            areas: vec![one(sheet, 2, 2), one(sheet, 4, 4)],
+            format: Box::new(CellFormatting { locked: Some(false), ..Default::default() }),
+        }).unwrap();
+        page
+    }
+
+    fn book(&self) -> Answer<WorkbookSummary> {
+        query::Summary::decode(self.port.ask(query::Summary.request(), BUDGET).unwrap()).unwrap()
+    }
+
+    fn sheet(&self) -> Sheet {
+        self.book().body.sheets[0].sheet
+    }
+
+    fn protection(&self) -> Option<SheetProtection> {
+        self.book().body.sheets[0].protection
+    }
+
+    fn request(&self, request: WorkbookRequest, bytes: Option<Vec<u8>>) -> (Message, Option<Vec<u8>>) {
+        let reply = self.port.handle(Packet { envelope: Envelope::new(9, Message::WorkbookRequest(request)), bytes });
+        (reply.envelope.message, reply.bytes)
+    }
+
+    fn hold(&self, password: &str) -> SecretHandle {
+        match self.request(WorkbookRequest::HoldSecret, Some(password.as_bytes().to_vec())).0 {
+            Message::WorkbookReply(WorkbookReply::SecretHeld(handle)) => handle,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn protect(&self, target: ProtectionTarget, allowed: SheetAllowance, password: Option<&str>) -> Result<Stamp, Refusal> {
+        let credential = password.map(|password| self.hold(password));
+        self.port.run(Operation::Protect { workbook: self.book().stamp.workbook, target, allowed, credential })
+    }
+
+    fn unprotect(&self, target: ProtectionTarget, password: Option<&str>) -> Result<Stamp, Refusal> {
+        let credential = password.map(|password| self.hold(password));
+        self.port.run(Operation::Unprotect { workbook: self.book().stamp.workbook, target, credential })
+    }
+
+    fn commit(&self, change: ModelChange) -> Result<Stamp, Refusal> {
+        let stamp = self.book().stamp;
+        self.next.set(self.next.get() + 1);
+        self.port.commit(Batch {
+            id: self.next.get().to_string(),
+            workbook: Some(stamp.workbook),
+            base: Some(stamp.model),
+            expects: Vec::new(),
+            selection_seq: None,
+            label: None,
+            changes: vec![Change::Model(change)],
+        })
+    }
+
+    fn input(&self, row: u32, column: u32) -> String {
+        let entry = query::Formula { at: key(self.sheet(), row, column) };
+        query::Formula::decode(self.port.ask(entry.request(), BUDGET).unwrap()).unwrap().body.input
+    }
+
+    fn history(&self) -> (usize, usize) {
+        self.host.with_session(SelectionCause::History, |book| book.history_depth())
+    }
+
+    fn reopened(&self) -> Self {
+        Self::open(self.host.with_session(SelectionCause::History, |book| {
+            let mut bytes = Vec::new();
+            book.save(&SavePolicy::default(), &mut bytes).unwrap();
+            bytes
+        }))
+    }
+}
+
+fn key(sheet: Sheet, row: u32, column: u32) -> Key {
+    Key(sheet.0, sheet.1, row, column)
+}
+
+fn one(sheet: Sheet, row: u32, column: u32) -> Area {
+    Area(key(sheet, row, column), key(sheet, row, column))
+}
+
+const WRONG: Refusal = Refusal::WrongPassword;
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_7z17s__a_protected_sheet_refuses_locked_cells_reopens_and_unlocks_with_its_password() {
+    let page = Page::with_cells();
+    let target = ProtectionTarget::Sheet(page.sheet());
+    assert_eq!(page.protection(), None);
+    page.protect(target, SheetAllowance::default(), Some("Sesame")).unwrap();
+    assert_eq!(page.protection(), Some(SheetProtection { password: true, allowed: SheetAllowance::default() }));
+    assert_eq!(page.history(), (0, 0), "as in Excel, protecting a sheet empties Undo and Redo");
+    assert!(page.protect(target, SheetAllowance::default(), None).is_err(), "it is protected already");
+
+    for page in [&page, &page.reopened()] {
+        let sheet = page.sheet();
+        let target = ProtectionTarget::Sheet(sheet);
+        assert!(matches!(
+            page.commit(ModelChange::Enter { at: key(sheet, 1, 1), text: "9".into() }),
+            Err(Refusal::Protected(_))
+        ));
+        assert!(page.commit(ModelChange::ClearContents { areas: vec![one(sheet, 1, 1)] }).is_err());
+        page.commit(ModelChange::Enter { at: key(sheet, 2, 2), text: "7".into() }).unwrap();
+        page.commit(ModelChange::ClearContents { areas: vec![one(sheet, 2, 2)] }).unwrap();
+        assert_eq!((page.input(1, 1), page.input(2, 2)), ("3".into(), String::new()));
+
+        // No password, a wrong one and one in the wrong case leave it as it is, and the entry in the history too.
+        let before = (page.book(), page.history());
+        assert_eq!(page.unprotect(target, None), Err(Refusal::PasswordNeeded));
+        assert_eq!(page.unprotect(target, Some("open")), Err(WRONG));
+        assert_eq!(page.unprotect(target, Some("sesame")), Err(WRONG));
+        assert_eq!((page.book(), page.history()), before);
+        page.unprotect(target, Some("Sesame")).unwrap();
+        assert_eq!(page.protection(), None);
+        page.commit(ModelChange::Enter { at: key(sheet, 1, 1), text: "9".into() }).unwrap();
+        page.commit(ModelChange::Enter { at: key(sheet, 1, 1), text: "3".into() }).unwrap();
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_7z17s__a_password_serves_one_operation_and_is_never_told() {
+    let page = Page::with_cells();
+    let workbook = page.book().stamp.workbook;
+    let target = ProtectionTarget::Sheet(page.sheet());
+    let protect = |credential| Operation::Protect { workbook, target, allowed: SheetAllowance::default(), credential };
+    let unprotect = |credential| Operation::Unprotect { workbook, target, credential };
+
+    // The next password takes the place of one that waits.
+    let first = page.hold("one");
+    let second = page.hold("two");
+    assert!(page.port.run(protect(Some(first))).is_err());
+    assert!(page.port.run(protect(Some(second))).is_err(), "the refused operation used it up");
+    assert_eq!(page.protection(), None);
+    let used = page.hold("two");
+    page.port.run(protect(Some(used))).unwrap();
+    assert!(matches!(page.port.run(unprotect(Some(used))), Err(Refusal::Invalid { .. })));
+    // Another connection cannot use this one's.
+    let held = page.hold("two");
+    let other = page.host.connect(Origin::User { view: ViewId("other".into()) }, WritePolicy::Commit);
+    assert!(matches!(other.run(unprotect(Some(held))), Err(Refusal::Invalid { .. })));
+    page.port.run(unprotect(Some(held))).unwrap();
+
+    // A password needs its bytes, is text and is no longer than Excel takes.
+    assert!(matches!(page.request(WorkbookRequest::HoldSecret, None).0, Message::Failure(_)));
+    for bytes in [vec![0xff], vec![b'a'; 256]] {
+        assert!(matches!(page.request(WorkbookRequest::HoldSecret, Some(bytes)).0, Message::Failure(_)));
+    }
+    page.hold(&"a".repeat(255));
+
+    // One who may only look cannot protect.
+    let looking = page.host.connect(Origin::User { view: ViewId("look".into()) }, WritePolicy::Look);
+    assert_eq!(looking.run(protect(None)), Err(Refusal::PolicyRefused));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_7z17s__what_the_list_allows_succeeds_and_the_rest_is_refused() {
+    let page = Page::with_cells();
+    let sheet = page.sheet();
+    let target = ProtectionTarget::Sheet(sheet);
+    let rows = Area(key(sheet, 1, 1), key(sheet, 3, 1));
+    let bold = || ModelChange::FormatCells {
+        areas: vec![one(sheet, 1, 1)],
+        format: Box::new(CellFormatting { bold: Some(true), ..Default::default() }),
+    };
+    let sort = || ModelChange::SortRows {
+        selected: rows,
+        keys: vec![RowSort { column: 0, descending: false }],
+        header: false,
+        case_sensitive: false,
+    };
+    let insert = |shift| ModelChange::InsertCells { selected: one(sheet, 6, 6), shift };
+    let delete = |shift| ModelChange::DeleteCells { selected: one(sheet, 6, 6), shift };
+    let hide_rows = || ModelChange::SetRowsHidden { sheet, bands: vec![(8, 8)], hidden: true };
+    let hide_columns = || ModelChange::SetColumnsHidden { sheet, bands: vec![(8, 8)], hidden: true };
+    let base = SheetAllowance::default();
+    let cases: Vec<(&str, SheetAllowance, Box<dyn Fn() -> ModelChange>)> = vec![
+        ("format cells", SheetAllowance { format_cells: true, ..base }, Box::new(bold)),
+        ("format rows", SheetAllowance { format_rows: true, ..base }, Box::new(hide_rows)),
+        ("format columns", SheetAllowance { format_columns: true, ..base }, Box::new(hide_columns)),
+        ("insert rows", SheetAllowance { insert_rows: true, ..base }, Box::new(move || insert(InsertShift::EntireRow))),
+        ("insert columns", SheetAllowance { insert_columns: true, ..base }, Box::new(move || insert(InsertShift::EntireColumn))),
+    ];
+    for (name, allowed, change) in &cases {
+        page.protect(target, base, None).unwrap();
+        assert!(page.commit(change()).is_err(), "{name} on a protected sheet");
+        page.unprotect(target, None).unwrap();
+        page.protect(target, *allowed, None).unwrap();
+        assert_eq!(page.protection().unwrap().allowed, *allowed);
+        page.commit(change()).unwrap_or_else(|reason| panic!("{name}: {reason:?}"));
+        page.port.run(Operation::Undo).unwrap();
+        page.unprotect(target, None).unwrap();
+    }
+    // Shifted cells move locked ones, so no item allows them; deleting and sorting take unlocked cells only.
+    let all = SheetAllowance { insert_rows: true, insert_columns: true, delete_rows: true, delete_columns: true, sort: true, format_cells: true, ..base };
+    page.protect(target, all, None).unwrap();
+    for change in [insert(InsertShift::Down), delete(DeleteShift::Up), delete(DeleteShift::EntireRow), sort()] {
+        assert!(page.commit(change.clone()).is_err(), "{change:?}");
+    }
+    page.unprotect(target, None).unwrap();
+    let unlock = |areas| ModelChange::FormatCells {
+        areas,
+        format: Box::new(CellFormatting { locked: Some(false), ..Default::default() }),
+    };
+    page.commit(unlock(vec![rows, Area(key(sheet, 6, 1), key(sheet, 6, 16_384))])).unwrap();
+    page.protect(target, all, None).unwrap();
+    page.commit(sort()).unwrap();
+    assert_eq!((page.input(1, 1), page.input(3, 1)), ("1".into(), "3".into()));
+    page.commit(delete(DeleteShift::EntireRow)).unwrap();
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_7z17s__a_protected_structure_blocks_the_sheets_and_keeps_the_history() {
+    let page = Page::with_cells();
+    let depth = page.history();
+    page.protect(ProtectionTarget::Structure, SheetAllowance::default(), Some("Book")).unwrap();
+    assert_eq!(page.history(), depth);
+    for page in [&page, &page.reopened()] {
+        let sheet = page.sheet();
+        assert_eq!(page.book().body.structure, Some(StructureProtection { password: true }));
+        assert_eq!(page.protection(), None);
+        for change in [
+            ModelChange::CopySheet { sheet, before: None },
+            ModelChange::MoveSheet { sheet, position: 1 },
+            ModelChange::DeleteSheet { sheet, confirmed: true },
+            ModelChange::RenameSheet { sheet, name: "Other".into() },
+        ] {
+            assert!(page.commit(change.clone()).is_err(), "{change:?}");
+        }
+        page.commit(ModelChange::Enter { at: key(sheet, 1, 1), text: "8".into() }).unwrap();
+        let depth = page.history();
+        assert_eq!(page.unprotect(ProtectionTarget::Structure, Some("book")), Err(WRONG));
+        page.unprotect(ProtectionTarget::Structure, Some("Book")).unwrap();
+        assert_eq!((page.history(), page.book().body.structure), (depth, None));
+        page.commit(ModelChange::CopySheet { sheet, before: None }).unwrap();
+    }
+}
+
+/// B2 and D4 are unlocked, as in the recording (docs/research/protection-2026-12-22, "Selecting on a protected sheet").
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_7z17s__selecting_stays_where_the_protection_lets_it() {
+    use LimitedKey as K;
+    let page = Page::with_cells();
+    let sheet = page.sheet();
+    let target = ProtectionTarget::Sheet(sheet);
+    let seq = Cell::new(0);
+    let click = |row, column| {
+        seq.set(seq.get() + 1);
+        let at = key(sheet, row, column);
+        let target = SourceRef::Cells { sheet, areas: vec![Area(at, at)] };
+        page.port.select(Selection { seq: 0, target, active: Some(at), grouped: Vec::new(), item: None }, seq.get())
+    };
+    let active = || page.host.with_session(SelectionCause::History, |book| {
+        let at = book.selection().active.unwrap();
+        (at.row(), at.column())
+    });
+    let press = |key| {
+        page.port.navigate(Target::LimitedKey(key)).unwrap();
+        active()
+    };
+    let refused = |result| assert!(matches!(result, Err(Refusal::Protected(_))), "{result:?}");
+
+    click(7, 1).unwrap();
+    page.protect(target, SheetAllowance::default(), None).unwrap();
+    click(8, 1).unwrap();
+    assert_eq!(active(), (8, 1), "both items on: any cell");
+    page.unprotect(target, None).unwrap();
+
+    // Select locked cells off: the selection leaves A8 for the first unlocked cell.
+    page.protect(target, SheetAllowance { select_locked: false, ..Default::default() }, None).unwrap();
+    assert_eq!(active(), (2, 2));
+    refused(click(1, 1));
+    refused(page.port.navigate(Target::Source(SourceRef::Cells { sheet, areas: vec![one(sheet, 1, 1)] })));
+    assert_eq!(active(), (2, 2));
+    click(4, 4).unwrap();
+    click(2, 2).unwrap();
+    for (forward, back) in [(K::Right, K::Left), (K::Down, K::Up), (K::Tab, K::BackTab), (K::Enter, K::BackEnter)] {
+        assert_eq!((press(forward), press(back)), ((4, 4), (2, 2)), "{forward:?}");
+    }
+    assert_eq!((press(K::Tab), press(K::Tab)), ((4, 4), (2, 2)), "Tab goes round");
+    page.unprotect(target, None).unwrap();
+
+    // Both off: the selection stays on a locked cell, clicks and arrows do nothing.
+    click(7, 1).unwrap();
+    page.protect(target, SheetAllowance { select_locked: false, select_unlocked: false, ..Default::default() }, None).unwrap();
+    assert_eq!(active(), (7, 1));
+    refused(click(1, 1));
+    refused(click(2, 2));
+    for arrow in [K::Left, K::Right, K::Up, K::Down] {
+        assert_eq!(press(arrow), (7, 1));
+    }
+    assert_eq!(press(K::Enter), (8, 1), "a locked cell too");
+    assert_eq!(press(K::Tab), (2, 2));
+}

@@ -1158,6 +1158,11 @@
    "kind": "button",
    "command": "classic.replace"
   },
+  "ReviewRestrictEditing": {
+   "kind": "toggle",
+   "command": "classic.protect-workbook",
+   "state": "structure-protected"
+  },
   "RowHeight": {
    "kind": "button",
    "command": "classic.row-height"
@@ -1221,10 +1226,8 @@
   },
   "SheetProtect": {
    "kind": "button",
-   "missing": {
-    "owner": "dc-s2xup",
-    "reason": "Not modelled yet"
-   }
+   "command": "classic.protect-sheet",
+   "state": "sheet-protected"
   },
   "SheetRename": {
    "kind": "button",
@@ -2865,6 +2868,10 @@
       {
        "key": "r-p-s",
        "ref": "SheetProtect"
+      },
+      {
+       "key": "r-p-w",
+       "ref": "ReviewRestrictEditing"
       }
      ]
     }

@@ -334,6 +334,21 @@ impl CellEdit {
     }
 }
 
+/// Whether protection refuses inserting or deleting these whole rows or columns.
+fn axis_edit_protected(host: &HostState, edit: AxisEdit) -> bool {
+    let (first, last) = (edit.first(), edit.last());
+    let (top, left, bottom, right) = match edit.axis() {
+        calc_doc_model::Axis::Rows => (first, 1, last, calc_value::MAX_COLUMNS),
+        calc_doc_model::Axis::Columns => (1, first, calc_value::MAX_ROWS, last),
+    };
+    let area = CellKey::new(edit.sheet(), top, left)
+        .and_then(|first| calc_value::GridArea::new(first, CellKey::new(edit.sheet(), bottom, right)?));
+    area.is_ok_and(|area| {
+        let insert = edit.change() == calc_doc_model::AxisChange::Insert;
+        host.protection_refuses(edit.sheet(), crate::ProtectedEdit::Shift { area, insert }).unwrap_or(true)
+    })
+}
+
 /// A cell-editing command: its edits, applied in order as one transaction, and the authored
 /// revision the caller prepared them against.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -915,6 +930,14 @@ fn stage_slice<T>(
         .map(|(s, f)| (s, f.area))
         .collect::<std::collections::BTreeMap<_, _>>();
     for edit in &axis_edits {
+        // A program's Insert or Delete has met Range.Insert/Delete's protection rule (guard_shift) already.
+        if host.editor() == crate::Editor::Person && axis_edit_protected(host, *edit) {
+            return Err(CommandError::Document(EditError::SheetOperation(
+                "You cannot use this command on a protected sheet. To use this command, you must first unprotect the \
+                 sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password."
+                    .into(),
+            )));
+        }
         if host.model.definitions().scenarios(edit.sheet()).is_some() {
             return Err(CommandError::NotModelled {
                 what: "Moving native Excel scenarios",
