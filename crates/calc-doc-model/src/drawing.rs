@@ -217,6 +217,9 @@ pub struct ShapeBody {
     pub anchor: Option<String>,
     /// `wrap`: `square` or `none`.
     pub wrap: Option<String>,
+    /// `vertOverflow` and `horzOverflow`: `clip`, `overflow`, or `ellipsis` for the first.
+    pub vertical_overflow: Option<String>,
+    pub horizontal_overflow: Option<String>,
     /// Each paragraph's `algn` (`l`, `ctr`, `r`, `just`), in paragraph order.
     pub alignment: Vec<Option<String>>,
     /// The first run's `sz`, in hundredths of a point.

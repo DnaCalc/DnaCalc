@@ -121,6 +121,14 @@ struct Delivery {
     raised: usize,
     /// The handler that waited and is still ahead. The events before its own are done.
     resumes: Option<PausedRaise>,
+    /// A handler of its own events waits.
+    paused: bool,
+}
+
+/// A procedure that a running one started with `Application.Run`, while it waits for the page.
+pub(crate) struct PausedProcedure {
+    bound: api::BoundProcedure,
+    args: Vec<calcvba_runtime::Variant>,
 }
 
 thread_local! {
@@ -135,6 +143,10 @@ impl DeliveryScope {
     fn enter(delivery: Option<Delivery>) -> Self {
         DELIVERIES.with_borrow_mut(|deliveries| deliveries.push(delivery));
         Self
+    }
+    /// The delivery of the event whose handler runs in the current scope.
+    fn handled(use_it: impl FnOnce(&mut Delivery)) {
+        DELIVERIES.with_borrow_mut(|deliveries| deliveries.iter_mut().rev().nth(1)?.as_mut().map(use_it));
     }
     fn current<T>(use_it: impl FnOnce(&mut Delivery) -> T) -> Option<T> {
         DELIVERIES.with_borrow_mut(|deliveries| deliveries.last_mut()?.as_mut().map(use_it))
@@ -697,6 +709,7 @@ impl EventSource {
         .map_err(|e| format!("{e} (dc-hsa5.12)"));
         if let (Some(handler), Some(raise)) = (paused, waiting.raise) {
             let refused = refused.into_inner();
+            DeliveryScope::handled(|delivery| delivery.paused = true);
             crate::dialog::exchange(|exchange| {
                 exchange.handlers.push(PausedRaise { name: name.to_owned(), raise, handler, lease, refused });
             });
@@ -789,6 +802,8 @@ pub enum ProcedureError {
     NotAvailableHere { facility: Unavailable, member: String },
     Budget,
     Backend(String),
+    /// Not an end: the nested procedure waits for the page, and the call that started it is made again.
+    Waiting,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -976,15 +991,10 @@ impl super::LoadedProject {
     /// macro wait with its run, and others in `page`.
     pub fn deliver_event<T>(&self, resumes: bool, page: &EventPage, call: impl FnOnce() -> T) -> (T, bool) {
         let deliver = |call: &mut dyn FnMut()| {
-            let mut before = 0;
-            let resumes = crate::dialog::exchange(|exchange| {
-                let waited = if resumes { exchange.handlers.pop() } else { None };
-                before = exchange.handlers.len();
-                waited
-            }).flatten();
-            let _scope = DeliveryScope::enter(Some(Delivery { raised: 0, resumes }));
+            let resumes = crate::dialog::exchange(|exchange| if resumes { exchange.handlers.pop() } else { None }).flatten();
+            let _scope = DeliveryScope::enter(Some(Delivery { resumes, ..Delivery::default() }));
             call();
-            crate::dialog::exchange(|exchange| exchange.handlers.len() > before) == Some(true)
+            DeliveryScope::current(|delivery| delivery.paused) == Some(true)
         };
         let mut call = Some(call);
         let mut result = None;
@@ -1054,6 +1064,50 @@ impl super::LoadedProject {
         run.slice(|session| api::Session::call_bound_waiting(session, &call.bound, &call.args, max_steps))
     }
 
+    /// Go on with the procedure that `Application.Run` started and that waited, when the call that is made
+    /// again started it. It may wait once more ([`ProcedureError::Waiting`]).
+    pub fn resume_procedure(&self, max_steps: u64) -> Option<Result<ProcedureResult, ProcedureError>> {
+        use calcvba_hal::wait;
+        if !wait::repeated() || crate::dialog::exchange(|exchange| exchange.project) != Some(self.identity()) {
+            return None;
+        }
+        let PausedProcedure { bound, args } = crate::dialog::exchange(|exchange| exchange.procedures.pop()).flatten()?;
+        let _ = wait::take_repeated();
+        let (result, _) = self.nest(max_steps, |_| {
+            match self.call_nested(wait::Delivery::Resume, &bound, &args) {
+                None => Err(ProcedureError::Waiting),
+                Some(Ok(value)) => finish_call(&self.session, Ok(value), None, None),
+                Some(Err(error)) => Err(map_error(error)),
+            }
+        });
+        Some(result)
+    }
+
+    /// Run a procedure on the run of this project that is waiting for the host. `None` when it waits for the page:
+    /// the host call that started it then fails, and is made again ([`Self::resume_procedure`]).
+    fn call_nested(
+        &self,
+        how: calcvba_hal::wait::Delivery,
+        bound: &api::BoundProcedure,
+        args: &[calcvba_runtime::Variant],
+    ) -> Option<Result<calcvba_runtime::Variant, api::Error>> {
+        use calcvba_hal::wait;
+        let may_wait = wait::allowed()
+            && crate::dialog::exchange(|exchange| exchange.project) == Some(self.identity());
+        let delivery = may_wait.then(|| wait::deliver(how));
+        let result = api::Session::call_bound_reentrant(&*self.session, bound, args);
+        drop(delivery);
+        if !may_wait || !wait::take_paused() {
+            return Some(result);
+        }
+        assert!(wait::request(), "a procedure waits only where its call can");
+        crate::dialog::exchange(|exchange| {
+            exchange.procedures.push(PausedProcedure { bound: bound.clone(), args: args.to_vec() });
+            exchange.results.push(None);
+        });
+        None
+    }
+
     fn run_with_arguments(
         &self,
         module: &str,
@@ -1063,8 +1117,16 @@ impl super::LoadedProject {
         max_steps: u64,
         getter: bool,
     ) -> (Result<ProcedureResult, ProcedureError>, Vec<(String, String)>) {
-        // A nested run (`Application.Run` from a procedure) leaves its denials in the log for the
-        // outermost run to return.
+        self.nest(max_steps, |nested| self.run_inner(module, name, leading, arguments, max_steps, nested, getter))
+    }
+
+    /// Make a call that may be nested in another (`Application.Run` from a procedure), which `call` is told. A nested
+    /// one leaves its denials in the log for the outermost to return.
+    fn nest(
+        &self,
+        max_steps: u64,
+        call: impl FnOnce(bool) -> Result<ProcedureResult, ProcedureError>,
+    ) -> (Result<ProcedureResult, ProcedureError>, Vec<(String, String)>) {
         let depth = RUN_DEPTH.with(|d| d.replace(d.get() + 1));
         let start = if depth == 0 {
             OBJECT_DENIALS.with(|d| d.borrow_mut().clear());
@@ -1072,8 +1134,9 @@ impl super::LoadedProject {
         } else {
             OBJECT_DENIALS.with(|d| d.borrow().len())
         };
-        let result = self.run_inner(module, name, leading, arguments, max_steps, depth > 0, getter);
-        let result = if depth == 0 { end_run(result, max_steps) } else { result };
+        let result = call(depth > 0);
+        let waits = matches!(result, Err(ProcedureError::Waiting));
+        let result = if depth == 0 && !waits { end_run(result, max_steps) } else { result };
         RUN_DEPTH.with(|d| d.set(depth));
         let denials = OBJECT_DENIALS.with(|d| {
             if depth == 0 {
@@ -1195,7 +1258,9 @@ impl super::LoadedProject {
             };
             crate::runtime::spreadsheet::with_context(&EventSpreadsheet, call)
         } else {
-            let reentrant = api::Session::call_bound_reentrant(&*self.session, &bound, &args);
+            let Some(reentrant) = self.call_nested(calcvba_hal::wait::Delivery::Start, &bound, &args) else {
+                return Err(ProcedureError::Waiting);
+            };
             match reentrant {
                 Err(api::Error::Reentry) => {
                     // No procedure of this session is running further up this thread: a top-level call.

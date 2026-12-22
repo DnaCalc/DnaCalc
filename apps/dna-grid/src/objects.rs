@@ -437,7 +437,9 @@ pub(super) fn layer(
         |index| layout.col_start(index) * column_scale);
     let rows = pane_axes(first.2, last.2, frozen_rows, layout.header_h, |index| layout.row_start(index));
     let objects: Vec<_> = paintable(objects, Sheet(first.0, first.1)).into_iter().filter_map(|object| {
+        // Excel draws an object from the grid line before its first cell: one pixel up and to the left, at every zoom.
         let anchor = object.bounds.rect(layout, column_scale);
+        let anchor = calc_skin::ObjectRect { x: anchor.x - 1.0, y: anchor.y - 1.0, ..anchor };
         let calc_skin::ObjectRect { x, y, width, height } = anchor;
         if ![x, y, width, height].iter().all(|value| value.is_finite()) || width < 0.0 || height < 0.0 {
             return None;

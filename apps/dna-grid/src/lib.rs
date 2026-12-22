@@ -3076,6 +3076,7 @@ fn worksheet(
                         let shrink = align.shrink && piece.is_none() && !displays_formula;
                         let general = number.then(|| alignment::NumberFit {
                             general: cell.is_some_and(|cell| cell.general_number), digit, zoom: layout.scale,
+                            slack: cell.and_then(|cell| cell.face.as_deref()).or(normal_face.as_ref()).map_or(0., |face| face.number_slack()),
                         });
                         let overflow = (matches!(value, Some(RawValue::Text(_))) && !wrap && !shrink && !turned).then(|| {
                             alignment::overflow(key, &text, horizontal, piece.is_some(),
@@ -3125,7 +3126,8 @@ fn worksheet(
                             cells: &cells,
                             joined: &|a, b| merged::joined(&merge_slots, &sheet_merges, a, b),
                             column: &column_width, row: &|row| layout.height(row),
-                            at: &|row, column| (layout.col_start(column) * column_scale, layout.row_start(row)),
+                            at: &|row, column| (
+                                layout.header_w + layout.col_start(column) * column_scale, layout.header_h + layout.row_start(row)),
                             shown: &|at| {
                                 row_bands.iter().any(|&(a, b)| (a..=b).contains(&at.2))
                                     && layout.height(at.2) > 0. && columns.binary_search(&at.3).is_ok()
@@ -3179,6 +3181,7 @@ fn worksheet(
                             ("color", ink),
                             ("--dna-sheet-cell-fill", fill),
                             ("--dna-cell-indent", indent),
+                            ("--dna-cell-below", cell.and_then(|cell| alignment::below(cell, normal_face.as_ref(), layout.scale))),
                             ("border-block-end-color", borders.bottom),
                             ("border-inline-end-color", borders.end),
                         ]).and(borders.layers)

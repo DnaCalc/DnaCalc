@@ -332,6 +332,8 @@ pub(crate) fn drawn(shape: &Shape, theme: &[String], lines: &[i64]) -> Option<Dr
             ],
             anchor: body.anchor.clone().unwrap_or_else(|| "t".into()),
             wrap: body.wrap.as_deref() != Some("none"),
+            clip: body.vertical_overflow.as_deref().is_some_and(|overflow| overflow != "overflow"),
+            clip_across: body.horizontal_overflow.as_deref() == Some("clip"),
             // 11 pt, Excel's default, at 96 dots per inch.
             size: body.size.map_or(11.0, |s| s as f64 / 100.0) * 96.0 / 72.0,
             bold: body.bold,
