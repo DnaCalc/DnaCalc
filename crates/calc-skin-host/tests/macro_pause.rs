@@ -1031,3 +1031,22 @@ fn deleting_a_sheet_with_a_value_asks_unless_alerts_are_off() {
     let (_, reply) = bench.start("DropOwn");
     assert!(matches!(reply, Some(Message::WorkbookReply(WorkbookReply::MacroRun(MacroRun { error: Some(_), .. })))), "{reply:?}");
 }
+
+/// What `Workbook_Open` writes may call the workbook's own functions.
+#[test]
+fn a_formula_written_at_open_calls_the_workbooks_function() {
+    let function = "Public Function Twice(ByVal n As Double) As Double\n Twice = n * 2\nEnd Function\n";
+    for ask in ["", " MsgBox \"Open\"\n"] {
+        let bench = Bench::trusted(function, "", &format!("Private Sub Workbook_Open()
+ Range(\"A1\").Formula = \"=Twice(4)\"
+{ask} Range(\"A2\").Formula = \"=Twice(A1)\"
+ Range(\"B1\").Value2 = Range(\"A1\").Text
+End Sub
+"));
+        if !ask.is_empty() {
+            bench.press("Open", 1);
+        }
+        bench.settle();
+        assert_eq!([bench.cell(1, 1), bench.cell(2, 1), bench.cell(1, 2)], ["8", "16", "8"], "{ask:?} {:?}", bench.failures());
+    }
+}

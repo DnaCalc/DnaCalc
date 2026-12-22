@@ -1,0 +1,10 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"sweep-RATE-20261222T1003-1":{"names":{},"sheets":[{"cells":{"A5":"=ROUND(8E+307*2,-308)","A7":"=-A5"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=XIRR({-100,110},{45000,#DIV/0!},A5)","function":"XIRR","id":"sweep-RATE-20261222T1003-1 0000","layout":"sweep-RATE-20261222T1003-1","layout_sha":"8a9b8ad3cb9f306bb8d8e2f4a70914d309ed8395109c014ffc382a6c3a23d141"},
+{"at":"D!AC1","formula":"=XIRR({-100,110},{45000,#DIV/0!},A7)","function":"XIRR","id":"sweep-RATE-20261222T1003-1 0001","layout":"sweep-RATE-20261222T1003-1","layout_sha":"345723aa5323930ae302dc75c3c5f7e40309234f017adbdd595de1c18174dedb"},
+{"at":"D!AC1","formula":"=XIRR({-100,110},{45000,#DIV/0!},-1)","function":"XIRR","id":"sweep-RATE-20261222T1003-1 0002","layout":"sweep-RATE-20261222T1003-1","layout_sha":"15098d2a5361661fd8d637218d78fb0ab7927e22644916aa22f0a696e253a3ae"},
+{"at":"D!AC1","formula":"=XIRR({-100,110},{45000,#DIV/0!},-1+2^-40)","function":"XIRR","id":"sweep-RATE-20261222T1003-1 0003","layout":"sweep-RATE-20261222T1003-1","layout_sha":"73458822dbe940a64ce8278385ee4994ed670049aa4d273d0623c0853ec2a09c"},
+{"at":"D!AC1","formula":"=XIRR(-200,45000,A5)","function":"XIRR","id":"sweep-RATE-20261222T1003-1 0004","layout":"sweep-RATE-20261222T1003-1","layout_sha":"a0331bbf8e963366cdefa5a6cdfc6c990d67e55f6f520b5cc382c357fd7a0df8"},
+{"at":"D!AC1","formula":"=XIRR(-200,45000,A7)","function":"XIRR","id":"sweep-RATE-20261222T1003-1 0005","layout":"sweep-RATE-20261222T1003-1","layout_sha":"0a5a8b9a91f6218b4af3ca1ca1b270950403544dbd02a72e74950e51c18b72bb"},
+{"at":"D!AC1","formula":"=XIRR({-200;#N/A;250},{44000;44100;44365},A5)","function":"XIRR","id":"sweep-RATE-20261222T1003-1 0006","layout":"sweep-RATE-20261222T1003-1","layout_sha":"b5ee5812b5a0f117750c60f20899f2bb58e78db4d73c55ddc3bfe4693ed0a2f2"},
+{"at":"D!AC1","formula":"=XIRR({-200;#N/A;250},{44000;44100;44365},A7)","function":"XIRR","id":"sweep-RATE-20261222T1003-1 0007","layout":"sweep-RATE-20261222T1003-1","layout_sha":"ff49a352f08d0a8c6c280e4c6343a64e65eb3bf6ffaa41d777352820deac4de5"}
+]}
