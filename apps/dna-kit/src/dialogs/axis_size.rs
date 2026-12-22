@@ -228,6 +228,7 @@ mod tests {
             zoom: 100,
             hide_drawing_objects: false,
             show_grid_lines: None,
+            page: None,
             show_formulas: false,
             show_outline_symbols: None,
             page_breaks: None, page_bodies: Vec::new(),
