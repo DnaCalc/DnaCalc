@@ -547,15 +547,26 @@ fn caption(label: &str, mnemonic: Option<char>) -> AnyView {
     }
 }
 
-/// The picture of a node's icon. An icon can be a color, `#RRGGBB`, which is a swatch.
+/// The picture of a node's icon. An icon can be a color, `#RRGGBB`, which is a swatch, or a blend of colors.
 fn picture(node: &CommandNode) -> Option<AnyView> {
     let name = node.icon.as_deref()?;
     if is_color(name) {
         return Some(view! { <span class="dna-bar-swatch" style:background=name.to_owned() aria-hidden="true"></span> }.into_any());
     }
+    if let Some(blend) = blend(name) {
+        return Some(view! { <span class="dna-bar-swatch" style:background=blend aria-hidden="true"></span> }.into_any());
+    }
     crate::icons::picture(name).map(|inside| view! {
         <svg class="dna-bar-icon" viewBox="0 0 16 16" aria-hidden="true" inner_html=inside></svg>
     }.into_any())
+}
+
+/// The background of a blend: colors from left to right, `#RRGGBB>#RRGGBB`, or from the top down, `#RRGGBB/#RRGGBB`.
+fn blend(text: &str) -> Option<String> {
+    ['>', '/'].into_iter().zip(["to right", "to bottom"]).find_map(|(mark, way)| {
+        let colors: Vec<_> = text.split(mark).collect();
+        (colors.len() > 1 && colors.iter().all(|color| is_color(color))).then(|| format!("linear-gradient({way}, {})", colors.join(", ")))
+    })
 }
 
 fn is_color(text: &str) -> bool {

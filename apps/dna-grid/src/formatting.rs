@@ -3,7 +3,7 @@
 
 use calc_skin::grid::Sheet;
 use calc_skin::{
-    CellFormatFacts, CellFormatting, ConditionalLook, ConditionalTest, FormatColor, HorizontalAlignment, ICON_SETS, ModelChange,
+    CellFormatFacts, CellFormatting, ConditionalLook, ConditionalTest, BarFill, COLOR_SCALES, DATA_BARS, ScaleValue, FormatColor, HorizontalAlignment, ICON_SETS, ModelChange,
     NewConditionalRule, Operation, TextOrientation, UnderlineStyle, VerticalAlignment,
 };
 use dna_kit::commands::{Args, StateBinding};
@@ -36,6 +36,22 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
             Ok(())
         }))
         .args(Args::Schema(takes))
+    };
+    // A rule of one of Excel's galleries on the selected cells, by its name in the command's arguments.
+    let visual = |id, label: &'static str, choices: Vec<(String, ConditionalTest)>| {
+        let names: Vec<_> = choices.iter().map(|(name, _)| name.clone()).collect();
+        edits(ViewCommand::new(view, id, label, &[], move |invocation| {
+            let wanted = invocation.args.as_str().unwrap_or_default();
+            let test = choices.iter().find(|(name, _)| name == wanted).map(|(_, test)| test.clone()).ok_or("Choose one of the list.")?;
+            let areas = selected_areas(session);
+            let (stamp, at) = session.stamp().zip(session.active()).filter(|_| !areas.is_empty())
+                .ok_or("Select worksheet cells to format.")?;
+            let rule = NewConditionalRule { areas, test, fill_rgb: None, look: ConditionalLook::default(), stop_if_true: false };
+            let change = ModelChange::AddConditionalRule { sheet: Sheet(at.0, at.1), rule: Box::new(rule) };
+            session.submit(model_batch(stamp, label, change));
+            Ok(())
+        }))
+        .args(Args::Schema(json!({ "type": "string", "enum": names })))
     };
     // A step from what the cells have now.
     let step = |id, label: &'static str, next: fn(&CellFormatting, &CellFormatFacts) -> Option<CellFormatting>| {
@@ -130,23 +146,21 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         }))
         .args(Args::Schema(json!({ "type": "string" })))
         .state(StateBinding::NumberFormat(None)),
-        edits(ViewCommand::new(view, "grid.icon-set", "Icon Set", &[], move |invocation| {
-            let wanted = invocation.args.as_str().unwrap_or_default();
-            let areas = selected_areas(session);
-            let (stamp, at) = session.stamp().zip(session.active()).filter(|_| !areas.is_empty())
-                .ok_or("Select worksheet cells to format.")?;
-            let rule = NewConditionalRule {
-                areas,
-                test: ConditionalTest::IconSet { set: wanted.into(), reverse: false, icon_only: false },
-                fill_rgb: None,
-                look: ConditionalLook::default(),
-                stop_if_true: false,
-            };
-            let change = ModelChange::AddConditionalRule { sheet: Sheet(at.0, at.1), rule: Box::new(rule) };
-            session.submit(model_batch(stamp, "Icon Sets", change));
-            Ok(())
-        }))
-        .args(Args::Schema(json!({ "type": "string", "enum": ICON_SETS.map(|(name, _)| name) }))),
+        visual("grid.data-bar", "Data Bars", DATA_BARS.iter().flat_map(|(name, rgb)| {
+            [("gradient", BarFill::Gradient), ("solid", BarFill::Solid)].map(|(kind, fill)| {
+                (format!("{}-{kind}", choice(name)), ConditionalTest::DataBar {
+                    low: ScaleValue::Lowest, high: ScaleValue::Highest, rgb: *rgb, bar_only: false, fill: Some(fill),
+                })
+            })
+        }).collect()),
+        visual("grid.color-scale", "Color Scales", COLOR_SCALES.iter().map(|(name, colors)| {
+            let ends = [ScaleValue::Lowest, ScaleValue::Highest];
+            let at = if colors.len() == 3 { vec![ends[0], ScaleValue::Percentile(50.0), ends[1]] } else { ends.to_vec() };
+            (choice(name), ConditionalTest::ColorScale { points: at.into_iter().zip(colors.iter().copied()).collect() })
+        }).collect()),
+        visual("grid.icon-set", "Icon Sets", ICON_SETS.iter().map(|(name, _)| {
+            ((*name).to_owned(), ConditionalTest::IconSet { set: (*name).into(), reverse: false, icon_only: false })
+        }).collect()),
         indent("grid.increase-indent", "Increase Indent", true),
         indent("grid.decrease-indent", "Decrease Indent", false),
         step("grid.increase-decimal", "Increase Decimal", |_, facts| decimals(facts, true)),
@@ -167,6 +181,11 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         .args(Args::Schema(json!({ "type": ["string", "number"] })))
         .state(StateBinding::Zoom),
     ]
+}
+
+/// The argument that names a choice of a gallery: `Green - Yellow - Red` is `green-yellow-red`.
+fn choice(name: &str) -> String {
+    name.to_lowercase().replace(" - ", "-").replace(' ', "-")
 }
 
 /// A number, or the text of one as a person types it.

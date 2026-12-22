@@ -395,6 +395,8 @@ pub enum WorkbookQuery {
     },
     History,
     Proposals,
+    /// What the person and their agent said, and whether an agent can come in.
+    AgentChat,
     Resolve {
         address: String,
     },
@@ -1875,6 +1877,10 @@ pub enum Operation {
     Propose(Proposal),
     /// Resolve exactly these pending units as an operator.
     Decide { proposal: ProposalId, accept: Vec<UnitId>, reject: Vec<UnitId> },
+    /// Say something in this workbook's conversation, as the person or as an agent.
+    Say { text: String },
+    /// Let an agent of the person's come in to this workbook, or shut it out.
+    AdmitAgent { admit: bool },
     /// Offer a declarative appearance to the workbook operator for temporary preview.
     TryOn { expected: Stamp, look: TryOnPayload },
     Calculate { scope: SourceRef },

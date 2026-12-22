@@ -1431,6 +1431,182 @@
    "label": "Values",
    "command": "classic.select-paste-special-values"
   },
+  "dna:color-scale.blue-white-red": {
+   "kind": "button",
+   "label": "Blue - White - Red Color Scale",
+   "command": "grid.color-scale",
+   "args": "blue-white-red",
+   "image": "#5A8AC6/#FCFCFF/#F8696B"
+  },
+  "dna:color-scale.green-white": {
+   "kind": "button",
+   "label": "Green - White Color Scale",
+   "command": "grid.color-scale",
+   "args": "green-white",
+   "image": "#63BE7B/#FCFCFF"
+  },
+  "dna:color-scale.green-white-red": {
+   "kind": "button",
+   "label": "Green - White - Red Color Scale",
+   "command": "grid.color-scale",
+   "args": "green-white-red",
+   "image": "#63BE7B/#FCFCFF/#F8696B"
+  },
+  "dna:color-scale.green-yellow": {
+   "kind": "button",
+   "label": "Green - Yellow Color Scale",
+   "command": "grid.color-scale",
+   "args": "green-yellow",
+   "image": "#63BE7B/#FFEF9C"
+  },
+  "dna:color-scale.green-yellow-red": {
+   "kind": "button",
+   "label": "Green - Yellow - Red Color Scale",
+   "command": "grid.color-scale",
+   "args": "green-yellow-red",
+   "image": "#63BE7B/#FFEB84/#F8696B"
+  },
+  "dna:color-scale.red-white": {
+   "kind": "button",
+   "label": "Red - White Color Scale",
+   "command": "grid.color-scale",
+   "args": "red-white",
+   "image": "#F8696B/#FCFCFF"
+  },
+  "dna:color-scale.red-white-blue": {
+   "kind": "button",
+   "label": "Red - White - Blue Color Scale",
+   "command": "grid.color-scale",
+   "args": "red-white-blue",
+   "image": "#F8696B/#FCFCFF/#5A8AC6"
+  },
+  "dna:color-scale.red-white-green": {
+   "kind": "button",
+   "label": "Red - White - Green Color Scale",
+   "command": "grid.color-scale",
+   "args": "red-white-green",
+   "image": "#F8696B/#FCFCFF/#63BE7B"
+  },
+  "dna:color-scale.red-yellow-green": {
+   "kind": "button",
+   "label": "Red - Yellow - Green Color Scale",
+   "command": "grid.color-scale",
+   "args": "red-yellow-green",
+   "image": "#F8696B/#FFEB84/#63BE7B"
+  },
+  "dna:color-scale.white-green": {
+   "kind": "button",
+   "label": "White - Green Color Scale",
+   "command": "grid.color-scale",
+   "args": "white-green",
+   "image": "#FCFCFF/#63BE7B"
+  },
+  "dna:color-scale.white-red": {
+   "kind": "button",
+   "label": "White - Red Color Scale",
+   "command": "grid.color-scale",
+   "args": "white-red",
+   "image": "#FCFCFF/#F8696B"
+  },
+  "dna:color-scale.yellow-green": {
+   "kind": "button",
+   "label": "Yellow - Green Color Scale",
+   "command": "grid.color-scale",
+   "args": "yellow-green",
+   "image": "#FFEF9C/#63BE7B"
+  },
+  "dna:data-bar.blue-gradient": {
+   "kind": "button",
+   "label": "Blue Data Bar",
+   "command": "grid.data-bar",
+   "args": "blue-gradient",
+   "image": "#638EC6>#FFFFFF"
+  },
+  "dna:data-bar.blue-solid": {
+   "kind": "button",
+   "label": "Blue Data Bar",
+   "command": "grid.data-bar",
+   "args": "blue-solid",
+   "image": "#638EC6>#638EC6"
+  },
+  "dna:data-bar.gradient": {
+   "kind": "label",
+   "label": "Gradient Fill"
+  },
+  "dna:data-bar.green-gradient": {
+   "kind": "button",
+   "label": "Green Data Bar",
+   "command": "grid.data-bar",
+   "args": "green-gradient",
+   "image": "#63C384>#FFFFFF"
+  },
+  "dna:data-bar.green-solid": {
+   "kind": "button",
+   "label": "Green Data Bar",
+   "command": "grid.data-bar",
+   "args": "green-solid",
+   "image": "#63C384>#63C384"
+  },
+  "dna:data-bar.light-blue-gradient": {
+   "kind": "button",
+   "label": "Light Blue Data Bar",
+   "command": "grid.data-bar",
+   "args": "light-blue-gradient",
+   "image": "#008AEF>#FFFFFF"
+  },
+  "dna:data-bar.light-blue-solid": {
+   "kind": "button",
+   "label": "Light Blue Data Bar",
+   "command": "grid.data-bar",
+   "args": "light-blue-solid",
+   "image": "#008AEF>#008AEF"
+  },
+  "dna:data-bar.orange-gradient": {
+   "kind": "button",
+   "label": "Orange Data Bar",
+   "command": "grid.data-bar",
+   "args": "orange-gradient",
+   "image": "#FFB628>#FFFFFF"
+  },
+  "dna:data-bar.orange-solid": {
+   "kind": "button",
+   "label": "Orange Data Bar",
+   "command": "grid.data-bar",
+   "args": "orange-solid",
+   "image": "#FFB628>#FFB628"
+  },
+  "dna:data-bar.purple-gradient": {
+   "kind": "button",
+   "label": "Purple Data Bar",
+   "command": "grid.data-bar",
+   "args": "purple-gradient",
+   "image": "#D6007B>#FFFFFF"
+  },
+  "dna:data-bar.purple-solid": {
+   "kind": "button",
+   "label": "Purple Data Bar",
+   "command": "grid.data-bar",
+   "args": "purple-solid",
+   "image": "#D6007B>#D6007B"
+  },
+  "dna:data-bar.red-gradient": {
+   "kind": "button",
+   "label": "Red Data Bar",
+   "command": "grid.data-bar",
+   "args": "red-gradient",
+   "image": "#FF555A>#FFFFFF"
+  },
+  "dna:data-bar.red-solid": {
+   "kind": "button",
+   "label": "Red Data Bar",
+   "command": "grid.data-bar",
+   "args": "red-solid",
+   "image": "#FF555A>#FF555A"
+  },
+  "dna:data-bar.solid": {
+   "kind": "label",
+   "label": "Solid Fill"
+  },
   "dna:file.options": {
    "kind": "button",
    "label": "Options",
@@ -2238,6 +2414,122 @@
        "key": "h-l",
        "ref": "ConditionalFormattingMenu",
        "children": [
+        {
+         "key": "h-l-d",
+         "ref": "ConditionalFormattingDataBarsGallery",
+         "children": [
+          {
+           "key": "h-l-d-gradient",
+           "ref": "dna:data-bar.gradient"
+          },
+          {
+           "key": "h-l-d-blue-gradient",
+           "ref": "dna:data-bar.blue-gradient"
+          },
+          {
+           "key": "h-l-d-green-gradient",
+           "ref": "dna:data-bar.green-gradient"
+          },
+          {
+           "key": "h-l-d-red-gradient",
+           "ref": "dna:data-bar.red-gradient"
+          },
+          {
+           "key": "h-l-d-orange-gradient",
+           "ref": "dna:data-bar.orange-gradient"
+          },
+          {
+           "key": "h-l-d-light-blue-gradient",
+           "ref": "dna:data-bar.light-blue-gradient"
+          },
+          {
+           "key": "h-l-d-purple-gradient",
+           "ref": "dna:data-bar.purple-gradient"
+          },
+          {
+           "key": "h-l-d-solid",
+           "ref": "dna:data-bar.solid"
+          },
+          {
+           "key": "h-l-d-blue-solid",
+           "ref": "dna:data-bar.blue-solid"
+          },
+          {
+           "key": "h-l-d-green-solid",
+           "ref": "dna:data-bar.green-solid"
+          },
+          {
+           "key": "h-l-d-red-solid",
+           "ref": "dna:data-bar.red-solid"
+          },
+          {
+           "key": "h-l-d-orange-solid",
+           "ref": "dna:data-bar.orange-solid"
+          },
+          {
+           "key": "h-l-d-light-blue-solid",
+           "ref": "dna:data-bar.light-blue-solid"
+          },
+          {
+           "key": "h-l-d-purple-solid",
+           "ref": "dna:data-bar.purple-solid"
+          }
+         ]
+        },
+        {
+         "key": "h-l-s",
+         "ref": "ConditionalFormattingColorScalesGallery",
+         "children": [
+          {
+           "key": "h-l-s-green-yellow-red",
+           "ref": "dna:color-scale.green-yellow-red"
+          },
+          {
+           "key": "h-l-s-red-yellow-green",
+           "ref": "dna:color-scale.red-yellow-green"
+          },
+          {
+           "key": "h-l-s-green-white-red",
+           "ref": "dna:color-scale.green-white-red"
+          },
+          {
+           "key": "h-l-s-red-white-green",
+           "ref": "dna:color-scale.red-white-green"
+          },
+          {
+           "key": "h-l-s-blue-white-red",
+           "ref": "dna:color-scale.blue-white-red"
+          },
+          {
+           "key": "h-l-s-red-white-blue",
+           "ref": "dna:color-scale.red-white-blue"
+          },
+          {
+           "key": "h-l-s-white-red",
+           "ref": "dna:color-scale.white-red"
+          },
+          {
+           "key": "h-l-s-red-white",
+           "ref": "dna:color-scale.red-white"
+          },
+          {
+           "key": "h-l-s-green-white",
+           "ref": "dna:color-scale.green-white"
+          },
+          {
+           "key": "h-l-s-white-green",
+           "ref": "dna:color-scale.white-green"
+          },
+          {
+           "key": "h-l-s-green-yellow",
+           "ref": "dna:color-scale.green-yellow"
+          },
+          {
+           "key": "h-l-s-yellow-green",
+           "ref": "dna:color-scale.yellow-green"
+          }
+         ]
+        },
         {
          "key": "h-l-i",
          "ref": "ConditionalFormattingIconSetsGallery",

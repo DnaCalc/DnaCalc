@@ -194,6 +194,8 @@ fn replays(operation: &Operation) -> Option<bool> {
         // These leave the workbook as it is.
         Operation::SetMacroSecurity(_)
         | Operation::Propose(_)
+        | Operation::Say { .. }
+        | Operation::AdmitAgent { .. }
         | Operation::TryOn { .. }
         | Operation::CancelCalculation
         | Operation::CutCells { .. }
@@ -406,6 +408,8 @@ fn operation_label(operation: &Operation) -> &'static str {
         Operation::RestoreCheckpoint { .. } => "Restore workbook",
         Operation::Propose(_) => "Proposal",
         Operation::Decide { .. } => "Proposal decision",
+        Operation::Say { .. } => "Chat",
+        Operation::AdmitAgent { .. } => "Agent connection",
         Operation::TryOn { .. } => "Try on",
         Operation::Calculate { .. }
         | Operation::CalculateFull

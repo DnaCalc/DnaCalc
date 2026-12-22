@@ -30,10 +30,32 @@ repair a cell that breaks its column's formula and name an input that formulas r
 cell where an error starts.
 
 Chat reads plain instructions with fixed forms, such as `set C2 to B2*1.15` or `sum C2:C4`. It does not
-guess. For anything else it says that no agent is connected and shows what it can read.
+guess. For anything else it says that no agent is connected and shows what it can read. Once an agent is there, it
+gets what the person writes.
 
-An agent that reaches the workbook in another way already has its own path: it submits a proposal, and a
-person decides on it in the proposal review. The suggestions block says when such a proposal waits.
+## The person's own agent
+
+The owner decided on 22 December 2026 that the chat is answered by **any agent the person brings**. DNA Calc calls
+no AI service itself. The agent program connects to the open workbook, over the
+[Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28) that such programs share.
+[How to connect one](../../user/your-own-agent.md).
+
+| Part | Where |
+|---|---|
+| The door, the conversation, the protocol and the five tools | `crates/calc-skin-host/src/agent.rs` and `agent/`, without a socket |
+| The local address | `apps/dnacalc/src/serve/agent.rs` |
+| What a view reads and does: `AgentChat`, `Say`, `AdmitAgent` | `crates/calc-skin/src/chat.rs`, contract 1.23 |
+
+- **Shut until opened.** The person opens the door for one workbook. Each opening has a new address that nobody can
+  guess, and another workbook in the same window shuts it.
+- **It proposes and never writes.** The connection has the `Propose` policy, which the host enforces. Every proposal
+  is a line of the conversation with a card, and the same proposal is in the proposal review.
+- **It listens by asking.** These protocols have no way to start an agent from outside, so the agent calls
+  `wait_for_message` and is answered when the person writes or decides. The chat shows whether it is doing so.
+- **No page gets in.** The server refuses any request with an `Origin` or `Sec-Fetch-Site` header, a foreign `Host`,
+  or a body that is not JSON. The address holds nothing of the page's own address, which can do everything.
+- **A preview reaches nothing outside.** Results are calculated in an isolated copy, without add-ins, RTD or the web.
+  Where that is not possible the card shows what is written and says that results come after accepting.
 
 ## Speech
 
@@ -49,13 +71,12 @@ so speech is off in the Windows app.
 
 ## Decisions for the owner
 
-1. **Which agent answers the chat**, whose account pays for it, and what of the workbook it may see
-   (dc-o6x1p). Nothing is sent anywhere until this is decided.
+1. **Which agent answers the chat**: decided, see above. Whether DNA Calc ever offers a service of its own is dc-o6x1p.
 2. **What must work without a network.** The first version works entirely without one, except that a
    browser may download a language once, when the person asks for it.
 3. Whether speech may use a browser maker's service where recognition on the computer is not available.
 
 ## Not in this version
 
-Suggested charts, a conversation saved with the workbook, a page instead of the grid as the main area,
+An agent in the Windows app, suggested charts, a conversation saved with the workbook, a page instead of the grid as the main area,
 and speech that is read out.

@@ -1690,7 +1690,6 @@ fn detect_period(y: &[f64]) -> usize {
 
     let mut seasons: Vec<usize> = Vec::new();
     let mut top_confirms_short = false;
-    let mut crest_at_edge = None;
     let mut spans_three = None;
     for (k, period) in suggested {
         let window = Window::around(period, n);
@@ -1723,11 +1722,7 @@ fn detect_period(y: &[f64]) -> usize {
                 continue;
             }
             if lag > SHORT {
-                if !is_strong(k) || lag == last {
-                    continue;
-                }
-                if lag == first {
-                    crest_at_edge = Some(lag);
+                if !is_strong(k) || lag == last || lag == first {
                     continue;
                 }
             } else {
@@ -1753,24 +1748,15 @@ fn detect_period(y: &[f64]) -> usize {
                 top_confirms_short |= k == top;
             }
             push_unique(&mut seasons, lag);
-        } else if period >= SHORT {
-            // No hill at the period: one at twice its lags has its crest at two periods.
-            let twice = Window { first: 2 * first, core_end: (2 * last).min(n - 1) - 2, last: (2 * last).min(n - 1) };
+        } else if period >= SHORT && is_strong(k) && 2 * last < n {
+            // No hill at the period: one at twice its lags has its crest at two periods. In a history
+            // with a sharp pattern the correlation crests at one lag alone, too narrow for a hill.
+            let twice = Window { first: 2 * first, core_end: 2 * last - 2, last: 2 * last };
             if !twice.is_hill(&correlation) {
                 continue;
             }
-            let crest = crest_in(twice.first, twice.last);
-            let (half, half_up) = (crest / 2, crest.div_ceil(2));
-            if !(SHORT + 1..=last_lag).contains(&half) || correlation[half] <= LEAST_CORRELATION || half == last {
-                continue;
-            }
-            let at_edge = (half >= core_end || crest_at_edge == Some(half)) && is_crest(half);
-            // The strongest frequency is this period's second harmonic.
-            let harmonic = (harmonic_of(half_up)..=harmonic_of(half)).contains(&top)
-                && (half..=half_up).contains(&(2 * top_period))
-                && half > first
-                && (is_crest(half) || is_crest(half_up));
-            if at_edge || harmonic {
+            let half = crest_in(twice.first, twice.last) / 2;
+            if (SHORT + 1..=last_lag).contains(&half) && half != last && correlation[half] > LEAST_CORRELATION && is_crest(half) {
                 push_unique(&mut seasons, half);
             }
         }
