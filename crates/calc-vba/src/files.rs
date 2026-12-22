@@ -5,7 +5,7 @@
 use calcvba_hal::{HalProfileId, adapters::builder::HostBuilder};
 use calcvba_hal::HostServices;
 use calcvba_runtime::Variant;
-use std::{path::Path, sync::Arc};
+use std::{cell::Cell, path::Path, sync::Arc};
 
 pub use crate::virtual_fs::{
     MemoryBackingStore, SyncBackingStore, VirtualFileSystem, VirtualFsStatus, VirtualMountInfo,
@@ -36,6 +36,43 @@ pub fn native_vba_clock() -> impl Fn() -> Option<f64> {
         let date = time.date_serial_now_variant().ok()?.as_date_f64()?;
         let within_day = time.time_serial_now_variant().ok()?.as_date_f64()?;
         Some(date + within_day)
+    }
+}
+
+thread_local! {
+    static LOCAL_CLOCK: Cell<Option<fn() -> f64>> = const { Cell::new(None) };
+}
+
+/// Give VBA on this thread the local date and time (a 1900-system serial) for Now, Date, Time and Timer, on a
+/// platform whose runtime has no clock of its own: the browser, where the fallback is a fixed date.
+pub fn set_local_clock(clock: fn() -> f64) {
+    LOCAL_CLOCK.set(Some(clock));
+}
+
+/// The clock of [`set_local_clock`].
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub(crate) struct LocalClock;
+
+impl LocalClock {
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub(crate) fn get() -> Option<&'static Self> {
+        LOCAL_CLOCK.get().map(|_| &LocalClock)
+    }
+
+    fn now() -> f64 {
+        LOCAL_CLOCK.get().map_or(0.0, |clock| clock())
+    }
+}
+
+impl calcvba_hal::traits::TimeLocaleHal for LocalClock {
+    fn date_serial_now_variant(&self) -> calcvba_hal::HalResult<Variant> {
+        Ok(Variant::from_date_f64(Self::now().floor()))
+    }
+    fn time_serial_now_variant(&self) -> calcvba_hal::HalResult<Variant> {
+        Ok(Variant::from_date_f64(Self::now().rem_euclid(1.0)))
+    }
+    fn timer_ticks_variant(&self) -> calcvba_hal::HalResult<Variant> {
+        Ok(Variant::from_f32((Self::now().rem_euclid(1.0) * 86_400.0) as f32))
     }
 }
 

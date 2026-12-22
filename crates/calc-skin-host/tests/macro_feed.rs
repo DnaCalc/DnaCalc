@@ -635,6 +635,46 @@ fn two_page_books_keep_their_scopes_when_focus_changes() {
     assert!(!runtime.press_shortcut("^+m").unwrap());
 }
 
+/// Undo on a page takes back what the person did since, then runs the macro's `Application.OnUndo` command once.
+#[test]
+fn a_pages_undo_runs_a_macros_custom_undo_after_the_persons_own_edits() {
+    let runtime = HostRuntime::new();
+    let book = PageBook::new(&runtime, MacroPolicy::default());
+    let source = "Public Sub Fill()\n Range(\"A1\").Value2 = 7\n Application.OnUndo \"Take back\", \"TakeBack\"\nEnd Sub\n\
+        Public Sub TakeBack()\n Application.ScreenUpdating = False\n Range(\"A1\").Value2 = 3\n \
+        Range(\"C1\").Value2 = Range(\"C1\").Value2 + 1\nEnd Sub\n";
+    book.open(vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", source), ("PrivateModule", "Option Private Module\n"), ("Sheet1", ""), ("ThisWorkbook", ""),
+    ])));
+    book.run(Operation::SetMacroSecurity(MacroSecurity::Guarded));
+    let approval = book.review().approval.unwrap();
+    let ran = book.run(Operation::RunMacro { approval });
+    assert!(matches!(&ran, Message::WorkbookReply(WorkbookReply::MacroRun(run)) if run.error.is_none()), "{ran:?}");
+    let edit = |book: &PageBook| {
+        book.host.with_session(SelectionCause::Open, |session| {
+            let sheet = session.host().sheets()[0].id();
+            let at = calc_host::value::CellKey::new(sheet, 1, 2).unwrap();
+            assert!(session.dispatch(calc_host::SkinIntent::EnterCell { at, text: "5".into() }).accepted());
+        });
+    };
+    edit(&book);
+    assert_eq!((book.shown(1), book.shown(2), book.shown(3)), (7.0, 5.0, 0.0));
+    book.run(Operation::Undo);
+    assert_eq!((book.shown(1), book.shown(2), book.shown(3)), (7.0, 0.0, 0.0), "the person's edit goes first");
+    book.run(Operation::Undo);
+    assert_eq!((book.shown(1), book.shown(3)), (3.0, 1.0), "then the macro's own Undo");
+    assert!(book.host.with_session(SelectionCause::Open, |session| session.screen_updating()));
+    let again = book.run(Operation::Undo);
+    assert!(matches!(again, Message::Failure(_)), "{again:?}");
+    assert_eq!((book.shown(1), book.shown(3)), (3.0, 1.0), "it runs once");
+    // Turning macros off takes the command back: Undo runs no VBA.
+    let approval = book.review().approval.unwrap();
+    book.run(Operation::RunMacro { approval });
+    book.run(Operation::SetMacroSecurity(MacroSecurity::Off));
+    book.run(Operation::Undo);
+    assert_eq!(book.shown(3), 1.0);
+}
+
 /// `member` of `Application` as a COM client of this runtime reads or writes it.
 fn com(
     runtime: &Rc<HostRuntime>,

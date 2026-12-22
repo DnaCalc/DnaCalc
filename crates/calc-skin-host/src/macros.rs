@@ -390,6 +390,30 @@ impl Connection {
         Ok(review)
     }
 
+    /// Whether the person's Undo is a macro's `Application.OnUndo` command: one is registered and nothing the
+    /// person did since is waiting to be undone first. The run that registered it may have left its own step.
+    pub(super) fn custom_undo_is_next(&self, state: &State) -> bool {
+        if !matches!(self.origin, Origin::User { .. }) || state.runtime.custom_undo_label().is_none() {
+            return false;
+        }
+        let session = state.session();
+        session.history_depth().0 == 0
+            || session.skin_entry_for_restore(false).is_some_and(|entry| matches!(entry.origin, Origin::Macro { .. }))
+    }
+
+    /// Run the registered Undo command once. What it wrote before a failure stays, as in Excel.
+    pub(super) fn run_custom_undo(&self, state: &mut State) -> Result<Stamp, Refusal> {
+        let before = state.stamp();
+        let outcome = state.runtime.run_custom_undo();
+        self.local.borrow_mut().macro_ended = true;
+        if state.selection_moved() {
+            state.update_selection(SelectionCause::History);
+        }
+        state.record_touch(before, None, Vec::new());
+        state.record_calculation(before, None);
+        outcome.map(|_| state.stamp()).map_err(|error| invalid(error.description().to_string()))
+    }
+
     pub(super) fn run_macro(&self, state: &mut State, id: u64) -> Result<MacroRun, Refusal> {
         self.check_macro_operator(state)?;
         let before = state.stamp();
