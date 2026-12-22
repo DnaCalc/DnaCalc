@@ -33,6 +33,13 @@ pub enum CellEdit {
         /// The replacement page setup.
         setup: calc_doc_model::PageSetup,
     },
+    /// Set the color of the sheet's tab; `None` is No Color.
+    TabColor {
+        /// The sheet to edit.
+        sheet: calc_value::SheetId,
+        /// The color as the file states it.
+        color: Option<calc_doc_model::StyleColor>,
+    },
     /// Replace the worksheet’s chart collection.
     Charts {
         /// The worksheet to edit.
@@ -221,6 +228,10 @@ impl CellEdit {
             CellEdit::PageSetup { sheet, setup } => WorkbookOp::SetPageSetup {
                 sheet: *sheet,
                 setup: setup.clone(),
+            },
+            CellEdit::TabColor { sheet, color } => WorkbookOp::SetTabColor {
+                sheet: *sheet,
+                color: color.clone(),
             },
             CellEdit::Charts { sheet, charts } => WorkbookOp::SetCharts {
                 sheet: *sheet,
@@ -1158,6 +1169,21 @@ fn stage_slice<T>(
                 .check_page_setup(*sheet, &host.model.definitions().page_setup(*sheet), setup)
                 .map_err(|e| CommandError::Document(EditError::SheetOperation(e.to_string())))?;
         }
+        if let WorkbookOp::SetTabColor { sheet, .. } = op {
+            let refusal = if host.model.sheet_by_id(*sheet).is_none() {
+                Some("The sheet is unavailable")
+            } else if host.loaded.structure_protected() {
+                // Protection of the sheet itself does not refuse it (measured in Excel, dc-e0v7r.2).
+                Some("Workbook structure is protected")
+            } else if host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet()) {
+                Some("The tab color of a macro sheet cannot be saved (dc-e0v7r.2)")
+            } else {
+                None
+            };
+            if let Some(reason) = refusal {
+                return Err(CommandError::Document(EditError::SheetOperation(reason.into())));
+            }
+        }
         if let WorkbookOp::SetCharts { sheet, charts } = op {
             // A sheet added in this session has no loaded record; a save writes its drawing part too.
             if host.model.sheet_by_id(*sheet).is_none()
@@ -1323,9 +1349,8 @@ fn stage_slice<T>(
                 .model
                 .definitions()
                 .all_charts()
-                .map(|(_, charts)| charts.len())
-                .sum::<usize>()
-                != host.loaded.sheets().iter().map(|s| s.charts().charts.len()).sum::<usize>();
+                .flat_map(|(_, charts)| charts)
+                .any(|chart| !crate::chart::file_held(host, &chart.part));
             if host.loaded.defined_names_outside_model() != 0
                 || !host.loaded.layout_warnings().is_empty()
                 || host.model.definitions().unloaded_cells().next().is_some()

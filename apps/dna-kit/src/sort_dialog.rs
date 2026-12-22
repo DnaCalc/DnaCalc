@@ -3,7 +3,7 @@
 use crate::dialog::{self, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
 use crate::{InputMode, Live, Seam, Session, ViewCommand};
 use calc_skin::grid::{Area, Key};
-use calc_skin::{Interest, ModelChange, Refusal, RowSort, SpecialCells, ViewId, address, query};
+use calc_skin::{Interest, ModelChange, Refusal, RowSort, SpecialCells, address, query};
 use dna_skin_runtime::client::Watch;
 use leptos::prelude::*;
 
@@ -51,7 +51,7 @@ fn target(session: Session) -> Result<Target, String> {
     Ok(target)
 }
 
-pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 2] {
+pub fn commands(view: &crate::view::Scope, session: Session) -> [ViewCommand; 2] {
     [(ASCENDING, "Sort Ascending", false), (DESCENDING, "Sort Descending", true)]
         .map(|(id, label, descending)| {
             ViewCommand::new(view, id, label, &[], move |_| quick_sort(session, descending))

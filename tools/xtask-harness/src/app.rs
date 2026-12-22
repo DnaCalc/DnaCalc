@@ -3575,6 +3575,26 @@ pub(crate) fn smoke(
     )
 }
 
+/// Those of `groups` that this app has, in one browser.
+pub(crate) fn smoke_groups(
+    ws: &Workspace,
+    app: &App,
+    target: SmokeTarget,
+    browser: &str,
+    groups: &[&str],
+) -> ExitCode {
+    let selection = SmokeSelection {
+        groups: groups.iter().map(|g| (*g).to_owned()).collect(),
+        ..Default::default()
+    };
+    smoke_selected(ws, app, target, Some(browser), None, &selection)
+}
+
+#[cfg(test)]
+pub(crate) fn has_group(app: &App, name: &str) -> bool {
+    app.groups.iter().any(|g| g.name == name)
+}
+
 fn smoke_selected(
     ws: &Workspace,
     app: &App,

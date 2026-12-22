@@ -12,6 +12,7 @@ mod conditional;
 mod contract;
 mod control_face;
 mod declarations;
+pub mod nodes;
 mod typeface;
 mod drawn_shape;
 mod find;

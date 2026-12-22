@@ -46,6 +46,7 @@ pub mod printing;
 mod range_drag;
 mod range_drop;
 mod worksheet_menu;
+mod selection_layer;
 mod selection_pane;
 mod hyperlinks;
 mod merged;
@@ -908,7 +909,7 @@ fn copy_from_above(session: Session, copy_value: bool) -> Result<(), String> {
 
 /// The grid's commands for `view`, with the keys of the Excel profile. A view that mounts the
 /// grid returns these from `View::commands`.
-pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> {
+pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewCommand> {
     let tab_run = StoredValue::new(None);
     let last_number_format = StoredValue::new(None::<(calc_skin::Stamp, &'static str)>);
     let axes = Memo::new(move |_| match session.worksheet_geometry() {
@@ -2472,6 +2473,7 @@ fn worksheet(
     let focus = if editable { session.local::<autofit::GridElement>().0 } else { NodeRef::new() };
     if editable {
         autofit::automatic_rows(session, focus);
+        autofit::serve_macros(session, focus);
     }
     let content = NodeRef::<leptos::html::Div>::new();
     let active = Memo::new(move |_| session.active());
@@ -3459,6 +3461,12 @@ fn worksheet(
                         {contents}</tr> }
                 }).collect_view();
                 let chart_layout = layout.clone();
+                let sheet_merges: std::sync::Arc<[Area]> = geometry.as_ref().map_or_else(Default::default, |g| g.merges.as_slice().into());
+                let selection = selection_layer::layer(
+                    selection_layer::Selected { areas: selected, active, corner: fill_corner },
+                    sheet_merges,
+                    objects::Viewport { page: Area(first, last), layout: &layout, column_scale, frozen_rows, frozen_columns,
+                        scroll: chart_scroll });
                 let table_style = CssText(format!("width:{table_width};--dna-sheet-digit:{heading_digit};"))
                     .and(normal_face.as_ref().map(|face| face.css(layout.scale, Some(digit))));
                 view! {
@@ -3482,6 +3490,7 @@ fn worksheet(
                         </tr></thead>
                         <tbody>{rows}</tbody>
                     </table>
+                    {selection}
                     {move || {
                         let watch = worksheet_objects?;
                         let query = show_drawing_objects.then_some(query::Objects { sheet: Sheet(first.0, first.1) });

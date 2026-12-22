@@ -228,6 +228,9 @@ pub enum EncodeError {
     PageSetup {
         operation: usize,
     },
+    TabColor {
+        operation: usize,
+    },
     Charts {
         operation: usize,
     },
@@ -298,6 +301,10 @@ impl fmt::Display for EncodeError {
             EncodeError::TextSources { operation } => write!(
                 f,
                 "operation {operation} changes retained text records, which wire version 1 does not encode"
+            ),
+            EncodeError::TabColor { operation } => write!(
+                f,
+                "a tab color in operation {operation} is not modelled by wire version 1 (dc-e0v7r.2)"
             ),
             EncodeError::PageSetup { operation } => write!(
                 f,
@@ -399,6 +406,9 @@ pub fn encode_batch(batch: &OpBatch, root: &ModelRoot) -> Result<Vec<u8>, Encode
         }
         if matches!(operation, WorkbookOp::SetIteration(_)) {
             return Err(EncodeError::Iteration { operation: index });
+        }
+        if matches!(operation, WorkbookOp::SetTabColor { .. }) {
+            return Err(EncodeError::TabColor { operation: index });
         }
         if matches!(operation, WorkbookOp::SetPageSetup { .. }) {
             return Err(EncodeError::PageSetup { operation: index });

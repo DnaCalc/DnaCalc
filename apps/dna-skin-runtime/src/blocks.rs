@@ -8,14 +8,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use calc_skin::{Bound, ExtensionRequirement, Page, PageNode};
-use serde::Serialize;
+use calc_skin::{BlockRef, Bound, ExtensionRequirement, Page, PageNode};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::commands::{CommandId, CommandTable};
+use crate::commands::CommandArgs;
 
 /// Where a block may sit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Region {
     /// The main work area of a view.
@@ -35,7 +35,7 @@ pub enum Region {
 }
 
 /// What a slot's source has to be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SourceKind {
     /// One cell.
@@ -48,7 +48,7 @@ pub enum SourceKind {
     Any,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Direction {
     Read,
@@ -64,7 +64,7 @@ impl Direction {
 
 /// One binding a block takes. A `many` slot stands for any number of bindings under names the author
 /// chooses; it takes every name the block does not declare.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SlotSpec {
     pub name: String,
     pub source_kind: SourceKind,
@@ -102,7 +102,7 @@ impl SlotSpec {
 }
 
 /// A command a block runs. `args` names the property whose value becomes the command's arguments.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BlockCommand {
     pub id: String,
     pub args: Option<String>,
@@ -110,14 +110,14 @@ pub struct BlockCommand {
 
 /// Something a block needs from where it runs. When an optional one is missing the block shows
 /// `fallback` instead of failing.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Capability {
     pub name: String,
     pub required: bool,
     pub fallback: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum BlockFocus {
     /// Never holds focus.
@@ -128,7 +128,7 @@ pub enum BlockFocus {
     Owns,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Cardinality {
     Many,
@@ -136,7 +136,7 @@ pub enum Cardinality {
     One,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BlockSpec {
     pub id: String,
     pub version: u32,
@@ -264,9 +264,9 @@ pub struct Placement<'a> {
     /// The extensions the enclosing skin declares. `None` for a page that stands alone, which has
     /// nowhere to declare them.
     pub requires: Option<&'a [ExtensionRequirement]>,
-    /// The running command table, where there is one. With it, a block's commands must be registered
+    /// The commands known there, where they are. With it, a block's commands must be registered
     /// and take the arguments the part supplies.
-    pub commands: Option<&'a CommandTable>,
+    pub commands: Option<&'a dyn CommandArgs>,
 }
 
 impl Placement<'_> {
@@ -438,19 +438,18 @@ impl Blocks {
 
     /// Every problem in the page, in reading order. Empty when the page can mount.
     pub fn page_faults(&self, page: &Page, placement: Placement<'_>) -> Vec<Fault> {
-        let mut check = Check {
-            blocks: self,
-            placement,
-            ids: BTreeSet::new(),
-            single: BTreeSet::new(),
-            faults: Vec::new(),
-        };
-        if page.title.trim().is_empty() {
-            check.fault("title", "A page needs a title");
-        }
-        check.node(&page.root, "root");
+        let mut check = Check::new(self, placement);
+        check.page(page, "");
         check.faults
     }
+}
+
+/// Whether a panel or a block may use this name. The trust prompt and the change review are the shell's own
+/// surfaces: nothing a document places can carry their names.
+pub fn is_reserved(id: &str) -> bool {
+    ["trust", "review"].iter().any(|name| {
+        id.strip_prefix(name).is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '-']))
+    })
 }
 
 /// The formula tree is the one extension part that ships installed.
@@ -461,7 +460,7 @@ pub fn is_extension_id(id: &str) -> bool {
     id.len() <= 128 && id.contains('.') && id.split('.').all(valid_name)
 }
 
-fn valid_name(name: &str) -> bool {
+pub(crate) fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 64
         && name
@@ -473,7 +472,7 @@ fn valid_block_id(id: &str) -> bool {
     valid_name(id) || is_extension_id(id)
 }
 
-fn walk<'a>(node: &'a PageNode, path: &str, visit: &mut impl FnMut(&str, &'a PageNode)) {
+pub(crate) fn walk<'a>(node: &'a PageNode, path: &str, visit: &mut impl FnMut(&str, &'a PageNode)) {
     visit(path, node);
     match node {
         PageNode::Stack { children }
@@ -493,16 +492,63 @@ fn walk<'a>(node: &'a PageNode, path: &str, visit: &mut impl FnMut(&str, &'a Pag
     }
 }
 
-struct Check<'a> {
+/// How a fault names a page part, and the member that holds its component.
+const PART: (&str, &str) = ("Page part", "component");
+/// The same for a block that a view places.
+const BLOCK: (&str, &str) = ("Block", "block");
+
+/// One pass over a document. A view keeps one for all its blocks and pages, so a block that is allowed once
+/// is counted across them.
+pub(crate) struct Check<'a> {
     blocks: &'a Blocks,
-    placement: Placement<'a>,
+    pub(crate) placement: Placement<'a>,
     ids: BTreeSet<&'a str>,
     single: BTreeSet<&'a str>,
-    faults: Vec<Fault>,
+    pub(crate) faults: Vec<Fault>,
 }
 
 impl<'a> Check<'a> {
-    fn fault(&mut self, path: impl Into<String>, reason: impl Into<String>) {
+    pub(crate) fn new(blocks: &'a Blocks, placement: Placement<'a>) -> Self {
+        Self {
+            blocks,
+            placement,
+            ids: BTreeSet::new(),
+            single: BTreeSet::new(),
+            faults: Vec::new(),
+        }
+    }
+
+    /// Checks a page whose members start with `prefix`. Its part names are its own.
+    pub(crate) fn page(&mut self, page: &'a Page, prefix: &str) {
+        let outside = std::mem::take(&mut self.ids);
+        if page.title.trim().is_empty() {
+            self.fault(format!("{prefix}title"), "A page needs a title");
+        }
+        self.node(&page.root, &format!("{prefix}root"));
+        self.ids = outside;
+    }
+
+    /// Checks a block a view places in `region`.
+    pub(crate) fn block(&mut self, block: &'a BlockRef, region: Region, path: &str) {
+        let inside = std::mem::replace(&mut self.placement.region, region);
+        self.placed(BLOCK, path, &block.id, &block.block, &block.bind, &block.props);
+        self.placement.region = inside;
+    }
+
+    /// Checks a block a view names without properties, such as one of the bands above the stage.
+    pub(crate) fn named(&mut self, name: &'a str, region: Region, path: &str) {
+        let Some(spec) = self.blocks.get(name) else {
+            return self.fault(path, format!("There is no {name} block here"));
+        };
+        if !spec.regions.contains(&region) {
+            self.fault(path, format!("{name} cannot be placed here"));
+        }
+        if spec.cardinality == Cardinality::One && !self.single.insert(name) {
+            self.fault(path, format!("A document takes one {name}"));
+        }
+    }
+
+    pub(crate) fn fault(&mut self, path: impl Into<String>, reason: impl Into<String>) {
         self.faults.push(Fault {
             path: path.into(),
             reason: reason.into(),
@@ -531,49 +577,65 @@ impl<'a> Check<'a> {
         bind: &'a BTreeMap<String, Bound>,
         props: &'a BTreeMap<String, Value>,
     ) {
+        self.placed(PART, path, id, component, bind, props);
+    }
+
+    fn placed(
+        &mut self,
+        (what, member): (&'static str, &'static str),
+        path: &str,
+        id: &'a str,
+        component: &'a str,
+        bind: &'a BTreeMap<String, Bound>,
+        props: &'a BTreeMap<String, Value>,
+    ) {
         if id.trim().is_empty() || !self.ids.insert(id) {
-            self.fault(format!("{path}.id"), format!("Invalid or duplicate page part {id}"));
+            self.fault(format!("{path}.id"), format!("Invalid or duplicate {} {id}", what.to_lowercase()));
         }
         for (name, bound) in bind {
             if bound.address.trim().is_empty() {
                 self.fault(
                     format!("{path}.bind.{name}"),
-                    format!("Page part {id} has an empty source address"),
+                    format!("{what} {id} has an empty source address"),
                 );
             }
         }
         if component.trim().is_empty() {
-            self.fault(format!("{path}.component"), format!("Page part {id} needs a component"));
+            self.fault(format!("{path}.{member}"), format!("{what} {id} needs a {member}"));
+            return;
+        }
+        if is_reserved(component) {
+            self.fault(format!("{path}.{member}"), format!("{what} {id} · {component} is the shell's own surface"));
             return;
         }
         let Some(spec) = self.blocks.get(component) else {
             if is_extension_id(component) {
-                self.extension(path, id, component, props);
+                self.extension((what, member), path, id, component, props);
             } else {
                 self.fault(
-                    format!("{path}.component"),
-                    format!("Page part {id} names the unknown component {component}"),
+                    format!("{path}.{member}"),
+                    format!("{what} {id} names the unknown {member} {component}"),
                 );
             }
             return;
         };
         if !spec.regions.contains(&self.placement.region) {
             self.fault(
-                format!("{path}.component"),
-                format!("Page part {id} · {component} cannot be placed here"),
+                format!("{path}.{member}"),
+                format!("{what} {id} · {component} cannot be placed here"),
             );
         }
         if spec.cardinality == Cardinality::One && !self.single.insert(component) {
             self.fault(
-                format!("{path}.component"),
-                format!("Page part {id} · a document takes one {component}"),
+                format!("{path}.{member}"),
+                format!("{what} {id} · a document takes one {component}"),
             );
         }
         for slot in spec.slots.iter().filter(|slot| slot.required) {
             if !bind.contains_key(&slot.name) {
                 self.fault(
                     format!("{path}.bind"),
-                    format!("Page part {id} needs the {} binding", slot.name),
+                    format!("{what} {id} needs the {} binding", slot.name),
                 );
             }
         }
@@ -581,11 +643,11 @@ impl<'a> Check<'a> {
             if spec.slot(name).is_none() {
                 self.fault(
                     format!("{path}.bind.{name}"),
-                    format!("Page part {id} · {component} has no {name} binding"),
+                    format!("{what} {id} · {component} has no {name} binding"),
                 );
             }
         }
-        self.props(path, id, component, &spec.props_schema, props);
+        self.props(what, path, id, component, &spec.props_schema, props);
         if let Some(table) = self.placement.commands {
             for command in &spec.commands {
                 let args = command
@@ -596,18 +658,18 @@ impl<'a> Check<'a> {
                     .unwrap_or(Value::Null);
                 let at = match &command.args {
                     Some(name) => format!("{path}.props.{name}"),
-                    None => format!("{path}.component"),
+                    None => format!("{path}.{member}"),
                 };
-                match table.spec(&CommandId::from(command.id.as_str())) {
+                match table.args_of(&command.id) {
                     None => self.fault(
                         at,
-                        format!("Page part {id} · command {} is not available", command.id),
+                        format!("{what} {id} · command {} is not available", command.id),
                     ),
-                    Some(known) => {
-                        if let Err(reason) = known.about.args.check(&args) {
+                    Some(takes) => {
+                        if let Err(reason) = takes.check(&args) {
                             self.fault(
                                 at,
-                                format!("Page part {id} · command {}: {reason}", command.id),
+                                format!("{what} {id} · command {}: {reason}", command.id),
                             );
                         }
                     }
@@ -620,6 +682,7 @@ impl<'a> Check<'a> {
     /// bindings are the extension's to read; the page shows them as tables until then.
     fn extension(
         &mut self,
+        (what, member): (&'static str, &'static str),
         path: &str,
         id: &str,
         component: &str,
@@ -629,15 +692,16 @@ impl<'a> Check<'a> {
             && !requires.iter().any(|needed| needed.id == component)
         {
             self.fault(
-                format!("{path}.component"),
-                format!("Page part {id} · extension {component} is not among the skin's requirements"),
+                format!("{path}.{member}"),
+                format!("{what} {id} · extension {component} is not among the requirements"),
             );
         }
-        self.props(path, id, component, &props_of_extension(), props);
+        self.props(what, path, id, component, &props_of_extension(), props);
     }
 
     fn props(
         &mut self,
+        what: &'static str,
         path: &str,
         id: &str,
         component: &str,
@@ -648,19 +712,19 @@ impl<'a> Check<'a> {
         for (name, value) in props {
             let at = format!("{path}.props.{name}");
             match known.and_then(|known| known.get(name)) {
-                None => self.fault(at, format!("Page part {id} · {component} has no {name} property")),
+                None => self.fault(at, format!("{what} {id} · {component} has no {name} property")),
                 Some(schema) => {
                     if let Err(reason) = crate::commands::fits(schema, value, name) {
-                        self.fault(at, format!("Page part {id} · {reason}"));
+                        self.fault(at, format!("{what} {id} · {reason}"));
                     } else if schema.get("format") == Some(&json!(COMMAND_NODES)) {
                         // A property that holds a menu or a toolbar is checked as one, to the node.
                         match serde_json::from_value::<Vec<crate::nodes::CommandNode>>(value.clone()) {
                             Ok(nodes) => {
                                 for fault in crate::nodes::check(&nodes, &at, self.placement.commands) {
-                                    self.fault(fault.path, format!("Page part {id} · {}", fault.reason));
+                                    self.fault(fault.path, format!("{what} {id} · {}", fault.reason));
                                 }
                             }
-                            Err(error) => self.fault(at, format!("Page part {id} · {name}: {error}")),
+                            Err(error) => self.fault(at, format!("{what} {id} · {name}: {error}")),
                         }
                     }
                 }
@@ -676,7 +740,7 @@ impl<'a> Check<'a> {
             if !props.contains_key(name) {
                 self.fault(
                     format!("{path}.props"),
-                    format!("Page part {id} needs the {name} property"),
+                    format!("{what} {id} needs the {name} property"),
                 );
             }
         }
@@ -690,6 +754,7 @@ fn props_of_extension() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::CommandTable;
 
     fn page(root: Value) -> Page {
         serde_json::from_value(json!({ "schema": "dna.page/1", "title": "Test", "root": root }))
@@ -797,7 +862,7 @@ mod tests {
         let undeclared = Placement { requires: Some(&none), ..Placement::page() };
         assert_eq!(
             faults(&blocks, chart.clone(), undeclared),
-            ["root.component · Page part p · extension acme.gauge is not among the skin's requirements"]
+            ["root.component · Page part p · extension acme.gauge is not among the requirements"]
         );
         let needed = [ExtensionRequirement { id: "acme.gauge".into(), version: "1".into() }];
         let declared = Placement { requires: Some(&needed), ..Placement::page() };

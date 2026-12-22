@@ -30,7 +30,7 @@ calc-func = { path = "../../crates/calc-func" }
 calc-host = { path = "../../crates/calc-host" }
 calc-host-vba = { path = "../../crates/calc-host-vba" }
 calc-vba = { path = "../../crates/calc-vba" }
-calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "7aa7136ca8cbca43edfbb51ff902cbab39ac0519" }
+calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "85afbc619826975f3ef13a8ae44b022be3fd870a" }
 # DNACALC_TRUST_ALL_MACROS=1 trusts every workbook file's project beside the manifest (dc-15dk).
 calc-macro-security = { path = "../../crates/calc-macro-security" }
 calc-verdict = { path = "../calc-verdict" }

@@ -133,7 +133,7 @@ pub(crate) fn valid_anchor_change(before: &Chart, after: &Chart) -> Result<(), S
     }
     Ok(())
 }
-pub(crate) use create::render as render_new;
+pub(crate) use create::{render as render_new, without_chart};
 type Patch = ((usize, usize), Vec<u8>);
 
 pub(crate) fn source(

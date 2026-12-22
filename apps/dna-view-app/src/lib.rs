@@ -886,7 +886,9 @@ fn current_draft(session: Session) -> Option<Draft> {
 }
 
 fn button(session: Session, command: &'static str, label: &'static str) -> impl IntoView {
-    view! { <button type="button" data-command=command on:click=move |_| {
+    // A draft is worked on in the Forms maker, so it is offered only with it.
+    let opens = if command == "app.draft-from-file" { "view.forms" } else { command };
+    view! { <button type="button" data-command=command hidden=move || !session.offers_command(opens) on:click=move |_| {
         let _ = session.command(command);
     }>{label}</button> }
 }

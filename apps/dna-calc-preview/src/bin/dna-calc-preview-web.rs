@@ -3,6 +3,10 @@
 mod recovery_store;
 
 #[cfg(target_arch = "wasm32")]
+#[path = "../startup.rs"]
+mod startup;
+
+#[cfg(target_arch = "wasm32")]
 #[path = "../system_clipboard.rs"]
 mod system_clipboard;
 
@@ -160,6 +164,8 @@ mod browser {
                 probe.forget();
             }
             let mut registry = dna_kit::Registry::default();
+            // The worksheet, chart and print stages and their commands, once, for every view that places them.
+            dna_grid::stage::install_blocks(&mut registry);
             dna_view_classic::install(&mut registry);
             dna_view_explorer::install_docked(&mut registry);
             dna_view_inspector::install(&mut registry);
@@ -242,7 +248,8 @@ mod browser {
                     "Download a copy"
                 </button>
             }.into_any() };
-            let chrome = dna_shell::workbook::install(&registry, state);
+            let chrome = dna_shell::workbook::start(&registry, state, crate::startup::read(&window, desktop_command(&window)));
+            crate::startup::follow(&window, state);
             crate::system_clipboard::install(state);
             workbook(&registry, state, chrome, open)
         }).forget();

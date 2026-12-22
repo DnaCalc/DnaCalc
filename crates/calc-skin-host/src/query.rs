@@ -525,6 +525,8 @@ pub(crate) fn invalidated(
         WorkbookQuery::SpecialCells { .. } => authored || recalculated,
         WorkbookQuery::Find { .. } | WorkbookQuery::FindNext { .. } => authored || recalculated,
         WorkbookQuery::PageSetup { .. } => authored,
+        // The theme is the file's.
+        WorkbookQuery::ColorPalette => false,
         WorkbookQuery::ConditionalRules { .. } => authored,
         WorkbookQuery::ValidationRule { .. } => authored,
         WorkbookQuery::FormulaNames { .. } => authored,
@@ -1070,6 +1072,13 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
     let font_color = section_color.or(font_color);
     let general_number = matches!(value, RawValue::Number { .. })
         && number_format.is_none_or(|code| code.eq_ignore_ascii_case("general"));
+    let mut alignment_shown = alignment.map(crate::cell_format::grid_alignment).unwrap_or_default();
+    // Excel puts a number under the Text format at the left, like text (16.0.20625, dc-a5pyx).
+    if alignment_shown.horizontal == calc_skin::HorizontalAlignment::General
+        && matches!(value, RawValue::Number { .. }) && number_format == Some("@")
+    {
+        alignment_shown.horizontal = calc_skin::HorizontalAlignment::Left;
+    }
     WorkbookCell {
         at: Key::of(at),
         input,
@@ -1080,7 +1089,7 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
         spill,
         style,
         borders: cell_borders(host, style),
-        alignment: alignment.map(crate::cell_format::grid_alignment).unwrap_or_default(),
+        alignment: alignment_shown,
         general_number,
         wrap_text: alignment.is_some_and(|alignment| alignment.wrap_text),
         font_effects,
@@ -1203,6 +1212,8 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                     worksheet: sheet.kind() == SheetKind::Worksheet,
                     chart: sheet.kind() == SheetKind::Chart,
                     visibility: Some(crate::inventory::visibility(sheet.visibility())),
+                    tab_color: host.model().definitions().tab_color(sheet.id())
+                        .and_then(|color| crate::palette::tab_color(host, color)),
                 }).collect(),
                 chart_sheet: held.active_chart().map(Sheet::of),
                 edited: stamp.model != state.saved_at.model,
@@ -1408,6 +1419,10 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::ValidationRule { selected } => {
             let rule = crate::validation_rule::facts(host, grid_area(*selected)?, || meter.work(1, 0, 0))?;
             query::ValidationRuleFor::encode(&rule)?
+        }
+        WorkbookQuery::ColorPalette => {
+            meter.work(1, 0, 0)?;
+            query::PaletteOf::encode(&crate::palette::palette(host))?
         }
         WorkbookQuery::PageSetup { sheet } => {
             meter.work(1, 0, 0)?;

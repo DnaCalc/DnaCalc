@@ -20,7 +20,7 @@ pub(super) struct SheetRename {
 impl SheetRename {
     pub(super) fn open(self, session: Session, sheet: Sheet) -> Result<(), String> {
         let context = session.context();
-        if context.view.0 != "classic" || context.read_only
+        if !session.layout().places("grid") || context.read_only
             || !matches!(context.mode, InputMode::Ready | InputMode::KeyTips)
         {
             return Err("Select an editable sheet to rename.".into());

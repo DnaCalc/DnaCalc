@@ -77,6 +77,22 @@ impl Names<'_> {
     }
 }
 
+/// The ends of a range of two A1 columns, each end's own name without the sheet that may qualify
+/// it (`C:C`, `Data!C:C`, `Data!C:Data!C`, `Ja:Ma!C:C`); nothing for any other range.
+fn a1_column_range(range: &SyntaxNode) -> impl Iterator<Item = TextSpan> {
+    let end = |operand: &SyntaxNode| {
+        let name = match operand.kind() {
+            SyntaxKind::QualifiedReferenceExpr | SyntaxKind::SheetSpan3DReferenceExpr => operand.child_nodes().next()?,
+            _ => operand,
+        };
+        (name.kind() == SyntaxKind::IdentifierExpr
+            && only_token(name).is_some_and(|token| a1_column(token.text().trim_start_matches('$'))))
+        .then(|| name.span())
+    };
+    let ends: Option<Vec<TextSpan>> = range.child_nodes().map(end).collect();
+    ends.filter(|ends| ends.len() == 2).into_iter().flatten()
+}
+
 /// The names of `tree`: each LET name and LAMBDA parameter, and each name written where a value
 /// is taken, with whether a LET or LAMBDA around it declares it. The walk keeps its own stack, as
 /// [`super::check_entry`] does, so a formula nested however deep is walked without recursion.
@@ -143,17 +159,13 @@ pub(crate) fn names(tree: &SyntaxTree) -> Names<'_> {
                 {
                     names.column_pairs.push(right.span());
                 }
-                let a1_column_end = |operand: &SyntaxNode| {
-                    operand.kind() == SyntaxKind::IdentifierExpr
-                        && only_token(operand).is_some_and(|token| a1_column(token.text().trim_start_matches('$')))
-                };
-                if let [left, right] = operands[..]
-                    && a1_column_end(left)
-                    && a1_column_end(right)
-                {
-                    a1_ranges.extend([left.span(), right.span()]);
-                }
+                a1_ranges.extend(a1_column_range(node));
                 pending.extend(operands.into_iter().map(|child| (child, scope, qualified)));
+            }
+            // `C.:.C`, a range of columns as `C:C` is.
+            SyntaxKind::TrimRangeExpr => {
+                a1_ranges.extend(a1_column_range(node));
+                pending.extend(node.child_nodes().map(|child| (child, scope, qualified)));
             }
             SyntaxKind::CallExpr => {
                 let [SyntaxChild::Token(name), SyntaxChild::Node(list)] = node.children() else {

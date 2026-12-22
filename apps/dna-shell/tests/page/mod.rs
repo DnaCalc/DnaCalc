@@ -68,6 +68,15 @@ impl Page {
 
     /// A page with the views and the panels `install` registers, and no others.
     pub fn with_registry(workbook: HostSession, install: impl FnOnce(&mut Registry)) -> Self {
+        Self::started(workbook, install, dna_kit::arrange::Startup::default())
+    }
+
+    /// A window as its program starts it: with a deployment, the person's settings, or both.
+    pub fn started(
+        workbook: HostSession,
+        install: impl FnOnce(&mut Registry),
+        startup: dna_kit::arrange::Startup,
+    ) -> Self {
         let owner = Owner::new();
         owner.set();
         let sheet = Sheet::of(workbook.host().sheets()[0].id());
@@ -85,8 +94,9 @@ impl Page {
         });
         let mut registry = Registry::default();
         install(&mut registry);
+        dna_grid::stage::install_blocks(&mut registry);
         dna_shell::workbook::install_blocks(&mut registry);
-        dna_shell::workbook::install(&registry, session);
+        dna_shell::workbook::start(&registry, session, startup);
         let page = Self {
             host,
             port,

@@ -2896,14 +2896,14 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e03a}wvg"),
             Action::Wait(Check::Js(
                 "worksheet cell borders are transparent when gridlines are off",
-                "getComputedStyle(document.querySelector('[data-cell=A1]')).borderRightColor === 'rgba(0, 0, 0, 0)'",
+                reading_lines!(r#"return line('A1', 'right') === 'none';"#),
             )),
             Action::Keys("grid", "\u{e03a}wvg"),
         ],
         checks: &[
             Check::Js(
                 "gridlines returned and the workbook model stamp stayed unchanged",
-                "getComputedStyle(document.querySelector('[data-cell=A1]')).borderRightColor !== 'rgba(0, 0, 0, 0)' && __dnaProbe().stamp.model === 0",
+                reading_lines!(r#"return line('A1', 'right') !== 'none' && __dnaProbe().stamp.model === 0;"#),
             ),
         ],
     },
@@ -3982,9 +3982,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Attr("[data-cell=B2]", "data-provenance", "calculated"),
             Check::Js(
                 "one Undo removed the authored borders",
-                r#"getComputedStyle(document.querySelector('[data-cell=B1]')).borderBottomColor === 'rgba(0, 0, 0, 0)'
-                    && getComputedStyle(document.querySelector('[data-cell=A2]')).borderRightColor === 'rgba(0, 0, 0, 0)'
-                    && getComputedStyle(document.querySelector('[data-cell=C3]')).borderBottomColor === 'rgba(0, 0, 0, 0)'"#,
+                reading_lines!(r#"return line('B1', 'bottom') === 'none'
+                    && line('A2', 'right') === 'none'
+                    && line('C3', 'bottom') === 'none';"#),
             ),
         ],
     },
@@ -4022,9 +4022,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Text("[data-cell=C3]", ""),
             Check::Js(
                 "one Undo removed the outline",
-                r#"getComputedStyle(document.querySelector('[data-cell=B1]')).borderBottomColor === 'rgba(0, 0, 0, 0)'
-                    && getComputedStyle(document.querySelector('[data-cell=A2]')).borderRightColor === 'rgba(0, 0, 0, 0)'
-                    && getComputedStyle(document.querySelector('[data-cell=D4]')).borderBottomColor === 'rgba(0, 0, 0, 0)'"#,
+                reading_lines!(r#"return line('B1', 'bottom') === 'none'
+                    && line('A2', 'right') === 'none'
+                    && line('D4', 'bottom') === 'none';"#),
             ),
         ],
     },
@@ -4229,7 +4229,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e03a}hba"),
             Action::Wait(Check::Js(
                 "the authored borders are visible",
-                "getComputedStyle(document.querySelector('[data-cell=B1]')).borderBottomColor !== 'rgba(0, 0, 0, 0)'",
+                reading_lines!(r#"return line('B1', 'bottom') !== 'none';"#),
             )),
             Action::Click("[data-cell=B2]"),
             Action::Keys("grid", "\u{e03a}hbn"),
@@ -4252,8 +4252,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Attr("[data-cell=B2]", "data-provenance", "calculated"),
             Check::Js(
                 "Undo restores the shared borders on the selected cell",
-                r#"getComputedStyle(document.querySelector('[data-cell=B1]')).borderBottomColor !== 'rgba(0, 0, 0, 0)'
-                    && getComputedStyle(document.querySelector('[data-cell=A2]')).borderRightColor !== 'rgba(0, 0, 0, 0)'"#,
+                reading_lines!(r#"return line('B1', 'bottom') !== 'none'
+                    && line('A2', 'right') !== 'none';"#),
             ),
         ],
     },
@@ -4263,26 +4263,26 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e03a}hbp"),
             Action::Wait(Check::Js(
                 "the top of the selection is bordered",
-                r#"['B1','C1','D1'].every(at => getComputedStyle(document.querySelector('[data-cell='+at+']')).borderBottomColor !== 'rgba(0, 0, 0, 0)')
-                    && getComputedStyle(document.querySelector('[data-cell=C4]')).borderBottomColor === 'rgba(0, 0, 0, 0)'"#,
+                reading_lines!(r#"return ['B1','C1','D1'].every(at => line(at, 'bottom') !== 'none')
+                    && line('C4', 'bottom') === 'none';"#),
             )),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
             Action::Wait(Check::Js(
                 "Undo removed the top border",
-                "getComputedStyle(document.querySelector('[data-cell=C1]')).borderBottomColor === 'rgba(0, 0, 0, 0)'",
+                reading_lines!(r#"return line('C1', 'bottom') === 'none';"#),
             )),
             Action::Keys("grid", "\u{e03a}hbo"),
             Action::Wait(Check::Js(
                 "the bottom of the selection is bordered",
-                r#"['B4','C4','D4'].every(at => getComputedStyle(document.querySelector('[data-cell='+at+']')).borderBottomColor !== 'rgba(0, 0, 0, 0)')
-                    && getComputedStyle(document.querySelector('[data-cell=C1]')).borderBottomColor === 'rgba(0, 0, 0, 0)'"#,
+                reading_lines!(r#"return ['B4','C4','D4'].every(at => line(at, 'bottom') !== 'none')
+                    && line('C1', 'bottom') === 'none';"#),
             )),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
         ],
         checks: &[
             Check::Js(
                 "Undo removed the bottom border",
-                "getComputedStyle(document.querySelector('[data-cell=C4]')).borderBottomColor === 'rgba(0, 0, 0, 0)'",
+                reading_lines!(r#"return line('C4', 'bottom') === 'none';"#),
             ),
         ],
     },
@@ -4292,26 +4292,26 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e03a}hbl"),
             Action::Wait(Check::Js(
                 "the left of the selection is bordered",
-                r#"['A2','A3','A4'].every(at => getComputedStyle(document.querySelector('[data-cell='+at+']')).borderRightColor !== 'rgba(0, 0, 0, 0)')
-                    && getComputedStyle(document.querySelector('[data-cell=D3]')).borderRightColor === 'rgba(0, 0, 0, 0)'"#,
+                reading_lines!(r#"return ['A2','A3','A4'].every(at => line(at, 'right') !== 'none')
+                    && line('D3', 'right') === 'none';"#),
             )),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
             Action::Wait(Check::Js(
                 "Undo removed the left border",
-                "getComputedStyle(document.querySelector('[data-cell=A3]')).borderRightColor === 'rgba(0, 0, 0, 0)'",
+                reading_lines!(r#"return line('A3', 'right') === 'none';"#),
             )),
             Action::Keys("grid", "\u{e03a}hbr"),
             Action::Wait(Check::Js(
                 "the right of the selection is bordered",
-                r#"['D2','D3','D4'].every(at => getComputedStyle(document.querySelector('[data-cell='+at+']')).borderRightColor !== 'rgba(0, 0, 0, 0)')
-                    && getComputedStyle(document.querySelector('[data-cell=A3]')).borderRightColor === 'rgba(0, 0, 0, 0)'"#,
+                reading_lines!(r#"return ['D2','D3','D4'].every(at => line(at, 'right') !== 'none')
+                    && line('A3', 'right') === 'none';"#),
             )),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
         ],
         checks: &[
             Check::Js(
                 "Undo removed the right border",
-                "getComputedStyle(document.querySelector('[data-cell=D3]')).borderRightColor === 'rgba(0, 0, 0, 0)'",
+                reading_lines!(r#"return line('D3', 'right') === 'none';"#),
             ),
         ],
     },
@@ -4384,19 +4384,19 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e03a}hvr"),
             Action::Wait(Check::Js(
                 "Formatting copied the border",
-                "getComputedStyle(document.querySelector('[data-cell=E4]')).borderBottomColor !== 'rgba(0, 0, 0, 0)'",
+                reading_lines!(r#"return line('E4', 'bottom') !== 'none';"#),
             )),
             Action::Wait(Check::Text("[data-cell=E4]", "3.00")),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
             Action::Wait(Check::Js(
                 "Undo removed the copied border",
-                "getComputedStyle(document.querySelector('[data-cell=E4]')).borderBottomColor === 'rgba(0, 0, 0, 0)'",
+                reading_lines!(r#"return line('E4', 'bottom') === 'none';"#),
             )),
             Action::Keys("grid", "\u{e03a}hvb"),
             Action::Wait(Check::Text("[data-cell=E4]", "10.00")),
             Action::Wait(Check::Js(
                 "No Borders omitted the source border",
-                "getComputedStyle(document.querySelector('[data-cell=E4]')).borderBottomColor === 'rgba(0, 0, 0, 0)'",
+                reading_lines!(r#"return line('E4', 'bottom') === 'none';"#),
             )),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
             Action::Wait(Check::Text("[data-cell=E4]", "3")),
@@ -4404,7 +4404,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=E4]", "10.00")),
             Action::Wait(Check::Js(
                 "Paste included the source border",
-                "getComputedStyle(document.querySelector('[data-cell=E4]')).borderBottomColor !== 'rgba(0, 0, 0, 0)'",
+                reading_lines!(r#"return line('E4', 'bottom') !== 'none';"#),
             )),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
         ],
@@ -8728,7 +8728,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 const bar = document.querySelector('[data-dnacalc=formula-bar]');
                 const [width, height, font, shellFont, browserScale] = window.wheelZoomBase;
                 return cell.offsetWidth > width && cell.offsetHeight > height &&
-                    parseFloat(getComputedStyle(cell).fontSize) === font * 1.25 &&
+                    parseFloat(getComputedStyle(cell).fontSize) === Math.round(11 * 96 / 72 * 1.25) && font === Math.round(11 * 96 / 72) &&
                     getComputedStyle(bar).fontSize === shellFont && devicePixelRatio === browserScale;
             })()"#)),
             Action::ZoomGrid(120),
@@ -13736,7 +13736,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "true")),
             Action::Keys("grid", "\u{e03a}hba"),
             Action::Wait(Check::Js("inside stroke",
-                "getComputedStyle(document.querySelector('[data-cell=B2]')).borderRightColor !== 'rgba(0, 0, 0, 0)'")),
+                reading_lines!(r#"return line('B2', 'right') !== 'none';"#))),
             Action::Click("[data-command='classic.merge-cells']"),
             Action::Wait(Check::Absent("[data-cell=C3]")),
             Action::KeyChord("\u{e009}", "1"),
@@ -13746,7 +13746,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
             Action::Wait(Check::Js("outline removed",
-                "getComputedStyle(document.querySelector('[data-cell=B2]')).borderRightColor === 'rgba(0, 0, 0, 0)'")),
+                reading_lines!(r#"return line('B2', 'right') === 'none';"#))),
             Action::Wait(Check::Attr("[data-cell=B2]", "rowspan", "2")),
             Action::Click("[data-command='classic.unmerge-cells']"),
             Action::Wait(Check::Rendered("[data-cell=C3]", true)),
@@ -20367,6 +20367,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the second sheet is open on C2:E4",
                 "document.querySelector('.dna-book-sheets [aria-current=true]')?.textContent.trim() === 'Look' && __dnaProbe().active?.slice(2).join(',') === '2,3'")),
             Action::Wait(Check::Attr("[data-cell=E4]", "aria-selected", "true")),
+            Action::Wait(Check::Js("one border lies around the three by three selection, and the active cell is not shaded",
+                r#"(() => { const of = q => document.querySelector(q), rect = q => of(q).getBoundingClientRect();
+                const box = rect('[data-dnacalc=selection-box]'), first = rect('[data-cell=C2]'), last = rect('[data-cell=E4]');
+                const near = (a, b) => Math.abs(a - b) < .1;
+                return near(box.left, first.left - 2) && near(box.top, first.top - 2) && near(box.right, last.right + 1) && near(box.bottom, last.bottom + 1)
+                    && document.querySelectorAll('.dna-selection-shade').length === 1
+                    && getComputedStyle(of('.dna-selection-shade')).clipPath.startsWith('path(evenodd') })()"#)),
             Action::Wait(Check::Js("24 point text is 32 pixels high in a row that grew for it",
                 r#"(() => { const of = at => document.querySelector(`[data-cell=${at}]`), big = of('A1'), normal = of('A2');
                 return getComputedStyle(big).fontSize === '32px' && getComputedStyle(normal).fontSize === '15px'
@@ -20452,10 +20459,148 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the selection never moved", "document.querySelector('[data-cell=A1]')?.getAttribute('aria-selected') === 'true'"),
         ],
     },
+    // U0.10, dc-e0v7r.2: a theme tint, a standard and a custom color, then No Color.
+    Case {
+        name: "Classic's Tab Color paints the tab, and Undo, Redo and No Color follow",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("new-sheet"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-of-type(2)", "aria-current", "true")),
+            Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(1)", false),
+            Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.tab-color']"),
+            Action::Wait(Check::Rendered("[data-dialog='tab-color'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("the palette opens on No Color with six rows of theme colors and a row of standard ones", r#"(() => {
+                const dialog = document.querySelector("[data-dialog='tab-color']");
+                const rows = [...dialog.querySelectorAll('.dna-dialog-swatches')].map(row => row.children.length).join('|');
+                return rows === '60|10' && dialog.querySelector("input[value='none']").checked;
+            })()"#)),
+            Action::Click("[data-dialog='tab-color'] input[title='Accent 6, Lighter 60%']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("the selected tab is washed with the theme color", r#"(() => {
+                const tab = document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)");
+                const style = getComputedStyle(tab);
+                return tab.dataset.tabColor === 'dark' && style.backgroundImage.startsWith('linear-gradient')
+                    && tab.style.getPropertyValue('--dna-tab-color') === '#B5E6A2';
+            })()"#)),
+            Action::Click("[aria-label='Worksheets'] button:nth-of-type(2)"),
+            Action::Wait(Check::Js("the tab behind is filled with it", r#"(() => {
+                const style = getComputedStyle(document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)"));
+                return style.backgroundImage === 'none' && style.backgroundColor === 'rgb(181, 230, 162)';
+            })()"#)),
+            Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(2)", false),
+            Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.tab-color']"),
+            Action::Wait(Check::Rendered("[data-dialog='tab-color'][data-dialog-ready='true']", true)),
+            Action::Click("[data-dialog='tab-color'] input[title='Dark Blue']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-of-type(2)", "data-tab-color", "light")),
+            Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(1)", false),
+            Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.tab-color']"),
+            Action::Wait(Check::Rendered("[data-dialog='tab-color'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("the palette opens on the tab's own color", r#"document.querySelector("[data-dialog='tab-color'] input[title='Accent 6, Lighter 60%']").checked"#)),
+            Action::Wait(Check::Js("More Colors takes any color", r##"(() => {
+                const more = document.querySelector("[data-field-more='tab-color.color']");
+                more.value = '#12ab3f';
+                more.dispatchEvent(new Event('input', { bubbles: true }));
+                return true;
+            })()"##)),
+            Action::Wait(Check::Rendered("[data-dialog='tab-color'] input[value='12AB3F']", true)),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("the tab has the custom color", r##"document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)").style.getPropertyValue('--dna-tab-color') === '#12AB3F'"##)),
+            Action::KeyChord("\u{e009}", "z"),
+            Action::Wait(Check::Js("Undo brings the theme color back", r##"document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)").style.getPropertyValue('--dna-tab-color') === '#B5E6A2'"##)),
+            Action::KeyChord("\u{e009}", "y"),
+            Action::Wait(Check::Js("Redo brings the custom color back", r##"document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)").style.getPropertyValue('--dna-tab-color') === '#12AB3F'"##)),
+            Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(1)", false),
+            Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.tab-color']"),
+            Action::Wait(Check::Rendered("[data-dialog='tab-color'][data-dialog-ready='true']", true)),
+            Action::Click("[data-dialog='tab-color'] input[value='none']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("No Color clears this tab and leaves the other", r#"(() => {
+                const tabs = document.querySelectorAll("[aria-label='Worksheets'] button[data-worksheet-slot]");
+                return !tabs[0].hasAttribute('data-tab-color') && tabs[1].getAttribute('data-tab-color') === 'light';
+            })()"#)),
+        ],
+        checks: &[Check::Text("mode", "Ready")],
+    },
+    // dc-rti9g: Module1.Page fits column C to its text, previews the sheet and prints it.
+    Case {
+        name: "Classic measures, previews and prints for a macro, which goes on once after each",
+        actions: &[
+            Action::WriteDownload("MacroPage.xlsm", include_bytes!("../fixtures/macro-page-work.xlsm")),
+            Action::UploadDownloadTo("MacroPage.xlsm", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "MacroPage.xlsm")),
+            Action::Wait(Check::Js(
+                "the browser's print dialog is replaced by a count of the pages it would get",
+                "(window.__printed = [], window.print = () => window.__printed.push(document.querySelectorAll('[data-print-page]:not([hidden])').length), true)",
+            )),
+            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
+            Action::Wait(Check::Js(
+                "Guarded is chosen",
+                "document.querySelector('[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)')?.getAttribute('aria-pressed') === 'true'",
+            )),
+            Action::Into("[data-dnacalc=macro-card] input", "Module1.Page"),
+            Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Public Sub Page()")),
+            Action::Click("[data-dnacalc=macro-confirm]"),
+            Action::Wait(Check::Rendered("classic-print-preview", true)),
+            Action::Wait(Check::Js("the page is previewed with the text in it, and its settings cannot change now",
+                "document.querySelector('[data-print-page]').textContent.includes('Hello World') && !document.querySelector('[data-dnacalc=print-setup], [data-dnacalc=print-orientation]')")),
+            Action::Wait(Check::Text("[data-cell=A2]", "Fitted True")),
+            Action::Wait(Check::Text("[data-cell=A3]", "")),
+            Action::Click("[data-dnacalc='classic-print-preview'] button:first-child"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Finished")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", "1"),
+            Check::Text("[data-cell=A3]", "Previewed"),
+            Check::Text("[data-cell=A4]", "Printed"),
+            Check::Js("one page was printed once", "JSON.stringify(window.__printed) === '[1]'"),
+            Check::Absent("classic-print-preview"),
+        ],
+    },
+    // dc-95izh (U0.22): a window follows the person's own settings from its first view, and settings that cannot be
+    // read are left alone until the person decides.
+    Case {
+        name: "A window opens on the views its person saved, and unreadable settings can be reset",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+            Action::Wait(Check::Js("another window saved an arrangement", r#"
+                (() => {
+                    localStorage.setItem('dna.workspace/1', JSON.stringify({ schema: 'dna.workspace/1', revision: 1,
+                        arrangement: { schema: 'dna.arrangement/1', id: 'chosen', name: 'Chosen', views: ['map', 'classic'],
+                            first: 'map', switch: true, configure: true } }));
+                    return true;
+                })()"#)),
+            Action::Reload,
+            RECOVERY_WORKBOOK_READY,
+            Action::Wait(Check::Attr("[data-command='view.map']", "aria-pressed", "true")),
+            Action::Wait(Check::Js("only the chosen views are offered, in their order",
+                "[...document.querySelectorAll('.dna-book-view')].map(b => b.dataset.command).join() === 'view.map,view.classic'")),
+            Action::Click("[data-command='view.classic']"),
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+            Action::Wait(Check::Js("the settings are damaged", "(localStorage.setItem('dna.workspace/1', '{'), true)")),
+            Action::Reload,
+            Action::Wait(Check::Rendered("settings-bar", true)),
+            Action::Wait(Check::Js("the damaged text is kept", "localStorage.getItem('dna.workspace/1') === '{'")),
+            Action::Click("[data-command='arrange.reset-settings']"),
+            Action::Wait(Check::Absent("settings-bar")),
+            Action::Click("[data-command='arrange.dismiss']"),
+        ],
+        checks: &[
+            Check::Absent("settings-outcome"),
+            Check::Js("Default is back", "__dnaProbe().arrangement.source === 'default' && __dnaProbe().arrangement.settings === 'saved'"),
+            Check::Js("the store holds settings that choose nothing", "(() => {
+                const held = JSON.parse(localStorage.getItem('dna.workspace/1'));
+                localStorage.removeItem('dna.workspace/1');
+                return held.arrangement === undefined;
+            })()"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 547;
+const DIALOG_CASES: usize = 550;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -20823,7 +20968,7 @@ const PASTE_MENU_SOURCE: &[Action] = &[
     Action::Keys("grid", "\u{e03a}hba"),
     Action::Wait(Check::Js(
         "the copied cell has a visible border",
-        "getComputedStyle(document.querySelector('[data-cell=A2]')).borderBottomColor !== 'rgba(0, 0, 0, 0)'",
+        reading_lines!(r#"return line('A2', 'bottom') !== 'none';"#),
     )),
     Action::Keys("grid", "\u{e009}c\u{e000}"),
     Action::Wait(Check::TextContains("strip", "Copied worksheet cells")),
@@ -24934,4 +25079,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("blocks-menu-toolbars", 544),
     dialog_single_case("classic-cell-look", 545),
     dialog_single_case("classic-macro-input-box", 546),
+    dialog_single_case("classic-tab-color", 547),
+    dialog_single_case("classic-macro-page-work", 548),
+    dialog_single_case("arrangement-settings", 549),
 ];

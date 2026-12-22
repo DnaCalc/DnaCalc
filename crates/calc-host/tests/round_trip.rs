@@ -34608,3 +34608,81 @@ fn dc_s2xup__trend_fills_fit_the_seed_values_as_excel_autofill_does() {
         }
     }
 }
+
+/// A merge the file holds blocks a spill as one made here does, and the spill takes its cells
+/// once they are unmerged (dc-0hs9q).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_0hs9q__an_imported_merge_blocks_a_spill() {
+    use calc_host::WorkbookCommand as W;
+    let bytes = package_with_part("xl/worksheets/sheet1.xml", |xml| {
+        xml.replace(
+            "</worksheet>",
+            r#"<mergeCells count="1"><mergeCell ref="A2:B2"/></mergeCells></worksheet>"#,
+        )
+    });
+    let mut book = session(&bytes);
+    let s = book.host().sheets()[0].id();
+    let merge = GridArea::new(at(s, "A2"), at(s, "B2")).unwrap();
+    assert_eq!(book.host().merged_areas(s), [merge]);
+    enter(&mut book, at(s, "A1"), "={1;2;3}");
+    enter(&mut book, at(s, "D1"), "=SUM(A1:A3)");
+    let shown = |book: &HostSession| {
+        ["A1", "D1"].map(|address| session_calculated(book, at(s, address)))
+    };
+    let blocked = [(); 2].map(|()| Some(CalcValue::error(calc_host::value::WorksheetErrorCode::Spill)));
+    let spilled = [1.0, 6.0].map(|value| Some(CalcValue::number(value)));
+    assert_eq!(shown(&book), blocked, "imported");
+    let areas = vec![merge];
+    assert!(book.dispatch(SkinIntent::Command(W::UnmergeCells { areas: areas.clone() })).accepted());
+    assert_eq!(shown(&book), spilled, "unmerged");
+    assert!(book.dispatch(SkinIntent::Command(W::MergeCells { areas, across: false })).accepted());
+    assert_eq!(shown(&book), blocked, "merged");
+}
+
+/// Under precision as displayed, a new number format rounds a formula's value again and its
+/// readers follow, and a calculated save rounds as the workbook does (dc-c9oeh).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_c9oeh__precision_as_displayed_follows_the_format_and_the_save() {
+    use calc_host::{CalculatedSaveProgress as P, FormatPatch, WorkbookCommand as W};
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    let (b1, c1) = (at(s, "B1"), at(s, "C1"));
+    enter(&mut book, b1, "=1/3");
+    enter(&mut book, c1, "=B1*100");
+    let format = |book: &mut HostSession, code: &str| {
+        let patch = FormatPatch {
+            number_format: Some(code.into()),
+            ..Default::default()
+        };
+        let areas = vec![GridArea::new(b1, b1).unwrap()];
+        assert!(book.dispatch(SkinIntent::Command(W::FormatCells { areas, patch })).accepted());
+    };
+    format(&mut book, "0.0");
+    assert!(book.dispatch(SkinIntent::SetDisplayedPrecision).accepted());
+    let n = |value| Some(CalcValue::number(value));
+    assert_eq!(session_calculated(&book, b1), n(0.3));
+    assert_eq!(session_calculated(&book, c1), n(30.0));
+    format(&mut book, "0.00");
+    assert_eq!(session_calculated(&book, b1), n(0.33));
+    assert_eq!(session_calculated(&book, c1), n(33.0));
+
+    let mut save = book.prepare_calculated_save(&SavePolicy::default()).unwrap();
+    for _ in 0..1000 {
+        if save.advance(book.host(), calc_engine::WorkBudget::evaluations(1)) != P::Calculating {
+            break;
+        }
+    }
+    assert_eq!(save.progress(), P::Ready, "{:?}", save.error());
+    let mut bytes = Vec::new();
+    book.finish_calculated_save(save).unwrap().write(&mut bytes).unwrap();
+    let reopened = session(&bytes);
+    let t = reopened.host().sheets()[0].id();
+    for (address, expected) in [("B1", 0.33), ("C1", 33.0)] {
+        let ProjectedValue::FileCached(cache) = value(reopened.host(), at(t, address)) else {
+            panic!("{address} has no saved value");
+        };
+        assert_eq!(cache.value(), &cached_of(&CalcValue::number(expected)), "{address}");
+    }
+}

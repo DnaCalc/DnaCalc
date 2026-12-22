@@ -677,7 +677,7 @@ pub(super) fn scroll_to(session: Session, rows: bool, offset: f64) {
     position.move_to(session, target, false);
 }
 
-pub(super) fn commands(view: &calc_skin::ViewId, session: Session) -> [ViewCommand; 8] {
+pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCommand; 8] {
     [
         ("grid.page-down", "Page Down", "PageDown", Axis::Row, true, false),
         ("grid.page-up", "Page Up", "PageUp", Axis::Row, false, false),

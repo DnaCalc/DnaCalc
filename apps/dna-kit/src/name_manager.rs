@@ -6,7 +6,7 @@ use crate::{Invocation, Live, Seam, Session, ViewCommand};
 use calc_skin::grid::Key;
 use calc_skin::{
     Batch, Change, InventoryItem, InventoryKind, ModelChange, ModelPropertyDiff, NameChange,
-    NameScope, Revision, SourceRef, ViewId, query,
+    NameScope, Revision, SourceRef, query,
 };
 use leptos::prelude::*;
 
@@ -98,7 +98,7 @@ fn target(session: Session) -> Result<Target, String> {
     })
 }
 
-pub(crate) fn commands(view: &ViewId, session: Session) -> [ViewCommand; 1] {
+pub(crate) fn commands(view: &crate::view::Scope, session: Session) -> [ViewCommand; 1] {
     [ViewCommand::new(
         view,
         CHANGE,

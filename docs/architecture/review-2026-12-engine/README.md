@@ -6,32 +6,33 @@ The owner's request, 22 December 2026: start carefully. Repairs and baselines co
 
 ## Where the findings stand
 
-Each finding was written as a test that states the right answer and run in a debug build at 2dd2bd5eb on 22 December 2026. All 16 tested findings are still present. None had been fixed since the review's newer snapshot, because nothing in calc-fml or calc-engine changed after it.
+Each finding was written as a test that states the right answer and run in a debug build at 2dd2bd5eb on 22 December 2026. All 16 tested findings were still present then. None had been fixed since the review's newer snapshot, because nothing in calc-fml or calc-engine changed after it.
 
-The tests are in `crates/calc-engine/tests/engine_review.rs`, each ignored with its bead. F2's and A2's are in their beads, because they need calc-fml's private test helpers. Run them with:
+All but A2 were repaired the same day, and their tests now run with the ordinary ones, in `crates/calc-engine/tests/engine_review.rs`. F2's is `review_f2_a_function_valued_map_waits_in_place` in `crates/calc-fml/src/eval/run/tests/retry.rs`, because it needs calc-fml's private helpers. A2's is in its bead. Run them with:
 
 ```
-cargo test -p calc-engine --test engine_review -- --ignored
+cargo test -p calc-engine --test engine_review
+cargo test -p calc-fml --lib retry
 ```
 
-| Finding | What goes wrong | Bead |
-|---|---|---|
-| B1 | Two formulas over different sheet spans can share one binding: 6 and 6 instead of 6 and 5 | dc-05w1k |
-| B2 | `SUM([Qty])` in a second table gives the first table's sum | dc-05w1k |
-| G1 | A formula stops following a cell it still depends on: 11 instead of 14 | dc-s9rw2 |
-| G2 | After calculating one sheet, the engine reports no work while another sheet is out of date | dc-ubtbx |
-| G3 | A resized table does not reach the formulas that read it. The desktop hides this by rebuilding the engine | dc-gxxk3 |
-| A3 | That rebuild sets the thread count back to one | dc-gxxk3 |
-| G4 | A blank merged area does not block a spill | dc-0hs9q |
-| N1 | A calculation made for a save ignores precision as displayed | dc-c9oeh |
-| N2 | Under that setting, a new number format leaves the old rounded number | dc-c9oeh |
-| R1 | Copying a formula turns `SUM(Ja:Ma!$A$1)` into `SUM($A$1)` | dc-pt9uz |
-| R2 | `SUM(Data!C:C)` is read as R1C1 on entry | dc-acjxx |
-| R3 | An accented letter before a forced add-in call moves its prefix | dc-z5d6w |
-| F1 | `SUM(INDIRECT("B2:B3")*10)` gives 55 instead of 100 when B3 is calculated late | dc-6l85e |
-| F2 | MAP called through a name in LET fails when a cell is late | dc-ns39b |
-| F3 | WEEKNUM over an array gives 11 or #NUM! depending on how the work is sliced | dc-nkkyu |
-| A2 | A full formula trace does not say it left steps out | dc-jbvqq |
+| Finding | What went wrong | Bead | State |
+|---|---|---|---|
+| B1 | Two formulas over different sheet spans can share one binding: 6 and 6 instead of 6 and 5 | dc-05w1k | repaired |
+| B2 | `SUM([Qty])` in a second table gives the first table's sum | dc-05w1k | repaired |
+| G1 | A formula stops following a cell it still depends on: 11 instead of 14 | dc-s9rw2 | repaired |
+| G2 | After calculating one sheet, the engine reports no work while another sheet is out of date | dc-ubtbx | repaired |
+| G3 | A resized table does not reach the formulas that read it. The desktop hides this by rebuilding the engine | dc-gxxk3 | repaired |
+| A3 | That rebuild sets the thread count back to one | dc-gxxk3 | repaired |
+| G4 | A blank merged area does not block a spill | dc-0hs9q | repaired |
+| N1 | A calculation made for a save ignores precision as displayed | dc-c9oeh | repaired |
+| N2 | Under that setting, a new number format leaves the old rounded number | dc-c9oeh | repaired |
+| R1 | Copying a formula turns `SUM(Ja:Ma!$A$1)` into `SUM($A$1)` | dc-pt9uz | repaired |
+| R2 | `SUM(Data!C:C)` is read as R1C1 on entry | dc-acjxx | repaired |
+| R3 | An accented letter before a forced add-in call moves its prefix | dc-z5d6w | repaired |
+| F1 | `SUM(INDIRECT("B2:B3")*10)` gives 55 instead of 100 when B3 is calculated late | dc-6l85e | repaired |
+| F2 | MAP called through a name in LET fails when a cell is late | dc-ns39b | repaired |
+| F3 | WEEKNUM over an array gives 11 or #NUM! depending on how the work is sliced | dc-nkkyu | repaired |
+| A2 | A full formula trace does not say it left steps out | dc-jbvqq | open |
 
 One doubt: B1's example names its sheets A, B and C. Excel may read such names in an unquoted span as something other than sheets (dc-0qa7k), so its expected 6 and 5 need Excel's answer. The fault itself does not: the two formulas share a binding, and the traced calculation separates them.
 
@@ -48,8 +49,7 @@ Not tested as faults:
 The wrong answers above come before any optimization. An optimization that reuses a binding or a dependency would otherwise build on B1, B2 or G1 and hide them.
 
 - First: dc-05w1k and dc-s9rw2, which the optimizations depend on. Then dc-ubtbx, dc-0hs9q, dc-c9oeh, dc-pt9uz, dc-gxxk3, dc-acjxx, dc-z5d6w.
-- F1, F2 and F3 change `calc-fml/src/eval/run.rs`. They wait for dc-eq4wc, the function sweep that owns that file now.
-- F1's repair is also the ground for the evaluator rework R5 and R6 (dc-hsa5.20.6 to .8): a suspended operation must be kept as unfinished work, not as a value. Repair it in that direction, without starting the rework.
+- F1, F2 and F3 changed `calc-fml/src/eval/run.rs` (722c723d9 and 2dab6017b). An operation over a late cell is now kept as work to run, not as a value, which is also the ground for the evaluator rework R5 and R6 (dc-hsa5.20.6 to .8).
 
 **Exit:** every ignored test passes with its ignore removed, and the oracle corpus and the function bank have lost nothing.
 
