@@ -164,12 +164,17 @@
     min-inline-size: 100%;
     font-size: calc(1em * var(--dna-worksheet-scale, 1));
 }
-.dna-sheet-objects { position: absolute; overflow: hidden; pointer-events: none; z-index: 2; }
+.dna-sheet-objects, .dna-sheet-selection { position: absolute; overflow: hidden; pointer-events: none; z-index: 2; }
+/* The selection (selection_layer): Excel darkens every selected cell but the active one, text and grid lines too. */
+.dna-sheet-selection > * { position: absolute; box-sizing: border-box; }
+.dna-selection-shade { background: var(--dna-selection-shade, color-mix(in srgb, var(--dna-ink) 22%, transparent)); }
+.dna-selection-box { border: 0 solid var(--dna-accent-ink); }
+.dna-selection-handle { background: var(--dna-accent-ink); box-shadow: -1px -1px var(--dna-paper); }
 /* Pinned drawings stay above their own pane's sticky cells. */
-.dna-sheet-objects:is([data-object-pane="corner"], [data-object-pane="top"], [data-object-pane="left"]) {
+:is(.dna-sheet-objects, .dna-sheet-selection):is([data-object-pane="corner"], [data-object-pane="top"], [data-object-pane="left"]) {
     z-index: 7;
 }
-.dna-sheet-objects[data-object-pane="corner"] { z-index: 9; }
+:is(.dna-sheet-objects, .dna-sheet-selection)[data-object-pane="corner"] { z-index: 9; }
 .dna-sheet-object {
     position: absolute;
     display: block;
@@ -441,7 +446,20 @@
 .dna-sheet tbody td {
     --dna-cell-drop: clamp(0px, calc(var(--dna-sheet-row, 20px) - 3px), 2px);
     padding-block-start: var(--dna-cell-drop);
-    line-height: max(0px, min(calc(var(--dna-cell-line, calc(20px * var(--dna-worksheet-scale, 1))) - 3px), calc(var(--dna-sheet-row, 20px) - 3px)));
+    --dna-cell-full: calc(var(--dna-cell-line, calc(20px * var(--dna-worksheet-scale, 1))) - 3px);
+    --dna-cell-room: max(0px, calc(var(--dna-sheet-row, 20px) - 3px));
+    line-height: min(var(--dna-cell-full), var(--dna-cell-room));
+}
+/* In a row lower than its text Excel keeps the edge that the text is aligned to: the bottom, or the top. The line
+   gets as much lower as leaves the text's middle where it is in a high enough row, and padding takes the rest. */
+.dna-sheet tbody td:not(.dna-valign-center, .dna-valign-distributed, :has(> .dna-wrapped-text)) {
+    --dna-cell-lead: max(0px, min(var(--dna-cell-full), calc(2 * var(--dna-cell-room) - var(--dna-cell-full))));
+    --dna-cell-rest: min(calc((var(--dna-cell-full) - var(--dna-cell-lead)) / 2), calc(var(--dna-cell-room) - var(--dna-cell-lead)));
+    line-height: var(--dna-cell-lead);
+    padding-block-end: var(--dna-cell-rest);
+}
+.dna-sheet tbody td:is(.dna-valign-top, .dna-valign-justify):not(:has(> .dna-wrapped-text)) {
+    padding-block: calc(var(--dna-cell-drop) + var(--dna-cell-rest)) 0;
 }
 /* These fill the cell's whole height themselves. */
 .dna-sheet td > :is(.dna-wrapped-text, .dna-incoming-text) { margin-block-start: calc(-1 * var(--dna-cell-drop, 0px)); }
@@ -615,21 +633,17 @@
   background-size: 2px 100%; background-repeat: no-repeat; background-position: left;
 }
 .dna-sheet .dna-sheet-paned .dna-frozen-row-edge { border-block-end-color: var(--dna-ink-2); }
-.dna-sheet .dna-selected:not(.dna-active) {
-    background: color-mix(in srgb, var(--dna-accent-ink) 12%, var(--dna-sheet-cell-fill, var(--dna-paper)));
-}
-.dna-sheet .dna-active { outline: 2px solid var(--dna-accent-ink); outline-offset: -2px; }
 .dna-sheet td:has(> .dna-fill-handle):not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
-.dna-fill-handle {
+.dna-sheet .dna-fill-handle {
     position: absolute;
     inset-inline-end: 0;
     inset-block-end: 0;
     inline-size: 7px;
     block-size: 7px;
     padding: 0;
-    border: 1px solid var(--dna-paper);
+    border: 0;
     border-radius: 0;
-    background: var(--dna-accent-ink);
+    background: none;
     cursor: crosshair;
     touch-action: none;
 }
@@ -759,8 +773,8 @@
 }
 .dna-sheet :is(.dna-align-center, .dna-align-across) { text-align: center; }
 .dna-sheet .dna-extend-across { overflow: visible; }
-.dna-across-text { display: block; position: relative; z-index: 1; pointer-events: none; overflow: hidden; }
-.dna-overflow-text { display: flex; box-sizing: border-box; position: relative; z-index: 1; pointer-events: none; overflow: hidden; }
+.dna-across-text { display: block; position: relative; z-index: 1; pointer-events: none; overflow: clip visible; }
+.dna-overflow-text { display: flex; box-sizing: border-box; position: relative; z-index: 1; pointer-events: none; overflow: clip visible; }
 .dna-overflow-text > span { flex: none; }
 /* Turned or stacked text (alignment::turned_text). It may go on over an empty cell beside it, never over the next row. */
 .dna-sheet td.dna-turned:not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
@@ -780,12 +794,16 @@
 /* Text from a cell left of this pane or of the drawn columns. It is a picture of that cell's text, so it stays out of
    this cell's own text. */
 .dna-sheet td:has(> .dna-incoming-text) { overflow: visible; }
-.dna-sheet .dna-incoming-text { display: flex; box-sizing: border-box; position: relative; z-index: 1; pointer-events: none; overflow: hidden; }
+.dna-sheet .dna-incoming-text { display: flex; box-sizing: border-box; position: relative; z-index: 1; pointer-events: none; overflow: clip visible; }
 .dna-incoming-text > span { flex: none; }
 .dna-incoming-text > span::before { content: attr(data-text); }
 .dna-sheet .dna-align-fill { text-align: left; }
 .dna-width-probe { position: absolute; width: max-content; visibility: hidden; }
-.dna-sheet .dna-fit-text { display: block; overflow: hidden; white-space: pre; }
+.dna-sheet .dna-fit-text { display: block; overflow: clip visible; white-space: pre; }
+/* Two pixels more for a number (alignment::NUMBER_SLACK), on the side away from its edge. */
+.dna-sheet .dna-number > .dna-fit-text { margin-inline: 0 -2px; }
+.dna-sheet .dna-number.dna-align-right > .dna-fit-text { margin-inline: -2px 0; }
+.dna-sheet .dna-number.dna-align-center > .dna-fit-text { margin-inline: -1px; }
 .dna-sheet .dna-align-justify { text-align: justify; }
 .dna-sheet .dna-align-distributed {
     text-align: justify;
