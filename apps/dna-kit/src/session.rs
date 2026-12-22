@@ -1670,8 +1670,8 @@ impl Session {
         self.arrangement.with(|now| now.as_ref().is_none_or(|now| now.offers(view)))
     }
 
-    /// Whether the window may open the panel.
-    pub fn offers_dock(self, command: &str) -> bool {
+    /// Whether the command opens something this window offers. True for every command that opens no view or tool.
+    pub fn offers_command(self, command: &str) -> bool {
         self.arrangement.track();
         !self.inner().withheld.borrow().contains_key(command)
     }

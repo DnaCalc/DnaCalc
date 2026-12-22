@@ -54,7 +54,7 @@ Defined in `crates/calc-skin/src/wire.rs`.
 | `ResetTiles` |  | 1.0 |  |  |
 | `Select` | `selection: Selection`, `client_seq: u64` | 1.0 |  |  |
 | `Navigate` | `Target` | 1.0 |  |  |
-| `ReportScroll` | `sheet: Sheet`, `row: u32`, `column: u32`, `client_seq: u64` | 1.0 |  | The page's settled scroll position of `sheet` (HOST_LAYERS 5.7): the 1-based top left cell, sequenced by the client. |
+| `ReportScroll` | `sheet: Sheet`, `row: u32`, `column: u32`, `client_seq: u64`, `workbook?: Option<WorkbookId>` | 1.0 |  | The page's settled scroll position of `sheet` (HOST_LAYERS 5.7): the 1-based top left cell, sequenced by the client. |
 | `AskScroll` | `sheet: Sheet` | 1.0 |  | Ask where the runtime holds this connection's window scrolled on `sheet` (a reloaded page restores it). |
 | `ReviewMacro` | `procedure?: Option<String>` | 1.0 |  |  |
 | `Preview` | `batch: Batch`, `depth: PreviewDepth` | 1.0 |  |  |

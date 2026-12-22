@@ -45,6 +45,9 @@ const STATE: &str = "dnacalc-function-work/1";
 /// How often a question is asked that fails for a reason of its own.
 const TRIES: u32 = 3;
 const REPAIRS: usize = 3;
+/// After so many questions that kept Excel busy a run asks no more: the service closes for
+/// everyone at six within the hour.
+const SLOW_ONES: usize = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -392,6 +395,9 @@ fn ask_step(work: &mut Work, client: &Client, patience: &Patience, bench: &mut d
         if work.items(open).is_empty() && trouble.is_none() {
             break;
         }
+        if slow_formulas(&bench.slow_path()).len() >= slow.len() + SLOW_ONES {
+            return Err(End::Later("some questions kept Excel busy: the others are asked later".to_owned()));
+        }
         if let Some(why) = trouble {
             round += 1;
             if round >= patience.rounds {
@@ -409,6 +415,7 @@ fn ask_step(work: &mut Work, client: &Client, patience: &Patience, bench: &mut d
 /// Asks every open question once, saving after each group; ends early at a trouble of the
 /// service, which it returns.
 fn ask_once(work: &mut Work, client: &Client, wait: Duration, bench: &mut dyn Bench) -> Result<Option<Failure>, End> {
+    let known = slow_formulas(&bench.slow_path()).len();
     for at in 0..work.batches.len() {
         if work.batches[at].used == Use::Closed {
             continue;
@@ -456,7 +463,8 @@ fn ask_once(work: &mut Work, client: &Client, wait: Duration, bench: &mut dyn Be
                     "Excel ended on {formula}: look at it and at the cells of its sheet before asking more"
                 )));
             }
-            if trouble.is_some() {
+            let slow = slow_formulas(&bench.slow_path()).len() >= known + SLOW_ONES;
+            if trouble.is_some() || slow {
                 return Ok(trouble);
             }
         }
@@ -985,6 +993,8 @@ pub fn run(args: &[String]) -> ExitCode {
         }
     }
 }
+
+pub mod sweep;
 
 #[cfg(test)]
 mod tests;
