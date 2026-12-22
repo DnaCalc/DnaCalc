@@ -9,7 +9,7 @@ use crate::spill::{Spill, SpillIndex};
 use calc_doc_model::{AuthoredRevision, CellInput, FileCached, ModelRoot};
 use calc_fml::{CalcEnvironment, CompiledPlan, FormulaInstance, PlanCache};
 use calc_value::{CellKey, GridArea, IdAllocator, NameId, NodeId, NumericMode, SheetId};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::hash::BuildHasherDefault;
 use std::sync::Arc;
@@ -1654,7 +1654,10 @@ impl EngineState {
         self.pending = nodes.into_iter().collect();
     }
 
-    /// Replaces the dynamic prerequisites of a live node and files them in the graph.
+    /// Replaces the dynamic prerequisites of a live node and files them in the graph. The index
+    /// holds one edge for a cell or an area however many reasons the node has to read it, so an
+    /// edge goes only when neither the placed references nor the new dynamic ones need it
+    /// (dc-s9rw2): the index is always the union of the two lists.
     pub(crate) fn set_dynamic(&mut self, node: NodeId, dynamic: Vec<Prerequisite>) {
         if let Some(record) = self
             .nodes
@@ -1668,7 +1671,9 @@ impl EngineState {
                 return;
             }
             let old = std::mem::replace(&mut record.dynamic, dynamic);
-            self.index.remove(node, &old);
+            let placed = record.prerequisites.as_deref().unwrap_or_default();
+            self.index
+                .remove(node, &no_longer_read(old, [placed, &record.dynamic]));
             self.index.insert(node, &record.dynamic);
         }
     }
@@ -1720,7 +1725,10 @@ impl EngineState {
             .filter(|record| record.id == node)
             .ok_or(PrerequisiteError::UnknownNode(node))?;
         if let Some(old) = record.prerequisites.take() {
-            self.index.remove(node, &old);
+            self.index.remove(
+                node,
+                &no_longer_read(old, [&prerequisites, &record.dynamic]),
+            );
         }
         self.index.insert(node, &prerequisites);
         record.prerequisites = Some(prerequisites);
@@ -2032,6 +2040,18 @@ impl EngineState {
     }
 }
 
+/// The prerequisites of `old` that none of the lists `still` holds: the edges to take out of the
+/// index when `old` is replaced.
+fn no_longer_read(mut old: Vec<Prerequisite>, still: [&[Prerequisite]; 2]) -> Vec<Prerequisite> {
+    if old.len().saturating_mul(still[0].len() + still[1].len()) <= 1024 {
+        old.retain(|edge| !still.iter().any(|list| list.contains(edge)));
+    } else {
+        let still: HashSet<Prerequisite> = still.into_iter().flatten().copied().collect();
+        old.retain(|edge| !still.contains(edge));
+    }
+    old
+}
+
 /// Issues a node ID. [`IdAllocator::issue`] refuses only when every one of its `u32::MAX` slots is
 /// live or retired: about four billion formulas held at once, or every slot issued about four
 /// billion times. Like a collection's capacity overflow, that panics instead of returning a
@@ -2043,6 +2063,90 @@ pub(crate) fn issue_node_id(ids: &mut IdAllocator<NodeId>) -> NodeId {
 #[cfg(test)]
 mod binding_tests {
     use super::*;
+
+    /// dc-s9rw2: whatever order a node's placed and dynamic prerequisites are replaced in, the
+    /// reverse index finds the readers a scan of both lists finds. The areas are equal, partly
+    /// overlapping, nested and one cell wide, so one cell is read for several reasons at once.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_index_is_the_union_of_placed_and_dynamic_prerequisites() {
+        use crate::graph::{AxisInterval, SheetSpan};
+        use calc_doc_model::{Axis, CellInput, FormulaText, SheetEntry, SheetKey, SheetName};
+        use calc_value::{ExcelText, GridArea};
+        let excel = ExcelText::from_interop_assignment;
+        let mut ids = IdAllocator::<SheetId>::new();
+        let sheets: Vec<SheetId> = (0..2).map(|_| ids.issue().unwrap()).collect();
+        let s = sheets[0];
+        let entries = sheets.iter().zip(1u32..).map(|(id, key)| {
+            let name = SheetName::new(excel(&format!("Sheet{key}"))).unwrap();
+            let visible = calc_doc_model::SheetVisibility::Visible;
+            SheetEntry::new(*id, SheetKey::new(key), name, visible)
+        });
+        let at = |row, column| CellKey::new(s, row, column).unwrap();
+        let formula = CellInput::Formula(FormulaText::new(excel("1")).unwrap());
+        let root = ModelRoot::with_definitions(
+            AuthoredRevision::new(0),
+            entries.collect(),
+            vec![(at(9, 9), formula.clone()), (at(9, 10), formula)],
+            Default::default(),
+            calc_doc_model::Definitions::new(vec![], vec![], vec![], []),
+        )
+        .unwrap();
+        let area =
+            |top, left, bottom, right| GridArea::new(at(top, left), at(bottom, right)).unwrap();
+        let choices = [
+            Prerequisite::Cell(at(2, 1)),
+            Prerequisite::Area(area(2, 1, 2, 1)),
+            Prerequisite::Area(area(2, 1, 3, 1)),
+            Prerequisite::Area(area(1, 1, 3, 2)),
+            Prerequisite::Area(area(3, 1, 5, 3)),
+            Prerequisite::Cell(at(3, 3)),
+            Prerequisite::AxisValue(AxisInterval::new(s, Axis::Rows, 2, 3).unwrap()),
+            Prerequisite::AxisValue(AxisInterval::new(s, Axis::Columns, 1, 2).unwrap()),
+            Prerequisite::SheetSpan(SheetSpan::new(area(2, 1, 3, 1), sheets[1])),
+        ];
+        let mut state = EngineState::new(&root);
+        let nodes: Vec<NodeId> = state.nodes().map(FormulaNode::id).collect();
+        assert_eq!(nodes.len(), 2);
+        let mut draw = 0x2545_f491_4f6c_dd1du64;
+        for step in 0..600 {
+            draw ^= draw << 13;
+            draw ^= draw >> 7;
+            draw ^= draw << 17;
+            let node = nodes[(draw & 1) as usize];
+            let list: Vec<Prerequisite> = choices
+                .iter()
+                .enumerate()
+                .filter(|(bit, _)| (draw >> (8 + 2 * bit)) & 3 == 0)
+                .map(|(_, edge)| *edge)
+                .collect();
+            match (draw >> 1) & 7 {
+                0 => state.unbind_node(node),
+                1..=3 => state.set_prerequisites(&root, node, list).unwrap(),
+                _ => state.set_dynamic(node, list),
+            }
+            for row in 1..=6 {
+                for column in 1..=4 {
+                    let cell = at(row, column);
+                    let mut scanned: Vec<CellKey> = state
+                        .nodes()
+                        .filter(|node| {
+                            let placed = node.prerequisites().unwrap_or_default();
+                            let mut reads = placed.iter().chain(node.dynamic_prerequisites());
+                            reads.any(|edge| edge.covers(cell))
+                        })
+                        .map(FormulaNode::anchor)
+                        .collect();
+                    scanned.sort();
+                    assert_eq!(
+                        state.dependents_at(&root, cell),
+                        scanned,
+                        "step {step} {cell:?}"
+                    );
+                }
+            }
+        }
+    }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

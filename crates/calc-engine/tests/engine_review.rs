@@ -455,7 +455,6 @@ fn r3__text_before_a_forced_call_does_not_move_its_prefix() {
 
 /// G1: dropping the dynamic reason for a dependency leaves the static one.
 #[test]
-#[ignore = "dc-s9rw2"]
 fn g1__a_static_dependency_outlives_the_dynamic_one() {
     let (ids, entries) = sheets(&["S"]);
     let s = ids[0];
