@@ -5,7 +5,7 @@
 use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy, blank_package};
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::{WorkbookPort, query::Query};
-use calc_skin::{Interest, Origin, Packet, ViewId, WritePolicy, query};
+use calc_skin::{Interest, Message, Origin, Packet, ViewId, WorkbookRequest, WritePolicy, query};
 use calc_skin_host::{Connection, SkinHost};
 use dna_kit::{Focus, KeyInput, Live, Registry, Session};
 use leptos::prelude::*;
@@ -79,12 +79,22 @@ impl Page {
 
     /// Carries packets both ways until neither side has anything to say.
     pub fn settle(&self) {
+        self.carry();
+    }
+
+    /// [`Self::settle`], counting the selections the page asked for on the way.
+    pub fn carry(&self) -> usize {
+        let mut selects = 0;
         loop {
             let mut moved = false;
             loop {
                 let Some(packet) = self.sent.borrow_mut().pop_front() else {
                     break;
                 };
+                selects += usize::from(matches!(
+                    packet.envelope.message,
+                    Message::WorkbookRequest(WorkbookRequest::Select { .. } | WorkbookRequest::Navigate(_))
+                ));
                 self.session.deliver(self.port.handle(packet));
                 moved = true;
             }
@@ -94,7 +104,7 @@ impl Page {
                 moved = true;
             }
             if !moved {
-                return;
+                return selects;
             }
         }
     }

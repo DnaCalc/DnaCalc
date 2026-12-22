@@ -910,10 +910,6 @@ fn copy_from_above(session: Session, copy_value: bool) -> Result<(), String> {
 
 /// The grid's commands for `view`, with the keys of the Excel profile. A view that mounts the
 /// grid returns these from `View::commands`.
-/// The worksheets known when Shift+F11 committed; the first summary with another one selects it (Excel activates what it inserts).
-#[derive(Clone, Copy, Default)]
-struct AwaitingNewSheet(StoredValue<Option<Vec<Sheet>>>);
-
 pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> {
     let tab_run = StoredValue::new(None);
     let last_number_format = StoredValue::new(None::<(calc_skin::Stamp, &'static str)>);
@@ -1991,15 +1987,6 @@ fn formula_bar_pointing(
             bridge.show_point_sheet(None, None);
         }
     });
-    Effect::new(move |_| {
-        let awaiting = session.local::<AwaitingNewSheet>().0;
-        let Some(book) = session.summary() else { return };
-        let Some(known) = awaiting.get_value() else { return };
-        if let Some(created) = book.sheets.iter().map(|sheet| sheet.sheet).find(|sheet| !known.contains(sheet)) {
-            awaiting.set_value(None);
-            session.select_cell(Key(created.0, created.1, 1, 1));
-        }
-    });
     Effect::new(move |previous: Option<Option<(Sheet, Sheet)>>| {
         let span = bridge.point_span();
         if previous != Some(span) && (span.is_some() || previous.flatten().is_some())
@@ -2409,12 +2396,10 @@ fn autofit_divider(session: Session, rows: bool, index: u32, reveal: bool, lead:
 }
 
 fn insert_worksheet(session: Session, change: impl FnOnce(Sheet) -> ModelChange) -> Result<(), String> {
-    let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
-        return Err("Select a worksheet cell.".into());
+    let (Some(at), Some(stamp)) = (session.active_sheet(), session.stamp()) else {
+        return Err("Select a sheet first.".into());
     };
-    let known: Vec<Sheet> = session.summary().map(|book| book.sheets.iter().map(|sheet| sheet.sheet).collect()).unwrap_or_default();
-    // Excel activates the worksheet it inserts.
-    session.local::<AwaitingNewSheet>().0.set_value(Some(known));
+    // Excel activates the worksheet it inserts. The host does, and its reply says so.
     session.submit(Batch {
         id: String::new(),
         workbook: Some(stamp.workbook),
@@ -2422,7 +2407,7 @@ fn insert_worksheet(session: Session, change: impl FnOnce(Sheet) -> ModelChange)
         expects: Vec::new(),
         selection_seq: None,
         label: Some("Insert Worksheet".into()),
-        changes: vec![Change::Model(change(Sheet(at.0, at.1)))],
+        changes: vec![Change::Model(change(at))],
     });
     Ok(())
 }

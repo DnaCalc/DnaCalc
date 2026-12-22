@@ -443,6 +443,27 @@ pub struct SheetSummary {
     pub worksheet: bool,
     #[serde(default)]
     pub chart: bool,
+    /// Which kind of hidden: `visible` cannot tell Hidden from VeryHidden. `None` from a host of contract 1.0.
+    #[serde(default)]
+    pub visibility: Option<crate::SheetVisibility>,
+}
+
+impl SheetSummary {
+    /// Whether Unhide offers this sheet. A very hidden sheet is not offered.
+    pub fn can_unhide(&self) -> bool {
+        self.visibility.map_or(!self.visible, |visibility| visibility == crate::SheetVisibility::Hidden)
+    }
+}
+
+/// The reply to a committed change to the workbook's sheets: the stamp it produced, with the sheet and
+/// selection the host left this window on. A client shows them as they are and selects nothing itself.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EditReceipt {
+    pub stamp: Stamp,
+    /// The active sheet: a worksheet or a chart sheet.
+    pub sheet: Option<Sheet>,
+    /// The selection on it. Its `seq` is the one the frame's selection event carries.
+    pub selection: Selection,
 }
 
 /// Excel's status-bar figures over a selection: Count is the cells that are not empty, the
@@ -894,9 +915,14 @@ pub enum ModelChange {
     /// Move the sheet to the one-based `position` of the workbook's sheet order after the move
     /// (the tab menu's Move or Copy, or a dragged tab).
     MoveSheet { sheet: Sheet, position: u32 },
-    /// Delete the sheet (the tab menu's Delete); formulas that read it then read `#REF!`.
-    DeleteSheet { sheet: Sheet },
-    /// Hide or unhide the sheet (the tab menu's Hide and Unhide).
+    /// Delete the sheet (the tab menu's Delete); formulas that read it then read `#REF!`. A preview warns when
+    /// the sheet holds anything, and a commit then needs `confirmed`: the person accepted that warning.
+    DeleteSheet {
+        sheet: Sheet,
+        #[serde(default)]
+        confirmed: bool,
+    },
+    /// Hide or unhide the sheet (the tab menu's Hide and Unhide). A very hidden sheet is refused both ways.
     SetSheetHidden { sheet: Sheet, hidden: bool },
     Enter {
         at: Key,

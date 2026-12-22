@@ -1193,6 +1193,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                     visible: visible(sheet),
                     worksheet: sheet.kind() == SheetKind::Worksheet,
                     chart: sheet.kind() == SheetKind::Chart,
+                    visibility: Some(crate::inventory::visibility(sheet.visibility())),
                 }).collect(),
                 chart_sheet: held.active_chart().map(Sheet::of),
                 edited: stamp.model != state.saved_at.model,

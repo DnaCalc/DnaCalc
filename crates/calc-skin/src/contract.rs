@@ -64,6 +64,7 @@ pub struct Added {
 pub const ADDED: &[Added] = &[
     Added { family: "Operation", variant: "CutCells", minor: 1, feature: None },
     Added { family: "Operation", variant: "ClearCopyMark", minor: 1, feature: None },
+    Added { family: "WorkbookReply", variant: "Receipt", minor: 1, feature: None },
     surface("Message", "Surface"),
     surface("WorkbookRequest", "AnswerSurface"),
     surface("WorkbookRequest", "SurfaceInput"),

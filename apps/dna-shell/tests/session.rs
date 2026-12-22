@@ -5569,7 +5569,7 @@ fn classic_shift_f11_inserts_a_worksheet_before_the_active_one() {
     assert_eq!(sheets.len(), before + 1);
     assert_eq!(sheets[1].sheet, page.sheet, "the original worksheet moved one place right");
     assert_ne!(sheets[0].sheet, page.sheet);
-    // Activating the new worksheet follows the refreshed summary, which a browser case covers.
+    assert_eq!(session.active_sheet(), Some(sheets[0].sheet));
 }
 
 /// Native-only: Ctrl+Shift+End and Ctrl+Shift+Home extend the selection from its active cell to the worksheet boundary.

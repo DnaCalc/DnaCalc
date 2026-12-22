@@ -600,6 +600,76 @@ pub struct LoadedWorkbook {
     fixed_names: Vec<String>,
 }
 
+/// [`LoadedWorkbook::sheet_rename_metadata_supported`] for one sheet of `package`.
+pub(crate) fn rename_metadata_supported(package: &Package, sheet: &LoadedSheet) -> bool {
+    if let Some(rels) = package.relationships_of(Some(sheet.part().name())) {
+        for r in rels.items() {
+            let kind = r.kind.rsplit('/').next().unwrap_or("");
+            if ![
+                "printerSettings",
+                "image",
+                "customProperty",
+                "drawing",
+                "table",
+                "comments",
+                "threadedComment",
+                "vmlDrawing",
+            ]
+            .contains(&kind)
+            {
+                return false;
+            }
+            if kind == "drawing" {
+                let Some(part) = r.resolved.as_deref() else {
+                    return false;
+                };
+                let Ok(bytes) = package.read_part(part) else {
+                    return false;
+                };
+                let text = String::from_utf8_lossy(&bytes);
+                // Excel writes `macro=""` on every frame; a value names a macro or a cell.
+                let valued = |attribute: &str| {
+                    text.match_indices(&format!("{attribute}=\""))
+                        .any(|(at, found)| !text[at + found.len()..].starts_with('"'))
+                };
+                if ["textlink", "fLink", "macro"].iter().any(|n| valued(n))
+                    || ["hlinkClick", "hlinkHover"].iter().any(|n| text.contains(n))
+                {
+                    return false;
+                }
+            }
+        }
+    }
+    let Ok(xml) = package.read_xml(sheet.part().name()) else {
+        return false;
+    };
+    let mut reader = xml.reader();
+    loop {
+        match reader.next_event() {
+            Ok(Some(crate::xml::XmlEvent::Start(e)))
+                if matches!(
+                    e.name.local.as_str(),
+                    "oleObjects"
+                        | "extLst"
+                        | "scenarios"
+                        | "dataConsolidate"
+                        | "customSheetViews"
+                        | "cellWatches"
+                        | "controls"
+                        | "smartTags"
+                        | "webPublishItems"
+                        | "hyperlinks"
+                ) =>
+            {
+                return false;
+            }
+            Ok(None) => return true,
+            Err(_) => return false,
+            _ => {}
+        }
+    }
+}
+
 impl LoadedWorkbook {
     /// Resolve saved worksheet QueryTables to their supported local text connections.
     /// External bytes are read by the host only when a refresh is requested.
@@ -964,72 +1034,7 @@ impl LoadedWorkbook {
         let Some(sheet) = self.sheet(sheet) else {
             return true;
         };
-        if let Some(rels) = self.package.relationships_of(Some(sheet.part().name())) {
-            for r in rels.items() {
-                let kind = r.kind.rsplit('/').next().unwrap_or("");
-                if ![
-                    "printerSettings",
-                    "image",
-                    "customProperty",
-                    "drawing",
-                    "table",
-                    "comments",
-                    "threadedComment",
-                    "vmlDrawing",
-                ]
-                .contains(&kind)
-                {
-                    return false;
-                }
-                if kind == "drawing" {
-                    let Some(part) = r.resolved.as_deref() else {
-                        return false;
-                    };
-                    let Ok(bytes) = self.package.read_part(part) else {
-                        return false;
-                    };
-                    let text = String::from_utf8_lossy(&bytes);
-                    // Excel writes `macro=""` on every frame; a value names a macro or a cell.
-                    let valued = |attribute: &str| {
-                        text.match_indices(&format!("{attribute}=\""))
-                            .any(|(at, found)| !text[at + found.len()..].starts_with('"'))
-                    };
-                    if ["textlink", "fLink", "macro"].iter().any(|n| valued(n))
-                        || ["hlinkClick", "hlinkHover"].iter().any(|n| text.contains(n))
-                    {
-                        return false;
-                    }
-                }
-            }
-        }
-        let Ok(xml) = self.package.read_xml(sheet.part().name()) else {
-            return false;
-        };
-        let mut reader = xml.reader();
-        loop {
-            match reader.next_event() {
-                Ok(Some(crate::xml::XmlEvent::Start(e)))
-                    if matches!(
-                        e.name.local.as_str(),
-                        "oleObjects"
-                            | "extLst"
-                            | "scenarios"
-                            | "dataConsolidate"
-                            | "customSheetViews"
-                            | "cellWatches"
-                            | "controls"
-                            | "smartTags"
-                            | "webPublishItems"
-                            | "hyperlinks"
-                    ) =>
-                {
-                    return false;
-                }
-                Ok(None) => return true,
-                Err(_) => return false,
-                _ => {}
-            }
-        }
+        rename_metadata_supported(&self.package, sheet)
     }
 
     /// Whether a rectangular shift can preserve this sheet's position metadata today.
