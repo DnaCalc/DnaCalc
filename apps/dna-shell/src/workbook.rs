@@ -677,6 +677,7 @@ pub fn probe(session: Session) -> serde_json::Value {
         "companion": session.staged(Slot::Companion).map(|view| view.0),
         "arrangement": arrangement::probe(session),
         "quick_access": quick_access::probe(session),
+        "selection_targets": session.selection_targets(),
         "arranging": arranging::probe(session),
         "file": file_page::probe(session),
         "view_menu": view_menu::probe(session),
@@ -1168,7 +1169,8 @@ pub fn workbook(
                     let tabs = dna_kit::command_bar::profile_tabs(&profile)?;
                     Some(view! {
                         <div class="dna-book-bars dna-deck-ribbon">
-                            {dna_kit::command_bar::ribbon(session, format!("{}/ribbon", session.view().0), tabs,
+                            {dna_kit::command_bar::ribbon_with(session, format!("{}/ribbon", session.view().0), tabs,
+                                dna_kit::command_bar::profile_contextual(&profile),
                                 chrome.deck_folded.into(), Callback::new(move |()| chrome.deck_folded.set(false)))}
                         </div>
                     })

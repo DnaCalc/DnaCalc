@@ -3,7 +3,7 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use calc_skin::grid::{Area, Key, Sheet};
-use calc_skin::{Refusal, SourceRef};
+use calc_skin::{Refusal, SourceRef, WorkbookPort};
 use dna_kit::Focus;
 
 mod page;
@@ -200,6 +200,31 @@ fn paste_special_repeats_each_sheets_copy_and_a_cut_moves_each_sheets_cells() {
     assert!(group.page.press("Ctrl+v", Focus::Stage));
     group.page.settle();
     assert_eq!(group.page.session.stamp().unwrap().model, model);
+}
+
+/// Native-only: runs the Classic shell with its in-process workbook service.
+#[test]
+fn page_setup_changes_every_sheet_of_the_group_but_not_the_print_area() {
+    use calc_skin::{ModelChange, PageOrientation, PageSettings, query::{self, Query}};
+    let group = Group::with(&[(1, 1, "1", "10")]);
+    let session = group.page.session;
+    let target = || dna_kit::dialog::Target::selection(session).unwrap();
+    let submit = |settings| session.submit(target().batch("Page Setup", ModelChange::PageSetup {
+        sheet: group.first, settings: Box::new(settings),
+    }));
+    let landscape = || [group.first, group.between, group.last].map(|sheet| {
+        let answer = group.page.port.ask(query::PageSetupOf { sheet }.request(), page::BUDGET).unwrap();
+        query::PageSetupOf::decode(answer).unwrap().body.orientation == Some(PageOrientation::Landscape)
+    });
+    let turned = PageSettings { orientation: Some(PageOrientation::Landscape), ..Default::default() };
+    group.edit("page setup", || { submit(turned.clone()); }, || assert_eq!(landscape(), [true, false, true]));
+    assert_eq!(landscape(), [false; 3]);
+
+    let model = session.stamp().unwrap().model;
+    submit(PageSettings { print_area: Some("A1:B2".into()), ..turned });
+    group.page.settle();
+    assert_eq!(session.stamp().unwrap().model, model);
+    assert!(matches!(session.last_refusal(), Some(Refusal::NotModelled { .. })));
 }
 
 /// Native-only: runs the Classic shell with its in-process workbook service.

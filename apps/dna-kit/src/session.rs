@@ -234,6 +234,10 @@ fn tick(signal: impl Update<Value = u64>) {
     signal.update(|count| *count = count.wrapping_add(1));
 }
 
+/// What is selected, by kind, for contextual tabs.
+#[derive(Clone, Copy, Default)]
+struct SelectionTargets(RwSignal<Vec<String>>);
+
 impl Session {
     /// A session whose packets leave through `send`. `view` is the view on stage at the start.
     pub fn new(view: ViewId, send: impl Fn(Packet) + 'static) -> Self {
@@ -1578,6 +1582,20 @@ impl Session {
 
     pub(crate) fn registered_page(self, id: &str) -> Option<PageSpec> {
         self.inner().pages.borrow().iter().find(|page| page.id == id).cloned()
+    }
+
+    /// The kinds of thing that are selected now, as a ribbon's contextual tabs name them (`chart`, `picture`,
+    /// `shape`). The work area that holds the selection says so with [`Session::set_selection_targets`].
+    pub fn selection_targets(self) -> Vec<String> {
+        self.local::<SelectionTargets>().0.get()
+    }
+
+    /// See [`Session::selection_targets`]. The same kinds again change nothing.
+    pub fn set_selection_targets(self, kinds: Vec<String>) {
+        let held = self.local::<SelectionTargets>().0;
+        if held.with_untracked(|now| *now != kinds) {
+            held.set(kinds);
+        }
     }
 
     /// The label of a registered command.

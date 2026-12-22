@@ -238,6 +238,51 @@ fn dc_ellhu__the_formatting_bar_sets_shows_and_undoes_every_property() {
     }
 }
 
+/// Native-only: edits through the real workbook service.
+#[test]
+fn dc_coi23__the_buttons_of_home_change_the_cells_and_a_second_press_takes_it_back() {
+    use calc_skin::{TextOrientation, UnderlineStyle, VerticalAlignment};
+    let page = retro();
+    let none = || Value::Null;
+    select(&page, (3, 1), (3, 1));
+    let size = |page: &page::Page| format(page, (3, 1)).font_size;
+    run(&page, "grid.font-size", json!("11")).unwrap();
+    run(&page, "grid.increase-font-size", none()).unwrap();
+    assert_eq!(size(&page).as_deref(), Some("12"));
+    run(&page, "grid.decrease-font-size", none()).unwrap();
+    assert_eq!(size(&page).as_deref(), Some("11"));
+    run(&page, "grid.double-underline", none()).unwrap();
+    assert_eq!(format(&page, (3, 1)).underline, Some(UnderlineStyle::Double));
+    run(&page, "grid.double-underline", none()).unwrap();
+    assert_eq!(format(&page, (3, 1)).underline, Some(UnderlineStyle::None));
+
+    for (command, to) in [("grid.align-top", VerticalAlignment::Top), ("grid.align-middle", VerticalAlignment::Center)] {
+        run(&page, command, none()).unwrap();
+        assert_eq!((format(&page, (3, 1)).vertical, state(&page, command).checked), (Some(to), Reading::Known(true)));
+        run(&page, command, none()).unwrap();
+        assert_eq!((format(&page, (3, 1)).vertical, state(&page, command).checked), (Some(VerticalAlignment::Bottom), Reading::Known(false)));
+    }
+    for (command, to) in [
+        ("grid.angle-counterclockwise", TextOrientation::Degrees(45)), ("grid.angle-clockwise", TextOrientation::Degrees(-45)),
+        ("grid.vertical-text", TextOrientation::Stacked), ("grid.rotate-text-up", TextOrientation::Degrees(90)),
+        ("grid.rotate-text-down", TextOrientation::Degrees(-90)),
+    ] {
+        run(&page, command, none()).unwrap();
+        assert_eq!((format(&page, (3, 1)).orientation, state(&page, command).checked), (Some(to), Reading::Known(true)), "{command}");
+    }
+    run(&page, "grid.rotate-text-down", none()).unwrap();
+    assert_eq!(format(&page, (3, 1)).orientation, Some(TextOrientation::Degrees(0)));
+    run(&page, "grid.center-across-selection", none()).unwrap();
+    assert_eq!(format(&page, (3, 1)).horizontal, Some(HorizontalAlignment::CenterAcrossSelection));
+    assert_eq!(state(&page, "grid.lock-cell").checked, Reading::Known(true));
+    run(&page, "grid.lock-cell", none()).unwrap();
+    assert_eq!((format(&page, (3, 1)).locked, state(&page, "grid.lock-cell").checked), (Some(false), Reading::Known(false)));
+
+    run(&page, "grid.number-format", json!("0.00%")).unwrap();
+    assert_eq!(state(&page, "grid.number-format").value, Reading::Known(StateValue::Text("0.00%".into())));
+    assert!(run(&page, "grid.number-format", json!("Custom")).is_err());
+}
+
 /// Native-only: edits through the real workbook service. The cases are Excel 16.0.20625's own (dc-ellhu).
 #[test]
 fn dc_ellhu__indent_steps_each_cell_and_decimals_follow_the_active_one() {

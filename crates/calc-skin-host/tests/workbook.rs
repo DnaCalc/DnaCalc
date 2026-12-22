@@ -4982,6 +4982,7 @@ fn conditional_fill_reaches_blank_cells_and_refreshes_when_a_distant_input_chang
             areas: vec![source],
             test: ConditionalTest::Formula("=OR(A1>$D$100,ISBLANK(A1))".into()),
             fill_rgb: Some("FFC7CE".into()),
+            look: Default::default(),
             stop_if_true: false,
         }),
     })).unwrap();
@@ -5010,6 +5011,172 @@ fn conditional_fill_reaches_blank_cells_and_refreshes_when_a_distant_input_chang
         | Update::Tiles { watch: changed_id, .. } if *changed_id == watch)));
     assert_eq!(visible(), [amber, amber, pink]);
     assert_eq!(colors(ask(&operator, cells)), [(a1, None), (a2, None), (a3, pink)]);
+}
+
+/// Excel's New Formatting Rule types other than a formula and a cell value, with a whole format, saved and opened again.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_new_rule_of_each_type_dresses_its_cells_and_survives_a_save() {
+    use calc_skin::{BorderLine, CellBorder, ConditionalLook, EdgeStroke};
+    let look = ConditionalLook {
+        font_rgb: Some([0x9C, 0, 6]),
+        bold: Some(true),
+        italic: Some(false),
+        underline: Some(UnderlineStyle::Double),
+        strikethrough: true,
+        number_format: Some("0.00".into()),
+        outline: Some(EdgeStroke { line: BorderLine::Dotted, color: FormatColor::Rgb([0, 0, 255]) }),
+    };
+    // A1:A6 hold 1, 2, 2, 3, 4, 12: the average is 4 and one standard deviation reaches 7.7.
+    for (test, dressed) in [
+        (ConditionalTest::Ranked { bottom: false, count: 2, percent: false }, vec![5, 6]),
+        (ConditionalTest::Ranked { bottom: true, count: 50, percent: true }, vec![1, 2, 3]),
+        (ConditionalTest::Average { below: false, or_equal: false, deviations: 0 }, vec![6]),
+        (ConditionalTest::Average { below: false, or_equal: true, deviations: 0 }, vec![5, 6]),
+        (ConditionalTest::Average { below: true, or_equal: false, deviations: 0 }, vec![1, 2, 3, 4]),
+        (ConditionalTest::Average { below: false, or_equal: false, deviations: 1 }, vec![6]),
+        (ConditionalTest::Average { below: true, or_equal: false, deviations: 1 }, vec![]),
+        (ConditionalTest::Repeated { unique: false }, vec![2, 3]),
+        (ConditionalTest::Repeated { unique: true }, vec![1, 4, 5, 6]),
+    ] {
+        let (host, sheet) = localized_workbook();
+        let operator = port(&host);
+        let at = |row| Key(sheet.0, sheet.1, row, 1);
+        operator.commit(batch(1, ["1", "2", "2", "3", "4", "12"].iter().zip(1..)
+            .map(|(value, row)| enter(at(row), value)).collect())).unwrap();
+        let stamp = operator.ask(query::Summary.request(), BUDGET).unwrap().stamp;
+        let add = |look: &ConditionalLook, id| operator.commit(revised(id, stamp, ModelChange::AddConditionalRule {
+            sheet,
+            rule: Box::new(NewConditionalRule {
+                areas: vec![Area(at(1), at(6))],
+                test: test.clone(),
+                fill_rgb: None,
+                look: look.clone(),
+                stop_if_true: false,
+            }),
+        }));
+        let heavy = ConditionalLook {
+            outline: Some(EdgeStroke { line: BorderLine::Thick, color: FormatColor::Automatic }), ..look.clone()
+        };
+        assert!(matches!(add(&heavy, 2), Err(Refusal::Invalid { .. })));
+        add(&look, 3).unwrap();
+
+        let check = |host: &SkinHost, sheet: Sheet| {
+            let area = Area(Key(sheet.0, sheet.1, 1, 1), Key(sheet.0, sheet.1, 6, 1));
+            let mut found = Vec::new();
+            for cell in ask(&port(host), query::Cells { interest: Interest::Area(area) }).cells {
+                let blue = Some(CellBorder::Line { line: BorderLine::Dotted, rgb: Some([0, 0, 255]) });
+                if cell.font_color == Some([0x9C, 0, 6]) {
+                    found.push(cell.at.2);
+                    let font = cell.font_effects;
+                    assert!(font.bold && !font.italic && font.strikethrough && font.underline == Some(UnderlineStyle::Double));
+                    assert!(cell.text.ends_with(".00"), "{}", cell.text);
+                    assert_eq!([cell.borders.top, cell.borders.right, cell.borders.bottom, cell.borders.left], [blue; 4]);
+                } else {
+                    assert_eq!((cell.font_effects, cell.borders.is_empty()), (Default::default(), true));
+                }
+            }
+            assert_eq!(found, dressed, "{test:?}");
+        };
+        check(&host, sheet);
+        let saved = host.with_session(SelectionCause::Open, |session| {
+            let mut bytes = Vec::new();
+            session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+            bytes
+        });
+        let (opened, sheet) = fixture_with(
+            &saved, HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..HostOptions::default() });
+        check(&opened, sheet);
+    }
+}
+
+/// The same scale, bar and icons as columns F, G and H of Excel's workbook, made here, look as they do there.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn new_scales_bars_and_icons_match_the_ones_in_an_excel_workbook() {
+    use calc_skin::ScaleValue;
+    let (host, sheet) = object_fixture(include_bytes!("../../calc-host/tests/fixtures/dc_6yw/conditional-formats.xlsx"));
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let values = ["4", "9", "1", "7", "3", "10", "6", "2", "8", "5"];
+    operator.commit(batch(1, (20..23).flat_map(|column| values.iter().zip(1..)
+        .map(move |(value, row)| (row, column, *value))).map(|(row, column, value)| enter(at(row, column), value)).collect())).unwrap();
+    for (id, column, test) in [
+        (2, 20, ConditionalTest::ColorScale { points: vec![
+            (ScaleValue::Lowest, [0xFF, 0x71, 0x28]), (ScaleValue::Highest, [0xFF, 0xEF, 0x9C]),
+        ] }),
+        (3, 21, ConditionalTest::DataBar {
+            low: ScaleValue::Lowest, high: ScaleValue::Highest, rgb: [0x63, 0x8E, 0xC6], bar_only: false,
+        }),
+        (4, 22, ConditionalTest::IconSet { set: "3Arrows".into(), reverse: false, icon_only: false }),
+    ] {
+        let stamp = operator.ask(query::Summary.request(), BUDGET).unwrap().stamp;
+        operator.commit(revised(id, stamp, ModelChange::AddConditionalRule {
+            sheet,
+            rule: Box::new(NewConditionalRule {
+                areas: vec![Area(at(1, column), at(10, column))],
+                test, fill_rgb: None, look: Default::default(), stop_if_true: false,
+            }),
+        })).unwrap();
+    }
+    let looks = |column| {
+        let area = Area(at(1, column), at(10, column));
+        ask(&operator, query::Cells { interest: Interest::Area(area) }).cells.into_iter()
+            .map(|cell| (cell.display_fill(), cell.mark)).collect::<Vec<_>>()
+    };
+    for (ours, excels) in [(20, 6), (21, 7), (22, 8)] {
+        assert_eq!(looks(ours), looks(excels));
+    }
+}
+
+/// An opened rule's format is edited in one part, and the rest stays as the file has it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn editing_one_part_of_a_rules_format_keeps_the_others_and_its_neighbours() {
+    let (host, sheet) = fixture_with(
+        include_bytes!("../../calc-host/tests/fixtures/dc_6yw/conditional-formats.xlsx"),
+        HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..HostOptions::default() },
+    );
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let rules = || ask(&operator, query::ConditionalRulesOf { sheet });
+    // J1:J10 has a theme colour with a tint, and its condition takes no formula.
+    let rule = rules().into_iter().find(|rule| rule.areas == [Area(at(1, 10), at(10, 10))]).unwrap();
+    assert!(rule.formulas.is_empty());
+    let stored = |host: &SkinHost| host.with_session(SelectionCause::Open, |session| {
+        let styles = session.host().styles().clone();
+        let id = calc_host::conditional_rule(
+            &session.host().model().definitions().conditional_rules(sheet.id())[rule.source_index as usize]).unwrap().dxf;
+        styles.differential_formats[id.unwrap() as usize].clone()
+    });
+    let before = stored(&host);
+    assert!(before.fill.as_ref().unwrap().bg_color.as_ref().unwrap().theme.is_some());
+    let others = |rules: Vec<calc_skin::ConditionalRuleSummary>| rules.into_iter()
+        .filter(|other| other.source_index != rule.source_index).collect::<Vec<_>>();
+    let untouched = others(rules());
+
+    let mut format = rule.format.clone();
+    assert_eq!(format.fill_rgb.as_deref(), Some("83CCEB"));
+    format.look.bold = Some(true);
+    format.look.italic = Some(false);
+    let stamp = operator.ask(query::Summary.request(), BUDGET).unwrap().stamp;
+    operator.commit(revised(1, stamp, ModelChange::EditConditionalRule {
+        sheet,
+        edit: Box::new(calc_skin::ConditionalRuleEdit {
+            source_index: rule.source_index,
+            applies_to: "J1:J10".into(),
+            formulas: Vec::new(),
+            stop_if_true: rule.stop_if_true,
+            format: Some(Box::new(format)),
+        }),
+    })).unwrap();
+    let after = stored(&host);
+    assert_eq!(after.fill, before.fill, "the theme colour stays a theme colour");
+    assert!(after.font.unwrap().bold);
+    assert_eq!(others(rules()), untouched);
+    let area = Area(at(2, 10), at(2, 10));
+    let cell = ask(&operator, query::Cells { interest: Interest::Area(area) }).cells.remove(0);
+    assert_eq!((cell.display_fill(), cell.font_effects.bold), (Some([0x83, 0xCC, 0xEB]), true));
 }
 
 /// Fill, font colour, bold, italic and text of A1:N10 as Excel's Range.DisplayFormat gave them, and the data bars

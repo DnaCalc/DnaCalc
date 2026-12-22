@@ -21372,6 +21372,7 @@ fn dc_971p_40__conditions_share_evaluation_history_styles_and_xlsx() {
             rank: 20,
             percent: true,
             stop: true,
+            format: Box::default(),
         };
         let revision = book.host().revision().get();
         let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::Conditional {
@@ -21435,6 +21436,7 @@ fn dc_971p_40__conditions_share_evaluation_history_styles_and_xlsx() {
                 rank: 1,
                 percent: false,
                 stop: false,
+                format: Box::default(),
             },
         }));
         assert!(!refused.accepted());
@@ -21527,6 +21529,7 @@ fn dc_971p_40__conditional_statistics_include_calculated_spill_members() {
                 rank: 1,
                 percent: false,
                 stop: false,
+                format: Box::default(),
             }
         } else {
             ConditionalChange::Add {
@@ -25241,6 +25244,7 @@ fn dc_971p_37__conditional_colour_priority_and_stale_rules_are_atomic() {
                 rank: 10,
                 percent: false,
                 stop,
+                format: Box::default(),
             },
         }));
         assert!(receipt.accepted(), "{receipt:?}");
@@ -25301,6 +25305,7 @@ fn dc_971p_37__conditional_colour_priority_and_stale_rules_are_atomic() {
             applies: "A2:A4".into(),
             formulas: vec!["$D$1>0".into()],
             stop: true,
+            format: None,
         },
     }));
     assert!(receipt.accepted(), "{receipt:?}");
@@ -26879,6 +26884,7 @@ fn dc_971p_38__pointwise_conditional_formats_follow_rows_priorities_and_history(
                 rank: 1,
                 percent: false,
                 stop,
+                format: Box::default(),
             },
         }));
         assert!(receipt.accepted(), "{receipt:?}");
@@ -27062,7 +27068,8 @@ fn dc_971p_38__partial_column_sort_retains_outside_conditional_origins() {
                 operator: "".into(),
                 rank: 1,
                 percent: false,
-                stop: false
+                stop: false,
+                format: Box::default(),
             }
         }))
         .accepted()
@@ -27212,6 +27219,7 @@ fn dc_971p_38__text_blank_and_error_conditions_sort_through_stored_formulas() {
                     rank: 1,
                     percent: false,
                     stop: true,
+                    format: Box::default(),
                 }
             }))
             .accepted()
@@ -28131,7 +28139,8 @@ fn dc_971p_38__calendar_condition_formulas_keep_periods_clock_provenance_and_row
                     operator: String::new(),
                     rank: 1,
                     percent: false,
-                    stop: true
+                    stop: true,
+                    format: Box::default(),
                 }
             }))
             .accepted()
@@ -28332,7 +28341,8 @@ fn dc_971p_37__calendar_colour_filters_refuse_missing_clock_and_invalid_source_a
                 operator: String::new(),
                 rank: 1,
                 percent: false,
-                stop: false
+                stop: false,
+                format: Box::default(),
             }
         }))
         .accepted()
