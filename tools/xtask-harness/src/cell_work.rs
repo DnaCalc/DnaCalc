@@ -438,7 +438,7 @@ fn ask_once(
                 .map(|i| Question { cells: &batch.cells, formula: &batch.questions[*i].formula })
                 .collect();
             let answers = ask(client, &questions, wait);
-            let (mut trouble, mut ended) = (None, None);
+            let (mut trouble, mut ended, mut under) = (None, None, Vec::new());
             for (i, answer) in group.iter().zip(answers) {
                 let item = &mut work.batches[at].questions[*i];
                 let tries = match item.asked {
@@ -447,7 +447,10 @@ fn ask_once(
                 };
                 let was_late = matches!(item.asked, Asked::Failed { why: Failure::Deadline(_), .. });
                 item.asked = match answer {
-                    Ok(reading) => Asked::Answered(reading),
+                    Ok(reading) => {
+                        under.push((*i, tries + 1, reading.environment.clone()));
+                        Asked::Answered(reading)
+                    }
                     Err(why) if why.of_the_service() => {
                         trouble = Some(why.clone());
                         Asked::Failed { why, tries }
@@ -470,6 +473,28 @@ fn ask_once(
                     Err(why) => Asked::Failed { why, tries: tries + 1 },
                 };
             }
+            let batch = &mut work.batches[at];
+            if batch.settings.is_null() && !under.is_empty() {
+                match cell_ask::clock(client, wait) {
+                    Ok(settings) => batch.settings = settings,
+                    // Without the set's settings these answers cannot be judged: they are asked again.
+                    Err(why) => {
+                        for (i, tries, _) in under.drain(..) {
+                            batch.questions[i].asked = Asked::Failed { why: why.clone(), tries: tries - 1 };
+                        }
+                        trouble = trouble.or(Some(why));
+                    }
+                }
+            }
+            for (i, tries, environment) in under {
+                if let Some(why) = cell_ask::other_settings(&environment, &batch.settings) {
+                    batch.questions[i].asked = if tries >= TRIES {
+                        Asked::Held { why: why.to_string() }
+                    } else {
+                        Asked::Failed { why, tries }
+                    };
+                }
+            }
             bench.save(work)?;
             if let Some(formula) = ended {
                 return Err(End::Stopped(format!(
@@ -480,16 +505,15 @@ fn ask_once(
                 return Ok(trouble);
             }
         }
-        let batch = &mut work.batches[at];
-        let answered = batch.questions.iter().any(|item| matches!(item.asked, Asked::Answered(_)));
-        if batch.settings.is_null() && answered {
-            match cell_ask::clock(client, wait) {
-                Ok(settings) => batch.settings = settings,
-                Err(why) => return Ok(Some(why)),
-            }
-        }
     }
     Ok(None)
+}
+
+/// Whether an answer may name a folder of the Excel machine, which no public repository keeps.
+fn names_a_folder(answer: &str) -> bool {
+    let text = answer.to_lowercase();
+    // In JSON a backslash is written twice, so four begin a network folder.
+    text.contains(r":\") || text.contains(r"\\\\") || text.contains("users")
 }
 
 fn compare_step(work: &mut Work, bench: &mut dyn Bench) -> Result<Step, End> {
@@ -783,10 +807,7 @@ impl Bench for Clone_ {
             })
             .collect();
         // The evidence repository is public: an answer that names a folder of the machine is not kept.
-        if let Some((formula, _)) = answers.iter().find(|(_, answer)| {
-            let text = answer.to_string().to_lowercase();
-            text.contains(":\\\\") || text.contains("users")
-        }) {
+        if let Some((formula, _)) = answers.iter().find(|(_, answer)| names_a_folder(&answer.to_string())) {
             return Err(format!("the answer to {formula} may name a folder of the Excel machine"));
         }
         let formulas: Vec<String> = batch.questions.iter().map(|item| item.formula.clone()).collect();

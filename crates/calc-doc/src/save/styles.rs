@@ -375,6 +375,22 @@ fn alignment(mut node: Node, before: &Alignment, after: &Alignment) -> Node {
     }
     node
 }
+/// A cell style's format: what is not said there is what the style decides.
+fn style_xf(node: Node, before: &CellFormat, after: &CellFormat) -> Node {
+    let mut node = xf(node, before, after);
+    for (name, applies) in [
+        ("applyNumberFormat", after.apply_number_format),
+        ("applyFont", after.apply_font),
+        ("applyFill", after.apply_fill),
+        ("applyBorder", after.apply_border),
+        ("applyAlignment", after.apply_alignment),
+        ("applyProtection", after.apply_protection),
+    ] {
+        node.attr(name, (!applies).then(|| "0".into()));
+    }
+    node
+}
+
 fn xf(mut node: Node, before: &CellFormat, after: &CellFormat) -> Node {
     for (k, a, b) in [
         ("numFmtId", before.number_format_id, after.number_format_id),
@@ -617,7 +633,7 @@ pub(super) fn rewrite(
         &before.cell_style_formats,
         &after.cell_style_formats,
         &empty,
-        xf,
+        style_xf,
     )
     .map_err(error)?;
     // Named cell styles: imported ones stay as written; styles added after the load are appended.

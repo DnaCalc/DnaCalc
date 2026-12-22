@@ -309,6 +309,8 @@ pub(crate) mod pretend {
         HangsUp,
         /// Answers without saying which Excel did.
         NoSource(f64),
+        /// Answers from an Excel that started under another region.
+        OtherRegion(f64),
     }
 
     pub struct Service {
@@ -359,6 +361,7 @@ pub(crate) mod pretend {
             Does::Number(n) | Does::Late(n) => answer(*n, marker(false), "e1"),
             Does::Partial(n) => answer(*n, None, "e1"),
             Does::OtherBook(n) => answer(*n, marker(true), "e1"),
+            Does::OtherRegion(n) => answer(*n, marker(false), "e2"),
             Does::NoSource(n) => answer(*n, marker(false), "unknown"),
             Does::Fails(code) => vec![(b'X', json!({"id": id, "code": code, "detail": "pretend"}))],
             Does::Crashes => failed("excel-crashed"),
@@ -385,8 +388,11 @@ pub(crate) mod pretend {
                         let env = json!({"file_version": "16.0.1", "mt_calc": "off",
                             "user_culture": "en-ZA", "decimal_separator": ".",
                             "thousands_separator": " "});
+                        let mut us = env.clone();
+                        us["user_culture"] = json!("en-US");
+                        us["thousands_separator"] = json!(",");
                         write_frame(&mut stream, b'H',
-                            &json!({"v": "touchstone/1", "envs": {"e1": env}}));
+                            &json!({"v": "touchstone/1", "envs": {"e1": env, "e2": us}}));
                     }
                     if kind != b'S' {
                         continue;

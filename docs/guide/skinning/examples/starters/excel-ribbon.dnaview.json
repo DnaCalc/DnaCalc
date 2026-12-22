@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "cf5e3e1de4a6fc60",
+      "revision": "efeed7ee75df6819",
       "tabs": [
         {
           "command": "file.page",
@@ -1696,6 +1696,13 @@
             {
               "children": [
                 {
+                  "args": "TableStyleMedium2",
+                  "command": "grid.table-style",
+                  "id": "h-t-first",
+                  "kind": "button",
+                  "label": "Table Style Medium 2"
+                },
+                {
                   "id": "TabHome.GroupStyles.FormatAsTableGallery.TableStyleNew",
                   "keytip": "N",
                   "kind": "button",
@@ -1716,7 +1723,7 @@
                   }
                 }
               ],
-              "id": "TabHome.GroupStyles.FormatAsTableGallery",
+              "id": "h-t",
               "keytip": "T",
               "kind": "menu",
               "label": "Format as Table",
@@ -1724,6 +1731,13 @@
             },
             {
               "children": [
+                {
+                  "args": "Normal",
+                  "command": "grid.cell-style",
+                  "id": "h-j-first",
+                  "kind": "button",
+                  "label": "Normal"
+                },
                 {
                   "id": "TabHome.GroupStyles.CellStylesGallery.CellStyleNew",
                   "keytip": "N",
@@ -1745,7 +1759,7 @@
                   }
                 }
               ],
-              "id": "TabHome.GroupStyles.CellStylesGallery",
+              "id": "h-j",
               "keytip": "J",
               "kind": "menu",
               "label": "Cell Styles",

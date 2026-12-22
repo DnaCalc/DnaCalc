@@ -350,6 +350,10 @@ pub enum WorkbookQuery {
     },
     /// The theme colors a color palette offers in this workbook. New in 1.8.
     ColorPalette,
+    /// The table styles that the table at `at`, or a new one, can have. New in 1.27.
+    TableStyles { at: Key },
+    /// The cell styles that a cell can have. New in 1.27.
+    CellStyles { at: Key },
     /// What the workbook's file states of it as a document: title, author, dates. New in 1.14.
     Properties,
     /// What Page Setup shows for a worksheet: every setting, with Excel's default where the
@@ -514,6 +518,41 @@ pub struct ThemeSwatch {
     pub name: String,
     /// The color to draw, `RRGGBB`.
     pub rgb: String,
+}
+
+/// The styles that a gallery offers, in its order.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StyleChoices {
+    /// The name of the style that is there now.
+    pub chosen: Option<String>,
+    pub styles: Vec<StyleChoice>,
+}
+
+/// One style of a gallery.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StyleChoice {
+    /// The name a change gives it by.
+    pub name: String,
+    /// The name a person reads.
+    pub label: String,
+    /// The heading it stands under.
+    pub heading: String,
+    /// How it looks: a cell style as one cell, a table style as its header and four rows.
+    pub samples: Vec<StyleSample>,
+}
+
+/// How a style draws one cell.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StyleSample {
+    pub fill: Option<[u8; 3]>,
+    pub ink: Option<[u8; 3]>,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    /// The colors of the lines over, under and at the right of the cell.
+    pub above: Option<[u8; 3]>,
+    pub below: Option<[u8; 3]>,
+    pub beside: Option<[u8; 3]>,
 }
 
 /// The theme colors a color palette offers.
@@ -1245,6 +1284,19 @@ pub enum ModelChange {
         selected: Area,
         /// "My table has headers": unticked, Excel inserts a header row (Column1, Column2, ...) above the range.
         headers: bool,
+        /// The name of its style; Excel's default when it is not given. New in 1.27.
+        #[serde(default)]
+        style: Option<String>,
+    },
+    /// Format as Table on a cell of a table: the table at `at` gets the style `style`. New in 1.27.
+    StyleTable {
+        at: Key,
+        style: String,
+    },
+    /// Cell Styles: the cells get the cell style `style`. New in 1.27.
+    ApplyCellStyle {
+        areas: Vec<Area>,
+        style: String,
     },
     /// Ctrl+Alt+L: apply the filter of the table at `at`, or of its worksheet, to the current values again.
     ReapplyFilter {
