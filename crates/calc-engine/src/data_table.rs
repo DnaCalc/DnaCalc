@@ -8,6 +8,10 @@
 //! those formulas their values under them; every other cell reads as the recalculation stands.
 //! Nothing of it is staged or published but the table cell's own result.
 //!
+//! Which formulas those are depends on the input cells and not on their values, so the table
+//! cells that substitute the same input cells share one [`Affected`] within a recalculation
+//! ([`AffectedSets`], dc-o2rgq). They share no value.
+//!
 //! A workbook that calculates automatically except tables (`calcMode="autoNoTable"`, Excel's
 //! "Automatic except for data tables") leaves the table cells, and the formulas that read only
 //! through them, uncalculated until a recalculation is asked for: Excel 16.0 (2026-10-23,
@@ -15,7 +19,7 @@
 //! `=SUM(B4:B6)` at 75 after an input changed, and gave 16 and 78 after `Calculate`.
 
 use crate::read::{ObservedEvaluation, ReadObserver, RecalcView, SnapshotCatalog, WorkbookReader};
-use crate::recalc::dirty_closure;
+use crate::recalc::{ReadersKey, dirty_closure, live_anchor};
 use crate::result::{Calculation, NotModeled};
 use crate::state::{ArrayRole, Binding, EngineState};
 use calc_doc_model::{CellInput, DataTable, ModelRoot};
@@ -28,6 +32,7 @@ use calc_value::{CalcValue, CellKey, GridArea, NodeId, NumericMode};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// A refusal of a data table cell, owned by L3.
 pub(crate) fn refusal(construct: &'static str) -> NotModeled {
@@ -48,6 +53,120 @@ pub(crate) enum TableOutcome {
     },
 }
 
+/// The formulas that read one of a set of input cells, directly or through others, by their cells
+/// in row-major order within each sheet.
+#[derive(Debug)]
+struct Affected {
+    cells: Vec<(CellKey, NodeId)>,
+}
+
+impl Affected {
+    fn of<'a>(
+        state: &EngineState,
+        inputs: &ModelRoot,
+        overridden: impl Iterator<Item = &'a CellKey>,
+    ) -> Affected {
+        let mut roots = BTreeSet::new();
+        for input in overridden {
+            state.index.dependents_of_cell(inputs, *input, &mut roots);
+        }
+        let mut cells: Vec<_> = dirty_closure(state, inputs, roots, &|_| Vec::new())
+            .members()
+            .iter()
+            .map(|node| (live_anchor(state, *node), *node))
+            .collect();
+        cells.sort_unstable();
+        Affected { cells }
+    }
+
+    /// The affected formula at the cell `at`.
+    fn at(&self, at: CellKey) -> Option<NodeId> {
+        self.cells
+            .binary_search_by_key(&at, |(cell, _)| *cell)
+            .ok()
+            .map(|index| self.cells[index].1)
+    }
+
+    /// The affected formulas in `area`, in row-major order.
+    fn within(&self, area: GridArea) -> impl Iterator<Item = (CellKey, NodeId)> + '_ {
+        let from = self.cells.partition_point(|(cell, _)| *cell < area.first());
+        self.cells[from..]
+            .iter()
+            .take_while(move |(cell, _)| *cell <= area.last())
+            .filter(move |(cell, _)| area.contains(*cell))
+            .copied()
+    }
+}
+
+/// The [`Affected`] of each set of input cells a recalculation's table cells substitute, found
+/// for the first and shared by the others while nothing the readers of a cell depend on has
+/// changed ([`ReadersKey`]). A workbook with tables is calculated on one thread; the lock is
+/// there because the parallel route's shared view, which holds the sets, is seen by its threads.
+#[derive(Debug, Default)]
+pub(crate) struct AffectedSets {
+    held: Mutex<HeldSets>,
+}
+
+#[derive(Debug, Default)]
+struct HeldSets {
+    key: Option<ReadersKey>,
+    sets: Vec<(Vec<CellKey>, Arc<Affected>)>,
+    /// How many sets were worked out.
+    #[cfg(test)]
+    built: usize,
+}
+
+impl HeldSets {
+    /// Drops the oldest sets until those left have at most `members` formulas or one is left.
+    fn trim(&mut self, members: usize) {
+        let mut total: usize = self.sets.iter().map(|(_, set)| set.cells.len()).sum();
+        let mut dropped = 0;
+        while total > members && dropped + 1 < self.sets.len() {
+            total -= self.sets[dropped].1.cells.len();
+            dropped += 1;
+        }
+        self.sets.drain(..dropped);
+    }
+}
+
+impl AffectedSets {
+    /// The most formulas the held sets may have between them (some 50 MB), the oldest set dropped
+    /// first: a set may hold every formula of the workbook, and each table may have its own. The
+    /// newest is held whatever its size.
+    const MEMBERS: usize = 1 << 21;
+
+    fn get(
+        &self,
+        state: &EngineState,
+        inputs: &ModelRoot,
+        overrides: &BTreeMap<CellKey, CalcValue>,
+    ) -> Arc<Affected> {
+        let key = ReadersKey::of(state, inputs);
+        // A panic while a set is worked out leaves the sets held before it, which stand.
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        if held.key.as_ref() != Some(&key) {
+            held.sets.clear();
+            held.key = Some(key);
+        }
+        if let Some((_, set)) = held
+            .sets
+            .iter()
+            .find(|(cells, _)| cells.iter().eq(overrides.keys()))
+        {
+            return Arc::clone(set);
+        }
+        let set = Arc::new(Affected::of(state, inputs, overrides.keys()));
+        held.sets
+            .push((overrides.keys().copied().collect(), Arc::clone(&set)));
+        held.trim(Self::MEMBERS);
+        #[cfg(test)]
+        {
+            held.built += 1;
+        }
+        set
+    }
+}
+
 /// The value of the table cell `at` of `table` as the recalculation stands (`view`).
 pub(crate) fn evaluate_cell(
     state: &EngineState,
@@ -57,6 +176,7 @@ pub(crate) fn evaluate_cell(
     environment: Option<calc_fml::CalcEnvironment>,
     table: &DataTable,
     at: CellKey,
+    sets: &AffectedSets,
     observe: Option<(&Calculation, &mut dyn ReadObserver)>,
 ) -> TableOutcome {
     let Some((formula, pairs)) = table.what_if(at) else {
@@ -94,15 +214,7 @@ pub(crate) fn evaluate_cell(
         }
     }
     // The formulas that read an input cell, directly or through others.
-    let mut roots = BTreeSet::new();
-    for input in overrides.keys() {
-        state.index.dependents_of_cell(inputs, *input, &mut roots);
-    }
-    let affected: BTreeSet<NodeId> = dirty_closure(state, inputs, roots, &|_| Vec::new())
-        .members()
-        .iter()
-        .copied()
-        .collect();
+    let affected = sets.get(state, inputs, &overrides);
     let what_if = WhatIf {
         state,
         inputs,
@@ -123,9 +235,9 @@ pub(crate) fn evaluate_cell(
     };
     let outcome = match what_if.overrides.get(&formula) {
         Some(value) => Ok(value.clone()),
-        None => match state.node_at(formula) {
-            Some(node) if what_if.affected.contains(&node) => what_if.value(node),
-            _ => match what_if.base_value(formula) {
+        None => match what_if.affected.at(formula) {
+            Some(node) => what_if.value(node),
+            None => match what_if.base_value(formula) {
                 Some(value) => Ok(value),
                 None => Err(refusal("a data table whose formula cell holds no value")),
             },
@@ -149,7 +261,7 @@ struct WhatIf<'a> {
     mode: &'a NumericMode,
     environment: Option<calc_fml::CalcEnvironment>,
     overrides: BTreeMap<CellKey, CalcValue>,
-    affected: BTreeSet<NodeId>,
+    affected: Arc<Affected>,
     /// Each affected formula's value under the substitution: `None` while it is being evaluated.
     memo: RefCell<BTreeMap<NodeId, Option<Result<CalcValue, NotModeled>>>>,
     /// The first refusal an affected formula gave, which the table cell is refused with.
@@ -298,25 +410,26 @@ impl WhatIf<'_> {
         }
     }
 
-    /// The cells of `area` the substitution changes, by their index in row-major order: the
-    /// input cells and the affected formulas' anchors in it.
-    fn changed_in(&self, area: GridArea) -> BTreeMap<u64, Changed> {
+    /// The cells of `area` the substitution changes, with their index in row-major order, in that
+    /// order: the input cells and the affected formulas' anchors in it.
+    fn changed_in(&self, area: GridArea) -> Vec<(u64, Changed)> {
         let width = u64::from(area.column_count());
         let index = |at: CellKey| {
             u64::from(at.row() - area.first().row()) * width
                 + u64::from(at.column() - area.first().column())
         };
-        let mut out = BTreeMap::new();
+        let mut out: Vec<_> = self
+            .affected
+            .within(area)
+            .filter(|(at, _)| !self.overrides.contains_key(at))
+            .map(|(at, node)| (index(at), Changed::Formula(node)))
+            .collect();
+        let formulas = out.len();
         for at in self.overrides.keys().filter(|at| area.contains(**at)) {
-            out.insert(index(*at), Changed::Input(*at));
+            out.push((index(*at), Changed::Input(*at)));
         }
-        for node in &self.affected {
-            if let Some(record) = self.state.node(*node)
-                && area.contains(record.anchor())
-            {
-                out.entry(index(record.anchor()))
-                    .or_insert(Changed::Formula(*node));
-            }
+        if out.len() > formulas {
+            out.sort_unstable_by_key(|(index, _)| *index);
         }
         out
     }
@@ -436,4 +549,231 @@ impl ReferenceReader for WhatIfReader<'_, '_> {
 pub(crate) fn is_table_cell(inputs: &ModelRoot, at: CellKey) -> bool {
     !matches!(inputs.cell(at), Some(CellInput::Formula(_)))
         && inputs.definitions().data_table_containing(at).is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Prerequisite, RecalcProgress, Unobserved, WorkBudget, begin_recalc, finish, step};
+    use calc_doc_model::{
+        AuthoredRevision, DataTableInputs, Definitions, FiniteNumber, FormulaText, SheetEntry,
+        SheetKey, SheetName, SheetVisibility, SkinLayout,
+    };
+    use calc_value::{ExcelText, SheetId};
+
+    const ROWS: u32 = 40;
+
+    /// Two tables over A1 (D and F), one over B1 (H) and one over both (J): three groups of
+    /// overridden cells, and `ROWS` rows of each table.
+    fn tables() -> Arc<ModelRoot> {
+        let sheet = SheetId::from_parts(0, 0);
+        let c = |row, column| CellKey::new(sheet, row, column).unwrap();
+        let formula = |text: &str| {
+            CellInput::Formula(FormulaText::new(ExcelText::from_interop_assignment(text)).unwrap())
+        };
+        let number = |value: u32| CellInput::Number(FiniteNumber::new(f64::from(value)).unwrap());
+        let (x, y) = (c(1, 1), c(1, 2));
+        let mut cells = vec![
+            (x, number(5)),
+            (y, number(7)),
+            (c(1, 3), formula("A1*100+B1")),
+        ];
+        for column in [4, 6, 8] {
+            cells.push((c(2, column), formula("C1+1")));
+        }
+        cells.push((c(2, 9), formula("SUM(A1:C1)")));
+        cells.push((c(2, 10), number(3)));
+        for row in 3..3 + ROWS {
+            for column in [3, 5, 7, 9] {
+                cells.push((c(row, column), number(row)));
+            }
+        }
+        let table = |column, inputs| {
+            let area = GridArea::new(c(3, column), c(2 + ROWS, column)).unwrap();
+            DataTable::new(area, inputs).unwrap()
+        };
+        root_of(
+            cells,
+            vec![
+                table(4, DataTableInputs::Column(x)),
+                table(6, DataTableInputs::Column(x)),
+                table(8, DataTableInputs::Column(y)),
+                table(10, DataTableInputs::Both { row: x, column: y }),
+            ],
+        )
+    }
+
+    /// A one-sheet workbook of `cells` and `tables`.
+    fn root_of(cells: Vec<(CellKey, CellInput)>, tables: Vec<DataTable>) -> Arc<ModelRoot> {
+        ModelRoot::with_definitions(
+            AuthoredRevision::new(0),
+            vec![SheetEntry::new(
+                SheetId::from_parts(0, 0),
+                SheetKey::new(1),
+                SheetName::new(ExcelText::from_interop_assignment("Sheet1")).unwrap(),
+                SheetVisibility::Visible,
+            )],
+            cells,
+            SkinLayout::default(),
+            Definitions::new(vec![], vec![], vec![], []).with_data_tables(tables),
+        )
+        .unwrap()
+    }
+
+    fn table_value(state: &EngineState, row: u32, column: u32) -> f64 {
+        let at = CellKey::new(SheetId::from_parts(0, 0), row, column).unwrap();
+        let result = state.result(at).unwrap();
+        result.calculated().unwrap().0.as_number().unwrap()
+    }
+
+    /// dc-o2rgq: the formulas an override reaches are worked out once for each group of
+    /// overridden cells and not once for each table cell, and every table cell keeps its own
+    /// value.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn each_group_of_overridden_cells_is_worked_out_once() {
+        let root = tables();
+        let mut state = EngineState::new(&root);
+        let mut work = begin_recalc(&mut state, &root, NumericMode::Fast).unwrap();
+        let progress = step(
+            &state,
+            &root,
+            &mut work,
+            WorkBudget::UNLIMITED,
+            &mut Unobserved,
+        );
+        assert_eq!(progress, RecalcProgress::Complete);
+        assert_eq!(work.table_sets.held.lock().unwrap().built, 3);
+        finish(&mut state, &root, work).unwrap();
+        for row in 3..3 + ROWS {
+            let held = f64::from(row);
+            for (column, value) in [
+                (4, held * 100.0 + 8.0),
+                (6, held * 100.0 + 8.0),
+                (8, 501.0 + held),
+                (10, 3.0 + held + 300.0 + held),
+            ] {
+                let found = table_value(&state, row, column);
+                assert_eq!(found, value, "row {row}, column {column}");
+            }
+        }
+    }
+
+    /// The set held for a group is not used once an edge of the graph has changed, and the
+    /// oldest sets go when those held have too many formulas, the newest never.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_held_set_ends_with_the_graph_it_was_found_in() {
+        let root = tables();
+        let mut state = EngineState::new(&root);
+        let work = begin_recalc(&mut state, &root, NumericMode::Fast).unwrap();
+        let sheet = SheetId::from_parts(0, 0);
+        let c = |row, column| CellKey::new(sheet, row, column).unwrap();
+        let over = |at| BTreeMap::from([(at, CalcValue::number(1.0))]);
+        let sets = &work.table_sets;
+        let first = sets.get(&state, &root, &over(c(1, 1)));
+        assert_eq!(first.at(c(1, 3)), state.node_at(c(1, 3)));
+        assert!(first.at(c(1, 2)).is_none());
+        assert!(Arc::ptr_eq(
+            &first,
+            &sets.get(&state, &root, &over(c(1, 1)))
+        ));
+        // C1 no longer reads anything: A1 reaches it no more.
+        let node = state.node_at(c(1, 3)).unwrap();
+        state.set_prerequisites(&root, node, Vec::new()).unwrap();
+        let second = sets.get(&state, &root, &over(c(1, 1)));
+        assert!(second.at(c(1, 3)).is_none());
+        let third = sets.get(&state, &root, &over(c(1, 2)));
+        let mut held = sets.held.lock().unwrap();
+        held.trim(second.cells.len() + third.cells.len());
+        assert_eq!(held.sets.len(), 2);
+        held.trim(second.cells.len() + third.cells.len() - 1);
+        assert_eq!(held.sets.len(), 1);
+        held.trim(0);
+        assert!(Arc::ptr_eq(&held.sets[0].1, &third));
+    }
+
+    /// An edge filed between two steps of one recalculation, as an early publication files a
+    /// formula's dynamic reads: the table cells after it use a set that has it. B1 reaches A1
+    /// only through INDIRECT, which a first calculation files at its end, so D3 is calculated
+    /// without it and wrongly, as every cell of the table was before the sets were shared: its
+    /// value is not asserted.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn an_edge_filed_between_table_cells_ends_the_held_set() {
+        let sheet = SheetId::from_parts(0, 0);
+        let c = |row, column| CellKey::new(sheet, row, column).unwrap();
+        let formula = |text: &str| {
+            CellInput::Formula(FormulaText::new(ExcelText::from_interop_assignment(text)).unwrap())
+        };
+        let number = |value: f64| CellInput::Number(FiniteNumber::new(value).unwrap());
+        let area = GridArea::new(c(3, 4), c(5, 4)).unwrap();
+        let root = root_of(
+            vec![
+                (c(1, 1), number(5.0)),
+                (c(1, 2), formula("INDIRECT(\"A1\")*2")),
+                (c(2, 4), formula("B1+1")),
+                (c(3, 3), number(1.0)),
+                (c(4, 3), number(2.0)),
+                (c(5, 3), number(3.0)),
+            ],
+            vec![DataTable::new(area, DataTableInputs::Column(c(1, 1))).unwrap()],
+        );
+        let mut state = EngineState::new(&root);
+        let mut work = begin_recalc(&mut state, &root, NumericMode::Fast).unwrap();
+        // B1, D2 and D3.
+        let budget = WorkBudget::evaluations(3);
+        let progress = step(&state, &root, &mut work, budget, &mut Unobserved);
+        assert_eq!(progress, RecalcProgress::Pending { remaining: 2 });
+        assert_eq!(work.table_sets.held.lock().unwrap().built, 1);
+        let reader = state.node_at(c(1, 2)).unwrap();
+        state.set_dynamic(reader, vec![Prerequisite::Cell(c(1, 1))]);
+        let budget = WorkBudget::UNLIMITED;
+        let progress = step(&state, &root, &mut work, budget, &mut Unobserved);
+        assert_eq!(progress, RecalcProgress::Complete);
+        assert_eq!(work.table_sets.held.lock().unwrap().built, 2);
+        finish(&mut state, &root, work).unwrap();
+        assert_eq!(table_value(&state, 4, 4), 5.0);
+        assert_eq!(table_value(&state, 5, 4), 7.0);
+    }
+
+    /// The cells of an area are found in row-major order, and only those of the area.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_affected_cells_of_an_area_are_those_a_scan_finds() {
+        let sheets = [SheetId::from_parts(0, 0), SheetId::from_parts(1, 0)];
+        let mut cells = Vec::new();
+        for sheet in sheets {
+            for row in 1..=9u32 {
+                for column in 1..=9u32 {
+                    if (row * 7 + column * 5) % 4 == 0 {
+                        let id = NodeId::from_parts(cells.len() as u32, 1);
+                        cells.push((CellKey::new(sheet, row, column).unwrap(), id));
+                    }
+                }
+            }
+        }
+        let set = Affected { cells };
+        for sheet in sheets {
+            for (top, left) in (1..=9).flat_map(|top| (1..=9).map(move |left| (top, left))) {
+                for (bottom, right) in [(top, left), (top, 9), (9, left), (9, 9)] {
+                    let area = GridArea::new(
+                        CellKey::new(sheet, top, left).unwrap(),
+                        CellKey::new(sheet, bottom, right).unwrap(),
+                    )
+                    .unwrap();
+                    let scan: Vec<_> = set
+                        .cells
+                        .iter()
+                        .copied()
+                        .filter(|(at, _)| area.contains(*at))
+                        .collect();
+                    assert_eq!(set.within(area).collect::<Vec<_>>(), scan);
+                }
+            }
+        }
+        for (at, node) in &set.cells {
+            assert_eq!(set.at(*at), Some(*node));
+        }
+    }
 }
