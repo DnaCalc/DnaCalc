@@ -5173,6 +5173,49 @@ fn new_scales_bars_and_icons_match_the_ones_in_an_excel_workbook() {
     }
 }
 
+/// Stars, triangles and boxes show the same icons after saving and opening, and the opened rules can be changed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_q4i5y__the_icon_sets_of_excel_2010_survive_saving() {
+    let (mut host, mut sheet) = object_fixture(&calc_host::blank_package());
+    let sets = [(1, "3Stars", 3), (2, "3Triangles", 3), (3, "5Boxes", 5)];
+    port(&host).commit(batch(1, (1..=3).flat_map(|column| (1..=5).map(move |row| (row, column)))
+        .map(|(row, column)| enter(Key(sheet.0, sheet.1, row, column), &row.to_string())).collect())).unwrap();
+    let add = |host: &SkinHost, id, column, sheet: Sheet, set: &str| {
+        let operator = port(host);
+        let stamp = operator.ask(query::Summary.request(), BUDGET).unwrap().stamp;
+        operator.commit(revised(id, stamp, ModelChange::AddConditionalRule {
+            sheet,
+            rule: Box::new(NewConditionalRule {
+                areas: vec![Area(Key(sheet.0, sheet.1, 1, column), Key(sheet.0, sheet.1, 5, column))],
+                test: ConditionalTest::IconSet { set: set.into(), reverse: false, icon_only: false },
+                fill_rgb: None, look: Default::default(), stop_if_true: false,
+            }),
+        })).unwrap();
+    };
+    for (column, set, _) in sets {
+        add(&host, 10 + u64::from(column), column, sheet, set);
+    }
+    for column in [4, 5] {
+        for (column, set, count) in sets {
+            let area = Area(Key(sheet.0, sheet.1, 1, column), Key(sheet.0, sheet.1, 5, column));
+            let icons: Vec<_> = ask(&port(&host), query::Cells { interest: Interest::Area(area) }).cells.into_iter()
+                .map(|cell| cell.mark.unwrap().icon.unwrap()).collect();
+            assert!(icons.iter().all(|icon| icon.set == set), "{icons:?}");
+            assert_eq!(icons.iter().map(|icon| icon.index).collect::<std::collections::BTreeSet<_>>().len(), count);
+        }
+        let saved = host.with_session(SelectionCause::Open, |session| {
+            assert!(session.host().sheet_review(session.host().sheets()[0].id()).unsupported.is_empty());
+            let mut bytes = Vec::new();
+            session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+            bytes
+        });
+        (host, sheet) = object_fixture(&saved);
+        // An opened file's rules are written again when another one joins them.
+        add(&host, 20 + u64::from(column), column, sheet, "3Stars");
+    }
+}
+
 /// Each choice of the Data Bars and Color Scales galleries looks as the rule Excel saved for it, also below zero and
 /// after saving and opening.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -1,12 +1,13 @@
 //! The part of a data bar that a file keeps in the worksheet's extension list (dc-coi23): the bar's fill, its line
-//! and the bars below zero. The rule in the worksheet names it by an id (`x14:id`).
+//! and the bars below zero. The rule in the worksheet names it by an id (`x14:id`). The list also holds the whole
+//! rule for an icon set of Excel 2010 (dc-q4i5y).
 use super::{
     SaveRefusal,
     reader::{Reader, element_sources},
-    text::{RawTag, Splice},
+    text::{RawTag, Splice, xstring},
 };
 use crate::{
-    load::MAIN_NAMESPACE,
+    load::{ConditionalRule, IconSet, MAIN_NAMESPACE},
     xml::{XmlEvent, XmlPart},
 };
 use std::collections::BTreeSet;
@@ -59,6 +60,37 @@ pub(super) struct Bars {
 }
 
 impl Bars {
+    fn new_id(&self) -> String {
+        (1u64..).map(|number| format!("{}{number:012X}}}", &UNSAVED[..UNSAVED.len() - 13]))
+            .find(|candidate| !self.ids.contains(candidate)).expect("there are more ids than rules")
+    }
+
+    /// Adds a rule that only the extension list can hold, for the cells `sqref`.
+    pub(super) fn add_icons(&mut self, rule: &ConditionalRule, icons: &IconSet, sqref: &str) {
+        let id = self.new_id();
+        let mut block = format!(
+            "<x14:conditionalFormatting xmlns:x14=\"{X14}\" xmlns:xm=\"{XM}\"><x14:cfRule type=\"iconSet\" priority=\"{}\"{} id=\"{id}\">\
+             <x14:iconSet iconSet=\"{}\"{}{}>",
+            rule.priority,
+            if rule.stop_if_true { " stopIfTrue=\"1\"" } else { "" },
+            icons.name,
+            if icons.show_value { "" } else { " showValue=\"0\"" },
+            if icons.reverse { " reverse=\"1\"" } else { "" },
+        ).into_bytes();
+        for at in &icons.thresholds {
+            block.extend(format!("<x14:cfvo type=\"{}\"{}>", at.kind, if at.gte { "" } else { " gte=\"0\"" }).as_bytes());
+            if let Some(value) = &at.value {
+                block.extend(b"<xm:f>");
+                xstring(&value.encode_utf16().collect::<Vec<_>>(), &mut block);
+                block.extend(b"</xm:f>");
+            }
+            block.extend(b"</x14:cfvo>");
+        }
+        block.extend(format!("</x14:iconSet></x14:cfRule><xm:sqref>{sqref}</xm:sqref></x14:conditionalFormatting>").as_bytes());
+        self.ids.insert(id);
+        self.blocks.extend(block);
+    }
+
     /// Takes the extension of the rule in `part`, for its cells `sqref`. The result is the id the rule had and the
     /// one it is saved with, when they differ: each rule of a worksheet has its own.
     pub(super) fn take(&mut self, part: &XmlPart, id: &str, sqref: &str) -> Result<Option<(String, String)>, SaveRefusal> {
@@ -71,8 +103,7 @@ impl Bars {
             return Ok(None);
         };
         let saved = if id == UNSAVED || self.ids.contains(id) {
-            (1u64..).map(|number| format!("{}{number:012X}}}", &UNSAVED[..UNSAVED.len() - 13]))
-                .find(|candidate| !self.ids.contains(candidate)).expect("there are more ids than rules")
+            self.new_id()
         } else {
             id.to_owned()
         };
@@ -263,6 +294,50 @@ mod tests {
 
     fn part(bytes: Vec<u8>) -> XmlPart {
         XmlPart::new("sheet.xml".into(), bytes, XmlLimits::default())
+    }
+
+    /// A rule with stars, triangles or boxes is read from the extension list, changed and put back there.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_q4i5y__icon_rules_of_the_extension_list_are_rules_like_the_others() {
+        let sheet = IdAllocator::<SheetId>::new().issue().unwrap();
+        let area = |row| GridArea::new(CellKey::new(sheet, row, 1).unwrap(), CellKey::new(sheet, row, 3).unwrap()).unwrap();
+        let block = |set: &str, id: u8, more: &str| format!(
+            "<x14:conditionalFormatting xmlns:xm=\"{}\"><x14:cfRule type=\"iconSet\" priority=\"{id}\" id=\"{{{id}}}\"><x14:iconSet iconSet=\"{set}\" showValue=\"0\"{more}>\
+             <x14:cfvo type=\"percent\"><xm:f>0</xm:f></x14:cfvo><x14:cfvo type=\"num\" gte=\"0\"><xm:f>3</xm:f></x14:cfvo>\
+             <x14:cfvo type=\"formula\"><xm:f>$F$1&lt;2</xm:f></x14:cfvo></x14:iconSet></x14:cfRule><xm:sqref>A{id}:C{id}</xm:sqref></x14:conditionalFormatting>", super::XM);
+        let custom = block("3Stars", 3, " custom=\"1\"");
+        let sheet_xml = part(format!(
+            "<worksheet xmlns=\"{MAIN_NAMESPACE}\"><sheetData/><extLst><ext uri=\"{}\" xmlns:x14=\"{}\"><x14:conditionalFormattings>{}{custom}</x14:conditionalFormattings></ext></extLst></worksheet>",
+            super::RULES_EXT, super::X14, block("3Stars", 2, " reverse=\"1\""),
+        ).into_bytes());
+        let held = conditional::sources(&sheet_xml, sheet).unwrap();
+        assert_eq!(held.len(), 1, "a custom set stays unread");
+        let read = crate::conditional_rule(&held[0]).unwrap();
+        let icons = read.icon_set.clone().unwrap();
+        assert!(!read.unread && read.priority == 2 && icons.reverse && !icons.show_value && icons.name == "3Stars");
+        assert_eq!(held[0].areas, [area(2)]);
+        assert_eq!(held[0].threshold_formulas, ["$F$1<2"]);
+        assert_eq!(icons.thresholds.iter().map(|at| (at.kind.as_str(), at.value.as_deref().unwrap(), at.gte)).collect::<Vec<_>>(),
+            [("percent", "0", true), ("num", "3", false), ("formula", "$F$1<2", true)]);
+
+        let mut moved = held[0].clone();
+        moved.areas = vec![area(9)];
+        moved.threshold_formulas = vec!["$F$8<2".into()];
+        let boxes = new_visual_rule(vec![area(1)], &VisualRule::IconSet { name: "5Boxes".into(), reverse: false, show_value: true }).unwrap();
+        let bar = new_visual_rule(vec![area(4)], &VisualRule::DataBar {
+            low: VisualThreshold::Lowest, high: VisualThreshold::Highest, rgb: [1, 2, 3], show_value: true, fill: Some(BarFill::Solid),
+        }).unwrap();
+        let saved = part(conditional::rewrite(&sheet_xml, &[boxes, moved, bar]).unwrap());
+        let text = String::from_utf8(saved.bytes().to_vec()).unwrap();
+        assert_eq!(text.matches("<conditionalFormatting ").count(), 1, "only the bar is in the worksheet itself: {text}");
+        assert!(text.contains(&custom) && !text.contains("A2:C2") && text.contains("<xm:f>$F$8&lt;2</xm:f>"), "{text}");
+        let again = conditional::sources(&saved, sheet).unwrap();
+        let sets: Vec<_> = again.iter().map(|rule| (rule.areas[0], crate::conditional_rule(rule).unwrap().icon_set.map(|icons| icons.name))).collect();
+        assert_eq!(sets, [(area(4), None), (area(1), Some("5Boxes".into())), (area(9), Some("3Stars".into()))]);
+        let none = part(conditional::rewrite(&saved, &[]).unwrap());
+        let text = String::from_utf8(none.bytes().to_vec()).unwrap();
+        assert!(text.contains(&custom) && text.matches("<x14:cfRule").count() == 1, "{text}");
     }
 
     /// Bars that a file, a save before it and the person made each keep one extension of their own.

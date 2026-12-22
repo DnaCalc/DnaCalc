@@ -157,8 +157,8 @@ pub enum ScaleValue {
     Percentile(f64),
 }
 
-/// The icon sets a workbook file holds without an extension, in the order of Excel's list.
-pub const ICON_SETS: [(&str, &str); 17] = [
+/// Excel's icon sets, in the order of its `XlIconSet`.
+pub const ICON_SETS: [(&str, &str); 20] = [
     ("3Arrows", "3 Arrows (Colored)"),
     ("3ArrowsGray", "3 Arrows (Gray)"),
     ("3Flags", "3 Flags"),
@@ -176,6 +176,9 @@ pub const ICON_SETS: [(&str, &str); 17] = [
     ("5ArrowsGray", "5 Arrows (Gray)"),
     ("5Rating", "5 Ratings"),
     ("5Quarters", "5 Quarters"),
+    ("3Stars", "3 Stars"),
+    ("3Triangles", "3 Triangles"),
+    ("5Boxes", "5 Boxes"),
 ];
 
 /// What a rule changes besides the fill. A part left `None` stays as the cell has it.

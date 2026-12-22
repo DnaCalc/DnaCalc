@@ -3452,6 +3452,7 @@ fn worksheet(
                         let general = number.then(|| alignment::NumberFit {
                             general: cell.is_some_and(|cell| cell.general_number), digit, zoom: layout.scale,
                             slack: cell.and_then(|cell| cell.face.as_deref()).or(normal_face.as_ref()).map_or(0., |face| face.number_slack()),
+                            icon: alignment::number_beside_icon(cell, horizontal, normal_face.as_ref(), layout.scale),
                         });
                         let overflow = (matches!(value, Some(RawValue::Text(_))) && !wrap && !shrink && !turned).then(|| {
                             alignment::overflow(key, &text, horizontal, piece.is_some(),

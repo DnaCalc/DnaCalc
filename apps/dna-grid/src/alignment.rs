@@ -113,17 +113,25 @@ pub(super) fn beside_icon(
     normal: Option<&CellFace>,
     scale: f64,
 ) -> Option<String> {
-    let icon = horizontal == H::Left
-        && cell.is_some_and(|cell| {
-            cell.draws_text() && cell.mark.as_ref().is_some_and(|mark| mark.icon.is_some())
-        });
-    let room = cell
-        .filter(|_| icon)
-        .map(|cell| format!("{}px", crate::cell_icons::room(points(cell, normal), scale)));
+    let room = (horizontal == H::Left).then(|| icon_room(cell, normal, scale)).filter(|room| *room > 0.)
+        .map(|room| format!("{room}px"));
     match (indent, room) {
         (Some(indent), Some(room)) => Some(format!("calc({indent} + {room})")),
         (indent, room) => room.or(indent),
     }
+}
+
+/// What a conditional format's icon takes of the width of a cell that also shows its value.
+fn icon_room(cell: Option<&WorkbookCell>, normal: Option<&CellFace>, scale: f64) -> f64 {
+    cell.filter(|cell| cell.draws_text() && cell.mark.as_ref().is_some_and(|mark| mark.icon.is_some()))
+        .map_or(0., |cell| crate::cell_icons::room(points(cell, normal), scale))
+}
+
+/// The width a number cannot use because an icon stands there. Text at the left starts after it already.
+pub(super) fn number_beside_icon(
+    cell: Option<&WorkbookCell>, horizontal: H, normal: Option<&CellFace>, scale: f64,
+) -> f64 {
+    if horizontal == H::Left { 0. } else { icon_room(cell, normal, scale) }
 }
 
 /// The space that text wider than its cell takes beside it: over the empty cells on each side, up to the first
@@ -538,6 +546,8 @@ pub(super) struct NumberFit {
     pub zoom: f64,
     /// See [`CellFace::number_slack`].
     pub slack: f64,
+    /// See [`number_beside_icon`].
+    pub icon: f64,
 }
 
 impl NumberFit {
@@ -608,15 +618,19 @@ pub(super) fn fitted(
         for property in ["font-family", "letter-spacing", "font-size-adjust", "line-height", "font-size"] {
             let _ = web_sys::HtmlElement::style(&span).remove_property(property);
         }
-        let width = container.get_bounding_client_rect().width();
+        let whole = container.get_bounding_client_rect().width();
+        let inside = f64::from(container.client_width());
+        // An icon in the cell leaves the number less room: Excel shows # there.
+        let icon = number.map_or(0., |fit| fit.icon).min(inside);
+        let width = if inside > 0. { whole * (inside - icon) / inside } else { whole };
         let unit = span.get_bounding_client_rect().width();
-        if width <= 0. || unit <= 0. {
+        if whole <= 0. || unit <= 0. {
             return;
         }
         // Match the render plan's display-only shrink. Font hinting can
         // change the advance at the new size, so measure the result again.
         // An unshowable date still needs a mask at the normal size.
-        if shrink && unit > width && !(number.is_some() && text == "#####") {
+        if shrink && width > 0. && unit > width && !(number.is_some() && text == "#####") {
             let mut percent = 100. * width / unit;
             for _ in 0..4 {
                 let _ = web_sys::HtmlElement::style(&span)
@@ -631,8 +645,7 @@ pub(super) fn fitted(
         }
         // The box of a number is wider than its cell's content by the slack (`.dna-number > .dna-fit-text`): a number
         // that needs it is still shown, but a shortened one and the mask leave it free.
-        let inside = f64::from(container.client_width());
-        let content = inside - number.map_or(0., |fit| fit.slack);
+        let content = (inside - icon - number.map_or(0., |fit| fit.slack)).max(1.);
         if let Some(fit) = number.filter(|fit| {
             unit > width || (!shrink && fit.minimum(&text) > fit.available(content)) || text == "#####"
         }) {
@@ -648,7 +661,7 @@ pub(super) fn fitted(
             }
             let shown = fit_number(&text, fit, content, &|candidate| {
                 probe.set_text_content(Some(candidate));
-                probe.get_bounding_client_rect().width() * inside / width
+                probe.get_bounding_client_rect().width() * inside / whole
             });
             probe.remove();
             if shown.starts_with('#') {
@@ -873,7 +886,7 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn only_general_can_shorten_a_number_before_using_hashes() {
         let measure = |text: &str| 7. * text.len() as f64;
-        let normal = NumberFit { general: true, digit: 7., zoom: 1., slack: 0. };
+        let normal = NumberFit { general: true, digit: 7., zoom: 1., slack: 0., icon: 0. };
         let fixed = NumberFit { general: false, ..normal };
         assert_eq!(fit_number("123456789012", normal, 56., &measure), "1.23E+11");
         assert_eq!(fit_number("123456789012", normal, 28., &measure), "####");
@@ -894,13 +907,13 @@ pub(crate) mod tests {
         ] {
             let measure = |s: &str| if s == "#" { 9. * zoom } else { 6.9 * s.len() as f64 * zoom };
             let fit = |text, general, pixels: f64| {
-                fit_number(text, NumberFit { general, digit: 7., zoom, slack: 0. }, pixels * zoom - NumberFit::margin(zoom), &measure)
+                fit_number(text, NumberFit { general, digit: 7., zoom, slack: 0., icon: 0. }, pixels * zoom - NumberFit::margin(zoom), &measure)
             };
             assert_eq!(fit("1.23457E+11", true, 84.), scientific);
             assert_eq!(fit("123456789012", false, 26.), mask);
             assert_eq!(fit("2024-01-31", false, 26.), mask);
             let morning = "2026/12/15 07:05";
-            let date = NumberFit { general: false, digit: 7., zoom, slack: 0. };
+            let date = NumberFit { general: false, digit: 7., zoom, slack: 0., icon: 0. };
             let content = (109. * zoom).round() - NumberFit::margin(zoom);
             assert_eq!(date.minimum(morning) > date.available(content), zoom == 0.75);
             if zoom == 0.75 {

@@ -12,6 +12,7 @@ use calc_doc_model::StyleColor;
 use std::collections::BTreeMap;
 
 /// The namespace of Excel 2010's worksheet extensions.
+const XM_NAMESPACE: &str = "http://schemas.microsoft.com/office/excel/2006/main";
 pub(crate) const X14_NAMESPACE: &str =
     "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
 
@@ -485,12 +486,139 @@ fn read_rule_extension_id(events: &mut Events<'_>) -> Result<Option<String>, Loa
     Ok(id)
 }
 
+/// The icon sets of Excel 2010. A file holds a rule with one of them in the worksheet's extension list only.
+pub(crate) const EXTENSION_ICON_SETS: [&str; 3] = ["3Stars", "3Triangles", "5Boxes"];
+
+/// An icon rule that only the worksheet's extension list holds (`x14:cfRule type="iconSet"`). The model holds it as
+/// a rule of the worksheet like any other, and saving puts it back.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ExtensionIcons {
+    pub(crate) id: String,
+    pub(crate) areas: Vec<(u32, u32, u32, u32)>,
+    pub(crate) priority: i64,
+    pub(crate) stop: bool,
+    pub(crate) icons: IconSet,
+}
+
+impl ExtensionIcons {
+    /// Reads the rule whose start tag was just read. `None` for one that says more than an icon set of this version.
+    fn read(events: &mut Events<'_>, element: &XmlElement) -> Result<Option<Self>, LoadError> {
+        let only = |element: &XmlElement, known: &[&str]| {
+            element.attributes.iter().all(|a| a.name.namespace.is_none() && known.contains(&a.name.local.as_str()))
+        };
+        let mut known = only(element, &["type", "priority", "stopIfTrue", "id"]);
+        let mut icons = None;
+        loop {
+            match events.next()? {
+                Some(XmlEvent::Start(set)) if set.name.is(X14_NAMESPACE, "iconSet") => {
+                    known &= icons.is_none()
+                        && only(&set, &["iconSet", "showValue", "reverse", "percent", "custom"])
+                        && !flag(&set, "custom", false);
+                    let mut thresholds = Vec::new();
+                    loop {
+                        match events.next()? {
+                            Some(XmlEvent::Start(at)) if at.name.is(X14_NAMESPACE, "cfvo") => {
+                                let mut threshold = threshold(&at);
+                                known &= only(&at, &["type", "gte"])
+                                    && matches!(threshold.kind.as_str(), "num" | "percent" | "percentile" | "formula");
+                                loop {
+                                    match events.next()? {
+                                        Some(XmlEvent::Start(formula)) if formula.name.is(XM_NAMESPACE, "f") => {
+                                            threshold.value = Some(String::from_utf16_lossy(&super::strings::decode(&events.text()?)));
+                                        }
+                                        Some(XmlEvent::Start(_)) => {
+                                            known = false;
+                                            events.skip()?;
+                                        }
+                                        Some(XmlEvent::Text(_)) => {}
+                                        Some(XmlEvent::End(_)) => break,
+                                        None => return Err(events.invalid("the part ends inside cfvo")),
+                                    }
+                                }
+                                thresholds.push(threshold);
+                            }
+                            Some(XmlEvent::Start(_)) => {
+                                known = false;
+                                events.skip()?;
+                            }
+                            Some(XmlEvent::Text(_)) => {}
+                            Some(XmlEvent::End(_)) => break,
+                            None => return Err(events.invalid("the part ends inside iconSet")),
+                        }
+                    }
+                    icons = Some(IconSet {
+                        name: set.attribute("iconSet").unwrap_or_default().to_owned(),
+                        thresholds,
+                        reverse: flag(&set, "reverse", false),
+                        show_value: flag(&set, "showValue", true),
+                    });
+                }
+                Some(XmlEvent::Start(_)) => {
+                    known = false;
+                    events.skip()?;
+                }
+                Some(XmlEvent::Text(_)) => {}
+                Some(XmlEvent::End(_)) => break,
+                None => return Err(events.invalid("the part ends inside cfRule")),
+            }
+        }
+        let id = element.attribute("id").map(str::trim).filter(|id| !id.is_empty());
+        let priority = number::<u32>(element, "priority").filter(|priority| *priority > 0);
+        Ok(match (id, priority, icons) {
+            (Some(id), Some(priority), Some(icons))
+                if known
+                    && EXTENSION_ICON_SETS.contains(&icons.name.as_str())
+                    && icons.name.starts_with(&icons.thresholds.len().to_string()) =>
+            {
+                Some(Self {
+                    id: id.to_owned(),
+                    areas: Vec::new(),
+                    priority: priority.into(),
+                    stop: flag(element, "stopIfTrue", false),
+                    icons,
+                })
+            }
+            _ => None,
+        })
+    }
+
+    /// The rule as a block of the worksheet.
+    pub(crate) fn block(&self) -> ConditionalFormat {
+        ConditionalFormat {
+            unread_container: false,
+            areas: self.areas.clone(),
+            rules: vec![ConditionalRule {
+                unread: false,
+                kind: "iconSet".to_owned(),
+                priority: self.priority,
+                stop_if_true: self.stop,
+                dxf: None,
+                operator: None,
+                formulas: Vec::new(),
+                text: None,
+                rank: None,
+                percent: false,
+                bottom: false,
+                above_average: true,
+                equal_average: false,
+                std_dev: None,
+                time_period: None,
+                color_scale: None,
+                data_bar: None,
+                icon_set: Some(self.icons.clone()),
+                extension_id: None,
+            }],
+        }
+    }
+}
+
 /// Reads the worksheet's `<extLst>`, whose start tag was just read, for the data bars of Excel
-/// 2010's conditional formats (`x14:cfRule type="dataBar" id`), by id, and its data validations
-/// (`x14:dataValidation`).
+/// 2010's conditional formats (`x14:cfRule type="dataBar" id`), by id, its icon rules, and its data
+/// validations (`x14:dataValidation`).
 pub(crate) fn read_extensions(
     events: &mut Events<'_>,
     bars: &mut BTreeMap<String, DataBarExtension>,
+    icons: &mut Vec<ExtensionIcons>,
     validations: &mut Vec<super::validation::Validation>,
     sparklines: &mut Vec<calc_doc_model::SparklineGroup>,
 ) -> Result<(usize, bool, Option<Vec<(u32, u32, u32, u32)>>), LoadError> {
@@ -503,14 +631,16 @@ pub(crate) fn read_extensions(
     let mut collection_depth = None;
     let mut bar_depth = None;
     let mut unscoped = false;
+    // The icon rules of the block being read, and whether it holds anything else.
+    let (mut block_icons, mut others): (Vec<ExtensionIcons>, bool) = (Vec::new(), false);
     while depth > 0 {
         match events.next()? {
             Some(XmlEvent::Start(element))
                 if element.name.is(X14_NAMESPACE, "conditionalFormatting")
                     || element.name.is(X14_NAMESPACE, "conditionalFormattings") =>
             {
-                conditional = true;
                 if element.name.local.as_str() == "conditionalFormatting" {
+                    others = false;
                     unscoped |= scope.is_some();
                     unscoped |= !element.attributes.is_empty();
                     scope = Some((depth + 1, None));
@@ -522,10 +652,7 @@ pub(crate) fn read_extensions(
                 depth += 1;
             }
             Some(XmlEvent::Start(element))
-                if element.name.is(
-                    "http://schemas.microsoft.com/office/excel/2006/main",
-                    "sqref",
-                ) && scope.is_some() =>
+                if element.name.is(XM_NAMESPACE, "sqref") && scope.is_some() =>
             {
                 unscoped |= !element.attributes.is_empty();
                 let text = events.text()?;
@@ -542,8 +669,22 @@ pub(crate) fn read_extensions(
                 unscoped |= collection_depth.is_some();
                 validations.push(super::validation::read_x14(events, &element)?);
             }
+            Some(XmlEvent::Start(element))
+                if element.name.is(X14_NAMESPACE, "cfRule")
+                    && element.attribute("type") == Some("iconSet")
+                    && scope.as_ref().is_some_and(|(at, _)| *at == depth) =>
+            {
+                match ExtensionIcons::read(events, &element)? {
+                    Some(rule) => block_icons.push(rule),
+                    None => {
+                        unread += 1;
+                        others = true;
+                    }
+                }
+            }
             Some(XmlEvent::Start(element)) if element.name.is(X14_NAMESPACE, "cfRule") => {
                 conditional = true;
+                others = true;
                 unscoped |= scope.as_ref().is_none_or(|(at, _)| *at != depth);
                 if element.attribute("type") != Some("dataBar") {
                     unread += 1;
@@ -561,6 +702,7 @@ pub(crate) fn read_extensions(
                 depth += 1;
             }
             Some(XmlEvent::Start(element)) => {
+                others = true;
                 if bar_depth == Some(depth)
                     && let Some(bar) = rule_id.as_ref().and_then(|id| bars.get_mut(id))
                 {
@@ -571,9 +713,15 @@ pub(crate) fn read_extensions(
             }
             Some(XmlEvent::End(_)) => {
                 if scope.as_ref().is_some_and(|(at, _)| *at == depth) {
+                    let alone = !block_icons.is_empty() && !others;
                     if let Some((_, Some(areas))) = scope.take() {
-                        ranges.extend(areas);
+                        icons.extend(block_icons.drain(..).map(|rule| ExtensionIcons { areas: areas.clone(), ..rule }));
+                        if !alone {
+                            conditional = true;
+                            ranges.extend(areas);
+                        }
                     } else {
+                        unread += block_icons.drain(..).len();
                         unscoped = true;
                     }
                 }
@@ -589,6 +737,7 @@ pub(crate) fn read_extensions(
             None => return Err(events.invalid("the part ends inside extLst")),
         }
     }
+    conditional |= unscoped;
     let ranges = (!unscoped && !ranges.is_empty()).then_some(ranges);
     Ok((unread, conditional, ranges))
 }
