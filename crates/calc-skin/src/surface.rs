@@ -565,6 +565,7 @@ pub enum SurfaceFault {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EntryFault {
     Number,
+    Text,
     Logical,
     Reference,
     Array,

@@ -727,6 +727,10 @@ pub struct WorkbookCell {
     /// The cell's face where it is not the Normal style's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub face: Option<Box<crate::CellFace>>,
+    /// The face in this cell's row that reaches lowest, where that is lower than both this cell's and the Normal
+    /// style's. Excel stands the bottom-aligned text of a row on one baseline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row_face: Option<Box<crate::CellFace>>,
     /// The resolved font color after conditional rules. Automatic uses the view's text color.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font_color: Option<[u8; 3]>,

@@ -96,7 +96,7 @@ impl WorkbookEventObserver for Prints {
     fn document_event(&self, _: &mut HostSession, event: &DocumentEvent, cancel: &mut bool) -> Result<(), String> {
         if matches!(event, DocumentEvent::BeforePrint) {
             self.told.set(self.told.get() + 1);
-            *cancel = self.told.get() > self.let_through;
+            *cancel |= self.told.get() > self.let_through;
         }
         Ok(())
     }
@@ -381,17 +381,22 @@ End Sub
     };
     for (kind, text, returned) in [
         (3, "12", "Double 12"), (3, "\"12\"", "String \"12\""), (3, "abc", "String abc"), (3, "=1+2", "Double 3"),
-        (3, "TRUE", "Double 1"), (3, "50%", "Double 0.5"), (3, "1/2/2026", "String 1/2/2026"), (3, "=$B$2", "Double 0"),
+        (3, "TRUE", "Double 1"), (3, "50%", "Double 0.5"), (3, "25 Dec 2026", "Double 46381"), (3, "25/12/2026", "String 25/12/2026"), (3, "=$B$2", "Double 0"),
         (2, "12", "String 12"), (2, "=1+2", "String 3"), (2, "=\"a\"&\"b\"", "String ab"), (2, "abc", "String abc"),
         (2, "\"12\"", "String \"12\""), (2, "", "String "), (2, "=$B$2", "String "),
+        (2, "#N/A", "String #N/A"), (2, "={1,2;3,4}", "String 1"), (2, "=A1:A2", "String 5"),
         (0, "=A1+1", "String =R[-4]C[-2]+1"), (0, "=C5+1", "String =RC+1"), (0, "12", "String =12"),
         (0, "TRUE", "String =TRUE"), (0, "abc", "String =\"abc\""), (0, "=$B$2", "String =R2C2"),
+        (0, "25 Dec 2026", "String =46381"), (0, "12%", "String =0.12"), (0, "25/12/2026", "String =\"25/12/2026\""),
         (1, "=A1", "Double 5"), (1, "=A1+1", "Double 6"), (1, "TRUE", "Double 1"), (1, "1e3", "Double 1000"), (1, "=$B$2", "Double 0"),
+        (1, "25 Dec 2026", "Double 46381"), (1, "2026/12/25", "Double 46381"), (1, "1:30", "Double 0.0625"), (1, "12%", "Double 0.12"),
         (4, "TRUE", "Boolean True"), (4, "true", "Boolean True"), (4, "1", "Boolean True"), (4, "=1=1", "Boolean True"),
         (4, "0", "Boolean False"), (4, "=$B$2", "Boolean False"),
         (16, "#N/A", "Error Error 2042"), (16, "=NA()", "Error Error 2042"), (16, "abc", "Error Error 2015"), (16, "=$B$2", "Error Error 2015"),
+        (20, "abc", "Error Error 2015"), (24, "abc", "Error Error 2015"),
         (64, "={1,2;3,4}", "Variant() 2x2 Double Double"), (64, "12", "Variant() 1"), (64, "=A1:B2", "Variant() 2x2 Double Empty"),
         (64, "A1:A2", "Variant() 2x1 Double Empty"), (64, "=$B$2", "Empty "),
+        (64, "=A1", "Variant() 1"), (64, "={7}", "Variant() 1"),
         (8, "B2", "Range Cases$B$2"), (8, "=B2", "Range Cases$B$2"), (8, "Cases!B2:C3", "Range Cases$B$2:$C$3"),
     ] {
         let run = ask(kind);
@@ -403,6 +408,8 @@ End Sub
     for (kind, text, why) in [
         (1, "abc", F::Number), (4, "abc", F::Logical), (64, "abc", F::Array), (8, "12", F::Reference),
         (0, "=1+", F::Incomplete), (2, "=1+", F::Incomplete), (1, "", F::Formula), (8, "", F::Formula),
+        (1, "25/12/2026", F::Number), (1, "=1/0", F::Number), (1, "=\"x\"", F::Number), (2, "=1/0", F::Text),
+        (5, "abc", F::Number), (9, "abc", F::Number), (65, "abc", F::Number), (12, "abc", F::Logical), (72, "abc", F::Reference),
     ] {
         for silent in [false, true] {
             bench.enter(2, 8, if silent { "quiet" } else { "told" }).unwrap();
@@ -656,6 +663,105 @@ fn a_prompt_in_the_handler_of_an_edit_waits() {
     bench.press("Change C5", 6);
     assert_eq!(bench.cell(7, 4), "C5 is 1 6");
     assert_eq!(bench.cell(8, 4), "book C5");
+}
+
+/// `Application.Run` of a macro that asks, itself and in the handler of an event it raises.
+#[test]
+fn a_prompt_in_a_macro_that_another_runs_waits() {
+    let source = format!("{LOG}Public Sub RunThem()
+ On Error GoTo Failed
+ Note \"start\"
+ Note \"got \" & Application.Run(\"Module1.Times\", 4)
+ Application.Run \"Breaks\"
+ Note \"not here\"
+Failed:
+ Note \"error \" & Err.Number
+End Sub
+Public Function Times(ByVal n As Long) As Long
+ Note \"times\"
+ Range(\"C1\").Value = n
+ Times = MsgBox(\"Times\", 3) * n
+End Function
+Public Sub Breaks()
+ Note \"answer \" & Application.Run(\"Times\", MsgBox(\"Break\", 1))
+ Err.Raise 11
+End Sub
+");
+    let handler = "Private Sub Worksheet_Change(ByVal Target As Range)
+ If Target.Column = 3 Then Note \"C1 \" & MsgBox(\"Change \" & Target.Value2)
+ If Target.Column = 5 Then Note \"E1 \" & Application.Run(\"Times\", Target.Value2)
+End Sub
+";
+    let bench = Bench::trusted(&source, handler, "");
+    let (run, reply) = bench.start("RunThem");
+    assert!(reply.is_none(), "{reply:?}");
+    bench.press("Change 4", 1);
+    assert_eq!(bench.column(4), ["start", "times", "C1 1"]);
+    bench.press("Times", 6);
+    assert_eq!(bench.column(4)[3..], ["got 24"]);
+    bench.press("Break", 2);
+    bench.press("Change 2", 1);
+    bench.press("Times", 7);
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.column(4)[4..], ["times", "C1 1", "answer 14", "error 11"]);
+    bench.restore();
+    assert!(bench.column(4).is_empty());
+    // A person's edit, whose handler runs the macro.
+    bench.enter(1, 5, "7").unwrap();
+    bench.settle();
+    bench.press("Change 7", 1);
+    bench.press("Times", 2);
+    assert_eq!(bench.column(4), ["times", "C1 1", "E1 14"]);
+    assert!(bench.failures().is_empty() && !bench.runtime.macro_waits(), "{:?}", bench.failures());
+    // Given up in there, nothing more of it runs.
+    bench.enter(1, 5, "8").unwrap();
+    bench.settle();
+    bench.press("Change 8", 1);
+    assert!(bench.host.end_surface(bench.prompt().id, SurfaceEnd::Cancelled));
+    assert_eq!(bench.column(4)[3..], ["times", "C1 1"]);
+    assert!(!bench.runtime.macro_waits() && !bench.session.borrow().events_wait());
+}
+
+/// A handler asks, twice, whether the macro may print.
+#[test]
+fn a_prompt_in_before_print_decides_what_a_macro_prints() {
+    let bench = Bench::trusted(&format!("{LOG}Public Sub PrintThem()
+ Range(\"F1\").Value = 1
+ ActiveSheet.PrintOut
+ Note \"first\"
+ ActiveSheet.PrintOut
+ Note \"second\"
+End Sub
+"), "", "Private Sub Workbook_BeforePrint(Cancel As Boolean)
+ Note \"before\"
+ If MsgBox(\"Print?\", 4) = 7 Then Cancel = True
+ Range(\"F2\").Value2 = MsgBox(\"Sure?\", 4)
+End Sub
+");
+    let prints = Rc::new(Prints { let_through: 9, ..Prints::default() });
+    let _observing = bench.session.borrow_mut().add_workbook_event_observer(prints.clone());
+    let (run, reply) = bench.start("PrintThem");
+    assert!(reply.is_none(), "{reply:?}");
+    bench.press("Print?", 6);
+    bench.press("Sure?", 6);
+    let print = bench.prompt();
+    assert!(matches!(print.body, SurfaceBody::Service(Service::PrintSheet { preview: false, .. })), "{print:?}");
+    assert_eq!((bench.column(4), prints.told.get()), (vec!["before".into()], 1));
+    bench.answer(&print, SurfaceAnswer::Service(ServiceOutcome::Printed { pages: 1 })).unwrap();
+    bench.press("Print?", 7);
+    bench.press("Sure?", 7);
+    // The page is not asked to print this one. The observer is told, as for one that did not wait.
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.column(4), ["before", "first", "before", "second"]);
+    assert_eq!(bench.cell(2, 6), "7");
+    assert!(bench.failures().is_empty() && !bench.session.borrow().events_wait(), "{:?}", bench.failures());
+    // Given up in the handler, nothing more runs, and the workbook prints again.
+    bench.start("PrintThem");
+    bench.press("Print?", 6);
+    assert!(bench.host.end_surface(bench.prompt().id, SurfaceEnd::Cancelled));
+    assert!(!bench.runtime.macro_waits() && !bench.session.borrow().events_wait());
+    bench.start("PrintThem");
+    bench.press("Print?", 6);
 }
 
 /// The common validation handler: ask, then take the person's entry back.
@@ -924,4 +1030,23 @@ fn deleting_a_sheet_with_a_value_asks_unless_alerts_are_off() {
     // A macro-enabled workbook does not lose a sheet yet (dc-2g5fn), so nobody is asked about it.
     let (_, reply) = bench.start("DropOwn");
     assert!(matches!(reply, Some(Message::WorkbookReply(WorkbookReply::MacroRun(MacroRun { error: Some(_), .. })))), "{reply:?}");
+}
+
+/// What `Workbook_Open` writes may call the workbook's own functions.
+#[test]
+fn a_formula_written_at_open_calls_the_workbooks_function() {
+    let function = "Public Function Twice(ByVal n As Double) As Double\n Twice = n * 2\nEnd Function\n";
+    for ask in ["", " MsgBox \"Open\"\n"] {
+        let bench = Bench::trusted(function, "", &format!("Private Sub Workbook_Open()
+ Range(\"A1\").Formula = \"=Twice(4)\"
+{ask} Range(\"A2\").Formula = \"=Twice(A1)\"
+ Range(\"B1\").Value2 = Range(\"A1\").Text
+End Sub
+"));
+        if !ask.is_empty() {
+            bench.press("Open", 1);
+        }
+        bench.settle();
+        assert_eq!([bench.cell(1, 1), bench.cell(2, 1), bench.cell(1, 2)], ["8", "16", "8"], "{ask:?} {:?}", bench.failures());
+    }
 }
