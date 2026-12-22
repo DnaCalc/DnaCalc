@@ -383,6 +383,12 @@ impl MenuNav {
                             outcome => outcome,
                         }
                     }
+                    // Where no entry underlines the letter, it goes to the next one that begins with it.
+                    None if in_menu => {
+                        let begins = |node: &CommandNode| node.kind != NodeKind::Separator && node.label.to_lowercase().starts_with(&lower);
+                        let next = (1..=nodes.len()).map(|offset| (focus + offset) % nodes.len()).find(|&index| begins(&nodes[index]));
+                        moved(self, next)
+                    }
                     None => NavOutcome::Ignored,
                 }
             }
@@ -642,6 +648,23 @@ mod tests {
         assert_eq!(press(&mut nav, NavKey::Left), NavOutcome::Moved);
         assert_eq!((nav.open_path(&menu), nav.focused(&menu).unwrap().id.as_str()), (vec!["menu.file"], "menu.file.save"));
         assert_eq!(press(&mut nav, NavKey::Enter), NavOutcome::Invoke("menu.file.save".into()));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_u103c__a_letter_walks_the_entries_that_begin_with_it() {
+        let entry = |id: &str, label: &str| CommandNode::button(id, label, "view.show");
+        let bar = [CommandNode::menu("views", "Views", vec![
+            entry("map", "Model map"), CommandNode::separator("line"), entry("mine", "My view"), entry("app", "App"),
+        ])];
+        let mut nav = MenuNav::default();
+        assert_eq!(nav.key(&bar, &all, NavKey::Letter('m')), NavOutcome::Ignored, "the bar itself takes no letter");
+        nav.descend(&bar);
+        for (letter, id) in [('M', "mine"), ('m', "map"), ('a', "app"), ('m', "map")] {
+            assert_eq!(nav.key(&bar, &all, NavKey::Letter(letter)), NavOutcome::Moved);
+            assert_eq!(nav.focused(&bar).unwrap().id, id);
+        }
+        assert_eq!(nav.key(&bar, &all, NavKey::Letter('z')), NavOutcome::Ignored);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

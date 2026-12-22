@@ -21,9 +21,17 @@
     color: var(--dna-chrome-ink);
 }
 .dna-book-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dna-book-view { margin-inline-start: auto; }
-.dna-book-view ~ .dna-book-view { margin-inline-start: 0; }
-.dna-book-view[aria-pressed=true] { font-weight: 600; }
+.dna-view-menu { margin-inline-start: auto; }
+.dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item { font-weight: 600; }
+.dna-view-menu .dna-bar > .dna-bar-entry[data-open=true] > .dna-bar-item { background: var(--dna-paper); }
+.dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item::after { content: " ▾"; }
+/* It stands at the end of the title bar, so it opens towards the middle. */
+.dna-view-menu .dna-bar-menu { inset-inline-start: auto; inset-inline-end: 0; }
+.dna-view-menu .dna-bar-menu .dna-bar-menu { inset-inline: auto 100%; }
+.dna-view-menu .dna-bar-menu .dna-bar-item { border-color: transparent; background: none; color: var(--dna-ink); }
+.dna-view-menu .dna-bar-menu .dna-bar-item:is(:hover, :focus-visible), .dna-view-menu [data-open=true] > .dna-bar-item { background: var(--dna-paper-2); }
+.dna-view-menu [aria-checked]::before { content: ""; display: inline-block; inline-size: 1.2rem; }
+.dna-view-menu [aria-checked="true"]::before { content: "✓"; }
 .dna-book-found { display: contents; list-style: none; }
 .dna-book-found li { display: contents; }
 .dna-book-declined, .dna-book-simplified { padding: var(--dna-gap-3); }

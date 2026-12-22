@@ -20239,7 +20239,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::SetChecked("[data-dnacalc='status-chooser'] [data-figure='average'] input", false),
             Action::Keys("[data-dnacalc='status-chooser'] [data-figure='average'] input", "\u{e00c}"),
             Action::Click("[data-command='view.inspector']"),
-            Action::Wait(Check::Attr("[data-command='view.inspector']", "aria-pressed", "true")),
+            Action::Wait(Check::Js("Inspector is on the stage", "__dnaProbe().view === 'inspector'")),
             Action::Wait(Check::Rendered("strip", true)),
             Action::Wait(Check::Absent("zoom-slider")),
             Action::Click("[data-command='shell.search']"),
@@ -20578,9 +20578,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 })()"#)),
             Action::Reload,
             RECOVERY_WORKBOOK_READY,
-            Action::Wait(Check::Attr("[data-command='view.map']", "aria-pressed", "true")),
+            Action::Wait(Check::Js("the first of them is shown", "__dnaProbe().view === 'map'")),
             Action::Wait(Check::Js("only the chosen views are offered, in their order",
-                "[...document.querySelectorAll('.dna-book-view')].map(b => b.dataset.command).join() === 'view.map,view.classic'")),
+                "__dnaProbe().view_menu.entries.map(e => e.id).filter(id => /^views[.](map|classic|app|forms|notebook|inspector)$/.test(id)).join() === 'views.map,views.classic'")),
             Action::Click("[data-command='view.classic']"),
             Action::Wait(Check::Rendered("[data-cell=A1]", true)),
             Action::Wait(Check::Js("the settings are damaged", "(localStorage.setItem('dna.workspace/1', '{'), true)")),
@@ -20622,7 +20622,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 })()"#)),
             Action::Reload,
             RECOVERY_WORKBOOK_READY,
-            Action::Click("[data-command='view.custom.one']"),
+            Action::Click("[data-dnacalc=view-menu] [data-node='views']"),
+            Action::Click("[data-node='views.custom.one']"),
             Action::Wait(Check::Rendered("[data-slot=stage] [data-cell=B2]", true)),
             Action::Wait(Check::Js("the shell's own commands are not around it", "document.querySelector('.dna-book-deck').hidden")),
             Action::Click("[data-node$='beside']"),
@@ -20674,10 +20675,44 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the view before is back and nothing was saved", "__dnaProbe().view === 'forms' && localStorage.getItem('dna.workspace/1') === null"),
         ],
     },
+    // dc-u103c (U0.24): the title bar's menu by the keyboard, and where the keys go after it.
+    Case {
+        name: "The view menu in the title bar opens, moves by keys and gives the keys back",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+            Action::Wait(Check::Js("closed, it says which view is shown", "(() => {
+                const button = document.querySelector('[data-node=views]');
+                return button.textContent.startsWith('Classic') && button.getAttribute('aria-expanded') === 'false'
+                    && !document.querySelector('.dna-view-menu [role=menu]'); })()")),
+            Action::Click("[data-cell=B2]"),
+            Action::Click("[data-node='views']"),
+            Action::Wait(Check::Attr("[data-node='views.classic']", "aria-checked", "true")),
+            // A press elsewhere closes it.
+            Action::Click("[data-cell=B3]"),
+            Action::Wait(Check::Rendered(".dna-view-menu [role=menu]", false)),
+            Action::Wait(Check::Js("the keys are in the menu", "(document.querySelector('[data-node=views]').focus(), true)")),
+            Action::KeyChord("", "\u{e015}"),
+            Action::Wait(Check::Js("the first entry has the keys", "document.activeElement.dataset.node === 'views.classic'")),
+            Action::KeyChord("", "\u{e010}"),
+            Action::Wait(Check::Js("End goes to the last entry", "document.activeElement.dataset.node === 'views.new'")),
+            Action::KeyChord("", "\u{e011}"),
+            Action::KeyChord("", "n"),
+            Action::Wait(Check::Js("a letter finds the entry", "document.activeElement.dataset.node === 'views.notebook'")),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Wait(Check::Rendered(".dna-view-menu [role=menu]", false)),
+            Action::Wait(Check::Js("Escape shows no other view", "__dnaProbe().view === 'classic'")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.map']"),
+        ],
+        checks: &[
+            Check::Js("the chosen view is shown and named", "__dnaProbe().view === 'map' && document.querySelector('[data-node=views]').textContent.startsWith('Model map')"),
+            Check::Js("nothing was added to the history", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 552;
+const DIALOG_CASES: usize = 553;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -25161,4 +25196,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("arrangement-settings", 549),
     dialog_single_case("custom-side-by-side", 550),
     dialog_single_case("suggested-views", 551),
+    dialog_single_case("view-menu", 552),
 ];

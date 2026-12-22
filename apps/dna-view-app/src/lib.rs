@@ -3,7 +3,7 @@
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, ViewDocumentFacts, ViewPartFacts};
 use calc_skin::{
-    AnchorId, Batch, Bound, Change, Coverage, DocId, InputCandidate, InputPolicy, InputSignal,
+    AnchorId, Arrangement, Batch, Bound, Change, Coverage, DocId, InputCandidate, InputPolicy, InputSignal,
     InventoryItem, InventoryKind, ModelChange, Page, PageNode, PageSchema, PresentationChange,
     Refusal, ScenarioRef, SourceRef, Stamp, TableInfo, ViewId,
 };
@@ -381,6 +381,9 @@ impl State {
         let page = serde_json::from_value(invocation.args.clone())
             .map_err(|error| format!("Choose a dna.page/1 declaration ({error})"))?;
         self.session.validate_page(&page)?;
+        if !untrack(|| self.session.offers(&ViewId(APP.into()))) {
+            return Err("This window does not offer App.".into());
+        }
         trial::reset(self.session);
         preview_state(self.session).set(Some(PagePreview {
             stamp,
@@ -899,6 +902,18 @@ fn button(session: Session, command: &'static str, label: &'static str) -> impl 
     }>{label}</button> }
 }
 
+/// The way back to another view, in a window that has no Classic to go to.
+fn way_back(session: Session) -> impl IntoView {
+    move || session.way_back().filter(|view| view.0 != Arrangement::CLASSIC).map(|view| {
+        let command = dna_kit::session::show_command(session, &view);
+        view! {
+            <button type="button" data-dnacalc="way-back" on:click=move |_| { let _ = session.run(&command); }>
+                {format!("Back to {}", session.view_title(&view))}
+            </button>
+        }
+    })
+}
+
 #[derive(Clone, PartialEq)]
 struct PagePreview {
     stamp: Stamp,
@@ -957,6 +972,7 @@ fn operator(session: Session, state: State) -> AnyView {
                             <header class="dna-page-tools">
                                 {button(session, "view.forms", "Edit page…")}
                                 {button(session, "view.classic", "See the cells")}
+                                {way_back(session)}
                                 {has_inputs.then(|| button(session, "app.reset-inputs", "Reset to opening inputs"))}
                                 {has_comparison.then(|| button(session, "app.pin-baseline", "Pin current as baseline"))}
                                 {printing::open_button(session)}
@@ -988,6 +1004,7 @@ fn operator(session: Session, state: State) -> AnyView {
                             }}
                             {button(session, "view.forms", "Open Forms maker")}
                             {button(session, "view.classic", "Open Classic")}
+                            {way_back(session)}
                         </section>
                     }.into_any(),
                 }

@@ -381,17 +381,22 @@ End Sub
     };
     for (kind, text, returned) in [
         (3, "12", "Double 12"), (3, "\"12\"", "String \"12\""), (3, "abc", "String abc"), (3, "=1+2", "Double 3"),
-        (3, "TRUE", "Double 1"), (3, "50%", "Double 0.5"), (3, "1/2/2026", "String 1/2/2026"), (3, "=$B$2", "Double 0"),
+        (3, "TRUE", "Double 1"), (3, "50%", "Double 0.5"), (3, "25 Dec 2026", "Double 46381"), (3, "25/12/2026", "String 25/12/2026"), (3, "=$B$2", "Double 0"),
         (2, "12", "String 12"), (2, "=1+2", "String 3"), (2, "=\"a\"&\"b\"", "String ab"), (2, "abc", "String abc"),
         (2, "\"12\"", "String \"12\""), (2, "", "String "), (2, "=$B$2", "String "),
+        (2, "#N/A", "String #N/A"), (2, "={1,2;3,4}", "String 1"), (2, "=A1:A2", "String 5"),
         (0, "=A1+1", "String =R[-4]C[-2]+1"), (0, "=C5+1", "String =RC+1"), (0, "12", "String =12"),
         (0, "TRUE", "String =TRUE"), (0, "abc", "String =\"abc\""), (0, "=$B$2", "String =R2C2"),
+        (0, "25 Dec 2026", "String =46381"), (0, "12%", "String =0.12"), (0, "25/12/2026", "String =\"25/12/2026\""),
         (1, "=A1", "Double 5"), (1, "=A1+1", "Double 6"), (1, "TRUE", "Double 1"), (1, "1e3", "Double 1000"), (1, "=$B$2", "Double 0"),
+        (1, "25 Dec 2026", "Double 46381"), (1, "2026/12/25", "Double 46381"), (1, "1:30", "Double 0.0625"), (1, "12%", "Double 0.12"),
         (4, "TRUE", "Boolean True"), (4, "true", "Boolean True"), (4, "1", "Boolean True"), (4, "=1=1", "Boolean True"),
         (4, "0", "Boolean False"), (4, "=$B$2", "Boolean False"),
         (16, "#N/A", "Error Error 2042"), (16, "=NA()", "Error Error 2042"), (16, "abc", "Error Error 2015"), (16, "=$B$2", "Error Error 2015"),
+        (20, "abc", "Error Error 2015"), (24, "abc", "Error Error 2015"),
         (64, "={1,2;3,4}", "Variant() 2x2 Double Double"), (64, "12", "Variant() 1"), (64, "=A1:B2", "Variant() 2x2 Double Empty"),
         (64, "A1:A2", "Variant() 2x1 Double Empty"), (64, "=$B$2", "Empty "),
+        (64, "=A1", "Variant() 1"), (64, "={7}", "Variant() 1"),
         (8, "B2", "Range Cases$B$2"), (8, "=B2", "Range Cases$B$2"), (8, "Cases!B2:C3", "Range Cases$B$2:$C$3"),
     ] {
         let run = ask(kind);
@@ -403,6 +408,8 @@ End Sub
     for (kind, text, why) in [
         (1, "abc", F::Number), (4, "abc", F::Logical), (64, "abc", F::Array), (8, "12", F::Reference),
         (0, "=1+", F::Incomplete), (2, "=1+", F::Incomplete), (1, "", F::Formula), (8, "", F::Formula),
+        (1, "25/12/2026", F::Number), (1, "=1/0", F::Number), (1, "=\"x\"", F::Number), (2, "=1/0", F::Text),
+        (5, "abc", F::Number), (9, "abc", F::Number), (65, "abc", F::Number), (12, "abc", F::Logical), (72, "abc", F::Reference),
     ] {
         for silent in [false, true] {
             bench.enter(2, 8, if silent { "quiet" } else { "told" }).unwrap();
