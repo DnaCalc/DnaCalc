@@ -453,8 +453,10 @@ fn dc_hnb1m__sheets_beside_a_dialog_sheet_are_renamed_and_deleted_through_undo_s
     assert_eq!(formula(&reopened(&page)), "=Figures!B2+Rate");
 
     page.refuse(page.batch(ModelChange::DeleteSheet { sheet: page.sheet("Ask"), confirmed: false }));
+    page.go("Figures");
     for sheet in ["Figures", "Ask"] {
-        page.commit(ModelChange::DeleteSheet { sheet: page.sheet(sheet), confirmed: true });
+        let deleted = ModelChange::DeleteSheet { sheet: page.sheet(sheet), confirmed: true };
+        assert_eq!(page.commit(deleted), "Chart1", "deleting {sheet}");
     }
     assert_eq!((page.tabs(), formula(&page)), ("Chart1|After".into(), "=#REF!B2+Rate".into()));
     reopened(&page);
