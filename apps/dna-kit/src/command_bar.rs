@@ -752,7 +752,9 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
             };
             view! {
                 <span class="dna-bar-field" data-kind="combo" data-unbuilt=unbuilt title=move || look().reason.unwrap_or_else(|| stored.with_value(|node| node.label.clone()))>
-                    {in_menu.then(|| view! { <span>{node.label.clone()}</span> })}
+                    // Boxes under each other, such as Width, Height and Scale, say what they are.
+                    {(in_menu || matches!(node.line, Some(NodeLine::FirstOfThree | NodeLine::SecondOfThree | NodeLine::ThirdOfThree)))
+                        .then(|| view! { <span class="dna-bar-caption">{node.label.clone()}</span> })}
                     <span class="dna-bar-box" data-wide=wide(&node)>
                         <input type="text" node_ref=field data-node=id data-command=node.command.clone() tabindex=tab_index
                             aria-label=node.label.clone() placeholder=node.label.clone() disabled=move || !look().enabled

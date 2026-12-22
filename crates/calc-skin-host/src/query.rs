@@ -2128,6 +2128,7 @@ fn geometry_with_plan(
         }),
         page_breaks,
         page_bodies,
+        page: Some(Box::new(crate::page_setup::layout(host, id))),
         show_grid_lines: view.and_then(|v| v.show_grid_lines),
         auto_filter_areas: filters.clone().map(|filter| Area::of(filter.area)).collect(),
         filtered_headers: filters.flat_map(|filter| {
