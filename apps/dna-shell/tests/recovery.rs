@@ -48,7 +48,7 @@ fn saved(page: &Page) -> Vec<u8> {
 }
 
 fn history(page: &Page) -> (Vec<String>, Vec<String>) {
-    let answer = query::History::decode(page.port.ask(query::History.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
+    let answer = query::History::decode(page.port.ask(query::History.request(), page::BUDGET).unwrap()).unwrap().body;
     (
         answer.undo.into_iter().map(|entry| entry.label).collect(),
         answer.redo.into_iter().map(|entry| entry.label).collect(),
@@ -177,7 +177,7 @@ fn classic_can_resume_a_recovered_line_break_and_commit_its_wrap() {
     assert_eq!(second.shown(at), "North\nSouth");
     assert_eq!(session.stamp().unwrap().model.0, 1);
     let query = query::CellFormatFor { areas: vec![Area(at, at)], active: at };
-    let answer = second.port.ask(query.request(), dna_kit::PAGE_BUDGET).unwrap();
+    let answer = second.port.ask(query.request(), page::BUDGET).unwrap();
     let facts = query::CellFormatFor::decode(answer).unwrap().body;
     assert_eq!(facts.common.wrap, Some(true));
 }

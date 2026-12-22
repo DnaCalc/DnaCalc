@@ -626,6 +626,7 @@ pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 14] {
             session.submit(to.batch(label, contents));
             Ok(())
         })
+            .args(crate::commands::Args::Any)
         .when("mode:ready && writable")
     };
     let special = |part| PasteContents::Special {
@@ -651,6 +652,7 @@ pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 14] {
             let locked = invocation.args.get("click_count").and_then(|value| value.as_i64()) == Some(2);
             clipboard.toggle_painter(session, locked)
         })
+            .args(crate::commands::Args::Any)
         .when("mode:ready && writable"),
         ViewCommand::new(view, PAINT_FORMATS, "Paint formats", &[], move |_| clipboard.paint(session))
             .when("mode:ready && writable"),

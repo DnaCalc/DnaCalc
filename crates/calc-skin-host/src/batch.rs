@@ -38,6 +38,29 @@ pub(crate) fn refusal(error: IntentError) -> Refusal {
     }
 }
 
+/// What a person may change in `areas` now, by the checks a write of each kind meets.
+pub(crate) fn edit_permissions(state: &State, areas: &[Area], active: Key) -> Result<EditPermissions, Refusal> {
+    let session = state.session();
+    let host = session.host();
+    let at = cell(active)?;
+    let areas = areas.iter().map(|area| grid_area(*area)).collect::<Result<Vec<_>, _>>()?;
+    if areas.is_empty() || !areas.iter().any(|area| area.contains(at)) {
+        return Err(invalid("The active cell must be one of the selected cells"));
+    }
+    for area in &areas {
+        crate::query::checked_sheet(host, Sheet::of(area.sheet()))?;
+    }
+    let read_only = state.read_only;
+    // A cell format is a sheet edit for a person: the commit refuses it under the same rule.
+    let format = areas.iter().all(|area| calc_host::can_edit(host, area.first()).is_ok());
+    Ok(EditPermissions {
+        read_only,
+        protected: areas.iter().any(|area| host.sheet_contents_protected(area.sheet())),
+        entry: !read_only && editability(&session, GridArea::cell(at), true).is_ok(),
+        format: !read_only && format,
+    })
+}
+
 fn editability(session: &HostSession, area: GridArea, entry: bool) -> Result<(), Refusal> {
     let host = session.host();
     if host.model().sheet_by_id(area.sheet()).is_none() {
@@ -86,6 +109,21 @@ pub(crate) struct Prepared {
     pub change: PreparedChange,
     pub preview: Preview,
     pub after: Arc<ModelRoot>,
+    /// The sheet the commit shows: one it inserts beside another, or unhides.
+    pub show: Option<SheetId>,
+    /// The change deletes a sheet that holds something, and the person has not accepted that yet.
+    pub unconfirmed: bool,
+}
+
+/// The sheet a page's tab command names. A very hidden sheet has no tab: only a macro reaches it.
+fn tab_sheet(host: &calc_host::HostState, sheet: Sheet) -> Result<SheetId, Refusal> {
+    let id = crate::query::checked_sheet(host, sheet)?;
+    if host.model().sheet_by_id(id).is_some_and(|tab| tab.visibility() == calc_doc_model::SheetVisibility::VeryHidden) {
+        return Err(Refusal::Excel {
+            reason: "This sheet is very hidden. Only a macro can show or change it.".into(),
+        });
+    }
+    Ok(id)
 }
 
 pub(crate) enum PreparedChange {
@@ -619,6 +657,8 @@ pub(crate) fn prepare(
     let mut filter_sheets = BTreeSet::new();
     let mut pivot_cache = None;
     let mut inserted = None;
+    let mut show = None;
+    let mut unconfirmed = false;
     let mut presentation = Vec::new();
     let mut warnings = Vec::new();
     let mut paste_plan = None;
@@ -766,6 +806,7 @@ pub(crate) fn prepare(
                     let name = state.session().next_default_sheet_name();
                     let (id, edit) = state.session().prepare_worksheet_insert_at(name.clone(), before).map_err(refusal)?;
                     inserted = Some((Sheet::of(id), name));
+                    show = Some(id);
                     edits.push(edit);
                 }
                 ModelChange::RenameSheet { sheet, name } => {
@@ -774,7 +815,7 @@ pub(crate) fn prepare(
                         return Err(invalid("Rename one worksheet at a time."));
                     }
                     let session = state.session();
-                    let sheet = crate::query::checked_sheet(session.host(), *sheet)?;
+                    let sheet = tab_sheet(session.host(), *sheet)?;
                     edits.extend(session.prepare_workbook_command(calc_host::WorkbookCommand::Sheet {
                         sheet: Some(sheet),
                         change: calc_host::SheetChange::Rename { name: name.clone() },
@@ -786,19 +827,19 @@ pub(crate) fn prepare(
                         return Err(invalid("Move one worksheet at a time."));
                     }
                     let session = state.session();
-                    let sheet = crate::query::checked_sheet(session.host(), *sheet)?;
+                    let sheet = tab_sheet(session.host(), *sheet)?;
                     edits.extend(session.prepare_workbook_command(calc_host::WorkbookCommand::Sheet {
                         sheet: Some(sheet),
                         change: calc_host::SheetChange::Move { position: *position },
                     }).map_err(refusal)?);
                 }
-                ModelChange::DeleteSheet { sheet } | ModelChange::SetSheetHidden { sheet, hidden: true } => {
+                ModelChange::DeleteSheet { sheet, .. } | ModelChange::SetSheetHidden { sheet, hidden: true } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
                         return Err(invalid("Delete or hide one worksheet at a time."));
                     }
                     let session = state.session();
-                    let sheet = crate::query::checked_sheet(session.host(), *sheet)?;
+                    let sheet = tab_sheet(session.host(), *sheet)?;
                     let model = session.host().model();
                     let visible = model.sheets().iter()
                         .filter(|entry| entry.visibility() == calc_doc_model::SheetVisibility::Visible)
@@ -811,8 +852,10 @@ pub(crate) fn prepare(
                         });
                     }
                     let deleting = matches!(change, ModelChange::DeleteSheet { .. });
-                    if deleting && session.host().used_area(sheet).is_some() {
+                    let chart = model.sheet_by_id(sheet).is_some_and(|tab| tab.kind() == calc_doc_model::SheetKind::Chart);
+                    if deleting && (chart || session.host().used_area(sheet).is_some()) {
                         // Excel asks before it deletes a sheet that holds anything.
+                        unconfirmed = !matches!(change, ModelChange::DeleteSheet { confirmed: true, .. });
                         warnings.push("This sheet will be permanently deleted. Do you want to continue?".into());
                     }
                     let change = if deleting {
@@ -831,11 +874,12 @@ pub(crate) fn prepare(
                         return Err(invalid("Unhide one worksheet at a time."));
                     }
                     let session = state.session();
-                    let sheet = crate::query::checked_sheet(session.host(), *sheet)?;
+                    let sheet = tab_sheet(session.host(), *sheet)?;
                     edits.extend(session.prepare_workbook_command(calc_host::WorkbookCommand::Sheet {
                         sheet: Some(sheet),
                         change: calc_host::SheetChange::Show,
                     }).map_err(refusal)?);
+                    show = Some(sheet);
                 }
                 ModelChange::ReviewCell { at, change } => {
                     require_current_model(request, base.model)?;
@@ -2071,7 +2115,7 @@ pub(crate) fn prepare(
         }
         None => PreparedChange::Edits(edits),
     };
-    Ok(Prepared { change, preview, after })
+    Ok(Prepared { change, preview, after, show, unconfirmed })
 }
 
 fn prepare_entry(session: &HostSession, at: CellKey, text: &str) -> Result<Vec<CellEdit>, Refusal> {
@@ -2261,4 +2305,17 @@ fn save_scenario(
 
 fn encode_document(body: &serde_json::Value) -> Result<String, Refusal> {
     serde_json::to_string(body).map_err(|error| invalid(error.to_string()))
+}
+
+/// Whether the change inserts, renames, moves, deletes, hides or unhides a sheet.
+pub(crate) fn changes_sheets(batch: &Batch) -> bool {
+    batch.changes.iter().any(|change| matches!(change, Change::Model(
+        ModelChange::InsertWorksheet { .. }
+            | ModelChange::InsertWorksheetBefore { .. }
+            | ModelChange::InsertWorksheetAfter { .. }
+            | ModelChange::RenameSheet { .. }
+            | ModelChange::MoveSheet { .. }
+            | ModelChange::DeleteSheet { .. }
+            | ModelChange::SetSheetHidden { .. },
+    )))
 }
