@@ -498,18 +498,33 @@ fn r1__an_inserted_row_keeps_the_trim_markers() {
 
 /// R2: `Data!C:C` is a column, as `C:C` is.
 #[test]
-#[ignore = "dc-acjxx"]
 fn r2__a_qualified_column_reads_as_a1() {
     for source in [
         "=SUM(C:C)",
         "=SUM(Data!A:A)",
         "=SUM(Data!C:C)",
         "=SUM(Data!R:R)",
+        "=SUM('My Data'!C:C)",
+        "=SUM(Data!$C:$C)",
+        "=SUM(Data!C:Data!R)",
+        "=SUM(Ja:Ma!C:C)",
+        "=SUM(C.:.C)",
+        "=SUM(Data!C:.C)",
+        "=LET(x,Data!C:C,SUM(x))",
     ] {
         let tree = calc_fml::parse_formula(source);
         assert_eq!(
             calc_fml::entry_notation(&tree),
             Ok(ReferenceNotation::A1),
+            "{source}"
+        );
+    }
+    // A name that is a reference in R1C1 alone still takes the formula there.
+    for source in ["=SUM(Data!C)", "=Data!R1C1", "=SUM(Data!C:C)+R1C1"] {
+        let tree = calc_fml::parse_formula(source);
+        assert_eq!(
+            calc_fml::entry_notation(&tree),
+            Ok(ReferenceNotation::R1C1),
             "{source}"
         );
     }
