@@ -478,6 +478,7 @@ impl Connection {
                 history,
                 application,
                 application_input: false,
+                asked_at: before,
             };
             match state.advance_macro(start, progress, before) {
                 Some(finished) => finished,

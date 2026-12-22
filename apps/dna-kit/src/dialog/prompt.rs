@@ -116,6 +116,10 @@ pub fn mount_prompts(session: Session) -> impl IntoView {
                 let title = title.or_else(|| Some("Input".into()));
                 Some(input_box(asked, title, prompt, default, position, help, Some(type_mask)).into_any())
             }
+            SurfaceBody::Service(service) => {
+                crate::services::run(session, request.id, service);
+                None
+            }
             _ => {
                 asked.answer(SurfaceAnswer::Refused(Refusal::NotAvailableHere { capability: Capability::Vba, route: None }));
                 None
