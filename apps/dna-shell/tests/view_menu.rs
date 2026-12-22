@@ -68,7 +68,7 @@ fn dc_u103c__the_menu_follows_the_arrangement_and_marks_what_is_shown() {
     assert_eq!(menu(session)["label"], "Classic");
     assert_eq!(
         entries(session),
-        ["*Classic", "Inspector", "Notebook", "Model map", "App", "Forms maker", "Beside this view", "Formula Explorer", "New Custom view…", "Arrange views…"]
+        ["*Classic", "Inspector", "Notebook", "Model map", "App", "Forms maker", "Beside this view", "Explore formula", "New Custom view…", "Arrange views…"]
     );
     session.command("view.map").unwrap();
     assert_eq!((menu(session)["label"].as_str().unwrap().to_owned(), entries(session)[3].clone()), ("Model map".into(), "*Model map".into()));

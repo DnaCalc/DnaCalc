@@ -21369,10 +21369,70 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Value("name-box", "B1")],
     },
+    // U4.05, dc-h33jn.
+    Case {
+        name: "Explore formula opens on the selected cell, is applied to it from elsewhere, once, and closes with the workbook",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Into("formula-bar", "1"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-cell=A2]"),
+            Action::Into("formula-bar", "2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-cell=A3]"),
+            Action::Into("formula-bar", "=A1+A2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-cell=A4]"),
+            Action::Into("formula-bar", "=A3*2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A4]", "6")),
+            Action::Click("[data-cell=A3]"),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.tool.formula-explorer']"),
+            Action::Wait(Check::Text("explorer-caller", "Sheet1!A3")),
+            Action::Wait(Check::Text("explorer-inputs", "Reads A1 = 1, A2 = 2")),
+            Action::Wait(Check::Value("[data-onecalc='formula']", "=A1+A2")),
+            // The trial stays with A3 while the selection goes on.
+            Action::Click("[data-cell=C6]"),
+            Action::Wait(Check::Value("name-box", "C6")),
+            Action::Into("[data-onecalc='formula']", "=A1-A2"),
+            Action::Wait(Check::Text("[data-skin0='raw']", "-1")),
+            Action::Wait(Check::Text("[data-cell=A3]", "3")),
+            Action::Click("[data-command='explorer.apply']"),
+            Action::Wait(Check::TextContains("seam-review", "=A1-A2")),
+            Action::Wait(Check::Text("[data-cell=A3]", "3")),
+            Action::Click("[data-command='edit.apply-review']"),
+            Action::Wait(Check::Text("[data-cell=A3]", "-1")),
+            Action::Wait(Check::Text("[data-cell=A4]", "-2")),
+            Action::Wait(Check::Js("no other cell was written", "document.querySelector('[data-cell=C6]').textContent.trim() === ''")),
+            // A second formula from the same reading is refused.
+            Action::Into("[data-onecalc='formula']", "=A1*A2"),
+            Action::Wait(Check::Text("[data-skin0='raw']", "2")),
+            Action::Click("[data-command='explorer.apply']"),
+            Action::Wait(Check::TextContains("strip", "The workbook changed")),
+            Action::Wait(Check::Absent("[data-dnacalc='seam-review']")),
+            Action::Wait(Check::Text("[data-cell=A3]", "-1")),
+            Action::Click("[data-command='edit.undo']"),
+            Action::Wait(Check::Text("[data-cell=A3]", "3")),
+            // The search opens it on another cell.
+            Action::Click("[data-cell=A4]"),
+            Action::Click("[data-command='shell.search']"),
+            Action::Into("[aria-label='Find a command or cell']", "explore formula"),
+            Action::Click("[aria-label=Commands] [data-command='explorer.dock']"),
+            Action::Wait(Check::Text("explorer-caller", "Sheet1!A4")),
+            Action::Wait(Check::Text("explorer-inputs", "Reads A3 = 3")),
+            // A new workbook has no caller for it.
+            Action::Click("[data-command='file.page']"),
+            Action::Click("[data-dnacalc=file-page] [data-command='file.new']"),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Text("[data-cell=A1]", "")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc='explorer-dock']")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 562;
+const DIALOG_CASES: usize = 563;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -25866,4 +25926,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("own-views", 559),
     dialog_single_case("page-worksheets", 560),
     dialog_single_case("app-scope", 561),
+    dialog_single_case("explore-formula", 562),
 ];
