@@ -73,6 +73,8 @@ pub struct CellLook {
     pub strike: Option<bool>,
     /// Conditional number format code.
     pub number_format: Option<String>,
+    /// Conditional borders: a side left `None` is the cell's own.
+    pub border: Option<calc_doc_model::Border>,
     /// Conditional data bar for this cell.
     pub bar: Option<BarLook>,
     /// Conditional icon for this cell.
@@ -103,6 +105,8 @@ pub struct Appearance {
     pub strike: Option<bool>,
     /// Number format code declared by the differential style.
     pub number_format: Option<String>,
+    /// Borders declared by the differential style.
+    pub border: Option<calc_doc_model::Border>,
 }
 
 /// What a rule reads over its whole areas.
@@ -358,6 +362,7 @@ pub fn dress(look: &mut CellLook, appearance: &Appearance) -> bool {
     set(&mut look.underline, &appearance.underline);
     set(&mut look.strike, &appearance.strike);
     set(&mut look.number_format, &appearance.number_format);
+    set(&mut look.border, &appearance.border);
     true
 }
 
