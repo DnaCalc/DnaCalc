@@ -4454,6 +4454,13 @@ fn app_pins_live_values_and_line_chart_without_editing_the_workbook() {
     };
     let ask = |query| page.port.ask(query, page::BUDGET).unwrap();
     let compared = || query::NumericComparisonOf::decode(ask(numeric.request())).unwrap().body;
+    let scope = query::CalculationScopeOf {
+        inputs: Vec::new(),
+        outputs: vec![bindings["value"].clone(), bindings["chart"].clone()],
+    };
+    let scope = query::CalculationScopeOf::decode(ask(scope.request())).unwrap().body;
+    assert!(scope.outputs.iter().all(|output| output.source.is_some() && !output.linked), "{scope:?}");
+    assert!(scope.formulas > 0 && !scope.fixed.is_empty() && scope.obstacles.is_empty(), "{scope:?}");
     let first = compared().expect("pin the calculated total");
     assert_eq!((first.baseline, first.current), (20f64.to_bits(), 20f64.to_bits()));
     page.host.with_session(SelectionCause::Open, |book| {

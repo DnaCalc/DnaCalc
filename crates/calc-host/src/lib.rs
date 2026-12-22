@@ -286,7 +286,7 @@ pub use calc_engine::{
 };
 pub use calc_fml::reference::CellRun;
 pub use calc_fml::{
-    CallableHandle, CallableTable, FormatProfile, NameResultKind, RtdConnection, RtdConnector,
+    CallableHandle, CallableProvider, CallableTable, FormatProfile, NameResultKind, RtdConnection, RtdConnector,
     RtdLease, TopicKey,
 };
 

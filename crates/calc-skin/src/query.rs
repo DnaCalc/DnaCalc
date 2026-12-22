@@ -106,6 +106,13 @@ query!(
     |q: &OutputCandidates| WorkbookQuery::OutputCandidates { scope: q.scope.clone() }
 );
 query!(
+    /// What a page's outputs depend on, back to its inputs.
+    CalculationScopeOf { inputs: Vec<crate::Bound>, outputs: Vec<crate::Bound> } => crate::CalculationScope,
+    |q: &CalculationScopeOf| WorkbookQuery::CalculationScope {
+        inputs: q.inputs.clone(), outputs: q.outputs.clone(),
+    }
+);
+query!(
     /// Drawing objects and linked controls on a worksheet.
     Objects { sheet: Sheet } => crate::WorksheetObjects,
     |q: &Objects| WorkbookQuery::Objects { sheet: q.sheet });

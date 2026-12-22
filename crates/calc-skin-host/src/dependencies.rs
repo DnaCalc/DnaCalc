@@ -344,7 +344,7 @@ impl Graph<'_> {
     }
 }
 
-fn lookup_name(host: &HostState, scope: &NameScope, name: &str) -> Result<NameId, Refusal> {
+pub(crate) fn lookup_name(host: &HostState, scope: &NameScope, name: &str) -> Result<NameId, Refusal> {
     let scope = match scope {
         NameScope::Workbook => calc_host::NameScope::Workbook,
         NameScope::Sheet(sheet) => calc_host::NameScope::Sheet(sheet.id()),
@@ -357,7 +357,7 @@ fn lookup_name(host: &HostState, scope: &NameScope, name: &str) -> Result<NameId
         .ok_or_else(|| invalid("The defined name is unavailable"))
 }
 
-fn on_sheet(area: GridArea, sheet: calc_host::value::SheetId) -> GridArea {
+pub(crate) fn on_sheet(area: GridArea, sheet: calc_host::value::SheetId) -> GridArea {
     let first = area.first();
     let last = area.last();
     GridArea::new(

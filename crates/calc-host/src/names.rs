@@ -420,6 +420,12 @@ impl HostState {
         calc_engine::DetachedFormula::dependency_spellings(&self.model, at)
     }
 
+    /// The areas an authored formula writes, those in the arguments of a function nothing provides
+    /// included, which [`Self::dependency_inputs`] leaves out.
+    pub fn written_areas(&self, at: CellKey) -> Vec<calc_value::GridArea> {
+        calc_engine::DetachedFormula::written_areas(&self.model, at)
+    }
+
     /// The single worksheet cell a bare reference formula returns.
     pub fn direct_reference(&self, at: CellKey) -> Option<CellKey> {
         calc_engine::DetachedFormula::direct_reference(&self.model, at)
