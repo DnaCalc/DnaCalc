@@ -22,6 +22,21 @@ pub enum NodeKind {
     Combo,
 }
 
+/// Where a control stands in its ribbon group, which is as tall as three lines of small controls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum NodeLine {
+    /// As tall as the group.
+    Tall,
+    FirstOfThree,
+    SecondOfThree,
+    ThirdOfThree,
+    FirstOfTwo,
+    SecondOfTwo,
+    /// The small button beside the group's name that opens a dialog.
+    Corner,
+}
+
 /// Why a leaf does nothing yet, and who owns making it work.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Unavailable {
@@ -64,6 +79,9 @@ pub struct CommandNode {
     pub state: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unavailable: Option<Unavailable>,
+    /// Its line in a ribbon group. A menu or a toolbar takes no notice of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<NodeLine>,
 }
 
 impl CommandNode {
@@ -81,6 +99,7 @@ impl CommandNode {
             choices: Vec::new(),
             state: None,
             unavailable: None,
+            line: None,
         }
     }
 

@@ -5,9 +5,10 @@
 //! <https://github.com/OfficeDev/office-fluent-ui-command-identifiers> (MIT licence) and `--write`s
 //! `apps/dna-skin-runtime/data/excel-365.controls.tsv`. The list gives each control's `idMso`, its kind, its
 //! control number and the tab, group and menu it is in, in ribbon order. It has no captions, key tips or
-//! visibility: those are observed in Excel (`tools/excel-ribbon-capture`).
+//! visibility: those are observed in Excel (`tools/excel-ribbon-capture`), and `--capture <folder>` reads them
+//! from what that script wrote ([`capture`]). Each source writes its own columns and keeps the other's.
 //!
-//! The workbook is not committed. Without `--from` the command checks the committed list by itself.
+//! Neither the workbook nor the capture is committed. Without a source the command checks the committed list.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -18,8 +19,14 @@ use std::sync::Arc;
 
 use calc_doc::model::CellInput;
 
-pub const USAGE: &str = "usage: cargo xtask office-controls [--from <excelcontrols.xlsx> [--write]]";
+#[path = "office_controls/capture.rs"]
+mod capture;
+
+pub const USAGE: &str = "usage: cargo xtask office-controls [--from <excelcontrols.xlsx> | --capture <folder>] [--write]";
 const LIST: &str = "apps/dna-skin-runtime/data/excel-365.controls.tsv";
+/// The columns that come from Microsoft's list, and after them those observed in Excel.
+const PUBLISHED: usize = 5;
+const OBSERVED: usize = 3;
 const COLUMNS: [&str; 8] = [
     "Control Name",
     "Control Type",
@@ -32,19 +39,27 @@ const COLUMNS: [&str; 8] = [
 ];
 
 pub fn run(args: &[String]) -> ExitCode {
-    let done = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        [] => fs::read_to_string(LIST).map_err(|error| format!("{LIST}: {error}")).and_then(|text| check(&text)),
-        ["--from", file] => read(Path::new(file)).and_then(|text| {
-            let committed = fs::read_to_string(LIST).map_err(|error| format!("{LIST}: {error}"))?;
-            if body(&committed) == body(&text) { check(&text) } else { Err(format!("{LIST} differs from {file}; write it with --write")) }
-        }),
-        ["--from", file, "--write"] => read(Path::new(file)).and_then(|text| {
-            let summary = check(&text)?;
-            fs::write(LIST, text).map_err(|error| format!("{LIST}: {error}"))?;
-            Ok(summary)
-        }),
+    let committed = || fs::read_to_string(LIST).map_err(|error| format!("{LIST}: {error}"));
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    let (source, write) = match args[..] {
+        [ref source @ .., "--write"] if !source.is_empty() => (source, true),
+        ref source => (source, false),
+    };
+    let made = match *source {
+        [] => committed().map(|text| (text, String::new())),
+        ["--from", file] => read(Path::new(file)).and_then(|text| Ok((keep_observed(&text, &committed()?), String::new()))),
+        ["--capture", folder] => committed().and_then(|text| capture::apply(&text, Path::new(folder))),
         _ => Err(USAGE.to_owned()),
     };
+    let done = made.and_then(|(text, report)| {
+        let summary = check(&text)?;
+        if write {
+            fs::write(LIST, &text).map_err(|error| format!("{LIST}: {error}"))?;
+        } else if body(&committed()?) != body(&text) {
+            return Err(format!("{report}{LIST} differs from {}; write it with --write", source.join(" ")));
+        }
+        Ok(report + &summary)
+    });
     match done {
         Ok(summary) => {
             println!("{summary}");
@@ -59,6 +74,38 @@ pub fn run(args: &[String]) -> ExitCode {
 
 fn body(text: &str) -> Vec<&str> {
     text.lines().filter(|line| !line.starts_with('#')).collect()
+}
+
+/// One control of the list: its place, which no other row of a section has, and its columns.
+struct Line<'a> {
+    place: String,
+    columns: Vec<&'a str>,
+}
+
+/// The rows of the list with their places, `TabHome/GroupFont/Bold`. A place that comes again is numbered.
+fn lines(text: &str) -> Vec<Line<'_>> {
+    let mut path: Vec<&str> = Vec::new();
+    let mut seen = BTreeMap::<String, usize>::new();
+    body(text).into_iter().map(|line| {
+        let columns: Vec<_> = line.split('\t').collect();
+        path.truncate(columns[1].parse().unwrap_or(0));
+        path.push(columns[2]);
+        let place = format!("{}:{}", columns[0], path.join("/"));
+        let again = seen.entry(place.clone()).or_default();
+        *again += 1;
+        Line { place: if *again == 1 { place } else { format!("{place}#{again}") }, columns }
+    }).collect()
+}
+
+/// A new list from Microsoft with what was observed in Excel at the same places.
+fn keep_observed(new: &str, old: &str) -> String {
+    let observed: BTreeMap<_, _> = lines(old).into_iter().map(|line| (line.place, line.columns[PUBLISHED..].to_vec())).collect();
+    let mut out: String = new.lines().filter(|line| line.starts_with('#')).map(|line| format!("{line}\n")).collect();
+    for line in lines(new) {
+        let known = observed.get(&line.place).cloned().unwrap_or_else(|| vec!["-"; OBSERVED]);
+        let _ = writeln!(out, "{}", [&line.columns[..PUBLISHED], &known].concat().join("\t"));
+    }
+    out
 }
 
 /// The committed form of the published workbook.
@@ -79,7 +126,8 @@ fn read(file: &Path) -> Result<String, String> {
     list(&rows.into_values().collect::<Vec<_>>())
 }
 
-/// One line for each control: its section, its depth inside the section, its `idMso`, kind and number.
+/// One line for each control: its section, its depth inside the section, its `idMso`, kind and number, and
+/// room for what is observed.
 /// A row the publisher left without a name keeps its place with `-`.
 fn list(rows: &[BTreeMap<u32, String>]) -> Result<String, String> {
     let (head, rows) = rows.split_first().ok_or("the worksheet is empty")?;
@@ -93,7 +141,10 @@ fn list(rows: &[BTreeMap<u32, String>]) -> Result<String, String> {
         "# Excel's built-in controls, in ribbon order. Generated by cargo xtask office-controls: do not edit.\n\
          # Source: https://github.com/OfficeDev/office-fluent-ui-command-identifiers, commit b230a0df45036b2d5e8b49ebf368b3f90ada8d63,\n\
          # Microsoft 365/Current Channel/excelcontrols.xlsx. MIT licence, Copyright (c) Microsoft Corporation.\n\
-         # section\tdepth\tidMso\tkind\tcontrol number\n",
+         # The last three columns were observed in Excel 16.0.20625.20232, English (US), window 1920 wide, with a cell\n\
+         # selected or, for a contextual tab, its object (tools/excel-ribbon-capture, 2026-12-22). Look: h hidden; L large;\n\
+         # 1 to 3 its line in a group of three lines; a or b its line in a group of two. - says nothing was observed.\n\
+         # section\tdepth\tidMso\tkind\tcontrol number\tcaption\tkey tip\tlook\n",
     );
     for row in rows {
         let at = |column: usize| row.get(&(first + column as u32)).map(String::as_str).filter(|text| !text.is_empty());
@@ -112,7 +163,7 @@ fn list(rows: &[BTreeMap<u32, String>]) -> Result<String, String> {
         let named = |column: usize| at(column).is_some_and(|text| !text.starts_with("None ("));
         let depth = (3..7).filter(|column| named(*column)).count() - usize::from(outer == 1 && at(3).is_some() && named(3))
             + usize::from(section == "contextual" && kind != "tabSet");
-        let _ = writeln!(out, "{section}\t{depth}\t{}\t{}\t{}", at(0).unwrap_or("-"), kind.replace(' ', ""), at(7).unwrap_or("-"));
+        let _ = writeln!(out, "{section}\t{depth}\t{}\t{}\t{}\t-\t-\t-", at(0).unwrap_or("-"), kind.replace(' ', ""), at(7).unwrap_or("-"));
     }
     Ok(out)
 }
@@ -123,7 +174,12 @@ fn check(text: &str) -> Result<String, String> {
     for (index, line) in text.lines().enumerate().filter(|(_, line)| !line.starts_with('#')) {
         let at = |what: &str| format!("{LIST}:{}: {what}", index + 1);
         let fields: Vec<_> = line.split('\t').collect();
-        let [part, level, id, kind, _number] = fields[..] else { return Err(at("not five fields")) };
+        let [part, level, id, kind, _number, caption, tip, look] = fields[..] else { return Err(at("not eight fields")) };
+        if caption.is_empty() || caption != caption.trim() || tip != tip.to_uppercase() || tip.split(' ').any(str::is_empty)
+            || !["-", "h", "L", "1", "2", "3", "a", "b"].contains(&look)
+        {
+            return Err(at(&format!("{id} cannot have the caption {caption:?}, the key tip {tip:?} and the look {look:?}")));
+        }
         let level: usize = level.parse().map_err(|_| at("the depth is not a number"))?;
         if part != section {
             (section, depth) = (part, 0);

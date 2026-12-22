@@ -8,7 +8,7 @@ Catalogue `dna.catalogue/1`, view contract 1.15. 25 blocks, 564 commands, 3 pane
 
 | Schema | File | Definitions |
 |---|---|---|
-| `dna.view/1` | `docs/guide/skinning/schemas/dna.view-1.schema.json` | 26 |
+| `dna.view/1` | `docs/guide/skinning/schemas/dna.view-1.schema.json` | 27 |
 | `dna.arrangement/1` | `docs/guide/skinning/schemas/dna.arrangement-1.schema.json` | 3 |
 | `dna.skin/1` | `docs/guide/skinning/schemas/dna.skin-1.schema.json` | 19 |
 | `dna.page/1` | `docs/guide/skinning/schemas/dna.page-1.schema.json` | 7 |
@@ -139,23 +139,23 @@ Profile `excel-365-win-en-us`. Layers, first to win: safety, editor, component, 
 | `arrange.suggest-my-views` | Suggest my views with this workbook |  | !editing && writable |  |  |  |  |
 | `arrange.try-suggestion` | Try on the workbook's views |  | !editing |  |  |  |  |
 | `arrange.withdraw-suggestion` | Stop suggesting views with this workbook |  | !editing && writable |  |  |  |  |
-| `calc.calculate` | Calculate |  |  |  | F9 (shell) |  |  |
+| `calc.calculate` | Calculate |  |  |  | F9 (shell) | CalculateNow |  |
 | `calc.calculate-full` | Calculate all formulas |  | !editing |  | Ctrl+Alt+F9 (shell) |  |  |
 | `calc.calculate-rebuild` | Rebuild dependencies and calculate |  | !editing |  | Ctrl+Alt+Shift+F9 (shell) |  |  |
-| `calc.calculate-sheet` | Calculate active sheet |  | !editing |  | Shift+F9 (shell) |  |  |
+| `calc.calculate-sheet` | Calculate active sheet |  | !editing |  | Shift+F9 (shell) | CalculateSheet |  |
 | `classic.add-print-area` | Add to Print Area |  | block:grid && mode:ready && writable |  |  | PrintAreaAddToPrintArea |  |
-| `classic.cell-comment` | New Comment or Reply |  | block:grid && mode:ready && writable |  | Ctrl+Shift+F2 (view), Ctrl+Shift+F2 (editor) |  |  |
-| `classic.cell-note` | New or Edit Note |  | block:grid && mode:ready && writable |  | Shift+F2 (view), Shift+F2 (editor) |  |  |
+| `classic.cell-comment` | New Comment or Reply |  | block:grid && mode:ready && writable |  | Ctrl+Shift+F2 (view), Ctrl+Shift+F2 (editor) | InsertNewComment, NewThreadedComment |  |
+| `classic.cell-note` | New or Edit Note |  | block:grid && mode:ready && writable |  | Shift+F2 (view), Shift+F2 (editor) | NewCommentLegacy |  |
 | `classic.change-name` | Change a defined name | `{}` | block:grid && mode:ready && writable |  |  |  |  |
 | `classic.clear-print-area` | Clear Print Area |  | block:grid && mode:ready && writable |  |  | PrintAreaClearPrintArea |  |
 | `classic.column-width` | Column Width |  | block:grid && mode:ready && writable |  |  | ColumnWidth |  |
 | `classic.conditional-edit-rule` | Edit Formatting Rule |  | block:grid && mode:ready && writable |  |  |  |  |
 | `classic.conditional-new-rule` | New Formatting Rule |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingNewRule |  |
 | `classic.conditional-rules-manager` | Conditional Formatting Rules Manager |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingsManage |  |
-| `classic.copy-cells` | Copy cells |  | block:grid && mode:ready |  | Ctrl+C (view) |  |  |
-| `classic.create-names` | Create Names from Selection |  | block:grid && mode:ready && writable |  | Ctrl+Shift+F3 (view), Ctrl+Shift+F3 (editor) |  |  |
+| `classic.copy-cells` | Copy cells |  | block:grid && mode:ready |  | Ctrl+C (view) | Copy, CopySplitButton |  |
+| `classic.create-names` | Create Names from Selection |  | block:grid && mode:ready && writable |  | Ctrl+Shift+F3 (view), Ctrl+Shift+F3 (editor) | NameCreateFromSelection |  |
 | `classic.create-table` | Create Table |  | block:grid && mode:ready && writable |  | Ctrl+T (view), Ctrl+L (view), Ctrl+T (editor), Ctrl+L (editor) | TableInsertExcel |  |
-| `classic.cut-cells` | Cut cells |  | block:grid && mode:ready && writable |  | Ctrl+X (view) |  |  |
+| `classic.cut-cells` | Cut cells |  | block:grid && mode:ready && writable |  | Ctrl+X (view) | Cut |  |
 | `classic.data-validation` | Data Validation |  | block:grid && mode:ready && writable |  |  | DataValidation |  |
 | `classic.define-name` | New Name |  | block:grid && mode:ready && writable |  |  | NameDefine |  |
 | `classic.delete` | Delete |  | block:grid && mode:ready && writable |  | Ctrl+- (view) |  |  |
@@ -163,7 +163,7 @@ Profile `excel-365-win-en-us`. Layers, first to win: safety, editor, component, 
 | `classic.delete-columns` | Delete Sheet Columns |  | block:grid && mode:ready && writable |  |  | SheetColumnsDelete |  |
 | `classic.delete-rows` | Delete Sheet Rows |  | block:grid && mode:ready && writable |  |  | SheetRowsDelete |  |
 | `classic.delete-scenario` | Delete a worksheet scenario |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.delete-sheet` | Delete Sheet |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.delete-sheet` | Delete Sheet |  | block:grid && mode:ready && writable |  |  | SheetDelete |  |
 | `classic.fill-series` | Series |  | block:grid && mode:ready && writable |  |  | FillSeries |  |
 | `classic.find` | Find |  | block:grid && mode:ready |  | Ctrl+F (view), Shift+F5 (view), Ctrl+F (editor), Shift+F5 (editor) | FindDialogExcel |  |
 | `classic.find-next` | Find Next |  | block:grid && mode:ready |  | Shift+F4 (view) |  |  |
@@ -176,8 +176,8 @@ Profile `excel-365-win-en-us`. Layers, first to win: safety, editor, component, 
 | `classic.go-to-special` | Go To Special |  | block:grid && mode:ready |  |  | GoToSpecial |  |
 | `classic.group-cells` | Group |  | block:grid && mode:ready && writable |  |  |  |  |
 | `classic.hide-detail-cells` | Hide Detail |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.hide-sheet` | Hide Sheet |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.hyperlink` | Insert/Edit Hyperlink |  | block:grid && mode:ready && writable |  | Ctrl+K (view), Ctrl+K (editor) |  |  |
+| `classic.hide-sheet` | Hide Sheet |  | block:grid && mode:ready && writable |  |  | SheetHide |  |
+| `classic.hyperlink` | Insert/Edit Hyperlink |  | block:grid && mode:ready && writable |  | Ctrl+K (view), Ctrl+K (editor) | InsertLinkGallery |  |
 | `classic.insert` | Insert |  | block:grid && mode:ready && writable |  | Ctrl+Shift+= (view), Ctrl+Shift++ (view), Ctrl++ (view) |  |  |
 | `classic.insert-cells` | Insert Cells |  | block:grid && mode:ready && writable |  |  | CellsInsertDialog |  |
 | `classic.insert-columns` | Insert Sheet Columns |  | block:grid && mode:ready && writable |  |  | SheetColumnsInsert |  |
@@ -187,7 +187,7 @@ Profile `excel-365-win-en-us`. Layers, first to win: safety, editor, component, 
 | `classic.merge-across` | Merge Across |  | block:grid && mode:ready && writable |  |  | MergeCellsAcross |  |
 | `classic.merge-cells` | Merge Cells |  | block:grid && mode:ready && writable |  |  | MergeCells |  |
 | `classic.merge-center` | Merge & Center |  | block:grid && mode:ready && writable |  |  | MergeCenter, MergeCenterMenu |  |
-| `classic.move-copy-sheet` | Move or Copy |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.move-copy-sheet` | Move or Copy |  | block:grid && mode:ready && writable |  |  | SheetMoveOrCopy |  |
 | `classic.name-manager` | Name Manager |  | block:grid && mode:ready |  | Ctrl+F3 (view), Ctrl+F3 (editor) | NameManager |  |
 | `classic.page-setup` | Page Setup |  | block:grid && mode:ready && writable |  |  | PageSetupPageDialog |  |
 | `classic.paint-formats` | Paint formats |  | block:grid && mode:ready && writable |  |  |  |  |
@@ -218,13 +218,13 @@ Profile `excel-365-win-en-us`. Layers, first to win: safety, editor, component, 
 | `classic.show-detail-cells` | Show Detail |  | block:grid && mode:ready && writable |  |  |  |  |
 | `classic.show-scenario` | Show a worksheet scenario |  | block:grid && mode:ready && writable |  |  |  |  |
 | `classic.sort` | Sort |  | block:grid && mode:ready && writable |  |  | SortDialog |  |
-| `classic.sort-ascending` | Sort Ascending |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.sort-descending` | Sort Descending |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.tab-color` | Tab Color |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.sort-ascending` | Sort Ascending |  | block:grid && mode:ready && writable |  |  | SortAscendingExcel |  |
+| `classic.sort-descending` | Sort Descending |  | block:grid && mode:ready && writable |  |  | SortDescendingExcel |  |
+| `classic.tab-color` | Tab Color |  | block:grid && mode:ready && writable |  |  | SheetTabColorMoreColorsDialog |  |
 | `classic.ungroup-cells` | Ungroup |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.unhide-sheet` | Unhide |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.unhide-sheet` | Unhide |  | block:grid && mode:ready && writable |  |  | SheetUnhide |  |
 | `classic.unmerge-cells` | Unmerge Cells |  | block:grid && mode:ready && writable |  |  | UnmergeCells |  |
-| `classic.zoom` | Zoom |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.zoom` | Zoom |  | block:grid && mode:ready && writable |  |  | ZoomDialog |  |
 | `clock.control` | Operate the workbook clock | `{}` | writable && !editing |  |  |  |  |
 | `deck.next-tip` | Next key tip |  | mode:key-tips |  | Tab (component), ArrowRight (component), ArrowDown (component) |  |  |
 | `deck.previous-tip` | Previous key tip |  | mode:key-tips |  | Shift+Tab (component), ArrowLeft (component), ArrowUp (component) |  |  |
@@ -239,7 +239,7 @@ Profile `excel-365-win-en-us`. Layers, first to win: safety, editor, component, 
 | `edit.undo` | Undo |  | !editing |  | Ctrl+Z (safety) |  |  |
 | `explorer.apply` | Apply Explorer formula to the caller | `{}` | writable && !editing |  |  |  |  |
 | `explorer.close` | Close Formula Explorer |  |  |  |  |  |  |
-| `explorer.dock` | Explore formula |  | !editing |  | Shift+F3 (view), Alt+Shift+E (view) |  |  |
+| `explorer.dock` | Explore formula |  | !editing |  | Shift+F3 (view), Alt+Shift+E (view) | FormulaEvaluate |  |
 | `file.close` | Close |  | mode:ready |  | Ctrl+W (view) | FileClose |  |
 | `file.download-copy` | Download a copy |  | mode:ready |  |  |  |  |
 | `file.keep-open` | Keep the current workbook open |  |  |  |  |  |  |
@@ -285,7 +285,7 @@ Profile `excel-365-win-en-us`. Layers, first to win: safety, editor, component, 
 | `grid.apply-column-filter` | Apply Column Filter |  | block:grid && mode:ready && writable |  | Enter (component) |  |  |
 | `grid.apply-fill-choice` | Apply Fill Choice |  | block:grid && mode:ready && writable |  | Enter (component), Space (component) |  |  |
 | `grid.apply-range-drop-choice` | Apply Range Drop Choice |  | block:grid && mode:ready && writable |  | Enter (component), Space (component) |  |  |
-| `grid.auto-sum` | AutoSum |  | block:grid && mode:ready && writable |  | Alt+= (view) |  |  |
+| `grid.auto-sum` | AutoSum |  | block:grid && mode:ready && writable |  | Alt+= (view) | AutoSum, AutoSumMenu |  |
 | `grid.autofit-columns` | AutoFit Column Width | `{}` | block:grid && mode:ready && writable |  |  | ColumnWidthAutoFit |  |
 | `grid.autofit-rows` | AutoFit Row Height | `{}` | block:grid && mode:ready && writable |  |  | RowHeightAutoFit |  |
 | `grid.bold` | Bold |  | block:grid && mode:ready && writable | bold | Ctrl+B (view), Ctrl+2 (view) | Bold |  |
@@ -302,7 +302,7 @@ Profile `excel-365-win-en-us`. Layers, first to win: safety, editor, component, 
 | `grid.copy-formula-above` | Copy the formula from above |  | block:grid && !mode:key-tips && !mode:object && !mode:point && writable |  | Ctrl+' (view), Ctrl+' (editor) |  |  |
 | `grid.copy-range` | Copy Selected Cells | `{}` | block:grid && mode:ready && writable |  |  |  |  |
 | `grid.copy-value-above` | Copy the value from above |  | block:grid && !mode:key-tips && !mode:object && !mode:point && writable |  | Ctrl+Shift+" (view), Ctrl+Shift+' (view), Ctrl+Shift+" (editor), Ctrl+Shift+' (editor) |  |  |
-| `grid.currency-style` | Currency Style |  | block:grid && mode:ready && writable | number-format:_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_) |  | AccountingFormat |  |
+| `grid.currency-style` | Currency Style |  | block:grid && mode:ready && writable | number-format:_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_) |  | AccountingFormat, AccountingFormatMenu |  |
 | `grid.cycle-corner` | Move to the next selection corner |  | block:grid && mode:ready |  | Ctrl+. (view) |  |  |
 | `grid.data-edge-down` | Go to the data edge below |  | block:grid && mode:ready |  | Ctrl+ArrowDown (view) |  |  |
 | `grid.data-edge-left` | Go to the data edge to the left |  | block:grid && mode:ready |  | Ctrl+ArrowLeft (view) |  |  |
@@ -360,7 +360,7 @@ Profile `excel-365-win-en-us`. Layers, first to win: safety, editor, component, 
 | `grid.filter-font-color` | Filter by Selected Cell's Font Color |  | block:grid && mode:ready && writable |  |  |  |  |
 | `grid.first-column-entry` | First Cell Entry |  | block:grid && mode:ready |  | Home (component) |  |  |
 | `grid.first-object` | Select First Worksheet Object |  | block:grid && mode:ready |  | Ctrl+Alt+5 (view) |  |  |
-| `grid.flash-fill` | Flash Fill |  | block:grid && mode:ready && writable |  | Ctrl+E (view) |  |  |
+| `grid.flash-fill` | Flash Fill |  | block:grid && mode:ready && writable |  | Ctrl+E (view) | QuickCode |  |
 | `grid.focus-fill-choice` | Next Fill Choice |  | block:grid && mode:ready |  | ArrowDown (component) |  |  |
 | `grid.focus-next-range-drop-choice` | Next Range Drop Choice |  | block:grid && mode:ready |  | ArrowDown (component) |  |  |
 | `grid.focus-previous-range-drop-choice` | Previous Range Drop Choice |  | block:grid && mode:ready |  | ArrowUp (component) |  |  |
@@ -391,7 +391,7 @@ Profile `excel-365-win-en-us`. Layers, first to win: safety, editor, component, 
 | `grid.increase-indent` | Increase Indent |  | block:grid && mode:ready && writable |  |  | IndentIncreaseExcel |  |
 | `grid.insert-line-break` | Insert a line break |  | block:grid && editing && writable |  | Alt+Enter (view), Alt+Enter (editor) |  |  |
 | `grid.insert-range` | Insert Selected Cells | `{}` | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.insert-worksheet` | Insert Worksheet |  | block:grid && mode:ready && writable |  | Shift+F11 (view) |  |  |
+| `grid.insert-worksheet` | Insert Worksheet |  | block:grid && mode:ready && writable |  | Shift+F11 (view) | SheetInsert |  |
 | `grid.italic` | Italic |  | block:grid && mode:ready && writable | italic | Ctrl+I (view), Ctrl+3 (view) | Italic |  |
 | `grid.last-column-entry` | Last Cell Entry |  | block:grid && mode:ready |  | End (component) |  |  |
 | `grid.left-border` | Left Border |  | block:grid && mode:ready && writable |  |  | BorderLeftNoToggle |  |
@@ -423,7 +423,7 @@ Profile `excel-365-win-en-us`. Layers, first to win: safety, editor, component, 
 | `grid.previous-column-entry` | Previous Cell Entry |  | block:grid && mode:ready |  | ArrowUp (component) |  |  |
 | `grid.previous-fill-choice` | Previous Fill Choice |  | block:grid && mode:ready |  | ArrowUp (component) |  |  |
 | `grid.previous-object` | Select Previous Worksheet Object |  | block:grid && mode:object |  | Shift+Tab (view) |  |  |
-| `grid.reapply-filter` | Reapply Filter |  | block:grid && mode:ready && writable |  | Ctrl+Alt+L (view) |  |  |
+| `grid.reapply-filter` | Reapply Filter |  | block:grid && mode:ready && writable |  | Ctrl+Alt+L (view) | FilterReapply |  |
 | `grid.repeat-number-format` | Repeat the last number format |  | block:grid && mode:ready && writable |  | F4 (view) |  |  |
 | `grid.resize-axis` | Resize a worksheet row or column | `{}` | block:grid && mode:ready && writable |  |  |  |  |
 | `grid.reveal-active` | Scroll to the active cell |  | block:grid && mode:ready |  | Ctrl+Backspace (view) |  |  |
@@ -443,7 +443,7 @@ Profile `excel-365-win-en-us`. Layers, first to win: safety, editor, component, 
 | `grid.select-object` | Select Worksheet Object | `{}` | block:grid && !editing |  |  |  |  |
 | `grid.select-rows` | Select entire rows |  | block:grid && mode:ready |  | Shift+Space (view) |  |  |
 | `grid.select-visible` | Visible Cells Only |  | block:grid && mode:ready |  | Alt+; (view) |  |  |
-| `grid.selection-pane` | Selection Pane |  | block:grid && !editing |  | Alt+F10 (view) |  |  |
+| `grid.selection-pane` | Selection Pane |  | block:grid && !editing |  | Alt+F10 (view) | SelectionPane |  |
 | `grid.selection-pane.visibility` | Show or Hide Selection Pane | `{"type":"boolean"}` | block:grid && !editing |  |  |  |  |
 | `grid.sheet-start` | Go to the start of the worksheet |  | block:grid && mode:ready |  | Ctrl+Home (view) |  |  |
 | `grid.show-detail` | Show Detail |  | block:grid && mode:ready && writable |  |  | OutlineShowDetail |  |
@@ -465,7 +465,7 @@ Profile `excel-365-win-en-us`. Layers, first to win: safety, editor, component, 
 | `grid.top-thick-bottom-border` | Top and Thick Bottom Border |  | block:grid && mode:ready && writable |  |  | BorderTopAndThickBottom |  |
 | `grid.trace-dependents` | Trace Dependents |  | block:grid && mode:ready |  |  | TraceDependents |  |
 | `grid.trace-precedents` | Trace Precedents |  | block:grid && mode:ready |  |  | TracePrecedents |  |
-| `grid.underline` | Underline |  | block:grid && mode:ready && writable | underline | Ctrl+U (view), Ctrl+4 (view) | Underline |  |
+| `grid.underline` | Underline |  | block:grid && mode:ready && writable | underline | Ctrl+U (view), Ctrl+4 (view) | Underline, UnderlineGallery |  |
 | `grid.undo-bar-evaluation` | Undo Formula Bar evaluation |  | block:grid && editing && writable |  | Ctrl+Z (view), Ctrl+Z (editor) |  |  |
 | `grid.ungroup` | Ungroup |  | block:grid && mode:ready && writable |  | Alt+Shift+ArrowLeft (view) | OutlineUngroup |  |
 | `grid.unhide-columns` | Unhide Columns |  | block:grid && mode:ready && writable |  | Ctrl+Shift+) (view) | ColumnsUnhide |  |

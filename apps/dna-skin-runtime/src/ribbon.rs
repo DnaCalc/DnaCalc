@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use crate::blocks::Fault;
 use crate::commands::{CommandArgs, KeyTip, KeyTipAction, KeyTree};
-use crate::nodes::{Choice, CommandNode, NodeKind, Unavailable};
+use crate::nodes::{Choice, CommandNode, NodeKind, NodeLine, Unavailable};
 
 pub mod customize;
 mod inventory;
@@ -79,6 +79,8 @@ pub enum ControlKind {
 #[serde(deny_unknown_fields)]
 pub struct ControlDef {
     pub kind: ControlKind,
+    /// Its caption. A built-in control needs none here: Excel's own comes from the published list.
+    #[serde(default)]
     pub label: String,
     /// The caption Excel gives it is not captured yet. The label is then the identifier, and is not drawn.
     #[serde(default, skip_serializing_if = "is_default")]
@@ -106,15 +108,6 @@ pub struct ControlDef {
     pub missing: Option<Unavailable>,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Size {
-    Large,
-    #[default]
-    Normal,
-    Small,
-}
-
 /// One place a definition appears. Its parent and order are its position in the profile.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -127,8 +120,9 @@ pub struct Placement {
     /// passed through.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keytip: Option<String>,
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub size: Size,
+    /// Its line in the group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<NodeLine>,
     /// A label for this place alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
@@ -144,7 +138,7 @@ pub struct Placement {
 
 impl Placement {
     fn at(key: &str, def: &str) -> Self {
-        Self { key: key.to_owned(), def: def.to_owned(), keytip: None, size: Size::Normal, label: None, hidden: false, launcher: false, children: Vec::new() }
+        Self { key: key.to_owned(), def: def.to_owned(), keytip: None, line: None, label: None, hidden: false, launcher: false, children: Vec::new() }
     }
 }
 
@@ -210,7 +204,7 @@ pub struct Control {
     pub keytip: Option<String>,
     /// The keys from Alt to this place, or `None` when it has no key tip.
     pub path: Option<String>,
-    pub size: Size,
+    pub line: Option<NodeLine>,
     pub hidden: bool,
     pub launcher: bool,
     pub uncaptioned: bool,
@@ -353,14 +347,15 @@ impl RibbonProfile {
         let resolved = self.resolve();
         let mut paths = BTreeMap::new();
         for control in &resolved.controls {
-            if let Some(path) = &control.path
+            // Tabs of different selections are never there together.
+            if let (Some(path), false) = (&control.path, matches!(control.section, Section::Contextual(_)))
                 && paths.insert(path.as_str(), control).is_some()
             {
                 faults.push(Fault { path: format!("{}.keytip", control.key), reason: format!("The keys {path} already reach another place") });
             }
         }
         // Nor can one place's keys run out in the middle of another's: only what is inside a place continues it.
-        for control in &resolved.controls {
+        for control in resolved.controls.iter().filter(|control| !matches!(control.section, Section::Contextual(_))) {
             let mut inside = control.parent.as_deref();
             let mut above = BTreeSet::new();
             while let Some(parent) = inside.and_then(|key| resolved.control(key)) {
@@ -435,7 +430,7 @@ impl RibbonProfile {
                 label: place.label.clone().unwrap_or_else(|| def.label.clone()),
                 keytip: place.keytip.clone(),
                 path: path.clone(),
-                size: place.size,
+                line: if place.launcher { Some(NodeLine::Corner) } else { place.line },
                 hidden: place.hidden,
                 launcher: place.launcher,
                 uncaptioned: def.uncaptioned && place.label.is_none(),
@@ -546,6 +541,8 @@ impl Resolved {
     pub fn tips(&self) -> Vec<Tip> {
         self.controls
             .iter()
+            // No selection brings up a contextual tab yet.
+            .filter(|control| !matches!(control.section, Section::Contextual(_)))
             .filter_map(|control| {
                 let path = control.path.clone()?;
                 let action = match (&control.command, &control.missing, control.kind) {
@@ -572,6 +569,9 @@ impl Resolved {
         let mut in_group = false;
         for control in self.controls.iter().filter(|control| control.parent.as_deref() == Some(tab)) {
             if control.kind == ControlKind::Group {
+                if control.hidden {
+                    continue;
+                }
                 let held = self.nodes(&control.key);
                 if !held.is_empty() {
                     items.push(if control.uncaptioned {
@@ -597,11 +597,25 @@ impl Resolved {
     /// its place, so two places of one definition stay apart. A control whose caption is not captured is left
     /// out, and what a menu of that kind holds is drawn in its place.
     pub fn nodes(&self, parent: &str) -> Vec<CommandNode> {
+        // A label heads the controls under it in its column, which carry its name in theirs.
+        let mut heading: Option<&str> = None;
         let places: Vec<_> = self
             .controls
             .iter()
             .filter(|control| control.parent.as_deref() == Some(parent))
-            .map(|control| (control, self.drawn(control)))
+            .map(|control| {
+                let under = matches!(control.line, Some(NodeLine::SecondOfThree | NodeLine::ThirdOfThree));
+                if control.kind == ControlKind::Label {
+                    heading = Some(&control.label);
+                } else if !under {
+                    heading = None;
+                }
+                let mut nodes = self.drawn(control);
+                if let (true, Some(heading), [node]) = (under, heading, nodes.as_mut_slice()) {
+                    node.label = format!("{heading}: {}", node.label);
+                }
+                (control, nodes)
+            })
             .collect();
         // A command that a menu without a caption passes up may have a place of its own here already.
         let own: Vec<_> = places.iter().filter(|(control, _)| !control.uncaptioned).filter_map(|(control, _)| control.command.clone()).collect();
@@ -617,7 +631,7 @@ impl Resolved {
         }
         let mut children = self.nodes(&control.key);
         if control.uncaptioned {
-            // Its keys still come first.
+            // Its keys, when it has any, still come first.
             if let Some(before) = &control.keytip {
                 for tip in children.iter_mut().filter_map(|node| node.keytip.as_mut()) {
                     *tip = format!("{before} {tip}");
@@ -627,7 +641,8 @@ impl Resolved {
         }
         let kind = match control.kind {
             ControlKind::Toggle | ControlKind::CheckBox => NodeKind::Toggle,
-            ControlKind::Split => NodeKind::Split,
+            ControlKind::Split if control.command.is_some() && !children.is_empty() => NodeKind::Split,
+            ControlKind::Split if children.is_empty() => NodeKind::Button,
             ControlKind::Combo => NodeKind::Combo,
             ControlKind::Button | ControlKind::Gallery | ControlKind::Custom if children.is_empty() => NodeKind::Button,
             _ if children.is_empty() => return Vec::new(),
@@ -644,7 +659,10 @@ impl Resolved {
         if kind == NodeKind::Combo {
             node.choices = control.choices.clone();
         }
-        node.children = children;
+        node.line = control.line;
+        if matches!(kind, NodeKind::Menu | NodeKind::Split) {
+            node.children = children;
+        }
         vec![node]
     }
 }
@@ -799,7 +817,7 @@ mod tests {
         assert_eq!((profile.id.as_str(), profile.locale.as_str()), ("excel-365-win-en-us", "en-US"));
         let resolved = profile.resolve();
         let tips = resolved.tips();
-        assert_eq!(tips.len(), 150);
+        assert_eq!(tips.len(), 596);
 
         // Bold is bound once, in its definition; the tip, the painted node and the Office ID all come from it.
         let bold = resolved.control("h-1").unwrap();
@@ -811,14 +829,16 @@ mod tests {
         assert_eq!(profile.command_for("dna:grid.flash-fill"), None, "a local identifier is not an Office one");
         assert_eq!(profile.command_for("PasteValues"), Some("classic.paste-values"));
         assert_eq!(profile.office_ids().get("grid.bold"), Some(&vec!["Bold".to_owned()]));
-        assert_eq!(profile.office_ids().len(), 117);
+        assert_eq!(profile.office_ids().len(), 139);
         let font: Vec<_> = resolved.nodes("home-font").into_iter().map(|node| (node.id, node.kind, node.command)).collect();
         assert_eq!(font, [
             ("TabHome.GroupFont.Font".to_owned(), NodeKind::Combo, Some("grid.font-name".to_owned())),
             ("TabHome.GroupFont.FontSize".to_owned(), NodeKind::Combo, Some("grid.font-size".to_owned())),
+            ("TabHome.GroupFont.FontSizeIncrease".to_owned(), NodeKind::Button, None),
+            ("TabHome.GroupFont.FontSizeDecrease".to_owned(), NodeKind::Button, None),
             ("h-1".to_owned(), NodeKind::Toggle, Some("grid.bold".to_owned())),
             ("h-2".to_owned(), NodeKind::Toggle, Some("grid.italic".to_owned())),
-            ("h-3".to_owned(), NodeKind::Toggle, Some("grid.underline".to_owned())),
+            ("TabHome.GroupFont.UnderlineGallery".to_owned(), NodeKind::Split, Some("grid.underline".to_owned())),
             ("h-b".to_owned(), NodeKind::Menu, None),
             ("TabHome.GroupFont.CellFillColorPicker".to_owned(), NodeKind::Split, Some("grid.fill-color".to_owned())),
             ("TabHome.GroupFont.FontColorPicker".to_owned(), NodeKind::Split, Some("grid.font-color".to_owned())),
@@ -826,11 +846,15 @@ mod tests {
         ]);
         assert_eq!(crate::nodes::check(&resolved.nodes("home-font"), "nodes", None), Vec::new());
 
+        // "View" under the label Gridlines says of what.
+        let options: Vec<_> = resolved.nodes("TabPageLayoutExcel.GroupPageLayoutSheetOptions").into_iter().map(|node| node.label).collect();
+        assert_eq!(options, ["Gridlines: View", "Gridlines: Print", "Headings: View", "Headings: Print", "Sheet Options"]);
+
         // A group has no key tip, so the keys pass through it; a compatibility path stays out of the tabs.
         assert_eq!(resolved.control("home-font").unwrap().path, None);
         let legacy = resolved.control("e-s").unwrap();
         assert_eq!((legacy.section.clone(), legacy.path.as_deref()), (Section::Legacy, Some("E S")));
-        assert!(tips.contains(&Tip { path: "E S".into(), label: "Paste Special".into(), action: TipAction::CommandGroup("classic.paste-special".into()), args: Value::Null, hidden: false }));
+        assert!(tips.contains(&Tip { path: "E S".into(), label: "Paste Special...".into(), action: TipAction::CommandGroup("classic.paste-special".into()), args: Value::Null, hidden: false }));
         assert!(tips.iter().any(|tip| tip.path == "E" && tip.hidden));
         assert!(resolved.controls.iter().filter(|control| control.section == Section::Tabs).all(|control| !control.path.as_deref().unwrap_or("").starts_with('E')));
         // One definition, two places.
@@ -915,7 +939,7 @@ mod tests {
         assert_eq!(palette.len(), 22);
         assert_eq!(added, [
             "PasteValues", "PasteFormulas", "PasteTranspose", "PasteValuesAndNumberFormatting", "PasteFormulasAndNumberFormatting",
-            "PasteFormatting", "PasteNoBorders", "PasteLink", "dna:grid.flash-fill", "dna:explorer.dock", "FreezePanes",
+            "PasteFormatting", "PasteNoBorders", "PasteLink", "FreezePanes",
             "FreezeTopRow", "FreezeFirstColumn", "dna:studio.open",
         ]);
         // A tab set is a section, so its tabs begin the path here.
