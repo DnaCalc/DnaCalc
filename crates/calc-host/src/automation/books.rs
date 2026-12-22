@@ -820,7 +820,6 @@ impl WorkbookAutomation {
         handlers.on("Workbook", "IsAddin", InvokeKind::Get, Self::workbook_is_addin);
         handlers.on("Workbook", "IsAddin", InvokeKind::Put, Self::workbook_set_is_addin);
         handlers.on("Workbook", "IsInplace", InvokeKind::Get, Self::workbook_is_inplace);
-        handlers.on("Workbook", "ProtectStructure", InvokeKind::Get, Self::workbook_protect_structure);
         handlers.on("Application", "MacroOptions", InvokeKind::Method, Self::macro_options);
         handlers.on("Application", "_MacroOptions", InvokeKind::Method, Self::macro_options);
         handlers.on(
@@ -1083,15 +1082,6 @@ impl WorkbookAutomation {
             no_args(call)?;
             // CalcHost opens its workbooks in their own sessions. It does not host in-place OLE editing.
             Ok(AutoValue::Bool(false))
-        })
-    }
-    fn workbook_protect_structure(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.with_target(target, |access, _| {
-            no_args(call)?;
-            let Access::Session(session, _) = access else {
-                return Err(AutoError::not_modelled(call.label(), OWNER));
-            };
-            Ok(AutoValue::Bool(session.host().loaded().structure_protected()))
         })
     }
     pub(super) fn workbook_activate(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {

@@ -17,6 +17,8 @@ calc-host-vba = { path = "../calc-host-vba" }
 # Debug VBA hands the program the debugger session of the file's project (macros.rs).
 calc-vba = { path = "../calc-vba" }
 calc-doc-model = { path = "../calc-doc-model" }
+# Ribbon settings files (customization.rs) are read with calc-doc's lossless reader.
+calc-doc = { path = "../calc-doc" }
 calc-formula-kernel = { path = "../calc-formula-kernel" }
 calc-formula-host = { path = "../calc-formula-host" }
 calc-func = { path = "../calc-func" }

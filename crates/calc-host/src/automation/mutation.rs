@@ -1043,8 +1043,7 @@ impl WorkbookAutomation {
     }
 }
 
-fn check_clear_merges(host: &HostState, range: &ReferenceLike) -> Result<bool, AutoError> {
-    let mut clears_merge = false;
+fn check_clear_merges(host: &HostState, range: &ReferenceLike) -> Result<(), AutoError> {
     for merged in host.merged_areas(range.sheet()) {
         let mut overlaps = range.areas().iter().filter_map(|area| area.intersection(merged));
         let Some(first) = overlaps.next() else {
@@ -1053,9 +1052,8 @@ fn check_clear_merges(host: &HostState, range: &ReferenceLike) -> Result<bool, A
         if first != merged && !overlaps.any(|area| area == merged) {
             return Err(AutoError::excel(1004, "We can't do that to a merged cell."));
         }
-        clears_merge = true;
     }
-    Ok(clears_merge)
+    Ok(())
 }
 
 /// Keep clear operations away from worksheet features whose edit is unavailable.

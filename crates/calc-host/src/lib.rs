@@ -302,7 +302,7 @@ pub use calc_fml::reference::TextReference as ReferenceTarget;
 
 mod presentation_commands;
 mod sheet_protection;
-pub use sheet_protection::{Allow, Editor, ProtectedEdit, SheetProtection};
+pub use sheet_protection::{Allow, Editor, ProtectSheet, ProtectedEdit, ProtectionRefusal, SheetProtection};
 pub use calc_engine::{
     AdmissionReceipt, CalcCommandId, CalcEvent, CalcPassId, CalcScope, CompletionReceipt,
     EvalSelection, ResultStamp,

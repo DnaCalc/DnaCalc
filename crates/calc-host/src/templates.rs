@@ -24,7 +24,7 @@ pub(crate) fn prepare(
     {
         return Err("Save and reopen before inserting worksheet templates after pivot refresh (dc-8wp); nothing changed".into());
     }
-    if host.loaded.structure_protected() {
+    if host.structure_protected() {
         return Err(fail("The workbook structure is protected"));
     }
     let mut source = HostSession::open(

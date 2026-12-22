@@ -1223,7 +1223,7 @@ pub enum ModelChange {
         at: Key,
     },
     /// Clear in Sort & Filter: the criteria of the table at `at`, or of its worksheet, go and the filter stays.
-    /// New in 1.18.
+    /// New in 1.19.
     ClearFilter { at: Key },
     /// Use the active data cell in a worksheet or table as the filter criterion.
     FilterByCell {
