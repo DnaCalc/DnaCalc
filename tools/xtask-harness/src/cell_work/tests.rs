@@ -410,6 +410,41 @@ fn a_push_takes_in_what_others_pushed_and_checks_it_first() {
 }
 
 #[test]
+fn a_merge_is_checked_again_only_where_it_reaches_what_was_changed() {
+    let (top, clone) = cloned("reach");
+    // `used` stands under `func`, the package repaired here; `app` depends on neither.
+    let package = |name: &str, rest: &str| format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n{rest}");
+    change(&clone, "Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"app\", \"func\", \"used\"]\n");
+    change(&clone, "Cargo.lock", "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\n\n\
+        [[package]]\nname = \"func\"\nversion = \"0.1.0\"\ndependencies = [\n \"used\",\n]\n\n\
+        [[package]]\nname = \"used\"\nversion = \"0.1.0\"\n");
+    for (name, rest) in [("app", ""), ("used", ""), ("func", "[dependencies]\nused = { path = \"../used\" }\n")] {
+        change(&clone, &format!("{name}/Cargo.toml"), &package(name, rest));
+        change(&clone, &format!("{name}/src/lib.rs"), "");
+    }
+    git(&clone.root, &["push", "-q", "origin", "master"]).unwrap();
+    git(&top, &["clone", "-q", "origin", "other"]).unwrap();
+    let theirs = Clone_ { root: top.join("other"), folder: top.clone(), function: "X".to_owned(), repairer: None, trailers: Vec::new() };
+    for (key, value) in [("user.name", "o"), ("user.email", "o@example.invalid")] {
+        git(&theirs.root, &["config", key, value]).unwrap();
+    }
+    let red = || Err("red".to_owned());
+    for (round, (file, again)) in [("app/src/lib.rs", false), ("docs/a.md", false), ("used/src/lib.rs", true), ("func/src/b.rs", true)]
+        .into_iter().enumerate()
+    {
+        change(&theirs, file, &format!("// {round}"));
+        theirs.push(&theirs.root, None, || Ok(())).unwrap();
+        let tested = change(&clone, "func/src/lib.rs", &format!("// {round}"));
+        let landed = clone.push(&clone.root, Some(&tested), red);
+        assert_eq!(landed.is_err(), again, "{file}: {landed:?}");
+        if again {
+            clone.push(&clone.root, Some(&tested), || Ok(())).unwrap();
+        }
+    }
+    std::fs::remove_dir_all(top).unwrap();
+}
+
+#[test]
 fn a_change_to_shared_code_is_judged_on_every_function() {
     assert!(!shared("crates/calc-func/src/catalogue/statistics.rs"));
     assert!(!shared("crates/calc-func/src/ported/coth.rs") && !shared("docs/a.md"));
