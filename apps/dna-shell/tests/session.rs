@@ -3034,6 +3034,91 @@ fn notebook_linking_and_reordering_only_edit_the_view_part() {
     assert_eq!(page.shown(a1), "42", "unlinking preserves the referenced worksheet cell");
 }
 
+/// Native-only: drives the real workbook service by packets.
+#[test]
+fn dc_n5u9c__a_lone_formula_and_its_inputs_start_a_notebook_both_ways() {
+    for command in ["notebook.draft", "notebook.link"] {
+        let page = Page::open();
+        let session = page.session;
+        for (row, text) in [(1, "1"), (2, "2"), (3, "=A1+A2")] {
+            session.begin_edit(page.at(row, 1), Some(text.into()));
+            session.commit_edit();
+            page.settle();
+        }
+        session.select_cell(page.at(3, 1));
+        session.command("view.notebook").unwrap();
+        page.settle();
+        let before = session.stamp().unwrap();
+        let part = session.watch(query::ViewPartOf);
+        let places = || {
+            page.settle();
+            let Live::Ready(answer) = session.read(part) else { panic!("the view part is read") };
+            let Some(document) = answer.body.documents.iter().find(|doc| doc.view.0 == dna_view_notebook::ID) else {
+                return Vec::new();
+            };
+            let cells = document.body["cells"].as_array().unwrap();
+            cells
+                .iter()
+                .map(|item| {
+                    let anchor = answer.body.anchors.iter().find(|anchor| item["id"] == serde_json::json!(anchor.id));
+                    anchor.unwrap().area.unwrap().0
+                })
+                .collect::<Vec<_>>()
+        };
+        session.command(command).unwrap();
+        page.settle();
+        if command == "notebook.draft" {
+            assert_eq!(session.stamp(), Some(before), "a draft changes nothing");
+            session.command("notebook.keep").unwrap();
+        }
+        let expected = [page.at(1, 1), page.at(2, 1), page.at(3, 1)];
+        assert_eq!(places(), expected, "{command}");
+        assert_eq!(session.stamp().unwrap().model, before.model);
+
+        // Linking what is there already adds nothing.
+        session.select_cell(page.at(3, 1));
+        session.command("notebook.link").unwrap();
+        assert_eq!(places(), expected);
+
+        session.begin_edit(page.at(3, 1), Some("=A1*A2+40".into()));
+        session.commit_edit();
+        page.settle();
+        assert_eq!(page.shown(page.at(3, 1)), "42");
+        session.command("edit.undo").unwrap();
+        assert_eq!(places(), expected);
+        assert_eq!(page.shown(page.at(3, 1)), "3");
+        session.command("edit.undo").unwrap();
+        assert!(places().is_empty(), "one step back takes the whole Notebook away");
+        session.command("edit.redo").unwrap();
+        assert_eq!(places(), expected);
+    }
+}
+
+/// Native-only: drives the real workbook service by packets.
+#[test]
+fn dc_n5u9c__an_empty_or_changed_workbook_keeps_no_draft() {
+    let page = Page::open();
+    let session = page.session;
+    session.command("view.notebook").unwrap();
+    session.command("notebook.draft").unwrap();
+    page.settle();
+    let before = session.stamp().unwrap();
+    let _ = session.command("notebook.keep");
+    page.settle();
+    assert_eq!(session.stamp(), Some(before), "an empty draft is not kept");
+
+    session.begin_edit(page.at(1, 1), Some("=6*7".into()));
+    session.commit_edit();
+    page.settle();
+    let changed = session.stamp().unwrap();
+    let _ = session.command("notebook.keep");
+    page.settle();
+    assert_eq!(session.stamp(), Some(changed), "the draft is read again first");
+    session.command("notebook.keep").unwrap();
+    page.settle();
+    assert!(session.stamp().unwrap().view > changed.view);
+}
+
 /// Native-only: drives Notebook authoring, placement and undo through the workbook service.
 #[test]
 fn notebook_authors_scalar_and_array_anchors_in_one_history_step_each() {
