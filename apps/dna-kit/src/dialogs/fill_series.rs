@@ -12,6 +12,8 @@ const DATE_UNIT: FieldId = "series.date-unit";
 const TREND: FieldId = "series.trend";
 const STEP: FieldId = "series.step";
 const STOP: FieldId = "series.stop";
+/// The user's own lists as JSON, for AutoFill. The dialog does not show them.
+const LISTS: FieldId = "series.lists";
 
 pub static FAMILY: Family = Family {
     id: "fill-series",
@@ -105,7 +107,7 @@ fn spec(_: &Target) -> Spec {
     }
 }
 
-fn defaults(_: Session, target: &Target, state: &mut State) -> Live<()> {
+fn defaults(session: Session, target: &Target, state: &mut State) -> Live<()> {
     let Area(first, last) = target.areas[0];
     let axis = if last.2 - first.2 > last.3 - first.3 {
         "columns"
@@ -116,6 +118,7 @@ fn defaults(_: Session, target: &Target, state: &mut State) -> Live<()> {
     state.set_choice(TYPE, "linear");
     state.set_choice(DATE_UNIT, "day");
     state.set_text(STEP, "1");
+    state.set_text(LISTS, serde_json::to_string(&crate::fill_lists::own(session)).unwrap_or_default());
     Live::Ready(())
 }
 
@@ -175,6 +178,7 @@ fn commit(state: &State, target: &Target) -> Result<Commit, String> {
         ModelChange::FillSeries {
             selected: target.areas[0],
             options,
+            lists: if kind == FillSeriesKind::AutoFill { serde_json::from_str(state.text(LISTS)).unwrap_or_default() } else { Vec::new() },
         },
     )))
 }
