@@ -544,6 +544,15 @@ fn group_blocks(bar: Bar, entries: Vec<CommandNode>) -> AnyView {
         .into_any()
 }
 
+/// Whether nothing is built for a node: not its own command and, for a menu, none of its entries.
+fn is_unbuilt(node: &CommandNode) -> bool {
+    match node.kind {
+        NodeKind::Separator => false,
+        NodeKind::Menu => node.children.iter().filter(|child| child.kind != NodeKind::Separator).all(is_unbuilt),
+        _ => node.unavailable.is_some(),
+    }
+}
+
 fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
     let id = node.id.clone();
     let stored = StoredValue::new(node.clone());
@@ -553,6 +562,8 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
         move || bar.nav.with(|nav| nav.focused(&bar.shown.get()).is_some_and(|node| node.id == id))
     };
     let tab_index = move || if focused() { "0" } else { "-1" };
+    // Nothing runs it yet, and nothing in it runs either.
+    let unbuilt = is_unbuilt(&node).then_some("true");
     match node.kind {
         NodeKind::Separator => view! {
             <span class="dna-bar-separator" role="separator" data-node=id>{node.label.clone()}</span>
@@ -627,7 +638,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                 });
             };
             view! {
-                <span class="dna-bar-field" data-kind="combo" title=move || look().reason.unwrap_or_else(|| stored.with_value(|node| node.label.clone()))>
+                <span class="dna-bar-field" data-kind="combo" data-unbuilt=unbuilt title=move || look().reason.unwrap_or_else(|| stored.with_value(|node| node.label.clone()))>
                     {in_menu.then(|| view! { <span>{node.label.clone()}</span> })}
                     <span class="dna-bar-box" data-wide=wide(&node)>
                         <input type="text" node_ref=field data-node=id data-command=node.command.clone() tabindex=tab_index
@@ -766,7 +777,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
             let open_for_menu = open.clone();
             let open_for_main = open.clone();
             view! {
-                <span class="dna-bar-entry" data-kind=kind_name(node.kind) data-open=move || open().to_string()
+                <span class="dna-bar-entry" data-kind=kind_name(node.kind) data-unbuilt=unbuilt data-open=move || open().to_string()
                     on:pointerenter=pass>
                     <button type="button" class="dna-bar-item" role=role data-node=id.clone()
                         data-pictured=bare.then_some("true") aria-label=bare.then(|| node.label.clone())
@@ -1081,6 +1092,20 @@ pub(crate) fn install_blocks(blocks: &mut crate::view::InstalledBlocks) {
 mod tests {
     use super::*;
     use dna_skin_runtime::blocks::Placement;
+
+    #[test]
+    fn dc_xsjc1__a_menu_is_unbuilt_when_none_of_its_entries_runs() {
+        let missing = |id: &str| {
+            let mut node = CommandNode::of(id, NodeKind::Button, "x");
+            node.unavailable = Some(dna_skin_runtime::nodes::Unavailable { owner: "dc-x".into(), reason: "Not modelled yet".into() });
+            node
+        };
+        let mut menu = CommandNode::of("menu", NodeKind::Menu, "x");
+        menu.children = vec![missing("a"), missing("b")];
+        assert!(is_unbuilt(&missing("a")) && is_unbuilt(&menu));
+        menu.children.push(CommandNode::of("c", NodeKind::Button, "x"));
+        assert!(!is_unbuilt(&menu));
+    }
 
     #[test]
     fn dc_xsjc1__a_tall_buttons_name_stands_in_two_lines() {
