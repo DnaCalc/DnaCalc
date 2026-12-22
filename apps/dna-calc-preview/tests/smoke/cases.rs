@@ -20128,10 +20128,42 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("a cell under the text keeps its own text", "[...document.querySelectorAll('.dna-incoming-text')].every(shown => shown.textContent === '')"),
         ],
     },
+    // U0.15d, dc-ukty1.
+    Case {
+        name: "A view hides its status strip, a refused edit still explains itself, and Classic keeps its own strip",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "1\u{e007}2\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "2")),
+            Action::ContextClick("strip", false),
+            Action::Wait(Check::Rendered("[data-dnacalc='status-chooser']", true)),
+            Action::SetChecked("[data-dnacalc='status-chooser'] [data-figure='average'] input", false),
+            Action::Keys("[data-dnacalc='status-chooser'] [data-figure='average'] input", "\u{e00c}"),
+            Action::Click("[data-command='view.inspector']"),
+            Action::Wait(Check::Attr("[data-command='view.inspector']", "aria-pressed", "true")),
+            Action::Wait(Check::Rendered("strip", true)),
+            Action::Wait(Check::Absent("zoom-slider")),
+            Action::Click("[data-command='shell.search']"),
+            Action::Into("[aria-label='Find a command or cell']", "Hide the status strip"),
+            Action::Click("[role='listbox'] [data-command='strip.hide']"),
+            Action::Wait(Check::Absent("strip")),
+            Action::Wait(Check::Absent("refusal")),
+            Action::Into("name-box", "No such name"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Rendered("refusal", true)),
+            Action::Click("[data-command='view.classic']"),
+            Action::Wait(Check::Rendered("strip", true)),
+            Action::Wait(Check::Rendered("zoom-slider", true)),
+            Action::Wait(Check::Absent("refusal")),
+            Action::Click("[data-cell=A1]"),
+            Action::ShiftClick("[data-cell=A2]"),
+        ],
+        checks: &[Check::Text("status-figures", "Count: 2Sum: 3")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 542;
+const DIALOG_CASES: usize = 543;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -24605,4 +24637,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-text-overflow", 539),
     dialog_single_case("classic-shapes", 540),
     dialog_single_case("classic-text-runs-in", 541),
+    dialog_single_case("strip-hidden", 542),
 ];
