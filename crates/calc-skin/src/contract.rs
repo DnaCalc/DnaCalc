@@ -126,7 +126,10 @@ pub fn added_entry<'a>(added: &'a [Added], family: &str, variant: &str) -> Optio
 }
 
 /// The frozen 1.0 contract: each enum's variants and each struct's fields, as JSON.
-pub const BASELINE: &str = include_str!("../data/contract-baseline.json");
+pub const BASELINE: &str = match core::str::from_utf8(include_bytes!("../data/contract-baseline.json")) {
+    Ok(text) => text,
+    Err(_) => panic!("the baseline is UTF-8"),
+};
 
 /// One message of the contract, built from the typed definitions, for the reference.
 #[derive(Clone, Debug, PartialEq)]

@@ -27,7 +27,7 @@ const DISCARD: &str = "studio.discard";
 const MAKE_VIEW: &str = "studio.make-view";
 const CLOSE: &str = "studio.close";
 const RESTORE_CLASSIC: &str = "studio.restore-classic";
-const PAGES: &str = "studio.pages";
+pub(super) const PAGES: &str = "studio.pages";
 const OPEN_PAGE: &str = "studio.open-page";
 const CLOSE_PAGES: &str = "studio.close-pages";
 

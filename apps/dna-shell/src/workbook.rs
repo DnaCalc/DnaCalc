@@ -277,6 +277,24 @@ pub fn install_blocks(registry: &mut Registry) {
     strip::install_blocks(registry);
 }
 
+/// The Deck's own buttons before a view's groups and after them, each the command it stands for and its
+/// label. The Deck draws them from here, and a view's composition is checked with them, so the shell has no
+/// button that the catalogue does not know.
+pub const DECK_FIRST: &[(&str, &str)] = &[
+    (dna_kit::files::PAGE, "File"),
+    ("edit.undo", "Undo"),
+    ("edit.redo", "Redo"),
+    ("calc.calculate", "Calculate"),
+];
+pub const DECK_LAST: &[(&str, &str)] = &[("shell.details", "Details"), ("studio.open", "Customise")];
+/// The Deck's buttons that are there only at times: with macros, with workbook pages, and its own fold.
+pub const DECK_AT_TIMES: &[&str] = &[macros::COMMAND, studio::PAGES, "shell.toggle-deck"];
+
+/// Every command a control of the Deck stands for, in the order the Deck is declared.
+pub fn deck_commands() -> Vec<&'static str> {
+    DECK_FIRST.iter().chain(DECK_LAST).map(|(command, _)| *command).chain(DECK_AT_TIMES.iter().copied()).collect()
+}
+
 /// Registers the shell's defaults and then the view commands, for a window that nothing arranges but Default.
 pub fn install(registry: &Registry, session: Session) -> Chrome {
     start(registry, session, dna_kit::arrange::Startup::default())
@@ -303,6 +321,7 @@ pub fn start(registry: &Registry, session: Session, startup: dna_kit::arrange::S
         tips: NodeRef::new(),
     };
     register(session, chrome, &views);
+    session.install_shell_controls("shell.deck", &deck_commands());
     session.install(strip::commands(session));
     session.install(document_chrome::commands(session));
     session.install(vec![dna_kit::page::clock::command(session)]);
@@ -1128,10 +1147,7 @@ pub fn workbook(
             <nav class="dna-book-deck" aria-label="Workbook commands" hidden=move || own_chrome.get()
                 data-compact=move || chrome.studio.compact_deck(session).to_string()>
                 <div style:display=move || if chrome.deck_folded.get() { "none" } else { "contents" }>
-                    {command_button(session, dna_kit::files::PAGE, "File")}
-                    {command_button(session, "edit.undo", "Undo")}
-                    {command_button(session, "edit.redo", "Redo")}
-                    {command_button(session, "calc.calculate", "Calculate")}
+                    {DECK_FIRST.iter().map(|(command, label)| command_button(session, command, label)).collect_view()}
                     {move || {
                         // The view's ribbon groups, each drawn by the public block from its profile.
                         let profile = chrome.views.with_value(|views| views.iter()
@@ -1147,8 +1163,7 @@ pub fn workbook(
                             .collect_view()
                     }}
                     {move || session.summary().filter(|book| book.macros).map(|_| command_button(session, macros::COMMAND, "Run macro…"))}
-                    {command_button(session, "shell.details", "Details")}
-                    {command_button(session, "studio.open", "Customise")}
+                    {DECK_LAST.iter().map(|(command, label)| command_button(session, command, label)).collect_view()}
                     {chrome.studio.page_button(session)}
                     {dock_buttons}
                 </div>

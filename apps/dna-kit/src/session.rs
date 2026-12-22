@@ -119,6 +119,8 @@ struct Inner {
     notebook_profile: RefCell<Option<ViewId>>,
     passive_views: RefCell<Vec<ViewId>>,
     layouts: RefCell<BTreeMap<ViewId, crate::view::Layout>>,
+    /// The commands the shell's own controls stand for, each with the place that names it.
+    shell_controls: RefCell<Vec<(String, String)>>,
     block_cancels: RefCell<Vec<(String, fn(Session) -> bool)>>,
     after_commit: RefCell<Option<Box<dyn FnOnce(Stamp)>>>,
     type_ahead: TypeAhead,
@@ -261,6 +263,7 @@ impl Session {
                 notebook_profile: RefCell::new(None),
                 passive_views: RefCell::default(),
                 layouts: RefCell::default(),
+                shell_controls: RefCell::default(),
                 block_cancels: RefCell::default(),
                 after_commit: RefCell::new(None),
                 type_ahead: TypeAhead::default(),
@@ -1713,6 +1716,38 @@ impl Session {
         self.inner().layouts.borrow().get(view).cloned()
             .or_else(|| self.document_layout(view))
             .unwrap_or_default()
+    }
+
+    /// Declares the commands that controls of the shell stand for in `place` (`shell.deck`). The shell draws
+    /// those controls from the same list, and every view's composition is checked with them.
+    pub fn install_shell_controls(self, place: &str, commands: &[&str]) {
+        let inner = self.inner();
+        let mut controls = inner.shell_controls.borrow_mut();
+        controls.retain(|(known, _)| !known.starts_with(&format!("{place}[")));
+        controls.extend(commands.iter().enumerate().map(|(index, command)| (format!("{place}[{index}]"), (*command).to_owned())));
+    }
+
+    /// What a view asks of this window: its profile, the layout the window holds for it, its panel, and the
+    /// shell's own controls around it. The same for a view a crate registered and one a document described.
+    pub fn composed(self, view: &ViewId) -> dna_skin_runtime::view::Composed {
+        let layout = self.layout_of(view);
+        let found = self.find_view(view);
+        let mut commands: Vec<(String, String)> = layout.contributions.iter().enumerate()
+            .map(|(index, own)| (format!("contributions[{index}].command"), own.command.to_owned()))
+            .collect();
+        commands.extend(self.inner().shell_controls.borrow().iter().cloned());
+        dna_skin_runtime::view::Composed {
+            profile: found.as_ref().map(|view| view.spec().profile.into_owned()).unwrap_or_default(),
+            stage: layout.stage.to_vec(),
+            ribbon_groups: layout.ribbon_groups.iter().map(|group| (*group).to_owned()).collect(),
+            commands,
+            panel: found.and_then(|view| view.dock()).map(|dock| dock.id),
+        }
+    }
+
+    /// Every problem in what a view asks of this window, checked against what is installed here.
+    pub fn composition_faults(self, view: &ViewId) -> Vec<dna_skin_runtime::blocks::Fault> {
+        dna_skin_runtime::view::composed_faults(&self.composed(view), self.installed().known())
     }
 
     pub(crate) fn install_block_cancels(self, cancels: Vec<(String, fn(Session) -> bool)>) {

@@ -97,7 +97,11 @@ fn stage_blocks<'a>(view: &ViewManifest, areas: impl Iterator<Item = &'a BlockRe
             each_part(&page.root, &mut |component| add(component));
         }
     }
-    // A worksheet shows the chart sheets of its workbook and prints, as it does in Classic.
+    with_what_a_worksheet_brings(found, blocks)
+}
+
+/// A worksheet shows the chart sheets of its workbook and prints, in every view that places it.
+fn with_what_a_worksheet_brings(mut found: Vec<String>, blocks: &Blocks) -> Vec<String> {
     if found.iter().any(|id| id == "grid") {
         for id in ["chart-sheet", "print-preview"] {
             if blocks.get(id).is_some() && !found.iter().any(|known| known == id) {
@@ -106,6 +110,13 @@ fn stage_blocks<'a>(view: &ViewManifest, areas: impl Iterator<Item = &'a BlockRe
         }
     }
     found
+}
+
+/// The stage blocks a view places when this block is its work area: the block and what it brings with it.
+/// Empty when it is not an installed stage block.
+pub fn brought(area: &str, blocks: &Blocks) -> Vec<String> {
+    let stage = blocks.get(area).is_some_and(|spec| spec.regions.contains(&Region::Stage));
+    with_what_a_worksheet_brings(stage.then(|| area.to_owned()).into_iter().collect(), blocks)
 }
 
 fn each_part(node: &PageNode, found: &mut dyn FnMut(&str)) {
