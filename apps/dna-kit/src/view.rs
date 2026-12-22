@@ -8,7 +8,7 @@
 use crate::session::Session;
 use calc_skin::query::Census;
 use calc_skin::{Selection, Target, ViewId};
-use dna_skin_runtime::commands::{CommandId, CommandSpec, Invocation, Layer, When};
+use dna_skin_runtime::commands::{CommandId, CommandSpec, Invocation, Layer, StateBinding, When};
 use leptos::prelude::*;
 use std::rc::Rc;
 
@@ -101,6 +101,7 @@ impl ViewCommand {
                 id: CommandId::new(id),
                 label: label.into(),
                 enabled: here.clone(),
+                state: None,
             },
             chords: chords.iter().map(|chord| (Layer::View, here.clone(), *chord)).collect(),
             run: Rc::new(run),
@@ -115,6 +116,13 @@ impl ViewCommand {
         for (_, condition, _) in &mut self.chords {
             *condition = condition.clone().and(extra.clone());
         }
+        self
+    }
+
+    /// What the command shows of the selection ([`StateBinding`]); a formatting binding also makes the command
+    /// need the selection's format permission.
+    pub fn state(mut self, binding: StateBinding) -> Self {
+        self.spec.state = Some(binding);
         self
     }
 

@@ -519,6 +519,8 @@ pub(crate) fn invalidated(
         WorkbookQuery::DefinedName { .. } => authored,
         WorkbookQuery::ValidationSettings { .. } => authored,
         WorkbookQuery::CellFormat { .. } => authored || recalculated,
+        // Protection can change without an authored edit (a macro's Protect), and the answer is two lookups.
+        WorkbookQuery::EditPermissions { .. } => true,
         WorkbookQuery::FormatSample { .. } => authored || recalculated,
         WorkbookQuery::SpecialCells { .. } => authored || recalculated,
         WorkbookQuery::Find { .. } | WorkbookQuery::FindNext { .. } => authored || recalculated,
@@ -1390,6 +1392,10 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         }
         WorkbookQuery::CellFormat { areas, active } => {
             query::CellFormatFor::encode(&crate::cell_format::facts(state, areas, *active, budget, || meter.work(1, 0, 0))?)?
+        }
+        WorkbookQuery::EditPermissions { areas, active } => {
+            meter.work(1, 0, 0)?;
+            query::EditPermissionsFor::encode(&crate::batch::edit_permissions(state, areas, *active)?)?
         }
         WorkbookQuery::ValidationRule { selected } => {
             let rule = crate::validation_rule::facts(host, grid_area(*selected)?, || meter.work(1, 0, 0))?;

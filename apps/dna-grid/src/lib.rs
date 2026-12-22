@@ -17,7 +17,7 @@ use calc_skin::{
 use dna_formula_ui::formula_field::{
     FormulaAssist, PointBand, PointClick, PointedCellReference, TextBinding, caret_at_pointer,
 };
-use dna_kit::{EditSurface, InputMode, Invocation, Live, Session, ViewCommand, commands::CommandId};
+use dna_kit::{EditSurface, InputMode, Invocation, Live, Session, ViewCommand, commands::{CommandId, StateBinding}};
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast, web_sys::HtmlElement};
 use std::collections::BTreeMap;
 
@@ -1121,6 +1121,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             Ok(())
         })
         .when("mode:ready && writable")
+        .state(StateBinding::Freeze)
     };
     let zoom = |id, label, inward| {
         ViewCommand::new(view, id, label, &[], move |_| {
@@ -1135,6 +1136,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             Ok(())
         })
         .when("mode:ready && writable")
+        .state(StateBinding::Zoom)
     };
     let visibility = |id, label, chords: &[&'static str], rows, hidden| {
         ViewCommand::new(view, id, label, chords, move |_| {
@@ -1248,11 +1250,17 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
                 last_number_format.set_value(Some((accepted, id)));
             });
             Ok(())
-        }).when("mode:ready && writable")
+        })
+        .when("mode:ready && writable")
+        // The host puts its regional code in place of a shortcut's, so only a fixed code can be compared.
+        .state(StateBinding::NumberFormat(
+            (!matches!(id, "grid.format-date" | "grid.format-time" | "grid.format-currency")).then(|| code.into()),
+        ))
     };
-    let format_toggle = |id, label, chords: &[&'static str], toggle| {
+    let format_toggle = |id, label, chords: &[&'static str], binding, toggle| {
         ViewCommand::new(view, id, label, chords, move |_| toggle_cell_format(session, label, toggle))
             .when("mode:ready && writable")
+            .state(binding)
     };
     let mut commands = vec![
         navigation("grid.move-down", "Move down", "ArrowDown", Direction::Down, false, false),
@@ -1444,23 +1452,23 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         number_format("grid.format-currency", "Apply Currency Format", "Ctrl+Shift+$", "$#,##0.00_);($#,##0.00)"),
         number_format("grid.format-date", "Apply Date Format", "Ctrl+Shift+#", "d-mmm-yy"),
         number_format("grid.format-time", "Apply Time Format", "Ctrl+Shift+@", "h:mm AM/PM"),
-        format_toggle("grid.wrap-text", "Wrap Text", &[], |current| {
+        format_toggle("grid.wrap-text", "Wrap Text", &[], StateBinding::Wrap, |current| {
             Some(CellFormatting { wrap: Some(!current.wrap?), ..Default::default() })
         }),
-        format_toggle("grid.bold", "Bold", &["Ctrl+b", "Ctrl+2"], |current| {
+        format_toggle("grid.bold", "Bold", &["Ctrl+b", "Ctrl+2"], StateBinding::Bold, |current| {
             Some(CellFormatting { bold: Some(!current.bold?), ..Default::default() })
         }),
-        format_toggle("grid.italic", "Italic", &["Ctrl+i", "Ctrl+3"], |current| {
+        format_toggle("grid.italic", "Italic", &["Ctrl+i", "Ctrl+3"], StateBinding::Italic, |current| {
             Some(CellFormatting { italic: Some(!current.italic?), ..Default::default() })
         }),
-        format_toggle("grid.underline", "Underline", &["Ctrl+u", "Ctrl+4"], |current| {
+        format_toggle("grid.underline", "Underline", &["Ctrl+u", "Ctrl+4"], StateBinding::Underline, |current| {
             let underline = match current.underline? {
                 UnderlineStyle::None => UnderlineStyle::Single,
                 _ => UnderlineStyle::None,
             };
             Some(CellFormatting { underline: Some(underline), ..Default::default() })
         }),
-        format_toggle("grid.strikethrough", "Strikethrough", &["Ctrl+5"], |current| {
+        format_toggle("grid.strikethrough", "Strikethrough", &["Ctrl+5"], StateBinding::Strikethrough, |current| {
             Some(CellFormatting { strikethrough: Some(!current.strikethrough?), ..Default::default() })
         }),
         ViewCommand::new(view, "grid.commit-selection", "Enter in Selection", &["Ctrl+Enter"], move |_| {
@@ -1607,7 +1615,8 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             }, None);
             Ok(())
         })
-        .when("mode:ready && writable"),
+        .when("mode:ready && writable")
+        .state(StateBinding::Gridlines),
         sheet_view("grid.view-normal", "Normal View", calc_skin::SheetViewMode::Normal),
         sheet_view("grid.view-page-layout", "Page Layout View", calc_skin::SheetViewMode::PageLayout),
         sheet_view("grid.view-page-break-preview", "Page Break Preview", calc_skin::SheetViewMode::PageBreakPreview),
