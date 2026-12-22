@@ -7845,6 +7845,24 @@ fn host_provisions_are_checked_before_authority() {
     );
 }
 
+/// dc-6jmhe: the macro waits for the answer without holding the worker's thread, so a page can show the box. Wait holds it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_browser_worker_with_a_page_can_show_the_applications_input_box() {
+    use calc_host::portability::{HostProfile, Need, Provision};
+    use calc_object_model::Descriptor;
+    use calc_object_model::policy::check_availability;
+
+    let profile = HostProfile::WEB_WASM.with_provision(Need::Dialog, Provision::Host);
+    let descriptor = Descriptor::get();
+    let application = descriptor.default_interface(descriptor.id("Application").unwrap());
+    let refused = |member: &str| {
+        let member = descriptor.member(application, member, InvokeKind::Method).unwrap();
+        check_availability(&member.needs, |need| profile.provision(need)).err().map(|refused| refused.capability)
+    };
+    assert_eq!((refused("InputBox"), refused("Wait")), (None, Some(Need::Block)));
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn guarded_capabilities_from_profile_are_audited_and_allowed() {
