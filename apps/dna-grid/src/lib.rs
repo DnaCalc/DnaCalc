@@ -9,7 +9,7 @@ use calc_skin::grid::{Area, Direction, Key, Sheet};
 use css_text::CssText;
 use calc_skin::{metrics::GridMetrics, worksheet_metrics};
 use calc_skin::{
-    Batch, BorderSide, BorderStroke, CellFormatting, CellWindow, Change, FillDirection,
+    Batch, BorderSide, BorderStroke, CellFormatting, CellWindow, Change, FillDirection, LimitedKey,
     FreezeBand, Interest,
     InventoryItem, InventoryKind, ModelChange, Operation, Provenance, RawValue, Refusal, Selection,
     SheetBoundary, SourceRef, SpillExtent, Stamp, TableInfo, Target, UnderlineStyle, WorkbookId, WorksheetGeometry,
@@ -18,7 +18,7 @@ use calc_skin::{
 use dna_formula_ui::formula_field::{
     FormulaAssist, PointBand, PointClick, PointedCellReference, TextBinding,
 };
-use dna_kit::{EditSurface, InputMode, Invocation, Live, Session, ViewCommand, commands::{CommandId, StateBinding}};
+use dna_kit::{EditSurface, InputMode, Invocation, Live, Session, ViewCommand, commands::{CommandId, StateBinding}, dialogs::protection};
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast, web_sys::HtmlElement};
 use std::collections::BTreeMap;
 
@@ -862,6 +862,14 @@ impl Walk {
             if self.in_selection(&mut selection, merges) {
                 tab_run.set_value(None);
                 session.select(selection);
+            } else if protection::selecting_limited(session) {
+                tab_run.set_value(None);
+                session.navigate(Target::LimitedKey(match self {
+                    Self::Down => LimitedKey::Enter,
+                    Self::Up => LimitedKey::BackEnter,
+                    Self::Right => LimitedKey::Tab,
+                    Self::Left => LimitedKey::BackTab,
+                }));
             } else if let (Some(at), Some(stamp)) = (selection.active, session.stamp()) {
                 let workbook = stamp.workbook;
                 let run = tab_run.get_value().filter(|run| (run.workbook, run.current) == (workbook, at));
@@ -1013,6 +1021,13 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
                     _ => next_cell(anchor, direction, layout, merges),
                 });
                 select_range(session, anchor, to);
+            } else if protection::selecting_limited(session) {
+                session.navigate(Target::LimitedKey(match direction {
+                    Direction::Up => LimitedKey::Up,
+                    Direction::Down => LimitedKey::Down,
+                    Direction::Left => LimitedKey::Left,
+                    Direction::Right => LimitedKey::Right,
+                }));
             } else {
                 axes.with_untracked(|(layout, merges)| {
                     let at = next_cell(anchor, direction, layout, merges);

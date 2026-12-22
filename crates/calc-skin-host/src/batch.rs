@@ -77,7 +77,8 @@ fn editability(session: &HostSession, area: GridArea, entry: bool) -> Result<(),
         host.loaded().sheet(at.sheet()).is_some_and(|sheet| sheet.is_macro_sheet())
             || (host.sheet_contents_protected(at.sheet()) && host.style_is_locked(host.cell_style(at)))
     } else {
-        calc_host::can_edit(host, at).is_err()
+        host.loaded().sheet(at.sheet()).is_some_and(|sheet| sheet.is_macro_sheet())
+            || host.protection_refuses(at.sheet(), calc_host::ProtectedEdit::Cells(&[area])).unwrap_or(true)
     };
     if protected {
         return Err(Refusal::Protected(source_area(area)));
@@ -1933,8 +1934,8 @@ fn prepare_one(
                     let (selected, at) = (grid_area(*selected)?, cell(*at)?);
                     let held = state.session();
                     let host = held.host();
-                    if host.sheet_contents_protected(selected.sheet()) {
-                        return Err(unavailable("dc-s2xup", "Sorting a protected worksheet"));
+                    if host.protection_refuses(selected.sheet(), calc_host::ProtectedEdit::Sort(selected)).unwrap_or(true) {
+                        return Err(Refusal::Protected(source_area(selected)));
                     }
                     let by = match by {
                         CellFilter::Value => {
@@ -1962,8 +1963,8 @@ fn prepare_one(
                     require_current_model(request, base.model)?;
                     let selected = grid_area(*selected)?;
                     let held = state.session(); let host = held.host();
-                    if host.sheet_contents_protected(selected.sheet()) {
-                        return Err(unavailable("dc-s2xup", "Sorting a protected worksheet"));
+                    if host.protection_refuses(selected.sheet(), calc_host::ProtectedEdit::Sort(selected)).unwrap_or(true) {
+                        return Err(Refusal::Protected(source_area(selected)));
                     }
                     let keys = keys.iter().map(|key| {
                         if key.column >= selected.column_count() {
