@@ -119,8 +119,8 @@ fn is_single(value: &CalcValue) -> bool {
 /// member or set expression of CUBEMEMBER, CUBEVALUE and CUBESET) is read as one value: what is no
 /// one value there, a union or a LAMBDA, is #VALUE!, an error given is the result, and the numeric
 /// argument `numeric` (a rank, a KPI property, a sort order) reads text as the worksheet reads a
-/// number. A member or set expression keeps a reference (of any size) or a LAMBDA for later, and
-/// only an error given there as one value is the result.
+/// number. A member or set expression keeps an array, a reference or a LAMBDA for later. Only a
+/// scalar error there is the result before connection lookup.
 ///
 /// Excel (sweep280 lookup r12 and r14, cfr2 fx-fn-9zd-2), connection "bad", M1 and D4 holding
 /// #DIV/0!: per cell, a LAMBDA is #VALUE!
@@ -153,9 +153,9 @@ fn before_connection(
         }
         let argument = &arguments[index];
         let per_cell = declaration.parameter(index).is_some_and(|parameter| parameter.kernel_lifts);
-        let held = argument.as_reference().is_some() || argument.callable_value().is_some();
+        let held = matches!(argument.core_ref(), CoreRef::Array(_) | CoreRef::Reference(_))
+            || argument.callable_value().is_some();
         if !per_cell && held {
-            // A member or set expression keeps a reference or a LAMBDA: read after the connection.
             continue;
         }
         let union = argument.as_reference().is_some_and(|reference| reference.area_count() > 1);

@@ -1710,6 +1710,8 @@ impl Client {
                 self.refuse(Refusal::Transport("Unexpected workbook request".into()))
             }
             Message::Surface(message) => self.surface_message(message),
+            // No page grants a name to save under yet (dc-39cqo).
+            Message::FileWritten(_) => self.refuse(Refusal::Transport("Unexpected written file".into())),
         }
     }
 

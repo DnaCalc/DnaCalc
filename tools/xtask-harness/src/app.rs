@@ -3022,6 +3022,14 @@ fn reveal(session: &Session, css: &str) -> Result<(), String> {
 
 fn act_click(app: &App, session: &Session, name: &str) -> Result<(), String> {
     let selector = select(app, name);
+    if name.starts_with("[data-command='view.") {
+        // A view is chosen in the title bar's menu, unless the page itself has a button for it.
+        let quoted = serde_json::to_string(&selector).unwrap();
+        session.script(&format!(
+            "if (![...document.querySelectorAll({quoted})].some(e => e.getClientRects().length)) \
+             document.querySelector(\"[data-dnacalc=view-menu] [data-node='views']\")?.click(); return null;"
+        ))?;
+    }
     if app.role_attribute == "data-onecalc" {
         reveal(session, &selector)?;
     }

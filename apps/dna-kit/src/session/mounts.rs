@@ -26,6 +26,14 @@ pub enum Slot {
     Companion,
 }
 
+/// Who asks for a view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewCause {
+    Person,
+    /// A macro may ask at any time, so it does not take a dialog away from the person.
+    Macro,
+}
+
 /// Which views stood where, and which had the input.
 pub(crate) struct Places {
     stage: ViewId,
@@ -62,6 +70,8 @@ pub(super) struct Placed {
     pub(super) stage: RwSignal<ViewId>,
     pub(super) companion: RwSignal<Option<ViewId>>,
     pub(super) focus: RwSignal<Slot>,
+    /// The view that had the input before this one.
+    came_from: RwSignal<Option<ViewId>>,
     /// Moves with every change to the installed documents.
     documents: RwSignal<u64>,
 }
@@ -72,6 +82,7 @@ impl Placed {
             stage: RwSignal::new(stage),
             companion: RwSignal::new(None),
             focus: RwSignal::new(Slot::Stage),
+            came_from: RwSignal::new(None),
             documents: RwSignal::new(0),
         }
     }
@@ -96,10 +107,7 @@ pub(crate) fn commands(session: Session) -> Vec<ViewCommand> {
     };
     vec![
         ViewCommand::global(SHOW, "Show a view", &[], move |invocation| {
-            let id = view(invocation)?;
-            session.may_show(&id)?;
-            session.show(id);
-            Ok(())
+            session.request_view(view(invocation)?, ViewCause::Person)
         })
         .args(named()),
         ViewCommand::global(OPEN_COMPANION, "Open a view beside this one", &[], move |invocation| {
@@ -322,6 +330,16 @@ impl Session {
         crate::dialog::close(self);
     }
 
+    /// Where a page sends the person back to: the worksheet where the window offers it, and otherwise the
+    /// view they came from, or another one.
+    pub fn way_back(self) -> Option<ViewId> {
+        let here = self.view();
+        let open = |view: &ViewId| *view != here && self.offers(view);
+        let classic = ViewId(calc_skin::Arrangement::CLASSIC.into());
+        [Some(classic), self.placed.came_from.get()].into_iter().flatten().find(open)
+            .or_else(|| self.arrangement()?.resolved.stages().find(|view| open(view)).cloned())
+    }
+
     pub(crate) fn places(self) -> Places {
         Places {
             stage: self.placed.stage.get_untracked(),
@@ -354,6 +372,7 @@ impl Session {
     pub(super) fn leave_view(self) {
         self.tip_path.set(None);
         let previous = self.view.get_untracked();
+        self.placed.came_from.set(Some(previous.clone()));
         if self.notebook_profile(&previous) && self.edit().is_some() && matches!(self.seam(), Seam::Idle) {
             self.cancel();
         }

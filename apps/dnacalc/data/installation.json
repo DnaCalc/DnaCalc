@@ -527,6 +527,7 @@
     {"id":"studio.discard-agent","args":null},
     {"id":"studio.keep-file","args":null},
     {"id":"studio.keep-me","args":null},
+    {"id":"studio.new-view","args":null},
     {"id":"studio.open","args":null},
     {"id":"studio.open-page","args":{"type":"string"}},
     {"id":"studio.pages","args":null},

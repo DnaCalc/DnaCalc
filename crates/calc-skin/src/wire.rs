@@ -20,6 +20,9 @@ pub enum Message {
     /// A host surface opens, changes or ends (`surfaces`). Sent with request number 0, ahead of frames and
     /// also while screen updating is off.
     Surface(crate::SurfaceMessage),
+    /// A macro wrote the file the person granted with a save dialog. The packet's bytes are the file; the page
+    /// gives it to the person under its name (`surfaces`).
+    FileWritten(crate::GrantedFile),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -94,6 +97,10 @@ pub enum WorkbookRequest {
         revision: u64,
         answer: crate::SurfaceAnswer,
     },
+    /// Grant a file for the open file prompt it names (`surfaces`), before the prompt is answered with it. For a
+    /// file to read, the packet's bytes are its content; a name to save under has none. The host replies
+    /// [`WorkbookReply::Granted`]. A grant that the answer does not name ends with the prompt.
+    GrantFile { id: crate::SurfaceId, incarnation: u64, revision: u64, name: String },
     /// What the person did on a surface that stays open (`surfaces`).
     SurfaceInput {
         id: crate::SurfaceId,
@@ -129,6 +136,8 @@ pub enum WorkbookReply {
     Receipt(crate::EditReceipt),
     SaveCopy { name: String },
     Accepted,
+    /// The handle the prompt is answered with.
+    Granted(crate::GrantedFile),
     /// The window's settled scroll of a sheet: 1-based top left cell and zoom in percent (1, 1 and 100 when unset).
     Scroll { sheet: crate::grid::Sheet, row: u32, column: u32, zoom: u16 },
     Formula(FormulaAnswer),

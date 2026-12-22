@@ -60,7 +60,8 @@ pub struct LoadedProject {
     pub(crate) functions: UserFunctions,
 }
 
-/// The `Attribute` lines of each module's stored source, by the module's folded name.
+/// The lines of each module's compiled source that the VBA editor does not show, by the module's
+/// folded name: its `Attribute` lines and the control declarations DNA Calc adds to a form.
 pub(crate) fn hidden_lines<'a>(
     modules: impl Iterator<Item = (&'a str, &'a str)>,
 ) -> BTreeMap<String, Vec<u32>> {
@@ -70,6 +71,7 @@ pub(crate) fn hidden_lines<'a>(
                 line.trim_start()
                     .get(..10)
                     .is_some_and(|start| start.eq_ignore_ascii_case("attribute "))
+                    || line.ends_with(crate::forms::DECLARED_LINE)
             });
             (calcvba_symbol::model::fold_identifier(name), hidden.map(|(_, at)| at).collect())
         })
@@ -83,8 +85,8 @@ pub(crate) fn editor_line(hidden_lines: &BTreeMap<String, Vec<u32>>, module: &st
     line - hidden as u32
 }
 impl LoadedProject {
-    /// The line the VBA editor shows for line `line` of a module's stored source, which also
-    /// holds the module's and its procedures' `Attribute` lines.
+    /// The line the VBA editor shows for line `line` of a module's compiled source, which also
+    /// holds `Attribute` lines and may hold declarations of a form's controls.
     pub fn editor_line(&self, module: &str, line: u32) -> u32 {
         editor_line(&self.hidden_lines, module, line)
     }

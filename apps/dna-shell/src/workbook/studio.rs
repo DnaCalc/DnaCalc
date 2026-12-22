@@ -1,7 +1,7 @@
 //! The workbook shell's temporary skin preview and source editor.
 
 use super::command_button;
-use dna_kit::arrange::suggest;
+use dna_kit::arrange::{self, suggest};
 use calc_skin::{
     Batch, Change, Coverage, Level, Page, PresentationChange, SkinManifest, TryOnPayload, ViewId, WorkbookId,
 };
@@ -10,6 +10,7 @@ use dna_skin_runtime::skin::{self, Document};
 use leptos::prelude::*;
 
 const OPEN: &str = "studio.open";
+pub(super) const NEW_VIEW: &str = "studio.new-view";
 const TRY: &str = "studio.try-on";
 const SUGGEST: &str = "studio.apply-accessible-colours";
 const TRY_FILE: &str = "studio.try-file";
@@ -50,6 +51,15 @@ impl Appearance {
         }
         Ok(Self { manifest, style })
     }
+}
+
+/// A worksheet with its usual surroundings, to start a view from.
+fn starter(id: &ViewId) -> serde_json::Value {
+    serde_json::json!({
+        "schema": "dna.view/1", "id": id, "name": "My view",
+        "stage": { "id": "main", "block": "grid" },
+        "chrome": { "bridge": ["name-box", "formula-bar"], "sheet_tabs": true, "status": ["mode"] },
+    })
 }
 
 #[derive(Clone, PartialEq)]
@@ -166,6 +176,13 @@ impl Studio {
     pub(super) fn install(self, session: Session) {
         session.install(vec![
             ViewCommand::global(OPEN, "Customisation Studio", &[], move |_| {
+                self.editor.set(true);
+                Ok(())
+            }),
+            ViewCommand::global(NEW_VIEW, "New Custom view", &[], move |_| {
+                let id = arrange::free_view_id(session, "custom.my-view")?;
+                self.source.set(serde_json::to_string_pretty(&starter(&id)).expect("a view is plain data"));
+                self.error.set(None);
                 self.editor.set(true);
                 Ok(())
             }),
