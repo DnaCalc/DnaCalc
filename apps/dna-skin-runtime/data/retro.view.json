@@ -407,7 +407,7 @@
                 "kind": "button",
                 "label": "Protect Sheet…",
                 "mnemonic": "P",
-                "unavailable": {"owner": "dc-7z17s", "reason": "DNA Calc does not have this yet."}
+                "command": "classic.protect-sheet"
               },
               {
                 "id": "tools.protection.allow-users-to-edit-ranges",
@@ -421,7 +421,7 @@
                 "kind": "button",
                 "label": "Protect Workbook…",
                 "mnemonic": "W",
-                "unavailable": {"owner": "dc-7z17s", "reason": "DNA Calc does not have this yet."}
+                "command": "classic.protect-workbook"
               }
             ]
           },

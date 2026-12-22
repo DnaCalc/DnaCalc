@@ -713,6 +713,14 @@ impl Definitions {
         self.axis_layouts.set_default_row_height(sheet, height);
         self
     }
+    pub(crate) fn with_default_column_width(
+        mut self,
+        sheet: SheetId,
+        width: Option<crate::FiniteNumber>,
+    ) -> Self {
+        self.axis_layouts.set_default_column_width(sheet, width);
+        self
+    }
     pub fn with_axis_format(self, edit: crate::AxisFormatEdit) -> Self {
         self.with_axis_formats([edit])
     }

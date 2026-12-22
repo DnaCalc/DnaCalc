@@ -120,6 +120,10 @@ pub enum WorkbookRequest {
         revision: u64,
         input: crate::SurfaceInput,
     },
+    /// Hold a password for one operation of this connection. The packet's bytes are its UTF-8 text, so the message
+    /// itself can be logged. The host replies [`WorkbookReply::SecretHeld`]. It keeps one at a time: the next takes
+    /// its place, and [`Operation::Protect`] or [`Operation::Unprotect`] uses it up, refused or not.
+    HoldSecret,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -151,6 +155,8 @@ pub enum WorkbookReply {
     Accepted,
     /// The handle the prompt is answered with.
     Granted(crate::GrantedFile),
+    /// The handle an operation names the held password by.
+    SecretHeld(crate::SecretHandle),
     /// The window's settled scroll of a sheet: 1-based top left cell and zoom in percent (1, 1 and 100 when unset).
     Scroll { sheet: crate::grid::Sheet, row: u32, column: u32, zoom: u16 },
     Formula(FormulaAnswer),

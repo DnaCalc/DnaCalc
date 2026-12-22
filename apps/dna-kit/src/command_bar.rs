@@ -885,13 +885,24 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
             let color = move || stored.with_value(|node| {
                 split.then(|| bar.args(node).as_str().and_then(color_shown)).flatten()
             });
-            let named = if in_group(NodeLine::Tall) {
-                let (first, second) = tall_lines(face(&node.label));
-                view! { <span>{first.to_owned()}</span>{second.map(|second| view! { <span>{second.to_owned()}</span> })} }.into_any()
-            } else if bar.kind == BarKind::Group && !in_menu {
-                caption(face(&node.label), node.mnemonic)
-            } else {
-                caption(&node.label, node.mnemonic)
+            let tall = in_group(NodeLine::Tall);
+            // Protect Sheet is called Unprotect Sheet while the sheet is protected.
+            let called = {
+                let look = look.clone();
+                let label = node.label.clone();
+                Memo::new(move |_| look().caption.map_or_else(|| label.clone(), str::to_owned))
+            };
+            let mnemonic = node.mnemonic;
+            let named = move || {
+                let label = called.get();
+                if tall {
+                    let (first, second) = tall_lines(face(&label));
+                    view! { <span>{first.to_owned()}</span>{second.map(|second| view! { <span>{second.to_owned()}</span> })} }.into_any()
+                } else if bar.kind == BarKind::Group && !in_menu {
+                    caption(face(&label), mnemonic)
+                } else {
+                    caption(&label, mnemonic)
+                }
             };
             let open_for_menu = open.clone();
             let open_for_main = open.clone();
@@ -899,7 +910,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                 <span class="dna-bar-entry" data-kind=kind_name(node.kind) data-unbuilt=unbuilt data-open=move || open().to_string()
                     on:pointerenter=pass>
                     <button type="button" class="dna-bar-item" role=role data-node=id.clone()
-                        data-pictured=bare.then_some("true") aria-label=bare.then(|| node.label.clone())
+                        data-pictured=bare.then_some("true") aria-label=move || bare.then(|| called.get())
                         style:--dna-bar-color=color
                         data-command=node.command.clone() tabindex=tab_index
                         aria-disabled=move || (!look().enabled).to_string()
@@ -1083,8 +1094,8 @@ pub fn profile_tabs(profile: &str) -> Option<Vec<ViewToolbar>> {
     Some(RibbonProfile::named(profile)?.snapshot().tabs)
 }
 
-/// A ribbon panel lower than this many pixels draws its groups in one line (the page's rule for a low window).
-const LOW_PANEL: i32 = 56;
+/// A window lower than this many pixels draws a ribbon's groups in one line (the page's rule: 38rem).
+const LOW_WINDOW: f64 = 608.0;
 /// A first guess at the width of a group drawn as one button, before one has been measured: its edges and
 /// each letter of its name, in pixels.
 const BUTTON_EDGE: f64 = 28.0;
@@ -1098,6 +1109,22 @@ struct RibbonTabs(RwSignal<BTreeMap<String, String>>);
 /// tab's selection is gone.
 #[derive(Clone, Copy, Default)]
 struct RibbonLasting(RwSignal<BTreeMap<String, String>>);
+
+/// The keys of the groups [`ribbon_groups`] gives, in the same order: the separator's own, and none for
+/// items before the first separator.
+fn group_keys(items: &[CommandNode]) -> Vec<String> {
+    let mut keys: Vec<(String, bool)> = Vec::new();
+    for item in items {
+        if item.kind == NodeKind::Separator {
+            keys.push((item.id.clone(), false));
+        } else if let Some((_, held)) = keys.last_mut() {
+            *held = true;
+        } else {
+            keys.push((String::new(), true));
+        }
+    }
+    keys.into_iter().filter(|(_, held)| *held).map(|(key, _)| key).collect()
+}
 
 /// The groups of a ribbon tab: each begins at a separator, whose label is the group's name.
 fn ribbon_groups(items: &[CommandNode]) -> Vec<(String, Vec<CommandNode>)> {
@@ -1124,7 +1151,7 @@ fn opening_tab(tabs: &[ViewToolbar]) -> Option<&ViewToolbar> {
 
 /// Draws a view's own ribbon. `id` names the mount. Folded, only the tabs show, and choosing one asks `unfold`.
 pub fn ribbon(session: Session, id: String, tabs: Vec<ViewToolbar>, folded: Signal<bool>, unfold: Callback<()>) -> AnyView {
-    ribbon_with(session, id, tabs, Vec::new(), folded, unfold)
+    ribbon_with(session, id, tabs, Vec::new(), BTreeMap::new(), folded, unfold)
 }
 
 /// The contextual sets of a registered ribbon profile, as [`ribbon_with`] draws them.
@@ -1132,12 +1159,22 @@ pub fn profile_contextual(profile: &str) -> Vec<ContextTabs> {
     dna_skin_runtime::ribbon::RibbonProfile::named(profile).map(|profile| profile.contextual()).unwrap_or_default()
 }
 
+/// The measured order in which the groups of a registered profile's tabs give way in a narrow window, by tab,
+/// as [`ribbon_with`] takes it.
+pub fn profile_steps(profile: &str) -> BTreeMap<String, Vec<fit::Step>> {
+    dna_skin_runtime::ribbon::RibbonProfile::named(profile).map(fit::steps).unwrap_or_default()
+}
+
 /// [`ribbon`], with the tabs that stand after its own while their kind of thing is selected
 /// ([`Session::selection_targets`]). Selecting such a thing shows the tabs and leaves the person on theirs;
 /// when it is deselected the ribbon is back on the tab it was on before.
 pub fn ribbon_with(
-    session: Session, id: String, tabs: Vec<ViewToolbar>, sets: Vec<ContextTabs>, folded: Signal<bool>, unfold: Callback<()>,
+    session: Session, id: String, tabs: Vec<ViewToolbar>, sets: Vec<ContextTabs>, steps: BTreeMap<String, Vec<fit::Step>>, folded: Signal<bool>,
+    unfold: Callback<()>,
 ) -> AnyView {
+    let steps = StoredValue::new(steps);
+    // The level each tab's groups were at when it was last drawn, so that coming back to a tab draws it so at once.
+    let kept_levels = StoredValue::new(BTreeMap::<String, Vec<usize>>::new());
     let state = session.local::<RibbonTabs>().0;
     let lasting = session.local::<RibbonLasting>().0;
     let opening = opening_tab(&tabs).map(|tab| tab.id.clone()).unwrap_or_default();
@@ -1240,54 +1277,77 @@ pub fn ribbon_with(
                 let id = shown.get();
                 let tab = every().into_iter().map(|(tab, _)| tab).find(|tab| tab.id == id)?;
                 let groups = ribbon_groups(&tab.items);
-                // Which groups are one button, for want of room.
-                let narrow = RwSignal::new(vec![false; groups.len()]);
+                let count = groups.len();
+                // The steps by which this tab's groups give way, and the level each group is at: 0 in full.
+                let plan = StoredValue::new(steps.with_value(|steps| fit::Plan::of(&group_keys(&tab.items), steps.get(&tab.id).map(Vec::as_slice))));
+                let tab_id = StoredValue::new(tab.id.clone());
+                let before = kept_levels.with_value(|kept| kept.get(&tab.id).filter(|levels| levels.len() == count).cloned());
+                let levels = RwSignal::new(before.unwrap_or_else(|| vec![0; count]));
                 let flyout = RwSignal::new(None::<usize>);
                 let crowded = RwSignal::new(false);
                 let panel = NodeRef::<leptos::html::Div>::new();
-                let measured = StoredValue::new((false, vec![None::<fit::GroupWidth>; groups.len()]));
+                // Whether the window was low when the widths were measured, and each group's width by level.
+                let measured = StoredValue::new((None::<bool>, vec![BTreeMap::<usize, f64>::new(); count]));
                 let names = StoredValue::new(groups.iter().map(|(label, _)| label.chars().count()).collect::<Vec<usize>>());
-                let count = groups.len();
                 let refit = move || {
                     let Some(panel) = panel.get_untracked() else { return };
-                    let low = panel.client_height() < LOW_PANEL;
-                    if measured.with_value(|(was, _)| *was != low) && narrow.with_untracked(|narrow| narrow.contains(&true)) {
-                        // The groups have another height now, and with it another width: measure all again.
-                        measured.set_value((low, vec![None; count]));
-                        narrow.set(vec![false; count]);
-                        return;
+                    let low = web_sys::window().and_then(|window| window.inner_height().ok()).and_then(|height| height.as_f64()).is_some_and(|height| height < LOW_WINDOW);
+                    if measured.with_value(|(was, _)| was.is_some_and(|was| was != low)) {
+                        // The groups have another height now, and with it other widths: measure all again from full.
+                        measured.set_value((Some(low), vec![BTreeMap::new(); count]));
+                        if levels.with_untracked(|levels| levels.iter().any(|level| *level != 0)) {
+                            levels.set(vec![0; count]);
+                            return;
+                        }
                     }
                     let drawn = panel.children();
-                    let widths: Vec<fit::GroupWidth> = measured.try_update_value(|(was, widths)| {
-                        *was = low;
-                        for (at, width) in widths.iter_mut().enumerate() {
-                            let Some(group) = drawn.item(at as u32).and_then(|group| group.dyn_into::<web_sys::HtmlElement>().ok()) else { continue };
-                            let now = f64::from(group.offset_width());
-                            let guess = BUTTON_EDGE + BUTTON_LETTER * names.with_value(|names| names[at]) as f64;
-                            let held = width.get_or_insert(fit::GroupWidth { full: now, button: guess.min(now) });
-                            if group.get_attribute("data-narrow").as_deref() == Some("true") {
-                                held.button = now;
-                            } else {
-                                held.full = now;
+                    let group = |at: usize| drawn.item(at as u32).and_then(|group| group.dyn_into::<web_sys::HtmlElement>().ok());
+                    let now = levels.get_untracked();
+                    let room = f64::from(panel.client_width());
+                    let fitted = measured.try_update_value(|(was, widths)| {
+                        *was = Some(low);
+                        for (at, level) in now.iter().enumerate() {
+                            if let Some(group) = group(at) {
+                                widths[at].insert(*level, f64::from(group.offset_width()));
                             }
                         }
-                        widths.iter().map(|width| width.unwrap_or(fit::GroupWidth { full: 0.0, button: 0.0 })).collect()
-                    }).unwrap_or_default();
-                    let room = f64::from(panel.client_width());
-                    let next = fit::folded(&widths, &[], room);
-                    // Every group that can has given way and the row is still too wide: it goes on in a second row.
-                    let taken: f64 = widths.iter().zip(&next).map(|(width, narrow)| if *narrow { width.button } else { width.full }).sum();
+                        let mut width = |at: usize, level: usize| -> f64 {
+                            if let Some(wide) = widths[at].get(&level) {
+                                return *wide;
+                            }
+                            let full = widths[at].get(&0).copied().unwrap_or(0.0);
+                            let (button, is_button) = plan.with_value(|plan| (plan.is_button(at, level), plan.is_button(at, now[at])));
+                            if button {
+                                // Not drawn as a button yet: a guess, never wider than the group in full.
+                                return (BUTTON_EDGE + BUTTON_LETTER * names.with_value(|names| names[at]) as f64).min(full);
+                            }
+                            let Some(group) = group(at).filter(|_| !is_button) else { return full };
+                            // A form not drawn yet: draw it for this moment and measure it.
+                            let held = group.get_attribute("data-form").unwrap_or_default();
+                            let _ = group.set_attribute("data-form", &plan.with_value(|plan| plan.form(at, level).to_owned()));
+                            let wide = f64::from(group.offset_width());
+                            let _ = group.set_attribute("data-form", &held);
+                            widths[at].insert(level, wide);
+                            wide
+                        };
+                        let next = plan.with_value(|plan| plan.levels(room, &mut width));
+                        let taken: f64 = next.iter().enumerate().map(|(at, level)| width(at, *level)).sum();
+                        (next, taken)
+                    });
+                    let Some((next, taken)) = fitted else { return };
+                    // Every step is taken and the row is still too wide: it goes on in a second row.
                     let over = taken > room + 0.5;
                     if crowded.get_untracked() != over {
                         crowded.set(over);
                     }
-                    if narrow.with_untracked(|narrow| *narrow != next) {
-                        narrow.set(next);
+                    if levels.with_untracked(|levels| *levels != next) {
+                        kept_levels.update_value(|kept| drop(kept.insert(tab_id.get_value(), next.clone())));
+                        levels.set(next);
                     }
                 };
                 // After each drawing and each change of the window's size.
                 Effect::new(move |_| {
-                    narrow.track();
+                    levels.track();
                     request_animation_frame(refit);
                 });
                 let resized = window_event_listener(leptos::ev::resize, move |_| refit());
@@ -1307,7 +1367,9 @@ pub fn ribbon_with(
                     let bar = format!("{}/{}/{index}", mount.get_value(), tab.id);
                     let named = if label.is_empty() { tab.label.clone() } else { label.clone() };
                     let group = label.clone();
-                    let is_narrow = Memo::new(move |_| narrow.with(|narrow| narrow.get(index).copied().unwrap_or(false)));
+                    let level = Memo::new(move |_| levels.with(|levels| levels.get(index).copied().unwrap_or(0)));
+                    let is_narrow = Memo::new(move |_| plan.with_value(|plan| plan.is_button(index, level.get())));
+                    let form = move || plan.with_value(|plan| plan.form(index, level.get()).to_owned());
                     let open = Memo::new(move |_| flyout.get() == Some(index));
                     let whole = StoredValue::new((bar, named, nodes, label));
                     let full = move || whole.with_value(|(bar, named, nodes, label)| view! {
@@ -1316,7 +1378,7 @@ pub fn ribbon_with(
                     });
                     view! {
                         <div class="dna-ribbon-group" data-dnacalc="ribbon-group" data-group=group
-                            data-narrow=move || is_narrow.get().to_string()
+                            data-narrow=move || is_narrow.get().to_string() data-form=form
                             on:keydown=move |event| {
                                 if event.key() == "Escape" && untrack(|| open.get()) {
                                     flyout.set(None);
@@ -1337,7 +1399,18 @@ pub fn ribbon_with(
                                         let side = panel.get_untracked().zip(panel.get_untracked().and_then(|panel| panel.children().item(index as u32)))
                                             .and_then(|(panel, group)| Some((panel.get_bounding_client_rect(), group.get_bounding_client_rect())))
                                             .map_or("start", |(panel, group)| if group.left() - panel.left() > panel.width() / 2.0 { "end" } else { "start" });
-                                        view! { <div class="dna-ribbon-flyout" data-side=side>{full()}</div> }
+                                        // It closes when a command has run: after a press that leaves no menu open and
+                                        // no box being typed in.
+                                        let ran = move |_| request_animation_frame(move || {
+                                            let Some(group) = panel.get_untracked().and_then(|panel| panel.children().item(index as u32)) else { return };
+                                            let menu = group.query_selector("[data-open=true]").ok().flatten().is_some();
+                                            let typing = document().active_element()
+                                                .is_some_and(|active| group.contains(Some(&active)) && matches!(active.tag_name().as_str(), "INPUT" | "SELECT" | "TEXTAREA"));
+                                            if !menu && !typing && flyout.get_untracked() == Some(index) {
+                                                flyout.set(None);
+                                            }
+                                        });
+                                        view! { <div class="dna-ribbon-flyout" data-side=side on:click=ran>{full()}</div> }
                                     })}
                                 }.into_any()
                             } else {

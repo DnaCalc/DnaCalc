@@ -1785,6 +1785,20 @@ fn whole_sheet_row_height(
     Ok(edits)
 }
 
+/// Give a worksheet's columns that have no width of their own this width, in characters of the default font.
+pub fn prepare_default_column_width(host: &HostState, sheet: SheetId, characters: f64) -> Result<Vec<CellEdit>, String> {
+    check_dimension_sheet(host, sheet, false)?;
+    let width = calc_value::stored_axis_size_with_digit_width(false, characters, host.default_digit_px() as u32)?
+        .and_then(calc_doc_model::FiniteNumber::new)
+        .ok_or("Standard width must be more than 0.")?;
+    if host.default_column_width(sheet) == Some(width.get()) {
+        return Ok(Vec::new());
+    }
+    let mut edits = vec![CellEdit::DefaultColumnWidth { sheet, width: Some(width) }];
+    edits.extend(crate::shapes::kept_sizes(host, sheet, &edits));
+    Ok(edits)
+}
+
 /// Prepare column visibility for inclusive ranges, preserving drawings against the final widths.
 pub fn prepare_column_visibility(
     host: &HostState,

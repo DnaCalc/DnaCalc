@@ -51,8 +51,12 @@ fn prepare_shift(
     }
     let loaded = host.loaded().sheet(area.sheet());
     // A program's Insert or Delete has met Range.Insert/Delete's protection rule (guard_shift) already.
+    let edit = match host.editor() {
+        crate::Editor::Person => crate::ProtectedEdit::Shift { area, insert },
+        crate::Editor::Program => crate::ProtectedEdit::Checked,
+    };
     if host
-        .protection_refuses(area.sheet(), crate::ProtectedEdit::Checked)
+        .protection_refuses(area.sheet(), edit)
         .unwrap_or(true)
     {
         return Err("Cell shifts on protected worksheets are unavailable (dc-971p)".into());
