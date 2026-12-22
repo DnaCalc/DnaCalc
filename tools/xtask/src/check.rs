@@ -1,4 +1,4 @@
-//! Light per-commit checks; dependent and full runs belong to the periodic keeper.
+//! Light per-commit checks. The nightly build (nightly.rs) runs everything.
 use crate::cargo::{self, Resolved, Workspace};
 use crate::test_output;
 use serde_json::{Value, json};
@@ -16,7 +16,6 @@ pub struct Options {
     pub dependents: bool,
     pub all: bool,
     pub base: Option<String>,
-    pub keeper: bool,
 }
 impl Options {
     pub fn parse(raw: &[String]) -> Result<Self, String> {
@@ -43,7 +42,7 @@ impl Options {
         Ok(options)
     }
     fn allow_known_red(&self) -> bool {
-        !self.all && !self.dependents && !self.keeper
+        !self.all && !self.dependents
     }
 }
 
@@ -331,12 +330,11 @@ fn identified_failures(code: Option<i32>, text: &str, found: &[Failure]) -> bool
         })
 }
 
-/// Only open keeper-owned master-red records, and only exact platform/package/target/name rows.
+/// Only open master-red records, and only exact platform/package/target/name rows.
 pub fn known_red(value: &Value, platform: &str) -> BTreeMap<Failure, String> {
     let mut known = BTreeMap::new();
     for issue in issues(value) {
         if !matches!(issue["status"].as_str(), Some("open" | "in_progress"))
-            || issue["owner"].as_str() != Some(&format!("keeper-{platform}"))
             || !issue["labels"]
                 .as_array()
                 .is_some_and(|labels| labels.iter().any(|l| l == "master-red"))
@@ -724,13 +722,6 @@ mod tests {
         assert_eq!(dependent.base.as_deref(), Some("HEAD~2"));
         assert!(!dependent.allow_known_red());
         assert!(!parse(&["--all"]).unwrap().allow_known_red());
-        assert!(
-            !Options {
-                keeper: true,
-                ..Options::default()
-            }
-            .allow_known_red()
-        );
         for args in [
             &["--base"][..],
             &["--all", "--dependents"],
@@ -743,8 +734,8 @@ mod tests {
     }
 
     #[test]
-    fn known_red_requires_open_keeper_ownership_and_exact_platform_and_target() {
-        let record = json!({"id":"dc-red","status":"open","owner":"keeper-linux","labels":["keeper","master-red"],
+    fn known_red_requires_an_open_master_red_bead_and_exact_platform_and_target() {
+        let record = json!({"id":"dc-red","status":"open","labels":["master-red"],
             "description":"failing: linux a test:vba exact_name\nfailing: windows a test:vba other\nfailing: linux a test:vba too many words"});
         let failure = Failure {
             package: "a".into(),
@@ -763,7 +754,6 @@ mod tests {
         }));
         for (key, val) in [
             ("status", json!("closed")),
-            ("owner", json!("lane")),
             ("labels", json!(["flaky"])),
         ] {
             let mut changed = record.clone();
