@@ -529,13 +529,27 @@ pub fn display_saved_reference_operators(text: &str) -> String {
             edits.push((name.span().start, open.span().end(), "@"));
             edits.push((close.span().start, close.span().end(), ""));
         } else if name.text().eq_ignore_ascii_case("_xlfn.ANCHORARRAY")
-            && spelled_reference_is_range(operand) == Some(false)
+            && takes_spill_mark(operand)
         {
             edits.push((name.span().start, open.span().end(), ""));
             edits.push((close.span().start, close.span().end(), "#"));
         }
     }
     apply_readback_edits(text, edits).unwrap_or_else(|| text.to_owned())
+}
+
+/// Whether `operand#` reads as the operand's spill: one cell, a name, or a call of a function.
+fn takes_spill_mark(operand: &SyntaxNode) -> bool {
+    let mut last = operand;
+    while last.kind() == SyntaxKind::QualifiedReferenceExpr {
+        let Some(inner) = last.child_nodes().last() else { return false };
+        last = inner;
+    }
+    match last.kind() {
+        SyntaxKind::IdentifierExpr => !last.text().contains('['),
+        SyntaxKind::CallExpr => !last.text().to_ascii_uppercase().starts_with("_XLFN."),
+        _ => false,
+    }
 }
 
 /// Drop an explicit intersection on a whole-formula rectangle for the legacy Formula getter.
