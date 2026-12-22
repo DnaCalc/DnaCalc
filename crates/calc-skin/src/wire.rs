@@ -5,7 +5,9 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
-/// Version of the control-message schema. Increment when an incompatible message changes.
+/// Version of the envelope framing: `{ schema, request, message }` beside an optional binary payload.
+/// [`decode`] checks it before reading the body. The messages inside are versioned by the contract
+/// two sides negotiate with [`WorkbookRequest::Hello`] ([`crate::CONTRACT_MAJOR`]).
 pub const SCHEMA_VERSION: u32 = 1;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -15,10 +17,23 @@ pub enum Message {
     Frame(Frame),
     Tile(crate::tiles::TileStamp),
     Failure(Refusal),
+    /// A host surface opens, changes or ends (`surfaces`). Sent with request number 0, ahead of frames and
+    /// also while screen updating is off.
+    Surface(crate::SurfaceMessage),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum WorkbookRequest {
+    /// The first request on a connection: the contract version and features the client speaks.
+    /// The host answers [`WorkbookReply::Welcome`], or refuses a different major with
+    /// [`Refusal::ContractMismatch`]. Until then every other request is [`Refusal::HelloRequired`].
+    /// A later Hello on the same connection starts it afresh: its watches end.
+    Hello {
+        major: u32,
+        minor: u32,
+        #[serde(default)]
+        features: Vec<String>,
+    },
     Open {
         name: String,
     },
@@ -66,16 +81,48 @@ pub enum WorkbookRequest {
     Run(Operation),
     FormulaQuery(FormulaQuery),
     FormulaOperation(FormulaOperation),
+    /// The one answer to a surface that takes one (`surfaces`). It names the surface's id, incarnation and
+    /// revision as the host last sent them. The host replies [`WorkbookReply::Accepted`] or refuses with
+    /// [`Refusal::SurfaceRefused`]; a refused answer resumes nothing.
+    AnswerSurface {
+        id: crate::SurfaceId,
+        incarnation: u64,
+        revision: u64,
+        answer: crate::SurfaceAnswer,
+    },
+    /// What the person did on a surface that stays open (`surfaces`).
+    SurfaceInput {
+        id: crate::SurfaceId,
+        incarnation: u64,
+        revision: u64,
+        input: crate::SurfaceInput,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum WorkbookReply {
+    /// The agreement for this connection: the client's major, the lesser minor and the features
+    /// both sides listed. `capabilities` are the connection's, with its origin and write policy.
+    /// `incarnation` names the host runtime, so a client that reconnects knows whether it reached
+    /// the same one. `window` is the workbook window the connection shows.
+    Welcome {
+        major: u32,
+        minor: u32,
+        #[serde(default)]
+        features: Vec<String>,
+        #[serde(default)]
+        capabilities: crate::Capabilities,
+        incarnation: u64,
+        window: u32,
+    },
     Answer(Answer<serde_json::Value>),
     Watching(WatchId),
     Preview(Preview),
     MacroReview(crate::MacroReview),
     MacroRun(crate::MacroRun),
     Stamp(Stamp),
+    /// The reply to a commit that changed the workbook's sheets, in place of `Stamp`.
+    Receipt(crate::EditReceipt),
     SaveCopy { name: String },
     Accepted,
     /// The window's settled scroll of a sheet: 1-based top left cell and zoom in percent (1, 1 and 100 when unset).
@@ -97,6 +144,12 @@ impl Envelope {
             request,
             message,
         }
+    }
+
+    /// The Hello of this build: its contract version and features.
+    pub fn hello(request: u64) -> Self {
+        let crate::Offer { major, minor, features } = crate::Offer::current();
+        Self::new(request, Message::WorkbookRequest(WorkbookRequest::Hello { major, minor, features }))
     }
 }
 

@@ -5,7 +5,8 @@ use calc_host::portability::{HostKind, HostProfile};
 use calc_host::{
     FormatProfile, HostOptions, HostSession, MemorySource, OpenPolicy, WorkBudget, blank_package,
 };
-use calc_skin_host::SkinHost;
+use calc_skin::MacroPolicy;
+use calc_skin_host::{FileOrigin, MacroCarrier, SkinHost};
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 /// The runtime of one worker and the skin host attached to its workbook.
@@ -13,6 +14,27 @@ pub struct Hosted {
     pub runtime: Rc<HostRuntime>,
     pub host: Rc<SkinHost>,
     pub workbook: u64,
+}
+
+impl Hosted {
+    /// The browser's local date and time (a 1900-system serial), for VBA's Now and for `Application.OnTime`.
+    pub fn set_local_clock(&self, clock: fn() -> f64) {
+        calc_host_vba::files::set_local_clock(clock);
+        self.runtime.set_scheduled_macro_clock(move || Some(clock()));
+    }
+
+    /// Run one `Application.OnTime` macro that is due, once the workbook has finished calculating. Returns
+    /// whether one ran. A failure joins the workbook's event failures, as `dnacalc serve` reports it.
+    pub fn run_due_macro(&self) -> bool {
+        let ready = !self.host.has_pending_calculation();
+        let Some(outcome) = self.runtime.run_due_scheduled_macro(ready) else { return false };
+        self.host.with_session(calc_skin::SelectionCause::Macro { procedure: "Application.OnTime".into() }, |session| {
+            if let Err(error) = outcome {
+                session.record_scheduled_macro_failure(error.description());
+            }
+        });
+        true
+    }
 }
 
 /// Build the runtime, adopt a blank workbook with the interactive budget, then attach the page's skin host.
@@ -33,6 +55,9 @@ pub fn build(language: Option<&str>) -> Result<Hosted, String> {
     let workbook = runtime.adopt(Rc::new(RefCell::new(session)));
     let host = SkinHost::attach(runtime.clone(), workbook, false, HostProfile::new(HostKind::local()))
         .ok_or("the runtime did not hold the new workbook")?;
+    // The browser hands over a file's name and bytes and nothing on where it came from.
+    host.start_file_macros(MacroCarrier::Page, MacroPolicy::default(), FileOrigin::Unknown)
+        .map_err(|why| format!("macro policy: {why:?}"))?;
     Ok(Hosted { runtime, host: Rc::new(host), workbook })
 }
 
@@ -59,6 +84,54 @@ mod tests {
             std::ptr::eq(held.as_ptr(), session)
         });
         assert!(seen, "the skin host reads the runtime's own session, not a copy");
+    }
+
+    /// A reviewed macro's `Application.OnTime` procedure runs when the browser's clock reaches it, not before,
+    /// and not after macros are turned off.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_reviewed_macros_timer_writes_the_workbook_when_it_is_due() {
+        use calc_host::value::CellKey;
+        use calc_skin::{Envelope, MacroSecurity, Message, Operation, Packet, WorkbookReply, WorkbookRequest as R};
+        use std::cell::Cell;
+        thread_local!(static NOW: Cell<f64> = const { Cell::new(45_000.25) });
+        const BOOK: &[u8] = include_bytes!("../../dna-calc-preview/tests/fixtures/macro-callbacks.xlsm");
+        let hosted = build(None).unwrap();
+        hosted.set_local_clock(|| NOW.get());
+        let page = hosted.host.connect(
+            calc_skin::Origin::User { view: calc_skin::ViewId("classic".into()) },
+            calc_skin::WritePolicy::Commit,
+        );
+        page.welcome().unwrap();
+        let ask = |request: R, bytes: Option<Vec<u8>>| {
+            page.handle(Packet { envelope: Envelope::new(1, Message::WorkbookRequest(request)), bytes }).envelope.message
+        };
+        let arm = || {
+            ask(R::Run(Operation::SetMacroSecurity(MacroSecurity::Guarded)), None);
+            let Message::WorkbookReply(WorkbookReply::MacroReview(review)) =
+                ask(R::ReviewMacro { procedure: Some("Module1.ArmAt".into()) }, None) else { panic!("no review") };
+            let ran = ask(R::Run(Operation::RunMacro { approval: review.approval.unwrap() }), None);
+            assert!(matches!(&ran, Message::WorkbookReply(WorkbookReply::MacroRun(run)) if run.error.is_none()), "{ran:?}");
+        };
+        let rang = || hosted.host.with_session(calc_skin::SelectionCause::Open, |session| {
+            let sheet = session.host().sheets()[0].id();
+            let at = CellKey::new(sheet, 3, 2).unwrap();
+            session.host().input_cells(sheet).contains(&at)
+        });
+        ask(R::Open { name: "Callbacks.xlsm".into() }, Some(BOOK.to_vec()));
+        arm();
+        assert!(!hosted.run_due_macro() && !rang(), "it is not due yet");
+        NOW.set(45_000.5);
+        assert!(hosted.run_due_macro() && rang());
+        assert!(!hosted.run_due_macro(), "it runs once");
+        assert!(hosted.host.with_session(calc_skin::SelectionCause::Open, |session| session.screen_updating()));
+
+        NOW.set(45_000.25);
+        ask(R::Open { name: "Callbacks.xlsm".into() }, Some(BOOK.to_vec()));
+        arm();
+        ask(R::Run(Operation::SetMacroSecurity(MacroSecurity::Off)), None);
+        NOW.set(45_000.5);
+        assert!(!hosted.run_due_macro() && !rang(), "macros are Off");
     }
 
     /// dc-6n34w remainder (dc-x13zl item 3): not only the same session, but the runtime's other scopes reach

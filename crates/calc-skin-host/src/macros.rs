@@ -1,22 +1,47 @@
 use crate::{Connection, SkinHost, State, invalid};
 use calc_host::portability::{HostKind, Need};
-use calc_host_vba::{FileOrigin, Outcome, ProjectGrant, WorkbookEvents};
+use calc_host_vba::{FileOrigin, MacroBlock, Outcome, ProjectGrant, VbaPolicy, WorkbookEvents};
 use calc_skin::{FileMacros, MacroPolicy, WorkbookId};
 use calc_skin::{
     Capability, MacroDenial, MacroReview, MacroRun, MacroSecurity, Origin, Refusal, SelectionCause, Stamp,
 };
 use std::rc::Rc;
 
+/// Who carries the workbook, which decides how far its page may let the file's VBA reach.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MacroCarrier {
+    /// The desktop program: it reads the file itself, and the person may choose any level.
+    Desktop,
+    /// A browser page (the worker, `dnacalc serve`): the file comes from the page, so the person may choose at
+    /// most Guarded, and a file whose origin is not verified runs only what they review. Unguarded needs the
+    /// operator's pin.
+    Page,
+}
+
+impl MacroCarrier {
+    /// The policy a project runs under when the person enables the file's macros.
+    fn person_policy(self) -> VbaPolicy {
+        match self {
+            Self::Desktop => VbaPolicy::Full,
+            Self::Page => VbaPolicy::Guarded,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct MacroSession {
     policy: MacroPolicy,
-    desktop: bool,
+    /// Set once by the carrier ([`SkinHost::start_file_macros`]); without it no file project is offered.
+    carrier: Option<MacroCarrier>,
     origin: FileOrigin,
     pending: Option<NativeFile>,
     has_project: bool,
     installed: bool,
     error: Option<String>,
     project: Option<Rc<WorkbookEvents>>,
+    /// On a page carrier, what the runtime knows the workbook by for other workbooks' VBA (`ActiveWorkbook`,
+    /// `Workbooks(...)`, OnKey, OnTime and OnUndo): the file's project, or an empty one when none runs.
+    scope: Option<Rc<WorkbookEvents>>,
     /// The grant the file's enabled project runs under, which Debug VBA compiles it again with.
     grant: Option<ProjectGrant>,
     /// The project is compiled for the VBA debugger ([`SkinHost::begin_vba_debugging`]).
@@ -37,7 +62,7 @@ impl MacroSession {
     }
 
     pub(super) fn status(&self) -> Option<FileMacros> {
-        (self.desktop && self.has_project).then(|| FileMacros {
+        (self.carrier.is_some() && self.has_project).then(|| FileMacros {
             policy: self.policy,
             enabled: self.installed,
             blocked: self.origin.block().map(|block| block.origin_description()),
@@ -48,6 +73,26 @@ impl MacroSession {
     pub(super) fn take_file(&mut self, name: &str, bytes: &[u8]) -> Option<(String, FileOrigin)> {
         self.pending.take().filter(|file| file.name == name && file.bytes == bytes)
             .map(|file| (file.path, file.origin))
+    }
+
+    fn page(&self) -> bool {
+        self.carrier == Some(MacroCarrier::Page)
+    }
+
+    /// Why a page may not run any of this file's VBA, reviewed or not: the host knows the file came from the
+    /// internet or the network. An origin it could not verify (every file a browser hands over) is not a denial.
+    fn denied_origin(&self) -> Option<String> {
+        self.origin
+            .block()
+            .filter(|block| self.page() && self.policy.pinned().is_none() && *block != MacroBlock::Unknown)
+            .map(|block| block.origin_description())
+    }
+
+    /// Whether the file's project runs as it opens. On a page carrier only the operator's pin runs a file
+    /// whose origin is blocked; a level the page chose does not.
+    fn runs_on_open(&self) -> Option<VbaPolicy> {
+        let held = self.page() && self.policy.pinned().is_none() && self.origin.block().is_some();
+        self.policy.runs_on_open().filter(|_| self.carrier.is_some() && !held)
     }
 
     fn reset_project(&mut self) {
@@ -68,17 +113,18 @@ struct NativeFile {
 }
 
 impl SkinHost {
-    /// Called by the desktop carrier once, before the first page connection.
-    pub fn start_desktop_macros(&self, policy: MacroPolicy, origin: FileOrigin) -> Result<(), Refusal> {
+    /// Called by the carrier once, before the first page connection: the macro policy of this workbook and of every
+    /// file opened in its place, and where the workbook now open came from.
+    pub fn start_file_macros(&self, carrier: MacroCarrier, policy: MacroPolicy, origin: FileOrigin) -> Result<(), Refusal> {
         let mut state = self.state.borrow_mut();
-        if state.macros.desktop || state.read_only
-            || !matches!(state.host_profile.kind(), HostKind::Windows | HostKind::Linux | HostKind::Macos)
-        {
+        let desktop = matches!(state.host_profile.kind(), HostKind::Windows | HostKind::Linux | HostKind::Macos);
+        if state.macros.carrier.is_some() || state.read_only || (carrier == MacroCarrier::Desktop && !desktop) {
             return Err(Refusal::PolicyRefused);
         }
-        state.macros.desktop = true;
+        state.macros.carrier = Some(carrier);
         state.macros.policy = policy;
         state.session_mut().set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(policy.level()));
+        state.focus_scope();
         state.open_file_macros(origin);
         Ok(())
     }
@@ -96,17 +142,59 @@ impl SkinHost {
 
 impl State {
     pub(super) fn open_file_macros(&mut self, origin: FileOrigin) {
-        self.macros.reset_project();
+        self.stop_project();
         self.macros.edited = false;
         self.macros.origin = origin;
         let has_project = self.session().host().loaded().has_vba_project();
         self.macros.has_project = has_project;
         let policy = self.macros.policy;
-        if self.macros.desktop && has_project && let Some(level) = policy.runs_on_open() {
+        self.open_scope();
+        if has_project && let Some(level) = self.macros.runs_on_open() {
             let grant = ProjectGrant::trust_all(policy.trust_source(), level);
             if let Err(why) = self.install_file_macros(grant) {
                 self.macros.error = Some(why);
             }
+        }
+    }
+
+    /// Forget the running project and what it registered with the application.
+    fn stop_project(&mut self) {
+        self.macros.reset_project();
+        if self.macros.scope.take().is_some() {
+            self.runtime.retire_project(self.workbook);
+        }
+    }
+
+    /// Give a page's workbook a VBA scope of its own in the runtime, before any project of its file runs, so an
+    /// add-in's macro finds it as `ActiveWorkbook` (dc-5rokn). The scope holds none of the file's code.
+    fn open_scope(&mut self) {
+        if !self.macros.page() {
+            return;
+        }
+        let plain = {
+            let held = self.session();
+            let name = held.file_full_name().to_owned();
+            let placement = calc_host_vba::Placement::in_runtime(&self.runtime, self.workbook);
+            calc_host_vba::prepare_plain_workbook(&placement, held.host(), &name, PROJECT_STEPS, None)
+        };
+        match plain {
+            Ok(plain) => self.set_scope(plain),
+            Err(why) => self.macros.error = Some(why),
+        }
+    }
+
+    /// The runtime reaches this workbook through `project` from now on.
+    fn set_scope(&mut self, project: Rc<WorkbookEvents>) {
+        if self.macros.page() {
+            project.adopt_shared(self.session.clone(), false);
+            self.macros.scope = Some(project);
+        }
+    }
+
+    /// The person acts in this workbook's page: its workbook is the application's active one.
+    pub(super) fn focus_scope(&self) {
+        if self.macros.page() {
+            self.runtime.activate_workbook(self.workbook);
         }
     }
 
@@ -118,7 +206,7 @@ impl State {
             let name = host.model().definitions().workbook_name().unwrap_or("Book1");
             calc_host_vba::prepare_file_project_with_events(
                 &calc_host_vba::Placement::in_runtime(&self.runtime, self.workbook),
-                &grant, host, name, 150_000, None, session.workbook_events_enabled(),
+                &grant, host, name, PROJECT_STEPS, None, session.workbook_events_enabled(),
             ).map_err(|why| why.to_string())?.ok_or("This workbook has no VBA project.")?
         };
         let mut functions = self.external_functions.clone().unwrap_or_default();
@@ -127,6 +215,7 @@ impl State {
         self.macros.grant = Some(grant);
         self.macros.installed = true;
         self.macros.epoch += 1;
+        self.set_scope(project.clone());
         let error = {
             let mut session = self.session_mut();
             project.install_with_registry(&mut session, functions);
@@ -163,6 +252,9 @@ pub(super) struct PendingReview {
 }
 
 fn modes(state: &State) -> Vec<MacroSecurity> {
+    if state.macros.page() {
+        return vec![MacroSecurity::Off, MacroSecurity::Guarded];
+    }
     match state.host_profile.kind() {
         HostKind::WebWasm | HostKind::WebHosted | HostKind::Server | HostKind::Wasi => {
             vec![MacroSecurity::Off, MacroSecurity::Guarded]
@@ -189,7 +281,8 @@ impl Connection {
                 session.set_project_functions(None);
                 session.set_user_functions(state.external_functions.clone().unwrap_or_default());
             }
-            state.macros.reset_project();
+            state.stop_project();
+            state.open_scope();
             // Formulas are code: the workbook's outside-reach routes follow the level before any
             // macro runs, as in the worker (GUARDED_EXECUTION 4.1).
             state
@@ -201,7 +294,8 @@ impl Connection {
 
     pub(super) fn enable_file_macros(&self, state: &mut State, workbook: WorkbookId) -> Result<(), Refusal> {
         self.check_macro_operator(state)?;
-        if state.stamp().workbook != workbook || !state.macros.desktop || !state.macros.has_project
+        let Some(carrier) = state.macros.carrier else { return Err(Refusal::PolicyRefused) };
+        if state.stamp().workbook != workbook || !state.macros.has_project
             || state.macros.mode() != MacroSecurity::Off || state.macros.policy.pinned().is_some()
         {
             return Err(Refusal::PolicyRefused);
@@ -209,7 +303,8 @@ impl Connection {
         if state.macros.installed {
             return Ok(());
         }
-        let grant = ProjectGrant::person_enabled(state.macros.origin).map_err(|block| invalid(block.to_string()))?;
+        let grant = ProjectGrant::person_enabled_under(state.macros.origin, carrier.person_policy())
+            .map_err(|block| invalid(block.to_string()))?;
         state.install_file_macros(grant).map_err(invalid)
     }
 
@@ -230,9 +325,9 @@ impl Connection {
         pending.current = None;
         let mode = state.macros.mode();
         let reach = match mode {
-            MacroSecurity::Off if state.macros.installed => vec!["Enabled for this file with full access under your account.".into()],
-            MacroSecurity::Off => vec!["VBA execution is disabled.".into()],
-            MacroSecurity::Guarded => vec![
+            MacroSecurity::Off if state.macros.installed && !state.macros.page() => vec!["Enabled for this file with full access under your account.".into()],
+            MacroSecurity::Off if !state.macros.installed => vec!["VBA execution is disabled.".into()],
+            MacroSecurity::Off | MacroSecurity::Guarded => vec![
                 "Workbook data and supported Excel object-model operations".into(),
                 "VBA file, process, environment, settings, native calls, keyboard and outside COM requests are subject to the Guarded runtime policy.".into(),
             ],
@@ -272,6 +367,8 @@ impl Connection {
         }
         review.blocked = if mode == MacroSecurity::Off && !state.macros.installed {
             Some("Macro security is Off.".into())
+        } else if let Some(origin) = state.macros.denied_origin() {
+            Some(format!("{origin}."))
         } else if state.read_only {
             Some("This workbook is read-only.".into())
         } else if review.module_source.is_none() {
@@ -291,6 +388,30 @@ impl Connection {
             review.approval = Some(pending.next);
         }
         Ok(review)
+    }
+
+    /// Whether the person's Undo is a macro's `Application.OnUndo` command: one is registered and nothing the
+    /// person did since is waiting to be undone first. The run that registered it may have left its own step.
+    pub(super) fn custom_undo_is_next(&self, state: &State) -> bool {
+        if !matches!(self.origin, Origin::User { .. }) || state.runtime.custom_undo_label().is_none() {
+            return false;
+        }
+        let session = state.session();
+        session.history_depth().0 == 0
+            || session.skin_entry_for_restore(false).is_some_and(|entry| matches!(entry.origin, Origin::Macro { .. }))
+    }
+
+    /// Run the registered Undo command once. What it wrote before a failure stays, as in Excel.
+    pub(super) fn run_custom_undo(&self, state: &mut State) -> Result<Stamp, Refusal> {
+        let before = state.stamp();
+        let outcome = state.runtime.run_custom_undo();
+        self.local.borrow_mut().macro_ended = true;
+        if state.selection_moved() {
+            state.update_selection(SelectionCause::History);
+        }
+        state.record_touch(before, None, Vec::new());
+        state.record_calculation(before, None);
+        outcome.map(|_| state.stamp()).map_err(|error| invalid(error.description().to_string()))
     }
 
     pub(super) fn run_macro(&self, state: &mut State, id: u64) -> Result<MacroRun, Refusal> {
@@ -328,13 +449,14 @@ impl Connection {
             let grant = ProjectGrant::trust_all("operator-approved macro invocation", policy);
             let project = calc_host_vba::prepare_file_project_with_events(
                 &calc_host_vba::Placement::in_runtime(&state.runtime, state.workbook),
-                &grant, host, name, 150_000, None, false,
+                &grant, host, name, PROJECT_STEPS, None, false,
             )
             .map_err(|error| invalid(error.to_string()))?
             .ok_or_else(|| invalid("This workbook has no VBA project."))?;
             project
             };
             state.macros.project = Some(project.clone());
+            state.set_scope(project.clone());
             project
         };
         let (result, view_requests) = state.session_mut().with_macro_history(
@@ -442,6 +564,7 @@ impl State {
         let mut functions = self.external_functions.clone().unwrap_or_default();
         functions.add_from(&project.functions())?;
         self.macros.project = Some(project.clone());
+        self.set_scope(project.clone());
         self.macros.epoch += 1;
         project.install_with_registry(&mut self.session_mut(), functions);
         Ok(())

@@ -648,6 +648,13 @@ impl HostServices for SpreadsheetHost {
         if let Some(native) = &self.native_local {
             return native.time_locale();
         }
+        #[cfg(target_arch = "wasm32")]
+        if self.external_model
+            && !self.has_mounted_files
+            && let Some(clock) = crate::files::LocalClock::get()
+        {
+            return clock;
+        }
         self.base.time_locale()
     }
     fn dynlink(&self) -> &dyn DynamicLinkHal {

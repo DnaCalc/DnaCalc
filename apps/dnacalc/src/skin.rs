@@ -1,15 +1,25 @@
 use calc_host::{CalcMode, HostOptions, HostSession, MemorySource, OpenPolicy};
 use calc_skin::{Origin, WorkbookPort, WritePolicy, query, query::Query};
 use dna_skin_runtime::client::PAGE_BUDGET;
+use dna_skin_runtime::blocks as skin_blocks;
 use dna_skin_runtime::skin;
 use std::sync::Arc;
 
 use crate::{Failure, fail};
 
 pub(crate) fn validate(args: &[String]) -> Result<serde_json::Value, Failure> {
+    if let [subcommand, options @ ..] = args
+        && subcommand == "blocks"
+    {
+        if let Some(option) = options.iter().find(|option| *option != "--json") {
+            return Err(fail(format!("Unknown skin option {option}")));
+        }
+        let blocks: Vec<_> = skin_blocks::Blocks::standard().iter().cloned().collect();
+        return Ok(serde_json::json!({ "blocks": blocks }));
+    }
     let [subcommand, path, options @ ..] = args else {
         return Err(fail(
-            "usage: dnacalc skin validate <manifest.json> [--workbook <file>] [--json]",
+            "usage: dnacalc skin validate <manifest.json> [--workbook <file>] [--json] | dnacalc skin blocks [--json]",
         ));
     };
     if subcommand != "validate" {
@@ -72,6 +82,7 @@ pub(crate) fn validate(args: &[String]) -> Result<serde_json::Value, Failure> {
     let schema = match &valid.document {
         skin::Document::Skin(_) => "dna.skin/1",
         skin::Document::Page(_) => "dna.page/1",
+        skin::Document::Arrangement(_) => "dna.arrangement/1",
     };
     Ok(serde_json::json!({
         "schema": schema,

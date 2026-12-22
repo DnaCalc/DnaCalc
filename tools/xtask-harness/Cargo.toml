@@ -42,6 +42,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 syn = { version = "3", default-features = false, features = ["full", "parsing", "visit"] }
+# The contract reference reads calc-skin's `query!` invocations token by token (`contract_reference.rs`).
+proc-macro2 = { version = "1", default-features = false }
 
 [dev-dependencies]
 calc-skin-host = { path = "../../crates/calc-skin-host" }

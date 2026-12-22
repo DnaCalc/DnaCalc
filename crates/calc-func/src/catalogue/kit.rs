@@ -144,24 +144,117 @@ pub(super) fn num_as_stored(site: &Site<'_>, arguments: &[CalcValue], index: usi
     value_as_stored(site, index, &arguments[index])
 }
 
-/// The judgement of numbers read by [`num_as_stored`], once every argument of the call has been
-/// read: one past the double range is #NUM!. Excel reads it as a value, so an error, text or
-/// logical in a later argument decides first (Excel 16.0.20625, sweep280 dist r12 OVF1, C3 =
+/// Numbers a call has read and not judged. Excel converts the arguments of a call in turn, and the
+/// first that is an error or does not convert is the result; a number past the double range
+/// converts like any other and is judged only when every argument has been read, so an error, text
+/// or logical in a later argument decides first (Excel 16.0.20625, sweep280 dist r12 OVF1, C3 =
 /// ROUND(8E+307*2,-308), C4 its negative: `=LOGNORM.DIST(2,C3,1,NA())` #N/A,
-/// `=WEIBULL(C4,1,1,"text")` #VALUE!, `=BESSELY(C3,TRUE)` #VALUE!, and either sign in any
-/// numeric argument with the others valid #NUM!).
-pub(super) fn none_past_range(numbers: &[f64]) -> Step<()> {
-    if numbers.iter().any(|n| n.is_nan()) { fail(WorksheetErrorCode::Num) } else { Ok(()) }
+/// `=WEIBULL(C4,1,1,"text")` #VALUE!, `=BESSELY(C3,TRUE)` #VALUE!, and either sign in any numeric
+/// argument with the others valid #NUM!). The numbers come out by [`Read::judged`], the ordinary
+/// rule, or by [`Read::stored`] for a function that itself decides what such a number does.
+#[derive(Clone, Copy, Debug)]
+#[must_use]
+pub(super) struct Read<const N: usize>([f64; N]);
+
+impl<const N: usize> Read<N> {
+    /// The numbers, once every argument of the call has been read: one past the double range is
+    /// #NUM!.
+    pub(super) fn judged(self) -> Step<[f64; N]> {
+        self.judged_as(WorksheetErrorCode::Num)
+    }
+
+    /// The numbers, as [`Read::judged`] gives them, for a function that answers a number past the
+    /// double range with `code`.
+    pub(super) fn judged_as(self, code: WorksheetErrorCode) -> Step<[f64; N]> {
+        // No reader admits another NaN ([`value_as_stored`]).
+        if self.0.iter().any(|n| n.is_nan()) { fail(code) } else { Ok(self.0) }
+    }
+
+    /// The numbers with one past the double range as the NaN it is stored as, for a kernel whose
+    /// own steps give Excel's answer for it.
+    pub(super) fn stored(self) -> [f64; N] {
+        self.0
+    }
+
+    /// The last `M` of the numbers, for a function that judges only those.
+    pub(super) fn last<const M: usize>(self) -> Read<M> {
+        const { assert!(M <= N) };
+        Read(std::array::from_fn(|i| self.0[N - M + i]))
+    }
+}
+
+/// The first `N` arguments, read in turn.
+pub(super) fn read<const N: usize>(site: &Site<'_>, arguments: &[CalcValue]) -> Step<Read<N>> {
+    read_each(site, arguments, |_| Ok(()))
+}
+
+/// The first `N` arguments, read in turn, each admitted by `admit` just before it converts.
+pub(super) fn read_each<const N: usize>(
+    site: &Site<'_>,
+    arguments: &[CalcValue],
+    admit: impl Fn(&CalcValue) -> Step<()>,
+) -> Step<Read<N>> {
+    read_from(site, arguments, 0, admit)
+}
+
+/// [`read_each`] for the `N` arguments from `from` on.
+pub(super) fn read_from<const N: usize>(
+    site: &Site<'_>,
+    arguments: &[CalcValue],
+    from: usize,
+    admit: impl Fn(&CalcValue) -> Step<()>,
+) -> Step<Read<N>> {
+    let mut found = [0.0; N];
+    for (offset, slot) in found.iter_mut().enumerate() {
+        admit(&arguments[from + offset])?;
+        *slot = num_as_stored(site, arguments, from + offset)?;
+    }
+    Ok(Read(found))
+}
+
+/// The arguments from `from` on, read in turn, each its default when the call does not reach it or
+/// leaves it empty (`f(1,)`).
+pub(super) fn read_given<const N: usize>(
+    site: &Site<'_>,
+    arguments: &[CalcValue],
+    from: usize,
+    defaults: [f64; N],
+) -> Step<Read<N>> {
+    read_where(site, arguments, from, defaults, given)
+}
+
+/// The arguments from `from` on, read in turn, each its default when the call does not reach it;
+/// one the call leaves empty (`f(1,)`) is read as 0, as coercion reads it.
+pub(super) fn read_opt<const N: usize>(
+    site: &Site<'_>,
+    arguments: &[CalcValue],
+    from: usize,
+    defaults: [f64; N],
+) -> Step<Read<N>> {
+    read_where(site, arguments, from, defaults, |arguments, index| index < arguments.len())
+}
+
+fn read_where<const N: usize>(
+    site: &Site<'_>,
+    arguments: &[CalcValue],
+    from: usize,
+    defaults: [f64; N],
+    reached: impl Fn(&[CalcValue], usize) -> bool,
+) -> Step<Read<N>> {
+    let mut found = defaults;
+    for (offset, slot) in found.iter_mut().enumerate() {
+        if reached(arguments, from + offset) {
+            *slot = num_as_stored(site, arguments, from + offset)?;
+        }
+    }
+    Ok(Read(found))
 }
 
 /// A value of argument `index` (the argument itself or a value it holds) as [`num_as_stored`]
 /// reads an argument (Excel 16.0.20625, sweep280 stats overflow: `=GCD(VSTACK(B1,"x",2))` and
 /// `=MULTINOMIAL(B1,"x")` are #VALUE!, `=GCD(B1,1)` #NUM!).
 pub(super) fn value_as_stored(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<f64> {
-    match value.as_number() {
-        Some(n) if value.is_excel_overflow() => Ok(n),
-        _ => site.number_argument(index, value),
-    }
+    site.number_as_stored(index, value)
 }
 
 /// A kind check for positions whose recorded numeric admission excludes logicals.

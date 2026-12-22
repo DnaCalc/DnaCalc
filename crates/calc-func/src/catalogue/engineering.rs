@@ -9,7 +9,7 @@
 //! the number. A complex-number argument is a number, or text in the complex form (any other text is
 //! #NUM!); a logical is #VALUE! and a blank is 0.
 
-use super::kit::{fail, given, num, num_as_stored, reject_logical, numeral_text, out, out_text, out_with_subnormal, text_value};
+use super::kit::{fail, given, num, reject_logical, numeral_text, out, out_text, out_with_subnormal, read, read_each, text_value};
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::complex_family::{
     ParsedComplex, format_complex_text, normalize_zero, parse_complex_text_with, suffix_from_operands,
@@ -293,13 +293,7 @@ fn bessel(
     a: &[CalcValue],
     kernel: fn(f64, f64) -> Result<f64, WorksheetErrorCode>,
 ) -> Step<CalcValue> {
-    // Both arguments are read before a number past the double range is judged (Excel 16.0.20625,
-    // sweep280 dist r12 OVF1: `=BESSELJ(C3,1/0)` #DIV/0!, `=BESSELY(C4,NA())` #N/A).
-    reject_logical(&a[0])?;
-    let x = num_as_stored(site, a, 0)?;
-    reject_logical(&a[1])?;
-    let n = num_as_stored(site, a, 1)?;
-    super::kit::none_past_range(&[x, n])?;
+    let [x, n] = read_each(site, a, reject_logical)?.judged()?;
     out(site, kernel(x, n))
 }
 
@@ -313,8 +307,7 @@ fn bits(
     a: &[CalcValue],
     kernel: fn(f64, f64) -> Result<f64, WorksheetErrorCode>,
 ) -> Step<CalcValue> {
-    let x = num_as_stored(site, a, 0)?;
-    let y = num_as_stored(site, a, 1)?;
+    let [x, y] = read(site, a)?.stored();
     out(site, kernel(x, y))
 }
 

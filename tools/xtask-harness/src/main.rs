@@ -147,6 +147,9 @@ mod name_tables;
 #[cfg(not(target_arch = "wasm32"))]
 mod trusted_code;
 // The corpus command takes captures through calc-oracle-excel, like the capture command.
+// The view contract's generated reference and its check (dc-gu3wk).
+#[cfg(not(target_arch = "wasm32"))]
+mod contract_reference;
 #[cfg(not(target_arch = "wasm32"))]
 mod corpus;
 #[cfg(not(target_arch = "wasm32"))]
@@ -195,6 +198,14 @@ mod witness;
 // `cells ask`: a list of formulas put to Excel and to this build (dc-gev3i).
 #[cfg(not(target_arch = "wasm32"))]
 mod cell_ask;
+// The question and answer of one formula in one workbook, with every way the service fails (dc-zqans).
+#[cfg(not(target_arch = "wasm32"))]
+mod cell_service;
+// `cells work`: one function from questions to a landed repair (dc-zqans).
+#[cfg(not(target_arch = "wasm32"))]
+mod cell_work;
+#[cfg(not(target_arch = "wasm32"))]
+mod cell_never;
 // Cell-context witnesses: layouts judged in a real sheet (dc-483v).
 #[cfg(not(target_arch = "wasm32"))]
 mod cell_context;
@@ -215,6 +226,7 @@ fn main() -> ExitCode {
         Some((command, rest)) if command == "health" => xtask::health::run(rest),
         Some((command, rest)) if command == "sweep" => sweep::run(rest),
         Some((command, rest)) if command == "name-tables" => name_tables::run(rest),
+        Some((command, rest)) if command == "contract-reference" => contract_reference::run(rest),
         Some((command, rest)) if command == "ci" => ci::run(rest),
         Some((command, rest)) if command == "ci-audit" => ci_audit::run(rest),
         Some((command, rest)) if command == "evidence" => evidence::run(rest),
@@ -258,6 +270,7 @@ fn main() -> ExitCode {
                 xtask::health::USAGE,
                 sweep::USAGE,
                 name_tables::USAGE,
+                contract_reference::USAGE,
                 ci::USAGE,
                 ci_audit::USAGE,
                 evidence::USAGE,

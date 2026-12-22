@@ -31,7 +31,7 @@
 
 use crate::command::{CellEdit, CommandError, CommandReceipt, dispatch_slice};
 use crate::entry::{EntryRefusal, interpret_entry_at, interpret_entry_in};
-use crate::history::{History, Inverse, Irreversible, MacroCheckpoint, Selection, Step, inverse};
+use crate::history::{History, Inverse, Irreversible, MacroCheckpoint, Selection, Shown, Step, inverse};
 use crate::project::{ProjectedCell, ProjectedValue, ProjectionRequest, project};
 use crate::recalc::{HostProgress, calculate, calculate_full, step};
 use crate::save::SaveFailed;
@@ -485,6 +485,11 @@ pub struct SkinMove {
 
 enum SkinHistory {
     Single(calc_session_types::HistoryEntry),
+    /// One entry whose edits show `sheet`: a sheet they insert or unhide.
+    Showing {
+        entry: calc_session_types::HistoryEntry,
+        sheet: SheetId,
+    },
     Group {
         units: Vec<SkinEditUnit>,
         trail: Vec<calc_doc_model::ViewTrailEvent>,
@@ -494,7 +499,7 @@ enum SkinHistory {
 impl SkinHistory {
     fn single(self) -> Option<calc_session_types::HistoryEntry> {
         match self {
-            Self::Single(entry) => Some(entry),
+            Self::Single(entry) | Self::Showing { entry, .. } => Some(entry),
             Self::Group { .. } => None,
         }
     }
@@ -1236,7 +1241,7 @@ impl HostSession {
             return invoke(self);
         }
         let stamp = self.host.skin_stamp();
-        let before = self.selection();
+        let before = self.shown();
         let checkpoint = MacroCheckpoint {
             model: self.host.model.clone(),
             axis_edits: self.host.axis_edits.clone(),
@@ -1278,7 +1283,7 @@ impl HostSession {
             imported: None,
             inverse: Ok(Inverse::MacroCheckpoint(checkpoint)),
             before,
-            after: self.selection(),
+            after: self.shown(),
         });
         result
     }
@@ -1668,6 +1673,20 @@ impl HostSession {
         )
     }
 
+    /// Commit a prepared skin edit that inserts or unhides `sheet`, and show that sheet, in one history step.
+    pub fn dispatch_skin_edit_showing(
+        &mut self,
+        edits: Vec<CellEdit>,
+        sheet: SheetId,
+        entry: calc_session_types::HistoryEntry,
+    ) -> IntentReceipt {
+        self.dispatch_with_history(
+            CommandIngress::UserInterface,
+            SkinIntent::Edit { edits },
+            Some(SkinHistory::Showing { entry, sheet }),
+        )
+    }
+
     /// Apply a revision-bound paste and its coordinate change under the skin history entry.
     pub fn dispatch_skin_paste(
         &mut self,
@@ -1756,11 +1775,11 @@ impl HostSession {
                     _ => None,
                 };
                 let after_selection = match &command {
-                    crate::WorkbookCommand::Paste(plan) => plan.selection(),
+                    crate::WorkbookCommand::Paste(plan) => plan.selection().map(Shown::from),
                     crate::WorkbookCommand::Sheet {
                         sheet: Some(sheet),
                         change: crate::SheetChange::Remove | crate::SheetChange::Hide,
-                    } => self.selection_leaving(*sheet),
+                    } => self.shown_leaving(*sheet),
                     _ => None,
                 };
                 let mut held = Vec::new();
@@ -1883,8 +1902,11 @@ impl HostSession {
                 history => {
                     let edits = self.authored_edits(edits);
                     let anchors = self.spills_entered_into(&edits);
-                    let selection = history.as_ref().and_then(|_| {
-                        self.selection_after_merge(&edits).or_else(|| {
+                    let shown = history.as_ref().and_then(|history| {
+                        if let SkinHistory::Showing { sheet, .. } = history {
+                            return Some(self.shown_on(*sheet));
+                        }
+                        self.selection_after_merge(&edits).map(Shown::from).or_else(|| {
                             // The tab menu's Delete and Hide leave the sheet for the next visible
                             // one, as Excel does (dc-e0v7r).
                             edits.iter().find_map(|edit| match edit {
@@ -1893,7 +1915,7 @@ impl HostSession {
                                     | calc_doc_model::SheetEdit::SetVisibility { sheet, .. },
                                 ) if !matches!(edit, CellEdit::Sheet(calc_doc_model::SheetEdit::SetVisibility {
                                     visibility: calc_doc_model::SheetVisibility::Visible, ..
-                                })) => self.selection_leaving(*sheet),
+                                })) => self.shown_leaving(*sheet),
                                 _ => None,
                             })
                         })
@@ -1901,7 +1923,7 @@ impl HostSession {
                     let done = self.edit_with_history(
                         edits,
                         None,
-                        selection,
+                        shown,
                         history.and_then(SkinHistory::single),
                         &mut receipt,
                     );
@@ -2216,8 +2238,8 @@ impl HostSession {
                     forward,
                     coordinates: None,
                     imported: None,
-                    before: selection.clone(),
-                    after: selection,
+                    before: selection.clone().into(),
+                    after: selection.into(),
                 });
                 session.deliver_changes(DeltaCause::Committed { revision }, false);
             }
@@ -2914,7 +2936,7 @@ impl HostSession {
         after_selection: Option<Selection>,
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
-        self.edit_with_history(edits, coordinates, after_selection, None, receipt)
+        self.edit_with_history(edits, coordinates, after_selection.map(Shown::from), None, receipt)
     }
 
     /// Prepare subsequent units over the retained intermediate revision without publishing.
@@ -2954,7 +2976,7 @@ impl HostSession {
         let mut moves = Vec::new();
         let mut selection = None;
         // Each unit's Undo restores the selection the unit before it left, not the group's first.
-        let mut running = self.selection();
+        let mut running = self.shown();
         for unit in units {
             let edits = Self::authored_edits_in(&model, unit.edits);
             let inverse = inverse(&model, &self.host.axis_edits, &edits)
@@ -2974,11 +2996,11 @@ impl HostSession {
                 imported: None,
                 inverse: Ok(inverse),
                 before: running.clone(),
-                after: unit.selection.clone().unwrap_or_else(|| running.clone()),
+                after: unit.selection.clone().map_or_else(|| running.clone(), Shown::from),
             });
             moves.extend(unit.coordinates);
             if let Some(chosen) = unit.selection {
-                running = chosen.clone();
+                running = chosen.clone().into();
                 selection = Some(chosen);
             }
         }
@@ -3031,15 +3053,27 @@ impl HostSession {
 
     // A reverse drag can start in a cell the merge covers. Record the
     // surviving anchor in the same history step so Redo selects it too.
-    /// Where the selection goes when the selected sheet is deleted or hidden: the next visible
-    /// worksheet, as Excel's. None when another sheet is selected.
-    fn selection_leaving(&self, sheet: SheetId) -> Option<Selection> {
+    /// What the window shows when the active sheet is deleted or hidden: the next visible
+    /// sheet, as Excel's. None when another sheet is active.
+    fn shown_leaving(&self, sheet: SheetId) -> Option<Shown> {
         if self.selected_sheet() != Some(sheet) {
             return None;
         }
-        self.adjacent_visible_sheet(sheet)
-            .filter(|tab| tab.kind() == calc_doc_model::SheetKind::Worksheet)
-            .map(|tab| self.remembered_selection(tab.id()).unwrap_or_else(|| self.worksheet_start(tab.id())))
+        self.adjacent_visible_sheet(sheet).map(|tab| self.shown_on(tab.id()))
+    }
+
+    /// What the window shows when `sheet` becomes active: its chart, or the cells it last had selected.
+    fn shown_on(&self, sheet: SheetId) -> Shown {
+        if self.host.model.sheet_by_id(sheet).is_some_and(|tab| tab.kind() == calc_doc_model::SheetKind::Chart) {
+            return Shown { chart: Some(sheet), ..Shown::default() };
+        }
+        self.remembered_selection(sheet).unwrap_or_else(|| self.worksheet_start(sheet)).into()
+    }
+
+    /// What the window shows now, for the history step that has to bring it back.
+    fn shown(&self) -> Shown {
+        let chart = self.active_chart().filter(|chart| self.host.model.sheet_by_id(*chart).is_some());
+        Shown { selection: self.selection(), chart }
     }
 
     fn selection_after_merge(&self, edits: &[CellEdit]) -> Option<Selection> {
@@ -3060,11 +3094,11 @@ impl HostSession {
         &mut self,
         edits: Vec<CellEdit>,
         coordinates: Option<calc_fml::reference::StructuralEdit>,
-        after_selection: Option<Selection>,
+        after_shown: Option<Shown>,
         skin: Option<calc_session_types::HistoryEntry>,
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
-        let before = self.selection();
+        let before = self.shown();
         let mut edits = edits;
         self.map_view_part(&mut edits, coordinates.as_ref());
         let inverse = inverse(&self.host.model, &self.host.axis_edits, &edits);
@@ -3080,8 +3114,8 @@ impl HostSession {
         {
             self.sheet_keys.insert(*key);
         }
-        if let Some(selection) = after_selection {
-            self.select_quietly(selection, receipt);
+        if let Some(shown) = after_shown {
+            self.show_quietly(shown, receipt);
         }
         let skin = skin.map(|mut entry| {
             entry.at = self.host.skin_stamp();
@@ -3099,7 +3133,7 @@ impl HostSession {
             coordinates,
             inverse,
             before,
-            after: self.selection(),
+            after: self.shown(),
         });
         self.after_commit(receipt, undo_entry);
         Ok(())
@@ -3277,8 +3311,8 @@ impl HostSession {
             coordinates: None,
             imported: Some(source),
             inverse,
-            before: self.selection(),
-            after: self.selection(),
+            before: self.shown(),
+            after: self.shown(),
         });
         self.after_commit(receipt, None);
         Ok(())
@@ -3378,11 +3412,11 @@ impl HostSession {
             self.history.restore_undo(step);
             return Err(error);
         }
-        let selection = step.before.clone();
+        let shown = step.before.clone();
         if checkpoint.is_none() {
             self.history.undone(step);
         }
-        self.select_quietly(selection, receipt);
+        self.show_quietly(shown, receipt);
         self.after_commit(receipt, None);
         Ok(())
     }
@@ -3440,9 +3474,9 @@ impl HostSession {
             self.history.restore_redo(step);
             return Err(error);
         }
-        let selection = step.after.clone();
+        let shown = step.after.clone();
         self.history.redone(step);
-        self.select_quietly(selection, receipt);
+        self.show_quietly(shown, receipt);
         self.after_commit(receipt, None);
         Ok(())
     }
@@ -3561,7 +3595,11 @@ impl HostSession {
 
     /// Moves the selection and delivers the selection interests' new cells.
     fn select_quietly(&mut self, selection: Selection, receipt: &mut IntentReceipt) {
-        receipt.deltas += self.set_view_selection(selection, None);
+        self.show_quietly(selection.into(), receipt);
+    }
+
+    fn show_quietly(&mut self, shown: Shown, receipt: &mut IntentReceipt) {
+        receipt.deltas += self.set_view_selection(shown.selection, shown.chart);
     }
 
     pub(crate) fn activate_chart(&mut self, chart: SheetId) {

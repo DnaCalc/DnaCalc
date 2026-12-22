@@ -185,6 +185,7 @@ impl Studio {
                 };
                 self.preview_source(session, source)
             })
+            .args(dna_kit::commands::Args::Any)
             .when("!editing"),
             ViewCommand::global(TRY_FILE, "Try on the workbook skin", &[], move |_| {
                 let workbook = session
@@ -260,7 +261,8 @@ impl Studio {
                 }
                 self.pages.set(Some((workbook, Some(id.into()))));
                 Ok(())
-            }).when("!editing"),
+            })
+            .args(dna_kit::commands::Args::Schema(serde_json::json!({ "type": "string" }))).when("!editing"),
             ViewCommand::global(CLOSE_PAGES, "Close workbook pages", &[], move |_| {
                 self.pages.set(None);
                 Ok(())
@@ -633,7 +635,7 @@ impl Studio {
 }
 
 fn render_skin_page(session: Session, page: Page) -> AnyView {
-    if let Err(reason) = skin::validate_page(&page) {
+    if let Err(reason) = session.validate_page(&page) {
         return view! { <p role="alert">{reason}</p> }.into_any();
     }
     view! {

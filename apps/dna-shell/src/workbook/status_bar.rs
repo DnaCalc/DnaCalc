@@ -2,7 +2,7 @@
 //! right-click opens, the Normal, Page Layout and Page Break Preview buttons and the zoom slider.
 
 use calc_skin::{Operation, SheetViewMode, SourceRef, grid::Sheet, query};
-use dna_kit::{Live, Session};
+use dna_kit::{InputMode, Live, Session};
 use leptos::{ev::MouseEvent, leptos_dom::helpers::window_event_listener, prelude::*};
 
 /// The figures the status bar can show, in Excel's order, with whether Excel shows them at first.
@@ -63,6 +63,18 @@ impl Default for Shown {
 
 #[derive(Clone, Copy, Default)]
 struct Chooser(RwSignal<Option<(i32, i32)>>);
+
+/// `Application.StatusBar`: the text a macro, an add-in or a COM client set.
+pub(super) fn application_status(session: Session) -> impl IntoView {
+    move || session.application_status().map(|text| view! {
+        <span class="dna-book-status-text" data-dnacalc="application-status">{text}</span>
+    })
+}
+
+/// The application's text stands in the place of Ready. A mode the person is in still shows beside it.
+pub(super) fn covers_mode(session: Session) -> bool {
+    session.mode() == InputMode::Ready && session.application_status().is_some()
+}
 
 /// The selection's figures: shown once it covers more than one cell, as Excel shows them.
 pub(super) fn figures(session: Session) -> impl IntoView {

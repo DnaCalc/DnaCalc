@@ -147,6 +147,8 @@ pub struct HostRuntime {
     pub(crate) feed: RefCell<Vec<std::rc::Weak<crate::runtime::feed::Subscription>>>,
     pub(super) application_event_observers:
         RefCell<std::collections::BTreeMap<u64, super::ApplicationObserverRegistration>>,
+    /// What names this runtime to its connections (HOST_LAYERS 5.7), set once by the first to ask.
+    incarnation: std::cell::OnceCell<u64>,
 }
 
 impl HostRuntime {
@@ -176,7 +178,14 @@ impl HostRuntime {
             scopes: Default::default(),
             feed: Default::default(),
             application_event_observers: Default::default(),
+            incarnation: Default::default(),
         }
+    }
+    /// This runtime's incarnation (HOST_LAYERS 5.7): one number for its whole life, which every connection
+    /// carries, so a client that reconnects can tell a restarted runtime from the one it knew. The first caller
+    /// supplies it through `issue`, because a portable runtime has no clock of its own to tell two runs apart.
+    pub fn incarnation(&self, issue: impl FnOnce() -> u64) -> u64 {
+        *self.incarnation.get_or_init(issue)
     }
     /// A new, empty runtime. Join it with [`WorkbookAutomation::with_runtime`].
     pub fn new() -> Rc<Self> {
@@ -266,19 +275,21 @@ impl HostRuntime {
         for id in gone {
             self.release_session(id);
         }
-        self.with_books(|books| {
+        // The runner this one replaces may hold the last project of its workbook, whose end reads this registry.
+        let replaced = self.with_books(|books| {
             let mut books = books.borrow_mut();
             let existing = books
                 .entries
                 .iter_mut()
                 .find(|e| e.id == workbook);
+            let mut replaced = None;
             match existing {
                 Some(entry) => {
                     if runner.is_some() {
                         // A lent runner never replaces the runner of a session the application owns.
                         if owned || !entry.owned {
                             entry.automation = Rc::downgrade(handle);
-                            entry.runner = runner;
+                            replaced = std::mem::replace(&mut entry.runner, runner);
                             entry.owned |= owned;
                         }
                     }
@@ -286,7 +297,7 @@ impl HostRuntime {
                 None => books.entries.push(Entry { id: workbook, automation: Rc::downgrade(handle), runner, owned }),
             }
             if self.is_addin(workbook) {
-                return;
+                return replaced;
             }
             if activate || books.active == 0 {
                 books.active = workbook;
@@ -295,7 +306,9 @@ impl HostRuntime {
             } else if !books.history.contains(&workbook) {
                 books.history.push(workbook);
             }
+            replaced
         });
+        drop(replaced);
     }
     /// How many registered workbooks are still alive.
     pub fn open_workbook_count(&self) -> usize {
@@ -336,20 +349,43 @@ impl HostRuntime {
             }
         }
 
+        self.withdraw_callbacks(id);
+        self.release_session(id);
+        let mut books = self.books.borrow_mut();
+        // Closed entries are dropped after the borrow: the end of a project reads this registry.
+        let (kept, _closed): (Vec<_>, Vec<_>) = std::mem::take(&mut books.entries)
+            .into_iter()
+            .partition(|entry| entry.id != id && entry.automation.strong_count() > 0);
+        books.entries = kept;
+        books.history.retain(|other| *other != id);
+        books.read_only.retain(|other| *other != id);
+        if books.active == id {
+            books.active = books.history.first().copied().unwrap_or(0);
+        }
+    }
+
+    /// Take back everything workbook `id`'s VBA project registered with the application, while the workbook stays
+    /// open: its keys, timers, Undo command, menus and application events. For a host that stops the project
+    /// (macro security goes to Off) or puts another file in the workbook's place.
+    pub fn retire_project(&self, id: u64) {
+        self.application_event_observers.borrow_mut().remove(&id);
+        let mut bindings = self.app.shortcut_bindings.borrow_mut();
+        let before = bindings.len();
+        bindings.retain(|_, (workbook, _)| *workbook != id);
+        let changed = before != bindings.len();
+        drop(bindings);
+        if changed {
+            self.note_shortcuts_changed();
+        }
+        self.withdraw_callbacks(id);
+    }
+
+    fn withdraw_callbacks(&self, id: u64) {
         self.command_bars.detach(id);
         self.scheduled_macros.detach(id);
         let mut undo = self.app.custom_undo.borrow_mut();
         if undo.as_ref().is_some_and(|job| job.owner == id) {
             undo.take();
-        }
-        drop(undo);
-        self.release_session(id);
-        let mut books = self.books.borrow_mut();
-        books.entries.retain(|entry| entry.id != id && entry.automation.strong_count() > 0);
-        books.history.retain(|other| *other != id);
-        books.read_only.retain(|other| *other != id);
-        if books.active == id {
-            books.active = books.history.first().copied().unwrap_or(0);
         }
     }
 
@@ -397,9 +433,13 @@ impl HostRuntime {
             return Ok(false);
         };
         let runner = self.registered_macro_runner(job.owner).ok_or(AutoError::Disconnected)?;
-        let _scope = self.app.begin_undo_callback();
-        runner.run_registered_macro(&job.procedure)?;
-        Ok(true)
+        let outcome = {
+            let _scope = self.app.begin_undo_callback();
+            runner.run_registered_macro(&job.procedure)
+        };
+        // Excel turns ScreenUpdating back on when the Undo macro ends (evidence ww27, 16.0.20625).
+        self.app.screen_updating.set(true);
+        outcome.map(|_| true)
     }
 
     /// The visible legacy menus in the current application.
@@ -431,6 +471,8 @@ impl HostRuntime {
         let outcome = self.registered_macro_runner(workbook)
             .ok_or(AutoError::Disconnected)
             .and_then(|runner| runner.run_registered_macro(&procedure));
+        // Excel turns ScreenUpdating back on when an OnTime macro ends (16.0.20625, dc-x13zl).
+        self.app.screen_updating.set(true);
         Some(outcome.map(|_| ()))
     }
 

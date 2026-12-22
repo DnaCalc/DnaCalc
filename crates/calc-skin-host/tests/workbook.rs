@@ -703,6 +703,7 @@ fn binary_windows_wait_for_ack_and_republish_the_live_anchor_extent() {
         view: ViewId("classic".into()),
     };
     let port = host.connect(origin, WritePolicy::Commit);
+    port.welcome().unwrap();
     let a1 = Key(sheet.0, sheet.1, 1, 1);
     let anchor = AnchorId(NonZeroU128::new(7).unwrap());
     port.commit(batch(
@@ -782,6 +783,7 @@ fn replacements_refuse_previous_workbook_drafts_and_old_history() {
         },
         WritePolicy::Commit,
     );
+    port.welcome().unwrap();
     let at = Key(sheet.0, sheet.1, 1, 1);
     let before = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
     let open = port.handle(Packet {
@@ -1999,6 +2001,7 @@ fn opening_an_automatic_workbook_publishes_calculated_spills() {
         },
         WritePolicy::Commit,
     );
+    connection.welcome().unwrap();
     let opened = connection.handle(Packet {
         envelope: Envelope::new(
             1,
@@ -2185,6 +2188,7 @@ fn an_agent_look_reaches_the_operator_without_editing_the_workbook() {
         },
         WritePolicy::Propose,
     );
+    agent.welcome().unwrap();
     let skin = serde_json::from_value(serde_json::json!({
         "schema": "dna.skin/1",
         "id": "calm-classic",
@@ -2260,6 +2264,7 @@ fn preview_effects_calculate_the_candidate_in_isolation() {
         Origin::Agent { agent: "Planner assistant".into(), proposal: "assumption".into() },
         WritePolicy::Propose,
     );
+    agent.welcome().unwrap();
     let preview = agent.preview(&candidate, PreviewDepth::WithEffects { budget: BUDGET }).unwrap();
     assert_eq!(agent.commit(candidate), Err(Refusal::PolicyRefused));
     assert!(preview.refusal.is_none(), "{preview:?}");
@@ -2355,6 +2360,7 @@ fn agent_proposal_accepts_only_the_reviewed_subset_and_undoes_each_unit() {
         },
         WritePolicy::Commit,
     );
+    operator.welcome().unwrap();
     let agent = host.connect(
         Origin::Agent {
             agent: "Jo".into(),
@@ -2362,6 +2368,7 @@ fn agent_proposal_accepts_only_the_reviewed_subset_and_undoes_each_unit() {
         },
         WritePolicy::Propose,
     );
+    agent.welcome().unwrap();
     let principal = Key(sheet.0, sheet.1, 2, 2);
     let rate = Key(sheet.0, sheet.1, 3, 2);
     let term = Key(sheet.0, sheet.1, 4, 2);
@@ -2528,6 +2535,7 @@ fn stale_proposal_refuses_every_unit_and_returns_reviewed_and_current_inputs() {
         },
         WritePolicy::Propose,
     );
+    agent.welcome().unwrap();
     let a = Key(sheet.0, sheet.1, 1, 1);
     let b = Key(sheet.0, sheet.1, 1, 2);
     let c = Key(sheet.0, sheet.1, 1, 3);
@@ -2605,6 +2613,7 @@ fn proposal_trail_records_decisions_and_undo_in_the_saved_view_part() {
         },
         WritePolicy::Propose,
     );
+    agent.welcome().unwrap();
     let a = Key(sheet.0, sheet.1, 1, 1);
     let b = Key(sheet.0, sheet.1, 1, 2);
     operator
@@ -2704,6 +2713,7 @@ fn proposal_trail_records_decisions_and_undo_in_the_saved_view_part() {
         },
         WritePolicy::Propose,
     );
+    second.welcome().unwrap();
     second
         .run(Operation::Propose(Proposal {
             at,
@@ -5262,6 +5272,7 @@ fn downloading_a_workbook_copy_preserves_the_active_chart_tab() {
     let chart = Sheet::of(book.host().sheets()[1].id());
     let host = SkinHost::new(book);
     let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    port.welcome().unwrap();
     port.select(Selection {
         seq: 1,
         target: SourceRef::Sheet(chart),
@@ -5589,6 +5600,7 @@ fn a_settled_scroll_report_is_kept_by_the_runtime() {
     let issued = runtime.adopt(shared.clone());
     let host = SkinHost::attach(runtime, issued, false, HostProfile::new(HostKind::local())).unwrap();
     let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
     let report = |row, column, client_seq| {
         let reply = page.handle(Packet {
             envelope: Envelope::new(
@@ -5832,6 +5844,7 @@ fn a_macro_run_from_the_page_shares_the_pages_runtime() {
     let sheet = Sheet::of(session.host().sheets()[0].id());
     let host = SkinHost::new(session);
     let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
     let runtime = host.runtime();
     let feed = runtime.subscribe();
     page.next_frame().unwrap();
@@ -5941,6 +5954,7 @@ fn a_page_attached_to_a_window_reports_scroll_to_that_window() {
     let origin = || Origin::User { view: ViewId("classic".into()) };
     let report = |host: &SkinHost, row, column, client_seq| {
         let page = host.connect(origin(), WritePolicy::Commit);
+        page.welcome().unwrap();
         let reply = page.handle(Packet {
             envelope: Envelope::new(
                 client_seq,
@@ -5990,6 +6004,7 @@ fn a_reconnected_page_is_told_where_its_window_was_scrolled() {
     };
     let first = SkinHost::attach(runtime.clone(), issued, false, profile()).unwrap();
     let page = first.connect(origin(), WritePolicy::Commit);
+    page.welcome().unwrap();
     assert_eq!(
         send(&page, 1, WorkbookRequest::AskScroll { sheet }),
         Message::WorkbookReply(WorkbookReply::Scroll { sheet, row: 1, column: 1, zoom: 100 })
@@ -6000,6 +6015,7 @@ fn a_reconnected_page_is_told_where_its_window_was_scrolled() {
     drop(first);
     let again = SkinHost::attach(runtime.clone(), issued, false, profile()).unwrap();
     let page = again.connect(origin(), WritePolicy::Commit);
+    page.welcome().unwrap();
     assert_eq!(
         send(&page, 1, WorkbookRequest::AskScroll { sheet }),
         Message::WorkbookReply(WorkbookReply::Scroll { sheet, row: 40, column: 3, zoom: 100 })
@@ -6007,6 +6023,7 @@ fn a_reconnected_page_is_told_where_its_window_was_scrolled() {
     runtime.open_window(issued).unwrap();
     let other = SkinHost::attach_window(runtime.clone(), issued, WindowAttachment::Window(2), false, profile()).unwrap();
     let page = other.connect(origin(), WritePolicy::Commit);
+    page.welcome().unwrap();
     assert_eq!(
         send(&page, 1, WorkbookRequest::AskScroll { sheet }),
         Message::WorkbookReply(WorkbookReply::Scroll { sheet, row: 40, column: 3, zoom: 100 }),
@@ -6115,10 +6132,12 @@ fn spill_group() -> (SkinHost, Sheet) {
 
 fn spill_session(host: &SkinHost, sheet: Sheet) -> (calc_skin_host::Connection, calc_skin_host::Connection, Stamp) {
     let operator = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    operator.welcome().unwrap();
     let agent = host.connect(
         Origin::Agent { agent: "Jo".into(), proposal: "move-spill".into() },
         WritePolicy::Propose,
     );
+    agent.welcome().unwrap();
     let at = |row, column| Key(sheet.0, sheet.1, row, column);
     operator.commit(batch(1, vec![
         enter(at(1, 5), "7"),
@@ -7014,17 +7033,20 @@ fn the_tab_menu_inserts_after_moves_hides_unhides_and_deletes_worksheets() {
     operator.commit(revised(4, stamp(), ModelChange::SetSheetHidden { sheet: sheet("Sheet2"), hidden: true })).unwrap();
     assert_eq!(tabs(), "Sheet3|Sheet2~|Sheet1");
     operator.commit(revised(5, stamp(), ModelChange::SetSheetHidden { sheet: sheet("Sheet2"), hidden: false })).unwrap();
-    // Hiding the active sheet selects the visible sheet next to it, as Excel does.
+    // Unhiding a sheet goes to it. Hiding the active sheet selects the visible sheet next to it, as Excel does.
     let selected = || host.with_session(SelectionCause::History, |session| session.selection().active.map(|at| Sheet::of(at.sheet())));
+    assert_eq!(selected(), Some(sheet("Sheet2")));
+    let at = Key(first.0, first.1, 1, 1);
+    operator.select(Selection { seq: 0, target: target(at), active: Some(at), grouped: Vec::new(), item: None }, 1).unwrap();
     assert_eq!(selected(), Some(first));
     operator.commit(revised(6, stamp(), ModelChange::SetSheetHidden { sheet: first, hidden: true })).unwrap();
     assert_eq!((tabs().as_str(), selected()), ("Sheet3|Sheet2|Sheet1~", Some(sheet("Sheet2"))));
     operator.commit(revised(7, stamp(), ModelChange::SetSheetHidden { sheet: first, hidden: false })).unwrap();
-    operator.commit(revised(8, stamp(), ModelChange::DeleteSheet { sheet: sheet("Sheet3") })).unwrap();
+    operator.commit(revised(8, stamp(), ModelChange::DeleteSheet { sheet: sheet("Sheet3"), confirmed: false })).unwrap();
     assert_eq!(tabs(), "Sheet2|Sheet1");
     operator.commit(revised(9, stamp(), ModelChange::SetSheetHidden { sheet: sheet("Sheet2"), hidden: true })).unwrap();
     // Excel keeps one visible worksheet.
-    assert!(operator.commit(revised(10, stamp(), ModelChange::DeleteSheet { sheet: first })).is_err());
+    assert!(operator.commit(revised(10, stamp(), ModelChange::DeleteSheet { sheet: first, confirmed: true })).is_err());
     assert!(operator.commit(revised(11, stamp(), ModelChange::SetSheetHidden { sheet: first, hidden: true })).is_err());
 }
 

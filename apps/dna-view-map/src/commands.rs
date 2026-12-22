@@ -101,7 +101,8 @@ pub(super) fn install(session: Session, state: MapState) -> Vec<ViewCommand> {
             }
             state.set_scope(session, scope);
             Ok(())
-        }),
+        })
+            .args(dna_kit::commands::Args::Any),
         ViewCommand::new(
             &id,
             "map.select",
@@ -111,7 +112,8 @@ pub(super) fn install(session: Session, state: MapState) -> Vec<ViewCommand> {
                 session.select_cell(args(invocation)?);
                 Ok(())
             },
-        ),
+        )
+            .args(dna_kit::commands::Args::Any),
         ViewCommand::new(
             &id,
             "map.drill",
@@ -177,7 +179,8 @@ pub(super) fn install(session: Session, state: MapState) -> Vec<ViewCommand> {
                 state.node_page.set(args(invocation)?);
                 Ok(())
             },
-        ),
+        )
+            .args(dna_kit::commands::Args::Any),
         ViewCommand::new(
             &id,
             "map.wire-page",
@@ -187,7 +190,8 @@ pub(super) fn install(session: Session, state: MapState) -> Vec<ViewCommand> {
                 state.wire_page.set(args(invocation)?);
                 Ok(())
             },
-        ),
+        )
+            .args(dna_kit::commands::Args::Any),
         ViewCommand::new(
             &id,
             "map.rewire",
@@ -244,6 +248,7 @@ pub(super) fn install(session: Session, state: MapState) -> Vec<ViewCommand> {
                 Ok(())
             },
         )
+            .args(dna_kit::commands::Args::Any)
         .when("mode:ready")
         .when("writable"),
     ]

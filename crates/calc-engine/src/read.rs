@@ -1152,6 +1152,17 @@ pub(crate) struct Progress {
     scheduled: usize,
     pub(crate) footprints: BTreeMap<NodeId, GridArea>,
     observations: Mutex<ObservationSnapshots>,
+    /// What happened to each node since [`Progress::keep_journal`], for the segment index.
+    journal: Option<Vec<(NodeId, Standing)>>,
+}
+
+/// One change the journal of a [`Progress`] holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Standing {
+    /// The node is to be calculated (again), or is excluded.
+    Open,
+    /// The node's result was staged.
+    Staged,
 }
 
 const SCHEDULED: u8 = 1;
@@ -1168,6 +1179,19 @@ impl Progress {
             scheduled: 0,
             footprints: BTreeMap::new(),
             observations: Mutex::default(),
+            journal: None,
+        }
+    }
+    pub(crate) fn keep_journal(&mut self) {
+        self.journal.get_or_insert_default();
+    }
+    /// The changes since [`Progress::keep_journal`], oldest first; `None` before it.
+    pub(crate) fn journal(&self) -> Option<&[(NodeId, Standing)]> {
+        self.journal.as_deref()
+    }
+    fn note(&mut self, node: NodeId, standing: Standing) {
+        if let Some(journal) = &mut self.journal {
+            journal.push((node, standing));
         }
     }
     pub(crate) fn reserve_slots(&mut self, slots: usize) {
@@ -1178,6 +1202,7 @@ impl Progress {
             self.scheduled += 1;
         }
         self.status.insert(node.slot(), SCHEDULED);
+        self.note(node, Standing::Open);
     }
     pub(crate) fn is_scheduled(&self, node: NodeId) -> bool {
         self.status(node) != 0
@@ -1191,6 +1216,7 @@ impl Progress {
     pub(crate) fn stage(&mut self, node: NodeId, result: FormulaResult) {
         self.staged.insert(node.slot(), (node, result));
         self.status.insert(node.slot(), EVALUATED);
+        self.note(node, Standing::Staged);
         self.observation_changes([node]);
     }
     /// Exclusion retains the published seed and its unmet requirement; it stages nothing.
@@ -1201,6 +1227,7 @@ impl Progress {
         self.status.remove(node.slot());
         self.staged.remove(node.slot());
         self.footprints.remove(&node);
+        self.note(node, Standing::Open);
     }
     pub(crate) fn observation_changes(&mut self, nodes: impl IntoIterator<Item = NodeId>) {
         let observations = self.observations.get_mut().unwrap();

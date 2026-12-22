@@ -161,6 +161,7 @@ pub(super) fn commands(view: &ViewId, session: Session) -> [ViewCommand; 3] {
                 open(session, target, x, y)
             },
         )
+            .args(dna_kit::commands::Args::Any)
         .when("!editing"),
         ViewCommand::new(
             view,

@@ -1259,14 +1259,15 @@ fn stage_slice<T>(
                 || authored_charts
                 || host.loaded.sheets().iter().any(|s| !host.loaded.sheet_rename_metadata_supported(s.id())
                     || s.conditional_formats().iter().any(|b| b.unread_container)
-                    || s.charts().unread != 0 || s.is_macro_sheet())
+                    || s.charts().unread != 0 || s.is_macro_sheet()
+                    || s.preserved_kind().is_some_and(|kind| !matches!(kind, "chart sheet" | "dialog sheet")))
                 || host.model.definitions().all_conditional_rules().flat_map(|(_, r)| r).any(|source| {
                     calc_doc::conditional_rule(source).is_ok_and(|r| r.extension_id.is_some())
                 })
                 || (is_remove && (
                     host.model.layout().blocks().iter().any(|b| b.anchor().is_some_and(|a| a.sheet() == *sheet))
                     || host.model.definitions().tables().iter().any(|t| t.sheet == *sheet)
-                    || !host.model.definitions().charts(*sheet).is_empty()))
+                    || !on_chart_sheet && !host.model.definitions().charts(*sheet).is_empty()))
             {
                 return Err(CommandError::Document(EditError::SheetOperation(
                     "Renaming or deleting sheets with layout, table, rule, chart or other package references is not modelled (dc-971p); nothing changed"

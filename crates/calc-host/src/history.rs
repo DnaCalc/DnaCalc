@@ -160,7 +160,20 @@ impl MacroWrites {
     }
 }
 
-/// One undo step: a committed edit, the edits that undo it, and the selection before and after.
+/// What a window shows: the cells selected on a worksheet, or a chart sheet, which has no cells.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Shown {
+    pub(crate) selection: Selection,
+    pub(crate) chart: Option<calc_doc_model::value::SheetId>,
+}
+
+impl From<Selection> for Shown {
+    fn from(selection: Selection) -> Self {
+        Self { selection, chart: None }
+    }
+}
+
+/// One undo step: a committed edit, the edits that undo it, and what the window showed before and after.
 #[derive(Clone, Debug)]
 pub(crate) struct Step {
     pub(crate) skin: Option<calc_session_types::HistoryEntry>,
@@ -168,8 +181,8 @@ pub(crate) struct Step {
     pub(crate) coordinates: Option<calc_fml::reference::StructuralEdit>,
     pub(crate) imported: Option<calc_doc::LoadedWorkbook>,
     pub(crate) inverse: Result<Inverse, Irreversible>,
-    pub(crate) before: Selection,
-    pub(crate) after: Selection,
+    pub(crate) before: Shown,
+    pub(crate) after: Shown,
 }
 
 /// Undo follows the surviving locations back; it never restores a deleted scope.

@@ -6,12 +6,15 @@
 //! numeric kernels are OxFunc's ([`crate::ported`]); every argument is read by worksheet number
 //! coercion, and a cumulative flag uses worksheet logical coercion.
 //!
+//! Every distribution reads all its arguments before it judges a number past the double range
+//! ([`super::kit::Read`]); each entry below says only what differs from that.
+//!
 //! The error function is in this family too (ERF, ERF.PRECISE, ERFC, ERFC.PRECISE), since its
 //! kernels are the distributions' own.
 
 use super::aggregate::{Held, Origin, each_value, number_of};
 use super::kit::{
-    fail, flag, given, held_cells, none_past_range, num, num_as_stored, numbers, out, out_with_subnormal,
+    Read, fail, flag, given, held_cells, num, num_as_stored, numbers, out, out_with_subnormal, read, read_given,
     paired_cell_error, reject_logical, arrays_first,
 };
 use crate::call::EvalServices;
@@ -33,39 +36,14 @@ fn handed_on(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<f64> {
     Ok(beyond_every_number(super::kit::num_as_stored(site, a, index)?))
 }
 
-/// The first `count` arguments as [`num_as_stored`] reads them.
-fn nums_as_stored<const N: usize>(site: &Site<'_>, a: &[CalcValue]) -> Step<[f64; N]> {
-    let mut found = [0.0; N];
-    for (index, slot) in found.iter_mut().enumerate() {
-        *slot = num_as_stored(site, a, index)?;
-    }
-    Ok(found)
-}
-
-/// The first `count` arguments as numbers.
-fn nums<const N: usize>(site: &Site<'_>, a: &[CalcValue]) -> Step<[f64; N]> {
-    let mut found = [0.0; N];
-    for (index, slot) in found.iter_mut().enumerate() {
-        *slot = num(site, a, index)?;
-    }
-    Ok(found)
-}
-
-/// BETA.INV and BETAINV read every argument before judging a number past the double range
-/// ([`none_past_range`]), as BETA.DIST does: with C1 = E1 = ROUND(8E+307*2,-308) and E5 = NA(),
-/// `=BETA.INV(C1,2,3,"bad")` is #VALUE! and `=BETA.INV(E1,2,3,0,E5)` #N/A (cfr2 flag-261,
-/// flag-250). Such a number in any argument, the bounds included, is then #NUM!. BETA.DIST hands
-/// a bound like that to its kernel as NaN, and only its division by the width makes an upper one
-/// #DIV/0!.
-/// The inverse has no such division: a NaN bound passes [`bg::beta_inv_kernel`]'s interval
-/// tests, scales the root to NaN and is published as #NUM!, and every error before that (p, the
-/// shapes, the search) is #NUM! too. So judging the bounds here with the rest gives the answer
-/// the BETA.DIST reading would give, for every call.
+/// BETA.INV and BETAINV: a bound past the double range is #NUM! as a shape is, where BETA.DIST's
+/// division by the width makes an upper one #DIV/0! (Excel 16.0.20625, E1 = ROUND(8E+307*2,-308),
+/// E5 = NA(): `=BETA.INV(E1,2,3,"bad")` #VALUE!, `=BETA.INV(E1,2,3,0,E5)` #N/A; cfr2 flag-261,
+/// flag-250).
 fn beta_inverse(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
-    let [p, alpha, beta] = nums_as_stored::<3>(site, a)?;
-    let lower = if given(a, 3) { num_as_stored(site, a, 3)? } else { 0.0 };
-    let upper = if given(a, 4) { num_as_stored(site, a, 4)? } else { 1.0 };
-    none_past_range(&[p, alpha, beta, lower, upper])?;
+    let numbers = read(site, a)?;
+    let bounds = read_given(site, a, 3, [0.0, 1.0])?;
+    let ([p, alpha, beta], [lower, upper]) = (numbers.judged()?, bounds.judged()?);
     out_with_subnormal(site, bg::beta_inv_kernel(p, alpha, beta, lower, upper))
 }
 
@@ -85,24 +63,30 @@ ported_shared_family! {
     declarations: DECLARATIONS;
     // The normal and log-normal distributions.
     1 norm_dist |s, a, sv| {
-        let [x, m, sd_] = nums::<3>(s, a)?;
-        out(s, nl::norm_dist_kernel(x, m, sd_, flag(s, a, 3)?))
+        let numbers = read(s, a)?;
+        let cumulative = flag(s, a, 3)?;
+        let [x, m, sd_] = numbers.judged()?;
+        out(s, nl::norm_dist_kernel(x, m, sd_, cumulative))
     }
     2 normdist |s, a, sv| {
-        let [x, m, sd_] = nums::<3>(s, a)?;
-        out(s, nl::norm_dist_kernel(x, m, sd_, flag(s, a, 3)?))
+        let numbers = read(s, a)?;
+        let cumulative = flag(s, a, 3)?;
+        let [x, m, sd_] = numbers.judged()?;
+        out(s, nl::norm_dist_kernel(x, m, sd_, cumulative))
     }
     3 norm_inv |s, a, sv| {
-        let [p, m, sd_] = nums::<3>(s, a)?;
+        let [p, m, sd_] = read(s, a)?.judged()?;
         out_with_subnormal(s, nl::norm_inv_kernel(p, m, sd_))
     }
     4 norminv |s, a, sv| {
-        let [p, m, sd_] = nums::<3>(s, a)?;
+        let [p, m, sd_] = read(s, a)?.judged()?;
         out_with_subnormal(s, nl::norm_inv_kernel(p, m, sd_))
     }
     5 norm_s_dist |s, a, sv| {
-        let z = num(s, a, 0)?;
-        out(s, nl::norm_s_dist_kernel(z, flag(s, a, 1)?))
+        let numbers = read(s, a)?;
+        let cumulative = flag(s, a, 1)?;
+        let [z] = numbers.judged()?;
+        out(s, nl::norm_s_dist_kernel(z, cumulative))
     }
     6 normsdist |s, a, sv| {
         out(s, nl::norm_s_dist_kernel(num(s, a, 0)?, true))
@@ -113,77 +97,63 @@ ported_shared_family! {
     8 normsinv |s, a, sv| {
         out(s, nl::norm_s_inv_worksheet(num(s, a, 0)?))
     }
-    // LOGNORM.DIST, LOGNORMDIST, WEIBULL.DIST and WEIBULL read every argument before judging a
-    // number past the double range ([`none_past_range`]).
     9 lognorm_dist |s, a, sv| {
-        let [x, m, sd_] = nums_as_stored::<3>(s, a)?;
+        let numbers = read(s, a)?;
         let cumulative = flag(s, a, 3)?;
-        none_past_range(&[x, m, sd_])?;
+        let [x, m, sd_] = numbers.judged()?;
         out(s, nl::lognorm_dist_kernel(x, m, sd_, cumulative))
     }
     10 lognormdist |s, a, sv| {
-        let [x, m, sd_] = nums_as_stored::<3>(s, a)?;
-        none_past_range(&[x, m, sd_])?;
+        let [x, m, sd_] = read(s, a)?.judged()?;
         out(s, nl::lognorm_dist_kernel(x, m, sd_, true))
     }
     11 lognorm_inv |s, a, sv| {
-        let [p, m, sd_] = nums::<3>(s, a)?;
+        let [p, m, sd_] = read(s, a)?.judged()?;
         out_with_subnormal(s, nl::lognorm_inv_kernel(p, m, sd_))
     }
     12 loginv |s, a, sv| {
-        let [p, m, sd_] = nums::<3>(s, a)?;
+        let [p, m, sd_] = read(s, a)?.judged()?;
         out_with_subnormal(s, nl::lognorm_inv_kernel(p, m, sd_))
     }
     13 confidence |s, a, sv| {
-        let [alpha, sd_, n] = nums::<3>(s, a)?;
+        let [alpha, sd_, n] = read(s, a)?.judged()?;
         out(s, nl::confidence_norm_kernel(alpha, sd_, n))
     }
     14 confidence_norm |s, a, sv| {
-        let [alpha, sd_, n] = nums::<3>(s, a)?;
+        let [alpha, sd_, n] = read(s, a)?.judged()?;
         out(s, nl::confidence_norm_kernel(alpha, sd_, n))
     }
-    // CONFIDENCE.T reads every argument before judging a number past the double range
-    // ([`none_past_range`]), as T.DIST, T.DIST.2T, TDIST, T.INV.2T and TINV do: with
-    // A1 = ROUND(8E+307*2,-308), `=CONFIDENCE.T(A1,1,1/0)` is #DIV/0! (fx-fn-9ir-4).
     15 confidence_t |s, a, sv| {
-        let [alpha, sd_, n] = nums_as_stored::<3>(s, a)?;
-        none_past_range(&[alpha, sd_, n])?;
+        let [alpha, sd_, n] = read(s, a)?.judged()?;
         out(s, ct::confidence_t_kernel(alpha, sd_, n))
     }
     16 gauss |s, a, sv| { out(s, k::gauss_fn::gauss_kernel(num(s, a, 0)?)) }
     17 phi |s, a, sv| { out(s, k::phi_fn::phi_kernel(num(s, a, 0)?)) }
     // Chi-squared.
-    // CHISQ.DIST reads every argument before judging a number past the double range
-    // ([`none_past_range`]), as CHISQ.INV, GAMMA.DIST, LOGNORM.DIST, T.DIST and WEIBULL.DIST do:
-    // with A1 = ROUND(8E+307*2,-308), `=CHISQ.DIST(A1,2,"bad")` is #VALUE! (cfr2 flag-447).
     20 chisq_dist |s, a, sv| {
-        let [x, df] = nums_as_stored::<2>(s, a)?;
+        let numbers = read(s, a)?;
         let cumulative = flag(s, a, 2)?;
-        none_past_range(&[x, df])?;
+        let [x, df] = numbers.judged()?;
         out(s, cft::chisq_dist_kernel(x, df, cumulative))
     }
     21 chisq_dist_rt |s, a, sv| {
-        let [x, df] = nums::<2>(s, a)?;
+        let [x, df] = read(s, a)?.judged()?;
         out_with_subnormal(s, cft::chisq_dist_rt_kernel(x, df))
     }
     22 chidist |s, a, sv| {
-        let [x, df] = nums::<2>(s, a)?;
+        let [x, df] = read(s, a)?.judged()?;
         out_with_subnormal(s, cft::chisq_dist_rt_kernel(x, df))
     }
-    // CHISQ.INV reads every argument before judging a number past the double range
-    // ([`none_past_range`]), as BETA.INV, F.INV, T.INV.2T and TINV do: with A1 =
-    // ROUND(8E+307*2,-308), `=CHISQ.INV(A1,"bad")` is #VALUE! (cfr2 flag-447).
     23 chisq_inv |s, a, sv| {
-        let [p, df] = nums_as_stored::<2>(s, a)?;
-        none_past_range(&[p, df])?;
+        let [p, df] = read(s, a)?.judged()?;
         out(s, cft::chisq_inv_kernel(p, df))
     }
     24 chisq_inv_rt |s, a, sv| {
-        let [p, df] = nums::<2>(s, a)?;
+        let [p, df] = read(s, a)?.judged()?;
         out(s, cft::chisq_inv_rt_kernel(p, df))
     }
     25 chiinv |s, a, sv| {
-        let [p, df] = nums::<2>(s, a)?;
+        let [p, df] = read(s, a)?.judged()?;
         out(s, cft::chisq_inv_rt_kernel(p, df))
     }
     // F.
@@ -195,111 +165,76 @@ ported_shared_family! {
     // publishes (a tail's unit-shape power, at d2 = 2 on the left and d1 = 2 on the right, dc-7me49)
     // and flushes the rest.
     30 f_dist |s, a, sv| {
-        let [x, d1, d2] = nums_as_stored::<3>(s, a)?;
+        let [x, d1, d2] = read(s, a)?.stored();
         let cumulative = flag(s, a, 3)?;
         out_with_subnormal(s, cft::f_dist_kernel(x, d1, d2, cumulative))
     }
     31 f_dist_rt |s, a, sv| {
-        let [x, d1, d2] = nums_as_stored::<3>(s, a)?;
+        let [x, d1, d2] = read(s, a)?.stored();
         out_with_subnormal(s, cft::f_dist_rt_kernel(x, d1, d2))
     }
     32 fdist |s, a, sv| {
-        let [x, d1, d2] = nums_as_stored::<3>(s, a)?;
+        let [x, d1, d2] = read(s, a)?.stored();
         out_with_subnormal(s, cft::f_dist_rt_kernel(x, d1, d2))
     }
-    // F.INV, F.INV.RT and FINV read every argument before judging a number past the double range
-    // ([`none_past_range`]), as BETA.INV, T.INV.2T and TINV do: with A1 = ROUND(8E+307*2,-308),
-    // `=F.INV(A1,2,"bad")` is #VALUE! and `=F.INV.RT(A1,2,1/0)` is #DIV/0! (cfr2 flag-447).
     33 f_inv |s, a, sv| {
-        let [p, d1, d2] = nums_as_stored::<3>(s, a)?;
-        none_past_range(&[p, d1, d2])?;
+        let [p, d1, d2] = read(s, a)?.judged()?;
         out(s, cft::f_inv_kernel(p, d1, d2))
     }
     34 f_inv_rt |s, a, sv| {
-        let [p, d1, d2] = nums_as_stored::<3>(s, a)?;
-        none_past_range(&[p, d1, d2])?;
+        let [p, d1, d2] = read(s, a)?.judged()?;
         out(s, cft::f_inv_rt_kernel(p, d1, d2))
     }
     35 finv |s, a, sv| {
-        let [p, d1, d2] = nums_as_stored::<3>(s, a)?;
-        none_past_range(&[p, d1, d2])?;
+        let [p, d1, d2] = read(s, a)?.judged()?;
         out(s, cft::f_inv_rt_kernel(p, d1, d2))
     }
     // t.
-    // T.DIST reads every argument before judging a number past the double range
-    // ([`none_past_range`]), as LOGNORM.DIST, GAMMA.DIST, WEIBULL.DIST and POISSON.DIST do:
-    // with A1 = ROUND(8E+307*2,-308), `=T.DIST(A1,2,"bad")` is #VALUE! (fx-fn-9ir-4).
     40 t_dist |s, a, sv| {
-        let [x, df] = nums_as_stored::<2>(s, a)?;
+        let numbers = read(s, a)?;
         let cumulative = flag(s, a, 2)?;
-        none_past_range(&[x, df])?;
+        let [x, df] = numbers.judged()?;
         let result = cft::t_dist_kernel(x, df, cumulative);
         // The density at 2 degrees of freedom is a stored power, published when subnormal (dc-7me49).
         if !cumulative && df.trunc() == 2.0 { out_with_subnormal(s, result) } else { out(s, result) }
     }
-    // T.DIST.RT reads both arguments before judging a number past the double range
-    // ([`none_past_range`]), as T.DIST, T.DIST.2T, TDIST, T.INV.2T and TINV do: with
-    // A1 = ROUND(8E+307*2,-308), `=T.DIST.RT(A1,"bad")` is #VALUE! (fx-fn-9ir-4).
     41 t_dist_rt |s, a, sv| {
-        let [x, df] = nums_as_stored::<2>(s, a)?;
-        none_past_range(&[x, df])?;
+        let [x, df] = read(s, a)?.judged()?;
         out(s, cft::t_dist_rt_kernel(x, df))
     }
-    // T.DIST.2T reads both arguments before judging a number past the double range
-    // ([`none_past_range`]), as T.DIST, T.INV.2T and TINV do: with A1 = ROUND(8E+307*2,-308),
-    // `=T.DIST.2T(A1,1/0)` is #DIV/0! (fx-fn-9ir-4).
     42 t_dist_2t |s, a, sv| {
-        let [x, df] = nums_as_stored::<2>(s, a)?;
-        none_past_range(&[x, df])?;
+        let [x, df] = read(s, a)?.judged()?;
         out(s, cft::t_dist_2t_kernel(x, df))
     }
-    // TDIST reads every argument before judging a number past the double range
-    // ([`none_past_range`]), as T.DIST, T.DIST.2T, T.INV.2T and TINV do: with
-    // A1 = ROUND(8E+307*2,-308), `=TDIST(A1,2,"bad")` is #VALUE! (fx-fn-9ir-4).
     43 tdist |s, a, sv| {
-        let [x, df, tails] = nums_as_stored::<3>(s, a)?;
-        none_past_range(&[x, df, tails])?;
+        let [x, df, tails] = read(s, a)?.judged()?;
         out(s, cft::tdist_kernel(x, df, tails))
     }
-    // T.INV reads both arguments before judging a number past the double range
-    // ([`none_past_range`]), as T.INV.2T, TINV, BETA.INV, CHISQ.INV and F.INV do: with
-    // A1 = ROUND(8E+307*2,-308), `=T.INV(A1,"bad")` is #VALUE! and `=T.INV(A1,1/0)` is #DIV/0!
-    // (cfr2 flag-447, flag-448).
     44 t_inv |s, a, sv| {
-        let [p, df] = nums_as_stored::<2>(s, a)?;
-        none_past_range(&[p, df])?;
+        let [p, df] = read(s, a)?.judged()?;
         out(s, cft::t_inv_kernel(p, df))
     }
-    // T.INV.2T and TINV read both arguments before judging a number past the double range
-    // ([`none_past_range`]), as BETA.DIST does: with A7 = ROUND(8E+307*2,-308), C2 =
-    // ROUND(-8E+307*2,-308) and A4 = 1/0, `=T.INV.2T(A7,"bad")` and `=TINV(A7,"bad")` are #VALUE!,
-    // `=T.INV.2T(A7,A4)` and `=TINV(C2,A4)` #DIV/0! (cfr2 flag-257, flag-259, flag-266..268).
     45 t_inv_2t |s, a, sv| {
-        let [p, df] = nums_as_stored::<2>(s, a)?;
-        none_past_range(&[p, df])?;
+        let [p, df] = read(s, a)?.judged()?;
         out(s, cft::t_inv_2t_kernel(p, df))
     }
     46 tinv |s, a, sv| {
-        let [p, df] = nums_as_stored::<2>(s, a)?;
-        none_past_range(&[p, df])?;
+        let [p, df] = read(s, a)?.judged()?;
         out(s, cft::t_inv_2t_kernel(p, df))
     }
     // Beta and gamma.
-    // BETA.DIST and BETADIST read every argument before judging a number past the double range
-    // ([`none_past_range`]): with C1 = ROUND(8E+307*2,-308), `=BETA.DIST(C1,2,3,"bad")` is
-    // #VALUE! and `=BETA.DIST(C1,2,3,TRUE,#N/A)` #N/A (cfr2 rel-B06-10). Such a number in a shape
-    // is #NUM!; in x or a bound it goes to [`bg::beta_dist_worksheet`] as the NaN it is stored as,
-    // ordered by `value_order` (IEEE 754 total order, preserving sign and bit order):
+    // BETA.DIST and BETADIST: past the double range a shape is #NUM!, and x or a bound goes to
+    // [`bg::beta_dist_worksheet`] as the NaN it is stored as, ordered by `value_order` (IEEE 754
+    // total order, preserving sign and bit order): with C1 = ROUND(8E+307*2,-308),
     // `=BETADIST(C1,2,3,0,C1)` is 1.0 (flag-217), `=BETADIST(C2,2,3)` and `=BETADIST(0.5,2,3,C2,1)`
     // are #NUM!, and `=BETADIST(0.5,2,3,0,C1)` and `=BETADIST(5,2,3,0,C2)` are #DIV/0!
     // (fx-fn-c0k-3, fx-fn-c0k-4, fx-fn-q21-3; Excel's unary `-` preserves an overflow encoding's
     // sign bit, so `C2 = =-C1` is also positive).
     50 beta_dist |s, a, sv| {
-        let [x, alpha, beta] = nums_as_stored::<3>(s, a)?;
+        let numbers = read(s, a)?;
         let cumulative = flag(s, a, 3)?;
-        let lower = if given(a, 4) { num_as_stored(s, a, 4)? } else { 0.0 };
-        let upper = if given(a, 5) { num_as_stored(s, a, 5)? } else { 1.0 };
-        none_past_range(&[alpha, beta])?;
+        let [lower, upper] = read_given(s, a, 4, [0.0, 1.0])?.stored();
+        let ([x, _, _], [alpha, beta]) = (numbers.stored(), numbers.last().judged()?);
         let result = bg::beta_dist_worksheet(x, alpha, beta, cumulative, lower, upper);
         // Excel preserves subnormal `exp(alpha * ln(z))` on the `beta = 1` cumulative arm
         // (`ww2 dc-iuwct.63-current-BETA.DIST.json` and ig5 Touchstone probes).
@@ -310,10 +245,9 @@ ported_shared_family! {
         }
     }
     51 betadist |s, a, sv| {
-        let [x, alpha, beta] = nums_as_stored::<3>(s, a)?;
-        let lower = if given(a, 3) { num_as_stored(s, a, 3)? } else { 0.0 };
-        let upper = if given(a, 4) { num_as_stored(s, a, 4)? } else { 1.0 };
-        none_past_range(&[alpha, beta])?;
+        let numbers = read(s, a)?;
+        let [lower, upper] = read_given(s, a, 3, [0.0, 1.0])?.stored();
+        let ([x, _, _], [alpha, beta]) = (numbers.stored(), numbers.last().judged()?);
         let result = bg::beta_dist_worksheet(x, alpha, beta, true, lower, upper);
         if beta == 1.0 {
             out_with_subnormal(s, result)
@@ -327,26 +261,24 @@ ported_shared_family! {
     53 betainv |s, a, sv| {
         beta_inverse(s, a)
     }
-    // GAMMA.DIST and GAMMADIST read every argument before judging a number past the double range,
-    // as LOGNORM.DIST and WEIBULL do ([`none_past_range`]).
     54 gamma_dist |s, a, sv| {
-        let [x, alpha, beta] = nums_as_stored::<3>(s, a)?;
+        let numbers = read(s, a)?;
         let cumulative = flag(s, a, 3)?;
-        none_past_range(&[x, alpha, beta])?;
+        let [x, alpha, beta] = numbers.judged()?;
         out(s, bg::gamma_dist_kernel(x, alpha, beta, cumulative))
     }
     55 gammadist |s, a, sv| {
-        let [x, alpha, beta] = nums_as_stored::<3>(s, a)?;
+        let numbers = read(s, a)?;
         let cumulative = flag(s, a, 3)?;
-        none_past_range(&[x, alpha, beta])?;
+        let [x, alpha, beta] = numbers.judged()?;
         out(s, bg::gamma_dist_kernel(x, alpha, beta, cumulative))
     }
     56 gamma_inv |s, a, sv| {
-        let [p, alpha, beta] = nums::<3>(s, a)?;
+        let [p, alpha, beta] = read(s, a)?.judged()?;
         out(s, bg::gamma_inv_kernel(p, alpha, beta))
     }
     57 gammainv |s, a, sv| {
-        let [p, alpha, beta] = nums::<3>(s, a)?;
+        let [p, alpha, beta] = read(s, a)?.judged()?;
         out(s, bg::gamma_inv_kernel(p, alpha, beta))
     }
     58 gamma |s, a, sv| { out(s, sd::gamma_kernel(num(s, a, 0)?)) }
@@ -355,87 +287,91 @@ ported_shared_family! {
         out(s, sd::gammaln_precise_kernel(num(s, a, 0)?))
     }
     61 weibull_dist |s, a, sv| {
-        let [x, alpha, beta] = nums_as_stored::<3>(s, a)?;
+        let numbers = read(s, a)?;
         let cumulative = flag(s, a, 3)?;
-        none_past_range(&[x, alpha, beta])?;
+        let [x, alpha, beta] = numbers.judged()?;
         let result = sd::weibull_dist_kernel(x, alpha, beta, cumulative);
         // The cumulative's subnormal results are Excel's own, negative ones included (dc-7me49).
         if cumulative { out_with_subnormal(s, result) } else { out(s, result) }
     }
     62 weibull |s, a, sv| {
-        let [x, alpha, beta] = nums_as_stored::<3>(s, a)?;
+        let numbers = read(s, a)?;
         let cumulative = flag(s, a, 3)?;
-        none_past_range(&[x, alpha, beta])?;
+        let [x, alpha, beta] = numbers.judged()?;
         let result = sd::weibull_kernel(x, alpha, beta, cumulative);
         if cumulative { out_with_subnormal(s, result) } else { out(s, result) }
     }
     63 expon_dist |s, a, sv| {
-        let [x, lambda] = nums::<2>(s, a)?;
-        out(s, dd::expon_dist_kernel(x, lambda, flag(s, a, 2)?))
+        let numbers = read(s, a)?;
+        let cumulative = flag(s, a, 2)?;
+        let [x, lambda] = numbers.judged()?;
+        out(s, dd::expon_dist_kernel(x, lambda, cumulative))
     }
     64 expondist |s, a, sv| {
-        let [x, lambda] = nums::<2>(s, a)?;
-        out(s, dd::expon_dist_kernel(x, lambda, flag(s, a, 2)?))
+        let numbers = read(s, a)?;
+        let cumulative = flag(s, a, 2)?;
+        let [x, lambda] = numbers.judged()?;
+        out(s, dd::expon_dist_kernel(x, lambda, cumulative))
     }
     // The discrete distributions.
     70 binom_dist |s, a, sv| {
-        let [n, t, p] = nums::<3>(s, a)?;
-        out_with_subnormal(s, dd::binom_dist_kernel(n, t, p, flag(s, a, 3)?))
+        let numbers = read(s, a)?;
+        let cumulative = flag(s, a, 3)?;
+        let [n, t, p] = numbers.judged()?;
+        out_with_subnormal(s, dd::binom_dist_kernel(n, t, p, cumulative))
     }
     71 binomdist |s, a, sv| {
-        let [n, t, p] = nums::<3>(s, a)?;
-        out_with_subnormal(s, dd::binom_dist_kernel(n, t, p, flag(s, a, 3)?))
+        let numbers = read(s, a)?;
+        let cumulative = flag(s, a, 3)?;
+        let [n, t, p] = numbers.judged()?;
+        out_with_subnormal(s, dd::binom_dist_kernel(n, t, p, cumulative))
     }
     72 binom_dist_range |s, a, sv| {
-        let [t, p, n] = nums::<3>(s, a)?;
-        let n2 = if given(a, 3) { Some(num(s, a, 3)?) } else { None };
+        // The second count left out is the first.
+        let numbers = read(s, a)?;
+        let last = given(a, 3).then(|| read_given(s, a, 3, [0.0])).transpose()?;
+        let [t, p, n] = numbers.judged()?;
+        let n2 = last.map(Read::judged).transpose()?.map(|[n2]| n2);
         out_with_subnormal(s, dd::binom_dist_range_kernel(t, p, n, n2))
     }
     73 binom_inv |s, a, sv| {
-        let [t, p, alpha] = nums::<3>(s, a)?;
+        let [t, p, alpha] = read(s, a)?.judged()?;
         out(s, dd::binom_inv_kernel(t, p, alpha))
     }
     74 critbinom |s, a, sv| {
-        let [t, p, alpha] = nums::<3>(s, a)?;
+        let [t, p, alpha] = read(s, a)?.judged()?;
         out(s, dd::binom_inv_kernel(t, p, alpha))
     }
-    // POISSON.DIST and POISSON read every argument before judging a number past the double range,
-    // as GAMMA.DIST, LOGNORM.DIST and WEIBULL do ([`none_past_range`]): with B2 =
-    // ROUND(8E+307*2,-308), A2 = "text", A4 = 1/0 and A5 = NA(), `=POISSON(B2,1,A4)` is #DIV/0!,
-    // `=POISSON(1,B2,A2)` is #VALUE! and `=POISSON.DIST(B2,1,A5)` is #N/A (cfr2 flag-237..239).
     75 poisson_dist |s, a, sv| {
-        let [x, m] = nums_as_stored::<2>(s, a)?;
+        let numbers = read(s, a)?;
         let cumulative = flag(s, a, 2)?;
-        none_past_range(&[x, m])?;
+        let [x, m] = numbers.judged()?;
         out_with_subnormal(s, dd::poisson_dist_kernel(x, m, cumulative))
     }
     76 poisson |s, a, sv| {
-        let [x, m] = nums_as_stored::<2>(s, a)?;
+        let numbers = read(s, a)?;
         let cumulative = flag(s, a, 2)?;
-        none_past_range(&[x, m])?;
+        let [x, m] = numbers.judged()?;
         out_with_subnormal(s, dd::poisson_dist_kernel(x, m, cumulative))
     }
-    // HYPGEOM.DIST and HYPGEOMDIST read every argument before judging a number past the double
-    // range ([`none_past_range`]), as CHISQ.DIST, GAMMA.DIST, LOGNORM.DIST, POISSON.DIST, T.DIST
-    // and WEIBULL.DIST do: with A1 = ROUND(8E+307*2,-308), `=HYPGEOM.DIST(A1,4,5,10,"bad")` is
-    // #VALUE! and `=HYPGEOMDIST(A1,4,5,1/0)` is #DIV/0! (cfr2 flag-448).
     77 hypgeom_dist |s, a, sv| {
-        let [ss, ns, ps, np] = nums_as_stored::<4>(s, a)?;
+        let numbers = read(s, a)?;
         let cumulative = flag(s, a, 4)?;
-        none_past_range(&[ss, ns, ps, np])?;
+        let [ss, ns, ps, np] = numbers.judged()?;
         out(s, dd::hypergeom_dist_kernel(ss, ns, ps, np, cumulative))
     }
     78 hypgeomdist |s, a, sv| {
-        let [ss, ns, ps, np] = nums_as_stored::<4>(s, a)?;
-        none_past_range(&[ss, ns, ps, np])?;
+        let [ss, ns, ps, np] = read(s, a)?.judged()?;
         out(s, dd::hypergeom_dist_kernel(ss, ns, ps, np, false))
     }
     79 negbinom_dist |s, a, sv| {
-        let [f, n, p] = nums::<3>(s, a)?;
-        out_with_subnormal(s, dd::negbinom_dist_kernel(f, n, p, flag(s, a, 3)?))
+        let numbers = read(s, a)?;
+        let cumulative = flag(s, a, 3)?;
+        let [f, n, p] = numbers.judged()?;
+        out_with_subnormal(s, dd::negbinom_dist_kernel(f, n, p, cumulative))
     }
     80 negbinomdist |s, a, sv| {
-        let [f, n, p] = nums::<3>(s, a)?;
+        let [f, n, p] = read(s, a)?.judged()?;
         out_with_subnormal(s, dd::negbinom_dist_kernel(f, n, p, false))
     }
     // The error function.
@@ -626,15 +562,8 @@ fn t_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
     // Excel checks single-cell samples before scalar options; errors inside a
     // larger range are read only after both options have been validated.
     arrays_first(site, a, &[0, 1], sv)?;
-    let option = |index| -> Step<i32> {
-        let value = num(site, a, index)?;
-        if !value.is_finite() {
-            return fail(WorksheetErrorCode::Num);
-        }
-        Ok(crate::ported::text_kernels::date_integer_floor(value) as i32)
-    };
-    let tails = option(2)?;
-    let kind = option(3)?;
+    let options: [f64; 2] = read_given(site, a, 2, [0.0, 0.0])?.judged()?;
+    let [tails, kind] = options.map(|value| crate::ported::text_kernels::date_integer_floor(value) as i32);
     if !matches!(tails, 1 | 2) {
         return fail(WorksheetErrorCode::Num);
     }

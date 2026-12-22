@@ -36,6 +36,9 @@ pub(crate) fn capabilities(state: &State) -> Capabilities {
         read_only: state.read_only,
         supported,
         platform_reserved_chords: Vec::new(),
+        // Who a connection is and what it may write is the connection's to say, in its Welcome.
+        origin: None,
+        write: None,
     }
 }
 
@@ -516,6 +519,8 @@ pub(crate) fn invalidated(
         WorkbookQuery::DefinedName { .. } => authored,
         WorkbookQuery::ValidationSettings { .. } => authored,
         WorkbookQuery::CellFormat { .. } => authored || recalculated,
+        // Protection can change without an authored edit (a macro's Protect), and the answer is two lookups.
+        WorkbookQuery::EditPermissions { .. } => true,
         WorkbookQuery::FormatSample { .. } => authored || recalculated,
         WorkbookQuery::SpecialCells { .. } => authored || recalculated,
         WorkbookQuery::Find { .. } | WorkbookQuery::FindNext { .. } => authored || recalculated,
@@ -1190,6 +1195,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                     visible: visible(sheet),
                     worksheet: sheet.kind() == SheetKind::Worksheet,
                     chart: sheet.kind() == SheetKind::Chart,
+                    visibility: Some(crate::inventory::visibility(sheet.visibility())),
                 }).collect(),
                 chart_sheet: held.active_chart().map(Sheet::of),
                 edited: stamp.model != state.saved_at.model,
@@ -1387,6 +1393,10 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         }
         WorkbookQuery::CellFormat { areas, active } => {
             query::CellFormatFor::encode(&crate::cell_format::facts(state, areas, *active, budget, || meter.work(1, 0, 0))?)?
+        }
+        WorkbookQuery::EditPermissions { areas, active } => {
+            meter.work(1, 0, 0)?;
+            query::EditPermissionsFor::encode(&crate::batch::edit_permissions(state, areas, *active)?)?
         }
         WorkbookQuery::ValidationRule { selected } => {
             let rule = crate::validation_rule::facts(host, grid_area(*selected)?, || meter.work(1, 0, 0))?;

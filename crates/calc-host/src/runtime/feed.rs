@@ -58,6 +58,8 @@ pub enum AppCommand {
     MarkCopy(MarkedCopy),
     /// `Application.CutCopyMode = False`, or a pasted cut: nothing is marked any more.
     ClearMark,
+    /// Esc on the page: nothing is marked any more, and the page keeps its own copy to paste again.
+    Unmark,
 }
 
 /// What a `Range.Copy` or `Range.Cut` left: the area marked and the snapshot a paste writes.
@@ -73,14 +75,21 @@ impl std::fmt::Debug for MarkedCopy {
 }
 
 impl MarkedCopy {
-    /// One immutable snapshot per source sheet. The active sheet supplies the visible mark.
-    pub fn from_page(snapshots: Vec<calc_host_copy::CopySnapshot>, page: clipboard::PageCopy) -> Option<Self> {
+    /// What a page showing workbook `workbook` of the runtime copied or cut: one immutable snapshot per source
+    /// sheet. The active sheet supplies the visible mark.
+    pub fn from_page(
+        workbook: u64,
+        snapshots: Vec<calc_host_copy::CopySnapshot>,
+        page: clipboard::PageCopy,
+        cut: bool,
+    ) -> Option<Self> {
         let area = snapshots.first()?.area();
-        Some(Self::new(area, clipboard::Clip::from_page(snapshots, page)))
+        Some(Self::new(workbook, area, clipboard::Clip::from_page(snapshots, page, cut)))
     }
 
-    pub(crate) fn new(area: GridArea, clip: clipboard::Clip) -> Self {
+    pub(crate) fn new(workbook: u64, area: GridArea, clip: clipboard::Clip) -> Self {
         let area = MarkedArea {
+            workbook,
             sheet: area.sheet(),
             top: area.first().row(),
             left: area.first().column(),
@@ -95,6 +104,8 @@ impl MarkedCopy {
 /// The marked area of a copy or cut, in 1-based rows and columns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MarkedArea {
+    /// The runtime's identity of the workbook that holds the sheet: sheet identities repeat between workbooks.
+    pub workbook: u64,
     /// The sheet.
     pub sheet: SheetId,
     /// First row.
@@ -171,10 +182,12 @@ pub struct Subscription {
 }
 
 impl Subscription {
-    /// Whether this subscriber has buffered events or a ScreenUpdating transition.
+    /// Whether [`Self::next_batch`] would release anything now. View events held back while `ScreenUpdating` is
+    /// False do not count.
     pub fn has_pending(&self) -> bool {
-        !self.queue.borrow().is_empty()
-            || self.told_screen_updating.get() != self.screen_updating.get()
+        let now = self.screen_updating.get();
+        self.told_screen_updating.get() != now
+            || self.queue.borrow().iter().any(|entry| now || !entry.event.is_view())
     }
 
     /// The events since the last call, in order. While `ScreenUpdating` is False the view events stay queued
@@ -211,11 +224,38 @@ impl HostRuntime {
     }
 
     /// What the marked copy holds when a page's Copy left it: the page's token and the snapshots a paste writes.
-    /// `None` with nothing marked, or when the mark is a macro's `Range.Copy` (which no page can paste).
+    /// `None` with nothing marked, or when the mark is a macro's `Range.Copy` no page has taken over
+    /// ([`Self::give_copy_to_page`]).
     pub fn page_copy(&self) -> Option<(clipboard::PageCopy, Rc<[crate::CopySnapshot]>)> {
         let clipboard = self.app.clipboard.borrow();
-        let clip = clipboard.as_ref()?;
+        let clip = clipboard.as_ref().filter(|clip| !clip.is_cut())?;
         Some((clip.page()?.clone(), clip.snapshots()))
+    }
+
+    /// The number of the page copy or cut that is held, `None` when anyone else made what is held.
+    pub fn page_copy_id(&self) -> Option<u64> {
+        Some(self.app.clipboard.borrow().as_ref()?.page()?.id)
+    }
+
+    /// Give the marked copy to a page, whoever made it: `page` becomes its token and its snapshots stay. `false` when
+    /// no copy is marked. What is marked does not change, so the feed says nothing.
+    pub fn give_copy_to_page(&self, page: clipboard::PageCopy) -> bool {
+        let mut clipboard = self.app.clipboard.borrow_mut();
+        let Some(clip) = clipboard.as_mut().filter(|clip| !clip.is_cut() && clip.marked().is_some()) else {
+            return false;
+        };
+        clip.give_to(page);
+        true
+    }
+
+    /// `Application.StatusBar`: the text set, or `None` for the default status.
+    pub fn status_bar(&self) -> Option<String> {
+        self.app.status_bar.borrow().clone()
+    }
+
+    /// The copy or cut that is marked now, whichever face made it.
+    pub fn marked_copy(&self) -> Option<MarkedArea> {
+        self.app.clipboard.borrow().as_ref()?.marked()
     }
 
     pub(crate) fn publish(&self, actor: Actor, event: RuntimeEvent) {
@@ -298,7 +338,8 @@ impl HostRuntime {
                 }
                 None
             }
-            AppCommand::MarkCopy(MarkedCopy { area, clip }) => {
+            AppCommand::MarkCopy(MarkedCopy { area, mut clip }) => {
+                clip.mark(area);
                 *self.app.clipboard.borrow_mut() = Some(clip);
                 Some(RuntimeEvent::CopyMark(Some(area)))
             }
@@ -308,6 +349,14 @@ impl HostRuntime {
                 .borrow_mut()
                 .take()
                 .map(|_| RuntimeEvent::CopyMark(None)),
+            AppCommand::Unmark => {
+                let mut held = self.app.clipboard.borrow_mut();
+                let marked = held.as_ref().is_some_and(|clip| clip.marked().is_some());
+                if held.as_mut().is_some_and(|clip| !clip.unmark()) {
+                    *held = None;
+                }
+                marked.then_some(RuntimeEvent::CopyMark(None))
+            }
         };
         if let Some(event) = event {
             self.publish(actor, event);

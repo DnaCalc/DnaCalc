@@ -1,7 +1,8 @@
 //! Portable validation for declarative skins and pages.
 
+use crate::blocks::{Blocks, Placement};
 use crate::commands::{Keymap, KeymapError};
-use calc_skin::{Bound, Page, SkinManifest};
+use calc_skin::{Arrangement, Bound, Page, SkinManifest, ViewId};
 use dna_strand::theme::{Density, Theme};
 use dna_strand::{ContrastReading, ResolvedTheme, SANCTIONED_PAIRS, ThemeError};
 use std::collections::{BTreeMap, BTreeSet};
@@ -10,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub enum Document {
     Skin(Box<SkinManifest>),
     Page(Page),
+    Arrangement(Arrangement),
 }
 
 #[derive(Debug)]
@@ -56,7 +58,22 @@ pub fn validate(source: &str) -> Result<Validated, String> {
                 contrast_pairs: 0,
             })
         }
-        _ => Err("The schema must be dna.skin/1 or dna.page/1".into()),
+        Some("dna.arrangement/1") => {
+            let arrangement: Arrangement = serde_json::from_str(source).map_err(|error| error.to_string())?;
+            let faults = arrangement_faults(&arrangement);
+            if !faults.is_empty() {
+                return Err(faults.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"));
+            }
+            Ok(Validated {
+                document: Document::Arrangement(arrangement),
+                theme: None,
+                density: None,
+                colours: BTreeMap::new(),
+                formula_size_px: None,
+                contrast_pairs: 0,
+            })
+        }
+        _ => Err("The schema must be dna.skin/1, dna.page/1 or dna.arrangement/1".into()),
     }
 }
 
@@ -111,7 +128,12 @@ fn validate_skin(manifest: SkinManifest, source: &str) -> Result<Validated, Stri
         }
     }
     for (id, page) in &manifest.pages {
-        validate_page(page).map_err(|reason| format!("Page {id} · {reason}"))?;
+        let placement = Placement {
+            requires: Some(&manifest.requires.extensions),
+            ..Placement::page()
+        };
+        validate_page_in(page, &Blocks::standard(), placement)
+            .map_err(|reason| format!("Page {id} · {reason}"))?;
     }
     Ok(Validated {
         document: Document::Skin(Box::new(manifest)),
@@ -330,41 +352,19 @@ pub fn keymap_error(error: KeymapError) -> String {
 }
 
 /// Checks the structure of a typed Page declaration.
+/// Checks a page that stands alone against the published blocks. The message is the first fault, with
+/// the path to it.
 pub fn validate_page(page: &Page) -> Result<(), String> {
-    if page.title.trim().is_empty() {
-        return Err("A page needs a title".into());
+    validate_page_in(page, &Blocks::standard(), Placement::page())
+}
+
+/// Checks a page against the given blocks where it is being placed. The command line and the page both
+/// come through here, so they refuse the same document for the same reason.
+pub fn validate_page_in(page: &Page, blocks: &Blocks, placement: Placement<'_>) -> Result<(), String> {
+    match blocks.page_faults(page, placement).first() {
+        Some(fault) => Err(fault.to_string()),
+        None => Ok(()),
     }
-    let mut seen = BTreeSet::new();
-    page.root.try_for_each_part(&mut |id, component, slots| {
-        if id.trim().is_empty() || !seen.insert(id.to_owned()) {
-            return Err(format!("Invalid or duplicate page part {id}"));
-        }
-        if component.trim().is_empty() {
-            return Err(format!("Page part {id} needs a component"));
-        }
-        if slots.values().any(|bound| bound.address.trim().is_empty()) {
-            return Err(format!("Page part {id} has an empty source address"));
-        }
-        let required = match component {
-            "input" | "value" => Some("value"),
-            "data-frame" | "notebook-excerpt" => Some("rows"),
-            "chart" => Some("object"),
-            _ => None,
-        };
-        if let Some(slot) = required
-            && !slots.contains_key(slot)
-        {
-            return Err(format!("Page part {id} needs the {slot} binding"));
-        }
-        if component == "clock" {
-            for slot in ["tick", "rate", "running", "step", "reset", "stopped"] {
-                if !slots.contains_key(slot) {
-                    return Err(format!("Page part {id} needs the {slot} binding"));
-                }
-            }
-        }
-        Ok(())
-    })
 }
 
 pub fn bindings(document: &Document) -> Vec<&Bound> {
@@ -376,6 +376,7 @@ pub fn bindings(document: &Document) -> Vec<&Bound> {
             }
         }
         Document::Page(page) => collect_bindings(page, &mut bindings),
+        Document::Arrangement(_) => {}
     }
     bindings
 }
@@ -386,6 +387,271 @@ fn collect_bindings<'a>(page: &'a Page, out: &mut Vec<&'a Bound>) {
             out.extend(slots.values());
             Ok(())
         });
+}
+
+/// One stage an installation has registered, in its stable installation order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InstalledStage {
+    pub id: ViewId,
+    /// An installed Custom view (`dna.view/1`), which `include_installed` appends.
+    pub custom: bool,
+    /// Whether it can be mounted now. A view whose extension is missing is registered and not usable.
+    pub usable: bool,
+}
+
+/// What an arrangement is checked and resolved against. The host supplies it: no document can.
+#[derive(Clone, Copy, Debug)]
+pub struct Installation<'a> {
+    pub stages: &'a [InstalledStage],
+    /// The registered dock commands.
+    pub tools: &'a [&'a str],
+    /// The installation holds its arrangement: the person cannot leave or amend it.
+    pub locked: bool,
+}
+
+/// What is wrong with an arrangement, by the JSON path of the member at fault.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArrangementIssue {
+    pub path: String,
+    pub fault: ArrangementFault,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ArrangementFault {
+    /// `id` is not a lowercase slug.
+    BadId,
+    BlankName,
+    /// `views` is empty.
+    NoViews,
+    /// The view or tool is listed already, at this index.
+    Duplicate { id: String, first_at: usize },
+    /// `first` is not one of `views`.
+    FirstNotListed { first: String },
+    /// A dock command is listed as a stage.
+    ToolAsStage { id: String },
+    /// A stage is listed as a tool.
+    StageAsTool { id: String },
+    /// Nothing registered has this ID.
+    UnknownView { id: String },
+    UnknownTool { id: String },
+    /// Registered, and it cannot be mounted now.
+    Unusable { id: String },
+    /// `first` cannot open, so the window opens on `used`.
+    FirstReplaced { first: String, used: String },
+    /// `first` cannot open and the arrangement allows no other view.
+    FirstPinned { first: String },
+    /// No listed view can open. `recovered` is the view opened in their place, when the installation allows one.
+    NothingUsable { recovered: Option<String> },
+}
+
+impl std::fmt::Display for ArrangementIssue {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use ArrangementFault::*;
+        write!(out, "{} · ", self.path)?;
+        match &self.fault {
+            BadId => write!(out, "The ID must be lowercase letters and digits, joined by single hyphens or dots"),
+            BlankName => write!(out, "An arrangement needs a name"),
+            NoViews => write!(out, "An arrangement needs at least one view"),
+            Duplicate { id, first_at } => write!(out, "{id} is already listed at index {first_at}"),
+            FirstNotListed { first } => write!(out, "{first} is not one of the views"),
+            ToolAsStage { id } => write!(out, "{id} is a tool and cannot be a view: list it under tools"),
+            StageAsTool { id } => write!(out, "{id} is a view and cannot be a tool: list it under views"),
+            UnknownView { id } => write!(out, "No installed view is called {id}"),
+            UnknownTool { id } => write!(out, "No installed tool is called {id}"),
+            Unusable { id } => write!(out, "{id} is installed and cannot open now"),
+            FirstReplaced { first, used } => write!(out, "{first} cannot open, so the window opens on {used}"),
+            FirstPinned { first } => write!(out, "{first} cannot open and the arrangement allows no other view"),
+            NothingUsable { recovered: Some(view) } => write!(out, "None of the views can open, so the window opens on {view}"),
+            NothingUsable { recovered: None } => write!(out, "None of the views can open"),
+        }
+    }
+}
+
+fn issue(path: impl Into<String>, fault: ArrangementFault) -> ArrangementIssue {
+    ArrangementIssue { path: path.into(), fault }
+}
+
+/// Lowercase letters and digits in runs joined by single `-` or `.`, at most 64 bytes.
+fn is_slug(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id.split(['-', '.']).all(|run| !run.is_empty() && run.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit()))
+}
+
+/// What can be said of the document alone: its ID and name, an empty or repeated list, and a `first` that
+/// is not listed. Every fault is reported, in document order.
+pub fn arrangement_faults(arrangement: &Arrangement) -> Vec<ArrangementIssue> {
+    let mut issues = Vec::new();
+    if !is_slug(&arrangement.id) {
+        issues.push(issue("id", ArrangementFault::BadId));
+    }
+    if arrangement.name.trim().is_empty() {
+        issues.push(issue("name", ArrangementFault::BlankName));
+    }
+    if arrangement.views.is_empty() {
+        issues.push(issue("views", ArrangementFault::NoViews));
+    }
+    let views: Vec<&str> = arrangement.views.iter().map(|view| view.0.as_str()).collect();
+    let tools: Vec<&str> = arrangement.tools.iter().map(String::as_str).collect();
+    for (member, list) in [("views", &views), ("tools", &tools)] {
+        for (index, id) in list.iter().enumerate() {
+            if let Some(first_at) = list[..index].iter().position(|earlier| earlier == id) {
+                issues.push(issue(format!("{member}[{index}]"), ArrangementFault::Duplicate { id: (*id).into(), first_at }));
+            }
+        }
+    }
+    if !views.is_empty() && !views.contains(&arrangement.first.0.as_str()) {
+        issues.push(issue("first", ArrangementFault::FirstNotListed { first: arrangement.first.0.clone() }));
+    }
+    issues
+}
+
+/// The check made before an arrangement is saved: the document's own faults, and every reference that names
+/// nothing installed or names a thing of the other kind. A view that is installed and cannot open now may be
+/// saved; it is reported when the arrangement is resolved.
+pub fn check_arrangement(arrangement: &Arrangement, installation: &Installation) -> Result<(), Vec<ArrangementIssue>> {
+    let mut issues = arrangement_faults(arrangement);
+    let stage = |id: &str| installation.stages.iter().any(|stage| stage.id.0 == id);
+    let tool = |id: &str| installation.tools.contains(&id);
+    for (index, view) in arrangement.views.iter().enumerate() {
+        let id = view.0.clone();
+        if !stage(&id) {
+            let fault = if tool(&id) { ArrangementFault::ToolAsStage { id } } else { ArrangementFault::UnknownView { id } };
+            issues.push(issue(format!("views[{index}]"), fault));
+        }
+    }
+    for (index, id) in arrangement.tools.iter().enumerate() {
+        if !tool(id) {
+            let id = id.clone();
+            let fault = if stage(&id) { ArrangementFault::StageAsTool { id } } else { ArrangementFault::UnknownTool { id } };
+            issues.push(issue(format!("tools[{index}]"), fault));
+        }
+    }
+    if issues.is_empty() { Ok(()) } else { Err(issues) }
+}
+
+/// One view of a resolved arrangement. A view that cannot open keeps its place, so the reference can be repaired.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArrangedView {
+    pub id: ViewId,
+    pub usable: bool,
+}
+
+/// An arrangement as one installation can show it now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResolvedArrangement {
+    /// The arrangement's views, then the installed Custom views it includes, then a recovered view if one
+    /// had to be added.
+    pub entries: Vec<ArrangedView>,
+    /// The stage a window opens on. `None` when nothing may open: the shell shows the issues instead.
+    pub first: Option<ViewId>,
+    /// The tools that are installed, in the arrangement's order.
+    pub tools: Vec<String>,
+    /// The person can move between the usable entries.
+    pub can_switch: bool,
+    /// The person can change the arrangement from this window.
+    pub can_configure: bool,
+    pub locked: bool,
+    /// A route back to arranging stays reachable whatever the document says: true unless the installation is
+    /// locked. A personal document cannot switch this off.
+    pub recovery: bool,
+    pub issues: Vec<ArrangementIssue>,
+}
+
+impl ResolvedArrangement {
+    /// The stages a window may mount: every usable entry when the person can switch, otherwise `first` alone.
+    pub fn stages(&self) -> impl Iterator<Item = &ViewId> {
+        self.entries
+            .iter()
+            .filter(|entry| entry.usable && (self.can_switch || Some(&entry.id) == self.first.as_ref()))
+            .map(|entry| &entry.id)
+    }
+}
+
+/// Resolve an arrangement against what is installed now. It never fails: what cannot be shown is reported in
+/// `issues` and keeps its place in `entries`.
+///
+/// When `first` cannot open, the first usable entry opens instead if the person could have reached it anyway
+/// (switching is on) or the installation is unlocked. A locked arrangement without switching stays pinned and
+/// opens nothing. When no entry can open, an unlocked installation opens Classic, or failing that its first
+/// usable built-in view, and offers configuring; a locked one opens nothing.
+pub fn resolve_arrangement(arrangement: &Arrangement, installation: &Installation) -> ResolvedArrangement {
+    let mut issues = arrangement_faults(arrangement);
+    let installed = |id: &str| installation.stages.iter().find(|stage| stage.id.0 == id);
+    let mut entries: Vec<ArrangedView> = Vec::new();
+    for (index, view) in arrangement.views.iter().enumerate() {
+        if entries.iter().any(|entry| entry.id == *view) {
+            continue;
+        }
+        let id = view.0.clone();
+        let fault = match installed(&id) {
+            Some(stage) if stage.usable => None,
+            Some(_) => Some(ArrangementFault::Unusable { id }),
+            None if installation.tools.contains(&id.as_str()) => Some(ArrangementFault::ToolAsStage { id }),
+            None => Some(ArrangementFault::UnknownView { id }),
+        };
+        entries.push(ArrangedView { id: view.clone(), usable: fault.is_none() });
+        issues.extend(fault.map(|fault| issue(format!("views[{index}]"), fault)));
+    }
+    if arrangement.include_installed {
+        for stage in installation.stages.iter().filter(|stage| stage.custom) {
+            if !entries.iter().any(|entry| entry.id == stage.id) {
+                entries.push(ArrangedView { id: stage.id.clone(), usable: stage.usable });
+            }
+        }
+    }
+    let mut tools: Vec<String> = Vec::new();
+    for (index, id) in arrangement.tools.iter().enumerate() {
+        if tools.contains(id) {
+            continue;
+        }
+        if installation.tools.contains(&id.as_str()) {
+            tools.push(id.clone());
+        } else {
+            let id = id.clone();
+            let fault = if installed(&id).is_some() { ArrangementFault::StageAsTool { id } } else { ArrangementFault::UnknownTool { id } };
+            issues.push(issue(format!("tools[{index}]"), fault));
+        }
+    }
+
+    let usable = |entries: &[ArrangedView], id: &ViewId| entries.iter().any(|entry| entry.usable && entry.id == *id);
+    let mut can_configure = arrangement.configure;
+    let first = if usable(&entries, &arrangement.first) {
+        Some(arrangement.first.clone())
+    } else if let Some(other) = entries.iter().find(|entry| entry.usable).map(|entry| entry.id.clone()) {
+        if arrangement.switch || !installation.locked {
+            issues.push(issue("first", ArrangementFault::FirstReplaced { first: arrangement.first.0.clone(), used: other.0.clone() }));
+            Some(other)
+        } else {
+            issues.push(issue("first", ArrangementFault::FirstPinned { first: arrangement.first.0.clone() }));
+            None
+        }
+    } else {
+        let recovered = (!installation.locked)
+            .then(|| {
+                let open = |stage: &&InstalledStage| stage.usable && !stage.custom;
+                let classic = installation.stages.iter().filter(open).find(|stage| stage.id.0 == Arrangement::CLASSIC);
+                classic.or_else(|| installation.stages.iter().find(open)).map(|stage| stage.id.clone())
+            })
+            .flatten();
+        issues.push(issue("views", ArrangementFault::NothingUsable { recovered: recovered.as_ref().map(|id| id.0.clone()) }));
+        if let Some(view) = &recovered {
+            entries.push(ArrangedView { id: view.clone(), usable: true });
+            can_configure = true;
+        }
+        recovered
+    };
+    let open = entries.iter().filter(|entry| entry.usable).count();
+    ResolvedArrangement {
+        can_switch: arrangement.switch && first.is_some() && open > 1,
+        can_configure,
+        first,
+        entries,
+        tools,
+        locked: installation.locked,
+        recovery: !installation.locked,
+        issues,
+    }
 }
 
 #[cfg(test)]
@@ -455,5 +721,286 @@ mod tests {
                 .all(|pair| pair.passes())
         );
         assert!(super::validate(&source).is_ok());
+    }
+
+    use super::*;
+
+    fn stage(id: &str, custom: bool, usable: bool) -> InstalledStage {
+        InstalledStage { id: ViewId(id.into()), custom, usable }
+    }
+
+    /// The built-in views, then two installed Custom views, in installation order.
+    fn installed() -> Vec<InstalledStage> {
+        let mut stages: Vec<_> = Arrangement::BUILT_IN.iter().map(|id| stage(id, false, true)).collect();
+        stages.extend([stage("custom.ledger", true, true), stage("custom.audit", true, true)]);
+        stages
+    }
+
+    const TOOLS: &[&str] = &["explorer.dock"];
+
+    fn ids(views: &[&str]) -> Vec<ViewId> {
+        views.iter().map(|id| ViewId((*id).into())).collect()
+    }
+
+    fn open(resolved: &ResolvedArrangement) -> Vec<&str> {
+        resolved.stages().map(|id| id.0.as_str()).collect()
+    }
+
+    fn arrangement(source: &str) -> Result<Arrangement, String> {
+        validate(source).map(|valid| match valid.document {
+            Document::Arrangement(arrangement) => arrangement,
+            other => panic!("expected an arrangement, got {other:?}"),
+        })
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_qalo9__every_preset_round_trips_and_resolves_to_its_stages() {
+        let stages = installed();
+        let unlocked = Installation { stages: &stages, tools: TOOLS, locked: false };
+        let cases: Vec<(Arrangement, Vec<&str>, Option<&str>, Vec<&str>, bool, bool)> = vec![
+            (
+                Arrangement::default_preset(),
+                vec!["classic", "inspector", "notebook", "map", "app", "forms", "custom.ledger", "custom.audit"],
+                Some("classic"),
+                vec!["explorer.dock"],
+                true,
+                true,
+            ),
+            (Arrangement::classic_only(), vec!["classic"], Some("classic"), vec![], false, false),
+            (Arrangement::app_only(), vec!["app"], Some("app"), vec![], false, false),
+            (
+                Arrangement::chosen(ids(&["inspector", "classic"]), ViewId("inspector".into())),
+                vec!["inspector", "classic"],
+                Some("inspector"),
+                vec![],
+                true,
+                true,
+            ),
+            (
+                Arrangement::chosen(ids(&["custom.ledger"]), ViewId("custom.ledger".into())),
+                vec!["custom.ledger"],
+                Some("custom.ledger"),
+                vec![],
+                false,
+                true,
+            ),
+        ];
+        for (preset, stages_open, first, tools, can_switch, can_configure) in cases {
+            let source = serde_json::to_string_pretty(&preset).unwrap();
+            assert_eq!(arrangement(&source).as_ref(), Ok(&preset), "{source}");
+            assert_eq!(check_arrangement(&preset, &unlocked), Ok(()), "{}", preset.id);
+            let resolved = resolve_arrangement(&preset, &unlocked);
+            assert_eq!(open(&resolved), stages_open, "{}", preset.id);
+            assert_eq!(resolved.first.as_ref().map(|id| id.0.as_str()), first);
+            assert_eq!(resolved.tools, tools);
+            assert_eq!((resolved.can_switch, resolved.can_configure), (can_switch, can_configure), "{}", preset.id);
+            assert_eq!((resolved.locked, resolved.recovery, resolved.issues.len()), (false, true, 0));
+        }
+
+        // The plan's own example, with the members a preset leaves out when empty.
+        let accounts = arrangement(
+            r#"{ "schema": "dna.arrangement/1", "id": "accounts", "name": "Accounts",
+                 "views": ["classic", "custom.ledger", "app"], "first": "custom.ledger",
+                 "switch": true, "configure": true, "tools": ["explorer.dock"] }"#,
+        )
+        .unwrap();
+        assert!(!accounts.include_installed);
+        let resolved = resolve_arrangement(&accounts, &unlocked);
+        assert_eq!((open(&resolved), resolved.first.clone()), (vec!["classic", "custom.ledger", "app"], Some(ViewId("custom.ledger".into()))));
+        // Classic only and App only write neither optional member.
+        let written = serde_json::to_value(Arrangement::app_only()).unwrap();
+        assert!(written.get("tools").is_none() && written.get("include_installed").is_none(), "{written}");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_qalo9__default_appends_each_installed_custom_view_once_and_reordering_keeps_identity() {
+        let mut stages = installed();
+        let default = Arrangement::default_preset();
+        // A default that already names one Custom view does not list it twice.
+        let mut named = default.clone();
+        named.views.insert(1, ViewId("custom.audit".into()));
+        let unlocked = Installation { stages: &stages, tools: TOOLS, locked: false };
+        let resolved = resolve_arrangement(&named, &unlocked);
+        assert_eq!(open(&resolved), ["classic", "custom.audit", "inspector", "notebook", "map", "app", "forms", "custom.ledger"]);
+
+        // Installing another view appends it, after the ones installed before it.
+        stages.push(stage("custom.zeta", true, true));
+        let unlocked = Installation { stages: &stages, tools: TOOLS, locked: false };
+        let resolved = resolve_arrangement(&default, &unlocked);
+        assert_eq!(open(&resolved)[6..], ["custom.ledger", "custom.audit", "custom.zeta"]);
+        assert_eq!(resolved.entries.iter().filter(|entry| entry.id.0 == "custom.zeta").count(), 1);
+        // Without `include_installed` it stays out.
+        let chosen = Arrangement::chosen(ids(&["classic", "custom.ledger"]), ViewId("classic".into()));
+        assert_eq!(open(&resolve_arrangement(&chosen, &unlocked)), ["classic", "custom.ledger"]);
+
+        // A new order and a new name are the same arrangement.
+        let reordered = chosen.reordered(ids(&["custom.ledger", "classic"])).unwrap();
+        let renamed = Arrangement { name: "Ledger first".into(), ..reordered.clone() };
+        assert_eq!((reordered.id.as_str(), renamed.id.as_str(), &reordered.first), ("chosen", "chosen", &chosen.first));
+        assert_eq!(arrangement(&serde_json::to_string(&renamed).unwrap()), Ok(renamed.clone()));
+        let resolved = resolve_arrangement(&renamed, &unlocked);
+        assert_eq!((open(&resolved), resolved.first.clone()), (vec!["custom.ledger", "classic"], Some(ViewId("classic".into()))));
+        // Reordering neither adds nor drops a view.
+        assert_eq!(chosen.reordered(ids(&["classic"])), None);
+        assert_eq!(chosen.reordered(ids(&["classic", "map"])), None);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_qalo9__a_bad_document_is_told_where_and_why() {
+        let document = |members: &str| format!(r#"{{ "schema": "dna.arrangement/1", "id": "accounts", "name": "Accounts", {members} }}"#);
+        let cases = [
+            (
+                r#""views": [], "first": "classic", "switch": true, "configure": true"#,
+                "views · An arrangement needs at least one view",
+            ),
+            (
+                r#""views": ["classic", "map", "classic"], "first": "classic", "switch": true, "configure": true"#,
+                "views[2] · classic is already listed at index 0",
+            ),
+            (
+                r#""views": ["classic", "map"], "first": "notebook", "switch": true, "configure": true"#,
+                "first · notebook is not one of the views",
+            ),
+            (
+                r#""views": ["classic"], "first": "classic", "switch": true, "configure": true, "tools": ["explorer.dock", "explorer.dock"]"#,
+                "tools[1] · explorer.dock is already listed at index 0",
+            ),
+        ];
+        for (members, expected) in cases {
+            assert_eq!(arrangement(&document(members)).unwrap_err(), expected);
+        }
+        // Each required member is required, and a member written twice is refused.
+        for (members, expected) in [
+            (r#""views": ["classic"], "switch": true, "configure": true"#, "missing field `first`"),
+            (r#""views": ["classic"], "first": "classic", "configure": true"#, "missing field `switch`"),
+            (r#""views": ["classic"], "first": "classic", "switch": true"#, "missing field `configure`"),
+            (r#""first": "classic", "switch": true, "configure": true"#, "missing field `views`"),
+            (
+                r#""views": ["classic"], "views": ["map"], "first": "classic", "switch": true, "configure": true"#,
+                "duplicate field `views`",
+            ),
+            (r#""views": ["classic"], "first": "classic", "switch": "yes", "configure": true"#, "invalid type"),
+        ] {
+            let reason = arrangement(&document(members)).unwrap_err();
+            assert!(reason.contains(expected), "{reason}");
+        }
+        // The ID and the name, and every fault at once.
+        let both = arrangement(r#"{ "schema": "dna.arrangement/1", "id": "My Accounts", "name": " ", "views": [], "first": "x", "switch": true, "configure": true }"#);
+        assert_eq!(
+            both.unwrap_err(),
+            "id · The ID must be lowercase letters and digits, joined by single hyphens or dots\n\
+             name · An arrangement needs a name\n\
+             views · An arrangement needs at least one view"
+        );
+        for id in ["", "-a", "a--b", "a.", "Accounts", "a b", &"a".repeat(65)] {
+            assert!(!is_slug(id), "{id}");
+        }
+        for id in ["accounts", "classic-only", "team.accounts-2", &"a".repeat(64)] {
+            assert!(is_slug(id), "{id}");
+        }
+
+        // Against what is installed, at save: a tool listed as a stage, a stage as a tool, and names of nothing.
+        let stages = installed();
+        let unlocked = Installation { stages: &stages, tools: TOOLS, locked: false };
+        let mut wrong = Arrangement::chosen(ids(&["classic", "explorer.dock", "custom.gone"]), ViewId("classic".into()));
+        wrong.tools = vec!["map".into(), "explorer.pane".into()];
+        let faults: Vec<String> = check_arrangement(&wrong, &unlocked).unwrap_err().iter().map(ToString::to_string).collect();
+        assert_eq!(faults, [
+            "views[1] · explorer.dock is a tool and cannot be a view: list it under tools",
+            "views[2] · No installed view is called custom.gone",
+            "tools[0] · map is a view and cannot be a tool: list it under views",
+            "tools[1] · No installed tool is called explorer.pane",
+        ]);
+        // The tool never opens as a stage, and the references are kept for repair.
+        let resolved = resolve_arrangement(&wrong, &unlocked);
+        assert_eq!(open(&resolved), ["classic"]);
+        assert_eq!(resolved.entries.len(), 3);
+        assert!(resolved.tools.is_empty());
+        assert_eq!(resolved.issues.len(), 4);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_qalo9__a_missing_first_and_a_last_usable_entry_resolve_by_the_installations_lock() {
+        let view = |id: &str| Some(ViewId(id.into()));
+        let faults = |resolved: &ResolvedArrangement| resolved.issues.iter().map(|issue| issue.fault.clone()).collect::<Vec<_>>();
+        let unusable = |id: &str| ArrangementFault::Unusable { id: id.into() };
+        // The ledger view is installed and its extension is not, so it cannot open.
+        let mut stages = installed();
+        stages[6].usable = false;
+        let switching = Arrangement::chosen(ids(&["custom.ledger", "map", "classic"]), ViewId("custom.ledger".into()));
+        let pinned = Arrangement { switch: false, configure: false, ..switching.clone() };
+
+        for locked in [false, true] {
+            let installation = Installation { stages: &stages, tools: TOOLS, locked };
+            // Saving is allowed: the reference is to something installed.
+            assert_eq!(check_arrangement(&switching, &installation), Ok(()));
+
+            // Missing first, switching allowed: the next usable entry opens, locked or not.
+            let resolved = resolve_arrangement(&switching, &installation);
+            assert_eq!((resolved.first.clone(), open(&resolved), resolved.can_switch), (view("map"), vec!["map", "classic"], true));
+            assert_eq!(resolved.entries[0], ArrangedView { id: ViewId("custom.ledger".into()), usable: false });
+            assert_eq!(faults(&resolved), [
+                unusable("custom.ledger"),
+                ArrangementFault::FirstReplaced { first: "custom.ledger".into(), used: "map".into() },
+            ]);
+            assert_eq!((resolved.locked, resolved.recovery), (locked, !locked));
+
+            // Missing first, switching off: an unlocked install opens the next entry alone; a locked one stays
+            // pinned and opens nothing.
+            let resolved = resolve_arrangement(&pinned, &installation);
+            assert!(!resolved.can_switch && !resolved.can_configure);
+            match locked {
+                false => {
+                    assert_eq!((resolved.first.clone(), open(&resolved)), (view("map"), vec!["map"]));
+                    assert!(matches!(faults(&resolved)[1], ArrangementFault::FirstReplaced { .. }));
+                }
+                true => {
+                    assert_eq!((resolved.first.clone(), open(&resolved)), (None, Vec::<&str>::new()));
+                    assert_eq!(faults(&resolved)[1], ArrangementFault::FirstPinned { first: "custom.ledger".into() });
+                }
+            }
+        }
+
+        // One usable entry is left: it opens and there is nothing to switch to.
+        stages[3].usable = false;
+        let last = Installation { stages: &stages, tools: TOOLS, locked: true };
+        let resolved = resolve_arrangement(&switching, &last);
+        assert_eq!((resolved.first.clone(), open(&resolved), resolved.can_switch), (view("classic"), vec!["classic"], false));
+
+        // The last usable entry goes too.
+        let alone = Arrangement { switch: false, configure: false, ..Arrangement::chosen(ids(&["custom.ledger", "map"]), ViewId("map".into())) };
+        for locked in [false, true] {
+            let installation = Installation { stages: &stages, tools: TOOLS, locked };
+            let resolved = resolve_arrangement(&alone, &installation);
+            match locked {
+                // Unlocked: Classic opens in their place and arranging is offered, whatever the document says.
+                false => {
+                    assert_eq!((resolved.first.clone(), open(&resolved)), (view("classic"), vec!["classic"]));
+                    assert!(resolved.can_configure && resolved.recovery && !resolved.can_switch);
+                    assert_eq!(faults(&resolved)[2], ArrangementFault::NothingUsable { recovered: Some("classic".into()) });
+                    // The broken references keep their places ahead of the recovered view.
+                    assert_eq!(resolved.entries.iter().map(|entry| (entry.id.0.as_str(), entry.usable)).collect::<Vec<_>>(), [
+                        ("custom.ledger", false),
+                        ("map", false),
+                        ("classic", true),
+                    ]);
+                }
+                // Locked: nothing outside the allowed set opens.
+                true => {
+                    assert_eq!((resolved.first.clone(), open(&resolved)), (None, Vec::<&str>::new()));
+                    assert!(!resolved.can_configure && !resolved.recovery);
+                    assert_eq!(faults(&resolved)[2], ArrangementFault::NothingUsable { recovered: None });
+                    assert_eq!(resolved.issues[2].to_string(), "views · None of the views can open");
+                }
+            }
+        }
+        // With Classic gone too an unlocked install recovers on its first usable built-in view.
+        stages[0].usable = false;
+        let resolved = resolve_arrangement(&alone, &Installation { stages: &stages, tools: TOOLS, locked: false });
+        assert_eq!(resolved.first, view("inspector"));
     }
 }

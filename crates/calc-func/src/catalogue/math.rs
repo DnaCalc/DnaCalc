@@ -7,8 +7,8 @@
 //! POWER is the `^` operator's rule ([`super::arithmetic::raise`]).
 
 use super::kit::{
-    Grid, fail, given, num, num_as_stored, num_with_subnormal, out, out_matrix, out_text,
-    out_flushing_subnormal, out_with_subnormal, reject_logical, arrays_first, values,
+    Grid, Read, fail, given, num, num_as_stored, num_with_subnormal, out, out_matrix, out_text,
+    out_flushing_subnormal, out_with_subnormal, read, read_given, reject_logical, arrays_first, values,
 };
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::real_policy::ExcelRealPolicy;
@@ -110,8 +110,7 @@ fn counting(
     a: &[CalcValue],
     kernel: fn(f64, f64) -> Result<f64, WorksheetErrorCode>,
 ) -> Step<CalcValue> {
-    let n = num_as_stored(site, a, 0)?;
-    let k = num_as_stored(site, a, 1)?;
+    let [n, k] = read(site, a)?.stored();
     out(site, kernel(n, k))
 }
 
@@ -229,11 +228,10 @@ ported_shared_family! {
     26 ln |s, a, sv| { unary(s, a, k::ln_fn::ln_kernel) }
     27 log |s, a, sv| {
         // Omitting the base selects the decimal logarithm; a base left empty is 0.
-        let x = num(s, a, 0)?;
         if a.len() == 1 {
-            out(s, k::log10_fn::log10_kernel(x))
+            unary(s, a, k::log10_fn::log10_kernel)
         } else {
-            let base = num(s, a, 1)?;
+            let [x, base] = read(s, a)?.judged()?;
             out(s, k::log_fn::log_kernel(x, base))
         }
     }
@@ -322,9 +320,10 @@ ported_shared_family! {
         out_text(k::roman_fn::roman_kernel(n, form))
     }
     43 base |s, a, sv| {
-        let n = num(s, a, 0)?;
-        let radix = num(s, a, 1)?;
-        let min_length = if given(a, 2) { Some(num(s, a, 2)?) } else { None };
+        let numbers = read(s, a)?;
+        let min_length = given(a, 2).then(|| read_given(s, a, 2, [0.0])).transpose()?;
+        let [n, radix] = numbers.judged()?;
+        let min_length = min_length.map(Read::judged).transpose()?.map(|[length]| length);
         out_text(k::base_fn::base_kernel(n, radix, min_length))
     }
     44 decimal |s, a, sv| {
