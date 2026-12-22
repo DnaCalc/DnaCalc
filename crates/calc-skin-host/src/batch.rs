@@ -859,8 +859,10 @@ pub(crate) fn prepare(
                     }
                     let deleting = matches!(change, ModelChange::DeleteSheet { .. });
                     let chart = model.sheet_by_id(sheet).is_some_and(|tab| tab.kind() == calc_doc_model::SheetKind::Chart);
-                    if deleting && (chart || session.host().used_area(sheet).is_some()) {
-                        // Excel asks before it deletes a sheet that holds anything.
+                    let dialog = session.host().loaded().sheet(sheet).is_some_and(|tab| tab.preserved_kind() == Some("dialog sheet"));
+                    if deleting && (chart || dialog || session.host().used_area(sheet).is_some()) {
+                        // Excel asks before it deletes a worksheet that holds a value and any chart sheet. A dialog
+                        // sheet's contents are not shown here, so it asks too.
                         unconfirmed = !matches!(change, ModelChange::DeleteSheet { confirmed: true, .. });
                         warnings.push("This sheet will be permanently deleted. Do you want to continue?".into());
                     }

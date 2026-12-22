@@ -1701,6 +1701,10 @@ pub enum Operation {
     /// Mark one rectangle as cut, numbered with the page's copies, so that macros and other faces see it. The page
     /// moves the cells itself with [`ModelChange::MoveRange`]. The mark ends with the next change to the workbook.
     CutCells { workbook: WorkbookId, copy: u64, from: Area },
+    /// Take over the copy someone else marked (a macro's `Range.Copy`, another page's Copy), numbered with this
+    /// page's copies, so that [`ModelChange::PasteCopied`] can paste it as it was copied. `from` is the marked area
+    /// the page was told; refused when something else, or nothing, is marked by now.
+    TakeMarkedCopy { workbook: WorkbookId, copy: u64, from: Area },
     /// End the marked copy or cut, whoever made it. The page can still paste its own last copy.
     ClearCopyMark { workbook: WorkbookId },
     /// Pin the current publication for these page bindings without editing the workbook.

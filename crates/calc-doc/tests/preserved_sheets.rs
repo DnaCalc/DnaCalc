@@ -4,8 +4,8 @@
 //! (`make-fixture.py`): the worksheet Data, the chart sheet Chart1 (a column chart over
 //! Data!A1:B1), the dialog sheet Dialog1 and the worksheet After. Both kinds open as empty
 //! sheets of the model, so sheet positions, `SHEETS()` and sheet-scoped names count them; a save
-//! that leaves them alone keeps their parts byte for byte, and one that would change or remove
-//! one is refused.
+//! that leaves them alone keeps their parts byte for byte, one that would change a cell of one is
+//! refused, and one can be removed.
 
 #![allow(non_snake_case)]
 
@@ -17,7 +17,7 @@ use calc_doc::model::{
     StructuralChange, WorkbookOp,
 };
 use calc_doc::{SavePolicy, SaveRefusal, prepare_save, prepare_sheet_edit};
-use cdoc_m1_1_support::d1::{at, edited, load, number, part, save_model, save_untouched, sheet};
+use cdoc_m1_1_support::d1::{at, edited, load, number, part, part_text, replace_part, save_model, save_untouched, sheet};
 use std::sync::Arc;
 
 const XLSX: &[u8] = include_bytes!("fixtures/preserved_sheets/chart-and-dialog-sheets.xlsx");
@@ -128,7 +128,7 @@ fn preserved_sheets__a_save_keeps_both_parts_byte_for_byte() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn preserved_sheets__a_save_refuses_to_change_or_remove_them() {
+fn preserved_sheets__a_save_refuses_to_change_them_and_lets_them_go() {
     let loaded = load(XLSX);
     let refused = |model: Arc<ModelRoot>, expected: (&str, &str)| {
         match prepare_save(&loaded.snapshot(&model), &SavePolicy::default()) {
@@ -159,11 +159,11 @@ fn preserved_sheets__a_save_refuses_to_change_or_remove_them() {
         ),
         (DIALOG_PART, "dialog sheet"),
     );
-    // A chart sheet can go (dc-oxh8w.48), but the dialog sheet is still a preserved part that may name sheets.
-    refused(
-        sheet_edited(&loaded, SheetEdit::Remove { sheet: chart }),
-        (DIALOG_PART, "dialog sheet"),
-    );
+    // A chart sheet can go (dc-oxh8w.48), and the dialog sheet stays as it was.
+    let (saved, _) = save_model(&loaded, &sheet_edited(&loaded, SheetEdit::Remove { sheet: chart }));
+    assert_eq!(part(&saved, CHART_PART), None);
+    assert_eq!(part(&saved, DIALOG_PART), part(XLSX, DIALOG_PART));
+    assert_eq!(load(&saved).model().sheets().len(), 3);
     // Even another sheet's rename can invalidate references in preserved parts.
     let after = sheet(&loaded, "After");
     let name = SheetName::new(ExcelText::from_utf16_code_units(
@@ -172,6 +172,30 @@ fn preserved_sheets__a_save_refuses_to_change_or_remove_them() {
     .expect("a name");
     let model = sheet_edited(&loaded, SheetEdit::Rename { sheet: after, name });
     refused(model, (CHART_PART, "chart sheet"));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_hnb1m__a_dialog_sheets_controls_stay_unless_one_names_a_sheet() {
+    const CONTROLS: &[u8] = include_bytes!("fixtures/preserved_sheets/dialog-controls.xlsx");
+    const VML: &str = "xl/drawings/vmlDrawing1.vml";
+    const PROPERTY: &str = "xl/ctrlProps/ctrlProp1.xml";
+    let supported = |bytes: &[u8]| {
+        let loaded = load(bytes);
+        loaded.sheet_rename_metadata_supported(sheet(&loaded, "Dialog1"))
+    };
+    // The controls link a cell of the dialog itself and run a macro of the workbook.
+    assert!(supported(CONTROLS));
+    let vml = part_text(CONTROLS, VML);
+    let property = part_text(CONTROLS, PROPERTY);
+    for (name, changed) in [
+        (VML, vml.replace(">$A$1<", ">Data!$A$1<")),
+        (VML, vml.replace("<x:FmlaLink>$A$1</x:FmlaLink>", "<x:FmlaRange> 'My data'!$A$1:$A$9</x:FmlaRange>")),
+        (PROPERTY, property.replace("\"$A$1\"", "\"Data!$A$1\"")),
+        (PROPERTY, property.replace("fmlaLink=\"$A$1\"", "fmlaRange = 'Data!$A$1:$A$2'")),
+    ] {
+        assert!(!supported(&replace_part(CONTROLS, name, changed.as_bytes())), "{changed}");
+    }
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

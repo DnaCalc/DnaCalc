@@ -100,6 +100,8 @@ const MACRO_SHEET: &str = "http://schemas.microsoft.com/office/2006/relationship
 /// and reads no cell of them.
 const CHART_SHEET: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chartsheet";
+/// [`LoadedSheet::preserved_kind`] of a dialog sheet.
+pub(crate) const DIALOG_SHEET_KIND: &str = "dialog sheet";
 const DIALOG_SHEET: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/dialogsheet";
 const INTERNATIONAL_MACRO_SHEET: &str =
@@ -600,8 +602,59 @@ pub struct LoadedWorkbook {
     fixed_names: Vec<String>,
 }
 
+/// Whether a dialog sheet can hold a reference to a sheet by its name (dc-hnb1m). A save keeps its parts as they were
+/// read: its frame and controls in a VML drawing and their property parts. A control names cells by a linked cell, a
+/// list range or a text formula. A part of another kind counts, since what it holds is not known.
+fn dialog_names_a_sheet(package: &Package, sheet: &LoadedSheet) -> bool {
+    let mut parts = vec![sheet.part().name().to_owned()];
+    if let Some(rels) = package.relationships_of(Some(sheet.part().name())) {
+        for r in rels.items() {
+            match (r.kind.rsplit('/').next().unwrap_or(""), &r.resolved) {
+                ("printerSettings" | "image" | "customProperty", _) => {}
+                ("vmlDrawing" | "drawing" | "ctrlProp", Some(part)) => parts.push(part.clone()),
+                _ => return true,
+            }
+        }
+    }
+    parts.iter().any(|part| match package.read_part(part) {
+        Ok(bytes) => text_names_a_sheet(&String::from_utf8_lossy(&bytes)),
+        Err(_) => true,
+    })
+}
+
+/// Whether an attribute or element of `xml` that holds a reference or a click's target names a sheet. VML is not
+/// always well-formed XML, so the text is read as it stands. `[0]!Name` is a macro of the workbook itself.
+fn text_names_a_sheet(xml: &str) -> bool {
+    const REFERENCES: [&str; 9] = [
+        "fmlalink", "fmlarange", "fmlatxbx", "fmlapict", "fmlamacro", "linkedcell", "listfillrange", "textlink", "macro",
+    ];
+    let xml = xml.to_ascii_lowercase();
+    if ["hlinkclick", "hlinkhover", "<extlst", ":extlst"].iter().any(|held| xml.contains(held)) {
+        return true;
+    }
+    REFERENCES.iter().any(|name| {
+        xml.match_indices(name).any(|(at, _)| {
+            let rest = xml[at + name.len()..].trim_start();
+            let value = match rest.strip_prefix('=') {
+                Some(quoted) => {
+                    let quoted = quoted.trim_start();
+                    let Some(quote) = quoted.chars().next().filter(|quote| matches!(quote, '"' | '\'')) else {
+                        return false;
+                    };
+                    quoted[1..].split(quote).next()
+                }
+                None => rest.split_once('>').and_then(|(_, content)| content.split('<').next()),
+            };
+            value.is_some_and(|value| value.trim().trim_start_matches("[0]!").contains('!'))
+        })
+    })
+}
+
 /// [`LoadedWorkbook::sheet_rename_metadata_supported`] for one sheet of `package`.
 pub(crate) fn rename_metadata_supported(package: &Package, sheet: &LoadedSheet) -> bool {
+    if sheet.preserved_kind() == Some(DIALOG_SHEET_KIND) {
+        return !dialog_names_a_sheet(package, sheet);
+    }
     if let Some(rels) = package.relationships_of(Some(sheet.part().name())) {
         for r in rels.items() {
             let kind = r.kind.rsplit('/').next().unwrap_or("");
@@ -1029,7 +1082,8 @@ impl LoadedWorkbook {
     /// (dc-1nbp.17). Nothing moves, so drawings, charts, tables and notes stay; what stays refused
     /// is what can hold a sheet name this writer does not rewrite: hyperlinks, extension lists,
     /// OLE objects, controls, scenarios and the like, a drawing that links a shape's text or a
-    /// click to a cell or location, and relationships of other kinds (pivot tables).
+    /// click to a cell or location, and relationships of other kinds (pivot tables). A dialog sheet stays as it is
+    /// unless one of its controls names a sheet (dc-hnb1m).
     pub fn sheet_rename_metadata_supported(&self, sheet: SheetId) -> bool {
         let Some(sheet) = self.sheet(sheet) else {
             return true;
@@ -2326,7 +2380,7 @@ fn read_workbook(package: &Package, workbook: &str) -> Result<WorkbookPart, Load
             let macro_sheet = kind == MACRO_SHEET || kind == INTERNATIONAL_MACRO_SHEET;
             let preserved = match kind.as_str() {
                 CHART_SHEET => Some("chart sheet"),
-                DIALOG_SHEET => Some("dialog sheet"),
+                DIALOG_SHEET => Some(DIALOG_SHEET_KIND),
                 _ => None,
             };
             if kind != WORKSHEET && !macro_sheet && preserved.is_none() {

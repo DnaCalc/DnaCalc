@@ -40,7 +40,8 @@
 //! tools/excel-session/cell-context-limited.ps1, and one whose calculation Excel left pending
 //! (`{"outcome": "not-calculated", ...}`, tools/excel-session/cell-context-job.ps1), and one whose
 //! spill the Excel service did not read back (`"spill": {"unread": ...}`). `cargo xtask cells ask BATCH` puts
-//! a list of formulas to Excel and to this build at once ([`crate::cell_ask`]).
+//! a list of formulas to Excel and to this build at once ([`crate::cell_ask`]), and `cargo xtask cells
+//! work` takes one function from questions to a landed repair ([`crate::cell_work`]).
 use crate::cargo::Workspace;
 use crate::legacy::legacy_root;
 use calc_host::value::{CalcValue, CellKey, CoreRef, ExcelText, GridArea, SheetId};
@@ -1045,6 +1046,9 @@ fn run_on_this_thread(args: &[String]) -> ExitCode {
             }
         };
     }
+    if args.first().is_some_and(|verb| verb == "work") {
+        return crate::cell_work::run(&args[1..]);
+    }
     match run_inner(args) {
         Ok(code) => code,
         Err(e) => {
@@ -1087,6 +1091,11 @@ fn not_calculated(answer: &Value) -> bool {
 /// spill Excel made is not measured: counted on its own, never compared, never read as no spill.
 pub(crate) fn spill_unread(answer: &Value) -> bool {
     answer["spill"]["unread"].is_string()
+}
+
+/// Excel could not hold the layout as written.
+fn held_no_layout(answer: &Value) -> bool {
+    answer["value"].as_str().is_some_and(|v| v.starts_with("unread:"))
 }
 
 fn run_inner(args: &[String]) -> Result<ExitCode, String> {
@@ -1139,64 +1148,71 @@ fn run_inner(args: &[String]) -> Result<ExitCode, String> {
             }
         }
     }
-    for (_, set) in &cases {
-        for case in set["cases"].as_array().into_iter().flatten() {
-            if !judged(&functions, case) {
-                continue;
-            }
-            let function = case["function"].as_str().unwrap_or("?").to_owned();
-            let entry = counts.entry(function.clone()).or_default();
-            entry[0] += 1;
-            let key = format!(
-                "{}/{}",
-                set["family"].as_str().unwrap_or(""),
-                case["id"].as_str().unwrap_or("")
-            );
-            let Some((excel, locale, clock)) = by_id.get(&key) else {
-                entry[4] += 1;
-                continue;
-            };
-            // The answered case is judged as Excel saw it: its own layout, as recorded.
-            if excel["layout_sha"] != case["layout_sha"] {
-                entry[4] += 1;
-                continue;
-            }
-            // Excel could not hold the layout as written: a failure that no calculation fixes.
-            if excel["answer"]["value"]
-                .as_str()
-                .is_some_and(|v| v.starts_with("unread:"))
-            {
-                entry[3] += 1;
-                differences.push(json!({"id": key, "function": function, "excel": excel["answer"], "dna_calc": null}));
-                continue;
-            }
-            let ours = evaluate(excel, *locale, *clock)
-                .unwrap_or_else(|e| json!({"value": format!("fault:Layout:{e}"), "spill": null}));
-            let theirs = &excel["answer"];
-            if no_answer(theirs)
-                || excel_ended(theirs)
-                || not_calculated(theirs)
-                || spill_unread(theirs)
-            {
-                entry[if no_answer(theirs) {
-                    5
-                } else if excel_ended(theirs) {
-                    6
-                } else if not_calculated(theirs) {
-                    7
-                } else {
-                    8
-                }] += 1;
-                differences.push(json!({"id": key, "function": function, "formula": excel["formula"], "at": excel["at"], "excel": theirs, "dna_calc": ours}));
-                continue;
-            }
-            let refused = refused_answer(&ours) || refused_answer(theirs);
-            if !refused && ours == *theirs {
-                entry[1] += 1;
+    // The answered case of each case that is evaluated, and our answer to it, on several threads.
+    let key = |set: &Value, case: &Value| {
+        format!(
+            "{}/{}",
+            set["family"].as_str().unwrap_or(""),
+            case["id"].as_str().unwrap_or("")
+        )
+    };
+    let all = cases.iter().flat_map(|(_, set)| {
+        set["cases"].as_array().into_iter().flatten().map(move |case| (set, case))
+    });
+    let judged: Vec<(&Value, &Value)> = all.filter(|(_, case)| judged(&functions, case)).collect();
+    let mut ours = crate::cell_ask::in_parallel(judged.len(), |i| {
+        let (set, case) = judged[i];
+        let (excel, locale, clock) = by_id.get(&key(set, case))?;
+        // The answered case is judged as Excel saw it: its own layout, as recorded.
+        if excel["layout_sha"] != case["layout_sha"] || held_no_layout(&excel["answer"]) {
+            return None;
+        }
+        let fault = |e| json!({"value": format!("fault:Layout:{e}"), "spill": null});
+        Some(evaluate(excel, *locale, *clock).unwrap_or_else(fault))
+    });
+    for (i, (set, case)) in judged.iter().enumerate() {
+        let function = case["function"].as_str().unwrap_or("?").to_owned();
+        let entry = counts.entry(function.clone()).or_default();
+        entry[0] += 1;
+        let key = key(set, case);
+        let Some((excel, ..)) = by_id.get(&key) else {
+            entry[4] += 1;
+            continue;
+        };
+        if excel["layout_sha"] != case["layout_sha"] {
+            entry[4] += 1;
+            continue;
+        }
+        // Excel could not hold the layout as written: a failure that no calculation fixes.
+        let Some(ours) = ours[i].take() else {
+            entry[3] += 1;
+            differences.push(json!({"id": key, "function": function, "excel": excel["answer"], "dna_calc": null}));
+            continue;
+        };
+        let theirs = &excel["answer"];
+        if no_answer(theirs)
+            || excel_ended(theirs)
+            || not_calculated(theirs)
+            || spill_unread(theirs)
+        {
+            entry[if no_answer(theirs) {
+                5
+            } else if excel_ended(theirs) {
+                6
+            } else if not_calculated(theirs) {
+                7
             } else {
-                entry[if refused { 3 } else { 2 }] += 1;
-                differences.push(json!({"id": key, "function": function, "formula": excel["formula"], "at": excel["at"], "excel": theirs, "dna_calc": ours}));
-            }
+                8
+            }] += 1;
+            differences.push(json!({"id": key, "function": function, "formula": excel["formula"], "at": excel["at"], "excel": theirs, "dna_calc": ours}));
+            continue;
+        }
+        let refused = refused_answer(&ours) || refused_answer(theirs);
+        if !refused && ours == *theirs {
+            entry[1] += 1;
+        } else {
+            entry[if refused { 3 } else { 2 }] += 1;
+            differences.push(json!({"id": key, "function": function, "formula": excel["formula"], "at": excel["at"], "excel": theirs, "dna_calc": ours}));
         }
     }
     let mut totals = [0usize; 9];

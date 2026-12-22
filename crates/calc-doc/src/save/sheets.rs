@@ -289,8 +289,8 @@ pub(super) fn finish(
         }
     }
     for sheet in &removed {
-        // A chart sheet goes with its drawing; its chart, when the session moved it to another sheet, stays.
-        if let Some(kind) = sheet.preserved_kind().filter(|kind| *kind != "chart sheet") {
+        // A dialog sheet goes with its controls. A chart sheet goes with its drawing; its chart, when the session moved it to another sheet, stays.
+        if let Some(kind) = sheet.preserved_kind().filter(|kind| !matches!(*kind, "chart sheet" | crate::load::DIALOG_SHEET_KIND)) {
             return Err(SaveRefusal::PreservedSheetChanged {
                 part: sheet.part().name().to_owned(),
                 kind,
@@ -299,10 +299,12 @@ pub(super) fn finish(
         out.rewritten.remove(sheet.part().name());
         out.removed.push(sheet.part().name().to_owned());
         if sheet.preserved_kind().is_some() {
-            // The chart sheet's relationships go, and the drawing only it used with them (its chart part stays: the
+            // The sheet's relationships go, and the drawing and controls only it used with them (its chart part stays: the
             // chart may have moved to another sheet, which then refers to it).
             if let Some(own) = package.relationships_of(Some(sheet.part().name())) {
-                for r in own.items().iter().filter(|r| r.kind.ends_with("/drawing")) {
+                for r in own.items().iter().filter(|r| {
+                    ["/drawing", "/vmlDrawing", "/ctrlProp"].iter().any(|kind| r.kind.ends_with(kind))
+                }) {
                     let Some(drawing) = r.resolved.as_deref() else { continue };
                     let shared = package.parts().iter().any(|p| {
                         p.name() != sheet.part().name()
