@@ -1299,7 +1299,7 @@ fn text_put(
         Ok((input, format)) => Ok((input, Some(format))),
         Err(crate::entry::EntryRefusal::NumberShaped { .. }) => Err(AutoError::not_modelled(
             "Range.Value text that may read as a number, date or formula (E11)",
-            "dc-g0n31",
+            "dc-r6b20",
         )),
         Err(refusal) => Err(AutoError::not_modelled(
             format!("Range.Value text Excel's entry would not take: {refusal}"),
