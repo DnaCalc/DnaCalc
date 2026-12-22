@@ -51,6 +51,9 @@ pub(crate) struct Clip {
     cut: bool,
     /// Set when a page's Copy left it: the page's token for pasting it back.
     page: Option<PageCopy>,
+    /// What is marked. `None` once a person ended the mark with Esc: the page can still paste its own copy, and
+    /// `CutCopyMode` reads False.
+    marked: Option<MarkedArea>,
 }
 
 /// A page's Copy (the skin's clipboard token): which workbook and copy request left it, and the areas copied.
@@ -71,8 +74,19 @@ impl Clip {
     pub(crate) fn snapshots(&self) -> Rc<[CopySnapshot]> {
         Rc::clone(&self.snapshots)
     }
-    pub(crate) fn from_page(snapshots: Vec<CopySnapshot>, page: PageCopy) -> Self {
-        Self { snapshots: snapshots.into(), cut: false, page: Some(page) }
+    pub(crate) fn from_page(snapshots: Vec<CopySnapshot>, page: PageCopy, cut: bool) -> Self {
+        Self { snapshots: snapshots.into(), cut, page: Some(page), marked: None }
+    }
+    pub(crate) fn marked(&self) -> Option<MarkedArea> {
+        self.marked
+    }
+    pub(crate) fn mark(&mut self, area: MarkedArea) {
+        self.marked = Some(area);
+    }
+    /// End the mark. Whether anything is left to keep: only a page's own copy is.
+    pub(crate) fn unmark(&mut self) -> bool {
+        self.marked = None;
+        self.page.is_some() && !self.cut
     }
     pub(crate) fn is_cut(&self) -> bool {
         self.cut
@@ -130,7 +144,8 @@ impl WorkbookAutomation {
                         ),
                     )
                 })?;
-            let marked = MarkedCopy::new(range.areas()[0], Clip { snapshots: Rc::from([snapshot]), cut, page: None });
+            let clip = Clip { snapshots: Rc::from([snapshot]), cut, page: None, marked: None };
+            let marked = MarkedCopy::new(self.workbook_identity()?, range.areas()[0], clip);
             self.runtime().execute_app(self.actor(), AppCommand::MarkCopy(marked))?;
             Ok(AutoValue::Bool(true))
         })
@@ -283,7 +298,7 @@ impl WorkbookAutomation {
         let intent = |session: &HostSession, range: Option<ReferenceLike>| {
             let runtime = self.runtime();
             let clipboard = runtime.app.clipboard.borrow();
-            let Some(clip) = clipboard.as_ref() else {
+            let Some(clip) = clipboard.as_ref().filter(|clip| clip.marked().is_some()) else {
                 return Err(failed("PasteSpecial"));
             };
             let [snapshot] = clip.snapshots.as_ref() else {

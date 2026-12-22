@@ -440,3 +440,199 @@ fn desktop_levels_run_workbook_open_before_auto_open_and_respect_pins() {
         }
     }
 }
+
+/// `member` of `Application` as a COM client of this runtime reads or writes it.
+fn com(
+    runtime: &Rc<HostRuntime>,
+    session: &Rc<RefCell<HostSession>>,
+    member: &str,
+    value: Option<calc_object_model::AutoValue>,
+) -> calc_object_model::AutoValue {
+    use calc_host::automation::{AutomationHost, WorkbookAutomation, busy};
+    use calc_object_model::{AutoError, AutoValue, Call, Descriptor, InvokeKind};
+    type Reply = Result<AutoValue, AutoError>;
+    struct Host(Rc<RefCell<HostSession>>);
+    impl calc_object_model::profile::ApplicationHost for Host {
+        fn hwnd(&self) -> isize {
+            1
+        }
+        fn run(&self, _: &str, _: &[AutoValue]) -> Reply {
+            Err(AutoError::not_modelled("Run in this test", "dc-20efh"))
+        }
+        fn events_enabled(&self) -> bool {
+            true
+        }
+        fn set_events_enabled(&self, _: bool) {}
+    }
+    impl AutomationHost for Host {
+        fn with_invocation(&self, _: &mut dyn FnMut(&mut dyn calc_func::UserFunctionContext) -> Reply) -> Option<Reply> {
+            None
+        }
+        fn with_session(&self, f: &mut dyn FnMut(&HostSession) -> Reply) -> Reply {
+            f(&*self.0.try_borrow().map_err(|_| busy())?)
+        }
+        fn with_session_mut(&self, f: &mut dyn FnMut(&mut HostSession) -> Reply) -> Reply {
+            f(&mut *self.0.try_borrow_mut().map_err(|_| busy())?)
+        }
+    }
+    let model = WorkbookAutomation::with_runtime(Rc::new(Host(session.clone())), runtime);
+    model.context_changed(&session.borrow());
+    use calc_object_model::ObjectModel;
+    let application = model.application();
+    let kind = if value.is_some() { InvokeKind::Put } else { InvokeKind::Get };
+    let member = Descriptor::get().member(application.interface, member, kind).unwrap();
+    let call = Call { interface: application.interface, member, args: value.into_iter().collect(), lcid: 0 };
+    model.invoke(&application, &call).unwrap()
+}
+
+/// The status text and the marked area of each frame a connection is told, as a carrier's tick would send them.
+fn told(page: &calc_skin_host::Connection) -> Vec<(Option<Option<String>>, Option<Option<CopyMarkArea>>)> {
+    let mut frames = Vec::new();
+    loop {
+        let packets = page.next_packets().unwrap();
+        if packets.is_empty() {
+            return frames;
+        }
+        for packet in packets {
+            let Message::Frame(frame) = packet.envelope.message else { continue };
+            let (mut status, mut mark) = (None, None);
+            for event in frame.events {
+                match event {
+                    Event::StatusBar { text } => status = Some(text),
+                    Event::CopyMark { mark: now } => mark = Some(now),
+                    _ => {}
+                }
+            }
+            frames.push((status, mark));
+        }
+    }
+}
+
+const BUDGET: Budget = Budget { cells: 1024, nodes: 1024, edges: 1024, bytes: 1 << 20, millis: 1000 };
+
+struct Joined {
+    runtime: Rc<HostRuntime>,
+    session: Rc<RefCell<HostSession>>,
+    workbook: u64,
+    host: SkinHost,
+    page: calc_skin_host::Connection,
+}
+
+fn joined(source: &str) -> Joined {
+    let runtime = HostRuntime::new();
+    let session = Rc::new(RefCell::new(session(source)));
+    let issued = runtime.adopt(session.clone());
+    let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
+    Joined { runtime, session, workbook: issued, host, page }
+}
+
+/// dc-20efh: while idle with `ScreenUpdating` False the status passes at once and nothing else does; the marked copy
+/// comes with the painting. Page and COM read the same.
+#[test]
+fn dc_20efh__status_passes_while_screen_updating_is_off_and_the_mark_waits_for_painting() {
+    use calc_host::automation::{Actor, AppCommand};
+    use calc_object_model::AutoValue;
+    let Joined { runtime, session, workbook, host: _host, page } = joined(SOURCE);
+    told(&page);
+    com(&runtime, &session, "ScreenUpdating", Some(AutoValue::Bool(false)));
+    com(&runtime, &session, "StatusBar", Some(AutoValue::text("Working")));
+    assert_eq!(told(&page), vec![(Some(Some("Working".into())), None)]);
+    assert!(told(&page).is_empty(), "once");
+    let sheet = session.borrow().host().sheets()[0].id();
+    let mark = |runtime: &HostRuntime| {
+        let at = calc_host::value::CellKey::new(sheet, 2, 2).unwrap();
+        let snapshot = calc_host::CopySnapshot::capture(session.borrow().host(), calc_host::value::GridArea::cell(at)).unwrap();
+        let token = calc_host::automation::PageCopy { workbook: 0, id: 9, areas: vec![] };
+        let copy = calc_host::automation::MarkedCopy::from_page(workbook, vec![snapshot], token, false);
+        runtime.execute_app(Actor::Face, AppCommand::MarkCopy(copy.unwrap())).unwrap();
+    };
+    mark(&runtime);
+    assert!(told(&page).is_empty(), "the outline is painting");
+    com(&runtime, &session, "StatusBar", Some(AutoValue::Bool(false)));
+    assert_eq!(told(&page), vec![(Some(None), None)], "the status clears while painting is held");
+    com(&runtime, &session, "ScreenUpdating", Some(AutoValue::Bool(true)));
+    let shown = told(&page);
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    let area = shown[0].1.clone().flatten().expect("the mark comes with the painting");
+    assert_eq!((area.top, area.left, area.bottom, area.right, area.cut, area.copy), (2, 2, 2, 2, false, None));
+    assert!(matches!(com(&runtime, &session, "CutCopyMode", None), AutoValue::I4(1)));
+    com(&runtime, &session, "CutCopyMode", Some(AutoValue::Bool(false)));
+    assert_eq!(told(&page), vec![(None, Some(None))]);
+}
+
+/// dc-20efh: a page that attaches, or says Hello again, is told what stands now, including that nothing does.
+#[test]
+fn dc_20efh__a_new_connection_and_a_reconnect_are_seeded_with_status_and_mark() {
+    use calc_object_model::AutoValue;
+    let Joined { runtime, session, workbook: issued, host, page } = joined(SOURCE);
+    run_fill(&page);
+    told(&page);
+    // Another connection of this host, and another host of the runtime.
+    let other = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
+    for host in [&host, &other] {
+        let late = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        late.welcome().unwrap();
+        let first = told(&late);
+        assert_eq!(first[0].0, Some(Some("Working".into())), "{first:?}");
+        assert_eq!(first[0].1.flatten().map(|m| (m.top, m.left, m.bottom, m.right)), Some((2, 2, 3, 3)));
+    }
+    // Both end while the page is away. Its next Hello says so.
+    com(&runtime, &session, "StatusBar", Some(AutoValue::Bool(false)));
+    com(&runtime, &session, "CutCopyMode", Some(AutoValue::Bool(false)));
+    page.welcome().unwrap();
+    assert_eq!(told(&page)[0], (Some(None), Some(None)));
+    // A reconnect while painting is held still gets the status.
+    com(&runtime, &session, "ScreenUpdating", Some(AutoValue::Bool(false)));
+    com(&runtime, &session, "StatusBar", Some(AutoValue::text("Still working")));
+    page.welcome().unwrap();
+    assert_eq!(told(&page), vec![(Some(Some("Still working".into())), None)]);
+}
+
+/// dc-20efh: a page's copy and cut are the application's. Each connection knows its own by number, Esc ends the mark
+/// for every face and keeps the page's copy, and an edit ends a cut.
+#[test]
+fn dc_20efh__a_page_copy_and_cut_are_what_com_reads() {
+    use calc_object_model::AutoValue;
+    let Joined { runtime, session, host, page, .. } = joined(SOURCE);
+    let second = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    second.welcome().unwrap();
+    told(&page);
+    told(&second);
+    let sheet = calc_skin::grid::Sheet::of(session.borrow().host().sheets()[0].id());
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let area = calc_skin::grid::Area(at(4, 1), at(5, 2));
+    let workbook = page.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+    let mode = || com(&runtime, &session, "CutCopyMode", None);
+    let marked = |page: &calc_skin_host::Connection| {
+        told(page).into_iter().filter_map(|(_, mark)| mark).next_back().map(|mark| mark.map(|m| (m.top, m.bottom, m.cut, m.copy)))
+    };
+
+    page.run(Operation::CopyCells { workbook, copy: 1, from: area }).unwrap();
+    assert!(matches!(mode(), AutoValue::I4(1)));
+    assert_eq!(marked(&page), Some(Some((4, 5, false, Some(1)))));
+    assert_eq!(marked(&second), Some(Some((4, 5, false, None))), "another connection did not make it");
+    page.run(Operation::ClearCopyMark { workbook }).unwrap();
+    assert!(matches!(mode(), AutoValue::Bool(false)));
+    assert_eq!((marked(&page), marked(&second)), (Some(None), Some(None)));
+    assert!(runtime.page_copy().is_some(), "the page can paste its copy again");
+
+    page.run(Operation::CutCells { workbook, copy: 2, from: area }).unwrap();
+    assert!(matches!(mode(), AutoValue::I4(2)));
+    assert_eq!(marked(&page), Some(Some((4, 5, true, Some(2)))));
+    assert!(runtime.page_copy().is_none(), "a cut is moved, not pasted from a snapshot");
+    let stamp = page.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let edit = Batch {
+        id: "1".into(),
+        workbook: Some(workbook),
+        base: Some(stamp.model),
+        expects: Vec::new(),
+        selection_seq: None,
+        label: None,
+        changes: vec![Change::Model(ModelChange::Enter { at: at(9, 9), text: "1".into() })],
+    };
+    page.commit(edit).unwrap();
+    assert_eq!(marked(&page), Some(None), "an edit ends a cut");
+    assert!(matches!(mode(), AutoValue::Bool(false)));
+}
