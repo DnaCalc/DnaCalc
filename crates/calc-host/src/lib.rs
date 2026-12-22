@@ -216,6 +216,8 @@ pub use project::{
     ProjectedCell, ProjectedSpill, ProjectedValue, ProjectionError, ProjectionPage,
     ProjectionRequest, StaleCause, StaleValue, project, project_values,
 };
+#[cfg(feature = "growth-counts")]
+pub use recalc::{RecalcBoundary, step_measured};
 pub use recalc::{
     HostProgress, RecalcFailed, RtdAdmission, RtdDisposition, RtdReceipt, calculate,
     calculate_full, step,

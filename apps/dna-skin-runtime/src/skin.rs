@@ -1,5 +1,6 @@
 //! Portable validation for declarative skins and pages.
 
+use crate::blocks::{Blocks, Placement};
 use crate::commands::{Keymap, KeymapError};
 use calc_skin::{Arrangement, Bound, Page, SkinManifest, ViewId};
 use dna_strand::theme::{Density, Theme};
@@ -127,7 +128,12 @@ fn validate_skin(manifest: SkinManifest, source: &str) -> Result<Validated, Stri
         }
     }
     for (id, page) in &manifest.pages {
-        validate_page(page).map_err(|reason| format!("Page {id} · {reason}"))?;
+        let placement = Placement {
+            requires: Some(&manifest.requires.extensions),
+            ..Placement::page()
+        };
+        validate_page_in(page, &Blocks::standard(), placement)
+            .map_err(|reason| format!("Page {id} · {reason}"))?;
     }
     Ok(Validated {
         document: Document::Skin(Box::new(manifest)),
@@ -346,41 +352,19 @@ pub fn keymap_error(error: KeymapError) -> String {
 }
 
 /// Checks the structure of a typed Page declaration.
+/// Checks a page that stands alone against the published blocks. The message is the first fault, with
+/// the path to it.
 pub fn validate_page(page: &Page) -> Result<(), String> {
-    if page.title.trim().is_empty() {
-        return Err("A page needs a title".into());
+    validate_page_in(page, &Blocks::standard(), Placement::page())
+}
+
+/// Checks a page against the given blocks where it is being placed. The command line and the page both
+/// come through here, so they refuse the same document for the same reason.
+pub fn validate_page_in(page: &Page, blocks: &Blocks, placement: Placement<'_>) -> Result<(), String> {
+    match blocks.page_faults(page, placement).first() {
+        Some(fault) => Err(fault.to_string()),
+        None => Ok(()),
     }
-    let mut seen = BTreeSet::new();
-    page.root.try_for_each_part(&mut |id, component, slots| {
-        if id.trim().is_empty() || !seen.insert(id.to_owned()) {
-            return Err(format!("Invalid or duplicate page part {id}"));
-        }
-        if component.trim().is_empty() {
-            return Err(format!("Page part {id} needs a component"));
-        }
-        if slots.values().any(|bound| bound.address.trim().is_empty()) {
-            return Err(format!("Page part {id} has an empty source address"));
-        }
-        let required = match component {
-            "input" | "value" => Some("value"),
-            "data-frame" | "notebook-excerpt" => Some("rows"),
-            "chart" => Some("object"),
-            _ => None,
-        };
-        if let Some(slot) = required
-            && !slots.contains_key(slot)
-        {
-            return Err(format!("Page part {id} needs the {slot} binding"));
-        }
-        if component == "clock" {
-            for slot in ["tick", "rate", "running", "step", "reset", "stopped"] {
-                if !slots.contains_key(slot) {
-                    return Err(format!("Page part {id} needs the {slot} binding"));
-                }
-            }
-        }
-        Ok(())
-    })
 }
 
 pub fn bindings(document: &Document) -> Vec<&Bound> {

@@ -7,8 +7,8 @@
 //! POWER is the `^` operator's rule ([`super::arithmetic::raise`]).
 
 use super::kit::{
-    Grid, fail, given, num, num_as_stored, num_with_subnormal, out, out_matrix, out_text,
-    out_flushing_subnormal, out_with_subnormal, read, reject_logical, arrays_first, values,
+    Grid, Read, fail, given, num, num_as_stored, num_with_subnormal, out, out_matrix, out_text,
+    out_flushing_subnormal, out_with_subnormal, read, read_given, reject_logical, arrays_first,
 };
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::real_policy::ExcelRealPolicy;
@@ -228,11 +228,10 @@ ported_shared_family! {
     26 ln |s, a, sv| { unary(s, a, k::ln_fn::ln_kernel) }
     27 log |s, a, sv| {
         // Omitting the base selects the decimal logarithm; a base left empty is 0.
-        let x = num(s, a, 0)?;
         if a.len() == 1 {
-            out(s, k::log10_fn::log10_kernel(x))
+            unary(s, a, k::log10_fn::log10_kernel)
         } else {
-            let base = num(s, a, 1)?;
+            let [x, base] = read(s, a)?.judged()?;
             out(s, k::log_fn::log_kernel(x, base))
         }
     }
@@ -243,8 +242,8 @@ ported_shared_family! {
         out(s, k::sqrtpi::sqrtpi_kernel(num_with_subnormal(s, a, 0)?))
     }
     31 power |s, a, sv| {
-        let x = super::arithmetic::power_base(s, a)?;
-        let y = num_with_subnormal(s, a, 1)?;
+        let x = super::arithmetic::power_operand(s, a, 0)?;
+        let y = super::arithmetic::power_operand(s, a, 1)?;
         // A negative power meets a criterion's raised floating-point status as the operator's does;
         // POWER is checked there otherwise, and a formula's status it passes over (sweep280 lookup
         // r11 P4, P7; [`crate::float_status::negative_power`]).
@@ -261,7 +260,10 @@ ported_shared_family! {
     34 combin |s, a, sv| { counting(s, a, k::combin::combin_kernel) }
     35 combina |s, a, sv| { counting(s, a, k::combina::combina_kernel) }
     36 permut |s, a, sv| { counting(s, a, k::permut_fn::permut_kernel) }
-    37 permutationa |s, a, sv| { counting(s, a, k::permutationa_fn::permutationa_kernel) }
+    37 permutationa |s, a, sv| {
+        let [n, k] = read(s, a)?.stored();
+        out(s, k::permutationa_fn::permutationa_kernel(n, k))
+    }
     38 gcd |s, a, sv| {
         let items = integer_groups(s, a, sv)?;
         s.number(k::gcd_fn::gcd_kernel(&items))
@@ -274,12 +276,12 @@ ported_shared_family! {
         // Admission runs across every value before the numeric domain is checked.
         // Held blank cells are skipped; logicals are rejected in every origin.
         let mut numbers = Vec::new();
-        values(s, a, 0, a.len(), sv, &mut |held, value| {
-            if held && matches!(value.core_ref(), CoreRef::Empty) {
+        super::aggregate::each_value(s, a, sv, &mut |index, origin, value| {
+            if origin != super::aggregate::Origin::Direct && matches!(value.core_ref(), CoreRef::Empty) {
                 return Ok(());
             }
             reject_logical(value)?;
-            numbers.push(super::kit::value_as_stored(s, 0, value)?);
+            numbers.push(super::kit::value_as_stored(s, index, value)?);
             Ok(())
         })?;
         // Scalar blank-cell references have no numeric argument. A blank
@@ -321,9 +323,10 @@ ported_shared_family! {
         out_text(k::roman_fn::roman_kernel(n, form))
     }
     43 base |s, a, sv| {
-        let n = num(s, a, 0)?;
-        let radix = num(s, a, 1)?;
-        let min_length = if given(a, 2) { Some(num(s, a, 2)?) } else { None };
+        let numbers = read(s, a)?;
+        let min_length = given(a, 2).then(|| read_given(s, a, 2, [0.0])).transpose()?;
+        let [n, radix] = numbers.judged()?;
+        let min_length = min_length.map(Read::judged).transpose()?.map(|[length]| length);
         out_text(k::base_fn::base_kernel(n, radix, min_length))
     }
     44 decimal |s, a, sv| {

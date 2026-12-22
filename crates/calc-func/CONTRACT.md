@@ -9,6 +9,11 @@ CalcFunc owns worksheet-function semantics. It shares CalcCatalogue declarations
   values and unavailable evaluation behavior is a typed fault (`src/call.rs:615`).
 - The crate has no formula parser or dependency graph. Resumable function entries attach a start kernel
   to the same invocation route (`src/call.rs`, dc-kapl.2.2).
+- A function reads its numbers through `Read` (`src/catalogue/kit.rs`, dc-6tn5f). Arguments convert in turn and
+  the first error or failed conversion is the result. A number past the double range converts like any other and
+  is judged once every argument is read: `judged` gives #NUM!, `judged_as` another code, and `stored` hands it to a
+  kernel that decides it. A function whose order or judging differs says so where it calls the reader.
+  `tests/argument_reading.rs` holds Excel's answers.
 - `tests/witnesses.rs` exercises bit comparisons on pinned Excel results. The live corpus and witness judge
   use the same function entry. Remaining numerical differences are tracked in dc-j9k.
 

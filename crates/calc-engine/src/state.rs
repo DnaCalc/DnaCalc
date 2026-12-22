@@ -1354,6 +1354,8 @@ impl EngineState {
         inputs: &ModelRoot,
         at: CellKey,
     ) -> Option<&crate::contract::FreshnessClaim> {
+        #[cfg(feature = "growth-counts")]
+        crate::work_count::visit(1);
         let stamp = self.result(at)?.stamp()?;
         if stamp.reads.legacy_boundary
             || stamp.reads.external_cache

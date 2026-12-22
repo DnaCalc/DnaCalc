@@ -2337,6 +2337,8 @@ impl ReferenceReader for WorkbookReader<'_> {
         at: CellKey,
     ) -> Result<CellRead, ReadContractError> {
         crate::work_count::add(|work| work.cell_reads += 1);
+        #[cfg(feature = "growth-counts")]
+        crate::work_count::visit(1);
         if self.external_sheet(at.sheet()).is_some() {
             return calc_fml::reference::read_cell_by_area(self, request, at);
         }
@@ -2368,6 +2370,8 @@ impl ReferenceReader for WorkbookReader<'_> {
         if total == 1
             && let Some(single) = self.single(area.first())
         {
+            #[cfg(feature = "growth-counts")]
+            crate::work_count::visit(1);
             let _ = match single {
                 Single::Formula(value) => sink(CellRun::Values(std::slice::from_ref(value))),
                 Single::Literal(value) => sink(CellRun::Values(&[value])),
@@ -2465,6 +2469,8 @@ impl ReferenceReader for WorkbookReader<'_> {
         let mut offset = 0;
         let mut guarded = |run: CellRun<'_>| {
             let len = run.len();
+            #[cfg(feature = "growth-counts")]
+            crate::work_count::visit(len);
             let waiting = if matches!(run, CellRun::Blank(_)) {
                 pending.iter().find_map(|&(node, anchor, outside)| {
                     crate::contract::potential_blank(

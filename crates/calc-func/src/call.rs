@@ -10,7 +10,7 @@
 
 use crate::Availability;
 use crate::catalogue::{CatalogueEntry, FunctionCallTarget, FunctionId, Kernel, ParameterClass};
-use crate::coerce::{self, Stop};
+use crate::kernel::{Exit, Site, Step};
 use crate::locale::CalcEnvironment;
 use crate::value::{
     CalcValue, CellKey, CoreRef, GridArea, NumericMode, SheetId, WorksheetErrorCode,
@@ -911,7 +911,7 @@ pub fn invoke(
         }
         Kernel::Eager(kernel) => {
             scratch.arguments.clear();
-            let result = match prepare_eager(entry, arguments, &mut scratch.arguments) {
+            let result = match prepare_eager(entry, arguments, services, &mut scratch.arguments) {
                 Err(fault) => Err(fault),
                 Ok(decided) => {
                     let evaluated = &scratch.arguments;
@@ -956,7 +956,7 @@ pub fn invoke_slice(
             });
         }
         scratch.arguments.clear();
-        let decided = prepare_eager(target.entry, arguments, &mut scratch.arguments)?;
+        let decided = prepare_eager(target.entry, arguments, services, &mut scratch.arguments)?;
         let begun = crate::float_status::begin(target.entry, services, &scratch.arguments);
         if let Some(value) = decided {
             let ended = crate::float_status::end(target.entry, services, &scratch.arguments, begun, Ok(value));
@@ -994,6 +994,7 @@ pub fn invoke_slice(
 fn prepare_eager(
     entry: &CatalogueEntry,
     arguments: &mut dyn PreparedArguments,
+    services: &EvalServices<'_>,
     evaluated: &mut Vec<CalcValue>,
 ) -> Result<Option<CalcValue>, FunctionFault> {
     // Every argument is evaluated first, into the scratch the kernel reads.
@@ -1001,9 +1002,10 @@ fn prepare_eager(
     for index in 0..arguments.count() {
         evaluated.push(arguments.argument(index));
     }
-    if let Some(result) = not_a_reference(entry, &evaluated[start..]) {
+    if let Some(refused) = not_a_reference(entry, &evaluated[start..]) {
+        let result = Site::finish(refusal(entry, &evaluated[start..], refused, services));
         evaluated.truncate(start);
-        return Ok(Some(result));
+        return result.map(Some);
     }
     let mut kept = start;
     for read in start..evaluated.len() {
@@ -1038,9 +1040,8 @@ fn prepare_eager(
 /// a formula must write one (the D functions' database, AGGREGATE's ref2). CalcFml has lifted
 /// such a call over its arrays before. An array holding a reference reaches the kernel, which
 /// refuses it. `None` when every such parameter has a reference.
-fn not_a_reference(entry: &CatalogueEntry, values: &[CalcValue]) -> Option<CalcValue> {
-    use calc_catalogue::Reading;
-    let refused = values.iter().enumerate().position(|(index, value)| {
+fn not_a_reference(entry: &CatalogueEntry, values: &[CalcValue]) -> Option<usize> {
+    values.iter().enumerate().position(|(index, value)| {
         let callable = value.callable_value().is_some();
         (entry.parameter_class(index) == ParameterClass::Reference
             || callable && entry.entry_class(index) == calc_catalogue::EntryClass::Reference)
@@ -1048,34 +1049,44 @@ fn not_a_reference(entry: &CatalogueEntry, values: &[CalcValue]) -> Option<CalcV
             && !value.as_array().is_some_and(|array| {
                 array.iter_row_major().any(|element| element.as_reference().is_some())
             })
-    })?;
-    let fails = |index: usize, value: &CalcValue| {
+    })
+}
+
+/// The answer of a call whose parameter `refused` has no reference ([`not_a_reference`]). The
+/// numbers before it are read by the reader the call itself uses ([`Site::number_as_stored`]).
+fn refusal(
+    entry: &CatalogueEntry,
+    values: &[CalcValue],
+    refused: usize,
+    services: &EvalServices<'_>,
+) -> Step<CalcValue> {
+    use calc_catalogue::Reading;
+    let site = Site::new(entry.id, services);
+    for (index, value) in values[..refused].iter().enumerate() {
         let class = entry.parameter_class(index);
+        if class == ParameterClass::Reference {
+            continue;
+        }
         match (entry.reading(index), value.core_ref()) {
-            (Reading::Criterion, _) => None,
-            _ if value.callable_value().is_some() => (class == ParameterClass::Value
-                && !calc_catalogue::arguments::takes_value_as_is(entry.spelling, index))
-            .then_some(WorksheetErrorCode::Value),
-            (_, CoreRef::Error(code)) => Some(code),
-            (Reading::Number, _) if value.as_array().is_none() && value.as_reference().is_none() => {
-                match coerce::number(value) {
-                    Err(Stop::Error(code)) => Some(code),
-                    _ => None,
+            (Reading::Criterion, _) => {}
+            _ if value.callable_value().is_some() => {
+                if class == ParameterClass::Value
+                    && !calc_catalogue::arguments::takes_value_as_is(entry.spelling, index)
+                {
+                    return Err(Exit::Error(WorksheetErrorCode::Value));
                 }
             }
-            _ => None,
+            (_, CoreRef::Error(code)) => return Err(Exit::Error(code)),
+            (Reading::Number, _) if value.as_array().is_none() && value.as_reference().is_none() => {
+                site.number_as_stored(index, value)?;
+            }
+            _ => {}
         }
-    };
-    let failure = values[..refused]
-        .iter()
-        .enumerate()
-        .filter(|&(index, _)| entry.parameter_class(index) != ParameterClass::Reference)
-        .find_map(|(index, value)| fails(index, value))
-        .unwrap_or_else(|| match values[refused].core_ref() {
-            CoreRef::Error(code) if values[refused].callable_value().is_none() => code,
-            _ => WorksheetErrorCode::Value,
-        });
-    Some(CalcValue::error(failure))
+    }
+    Ok(CalcValue::error(match values[refused].core_ref() {
+        CoreRef::Error(code) if values[refused].callable_value().is_none() => code,
+        _ => WorksheetErrorCode::Value,
+    }))
 }
 
 /// What an argument becomes before an eager kernel reads it.

@@ -836,6 +836,77 @@ fn dc_20efh_the_outline_follows_whoever_copied_last() {
 
 /// Native-only: links the workbook service and drives the page core through its packets.
 #[test]
+fn dc_rp33q_the_page_pastes_what_a_macro_marked() {
+    let page = Page::open();
+    let runtime = page.host.runtime();
+    let held = clipboard(&page);
+    enter(&page, 2, 2, "5");
+    enter(&page, 2, 3, "=B2*2");
+    let theirs = Area(page.at(2, 2), page.at(2, 3));
+    let cells = |row, column| (page.shown(page.at(row, column)), page.shown(page.at(row, column + 1)));
+    let pasted = ("5".to_string(), "10".to_string());
+
+    // The marked cells are on the system clipboard as after a copy made here. Ctrl+V keeps the mark.
+    mark_elsewhere(&page, theirs, false);
+    page.settle();
+    let text = held.borrow().clone().unwrap();
+    assert_eq!(text, "5\t10\r\n");
+    for row in [4, 5] {
+        select(&page, (row, 2), (row, 2));
+        paste(&page, &text);
+        assert_eq!(cells(row, 2), pasted, "row {row}: {:?}", page.session.last_refusal());
+        assert_eq!(outline(&page), Some(vec![theirs]));
+        assert_eq!(runtime.marked_copy().map(|mark| mark.cut), Some(false));
+    }
+    assert!(page.press("Ctrl+Z", Focus::Stage));
+    assert_eq!(cells(5, 2), Default::default(), "one step");
+
+    // Enter pastes a new mark once and ends it.
+    mark_elsewhere(&page, theirs, false);
+    page.settle();
+    select(&page, (6, 2), (6, 2));
+    assert!(page.press("Enter", Focus::Stage));
+    assert_eq!(cells(6, 2), pasted, "{:?}", page.session.last_refusal());
+    assert_eq!((outline(&page), runtime.marked_copy()), (None, None));
+
+    // It pastes the cells as they were copied, and Paste Special takes them too.
+    mark_elsewhere(&page, theirs, false);
+    page.settle();
+    enter(&page, 2, 2, "7");
+    select(&page, (7, 2), (7, 2));
+    page.session.command("classic.paste-values").unwrap();
+    page.settle();
+    assert_eq!(cells(7, 2), pasted);
+
+    // Another program's text is pasted as text, and ends the mark.
+    mark_elsewhere(&page, theirs, false);
+    page.settle();
+    select(&page, (8, 2), (8, 2));
+    paste(&page, "other");
+    assert_eq!(page.shown(page.at(8, 2)), "other");
+    assert_eq!((outline(&page), runtime.marked_copy()), (None, None));
+
+    // Esc leaves nothing to paste.
+    mark_elsewhere(&page, theirs, false);
+    page.settle();
+    assert!(dna_kit::paste_special::can_paste(page.session, true));
+    assert!(dna_kit::paste_special::cancel_clipboard(page.session));
+    page.settle();
+    assert!(!dna_kit::paste_special::can_paste(page.session, false));
+
+    // A cut moves the cells once.
+    mark_elsewhere(&page, theirs, true);
+    page.settle();
+    assert!(!dna_kit::paste_special::can_paste(page.session, true), "a cut is only moved");
+    select(&page, (12, 5), (12, 5));
+    assert!(page.press("Enter", Focus::Stage));
+    assert_eq!(cells(12, 5), ("7".into(), "14".into()), "{:?}", page.session.last_refusal());
+    assert_eq!(cells(2, 2), Default::default());
+    assert_eq!((outline(&page), runtime.marked_copy()), (None, None));
+}
+
+/// Native-only: links the workbook service and drives the page core through its packets.
+#[test]
 fn dc_20efh_the_status_bar_text_reaches_the_page_and_clears() {
     use calc_host::automation::{Actor, AppCommand};
     let page = Page::open();

@@ -12,7 +12,7 @@
 //! only; COUNTA counts every cell that is not blank); SUM's total is the same sequential sum.
 
 use super::aggregate::{self, read_reference};
-use super::kit::{fail, num, scalar_error};
+use super::kit::{fail, scalar_error};
 use crate::call::{EvalServices, SubtotalExclusions};
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::percentile_common::{percentile_exc_kernel, percentile_inc_kernel};
@@ -181,15 +181,14 @@ fn numbers_of(values: &[CalcValue]) -> Step<Vec<f64>> {
 use super::kit::out_chosen as selected;
 
 /// SUBTOTAL's function_num and AGGREGATE's function_num and options: the integer of a number, read
-/// as dates are; Excel's overflow number is out of range, #VALUE! (sweep280, Excel 16.0.20625:
-/// SUBTOTAL(G2,G3), AGGREGATE(G2,0,G3) and AGGREGATE(9,G2,G3) are #VALUE!).
+/// as dates are; Excel's overflow number is the least whole number, out of range as -3 is and
+/// #VALUE! where -3 is (sweep280, Excel 16.0.20625: SUBTOTAL(G2,G3), AGGREGATE(G2,0,G3) and
+/// AGGREGATE(9,G2,G3) are #VALUE!; dc-6tn5f: AGGREGATE(G2,#DIV/0!,G3,1) and
+/// AGGREGATE(-3,#DIV/0!,G3,1) are #DIV/0!).
 fn selector(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<i64> {
-    if a[index].is_excel_overflow() {
-        return fail(WorksheetErrorCode::Value);
-    }
     // Excel 20527's selectors have the same inclusive integer boundary as date/count arguments
     // (measured at 1, 2, 4, 11, 12, 101, 102, 111 and 112).
-    Ok(crate::ported::text_kernels::date_integer_floor(num(site, a, index)?) as i64)
+    Ok(crate::ported::text_kernels::date_integer_floor(site.whole_number_argument(index, &a[index])?) as i64)
 }
 
 /// Whether function `number` counts its values (COUNT, COUNTA), so that an error is no answer.

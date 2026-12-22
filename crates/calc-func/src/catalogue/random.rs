@@ -4,10 +4,10 @@
 //! RANDBETWEEN with one possible integer and a RANDARRAY with equal bounds can return a number. A source that gives a number
 //! outside [0, 1) is refused. Recalculating these volatile functions is the engine's business (L2).
 
-use super::kit::{fail, given, num, num_as_stored, opt_flag, out_with_subnormal};
+use super::kit::{fail, given, num_as_stored, opt_flag, out_with_subnormal, read_opt, reject_logical};
 use crate::call::EvalServices;
 use crate::kernel::{Site, Step};
-use crate::value::{CalcValue, CoreRef, WorksheetErrorCode};
+use crate::value::{CalcValue, WorksheetErrorCode};
 
 use calc_catalogue::ported::random::{CODE, ENTRIES as DECLARATIONS};
 
@@ -138,14 +138,12 @@ ported_shared_family! {
         // #NUM!, and a top that floors below the rounded bottom collapses to it (dc-j9k.185).
         // Excel 16.0.20625 (dc-j9k.538): top is read before bottom, and a logical in either slot
         // is #VALUE!.
-        let read = |index: usize| -> Step<f64> {
-            if matches!(a[index].core_ref(), CoreRef::Logical(_)) {
-                return fail(WorksheetErrorCode::Value);
-            }
-            num(s, a, index)
+        let read = |index: usize| {
+            reject_logical(&a[index])?;
+            read_opt(s, a, index, [0.0])
         };
-        let top = read(1)?;
-        let bottom = read(0)?;
+        let (top, bottom) = (read(1)?, read(0)?);
+        let ([top], [bottom]) = (top.judged()?, bottom.judged()?);
         if bottom > top {
             return fail(WorksheetErrorCode::Num);
         }

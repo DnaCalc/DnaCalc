@@ -635,7 +635,7 @@ impl Studio {
 }
 
 fn render_skin_page(session: Session, page: Page) -> AnyView {
-    if let Err(reason) = skin::validate_page(&page) {
+    if let Err(reason) = session.validate_page(&page) {
         return view! { <p role="alert">{reason}</p> }.into_any();
     }
     view! {

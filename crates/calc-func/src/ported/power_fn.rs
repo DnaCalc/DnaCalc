@@ -100,6 +100,19 @@ pub(crate) fn power_kernel_with_pos_overflow(
     number: f64,
     power: f64,
 ) -> Result<(f64, bool), WorksheetErrorCode> {
+    // An exponent past the double range (Excel's overflow number, a NaN with its sign): the power
+    // `number^|power|` has overflowed whatever the base, 0 and 1 included, so a positive exponent is
+    // #NUM! and a negative one 0; a base below 0 or past the range itself is #NUM! (Excel
+    // 16.0.20625, dc-6tn5f, A1 = ROUND(8E+307*2,-308), A2 = ROUND(-8E+307*2,-308): POWER(x,A2) is 0
+    // for x = 0, 0.5, 1, 1.5, 2 and 10 and #NUM! for -2, -1, A1 and A2; POWER(x,A1) is #NUM! for
+    // all of them).
+    if !power.is_finite() {
+        return if power.is_sign_negative() && number >= 0.0 {
+            Ok((0.0, true))
+        } else {
+            Err(WorksheetErrorCode::Num)
+        };
+    }
     // 1. zero exponent
     if power == 0.0 {
         return if number == 0.0 || crate::catalogue::excel_hi16_zero(number) {
