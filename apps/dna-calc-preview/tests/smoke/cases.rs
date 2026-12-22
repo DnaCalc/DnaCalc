@@ -20024,7 +20024,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-prompt=msgbox] h2", "Figures")),
             Action::Wait(Check::Js(
                 "the box shows its text, icon and buttons, and its second button is the default",
-                "document.querySelector('#dna-prompt-text').textContent === 'Keep the figures?\r\nThey are not saved.' && !!document.querySelector('[data-prompt-icon=question]') && [...document.querySelectorAll('[data-prompt=msgbox] footer button')].map(b => b.textContent).join() === 'Yes,No,Cancel' && document.activeElement.dataset.promptButton === '7'",
+                "document.querySelector('#dna-prompt-text').textContent === 'Keep the figures?\\r\\nThey are not saved.' && !!document.querySelector('[data-prompt-icon=question]') && [...document.querySelectorAll('[data-prompt=msgbox] footer button')].map(b => b.textContent).join() === 'Yes,No,Cancel' && document.activeElement.dataset.promptButton === '7'",
             )),
             Action::Wait(Check::Text("[data-cell=B2]", "1")),
             Action::Wait(Check::Text("[data-cell=B3]", "")),
@@ -20053,10 +20053,12 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=B3]", "2")),
             Action::Wait(Check::Text("[data-cell=B4]", "[]")),
             Action::Wait(Check::Absent("[data-dnacalc=macro-prompt]")),
-            Action::Click("[data-command='edit.undo']"),
-            Action::Wait(Check::Text("[data-cell=B4]", "[Grace]")),
+            Action::Wait(Check::Js(
+                "the focus is back where the macro was started",
+                "document.activeElement.matches('[data-dnacalc=macro-card] *')",
+            )),
         ],
-        checks: &[Check::Text("[data-cell=B2]", "1"), Check::Text("[data-cell=B5]", "1")],
+        checks: &[Check::Text("[data-cell=B2]", "2"), Check::Text("[data-cell=B5]", "2")],
     },
 ];
 

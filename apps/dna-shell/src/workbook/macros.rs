@@ -13,6 +13,7 @@ pub(super) struct MacroCard {
     report: RwSignal<Option<MacroRun>>,
     busy: RwSignal<bool>,
     error: RwSignal<Option<String>>,
+    field: NodeRef<leptos::html::Input>,
 }
 
 impl MacroCard {
@@ -24,6 +25,7 @@ impl MacroCard {
             report: RwSignal::new(None),
             busy: RwSignal::new(false),
             error: RwSignal::new(None),
+            field: NodeRef::new(),
         };
         session.register(
             super::spec(COMMAND, "Run macro…", "!editing")
@@ -81,6 +83,12 @@ impl MacroCard {
         self.busy.set(true);
         session.run_macro(approval, move |result| {
             self.busy.set(false);
+            // The Run button went away with its approval, and a message of the macro took the focus from it.
+            if let Some(field) = self.field.get_untracked()
+                && leptos::prelude::document().active_element().is_none_or(|focused| focused.tag_name() == "BODY")
+            {
+                let _ = field.focus();
+            }
             match result {
                 Ok(run) => self.report.set(Some(run)),
                 Err(error) => self.error.set(Some(refusal_text(error))),
@@ -183,7 +191,7 @@ impl MacroCard {
                     }>
                         <label>
                             "Procedure"
-                            <input type="text" placeholder="Module.Procedure" data-dna-action-field=""
+                            <input type="text" node_ref=self.field placeholder="Module.Procedure" data-dna-action-field=""
                                 prop:value=move || self.procedure.get()
                                 on:input=move |event| self.procedure.set(event_target_value(&event))/>
                         </label>
