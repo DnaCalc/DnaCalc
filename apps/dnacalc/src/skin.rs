@@ -20,11 +20,12 @@ const USAGE: &str = "usage: dnacalc skin validate <manifest.json> [--workbook <f
 /// The catalogue and the schemas `cargo xtask skin-reference` writes. They are data: the command line links no
 /// renderer to print or apply them.
 const CATALOGUE: &str = include_str!("../../../docs/guide/skinning/catalogue.json");
-const SCHEMAS: [(&str, &str); 4] = [
+const SCHEMAS: [(&str, &str); 5] = [
     ("dna.view/1", include_str!("../../../docs/guide/skinning/schemas/dna.view-1.schema.json")),
     ("dna.arrangement/1", include_str!("../../../docs/guide/skinning/schemas/dna.arrangement-1.schema.json")),
     ("dna.skin/1", include_str!("../../../docs/guide/skinning/schemas/dna.skin-1.schema.json")),
     ("dna.page/1", include_str!("../../../docs/guide/skinning/schemas/dna.page-1.schema.json")),
+    ("dna.deployment/1", include_str!("../../../docs/guide/skinning/schemas/dna.deployment-1.schema.json")),
 ];
 
 /// A refused document: every fault on its own line as `path · reason`, and the same as data for `--json`.
@@ -104,6 +105,24 @@ pub(crate) fn validate(args: &[String]) -> Result<serde_json::Value, Failure> {
         }
     }
     let source = std::fs::read_to_string(path).map_err(|error| fail(format!("{path}: {error}")))?;
+    // An installation's deployment is checked whole: its arrangement and every view it brings.
+    if serde_json::from_str::<serde_json::Value>(&source).ok().and_then(|document| document.get("schema")?.as_str().map(|name| name == "dna.deployment/1"))
+        == Some(true)
+    {
+        if workbook.is_some() || views.is_some() {
+            return Err(fail("A deployment brings its own views and names no workbook: --workbook and --views do not go with it"));
+        }
+        let deployment =
+            dna_skin_runtime::workspace::deployment_faults(&source, installed().known()).map_err(|faults| refused(path, &faults))?;
+        return Ok(serde_json::json!({
+            "schema": "dna.deployment/1",
+            "valid": true,
+            "revision": deployment.revision,
+            "locked": deployment.locked,
+            "arrangement": deployment.arrangement.as_ref().map(|arrangement| arrangement.id.clone()),
+            "bundled_views": deployment.bundled_views.iter().map(|view| view.id.0.clone()).collect::<Vec<_>>(),
+        }));
+    }
     let valid = skin::faults_in(&source, installed().known()).map_err(|faults| refused(path, &faults))?;
     let mut views_checked = None;
     if let Some(files) = views {

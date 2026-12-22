@@ -546,7 +546,7 @@ fn deflate_body(gz: &[u8]) -> Result<&[u8], String> {
         .ok_or_else(|| "a truncated gzip stream".to_owned())
 }
 
-fn gunzip(gz: &[u8], limit: Option<usize>) -> Result<Vec<u8>, String> {
+pub(crate) fn gunzip(gz: &[u8], limit: Option<usize>) -> Result<Vec<u8>, String> {
     let body = deflate_body(gz)?;
     match limit {
         None => miniz_oxide::inflate::decompress_to_vec(body).map_err(|e| format!("{e:?}")),

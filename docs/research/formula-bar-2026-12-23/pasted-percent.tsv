@@ -1,0 +1,65 @@
+thousands	cell format	pasted column	line	Formula	Value2	Text	format after
+space	0%	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	5	5	5	500%	0%
+space	0%	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	.5	0.5	0.5	50%	0%
+space	0%	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	1/2	46024	46024	02-Jan	dd-mmm
+space	0%	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	- milk, eggs	=- milk, eggs	-2146826259	#NAME?	0%
+space	0%	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	7	7	7	700%	0%
+space	0%	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	-5-	-5-	-5-	-5-	0%
+space	0%	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	=1+1	=1+1	2	200%	0%
+space	0%	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	8%	0.08	0.08	8%	0%
+space	0%	5 / 7 / +A1 / 9	5	5	5	500%	0%
+space	0%	5 / 7 / +A1 / 9	7	7	7	700%	0%
+space	0%	5 / 7 / +A1 / 9	+A1	=+A1	5	500%	0%
+space	0%	5 / 7 / +A1 / 9	9	9	9	900%	0%
+space	0%	5 / ٥ / ５ / -5	5	5	5	500%	0%
+space	0%	5 / ٥ / ５ / -5	٥	5	5	500%	0%
+space	0%	5 / ٥ / ５ / -5	５	５	５	５	0%
+space	0%	5 / ٥ / ５ / -5	-5	-5	-5	-500%	0%
+space	General	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	5	5	5	5	General
+space	General	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	.5	0.5	0.5	0.5	General
+space	General	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	1/2	46024	46024	02-Jan	dd-mmm
+space	General	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	- milk, eggs	=- milk, eggs	-2146826259	#NAME?	General
+space	General	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	7	7	7	7	General
+space	General	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	-5-	-5-	-5-	-5-	General
+space	General	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	=1+1	=1+1	2	2	General
+space	General	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	8%	0.08	0.08	8%	0%
+space	General	5 / 7 / +A1 / 9	5	5	5	5	General
+space	General	5 / 7 / +A1 / 9	7	7	7	7	General
+space	General	5 / 7 / +A1 / 9	+A1	=+A1	5	5	General
+space	General	5 / 7 / +A1 / 9	9	9	9	9	General
+space	General	5 / ٥ / ５ / -5	5	5	5	5	General
+space	General	5 / ٥ / ５ / -5	٥	5	5	٥	[$-2000401]0
+space	General	5 / ٥ / ５ / -5	５	５	５	５	General
+space	General	5 / ٥ / ５ / -5	-5	-5	-5	-5	General
+,	0%	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	5	5	5	500%	0%
+,	0%	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	.5	0.5	0.5	50%	0%
+,	0%	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	1/2	46024	46024	02-Jan	dd-mmm
+,	0%	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	- milk, eggs	=- milk, eggs	-2146826259	#NAME?	0%
+,	0%	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	7	7	7	700%	0%
+,	0%	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	-5-	-5-	-5-	-5-	0%
+,	0%	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	=1+1	=1+1	2	200%	0%
+,	0%	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	8%	0.08	0.08	8%	0%
+,	0%	5 / 7 / +A1 / 9	5	5	5	500%	0%
+,	0%	5 / 7 / +A1 / 9	7	7	7	700%	0%
+,	0%	5 / 7 / +A1 / 9	+A1	=+A1	5	500%	0%
+,	0%	5 / 7 / +A1 / 9	9	9	9	900%	0%
+,	0%	5 / ٥ / ５ / -5	5	5	5	500%	0%
+,	0%	5 / ٥ / ５ / -5	٥	5	5	500%	0%
+,	0%	5 / ٥ / ５ / -5	５	５	５	５	0%
+,	0%	5 / ٥ / ５ / -5	-5	-5	-5	-500%	0%
+,	General	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	5	5	5	5	General
+,	General	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	.5	0.5	0.5	0.5	General
+,	General	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	1/2	46024	46024	02-Jan	dd-mmm
+,	General	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	- milk, eggs	=- milk, eggs	-2146826259	#NAME?	General
+,	General	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	7	7	7	7	General
+,	General	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	-5-	-5-	-5-	-5-	General
+,	General	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	=1+1	=1+1	2	2	General
+,	General	5 / .5 / 1/2 / - milk, eggs / 7 / -5- / =1+1 / 8%	8%	0.08	0.08	8%	0%
+,	General	5 / 7 / +A1 / 9	5	5	5	5	General
+,	General	5 / 7 / +A1 / 9	7	7	7	7	General
+,	General	5 / 7 / +A1 / 9	+A1	=+A1	5	5	General
+,	General	5 / 7 / +A1 / 9	9	9	9	9	General
+,	General	5 / ٥ / ５ / -5	5	5	5	5	General
+,	General	5 / ٥ / ５ / -5	٥	5	5	٥	[$-2000401]0
+,	General	5 / ٥ / ５ / -5	５	５	５	５	General
+,	General	5 / ٥ / ５ / -5	-5	-5	-5	-5	General

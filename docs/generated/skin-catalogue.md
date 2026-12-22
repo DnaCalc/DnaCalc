@@ -12,6 +12,7 @@ Catalogue `dna.catalogue/1`, view contract 1.25. 27 blocks, 638 commands, 3 pane
 | `dna.arrangement/1` | `docs/guide/skinning/schemas/dna.arrangement-1.schema.json` | 3 |
 | `dna.skin/1` | `docs/guide/skinning/schemas/dna.skin-1.schema.json` | 19 |
 | `dna.page/1` | `docs/guide/skinning/schemas/dna.page-1.schema.json` | 7 |
+| `dna.deployment/1` | `docs/guide/skinning/schemas/dna.deployment-1.schema.json` | 31 |
 
 A schema says which shapes are read. What follows needs the installation or the workbook, so only `dnacalc skin validate` decides it.
 
@@ -48,6 +49,12 @@ A schema says which shapes are read. What follows needs the installation or the 
 
 - Page parts: IDs are unique in the page, each component is an installed block that may sit in a page, its props fit the block's props schema, and its bindings are the block's slots, with every required slot bound to a source address that is not empty.
 - bind: the anchor and the address of each binding name the same source in the workbook. This needs the workbook: `dnacalc skin validate <file> --workbook <book>`.
+
+**dna.deployment/1**
+
+- revision is not blank. A locked deployment has an arrangement.
+- arrangement: the rules of dna.arrangement/1, and each view it names is one of DNA Calc's own or one of bundled_views.
+- bundled_views: no ID twice, and each one passes every rule of dna.view/1 in this installation.
 
 ## Regions
 
