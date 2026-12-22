@@ -3629,7 +3629,7 @@ fn format_cells_applies_every_tab_in_one_undo_step_and_reads_back_mixed_properti
     assert_eq!(facts.common.number_format.as_deref(), Some("General"));
     assert_eq!(facts.common.horizontal, Some(HorizontalAlignment::General));
     assert_eq!(facts.common.vertical, Some(VerticalAlignment::Bottom));
-    assert_eq!(facts.common.font_name.as_deref(), Some("Calibri"));
+    assert_eq!(facts.common.font_name.as_deref(), Some("Aptos Narrow"));
     assert_eq!(facts.common.font_size.as_deref(), Some("11"));
     assert_eq!(facts.common.underline, Some(UnderlineStyle::None));
     assert_eq!(facts.common.pattern, Some(FillPattern::None));

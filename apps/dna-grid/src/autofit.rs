@@ -254,8 +254,10 @@ fn measure(grid: &HtmlElement, column_digit: Option<f64>, contents: &AutoFitCont
         let pixels = match column_digit {
             // Borders lie on the grid lines. Excel gives a row one more pixel for a medium or thick one above or
             // below, the row's `thickTop` and `thickBot`, and none for a thin one.
-            None => rect.height() + [sample.borders.top, sample.borders.bottom].into_iter().flatten()
-                .filter(|&border| super::borders::width(super::borders::line(border).0) > 1).count() as f64,
+            // A double or thick line makes the row a pixel higher on either edge, a medium one only on the lower.
+            None => rect.height() + [(sample.borders.top, 3), (sample.borders.bottom, 2)].into_iter()
+                .filter(|&(border, least)| border.is_some_and(|border| super::borders::width(super::borders::line(border).0) >= least))
+                .count() as f64,
             Some(digit) if sample.face.is_none() && !sample.font.italic => {
                 let mut width = digit_run(&sample.text, digit);
                 if width.is_none() && !sample.font.bold {
