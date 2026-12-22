@@ -1022,7 +1022,7 @@ pub(crate) fn shown_value_for(
     }
 }
 
-fn rgb_channels(color: &str) -> Option<[u8; 3]> {
+pub(crate) fn rgb_channels(color: &str) -> Option<[u8; 3]> {
     let hex = color.trim_start_matches('#');
     if !matches!(hex.len(), 6 | 8) {
         return None;
@@ -1131,8 +1131,9 @@ fn show_cell_with(state: &State, projected: &ProjectedCell, look: Option<&calc_h
         font_effects.italic = look.italic.unwrap_or(font_effects.italic);
         font_effects.strikethrough = look.strike.unwrap_or(font_effects.strikethrough);
         match look.underline {
-            Some(true) => font_effects.underline = font_effects.underline.or(Some(calc_skin::UnderlineStyle::Single)),
-            Some(false) => font_effects.underline = None,
+            Some(calc_host::LookUnderline::Single) => font_effects.underline = Some(calc_skin::UnderlineStyle::Single),
+            Some(calc_host::LookUnderline::Double) => font_effects.underline = Some(calc_skin::UnderlineStyle::Double),
+            Some(calc_host::LookUnderline::None) => font_effects.underline = None,
             None => {}
         }
         if let Some(border) = &look.border {

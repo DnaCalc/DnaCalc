@@ -666,7 +666,8 @@ fn grouped_sheet(change: &Change) -> Option<SheetId> {
         ModelChange::FormatCells { areas, .. } | ModelChange::MergeAcross { areas } => one(areas),
         ModelChange::GroupBands { sheet, .. }
         | ModelChange::OutlineDetail { sheet, .. }
-        | ModelChange::OutlineLevel { sheet, .. } => Some(sheet.id()),
+        | ModelChange::OutlineLevel { sheet, .. }
+        | ModelChange::PageSetup { sheet, .. } => Some(sheet.id()),
         _ => None,
     }
 }

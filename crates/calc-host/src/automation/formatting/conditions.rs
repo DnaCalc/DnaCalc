@@ -476,6 +476,7 @@ impl WorkbookAutomation {
                         rank: 10,
                         percent: false,
                         stop: false,
+                        format: Box::default(),
                     },
                 }),
             );
@@ -527,6 +528,7 @@ impl WorkbookAutomation {
                             applies: applies_text(&remaining),
                             formulas: source.formulas.clone(),
                             stop: source.stop,
+                            format: None,
                         },
                     ));
                 }
@@ -662,6 +664,7 @@ impl WorkbookAutomation {
                 applies: areas,
                 formulas: source.formulas.clone(),
                 stop,
+                format: None,
             },
         )
     }
@@ -715,6 +718,7 @@ impl WorkbookAutomation {
                 applies,
                 formulas: source.formulas.clone(),
                 stop: source.stop,
+                format: None,
             },
         )
     }
@@ -836,50 +840,14 @@ impl WorkbookAutomation {
             return Err(refused());
         };
         let code = String::from_utf16(text.utf16_code_units()).map_err(|_| refused())?;
-        let mut id = 164u32;
+        let mut number = None;
         self.read_host(target, |session, _, _| {
             let styles = session.host().styles();
-            id = (0..=163)
-                .find(|n| {
-                    calc_doc_model::builtin_number_format(*n).is_some_and(|c| {
-                        c == code
-                            || (c.eq_ignore_ascii_case("general")
-                                && code.eq_ignore_ascii_case("general"))
-                    })
-                })
-                .or_else(|| {
-                    styles
-                        .differential_formats
-                        .iter()
-                        .filter_map(|d| d.number_format.as_ref())
-                        .find(|n| n.code == code)
-                        .map(|n| n.id)
-                })
-                .or_else(|| {
-                    styles
-                        .number_formats
-                        .iter()
-                        .find(|n| n.code == code)
-                        .map(|n| n.id)
-                })
-                .unwrap_or_else(|| {
-                    styles
-                        .differential_formats
-                        .iter()
-                        .filter_map(|d| d.number_format.as_ref().map(|n| n.id))
-                        .chain(styles.number_formats.iter().map(|n| n.id))
-                        .max()
-                        .unwrap_or(163)
-                        .max(163)
-                        .saturating_add(1)
-                });
+            number = Some(crate::actions::differential_number_format(styles, &code));
             Ok(AutoValue::Empty)
         })?;
         self.condition_edit(target, move |dxf| {
-            dxf.number_format = Some(NumberFormat {
-                id,
-                code: code.clone(),
-            });
+            dxf.number_format = number.clone();
             Ok(())
         })
     }

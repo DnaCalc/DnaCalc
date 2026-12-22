@@ -8,7 +8,7 @@ pub fn picture(name: &str) -> Option<&'static str> {
     PICTURES.iter().find(|(known, _)| *known == name).map(|(_, inside)| *inside)
 }
 
-pub const PICTURES: [(&str, &str); 48] = [
+pub const PICTURES: [(&str, &str); 58] = [
     ("new", r#"<path d="M3.5 1.5h6l3 3v10h-9z M9.5 1.5v3h3"/>"#),
     ("open", r#"<path d="M1.5 13.5v-10h4l1.5 1.5h5.5v2 M1.5 13.5l2.5-6.5h10.5l-2.5 6.5z"/>"#),
     ("save", r#"<path d="M1.5 1.5h11l2 2v11h-13z M4.5 1.5v4h6v-4 M4 14.5v-5h8v5"/>"#),
@@ -31,6 +31,16 @@ pub const PICTURES: [(&str, &str); 48] = [
     ("bold", r#"<path stroke-width="2" d="M4.5 2.5h4a2.6 2.6 0 0 1 0 5.2h-4z M4.5 7.7h4.8a2.9 2.9 0 0 1 0 5.8h-4.8z"/>"#),
     ("italic", r#"<path d="M6.5 2.5h5 M4.5 13.5h5 M9.5 2.5l-3 11"/>"#),
     ("underline", r#"<path d="M4.5 1.5v5.5a3.5 3.5 0 0 0 7 0v-5.5 M3.5 14h9"/>"#),
+    ("font-size-up", r#"<path d="M1.5 13.5l4.5-11 4.5 11 M3 10h6 M10.5 4.5l2-2.5 2 2.5"/>"#),
+    ("font-size-down", r#"<path d="M1.5 13.5l4.5-11 4.5 11 M3 10h6 M10.5 2l2 2.5 2-2.5"/>"#),
+    ("align-top", r#"<path d="M1.5 2h13 M1.5 5h13 M4 8h8"/>"#),
+    ("align-middle", r#"<path d="M1.5 5h13 M1.5 8h13 M4 11h8"/>"#),
+    ("align-bottom", r#"<path d="M4 8h8 M1.5 11h13 M1.5 14h13"/>"#),
+    ("orientation", r#"<path d="M3.5 14.5l11-11 M10 3h5v5 M1.5 8.5l2.5-6 2.5 6 M2.5 6.5h3"/>"#),
+    ("wrap-text", r#"<path d="M1.5 3h13 M1.5 8h10.5a2.5 2.5 0 0 1 0 5h-3 M11 11l-2 2 2 2 M1.5 13h4"/>"#),
+    ("fill-down", r#"<path d="M8 1.5v9 M4.5 7.5l3.5 3.5 3.5-3.5 M1.5 14.5h13"/>"#),
+    ("clear", r#"<path d="M9.5 2.5l4.5 4.5-6.5 6.5h-3l-3-3z M5.5 6.5l4.5 4.5"/>"#),
+    ("double-underline", r#"<path d="M4.5 1.5v4.5a3.5 3.5 0 0 0 7 0v-4.5 M3.5 12h9 M3.5 14.5h9"/>"#),
     ("align-left", r#"<path d="M1.5 3h13 M1.5 6.5h8 M1.5 10h13 M1.5 13.5h8"/>"#),
     ("align-center", r#"<path d="M1.5 3h13 M4 6.5h8 M1.5 10h13 M4 13.5h8"/>"#),
     ("align-right", r#"<path d="M1.5 3h13 M6.5 6.5h8 M1.5 10h13 M6.5 13.5h8"/>"#),

@@ -107,7 +107,7 @@ fn dc_bvceo__classic_is_made_of_the_published_catalogue_alone() {
     let mut poorer = installed.clone();
     poorer.commands.remove("grid.bold");
     let found: Vec<String> = composed_faults(&classic, poorer.known()).iter().map(ToString::to_string).collect();
-    assert_eq!(found, ["ribbon.tabs[1].items[6].command · Node h-1 · command grid.bold is not available"]);
+    assert_eq!(found, ["ribbon.tabs[1].items[11].command · Node h-1 · command grid.bold is not available"]);
 }
 
 /// Native-only: it runs the views against a real host session.

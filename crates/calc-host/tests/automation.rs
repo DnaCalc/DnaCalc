@@ -21683,6 +21683,7 @@ fn dc_qrnem_format_conditions_add_5_8_12_refuse_and_cross_sheet_dxf_copy_on_writ
                             rank: 10,
                             percent: false,
                             stop: false,
+                            format: Box::default(),
                         },
                     }))
                     .accepted()

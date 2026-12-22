@@ -2539,7 +2539,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e03a}"),
             Action::Wait(Check::Js(
                 "the Deck shows the Excel tab letters",
-                "Array.from(document.querySelectorAll('[data-key-tip]'), tip => tip.dataset.keyTip).join('') === 'FHNPMARWL123Q'",
+                "Array.from(document.querySelectorAll('[data-key-tip]'), tip => tip.dataset.keyTip).join('') === 'FHNPMARWUY123Q'",
             )),
             Action::Keys("grid", "hv\u{e00c}"),
         ],
@@ -20752,7 +20752,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Wait(Check::Rendered("[data-dnacalc=ribbon-group][data-group=Font] [data-node='h-1']", true)),
             Action::Wait(Check::Js("the group holds the profile's places under its name, in Excel's order",
-                "(() => { const group = document.querySelector('[data-dnacalc=ribbon-group][data-group=Font]'); return [...group.querySelectorAll('[data-node]')].map(node => node.dataset.node).join() === 'TabHome.GroupFont.Font,TabHome.GroupFont.FontSize,h-1,h-2,h-3,h-b,TabHome.GroupFont.CellFillColorPicker,TabHome.GroupFont.FontColorPicker,h-f-n' && group.querySelector('[role=toolbar]').getAttribute('aria-label') === 'Font' })()")),
+                "(() => { const group = document.querySelector('[data-dnacalc=ribbon-group][data-group=Font]'); return [...group.querySelectorAll('[data-node]')].map(node => node.dataset.node).join() === 'TabHome.GroupFont.Font,TabHome.GroupFont.FontSize,TabHome.GroupFont.FontSizeIncrease,TabHome.GroupFont.FontSizeDecrease,h-1,h-2,TabHome.GroupFont.UnderlineGallery,h-b,TabHome.GroupFont.CellFillColorPicker,TabHome.GroupFont.FontColorPicker,h-f-n' && group.querySelector('[role=toolbar]').getAttribute('aria-label') === 'Font' })()")),
             Action::Wait(Check::Attr("[data-node='h-1']", "aria-pressed", "false")),
             Action::Keys("grid", "\u{e03a}h1"),
             Action::Wait(Check::Attr("[data-node='h-1']", "aria-pressed", "true")),
@@ -21667,7 +21667,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Wait(Check::Js("the tabs stand in Excel's order, File first and Home shown",
-                "[...document.querySelectorAll('.dna-deck-ribbon [data-ribbon-tab]')].map(tab => tab.textContent).join() === 'File,Home,Insert,Page Layout,Formulas,Data,Review,View' && document.querySelector('.dna-deck-ribbon [aria-selected=true]').textContent === 'Home'")),
+                "[...document.querySelectorAll('.dna-deck-ribbon [data-ribbon-tab]')].map(tab => tab.textContent).join() === 'File,Home,Insert,Page Layout,Formulas,Data,Review,View,Automate,Help' && document.querySelector('.dna-deck-ribbon [aria-selected=true]').textContent === 'Home'")),
             // A color from the palette, and then the button alone on another cell.
             Action::Click("[data-cell=B2]"),
             Action::Ribbon("h", &["TabHome.GroupFont.CellFillColorPicker", "TabHome.GroupFont.CellFillColorPicker.light-green"]),
@@ -22005,10 +22005,112 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Text("[data-cell=N1]", "400.0%"),
         ],
     },
+    Case {
+        name: "Classic makes a top 2 rule with a bold font, a border and a number format",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Into("formula-bar", "7"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A2")),
+            Action::Into("formula-bar", "9"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A3")),
+            Action::Into("formula-bar", "3"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "3")),
+            Action::Into("name-box", "A1:A3"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=A3]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}hln"),
+            Action::Wait(Check::Rendered("[data-dialog='conditional-new-rule'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='conditional.kind'] [value='ranked']"),
+            Action::Wait(Check::Rendered("[data-field='conditional.formula']", false)),
+            Action::Into("[data-field='conditional.count']", "2"),
+            Action::Click("[data-dialog-tab='new-rule-format']"),
+            Action::Choose("[data-field='conditional.font-style']", "Bold"),
+            Action::Choose("[data-field='conditional.border']", "Thin"),
+            Action::Into("[data-field='conditional.number-format']", "0.0"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='conditional-new-rule']")),
+            Action::Wait(Check::Text("[data-cell=A2]", "9.0")),
+            Action::Click("[data-cell=C5]"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", "7.0"),
+            Check::Text("[data-cell=A3]", "3"),
+            Check::Js("the two highest are bold on the default fill", "['A1', 'A2', 'A3'].map(at => { \
+                const style = getComputedStyle(document.querySelector(`[data-cell=${at}]`)); \
+                return `${Number(style.fontWeight) >= 600} ${style.backgroundColor === 'rgb(255, 199, 206)'}`; \
+            }).join() === 'true true,true true,false false'"),
+            Check::Js("they have a border and the third cell has none below", "(() => { \
+                const line = at => getComputedStyle(document.querySelector(`[data-cell=${at}]`)).borderBottomColor; \
+                return line('A1') !== line('C1') && line('A2') !== line('C1') && line('A3') === line('C1'); })()"),
+        ],
+    },
+    // U2.03 (dc-sei2d), the window's part: the worksheet says what kind of thing is selected, which is what a
+    // ribbon's contextual tabs wait for. The built-in profile names no contextual set yet, so no tab comes up.
+    Case {
+        name: "The worksheet reports a selected picture as the kind contextual tabs wait for",
+        actions: &[
+            Action::Window(1280, 1000),
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/pictures-paint.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "pictures-paint.xlsx")),
+            Action::Wait(Check::Rendered("[data-cell=C3]", true)),
+            Action::Click("[data-cell=C3]"),
+            Action::Wait(Check::Js("cells are no kind", "JSON.stringify(__dnaProbe().selection_targets) === '[]'")),
+            Action::Click("[data-worksheet-picture='Pic PNG crop']"),
+            Action::Wait(Check::Text("mode", "Object")),
+            Action::Wait(Check::Js("the picture is reported", "JSON.stringify(__dnaProbe().selection_targets) === '[\"picture\"]'")),
+            Action::Wait(Check::Absent("[data-ribbon-tab][data-contextual]")),
+            Action::Keys("grid", "\u{e00c}"),
+            Action::Wait(Check::Text("mode", "Ready")),
+        ],
+        checks: &[
+            Check::Js("nothing is reported once the picture is deselected", "JSON.stringify(__dnaProbe().selection_targets) === '[]'"),
+            Check::Js("selecting wrote nothing", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    // dc-coi23.
+    Case {
+        name: "Classic's Home buttons average a column, repeat the last border, choose a number format and align to the top",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Into("formula-bar", "5"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-cell=A2]"),
+            Action::Into("formula-bar", "8"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-cell=A3]"),
+            Action::Ribbon("h", &["TabHome.GroupEditingExcel.AutoSumMenu", "TabHome.GroupEditingExcel.AutoSumMenu.AutoSumAverage"]),
+            Action::Wait(Check::Value("formula-bar", "=AVERAGE(A1:A2)")),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "6.5")),
+            Action::Click("[data-cell=A3]"),
+            Action::Choose("[data-node-choices='TabHome.GroupNumber.NumberFormatGallery']", "Percentage"),
+            Action::Wait(Check::Text("[data-cell=A3]", "650.00%")),
+            Action::Wait(Check::Value("[data-node='TabHome.GroupNumber.NumberFormatGallery']", "Percentage")),
+            // Borders shows and repeats what was chosen last, also after another tab was shown.
+            Action::Click("[data-cell=C2]"),
+            Action::Ribbon("h", &["h-b", "h-b-a"]),
+            Action::Wait(Check::Js("the button says All Borders", "document.querySelector(\"[data-node='h-b']\").title.startsWith('All Borders')")),
+            Action::Click("[data-ribbon-tab='m']"),
+            Action::Click("[data-cell=E4]"),
+            Action::Ribbon("h", &["h-b"]),
+            Action::Wait(Check::Js("six edits", "__dnaProbe().stamp.model === 6")),
+            Action::Wait(Check::Js("E4 has the borders of C2",
+                "(() => { const line = cell => { const style = getComputedStyle(document.querySelector(`[data-cell=${cell}]`)); return style.borderBlockEndColor + style.borderInlineEndColor; }; return line('E4') === line('C2') && line('E4') !== line('G6'); })()")),
+            Action::Ribbon("h", &["TabHome.GroupAlignmentExcel.AlignTopExcel"]),
+            Action::Wait(Check::Attr("[data-node='TabHome.GroupAlignmentExcel.AlignTopExcel']", "aria-pressed", "true")),
+        ],
+        checks: &[
+            Check::Js("seven edits were made", "__dnaProbe().stamp.model === 7"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 575;
+const DIALOG_CASES: usize = 578;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -26515,4 +26617,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("quick-access", 572),
     dialog_single_case("classic-grouped-structure", 573),
     dialog_single_case("classic-conditional-marks", 574),
+    dialog_single_case("classic-conditional-new-look", 575),
+    dialog_single_case("contextual-targets", 576),
+    dialog_single_case("classic-home-buttons", 577),
 ];

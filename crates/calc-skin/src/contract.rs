@@ -27,7 +27,7 @@ use serde::ser::{self, Serialize};
 /// The contract's major version. Sides with different majors do not talk.
 pub const CONTRACT_MAJOR: u32 = 1;
 /// The contract's minor version. Two sides use the lesser of their minors.
-pub const CONTRACT_MINOR: u32 = 14;
+pub const CONTRACT_MINOR: u32 = 15;
 
 /// A named, optional family of messages introduced after 1.0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,6 +92,13 @@ pub const ADDED: &[Added] = &[
     Added { family: "CalculationObstacleKind", variant: "*", minor: 13, feature: None },
     Added { family: "WorkbookQuery", variant: "Properties", minor: 14, feature: None },
     Added { family: "WorkbookPropertyKind", variant: "*", minor: 14, feature: None },
+    Added { family: "ConditionalTest", variant: "Ranked", minor: 15, feature: None },
+    Added { family: "ConditionalTest", variant: "Average", minor: 15, feature: None },
+    Added { family: "ConditionalTest", variant: "Repeated", minor: 15, feature: None },
+    Added { family: "ConditionalTest", variant: "ColorScale", minor: 15, feature: None },
+    Added { family: "ConditionalTest", variant: "DataBar", minor: 15, feature: None },
+    Added { family: "ConditionalTest", variant: "IconSet", minor: 15, feature: None },
+    Added { family: "ScaleValue", variant: "*", minor: 15, feature: None },
     surface("Message", "Surface"),
     surface("WorkbookRequest", "AnswerSurface"),
     surface("WorkbookRequest", "SurfaceInput"),

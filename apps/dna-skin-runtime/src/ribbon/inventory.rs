@@ -1,14 +1,14 @@
 //! Excel's published controls under the profile's own statements.
 //!
 //! `data/excel-365.controls.tsv` is Microsoft's list of the built-in controls in ribbon order (`cargo xtask
-//! office-controls`). The profile document says what the list cannot: captions, key tips, commands and the
-//! places that are ours. [`complete`] puts the two together by identifier and place, so that a control nobody
-//! described is still there, says that its caption is not captured and names who owes it.
+//! office-controls`), with the caption, the key tip, the visibility and the line in the group that Excel showed.
+//! The profile document says what the list cannot: commands, pictures and the places that are ours. [`complete`] puts the two together by identifier and place, so that a control nobody
+//! described is still there and names who owes it. One whose caption was not captured says so.
 
 use std::collections::BTreeMap;
 
 use super::{ContextualSet, ControlDef, ControlKind, Placement, RibbonProfile};
-use crate::nodes::Unavailable;
+use crate::nodes::{NodeLine, Unavailable};
 
 const CONTROLS: &str = include_str!("../../data/excel-365.controls.tsv");
 
@@ -16,6 +16,9 @@ struct Row<'a> {
     id: &'a str,
     kind: &'a str,
     number: Option<u32>,
+    caption: Option<&'a str>,
+    keytip: Option<&'a str>,
+    look: Option<&'a str>,
     children: Vec<Row<'a>>,
 }
 
@@ -40,6 +43,9 @@ fn section<'a>(text: &'a str, name: &str) -> Vec<Row<'a>> {
             id: fields.next().expect("a control has a name"),
             kind: fields.next().expect("a control has a kind"),
             number: fields.next().and_then(|text| text.parse().ok()),
+            caption: fields.next().filter(|text| *text != "-"),
+            keytip: fields.next().filter(|text| *text != "-"),
+            look: fields.next().filter(|text| *text != "-"),
             children: Vec::new(),
         });
     }
@@ -72,8 +78,8 @@ fn define(nodes: &mut BTreeMap<String, ControlDef>, row: &Row<'_>, owner: &str) 
         } else {
             kind
         },
-        label: row.id.to_owned(),
-        uncaptioned: true,
+        label: String::new(),
+        uncaptioned: false,
         number: None,
         image: None,
         state: None,
@@ -81,12 +87,17 @@ fn define(nodes: &mut BTreeMap<String, ControlDef>, row: &Row<'_>, owner: &str) 
         command: None,
         args: serde_json::Value::Null,
         choices: Vec::new(),
+        remember: false,
         missing: (!matches!(kind, ControlKind::Tab | ControlKind::Group | ControlKind::Menu | ControlKind::Label)).then(|| Unavailable {
             owner: owner.to_owned(),
             reason: "No command is bound to it yet".to_owned(),
         }),
     });
     known.number = known.number.or(row.number);
+    if known.label.is_empty() || known.uncaptioned {
+        known.uncaptioned = row.caption.is_none();
+        known.label = row.caption.unwrap_or(row.id).to_owned();
+    }
 }
 
 /// The rows as places inside `parent`. A place the profile states at the same position keeps its key, key tip
@@ -107,7 +118,25 @@ fn places(nodes: &mut BTreeMap<String, ControlDef>, rows: &[Row<'_>], parent: &s
         }
         let mut place = match stated.iter().position(|place| place.def == row.id) {
             Some(at) => stated.remove(at),
-            None => Placement::at(&key, row.id),
+            // Excel shows some controls only at times. What the profile states is there always.
+            None => Placement { hidden: row.look == Some("h"), ..Placement::at(&key, row.id) },
+        };
+        // The same control can have another caption at another place.
+        if let (None, Some(caption)) = (&place.label, row.caption.filter(|caption| *caption != nodes[row.id].label)) {
+            place.label = Some(caption.to_owned());
+        }
+        // The keys of a box put the caret in it, which nothing does yet.
+        if nodes[row.id].kind != ControlKind::Combo {
+            place.keytip = place.keytip.or_else(|| row.keytip.map(str::to_owned));
+        }
+        place.line = match row.look {
+            Some("L") => Some(NodeLine::Tall),
+            Some("1") => Some(NodeLine::FirstOfThree),
+            Some("2") => Some(NodeLine::SecondOfThree),
+            Some("3") => Some(NodeLine::ThirdOfThree),
+            Some("a") => Some(NodeLine::FirstOfTwo),
+            Some("b") => Some(NodeLine::SecondOfTwo),
+            _ => None,
         };
         place.launcher = row.kind.ends_with("(dialogBoxLauncher)");
         place.children = places(nodes, &row.children, &key, std::mem::take(&mut place.children), owner);
@@ -128,6 +157,7 @@ pub(super) fn complete(profile: &mut RibbonProfile) {
         profile.tabs.extend(places(nodes, &[tab], "", own.into_iter().collect(), owner));
     }
     profile.tabs.append(&mut stated);
+    one_place_for_each_key(&mut profile.tabs, nodes, &mut Vec::new());
 
     let mut stated = std::mem::take(&mut profile.contextual_sets);
     for set in section(CONTROLS, "contextual") {
@@ -141,7 +171,10 @@ pub(super) fn complete(profile: &mut RibbonProfile) {
 
     if let Some(file) = profile.backstage.first_mut() {
         let own = std::mem::take(&mut file.children);
-        let mut pages = places(nodes, &section(CONTROLS, "backstage"), "backstage", Vec::new(), "dc-sei2d");
+        let mut rows = section(CONTROLS, "backstage");
+        // The File page draws its own; these only say what is not there.
+        rows.iter_mut().for_each(without_caption);
+        let mut pages = places(nodes, &rows, "backstage", Vec::new(), "dc-sei2d");
         // What works comes first, in the profile's order; the list has some of it again.
         pages.retain(|page| !own.iter().any(|place| place.def == page.def));
         file.children = own.into_iter().chain(pages).collect();
@@ -154,4 +187,50 @@ pub(super) fn complete(profile: &mut RibbonProfile) {
         let children = places(nodes, &menu.children, &key, own, "dc-1r82v");
         profile.context_menus.insert(menu.id.to_owned(), children);
     }
+}
+
+fn without_caption(row: &mut Row<'_>) {
+    row.caption = None;
+    row.children.iter_mut().for_each(without_caption);
+}
+
+/// Excel gives a few places keys that another place beside them has already, and a second press goes on to the
+/// next one. Here the keys belong to one place: to one that runs something before one that does not yet, and
+/// then to the first. `taken` holds the keys of the places that are reached from the same place.
+fn one_place_for_each_key(places: &mut [Placement], nodes: &BTreeMap<String, ControlDef>, taken: &mut Vec<String>) {
+    fn runs(place: &Placement, nodes: &BTreeMap<String, ControlDef>) -> bool {
+        nodes[&place.def].command.is_some() || place.children.iter().any(|child| runs(child, nodes))
+    }
+    fn claim(places: &mut [Placement], nodes: &BTreeMap<String, ControlDef>, taken: &mut Vec<String>, running: bool) {
+        for place in places {
+            match &place.keytip {
+                Some(tip) if runs(place, nodes) == running => {
+                    let clash = |other: &String| other == tip || other.starts_with(&format!("{tip} ")) || tip.starts_with(&format!("{other} "));
+                    if taken.iter().any(clash) {
+                        forget(place);
+                    } else {
+                        taken.push(tip.clone());
+                    }
+                }
+                Some(_) => {}
+                None => claim(&mut place.children, nodes, taken, running),
+            }
+        }
+    }
+    fn forget(place: &mut Placement) {
+        place.keytip = None;
+        place.children.iter_mut().for_each(forget);
+    }
+    fn inside(places: &mut [Placement], nodes: &BTreeMap<String, ControlDef>) {
+        for place in places {
+            if place.keytip.is_some() {
+                one_place_for_each_key(&mut place.children, nodes, &mut Vec::new());
+            } else {
+                inside(&mut place.children, nodes);
+            }
+        }
+    }
+    claim(places, nodes, taken, true);
+    claim(places, nodes, taken, false);
+    inside(places, nodes);
 }

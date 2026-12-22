@@ -2253,6 +2253,12 @@ fn repeated_on(change: &ModelChange, source: Sheet, sheet: Sheet) -> Option<Mode
         | ModelChange::GroupBands { sheet: at, .. }
         | ModelChange::OutlineDetail { sheet: at, .. }
         | ModelChange::OutlineLevel { sheet: at, .. } if *at == source => *at = sheet,
+        // The print area, titles and page breaks name cells of one sheet: Excel does not offer them for a group.
+        ModelChange::PageSetup { sheet: at, settings } if *at == source && settings.print_area.is_none()
+            && settings.print_titles.is_none() && settings.row_breaks.is_none() && settings.column_breaks.is_none() =>
+        {
+            *at = sheet;
+        }
         _ => return None,
     }
     Some(repeated)
@@ -2279,7 +2285,10 @@ pub fn refusal_text(reason: Refusal) -> String {
         Refusal::StaleSelection => "The selection changed during this edit.".into(),
         Refusal::ReadOnly => "This workbook is read-only.".into(),
         Refusal::Protected(_) => "The worksheet is protected.".into(),
-        Refusal::NotModelled { what, owner } => format!("{what} is unavailable ({owner})"),
+        Refusal::NotModelled { what, owner } => {
+            // A caption that ends in dots names a command that asks for more.
+            format!("{} is unavailable ({owner})", what.trim_end_matches("..."))
+        },
         Refusal::OverBudget { .. } => "Choose a smaller worksheet area.".into(),
         Refusal::SchemaMismatch { .. } | Refusal::HelloRequired { .. } | Refusal::ContractMismatch { .. } => {
             "This page and DNA Calc are different versions. Reload the page.".into()

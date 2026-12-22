@@ -81,7 +81,7 @@ pub enum SheetChange {
 /// Edit to a worksheet's conditional formatting rules.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ConditionalChange {
-    /// Add a cell, formula, statistical or duplicate condition with a solid fill.
+    /// Add a cell, formula, statistical or duplicate condition with its format.
     Condition {
         /// Rule kind understood by the conditional formatting builder.
         kind: String,
@@ -99,6 +99,8 @@ pub enum ConditionalChange {
         percent: bool,
         /// Whether a match stops evaluation of lower-priority rules.
         stop: bool,
+        /// The rest of the rule's format. `color` gives its fill, and a number format gets its id here.
+        format: Box<calc_doc_model::DifferentialFormat>,
     },
     /// Append a preset rule with a solid fill.
     Add {
@@ -109,6 +111,13 @@ pub enum ConditionalChange {
         /// Solid fill color as an RGB string.
         color: String,
     },
+    /// Add a color scale, data bar or icon set.
+    Visual {
+        /// Worksheet ranges to which the rule applies, expressed as reference text.
+        applies: String,
+        /// What the rule draws and from which values.
+        rule: calc_doc::VisualRule,
+    },
     /// Change the selected rule's ranges, formulas and stop behavior.
     Update {
         /// Worksheet ranges to which the rule applies, expressed as reference text.
@@ -117,6 +126,8 @@ pub enum ConditionalChange {
         formulas: Vec<String>,
         /// Whether a match stops evaluation of lower-priority rules.
         stop: bool,
+        /// The rule's new format, or `None` to keep the one it has. A number format gets its id here.
+        format: Option<Box<calc_doc_model::DifferentialFormat>>,
     },
     /// Move the selected rule in priority order.
     Move {
@@ -142,6 +153,119 @@ pub enum ConditionalChange {
         dxf: Box<calc_doc_model::DifferentialFormat>,
     },
 }
+/// The workbook's styles with `dxf` as the format of rule `i`. The rule gets a format of its own when the one it
+/// has came with the file or belongs to another rule as well.
+fn set_rule_format(
+    host: &HostState,
+    sheet: SheetId,
+    rules: &mut [calc_doc_model::ConditionalRuleSource],
+    i: usize,
+    current: Option<u32>,
+    dxf: calc_doc_model::DifferentialFormat,
+) -> Result<calc_doc_model::StyleTable, String> {
+    let mut styles = (**host.styles()).clone();
+    let needs_copy = match current {
+        None => true,
+        Some(id) => {
+            let shared_on_current = rules.iter().enumerate().any(|(n, other)| {
+                n != i
+                    && crate::conditional_rule(other)
+                        .map(|r| r.dxf == current)
+                        .unwrap_or(true)
+            });
+            let shared_on_other_sheet = host
+                .model()
+                .sheets()
+                .iter()
+                .filter(|other_sheet| other_sheet.id() != sheet)
+                .any(|other_sheet| {
+                    host.model()
+                        .definitions()
+                        .conditional_rules(other_sheet.id())
+                        .iter()
+                        .any(|other| {
+                            crate::conditional_rule(other)
+                                .map(|r| r.dxf == current)
+                                .unwrap_or(true)
+                        })
+                });
+            (id as usize) < host.loaded().styles().differential_formats.len()
+                || shared_on_current
+                || shared_on_other_sheet
+        }
+    };
+    if needs_copy {
+        let new_id = u32::try_from(styles.differential_formats.len())
+            .map_err(|_| "Too many differential formats")?;
+        styles.differential_formats.push(dxf);
+        rules[i] = calc_doc::conditional_with_dxf(&rules[i], new_id)?;
+    } else {
+        let id = current.unwrap() as usize;
+        *styles
+            .differential_formats
+            .get_mut(id)
+            .ok_or("The rule's format is missing from the styles part")? = dxf;
+    }
+    rules[i].authored = true;
+    Ok(styles)
+}
+
+fn solid_conditional_fill(color: calc_doc_model::StyleColor) -> calc_doc_model::Fill {
+    calc_doc_model::Fill {
+        pattern_type: Some("solid".into()),
+        // Excel takes a differential format's solid fill from bgColor.
+        bg_color: Some(color),
+        ..Default::default()
+    }
+}
+
+/// The solid fill of a conditional format, from six hexadecimal digits; none for empty text.
+pub fn conditional_fill(rgb: &str) -> Result<Option<calc_doc_model::Fill>, String> {
+    Ok(crate::format::color(rgb)?.map(solid_conditional_fill))
+}
+
+/// `code` as a differential format holds it, under the id the workbook already gives it, or the next free one.
+pub(crate) fn differential_number_format(
+    styles: &calc_doc_model::StyleTable,
+    code: &str,
+) -> calc_doc_model::NumberFormat {
+    let id = (0..=163)
+        .find(|n| {
+            calc_doc_model::builtin_number_format(*n).is_some_and(|c| {
+                c == code
+                    || (c.eq_ignore_ascii_case("general")
+                        && code.eq_ignore_ascii_case("general"))
+            })
+        })
+        .or_else(|| {
+            styles
+                .differential_formats
+                .iter()
+                .filter_map(|d| d.number_format.as_ref())
+                .find(|n| n.code == code)
+                .map(|n| n.id)
+        })
+        .or_else(|| {
+            styles
+                .number_formats
+                .iter()
+                .find(|n| n.code == code)
+                .map(|n| n.id)
+        })
+        .unwrap_or_else(|| {
+            styles
+                .differential_formats
+                .iter()
+                .filter_map(|d| d.number_format.as_ref().map(|n| n.id))
+                .chain(styles.number_formats.iter().map(|n| n.id))
+                .max()
+                .unwrap_or(163)
+                .max(163)
+                .saturating_add(1)
+        });
+    calc_doc_model::NumberFormat { id, code: code.to_owned() }
+}
+
 /// Edit to the workbook's named cell styles (dc-orxz0, dc-lj4j5).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StyleChange {
@@ -2177,6 +2301,7 @@ pub(crate) fn conditional_edits(
             kind,
             color.trim_start_matches('#'),
         )?),
+        ConditionalChange::Visual { applies, rule } => Some(calc_doc::new_visual_rule(ranges(applies)?, rule)?),
         ConditionalChange::Condition {
             kind,
             applies,
@@ -2186,25 +2311,19 @@ pub(crate) fn conditional_edits(
             rank,
             percent,
             stop,
+            format,
         } => {
             let areas = ranges(applies)?;
-            // An empty colour is a rule without formatting (what `FormatConditions.Add` makes): its own
-            // format, never shared, so a later `Format` change touches this rule only.
-            let unformatted = color.trim().is_empty();
-            let dxf = if unformatted {
-                calc_doc_model::DifferentialFormat::default()
-            } else {
-                let color = crate::format::color(color)?.ok_or("Choose a fill colour")?;
-                calc_doc_model::DifferentialFormat {
-                    fill: Some(calc_doc_model::Fill {
-                        pattern_type: Some("solid".into()),
-                        // Excel takes a differential format's solid fill from bgColor.
-                        bg_color: Some(color),
-                        ..Default::default()
-                    }),
-                    ..Default::default()
-                }
-            };
+            let mut dxf = (**format).clone();
+            if let Some(color) = crate::format::color(color.trim())? {
+                dxf.fill = Some(solid_conditional_fill(color));
+            }
+            if let Some(number) = &mut dxf.number_format {
+                *number = differential_number_format(host.styles(), &number.code);
+            }
+            // A rule without formatting (what `FormatConditions.Add` makes) has its own format, never
+            // shared, so a later `Format` change touches this rule only.
+            let unformatted = dxf == calc_doc_model::DifferentialFormat::default();
             let mut styles = (**host.styles()).clone();
             let id = styles
                 .differential_formats
@@ -2286,6 +2405,7 @@ pub(crate) fn conditional_edits(
                 applies,
                 formulas,
                 stop,
+                format,
             } => {
                 let areas = ranges(&applies)?;
                 if parsed.extension_id.is_some() {
@@ -2325,53 +2445,15 @@ pub(crate) fn conditional_edits(
                 rules[i].stop =
                     stop && !matches!(parsed.kind.as_str(), "colorScale" | "dataBar" | "iconSet");
                 rules[i].authored = true;
+                if let Some(mut format) = format {
+                    if let Some(number) = &mut format.number_format {
+                        *number = differential_number_format(host.styles(), &number.code);
+                    }
+                    staged_styles = Some(set_rule_format(host, sheet, &mut rules, i, parsed.dxf, *format)?);
+                }
             }
             ConditionalChange::Format { dxf } => {
-                let mut styles = (**host.styles()).clone();
-                let needs_copy = match parsed.dxf {
-                    None => true,
-                    Some(id) => {
-                        let shared_on_current = rules.iter().enumerate().any(|(n, other)| {
-                            n != i
-                                && crate::conditional_rule(other)
-                                    .map(|r| r.dxf == parsed.dxf)
-                                    .unwrap_or(true)
-                        });
-                        let shared_on_other_sheet = host
-                            .model()
-                            .sheets()
-                            .iter()
-                            .filter(|other_sheet| other_sheet.id() != sheet)
-                            .any(|other_sheet| {
-                                host.model()
-                                    .definitions()
-                                    .conditional_rules(other_sheet.id())
-                                    .iter()
-                                    .any(|other| {
-                                        crate::conditional_rule(other)
-                                            .map(|r| r.dxf == parsed.dxf)
-                                            .unwrap_or(true)
-                                    })
-                            });
-                        (id as usize) < host.loaded().styles().differential_formats.len()
-                            || shared_on_current
-                            || shared_on_other_sheet
-                    }
-                };
-                if needs_copy {
-                    let new_id = u32::try_from(styles.differential_formats.len())
-                        .map_err(|_| "Too many differential formats")?;
-                    styles.differential_formats.push(*dxf);
-                    rules[i] = calc_doc::conditional_with_dxf(&rules[i], new_id)?;
-                } else {
-                    let id = parsed.dxf.unwrap() as usize;
-                    *styles
-                        .differential_formats
-                        .get_mut(id)
-                        .ok_or("The rule's format is missing from the styles part")? = *dxf;
-                }
-                rules[i].authored = true;
-                staged_styles = Some(styles);
+                staged_styles = Some(set_rule_format(host, sheet, &mut rules, i, parsed.dxf, *dxf)?);
             }
             ConditionalChange::Remove => {
                 if parsed.extension_id.is_some() {
