@@ -598,7 +598,6 @@ fn g3__a_table_resize_reaches_its_readers() {
 
 /// G4: a merged region blocks a spill even when its cells are blank.
 #[test]
-#[ignore = "dc-0hs9q"]
 fn g4__a_blank_merge_blocks_a_spill() {
     let (ids, entries) = sheets(&["S"]);
     let s = ids[0];
@@ -611,6 +610,48 @@ fn g4__a_blank_merge_blocks_a_spill() {
     let mut state = EngineState::new(&root);
     recalc(&mut state, &root);
     assert!(state.spill(a1).is_none(), "A1 is {:?}", value(&state, a1));
+}
+
+/// G4: merging, moving and removing a merge places the spill again, and its readers follow. A
+/// merge beside the spill, or one of the anchor alone, does not block it.
+#[test]
+fn g4__an_edit_of_the_merges_places_the_spill_again() {
+    let (ids, entries) = sheets(&["S"]);
+    let s = ids[0];
+    let (a1, d1) = (at(s, 1, 1), at(s, 1, 4));
+    let cells = vec![(a1, formula("{1;2;3}")), (d1, formula("SUM(A1:A3)"))];
+    let mut root = root(entries, cells, dynamic(a1));
+    let mut state = EngineState::new(&root);
+    recalc(&mut state, &root);
+    assert_eq!(value(&state, d1), n(6.0));
+    let blocked = CalcValue::error(calc_doc_model::value::WorksheetErrorCode::Spill);
+    for (merges, spills) in [
+        (vec![area(s, 2, 1, 2, 2)], false),
+        (vec![area(s, 3, 1, 3, 2)], false),
+        (vec![area(s, 4, 1, 4, 2)], true),
+        (vec![area(s, 1, 2, 3, 2)], true),
+        (vec![area(s, 1, 1, 1, 2)], true),
+        (vec![area(s, 4, 1, 4, 2), area(s, 1, 1, 2, 1)], false),
+        (vec![], true),
+    ] {
+        root = edit(
+            &mut state,
+            &root,
+            vec![WorkbookOp::SetMerges {
+                sheet: s,
+                areas: merges.clone(),
+            }],
+        );
+        recalc(&mut state, &root);
+        let expected = if spills { n(1.0) } else { blocked.clone() };
+        assert_eq!(value(&state, a1), expected, "{merges:?}");
+        assert_eq!(state.spill(a1).is_some(), spills, "{merges:?}");
+        let sum = if spills { n(6.0) } else { blocked.clone() };
+        assert_eq!(value(&state, d1), sum, "{merges:?}");
+        let mut fresh = EngineState::new(&root);
+        recalc(&mut fresh, &root);
+        assert_eq!(value(&fresh, a1), value(&state, a1), "opened with {merges:?}");
+    }
 }
 
 /// G5 is a question for Excel, so this prints what the engine does and asserts nothing.

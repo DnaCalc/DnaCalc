@@ -8348,8 +8348,8 @@ fn spill_placement(
 }
 
 /// Whether the spill of `node`, anchored at `anchor`, may fill `extent`: a cell of it other than
-/// the anchor that holds an input or is unloaded blocks it, and so does another anchor's spill or
-/// legacy array area in place (staged, or published for an anchor this recalculation does not
+/// the anchor that holds an input, is merged or is unloaded blocks it, and so does another anchor's
+/// spill or legacy array area in place (staged, or published for an anchor this recalculation does not
 /// calculate). A pending spill owner makes placement wait until its current extent is
 /// known. The file area of a dynamic array formula whose result is unavailable leaves
 /// placement unknown.
@@ -8370,6 +8370,12 @@ fn collision(
         return Collision::Blocked;
     }
     if inputs.cells(extent).into_iter().flatten().any(|(at, _)| at != anchor) {
+        return Collision::Blocked;
+    }
+    // A merge blocks a spill whether or not its cells hold anything (dc-0hs9q). A merge that
+    // meets the spill in its anchor alone is not counted: Excel's answer is not measured.
+    let merges = crate::spill::merged_areas(view.state, inputs, extent.sheet());
+    if merges.iter().any(|merge| spill::covers_beside_anchor(extent, *merge)) {
         return Collision::Blocked;
     }
     let definitions = inputs.definitions();

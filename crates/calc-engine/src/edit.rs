@@ -564,6 +564,35 @@ pub fn prepare_edit<'s, 'r>(
         }
     }
 
+    // Cells merged or unmerged block a spill or let it go, though no input of theirs changes: the
+    // array formulas that fill them, or would, are placed again (dc-0hs9q).
+    for op in &change.operations {
+        let WorkbookOp::SetMerges { sheet, areas } = op else {
+            continue;
+        };
+        let before = crate::spill::merged_areas(state, inputs, *sheet);
+        let changed: Vec<GridArea> = before
+            .iter()
+            .filter(|area| !areas.contains(area))
+            .chain(areas.iter().filter(|area| !before.contains(area)))
+            .copied()
+            .collect();
+        let spills = state.spills.iter().map(|spill| (spill.anchor(), spill.area()));
+        let blocked = state.blocked_spills.iter().map(|(at, extent)| (*at, *extent));
+        for (anchor, area) in spills.chain(blocked) {
+            if area.sheet() == *sheet
+                && changed.iter().any(|merge| crate::spill::covers_beside_anchor(area, *merge))
+                && let Some(node) = state.node_at(anchor).filter(|node| !leaving.contains(node))
+            {
+                seeds.push(InputSeed::Spill {
+                    anchor,
+                    area,
+                    dependents: vec![node],
+                });
+            }
+        }
+    }
+
     // An array formula the batch authors fills its area beside its anchor, whose cells read as
     // not available or as the array's values from then on: the nodes reading them are seeded.
     for area in authored {

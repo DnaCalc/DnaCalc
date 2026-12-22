@@ -278,6 +278,13 @@ pub trait WorkbookFacts: Send + Sync + fmt::Debug {
         None
     }
 
+    /// The merged areas of `sheet`, imported or authored since: a spill does not cover them
+    /// (dc-0hs9q). None by default.
+    fn merged_areas(&self, sheet: SheetId) -> std::sync::Arc<[calc_value::GridArea]> {
+        let _ = sheet;
+        std::sync::Arc::from([])
+    }
+
     /// The calculation mode, which INFO("recalc") reads.
     fn calculation_mode(&self) -> Option<CalculationMode>;
 

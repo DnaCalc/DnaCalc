@@ -34608,3 +34608,34 @@ fn dc_s2xup__trend_fills_fit_the_seed_values_as_excel_autofill_does() {
         }
     }
 }
+
+/// A merge the file holds blocks a spill as one made here does, and the spill takes its cells
+/// once they are unmerged (dc-0hs9q).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_0hs9q__an_imported_merge_blocks_a_spill() {
+    use calc_host::WorkbookCommand as W;
+    let bytes = package_with_part("xl/worksheets/sheet1.xml", |xml| {
+        xml.replace(
+            "</worksheet>",
+            r#"<mergeCells count="1"><mergeCell ref="A2:B2"/></mergeCells></worksheet>"#,
+        )
+    });
+    let mut book = session(&bytes);
+    let s = book.host().sheets()[0].id();
+    let merge = GridArea::new(at(s, "A2"), at(s, "B2")).unwrap();
+    assert_eq!(book.host().merged_areas(s), [merge]);
+    enter(&mut book, at(s, "A1"), "={1;2;3}");
+    enter(&mut book, at(s, "D1"), "=SUM(A1:A3)");
+    let shown = |book: &HostSession| {
+        ["A1", "D1"].map(|address| session_calculated(book, at(s, address)))
+    };
+    let blocked = [(); 2].map(|()| Some(CalcValue::error(calc_host::value::WorksheetErrorCode::Spill)));
+    let spilled = [1.0, 6.0].map(|value| Some(CalcValue::number(value)));
+    assert_eq!(shown(&book), blocked, "imported");
+    let areas = vec![merge];
+    assert!(book.dispatch(SkinIntent::Command(W::UnmergeCells { areas: areas.clone() })).accepted());
+    assert_eq!(shown(&book), spilled, "unmerged");
+    assert!(book.dispatch(SkinIntent::Command(W::MergeCells { areas, across: false })).accepted());
+    assert_eq!(shown(&book), blocked, "merged");
+}
