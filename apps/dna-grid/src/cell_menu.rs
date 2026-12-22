@@ -119,7 +119,7 @@ fn disabled(session: Session, action: &str) -> Option<&'static str> {
                 if action == paste_special::OPEN { "Copy cells to use Paste Special." } else { "Cut or copy cells to paste." }
             )
         }
-        _ => session.local::<CellMenu>().0.with_untracked(|menu| {
+        _ => session.mounted::<CellMenu>().0.with_untracked(|menu| {
             let menu = menu.as_ref()?;
             match action {
                 hyperlink::LINK_TO_RANGE => hyperlink::range_link(session, &menu.target).err(),
@@ -137,7 +137,7 @@ fn focused() -> Option<String> {
 }
 
 fn expand(session: Session, parent: &'static str, keyboard: bool) {
-    let branch = session.local::<CellMenu>().1;
+    let branch = session.mounted::<CellMenu>().1;
     if branch
         .get_untracked()
         .is_some_and(|open| open.parent == parent)
@@ -201,7 +201,7 @@ fn expand(session: Session, parent: &'static str, keyboard: bool) {
 
 fn collapse(session: Session) -> bool {
     let Some(open) = session
-        .local::<CellMenu>()
+        .mounted::<CellMenu>()
         .1
         .try_update(Option::take)
         .flatten()
@@ -213,7 +213,7 @@ fn collapse(session: Session) -> bool {
 }
 
 fn current_items(session: Session) -> Vec<Item> {
-    if let Some(open) = session.local::<CellMenu>().1.get_untracked()
+    if let Some(open) = session.mounted::<CellMenu>().1.get_untracked()
         && focused().is_some_and(|id| open.items().iter().any(|&(command, _)| command == id))
     {
         return open.items();
@@ -226,7 +226,7 @@ fn items(session: Session) -> impl Iterator<Item = (&'static str, &'static str)>
         .summary()
         .is_some_and(|book| book.capabilities.read_only);
     let threaded = session
-        .local::<CellMenu>()
+        .mounted::<CellMenu>()
         .0
         .with_untracked(|menu| menu.as_ref().and_then(|menu| menu.threaded));
     ITEMS
@@ -256,14 +256,14 @@ fn open(session: Session, x: i32, y: i32) -> Result<(), String> {
         return Err("Finish the current worksheet action first.".into());
     }
     let target = Target::selection(session)?;
-    session.local::<CellMenu>().1.set(None);
+    session.mounted::<CellMenu>().1.set(None);
     // Use the accepted tile at the selection's revision for both the
     // annotation caption and the hyperlink, including Shift+F10.
     let mut threaded = None;
     let mut link = None;
     let mut clear = None;
     let mut reapply = false;
-    if let Some(window) = session.local::<CellMenu>().2.get_untracked() {
+    if let Some(window) = session.mounted::<CellMenu>().2.get_untracked() {
         window.with_untracked(|shown| {
             let Some(shown) = shown else { return };
             if shown.stamp.workbook != target.workbook || shown.stamp.model != target.revision {
@@ -288,7 +288,7 @@ fn open(session: Session, x: i32, y: i32) -> Result<(), String> {
             }
         });
     }
-    session.local::<CellMenu>().0.set(Some(Menu {
+    session.mounted::<CellMenu>().0.set(Some(Menu {
         threaded,
         link,
         clear,
@@ -302,7 +302,7 @@ fn open(session: Session, x: i32, y: i32) -> Result<(), String> {
 
 fn open_selected(session: Session) -> Result<(), String> {
     let grid = session
-        .local::<super::autofit::GridElement>()
+        .mounted::<super::autofit::GridElement>()
         .0
         .get_untracked()
         .ok_or("Open a worksheet first.")?;
@@ -352,11 +352,11 @@ pub(super) fn on_context(session: Session, event: &MouseEvent) {
 
 fn take_menu(session: Session) -> Option<Menu> {
     let menu = session
-        .local::<CellMenu>()
+        .mounted::<CellMenu>()
         .0
         .try_update(Option::take)
         .flatten()?;
-    session.local::<CellMenu>().1.set(None);
+    session.mounted::<CellMenu>().1.set(None);
     focus_grid(session);
     Some(menu)
 }
@@ -371,7 +371,7 @@ pub(super) fn cancel(session: Session) -> bool {
 }
 
 pub(super) fn outside(session: Session, event: &PointerEvent) {
-    if session.local::<CellMenu>().0.get_untracked().is_none() {
+    if session.mounted::<CellMenu>().0.get_untracked().is_none() {
         return;
     }
     let inside = event
@@ -533,10 +533,10 @@ pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<Vie
 }
 
 pub(super) fn view(session: Session, window: Memo<Option<super::VisibleWorksheet>>) -> impl IntoView {
-    let visible = session.local::<CellMenu>().2;
+    let visible = session.mounted::<CellMenu>().2;
     visible.set(Some(window));
     on_cleanup(move || { visible.try_set(None); });
-    let menu = session.local::<CellMenu>().0;
+    let menu = session.mounted::<CellMenu>().0;
     Effect::new(move |_| {
         if menu.get().is_some() {
             request_animation_frame(move || {
@@ -548,7 +548,7 @@ pub(super) fn view(session: Session, window: Memo<Option<super::VisibleWorksheet
             });
         }
     });
-    let branch = session.local::<CellMenu>().1;
+    let branch = session.mounted::<CellMenu>().1;
     let run = move |command| {
         if let Err(reason) = choose(session, command) {
             session.refuse(Refusal::Invalid { reason });

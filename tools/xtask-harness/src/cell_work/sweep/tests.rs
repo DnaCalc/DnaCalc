@@ -355,3 +355,14 @@ fn two_runs_that_tick_neighbouring_rows_both_keep_theirs() {
     assert_eq!(git(&two, &["status", "--porcelain"]).unwrap(), "");
     std::fs::remove_dir_all(&base).unwrap();
 }
+
+#[test]
+fn work_landed_elsewhere_still_needs_another_model_than_its_writer() {
+    let mut rows = [row("PRICE", State::Repair), row("YIELD", State::Ticked)];
+    landed(&mut rows, "claude", "a new rule", &["PRICE".to_owned()]).unwrap();
+    let mut wanted = Wanted { size: 4, checker: "claude".to_owned(), ..Wanted::default() };
+    assert!(next_unit(&rows, &wanted, &BTreeSet::new()).is_empty());
+    wanted.checker = "astra".to_owned();
+    assert_eq!(next_unit(&rows, &wanted, &BTreeSet::new())[0].state, State::Check);
+    assert!(landed(&mut rows, "claude", "", &["YIELD".to_owned()]).is_err());
+}

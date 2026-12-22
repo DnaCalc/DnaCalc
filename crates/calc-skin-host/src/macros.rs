@@ -39,7 +39,7 @@ pub(super) struct MacroSession {
     has_project: bool,
     installed: bool,
     error: Option<String>,
-    project: Option<Rc<WorkbookEvents>>,
+    pub(super) project: Option<Rc<WorkbookEvents>>,
     /// On a page carrier, what the runtime knows the workbook by for other workbooks' VBA (`ActiveWorkbook`,
     /// `Workbooks(...)`, OnKey, OnTime and OnUndo): the file's project, or an empty one when none runs.
     scope: Option<Rc<WorkbookEvents>>,
@@ -49,6 +49,8 @@ pub(super) struct MacroSession {
     debugging: bool,
     /// The debugger edited the project since the file was opened or saved: it has changes to save.
     pub(super) edited: bool,
+    /// The calculation after opening waits for the project's own code to end.
+    pub(super) recalculate: bool,
     pub(super) epoch: u64,
 }
 
@@ -188,6 +190,7 @@ impl State {
     fn set_scope(&mut self, project: Rc<WorkbookEvents>) {
         if self.macros.page() {
             project.adopt_shared(self.session.clone(), false);
+            project.wait_for_page();
             self.macros.scope = Some(project);
         }
     }
@@ -217,19 +220,25 @@ impl State {
         self.macros.installed = true;
         self.macros.epoch += 1;
         self.set_scope(project.clone());
+        let mut recalculate = false;
         let error = {
             let mut session = self.session_mut();
             project.install_with_registry(&mut session, functions);
             let prior = session.workbook_event_failures().failures.last().map(|failure| failure.sequence);
             session.notify_workbook_open();
             if session.calc_mode() != calc_host::CalcMode::Manual {
-                session.dispatch(calc_host::SkinIntent::Recalculate);
+                // The project's functions cannot run while its code waits at a prompt.
+                recalculate = self.runtime.macro_waits();
+                if !recalculate {
+                    session.dispatch(calc_host::SkinIntent::Recalculate);
+                }
             }
             session.workbook_event_failures().failures.last()
                 .filter(|failure| Some(failure.sequence) != prior)
                 .map(|failure| failure.reason.clone())
         };
         self.macros.error = error;
+        self.macros.recalculate = recalculate;
         if self.selection_moved() {
             self.update_selection(SelectionCause::Macro { procedure: "Workbook_Open".into() });
         }
@@ -470,8 +479,8 @@ impl Connection {
             let progress = project.run_procedure_waiting(&mut state.session_mut(), &approval.procedure);
             let start = MacroStart {
                 state: Rc::downgrade(&self.host),
-                connection: self.id,
-                request,
+                connection: Some(self.id),
+                request: Some(request),
                 project,
                 run,
                 procedure: approval.procedure,

@@ -133,6 +133,48 @@ pub(crate) struct Exchange {
     pub reply: Option<DialogReply>,
     /// Every dialog the run reached. One without an answer could not wait.
     pub calls: Vec<DialogCall>,
+    /// The project whose events may wait with the run.
+    pub project: usize,
+    /// The event handlers that wait, innermost first.
+    pub handlers: Vec<crate::events::PausedRaise>,
+    /// An event that the running host call raised waits.
+    pub event_waits: bool,
+    /// What the host calls that raised those events returned, innermost first.
+    pub results: Vec<Result<Variant, calcvba_host_api::TypedFault>>,
+}
+
+/// The exchange of the run a page answers, if one is active.
+pub(crate) fn exchange<T>(use_it: impl FnOnce(&mut Exchange) -> T) -> Option<T> {
+    WAITING.is_set().then(|| WAITING.with(|exchange| use_it(&mut exchange.borrow_mut())))
+}
+
+/// Make a host call of a running procedure, whose events may wait for the page. The call then fails for
+/// now. Made again, it goes on with its events through `resume` and returns what it returned before them.
+pub(crate) fn with_events(
+    call: impl FnOnce() -> Result<Variant, calcvba_host_api::TypedFault>,
+    resume: impl FnOnce(),
+) -> Result<Variant, calcvba_host_api::TypedFault> {
+    let made = if wait::repeated() { exchange(|exchange| exchange.results.pop()).flatten() } else { None };
+    let result = match made {
+        Some(result) => {
+            let _ = wait::take_repeated();
+            resume();
+            result
+        }
+        None => call(),
+    };
+    if exchange(|exchange| std::mem::take(&mut exchange.event_waits)) != Some(true) {
+        return result;
+    }
+    assert!(wait::request(), "an event waits only where its call can");
+    exchange(|exchange| exchange.results.push(result));
+    Err(calcvba_host_api::TypedFault {
+        number: 5,
+        description: "The event waits for its answer".into(),
+        source: None,
+        help_file: None,
+        help_context: None,
+    })
 }
 
 scoped_tls_hkt::scoped_thread_local!(static WAITING: RefCell<Exchange>);
@@ -206,7 +248,8 @@ pub fn serve(question: impl FnOnce() -> Option<DialogQuestion>) -> Option<Served
     }
     // Outside the loan: it may raise an event whose handler prompts.
     let Some(question) = question() else { return Some(Served::Withdrawn) };
-    if wait::request() {
+    // One thing at a time: an event this call raised may wait already.
+    if exchange(|exchange| exchange.event_waits) == Some(false) && wait::request() {
         WAITING.with(|exchange| exchange.borrow_mut().question = Some(question));
         return Some(Served::Later);
     }

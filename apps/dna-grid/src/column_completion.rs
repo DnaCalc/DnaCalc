@@ -77,7 +77,7 @@ pub(super) fn attach(session: Session, assist: FormulaAssist) {
             text,
         })
     });
-    let completion = session.local::<Completion>().0;
+    let completion = session.mounted::<Completion>().0;
     Effect::new(move |_| completion.set(proposal.get()));
     assist.set_inline_literal_suggestion(Signal::derive(move || {
         proposal.with(|proposal| proposal.as_ref().map(|proposal| proposal.suffix.clone()))
@@ -88,7 +88,7 @@ pub(super) fn attach(session: Session, assist: FormulaAssist) {
 }
 
 pub(super) fn accept(session: Session) {
-    let completion = session.local::<Completion>().0;
+    let completion = session.mounted::<Completion>().0;
     let Some(proposal) = completion.try_update(Option::take).flatten() else {
         return;
     };

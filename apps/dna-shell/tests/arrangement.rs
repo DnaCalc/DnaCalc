@@ -42,6 +42,7 @@ fn views(registry: &mut Registry) {
     dna_view_notebook::install(registry);
     dna_view_map::install(registry);
     dna_view_app::install(registry);
+    dna_view_custom::install(registry);
 }
 
 fn start(deployment: Result<Option<Deployment>, String>, store: &Store) -> Page {

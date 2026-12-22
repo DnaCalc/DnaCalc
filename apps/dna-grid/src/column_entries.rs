@@ -61,7 +61,7 @@ impl Picker {
 }
 
 pub(super) fn cancel(session: Session) -> bool {
-    let picker = session.local::<Picker>();
+    let picker = session.mounted::<Picker>();
     let pending = picker.pending.try_update(Option::take).flatten().is_some();
     let open = picker.list.try_update(Option::take).flatten().is_some();
     picker.filter.set(None);
@@ -72,7 +72,7 @@ pub(super) fn cancel(session: Session) -> bool {
 }
 
 pub(super) fn outside(session: Session, event: &PointerEvent) {
-    let picker = session.local::<Picker>();
+    let picker = session.mounted::<Picker>();
     let inside = event
         .target()
         .and_then(|target| target.dyn_into::<Element>().ok())
@@ -92,7 +92,7 @@ fn open(session: Session) -> Result<(), String> {
     let at = session.active().ok_or("Select a worksheet cell first.")?;
     let stamp = session.stamp().ok_or("The worksheet is unavailable.")?;
     let grid = session
-        .local::<super::autofit::GridElement>()
+        .mounted::<super::autofit::GridElement>()
         .0
         .get_untracked()
         .ok_or("Open the worksheet first.")?;
@@ -103,7 +103,7 @@ fn open(session: Session) -> Result<(), String> {
         .ok_or("The selected cell is outside the viewport.")?;
     let bounds = cell.get_bounding_client_rect();
     let (x, y) = (bounds.left().round() as i32, bounds.bottom().round() as i32);
-    let picker = session.local::<Picker>();
+    let picker = session.mounted::<Picker>();
     picker.discard();
     let sequence = picker
         .sequence
@@ -154,7 +154,7 @@ fn open(session: Session) -> Result<(), String> {
 }
 
 fn apply(session: Session, invocation: &Invocation) -> Result<(), String> {
-    let picker = session.local::<Picker>();
+    let picker = session.mounted::<Picker>();
     let Some(list) = picker.list.try_update(Option::take).flatten() else {
         return Ok(());
     };
@@ -185,7 +185,7 @@ fn apply(session: Session, invocation: &Invocation) -> Result<(), String> {
 }
 
 fn apply_filter(session: Session) -> Result<(), String> {
-    let picker = session.local::<Picker>();
+    let picker = session.mounted::<Picker>();
     let Some(filter) = picker.filter.try_update(Option::take).flatten() else {
         return Ok(());
     };
@@ -239,7 +239,7 @@ fn option_id(index: usize) -> String {
 }
 
 fn select(session: Session, offset: isize) {
-    let picker = session.local::<Picker>();
+    let picker = session.mounted::<Picker>();
     let len = picker
         .list
         .with_untracked(|list| list.as_ref().map_or(0, |list| list.choices.entries.len()));
@@ -325,7 +325,7 @@ pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<Vie
 }
 
 pub(super) fn view(session: Session) -> impl IntoView {
-    let picker = session.local::<Picker>();
+    let picker = session.mounted::<Picker>();
     Effect::new(move |_| {
         let pending = picker.pending.get();
         let open = picker
