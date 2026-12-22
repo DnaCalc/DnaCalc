@@ -8,7 +8,7 @@ pub fn picture(name: &str) -> Option<&'static str> {
     PICTURES.iter().find(|(known, _)| *known == name).map(|(_, inside)| *inside)
 }
 
-pub const PICTURES: [(&str, &str); 57] = [
+pub const PICTURES: [(&str, &str); 58] = [
     ("new", r#"<path d="M3.5 1.5h6l3 3v10h-9z M9.5 1.5v3h3"/>"#),
     ("open", r#"<path d="M1.5 13.5v-10h4l1.5 1.5h5.5v2 M1.5 13.5l2.5-6.5h10.5l-2.5 6.5z"/>"#),
     ("save", r#"<path d="M1.5 1.5h11l2 2v11h-13z M4.5 1.5v4h6v-4 M4 14.5v-5h8v5"/>"#),
@@ -40,6 +40,7 @@ pub const PICTURES: [(&str, &str); 57] = [
     ("wrap-text", r#"<path d="M1.5 3h13 M1.5 8h10.5a2.5 2.5 0 0 1 0 5h-3 M11 11l-2 2 2 2 M1.5 13h4"/>"#),
     ("fill-down", r#"<path d="M8 1.5v9 M4.5 7.5l3.5 3.5 3.5-3.5 M1.5 14.5h13"/>"#),
     ("clear", r#"<path d="M9.5 2.5l4.5 4.5-6.5 6.5h-3l-3-3z M5.5 6.5l4.5 4.5"/>"#),
+    ("double-underline", r#"<path d="M4.5 1.5v4.5a3.5 3.5 0 0 0 7 0v-4.5 M3.5 12h9 M3.5 14.5h9"/>"#),
     ("align-left", r#"<path d="M1.5 3h13 M1.5 6.5h8 M1.5 10h13 M1.5 13.5h8"/>"#),
     ("align-center", r#"<path d="M1.5 3h13 M4 6.5h8 M1.5 10h13 M4 13.5h8"/>"#),
     ("align-right", r#"<path d="M1.5 3h13 M6.5 6.5h8 M1.5 10h13 M6.5 13.5h8"/>"#),
