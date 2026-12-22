@@ -121,31 +121,85 @@ pub(crate) fn fit(
     } else {
         return Err("Select one range or entire rows or columns to fit.".into());
     };
-    let view = session.view();
+    // Each worksheet of a group is fitted to its own contents, all in one change.
+    let sheets = if selection.grouped.is_empty() {
+        vec![sheet]
+    } else {
+        selection.grouped.clone()
+    };
+    let fit = Fit {
+        view: session.view(),
+        selection,
+        stamp,
+        rows,
+        label,
+        sheets,
+        area,
+        bands: bands.filter(|bands| bands.len() > 1).unwrap_or_default(),
+    };
+    fit_next(session, fit, Vec::new());
+    Ok(())
+}
+
+/// What a fit command read when it was given.
+struct Fit {
+    view: calc_skin::ViewId,
+    selection: calc_skin::Selection,
+    stamp: calc_skin::Stamp,
+    rows: bool,
+    label: &'static str,
+    sheets: Vec<calc_skin::grid::Sheet>,
+    area: calc_skin::grid::Area,
+    bands: Vec<(u32, u32)>,
+}
+
+/// Measures the next worksheet, or submits `changes` after the last one.
+fn fit_next(session: Session, mut fit: Fit, mut changes: Vec<Change>) {
+    use calc_skin::grid::Area;
+    let Some(sheet) = fit.sheets.pop() else {
+        if !changes.is_empty() {
+            session.submit(Batch {
+                id: String::new(),
+                workbook: Some(fit.stamp.workbook),
+                base: Some(fit.stamp.model),
+                expects: Vec::new(),
+                selection_seq: None,
+                label: Some(fit.label.into()),
+                changes,
+            });
+        }
+        return;
+    };
+    let on = |at: Key| Key(sheet.0, sheet.1, at.2, at.3);
+    let area = Area(on(fit.area.0), on(fit.area.1));
     session.ask_once(
-        query::AutoFitContentsFor { area, rows, bands: bands.filter(|b| b.len() > 1).unwrap_or_default() },
+        query::AutoFitContentsFor {
+            area,
+            rows: fit.rows,
+            bands: fit.bands.clone(),
+        },
         move |result| {
-            if session.stamp() != Some(stamp)
-                || session.view() != view
+            if session.stamp() != Some(fit.stamp)
+                || session.view() != fit.view
                 || session.mode() != InputMode::Ready
-                || session.selection().as_ref() != Some(&selection)
+                || session.selection().as_ref() != Some(&fit.selection)
             {
                 return;
             }
             let answer = match result {
-                Ok(answer) if answer.stamp == stamp => answer,
+                Ok(answer) if answer.stamp == fit.stamp => answer,
                 Ok(_) => return,
                 Err(reason) => return session.refuse(reason),
             };
             if answer.body.samples.is_empty() {
-                return;
+                return fit_next(session, fit, changes);
             }
             let grid = session
                 .mounted::<GridElement>()
                 .0
                 .get_untracked()
                 .filter(|grid| grid.is_connected());
-            let digit = if rows {
+            let digit = if fit.rows {
                 None
             } else if let dna_kit::Live::Ready(geometry) = session.worksheet_geometry() {
                 Some(super::headings::digit(geometry.body.default_digit_px))
@@ -158,22 +212,17 @@ pub(crate) fn fit(
             else {
                 return session.refuse(Refusal::NotModelled {
                     owner: "dc-s2xup".into(),
-                    what: format!("{label} without a visible worksheet grid"),
+                    what: format!("{} without a visible worksheet grid", fit.label),
                 });
             };
-            let change = ModelChange::FitAxisSizes { sheet, rows, sizes };
-            session.submit(Batch {
-                id: String::new(),
-                workbook: Some(stamp.workbook),
-                base: Some(stamp.model),
-                expects: Vec::new(),
-                selection_seq: None,
-                label: Some(label.into()),
-                changes: vec![Change::Model(change)],
-            });
+            changes.push(Change::Model(ModelChange::FitAxisSizes {
+                sheet,
+                rows: fit.rows,
+                sizes,
+            }));
+            fit_next(session, fit, changes);
         },
     );
-    Ok(())
 }
 
 // Excel 20625 at 96 DPI, ww19 excel-20625-96dpi.csv. The runs of one to

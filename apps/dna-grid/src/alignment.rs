@@ -97,12 +97,29 @@ pub(super) fn indent(steps: u16, scale: f64) -> Option<String> {
     (steps > 0).then(|| format!("{}px", 9. * f64::from(steps) * scale))
 }
 
+/// The size of the cell's font in points.
+pub(super) fn points(cell: &WorkbookCell, normal: Option<&CellFace>) -> f64 {
+    cell.face
+        .as_deref()
+        .or(normal)
+        .map_or(11., |face| face.size)
+}
+
 /// The indent, and room for a conditional format's icon when the text would start under it.
-pub(super) fn beside_icon(cell: Option<&WorkbookCell>, horizontal: H, indent: Option<String>, scale: f64) -> Option<String> {
-    let icon = horizontal == H::Left && cell.is_some_and(|cell| {
-        cell.draws_text() && cell.mark.as_ref().is_some_and(|mark| mark.icon.is_some())
-    });
-    let room = icon.then(|| format!("{}px", crate::cell_icons::SIZE * scale));
+pub(super) fn beside_icon(
+    cell: Option<&WorkbookCell>,
+    horizontal: H,
+    indent: Option<String>,
+    normal: Option<&CellFace>,
+    scale: f64,
+) -> Option<String> {
+    let icon = horizontal == H::Left
+        && cell.is_some_and(|cell| {
+            cell.draws_text() && cell.mark.as_ref().is_some_and(|mark| mark.icon.is_some())
+        });
+    let room = cell
+        .filter(|_| icon)
+        .map(|cell| format!("{}px", crate::cell_icons::room(points(cell, normal), scale)));
     match (indent, room) {
         (Some(indent), Some(room)) => Some(format!("calc({indent} + {room})")),
         (indent, room) => room.or(indent),

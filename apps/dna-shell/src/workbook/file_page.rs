@@ -56,7 +56,16 @@ fn options(session: Session) -> Vec<(&'static str, &'static str, &'static str)> 
         found.push((arranging::OPEN, "Arrange views…", "Which views and tools this window offers, and in which order"));
         found.push((studio::OPEN, "Customise", "Colors, fonts and spacing"));
     }
-    found.push(("shell.help", "Keyboard shortcuts", "The keys of the view on show"));
+    found.push((
+        dna_kit::dialogs::custom_lists::OPEN,
+        "Edit Custom Lists…",
+        "The lists the fill handle continues, such as the days of the week",
+    ));
+    found.push((
+        "shell.help",
+        "Keyboard shortcuts",
+        "The keys of the view on show",
+    ));
     found.retain(|(id, ..)| session.offers_command(id));
     found
 }

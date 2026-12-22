@@ -263,9 +263,7 @@ fn parse(xml: &XmlPart) -> Result<Vec<load::ConditionalFormat>, String> {
         for rule in &mut block.rules {
             if let Some(ext) = rule.extension_id.as_ref().and_then(|id| extensions.get(id)) {
                 if let Some(bar) = rule.data_bar.as_mut() {
-                    bar.min_length = ext.min_length;
-                    bar.max_length = ext.max_length;
-                    bar.gradient = ext.gradient;
+                    ext.apply(bar);
                 }
             }
         }

@@ -774,11 +774,25 @@ pub struct CellMark {
 }
 
 /// `fraction` of the cell's width, from 0 to 1.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct DataBar {
     pub fraction: f32,
     pub rgb: [u8; 3],
     pub gradient: bool,
+    /// Where zero stands in the cell's width, from 0 to 1, for a bar that starts at an axis.
+    #[serde(default)]
+    pub axis: Option<f32>,
+    /// The color of the dashed axis line; without one no line is drawn.
+    #[serde(default)]
+    pub axis_rgb: Option<[u8; 3]>,
+    /// The bar runs from the axis towards the lower values.
+    #[serde(default)]
+    pub negative: bool,
+    #[serde(default)]
+    pub border: Option<[u8; 3]>,
+    /// Zero and the lower values stand at the right.
+    #[serde(default)]
+    pub right_to_left: bool,
 }
 
 /// Excel's name of the icon set in the file (`3Arrows`) and the icon in it, 0 for the lowest values.
@@ -1132,6 +1146,9 @@ pub enum ModelChange {
         to: Area,
         #[serde(default)]
         invert_series: bool,
+        /// The user's own fill lists, after the built-in days and months.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        lists: Vec<Vec<String>>,
     },
     FillSeries {
         selected: Area,
@@ -1303,6 +1320,13 @@ pub enum ModelChange {
         header: bool,
         case_sensitive: bool,
     },
+    /// Put the rows that show the same fill, font color or icon as `at` above the others. A single selected cell
+    /// stands for the table, filter or region around it.
+    SortOnTop {
+        selected: Area,
+        at: Key,
+        by: CellFilter,
+    },
     RewriteFormula {
         at: Key,
         expected_old: String,
@@ -1347,7 +1371,13 @@ pub enum ModelChange {
     /// Insert a rectangular move or copy before the destination, shifting cells down or right.
     InsertRange { from: Area, to: Area, shift: InsertShift, copy: bool },
     /// Apply the explicitly chosen Copy Cells or Fill Series path to an adjoining area.
-    ExtendFillWithChoice { from: Area, to: Area, choice: FillHandleChoice },
+    ExtendFillWithChoice {
+        from: Area,
+        to: Area,
+        choice: FillHandleChoice,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        lists: Vec<Vec<String>>,
+    },
     /// Add the selected rectangles to the current worksheet print area.
     AddPrintArea { sheet: Sheet, areas: Vec<Area> },
     /// Edit one worksheet annotation at the batch's model revision.
@@ -1397,6 +1427,8 @@ pub enum CellFilter {
     Value,
     Fill,
     Font,
+    /// The conditional format's icon.
+    Icon,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

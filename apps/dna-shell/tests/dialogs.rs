@@ -1374,7 +1374,8 @@ fn conditional_formatting_authors_and_lists_a_formula_rule_in_the_shared_frame()
 fn rules_manager_uses_source_indices_after_the_display_order_changes() {
     let page = Page::open();
     let session = page.session;
-    for formula in ["=1=1", "=2=2", "=3=3"] {
+    // Each new rule goes on top.
+    for formula in ["=3=3", "=2=2", "=1=1"] {
         session.command("classic.conditional-new-rule").unwrap();
         set(&page, "conditional.formula", Value::Text(formula.into()));
         dialog::accept(session).unwrap();

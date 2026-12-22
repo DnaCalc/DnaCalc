@@ -18,7 +18,7 @@ const FILTER: &str = "grid.cell-menu-filter";
 const SORT: &str = "grid.cell-menu-sort";
 const CLEAR: &str = "grid.clear-column-filter";
 const REAPPLY: &str = "grid.reapply-filter";
-const FILTER_ITEMS: [(Item, CellFilter); 3] = [
+const FILTER_ITEMS: [(Item, CellFilter); 4] = [
     (
         ("grid.filter-cell-value", "Filter by Selected Cell's Value"),
         CellFilter::Value,
@@ -34,6 +34,15 @@ const FILTER_ITEMS: [(Item, CellFilter); 3] = [
         ),
         CellFilter::Font,
     ),
+    (
+        ("grid.filter-icon", "Filter by Selected Cell's Icon"),
+        CellFilter::Icon,
+    ),
+];
+const ON_TOP: [(&str, CellFilter); 3] = [
+    ("grid.sort-fill", CellFilter::Fill),
+    ("grid.sort-font", CellFilter::Font),
+    ("grid.sort-icon", CellFilter::Icon),
 ];
 const SORT_ITEMS: [Item; 6] = [
     (dna_kit::sort_dialog::ASCENDING, "Sort A to Z"),
@@ -97,7 +106,6 @@ impl Submenu {
         if self.parent == FILTER {
             let mut items = vec![(CLEAR, "Clear Filter"), (REAPPLY, "Reapply")];
             items.extend(FILTER_ITEMS.map(|(item, _)| item));
-            items.push(("grid.filter-icon", "Filter by Selected Cell's Icon"));
             items
         } else {
             SORT_ITEMS.to_vec()
@@ -112,8 +120,6 @@ fn disabled(session: Session, action: &str) -> Option<&'static str> {
     match action {
         "grid.quick-analysis" => Some("Quick Analysis is unavailable in Classic."),
         "grid.get-data-from-table" => Some("Classic cannot create Power Query connections."),
-        "grid.sort-fill" | "grid.sort-font" | "grid.sort-icon" => Some("Classic can sort by values only."),
-        "grid.filter-icon" => Some("Classic cannot filter by conditional formatting icons."),
         paste_special::PASTE | paste_special::OPEN => {
             (!paste_special::can_paste(session, action == paste_special::OPEN)).then_some(
                 if action == paste_special::OPEN { "Copy cells to use Paste Special." } else { "Cut or copy cells to paste." }
@@ -521,6 +527,29 @@ pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<Vie
             session.submit(target.batch(
                 label,
                 ModelChange::FilterByCell {
+                    at: target.active,
+                    by,
+                },
+            ));
+            Ok(())
+        })
+        .when("mode:ready && writable")
+    }));
+    commands.extend(ON_TOP.map(|(id, by)| {
+        let label = SORT_ITEMS
+            .iter()
+            .find(|item| item.0 == id)
+            .expect("a Sort entry")
+            .1;
+        ViewCommand::new(view, id, label, &[], move |_| {
+            let target = Target::selection(session)?;
+            let [selected] = target.areas[..] else {
+                return Err("Select one range to sort.".into());
+            };
+            session.submit_for_review(target.batch(
+                label,
+                ModelChange::SortOnTop {
+                    selected,
                     at: target.active,
                     by,
                 },

@@ -99,6 +99,8 @@ pub const ADDED: &[Added] = &[
     Added { family: "ConditionalTest", variant: "DataBar", minor: 15, feature: None },
     Added { family: "ConditionalTest", variant: "IconSet", minor: 15, feature: None },
     Added { family: "ScaleValue", variant: "*", minor: 15, feature: None },
+    Added { family: "CellFilter", variant: "Icon", minor: 15, feature: None },
+    Added { family: "ModelChange", variant: "SortOnTop", minor: 15, feature: None },
     surface("Message", "Surface"),
     surface("WorkbookRequest", "AnswerSurface"),
     surface("WorkbookRequest", "SurfaceInput"),

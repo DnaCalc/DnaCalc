@@ -946,9 +946,9 @@ fn region(
                 column: &|column| layout.width(column), row: &|row| layout.height(row),
                 at: &|row, column| (layout.col_start(column), layout.row_start(row)),
                 shown: &|at| at.2 >= first.2 && at.3 >= first.3 && layout.height(at.2) > 0. && layout.width(at.3) > 0.,
-                color: &rgb, scale: 1.,
+                color: &rgb, scale: 1., normal: doc.geometry.normal_face.as_ref(),
             }.paint(merged::extent(key, slot), cells.get(&key).copied());
-            let indent = alignment::beside_icon(cell, horizontal, alignment::indent(align.indent, 1.), 1.);
+            let indent = alignment::beside_icon(cell, horizontal, alignment::indent(align.indent, 1.), doc.geometry.normal_face.as_ref(), 1.);
             let face = cell.and_then(|c| c.face.as_deref());
             let text = cell.filter(|c| c.draws_text()).map(|c| {
                 if matches!(c.shown.value,RawValue::Error(_)) {

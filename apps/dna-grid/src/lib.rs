@@ -3158,7 +3158,7 @@ fn worksheet(
                         let align = cell.map(|cell| cell.alignment).unwrap_or_default();
                         let value = cell.filter(|_| !displays_formula).map(|cell| &cell.shown.value);
                         let horizontal = alignment::horizontal(align.horizontal, value);
-                        let indent = alignment::beside_icon(cell, horizontal, alignment::indent(align.indent, layout.scale), layout.scale);
+                        let indent = alignment::beside_icon(cell, horizontal, alignment::indent(align.indent, layout.scale), normal_face.as_ref(), layout.scale);
                         let wrap = horizontal != H::Fill && cell.is_some_and(|cell| {
                             (cell.wrap_text || matches!(horizontal, H::Justify | H::Distributed))
                                 && (displays_formula || matches!(cell.shown.value, RawValue::Text(_)))
@@ -3238,7 +3238,7 @@ fn worksheet(
                                 row_bands.iter().any(|&(a, b)| (a..=b).contains(&at.2))
                                     && layout.height(at.2) > 0. && columns.binary_search(&at.3).is_ok()
                             },
-                            color: &rgb_css, scale: layout.scale,
+                            color: &rgb_css, scale: layout.scale, normal: normal_face.as_ref(),
                         }.paint(drawn, cell)).unwrap_or_default();
                         let error = !displays_formula && cell.is_some_and(|cell| matches!(cell.shown.value, RawValue::Error(_)));
                         // Use the print plan's body on the editable sheet. A repeated title

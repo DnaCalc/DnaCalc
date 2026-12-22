@@ -719,6 +719,7 @@ impl CfRuleSpec {
                     max_length: 100,
                     gradient: self.gradient,
                     show_value: true,
+                    extension: None,
                 });
             }
             "iconSet" => {

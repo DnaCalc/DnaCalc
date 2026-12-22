@@ -67,6 +67,38 @@ pub struct DataBar {
     pub gradient: bool,
     /// Whether the cell value is shown alongside the bar.
     pub show_value: bool,
+    /// What Excel 2010's extension adds, for a rule that has one.
+    pub extension: Option<BarExtension>,
+}
+
+/// What Excel 2010's extension of a data bar (`x14:dataBar`) says beyond its lengths and gradient.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BarExtension {
+    /// Whether the shortest and the longest bar take in zero (`autoMin`, `autoMax`).
+    pub automatic: (bool, bool),
+    /// Where zero stands.
+    pub axis: BarAxis,
+    /// The axis line's color, if the file gives one.
+    pub axis_color: Option<StyleColor>,
+    /// The color of the bars below zero; `None` when they have the bar's own.
+    pub negative: Option<StyleColor>,
+    /// The line around the bar, for a bar with one.
+    pub border: Option<StyleColor>,
+    /// The line around the bars below zero; `None` when they have the bar's own.
+    pub negative_border: Option<StyleColor>,
+    /// Whether the bars run from right to left.
+    pub right_to_left: bool,
+}
+
+/// Where a data bar's axis stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BarAxis {
+    /// After the lowest value, when there are values below zero.
+    Automatic,
+    /// In the middle of the cell.
+    Middle,
+    /// No axis: every bar starts at the same edge.
+    None,
 }
 
 /// An icon set: its name (`3Arrows`, `3TrafficLights1`, ...), thresholds, whether its icons run
@@ -132,11 +164,73 @@ pub struct ConditionalRule {
 }
 
 /// What Excel 2010's extension says of a data bar, by its rule's id.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct DataBarExtension {
-    pub(crate) min_length: u32,
-    pub(crate) max_length: u32,
-    pub(crate) gradient: bool,
+    min_length: u32,
+    max_length: u32,
+    gradient: bool,
+    bordered: bool,
+    same_border: bool,
+    thresholds: usize,
+    more: BarExtension,
+}
+
+impl DataBarExtension {
+    fn read(element: &XmlElement) -> Self {
+        Self {
+            min_length: number(element, "minLength").unwrap_or(0),
+            max_length: number(element, "maxLength").unwrap_or(100),
+            gradient: flag(element, "gradient", true),
+            bordered: flag(element, "border", false),
+            same_border: flag(element, "negativeBarBorderColorSameAsPositive", true),
+            thresholds: 0,
+            more: BarExtension {
+                automatic: (false, false),
+                axis: match element.attribute("axisPosition") {
+                    Some("middle") => BarAxis::Middle,
+                    Some("none") => BarAxis::None,
+                    _ => BarAxis::Automatic,
+                },
+                axis_color: None,
+                negative: None,
+                border: None,
+                negative_border: None,
+                right_to_left: element.attribute("direction") == Some("rightToLeft"),
+            },
+        }
+    }
+
+    /// Takes one child of the bar's extension.
+    fn part(&mut self, element: &XmlElement) {
+        if element.name.namespace.as_ref().map(|name| name.as_str()) != Some(X14_NAMESPACE) {
+            return;
+        }
+        match element.name.local.as_str() {
+            "cfvo" => {
+                match (self.thresholds, element.attribute("type")) {
+                    (0, Some("autoMin")) => self.more.automatic.0 = true,
+                    (1, Some("autoMax")) => self.more.automatic.1 = true,
+                    _ => {}
+                }
+                self.thresholds += 1;
+            }
+            "axisColor" => self.more.axis_color = Some(color(element)),
+            "negativeFillColor" => self.more.negative = Some(color(element)),
+            "borderColor" if self.bordered => self.more.border = Some(color(element)),
+            "negativeBorderColor" if self.bordered && !self.same_border => {
+                self.more.negative_border = Some(color(element));
+            }
+            _ => {}
+        }
+    }
+
+    /// Gives a rule's bar what its extension says.
+    pub(crate) fn apply(&self, bar: &mut DataBar) {
+        bar.min_length = self.min_length;
+        bar.max_length = self.max_length;
+        bar.gradient = self.gradient;
+        bar.extension = Some(self.more.clone());
+    }
 }
 
 fn flag(element: &XmlElement, name: &str, default: bool) -> bool {
@@ -307,6 +401,7 @@ fn read_rule(events: &mut Events<'_>, element: &XmlElement) -> Result<Conditiona
                     max_length: number(&child, "maxLength").unwrap_or(90),
                     gradient: true,
                     show_value: flag(&child, "showValue", true),
+                    extension: None,
                 });
             }
             Some(XmlEvent::Start(child)) if child.name.is(MAIN_NAMESPACE, "iconSet") => {
@@ -406,6 +501,7 @@ pub(crate) fn read_extensions(
     let mut ranges = Vec::new();
     let mut scope: Option<(u32, Option<Vec<(u32, u32, u32, u32)>>)> = None;
     let mut collection_depth = None;
+    let mut bar_depth = None;
     let mut unscoped = false;
     while depth > 0 {
         match events.next()? {
@@ -459,18 +555,17 @@ pub(crate) fn read_extensions(
                 conditional = true;
                 unscoped |= scope.is_none();
                 if let Some(id) = rule_id.clone() {
-                    bars.insert(
-                        id,
-                        DataBarExtension {
-                            min_length: number(&element, "minLength").unwrap_or(0),
-                            max_length: number(&element, "maxLength").unwrap_or(100),
-                            gradient: flag(&element, "gradient", true),
-                        },
-                    );
+                    bars.insert(id, DataBarExtension::read(&element));
+                    bar_depth = Some(depth + 1);
                 }
                 depth += 1;
             }
-            Some(XmlEvent::Start(_)) => {
+            Some(XmlEvent::Start(element)) => {
+                if bar_depth == Some(depth)
+                    && let Some(bar) = rule_id.as_ref().and_then(|id| bars.get_mut(id))
+                {
+                    bar.part(&element);
+                }
                 unscoped |= collection_depth.is_some() && scope.is_none();
                 depth += 1;
             }
@@ -481,6 +576,9 @@ pub(crate) fn read_extensions(
                     } else {
                         unscoped = true;
                     }
+                }
+                if bar_depth == Some(depth) {
+                    bar_depth = None;
                 }
                 if collection_depth == Some(depth) {
                     collection_depth = None;
@@ -505,9 +603,7 @@ pub(crate) fn with_extensions(
         if let (Some(bar), Some(id)) = (rule.data_bar.as_mut(), rule.extension_id.as_ref())
             && let Some(extension) = bars.get(id)
         {
-            bar.min_length = extension.min_length;
-            bar.max_length = extension.max_length;
-            bar.gradient = extension.gradient;
+            extension.apply(bar);
         }
     }
     blocks

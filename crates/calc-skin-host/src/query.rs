@@ -1149,15 +1149,30 @@ fn show_cell_with(state: &State, projected: &ProjectedCell, look: Option<&calc_h
     let conditional_ink = look.and_then(|look| look.font_color.as_ref()).and_then(channels);
     let font_color = conditional_ink.or(section_color).or(font_color);
     let mark = look.and_then(|look| {
-        let bar = look.bar.as_ref().and_then(|bar| Some(calc_skin::DataBar {
-            fraction: bar.fraction as f32, rgb: bar.color.as_ref().and_then(channels)?, gradient: bar.gradient,
-        }));
-        let icon = look.icon.as_ref().map(|icon| calc_skin::CellIcon { set: icon.set.clone(), index: icon.index as u8 });
-        (bar.is_some() || icon.is_some()).then(|| Box::new(calc_skin::CellMark {
-            hides_text: look.bar.as_ref().is_some_and(|bar| !bar.show_value)
-                || look.icon.as_ref().is_some_and(|icon| !icon.show_value),
-            bar, icon,
-        }))
+        let bar = look.bar.as_ref().and_then(|bar| {
+            Some(calc_skin::DataBar {
+                fraction: bar.fraction as f32,
+                rgb: bar.color.as_ref().and_then(channels)?,
+                gradient: bar.gradient,
+                axis: bar.axis.map(|at| at as f32),
+                axis_rgb: bar.axis_color.as_ref().and_then(channels),
+                negative: bar.negative,
+                border: bar.border.as_ref().and_then(channels),
+                right_to_left: bar.right_to_left,
+            })
+        });
+        let icon = look.icon.as_ref().map(|icon| calc_skin::CellIcon {
+            set: icon.set.clone(),
+            index: icon.index as u8,
+        });
+        (bar.is_some() || icon.is_some()).then(|| {
+            Box::new(calc_skin::CellMark {
+                hides_text: look.bar.as_ref().is_some_and(|bar| !bar.show_value)
+                    || look.icon.as_ref().is_some_and(|icon| !icon.show_value),
+                bar,
+                icon,
+            })
+        })
     });
     let conditional_fill = look.and_then(|look| look.fill.as_ref()).and_then(channels);
     let general_number = matches!(value, RawValue::Number { .. })
