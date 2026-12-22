@@ -3,9 +3,9 @@
 //! a field to the style.
 //!
 //! What the style gives is Excel's own for a shape inserted from the ribbon (`lnRef idx=2
-//! accent1 shade 50%`, `fillRef idx=1 accent1`, `fontRef lt1`): the fill is accent 1, the outline
+//! accent1 shade 15%`, `fillRef idx=1 accent1`, `fontRef lt1`): the fill is accent 1, the outline
 //! accent 1 shaded, a point wide, the text white. A text box has no style: no fill, no outline,
-//! black text. Scheme colours come from the Office theme; a workbook's own theme is not read here.
+//! black text. Scheme colours come from the workbook's theme, or the Office theme's where it gives none.
 
 use crate::shape_colour::{self, Resolved};
 use calc_host::{LineEnd, Shape, ShapeColour, ShapeFill, ShapeKind, ShapeShadow as FileShadow};
@@ -21,16 +21,16 @@ fn office_scheme(name: &str) -> Option<u32> {
     Some(match name {
         "dk1" | "tx1" => 0x000000,
         "lt1" | "bg1" => 0xFFFFFF,
-        "dk2" | "tx2" => 0x44546A,
-        "lt2" | "bg2" => 0xE7E6E6,
-        "accent1" => 0x4472C4,
-        "accent2" => 0xED7D31,
-        "accent3" => 0xA5A5A5,
-        "accent4" => 0xFFC000,
-        "accent5" => 0x5B9BD5,
-        "accent6" => 0x70AD47,
-        "hlink" => 0x0563C1,
-        "folHlink" => 0x954F72,
+        "dk2" | "tx2" => 0x0E2841,
+        "lt2" | "bg2" => 0xE8E8E8,
+        "accent1" => 0x156082,
+        "accent2" => 0xE97132,
+        "accent3" => 0x196B24,
+        "accent4" => 0x0F9ED5,
+        "accent5" => 0xA02B93,
+        "accent6" => 0x4EA72E,
+        "hlink" => 0x467886,
+        "folHlink" => 0x96607D,
         _ => return None,
     })
 }
@@ -87,14 +87,18 @@ fn css(colour: &ShapeColour, theme: &[String]) -> Option<String> {
 const STYLE_LINE_WEIGHT: i64 = 12_700;
 const STYLE_CONNECTOR_WEIGHT: i64 = 9_525;
 
-/// What a ribbon shape's style gives: accent 1 as the fill, accent 1 shaded 50% as the outline.
+/// What a ribbon shape's style gives: accent 1 as the fill, accent 1 shaded to 15% as the outline; a
+/// connector's outline is accent 1 itself.
 fn style_fill(theme: &[String]) -> String {
-    shape_colour::css(Resolved { rgb: scheme("accent1", theme).unwrap_or(0x4472C4), alpha: 1.0 })
+    shape_colour::css(Resolved { rgb: scheme("accent1", theme).unwrap_or(0x156082), alpha: 1.0 })
 }
 
-fn style_line(theme: &[String]) -> String {
-    let modifiers = [("shade".to_owned(), 50_000)];
-    shape_colour::css(shape_colour::modify(scheme("accent1", theme).unwrap_or(0x4472C4), &modifiers))
+fn style_line(theme: &[String], connector: bool) -> String {
+    if connector {
+        return style_fill(theme);
+    }
+    let modifiers = [("shade".to_owned(), 15_000)];
+    shape_colour::css(shape_colour::modify(scheme("accent1", theme).unwrap_or(0x156082), &modifiers))
 }
 
 /// A gradient's stops and direction as the page draws them; `None` for one with a colour not resolved.
@@ -266,7 +270,7 @@ pub(crate) fn drawn(shape: &Shape, theme: &[String], lines: &[i64]) -> Option<Dr
             (Some(colour), _) => css(colour, theme),
             (None, Some(style)) if style.line.index != 0 => style.line.colour.as_ref().and_then(|c| css(c, theme)),
             (None, Some(_)) => None,
-            (None, None) => styled.then(|| style_line(theme)),
+            (None, None) => styled.then(|| style_line(theme, connector)),
         };
         let weight = shape.line.weight.or_else(|| style.and_then(|s| style_line_weight(s.line.index, lines))).unwrap_or(if connector {
             STYLE_CONNECTOR_WEIGHT
@@ -422,7 +426,7 @@ mod tests {
         let d = drawn(&s, &[], &[]).unwrap();
         assert_eq!(d.fill.as_deref(), Some("#FF8000"));
         let line = d.line.unwrap();
-        assert_eq!((line.width, line.colour.as_str(), line.dash.as_str()), (2.0, "#ED7D31", "dash"));
+        assert_eq!((line.width, line.colour.as_str(), line.dash.as_str()), (2.0, "#E97132", "dash"));
         let text = d.text.unwrap();
         assert_eq!(text.inset, [9.6, 4.8, 9.6, 4.8]);
         assert_eq!(text.anchor, "ctr");
@@ -464,9 +468,9 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_zjsg_2__what_the_file_leaves_to_the_style_takes_the_ribbon_shapes_style() {
         let d = drawn(&shape(ShapeKind::Shape), &[], &[]).unwrap();
-        assert_eq!(d.fill.as_deref(), Some("#4472C4"));
+        assert_eq!(d.fill.as_deref(), Some("#156082"));
         let line = d.line.unwrap();
-        assert_eq!((line.colour.as_str(), line.width), ("#2F528F", 12_700.0 / 9_525.0));
+        assert_eq!((line.colour.as_str(), line.width), ("#042433", 12_700.0 / 9_525.0));
         // A text box has no style: nothing is drawn but its text, in black.
         let mut b = shape(ShapeKind::TextBox);
         b.text = Some(vec!["a".into()]);
@@ -476,7 +480,7 @@ mod tests {
         // A connector has no fill.
         let c = drawn(&shape(ShapeKind::Connector), &[], &[]).unwrap();
         assert_eq!(c.fill, None);
-        assert_eq!(c.line.unwrap().width, 1.0);
+        assert_eq!(c.line.map(|line| (line.colour, line.width)), Some(("#156082".into(), 1.0)));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -502,7 +506,7 @@ mod tests {
 
     fn theme() -> Vec<String> {
         // A workbook theme that is not Office's: dk1 000000, lt1 FFFFFF, dk2 112233, lt2 EEEEEE, accents 1 to 6, links.
-        ["000000", "FFFFFF", "112233", "EEEEEE", "C00000", "00B050", "0070C0", "7030A0", "FFC000", "92D050", "0563C1", "954F72"]
+        ["000000", "FFFFFF", "112233", "EEEEEE", "C00000", "00B050", "0070C0", "7030A0", "0F9ED5", "92D050", "467886", "96607D"]
             .iter()
             .map(|c| (*c).to_owned())
             .collect()
@@ -514,16 +518,16 @@ mod tests {
         let mut s = shape(ShapeKind::Shape);
         s.fill = ShapeFill::Solid(ShapeColour::Scheme("accent2".into()));
         // Without a theme part the Office accent 2; with the workbook's theme its own.
-        assert_eq!(drawn(&s, &[], &[]).unwrap().fill.as_deref(), Some("#ED7D31"));
+        assert_eq!(drawn(&s, &[], &[]).unwrap().fill.as_deref(), Some("#E97132"));
         assert_eq!(drawn(&s, &theme(), &[]).unwrap().fill.as_deref(), Some("#00B050"));
         // tx1 and bg1 are the theme's dk1 and lt1; the shape's style takes accent 1 (red here) and its shade for the outline.
         let styled = drawn(&shape(ShapeKind::Shape), &theme(), &[]).unwrap();
         assert_eq!(styled.fill.as_deref(), Some("#C00000"));
-        assert_ne!(styled.line.as_ref().unwrap().colour, "#2F528F");
+        assert_ne!(styled.line.as_ref().unwrap().colour, "#042433");
         assert_eq!(styled.text, None);
         // A theme part short of a colour falls back to Office's for that one.
         let short: Vec<String> = vec![String::new(); 12];
-        assert_eq!(drawn(&s, &short, &[]).unwrap().fill.as_deref(), Some("#ED7D31"));
+        assert_eq!(drawn(&s, &short, &[]).unwrap().fill.as_deref(), Some("#E97132"));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -549,8 +553,9 @@ mod tests {
             rotate_with_shape: false,
             colour: ShapeColour::Modified(Box::new(ShapeColour::Rgb(0)), vec![("alpha".into(), 40_000)]),
         });
-        let d = drawn(&s, &[], &[]).unwrap();
-        // Excel's "Accent 1, Lighter 40%".
+        // Excel's "Accent 1, Lighter 40%" of the 2013 theme.
+        let theme = ["000000", "FFFFFF", "44546A", "E7E6E6", "4472C4"].map(str::to_owned);
+        let d = drawn(&s, &theme, &[]).unwrap();
         assert_eq!(d.fill.as_deref(), Some("#8FAADC"));
         assert_eq!(d.line.unwrap().colour, "rgba(255,0,0,0.5)");
         let shadow = d.shadow.unwrap();
@@ -561,7 +566,7 @@ mod tests {
         g.fill = ShapeFill::Gradient(calc_host::ShapeGradient { stops: vec![(0, lighter.clone()), (100_000, ShapeColour::Rgb(0))], angle: Some(0), ..Default::default() });
         g.body.colour = Some(lighter);
         g.text = Some(vec!["t".into()]);
-        let d = drawn(&g, &[], &[]).unwrap();
+        let d = drawn(&g, &theme, &[]).unwrap();
         assert_eq!(d.gradient.unwrap().stops[0].1, "#8FAADC");
         assert_eq!(d.text.unwrap().colour, "#8FAADC");
     }

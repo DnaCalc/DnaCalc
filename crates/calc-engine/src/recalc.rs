@@ -95,8 +95,7 @@ use calc_doc_model::{
     ArrayKind, AuthoredRevision, Axis, CellInput, FormulaText, IterationSettings, ModelRoot,
 };
 use calc_fml::reference::{
-    CellRun, FormulaAnchor, ReferenceNotation, ReferenceReader, ReferenceShape,
-    template_placement_key,
+    CellRun, FormulaAnchor, ReferenceNotation, ReferenceReader, ReferenceShape, formula_template,
 };
 use calc_fml::{
     CompiledPlan, EvalFault, EvalScratch, EvaluationObserver, EvaluationReport, ExecutedCall,
@@ -908,6 +907,13 @@ impl RecalcWork {
     pub fn with_user_view(mut self, view: Option<calc_fml::UserView>) -> Self {
         self.user_view = view;
         self
+    }
+    /// Whether this work rounds each result to its cell's number format.
+    pub(crate) fn uses_displayed_precision(&self) -> bool {
+        self.user_view
+            .as_ref()
+            .and_then(|view| view.settings)
+            .is_some_and(|settings| settings.precision_as_displayed)
     }
     /// Capture callable bindings for this calculation.
     pub fn with_functions(mut self, functions: &calc_fml::CallableTable) -> Self {
@@ -3142,6 +3148,7 @@ pub fn publish_ready(
         .advance_observation_view(before, crate::read::ObservationVersion::of(state));
     work.generation = state.generation;
     state.published_mode = Some(work.calculation.mode().clone());
+    state.displayed_precision = work.uses_displayed_precision();
     work.publication_sequence = work
         .publication_sequence
         .checked_add(1)
@@ -3229,6 +3236,7 @@ pub fn finish(
     // Validation is complete. Reserve the same globally unique view for the installed
     // results and their receipt, even when another destination advanced the sequence.
     state.advance_view();
+    state.displayed_precision = work.uses_displayed_precision();
     let completion = work.completion(
         if coverage.refused == 0 && coverage.held == 0 && coverage.uncertified == 0 {
             CompletionOutcome::Complete
@@ -3573,18 +3581,24 @@ fn bind<'a>(
             match decoded {
                 Err(_) => Binding::Refused(NotModeled::FormulaText),
                 Ok(chars) => {
-                    let key =
-                        template_placement_key(&chars, source_anchor).map(|(key, independent)| {
-                            position_independent = independent;
-                            (
-                                at.sheet(),
-                                calc_doc_model::SemanticTemplateKey {
-                                    normalized_ir: key.into(),
-                                    placement: calc_doc_model::TemplatePlacement::Cell,
-                                    evaluation: form,
-                                },
-                            )
-                        });
+                    let key = formula_template(&chars, source_anchor).map(|template| {
+                        // `[Qty]` is read in the table around the formula, so that table is part
+                        // of the key, and the text alone never stands for the plan (dc-05w1k).
+                        position_independent =
+                            template.position_independent && !template.reads_own_table;
+                        let mut normalized = template.key;
+                        if template.reads_own_table {
+                            normalized.push_str(&own_table_key(inputs, source_anchor.cell()));
+                        }
+                        (
+                            at.sheet(),
+                            calc_doc_model::SemanticTemplateKey {
+                                normalized_ir: normalized.into(),
+                                placement: calc_doc_model::TemplatePlacement::Cell,
+                                evaluation: form,
+                            },
+                        )
+                    });
                     let prior = key
                         .as_ref()
                         .filter(|_| !unbound)
@@ -3674,6 +3688,25 @@ fn bind<'a>(
         .set_prerequisites(inputs, node, prerequisites)
         .expect("the snapshot is at the state's revision, the node is live, and every sheet came from the snapshot");
     state.bindings.insert(node, binding);
+}
+
+/// The table that holds the formula at `at`, as a part of its template key: the area, which no two
+/// tables of a sheet share, or nothing outside every table.
+fn own_table_key(inputs: &ModelRoot, at: CellKey) -> String {
+    let tables = inputs.definitions().tables();
+    match tables.iter().find(|table| table.area.contains(at)) {
+        Some(table) => {
+            let (first, last) = (table.area.first(), table.area.last());
+            format!(
+                "\u{2}{},{}:{},{}",
+                first.row(),
+                first.column(),
+                last.row(),
+                last.column()
+            )
+        }
+        None => "\u{2}".to_owned(),
+    }
 }
 
 /// Binds the cell `at` of a what-if data table: it reads its formula cell, the cells its row and
@@ -8467,8 +8500,8 @@ fn spill_placement(
 }
 
 /// Whether the spill of `node`, anchored at `anchor`, may fill `extent`: a cell of it other than
-/// the anchor that holds an input or is unloaded blocks it, and so does another anchor's spill or
-/// legacy array area in place (staged, or published for an anchor this recalculation does not
+/// the anchor that holds an input, is merged or is unloaded blocks it, and so does another anchor's
+/// spill or legacy array area in place (staged, or published for an anchor this recalculation does not
 /// calculate). A pending spill owner makes placement wait until its current extent is
 /// known. The file area of a dynamic array formula whose result is unavailable leaves
 /// placement unknown.
@@ -8489,6 +8522,12 @@ fn collision(
         return Collision::Blocked;
     }
     if inputs.cells(extent).into_iter().flatten().any(|(at, _)| at != anchor) {
+        return Collision::Blocked;
+    }
+    // A merge blocks a spill whether or not its cells hold anything (dc-0hs9q). A merge that
+    // meets the spill in its anchor alone is not counted: Excel's answer is not measured.
+    let merges = crate::spill::merged_areas(view.state, inputs, extent.sheet());
+    if merges.iter().any(|merge| spill::covers_beside_anchor(extent, *merge)) {
         return Collision::Blocked;
     }
     let definitions = inputs.definitions();
