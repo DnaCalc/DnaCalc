@@ -56,7 +56,7 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
   serve [--port <n>] [--assets <dir>] [--deployment <file>]   open the printed loopback URL in your browser (Ctrl+C stops it)
          --deployment <file>  the views its windows offer and whether that is locked (dna.deployment/1);
                               a dnacalc-deployment.json beside the program holds instead
-  skin validate <document.json> [--workbook <file>]   check a skin, a page, a view or an arrangement; with a workbook, its bindings too
+  skin validate <document.json> [--workbook <file>]   check a skin, a page, a view, an arrangement or a deployment; with a workbook, its bindings too
   skin anchors <book>                                list the anchors a workbook's cells and ranges are bound under
   skin bind <book> <address>... --out <file>         give cells, ranges or names an anchor each, save, and print the pairs a document writes
   skin blocks                                        list the blocks a page can place
@@ -266,7 +266,15 @@ pub fn run(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
     let result = if args.first().is_some_and(|command| command == "skin") {
         // A schema and the catalogue are JSON documents: there is no other way to print them.
         let whole = matches!(args.get(1).map(String::as_str), Some("schema" | "catalogue"));
-        skin::validate(&args[1..]).map(|report| (whole || args.iter().any(|arg| arg == "--json"), false, report, 0))
+        let json = whole || args.iter().any(|arg| arg == "--json");
+        skin::validate(&args[1..]).map(|mut report| {
+            // The view as it was read is for a tool to compare: in the plain report it was one line of
+            // thousands of characters.
+            if !json && let Some(members) = report.as_object_mut() {
+                members.remove("document");
+            }
+            (json, false, report, 0)
+        })
     } else {
         parse(args).and_then(|cli| {
             if cli.sandbox {

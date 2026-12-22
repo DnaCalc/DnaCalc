@@ -353,3 +353,49 @@ fn dc_g0n31__pasted_and_replaced_texts_take_excels_formats() {
     assert!(differences.is_empty(), "{}", differences.join("\n"));
     assert_eq!(compared, 279 + 261);
 }
+
+/// What F2 shows for a number, by the cell's format. Excel 16.0.20625, en-ZA (dc-7xbin).
+#[test]
+fn dc_7xbin__numbers_are_edited_as_their_format_asks() {
+    let mut book = book(" ");
+    let sheet = sheet(&book);
+    let cases = [
+        (46024.0, "dddd", "2026/01/02"),
+        (46024.0, "mmm-yy", "2026/01/02"),
+        (46024.520_833_333_333_336, "yyyy/mm/dd", "2026/01/02  12:30:00"),
+        (46024.0, "yyyy/mm/dd hh:mm", "2026/01/02  00:00:00"),
+        (46024.999_99, "yyyy/mm/dd", "2026/01/02  23:59:59"),
+        (46024.123_456_789, "yyyy/mm/dd", "2026/01/02  02:57:47"),
+        (46024.999_999, "yyyy/mm/dd", "2026/01/02  00:00:00"),
+        (0.0, "yyyy/mm/dd", "1900/01/00"),
+        (0.0, "h:mm", "00:00:00"),
+        (0.5, "yyyy/mm/dd", "1900/01/00  12:00:00"),
+        (0.5, "h:mm", "12:00:00"),
+        (0.999_999, "yyyy/mm/dd", "1900/01/00  00:00:00"),
+        (0.999_999, "h:mm", "00:00:00"),
+        (1.5, "[h]:mm", "1900/01/01  12:00:00"),
+        (12.345, "0%", "1234.5%"),
+        (0.07, "0.00%", "7%"),
+        (0.5, "General%", "0.5"),
+        (0.5, "0.0\"%\"", "0.5"),
+        (1.0 / 3.0, "General", "0.333333333333333"),
+        (1234.5, "#,##0.00", "1234.5"),
+        (1e20, "General", "100000000000000000000"),
+        (1e21, "General", "1E+21"),
+    ];
+    for (index, (number, format, edited)) in cases.into_iter().enumerate() {
+        let at = CellKey::new(sheet, index as u32 + 1, 1).unwrap();
+        enter(&mut book, at, &number.to_string());
+        set_format(&mut book, at, format);
+        let text = |book: &HostSession| calc_host::search::edited_text(book.host(), at, book.host().model().cell(at));
+        assert_eq!(text(&book), edited, "{number} {format}");
+        // F2 and Enter without a change enters that text.
+        type_in(&mut book, at, edited).unwrap();
+        match book.host().model().cell(at) {
+            Some(CellInput::Text(_)) => assert!(edited.starts_with("1900/01/00"), "{number} {format} became a text"),
+            // Rounded up to the midnight before it, a day less.
+            Some(CellInput::Number(entered)) if edited == "2026/01/02  00:00:00" => assert_eq!(entered.get(), 46024.0),
+            _ => assert_eq!(text(&book), edited, "{number} {format} entered again"),
+        }
+    }
+}

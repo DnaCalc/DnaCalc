@@ -4,7 +4,7 @@ use crate::{
 };
 use calc_doc_model::{CellInput, SheetKind, SheetVisibility};
 use calc_host::value::{CalcValue, CellKey, CoreValue, GridArea};
-use calc_host::{HostState, ProjectedCell, ProjectedValue, ProjectionRequest, search::entry_text};
+use calc_host::{HostState, ProjectedCell, ProjectedValue, ProjectionRequest, search::{edited_text, entry_text}};
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::Query;
 use calc_skin::*;
@@ -1107,7 +1107,7 @@ fn show_cell_with(
     let held = state.session(); let host = held.host();
     let at = projected.at();
     let (value, provenance) = shown_value(state, projected.value());
-    let input = entry_text(projected.input());
+    let input = edited_text(host, at, projected.input());
     let formula = matches!(
         projected.input(),
         Some(calc_doc_model::CellInput::Formula(_))
@@ -1675,7 +1675,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 input: if formula {
                     calc_host::shown_formula_text(host.model(), at, &text)
                 } else {
-                    text
+                    edited_text(host, at, input)
                 },
                 formula,
                 precedents: precedents.into_iter().map(Area::of).collect(),
@@ -1909,6 +1909,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::BoundInput { bound } => {
             let at = bound_cell(state, bound)?;
             let cell = host.model().cell(at);
+            // A control works on the number: a range slider cannot stand at `50%`.
             let input = entry_text(cell);
             let is_formula = matches!(cell, Some(calc_doc_model::CellInput::Formula(_)));
             let writable = !state.read_only && !is_formula && batch::rules(&state.session(), at).is_ok();

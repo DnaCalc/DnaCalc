@@ -1676,16 +1676,15 @@ fn infra_m0_2__platform_matrix() {
 }
 
 /// The bodies of the infra-m0.6 cases, which check the backup of OxFunc's smart-fuzzer evidence
-/// in CalcFunc-Evidence against the local originals and the record
+/// in CalcFunc-Evidence against its own manifest and the record
 /// `migration/evidence/oxfunc-smart-fuzzer.json`, and restore through the xtask binary.
 #[path = "acceptance/infra_m0_6.rs"]
 mod infra_m0_6;
 
-/// The evidence checkout is clean at the pinned commit, which is GitHub's master; the pinned tree
-/// holds one blob per manifest row at its gzip size; the local originals equal manifest.tsv plus
-/// excluded.tsv by path and size; and `cargo xtask evidence restore` of a random sample of at least
-/// 100 manifest paths, run from a legacy root that holds only a link to the evidence checkout and
-/// given no path to the originals, writes files byte-identical to the originals; see
+/// The evidence checkout is clean and contains the pinned commit, as GitHub's master does; the
+/// pinned tree holds one blob per manifest row at its gzip size; and `cargo xtask evidence restore`
+/// of a random sample of at least 100 manifest paths, run from a legacy root that holds only a link
+/// to the evidence checkout, writes files of the manifest's size and SHA-256; see
 /// `acceptance/infra_m0_6.rs`.
 #[test]
 fn infra_m0_6__restore_roundtrip() {

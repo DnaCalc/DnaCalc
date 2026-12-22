@@ -2,8 +2,8 @@
 
 This is the DNA Calc re-implementation: one Cargo workspace for CalcFunc, CalcFml, CalcEngine,
 CalcDoc and CalcHost, and the DNA Calc application. It is Excel only, and the Excel it matches is Excel for Windows on every platform (docs/design/MACOS_POLICY.md). The legacy
-repositories beside this checkout under `C:\Work\DnaCalc` (OxFunc, OxFml, OxCalc, OxDoc,
-DnaTreeCalc, DnaOneCalc and the others) are read-only inputs: port from them, never edit them.
+repositories (OxFunc, OxFml, OxCalc, OxDoc, DnaTreeCalc, DnaOneCalc and the others) are archived on
+GitHub under `DnaCalc`: read-only inputs to port from, never to edit. Nothing here needs a checkout of OxFunc.
 
 OneCalc is the internal name of the Formula Explorer. The standalone build is called
 **DNA Calc - Formula Explorer**. It is a stripped build of DNA Calc using only the formula-only

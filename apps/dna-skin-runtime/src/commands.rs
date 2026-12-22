@@ -159,6 +159,15 @@ impl When {
         Self(vec![(true, Atom::View(ViewId(view.to_owned())))])
     }
 
+    /// The views the condition names, each with whether it asks for that view (`view:x`) or against it
+    /// (`!view:x`).
+    pub fn views(&self) -> Vec<(bool, &ViewId)> {
+        self.0.iter().filter_map(|(wanted, atom)| match atom {
+            Atom::View(view) => Some((*wanted, view)),
+            _ => None,
+        }).collect()
+    }
+
     /// Holds in a view whose layout places the stage block.
     pub fn block(block: &str) -> Self {
         Self(vec![(true, Atom::Block(block.to_owned()))])
