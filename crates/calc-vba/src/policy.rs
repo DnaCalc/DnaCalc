@@ -14,7 +14,7 @@ pub use calcvba_lib::{Prediction, PredictionSource};
 use calcvba_hal::{HostServices, PolicyHost};
 // CalcVBA keeps `PolicyMode::Safe` for DNA Calc's Guarded until the post-vx1 rename (dc-8ovd).
 pub use calcvba_hal::{
-    AuditHandle, AuditSnapshot, Capability, CapabilitySet, Decision, POLICY_DENIED_CODE, PolicyMode,
+    AuditHandle, AuditSnapshot, OutsideCall, Capability, CapabilitySet, Decision, POLICY_DENIED_CODE, PolicyMode,
 };
 
 /// The registered libraries every Excel workbook with a VBA project lists: VBA, Excel, OLE

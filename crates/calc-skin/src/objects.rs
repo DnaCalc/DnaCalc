@@ -53,6 +53,9 @@ pub struct ChartObject {
     pub frame: ObjectFrame,
     pub image: ChartImage,
     pub data: ChartData,
+    /// Its place among the sheet's charts and drawings, from the bottom to the top.
+    #[serde(default)]
+    pub layer: u32,
 }
 
 /// The same resolved chart series used by the host renderer, in plot order.
@@ -127,6 +130,13 @@ pub struct DrawingObject {
     pub text: Option<Vec<String>>,
     pub picture: Option<PictureObject>,
     pub children: Vec<DrawingObject>,
+    /// How the object is drawn, on a top-level object that is not a picture. `None` where its geometry is not
+    /// one the host can draw.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appearance: Option<Box<crate::DrawnShape>>,
+    /// The place of a top-level object among the sheet's charts and drawings, from the bottom to the top.
+    #[serde(default)]
+    pub layer: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

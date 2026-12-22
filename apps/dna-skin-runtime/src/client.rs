@@ -1337,18 +1337,14 @@ impl Client {
         Changes { edit: true, ..Changes::default() }
     }
 
-    /// F2 in a draft, as in Excel: Enter goes to Edit; Edit goes to Point in a formula and back
-    /// to Enter in other text; Point goes to Edit.
+    /// F2 in a draft, as in Excel (16.0.20625, dc-kiafv): Enter goes to Edit, and Edit back to Enter in a
+    /// formula as in other text. Point begins only when an arrow or a click picks a cell, and goes to Edit.
     pub fn toggle_point_mode(&mut self) -> Changes {
         let Some(edit) = self.edit.as_mut() else {
             return Changes::default();
         };
         edit.mode = match edit.mode {
             InputMode::Enter => InputMode::Edit,
-            InputMode::Edit if edit.text.trim_start().starts_with('=') => {
-                edit.point_from = InputMode::Edit;
-                InputMode::Point
-            }
             InputMode::Edit => InputMode::Enter,
             InputMode::Point => InputMode::Edit,
             _ => return Changes::default(),

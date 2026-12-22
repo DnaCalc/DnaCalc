@@ -271,6 +271,40 @@ pub fn move_name(
     )
 }
 
+/// The text a formula of `source` has on the sheet's copy `name`: a reference that names the source names
+/// the copy (CalcFml's [`StructuralEdit::CopySheet`], dc-99tlz). `None` when it does not change.
+pub fn copied_sheet_formula(
+    root: &ModelRoot,
+    formula: &FormulaText,
+    source: SheetId,
+    name: &str,
+) -> Option<FormulaText> {
+    let text = String::from_utf16(formula.text().utf16_code_units()).ok()?;
+    let copied = copied_text(root, &text, source, name, &SnapshotCatalog::new(root).for_formula(formula))?;
+    formula
+        .rewritten(ExcelText::from_utf16_code_units(copied.encode_utf16().collect()))
+        .ok()
+}
+
+/// [`copied_sheet_formula`] for the text of a defined name, a rule or a chart series, with or without `=`.
+pub fn copied_sheet_text(root: &ModelRoot, text: &str, source: SheetId, name: &str) -> Option<String> {
+    let (sign, body) = text.strip_prefix('=').map_or(("", text), |body| ("=", body));
+    copied_text(root, body, source, name, &SnapshotCatalog::new(root)).map(|copied| format!("{sign}{copied}"))
+}
+
+fn copied_text(
+    root: &ModelRoot,
+    text: &str,
+    source: SheetId,
+    name: &str,
+    catalog: &SnapshotCatalog<'_>,
+) -> Option<String> {
+    root.sheet_by_id(source)?;
+    let at = CellKey::new(source, 1, 1).ok()?;
+    let edit = StructuralEdit::CopySheet { sheet: source, name: name.to_owned() };
+    transform_formula(text, at, &edit, catalog)
+}
+
 /// Reference rewrite for a rectangular cell shift, after checking the supported contract.
 pub fn shift_formula(
     root: &ModelRoot,

@@ -87,6 +87,15 @@ pub enum StructuralEdit {
         /// New worksheet name.
         name: String,
     },
+    /// `sheet` copied as `name`: what a formula or name of the copy reads (Excel 16.0.20625, 2026-12-22,
+    /// dc-99tlz). A reference that names `sheet` names the copy; a run of sheets with `sheet` at an end is
+    /// `#REF!` (measured for a copy placed after the run's other end).
+    CopySheet {
+        /// Worksheet identity being copied.
+        sheet: SheetId,
+        /// Name of the new worksheet.
+        name: String,
+    },
     /// `sheet` removed; `order` is the workbook's sheets, with their names, in their order before
     /// the removal.
     RemoveSheet {
@@ -565,6 +574,29 @@ fn transform(
                     replacements.push((token.span(), format_sheet_qualifier(name)));
                 }
             });
+        }
+        StructuralEdit::CopySheet { sheet, name } => {
+            let copied = |part: &str| catalog.sheet_named(part) == Some(*sheet);
+            let mut lost = |span: TextSpan| {
+                let bang = usize::from(units.get(span.end()) == Some(&u16::from(b'!')));
+                replacements.push((TextSpan::new(span.start, span.len + bang), "#REF!".to_owned()));
+            };
+            sheet_span_tokens(tree.root(), &mut |first, last| {
+                if copied(&unquoted(first.text())) || copied(&unquoted(last.text())) {
+                    lost(TextSpan::covering(first.span(), last.span()));
+                }
+            });
+            let mut named = Vec::new();
+            qualifier_tokens(tree.root(), &mut |token| {
+                if let Some((first, last)) = quoted_span(token) {
+                    if copied(&first) || copied(&last) {
+                        lost(token.span());
+                    }
+                } else if copied(&unquoted(token.text())) {
+                    named.push((token.span(), format_sheet_qualifier(name)));
+                }
+            });
+            replacements.extend(named);
         }
         StructuralEdit::RemoveSheet { sheet, order } => {
             sheet_removal(tree.root(), *sheet, order, catalog, &mut replacements);
@@ -2310,6 +2342,21 @@ mod tests {
         assert_eq!(
             transform_formula("Sheet2!A1+'Sheet2'!B2+A1", at, &rename, &catalog).as_deref(),
             Some("'Q2 Data'!A1+'Q2 Data'!B2+A1")
+        );
+        // Excel 16.0.20625, 2026-12-22 (dc-99tlz): what the cells of a copied sheet hold.
+        let copy = StructuralEdit::CopySheet { sheet: two, name: "Sheet2 (2)".to_owned() };
+        for (formula, copied) in [
+            ("Sheet2!A1+'Sheet2'!B2+A1", Some("'Sheet2 (2)'!A1+'Sheet2 (2)'!B2+A1")),
+            ("SUM(Sheet2:Sheet1!A1)", Some("SUM(#REF!A1)")),
+            ("SUM('Sheet1:Sheet2'!A1)", Some("SUM(#REF!A1)")),
+            ("Sheet2!Rate", Some("'Sheet2 (2)'!Rate")),
+            ("INDIRECT(\"Sheet2!A1\")+Sheet1!A1", None),
+        ] {
+            assert_eq!(transform_formula(formula, at, &copy, &catalog).as_deref(), copied, "{formula}");
+        }
+        assert_eq!(
+            transform_name("Sheet2!$A$1,Sheet2!$C$1", two, &copy, &catalog).as_deref(),
+            Some("'Sheet2 (2)'!$A$1,'Sheet2 (2)'!$C$1")
         );
         let remove = StructuralEdit::RemoveSheet {
             sheet: two,

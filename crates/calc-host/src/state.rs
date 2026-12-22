@@ -1700,7 +1700,8 @@ impl HostState {
         self.sheet_view_overrides.borrow().clone()
     }
 
-    /// Show the sheet `added` as this workbook's first window shows `source`: view mode, zooms and display settings.
+    /// Show the sheet `added` as this workbook's first window shows `source`: view mode, zooms, scroll position and
+    /// display settings.
     pub(crate) fn copy_sheet_view(&mut self, source: SheetId, added: SheetId) {
         let Some(view) = self.sheet_view(source) else {
             return;
@@ -1713,8 +1714,8 @@ impl HostState {
         }
         let shown = SheetViewOverride {
             zooms,
-            top_left: None,
-            pane_top_left: None,
+            top_left: view.top_left,
+            pane_top_left: view.pane_top_left,
             show_grid_lines: view.show_grid_lines,
             show_row_col_headers: view.show_row_col_headers,
             show_formulas: view.show_formulas,

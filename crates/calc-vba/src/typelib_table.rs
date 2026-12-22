@@ -10,10 +10,10 @@
 //!   procedures naming its types fail at entry. Every unknown reference stays visible in the
 //!   portability report even when dormant (owner decision 2, 2026-11-28).
 
-use calc_object_model::descriptor::{Descriptor, TypeKind};
+use calc_object_model::descriptor::Descriptor;
 use calcvba_com::{ComInterfaceIid, TypeLibMetadataBlob, TypeLibResolveRequest};
 use calcvba_symbol::portability::TypeLibraryState;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 // Microsoft Visual Basic for Applications Extensibility 5.3.
@@ -111,7 +111,6 @@ pub struct TypeLibraryTable {
     entries: Vec<TypesOnlyEntry>,
     by_guid: HashMap<String, usize>,
     by_name: HashMap<String, usize>,
-    prog_ids: HashSet<String>,
 }
 
 impl std::fmt::Debug for TypeLibraryTable {
@@ -144,12 +143,6 @@ impl TypeLibraryTable {
         };
         let library_name = info.name.clone();
         let guid = normalize_guid(&info.guid);
-        for (_, ty) in descriptor.types() {
-            if ty.kind == TypeKind::Coclass {
-                let prog_id = format!("{library_name}.{}", ty.name);
-                self.prog_ids.insert(prog_id.to_ascii_lowercase());
-            }
-        }
         let idx = self.entries.len();
         self.by_guid.insert(guid.clone(), idx);
         self.by_name
@@ -215,12 +208,6 @@ impl TypeLibraryTable {
             &entry.library_name,
             request,
         )
-    }
-
-    /// Whether `prog_id` belongs to a coclass declared in a `TypesOnly` library (whose creation
-    /// off Windows raises VBA error 429).
-    pub fn is_types_only_prog_id(&self, prog_id: &str) -> bool {
-        self.prog_ids.contains(&prog_id.to_ascii_lowercase())
     }
 }
 
@@ -315,9 +302,6 @@ mod tests {
             table.classify(Some("{00020905-0000-0000-C000-000000000046}"), Some("Word")),
             TypeLibraryState::TypesOnly
         );
-        assert!(table.is_types_only_prog_id("Word.Application"));
-        assert!(table.is_types_only_prog_id("word.application"));
-        assert!(!table.is_types_only_prog_id("Outlook.Application"));
 
         // Arbitrary third-party GUID remains Unknown.
         assert_eq!(

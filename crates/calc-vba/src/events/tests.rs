@@ -47,7 +47,6 @@ fn guarded_compile_audit(
     let references = ProjectReferences {
         compiler,
         libraries,
-        com: true,
         unavailable: vec![],
         msforms: false,
         worksheet_controls: Default::default(),
@@ -1092,7 +1091,6 @@ fn dao_application_object_members_run_unqualified() {
             import_lib: None,
         }],
         libraries: vec!["DAO".into()],
-        com: true,
         unavailable: vec![],
         msforms: false,
         worksheet_controls: Default::default(),
@@ -1134,4 +1132,138 @@ End Function
         let _ = std::fs::remove_file(&path);
         assert_eq!(format!("{result:?}"), r#"Ok(Text("7"))"#, "{backend:?}");
     }
+}
+
+/// A failed request for an outside object is an ordinary VBA error, and the load's audit log says
+/// which class, which line and who decided, the same on both engines (dc-j48s6, dc-jhrky). A
+/// member of one of DNA's own objects is recorded as the host's.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_audit_log_explains_a_failed_outside_request() {
+    use calcvba_hal::outside::{CallRecording, OutsideRequest, route::{Decider, Route}};
+    let source = "Public Function Go() As String\n    Dim o As Object, app As Object\n    Set app = Application\n    Go = TypeName(app.WorksheetFunction)\n    On Error Resume Next\n    Set o = CreateObject(\"No.Such.Class\")\n    Go = Go & Err.Number\nEnd Function\n";
+    let mut logs = Vec::new();
+    for backend in backends() {
+        let context = LoadContext::default().with_policy(crate::policy::PolicyMode::Full);
+        let log = context.audit().unwrap().clone();
+        log.record_calls(CallRecording::All);
+        let loaded = load_project_with_references(
+            &context,
+            &[module("Api", ModuleKind::Standard, source)],
+            &ProjectReferences::none(),
+            1_000_000,
+            Some(backend),
+        )
+        .unwrap_or_else(|e| panic!("{backend:?}: {e}"));
+        let result = loaded.run_procedure_recorded("Api", "Go", &[], 1_000_000).0;
+        assert!(format!("{result:?}").contains("429"), "{backend:?}: {result:?}");
+        let log = log.drain();
+        let failure = log.last_failure.clone().expect("the failure is kept");
+        assert_eq!(failure.request, OutsideRequest::Create, "{failure}");
+        assert_eq!(failure.class.as_deref(), Some("No.Such.Class"));
+        let at = failure.location.as_ref().expect("a source location");
+        assert_eq!((at.module.as_str(), at.line), ("Api", 6), "{backend:?}");
+        let own = log
+            .calls
+            .iter()
+            .find(|call| call.member.as_deref() == Some("WorksheetFunction"))
+            .expect("the call on Application");
+        assert_eq!((own.route, own.decided_by), (Some(Route::HostObject), Decider::Host));
+        logs.push(log.calls);
+    }
+    assert!(logs.iter().all(|log| *log == logs[0]), "{logs:#?}");
+}
+
+/// The same module gives the same values and errors in DNA Calc as in CalcVBA alone, on both
+/// engines, with Object, Variant and typed receivers (dc-jhrky).
+#[cfg(windows)]
+#[test]
+fn outside_objects_answer_as_in_standalone_calcvba() {
+    use calcvba_hal::{HostPolicy, adapters::builder::HostBuilder, model::native_host_profile};
+    use calcvba_host_api as api;
+    let source = r#"Option Explicit
+Private Function E() As String
+    E = Err.Number & ":" & Err.Description & ";"
+    Err.Clear
+End Function
+Public Function Go() As String
+    Dim s As String, k As Variant
+    Dim o As Object, v As Variant
+    Dim d As Scripting.Dictionary
+    Set o = CreateObject("Scripting.FileSystemObject")
+    s = o.GetFileName("C:\a\b.txt") & ";"
+    Set v = CreateObject("MSXML2." & "DOMDocument.6.0")
+    v.async = False
+    s = s & v.loadXML("<a><b/><c/></a>") & v.documentElement.childNodes.Length & ";"
+    For Each k In v.documentElement.childNodes
+        s = s & k.nodeName
+    Next k
+    Set d = New Scripting.Dictionary
+    d.Add "x", 1
+    d.Item("y") = 2
+    For Each k In d
+        s = s & k & d(k)
+    Next k
+    s = s & TypeName(o) & TypeName(v) & TypeName(d) & ";"
+    On Error Resume Next
+    o.NoSuchMember 1
+    s = s & E()
+    o.GetFile "C:\no\such\file.txt"
+    s = s & E()
+    d.Add "x", 1
+    s = s & E()
+    v.selectSingleNode "///"
+    s = s & E()
+    For Each k In o
+    Next k
+    s = s & E()
+    Set o = GetObject(, "No.Such.Class")
+    s = s & E()
+    Set o = GetObject("C:\no\such\file.xlsx")
+    s = s & E()
+    Go = s
+End Function
+"#;
+    let mut answers = Vec::new();
+    for backend in backends() {
+        let references = ProjectReferences::of_source_libraries(&[(
+            "Scripting".into(),
+            Some("{420B2830-E718-11CF-893D-00A0C9054228}".into()),
+        )]);
+        let loaded = load_project_with_references(
+            &LoadContext::default().with_policy(crate::policy::PolicyMode::Full),
+            &[module("Api", ModuleKind::Standard, source)],
+            &references,
+            1_000_000,
+            Some(backend),
+        )
+        .unwrap_or_else(|e| panic!("{backend:?}: {e}"));
+        let inside = loaded.run_procedure_recorded("Api", "Go", &[], 1_000_000).0;
+        let Ok(ProcedureResult::Text(inside)) = inside else {
+            panic!("{backend:?} in DNA Calc: {inside:?}")
+        };
+        answers.push((format!("DNA Calc {backend:?}"), inside));
+
+        let mut project = api::Project::module("Api", source);
+        project.references = vec![api::TypeLibraryReference::named("Scripting")];
+        let host = HostBuilder::new()
+            .profile(native_host_profile())
+            .policy(HostPolicy::native())
+            .build();
+        let session = calcvba_host::provider::Provider::with_host(host)
+            .compile(&project)
+            .unwrap()
+            .into_session(backend)
+            .unwrap();
+        let go = session.bind("Api", "Go", calcvba_host::ProcedureKind::Function).unwrap();
+        let alone = session.call_bound(&go, &[], 1_000_000).unwrap();
+        answers.push((
+            format!("CalcVBA {backend:?}"),
+            alone.as_bstr().expect("a String").as_str().to_string(),
+        ));
+    }
+    for (who, answer) in &answers {
+        assert_eq!(answer, &answers[0].1, "{who} differs from {}", answers[0].0);
+    }
+    assert!(answers[0].1.starts_with("b.txt;True2;bcx1y2"), "{}", answers[0].1);
 }
