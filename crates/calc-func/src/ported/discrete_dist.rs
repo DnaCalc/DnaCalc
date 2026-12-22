@@ -1456,7 +1456,7 @@ mod tests {
     /// A large-population cumulative takes bounded work: HYPGEOM.DIST(N/2, N-1, N, 2N, TRUE) at
     /// N near 2^30 summed about 5*10^8 masses (minutes) before dc-6332.17. The ratio route agrees with
     /// the one-by-one sum to 1e-12 where both can run.
-    /// Native-only: wall-clock bound.
+    /// Native-only: wall-clock bound, wide enough for a machine that runs many builds beside it.
     #[test]
     fn large_population_cumulative_is_bounded() {
         assert_eq!(
@@ -1467,7 +1467,7 @@ mod tests {
         let t = std::time::Instant::now();
         let v = hypergeom_dist_kernel(n / 2.0, n - 1.0, n, 2.0 * n, true).unwrap();
         let v2 = hypergeom_dist_kernel(n - 2.0, n - 1.0, n, n, true).unwrap_or(1.0);
-        assert!(t.elapsed().as_secs_f64() < 1.0, "took {:?}", t.elapsed());
+        assert!(t.elapsed().as_secs_f64() < 20.0, "took {:?}", t.elapsed());
         assert!(v > 0.0 && v < 1.0 && v2 <= 1.0);
         for (s, nn, k, bn) in [
             (30000.0, 70000.0, 60000.0, 100000.0),

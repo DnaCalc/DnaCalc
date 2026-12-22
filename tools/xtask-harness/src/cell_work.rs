@@ -160,7 +160,7 @@ struct Work {
 enum Result_ {
     Commit { commit: String, notes: String, reaches: Vec<String> },
     Stop { stop: String },
-    /// The failed check is not the repair's: compare and check once more, over new fresh questions.
+    /// The failed check is not the repair's: check once more.
     Again { again: String },
 }
 
@@ -522,11 +522,8 @@ fn no_fresh() -> End {
 }
 
 fn repair_step(work: &mut Work, bench: &mut dyn Bench) -> Result<Step, End> {
-    // Whatever the repairer is shown is evidence.
-    for batch in work.batches.iter_mut().filter(|batch| batch.used == Use::Fresh) {
-        batch.used = Use::Evidence;
-    }
-    if !work.batches.iter().any(|batch| batch.used == Use::Closed) {
+    let failed = work.checks.iter().any(|check| !check.passed);
+    if !failed && !work.batches.iter().any(|batch| batch.used == Use::Closed) {
         return Err(no_fresh());
     }
     if work.repairs.len() >= REPAIRS {
@@ -544,12 +541,15 @@ fn repair_step(work: &mut Work, bench: &mut dyn Bench) -> Result<Step, End> {
                 return Err(End::Stopped(format!("there is no repair to check again: {again}")));
             }
             work.results = round;
-            work.checks.clear();
-            Ok(Step::Compare)
+            Ok(Step::Test)
         }
         Some(Result_::Stop { stop }) => Err(End::Stopped(format!("the repairer stopped: {stop}"))),
         Some(Result_::Commit { commit, notes, reaches }) => {
             bench.accept(work, &commit)?;
+            // The repairer was shown every answer so far: they are evidence for the new rule.
+            for batch in work.batches.iter_mut().filter(|batch| batch.used == Use::Fresh) {
+                batch.used = Use::Evidence;
+            }
             work.results = round;
             work.repairs.push(Repair { commit, notes, reaches });
             work.checks.clear();
@@ -664,7 +664,7 @@ impl Clone_ {
         let mut passed = false;
         for _ in 0..2 {
             let mut cargo = Command::new(cargo_program());
-            passed = passed || self.run(cargo.args(["xtask", "check", "--base", "origin/master"]), &log)?;
+            passed = passed || self.run(cargo.args(["xtask", "check"]), &log)?;
         }
         Ok(Check { name: "cargo xtask check".to_owned(), passed, detail: json!({"log": log}) })
     }
