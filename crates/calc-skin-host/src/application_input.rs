@@ -29,7 +29,6 @@ pub(crate) fn read(session: &HostSession, value: &PromptValue, mask: u16, alerts
     let entered = match calc_host::interpret_entry_in(text, Some(&host.entry_environment())) {
         Ok(entered) => entered,
         Err(EntryRefusal::Rejected { .. } | EntryRefusal::EmptyFormula) => return Err(fault(formula_fault(text))),
-        Err(_) if is_date(text) => None,
         Err(_) => return Err(SurfaceFault::WrongType),
     };
     if text.is_empty() && mask & TEXT == 0 {
@@ -37,7 +36,6 @@ pub(crate) fn read(session: &HostSession, value: &PromptValue, mask: u16, alerts
     }
     let formula = text.strip_prefix('=');
     let r1c1 = formula.map(|formula| host.formula_text_r1c1(formula, at).ok_or_else(|| fault(formula_fault(text)))).transpose()?;
-    let entered = entered.filter(|input| !matches!(input, CellInput::Number(_)) || !is_date(text));
     if mask == 0 {
         return Ok(PromptValue::Text(match (r1c1, entered) {
             (Some(formula), _) => formula,
@@ -76,16 +74,29 @@ pub(crate) fn read(session: &HostSession, value: &PromptValue, mask: u16, alerts
                 _ => {}
             }
         }
-        return taken(value, text, mask).ok_or(fault(EntryFault::Array));
+        return taken(value, mask).ok_or(fault(EntryFault::Array));
+    }
+    // Text typed as it stands is that text: 12 is 12 and 50% is 50%.
+    if mask & (NUMBER | LOGICAL | ERROR | ARRAY) == 0 && formula.is_none() {
+        return if mask & TEXT != 0 { Ok(PromptValue::Text(text.clone())) } else { Err(fault(EntryFault::Reference)) };
     }
     let value = match (formula, entered) {
         (Some(formula), _) => {
-            let value = evaluate(host, at, formula)?;
-            if matches!(value, PromptValue::Number(_)) && mask & TEXT != 0 && mask & (NUMBER | LOGICAL | ARRAY) == 0 {
+            let mut value = evaluate(host, at, formula)?;
+            if matches!(value, PromptValue::Number(_) | PromptValue::Array(_))
+                && mask & TEXT != 0
+                && mask & (NUMBER | LOGICAL | ARRAY) == 0
+            {
                 // The text a formula makes of a number.
-                evaluate(host, at, &format!("\"\"&({formula})"))?
-            } else {
-                value
+                value = evaluate(host, at, &format!("\"\"&({formula})"))?;
+            }
+            match value {
+                PromptValue::Array(rows) if mask & ARRAY == 0 => {
+                    rows.into_iter().flatten().next().ok_or(SurfaceFault::WrongType)?
+                }
+                // An error typed as it stands is text, and the error of a formula is not.
+                PromptValue::Error(_) if mask & (ERROR | ARRAY) == 0 => return Err(fault(wrong(mask))),
+                value => value,
             }
         }
         (None, Some(CellInput::Number(number))) => PromptValue::Number(number.get()),
@@ -93,16 +104,18 @@ pub(crate) fn read(session: &HostSession, value: &PromptValue, mask: u16, alerts
         (None, Some(CellInput::Error(error))) => PromptValue::Error(error.excel_spelling().into()),
         _ => PromptValue::Text(text.clone()),
     };
-    // Text typed as it stands is that text: 12 is 12 and 50% is 50%.
-    if mask & (NUMBER | LOGICAL | ERROR | ARRAY) == 0 && formula.is_none() {
-        return if mask & TEXT != 0 { Ok(PromptValue::Text(text.clone())) } else { Err(fault(EntryFault::Reference)) };
-    }
-    taken(value, text, mask).ok_or_else(|| fault(match mask {
+    taken(value, mask).ok_or_else(|| fault(wrong(mask)))
+}
+
+/// The message for an entry that is none of the kinds in `mask`: that of the lowest.
+fn wrong(mask: u16) -> EntryFault {
+    match mask {
         _ if mask & NUMBER != 0 => EntryFault::Number,
+        _ if mask & TEXT != 0 => EntryFault::Text,
         _ if mask & LOGICAL != 0 => EntryFault::Logical,
-        _ if mask & ARRAY != 0 => EntryFault::Array,
-        _ => EntryFault::Reference,
-    }))
+        _ if mask & RANGE != 0 => EntryFault::Reference,
+        _ => EntryFault::Array,
+    }
 }
 
 fn logical(value: bool) -> &'static str {
@@ -110,7 +123,7 @@ fn logical(value: bool) -> &'static str {
 }
 
 /// `value` as one of the kinds in `mask`: as it is, or else converted.
-fn taken(value: PromptValue, text: &str, mask: u16) -> Option<PromptValue> {
+fn taken(value: PromptValue, mask: u16) -> Option<PromptValue> {
     use PromptValue::{Array, Boolean, Empty, Error, Number, Text};
     if value.fits_type_mask(mask) {
         return Some(value);
@@ -126,16 +139,9 @@ fn taken(value: PromptValue, text: &str, mask: u16) -> Option<PromptValue> {
         Boolean(value) if kind(TEXT) => Text(logical(value).into()),
         Error(spelling) if kind(TEXT) => Text(spelling),
         Empty if kind(TEXT) => Text(String::new()),
-        Array(_) if kind(TEXT) => Text(text.into()),
         Number(_) | Boolean(_) | Text(_) | Empty if kind(ERROR) => Error(WorksheetErrorCode::Value.excel_spelling().into()),
         _ => return None,
     })
-}
-
-/// A grid entry reads these as numbers; the box returns a date as its text.
-fn is_date(text: &str) -> bool {
-    let text = text.trim().trim_start_matches(['+', '-']).to_ascii_lowercase().replace("e-", "e");
-    text.contains(['/', ':', '-']) || text.contains(|c: char| c.is_alphabetic() && c != 'e')
 }
 
 /// Which of the grid's two messages a formula that does not parse gets.

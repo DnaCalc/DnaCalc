@@ -70,6 +70,7 @@ struct Asked {
 fn fault_text(why: EntryFault) -> &'static str {
     match why {
         EntryFault::Number => "Number is not valid.",
+        EntryFault::Text => "Text is not valid.",
         EntryFault::Logical => "Logical value is not valid.",
         EntryFault::Array => "Array value is not valid.",
         EntryFault::Reference => "The reference is not valid, or a reference is needed here. Select the cells with the mouse, or type a reference such as A1.",

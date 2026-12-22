@@ -1406,8 +1406,11 @@ impl WorkbookEventHandler for WorkbookEvents {
     ) -> Result<bool, String> {
         use calc_host::DocumentEvent as E;
         self.require_automatic_events()?;
-        // What a handler may cancel is decided before the host goes on, so these do not wait.
-        if matches!(event, E::BeforeClose | E::BeforePrint | E::BeforeDoubleClick { .. }) {
+        // What a handler may cancel is decided before the host goes on, so these do not wait. Only the call of a
+        // macro that prints is made again.
+        if matches!(event, E::BeforeClose | E::BeforeDoubleClick { .. })
+            || matches!(event, E::BeforePrint) && !calc_vba::dialog::call_can_wait()
+        {
             self.document_events(session, event)
         } else {
             self.delivering(|| self.document_events(session, event))

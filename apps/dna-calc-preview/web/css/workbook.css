@@ -177,6 +177,7 @@
 .dna-sheet-selection > * { position: absolute; box-sizing: border-box; }
 .dna-selection-shade { background: var(--dna-selection-shade, color-mix(in srgb, var(--dna-ink) 22%, transparent)); }
 .dna-selection-box { border: 0 solid var(--dna-accent-ink); }
+.dna-selection-inside { border: 0 solid var(--dna-paper); }
 .dna-selection-handle { background: var(--dna-accent-ink); box-shadow: -1px -1px var(--dna-paper); }
 /* Pinned drawings stay above their own pane's sticky cells. */
 :is(.dna-sheet-objects, .dna-sheet-selection):is([data-object-pane="corner"], [data-object-pane="top"], [data-object-pane="left"]) {
@@ -458,21 +459,27 @@
     --dna-cell-room: max(0px, calc(var(--dna-sheet-row, 20px) - 3px));
     line-height: min(var(--dna-cell-full), var(--dna-cell-room));
 }
-/* In a row lower than its text Excel keeps the edge that the text is aligned to: the bottom, or the top. The line
-   gets as much lower as leaves the text's middle where it is in a high enough row, and padding takes the rest. */
-.dna-sheet tbody td:not(.dna-valign-center, .dna-valign-distributed, :has(> .dna-wrapped-text)) {
-    --dna-cell-lead: max(0px, min(var(--dna-cell-full), calc(2 * var(--dna-cell-room) - var(--dna-cell-full))));
-    --dna-cell-rest: min(calc((var(--dna-cell-full) - var(--dna-cell-lead)) / 2), calc(var(--dna-cell-room) - var(--dna-cell-lead)));
+/* A line at the bottom or top of its cell fills the box from its font's highest to its lowest point. Excel stands the
+   bottom-aligned lines of a row on one baseline (`--dna-cell-below`, alignment::below). In a row lower than its text it
+   keeps the edge that the text is aligned to: the line gets as much lower as leaves the text's middle where it is in a
+   high enough row, and padding takes the rest. */
+.dna-sheet tbody td:not(.dna-valign-center, .dna-valign-distributed, :has(> :is(.dna-wrapped-text, .dna-incoming-text))) {
+    --dna-cell-tall: var(--dna-cell-text, calc(18px * var(--dna-worksheet-scale, 1)));
+    --dna-cell-edge: min(calc(var(--dna-cell-gap, 0px) + var(--dna-cell-below, 0px)), max(0px, calc(var(--dna-sheet-row, 20px) - 1px)));
+    --dna-cell-room: max(0px, calc(var(--dna-sheet-row, 20px) - 1px - var(--dna-cell-edge)));
+    --dna-cell-lead: max(0px, min(var(--dna-cell-tall), calc(2 * var(--dna-cell-room) - var(--dna-cell-tall))));
+    --dna-cell-rest: calc(var(--dna-cell-edge) + min(calc((var(--dna-cell-tall) - var(--dna-cell-lead)) / 2), calc(var(--dna-cell-room) - var(--dna-cell-lead))));
     line-height: var(--dna-cell-lead);
-    padding-block-end: var(--dna-cell-rest);
+    padding-block: 0 var(--dna-cell-rest);
 }
-.dna-sheet tbody td:is(.dna-valign-top, .dna-valign-justify):not(:has(> .dna-wrapped-text)) {
-    padding-block: calc(var(--dna-cell-drop) + var(--dna-cell-rest)) 0;
+.dna-sheet tbody td:is(.dna-valign-top, .dna-valign-justify):not(:has(> :is(.dna-wrapped-text, .dna-incoming-text))) {
+    --dna-cell-edge: min(1px, max(0px, calc(var(--dna-sheet-row, 20px) - 1px)));
+    padding-block: var(--dna-cell-rest) 0;
 }
 /* These fill the cell's whole height themselves. */
 .dna-sheet td > :is(.dna-wrapped-text, .dna-incoming-text) { margin-block-start: calc(-1 * var(--dna-cell-drop, 0px)); }
 .dna-sheet td > .dna-wrapped-text { position: relative; inset-block-start: 1px; }
-.dna-sheet td > .dna-incoming-text { padding-block-start: var(--dna-cell-drop, 0px); }
+.dna-sheet td > .dna-incoming-text { line-height: var(--dna-cell-text, 18px); }
 /* The cell's own face, or the workbook's Normal face set on the table (calc_skin::CellFace::css). The adjustment
    keeps the face's digit width on machines that draw it in another font, and numbers take Excel's whole-pixel digits. */
 .dna-sheet :is(td, .dna-autofit-sample) {
@@ -771,19 +778,38 @@
     overflow: hidden;
     resize: none;
 }
+.dna-sheet td { padding-inline: var(--dna-cell-pad, var(--dna-gap-1)); }
 .dna-sheet .dna-align-left {
     text-align: left;
-    padding-left: calc(var(--dna-gap-1) + var(--dna-cell-indent, 0px));
+    padding-left: calc(var(--dna-cell-pad, var(--dna-gap-1)) + var(--dna-cell-indent, 0px));
 }
 .dna-sheet .dna-align-right {
     text-align: right;
-    padding-right: calc(var(--dna-gap-1) + var(--dna-cell-indent, 0px));
+    padding-right: calc(var(--dna-cell-pad, var(--dna-gap-1)) + var(--dna-cell-indent, 0px));
 }
 .dna-sheet :is(.dna-align-center, .dna-align-across) { text-align: center; }
 .dna-sheet .dna-extend-across { overflow: visible; }
 .dna-across-text { display: block; position: relative; z-index: 1; pointer-events: none; overflow: clip visible; }
 .dna-overflow-text { display: flex; box-sizing: border-box; position: relative; z-index: 1; pointer-events: none; overflow: clip visible; }
 .dna-overflow-text > span { flex: none; }
+/* No grid lines under the text, from the row's top to its bottom (Overflow::paper). */
+:is(.dna-overflow-text, .dna-incoming-text) > span { position: relative; }
+:is(.dna-overflow-text, .dna-incoming-text) > span::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset-inline: 0;
+    inset-block-end: var(--dna-paper-end, calc(-1 * var(--dna-cell-rest, 0px)));
+    block-size: calc(var(--dna-sheet-row, 20px) - 1px);
+    background: var(--dna-text-paper, none);
+}
+:is(.dna-valign-top, .dna-valign-justify) > .dna-overflow-text > span::after {
+    inset-block: calc(-1 * var(--dna-cell-rest, 0px)) auto;
+}
+:is(.dna-valign-center, .dna-valign-distributed) > .dna-overflow-text > span::after {
+    inset-block: 50% auto;
+    translate: 0 -50%;
+}
 /* Turned or stacked text (alignment::turned_text). It may go on over an empty cell beside it, never over the next row. */
 .dna-sheet td.dna-turned:not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
 .dna-sheet td.dna-turned-over { overflow: visible clip; }
@@ -803,20 +829,20 @@
    this cell's own text. */
 .dna-sheet td:has(> .dna-incoming-text) { overflow: visible; }
 .dna-sheet .dna-incoming-text { display: flex; box-sizing: border-box; position: relative; z-index: 1; pointer-events: none; overflow: clip visible; }
-.dna-incoming-text > span { flex: none; }
+.dna-incoming-text > span { flex: none; line-height: var(--dna-cell-text, 18px); }
 .dna-incoming-text > span::before { content: attr(data-text); }
 .dna-sheet .dna-align-fill { text-align: left; }
 .dna-width-probe { position: absolute; width: max-content; visibility: hidden; }
 .dna-sheet .dna-fit-text { display: block; overflow: clip visible; white-space: pre; }
-/* Two pixels more for a number (alignment::NUMBER_SLACK), on the side away from its edge. */
-.dna-sheet .dna-number > .dna-fit-text { margin-inline: 0 -2px; }
-.dna-sheet .dna-number.dna-align-right > .dna-fit-text { margin-inline: -2px 0; }
-.dna-sheet .dna-number.dna-align-center > .dna-fit-text { margin-inline: -1px; }
+/* The pixels more that a number may take (CellFace::number_slack), on the side away from its edge. */
+.dna-sheet .dna-number > .dna-fit-text { margin-inline: 0 calc(-1 * var(--dna-number-slack, 0px)); }
+.dna-sheet .dna-number.dna-align-right > .dna-fit-text { margin-inline: calc(-1 * var(--dna-number-slack, 0px)) 0; }
+.dna-sheet .dna-number.dna-align-center > .dna-fit-text { margin-inline: calc(-0.5 * var(--dna-number-slack, 0px)); }
 .dna-sheet .dna-align-justify { text-align: justify; }
 .dna-sheet .dna-align-distributed {
     text-align: justify;
     text-align-last: justify;
-    padding-inline: calc(var(--dna-gap-1) + var(--dna-cell-indent, 0px));
+    padding-inline: calc(var(--dna-cell-pad, var(--dna-gap-1)) + var(--dna-cell-indent, 0px));
 }
 .dna-sheet :is(.dna-valign-top, .dna-valign-justify) { vertical-align: top; }
 .dna-sheet :is(.dna-valign-center, .dna-valign-distributed) { vertical-align: middle; }

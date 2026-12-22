@@ -52,11 +52,12 @@ refusals were DNA Calc's own. Counting the same 584 projects:
 
 | | Before | After |
 | --- | ---: | ---: |
-| projects with a refused procedure | 45 | 33 |
+| projects with a refused procedure | 45 | 32 |
 
 The repairs: `Count = 1`, `Price = x` and other undeclared names that Excel's `_Global` interface
 lacks; `TextBox1 = "x"` in a form's own code; `ThisWorkbook` or a form passed to a parameter of type
-Workbook or UserForm; `As RegExp` in a project that also references Scripting. No project is newly
+Workbook or UserForm; `As RegExp` in a project that also references Scripting; a form whose name the
+project file spells in another case. No project is newly
 refused. What is left (a project can count twice):
 
 | Cause | Projects |
@@ -65,4 +66,4 @@ refused. What is left (a project can count twice):
 | code that does not parse | 8 |
 | a type of a library this machine lacks (ADODB, Word, others) | 4 |
 | a required argument is missing | 4 |
-| other cases, one to three projects each | 15 |
+| other cases, one to three projects each | 14 |

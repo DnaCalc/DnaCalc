@@ -729,6 +729,7 @@ Defined in `crates/calc-skin/src/surface.rs`.
 | Variant | Carries | Since | Feature | What |
 |---|---|---|---|---|
 | `Number` |  | 1.10 | surfaces |  |
+| `Text` |  | 1.10 | surfaces |  |
 | `Logical` |  | 1.10 | surfaces |  |
 | `Reference` |  | 1.10 | surfaces |  |
 | `Array` |  | 1.10 | surfaces |  |
@@ -2320,7 +2321,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `ShapePattern` | `preset: String`, `foreground: String`, `background: String` | `crates/calc-skin/src/drawn_shape.rs` |
 | `ShapeShadow` | `dx: f64`, `dy: f64`, `blur: f64`, `scale: [f64; _]`, `align: String`, `rotate: bool`, `colour: String` | `crates/calc-skin/src/drawn_shape.rs` |
 | `ShapeStroke` | `width: f64`, `colour: String`, `dash: String`, `head?: Option<ShapeArrow>`, `tail?: Option<ShapeArrow>` | `crates/calc-skin/src/drawn_shape.rs` |
-| `ShapeText` | `paragraphs: Vec<ShapeParagraph>`, `face?: Option<String>`, `inset: [f64; _]`, `anchor: String`, `wrap: bool`, `size: f64`, `bold: bool`, `italic: bool`, `underline?: bool`, `colour: String` | `crates/calc-skin/src/drawn_shape.rs` |
+| `ShapeText` | `paragraphs: Vec<ShapeParagraph>`, `face?: Option<String>`, `inset: [f64; _]`, `anchor: String`, `wrap: bool`, `clip?: bool`, `clip_across?: bool`, `size: f64`, `bold: bool`, `italic: bool`, `underline?: bool`, `colour: String` | `crates/calc-skin/src/drawn_shape.rs` |
 | `Sheet` | `u32`, `u32` | `crates/calc-session-types/src/grid.rs` |
 | `SheetCensus` | `sheet: Sheet`, `formulas: u64`, `literals: u64`, `used?: Option<Area>`, `errors: BTreeMap<String, u64>` | `crates/calc-skin/src/query.rs` |
 | `SheetSummary` | `sheet: Sheet`, `name: String`, `visible: bool`, `worksheet: bool`, `chart?: bool`, `visibility?: Option<SheetVisibility>`, `tab_color?: Option<TabColor>` | `crates/calc-skin/src/workbook.rs` |
@@ -2365,7 +2366,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `ViewId` | `String` | `crates/calc-session-types/src/target.rs` |
 | `ViewItemRef` | `view: ViewId`, `doc: DocId`, `item: String` | `crates/calc-session-types/src/target.rs` |
 | `ViewPartFacts` | `trail?: TrailFacts`, `opaque: bool`, `preferred?: Option<ViewId>`, `skin?: Option<SkinManifest>`, `skin_issue?: Option<String>`, `anchors: Vec<AnchorFacts>`, `documents?: Vec<ViewDocumentFacts>` | `crates/calc-skin/src/query.rs` |
-| `WorkbookCell` | `at: Key`, `input: String`, `showable_formula?: bool`, `shown: Shown<RawValue>`, `text: String`, `spill?: Option<SpillExtent>`, `style: u32`, `borders?: CellBorders`, `alignment?: CellAlignment`, `general_number?: bool`, `wrap_text?: bool`, `font_effects?: CellFontEffects`, `face?: Option<Box<CellFace>>`, `font_color?: Option<[u8; _]>`, `solid_fill?: Option<[u8; _]>`, `fill_art?: Option<Box<FillArt>>`, `conditional_fill?: Option<[u8; _]>`, `pivot_reference?: Option<PivotReference>`, `hyperlink?: Option<CellHyperlink>`, `review?: Option<Box<CellReview>>` | `crates/calc-skin/src/workbook.rs` |
+| `WorkbookCell` | `at: Key`, `input: String`, `showable_formula?: bool`, `shown: Shown<RawValue>`, `text: String`, `spill?: Option<SpillExtent>`, `style: u32`, `borders?: CellBorders`, `alignment?: CellAlignment`, `general_number?: bool`, `wrap_text?: bool`, `font_effects?: CellFontEffects`, `face?: Option<Box<CellFace>>`, `row_face?: Option<Box<CellFace>>`, `font_color?: Option<[u8; _]>`, `solid_fill?: Option<[u8; _]>`, `fill_art?: Option<Box<FillArt>>`, `conditional_fill?: Option<[u8; _]>`, `pivot_reference?: Option<PivotReference>`, `hyperlink?: Option<CellHyperlink>`, `review?: Option<Box<CellReview>>` | `crates/calc-skin/src/workbook.rs` |
 | `WorkbookSummary` | `name: String`, `sheets: Vec<SheetSummary>`, `chart_sheet?: Option<Sheet>`, `edited: bool`, `layout_edited: bool`, `date1904: bool`, `macros: bool`, `file_macros?: Option<FileMacros>`, `pending_proposals?: u64`, `capabilities: Capabilities` | `crates/calc-skin/src/workbook.rs` |
 | `WorksheetGeometry` | `rows: Vec<(u32, Option<f64>, bool)>`, `columns: Vec<(u32, u32, Option<f64>, bool)>`, `default_row_height: f64`, `default_column_width: f64`, `default_digit_px: f64`, `normal_face?: Option<CellFace>`, `merges: Vec<Area>`, `frozen_rows: u32`, `frozen_columns: u32`, `zoom: u16`, `show_grid_lines?: Option<bool>`, `hide_drawing_objects?: bool`, `show_outline_symbols?: Option<bool>`, `view_mode?: Option<SheetViewMode>`, `page_breaks?: Option<PageBreaks>`, `page_bodies?: Vec<Area>`, `show_formulas?: bool`, `auto_filter_areas?: Vec<Area>`, `filtered_headers?: Vec<Key>`, `table_bounds?: Vec<(Area, Option<Area>)>`, `row_groups?: Vec<OutlineBand>`, `column_groups?: Vec<OutlineBand>` | `crates/calc-skin/src/workbook.rs` |
 | `WorksheetObjects` | `charts: Vec<ChartObject>`, `hidden_charts?: Vec<(usize, String)>`, `drawings: Vec<DrawingObject>`, `sparklines: Vec<SparklineObject>`, `controls: Vec<FormControlObject>`, `hidden_controls?: Vec<(usize, u32, String)>`, `unread_charts: usize`, `unread_drawings: usize` | `crates/calc-skin/src/objects.rs` |

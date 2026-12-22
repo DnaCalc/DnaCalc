@@ -187,10 +187,11 @@ pub(super) fn overflow(
 }
 
 impl Overflow {
-    /// Paper over the gridlines the text runs across, no wider than the text: Excel leaves them out under it.
+    /// Paper over the gridlines the text runs across, no wider than the text: Excel leaves them out under it, over the
+    /// row's whole height.
     /// Positions are taken from the end of the text that the alignment holds in place.
     fn paper(&self, align: H, cell: f64) -> Option<String> {
-        let inset = "var(--dna-gap-1) - var(--dna-cell-indent, 0px)";
+        let inset = "var(--dna-cell-pad, var(--dna-gap-1)) - var(--dna-cell-indent, 0px)";
         let position = |line: &f64, right: bool| match align {
             H::Left => format!("left calc({}px - {inset}) top", cell - 1. + line),
             H::Right => format!("right calc({}px - {inset}) top", cell - 1. + line),
@@ -207,6 +208,18 @@ impl Overflow {
 /// The height in pixels of the font text is drawn in.
 pub(super) fn em(face: Option<&CellFace>, scale: f64) -> f64 {
     face.map_or(15. * scale, |face| face.pixels(scale))
+}
+
+/// How much higher than its font needs a bottom-aligned line stands, for the lowest reaching face in its row. Excel
+/// stands a row's bottom-aligned lines on one baseline, that of the Normal style's face at least.
+pub(super) fn below(cell: &WorkbookCell, normal: Option<&CellFace>, scale: f64) -> Option<String> {
+    if cell.alignment.vertical != V::Bottom {
+        return None;
+    }
+    let descent = |face: Option<&CellFace>| face.map_or(0., |face| face.descent(scale));
+    let own = descent(cell.face.as_deref().or(normal));
+    let lift = descent(cell.row_face.as_deref()).max(descent(normal)) - own;
+    (lift > 0.).then(|| format!("{lift}px"))
 }
 
 /// How many columns left of the drawn ones are read for text that reaches into them.
@@ -301,13 +314,27 @@ pub(super) fn incoming(
     ].concat();
     let start = match align {
         H::Center => format!("{}px", own / 2. - distance),
-        _ => format!("calc(var(--dna-gap-1) + {indent} - {distance}px)"),
+        _ => format!("calc(var(--dna-cell-pad, var(--dna-gap-1)) + {indent} - {distance}px)"),
     };
     let paper = room.paper(align, own).map(|paper| paper.replace("var(--dna-cell-indent, 0px)", &indent));
     let style = CssText::of([
         ("margin-left", Some(start)),
         ("transform", (align == H::Center).then(|| "translateX(-50%)".to_owned())),
-        ("background", paper),
+        ("--dna-text-paper", paper),
+        ("--dna-paper-end", Some(match source.alignment.vertical {
+            V::Bottom => "calc(-1 * var(--dna-text-rise))",
+            V::Top | V::Justify => "calc(100% + 2px - var(--dna-sheet-row, 20px))",
+            V::Center | V::Distributed => "calc(50% + 0.5px - var(--dna-sheet-row, 20px) / 2)",
+        }.into())),
+        ("--dna-text-rise", (source.alignment.vertical == V::Bottom).then(|| {
+            format!("calc(var(--dna-cell-gap, 0px) + {})", below(source, normal, scale).as_deref().unwrap_or("0px"))
+        })),
+        ("margin-bottom", (source.alignment.vertical == V::Bottom).then(|| "var(--dna-text-rise)".into())),
+        ("margin-top", match source.alignment.vertical {
+            V::Top | V::Justify => Some("1px".into()),
+            V::Center | V::Distributed => Some("2px".into()),
+            V::Bottom => None,
+        }),
     ]).and(source.face.as_deref().or(normal).map(|face| format!(
         "{};font-family:var(--dna-cell-family);font-size:var(--dna-cell-size);font-size-adjust:var(--dna-cell-adjust);",
         face.css(scale, None))));
@@ -317,7 +344,7 @@ pub(super) fn incoming(
                 V::Top | V::Justify => "flex-start", V::Bottom => "flex-end", V::Center | V::Distributed => "center",
             }
             style:color=ink
-            style:margin-left=if indented { "calc(-1 * var(--dna-gap-1) - var(--dna-cell-indent, 0px))" } else { "calc(-1 * var(--dna-gap-1))" }
+            style:margin-left=if indented { "calc(-1 * var(--dna-cell-pad, var(--dna-gap-1)) - var(--dna-cell-indent, 0px))" } else { "calc(-1 * var(--dna-cell-pad, var(--dna-gap-1)))" }
             style:width=format!("{reach}px") style:height=format!("{}px", (height - 1.).max(0.))>
             <span style=style data-text=source.text.clone()></span>
         </span>
@@ -338,7 +365,8 @@ pub(super) fn turned_text(text: String, align: CellAlignment, stale: bool, strik
     let horizontal = match align.horizontal {
         H::Left | H::Fill | H::Justify => H::Left,
         H::Right => H::Right,
-        H::General if !stacked && align.rotation > 0 => H::Left,
+        // Straight up or down it is the other way round.
+        H::General if !stacked && (align.rotation > 0) != (align.rotation.abs() == 90) => H::Left,
         H::General if !stacked => H::Right,
         _ => H::Center,
     };
@@ -438,12 +466,12 @@ pub(super) fn overflow_text(
     view! {
         <span class="dna-overflow-text"
             style:justify-content=match align { H::Left => "flex-start", H::Right => "flex-end", _ => "center" }
-            style:margin-left=format!("calc(-1 * var(--dna-gap-1) - {left}px)")
-            style:width=format!("calc(100% + 2 * var(--dna-gap-1) + {}px)", left + right)
-            style:padding-left=format!("calc(var(--dna-gap-1) + {left}px)")
-            style:padding-right=format!("calc(var(--dna-gap-1) + {right}px)")>
+            style:margin-left=format!("calc(-1 * var(--dna-cell-pad, var(--dna-gap-1)) - {left}px)")
+            style:width=format!("calc(100% + 2 * var(--dna-cell-pad, var(--dna-gap-1)) + {}px)", left + right)
+            style:padding-left=format!("calc(var(--dna-cell-pad, var(--dna-gap-1)) + {left}px)")
+            style:padding-right=format!("calc(var(--dna-cell-pad, var(--dna-gap-1)) + {right}px)")>
             <span class:dna-stale-text=stale style:text-decoration-line=strike
-                style:background=room.paper(align, cell)>{text}</span>
+                style=("--dna-text-paper", room.paper(align, cell))>{text}</span>
         </span>
     }
     .into_any()
@@ -479,13 +507,20 @@ pub(super) struct NumberFit {
     pub general: bool,
     pub digit: f64,
     pub zoom: f64,
+    /// See [`CellFace::number_slack`].
+    pub slack: f64,
 }
 
 impl NumberFit {
     fn available(self, content: f64) -> f64 {
-        // CSS keeps the two insets and grid line fixed as the sheet zooms.
+        // The two insets and the grid line take whole pixels (CellFace::css).
         // Allow for the scaled five-pixel column margin when fitting text.
-        (content + 5. * (1. - self.zoom)).max(0.)
+        (content + Self::margin(self.zoom) - 5. * self.zoom).max(0.)
+    }
+
+    /// What a cell's box takes of its column: the two insets and the grid line.
+    fn margin(zoom: f64) -> f64 {
+        2. * (0.15 * (15. * zoom).round()).round().max(1.) + 1.
     }
 
     fn mask_pitch(self) -> f64 {
@@ -511,9 +546,6 @@ impl NumberFit {
         }).sum()
     }
 }
-
-/// How far Excel lets a number that fits reach into the space beside it: 2/29/2024 shows in a 64 pixel column.
-const NUMBER_SLACK: f64 = 2.;
 
 fn fit_number(text: &str, fit: NumberFit, content: f64, measure: &dyn Fn(&str) -> f64) -> String {
     let width = fit.available(content);
@@ -563,10 +595,10 @@ pub(super) fn fitted(
             }
             return;
         }
-        // The box of a number is two pixels wider than its cell's content (`.dna-number > .dna-fit-text`): a number
-        // that needs them is still shown, but a shortened one and the mask leave them free.
+        // The box of a number is wider than its cell's content by the slack (`.dna-number > .dna-fit-text`): a number
+        // that needs it is still shown, but a shortened one and the mask leave it free.
         let inside = f64::from(container.client_width());
-        let content = inside - NUMBER_SLACK;
+        let content = inside - number.map_or(0., |fit| fit.slack);
         if let Some(fit) = number.filter(|fit| {
             unit > width || (!shrink && fit.minimum(&text) > fit.available(content)) || text == "#####"
         }) {
@@ -635,6 +667,7 @@ pub(crate) mod tests {
             wrap_text: false,
             font_effects: Default::default(),
             face: None,
+            row_face: None,
             font_color: None,
             solid_fill: None,
             fill_art: None,
@@ -805,7 +838,7 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn only_general_can_shorten_a_number_before_using_hashes() {
         let measure = |text: &str| 7. * text.len() as f64;
-        let normal = NumberFit { general: true, digit: 7., zoom: 1. };
+        let normal = NumberFit { general: true, digit: 7., zoom: 1., slack: 0. };
         let fixed = NumberFit { general: false, ..normal };
         assert_eq!(fit_number("123456789012", normal, 56., &measure), "1.23E+11");
         assert_eq!(fit_number("123456789012", normal, 28., &measure), "####");
@@ -826,14 +859,14 @@ pub(crate) mod tests {
         ] {
             let measure = |s: &str| if s == "#" { 9. * zoom } else { 6.9 * s.len() as f64 * zoom };
             let fit = |text, general, pixels: f64| {
-                fit_number(text, NumberFit { general, digit: 7., zoom }, pixels * zoom - 5., &measure)
+                fit_number(text, NumberFit { general, digit: 7., zoom, slack: 0. }, pixels * zoom - NumberFit::margin(zoom), &measure)
             };
             assert_eq!(fit("1.23457E+11", true, 84.), scientific);
             assert_eq!(fit("123456789012", false, 26.), mask);
             assert_eq!(fit("2024-01-31", false, 26.), mask);
             let morning = "2026/12/15 07:05";
-            let date = NumberFit { general: false, digit: 7., zoom };
-            let content = (109. * zoom).round() - 5.;
+            let date = NumberFit { general: false, digit: 7., zoom, slack: 0. };
+            let content = (109. * zoom).round() - NumberFit::margin(zoom);
             assert_eq!(date.minimum(morning) > date.available(content), zoom == 0.75);
             if zoom == 0.75 {
                 assert_eq!(fit("2025/12/15 12:00", false, 109.), "#".repeat(15));

@@ -368,7 +368,7 @@ enum Notice {
     Selection { sheet: SheetId, target: Vec<GridArea> },
     Calculate { sheet: SheetId },
     AfterCalculate,
-    /// A document event that nobody can cancel.
+    /// A document event that nobody can cancel, or a macro's `BeforePrint`.
     Document(DocumentEvent),
 }
 
@@ -423,6 +423,8 @@ pub(crate) struct WorkbookEventState {
     pending_changes: Vec<WorksheetChange>,
     active_change: Option<ActiveChange>,
     automation_print: bool,
+    /// Whether the macro's `BeforePrint` told last was cancelled.
+    print_cancelled: bool,
     /// An event of the running host call waits, so the call's later events queue behind it.
     holding: bool,
     /// The waiting events with those behind them: one queue for each host call that raised them, innermost first.
@@ -451,6 +453,7 @@ impl Default for WorkbookEventState {
             pending_changes: Vec::new(),
             active_change: None,
             automation_print: false,
+            print_cancelled: false,
             holding: false,
             paused: Vec::new(),
         }
@@ -538,6 +541,7 @@ impl HostSession {
         } else {
             false
         };
+        let mut cancel = false;
         if let Some(owner) = owner {
             if resumes {
                 owner.resume();
@@ -547,7 +551,7 @@ impl HostSession {
                 Notice::Change { sheet, target, .. } => owner.worksheet_change(self, *sheet, target),
                 Notice::Selection { sheet, target } => owner.selection_changed(self, *sheet, target),
                 Notice::Calculate { sheet } => owner.worksheet_calculate(self, *sheet),
-                Notice::Document(event) => owner.document_event(self, event).map(|_| ()),
+                Notice::Document(event) => owner.document_event(self, event).map(|cancelled| cancel = cancelled),
                 Notice::AfterCalculate => Ok(()),
             };
             if !matches!(notice, Notice::AfterCalculate) && owner.paused() {
@@ -574,9 +578,12 @@ impl HostSession {
                 // The native projection's SheetCalculate follows the owning VBA handler's, as its SheetChange does.
                 Notice::Calculate { sheet } => observer.worksheet_calculate(session, *sheet),
                 Notice::AfterCalculate => observer.after_calculate(session),
-                Notice::Document(event) => observer.document_event(session, event, &mut false),
+                Notice::Document(event) => observer.document_event(session, event, &mut cancel),
             }),
         };
+        if matches!(notice, Notice::Document(DocumentEvent::BeforePrint)) {
+            self.workbook_events.print_cancelled = cancel;
+        }
         if changes {
             let change = std::mem::replace(&mut self.workbook_events.active_change, enclosing);
             if change.is_some_and(|change| change.discard_history) {
@@ -1066,11 +1073,18 @@ impl HostSession {
         self.notify_document_event(DocumentEvent::BeforePrint)
     }
 
-    pub(crate) fn notify_before_automation_print(&mut self) -> bool {
+    /// A macro prints: whether a handler cancelled it. `None` when the handler waits, and this is called again.
+    pub(crate) fn notify_before_automation_print(&mut self) -> Option<bool> {
+        let before = DocumentEvent::BeforePrint;
         let previous = std::mem::replace(&mut self.workbook_events.automation_print, true);
-        let cancelled = self.notify_before_print();
+        let waited = self.workbook_events.paused.last().and_then(VecDeque::front);
+        if matches!(waited, Some(Notice::Document(event)) if *event == before) {
+            self.resume_events();
+        } else {
+            self.notify(Notice::Document(before));
+        }
         self.workbook_events.automation_print = previous;
-        cancelled
+        (!self.workbook_events.holding).then_some(self.workbook_events.print_cancelled)
     }
 
     pub(crate) fn automation_print_active(&self) -> bool {
