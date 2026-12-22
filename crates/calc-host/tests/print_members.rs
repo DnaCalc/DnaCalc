@@ -449,10 +449,12 @@ fn dc_oxh8w_11_page_count_follows_the_setup() {
 
     // A new workbook is in Aptos Narrow, whose 15 pt row Excel prints 127 device pixels high (UI30) where Calibri's is
     // 121: the page's 5,700 hold 44 rows, not 47.
+    // Excel 16.0.20625 read back the same breaks (2026-12-22, comment on dc-a5pyx): rows 45 and 89, column J, 6 pages.
     let (mut s, sheet) = open();
     let key = calc_host::value::CellKey::new(sheet, 120, 10).unwrap();
     assert!(s.dispatch(SkinIntent::EnterCell { at: key, text: "1".into() }).accepted());
     let plan = print_plan(s.host(), sheet, &print_geometry(s.host(), sheet), (0, 0)).unwrap();
     assert_eq!(plan.breaks().rows, [(45, false), (89, false)]);
     assert_eq!(plan.breaks().columns, [(10, false)]);
+    assert_eq!(page_count(s.host(), sheet), Ok(6));
 }

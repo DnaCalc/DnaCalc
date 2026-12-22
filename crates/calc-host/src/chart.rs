@@ -191,6 +191,10 @@ pub struct PlotView {
     pub style: Option<String>,
     /// Bubble scale as a percentage of the default size.
     pub bubble_scale: f64,
+    /// The gap between a bar plot's categories, as a share of a bar's width.
+    pub bar_gap: f64,
+    /// How far a category's bars lie over each other, as a share of a bar's width; negative for a gap.
+    pub bar_overlap: f64,
     /// Whether the bubble size denotes its width. The default is area.
     pub bubble_width: bool,
     /// Whether a stock or line plot shows high-low lines.
@@ -413,6 +417,13 @@ impl HostState {
                         three_d: plot.kind.contains("3D"),
                         style: plot.style.clone(),
                         bubble_scale: f64::from(plot.bubble_scale.unwrap_or(100).min(300)),
+                        bar_gap: f64::from(plot.bar_gap.min(500)) / 100.,
+                        // A 3-D plot states no overlap: its stacks always lie on each other.
+                        bar_overlap: if plot.kind == "bar3DChart" && matches!(grouping, "stacked" | "percentStacked") {
+                            1.
+                        } else {
+                            f64::from(plot.bar_overlap.clamp(-100, 100)) / 100.
+                        },
                         bubble_width: plot.bubble_width,
                         high_low_lines: plot.high_low_lines,
                         drop_lines: plot.drop_lines,
@@ -1769,6 +1780,17 @@ fn logarithmic_scale(
     })
 }
 
+/// What a percent-stacked plot's values are shares of: each category's sum of absolute values. One for other plots.
+pub fn stack_totals(plot: &PlotView) -> Vec<f64> {
+    let count = plot.series.iter().map(|s| s.values.len()).max().unwrap_or(0);
+    (0..count)
+        .map(|j| {
+            let total: f64 = plot.series.iter().filter_map(|s| s.values.get(j).copied().flatten()).map(f64::abs).sum();
+            if plot.percent && total > 0. && total.is_finite() { total } else { 1. }
+        })
+        .collect()
+}
+
 /// The value extent of a category plot, including separate positive/negative stacks.
 pub fn plot_value_range(plot: &PlotView) -> (f64, f64) {
     let (mut low, mut high) = (0f64, 0f64);
@@ -1779,10 +1801,11 @@ pub fn plot_value_range(plot: &PlotView) -> (f64, f64) {
             .map(|s| s.values.len())
             .max()
             .unwrap_or(0);
+        let totals = stack_totals(plot);
         for j in 0..count {
             let (mut up, mut down) = (0., 0.);
             for s in &plot.series {
-                let v = s.values.get(j).copied().flatten().unwrap_or(0.);
+                let v = s.values.get(j).copied().flatten().unwrap_or(0.) / totals[j];
                 if v >= 0. { up += v } else { down += v }
             }
             low = low.min(down);
@@ -1971,7 +1994,11 @@ pub fn category_scale(chart: &ChartView, plot: &PlotView) -> Result<ChartScale, 
         low,
         high,
         Some(axis),
-        Some(AxisFit::for_plot(kind, chart.size, font)),
+        // Shares end at 100%: no room is left past them.
+        Some(AxisFit {
+            pad_maximum: *kind != ChartKind::Radar && !sharing().any(|p| p.percent),
+            ..AxisFit::for_plot(kind, chart.size, font)
+        }),
     )
 }
 
@@ -2344,8 +2371,21 @@ pub(crate) fn prepare_type(
     if pie(next) && stacked {
         return Err("Pie and doughnut charts do not have stacked grouping".into());
     }
+    let was_bars = p.kind == "barChart";
     p.kind = next.into();
     p.bar_direction = direction.map(str::to_owned);
+    let bars = next == "barChart";
+    // As the change is saved: a stack's bars lie on each other, others side by side.
+    if !bars {
+        (p.bar_gap, p.bar_overlap) = (0, 0);
+    } else {
+        if !was_bars {
+            p.bar_gap = 150;
+        }
+        if !was_bars || p.grouping.as_deref() != Some(if stacked { "stacked" } else { "clustered" }) {
+            p.bar_overlap = if stacked { 100 } else { 0 };
+        }
+    }
     p.grouping = category(next).then(|| {
         if stacked {
             "stacked"
@@ -2946,6 +2986,8 @@ fn assemble(
         value_labels_source_linked: false,
         series,
         axis_ids: if pie { Vec::new() } else { vec![1, 2] },
+        bar_gap: if plot_kind == "barChart" { 150 } else { 0 },
+        bar_overlap: if percent && plot_kind == "barChart" { 100 } else { 0 },
         ..ChartPlot::default()
     }];
     if kind == "combo-three" {
@@ -2973,6 +3015,7 @@ fn assemble(
         plots.push(ChartPlot {
             kind: second.into(),
             bar_direction: (second == "barChart").then(|| "col".into()),
+            bar_gap: if second == "barChart" { 150 } else { 0 },
             grouping: Some(
                 if second == "barChart" {
                     "clustered"
