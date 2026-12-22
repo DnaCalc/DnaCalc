@@ -14,8 +14,7 @@ pub const HIDE: &str = "classic.hide-sheet";
 pub const UNHIDE: &str = "classic.unhide-sheet";
 pub const SELECT_ALL: &str = "classic.select-all-sheets";
 
-/// The bead that owns what the workbook cannot do with a tab yet.
-pub const COPY_OWNER: &str = "dc-e0v7r.1";
+/// The bead that owns tab colors, which the workbook does not hold yet.
 pub const TAB_COLOR_OWNER: &str = "dc-e0v7r.2";
 
 const BOOK: FieldId = "move-copy.book";
@@ -72,13 +71,13 @@ fn move_poll(session: Session, target: &Target, state: &mut State) -> Live<()> {
     state.set_choices(BOOK, vec![Choice::new("this", book.name.clone())]);
     state.set_choice(BOOK, "this");
     // Each choice holds the place the sheet takes in the whole sheet order, hidden sheets
-    // included, and the place it has now: "to/from".
+    // included, the place it has now, and the sheet it goes before, for a copy: "to/from/sheet".
     let order: Vec<_> = book.sheets.iter().map(|entry| entry.sheet).collect();
     let Some(from) = order.iter().position(|sheet| *sheet == target.sheet) else {
         return Live::Refused(Refusal::Invalid { reason: "The worksheet is unavailable.".into() });
     };
     let value = |before: Option<Sheet>| destination(&order, target.sheet, before)
-        .map(|to| format!("{to}/{}", from + 1));
+        .map(|to| format!("{to}/{}/{}", from + 1, before.map_or_else(String::new, sheet_value)));
     let mut choices: Vec<_> = book.sheets.iter()
         .filter(|entry| entry.visible)
         .filter_map(|entry| Some(Choice::new(value(Some(entry.sheet))?, entry.name.clone())))
@@ -98,13 +97,17 @@ fn move_poll(session: Session, target: &Target, state: &mut State) -> Live<()> {
 }
 
 fn move_commit(state: &State, target: &Target) -> Result<Commit, String> {
-    if state.flag(COPY) == Some(true) {
-        return Err(format!("Copying a worksheet is not available yet ({COPY_OWNER})."));
-    }
-    let (to, from) = state.choice(BEFORE)
-        .and_then(|value| value.split_once('/'))
-        .and_then(|(to, from)| Some((to.parse::<u32>().ok()?, from.parse::<u32>().ok()?)))
+    let (to, from, before) = state.choice(BEFORE)
+        .and_then(|value| {
+            let mut parts = value.splitn(3, '/');
+            let to = parts.next()?.parse::<u32>().ok()?;
+            let from = parts.next()?.parse::<u32>().ok()?;
+            Some((to, from, parse_sheet(parts.next()?)))
+        })
         .ok_or("Choose the sheet to move the selected sheet before.")?;
+    if state.flag(COPY) == Some(true) {
+        return Ok(Commit::Edit(target.batch("Copy Sheet", ModelChange::CopySheet { sheet: target.sheet, before })));
+    }
     if to == from {
         return Ok(Commit::Nothing);
     }

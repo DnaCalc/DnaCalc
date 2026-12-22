@@ -411,6 +411,10 @@ fn check_axis_edit(root: &ModelRoot, operation: usize, edit: AxisEdit) -> Result
 
 /// Applies worksheet lifecycle operations using the canonical model reference rewriter.
 /// Sheet identities are supplied by the host and retained across Undo and Redo.
+///
+/// A batch that begins with an insertion may go on to fill the new sheet: cells and array formulas
+/// on that sheet only, then its layout, rules, names and styles, all in the one revision. The host
+/// checks those further operations against a revision that holds the empty sheet.
 pub fn prepare_sheet_edit(
     model: &ModelRoot,
     batch: &OpBatch,
@@ -423,23 +427,20 @@ pub fn prepare_sheet_edit(
             Some(WorkbookOp::EditSheet(calc_doc_model::SheetEdit::Insert { .. }))
         ))
     .then(|| issue());
-    let mut entered = false;
     for (operation, op) in batch.operations.iter().enumerate() {
         let allowed = match op {
             WorkbookOp::EditSheet(_) => initializing.is_none() || operation == 0,
-            WorkbookOp::SetCell { at, input } if initializing == Some(at.sheet()) && !entered => {
+            WorkbookOp::SetCell { at, input } if initializing == Some(at.sheet()) => {
                 if let CellInput::Error(code) = input && !error_constant_writable(*code) {
                     return Err(EditError::ErrorConstant { operation, code: *code });
                 }
-                entered = true;
                 true
             }
-            WorkbookOp::SetArray { array, .. } if initializing == Some(array.area().sheet()) && !entered => {
-                entered = true;
-                true
-            }
-            WorkbookOp::EditView(_) => initializing.is_some(),
-            _ => false,
+            WorkbookOp::SetCell { .. } => false,
+            WorkbookOp::SetArray { array, .. } => initializing == Some(array.area().sheet()),
+            WorkbookOp::Clear { area } => initializing == Some(area.sheet()),
+            WorkbookOp::EditAxis(_) => false,
+            _ => initializing.is_some(),
         };
         if !allowed {
             return Err(EditError::NotAxisEdit { operation });

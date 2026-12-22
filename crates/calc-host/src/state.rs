@@ -1700,6 +1700,34 @@ impl HostState {
         self.sheet_view_overrides.borrow().clone()
     }
 
+    /// Show the sheet `added` as this workbook's first window shows `source`: view mode, zooms and display settings.
+    pub(crate) fn copy_sheet_view(&mut self, source: SheetId, added: SheetId) {
+        let Some(view) = self.sheet_view(source) else {
+            return;
+        };
+        let mut zooms = view.zooms;
+        if zooms.get(view.active_mode()).is_none()
+            && let Some(zoom) = view.zoom
+        {
+            zooms.set(view.active_mode(), zoom);
+        }
+        let shown = SheetViewOverride {
+            zooms,
+            top_left: None,
+            pane_top_left: None,
+            show_grid_lines: view.show_grid_lines,
+            show_row_col_headers: view.show_row_col_headers,
+            show_formulas: view.show_formulas,
+            show_zeros: view.show_zeros,
+            show_outline_symbols: view.show_outline_symbols,
+            mode: view.mode,
+        };
+        if shown != SheetViewOverride::default() {
+            self.overrides().borrow_mut().insert(added, shown);
+            self.skin_view += 1;
+        }
+    }
+
     pub(crate) fn set_sheet_zoom(&mut self, sheet: SheetId, zoom: u16) {
         let view = self.sheet_view(sheet).unwrap_or_default();
         if view.display_zoom() != zoom {
