@@ -32,6 +32,12 @@ pub enum FilterCriteria {
         dxf_id: u32,
         cell_color: bool,
     },
+    /// The icon a conditional format shows: its set's name in the file and its place in the set, from 0. Without a
+    /// place, the cells with no icon.
+    Icon {
+        set: String,
+        index: Option<u32>,
+    },
     /// Above or below the average of the column's numbers. The saved average (`val`) is kept as
     /// read; reapplying recalculates the rows from the current values.
     Average {
@@ -141,6 +147,9 @@ impl AutoFilter {
                         }
                     }
                     FilterCriteria::Color { .. } => true,
+                    FilterCriteria::Icon { set, index } => {
+                        !set.is_empty() && set.len() <= 32 && index.is_none_or(|index| index < 5)
+                    }
                     FilterCriteria::Calendar {
                         period,
                         val,

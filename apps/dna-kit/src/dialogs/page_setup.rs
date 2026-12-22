@@ -181,7 +181,7 @@ pub static FAMILY: Family = Family {
         } else if id.starts_with("even-") {
             state.flag("hf.odd-even") == Some(true)
         } else {
-            true
+            id != GROUPED
         }
     },
     changed: Family::unlinked,
@@ -351,9 +351,21 @@ fn spec(_: &Target) -> Spec {
                     text("sheet.rows", "&Rows to repeat at top:").in_group("Print titles"),
                     Field::new("sheet.use-rows", "Use selected rows", Kind::Button).in_group("Print titles"),
                     text("sheet.columns", "&Columns to repeat at left:").in_group("Print titles"),
-                    Field::new("sheet.use-columns", "Use selected columns", Kind::Button).in_group("Print titles"),
-                    Field::new("breaks.rows", "Before row numbers:", Kind::Edit { max_length: 10000 }).in_group("Manual page breaks"),
-                    Field::new("breaks.columns", "Before column numbers:", Kind::Edit { max_length: 10000 }).in_group("Manual page breaks"),
+                    Field::new("sheet.use-columns", "Use selected columns", Kind::Button)
+                        .in_group("Print titles"),
+                    Field::new(GROUPED, "", Kind::Check),
+                    Field::new(
+                        "breaks.rows",
+                        "Before row numbers:",
+                        Kind::Edit { max_length: 10000 },
+                    )
+                    .in_group("Manual page breaks"),
+                    Field::new(
+                        "breaks.columns",
+                        "Before column numbers:",
+                        Kind::Edit { max_length: 10000 },
+                    )
+                    .in_group("Manual page breaks"),
                     Field::new("sheet.gridlines", "&Gridlines", Kind::Check).in_group("Print"),
                     Field::new("sheet.black-white", "&Black and white", Kind::Check).in_group("Print"),
                     Field::new("sheet.draft", "Draft &quality", Kind::Check).in_group("Print"),
@@ -407,6 +419,12 @@ fn poll(session: Session, target: &Target, state: &mut State) -> Live<()> {
             fill(state, &answer.body);
             state.set_text("sheet.use-area", selected_print_area(target));
             selected_titles(state, target);
+            state.set_flag(
+                GROUPED,
+                session
+                    .selection()
+                    .is_some_and(|selection| !selection.grouped.is_empty()),
+            );
             Live::Ready(())
         }
         Live::Refused(reason) => Live::Refused(reason),
@@ -576,9 +594,19 @@ fn fill(state: &mut State, settings: &PageSettings) {
     });
 }
 
+/// Never shown: several sheets are selected.
+const GROUPED: FieldId = "sheet.grouped";
+
 fn enabled(state: &State, id: FieldId) -> bool {
     let fit = state.choice("page.scaling") == Some("fit");
     match id {
+        // These name cells of one sheet.
+        "sheet.area" | "sheet.use-area" | "sheet.rows" | "sheet.use-rows" | "sheet.columns"
+        | "sheet.use-columns" | "breaks.rows" | "breaks.columns"
+            if state.flag(GROUPED) == Some(true) =>
+        {
+            false
+        }
         "sheet.use-area" | "sheet.use-rows" | "sheet.use-columns" => !state.text(id).is_empty(),
         "page.percent" => !fit,
         "page.wide" | "page.tall" => fit,
@@ -658,18 +686,24 @@ pub fn print_margins([left, right, top, bottom, header, footer]: [&str; 6]) -> R
     })
 }
 
-/// The change the dialog's fields make: every setting that no longer holds what it opened with.
+/// The change the dialog's fields make: every setting that no longer holds what it opened with. With several sheets
+/// selected each of them gets all the settings, changed or not, as in Excel (16.0.20625, dc-971p.74).
 pub fn settings(state: &State) -> Result<PageSettings, String> {
     let mut change = PageSettings::default();
-    let flag = |id: &str| if state.changed(id) { state.flag(id) } else { None };
-    if state.changed("page.orientation") {
+    let grouped = state.flag(GROUPED) == Some(true);
+    let changed = |id: &str| grouped || state.changed(id);
+    let flag = |id: &str| if changed(id) { state.flag(id) } else { None };
+    if changed("page.orientation") {
         change.orientation = Some(if state.choice("page.orientation") == Some("landscape") {
             PageOrientation::Landscape
         } else {
             PageOrientation::Portrait
         });
     }
-    if ["page.scaling", "page.percent", "page.wide", "page.tall"].iter().any(|id| state.changed(id)) {
+    if ["page.scaling", "page.percent", "page.wide", "page.tall"]
+        .iter()
+        .any(|id| changed(id))
+    {
         change.scaling = Some(if state.choice("page.scaling") == Some("fit") {
             PageScaling::FitTo {
                 wide: fit_pages(state.text("page.wide"))?,
@@ -679,13 +713,15 @@ pub fn settings(state: &State) -> Result<PageSettings, String> {
             PageScaling::AdjustTo(print_percentage(state.text("page.percent"))?)
         });
     }
-    if state.changed("page.paper") {
-        change.paper_size = state.choice("page.paper").and_then(|code| code.parse().ok());
+    if changed("page.paper") {
+        change.paper_size = state
+            .choice("page.paper")
+            .and_then(|code| code.parse().ok());
     }
-    if state.changed("page.first") {
+    if changed("page.first") {
         change.first_page_number = Some(first_page_number(state.text("page.first"))?);
     }
-    if MARGINS.iter().any(|(id, _)| state.changed(id)) {
+    if MARGINS.iter().any(|(id, _)| changed(id)) {
         change.margins = Some(print_margins([
             state.text("margins.left"), state.text("margins.right"),
             state.text("margins.top"), state.text("margins.bottom"),
@@ -699,8 +735,12 @@ pub fn settings(state: &State) -> Result<PageSettings, String> {
         (FIRST_HEADER, &mut change.first_header), (FIRST_FOOTER, &mut change.first_footer),
         (EVEN_HEADER, &mut change.even_header), (EVEN_FOOTER, &mut change.even_footer),
     ] {
-        if fields.iter().any(|id| state.changed(id)) {
-            *slot = Some(code([state.text(fields[0]), state.text(fields[1]), state.text(fields[2])]));
+        if fields.iter().any(|id| changed(id)) {
+            *slot = Some(code([
+                state.text(fields[0]),
+                state.text(fields[1]),
+                state.text(fields[2]),
+            ]));
         }
     }
     change.different_odd_even = flag("hf.odd-even");
@@ -725,17 +765,22 @@ pub fn settings(state: &State) -> Result<PageSettings, String> {
     change.black_and_white = flag("sheet.black-white");
     change.draft_quality = flag("sheet.draft");
     change.headings = flag("sheet.headings");
-    if state.changed("sheet.comments") {
+    if changed("sheet.comments") {
         change.comments = Some(match state.choice("sheet.comments") {
             Some("at-end") => PrintComments::AtEndOfSheet,
             Some("as-displayed") => PrintComments::AsDisplayed,
             _ => PrintComments::None,
         });
     }
-    if state.changed("sheet.errors") {
-        change.errors = Some(state.choice("sheet.errors").and_then(print_error_mode).unwrap_or(PrintErrors::Displayed));
+    if changed("sheet.errors") {
+        change.errors = Some(
+            state
+                .choice("sheet.errors")
+                .and_then(print_error_mode)
+                .unwrap_or(PrintErrors::Displayed),
+        );
     }
-    if state.changed("sheet.order") {
+    if changed("sheet.order") {
         change.page_order = Some(if state.choice("sheet.order") == Some("over") {
             PageOrder::OverThenDown
         } else {
@@ -988,6 +1033,46 @@ mod tests {
         let mut state = opened(&defaults());
         state.set_text("page.percent", "401");
         assert_eq!(settings(&state), Err("Adjust to a whole number from 10 to 400.".into()));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn several_sheets_get_every_setting_of_the_active_one_but_not_its_cells() {
+        let active = PageSettings {
+            print_area: Some("A1:B2".into()),
+            print_titles: Some("$1:$1".into()),
+            row_breaks: Some(vec![4]),
+            different_odd_even: Some(false),
+            different_first_page: Some(false),
+            scale_with_document: Some(true),
+            align_with_margins: Some(true),
+            gridlines: Some(true),
+            black_and_white: Some(false),
+            draft_quality: Some(false),
+            headings: Some(false),
+            comments: Some(PrintComments::None),
+            errors: Some(PrintErrors::Displayed),
+            page_order: Some(PageOrder::DownThenOver),
+            ..defaults()
+        };
+        let mut state = State::new(spec(&target()), []);
+        fill(&mut state, &active);
+        state.set_flag(GROUPED, true);
+        state.settle();
+        let expected = PageSettings {
+            print_area: None,
+            print_titles: None,
+            row_breaks: None,
+            column_breaks: None,
+            ..active
+        };
+        assert_eq!(settings(&state), Ok(expected));
+        assert!(
+            !enabled(&state, "sheet.area")
+                && !enabled(&state, "breaks.rows")
+                && enabled(&state, "sheet.gridlines")
+        );
+        assert!(!(FAMILY.shown)(&state, GROUPED));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

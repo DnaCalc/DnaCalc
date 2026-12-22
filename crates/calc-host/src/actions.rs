@@ -1,5 +1,6 @@
 //! Workbook commands shared by every host client. Excel rules are prepared here before
 //! the session commits one transaction, records history and recalculates.
+use crate::filter::MarkKind;
 use crate::value::{CellKey, GridArea, SheetId};
 use crate::{Axis, CellEdit, HostState, SheetEdit, SheetKey, SheetName, SheetVisibility};
 use std::collections::{BTreeMap, BTreeSet};
@@ -134,6 +135,8 @@ pub enum ConditionalChange {
         /// Whether to move toward higher priority.
         up: bool,
     },
+    /// Add a rule above the others, as Excel's New Rule does. A macro's `FormatConditions.Add` puts it below them.
+    First(Box<ConditionalChange>),
     /// Keep the rules at these source indices, in the requested priority order.
     /// Rules whose indices are omitted are removed in the same edit.
     Arrange { order: Vec<u32> },
@@ -2291,6 +2294,10 @@ pub(crate) fn conditional_edits(
         Ok(areas)
     };
     let mut staged_styles = None;
+    let (change, first) = match change {
+        ConditionalChange::First(change) => (*change, true),
+        change => (change, false),
+    };
     let added = match &change {
         ConditionalChange::Add {
             kind,
@@ -2372,6 +2379,10 @@ pub(crate) fn conditional_edits(
             .max()
             .unwrap_or(0)
             .saturating_add(1);
+        if first {
+            source.priority = 0;
+            rules.iter_mut().for_each(|rule| rule.authored = true);
+        }
         rules.push(source);
     } else if let ConditionalChange::Arrange { order } = change {
         let mut ranks = vec![None; rules.len()];
@@ -2524,6 +2535,79 @@ pub fn prepare_sort_rows(
     prepare_sort_rows_moving(host, area, keys, header, revision, options).map(|(edits, _)| edits)
 }
 
+/// Put the rows that show the same fill, font color or icon as `at` above the others. A single selected cell stands
+/// for its table's rows, its filter's or its current region; returns the edits and the sorted range.
+pub fn prepare_sort_on_top(
+    host: &HostState,
+    selected: GridArea,
+    at: CellKey,
+    kind: MarkKind,
+    revision: u64,
+) -> Result<(Vec<CellEdit>, GridArea), String> {
+    let definitions = host.model().definitions();
+    let (area, header) = if selected.cell_count() > 1 {
+        (selected, false)
+    } else if let Some(table) = definitions
+        .tables()
+        .iter()
+        .find(|table| table.area.contains(at))
+    {
+        let (from, to) = (table.area.first(), table.area.last());
+        let body = |row: Option<u32>, column| {
+            row.and_then(|row| CellKey::new(at.sheet(), row, column).ok())
+        };
+        let body = body(from.row().checked_add(table.header_rows), from.column())
+            .zip(body(to.row().checked_sub(table.totals_rows), to.column()))
+            .and_then(|(from, to)| GridArea::new(from, to).ok())
+            .ok_or("The table has no data rows")?;
+        (body, false)
+    } else if let Some(filter) = definitions
+        .auto_filter(at.sheet())
+        .filter(|filter| filter.area.contains(at))
+    {
+        (filter.area, true)
+    } else {
+        let region = crate::filter::current_region(host.model(), at);
+        (region, has_header(host, region))
+    };
+    let first = area.first().row() + u32::from(header);
+    if !area.contains(at) || at.row() < first {
+        return Err("Select a cell in the data rows to sort.".into());
+    }
+    let keys = [SortKey {
+        column: at.column(),
+        descending: false,
+    }];
+    let options = SortOptions::default();
+    let (edits, _) = sort_rows(
+        host,
+        area,
+        &keys,
+        header,
+        revision,
+        &options,
+        Some((at, kind)),
+    )?;
+    Ok((edits, area))
+}
+
+/// Whether the first row of a region looks like its header: only text, over a column that holds something else.
+fn has_header(host: &HostState, region: GridArea) -> bool {
+    let input = |row, column| {
+        CellKey::new(region.sheet(), row, column)
+            .ok()
+            .and_then(|at| host.model().cell(at))
+    };
+    let first = region.first().row();
+    let columns = || region.first().column()..=region.last().column();
+    region.row_count() > 1
+        && columns().all(|column| matches!(input(first, column), Some(crate::CellInput::Text(_))))
+        && columns().any(|column| {
+            input(first + 1, column)
+                .is_some_and(|below| !matches!(below, crate::CellInput::Text(_)))
+        })
+}
+
 /// [`prepare_sort_rows`], with the rows the sort moves: the source row of each target row. Under Manual
 /// calculation Excel moves a sorted cell's shown value with its formula (dc-brv78).
 pub(crate) fn prepare_sort_rows_moving(
@@ -2533,6 +2617,20 @@ pub(crate) fn prepare_sort_rows_moving(
     header: bool,
     revision: u64,
     options: &SortOptions,
+) -> Result<(Vec<CellEdit>, BTreeMap<u32, u32>), String> {
+    sort_rows(host, area, keys, header, revision, options, None)
+}
+
+/// `top` replaces the comparison of the keys' values: the rows that look like this cell come first.
+#[allow(clippy::too_many_arguments)]
+fn sort_rows(
+    host: &HostState,
+    area: GridArea,
+    keys: &[SortKey],
+    header: bool,
+    revision: u64,
+    options: &SortOptions,
+    top: Option<(CellKey, MarkKind)>,
 ) -> Result<(Vec<CellEdit>, BTreeMap<u32, u32>), String> {
     let unavailable =
         |detail: &str| format!("Sorting {detail} is not modelled (dc-971p); nothing was changed");
@@ -2837,14 +2935,26 @@ pub(crate) fn prepare_sort_rows_moving(
     }
     // Pointwise rules follow the same row permutation below; unread and population-based
     // rules retain their refusal. No formula value is inferred from a saved cache.
-    if review.conditional_extensions
+    // Excel's data bars carry an extension. One whose range holds every sorted row stays as it is.
+    let extensions_stay = || {
+        review
+            .conditional_extension_areas
+            .as_ref()
+            .is_some_and(|areas| {
+                host.current_areas(area.sheet(), areas)
+                    .iter()
+                    .filter_map(|area| area.intersection(data))
+                    .all(|part| part.row_count() == data.row_count())
+            })
+    };
+    if (review.conditional_extensions && !extensions_stay())
         || host.loaded.sheet(area.sheet()).is_some_and(|sheet| {
             sheet
                 .conditional_formats()
                 .iter()
                 .any(|block| block.unread_container)
         })
-        || !crate::copy_metadata::conditional_sort_supported(host, area.sheet())
+        || !crate::copy_metadata::conditional_sort_supported(host, area.sheet(), Some(data))
     {
         return Err(unavailable("a sheet with conditional formatting"));
     }
@@ -2874,7 +2984,120 @@ pub(crate) fn prepare_sort_rows_moving(
     // The full projection above still has to be current. Only visible anchor
     // rows participate in the sort, so only their labels need to be rankable.
     let participates = |row: u32| !fixed_rows.contains(&row) && (row - first) % block_height == 0;
-    let (case_widths, custom) = sort_option_keys(host, data, keys, &page, options, participates)?;
+    let order_rows = match top {
+        Some((at, kind)) => rows_with_mark_first(host, data, at, kind)?,
+        None => value_order(host, data, keys, &page, options, &fixed_rows, participates)?,
+    };
+    let mut edits = Vec::new();
+    let mut rows = BTreeMap::new();
+    // The sort key of a vertical merge is its anchor. Restrict the stable order to
+    // the anchor rows, then move every row of each block by the same displacement.
+    // All merge rectangles remain in place because the tiles are identical.
+    // Expand both sides from visible anchors. Omitting individual
+    // hidden covered rows on either side would shift all later pairs.
+    let block = |row| row..row + block_height;
+    let targets = (first..=data.last().row())
+        .filter(|&row| participates(row))
+        .flat_map(block);
+    let sources = order_rows
+        .into_iter()
+        .filter(|&row| participates(row))
+        .flat_map(block);
+    for row in &fixed_rows {
+        rows.insert(*row, *row);
+    }
+    for (source_row, target_row) in sources.zip(targets) {
+        rows.insert(source_row, target_row);
+        if source_row == target_row {
+            continue;
+        }
+        if block_height > 1
+            && (fixed_rows.contains(&source_row) || fixed_rows.contains(&target_row))
+        {
+            return Err(unavailable(
+                "moving merged blocks with hidden or filtered rows",
+            ));
+        }
+        if outlined.contains(&source_row) || outlined.contains(&target_row) {
+            return Err(unavailable("moving outline groups or their summary rows"));
+        }
+        if stationary.contains(&source_row) || stationary.contains(&target_row) {
+            return Err(unavailable("moving multirow or blocked array formulas"));
+        }
+        // A stationary formula is never copied. Its qualified references stay
+        // bound at their original address, including in an array or merge.
+        for col in data.first().column()..=data.last().column() {
+            let at = CellKey::new(data.sheet(), source_row, col).unwrap();
+            if let Some(crate::CellInput::Formula(formula)) = host.model().cell(at)
+                && !sort_formula_references_supported(host, formula, at, false)
+            {
+                return Err(unavailable("qualified or unsupported formula references"));
+            }
+        }
+        let band = |row| {
+            GridArea::new(
+                CellKey::new(area.sheet(), row, data.first().column()).unwrap(),
+                CellKey::new(area.sheet(), row, data.last().column()).unwrap(),
+            )
+            .unwrap()
+        };
+        // A legacy array owns every member until cleared as a whole. Snapshot reads
+        // still see the original inputs, even when another row targets this band first.
+        for array in host.model().definitions().arrays_meeting(band(target_row)) {
+            if array.kind() == calc_doc_model::ArrayKind::Legacy {
+                edits.push(CellEdit::Clear { area: array.area() });
+            }
+        }
+        edits.extend(
+            crate::CopySnapshot::sorted_row_edits(host, band(source_row), band(target_row))
+                .map_err(|e| e.to_string())?,
+        );
+    }
+    crate::copy_metadata::permute_rows(host, data, &rows, &mut edits).map_err(|e| e.to_string())?;
+    Ok((edits, rows))
+}
+
+/// The data rows whose cell in `at`'s column shows the same color or icon as `at`, then the others, both in their
+/// order: Excel's Put Selected Cell Color (Font Color, Formatting Icon) On Top.
+fn rows_with_mark_first(
+    host: &HostState,
+    data: GridArea,
+    at: CellKey,
+    kind: MarkKind,
+) -> Result<Vec<u32>, String> {
+    let rows: Vec<_> = (data.first().row()..=data.last().row()).collect();
+    let cells: Vec<_> = std::iter::once(at)
+        .chain(
+            rows.iter()
+                .map(|row| CellKey::new(data.sheet(), *row, at.column()).unwrap()),
+        )
+        .collect();
+    let mut marks = crate::filter::cell_marks(host, data.sheet(), &cells, kind)?;
+    let wanted = marks.remove(0);
+    if wanted == crate::filter::CellMark::Icon(None) {
+        return Err("The selected cell has no icon.".into());
+    }
+    let (top, rest): (Vec<_>, Vec<_>) = rows
+        .into_iter()
+        .zip(marks)
+        .partition(|(_, mark)| *mark == wanted);
+    Ok(top.into_iter().chain(rest).map(|(row, _)| row).collect())
+}
+
+/// The data rows in the order of their keys' values, hidden rows included.
+fn value_order(
+    host: &HostState,
+    data: GridArea,
+    keys: &[SortKey],
+    page: &crate::ProjectionPage,
+    options: &SortOptions,
+    fixed_rows: &BTreeSet<u32>,
+    participates: impl Fn(u32) -> bool,
+) -> Result<Vec<u32>, String> {
+    let unavailable =
+        |detail: &str| format!("Sorting {detail} is not modelled (dc-971p); nothing was changed");
+    let first = data.first().row();
+    let (case_widths, custom) = sort_option_keys(host, data, keys, page, options, participates)?;
     let count = data.row_count();
     let label = sort_label;
     // Empty keys stay last in both directions. Original row index is an explicit tie key.
@@ -3008,8 +3231,6 @@ pub(crate) fn prepare_sort_rows_moving(
         return Err("Sort returned an unexpected row count (dc-971p)".into());
     }
     let mut seen = BTreeSet::new();
-    let mut edits = Vec::new();
-    let mut rows = BTreeMap::new();
     // The order of the whole range, then only its visible rows: a stable sort of the whole
     // restricted to a subset is the sort of that subset. Hidden rows map to themselves.
     let mut order_rows = Vec::with_capacity(count as usize);
@@ -3028,62 +3249,7 @@ pub(crate) fn prepare_sort_rows_moving(
         }
         order_rows.push(first + number as u32 - 1);
     }
-    // The sort key of a vertical merge is its anchor. Restrict the stable order to
-    // the anchor rows, then move every row of each block by the same displacement.
-    // All merge rectangles remain in place because the tiles are identical.
-    // Expand both sides from visible anchors. Omitting individual
-    // hidden covered rows on either side would shift all later pairs.
-    let block = |row| row..row + block_height;
-    let targets = (first..=data.last().row()).filter(|&row| participates(row)).flat_map(block);
-    let sources = order_rows.into_iter().filter(|&row| participates(row)).flat_map(block);
-    for row in &fixed_rows {
-        rows.insert(*row, *row);
-    }
-    for (source_row, target_row) in sources.zip(targets) {
-        rows.insert(source_row, target_row);
-        if source_row == target_row {
-            continue;
-        }
-        if block_height > 1 && (fixed_rows.contains(&source_row) || fixed_rows.contains(&target_row)) {
-            return Err(unavailable("moving merged blocks with hidden or filtered rows"));
-        }
-        if outlined.contains(&source_row) || outlined.contains(&target_row) {
-            return Err(unavailable("moving outline groups or their summary rows"));
-        }
-        if stationary.contains(&source_row) || stationary.contains(&target_row) {
-            return Err(unavailable("moving multirow or blocked array formulas"));
-        }
-        // A stationary formula is never copied. Its qualified references stay
-        // bound at their original address, including in an array or merge.
-        for col in data.first().column()..=data.last().column() {
-            let at = CellKey::new(data.sheet(), source_row, col).unwrap();
-            if let Some(crate::CellInput::Formula(formula)) = host.model().cell(at)
-                && !sort_formula_references_supported(host, formula, at, false)
-            {
-                return Err(unavailable("qualified or unsupported formula references"));
-            }
-        }
-        let band = |row| {
-            GridArea::new(
-                CellKey::new(area.sheet(), row, data.first().column()).unwrap(),
-                CellKey::new(area.sheet(), row, data.last().column()).unwrap(),
-            )
-            .unwrap()
-        };
-        // A legacy array owns every member until cleared as a whole. Snapshot reads
-        // still see the original inputs, even when another row targets this band first.
-        for array in host.model().definitions().arrays_meeting(band(target_row)) {
-            if array.kind() == calc_doc_model::ArrayKind::Legacy {
-                edits.push(CellEdit::Clear { area: array.area() });
-            }
-        }
-        edits.extend(
-            crate::CopySnapshot::sorted_row_edits(host, band(source_row), band(target_row))
-                .map_err(|e| e.to_string())?,
-        );
-    }
-    crate::copy_metadata::permute_rows(host, data, &rows, &mut edits).map_err(|e| e.to_string())?;
-    Ok((edits, rows))
+    Ok(order_rows)
 }
 
 /// Give the specified hidden rows distinct numeric keys, with zero for every other row.
