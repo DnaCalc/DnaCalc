@@ -115,7 +115,8 @@ pub fn pv(
     future_value: f64,
     timing: PaymentTiming,
 ) -> Result<f64, FinancialError> {
-    validate_finite(&[periodic_rate, periods, payment_value, future_value])?;
+    // A period count past the double range is the power's to decide, as in FV.
+    validate_finite(&[periodic_rate, payment_value, future_value])?;
     if zero_annuity_rate(periodic_rate)? {
         // At zero rate PV has FV's linear balance, including the product
         // store and the sign of a tiny residual after cancellation.
@@ -156,7 +157,11 @@ pub fn fv(
     present_value: f64,
     timing: PaymentTiming,
 ) -> Result<f64, FinancialError> {
-    validate_finite(&[periodic_rate, periods, payment_value, present_value])?;
+    // A period count past the double range is an exponent of the growth like any other: below every
+    // number the growth is 0, above #NUM! (Excel 16.0.20625, dc-6tn5f, A2 = ROUND(-8E+307*2,-308):
+    // FV(0.2,A2,7,11,0) is 35, FV(-0.5,A2,7,11,0) -14, PV(0.1,A2,-5,3,1) #DIV/0! by the growth, and
+    // over a rate of 0 or -1.5 both are #NUM!).
+    validate_finite(&[periodic_rate, payment_value, present_value])?;
     // R31 n=1 public growth calls expose the base store. Independent POWER
     // leaves confirm the same input stage at the remaining multi-period cases.
     let factor = growth_from_base(excel_x87_add(1.0, periodic_rate), periods)?;

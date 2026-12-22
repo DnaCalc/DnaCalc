@@ -9,6 +9,7 @@
 //! measurements expose rounding and changed optimisation even on constant data.
 //! The corpus counts the remaining nonseasonal last-bit differences as mismatches.
 
+use crate::ported::real_policy::beyond_every_number;
 use super::super::kit::{Grid, fail, given, grid, num_as_stored, out_with_subnormal};
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
@@ -30,19 +31,6 @@ fn unfinished(site: &Site<'_>) -> Exit {
         id: site.id(),
         owner: "dc-j9k",
     })
-}
-
-fn is_matrix(value: &CalcValue) -> bool {
-    match value.core_ref() {
-        CoreRef::Array(array) => {
-            let shape = array.shape();
-            shape.rows > 1 && shape.cols > 1
-        }
-        CoreRef::Reference(reference) => {
-            matches!(reference.areas(), [area] if area.row_count() > 1 && area.column_count() > 1)
-        }
-        _ => false,
-    }
 }
 
 /// A value or a time as the pairs read it.
@@ -90,7 +78,6 @@ fn vector(data: &Grid, count_nonempty: bool) -> Step<Vec<Point>> {
 /// ([`stored`], [`Model::run`]). A time past the largest double keeps its bits, a NaN, which no
 /// comparison orders ([`unordered_times`]).
 fn numeric_pairs(y: Vec<Point>, t: Vec<Point>, completion: f64) -> (Vec<f64>, Vec<f64>) {
-    use crate::ported::real_policy::beyond_every_number;
     y.into_iter().zip(t).filter_map(|(y, t)| {
         let t = match t {
             Point::Number(t) | Point::Beyond(t) => t,
@@ -4775,11 +4762,13 @@ pub(super) fn evaluate(
     // `=FORECAST.ETS.STAT(C2,{1;2;3;4;5},"bad")` #VALUE!; `=FORECAST.ETS(7,A1:A6,B1:B6,,,)` and
     // `=FORECAST.ETS.CONFINT(7,A1:A6,B1:B6,,)` take the defaults, `=FORECAST.ETS.CONFINT(7,A1:A6,B1:B6,Z9)`
     // is 0 and `=FORECAST.ETS(7,A1:A6,B1:B6,1,1,Z9)` #NUM!).
-    // A number past the double range is read like any other, and is out of every domain: the target
-    // too, after the counts (Excel 16.0.20625, dc-6tn5f, A1 = ROUND(8E+307*2,-308), A4 = 1/0:
+    // A number past the double range is read like any other; as an option it is out of the domain, as
+    // the target it lies an infinite distance away, where the forecast is the last slot's (below;
+    // Excel 16.0.20625, dc-6tn5f, A1 = ROUND(8E+307*2,-308), A4 = 1/0:
     // `=FORECAST.ETS(A1,{1;2;3;4;5;6},A4,1,1,1)` and `=FORECAST.ETS(7,A4,{1;2;3;4;5;6},A1,1,1)` are
-    // #N/A, one value against six, `=FORECAST.ETS(A1,{1;2;3;4;5;6},{1;2;3;4;5;6},A4,1,1)` #DIV/0!).
-    let target = if offset == 1 { Some(num_as_stored(site, args, 0)?) } else { None };
+    // #N/A, one value against six, `=FORECAST.ETS(A1,{1;2;3;4;5;6},{1;2;3;4;5;6},A4,1,1)` #DIV/0!;
+    // over {3;1;4;1;5;9} and {1;2;3;4;5;6}, A1 and its negative forecast what target 6 does).
+    let target = if offset == 1 { Some(beyond_every_number(num_as_stored(site, args, 0)?)) } else { None };
     for index in [offset, offset + 1] {
         if args[index].callable_value().is_none()
             && let CoreRef::Error(code) = args[index].core_ref()
@@ -4813,8 +4802,7 @@ pub(super) fn evaluate(
         // longer history included.
         return fail(WorksheetErrorCode::NA);
     }
-    if target.is_some_and(f64::is_nan)
-        || statistic.fract() != 0.0 || !(1.0..=8.0).contains(&statistic)
+    if statistic.fract() != 0.0 || !(1.0..=8.0).contains(&statistic)
         || !(0.0..1.0).contains(&confidence)
         // Bisection locates the last admitted integer period at 8784; the
         // error applies to step statistics and confidence zero as well.
@@ -4824,36 +4812,24 @@ pub(super) fn evaluate(
     {
         return fail(WorksheetErrorCode::Num);
     }
-    enum Observations {
-        // The values, also as COUNTA reads them (it counts text and logicals), and the times.
-        Vectors(Vec<Point>, Vec<Point>, Vec<Point>),
-        MatrixPair(Grid, Grid),
+    // One observation is too few whatever its cells hold: they are not read (Excel 16.0.20625, dc-6tn5f,
+    // A3 = NA(), A4 = 1/0: `=FORECAST.ETS(7,A3,A3,1,1,1)`, `=FORECAST.ETS(7,A4,A3,1,1,1)` and
+    // `=FORECAST.ETS(7,{#N/A},{1},1,1,1)` are #DIV/0!, with `{#N/A;1}` and `{1;2}` #N/A).
+    if history.cells.len() == 1 {
+        return fail(WorksheetErrorCode::Div0);
     }
-    let observations = if history.rows > 1 && history.cols > 1 || is_matrix(&args[offset + 1]) {
-        Observations::MatrixPair(history, timeline)
-    } else {
-        let y = vector(&history, false)?;
-        let counted = vector(&history, true)?;
-        let t = vector(&timeline, false)?;
-        Observations::Vectors(y, counted, t)
-    };
-    let (y, t) = match observations {
-        // COUNTA counts the text and logicals of the values as it does in a matrix (Excel
-        // 16.0.20625, sweep280 stats r9 ets6: `=FORECAST.ETS(9,{1;"a";3;4;5;6;7;8},
-        // {1;1;2;3;4;5;6;7},0,1,3)` is 0.7729386482033315, as with TRUE in place of "a").
-        Observations::Vectors(_, counted, t) if aggregation == 3.0 => numeric_pairs(counted, t, completion),
-        Observations::Vectors(y, _, t) => numeric_pairs(y, t, completion),
-        Observations::MatrixPair(y, t) => {
-            // Excel checks the paired row-major cells after the options and
-            // lengths. At the same position, the history cell takes priority.
-            let error = y.cells.iter().zip(&t.cells)
-                .find_map(|(value, time)| value.as_error().or_else(|| time.as_error()));
-            if let Some(error) = error {
-                return fail(error);
-            }
-            numeric_pairs(vector(&y, aggregation == 3.0)?, vector(&t, false)?, completion)
-        }
-    };
+    // The cells are checked in pairs, position by position in the reading order, the value before the
+    // time (Excel 16.0.20625, dc-6tn5f: over `{1;#N/A}` and `{#DIV/0!;2}` the forecast is #DIV/0!, over
+    // `{#N/A;1}` and the same times #N/A, as in a matrix).
+    let error = history.cells.iter().zip(&timeline.cells)
+        .find_map(|(value, time)| value.as_error().or_else(|| time.as_error()));
+    if let Some(error) = error {
+        return fail(error);
+    }
+    // COUNTA counts the text and logicals of the values (Excel 16.0.20625, sweep280 stats r9 ets6:
+    // `=FORECAST.ETS(9,{1;"a";3;4;5;6;7;8},{1;1;2;3;4;5;6;7},0,1,3)` is 0.7729386482033315, as with
+    // TRUE in place of "a").
+    let (y, t) = numeric_pairs(vector(&history, aggregation == 3.0)?, vector(&timeline, false)?, completion);
     let series = prepare(site, y, t, completion, aggregation)?;
     let target = target.unwrap_or(series.last);
     // Both signs of infinite distance in steps forecast at the last
