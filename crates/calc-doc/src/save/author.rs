@@ -414,11 +414,21 @@ pub(super) fn plan(
     let sheet_names_changed = base.sheets().iter().any(|before| {
         model.sheet_by_id(before.id()).is_none_or(|after| after.name() != before.name())
     });
+    // A chart sheet's series are rewritten with every other chart's; what else it holds is judged as a worksheet's
+    // drawing is, when the edit is made and here (dc-qwlhk).
+    let follows_names = |sheet: &crate::LoadedSheet| {
+        structural.is_none()
+            && sheet_rewriter.is_some()
+            && sheet.preserved_kind() == Some("chart sheet")
+            && sheet.charts().unread == 0
+            && load::rename_metadata_supported(package, sheet)
+    };
     if (structural.is_some() || sheet_names_changed)
         // A chart sheet the session removed (its chart moved out or went with it, dc-oxh8w.48) is not kept.
         && let Some(sheet) = original_sheets.iter().find(|sheet| {
             sheet.preserved_kind().is_some()
                 && !(sheet.preserved_kind() == Some("chart sheet") && model.sheet_by_id(sheet.id()).is_none())
+                && !follows_names(sheet)
         })
     {
         return Err(SaveRefusal::PreservedSheetChanged {

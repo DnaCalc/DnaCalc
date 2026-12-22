@@ -805,6 +805,7 @@ pub(crate) fn facts(
         crate::query::checked_sheet(host, calc_skin::grid::Sheet::of(area.sheet()))?;
     }
     let mut common = properties(host, at);
+    let active_format = common.clone();
     let mut styles = BTreeSet::from([host.cell_style(at)]);
     for sample in calc_host::format_samples(host, &areas).map_err(excel)? {
         work()?;
@@ -848,6 +849,7 @@ pub(crate) fn facts(
         date1904: host.declared_date1904(),
         merge_discards: calc_host::merge_discards(host, &areas, false),
         merge_across_discards: calc_host::merge_discards(host, &areas, true),
+        active_format: Some(Box::new(active_format)),
     })
 }
 

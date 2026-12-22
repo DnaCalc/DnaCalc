@@ -1,6 +1,6 @@
 //! The worksheet tab menu's dialogs and commands (dc-e0v7r): Delete, Move or Copy, Tab Color,
 //! Hide, Unhide and Select All Sheets, as Excel's tab menu has them. Each targets the active
-//! worksheet: the tab menu selects its tab first.
+//! sheet: the tab menu selects its tab first.
 
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
 use crate::{Live, Session, ViewCommand};
@@ -38,7 +38,7 @@ pub(super) static MOVE_COPY_FAMILY: Family = Family {
     label: "Move or Copy",
     chords: &[],
     when: "mode:ready && writable",
-    target: Target::selection,
+    target: Target::sheet,
     spec: |_| Spec {
         id: "move-copy",
         title: "Move or Copy",
@@ -128,7 +128,7 @@ pub(super) static UNHIDE_FAMILY: Family = Family {
     label: "Unhide",
     chords: &[],
     when: "mode:ready && writable",
-    target: Target::selection,
+    target: Target::sheet,
     spec: |_| Spec {
         id: "unhide-sheet",
         title: "Unhide",
@@ -142,7 +142,7 @@ pub(super) static UNHIDE_FAMILY: Family = Family {
     begin: Family::no_read,
     poll: |session, _, state| {
         let Some(book) = session.summary() else { return Live::Loading };
-        let hidden: Vec<_> = book.sheets.iter().filter(|entry| !entry.visible)
+        let hidden: Vec<_> = book.sheets.iter().filter(|entry| entry.can_unhide())
             .map(|entry| Choice::new(sheet_value(entry.sheet), entry.name.clone())).collect();
         let first = hidden.first().map(|choice| choice.value.clone());
         state.set_choices(HIDDEN, hidden);
@@ -167,20 +167,18 @@ pub(super) static UNHIDE_FAMILY: Family = Family {
     modal: true,
 };
 
-fn active_sheet(session: Session) -> Result<Target, String> {
-    Target::selection(session)
-}
-
 pub fn commands(view: &ViewId, session: Session) -> Vec<ViewCommand> {
     vec![
         ViewCommand::new(view, DELETE, "Delete Sheet", &[], move |_| {
-            let target = active_sheet(session)?;
-            session.submit(target.batch("Delete Sheet", ModelChange::DeleteSheet { sheet: target.sheet }));
+            let target = Target::sheet(session)?;
+            session.submit(target.batch("Delete Sheet", ModelChange::DeleteSheet {
+                sheet: target.sheet, confirmed: false,
+            }));
             Ok(())
         })
         .when("mode:ready && writable"),
         ViewCommand::new(view, HIDE, "Hide Sheet", &[], move |_| {
-            let target = active_sheet(session)?;
+            let target = Target::sheet(session)?;
             session.submit(target.batch("Hide Sheet", ModelChange::SetSheetHidden { sheet: target.sheet, hidden: true }));
             Ok(())
         })

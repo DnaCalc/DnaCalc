@@ -621,6 +621,15 @@ impl Session {
         (left == left_end && right == right_end && left != right).then_some((*left, *right))
     }
 
+    /// The active tab: the worksheet that holds the selection, or a chart sheet, which has no cells.
+    pub fn active_sheet(self) -> Option<Sheet> {
+        let selection = self.selection()?;
+        if let SourceRef::Sheet(sheet) = selection.target {
+            return Some(sheet);
+        }
+        selection.active.map(|at| Sheet(at.0, at.1))
+    }
+
     pub fn active(self) -> Option<Key> {
         self.selection.track();
         self.peek(Client::active)

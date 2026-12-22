@@ -58,6 +58,21 @@ impl FrameStore {
         self.watches.get(&watch)
     }
 
+    /// Take the selection a commit's reply carries. The frame that follows repeats it under the same `seq`
+    /// and changes nothing. Returns whether what is shown changed.
+    pub fn adopt(&mut self, workbook: calc_skin::WorkbookId, selection: Selection) -> bool {
+        if self.stamp.is_none_or(|stamp| stamp.workbook != workbook)
+            || self.selection.as_ref().is_some_and(|confirmed| confirmed.seq >= selection.seq)
+        {
+            return false;
+        }
+        self.pending = None;
+        self.selection = Some(selection.clone());
+        let changed = self.shown_selection.as_ref() != Some(&selection);
+        self.shown_selection = Some(selection);
+        changed
+    }
+
     pub fn apply(&mut self, frame: Frame) -> bool {
         if let Some(stamp) = self.stamp {
             if frame.stamp.workbook == stamp.workbook

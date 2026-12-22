@@ -8,7 +8,7 @@
 
 use super::kit::{
     Grid, fail, given, num, num_as_stored, num_with_subnormal, out, out_matrix, out_text,
-    out_flushing_subnormal, out_with_subnormal, reject_logical, arrays_first, values,
+    out_flushing_subnormal, out_with_subnormal, read, reject_logical, arrays_first, values,
 };
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::real_policy::ExcelRealPolicy;
@@ -110,8 +110,7 @@ fn counting(
     a: &[CalcValue],
     kernel: fn(f64, f64) -> Result<f64, WorksheetErrorCode>,
 ) -> Step<CalcValue> {
-    let n = num_as_stored(site, a, 0)?;
-    let k = num_as_stored(site, a, 1)?;
+    let [n, k] = read(site, a)?.stored();
     out(site, kernel(n, k))
 }
 
