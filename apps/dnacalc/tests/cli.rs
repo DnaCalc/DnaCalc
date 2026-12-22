@@ -1435,6 +1435,25 @@ fn a_failed_outside_object_is_explained_in_the_report() {
             }
         }
     }
+    // dc-gzua2: without running it, the portability report says the same of both statements.
+    let (report, code, text) = dnacalc(&["portability", &book, "--host", "all", "--json"]);
+    assert_eq!(code, 0, "{text}");
+    let here = if cfg!(windows) { "windows" } else { "linux" };
+    let profile = report["profiles"].as_array().unwrap().iter().find(|p| p["host"] == here).unwrap();
+    let [said] = &profile["vba"]["outside"].as_array().unwrap()[..] else {
+        panic!("one request, made in two places: {}", profile["vba"]["outside"]);
+    };
+    assert_eq!((&said["request"], &said["class"]), (&"create".into(), &"No.Such.Class".into()));
+    assert_eq!((&said["early"], &said["error"]), (&false.into(), &429.into()));
+    let lines: Vec<_> = said["sites"].as_array().unwrap().iter()
+        .map(|site| (site["module"].as_str().unwrap(), site["line"].as_u64().unwrap(), site["handles_errors"].as_bool().unwrap()))
+        .collect();
+    assert_eq!(lines, [("Dialogs", 4, true), ("Dialogs", 9, false)]);
+    if cfg!(target_os = "linux") {
+        let (_, _, text) = dnacalc(&["portability", &book, "--host", "linux"]);
+        let line = "  Outside create No.Such.Class, late bound: error 429 (linux has no such class); Dialogs line 4, Dialogs line 9";
+        assert!(text.lines().any(|found| found == line), "{text}");
+    }
 }
 
 /// Native-only: runs the CLI on an authored workbook.

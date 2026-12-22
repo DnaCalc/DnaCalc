@@ -350,9 +350,10 @@ pub trait View: 'static {
         true
     }
 
-    /// A preferred view opens only when its authored declaration is usable.
-    fn can_open_preferred(&self, _part: &calc_skin::query::ViewPartFacts) -> bool {
-        false
+    /// What this workbook does not have and the view cannot do without. A workbook that suggests the view is
+    /// told so before it opens.
+    fn missing(&self, _part: &calc_skin::query::ViewPartFacts) -> Option<String> {
+        None
     }
 
     /// Checked from the workbook's counts before `mount`. The default takes any workbook.

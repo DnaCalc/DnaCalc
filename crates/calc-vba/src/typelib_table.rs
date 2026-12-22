@@ -55,6 +55,10 @@ pub fn normalize_guid(guid: &str) -> String {
 /// Whether `guid` (or fallback `name` when no GUID was supplied) identifies a library that
 /// DNA Calc / CalcVBA implements on every platform.
 pub fn is_implemented_library(guid: Option<&str>, name: Option<&str>) -> bool {
+    // Office writes the forms library under an id of its own on each machine.
+    if name.is_some_and(|name| name.eq_ignore_ascii_case("MSForms")) {
+        return true;
+    }
     if let Some(guid) = guid {
         let normalized = normalize_guid(guid);
         return matches!(
@@ -285,6 +289,13 @@ mod tests {
         assert_eq!(
             table.classify(Some(super::VBIDE_LIBRARY), Some("VBIDE")),
             TypeLibraryState::TypesOnly,
+        );
+
+        // Office gives the forms library an id of its own on each machine (its `.exd` copy): 46 of
+        // the 584 corpus projects of dc-n8rto name such an id. The loader goes by the name.
+        assert_eq!(
+            table.classify(Some("{1DB73D9C-1A5E-4A74-9666-D2ED43941F54}"), Some("MSForms")),
+            TypeLibraryState::Implemented,
         );
 
         // Unloaded corpus libraries stay Unknown so dormant references are never hidden.

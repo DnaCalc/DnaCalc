@@ -26,6 +26,13 @@ pub enum Slot {
     Companion,
 }
 
+/// Which views stood where, and which had the input.
+pub(crate) struct Places {
+    stage: ViewId,
+    companion: Option<ViewId>,
+    focus: Slot,
+}
+
 /// One view in one slot, by its position in the session's list of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct MountId(usize);
@@ -315,6 +322,33 @@ impl Session {
         crate::dialog::close(self);
     }
 
+    pub(crate) fn places(self) -> Places {
+        Places {
+            stage: self.placed.stage.get_untracked(),
+            companion: self.placed.companion.get_untracked(),
+            focus: self.focused_slot_now(),
+        }
+    }
+
+    /// Puts the views back where they stood, as far as the window still offers them.
+    pub(crate) fn put_back(self, places: Places) {
+        self.close_companion();
+        if untrack(|| self.offers(&places.stage)) {
+            self.show_now(places.stage);
+        }
+        if let Some(beside) = places.companion
+            && self.open_companion(beside).is_ok()
+        {
+            self.focus_slot(places.focus);
+        }
+    }
+
+    /// The first view of the arrangement, with nothing beside it.
+    pub(crate) fn show_alone(self) {
+        self.close_companion();
+        self.show_now(self.first_view());
+    }
+
     /// Before the focus goes to another view: what was typed stays. An open draft belongs to the session and
     /// goes along, and the Notebook's is held at its cell.
     pub(super) fn leave_view(self) {
@@ -350,6 +384,7 @@ impl Session {
         if inner.mounts.workbook.replace(Some(workbook)).is_none_or(|held| held == workbook) {
             return;
         }
+        crate::arrange::suggest::leave_workbook(self);
         let shown = [
             (self.placed.stage.get_untracked(), Slot::Stage),
             (self.placed.companion.get_untracked().unwrap_or_else(|| ViewId(String::new())), Slot::Companion),
