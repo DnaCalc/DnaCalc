@@ -223,6 +223,8 @@ pub struct FormatPatch {
     pub rotation: Option<i16>,
     /// Indentation level from 0 through 250.
     pub indent: Option<u16>,
+    /// Levels to add to the indentation each cell has, or with a negative number to take away.
+    pub indent_step: Option<i16>,
     /// Automatically indent distributed text as Excel's `Range.AddIndent` does.
     pub justify_last_line: Option<bool>,
     /// Font family name.
@@ -399,7 +401,7 @@ impl FormatPatch {
         if self
             .rotation
             .is_some_and(|n| n != 255 && !(-90..=90).contains(&n))
-            || self.indent.is_some_and(|n| n > 250)
+            || self.indent.is_some_and(|n| n > MAX_INDENT)
         {
             return Err(
                 "Rotation must be -90 to 90 degrees or stacked text; indent 0 to 250".into(),
@@ -671,6 +673,10 @@ pub fn patched_style(
     }
     if let Some(v) = patch.indent {
         a.indent = Some(v.to_string());
+    }
+    if let Some(step) = patch.indent_step {
+        let level = indent_level(&a)?;
+        a.indent = Some(level.saturating_add_signed(step).min(MAX_INDENT).to_string());
     }
     if let Some(v) = patch.justify_last_line {
         a.justify_last_line = v;
@@ -1528,6 +1534,33 @@ pub fn format_regions(
     );
     Ok(StyleRuns::regions(area, sources))
 }
+const MAX_INDENT: u16 = 250;
+
+fn indent_level(alignment: &calc_doc_model::Alignment) -> Result<u16, String> {
+    let level = alignment.indent.as_deref().unwrap_or("0");
+    level.parse().map_err(|_| format!("The indent {level} is not a level"))
+}
+
+/// What Increase or Decrease Indent does to these areas, or `None` for nothing. Each cell steps from its own
+/// level. One cell without an indent keeps all of them from decreasing. Cells that are all Right or all
+/// Distributed stay so, and any others become Left (Excel 16.0.20625, dc-ellhu).
+pub fn indent_step(host: &HostState, areas: &[GridArea], more: bool) -> Result<Option<FormatPatch>, String> {
+    let mut kinds = BTreeSet::new();
+    for at in format_samples(host, areas)? {
+        let alignment = host.cell_alignment(at).cloned().unwrap_or_default();
+        if !more && indent_level(&alignment)? == 0 {
+            return Ok(None);
+        }
+        kinds.insert(alignment.horizontal.unwrap_or_else(|| "general".into()));
+    }
+    let kept = kinds.len() == 1 && ["left", "right", "distributed"].iter().any(|kind| kinds.contains(*kind));
+    Ok(Some(FormatPatch {
+        horizontal: (!kept).then(|| "left".into()),
+        indent_step: Some(if more { 1 } else { -1 }),
+        ..Default::default()
+    }))
+}
+
 /// Representative cells for exact mixed-property inspection, one per actual style in the areas.
 pub fn format_samples(host: &HostState, areas: &[GridArea]) -> Result<Vec<CellKey>, String> {
     if areas.is_empty() {

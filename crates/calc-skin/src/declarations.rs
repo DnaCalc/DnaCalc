@@ -393,14 +393,22 @@ impl ViewChrome {
 pub struct ViewToolbar {
     pub id: String,
     pub label: String,
+    /// The key that reaches a ribbon tab after Alt. A toolbar has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keytip: Option<String>,
     pub items: Vec<CommandNode>,
 }
 
-/// A copy of a ribbon profile: the profile it was taken from and its tabs, each a toolbar's worth of groups.
+/// A copy of a ribbon profile: the profile it was taken from and its tabs. In a tab each separator starts a
+/// group, and its label is the name of the group.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ViewRibbon {
     pub profile: String,
+    /// What the tabs were when they were copied, as `dna_skin_runtime::ribbon` names it. A copy without one
+    /// is not compared with its profile again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
     pub tabs: Vec<ViewToolbar>,
 }
 

@@ -229,6 +229,21 @@
    "label": "Paste Values and Number Formatting",
    "command": "classic.paste-values-number-formats"
   },
+  "dna:file.open": {
+   "kind": "button",
+   "label": "Open",
+   "command": "file.open"
+  },
+  "dna:file.save": {
+   "kind": "button",
+   "label": "Save",
+   "command": "file.save"
+  },
+  "dna:file.save-as": {
+   "kind": "button",
+   "label": "Save As",
+   "command": "file.save-as"
+  },
   "dna:classic.print-preview": {
    "kind": "button",
    "label": "Print",
@@ -705,6 +720,21 @@
    "ref": "dna:tab.file",
    "keytip": "F",
    "children": [
+    {
+     "key": "f-o",
+     "ref": "dna:file.open",
+     "keytip": "O"
+    },
+    {
+     "key": "f-s",
+     "ref": "dna:file.save",
+     "keytip": "S"
+    },
+    {
+     "key": "f-a",
+     "ref": "dna:file.save-as",
+     "keytip": "A"
+    },
     {
      "key": "f-p",
      "ref": "dna:classic.print-preview",

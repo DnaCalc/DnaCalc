@@ -421,7 +421,7 @@ pub struct Keymap {
     bindings: Vec<Binding>,
     /// The keys each view document brings, apart so that one can be replaced or removed whole.
     views: BTreeMap<ViewId, Vec<Binding>>,
-    key_tips: Option<(ViewId, &'static [KeyTip])>,
+    key_tips: BTreeMap<ViewId, Cow<'static, [KeyTip]>>,
 }
 
 /// One entry in the active view's Deck profile. Paths hold space-delimited key names.
@@ -430,6 +430,8 @@ pub struct KeyTip {
     pub path: &'static str,
     pub label: &'static str,
     pub action: KeyTipAction,
+    /// What the command is given, as JSON text. Empty for a command that takes nothing.
+    pub args: &'static str,
     pub hidden: bool,
 }
 
@@ -451,15 +453,18 @@ impl KeyTip {
 }
 
 impl Keymap {
-    pub fn set_key_tips(&mut self, view: ViewId, tips: &'static [KeyTip]) {
-        self.key_tips = Some((view, tips));
+    /// Gives a view its key tips, or with none takes them away.
+    pub fn set_key_tips(&mut self, view: ViewId, tips: impl Into<Cow<'static, [KeyTip]>>) {
+        let tips = tips.into();
+        if tips.is_empty() {
+            self.key_tips.remove(&view);
+        } else {
+            self.key_tips.insert(view, tips);
+        }
     }
 
-    pub fn key_tips(&self, view: &ViewId) -> &'static [KeyTip] {
-        self.key_tips
-            .as_ref()
-            .filter(|(owner, _)| owner == view)
-            .map_or(&[], |(_, tips)| *tips)
+    pub fn key_tips(&self, view: &ViewId) -> &[KeyTip] {
+        self.key_tips.get(view).map_or(&[], |tips| &**tips)
     }
 
     /// Adds a built-in binding. Within one layer a later binding wins.

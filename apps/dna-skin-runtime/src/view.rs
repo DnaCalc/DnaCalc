@@ -202,12 +202,17 @@ fn valid_place(id: &str) -> bool {
     id.len() <= 128 && id.split('.').all(valid_name)
 }
 
+/// A name the product keeps for itself, also after `custom.`.
+pub(crate) fn is_products(own: &str) -> bool {
+    let shell = ["default", "classic-only", "app-only", "shell", "studio", "explorer", Arrangement::EXPLORER_TOOL];
+    Arrangement::BUILT_IN.contains(&own) || shell.contains(&own) || is_reserved(own)
+}
+
 fn identity(view: &ViewManifest, check: &mut Check<'_>) {
     let id = view.id.0.as_str();
     let slug = id.strip_prefix("custom.");
     let own = slug.unwrap_or(id);
-    let shell = ["default", "classic-only", "app-only", "shell", "studio", "explorer", Arrangement::EXPLORER_TOOL];
-    if Arrangement::BUILT_IN.contains(&own) || shell.contains(&own) || is_reserved(own) {
+    if is_products(own) {
         check.fault("id", format!("{id} is reserved"));
     } else if !slug.is_some_and(|slug| !slug.contains('.') && crate::skin::is_slug(slug)) {
         check.fault("id", "The ID must be custom. and lowercase letters and digits, joined by single hyphens");
@@ -234,6 +239,9 @@ fn chrome<'a>(
             if !valid_place(&bar.id) || is_reserved(&bar.id) || !ids.insert(&bar.id) {
                 check.fault(format!("{path}.id"), format!("Invalid, reserved or duplicate toolbar {}", bar.id));
             }
+            if path.starts_with("chrome.toolbars") && bar.keytip.is_some() {
+                check.fault(format!("{path}.keytip"), ONLY_THE_RIBBON);
+            }
             if bar.label.trim().is_empty() {
                 check.fault(format!("{path}.label"), format!("Toolbar {} needs a label", bar.id));
             }
@@ -257,11 +265,24 @@ fn chrome<'a>(
                 "The ribbon answers Alt in this view, so its menus take no letters",
             );
         }
+        if ribbon.tabs.is_empty() {
+            check.fault("chrome.ribbon.tabs", "A ribbon needs a tab");
+        }
         bars(check, &ribbon.tabs, "chrome.ribbon.tabs");
+        check.faults.extend(crate::ribbon::key_tip_faults(ribbon, "chrome.ribbon.tabs"));
     }
     if !chrome.qat.is_empty() {
         check.named("toolbar", Region::Chrome, "chrome.qat");
         nodes(check, &chrome.qat, "chrome.qat");
+    }
+    let others = std::iter::once(("chrome.menus".to_owned(), &chrome.menus))
+        .chain(chrome.toolbars.iter().enumerate().map(|(index, bar)| (format!("chrome.toolbars[{index}].items"), &bar.items)))
+        .chain(std::iter::once(("chrome.qat".to_owned(), &chrome.qat)))
+        .chain(chrome.context_menus.iter().map(|(target, menu)| (format!("chrome.context_menus.{target}"), menu)));
+    for (path, tree) in others {
+        if holds_key_tip(tree) {
+            check.fault(path, ONLY_THE_RIBBON);
+        }
     }
     for (index, block) in chrome.bridge.iter().enumerate() {
         let path = format!("chrome.bridge[{index}]");
@@ -300,6 +321,11 @@ fn chrome<'a>(
 }
 
 const STATUS: &str = "status-strip";
+const ONLY_THE_RIBBON: &str = "Only the ribbon has key tips. A menu has a mnemonic";
+
+fn holds_key_tip(nodes: &[CommandNode]) -> bool {
+    nodes.iter().any(|node| node.keytip.is_some() || holds_key_tip(&node.children))
+}
 
 /// The strip's own name for a part of `chrome.status`. The sum, the count and the others are its `figures`,
 /// which a view may call `aggregates`.

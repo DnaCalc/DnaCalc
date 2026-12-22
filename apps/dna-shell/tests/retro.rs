@@ -236,6 +236,63 @@ fn dc_ellhu__the_formatting_bar_sets_shows_and_undoes_every_property() {
     }
 }
 
+/// Native-only: edits through the real workbook service. The cases are Excel 16.0.20625's own (dc-ellhu).
+#[test]
+fn dc_ellhu__indent_steps_each_cell_and_decimals_follow_the_active_one() {
+    use HorizontalAlignment::{Center, Distributed, General, Left, Right};
+    let page = retro();
+    let set = |row: u32, format: CellFormatting| {
+        select(&page, (row, 1), (row, 1));
+        page.session.submit(calc_skin::Batch {
+            id: String::new(), workbook: page.session.stamp().map(|stamp| stamp.workbook), base: page.session.stamp().map(|stamp| stamp.model),
+            expects: Vec::new(), selection_seq: None, label: None,
+            changes: vec![calc_skin::Change::Model(calc_skin::ModelChange::FormatCells {
+                areas: vec![Area(page.at(row, 1), page.at(row, 1))], format: Box::new(format),
+            })],
+        });
+        page.settle();
+    };
+    let indents = |cells: &[(HorizontalAlignment, u16)], command: &str| {
+        for (row, (horizontal, indent)) in (1..).zip(cells) {
+            set(row, CellFormatting { horizontal: Some(*horizontal), indent: Some(*indent), ..Default::default() });
+        }
+        select(&page, (1, 1), (cells.len() as u32, 1));
+        run(&page, command, Value::Null).unwrap();
+        (1..=cells.len() as u32).map(|row| format(&page, (row, 1))).map(|now| (now.horizontal.unwrap(), now.indent.unwrap())).collect::<Vec<_>>()
+    };
+    let (more, less) = ("grid.increase-indent", "grid.decrease-indent");
+    let left = |levels: &[u16]| levels.iter().map(|level| (Left, *level)).collect::<Vec<_>>();
+    assert_eq!(indents(&left(&[1, 3, 0, 5]), more), left(&[2, 4, 1, 6]));
+    assert_eq!(indents(&left(&[1, 3, 5]), less), left(&[0, 2, 4]));
+    assert_eq!(indents(&left(&[1, 3, 0, 5]), less), left(&[1, 3, 0, 5]));
+    assert_eq!(indents(&[(Left, 3), (Center, 0)], less), [(Left, 3), (Center, 0)]);
+    assert_eq!(indents(&[(General, 0), (Center, 0)], more), left(&[1, 1]));
+    assert_eq!(indents(&[(Left, 2), (Right, 4)], less), left(&[1, 3]));
+    assert_eq!(indents(&[(Right, 1), (Right, 2)], more), [(Right, 2), (Right, 3)]);
+    assert_eq!(indents(&[(Distributed, 1), (Distributed, 2)], less), [(Distributed, 0), (Distributed, 1)]);
+    assert_eq!(indents(&left(&[250, 1]), more), left(&[250, 2]));
+    // One step back undoes all of them.
+    page.session.command("edit.undo").unwrap();
+    page.settle();
+    assert_eq!((format(&page, (1, 1)).indent, format(&page, (2, 1)).indent), (Some(250), Some(1)));
+
+    let decimals = |codes: &[&str], command: &str| {
+        for (row, code) in (1..).zip(codes) {
+            set(row, CellFormatting { number_format: Some((*code).into()), ..Default::default() });
+        }
+        select(&page, (1, 1), (codes.len() as u32, 1));
+        run(&page, command, Value::Null).unwrap();
+        (1..=codes.len() as u32).map(|row| format(&page, (row, 1)).number_format.unwrap()).collect::<Vec<_>>()
+    };
+    let (more, less) = ("grid.increase-decimal", "grid.decrease-decimal");
+    assert_eq!(decimals(&["0.0", "0.000", "0", "#,##0.00", "0.0%"], more), ["0.00"; 5]);
+    assert_eq!(decimals(&["0.0%", "#,##0.00"], more), ["0.00%"; 2]);
+    assert_eq!(decimals(&["0.00", "@", "d-mmm-yy"], less), ["0.0"; 3]);
+    for still in [&["d-mmm-yy", "0.00"][..], &["@", "0.00"], &["0", "0.00"]] {
+        assert_eq!(decimals(still, less), still);
+    }
+}
+
 /// Native-only: mounts the shell on the real workbook service.
 #[test]
 fn dc_ellhu__each_bar_hides_and_comes_back_in_this_view_alone() {

@@ -75,7 +75,7 @@ pub fn as_view(skin: &SkinManifest, id: ViewId) -> (ViewManifest, Vec<String>) {
         stage: BlockRef { id: "main".into(), block: "grid".into(), props: BTreeMap::new(), bind: BTreeMap::new() },
         companion: None,
         chrome: ViewChrome {
-            toolbars: vec![ViewToolbar { id: "commands".into(), label: "Commands".into(), items: items.into_iter().chain(own).collect() }],
+            toolbars: vec![ViewToolbar { id: "commands".into(), label: "Commands".into(), keytip: None, items: items.into_iter().chain(own).collect() }],
             bridge: vec!["name-box".into(), "formula-bar".into()],
             sheet_tabs: true,
             status: vec!["mode".into(), "aggregates".into()],

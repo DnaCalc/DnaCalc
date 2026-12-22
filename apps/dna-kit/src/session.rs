@@ -27,6 +27,7 @@ use dna_skin_runtime::commands::{
 };
 use leptos::prelude::*;
 use std::any::{Any, TypeId};
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::rc::Rc;
@@ -1999,7 +2000,7 @@ impl Session {
             .bind(layer, when, chord, command);
     }
 
-    pub fn set_key_tips(self, view: ViewId, tips: &'static [KeyTip]) {
+    pub fn set_key_tips(self, view: ViewId, tips: impl Into<Cow<'static, [KeyTip]>>) {
         self.inner().keymap.borrow_mut().set_key_tips(view, tips);
     }
 
@@ -2094,15 +2095,19 @@ impl Session {
                 && tip.key().eq_ignore_ascii_case(key)
         });
         if let Some(tip) = next {
+            let run = |id: &str| {
+                let args = serde_json::from_str(tip.args).unwrap_or_default();
+                let _ = self.run(&Invocation { command: CommandId::from(id), args });
+            };
             match tip.action {
                 KeyTipAction::Group => self.tip_path.set(Some(tip.path)),
                 KeyTipAction::Command(id) => {
                     self.dismiss_key_tips();
-                    let _ = self.command(id);
+                    run(id);
                 }
                 KeyTipAction::CommandGroup(id) => {
                     self.dismiss_key_tips();
-                    let _ = self.command(id);
+                    run(id);
                     self.tip_path.set(Some(tip.path));
                 }
                 KeyTipAction::QuickAccess => {
@@ -2458,6 +2463,13 @@ impl Session {
         }
         self.inner().alt_tap.set(false);
         if deck_keys && context.mode == InputMode::Ready && self.menu_key(input) {
+            return true;
+        }
+        if deck_keys && input.key == "F10" && !input.ctrl && !input.shift && !input.alt && !input.meta && !input.composing
+            && matches!(context.mode, InputMode::Ready | InputMode::KeyTips)
+            && untrack(|| self.document()).is_some_and(|document| document.manifest.chrome.ribbon.is_some())
+        {
+            self.toggle_key_tips();
             return true;
         }
         if component.is_some() && input.key == "Tab" && !input.ctrl && !input.alt && !input.meta {
