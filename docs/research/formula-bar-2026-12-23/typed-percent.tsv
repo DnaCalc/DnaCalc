@@ -41,10 +41,6 @@ space	on		0%	5 		0.05	0.05	Double	5%	0%
 space	on		0%	 5		5	5	Double	500%	0%	
 space	on		0%	5%%		5%%	5%%	String	5%%	0%	
 space	on		0%	1e5		1000	1000	Double	1.00E+03	0.00E+00	
-space	on		0%	٥		e	e	String	e	0%	
-space	on		0%	５				empty		0%	
-space	on		0%	५		k	k	String	k	0%	
-space	on		0%	５%		%	%	String	%	0%	
 space	on		0.00%	5		0.05	0.05	Double	5.00%	0.00%	
 space	on		0.00%	.5		0.5	0.5	Double	50.00%	0.00%	
 space	on		0.00%	0.5		0.005	0.005	Double	0.50%	0.00%	
@@ -87,10 +83,6 @@ space	on		0.00%	5 		0.05	0.05	Double	5.00%	0.00%
 space	on		0.00%	 5		5	5	Double	500.00%	0.00%	
 space	on		0.00%	5%%		5%%	5%%	String	5%%	0.00%	
 space	on		0.00%	1e5		1000	1000	Double	1.00E+03	0.00E+00	
-space	on		0.00%	٥		e	e	String	e	0.00%	
-space	on		0.00%	５				empty		0.00%	
-space	on		0.00%	५		k	k	String	k	0.00%	
-space	on		0.00%	５%		%	%	String	%	0.00%	
 space	on		0%;(0%)	5		0.05	0.05	Double	5%	0%;(0%)	
 space	on		0%;(0%)	.5		0.5	0.5	Double	50%	0%;(0%)	
 space	on		0%;(0%)	0.5		0.005	0.005	Double	1%	0%;(0%)	
@@ -133,10 +125,6 @@ space	on		0%;(0%)	5 		0.05	0.05	Double	5%	0%;(0%)
 space	on		0%;(0%)	 5		5	5	Double	500%	0%;(0%)	
 space	on		0%;(0%)	5%%		5%%	5%%	String	5%%	0%;(0%)	
 space	on		0%;(0%)	1e5		1000	1000	Double	100000%	0%;(0%)	
-space	on		0%;(0%)	٥		e	e	String	e	0%;(0%)	
-space	on		0%;(0%)	５				empty		0%;(0%)	
-space	on		0%;(0%)	५		k	k	String	k	0%;(0%)	
-space	on		0%;(0%)	５%		%	%	String	%	0%;(0%)	
 space	on		#,##0%	5		0.05	0.05	Double	,5%	#,##0%	
 space	on		#,##0%	.5		0.5	0.5	Double	,50%	#,##0%	
 space	on		#,##0%	0.5		0.005	0.005	Double	,1%	#,##0%	
@@ -179,10 +167,6 @@ space	on		#,##0%	5 		0.05	0.05	Double	,5%	#,##0%
 space	on		#,##0%	 5		5	5	Double	,500%	#,##0%	
 space	on		#,##0%	5%%		5%%	5%%	String	5%%	#,##0%	
 space	on		#,##0%	1e5		1000	1000	Double	100,000%	#,##0%	
-space	on		#,##0%	٥		e	e	String	e	#,##0%	
-space	on		#,##0%	５				empty		#,##0%	
-space	on		#,##0%	५		k	k	String	k	#,##0%	
-space	on		#,##0%	５%		%	%	String	%	#,##0%	
 space	on		General%	5		5	5	Double	5%	General\%	
 space	on		General%	.5		0.5	0.5	Double	0.5%	General\%	
 space	on		General%	0.5		0.5	0.5	Double	0.5%	General\%	
@@ -225,10 +209,6 @@ space	on		General%	5 		5	5	Double	5%	General\%
 space	on		General%	 5		5	5	Double	5%	General\%	
 space	on		General%	5%%		5%%	5%%	String	5%%	General\%	
 space	on		General%	1e5		100000	100000	Double	100000%	General\%	
-space	on		General%	٥		e	e	String	e	General\%	
-space	on		General%	５				empty		General\%	
-space	on		General%	५		k	k	String	k	General\%	
-space	on		General%	５%		%	%	String	%	General\%	
 space	on		0.0"%"	5		5	5	Double	5.0%	0.0"%"	
 space	on		0.0"%"	.5		0.5	0.5	Double	0.5%	0.0"%"	
 space	on		0.0"%"	0.5		0.5	0.5	Double	0.5%	0.0"%"	
@@ -271,10 +251,6 @@ space	on		0.0"%"	5 		5	5	Double	5.0%	0.0"%"
 space	on		0.0"%"	 5		5	5	Double	5.0%	0.0"%"	
 space	on		0.0"%"	5%%		5%%	5%%	String	5%%	0.0"%"	
 space	on		0.0"%"	1e5		100000	100000	Double	100000.0%	0.0"%"	
-space	on		0.0"%"	٥		e	e	String	e	0.0"%"	
-space	on		0.0"%"	５				empty		0.0"%"	
-space	on		0.0"%"	५		k	k	String	k	0.0"%"	
-space	on		0.0"%"	５%		%	%	String	%	0.0"%"	
 space	on		0.00	1/2		0.5	0.5	Double	0.50	0.00	
 space	on		0.00	5%		0.05	0.05	Double	0.05	0.00	
 space	on		0.00	5-		5-	5-	String	5-	0.00	
@@ -301,11 +277,6 @@ space	on		General	-5-		-5	-5	Double	-,5	#,##0
 space	on		General	--5		=--5	5	Double	5	General	
 space	on		General	(5)		-5	-5	Double	-5	General	
 space	on		General	5%		0.05	0.05	Double	5%	0%	
-space	on		General	٥		e	e	String	e	General	
-space	on		General	５				empty		General	
-space	on		General	५		k	k	String	k	General	
-space	on		General	５%		%	%	String	%	General	
-space	on		General	１/２				empty		General	
 space	on		# ?/?	1/2							NumberFormat refused
 space	on		# ?/?	5							NumberFormat refused
 space	on		# ?/?	5-							NumberFormat refused
@@ -353,10 +324,6 @@ space	on		@	5-		5-	5-	String	5-	@
 ,	on		0%	 5		5	5	Double	500%	0%	
 ,	on		0%	5%%		5%%	5%%	String	5%%	0%	
 ,	on		0%	1e5		1000	1000	Double	1.00E+03	0.00E+00	
-,	on		0%	٥		e	e	String	e	0%	
-,	on		0%	５				empty		0%	
-,	on		0%	५		k	k	String	k	0%	
-,	on		0%	５%		%	%	String	%	0%	
 ,	on		0.00%	5		0.05	0.05	Double	5.00%	0.00%	
 ,	on		0.00%	.5		0.5	0.5	Double	50.00%	0.00%	
 ,	on		0.00%	0.5		0.005	0.005	Double	0.50%	0.00%	
@@ -399,10 +366,6 @@ space	on		@	5-		5-	5-	String	5-	@
 ,	on		0.00%	 5		5	5	Double	500.00%	0.00%	
 ,	on		0.00%	5%%		5%%	5%%	String	5%%	0.00%	
 ,	on		0.00%	1e5		1000	1000	Double	1.00E+03	0.00E+00	
-,	on		0.00%	٥		e	e	String	e	0.00%	
-,	on		0.00%	５				empty		0.00%	
-,	on		0.00%	५		k	k	String	k	0.00%	
-,	on		0.00%	５%		%	%	String	%	0.00%	
 ,	on		0%;(0%)	5		0.05	0.05	Double	5%	0%;(0%)	
 ,	on		0%;(0%)	.5		0.5	0.5	Double	50%	0%;(0%)	
 ,	on		0%;(0%)	0.5		0.005	0.005	Double	1%	0%;(0%)	
@@ -445,10 +408,6 @@ space	on		@	5-		5-	5-	String	5-	@
 ,	on		0%;(0%)	 5		5	5	Double	500%	0%;(0%)	
 ,	on		0%;(0%)	5%%		5%%	5%%	String	5%%	0%;(0%)	
 ,	on		0%;(0%)	1e5		1000	1000	Double	100000%	0%;(0%)	
-,	on		0%;(0%)	٥		e	e	String	e	0%;(0%)	
-,	on		0%;(0%)	５				empty		0%;(0%)	
-,	on		0%;(0%)	५		k	k	String	k	0%;(0%)	
-,	on		0%;(0%)	５%		%	%	String	%	0%;(0%)	
 ,	on		#,##0%	5		0.05	0.05	Double	5%	#,##0%	
 ,	on		#,##0%	.5		0.5	0.5	Double	50%	#,##0%	
 ,	on		#,##0%	0.5		0.005	0.005	Double	1%	#,##0%	
@@ -491,10 +450,6 @@ space	on		@	5-		5-	5-	String	5-	@
 ,	on		#,##0%	 5		5	5	Double	500%	#,##0%	
 ,	on		#,##0%	5%%		5%%	5%%	String	5%%	#,##0%	
 ,	on		#,##0%	1e5		1000	1000	Double	100,000%	#,##0%	
-,	on		#,##0%	٥		e	e	String	e	#,##0%	
-,	on		#,##0%	５				empty		#,##0%	
-,	on		#,##0%	५		k	k	String	k	#,##0%	
-,	on		#,##0%	５%		%	%	String	%	#,##0%	
 ,	on		General%	5		5	5	Double	5%	General\%	
 ,	on		General%	.5		0.5	0.5	Double	0.5%	General\%	
 ,	on		General%	0.5		0.5	0.5	Double	0.5%	General\%	
@@ -537,10 +492,6 @@ space	on		@	5-		5-	5-	String	5-	@
 ,	on		General%	 5		5	5	Double	5%	General\%	
 ,	on		General%	5%%		5%%	5%%	String	5%%	General\%	
 ,	on		General%	1e5		100000	100000	Double	100000%	General\%	
-,	on		General%	٥		e	e	String	e	General\%	
-,	on		General%	５				empty		General\%	
-,	on		General%	५		k	k	String	k	General\%	
-,	on		General%	５%		%	%	String	%	General\%	
 ,	on		0.0"%"	5		5	5	Double	5.0%	0.0"%"	
 ,	on		0.0"%"	.5		0.5	0.5	Double	0.5%	0.0"%"	
 ,	on		0.0"%"	0.5		0.5	0.5	Double	0.5%	0.0"%"	
@@ -583,10 +534,6 @@ space	on		@	5-		5-	5-	String	5-	@
 ,	on		0.0"%"	 5		5	5	Double	5.0%	0.0"%"	
 ,	on		0.0"%"	5%%		5%%	5%%	String	5%%	0.0"%"	
 ,	on		0.0"%"	1e5		100000	100000	Double	100000.0%	0.0"%"	
-,	on		0.0"%"	٥		e	e	String	e	0.0"%"	
-,	on		0.0"%"	５				empty		0.0"%"	
-,	on		0.0"%"	५		k	k	String	k	0.0"%"	
-,	on		0.0"%"	５%		%	%	String	%	0.0"%"	
 ,	on		0.00	1/2		0.5	0.5	Double	0.50	0.00	
 ,	on		0.00	5%		0.05	0.05	Double	0.05	0.00	
 ,	on		0.00	5-		5-	5-	String	5-	0.00	
@@ -613,11 +560,6 @@ space	on		@	5-		5-	5-	String	5-	@
 ,	on		General	--5		=--5	5	Double	5	General	
 ,	on		General	(5)		-5	-5	Double	-5	General	
 ,	on		General	5%		0.05	0.05	Double	5%	0%	
-,	on		General	٥		e	e	String	e	General	
-,	on		General	５				empty		General	
-,	on		General	५		k	k	String	k	General	
-,	on		General	５%		%	%	String	%	General	
-,	on		General	１/２				empty		General	
 ,	on		# ?/?	1/2		0.5	0.5	Double	 1/2	# ?/?	
 ,	on		# ?/?	5		5	5	Double	5    	# ?/?	
 ,	on		# ?/?	5-		5-	5-	String	5-	# ?/?	
