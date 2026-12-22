@@ -11,7 +11,6 @@ use calcvba_symbol::manifest as sym;
 use std::{collections::BTreeMap, sync::Arc};
 mod cache;
 pub(crate) use cache::neutral::adapter_error;
-mod late_binding;
 pub(crate) mod spreadsheet;
 mod worksheet;
 pub use cache::{CodeCache, OwnedSession};
@@ -95,12 +94,6 @@ pub struct Module {
     worksheet_refusals: Vec<worksheet::Refusal>,
     spreadsheet_objects: bool,
     event_project: bool,
-    /// Whether the project reaches platform COM objects through its references.
-    com: bool,
-    /// Loaded `TypesOnly` descriptors for this project (dc-9brxh).
-    types_only: Arc<crate::typelib_table::TypeLibraryTable>,
-    /// The ProgIDs the project's source activates late-bound.
-    late: late_binding::LateBinding,
     /// Saved workbook components without a registered document instance.
     detached_workbooks: Vec<String>,
     /// The modules as compiled, when the project was compiled for the debugger.
@@ -434,8 +427,6 @@ impl Module {
         // Every public function of a document project is published. One whose signature or body
         // the owning typed route cannot carry runs on the dynamic runtime, as an add-in's or a
         // module's worksheet function does (OwnedSession::dynamic, dc-hsa5.12).
-        let late =
-            late_binding::LateBinding::of(manifest.modules.iter().map(|m| m.source.as_str()));
         let debug_modules = debug.then(|| {
             manifest
                 .modules
@@ -454,9 +445,6 @@ impl Module {
             worksheet_refusals: entries.refusals,
             spreadsheet_objects,
             event_project: events && automatic_events,
-            com: references.com,
-            types_only: references.types_only.clone(),
-            late,
             detached_workbooks: Vec::new(),
             debug_modules,
             context: context.clone(),

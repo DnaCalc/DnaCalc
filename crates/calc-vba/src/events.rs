@@ -116,8 +116,6 @@ pub struct ProjectReferences {
     pub(crate) compiler: Vec<calcvba_symbol::manifest::ProjectReference>,
     /// The reference names the platform's registered type libraries resolve.
     pub(crate) libraries: Vec<String>,
-    /// Whether calls reach platform COM objects (a native Windows build only).
-    pub(crate) com: bool,
     /// References unavailable to this compiler, named if compilation needs one.
     unavailable: Vec<String>,
     /// Whether the project uses the MSForms library, supplied by DNA Calc's descriptor.
@@ -194,7 +192,6 @@ impl ProjectReferences {
             return Ok(Self {
                 compiler,
                 libraries,
-                com: false,
                 unavailable,
                 msforms: project.lists_msforms(),
                 worksheet_controls: BTreeMap::new(),
@@ -220,7 +217,6 @@ impl ProjectReferences {
         Ok(Self {
             compiler,
             libraries,
-            com: !project.com_references().is_empty(),
             unavailable: Vec::new(),
             msforms: project.lists_msforms(),
             worksheet_controls: BTreeMap::new(),

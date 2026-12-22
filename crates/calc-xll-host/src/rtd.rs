@@ -836,8 +836,11 @@ impl RtdService for RtdClient {
             .declarations
             .values()
             .chain(state.replacement_calls.iter())
+            // Only a call with inputs contributes below. Test that first: an add-in without
+            // RTD declares every call too, and this runs once per call (dc-sr88m).
             .filter(|call| {
-                call.provider == provider
+                !call.inputs.is_empty()
+                    && call.provider == provider
                     && call.arguments.len() == arguments.len()
                     && call
                         .arguments
@@ -846,9 +849,7 @@ impl RtdService for RtdClient {
                         .all(|(a, b)| same_argument(a, b))
             })
             .collect();
-        let own = matching
-            .iter()
-            .any(|call| call.caller == caller && !call.inputs.is_empty());
+        let own = matching.iter().any(|call| call.caller == caller);
         // A framework can return a shared native cache before this caller ever
         // receives xlfRtd. Keep the observed sibling inputs conservatively when
         // no own declaration exists; never infer an input from a UDF answer.
