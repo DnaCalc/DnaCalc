@@ -93,6 +93,22 @@ impl api::Session for OwnedSession {
             .call_bound(handle(bound)?, args, max_steps)
             .map_err(error)
     }
+    fn call_bound_waiting(
+        &self,
+        bound: &api::BoundProcedure,
+        args: &[api::Variant],
+        max_steps: u64,
+    ) -> Result<api::CallProgress, api::Error> {
+        self.inner
+            .call_bound_waiting(handle(bound)?, args, max_steps)
+            .map_err(error)
+    }
+    fn resume_waiting(&self) -> Result<api::CallProgress, api::Error> {
+        self.inner.resume_waiting().map_err(error)
+    }
+    fn cancel_waiting(&self) {
+        self.inner.cancel_waiting();
+    }
     fn call_bound_reentrant(
         &self,
         bound: &api::BoundProcedure,

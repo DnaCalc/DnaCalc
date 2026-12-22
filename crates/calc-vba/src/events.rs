@@ -8,7 +8,7 @@ mod source;
 mod tests;
 pub use source::{
     EventReadContext, EventSource, ProcedureArg, ProcedureEntry, ProcedureError, ProcedureKind,
-    ParameterKind, ProcedureParameter, ProcedureResult,
+    FinishedRun, ParameterKind, PausedRun, ProcedureParameter, ProcedureResult, RunProgress,
 };
 pub(crate) use source::{
     callback_active, lease_is_active, record_event_refusal, record_event_unavailable,
