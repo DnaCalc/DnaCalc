@@ -3003,6 +3003,181 @@
    "key": "9",
    "ref": "dna:qat.slot",
    "keytip": "9"
+  },
+  {
+   "key": "09",
+   "ref": "dna:qat.slot",
+   "keytip": "0 9"
+  },
+  {
+   "key": "08",
+   "ref": "dna:qat.slot",
+   "keytip": "0 8"
+  },
+  {
+   "key": "07",
+   "ref": "dna:qat.slot",
+   "keytip": "0 7"
+  },
+  {
+   "key": "06",
+   "ref": "dna:qat.slot",
+   "keytip": "0 6"
+  },
+  {
+   "key": "05",
+   "ref": "dna:qat.slot",
+   "keytip": "0 5"
+  },
+  {
+   "key": "04",
+   "ref": "dna:qat.slot",
+   "keytip": "0 4"
+  },
+  {
+   "key": "03",
+   "ref": "dna:qat.slot",
+   "keytip": "0 3"
+  },
+  {
+   "key": "02",
+   "ref": "dna:qat.slot",
+   "keytip": "0 2"
+  },
+  {
+   "key": "01",
+   "ref": "dna:qat.slot",
+   "keytip": "0 1"
+  },
+  {
+   "key": "0a",
+   "ref": "dna:qat.slot",
+   "keytip": "0 A"
+  },
+  {
+   "key": "0b",
+   "ref": "dna:qat.slot",
+   "keytip": "0 B"
+  },
+  {
+   "key": "0c",
+   "ref": "dna:qat.slot",
+   "keytip": "0 C"
+  },
+  {
+   "key": "0d",
+   "ref": "dna:qat.slot",
+   "keytip": "0 D"
+  },
+  {
+   "key": "0e",
+   "ref": "dna:qat.slot",
+   "keytip": "0 E"
+  },
+  {
+   "key": "0f",
+   "ref": "dna:qat.slot",
+   "keytip": "0 F"
+  },
+  {
+   "key": "0g",
+   "ref": "dna:qat.slot",
+   "keytip": "0 G"
+  },
+  {
+   "key": "0h",
+   "ref": "dna:qat.slot",
+   "keytip": "0 H"
+  },
+  {
+   "key": "0i",
+   "ref": "dna:qat.slot",
+   "keytip": "0 I"
+  },
+  {
+   "key": "0j",
+   "ref": "dna:qat.slot",
+   "keytip": "0 J"
+  },
+  {
+   "key": "0k",
+   "ref": "dna:qat.slot",
+   "keytip": "0 K"
+  },
+  {
+   "key": "0l",
+   "ref": "dna:qat.slot",
+   "keytip": "0 L"
+  },
+  {
+   "key": "0m",
+   "ref": "dna:qat.slot",
+   "keytip": "0 M"
+  },
+  {
+   "key": "0n",
+   "ref": "dna:qat.slot",
+   "keytip": "0 N"
+  },
+  {
+   "key": "0o",
+   "ref": "dna:qat.slot",
+   "keytip": "0 O"
+  },
+  {
+   "key": "0p",
+   "ref": "dna:qat.slot",
+   "keytip": "0 P"
+  },
+  {
+   "key": "0q",
+   "ref": "dna:qat.slot",
+   "keytip": "0 Q"
+  },
+  {
+   "key": "0r",
+   "ref": "dna:qat.slot",
+   "keytip": "0 R"
+  },
+  {
+   "key": "0s",
+   "ref": "dna:qat.slot",
+   "keytip": "0 S"
+  },
+  {
+   "key": "0t",
+   "ref": "dna:qat.slot",
+   "keytip": "0 T"
+  },
+  {
+   "key": "0u",
+   "ref": "dna:qat.slot",
+   "keytip": "0 U"
+  },
+  {
+   "key": "0v",
+   "ref": "dna:qat.slot",
+   "keytip": "0 V"
+  },
+  {
+   "key": "0w",
+   "ref": "dna:qat.slot",
+   "keytip": "0 W"
+  },
+  {
+   "key": "0x",
+   "ref": "dna:qat.slot",
+   "keytip": "0 X"
+  },
+  {
+   "key": "0y",
+   "ref": "dna:qat.slot",
+   "keytip": "0 Y"
+  },
+  {
+   "key": "0z",
+   "ref": "dna:qat.slot",
+   "keytip": "0 Z"
   }
  ],
  "title_bar": [
