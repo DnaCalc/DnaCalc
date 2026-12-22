@@ -17,6 +17,9 @@ program, and the Windows app does not have one yet.
    claude mcp add --transport http dnacalc "<the address>"
    ```
 
+   The address is new each time you connect. If Claude Code says that `dnacalc` already exists, run
+   `claude mcp remove dnacalc` first.
+
 5. Tell the agent, in its own window, to work with the workbook and wait for your messages. From then on you can
    write in the workbook's chat.
 
