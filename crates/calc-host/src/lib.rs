@@ -188,6 +188,7 @@ pub use paste::{
 pub mod conditional;
 mod copy;
 mod entry;
+mod entry_format;
 mod facts;
 mod goal_seek;
 mod query;
@@ -213,6 +214,7 @@ pub use command::{CellEdit, CommandError, CommandReceipt, HostCommand, dispatch,
 pub use conditional::{BarLook, CellLook, ConditionalFormats, IconLook, LookColor};
 pub use copy::{COPY_LIMIT, CopyRefusal, CopySnapshot, PasteMode, check_destination};
 pub use shown::{shown_formula, shown_formula_text};
+pub use entry_format::TypedEntry;
 pub use entry::{EntryRefusal, interpret_entry, interpret_entry_in};
 pub use history::{Irreversible, IrreversibleReason, Selection};
 pub use runtime::window_table::WindowView;

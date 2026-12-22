@@ -58,6 +58,7 @@ mod worker {
         };
         hosted.host.enable_model_clock();
         hosted.set_local_clock(local_serial);
+        hosted.host.set_wall_clock(|| Some(local_serial()));
         let mut last = time.now();
         let drive = Closure::<dyn FnMut()>::new({
             let scope = scope.clone();

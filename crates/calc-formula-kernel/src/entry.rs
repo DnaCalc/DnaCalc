@@ -9,7 +9,7 @@
 //! The newer errors follow what Excel was measured to store for each typed error literal
 //! (calc-doc's `tests/fixtures/d1/excel-errors.json`).
 
-use calc_fml::{CalcEnvironment, read_number_text};
+use calc_fml::{CalcEnvironment, EntryFormat, read_entry_text};
 use calc_func::value::{EXCEL_TEXT_MAX_UTF16_CODE_UNITS, ExcelText, WorksheetErrorCode};
 use std::fmt;
 
@@ -35,10 +35,16 @@ pub enum EntryRefusal {
     },
     /// Excel may read the text as a number, date, time, percentage or currency under the locale's
     /// number formats, or as a number rounded to 15 significant digits, or (a leading `+` or `-`)
-    /// as a formula. That reading is not modelled (dc-b1l): with no locale profile, or where the
+    /// as a formula. That reading is not modelled (dc-g0n31): with no locale profile, or where the
     /// profile's reading is not modelled ([`interpret_entry_in`]).
     NumberShaped {
         /// Original entry text whose numeric interpretation is unavailable.
+        text: String,
+    },
+    /// The text starts with `+` or `-` and is no number. A person's entry may read it as a formula, which is not
+    /// modelled; a program's keeps it as text ([`program_entry_in`]).
+    Signed {
+        /// Original entry text.
         text: String,
     },
     /// Excel's formula entry refuses the formula by `rule` ([`calc_fml::check_entry`]), at `span`
@@ -65,7 +71,11 @@ impl fmt::Display for EntryRefusal {
             }
             EntryRefusal::NumberShaped { text } => write!(
                 f,
-                "Excel may read {text:?} as a number, date, time or formula under its locale; that reading is not modelled (dc-b1l)"
+                "Excel may read {text:?} as a number, date, time or formula under its locale; that reading is not modelled (dc-g0n31)"
+            ),
+            EntryRefusal::Signed { text } => write!(
+                f,
+                "Excel may read {text:?} as a formula; start it with = for a formula or with ' for text (dc-g0n31)"
             ),
             EntryRefusal::Rejected { rule, .. } => {
                 write!(f, "there's a problem with this formula: {rule}")
@@ -108,15 +118,73 @@ pub fn interpret_entry(text: &str) -> Result<Option<Entry>, EntryRefusal> {
 /// (2001-02-20), `12:30 PM` 0.5208..., while `1,000`, `$5` and `3/4/2020` stayed text. A reading
 /// that is not modelled (a date without a year when the host has no clock, say) is refused, as is
 /// a text starting with `+` or `-` that reads as no number, which Excel's entry may take for a
-/// formula. A plain number is cut to 15 significant digits ([`typed_number`]). The number
-/// format Excel gives such a cell (a date's, a percentage's) is not set.
+/// formula. A plain number is cut to 15 significant digits ([`typed_number`]). [`read_entry_in`]
+/// also gives the number format Excel gives such a cell.
 pub fn interpret_entry_in(
     text: &str,
     environment: Option<&CalcEnvironment>,
 ) -> Result<Option<Entry>, EntryRefusal> {
+    Ok(read_entry_in(text, environment)?.map(|(entry, _)| entry))
+}
+
+/// [`interpret_entry_in`], with the number format Excel gives a General cell the text is entered into. A
+/// formula's is General here: it follows from what the formula calls and reads (dc-lsljd).
+pub fn read_entry_in(
+    text: &str,
+    environment: Option<&CalcEnvironment>,
+) -> Result<Option<(Entry, EntryFormat)>, EntryRefusal> {
     if text.is_empty() {
         return Ok(None);
     }
+    if is_plain_number(text) {
+        // An exponent gives the scientific format, also where the number is out of range and the text
+        // stays: 1.7976931348623157E+308 and 5E-324 (dc-ye8dd).
+        let format = if text.contains(['e', 'E']) { EntryFormat::Code("0.00E+00") } else { EntryFormat::General };
+        return match typed_number(text) {
+            Some(number) => Ok(Some((Entry::Number(number), format))),
+            None => Ok(Some((cell_text(text)?, format))),
+        };
+    }
+    if let Some(entry) = unmarked_entry(text)? {
+        return Ok(Some((entry, EntryFormat::General)));
+    }
+    if let Some(environment) = environment.filter(|environment| environment.profile.is_some()) {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let refused = || EntryRefusal::NumberShaped {
+            text: text.to_owned(),
+        };
+        return match read_entry_text(&units, environment) {
+            Ok(Some((number, format))) if number.is_finite() => Ok(Some((Entry::Number(number), format))),
+            Ok(Some(_)) | Err(()) => Err(refused()),
+            Ok(None) if text.len() > 1 && text.starts_with(['+', '-']) => {
+                Err(EntryRefusal::Signed { text: text.to_owned() })
+            }
+            Ok(None) => Ok(Some((cell_text(text)?, EntryFormat::General))),
+        };
+    }
+    if number_shaped(text) {
+        return Err(EntryRefusal::NumberShaped {
+            text: text.to_owned(),
+        });
+    }
+    Ok(Some((cell_text(text)?, EntryFormat::General)))
+}
+
+/// [`read_entry_in`] for a text a program puts in a cell (Range.Formula, Range.Value): `+abc`, `-A1`, `--5` and
+/// `-1:30` stay text (Excel 16.0.20625, docs/research/entry-formats-2026-12-22/literals.tsv).
+pub fn program_entry_in(
+    text: &str,
+    environment: Option<&CalcEnvironment>,
+) -> Result<Option<(Entry, EntryFormat)>, EntryRefusal> {
+    match read_entry_in(text, environment) {
+        Err(EntryRefusal::Signed { .. }) => Ok(Some((cell_text(text)?, EntryFormat::General))),
+        other => other,
+    }
+}
+
+/// The entry of a text that no locale reads differently: a formula, a forced text, a logical or an error
+/// literal.
+fn unmarked_entry(text: &str) -> Result<Option<Entry>, EntryRefusal> {
     if let Some(formula) = text.strip_prefix('=') {
         if formula.is_empty() {
             return Err(EntryRefusal::EmptyFormula);
@@ -141,34 +209,7 @@ pub fn interpret_entry_in(
     if text.eq_ignore_ascii_case("FALSE") {
         return Ok(Some(Entry::Logical(false)));
     }
-    if let Some(error) = error_literal(text) {
-        return Ok(Some(error));
-    }
-    if is_plain_number(text) {
-        return match typed_number(text) {
-            Some(number) => Ok(Some(Entry::Number(number))),
-            None => cell_text(text).map(Some),
-        };
-    }
-    if let Some(environment) = environment.filter(|environment| environment.profile.is_some()) {
-        let units: Vec<u16> = text.encode_utf16().collect();
-        let refused = || EntryRefusal::NumberShaped {
-            text: text.to_owned(),
-        };
-        return match read_number_text(&units, environment) {
-            Ok(Some(number)) if number.is_finite() => Ok(Some(Entry::Number(number))),
-            Ok(Some(_)) => Err(refused()),
-            Ok(None) if text != "-" && text.starts_with(['+', '-']) => Err(refused()),
-            Ok(None) => cell_text(text).map(Some),
-            Err(()) => Err(refused()),
-        };
-    }
-    if number_shaped(text) {
-        return Err(EntryRefusal::NumberShaped {
-            text: text.to_owned(),
-        });
-    }
-    cell_text(text).map(Some)
+    Ok(error_literal(text))
 }
 
 /// The entry of a formula `text` (with its `=`) that Excel's entry has read: as typed in A1

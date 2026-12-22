@@ -22070,10 +22070,37 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("selecting wrote nothing", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    // dc-lsljd, dc-ye8dd: the browser has a clock, for TODAY and for a date without its year.
+    Case {
+        name: "Typed percentages, dates and formulas take the number format Excel gives them",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Into("formula-bar", "50%"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A2")),
+            Action::Into("formula-bar", "1/2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A3")),
+            Action::Into("formula-bar", "=TODAY()"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A4")),
+            Action::Into("formula-bar", "=A1+1"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A4]", "150%")),
+            Action::Click("[data-cell=A2]"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", "50%"),
+            Check::Js("1/2 is a day of the clock's year", "/^0?[12]-(Jan|Feb)$/.test(document.querySelector('[data-cell=A2]').textContent.trim())"),
+            Check::Js("today shows as a date of this year", "(() => { \
+                const shown = document.querySelector('[data-cell=A3]').textContent; \
+                return /[-/.]/.test(shown) && shown.includes(String(new Date().getFullYear())); })()"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 577;
+const DIALOG_CASES: usize = 578;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -26582,4 +26609,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-conditional-marks", 574),
     dialog_single_case("classic-conditional-new-look", 575),
     dialog_single_case("contextual-targets", 576),
+    dialog_single_case("typed-formats", 577),
 ];
