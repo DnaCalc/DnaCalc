@@ -58,6 +58,7 @@ members = [
     "platform/calc-xll-shim",
     "tools/calc-verdict",
     "tools/com-descriptor",
+    "tools/smart-fuzz",
     "tools/touchstone-client",
     "tools/xtask",
     "tools/xtask-harness",

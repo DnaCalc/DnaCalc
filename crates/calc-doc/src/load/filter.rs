@@ -1,10 +1,13 @@
 //! Read the supported filter forms; unknown source is retained and makes editing unavailable.
+use super::conditional::X14_NAMESPACE;
 use super::{Events, LoadError, MAIN_NAMESPACE, address};
 use crate::xml::{XmlElement, XmlEvent};
 use calc_doc_model::value::{CellKey, GridArea, SheetId};
 use calc_doc_model::{AutoFilter, FilterCriteria, FilterOperator, FilterPredicate};
 use std::collections::BTreeSet;
 pub(crate) const VISIBILITY: &str = "urn:dnacalc:autofilter-visibility:v1";
+/// The markup-compatibility namespace.
+pub(crate) const COMPATIBILITY: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 fn known(e: &XmlElement, names: &[&str]) -> bool {
     e.attributes
         .iter()
@@ -56,6 +59,50 @@ fn content(events: &mut Events<'_>) -> Result<Option<XmlEvent>, LoadError> {
             event => return Ok(event),
         }
     }
+}
+
+/// The filter by an icon of a set that Excel 2010 added: `x14:iconFilter` as the only content of the `mc:Choice`
+/// ([MS-XLSX] 2.2.4.5). The `mc:Fallback` is for older readers. Any other content gives `None`.
+fn extension_icon(events: &mut Events<'_>) -> Result<Option<FilterCriteria>, LoadError> {
+    let mut found = None;
+    let mut unread = false;
+    loop {
+        match content(events)? {
+            Some(XmlEvent::Start(e)) if e.name.is(COMPATIBILITY, "Choice") => loop {
+                match content(events)? {
+                    Some(XmlEvent::Start(e)) if e.name.is(X14_NAMESPACE, "iconFilter") => {
+                        let index = e.attribute("iconId").and_then(|v| v.parse::<u32>().ok());
+                        unread |= !known(&e, &["iconSet", "iconId"]) || found.is_some();
+                        match (e.attribute("iconSet"), index) {
+                            (Some(set), Some(index @ 0..5)) if set != "NoIcons" => {
+                                found = Some(FilterCriteria::Icon {
+                                    set: set.to_owned(),
+                                    index: Some(index),
+                                });
+                            }
+                            _ => unread = true,
+                        }
+                        leaf(events, &mut unread)?;
+                    }
+                    Some(XmlEvent::Start(_)) => {
+                        unread = true;
+                        events.skip()?;
+                    }
+                    Some(XmlEvent::End(_)) => break,
+                    Some(XmlEvent::Text(_)) => unread = true,
+                    None => return Err(events.invalid("the filter choice ends unexpectedly")),
+                }
+            },
+            Some(XmlEvent::Start(e)) => {
+                unread |= !e.name.is(COMPATIBILITY, "Fallback");
+                events.skip()?;
+            }
+            Some(XmlEvent::End(_)) => break,
+            Some(XmlEvent::Text(_)) => unread = true,
+            None => return Err(events.invalid("the filter alternatives end unexpectedly")),
+        }
+    }
+    Ok(found.filter(|_| !unread))
 }
 
 pub(super) fn read(
@@ -226,6 +273,14 @@ pub(super) fn read(
                                 filter.unsupported = true;
                             }
                             leaf(events, &mut filter.unsupported)?;
+                        }
+                        Some(XmlEvent::Start(e)) if e.name.is(COMPATIBILITY, "AlternateContent") => {
+                            match extension_icon(events)? {
+                                Some(icon) => {
+                                    filter.unsupported |= criteria.replace(icon).is_some();
+                                }
+                                None => filter.unsupported = true,
+                            }
                         }
                         Some(XmlEvent::Start(e)) if e.name.is(MAIN_NAMESPACE, "top10") => {
                             filter.unsupported |=

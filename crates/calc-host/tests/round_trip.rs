@@ -20710,6 +20710,45 @@ fn dc_971p_37__color_refusals_keep_styles_criteria_and_visibility_atomic() {
     assert_eq!(book.host().styles(), &styles);
 }
 
+/// A filter by a star in the form of [MS-XLSX] 2.2.4.5 is read, beside its fallback for older readers. Another filter
+/// in that form stays unread and as it was.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_q4i5y__a_filter_by_an_icon_of_excel_2010_is_read() {
+    let open = |choice: &str| {
+        let raw = format!(
+            "<autoFilter ref=\"A1:A4\"><filterColumn colId=\"0\"><mc:AlternateContent \
+             xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><mc:Choice Requires=\"x14\" \
+             xmlns:x14=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main\">{choice}</mc:Choice>\
+             <mc:Fallback><customFilters><customFilter val=\"\"/></customFilters></mc:Fallback>\
+             </mc:AlternateContent></filterColumn></autoFilter>"
+        );
+        let mut book = session(&package_with_part_from(
+            &calc_host::blank_package(),
+            "xl/worksheets/sheet1.xml",
+            |xml| xml.replace("</worksheet>", &format!("{raw}</worksheet>")),
+        ));
+        let sheet = book.host().sheets()[0].id();
+        let filter = book.host().model().definitions().auto_filter(sheet).cloned().unwrap();
+        assert!(enter(&mut book, at(sheet, "D1"), "42").accepted());
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved).unwrap();
+        (filter, part_text(&saved, "xl/worksheets/sheet1.xml").contains(&raw))
+    };
+    let (stars, _) = open("<x14:iconFilter iconSet=\"3Stars\" iconId=\"1\"/>");
+    assert!(!stars.unsupported);
+    assert_eq!(format!("{:?}", stars.columns), "{1: Icon { set: \"3Stars\", index: Some(1) }}");
+    for other in [
+        "<x14:iconFilter iconSet=\"NoIcons\" iconId=\"0\"/>",
+        "<x14:iconFilter iconSet=\"3Stars\"/>",
+        "<x14:customFilters><x14:customFilter val=\"1\"/></x14:customFilters>",
+        "",
+    ] {
+        let (filter, kept) = open(other);
+        assert!(filter.unsupported && kept, "{other}");
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_37__invalid_imported_color_reference_stays_opaque_and_retained() {
