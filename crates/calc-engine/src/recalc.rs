@@ -95,8 +95,7 @@ use calc_doc_model::{
     ArrayKind, AuthoredRevision, Axis, CellInput, FormulaText, IterationSettings, ModelRoot,
 };
 use calc_fml::reference::{
-    CellRun, FormulaAnchor, ReferenceNotation, ReferenceReader, ReferenceShape,
-    template_placement_key,
+    CellRun, FormulaAnchor, ReferenceNotation, ReferenceReader, ReferenceShape, formula_template,
 };
 use calc_fml::{
     CompiledPlan, EvalFault, EvalScratch, EvaluationObserver, EvaluationReport, ExecutedCall,
@@ -3539,18 +3538,24 @@ fn bind<'a>(
             match decoded {
                 Err(_) => Binding::Refused(NotModeled::FormulaText),
                 Ok(chars) => {
-                    let key =
-                        template_placement_key(&chars, source_anchor).map(|(key, independent)| {
-                            position_independent = independent;
-                            (
-                                at.sheet(),
-                                calc_doc_model::SemanticTemplateKey {
-                                    normalized_ir: key.into(),
-                                    placement: calc_doc_model::TemplatePlacement::Cell,
-                                    evaluation: form,
-                                },
-                            )
-                        });
+                    let key = formula_template(&chars, source_anchor).map(|template| {
+                        // `[Qty]` is read in the table around the formula, so that table is part
+                        // of the key, and the text alone never stands for the plan (dc-05w1k).
+                        position_independent =
+                            template.position_independent && !template.reads_own_table;
+                        let mut normalized = template.key;
+                        if template.reads_own_table {
+                            normalized.push_str(&own_table_key(inputs, source_anchor.cell()));
+                        }
+                        (
+                            at.sheet(),
+                            calc_doc_model::SemanticTemplateKey {
+                                normalized_ir: normalized.into(),
+                                placement: calc_doc_model::TemplatePlacement::Cell,
+                                evaluation: form,
+                            },
+                        )
+                    });
                     let prior = key
                         .as_ref()
                         .filter(|_| !unbound)
@@ -3632,6 +3637,25 @@ fn bind<'a>(
         .set_prerequisites(inputs, node, prerequisites)
         .expect("the snapshot is at the state's revision, the node is live, and every sheet came from the snapshot");
     state.bindings.insert(node, binding);
+}
+
+/// The table that holds the formula at `at`, as a part of its template key: the area, which no two
+/// tables of a sheet share, or nothing outside every table.
+fn own_table_key(inputs: &ModelRoot, at: CellKey) -> String {
+    let tables = inputs.definitions().tables();
+    match tables.iter().find(|table| table.area.contains(at)) {
+        Some(table) => {
+            let (first, last) = (table.area.first(), table.area.last());
+            format!(
+                "\u{2}{},{}:{},{}",
+                first.row(),
+                first.column(),
+                last.row(),
+                last.column()
+            )
+        }
+        None => "\u{2}".to_owned(),
+    }
 }
 
 /// Binds the cell `at` of a what-if data table: it reads its formula cell, the cells its row and

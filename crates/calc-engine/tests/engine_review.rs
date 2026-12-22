@@ -247,7 +247,6 @@ fn b1(names: [&str; 3], tracing: bool) -> (CalcValue, CalcValue) {
 }
 
 #[test]
-#[ignore = "dc-05w1k"]
 fn b1__two_spans_do_not_share_a_binding() {
     let expected = (n(6.0), n(5.0));
     assert_eq!(b1(["Ja", "Fe", "Ma"], false), expected, "control names");
@@ -257,7 +256,6 @@ fn b1__two_spans_do_not_share_a_binding() {
 
 /// B2: an unqualified structured reference belongs to the table that holds its formula.
 #[test]
-#[ignore = "dc-05w1k"]
 fn b2__each_table_reads_its_own_column() {
     let (ids, entries) = sheets(&["F"]);
     let f = ids[0];
@@ -283,6 +281,108 @@ fn b2__each_table_reads_its_own_column() {
         (n(7.0), n(19.0))
     );
     assert_eq!(state.dependents_at(&root, at(f, 2, 4)), [at(f, 2, 5)]);
+}
+
+/// B1: an edit reaches only the span that holds its sheet.
+#[test]
+fn b1__an_edit_reaches_only_its_own_span() {
+    let (ids, entries) = sheets(&["A", "B", "C", "F"]);
+    let f = ids[3];
+    let (first, second) = (at(f, 5, 5), at(f, 5, 6));
+    let mut cells: Cells = (0..3)
+        .map(|sheet| (at(ids[sheet], 1, 1), number(sheet as f64 + 1.0)))
+        .collect();
+    cells.push((first, formula("SUM(A:C!$A$1)")));
+    cells.push((second, formula("SUM(B:C!$A$1)")));
+    let root = root(entries, cells, none());
+    let mut state = EngineState::new(&root);
+    recalc(&mut state, &root);
+    assert_eq!(state.dependents_at(&root, at(ids[0], 1, 1)), [first]);
+    assert_eq!(
+        state.dependents_at(&root, at(ids[1], 1, 1)),
+        [first, second]
+    );
+    let root = edit(&mut state, &root, vec![set(at(ids[0], 1, 1), number(10.0))]);
+    recalc(&mut state, &root);
+    assert_eq!(
+        (value(&state, first), value(&state, second)),
+        (n(15.0), n(5.0))
+    );
+}
+
+/// B1, the same fault in a trimmed range: `A.:.A` moves with its formula, and the same text in
+/// the next column still reads column A.
+#[test]
+fn b1__a_trimmed_column_is_read_from_its_own_formula() {
+    let (ids, entries) = sheets(&["S"]);
+    let s = ids[0];
+    let (first, second) = (at(s, 1, 4), at(s, 1, 5));
+    let cells = vec![
+        (at(s, 1, 1), number(7.0)),
+        (at(s, 1, 2), number(19.0)),
+        (first, formula("SUM(A.:.A)")),
+        (second, formula("SUM(A.:.A)")),
+    ];
+    let root = root(entries, cells, none());
+    let mut state = EngineState::new(&root);
+    recalc(&mut state, &root);
+    assert_eq!(
+        (value(&state, first), value(&state, second)),
+        (n(7.0), n(7.0))
+    );
+}
+
+/// B2: this-row selectors down two tables, and an edit in the second one.
+#[test]
+fn b2__this_row_selectors_stay_in_their_table() {
+    for sales_first in [true, false] {
+        let (ids, entries) = sheets(&["F"]);
+        let f = ids[0];
+        let (sales, returns) = if sales_first { (1, 4) } else { (4, 1) };
+        let mut cells: Cells = Vec::new();
+        for (left, base) in [(sales, 7.0), (returns, 19.0)] {
+            cells.push((at(f, 1, left), text("Qty")));
+            cells.push((at(f, 1, left + 1), text("Total")));
+            for row in 2..4 {
+                cells.push((at(f, row, left), number(base + f64::from(row))));
+                cells.push((at(f, row, left + 1), formula("[@Qty]*2")));
+            }
+        }
+        let tables = vec![
+            table(
+                1,
+                "Sales",
+                area(f, 1, sales, 3, sales + 1),
+                &["Qty", "Total"],
+            ),
+            table(
+                2,
+                "Returns",
+                area(f, 1, returns, 3, returns + 1),
+                &["Qty", "Total"],
+            ),
+        ];
+        let root = root(entries, cells, Definitions::new(vec![], vec![], tables, []));
+        let mut state = EngineState::new(&root);
+        recalc(&mut state, &root);
+        let totals = |state: &EngineState| {
+            [
+                (2, sales + 1),
+                (3, sales + 1),
+                (2, returns + 1),
+                (3, returns + 1),
+            ]
+            .map(|(row, column)| value(state, at(f, row, column)))
+        };
+        assert_eq!(totals(&state), [n(18.0), n(20.0), n(42.0), n(44.0)]);
+        let root = edit(
+            &mut state,
+            &root,
+            vec![set(at(f, 3, returns), number(100.0))],
+        );
+        recalc(&mut state, &root);
+        assert_eq!(totals(&state), [n(18.0), n(20.0), n(42.0), n(200.0)]);
+    }
 }
 
 /// R1: a copied formula keeps its sheet span and its trim markers.
