@@ -23002,10 +23002,22 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Attr("[data-cell=A1]", "data-filter-header", "true"),
         ],
     },
+    // dc-1vsn6.6 item 2: the window checks what its views ask of it after the first frame, and says what it found.
+    Case {
+        name: "the window checks its views when it starts and finds nothing missing",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Wait(Check::Js(
+                "the check ran on Classic and found no fault",
+                "(found => !!found && found.views.includes('classic') && found.faults.length === 0)(__dnaProbe().composition)",
+            )),
+        ],
+        checks: &[Check::Js("no view outside the window's own was checked", "__dnaProbe().composition.views.every(view => !view.startsWith('custom.'))")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 598;
+const DIALOG_CASES: usize = 599;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -27535,4 +27547,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-typed-sign", 595),
     dialog_single_case("classic-view-switches", 596),
     dialog_single_case("protected-filter", 597),
+    dialog_single_case("start-check", 598),
 ];
