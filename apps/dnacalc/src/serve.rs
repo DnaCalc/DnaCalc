@@ -8,9 +8,10 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use calc_addin_host::Document;
 use calc_macro_security::{MacroPolicy, MacroSecurity, SERVE_MACRO_LEVEL_FLAG};
 use calc_platform_desktop::assets::{self, Assets};
+use calc_platform_desktop::loopback::{read_header, secret};
 use std::{
     collections::BTreeMap,
-    io::{Read, Write},
+    io::Write,
     net::{Ipv4Addr, TcpListener, TcpStream},
     path::Path,
     rc::Rc,
@@ -31,7 +32,6 @@ const BRIDGE: &str = include_str!("../../dna-calc-preview/web/desktop-bridge.js"
 const USERFORM_SCRIPT: &str = include_str!("../../dna-calc-preview/web/userform.js");
 /// The mark of a UserForm message on the socket, both ways.
 const FORM_MARK: &str = "@form\u{2}";
-const MAX_HEADER: usize = 16 * 1024;
 static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
 const STACK: usize = 256 * 1024 * 1024;
 const NO_DOCUMENT: Document<'static> = Document {
@@ -102,12 +102,6 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
 }
 
 /// The part of an address that nobody can guess.
-fn secret() -> Result<String, String> {
-    let mut secret = [0u8; 32];
-    getrandom::fill(&mut secret).map_err(|_| "the operating system could not supply a random URL")?;
-    Ok(secret.iter().map(|byte| format!("{byte:02x}")).collect())
-}
-
 fn read_page(dir: &Path) -> Result<Assets, String> {
     let mut files = Vec::new();
     for entry in std::fs::read_dir(dir).map_err(|e| format!("cannot read page directory: {e}"))? {
@@ -298,22 +292,8 @@ fn write_response(
 }
 
 fn connection(mut stream: TcpStream, policy: &Policy) -> Result<(), String> {
-    stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .map_err(|e| e.to_string())?;
-    stream
-        .set_write_timeout(Some(Duration::from_secs(30)))
-        .map_err(|e| e.to_string())?;
-    stream.set_nodelay(true).map_err(|e| e.to_string())?;
-    // Read only the HTTP header: the WebSocket decoder must see all subsequent frame bytes.
-    let mut header = Vec::new();
-    while !header.ends_with(b"\r\n\r\n") && header.len() < MAX_HEADER {
-        let mut byte = [0];
-        stream
-            .read_exact(&mut byte)
-            .map_err(|_| "incomplete HTTP header")?;
-        header.push(byte[0]);
-    }
+    // The WebSocket decoder must see every byte after the header.
+    let header = read_header(&mut stream)?;
     let mut slots = [httparse::EMPTY_HEADER; 64];
     let mut request = httparse::Request::new(&mut slots);
     let complete = request
@@ -339,7 +319,7 @@ fn connection(mut stream: TcpStream, policy: &Policy) -> Result<(), String> {
             .map_err(|error| error.to_string());
     }
     if path.starts_with(agent::PATH) {
-        return agent::connection(stream, &request, complete, path, policy);
+        return agent::connection(stream, &request, complete, policy);
     }
     let name = path.strip_prefix(&policy.prefix);
     let origin_count = request
@@ -1108,6 +1088,7 @@ fn relay(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Read;
     #[cfg(target_os = "linux")]
     use crate::native_addin_fixture;
     use tungstenite::client::IntoClientRequest;

@@ -15,6 +15,11 @@ calc-macro-security = { path = "../../crates/calc-macro-security" }
 # The add-in surrogate's envelope (surrogate.rs): its incarnation and, in the tests, its link ends.
 calc-surrogate-wire = { path = "../../crates/calc-surrogate-wire" }
 
+# Requests of other programs on this computer (loopback.rs, dc-h4a7g).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+getrandom = "=0.4.3"
+httparse = "=1.10.1"
+
 # The physical core count (GetLogicalProcessorInformation) for the default number of recalculation
 # threads. windows-sys is already in the workspace lock.
 #

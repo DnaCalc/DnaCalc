@@ -3,12 +3,12 @@
 DNA Calc calls no AI service. If you run an agent program of your own, you can let it in to the workbook you have
 open. It can read the workbook, talk with you in the chat and propose changes. You accept or dismiss each proposal.
 
-This works when DNA Calc runs on your computer with `dnacalc serve`. The page on the website has no way in for a
-program, and the Windows app does not have one yet.
+This works in the Windows app, and when DNA Calc runs on your computer with `dnacalc serve`. The page on the website
+has no way in for a program.
 
 ## Connect it
 
-1. Start `dnacalc serve` and open the address it prints.
+1. Start the Windows app, or start `dnacalc serve` and open the address it prints.
 2. Make an Agentic view: Arrange views in the view menu, then a new view from Agentic. Any view with the Chat part works too.
 3. Press **Connect your agent** above the chat. An address appears, such as `http://127.0.0.1:8123/agent/…`.
 4. Give that address to your agent program as an MCP server over HTTP. For Claude Code:
@@ -40,7 +40,8 @@ to the agent: `accept`, `dismiss`, `undo` and `go to B5`.
 - It can read every sheet of the workbook, hidden ones too. What it reads goes where your agent program sends it, often
   to an AI service. Connect it only to a workbook that may go there.
 - The address works on your computer only, for this workbook only. Anyone who has it can do what the table says, so
-  keep it to yourself. It ends when you press **Disconnect**, open another workbook in the window, or stop the server.
+  keep it to yourself. It ends when you press **Disconnect**, open another workbook in the window, or close
+  DNA Calc.
 - A proposal that no longer fits, because you changed its cells since, cannot be accepted. Ask for a new one.
 
 The conversation is not saved with the workbook. Accepted proposals are recorded in the workbook's agent trail unless
