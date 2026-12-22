@@ -166,6 +166,7 @@ mod browser {
             dna_view_notebook::install(&mut registry);
             dna_view_map::install(&mut registry);
             dna_view_app::install(&mut registry);
+            dna_shell::workbook::install_blocks(&mut registry);
             let _ = ready.set_attribute("data-dnacalc-preview-ready", "true");
             state.install(vec![ViewCommand::global(SAVE_COPY, "Download a copy", &[], move |_| {
                 state.save_copy(move |result| {
