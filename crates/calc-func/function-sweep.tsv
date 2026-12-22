@@ -11,7 +11,7 @@ PROPER	Text functions	ticked	neon				ticked by rule.py before 2026-12-22: Neon: 
 UPPER	Text functions	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (12-text-functions)
 CONCAT	Text functions	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (B25-distributions)
 CODE	Text functions	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T12-text-functions)
-TEXTSPLIT	Text	repair	astra			dc-mdn6p.1	rework, special-casing clear: Incorrect singleton scalarization and an unresolved oversize-cell limit. See docs/research/function-sweep-2026-12/text.md
+TEXTSPLIT	Text	check	claude			dc-mdn6p.1	repaired in d0cea7450 (a result of one cell stays an array, 175 fresh Excel answers) and 4f4cfc3c9 (a text over 32,767 units is #VALUE!, 49 answers, docs/research/function-sweep-2026-12/textsplit-long-text.md)
 TEXTJOIN	Text	check	astra			dc-mdn6p.1	leave, special-casing none: Existing join and limit behavior is supported, isolate the nested WRAPROWS refusal. See docs/research/function-sweep-2026-12/text.md
 FIND	Text	check	astra			dc-mdn6p.1	check, special-casing none: Character-boundary search is sound on available evidence, nested long concatenation remains unanswered. See docs/research/function-sweep-2026-12/text.md
 LEFT	Text	repair	astra			dc-mdn6p.1	check, special-casing doubtful: Verify the terminal-high-surrogate fallback and compatibility-version independence. See docs/research/function-sweep-2026-12/text.md
