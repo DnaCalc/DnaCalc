@@ -1681,6 +1681,15 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         })
         .when("mode:ready && writable")
         .state(StateBinding::Gridlines),
+        ViewCommand::new(view, "grid.toggle-headings", "Toggle Headings", &[], move |_| {
+            let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
+                return Err("No worksheet is selected.".into());
+            };
+            session.operate(Operation::ToggleHeadings { workbook: stamp.workbook, sheet: Sheet(at.0, at.1) }, None);
+            Ok(())
+        })
+        .when("mode:ready && writable")
+        .state(StateBinding::Headings),
         sheet_view("grid.view-normal", "Normal View", calc_skin::SheetViewMode::Normal),
         sheet_view("grid.view-page-layout", "Page Layout View", calc_skin::SheetViewMode::PageLayout),
         sheet_view("grid.view-page-break-preview", "Page Break Preview", calc_skin::SheetViewMode::PageBreakPreview),
@@ -3116,6 +3125,7 @@ fn worksheet(
                         }
                     });
                 }
+                let hide_headings = geometry.as_ref().is_some_and(|g| g.hide_headings);
                 let hide_gridlines = geometry.as_ref().is_some_and(|g| g.show_grid_lines == Some(false));
                 let show_formulas = geometry.as_ref().is_some_and(|g| g.show_formulas);
                 let show_drawing_objects = geometry.as_ref().is_some_and(|g| !g.hide_drawing_objects);
@@ -3128,7 +3138,7 @@ fn worksheet(
                 let page_breaks = geometry.as_ref().and_then(|g| g.page_breaks.clone()).unwrap_or_default();
                 // The row headings fit the largest row number this window shows (dc-971p.43.3).
                 let layout = geometry.as_ref().map(|g| headings::excel_headings(
-                    display_metrics(g), g.default_digit_px, *widest_row))
+                    display_metrics(g), g.default_digit_px, *widest_row, !g.hide_headings))
                     .unwrap_or_default();
                 let digit = headings::digit(geometry.as_ref().map_or(7., |g| g.default_digit_px));
                 let heading_digit = format!("{digit}px");
@@ -3672,7 +3682,7 @@ fn worksheet(
                         style:margin-inline-start=move || space.map(|space| pixels(space.get().0))
                         style:margin-block-start=move || space.map(|space| pixels(space.get().1))>
                     <table role="grid" aria-label="Worksheet" aria-rowcount="1048576" aria-colcount="16384"
-                        class:dna-sheet-gridlines-hidden=hide_gridlines class:dna-sheet-paned=paned
+                        class:dna-sheet-gridlines-hidden=hide_gridlines class:dna-sheet-headings-hidden=hide_headings class:dna-sheet-paned=paned
                         style=table_style data-view-mode=view_mode
                         data-pane-top=paned.then(|| (layout.header_h + layout.row_start(frozen_rows + 1)).to_string())
                         data-pane-left=paned.then(|| (layout.header_w + layout.col_start(frozen_columns + 1)).to_string())>

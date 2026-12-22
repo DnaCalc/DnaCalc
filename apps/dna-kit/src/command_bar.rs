@@ -695,16 +695,28 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
         .into_any(),
         NodeKind::List => {
             let choices = StoredValue::new(node.choices.clone());
-            let current = move || match look().value {
-                Reading::Known(StateValue::Text(text)) => Some(Value::String(text)),
-                Reading::Known(StateValue::Number(number)) => Some(json!(number)),
-                _ => None,
-            };
             let picked = id.clone();
+            // The choice that is the selection's value is shown, compared as a box compares it (18 in a
+            // document is 18.0 from the workbook). A value that is none of the choices shows none chosen,
+            // where a select by itself would show its first. While the value is not known (the command
+            // tells none, or the selected cells differ) the list is left as it is.
+            let list = NodeRef::<leptos::html::Select>::new();
+            Effect::new(move |_| {
+                let Reading::Known(value) = look().value else { return };
+                let text = match value {
+                    StateValue::Text(text) => text,
+                    StateValue::Number(number) => number.to_string(),
+                };
+                let plain = |value: &Value| value.as_str().map_or_else(|| value.to_string(), str::to_owned);
+                let at = choices.with_value(|choices| choices.iter().position(|choice| plain(&choice.value) == text));
+                if let Some(list) = list.get() {
+                    list.set_selected_index(at.map_or(-1, |at| at as i32));
+                }
+            });
             view! {
                 <label class="dna-bar-field" title=move || look().reason>
                     <span>{node.label.clone()}</span>
-                    <select data-node=id data-command=node.command.clone() tabindex=tab_index
+                    <select node_ref=list data-node=id data-command=node.command.clone() tabindex=tab_index
                         disabled=move || !look().enabled
                         on:change=move |event| {
                             let field: web_sys::HtmlSelectElement = event_target(&event);
@@ -714,10 +726,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                                 bar.choose.run((picked.clone(), value));
                             }
                         }>
-                        {node.choices.iter().map(|choice| {
-                            let value = choice.value.clone();
-                            view! { <option value=choice.label.clone() selected=move || current().as_ref() == Some(&value)>{choice.label.clone()}</option> }
-                        }).collect_view()}
+                        {node.choices.iter().map(|choice| view! { <option value=choice.label.clone()>{choice.label.clone()}</option> }).collect_view()}
                     </select>
                 </label>
             }

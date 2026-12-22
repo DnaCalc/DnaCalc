@@ -138,9 +138,9 @@ pub use structural::{
     source_position,
 };
 pub use style::{
-    Alignment, Border, BorderEdge, CellFormat, CellStyle, DifferentialFormat, Fill, Font,
+    Alignment, Border, BorderEdge, CellFormat, CellStyle, CustomTableStyle, DifferentialFormat, Fill, Font,
     GradientFill, GradientStop, NumberFormat, Protection, StyleColor, StyleRun, StyleRuns,
-    StyleSources, StyleTable, TableStyles, WorkbookColors, builtin_number_format,
+    StyleSources, StyleTable, TableStyleElement, TableStyles, WorkbookColors, builtin_number_format,
     style_intersection,
 };
 pub use wire::{

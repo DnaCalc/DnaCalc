@@ -598,7 +598,9 @@ impl HostState {
             || data_row > table.area.last().row()
             || data_col > table.area.last().column()
             || table.row_items.len() != (table.area.last().row() - data_row + 1) as usize
+            // One measure and no column field is one column, also in a file that does not list it.
             || table.col_items.len() != (table.area.last().column() - data_col + 1) as usize
+                && !(rows_layout && table.col_items.is_empty() && data_col == table.area.last().column())
             || table
                 .row_items
                 .last()

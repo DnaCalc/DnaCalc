@@ -715,34 +715,35 @@ impl WorkbookAutomation {
                 }
                 return Ok(AutoValue::Empty);
             }
-            "DisplayGridlines" | "DisplayFormulas" => {
+            "DisplayGridlines" | "DisplayFormulas" | "DisplayHeadings" => {
                 let on = geometry::boolean(value).map_err(|_| geometry::type_mismatch())?;
                 return self.with_write(|session| {
                     if window.number != 1 {
                         let cell = self.window_view_cell(window, session);
                         let mut cells = cell.borrow_mut();
                         let entry = cells.entry(sheet).or_default();
-                        if member == "DisplayGridlines" {
-                            entry.show_grid_lines = Some(on);
-                        } else {
-                            entry.show_formulas = Some(on);
+                        match member {
+                            "DisplayGridlines" => entry.show_grid_lines = Some(on),
+                            "DisplayHeadings" => entry.show_row_col_headers = Some(on),
+                            _ => entry.show_formulas = Some(on),
                         }
                     } else if member == "DisplayGridlines" {
                         session.host.set_sheet_grid_lines(sheet, on);
+                    } else if member == "DisplayHeadings" {
+                        session.host.set_sheet_headings(sheet, on);
                     } else {
                         session.host.set_sheet_formulas(sheet, on);
                     }
                     Ok(AutoValue::Empty)
                 });
             }
-            "DisplayHeadings" | "DisplayZeros" | "DisplayOutline" => {
+            "DisplayZeros" | "DisplayOutline" => {
                 let on = geometry::boolean(value).map_err(|_| geometry::type_mismatch())?;
                 return self.with_write(|session| {
                     let cell = self.window_view_cell(window, session);
                     let mut cells = cell.borrow_mut();
                     let entry = cells.entry(sheet).or_default();
                     match member {
-                        "DisplayHeadings" => entry.show_row_col_headers = Some(on),
                         "DisplayZeros" => entry.show_zeros = Some(on),
                         "DisplayOutline" => entry.show_outline_symbols = Some(on),
                         _ => unreachable!(),

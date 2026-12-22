@@ -22855,6 +22855,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
             Action::Wait(Check::Rendered("[data-node='fmt.size']", true)),
             Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Js("11 point is none of the list's choices, so none is shown as chosen",
+                "document.querySelector(\"[data-node='fmt.size']\").selectedIndex === -1")),
             Action::Choose("[data-node='fmt.size']", "Large"),
             Action::Wait(Check::Js("B2 is 18 point", "getComputedStyle(document.querySelector('[data-cell=B2]')).fontSize === '24px'")),
             Action::Wait(Check::Value("[data-node='fmt.size']", "Large")),
@@ -22862,6 +22864,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("B2 is 9 point", "getComputedStyle(document.querySelector('[data-cell=B2]')).fontSize === '12px'")),
             // A draft, then the menu by mouse, then Escape.
             Action::Click("[data-cell=B3]"),
+            Action::Wait(Check::Js("on a cell of 11 point the list shows none again",
+                "document.querySelector(\"[data-node='fmt.size']\").selectedIndex === -1")),
             Action::Keys("grid", "12"),
             Action::Wait(Check::Value("formula-bar", "12")),
             Action::Click("[data-node='menu.view']"),
@@ -22902,10 +22906,40 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=B1]", "14")],
     },
+    Case {
+        name: "Classic's View tab hides the headings and the formula bar and shows them again",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Attr("[data-cell=B2]", "aria-selected", "true")),
+            Action::Into("name-box", "C5"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=C5]", "aria-selected", "true")),
+            Action::Wait(Check::Js("what is typed next goes to the sheet", "document.activeElement.matches('.dna-book-stage, .dna-book-stage *')")),
+            Action::Ribbon("w", &["TabView.GroupViewShowHide.ViewHeadings"]),
+            Action::Wait(Check::Js("A1 stands in the corner of the sheet and the headings take no room", "(() => { \
+                const box = at => document.querySelector(at).getBoundingClientRect(); \
+                const [cell, table, column, row] = ['[data-cell=A1]', 'table[aria-label=Worksheet]', '[data-sheet-column=A]', 'tbody th'].map(box); \
+                return cell.left === table.left && cell.top === table.top && column.height === 0 && row.width === 0; })()")),
+            Action::Wait(Check::Attr("[data-node='TabView.GroupViewShowHide.ViewHeadings']", "aria-pressed", "false")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::Click("[data-node='TabView.GroupViewShowHide.ViewFormulaBar']"),
+            Action::Wait(Check::Absent("[data-dnacalc=formula-bar]")),
+            Action::Wait(Check::Absent("[data-dnacalc=name-box]")),
+            Action::Keys("grid", "7\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "7")),
+            Action::Click("[data-node='TabView.GroupViewShowHide.ViewFormulaBar']"),
+            Action::Wait(Check::Value("name-box", "B3")),
+            Action::Ribbon("p", &["TabPageLayoutExcel.GroupPageLayoutSheetOptions.ViewSheetHeadings"]),
+            Action::Wait(Check::Js("the headings are back", "document.querySelector('tbody th').offsetWidth > 20 \
+                && document.querySelector('[data-sheet-column=A]').offsetHeight === 20")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 596;
+const DIALOG_CASES: usize = 597;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -27433,4 +27467,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-value-galleries", 593),
     dialog_single_case("list-node-and-draft", 594),
     dialog_single_case("classic-typed-sign", 595),
+    dialog_single_case("classic-view-switches", 596),
 ];

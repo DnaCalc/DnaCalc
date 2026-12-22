@@ -8,7 +8,7 @@ use crate::opc::Package;
 use crate::xml::{XmlElement, XmlEvent};
 use calc_doc_model::{
     Alignment, Border, BorderEdge, CellFormat, CellStyle, DifferentialFormat, Fill, Font,
-    NumberFormat, Protection, StyleColor, StyleTable, TableStyles,
+    NumberFormat, Protection, StyleColor, StyleTable, TableStyleElement, TableStyles, CustomTableStyle,
 };
 
 fn text(element: &XmlElement, name: &str) -> Option<String> {
@@ -113,6 +113,8 @@ fn edge<'b>(border: &'b mut Border, name: &str) -> Option<&'b mut Option<BorderE
     Some(match name {
         "left" | "start" => &mut border.left,
         "right" | "end" => &mut border.right,
+        "vertical" => &mut border.vertical,
+        "horizontal" => &mut border.horizontal,
         "top" => &mut border.top,
         "bottom" => &mut border.bottom,
         "diagonal" => &mut border.diagonal,
@@ -123,6 +125,9 @@ fn edge<'b>(border: &'b mut Border, name: &str) -> Option<&'b mut Option<BorderE
 /// A child of a border at `depth` below it (1 for an edge, 2 for an edge's colour).
 fn border_child(border: &mut Border, edge_name: &mut Option<String>, element: &XmlElement) {
     let local = element.name.local.as_str();
+    if matches!(local, "vertical" | "horizontal") {
+        border.other_children.push(local.to_owned());
+    }
     if let Some(slot) = edge(border, local) {
         *slot = Some(BorderEdge {
             style: text(element, "style"),
@@ -289,7 +294,27 @@ pub(crate) fn read_styles(package: &Package, part: &str) -> Result<StyleTable, L
                             count: number(&element, "count"),
                             default_table_style: text(&element, "defaultTableStyle"),
                             default_pivot_style: text(&element, "defaultPivotStyle"),
+                            custom: Vec::new(),
                         });
+                    }
+                    (Some("tableStyles"), "tableStyle", _) => {
+                        if let Some(styles) = &mut table.table_styles {
+                            styles.custom.push(CustomTableStyle {
+                                name: text(&element, "name").unwrap_or_default(),
+                                table: flag(&element, "table").unwrap_or(true),
+                                pivot: flag(&element, "pivot").unwrap_or(true),
+                                elements: Vec::new(),
+                            });
+                        }
+                    }
+                    (Some("tableStyle"), "tableStyleElement", _) => {
+                        if let Some(style) = table.table_styles.as_mut().and_then(|styles| styles.custom.last_mut()) {
+                            style.elements.push(TableStyleElement {
+                                region: text(&element, "type").unwrap_or_default(),
+                                size: number(&element, "size").unwrap_or(1),
+                                format: number(&element, "dxfId"),
+                            });
+                        }
                     }
                     (Some("indexedColors"), "rgbColor", _) => {
                         table.colors.indexed.push(color(&element));

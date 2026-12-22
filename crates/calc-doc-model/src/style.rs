@@ -71,6 +71,9 @@ pub struct Border {
     pub top: Option<BorderEdge>,
     pub bottom: Option<BorderEdge>,
     pub diagonal: Option<BorderEdge>,
+    /// The lines between the cells of a table part, in a table style's differential format.
+    pub vertical: Option<BorderEdge>,
+    pub horizontal: Option<BorderEdge>,
     pub diagonal_up: bool,
     pub diagonal_down: bool,
     pub other_children: Vec<String>,
@@ -130,6 +133,29 @@ pub struct TableStyles {
     pub count: Option<u32>,
     pub default_table_style: Option<String>,
     pub default_pivot_style: Option<String>,
+    /// The workbook's own styles.
+    pub custom: Vec<CustomTableStyle>,
+}
+
+/// A table or PivotTable style that a workbook brings (`tableStyle`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct CustomTableStyle {
+    pub name: String,
+    /// Whether tables can use it, and PivotTables.
+    pub table: bool,
+    pub pivot: bool,
+    pub elements: Vec<TableStyleElement>,
+}
+
+/// The format of one part of a table (`tableStyleElement`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct TableStyleElement {
+    /// `ST_TableStyleType`, as written.
+    pub region: String,
+    /// The rows or columns of one stripe.
+    pub size: u32,
+    /// The index of a differential format.
+    pub format: Option<u32>,
 }
 
 /// A differential format (`dxf`), which conditional formats and table styles name.
