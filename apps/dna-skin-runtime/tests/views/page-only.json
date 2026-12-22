@@ -7,6 +7,7 @@
     "loan": {
       "schema": "dna.page/1",
       "title": "Loan",
+      "input": "live",
       "root": { "kind": "stack", "children": [
         { "kind": "part", "id": "rate", "component": "input", "props": { "label": "Rate" }, "bind": {
           "value": { "anchor": "00000000-0000-0000-0000-000000000001", "address": "Sheet1!B3" }
