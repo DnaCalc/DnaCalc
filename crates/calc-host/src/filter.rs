@@ -385,12 +385,26 @@ fn label(at: CellKey) -> String {
 fn literal(s: &str) -> String {
     s.replace('~', "~~").replace('*', "~*").replace('?', "~?")
 }
-fn validate_editable_sheet(host: &HostState, sheet: SheetId) -> Result<(), String> {
+/// Whether protection refuses a person's filter command at `at`. `toggle` switches a filter on or off; the other commands
+/// change the choices of the filter that is there, or switch one on where there is none.
+pub fn filter_protected(host: &HostState, at: CellKey, toggle: bool) -> bool {
+    let definitions = host.model().definitions();
+    let filter = definitions.tables().iter().find(|table| table.area.contains(at))
+        .map_or_else(|| definitions.auto_filter(at.sheet()), |table| table.filter.as_ref());
+    host.protection_refuses(at.sheet(), filter_edit(filter, toggle)).unwrap_or(true)
+}
+
+/// What protection is asked about a change to `filter`.
+fn filter_edit(filter: Option<&AutoFilter>, toggle: bool) -> crate::ProtectedEdit<'static> {
+    if toggle || filter.is_none() { crate::ProtectedEdit::Checked } else { crate::ProtectedEdit::Filter }
+}
+
+fn validate_editable_sheet(host: &HostState, sheet: SheetId, edit: crate::ProtectedEdit<'_>) -> Result<(), String> {
     if host.model().sheet_by_id(sheet).is_none()
         || host.loaded().sheet(sheet).is_some_and(|loaded| loaded.is_macro_sheet())
         // A program's filter edit has met the object model's AutoFilter rules (AllowFiltering, UserInterfaceOnly).
         || host
-            .protection_refuses(sheet, crate::ProtectedEdit::Checked)
+            .protection_refuses(sheet, edit)
             .unwrap_or(true)
     {
         return Err(refusal("requires an editable worksheet"));
@@ -398,8 +412,13 @@ fn validate_editable_sheet(host: &HostState, sheet: SheetId) -> Result<(), Strin
     Ok(())
 }
 
-fn validate_area(host: &HostState, area: GridArea, table: Option<&str>) -> Result<(), String> {
-    validate_editable_sheet(host, area.sheet())?;
+fn validate_area(
+    host: &HostState,
+    area: GridArea,
+    table: Option<&str>,
+    edit: crate::ProtectedEdit<'_>,
+) -> Result<(), String> {
+    validate_editable_sheet(host, area.sheet(), edit)?;
     if area.row_count() < 2 || area.row_count() > 32769 || area.column_count() > 256 {
         return Err(refusal(
             "supports a header and 1–32768 data rows in at most 256 columns",
@@ -528,6 +547,7 @@ pub(crate) fn prepare_for(
         return Err(refusal("on rows containing tables is not modelled"));
     }
 
+    let edit = filter_edit(old, matches!(change, FilterChange::Enable { .. } | FilterChange::Remove));
     let value_policy = if matches!(change, FilterChange::EnableColumn { .. }) {
         DetachedReadPolicy::DisplayedValues
     } else {
@@ -544,7 +564,7 @@ pub(crate) fn prepare_for(
                 if area.sheet() != sheet {
                     return Err(refusal("range belongs to another worksheet"));
                 }
-                validate_area(host, area, table)?;
+                validate_area(host, area, table, edit)?;
                 seed = Some(AutoFilter::new(area));
             }
             FilterChange::Column { column, criteria }
@@ -567,7 +587,7 @@ pub(crate) fn prepare_for(
                     "already exists; remove it before choosing another range",
                 ));
             }
-            validate_area(host, area, table)?;
+            validate_area(host, area, table, edit)?;
             if target.is_some_and(|t| {
                 t.header_rows == 0
                     || t.area.first() != area.first()
@@ -583,7 +603,7 @@ pub(crate) fn prepare_for(
                 .cloned()
                 .or(seed)
                 .ok_or("Select a range and enable AutoFilter first")?;
-            validate_area(host, f.area, table)?;
+            validate_area(host, f.area, table, edit)?;
             if f.unsupported {
                 return Err(refusal(
                     "has imported criteria or metadata whose editing is not modelled; the original XML is retained",
@@ -624,7 +644,7 @@ pub(crate) fn prepare_for(
         return Err("AutoFilter visibility with this imported outline is not modelled (dc-971p); nothing changed".into());
     }
     // Removal also reaches this check without validating an area.
-    validate_editable_sheet(host, sheet)?;
+    validate_editable_sheet(host, sheet, edit)?;
     let mut edits = if next.as_ref() == old {
         Vec::new()
     } else {
@@ -1157,7 +1177,7 @@ fn collect_filter_values(
     column: u32,
 ) -> Result<FilterValues, String> {
     let sheet = f.area.sheet();
-    validate_area(host, f.area, table)?;
+    validate_area(host, f.area, table, crate::ProtectedEdit::Filter)?;
     if !(f.area.first().column()..=f.area.last().column()).contains(&column) {
         return Err(refusal("column is outside its range"));
     }

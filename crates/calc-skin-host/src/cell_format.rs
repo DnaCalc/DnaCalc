@@ -446,12 +446,21 @@ pub(crate) fn clear(state: &State, selected: &[Area], what: calc_skin::ClearWhat
         calc_skin::ClearWhat::LinksAndFormats => ClearWhat::LinksAndFormats,
         calc_skin::ClearWhat::ConditionalRules => ClearWhat::ConditionalRules,
     };
-    // Formats go where the sheet lets a person format cells; everything else needs an unprotected sheet.
+    // Formats go where the sheet lets a person format cells, notes where objects may be edited, and links from unlocked
+    // cells where links may be inserted. Everything else needs an unprotected sheet.
     let sheet = range.sheet();
-    let edit = if what == ClearWhat::Formats { ProtectedEdit::Format } else { ProtectedEdit::Sheet };
-    if host.loaded().sheet(sheet).is_some_and(|sheet| sheet.is_macro_sheet())
-        || host.protection_refuses(sheet, edit).map_err(excel)?
-    {
+    let edits: &[ProtectedEdit] = match what {
+        ClearWhat::Formats => &[ProtectedEdit::Format],
+        ClearWhat::Notes => &[ProtectedEdit::Objects],
+        ClearWhat::Links => &[ProtectedEdit::Links, ProtectedEdit::Cells(&areas)],
+        ClearWhat::LinksAndFormats => &[ProtectedEdit::Links, ProtectedEdit::Cells(&areas), ProtectedEdit::Format],
+        ClearWhat::All | ClearWhat::ConditionalRules => &[ProtectedEdit::Sheet],
+    };
+    let mut refused = host.loaded().sheet(sheet).is_some_and(|sheet| sheet.is_macro_sheet());
+    for &edit in edits {
+        refused |= host.protection_refuses(sheet, edit).map_err(excel)?;
+    }
+    if refused {
         return Err(Refusal::Protected(crate::batch::source_area(areas[0])));
     }
     Ok((calc_host::prepare_clear(host, &range, what).map_err(excel)?, areas))

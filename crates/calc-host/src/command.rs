@@ -1222,7 +1222,7 @@ fn stage_slice<T>(
             // A sheet added in this session has no loaded record; a save writes its drawing part too.
             if host.model.sheet_by_id(*sheet).is_none()
                 || host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet())
-                || host.sheet_edit_refused(*sheet)
+                || host.protection_refuses(*sheet, crate::ProtectedEdit::Objects).unwrap_or(true)
             {
                 return Err(CommandError::Document(EditError::SheetOperation(
                     "Chart editing requires an editable worksheet (dc-zjsg)".into(),
@@ -1258,7 +1258,7 @@ fn stage_slice<T>(
         }
         if let WorkbookOp::SetReviewLinks { sheet, links } = op {
             if host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet())
-                || host.sheet_edit_refused(*sheet)
+                || host.protection_refuses(*sheet, crate::ProtectedEdit::Links).unwrap_or(true)
             {
                 return Err(CommandError::Document(EditError::SheetOperation(
                     "Hyperlinks require an editable worksheet (dc-971p)".into(),

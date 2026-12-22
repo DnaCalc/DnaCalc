@@ -28787,7 +28787,7 @@ fn dc_e5z5__chart_properties_preserve_rich_and_linked_titles_and_refuse_shared_o
         xml.replace("../charts/chart2.xml", "../charts/chart1.xml")
     });
     let protected = package_with_part_from(CHARTS, "xl/worksheets/sheet1.xml", |xml| {
-        xml.replace("</sheetData>", "</sheetData><sheetProtection sheet=\"1\"/>")
+        xml.replace("</sheetData>", "</sheetData><sheetProtection sheet=\"1\" objects=\"1\"/>")
     });
     let broken = package_with_part_from(CHARTS, "xl/charts/chart1.xml", |xml| {
         xml.replace(
