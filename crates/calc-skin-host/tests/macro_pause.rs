@@ -5,7 +5,7 @@
 
 use calc_host::automation::HostRuntime;
 use calc_host::portability::{HostKind, HostProfile};
-use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy};
+use calc_host::{DocumentEvent, WorkbookEventObserver, HostOptions, HostSession, MemorySource, OpenPolicy};
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, Query};
 use calc_skin::*;
@@ -46,6 +46,33 @@ Public Sub Handled()
  Range(\"C1\").Value = MsgBox(\"One\")
  Range(\"C2\").Value = Err.Number
 End Sub
+Public Sub Typed()
+ Dim answer As Variant, picked As Range
+ Bump \"A1\"
+ answer = Application.InputBox(\"How many?\", \"Count\", 3, Type:=1)
+ Range(\"B1\").Value2 = TypeName(answer) & \" \" & answer
+ answer = Application.InputBox(\"Name\")
+ Range(\"B2\").Value2 = TypeName(answer) & \" \" & answer
+ Set picked = Application.InputBox(\"Where?\", Default:=Range(\"A1:A2\"), Type:=8)
+ Range(\"B3\").Value2 = picked.Address & \" \" & picked.Cells(1, 1).Value2
+ answer = Application.InputBox(\"Table\", Type:=64 + 4)
+ Range(\"C1\").Value2 = UBound(answer, 1) & \"x\" & UBound(answer, 2) & \" \" & answer(2, 1)
+ answer = Application.InputBox(\"Last\", Type:=1 + 2)
+ Range(\"C2\").Value2 = TypeName(answer) & \" \" & answer
+ Bump \"A2\"
+End Sub
+Public Sub Page()
+ Bump \"A1\"
+ Range(\"C1\").Value2 = \"Hello World\"
+ Columns(3).AutoFit
+ Range(\"B1\").Value2 = Columns(3).ColumnWidth
+ ActiveSheet.PrintOut
+ Bump \"A2\"
+ ActiveSheet.PrintPreview
+ Bump \"A3\"
+ ActiveSheet.PrintOut
+ Range(\"B2\").Value2 = \"done\"
+End Sub
 Public Sub Nested()
  Range(\"D1\").Value = 1
 End Sub
@@ -56,6 +83,23 @@ const SHEET: &str = "Private Sub Worksheet_Change(ByVal Target As Range)
  If Target.Address = \"$D$1\" Then Range(\"D2\").Value = MsgBox(\"Nested\")
 End Sub
 ";
+
+/// Counts the prints the workbook is told of, and cancels the one after `let_through`.
+#[derive(Default)]
+struct Prints {
+    told: Cell<u32>,
+    let_through: u32,
+}
+
+impl WorkbookEventObserver for Prints {
+    fn document_event(&self, _: &mut HostSession, event: &DocumentEvent, cancel: &mut bool) -> Result<(), String> {
+        if matches!(event, DocumentEvent::BeforePrint) {
+            self.told.set(self.told.get() + 1);
+            *cancel = self.told.get() > self.let_through;
+        }
+        Ok(())
+    }
+}
 
 fn session() -> HostSession {
     let bytes = vba_project::replace_sources(
@@ -170,6 +214,78 @@ impl Bench {
         };
         self.ask(WorkbookRequest::Run(Operation::RestoreCheckpoint { workbook, entry })).unwrap();
     }
+}
+
+/// `Range.AutoFit` takes the page's measured sizes and printing waits for the page. Each statement and each event runs
+/// once.
+#[test]
+fn a_macro_waits_while_the_page_measures_and_prints() {
+    let bench = Bench::new();
+    let prints = Rc::new(Prints { let_through: 2, ..Prints::default() });
+    let _observing = bench.session.borrow_mut().add_workbook_event_observer(prints.clone());
+    let (run, reply) = bench.start("Page");
+    assert!(reply.is_none(), "{reply:?}");
+    let fit = bench.prompt();
+    let SurfaceBody::Service(Service::FitContents { area, rows: false, .. }) = fit.body else { panic!("{fit:?}") };
+    assert_eq!((area.0.3, area.1.3), (3, 3));
+    // The page reads what it measures while the macro waits.
+    let contents = query::AutoFitContentsFor { area, rows: false, bands: Vec::new() };
+    let contents = query::AutoFitContentsFor::decode(WorkbookPort::ask(&bench.page, contents.request(), BUDGET).unwrap()).unwrap();
+    assert_eq!(contents.body.samples.iter().map(|sample| (sample.band, sample.text.as_str())).collect::<Vec<_>>(), [(3, "Hello World")]);
+    let fitted = |band, size| SurfaceAnswer::Service(ServiceOutcome::Fitted { sizes: vec![(band, size)] });
+    let elsewhere = bench.answer(&fit, fitted(4, 10.0));
+    assert!(matches!(elsewhere, Err(Refusal::SurfaceRefused { why: SurfaceFault::WrongType, .. })), "{elsewhere:?}");
+    bench.answer(&fit, fitted(3, 10.0)).unwrap();
+    let print = bench.prompt();
+    assert!(matches!(print.body, SurfaceBody::Service(Service::PrintSheet { preview: false, sheet, .. }) if sheet == bench.sheet()));
+    assert_eq!(bench.cells(), ["1", "", "", "10", "", ""]);
+    bench.answer(&print, SurfaceAnswer::Service(ServiceOutcome::Printed { pages: 1 })).unwrap();
+    let preview = bench.prompt();
+    assert!(matches!(preview.body, SurfaceBody::Service(Service::PrintSheet { preview: true, .. })));
+    bench.answer(&preview, SurfaceAnswer::Service(ServiceOutcome::Cancelled)).unwrap();
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    // The workbook cancelled the third print, so the page was not asked.
+    assert_eq!(bench.cells(), ["1", "1", "1", "10", "done", ""]);
+    assert_eq!(prints.told.get(), 3);
+}
+
+/// `Application.InputBox` returns what its `Type` asks for, read on the host; an entry of another kind leaves it open.
+#[test]
+fn application_input_box_takes_the_kinds_of_its_type() {
+    let bench = Bench::new();
+    let (run, reply) = bench.start("Typed");
+    assert!(reply.is_none(), "{reply:?}");
+    let entry = |text: &str| SurfaceAnswer::Value(PromptValue::Entry(text.into()));
+    let wrong = |prompt: &SurfaceRequest, text: &str| {
+        let refused = bench.answer(prompt, entry(text));
+        assert!(matches!(refused, Err(Refusal::SurfaceRefused { why: SurfaceFault::WrongType, .. })), "{text}: {refused:?}");
+    };
+    let count = bench.prompt();
+    assert_eq!(count.body, SurfaceBody::Prompt(Prompt::ApplicationInput {
+        title: Some("Count".into()),
+        prompt: "How many?".into(),
+        default: Some(PromptValue::Text("3".into())),
+        position: None,
+        help: None,
+        type_mask: 1,
+    }));
+    wrong(&count, "many");
+    wrong(&count, "TRUE");
+    bench.answer(&count, entry("=A1+11")).unwrap();
+    bench.answer(&bench.prompt(), entry("12")).unwrap();
+    let place = bench.prompt();
+    assert!(matches!(&place.body, SurfaceBody::Prompt(Prompt::ApplicationInput { default: Some(PromptValue::Text(text)), type_mask: 8, .. })
+        if text.ends_with("!$A$1:$A$2")), "{place:?}");
+    wrong(&place, "12");
+    wrong(&place, "nowhere");
+    bench.answer(&place, entry("=$A$1:$B$2")).unwrap();
+    let table = bench.prompt();
+    wrong(&table, "text");
+    bench.answer(&table, entry("={1,2;3,4}")).unwrap();
+    bench.answer(&bench.prompt(), SurfaceAnswer::Cancelled).unwrap();
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.cells(), ["1", "1", "", "Double 12", "String 12", "$A$1:$B$2 1"]);
+    assert_eq!((bench.cell(1, 3), bench.cell(2, 3)), ("2x2 3".into(), "Boolean False".into()));
 }
 
 #[test]

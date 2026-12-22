@@ -266,6 +266,12 @@ fn split_module(
         module.debug_modules.unwrap_or_default(),
     )
 }
+impl Module {
+    /// Everything that keeps this project off the JIT; `None` when this build has no JIT.
+    pub(crate) fn jit_declines(&self) -> Option<Vec<crate::JitDecline>> {
+        self.engine.jit_declines().ok()
+    }
+}
 pub struct CodeCache(calcvba_host::CodeCache);
 impl CodeCache {
     pub fn new(max_entries: usize, max_description_bytes: usize) -> Self {
@@ -287,21 +293,6 @@ impl CodeCache {
         model: Option<std::rc::Rc<dyn calc_object_model::ObjectModel>>,
         values_only: bool,
     ) -> Result<OwnedSession, Error> {
-        // The dynamic JIT currently drops a native WithEvents binding without
-        // calling the host's subscription refusal. Decline that image before
-        // initialization or user code; default admission can select the VM.
-        if backend == Backend::Jit
-            && !module.event_project
-            && module
-                .engine
-                .event_routes()
-                .iter()
-                .any(|route| route.document_class.is_none() && route.native.is_some())
-        {
-            return Err(Error::UnsupportedBackend(
-                "dynamic native WithEvents binding requires the interpreter (dc-snz)".into(),
-            ));
-        }
         let context = module.context.clone();
         let (module, functions, spreadsheet, event_project, debug_modules) =
             split_module(module, model, values_only);

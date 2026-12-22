@@ -31,7 +31,7 @@ pub(super) struct SheetTabMenu(RwSignal<Option<Target>>);
 impl SheetTabMenu {
     fn open(self, session: Session, sheet: Sheet, x: i32, y: i32) -> bool {
         let context = session.context();
-        if context.view.0 != "classic"
+        if !session.layout().places("grid")
             || context.read_only
             || context.mode != InputMode::Ready
             || !matches!(session.seam(), Seam::Idle)
@@ -122,7 +122,7 @@ impl SheetTabMenu {
     pub(super) fn view(self, session: Session) -> impl IntoView {
         Effect::new(move |_| {
             if let Some(target) = self.0.get() {
-                if session.view().0 != "classic"
+                if !session.layout().places("grid")
                     || session
                         .stamp()
                         .is_none_or(|stamp| stamp.workbook != target.workbook)

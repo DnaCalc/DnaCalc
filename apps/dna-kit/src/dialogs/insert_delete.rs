@@ -6,7 +6,7 @@
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target, Value};
 use crate::{Session, ViewCommand};
 use calc_skin::grid::Area;
-use calc_skin::{DeleteShift, InsertShift, ModelChange, ViewId};
+use calc_skin::{DeleteShift, InsertShift, ModelChange};
 
 pub const INSERT: &str = "classic.insert";
 pub const DELETE: &str = "classic.delete";
@@ -146,7 +146,7 @@ fn delete(target: &Target, shift: DeleteShift) -> calc_skin::Batch {
 }
 
 /// Insert and Delete shortcuts and the ribbon's explicit whole-row and whole-column commands.
-pub fn commands(view: &ViewId, session: Session) -> Vec<ViewCommand> {
+pub fn commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand> {
     vec![
         ViewCommand::new(view, INSERT, "Insert", &["Ctrl+Shift+=", "Ctrl+Shift++", "Ctrl++"], move |_| {
             let target = one_area(session)?;

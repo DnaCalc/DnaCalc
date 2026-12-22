@@ -1,6 +1,6 @@
 //! The Classic worksheet object menu is an interaction with the current selection.
 
-use calc_skin::{SourceRef, ViewId, WorkbookId};
+use calc_skin::{SourceRef, WorkbookId};
 use dna_kit::{InputMode, Invocation, Session, ViewCommand, commands::CommandId};
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast};
 
@@ -147,7 +147,7 @@ pub(super) fn outside(session: Session, event: &leptos::ev::PointerEvent) {
     }
 }
 
-pub(super) fn commands(view: &ViewId, session: Session) -> [ViewCommand; 3] {
+pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCommand; 3] {
     [
         ViewCommand::new(
             view,

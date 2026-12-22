@@ -5,12 +5,13 @@
 //! once. The reply to the original request is queued when the run ends.
 
 use crate::{Connection, State};
-use calc_host::MacroHistory;
+use calc_host::{HostSession, MacroHistory};
 use calc_host::automation::PausableMacro;
 use calc_host_vba::{DialogHelp, DialogQuestion, DialogReply, MacroProgress, PausedMacro, WorkbookEvents};
+use calc_skin::grid::{Area, Sheet};
 use calc_skin::{
     Envelope, HelpTopic, MacroRun, Message, MsgBoxButtons, MsgBoxIcon, Packet, Prompt, PromptPosition, PromptValue,
-    Refusal, SelectionCause, Stamp, SurfaceAnswer, SurfaceBody, SurfaceEnd, SurfaceOwner, ViewRequest,
+    Refusal, SelectionCause, Service, ServiceJob, ServiceOutcome, Stamp, SurfaceAnswer, SurfaceBody, SurfaceEnd, SurfaceOwner, ViewRequest,
     WorkbookReply, WorkbookRequest,
 };
 use crate::surfaces::{SurfaceOutcome, SurfaceSpec};
@@ -28,6 +29,10 @@ pub(crate) struct MacroStart {
     pub procedure: String,
     pub history: Option<MacroHistory>,
     pub application: PausableMacro,
+    /// Whether the open prompt is `Application.InputBox`.
+    pub application_input: bool,
+    /// The workbook as it was at the open question.
+    pub asked_at: Stamp,
 }
 
 pub(crate) struct WaitingMacro {
@@ -49,8 +54,16 @@ fn help(topic: Option<DialogHelp>) -> Option<HelpTopic> {
 
 /// The prompt as the page shows it. VBA sums the buttons, the icon and the default button (Microsoft Learn, MsgBox
 /// function).
-fn prompt(question: DialogQuestion) -> Prompt {
-    match question {
+fn body(question: DialogQuestion, stamp: Stamp) -> SurfaceBody {
+    // One service runs at a time, and its surface tells one job from the next.
+    let job = ServiceJob { id: 0, stamp };
+    let prompt = match question {
+        DialogQuestion::FitContents { area, rows } => {
+            return SurfaceBody::Service(Service::FitContents { job, area: Area::of(area), rows });
+        }
+        DialogQuestion::PrintWorksheet { sheet, preview } => {
+            return SurfaceBody::Service(Service::PrintSheet { job, sheet: Sheet::of(sheet), preview });
+        }
         DialogQuestion::MsgBox { prompt, title, buttons, help: topic } => Prompt::MsgBox {
             title,
             text: prompt,
@@ -79,11 +92,29 @@ fn prompt(question: DialogQuestion) -> Prompt {
             position: position.map(|(left, top)| PromptPosition { left, top }),
             help: help(topic),
         },
-    }
+        DialogQuestion::ApplicationInput { prompt, title, default, position, help: topic, type_mask } => {
+            Prompt::ApplicationInput {
+                title,
+                prompt,
+                default: default.map(PromptValue::Text),
+                position: position.map(|(left, top)| PromptPosition { left, top }),
+                help: help(topic),
+                type_mask,
+            }
+        }
+    };
+    SurfaceBody::Prompt(prompt)
 }
 
-fn reply(answer: SurfaceAnswer) -> DialogReply {
+fn reply(session: &HostSession, start: &MacroStart, answer: SurfaceAnswer) -> DialogReply {
+    let application = start.application_input;
     match answer {
+        // Sizes measured for another state of the workbook are no answer.
+        SurfaceAnswer::Service(ServiceOutcome::Fitted { sizes })
+            if start.asked_at.model == session.host().skin_stamp().model => DialogReply::Sizes(sizes),
+        SurfaceAnswer::Service(ServiceOutcome::Printed { .. } | ServiceOutcome::Previewed { .. }) => DialogReply::Printed,
+        SurfaceAnswer::Service(ServiceOutcome::Cancelled) => DialogReply::Cancelled,
+        SurfaceAnswer::Value(value) if application => crate::application_input::reply(session, value),
         SurfaceAnswer::Button(button) => DialogReply::Button(button),
         SurfaceAnswer::Value(PromptValue::Text(text)) => DialogReply::Text(text),
         SurfaceAnswer::Cancelled => DialogReply::Cancelled,
@@ -106,13 +137,15 @@ impl State {
                     return Some((self.macro_receipt(&start.project, record, before), views));
                 }
                 MacroProgress::Waiting(question, paused) => {
+                    start.application_input = matches!(question, DialogQuestion::ApplicationInput { .. });
+                    start.asked_at = self.stamp();
                     let state = start.state.clone();
                     let spec = SurfaceSpec {
                         connection: Some(start.connection),
                         parent: None,
                         owner: SurfaceOwner::Macro { procedure: paused.procedure() },
                         modal: true,
-                        body: SurfaceBody::Prompt(prompt(question)),
+                        body: body(question, start.asked_at),
                     };
                     let opened = self.open_surface(spec, Box::new(move |outcome| resume(&state, outcome)));
                     if opened.is_ok() {
@@ -158,7 +191,8 @@ fn resume(state: &Weak<RefCell<State>>, outcome: SurfaceOutcome) {
     let before = state.stamp();
     let (result, views) = match outcome {
         SurfaceOutcome::Answered(answer) => {
-            let progress = paused.answer(&mut state.session_mut(), reply(answer));
+            let reply = reply(&state.session(), &start, answer);
+            let progress = paused.answer(&mut state.session_mut(), reply);
             match state.advance_macro(start, progress, before) {
                 Some((run, views)) => (Ok(run), views),
                 None => return,

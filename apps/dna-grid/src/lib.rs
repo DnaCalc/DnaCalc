@@ -908,7 +908,7 @@ fn copy_from_above(session: Session, copy_value: bool) -> Result<(), String> {
 
 /// The grid's commands for `view`, with the keys of the Excel profile. A view that mounts the
 /// grid returns these from `View::commands`.
-pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> {
+pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewCommand> {
     let tab_run = StoredValue::new(None);
     let last_number_format = StoredValue::new(None::<(calc_skin::Stamp, &'static str)>);
     let axes = Memo::new(move |_| match session.worksheet_geometry() {
@@ -2009,7 +2009,8 @@ fn formula_bar_pointing(
         true
     });
     Effect::new(move |_| {
-        if session.edit().is_none() && (bridge.point_sheet().is_some() || bridge.point_span().is_some()) {
+        if session.edit().is_none() && !session.local::<dna_kit::range_pick::RangePick>().active()
+            && (bridge.point_sheet().is_some() || bridge.point_span().is_some()) {
             bridge.show_point_sheet(None, None);
         }
     });
@@ -2471,6 +2472,7 @@ fn worksheet(
     let focus = if editable { session.local::<autofit::GridElement>().0 } else { NodeRef::new() };
     if editable {
         autofit::automatic_rows(session, focus);
+        autofit::serve_macros(session, focus);
     }
     let content = NodeRef::<leptos::html::Div>::new();
     let active = Memo::new(move |_| session.active());

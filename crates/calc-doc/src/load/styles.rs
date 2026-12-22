@@ -27,7 +27,7 @@ fn flag(element: &XmlElement, name: &str) -> Option<bool> {
         .map(|value| matches!(value.trim(), "1" | "true" | "TRUE" | "True"))
 }
 
-fn color(element: &XmlElement) -> StyleColor {
+pub(super) fn color(element: &XmlElement) -> StyleColor {
     StyleColor {
         rgb: text(element, "rgb"),
         indexed: text(element, "indexed"),

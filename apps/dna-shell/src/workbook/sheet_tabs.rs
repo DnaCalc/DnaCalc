@@ -38,6 +38,16 @@ impl Default for SheetTabs {
     }
 }
 
+/// Whether Excel writes an inactive tab's name in dark or light on `rgb`. It weighs the plain channel values, not
+/// their contrast: this fits all 72 colors measured (dc-e0v7r.2).
+fn ink(rgb: &str) -> &'static str {
+    let channel = |at: usize| {
+        f64::from(rgb.get(at..at + 2).and_then(|part| u8::from_str_radix(part, 16).ok()).unwrap_or(255))
+    };
+    let luma = 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
+    if luma < 128.0 { "light" } else { "dark" }
+}
+
 pub fn sheet_tabs(session: Session, options: SheetTabs) -> impl IntoView {
     let formula_bar = session.local::<dna_kit::formula_bar::FormulaBar>();
     let sheet_rename = session.local::<sheet_rename::SheetRename>();
@@ -64,6 +74,7 @@ pub fn sheet_tabs(session: Session, options: SheetTabs) -> impl IntoView {
                     }
                 };
                 let select_keyboard_tab = select_context_tab.clone();
+                let color = entry.tab_color.as_ref().map(|tab| tab.rgb.clone());
                 let renaming = move || sheet_rename.showing(session, id);
                 let badges = Memo::new(move |_| {
                     if !options.badges || sheet() == Some(id) { Vec::new() } else { formula_bar.reference_badges(id) }
@@ -76,9 +87,11 @@ pub fn sheet_tabs(session: Session, options: SheetTabs) -> impl IntoView {
                         data-sheet-tab=format!("{}:{}", id.0, id.1)
                         aria-haspopup=move || {
                             let context = session.context();
-                            (options.context_menu && context.view.0 == "classic" && !context.read_only).then_some("menu")
+                            (options.context_menu && session.layout().places("grid") && !context.read_only).then_some("menu")
                         }
                         data-dnacalc=chart.then_some("chart-tab")
+                        data-tab-color=color.as_deref().map(ink)
+                        style:--dna-tab-color=color.as_ref().map(|rgb| format!("#{rgb}"))
                         disabled=move || chart && session.mode().editing()
                         data-point-span=move || reference_tabs.with(|tabs| tabs.contains(&id)).then_some("true")
                         data-grouped=move || session.selection().is_some_and(|s| s.grouped.contains(&id)).then_some("true")
@@ -122,7 +135,7 @@ pub fn sheet_tabs(session: Session, options: SheetTabs) -> impl IntoView {
             aria-label="New sheet" title="New sheet"
             hidden=move || {
                 let context = session.context();
-                !options.show_add || context.view.0 != "classic" || context.read_only
+                !options.show_add || !session.layout().places("grid") || context.read_only
             }
             disabled=move || session.mode() != InputMode::Ready
             on:click=move |_| { let _ = session.command("grid.new-worksheet"); }>"+"</button>
@@ -158,4 +171,20 @@ pub fn install_blocks(registry: &mut Registry) {
         let options = SheetTabs { show_add: flag("show_add"), badges: flag("badges"), context_menu: flag("context_menu") };
         sheet_tabs(part.session, options).into_any()
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_e0v7r_2__the_name_on_a_colored_tab_is_light_where_excel_has_it_light() {
+        for rgb in ["7C7C7C", "FF0000", "FF00FF", "0080FF", "00A000", "808000", "4472C4", "A06000"] {
+            assert_eq!(ink(rgb), "light", "{rgb}");
+        }
+        for rgb in ["848484", "00B050", "0F9ED5", "4EA72E", "E97132", "FF6060"] {
+            assert_eq!(ink(rgb), "dark", "{rgb}");
+        }
+    }
 }

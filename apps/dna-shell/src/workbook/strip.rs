@@ -127,14 +127,14 @@ impl StripLayout {
         }
     }
 
-    fn of(view: &ViewId) -> Self {
-        if excel_owns(view) { Self::classic() } else { Self::general() }
+    fn of(session: Session, view: &ViewId) -> Self {
+        if excel_owns(session, view) { Self::classic() } else { Self::general() }
     }
 }
 
-/// Classic's strip has Excel's contents, and only Excel's own customization changes them.
-fn excel_owns(view: &ViewId) -> bool {
-    view.0 == "classic"
+/// A view that declares Excel's strip has Excel's contents, and only Excel's own customization changes them.
+fn excel_owns(session: Session, view: &ViewId) -> bool {
+    session.layout_of(view).strip == dna_kit::StripContents::Excel
 }
 
 #[derive(Clone)]
@@ -164,7 +164,7 @@ impl Place {
 
     fn start(self, session: Session) -> StripLayout {
         match self {
-            Self::View => StripLayout::of(&session.view()),
+            Self::View => StripLayout::of(session, &session.view()),
             Self::Block(block) => block.with_value(|(_, layout)| layout.clone()),
         }
     }
@@ -205,7 +205,7 @@ pub fn layout(session: Session, view: &ViewId) -> Option<StripLayout> {
     session.local::<Choices>().0.with(|choices| match choices.get(&view_key(view)) {
         Some(choice) if choice.hidden => None,
         Some(choice) => Some(choice.layout.clone()),
-        None => Some(StripLayout::of(view)),
+        None => Some(StripLayout::of(session, view)),
     })
 }
 
@@ -216,12 +216,12 @@ pub fn arrange(
     items: Option<Vec<StripItem>>,
     figures: Option<Vec<Figure>>,
 ) -> Result<(), String> {
-    let own = excel_owns(view);
+    let own = excel_owns(session, view);
     let key = view_key(view);
     let mut layout = untrack(|| {
         session.local::<Choices>().0.with(|choices| choices.get(&key).map(|choice| choice.layout.clone()))
     })
-    .unwrap_or_else(|| StripLayout::of(view));
+    .unwrap_or_else(|| StripLayout::of(session, view));
     if let Some(items) = items {
         once(&items, StripItem::id)?;
         if own && items != layout.items {
@@ -249,13 +249,13 @@ fn once<T: Copy + PartialEq>(list: &[T], id: fn(T) -> &'static str) -> Result<()
 
 /// Leaves a view's strip out, or brings it back as it was.
 pub fn set_hidden(session: Session, view: &ViewId, hidden: bool) -> Result<(), String> {
-    if hidden && excel_owns(view) {
+    if hidden && excel_owns(session, view) {
         return Err("Classic keeps its status bar".into());
     }
     session.local::<Choices>().0.update(|choices| {
         choices
             .entry(view_key(view))
-            .or_insert_with(|| Choice { layout: StripLayout::of(view), hidden })
+            .or_insert_with(|| Choice { layout: StripLayout::of(session, view), hidden })
             .hidden = hidden;
     });
     Ok(())

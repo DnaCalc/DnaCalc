@@ -201,6 +201,17 @@ pub fn install_blocks(registry: &mut Registry) {
         chart_stage(session, active).into_any()
     });
     registry.block(print, |part| crate::printing::mount(part.session).into_any());
+    // What Escape closes, innermost first: the print preview, a cell dialog, then a worksheet gesture.
+    registry.block_cancel("print-preview", crate::printing::cancel);
+    registry.block_cancel("grid", |session| dna_kit::dialog::close(session) || crate::cancel_interaction(session));
+    // The worksheet's commands come with its block: cells, paste, the cell dialogs and printing.
+    registry.block_commands("grid", |scope, session| {
+        let mut commands = crate::commands(scope, session);
+        commands.extend(dna_kit::paste_special::commands(scope, session));
+        commands.extend(dna_kit::dialogs::commands(scope, session));
+        commands
+    });
+    registry.block_commands("print-preview", |scope, session| crate::printing::commands(scope, session).into());
 }
 
 #[cfg(test)]

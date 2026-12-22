@@ -6439,3 +6439,65 @@ fn dc_n5uh3__a_page_with_menus_and_toolbars_is_checked_against_the_window_and_it
         Err("root.children[0].props.nodes[0].children[1].command · Page part main · Node menu.view.help · command shell.helm is not available".into())
     );
 }
+
+#[path = "../../dna-skin-runtime/tests/views/mod.rs"]
+mod views;
+
+/// The command line checks a view against this list, so it must be what a full window registers.
+/// Native-only: it opens the page against a real host session and reads a file.
+#[test]
+fn dc_dyh4q__the_command_line_knows_what_a_full_window_has_registered() {
+    let page = Page::open();
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../dnacalc/data/installation.json");
+    let now = page.session.installed();
+    if std::env::var_os("DNACALC_WRITE_INSTALLATION").is_some() {
+        std::fs::write(path, now.to_json()).unwrap();
+    }
+    let kept = std::fs::read_to_string(path).unwrap_or_default().replace("\r\n", "\n");
+    assert!(
+        kept == now.to_json(),
+        "apps/dnacalc/data/installation.json is not what a window registers. Write it again with \
+         DNACALC_WRITE_INSTALLATION=1 cargo test -p dna-shell --test session the_command_line_knows"
+    );
+    assert_eq!(dna_skin_runtime::view::Installed::from_json(&kept).unwrap(), now);
+}
+
+/// Native-only: it runs the Studio against a real host session.
+#[test]
+fn dc_dyh4q__the_studio_checks_a_view_and_a_refused_one_leaves_the_skin_on_trial_alone() {
+    let page = Page::open();
+    let session = page.session;
+    for source in [views::LEDGER, views::PAGE_ONLY] {
+        let dna_skin_runtime::skin::Document::View(view) = session.validate_declaration(source).unwrap().document else {
+            panic!("a view")
+        };
+        let written = serde_json::to_string(&view).unwrap();
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&written).unwrap(), serde_json::from_str::<serde_json::Value>(source).unwrap());
+        assert_eq!(dna_skin_runtime::view::parse(&written).unwrap(), *view);
+    }
+    let try_on = |source: &str| {
+        session.run(&dna_kit::Invocation { command: "studio.try-on".into(), args: serde_json::json!(source) })
+    };
+    try_on(&serde_json::json!({
+        "schema": "dna.skin/1", "id": "kept", "name": "Kept",
+        "theme": { "base": "cockpit-dark", "density": "working" },
+        "keymap": { "profile": "excel-365-win-en-us", "bindings": [
+            { "when": "mode:ready", "chord": "Ctrl+Shift+Y", "command": "grid.bold" }
+        ] }
+    }).to_string())
+    .unwrap();
+    let bold = || {
+        let known = session.command_descriptors();
+        known.into_iter().find(|known| known.id == "grid.bold").unwrap().chords.len()
+    };
+    let (view, chords) = (session.view(), bold());
+    for case in views::refused() {
+        case.assert(&session.validate_declaration(&case.source).unwrap_err());
+        assert!(try_on(&case.source).is_err(), "{}", case.why);
+        assert_eq!((session.view(), bold()), (view.clone(), chords), "{}", case.why);
+    }
+    for source in [views::LEDGER, views::PAGE_ONLY] {
+        try_on(source).unwrap();
+        assert_eq!((session.view(), bold()), (view.clone(), chords));
+    }
+}

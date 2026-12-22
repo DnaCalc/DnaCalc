@@ -74,22 +74,45 @@ pub(crate) fn inspect(cli: &Cli) -> Result<(Value, u8), Failure> {
         })
         .collect();
 
-    Ok((
-        json!({
-            "command": "portability",
-            "workbook": cli.book,
-            "macro_level": cli.level.key(),
-            "formula_needs": "pending (dc-xy16l)",
-            "object_model_needs": summary_object_model_needs,
-            "profiles": profiles,
-        }),
-        0,
-    ))
+    let mut report = json!({
+        "command": "portability",
+        "workbook": cli.book,
+        "macro_level": cli.level.key(),
+        "formula_needs": "pending (dc-xy16l)",
+        "object_model_needs": summary_object_model_needs,
+        "profiles": profiles,
+    });
+    if cli.jit_report {
+        report["jit"] = jit(cli, session.host());
+    }
+    Ok((report, 0))
+}
+
+/// Whether the project compiles, and what of it the JIT refuses. Nothing runs. Guarded refuses some type libraries,
+/// so `--macro-level unguarded` compiles more projects.
+fn jit(cli: &Cli, host: &calc_host::HostState) -> Value {
+    let found = calc_host_vba::JitReport::default();
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime);
+    let context = placement.context().clone().with_jit_report(found.clone());
+    let policy = cli.level.vba_policy().unwrap_or(calc_host_vba::VbaPolicy::Guarded);
+    let grant = calc_host_vba::ProjectGrant::trust_all("dnacalc portability", policy);
+    let prepared = calc_host_vba::prepare_file_project_with_events(
+        &placement.with_context(context), &grant, host, &cli.book, cli.steps, None, true,
+    );
+    let declines = found.declines().map(|declines| session::jit_json(&declines));
+    match prepared {
+        Ok(project) => json!({"project": project.is_some(), "declines": declines}),
+        Err(error) => json!({"project": true, "declines": declines, "reason": error.to_string()}),
+    }
 }
 
 pub(crate) fn text(report: &Value) -> String {
     let mut lines = vec![report["workbook"].as_str().unwrap_or_default().to_owned()];
     lines.push("VBA and object-model descriptor analysis. Formula needs are pending.".into());
+    if let Some(jit) = report.get("jit") {
+        lines.push(format!("JIT: {jit}"));
+    }
     for profile in report["profiles"].as_array().into_iter().flatten() {
         let host = profile["host"].as_str().unwrap_or_default();
         let review = profile["review"].as_str().unwrap_or_default().replace('_', " ");

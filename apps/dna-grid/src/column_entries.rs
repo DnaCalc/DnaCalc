@@ -1,7 +1,7 @@
 //! Worksheet entry choices for the active cell.
 
 use calc_skin::{
-    Batch, Change, Coverage, ModelChange, RawValue, Stamp, ViewId,
+    Batch, Change, Coverage, ModelChange, RawValue, Stamp,
     grid::{Area, Key},
     query,
 };
@@ -260,7 +260,7 @@ fn select(session: Session, offset: isize) {
 /// Excel's Pick From Drop-down List (Alt+Down and the cell menu).
 pub(super) const OPEN: &str = "grid.open-column-entry-list";
 
-pub(super) fn commands(view: &ViewId, session: Session) -> Vec<ViewCommand> {
+pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewCommand> {
     let mut commands = vec![
         ViewCommand::new(
             view,

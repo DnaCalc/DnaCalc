@@ -176,12 +176,12 @@ fn spec(id: &'static str, label: &'static str, when: &str) -> CommandSpec {
 }
 
 fn visible_tab(session: Session, sheet: &SheetSummary) -> bool {
-    sheet.visible && (sheet.worksheet || sheet.chart && session.view().0 == "classic")
+    sheet.visible && (sheet.worksheet || sheet.chart && session.layout().places("chart-sheet"))
 }
 
-// Classic goes back to what the sheet had selected, as Excel does; only the host knows it.
+// A worksheet stage goes back to what the sheet had selected, as Excel does; only the host knows it.
 fn select_sheet_start(session: Session, sheet: Sheet) {
-    if session.view().0 == "classic" {
+    if session.layout().places("grid") {
         session.navigate(calc_skin::Target::Sheet(sheet));
     } else {
         session.select_cell(Key(sheet.0, sheet.1, 1, 1));
@@ -189,7 +189,7 @@ fn select_sheet_start(session: Session, sheet: Sheet) {
 }
 
 fn click_tab(session: Session, entry: &SheetSummary, ctrl: bool, shift: bool) {
-    if session.view().0 == "classic" && !session.mode().editing()
+    if session.layout().places("grid") && !session.mode().editing()
         && let Some(selection) = session.selection()
         && let SourceRef::Cells { sheet: active, .. } = selection.target
     {
@@ -353,7 +353,7 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
     session.register(spec("edit.cancel", "Cancel", ""), move |_| {
         if session.step_back_key_tips(|| {
             let active = session.view();
-            chrome.views.with_value(|views| views.iter().find(|view| view.spec().id == active)
+            session.cancel_stage() || chrome.views.with_value(|views| views.iter().find(|view| view.spec().id == active)
                 .is_some_and(|view| view.cancel_interaction(session)))
         }) {
             return Ok(());
@@ -372,7 +372,9 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
             chrome.side_pane.set(None);
         } else if chrome.studio.escape(session) {
             // Escape discards the temporary skin after the editor and search have closed.
-        } else if !chrome.views.with_value(|views| views.iter().any(|view| view.cancel_interaction(session))) {
+        } else if !session.cancel_stage()
+            && !chrome.views.with_value(|views| views.iter().any(|view| view.cancel_interaction(session)))
+        {
             session.cancel();
         }
         Ok(())
@@ -458,7 +460,7 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
         ("sheet.previous", "sheet.previous-reference", "Previous worksheet", false, ["Ctrl+PageUp", "Ctrl+Alt+PageUp"]),
     ] {
         let ready = "mode:ready";
-        let edit = "view:classic && editing";
+        let edit = "block:grid && editing";
         session.register(spec(id, label, ready), move |_| step_sheet(forward));
         session.register(spec(pointing, label, edit), move |_| step_sheet(forward));
         for chord in chords {
@@ -466,7 +468,7 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
             session.bind(Layer::Editor, When::parse(edit).unwrap(), chord, CommandId::new(pointing));
         }
     }
-    session.register(spec(sheet_rename::COMMAND, "Rename Sheet", "view:classic && mode:ready && writable"), move |_| {
+    session.register(spec(sheet_rename::COMMAND, "Rename Sheet", "block:grid && mode:ready && writable"), move |_| {
         let sheet = session.active_sheet().ok_or("Select a worksheet to rename.")?;
         session.local::<sheet_rename::SheetRename>().open(session, sheet)
     });
@@ -1140,11 +1142,8 @@ pub fn workbook(
                     {command_button(session, "edit.redo", "Redo")}
                     {command_button(session, "calc.calculate", "Calculate")}
                     {move || {
-                        let active = session.view();
-                        let buttons = chrome.views.with_value(|views| views.iter()
-                            .find(|view| view.spec().id == active)
-                            .map_or(&[][..], |view| view.deck_buttons()));
-                        buttons.iter().map(|button| deck_button(session, button.command, button.label, true))
+                        session.layout().contributions.iter()
+                            .map(|button| deck_button(session, button.command, button.label, true))
                             .collect_view()
                     }}
                     {move || session.summary().filter(|book| book.macros).map(|_| command_button(session, macros::COMMAND, "Run macro…"))}

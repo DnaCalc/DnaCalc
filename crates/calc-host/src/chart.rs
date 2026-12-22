@@ -248,14 +248,35 @@ pub struct ChartView {
     pub size: Option<(f64, f64)>,
 }
 
-/// Excel's 2013 theme accents, for a workbook whose theme gives none.
-const OFFICE_ACCENTS: [&str; 6] = ["4472C4", "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47"];
+/// Excel's 2013 theme in scheme order (dk1, lt1, dk2, lt2, the accents, hlink, folHlink), for the charts and tables of
+/// a workbook without one.
+const OFFICE_THEME: [&str; 12] = [
+    "000000", "FFFFFF", "44546A", "E7E6E6", "4472C4", "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47", "0563C1", "954F72",
+];
+
+/// The Office theme of a workbook that current Excel creates, in the same order.
+const CURRENT_THEME: [&str; 12] = [
+    "000000", "FFFFFF", "0E2841", "E8E8E8", "156082", "E97132", "196B24", "0F9ED5", "A02B93", "4EA72E", "467886", "96607D",
+];
 
 impl HostState {
     /// The workbook theme's twelve colours as `RRGGBB` in scheme order (dk1, lt1, dk2, lt2, accent1 to
     /// accent6, hlink, folHlink); empty when the workbook has no theme part (drawing colours, dc-zjsg.2).
     pub fn theme_colours(&self) -> &[String] {
         self.loaded.theme_colors()
+    }
+
+    /// [`Self::resolved_style_color`] for a sheet tab and for the theme's palette. A workbook without a theme part has
+    /// Excel's current theme there (measured on tabs, dc-e0v7r.2).
+    pub fn resolved_palette_color(&self, color: &calc_doc_model::StyleColor) -> Option<String> {
+        if self.theme_colours().is_empty() && color.theme.is_some() {
+            let office = CURRENT_THEME.map(str::to_owned);
+            return match calc_doc::look::resolve_color(color, &office)? {
+                crate::LookColor::Rgb(rgb) => Some(rgb),
+                crate::LookColor::Indexed(index) => self.indexed_color(index),
+            };
+        }
+        self.resolved_style_color(color)
     }
 
     /// The widths in EMU of the theme's line styles, for a shape's `a:lnRef` (dc-zjsg.2).
@@ -265,7 +286,7 @@ impl HostState {
 
     /// The workbook's accent1–accent6, with the same Office fallback for charts and tables.
     pub fn theme_accent(&self, index: usize) -> Option<String> {
-        let fallback = OFFICE_ACCENTS.get(index)?;
+        let fallback = OFFICE_THEME[4..10].get(index)?;
         Some(
             self.loaded
                 .theme_colors()
