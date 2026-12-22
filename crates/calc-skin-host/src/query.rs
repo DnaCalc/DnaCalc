@@ -995,21 +995,19 @@ fn cell_borders(host: &HostState, style: u32) -> CellBorders {
     let stroke = |edge: &Option<calc_doc_model::BorderEdge>| {
         let edge = edge.as_ref()?;
         let style = edge.style.as_deref()?;
-        if !matches!(style, "thin" | "thick" | "double") {
-            return None;
-        }
+        let line = calc_skin::BorderLine::named(style).filter(|line| *line != calc_skin::BorderLine::None)?;
         let rgb = if let Some(color) = edge.color.as_ref().filter(|color| !color.auto) {
             Some(rgb_channels(&host.resolved_style_color(color)?)?)
         } else {
             None
         };
-        match (style, rgb) {
-            ("thick", rgb) => Some(CellBorder::Thick { rgb }),
-            ("double", rgb) => Some(CellBorder::Double { rgb }),
-            ("thin", Some(rgb)) => Some(CellBorder::Rgb(rgb)),
-            ("thin", None) => Some(CellBorder::Automatic),
-            _ => None,
-        }
+        Some(match (line, rgb) {
+            (calc_skin::BorderLine::Thick, rgb) => CellBorder::Thick { rgb },
+            (calc_skin::BorderLine::Double, rgb) => CellBorder::Double { rgb },
+            (calc_skin::BorderLine::Thin, Some(rgb)) => CellBorder::Rgb(rgb),
+            (calc_skin::BorderLine::Thin, None) => CellBorder::Automatic,
+            (line, rgb) => CellBorder::Line { line, rgb },
+        })
     };
     CellBorders {
         top: stroke(&border.top),
@@ -1035,6 +1033,12 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
     };
     let locale = host.options().locale.as_ref();
     let number_format = host.number_format(at);
+    // The colour a number format's section names (`[Red]`) is drawn over the font's own.
+    let section_color = value.as_ref().zip(number_format).and_then(|(value, code)| calc_func::cell_color(code, value))
+        .and_then(|color| match color {
+            calc_func::FormatColor::Palette(index) => host.indexed_color(u32::from(index) + 7).as_deref().and_then(rgb_channels),
+            named => rgb_channels(named.rgb().trim_start_matches('#')),
+        });
     let text = value.as_ref().map_or_else(String::new, |value| {
         if let Some(alt) = value.image_value() {
             return alt.alt_text.clone().unwrap_or_default();
@@ -1063,6 +1067,7 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
     let alignment = host.cell_alignment(at);
     let value = value.as_ref().map_or(RawValue::Blank, raw);
     let (font_effects, font_color, solid_fill) = crate::cell_format::grid_style(host, style);
+    let font_color = section_color.or(font_color);
     let general_number = matches!(value, RawValue::Number { .. })
         && number_format.is_none_or(|code| code.eq_ignore_ascii_case("general"));
     WorkbookCell {
@@ -1079,8 +1084,10 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
         general_number,
         wrap_text: alignment.is_some_and(|alignment| alignment.wrap_text),
         font_effects,
+        face: crate::cell_format::cell_face(host, style).map(Box::new),
         font_color,
         solid_fill,
+        fill_art: crate::cell_format::fill_art(host, style).map(Box::new),
         conditional_fill: None,
         pivot_reference: None,
         hyperlink: None,
@@ -1974,6 +1981,7 @@ fn geometry_with_plan(
             .unwrap_or_else(|| host.default_font_row_points()),
         default_column_width,
         default_digit_px: digit,
+        normal_face: crate::cell_format::normal_face(host),
         merges: host.merged_areas(id).into_iter().map(Area::of).collect(),
         frozen_rows: panes.map_or(0, |p| p.rows()),
         frozen_columns: panes.map_or(0, |p| p.columns()),
@@ -2044,12 +2052,16 @@ fn fit_contents(
         ..Default::default()
     }));
     let visible = |at: CellKey| metrics.width(at.column()) > 0.0 && metrics.height(at.row()) > 0.0;
+    let normal_line = geometry.normal_face.as_ref().map_or(20., calc_skin::CellFace::line);
     let keys = if automatic {
         // This is a read, including on protected sheets. Skip the merged cells themselves,
         // not an unrelated wrapped row elsewhere in the workbook.
         let mut keys = Vec::new();
         let formats = host.styles();
-        if formats.cell_formats.iter().chain(&formats.cell_style_formats)
+        // A row also grows to hold a font larger than the Normal style's.
+        let larger = |style| crate::cell_format::cell_face(host, style).is_some_and(|face| face.line() > normal_line);
+        let larger: Vec<bool> = (0..formats.cell_formats.len()).map(|style| larger(style as u32)).collect();
+        if larger.contains(&true) || formats.cell_formats.iter().chain(&formats.cell_style_formats)
             .any(|format| format.alignment.as_ref().is_some_and(|alignment| alignment.wrap_text))
         {
             let stored: BTreeSet<_> = geometry.rows.iter()
@@ -2058,7 +2070,8 @@ fn fit_contents(
             for (at, _) in host.model().sheet_cells(sheet).into_iter().flatten() {
                 meter.work(1, 0, 0)?;
                 if !stored.contains(&at.row()) && visible(at)
-                    && host.cell_alignment(at).is_some_and(|alignment| alignment.wrap_text)
+                    && (host.cell_alignment(at).is_some_and(|alignment| alignment.wrap_text)
+                        || larger.get(host.cell_style(at) as usize) == Some(&true))
                     && !merges.iter().any(|area| area.contains(at))
                 {
                     keys.push(at);
@@ -2084,7 +2097,7 @@ fn fit_contents(
             continue;
         }
         let wrap = rows && cell.wrap_text && matches!(cell.shown.value, RawValue::Text(_));
-        if automatic && !wrap {
+        if automatic && !wrap && !cell.face.as_ref().is_some_and(|face| face.line() > normal_line) {
             continue;
         }
         let aligned = host.cell_alignment(at).is_some_and(|alignment| {
@@ -2097,7 +2110,7 @@ fn fit_contents(
             first.2 == at.row() && (first.3..=last.3).contains(&at.column())
         });
         if aligned || filter_header || (!wrap && cell.text.contains('\n'))
-            || crate::cell_format::has_custom_font_metrics(host, cell.style)
+            || crate::cell_format::has_unmeasured_font(host, cell.style)
             || matches!(cell.shown.value, RawValue::Other { .. })
             || conditional.look(host, at).is_some_and(|look| {
                 look.bold.is_some() || look.italic.is_some() || look.number_format.is_some()
@@ -2113,13 +2126,14 @@ fn fit_contents(
             band: if rows { at.row() } else { at.column() },
             text: cell.text,
             font: cell.font_effects,
+            face: cell.face,
             borders: cell.borders,
             wrap_width: wrap.then(|| metrics.width(at.column())),
         };
         meter.charge_bytes(&sample)?;
         samples.push(sample);
     }
-    Ok(AutoFitContents { default_row_height: geometry.default_row_height, samples })
+    Ok(AutoFitContents { default_row_height: geometry.default_row_height, normal_face: geometry.normal_face, samples })
 }
 
 struct WorkbookExpression<'a> {
