@@ -507,6 +507,13 @@ impl SkinHistory {
     }
 }
 
+/// The workbook as it was when a macro began ([`HostSession::begin_macro_history`]).
+pub struct MacroHistory {
+    stamp: calc_session_types::Stamp,
+    before: Shown,
+    checkpoint: MacroCheckpoint,
+}
+
 /// One open workbook as skins see it: the host, its undo history, the selection, the
 /// subscriptions and the intent log.
 pub struct HostSession {
@@ -1239,26 +1246,41 @@ impl HostSession {
         procedure: &str,
         invoke: impl FnOnce(&mut Self) -> R,
     ) -> R {
-        if !self.history.begin_macro() {
-            return invoke(self);
-        }
-        let stamp = self.host.skin_stamp();
-        let before = self.shown();
-        let checkpoint = MacroCheckpoint {
-            model: self.host.model.clone(),
-            axis_edits: self.host.axis_edits.clone(),
-            calc_mode: self.host.options.calc_mode,
-            enable_events: self.workbook_events_enabled(),
-            screen_updating: self.screen_updating(),
-        };
+        let Some(begun) = self.begin_macro_history() else { return invoke(self) };
         let result = invoke(self);
+        self.end_macro_history(begun, run, procedure);
+        result
+    }
+
+    /// Start the history of a macro that may be paused before it ends ([`Self::with_macro_history`]
+    /// in two calls). `None` when a macro of this workbook is running already.
+    pub fn begin_macro_history(&mut self) -> Option<MacroHistory> {
+        if !self.history.begin_macro() {
+            return None;
+        }
+        Some(MacroHistory {
+            stamp: self.host.skin_stamp(),
+            before: self.shown(),
+            checkpoint: MacroCheckpoint {
+                model: self.host.model.clone(),
+                axis_edits: self.host.axis_edits.clone(),
+                calc_mode: self.host.options.calc_mode,
+                enable_events: self.workbook_events_enabled(),
+                screen_updating: self.screen_updating(),
+            },
+        })
+    }
+
+    /// The macro ended, whether it finished, failed or was given up: what it changed is one step.
+    pub fn end_macro_history(&mut self, begun: MacroHistory, run: String, procedure: &str) {
+        let MacroHistory { stamp, before, checkpoint } = begun;
         // A macro the person started returns ScreenUpdating to True when it ends (Excel 16.0.20625: an OnTime
         // macro does; a COM Application.Run does not, and does not come through here). dc-x13zl.
         self.set_screen_updating(true);
         let writes = self.history.end_macro();
         let after = self.host.skin_stamp();
         let kind = match (after.model != stamp.model, after.view != stamp.view) {
-            (false, false) => return result,
+            (false, false) => return,
             (true, false) => calc_session_types::ChangeKind::Model,
             (false, true) => calc_session_types::ChangeKind::Presentation,
             (true, true) => calc_session_types::ChangeKind::Both,
@@ -1287,7 +1309,6 @@ impl HostSession {
             before,
             after: self.shown(),
         });
-        result
     }
 
     /// The selection `sheet` held when it was last left, if it was ever the active sheet with one.
