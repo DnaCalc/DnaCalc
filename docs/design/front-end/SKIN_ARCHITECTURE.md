@@ -1004,7 +1004,8 @@ without widening the shell. These decisions fix the shape. They refine sections 
    `Context` (view, input mode, read-only) and answers a command, `Text` or `Unbound`. Layers resolve
    in the order safety, editor, component, skin, view, shell. A skin's bindings are validated as a
    whole (`set_skin`): an unknown command, a bad chord or condition, or a safety chord refuses the
-   whole layer. `departures` counts the chords where a skin changes what the view's profile does.
+   whole layer. The skin layer holds in no view that keeps its own keys: Classic and a view
+   document (`takes_skin`, U0.25).
    AltGr with a printable key, and input-method composition, are text and never commands (D12).
 6. **`InputMode` is the runtime's.** `Ready`, `Enter`, `Edit`, `Point`, `Object`, `KeyTips`,
    `NotebookCommand`. It is derived from the client's draft, shown by the Strip and tested by key
