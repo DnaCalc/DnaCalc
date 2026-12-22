@@ -356,7 +356,7 @@ fn conflict(
     }
 }
 
-fn write_diffs(
+pub(crate) fn write_diffs(
     before: &ModelRoot,
     after: &ModelRoot,
     cells: impl IntoIterator<Item = CellKey>,
@@ -476,6 +476,10 @@ fn apply(
                 coordinates: None,
                 selection: None,
             }),
+            // Each unit of a proposal is one Undo entry with one coordinate change.
+            batch::PreparedChange::Moves(_) => {
+                return Err(invalid("Propose the move on each worksheet as its own unit"));
+            }
             batch::PreparedChange::Paste(plan, _) if single => paste = Some((plan, history)),
             batch::PreparedChange::Paste(_, moved) => ordinary.push(SkinEditUnit {
                 edits: moved.edits,

@@ -367,7 +367,7 @@ mod tests {
         let base = RibbonProfile::excel();
         let first = layer(json!({ "provider": "a", "tabs": [
             { "id": "TabHome", "children": [placed("a:one", "after", "GroupFont"), placed("a:two", "after", "GroupFont"), placed("a:three", "before", "GroupFont")] },
-            { "id": "a:Tab", "control": { "kind": "tab", "label": "Reports" }, "at": { "after": "TabHome" }, "keytip": "Y", "children": [
+            { "id": "a:Tab", "control": { "kind": "tab", "label": "Reports" }, "at": { "after": "TabHome" }, "keytip": "X", "children": [
                 { "id": "a:own", "control": { "kind": "group", "label": "Own" }, "children": [
                     { "id": "a:Run", "control": { "kind": "button", "label": "Run", "command": "grid.bold" }, "keytip": "R" }
                 ] },
@@ -385,9 +385,9 @@ mod tests {
 
         // The tab's own button and the built-in group's copy have keys and places of their own.
         let resolved = both.profile.resolve();
-        assert_eq!(resolved.controls.iter().find(|control| control.def == "a:Run").unwrap().path.as_deref(), Some("Y R"));
+        assert_eq!(resolved.controls.iter().find(|control| control.def == "a:Run").unwrap().path.as_deref(), Some("X R"));
         let bold: Vec<_> = resolved.controls.iter().filter(|control| control.def == "Bold").map(|control| (control.key.as_str(), control.path.as_deref())).collect();
-        assert_eq!(bold, [("h-1", Some("H 1")), ("a.Tab.GroupFont.Bold", Some("Y 1"))]);
+        assert_eq!(bold, [("h-1", Some("H 1")), ("a.Tab.GroupFont.Bold", Some("X 1"))]);
 
         // The built-in profile is as it was, and without the first layer nothing of it is left.
         assert_eq!(apply(base, &[]).profile, *base);
@@ -462,15 +462,15 @@ mod tests {
                 ] }
             ] }
         ] }));
-        let applied = apply(base, &[tab("a", "H"), tab("b", "Y"), tab("c", "Y")]);
+        let applied = apply(base, &[tab("a", "H"), tab("b", "X"), tab("c", "X")]);
         assert_eq!(faults(&applied), [
             "a.Tab.keytip · The keys H already reach another place",
-            "c.Tab.keytip · The keys Y already reach another place",
+            "c.Tab.keytip · The keys X already reach another place",
         ]);
         assert_eq!(applied.profile.check(None), Vec::new());
         let resolved = applied.profile.resolve();
         let path = |id: &str| resolved.controls.iter().find(|control| control.def == id).unwrap().path.clone();
-        assert_eq!((path("TabHome").as_deref(), path("b:Run").as_deref()), (Some("H"), Some("Y R")));
+        assert_eq!((path("TabHome").as_deref(), path("b:Run").as_deref()), (Some("H"), Some("X R")));
         assert_eq!(path("a:Tab"), None);
     }
 }

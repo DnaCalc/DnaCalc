@@ -3204,10 +3204,14 @@ fn worksheet_objects_keep_pictures_sparklines_and_linked_controls() {
 }
 
 fn object_fixture(bytes: &[u8]) -> (SkinHost, Sheet) {
+    fixture_with(bytes, HostOptions::default())
+}
+
+fn fixture_with(bytes: &[u8], options: HostOptions) -> (SkinHost, Sheet) {
     let book = HostSession::open(
         Arc::new(MemorySource::new(bytes.to_vec())),
         &OpenPolicy::default(),
-        HostOptions::default(),
+        options,
     ).unwrap();
     let sheet = Sheet::of(book.host().sheets()[0].id());
     let host = SkinHost::new(book);
@@ -4978,6 +4982,7 @@ fn conditional_fill_reaches_blank_cells_and_refreshes_when_a_distant_input_chang
             areas: vec![source],
             test: ConditionalTest::Formula("=OR(A1>$D$100,ISBLANK(A1))".into()),
             fill_rgb: Some("FFC7CE".into()),
+            look: Default::default(),
             stop_if_true: false,
         }),
     })).unwrap();
@@ -5006,6 +5011,129 @@ fn conditional_fill_reaches_blank_cells_and_refreshes_when_a_distant_input_chang
         | Update::Tiles { watch: changed_id, .. } if *changed_id == watch)));
     assert_eq!(visible(), [amber, amber, pink]);
     assert_eq!(colors(ask(&operator, cells)), [(a1, None), (a2, None), (a3, pink)]);
+}
+
+/// Excel's New Formatting Rule types other than a formula and a cell value, with a whole format, saved and opened again.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_new_rule_of_each_type_dresses_its_cells_and_survives_a_save() {
+    use calc_skin::{BorderLine, CellBorder, ConditionalLook, EdgeStroke};
+    let look = ConditionalLook {
+        font_rgb: Some([0x9C, 0, 6]),
+        bold: Some(true),
+        italic: Some(false),
+        underline: true,
+        strikethrough: true,
+        number_format: Some("0.00".into()),
+        outline: Some(EdgeStroke { line: BorderLine::Dotted, color: FormatColor::Rgb([0, 0, 255]) }),
+    };
+    // A1:A6 hold 1, 2, 2, 3, 4, 12: the average is 4 and one standard deviation reaches 7.7.
+    for (test, dressed) in [
+        (ConditionalTest::Ranked { bottom: false, count: 2, percent: false }, vec![5, 6]),
+        (ConditionalTest::Ranked { bottom: true, count: 50, percent: true }, vec![1, 2, 3]),
+        (ConditionalTest::Average { below: false, or_equal: false, deviations: 0 }, vec![6]),
+        (ConditionalTest::Average { below: false, or_equal: true, deviations: 0 }, vec![5, 6]),
+        (ConditionalTest::Average { below: true, or_equal: false, deviations: 0 }, vec![1, 2, 3, 4]),
+        (ConditionalTest::Average { below: false, or_equal: false, deviations: 1 }, vec![6]),
+        (ConditionalTest::Average { below: true, or_equal: false, deviations: 1 }, vec![]),
+        (ConditionalTest::Repeated { unique: false }, vec![2, 3]),
+        (ConditionalTest::Repeated { unique: true }, vec![1, 4, 5, 6]),
+    ] {
+        let (host, sheet) = localized_workbook();
+        let operator = port(&host);
+        let at = |row| Key(sheet.0, sheet.1, row, 1);
+        operator.commit(batch(1, ["1", "2", "2", "3", "4", "12"].iter().zip(1..)
+            .map(|(value, row)| enter(at(row), value)).collect())).unwrap();
+        let stamp = operator.ask(query::Summary.request(), BUDGET).unwrap().stamp;
+        let add = |look: &ConditionalLook, id| operator.commit(revised(id, stamp, ModelChange::AddConditionalRule {
+            sheet,
+            rule: Box::new(NewConditionalRule {
+                areas: vec![Area(at(1), at(6))],
+                test: test.clone(),
+                fill_rgb: None,
+                look: look.clone(),
+                stop_if_true: false,
+            }),
+        }));
+        let heavy = ConditionalLook {
+            outline: Some(EdgeStroke { line: BorderLine::Thick, color: FormatColor::Automatic }), ..look.clone()
+        };
+        assert!(matches!(add(&heavy, 2), Err(Refusal::Invalid { .. })));
+        add(&look, 3).unwrap();
+
+        let check = |host: &SkinHost, sheet: Sheet| {
+            let area = Area(Key(sheet.0, sheet.1, 1, 1), Key(sheet.0, sheet.1, 6, 1));
+            let mut found = Vec::new();
+            for cell in ask(&port(host), query::Cells { interest: Interest::Area(area) }).cells {
+                let blue = Some(CellBorder::Line { line: BorderLine::Dotted, rgb: Some([0, 0, 255]) });
+                if cell.font_color == Some([0x9C, 0, 6]) {
+                    found.push(cell.at.2);
+                    let font = cell.font_effects;
+                    assert!(font.bold && !font.italic && font.strikethrough && font.underline.is_some());
+                    assert!(cell.text.ends_with(".00"), "{}", cell.text);
+                    assert_eq!([cell.borders.top, cell.borders.right, cell.borders.bottom, cell.borders.left], [blue; 4]);
+                } else {
+                    assert_eq!((cell.font_effects, cell.borders.is_empty()), (Default::default(), true));
+                }
+            }
+            assert_eq!(found, dressed, "{test:?}");
+        };
+        check(&host, sheet);
+        let saved = host.with_session(SelectionCause::Open, |session| {
+            let mut bytes = Vec::new();
+            session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+            bytes
+        });
+        let (opened, sheet) = fixture_with(
+            &saved, HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..HostOptions::default() });
+        check(&opened, sheet);
+    }
+}
+
+/// Fill, font colour, bold, italic and text of A1:N10 as Excel's Range.DisplayFormat gave them, and the data bars
+/// and icons of its picture (`dc_6yw/cf-excel.txt` and `cf-excel.pdf`).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn conditional_formats_dress_the_cells_as_excel_shows_them() {
+    let (host, sheet) = fixture_with(
+        include_bytes!("../../calc-host/tests/fixtures/dc_6yw/conditional-formats.xlsx"),
+        HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..HostOptions::default() },
+    );
+    let operator = port(&host);
+    let area = Area(Key(sheet.0, sheet.1, 1, 1), Key(sheet.0, sheet.1, 10, 14));
+    let cells: std::collections::BTreeMap<_, _> = ask(&operator, query::Cells { interest: Interest::Area(area) }).cells.into_iter()
+        .map(|cell| ((cell.at.2, cell.at.3), cell)).collect();
+    let excel = include_str!("../../calc-host/tests/fixtures/dc_6yw/cf-excel.txt");
+    let hex = |rgb: [u8; 3]| rgb.map(|channel| format!("{channel:02x}")).concat();
+    let (mut compared, mut wrong) = (0, Vec::new());
+    for line in excel.lines().filter(|line| !line.trim().is_empty()) {
+        let parts: Vec<_> = line.split('\t').collect();
+        let at = (parts[0][1..].parse::<u32>().unwrap(), u32::from(parts[0].as_bytes()[0] - b'A') + 1);
+        let shown = cells.get(&at).map(|cell| {
+            let flag = |on: bool| if on { "1" } else { "0" };
+            [
+                cell.display_fill().map_or("-".into(), |rgb| format!("#{}", hex(rgb))),
+                format!("#{}", cell.font_color.map_or("000000".into(), hex)),
+                flag(cell.font_effects.bold).into(), flag(cell.font_effects.italic).into(), cell.text.clone(),
+            ]
+        }).unwrap_or(["-".into(), "#000000".into(), "0".into(), "0".into(), String::new()]);
+        compared += 1;
+        if shown.iter().map(String::as_str).ne((1..6).map(|part| parts.get(part).copied().unwrap_or_default())) {
+            wrong.push(format!("{line} | {shown:?}"));
+        }
+    }
+    assert_eq!(compared, 140);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+
+    let mark = |at| cells[&at].mark.as_deref().cloned();
+    // G holds 4, 9, 1, 7, 3, 10, …: from nothing at the lowest value to the whole cell at the highest.
+    let bar = |row| mark((row, 7)).and_then(|mark| mark.bar).unwrap();
+    assert_eq!([bar(3).fraction, bar(6).fraction], [0., 1.]);
+    assert!((bar(2).fraction - 8. / 9.).abs() < 1e-6);
+    assert_eq!((bar(2).rgb, bar(2).gradient), ([0x63, 0x8E, 0xC6], true));
+    let icon = |row| mark((row, 8)).and_then(|mark| mark.icon).map(|icon| (icon.set, icon.index)).unwrap();
+    assert_eq!([icon(1), icon(2), icon(3)].map(|(set, index)| (set == "3Arrows", index)), [(true, 1), (true, 2), (true, 0)]);
+    assert!(cells.values().all(|cell| cell.draws_text()));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

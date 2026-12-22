@@ -2164,11 +2164,18 @@ fn expand_grouped_change(batch: &mut Batch, selection: &Selection, submission: S
         return Err(Refusal::StaleSelection);
     }
     if let ModelChange::FormatCells { areas, format } = change {
-        if submission != Submission::Direct || format.merge.is_some() {
+        if submission != Submission::Direct {
             return Err(unsupported());
         }
         if !matches!(&selection.target, SourceRef::Cells { areas: confirmed, .. } if confirmed == areas) {
             return Err(Refusal::StaleSelection);
+        }
+        // Merging plans each sheet by its own merged cells and contents.
+        if format.merge.is_some() {
+            batch.changes = selection.grouped.iter().map(|&sheet| Ok(Change::Model(ModelChange::FormatCells {
+                areas: areas_on_sheet(sheet, areas)?, format: format.clone(),
+            }))).collect::<Result<_, Refusal>>()?;
+            return Ok(());
         }
         // All members must patch the same style table. Keep the explicit rectangles
         // in one change so recovery can replay it without the original tab selection.
@@ -2177,6 +2184,18 @@ fn expand_grouped_change(batch: &mut Batch, selection: &Selection, submission: S
             selected.extend(areas_on_sheet(sheet, areas)?);
         }
         batch.changes = vec![Change::Model(ModelChange::FormatCells { areas: selected, format: format.clone() })];
+        return Ok(());
+    }
+    if let ModelChange::StepIndent { areas, more } = change {
+        let mut selected = Vec::new();
+        for &sheet in &selection.grouped {
+            selected.extend(areas_on_sheet(sheet, areas)?);
+        }
+        batch.changes = vec![Change::Model(ModelChange::StepIndent { areas: selected, more: *more })];
+        return Ok(());
+    }
+    if let Some(repeated) = selection.grouped.iter().map(|&sheet| repeated_on(change, source, sheet)).collect::<Option<Vec<_>>>() {
+        batch.changes = repeated.into_iter().map(Change::Model).collect();
         return Ok(());
     }
     let mut changes = Vec::new();
@@ -2209,6 +2228,42 @@ fn expand_grouped_change(batch: &mut Batch, selection: &Selection, submission: S
     Ok(())
 }
 
+/// A change of `source`'s rows, columns or cells, as it stands on another sheet of the group: Excel repeats
+/// these on every selected worksheet. `None` for any other change, or one that names other cells.
+fn repeated_on(change: &ModelChange, source: Sheet, sheet: Sheet) -> Option<ModelChange> {
+    let area = |area: &Area| {
+        let on = |at: Key| (Sheet(at.0, at.1) == source).then_some(Key(sheet.0, sheet.1, at.2, at.3));
+        Some(Area(on(area.0)?, on(area.1)?))
+    };
+    let areas = |areas: &[Area]| areas.iter().map(area).collect::<Option<Vec<_>>>();
+    let mut repeated = change.clone();
+    match &mut repeated {
+        ModelChange::InsertCells { selected, .. }
+        | ModelChange::DeleteCells { selected, .. }
+        | ModelChange::FillRange { selected, .. }
+        | ModelChange::FillSeries { selected, .. }
+        | ModelChange::FlashFill { selected } => *selected = area(selected)?,
+        ModelChange::ExtendFill { from, to, .. } | ModelChange::MoveRange { from, to, .. } | ModelChange::ExtendFillWithChoice { from, to, .. } => {
+            (*from, *to) = (area(from)?, area(to)?);
+        }
+        ModelChange::MergeAcross { areas: selected } => *selected = areas(selected)?,
+        ModelChange::SetRowsHidden { sheet: at, .. }
+        | ModelChange::SetColumnsHidden { sheet: at, .. }
+        | ModelChange::SetAxisSize { sheet: at, .. }
+        | ModelChange::GroupBands { sheet: at, .. }
+        | ModelChange::OutlineDetail { sheet: at, .. }
+        | ModelChange::OutlineLevel { sheet: at, .. } if *at == source => *at = sheet,
+        // The print area, titles and page breaks name cells of one sheet: Excel does not offer them for a group.
+        ModelChange::PageSetup { sheet: at, settings } if *at == source && settings.print_area.is_none()
+            && settings.print_titles.is_none() && settings.row_breaks.is_none() && settings.column_breaks.is_none() =>
+        {
+            *at = sheet;
+        }
+        _ => return None,
+    }
+    Some(repeated)
+}
+
 pub fn cell_source(at: Key) -> SourceRef {
     SourceRef::Cells {
         sheet: Sheet(at.0, at.1),
@@ -2230,7 +2285,10 @@ pub fn refusal_text(reason: Refusal) -> String {
         Refusal::StaleSelection => "The selection changed during this edit.".into(),
         Refusal::ReadOnly => "This workbook is read-only.".into(),
         Refusal::Protected(_) => "The worksheet is protected.".into(),
-        Refusal::NotModelled { what, owner } => format!("{what} is unavailable ({owner})"),
+        Refusal::NotModelled { what, owner } => {
+            // A caption that ends in dots names a command that asks for more.
+            format!("{} is unavailable ({owner})", what.trim_end_matches("..."))
+        },
         Refusal::OverBudget { .. } => "Choose a smaller worksheet area.".into(),
         Refusal::SchemaMismatch { .. } | Refusal::HelloRequired { .. } | Refusal::ContractMismatch { .. } => {
             "This page and DNA Calc are different versions. Reload the page.".into()

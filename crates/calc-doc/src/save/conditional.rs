@@ -372,7 +372,12 @@ pub fn new_condition_rule(
         }
         "aboveAverage" | "belowAverage" if formulas.is_empty() => (
             "aboveAverage",
-            format!(" aboveAverage=\"{}\"", u8::from(kind == "aboveAverage")),
+            format!(" aboveAverage=\"{}\"{}", u8::from(kind == "aboveAverage"), match operator {
+                "orEqual" => " equalAverage=\"1\"".to_owned(),
+                "stdDev" if (1..=3).contains(&rank) => format!(" stdDev=\"{rank}\""),
+                "stdDev" => return Err("Choose 1 to 3 standard deviations".into()),
+                _ => String::new(),
+            }),
         ),
         "duplicateValues" | "uniqueValues" if formulas.is_empty() => (kind, String::new()),
         _ => {

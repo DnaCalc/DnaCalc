@@ -25,6 +25,7 @@ use std::collections::BTreeMap;
 mod alignment;
 mod autofit;
 mod borders;
+mod cell_icons;
 mod css_text;
 mod autosum;
 mod axis_resize;
@@ -2623,6 +2624,20 @@ fn worksheet(
         }
     });
     let worksheet_objects = (editable || excerpt.is_some()).then(|| session.following::<query::Objects>());
+    // The kinds of the selected objects, for a ribbon's contextual tabs. Cells give none.
+    if let (Some(watch), true, true) = (worksheet_objects, editable, excerpt.is_none()) {
+        Effect::new(move |_| {
+            let kinds = session.selection().and_then(|selection| {
+                let (sheet, names) = selection.target.object_names()?;
+                match watch.at(Some(query::Objects { sheet })) {
+                    Live::Ready(answer) => Some(objects::target_kinds(&answer.body, names)),
+                    _ => None,
+                }
+            });
+            session.set_selection_targets(kinds.unwrap_or_default());
+        });
+        on_cleanup(move || session.set_selection_targets(Vec::new()));
+    }
     let chart_scroll = RwSignal::new((0, 0));
     let selected = Memo::new(move |_| if excerpt.is_some() { Vec::new() } else { selected_areas(session) });
     let clipboard_outline = Memo::new(move |_| {
@@ -3002,6 +3017,7 @@ fn worksheet(
                 let cells: BTreeMap<_, _> = window.cells.iter().map(|cell| (cell.at, cell)).collect();
                 let decorated = cells.values().any(|cell| {
                     !cell.borders.is_empty() || cell.display_fill().is_some() || cell.fill_art.is_some()
+                        || cell.mark.is_some()
                 });
                 let columns: Vec<_> = column_bands.iter().copied().flat_map(|(a, b)| a..=b)
                     .filter(|&column| layout.width(column) > 0.).collect();
@@ -3119,13 +3135,14 @@ fn worksheet(
                         let marker = review.map(|review| if review.threaded { "comment" } else { "note" });
                         let tooltip = review.filter(|review| !review.messages.is_empty()).map(|review| review.transcript());
                         let displays_formula = show_formulas && cell.is_some_and(|cell| cell.showable_formula);
-                        let text = cell.map(|cell| if displays_formula { &cell.input } else { &cell.text })
+                        let text = cell.filter(|cell| displays_formula || cell.draws_text())
+                            .map(|cell| if displays_formula { &cell.input } else { &cell.text })
                             .cloned().unwrap_or_default();
                         use calc_skin::HorizontalAlignment as H;
                         let align = cell.map(|cell| cell.alignment).unwrap_or_default();
                         let value = cell.filter(|_| !displays_formula).map(|cell| &cell.shown.value);
                         let horizontal = alignment::horizontal(align.horizontal, value);
-                        let indent = alignment::indent(align.indent, layout.scale);
+                        let indent = alignment::beside_icon(cell, horizontal, alignment::indent(align.indent, layout.scale), layout.scale);
                         let wrap = horizontal != H::Fill && cell.is_some_and(|cell| {
                             (cell.wrap_text || matches!(horizontal, H::Justify | H::Distributed))
                                 && (displays_formula || matches!(cell.shown.value, RawValue::Text(_)))
@@ -3205,7 +3222,7 @@ fn worksheet(
                                 row_bands.iter().any(|&(a, b)| (a..=b).contains(&at.2))
                                     && layout.height(at.2) > 0. && columns.binary_search(&at.3).is_ok()
                             },
-                            color: &rgb_css,
+                            color: &rgb_css, scale: layout.scale,
                         }.paint(drawn, cell)).unwrap_or_default();
                         let error = !displays_formula && cell.is_some_and(|cell| matches!(cell.shown.value, RawValue::Error(_)));
                         // Use the print plan's body on the editable sheet. A repeated title
