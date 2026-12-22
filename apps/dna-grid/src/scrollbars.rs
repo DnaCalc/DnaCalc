@@ -5,66 +5,13 @@ use leptos::{
     leptos_dom::helpers::window_event_listener,
     prelude::*,
     wasm_bindgen::{JsCast, closure::Closure},
-    web_sys::{Element, HtmlElement, ResizeObserver},
+    web_sys::ResizeObserver,
 };
 
 #[derive(Clone, Copy)]
 enum Axis {
     Row,
     Column,
-}
-
-impl Axis {
-    fn target(self, grid: &HtmlElement) -> Option<String> {
-        let viewport = grid.get_bounding_client_rect();
-        let (mut edge, mut band) = match self {
-            Self::Row => {
-                let heading = grid.query_selector("thead").ok().flatten()?;
-                (
-                    heading.get_bounding_client_rect().bottom(),
-                    grid.query_selector("tbody")
-                        .ok()
-                        .flatten()?
-                        .first_element_child(),
-                )
-            }
-            Self::Column => {
-                let corner = grid.query_selector(".dna-sheet-corner").ok().flatten()?;
-                (
-                    viewport.left() + corner.get_bounding_client_rect().width(),
-                    corner.next_element_sibling(),
-                )
-            }
-        };
-        while let Some(element) = band {
-            let heading = match self {
-                Self::Row => element.first_element_child()?,
-                Self::Column => element.clone(),
-            };
-            let bound = heading.get_bounding_client_rect();
-            let (end, pinned) = match self {
-                Self::Row => (bound.bottom(), "dna-frozen-row"),
-                Self::Column => (bound.right(), "dna-frozen-column"),
-            };
-            if heading.matches(&format!(".{pinned}")).unwrap_or(false) {
-                edge = edge.max(end);
-            } else if end > edge + 0.5 {
-                return target_label(self, &element);
-            }
-            band = element.next_element_sibling();
-        }
-        None
-    }
-}
-
-fn target_label(axis: Axis, band: &Element) -> Option<String> {
-    match axis {
-        Axis::Row => Some(format!("Row {}", band.get_attribute("aria-rowindex")?)),
-        Axis::Column => Some(format!(
-            "Column {}",
-            band.get_attribute("data-sheet-column")?
-        )),
-    }
 }
 
 /// `viewport` follows the grid's client size, which decides how many rows and columns it draws.
@@ -143,7 +90,7 @@ fn thumb(session: dna_kit::Session, axis: Axis, grid: NodeRef<Div>) -> impl Into
         release.remove();
         cancel.remove();
     });
-    let update_label = move || label.set(grid.get_untracked().and_then(|grid| axis.target(&grid)));
+    let update_label = move || label.set(super::paging::first_band(session, matches!(axis, Axis::Row)));
     let pick = move |pair: (f64, f64)| match axis {
         Axis::Row => pair.1,
         Axis::Column => pair.0,

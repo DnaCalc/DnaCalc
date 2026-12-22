@@ -9,6 +9,7 @@ use calc_skin::{
     PrintComments, PrintErrors, RawValue, Refusal, Stamp, ViewId, WorkbookCell,
     WorksheetPrint, address, query,
 };
+use dna_formula_ui::style::styled;
 use dna_kit::dialogs::page_setup::{
     PAPERS, PRINT_ERRORS, PageBreakEdit, PrintAreaEdit, first_page_number, fit_pages, join_title_bands, manual_break_lines,
     print_error_id, print_error_mode, print_margins, print_percentage, selected_print_area, selected_title_band, title_bands,
@@ -763,6 +764,21 @@ fn region(
             })
         }).collect_view();
         let pictures = doc.pictures.iter().filter_map(|drawing| {
+            if let Some(appearance) = &drawing.appearance {
+                let degrees = appearance.rotation;
+                let rect = drawing.frame?.rect(&layout, 1.).unturned(degrees);
+                let bounds = rect.turned_extent(degrees);
+                // A horizontal or vertical line has no area to intersect with; the region clips it.
+                if bounds.width > 0. && bounds.height > 0. && !bounds.intersects(&layout, region) {
+                    return None;
+                }
+                let markup = super::objects::shape_markup(appearance, &BTreeMap::new(), rect.width, rect.height, 1.)?;
+                return Some(view! {
+                    <div data-print-shape=drawing.name.clone() style:position="absolute"
+                        style:left=left(rect.x) style:top=top(rect.y) style:width=px(rect.width) style:height=px(rect.height)
+                        style:transform=(degrees != 0.).then(|| format!("rotate({degrees}deg)")) use:styled=markup />
+                }.into_any());
+            }
             let style = super::objects::PictureStyle::of(drawing)?;
             let degrees = drawing.rotation as f64 / 60_000.;
             let rect = drawing.frame?.rect(&layout, 1.).unturned(degrees);
@@ -783,7 +799,7 @@ fn region(
                         on:error=move |_| { failed.try_set(true); }
                         src=src />
                 </div>
-            })
+            }.into_any())
         }).collect_view();
         view! { <div style:position="absolute" style:left="0" style:top="0" style:overflow="hidden"
             style:width=px(region.width) style:height=px(region.height)
@@ -879,9 +895,15 @@ fn region(
             let across = if horizontal == H::CenterAcrossSelection && piece.is_none() && !text.is_empty() {
                 alignment::across_width(key, &cols, cells, &slots, |c| layout.width(c))
             } else { 0. };
+            let text_value = cell.is_some_and(|c| !c.wrap_text && matches!(c.shown.value, RawValue::Text(_)));
+            let em = 2. * super::headings::digit(doc.geometry.default_digit_px);
+            let overflow = (text_value && !align.shrink).then(|| {
+                alignment::overflow(key, &text, horizontal, piece.is_some(), em, &cols, cells, &slots, |c| layout.width(c))
+            }).flatten();
+            let overflows = overflow.as_ref().is_some_and(|room| room.left + room.right > 0.);
             let classes = [
                 alignment::horizontal_class(horizontal),alignment::vertical_class(align.vertical),
-                if across > 0. {"dna-extend-across "} else {""},
+                if across > 0. || overflows {"dna-extend-across "} else {""},
                 if font.bold {"dna-font-bold "} else {""},if font.italic {"dna-font-italic "} else {""},
                 if font.underline.is_some() {"dna-font-underline "} else {""}, if font.strikethrough {"dna-font-strike"} else {""},
             ].concat();
@@ -896,6 +918,8 @@ fn region(
             } else if cell.is_some_and(|c|c.wrap_text) || matches!(horizontal,H::Justify|H::Distributed) {
                 let height = (row..=piece.map_or(row,|p|p.last.0)).map(|r|layout.height(r)).sum::<f64>();
                 view! {<span class="dna-wrapped-text" style:max-height=px(height-1.)>{text}</span>}.into_any()
+            } else if let Some(room) = &overflow {
+                alignment::overflow_text(text, room, horizontal, layout.width(col), false, None)
             } else { text.into_any() };
             // Keep the full merge width for fitting and centering. The
             // fragment clips the text to its own page.

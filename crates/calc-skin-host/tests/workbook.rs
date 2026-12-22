@@ -3069,6 +3069,30 @@ fn worksheet_objects_include_the_host_chart_and_its_data() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn worksheet_shapes_carry_their_appearance_and_print() {
+    let (host, sheet) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint.xlsx"));
+    let connection = port(&host);
+    let objects = read_objects(&connection, sheet);
+    let drawn = |name: &str| {
+        let object = objects.drawings.iter().find(|drawing| drawing.name == name).unwrap();
+        object.appearance.as_deref().unwrap_or_else(|| panic!("{name} has no appearance"))
+    };
+    let rectangle = drawn("Rectangle 1");
+    assert_eq!((rectangle.geometry.as_str(), rectangle.fill.as_deref()), ("rect", Some("#FFC000")));
+    assert_eq!(drawn("Rounded 2").fill, None);
+    assert_eq!(drawn("Straight Connector 5").kind, "connector");
+    assert!(drawn("Line 4").line.is_some());
+    assert_eq!(drawn("TextBox 7").fill, None);
+    assert!(drawn("TextBox 7").text.is_some());
+    // The size of an appearance counts toward the answer.
+    assert!(matches!(connection.ask(query::Objects { sheet }.request(), Budget { bytes: 64, ..BUDGET }),
+        Err(Refusal::OverBudget { .. })));
+    let preview = ask(&connection, query::PrintPreviewOf { sheet });
+    assert_eq!(preview.pictures.len(), objects.drawings.len());
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn worksheet_objects_keep_pictures_sparklines_and_linked_controls() {
     let (host, sheet) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/drawing/pictures-paint.xlsx"));
     let connection = port(&host);
@@ -6519,7 +6543,7 @@ fn now_and_today_typed_into_a_general_cell_show_a_date() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn classic_print_confines_object_checks_to_the_selected_regions_and_repeated_titles() {
+fn classic_print_confines_objects_to_the_selected_regions_and_repeated_titles() {
     for (bytes, column, row, omitted_in_draft) in [
         (include_bytes!("../../calc-doc/tests/fixtures/drawing/sparklines.xlsx").as_slice(), 6, 2, false),
         (include_bytes!("../../calc-doc/tests/fixtures/drawing/form-controls.xlsx").as_slice(), 7, 2, false),
@@ -6536,8 +6560,18 @@ fn classic_print_confines_object_checks_to_the_selected_regions_and_repeated_tit
         let layout = worksheet_metrics(&selection.geometry);
         assert_eq!(layout.width(1), selection.plan.pages[0].regions[0].width);
         assert!(selection.pictures.is_empty() && selection.charts.is_empty());
-        let refused = |query| assert!(matches!(operator.ask(query, BUDGET),
-            Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"));
+        // Shapes print with their appearance. Sparklines and controls are refused where they are in scope.
+        let shapes = omitted_in_draft;
+        let refused = |query| match operator.ask(query, BUDGET) {
+            Err(Refusal::NotModelled { owner, what }) => {
+                assert_eq!(owner, "dc-971p.57");
+                assert!(!shapes || !what.starts_with("Printing worksheet"), "{what}");
+            }
+            answer => assert!(shapes && answer.is_ok()),
+        };
+        if shapes {
+            assert!(ask(&operator, request(vec![overlap])).pictures.iter().any(|shape| shape.appearance.is_some()));
+        }
         refused(request(vec![plain, overlap]).request());
         refused(query::PrintPreviewOf { sheet }.request());
 

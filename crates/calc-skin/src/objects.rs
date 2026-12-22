@@ -127,6 +127,10 @@ pub struct DrawingObject {
     pub text: Option<Vec<String>>,
     pub picture: Option<PictureObject>,
     pub children: Vec<DrawingObject>,
+    /// How the object is drawn, on a top-level object that is not a picture. `None` where its geometry is not
+    /// one the host can draw.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appearance: Option<Box<crate::DrawnShape>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

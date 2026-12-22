@@ -130,7 +130,14 @@ pub(crate) fn worksheet_objects(
             meter.work(0, 1, 0)?;
             continue;
         }
-        drawings.push(drawing(host, sheet, shape, meter)?);
+        let mut object = drawing(host, sheet, shape, meter)?;
+        if shape.kind != ShapeKind::Picture
+            && let Some(appearance) = crate::drawn::drawn(shape, host.theme_colours(), host.theme_line_widths())
+        {
+            meter.charge_payload(serde_json::to_vec(&appearance).map_or(0, |json| json.len() as u64))?;
+            object.appearance = Some(Box::new(appearance));
+        }
+        drawings.push(object);
     }
 
     // Print preview has already checked these objects against all page regions.
@@ -260,22 +267,17 @@ fn drawing(
         text: shape.text.clone(),
         picture,
         children,
+        appearance: None,
     })
 }
 
 fn picture(picture: &ShapePicture, meter: &mut QueryWork) -> Result<PictureObject, Refusal> {
     let media = picture.image.as_ref().or(picture.svg.as_ref());
     let mut data_url = None;
-    if let Some(image) = media
-        && !image.bytes.is_empty()
-        && matches!(
-            image.content_type.as_str(),
-            "image/png" | "image/jpeg" | "image/gif" | "image/bmp" | "image/webp"
-        )
-    {
-        let prefix = format!("data:{};base64,", image.content_type);
-        meter.charge_payload(prefix.len() as u64 + 4 * (image.bytes.len().div_ceil(3) as u64))?;
-        data_url = Some(format!("{prefix}{}", STANDARD.encode(&image.bytes)));
+    if let Ok((content_type, bytes)) = crate::picture::source(picture) {
+        let prefix = format!("data:{content_type};base64,");
+        meter.charge_payload(prefix.len() as u64 + 4 * (bytes.len().div_ceil(3) as u64))?;
+        data_url = Some(format!("{prefix}{}", STANDARD.encode(bytes)));
     }
     Ok(PictureObject {
         description: picture.description.clone(),

@@ -39,9 +39,7 @@ const cells = [...table.querySelectorAll('td[data-cell]')].map(td => {
       style: {horizontal, family: css.fontFamily}}};
 }).filter(cell => cell.shown.text !== '');
 const names = ['worksheetShape', 'worksheetPicture', 'worksheetChart', 'worksheetControl'];
-// Classic keeps a hidden, empty frame for an object it cannot paint, to select it by. That is not a
-// drawn object: left out here, the comparison reports the object as missing.
-const shapes = [...grid.querySelectorAll('.dna-sheet-object')].filter(e => e.style.display !== 'none').map(e => {
+const shapes = [...grid.querySelectorAll('.dna-sheet-object')].map(e => {
   const key = names.find(n => e.dataset[n] !== undefined), css = getComputedStyle(e);
   const turn = css.transform === 'none' ? null : new DOMMatrix(css.transform);
   return {name: e.dataset[key], kind: key?.replace('worksheet', '').toLowerCase(),

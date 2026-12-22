@@ -9,7 +9,8 @@ use calc_skin::{
 use dna_formula_ui::style::styled;
 use dna_kit::{InputMode, Invocation, Session, commands::CommandId};
 use leptos::prelude::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(super) fn select(session: Session, invocation: &Invocation) -> Result<(), String> {
     if !matches!(session.mode(), InputMode::Ready | InputMode::Object) {
@@ -163,8 +164,8 @@ struct PaintedObject {
 enum Visual {
     Image { url: String, picture: Option<PictureStyle> },
     Control(Box<calc_skin::FormControlObject>),
-    /// The selection frame only. The sheet does not paint an invented fill or text.
-    Frame,
+    /// A shape, text box, connector or group as the host resolved it, with the images of the pictures in it.
+    Shape { drawn: Box<calc_skin::DrawnShape>, images: BTreeMap<u32, String> },
 }
 
 impl Visual {
@@ -172,6 +173,13 @@ impl Visual {
         match self {
             Self::Image { picture, .. } => *picture,
             _ => None,
+        }
+    }
+
+    fn degrees(&self) -> f64 {
+        match self {
+            Self::Shape { drawn, .. } => drawn.rotation,
+            _ => self.picture().map_or(0.0, |picture| picture.degrees),
         }
     }
 
@@ -252,6 +260,31 @@ pub(super) fn pane_targets(mut objects: WorksheetObjects, sheet: Sheet) -> PaneT
     PaneTargets { targets, complete }
 }
 
+/// The images of the pictures in `shape` (its own fill, or a group's descendants) by identity.
+fn images(shape: &DrawingObject) -> BTreeMap<u32, String> {
+    fn collect(shape: &DrawingObject, found: &mut BTreeMap<u32, String>) {
+        if let Some(url) = shape.picture.as_ref().and_then(|picture| picture.data_url.clone()) {
+            found.insert(shape.id, url);
+        }
+        for child in &shape.children {
+            collect(child, found);
+        }
+    }
+    let mut found = BTreeMap::new();
+    collect(shape, &mut found);
+    found
+}
+
+/// The markup of `drawn` in a box of `width` by `height`, before its own rotation. Each call names its gradients
+/// and patterns apart from every other drawing in the document.
+pub(super) fn shape_markup(
+    drawn: &calc_skin::DrawnShape, images: &BTreeMap<u32, String>, width: f64, height: f64, scale: f64,
+) -> Option<String> {
+    static DRAWN: AtomicU64 = AtomicU64::new(0);
+    let id = format!("dna-shape-{}-", DRAWN.fetch_add(1, Ordering::Relaxed));
+    calc_skin::shape_markup(drawn, width, height, scale, &id, &|id| images.get(&id).cloned())
+}
+
 fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
     let control_ids = control_ids(&objects);
     objects.charts.into_iter().map(|chart| {
@@ -271,18 +304,15 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
         if shape.hidden || control_ids.contains(&shape.id) {
             return None;
         }
-        let rectangle = shape.kind == DrawingKind::Shape && shape.geometry.as_deref() == Some("rect");
-        if shape.kind == DrawingKind::Group || (rectangle && shape.rotation == 0) {
+        if shape.kind != DrawingKind::Picture {
+            let images = images(&shape);
             return Some(PaintedObject {
                 source: SourceRef::Object { sheet, name: shape.name.clone() },
                 bounds: shape.frame?,
                 description: shape.name.clone(),
                 title: shape.name,
-                visual: Visual::Frame,
+                visual: Visual::Shape { drawn: shape.appearance?, images },
             });
-        }
-        if shape.kind != DrawingKind::Picture {
-            return None;
         }
         let style = PictureStyle::of(&shape)?;
         let data = shape.picture?;
@@ -396,10 +426,15 @@ pub(super) fn layer(
     let objects: Vec<_> = paintable(objects, Sheet(first.0, first.1)).into_iter().filter_map(|object| {
         let anchor = object.bounds.rect(layout, column_scale);
         let calc_skin::ObjectRect { x, y, width, height } = anchor;
-        if ![x, y, width, height].iter().all(|value| value.is_finite()) || width <= 0.0 || height <= 0.0 {
+        if ![x, y, width, height].iter().all(|value| value.is_finite()) || width < 0.0 || height < 0.0 {
             return None;
         }
-        let degrees = object.visual.picture().map_or(0.0, |picture| picture.degrees);
+        // Only a horizontal or vertical line is drawn in a box with no height or no width.
+        let line = matches!(&object.visual, Visual::Shape { drawn, .. } if drawn.kind != "group");
+        if (width == 0.0 || height == 0.0) && !(line && width + height > 0.0) {
+            return None;
+        }
+        let degrees = object.visual.degrees();
         let placed = anchor.unturned(degrees);
         Some((object, placed, placed.turned_extent(degrees)))
     }).collect();
@@ -436,15 +471,15 @@ pub(super) fn layer(
                 let checkbox = control.filter(|c| c.kind == "CheckBox" && matches!(c.linked_value, Some(RawValue::Logical(_))));
                 let toggle = checkbox.map(|c| c.id);
                 let is_chart = matches!(object.visual, Visual::Image { picture: None, .. });
-                let frame = matches!(object.visual, Visual::Frame);
+                let shape = matches!(object.visual, Visual::Shape { .. });
                 let selected_now = move || session.selection().is_some_and(|selection| {
                     selection.target.object_names()
                         .is_some_and(|(owner, names)| owner == sheet && names.contains(&selected))
                 });
-                let frame_selected = selected_now.clone();
                 let (left, top) = (placed.x - column.origin, placed.y - row.origin);
                 let (width, height) = (placed.width, placed.height);
-                let transform = picture.map(PictureStyle::transform);
+                let transform = picture.map(PictureStyle::transform)
+                    .or_else(|| (shape && object.visual.degrees() != 0.0).then(|| format!("rotate({}deg)", object.visual.degrees())));
                 let inside = match &object.visual {
                     Visual::Image { url, .. } => {
                         let [image_left, image_top, image_width, image_height] = picture
@@ -453,7 +488,10 @@ pub(super) fn layer(
                         view! { <img src=url.clone() alt=object.description.clone() draggable="false"
                             style:left=image_left style:top=image_top style:width=image_width style:height=image_height/> }.into_any()
                     },
-                    Visual::Frame => ().into_any(),
+                    Visual::Shape { drawn, images } => {
+                        let markup = shape_markup(drawn, images, width, height, layout.scale).unwrap_or_default();
+                        view! { <span use:styled=markup/> }.into_any()
+                    }
                     Visual::Control(c) => {
                         let markup = calc_skin::control_markup(calc_skin::ControlFace {
                             kind: &c.kind,
@@ -472,13 +510,13 @@ pub(super) fn layer(
                 Some(view! {
                     <button type="button" class="dna-sheet-object"
                         class:dna-sheet-picture=picture.is_some() class:dna-sheet-checkbox=checkbox.is_some()
+                        class:dna-sheet-shape=shape
                         data-worksheet-chart=is_chart.then_some(name.clone())
-                        data-worksheet-shape=frame.then_some(name.clone())
-                        style:background=(frame || control.is_some()).then_some("transparent")
-                        style:display=move || (frame && !frame_selected()).then_some("none")
+                        data-worksheet-shape=shape.then_some(name.clone())
+                        style:background=control.is_some().then_some("transparent")
                         data-worksheet-picture=picture.is_some().then_some(name.clone())
                         data-worksheet-control=control.is_some().then_some(name.clone()) title=title
-                        aria-label=control.map(|_| object.description.clone())
+                        aria-label=(shape || control.is_some()).then(|| object.description.clone())
                         aria-hidden=(!primary).then_some("true") tabindex=(!primary).then_some("-1")
                         role=checkbox.map(|_| "checkbox")
                         aria-checked=checkbox.map(|c| (c.checked == "Checked").to_string())

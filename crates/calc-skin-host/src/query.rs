@@ -1788,6 +1788,11 @@ fn print_plan(
     })
 }
 
+/// A picture, or a shape filled with one, at any depth.
+fn holds_image(drawing: &calc_skin::DrawingObject) -> bool {
+    drawing.picture.is_some() || drawing.children.iter().any(holds_image)
+}
+
 /// Held values need a visible warning. Never silently print an incomplete or stale projection.
 fn print_preview(
     state: &State,
@@ -1852,10 +1857,14 @@ fn print_preview(
         }
     }
     for drawing in &drawings {
-        if drawing.kind != DrawingKind::Picture || drawing.frame.is_none()
-            || drawing.geometry.as_deref() != Some("rect")
-            || drawing.picture.as_ref().and_then(|picture| picture.data_url.as_ref()).is_none()
-        {
+        let printable = drawing.frame.is_some() && if drawing.kind == DrawingKind::Picture {
+            drawing.geometry.as_deref() == Some("rect")
+                && drawing.picture.as_ref().is_some_and(|picture| picture.data_url.is_some())
+        } else {
+            // The page counts the images it waits for before printing, and not those inside a shape.
+            drawing.appearance.is_some() && !holds_image(drawing)
+        };
+        if !printable {
             return Err(unavailable("dc-971p.57", &format!("Printing worksheet object {}", drawing.name)));
         }
     }

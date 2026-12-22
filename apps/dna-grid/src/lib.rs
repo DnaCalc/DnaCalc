@@ -15,7 +15,7 @@ use calc_skin::{
     address, query,
 };
 use dna_formula_ui::formula_field::{
-    FormulaAssist, PointBand, PointClick, PointedCellReference, TextBinding, caret_at_pointer,
+    FormulaAssist, PointBand, PointClick, PointedCellReference, TextBinding,
 };
 use dna_kit::{EditSurface, InputMode, Invocation, Live, Session, ViewCommand, commands::{CommandId, StateBinding}};
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast, web_sys::HtmlElement};
@@ -2078,8 +2078,8 @@ fn InlineCellEditor(
     on_cleanup(move || {
         mounted_editor.try_set(None);
     });
-    // Excel's in-cell keys: in Enter mode an arrow that cannot point at a cell enters the draft and
-    // moves the selection, as Enter does; Edit mode leaves the arrows to the caret.
+    // Excel's in-cell keys: in Enter mode an arrow that cannot point at a cell, or Home, enters the draft
+    // and moves the selection, as Enter does; Edit mode leaves the arrows to the caret.
     let on_key = Callback::new(move |event: leptos::ev::KeyboardEvent| {
         // After Enter the editor can still show the entry being committed. An arrow then belongs to
         // the worksheet and waits its turn with the other keys.
@@ -2097,6 +2097,8 @@ fn InlineCellEditor(
             ("ArrowUp", true) => "grid.extend-up",
             ("ArrowLeft", true) => "grid.extend-left",
             ("ArrowRight", true) => "grid.extend-right",
+            // Excel 16.0.20625 enters the draft and goes to column A (dc-kiafv).
+            ("Home", false) => "grid.row-start",
             _ => return,
         };
         event.prevent_default();
@@ -3013,6 +3015,11 @@ fn worksheet(
                         let general = number.then(|| alignment::NumberFit {
                             general: cell.is_some_and(|cell| cell.general_number), digit, zoom: layout.scale,
                         });
+                        let overflow = (matches!(value, Some(RawValue::Text(_))) && !wrap && !shrink).then(|| {
+                            alignment::overflow(key, &text, horizontal, piece.is_some(), 2. * digit * layout.scale,
+                                &column_segments, &cells, &merge_slots, column_width)
+                        }).flatten();
+                        let overflows = overflow.as_ref().is_some_and(|room| room.left + room.right > 0.);
                         let entry = if across > 0. {
                             alignment::across_text(text, general, across, stale_text, separate_strike)
                         } else if (horizontal == H::Fill || number || shrink) && !text.is_empty() {
@@ -3023,6 +3030,8 @@ fn worksheet(
                                     style:max-block-size=format!("calc({drawn_height} - 1px)")
                                     style:text-decoration-line=separate_strike>{text}</span>
                             }.into_any()
+                        } else if let Some(room) = &overflow {
+                            alignment::overflow_text(text, room, horizontal, column_width(column), stale_text, separate_strike)
                         } else if separate_strike.is_some() || stale_text {
                             view! { <span class:dna-stale-text=stale_text style:text-decoration-line=separate_strike>{text}</span> }.into_any()
                         } else {
@@ -3057,7 +3066,7 @@ fn worksheet(
                             (break_left == Some(true)).then_some("dna-page-break-left-manual "),
                             Some(alignment::horizontal_class(horizontal)),
                             Some(alignment::vertical_class(align.vertical)),
-                            (across > 0.).then_some("dna-extend-across "),
+                            (across > 0. || overflows).then_some("dna-extend-across "),
                             number.then_some("dna-number "),
                             error.then_some("dna-error "),
                             font.bold.then_some("dna-font-bold "),
@@ -3287,7 +3296,7 @@ fn worksheet(
                                                 command: CommandId::new("grid.select-direct-precedents"),
                                                 args: serde_json::json!(key),
                                             });
-                                        } else if let Some((displayed, offset)) = caret_at_pointer(&event) {
+                                        } else if let Some((displayed, offset)) = alignment::caret(&event) {
                                             session.begin_edit_at_caret(key, displayed, offset);
                                         } else {
                                             session.begin_edit(key, None);
