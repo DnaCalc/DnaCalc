@@ -1213,6 +1213,20 @@ fn collect_filter_values(
     })
 }
 
+/// Whether the cell's own font is bold, without its conditional formats.
+pub(crate) fn is_bold(host: &HostState, at: CellKey) -> bool {
+    let table = host.styles();
+    let format = table.cell_formats.get(host.cell_style(at) as usize);
+    let parent = format
+        .and_then(|format| format.xf_id)
+        .and_then(|index| table.cell_style_formats.get(index as usize));
+    format
+        .and_then(|format| format.font_id)
+        .or_else(|| parent.and_then(|parent| parent.font_id))
+        .and_then(|index| table.fonts.get(index as usize))
+        .is_some_and(|font| font.bold)
+}
+
 fn effective_filter_color(
     host: &HostState,
     at: CellKey,
