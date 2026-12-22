@@ -141,6 +141,8 @@ pub use filter::{
     filter_header_values, filter_values, filter_values_for, prepare_filter_header, prepare_filter_reapply,
     prepare_filter_by_cell, prepare_filter_toggle, SelectedCellFilter,
 };
+mod clear;
+pub use clear::{ClearWhat, prepare_clear};
 mod merge;
 pub use merge::{merge_discards, prepare_block_merges};
 mod model_clock;

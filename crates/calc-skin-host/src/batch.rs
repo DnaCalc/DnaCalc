@@ -663,7 +663,7 @@ fn grouped_sheet(change: &Change) -> Option<SheetId> {
         | ModelChange::FlashFill { selected: area }
         | ModelChange::ExtendFill { to: area, .. }
         | ModelChange::ExtendFillWithChoice { to: area, .. } => one(&[*area]),
-        ModelChange::FormatCells { areas, .. } | ModelChange::MergeAcross { areas } => one(areas),
+        ModelChange::FormatCells { areas, .. } | ModelChange::MergeAcross { areas } | ModelChange::Clear { areas, .. } => one(areas),
         ModelChange::GroupBands { sheet, .. }
         | ModelChange::OutlineDetail { sheet, .. }
         | ModelChange::OutlineLevel { sheet, .. }
@@ -1810,6 +1810,16 @@ fn prepare_one(
                         return Err(invalid("Change the indent as one workbook change"));
                     }
                     let (prepared, touched) = crate::cell_format::step_indent(state, selected, *more, request.selection_seq.is_some())?;
+                    edits.extend(prepared);
+                    areas.extend(touched.iter().copied());
+                    ranges_with_metadata.extend(touched);
+                }
+                ModelChange::Clear { areas: selected, what } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Clear cells as one workbook change"));
+                    }
+                    let (prepared, touched) = crate::cell_format::clear(state, selected, *what)?;
                     edits.extend(prepared);
                     areas.extend(touched.iter().copied());
                     ranges_with_metadata.extend(touched);

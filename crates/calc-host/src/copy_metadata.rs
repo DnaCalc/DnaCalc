@@ -245,7 +245,8 @@ fn valid_texts(
 }
 
 /// Remove the selected cells from the saved validation ranges.
-fn prepare_clear_validations(
+/// Remove data validation from the cells of a Clear, keeping each rule on its other cells.
+pub(crate) fn prepare_clear_validations(
     host: &HostState,
     selection: &ReferenceLike,
 ) -> Result<Vec<CellEdit>, CopyRefusal> {
@@ -280,15 +281,13 @@ fn prepare_clear_validations(
     Ok(vec![CellEdit::Validations { sheet, rules }])
 }
 
-/// Remove the conditional formats and hyperlinks that intersect a Range.Clear target.
-pub(crate) fn prepare_clear_cell_metadata(
+/// Remove conditional formats from the cells of a Clear, keeping each rule on its other cells.
+pub(crate) fn prepare_clear_conditional_rules(
     host: &HostState,
     selection: &ReferenceLike,
 ) -> Result<Vec<CellEdit>, CopyRefusal> {
     let sheet = selection.sheet();
-    let definitions = host.model().definitions();
-    let mut edits = prepare_clear_validations(host, selection)?;
-    let original_rules = definitions.conditional_rules(sheet);
+    let original_rules = host.model().definitions().conditional_rules(sheet);
     let mut rules = Vec::with_capacity(original_rules.len());
     for original in original_rules {
         let remaining = remaining_after_clear(original.areas.clone(), selection.areas())?;
@@ -310,11 +309,19 @@ pub(crate) fn prepare_clear_cell_metadata(
         rule_texts(&mut rule, |formula| relocate(host.model(), formula, origin, at))?;
         rules.push(rule);
     }
-    if rules != original_rules {
-        edits.push(CellEdit::ConditionalRules { sheet, rules });
+    if rules == original_rules {
+        return Ok(Vec::new());
     }
+    Ok(vec![CellEdit::ConditionalRules { sheet, rules }])
+}
 
-    let original_links = definitions.review_links(sheet);
+/// Remove hyperlinks from the cells of a Clear, keeping each link on its other cells.
+pub(crate) fn prepare_clear_links(
+    host: &HostState,
+    selection: &ReferenceLike,
+) -> Result<Vec<CellEdit>, CopyRefusal> {
+    let sheet = selection.sheet();
+    let original_links = host.model().definitions().review_links(sheet);
     let mut links = Vec::with_capacity(original_links.len());
     for link in original_links {
         for area in remaining_after_clear(vec![link.area], selection.areas())? {
@@ -326,10 +333,10 @@ pub(crate) fn prepare_clear_cell_metadata(
             return Err(refusal("Clearing would leave too many hyperlink fragments"));
         }
     }
-    if links != original_links {
-        edits.push(CellEdit::ReviewLinks { sheet, links });
+    if links == original_links {
+        return Ok(Vec::new());
     }
-    Ok(edits)
+    Ok(vec![CellEdit::ReviewLinks { sheet, links }])
 }
 
 fn remaining_after_clear(

@@ -199,13 +199,25 @@
    "command": "grid.center-across-selection",
    "state": "horizontal:centeracrossselection"
   },
+  "ClearAll": {
+   "kind": "button",
+   "command": "grid.clear-all"
+  },
   "ClearContents": {
    "kind": "button",
    "command": "grid.clear-contents"
   },
+  "ClearFormats": {
+   "kind": "button",
+   "command": "grid.clear-formats"
+  },
   "ClearMenu": {
    "kind": "menu",
    "image": "clear"
+  },
+  "ClearThreadedCommentsAndNotes": {
+   "kind": "button",
+   "command": "grid.clear-notes"
   },
   "ColumnWidth": {
    "kind": "button",
@@ -228,12 +240,89 @@
    "command": "grid.comma-style",
    "image": "comma"
   },
+  "ConditionalFormattingAboveAverage": {
+   "kind": "button",
+   "command": "classic.highlight-above-average"
+  },
+  "ConditionalFormattingBelowAverage": {
+   "kind": "button",
+   "command": "classic.highlight-below-average"
+  },
+  "ConditionalFormattingBottomNItems": {
+   "kind": "button",
+   "command": "classic.highlight-bottom-items"
+  },
+  "ConditionalFormattingBottomNPercent": {
+   "kind": "button",
+   "command": "classic.highlight-bottom-percent"
+  },
+  "ConditionalFormattingClearMenu": {
+   "kind": "menu"
+  },
+  "ConditionalFormattingClearSelectedCells": {
+   "kind": "button",
+   "command": "grid.clear-rules"
+  },
+  "ConditionalFormattingClearSheet": {
+   "kind": "button",
+   "command": "grid.clear-sheet-rules"
+  },
+  "ConditionalFormattingHighlightBetween": {
+   "kind": "button",
+   "command": "classic.highlight-between"
+  },
+  "ConditionalFormattingHighlightCellsMenu": {
+   "kind": "menu"
+  },
+  "ConditionalFormattingHighlightDateOccuring": {
+   "kind": "button",
+   "command": "classic.highlight-date"
+  },
+  "ConditionalFormattingHighlightDuplicateValues": {
+   "kind": "button",
+   "command": "classic.highlight-duplicates"
+  },
+  "ConditionalFormattingHighlightEqualTo": {
+   "kind": "button",
+   "command": "classic.highlight-equal-to"
+  },
+  "ConditionalFormattingHighlightGreaterThan": {
+   "kind": "button",
+   "command": "classic.highlight-greater-than"
+  },
+  "ConditionalFormattingHighlightLessThan": {
+   "kind": "button",
+   "command": "classic.highlight-less-than"
+  },
+  "ConditionalFormattingHighlightRulesMore": {
+   "kind": "button",
+   "command": "classic.conditional-new-rule"
+  },
+  "ConditionalFormattingHighlightTextContaining": {
+   "kind": "button",
+   "command": "classic.highlight-text"
+  },
   "ConditionalFormattingMenu": {
    "kind": "menu"
   },
   "ConditionalFormattingNewRule": {
    "kind": "button",
    "command": "classic.conditional-new-rule"
+  },
+  "ConditionalFormattingTopBottomMenu": {
+   "kind": "menu"
+  },
+  "ConditionalFormattingTopBottomMore": {
+   "kind": "button",
+   "command": "classic.conditional-new-rule"
+  },
+  "ConditionalFormattingTopNItems": {
+   "kind": "button",
+   "command": "classic.highlight-top-items"
+  },
+  "ConditionalFormattingTopNPercent": {
+   "kind": "button",
+   "command": "classic.highlight-top-percent"
   },
   "ConditionalFormattingsManage": {
    "kind": "button",
@@ -606,6 +695,14 @@
   },
   "HideAndUnhideMenu": {
    "kind": "menu"
+  },
+  "HyperlinksClear": {
+   "kind": "button",
+   "command": "grid.clear-hyperlinks"
+  },
+  "HyperlinksRemove": {
+   "kind": "button",
+   "command": "grid.remove-hyperlinks"
   },
   "IndentDecreaseExcel": {
    "kind": "button",

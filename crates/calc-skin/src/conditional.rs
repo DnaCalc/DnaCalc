@@ -36,6 +36,43 @@ pub enum ConditionalTest {
     },
     /// Values that occur more than once, or only once.
     Repeated { unique: bool },
+    /// Cells whose text holds this text, in any case. New in 1.16.
+    Contains(String),
+    /// Dates in a period that moves with today. New in 1.16.
+    Dates(DatePeriod),
+}
+
+/// The periods of Excel's "A Date Occurring".
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DatePeriod {
+    Yesterday,
+    Today,
+    Tomorrow,
+    Last7Days,
+    LastWeek,
+    ThisWeek,
+    NextWeek,
+    LastMonth,
+    ThisMonth,
+    NextMonth,
+}
+
+impl DatePeriod {
+    /// The period's name in a workbook file.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Yesterday => "yesterday",
+            Self::Today => "today",
+            Self::Tomorrow => "tomorrow",
+            Self::Last7Days => "last7Days",
+            Self::LastWeek => "lastWeek",
+            Self::ThisWeek => "thisWeek",
+            Self::NextWeek => "nextWeek",
+            Self::LastMonth => "lastMonth",
+            Self::ThisMonth => "thisMonth",
+            Self::NextMonth => "nextMonth",
+        }
+    }
 }
 
 /// What a rule changes besides the fill. A part left `None` stays as the cell has it.
