@@ -4890,8 +4890,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::UploadDownloadTo("StockTicked.xlsx", "open-file"),
             Action::Wait(Check::TextContains("[aria-label='Worksheets']", "Stock (ticked)")),
             Action::Click("[data-command='view.map']"),
-            Action::Wait(Check::Rendered("[data-map-name='Stock (ticked)']", true)),
-            Action::Click("[data-map-name='Stock (ticked)']"),
+            // It is small enough to be shown whole; its sheet has the clock.
+            Action::Wait(Check::Rendered("[data-map-coverage='model']", true)),
+            Action::Click("[data-map-open='sheet']"),
             Action::WaitWorkbook(Check::TextContains("[data-map-tick]", "0")),
             Action::Click("[data-clock-action='Step']"),
             Action::WaitWorkbook(Check::TextContains("[data-map-tick]", "1")),
@@ -21493,10 +21494,63 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc='explorer-dock']")],
     },
+    Case {
+        name: "The Model map shows a small workbook whole, with inputs above their readers, and a click goes to the cell",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}mn"),
+            Action::Wait(Check::Rendered("[data-dialog='name-manager'][data-dialog-ready='true']", true)),
+            Action::Into("name-manager-name", "Start"),
+            Action::Into("name-manager-formula", "=Sheet1!$A$1"),
+            Action::Keys("name-manager-formula", "\u{e007}"),
+            Action::Wait(Check::TextContains("name-manager-list", "Start")),
+            Action::Keys("name-manager-name", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dialog='name-manager']")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "1\u{e007}2\u{e007}=Start+A2\u{e007}=A3*2\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A4]", "6")),
+            Action::Click("[data-command='view.map']"),
+            Action::Wait(Check::Js("all four cells are drawn with what they hold", r#"
+                [...document.querySelectorAll('[data-map-node]')].map((node) =>
+                    [node.dataset.mapNode, ...[...node.children].map((part) => part.textContent)].join(' ')).join('|')
+                    === 'port Start A1 · 1|input A2 2|formula A3 3 · =Start+A2|formula A4 6 · =A3*2'
+            "#)),
+            Action::Wait(Check::Js("each reader stands below what it reads", r#"(() => {
+                const top = (name) => document.querySelector(`[data-map-name='${name}']`).getBoundingClientRect().top;
+                return top('Start') === top('A2') && top('A2') < top('A3') && top('A3') < top('A4');
+            })()"#)),
+            Action::Wait(Check::Attr("[data-map-node-count]", "data-map-edge-count", "3")),
+            Action::Click("[data-command='map.connections']"),
+            Action::Wait(Check::Js("the arrows are listed from input to reader", r#"
+                [...document.querySelectorAll("[aria-label='Workbook connections'] li")].map((row) => row.textContent).join('|')
+                    === 'Start → A3|A2 → A3|A3 → A4'
+            "#)),
+            Action::Click("[data-map-name='A3']"),
+            Action::Wait(Check::Value("name-box", "A3")),
+            Action::Wait(Check::Attr("[data-map-name='A3']", "aria-pressed", "true")),
+            // An edit from here shows at once.
+            Action::Into("formula-bar", "=Start+A2+4"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::TextContains("[data-map-name='A4']", "14")),
+            Action::Click("[data-map-name='A3']"),
+            Action::Wait(Check::Value("name-box", "A3")),
+            // The sheet can still be opened, and left again.
+            Action::Click("[data-map-open='sheet']"),
+            Action::Wait(Check::TextContains("[data-map-coverage='formulas']", "2 outside runs")),
+            Action::Click("[data-map-open='workbook']"),
+            Action::Wait(Check::Rendered("[data-map-coverage='model']", true)),
+            Action::Click("[class~='dna-map-selection'] [data-command='view.classic']"),
+            Action::Wait(Check::Attr("[data-cell=A3]", "aria-selected", "true")),
+        ],
+        checks: &[
+            Check::Value("formula-bar", "=Start+A2+4"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 564;
+const DIALOG_CASES: usize = 565;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -25992,4 +26046,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("app-scope", 561),
     dialog_single_case("notebook-small", 562),
     dialog_single_case("explore-formula", 563),
+    dialog_single_case("map-small", 564),
 ];
