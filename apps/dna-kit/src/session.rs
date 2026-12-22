@@ -1825,6 +1825,17 @@ impl Session {
         dna_skin_runtime::view::composed_faults(&self.composed(view), self.installed().known())
     }
 
+    /// The same check for several views with the installation read once, as a window runs it when it starts:
+    /// each fault with the view it was found in.
+    pub fn compositions_faults(self, views: &[ViewId]) -> Vec<(ViewId, dna_skin_runtime::blocks::Fault)> {
+        let installed = self.installed();
+        views.iter()
+            .flat_map(|view| {
+                dna_skin_runtime::view::composed_faults(&self.composed(view), installed.known()).into_iter().map(|fault| (view.clone(), fault))
+            })
+            .collect()
+    }
+
     pub(crate) fn install_block_cancels(self, cancels: Vec<(String, fn(Session) -> bool)>) {
         self.inner().block_cancels.replace(cancels);
     }

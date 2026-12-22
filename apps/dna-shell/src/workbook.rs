@@ -26,6 +26,7 @@ mod macros;
 mod proposals;
 mod sheet_rename;
 mod stage;
+mod start_check;
 mod suggestion;
 mod sheet_tab_menu;
 pub mod sheet_tabs;
@@ -337,6 +338,7 @@ pub fn start(registry: &Registry, session: Session, startup: dna_kit::arrange::S
     session.install(quick_access::commands(session));
     session.install(suggestion::commands(session));
     registry.arrange(session, startup);
+    start_check::install(registry, session);
     chrome
 }
 
@@ -683,6 +685,7 @@ pub fn probe(session: Session) -> serde_json::Value {
         "companion": session.staged(Slot::Companion).map(|view| view.0),
         "arrangement": arrangement::probe(session),
         "quick_access": quick_access::probe(session),
+        "composition": start_check::probe(session),
         "selection_targets": session.selection_targets(),
         "arranging": arranging::probe(session),
         "file": file_page::probe(session),
