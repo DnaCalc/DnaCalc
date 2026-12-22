@@ -5,11 +5,26 @@ use crate::dialog::{Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Targ
 use crate::Session;
 use calc_skin::grid::Area;
 use calc_skin::ModelChange;
+use leptos::prelude::*;
 
 pub const OPEN: &str = "classic.create-table";
 
 const RANGE: FieldId = "create-table.range";
 const HEADERS: FieldId = "create-table.headers";
+/// Never shown: the style that Format as Table was asked for.
+const STYLE: FieldId = "create-table.style";
+
+#[derive(Clone, Copy, Default)]
+struct Style(RwSignal<Option<String>>);
+
+/// Asks for the range of a new table that will have `style`.
+pub fn open_with(session: Session, style: String) -> Result<(), String> {
+    session.local::<Style>().0.set(Some(style));
+    session.command(OPEN).map_err(|error| {
+        session.local::<Style>().0.set(None);
+        session.command_error(&error)
+    })
+}
 
 pub static FAMILY: Family = Family {
     id: "create-table",
@@ -28,18 +43,20 @@ pub static FAMILY: Family = Family {
             fields: vec![
                 Field::new(RANGE, "Where is the &data for your table?", Kind::Edit { max_length: 255 }),
                 Field::new(HEADERS, "My table has &headers", Kind::Check),
+                Field::new(STYLE, "", Kind::Edit { max_length: 0 }),
             ],
         }],
     },
     begin: Family::no_read,
-    poll: |_, target, state| {
+    poll: |session, target, state| {
+        state.set_text(STYLE, session.local::<Style>().0.get_untracked().unwrap_or_default());
         state.set_text(RANGE, absolute(target.areas[0]));
         state.set_flag(HEADERS, true);
         crate::Live::Ready(())
     },
-    end: Family::no_end,
+    end: |session| session.local::<Style>().0.set(None),
     enabled: Family::always,
-    shown: Family::always,
+    shown: |_, field| field != STYLE,
     changed: Family::unlinked,
     press: Family::unlinked,
     custom: Family::no_custom,
@@ -66,7 +83,8 @@ fn absolute(area: Area) -> String {
 fn commit(state: &State, target: &Target) -> Result<Commit, String> {
     let selected = super::parse_range(state.text(RANGE), target.sheet).ok_or("The reference is not valid.")?;
     let headers = state.flag(HEADERS) == Some(true);
-    Ok(Commit::Edit(target.batch("Create Table", ModelChange::CreateTable { selected, headers })))
+    let style = Some(state.text(STYLE).to_owned()).filter(|style| !style.is_empty());
+    Ok(Commit::Edit(target.batch("Create Table", ModelChange::CreateTable { selected, headers, style })))
 }
 
 #[cfg(test)]
@@ -96,7 +114,7 @@ mod tests {
         let Ok(Commit::Edit(batch)) = commit(&state, &target()) else { panic!("an edit") };
         assert_eq!(
             batch.changes,
-            vec![Change::Model(ModelChange::CreateTable { selected: target().areas[0], headers: true })]
+            vec![Change::Model(ModelChange::CreateTable { selected: target().areas[0], headers: true, style: None })]
         );
         assert_eq!(batch.label.as_deref(), Some("Create Table"));
         // Unticked headers and a typed range, upside down and without the equals sign.
@@ -107,7 +125,8 @@ mod tests {
             batch.changes,
             vec![Change::Model(ModelChange::CreateTable {
                 selected: Area(Key(0, 1, 5, 1), Key(0, 1, 6, 4)),
-                headers: false
+                headers: false,
+                style: None,
             })]
         );
         state.set_text(RANGE, "Sheet2!A1");

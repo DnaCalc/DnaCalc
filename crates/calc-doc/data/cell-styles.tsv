@@ -1,0 +1,56 @@
+# The built-in cell styles: builtinId, name, heading in Excel's Cell Styles gallery, format.
+# Source: ECMA-376 Part 1, 5th edition (December 2016), OfficeOpenXML-SpreadsheetMLStyles.zip, presetCellStyles.xml.
+# Annex G.7 gives the builtinId of Heading 1 and Accent3, which that file has wrong or leaves out.
+# Excel 16 has changed some since. What it writes (tests/fixtures/dc_4j0e/FormsWorkbook.xlsm) wins over that file: no style but
+# those of numbers decides the number format, Title is not bold, the 60% accents have dark text and Neutral has #9C5700.
+# sets names what the style decides: n number format, f font, i fill, b border, a alignment, p protection.
+# ink and fill are theme:tint or #RRGGBB, a border is side=line,color. What is not said is as in the Normal style.
+0	Normal	Good, Bad and Neutral	sets=nfibap
+27	Bad	Good, Bad and Neutral	sets=fi ink=#9C0006 fill=#FFC7CE
+26	Good	Good, Bad and Neutral	sets=fi ink=#006100 fill=#C6EFCE
+28	Neutral	Good, Bad and Neutral	sets=fi ink=#9C5700 fill=#FFEB9C
+22	Calculation	Data and Model	sets=fib b ink=#FA7D00 fill=#F2F2F2 left=thin,#7F7F7F right=thin,#7F7F7F top=thin,#7F7F7F bottom=thin,#7F7F7F
+23	Check Cell	Data and Model	sets=fib b ink=0 fill=#A5A5A5 left=double,#3F3F3F right=double,#3F3F3F top=double,#3F3F3F bottom=double,#3F3F3F
+53	Explanatory Text	Data and Model	sets=f i ink=#7F7F7F
+20	Input	Data and Model	sets=fib ink=#3F3F76 fill=#FFCC99 left=thin,#7F7F7F right=thin,#7F7F7F top=thin,#7F7F7F bottom=thin,#7F7F7F
+24	Linked Cell	Data and Model	sets=fb ink=#FA7D00 bottom=double,#FF8001
+10	Note	Data and Model	sets=ib fill=#FFFFCC left=thin,#B2B2B2 right=thin,#B2B2B2 top=thin,#B2B2B2 bottom=thin,#B2B2B2
+21	Output	Data and Model	sets=fib b ink=#3F3F3F fill=#F2F2F2 left=thin,#3F3F3F right=thin,#3F3F3F top=thin,#3F3F3F bottom=thin,#3F3F3F
+11	Warning Text	Data and Model	sets=f ink=#FF0000
+16	Heading 1	Titles and Headings	sets=fb b size=15 ink=3 bottom=thick,4
+17	Heading 2	Titles and Headings	sets=fb b size=13 ink=3 bottom=thick,4:0.499984740745262
+18	Heading 3	Titles and Headings	sets=fb b ink=3 bottom=medium,4:0.39997558519241921
+19	Heading 4	Titles and Headings	sets=f b ink=3
+15	Title	Titles and Headings	sets=f size=18 ink=3 scheme=major
+25	Total	Titles and Headings	sets=fb b top=thin,4 bottom=double,4
+30	20% - Accent1	Themed Cell Styles	sets=fi fill=4:0.79998168889431442
+34	20% - Accent2	Themed Cell Styles	sets=fi fill=5:0.79998168889431442
+38	20% - Accent3	Themed Cell Styles	sets=fi fill=6:0.79998168889431442
+42	20% - Accent4	Themed Cell Styles	sets=fi fill=7:0.79998168889431442
+46	20% - Accent5	Themed Cell Styles	sets=fi fill=8:0.79998168889431442
+50	20% - Accent6	Themed Cell Styles	sets=fi fill=9:0.79998168889431442
+31	40% - Accent1	Themed Cell Styles	sets=fi fill=4:0.59999389629810485
+35	40% - Accent2	Themed Cell Styles	sets=fi fill=5:0.59999389629810485
+39	40% - Accent3	Themed Cell Styles	sets=fi fill=6:0.59999389629810485
+43	40% - Accent4	Themed Cell Styles	sets=fi fill=7:0.59999389629810485
+47	40% - Accent5	Themed Cell Styles	sets=fi fill=8:0.59999389629810485
+51	40% - Accent6	Themed Cell Styles	sets=fi fill=9:0.59999389629810485
+32	60% - Accent1	Themed Cell Styles	sets=fi fill=4:0.39997558519241921
+36	60% - Accent2	Themed Cell Styles	sets=fi fill=5:0.39997558519241921
+40	60% - Accent3	Themed Cell Styles	sets=fi fill=6:0.39997558519241921
+44	60% - Accent4	Themed Cell Styles	sets=fi fill=7:0.39997558519241921
+48	60% - Accent5	Themed Cell Styles	sets=fi fill=8:0.39997558519241921
+52	60% - Accent6	Themed Cell Styles	sets=fi fill=9:0.39997558519241921
+29	Accent1	Themed Cell Styles	sets=fi ink=0 fill=4
+33	Accent2	Themed Cell Styles	sets=fi ink=0 fill=5
+37	Accent3	Themed Cell Styles	sets=fi ink=0 fill=6
+41	Accent4	Themed Cell Styles	sets=fi ink=0 fill=7
+45	Accent5	Themed Cell Styles	sets=fi ink=0 fill=8
+49	Accent6	Themed Cell Styles	sets=fi ink=0 fill=9
+3	Comma	Number Format	sets=n number=43
+6	Comma [0]	Number Format	sets=n number=41
+4	Currency	Number Format	sets=n number=44
+7	Currency [0]	Number Format	sets=n number=42
+5	Percent	Number Format	sets=n number=9
+8	Hyperlink		sets=f u ink=10
+9	Followed Hyperlink		sets=f u ink=11

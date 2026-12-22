@@ -114,6 +114,7 @@ mod session;
 mod session_look;
 mod source;
 pub mod table_style;
+pub mod cell_styles;
 mod vba;
 mod vba_write;
 mod xls;

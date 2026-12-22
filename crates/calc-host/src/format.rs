@@ -645,18 +645,29 @@ pub fn patched_style(
             .get(style as usize)
             .ok_or("The cell style is unavailable")?
             .clone();
+        // What the style leaves out stays as the cell has it, and is the cell's own from now on.
+        let own = original.xf_id.and_then(|id| table.cell_style_formats.get(id as usize)).cloned().unwrap_or_default();
+        let kept = |sets: bool, style: Option<u32>, cell: Option<u32>, before: Option<u32>| {
+            if sets { style } else { cell.or(before) }
+        };
         xf = CellFormat {
-            apply_number_format: base.number_format_id.is_some(),
-            apply_font: base.font_id.is_some(),
-            apply_fill: base.fill_id.is_some(),
-            apply_border: base.border_id.is_some(),
-            apply_alignment: base.alignment.is_some(),
-            apply_protection: base.protection.is_some(),
+            number_format_id: kept(base.apply_number_format, base.number_format_id, original.number_format_id, own.number_format_id),
+            font_id: kept(base.apply_font, base.font_id, original.font_id, own.font_id),
+            fill_id: kept(base.apply_fill, base.fill_id, original.fill_id, own.fill_id),
+            border_id: kept(base.apply_border, base.border_id, original.border_id, own.border_id),
+            alignment: if base.apply_alignment { base.alignment.clone() } else { original.alignment.clone().or(own.alignment) },
+            protection: if base.apply_protection { base.protection.clone() } else { original.protection.clone().or(own.protection) },
             xf_id: Some(style),
             quote_prefix: false,
             pivot_button: false,
             ..base
         };
+        xf.apply_number_format = xf.number_format_id.is_some();
+        xf.apply_font = xf.font_id.is_some();
+        xf.apply_fill = xf.fill_id.is_some();
+        xf.apply_border = xf.border_id.is_some();
+        xf.apply_alignment = xf.alignment.is_some();
+        xf.apply_protection = xf.protection.is_some();
     }
     let parent = xf
         .xf_id
@@ -1367,11 +1378,34 @@ pub(crate) fn prepare_clear_formats(
     Ok(edits)
 }
 
+/// Gives the cells of `areas` the cell style `name`, the workbook's own or a built-in one, which the
+/// workbook holds from then on.
+pub fn prepare_cell_style(host: &HostState, areas: &[GridArea], name: &str) -> Result<Vec<CellEdit>, String> {
+    let mut table = (**host.styles()).clone();
+    defaults(&mut table);
+    let fonts = table.fonts.len();
+    let index = calc_doc::cell_styles::use_cell_style(&mut table, name).ok_or("The workbook has no such cell style.")?;
+    // A font of the theme's headings is stated by its name too.
+    for font in table.fonts.iter_mut().skip(fonts).filter(|font| font.scheme.as_deref() == Some("major")) {
+        font.name = Some(host.theme_typeface(Some("+mj-lt")));
+    }
+    let patch = FormatPatch { style: Some(table.cell_styles[index].xf_id), ..Default::default() };
+    prepare_groups_on(host, [(areas, &patch)], Some(table))
+}
+
 pub(crate) fn prepare_groups<'a>(
     host: &HostState,
     groups: impl IntoIterator<Item = (&'a [GridArea], &'a FormatPatch)>,
 ) -> Result<Vec<CellEdit>, String> {
-    let mut table = None;
+    prepare_groups_on(host, groups, None)
+}
+
+/// As [`prepare_groups`], from a table that already holds more styles than the workbook's.
+fn prepare_groups_on<'a>(
+    host: &HostState,
+    groups: impl IntoIterator<Item = (&'a [GridArea], &'a FormatPatch)>,
+    mut table: Option<StyleTable>,
+) -> Result<Vec<CellEdit>, String> {
     let mut edits = Vec::new();
     let empty = FormatPatch::default();
     for (areas, patch) in groups {
