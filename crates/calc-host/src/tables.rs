@@ -1013,12 +1013,7 @@ pub(crate) fn prepare(
                         ));
                     }
                     if !style.is_empty()
-                        && (TableStyle {
-                            name: Some(style.clone()),
-                            ..Default::default()
-                        })
-                        .medium_accent_theme()
-                        .is_none()
+                        && !host.has_table_style(&style)
                         && old.style.name.as_deref() != Some(style.as_str())
                     {
                         return Err(refusal("Choose a supported table style"));

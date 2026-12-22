@@ -127,3 +127,60 @@ fn dc_s9mzo__a_workbooks_own_style_is_read_and_drawn() {
     // A style for PivotTables only does not dress a table.
     assert!(TableDress::new(&style("Pivots"), styles, &theme).is_none());
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_s9mzo__a_built_in_cell_style_joins_a_workbook_once() {
+    use calc_doc::cell_styles::{built_in_cell_styles, use_cell_style};
+    assert_eq!(built_in_cell_styles().len(), 49);
+    let mut table = StyleTable::default();
+    let normal = use_cell_style(&mut table, "Normal").unwrap();
+    assert_eq!((table.cell_styles[normal].xf_id, table.cell_style_formats.len()), (0, 1));
+    let good = use_cell_style(&mut table, "Good").unwrap();
+    assert_eq!(use_cell_style(&mut table, "good"), Some(good));
+    let format = &table.cell_style_formats[table.cell_styles[good].xf_id as usize];
+    assert!(format.apply_font && format.apply_fill && !format.apply_number_format && !format.apply_border);
+    let percent = use_cell_style(&mut table, "Percent").unwrap();
+    let format = &table.cell_style_formats[table.cell_styles[percent].xf_id as usize];
+    assert_eq!((format.number_format_id, format.apply_number_format, format.apply_fill), (Some(9), true, false));
+    assert_eq!(table.cell_styles.len(), 3);
+    assert_eq!(use_cell_style(&mut table, "No Such Style"), None);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_s9mzo__the_built_in_cell_styles_are_as_excel_16_writes_them() {
+    use calc_doc::cell_styles::use_cell_style;
+    let loaded = load(include_bytes!("fixtures/dc_4j0e/FormsWorkbook.xlsm"));
+    let excel = loaded.styles();
+    let mut table = StyleTable::clone(excel);
+    table.cell_styles.retain(|style| style.builtin_id == Some(0));
+    let mut compared = 0;
+    for theirs in excel.cell_styles.iter().filter(|style| style.builtin_id != Some(0)) {
+        let index = use_cell_style(&mut table, &theirs.name).unwrap();
+        let ours = &table.cell_style_formats[table.cell_styles[index].xf_id as usize];
+        let wanted = &excel.cell_style_formats[theirs.xf_id as usize];
+        let sets = |format: &calc_doc_model::CellFormat| [
+            format.apply_number_format, format.apply_font, format.apply_fill,
+            format.apply_border, format.apply_alignment, format.apply_protection,
+        ];
+        assert_eq!(sets(ours), sets(wanted), "{}", theirs.name);
+        let font = |id: Option<u32>| {
+            let mut font = table.fonts[id.unwrap_or(0) as usize].clone();
+            // The host states the name of the theme's heading font.
+            if font.scheme.as_deref() == Some("major") { font.name = None; }
+            font
+        };
+        let fill = |id: Option<u32>| table.fills[id.unwrap_or(0) as usize].fg_color.clone();
+        // A side without a line is written as an empty element.
+        let border = |id: Option<u32>| {
+            let border = &table.borders[id.unwrap_or(0) as usize];
+            [&border.left, &border.right, &border.top, &border.bottom].map(|edge| edge.clone().filter(|edge| edge.style.is_some()))
+        };
+        assert_eq!(font(ours.font_id), font(wanted.font_id), "{}", theirs.name);
+        assert_eq!(fill(ours.fill_id), fill(wanted.fill_id), "{}", theirs.name);
+        assert_eq!(border(ours.border_id), border(wanted.border_id), "{}", theirs.name);
+        compared += 1;
+    }
+    assert_eq!(compared, 41);
+}
