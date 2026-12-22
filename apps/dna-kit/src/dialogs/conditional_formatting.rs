@@ -148,7 +148,7 @@ fn new_visual_test(state: &State) -> Result<ConditionalTest, String> {
     let high = || scale_value(state, HIGH, HIGH_VALUE);
     let alone = state.flag(ALONE) == Some(true);
     Ok(match state.choice(LOOK) {
-        Some("Data Bar") => ConditionalTest::DataBar { low: low()?, high: high()?, rgb: color(BAR_COLOR)?, bar_only: alone },
+        Some("Data Bar") => ConditionalTest::DataBar { low: low()?, high: high()?, rgb: color(BAR_COLOR)?, bar_only: alone, fill: None },
         Some("Icon Sets") => ConditionalTest::IconSet {
             set: state.choice(ICONS).ok_or("Choose an icon set.")?.to_owned(),
             reverse: state.flag(REVERSE) == Some(true),

@@ -539,7 +539,15 @@ ordinary answer:
 | Saved example rows (ig1, lt1), each history once | 405 of 479 | 410 |
 | Built on a tie between two periods (fb1), each history once | 514 of 514 | 392 |
 
-Both new sets are in `crates/calc-func/tests/fixtures/ets-seasons.tsv`. The line numbers and the inventory below describe the code before that.
+The independent check then found an ordinary weekly history whose season was read as two. A sharp pattern
+makes the correlation crest at one lag alone, too narrow for a hill, and only the doubled window shows it.
+The two conditions on that window (at its edge, or the second harmonic) were replaced by three: the
+frequency is a strong one, twice the window lies in the history, and the correlation crests at half the
+lag. On 496 seasonal histories asked of Excel for this (half of them picked where the old and a first new
+rule differ) 495 agree, 311 before; the earlier sets agree as before or better, but for two histories on a
+tie. The last two conditions were read from this same set, so it is no unseen confirmation of them.
+
+The sets are in `crates/calc-func/tests/fixtures/ets-seasons.tsv`. The line numbers and the inventory below describe the code before that.
 
 **Recorded scope.** `K:314-692`.
 
