@@ -274,6 +274,7 @@ pub struct Layout {
     pub stage: Rc<[String]>,
     pub strip: StripContents,
     pub contributions: &'static [Contribution],
+    pub ribbon_groups: &'static [&'static str],
 }
 
 impl Default for Layout {
@@ -288,6 +289,7 @@ impl From<ViewLayout> for Layout {
             stage: layout.stage.iter().map(|block| (*block).to_owned()).collect(),
             strip: layout.strip,
             contributions: layout.contributions,
+            ribbon_groups: layout.ribbon_groups,
         }
     }
 }

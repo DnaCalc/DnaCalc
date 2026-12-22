@@ -19,7 +19,7 @@ impl View for Classic {
     fn commands(&self, session: Session) -> Vec<ViewCommand> {
         let view = self.spec().id;
         // The key tips are the public profile's; the view holds no copy of them.
-        if let Some(tips) = dna_kit::ribbon::key_tips(self.spec().profile) {
+        if let Some(tips) = dna_kit::ribbon::key_tips(&self.spec().profile) {
             session.set_key_tips(view.clone(), tips);
         }
         let mut commands = Vec::new();
