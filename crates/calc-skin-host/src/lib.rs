@@ -1495,6 +1495,9 @@ impl WorkbookPort for Connection {
             }
             Operation::Undo => {
                 self.check_write(&state)?;
+                if self.custom_undo_is_next(&state) {
+                    return self.run_custom_undo(&mut state);
+                }
                 SkinIntent::Undo
             }
             Operation::Redo => {
