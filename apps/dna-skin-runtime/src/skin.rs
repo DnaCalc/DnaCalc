@@ -500,6 +500,34 @@ pub fn validate_page_in(page: &Page, blocks: &Blocks, placement: Placement<'_>) 
     }
 }
 
+/// Every binding of the document that the workbook behind `port` does not hold, in reading order, each with
+/// what to change. A host says the same of every binding that fails; this says whether the anchor is absent
+/// or stands for another source.
+pub fn unbound(document: &Document, port: &dyn calc_skin::WorkbookPort) -> Result<Vec<Fault>, calc_skin::Refusal> {
+    use calc_skin::query::{self, Query};
+    let budget = crate::client::PAGE_BUDGET;
+    let held = port.ask(query::ViewPartOf.request(), budget).and_then(query::ViewPartOf::decode)?.body.anchors;
+    let mut faults = Vec::new();
+    for (at, bound) in bindings(document) {
+        let anchor = serde_json::to_value(bound.anchor).ok().and_then(|id| id.as_str().map(str::to_owned)).unwrap_or_default();
+        let request = query::ResolveBound { bound: bound.clone() };
+        let reason = match port.ask(request.request(), budget).and_then(query::ResolveBound::decode) {
+            Ok(resolved) if matches!(resolved.coverage, calc_skin::Coverage::Partial { .. }) => "source resolution was incomplete".to_owned(),
+            Ok(_) => continue,
+            Err(_) if held.iter().all(|known| known.id != bound.anchor) => format!(
+                "the workbook has no anchor {anchor}. `dnacalc skin bind <book> {} --out <file>` binds the address and prints the pair to write",
+                bound.address
+            ),
+            Err(reason) => format!(
+                "anchor {anchor} is in the workbook and is not this address ({}). `dnacalc skin anchors <book>` lists each anchor with its address",
+                crate::client::refusal_text(reason)
+            ),
+        };
+        faults.push(Fault { path: at, reason: format!("{}: {reason}", bound.address) });
+    }
+    Ok(faults)
+}
+
 /// Every source the document's parts and blocks are bound to, with the path of each.
 pub fn bindings(document: &Document) -> Vec<(String, &Bound)> {
     let mut bindings = Vec::new();
