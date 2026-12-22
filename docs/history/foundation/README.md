@@ -11,6 +11,7 @@ Excel-only Rust workspace. The original documents and their revisions are in
 | File paths, blob IDs and path history | [Inventory](inventory.tsv) |
 | Dispositions, batch log and source offsets | [Classification guide](classification-guide.md), [classified inventory](classified.tsv), [batch log](batch-log.tsv), [preliminary triage](triage.tsv), [pending batches](pending-batches.tsv) |
 | Current architecture, contracts and implementation work | [Architecture](../../architecture/README.md), [bulk-port plan](../../plan/BULK_PORT_PLAN.md), crate contracts and the tracker |
+| Microsoft specification downloads (568 MB) and processing runs (3.7 GB), moved 2026-12-22 | R2 `r2:dnacalc-corpus/sources/ms-openspecs/` (`downloads/`, `processing-runs/`, `index.csv`); plain text of each specification in the private [DnaCalc-Specs](https://github.com/DnaCalc/DnaCalc-Specs) repository. Details in [format references](../../FORMAT_REFERENCES.md#where-the-specifications-are-kept). |
 | Current source guidance for file formats and function research | [Format references](../../FORMAT_REFERENCES.md), [research sources](../../plan/RESEARCH_SOURCES.md) |
 
 The extraction structure keeps the chronology and provenance together here. A reviewed

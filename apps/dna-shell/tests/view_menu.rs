@@ -68,7 +68,7 @@ fn dc_u103c__the_menu_follows_the_arrangement_and_marks_what_is_shown() {
     assert_eq!(menu(session)["label"], "Classic");
     assert_eq!(
         entries(session),
-        ["*Classic", "Inspector", "Notebook", "Model map", "App", "Forms maker", "Beside this view", "Formula Explorer", "New Custom view…"]
+        ["*Classic", "Inspector", "Notebook", "Model map", "App", "Forms maker", "Beside this view", "Formula Explorer", "New Custom view…", "Arrange views…"]
     );
     session.command("view.map").unwrap();
     assert_eq!((menu(session)["label"].as_str().unwrap().to_owned(), entries(session)[3].clone()), ("Model map".into(), "*Model map".into()));
@@ -80,9 +80,9 @@ fn dc_u103c__the_menu_follows_the_arrangement_and_marks_what_is_shown() {
     assert_eq!(menu(session)["label"], "Custom · Ledger");
     // The person's own order. One view alone is no list, and what the person can do stays.
     arrange::choose(session, Some(chosen(&["app", "classic"]))).unwrap();
-    assert_eq!(entries(session), ["*App", "Classic", "Beside this view", "New Custom view…"]);
+    assert_eq!(entries(session), ["*App", "Classic", "Beside this view", "New Custom view…", "Arrange views…"]);
     arrange::choose(session, Some(chosen(&["app"]))).unwrap();
-    assert_eq!(entries(session), ["New Custom view…"]);
+    assert_eq!(entries(session), ["New Custom view…", "Arrange views…"]);
     session.command("studio.new-view").unwrap();
     // A locked window has nothing to choose, and so no menu.
     assert_eq!(menu(start(Some(Arrangement::app_only()), true).session), Value::Null);

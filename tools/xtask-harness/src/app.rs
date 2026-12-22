@@ -3020,15 +3020,20 @@ fn reveal(session: &Session, css: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A view is chosen in the title bar's menu, unless the page itself has a button for it.
+fn open_view_menu(session: &Session, selector: &str) -> Result<(), String> {
+    let quoted = serde_json::to_string(selector).unwrap();
+    session.script(&format!(
+        "if (![...document.querySelectorAll({quoted})].some(e => e.getClientRects().length)) \
+         document.querySelector(\"[data-dnacalc=view-menu] [data-node='views']\")?.click(); return null;"
+    ))?;
+    Ok(())
+}
+
 fn act_click(app: &App, session: &Session, name: &str) -> Result<(), String> {
     let selector = select(app, name);
     if name.starts_with("[data-command='view.") {
-        // A view is chosen in the title bar's menu, unless the page itself has a button for it.
-        let quoted = serde_json::to_string(&selector).unwrap();
-        session.script(&format!(
-            "if (![...document.querySelectorAll({quoted})].some(e => e.getClientRects().length)) \
-             document.querySelector(\"[data-dnacalc=view-menu] [data-node='views']\")?.click(); return null;"
-        ))?;
+        open_view_menu(session, &selector)?;
     }
     if app.role_attribute == "data-onecalc" {
         reveal(session, &selector)?;
@@ -3213,7 +3218,9 @@ fn run_skin_workbook(
     let before = wait_skin(session, &format!(
         "const probe = window.__dnaProbe?.(); return document.querySelector('.dna-book-title')?.textContent === {file} && probe?.stamp && probe?.seam === 'idle' ? probe.stamp : null;"
     ), "the workbook failed to open")?;
-    let classic = session.element("[data-command='view.classic']")?;
+    const CLASSIC: &str = "[data-command='view.classic']";
+    open_view_menu(session, CLASSIC)?;
+    let classic = session.element(CLASSIC)?;
     session.post(&format!("/element/{classic}/click"), json!({}))?;
     wait_skin(session,
         "return window.__dnaProbe?.().view === 'classic' && !!document.querySelector('.dna-sheet tbody tr');",
