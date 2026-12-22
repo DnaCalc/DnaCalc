@@ -3,6 +3,7 @@
 mod audit;
 mod dependency_tree;
 mod export;
+mod follow;
 mod live;
 mod notes;
 mod trace;
@@ -344,6 +345,7 @@ fn bench(session: Session, docked: bool) -> impl IntoView {
                 </div>
             </header>
             <nav class="dna-inspector-tabs" aria-label="Inspector instruments">{selectors}</nav>
+            {follow::mount(session)}
             <section class="dna-inspector-instrument" data-inspector-tab=move || state.instrument.get().label()>
                 {export::mount(session)}
                 {live::pinned(session)}

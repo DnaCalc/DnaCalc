@@ -511,6 +511,21 @@ The next questions distinguish those possibilities. Do not add a correction of o
 
 ### 4.6 Automatic seasonality — replace the selection algorithm
 
+**Done on 2026-12-22 by trimming, not replacing.** A detector written new from the general rules below, about
+100 lines, reached 1,731 of the 2,335 recorded histories but only 260 of 320 new ordinary ones; the
+detector of the day had 315 of those 320. So its rules were kept and its branches switched off one
+at a time. 22 of 34 special branches and all comparisons of last bits went without losing one
+ordinary answer:
+
+| Histories | Before | Trimmed |
+|---|---:|---:|
+| New ordinary ones (`tests/fixtures/ets-seasons.tsv`, Excel 16.0.20625) | 315 of 320 | 315 |
+| Earlier fresh ones (sweep280 r9 to r13) | 556 of 608 | 559 |
+| Saved example rows (ig1, lt1), each history once | 405 of 479 | 410 |
+| Built on a tie between two periods (fb1), each history once | 514 of 514 | 392 |
+
+The line numbers and the inventory below describe the code before that.
+
 **Recorded scope.** `K:314-692`.
 
 I counted the 378 recorded rows by the direction of the wrong period.

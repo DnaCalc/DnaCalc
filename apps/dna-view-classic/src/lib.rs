@@ -1,75 +1,30 @@
 //! Classic: the workbook as Excel shows it, on the shared worksheet grid.
+//!
+//! The view is one declaration. It places public blocks and names registered commands, and the kit draws it.
+//! It holds no renderer, no element and no handler: `cargo xtask` refuses this crate anything else.
 
-use calc_skin::ViewId;
-use dna_kit::{MountedView, Registry, Session, View, ViewCommand, ViewSpec};
+use dna_kit::{Composition, Contribution, Registry, StripContents, ViewLayout};
 
 pub const ID: &str = "classic";
 
-struct Classic;
-
-impl View for Classic {
-    fn spec(&self) -> ViewSpec {
-        ViewSpec {
-            id: ViewId(ID.into()),
-            title: "Classic".into(),
-            profile: "excel-365-win-en-us".into(),
-        }
-    }
-
-    fn commands(&self, session: Session) -> Vec<ViewCommand> {
-        let view = self.spec().id;
-        // The key tips are the public profile's; the view holds no copy of them.
-        if let Some(tips) = dna_kit::ribbon::key_tips(&self.spec().profile) {
-            session.set_key_tips(view.clone(), tips);
-        }
-        let mut commands = Vec::new();
-        commands.push(
-            ViewCommand::new(&view, "classic.key-tips", "Key tips", &["F10"], move |_| {
-                session.toggle_key_tips();
-                Ok(())
-            })
-            .when("!editing"),
-        );
-        commands
-    }
-
-    fn layout(&self) -> dna_kit::ViewLayout {
-        use dna_kit::Contribution;
-        // Excel has these on its File page.
-        const CONTRIBUTIONS: &[Contribution] = &[
-            Contribution { command: dna_grid::printing::OPEN, label: "Print…" },
-            Contribution { command: dna_grid::printing::SELECTION, label: "Print Selection…" },
-        ];
-        dna_kit::ViewLayout {
-            stage: &["grid", "chart-sheet", "print-preview"],
-            strip: dna_kit::StripContents::Excel,
-            contributions: CONTRIBUTIONS,
-            ribbon: true,
-        }
-    }
-
-    fn dock(&self) -> Option<dna_kit::view::DockSpec> {
-        Some(dna_grid::selection_dock())
-    }
-
-    fn mount(&self, session: Session) -> MountedView {
-        use leptos::prelude::*;
-        let tints = Signal::derive(move || {
-            session.view_setting(ID, "provenance_tints")
-                .and_then(|setting| setting.as_bool())
-                .unwrap_or(false)
-        });
-        // A column: a docked dialog (Find and Replace) takes a strip above the grid.
-        MountedView::exact(leptos::view! {
-            <div class="dna-classic-stage">
-                {dna_kit::dialog::mount_docked(session)}
-                {dna_grid::stage::mount(session, dna_grid::stage::SheetStage::active(tints))}
-                {dna_grid::printing::mount(session)}
-            </div>
-        })
-    }
-}
+pub const COMPOSITION: Composition = Composition {
+    id: ID,
+    title: "Classic",
+    profile: "excel-365-win-en-us",
+    layout: ViewLayout {
+        stage: &["grid", "chart-sheet", "print-preview"],
+        strip: StripContents::Excel,
+        contributions: &[
+            // Excel has these on its File page.
+            Contribution { command: "classic.print-preview", label: "Print…" },
+            Contribution { command: "classic.print-selection", label: "Print Selection…" },
+        ],
+        ribbon: true,
+    },
+    key_tips: Some("classic.key-tips"),
+    panel: Some("selection-pane"),
+};
 
 pub fn install(registry: &mut Registry) {
-    registry.view(Classic);
+    registry.compose(COMPOSITION);
 }

@@ -8,7 +8,10 @@ use crate::ribbon::RibbonProfile;
 
 /// Excel 2003's nine menus and its Standard and Formatting toolbars, in their order and with their letters, from
 /// Microsoft's public documentation of that release. An entry DNA Calc cannot do says so and who owns it.
-pub const RETRO: &str = include_str!("../data/retro.view.json");
+pub const RETRO: &str = match core::str::from_utf8(include_bytes!("../data/retro.view.json")) {
+    Ok(text) => text,
+    Err(_) => panic!("the document is UTF-8"),
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Starter {

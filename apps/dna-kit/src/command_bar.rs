@@ -847,8 +847,7 @@ pub fn ribbon_spec() -> BlockSpec {
 /// The tabs of a registered ribbon profile, as [`ribbon`] draws them.
 pub fn profile_tabs(profile: &str) -> Option<Vec<ViewToolbar>> {
     use dna_skin_runtime::ribbon::RibbonProfile;
-    let excel = RibbonProfile::excel();
-    (excel.id == profile).then(|| excel.snapshot().tabs)
+    Some(RibbonProfile::named(profile)?.snapshot().tabs)
 }
 
 /// The tab each ribbon shows, by the ribbon's mount.

@@ -166,6 +166,55 @@ impl Installed {
     }
 }
 
+/// What a view asks of the window around its stage: the layout a window holds for a view, whether a crate
+/// registered it or a document described it, with what the shell adds to it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Composed {
+    /// The keymap profile the view's keys and ribbon follow.
+    pub profile: String,
+    /// The stage blocks it places.
+    pub stage: Vec<String>,
+    /// It shows the tabs of the profile.
+    pub ribbon: bool,
+    /// Every command a control stands for, with the place that names it: the view's contributions, its
+    /// key tips, and the shell's own controls.
+    pub commands: Vec<(String, String)>,
+    /// The panel that goes with the view.
+    pub panel: Option<String>,
+}
+
+/// Every problem in what a view asks of the window, in reading order. A view that a crate registered and a
+/// view that a document described pass this same check, against the same catalogue as a document does.
+pub fn composed_faults(composed: &Composed, known: Known<'_>) -> Vec<Fault> {
+    let mut check = Check::new(known.blocks, Placement { region: Region::Stage, requires: None, commands: known.commands });
+    profile(&composed.profile, "profile", &mut check);
+    if composed.stage.is_empty() {
+        check.fault("stage", "A view places a block on its stage");
+    }
+    for (index, block) in composed.stage.iter().enumerate() {
+        check.named(block, Region::Stage, &format!("stage[{index}]"));
+    }
+    if composed.ribbon && check.faults.iter().all(|fault| fault.path != "profile") {
+        match crate::ribbon::RibbonProfile::named(&composed.profile) {
+            Some(ribbon) => for (index, tab) in ribbon.snapshot().tabs.iter().enumerate() {
+                check.faults.extend(crate::nodes::check(&tab.items, &format!("ribbon.tabs[{index}].items"), known.commands));
+            },
+            None => check.fault("ribbon", format!("The profile {} has no ribbon", composed.profile)),
+        }
+    }
+    for (path, command) in &composed.commands {
+        if known.commands.is_some_and(|commands| commands.args_of(command).is_none()) {
+            check.fault(path.clone(), format!("command {command} is not available"));
+        }
+    }
+    if let Some(panel) = &composed.panel
+        && known.panels.is_some_and(|panels| !panels.contains(panel))
+    {
+        check.fault("panel", format!("There is no panel called {panel}"));
+    }
+    check.faults
+}
+
 /// Reads a view and gives every part of it a type.
 pub fn parse(source: &str) -> Result<ViewManifest, Fault> {
     strict::read(source)

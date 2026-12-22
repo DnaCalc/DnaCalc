@@ -257,7 +257,7 @@ impl RibbonProfile {
     pub fn excel() -> &'static Self {
         static PROFILE: OnceLock<RibbonProfile> = OnceLock::new();
         PROFILE.get_or_init(|| {
-            let mut profile = serde_json::from_str(include_str!("../data/excel-365-win-en-us.ribbon.json"))
+            let mut profile = serde_json::from_slice(include_bytes!("../data/excel-365-win-en-us.ribbon.json"))
                 .expect("the built-in Excel profile parses");
             inventory::complete(&mut profile);
             profile

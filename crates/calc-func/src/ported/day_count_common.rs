@@ -55,6 +55,17 @@ pub fn us_30_360(start: i64, end: i64) -> Result<f64, WorksheetErrorCode> {
     Ok(((ey - sy) * 360 + (em - sm) * 30 + (ed - sd)) as f64)
 }
 
+/// European 30/360 day count between two Excel serial dates: a day of 31 counts as the 30th.
+pub fn eu_30_360(start: i64, end: i64) -> Result<f64, WorksheetErrorCode> {
+    let ymd = |serial: i64| {
+        ymd_from_excel_serial(WorkbookDateSystem::System1900, serial as f64)
+            .ok_or(WorksheetErrorCode::Value)
+    };
+    let (sy, sm, sd) = ymd(start)?;
+    let (ey, em, ed) = ymd(end)?;
+    Ok(((ey - sy) * 360 + (em - sm) * 30 + (ed.min(30) - sd.min(30))) as f64)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -64,27 +75,6 @@ mod tests {
 
     fn serial(year: i64, month: i64, day: i64) -> i64 {
         excel_serial_from_ymd(WorkbookDateSystem::System1900, year, month, day).unwrap() as i64
-    }
-
-    // Equivalent to the in-place ed==31 && sd>=30 -> ed=30 form used by
-    // amor_depreciation_family::days360_us, kept here only to assert agreement.
-    fn amor_form(start: i64, end: i64) -> f64 {
-        let (sy, sm, mut sd) =
-            ymd_from_excel_serial(WorkbookDateSystem::System1900, start as f64).unwrap();
-        let (ey, em, mut ed) =
-            ymd_from_excel_serial(WorkbookDateSystem::System1900, end as f64).unwrap();
-        let start_last_feb = sm == 2 && sd == days_in_month(sy, sm);
-        let end_last_feb = em == 2 && ed == days_in_month(ey, em);
-        if sd == 31 || start_last_feb {
-            sd = 30;
-        }
-        if ed == 31 && sd >= 30 {
-            ed = 30;
-        }
-        if end_last_feb && start_last_feb {
-            ed = 30;
-        }
-        ((ey - sy) * 360 + (em - sm) * 30 + (ed - sd)) as f64
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -107,18 +97,18 @@ mod tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn start_at_least_30_matches_amor_in_place_form() {
-        for (s, e) in [
-            (serial(2024, 1, 30), serial(2024, 3, 31)),
-            (serial(2024, 1, 31), serial(2024, 5, 31)),
-            (serial(2023, 12, 31), serial(2024, 3, 31)),
+    fn an_end_on_the_31st_is_the_30th_from_a_start_on_the_30th_or_31st() {
+        for (s, e, days) in [
+            (serial(2024, 1, 30), serial(2024, 3, 31), 60.0),
+            (serial(2024, 1, 31), serial(2024, 5, 31), 120.0),
+            (serial(2023, 12, 31), serial(2024, 3, 31), 90.0),
         ] {
-            assert_eq!(
-                us_30_360(s, e),
-                Ok(amor_form(s, e)),
-                "start>=30 case {s}->{e}"
-            );
+            assert_eq!(us_30_360(s, e), Ok(days), "{s}->{e}");
+            assert_eq!(eu_30_360(s, e), Ok(days), "{s}->{e}");
         }
+        // Only the European count takes the 31st as the 30th from an earlier start day.
+        let (s, e) = (serial(2024, 1, 15), serial(2024, 3, 31));
+        assert_eq!((us_30_360(s, e), eu_30_360(s, e)), (Ok(76.0), Ok(75.0)));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
