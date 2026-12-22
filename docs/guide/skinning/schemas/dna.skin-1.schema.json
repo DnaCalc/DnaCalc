@@ -1,0 +1,524 @@
+{
+  "$defs": {
+    "AnchorId": {
+      "description": "A stable identifier in UUID notation (8-4-4-4-12 hexadecimal digits), not all zeros.",
+      "format": "uuid",
+      "maxLength": 36,
+      "minLength": 36,
+      "type": "string"
+    },
+    "Bound": {
+      "description": "Both identities must resolve to the same source before a binding can write.",
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "anchor": {
+          "$ref": "#/$defs/AnchorId"
+        }
+      },
+      "required": [
+        "anchor",
+        "address"
+      ],
+      "type": "object"
+    },
+    "CommandSequence": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "steps": {
+          "items": {
+            "items": false,
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {}
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "steps"
+      ],
+      "type": "object"
+    },
+    "DockPanel": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "width_px": {
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id",
+            "width_px"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ExtensionRequirement": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "version"
+      ],
+      "type": "object"
+    },
+    "InputPolicy": {
+      "enum": [
+        "live",
+        "batched"
+      ]
+    },
+    "KeyBinding": {
+      "properties": {
+        "chord": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "when": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "when",
+        "chord",
+        "command"
+      ],
+      "type": "object"
+    },
+    "Keymap": {
+      "properties": {
+        "bindings": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/KeyBinding"
+          },
+          "type": "array"
+        },
+        "profile": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "profile"
+      ],
+      "type": "object"
+    },
+    "Level": {
+      "enum": [
+        "formula",
+        "workbook"
+      ]
+    },
+    "Page": {
+      "properties": {
+        "input": {
+          "$ref": "#/$defs/InputPolicy",
+          "default": "live"
+        },
+        "root": {
+          "$ref": "#/$defs/PageNode"
+        },
+        "schema": {
+          "$ref": "#/$defs/PageSchema"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "title",
+        "root"
+      ],
+      "type": "object"
+    },
+    "PageNode": {
+      "discriminator": {
+        "propertyName": "kind"
+      },
+      "oneOf": [
+        {
+          "$comment": "stack is the name written; Stack is also read.",
+          "properties": {
+            "children": {
+              "items": {
+                "$ref": "#/$defs/PageNode"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "enum": [
+                "stack",
+                "Stack"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "children"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "row is the name written; Row is also read.",
+          "properties": {
+            "children": {
+              "items": {
+                "$ref": "#/$defs/PageNode"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "enum": [
+                "row",
+                "Row"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "children"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "grid is the name written; Grid is also read.",
+          "properties": {
+            "children": {
+              "items": {
+                "$ref": "#/$defs/PageNode"
+              },
+              "type": "array"
+            },
+            "columns": {
+              "maximum": 255,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "kind": {
+              "enum": [
+                "grid",
+                "Grid"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "columns",
+            "children"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "section is the name written; Section is also read.",
+          "properties": {
+            "children": {
+              "items": {
+                "$ref": "#/$defs/PageNode"
+              },
+              "type": "array"
+            },
+            "folded": {
+              "default": false,
+              "type": "boolean"
+            },
+            "kind": {
+              "enum": [
+                "section",
+                "Section"
+              ]
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "title",
+            "children"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "tabs is the name written; Tabs is also read.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "tabs",
+                "Tabs"
+              ]
+            },
+            "tabs": {
+              "items": {
+                "$ref": "#/$defs/PageTab"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "tabs"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "part is the name written; Part is also read.",
+          "properties": {
+            "bind": {
+              "additionalProperties": {
+                "$ref": "#/$defs/Bound"
+              },
+              "default": {},
+              "type": "object"
+            },
+            "component": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "part",
+                "Part"
+              ]
+            },
+            "props": {
+              "additionalProperties": {},
+              "default": {},
+              "type": "object"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "component"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PageSchema": {
+      "const": "dna.page/1"
+    },
+    "PageTab": {
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/PageNode"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "body"
+      ],
+      "type": "object"
+    },
+    "Requirements": {
+      "properties": {
+        "extensions": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ExtensionRequirement"
+          },
+          "type": "array"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "ShellSettings": {
+      "properties": {
+        "deck": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "panels": {
+          "additionalProperties": {
+            "items": {
+              "$ref": "#/$defs/DockPanel"
+            },
+            "type": "array"
+          },
+          "default": {},
+          "type": "object"
+        },
+        "strip_pins": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/StripPin"
+          },
+          "type": "array"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "SkinManifest": {
+      "properties": {
+        "commands": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/CommandSequence"
+          },
+          "type": "array"
+        },
+        "extends": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "keymap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Keymap"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "level": {
+          "$ref": "#/$defs/Level",
+          "default": "workbook"
+        },
+        "name": {
+          "type": "string"
+        },
+        "pages": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Page"
+          },
+          "default": {},
+          "type": "object"
+        },
+        "requires": {
+          "$ref": "#/$defs/Requirements"
+        },
+        "schema": {
+          "$ref": "#/$defs/SkinSchema"
+        },
+        "shell": {
+          "$ref": "#/$defs/ShellSettings"
+        },
+        "theme": {
+          "$ref": "#/$defs/ThemeSettings"
+        },
+        "views": {
+          "additionalProperties": {},
+          "default": {},
+          "type": "object"
+        }
+      },
+      "required": [
+        "schema",
+        "id",
+        "name",
+        "theme"
+      ],
+      "type": "object"
+    },
+    "SkinSchema": {
+      "const": "dna.skin/1"
+    },
+    "StripPin": {
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "address",
+        "label"
+      ],
+      "type": "object"
+    },
+    "ThemeSettings": {
+      "properties": {
+        "base": {
+          "type": "string"
+        },
+        "density": {
+          "type": "string"
+        },
+        "overrides": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "type": "object"
+        }
+      },
+      "required": [
+        "base",
+        "density"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "urn:dnacalc:schema:dna.skin:1",
+  "$ref": "#/$defs/SkinManifest",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "dna.skin/1",
+  "x-dna-semantic": [
+    "id and name are not blank. extends, when given, is dna:default or dna:explorer.",
+    "theme: base and density are known names, each override is an sRGB hex colour on a token that may be changed, and the resulting colours keep their contrast.",
+    "keymap: the profile is known, each chord and condition parses, no chord is one of the safety keys, and no two bindings overlap.",
+    "commands: each ID starts with skin. and is unique, has a label and steps, and no step names another skin. command.",
+    "Page parts: IDs are unique in the page, each component is an installed block that may sit in a page, its props fit the block's props schema, and its bindings are the block's slots, with every required slot bound to a source address that is not empty.",
+    "bind: the anchor and the address of each binding name the same source in the workbook. This needs the workbook: `dnacalc skin validate <file> --workbook <book>`."
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "schema": "dna.view/1",
+  "id": "custom.with-toolbar",
+  "name": "With a toolbar",
+  "stage": {
+    "id": "main",
+    "block": "grid"
+  },
+  "chrome": {
+    "toolbars": [
+      {
+        "id": "format",
+        "label": "Format",
+        "items": [
+          {
+            "id": "bold",
+            "kind": "toggle",
+            "label": "Bold",
+            "command": "grid.bold"
+          }
+        ]
+      }
+    ]
+  }
+}
