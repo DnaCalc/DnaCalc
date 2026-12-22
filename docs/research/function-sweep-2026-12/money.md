@@ -545,7 +545,8 @@ The two conditions on that window (at its edge, or the second harmonic) were rep
 frequency is a strong one, twice the window lies in the history, and the correlation crests at half the
 lag. On 496 seasonal histories asked of Excel for this (half of them picked where the old and a first new
 rule differ) 495 agree, 311 before; the earlier sets agree as before or better, but for two histories on a
-tie. The last two conditions were read from this same set, so it is no unseen confirmation of them.
+tie. The last two conditions were read from this same set, so 300 more histories of the same kind, not seen before, were asked: all 276 that Excel answered agree
+(264 before the repair).
 
 The sets are in `crates/calc-func/tests/fixtures/ets-seasons.tsv`. The line numbers and the inventory below describe the code before that.
 
