@@ -15,6 +15,7 @@ pub(super) fn install(state: State) -> Vec<ViewCommand> {
             }
             run(state, action)
         })
+            .args(dna_kit::commands::Args::Any)
     };
     vec![
         command("notebook.inserter", "Open or close block inserter", &["/"], |state, _| {

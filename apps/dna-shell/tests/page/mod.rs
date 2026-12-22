@@ -5,7 +5,7 @@
 use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy, blank_package};
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::{WorkbookPort, query::Query};
-use calc_skin::{Interest, Message, Origin, Packet, ViewId, WorkbookRequest, WritePolicy, query};
+use calc_skin::{Budget, Interest, Message, Origin, Packet, ViewId, WorkbookRequest, WritePolicy, query};
 use calc_skin_host::{Connection, SkinHost};
 use dna_kit::{Focus, KeyInput, Live, Registry, Session};
 use leptos::prelude::*;
@@ -14,9 +14,24 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::Arc;
 
+/// The page's budget with a minute of wall clock. These tests check what the reads answer, and a
+/// busy host needs longer than the page's 100 ms; the counts and the product's budget are unchanged
+/// (dc-8vk22, as dc-gj96n).
+pub const BUDGET: Budget = Budget { millis: 60_000, ..dna_kit::PAGE_BUDGET };
+
+/// The page's own reads on [`BUDGET`]'s clock.
+pub fn patient(mut packet: Packet) -> Packet {
+    if let Message::WorkbookRequest(WorkbookRequest::Ask { budget, .. } | WorkbookRequest::Watch { budget, .. }) =
+        &mut packet.envelope.message
+    {
+        budget.millis = budget.millis.max(BUDGET.millis);
+    }
+    packet
+}
+
 pub fn format_of(page: &Page, area: Area) -> calc_skin::CellFormatFacts {
     let request = query::CellFormatFor { areas: vec![area], active: area.0 };
-    query::CellFormatFor::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
+    query::CellFormatFor::decode(page.port.ask(request.request(), BUDGET).unwrap()).unwrap().body
 }
 
 pub struct Page {
@@ -55,7 +70,7 @@ impl Page {
         let sent = Rc::new(RefCell::new(VecDeque::new()));
         let session = Session::new(ViewId(dna_view_classic::ID.into()), {
             let sent = sent.clone();
-            move |packet| sent.borrow_mut().push_back(packet)
+            move |packet| sent.borrow_mut().push_back(patient(packet))
         });
         let mut registry = Registry::default();
         dna_view_classic::install(&mut registry);

@@ -1,8 +1,13 @@
 //! Excel pixels are a separate observation from calculation verdicts. Reuse the app server,
-//! WebDriver session, upload route and committed RenderPlan; never synthesize painted values.
+//! WebDriver session and upload route, and read the cells, headings and objects Classic has drawn
+//! ([`READ_CLASSIC`]); never synthesize painted values.
 use super::*;
 
-const HELP: &str = "cargo xtask app paint-compare classic-preview --out DIR [--bundle DIR] [--workbook FILE] [--reference DIR] [--zooms 75,100,150] [--normal-font FAMILY,POINTS] [--locale TAG] [--browser chromium|firefox] [--decimal-separator TEXT] [--thousands-separator TEXT] [--sheet-height PX] [--excel EXE] [--desktop EXE]";
+/// What the mounted Classic grid shows: its headings' and cells' rectangles from the grid's own
+/// corner, each cell's displayed text and the sheet's objects.
+const READ_CLASSIC: &str = include_str!("paint/classic.js");
+
+const HELP: &str = "cargo xtask app paint-compare classic-preview --out DIR [--bundle DIR] [--workbook FILE] [--reference DIR | --browser-only] [--zooms 75,100,150] [--normal-font FAMILY,POINTS] [--locale TAG] [--browser chromium|firefox] [--sheet-height PX] [--excel EXE] [--desktop EXE]";
 
 fn python() -> Command {
     Command::new(std::env::var_os("DNACALC_PAINT_PYTHON").unwrap_or_else(|| "python".into()))
@@ -117,14 +122,17 @@ fn execute(ws: &Workspace, app: &App, raw: &[String]) -> Result<(), String> {
     let mut excel_path = None;
     let mut normal_font = None;
     let mut locale = None;
-    let mut decimal_separator = None;
-    let mut thousands_separator = None;
+    let mut browser_only = false;
     let mut headless_browser = None;
     let mut sheet_height = None;
     let mut desktop_exe = None;
     let mut zooms = vec![100, 75, 150];
     let mut args = raw.iter();
     while let Some(flag) = args.next() {
+        if flag == "--browser-only" {
+            browser_only = true;
+            continue;
+        }
         let value = args.next().ok_or_else(|| format!("{flag} needs a value"))?;
         match flag.as_str() {
             "--out" => out = Some(PathBuf::from(value)),
@@ -143,8 +151,6 @@ fn execute(ws: &Workspace, app: &App, raw: &[String]) -> Result<(), String> {
                 }
                 locale = Some(value.clone());
             }
-            "--decimal-separator" => decimal_separator = Some(value.clone()),
-            "--thousands-separator" => thousands_separator = Some(value.clone()),
             "--browser" => {
                 headless_browser = Some(
                     BROWSERS
@@ -184,29 +190,14 @@ fn execute(ws: &Workspace, app: &App, raw: &[String]) -> Result<(), String> {
             _ => return Err(format!("unknown option {flag}")),
         }
     }
-    if !cfg!(windows) && (reference.is_none() || desktop_exe.is_some() || excel_path.is_some()) {
+    if browser_only && (reference.is_some() || excel_path.is_some()) {
+        return Err("--browser-only makes no comparison; leave out --reference and --excel".into());
+    }
+    if !cfg!(windows) && ((reference.is_none() && !browser_only) || desktop_exe.is_some() || excel_path.is_some()) {
         return Err(
-            "Live Excel and WebView2 capture require Windows. Use --reference for browser replay."
+            "Live Excel and WebView2 capture require Windows. Use --reference for browser replay, or --browser-only for captures to compare later."
                 .into(),
         );
-    }
-    if decimal_separator.is_some() || thousands_separator.is_some() {
-        let profile =
-            calc_func::locale::FormatProfile::for_culture(locale.as_deref().unwrap_or("en-US"))
-                .ok_or("Unsupported regional locale")?;
-        if profile
-            .with_separators(
-                decimal_separator
-                    .as_deref()
-                    .unwrap_or(profile.decimal_separator),
-                thousands_separator
-                    .as_deref()
-                    .unwrap_or(profile.thousands_separator),
-            )
-            .is_none()
-        {
-            return Err("Invalid regional separators".into());
-        }
     }
     let out = out.ok_or("--out is required")?;
     fs::create_dir_all(&out).map_err(|e| e.to_string())?;
@@ -261,7 +252,7 @@ fn execute(ws: &Workspace, app: &App, raw: &[String]) -> Result<(), String> {
                 .into(),
         );
     }
-    if reference.is_none() {
+    if reference.is_none() && !browser_only {
         let mut command = Command::new("powershell.exe");
         command
             .args(["-NoProfile", "-File"])
@@ -278,46 +269,38 @@ fn execute(ws: &Workspace, app: &App, raw: &[String]) -> Result<(), String> {
             return Err(format!("Excel capture worker exited {status}"));
         }
     }
-    let refs: Value = serde_json::from_slice(
-        &fs::read(reference_dir.join("excel.json")).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())?;
-    let refs = refs.as_array().ok_or("Excel metadata is not an array")?;
-    for (i, input) in inputs.iter().enumerate() {
-        for zoom in &zooms {
-            if !refs
-                .iter()
-                .any(|r| r["sha256"] == input["sha256"] && r["zoom"] == *zoom)
-            {
-                return Err(format!(
-                    "no reference with the exact input hash and zoom for book {i}, {zoom}%"
-                ));
+    // A capture without a reference is at 96 DPI: browser.json then names no reference, and the
+    // comparison is made later with `--reference` on a machine that has Excel's images.
+    let refs: Vec<Value> = if browser_only {
+        Vec::new()
+    } else {
+        let refs = fs::read(reference_dir.join("excel.json")).map_err(|e| e.to_string())?;
+        match serde_json::from_slice(&refs).map_err(|e| e.to_string())? {
+            Value::Array(refs) => refs,
+            _ => return Err("Excel metadata is not an array".into()),
+        }
+    };
+    if !browser_only {
+        for (i, input) in inputs.iter().enumerate() {
+            for zoom in &zooms {
+                if !refs
+                    .iter()
+                    .any(|r| r["sha256"] == input["sha256"] && r["zoom"] == *zoom)
+                {
+                    return Err(format!(
+                        "no reference with the exact input hash and zoom for book {i}, {zoom}%"
+                    ));
+                }
             }
         }
     }
     let port = serve(bundle_dir.clone(), None)?;
-    let mut url = format!("http://127.0.0.1:{port}/index.html?");
-    let regional = [
-        ("locale", locale.as_ref()),
-        ("decimal-separator", decimal_separator.as_ref()),
-        ("thousands-separator", thousands_separator.as_ref()),
-    ];
-    for (key, value) in regional {
-        if let Some(value) = value {
-            let encoded = value
-                .bytes()
-                .map(|b| format!("%{b:02X}"))
-                .collect::<String>();
-            url.push_str(&format!("{key}={encoded}&"));
-        }
-    }
+    let url = format!("http://127.0.0.1:{port}/index.html");
     let mut captures = Vec::new();
-    // The same two painters, then again inside the WebView2 of `dna-calc-desktop --app` (the native
-    // worker behind the page), attached to over its DevTools port. Only `--desktop EXE` runs it.
-    let mut passes: Vec<(String, &str, Option<String>)> = ["dom", "canvas"]
-        .iter()
-        .map(|m| (m.to_string(), *m, None))
-        .collect();
+    // Classic in the headless browser, then again inside the WebView2 of `dna-calc-desktop --app`
+    // (the native worker behind the page), attached to over its DevTools port. Only `--desktop EXE`
+    // runs it.
+    let mut passes: Vec<(&str, Option<String>)> = vec![("classic", None)];
     let mut desktop_app = None;
     let mut desktop = json!({"status":"not_run","reason":"--desktop was not given"});
     if let Some(exe) = &desktop_exe {
@@ -356,19 +339,13 @@ fn execute(ws: &Workspace, app: &App, raw: &[String]) -> Result<(), String> {
             }
             thread::sleep(Duration::from_millis(200));
         }
-        for mode in ["dom", "canvas"] {
-            passes.push((
-                format!("desktop-{mode}"),
-                mode,
-                Some(format!("127.0.0.1:{port}")),
-            ));
-        }
+        passes.push(("desktop-classic", Some(format!("127.0.0.1:{port}"))));
         desktop = json!({"status":"captured","host":"dna-calc-desktop --app (WebView2, native workbook worker)","executable":exe,
             "executable_sha256":calc_verdict::sha256_hex(&fs::read(exe).map_err(|e|e.to_string())?),
             "driver":"chromedriver attached to the app's DevTools port through a proxy that only rewrites the product string of /json/version",
             "driver_version":driver_version,"webview2_product":"read from /json/version of the running runtime"});
     }
-    for (label, mode, attach) in passes {
+    for (label, attach) in passes {
         let preferred = if attach.is_some() {
             &BROWSERS[0]
         } else {
@@ -390,7 +367,7 @@ fn execute(ws: &Workspace, app: &App, raw: &[String]) -> Result<(), String> {
         }
         let result = (|| {
             for (book, input) in books.iter().zip(&inputs) {
-                start_group(app, &session, &renderer::page(&url, Some(mode)))?;
+                start_group(app, &session, &url)?;
                 let browser_locale = session.script("return navigator.language;")?;
                 if locale.as_deref().is_some_and(|expected| {
                     browser_locale
@@ -401,11 +378,15 @@ fn execute(ws: &Workspace, app: &App, raw: &[String]) -> Result<(), String> {
                         "Browser locale differs from requested locale: {browser_locale}"
                     ));
                 }
-                let reference = refs
-                    .iter()
-                    .find(|r| r["sha256"] == input["sha256"])
-                    .ok_or("missing reference")?;
-                let dpr = reference["dpi"].as_f64().ok_or("missing DPI")? / 96.;
+                let dpr = if browser_only {
+                    1.
+                } else {
+                    let reference = refs
+                        .iter()
+                        .find(|r| r["sha256"] == input["sha256"])
+                        .ok_or("missing reference")?;
+                    reference["dpi"].as_f64().ok_or("missing DPI")? / 96.
+                };
                 if browser.name == "firefox" {
                     let actual = session
                         .script("return devicePixelRatio;")?
@@ -419,24 +400,12 @@ fn execute(ws: &Workspace, app: &App, raw: &[String]) -> Result<(), String> {
                     }
                 }
                 capture_viewport(&session, browser, 1200, dpr)?;
-                upload(app, &session, "open-file", book)?;
-                // The opened workbook's identity and a settled paint, not the transient
-                // "Opened ..." status (an iterative workbook settles with another status).
-                let stem = book
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .ok_or("Workbook has no file name")?
-                    .replace('\\', "\\\\")
-                    .replace('\'', "\\'");
-                settled(
-                    &session,
-                    &format!(
-                        "const d=document.querySelector('[data-dnacalc=document]'),p=Object.values(window.__dnacalcRenderPlans||{{}}).map(f=>JSON.parse(f())).find(p=>p.active);return !!d&&d.textContent.includes('{stem}')&&!!p&&p.pending===0&&!!p.plan&&!!p.plan.publication&&!p.plan.interrupted;"
-                    ),
-                )?;
+                // The mounted grid must show this workbook: its open reply and the model revision
+                // on the page, as `--workbook` checks them.
+                run_preview_workbook(app, &session, browser.name, book)?;
                 if let Some(target) = sheet_height {
                     for _ in 0..3 {
-                        let size=session.script("return [innerHeight,document.querySelector('[data-dnacalc=grid][data-grid-active=true]').clientHeight];")?;
+                        let size=session.script("return [innerHeight,document.querySelector('[data-dnacalc=grid]').clientHeight];")?;
                         let actual = size[1].as_i64().ok_or("Missing sheet height")?;
                         if actual == i64::from(target) {
                             break;
@@ -455,11 +424,11 @@ fn execute(ws: &Workspace, app: &App, raw: &[String]) -> Result<(), String> {
                     settled(
                         &session,
                         &format!(
-                            "const g=document.querySelector('[data-dnacalc=grid][data-grid-active=true]'),p=Object.values(window.__dnacalcRenderPlans||{{}}).map(f=>JSON.parse(f())).find(p=>p.active);return g&&g.clientHeight==={target}&&p&&p.pending===0&&p.plan.viewport.height==={target};"
+                            "return document.querySelector('[data-dnacalc=grid]')?.clientHeight==={target};"
                         ),
                     )?;
                 }
-                let visible = session.script("return [...document.querySelectorAll('[data-dnacalc=sheet-tab]')].map(t=>t.dataset.sheet);")?;
+                let visible = session.script("return [...document.querySelectorAll('[aria-label=Worksheets] button[data-worksheet-slot]')].map(t=>t.textContent.trim());")?;
                 let sheets = visible
                     .as_array()
                     .ok_or("visible sheet tabs were not returned")?;
@@ -467,7 +436,7 @@ fn execute(ws: &Workspace, app: &App, raw: &[String]) -> Result<(), String> {
                     return Err("workbook has no visible sheet tabs".into());
                 }
                 for sheet in sheets {
-                    for zoom in &zooms {
+                    for zoom in zooms.iter().filter(|_| !browser_only) {
                         if !refs.iter().any(|r| {
                             r["sha256"] == input["sha256"]
                                 && r["sheet"] == *sheet
@@ -480,29 +449,24 @@ fn execute(ws: &Workspace, app: &App, raw: &[String]) -> Result<(), String> {
                     }
                 }
                 for sheet in sheets {
-                    session.script(&format!("const tabs=[...document.querySelectorAll('[data-dnacalc=sheet-tab]')].filter(t=>t.dataset.sheet==={sheet});if(tabs.length!==1)throw Error('worksheet tab is absent or ambiguous');tabs[0].click();return true;"))?;
+                    session.script(&format!("const tabs=[...document.querySelectorAll('[aria-label=Worksheets] button[data-worksheet-slot]')].filter(t=>t.textContent.trim()==={sheet});if(tabs.length!==1)throw Error('worksheet tab is absent or ambiguous');tabs[0].click();return true;"))?;
                     settled(
                         &session,
                         &format!(
-                            "return document.querySelector('[data-dnacalc=sheet-tab][aria-selected=true]')?.dataset.sheet==={sheet};"
+                            "return document.querySelector('[aria-label=Worksheets] button[data-worksheet-slot][aria-current=true]')?.textContent.trim()==={sheet};"
                         ),
                     )?;
                     for zoom in &zooms {
-                        session.script(&format!("const e=document.querySelector('[data-dnacalc=zoom-percent]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'{zoom}');e.dispatchEvent(new Event('input',{{bubbles:true}}));e.dispatchEvent(new Event('change',{{bubbles:true}}));return true;"))?;
+                        set_zoom(app, &session, *zoom)?;
                         settled(
                             &session,
                             &format!(
-                                "const p=Object.values(window.__dnacalcRenderPlans||{{}}).map(f=>JSON.parse(f())).find(p=>p.active);return p&&p.pending===0&&!p.plan.interrupted&&Math.abs(p.plan.scale-{zoom}/100)<1e-9;"
+                                "return document.querySelector('[data-dnacalc=zoom]')?.textContent.trim()==='{zoom}%'&&Math.abs(Number(document.querySelector('.dna-sheet-content')?.style.getPropertyValue('--dna-worksheet-scale'))-{zoom}/100)<1e-9;"
                             ),
                         )?;
-                        session.script("const g=document.querySelector('[data-dnacalc=grid][data-grid-active=true]');g.scrollTop=0;g.scrollLeft=0;g.dispatchEvent(new Event('scroll'));return true;")?;
-                        settled(
-                            &session,
-                            "const p=Object.values(window.__dnacalcRenderPlans).map(f=>JSON.parse(f())).find(p=>p.active);return p&&p.plan.viewport.scroll_x===0&&p.plan.viewport.scroll_y===0;",
-                        )?;
-                        // Two animation frames after the committed plan; read-only inspection.
+                        // Two animation frames after the sheet has settled; read-only inspection.
                         paint_frames(&session)?;
-                        let mut plan=session.script("const p=Object.values(window.__dnacalcRenderPlans).map(f=>JSON.parse(f())).find(p=>p.active);p.layer_rect=document.querySelector('[data-dnacalc=grid][data-grid-active=true] .dc-layer').getBoundingClientRect().toJSON();p.dpr=devicePixelRatio;p.desktop_bridge=!!window.__dnacalcDesktop;p.fonts=[...new Set(p.plan.cells.map(c=>c.shown.style.family))].map(f=>({family:f,loaded:!f||document.fonts.check('11px '+JSON.stringify(f))}));p.shapes=[...document.querySelectorAll('[data-dnacalc=shape]')].map(e=>{const s=getComputedStyle(e),m=s.transform==='none'?null:new DOMMatrix(s.transform);return {name:e.dataset.shape,kind:e.dataset.kind,bbox:e.getBoundingClientRect().toJSON(),width:parseFloat(s.width),height:parseFloat(s.height),rotation:m?Math.atan2(m.b,m.a)*180/Math.PI:0};});return p;")?;
+                        let mut plan = session.script(READ_CLASSIC)?;
                         plan["browser"] = if browser.name == "firefox" {
                             session.script("return {userAgent:navigator.userAgent,platform:navigator.platform};")?
                         } else {
@@ -512,7 +476,6 @@ fn execute(ws: &Workspace, app: &App, raw: &[String]) -> Result<(), String> {
                             )?
                         };
                         plan["locale"] = browser_locale.clone();
-                        plan["regional_overrides"] = json!({"locale":locale,"decimal_separator":decimal_separator,"thousands_separator":thousands_separator});
                         let prefix = format!(
                             "{}-{}-{}-{}",
                             book.file_stem().unwrap().to_string_lossy(),
@@ -552,9 +515,13 @@ fn execute(ws: &Workspace, app: &App, raw: &[String]) -> Result<(), String> {
         result?;
     }
     let bundle_hashes: Vec<_>=fs::read_dir(&bundle_dir).map_err(|e|e.to_string())?.filter_map(Result::ok).filter(|e|e.path().is_file()).map(|e|Ok(json!({"name":e.file_name().to_string_lossy(),"sha256":calc_verdict::sha256_hex(&fs::read(e.path()).map_err(|e|e.to_string())?)}))).collect::<Result<_,String>>()?;
-    let record = json!({"schema":"dnacalc-paint/1","captures":captures,"reference":reference_dir,"bundle_source":built_source,"workspace_head_at_capture":cargo::git(&ws.root,&["rev-parse","HEAD"])? .trim(),"workspace_diff_sha256":calc_verdict::sha256_hex(cargo::git(&ws.root,&["diff","HEAD"] )?.as_bytes()),"bundle":bundle_hashes,"desktop":desktop});
+    let record = json!({"schema":"dnacalc-paint/1","captures":captures,"reference":(!browser_only).then_some(&reference_dir),"bundle_source":built_source,"workspace_head_at_capture":cargo::git(&ws.root,&["rev-parse","HEAD"])? .trim(),"workspace_diff_sha256":calc_verdict::sha256_hex(cargo::git(&ws.root,&["diff","HEAD"] )?.as_bytes()),"bundle":bundle_hashes,"desktop":desktop});
     drop(desktop_app);
     fs::write(out.join("browser.json"), record.to_string()).map_err(|e| e.to_string())?;
+    if browser_only {
+        println!("PAINT {} captures and no comparison: {}", captures.len(), out.display());
+        return Ok(());
+    }
     let status = python()
         .arg(source.join("compare.py"))
         .arg(&out)
@@ -564,6 +531,19 @@ fn execute(ws: &Workspace, app: &App, raw: &[String]) -> Result<(), String> {
         return Err(format!("cell parity reporting exited {status}"));
     }
     Ok(())
+}
+
+/// Sets the sheet's exact scale the way a person does, through the status bar's Zoom dialog.
+fn set_zoom(app: &App, session: &Session, zoom: u32) -> Result<(), String> {
+    act_click(app, session, "zoom")?;
+    settled(
+        session,
+        "return !!document.querySelector(\"[data-dialog='zoom'][data-dialog-ready='true']\");",
+    )?;
+    let field = "[data-field='zoom.percent']";
+    session.clear(field)?;
+    session.keys(field, &format!("{zoom}{ENTER}"))?;
+    settled(session, "return !document.querySelector(\"[data-dialog='zoom']\");")
 }
 
 fn open_paint_browser<T>(

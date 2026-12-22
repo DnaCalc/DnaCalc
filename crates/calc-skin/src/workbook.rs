@@ -337,6 +337,11 @@ pub enum WorkbookQuery {
         areas: Vec<Area>,
         active: Key,
     },
+    /// What a person may change in these areas now: typing in the active cell, and formatting the cells.
+    EditPermissions {
+        areas: Vec<Area>,
+        active: Key,
+    },
     /// What Page Setup shows for a worksheet: every setting, with Excel's default where the
     /// workbook states none.
     PageSetup {
@@ -443,7 +448,7 @@ pub struct SheetSummary {
     pub worksheet: bool,
     #[serde(default)]
     pub chart: bool,
-    /// Which kind of hidden: `visible` cannot tell Hidden from VeryHidden. `None` from a host of contract 1.0.
+    /// Which kind of hidden: `visible` cannot tell Hidden from VeryHidden. `None` from a host of contract 1.2 or before.
     #[serde(default)]
     pub visibility: Option<crate::SheetVisibility>,
 }
@@ -1795,4 +1800,18 @@ pub fn worksheet_metrics(geometry: &WorksheetGeometry) -> crate::metrics::GridMe
         column_outline_levels: levels(&geometry.column_groups),
         ..Default::default()
     }))
+}
+
+/// What a person may change in a selection now, by the same rules the host applies when the change arrives. A
+/// control reads it to grey itself out; the host still checks every write.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditPermissions {
+    /// The workbook is open read-only on this host.
+    pub read_only: bool,
+    /// Contents protection applies to the selection's worksheet.
+    pub protected: bool,
+    /// Typing into the active cell is accepted.
+    pub entry: bool,
+    /// Formatting the selected cells is accepted.
+    pub format: bool,
 }

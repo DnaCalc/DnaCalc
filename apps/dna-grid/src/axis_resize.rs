@@ -122,6 +122,19 @@ pub(crate) fn begin(session: Session, event: PointerEvent, rows: bool, index: u3
     }));
 }
 
+/// The divider (rows, band) a double-click landed on. The press gave the pointer to the grid, so the
+/// browser sends the click and the double-click there, not to the divider under the pointer.
+pub(crate) fn captured_divider(event: &leptos::ev::MouseEvent) -> Option<(bool, u32)> {
+    if event.button() != 0 || event.target() != event.current_target() {
+        return None;
+    }
+    let divider = document()
+        .element_from_point(event.client_x() as f32, event.client_y() as f32)?
+        .closest(".dna-axis-divider").ok()??;
+    let index = divider.get_attribute("data-band")?.parse().ok()?;
+    Some((divider.get_attribute("data-axis")? == "row", index))
+}
+
 /// A resize is being dragged: the wheel then does nothing, as in Excel.
 pub(crate) fn active(session: Session) -> bool {
     session.local::<Resize>().0.with_untracked(Option::is_some)

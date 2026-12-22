@@ -20,8 +20,8 @@ use calc_skin::{
 use dna_skin_runtime::Live;
 use dna_skin_runtime::client::{Changes, Client, EditSession, EditSurface, Seam, Watch, WatchKey, PAGE_BUDGET};
 use dna_skin_runtime::commands::{
-    Chord, CommandError, CommandId, CommandSpec, CommandTable, Context, InputMode, Invocation,
-    KeyInput, KeyTip, KeyTipAction, Keymap, Layer, Resolution, When,
+    Chord, CommandDescriptor, CommandError, CommandId, CommandSpec, CommandState, CommandTable, Context, Fact, InputMode, Invocation,
+    KeyInput, KeyTip, KeyTipAction, Keymap, Layer, Resolution, StateFacts, When,
 };
 use leptos::prelude::*;
 use std::any::{Any, TypeId};
@@ -98,6 +98,8 @@ struct Inner {
     /// The watch on the active cell's entry, which the editor shows and F2 opens.
     entry: Cell<Option<(Key, Watch<query::Formula>)>>,
     geometry: Cell<Option<(Sheet, Watch<query::Geometry>)>>,
+    /// The watches every command's state is read from, aimed at one selection ([`Session::command_state`]).
+    state_watches: RefCell<Option<StateWatches>>,
     /// A cell whose entry was asked to open before it arrived.
     opening: RefCell<Option<OpeningEdit>>,
     notebook_profile: RefCell<Option<ViewId>>,
@@ -109,6 +111,14 @@ struct Inner {
     editor_selection: RefCell<Option<EditorSelection>>,
     /// The crash-recovery journal of this session, when the host gave it a store.
     journal: RefCell<Option<dna_skin_runtime::journal::Writer>>,
+}
+
+/// The format and permission watches of one selection, shared by every command that shows state.
+struct StateWatches {
+    areas: Vec<Area>,
+    active: Key,
+    format: Watch<query::CellFormatFor>,
+    permissions: Watch<query::EditPermissionsFor>,
 }
 
 #[derive(Default)]
@@ -211,6 +221,7 @@ impl Session {
                 opening_views: RefCell::default(),
                 entry: Cell::new(None),
                 geometry: Cell::new(None),
+                state_watches: RefCell::new(None),
                 opening: RefCell::new(None),
                 notebook_profile: RefCell::new(None),
                 passive_views: RefCell::default(),
@@ -1278,7 +1289,9 @@ impl Session {
         }
     }
 
-    fn awaiting_input(self) -> bool {
+    /// An entry is on its way to the workbook, or a command still reads what it needs: the next keys
+    /// wait in the type-ahead queue, whichever field has the focus.
+    pub fn awaiting_input(self) -> bool {
         let inner = self.inner();
         let input = &inner.type_ahead;
         input.reads.get() != 0 || input.edit_frame.get().is_some()
@@ -1548,6 +1561,112 @@ impl Session {
                 Live::Ready(answer) => answer.body.capabilities.read_only,
                 _ => false,
             }),
+        })
+    }
+
+    /// What every surface shows for the command now: whether it would run, and what it reflects of the
+    /// selection. The caller runs again when the selection, the mode, the view or an answer changes. The format
+    /// and permission watches are shared: one pair for the current selection, however many commands read it.
+    pub fn command_state(self, id: &CommandId) -> Option<CommandState> {
+        let spec = self.inner().commands.borrow().spec(id).cloned()?;
+        self.view.track();
+        self.mode();
+        Some(self.state_of(&spec, true))
+    }
+
+    /// The whole command table as it stands after every registration: each command once, in order of ID, with
+    /// its arguments, condition, chords and Office IDs. It is the same for every workbook and holds no handler.
+    pub fn command_descriptors(self) -> Vec<CommandDescriptor> {
+        let inner = self.inner();
+        inner.commands.borrow().describe(&inner.keymap.borrow())
+    }
+
+    /// The live state of every command for this session's selection, asked for when wanted. It is apart from
+    /// the static table: this one reads the workbook.
+    pub fn command_states(self) -> Vec<(CommandId, CommandState)> {
+        let specs: Vec<CommandSpec> = self.inner().commands.borrow().iter().cloned().collect();
+        self.view.track();
+        self.mode();
+        specs.into_iter().map(|spec| (spec.id.clone(), self.state_of(&spec, true))).collect()
+    }
+
+    /// The command an Office control ID (`idMso`) stands for.
+    pub fn command_for_office(self, id_mso: &str) -> Option<CommandId> {
+        self.inner().commands.borrow().for_office(id_mso).map(|spec| spec.id.clone())
+    }
+
+    /// Removes the commands a provider contributed. Returns how many went.
+    pub fn remove_contributed_commands(self, provider: &str) -> usize {
+        self.inner().commands.borrow_mut().remove_contributions(provider)
+    }
+
+    /// `aim` moves the shared watches to the current selection and tracks them; without it the watches are
+    /// read where they are, and count only if they are for the current selection.
+    fn state_of(self, spec: &CommandSpec, aim: bool) -> CommandState {
+        let inner = self.inner();
+        let context = self.context();
+        let (selection, stamp) = match aim {
+            true => (self.selection(), self.stamp()),
+            false => self.peek(|client| (client.selection().cloned(), client.stamp())),
+        };
+        let cells = selection.as_ref().and_then(|selection| match (&selection.target, selection.active) {
+            (SourceRef::Cells { areas, .. }, Some(active)) => Some((areas.clone(), active)),
+            _ => None,
+        });
+        let bound = spec.state.is_some();
+        if aim && bound {
+            let held = inner.state_watches.borrow().as_ref().map(|held| (held.areas.clone(), held.active));
+            if held != cells {
+                if let Some(old) = inner.state_watches.borrow_mut().take() {
+                    self.unwatch(old.format);
+                    self.unwatch(old.permissions);
+                }
+                if let Some((areas, active)) = cells.clone() {
+                    let format = self.watch(query::CellFormatFor { areas: areas.clone(), active });
+                    let permissions = self.watch(query::EditPermissionsFor { areas: areas.clone(), active });
+                    *inner.state_watches.borrow_mut() = Some(StateWatches { areas, active, format, permissions });
+                }
+            }
+        }
+        let watches = inner.state_watches.borrow().as_ref().and_then(|held| {
+            (Some((&held.areas, &held.active)) == cells.as_ref().map(|(areas, active)| (areas, active)))
+                .then_some((held.format, held.permissions))
+        });
+        fn read<Q: Query>(session: Session, watch: Watch<Q>, track: bool) -> Live<Answer<Q::Answer>> {
+            if track { session.read(watch) } else { session.inner().client.borrow().read(watch) }
+        }
+        // An answer counts when it is whole and for this selection; a refusal means the host cannot say.
+        fn fact<T>(live: &Live<Answer<T>>, fits: impl Fn(&T) -> bool) -> Fact<&T> {
+            match live {
+                Live::Ready(answer) if answer.coverage == Coverage::Complete && fits(&answer.body) => Fact::Known(&answer.body),
+                Live::Refused(_) => Fact::Unsupported,
+                _ => Fact::Pending,
+            }
+        }
+        let (format, permissions) = match (bound, &cells, watches) {
+            (false, ..) => (Live::Idle, Live::Idle),
+            (true, None, _) => (Live::Refused(Refusal::StaleSelection), Live::Refused(Refusal::StaleSelection)),
+            (true, Some(_), None) => (Live::Loading, Live::Loading),
+            (true, Some(_), Some((format, permissions))) => (read(self, format, aim), read(self, permissions, aim)),
+        };
+        let geometry = match (bound, aim) {
+            (false, _) => Live::Idle,
+            (true, true) => self.worksheet_geometry(),
+            (true, false) => untrack(|| self.worksheet_geometry()),
+        };
+        let active = cells.as_ref().map(|(_, active)| *active);
+        let sheet = active.map(|at| Sheet(at.0, at.1));
+        let on_sheet = inner.geometry.get().map(|(sheet, _)| sheet) == sheet;
+        spec.state(&context, &StateFacts {
+            stamp,
+            selection_seq: selection.as_ref().map_or(0, |selection| selection.seq),
+            format: fact(&format, |facts| Some(facts.active) == active),
+            geometry: fact(&geometry, |_| on_sheet),
+            permissions: match fact(&permissions, |_| true) {
+                Fact::Known(permissions) => Fact::Known(*permissions),
+                Fact::Pending => Fact::Pending,
+                Fact::Unsupported => Fact::Unsupported,
+            },
         })
     }
 
@@ -1849,7 +1968,16 @@ impl Session {
         let handler = inner
             .commands
             .borrow()
-            .handler(&invocation.command, &self.context());
+            .admit(invocation, &self.context());
+        // The state every surface shows is read again here, so a key or a sequence meets the same answer a
+        // greyed-out control gives. The table is released before the handler runs.
+        let bound = inner.commands.borrow().spec(&invocation.command).filter(|spec| spec.state.is_some()).cloned();
+        let handler = handler.and_then(|run| match bound.map(|spec| self.state_of(&spec, false)) {
+            Some(CommandState { enabled: false, reason, .. }) => Err(CommandError::Refused(
+                reason.unwrap_or_else(|| "The command is not available here.".into()),
+            )),
+            _ => Ok(run),
+        });
         let result = handler.and_then(|run| run(invocation).map_err(CommandError::Refused));
         if let Err(error) = &result {
             let text = self.command_error(error);
@@ -1866,6 +1994,12 @@ impl Session {
                 let commands = commands.commands.borrow();
                 let label = commands.spec(id).map_or(id.as_str(), |spec| &spec.label);
                 format!("{label} is not available now.")
+            }
+            CommandError::BadArguments(id, reason) => {
+                let commands = self.inner();
+                let commands = commands.commands.borrow();
+                let label = commands.spec(id).map_or(id.as_str(), |spec| &spec.label);
+                format!("{label} was not run: {reason}.")
             }
             CommandError::Refused(text) => text.clone(),
         }
