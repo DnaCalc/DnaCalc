@@ -2920,350 +2920,6 @@ fn detrended(y: &[f64]) -> Vec<f64> {
         .collect()
 }
 
-#[derive(Clone, Copy)]
-struct LagSlope {
-    sxy: f64,
-    sxx: f64,
-}
-
-impl LagSlope {
-    const FLAT: Self = Self { sxy: 0.0, sxx: 1.0 };
-
-    fn value(self) -> f64 {
-        self.sxy / self.sxx
-    }
-
-    // A hill needs a strict slope change. Keep ties in either the
-    // stored slopes or their cross products. At 21 points the slopes
-    // differ by one ULP but both products round to 38.11645230512051
-    // (fb1 det12a, Excel 20625). At 18 points the products can differ
-    // by one ULP while the stored slopes agree (dc-9ikqp).
-    fn above(self, other: Self) -> bool {
-        self.value() > other.value() && self.sxy * other.sxx > other.sxy * self.sxx
-    }
-}
-
-#[derive(Clone, Copy)]
-struct LagFit {
-    mean: f64,
-    slope: LagSlope,
-}
-
-/// Ordinary least-squares line through evenly spaced lags.
-fn lag_fit(vals: &[f64], from_right: bool) -> LagFit {
-    let m = vals.len();
-    if m < 2 {
-        return LagFit {
-            mean: vals.first().copied().unwrap_or_default(),
-            slope: LagSlope::FLAT,
-        };
-    }
-    let mf = m as f64;
-    let xm = 0.5 * (mf - 1.0);
-    let sum = if from_right { vals.iter().rev().sum::<f64>() } else { vals.iter().sum::<f64>() };
-    let ym = sum / mf;
-    let sxx = mf * (mf * mf - 1.0) / 12.0;
-    let products = vals.iter().enumerate().map(|(i, &v)| (i as f64 - xm) * (v - ym));
-    let sxy = if from_right { products.rev().sum() } else { products.sum() };
-    LagFit {
-        mean: ym,
-        slope: LagSlope { sxy, sxx },
-    }
-}
-
-enum LagResidual {
-    Centered,
-    Predicted,
-}
-
-fn lag_mse(vals: &[f64], fit: LagFit, from_right: bool, residual: LagResidual) -> f64 {
-    let m = vals.len() as f64;
-    let mid = 0.5 * (m - 1.0);
-    let slope = fit.slope.value();
-    let squares = vals.iter().enumerate().map(|(i, &v)| {
-        let offset = slope * (i as f64 - mid);
-        let res = match residual {
-            LagResidual::Centered => (v - fit.mean) - offset,
-            LagResidual::Predicted => v - (fit.mean + offset),
-        };
-        res * res
-    });
-    let sse = if from_right { squares.rev().sum::<f64>() } else { squares.sum::<f64>() };
-    sse / m
-}
-
-// For centered observations y, fitted changes p and residuals r = y - p,
-// the normal equation gives sum(r*p) = 0. Thus mean(r*y) and
-// mean(r*(y+p)) both measure the unexplained variance, mean(r*r).
-// Accumulate both from the outer edge of the segment toward the split.
-fn lag_error_projections(vals: &[f64], fit: LagFit, from_right: bool) -> (f64, f64) {
-    let m = vals.len() as f64;
-    let mid = 0.5 * (m - 1.0);
-    let slope = fit.slope.value();
-    let terms = vals.iter().enumerate().map(|(i, &v)| {
-        let y = v - fit.mean;
-        let p = slope * (i as f64 - mid);
-        let r = y - p;
-        (r * y, r * (y + p))
-    });
-    let add = |(a, b), (x, y)| (a + x, b + y);
-    let (covariance, variance) = if from_right {
-        terms.rev().fold((0.0, 0.0), add)
-    } else {
-        terms.fold((0.0, 0.0), add)
-    };
-    (covariance / m, variance / m)
-}
-
-// On three equally spaced lags the residuals are proportional to
-// [1, -2, 1]. Project onto that vector directly (squared norm six)
-// to check the saving independently of the rounded mean and slope.
-fn three_lag_mse(a: f64, b: f64, c: f64) -> f64 {
-    let end = (a + c - 2.0 * b) / 6.0;
-    let middle = -2.0 * end;
-    (end * end + middle * middle + end * end) / 3.0
-}
-
-// Increase in squared error when extending a line by one equally
-// spaced lag. The prediction is (m+1)/2 steps from the center. For
-// leverage h = 1/m + ((m+1)/2)^2 / Sxx the refit retains 1/(1+h)
-// of the squared prediction error, or m(m-1)/((m+1)(m+2)).
-fn lag_extension_sse(values: &[f64], next: f64, prepend: bool) -> f64 {
-    let m = values.len() as f64;
-    let fit = lag_fit(values, prepend);
-    let rise = fit.slope.value() * ((m + 1.0) * 0.5);
-    let predicted = if prepend {
-        fit.mean - rise
-    } else {
-        fit.mean + rise
-    };
-    let residual = next - predicted;
-    residual * residual * ((m * (m - 1.0)) / ((m + 1.0) * (m + 2.0)))
-}
-
-/// Check for a hill or valley against the flanking lags at their original
-/// indices. Excel 20625 rejects ties in either the centered moments
-/// (fb1 det12a0 row 61) or the raw regression equation (dc-9ikqp).
-fn flank_turns(
-    u: &[f64],
-    indices: &[usize],
-    split: usize,
-    paired_lag: impl Fn(usize) -> f64,
-    normalized_lag: impl Fn(usize) -> Option<f64>,
-    (left, left_lags): (LagSlope, &[f64]),
-    (right, right_lags): (LagSlope, &[f64]),
-) -> (bool, bool) {
-    use std::cmp::Ordering::{Greater, Less};
-
-    let turns = |up: LagSlope, down: LagSlope, flank: LagSlope| up.above(flank) && flank.above(down);
-    if indices.len() < 2 {
-        return (turns(left, right, LagSlope::FLAT), turns(right, left, LagSlope::FLAT));
-    }
-    let mf = indices.len() as f64;
-    let (mut sx, mut sy, mut xx, mut xy) = (0.0, 0.0, 0.0, 0.0);
-    for &i in indices {
-        let x = i as f64;
-        sx += x;
-        sy += u[i];
-        xx += x * x;
-        xy += x * u[i];
-    }
-    let (mx, my) = (sx / mf, sy / mf);
-    let (mut sxx, mut sxy) = (0.0, 0.0);
-    for &i in indices {
-        let dx = i as f64 - mx;
-        sxx += dx * dx;
-        sxy += dx * (u[i] - my);
-    }
-    let centered = LagSlope { sxy, sxx };
-    // At side slope p/q the raw normal equation is
-    // q (m Σxy) - p (m Σxx - (Σx)²) = q (Σx Σy).
-    // Keep the offset on the right. On det12c640 row 114 both sides
-    // round to -47.25343049854547. Subtracting the offset from m Σxy
-    // first gives a spurious rise and period six instead of zero.
-    let raw = |side: LagSlope, sy: f64, xy: f64| {
-        let lhs = side.sxx * (mf * xy) - side.sxy * (mf * xx - sx * sx);
-        lhs.partial_cmp(&(side.sxx * (sx * sy)))
-    };
-    let hill = |up, down| {
-        turns(up, down, centered)
-            && raw(up, sy, xy) == Some(Less)
-            && raw(down, sy, xy) == Some(Greater)
-    };
-    let (peak, valley) = (hill(left, right), hill(right, left));
-    if !peak && !valley {
-        return (false, false);
-    }
-
-    let mut sum = 0.0;
-    let mut cross = 0.0;
-    for &i in indices {
-        let v = paired_lag(i);
-        sum += v;
-        cross += i as f64 * v;
-    }
-    let flank_mean = sum / mf;
-
-    // On three consecutive lags the fitted slope is exactly half the
-    // endpoint difference. Check that chord with lag products paired
-    // from opposite ends, so reversing the samples preserves each sum.
-    if left_lags.len() == 3 || right_lags.len() == 3 {
-        let chord = |i| {
-            let (a, b, c) = (paired_lag(i), paired_lag(i + 1), paired_lag(i + 2));
-            // Subtract the fitted line from the flank. Its remaining slope
-            // is the difference of the two slopes. In fb1 det12a160 row 14
-            // the raw comparison differs by one ULP but both residual
-            // products round to -26.35545853063446. Excel 20625 keeps zero.
-            let mean = (a + b + c) / 3.0;
-            let slope = (c - a) * 0.5;
-            let mut residual_sum = 0.0;
-            let mut residual_cross = 0.0;
-            for &j in indices {
-                let dx = j as f64 - (i + 1) as f64;
-                let residual = paired_lag(j) - (mean + dx * slope);
-                residual_sum += residual;
-                residual_cross += j as f64 * residual;
-            }
-            if mf * residual_cross == sx * residual_sum {
-                return Some(std::cmp::Ordering::Equal);
-            }
-            // For three consecutive indices around x, 3 Σxx - (Σx)² = 6
-            // at any origin. Measure heights from the flank mean and
-            // sum the endpoints first (fb1 det12b800 row 148).
-            let (first, mid, last) = (a - flank_mean, b - flank_mean, c - flank_mean);
-            let side = |x: f64| {
-                let xy = (x - 1.0) * first + (x + 1.0) * last + x * mid;
-                LagSlope {
-                    sxy: 3.0 * xy - (3.0 * x) * (first + last + mid),
-                    sxx: 6.0,
-                }
-            };
-            // With both coordinates relative to the flank centroid, the
-            // raw equation ties on det12a160 row 21 and its reversal.
-            // Confirm the tie using centered moments of the standardized
-            // correlations. Both products round to 5.7594538588281114 on
-            // row 21. They differ by two ULPs on the reversal, where
-            // Excel 20625 keeps six (fb1 confirm93000 row 20).
-            let relative = side((i + 1) as f64 - mx);
-            if raw(relative, sum, cross) == Some(std::cmp::Ordering::Equal)
-                && let Some(lags) = indices
-                    .iter()
-                    .copied()
-                    .map(&normalized_lag)
-                    .collect::<Option<Vec<_>>>()
-            {
-                let mean = lags.iter().sum::<f64>() / mf;
-                let xy = indices
-                    .iter()
-                    .zip(lags)
-                    .map(|(&j, v)| (j as f64 - mx) * (v - mean))
-                    .sum::<f64>();
-                if relative.sxy * sxx == relative.sxx * xy {
-                    return Some(std::cmp::Ordering::Equal);
-                }
-            }
-            // Otherwise use local indices 0, 1, 2 (det12a160 row 27).
-            raw(side(1.0), sum, cross)
-        };
-        let rising = if peak { Less } else { Greater };
-        if (left_lags.len() == 3 && chord(split - 2) != Some(rising))
-            || (right_lags.len() == 3 && chord(split) != Some(rising.reverse()))
-        {
-            return (false, false);
-        }
-    }
-
-    // Subtracting a constant height leaves the slope unchanged. For a
-    // three-lag chord, measure the flank from the middle lag and use
-    // the endpoint difference directly. In fb1 det12a0 row 20 this
-    // reverses the apparent rise and Excel 20625 keeps four. Subtracting
-    // the middle height from each endpoint before taking their difference
-    // also reverses det12c480 row 96, where Excel keeps eight.
-    let relative_slope = |start: usize, len: usize, side: LagSlope| {
-        let origin = paired_lag(if len == 3 { start + 1 } else { start });
-        let height = |i| paired_lag(i) - origin;
-        let (mut sum, mut cross) = (0.0, 0.0);
-        for &i in indices {
-            let v = height(i);
-            sum += v;
-            cross += i as f64 * v;
-        }
-        let moment = if len == 3 {
-            paired_lag(start + 2) - paired_lag(start)
-        } else {
-            // Pair equidistant lags relative to the first height. In
-            // det12a0 row 7 the apparent fall over lags 9..13 disappears.
-            let mid = (len - 1) as f64 * 0.5;
-            (0..len / 2)
-                .map(|i| (mid - i as f64) * (height(start + len - 1 - i) - height(start + i)))
-                .sum::<f64>()
-        };
-        (moment * (mf * xx - sx * sx)).partial_cmp(&(side.sxx * (mf * cross - sx * sum)))
-    };
-    let rising = if peak { Greater } else { Less };
-    if relative_slope(split + 1 - left_lags.len(), left_lags.len(), left) != Some(rising)
-        || relative_slope(split, right_lags.len(), right) != Some(rising.reverse())
-    {
-        return (false, false);
-    }
-
-    let flank_xy = indices.iter().map(|&i| (i as f64 - mx) * (paired_lag(i) - flank_mean)).sum::<f64>();
-    let flank_slope = flank_xy / sxx;
-    if left_lags.len() == right_lags.len() {
-        // Reflected sides have the same regression denominator. Subtract
-        // the fitted flank and compare the two numerators with zero,
-        // accumulating both from the outside toward the split. On fb1
-        // det12a0 row 6 the right products tie at 25.52732903983997.
-        // Starting at the split loses eight on det12c320 row 68.
-        let len = left_lags.len();
-        let residual_turn = |right: bool| {
-            let (mut sx, mut sy, mut xy) = (0.0, 0.0, 0.0);
-            for offset in (0..len).rev() {
-                let i = if right {
-                    split + offset
-                } else {
-                    split - offset
-                };
-                let x = i as f64;
-                let residual = paired_lag(i) - (flank_mean + (x - mx) * flank_slope);
-                sx += x;
-                sy += residual;
-                xy += x * residual;
-            }
-            (len as f64 * xy).partial_cmp(&(sx * sy))
-        };
-        let turn =
-            residual_turn(false) == Some(rising) && residual_turn(true) == Some(rising.reverse());
-        return (turn && peak, turn && valley);
-    }
-
-    // Compare the fitted lines over the same unit interval, centered
-    // on the flanking lags. In exact arithmetic each change is its slope.
-    // Form the intercept first. In fb1 det12a0 row 3 both changes round
-    // to 0.008213937974920926 and Excel 20625 keeps four. On det12c480
-    // row 97 the paired products preserve a strict rise and period eight.
-    let change = |mid: f64, mean: f64, slope: f64| {
-        let intercept = mean - mid * slope;
-        let at = |x: f64| intercept + x * slope;
-        at(mx + 0.5) - at(mx - 0.5)
-    };
-    let flank_change = change(mx, flank_mean, flank_slope);
-    let side_turn = |start: usize, len: usize, side: LagSlope| {
-        let lags = start..start + len;
-        let mid = start as f64 + (len - 1) as f64 * 0.5;
-        let mean = lags.clone().map(&paired_lag).sum::<f64>() / len as f64;
-        let xy = lags.map(|i| (i as f64 - mid) * (paired_lag(i) - mean)).sum::<f64>();
-        change(mid, mean, xy / side.sxx).partial_cmp(&flank_change)
-    };
-    let left_turn = side_turn(split + 1 - left_lags.len(), left_lags.len(), left);
-    let right_turn = side_turn(split, right_lags.len(), right);
-    match (left_turn, right_turn) {
-        (Some(Greater), Some(Less)) => (peak, false),
-        (Some(Less), Some(Greater)) => (false, valley),
-        _ => (false, false),
-    }
-}
-
 /// Fundamental harmonic amplitude on the trailing whole cycles of the raw series `y`.
 /// Excel 20625's near ties distinguish the unwrapped angles, the separately
 /// rounded phase products and the normalization after the magnitude is formed.
@@ -3297,46 +2953,6 @@ fn push_unique(cands: &mut Vec<usize>, p: usize) {
     }
 }
 
-fn sum_lag_products(samples: &[f64], lag: usize) -> f64 {
-    let mut sums = [0.0, 0.0];
-    for (index, (&left, &right)) in samples.iter().zip(&samples[lag..]).enumerate() {
-        sums[index % 2] += left * right;
-    }
-    sums[0] + sums[1]
-}
-
-// Pair products at opposite ends of the overlap before accumulating.
-fn paired_lag_sum(samples: &[f64], lag: usize, mean: f64) -> f64 {
-    let count = samples.len() - lag;
-    let product = |i: usize| (samples[i] - mean) * (samples[i + lag] - mean);
-    let mut sum = 0.0;
-    for i in 0..count / 2 {
-        sum += product(i) + product(count - 1 - i);
-    }
-    if count % 2 == 1 {
-        sum += product(count / 2);
-    }
-    sum
-}
-
-// Difference of two mean lag products on standardized samples. Subtract
-// contributions at the same starting sample before summing. The longer
-// lag runs out first, leaving only the crest's contribution at the end.
-fn lag_drop(samples: &[f64], crest: usize, lag: usize) -> f64 {
-    let crest_count = samples.len() - crest;
-    let lag_count = samples.len() - lag;
-    let mut drop = 0.0;
-    for i in 0..crest_count {
-        let peak = samples[i] * samples[i + crest] / crest_count as f64;
-        drop += if i < lag_count {
-            peak - samples[i] * samples[i + lag] / lag_count as f64
-        } else {
-            peak
-        };
-    }
-    drop
-}
-
 // The spectral calculation stores each product separately. Both an overflow
 // and a subnormal product contribute zero (dc-uekq2, Excel 20625).
 fn spectral_store(value: f64) -> f64 {
@@ -3347,1164 +2963,304 @@ fn spectral_power(re: f64, im: f64) -> f64 {
     stored(spectral_store(re * re) + spectral_store(im * im))
 }
 
-// The cosine taper covers a tenth of each end. Its mean square over
-// a ramp is 3/8, giving an energy correction of 0.8 + 0.2 * 3/8 = 7/8.
-// Excel uses this divisor even when the number of tapered points rounds down.
-fn periodogram_divisor(n: usize) -> f64 {
-    n as f64 * 0.875
-}
-
-struct Periodograms {
-    power: Vec<f64>,
-    standardized_power: Vec<f64>,
-    paired_mean: f64,
-    lost_power: bool,
-}
-
-fn periodograms(samples: &[f64], deviation: f64) -> Periodograms {
-    let n = samples.len();
-    let divisor = periodogram_divisor(n);
+/// The power of each whole number of cycles from 1 to n/2 in the residuals, their ends weighted by
+/// a cosine over a tenth of the history. Index 0 is unused.
+fn periodogram(residuals: &[f64]) -> Vec<f64> {
+    let n = residuals.len();
+    let ends = n / 10;
+    let mut tapered: Vec<f64> = residuals
+        .iter()
+        .enumerate()
+        .map(|(t, &v)| {
+            let from_end = t.min(n - 1 - t);
+            if from_end < ends {
+                v * 0.5 * (1.0 - excel_cos(std::f64::consts::PI * (from_end as f64 + 0.5) / ends as f64))
+            } else {
+                v
+            }
+        })
+        .collect();
+    let mean = tapered.iter().sum::<f64>() / n as f64;
+    for v in &mut tapered {
+        *v -= mean;
+    }
     let mut power = vec![0.0; n / 2 + 1];
-    let mut standardized = vec![0.0; power.len()];
-    let scaled: Vec<_> = samples.iter().map(|&v| if deviation > 0.0 { v / deviation } else { 0.0 }).collect();
-    let mut lost_power = false;
-    let mut paired_total = 0.0;
-    for (k, slot) in power.iter_mut().enumerate().skip(1) {
+    for (cycles, slot) in power.iter_mut().enumerate().skip(1) {
         let (mut re, mut im) = (0.0, 0.0);
-        let (mut scaled_re, mut scaled_im) = (0.0, 0.0);
-        let (mut paired_re, mut paired_im) = (scaled[0], 0.0);
-        for (t, &v) in samples.iter().enumerate() {
-            let angle = -2.0 * std::f64::consts::PI * ((k * t) % n) as f64 / n as f64;
-            let (cos, sin) = (excel_cos(angle), excel_sin(angle));
-            re += v * cos;
-            im += v * sin;
-            scaled_re += scaled[t] * cos;
-            scaled_im += scaled[t] * sin;
-            // Samples t and n-t have conjugate phase factors. Pair them
-            // before multiplication for an independent sum of bin powers.
-            if t > 0 && t < n - t {
-                paired_re += (scaled[t] + scaled[n - t]) * cos;
-                paired_im += (scaled[t] - scaled[n - t]) * sin;
+        for (t, &v) in tapered.iter().enumerate() {
+            let angle = 2.0 * std::f64::consts::PI * ((cycles * t) % n) as f64 / n as f64;
+            re += v * excel_cos(angle);
+            im += v * excel_sin(angle);
+        }
+        *slot = re * re + im * im;
+    }
+    power
+}
+
+/// The least-squares line through values at the given places: its slope and mean squared error.
+fn line_fit(places: &[usize], values: &[f64]) -> (f64, f64) {
+    let count = places.len() as f64;
+    let middle = places.iter().sum::<usize>() as f64 / count;
+    let mean = places.iter().map(|&i| values[i]).sum::<f64>() / count;
+    let (mut sxx, mut sxy) = (0.0, 0.0);
+    for &i in places {
+        let x = i as f64 - middle;
+        sxx += x * x;
+        sxy += x * (values[i] - mean);
+    }
+    let slope = sxy / sxx;
+    let squares: f64 = places.iter().map(|&i| (values[i] - mean - slope * (i as f64 - middle)).powi(2)).sum();
+    (slope, squares / count)
+}
+
+/// Lags of the autocorrelation around a period: the `core` that the neighbouring frequencies span,
+/// and the two lags after it that also count for the shape.
+#[derive(Clone, Copy)]
+struct Window {
+    first: usize,
+    core_end: usize,
+    last: usize,
+}
+
+impl Window {
+    /// The window of a period in a history of n points: one frequency either way, n/k +- 1.
+    fn around(period: usize, n: usize) -> Self {
+        let nearest = |a: usize, b: usize| (2 * a + b) / (2 * b);
+        let core_end = nearest(n * period, n - period) - 1;
+        Self { first: (nearest(n * period, n + period) - 1).max(1), core_end, last: (core_end + 2).min(n - 1) }
+    }
+
+    /// Two lines of three lags or more, sharing one.
+    fn holds_two_lines(self) -> bool {
+        self.last >= self.first + 4
+    }
+
+    /// Whether the correlation rises to a crest and falls from it here: of the two lines through
+    /// the window with the least error, the first is steeper than the lags just outside the core
+    /// run and the second less steep.
+    fn is_hill(self, correlation: &[f64]) -> bool {
+        if !self.holds_two_lines() {
+            return false;
+        }
+        let lags: Vec<usize> = (self.first..=self.last).collect();
+        let mut best = (f64::INFINITY, 0.0, 0.0);
+        for turn in 2..lags.len() - 2 {
+            let (rise, before) = line_fit(&lags[..=turn], correlation);
+            let (fall, after) = line_fit(&lags[turn..], correlation);
+            if before + after < best.0 {
+                best = (before + after, rise, fall);
             }
         }
-        // The unpaired midpoint has phase k*pi.
-        if n % 2 == 0 {
-            let midpoint = scaled[n / 2];
-            paired_re += if k % 2 == 0 { midpoint } else { -midpoint };
-        }
-        // On radix-two lengths the Nyquist bin is exactly real. A rounded
-        // sin(pi) can otherwise supply a spurious runner-up after overflow.
-        if n.is_power_of_two() && 2 * k == n {
-            im = 0.0;
-            scaled_im = 0.0;
-        }
-        // Keep the common scale for ratios and ranks, but a density that
-        // vanished on division cannot compete.
-        let bin = |re, im| {
-            let energy = spectral_power(re, im);
-            if (energy / divisor).is_normal() { energy } else { 0.0 }
-        };
-        *slot = bin(re, im);
-        standardized[k] = bin(scaled_re, scaled_im);
-        paired_total += bin(paired_re, paired_im);
-        lost_power |= *slot != re * re + im * im;
-    }
-    Periodograms {
-        power,
-        standardized_power: standardized,
-        paired_mean: paired_total / (n / 2) as f64,
-        lost_power,
+        let start = self.first.saturating_sub(3).max(2);
+        let outside: Vec<usize> = (start..self.first)
+            .chain((self.core_end + 1..correlation.len()).take(3))
+            .collect();
+        let level = if start < self.first && outside.len() > 1 { line_fit(&outside, correlation).0 } else { 0.0 };
+        best.1 > level && level > best.2
     }
 }
 
-fn spectral_outlier(power: &[f64], top: usize, n: usize) -> bool {
-    // Excel 20625 keeps the autocorrelation peak when the spectral
-    // z-score rounds to exactly 2.5. Multiplying the deviation by 2.5
-    // first can put that same peak above the cutoff (dc-9ikqp).
-    let exceeds_cutoff = |excess: f64, variance: f64| {
-        let deviation = variance.max(0.0).sqrt();
-        if deviation == 0.0 {
-            excess > 0.0
-        } else {
-            excess / deviation > 2.5
-        }
-    };
-    let count = (power.len() - 1) as f64;
-    let divisor = periodogram_divisor(n);
-    let peak = power[top] / divisor;
-    let (total, squares) = power[1..].iter().fold((0.0, 0.0), |(sum, squares), &bin| {
-        let density = bin / divisor;
-        (stored(sum + density), stored(squares + spectral_store(density * density)))
-    });
-    let mean = spectral_store(total / count);
-    let variance = spectral_store(squares / (count - 1.0)) - spectral_store(mean * mean);
-    // Normalizing by the peak cancels the scale at which the second
-    // moment vanishes. Keep the density score alone at the range limits.
-    let square = peak * peak;
-    if !(square / (count * count)).is_normal() || !(square * count).is_finite() {
-        return exceeds_cutoff(peak - mean, variance);
-    }
-    // Require a strict outlier in density units as well as a strict
-    // normalized score. At 18 points the peak can equal the rounded
-    // upper bound even when the normalized score exceeds 2.5. Excel
-    // keeps lag five in that tie (fb1 confirm54, dc-9ikqp).
-    if peak <= mean + 2.5 * variance.max(0.0).sqrt() {
-        return false;
-    }
-    // Measure the excess in bin order. For the variance, accumulate
-    // both moments of the smaller bins before adding the unit peak.
-    // Adding it early can absorb the low bits of several squared terms
-    // and move a score of 2.5 above the cutoff (fb1 det12a0 row 38).
-    let mut total = 0.0;
-    let (mut rest, mut squares) = (0.0, 0.0);
-    for (k, &bin) in power.iter().enumerate().skip(1) {
-        let normalized = bin / power[top];
-        total += normalized;
-        if k != top {
-            rest += normalized;
-            squares += normalized * normalized;
-        }
-    }
-    let excess = 1.0 - total / count;
-    let mean = (rest + 1.0) / count;
-    let normalized_variance = (squares + 1.0) / (count - 1.0) - mean * mean;
-    // Variance scales with the square of the peak. Normalizing before
-    // or after taking moments can round the score to opposite sides of
-    // the strict test. Excel keeps five when either score ties at 2.5
-    // (fb1 confirm54224 row 4 and confirm54032 row 18, dc-9ikqp).
-    let rescaled_variance = variance / square;
-    exceeds_cutoff(excess, normalized_variance.max(rescaled_variance))
-}
-
-/// Compare peak / second >= (2n - 3) / n without rounding the cutoff
-/// or the product. At n = 26 a rounded product admits peaks just below
-/// 49/26, while a strict comparison loses an exact tie (fb1 det12d,
-/// Excel 16.0.20625). The periodogram keeps only normal positive powers.
-fn dominant_bin(peak: f64, second: f64, n: usize) -> bool {
-    if second == 0.0 {
-        return false;
-    }
-    if peak >= 2.0 * second {
-        return true;
-    }
-    // The powers are less than a factor of two apart, so aligning
-    // their 53-bit significands takes at most one extra bit.
-    const UNIT: u64 = 1 << 52;
-    let significand = |v: f64| ((v.to_bits() & (UNIT - 1)) | UNIT) as u128;
-    let shift = (peak.to_bits() >> 52) - (second.to_bits() >> 52);
-    let n = n as u128;
-    (significand(peak) << shift) * n >= significand(second) * (2 * n - 3)
-}
-
-/// The automatic period of FORECAST.ETS.SEASONALITY and seasonality 1.
-/// Measured on Excel 20527 / 20625 (eng24, ig1, sx1, Carbon cb24, dc-j9k.68,
-/// dc-j9k.106, dc-j9k.107):
-/// - n = 5..10: dominant-bin ratio `>= 2 - 3/n` on the cosine-tapered residual
-///   periodogram (no taper below 10; `floor(n/10)` end points from 10).
-/// - n >= 11: AUTOPERIOD (Vlachos, Yu & Castelli 2005) over nonzero bins at or above the mean
-///   `k >= 2` with rounded period `p_bin in 3..=floor(2n/5)`. Each bin maps to
-///   ACF core `[a, b]` and hill window `[max(1, a), min(n-1, b+2)]`, validated
-///   by a 2-segment piecewise-linear hill (minimizing sum of segment MSEs)
-///   whose left/right slopes bracket the flanking slope (0 when the left flank
-///   is empty), peak unbiased ACF `> 0.45`, short-window `p_bin` checks,
-///   trimming the two extra lags for short peaks, doubled-window tail
-///   confirmation (`a >= 2 && 2*right < n`, searching
-///   `[(2*a).max(cand+2)..=2*right]`, including a short peak just beyond the core),
-///   and valley subharmonic recovery for `p_bin >= 5`. A full doubled
-///   window can also confirm the first window's interior peak when the
-///   strongest spectral bin is its second harmonic and the first peak
-///   correlation is strictly above 0.45. A direct long peak needs a
-///   top-three or isolated bin before comparing overlapping peaks.
-/// - Two-regime spectral competition: `sp = dominant_period` (`p_top <= 5`) or
-///   `outlier_period` (`p_top >= 6`, 2.5-sigma spectral outlier) enters the
-///   candidate set when no ACF-validated candidate has `p >= 6`. Two long
-///   peaks compete on power with the dominant short period. A short
-///   peak from the leading bin paired with a long peak also competes
-///   on power with the spectral period. Other ties break by
-///   fundamental amplitude on trailing whole cycles of raw `y` (strict `>`, keeping
-///   the earlier candidate).
-/// - If no ACF candidate remains, a longer bin can supply a short interior peak
-///   when the next four lags have a declining fitted slope. Such peaks compete
-///   with the spectral period on fundamental amplitude.
+/// The automatic period of FORECAST.ETS.SEASONALITY and of a seasonality of 1, 0 for none.
+///
+/// The published AUTOPERIOD method (Vlachos, Yu and Castelli, 2005) on the history less its trend: the
+/// spectrum suggests periods, and the autocorrelation confirms those it has a hill at. Excel
+/// publishes no method. The windows, the cutoffs and the choice among periods are read from its
+/// answers (dc-9ikqp, dc-j9k), and dc-mdn6p.12 has what they leave unexplained: histories built on a
+/// tie between two periods, which a last bit decides.
 fn detect_period(y: &[f64]) -> usize {
-    const MIN_PEAK_CORRELATION: f64 = 0.45;
-    const MAX_SHORT_PERIOD: usize = 5;
+    const LEAST_CORRELATION: f64 = 0.45;
+    /// The longest period whose hill is too short to confirm it by itself.
+    const SHORT: usize = 5;
     let n = y.len();
     let last_lag = 2 * n / 5;
     if last_lag < 2 {
         return 0;
     }
-    let e = detrended(y);
-    let mean = e.iter().sum::<f64>() / n as f64;
-    let mut d: Vec<f64> = e.iter().map(|v| v - mean).collect();
-    let lag_product = |samples: &[f64], lag: usize| {
-        samples.iter().zip(&samples[lag..]).map(|(&left, &right)| left * right).sum::<f64>()
-    };
-    let mut denominator = lag_product(&d, 0);
-    if denominator == 0.0 || denominator.is_nan() {
+    let mut residuals = detrended(y);
+    let mean = residuals.iter().sum::<f64>() / n as f64;
+    // Only ratios matter below, so the largest residual is the unit: no square leaves the range.
+    let largest = residuals.iter().fold(0.0_f64, |largest, v| largest.max((v - mean).abs()));
+    if !largest.is_normal() {
         return 0;
     }
-
-    let ends = n / 10;
-    let mut te: Vec<f64> = if n >= 10 {
-        (0..n)
-            .map(|t| {
-                let j = t.min(n - 1 - t);
-                let w = if j >= ends {
-                    1.0
-                } else {
-                    // Keep the cosine even for a one-point ramp. At the
-                    // stored pi/2 the weight rounds just below 0.5. Using
-                    // exactly half moves the spectral z-score above 2.5
-                    // on fb1 det12c0 row 41 (Excel 20625 keeps five).
-                    0.5 * (1.0 - excel_cos(std::f64::consts::PI * (j as f64 + 0.5) / ends as f64))
-                };
-                e[t] * w
-            })
-            .collect()
-    } else {
-        e
-    };
-    let te_mean = te.iter().sum::<f64>() / n as f64;
-    for v in &mut te {
-        *v -= te_mean;
+    for v in &mut residuals {
+        *v = (*v - mean) / largest;
     }
 
-    let half = n / 2;
-    let sum = d.iter().fold(0.0, |sum, &v| stored(sum + spectral_store(v * v)));
-    let variance = spectral_store(sum / (n - 1) as f64);
-    let deviation = variance.sqrt();
-    let Periodograms {
-        mut power,
-        standardized_power,
-        paired_mean,
-        lost_power,
-    } = periodograms(&te, deviation);
-    if n == 5 && !lost_power && denominator.is_normal() {
-        // Measured five-point boundary (eng21 five_quadric: 22 switch points
-        // on 12 residual planes fit one quadric to 7e-7): period two exactly
-        // when the residual periodogram at frequency two exceeds 1.4 times
-        // the one at frequency one.
-        let r = |k| lag_product(&d, k) / denominator;
-        let c1 = r(1) + r(4);
-        let c2 = r(2) + r(3);
-        let (w1, w2) = (excel_cos(2.0 * std::f64::consts::PI / 5.0), excel_cos(4.0 * std::f64::consts::PI / 5.0));
-        let p1 = 1.0 + 2.0 * c1 * w1 + 2.0 * c2 * w2;
-        let p2 = 1.0 + 2.0 * c1 * w2 + 2.0 * c2 * w1;
-        return if p2 > 1.4 * p1 { 2 } else { 0 };
-    }
-
-    let top = argmax_slice(&power, 1, half);
-    let runner_up = |bins: &[f64], leader: usize| {
-        (1..=half).filter(|&k| k != leader).map(|k| bins[k]).fold(0.0_f64, f64::max)
-    };
-    let mut second = runner_up(&power, top);
-    // The short-period ratio needs two surviving bins.
-    let dominant = dominant_bin(power[top], second, n);
-    let p_top = (n as f64 / top as f64 - 0.5 - 1e-12).ceil() as usize;
-    let dominant_period = if dominant && p_top >= 2 && p_top <= last_lag.min(5) { p_top } else { 0 };
+    let power = periodogram(&residuals);
+    let bins = n / 2;
+    let top = argmax_slice(&power, 1, bins);
+    // The nearest whole number of points in its cycle, a half down.
+    let top_period = (2 * n - top).div_ceil(2 * top);
+    let second = (1..=bins).filter(|&k| k != top).map(|k| power[k]).fold(0.0, f64::max);
+    // A short period stands out from the spectrum when it has about twice the power of any other,
+    // a long one when it is 2.5 standard deviations above the mean.
+    let dominant = second > 0.0
+        && (2..=last_lag.min(SHORT)).contains(&top_period)
+        && power[top] * n as f64 >= second * (2 * n - 3) as f64;
     if n <= 10 {
-        return dominant_period;
+        return if dominant { top_period } else { 0 };
     }
+    let mean_power = power[1..].iter().sum::<f64>() / bins as f64;
+    let squares = power[1..].iter().map(|p| p * p).sum::<f64>();
+    let deviation = (squares / (bins - 1) as f64 - mean_power * mean_power).max(0.0).sqrt();
+    let outlier = (SHORT + 1..=last_lag).contains(&top_period) && power[top] - mean_power > 2.5 * deviation;
+    let dominant_period = if dominant { top_period } else { 0 };
+    let spectral_period = if dominant || outlier { top_period } else { 0 };
 
-    let outlier_period = if (6..=last_lag).contains(&p_top) && power[top] > 0.0 && spectral_outlier(&power, top, n) {
-        p_top
-    } else {
-        0
-    };
-
-    // The raw spectrum can still nominate a period when no sample
-    // variance remains to standardize the autocorrelation search.
-    if variance == 0.0 {
-        return dominant_period.max(outlier_period);
-    }
-    let raw_peak = power[top];
-    // In particular, summing the bins for the mean can overflow even
-    // when the individual powers fit.
-    let rescale = lost_power || !denominator.is_finite() || !power.iter().sum::<f64>().is_finite();
-    if rescale {
-        // The standardized spectrum can retain bins lost in the raw
-        // series. Its runner-up is the one the hill search compares.
-        if !denominator.is_finite() {
-            for v in &mut d {
-                *v /= deviation;
-            }
-            denominator = lag_product(&d, 0);
-        }
-        power.clone_from(&standardized_power);
-        let strongest = argmax_slice(&power, 1, half);
-        second = runner_up(&power, strongest);
-    }
-
-    let mut u = Vec::with_capacity(n);
-    let mut lag_products = Vec::with_capacity(n);
-    u.push(1.0);
-    lag_products.push(denominator);
-    for k in 1..n {
-        let product = lag_product(&d, k);
-        lag_products.push(product);
-        u.push((product / denominator) * n as f64 / (n - k) as f64);
-    }
-
-    // At the qualification cutoff, Excel readbacks also track the rounded
-    // covariance of the standardized deviations. Keep the strict comparison
-    // against the original autocorrelation so an exact cutoff stays rejected.
-    let rms = (sum_lag_products(&d, 0) / n as f64).sqrt();
-    let standardized = (rms.is_finite() && rms > 0.0)
-        .then(|| d.iter().map(|value| value / rms).collect::<Vec<_>>());
-    let standardized_correlation = |lag: usize| {
-        standardized.as_ref().map(|samples| sum_lag_products(samples, lag) / (n - lag) as f64)
-    };
-    let standardized_energy = standardized.as_ref().map(|samples| lag_product(samples, 0));
-    // The stored standardized samples can have a rounded lag-zero
-    // product other than n. Normalize by their measured energy.
-    let normalized_lag = |lag: usize| {
-        standardized.as_ref().zip(standardized_energy).map(|(samples, energy)| {
-            (lag_product(samples, lag) / energy) * n as f64 / (n - lag) as f64
+    // The mean product of points a lag apart, over the mean square.
+    let energy: f64 = residuals.iter().map(|v| v * v).sum();
+    let correlation: Vec<f64> = (0..n)
+        .map(|lag| {
+            let products: f64 = residuals.iter().zip(&residuals[lag..]).map(|(a, b)| a * b).sum();
+            products / energy * n as f64 / (n - lag) as f64
         })
+        .collect();
+    let crest_in = |first: usize, last: usize| argmax_slice(&correlation, first, last);
+    let is_crest = |lag: usize| lag + 1 < n && correlation[lag] > correlation[lag - 1] && correlation[lag] > correlation[lag + 1];
+    // The power of the frequency nearest to one cycle a lag.
+    let own_power = |lag: usize| {
+        let below = n / lag;
+        let distance = |k: usize| (1.0 / lag as f64 - k as f64 / n as f64).abs();
+        power[if below < bins && distance(below + 1) < distance(below) { below + 1 } else { below }]
     };
-    let qualifies = |lag: usize| {
-        u[lag] > MIN_PEAK_CORRELATION
-            && standardized_correlation(lag).is_none_or(|value| value > MIN_PEAK_CORRELATION)
-            && normalized_lag(lag).is_none_or(|value| value > MIN_PEAK_CORRELATION)
-    };
-    let paired_product =
-        |lag: usize| (paired_lag_sum(&d, lag, 0.0) / denominator) * n as f64 / (n - lag) as f64;
-    // Overlapping sides and flanks share the same paired correlations.
-    let paired = vec![std::cell::OnceCell::new(); n];
-    let paired_lag = |lag: usize| *paired[lag].get_or_init(|| paired_product(lag));
-    let adjusted_lag = |k: usize| lag_products[k] * (n as f64 / (n - k) as f64) / denominator;
-    let doubled_tail_declines = |peak: usize| {
-        let (a, b) = (peak + 1, peak + 2);
-        // A one-step fall can disappear when measured from the crest.
-        // In fb1 laggen250 row 122 both drops round to 0.8129080577430594
-        // and the standardized lags reverse order. Excel 20625 rejects
-        // four. In laggen250 row 146 the standardized lags tie but
-        // pairing the products reverses them.
-        if b >= n || u[a].partial_cmp(&u[b]) != Some(std::cmp::Ordering::Greater) {
-            return false;
-        }
-        let tied = u[peak] - u[a] == u[peak] - u[b];
-        let da = paired_lag(peak) - paired_lag(a);
-        let db = paired_lag(peak) - paired_lag(b);
-        if !tied && da != db {
-            // With distinct drops, reject a fall if the raw slope at
-            // the two lag indices is positive in both normalizations.
-            // In fb1 det12a0 row 133, Σxy rounds to -4.854438657221677
-            // and mean(x) Σy to -4.854438657221678 either way. A tie
-            // in either comparison leaves the direct order intact.
-            let rises =
-                |x: f64, y: f64| a as f64 * x + b as f64 * y > (a + b) as f64 * 0.5 * (x + y);
-            return !(rises(u[a], u[b]) && rises(adjusted_lag(a), adjusted_lag(b)));
-        }
-        if tied {
-            // In laggen25160 row 11 both lag comparisons tie. Taking the
-            // difference before summing gives 0.7653393923291194 then
-            // 0.7653393923291193. Excel rejects four.
-            if paired_lag(a) < paired_lag(b)
-                || standardized
-                    .as_ref()
-                    .is_some_and(|z| lag_drop(z, peak, a) > lag_drop(z, peak, b))
-            {
-                return false;
-            }
-            if da != db {
-                // Fit the two distinct drops at their original lag indices.
-                // A positive slope requires Σxy > mean(x) Σy. In det12a0
-                // row 127 the left moment rounds below the right by one ULP.
-                let xy = a as f64 * da + b as f64 * db;
-                let midpoint = (a + b) as f64 * 0.5;
-                if xy <= midpoint * (da + db) {
-                    return false;
-                }
-            }
-        }
-        if da == db
-            && let Some(z) = &standardized
-        {
-            // Equal drops have zero slope. Resolve their order on the
-            // standardized samples, whose rounded mean can be nonzero.
-            // The paired means reverse on mirror250 row 81 but keep the
-            // fall on the scaled history in row 82.
-            let mean = z.iter().sum::<f64>() / n as f64;
-            let covariance = |lag| paired_lag_sum(z, lag, mean) / (n - lag) as f64;
-            if covariance(a) < covariance(b) {
-                return false;
-            }
-        }
-        normalized_lag(a)
-            .zip(normalized_lag(b))
-            .is_none_or(|(x, y)| x >= y)
-    };
+    // The frequency of two cycles a lag.
+    let harmonic_of = |lag: usize| (4 * n + lag) / (2 * lag);
 
-    let check_hill = |a: usize, b: usize, left: usize, right: usize| -> (bool, usize, bool) {
-        use LagResidual::{Centered, Predicted};
+    // The frequencies of at least the mean power, with their periods.
+    let suggested: Vec<(usize, usize)> = (2..=bins)
+        .filter(|&k| power[k] >= mean_power)
+        .map(|k| (k, (2 * n + k) / (2 * k)))
+        .filter(|(_, period)| (3..=last_lag).contains(period))
+        .collect();
+    // A long period needs one of the three strongest of them, or one with four times the power of
+    // its neighbours.
+    let mut ranked: Vec<f64> = suggested.iter().filter(|(_, period)| *period > 3).map(|&(k, _)| power[k]).collect();
+    ranked.sort_by(|a, b| b.total_cmp(a));
+    let third = ranked.get(2).copied().unwrap_or(0.0);
+    let is_strong = |k: usize| power[k] >= third || power[k] > 4.0 * power[k - 1].max(power.get(k + 1).copied().unwrap_or(0.0));
 
-        if right < left + 4 {
-            return (false, left, false);
+    let mut seasons: Vec<usize> = Vec::new();
+    let mut top_confirms_short = false;
+    let mut crest_at_edge = None;
+    let mut spans_three = None;
+    for (k, period) in suggested {
+        let window = Window::around(period, n);
+        let Window { first, core_end, last } = window;
+        if period > 3 && first <= 3 {
+            spans_three = Some(last);
         }
-        let flat = LagFit {
-            mean: 0.0,
-            slope: LagSlope::FLAT,
-        };
-        let (mut best_err, mut best_sl, mut best_sr, mut best_t) =
-            (f64::INFINITY, flat, flat, left + 2);
-        let mut best_left = 0.0;
-        for t in (left + 2)..=(right - 2) {
-            let sl = lag_fit(&u[left..=t], false);
-            let sr = lag_fit(&u[t..=right], false);
-            let mse_l = lag_mse(&u[left..=t], sl, false, Centered);
-            let mse_r = lag_mse(&u[t..=right], sr, false, Centered);
-            let total = mse_l + mse_r;
-            let reflected_split = t > best_t && best_t - left == right - t;
-            let adjacent_tie = total == best_err && reflected_split && t == best_t + 1;
-            if total < best_err || adjacent_tie {
-                // Reflected splits exchange the two segment lengths. Compare
-                // like lengths from the outside in, keeping the earlier split
-                // on a tie. At lags 7 and 11 in fb1 det12a0 row 85 the two
-                // changes are both 0.017509152389340837. The totals alone
-                // favor 11 by one ULP and lose period eight (Excel 20625).
-                if reflected_split {
-                    let from_right = |split, fit| lag_mse(&u[split..=right], fit, true, Centered);
-                    let old_right = from_right(best_t, best_sr);
-                    let new_right = from_right(t, sr);
-                    // Adjacent splits move the boundary by one lag. When
-                    // the totals tie, compare the cost of extending each
-                    // side by that lag. In fb1 det12a160 row 5 the left
-                    // extension costs one ULP less. Excel 20625 takes six.
-                    if adjacent_tie && mse_l - best_left >= old_right - new_right {
-                        continue;
-                    }
-                    let increase = mse_l - old_right;
-                    if increase >= best_left - new_right {
-                        continue;
-                    }
-                    // At the two extreme splits, reject a reversal in the
-                    // three-lag projection. A tie there leaves the fitted
-                    // comparison intact (fb1 det12b800 rows 42 and 37
-                    // respectively, Excel 20625).
-                    if best_t == left + 2 {
-                        let before = three_lag_mse(u[left], u[left + 1], u[best_t]);
-                        let after = three_lag_mse(u[t], u[t + 1], u[right]);
-                        // Reflect the entire long fit for this projection.
-                        // In det12a0 row 75 summing the centered products
-                        // from the right changes the moment by one ULP.
-                        // The increase then exceeds the three-lag saving
-                        // and Excel keeps the earlier split (period eight).
-                        let long_right = &u[best_t..=right];
-                        let reflected = lag_fit(long_right, true);
-                        let saving = before - after;
-                        if mse_l - lag_mse(long_right, reflected, true, Centered) > saving {
-                            continue;
-                        }
-                        // Rounding the predicted heights before subtraction
-                        // can also reverse the comparison. In det12a0 row 78
-                        // the increase moves from 0.016164506279221447 to
-                        // 0.016164506279221502, above the saving of
-                        // 0.01616450627922148. Excel 20625 keeps period eight.
-                        let predicted = lag_mse(&u[left..=t], sl, false, Predicted)
-                            - lag_mse(long_right, reflected, true, Predicted);
-                        if predicted > saving {
-                            continue;
-                        }
-                        // Only accept a reversal in the projected error if
-                        // both forms agree. In fb1 det12a0 row 76 both give
-                        // 0.016164504377802202 against a saving of
-                        // 0.016164504377802195. Excel 20625 keeps eight.
-                        // On det12c160 rows 105 and 113 opposite forms
-                        // reverse alone and Excel keeps four on each.
-                        let (cov_l, var_l) = lag_error_projections(&u[left..=t], sl, false);
-                        let (cov_r, var_r) = lag_error_projections(long_right, reflected, true);
-                        if cov_l - cov_r > saving && var_l - var_r > saving {
-                            continue;
-                        }
-                        // Both long fits contain best_t..=t. With more
-                        // than two points this shared fit can have its
-                        // own error. Cancel it before adding the two
-                        // outer lags on each side. In fb1 det12a0 row
-                        // 73 the resulting increase exceeds the saving
-                        // by one ULP. Excel 20625 keeps period eight.
-                        if t - best_t > 1 {
-                            let shared = &u[best_t..=t];
-                            let extra_left = lag_extension_sse(shared, u[best_t - 1], true)
-                                + lag_extension_sse(&u[best_t - 1..=t], u[left], true);
-                            let extra_right = lag_extension_sse(shared, u[t + 1], false)
-                                + lag_extension_sse(&u[best_t..=t + 1], u[right], false);
-                            if (extra_left - extra_right) / (t - left + 1) as f64 > saving {
-                                continue;
-                            }
-                        }
-                    }
-                }
-                best_left = mse_l;
-                (best_err, best_sl, best_sr, best_t) = (total, sl, sr, t);
-            }
-        }
-        let lfs = a.saturating_sub(3).max(2);
-        let flank = if lfs >= a {
-            Vec::new()
+        let core_crest = crest_in(first, core_end.max(period).min(n - 1));
+        let crest = crest_in(first, last);
+        let hill = if !window.holds_two_lines() {
+            // Too few lags: the five around the crest are tested instead.
+            let crest = if period == 3 { 3 } else if period <= SHORT { core_crest } else { crest };
+            let around = Window { first: crest.saturating_sub(2), core_end: crest + 2, last: crest + 2 };
+            (crest <= SHORT && crest + 2 < n && around.is_hill(&correlation)).then_some(crest)
+        } else if window.is_hill(&correlation) {
+            Some(if period <= 4 { core_crest } else { crest })
         } else {
-            (lfs..a).chain((b + 1)..(b + 4).min(n)).collect()
+            // A short period's hill may lie before the lags added for the shape.
+            let shorter = Window { core_end: core_end - 1, last: last - 1, ..window };
+            let core = Window { core_end: core_end - 2, last: core_end, ..window };
+            (period <= SHORT
+                && matches!(crest, 4 | 5)
+                && crest < last
+                && is_crest(crest)
+                && (!shorter.holds_two_lines() || shorter.is_hill(&correlation) || core.is_hill(&correlation)))
+            .then_some(crest)
         };
-        let (hill, valley) = flank_turns(
-            &u,
-            &flank,
-            best_t,
-            paired_lag,
-            normalized_lag,
-            (best_sl.slope, &u[left..=best_t]),
-            (best_sr.slope, &u[best_t..=right]),
-        );
-        (hill, best_t, valley)
-    };
-
-    let mean_power = power[1..].iter().sum::<f64>() / half as f64;
-    // Dividing the samples by their deviation before the transform
-    // can preserve a tie lost when the raw components are squared.
-    // Bin four falls one ULP short in both det12a0 row 54 and det12d160
-    // row 53. Only the former reaches the standardized mean, and Excel
-    // gives nine and four respectively (dc-9ikqp, Excel 20625).
-    let standardized_mean = standardized_power[1..].iter().sum::<f64>() / half as f64;
-    // Keep a bin reaching either mean, using its original power for
-    // both comparisons. In det12a0 row 52 bin four ties the paired
-    // mean at 24.705067646764387, while row 54 ties only the direct
-    // mean. Excel 20625 gives nine on both. Pairing the candidate
-    // too loses period four on det12d160 row 53 (dc-9ikqp).
-    let standardized_mean = if !rescale && paired_mean.is_normal() {
-        standardized_mean.min(paired_mean)
-    } else {
-        standardized_mean
-    };
-    let eligible_power = |k: usize| {
-        let score = power[k];
-        score > 0.0
-            && (score >= mean_power
-                || (standardized_power[k] > 0.0 && standardized_power[k] >= standardized_mean))
-    };
-    let is_peak = |lag: usize| lag > 0 && lag + 1 < n && u[lag] > u[lag - 1] && u[lag] > u[lag + 1];
-    let tail_declines = |lag: usize| {
-        // Correct each product sum for its overlap before normalizing
-        // by the lag-zero energy. In fb1 det12a0 row 95 this raises
-        // lags six and seven by one ULP and lowers nine by one. The
-        // fitted slope changes sign and Excel 20625 keeps five.
-        let adjusted = [1, 2, 3, 4].map(|i| adjusted_lag(lag + i));
-        let slope = lag_fit(&adjusted, false).slope.value();
-        // A fall means increasing drops from the crest. The centered
-        // lag weights doubled are [-3, -1, 1, 3].
-        let weighted = |[a, b, c, d]: [f64; 4]| (3.0 * a + b, 3.0 * d + c);
-        // On relative drops from the positive peak, the sign of the
-        // slope is the sign of the first moment about offset 1.5.
-        let relative_moment = || {
-            let peak = u[lag];
-            let drops = [1, 2, 3, 4].map(|i| (peak - u[lag + i]) / peak);
-            let [a, b, c, d] = drops;
-            let moment = b + 2.0 * c + 3.0 * d;
-            let midpoint = 1.5 * (a + b + c + d);
-            (moment, midpoint, drops)
-        };
-        if slope == 0.0 {
-            // In fb1 det12a0 row 96 the moment exceeds the midpoint by
-            // one ULP and Excel 20625 keeps five. On a second tie compare
-            // the centered weights directly (det12c640 row 42).
-            let (moment, midpoint, drops) = relative_moment();
-            let (early, late) = weighted(drops);
-            return moment > midpoint || (moment == midpoint && late > early);
-        }
-        let declines = if slope.is_finite() {
-            slope < 0.0
-        } else {
-            lag_fit(&u[lag + 1..=lag + 4], false).slope.value() < 0.0
-        };
-        let tail = [1, 2, 3, 4].map(|i| paired_lag(lag + i));
-        // A decline needs both the fitted fall and no reversal in the
-        // weighted drops. Resolve equal weights with the relative moment.
-        // In det12a0 row 159 both weights round to 2.1132759758382056
-        // but the moment falls one ULP short and Excel keeps zero.
-        // In det12c0 row 158 the moment rises but so does the fitted tail.
-        let peak = paired_lag(lag);
-        let (early, late) = weighted(tail.map(|v| peak - v));
-        if !declines || early > late {
-            return false;
-        }
-        let (moment, midpoint, _) = relative_moment();
-        if early == late {
-            if moment == midpoint
-                && let Some(samples) = &standardized
-            {
-                // Both comparisons tie in fb1 det12a0 row 101. Subtract
-                // the overlapping products before summing each drop.
-                // The late weight is then one ULP smaller, reversing
-                // the fitted fall. An exact tie retains the fitted sign.
-                let (early, late) = weighted([1, 2, 3, 4].map(|i| lag_drop(samples, lag, lag + i)));
-                return late >= early;
+        if let Some(lag) = hill {
+            if !(3..=last_lag).contains(&lag) || correlation[lag] <= LEAST_CORRELATION || correlation[lag] <= correlation[lag - 1] {
+                continue;
             }
-            return moment >= midpoint;
-        }
-        // If the relative moment does not confirm the fall, check the
-        // centroid of the drops at offsets 1 through 4. A declining
-        // tail puts it beyond 2.5. In fb1 det12a0 row 112 the cross
-        // product ties, but the quotient rounds just below 2.5.
-        if moment <= midpoint
-            && let Some(samples) = &standardized
-        {
-            let height = |k| paired_lag_sum(samples, k, 0.0) / (n - k) as f64;
-            let peak = height(lag);
-            let [a, b, c, d] = [1, 2, 3, 4].map(|i| (peak - height(lag + i)) / peak);
-            let sum = a + b + c + d;
-            if sum > 0.0 && (a + 2.0 * b + 3.0 * c + 4.0 * d) / sum < 2.5 {
-                return false;
-            }
-        }
-        true
-    };
-    let second_harmonic_bin = |lag: usize| (2.0 * n as f64 / lag as f64).round() as usize;
-    let fundamental_bin = |lag: usize| (n as f64 / lag as f64).round() as usize;
-    let eleven_bin = fundamental_bin(11);
-    let hill_bounds = |p_bin: usize| {
-        let (inv_p, inv_n) = (1.0 / p_bin as f64, 1.0 / n as f64);
-        let a = ((1.0 / (inv_p + inv_n) + 0.5).floor() as usize).saturating_sub(1);
-        // The slow edge has period np/(n-p). Subtracting rounded
-        // reciprocals drops the last lag at exact halves, including
-        // 7.5 at n=15, p=5 and 19.5 at n=39, p=13.
-        let upper = n as f64 * p_bin as f64 / (n - p_bin) as f64;
-        let b = upper.round() as usize - 1;
-        let left = a.max(1);
-        let right = (b + 2).min(n - 1);
-        (left, b, right)
-    };
-
-    // Rank frequencies separately even when their rounded periods
-    // coincide. At n=28 bins 7 and 8 both count against bin 3. A bin
-    // outside the top three can still support a long peak when its
-    // amplitude exceeds twice each neighbor's (four times the power).
-    // Moving either neighbor across that boundary displaced lag 11,
-    // while moving bin 6 across it kept 11 (dc-fl2j2).
-    let bin_period = |k: usize| (n as f64 / k as f64 + 0.5).floor() as usize;
-    let mut strongest = [0.0; 3];
-    let mut consider = |mut score: f64| {
-        for slot in &mut strongest {
-            if score > *slot {
-                std::mem::swap(slot, &mut score);
-            }
-        }
-    };
-    for (k, &score) in power.iter().enumerate().skip(2) {
-        if (4..=last_lag).contains(&bin_period(k)) && eligible_power(k) {
-            consider(score);
-        }
-    }
-    let long_peak_floor = strongest[2];
-    let isolated = |k: usize| power[k] > 4.0 * power[k - 1].max(power[k + 1]);
-    let supports_long_peak = |k: usize| power[k] >= long_peak_floor || isolated(k);
-    let mut candidates = Vec::new();
-    let mut fallbacks = Vec::new();
-    // Keep interior crests from ranked or isolated bins even when
-    // they cannot nominate the period directly. A later, shorter
-    // window can end at the same lag.
-    let mut interior_crests = Vec::new();
-    let mut long_core = None;
-    let mut leading_bin_confirms_short = false;
-    let mut left_edge_peak = None;
-    let mut first_is_harmonic = false;
-    let mut valley_confirms_short = false;
-    let mut doubled_scores = None;
-    let adjacent_to_short = dominant_period + 1;
-    let mut dominant_bin_checked_three = false;
-    let mut separate_bin_confirms_four = false;
-    let mut neighboring_four_bins = [false; 2];
-    let mut eleven_bin_confirms_eleven = false;
-    let mut narrow_spectral_peak = false;
-    let mut wide_window_confirms_adjacent = false;
-    let mut three_support_right = None;
-    for k in 2..=half {
-        if !eligible_power(k) {
-            continue;
-        }
-        let p_bin = bin_period(k);
-        if p_bin < 3 || p_bin > last_lag {
-            continue;
-        }
-        let (left, b, right) = hill_bounds(p_bin);
-        let a = left;
-        // Frequencies increase, so the last covering window is the
-        // nearest longer period. Five can cover lag three when four
-        // is below the mean. If both cover it, use four (dc-fl2j2).
-        if p_bin > 3 && left <= 3 {
-            three_support_right = Some(right);
-        }
-        let mut full_window_peak = 0;
-        let (mut pk, mut best_t, mut valley) = (0usize, left, false);
-        let mut hill;
-        let narrow = right < left + 4;
-        if narrow {
-            // A window shorter than the five lags of two three-lag segments
-            // is tested on the five lags centred on its crest, as a wider
-            // window is tested on its own lags (sweep280 stats r10: walks,
-            // trends and AR(1) histories of 36 to 150 points, where a
-            // declining or flat autocorrelation took lag four as a hill).
-            pk = if p_bin == 3 {
-                3
-            } else if p_bin <= MAX_SHORT_PERIOD {
-                // The two extension lags are for fitting. In a short
-                // window [4, 5, 6, 7] they cannot nominate six instead
-                // of five. Five still needs a declining tail below.
-                argmax_slice(&u, left, b.max(p_bin).min(n - 1))
+            if lag > SHORT {
+                if !is_strong(k) || lag == last {
+                    continue;
+                }
+                if lag == first {
+                    crest_at_edge = Some(lag);
+                    continue;
+                }
             } else {
-                argmax_slice(&u, left, right)
-            };
-            // Only a wider fit can confirm a long peak directly. A peak
-            // at half the lag can belong to a shorter cycle, so leave
-            // that choice to the doubled window below.
-            let supported = pk <= MAX_SHORT_PERIOD || interior_crests.contains(&pk);
-            hill = supported && pk >= 2 && pk + 2 < n && check_hill(pk - 2, pk + 2, pk - 2, pk + 2).0;
-            if !hill {
-                pk = 0;
-            }
-        } else {
-            let peak = argmax_slice(&u, left, right);
-            (hill, best_t, valley) = check_hill(a, b, left, right);
-            if hill {
-                pk = if p_bin <= 4 {
-                    argmax_slice(&u, left, b.max(p_bin).min(n - 1))
-                } else {
-                    peak
+                // A short hill counts where the correlation goes on falling after it, or where two
+                // periods on there is another.
+                let falls = match lag {
+                    4 => correlation[5] > correlation[6],
+                    5 => is_crest(5) && line_fit(&[6, 7, 8, 9], &correlation).0 < 0.0,
+                    _ => false,
                 };
-                if p_bin == 4 {
-                    full_window_peak = peak;
-                }
-            } else if p_bin <= 5 {
-                // Keep the crest of the full window. After trimming one
-                // extra lag, try trimming both if the core still spans
-                // two segments of at least three points.
-                // This recovers the lag-four hills of dc-j9k.839 without
-                // hiding a stronger crest at the last lag.
-                if matches!(peak, 4 | 5)
-                    && peak < right
-                    && is_peak(peak)
-                    && (right - 1 < left + 4
-                        || check_hill(a, b.saturating_sub(1), left, right - 1).0
-                        || (b >= left + 4 && check_hill(a, b - 2, left, b).0))
-                {
-                    (pk, hill) = (peak, true);
-                }
-            }
-        }
-
-        if hill {
-            // Compare the two crests of the independently supported long cycle
-            // in the standardized series before selecting a candidate.
-            if k == eleven_bin && outlier_period == 6 && n >= 6 * 11 && top + 1 == second_harmonic_bin(11)
-                && matches!(pk, 11 | 12) && left <= 11 && 12 <= right
-                && let Some(samples) = &standardized
-            {
-                let eleven = lag_product(samples, 11) / (n - 11) as f64;
-                let twelve = lag_product(samples, 12) / (n - 12) as f64;
-                pk = if eleven >= twelve { 11 } else { 12 };
-            }
-            if pk > MAX_SHORT_PERIOD && (left + 1..right).contains(&pk) && supports_long_peak(k) {
-                push_unique(&mut interior_crests, pk);
-            }
-            let first = (3..=last_lag).contains(&pk).then_some(pk);
-            let next_lag = b.max(p_bin) + 1;
-            let spillover = (p_bin > 3
-                && next_lag <= right.min(last_lag).min(MAX_SHORT_PERIOD)
-                && pk != next_lag
-                && argmax_slice(&u, left, right) == next_lag)
-                .then_some(next_lag);
-            for cand in first.into_iter().chain(spillover) {
-                let displaced_four = p_bin == 4 && cand == 4 && full_window_peak > cand;
-                if displaced_four && full_window_peak > last_lag {
-                    continue;
-                }
-                // A crest needs the autocorrelation to rise into it: a lag
-                // at the foot of a falling stretch is no hill, also at a
-                // window's first lag (sweep280 stats r10 walk1, walk2).
-                if !qualifies(cand) || u[cand] <= u[cand - 1] {
-                    continue;
-                }
-                if cand == MAX_SHORT_PERIOD && !narrow && !is_peak(cand) {
-                    continue;
-                }
-                let mut t_ok = if cand >= 6 {
-                    true
-                } else if cand == 4 {
-                    // A displaced crest needs confirmation in the doubled window.
-                    // When the bin's unrounded period reaches five, its odd second
-                    // crest must win under both autocorrelation calculations.
-                    let odd_crest = 2 * cand + 1;
-                    !displaced_four && 6 < n && u[5] > u[6]
-                        && (n < (cand + 1) * k
-                            || u[odd_crest] <= u[cand]
-                            || standardized_correlation(odd_crest)
-                                .zip(standardized_correlation(cand))
-                                .is_some_and(|(odd, first)| odd <= first))
-                } else if cand == MAX_SHORT_PERIOD {
-                    // The tail can decline even when six exceeds five.
-                    // In that case five needs the doubled crest below.
-                    is_peak(cand) && tail_declines(cand)
-                } else {
-                    false
+                let repeats = || {
+                    let reach = if lag == 3 { spans_three.unwrap_or(last).max(last) } else { last };
+                    let (from, to) = ((2 * first).max(lag + 2), (2 * reach).min(n - 1));
+                    if first < 2 || 2 * last >= n || (lag > 3 && lag < period) || from > to {
+                        return false;
+                    }
+                    let second = crest_in(from, to);
+                    second / 2 == lag && second + 2 < n && correlation[second + 1] > correlation[second + 2]
                 };
-                if !t_ok && cand <= 5 && a >= 2 && 2 * right < n && (cand == 3 || cand >= p_bin) {
-                    // Use the same window that lets three compete. A
-                    // larger crest at fourteen can displace seven here.
-                    let confirmation_right = if cand == 3 {
-                        three_support_right.unwrap_or(right).max(right)
-                    } else {
-                        right
-                    };
-                    let (s_lo, s_hi) = ((2 * a).max(cand + 2), (2 * confirmation_right).min(n - 1));
-                    if s_lo <= s_hi {
-                        let pk2 = argmax_slice(&u, s_lo, s_hi);
-                        dominant_bin_checked_three |= k == top && p_bin == 3 && cand == 3;
-                        let p3_ok = cand != 3
-                            || (u[3] > u[2] && 6 < n && u[4] > u[5] && u[4] > u[6] && pk2 == 7);
-                        t_ok = p3_ok && pk2 / 2 == cand && doubled_tail_declines(pk2);
-                    }
-                }
-                if t_ok {
-                    // The three-lag bin alone is too short for a two-segment
-                    // hill. Its doubled crest can confirm the long cycle, but
-                    // three needs another eligible bin spanning that lag
-                    // to compete on amplitude (dc-fjnew, nl25-s1-027 and -028).
-                    if cand == 3 && three_support_right.is_none() {
-                        continue;
-                    }
-                    if cand > MAX_SHORT_PERIOD {
-                        // Neither endpoint establishes both sides of a
-                        // crest. A peak at the start can still be confirmed
-                        // by a later bin in its doubled window.
-                        if cand == right || !supports_long_peak(k) {
-                            continue;
-                        }
-                        if cand == left {
-                            left_edge_peak = Some(cand);
-                            continue;
-                        }
-                        if cand <= b {
-                            long_core = Some((cand, k));
-                        }
-                    }
-                    push_unique(&mut candidates, cand);
-                    leading_bin_confirms_short |= k == top && cand <= MAX_SHORT_PERIOD;
-                    separate_bin_confirms_four |= k != top && cand == 4;
-                    if cand == 4 && (top + 1..=top + 2).contains(&k) {
-                        neighboring_four_bins[k - top - 1] = true;
-                    }
-                    eleven_bin_confirms_eleven |= k == eleven_bin && cand == 11;
-                    if cand == adjacent_to_short {
-                        narrow_spectral_peak |= k == top && right < left + 4;
-                        wide_window_confirms_adjacent |= right >= left + 4;
-                    }
-                }
-            }
-        }
-        // A narrow window can borrow a neighboring peak from an earlier
-        // fit. Its own spectral outlier can still compete if the doubled
-        // window confirms the shorter cycle (dc-fl2j2).
-        let narrow_outlier = narrow && k == top && p_bin == outlier_period;
-        if (!hill || narrow_outlier) && p_bin >= MAX_SHORT_PERIOD {
-            let peak = argmax_slice(&u, left, right);
-            if p_bin > MAX_SHORT_PERIOD
-                && (left + 1..right).contains(&peak)
-                && (3..=last_lag.min(MAX_SHORT_PERIOD)).contains(&peak)
-                && is_peak(peak)
-                && u[peak] >= MIN_PEAK_CORRELATION
-                && tail_declines(peak)
-            {
-                push_unique(&mut fallbacks, peak);
-            }
-            let doubled_left = 2 * a;
-            let doubled_right = (2 * right).min(n - 1);
-            let start = if valley { best_t } else { doubled_left };
-            // An odd crest just beyond the core can confirm the lower
-            // half period directly. In the 31-point histories, when lag
-            // 11 overtakes lag 22 in the valley window, five competes
-            // with six even without a hill over the full doubled window.
-            let odd_crest = 2 * dominant_period + 1;
-            valley_confirms_short |= valley && dominant_period != 0
-                && (b + 1..right).contains(&odd_crest)
-                && supports_long_peak(k) && qualifies(dominant_period)
-                && is_peak(odd_crest) && argmax_slice(&u, start, doubled_right) == odd_crest;
-            let starts = std::iter::once(start).chain((start != doubled_left).then_some(doubled_left));
-            for doubled_start in starts {
-                if doubled_right < doubled_start + 4
-                    || !check_hill(doubled_start, doubled_right - 2, doubled_start, doubled_right).0
-                {
+                if !(falls || repeats()) || (lag == 3 && spans_three.is_none()) {
                     continue;
                 }
-                let confirmed_period = |peak: usize| {
-                    let period = peak / 2;
-                    if !(6..=last_lag).contains(&period) || !qualifies(period) {
-                        return None;
-                    }
-                    // Map the adjacent lags at the midpoint directly to the second harmonic.
-                    // Rounding the fundamental bin first can skip the strongest bin.
-                    let upper_period = peak.div_ceil(2);
-                    // For an odd doubled lag a crest centered on the bin
-                    // can support its lower neighbor (8 and 7 at n=32).
-                    // At the slow edge the lower lag is the last core
-                    // lag and the upper lag is the first extension. The
-                    // doubled crest can confirm that boundary (21 for
-                    // 10 and 11). Inside the core require the lower
-                    // period's own bin or an earlier core. At n=39 bin 3
-                    // centers on 13, so its crest at 12 alone cannot
-                    // establish 11 (bin 4).
-                    let supports_upper = period == b || p_bin == upper_period || k == fundamental_bin(period)
-                        || long_core.is_some_and(|(longer, _)| longer == upper_period);
-                    let harmonic = doubled_start == doubled_left
-                        && (second_harmonic_bin(upper_period)..=second_harmonic_bin(period)).contains(&top)
-                        && (period..=upper_period).contains(&(2 * p_top))
-                        && (left + 1..right).contains(&period)
-                        && (is_peak(period) || (supports_upper && is_peak(upper_period)));
-                    // At n=26 the first hill starts at lag six. The next
-                    // bin confirms six when lag 12 beats both 17 and 22,
-                    // even though six is inside its core (dc-fl2j2).
-                    let supported = period >= b
-                        || (doubled_start == doubled_left && left_edge_peak == Some(period));
-                    let crest = is_peak(period) || (narrow_outlier && period == outlier_period);
-                    ((supported && crest) || harmonic).then_some(period)
-                };
-                let peak = argmax_slice(&u, doubled_start, doubled_right);
-                let half_peak = peak / 2;
-                if doubled_start == doubled_left && (left + 1..right).contains(&half_peak) && supports_long_peak(k) {
-                    push_unique(&mut interior_crests, half_peak);
-                }
-                let found = confirmed_period(peak).or_else(|| {
-                    // Combining the lag-count and variance factors before applying
-                    // them to the lag product can change which crest wins near a tie.
-                    let scores = doubled_scores.get_or_insert_with(|| {
-                        let normalization = n as f64 / denominator;
-                        lag_products
-                            .iter()
-                            .enumerate()
-                            .map(|(lag, &product)| {
-                                let weight = excel_x87_mul(normalization, ((n - lag) as f64).recip());
-                                if weight.is_normal() { product * weight } else { u[lag] }
-                            })
-                            .collect::<Vec<_>>()
-                    });
-                    confirmed_period(argmax_slice(scores, doubled_start, doubled_right))
-                });
-                if let Some(period) = found {
-                    // A maximum at the last lag has no descending side.
-                    // A fit starting at the valley can also hide the
-                    // rising side. At the slow edge require a complete
-                    // window with the crest inside it (dc-fl2j2).
-                    if period >= b && (period == right || doubled_start != doubled_left)
-                        && !interior_crests.contains(&period)
-                    {
-                        continue;
-                    }
-                    // A long bin can recover a crest at the slow edge
-                    // only if the complete doubled window confirms the
-                    // hill. Starting at the valley alone can admit lag 11
-                    // when the fit over lags 10..=24 rejects it (n=31).
-                    if p_bin > MAX_SHORT_PERIOD && period >= b
-                        && (!supports_long_peak(k)
-                            || (doubled_start != doubled_left
-                                && !check_hill(doubled_left, doubled_right - 2, doubled_left, doubled_right).0))
-                    {
-                        continue;
-                    }
-                    // Without a valley a first nomination inside the core
-                    // can come solely from harmonic support. A later
-                    // independent long peak takes precedence over it.
-                    if candidates.is_empty() {
-                        first_is_harmonic = period < b && !valley;
-                    }
-                    // The doubled fit can be the only fit available. A
-                    // confirmed peak on the core boundary still competes
-                    // with its half period on the same terms as a direct fit.
-                    if narrow && period == b {
-                        long_core = Some((period, k));
-                    }
-                    push_unique(&mut candidates, period);
-                    wide_window_confirms_adjacent |= period == adjacent_to_short;
-                    break;
-                }
+                top_confirms_short |= k == top;
+            }
+            push_unique(&mut seasons, lag);
+        } else if period >= SHORT {
+            // No hill at the period: one at twice its lags has its crest at two periods.
+            let twice = Window { first: 2 * first, core_end: (2 * last).min(n - 1) - 2, last: (2 * last).min(n - 1) };
+            if !twice.is_hill(&correlation) {
+                continue;
+            }
+            let crest = crest_in(twice.first, twice.last);
+            let (half, half_up) = (crest / 2, crest.div_ceil(2));
+            if !(SHORT + 1..=last_lag).contains(&half) || correlation[half] <= LEAST_CORRELATION || half == last {
+                continue;
+            }
+            let at_edge = (half >= core_end || crest_at_edge == Some(half)) && is_crest(half);
+            // The strongest frequency is this period's second harmonic.
+            let harmonic = (harmonic_of(half_up)..=harmonic_of(half)).contains(&top)
+                && (half..=half_up).contains(&(2 * top_period))
+                && half > first
+                && (is_crest(half) || is_crest(half_up));
+            if at_edge || harmonic {
+                push_unique(&mut seasons, half);
             }
         }
     }
 
-    let adjacent_pair = valley_confirms_short && candidates.as_slice() == [adjacent_to_short];
-    if adjacent_pair {
-        candidates.push(dominant_period);
-    }
-    // Two independent long peaks compete even with a spectral outlier.
-    // Once three full cycles confirm eleven, the six-lag outlier can
-    // be its second harmonic. Keep that pair for the band check below.
-    let check_eleven = outlier_period == 6 && n >= 3 * 11 && eleven_bin_confirms_eleven;
-    if let &[first, second] = candidates.as_slice()
-        && !(check_eleven && first.min(second) == 6)
+    if let &[a, b] = seasons.as_slice()
+        && a.max(b) > SHORT
+        && (a.min(b) > SHORT || top_confirms_short)
     {
-        let both_long = first.min(second) > MAX_SHORT_PERIOD;
-        if both_long && first_is_harmonic {
-            return second;
+        // Two periods, one of them long: the higher crest, unless the other has twice its power.
+        let (higher, lower) = if correlation[a] >= correlation[b] { (a, b) } else { (b, a) };
+        let (power_higher, power_lower) = (own_power(higher), own_power(lower));
+        let rival = if a.min(b) <= SHORT { spectral_period } else { dominant_period };
+        let competing = if lower == rival { power_higher } else if higher == rival { power_lower } else { power_higher.max(power_lower) };
+        if rival != 0 && power[top] > 2.0 * competing {
+            return rival;
         }
-        let half_cycle = long_core.is_some_and(|(period, bin)| {
-            period == 2 * first.min(second) && isolated(bin) && u[period] > u[period / 2]
-        });
-        // A short crest in the leading bin's own window competes with
-        // the long crest on power. A neighboring bin alone can nominate
-        // four beside nine or five beside eleven without that comparison.
-        let mixed_pair = leading_bin_confirms_short && first.max(second) > MAX_SHORT_PERIOD;
-        if both_long || mixed_pair || (outlier_period == 0 && (half_cycle || adjacent_pair)) {
-            // Compare distances to the represented frequencies. At
-            // exactly 2.5 cycles Excel selects bin 3 for 10 in 25,
-            // but bin 2 for 16 in 40 and 18 in 45.
-            let bin_power = |lag: usize| {
-                let k = n / lag;
-                let frequency = 1.0 / lag as f64;
-                let lower = k as f64 / n as f64;
-                let upper = (k + 1) as f64 / n as f64;
-                power[if k == half || frequency - lower <= upper - frequency { k } else { k + 1 }]
-            };
-            let (winner, other) = if u[first] >= u[second] { (first, second) } else { (second, first) };
-            let (winning_power, other_power) = (bin_power(winner), bin_power(other));
-            // Scaling the history changes the raw power but cancels from
-            // the two powers divided by the detrended sample variance.
-            let power_scale = if rescale { 1.0 } else { variance };
-            // The leading bin can be a long-period outlier even when
-            // its window peaks at a short lag (six and five at n=34).
-            // Compare only against periods distinct from the spectral one.
-            let spectral = if mixed_pair { dominant_period.max(outlier_period) } else { dominant_period };
-            let competing_power = if other == spectral {
-                winning_power
-            } else if winner == spectral {
-                other_power
-            } else {
-                winning_power.max(other_power)
-            };
-            if spectral != 0 && raw_peak > 2.0 * (competing_power / power_scale) {
-                return spectral;
-            }
-            // Overturn the correlation winner only at more than twice its power.
-            // A short crest that wins this way stands for the spectral peak,
-            // so the spectral period is the season when there is one (sweep280
-            // stats r13 f1, v1a: Excel gives 6 where lag 5 is the crest).
-            if other_power > 2.0 * winning_power {
-                return if spectral != 0 && other < winner { spectral } else { other };
-            }
-            return winner;
-        }
+        return if power_lower <= 2.0 * power_higher { higher } else if rival != 0 && lower < higher { rival } else { lower };
     }
-    if candidates.is_empty() {
-        candidates = fallbacks;
+    if spectral_period != 0 && seasons.iter().all(|&season| season <= SHORT) {
+        push_unique(&mut seasons, spectral_period);
     }
-    if !candidates.iter().any(|&p| p >= 6) {
-        let sp = if p_top <= 5 { dominant_period } else { outlier_period };
-        if sp != 0 {
-            push_unique(&mut candidates, sp);
-        }
-    }
-    let Some(&first) = candidates.first() else {
+    let Some(season) = seasons
+        .into_iter()
+        .map(|season| (season, fundamental_amplitude(y, season)))
+        .reduce(|best, next| if next.1 > best.1 { next } else { best })
+        .map(|(season, _)| season)
+    else {
         return 0;
     };
-    let mut best_p = first;
-    if candidates.len() > 1 {
-        let mut best_score = fundamental_amplitude(y, first);
-        for &p in &candidates[1..] {
-            let s = fundamental_amplitude(y, p);
-            if s > best_score {
-                (best_p, best_score) = (p, s);
-            }
-        }
-    }
-    if best_p > MAX_SHORT_PERIOD {
-        // A centered bin needs the full-cycle crest to reach the six-lag
-        // crest. Three complete cycles suffice when the bin's upper period
-        // edge reaches at most six. Otherwise the centered bin needs four
-        // cycles. The adjacent lower bin needs six cycles and independent
-        // confirmation of the full-cycle crest.
-        if best_p == 6 && check_eleven {
-            let harmonic_bin = second_harmonic_bin(11);
-            let spectral_period = n as f64 / top as f64;
-            // The upper period edge of bin k is n / (k - 0.5).
-            let band_ends_by_six = 2 * n <= 6 * (2 * top - 1);
-            if (top == harmonic_bin && (n >= 4 * 11 || band_ends_by_six)
-                && u[11] >= u[6]
-                && (spectral_period - 5.5).abs() < (spectral_period - 6.0).abs())
-                || (n >= 6 * 11 && top + 1 == harmonic_bin)
-            {
-                return 11;
-            }
-        }
-        if dominant_period == 5 && matches!(best_p, 6 | 11)
-            && eleven_bin_confirms_eleven && candidates.contains(&6)
-        {
-            // A confirmed eleven-lag cycle can win when the two leading
-            // bins support the adjacent short periods and its own bin
-            // exceeds half the runner-up power. Compare the crest gaps
-            // again after two long cycles.
-            let six_bin = fundamental_bin(6);
-            if top == second_harmonic_bin(11)
-                && power[six_bin] == second
-                && power[eleven_bin] > 0.5 * second
-                && u[6] > u[5]
-                && u[22] - u[23] > u[6] - u[5]
-                && fundamental_amplitude(y, 11) > fundamental_amplitude(y, 5)
-            {
-                return 11;
-            }
-        }
-        // At an odd peak the short cycle lies between adjacent lags.
-        // Both correlations must support the shorter choice from its dominant bin.
-        let supports_short_cycle = |peak: usize| {
-            let (lower, upper) = (peak / 2, peak.div_ceil(2));
-            lower < upper
-                && (lower..=upper).contains(&dominant_period)
-                && top == second_harmonic_bin(peak)
-                && u[lower].min(u[upper]) >= MIN_PEAK_CORRELATION
-        };
-        // A direct period-three bin already checked the doubled peak.
-        // Do not reinstate three if it lost that comparison.
-        // The odd-cycle recovery still applies when the dominant bin rounded to four.
-        // When another bin confirmed lag four and the next crest shifts from
-        // lag five toward lag four, the nine-lag winner still needs more
-        // than half the runner-up power in its own bin. With five complete
-        // cycles, an exact spectral second harmonic leaves the short cycles
-        // competing, as do two neighboring bins that both confirmed four.
-        let nine_bin = fundamental_bin(9);
-        let exact_long_harmonic = n >= 5 * 9 && top == 2 * nine_bin;
-        let short_crest_shifts = best_p == 9
-            && dominant_period == 5
-            && separate_bin_confirms_four
-            && neighboring_four_bins != [true, true]
-            && !exact_long_harmonic
-            && power[nine_bin] > 0.5 * second
-            && u[4] <= u[5]
-            && u[13] > u[14];
-        if supports_short_cycle(best_p) && !dominant_bin_checked_three && !short_crest_shifts {
-            if best_p == 9 && dominant_period == 5 && separate_bin_confirms_four {
-                // A bin outside the dominant harmonic's immediate neighbors
-                // can support lag four over both competing cycles.
-                let four_bin = fundamental_bin(4);
-                if four_bin > top + 1
-                    && power[four_bin] > power[nine_bin]
-                    && fundamental_amplitude(y, 4) > fundamental_amplitude(y, 5)
-                {
-                    return 4;
-                }
-            }
-            return dominant_period;
-        }
-        // A narrow window can nominate a peak without testing a full hill.
-        // If a wider window did not confirm that peak, compare its odd second
-        // cycle against the unrounded dominant spectral period.
-        if best_p == adjacent_to_short && narrow_spectral_peak && !wide_window_confirms_adjacent {
-            let second_peak = best_p + dominant_period;
-            let spectral_period = n as f64 / top as f64;
-            let midpoint = second_peak as f64 / 2.0;
-            if is_peak(second_peak)
-                && supports_short_cycle(second_peak)
-                && (spectral_period - midpoint).abs() < (spectral_period - dominant_period as f64).abs()
-            {
-                return dominant_period;
-            }
-        }
-    }
-    best_p
+    // A period whose half falls between two lags: the short period next to it has the spectrum.
+    let halves = [season / 2, season.div_ceil(2)];
+    let is_double = season > SHORT
+        && season % 2 == 1
+        && halves.contains(&dominant_period)
+        && top == harmonic_of(season)
+        && halves.iter().all(|&half| correlation[half] >= LEAST_CORRELATION);
+    if is_double { dominant_period } else { season }
 }
 
 /// The five candidates Excel 20527 selects among for period two on five

@@ -3,6 +3,7 @@
 mod board;
 mod commands;
 mod detail;
+mod model;
 
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::Census;
