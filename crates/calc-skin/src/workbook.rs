@@ -182,6 +182,11 @@ pub enum Refusal {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         feature: Option<String>,
     },
+    /// An answer or input for a surface was not taken, and resumed nothing.
+    SurfaceRefused {
+        id: crate::SurfaceId,
+        why: crate::SurfaceFault,
+    },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1680,6 +1685,8 @@ pub enum Event {
     /// The marked copy (the marching ants) changed: a macro's `Range.Copy`/`Cut`, a page's Copy, or nothing marked
     /// any more (`None`). The runtime's clipboard is the one owner.
     CopyMark { mark: Option<CopyMarkArea> },
+    /// Whether a debugger can attach and where a macro is stopped (`surfaces`).
+    Debug(crate::DebugFacts),
 }
 
 /// The area a copy or cut marked, in 1-based rows and columns.
