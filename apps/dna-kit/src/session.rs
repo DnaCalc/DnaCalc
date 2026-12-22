@@ -647,6 +647,11 @@ impl Session {
         self.update(|client| client.refuse(reason));
     }
 
+    /// Shows on the Strip what an action did.
+    pub fn say(self, text: impl Into<String>) {
+        self.update(|client| client.say(text));
+    }
+
     pub(crate) fn refuse_in_dialog(self, reason: Refusal) {
         self.update(|client| client.refuse_in_dialog(reason));
     }
@@ -865,6 +870,27 @@ impl Session {
     pub fn debug_facts(self) -> calc_skin::DebugFacts {
         self.surfaces.track();
         self.peek(|client| client.debug().clone())
+    }
+
+    /// Hands the host a file for the file prompt `id` ([`Client::grant_file`]).
+    pub fn grant_file(
+        self,
+        id: calc_skin::SurfaceId,
+        name: String,
+        content: Option<Vec<u8>>,
+        complete: impl FnOnce(Result<calc_skin::GrantedFile, Refusal>) + 'static,
+    ) {
+        self.update(|client| {
+            client.grant_file(id, name, content, complete);
+            Changes::default()
+        });
+    }
+
+    pub(crate) fn on_written_file(self, take: impl Fn(String, Vec<u8>) + 'static) {
+        self.update(|client| {
+            client.on_written_file(take);
+            Changes::default()
+        });
     }
 
     /// Sends the one answer of a host surface; see [`Client::answer_surface`].
@@ -1517,6 +1543,14 @@ impl Session {
         self.update(|client| client.open(name, bytes));
     }
 
+    /// Requests an empty workbook's name and package. Nothing opens until [`Session::open`] is given them.
+    pub fn blank_workbook(self, complete: impl FnOnce(Result<(String, Vec<u8>), Refusal>) + 'static) {
+        self.update(|client| {
+            client.blank_workbook(complete);
+            Changes::default()
+        });
+    }
+
     /// Requests the current workbook as a file, with its active view.
     pub fn save_copy(self, complete: impl FnOnce(Result<(String, Vec<u8>), Refusal>) + 'static) {
         self.update(|client| client.save_copy(complete));
@@ -1635,17 +1669,23 @@ impl Session {
     /// that a skin brought are left out: they are that skin's own.
     pub fn installed(self) -> dna_skin_runtime::view::Installed {
         use dna_skin_runtime::commands::{Args, Scope};
+        let commands: BTreeMap<String, Args> = self.inner().commands.borrow().iter()
+            .filter(|spec| match &spec.about.scope {
+                Scope::Skin => false,
+                // An installed view's own commands are that view's.
+                Scope::Contribution(provider) => !provider.starts_with("custom."),
+                Scope::BuiltIn => true,
+            })
+            .map(|spec| (spec.id.as_str().to_owned(), Args::from_schema(spec.about.args.schema())))
+            .collect();
+        let about = self.command_descriptors().iter()
+            .filter(|known| commands.contains_key(&known.id))
+            .map(|known| (known.id.clone(), known.into()))
+            .collect();
         dna_skin_runtime::view::Installed {
             blocks: self.blocks(),
-            commands: self.inner().commands.borrow().iter()
-                .filter(|spec| match &spec.about.scope {
-                    Scope::Skin => false,
-                    // An installed view's own commands are that view's.
-                    Scope::Contribution(provider) => !provider.starts_with("custom."),
-                    Scope::BuiltIn => true,
-                })
-                .map(|spec| (spec.id.as_str().to_owned(), Args::from_schema(spec.about.args.schema())))
-                .collect(),
+            commands,
+            about,
             panels: self.panel_ids(),
             extensions: crate::live_tree::installed(),
         }
@@ -1972,6 +2012,10 @@ impl Session {
         });
         if inner.commands.borrow().is_declared(&spec.id) {
             (state.enabled, state.reason) = (false, Some(crate::commands::NOT_IN_THIS_WINDOW.into()));
+        }
+        let limit = || crate::files::limit(self, spec.id.as_str());
+        if state.enabled && let Some(why) = if aim { limit() } else { untrack(limit) } {
+            (state.enabled, state.reason) = (false, Some(why));
         }
         if let Some(reason) = inner.withheld.borrow().get(spec.id.as_str()) {
             (state.enabled, state.reason) = (false, Some(reason.clone()));
@@ -2351,7 +2395,8 @@ impl Session {
         if matches!(
             invocation.command.as_str(),
             OPEN | OPEN_ALIGNMENT | OPEN_FONT | OPEN_NUMBER | crate::paste_special::PASTE
-                | "file.save" | "file.save-as" | "file.download-copy"
+                | crate::files::NEW | crate::files::OPEN | crate::files::SAVE | crate::files::SAVE_AS
+                | crate::files::DOWNLOAD | crate::files::PRINT | crate::files::CLOSE
                 | "classic.print-preview" | "classic.print-selection"
         ) && self.awaiting_input() {
             inner.type_ahead.pending.borrow_mut().push_back(AfterEntry::Command(invocation.clone()));

@@ -58,6 +58,8 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
                               a dnacalc-deployment.json beside the program holds instead
   skin validate <manifest.json> [--workbook <file>]   check a declarative skin or page
   skin blocks                                        list the blocks a page can place
+  skin catalogue                                     print the catalogue of blocks, commands and panels
+  skin schema <dna.view/1|dna.arrangement/1|dna.skin/1|dna.page/1>   print a document's JSON Schema
   recalc <book> [--out <file>]            recalculate; save the result with --out
   diff   <book> [--cells]                 recalculate; compare every formula cell with the file's cached values
   get    <book> <cell>...                 a cell's formula, cached value and calculated value
@@ -93,11 +95,14 @@ exit: 0 done (diff: all cells matched), 1 done with differing or refused cells, 
 pub(crate) struct Failure {
     pub(crate) code: u8,
     pub(crate) message: String,
+    /// What `--json` says beside the message: for a refused document, each fault with its path.
+    pub(crate) faults: Option<Value>,
 }
 pub(crate) fn fail(message: impl Into<String>) -> Failure {
     Failure {
         code: 2,
         message: message.into(),
+        faults: None,
     }
 }
 
@@ -257,7 +262,9 @@ pub fn run(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
         };
     }
     let result = if args.first().is_some_and(|command| command == "skin") {
-        skin::validate(&args[1..]).map(|report| (args.iter().any(|arg| arg == "--json"), false, report, 0))
+        // A schema and the catalogue are JSON documents: there is no other way to print them.
+        let whole = matches!(args.get(1).map(String::as_str), Some("schema" | "catalogue"));
+        skin::validate(&args[1..]).map(|report| (whole || args.iter().any(|arg| arg == "--json"), false, report, 0))
     } else {
         parse(args).and_then(|cli| {
             if cli.sandbox {
@@ -321,7 +328,10 @@ fn write_result(
                 let _ = writeln!(
                     out,
                     "{}",
-                    json!({"error": failure.message, "exit": failure.code})
+                    match &failure.faults {
+                        Some(faults) => json!({"error": failure.message, "exit": failure.code, "faults": faults}),
+                        None => json!({"error": failure.message, "exit": failure.code}),
+                    }
                 );
             } else {
                 let _ = writeln!(err, "dnacalc: {}", failure.message);

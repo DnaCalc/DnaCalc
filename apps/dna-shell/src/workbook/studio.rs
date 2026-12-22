@@ -11,7 +11,7 @@ use dna_skin_runtime::skin::{self, Document};
 use dna_skin_runtime::starters;
 use leptos::prelude::*;
 
-const OPEN: &str = "studio.open";
+pub(super) const OPEN: &str = "studio.open";
 pub(super) const NEW_VIEW: &str = "studio.new-view";
 const TRY: &str = "studio.try-on";
 const SUGGEST: &str = "studio.apply-accessible-colours";

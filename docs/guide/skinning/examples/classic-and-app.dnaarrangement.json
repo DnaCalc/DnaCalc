@@ -1,0 +1,12 @@
+{
+  "schema": "dna.arrangement/1",
+  "id": "classic-and-app",
+  "name": "Classic and App",
+  "views": [
+    "classic",
+    "app"
+  ],
+  "first": "classic",
+  "switch": true,
+  "configure": false
+}

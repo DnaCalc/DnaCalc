@@ -7,9 +7,11 @@ use calc_skin::grid::Area;
 use calc_skin::nodes::{CommandNode, NodeKind};
 use calc_skin::{CellFormatting, FormatColor, HorizontalAlignment, Selection, SourceRef, ViewId};
 use dna_kit::commands::{CommandId, CommandState, Invocation, NOT_IN_THIS_WINDOW, Reading, StateValue};
-use dna_kit::{Focus, KeyInput, Session, Slot, ViewCommand};
+use dna_kit::files::{self, Carrier};
+use dna_kit::{Focus, KeyInput, Session, Slot};
 use leptos::prelude::*;
 use serde_json::{Value, json};
+use std::rc::Rc;
 use std::sync::Arc;
 
 #[allow(dead_code)]
@@ -102,7 +104,7 @@ fn dc_ellhu__retro_has_excel_2003s_nine_menus_and_every_entry_runs_or_says_why_n
                 let command = node.command.as_deref().unwrap();
                 let state = state(&page, command);
                 // The program around the window opens and saves files, and there is none here.
-                let files = command.starts_with("file.");
+                let files = ["file.open", "file.save", "file.save-as"].contains(&command);
                 assert_eq!(files, state.reason.as_deref() == Some(NOT_IN_THIS_WINDOW), "{command}: {state:?}");
                 // A new workbook has nothing to undo.
                 assert!(files || command.starts_with("edit.") || state.enabled, "{command}: {state:?}");
@@ -266,10 +268,16 @@ fn dc_ellhu__a_file_command_works_once_the_program_around_the_window_has_it() {
     let page = retro();
     assert!(run(&page, "file.save", Value::Null).unwrap_err().contains(NOT_IN_THIS_WINDOW));
     let saved = RwSignal::new(0);
-    page.session.install(vec![ViewCommand::global("file.save", "Save", &[], move |_| {
-        saved.update(|count| *count += 1);
-        Ok(())
-    })]);
+    files::serve(page.session, Carrier {
+        program: Some(Rc::new(move |command| {
+            assert_eq!(command, "file.save");
+            saved.update(|count| *count += 1);
+            Ok(())
+        })),
+        read: Rc::new(|_, done| done(Ok(Vec::new()))),
+        choose: Rc::new(|| Ok(())),
+        download: Rc::new(|_, _| Ok(())),
+    });
     assert!(state(&page, "file.save").enabled);
     run(&page, "file.save", Value::Null).unwrap();
     assert_eq!(saved.get_untracked(), 1);

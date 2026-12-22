@@ -6496,7 +6496,8 @@ fn dc_dyh4q__the_command_line_knows_what_a_full_window_has_registered() {
     assert!(
         kept == now.to_json(),
         "apps/dnacalc/data/installation.json is not what a window registers. Write it again with \
-         DNACALC_WRITE_INSTALLATION=1 cargo test -p dna-shell --test session the_command_line_knows"
+         DNACALC_WRITE_INSTALLATION=1 cargo test -p dna-shell --test session the_command_line_knows, \
+         then write the catalogue from it with cargo xtask skin-reference --write"
     );
     assert_eq!(dna_skin_runtime::view::Installed::from_json(&kept).unwrap(), now);
 }

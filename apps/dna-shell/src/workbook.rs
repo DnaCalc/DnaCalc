@@ -20,6 +20,7 @@ mod arrangement;
 mod arranging;
 pub mod bridge;
 mod document_chrome;
+mod file_page;
 mod macros;
 mod proposals;
 mod sheet_rename;
@@ -304,11 +305,8 @@ pub fn start(registry: &Registry, session: Session, startup: dna_kit::arrange::S
     register(session, chrome, &views);
     session.install(strip::commands(session));
     session.install(document_chrome::commands(session));
-    // The program around the window does these where it can, and registers them itself.
-    for (id, label) in [("file.open", "Open"), ("file.save", "Save"), ("file.save-as", "Save As")] {
-        session.declare(spec(id, label, "mode:ready"));
-    }
     session.install(vec![dna_kit::page::clock::command(session)]);
+    session.install(dna_kit::files::commands(session));
     session.install(dna_kit::workbook_open::commands(session));
     session.install(dna_kit::recovery::commands(session));
     chrome.studio.install(session);
@@ -656,6 +654,7 @@ pub fn probe(session: Session) -> serde_json::Value {
         "companion": session.staged(Slot::Companion).map(|view| view.0),
         "arrangement": arrangement::probe(session),
         "arranging": arranging::probe(session),
+        "file": file_page::probe(session),
         "view_menu": view_menu::probe(session),
         "suggestion": suggestion::probe(session),
         "mode": session.mode().label(),
@@ -1129,7 +1128,7 @@ pub fn workbook(
             <nav class="dna-book-deck" aria-label="Workbook commands" hidden=move || own_chrome.get()
                 data-compact=move || chrome.studio.compact_deck(session).to_string()>
                 <div style:display=move || if chrome.deck_folded.get() { "none" } else { "contents" }>
-                    {file_control}
+                    {command_button(session, dna_kit::files::PAGE, "File")}
                     {command_button(session, "edit.undo", "Undo")}
                     {command_button(session, "edit.redo", "Redo")}
                     {command_button(session, "calc.calculate", "Calculate")}
@@ -1161,6 +1160,8 @@ pub fn workbook(
                 </button>
                 {key_tip_deck(session, chrome, stage_node)}
             </nav>
+            {file_control}
+            {file_page::view(session, stage_node)}
             {dna_kit::workbook_open::mount(session)}
             {dna_kit::dialog::mount(session)}
             {chrome.macros.mount(session)}
