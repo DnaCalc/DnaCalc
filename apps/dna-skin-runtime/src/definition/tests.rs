@@ -98,6 +98,15 @@ fn dc_z6mj9__two_views_with_the_same_names_and_keys_run_their_own_commands() {
     assert_eq!(go(&keymap, "custom.one"), Resolution::Command("custom.one/skin.go".into()));
     assert_eq!(go(&keymap, "custom.two"), Resolution::Command("custom.two/skin.go".into()));
     assert_eq!(go(&keymap, "classic"), Resolution::Command("edit.undo".into()));
+    // Enter keeps a typed entry in every view document, unless a stage block has its own Enter.
+    let enter = KeyInput { key: "Enter".into(), ctrl: false, ..press.clone() };
+    let typing = Context { mode: InputMode::Enter, blocks: vec!["grid".into()], ..at("custom.one") };
+    assert_eq!(keymap.resolve(&enter, &typing), Resolution::Command("edit.commit".into()));
+    let mut with_grid = Keymap::default();
+    with_grid.bind(Layer::Editor, When::block("grid"), "Enter", CommandId::new("x.two"));
+    with_grid.set_view(views[0].id(), Some(&[]));
+    assert_eq!(with_grid.resolve(&enter, &typing), Resolution::Command("x.two".into()));
+    assert_eq!(with_grid.resolve(&enter, &Context { blocks: Vec::new(), ..typing.clone() }), Resolution::Command("edit.commit".into()));
     // One view's command is not there in the other.
     table.run(&Invocation::of("custom.one/skin.inner".into()), &at("custom.one")).unwrap();
     assert!(table.run(&Invocation::of("custom.one/skin.inner".into()), &at("custom.two")).is_err());

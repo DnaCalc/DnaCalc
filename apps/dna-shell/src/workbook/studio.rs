@@ -8,6 +8,7 @@ use calc_skin::{
 use dna_kit::{DockSide, dock, Invocation, Live, Seam, Session, ViewCommand, commands::CommandId};
 use dna_skin_runtime::commands::takes_skin;
 use dna_skin_runtime::skin::{self, Document};
+use dna_skin_runtime::starters;
 use leptos::prelude::*;
 
 const OPEN: &str = "studio.open";
@@ -56,12 +57,24 @@ impl Appearance {
 }
 
 /// A worksheet with its usual surroundings, to start a view from.
-fn starter(id: &ViewId) -> serde_json::Value {
+fn plain_sheet(id: &ViewId) -> serde_json::Value {
     serde_json::json!({
         "schema": "dna.view/1", "id": id, "name": "My view",
         "stage": { "id": "main", "block": "grid" },
         "chrome": { "bridge": ["name-box", "formula-bar"], "sheet_tabs": true, "status": ["mode"] },
     })
+}
+
+/// What a new view can start from, as `studio.new-view` takes it. Retro is what it starts from when nothing is said.
+const STARTERS: [(&str, &str); 2] = [("retro", "Retro: menus and toolbars"), ("sheet", "Worksheet only")];
+
+/// The text of a new view that starts from this one.
+fn starter(session: Session, name: &str) -> Result<String, String> {
+    let view = match name {
+        "sheet" => plain_sheet(&arrange::free_view_id(session, "custom.my-view")?),
+        _ => serde_json::to_value(starters::retro(arrange::free_view_id(session, "custom.retro")?)).expect("a view is plain data"),
+    };
+    Ok(serde_json::to_string_pretty(&view).expect("a view is plain data"))
 }
 
 /// Tries on a view that has everything of the skin that a view can have.
@@ -88,6 +101,8 @@ struct FileSkin {
 pub(super) struct Studio {
     editor: RwSignal<bool>,
     source: RwSignal<String>,
+    /// The text a new view started with. Until it is changed, another start is offered.
+    started: RwSignal<Option<String>>,
     error: RwSignal<Option<String>>,
     pages: RwSignal<Option<(WorkbookId, Option<String>)>>,
     offer: RwSignal<Option<FileSkin>>,
@@ -101,6 +116,7 @@ impl Studio {
         Self {
             editor: RwSignal::new(false),
             source: RwSignal::new(String::new()),
+            started: RwSignal::new(None),
             error: RwSignal::new(None),
             pages: RwSignal::new(None),
             offer: RwSignal::new(None),
@@ -187,13 +203,17 @@ impl Studio {
                 self.editor.set(true);
                 Ok(())
             }),
-            ViewCommand::global(NEW_VIEW, "New Custom view", &[], move |_| {
-                let id = arrange::free_view_id(session, "custom.my-view")?;
-                self.source.set(serde_json::to_string_pretty(&starter(&id)).expect("a view is plain data"));
+            ViewCommand::global(NEW_VIEW, "New Custom view", &[], move |invocation| {
+                let source = starter(session, invocation.args.as_str().unwrap_or(STARTERS[0].0))?;
+                self.source.set(source.clone());
+                self.started.set(Some(source));
                 self.error.set(None);
                 self.editor.set(true);
                 Ok(())
-            }),
+            })
+            .args(dna_kit::commands::Args::Schema(serde_json::json!({
+                "type": ["null", "string"], "enum": [null, STARTERS[0].0, STARTERS[1].0],
+            }))),
             ViewCommand::global(SUGGEST, "Apply suggested accessible values", &[], move |_| {
                 let source = self.source.get_untracked();
                 let revised = skin::accessible_draft(&source).ok_or("There is no checked replacement for this draft")?;
@@ -661,6 +681,15 @@ impl Studio {
             <Show when=move || self.editor.get()>
                 <aside class="dna-book-details dna-skin-studio" data-dnacalc="skin-studio">
                     <h2>"Customisation Studio"</h2>
+                    {move || self.started.with(|started| started.as_ref() == Some(&self.source.get())).then(|| view! {
+                        <p data-dnacalc="view-starters">"Start from "
+                            {STARTERS.map(|(name, label)| view! {
+                                <button type="button" data-dna-action-field data-starter=name on:click=move |_| {
+                                    let _ = session.run(&Invocation { command: CommandId::new(NEW_VIEW), args: name.into() });
+                                }>{label}</button>
+                            })}
+                        </p>
+                    })}
                     <label>"Skin JSON"
                         <textarea data-dnacalc="skin-source" data-dna-action-field
                             node_ref=source_field spellcheck="false" rows="16"
