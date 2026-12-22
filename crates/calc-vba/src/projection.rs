@@ -741,6 +741,15 @@ impl ModelObject {
         invoke_kind: TypeLibMemberInvokeKind,
         args: &[DynamicCallArg],
     ) -> Result<Variant, api::TypedFault> {
+        crate::dialog::with_events(|| self.early_member(member_dispid, invoke_kind, args), || self.model.resume_events())
+    }
+
+    fn early_member(
+        &self,
+        member_dispid: i32,
+        invoke_kind: TypeLibMemberInvokeKind,
+        args: &[DynamicCallArg],
+    ) -> Result<Variant, api::TypedFault> {
         let kind = match invoke_kind {
             TypeLibMemberInvokeKind::Method => InvokeKind::Method,
             TypeLibMemberInvokeKind::PropertyGet => InvokeKind::Get,
@@ -860,6 +869,15 @@ impl ModelObject {
     }
 
     pub(crate) fn invoke_dynamic_hal(
+        &self,
+        member: &DynamicMemberSelector,
+        kind_hint: Option<DynamicCallKind>,
+        args: &[DynamicCallArg],
+    ) -> Result<Variant, api::TypedFault> {
+        crate::dialog::with_events(|| self.dynamic_member(member, kind_hint, args), || self.model.resume_events())
+    }
+
+    fn dynamic_member(
         &self,
         member: &DynamicMemberSelector,
         kind_hint: Option<DynamicCallKind>,

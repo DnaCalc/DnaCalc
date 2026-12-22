@@ -3,11 +3,14 @@
 //! The run yields to the owner's loop: its VBA frames, its undo checkpoint and its budget stay in [`State`], no
 //! loan is held, and the prompt is a surface on the page that asked for the run. The answer continues the same run
 //! once. The reply to the original request is queued when the run ends.
+//!
+//! What a page did not ask to run waits the same way (dc-z412h): the handler of an event its edit raised, and a
+//! macro the application started. Nobody gets a reply for those, so their prompt is the only thing sent.
 
 use crate::{Connection, State};
 use calc_host::{HostSession, MacroHistory};
 use calc_host::automation::PausableMacro;
-use calc_host_vba::{DialogHelp, DialogQuestion, DialogReply, MacroProgress, PausedMacro, WorkbookEvents};
+use calc_host_vba::{DialogHelp, DialogQuestion, DialogReply, MacroProgress, PausedMacro, PausedPrompt, WorkbookEvents};
 use calc_skin::grid::{Area, Sheet};
 use calc_skin::{
     Envelope, HelpTopic, MacroRun, Message, MsgBoxButtons, MsgBoxIcon, Packet, Prompt, PromptPosition, PromptValue,
@@ -21,8 +24,10 @@ use std::rc::{Rc, Weak};
 /// What a run that can pause keeps from its start to its end.
 pub(crate) struct MacroStart {
     pub state: Weak<RefCell<State>>,
-    pub connection: u64,
-    pub request: u64,
+    /// The connection its prompts go to; without one, the first person's.
+    pub connection: Option<u64>,
+    /// The request its end answers.
+    pub request: Option<u64>,
     pub project: Rc<WorkbookEvents>,
     /// The name of the run and of its procedure in the workbook's history.
     pub run: String,
@@ -37,7 +42,21 @@ pub(crate) struct MacroStart {
 
 pub(crate) struct WaitingMacro {
     start: MacroStart,
-    paused: PausedMacro,
+    paused: Paused,
+}
+
+enum Paused {
+    Asked(PausedMacro),
+    Started(PausedPrompt),
+}
+
+impl Paused {
+    fn procedure(&self) -> String {
+        match self {
+            Self::Asked(paused) => paused.procedure(),
+            Self::Started(paused) => paused.procedure(),
+        }
+    }
 }
 
 /// The end of a run that paused, for the connection that asked for it.
@@ -137,28 +156,84 @@ impl State {
                     return Some((self.macro_receipt(&start.project, record, before), views));
                 }
                 MacroProgress::Waiting(question, paused) => {
-                    start.application_input = matches!(question, DialogQuestion::ApplicationInput { .. });
-                    start.asked_at = self.stamp();
-                    let state = start.state.clone();
-                    let spec = SurfaceSpec {
-                        connection: Some(start.connection),
-                        parent: None,
-                        owner: SurfaceOwner::Macro { procedure: paused.procedure() },
-                        modal: true,
-                        body: body(question, start.asked_at),
-                    };
-                    let opened = self.open_surface(spec, Box::new(move |outcome| resume(&state, outcome)));
-                    if opened.is_ok() {
-                        // The page shows what the run has done so far, as Excel's window does behind the dialog.
-                        self.record_macro_changes(before, &paused.procedure());
-                        start.application.set_waiting(true);
-                        self.waiting_macro = Some(WaitingMacro { start, paused });
-                        return None;
+                    match self.ask(start, question, Paused::Asked(paused), before) {
+                        None => return None,
+                        Some((unasked, Paused::Asked(paused))) => {
+                            start = unasked;
+                            progress = paused.answer(&mut self.session_mut(), DialogReply::Unavailable);
+                        }
+                        Some((_, Paused::Started(_))) => unreachable!("the run that was asked for"),
                     }
-                    progress = paused.answer(&mut self.session_mut(), DialogReply::Unavailable);
                 }
             }
         }
+    }
+
+    /// Show the page the question `paused` waits at. The run comes back when no page can answer it.
+    fn ask(
+        &mut self,
+        mut start: MacroStart,
+        question: DialogQuestion,
+        paused: Paused,
+        before: Stamp,
+    ) -> Option<(MacroStart, Paused)> {
+        start.application_input = matches!(question, DialogQuestion::ApplicationInput { .. });
+        start.asked_at = self.stamp();
+        let state = start.state.clone();
+        let procedure = paused.procedure();
+        let spec = SurfaceSpec {
+            connection: start.connection,
+            parent: None,
+            owner: SurfaceOwner::Macro { procedure: procedure.clone() },
+            modal: true,
+            body: body(question, start.asked_at),
+        };
+        if self.open_surface(spec, Box::new(move |outcome| resume(&state, outcome))).is_err() {
+            return Some((start, paused));
+        }
+        // The page shows what the run has done so far, as Excel's window does behind the dialog.
+        self.record_macro_changes(before, &procedure);
+        start.application.set_waiting(true);
+        self.waiting_macro = Some(WaitingMacro { start, paused });
+        None
+    }
+
+    /// Take the code nobody on a page asked to run as far as it goes: to a prompt the page now shows, or to its end.
+    fn advance_started(
+        &mut self,
+        mut start: MacroStart,
+        mut waiting: Option<(DialogQuestion, PausedPrompt)>,
+        before: Stamp,
+    ) {
+        while let Some((question, paused)) = waiting.take() {
+            match self.ask(start, question, Paused::Started(paused), before) {
+                None => return,
+                Some((unasked, paused)) => {
+                    start = unasked;
+                    waiting = self.answer_started(paused, DialogReply::Unavailable);
+                }
+            }
+        }
+        self.end_started(start, before);
+    }
+
+    fn answer_started(&mut self, paused: Paused, reply: DialogReply) -> Option<(DialogQuestion, PausedPrompt)> {
+        let Paused::Started(paused) = paused else { unreachable!("code nobody asked for") };
+        let mut session = self.session_mut();
+        let (waiting, failed) = paused.answer(&mut session, reply);
+        if let Some(reason) = failed {
+            session.record_scheduled_macro_failure(reason);
+        }
+        waiting
+    }
+
+    fn end_started(&mut self, mut start: MacroStart, before: Stamp) {
+        self.end_macro_history(&mut start);
+        self.session_mut().set_screen_updating(true);
+        if std::mem::take(&mut self.macros.recalculate) {
+            self.session_mut().dispatch(calc_host::SkinIntent::Recalculate);
+        }
+        self.record_macro_changes(before, &start.procedure);
     }
 
     fn end_macro_history(&mut self, start: &mut MacroStart) {
@@ -187,8 +262,23 @@ fn resume(state: &Weak<RefCell<State>>, outcome: SurfaceOutcome) {
     let mut state = state.borrow_mut();
     let Some(WaitingMacro { mut start, paused }) = state.waiting_macro.take() else { return };
     start.application.set_waiting(false);
-    let (connection, request) = (start.connection, start.request);
     let before = state.stamp();
+    let paused = match paused {
+        Paused::Asked(paused) => paused,
+        started => {
+            if let SurfaceOutcome::Answered(answer) = outcome {
+                let reply = reply(&state.session(), &start, answer);
+                let waiting = state.answer_started(started, reply);
+                state.advance_started(start, waiting, before);
+            } else {
+                drop(started);
+                state.session_mut().abandon_events();
+                state.end_started(start, before);
+            }
+            return;
+        }
+    };
+    let (connection, request) = (start.connection.expect("its page"), start.request.expect("its request"));
     let (result, views) = match outcome {
         SurfaceOutcome::Answered(answer) => {
             let reply = reply(&state.session(), &start, answer);
@@ -201,6 +291,7 @@ fn resume(state: &Weak<RefCell<State>>, outcome: SurfaceOutcome) {
         SurfaceOutcome::Ended(reason) => {
             let procedure = paused.procedure();
             drop(paused);
+            state.session_mut().abandon_events();
             state.end_macro_history(&mut start);
             state.record_macro_changes(before, &procedure);
             if reason == SurfaceEnd::Disconnected {
@@ -210,6 +301,29 @@ fn resume(state: &Weak<RefCell<State>>, outcome: SurfaceOutcome) {
         }
     };
     state.macro_results.push(MacroResult { connection, request, result, views });
+}
+
+/// Show the prompt that an event or a macro the application started waits at, if there is one. `connection` is the
+/// page whose request led to it.
+pub(crate) fn show_started(host: &Rc<RefCell<State>>, connection: Option<u64>) {
+    let Ok(mut state) = host.try_borrow_mut() else { return };
+    let Some(project) = state.macros.project.clone() else { return };
+    let Some((question, paused)) = project.take_prompt() else { return };
+    let before = state.stamp();
+    let procedure = paused.procedure();
+    let start = MacroStart {
+        state: Rc::downgrade(host),
+        connection: connection.filter(|connection| state.surfaces.listens(*connection)),
+        request: None,
+        project,
+        run: procedure.clone(),
+        procedure,
+        history: state.session_mut().begin_macro_history(),
+        application: state.runtime.begin_pausable_macro(),
+        application_input: false,
+        asked_at: before,
+    };
+    state.advance_started(start, Some((question, paused)), before);
 }
 
 impl Connection {

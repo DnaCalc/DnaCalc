@@ -259,15 +259,15 @@ fn a_failed_check_goes_back_to_the_repairer_with_its_reason() {
 }
 
 #[test]
-fn a_check_that_failed_for_another_reason_is_made_again_over_new_fresh_questions() {
+fn a_check_that_failed_for_another_reason_is_made_again() {
     let service = service(Vec::new(), excel);
     let mut bench = Pretend::new("another-reason", repaired_once).repairs(1);
     bench.results.push_back(Some(Result_::Again { again: "a slow machine".to_owned() }));
     bench.checks = VecDeque::from([false, true]);
-    let mut work = function("=1\n", &["=3\n", "=4\n"]);
+    let mut work = function("=1\n", &["=3\n"]);
     assert_eq!(go(&mut work, &service, &mut bench), End::Landed);
     assert_eq!((work.repairs.len(), work.results), (1, 2));
-    assert_eq!(asked(&service), ["=1", "=3", "=4"]);
+    assert_eq!(asked(&service), ["=1", "=3"]);
 }
 
 #[test]

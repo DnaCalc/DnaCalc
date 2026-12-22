@@ -11,6 +11,9 @@
 //! | deferred | Left out by the owner |
 //! | ticked | A reviewer that did not write the code agreed with it |
 //!
+//! `landed` is for work a lane did outside this program: the functions it repaired go to `check`,
+//! read by the model that wrote them, so another one has to agree. The change of the list is yours to commit.
+//!
 //! `run` takes the functions in units of one family and gives each unit these steps:
 //!
 //! | Step | What it does |
@@ -44,7 +47,8 @@ use super::*;
 use std::collections::BTreeSet;
 use std::time::Instant;
 
-pub const USAGE: &str = "cargo xtask cells sweep status | cargo xtask cells sweep run <folder> \
+pub const USAGE: &str = "cargo xtask cells sweep status | cargo xtask cells sweep landed <by> <note> <NAME>... | \
+    cargo xtask cells sweep run <folder> \
     --agents <json> --reviewer <name> --checker <name> [--repairer <name>] [--family <text>]... \
     [--function <NAME>]... [--size <n>] [--units <n>] [--parked] [--recheck] [--again-after <minutes>] \
     [--trailer <commit trailer>]...";
@@ -936,6 +940,18 @@ fn status(rows: &[Row]) -> String {
     out
 }
 
+/// Puts `names`, repaired elsewhere by the model `by`, before the second model.
+fn landed(rows: &mut [Row], by: &str, note: &str, names: &[String]) -> Result<(), String> {
+    for name in names {
+        let row = rows.iter_mut().find(|row| row.function == *name).ok_or(format!("{name} is not in the list"))?;
+        if matches!(row.state, State::Ticked | State::Deferred) {
+            return Err(format!("{name} is {}", row.state.text()));
+        }
+        (row.state, row.read_by, row.note) = (State::Check, by.to_owned(), note.to_owned());
+    }
+    Ok(())
+}
+
 fn start(args: &[String]) -> Result<ExitCode, String> {
     let ws = Workspace::load(&std::env::current_dir().map_err(|e| e.to_string())?)?;
     let list = || {
@@ -944,6 +960,15 @@ fn start(args: &[String]) -> Result<ExitCode, String> {
     };
     if args.first().is_some_and(|verb| verb == "status") && args.len() == 1 {
         print!("{}", status(&list()?));
+        return Ok(ExitCode::SUCCESS);
+    }
+    if let [verb, by, note, names @ ..] = args
+        && verb == "landed"
+        && !names.is_empty()
+    {
+        let mut rows = list()?;
+        landed(&mut rows, by, note, names)?;
+        std::fs::write(ws.root.join(LIST), write_list(&rows)).map_err(|e| format!("{LIST}: {e}"))?;
         return Ok(ExitCode::SUCCESS);
     }
     let [verb, folder, options @ ..] = args else { return Err("a verb is required".to_owned()) };
