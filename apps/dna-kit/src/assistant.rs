@@ -364,13 +364,6 @@ fn answer(session: Session, conversation: Conversation, text: String) {
 fn chat(session: Session, label: String) -> impl IntoView {
     let conversation = Conversation::of(session);
     let draft = RwSignal::new(String::new());
-    let log = NodeRef::<leptos::html::Ol>::new();
-    Effect::new(move |_| {
-        conversation.lines.track();
-        if let Some(log) = log.get() {
-            leptos::prelude::request_animation_frame(move || log.set_scroll_top(log.scroll_height()));
-        }
-    });
     let say = move |text: String| {
         draft.set(String::new());
         answer(session, conversation, text);
@@ -381,7 +374,7 @@ fn chat(session: Session, label: String) -> impl IntoView {
         <section class="dna-page-card dna-assistant" data-dnacalc="chat" aria-label=name
             data-state=move || if microphone.listening() { "listening" } else { "ready" }>
             <h2>{label}</h2>
-            <ol node_ref=log class="dna-chat-log" role="log" data-dnacalc="chat-log">
+            <div class="dna-chat-log"><ol role="log" data-dnacalc="chat-log">
                 <For each=move || conversation.lines.get() key=|line| line.id
                     children=move |line| view! {
                         <li data-by=if line.person { "person" } else { "assistant" }>
@@ -399,7 +392,7 @@ fn chat(session: Session, label: String) -> impl IntoView {
                             })}
                         </li>
                     }/>
-            </ol>
+            </ol></div>
             <form class="dna-chat-entry" on:submit=move |event: leptos::ev::SubmitEvent| {
                 event.prevent_default();
                 say(draft.get_untracked());

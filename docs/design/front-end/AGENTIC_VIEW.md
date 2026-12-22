@@ -40,9 +40,12 @@ person decides on it in the proposal review. The suggestions block says when suc
 The ordinary speech recognition of a browser may send the sound to the browser maker's servers. The view
 therefore listens only where the browser can recognize speech on this computer
 ([`processLocally`](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition/processLocally)).
-Elsewhere the microphone is disabled and says why. Edge describes the same interface
+Elsewhere the microphone is disabled and says why. The browser is asked only when the person presses
+Speak: a Chromium without the speech service (Playwright's headless shell 159) ends the page at that
+question. Edge describes the same interface
 ([Microsoft](https://learn.microsoft.com/en-us/microsoft-edge/web-platform/speech-recognition-api));
-WebView2 has not been tried.
+WebView2 has not been tried,
+so speech is off in the Windows app.
 
 ## Decisions for the owner
 

@@ -6,8 +6,13 @@ use leptos::web_sys::js_sys::{Array, Function, Object, Promise, Reflect};
 
 const NOT_HERE: &str = "This browser cannot recognize speech on this computer. DNA Calc does not send your voice to a service.";
 
+/// WebView2 has not been tried, and a Chromium without the speech service ends the page when it is asked.
+const NOT_IN_APP: &str = "Speech has not been tried in the Windows app yet.";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum State {
+    /// Nothing has been asked of the browser's speech service: it is asked when the person first wants to speak.
+    Unasked,
     Asking,
     Unavailable(&'static str),
     /// The browser can fetch the language first, when the person asks for it.
@@ -44,6 +49,10 @@ fn set(object: &JsValue, name: &str, value: impl Into<JsValue>) {
     let _ = Reflect::set(object, &name.into(), &value.into());
 }
 
+fn in_app() -> bool {
+    leptos::web_sys::window().and_then(|window| get(&get(&window, "chrome")?, "webview")).is_some()
+}
+
 /// The browser's recognition, where it can be told to stay on this computer.
 fn recognition() -> Option<JsValue> {
     let window: JsValue = leptos::web_sys::window()?.into();
@@ -78,11 +87,15 @@ fn ask(class: &JsValue, name: &str, then: impl Fn(Option<JsValue>) + Clone + 'st
 impl Microphone {
     pub(super) fn new(draft: RwSignal<String>, heard: impl Fn(String) + 'static) -> Self {
         let microphone = Self {
-            state: RwSignal::new(State::Asking), fault: RwSignal::new(None), draft,
+            state: RwSignal::new(State::Unasked), fault: RwSignal::new(None), draft,
             heard: StoredValue::new_local(Box::new(heard)), running: StoredValue::new_local(None),
         };
         if cfg!(target_arch = "wasm32") {
-            microphone.look();
+            if in_app() {
+                microphone.state.set(State::Unavailable(NOT_IN_APP));
+            } else if recognition().is_none() {
+                microphone.state.set(State::Unavailable(NOT_HERE));
+            }
             on_cleanup(move || microphone.stop("abort"));
         } else {
             microphone.state.set(State::Unavailable(NOT_HERE));
@@ -94,20 +107,27 @@ impl Microphone {
         self.state.with(|state| *state == State::Listening)
     }
 
+    /// Asks whether the language is here, and listens when it is.
     fn look(self) {
+        self.state.set(State::Asking);
         let Some(class) = recognition() else { return self.state.set(State::Unavailable(NOT_HERE)) };
         ask(&class, "available", move |answer| {
-            let _ = self.state.try_set(match answer.and_then(|answer| answer.as_string()).as_deref() {
+            let state = match answer.and_then(|answer| answer.as_string()).as_deref() {
                 Some("available") => State::Ready,
                 Some("downloadable" | "downloading") => State::NeedsLanguage,
                 _ => State::Unavailable("This browser cannot recognize your language on this computer."),
-            });
+            };
+            let ready = state == State::Ready;
+            if self.state.try_set(state).is_none() && ready {
+                self.listen();
+            }
         });
     }
 
     fn press(self) {
         self.fault.set(None);
         match self.state.get_untracked() {
+            State::Unasked => self.look(),
             State::Ready => self.listen(),
             State::Listening => self.stop("stop"),
             State::NeedsLanguage => {
