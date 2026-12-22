@@ -128,12 +128,6 @@ pub fn prepare_filter_by_icon(host: &HostState, at: CellKey) -> Result<Vec<CellE
     else {
         return Err("The selected cell has no icon.".into());
     };
-    if matches!(set.as_str(), "3Stars" | "3Triangles" | "5Boxes") {
-        // Excel keeps a filter on these sets in an extension that this version does not write.
-        return Err(refusal(format!(
-            "by an icon of the set {set} is not modelled"
-        )));
-    }
     let change = FilterChange::EnableColumn {
         area,
         column: at.column(),
