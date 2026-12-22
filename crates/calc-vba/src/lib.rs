@@ -261,7 +261,7 @@ fn prepare_project(
         });
         functions.register_provider(calc_fml::CallableProvider::Vba, None, &name, function, None)?;
     }
-    Ok(events::LoadedProject { session, functions })
+    Ok(events::LoadedProject { session, functions, hidden_lines: Default::default() })
 }
 
 struct RefusedVbaFunction {
