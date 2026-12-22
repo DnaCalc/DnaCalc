@@ -113,6 +113,7 @@ fn differential(look: &ConditionalLook) -> Result<DifferentialFormat, Refusal> {
 /// The rule types that format all cells by their values, which take no other format.
 fn visual(test: &ConditionalTest) -> Option<VisualRule> {
     let at = |value: ScaleValue| match value {
+        ScaleValue::Automatic => VisualThreshold::Automatic,
         ScaleValue::Lowest => VisualThreshold::Lowest,
         ScaleValue::Highest => VisualThreshold::Highest,
         ScaleValue::Number(value) => VisualThreshold::Number(value.to_string()),

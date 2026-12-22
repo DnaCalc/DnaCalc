@@ -48,6 +48,8 @@ const MIDDLE_COLOR: FieldId = "conditional.midpoint-color";
 const HIGH: FieldId = "conditional.maximum";
 const HIGH_VALUE: FieldId = "conditional.maximum-value";
 const HIGH_COLOR: FieldId = "conditional.maximum-color";
+const BAR_LOW: FieldId = "conditional.bar-minimum";
+const BAR_HIGH: FieldId = "conditional.bar-maximum";
 const BAR_COLOR: FieldId = "conditional.bar-color";
 const BAR_FILL: FieldId = "conditional.bar-fill";
 const ICONS: FieldId = "conditional.icon-set";
@@ -129,12 +131,15 @@ const NUMBER_AT: &str = "Number";
 const PERCENT_AT: &str = "Percent";
 const PERCENTILE_AT: &str = "Percentile";
 
-fn points(end: &str) -> Kind {
-    Kind::DropDown(Choice::plain(&[&[end][..], &[NUMBER_AT, PERCENT_AT, PERCENTILE_AT]].concat()))
+const AUTOMATIC: &str = "Automatic";
+
+fn points(ends: &[&str]) -> Kind {
+    Kind::DropDown(Choice::plain(&[ends, &[NUMBER_AT, PERCENT_AT, PERCENTILE_AT]].concat()))
 }
 
 fn scale_value(state: &State, field: FieldId, value: FieldId) -> Result<ScaleValue, String> {
     let make = match state.choice(field) {
+        Some(AUTOMATIC) => return Ok(ScaleValue::Automatic),
         Some("Lowest value") => return Ok(ScaleValue::Lowest),
         Some("Highest value") => return Ok(ScaleValue::Highest),
         Some(PERCENT_AT) => ScaleValue::Percent,
@@ -152,7 +157,13 @@ fn new_visual_test(state: &State) -> Result<ConditionalTest, String> {
     let high = || scale_value(state, HIGH, HIGH_VALUE);
     let alone = state.flag(ALONE) == Some(true);
     Ok(match state.choice(LOOK) {
-        Some("Data Bar") => ConditionalTest::DataBar { low: low()?, high: high()?, rgb: color(BAR_COLOR)?, bar_only: alone, fill: picked(state, BAR_FILL, BAR_FILLS) },
+        Some("Data Bar") => ConditionalTest::DataBar {
+            low: scale_value(state, BAR_LOW, LOW_VALUE)?,
+            high: scale_value(state, BAR_HIGH, HIGH_VALUE)?,
+            rgb: color(BAR_COLOR)?,
+            bar_only: alone,
+            fill: picked(state, BAR_FILL, BAR_FILLS),
+        },
         Some("Icon Sets") => ConditionalTest::IconSet {
             set: state.choice(ICONS).ok_or("Choose an icon set.")?.to_owned(),
             reverse: state.flag(REVERSE) == Some(true),
@@ -646,13 +657,15 @@ fn new_rule_spec(_: &Target) -> Spec {
                 Field::new(AVERAGE, "&Values that are", Kind::DropDown(names(AVERAGES))),
                 Field::new(REPEATED, "&Values that are", Kind::DropDown(Choice::plain(&["Duplicate", "Unique"]))),
                 Field::new(LOOK, "F&ormat style", Kind::DropDown(Choice::plain(&LOOKS))),
-                Field::new(LOW, "&Minimum", points("Lowest value")).in_group("Lowest"),
+                Field::new(LOW, "&Minimum", points(&["Lowest value"])).in_group("Lowest"),
+                Field::new(BAR_LOW, "&Minimum", points(&[AUTOMATIC, "Lowest value"])).in_group("Lowest"),
                 Field::new(LOW_VALUE, "V&alue", Kind::Edit { max_length: 40 }).in_group("Lowest"),
                 Field::new(LOW_COLOR, "Color", Kind::Color { automatic: "White" }).in_group("Lowest"),
                 Field::new(MIDDLE, "Mid&point", Kind::DropDown(Choice::plain(&[NUMBER_AT, PERCENT_AT, PERCENTILE_AT]))).in_group("Middle"),
                 Field::new(MIDDLE_VALUE, "Val&ue", Kind::Edit { max_length: 40 }).in_group("Middle"),
                 Field::new(MIDDLE_COLOR, "Color", Kind::Color { automatic: "White" }).in_group("Middle"),
-                Field::new(HIGH, "Ma&ximum", points("Highest value")).in_group("Highest"),
+                Field::new(HIGH, "Ma&ximum", points(&["Highest value"])).in_group("Highest"),
+                Field::new(BAR_HIGH, "Ma&ximum", points(&[AUTOMATIC, "Highest value"])).in_group("Highest"),
                 Field::new(HIGH_VALUE, "Valu&e", Kind::Edit { max_length: 40 }).in_group("Highest"),
                 Field::new(HIGH_COLOR, "Color", Kind::Color { automatic: "White" }).in_group("Highest"),
                 Field::new(BAR_COLOR, "&Bar color", Kind::Color { automatic: "White" }),
@@ -695,7 +708,7 @@ fn new_rule_defaults(_: Session, _: &Target, state: &mut State) -> Live<()> {
     for (field, choice) in [
         (LOOK, LOOKS[0]), (LOW, "Lowest value"), (MIDDLE, PERCENTILE_AT), (HIGH, "Highest value"),
         (LOW_COLOR, "FF7128"), (MIDDLE_COLOR, "FFEB84"), (HIGH_COLOR, "FFEF9C"), (BAR_COLOR, "638EC6"),
-        (BAR_FILL, BAR_FILLS[0].0), (ICONS, ICON_SETS[0].0),
+        (BAR_LOW, AUTOMATIC), (BAR_HIGH, AUTOMATIC), (BAR_FILL, BAR_FILLS[0].0), (ICONS, ICON_SETS[0].0),
     ] {
         state.set_choice(field, choice);
     }
@@ -732,6 +745,11 @@ fn takes_second(comparison: ConditionalComparison) -> bool {
 
 fn new_rule_shown(state: &State, field: FieldId) -> bool {
     let all = |looks: &[&str]| state.choice(KIND) == Some("all") && state.choice(LOOK).is_some_and(|look| looks.contains(&look));
+    // The two ends of a color scale and of a data bar have lists of their own, and one field for the number.
+    let takes_number = |scale, bar| {
+        let end = if all(&LOOKS[2..3]) { bar } else { scale };
+        all(&LOOKS[..3]) && matches!(state.choice(end), Some(NUMBER_AT | PERCENT_AT | PERCENTILE_AT))
+    };
     match field {
         OPERATOR => state.choice(KIND) == Some("value"),
         SECOND => {
@@ -742,9 +760,10 @@ fn new_rule_shown(state: &State, field: FieldId) -> bool {
         AVERAGE => state.choice(KIND) == Some("average"),
         REPEATED => state.choice(KIND) == Some("repeated"),
         LOOK => all(&LOOKS),
-        LOW | HIGH => all(&LOOKS[..3]),
-        LOW_VALUE => all(&LOOKS[..3]) && state.choice(LOW) != Some("Lowest value"),
-        HIGH_VALUE => all(&LOOKS[..3]) && state.choice(HIGH) != Some("Highest value"),
+        LOW | HIGH => all(&LOOKS[..2]),
+        BAR_LOW | BAR_HIGH => all(&LOOKS[2..3]),
+        LOW_VALUE => takes_number(LOW, BAR_LOW),
+        HIGH_VALUE => takes_number(HIGH, BAR_HIGH),
         LOW_COLOR | HIGH_COLOR => all(&LOOKS[..2]),
         MIDDLE | MIDDLE_VALUE | MIDDLE_COLOR => all(&LOOKS[1..2]),
         BAR_COLOR | BAR_FILL => all(&LOOKS[2..3]),
@@ -879,13 +898,13 @@ mod tests {
         assert_eq!(new_rule_test(&state), Ok(ConditionalTest::Repeated { unique: true }));
 
         state.set_choice(KIND, "all");
-        for (field, choice) in [(LOOK, "Data Bar"), (LOW, "Lowest value"), (HIGH, "Highest value"), (BAR_COLOR, "638EC6")] {
+        for (field, choice) in [(LOOK, "Data Bar"), (BAR_LOW, AUTOMATIC), (BAR_HIGH, "Highest value"), (BAR_COLOR, "638EC6")] {
             state.set_choice(field, choice);
         }
         for (choice, fill) in BAR_FILLS {
             state.set_choice(BAR_FILL, *choice);
             assert_eq!(new_rule_test(&state), Ok(ConditionalTest::DataBar {
-                low: ScaleValue::Lowest, high: ScaleValue::Highest, rgb: [0x63, 0x8E, 0xC6], bar_only: false, fill: Some(*fill),
+                low: ScaleValue::Automatic, high: ScaleValue::Highest, rgb: [0x63, 0x8E, 0xC6], bar_only: false, fill: Some(*fill),
             }));
         }
 

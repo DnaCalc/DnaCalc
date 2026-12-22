@@ -52,7 +52,8 @@ pub enum ConditionalTest {
     Dates(DatePeriod),
     /// Colors between two or three points, lowest first.
     ColorScale { points: Vec<(ScaleValue, [u8; 3])> },
-    /// A bar from `low` to `high`. Without a `fill` it is a gradient, and nothing is said of values below zero.
+    /// A bar from `low` to `high`. Without a `fill` it is a gradient, and nothing is said of values below zero;
+    /// an end can be automatic only with one.
     DataBar {
         low: ScaleValue,
         high: ScaleValue,
@@ -155,6 +156,9 @@ pub enum ScaleValue {
     Number(f64),
     Percent(f64),
     Percentile(f64),
+    /// Excel's own end of a data bar that has a fill: zero, or the lowest or highest value where that is beyond
+    /// zero. New in 1.26.
+    Automatic,
 }
 
 /// Excel's icon sets, in the order of its `XlIconSet`.
