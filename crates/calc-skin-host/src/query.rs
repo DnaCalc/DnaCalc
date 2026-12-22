@@ -1047,7 +1047,7 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
         } else {
             calc_func::locale::DateSystem::System1900
         };
-        match calc_func::cell_text_localized(profile, system, value, code) {
+        match calc_func::cell_text(profile, system, value, code) {
             Ok(text) => text,
             Err(calc_func::CellFormatError::Unshowable) => "#####".into(),
             Err(calc_func::CellFormatError::NotModelled) => {

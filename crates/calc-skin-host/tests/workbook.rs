@@ -3446,6 +3446,36 @@ fn format_cells_sizes_calculated_numbers_together_with_the_format() {
     assert_eq!(widths(), before_manual, "a stale formula result must not drive resizing");
 }
 
+// A stored format code keeps "." and "," whatever the region: only what it writes is regional.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn stored_number_formats_read_the_same_under_every_region() {
+    for (culture, shown) in [
+        ("en-US", ["45234.57", "45,234.57", "4523456.70%"]),
+        ("en-ZA", ["45234,57", "45\u{a0}234,57", "4523456,70%"]),
+        ("de-DE", ["45234,57", "45.234,57", "4523456,70%"]),
+    ] {
+        let locale = calc_host::FormatProfile::for_culture(culture);
+        let (host, sheet) = workbook_with_options(HostOptions { locale, ..Default::default() });
+        let operator = port(&host);
+        let at = |col| Key(sheet.0, sheet.1, 1, col);
+        for (index, code) in ["0.00", "#,##0.00", "0.00%"].into_iter().enumerate() {
+            let (id, col) = (2 * index as u64 + 1, index as u32 + 1);
+            operator.commit(batch(id, vec![enter(at(col), "=45234567/1000")])).unwrap();
+            while host.advance() {}
+            let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+            operator.commit(format_cells(id + 1, stamp, vec![Area(at(col), at(col))], CellFormatting {
+                number_format: Some(code.into()),
+                ..Default::default()
+            })).unwrap();
+            let sample = ask(&operator, query::FormatSampleFor { at: at(col), number_format: code.into() });
+            assert_eq!(sample.text, shown[index], "{culture} {code}");
+        }
+        let cells = ask(&operator, query::Cells { interest: Interest::Area(Area(at(1), at(3))) }).cells;
+        assert_eq!(cells.iter().map(|cell| cell.text.as_str()).collect::<Vec<_>>(), shown, "{culture}");
+    }
+}
+
 // dc-edciq, Excel 16.0.20625 at 96 dpi. Entering a number in the grid
 // and applying Format Cells to an existing formula are separate operations.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
