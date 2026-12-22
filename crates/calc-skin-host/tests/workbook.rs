@@ -5913,7 +5913,7 @@ fn fill_series_grows_across_a_row_and_stops_before_an_existing_cell() {
         stop: Some(18.0),
         trend: false,
     };
-    operator.commit(revised(2, stamp(), ModelChange::FillSeries { selected, options })).unwrap();
+    operator.commit(revised(2, stamp(), ModelChange::FillSeries { selected, options, lists: Vec::new() })).unwrap();
     let facts = || {
         ask(&operator, query::Cells { interest: Interest::Area(selected) })
             .cells.into_iter().map(|cell| cell.text).collect::<Vec<_>>()
@@ -5922,7 +5922,7 @@ fn fill_series_grows_across_a_row_and_stops_before_an_existing_cell() {
     let before = stamp();
     let trend = FillSeriesOptions { trend: true, ..options };
     assert!(matches!(
-        operator.commit(revised(3, before, ModelChange::FillSeries { selected, options: trend })),
+        operator.commit(revised(3, before, ModelChange::FillSeries { selected, options: trend, lists: Vec::new() })),
         Err(Refusal::NotModelled { owner, .. }) if owner == "dc-s2xup"
     ));
     assert_eq!(facts(), ["2", "6", "18", "keep"]);
@@ -5955,7 +5955,7 @@ fn fill_series_date_units_follow_excel_autofill() {
             stop: None,
             trend: false,
         };
-        operator.commit(revised(2, stamp, ModelChange::FillSeries { selected, options })).unwrap();
+        operator.commit(revised(2, stamp, ModelChange::FillSeries { selected, options, lists: Vec::new() })).unwrap();
         let facts = ask(&operator, query::Cells { interest: Interest::Area(selected) })
             .cells.into_iter().map(|cell| cell.text).collect::<Vec<_>>();
         assert_eq!(facts, expected, "{unit:?}");
@@ -5979,12 +5979,49 @@ fn series_autofill_keeps_existing_cells_when_the_seed_has_a_gap() {
         trend: false,
     };
     assert!(matches!(
-        operator.commit(revised(2, stamp, ModelChange::FillSeries { selected, options })),
+        operator.commit(revised(2, stamp, ModelChange::FillSeries { selected, options, lists: Vec::new() })),
         Err(Refusal::NotModelled { owner, .. }) if owner == "dc-s2xup"
     ));
     let window = ask(&operator, query::Cells { interest: Interest::Area(selected) });
     let filled: Vec<_> = window.cells.into_iter().map(|cell| (cell.at, cell.text)).collect();
     assert_eq!(filled, [(at(1), "1".to_owned()), (at(3), "3".to_owned())]);
+}
+
+/// The user's own lists continue in Series, and order the texts of any level of Sort.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_q4i5y__own_lists_continue_in_series_and_order_a_sort() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let stamp = || operator.ask(query::Summary.request(), BUDGET).unwrap().stamp;
+    let own = vec![["North", "South", "East"].map(str::to_owned).to_vec()];
+    let texts = |area: Area| ask(&operator, query::Cells { interest: Interest::Area(area) }).cells.into_iter()
+        .map(|cell| cell.text).collect::<Vec<_>>();
+    operator.commit(batch(1, vec![enter(at(1, 1), "South"), enter(at(1, 2), "Mon"), enter(at(1, 3), "Item 9")])).unwrap();
+    let options = FillSeriesOptions { in_columns: true, kind: FillSeriesKind::AutoFill, step: 1.0, stop: None, trend: false };
+    let selected = Area(at(1, 1), at(3, 3));
+    operator.commit(revised(2, stamp(), ModelChange::FillSeries { selected, options, lists: own.clone() })).unwrap();
+    assert_eq!(texts(selected), ["South", "Mon", "Item 9", "East", "Tue", "Item 10", "North", "Wed", "Item 11"]);
+
+    let rows = [("b", "East"), ("a", "south"), ("b", "North"), ("a", "East"), ("b", "South"), ("a", "North")];
+    operator.commit(revised(3, stamp(), ModelChange::Clear { areas: vec![selected], what: calc_skin::ClearWhat::All })).unwrap();
+    operator.commit(batch(4, rows.iter().zip(1..).flat_map(|((team, region), row)| {
+        [enter(at(row, 1), team), enter(at(row, 2), region)]
+    }).collect())).unwrap();
+    let area = Area(at(1, 1), at(6, 2));
+    let sort = |id, orders| operator.commit(revised(id, stamp(), ModelChange::SortRows {
+        selected: area,
+        keys: [0, 1].map(|column| calc_skin::RowSort { column, descending: false }).to_vec(),
+        header: false,
+        case_sensitive: false,
+        orders,
+    }));
+    sort(5, vec![Vec::new(), own[0].clone()]).unwrap();
+    assert_eq!(texts(area), ["a", "North", "a", "south", "a", "East", "b", "North", "b", "South", "b", "East"]);
+    // A text that is not in the list stops the sort.
+    let refused = sort(6, vec![own[0].clone()]);
+    assert!(matches!(&refused, Err(Refusal::Excel { reason }) if reason.contains("custom list")), "{refused:?}");
 }
 
 /// A-068: Group and Ungroup add and remove one outline level on whole rows or columns in one edit.

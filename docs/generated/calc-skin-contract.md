@@ -1261,7 +1261,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `PasteCopied` | `copy: u64`, `to: Area`, `contents: PasteContents` | 1.0 |  |  |
 | `FillRange` | `selected: Area`, `direction: FillDirection` | 1.0 |  |  |
 | `ExtendFill` | `from: Area`, `to: Area`, `invert_series?: bool`, `lists?: Vec<Vec<String>>` | 1.0 |  | Extends selected seed cells into an adjoining area using the workbook's AutoFill behavior. |
-| `FillSeries` | `selected: Area`, `options: FillSeriesOptions` | 1.0 |  |  |
+| `FillSeries` | `selected: Area`, `options: FillSeriesOptions`, `lists?: Vec<Vec<String>>` | 1.0 |  |  |
 | `FlashFill` | `selected: Area` | 1.0 |  |  |
 | `SetColumnsHidden` | `sheet: Sheet`, `bands: Vec<(u32, u32)>`, `hidden: bool` | 1.0 |  |  |
 | `SetRowsHidden` | `sheet: Sheet`, `bands: Vec<(u32, u32)>`, `hidden: bool` | 1.0 |  |  |
@@ -1297,7 +1297,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `SetSideBorder` | `selected: Area`, `side: BorderSide` | 1.0 |  |  |
 | `SetHorizontalBorders` | `selected: Area`, `top: bool`, `bottom: BorderStroke` | 1.0 |  |  |
 | `RefreshPivot` | `at: Key`, `expected: Stamp` | 1.0 |  | Refresh the workbook cache used by the PivotTable at this cell. |
-| `SortRows` | `selected: Area`, `keys: Vec<RowSort>`, `header: bool`, `case_sensitive: bool` | 1.0 |  | Sort a selected rectangle by its relative columns, using workbook values. |
+| `SortRows` | `selected: Area`, `keys: Vec<RowSort>`, `header: bool`, `case_sensitive: bool`, `orders?: Vec<Vec<String>>` | 1.0 |  | Sort a selected rectangle by its relative columns, using workbook values. |
 | `SortOnTop` | `selected: Area`, `at: Key`, `by: CellFilter` | 1.17 |  | Put the rows that show the same fill, font color or icon as `at` above the others. |
 | `RewriteFormula` | `at: Key`, `expected_old: String`, `new_text: String` | 1.0 |  |  |
 | `ReplaceReference` | `at: Key`, `expected_old: String`, `occurrence: OperandSpan`, `with: String` | 1.0 |  | Replace one explicitly chosen scalar reference. |

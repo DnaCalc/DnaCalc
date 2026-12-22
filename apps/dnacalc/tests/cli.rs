@@ -2204,3 +2204,41 @@ fn dc_1vsn6_7_skin_validate_checks_an_arrangement_against_the_view_files_beside_
     let (result, _, _) = dnacalc(&["skin", "validate", &view, "--json"]);
     assert_eq!(result["document"]["id"], "custom.ledger");
 }
+
+/// dc-1vsn6.7 item 9. Native-only: runs the command line on files.
+#[test]
+fn dc_1vsn6_7_skin_validate_checks_a_deployment_with_the_views_it_brings() {
+    let example = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/guide/skinning/examples/loan-desk.dnadeployment.json");
+    let (result, code, text) = dnacalc(&["skin", "validate", example, "--json"]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(result["schema"], "dna.deployment/1");
+    assert_eq!(result["bundled_views"], serde_json::json!(["custom.loan-desk"]));
+    assert_eq!(result["locked"], true);
+
+    // An arrangement that names a view the deployment does not bring is refused at that name.
+    let mut document: Value = serde_json::from_str(&std::fs::read_to_string(example).unwrap()).unwrap();
+    document["arrangement"]["views"][1] = "custom.loan-dask".into();
+    document["arrangement"]["first"] = "classic".into();
+    let path = temp("desk.dnadeployment.json");
+    std::fs::write(&path, document.to_string()).unwrap();
+    let (result, code, text) = dnacalc(&["skin", "validate", &path, "--json"]);
+    assert_eq!(code, 2, "{text}");
+    assert_eq!(result["faults"][0]["path"], "arrangement.views[1]");
+    assert!(text.contains("bundled_views gives custom.loan-desk"), "{text}");
+
+    // A fault inside a bundled view is named under bundled_views.
+    document["arrangement"]["views"][1] = "custom.loan-desk".into();
+    document["bundled_views"][0]["stage"]["block"] = "gauge".into();
+    std::fs::write(&path, document.to_string()).unwrap();
+    let (result, code, text) = dnacalc(&["skin", "validate", &path, "--json"]);
+    assert_eq!(code, 2, "{text}");
+    assert_eq!(result["faults"][0]["path"], "bundled_views[0].stage.block", "{text}");
+
+    let (_, code, text) = dnacalc(&["skin", "validate", example, "--workbook", example]);
+    assert_eq!(code, 2);
+    assert!(text.contains("--workbook and --views do not go with it"), "{text}");
+
+    let (schema, code, _) = dnacalc(&["skin", "schema", "dna.deployment/1", "--json"]);
+    assert_eq!(code, 0);
+    assert_eq!(schema["title"], "dna.deployment/1");
+}

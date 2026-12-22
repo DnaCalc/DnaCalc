@@ -1059,8 +1059,8 @@ valid: true                                               <span class="c"># exit
   <div class="tw"><table>
     <thead><tr><th>File or command</th><th>What it holds</th></tr></thead>
     <tbody>
-      <tr><td><code>schemas/dna.view-1.schema.json</code>, <code>dna.arrangement-1</code>, <code>dna.skin-1</code>, <code>dna.page-1</code><br><code>dnacalc skin schema dna.view/1</code></td><td>One JSON Schema (draft 2020-12) per kind of document: members, which are required, defaults, the names also read (<code>Stack</code> for <code>stack</code>) and the <code>kind</code> tag of a page node. Each lists under <code>x-dna-semantic</code> what a schema cannot decide.</td></tr>
-      <tr><td><code>catalogue.json</code><br><code>dnacalc skin catalogue</code></td><td>Every block with its regions, properties, slots, commands, states and an example; every command with its label, arguments, the condition it runs under, the state it shows, its keys with their layer, and its Office id; the panels; the key layers in the order they win; a minimal document for each region; and what a set of broken documents is refused for.</td></tr>
+      <tr><td><code>schemas/dna.view-1.schema.json</code>, <code>dna.arrangement-1</code>, <code>dna.skin-1</code>, <code>dna.page-1</code>, <code>dna.deployment-1</code><br><code>dnacalc skin schema dna.view/1</code></td><td>One JSON Schema (draft 2020-12) per kind of document: members, which are required, defaults, the names also read (<code>Stack</code> for <code>stack</code>) and the <code>kind</code> tag of a page node. Each lists under <code>x-dna-semantic</code> what a schema cannot decide.</td></tr>
+      <tr><td><code>catalogue.json</code><br><code>dnacalc skin catalogue</code></td><td>Every block with its regions, properties, slots, commands, states and an example; every command with its label, what it does on screen (<code>does</code>, one line; written for the window's general commands so far, and the generated index says for how many), arguments, the condition it runs under, the state it shows, its keys with their layer, and its Office id; the panels; the key layers in the order they win; a minimal document for each region; and what a set of broken documents is refused for.</td></tr>
       <tr><td><code>docs/generated/skin-catalogue.md</code></td><td>The same as tables, for reading.</td></tr>
       <tr><td><code>examples/minimal/</code></td><td>The smallest document that fills each region: stage, bridge, chrome, sheet tabs, status, dock and page.</td></tr>
     </tbody>
@@ -1071,7 +1071,7 @@ valid: true                                               <span class="c"># exit
   <span class="k">"exit"</span>: <span class="n">2</span>,
   <span class="k">"faults"</span>: [ { <span class="k">"path"</span>: <span class="s">"root.children[0].children[1].component"</span>,
                 <span class="k">"reason"</span>: <span class="s">"Page part rate names the unknown component gauge"</span> } ] }</pre>
-  <p class="src"><code>cargo xtask skin-reference --write</code> writes the four schemas and the catalogue; <code>--check</code> fails when a definition, a block or a command changed and they were not written again, when a shipped example is refused by its schema or by the runtime, or when one of the broken documents is accepted or refused somewhere else.</p>
+  <p class="src"><code>cargo xtask skin-reference --write</code> writes the five schemas and the catalogue; <code>--check</code> fails when a definition, a block or a command changed and they were not written again, when a shipped example is refused by its schema or by the runtime, or when one of the broken documents is accepted or refused somewhere else.</p>
 
   <h3>Bind cells: anchors <span class="st built">Built</span></h3>
   <p>A part reads and writes a workbook through a binding: <code>{ "anchor": …, "address": … }</code>. The anchor is the workbook's own name for a source, kept in the workbook file; it follows the cells when rows are inserted. The address is what the author saw. Both must name the same source or the part is refused. You never invent an anchor. The workbook gives you one:</p>
@@ -1116,6 +1116,8 @@ saved: {"bytes":6941,"path":"Loan-bound.xlsx"}</pre>
         <span class="k">"bind"</span>: { <span class="k">"value"</span>: { <span class="k">"anchor"</span>: <span class="s">"00000000-0000-0000-0000-000000000004"</span>, <span class="k">"address"</span>: <span class="s">"Loan!B4"</span> } } } ] } } },
   <span class="k">"keymap"</span>: { <span class="k">"profile"</span>: <span class="s">"excel-365-win-en-us"</span>, <span class="k">"bindings"</span>: [
     { <span class="k">"when"</span>: <span class="s">"view:custom.loan-desk &amp;&amp; !editing"</span>, <span class="k">"chord"</span>: <span class="s">"Ctrl+Shift+K"</span>, <span class="k">"command"</span>: <span class="s">"calc.calculate"</span> } ] } }</pre>
+  <p>A page's <code>input</code> says when what was typed is written. In a text field every keystroke is kept as a draft and nothing is written yet. With <code>"live"</code> (the default) Enter in the field writes that one input; leaving the field does not write, and the draft stays in the field. A checkbox, a choice list, a slider and a stepper write as soon as the person changes them. With <code>"batched"</code> nothing is written by Enter or by a change: the page shows <b>Apply inputs</b> and <b>Discard</b> below its parts, and Apply writes all drafts as one change (<code>page.apply-inputs</code>, <code>page.discard-inputs</code>). Escape in a field takes back what was typed in that field. <span class="src">Read from <code>dna-kit</code> (<code>page/editor.rs</code>, <code>page/input.rs</code>); Enter on a live page was seen in Chrome, leaving a field and a batched page were not.</span></p>
+  <p>While the focus is in a field (a page's input, or any text box, list or editable text) a key belongs to the field. Only a chord with Alt reaches the keymap from there, and Escape from a page's input; so <code>Ctrl+Shift+K</code> above does nothing while the person types in Annual rate and runs once the focus is on the page itself. This holds for every chord, not only for keys that type text, and no <code>when</code> changes it: a condition is looked at only after the key has reached the keymap. Give a key that must work from a field an Alt chord, or put the command on a toolbar button.</p>
   <p>Check it with the workbook it is for. Every binding is checked, and a grid's <code>sheet</code> must be in the workbook. A refusal names each place and what to run:</p>
 <pre><span class="c">$</span> dnacalc skin validate loan-desk.dnaview.json --workbook Loan.xlsx
 dnacalc: loan-desk.dnaview.json: pages.desk.root.children[0].bind.value · Loan!B2: the workbook has no anchor
@@ -1130,7 +1132,24 @@ dnacalc: loan-desk.dnaview.json: pages.desk.root.children[0].bind.value · Loan!
     <li><h4>View menu, <em>Arrange views…</em></h4><p>Under <em>From a file</em>, import the view document, then the arrangement. The file names do not matter; the window reads <code>schema</code>. The summary line says what the window will offer.</p></li>
     <li><h4>Apply</h4><p>The view is in the View menu at once. The window opens on <code>first</code> from the next time it opens. The person's views are kept by the browser for the page's address, or in the desktop profile.</p></li>
   </ol>
-  <p>An installation gives every window the same views with a <code>dna.deployment/1</code> document that holds the arrangement and the view documents under <code>bundled_views</code> (<code>dnacalc serve --deployment &lt;file&gt;</code>, or <code>dnacalc-deployment.json</code> beside the program; see <code>apps/PACKAGING.md</code>).</p>
+  <p>An installation gives every window the same views with a <code>dna.deployment/1</code> document that holds the arrangement and the view documents under <code>bundled_views</code> (<code>dnacalc serve --deployment &lt;file&gt;</code>, or <code>dnacalc-deployment.json</code> beside the program). <code>examples/loan-desk.dnadeployment.json</code> is one: the arrangement and the view above in one file, with <code>locked</code> set. Its members:</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Member</th><th>What it says</th></tr></thead>
+    <tbody>
+      <tr><td><code>revision</code></td><td>Names this state of the installation; not blank. A person's own arrangement replaces the installation's only when it was made for the same revision, so a new revision starts everyone from the installation's again.</td></tr>
+      <tr><td><code>arrangement</code></td><td>A whole <code>dna.arrangement/1</code>. It may name DNA Calc's own views and the ones under <code>bundled_views</code>.</td></tr>
+      <tr><td><code>locked</code></td><td>The window offers exactly these views. Nothing the person saved and nothing in a workbook adds to them. If none can open, the window says so and shows nothing else. A locked deployment needs an arrangement.</td></tr>
+      <tr><td><code>bundled_views</code></td><td>Whole <code>dna.view/1</code> documents, no id twice.</td></tr>
+    </tbody>
+  </table></div>
+<pre><span class="c">$</span> dnacalc skin validate loan-desk.dnadeployment.json
+arrangement: loan-desk
+bundled_views: ["custom.loan-desk"]
+locked: true
+revision: 2026-12
+schema: dna.deployment/1
+valid: true</pre>
+  <p><code>skin validate</code> checks the arrangement, every bundled view against the installation, and that each view the arrangement names is there. It does not take <code>--workbook</code>: a deployment names no workbook, so check each view's bindings with the view's own file. Where a served page or a desktop program looks for the document is in <code>apps/PACKAGING.md</code>, which is outside this kit.</p>
   <p>What you see then, for <code>examples/loan-desk.dnaview.json</code> and <code>examples/loan-desk.dnaarrangement.json</code> on <code>examples/Loan.xlsx</code>. A fresh author wrote the two from this guide, the catalogue, the schemas and the command line alone, and they are imported as they stand:</p>
   <ul>
     <li>The title bar with the View menu, <em>Go to</em> and <em>Help</em> stays in every view, so a person can always switch and reach <em>Arrange views…</em>. Everything below it is the document's.</li>

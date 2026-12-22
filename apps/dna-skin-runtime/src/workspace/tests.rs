@@ -294,3 +294,35 @@ fn dc_95izh__what_is_saved_names_only_what_is_there() {
     mine.views = vec![view("custom.mine")];
     assert_eq!(check(&mine, None, &registered), Ok(()));
 }
+
+#[test]
+fn dc_1vsn6_7__a_deployment_is_checked_with_its_views_before_it_ships() {
+    use crate::blocks::{BlockSpec, Blocks, Region};
+    let mut blocks = Blocks::standard();
+    let mut page = BlockSpec::new("page", "Page", &[Region::Stage]).example(serde_json::json!({}), serde_json::json!({ "page": "home" }));
+    page.props_schema = crate::blocks::props(&[("page", "string")], &["page"]);
+    blocks.register(page).unwrap();
+    let known = crate::view::Known::blocks(&blocks);
+    let source = |views: &str, bundled: &ViewManifest| {
+        format!(
+            r#"{{"schema":"dna.deployment/1","revision":"r1","arrangement":{{"schema":"dna.arrangement/1","id":"desk","name":"Desk","views":{views},"first":"classic","switch":true,"configure":false}},"bundled_views":[{}]}}"#,
+            serde_json::to_string(bundled).unwrap()
+        )
+    };
+    let good = view("custom.desk");
+    let read = deployment_faults(&source(r#"["classic","custom.desk"]"#, &good), known).expect("a deployment that names its own view");
+    assert_eq!(read.bundled_views.len(), 1);
+
+    let faults = deployment_faults(&source(r#"["classic","custom.dask"]"#, &good), known).unwrap_err();
+    assert_eq!(faults.len(), 1);
+    assert_eq!(faults[0].path, "arrangement.views[1]");
+    assert!(faults[0].reason.contains("custom.desk"), "{}", faults[0].reason);
+
+    let mut broken = good.clone();
+    broken.id = id("desk");
+    let faults = deployment_faults(&source(r#"["classic"]"#, &broken), known).unwrap_err();
+    assert!(faults.iter().all(|fault| fault.path.starts_with("bundled_views[0]")), "{faults:?}");
+
+    let faults = deployment_faults(r#"{"schema":"dna.deployment/1","revision":" "}"#, known).unwrap_err();
+    assert_eq!(faults[0].path, "revision");
+}
