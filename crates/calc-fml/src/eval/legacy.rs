@@ -561,7 +561,12 @@ pub fn display_legacy_formula(text: &str) -> String {
     shown
 }
 
-fn apply_readback_edits(text: &str, mut edits: Vec<(usize, usize, &str)>) -> Option<String> {
+/// `text` with each edit's units, from its first to the one before its second, replaced. The
+/// positions are a syntax token's: UTF-16 units, not bytes of `text`.
+pub(super) fn apply_readback_edits(
+    text: &str,
+    mut edits: Vec<(usize, usize, &str)>,
+) -> Option<String> {
     if edits.is_empty() {
         return Some(text.to_owned());
     }
