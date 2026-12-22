@@ -82,9 +82,9 @@ NETWORKDAYS.INTL	Information logic and dates	ticked	neon				ticked by rule.py be
 WORKDAY	Information logic and dates	ticked	neon				ticked by rule.py before 2026-12-22: Neon: leave, special-casing none (S18-information-logic-and-dates)
 WORKDAY.INTL	Information logic and dates	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (15-information-logic-and-dates)
 INFO	Session and clock	repair	astra			dc-mdn6p.6	rework, special-casing none: Needs application-session worksheet count and current-directory facts. See docs/research/function-sweep-2026-12/money.md
-NOW	Session and clock	open				dc-mdn6p.6	was missing from the old list
-TODAY	Session and clock	open				dc-mdn6p.6	was missing from the old list
-RAND	Session and clock	open				dc-mdn6p.6	was missing from the old list
+NOW	Session and clock	check	claude			dc-mdn6p.6	read as reasonable, no special-casing: the call's clock (the whole day for TODAY), refused without a clock
+TODAY	Session and clock	check	claude			dc-mdn6p.6	read as reasonable, no special-casing: the call's clock (the whole day for TODAY), refused without a clock
+RAND	Session and clock	check	claude			dc-mdn6p.6	read as reasonable, no special-casing: one draw of the caller's random source, refused without one
 PV	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T07-time-value-and-cash-flow)
 FV	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22: Neon: check, special-casing none (T07-time-value-and-cash-flow)
 PMT	Time value and cash flow	ticked	neon				ticked by rule.py before 2026-12-22: Neon: tidy, special-casing none (T07-time-value-and-cash-flow)
@@ -513,7 +513,7 @@ LET	LET and LAMBDA	repair	astra			dc-mdn6p.21	rework, special-casing clear: Bind
 LAMBDA	LET and LAMBDA	repair	astra			dc-mdn6p.21	rework, special-casing doubtful: Dual body execution and synchronous invocation cannot reliably preserve suspended work. `R:3760–3867` See docs/research/function-sweep-2026-12/eval.md
 MAP	LET and LAMBDA	repair	astra			dc-mdn6p.21	rework, special-casing clear: F2 loses a child and callback-cell admission rejects valid scalar interpretations. `R:3786`, `C/lambda_helpers.rs:188–205` See docs/research/function-sweep-2026-12/eval.md
 REDUCE	LET and LAMBDA	repair	astra			dc-mdn6p.21	rework, special-casing clear: Accumulator exposure uses timing and read-history heuristics, with a status-order failure. `C/lambda_helpers.rs:686–712` See docs/research/function-sweep-2026-12/eval.md
-ISOMITTED	LET and LAMBDA	open				dc-mdn6p.21	was missing from the old list
+ISOMITTED	LET and LAMBDA	check	claude			dc-mdn6p.21	read as reasonable, no special-casing: whether the prepared argument is missing
 COTH	Elementary	ticked	claude	astra	720c3a5e594964d872d668079cabb2a90484f979	dc-mdn6p.22	crates/calc-func/src/ported/coth.rs:4-12 takes the reciprocal of TANH and returns #DIV/0! for a zero divisor. crates/calc-func/src/catalogue/math.rs:156-170 preserves the input sign under raised floating-point status and flushes subnormals only on the ordinary path. The same rule covers both signs across the subnormal range.
 TANH	Elementary	ticked	claude	astra	720c3a5e594964d872d668079cabb2a90484f979	dc-mdn6p.22	crates/calc-func/src/ported/tanh.rs:3-12 uses paired expm1 values below |x| = 1 to avoid cancellation, then SINH/COSH for larger magnitudes. The sign and subnormal handling in crates/calc-func/src/catalogue/math.rs:203-212 follows the shared floating-point status and result policies. No branch singles out a recorded argument.
 ABS	Elementary	ticked	neon	astra	720c3a5e594964d872d668079cabb2a90484f979	dc-mdn6p.22	crates/calc-func/src/catalogue/rounding.rs:141-154 removes the sign in both paths. The separate path preserves Excel's overflow encoding for every qualified overflow number. Ordinary values use shared numeric coercion, and crates/calc-catalogue/src/rounding.rs:78-81 retains subnormal magnitudes.
@@ -522,10 +522,10 @@ FACT	Elementary	check	neon			dc-mdn6p.22	read as reasonable, no special-casing; 
 FACTDOUBLE	Elementary	check	neon			dc-mdn6p.22	read as reasonable, no special-casing; 1 known wrong answer
 JIS	Add-in, web and outside	deferred				dc-mdn6p.23	left out by the owner
 EUROCONVERT	Add-in, web and outside	check	astra			dc-mdn6p.23	check, special-casing none: Fixed-rate conversion is coherent, while quotient precision and additional host contexts need validation. See docs/research/function-sweep-2026-12/money.md
-IMAGE	Add-in, web and outside	open				dc-mdn6p.23	was missing from the old list
-WEBSERVICE	Add-in, web and outside	open				dc-mdn6p.23	was missing from the old list
-CALL	Add-in, web and outside	open				dc-mdn6p.23	was missing from the old list
-REGISTER.ID	Add-in, web and outside	open				dc-mdn6p.23	was missing from the old list
+IMAGE	Add-in, web and outside	check	claude			dc-mdn6p.23	repaired by claude: alt_text takes a number's General text, and sizing, height and width read text by the worksheet's own rule instead of Rust's parser, which took inf and nan; the rest read as reasonable
+WEBSERVICE	Add-in, web and outside	check	claude			dc-mdn6p.23	read as reasonable, no special-casing: the URL rules, the fetch through the host's route, the reply's status and body rules in crates/calc-func/src/fetch.rs
+CALL	Add-in, web and outside	check	claude			dc-mdn6p.23	read as reasonable, no special-casing: refused at entry in a worksheet formula, as Excel refused all 38 measured (dc-gh22)
+REGISTER.ID	Add-in, web and outside	check	claude			dc-mdn6p.23	read as reasonable, no special-casing: refused at entry in a worksheet formula, as Excel refused all 38 measured (dc-gh22)
 COPILOT	Add-in, web and outside	deferred				dc-mdn6p.23	left out by the owner
 DETECTLANGUAGE	Add-in, web and outside	deferred				dc-mdn6p.23	left out by the owner
 PY	Add-in, web and outside	deferred				dc-mdn6p.23	left out by the owner
