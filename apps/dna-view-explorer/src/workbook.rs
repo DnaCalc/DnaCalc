@@ -2,7 +2,9 @@
 
 use super::{Explorer, refusal_reason};
 use calc_skin::query::TrialFor;
-use calc_skin::{Batch, Change, ModelChange, Refusal, Trial, WorkbookId, address};
+use calc_skin::{
+    Batch, CallerSnapshot, Change, ModelChange, Provenance, RawValue, Refusal, Trial, WorkbookId, address, grid::Key,
+};
 use dna_formula_ui::web::serial_clock;
 use dna_kit::commands::CommandId;
 use dna_kit::{
@@ -71,7 +73,7 @@ fn commands(session: Session) -> Vec<ViewCommand> {
     vec![
         ViewCommand::global(
             OPEN,
-            "Open Formula Explorer",
+            "Explore formula",
             &["Shift+F3", "Alt+Shift+E"],
             move |_| {
                 let at = session.active().ok_or("Select a workbook cell.")?;
@@ -130,6 +132,45 @@ fn commands(session: Session) -> Vec<ViewCommand> {
     ]
 }
 
+/// How many of the caller's inputs the pane names. A formula can read whole columns.
+const INPUTS: usize = 6;
+
+/// The cell with the name of its sheet, which the snapshot holds.
+fn place(caller: &CallerSnapshot, at: Key) -> String {
+    let sheet = caller.sheets.iter()
+        .find(|sheet| sheet.sheet.0 == at.0 && sheet.sheet.1 == at.1)
+        .map_or("", |sheet| sheet.name.as_str());
+    format!("{sheet}!{}{}", address::column_letters(at.3), at.2)
+}
+
+/// The cells the formula read when it was opened, with the values the trial calculates with.
+fn inputs(caller: &CallerSnapshot) -> Option<String> {
+    let mut shown: Vec<_> = caller.precedents.iter().take(INPUTS).map(|input| {
+        let address = if (input.at.0, input.at.1) == (caller.at.0, caller.at.1) {
+            format!("{}{}", address::column_letters(input.at.3), input.at.2)
+        } else {
+            place(caller, input.at)
+        };
+        let value = match &input.shown.value {
+            RawValue::Blank => "empty".into(),
+            RawValue::Text(_) => format!("\"{}\"", input.shown.value.display()),
+            value => value.display(),
+        };
+        let held = match input.shown.provenance {
+            Provenance::AsSaved => " (saved value)",
+            Provenance::Stale { .. } => " (previous calculation)",
+            Provenance::Refused { .. } => " (calculation refused)",
+            _ => "",
+        };
+        format!("{address} = {value}{held}")
+    }).collect();
+    let more = caller.precedents.len().saturating_sub(INPUTS);
+    if more > 0 {
+        shown.push(format!("{more} more"));
+    }
+    (!shown.is_empty()).then(|| format!("Reads {}", shown.join(", ")))
+}
+
 fn mount(session: Session, side: DockSide) -> AnyView {
     if side != DockSide::Right {
         return ().into_any();
@@ -162,14 +203,12 @@ fn mount(session: Session, side: DockSide) -> AnyView {
             }
             let status = RwSignal::new("Ready");
             let mut caller = String::new();
+            let mut read = None;
             let body = match panel {
                 Panel::Ready(_, trial) => {
                     if let Some(snapshot) = &trial.caller {
-                        let at = snapshot.at;
-                        let sheet = snapshot.sheets.iter()
-                            .find(|sheet| sheet.sheet.0 == at.0 && sheet.sheet.1 == at.1)
-                            .map_or("", |sheet| sheet.name.as_str());
-                        caller = format!("{sheet}!{}{}", address::column_letters(at.3), at.2);
+                        caller = place(snapshot, snapshot.at);
+                        read = inputs(snapshot);
                     }
                     Explorer::mount(FormulaContext {
                         port: Rc::new(session),
@@ -201,10 +240,45 @@ fn mount(session: Session, side: DockSide) -> AnyView {
                         <button type="button" data-command=CLOSE
                             on:click=move |_| { let _ = session.command(CLOSE); }>"Close"</button>
                     </header>
+                    {read.map(|read| view! { <p class="dna-explorer-inputs" data-dnacalc="explorer-inputs">{read}</p> })}
                     {body}
                     <span role="status">{move || status.get()}</span>
                 </aside>
             }.into_any()
         }}
     }.into_any()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use calc_skin::{CalcGeneration, CallerSheet, Revision, Shown, SnapshotCell, grid::Sheet};
+
+    #[test]
+    fn dc_h33jn__the_pane_names_the_callers_inputs_and_what_was_not_calculated() {
+        let input = |at, value, provenance| SnapshotCell { at, shown: Shown { value, provenance } };
+        let number = |value: f64| RawValue::Number { bits: value.to_bits() };
+        let mut caller = CallerSnapshot {
+            at: Key(1, 1, 3, 1),
+            stamp: calc_skin::Stamp {
+                workbook: WorkbookId(1), model: Revision(0), view: Revision(0), calc: CalcGeneration(0),
+            },
+            date_1904: false,
+            precedents: vec![
+                input(Key(1, 1, 1, 1), number(1.0), Provenance::Literal),
+                input(Key(1, 1, 2, 1), RawValue::Blank, Provenance::Empty),
+                input(Key(2, 1, 4, 28), number(2.5), Provenance::AsSaved),
+            ],
+            sheets: vec![
+                CallerSheet { sheet: Sheet(1, 1), name: "Sheet1".into() },
+                CallerSheet { sheet: Sheet(2, 1), name: "Rates".into() },
+            ],
+        };
+        assert_eq!(place(&caller, caller.at), "Sheet1!A3");
+        assert_eq!(inputs(&caller).unwrap(), "Reads A1 = 1, A2 = empty, Rates!AB4 = 2.5 (saved value)");
+        caller.precedents = (1..=9).map(|row| input(Key(1, 1, row, 2), number(0.0), Provenance::Literal)).collect();
+        assert!(inputs(&caller).unwrap().ends_with("B6 = 0, 3 more"));
+        caller.precedents.clear();
+        assert_eq!(inputs(&caller), None);
+    }
 }
