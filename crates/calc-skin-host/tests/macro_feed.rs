@@ -136,7 +136,7 @@ fn dc_a1r06__a_page_scroll_report_is_what_a_macro_reads_as_the_window_scroll() {
     let id = session.borrow().host().sheets()[0].id();
     let sheet = calc_skin::grid::Sheet::of(id);
     let report = |row, column, seq| {
-        request(&page, seq, WorkbookRequest::ReportScroll { sheet, row, column, client_seq: seq })
+        request(&page, seq, WorkbookRequest::ReportScroll { sheet, row, column, client_seq: seq, workbook: None })
     };
     assert_eq!(report(40, 3, 10), Message::WorkbookReply(WorkbookReply::Accepted));
     assert!(matches!(report(2, 2, 10), Message::Failure(_)), "an older report is refused");
@@ -182,7 +182,7 @@ fn dc_svebc__a_selection_change_handler_calling_the_page_gets_a_refusal_not_a_pa
     impl WorkbookEventObserver for Calls {
         fn selection_changed(&self, _: &mut HostSession, _: calc_host::value::SheetId, _: &[calc_host::value::GridArea]) -> Result<(), String> {
             let page = self.page.borrow().clone().expect("the page is set");
-            let reply = request(&page, 90, WorkbookRequest::ReportScroll { sheet: self.sheet, row: 5, column: 5, client_seq: 90 });
+            let reply = request(&page, 90, WorkbookRequest::ReportScroll { sheet: self.sheet, row: 5, column: 5, client_seq: 90, workbook: None });
             self.replies.borrow_mut().push(reply);
             Ok(())
         }

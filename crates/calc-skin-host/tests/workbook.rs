@@ -5684,7 +5684,8 @@ fn a_settled_scroll_report_is_kept_by_the_runtime() {
     let host = SkinHost::attach(runtime, issued, false, HostProfile::new(HostKind::local())).unwrap();
     let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
     page.welcome().unwrap();
-    let report = |row, column, client_seq| {
+    let shown = page.ask(query::CalcState.request(), BUDGET).unwrap().stamp.workbook;
+    let report = |row, column, client_seq, workbook| {
         let reply = page.handle(Packet {
             envelope: Envelope::new(
                 client_seq,
@@ -5693,16 +5694,19 @@ fn a_settled_scroll_report_is_kept_by_the_runtime() {
                     row,
                     column,
                     client_seq,
+                    workbook,
                 }),
             ),
             bytes: None,
         });
         reply.envelope.message
     };
-    assert_eq!(report(40, 3, 1), Message::WorkbookReply(WorkbookReply::Accepted));
+    assert_eq!(report(40, 3, 1, Some(shown)), Message::WorkbookReply(WorkbookReply::Accepted));
     assert_eq!(shared.borrow().host().sheet_view(sheet_id).unwrap().top_left, Some((40, 3)));
     // An older report does not move it back.
-    assert!(matches!(report(2, 2, 1), Message::Failure(_)));
+    assert!(matches!(report(2, 2, 1, None), Message::Failure(_)));
+    // Nor does one that left the page for a workbook that has closed since.
+    assert!(matches!(report(9, 9, 2, Some(calc_skin::WorkbookId(shown.0 + 1))), Message::Failure(_)));
     assert_eq!(shared.borrow().host().sheet_view(sheet_id).unwrap().top_left, Some((40, 3)));
 }
 
@@ -6041,7 +6045,7 @@ fn a_page_attached_to_a_window_reports_scroll_to_that_window() {
         let reply = page.handle(Packet {
             envelope: Envelope::new(
                 client_seq,
-                Message::WorkbookRequest(WorkbookRequest::ReportScroll { sheet: Sheet::of(sheet_id), row, column, client_seq }),
+                Message::WorkbookRequest(WorkbookRequest::ReportScroll { sheet: Sheet::of(sheet_id), row, column, client_seq, workbook: None }),
             ),
             bytes: None,
         });
@@ -6092,7 +6096,7 @@ fn a_reconnected_page_is_told_where_its_window_was_scrolled() {
         send(&page, 1, WorkbookRequest::AskScroll { sheet }),
         Message::WorkbookReply(WorkbookReply::Scroll { sheet, row: 1, column: 1, zoom: 100 })
     );
-    send(&page, 2, WorkbookRequest::ReportScroll { sheet, row: 40, column: 3, client_seq: 1 });
+    send(&page, 2, WorkbookRequest::ReportScroll { sheet, row: 40, column: 3, client_seq: 1, workbook: None });
     // The page reloads: a new connection, a new host, the same runtime.
     drop(page);
     drop(first);
