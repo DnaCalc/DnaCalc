@@ -802,7 +802,7 @@ impl WorkbookAutomation {
                     formatted.remove(&at);
                     if let (Some(input), Some((text, format))) = (&input, format) {
                         let edits = vec![CellEdit::Set { at, input: input.clone() }];
-                        formatted.insert(at, crate::TypedEntry { text, format, edits });
+                        formatted.insert(at, crate::TypedEntry { text, format, edits, route: crate::EntryRoute::Entered });
                     }
                     let edit = match input {
                         Some(input @ CellInput::Formula(_)) => {
@@ -1289,7 +1289,7 @@ fn text_put(
         return Ok((Some(cell_text(units)?), None));
     };
     let environment = crate::entry::us_english(&typed, *environment);
-    if let Some(fraction) = crate::entry_format::as_fraction(&typed, format)
+    if let Some(fraction) = crate::entry_format::as_fraction(&typed, format, crate::EntryRoute::Entered)
         && let Ok((input @ Some(CellInput::Number(_)), format)) =
             crate::entry::program_entry(&fraction, &environment)
     {
@@ -1299,7 +1299,7 @@ fn text_put(
         Ok((input, format)) => Ok((input, Some(format))),
         Err(crate::entry::EntryRefusal::NumberShaped { .. }) => Err(AutoError::not_modelled(
             "Range.Value text that may read as a number, date or formula (E11)",
-            "dc-g0n31",
+            "dc-r6b20",
         )),
         Err(refusal) => Err(AutoError::not_modelled(
             format!("Range.Value text Excel's entry would not take: {refusal}"),

@@ -309,6 +309,48 @@ pub fn entry_text(input: Option<&CellInput>) -> String {
     }
 }
 
+/// The text of the cell `at` as Excel edits, finds and replaces it: [`entry_text`], with a percentage as `50%`
+/// and a date or a time in the region's short date and long time. `Range.Replace` in Excel 16.0.20625 works on
+/// that text (docs/research/entry-formats-2026-12-22/replaced.tsv).
+pub fn edited_text(host: &HostState, at: CellKey, input: Option<&CellInput>) -> String {
+    let plain = entry_text(input);
+    let Some(CellInput::Number(number)) = input else { return plain };
+    let environment = host.entry_environment();
+    let (Some(profile), Some(code)) = (environment.profile, host.number_format(at)) else { return plain };
+    let number = number.get();
+    let shown = |number: f64, code: &str| {
+        let system = if host.declared_date1904() {
+            calc_func::locale::DateSystem::System1904
+        } else {
+            calc_func::locale::DateSystem::System1900
+        };
+        calc_func::cell_text(&profile, system, &calc_value::CalcValue::number(number), code).ok()
+    };
+    let text = match calc_func::edited_number(code) {
+        calc_func::EditedNumber::Plain => None,
+        // The digits a cell holds: 0.07 is 7%, not 7.000000000000001%.
+        calc_func::EditedNumber::Percent => {
+            format!("{:.14e}", number * 100.0).parse::<f64>().ok().map(|percent| format!("{percent}%"))
+        }
+        calc_func::EditedNumber::DateTime if number < 0.0 => None,
+        calc_func::EditedNumber::DateTime => {
+            let date = profile.short_date_pattern.to_ascii_lowercase();
+            let time = if host.options().time_leading_zero { "hh:mm:ss" } else { "h:mm:ss AM/PM" };
+            match (number.trunc(), number.fract()) {
+                (_, 0.0) => shown(number, &date),
+                (0.0, _) => shown(number, time),
+                _ => shown(number, &format!("{date} {time}")),
+            }
+        }
+    };
+    // A region whose dates or percentages are not read back is edited by the number.
+    text.filter(|text| {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        matches!(calc_fml::read_entry_text(&units, &environment), Ok(Some(_)))
+    })
+    .unwrap_or(plain)
+}
+
 /// Search live workbook projections using the caller's cell-to-text conversion.
 ///
 /// Use [`entry_text`] to search authored entries. To search display values, use
@@ -585,15 +627,16 @@ pub fn replace_edits(
     // A display page is not the scope of a replacement. Finish the same bounded
     // search before preparing any edits, even when only the first page is visible.
     let walk = SearchWalk { by_columns: false, mode: SearchMode::ReplaceAll };
-    let found = find_ordered(host, options, walk, |cell| entry_text(cell.input()))?;
+    let found = find_ordered(host, options, walk, |cell| edited_text(host, cell.at(), cell.input()))?;
     if found.partial {
         return Err(REPLACE_LIMIT.into());
     }
-    let mut edits = Vec::new();
+    let environment = host.entry_environment();
+    let mut typed = Vec::new();
     let mut output_characters = 0usize;
     for row in found.rows {
         let at = row.at();
-        let source = entry_text(row.input());
+        let source = edited_text(host, at, row.input());
         let label = cell_label(host, at);
         if only.is_some_and(|only| only != at) {
             continue;
@@ -619,22 +662,29 @@ pub fn replace_edits(
         if output_characters > SEARCH_CHARACTERS {
             return Err(REPLACE_LIMIT.into());
         }
-        let input = crate::interpret_entry_in(&text, Some(&host.entry_environment()))
-            .map_err(|e| e.to_string())?;
+        // `+A1` stays text here, unlike when it is typed, and a Text cell takes numbers.
+        let (input, format) = crate::entry::program_entry(&text, &environment).map_err(|e| e.to_string())?;
         if let Err(failure) = host.check_entry(at, input.as_ref()) {
             return Err(format!(
                 "{}: {failure}. Enter this cell individually to choose a validation decision; nothing changed",
                 label
             ));
         }
-        edits.push(match input {
+        let edit = match input {
             Some(input) => CellEdit::Set { at, input },
             None => CellEdit::Clear {
                 area: GridArea::cell(at),
             },
+        };
+        typed.push(crate::entry_format::TypedEntry {
+            text,
+            format,
+            edits: vec![edit],
+            route: crate::entry_format::EntryRoute::Replaced,
         });
     }
-    Ok(edits)
+    let formats = crate::entry_format::prepare(host, &typed)?;
+    Ok(typed.into_iter().flat_map(|entry| entry.edits).chain(formats).collect())
 }
 
 #[cfg(test)]
