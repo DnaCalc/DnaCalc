@@ -4,7 +4,7 @@ use super::command_button;
 use calc_skin::{
     Batch, Change, Coverage, Level, Page, PresentationChange, SkinManifest, TryOnPayload, ViewId, WorkbookId,
 };
-use dna_kit::{DockSide, Invocation, Live, Seam, Session, ViewCommand, commands::CommandId};
+use dna_kit::{DockSide, dock, Invocation, Live, Seam, Session, ViewCommand, commands::CommandId};
 use dna_skin_runtime::skin::{self, Document};
 use leptos::prelude::*;
 
@@ -569,7 +569,15 @@ impl Studio {
                     {move || {
                         let (_, Some(id)) = open.get()? else { return None };
                         let page = declarations.with(|pages| pages.as_ref()?.get(&id).cloned())?;
-                        Some(render_skin_page(session, page))
+                        Some(view! {
+                            <button type="button" data-command=dock::PLACE on:click=move |_| {
+                                let _ = session.run(&Invocation {
+                                    command: CommandId::new(dock::PLACE),
+                                    args: serde_json::json!({ "panel": id, "side": "right" }),
+                                });
+                            }>"Dock on the right"</button>
+                            {render_skin_page(session, page)}
+                        })
                     }}
                 </aside>
             </Show>
@@ -579,13 +587,13 @@ impl Studio {
     pub(super) fn dock_pages(self, session: Session, side: DockSide) -> impl IntoView {
         let pages = Memo::new(move |_| {
             session.skin_pages().into_iter().filter_map(|(id, page)| {
-                let (_, position, width) = session.skin_panel(&id)?;
-                (position == side).then_some((page, width))
+                let placed = dock::placed(session, &id).filter(|placed| placed.side == side)?;
+                Some((id, page, placed))
             }).collect::<Vec<_>>()
         });
-        move || pages.get().into_iter().map(|(page, width)| view! {
-            <aside class="dna-skin-docked-page"
-                style:width=width.filter(|_| side == DockSide::Right).map(|width| format!("{width}px"))>
+        move || pages.get().into_iter().map(|(id, page, placed)| view! {
+            <aside class="dna-skin-docked-page" data-panel=id.clone() style:width=placed.width_style()>
+                {dock::controls(session, &id, side)}
                 {render_skin_page(session, page)}
             </aside>
         }).collect_view()
@@ -635,7 +643,7 @@ impl Studio {
 }
 
 fn render_skin_page(session: Session, page: Page) -> AnyView {
-    if let Err(reason) = skin::validate_page(&page) {
+    if let Err(reason) = session.validate_page(&page) {
         return view! { <p role="alert">{reason}</p> }.into_any();
     }
     view! {

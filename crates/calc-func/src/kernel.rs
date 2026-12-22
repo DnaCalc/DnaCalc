@@ -117,6 +117,16 @@ impl<'m> Site<'m> {
         self.numeric_argument(index, value, self.plain_number(value))
     }
 
+    /// Argument `index` read as [`Self::number_argument`] reads it, except that a number past
+    /// Excel's largest converts, to its stored form (a NaN): Excel judges it only after it has
+    /// read every argument, so an error or text in a later one decides the call.
+    pub(crate) fn number_as_stored(&self, index: usize, value: &CalcValue) -> Step<f64> {
+        match value.as_number() {
+            Some(n) if value.is_excel_overflow() => Ok(n),
+            _ => self.number_argument(index, value),
+        }
+    }
+
     /// Argument `index` read where a whole number is wanted: as [`Self::number_argument`] reads
     /// it, except that a number past Excel's largest is the most negative whole number
     /// ([`coerce::whole_number`]).

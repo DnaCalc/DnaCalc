@@ -201,6 +201,29 @@ pub enum ApplyError {
     ReadOnlyViewPart { operation: usize },
 }
 
+impl ApplyError {
+    /// The same refusal for a batch that holds `operations` more operations before these.
+    pub(crate) fn after(mut self, operations: usize) -> Self {
+        match &mut self {
+            ApplyError::UnknownSheet { operation, .. }
+            | ApplyError::AxisEdit { operation }
+            | ApplyError::SheetEdit { operation }
+            | ApplyError::PivotStructural { operation, .. }
+            | ApplyError::Layout { operation, .. }
+            | ApplyError::ArrayInput { operation }
+            | ApplyError::ArrayOverlap { operation, .. }
+            | ApplyError::UnknownName { operation }
+            | ApplyError::ExternalBookTarget { operation }
+            | ApplyError::InvalidNameRestoration { operation }
+            | ApplyError::ReadOnlyViewPart { operation } => *operation += operations,
+            ApplyError::StaleBase { .. }
+            | ApplyError::RevisionExhausted
+            | ApplyError::ForeignRoot => {}
+        }
+        self
+    }
+}
+
 impl fmt::Display for ApplyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

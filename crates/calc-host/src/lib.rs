@@ -196,7 +196,9 @@ mod project;
 mod recalc;
 mod save;
 mod save_calculation;
+mod sheet_copy;
 mod shift;
+pub use sheet_copy::{SheetCopy, SheetCopyRefusal};
 pub use shift::shift_cell_edits;
 mod session;
 mod session_command;
@@ -216,6 +218,8 @@ pub use project::{
     ProjectedCell, ProjectedSpill, ProjectedValue, ProjectionError, ProjectionPage,
     ProjectionRequest, StaleCause, StaleValue, project, project_values,
 };
+#[cfg(feature = "growth-counts")]
+pub use recalc::{RecalcBoundary, step_measured};
 pub use recalc::{
     HostProgress, RecalcFailed, RtdAdmission, RtdDisposition, RtdReceipt, calculate,
     calculate_full, step,
@@ -230,7 +234,7 @@ pub use save_calculation::{
 };
 pub use session::{
     CommandIngress, DeltaCause, DeltaGap, DeltaMirror, DeltaSink, HostDelta, HostSession,
-    INTENT_LOG_LIMIT, IntentError, IntentReceipt, IntentRecord, Interest, ReplayOutcome,
+    INTENT_LOG_LIMIT, IntentError, IntentReceipt, IntentRecord, Interest, MacroHistory, ReplayOutcome,
     SkinEditUnit, SkinIntent, SkinMove, SubscriptionId, UNDO_LIMIT, replay,
 };
 pub use session_command::SessionCommand;

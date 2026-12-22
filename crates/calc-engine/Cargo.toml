@@ -10,6 +10,9 @@ description = "The package for CalcEngine: the one dependency graph and the deri
 [package.metadata.dnacalc]
 portability = "portable"
 
+[features]
+growth-counts = []
+
 # calc-value issues the node IDs and supplies the grid coordinates; calc-doc-model supplies the
 # authored operations, revisions and the immutable model root the engine reads (plan 2.1: ENG to
 # MODEL); calc-fml compiles, places and evaluates every formula (plan 2.1: ENG to FML). Never

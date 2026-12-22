@@ -1135,6 +1135,40 @@ fn skin_validate_checks_reserved_and_overlapping_keys_and_page_bindings() {
             "value": {"anchor": "00000000-0000-0000-0000-000000000001", "address": "Sheet1!B3"}
         }}
     }));
+    // The published blocks are listed, and a page is checked against them: the message names the path.
+    let (listed, code, text) = dnacalc(&["skin", "blocks", "--json"]);
+    assert_eq!(code, 0, "{text}");
+    let ids: Vec<&str> = listed["blocks"].as_array().unwrap().iter().map(|block| block["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, [
+        "action-button", "chart", "clock", "data-frame", "dnakode.live-tree", "input", "notebook-excerpt",
+        "rich-prose", "scenario-picker", "value",
+    ]);
+    assert_eq!(listed["blocks"][5]["slots"][0], serde_json::json!({
+        "name": "value", "source_kind": "value", "direction": "read-write", "required": true, "many": false
+    }));
+    let bound = serde_json::json!({"anchor": "00000000-0000-0000-0000-000000000001", "address": "Sheet1!B3"});
+    for (part, reason) in [
+        (serde_json::json!({"bind": {"value": bound, "rows": bound}}),
+            "root.children[0].bind.rows · Page part rate · input has no rows binding"),
+        (serde_json::json!({"bind": {"value": bound}, "props": {"colour": "red"}}),
+            "root.children[0].props.colour · Page part rate · input has no colour property"),
+        (serde_json::json!({"bind": {}}), "root.children[0].bind · Page part rate needs the value binding"),
+        (serde_json::json!({"component": "gauge"}),
+            "root.children[0].component · Page part rate names the unknown component gauge"),
+    ] {
+        let mut node = serde_json::json!({"kind": "part", "id": "rate", "component": "input"});
+        node.as_object_mut().unwrap().extend(part.as_object().unwrap().clone());
+        save(&serde_json::json!({
+            "schema": "dna.page/1", "title": "Loan", "root": {"kind": "stack", "children": [node]}
+        }));
+        let (_, code, text) = dnacalc(&["skin", "validate", &path]);
+        assert_eq!(code, 2);
+        assert!(text.contains(reason), "{text}");
+    }
+    save(&serde_json::json!({
+        "schema": "dna.page/1", "title": "Loan",
+        "root": {"kind": "Part", "id": "rate", "component": "input", "bind": {"value": bound}}
+    }));
     let workbook = temp("skin-bindings.xlsx");
     std::fs::write(&workbook, calc_host::blank_package()).unwrap();
     let (result, code, text) = dnacalc(&["skin", "validate", &path, "--json"]);
@@ -1330,6 +1364,39 @@ End Function
         std::fs::read_to_string(&save_file).unwrap().trim(),
         "session-grant|written"
     );
+}
+
+/// Native-only: runs the CLI on an authored workbook.
+/// dc-63dlo: `dnacalc run --json` names the class, the line and who decided when an outside object
+/// fails, whether the error reached the caller or VBA caught it.
+#[test]
+fn a_failed_outside_object_is_explained_in_the_report() {
+    let book = dialog_workbook(
+        "outside-failure.xlsm",
+        "Public Function Caught() As Long\n    On Error Resume Next\n    Dim o As Object\n    Set o = CreateObject(\"No.Such.Class\")\n    Caught = Err.Number\nEnd Function\nPublic Sub Uncaught()\n    Dim o As Object\n    Set o = CreateObject(\"No.Such.Class\")\nEnd Sub\n",
+    );
+    let run = |level: &str, name: &str| {
+        dnacalc(&["run", &book, "--macro", name, "--macro-level", level, "--json"])
+    };
+    for (level, layer) in [("unguarded", None), ("guarded", Some("policy"))] {
+        let (caught, code, text) = run(level, "Dialogs.Caught");
+        assert_eq!(code, 0, "{text}");
+        assert_eq!(caught["result"]["value"], 429.0, "{text}");
+        let (uncaught, code, text) = run(level, "Dialogs.Uncaught");
+        assert_eq!(code, 1, "{text}");
+        assert_eq!(uncaught["invocation"]["outcome"]["kind"], "runtime-error", "{text}");
+        assert_eq!(uncaught["invocation"]["outcome"]["number"], 429, "{text}");
+        for (report, line) in [(caught, 4), (uncaught, 9)] {
+            let failure = &report["invocation"]["outside_failure"];
+            assert_eq!(failure["class"], "No.Such.Class", "{report}");
+            assert_eq!(failure["binding"], "late");
+            assert_eq!(failure["error"]["number"], 429);
+            assert_eq!((&failure["module"], &failure["line"]), (&"Dialogs".into(), &line.into()));
+            if let Some(layer) = layer {
+                assert_eq!(failure["decided_by"], layer);
+            }
+        }
+    }
 }
 
 /// Native-only: compiles a C library and runs it against an authored workbook.

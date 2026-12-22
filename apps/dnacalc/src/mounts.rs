@@ -299,7 +299,8 @@ fn configure_mounts(
     let mut policy = HostPolicy {
         allow_process_spawn: false,
         allow_dynamic_link: cfg!(target_os = "linux"),
-        allow_com_activation: false,
+        // Off Windows this is CalcVBA's portable classes; the VBA host withholds them in Guarded.
+        allow_com_activation: cfg!(not(windows)),
         allow_interaction: false,
         windows_faithful: true,
         ..HostPolicy::native()

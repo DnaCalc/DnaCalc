@@ -9,7 +9,7 @@
 //! moves and at no other time, and a component that reads a watch runs again when a frame touches
 //! that watch.
 
-use crate::view::{DockSide, View, ViewCommand};
+use crate::view::{DockSide, DockSpec, PageSpec, View, ViewCommand};
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, Query};
 use calc_skin::{
@@ -95,6 +95,9 @@ struct Inner {
     summary: Cell<Option<Watch<query::Summary>>>,
     initial_view: ViewId,
     opening_views: RefCell<Option<OpeningViews>>,
+    blocks: RefCell<crate::view::InstalledBlocks>,
+    docks: RefCell<Rc<[DockSpec]>>,
+    pages: RefCell<Vec<PageSpec>>,
     /// The watch on the active cell's entry, which the editor shows and F2 opens.
     entry: Cell<Option<(Key, Watch<query::Formula>)>>,
     geometry: Cell<Option<(Sheet, Watch<query::Geometry>)>>,
@@ -219,6 +222,9 @@ impl Session {
                 summary: Cell::new(None),
                 initial_view: view.clone(),
                 opening_views: RefCell::default(),
+                blocks: RefCell::default(),
+                docks: RefCell::new(Rc::from([])),
+                pages: RefCell::default(),
                 entry: Cell::new(None),
                 geometry: Cell::new(None),
                 state_watches: RefCell::new(None),
@@ -1459,6 +1465,61 @@ impl Session {
         self.update(|client| client.save_copy(complete));
     }
 
+    // Blocks
+
+    pub(crate) fn install_blocks(self, blocks: crate::view::InstalledBlocks) {
+        self.inner().blocks.replace(blocks);
+    }
+
+    pub(crate) fn install_docks(self, docks: Vec<DockSpec>, pages: Vec<PageSpec>) {
+        let inner = self.inner();
+        inner.docks.replace(docks.into());
+        inner.pages.replace(pages);
+    }
+
+    /// Every panel this window can dock.
+    pub fn docks(self) -> Rc<[DockSpec]> {
+        self.inner().docks.borrow().clone()
+    }
+
+    pub(crate) fn registered_page(self, id: &str) -> Option<PageSpec> {
+        self.inner().pages.borrow().iter().find(|page| page.id == id).cloned()
+    }
+
+    /// How many watches are open. A surface that closes takes its own with it.
+    pub fn open_watches(self) -> usize {
+        self.inner().ticks.borrow().len()
+    }
+
+    /// The descriptors of every block a document may place in this window.
+    pub fn blocks(self) -> dna_skin_runtime::blocks::Blocks {
+        self.inner().blocks.borrow().specs.clone()
+    }
+
+    pub(crate) fn block_mount(self, id: &str) -> Option<crate::view::BlockMount> {
+        self.inner().blocks.borrow().mounts.get(id).cloned()
+    }
+
+    /// Every problem that keeps the page from mounting here, with the path to each. It is the check the
+    /// command line runs, with this window's blocks and its running command table.
+    pub fn page_faults(self, page: &calc_skin::Page) -> Vec<dna_skin_runtime::blocks::Fault> {
+        let inner = self.inner();
+        let blocks = inner.blocks.borrow();
+        let commands = inner.commands.borrow();
+        blocks.specs.page_faults(
+            page,
+            dna_skin_runtime::blocks::Placement {
+                commands: Some(&commands),
+                ..dna_skin_runtime::blocks::Placement::page()
+            },
+        )
+    }
+
+    /// The first of [`Self::page_faults`] as the message a page shows.
+    pub fn validate_page(self, page: &calc_skin::Page) -> Result<(), String> {
+        self.page_faults(page).first().map_or(Ok(()), |fault| Err(fault.to_string()))
+    }
+
     // Views
 
     pub(crate) fn install_opening_views(self, views: Vec<Rc<dyn View>>) {
@@ -1544,6 +1605,8 @@ impl Session {
                 self.update(Client::reset_navigation_flags);
             }
             self.view.set(view);
+            // A dialog acts on the view it was opened over.
+            crate::dialog::close(self);
         }
     }
 

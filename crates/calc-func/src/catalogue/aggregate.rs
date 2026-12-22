@@ -132,7 +132,12 @@ fn sum(
 /// #VALUE! for each given a cell holding #N/A and then the literal "x" or "", and {1,#REF!} then
 /// "a" (13 canary requests each, all with that answer).
 pub(super) fn direct_first(site: &Site<'_>, arguments: &[CalcValue]) -> Step<()> {
-    for (index, argument) in arguments.iter().enumerate() {
+    direct_from(site, arguments, 0)
+}
+
+/// [`direct_first`] for the arguments from `from` on.
+pub(super) fn direct_from(site: &Site<'_>, arguments: &[CalcValue], from: usize) -> Step<()> {
+    for (index, argument) in arguments.iter().enumerate().skip(from) {
         if direct(argument) {
             number_of(site, Held::Numbers, index, Origin::Direct, argument)?;
         }

@@ -14,31 +14,43 @@ use leptos::prelude::*;
 
 pub mod clock;
 pub use dna_skin_runtime::skin::validate_page;
+pub use dna_skin_runtime::blocks;
 /// Preview a typed page in the installed App view.
 pub const TRY_APP_PAGE: &str = "app.try-page";
 pub const REVIEW_MACRO: &str = "macro.review";
 mod editor;
+pub mod input;
 mod extension;
 mod reader;
 mod report;
+pub use input::{PageAccess, PageInput};
 pub use reader::live_values;
 pub use report::{PageReport, ReportCosts, capture as capture_report, costs as report_costs};
-
-#[derive(Clone, Copy)]
-pub struct PageInput {
-    pub command: &'static str,
-    pub draft_command: &'static str,
-    pub draft: fn(Session, &Bound) -> Option<String>,
-    pub focus: fn(Session, Option<Bound>),
-    pub error: fn(Session, &Bound, Key) -> Option<String>,
-}
 
 /// Selection actions for controls in the authoring surface.
 #[derive(Clone, Copy)]
 pub struct PageAuthor {
-    pub document: DocId,
-    pub select_command: &'static str,
-    pub selected: fn(Session, DocId, &str) -> bool,
+    document: DocId,
+    select_command: &'static str,
+    selected: fn(Session, DocId, &str) -> bool,
+}
+
+impl PageAuthor {
+    /// Permission to author a page the open workbook holds. There is none for a workbook that cannot be
+    /// changed, for a page that is not one of its documents, or while the documents are still being read.
+    pub fn of(
+        session: Session,
+        document: DocId,
+        select_command: &'static str,
+        selected: fn(Session, DocId, &str) -> bool,
+    ) -> Option<Self> {
+        let Live::Ready(part) = session.view_part() else { return None };
+        let writable = session.summary().is_some_and(|book| !book.capabilities.read_only);
+        let held = session.stamp().is_some_and(|stamp| stamp.workbook == part.stamp.workbook)
+            && !part.body.opaque
+            && part.body.documents.iter().any(|known| known.id == document);
+        (writable && held).then_some(Self { document, select_command, selected })
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -93,13 +105,14 @@ impl PageErrors {
     }
 }
 
-/// The same page can be previewed with read-only controls by omitting the input actions.
+/// A page is shown with read-only controls unless it is given its input. The clock and the saved scenarios
+/// change the workbook too, so they can be worked only where the input can.
 #[component]
 pub fn PageRenderer(
     session: Session,
     document: Page,
-    #[prop(optional)] input: Option<PageInput>,
-    #[prop(optional)] author: Option<PageAuthor>,
+    #[prop(optional_no_strip)] input: Option<PageInput>,
+    #[prop(optional_no_strip)] author: Option<PageAuthor>,
     #[prop(optional)] scenario: Option<PageScenario>,
     #[prop(optional)] compare: bool,
     #[prop(optional)] report: Option<PageReport>,
@@ -107,6 +120,8 @@ pub fn PageRenderer(
     #[prop(optional)] snapshot: Option<StoredValue<BindingSnapshot>>,
     #[prop(optional)] report_footer: Option<String>,
 ) -> impl IntoView {
+    let scenario = scenario.filter(|_| input.is_some());
+    let clock_document = clock_document.filter(|_| input.is_some());
     let mode = PageMode {
         input, author, scenario, compare, report, clock_document, snapshot,
         errors: input.is_some().then(|| PageErrors::new(session)),
@@ -156,56 +171,23 @@ fn node(session: Session, item: PageNode, mode: PageMode) -> AnyView {
                 <div hidden=move || selected.get() != index>{node(session, tab.body, mode)}</div>
             }).collect_view().into_any()
         }
-        PageNode::Part { id, component, mut bind, props } => {
+        PageNode::Part { id, component, bind, props } => {
             if mode.report.is_some() && (matches!(component.as_str(), "scenario-picker" | "data-frame" | "clock")
                 || dna_ext_sdk::is_extension_id(&component)) {
                 return ().into_any();
             }
             let label = props.get("label").and_then(|value| value.as_str()).unwrap_or(&id).to_owned();
-            let body = match component.as_str() {
-                "scenario-picker" => scenarios(session, label.clone(), mode.scenario),
-                "clock" => clock::clock_controls(session, id.clone(), label.clone(), &bind, mode.clock_document).into_any(),
-                "action-button" if mode.report.is_none() && mode.input.is_some() => {
-                    match props.get("procedure").and_then(|value| value.as_str()) {
-                        Some(procedure) => {
-                            let command = Invocation {
-                                command: CommandId::new(REVIEW_MACRO),
-                                args: procedure.to_owned().into(),
-                            };
-                            view! {
-                                <button type="button" data-command=REVIEW_MACRO
-                                    on:click=move |_| { let _ = session.run(&command); }>{label.clone()}</button>
-                            }.into_any()
-                        }
-                        None => missing(),
-                    }
-                }
-                "rich-prose" => {
-                    let text = props.get("text").and_then(|value| value.as_str()).unwrap_or_default();
-                    view! {
-                        <section class="dna-page-card" data-page-part=id.clone()>
-                            {reader::prose(session, text, &bind, mode.snapshot)}
-                        </section>
-                    }.into_any()
-                }
-                "value" | "input" | "data-frame" | "notebook-excerpt" | "chart" => {
-                    let slot = match component.as_str() {
-                        "chart" => "object",
-                        "value" | "input" => "value",
-                        _ => "rows",
-                    };
-                    match bind.remove(slot) {
-                        Some(bound) => {
-                            let summary = if component == "data-frame" { bind.remove("summary") } else { None };
-                            part(session, id.clone(), label.clone(), component, bound, summary, mode)
-                        }
-                        None => missing(),
-                    }
-                }
-                _ if dna_ext_sdk::is_extension_id(&component) => {
-                    extension::part(session, id.clone(), component, bind)
-                }
-                _ => view! { <p class="dna-page-card">{label.clone()} " · Component unavailable"</p> }.into_any(),
+            let part = PagePart { session, id: id.clone(), label: label.clone(), component, bind, props, mode };
+            let body = if let Some((_, mount)) = PARTS.iter().find(|(name, _)| *name == part.component) {
+                mount(part)
+            } else if let Some(mount) = session.block_mount(&part.component) {
+                mount(crate::view::PartContext {
+                    session, id: part.id, label: part.label, bind: part.bind, props: part.props,
+                })
+            } else if dna_ext_sdk::is_extension_id(&part.component) {
+                extension::part(session, part.id, part.component, part.bind)
+            } else {
+                unavailable(&part.label)
             };
             if let Some(author) = mode.author {
                 author_control(session, author, id, label, body)
@@ -217,7 +199,7 @@ fn node(session: Session, item: PageNode, mode: PageMode) -> AnyView {
 }
 
 fn scenarios(session: Session, label: String, actions: Option<PageScenario>) -> AnyView {
-    let records = session.watch(query::Inventory { kinds: vec![InventoryKind::Scenarios] });
+    let records = session.following::<query::Inventory>();
     view! {
         <section class="dna-page-card">
             <h2>{label}</h2>
@@ -238,7 +220,7 @@ fn scenarios(session: Session, label: String, actions: Option<PageScenario>) -> 
                     </form>
                 }
             })}
-            {move || match session.read(records) {
+            {move || match records.at(Some(query::Inventory { kinds: vec![InventoryKind::Scenarios] })) {
                 Live::Ready(answer) if answer.coverage == Coverage::Complete => {
                     let items = answer.body.into_iter().filter_map(|item| {
                         if let InventoryItem::Scenario(record) = item { Some(record) } else { None }
@@ -307,6 +289,89 @@ fn author_control(
         </div>
     }
     .into_any()
+}
+
+/// One part of a page as its document wrote it, with the mode the page is shown in.
+struct PagePart {
+    session: Session,
+    id: String,
+    label: String,
+    component: String,
+    bind: std::collections::BTreeMap<String, Bound>,
+    props: std::collections::BTreeMap<String, serde_json::Value>,
+    mode: PageMode,
+}
+
+/// The renderer of each published page block, by the identifier of its descriptor in
+/// [`dna_skin_runtime::blocks::Blocks::standard`].
+const PARTS: &[(&str, fn(PagePart) -> AnyView)] = &[
+    ("value", bound_part),
+    ("input", bound_part),
+    ("data-frame", bound_part),
+    ("notebook-excerpt", bound_part),
+    ("chart", bound_part),
+    ("rich-prose", prose_part),
+    ("scenario-picker", |part| scenarios(part.session, part.label, part.mode.scenario)),
+    ("action-button", action_part),
+    ("clock", |part| {
+        clock::clock_controls(part.session, part.id, part.label, &part.bind, part.mode.clock_document).into_any()
+    }),
+    (crate::live_tree::ID, |part| extension::part(part.session, part.id, part.component, part.bind)),
+];
+
+/// The identifiers of the page blocks this kit renders.
+pub fn rendered_blocks() -> impl Iterator<Item = &'static str> {
+    PARTS.iter().map(|(id, _)| *id)
+}
+
+fn bound_part(mut part: PagePart) -> AnyView {
+    let slot = match part.component.as_str() {
+        "chart" => "object",
+        "value" | "input" => "value",
+        _ => "rows",
+    };
+    match part.bind.remove(slot) {
+        Some(bound) => {
+            let summary = if part.component == "data-frame" { part.bind.remove("summary") } else { None };
+            self::part(part.session, part.id, part.label, part.component, bound, summary, part.mode)
+        }
+        None => missing(),
+    }
+}
+
+fn prose_part(part: PagePart) -> AnyView {
+    let text = part.props.get("text").and_then(|value| value.as_str()).unwrap_or_default();
+    view! {
+        <section class="dna-page-card" data-page-part=part.id.clone()>
+            {reader::prose(part.session, text, &part.bind, part.mode.snapshot)}
+        </section>
+    }.into_any()
+}
+
+/// A button for a reviewed procedure. Where the page takes no input (a preview or a report) it has no
+/// macro to offer and says so.
+fn action_part(part: PagePart) -> AnyView {
+    if part.mode.report.is_some() || part.mode.input.is_none() {
+        return unavailable(&part.label);
+    }
+    let session = part.session;
+    match part.props.get("procedure").and_then(|value| value.as_str()) {
+        Some(procedure) => {
+            let command = Invocation {
+                command: CommandId::new(REVIEW_MACRO),
+                args: procedure.to_owned().into(),
+            };
+            view! {
+                <button type="button" data-command=REVIEW_MACRO
+                    on:click=move |_| { let _ = session.run(&command); }>{part.label}</button>
+            }.into_any()
+        }
+        None => missing(),
+    }
+}
+
+fn unavailable(label: &str) -> AnyView {
+    view! { <p class="dna-page-card">{label.to_owned()} " · Component unavailable"</p> }.into_any()
 }
 
 fn missing() -> AnyView {

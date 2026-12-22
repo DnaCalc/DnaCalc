@@ -13,7 +13,7 @@
 //! argument. Fn7 measures #N/A for omitted required WORKDAY and NETWORKDAYS arguments too;
 //! a blank reference supplies serial zero. A holiday list reads the numbers its cells hold.
 
-use super::kit::{fail, num, num_as_stored, opt_flag, out, reject_logical, text_arg, values};
+use super::kit::{fail, num, num_as_stored, opt_flag, out, read, read_opt, reject_logical, text_arg, values};
 use crate::call::EvalServices;
 use crate::kernel::{Exit, Site, Step};
 use crate::locale::{CalcEnvironment, DateSystem};
@@ -239,18 +239,22 @@ fn workday(
     let sys = system(site)?;
     let start = super::kit::checked_date_serial(to_1900(sys, present_num(site, a, 0)?))?;
     reject_logical(&a[1])?;
-    let days = present_num(site, a, 1)?;
+    if a[1].is_missing() {
+        return fail(W::NA);
+    }
+    let days = num_as_stored(site, a, 1)?;
     // Live Excel (dc-j9k.236-.239, dc-shqi1, and 2026-12-16 for WORKDAY: `=WORKDAY(61,-100,#N/A)`
     // and `=WORKDAY(2958465,1,#N/A)` are #NUM!, `=WORKDAY(45000,-0.5,#N/A)` #N/A): the target's
     // range is checked first (against the 1904 origin in 1904 mode), zero days (0 <= days < 1)
     // return the start without reading the weekend or the holidays, and negative fractional days
     // read them.
-    if !days.is_finite() {
-        return fail(W::Num);
-    }
+    // Days past the double range are #NUM! only once the weekend and the holidays have been read
+    // (dc-6tn5f, A1 = ROUND(8E+307*2,-308): `=WORKDAY(45000,A1,"x")` and
+    // `=WORKDAY.INTL(45000,A1,"x",45003)` are #VALUE!, `=WORKDAY.INTL(45000,A1,1,#N/A)` #N/A).
+    let past_range = days.is_nan();
     let min_serial = if sys == DateSystem::System1904 { OFFSET_1904 } else { 0.0 };
     let target = start.trunc() + days.floor();
-    if !(min_serial..=k::MAX_SERIAL_1900 as f64).contains(&target) {
+    if !past_range && !(min_serial..=k::MAX_SERIAL_1900 as f64).contains(&target) {
         return fail(W::Num);
     }
     if days.floor() == 0.0 {
@@ -270,10 +274,16 @@ fn workday(
         }
         let mask = weekend(site, a, 2, true)?;
         let holidays = holidays(site, a, 3, sv, true)?;
+        if past_range {
+            return fail(W::Num);
+        }
         return serial_out(site, k::workday(start, days, mask, &holidays));
     }
     let mask = WeekendMask::saturday_sunday();
     let holidays = holidays(site, a, 2, sv, false)?;
+    if past_range {
+        return fail(W::Num);
+    }
     serial_out(site, k::workday(start, days, mask, &holidays))
 }
 
@@ -298,14 +308,11 @@ fn networkdays(
     out(site, k::networkdays(start, end, mask, &holidays))
 }
 
-/// The optional return type of WEEKDAY and WEEKNUM.
-fn return_type(site: &Site<'_>, a: &[CalcValue], strict: bool) -> Step<Option<f64>> {
+/// The optional return type of WEEKNUM.
+fn return_type(site: &Site<'_>, a: &[CalcValue]) -> Step<Option<f64>> {
     match a.get(1) {
-        None => Ok(None),
-        // WEEKDAY reads an explicit placeholder as zero; WEEKNUM keeps its default.
-        Some(value) if value.is_missing() && strict => Ok(None),
-        Some(_) if strict => strict_num(site, a, 1).map(Some),
-        Some(_) => num(site, a, 1).map(Some),
+        Some(value) if !value.is_missing() => strict_num(site, a, 1).map(Some),
+        _ => Ok(None),
     }
 }
 
@@ -323,15 +330,11 @@ ported_shared_family! {
     declarations: DECLARATIONS;
     1 date_fn |s, a, sv| {
         let system = system(s)?;
-        // Read all three arguments in order, passing Excel's overflow number through as its stored
-        // NaN so a later argument's error or unreadable text decides first (Excel 16.0.20625,
-        // cfr2 B09-bonds: `=DATE(K1,K7,1)` is #VALUE! with K1 = ROUND(8E+307*2,-308), K7 = "abc"),
-        // as DAYS360 does; k::date then rejects non-finite values with #NUM!.
-        let (y, m, d) = (num_as_stored(s, a, 0)?, num_as_stored(s, a, 1)?, num_as_stored(s, a, 2)?);
+        let [y, m, d] = read(s, a)?.judged()?;
         out(s, k::date(y, m, d, system))
     }
     2 time_fn |s, a, sv| {
-        let (h, m, sec) = (num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?);
+        let [h, m, sec] = read(s, a)?.judged()?;
         out(s, k::time(h, m, sec))
     }
     3 year_fn |s, a, sv| {
@@ -368,22 +371,23 @@ ported_shared_family! {
         // DAYS360(45306,45382,E1) and with -E1 are #NUM!, DAYS360(45306,E1,"x") #VALUE!, while
         // the largest double as method is TRUE).
         let system = system(s)?;
-        let start = to_1900(system, num_as_stored(s, a, 0)?);
-        let end = to_1900(system, num_as_stored(s, a, 1)?);
+        let dates = read(s, a)?;
         let european = opt_flag(s, a, 2, false)?;
-        if a.iter().any(CalcValue::is_excel_overflow) {
+        let [start, end] = dates.judged()?;
+        if a.get(2).is_some_and(CalcValue::is_excel_overflow) {
             return fail(W::Num);
         }
-        out(s, k::days360(start, end, european))
+        out(s, k::days360(to_1900(system, start), to_1900(system, end), european))
     }
     11 datedif_fn |s, a, sv| {
         // The start, the end and the unit are read in turn; the first error or unreadable value is
         // the result, and the dates' range is checked after (sweep280 money r10 D1, A3 "bad", A5
         // #DIV/0!: `=DATEDIF(A3,A5,"D")` and `=DATEDIF(45000,A3,A5)` are #VALUE!,
         // `=DATEDIF(-1,A5,"D")` #DIV/0!, `=DATEDIF(45100,45000,A5)` #DIV/0!).
-        let start = date_arg(s, a, 0)?;
-        let end = date_arg(s, a, 1)?;
+        let system = system(s)?;
+        let dates = read(s, a)?;
         let unit = text_arg(s, a, 2)?;
+        let [start, end] = dates.judged()?.map(|date| to_1900(system, date));
         let unit = k::datedif_unit(&unit.to_string_lossy()).map_err(Exit::Error)?;
         out(s, k::datedif(start, end, unit))
     }
@@ -419,9 +423,11 @@ ported_shared_family! {
         serial_out(s, k::eomonth(start, months))
     }
     16 weekday_fn |s, a, sv| {
-        let serial = date_arg(s, a, 0)?;
-        let kind = return_type(s, a, false)?;
-        out(s, k::weekday(serial, kind))
+        let system = system(s)?;
+        // An explicit placeholder is read as zero, where WEEKNUM keeps its default.
+        let (serial, kind) = (read(s, a)?, read_opt(s, a, 1, [1.0])?);
+        let ([serial], [kind]) = (serial.judged()?, kind.judged()?);
+        out(s, k::weekday(to_1900(system, serial), Some(kind)))
     }
     17 weeknum_fn |s, a, sv| {
         // Q3, dc-1943, dc-amhpx: a return type whose whole number is below 0 or 22 and up reads the week start the
@@ -435,7 +441,7 @@ ported_shared_family! {
             if !(0.0..(k::MAX_SERIAL_1900 + 1) as f64).contains(&serial) {
                 return fail(W::Num);
             }
-            let kind = return_type(s, a, true)?;
+            let kind = return_type(s, a)?;
             if kind.is_some_and(|v| !(0.0..22.0).contains(&k::date_integer_floor(v)))
             {
                 return match sv.week_state().and_then(|week| week.week_start()) {

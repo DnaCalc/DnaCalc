@@ -138,6 +138,25 @@ fn result_json(result: &calc_host_vba::ProcedureResult) -> Value {
     }
 }
 
+/// A failed request about an outside object as JSON, with one line of text that explains it.
+fn outside_json(call: &calc_host_vba::OutsideCall) -> Value {
+    let word = |value: &dyn std::fmt::Debug| format!("{value:?}").to_lowercase();
+    json!({
+        "text": call.to_string(),
+        "request": word(&call.request),
+        "class": call.class,
+        "member": call.member,
+        "binding": call.binding.as_ref().map(|binding| word(binding)),
+        "route": call.route.as_ref().map(|route| word(route)),
+        "decided_by": word(&call.decided_by),
+        "hresult": call.server.as_ref().and_then(|server| server.hresult).map(|hr| format!("{:#010X}", hr as u32)),
+        "server_text": call.server.as_ref().and_then(|server| server.description.clone()),
+        "error": call.error.as_ref().map(|error| json!({"number": error.number, "description": error.description})),
+        "module": call.location.as_ref().map(|at| at.module.clone()),
+        "line": call.location.as_ref().map(|at| at.line),
+    })
+}
+
 /// One invocation record as JSON: the entry, how it was reached, the outcome (success, runtime
 /// error, typed refusal naming the member and its owning work package, not callable or failed)
 /// and the policy's denials, caught by VBA or not.
@@ -169,6 +188,9 @@ fn invocation_json(record: &calc_host_vba::InvocationRecord) -> Value {
         })).collect::<Vec<_>>(),
         "allowed": record.allowed,
     });
+    if let Some(call) = &record.outside_failure {
+        invocation["outside_failure"] = outside_json(call);
+    }
     if !record.dialogs.is_empty() {
         invocation["dialogs"] = json!(dialog_rows(&record.dialogs));
     }

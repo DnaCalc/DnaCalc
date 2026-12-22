@@ -10,15 +10,17 @@ use calc_skin::query::{self, Census};
 use calc_skin::{ModelProperty, ModelPropertyDiff, Operation, Origin, Selection, SheetSummary, SourceRef, ViewId, address};
 use dna_kit::commands::{CommandId, CommandSpec, Layer, When};
 use dna_kit::{
-    DockSide, Fit, Focus, InputMode, Invocation, KeyInput, Live, Located, Registry, Seam, Session, View, Watch,
+    DockSide, Fit, Focus, Invocation, KeyInput, Live, Located, Registry, Seam, Session, View, Watch,
 };
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast};
 use std::rc::Rc;
 
+pub mod bridge;
 mod macros;
 mod proposals;
 mod sheet_rename;
 mod sheet_tab_menu;
+pub mod sheet_tabs;
 mod status_bar;
 mod studio;
 mod system_clipboard;
@@ -258,6 +260,13 @@ fn select_tab(session: Session, entry: &SheetSummary, extend_reference: bool) {
 }
 
 /// Registers the shell's defaults and then the view commands. Called before [`workbook`] draws.
+/// Registers the chrome's own parts as blocks: today the Name Box and the formula bar. An application
+/// root calls it while it builds the registry, before [`install`].
+pub fn install_blocks(registry: &mut Registry) {
+    bridge::install_blocks(registry);
+    sheet_tabs::install_blocks(registry);
+}
+
 pub fn install(registry: &Registry, session: Session) -> Chrome {
     let views: Vec<Rc<dyn View>> = registry
         .views()
@@ -269,7 +278,7 @@ pub fn install(registry: &Registry, session: Session) -> Chrome {
         search: RwSignal::new(false),
         side_pane: RwSignal::new(None),
         deck_folded: RwSignal::new(false),
-        formula_bar_size: RwSignal::new(FormulaBarSize::default()),
+        formula_bar_size: session.local::<bridge::BarSize>().0,
         studio: Studio::new(),
         proposals: Proposals::install(session),
         macros: macros::MacroCard::install(session),
@@ -351,6 +360,8 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
             chrome.search.set(false);
         } else if session.mode().editing() || !matches!(session.seam(), Seam::Idle) {
             session.cancel();
+        } else if dna_kit::page::input::cancel(session) {
+            return Ok(());
         } else if chrome.proposals.close() {
             return Ok(());
         } else if chrome.macros.close() {
@@ -752,6 +763,20 @@ fn keyboard_component(event: &leptos::ev::KeyboardEvent) -> Option<String> {
         .get_attribute("data-dna-key-component")
 }
 
+/// The Deck button that opens and closes a panel.
+fn dock_button(session: Session, dock: &dna_kit::DockSpec) -> impl IntoView + use<> {
+    let command = CommandId::from(dock.command.as_str());
+    view! {
+        <button type="button" data-command=dock.command.clone() title={
+            let command = command.clone();
+            move || {
+                session.mode();
+                session.chords_for(&command).first().map(ToString::to_string).unwrap_or_default()
+            }
+        } on:click=move |_| { let _ = session.run(&Invocation::of(command.clone())); }>{dock.label.clone()}</button>
+    }
+}
+
 /// A Deck button: its label, its state and its key come from the command.
 fn command_button(session: Session, id: &'static str, label: &'static str) -> impl IntoView {
     deck_button(session, id, label, false)
@@ -900,7 +925,7 @@ pub fn workbook(
     let specs = registry.views();
     let views = chrome.views;
     let docks: Vec<_> = registry.docks().collect();
-    let dock_buttons = docks.iter().map(|dock| command_button(session, dock.command, dock.label)).collect_view();
+    let dock_buttons = docks.iter().map(|dock| dock_button(session, dock)).collect_view();
     let right_docks = docks.iter().map(|dock| (dock.mount)(session, DockSide::Right)).collect_view();
     let bottom_docks = docks.iter().map(|dock| (dock.mount)(session, DockSide::Bottom)).collect_view();
     let on_stage = move || {
@@ -973,14 +998,9 @@ pub fn workbook(
 
     let search = NodeRef::<leptos::html::Input>::new();
     let search_text = RwSignal::new(String::new());
-    // What a person has typed in the Name Box and not yet entered: it stays shown when the
-    // workbook service publishes a selection meanwhile (dc-9k7y4); Enter, Escape or leaving the
-    // box shows the active cell again.
-    let name_box_typed = RwSignal::new(None::<String>);
     let formula_bar = session.local::<dna_kit::formula_bar::FormulaBar>();
     let formula_input = formula_bar.field;
-    let stage_node = NodeRef::<leptos::html::Main>::new();
-    let sheet_rename = session.local::<sheet_rename::SheetRename>();
+    let stage_node = session.local::<sheet_tabs::StageNode>().0;
     let sheet_tab_menu = session.local::<sheet_tab_menu::SheetTabMenu>();
     // A draft that starts on the stage moves the caret into the editor; when it ends the keys
     // go back to the stage.
@@ -1042,12 +1062,6 @@ pub fn workbook(
             });
         }
         (editing, trying)
-    });
-    let sheet = move || formula_bar.point_sheet().or_else(|| session.active_sheet());
-    let reference_tabs = Memo::new(move |_| {
-        let Some(book) = session.summary() else { return Vec::new() };
-        formula_bar.point_sheet_extent(&book.sheets).unwrap_or_default()
-            .iter().map(|sheet| sheet.sheet).collect::<Vec<_>>()
     });
     let comparison = session.following::<calc_skin::query::CompareCells>();
     let zoom = move || match session.worksheet_geometry() {
@@ -1167,7 +1181,9 @@ pub fn workbook(
                 {key_tip_deck(session, chrome, stage_node)}
             </nav>
             {dna_kit::workbook_open::mount(session)}
+            {dna_kit::dialog::mount(session)}
             {chrome.macros.mount(session)}
+            {dna_kit::dialog::mount_prompts(session)}
             {move || {
                 let Live::Ready(history) = session.read(chrome.history) else { return None; };
                 let entry = history.body.undo.into_iter().next()
@@ -1190,49 +1206,8 @@ pub fn workbook(
                 let id = session.view();
                 chrome.views.with_value(|views| views.iter().any(|view| view.spec().id == id && !view.cell_editor()))
             }>
-                <input class="dna-book-name" aria-label="Cell address" data-dnacalc="name-box"
-                    disabled=move || session.active().is_none()
-                    prop:value=move || name_box_typed.get().unwrap_or_else(|| session.active().map(a1).unwrap_or_default())
-                    on:input=move |event| name_box_typed.set(Some(event_target_value(&event)))
-                    on:blur=move |_| name_box_typed.set(None)
-                    on:keydown=move |event: leptos::ev::KeyboardEvent| match event.key().as_str() {
-                        "Enter" => {
-                            name_box_typed.set(None);
-                            session.go_to(event_target_value(&event));
-                        }
-                        "Escape" => name_box_typed.set(None),
-                        _ => {}
-                    }/>
-                <span class="dna-book-fx" aria-hidden="true">"ƒx"</span>
-                <textarea class="dna-book-formula" aria-label="Formula bar" data-dnacalc="formula-bar" node_ref=formula_input
-                    rows="1" wrap=move || if chrome.formula_bar_size.get().expanded { "soft" } else { "off" }
-                    data-expanded=move || chrome.formula_bar_size.get().expanded.to_string()
-                    style:block-size=move || {
-                        let size = chrome.formula_bar_size.get();
-                        size.expanded.then(|| format!("{}px", size.pixels))
-                    }
-                    prop:value=move || session.entry()
-                    prop:readOnly=move || session.summary().is_some_and(|book| book.capabilities.read_only)
-                    on:input=move |event| {
-                        let field: leptos::web_sys::HtmlTextAreaElement = event_target(&event);
-                        formula_bar.update_caret();
-                        session.edit_text(field.value());
-                    }
-                    on:keyup=move |_| formula_bar.update_caret()
-                    on:click=move |_| formula_bar.update_caret()
-                    on:select=move |_| formula_bar.update_caret()/>
-                <button type="button" data-command=TOGGLE_FORMULA_BAR aria-keyshortcuts="Control+Shift+U"
-                    aria-expanded=move || chrome.formula_bar_size.get().expanded.to_string()
-                    aria-label=move || if chrome.formula_bar_size.get().expanded {
-                        "Collapse Formula Bar"
-                    } else {
-                        "Expand Formula Bar"
-                    }
-                    on:mousedown=move |event| event.prevent_default()
-                    on:click=move |_| { let _ = session.command(TOGGLE_FORMULA_BAR); }>
-                    {move || if chrome.formula_bar_size.get().expanded { "▴" } else { "▾" }}
-                </button>
-                {formula_bar_divider(formula_input, chrome.formula_bar_size)}
+                {bridge::name_box(session)}
+                {bridge::formula_bar(session)}
                 {move || session.edit().map(|draft| {
                     view! { <span class="dna-book-seam">{format!("Model change · {}", a1(draft.at))}</span> }
                 })}
@@ -1312,84 +1287,7 @@ pub fn workbook(
                 <div class="dna-book-dock-right">{right_docks}{chrome.studio.dock_pages(session, DockSide::Right)}</div>
                 <div class="dna-book-dock-bottom">{bottom_docks}{chrome.studio.dock_pages(session, DockSide::Bottom)}</div>
             </main>
-            <nav class="dna-book-sheets" aria-label="Worksheets">
-                {move || session.summary().into_iter().flat_map(|book| book.sheets)
-                    .filter(|entry| visible_tab(session, entry)).map(|entry| {
-                        let id = entry.sheet;
-                        let worksheet = entry.worksheet;
-                        let chart = entry.chart;
-                        let name = entry.name.clone();
-                        let context_entry = entry.clone();
-                        let select_context_tab = move || {
-                            if session.active_sheet() != Some(id) {
-                                select_tab(session, &context_entry, false);
-                            }
-                        };
-                        let select_keyboard_tab = select_context_tab.clone();
-                        let renaming = move || sheet_rename.showing(session, id);
-                        let badges = Memo::new(move |_| {
-                            if sheet() == Some(id) { Vec::new() } else { formula_bar.reference_badges(id) }
-                        });
-                        view! {
-                            <button type="button" aria-current=move || (sheet() == Some(id)).to_string()
-                                hidden=renaming
-                                data-worksheet-slot=worksheet.then_some(id.0)
-                                data-worksheet-generation=worksheet.then_some(id.1)
-                                data-sheet-tab=format!("{}:{}", id.0, id.1)
-                                aria-haspopup=move || {
-                                    let context = session.context();
-                                    (context.view.0 == "classic" && !context.read_only).then_some("menu")
-                                }
-                                data-dnacalc=chart.then_some("chart-tab")
-                                disabled=move || chart && session.mode().editing()
-                                data-point-span=move || reference_tabs.with(|tabs| tabs.contains(&id)).then_some("true")
-                                data-grouped=move || session.selection().is_some_and(|s| s.grouped.contains(&id)).then_some("true")
-                                aria-description=move || badges.with(|badges| (!badges.is_empty()).then(|| {
-                                    let numbers = badges.iter().map(|badge| (badge.slot + 1).to_string()).collect::<Vec<_>>();
-                                    format!("Formula references {}", numbers.join(", "))
-                                }))
-                                on:pointerdown=move |event: leptos::ev::PointerEvent| {
-                                    if event.button() == 0 && formula_bar.can_point_on_sheet() {
-                                        event.prevent_default();
-                                    }
-                                }
-                                on:click=move |event: leptos::ev::MouseEvent| click_tab(session, &entry, event.ctrl_key(), event.shift_key())
-                                on:contextmenu=move |event: leptos::ev::MouseEvent| {
-                                    if sheet_tab_menu.mouse(session, id, &event) {
-                                        select_context_tab();
-                                    }
-                                }
-                                on:keydown=move |event: leptos::ev::KeyboardEvent| {
-                                    if sheet_tab_menu.keyboard(session, id, &event) {
-                                        select_keyboard_tab();
-                                    }
-                                }
-                                on:dblclick=move |_| {
-                                    let _ = sheet_rename.open(session, id);
-                                }>
-                                {name}
-                                {move || badges.get().into_iter().map(|badge| view! {
-                                    <span class="dna-sheet-reference" data-dnacalc="sheet-reference"
-                                        data-slot=badge.slot data-label=badge.label
-                                        data-active=badge.current.to_string() aria-hidden="true"></span>
-                                }).collect_view()}
-                            </button>
-                            <Show when=renaming>
-                                {sheet_rename.input(session, stage_node)}
-                            </Show>
-                        }
-                    }).collect_view()}
-                // Excel's New Sheet button: a worksheet after the active one (dc-e0v7r).
-                <button type="button" class="dna-book-new-sheet" data-dnacalc="new-sheet"
-                    aria-label="New sheet" title="New sheet"
-                    hidden=move || {
-                        let context = session.context();
-                        context.view.0 != "classic" || context.read_only
-                    }
-                    disabled=move || session.mode() != InputMode::Ready
-                    on:click=move |_| { let _ = session.command("grid.new-worksheet"); }>"+"</button>
-            </nav>
-            {sheet_tab_menu.view(session)}
+            {sheet_tabs::sheet_tabs(session, sheet_tabs::SheetTabs::default())}
             {status_bar::chooser(session)}
             <footer class="dna-book-strip" role="status" data-dnacalc="strip"
                 on:contextmenu=move |event: leptos::ev::MouseEvent| status_bar::open_chooser(session, &event)>

@@ -20,6 +20,7 @@ mod application_events;
 mod ribbon;
 mod forms;
 mod trust;
+pub use calc_vba::policy::OutsideCall;
 pub use addin::{VbaAddin, excel_path};
 pub use calc_doc::{RibbonDocument, RibbonElement, RibbonKind};
 pub use ribbon::RibbonInput;
@@ -49,10 +50,12 @@ pub struct WorkbookEvents {
 }
 
 pub use command::{
-    Denial, InvocationKind, InvocationRecord, Outcome, ProcedureArg, ProcedureEntry,
+    Denial, InvocationKind, InvocationRecord, MacroProgress, Outcome, PausedMacro, ProcedureArg, ProcedureEntry,
     ProcedureKind, ProcedureResult,
 };
-pub use calc_vba::{DialogAnswer, DialogAnswers, DialogCall, InputBoxHandler, MsgBoxHandler};
+pub use calc_vba::{
+    DialogAnswer, DialogAnswers, DialogCall, DialogHelp, DialogQuestion, DialogReply, InputBoxHandler, MsgBoxHandler,
+};
 pub use calc_vba::files;
 /// UserForm windows: the presenter an application installs and the form model it draws (dc-3ir9d).
 pub use calc_vba::forms as userforms;

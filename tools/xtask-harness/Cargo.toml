@@ -9,6 +9,9 @@ description = "Product-linked commands run by the lightweight cargo xtask comman
 [package.metadata.dnacalc]
 portability = "native-only"
 
+[features]
+growth-counts = ["calc-host/growth-counts"]
+
 # The command crate owns metadata and source checks. This harness owns commands that
 # execute product code, including calc-verdict, the single verdict path.
 # calc-host is the route `cargo xtask compare` opens, recalculates and projects a workbook through
@@ -27,7 +30,7 @@ calc-func = { path = "../../crates/calc-func" }
 calc-host = { path = "../../crates/calc-host" }
 calc-host-vba = { path = "../../crates/calc-host-vba" }
 calc-vba = { path = "../../crates/calc-vba" }
-calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "8d7cbc16d0a7c9e844d05d5c00fa8d185ea04bcb" }
+calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "bc0bde41afc6adc23ae87163b55aec027ff78bd8" }
 # DNACALC_TRUST_ALL_MACROS=1 trusts every workbook file's project beside the manifest (dc-15dk).
 calc-macro-security = { path = "../../crates/calc-macro-security" }
 calc-verdict = { path = "../calc-verdict" }

@@ -524,6 +524,37 @@ pub(crate) fn preview_slice(
     }
 }
 
+/// A scratch host at the revision `insert` alone would make, and the sheet it adds there under the
+/// identity the commit will give it.
+pub(crate) fn with_inserted_sheet(
+    host: &HostState,
+    insert: &CellEdit,
+) -> Result<(HostState, calc_value::SheetId), CommandError> {
+    let refuse = |message: String| CommandError::Document(EditError::SheetOperation(message));
+    let CellEdit::Sheet(calc_doc_model::SheetEdit::Insert { key, .. }) = insert else {
+        return Err(refuse("A new sheet begins with its insertion".to_owned()));
+    };
+    let sheet = match host.sheet_identities.get(key) {
+        Some(&sheet) => sheet,
+        None => host.sheet_ids.next_id().map_err(|error| refuse(error.to_string()))?,
+    };
+    let batch = OpBatch {
+        base: host.model.revision(),
+        operations: vec![insert.to_operation()],
+    };
+    let document = calc_doc::prepare_sheet_edit(
+        &host.model,
+        &batch,
+        &calc_engine::ReferenceRewriter,
+        &mut || sheet,
+    )
+    .map_err(CommandError::Document)?;
+    let mut staged = host.isolated_at(document.into_model());
+    // Redo of a copied sheet fills it again, under the protection it was given after the first commit.
+    staged.sheet_protection_saves.remove(&sheet);
+    Ok((staged, sheet))
+}
+
 pub(crate) fn displayed_number(
     code: Option<&str>,
     value: calc_doc_model::FiniteNumber,
@@ -557,6 +588,46 @@ fn stage_slice<T>(
         base,
         operations: edits.iter().map(CellEdit::to_operation).collect(),
     };
+    // A batch that inserts a sheet and fills it (a copied sheet, dc-e0v7r.1): what follows the insertion
+    // is staged on a revision that holds the empty sheet, so each check below finds that sheet there. A
+    // single entry with view parts keeps the shorter route.
+    let filled = if matches!(
+        batch.operations.first(),
+        Some(WorkbookOp::EditSheet(calc_doc_model::SheetEdit::Insert { .. }))
+    ) && batch.operations[1..].iter().any(|op| {
+        !matches!(op, WorkbookOp::SetCell { .. } | WorkbookOp::SetArray { .. } | WorkbookOp::EditView(_))
+    }) {
+        let (mut staged, added) = with_inserted_sheet(host, &edits[0])?;
+        // The sheet's visibility changes nothing the other edits are checked against.
+        let contents: Vec<CellEdit> = edits[1..]
+            .iter()
+            .filter(|edit| {
+                !matches!(edit, CellEdit::Sheet(calc_doc_model::SheetEdit::SetVisibility { sheet, .. }) if *sheet == added)
+            })
+            .cloned()
+            .collect();
+        if !contents.is_empty() {
+            preview_slice(&mut staged, &contents)?;
+        }
+        Some(staged)
+    } else {
+        None
+    };
+    // A formula that names the sheet its own batch inserts reads that sheet.
+    let named = match (&filled, edits) {
+        (None, [insert @ CellEdit::Sheet(calc_doc_model::SheetEdit::Insert { .. }), rest @ ..])
+            if rest.iter().any(|edit| {
+                matches!(
+                    edit,
+                    CellEdit::Set { input: CellInput::Formula(_), .. } | CellEdit::SetArray { .. }
+                )
+            }) =>
+        {
+            Some(with_inserted_sheet(host, insert)?.0)
+        }
+        _ => None,
+    };
+    let formulas_in = filled.as_ref().or(named.as_ref()).map_or(&host.model, |staged| &staged.model);
     // A formula set into a cell (typed, pasted, filled or written by a macro) whose qualifier
     // names a sheet the workbook does not hold keeps that qualifier unbound: Excel reads it as
     // another workbook's sheet, so a sheet of that name added later does not bind it (dc-s2nf4).
@@ -572,12 +643,13 @@ fn stage_slice<T>(
             } => (array.area().first(), formula),
             _ => continue,
         };
-        let names = calc_engine::unbound_sheet_names(&host.model, at, formula);
+        let names = calc_engine::unbound_sheet_names(formulas_in, at, formula);
         if !names.is_empty() {
             *formula = formula.clone().with_unbound_sheets(names);
         }
     }
-    if host.precision_as_displayed() {
+    // The cells of a copied sheet hold what their source displayed already.
+    if host.precision_as_displayed() && filled.is_none() {
         for operation in &mut batch.operations {
             if let WorkbookOp::SetCell {
                 at,
@@ -588,6 +660,12 @@ fn stage_slice<T>(
             }
         }
     }
+
+    let filling = if filled.is_some() {
+        batch.operations.split_off(1)
+    } else {
+        Vec::new()
+    };
 
     // Presentation history shares the authored root, while an active calculation keeps its
     // model revision and continues to read the same worksheet data.
@@ -1081,14 +1159,9 @@ fn stage_slice<T>(
                 .map_err(|e| CommandError::Document(EditError::SheetOperation(e.to_string())))?;
         }
         if let WorkbookOp::SetCharts { sheet, charts } = op {
-            let new_chart_sheet = host
-                .model
-                .sheet_by_id(*sheet)
-                .is_some_and(|s| s.kind() == calc_doc_model::SheetKind::Chart);
-            if host
-                .loaded
-                .sheet(*sheet)
-                .map_or(!new_chart_sheet, |s| s.is_macro_sheet())
+            // A sheet added in this session has no loaded record; a save writes its drawing part too.
+            if host.model.sheet_by_id(*sheet).is_none()
+                || host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet())
                 || host.sheet_edit_refused(*sheet)
             {
                 return Err(CommandError::Document(EditError::SheetOperation(
@@ -1207,6 +1280,7 @@ fn stage_slice<T>(
                 .into(),
         )));
     }
+    batch.operations.extend(filling);
     let sheet_edit = batch.operations.iter().find_map(|op| match op {
         WorkbookOp::EditSheet(edit) => Some(edit),
         _ => None,
@@ -1260,8 +1334,7 @@ fn stage_slice<T>(
                 || host.loaded.sheets().iter().any(|s| !host.loaded.sheet_rename_metadata_supported(s.id())
                     || s.conditional_formats().iter().any(|b| b.unread_container)
                     || s.charts().unread != 0 || s.is_macro_sheet()
-                    // The save keeps a dialog sheet as it was read, and it may name a sheet.
-                    || s.preserved_kind().is_some_and(|kind| kind != "chart sheet"))
+                    || s.preserved_kind().is_some_and(|kind| !matches!(kind, "chart sheet" | "dialog sheet")))
                 || host.model.definitions().all_conditional_rules().flat_map(|(_, r)| r).any(|source| {
                     calc_doc::conditional_rule(source).is_ok_and(|r| r.extension_id.is_some())
                 })

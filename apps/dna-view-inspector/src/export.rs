@@ -34,7 +34,7 @@ struct Request {
 impl Export {
     fn open(self, session: Session, copy: bool) -> Result<(), String> {
         let state = session.local::<State>();
-        if session.context().view.0 != ID && state.dock.get_untracked().is_none() {
+        if !super::on_page(session) {
             return Err("Open the Inspector to export its evidence.".into());
         }
         let workbook = session.stamp().ok_or("Open a workbook first.")?.workbook;
@@ -124,8 +124,7 @@ pub(super) fn commands(session: Session) -> Vec<ViewCommand> {
 
 pub(super) fn cancel(session: Session) -> bool {
     let export = session.local::<Export>();
-    let state = session.local::<State>();
-    if (session.context().view.0 == ID || state.dock.get_untracked().is_some())
+    if super::on_page(session)
         && export.request.with_untracked(|request| {
             request.as_ref().is_some_and(|request| {
                 session

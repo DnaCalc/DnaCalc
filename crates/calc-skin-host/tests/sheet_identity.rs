@@ -419,17 +419,144 @@ fn dc_qwlhk__a_chart_sheets_series_follow_a_renamed_sheet_through_save_and_reope
     assert_eq!((back.tabs(), series(&back)), (again.tabs(), series(&again)));
 }
 
-/// The save keeps a dialog sheet as it was read, so it cannot follow a rename. The change is refused when it is made,
-/// not when the workbook is saved.
+/// Excel renames and deletes sheets beside a dialog sheet, and the dialog sheet itself (Excel 16.0.20625). A control that
+/// names a sheet would be left behind by the save, so there the change is refused when it is made.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_qwlhk__a_dialog_sheet_refuses_a_rename_or_deletion_at_once_and_the_workbook_still_saves() {
+fn dc_hnb1m__sheets_beside_a_dialog_sheet_are_renamed_and_deleted_through_undo_save_and_reopen() {
     let page = Page::open(
-        include_bytes!("../../calc-doc/tests/fixtures/preserved_sheets/chart-and-dialog-sheets.xlsx").to_vec(),
+        include_bytes!("../../calc-doc/tests/fixtures/preserved_sheets/dialog-controls.xlsx").to_vec(),
     );
-    let data = page.sheet("Data");
-    page.refuse(page.batch(ModelChange::RenameSheet { sheet: data, name: "Figures".into() }));
-    page.refuse(page.batch(ModelChange::DeleteSheet { sheet: page.sheet("After"), confirmed: true }));
-    page.commit(ModelChange::MoveSheet { sheet: data, position: 2 });
-    assert_eq!(Page::open(page.copy()).tabs(), page.tabs());
+    assert_eq!(page.tabs(), "Data|Chart1|Dialog1|After");
+    let formula = |page: &Page| {
+        let at = page.sheet("After");
+        let entry = query::Formula { at: Key(at.0, at.1, 1, 2) };
+        query::Formula::decode(page.port.ask(entry.request(), BUDGET).unwrap()).unwrap().body.input
+    };
+    let reopened = |page: &Page| {
+        let again = Page::open(page.copy());
+        assert_eq!(again.tabs(), page.tabs());
+        again
+    };
+    page.commit(ModelChange::RenameSheet { sheet: page.sheet("Data"), name: "Figures".into() });
+    page.commit(ModelChange::RenameSheet { sheet: page.sheet("Dialog1"), name: "Ask".into() });
+    assert_eq!(page.tabs(), "Figures|Chart1|Ask|After");
+    assert_eq!(formula(&page), "=Figures!B2+Rate");
+    assert_eq!(formula(&reopened(&page)), "=Figures!B2+Rate");
+
+    page.refuse(page.batch(ModelChange::DeleteSheet { sheet: page.sheet("Ask"), confirmed: false }));
+    for sheet in ["Figures", "Ask"] {
+        page.commit(ModelChange::DeleteSheet { sheet: page.sheet(sheet), confirmed: true });
+    }
+    assert_eq!((page.tabs(), formula(&page)), ("Chart1|After".into(), "=#REF!B2+Rate".into()));
+    reopened(&page);
+    // Its controls leave the file with it.
+    let holds = |part: &str| page.copy().windows(part.len()).any(|name| name == part.as_bytes());
+    let controls = ["xl/dialogsheets/sheet1.xml", "xl/drawings/vmlDrawing1.vml", "xl/ctrlProps/ctrlProp1.xml"];
+    assert_eq!(controls.map(holds), [false; 3]);
+    for _ in 0..2 {
+        page.port.run(Operation::Undo).unwrap();
+    }
+    assert_eq!((page.tabs(), formula(&page)), ("Figures|Chart1|Ask|After".into(), "=Figures!B2+Rate".into()));
+    // The dialog sheet is back in the file with its controls.
+    assert_eq!(controls.map(holds), [true; 3]);
+    let again = reopened(&page);
+    again.commit(ModelChange::RenameSheet { sheet: again.sheet("Ask"), name: "Dialog1".into() });
+    page.port.run(Operation::Redo).unwrap();
+    assert_eq!(page.tabs(), "Chart1|Ask|After");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_e0v7r_1__a_page_copies_a_sheet_before_a_tab_and_to_the_end() {
+    let page = Page::open(package());
+    let copy = |sheet, before| ModelChange::CopySheet { sheet, before };
+    let notes = page.sheet("Notes");
+    page.go("Notes");
+
+    // The preview names the new sheet and changes nothing.
+    let before = (page.stamp(), page.tabs(), page.history());
+    let preview = page.port.preview(&page.batch(copy(notes, Some(page.sheet("Data")))), PreviewDepth::WritesOnly).unwrap();
+    assert!(preview.refusal.is_none(), "{:?}", preview.refusal);
+    let [ModelPropertyDiff::WorksheetInserted { name, .. }] = preview.properties.as_slice() else {
+        panic!("one new sheet: {:?}", preview.properties)
+    };
+    assert_eq!(name, "Notes (2)");
+    assert_eq!((page.stamp(), page.tabs(), page.history()), before);
+
+    // The host shows the copy; the copy's formula is the source's.
+    let depth = page.history();
+    assert_eq!(page.commit(copy(notes, Some(page.sheet("Data")))), "Notes (2)");
+    assert_eq!(page.tabs(), "Notes (2)|Data|Chart1|Notes|Away~|Secret~~");
+    assert_eq!(page.history(), (depth.0 + 1, 0));
+    assert_eq!(page.entry("Notes (2)"), "=Data!A1*2");
+
+    // One Undo removes it and goes back to the tab the person was on.
+    assert_eq!(page.undo(), "Notes");
+    assert_eq!(page.tabs(), "Data|Chart1|Notes|Away~|Secret~~");
+    assert_eq!(page.redo(), "Notes (2)");
+    assert_eq!(page.entry("Notes (2)"), "=Data!A1*2");
+
+    // To the end, after the hidden sheets, under the next free name.
+    assert_eq!(page.commit(copy(notes, None)), "Notes (3)");
+    assert_eq!(page.tabs(), "Notes (2)|Data|Chart1|Notes|Away~|Secret~~|Notes (3)");
+    let again = Page::open(page.copy());
+    assert_eq!(again.tabs(), page.tabs());
+    assert_eq!(again.entry("Notes (3)"), "=Data!A1*2");
+}
+
+/// dc-99tlz (Excel 16.0.20625, 2026-12-22): the page shows the copy with the source's selection, also after Redo; the
+/// copy of a hidden sheet is hidden and the page stays on its tab.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_99tlz__a_page_sees_the_copy_as_it_saw_the_source() {
+    let page = Page::open(package());
+    let copy = |name: &str| ModelChange::CopySheet { sheet: page.sheet(name), before: None };
+    let selected = || page.host.with_session(SelectionCause::History, |book| {
+        let selection = book.selection();
+        let active = selection.active.unwrap();
+        let areas = selection.areas.iter().map(|area| (area.first().row(), area.last().row())).collect::<Vec<_>>();
+        ((active.row(), active.column()), areas)
+    });
+    page.go("Notes");
+    let sheet = page.sheet("Notes");
+    let at = Key(sheet.0, sheet.1, 6, 2);
+    page.port.select(Selection { seq: 0, target: SourceRef::Cells { sheet, areas: vec![calc_skin::grid::Area(at, Key(sheet.0, sheet.1, 8, 3))] }, active: Some(at), grouped: Vec::new(), item: None }, 50).unwrap();
+    page.selections();
+    let source = selected();
+    assert_eq!(source, ((6, 2), vec![(6, 8)]));
+    assert_eq!(page.commit(copy("Notes")), "Notes (2)");
+    assert_eq!(selected(), source);
+    assert_eq!(page.undo(), "Notes");
+    assert_eq!(page.redo(), "Notes (2)");
+    assert_eq!(selected(), source);
+
+    assert_eq!(page.commit(copy("Away")), "Notes (2)");
+    assert_eq!(page.tabs(), "Data|Chart1|Notes|Away~|Secret~~|Notes (2)|Away (2)~");
+    assert_eq!(page.undo(), "Notes (2)");
+    assert_eq!(page.tabs(), "Data|Chart1|Notes|Away~|Secret~~|Notes (2)");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_e0v7r_1__a_refused_sheet_copy_leaves_stamp_and_history_untouched() {
+    let page = Page::open(package());
+    let copy = |sheet, before| ModelChange::CopySheet { sheet, before };
+    let (notes, secret) = (page.sheet("Notes"), page.sheet("Secret"));
+    let refusal = page.refuse(page.batch(copy(page.sheet("Chart1"), None)));
+    assert!(matches!(&refusal, Refusal::NotModelled { owner, .. } if owner == "dc-oxh8w.43"), "{refusal:?}");
+    assert!(matches!(page.refuse(page.batch(copy(secret, None))), Refusal::Excel { .. }));
+
+    // Not beside another change, not at a revision that has passed, not before a sheet that is gone.
+    let mut two = page.batch(copy(notes, None));
+    two.changes.push(two.changes[0].clone());
+    page.refuse(two);
+    let mut stale = page.batch(copy(notes, None));
+    stale.id = "100".into();
+    page.commit(ModelChange::RenameSheet { sheet: page.sheet("Data"), name: "Input".into() });
+    page.refuse(stale);
+    page.next.set(200);
+    let gone = page.sheet("Input");
+    page.commit(ModelChange::DeleteSheet { sheet: gone, confirmed: true });
+    page.refuse(page.batch(copy(notes, Some(gone))));
 }

@@ -428,7 +428,11 @@ pub struct WorksheetPrint {
     /// One image per visible chart, clipped to each printed region by the view.
     #[serde(default)]
     pub charts: Vec<(crate::ObjectFrame, crate::ChartImage)>,
-    /// Printable raster pictures intersecting the page bodies or repeated titles.
+    /// Each chart's place among the charts and drawings, as [`crate::ChartObject::layer`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chart_layers: Vec<u32>,
+    /// Printable drawings, in drawing order: pictures intersecting the page bodies or repeated titles, and
+    /// shapes, text boxes, connectors and groups with an appearance.
     #[serde(default)]
     pub pictures: Vec<crate::DrawingObject>,
     pub settings: crate::print::PageSettings,
@@ -920,6 +924,10 @@ pub enum ModelChange {
     /// Move the sheet to the one-based `position` of the workbook's sheet order after the move
     /// (the tab menu's Move or Copy, or a dragged tab).
     MoveSheet { sheet: Sheet, position: u32 },
+    /// Copy the sheet before the sheet `before`, or to the end (the tab menu's Move or Copy with Create a copy).
+    /// The host names the copy "Name (2)" and shows it. A sheet with content a copy cannot hold yet is refused
+    /// whole. New in 1.5.
+    CopySheet { sheet: Sheet, before: Option<Sheet> },
     /// Delete the sheet (the tab menu's Delete); formulas that read it then read `#REF!`. A preview warns when
     /// the sheet holds anything, and a commit then needs `confirmed`: the person accepted that warning.
     DeleteSheet {
@@ -1701,6 +1709,10 @@ pub enum Operation {
     /// Mark one rectangle as cut, numbered with the page's copies, so that macros and other faces see it. The page
     /// moves the cells itself with [`ModelChange::MoveRange`]. The mark ends with the next change to the workbook.
     CutCells { workbook: WorkbookId, copy: u64, from: Area },
+    /// Take over the copy someone else marked (a macro's `Range.Copy`, another page's Copy), numbered with this
+    /// page's copies, so that [`ModelChange::PasteCopied`] can paste it as it was copied. `from` is the marked area
+    /// the page was told; refused when something else, or nothing, is marked by now.
+    TakeMarkedCopy { workbook: WorkbookId, copy: u64, from: Area },
     /// End the marked copy or cut, whoever made it. The page can still paste its own last copy.
     ClearCopyMark { workbook: WorkbookId },
     /// Pin the current publication for these page bindings without editing the workbook.

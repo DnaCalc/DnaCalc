@@ -117,6 +117,8 @@ pub(crate) struct Prepared {
     pub after: Arc<ModelRoot>,
     /// The sheet the commit shows: one it inserts beside another, or unhides.
     pub show: Option<SheetId>,
+    /// The sheet copy among the edits, whose display settings and protection follow its commit.
+    pub copied: Option<calc_host::SheetCopy>,
     /// The change deletes a sheet that holds something, and the person has not accepted that yet.
     pub unconfirmed: bool,
 }
@@ -664,6 +666,7 @@ pub(crate) fn prepare(
     let mut pivot_cache = None;
     let mut inserted = None;
     let mut show = None;
+    let mut sheet_copy = None;
     let mut unconfirmed = false;
     let mut presentation = Vec::new();
     let mut warnings = Vec::new();
@@ -815,6 +818,28 @@ pub(crate) fn prepare(
                     show = Some(id);
                     edits.push(edit);
                 }
+                ModelChange::CopySheet { sheet, before } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Copy one worksheet at a time."));
+                    }
+                    let session = state.session();
+                    let sheet = tab_sheet(session.host(), *sheet)?;
+                    let before = before
+                        .map(|before| crate::query::checked_sheet(session.host(), before))
+                        .transpose()?;
+                    let copy = session.prepare_sheet_copy(sheet, before).map_err(|error| match error {
+                        calc_host::SheetCopyRefusal::NotModelled { what, owner } => Refusal::NotModelled {
+                            owner: owner.into(),
+                            what: format!("Copying a sheet with {what}"),
+                        },
+                        calc_host::SheetCopyRefusal::Refused(reason) => Refusal::Excel { reason },
+                    })?;
+                    inserted = Some((Sheet::of(copy.sheet()), copy.name().to_owned()));
+                    show = (!copy.hidden()).then(|| copy.sheet());
+                    edits.extend_from_slice(copy.edits());
+                    sheet_copy = Some(copy);
+                }
                 ModelChange::RenameSheet { sheet, name } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
@@ -859,8 +884,10 @@ pub(crate) fn prepare(
                     }
                     let deleting = matches!(change, ModelChange::DeleteSheet { .. });
                     let chart = model.sheet_by_id(sheet).is_some_and(|tab| tab.kind() == calc_doc_model::SheetKind::Chart);
-                    if deleting && (chart || session.host().used_area(sheet).is_some()) {
-                        // Excel asks before it deletes a sheet that holds anything.
+                    let dialog = session.host().loaded().sheet(sheet).is_some_and(|tab| tab.preserved_kind() == Some("dialog sheet"));
+                    if deleting && (chart || dialog || session.host().used_area(sheet).is_some()) {
+                        // Excel asks before it deletes a worksheet that holds a value and any chart sheet. A dialog
+                        // sheet's contents are not shown here, so it asks too.
                         unconfirmed = !matches!(change, ModelChange::DeleteSheet { confirmed: true, .. });
                         warnings.push("This sheet will be permanently deleted. Do you want to continue?".into());
                     }
@@ -2121,7 +2148,7 @@ pub(crate) fn prepare(
         }
         None => PreparedChange::Edits(edits),
     };
-    Ok(Prepared { change, preview, after, show, unconfirmed })
+    Ok(Prepared { change, preview, after, show, copied: sheet_copy, unconfirmed })
 }
 
 fn prepare_entry(session: &HostSession, at: CellKey, text: &str) -> Result<Vec<CellEdit>, Refusal> {
@@ -2319,6 +2346,7 @@ pub(crate) fn changes_sheets(batch: &Batch) -> bool {
         ModelChange::InsertWorksheet { .. }
             | ModelChange::InsertWorksheetBefore { .. }
             | ModelChange::InsertWorksheetAfter { .. }
+            | ModelChange::CopySheet { .. }
             | ModelChange::RenameSheet { .. }
             | ModelChange::MoveSheet { .. }
             | ModelChange::DeleteSheet { .. }

@@ -108,15 +108,16 @@ mod worker {
                     let packet = control
                         .ok_or_else(|| Refusal::Transport("Expected a control message".into()))
                         .and_then(|text| decode(text.as_bytes(), bytes));
+                    // A macro waiting at a prompt has its reply in a later batch of `frames`.
                     let reply = match packet {
-                        Ok(packet) => port.handle(packet),
-                        Err(reason) => Packet { envelope: Envelope::new(0, Message::Failure(reason)), bytes: None },
+                        Ok(packet) => port.handle_later(packet),
+                        Err(reason) => Some(Packet { envelope: Envelope::new(0, Message::Failure(reason)), bytes: None }),
                     };
-                    post(&scope, reply)?;
+                    if let Some(reply) = reply {
+                        post(&scope, reply)?;
+                    }
                     frames(&scope, &port)?;
-                    if host.with_session(calc_skin::SelectionCause::Open, |session| {
-                        session.has_pending_calculation()
-                    }) {
+                    if host.has_pending_calculation() {
                         advance(scope.clone(), host.clone(), port.clone());
                     }
                     Ok::<(), JsValue>(())

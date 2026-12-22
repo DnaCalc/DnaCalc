@@ -148,7 +148,15 @@ fn mid(site: &Site<'_>, a: &[CalcValue], bytes: bool) -> Step<CalcValue> {
         return Err(Exit::Error(WorksheetErrorCode::Value));
     }
     let start = k::mid_start(start).map_err(Exit::Error)?;
-    let count = k::nonnegative_count(count, false).map_err(Exit::Error)?;
+    // MID alone takes a count past the double range below zero as every character from its start
+    // (Excel 16.0.20625, dc-6tn5f, A2 = ROUND(-8E+307*2,-308): MID("abc",2,A2) is "bc" and
+    // MID("abc",4,A2) "", while MID("abc",1,-5), MID("abc",1,-1E+300), MIDB("abc",2,A2) and
+    // MID("abc",1,ROUND(8E+307*2,-308)) are #VALUE!).
+    let count = if !bytes && a[2].is_excel_overflow() && a[2].as_number().is_some_and(f64::is_sign_negative) {
+        usize::MAX
+    } else {
+        k::nonnegative_count(count, false).map_err(Exit::Error)?
+    };
     let taken = k::take_mid(&text, start, count, !bytes && count_surrogate_pairs(site)?);
     if bytes {
         piece(taken)

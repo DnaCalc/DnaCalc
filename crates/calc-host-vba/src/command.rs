@@ -4,7 +4,8 @@
 //! the run needed that is not modelled. The execution policy's denials of the call are recorded
 //! whether or not VBA caught the error. A procedure call is not an automatic event: events have
 //! their own delivery records (`HostSession::workbook_event_failures`).
-use super::{DialogAnswers, DialogCall, WorkbookEvents};
+use super::{DialogAnswers, DialogCall, DialogQuestion, DialogReply, WorkbookEvents};
+use calc_vba::events::{FinishedRun, PausedRun, RunProgress};
 use calc_host::automation::{BookTarget, WorkbookAutomation};
 use calc_host::HostSession;
 use calc_host::portability::Need;
@@ -62,6 +63,9 @@ pub struct InvocationRecord {
     pub allowed: u64,
     /// Dialog calls made by this invocation when the caller supplied a headless answer source.
     pub dialogs: Vec<DialogCall>,
+    /// The last request about an outside object that failed during the call, even when VBA caught
+    /// its error: what was asked, the route, who decided and what the COM server answered.
+    pub outside_failure: Option<Box<calc_vba::policy::OutsideCall>>,
 }
 
 enum ShapeClick<'a> {
@@ -86,6 +90,34 @@ fn split_refusal(reason: &str) -> (String, String) {
         return (what.to_owned(), owner.to_owned());
     }
     (body.to_owned(), String::new())
+}
+
+/// How far a macro got ([`WorkbookEvents::run_procedure_waiting`]).
+pub enum MacroProgress {
+    Finished(InvocationRecord, Vec<calc_skin::ViewRequest>),
+    /// It waits at this prompt.
+    Waiting(DialogQuestion, PausedMacro),
+}
+
+/// A macro paused at a prompt. Dropping it gives the run up: none of its code runs any more.
+pub struct PausedMacro {
+    events: Rc<WorkbookEvents>,
+    entry: ProcedureEntry,
+    run: PausedRun,
+}
+
+impl PausedMacro {
+    /// Answer the prompt on the session the macro began on, and go on to the next one or to the end.
+    pub fn answer(self, session: &mut HostSession, reply: DialogReply) -> MacroProgress {
+        let Self { events, entry, run } = self;
+        let progress = events.automation.with_event_session(session, events.file_project, || run.answer(reply));
+        events.macro_progress(session, entry, progress)
+    }
+
+    /// `Module.Name` as the catalogue spells it.
+    pub fn procedure(&self) -> String {
+        format!("{}.{}", self.entry.module, self.entry.name)
+    }
 }
 
 impl WorkbookEvents {
@@ -214,6 +246,44 @@ impl WorkbookEvents {
         (result, self.application.view_requests.take().unwrap_or_default())
     }
 
+    /// [`Self::run_procedure_with_views`] for a carrier that answers the procedure's prompts later.
+    pub fn run_procedure_waiting(self: &Rc<Self>, session: &mut HostSession, request: &str) -> MacroProgress {
+        let entry = match self.resolve(request) {
+            Ok(entry) => entry,
+            Err(_) => {
+                let (record, views) = self.run_procedure_with_views(session, request);
+                return MacroProgress::Finished(record, views);
+            }
+        };
+        self.application.view_requests.replace(Some(Vec::new()));
+        if let Some(audit) = &self.audit {
+            let _ = audit.drain();
+        }
+        let _ = session.drain_formula_audit();
+        let progress = self.automation.with_event_session(session, self.file_project, || {
+            self.project.run_procedure_waiting(&entry.module, &entry.name, &[], self.max_steps)
+        });
+        self.macro_progress(session, entry, progress)
+    }
+
+    fn macro_progress(
+        self: &Rc<Self>,
+        session: &mut HostSession,
+        entry: ProcedureEntry,
+        progress: RunProgress,
+    ) -> MacroProgress {
+        match progress {
+            RunProgress::Waiting(question, run) => {
+                MacroProgress::Waiting(question, PausedMacro { events: self.clone(), entry, run })
+            }
+            RunProgress::Finished(run) => {
+                let record = self.finish_invocation(session, &entry, InvocationKind::Command, 0, false, run);
+                self.invocations.borrow_mut().push(record.clone());
+                MacroProgress::Finished(record, self.application.view_requests.take().unwrap_or_default())
+            }
+        }
+    }
+
     /// Run a command with explicit answers, recording even unanswered dialogs caught in VBA.
     pub fn run_procedure_with_dialog_answers(
         self: &Rc<Self>,
@@ -274,6 +344,7 @@ impl WorkbookEvents {
             denials: vec![],
             allowed: 0,
             dialogs: vec![],
+            outside_failure: None,
         };
         self.invocations.borrow_mut().push(record.clone());
         record
@@ -308,6 +379,112 @@ impl WorkbookEvents {
         Ok(entry)
     }
 
+    /// The record of a run that ended: what it made of the workbook, what the policy denied and how it ended.
+    fn finish_invocation(
+        &self,
+        session: &mut HostSession,
+        entry: &ProcedureEntry,
+        kind: InvocationKind,
+        arguments: usize,
+        interactive: bool,
+        run: FinishedRun,
+    ) -> InvocationRecord {
+        self.sync_current_directory(session);
+        let formula_audit = session.drain_formula_audit();
+        let audit = self.audit.as_ref().map(|a| a.drain()).unwrap_or_default();
+        let mut denials: Vec<Denial> = audit
+            .records
+            .iter()
+            .filter(|r| r.decision == calc_vba::policy::Decision::Denied)
+            .map(|r| Denial {
+                capability: r.capability.name().to_owned(),
+                subject: r.detail.clone(),
+                layer: "vba-host",
+            })
+            .collect();
+        denials.extend(run.denials.into_iter().map(|(capability, subject)| Denial {
+            capability,
+            subject,
+            layer: "object-model",
+        }));
+        let mut formula_allowed = 0u64;
+        for record in formula_audit {
+            if record.allowed {
+                formula_allowed += 1;
+            } else {
+                denials.push(Denial {
+                    capability: record.capability.to_owned(),
+                    subject: record.subject,
+                    layer: "formula",
+                });
+            }
+        }
+        let outcome = match run.result {
+            Ok(value) => Outcome::Success(value),
+            Err(ProcedureError::Runtime { number, description, source }) => {
+                Outcome::RuntimeError { number, description, source }
+            }
+            Err(ProcedureError::Unknown(name)) => Outcome::NotCallable(name),
+            Err(ProcedureError::Arguments) => Outcome::NotCallable(format!(
+                "{}.{} does not take {} argument(s)",
+                entry.module,
+                entry.name,
+                arguments
+            )),
+            Err(ProcedureError::Refused(reason)) => {
+                let (member, owner) = split_refusal(&reason);
+                Outcome::Refused { member, owner, reason }
+            }
+            Err(ProcedureError::NotAvailableHere { facility, member }) => {
+                Outcome::NotAvailableHere {
+                    member,
+                    capability: facility.capability,
+                    route: facility.route,
+                }
+            }
+            Err(ProcedureError::Budget) => {
+                Outcome::Failed("the step budget was exhausted".into())
+            }
+            Err(ProcedureError::Backend(why)) => Outcome::Failed(why),
+        };
+        let keep_refusal = interactive && matches!(outcome, Outcome::Refused { .. });
+        let dialogs = run.dialogs;
+        let outcome = match dialogs.iter().find(|dialog| dialog.answer.is_none()) {
+            Some(dialog) if !keep_refusal => {
+                let (capability, route) = match dialog.member {
+                    "GetOpenFilename" | "GetSaveAsFilename" => {
+                        (Need::FileDialog, Some("DNA Calc desktop"))
+                    }
+                    _ => (Need::Dialog, None),
+                };
+                Outcome::NotAvailableHere {
+                    member: dialog.member.to_owned(),
+                    capability,
+                    route,
+                }
+            }
+            _ => outcome,
+        };
+        InvocationRecord {
+            entry: format!("{}.{}", entry.module, entry.name),
+            kind,
+            outcome,
+            allowed: audit.total.saturating_sub(audit.denied) + formula_allowed,
+            denials,
+            dialogs,
+            // The pinned CalcVBA also keeps the errors of DNA Calc's own objects there; those
+            // are not outside objects (OBJECT_MODEL.md 8a) and say themselves what is wrong.
+            outside_failure: audit.last_failure
+                .filter(|call| call.decided_by != calc_vba::policy::Decider::Host)
+                .map(|mut call| {
+                    if let Some(at) = &mut call.location {
+                        at.line = self.project.editor_line(&at.module, at.line);
+                    }
+                    Box::new(call)
+                }),
+        }
+    }
+
     fn run_procedure_inner(
         self: &Rc<Self>,
         session: &mut HostSession,
@@ -338,6 +515,7 @@ impl WorkbookEvents {
                 denials: vec![],
                 allowed: 0,
                 dialogs: vec![],
+                outside_failure: None,
             },
             Ok(entry) => {
                 if let Some(audit) = &self.audit {
@@ -359,92 +537,12 @@ impl WorkbookEvents {
                     Some(answers) => answers.capture(execute),
                     None => (execute(), vec![]),
                 };
-                self.sync_current_directory(session);
-                let formula_audit = session.drain_formula_audit();
-                let audit = self.audit.as_ref().map(|a| a.drain()).unwrap_or_default();
-                let mut denials: Vec<Denial> = audit
-                    .records
-                    .iter()
-                    .filter(|r| r.decision == calc_vba::policy::Decision::Denied)
-                    .map(|r| Denial {
-                        capability: r.capability.name().to_owned(),
-                        subject: r.detail.clone(),
-                        layer: "vba-host",
-                    })
-                    .collect();
-                denials.extend(object_denials.into_iter().map(|(capability, subject)| Denial {
-                    capability,
-                    subject,
-                    layer: "object-model",
-                }));
-                let mut formula_allowed = 0u64;
-                for record in formula_audit {
-                    if record.allowed {
-                        formula_allowed += 1;
-                    } else {
-                        denials.push(Denial {
-                            capability: record.capability.to_owned(),
-                            subject: record.subject,
-                            layer: "formula",
-                        });
-                    }
-                }
-                let outcome = match result {
-                    Ok(value) => Outcome::Success(value),
-                    Err(ProcedureError::Runtime { number, description, source }) => {
-                        Outcome::RuntimeError { number, description, source }
-                    }
-                    Err(ProcedureError::Unknown(name)) => Outcome::NotCallable(name),
-                    Err(ProcedureError::Arguments) => Outcome::NotCallable(format!(
-                        "{}.{} does not take {} argument(s)",
-                        entry.module,
-                        entry.name,
-                        arguments.len()
-                    )),
-                    Err(ProcedureError::Refused(reason)) => {
-                        let (member, owner) = split_refusal(&reason);
-                        Outcome::Refused { member, owner, reason }
-                    }
-                    Err(ProcedureError::NotAvailableHere { facility, member }) => {
-                        Outcome::NotAvailableHere {
-                            member,
-                            capability: facility.capability,
-                            route: facility.route,
-                        }
-                    }
-                    Err(ProcedureError::Budget) => {
-                        Outcome::Failed("the step budget was exhausted".into())
-                    }
-                    Err(ProcedureError::Backend(why)) => Outcome::Failed(why),
-                };
-                let keep_refusal = matches!(outcome, Outcome::Refused { .. })
-                    && answers.is_some_and(|answers| {
-                        answers.msgbox_handler.is_some() || answers.inputbox_handler.is_some()
-                    });
-                let outcome = match dialogs.iter().find(|dialog| dialog.answer.is_none()) {
-                    Some(dialog) if !keep_refusal => {
-                        let (capability, route) = match dialog.member {
-                            "GetOpenFilename" | "GetSaveAsFilename" => {
-                                (Need::FileDialog, Some("DNA Calc desktop"))
-                            }
-                            _ => (Need::Dialog, None),
-                        };
-                        Outcome::NotAvailableHere {
-                            member: dialog.member.to_owned(),
-                            capability,
-                            route,
-                        }
-                    }
-                    _ => outcome,
-                };
-                InvocationRecord {
-                    entry: format!("{}.{}", entry.module, entry.name),
-                    kind,
-                    outcome,
-                    allowed: audit.total.saturating_sub(audit.denied) + formula_allowed,
-                    denials,
-                    dialogs,
-                }
+                let interactive = answers.is_some_and(|answers| {
+                    answers.msgbox_handler.is_some() || answers.inputbox_handler.is_some()
+                });
+                self.finish_invocation(session, &entry, kind, arguments.len(), interactive, FinishedRun {
+                    result, denials: object_denials, dialogs,
+                })
             }
         };
         self.invocations.borrow_mut().push(record.clone());

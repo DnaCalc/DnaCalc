@@ -26,12 +26,39 @@ pub(super) struct SheetProtect {
 #[derive(Clone, Debug)]
 pub(crate) struct ProtectionSave {
     password: Option<String>,
+    /// The hash a file saved, for a sheet copied from one whose password nobody has typed (dc-99tlz).
+    file_hash: Option<calc_doc::FileProtection>,
     pub(crate) contents: bool,
     objects: bool,
     scenarios: bool,
     pub(crate) allow: [bool; 11],
     /// `UserInterfaceOnly`: held for the session (programs may edit), never saved (dc-l74t0).
     pub(crate) user_interface_only: bool,
+}
+
+impl HostState {
+    /// The protection a copy of `sheet` holds, under the same password: `None` when the sheet has none.
+    pub(crate) fn protection_for_copy(&self, sheet: SheetId) -> Option<ProtectionSave> {
+        if let Some(held) = self.sheet_protection_saves.get(&sheet) {
+            return held.clone();
+        }
+        let loaded = self.loaded().sheet(sheet)?;
+        let file = loaded.protection();
+        if !loaded.protected() && !file.is_some_and(|file| file.objects || file.scenarios) {
+            return None;
+        }
+        Some(ProtectionSave {
+            password: None,
+            file_hash: file
+                .filter(|file| !file.hash.is_empty() || !file.legacy_password.is_empty())
+                .cloned(),
+            contents: loaded.protected(),
+            objects: file.is_some_and(|file| file.objects),
+            scenarios: file.is_some_and(|file| file.scenarios),
+            allow: file.map_or([false; 11], |file| file.allow),
+            user_interface_only: false,
+        })
+    }
 }
 
 impl ProtectionSave {
@@ -43,7 +70,7 @@ impl ProtectionSave {
             objects: self.objects,
             scenarios: self.scenarios,
             allow: self.allow,
-            ..Default::default()
+            ..self.file_hash.clone().unwrap_or_default()
         };
         if let Some(password) = &self.password {
             let mut seed = Sha512::new();
@@ -67,6 +94,7 @@ impl SheetProtect {
     fn to_saved(&self) -> ProtectionSave {
         ProtectionSave {
             password: self.password.clone(),
+            file_hash: self.file_hash.clone(),
             contents: self.contents,
             objects: self.drawing_objects,
             scenarios: self.scenarios,
@@ -270,7 +298,7 @@ impl WorkbookAutomation {
         if let Some(held) = host.sheet_protection_saves.get(&sheet) {
             return held.as_ref().map(|save| SheetProtect {
                 password: save.password.clone(),
-                file_hash: None,
+                file_hash: save.file_hash.clone(),
                 drawing_objects: save.objects,
                 contents: save.contents,
                 scenarios: save.scenarios,

@@ -8,6 +8,7 @@ use calc_skin::{
     Refusal, ScenarioRef, SourceRef, Stamp, TableInfo, ViewId,
 };
 use dna_kit::commands::CommandId;
+use dna_kit::page::input::{self, permits};
 use dna_kit::page::{PageAuthor, PageInput, PageRenderer, PageScenario, TRY_APP_PAGE};
 use dna_kit::{
     Invocation, Live, Located, MountedView, Registry, Seam, Session, View, ViewCommand, ViewSpec,
@@ -74,8 +75,6 @@ impl View for Surface {
         self.state.set(Some(state));
         let id = self.spec().id;
         if self.id == APP {
-            // Drafts belong to the session owner, even when App fields are rebuilt.
-            let _ = inputs(session);
             let _ = draft(session);
             let _ = preview_state(session);
             let candidates = session.watch(query::InputCandidates { scope: SourceRef::Workbook });
@@ -127,18 +126,7 @@ impl View for Surface {
                         let (bound, text): (Bound, String) =
                             serde_json::from_value(invocation.args.clone())
                                 .map_err(|_| "Choose a page input and enter a value".to_owned())?;
-                        let (doc, _) = state.document()?;
-                        if !permits(&doc, &bound) {
-                            return Err("The source is not a page input".into());
-                        }
-                        inputs(session).update(|inputs| {
-                            if inputs.current(session).is_none() || inputs.values.is_empty() {
-                                inputs.values.clear();
-                                inputs.stamp = session.stamp();
-                            }
-                            inputs.values.insert(bound.anchor, (bound, text));
-                        });
-                        Ok(())
+                        input::draft(session, APP, &state.document()?.0, bound, text)
                     },
                 )
             .args(dna_kit::commands::Args::Any)
@@ -151,21 +139,13 @@ impl View for Surface {
                     move |invocation| {
                         let bound = serde_json::from_value(invocation.args.clone())
                             .map_err(|_| "Choose a page input".to_owned())?;
-                        let (doc, _) = state.document()?;
-                        if doc.input == InputPolicy::Live {
-                            state.apply(Some(&bound))?;
-                        }
-                        Ok(())
+                        input::commit(session, APP, &state.document()?.0, &bound)
                     },
                 )
             .args(dna_kit::commands::Args::Any)
                 .when("writable"),
                 ViewCommand::new(&id, "app.apply-inputs", "Apply inputs", &[], move |_| {
-                    let (doc, _) = state.document()?;
-                    if doc.input != InputPolicy::Batched {
-                        return Err("This page applies inputs live".into());
-                    }
-                    state.apply(None)
+                    input::apply_all(session, APP, &state.document()?.0)
                 })
                 .when("writable"),
                 ViewCommand::new(
@@ -174,7 +154,7 @@ impl View for Surface {
                     "Discard input drafts",
                     &[],
                     move |_| {
-                        inputs(session).set(Inputs::default());
+                        input::discard(session, APP);
                         Ok(())
                     },
                 ),
@@ -241,11 +221,7 @@ impl View for Surface {
                     "Change input behaviour",
                     &[],
                     move |_| {
-                        if !inputs(session).with(|inputs| {
-                            inputs
-                                .current(session)
-                                .is_some_and(|inputs| !inputs.values.is_empty())
-                        }) {
+                        if !input::pending(session, APP) {
                             return state.patch("Change input behaviour", |document| {
                                 document.input = match document.input {
                                     InputPolicy::Live => InputPolicy::Batched,
@@ -317,22 +293,7 @@ impl View for Surface {
             let _ = session.command(DISCARD_PREVIEW);
             return true;
         }
-        if printing::cancel(session) {
-            return true;
-        }
-        let current = inputs(session);
-        let focused = current.with_untracked(|inputs| inputs.focused.clone());
-        if let Some(bound) = focused {
-            let changed =
-                current.with_untracked(|inputs| inputs.values.contains_key(&bound.anchor));
-            if changed {
-                current.update(|inputs| {
-                    inputs.values.remove(&bound.anchor);
-                });
-                return true;
-            }
-        }
-        false
+        printing::cancel(session)
     }
 
     fn mount(&self, session: Session) -> MountedView {
@@ -413,7 +374,7 @@ impl State {
         let (stamp, _) = self.snapshot()?;
         let page = serde_json::from_value(invocation.args.clone())
             .map_err(|error| format!("Choose a dna.page/1 declaration ({error})"))?;
-        dna_kit::page::validate_page(&page)?;
+        self.session.validate_page(&page)?;
         trial::reset(self.session);
         preview_state(self.session).set(Some(PagePreview {
             stamp,
@@ -752,59 +713,6 @@ impl State {
         Ok(())
     }
 
-    fn apply(self, one: Option<&Bound>) -> Result<(), String> {
-        let (document, _) = self.document()?;
-        let state = inputs(self.session);
-        let Some((stamp, entries)) = state.with_untracked(|inputs| {
-            let inputs = inputs.current(self.session)?;
-            let entries = inputs
-                .values
-                .values()
-                .filter(|(bound, _)| one.is_none_or(|pick| pick == bound))
-                .cloned()
-                .collect::<Vec<_>>();
-            Some((inputs.stamp?, entries))
-        }) else {
-            return Ok(());
-        };
-        if entries.is_empty() {
-            return Ok(());
-        }
-        if entries.iter().any(|(bound, _)| !permits(&document, bound)) {
-            return Err("The page inputs changed. Discard the draft and try again".into());
-        }
-        if !matches!(self.session.seam(), Seam::Idle) {
-            return Err("Finish the change in progress first".into());
-        }
-        let changes = entries
-            .iter()
-            .map(|(bound, text)| {
-                Change::Model(ModelChange::EnterBound {
-                    bound: bound.clone(),
-                    text: text.clone(),
-                })
-            })
-            .collect();
-        self.session
-            .submit_then(batch(stamp, "Apply App inputs", changes), move || {
-                state.update(|inputs| {
-                    for (bound, text) in entries {
-                        if inputs
-                            .values
-                            .get(&bound.anchor)
-                            .is_some_and(|(current, value)| current == &bound && value == &text)
-                        {
-                            inputs.values.remove(&bound.anchor);
-                        }
-                    }
-                    if inputs.values.is_empty() {
-                        inputs.stamp = None;
-                    }
-                });
-            });
-        Ok(())
-    }
-
     fn review_scenario(self, scenario: ScenarioRef) -> Result<(), String> {
         self.document()?;
         let label = format!("Show scenario {}", scenario.name);
@@ -815,7 +723,7 @@ impl State {
         let (page, _) = self.document()?;
         let at = self.session.active().ok_or_else(|| "Choose a worksheet for the scenario".to_owned())?;
         let scenario = ScenarioRef { sheet: Sheet(at.0, at.1), name: name.into() };
-        let inputs = page_inputs(&page);
+        let inputs = input::inputs(&page);
         self.scenario_batch(&format!("Save scenario {name}"), ModelChange::SaveScenario { scenario, inputs })
     }
 
@@ -825,16 +733,16 @@ impl State {
         if !matches!(self.session.seam(), Seam::Idle) {
             return Err("Finish the change in progress first".into());
         }
-        let bindings = page_inputs(&page);
+        let bindings = input::inputs(&page);
         if bindings.is_empty() {
             return Err("This page has no worksheet inputs".into());
         }
-        let pending = inputs(self.session);
-        self.session.submit_then(batch(
+        let session = self.session;
+        session.submit_then(batch(
             stamp,
             "Reset to opening inputs",
             vec![Change::Model(ModelChange::ResetInputs { inputs: bindings })],
-        ), move || pending.set(Inputs::default()));
+        ), move || input::discard(session, APP));
         Ok(())
     }
 
@@ -858,9 +766,7 @@ impl State {
         if !matches!(self.session.seam(), Seam::Idle) {
             return Err("Finish the change in progress first".into());
         }
-        if inputs(self.session).with_untracked(|values| {
-            values.current(self.session).is_some_and(|current| !current.values.is_empty())
-        }) {
+        if untrack(|| input::pending(self.session, APP)) {
             return Err("Apply or discard the drafted inputs first".into());
         }
         self.session.submit_for_review(batch(
@@ -908,24 +814,6 @@ fn decode(doc: &ViewDocumentFacts) -> Result<Page, String> {
 
 fn encode(page: &Page) -> Result<serde_json::Value, String> {
     serde_json::to_value(page).map_err(|err| err.to_string())
-}
-
-fn permits(page: &Page, bound: &Bound) -> bool {
-    let mut permitted = false;
-    page.root.for_each_part(&mut |_, component, bind| {
-        permitted |= component == "input" && bind.get("value") == Some(bound);
-    });
-    permitted
-}
-
-fn page_inputs(page: &Page) -> Vec<Bound> {
-    let mut inputs = Vec::new();
-    page.root.for_each_part(&mut |_, component, bindings| {
-        if component == "input" && let Some(bound) = bindings.get("value") {
-            inputs.push(bound.clone());
-        }
-    });
-    inputs
 }
 
 fn comparison_bindings(page: &Page) -> Vec<Bound> {
@@ -997,64 +885,6 @@ fn current_draft(session: Session) -> Option<Draft> {
     })
 }
 
-#[derive(Clone, Default)]
-struct Inputs {
-    stamp: Option<Stamp>,
-    focused: Option<Bound>,
-    values: BTreeMap<AnchorId, (Bound, String)>,
-}
-
-impl Inputs {
-    fn current(&self, session: Session) -> Option<&Self> {
-        let stamp = self.stamp?;
-        (session.stamp()?.workbook == stamp.workbook).then_some(self)
-    }
-}
-
-#[derive(Clone, Copy)]
-struct InputState(RwSignal<Inputs>);
-
-impl Default for InputState {
-    fn default() -> Self {
-        Self(RwSignal::new(Inputs::default()))
-    }
-}
-
-fn inputs(session: Session) -> RwSignal<Inputs> {
-    session.local::<InputState>().0
-}
-
-const INPUT: PageInput = PageInput {
-    command: "app.commit-input",
-    draft_command: "app.draft-input",
-    draft: |session, bound| {
-        inputs(session).with(|inputs| {
-            inputs
-                .current(session)?
-                .values
-                .get(&bound.anchor)
-                .filter(|(current, _)| current == bound)
-                .map(|(_, text)| text.clone())
-        })
-    },
-    focus: |session, bound| inputs(session).update(|inputs| inputs.focused = bound),
-    error: |session, bound, at| {
-        let Refusal::Validation { target, reason } = session.last_refusal()? else {
-            return None;
-        };
-        let SourceRef::Cells { areas, .. } = target else {
-            return None;
-        };
-        let [area] = areas.as_slice() else {
-            return None;
-        };
-        if area.0 != at || area.1 != at {
-            return None;
-        }
-        (INPUT.draft)(session, bound).map(|_| reason)
-    },
-};
-
 fn button(session: Session, command: &'static str, label: &'static str) -> impl IntoView {
     view! { <button type="button" data-command=command on:click=move |_| {
         let _ = session.command(command);
@@ -1103,7 +933,7 @@ fn operator(session: Session, state: State) -> AnyView {
                             {button(session, KEEP_PREVIEW, "Keep for file")}
                             {button(session, DISCARD_PREVIEW, "Discard")}
                         </header>
-                        {(!page_inputs(&preview.page).is_empty()).then(|| trial::mount(session, &preview.page))}
+                        {(!input::inputs(&preview.page).is_empty()).then(|| trial::mount(session, &preview.page))}
                         <PageRenderer session document=preview.page />
                     }.into_any();
                 }
@@ -1113,7 +943,7 @@ fn operator(session: Session, state: State) -> AnyView {
                 match page.get() {
                     Ok((document, document_id)) => {
                         let batched = document.input == InputPolicy::Batched;
-                        let has_inputs = !page_inputs(&document).is_empty();
+                        let has_inputs = !input::inputs(&document).is_empty();
                         let has_comparison = !comparison_bindings(&document).is_empty();
                         view! {
                             <header class="dna-page-tools">
@@ -1123,7 +953,8 @@ fn operator(session: Session, state: State) -> AnyView {
                                 {has_comparison.then(|| button(session, "app.pin-baseline", "Pin current as baseline"))}
                                 {printing::open_button(session)}
                             </header>
-                            <PageRenderer session document input=INPUT compare=true
+                            <PageRenderer session document compare=true
+                                input=Some(PageInput::for_view(session, APP, "app.draft-input", "app.commit-input"))
                                 clock_document=document_id scenario=PageScenario {
                                     review: REVIEW_SCENARIO,
                                     save: SAVE_SCENARIO,
@@ -1134,7 +965,7 @@ fn operator(session: Session, state: State) -> AnyView {
                                     {button(session, "app.discard-inputs", "Discard")}
                                 </footer>
                             })}
-                            <Show when=move || inputs(session).with(|drafts| drafts.current(session).is_some_and(|drafts| !drafts.values.is_empty()))>
+                            <Show when=move || input::pending(session, APP)>
                                 <p role="status">"Previous valid inputs"</p>
                             </Show>
                         }.into_any()
@@ -1210,11 +1041,9 @@ fn forms(session: Session, state: State) -> AnyView {
                         <div class="dna-page-author-layout">
                             {rail::rail(session, state.inventory.expect("Forms has an inventory watch"))}
                             {controls::inspector(session, id, document.clone())}
-                            <PageRenderer session document author=PageAuthor {
-                                document: id,
-                                select_command: controls::SELECT,
-                                selected: controls::is_selected,
-                            } />
+                            <PageRenderer session document author=untrack(|| {
+                                PageAuthor::of(session, id, controls::SELECT, controls::is_selected)
+                            }) />
                         </div>
                     }.into_any()
                 }

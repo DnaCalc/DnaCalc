@@ -9,6 +9,7 @@ use calc_skin::{
     PrintComments, PrintErrors, RawValue, Refusal, Stamp, ViewId, WorkbookCell,
     WorksheetPrint, address, query,
 };
+use dna_formula_ui::style::styled;
 use dna_kit::dialogs::page_setup::{
     PAPERS, PRINT_ERRORS, PageBreakEdit, PrintAreaEdit, first_page_number, fit_pages, join_title_bands, manual_break_lines,
     print_error_id, print_error_mode, print_margins, print_percentage, selected_print_area, selected_title_band, title_bands,
@@ -747,22 +748,37 @@ fn region(
     let drawings = (!doc.charts.is_empty() || !doc.pictures.is_empty()).then(|| {
         let left = |x| px(x - layout.col_start(first.3));
         let top = |y| px(y - layout.row_start(first.2));
-        let charts = doc.charts.iter().filter_map(|(frame, image)| {
+        let charts = doc.charts.iter().enumerate().filter_map(|(index, (frame, image))| {
             let rect = frame.rect(&layout, 1.);
             if !rect.intersects(&layout, region) {
                 return None;
             }
             pending.update(|count| *count += 1);
-            Some(view! {
+            Some((doc.chart_layers.get(index).copied().unwrap_or(0), view! {
                 <img data-print-chart=image.label.clone() alt=image.label.clone()
                     style:position="absolute" style:left=left(rect.x) style:top=top(rect.y)
                     style:width=px(rect.width) style:height=px(rect.height)
                     on:load=move |_| { pending.try_update(|count| *count -= 1); }
                     on:error=move |_| { failed.try_set(true); }
                     src=image.data_url.clone() />
-            })
-        }).collect_view();
+            }.into_any()))
+        });
         let pictures = doc.pictures.iter().filter_map(|drawing| {
+            if let Some(appearance) = &drawing.appearance {
+                let degrees = appearance.rotation;
+                let rect = drawing.frame?.rect(&layout, 1.).unturned(degrees);
+                let bounds = rect.turned_extent(degrees);
+                // A horizontal or vertical line has no area to intersect with; the region clips it.
+                if bounds.width > 0. && bounds.height > 0. && !bounds.intersects(&layout, region) {
+                    return None;
+                }
+                let markup = super::objects::shape_markup(appearance, &BTreeMap::new(), rect.width, rect.height, 1.)?;
+                return Some((drawing.layer, view! {
+                    <div data-print-shape=drawing.name.clone() style:position="absolute"
+                        style:left=left(rect.x) style:top=top(rect.y) style:width=px(rect.width) style:height=px(rect.height)
+                        style:transform=(degrees != 0.).then(|| format!("rotate({degrees}deg)")) use:styled=markup />
+                }.into_any()));
+            }
             let style = super::objects::PictureStyle::of(drawing)?;
             let degrees = drawing.rotation as f64 / 60_000.;
             let rect = drawing.frame?.rect(&layout, 1.).unturned(degrees);
@@ -773,7 +789,7 @@ fn region(
             let src = image.data_url.clone()?;
             let [x, y, width, height] = style.crop_box();
             pending.update(|count| *count += 1);
-            Some(view! {
+            Some((drawing.layer, view! {
                 <div data-print-picture=drawing.name.clone() style:position="absolute" style:overflow="hidden"
                     style:left=left(rect.x) style:top=top(rect.y) style:width=px(rect.width) style:height=px(rect.height)
                     style:transform=style.transform()>
@@ -783,11 +799,14 @@ fn region(
                         on:error=move |_| { failed.try_set(true); }
                         src=src />
                 </div>
-            })
-        }).collect_view();
+            }.into_any()))
+        });
+        let mut drawn: Vec<_> = charts.chain(pictures).collect();
+        drawn.sort_by_key(|&(layer, _)| layer);
+        let drawn = drawn.into_iter().map(|(_, object)| object).collect_view();
         view! { <div style:position="absolute" style:left="0" style:top="0" style:overflow="hidden"
             style:width=px(region.width) style:height=px(region.height)
-            style:filter=monochrome.then_some("grayscale(1)")>{charts}{pictures}</div> }
+            style:filter=monochrome.then_some("grayscale(1)")>{drawn}</div> }
     });
     let rows = (first.2..=last.2)
         .filter(|&r| layout.height(r) > 0.)
@@ -879,9 +898,15 @@ fn region(
             let across = if horizontal == H::CenterAcrossSelection && piece.is_none() && !text.is_empty() {
                 alignment::across_width(key, &cols, cells, &slots, |c| layout.width(c))
             } else { 0. };
+            let text_value = cell.is_some_and(|c| !c.wrap_text && matches!(c.shown.value, RawValue::Text(_)));
+            let em = 2. * super::headings::digit(doc.geometry.default_digit_px);
+            let overflow = (text_value && !align.shrink).then(|| {
+                alignment::overflow(key, &text, horizontal, piece.is_some(), em, &cols, cells, &slots, |c| layout.width(c))
+            }).flatten();
+            let overflows = overflow.as_ref().is_some_and(|room| room.left + room.right > 0.);
             let classes = [
                 alignment::horizontal_class(horizontal),alignment::vertical_class(align.vertical),
-                if across > 0. {"dna-extend-across "} else {""},
+                if across > 0. || overflows {"dna-extend-across "} else {""},
                 if font.bold {"dna-font-bold "} else {""},if font.italic {"dna-font-italic "} else {""},
                 if font.underline.is_some() {"dna-font-underline "} else {""}, if font.strikethrough {"dna-font-strike"} else {""},
             ].concat();
@@ -896,6 +921,8 @@ fn region(
             } else if cell.is_some_and(|c|c.wrap_text) || matches!(horizontal,H::Justify|H::Distributed) {
                 let height = (row..=piece.map_or(row,|p|p.last.0)).map(|r|layout.height(r)).sum::<f64>();
                 view! {<span class="dna-wrapped-text" style:max-height=px(height-1.)>{text}</span>}.into_any()
+            } else if let Some(room) = &overflow {
+                alignment::overflow_text(text, room, horizontal, layout.width(col), false, None)
             } else { text.into_any() };
             // Keep the full merge width for fitting and centering. The
             // fragment clips the text to its own page.
@@ -903,12 +930,22 @@ fn region(
                 view! {<span style:display="block" style:position="relative" style:top=px(top)
                     style:margin-left=px(left) style:margin-right=px(right)>{entry}</span>}.into_any()
             } else { entry };
+            // Text that began on an earlier page goes on over this page's first empty cells.
+            let incoming = alignment::landing(key, &cols, cells, &slots, |c| layout.width(c)).and_then(|landing| {
+                let source = alignment::printed_before(key, cells, |c| layout.width(c) == 0.
+                    || doc.plan.pages.iter().flat_map(|p| &p.regions).any(|r| merged::overlaps(r.area, {
+                        let at = Key(key.0, key.1, row, c);
+                        super::Area(at, at)
+                    })))?;
+                alignment::incoming(source, &landing, &doc.geometry.merges, em, layout.height(row),
+                    horizontal == H::Left, source.font_color.map(rgb), |c| layout.width(c))
+            });
             Some(view! {<td class=classes colspan=piece.map(|p|p.columns) rowspan=piece.map(|p|p.rows)
                 style=("--dna-cell-indent",indent) style=("--dna-sheet-cell-fill",cells.get(&key).and_then(|c| c.display_fill()).map(rgb))
                 style:color=cell.and_then(|c| c.font_color).map(rgb)
                 style:border-top=edges.top.map(border) style:border-left=edges.left.map(border)
                 style:border-right=edges.right.map(border) style:border-bottom=edges.bottom.map(border)
-            >{entry}</td>})
+            >{entry}{incoming}</td>})
         }).collect_view();
         view! { <tr style:height=px(layout.height(row)) style=("--dna-sheet-row",px(layout.height(row)))>{values}</tr> }
     }).collect_view();
