@@ -239,8 +239,16 @@ fn chrome<'a>(
             if !valid_place(&bar.id) || is_reserved(&bar.id) || !ids.insert(&bar.id) {
                 check.fault(format!("{path}.id"), format!("Invalid, reserved or duplicate toolbar {}", bar.id));
             }
-            if path.starts_with("chrome.toolbars") && bar.keytip.is_some() {
+            let toolbar = path.starts_with("chrome.toolbars");
+            if toolbar && bar.keytip.is_some() {
                 check.fault(format!("{path}.keytip"), ONLY_THE_RIBBON);
+            }
+            if let Some(command) = &bar.command {
+                if toolbar {
+                    check.fault(format!("{path}.command"), "Only a tab of the ribbon runs a command");
+                } else if let Some(Err(reason)) = commands.map(|known| fits(known, command, &Value::Null)) {
+                    check.fault(format!("{path}.command"), reason);
+                }
             }
             if bar.label.trim().is_empty() {
                 check.fault(format!("{path}.label"), format!("Toolbar {} needs a label", bar.id));

@@ -401,11 +401,16 @@ impl RibbonProfile {
     pub fn snapshot(&self) -> ViewRibbon {
         let resolved = self.resolve();
         let tabs: Vec<ViewToolbar> = resolved.controls.iter()
-            .filter(|control| control.kind == ControlKind::Tab && control.parent.is_none())
-            .filter(|control| matches!(control.section, Section::Backstage | Section::Tabs))
+            .filter(|control| control.parent.is_none() && !control.hidden && matches!(control.section, Section::Backstage | Section::Tabs))
             .filter_map(|tab| {
                 let items = resolved.tab_items(&tab.key);
-                (!items.is_empty()).then(|| ViewToolbar { id: tab.key.clone(), label: tab.label.clone(), keytip: tab.path.clone(), items })
+                (!items.is_empty()).then(|| ViewToolbar {
+                    id: tab.key.clone(),
+                    label: tab.label.clone(),
+                    keytip: tab.path.clone(),
+                    command: tab.command.clone(),
+                    items,
+                })
             })
             .collect();
         ViewRibbon { profile: self.id.clone(), revision: Some(revision(&tabs)), tabs }
@@ -649,7 +654,8 @@ pub fn view_key_tips(ribbon: &ViewRibbon) -> Vec<KeyTip> {
         let action = match node {
             Some(CommandNode { unavailable: Some(missing), .. }) => TipAction::Missing { owner: missing.owner.clone() },
             Some(node) if !node.opens() => node.command.clone().map_or(TipAction::Group, TipAction::Command),
-            _ => TipAction::Group,
+            Some(_) => TipAction::Group,
+            None => tab.and_then(|tab| tab.command.clone()).map_or(TipAction::Group, TipAction::CommandGroup),
         };
         let args = node.filter(|_| matches!(action, TipAction::Command(_))).map(|node| node.args.clone()).unwrap_or_default();
         Tip { path, label, action, args, hidden: false }
@@ -705,7 +711,7 @@ mod tests {
         assert_eq!((profile.id.as_str(), profile.locale.as_str()), ("excel-365-win-en-us", "en-US"));
         let resolved = profile.resolve();
         let tips = resolved.tips();
-        assert_eq!((profile.nodes.len(), resolved.controls.len(), tips.len()), (146, 155, 152));
+        assert_eq!((profile.nodes.len(), resolved.controls.len(), tips.len()), (149, 158, 155));
 
         // Bold is bound once, in its definition; the tip, the painted node and the Office ID all come from it.
         let bold = resolved.control("h-1").unwrap();

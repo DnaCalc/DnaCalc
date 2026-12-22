@@ -854,10 +854,11 @@ fn ribbon_groups(items: &[CommandNode]) -> Vec<(String, Vec<CommandNode>)> {
     groups
 }
 
-/// The tab a ribbon opens on: the first with a named group, which passes over File as Excel does.
+/// The tab a ribbon opens on: the first with a named group. One that runs a command is none.
 fn opening_tab(tabs: &[ViewToolbar]) -> Option<&ViewToolbar> {
     let named = |tab: &&ViewToolbar| tab.items.iter().any(|item| item.kind == NodeKind::Separator && !item.label.is_empty());
-    tabs.iter().find(named).or_else(|| tabs.first())
+    let shows = || tabs.iter().filter(|tab| tab.command.is_none());
+    shows().find(named).or_else(|| shows().next())
 }
 
 /// Draws a view's own ribbon. `id` names the mount. Folded, only the tabs show, and choosing one asks `unfold`.
@@ -866,13 +867,13 @@ pub fn ribbon(session: Session, id: String, tabs: Vec<ViewToolbar>, folded: Sign
     let opening = opening_tab(&tabs).map(|tab| tab.id.clone()).unwrap_or_default();
     let tabs = StoredValue::new(tabs);
     let mount = StoredValue::new(id);
-    let known = move |id: &str| tabs.with_value(|tabs| tabs.iter().any(|tab| tab.id == id));
+    let known = move |id: &str| tabs.with_value(|tabs| tabs.iter().any(|tab| tab.id == id && tab.command.is_none()));
     let shown = Memo::new(move |_| {
         let chosen = state.with(|chosen| mount.with_value(|mount| chosen.get(mount).cloned()));
         chosen.filter(|id| known(id)).unwrap_or_else(|| opening.clone())
     });
     let choose = move |id: String| {
-        if untrack(|| shown.get()) != id {
+        if known(&id) && untrack(|| shown.get()) != id {
             state.update(|chosen| drop(chosen.insert(mount.get_value(), id)));
         }
     };
@@ -888,7 +889,10 @@ pub fn ribbon(session: Session, id: String, tabs: Vec<ViewToolbar>, folded: Sign
         if event.is_composing() || event.ctrl_key() || event.alt_key() || event.meta_key() || event.shift_key() {
             return;
         }
-        let ids: Vec<String> = tabs.with_value(|tabs| tabs.iter().map(|tab| tab.id.clone()).collect());
+        let ids: Vec<String> = tabs.with_value(|tabs| tabs.iter().filter(|tab| tab.command.is_none()).map(|tab| tab.id.clone()).collect());
+        if ids.is_empty() {
+            return;
+        }
         let at = ids.iter().position(|id| *id == untrack(|| shown.get())).unwrap_or(0);
         let to = match event.key().as_str() {
             "ArrowLeft" => (at + ids.len() - 1) % ids.len(),
@@ -909,8 +913,19 @@ pub fn ribbon(session: Session, id: String, tabs: Vec<ViewToolbar>, folded: Sign
     };
     view! {
         <div class="dna-ribbon" data-dnacalc="ribbon" data-folded=move || folded.get().to_string()>
-            <div class="dna-ribbon-tabs" role="tablist" aria-label="Ribbon tabs" data-dna-key-component="ribbon" node_ref=strip on:keydown=on_key>
-                {tabs.get_value().into_iter().map(|tab| {
+            <div class="dna-ribbon-tabs">
+                {tabs.get_value().into_iter().filter_map(|tab| {
+                    let command = CommandId::from(tab.command?.as_str());
+                    Some(view! {
+                        <button type="button" data-ribbon-tab=tab.id
+                            on:mousedown=move |event| event.prevent_default()
+                            on:click=move |_| {
+                                let _ = session.run(&Invocation { command: command.clone(), args: Value::Null });
+                            }>{tab.label}</button>
+                    })
+                }).collect_view()}
+                <div role="tablist" aria-label="Ribbon tabs" data-dna-key-component="ribbon" node_ref=strip on:keydown=on_key>
+                {tabs.get_value().into_iter().filter(|tab| tab.command.is_none()).map(|tab| {
                     let (id, pressed) = (tab.id.clone(), tab.id.clone());
                     let current = Memo::new(move |_| shown.get() == id);
                     view! {
@@ -926,6 +941,7 @@ pub fn ribbon(session: Session, id: String, tabs: Vec<ViewToolbar>, folded: Sign
                             }>{tab.label}</button>
                     }
                 }).collect_view()}
+                </div>
             </div>
             {move || (!folded.get()).then(|| {
                 let id = shown.get();

@@ -12,7 +12,7 @@ use dna_skin_runtime::skin::{self, Document};
 use dna_skin_runtime::starters::{self, Starter};
 use leptos::prelude::*;
 
-const OPEN: &str = "studio.open";
+pub(super) const OPEN: &str = "studio.open";
 pub(super) const NEW_VIEW: &str = "studio.new-view";
 const NAME_VIEW: &str = "studio.name-view";
 pub(super) const EDIT_VIEW: &str = "studio.edit-view";

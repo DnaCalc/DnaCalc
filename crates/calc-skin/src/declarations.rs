@@ -396,6 +396,10 @@ pub struct ViewToolbar {
     /// The key that reaches a ribbon tab after Alt. A toolbar has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keytip: Option<String>,
+    /// What a ribbon tab runs instead of showing its items, as Excel's File does. It stands before
+    /// the other tabs, and the keys after Alt still reach the items. A toolbar has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
     pub items: Vec<CommandNode>,
 }
 

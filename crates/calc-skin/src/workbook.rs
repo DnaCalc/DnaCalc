@@ -1228,7 +1228,7 @@ pub enum ModelChange {
         areas: Vec<Area>,
         format: Box<crate::CellFormatting>,
     },
-    /// Increase or Decrease Indent: each cell steps from its own level. New in 1.11.
+    /// Increase or Decrease Indent: each cell steps from its own level. New in 1.12.
     StepIndent { areas: Vec<Area>, more: bool },
     /// Merge Across: each row of each area becomes one merged cell holding its first value.
     MergeAcross {

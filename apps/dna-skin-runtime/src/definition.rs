@@ -133,6 +133,7 @@ fn qualify(view: &mut ViewManifest, blocks: &Blocks) {
     for tree in trees {
         nodes(tree, &own);
     }
+    chrome.ribbon.iter_mut().flat_map(|ribbon| &mut ribbon.tabs).filter_map(|tab| tab.command.as_mut()).for_each(own);
     for binding in view.keymap.iter_mut().flat_map(|keymap| &mut keymap.bindings) {
         own(&mut binding.command);
     }

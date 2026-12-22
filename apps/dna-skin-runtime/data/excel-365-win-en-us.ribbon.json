@@ -304,6 +304,21 @@
    "label": "Evaluate Formula",
    "command": "explorer.dock"
   },
+  "dna:file.close": {
+   "kind": "button",
+   "label": "Close",
+   "command": "file.close"
+  },
+  "dna:file.new": {
+   "kind": "button",
+   "label": "New",
+   "command": "file.new"
+  },
+  "dna:file.options": {
+   "kind": "button",
+   "label": "Options",
+   "command": "file.options"
+  },
   "dna:grid.all-borders": {
    "kind": "button",
    "label": "All Borders",
@@ -686,8 +701,9 @@
    "label": "Developer"
   },
   "dna:tab.file": {
-   "kind": "tab",
-   "label": "File"
+   "kind": "button",
+   "label": "File",
+   "command": "file.page"
   },
   "dna:tab.formulas": {
    "kind": "tab",
@@ -721,6 +737,11 @@
    "keytip": "F",
    "children": [
     {
+     "key": "f-n",
+     "ref": "dna:file.new",
+     "keytip": "N"
+    },
+    {
      "key": "f-o",
      "ref": "dna:file.open",
      "keytip": "O"
@@ -739,6 +760,16 @@
      "key": "f-p",
      "ref": "dna:classic.print-preview",
      "keytip": "P"
+    },
+    {
+     "key": "f-c",
+     "ref": "dna:file.close",
+     "keytip": "C"
+    },
+    {
+     "key": "f-t",
+     "ref": "dna:file.options",
+     "keytip": "T"
     }
    ]
   }

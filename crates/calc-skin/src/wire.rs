@@ -42,6 +42,9 @@ pub enum WorkbookRequest {
     },
     /// Serialize a copy of the open workbook. Its package travels in the reply's binary payload.
     SaveCopy { workbook: crate::WorkbookId },
+    /// Make an empty workbook to open with [`WorkbookRequest::Open`]. The reply is
+    /// [`WorkbookReply::SaveCopy`] with its name and package. The open workbook stays as it is.
+    BlankWorkbook,
     Ask {
         query: WorkbookQuery,
         budget: Budget,
@@ -134,6 +137,7 @@ pub enum WorkbookReply {
     Stamp(Stamp),
     /// The reply to a commit that changed the workbook's sheets, in place of `Stamp`.
     Receipt(crate::EditReceipt),
+    /// A workbook's package, in the packet's bytes: the reply to `SaveCopy` and to `BlankWorkbook`.
     SaveCopy { name: String },
     Accepted,
     /// The handle the prompt is answered with.

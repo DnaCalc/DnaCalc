@@ -648,6 +648,11 @@ impl Session {
         self.update(|client| client.refuse(reason));
     }
 
+    /// Shows on the Strip what an action did.
+    pub fn say(self, text: impl Into<String>) {
+        self.update(|client| client.say(text));
+    }
+
     pub(crate) fn refuse_in_dialog(self, reason: Refusal) {
         self.update(|client| client.refuse_in_dialog(reason));
     }
@@ -1518,6 +1523,14 @@ impl Session {
         self.update(|client| client.open(name, bytes));
     }
 
+    /// Requests an empty workbook's name and package. Nothing opens until [`Session::open`] is given them.
+    pub fn blank_workbook(self, complete: impl FnOnce(Result<(String, Vec<u8>), Refusal>) + 'static) {
+        self.update(|client| {
+            client.blank_workbook(complete);
+            Changes::default()
+        });
+    }
+
     /// Requests the current workbook as a file, with its active view.
     pub fn save_copy(self, complete: impl FnOnce(Result<(String, Vec<u8>), Refusal>) + 'static) {
         self.update(|client| client.save_copy(complete));
@@ -1974,6 +1987,10 @@ impl Session {
         if inner.commands.borrow().is_declared(&spec.id) {
             (state.enabled, state.reason) = (false, Some(crate::commands::NOT_IN_THIS_WINDOW.into()));
         }
+        let limit = || crate::files::limit(self, spec.id.as_str());
+        if state.enabled && let Some(why) = if aim { limit() } else { untrack(limit) } {
+            (state.enabled, state.reason) = (false, Some(why));
+        }
         if let Some(reason) = inner.withheld.borrow().get(spec.id.as_str()) {
             (state.enabled, state.reason) = (false, Some(reason.clone()));
         }
@@ -2356,7 +2373,8 @@ impl Session {
         if matches!(
             invocation.command.as_str(),
             OPEN | OPEN_ALIGNMENT | OPEN_FONT | OPEN_NUMBER | crate::paste_special::PASTE
-                | "file.save" | "file.save-as" | "file.download-copy"
+                | crate::files::NEW | crate::files::OPEN | crate::files::SAVE | crate::files::SAVE_AS
+                | crate::files::DOWNLOAD | crate::files::PRINT | crate::files::CLOSE
                 | "classic.print-preview" | "classic.print-selection"
         ) && self.awaiting_input() {
             inner.type_ahead.pending.borrow_mut().push_back(AfterEntry::Command(invocation.clone()));
