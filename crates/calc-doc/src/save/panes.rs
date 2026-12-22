@@ -11,7 +11,7 @@ use crate::{
 };
 use calc_doc_model::{ModelRoot, PaneLayout};
 use crate::load::SheetViewMode;
-fn refusal(detail: impl Into<String>) -> SaveRefusal {
+pub(super) fn refusal(detail: impl Into<String>) -> SaveRefusal {
     SaveRefusal::WindowView {
         detail: detail.into(),
         owner: "dc-971p.16",

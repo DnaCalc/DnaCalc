@@ -456,7 +456,7 @@ fn dc_99tlz__a_sheet_with_a_password_from_the_file_is_copied_with_it() {
         let again = reopened(&mut book);
         let file = |name| again.host().loaded().sheet(sheet(&again, name)).unwrap().protection().cloned().unwrap();
         assert_eq!(file("Sheet1 (2)"), file("Sheet1"));
-        assert!(!(file("Sheet1 (2)").hash + &file("Sheet1 (2)").legacy_password).is_empty());
+        assert!(!file("Sheet1 (2)").password.is_empty());
     }
 }
 

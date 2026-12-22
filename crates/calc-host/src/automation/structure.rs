@@ -443,7 +443,7 @@ impl WorkbookAutomation {
             Access::Session(session, _) => {
                 let host = session.host();
                 // What is refused anyway is not asked about.
-                let refused = host.model().definitions().macro_enabled() || host.loaded().structure_protected();
+                let refused = host.model().definitions().macro_enabled() || host.structure_protected();
                 !refused && host.used_area(sheet).is_some()
             }
             Access::Invocation(_) => false,

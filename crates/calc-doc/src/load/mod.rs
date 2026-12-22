@@ -118,16 +118,8 @@ const THEME: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relat
 /// protection still allows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FileProtection {
-    /// `algorithmName` (`SHA-512` for the modern hash); empty when absent.
-    pub algorithm: String,
-    /// `hashValue`, base64.
-    pub hash: String,
-    /// `saltValue`, base64.
-    pub salt: String,
-    /// `spinCount`.
-    pub spin_count: u32,
-    /// The legacy 16-bit `password` hash, hexadecimal text.
-    pub legacy_password: String,
+    /// The password that removes the protection.
+    pub password: crate::PasswordHash,
     /// `objects`: drawing objects protected.
     pub objects: bool,
     /// `scenarios`: scenarios protected.
@@ -136,23 +128,8 @@ pub struct FileProtection {
     /// insertRows, insertHyperlinks, deleteColumns, deleteRows, sort, autoFilter, pivotTables); a command is allowed
     /// when its attribute is `0`/`false`.
     pub allow: [bool; 11],
-}
-
-impl FileProtection {
-    /// Compare a supplied password to the saved legacy verifier (MS-XLS 2.2.9).
-    /// Returns `None` for a missing or malformed verifier or a password outside the supported ASCII input.
-    pub fn matches_legacy_password(&self, password: &str) -> Option<bool> {
-        let verifier = self.legacy_password.as_bytes();
-        if verifier.len() != 4
-            || !verifier.iter().all(u8::is_ascii_hexdigit)
-            || !password.is_ascii()
-            || u8::try_from(password.len()).is_err()
-        {
-            return None;
-        }
-        let expected = u16::from_str_radix(&self.legacy_password, 16).ok()?;
-        Some(crate::xls::password_verifier(password.as_bytes()) == expected)
-    }
+    /// Cells a person cannot select: locked ones (`selectLockedCells`), unlocked ones (`selectUnlockedCells`).
+    pub no_select: [bool; 2],
 }
 
 /// One sheet's records beside the model: its part, and the style and formula records of its
@@ -1500,23 +1477,43 @@ impl LoadedWorkbook {
         }
     }
 
-    /// Workbook structure protection, read without changing the package.
-    pub fn structure_protected(&self) -> bool {
+    /// The workbook's `workbookProtection`, read without changing the package; `None` when it has none. One that
+    /// cannot be read protects the structure under a password nobody can give.
+    pub fn book_protection(&self) -> Option<crate::BookProtection> {
+        let unreadable = || crate::BookProtection {
+            structure: true,
+            windows: false,
+            password: crate::PasswordHash { hash: "?".into(), ..Default::default() },
+        };
         let Ok(xml) = self.package.read_xml(&self.workbook_part) else {
-            return true;
+            return Some(unreadable());
         };
         let mut reader = xml.reader();
         while let Ok(Some(event)) = reader.next_event() {
-            if let crate::xml::XmlEvent::Start(e) = event {
-                if e.name.is(MAIN_NAMESPACE, "workbookProtection")
-                    && e.attribute("lockStructure")
-                        .is_some_and(|s| s == "1" || s == "true")
-                {
-                    return true;
-                }
+            if let crate::xml::XmlEvent::Start(e) = event
+                && e.name.is(MAIN_NAMESPACE, "workbookProtection")
+            {
+                let on = |name: &str| matches!(e.attribute(name), Some("1" | "true"));
+                let text = |name: &str| e.attribute(name).unwrap_or_default().to_owned();
+                return Some(crate::BookProtection {
+                    structure: on("lockStructure"),
+                    windows: on("lockWindows"),
+                    password: crate::PasswordHash {
+                        algorithm: text("workbookAlgorithmName"),
+                        hash: text("workbookHashValue"),
+                        salt: text("workbookSaltValue"),
+                        spin_count: e.attribute("workbookSpinCount").and_then(|v| v.parse().ok()).unwrap_or(0),
+                        legacy: text("workbookPassword"),
+                    },
+                });
             }
         }
-        false
+        None
+    }
+
+    /// Whether the file protects the workbook's structure.
+    pub fn structure_protected(&self) -> bool {
+        self.book_protection().is_some_and(|protection| protection.structure)
     }
 
     /// Borrow the loaded authored workbook model.

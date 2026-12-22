@@ -50,7 +50,6 @@ pub use formatting::with_autofit_measurement;
 mod protection;
 pub use crate::runtime::{Actor, CallerContext, FileOrigin, Grant, ViewCommand};
 mod window;
-pub(crate) use protection::ProtectionSave;
 pub(crate) use protection::{style_formula_hidden, style_locked};
 mod advanced_filter;
 mod autofilter;

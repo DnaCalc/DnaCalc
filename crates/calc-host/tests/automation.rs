@@ -21359,6 +21359,35 @@ fn dc_9b7zd__protect_floating_point_password_and_numeric_unprotect() {
     }
 }
 
+/// Workbook.Protect and Unprotect (dc-7z17s): the structure is locked, and a password is asked for.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_7z17s__workbook_protect_locks_the_structure() {
+    let (_, model, _) = blank_report();
+    let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
+    let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    let call = |name: &str, args: Vec<AutoValue>| invoke_kind(&model, &book, name, InvokeKind::Method, args);
+    let locked = || matches!(invoke(&model, &book, "ProtectStructure", vec![]).unwrap(), AutoValue::Bool(true));
+    call("Protect", vec![AutoValue::text("abc"), AutoValue::Bool(true)]).unwrap();
+    assert!(locked());
+    let rename = |name: &str| invoke_kind(&model, &sheet, "Name", InvokeKind::Put, vec![AutoValue::text(name)]);
+    rename("Other").unwrap_err();
+    for wrong in [AutoValue::text("ABC"), AutoValue::I4(1), AutoValue::Empty] {
+        assert!(matches!(call("Unprotect", vec![wrong]), Err(AutoError::Excel { .. })));
+        assert!(locked());
+    }
+    assert!(matches!(call("Unprotect", vec![]), Err(AutoError::NotModelled { .. })));
+    call("Protect", vec![AutoValue::text("xyz"), AutoValue::Bool(true)]).unwrap();
+    call("Unprotect", vec![AutoValue::text("abc")]).unwrap();
+    assert!(!locked());
+    rename("Other").unwrap();
+    // Without Structure it switches, also over a password.
+    for on in [true, false] {
+        call("Protect", vec![AutoValue::text("abc")]).unwrap();
+        assert_eq!(locked(), on);
+    }
+}
+
 /// ww24 g/case10 (Excel 16.0.20625.20108): a macro's Protect saves as `sheetProtection`: passwordless `sheet objects scenarios`,
 /// with a password the SHA-512 hash (spinCount 100000), Contents only `sheet` alone, Drawing and Scenarios only `objects
 /// scenarios` without `sheet`. The saved password hash unprotects after reopen; UserInterfaceOnly is not saved (ww22: False

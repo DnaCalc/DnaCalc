@@ -39,7 +39,10 @@ pub fn prepare_clear(host: &HostState, range: &ReferenceLike, what: ClearWhat) -
     }
     match what {
         ClearWhat::All | ClearWhat::Formats => {
-            edits.extend(crate::merge::prepare_unmerge(host, areas)?);
+            // Without a merge there is nothing here for the worksheet's protection to refuse.
+            if host.merged_areas(range.sheet()).iter().any(|merge| areas.iter().any(|area| area.intersection(*merge).is_some())) {
+                edits.extend(crate::merge::prepare_unmerge(host, areas)?);
+            }
             edits.extend(crate::format::prepare_clear_formats(host, areas)?);
         }
         ClearWhat::LinksAndFormats => {

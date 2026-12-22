@@ -5855,6 +5855,7 @@ fn saved_chart_tab_opens_and_can_be_reselected_without_a_model_edit() {
             sheets: Default::default(),
             display_objects: None,
             protections: Default::default(),
+            book_protection: None,
         })),
         ..Default::default()
     };
