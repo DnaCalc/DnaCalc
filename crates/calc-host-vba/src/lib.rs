@@ -149,9 +149,10 @@ fn later() -> AutoError {
 
 impl AutomationHost for VbaAutomationHost {
     /// A person is asked by whoever runs the macro, on every platform; `input_box` refuses a run that has nobody.
+    /// `Application.Wait` parks the run or holds its thread, and refuses where neither can be.
     fn host_profile(&self) -> calc_host::portability::HostProfile {
         use calc_host::portability::{HostKind, HostProfile, Need, Provision};
-        HostProfile::new(HostKind::local()).with_provision(Need::Dialog, Provision::Host)
+        HostProfile::new(HostKind::local()).with_provision(Need::Dialog, Provision::Host).with_provision(Need::Block, Provision::Host)
     }
 
     fn worksheet_control(&self, sheet: SheetId, name: &str) -> Option<Result<AutoValue, AutoError>> {
@@ -222,6 +223,26 @@ impl AutomationHost for VbaAutomationHost {
                 subject: "_Worksheet.PrintOut".into(),
             }),
         })
+    }
+
+    fn wait_until(&self, time: f64, seconds: f64) -> Option<Result<(), AutoError>> {
+        match calc_vba::dialog::serve(|| (seconds > 0.0).then_some(DialogQuestion::Until { time }))? {
+            Served::Reply(DialogReply::TimeReached) | Served::Withdrawn => Some(Ok(())),
+            Served::Later => Some(Err(later())),
+            // The run cannot be parked here, or its page has no clock.
+            Served::CannotWait | Served::Reply(_) => None,
+        }
+    }
+
+    fn local_time(&self) -> Option<f64> {
+        #[cfg(not(target_arch = "wasm32"))]
+        return calc_vba::files::native_vba_clock()();
+        #[cfg(target_arch = "wasm32")]
+        None
+    }
+
+    fn date_from_text(&self, text: &str) -> Option<f64> {
+        calc_vba::files::date_from_text(text)
     }
 
     fn input_box(&self, question: &InputBoxQuestion) -> Result<InputBoxAnswer, AutoError> {

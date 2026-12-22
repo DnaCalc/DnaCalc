@@ -148,7 +148,18 @@ impl Bench {
     }
     /// A page whose operator lets the workbook's own code run, with a workbook the page opened.
     fn trusted(module: &str, sheet: &str, workbook: &str) -> Self {
+        Self::opened(module, sheet, workbook, HostRuntime::new())
+    }
+    /// [`Self::trusted`], where the application has a clock.
+    fn timed(module: &str, clock: fn() -> Option<f64>) -> Self {
+        Self::timed_with_sheet(module, "", clock)
+    }
+    fn timed_with_sheet(module: &str, sheet: &str, clock: fn() -> Option<f64>) -> Self {
         let runtime = HostRuntime::new();
+        runtime.set_scheduled_macro_clock(clock);
+        Self::opened(module, sheet, "", runtime)
+    }
+    fn opened(module: &str, sheet: &str, workbook: &str, runtime: Rc<HostRuntime>) -> Self {
         let blank = HostSession::open(
             Arc::new(MemorySource::new(calc_host::blank_package())),
             &OpenPolicy::default(),
@@ -1078,4 +1089,123 @@ End Sub
         bench.settle();
         assert_eq!([bench.cell(1, 1), bench.cell(2, 1), bench.cell(1, 2)], ["8", "16", "8"], "{ask:?} {:?}", bench.failures());
     }
+}
+
+thread_local!(static AHEAD: Cell<f64> = const { Cell::new(0.0) });
+
+/// The machine's clock, which VBA's `Now` reads too. A test can put its next reading ahead.
+fn clock() -> Option<f64> {
+    calc_host_vba::files::native_vba_clock()().map(|now| now + AHEAD.take())
+}
+
+impl Bench {
+    /// The tick every carrier gives its hosts.
+    fn tick(&self) -> bool {
+        self.host.advance_model_clock(std::time::Duration::from_millis(50))
+    }
+    /// A tick two hours later, when a wait of an hour is over.
+    fn tick_later(&self) -> bool {
+        AHEAD.set(2.0 / 24.0);
+        self.tick()
+    }
+}
+
+/// dc-hgdyh: `Application.Wait` parks the run as a prompt does. The page keeps reading, nothing is asked, and the
+/// carrier's clock tick takes the run on once the time has come.
+#[test]
+fn an_auto_open_that_waits_goes_on_when_the_clock_reaches_it() {
+    let bench = Bench::timed(
+        "Public Sub Auto_Open()\n Range(\"A1\").Value2 = \"before\"\n Range(\"A2\").Value2 = TypeName(Application.Wait(Now() + TimeValue(\"1:00:00\")))\n Range(\"A3\").Value2 = \"after\"\nEnd Sub\n",
+        clock,
+    );
+    assert!(bench.runtime.macro_waits(), "{:?}", bench.failures());
+    assert_eq!((bench.cell(1, 1), bench.cell(2, 1)), ("before".into(), "".into()));
+    assert!(bench.host.open_surfaces().is_empty(), "nobody is asked");
+    assert!(bench.summary().is_ok(), "the page still reads");
+    let refused = bench.enter(5, 5, "1");
+    assert!(matches!(&refused, Err(Refusal::Excel { reason }) if reason.contains("waiting until")), "{refused:?}");
+    assert!(!bench.tick() && bench.cell(3, 1).is_empty(), "it is not time yet");
+    assert!(bench.tick_later(), "the run went on");
+    assert_eq!((bench.cell(2, 1), bench.cell(3, 1)), ("Boolean".into(), "after".into()));
+    assert!(!bench.tick() && !bench.runtime.macro_waits() && bench.failures().is_empty(), "{:?}", bench.failures());
+    assert!(bench.enter(5, 5, "1").is_ok());
+}
+
+const WAITS: &str = "Public Sub Steps()
+ Dim row As Long
+ For row = 1 To 2
+  Application.Wait Now() + TimeValue(\"1:00:00\")
+  Cells(row, 1).Value2 = row
+ Next
+ Range(\"B1\").Value2 = MsgBox(\"Done\")
+End Sub
+Public Sub Past()
+ Range(\"A1\").Value2 = CStr(Application.Wait(Now() - 1)) & Application.Wait(Date) & Application.Wait(1)
+ Range(\"A2\").Value2 = \"text \" & Application.Wait(CStr(Now() - TimeValue(\"0:00:01\")))
+ On Error Resume Next
+ Application.Wait \"no date\"
+ Range(\"A3\").Value2 = Err.Number
+End Sub
+Public Sub Changes()
+ Range(\"D1\").Value2 = 1
+ Range(\"A1\").Value2 = \"after the handler\"
+End Sub
+";
+
+/// A waiting macro the page asked for reports once, at its end, and a prompt after the wait is the page's.
+#[test]
+fn a_macro_waits_twice_and_then_asks() {
+    let bench = Bench::timed(WAITS, clock);
+    let (run, reply) = bench.start("Steps");
+    assert!(reply.is_none(), "{reply:?}");
+    for row in 1..=2 {
+        assert!(!bench.tick() && bench.cell(row, 1).is_empty());
+        assert!(bench.tick_later());
+        assert_eq!(bench.cell(row, 1), row.to_string());
+    }
+    let prompt = bench.prompt();
+    bench.answer(&prompt, SurfaceAnswer::Button(1)).unwrap();
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.cell(1, 2), "1");
+}
+
+#[test]
+fn a_time_already_past_does_not_wait() {
+    let bench = Bench::timed(WAITS, clock);
+    let (_, reply) = bench.start("Past");
+    assert!(matches!(&reply, Some(Message::WorkbookReply(WorkbookReply::MacroRun(run))) if run.error.is_none()), "{reply:?}");
+    assert_eq!([1, 2, 3].map(|row| bench.cell(row, 1)), ["TrueTrueTrue", "text True", "13"]);
+}
+
+/// The page that asked for the macro reloads during the wait: the macro goes on, and nobody is told of its end.
+#[test]
+fn a_page_that_leaves_does_not_end_a_wait() {
+    let bench = Bench::timed(WAITS, clock);
+    let (run, _) = bench.start("Steps");
+    bench.page.welcome().unwrap();
+    assert!(bench.runtime.macro_waits());
+    for _ in 0..2 {
+        assert!(bench.tick_later());
+    }
+    let prompt = bench.prompt();
+    bench.answer(&prompt, SurfaceAnswer::Button(1)).unwrap();
+    assert!(bench.packets().iter().all(|(request, _)| *request != run), "the new client did not ask for the run");
+    assert_eq!((bench.cell(2, 1), bench.cell(1, 2)), ("2".into(), "1".into()));
+    assert!(!bench.runtime.macro_waits());
+}
+
+/// `Application.Wait` in the handler of an event that a macro raised.
+#[test]
+fn a_wait_in_an_event_handler_parks_the_macro_that_raised_it() {
+    let bench = Bench::timed_with_sheet(
+        WAITS,
+        "Private Sub Worksheet_Change(ByVal Target As Range)\n If Target.Address = \"$D$1\" Then Application.Wait Now() + TimeValue(\"1:00:00\"): Range(\"D2\").Value2 = \"waited\"\nEnd Sub\n",
+        clock,
+    );
+    let (run, reply) = bench.start("Changes");
+    assert!(reply.is_none(), "{reply:?}");
+    assert!(!bench.tick() && bench.cell(1, 1).is_empty());
+    assert!(bench.tick_later());
+    assert_eq!((bench.cell(2, 4), bench.cell(1, 1)), ("waited".into(), "after the handler".into()));
+    assert_eq!(bench.finished(run).unwrap().error, None);
 }

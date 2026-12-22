@@ -4,12 +4,14 @@
 //! loan is held, and the prompt is a surface on the page that asked for the run. The answer continues the same run
 //! once. The reply to the original request is queued when the run ends.
 //!
+//! `Application.Wait` parks the run too (dc-hgdyh). Nobody is asked: the carrier's clock tick takes the run on.
+//!
 //! What a page did not ask to run waits the same way (dc-z412h): the handler of an event its edit raised, and a
 //! macro the application started. Nobody gets a reply for those, so their prompt is the only thing sent.
 
 use crate::{Connection, State};
 use calc_host::{HostSession, MacroHistory};
-use calc_host::automation::PausableMacro;
+use calc_host::automation::{HostRuntime, PausableMacro, seconds_until};
 use calc_host_vba::{DialogHelp, DialogQuestion, DialogReply, MacroProgress, PausedMacro, PausedPrompt, WorkbookEvents};
 use calc_object_model::{FileDialog, FileType};
 use calc_skin::grid::{Area, Sheet};
@@ -22,10 +24,16 @@ use crate::surfaces::{SurfaceOutcome, SurfaceSpec};
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
+/// What a parked run waited for.
+enum Came {
+    Surface(SurfaceOutcome),
+    Time,
+}
+
 /// What a run that can pause keeps from its start to its end.
 pub(crate) struct MacroStart {
     pub state: Weak<RefCell<State>>,
-    /// The connection its prompts go to; without one, the first person's.
+    /// The connection its prompts go to; without one, or when it is gone, the first person's.
     pub connection: Option<u64>,
     /// The request its end answers.
     pub request: Option<u64>,
@@ -44,6 +52,8 @@ pub(crate) struct MacroStart {
 pub(crate) struct WaitingMacro {
     start: MacroStart,
     paused: Paused,
+    /// The local time it goes on at (a 1900-system serial), when it waits for that and not for an answer.
+    until: Option<f64>,
 }
 
 enum Paused {
@@ -81,6 +91,7 @@ fn body(question: DialogQuestion, stamp: Stamp) -> SurfaceBody {
     // One service runs at a time, and its surface tells one job from the next.
     let job = ServiceJob { id: 0, stamp };
     let prompt = match question {
+        DialogQuestion::Until { .. } => unreachable!("the clock answers, not a page"),
         DialogQuestion::FitContents { area, rows } => {
             return SurfaceBody::Service(Service::FitContents { job, area: Area::of(area), rows });
         }
@@ -209,6 +220,14 @@ impl State {
         before: Stamp,
     ) -> Option<(MacroStart, Paused)> {
         let mut question = question;
+        if let DialogQuestion::Until { time } = question {
+            // Without a clock no tick would ever take the run on.
+            if local_time(&self.runtime).is_none() {
+                return Some((start, paused));
+            }
+            self.park(start, paused, Some(time), before);
+            return None;
+        }
         if let DialogQuestion::Files(FileDialog { save: true, suggested: suggested @ None, .. }) = &mut question {
             *suggested = self.session().host().model().definitions().workbook_name().map(str::to_owned);
         }
@@ -226,11 +245,79 @@ impl State {
         if self.open_surface(spec, Box::new(move |outcome| resume(&state, outcome))).is_err() {
             return Some((start, paused));
         }
-        // The page shows what the run has done so far, as Excel's window does behind the dialog.
-        self.record_macro_changes(before, &procedure);
-        start.application.set_waiting(true);
-        self.waiting_macro = Some(WaitingMacro { start, paused });
+        self.park(start, paused, None, before);
         None
+    }
+
+    /// Keep the run until its answer or its time comes. The page shows what the run has done so far, as Excel's
+    /// window does behind a dialog.
+    fn park(&mut self, start: MacroStart, paused: Paused, until: Option<f64>, before: Stamp) {
+        self.record_macro_changes(before, &paused.procedure());
+        start.application.set_waiting(true);
+        self.waiting_macro = Some(WaitingMacro { start, paused, until });
+    }
+
+    /// The client on `connection` is gone. A run that waits for a time needs nobody, so it goes on, and its end is
+    /// told to nobody; a run at a prompt ends with the prompt.
+    pub(crate) fn client_left(&mut self, connection: u64) {
+        if let Some(waiting) = &mut self.waiting_macro
+            && waiting.until.is_some()
+            && waiting.start.connection == Some(connection)
+        {
+            waiting.start.connection = None;
+            waiting.start.request = None;
+        }
+    }
+
+    /// Go on with a run that was parked, with the answer or without one: nobody can continue it then, so it is
+    /// given up.
+    fn go_on(&mut self, waiting: WaitingMacro, came: Came) {
+        let WaitingMacro { mut start, paused, .. } = waiting;
+        start.application.set_waiting(false);
+        let before = self.stamp();
+        let reply = match came {
+            Came::Time => Ok(DialogReply::TimeReached),
+            Came::Surface(SurfaceOutcome::Answered(answer)) => Ok(self.reply(&start, answer)),
+            Came::Surface(SurfaceOutcome::Ended(reason)) => Err(reason),
+        };
+        let paused = match paused {
+            Paused::Asked(paused) => paused,
+            started => {
+                if let Ok(reply) = reply {
+                    let waiting = self.answer_started(started, reply);
+                    self.advance_started(start, waiting, before);
+                } else {
+                    drop(started);
+                    self.session_mut().abandon_events();
+                    self.end_started(start, before);
+                }
+                return;
+            }
+        };
+        let asker = start.connection.zip(start.request);
+        let (result, views) = match reply {
+            Ok(reply) => {
+                let progress = paused.answer(&mut self.session_mut(), reply);
+                match self.advance_macro(start, progress, before) {
+                    Some((run, views)) => (Ok(run), views),
+                    None => return,
+                }
+            }
+            Err(reason) => {
+                let procedure = paused.procedure();
+                drop(paused);
+                self.session_mut().abandon_events();
+                self.end_macro_history(&mut start);
+                self.record_macro_changes(before, &procedure);
+                if reason == SurfaceEnd::Disconnected {
+                    return;
+                }
+                (Err(Refusal::Excel { reason: format!("{procedure} was stopped at its prompt.") }), Vec::new())
+            }
+        };
+        if let Some((connection, request)) = asker {
+            self.macro_results.push(MacroResult { connection, request, result, views });
+        }
     }
 
     /// Take the code nobody on a page asked to run as far as it goes: to a prompt the page now shows, or to its end.
@@ -287,56 +374,50 @@ impl State {
         self.record_calculation(before, None);
     }
 
+    /// Why nothing changes the workbook now.
+    pub(crate) fn macro_waits(&self) -> Refusal {
+        let reason = match self.waiting_macro.as_ref().and_then(|waiting| waiting.until) {
+            Some(until) => {
+                let second = (until * 86_400.0).round() as i64 % 86_400;
+                let (hour, minute, second) = (second / 3600, second / 60 % 60, second % 60);
+                format!("A macro is waiting until {hour}:{minute:02}:{second:02}. Change the workbook when it has ended.")
+            }
+            None => "A macro is waiting for an answer. Answer its message first.".into(),
+        };
+        Refusal::Excel { reason }
+    }
+
     pub(crate) fn has_macro_result(&self, connection: u64) -> bool {
         self.macro_results.iter().any(|done| done.connection == connection)
     }
 }
 
-/// The prompt was answered, or ended without an answer: nobody can continue the run then, so it is given up.
+/// The prompt was answered, or ended without an answer.
 fn resume(state: &Weak<RefCell<State>>, outcome: SurfaceOutcome) {
     let Some(state) = state.upgrade() else { return };
     let mut state = state.borrow_mut();
-    let Some(WaitingMacro { mut start, paused }) = state.waiting_macro.take() else { return };
-    start.application.set_waiting(false);
-    let before = state.stamp();
-    let paused = match paused {
-        Paused::Asked(paused) => paused,
-        started => {
-            if let SurfaceOutcome::Answered(answer) = outcome {
-                let reply = state.reply(&start, answer);
-                let waiting = state.answer_started(started, reply);
-                state.advance_started(start, waiting, before);
-            } else {
-                drop(started);
-                state.session_mut().abandon_events();
-                state.end_started(start, before);
-            }
-            return;
-        }
+    let Some(waiting) = state.waiting_macro.take() else { return };
+    state.go_on(waiting, Came::Surface(outcome));
+}
+
+/// The clock the wait was measured with: the application's, or the machine's where it was given none (the desktop).
+fn local_time(runtime: &HostRuntime) -> Option<f64> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return runtime.local_time().or_else(calc_host_vba::files::native_vba_clock());
+    #[cfg(target_arch = "wasm32")]
+    runtime.local_time()
+}
+
+/// Take a run on whose `Application.Wait` is over. Whether there was one.
+pub(crate) fn resume_due(host: &Rc<RefCell<State>>) -> bool {
+    let Ok(mut state) = host.try_borrow_mut() else { return false };
+    let State { waiting_macro, runtime, .. } = &mut *state;
+    let due = |waiting: &mut WaitingMacro| {
+        waiting.until.zip(local_time(runtime)).is_some_and(|(until, now)| seconds_until(until, now) <= 0.0)
     };
-    let (connection, request) = (start.connection.expect("its page"), start.request.expect("its request"));
-    let (result, views) = match outcome {
-        SurfaceOutcome::Answered(answer) => {
-            let reply = state.reply(&start, answer);
-            let progress = paused.answer(&mut state.session_mut(), reply);
-            match state.advance_macro(start, progress, before) {
-                Some((run, views)) => (Ok(run), views),
-                None => return,
-            }
-        }
-        SurfaceOutcome::Ended(reason) => {
-            let procedure = paused.procedure();
-            drop(paused);
-            state.session_mut().abandon_events();
-            state.end_macro_history(&mut start);
-            state.record_macro_changes(before, &procedure);
-            if reason == SurfaceEnd::Disconnected {
-                return;
-            }
-            (Err(Refusal::Excel { reason: format!("{procedure} was stopped at its prompt.") }), Vec::new())
-        }
-    };
-    state.macro_results.push(MacroResult { connection, request, result, views });
+    let Some(waiting) = waiting_macro.take_if(due) else { return false };
+    state.go_on(waiting, Came::Time);
+    true
 }
 
 /// Show the prompt that an event or a macro the application started waits at, if there is one. `connection` is the
@@ -371,10 +452,6 @@ impl Connection {
                 | R::Unwatch(_) | R::AcknowledgeTiles { .. } | R::ResetTiles | R::ReportScroll { .. }
                 | R::AskScroll { .. } | R::FormulaQuery(_)
         ))
-    }
-
-    pub(crate) fn macro_waits() -> Refusal {
-        Refusal::Excel { reason: "A macro is waiting for an answer. Answer its message first.".into() }
     }
 
     /// The replies to the runs that paused and have ended since.

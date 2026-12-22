@@ -32,6 +32,7 @@ const OWNER: &str = "dc-oxh8w";
 type Reply = Result<AutoValue, AutoError>;
 mod application;
 pub use application::qualified_address;
+pub use scheduled::seconds_until;
 mod books;
 mod scheduled;
 pub use calc_object_model::command_bars::{MenuItem as CommandBarMenuItem, PopupMenu as CommandBarPopupMenu};
@@ -139,6 +140,23 @@ pub trait AutomationHost: ApplicationHost {
     /// Print or preview a worksheet on the page that runs the macro. `begin` raises BeforePrint and says
     /// whether the job goes on. It is called again when a handler of the event waited. `None` when no page runs the macro.
     fn print_worksheet(&self, _sheet: SheetId, _preview: bool, _begin: &mut dyn FnMut() -> bool) -> Option<Result<(), AutoError>> {
+        None
+    }
+
+    /// Let the calling macro go on at the local time `time` (a 1900-system serial), which is `seconds` away. As with a
+    /// question, the error may be that the run goes on later. `None` when nobody can take the run on: the call then
+    /// holds its thread.
+    fn wait_until(&self, _time: f64, _seconds: f64) -> Option<Result<(), AutoError>> {
+        None
+    }
+
+    /// The local date and time, for an application that was given no clock.
+    fn local_time(&self) -> Option<f64> {
+        None
+    }
+
+    /// The date that text stands for in the caller's language.
+    fn date_from_text(&self, _text: &str) -> Option<f64> {
         None
     }
 

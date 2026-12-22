@@ -297,6 +297,19 @@ fn vba_pump() -> Box<dyn FnMut(crate::vba_debug::Stopped)> {
     })
 }
 
+thread_local! {
+    /// Whether a macro's `Application.Wait` holds this thread and the pump below dispatches its messages.
+    static HOLDING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The window's messages while `Application.Wait` holds the thread, as in an add-in's `Auto_Open` (dc-hgdyh). A macro
+/// of the page's own workbook is parked instead, and the page goes on meanwhile.
+fn wait_pump() {
+    HOLDING.set(true);
+    calc_platform_desktop::pump_window_messages();
+    HOLDING.set(false);
+}
+
 impl App {
     fn post(&self, text: &str, bytes: Option<&[u8]>) {
         self.post_to(0, text, bytes);
@@ -417,6 +430,10 @@ impl App {
 
     /// One message from the page.
     fn request(&self, message: &str) {
+        if HOLDING.get() {
+            // The waiting macro may hold the workbook: the page is answered when it has gone on.
+            return self.break_held.borrow_mut().push_back(message.to_owned());
+        }
         if self.in_vba_break() {
             return self.request_in_vba_break(message);
         }
@@ -425,7 +442,7 @@ impl App {
         self.deliver_held();
     }
 
-    /// The page's messages held while VBA was stopped, once the stopped call returned, in order.
+    /// The page's messages held while VBA was stopped or held the thread, once the stopped call returned, in order.
     fn deliver_held(&self) {
         if self.in_vba_break() || self.replaying.replace(true) {
             return;
@@ -973,6 +990,7 @@ Open the download page now?"
         session.borrow_mut().set_workbook_event_observer(Some(automation_observer.clone()));
         // The add-ins below load before Classic's workbook opens.
         runtime.set_regional_options(&crate::carrier::regional_options());
+        runtime.set_wait_pump(wait_pump);
         set.projection_handle().set_registered_com_addins(
             macro_policy.level() == calc_macro_security::MacroSecurity::Unguarded,
         )?;

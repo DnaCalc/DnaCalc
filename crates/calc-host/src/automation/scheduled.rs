@@ -1,7 +1,8 @@
-//! Application.OnTime callbacks belong to the runtime of the workbook that schedules them.
+//! Application.OnTime callbacks belong to the runtime of the workbook that schedules them. Application.Wait goes by
+//! the same clock.
 use super::{HostRuntime, Reply, WorkbookAutomation};
 use calc_object_model::{AutoError, AutoValue, Call, ObjectRef, geometry};
-use std::{cell::RefCell, collections::BTreeMap};
+use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
 const OWNER: &str = "dc-8mmz2";
 const SECONDS_PER_DAY: f64 = 86_400.0;
@@ -15,6 +16,8 @@ type WallClock = Box<dyn Fn() -> Option<f64>>;
 pub(super) struct ScheduledMacros {
     clock: RefCell<Option<WallClock>>,
     jobs: RefCell<BTreeMap<(i64, u64, String), Job>>,
+    /// See [`HostRuntime::set_wait_pump`].
+    pump: RefCell<Option<Rc<dyn Fn()>>>,
 }
 
 struct Job {
@@ -23,6 +26,43 @@ struct Job {
 }
 
 impl HostRuntime {
+    /// The host's local date and time (a 1900-system serial), if it supplied a clock.
+    pub fn local_time(&self) -> Option<f64> {
+        self.scheduled_macros.now()
+    }
+
+    /// What keeps the application's window answering while `Application.Wait` holds this thread. It is called again and
+    /// again, and must not run anything that needs a workbook: the waiting macro may hold it.
+    pub fn set_wait_pump(&self, pump: impl Fn() + 'static) {
+        self.scheduled_macros.pump.replace(Some(Rc::new(pump)));
+    }
+
+    /// Hold this thread for `seconds`, as Excel does in `Application.Wait`. A browser's worker cannot.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn hold(&self, seconds: f64) -> Result<(), AutoError> {
+        use std::time::{Duration, Instant};
+        let (began, length) = (Instant::now(), Duration::from_secs_f64(seconds));
+        let pump = self.scheduled_macros.pump.borrow().clone();
+        while let Some(left) = length.checked_sub(began.elapsed()).filter(|left| !left.is_zero()) {
+            match &pump {
+                Some(pump) => {
+                    pump();
+                    std::thread::sleep(left.min(Duration::from_millis(10)));
+                }
+                None => std::thread::sleep(left),
+            }
+        }
+        Ok(())
+    }
+    #[cfg(target_arch = "wasm32")]
+    fn hold(&self, _seconds: f64) -> Result<(), AutoError> {
+        Err(AutoError::NotAvailableHere {
+            capability: calc_object_model::descriptor::Need::Block,
+            route: Some("DNA Calc desktop"),
+            subject: "_Application.Wait".into(),
+        })
+    }
+
     /// Supply the host's local Automation date and time for VBA scheduling.
     pub fn set_scheduled_macro_clock(&self, clock: impl Fn() -> Option<f64> + 'static) {
         self.scheduled_macros.clock.replace(Some(Box::new(clock)));
@@ -84,7 +124,7 @@ impl WorkbookAutomation {
         let now = scheduler.now().ok_or_else(|| {
             AutoError::not_modelled("Application.OnTime without a local clock", OWNER)
         })?;
-        let requested = date_serial(call.arg(0))?;
+        let requested = date_serial(call.arg(0), "OnTime")?;
         let due = dispatch_time(requested, now).round() as i64;
         let key = (due, meta.workbook, procedure.to_ascii_lowercase());
         let schedule = call.arg(3).is_missing() || geometry::boolean(call.arg(3))?;
@@ -93,7 +133,7 @@ impl WorkbookAutomation {
             let expires = if call.arg(2).is_missing() {
                 None
             } else {
-                Some(dispatch_time(date_serial(call.arg(2))?, now))
+                Some(dispatch_time(date_serial(call.arg(2), "OnTime")?, now))
             };
             jobs.insert(key, Job { procedure, expires });
         } else {
@@ -108,9 +148,46 @@ impl WorkbookAutomation {
         }
         Ok(AutoValue::Empty)
     }
+
+    /// `Application.Wait(Time)`: True once the time has come (Microsoft Learn, Application.Wait method). A time
+    /// without a date is today's, also when it is past: its example waits until "18:23:00" today.
+    pub(super) fn wait(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() != 1 {
+            return Err(geometry::bad_count());
+        }
+        if let Some(refusal) = self.host.with_invocation(&mut |_| {
+            Err(AutoError::not_modelled("Application.Wait inside a worksheet invocation", "dc-hgdyh"))
+        }) {
+            return refusal;
+        }
+        let now = self.runtime().local_time().or_else(|| self.host.local_time()).ok_or_else(|| {
+            AutoError::not_modelled("Application.Wait without a local clock", "dc-hgdyh")
+        })?;
+        let serial = match call.arg(0).as_text() {
+            Some(text) => {
+                let date = self.host.date_from_text(&text).ok_or_else(geometry::type_mismatch)?;
+                date_serial(&AutoValue::Date(date), "Wait")?
+            }
+            None => date_serial(call.arg(0), "Wait")?,
+        };
+        let due = if serial < 1.0 { now.floor() + serial } else { serial };
+        let seconds = seconds_until(due, now);
+        match self.host.wait_until(due, seconds) {
+            Some(done) => done?,
+            None if seconds > 0.0 => self.runtime().hold(seconds)?,
+            None => {}
+        }
+        Ok(AutoValue::Bool(true))
+    }
 }
 
-fn date_serial(value: &AutoValue) -> Result<f64, AutoError> {
+/// The seconds from `now` to `due`, none for a time that is past or differs only by the rounding of a date serial.
+pub fn seconds_until(due: f64, now: f64) -> f64 {
+    let seconds = (due - now) * SECONDS_PER_DAY;
+    if seconds <= SECOND_TOLERANCE { 0.0 } else { seconds }
+}
+
+fn date_serial(value: &AutoValue, member: &str) -> Result<f64, AutoError> {
     let serial = match value {
         AutoValue::Date(value) | AutoValue::R8(value) => *value,
         AutoValue::R4(value) => f64::from(*value),
@@ -119,7 +196,7 @@ fn date_serial(value: &AutoValue) -> Result<f64, AutoError> {
         _ => return Err(geometry::type_mismatch()),
     };
     if !(0.0..END_OF_CALENDAR).contains(&serial) {
-        return Err(AutoError::excel(1004, "Invalid Application.OnTime date"));
+        return Err(AutoError::excel(1004, format!("Invalid Application.{member} date")));
     }
     Ok(serial)
 }
