@@ -11,6 +11,9 @@ description = "The package for CalcHost: the authoritative authored workbook sta
 [package.metadata.dnacalc]
 portability = "portable"
 
+[features]
+growth-counts = ["calc-engine/growth-counts"]
+
 # calc-doc opens, loads and edits the package (plan 2.1: HOST to DOC); calc-doc-model supplies the
 # authored revision, the operations and the file caches (HOST to MODEL); calc-engine holds the one
 # graph and calculates (HOST to ENG); calc-fml supplies the cell runs a read observer passed to

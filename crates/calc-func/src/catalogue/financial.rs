@@ -15,7 +15,7 @@
 //! modelled.
 
 use super::aggregate::Held;
-use super::kit::{Read, fail, given, grid, num, num_as_stored, numbers, opt_flag, out, out_flushing_subnormal, out_with_subnormal, read, read_each, read_opt, reject_logical, value_as_stored};
+use super::kit::{Read, fail, given, grid, num, num_as_stored, numbers, opt_flag, out, out_flushing_subnormal, out_with_subnormal, read, read_each, read_opt, reject_logical, value_as_stored, within_range};
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
 use crate::locale::DateSystem;
@@ -85,11 +85,21 @@ fn annuity_arguments(site: &Site<'_>, a: &[CalcValue]) -> Step<Read<4>> {
     read_opt(site, a, 0, [0.0; 4])
 }
 
-/// FV, PV and NPER read type (argument 5) as a number, judge it with the others and then test its
-/// logical value.
+/// NPER reads type (argument 5) as a number, judges it with the others and then tests its logical
+/// value, as FV and PV do ([`growth_arguments`]).
 fn balance_arguments(site: &Site<'_>, a: &[CalcValue]) -> Step<([f64; 4], PaymentTiming)> {
     let (numbers, kind) = (annuity_arguments(site, a)?, read_opt(site, a, 4, [0.0])?);
     let (numbers, [kind]) = (numbers.judged()?, kind.judged()?);
+    Ok((numbers, timing(crate::coerce::number_is_true(kind))))
+}
+
+/// FV's and PV's arguments, as [`balance_arguments`] reads them, with a period count past the double
+/// range handed on as it is stored.
+fn growth_arguments(site: &Site<'_>, a: &[CalcValue]) -> Step<([f64; 4], PaymentTiming)> {
+    let numbers = annuity_arguments(site, a)?.stored();
+    let [kind] = read_opt(site, a, 4, [0.0])?.stored();
+    let [rate, _, payment, balance] = numbers;
+    within_range(&[rate, payment, balance, kind], W::Num)?;
     Ok((numbers, timing(crate::coerce::number_is_true(kind))))
 }
 
@@ -212,7 +222,7 @@ fn guess(
         };
     }
     match reading {
-        GuessReading::BuiltIn => site.number_argument(index, &value).map(Some),
+        GuessReading::BuiltIn => value_as_stored(site, index, &value).map(Some),
         GuessReading::ToolPak => {
             reject_logical(&value)?;
             value_as_stored(site, index, &value).map(Some)
@@ -238,15 +248,16 @@ pub(super) fn date_1900(
     })
 }
 
-/// AMORLINC and AMORDEGRC share the measured scalar and date admission order. Cost, salvage,
-/// period and rate are read as values: Excel's number past the largest double is the NaN it is
-/// stored as, which the comparisons here pass over and the kernel finds no number (#NUM!) once the
-/// basis has been read, so an error there comes first (Excel 16.0.20625, cfr2 S08, E1 =
-/// ROUND(8E+307*2,-308): `=AMORDEGRC(E1,40000,40180,0,1,0.15,A9)` with A9 #N/A is #N/A).
+/// AMORLINC and AMORDEGRC share the measured scalar and date admission order. A cost, salvage,
+/// period or rate past the double range lies past every number, with its sign, in the comparisons
+/// here, and is #NUM! once the basis has been read, so an error there comes first (Excel
+/// 16.0.20625, cfr2 S08, E1 = ROUND(8E+307*2,-308): `=AMORDEGRC(E1,40000,40180,0,1,0.15,A9)` with A9
+/// #N/A is #N/A; dc-6tn5f: `=AMORLINC(1000,45000,45100,E1,1,0.15,A9)`, a salvage above the cost,
+/// #NUM!, and `=AMORLINC(E1,45000,45100,E1,1,0.15,A9)` #N/A).
 fn amor_arguments(site: &Site<'_>, a: &[CalcValue], sv: &EvalServices<'_>) -> Step<[f64; 7]> {
     let value = |index: usize| -> Step<f64> {
         required_number(&a[index])?;
-        num_as_stored(site, a, index)
+        handed_on(site, a, index)
     };
     let cost = value(0)?;
     required_number(&a[1])?;
@@ -260,6 +271,9 @@ fn amor_arguments(site: &Site<'_>, a: &[CalcValue], sv: &EvalServices<'_>) -> St
         return fail(W::Num);
     }
     let basis = if given(a, 6) { super::kit::num_without_logical(site, a, 6)? } else { 0.0 };
+    if ![cost, salvage, period, rate].into_iter().all(f64::is_finite) {
+        return fail(W::Num);
+    }
     Ok([cost, purchased, first, salvage, period, rate, basis])
 }
 
@@ -511,12 +525,12 @@ ported_shared_family! {
     code: CODE;
     declarations: DECLARATIONS;
     1 pv_fn |s, a, sv| {
-        let ([rate, nper, pmt, fv], timing) = balance_arguments(s, a)?;
+        let ([rate, nper, pmt, fv], timing) = growth_arguments(s, a)?;
         let value = tv::pv(rate, nper, pmt, fv, timing);
         out_with_subnormal(s, value.map_err(tv_error))
     }
     2 fv_fn |s, a, sv| {
-        let ([rate, nper, pmt, pv], timing) = balance_arguments(s, a)?;
+        let ([rate, nper, pmt, pv], timing) = growth_arguments(s, a)?;
         let value = tv::fv(rate, nper, pmt, pv, timing);
         out_with_subnormal(s, value.map_err(tv_error))
     }
@@ -552,7 +566,7 @@ ported_shared_family! {
         // SUM reads them (sweep280 money r16 N07, Excel 16.0.20625: `=NPV(0.1,{1,#REF!},"abc")` is
         // #VALUE!, while `=NPV(0.1,F1:F3,D2)` with #DIV/0! in F2 and #N/A in D2 is #DIV/0!).
         let rate = num_as_stored(s, a, 0)?;
-        super::aggregate::direct_first(s, &a[1..])?;
+        super::aggregate::direct_from(s, a, 1)?;
         let values = numbers(s, a, 1, a.len(), sv, Held::Numbers)?;
         tv_out(s, tv::npv(rate, &values))
     }
@@ -652,6 +666,11 @@ ported_shared_family! {
             Ok(cashflows) => cashflows,
             Err(error) => return cash_err(error),
         };
+        // A guess past the double range is #NUM! after an error in the values (Excel 16.0.20625,
+        // dc-6tn5f, A1 = ROUND(8E+307*2,-308): IRR({1,#N/A},A1) is #VALUE!, IRR("x",A1) #NUM!).
+        if g.is_some_and(f64::is_nan) {
+            return fail(W::Num);
+        }
         out(s, cash::irr_kernel(&cashflows, g))
     }
     19 xnpv_fn |s, a, sv| {
@@ -659,13 +678,16 @@ ported_shared_family! {
         // flows are walked (sweep280, Excel 16.0.20625: XNPV(0,#DIV/0!,45000) is #DIV/0!,
         // XNPV(0,100,"x") #VALUE!, XNPV(0,{"a",2},{45000,45001}) and XNPV(0,B2:B3,C2:C3) #NUM!).
         required_number(&a[0])?;
-        let rate = num(s, a, 0)?;
+        // A rate past the double range lies above or below every rate: below, it is #NUM! with the
+        // rate's domain, above, the walk decides it ([`cash::xnpv_walk`]).
+        let rate = handed_on(s, a, 0)?;
         let values = one_number(s, 1, flows(s, a, 1, sv)?)?;
         let dates = one_number(s, 2, flows(s, a, 2, sv)?)?;
         if rate <= 0.0 { return fail(W::Num); }
         // The discounted flows are stored as +0 below the normal range, but their sum keeps a
         // subnormal (XNPV(0.1,{3E-308,-2.5E-308},{45000,45000}) is 5.000000000000004e-309).
-        out_with_subnormal(s, xnpv_by_pairs(s, a, sv, rate, values, dates)?)
+        let total = xnpv_by_pairs(s, a, sv, rate, values, dates)?;
+        out_with_subnormal(s, total)
     }
     20 xirr_fn |s, a, sv| {
         // XIRR reads its optional scalar guess, then converts a single value or date as it reads
@@ -695,8 +717,7 @@ ported_shared_family! {
         // Each argument is read as a value; one past the double range is handed on as its NaN, an
         // operand of the kernel, after every argument is read (Excel 16.0.20625, cfr2 fx-fn-nu0-6,
         // B3 = ROUND(8E+307*2,-308): =SLN(B3,100,"bad") is #VALUE!, =SLN(B3,100,0) #DIV/0!).
-        let (cost, salvage, life) =
-            (num_as_stored(s, a, 0)?, num_as_stored(s, a, 1)?, num_as_stored(s, a, 2)?);
+        let [cost, salvage, life] = read(s, a)?.stored();
         out(s, dep::sln_kernel(cost, salvage, life))
     }
     22 syd_fn |s, a, sv| {
@@ -704,8 +725,7 @@ ported_shared_family! {
         // on as its NaN, an operand of the kernel, after every argument is read (Excel 16.0.20625,
         // fx-fn-nu0-6, B3 = ROUND(8E+307*2,-308): =SYD(B3,100,5,"bad") is #VALUE!; cfr2 B21:
         // =SYD(B3,100,1E+200,1) is #DIV/0!, its denominator overflowing).
-        let (cost, salvage, life, per) =
-            (num_as_stored(s, a, 0)?, num_as_stored(s, a, 1)?, num_as_stored(s, a, 2)?, num_as_stored(s, a, 3)?);
+        let [cost, salvage, life, per] = read(s, a)?.stored();
         out(s, dep::syd_kernel(cost, salvage, life, per))
     }
     23 db_fn |s, a, sv| {
@@ -713,9 +733,8 @@ ported_shared_family! {
         // argument is read as a value; one past the double range is handed on and the kernel's
         // finiteness check makes it #NUM!, after every argument is read (Excel 16.0.20625, cfr2
         // flag-174, B3 = ROUND(8E+307*2,-308): =DB(B3,100,5,1,"bad") is #VALUE!).
-        let (cost, salvage, life, period) =
-            (num_as_stored(s, a, 0)?, num_as_stored(s, a, 1)?, num_as_stored(s, a, 2)?, num_as_stored(s, a, 3)?);
-        let month = if a.len() > 4 { num_as_stored(s, a, 4)? } else { 12.0 };
+        let [cost, salvage, life, period] = read(s, a)?.stored();
+        let [month] = read_opt(s, a, 4, [12.0])?.stored();
         out(s, dep::db_kernel(cost, salvage, life, period, month))
     }
     24 ddb_fn |s, a, sv| {
@@ -723,9 +742,8 @@ ported_shared_family! {
         // finiteness check makes it #NUM!, after every argument is read (Excel 16.0.20625, cfr2
         // fx-fn-nu0-6, B3 = ROUND(8E+307*2,-308): =DDB(B3,100,5,1,"bad") and
         // =DDB(1000,B3,5,"bad") are #VALUE!).
-        let (cost, salvage, life, period) =
-            (num_as_stored(s, a, 0)?, num_as_stored(s, a, 1)?, num_as_stored(s, a, 2)?, num_as_stored(s, a, 3)?);
-        let factor = if a.len() > 4 { num_as_stored(s, a, 4)? } else { 2.0 };
+        let [cost, salvage, life, period] = read(s, a)?.stored();
+        let [factor] = read_opt(s, a, 4, [2.0])?.stored();
         out_with_subnormal(s, dep::ddb_kernel(cost, salvage, life, period, factor))
     }
     25 vdb_fn |s, a, sv| {

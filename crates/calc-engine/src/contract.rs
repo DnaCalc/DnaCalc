@@ -1057,6 +1057,8 @@ pub(crate) fn span_versions_at(
         ..SpanVersions::default()
     };
     for node in span_nodes_at(state, progress, region).filter(|node| Some(*node) != reader) {
+        #[cfg(feature = "growth-counts")]
+        crate::work_count::visit(1);
         let mut current = cut
             .and_then(|cut| cut.get(&node))
             .copied()

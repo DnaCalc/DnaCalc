@@ -1,6 +1,6 @@
 //! `cargo xtask bench --growth`: the growth ladders of docs/plan/EXCEL_PERFORMANCE.md (bead
 //! dc-f4ueu). For each shape and each rung (by default 1,000, 10,000, 100,000 and 1,000,000
-//! formulas) it writes our own workbook, then times DNA Calc on it `--runs` times (default 5; more
+//! rows, or 1,000, 4,000 and 16,000 for share, prefix, exact and table) it writes our own workbook, then times DNA Calc on it `--runs` times (default 5; more
 //! for the small rungs, see `runs_at`), each
 //! run in a new perf-profile xtask process (`bench --one-growth`), through the same product calls
 //! as `cargo xtask bench`: [`HostState::open`], the first recalculation, [`calculate_full`], and a
@@ -20,9 +20,16 @@
 //! Each phase is timed in wall seconds and in the processor time of the whole process (every
 //! thread: `CLOCK_PROCESS_CPUTIME_ID` on Linux, `GetProcessTimes` on Windows). The report gives
 //! per shape and rung the median and the lowest and highest of the runs, and per shape the growth
-//! of each phase's median processor time from rung to rung (tenfold more formulas each). On
+//! of each phase's median processor time from rung to rung. On
 //! Linux each run also records, per phase, its user and kernel seconds, page faults and context
 //! switches (`getrusage`).
+//!
+//! For a work comparison use `--counts` twice, with separate `--out` directories, and compare
+//! `counts.tsv`. This takes one sample on the same three smaller rungs for every shape. Explicit
+//! `--rungs` always wins. The perf child alone enables growth-counts. Each recalculation includes
+//! the request or dispatch in start, then evaluates and publishes. A separate current phase asks
+//! for every checked cell's freshness certificate. The value checks are independent of this
+//! (the what-if route can calculate a correct answer without granting a certificate).
 //!
 //! The clock (dc-9p0o6). Two complete runs of one build must give the same medians. Measured on
 //! the Linux host (a 16-processor virtual machine, koderbot, 2026-12-18), three things kept them
@@ -43,12 +50,17 @@
 //!
 //! Every run is kept: the median is of all of a rung's runs, and none is dropped.
 //!
-//! The shapes, each with an input `v` (1, edited to 2) at the cell with the most dependents:
+//! The shapes, each with an input `v` (1, edited to 2 except for the two share cases):
 //!
 //! | shape | formulas | value | edit |
 //! |---|---|---|---|
 //! | chain | `A2..A{n+1}`: `=A{r-1}+1` | `v + r - 1` | `A1` |
 //! | fan | `B1..B{n}`: `=$A$1+ROW()` | `v + r` | `A1` |
+//! | literal, fixed | B = A times row number or 2 | A is the row number except A1 = v | A1 |
+//! | share, share-helper | fixed with C = B divided by the sum of B, inline or in D1 | B / (n(n+1)+2(v-1)) | A1 |
+//! | prefix, window | C sums B (the row number except B1 = v) through this row, from row 1 or the last 12 rows | see Shape::expected | B1 |
+//! | table | D1 = A1*B1 with A1 = 1, D2 down substitutes C (row number) for A1 | row times v | B1 |
+//! | exact | lookup with 2*ROW() and FALSE | same as lookup | B1 |
 //! | lookup | `C1..C{n}`: `=VLOOKUP(2*ROW()+1,$A$1:$B${n},2,TRUE)` over `A r = 2r`, `B r = r` (`B1 = v`) | `r` (`v` at row 1) | `B1` |
 //! | sumifs | `A1..A{n}`: `=SUMIFS($E$1:$E$100,$D$1:$D$100,MOD(ROW(),10))` over `D r = r mod 10`, `E r = 1` (`E1 = v`) | `10`, or `9 + v` where `r mod 10 = 1` | `E1` |
 //! | column | `A1..A{n}`: `=ROW()+SUM($D:$D)` over `D r = r` for `r` 1 to 10 (`D1 = v`) | `r + 54 + v` | `D1` |
@@ -78,7 +90,7 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-pub const USAGE: &str = "usage: cargo xtask bench --growth [--shapes <a,b,..>] [--rungs <n,n,..>] [--runs <n>] [--threads <n>] [--out <dir>] [--save <dir>] [--save-rungs <n,..>] [--timeout <s>]";
+pub const USAGE: &str = "usage: cargo xtask bench --growth [--counts] [--shapes <a,b,..>] [--rungs <n,n,..>] [--runs <n>] [--threads <n>] [--out <dir>] [--save <dir>] [--save-rungs <n,..>] [--timeout <s>]";
 
 /// The prefix of the line a `bench --one-growth` process prints its run on.
 const LINE: &str = "dnacalc-growth/1 ";
@@ -103,9 +115,17 @@ pub(super) enum Shape {
     Volatile,
     Sheets,
     Distinct,
+    Share,
+    ShareHelper,
+    Prefix,
+    Window,
+    Literal,
+    Fixed,
+    Table,
+    Exact,
 }
 
-pub(super) const SHAPES: [Shape; 9] = [
+pub(super) const SHAPES: [Shape; 17] = [
     Shape::Chain,
     Shape::Fan,
     Shape::Lookup,
@@ -115,6 +135,14 @@ pub(super) const SHAPES: [Shape; 9] = [
     Shape::Volatile,
     Shape::Sheets,
     Shape::Distinct,
+    Shape::Share,
+    Shape::ShareHelper,
+    Shape::Prefix,
+    Shape::Window,
+    Shape::Literal,
+    Shape::Fixed,
+    Shape::Table,
+    Shape::Exact,
 ];
 
 /// What a generated cell holds.
@@ -125,8 +153,10 @@ enum Content {
     Formula(String, f64),
     /// A dynamic array's anchor spilling `rows` rows down, with its own cached value.
     Spill(String, u32, f64),
-    /// A cell of a spill (its cached value).
-    Spilled(f64),
+    /// A non-anchor cell of a spill or data table (its cached value).
+    Member(f64),
+    /// A one-input column data table, with its last row and first cached answer.
+    Table(u32, f64),
 }
 
 /// A generated worksheet: its name, and its cells in row-major order (1-based row and column).
@@ -153,11 +183,34 @@ impl Shape {
             Shape::Volatile => "volatile",
             Shape::Sheets => "sheets",
             Shape::Distinct => "distinct",
+            Shape::Share => "share",
+            Shape::ShareHelper => "share-helper",
+            Shape::Prefix => "prefix",
+            Shape::Window => "window",
+            Shape::Literal => "literal",
+            Shape::Fixed => "fixed",
+            Shape::Table => "table",
+            Shape::Exact => "exact",
         }
     }
 
     fn parse(text: &str) -> Option<Shape> {
         SHAPES.into_iter().find(|shape| shape.name() == text)
+    }
+
+    /// Keep both share denominators powers of two. With A2..An equal to the row
+    /// number, the ordinary triangular sum gives fractions that can round differently
+    /// in an extended-precision division and a binary64 division. Adjust only A1,
+    /// then double the total with the edit. All quotients are now exact at every rung.
+    fn inputs(self, n: u32) -> (f64, f64) {
+        if matches!(self, Shape::Share | Shape::ShareHelper) {
+            let n = u64::from(n);
+            let sum = n * (n + 1) / 2;
+            let total = sum.next_power_of_two();
+            ((total - sum + 1) as f64, (2 * total - sum + 1) as f64)
+        } else {
+            (INPUT, EDITED)
+        }
     }
 
     /// The closed-form value of the checked cell at `sheet` (index), `row` and `column` of the
@@ -177,7 +230,33 @@ impl Shape {
         match self {
             Shape::Chain => checked(2..=n + 1, 1).then_some(v + r - 1.0),
             Shape::Fan | Shape::Volatile => checked(1..=n, 2).then_some(v + r),
-            Shape::Lookup => checked(1..=n, 3).then_some(if row == 1 { v } else { r }),
+            Shape::Literal | Shape::Fixed => checked(1..=n, 2).then(|| {
+                let input = if row == 1 { v } else { r };
+                input * if self == Shape::Fixed { 2.0 } else { r }
+            }),
+            Shape::Share | Shape::ShareHelper => {
+                let b = 2.0 * if row == 1 { v } else { r };
+                let rows = f64::from(n);
+                let sum = rows * (rows + 1.0) + 2.0 * (v - 1.0);
+                if checked(1..=n, 2) {
+                    Some(b)
+                } else if self == Shape::ShareHelper && checked(1..=1, 4) {
+                    Some(sum)
+                } else {
+                    checked(1..=n, 3).then_some(b / sum)
+                }
+            }
+            Shape::Prefix | Shape::Window => checked(1..=n, 3).then(|| {
+                if self == Shape::Window && row > 12 {
+                    6.0 * (2.0 * r - 11.0)
+                } else {
+                    r * (r + 1.0) / 2.0 + v - 1.0
+                }
+            }),
+            Shape::Table => checked(1..=n + 1, 4).then_some(r * v),
+            Shape::Lookup | Shape::Exact => {
+                checked(1..=n, 3).then_some(if row == 1 { v } else { r })
+            }
             Shape::Sumifs => {
                 checked(1..=n, 1).then_some(if row % 10 == 1 { 9.0 + v } else { 10.0 })
             }
@@ -199,9 +278,10 @@ impl Shape {
 
     /// The shape's workbook of `n` formulas (`n` at least 2 and at most 1,048,575).
     pub(super) fn generate(self, n: u32) -> Generated {
+        let (initial, _) = self.inputs(n);
         let mut cells = Vec::new();
         let value = |sheet: usize, row: u32, column: u32| {
-            self.expected(n, sheet, row, column, INPUT)
+            self.expected(n, sheet, row, column, initial)
                 .expect("a generated formula is a checked cell")
         };
         let formula = |text: String, sheet: usize, row: u32, column: u32| {
@@ -229,12 +309,64 @@ impl Shape {
                     cells.push((row, 2, formula(text.to_owned(), 0, row, 2)));
                 }
             }
-            Shape::Lookup => {
+            Shape::Prefix | Shape::Window => {
+                // Numeric inputs isolate the range walks. A formula in every B cell
+                // also builds a triangular graph of producers for the growing prefix.
+                for row in 1..=n {
+                    let input = if row == 1 { initial } else { f64::from(row) };
+                    cells.push((row, 2, Content::Number(input)));
+                    let text = if self == Shape::Prefix {
+                        format!("SUM(B$1:B{row})")
+                    } else {
+                        format!("SUM(B{}:B{row})", row.saturating_sub(11).max(1))
+                    };
+                    cells.push((row, 3, formula(text, 0, row, 3)));
+                }
+                edit = (0, 1, 2);
+            }
+            Shape::Literal | Shape::Fixed | Shape::Share | Shape::ShareHelper => {
+                for row in 1..=n {
+                    let input = if row == 1 { initial } else { f64::from(row) };
+                    cells.push((row, 1, Content::Number(input)));
+                    let factor = if self == Shape::Literal { row } else { 2 };
+                    cells.push((row, 2, formula(format!("A{row}*{factor}"), 0, row, 2)));
+                    let text = match self {
+                        Shape::Share => format!("B{row}/SUM(B$1:B${n})"),
+                        Shape::ShareHelper => format!("B{row}/$D$1"),
+                        _ => continue,
+                    };
+                    cells.push((row, 3, formula(text, 0, row, 3)));
+                    if self == Shape::ShareHelper && row == 1 {
+                        cells.push((1, 4, formula(format!("SUM(B$1:B${n})"), 0, 1, 4)));
+                    }
+                }
+            }
+            Shape::Table => {
+                cells.push((1, 1, Content::Number(1.0)));
+                cells.push((1, 2, Content::Number(INPUT)));
+                cells.push((1, 4, formula("A1*B1".into(), 0, 1, 4)));
+                for row in 2..=n + 1 {
+                    cells.push((row, 3, Content::Number(f64::from(row))));
+                    let answer = value(0, row, 4);
+                    let content = if row == 2 {
+                        Content::Table(n + 1, answer)
+                    } else {
+                        Content::Member(answer)
+                    };
+                    cells.push((row, 4, content));
+                }
+                edit = (0, 1, 2);
+            }
+            Shape::Lookup | Shape::Exact => {
                 for row in 1..=n {
                     let looked = if row == 1 { INPUT } else { f64::from(row) };
                     cells.push((row, 1, Content::Number(2.0 * f64::from(row))));
                     cells.push((row, 2, Content::Number(looked)));
-                    let text = format!("VLOOKUP(2*ROW()+1,$A$1:$B${n},2,TRUE)");
+                    let text = if self == Shape::Exact {
+                        format!("VLOOKUP(2*ROW(),$A$1:$B${n},2,FALSE)")
+                    } else {
+                        format!("VLOOKUP(2*ROW()+1,$A$1:$B${n},2,TRUE)")
+                    };
                     cells.push((row, 3, formula(text, 0, row, 3)));
                 }
                 edit = (0, 1, 2);
@@ -272,7 +404,7 @@ impl Shape {
                         let text = format!("_xlfn.SEQUENCE({n},1,$A$1)");
                         cells.push((1, 2, Content::Spill(text, n, value(0, 1, 2))));
                     } else {
-                        cells.push((row, 2, Content::Spilled(value(0, row, 2))));
+                        cells.push((row, 2, Content::Member(value(0, row, 2))));
                     }
                     cells.push((row, 3, formula(format!("B{row}*2"), 0, row, 3)));
                 }
@@ -331,7 +463,12 @@ impl Generated {
         self.sheets
             .iter()
             .flat_map(|sheet| &sheet.cells)
-            .filter(|(_, _, content)| matches!(content, Content::Formula(..) | Content::Spill(..)))
+            .filter(|(_, _, content)| {
+                matches!(
+                    content,
+                    Content::Formula(..) | Content::Spill(..) | Content::Table(..)
+                )
+            })
             .count()
     }
 
@@ -416,9 +553,7 @@ impl Generated {
     fn expected_tsv(&self, shape: Shape, n: u32, v: f64) -> String {
         let mut out = String::from("sheet\tcell\tvalue\n");
         for (sheet, row, column) in self.checked() {
-            let value = shape
-                .expected(n, sheet, row, column, v)
-                .unwrap_or(f64::NAN);
+            let value = shape.expected(n, sheet, row, column, v).unwrap_or(f64::NAN);
             let _ = writeln!(
                 out,
                 "{}\t{}\t{value}",
@@ -488,12 +623,16 @@ fn worksheet(sheet: &Sheet) -> String {
         }
         let at = a1(*row, *column);
         let _ = match content {
-            Content::Number(value) | Content::Spilled(value) => {
+            Content::Number(value) | Content::Member(value) => {
                 write!(xml, r#"<c r="{at}"><v>{value}</v></c>"#)
             }
             Content::Formula(text, value) => {
                 write!(xml, r#"<c r="{at}"><f>{text}</f><v>{value}</v></c>"#)
             }
+            Content::Table(last, value) => write!(
+                xml,
+                r#"<c r="{at}"><f t="dataTable" ref="{at}:D{last}" r1="A1"/><v>{value}</v></c>"#
+            ),
             Content::Spill(text, rows, value) => write!(
                 xml,
                 r#"<c r="{at}" cm="1"><f t="array" ref="{at}:{}">{text}</f><v>{value}</v></c>"#,
@@ -616,6 +755,13 @@ fn wrong(
     cached: bool,
 ) -> Result<(usize, Option<String>), String> {
     let page = project(host, request).map_err(|e| format!("the projection was refused: {e}"))?;
+    if page.cells().len() != checked.len() {
+        return Err(format!(
+            "projected {} of {} cells",
+            page.cells().len(),
+            checked.len()
+        ));
+    }
     let mut count = 0;
     let mut first = None;
     for ((sheet, row, column), cell) in checked.iter().zip(page.cells()) {
@@ -690,12 +836,93 @@ fn open(bytes: Vec<u8>) -> Result<HostState, String> {
     .map_err(|e| format!("HostState::open refused the package: {e}"))
 }
 
+const CALCS: [&str; 3] = ["first", "full", "edit"];
+const PARTS: [&str; 4] = ["start", "evaluate", "publish", "current"];
+
+/// Cumulative readings at host boundaries keep setup (including dispatch) in start.
+/// With unlimited work the ordinary path takes one step. Accumulate any further steps
+/// against the same phases, taking the counters before the next phase starts.
+#[derive(Default)]
+struct Phases {
+    work: Value,
+    times: Value,
+}
+
+impl Phases {
+    fn begin(&self) -> Clock {
+        #[cfg(feature = "growth-counts")]
+        calc_engine::take_growth_work();
+        Clock::start()
+    }
+
+    fn calculate(
+        &mut self,
+        host: &mut HostState,
+        request: &ProjectionRequest,
+        calc: &str,
+        clock: &Clock,
+    ) -> Result<(usize, (f64, f64, [f64; 6])), String> {
+        #[cfg(not(feature = "growth-counts"))]
+        {
+            let _ = (request, calc);
+            Ok((publish(host)?, clock.stop()))
+        }
+        #[cfg(feature = "growth-counts")]
+        {
+            let mut measures = [(0.0, 0.0, 0u64, 0u64); 4];
+            let mut last = (0.0, 0.0);
+            let mut phase = 0;
+            let mut mark = |next: usize| {
+                let (wall, cpu, usage) = clock.stop();
+                let counts = calc_engine::take_growth_work();
+                let m = &mut measures[phase];
+                m.0 += wall - last.0;
+                m.1 += cpu - last.1;
+                m.2 += counts.visited;
+                m.3 += counts.compiled;
+                last = (wall, cpu);
+                phase = next;
+                (wall, cpu, usage)
+            };
+            let published = loop {
+                match calc_host::step_measured(host, &mut |part| {
+                    mark(match part {
+                        calc_host::RecalcBoundary::Evaluate => 1,
+                        calc_host::RecalcBoundary::Publish => 2,
+                    });
+                }) {
+                    HostProgress::Published(delta) => break delta.changes().len(),
+                    HostProgress::Calculating { .. } => {
+                        mark(0);
+                    }
+                    other => return Err(format!("the recalculation did not publish: {other:?}")),
+                }
+            };
+            let total = mark(3);
+            let certified = request
+                .cells
+                .iter()
+                .filter(|&&at| host.result_is_certified(at))
+                .count();
+            mark(0);
+            for (name, (wall, cpu, visited, compiled)) in PARTS.into_iter().zip(measures) {
+                self.work[calc][name] = json!({"visited":visited,"compiled":compiled});
+                self.times[format!("{calc}_{name}_s")] = json!(wall);
+                self.times[format!("{calc}_{name}_cpu_s")] = json!(cpu);
+            }
+            self.work[calc]["current"]["certified"] = json!(certified);
+            Ok((published, total))
+        }
+    }
+}
+
 /// One DNA Calc run of the shape's rung-`n` workbook at `fixture`. After the edit the workbook is
 /// saved (timed: [`calc_host::save`] with the default policy, and the write of the file beside
 /// `fixture`), and what was written is opened again: every checked cell must hold its closed
 /// form with the edited input as the package's cached value, and again once the reopened
 /// workbook has calculated it.
 fn run_one(fixture: &Path, shape: Shape, n: u32, threads: usize) -> Result<Value, String> {
+    let (initial, edited) = shape.inputs(n);
     let generated = shape.generate(n);
     let checked = generated.checked();
     let bytes = fs::read(fixture).map_err(|e| format!("cannot read {}: {e}", fixture.display()))?;
@@ -720,16 +947,15 @@ fn run_one(fixture: &Path, shape: Shape, n: u32, threads: usize) -> Result<Value
         }
     };
 
-    let clock = Clock::start();
-    let first_published = publish(&mut host)?;
-    let first = clock.stop();
-    check(&host, &request, INPUT, false, "first recalculation")?;
+    let mut phases = Phases::default();
+    let clock = phases.begin();
+    let (first_published, first) = phases.calculate(&mut host, &request, "first", &clock)?;
+    check(&host, &request, initial, false, "first recalculation")?;
 
-    let clock = Clock::start();
+    let clock = phases.begin();
     calculate_full(&mut host);
-    let full_published = publish(&mut host)?;
-    let full = clock.stop();
-    check(&host, &request, INPUT, false, "full recalculation")?;
+    let (full_published, full) = phases.calculate(&mut host, &request, "full", &clock)?;
+    check(&host, &request, initial, false, "full recalculation")?;
 
     let (sheet, row, column) = generated.edit;
     let ids: HashMap<String, SheetId> = host
@@ -739,21 +965,20 @@ fn run_one(fixture: &Path, shape: Shape, n: u32, threads: usize) -> Result<Value
         .collect();
     let at = key(&ids, &generated, sheet, row, column)?;
     let base = host.revision();
-    let clock = Clock::start();
+    let clock = phases.begin();
     dispatch(
         &mut host,
         HostCommand {
             base,
             edits: vec![CellEdit::Set {
                 at,
-                input: CellInput::Number(FiniteNumber::new(EDITED).ok_or("not finite")?),
+                input: CellInput::Number(FiniteNumber::new(edited).ok_or("not finite")?),
             }],
         },
     )
     .map_err(|e| format!("the edit was refused: {e}"))?;
-    let edit_published = publish(&mut host)?;
-    let edit = clock.stop();
-    check(&host, &request, EDITED, false, "edit")?;
+    let (edit_published, edit) = phases.calculate(&mut host, &request, "edit", &clock)?;
+    check(&host, &request, edited, false, "edit")?;
 
     let written = fixture.with_extension(format!("saved-{}.xlsx", std::process::id()));
     let clock = Clock::start();
@@ -764,14 +989,21 @@ fn run_one(fixture: &Path, shape: Shape, n: u32, threads: usize) -> Result<Value
     let save = clock.stop();
     let saved_bytes = saved.len();
     drop((saved, host));
-    let reopened = fs::read(&written).map_err(|e| format!("cannot read {}: {e}", written.display()));
+    let reopened =
+        fs::read(&written).map_err(|e| format!("cannot read {}: {e}", written.display()));
     let _ = fs::remove_file(&written);
     let mut host = open(reopened?).map_err(|e| format!("reopening the save: {e}"))?;
     host.set_threads(threads);
     let request = projection(&host, &generated, &checked)?;
-    check(&host, &request, EDITED, true, "save, as reopened")?;
+    check(&host, &request, edited, true, "save, as reopened")?;
     publish(&mut host)?;
-    check(&host, &request, EDITED, false, "save, reopened and recalculated")?;
+    check(
+        &host,
+        &request,
+        edited,
+        false,
+        "save, reopened and recalculated",
+    )?;
     let open = open_clock;
 
     let mut result = json!({
@@ -792,6 +1024,12 @@ fn run_one(fixture: &Path, shape: Shape, n: u32, threads: usize) -> Result<Value
         let names = ["user_s", "sys_s", "minflt", "majflt", "nvcsw", "nivcsw"];
         for (name, value) in names.iter().zip(clock.2) {
             result[format!("{phase}_{name}")] = json!(value);
+        }
+    }
+    result["work"] = phases.work;
+    if let Some(times) = phases.times.as_object() {
+        for (field, value) in times {
+            result[field] = value.clone();
         }
     }
     Ok(result)
@@ -837,12 +1075,13 @@ pub(super) fn one(args: &[String]) -> u8 {
 pub(super) struct Args {
     shapes: Vec<Shape>,
     rungs: Vec<u32>,
+    counts: bool,
     runs: u32,
     threads: usize,
     out: PathBuf,
     save: Option<PathBuf>,
     save_rungs: Vec<u32>,
-    timeout: Duration,
+    timeout: Option<Duration>,
 }
 
 fn numbers(text: &str, flag: &str) -> Result<Vec<u32>, String> {
@@ -861,14 +1100,15 @@ fn numbers(text: &str, flag: &str) -> Result<Vec<u32>, String> {
 pub(super) fn parse_args(args: &[String]) -> Result<Args, String> {
     let mut parsed = Args {
         shapes: SHAPES.to_vec(),
-        rungs: DEFAULT_RUNGS.to_vec(),
+        rungs: Vec::new(),
+        counts: false,
         runs: 5,
         // One thread: see the module's account of the clock (dc-9p0o6).
         threads: 1,
         out: PathBuf::from("target/bench/growth"),
         save: None,
         save_rungs: DEFAULT_SAVE_RUNGS.to_vec(),
-        timeout: Duration::from_secs(DEFAULT_TIMEOUT_S),
+        timeout: None,
     };
     let mut rest = args.iter();
     while let Some(flag) = rest.next() {
@@ -879,6 +1119,7 @@ pub(super) fn parse_args(args: &[String]) -> Result<Args, String> {
         };
         match flag.as_str() {
             "--growth" => {}
+            "--counts" => parsed.counts = true,
             "--shapes" => {
                 parsed.shapes = value()?
                     .split(',')
@@ -907,10 +1148,10 @@ pub(super) fn parse_args(args: &[String]) -> Result<Args, String> {
             }
             "--timeout" => {
                 let text = value()?;
-                parsed.timeout = Duration::from_secs(
-                    text.parse()
-                        .map_err(|_| format!("--timeout {text:?} is not a number of seconds"))?,
-                )
+                parsed.timeout =
+                    Some(Duration::from_secs(text.parse().map_err(|_| {
+                        format!("--timeout {text:?} is not a number of seconds")
+                    })?))
             }
             "--out" => parsed.out = PathBuf::from(value()?),
             "--save" => parsed.save = Some(PathBuf::from(value()?)),
@@ -918,6 +1159,43 @@ pub(super) fn parse_args(args: &[String]) -> Result<Args, String> {
         }
     }
     Ok(parsed)
+}
+
+impl Args {
+    fn ladder(&self, shape: Shape) -> &[u32] {
+        if !self.rungs.is_empty() {
+            return &self.rungs;
+        }
+        if self.counts
+            || matches!(
+                shape,
+                Shape::Share | Shape::Prefix | Shape::Exact | Shape::Table
+            )
+        {
+            &[1000, 4000, 16000]
+        } else {
+            &DEFAULT_RUNGS
+        }
+    }
+    fn timeout(&self, shape: Shape, n: u32) -> Duration {
+        // The large shared denominator is visited again for validation and
+        // on reopening the save. Keep the existing limit for other cases.
+        self.timeout.unwrap_or_else(|| {
+            Duration::from_secs(if shape == Shape::Share && n >= 16_000 {
+                3600
+            } else {
+                DEFAULT_TIMEOUT_S
+            })
+        })
+    }
+
+    fn samples(&self, n: u32) -> u32 {
+        if self.counts {
+            1
+        } else {
+            runs_at(self.runs, n)
+        }
+    }
 }
 
 /// One shape's rung: its workbook and the runs taken of it so far.
@@ -1034,6 +1312,45 @@ fn growth(rungs: &[Value]) -> Vec<Value> {
         .collect()
 }
 
+/// One row per successful calculation, with no machine, clock or process fields.
+fn counts_tsv(shapes: &[Value]) -> String {
+    let mut out = String::from("shape\trung\tcalculation\tchecked\tcertified");
+    for phase in PARTS {
+        let _ = write!(out, "\t{phase}_visited\t{phase}_compiled");
+    }
+    out.push('\n');
+    for shape in shapes {
+        for rung in shape["rungs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|r| r["failed"].is_null())
+        {
+            let sample = &rung["runs"][0];
+            for calc in CALCS {
+                let work = &sample["work"][calc];
+                let _ = write!(
+                    out,
+                    "{}\t{}\t{calc}\t{}\t{}",
+                    shape["shape"].as_str().unwrap_or(""),
+                    rung["rung"],
+                    sample["checked"],
+                    work["current"]["certified"]
+                );
+                for phase in PARTS {
+                    let _ = write!(
+                        out,
+                        "\t{}\t{}",
+                        work[phase]["visited"], work[phase]["compiled"]
+                    );
+                }
+                out.push('\n');
+            }
+        }
+    }
+    out
+}
+
 fn markdown(run: &Value, shapes: &[Value]) -> String {
     let mut out = String::from("# DNA Calc growth ladders\n\n");
     let _ = writeln!(
@@ -1045,7 +1362,7 @@ fn markdown(run: &Value, shapes: &[Value]) -> String {
         run["dna_process"].as_str().unwrap_or("")
     );
     out.push_str("Each cell: the median (lowest–highest) of the runs' processor seconds (all threads), then the median wall seconds. A run counts only when every formula was calculated and equals its closed form; see `tools/xtask-harness/src/bench_growth.rs`.\n\n");
-    out.push_str("| shape | formulas | runs | open cpu | first calc cpu | full calc cpu | edit cpu | save cpu | open / first / full / edit / save wall | saved MB | peak RSS MB |\n|---|---:|---:|---|---|---|---|---|---|---:|---:|\n");
+    out.push_str("| shape | rung | runs | open cpu | first calc cpu | full calc cpu | edit cpu | save cpu | open / first / full / edit / save wall | saved MB | peak RSS MB |\n|---|---:|---:|---|---|---|---|---|---|---:|---:|\n");
     for shape in shapes {
         for rung in shape["rungs"].as_array().into_iter().flatten() {
             let stats = &rung["stats"];
@@ -1085,7 +1402,7 @@ fn markdown(run: &Value, shapes: &[Value]) -> String {
             );
         }
     }
-    out.push_str("\n## Growth per tenfold rung (ratio of median processor time)\n\n| shape | rungs | open | first calc | full calc | edit | save | saved bytes |\n|---|---|---:|---:|---:|---:|---:|---:|\n");
+    out.push_str("\n## Growth between rungs (ratio of median processor time)\n\n| shape | rungs | open | first calc | full calc | edit | save | saved bytes |\n|---|---|---:|---:|---:|---:|---:|---:|\n");
     for shape in shapes {
         for step in shape["growth"].as_array().into_iter().flatten() {
             let ratio = |phase: &str| {
@@ -1112,6 +1429,46 @@ fn markdown(run: &Value, shapes: &[Value]) -> String {
             );
         }
     }
+    out.push_str("\n## Recalculation work per phase\n\nEach entry gives visited cells / formulas compiled / median CPU seconds / median wall seconds. Start includes the command. Current counts freshness certificates separately from the closed-form checks.\n\n| shape | rung | calculation | start | evaluate | publish | current | certified / checked |\n|---|---:|---|---|---|---|---|---:|\n");
+    for shape in shapes {
+        for rung in shape["rungs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|r| r["failed"].is_null())
+        {
+            let sample = &rung["runs"][0];
+            for calc in CALCS {
+                let work = &sample["work"][calc];
+                let _ = write!(
+                    out,
+                    "| {} | {} | {calc} |",
+                    shape["shape"].as_str().unwrap_or(""),
+                    rung["rung"]
+                );
+                for phase in PARTS {
+                    let stat = |suffix: &str| {
+                        rung["stats"][format!("{calc}_{phase}_{suffix}")]["median"]
+                            .as_f64()
+                            .unwrap_or_default()
+                    };
+                    let _ = write!(
+                        out,
+                        " {} / {} / {:.5} / {:.5} |",
+                        work[phase]["visited"],
+                        work[phase]["compiled"],
+                        stat("cpu_s"),
+                        stat("s")
+                    );
+                }
+                let _ = writeln!(
+                    out,
+                    " {} / {} |",
+                    work["current"]["certified"], sample["checked"]
+                );
+            }
+        }
+    }
     out
 }
 
@@ -1121,7 +1478,10 @@ pub(super) fn run(args: &Args) -> u8 {
         eprintln!("xtask bench: cannot create {}: {e}", args.out.display());
         return EXIT_FAILED;
     }
-    let (program, program_note) = match crate::corpus::compare_program(Some("perf")) {
+    let program_note = "xtask-harness built with profile perf and growth-counts";
+    let program = match crate::cargo::Workspace::load(&crate::corpus::repository_root())
+        .and_then(|ws| xtask::harness::growth_executable(&ws))
+    {
         Ok(program) => program,
         Err(e) => {
             eprintln!("xtask bench: {e}");
@@ -1132,7 +1492,7 @@ pub(super) fn run(args: &Args) -> u8 {
     // Every workbook is written first, so the runs can go round by round (see `runs_at`).
     let mut lines: Vec<Line> = Vec::new();
     for &shape in &args.shapes {
-        for &n in &args.rungs {
+        for &n in args.ladder(shape) {
             let name = format!("{}-{n}", shape.name());
             let generated = shape.generate(n);
             let bytes = generated.package();
@@ -1147,13 +1507,13 @@ pub(super) fn run(args: &Args) -> u8 {
                     .and_then(|()| {
                         fs::write(
                             dir.join(format!("{name}.expected.tsv")),
-                            generated.expected_tsv(shape, n, INPUT),
+                            generated.expected_tsv(shape, n, shape.inputs(n).0),
                         )
                     })
                     .and_then(|()| {
                         fs::write(
                             dir.join(format!("{name}.edited.tsv")),
-                            generated.expected_tsv(shape, n, EDITED),
+                            generated.expected_tsv(shape, n, shape.inputs(n).1),
                         )
                     });
                 if let Err(e) = written {
@@ -1171,10 +1531,9 @@ pub(super) fn run(args: &Args) -> u8 {
             });
         }
     }
-    let rounds = args
-        .rungs
+    let rounds = lines
         .iter()
-        .map(|&n| runs_at(args.runs, n))
+        .map(|line| args.samples(line.n))
         .max()
         .unwrap_or(0);
     for round in 0..rounds {
@@ -1182,17 +1541,28 @@ pub(super) fn run(args: &Args) -> u8 {
         for index in 0..lines.len() {
             let line = &lines[index];
             let failed = line.runs.iter().any(|run| run.get("failed").is_some());
-            if round >= runs_at(args.runs, line.n) || failed || line.skipped.is_some() {
+            if round >= args.samples(line.n) || failed || line.skipped.is_some() {
                 continue;
             }
-            let result = run_process(
+            let mut result = run_process(
                 &program,
                 &line.fixture,
                 line.shape,
                 line.n,
                 args.threads,
-                args.timeout,
+                args.timeout(line.shape, line.n),
             );
+            if result.get("failed").is_none() {
+                if result["work"].is_null() {
+                    result["failed"] = json!("missing growth counters");
+                } else if line
+                    .runs
+                    .first()
+                    .is_some_and(|first| first["work"] != result["work"])
+                {
+                    result["failed"] = json!("work counts changed between runs");
+                }
+            }
             let failed = result.get("failed").is_some();
             let (shape, n) = (line.shape, line.n);
             let reason = if result["timed_out"].as_bool() == Some(true) {
@@ -1227,6 +1597,11 @@ pub(super) fn run(args: &Args) -> u8 {
             for field in PHASES
                 .iter()
                 .flat_map(|phase| [format!("{phase}_s"), format!("{phase}_cpu_s")])
+                .chain(CALCS.into_iter().flat_map(|calc| {
+                    PARTS.into_iter().flat_map(move |phase| {
+                        [format!("{calc}_{phase}_s"), format!("{calc}_{phase}_cpu_s")]
+                    })
+                }))
                 .chain(["peak_rss".to_owned(), "saved_bytes".to_owned()])
             {
                 let samples: Vec<f64> =
@@ -1292,6 +1667,7 @@ pub(super) fn run(args: &Args) -> u8 {
     for (name, text) in [
         ("growth.json", text),
         ("growth.md", markdown(&run, &shapes)),
+        ("counts.tsv", counts_tsv(&shapes)),
     ] {
         let path = args.out.join(name);
         if let Err(e) = fs::write(&path, text) {
@@ -1300,7 +1676,7 @@ pub(super) fn run(args: &Args) -> u8 {
         }
     }
     println!(
-        "xtask bench: wrote growth.md and growth.json to {}",
+        "xtask bench: wrote counts.tsv, growth.md and growth.json to {}",
         args.out.display()
     );
     let any_failed = shapes
@@ -1318,6 +1694,18 @@ mod tests {
     /// edit, through the run a growth rung takes.
     #[test]
     fn every_shape_calculates_to_its_closed_form() {
+        for name in [
+            "share",
+            "share-helper",
+            "prefix",
+            "window",
+            "literal",
+            "fixed",
+            "table",
+            "exact",
+        ] {
+            assert!(Shape::parse(name).is_some(), "{name}");
+        }
         let dir = std::env::temp_dir().join(format!("dnacalc-growth-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         for shape in SHAPES {
@@ -1328,7 +1716,13 @@ mod tests {
                 run_one(&fixture, shape, n, 2).unwrap_or_else(|e| panic!("{}: {e}", shape.name()));
             assert_eq!(
                 run["formulas"].as_u64(),
-                Some(if shape == Shape::Spill { 41 } else { 40 }),
+                Some(match shape {
+                    Shape::Spill => 41,
+                    Shape::Share => 80,
+                    Shape::ShareHelper => 81,
+                    Shape::Table => 2,
+                    _ => 40,
+                }),
                 "{}",
                 shape.name()
             );
@@ -1339,6 +1733,64 @@ mod tests {
             );
         }
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(feature = "growth-counts")]
+    #[test]
+    fn growth_measures_the_work_of_each_recalculation() {
+        let dir = std::env::temp_dir().join(format!("dnacalc-work-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let fixture = dir.join("fan.xlsx");
+        fs::write(&fixture, Shape::Fan.generate(1024).package()).unwrap();
+        let run = run_one(&fixture, Shape::Fan, 1024, 1).unwrap();
+        // A wide enough fan to enter the engine's parallel evaluator.
+        let parallel = run_one(&fixture, Shape::Fan, 1024, 2).unwrap();
+        assert_eq!(run["work"], parallel["work"]);
+        for calc in ["first", "full", "edit"] {
+            for phase in ["start", "evaluate", "publish", "current"] {
+                let work = &run["work"][calc][phase];
+                assert!(
+                    work["visited"].as_u64().unwrap_or_default() >= 1024,
+                    "{calc} {phase}: {work}"
+                );
+                assert_eq!(
+                    work["compiled"],
+                    u64::from(calc == "first" && phase == "start")
+                );
+            }
+            assert_eq!(run["work"][calc]["current"]["certified"], 1024);
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn share_has_exact_quotients_before_and_after_the_edit() {
+        for n in [2, 1000, 4000, 16000, 1_048_575] {
+            let (initial, edited) = Shape::Share.inputs(n);
+            assert_eq!(Shape::ShareHelper.inputs(n), (initial, edited));
+            assert_ne!(initial, edited);
+            for v in [initial, edited] {
+                let total = Shape::ShareHelper.expected(n, 0, 1, 4, v).unwrap();
+                assert!((total as u64).is_power_of_two());
+            }
+        }
+    }
+
+    #[test]
+    fn growth_ladders_respect_explicit_rungs() {
+        let counts = parse_args(&["--counts".into()]).unwrap();
+        let normal = parse_args(&[]).unwrap();
+        let custom = parse_args(&["--rungs".into(), "20,40".into()]).unwrap();
+        for shape in SHAPES {
+            assert_eq!(counts.ladder(shape), [1000, 4000, 16000]);
+            assert_eq!(custom.ladder(shape), [20, 40]);
+        }
+        assert_eq!(counts.samples(1000), 1);
+        assert!(normal.timeout(Shape::Share, 16000) > normal.timeout(Shape::Fixed, 16000));
+        let short = parse_args(&["--timeout".into(), "1".into()]).unwrap();
+        assert_eq!(short.timeout(Shape::Share, 16000), Duration::from_secs(1));
+        assert_eq!(normal.ladder(Shape::Fixed), DEFAULT_RUNGS);
+        assert_eq!(normal.ladder(Shape::Share), [1000, 4000, 16000]);
     }
 
     #[test]

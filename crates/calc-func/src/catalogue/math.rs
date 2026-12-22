@@ -8,7 +8,7 @@
 
 use super::kit::{
     Grid, Read, fail, given, num, num_as_stored, num_with_subnormal, out, out_matrix, out_text,
-    out_flushing_subnormal, out_with_subnormal, read, read_given, reject_logical, arrays_first, values,
+    out_flushing_subnormal, out_with_subnormal, read, read_given, reject_logical, arrays_first,
 };
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::real_policy::ExcelRealPolicy;
@@ -242,8 +242,8 @@ ported_shared_family! {
         out(s, k::sqrtpi::sqrtpi_kernel(num_with_subnormal(s, a, 0)?))
     }
     31 power |s, a, sv| {
-        let x = super::arithmetic::power_base(s, a)?;
-        let y = num_with_subnormal(s, a, 1)?;
+        let x = super::arithmetic::power_operand(s, a, 0)?;
+        let y = super::arithmetic::power_operand(s, a, 1)?;
         // A negative power meets a criterion's raised floating-point status as the operator's does;
         // POWER is checked there otherwise, and a formula's status it passes over (sweep280 lookup
         // r11 P4, P7; [`crate::float_status::negative_power`]).
@@ -260,7 +260,10 @@ ported_shared_family! {
     34 combin |s, a, sv| { counting(s, a, k::combin::combin_kernel) }
     35 combina |s, a, sv| { counting(s, a, k::combina::combina_kernel) }
     36 permut |s, a, sv| { counting(s, a, k::permut_fn::permut_kernel) }
-    37 permutationa |s, a, sv| { counting(s, a, k::permutationa_fn::permutationa_kernel) }
+    37 permutationa |s, a, sv| {
+        let [n, k] = read(s, a)?.stored();
+        out(s, k::permutationa_fn::permutationa_kernel(n, k))
+    }
     38 gcd |s, a, sv| {
         let items = integer_groups(s, a, sv)?;
         s.number(k::gcd_fn::gcd_kernel(&items))
@@ -273,12 +276,12 @@ ported_shared_family! {
         // Admission runs across every value before the numeric domain is checked.
         // Held blank cells are skipped; logicals are rejected in every origin.
         let mut numbers = Vec::new();
-        values(s, a, 0, a.len(), sv, &mut |held, value| {
-            if held && matches!(value.core_ref(), CoreRef::Empty) {
+        super::aggregate::each_value(s, a, sv, &mut |index, origin, value| {
+            if origin != super::aggregate::Origin::Direct && matches!(value.core_ref(), CoreRef::Empty) {
                 return Ok(());
             }
             reject_logical(value)?;
-            numbers.push(super::kit::value_as_stored(s, 0, value)?);
+            numbers.push(super::kit::value_as_stored(s, index, value)?);
             Ok(())
         })?;
         // Scalar blank-cell references have no numeric argument. A blank

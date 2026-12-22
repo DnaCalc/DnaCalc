@@ -13,7 +13,7 @@
 //! argument. Fn7 measures #N/A for omitted required WORKDAY and NETWORKDAYS arguments too;
 //! a blank reference supplies serial zero. A holiday list reads the numbers its cells hold.
 
-use super::kit::{fail, num, opt_flag, out, read, read_opt, reject_logical, text_arg, values};
+use super::kit::{fail, num, num_as_stored, opt_flag, out, read, read_opt, reject_logical, text_arg, values};
 use crate::call::EvalServices;
 use crate::kernel::{Exit, Site, Step};
 use crate::locale::{CalcEnvironment, DateSystem};
@@ -239,18 +239,22 @@ fn workday(
     let sys = system(site)?;
     let start = super::kit::checked_date_serial(to_1900(sys, present_num(site, a, 0)?))?;
     reject_logical(&a[1])?;
-    let days = present_num(site, a, 1)?;
+    if a[1].is_missing() {
+        return fail(W::NA);
+    }
+    let days = num_as_stored(site, a, 1)?;
     // Live Excel (dc-j9k.236-.239, dc-shqi1, and 2026-12-16 for WORKDAY: `=WORKDAY(61,-100,#N/A)`
     // and `=WORKDAY(2958465,1,#N/A)` are #NUM!, `=WORKDAY(45000,-0.5,#N/A)` #N/A): the target's
     // range is checked first (against the 1904 origin in 1904 mode), zero days (0 <= days < 1)
     // return the start without reading the weekend or the holidays, and negative fractional days
     // read them.
-    if !days.is_finite() {
-        return fail(W::Num);
-    }
+    // Days past the double range are #NUM! only once the weekend and the holidays have been read
+    // (dc-6tn5f, A1 = ROUND(8E+307*2,-308): `=WORKDAY(45000,A1,"x")` and
+    // `=WORKDAY.INTL(45000,A1,"x",45003)` are #VALUE!, `=WORKDAY.INTL(45000,A1,1,#N/A)` #N/A).
+    let past_range = days.is_nan();
     let min_serial = if sys == DateSystem::System1904 { OFFSET_1904 } else { 0.0 };
     let target = start.trunc() + days.floor();
-    if !(min_serial..=k::MAX_SERIAL_1900 as f64).contains(&target) {
+    if !past_range && !(min_serial..=k::MAX_SERIAL_1900 as f64).contains(&target) {
         return fail(W::Num);
     }
     if days.floor() == 0.0 {
@@ -270,10 +274,16 @@ fn workday(
         }
         let mask = weekend(site, a, 2, true)?;
         let holidays = holidays(site, a, 3, sv, true)?;
+        if past_range {
+            return fail(W::Num);
+        }
         return serial_out(site, k::workday(start, days, mask, &holidays));
     }
     let mask = WeekendMask::saturday_sunday();
     let holidays = holidays(site, a, 2, sv, false)?;
+    if past_range {
+        return fail(W::Num);
+    }
     serial_out(site, k::workday(start, days, mask, &holidays))
 }
 
