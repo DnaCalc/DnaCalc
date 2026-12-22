@@ -458,6 +458,12 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
         chrome.formula_bar_size.update(|size| size.expanded = !size.expanded);
         Ok(())
     });
+    let mut show = spec("shell.show-formula-bar", "Show or hide the Formula Bar", "!editing");
+    show.state = Some(dna_kit::commands::StateBinding::FormulaBar);
+    session.register(show, move |_| {
+        session.local::<dna_kit::formula_bar::FormulaBar>().toggle();
+        Ok(())
+    });
     session.bind(Layer::Shell, When::ALWAYS, "Ctrl+Shift+U", CommandId::new(TOGGLE_FORMULA_BAR));
     let ready = When::parse("!editing").expect("a built-in condition parses");
     let editing = When::parse("editing").expect("a built-in condition parses");
@@ -991,7 +997,12 @@ pub fn workbook(
     let stage = stage::areas(session, chrome.studio, census);
     let own_chrome = Memo::new(move |_| session.document().is_some());
     let own_ribbon = Memo::new(move |_| session.layout().ribbon && !own_chrome.get());
-    let bridge_parts = Memo::new(move |_| document_chrome::bridge(session));
+    let bridge_parts = Memo::new(move |_| {
+        // The Formula Bar switch takes the name box with it.
+        let hidden = !session.local::<dna_kit::formula_bar::FormulaBar>().shown();
+        document_chrome::bridge(session).into_iter()
+            .filter(|part| !hidden || !matches!(part.as_str(), "name-box" | "formula-bar")).collect::<Vec<_>>()
+    });
     let tabs = Memo::new(move |_| document_chrome::sheet_tabs(session));
     let search = NodeRef::<leptos::html::Input>::new();
     let search_text = RwSignal::new(String::new());

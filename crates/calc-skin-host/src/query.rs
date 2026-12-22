@@ -2137,6 +2137,7 @@ fn geometry_with_plan(
         page_bodies,
         page: Some(Box::new(crate::page_setup::layout(host, id))),
         show_grid_lines: view.and_then(|v| v.show_grid_lines),
+        hide_headings: view.as_ref().and_then(|v| v.show_row_col_headers) == Some(false),
         auto_filter_areas: filters.clone().map(|filter| Area::of(filter.area)).collect(),
         filtered_headers: filters.flat_map(|filter| {
             let Key(slot, generation, row, _) = Key::of(filter.area.first());

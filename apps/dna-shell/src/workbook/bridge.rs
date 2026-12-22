@@ -37,6 +37,10 @@ pub fn name_box(session: Session) -> impl IntoView {
                 "Enter" => {
                     typed.set(None);
                     session.go_to(event_target_value(&event));
+                    // What is typed next goes into the cell.
+                    if let Some(stage) = session.local::<super::sheet_tabs::StageNode>().0.get_untracked() {
+                        let _ = stage.focus();
+                    }
                 }
                 "Escape" => typed.set(None),
                 _ => {}

@@ -5235,6 +5235,26 @@ fn dc_coi23__data_bars_and_color_scales_look_as_the_ones_excel_saved() {
     check(&object_fixture(&saved).0);
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__hidden_headings_are_told_and_saved() {
+    let (host, sheet) = localized_workbook();
+    let hidden = |host: &SkinHost, sheet: Sheet| {
+        ask(&port(host), query::Geometry { sheet }).hide_headings
+    };
+    assert!(!hidden(&host, sheet));
+    let workbook = port(&host).ask(query::Summary.request(), BUDGET).unwrap().stamp.workbook;
+    port(&host).run(Operation::ToggleHeadings { workbook, sheet }).unwrap();
+    assert!(hidden(&host, sheet));
+    let saved = host.with_session(SelectionCause::Open, |session| {
+        let mut bytes = Vec::new();
+        session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    let (opened, sheet) = object_fixture(&saved);
+    assert!(hidden(&opened, sheet));
+}
+
 /// An opened rule's format is edited in one part, and the rest stays as the file has it.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

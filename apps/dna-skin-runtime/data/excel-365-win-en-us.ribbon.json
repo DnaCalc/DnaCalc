@@ -1382,8 +1382,18 @@
    "kind": "button",
    "command": "classic.unmerge-cells"
   },
+  "ViewFormulaBar": {
+   "kind": "toggle",
+   "command": "shell.show-formula-bar",
+   "state": "formula-bar"
+  },
   "ViewFreezePanesGallery": {
    "kind": "menu"
+  },
+  "ViewHeadings": {
+   "kind": "toggle",
+   "command": "grid.toggle-headings",
+   "state": "headings"
   },
   "ViewNormalViewExcel": {
    "kind": "button",
@@ -1401,6 +1411,11 @@
    "kind": "toggle",
    "command": "grid.toggle-gridlines",
    "state": "gridlines"
+  },
+  "ViewSheetHeadings": {
+   "kind": "toggle",
+   "command": "grid.toggle-headings",
+   "state": "headings"
   },
   "WhatIfAnalysisMenu": {
    "kind": "menu"
@@ -2473,6 +2488,10 @@
           {
            "key": "h-l-d-purple-solid",
            "ref": "dna:data-bar.purple-solid"
+          },
+          {
+           "key": "TabHome.GroupStyles.ConditionalFormattingMenu.ConditionalFormattingDataBarsGallery.ConditionalFormattingDataBarsMoreOptions",
+           "ref": "ConditionalFormattingDataBarsMoreOptions"
           }
          ]
         },
@@ -2527,6 +2546,10 @@
           {
            "key": "h-l-s-yellow-green",
            "ref": "dna:color-scale.yellow-green"
+          },
+          {
+           "key": "TabHome.GroupStyles.ConditionalFormattingMenu.ConditionalFormattingColorScalesGallery.ConditionalFormattingColorScalesMore",
+           "ref": "ConditionalFormattingColorScalesMore"
           }
          ]
         },
@@ -2601,6 +2624,10 @@
           {
            "key": "h-l-i-5quarters",
            "ref": "dna:icon-set.5quarters"
+          },
+          {
+           "key": "TabHome.GroupStyles.ConditionalFormattingMenu.ConditionalFormattingIconSetsGallery.ConditionalFormattingIconSetsMore",
+           "ref": "ConditionalFormattingIconSetsMore"
           }
          ]
         },

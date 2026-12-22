@@ -629,6 +629,9 @@ pub struct WorksheetGeometry {
     pub frozen_columns: u32,
     pub zoom: u16,
     pub show_grid_lines: Option<bool>,
+    /// The sheet view shows no row and column headings.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_headings: bool,
     /// The workbook's drawing visibility when Excel saves `showObjects="none"`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hide_drawing_objects: bool,
@@ -1892,6 +1895,8 @@ pub enum Operation {
     CalculateObserved,
     CancelCalculation,
     ToggleGridlines { workbook: WorkbookId, sheet: Sheet },
+    /// Show or hide the sheet view's row and column headings. New in 1.24.
+    ToggleHeadings { workbook: WorkbookId, sheet: Sheet },
     ToggleFormulas { workbook: WorkbookId, sheet: Sheet },
     /// Alt,W,L / Alt,W,P / Alt,W,I: sets the worksheet view's mode.
     SetSheetView { workbook: WorkbookId, sheet: Sheet, mode: SheetViewMode },

@@ -597,6 +597,17 @@ impl HostSession {
         Ok(())
     }
 
+    /// Toggles the worksheet view's row and column headings without editing the authored model.
+    pub fn toggle_headings(&mut self, sheet: SheetId) -> Result<(), IntentError> {
+        let view = self
+            .host
+            .sheet_view(sheet)
+            .ok_or(IntentError::UnknownSheet(sheet))?;
+        self.host
+            .set_sheet_headings(sheet, !view.show_row_col_headers.unwrap_or(true));
+        Ok(())
+    }
+
     /// Toggle the worksheet view's outline symbols (Ctrl+8) without editing the authored model.
     pub fn toggle_outline_symbols(&mut self, sheet: SheetId) -> Result<(), IntentError> {
         let view = self

@@ -10,9 +10,15 @@ const GENERIC_COLUMN_HEADINGS: f64 = 22.;
 /// style (ww2 readings, dc-971p.43.3): the column headings are 20 pixels tall at 100%, and the
 /// row headings fit the digits of the largest row shown, never fewer than three, plus five
 /// pixels: 26 pixels for rows up to 999 and 33 for four digits at 100%, 54 at 200%. Zooms
-/// between the two readings follow the line through them. The outline gutters keep their size.
-pub(crate) fn excel_headings(mut layout: GridMetrics, digit_px: f64, last_row: u32) -> GridMetrics {
+/// between the two readings follow the line through them. The outline gutters keep their size,
+/// and are all that is left while the sheet view shows no headings.
+pub(crate) fn excel_headings(mut layout: GridMetrics, digit_px: f64, last_row: u32, shown: bool) -> GridMetrics {
     let scale = layout.scale;
+    if !shown {
+        layout.header_w -= GENERIC_ROW_HEADINGS * scale;
+        layout.header_h -= GENERIC_COLUMN_HEADINGS * scale;
+        return layout;
+    }
     let digit = digit(digit_px);
     let digits = last_row.max(1).ilog10().max(2) + 1;
     let padding = 5. * scale + 2. * (scale - 1.).max(0.);
@@ -40,7 +46,7 @@ mod tests {
         let mut mismatches = Vec::new();
         for (row, zoom, width, height) in cases {
             let layout = excel_headings(GridMetrics { header_w: 64., header_h: 22., ..GridMetrics::default() }
-                .scaled(zoom), 7., row);
+                .scaled(zoom), 7., row, true);
             if layout.header_w != width || height.is_some_and(|height| layout.header_h != height) {
                 mismatches.push((row, zoom, (layout.header_w, layout.header_h)));
             }
@@ -59,25 +65,28 @@ mod tests {
         let geometry = |rows: Vec<OutlineBand>, columns: Vec<OutlineBand>, symbols: Option<bool>| WorksheetGeometry {
             rows: Vec::new(), columns: Vec::new(), default_row_height: 15., default_column_width: 8.43,
             default_digit_px: 7., normal_face: None, merges: Vec::new(), frozen_rows: 0, frozen_columns: 0, zoom: 100,
-            show_grid_lines: None, page: None, hide_drawing_objects: false, show_outline_symbols: symbols, view_mode: None,
+            show_grid_lines: None, hide_headings: false, page: None, hide_drawing_objects: false, show_outline_symbols: symbols, view_mode: None,
             page_breaks: None, page_bodies: Vec::new(), show_formulas: false, auto_filter_areas: Vec::new(), filtered_headers: Vec::new(), table_bounds: Vec::new(),
             row_groups: rows, column_groups: columns,
         };
         let strips = |g: &WorksheetGeometry| {
-            let layout = excel_headings(crate::worksheet_metrics(g), 7., 20);
+            let layout = excel_headings(crate::worksheet_metrics(g), 7., 20, !g.hide_headings);
             (layout.header_w, layout.header_h)
         };
         assert_eq!(strips(&geometry(Vec::new(), Vec::new(), None)), (26., 20.));
         assert_eq!(strips(&geometry(vec![band(1)], Vec::new(), None)), (42., 20.));
         assert_eq!(strips(&geometry(vec![band(1), band(2)], vec![band(1)], None)), (58., 36.));
         assert_eq!(strips(&geometry(vec![band(1)], vec![band(1)], Some(false))), (26., 20.));
+        let hidden = |geometry| strips(&WorksheetGeometry { hide_headings: true, ..geometry });
+        assert_eq!(hidden(geometry(Vec::new(), Vec::new(), None)), (0., 0.));
+        assert_eq!(hidden(geometry(vec![band(1)], Vec::new(), None)), (16., 0.));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn outline_gutters_keep_their_size_beside_the_headings() {
         // Two row outline levels and one column level add 16 pixels each at 100%.
-        let layout = excel_headings(GridMetrics { header_w: 96., header_h: 38., ..GridMetrics::default() }, 7., 20);
+        let layout = excel_headings(GridMetrics { header_w: 96., header_h: 38., ..GridMetrics::default() }, 7., 20, true);
         assert_eq!((layout.header_w, layout.header_h), (58., 36.));
     }
 }
