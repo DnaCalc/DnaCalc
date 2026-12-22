@@ -81,14 +81,14 @@ fn refused(why: impl ToString) -> SheetCopyRefusal {
     SheetCopyRefusal::Refused(why.to_string())
 }
 
-/// The part of a sheet name before its copy number, and that number: `Sheet1 (4)` is `Sheet1 ` and 4.
+/// The part of a sheet name before its copy number, and that number: `Sheet1 (4)` is `Sheet1 ` and 4, `(2)` is
+/// nothing and 2, and empty brackets count as 0.
 fn numbered(name: &str) -> Option<(&str, u32)> {
     let (base, number) = name.strip_suffix(')')?.rsplit_once('(')?;
-    let digits = !number.is_empty() && number.bytes().all(|c| c.is_ascii_digit());
-    if base.trim_end().is_empty() || !digits {
+    if !number.bytes().all(|c| c.is_ascii_digit()) {
         return None;
     }
-    Some((base, number.parse().ok()?))
+    Some((base, if number.is_empty() { 0 } else { number.parse().ok()? }))
 }
 
 /// Excel's name for a copy (16.0.20625, 2026-12-22, dc-99tlz): `Sheet1 (2)` for `Sheet1`, and a name that ends in
