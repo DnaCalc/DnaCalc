@@ -38,15 +38,14 @@ impl Default for SheetTabs {
     }
 }
 
-/// Whether dark or light text reads better on `rgb`, by the WCAG contrast of black and white on it.
+/// Whether Excel writes an inactive tab's name in dark or light on `rgb`. It weighs the plain channel values, not
+/// their contrast: this fits all 72 colors measured (dc-e0v7r.2).
 fn ink(rgb: &str) -> &'static str {
     let channel = |at: usize| {
-        let part = rgb.get(at..at + 2).and_then(|part| u8::from_str_radix(part, 16).ok()).unwrap_or(255);
-        let part = f64::from(part) / 255.0;
-        if part <= 0.04045 { part / 12.92 } else { ((part + 0.055) / 1.055).powf(2.4) }
+        f64::from(rgb.get(at..at + 2).and_then(|part| u8::from_str_radix(part, 16).ok()).unwrap_or(255))
     };
-    let light = 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
-    if light > 0.179 { "dark" } else { "light" }
+    let luma = 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
+    if luma < 128.0 { "light" } else { "dark" }
 }
 
 pub fn sheet_tabs(session: Session, options: SheetTabs) -> impl IntoView {
@@ -172,4 +171,20 @@ pub fn install_blocks(registry: &mut Registry) {
         let options = SheetTabs { show_add: flag("show_add"), badges: flag("badges"), context_menu: flag("context_menu") };
         sheet_tabs(part.session, options).into_any()
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_e0v7r_2__the_name_on_a_colored_tab_is_light_where_excel_has_it_light() {
+        for rgb in ["7C7C7C", "FF0000", "FF00FF", "0080FF", "00A000", "808000", "4472C4", "A06000"] {
+            assert_eq!(ink(rgb), "light", "{rgb}");
+        }
+        for rgb in ["848484", "00B050", "0F9ED5", "4EA72E", "E97132", "FF6060"] {
+            assert_eq!(ink(rgb), "dark", "{rgb}");
+        }
+    }
 }

@@ -1114,6 +1114,13 @@ End Function
 Public Function CountBooks() As String
  CountBooks = Workbooks.Count & "/" & ActiveWorkbook.Name & "/" & ThisWorkbook.Name
 End Function
+Public Function CopyHiddenToNew() As String
+ ThisWorkbook.Worksheets(1).Visible = False
+ ThisWorkbook.Worksheets(Array(1, 2)).Copy
+ CopyHiddenToNew = ActiveWorkbook.Worksheets.Count & "/" & ActiveWorkbook.Worksheets(1).Visible & "/" & (ActiveSheet.Name = ActiveWorkbook.Worksheets(2).Name)
+ ActiveWorkbook.Close False
+ ThisWorkbook.Worksheets(1).Visible = True
+End Function
 Public Function CopyArrayToNew() As String
  ThisWorkbook.Worksheets(Array(1, 2)).Copy
  CopyArrayToNew = ActiveWorkbook.Name & "/" & ActiveWorkbook.Worksheets.Count & "/" & (ActiveWorkbook.Worksheets(1).Name = ThisWorkbook.Worksheets(1).Name) & "/" & ThisWorkbook.Worksheets.Count
@@ -1373,6 +1380,8 @@ End Function
         assert!(matches!(&macro_book, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-2g5fn"), "{macro_book:?}");
         let all = run(&mut session, &owner, &[AutoValue::text("Other.xlsm!MoveAllToNew")]);
         assert!(matches!(all, Err(AutoError::Excel { number: 1004, .. })), "every sheet cannot leave: {all:?}");
+        let copied = run(&mut session, &owner, &[AutoValue::text("Other.xlsm!CopyHiddenToNew")]);
+        assert_eq!(text(copied), "2/0/True", "dc-99tlz: a hidden sheet beside a visible one is copied and stays hidden, and the visible one is active");
         let template = run(&mut session, &owner, &[AutoValue::text("Other.xlsm!AddFrom"), AutoValue::text("fixture.xlsm")]);
         assert_eq!(text(template), "fixture1/13", "ww21: a workbook made from a template file is named <stem>N");
         let missing = run(&mut session, &owner, &[AutoValue::text("Other.xlsm!OpenIt"), AutoValue::text("gone.xlsm")]);

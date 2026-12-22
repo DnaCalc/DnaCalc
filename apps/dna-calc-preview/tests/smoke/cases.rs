@@ -20473,7 +20473,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 const tab = document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)");
                 const style = getComputedStyle(tab);
                 return tab.dataset.tabColor === 'dark' && style.backgroundImage.startsWith('linear-gradient')
-                    && tab.style.getPropertyValue('--dna-tab-color') === '#C6E0B4';
+                    && tab.style.getPropertyValue('--dna-tab-color') === '#B5E6A2';
             })()"#)),
             Action::Click("[aria-label='Worksheets'] button:nth-of-type(2)"),
             Action::Wait(Check::Js("the tab behind is filled with it", r#"(() => {
@@ -20500,7 +20500,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("dialog-ok"),
             Action::Wait(Check::Js("the tab has the custom color", r##"document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)").style.getPropertyValue('--dna-tab-color') === '#12AB3F'"##)),
             Action::KeyChord("\u{e009}", "z"),
-            Action::Wait(Check::Js("Undo brings the theme color back", r##"document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)").style.getPropertyValue('--dna-tab-color') === '#C6E0B4'"##)),
+            Action::Wait(Check::Js("Undo brings the theme color back", r##"document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)").style.getPropertyValue('--dna-tab-color') === '#B5E6A2'"##)),
             Action::KeyChord("\u{e009}", "y"),
             Action::Wait(Check::Js("Redo brings the custom color back", r##"document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)").style.getPropertyValue('--dna-tab-color') === '#12AB3F'"##)),
             Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(1)", false),
