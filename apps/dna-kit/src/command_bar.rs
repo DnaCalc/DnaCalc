@@ -21,13 +21,15 @@ pub enum BarKind {
     Menu,
     /// A toolbar moves what does not fit under one More menu.
     Toolbar,
+    /// A toolbar that keeps every entry: a ribbon group is as wide as what it holds and never folds.
+    Group,
 }
 
 impl BarKind {
     fn component(self) -> &'static str {
         match self {
             Self::Menu => "menu-bar",
-            Self::Toolbar => "toolbar",
+            Self::Toolbar | Self::Group => "toolbar",
         }
     }
 }
@@ -71,7 +73,7 @@ pub fn command_bar(session: Session, id: String, kind: BarKind, label: String, t
     let shown = Memo::new(move |_| {
         all.with_value(|tree| match kind {
             BarKind::Toolbar => nodes::overflow(&mount, tree, fit.get()),
-            BarKind::Menu => tree.clone(),
+            BarKind::Menu | BarKind::Group => tree.clone(),
         })
     });
     let nav = RwSignal::new(MenuNav::default());
@@ -516,11 +518,67 @@ fn mount(kind: BarKind, part: PartContext) -> AnyView {
     command_bar(part.session, part.id, kind, part.label, tree)
 }
 
-/// Registers the menu bar and the toolbar with the kit's own blocks.
+/// The descriptor of the ribbon group block: one group of a ribbon profile, drawn as a toolbar. It names the
+/// group by its place in the profile, so the buttons, their key tips and their Office identifiers are the
+/// profile's and the page repeats none of them.
+pub fn ribbon_group_spec() -> BlockSpec {
+    let mut spec = BlockSpec::new("ribbon-group", "Ribbon group", &[Region::Chrome, Region::Page])
+        .states(&["shown", "overflowing", "missing"])
+        .focus(BlockFocus::Owns);
+    spec.props_schema = json!({
+        "type": "object",
+        "properties": {
+            "label": { "type": "string" },
+            "profile": { "type": "string" },
+            "group": { "type": "string" },
+        },
+        "required": ["group"],
+        "additionalProperties": false,
+    });
+    spec.example(json!({}), json!({ "group": "home-font" }))
+}
+
+/// The nodes of a profile's group and its label, or why there are none.
+pub fn ribbon_group(profile: Option<&str>, group: &str) -> Result<(String, Vec<CommandNode>), String> {
+    use dna_skin_runtime::ribbon::RibbonProfile;
+    let name = profile.unwrap_or(&RibbonProfile::excel().id);
+    let profile = RibbonProfile::named(name).ok_or_else(|| format!("There is no ribbon profile {name}"))?;
+    let resolved = profile.resolve();
+    let place = resolved.control(group).ok_or_else(|| format!("The profile {name} has no place {group}"))?;
+    let nodes = resolved.nodes(group);
+    if nodes.is_empty() {
+        return Err(format!("{} holds nothing to show", place.label));
+    }
+    Ok((place.label.clone(), nodes))
+}
+
+fn mount_ribbon_group(part: PartContext) -> AnyView {
+    let text = |name: &str| part.props.get(name).and_then(Value::as_str).map(str::to_owned);
+    let group = text("group").unwrap_or_default();
+    match ribbon_group(text("profile").as_deref(), &group) {
+        Ok((label, nodes)) => {
+            let label = text("label").unwrap_or(label);
+            view! {
+                <div class="dna-ribbon-group" data-dnacalc="ribbon-group" data-group=group>
+                    {command_bar(part.session, part.id, BarKind::Group, label.clone(), nodes)}
+                    <span class="dna-ribbon-group-label" aria-hidden="true">{label}</span>
+                </div>
+            }
+            .into_any()
+        }
+        Err(reason) => view! {
+            <p class="dna-page-card" data-dnacalc="ribbon-group" data-state="missing" role="status">{reason}</p>
+        }
+        .into_any(),
+    }
+}
+
+/// Registers the menu bar, the toolbar and the ribbon group with the kit's own blocks.
 pub(crate) fn install_blocks(blocks: &mut crate::view::InstalledBlocks) {
     let [menu, toolbar] = block_specs();
     blocks.install(menu, |part| mount(BarKind::Menu, part));
     blocks.install(toolbar, |part| mount(BarKind::Toolbar, part));
+    blocks.install(ribbon_group_spec(), mount_ribbon_group);
 }
 
 #[cfg(test)]
@@ -547,6 +605,24 @@ mod tests {
             assert_eq!(blocks.get(&spec.id), Some(&spec));
             assert_eq!(faults(spec.example.clone()), [""; 0], "{}", spec.id);
         }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_asxai__a_ribbon_group_is_a_block_that_draws_the_profiles_places() {
+        let blocks = crate::Registry::default().blocks();
+        let spec = ribbon_group_spec();
+        assert_eq!(blocks.get("ribbon-group"), Some(&spec));
+        assert_eq!(faults(spec.example.clone()), [""; 0]);
+        let part = |props: Value| json!({ "kind": "part", "id": "font", "component": "ribbon-group", "props": props });
+        assert_eq!(faults(part(json!({}))), ["root.props · Page part font needs the group property"]);
+        let (label, nodes) = ribbon_group(None, "home-font").unwrap();
+        let shown: Vec<_> = nodes.iter().map(|node| (node.label.as_str(), node.command.as_deref())).collect();
+        assert_eq!(label, "Font");
+        assert_eq!(shown, [("Bold", Some("grid.bold")), ("Italic", Some("grid.italic")), ("Underline", Some("grid.underline"))]);
+        assert_eq!(ribbon_group(None, "home-fonts").unwrap_err(), "The profile excel-365-win-en-us has no place home-fonts");
+        assert_eq!(ribbon_group(Some("excel-2003"), "home-font").unwrap_err(), "There is no ribbon profile excel-2003");
+        assert_eq!(ribbon_group(None, "h-1").unwrap_err(), "Bold holds nothing to show");
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

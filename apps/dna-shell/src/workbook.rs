@@ -1161,6 +1161,15 @@ pub fn workbook(
                     {command_button(session, "edit.redo", "Redo")}
                     {command_button(session, "calc.calculate", "Calculate")}
                     {move || {
+                        // The view's ribbon groups, each drawn by the public block from its profile.
+                        let profile = chrome.views.with_value(|views| views.iter()
+                            .find(|view| view.spec().id == session.view()).map(|view| view.spec().profile));
+                        session.layout().ribbon_groups.iter().filter_map(|group| {
+                            session.mount_block("ribbon-group", &format!("ribbon.{group}"),
+                                serde_json::json!({ "group": group, "profile": profile }))
+                        }).collect_view()
+                    }}
+                    {move || {
                         session.layout().contributions.iter()
                             .map(|button| deck_button(session, button.command, button.label, true))
                             .collect_view()

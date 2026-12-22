@@ -1332,3 +1332,8 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-bar-menu .dna-bar-separator { border-inline-start: 0; border-block-start: 1px solid var(--dna-ink-3); margin: 0.2rem 0; }
 .dna-bar-menu .dna-bar-menu { inset-block-start: 0; inset-inline-start: 100%; }
 .dna-bar-menu [data-kind="menu"] > .dna-bar-item::after { content: "▸"; margin-inline-start: 1rem; }
+
+/* A ribbon group: one group of a ribbon profile, drawn as a toolbar with its name beside it (dc-asxai). */
+.dna-ribbon-group { display: inline-flex; align-items: center; gap: 0.25rem; min-width: 0; }
+.dna-ribbon-group-label { font-size: 0.75rem; opacity: 0.7; white-space: nowrap; }
+.dna-book-deck .dna-ribbon-group .dna-bar { border: 0; padding: 0; background: none; }

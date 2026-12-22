@@ -261,6 +261,9 @@ pub struct ViewLayout {
     pub strip: StripContents,
     /// Commands shown with the shell's own while this view is on stage.
     pub contributions: &'static [Contribution],
+    /// Groups of the view's ribbon profile shown with the shell's commands, by their place in the profile
+    /// (`home-font`). Each is drawn by the `ribbon-group` block.
+    pub ribbon_groups: &'static [&'static str],
 }
 
 impl ViewLayout {
@@ -405,6 +408,7 @@ impl crate::Registry {
         for tool in &self.tools {
             session.install((tool.commands)(session));
         }
+        session.install_office_ids(dna_skin_runtime::ribbon::RibbonProfile::excel());
     }
 
     /// Registers a block: its descriptor and the function that mounts it. The kit knows neither the grid
@@ -491,7 +495,7 @@ mod block_tests {
         spec.regions = vec![blocks::Region::Stage, blocks::Region::Page];
         registry.block(spec, |part| part.label.into_any());
         let known = registry.blocks();
-        assert_eq!(known.iter().count(), 16);
+        assert_eq!(known.iter().count(), 17);
         assert!(known.get("test-stage").is_some());
         assert!(registry.blocks.mounts.contains_key("test-stage"));
         // A page that places it is checked against its descriptor like any other part.
