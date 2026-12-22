@@ -164,6 +164,20 @@ fn dc_ellhu__alt_and_f10_go_to_the_menus_of_the_view_with_the_keys() {
 
 /// Native-only: edits through the real workbook service.
 #[test]
+fn dc_ellhu__enter_keeps_the_entry_and_moves_down_in_a_view_document() {
+    let page = retro();
+    select(&page, (2, 2), (2, 2));
+    for (row, digit) in [(2, "1"), (3, "2")] {
+        assert_eq!(page.session.active(), Some(page.at(row, 2)));
+        assert!(page.press(digit, Focus::Stage));
+        assert!(page.press("Enter", Focus::Editor));
+    }
+    assert_eq!(page.session.active(), Some(page.at(4, 2)));
+    assert_eq!([page.shown(page.at(2, 2)), page.shown(page.at(3, 2))], ["1", "2"]);
+}
+
+/// Native-only: edits through the real workbook service.
+#[test]
 fn dc_ellhu__the_formatting_bar_sets_shows_and_undoes_every_property() {
     let page = retro();
     let text = |command: &str| match state(&page, command).value {

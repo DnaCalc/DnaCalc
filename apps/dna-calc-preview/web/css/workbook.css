@@ -983,7 +983,7 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-custom-panel { box-sizing: border-box; min-height: 0; overflow: auto; border: 0 solid var(--dna-line); }
 .dna-custom-areas > .dna-custom-panel { inline-size: min(20rem, 42vw); border-inline-start-width: 1px; }
 .dna-custom-view > .dna-custom-panel { max-block-size: 36vh; border-block-start-width: 1px; }
-.dna-book-bars { grid-row: 2; padding: 0.1rem var(--dna-gap-2); background: var(--dna-paper-2); border-block-end: 1px solid var(--dna-line); }
+.dna-book-bars { grid-row: 2; min-inline-size: 0; padding: 0.1rem var(--dna-gap-2); background: var(--dna-paper-2); border-block-end: 1px solid var(--dna-line); }
 .dna-book-bars .dna-bar { min-block-size: 1.9rem; }
 .dna-workbook .dna-book-bars .dna-bar-item, .dna-workbook .dna-book-bars .dna-bar-arrow { border-color: transparent; background: none; }
 .dna-workbook .dna-book-bars :is(.dna-bar-item, .dna-bar-arrow):is(:hover, :focus-visible):not([aria-disabled=true]),
@@ -1390,6 +1390,7 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-bar-item { white-space: nowrap; padding: 0.3rem 0.55rem; text-align: start; }
 /* An entry with a picture. A toolbar shows the picture alone. */
 .dna-bar-icon { inline-size: 1rem; block-size: 1rem; flex: none; vertical-align: -0.2rem; fill: none; stroke: currentColor; }
+.dna-bar-icon .dna-bar-chosen { stroke: var(--dna-bar-color, currentColor); }
 .dna-bar-swatch { display: inline-block; inline-size: 1rem; block-size: 1rem; vertical-align: -0.2rem; border: 1px solid var(--dna-line); }
 .dna-bar-label { margin-inline-start: 0.45rem; }
 .dna-bar > .dna-bar-entry > .dna-bar-item > .dna-bar-label:first-child { margin-inline-start: 0; }

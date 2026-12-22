@@ -189,7 +189,9 @@ pub fn command_bar_with(
             nav.set(keys);
         }
         request_animation_frame(move || {
-            if let Some((id, _)) = target() {
+            // A quick second key can have run the entry already, and its dialog has the keys then.
+            let here = root.get_untracked().is_some_and(|bar| bar.contains(document().active_element().as_deref()));
+            if let (true, Some((id, _))) = (here, target()) {
                 focus_node(&id);
             }
         });
@@ -396,7 +398,7 @@ fn caption(label: &str, mnemonic: Option<char>) -> AnyView {
 fn picture(node: &CommandNode) -> Option<AnyView> {
     let name = node.icon.as_deref()?;
     if is_color(name) {
-        return Some(view! { <span class="dna-bar-swatch" style=format!("background:{name}") aria-hidden="true"></span> }.into_any());
+        return Some(view! { <span class="dna-bar-swatch" style:background=name.to_owned() aria-hidden="true"></span> }.into_any());
     }
     crate::icons::picture(name).map(|inside| view! {
         <svg class="dna-bar-icon" viewBox="0 0 16 16" aria-hidden="true" inner_html=inside></svg>

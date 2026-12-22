@@ -487,22 +487,25 @@ impl Keymap {
     /// Replaces the keys of one view document, or removes them. They hold in that view alone, whatever
     /// their own condition says. The document was checked before, so a binding that does not parse is left out.
     pub fn set_view(&mut self, view: &ViewId, bindings: Option<&[KeyBinding]>) {
+        let here = When::view(&view.0);
+        let enter = Binding {
+            layer: Layer::Editor,
+            when: here.clone().and(When::parse("editing").expect("a built-in condition parses")),
+            chord: Chord::parse("Enter").expect("a built-in chord parses"),
+            command: CommandId::new("edit.commit"),
+        };
+        self.bindings.retain(|binding| *binding != enter);
         let Some(bindings) = bindings else {
             self.views.remove(view);
             return;
         };
-        let here = When::view(&view.0);
+        // Before every other key: a stage block with its own Enter, such as the grid that also moves on, wins.
+        self.bindings.insert(0, enter);
         let (mut parsed, _) = Self::parse_skin_bindings(bindings);
         parsed.retain(|binding| !self.is_protected(&binding.chord));
         for binding in &mut parsed {
             binding.when = here.clone().and(binding.when.clone());
         }
-        parsed.push(Binding {
-            layer: Layer::Editor,
-            when: here.and(When::parse("editing").expect("a built-in condition parses")),
-            chord: Chord::parse("Enter").expect("a built-in chord parses"),
-            command: CommandId::new("edit.commit"),
-        });
         self.views.insert(view.clone(), parsed);
     }
 
