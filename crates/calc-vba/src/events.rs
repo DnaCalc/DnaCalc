@@ -6,6 +6,8 @@ mod sheet_controls;
 mod source;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod com_matrix;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod real_libraries;
 #[cfg(test)]
 mod tests;
 pub use source::{
@@ -57,15 +59,34 @@ pub struct LoadedProject {
     pub(crate) hidden_lines: BTreeMap<String, Vec<u32>>,
     pub(crate) functions: UserFunctions,
 }
-fn editor_line(hidden_lines: &BTreeMap<String, Vec<u32>>, module: &str, line: u32) -> u32 {
+
+/// The lines of each module's compiled source that the VBA editor does not show, by the module's
+/// folded name: its `Attribute` lines and the control declarations DNA Calc adds to a form.
+pub(crate) fn hidden_lines<'a>(
+    modules: impl Iterator<Item = (&'a str, &'a str)>,
+) -> BTreeMap<String, Vec<u32>> {
+    modules
+        .map(|(name, source)| {
+            let hidden = source.lines().zip(1..).filter(|(line, _)| {
+                line.trim_start()
+                    .get(..10)
+                    .is_some_and(|start| start.eq_ignore_ascii_case("attribute "))
+                    || line.ends_with(crate::forms::DECLARED_LINE)
+            });
+            (calcvba_symbol::model::fold_identifier(name), hidden.map(|(_, at)| at).collect())
+        })
+        .collect()
+}
+
+pub(crate) fn editor_line(hidden_lines: &BTreeMap<String, Vec<u32>>, module: &str, line: u32) -> u32 {
     let hidden = hidden_lines
         .get(&calcvba_symbol::model::fold_identifier(module))
         .map_or(0, |lines| lines.partition_point(|&hidden| hidden < line));
     line - hidden as u32
 }
 impl LoadedProject {
-    /// The line the VBA editor shows for line `line` of a module's stored source, which also
-    /// holds the module's and its procedures' `Attribute` lines.
+    /// The line the VBA editor shows for line `line` of a module's compiled source, which also
+    /// holds `Attribute` lines and may hold declarations of a form's controls.
     pub fn editor_line(&self, module: &str, line: u32) -> u32 {
         editor_line(&self.hidden_lines, module, line)
     }
@@ -489,17 +510,9 @@ fn load_project_impl(
                 format!("document project (dc-hsa5.12): {e}; VBA references {} cannot be resolved on this platform (dc-0f1k.4)", references.unavailable.join(", "))
             }
         })?;
-    let hidden_lines = modules
-        .iter()
-        .map(|module| {
-            let hidden = module.source.lines().zip(1..).filter(|(line, _)| {
-                line.trim_start()
-                    .get(..10)
-                    .is_some_and(|start| start.eq_ignore_ascii_case("attribute "))
-            });
-            (calcvba_symbol::model::fold_identifier(&module.name), hidden.map(|(_, at)| at).collect())
-        })
-        .collect();
+    let hidden_lines = hidden_lines(
+        modules.iter().map(|module| (module.name.as_ref(), module.source.as_ref())),
+    );
     if let Some(report) = context.jit_report() {
         let mut declines = module.jit_declines();
         for decline in declines.iter_mut().flatten() {

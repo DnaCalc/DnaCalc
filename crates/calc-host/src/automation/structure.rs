@@ -422,7 +422,36 @@ impl WorkbookAutomation {
 
     fn worksheet_delete(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
+        if let Some(confirmed) = self.confirm_delete(Self::worksheet_sheet(target)?)
+            && !confirmed?
+        {
+            return Ok(AutoValue::Bool(false));
+        }
         self.sheet_change(target, call, SheetChange::Remove)
+    }
+
+    /// Excel asks before it deletes a worksheet that holds a value, unless `DisplayAlerts` is off (dc-2qcff).
+    /// `None` where it would ask and no page runs the macro.
+    fn confirm_delete(&self, sheet: SheetId) -> Option<Result<bool, AutoError>> {
+        if !self.runtime().display_alerts() {
+            return Some(Ok(true));
+        }
+        let asks = self.with_access(|access| Ok(match access {
+            Access::Session(session, _) => {
+                let host = session.host();
+                // What is refused anyway is not asked about.
+                let refused = host.model().definitions().macro_enabled() || host.loaded().structure_protected();
+                !refused && host.used_area(sheet).is_some()
+            }
+            Access::Invocation(_) => false,
+        }));
+        match asks {
+            Ok(true) => {
+                let text = "This sheet will be permanently deleted. Do you want to continue?";
+                self.host.confirm(text, "Delete", "delete-sheet")
+            }
+            other => Some(other.map(|_| true)),
+        }
     }
 
     fn sheets_delete(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -433,9 +462,6 @@ impl WorkbookAutomation {
         let [sheet] = sheets.as_slice() else {
             return Err(AutoError::not_modelled("Sheets.Delete of a group", OWNER));
         };
-        if self.runtime().app.display_alerts.get() {
-            return Err(AutoError::not_modelled("Sheets.Delete with a confirmation dialog", OWNER));
-        }
         let tab = self.with_target(target, |_, meta| {
             if meta.chart_sheets.contains(sheet) || meta.dialog_sheets.contains(sheet) {
                 return Err(AutoError::not_modelled("Sheets.Delete of a chart or dialog sheet", OWNER));
@@ -443,7 +469,12 @@ impl WorkbookAutomation {
             Self::project_sheet(meta, *sheet)
         })?;
         let AutoValue::Object(tab) = tab else { return Err(geometry::type_mismatch()) };
-        self.worksheet_delete(&tab, call)
+        match self.confirm_delete(*sheet) {
+            Some(Ok(true)) => self.sheet_change(&tab, call, SheetChange::Remove),
+            Some(Ok(false)) => Ok(AutoValue::Bool(false)),
+            Some(Err(error)) => Err(error),
+            None => Err(AutoError::not_modelled("Sheets.Delete with a confirmation dialog", OWNER)),
+        }
     }
 
     fn worksheet_move(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {

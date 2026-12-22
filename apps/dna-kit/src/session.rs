@@ -18,7 +18,7 @@ use calc_skin::{
     ViewRequest, WorkbookId, WorkbookSummary, WorksheetGeometry,
 };
 use dna_skin_runtime::Live;
-use dna_skin_runtime::workspace::{Source, WindowArrangement};
+use dna_skin_runtime::workspace::WindowArrangement;
 use dna_skin_runtime::client::{Changes, Client, EditSession, EditSurface, Seam, Watch, WatchKey, PAGE_BUDGET};
 use dna_skin_runtime::commands::{
     Chord, CommandDescriptor, CommandError, CommandId, CommandSpec, CommandState, CommandTable, Context, Fact, InputMode, Invocation,
@@ -85,8 +85,8 @@ impl DraftInsertion {
 }
 
 mod mounts;
-pub use mounts::{CLOSE_COMPANION, CustomView, OPEN_COMPANION, OTHER, SHOW, Slot, show_command};
-pub(crate) use mounts::commands as mount_commands;
+pub use mounts::{CLOSE_COMPANION, CustomView, OPEN_COMPANION, OTHER, SHOW, Slot, ViewCause, show_command};
+pub(crate) use mounts::{Places, commands as mount_commands};
 
 struct Inner {
     mounts: mounts::Mounts,
@@ -619,6 +619,14 @@ impl Session {
 
     pub fn deliver(self, packet: Packet) {
         self.update(|client| client.deliver(packet));
+    }
+
+    /// Does what a macro asked of the window, as [`Self::on_macro_view`] was told to.
+    pub fn follow_macro(self, request: ViewRequest) {
+        let handle = self.inner().macro_view.borrow().clone();
+        if let Some(handle) = handle {
+            handle(request);
+        }
     }
 
     /// The shell owns presentation requests. The session holds them while a text draft is active.
@@ -1650,7 +1658,7 @@ impl Session {
     }
 
     fn choose_opening_view(self, inner: &Inner) {
-        let selected = {
+        {
             let mut opening = inner.opening_views.borrow_mut();
             let Some(opening) = opening.as_mut() else {
                 return;
@@ -1661,27 +1669,10 @@ impl Session {
             if opening.opened == Some(stamp.workbook) {
                 return;
             }
-            // A workbook's own wish counts only where nobody chose, and never opens what is not offered.
-            let preferred = match self.peek(|client| client.read(opening.watch)) {
-                Live::Ready(answer) if answer.stamp.workbook == stamp.workbook => {
-                    let part = answer.body;
-                    part.preferred.clone().filter(|id| {
-                        self.arrangement.with_untracked(|now| {
-                            now.as_ref().is_none_or(|now| now.source == Source::Default && now.offers(id))
-                        }) && !part.opaque
-                            && answer.coverage == Coverage::Complete
-                            && opening.views.iter().any(|view| {
-                                view.spec().id == *id && view.can_open_preferred(&part)
-                            })
-                    })
-                }
-                Live::Refused(_) => None,
-                _ => return,
-            };
             opening.opened = Some(stamp.workbook);
-            preferred.unwrap_or_else(|| self.first_view())
-        };
-        self.show_now(selected);
+        }
+        // What a workbook suggests is offered and does not open by itself.
+        self.show_now(self.first_view());
     }
 
     /// The view a window opens on: none when its arrangement offers nothing that can open.
@@ -1758,9 +1749,32 @@ impl Session {
         if self.view.get_untracked() == view {
             return;
         }
+        if let Err(reason) = self.request_view(view, ViewCause::Person) {
+            self.refuse(Refusal::Invalid { reason });
+        }
+    }
+
+    /// Shows a view, if the window offers it. Every way to a view comes through here: a command, a key, a
+    /// link in a page, a macro and the way back. A refusal has changed nothing, so the caller stops there.
+    pub fn request_view(self, view: ViewId, cause: ViewCause) -> Result<(), String> {
+        if self.view.get_untracked() == view {
+            return Ok(());
+        }
+        self.may_show(&view)?;
+        if untrack(|| self.find_view(&view)).is_none() {
+            return Err(format!("There is no view {}.", view.0));
+        }
+        if cause == ViewCause::Macro && untrack(|| crate::dialog::open(self)).is_some() {
+            return Err("Close the dialog before a macro shows another view.".into());
+        }
+        self.show_in_turn(view);
+        Ok(())
+    }
+
+    fn show_in_turn(self, view: ViewId) {
         let inner = self.inner();
         if inner.type_ahead.browser_reads.get() == 0 && !inner.type_ahead.pending.borrow().is_empty() {
-            self.after_input(move || self.show(view));
+            self.after_input(move || self.show_in_turn(view));
             return;
         }
         self.show_now(view);

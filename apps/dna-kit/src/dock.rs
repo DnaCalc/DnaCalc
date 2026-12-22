@@ -128,6 +128,17 @@ struct Placements {
 #[derive(Clone, Copy, Default)]
 struct State(RwSignal<Placements>);
 
+/// Where every panel is.
+pub(crate) struct Panels(Placements);
+
+pub(crate) fn panels(session: Session) -> Panels {
+    Panels(session.local::<State>().0.get_untracked())
+}
+
+pub(crate) fn put_back(session: Session, panels: Panels) {
+    session.local::<State>().0.set(panels.0);
+}
+
 /// Where the panel is, or `None` while it is closed.
 pub fn placed(session: Session, id: &str) -> Option<Placed> {
     let state = session.local::<State>().0;

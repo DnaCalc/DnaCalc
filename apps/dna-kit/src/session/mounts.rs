@@ -26,6 +26,21 @@ pub enum Slot {
     Companion,
 }
 
+/// Who asks for a view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewCause {
+    Person,
+    /// A macro may ask at any time, so it does not take a dialog away from the person.
+    Macro,
+}
+
+/// Which views stood where, and which had the input.
+pub(crate) struct Places {
+    stage: ViewId,
+    companion: Option<ViewId>,
+    focus: Slot,
+}
+
 /// One view in one slot, by its position in the session's list of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct MountId(usize);
@@ -55,6 +70,8 @@ pub(super) struct Placed {
     pub(super) stage: RwSignal<ViewId>,
     pub(super) companion: RwSignal<Option<ViewId>>,
     pub(super) focus: RwSignal<Slot>,
+    /// The view that had the input before this one.
+    came_from: RwSignal<Option<ViewId>>,
     /// Moves with every change to the installed documents.
     documents: RwSignal<u64>,
 }
@@ -65,6 +82,7 @@ impl Placed {
             stage: RwSignal::new(stage),
             companion: RwSignal::new(None),
             focus: RwSignal::new(Slot::Stage),
+            came_from: RwSignal::new(None),
             documents: RwSignal::new(0),
         }
     }
@@ -89,10 +107,7 @@ pub(crate) fn commands(session: Session) -> Vec<ViewCommand> {
     };
     vec![
         ViewCommand::global(SHOW, "Show a view", &[], move |invocation| {
-            let id = view(invocation)?;
-            session.may_show(&id)?;
-            session.show(id);
-            Ok(())
+            session.request_view(view(invocation)?, ViewCause::Person)
         })
         .args(named()),
         ViewCommand::global(OPEN_COMPANION, "Open a view beside this one", &[], move |invocation| {
@@ -315,11 +330,49 @@ impl Session {
         crate::dialog::close(self);
     }
 
+    /// Where a page sends the person back to: the worksheet where the window offers it, and otherwise the
+    /// view they came from, or another one.
+    pub fn way_back(self) -> Option<ViewId> {
+        let here = self.view();
+        let open = |view: &ViewId| *view != here && self.offers(view);
+        let classic = ViewId(calc_skin::Arrangement::CLASSIC.into());
+        [Some(classic), self.placed.came_from.get()].into_iter().flatten().find(open)
+            .or_else(|| self.arrangement()?.resolved.stages().find(|view| open(view)).cloned())
+    }
+
+    pub(crate) fn places(self) -> Places {
+        Places {
+            stage: self.placed.stage.get_untracked(),
+            companion: self.placed.companion.get_untracked(),
+            focus: self.focused_slot_now(),
+        }
+    }
+
+    /// Puts the views back where they stood, as far as the window still offers them.
+    pub(crate) fn put_back(self, places: Places) {
+        self.close_companion();
+        if untrack(|| self.offers(&places.stage)) {
+            self.show_now(places.stage);
+        }
+        if let Some(beside) = places.companion
+            && self.open_companion(beside).is_ok()
+        {
+            self.focus_slot(places.focus);
+        }
+    }
+
+    /// The first view of the arrangement, with nothing beside it.
+    pub(crate) fn show_alone(self) {
+        self.close_companion();
+        self.show_now(self.first_view());
+    }
+
     /// Before the focus goes to another view: what was typed stays. An open draft belongs to the session and
     /// goes along, and the Notebook's is held at its cell.
     pub(super) fn leave_view(self) {
         self.tip_path.set(None);
         let previous = self.view.get_untracked();
+        self.placed.came_from.set(Some(previous.clone()));
         if self.notebook_profile(&previous) && self.edit().is_some() && matches!(self.seam(), Seam::Idle) {
             self.cancel();
         }
@@ -350,6 +403,7 @@ impl Session {
         if inner.mounts.workbook.replace(Some(workbook)).is_none_or(|held| held == workbook) {
             return;
         }
+        crate::arrange::suggest::leave_workbook(self);
         let shown = [
             (self.placed.stage.get_untracked(), Slot::Stage),
             (self.placed.companion.get_untracked().unwrap_or_else(|| ViewId(String::new())), Slot::Companion),

@@ -32,6 +32,10 @@ pub use design::{
     ControlDesign, ControlKind, FontDesign, FormDesign, PageDesign, css_color, himetric_to_points,
 };
 
+/// Ends each line that a compile puts among a form's own lines to declare a control. The VBA editor
+/// does not show these lines, so line numbers leave them out.
+pub const DECLARED_LINE: &str = " ' DNA Calc: a control of the form";
+
 /// The form event DNA Calc raises for a control event, and the form member that names it
 /// (`namebox_change`). Neither is Excel's: the handler is generated with the form's members
 /// (calc-host-vba `declare_form`), never authored.

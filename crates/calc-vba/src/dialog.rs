@@ -92,6 +92,10 @@ pub enum DialogQuestion {
         /// The sum of the kinds of value it accepts.
         type_mask: u16,
     },
+    /// `Application.GetOpenFilename` or `GetSaveAsFilename`.
+    Files(calc_object_model::FileDialog),
+    /// The host asks before it goes on, as with `Worksheet.Delete` while `DisplayAlerts` is on.
+    Confirm { text: String, accept: String, reason: &'static str },
     /// `Range.AutoFit`: measure the displayed text of the rows or columns of an area. Nobody is asked.
     FitContents { area: GridArea, rows: bool },
     /// `Worksheet.PrintOut` or `PrintPreview`.
@@ -116,6 +120,10 @@ pub enum DialogReply {
     Value(calc_object_model::AutoValue),
     /// The address of the range picked for `Application.InputBox`, with its worksheet.
     Range(String),
+    /// The paths of the files granted, in the macro's own file namespace.
+    Files(Vec<String>),
+    /// The person goes on with what the host asked about.
+    Confirmed,
     /// The sizes of the rows or columns measured for `Range.AutoFit`.
     Sizes(Vec<(u32, f64)>),
     /// The worksheet was printed or its preview was closed.
@@ -206,6 +214,8 @@ fn ask(
                 DialogReply::Text(text) => Some(DialogAnswer::Text(text.clone())),
                 DialogReply::Value(value) => Some(DialogAnswer::Text(value.as_text().unwrap_or_else(|| format!("{value:?}")))),
                 DialogReply::Range(address) => Some(DialogAnswer::Text(address.clone())),
+                DialogReply::Files(paths) => Some(DialogAnswer::File(Some(paths.join(";")))),
+                DialogReply::Confirmed => Some(DialogAnswer::Text("confirmed".into())),
                 DialogReply::Cancelled => Some(DialogAnswer::Text(String::new())),
                 DialogReply::Unavailable | DialogReply::Sizes(_) | DialogReply::Printed => None,
             };
@@ -319,6 +329,18 @@ pub(crate) fn input_box(call: &InputBoxCall) -> Result<Option<Variant>, &'static
 pub fn application_input(question: &DialogQuestion) -> Option<Result<DialogReply, &'static str>> {
     let DialogQuestion::ApplicationInput { prompt, .. } = question else { return None };
     ask("Application.InputBox", Some(prompt.clone()), |_| Some(question.clone()))
+}
+
+/// A file dialog in a run whose page answers later; `None` where there is no such run.
+pub fn pick_files(dialog: &calc_object_model::FileDialog) -> Option<Result<DialogReply, &'static str>> {
+    let member = if dialog.save { "GetSaveAsFilename" } else { "GetOpenFilename" };
+    let title = Some(dialog.title.clone().unwrap_or_default());
+    ask(member, title, |_| Some(DialogQuestion::Files(dialog.clone())))
+}
+
+/// Ask the person to confirm `text` where a page runs the macro; `None` where none does.
+pub fn confirm(text: &str, accept: &str, reason: &'static str) -> Option<Result<DialogReply, &'static str>> {
+    ask("Confirm", Some(text.to_owned()), |text| Some(DialogQuestion::Confirm { text, accept: accept.to_owned(), reason }))
 }
 
 scoped_tls_hkt::scoped_thread_local!(static ACTIVE: for<'a> (

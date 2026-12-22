@@ -214,6 +214,8 @@ pub enum PromptValue {
     Error(String),
     /// Rows of values.
     Array(Vec<Vec<PromptValue>>),
+    /// An empty cell the answer names.
+    Empty,
     /// A range the person picked.
     Range(SourceRef),
     /// What the person typed in an `Application.InputBox`, or the reference picked in the grid as text. The host
@@ -554,6 +556,23 @@ pub enum SurfaceFault {
     WrongType,
     /// A modal surface above it must be answered first.
     NotTop,
+    /// `Application.InputBox` does not take the entry and stays open. The page says so in a message box, or
+    /// nothing when `silent` (`Application.DisplayAlerts` is off).
+    Entry { why: EntryFault, silent: bool },
+}
+
+/// What is wrong with an entry in `Application.InputBox`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EntryFault {
+    Number,
+    Text,
+    Logical,
+    Reference,
+    Array,
+    /// The grid refuses the formula too.
+    Formula,
+    /// The formula ends too soon.
+    Incomplete,
 }
 
 /// Whether the debugger can attach here and where a macro is stopped: a published fact, not a
@@ -614,7 +633,7 @@ impl PromptValue {
             Self::Boolean(_) => mask & 4 != 0,
             Self::Range(_) => mask & 8 != 0,
             Self::Error(_) => mask & 16 != 0,
-            Self::Array(_) => mask & 64 != 0,
+            Self::Array(_) | Self::Empty => mask & 64 != 0,
             // Only the host can read it.
             Self::Entry(_) => true,
         }
