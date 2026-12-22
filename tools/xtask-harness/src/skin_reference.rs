@@ -885,6 +885,17 @@ pub struct Reference {
     pub findings: Vec<String>,
 }
 
+/// Each starting point of the Studio as a view document, by its path in the examples folder.
+fn starters() -> Vec<(String, Value)> {
+    dna_skin_runtime::starters::Starter::ALL
+        .into_iter()
+        .map(|starter| {
+            let view = starter.view(calc_skin::ViewId(format!("custom.{}", starter.key())));
+            (format!("{EXAMPLES}/starters/{}.dnaview.json", starter.key()), serde_json::to_value(view).expect("a view is plain data"))
+        })
+        .collect()
+}
+
 fn kind_named(document: &Value) -> Option<&'static Kind> {
     let name = document.get("schema")?.as_str()?;
     KINDS.iter().find(|kind| kind.name == name)
@@ -910,7 +921,13 @@ pub fn reference(root: &Path) -> Result<Reference, String> {
     let schema_of = |kind: &Kind| schemas.iter().find(|(known, _)| known.name == kind.name).map(|(_, schema)| schema);
 
     // Every shipped document is read both ways.
-    let shipped = examples(root)?;
+    // The Studio's starting points are written from the code that offers them, so the file an author reads is
+    // the view a person gets. What is on disk is compared with them by the check.
+    let mut shipped = examples(root)?;
+    let starters = starters();
+    shipped.retain(|(name, _)| !starters.iter().any(|(starter, _)| starter == name));
+    shipped.extend(starters.iter().cloned());
+    shipped.sort_by(|left, right| left.0.cmp(&right.0));
     let mut minimal: BTreeMap<String, Value> = BTreeMap::new();
     let mut listed = Vec::new();
     for (name, document) in &shipped {
@@ -1273,6 +1290,7 @@ fn render(reference: &Reference) -> String {
 fn files(reference: &Reference) -> Vec<(String, String)> {
     let mut files: Vec<(String, String)> =
         reference.schemas.iter().map(|(kind, schema)| (format!("{GUIDE}/schemas/{}", kind.file), pretty(schema))).collect();
+    files.extend(starters().into_iter().map(|(path, view)| (path, pretty(&view))));
     files.push((CATALOGUE.to_owned(), catalogue_text(&reference.catalogue)));
     files.push((INDEX.to_owned(), render(reference)));
     files
