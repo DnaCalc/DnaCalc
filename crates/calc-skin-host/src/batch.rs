@@ -38,6 +38,29 @@ pub(crate) fn refusal(error: IntentError) -> Refusal {
     }
 }
 
+/// What a person may change in `areas` now, by the checks a write of each kind meets.
+pub(crate) fn edit_permissions(state: &State, areas: &[Area], active: Key) -> Result<EditPermissions, Refusal> {
+    let session = state.session();
+    let host = session.host();
+    let at = cell(active)?;
+    let areas = areas.iter().map(|area| grid_area(*area)).collect::<Result<Vec<_>, _>>()?;
+    if areas.is_empty() || !areas.iter().any(|area| area.contains(at)) {
+        return Err(invalid("The active cell must be one of the selected cells"));
+    }
+    for area in &areas {
+        crate::query::checked_sheet(host, Sheet::of(area.sheet()))?;
+    }
+    let read_only = state.read_only;
+    // A cell format is a sheet edit for a person: the commit refuses it under the same rule.
+    let format = areas.iter().all(|area| calc_host::can_edit(host, area.first()).is_ok());
+    Ok(EditPermissions {
+        read_only,
+        protected: areas.iter().any(|area| host.sheet_contents_protected(area.sheet())),
+        entry: !read_only && editability(&session, GridArea::cell(at), true).is_ok(),
+        format: !read_only && format,
+    })
+}
+
 fn editability(session: &HostSession, area: GridArea, entry: bool) -> Result<(), Refusal> {
     let host = session.host();
     if host.model().sheet_by_id(area.sheet()).is_none() {

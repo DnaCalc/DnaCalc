@@ -56,6 +56,7 @@ pub(super) fn command(view: &ViewId, session: Session) -> ViewCommand {
         }
         Ok(())
     })
+            .args(dna_kit::commands::Args::Any)
     .when("mode:ready")
 }
 

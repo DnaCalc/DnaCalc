@@ -15,7 +15,7 @@
 //! the file's exact bytes in its trusted-code manifest ([`ProjectGrant::evidence_manifest`]).
 //! Opening a file never produces one.
 
-pub use calc_macro_security::{FileOrigin, MacroBlock};
+pub use calc_macro_security::{FileOrigin, MacroBlock, VbaPolicy};
 
 /// Permission to compile a workbook file's own VBA project and raise its events. Only the
 /// constructors below make one; nothing derives it from opening a file.

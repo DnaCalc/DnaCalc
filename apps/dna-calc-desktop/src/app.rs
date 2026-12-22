@@ -205,6 +205,8 @@ struct App {
     /// The add-in set: what `--xll` loaded at start and what the person loads and unloads in the
     /// page's add-in panel (dc-0f1k.23). It always exists, as OneCalc's does.
     addins: RefCell<AddinHost>,
+    /// The VBA add-ins `--xll` named: hidden workbooks of the program's runtime while the app runs.
+    _vba_addins: crate::vba_addins::VbaAddins,
     fetch: Rc<ThreadedFetch>,
     frame: *mut std::ffi::c_void,
     probe: Option<PathBuf>,
@@ -372,7 +374,7 @@ impl App {
         if let Some(functions) = self.functions.borrow().clone() {
             wire.host().set_external_functions(functions)?;
         }
-        wire.host().start_desktop_macros(self.macro_policy.get(), origin)
+        wire.host().start_file_macros(calc_skin_host::MacroCarrier::Desktop, self.macro_policy.get(), origin)
             .map_err(|why| format!("Classic macro policy: {why:?}"))?;
         Ok(wire)
     }
@@ -927,6 +929,7 @@ Open the download page now?"
     let provisional_book = runtime.adopt(session.clone());
     // The add-in set always exists: the page loads add-ins into it whenever the person asks.
     let mut functions = None;
+    let mut vba_addins = crate::vba_addins::VbaAddins::default();
     let automation;
     let automation_observer;
     let (addins, rtd) = {
@@ -961,7 +964,7 @@ Open the download page now?"
             macro_policy.level() == calc_macro_security::MacroSecurity::Unguarded,
         )?;
         for xll in &o.xlls {
-            for note in crate::load_addin(&mut set, xll)? {
+            for note in crate::load_addin(&mut set, &mut vba_addins, macro_policy.level(), xll)? {
                 eprintln!("dna-calc-desktop: {}: {note}", xll.display());
             }
         }
@@ -969,7 +972,8 @@ Open the download page now?"
         let rtd: Rc<dyn calc_host::RtdConnector> = set.enable_rtd()?;
         session.borrow_mut().set_rtd_connector(rtd.clone());
         if !o.xlls.is_empty() {
-            let table = set.callables()?;
+            let mut table = set.callables()?;
+            vba_addins.add_functions(&mut table)?;
             session.borrow_mut().set_user_functions(table.clone());
             functions = Some(table);
         }
@@ -1002,6 +1006,7 @@ Open the download page now?"
         web,
         journal,
         addins: RefCell::new(addins),
+        _vba_addins: vba_addins,
         fetch,
         frame,
         probe: o.probe.clone(),

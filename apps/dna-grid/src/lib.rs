@@ -17,7 +17,7 @@ use calc_skin::{
 use dna_formula_ui::formula_field::{
     FormulaAssist, PointBand, PointClick, PointedCellReference, TextBinding, caret_at_pointer,
 };
-use dna_kit::{EditSurface, InputMode, Invocation, Live, Session, ViewCommand, commands::CommandId};
+use dna_kit::{EditSurface, InputMode, Invocation, Live, Session, ViewCommand, commands::{CommandId, StateBinding}};
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast, web_sys::HtmlElement};
 use std::collections::BTreeMap;
 
@@ -1093,6 +1093,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             session.select_special(query::SpecialCellsOf { areas, active, kind });
             Ok(())
         })
+            .args(dna_kit::commands::Args::Any)
         .when("mode:ready")
     };
     let fill = |id, label, chords: &[&'static str], direction| {
@@ -1121,6 +1122,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             Ok(())
         })
         .when("mode:ready && writable")
+        .state(StateBinding::Freeze)
     };
     let zoom = |id, label, inward| {
         ViewCommand::new(view, id, label, &[], move |_| {
@@ -1135,6 +1137,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             Ok(())
         })
         .when("mode:ready && writable")
+        .state(StateBinding::Zoom)
     };
     let visibility = |id, label, chords: &[&'static str], rows, hidden| {
         ViewCommand::new(view, id, label, chords, move |_| {
@@ -1220,6 +1223,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         ViewCommand::new(view, id, label, &[], move |invocation| {
             autofit::fit(session, rows, label, &invocation.args)
         })
+            .args(dna_kit::commands::Args::Any)
             .when("mode:ready && writable")
     };
     let border = |id, label, chords: &[&'static str], change: fn(Area) -> ModelChange| {
@@ -1248,11 +1252,25 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
                 last_number_format.set_value(Some((accepted, id)));
             });
             Ok(())
-        }).when("mode:ready && writable")
+        })
+        .when("mode:ready && writable")
+        // The host puts its regional code in place of a shortcut's, so only a fixed code can be compared.
+        .state(StateBinding::NumberFormat(
+            (!matches!(id, "grid.format-date" | "grid.format-time" | "grid.format-currency")).then(|| code.into()),
+        ))
     };
-    let format_toggle = |id, label, chords: &[&'static str], toggle| {
+    let format_toggle = |id: &'static str, label, chords: &[&'static str], binding, toggle| {
         ViewCommand::new(view, id, label, chords, move |_| toggle_cell_format(session, label, toggle))
             .when("mode:ready && writable")
+            .state(binding)
+            .office(match id {
+                "grid.bold" => &["Bold"],
+                "grid.italic" => &["Italic"],
+                "grid.underline" => &["Underline"],
+                "grid.strikethrough" => &["Strikethrough"],
+                "grid.wrap-text" => &["WrapText"],
+                _ => &[],
+            })
     };
     let mut commands = vec![
         navigation("grid.move-down", "Move down", "ArrowDown", Direction::Down, false, false),
@@ -1282,18 +1300,22 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         ViewCommand::new(view, "grid.fill-handle", "Fill Handle", &[], move |invocation| {
             fill_handle::commit(session, invocation)
         })
+            .args(dna_kit::commands::Args::Any)
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.move-range", "Move Selected Cells", &[], move |invocation| {
             range_drag::commit(session, invocation, false)
         })
+            .args(dna_kit::commands::Args::Any)
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.copy-range", "Copy Selected Cells", &[], move |invocation| {
             range_drag::commit(session, invocation, true)
         })
+            .args(dna_kit::commands::Args::Any)
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.insert-range", "Insert Selected Cells", &[], move |invocation| {
             range_drag::commit_insert(session, invocation)
         })
+            .args(dna_kit::commands::Args::Any)
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.cell-dragging-on", "Enable Fill Handle and Cell Drag-and-Drop", &[], move |_| {
             preferences::cell_dragging(session).set(true);
@@ -1342,14 +1364,17 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         ViewCommand::new(view, "grid.select-heading", "Select Worksheet from Header", &[], move |invocation| {
             select_heading(session, &invocation.args)
         })
+            .args(dna_kit::commands::Args::Any)
         .when("mode:ready"),
         ViewCommand::new(view, "grid.toggle-checkbox", "Toggle Linked Worksheet Checkbox", &[], move |invocation| {
             objects::toggle_checkbox(session, invocation)
         })
+            .args(dna_kit::commands::Args::Any)
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.select-object", "Select Worksheet Object", &[], move |invocation| {
             objects::select(session, invocation)
         })
+            .args(dna_kit::commands::Args::Any)
         .when("!editing"),
         ViewCommand::new(view, "grid.first-object", "Select First Worksheet Object", &["Ctrl+Alt+5"], move |_| {
             objects::traverse(session, objects::Traversal::First)
@@ -1444,23 +1469,23 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         number_format("grid.format-currency", "Apply Currency Format", "Ctrl+Shift+$", "$#,##0.00_);($#,##0.00)"),
         number_format("grid.format-date", "Apply Date Format", "Ctrl+Shift+#", "d-mmm-yy"),
         number_format("grid.format-time", "Apply Time Format", "Ctrl+Shift+@", "h:mm AM/PM"),
-        format_toggle("grid.wrap-text", "Wrap Text", &[], |current| {
+        format_toggle("grid.wrap-text", "Wrap Text", &[], StateBinding::Wrap, |current| {
             Some(CellFormatting { wrap: Some(!current.wrap?), ..Default::default() })
         }),
-        format_toggle("grid.bold", "Bold", &["Ctrl+b", "Ctrl+2"], |current| {
+        format_toggle("grid.bold", "Bold", &["Ctrl+b", "Ctrl+2"], StateBinding::Bold, |current| {
             Some(CellFormatting { bold: Some(!current.bold?), ..Default::default() })
         }),
-        format_toggle("grid.italic", "Italic", &["Ctrl+i", "Ctrl+3"], |current| {
+        format_toggle("grid.italic", "Italic", &["Ctrl+i", "Ctrl+3"], StateBinding::Italic, |current| {
             Some(CellFormatting { italic: Some(!current.italic?), ..Default::default() })
         }),
-        format_toggle("grid.underline", "Underline", &["Ctrl+u", "Ctrl+4"], |current| {
+        format_toggle("grid.underline", "Underline", &["Ctrl+u", "Ctrl+4"], StateBinding::Underline, |current| {
             let underline = match current.underline? {
                 UnderlineStyle::None => UnderlineStyle::Single,
                 _ => UnderlineStyle::None,
             };
             Some(CellFormatting { underline: Some(underline), ..Default::default() })
         }),
-        format_toggle("grid.strikethrough", "Strikethrough", &["Ctrl+5"], |current| {
+        format_toggle("grid.strikethrough", "Strikethrough", &["Ctrl+5"], StateBinding::Strikethrough, |current| {
             Some(CellFormatting { strikethrough: Some(!current.strikethrough?), ..Default::default() })
         }),
         ViewCommand::new(view, "grid.commit-selection", "Enter in Selection", &["Ctrl+Enter"], move |_| {
@@ -1562,7 +1587,8 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             tab_run.set_value(None);
             extend_selection(session, at);
             Ok(())
-        }).when("mode:ready"),
+        })
+            .args(dna_kit::commands::Args::Any).when("mode:ready"),
         ViewCommand::new(view, "grid.clear-contents", "Clear Contents", &["Delete"], move |_| {
             let areas = selected_areas(session);
             let stamp = session.stamp().filter(|_| !areas.is_empty())
@@ -1596,6 +1622,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         ViewCommand::new(view, "grid.resize-axis", "Resize a worksheet row or column", &[], move |invocation| {
             axis_resize::commit(session, invocation)
         })
+            .args(dna_kit::commands::Args::Any)
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.toggle-gridlines", "Toggle Gridlines", &[], move |_| {
             let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
@@ -1607,7 +1634,8 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             }, None);
             Ok(())
         })
-        .when("mode:ready && writable"),
+        .when("mode:ready && writable")
+        .state(StateBinding::Gridlines),
         sheet_view("grid.view-normal", "Normal View", calc_skin::SheetViewMode::Normal),
         sheet_view("grid.view-page-layout", "Page Layout View", calc_skin::SheetViewMode::PageLayout),
         sheet_view("grid.view-page-break-preview", "Page Break Preview", calc_skin::SheetViewMode::PageBreakPreview),
@@ -2072,8 +2100,10 @@ fn InlineCellEditor(
     // Excel's in-cell keys: in Enter mode an arrow that cannot point at a cell enters the draft and
     // moves the selection, as Enter does; Edit mode leaves the arrows to the caret.
     let on_key = Callback::new(move |event: leptos::ev::KeyboardEvent| {
-        if session.mode() != InputMode::Enter || event.ctrl_key() || event.alt_key() || event.meta_key()
-            || event.is_composing()
+        // After Enter the editor can still show the entry being committed. An arrow then belongs to
+        // the worksheet and waits its turn with the other keys.
+        if session.mode() != InputMode::Enter || session.awaiting_input()
+            || event.ctrl_key() || event.alt_key() || event.meta_key() || event.is_composing()
         {
             return;
         }
@@ -2390,11 +2420,7 @@ fn axis_dividers(session: Session, rows: bool, index: u32, hidden_before: bool) 
 }
 
 fn autofit_divider(session: Session, rows: bool, index: u32, reveal: bool, lead: bool) -> impl IntoView {
-    let (axis, command) = if rows {
-        ("row", "grid.autofit-rows")
-    } else {
-        ("column", "grid.autofit-columns")
-    };
+    let axis = if rows { "row" } else { "column" };
     view! {
         <span class="dna-axis-divider" data-axis=axis data-band=index
             aria-hidden="true" class:dna-axis-reveal=reveal class:dna-axis-lead=lead
@@ -2402,10 +2428,15 @@ fn autofit_divider(session: Session, rows: bool, index: u32, reveal: bool, lead:
             on:dblclick=move |event: leptos::ev::MouseEvent| {
                 if event.button() != 0 { return; }
                 event.stop_propagation();
-                let _ = session.run(&Invocation { command: CommandId::new(command), args: serde_json::json!(index) });
+                autofit_band(session, rows, index);
             }>
         </span>
     }
+}
+
+fn autofit_band(session: Session, rows: bool, index: u32) {
+    let command = if rows { "grid.autofit-rows" } else { "grid.autofit-columns" };
+    let _ = session.run(&Invocation { command: CommandId::new(command), args: serde_json::json!(index) });
 }
 
 fn insert_worksheet(session: Session, change: impl FnOnce(Sheet) -> ModelChange) -> Result<(), String> {
@@ -2781,6 +2812,11 @@ fn worksheet(
                     range_drag::lost_capture(session, &event);
                 }
             }
+            on:dblclick=move |event: leptos::ev::MouseEvent| {
+                if editable && let Some((rows, index)) = axis_resize::captured_divider(&event) {
+                    autofit_band(session, rows, index);
+                }
+            }
             on:pointerleave=move |_| {
                 pointing_drag.set(false);
                 heading_drag.current.set(None);
@@ -2811,8 +2847,10 @@ fn worksheet(
                 let (frozen_rows, frozen_columns) = (*frozen_rows, *frozen_columns);
                 let reference_sheet = point_sheet();
                 if editable && reference_sheet.is_none() {
-                    paging::restore_from_runtime(session);
+                    // Untracked: a read of the stamp or the selection here would draw the whole table
+                    // again at every calculation step.
                     untrack(|| {
+                        paging::restore_from_runtime(session);
                         paging::shown(session, Area(first, last));
                         paging::restore(session, Area(first, last));
                     });
@@ -2910,7 +2948,36 @@ fn worksheet(
                 let sheet_merges: Vec<Area> = geometry.as_ref().map(|g| g.merges.iter().copied()
                     .filter(|Area(at, _)| (at.0, at.1) == (first.0, first.1)).collect()).unwrap_or_default();
                 let merge_slots = merged::slots(&sheet_merges, &row_segments, &column_segments);
+                // Dropping a cell's effect leaves its entry in the subscriber list of every memo it read
+                // (reactive_graph 0.2 only clears an effect that runs again), and that list is searched
+                // and shifted for each effect that does run. The cells therefore read memos that live
+                // as long as this drawing: read directly, the lists of the worksheet's own memos grew by
+                // thousands of dead cells at each redraw, until fast typing froze the page for seconds.
+                let active = Memo::new(move |_| active.get());
+                let selected = Memo::new(move |_| selected.get());
+                let clipboard_outline = Memo::new(move |_| clipboard_outline.get());
+                let point_marks = Memo::new(move |_| point_marks.get());
+                let fill_corner = Memo::new(move |_| fill_corner.get());
+                let fill_preview = Memo::new(move |_| fill_preview.get());
+                let move_preview = Memo::new(move |_| move_preview.get());
+                let inline_edit = Memo::new(move |_| inline_edit.get());
                 let rows = row_segments.iter().map(|&(row, _)| {
+                    // What changes with each selection move is read by row, so that a move runs the
+                    // effects of the rows it leaves and enters instead of every cell on the page.
+                    let in_row = move |at: &Key| (at.0, at.1, at.2) == (first.0, first.1, row);
+                    let active = Memo::new(move |_| active.get().filter(in_row));
+                    let inline_edit = Memo::new(move |_| inline_edit.get().filter(in_row));
+                    let selected_columns = Memo::new(move |_| selected.with(|areas| areas.iter()
+                        .filter(|Area(from, to)| (from.0, from.1) == (first.0, first.1) && (from.2..=to.2).contains(&row))
+                        .map(|Area(from, to)| (from.3, to.3)).collect::<Vec<_>>()));
+                    // A merged cell drawn in this row can reach down to a later one.
+                    let drawn_bottom = columns.iter()
+                        .map(|&column| merged::extent(Key(first.0, first.1, row, column),
+                            merge_slots.get(&(row, column)).copied()).1.2)
+                        .max().unwrap_or(row);
+                    let fill_corner = Memo::new(move |_| {
+                        fill_corner.get().filter(|corner| (row..=drawn_bottom).contains(&corner.2))
+                    });
                     let row_height = pixels(layout.height(row));
                     let pinned_top = (row <= frozen_rows)
                         .then(|| pixels(layout.header_h + layout.row_start(row)));
@@ -3048,11 +3115,8 @@ fn worksheet(
                         };
                         let location = format!("{}{row}", address::column_letters(column));
                         let is_selected = move || active.get() == Some(key)
-                            || selected.with(|areas| areas.iter().any(|Area(first, last)| {
-                                (first.0, first.1) == (key.0, key.1)
-                                    && (first.2..=last.2).contains(&key.2)
-                                    && (first.3..=last.3).contains(&key.3)
-                            }));
+                            || selected_columns.with(|ranges| ranges.iter()
+                                .any(|&(left, right)| (left..=right).contains(&key.3)));
                         Some(view! {
                             <td role="gridcell" aria-colindex=column
                                 colspan=piece.map(|piece| piece.columns.to_string())

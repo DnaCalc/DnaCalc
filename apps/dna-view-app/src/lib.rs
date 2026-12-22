@@ -82,7 +82,8 @@ impl View for Surface {
             let mut commands = vec![
                 ViewCommand::global(TRY_APP_PAGE, "Try on an App page", &[], move |invocation| {
                     state.try_page(invocation)
-                }).when("!editing"),
+                })
+            .args(dna_kit::commands::Args::Any).when("!editing"),
                 ViewCommand::new(&id, KEEP_PREVIEW, "Keep the App page for file", &[], move |_| {
                     state.keep_preview()
                 }).when("!editing && writable"),
@@ -94,13 +95,15 @@ impl View for Surface {
                     let scenario = serde_json::from_value(invocation.args.clone())
                         .map_err(|_| "Choose a saved worksheet scenario".to_owned())?;
                     state.review_scenario(scenario)
-                }).when("writable"),
+                })
+            .args(dna_kit::commands::Args::Any).when("writable"),
                 ViewCommand::new(&id, SAVE_SCENARIO, "Save as scenario", &[], move |invocation| {
                     let name = invocation.args.as_str().map(str::trim)
                         .filter(|name| !name.is_empty())
                         .ok_or_else(|| "Enter a scenario name first".to_owned())?;
                     state.save_scenario(name)
-                }).when("writable"),
+                })
+            .args(dna_kit::commands::Args::Any).when("writable"),
                 ViewCommand::new(&id, "app.reset-inputs", "Reset to opening inputs", &[], move |_| {
                     state.reset_inputs()
                 }).when("writable"),
@@ -138,6 +141,7 @@ impl View for Surface {
                         Ok(())
                     },
                 )
+            .args(dna_kit::commands::Args::Any)
                 .when("writable"),
                 ViewCommand::new(
                     &id,
@@ -154,6 +158,7 @@ impl View for Surface {
                         Ok(())
                     },
                 )
+            .args(dna_kit::commands::Args::Any)
                 .when("writable"),
                 ViewCommand::new(&id, "app.apply-inputs", "Apply inputs", &[], move |_| {
                     let (doc, _) = state.document()?;
@@ -228,6 +233,7 @@ impl View for Surface {
                         })
                     },
                 )
+            .args(dna_kit::commands::Args::Any)
                 .when("writable"),
                 ViewCommand::new(
                     &id,
@@ -266,6 +272,7 @@ impl View for Surface {
                         state.add_cell(label)
                     },
                 )
+            .args(dna_kit::commands::Args::Any)
                 .when("writable"),
                 ViewCommand::new(&id, "forms.add-prose", "Add report prose", &[], move |invocation| {
                     let text = invocation.args.get("text").and_then(serde_json::Value::as_str)
@@ -274,7 +281,8 @@ impl View for Surface {
                     let link = invocation.args.get("bind_selected").and_then(serde_json::Value::as_bool)
                         .unwrap_or(false);
                     state.add_prose(text, link)
-                }).when("writable"),
+                })
+            .args(dna_kit::commands::Args::Any).when("writable"),
                 ViewCommand::new(&id, "forms.add-excerpt", "Add notebook excerpt", &[], move |_| {
                     state.add_excerpt()
                 }).when("writable"),
@@ -286,14 +294,16 @@ impl View for Surface {
                     let table = serde_json::from_value(invocation.args.clone())
                         .map_err(|_| "Choose a worksheet table.".to_owned())?;
                     state.add_table(table)
-                }).when("writable"),
+                })
+            .args(dna_kit::commands::Args::Any).when("writable"),
             );
             commands.push(
                 ViewCommand::new(&id, "forms.add-chart", "Add chart to App page", &[], move |invocation| {
                     let chart = serde_json::from_value(invocation.args.clone())
                         .map_err(|_| "Choose a worksheet chart.".to_owned())?;
                     state.add_chart(chart)
-                }).when("writable"),
+                })
+            .args(dna_kit::commands::Args::Any).when("writable"),
             );
             commands
         }

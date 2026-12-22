@@ -783,7 +783,7 @@ fn classic_show_formulas_respects_hidden_styles_on_protected_sheets() {
     let at = page.session.active().unwrap();
     let (hidden, visible) = (Key(at.0, at.1, 2, 2), Key(at.0, at.1, 2, 3));
     let request = query::Cells { interest: Interest::Area(Area(hidden, visible)) };
-    let answer = page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap();
+    let answer = page.port.ask(request.request(), page::BUDGET).unwrap();
     let window = query::Cells::decode(answer).unwrap().body;
     let cell = |at| window.cells.iter().find(|cell| cell.at == at).unwrap();
     assert_eq!(cell(hidden).text, "3");
@@ -3996,7 +3996,7 @@ fn only_the_unlocked_cell_of_a_protected_sheet_is_drafted_and_accepts_entry() {
 
     let sheet = session.summary().unwrap().sheets[0].sheet;
     let locked = Key(sheet.0, sheet.1, 1, 1);
-    let rules = page.port.ask(query::Rules { at: locked }.request(), dna_skin_runtime::client::PAGE_BUDGET);
+    let rules = page.port.ask(query::Rules { at: locked }.request(), page::BUDGET);
     assert!(matches!(query::Rules::decode(rules.unwrap()).unwrap().body.refusal, Some(calc_skin::Refusal::Protected(_))));
     session.command("view.app").unwrap();
     let run = |command, args| {
@@ -4038,7 +4038,7 @@ fn forms_and_app_share_the_page_and_history() {
     change("forms.add-cell", serde_json::json!("Term"));
     change("forms.toggle-input", serde_json::Value::Null);
     assert_eq!(session.stamp().unwrap().model, model);
-    let declaration = query::ViewPartOf::decode(page.port.ask(query::ViewPartOf.request(), dna_skin_runtime::client::PAGE_BUDGET).unwrap()).unwrap();
+    let declaration = query::ViewPartOf::decode(page.port.ask(query::ViewPartOf.request(), page::BUDGET).unwrap()).unwrap();
     let document: PageDocument = serde_json::from_value(declaration.body.documents[0].body.clone()).unwrap();
     assert_eq!(document.title, "Planner");
     let PageNode::Stack { children } = document.root else { panic!("expected a Stack"); };
@@ -4130,13 +4130,13 @@ fn app_saves_native_scenario_reviews_replay_and_undoes_it_once() {
     assert!(page.press("Ctrl+z", Focus::Stage));
     let inventory = query::Inventory { kinds: vec![InventoryKind::Scenarios] };
     assert!(query::Inventory::decode(
-        page.port.ask(inventory.request(), dna_skin_runtime::client::PAGE_BUDGET).unwrap()
+        page.port.ask(inventory.request(), page::BUDGET).unwrap()
     ).unwrap().body.is_empty());
     session.open("Scenarios.xlsx".into(), saved);
     page.settle();
     run("view.app", Value::Null);
     let answer = query::Inventory::decode(
-        page.port.ask(inventory.request(), dna_skin_runtime::client::PAGE_BUDGET).unwrap()
+        page.port.ask(inventory.request(), page::BUDGET).unwrap()
     ).unwrap();
     let [InventoryItem::Scenario(scenario)] = answer.body.as_slice() else {
         panic!("expected the scenario loaded from the worksheet");
@@ -4387,7 +4387,7 @@ fn app_pins_live_values_and_line_chart_without_editing_the_workbook() {
         object: SourceRef::Object { sheet, name: "Chart 3".into() },
         comparison: Some(bindings["chart"].clone()),
     };
-    let ask = |query| page.port.ask(query, dna_skin_runtime::client::PAGE_BUDGET).unwrap();
+    let ask = |query| page.port.ask(query, page::BUDGET).unwrap();
     let compared = || query::NumericComparisonOf::decode(ask(numeric.request())).unwrap().body;
     let first = compared().expect("pin the calculated total");
     assert_eq!((first.baseline, first.current), (20f64.to_bits(), 20f64.to_bits()));
@@ -4496,7 +4496,7 @@ fn forms_maker_binds_a_table_candidate_as_a_read_only_frame() {
     page.settle();
     let sheet = session.summary().unwrap().sheets[0].sheet;
     let structure = query::StructureOf { scope: SourceRef::Sheet(sheet) };
-    let answer = page.port.ask(structure.request(), dna_skin_runtime::client::PAGE_BUDGET).unwrap();
+    let answer = page.port.ask(structure.request(), page::BUDGET).unwrap();
     let Evidence::Derived { body, .. } = query::StructureOf::decode(answer).unwrap().body else {
         panic!("worksheet structure was unavailable");
     };
@@ -4536,7 +4536,7 @@ fn forms_maker_offers_only_formulas_with_no_readers_as_outputs() {
         assert!(page.press("Enter", Focus::Editor));
     }
     let query = query::OutputCandidates { scope: SourceRef::Sheet(page.sheet) };
-    let answer = page.port.ask(query.request(), dna_skin_runtime::client::PAGE_BUDGET).unwrap();
+    let answer = page.port.ask(query.request(), page::BUDGET).unwrap();
     assert_eq!(query::OutputCandidates::decode(answer).unwrap().body, [page.at(1, 3)]);
     session.command("view.forms").unwrap();
     session.command("forms.toggle-picker").unwrap();
@@ -4598,7 +4598,7 @@ fn forms_maker_authors_reader_prose_bound_to_the_selected_cell() {
     };
     let ask = |query| {
         page.port
-            .ask(query, dna_skin_runtime::client::PAGE_BUDGET)
+            .ask(query, page::BUDGET)
             .unwrap()
     };
     let resolved = query::ResolveBound::decode(ask(source.request()))
@@ -4643,7 +4643,7 @@ fn forms_maker_reopens_a_bound_workbook_chart_and_reads_its_image() {
     page.settle();
     let ask = |query| {
         page.port
-            .ask(query, dna_skin_runtime::client::PAGE_BUDGET)
+            .ask(query, page::BUDGET)
             .unwrap()
     };
     let inventory = query::Inventory {
@@ -4833,7 +4833,7 @@ fn app_clock_step_controls_a_workbook_source_and_keeps_its_formula() {
     use calc_skin::query::Query;
     let answer = page
         .port
-        .ask(formula_query.request(), dna_kit::PAGE_BUDGET)
+        .ask(formula_query.request(), page::BUDGET)
         .unwrap();
     assert_eq!(query::Formula::decode(answer).unwrap().body.input, formula);
     session.command("view.inspector").unwrap();
@@ -5292,7 +5292,7 @@ fn map_rewiring_previews_the_single_operand_and_keeps_one_undo_step() {
     assert_eq!(session.active(), Some(caller));
     assert!(page.press("w", Focus::Stage));
     let read = ReferenceOperandsOf { at: caller };
-    let operands = ReferenceOperandsOf::decode(page.port.ask(read.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap();
+    let operands = ReferenceOperandsOf::decode(page.port.ask(read.request(), page::BUDGET).unwrap()).unwrap();
     session.run(&dna_kit::Invocation {
         command: dna_kit::commands::CommandId::new("map.replace"),
         args: serde_json::json!({
@@ -5798,4 +5798,325 @@ fn classic_grouped_format_checks_the_other_sheet_before_changing_either() {
     for sheet in [new, protected] {
         assert_eq!(page.shown(at(sheet)), "");
     }
+}
+
+/// Native-only: joins the page core to a real workbook host by packets.
+#[test]
+fn dc_yxxe8__a_host_prompt_crosses_to_the_page_during_a_commit_and_its_answer_resumes_the_caller_once() {
+    use calc_skin::{MsgBoxButtons, Prompt, SurfaceAnswer, SurfaceBody, SurfaceFault, SurfaceOwner};
+    use calc_skin_host::{SurfaceOutcome, SurfaceSpec};
+    let page = Page::open();
+    let session = page.session;
+    let outcomes = Rc::new(RefCell::new(Vec::new()));
+    let ask = |text: &str| {
+        let seen = outcomes.clone();
+        let spec = SurfaceSpec {
+            connection: None,
+            parent: None,
+            owner: SurfaceOwner::Macro { procedure: "Module1.Ask".into() },
+            modal: true,
+            body: SurfaceBody::Prompt(Prompt::MsgBox {
+                title: None,
+                text: text.into(),
+                buttons: MsgBoxButtons::YesNo,
+                icon: None,
+                default_button: 1,
+                help: None,
+            }),
+        };
+        page.host.open_surface(spec, move |outcome| seen.borrow_mut().push(outcome)).unwrap()
+    };
+
+    // The page has sent a commit and its reply has not come back. The host asks, and the page is told.
+    session.begin_edit(page.at(1, 1), Some("12".into()));
+    session.commit_edit();
+    assert!(!page.sent.borrow().is_empty(), "the commit is on its way");
+    let id = ask("Reorder?");
+    for packet in page.port.next_packets().unwrap() {
+        session.deliver(packet);
+    }
+    let shown = session.top_modal_surface().expect("the prompt is open on the page");
+    assert_eq!((shown.id, session.surfaces().len()), (id, 1));
+    assert!(matches!(session.take_surface_messages()[..], [calc_skin::SurfaceMessage::Open(_)]));
+
+    let replies = Rc::new(RefCell::new(Vec::new()));
+    let answer = |button| {
+        let seen = replies.clone();
+        session.answer_surface(id, SurfaceAnswer::Button(button), move |result| seen.borrow_mut().push(result));
+    };
+    answer(6);
+    page.settle();
+    assert_eq!(*outcomes.borrow(), [SurfaceOutcome::Answered(SurfaceAnswer::Button(6))]);
+    assert_eq!(*replies.borrow(), [Ok(())]);
+    assert!(session.top_modal_surface().is_none());
+    assert_eq!(page.shown(page.at(1, 1)), "12", "the commit landed too");
+
+    // A second answer is refused on the page and the caller is not resumed again.
+    answer(7);
+    page.settle();
+    assert_eq!(replies.borrow().last(), Some(&Err(calc_skin::Refusal::SurfaceRefused { id, why: SurfaceFault::Unknown })));
+    assert_eq!(outcomes.borrow().len(), 1);
+
+    // The host withdraws a prompt: the page stops showing it.
+    let withdrawn = ask("Still there?");
+    page.settle();
+    assert_eq!(session.top_modal_surface().map(|surface| surface.id), Some(withdrawn));
+    assert!(page.host.end_surface(withdrawn, calc_skin::SurfaceEnd::Cancelled));
+    page.settle();
+    assert!(session.surfaces().is_empty());
+    assert_eq!(outcomes.borrow().last(), Some(&SurfaceOutcome::Ended(calc_skin::SurfaceEnd::Cancelled)));
+}
+
+fn command_state(page: &Page, id: &'static str) -> dna_kit::commands::CommandState {
+    page.session.command_state(&dna_kit::commands::CommandId::new(id)).unwrap()
+}
+
+/// Native-only: joins the page core to a real workbook host by packets.
+#[test]
+fn dc_28yxi__every_surface_reads_one_command_state_for_the_selection() {
+    use dna_kit::commands::{Reading, StateValue};
+    let page = Page::open();
+    let session = page.session;
+    let (a1, b1, a2) = (page.at(1, 1), page.at(1, 2), page.at(2, 1));
+
+    // A1 is made bold. The first reading for a selection is pending, never "not bold".
+    session.select_cell(a1);
+    page.settle();
+    assert_eq!(command_state(&page, "grid.bold").checked, Reading::Pending);
+    page.settle();
+    assert_eq!(command_state(&page, "grid.bold").checked, Reading::Known(false));
+    assert!(page.press("Ctrl+B", Focus::Stage));
+    let bold = command_state(&page, "grid.bold");
+    assert_eq!((bold.checked.clone(), bold.enabled, bold.reason.clone()), (Reading::Known(true), true, None));
+    assert_eq!((bold.stamp, bold.selection_seq), (session.stamp(), session.selection().unwrap().seq));
+
+    // A plain cell, and a range of both.
+    session.select_cell(b1);
+    page.settle();
+    command_state(&page, "grid.bold");
+    page.settle();
+    assert_eq!(command_state(&page, "grid.bold").checked, Reading::Known(false));
+    session.select_cell(a1);
+    page.settle();
+    assert!(page.press("Shift+ArrowRight", Focus::Stage));
+    command_state(&page, "grid.bold");
+    page.settle();
+    let mixed = command_state(&page, "grid.bold");
+    assert_eq!((mixed.checked, mixed.enabled), (Reading::Mixed, true));
+    // Every command bound to the same selection reads from the same answer, and a second reader agrees.
+    assert_eq!(command_state(&page, "grid.italic").checked, Reading::Known(false));
+    assert_eq!(command_state(&page, "grid.format-general").checked, Reading::Known(true));
+    assert_eq!(command_state(&page, "grid.format-percentage").checked, Reading::Known(false));
+    assert_eq!(command_state(&page, "grid.bold"), command_state(&page, "grid.bold"));
+
+    // Move before a delayed reply: the answer for the bold cell arrives after the selection left it.
+    session.select_cell(a1);
+    page.settle();
+    assert_eq!(command_state(&page, "grid.bold").checked, Reading::Pending);
+    let late: Vec<Packet> = std::iter::from_fn(|| page.sent.borrow_mut().pop_front()).map(|packet| page.port.handle(packet)).collect();
+    assert!(!late.is_empty());
+    session.select_cell(a2);
+    assert_eq!(command_state(&page, "grid.bold").checked, Reading::Pending);
+    for packet in late {
+        session.deliver(packet);
+    }
+    assert_eq!(command_state(&page, "grid.bold").checked, Reading::Pending, "A1's answer says nothing of A2");
+    page.settle();
+    assert_eq!(command_state(&page, "grid.bold").checked, Reading::Known(false));
+
+    // Undo updates the reading without a new selection.
+    session.select_cell(a1);
+    page.settle();
+    command_state(&page, "grid.bold");
+    page.settle();
+    assert_eq!(command_state(&page, "grid.bold").checked, Reading::Known(true));
+    assert!(page.press("Ctrl+Z", Focus::Stage));
+    assert_eq!(command_state(&page, "grid.bold").checked, Reading::Known(false));
+
+    // The sheet's view settings: gridlines, freeze and zoom.
+    assert_eq!(command_state(&page, "grid.toggle-gridlines").checked, Reading::Known(true));
+    assert_eq!(command_state(&page, "grid.freeze-panes").checked, Reading::Known(false));
+    assert_eq!(command_state(&page, "grid.zoom-in").value, Reading::Known(StateValue::Number(100.0)));
+    session.command("grid.toggle-gridlines").unwrap();
+    session.command("grid.zoom-in").unwrap();
+    session.select_cell(page.at(3, 2));
+    page.settle();
+    session.command("grid.freeze-panes").unwrap();
+    page.settle();
+    assert_eq!(command_state(&page, "grid.toggle-gridlines").checked, Reading::Known(false));
+    assert_eq!(command_state(&page, "grid.freeze-panes").checked, Reading::Known(true));
+    assert_eq!(command_state(&page, "grid.zoom-in").value, Reading::Known(StateValue::Number(125.0)));
+
+    // While a draft is open the command is not available, and says so.
+    session.begin_edit(page.at(3, 2), Some("1".into()));
+    let editing = command_state(&page, "grid.bold");
+    assert_eq!((editing.enabled, editing.reason.as_deref()), (false, Some("The command is not available here.")));
+    // A command without a binding has no checked state; an unknown command has no state.
+    assert_eq!(command_state(&page, "grid.select-all").checked, Reading::Unsupported);
+    assert!(session.command_state(&dna_kit::commands::CommandId::new("grid.no-such")).is_none());
+}
+
+/// Native-only: opens a protected scratch workbook on a real workbook host.
+#[test]
+fn dc_28yxi__a_protected_format_is_refused_from_a_key_a_sequence_and_the_host() {
+    use calc_skin::{WorkbookPort, grid::Area, query::Query};
+    use dna_kit::commands::Reading;
+    let page = Page::open();
+    let session = page.session;
+    let bytes = page.host.with_session(SelectionCause::Open, |book| {
+        let sheet = page.sheet.id();
+        save_protected(book, sheet)
+    });
+    session.open("Protected.xlsx".into(), bytes);
+    page.settle();
+    let at = session.active().unwrap();
+    let before = session.stamp().unwrap().model;
+    let refused_as_protected = |page: &Page| match page.session.last_refusal() {
+        Some(calc_skin::Refusal::Protected(_)) => true,
+        Some(calc_skin::Refusal::Excel { reason } | calc_skin::Refusal::Invalid { reason }) => reason.contains("protected"),
+        _ => false,
+    };
+
+    // No surface has asked for the state yet, so the page does not know: the key goes to the host, which refuses.
+    assert!(page.press("Ctrl+B", Focus::Stage));
+    assert!(refused_as_protected(&page), "{:?}", session.last_refusal());
+    assert_eq!(session.stamp().unwrap().model, before);
+
+    // The host's own answer for the selection.
+    let request = query::EditPermissionsFor { areas: vec![Area(at, at)], active: at };
+    let permissions = query::EditPermissionsFor::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
+    assert_eq!(permissions, calc_skin::EditPermissions { read_only: false, protected: true, entry: false, format: false });
+
+    // Once a surface shows the state, the command is greyed with the reason, and still reads the format.
+    command_state(&page, "grid.bold");
+    page.settle();
+    let bold = command_state(&page, "grid.bold");
+    assert_eq!((bold.enabled, bold.reason.as_deref(), bold.checked), (false, Some("The cells are protected."), Reading::Known(false)));
+    // A view setting is not a cell format.
+    assert!(command_state(&page, "grid.zoom-in").enabled);
+
+    // The key and a skin's sequence meet the same answer at dispatch, and nothing reaches the host.
+    session.refuse(calc_skin::Refusal::Invalid { reason: "cleared".into() });
+    assert!(page.sent.borrow().is_empty());
+    assert!(page.press("Ctrl+B", Focus::Stage));
+    assert_eq!(session.last_refusal(), Some(calc_skin::Refusal::Invalid { reason: "The cells are protected.".into() }));
+    let manifest: calc_skin::SkinManifest = serde_json::from_value(serde_json::json!({
+        "schema": "dna.skin/1", "id": "audit", "name": "Audit",
+        "theme": { "base": "cockpit-light", "density": "working" },
+        "commands": [{ "id": "skin.embolden", "label": "Embolden", "steps": [["grid.bold", null]] }],
+    }))
+    .unwrap();
+    session.set_skin_layer(Some(&manifest)).unwrap();
+    assert_eq!(
+        session.command("skin.embolden"),
+        Err(CommandError::Refused("The cells are protected.".into()))
+    );
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model, before);
+
+    // An unprotected workbook's answer, for contrast.
+    let open = Page::open();
+    let at = open.session.active().unwrap();
+    let request = query::EditPermissionsFor { areas: vec![Area(at, at)], active: at };
+    let permissions = query::EditPermissionsFor::decode(open.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
+    assert_eq!(permissions, calc_skin::EditPermissions { read_only: false, protected: false, entry: true, format: true });
+}
+
+/// Native-only: reads the table of a page core with every shell, view and tool registration made.
+#[test]
+fn dc_oqro6__the_exported_table_is_the_running_table_and_holds_no_workbook_value() {
+    use dna_kit::commands::{Args, CommandId, CommandSpec, Reading, Scope, When};
+    let page = Page::open();
+    let session = page.session;
+    let export = || dna_shell::workbook::command_probe(session);
+    let ids = |export: &serde_json::Value| -> Vec<String> {
+        export["commands"].as_array().unwrap().iter().map(|command| command["id"].as_str().unwrap().to_owned()).collect()
+    };
+    let first = export();
+    let listed = ids(&first);
+    assert_eq!(first["schema"], "dna.commands/1");
+    assert!(listed.len() > 200, "{} commands", listed.len());
+    // Each registered ID once, in order, and each is a command the session can report on.
+    assert!(listed.windows(2).all(|pair| pair[0] < pair[1]));
+    for id in &listed {
+        assert!(session.command_state(&CommandId::from(id.as_str())).is_some(), "{id}");
+    }
+    let states = dna_shell::workbook::command_state_probe(session);
+    assert_eq!(states.as_array().unwrap().iter().map(|entry| entry["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>(), listed);
+    let find = |export: &serde_json::Value, id: &str| {
+        export["commands"].as_array().unwrap().iter().find(|command| command["id"] == id).cloned().unwrap_or_else(|| panic!("{id} is listed"))
+    };
+    // A shell command, a view switch, a view's command and parameterized ones; none says it takes what it does not.
+    const MACRO: &str = dna_kit::page::REVIEW_MACRO;
+    for id in ["edit.undo", "view.classic", "grid.bold", "grid.fill-handle", MACRO] {
+        find(&first, id);
+    }
+    assert_eq!(find(&first, "grid.bold")["args_schema"], serde_json::Value::Null);
+    assert_eq!(find(&first, "grid.fill-handle")["args_schema"], serde_json::json!({}));
+    assert_eq!(find(&first, MACRO)["args_schema"], serde_json::json!({ "type": ["null", "string"] }));
+    let bold = find(&first, "grid.bold");
+    assert_eq!((bold["state_binding"].as_str(), bold["scope"].as_str()), (Some("bold"), Some("built-in")));
+    assert!(bold["chords"].as_array().unwrap().iter().any(|chord| chord["chord"] == "Ctrl+B"), "{bold}");
+
+    // The static table says nothing of the workbook: a draft, an entry and a format leave it as it was, and
+    // the commands a draft disables are still listed.
+    session.begin_edit(page.at(1, 1), Some("secret 4711".into()));
+    assert_eq!(export(), first);
+    assert!(!session.command_state(&CommandId::new("grid.bold")).unwrap().enabled);
+    session.commit_edit();
+    page.settle();
+    session.select_cell(page.at(1, 1));
+    page.settle();
+    assert_eq!(export(), first);
+    assert!(!first.to_string().contains("4711"));
+
+    // Bold is found from its Office ID, and one valid invocation toggles once.
+    let bold = session.command_for_office("Bold").unwrap();
+    assert_eq!(bold.as_str(), "grid.bold");
+    let before = session.stamp().unwrap().model;
+    session.run(&dna_kit::Invocation::of(bold.clone())).unwrap();
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+    session.command_state(&bold);
+    page.settle();
+    assert_eq!(session.command_state(&bold).unwrap().checked, Reading::Known(true));
+    // Bad arguments fail where the person sees it, and nothing runs.
+    let after = session.stamp().unwrap().model;
+    let refused = session.run(&dna_kit::Invocation { command: bold.clone(), args: serde_json::json!({ "on": true }) });
+    assert_eq!(refused, Err(CommandError::BadArguments(bold.clone(), "it takes no arguments".into())));
+    assert_eq!(session.last_refusal(), Some(calc_skin::Refusal::Invalid { reason: "Bold was not run: it takes no arguments.".into() }));
+    let trail = CommandId::new("proposal.trail");
+    {
+        let refused = session.run(&dna_kit::Invocation { command: trail.clone(), args: serde_json::json!("on") });
+        assert_eq!(refused, Err(CommandError::BadArguments(trail, "arguments must be boolean".into())));
+    }
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model, after);
+
+    // A skin's sequence and a provider's contribution are listed as temporary, and go when their owner does.
+    let manifest: calc_skin::SkinManifest = serde_json::from_value(serde_json::json!({
+        "schema": "dna.skin/1", "id": "audit", "name": "Audit",
+        "theme": { "base": "cockpit-light", "density": "working" },
+        "commands": [{ "id": "skin.embolden", "label": "Embolden", "steps": [["grid.bold", null]] }],
+    }))
+    .unwrap();
+    session.set_skin_layer(Some(&manifest)).unwrap();
+    let mut contributed = CommandSpec {
+        id: CommandId::new("acme.refresh"),
+        label: "Refresh prices".into(),
+        enabled: When::ALWAYS,
+        state: None,
+        about: Default::default(),
+    }
+    .args(Args::Any);
+    contributed.about.scope = Scope::Contribution("acme.addin".into());
+    session.register(contributed, |_| Ok(()));
+    let with = export();
+    assert_eq!(ids(&with).len(), listed.len() + 2);
+    let (sequence, refresh) = (find(&with, "skin.embolden"), find(&with, "acme.refresh"));
+    assert_eq!((sequence["scope"].as_str(), sequence["temporary"].as_bool()), (Some("skin"), Some(true)));
+    assert_eq!((refresh["scope"].as_str(), refresh["temporary"].as_bool()), (Some("contribution:acme.addin"), Some(true)));
+    assert_eq!(session.remove_contributed_commands("acme.addin"), 1);
+    session.set_skin_layer(None).unwrap();
+    assert_eq!(export(), first);
 }

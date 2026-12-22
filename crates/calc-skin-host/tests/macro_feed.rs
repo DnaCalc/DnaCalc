@@ -59,6 +59,7 @@ fn dc_a1r06__a_macro_run_from_a_page_reaches_the_runtime_feed_and_the_page_conne
     let issued = runtime.adopt(session.clone());
     let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
     let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
     let feed = runtime.subscribe();
     let _ = page.next_frame();
     let sheet = session.borrow().host().sheets()[0].id();
@@ -131,6 +132,7 @@ fn dc_a1r06__a_page_scroll_report_is_what_a_macro_reads_as_the_window_scroll() {
     let issued = runtime.adopt(session.clone());
     let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
     let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
     let id = session.borrow().host().sheets()[0].id();
     let sheet = calc_skin::grid::Sheet::of(id);
     let report = |row, column, seq| {
@@ -160,6 +162,7 @@ fn dc_a1r06__a_page_run_macro_ends_with_screen_updating_back_on() {
     let issued = runtime.adopt(session.clone());
     let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
     let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
     assert!(session.borrow().screen_updating());
     run_fill(&page);
     assert!(session.borrow().screen_updating(), "the macro's end restores ScreenUpdating, as Excel does for a macro it started");
@@ -189,6 +192,7 @@ fn dc_svebc__a_selection_change_handler_calling_the_page_gets_a_refusal_not_a_pa
     let issued = runtime.adopt(session.clone());
     let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
     let page = Rc::new(host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit));
+    page.welcome().unwrap();
     let id = session.borrow().host().sheets()[0].id();
     let sheet = calc_skin::grid::Sheet::of(id);
     let slot = Rc::new(RefCell::new(Some(page.clone())));
@@ -217,6 +221,7 @@ fn dc_svebc__a_macro_copy_mark_reaches_the_page_as_an_event() {
     let issued = runtime.adopt(session.clone());
     let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
     let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
     let _ = page.next_frame();
     run_fill(&page);
     let mut events = Vec::new();
@@ -249,6 +254,7 @@ fn dc_svebc__a_page_view_toggle_and_zoom_are_what_a_macro_reads_from_the_window(
     let issued = runtime.adopt(session.clone());
     let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
     let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
     let stamp_workbook = page.next_frame().unwrap().expect("a first frame").stamp.workbook;
     let id = session.borrow().host().sheets()[0].id();
     let sheet = calc_skin::grid::Sheet::of(id);
@@ -308,7 +314,9 @@ fn dc_6rq9o__a_page_follows_the_selection_of_its_own_window() {
     .unwrap();
     let origin = || Origin::User { view: ViewId("classic".into()) };
     let page_one = one.connect(origin(), WritePolicy::Commit);
+    page_one.welcome().unwrap();
     let page_two = two.connect(origin(), WritePolicy::Commit);
+    page_two.welcome().unwrap();
     let drain = |page: &calc_skin_host::Connection| {
         let mut events = Vec::new();
         while let Some(frame) = page.next_frame().unwrap() {
@@ -358,8 +366,9 @@ fn macro_status(page: &calc_skin_host::Connection) -> (WorkbookId, FileMacros, b
 fn desktop_enable_belongs_to_one_file_and_never_uses_another_files_origin() {
     use calc_host_vba::FileOrigin;
     let host = SkinHost::new(session(SOURCE));
-    host.start_desktop_macros(MacroPolicy::default(), FileOrigin::Local).unwrap();
+    host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, MacroPolicy::default(), FileOrigin::Local).unwrap();
     let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
     let bytes = open_events_book();
     let name = "New.xlsm";
     let open = |origin, staged: Vec<u8>| {
@@ -406,8 +415,9 @@ fn desktop_levels_run_workbook_open_before_auto_open_and_respect_pins() {
             &OpenPolicy::default(), HostOptions::default(), "Start.xlsm").unwrap();
         let sheet = session.host().sheets()[0].id();
         let host = SkinHost::new(session);
-        host.start_desktop_macros(policy, FileOrigin::Local).unwrap();
+        host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, policy, FileOrigin::Local).unwrap();
         let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        page.welcome().unwrap();
         let (workbook, status, edited) = macro_status(&page);
         assert_eq!(status.policy, policy);
         assert_eq!(status.enabled, policy.runs_on_open().is_some(), "{status:?}");
@@ -429,4 +439,394 @@ fn desktop_levels_run_workbook_open_before_auto_open_and_respect_pins() {
             assert!(!macro_status(&page).1.enabled);
         }
     }
+}
+
+/// A page of the browser worker or `dnacalc serve`, whose files are opened from bytes the page hands over.
+struct PageBook {
+    host: SkinHost,
+    page: calc_skin_host::Connection,
+}
+
+const REVIEWED: &str = "Public Sub Fill()\n Range(\"A1\").Value2 = Range(\"A1\").Value2 + 7\nEnd Sub\n";
+
+fn reviewed_book() -> Vec<u8> {
+    vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", REVIEWED),
+        ("PrivateModule", "Option Private Module\n"),
+        ("Sheet1", ""),
+        ("ThisWorkbook", "Public Sub Workbook_Open()\n Range(\"B1\").Value2 = 40\nEnd Sub\n"),
+    ]))
+}
+
+impl PageBook {
+    fn new(runtime: &Rc<HostRuntime>, policy: MacroPolicy) -> Self {
+        let blank = HostSession::open(
+            Arc::new(MemorySource::new(calc_host::blank_package())), &OpenPolicy::default(), HostOptions::default(),
+        ).unwrap();
+        let id = runtime.adopt(Rc::new(RefCell::new(blank)));
+        let host = SkinHost::attach(runtime.clone(), id, false, HostProfile::new(HostKind::local())).unwrap();
+        host.start_file_macros(calc_skin_host::MacroCarrier::Page, policy, calc_skin_host::FileOrigin::Unknown).unwrap();
+        let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        page.welcome().unwrap();
+        Self { host, page }
+    }
+
+    fn open(&self, bytes: Vec<u8>) {
+        let reply = self.page.handle(Packet {
+            envelope: Envelope::new(1, Message::WorkbookRequest(WorkbookRequest::Open { name: "Page.xlsm".into() })),
+            bytes: Some(bytes),
+        });
+        assert!(matches!(reply.envelope.message, Message::WorkbookReply(WorkbookReply::Stamp(_))), "{reply:?}");
+    }
+
+    /// Opens `bytes` as a file the host itself placed: only then does the host know its origin.
+    fn open_from(&self, bytes: Vec<u8>, origin: calc_skin_host::FileOrigin) {
+        self.host.stage_desktop_file("Page.xlsm".into(), "/books/Page.xlsm".into(), bytes.clone(), origin);
+        self.open(bytes);
+    }
+
+    fn run(&self, operation: Operation) -> Message {
+        request(&self.page, 2, WorkbookRequest::Run(operation))
+    }
+
+    fn review(&self) -> MacroReview {
+        match request(&self.page, 3, WorkbookRequest::ReviewMacro { procedure: Some("Module1.Fill".into()) }) {
+            Message::WorkbookReply(WorkbookReply::MacroReview(review)) => review,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The number shown in column `column` of row 1, 0 for an empty cell.
+    fn shown(&self, column: u32) -> f64 {
+        let sheet = self.host.with_session(SelectionCause::Open, |session| session.host().sheets()[0].id());
+        let at = Key::of(calc_host::value::CellKey::new(sheet, 1, column).unwrap());
+        let q = query::Cells { interest: Interest::Area(calc_skin::grid::Area(at, at)) };
+        let budget = Budget { cells: 1024, nodes: 1024, edges: 1024, bytes: 1 << 20, millis: 1000 };
+        let answer = query::Cells::decode(self.page.ask(q.request(), budget).unwrap()).unwrap();
+        match answer.body.cells.first().map(|cell| cell.shown.value.clone()) {
+            Some(RawValue::Number { bits }) => f64::from_bits(bits),
+            _ => 0.0,
+        }
+    }
+}
+
+/// dc-5rokn: with macros Off nothing of the file runs and nothing is approved; at Guarded, which the person chose in
+/// the page, the procedure they reviewed runs once. A file the browser handed over never runs by itself.
+#[test]
+fn a_page_runs_only_the_reviewed_procedure_and_only_when_allowed() {
+    let book = PageBook::new(&HostRuntime::new(), MacroPolicy::default());
+    book.open(reviewed_book());
+    let (id, held, edited) = macro_status(&book.page);
+    assert!(!held.enabled && !edited && held.blocked.is_some(), "{held:?}");
+    let off = book.review();
+    assert!(off.approval.is_none() && off.blocked.is_some(), "{off:?}");
+    assert_eq!(off.available_modes, [MacroSecurity::Off, MacroSecurity::Guarded]);
+    assert!(matches!(book.run(Operation::RunMacro { approval: 1 }), Message::Failure(_)));
+    assert!(matches!(book.run(Operation::EnableFileMacros { workbook: id }), Message::Failure(_)));
+    assert!(matches!(book.run(Operation::SetMacroSecurity(MacroSecurity::Unguarded)), Message::Failure(_)));
+    assert_eq!((book.shown(1), book.shown(2)), (0.0, 0.0));
+
+    book.run(Operation::SetMacroSecurity(MacroSecurity::Guarded));
+    // Reopened at the level the page chose, the unverified file is still held.
+    book.open(reviewed_book());
+    assert!(!macro_status(&book.page).1.enabled);
+    assert_eq!((book.shown(1), book.shown(2)), (0.0, 0.0));
+    let approval = book.review().approval.expect("a Guarded review approves");
+    let ran = book.run(Operation::RunMacro { approval });
+    assert!(matches!(&ran, Message::WorkbookReply(WorkbookReply::MacroRun(run)) if run.error.is_none()), "{ran:?}");
+    assert_eq!((book.shown(1), book.shown(2)), (7.0, 0.0));
+    assert!(matches!(book.run(Operation::RunMacro { approval }), Message::Failure(_)), "an approval runs once");
+    assert_eq!(book.shown(1), 7.0);
+
+    // Off again takes the approval of a review made before it.
+    let approval = book.review().approval.unwrap();
+    book.run(Operation::SetMacroSecurity(MacroSecurity::Off));
+    assert!(matches!(book.run(Operation::RunMacro { approval }), Message::Failure(_)));
+    assert_eq!(book.shown(1), 7.0);
+}
+
+/// dc-5rokn: a page changes neither the operator's pin nor what the host knows about a file's origin.
+#[test]
+fn a_page_overrides_neither_a_pin_nor_a_denied_origin() {
+    use calc_skin_host::FileOrigin;
+    for (level, runs) in [(MacroSecurity::Off, false), (MacroSecurity::Guarded, true)] {
+        let policy = MacroPolicy::pinned_for_serve(level);
+        let book = PageBook::new(&HostRuntime::new(), policy);
+        book.open(reviewed_book());
+        for other in MacroSecurity::ALL.into_iter().filter(|other| *other != level) {
+            assert!(matches!(book.run(Operation::SetMacroSecurity(other)), Message::Failure(_)), "{other:?}");
+        }
+        assert_eq!(book.host.macro_policy(), policy);
+        let (id, status, _) = macro_status(&book.page);
+        assert_eq!(status.enabled, runs, "the operator's level decides what runs on open: {status:?}");
+        assert!(matches!(book.run(Operation::EnableFileMacros { workbook: id }), Message::Failure(_)));
+        assert_eq!(book.shown(2), if runs { 40.0 } else { 0.0 });
+        let review = book.review();
+        assert_eq!(review.approval.is_some(), runs, "{review:?}");
+        assert!(review.available_modes.is_empty());
+    }
+    let book = PageBook::new(&HostRuntime::new(), MacroPolicy::default());
+    book.run(Operation::SetMacroSecurity(MacroSecurity::Guarded));
+    for origin in [FileOrigin::Zone(3), FileOrigin::Zone(4), FileOrigin::Network] {
+        book.open_from(reviewed_book(), origin);
+        let (id, status, _) = macro_status(&book.page);
+        assert!(!status.enabled && status.blocked.is_some(), "{status:?}");
+        let review = book.review();
+        assert!(review.approval.is_none() && review.blocked == status.blocked.map(|why| why + "."), "{review:?}");
+        assert!(matches!(book.run(Operation::EnableFileMacros { workbook: id }), Message::Failure(_)));
+        assert_eq!((book.shown(1), book.shown(2)), (0.0, 0.0));
+    }
+    // A file the host opened itself from this computer runs at the chosen level, and Enable gives it Guarded.
+    book.open_from(reviewed_book(), FileOrigin::Local);
+    assert!(macro_status(&book.page).1.enabled);
+    assert_eq!(book.shown(2), 40.0);
+    book.run(Operation::SetMacroSecurity(MacroSecurity::Off));
+    book.open_from(reviewed_book(), FileOrigin::Local);
+    let (id, held, _) = macro_status(&book.page);
+    assert!(!held.enabled && held.blocked.is_none());
+    assert!(!matches!(book.run(Operation::EnableFileMacros { workbook: id }), Message::Failure(_)));
+    assert!(book.review().reach.iter().any(|line| line.contains("Guarded")));
+}
+
+/// dc-5rokn: two pages of one runtime. The one the person acts in is `ActiveWorkbook`; each macro writes its own
+/// book, and what a stopped project registered with the application goes with it.
+#[test]
+fn two_page_books_keep_their_scopes_when_focus_changes() {
+    let runtime = HostRuntime::new();
+    let books = [(); 2].map(|()| PageBook::new(&runtime, MacroPolicy::default()));
+    let keys = "Public Sub Fill()\n Range(\"A1\").Value2 = Range(\"A1\").Value2 + 7\n Application.OnKey \"^+m\", \"Press\"\nEnd Sub\n\
+        Public Sub Press()\n ActiveWorkbook.Worksheets(1).Range(\"C1\").Value2 = ActiveWorkbook.Worksheets(1).Range(\"C1\").Value2 + 1\nEnd Sub\n";
+    let bytes = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", keys), ("PrivateModule", "Option Private Module\n"), ("Sheet1", ""), ("ThisWorkbook", ""),
+    ]));
+    let ids: Vec<u64> = books.iter().map(|book| {
+        book.open(bytes.clone());
+        runtime.active_workbook().unwrap()
+    }).collect();
+    assert_ne!(ids[0], ids[1]);
+    let fill = |book: &PageBook| {
+        book.run(Operation::SetMacroSecurity(MacroSecurity::Guarded));
+        let approval = book.review().approval.unwrap();
+        let ran = book.run(Operation::RunMacro { approval });
+        assert!(matches!(&ran, Message::WorkbookReply(WorkbookReply::MacroRun(run)) if run.error.is_none()), "{ran:?}");
+    };
+    fill(&books[0]);
+    assert_eq!(runtime.active_workbook(), Some(ids[0]));
+    assert_eq!((books[0].shown(1), books[1].shown(1)), (7.0, 0.0));
+    // Reading does not take the focus.
+    let _ = books[1].shown(1);
+    assert_eq!(runtime.active_workbook(), Some(ids[0]));
+    assert!(runtime.press_shortcut("^+m").unwrap());
+    assert_eq!((books[0].shown(3), books[1].shown(3)), (1.0, 0.0));
+    // The person acts in the second page: the first book's key now reaches the second book, as in Excel.
+    let _ = books[1].review();
+    assert_eq!(runtime.active_workbook(), Some(ids[1]));
+    assert!(runtime.press_shortcut("^+m").unwrap());
+    assert_eq!((books[0].shown(3), books[1].shown(3)), (1.0, 1.0));
+    fill(&books[1]);
+    assert_eq!((books[0].shown(1), books[1].shown(1)), (7.0, 7.0));
+    // The second book registered the key last; turning its macros off takes the key back.
+    books[1].run(Operation::SetMacroSecurity(MacroSecurity::Off));
+    assert!(!runtime.press_shortcut("^+m").unwrap());
+    // Opening another file ends what the first book's project scheduled.
+    fill(&books[0]);
+    assert!(runtime.press_shortcut("^+m").unwrap());
+    books[0].open(reviewed_book());
+    assert!(!runtime.press_shortcut("^+m").unwrap());
+}
+
+/// `member` of `Application` as a COM client of this runtime reads or writes it.
+fn com(
+    runtime: &Rc<HostRuntime>,
+    session: &Rc<RefCell<HostSession>>,
+    member: &str,
+    value: Option<calc_object_model::AutoValue>,
+) -> calc_object_model::AutoValue {
+    use calc_host::automation::{AutomationHost, WorkbookAutomation, busy};
+    use calc_object_model::{AutoError, AutoValue, Call, Descriptor, InvokeKind};
+    type Reply = Result<AutoValue, AutoError>;
+    struct Host(Rc<RefCell<HostSession>>);
+    impl calc_object_model::profile::ApplicationHost for Host {
+        fn hwnd(&self) -> isize {
+            1
+        }
+        fn run(&self, _: &str, _: &[AutoValue]) -> Reply {
+            Err(AutoError::not_modelled("Run in this test", "dc-20efh"))
+        }
+        fn events_enabled(&self) -> bool {
+            true
+        }
+        fn set_events_enabled(&self, _: bool) {}
+    }
+    impl AutomationHost for Host {
+        fn with_invocation(&self, _: &mut dyn FnMut(&mut dyn calc_func::UserFunctionContext) -> Reply) -> Option<Reply> {
+            None
+        }
+        fn with_session(&self, f: &mut dyn FnMut(&HostSession) -> Reply) -> Reply {
+            f(&*self.0.try_borrow().map_err(|_| busy())?)
+        }
+        fn with_session_mut(&self, f: &mut dyn FnMut(&mut HostSession) -> Reply) -> Reply {
+            f(&mut *self.0.try_borrow_mut().map_err(|_| busy())?)
+        }
+    }
+    let model = WorkbookAutomation::with_runtime(Rc::new(Host(session.clone())), runtime);
+    model.context_changed(&session.borrow());
+    use calc_object_model::ObjectModel;
+    let application = model.application();
+    let kind = if value.is_some() { InvokeKind::Put } else { InvokeKind::Get };
+    let member = Descriptor::get().member(application.interface, member, kind).unwrap();
+    let call = Call { interface: application.interface, member, args: value.into_iter().collect(), lcid: 0 };
+    model.invoke(&application, &call).unwrap()
+}
+
+/// The status text and the marked area of each frame a connection is told, as a carrier's tick would send them.
+fn told(page: &calc_skin_host::Connection) -> Vec<(Option<Option<String>>, Option<Option<CopyMarkArea>>)> {
+    let mut frames = Vec::new();
+    loop {
+        let packets = page.next_packets().unwrap();
+        if packets.is_empty() {
+            return frames;
+        }
+        for packet in packets {
+            let Message::Frame(frame) = packet.envelope.message else { continue };
+            let (mut status, mut mark) = (None, None);
+            for event in frame.events {
+                match event {
+                    Event::StatusBar { text } => status = Some(text),
+                    Event::CopyMark { mark: now } => mark = Some(now),
+                    _ => {}
+                }
+            }
+            frames.push((status, mark));
+        }
+    }
+}
+
+const BUDGET: Budget = Budget { cells: 1024, nodes: 1024, edges: 1024, bytes: 1 << 20, millis: 1000 };
+
+struct Joined {
+    runtime: Rc<HostRuntime>,
+    session: Rc<RefCell<HostSession>>,
+    workbook: u64,
+    host: SkinHost,
+    page: calc_skin_host::Connection,
+}
+
+fn joined(source: &str) -> Joined {
+    let runtime = HostRuntime::new();
+    let session = Rc::new(RefCell::new(session(source)));
+    let issued = runtime.adopt(session.clone());
+    let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
+    Joined { runtime, session, workbook: issued, host, page }
+}
+
+/// dc-20efh: while idle with `ScreenUpdating` False the status passes at once and nothing else does; the marked copy
+/// comes with the painting. Page and COM read the same.
+#[test]
+fn dc_20efh__status_passes_while_screen_updating_is_off_and_the_mark_waits_for_painting() {
+    use calc_host::automation::{Actor, AppCommand};
+    use calc_object_model::AutoValue;
+    let Joined { runtime, session, workbook, host: _host, page } = joined(SOURCE);
+    told(&page);
+    com(&runtime, &session, "ScreenUpdating", Some(AutoValue::Bool(false)));
+    com(&runtime, &session, "StatusBar", Some(AutoValue::text("Working")));
+    assert_eq!(told(&page), vec![(Some(Some("Working".into())), None)]);
+    assert!(told(&page).is_empty(), "once");
+    let sheet = session.borrow().host().sheets()[0].id();
+    let mark = |runtime: &HostRuntime| {
+        let at = calc_host::value::CellKey::new(sheet, 2, 2).unwrap();
+        let snapshot = calc_host::CopySnapshot::capture(session.borrow().host(), calc_host::value::GridArea::cell(at)).unwrap();
+        let token = calc_host::automation::PageCopy { workbook: 0, id: 9, areas: vec![] };
+        let copy = calc_host::automation::MarkedCopy::from_page(workbook, vec![snapshot], token, false);
+        runtime.execute_app(Actor::Face, AppCommand::MarkCopy(copy.unwrap())).unwrap();
+    };
+    mark(&runtime);
+    assert!(told(&page).is_empty(), "the outline is painting");
+    com(&runtime, &session, "StatusBar", Some(AutoValue::Bool(false)));
+    assert_eq!(told(&page), vec![(Some(None), None)], "the status clears while painting is held");
+    com(&runtime, &session, "ScreenUpdating", Some(AutoValue::Bool(true)));
+    let shown = told(&page);
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    let area = shown[0].1.clone().flatten().expect("the mark comes with the painting");
+    assert_eq!((area.top, area.left, area.bottom, area.right, area.cut, area.copy), (2, 2, 2, 2, false, None));
+    assert!(matches!(com(&runtime, &session, "CutCopyMode", None), AutoValue::I4(1)));
+    com(&runtime, &session, "CutCopyMode", Some(AutoValue::Bool(false)));
+    assert_eq!(told(&page), vec![(None, Some(None))]);
+}
+
+/// dc-20efh: a page that attaches, or says Hello again, is told what stands now, including that nothing does.
+#[test]
+fn dc_20efh__a_new_connection_and_a_reconnect_are_seeded_with_status_and_mark() {
+    use calc_object_model::AutoValue;
+    let Joined { runtime, session, workbook: issued, host, page } = joined(SOURCE);
+    run_fill(&page);
+    told(&page);
+    // Another connection of this host, and another host of the runtime.
+    let other = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
+    for host in [&host, &other] {
+        let late = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        late.welcome().unwrap();
+        let first = told(&late);
+        assert_eq!(first[0].0, Some(Some("Working".into())), "{first:?}");
+        assert_eq!(first[0].1.flatten().map(|m| (m.top, m.left, m.bottom, m.right)), Some((2, 2, 3, 3)));
+    }
+    // Both end while the page is away. Its next Hello says so.
+    com(&runtime, &session, "StatusBar", Some(AutoValue::Bool(false)));
+    com(&runtime, &session, "CutCopyMode", Some(AutoValue::Bool(false)));
+    page.welcome().unwrap();
+    assert_eq!(told(&page)[0], (Some(None), Some(None)));
+    // A reconnect while painting is held still gets the status.
+    com(&runtime, &session, "ScreenUpdating", Some(AutoValue::Bool(false)));
+    com(&runtime, &session, "StatusBar", Some(AutoValue::text("Still working")));
+    page.welcome().unwrap();
+    assert_eq!(told(&page), vec![(Some(Some("Still working".into())), None)]);
+}
+
+/// dc-20efh: a page's copy and cut are the application's. Each connection knows its own by number, Esc ends the mark
+/// for every face and keeps the page's copy, and an edit ends a cut.
+#[test]
+fn dc_20efh__a_page_copy_and_cut_are_what_com_reads() {
+    use calc_object_model::AutoValue;
+    let Joined { runtime, session, host, page, .. } = joined(SOURCE);
+    let second = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    second.welcome().unwrap();
+    told(&page);
+    told(&second);
+    let sheet = calc_skin::grid::Sheet::of(session.borrow().host().sheets()[0].id());
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let area = calc_skin::grid::Area(at(4, 1), at(5, 2));
+    let workbook = page.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+    let mode = || com(&runtime, &session, "CutCopyMode", None);
+    let marked = |page: &calc_skin_host::Connection| {
+        told(page).into_iter().filter_map(|(_, mark)| mark).next_back().map(|mark| mark.map(|m| (m.top, m.bottom, m.cut, m.copy)))
+    };
+
+    page.run(Operation::CopyCells { workbook, copy: 1, from: area }).unwrap();
+    assert!(matches!(mode(), AutoValue::I4(1)));
+    assert_eq!(marked(&page), Some(Some((4, 5, false, Some(1)))));
+    assert_eq!(marked(&second), Some(Some((4, 5, false, None))), "another connection did not make it");
+    page.run(Operation::ClearCopyMark { workbook }).unwrap();
+    assert!(matches!(mode(), AutoValue::Bool(false)));
+    assert_eq!((marked(&page), marked(&second)), (Some(None), Some(None)));
+    assert!(runtime.page_copy().is_some(), "the page can paste its copy again");
+
+    page.run(Operation::CutCells { workbook, copy: 2, from: area }).unwrap();
+    assert!(matches!(mode(), AutoValue::I4(2)));
+    assert_eq!(marked(&page), Some(Some((4, 5, true, Some(2)))));
+    assert!(runtime.page_copy().is_none(), "a cut is moved, not pasted from a snapshot");
+    let stamp = page.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let edit = Batch {
+        id: "1".into(),
+        workbook: Some(workbook),
+        base: Some(stamp.model),
+        expects: Vec::new(),
+        selection_seq: None,
+        label: None,
+        changes: vec![Change::Model(ModelChange::Enter { at: at(9, 9), text: "1".into() })],
+    };
+    page.commit(edit).unwrap();
+    assert_eq!(marked(&page), Some(None), "an edit ends a cut");
+    assert!(matches!(mode(), AutoValue::Bool(false)));
 }

@@ -167,6 +167,8 @@ fn spec(id: &'static str, label: &'static str, when: &str) -> CommandSpec {
         id: CommandId::new(id),
         label: label.into(),
         enabled: When::parse(when).expect("a built-in condition parses"),
+        state: None,
+        about: Default::default(),
     }
 }
 
@@ -507,6 +509,8 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
                 id: command.clone(),
                 label: format!("Show {}", view.spec().title).into(),
                 enabled: When::ALWAYS,
+                state: None,
+                about: Default::default(),
             },
             move |_| {
                 session.show(id.clone());
@@ -630,6 +634,22 @@ pub fn probe(session: Session) -> serde_json::Value {
         "recovery": dna_kit::recovery::probe(session),
         "held": session.held_edits(),
     })
+}
+
+/// The page's whole command table for the guide and the validator: the same for every workbook, and with
+/// nothing that runs.
+pub fn command_probe(session: Session) -> serde_json::Value {
+    serde_json::json!({ "schema": "dna.commands/1", "commands": session.command_descriptors() })
+}
+
+/// Each command's live state for this session, by ID. Apart from [`command_probe`]: this one reads the workbook.
+pub fn command_state_probe(session: Session) -> serde_json::Value {
+    let states: Vec<_> = session
+        .command_states()
+        .into_iter()
+        .map(|(id, state)| serde_json::json!({ "id": id.as_str(), "state": state }))
+        .collect();
+    serde_json::Value::Array(states)
 }
 
 fn key_input(event: &leptos::ev::KeyboardEvent) -> KeyInput {
@@ -1382,7 +1402,10 @@ pub fn workbook(
             {status_bar::chooser(session)}
             <footer class="dna-book-strip" role="status" data-dnacalc="strip"
                 on:contextmenu=move |event: leptos::ev::MouseEvent| status_bar::open_chooser(session, &event)>
-                <span data-dnacalc="mode">{move || session.mode().label()}</span>
+                {status_bar::application_status(session)}
+                <span data-dnacalc="mode" hidden=move || status_bar::covers_mode(session)>
+                    {move || session.mode().label()}
+                </span>
                 {move || session.selection().filter(|s| !s.grouped.is_empty()).map(|s| view! {
                     <span data-dnacalc="grouped-sheets">{format!("Grouped: {} sheets", s.grouped.len())}</span>
                 })}

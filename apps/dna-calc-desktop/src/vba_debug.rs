@@ -262,7 +262,7 @@ mod tests {
             let session = Rc::new(RefCell::new(session));
             let issued = runtime.adopt(session.clone());
             let host = SkinHost::attach(runtime, issued, false, HostProfile::new(HostKind::local())).unwrap();
-            host.start_desktop_macros(MacroPolicy::stored(level), calc_host_vba::FileOrigin::Local).unwrap();
+            host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, MacroPolicy::stored(level), calc_host_vba::FileOrigin::Local).unwrap();
             Self { host, session }
         }
 
@@ -302,6 +302,7 @@ mod tests {
         /// A procedure run from the page, as the person runs it: reviewed, then run.
         fn run(&self, procedure: &str) -> calc_skin::MacroRun {
             let page = self.host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+            page.welcome().expect("this build's own contract version");
             let ask = |request: u64, message: WorkbookRequest| {
                 page.handle(Packet { envelope: Envelope::new(request, Message::WorkbookRequest(message)), bytes: None })
                     .envelope

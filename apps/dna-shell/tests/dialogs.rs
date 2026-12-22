@@ -54,7 +54,7 @@ fn zoom_dialog_sets_the_exact_scale_for_each_worksheet_view() {
     let selected = page.at(2, 2);
     let cells = query::Cells { interest: calc_skin::Interest::Area(Area(selected, selected)) };
     let calculated = || {
-        let answer = page.port.ask(cells.request(), dna_kit::PAGE_BUDGET).unwrap();
+        let answer = page.port.ask(cells.request(), page::BUDGET).unwrap();
         let window = query::Cells::decode(answer).unwrap().body;
         let shown = &window.cells[0].shown;
         assert!(matches!(shown.provenance, calc_skin::Provenance::Calculated { .. }));
@@ -248,7 +248,7 @@ fn geometry(page: &Page) -> calc_skin::WorksheetGeometry {
 
 fn geometry_on(page: &Page, sheet: calc_skin::grid::Sheet) -> calc_skin::WorksheetGeometry {
     let request = query::Geometry { sheet };
-    query::Geometry::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
+    query::Geometry::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body
 }
 
 fn open(page: &Page, command: &'static str) -> dna_kit::dialog::State {
@@ -511,7 +511,7 @@ fn go_to_special_objects_includes_hidden_charts_and_rectangles_and_restores_the_
         page.settle();
         let sheet = session.summary().unwrap().sheets[0].sheet;
         let query = query::Objects { sheet };
-        let objects = query::Objects::decode(page.port.ask(query.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
+        let objects = query::Objects::decode(page.port.ask(query.request(), page::BUDGET).unwrap()).unwrap().body;
         assert_eq!(objects.charts.len(), images);
         assert_eq!(objects.drawings.len(), usize::from(shape.is_some()));
         if let Some(name) = shape {
@@ -984,7 +984,7 @@ fn page_setup_sets_and_clears_the_selected_print_areas_as_single_edits() {
     page.settle();
     let area = || {
         let request = query::PageSetupOf { sheet: page.sheet };
-        let answer = page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap();
+        let answer = page.port.ask(request.request(), page::BUDGET).unwrap();
         query::PageSetupOf::decode(answer).unwrap().body.print_area
     };
     let before = session.stamp().unwrap().model;
@@ -1008,7 +1008,7 @@ fn page_setup_break_commands_use_the_selection_and_preserve_unrelated_lines() {
     let session = page.session;
     let print = || {
         let request = query::PrintPreviewOf { sheet: page.sheet };
-        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body
     };
     let breaks = |command| {
         key_tip(&page, &["p", "b", command]);
@@ -1068,7 +1068,7 @@ fn page_setup_scopes_manual_breaks_to_the_print_area_that_starts_at_column_a() {
     page.settle();
     let preview = || {
         let request = query::PrintPreviewOf { sheet: page.sheet };
-        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body
     };
     let print = preview();
     let stored = &print.settings.row_breaks;
@@ -1103,7 +1103,7 @@ fn page_setup_preview_scaling_replans_and_undo_restores_manual_breaks() {
     page.settle();
     let plan = || {
         let request = query::PrintPreviewOf { sheet: page.sheet };
-        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body.plan
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body.plan
     };
     let original = plan();
     assert_eq!(original.breaks.rows, [(31, true)]);
@@ -1125,7 +1125,7 @@ fn page_setup_preview_scaling_replans_and_undo_restores_manual_breaks() {
         page.settle();
         assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
         let request = query::PageSetupOf { sheet: page.sheet };
-        let settings = query::PageSetupOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
+        let settings = query::PageSetupOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body;
         assert_eq!(settings.scaling, Some(scaling));
         assert_eq!(plan().pages.len(), pages, "{id}");
     }
@@ -1161,7 +1161,7 @@ fn page_setup_manual_breaks_and_page_specific_headings_share_the_preview_plan() 
     page.settle();
     let print = || {
         let request = query::PrintPreviewOf { sheet: page.sheet };
-        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body
     };
     let preview = print();
     let pages = &preview.plan.pages;
@@ -1204,7 +1204,7 @@ fn page_setup_opens_on_the_sheets_settings_and_commits_the_changed_ones_in_one_e
     let session = page.session;
     let read = || {
         let request = query::PageSetupOf { sheet: page.sheet };
-        query::PageSetupOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
+        query::PageSetupOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body
     };
     let opened = open(&page, dna_kit::dialogs::page_setup::OPEN);
     assert_eq!(opened.spec.tabs.iter().map(|tab| tab.id).collect::<Vec<_>>(), ["page", "margins", "header-footer", "sheet"]);
@@ -1236,7 +1236,7 @@ fn page_setup_opens_on_the_sheets_settings_and_commits_the_changed_ones_in_one_e
     assert_eq!((set_up.print_area.as_deref(), set_up.print_titles.as_deref()), (Some("$A$1:$C$10"), Some("$1:$1")));
     assert_eq!(set_up.gridlines, Some(true));
     let request = query::PrintPreviewOf { sheet: page.sheet };
-    let preview = query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
+    let preview = query::PrintPreviewOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body;
     assert_eq!(preview.plan.pages.len(), 1);
     assert!(preview.plan.paper_width > preview.plan.paper_height);
     assert_eq!(preview.plan.margins[2], 96.);
@@ -1276,7 +1276,7 @@ fn data_validation_sets_a_whole_rule_from_three_tabs_and_clear_all_removes_it() 
     let area = select(&page, (2, 2), (4, 2));
     let read = || {
         let request = query::ValidationRuleFor { selected: area };
-        query::ValidationRuleFor::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
+        query::ValidationRuleFor::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body
     };
     let opened = open(&page, data_validation::OPEN);
     assert_eq!(opened.spec.tabs.iter().map(|tab| tab.label).collect::<Vec<_>>(), ["Settings", "Input Message", "Error Alert"]);
@@ -1381,7 +1381,7 @@ fn rules_manager_uses_source_indices_after_the_display_order_changes() {
     }
     let read = || {
         let request = query::ConditionalRulesOf { sheet: page.sheet };
-        query::ConditionalRulesOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap())
+        query::ConditionalRulesOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap())
             .unwrap().body.into_iter().map(|rule| rule.formulas[0].clone()).collect::<Vec<_>>()
     };
     let open_manager = || {
@@ -2469,7 +2469,7 @@ fn page_setup_add_to_print_area_extends_only_rectangles_and_appends_separate_pag
     let read = || {
         let calc_skin::grid::Key(sheet, generation, _, _) = session.active().unwrap();
         let request = query::PageSetupOf { sheet: calc_skin::grid::Sheet(sheet, generation) };
-        let answer = page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap();
+        let answer = page.port.ask(request.request(), page::BUDGET).unwrap();
         query::PageSetupOf::decode(answer).unwrap().body.print_area.unwrap()
     };
     select(&page, (2, 2), (3, 3));
@@ -2486,7 +2486,7 @@ fn page_setup_add_to_print_area_extends_only_rectangles_and_appends_separate_pag
     let combined = "$B$2:$C$4,$E$6:$F$7";
     assert_eq!(read(), combined);
     let request = query::PrintPreviewOf { sheet: page.sheet };
-    let preview = query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
+    let preview = query::PrintPreviewOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body;
     assert_eq!(preview.plan.pages.iter().map(|p| p.body).collect::<Vec<_>>(), [Area(page.at(2, 2), first.1), second]);
     assert!(preview.cells.cells.iter().any(|c| c.at == second.0 && c.text == "42"));
     assert!(page.press("Ctrl+z", Focus::Stage));
@@ -2533,7 +2533,7 @@ fn page_setup_print_titles_repeats_selected_rows_and_columns_on_each_body_page()
     assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
     let preview = || {
         let request = query::PrintPreviewOf { sheet: page.sheet };
-        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body
     };
     let printed = preview();
     assert_eq!(printed.plan.pages.len(), 4);
@@ -2816,7 +2816,7 @@ fn page_setup_uses_the_opening_selection_and_preserves_untouched_fractional_marg
     page.settle();
     let preview = || {
         let request = query::PrintPreviewOf { sheet: page.sheet };
-        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body
     };
     let original = preview().plan;
     assert_eq!((original.margins[0], original.margins[4]), (60., 30.));
@@ -2923,7 +2923,7 @@ fn page_setup_replaces_custom_dimensions_only_on_an_explicit_paper_change() {
     page.settle();
     let paper = || {
         let request = query::PrintPreviewOf { sheet: page.sheet };
-        let doc = query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
+        let doc = query::PrintPreviewOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body;
         (doc.plan.paper_width, doc.plan.paper_height)
     };
     assert_eq!(paper(), (576., 864.));
@@ -2965,7 +2965,7 @@ fn page_setup_preview_paper_and_orientation_refresh_the_sheet_and_undo_separatel
     page.settle();
     let plan = || {
         let request = query::PrintPreviewOf { sheet: page.sheet };
-        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body.plan
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body.plan
     };
     let original = plan();
     assert_eq!((original.paper_width, original.paper_height), (816., 1056.));
@@ -3072,7 +3072,7 @@ fn page_setup_preview_gridlines_and_headings_repaginate_and_undo_separately() {
     page.settle();
     let check = |gridlines, headings, pages| {
         let request = query::PrintPreviewOf { sheet: page.sheet };
-        let doc = query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
+        let doc = query::PrintPreviewOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body;
         assert_eq!(doc.settings.print_gridlines(), gridlines);
         assert_eq!(doc.settings.flag("printOptions", "headings", false), headings);
         assert_eq!(doc.plan.pages.len(), pages);
@@ -3191,7 +3191,7 @@ fn page_setup_preview_centers_each_scaled_page_between_its_margins() {
     page.settle();
     let check = |horizontal, vertical| {
         let request = query::PrintPreviewOf { sheet: page.sheet };
-        let plan = query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body.plan;
+        let plan = query::PrintPreviewOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body.plan;
         assert_eq!(plan.pages.len(), 2);
         assert_eq!(plan.scale, 0.75);
         assert_eq!(plan.margins[..4], [96., 48., 120., 72.]);
@@ -3303,7 +3303,7 @@ fn page_setup_preview_changes_order_without_moving_breaks_or_renumbering() {
     page.settle();
     let check = |across| {
         let request = query::PrintPreviewOf { sheet: page.sheet };
-        let plan = query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body.plan;
+        let plan = query::PrintPreviewOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body.plan;
         let area = |r, c| Area(page.at(r, c), page.at(r + 2, c + 1));
         let mut expected = [area(1, 1), area(4, 1), area(1, 3), area(4, 3)];
         if across {
@@ -3413,7 +3413,7 @@ fn page_setup_preview_changes_printed_errors_without_changing_the_formula() {
     enter(&page, 1, 1, "=1/0");
     let check = |code| {
         let request = query::PrintPreviewOf { sheet: page.sheet };
-        let doc = query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
+        let doc = query::PrintPreviewOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body;
         assert_eq!(doc.settings.get("pageSetup", "errors").unwrap_or("displayed"), code);
         assert_eq!(doc.plan.page_count(), 1);
         assert_eq!(page.shown(page.at(1, 1)), "#DIV/0!");
@@ -3501,7 +3501,7 @@ fn page_setup_preview_switches_black_and_white_and_draft_independently() {
     enter(&page, 1, 1, "=6*7");
     let check = |mono, draft| {
         let request = query::PrintPreviewOf { sheet: page.sheet };
-        let doc = query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
+        let doc = query::PrintPreviewOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body;
         assert_eq!(doc.settings.flag("pageSetup", "blackAndWhite", false), mono);
         assert_eq!(doc.settings.flag("pageSetup", "draft", false), draft);
         assert_eq!(doc.plan.page_count(), 1);
@@ -3630,7 +3630,7 @@ fn page_setup_preview_adds_and_removes_note_pages_for_the_selection() {
     let area = select(&page, (1, 1), (1, 2));
     let check = |enabled| {
         let request = query::PrintSelectionOf { sheet: page.sheet, areas: vec![area] };
-        let doc = query::PrintSelectionOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
+        let doc = query::PrintSelectionOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body;
         assert_eq!(doc.plan.pages.len(), 1);
         assert_eq!(doc.plan.pages[0].body, area);
         if enabled {
@@ -3672,7 +3672,7 @@ fn page_setup_preview_adds_and_removes_note_pages_for_the_selection() {
     page.settle();
     check(true);
     let request = query::PrintPreviewOf { sheet: page.sheet };
-    let doc = query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
+    let doc = query::PrintPreviewOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body;
     assert_eq!(doc.notes, ["Approved", "Deferred"]);
 }
 
@@ -3720,7 +3720,7 @@ fn page_setup_preview_adjusts_the_print_percentage_independently_of_fit_mode() {
     page.settle();
     let plan = || {
         let request = query::PrintPreviewOf { sheet: page.sheet };
-        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body.plan
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body.plan
     };
     assert!(set_print_percentage(session, "75").is_err());
     assert!(page.press("Ctrl+P", Focus::Stage));
@@ -3812,7 +3812,7 @@ fn page_setup_preview_fits_custom_page_counts_and_leaves_blank_axes_free() {
     page.settle();
     let plan = || {
         let request = query::PrintPreviewOf { sheet: page.sheet };
-        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body.plan
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body.plan
     };
     let original = plan();
     assert!(original.breaks.columns.contains(&(3, true)));
@@ -3944,7 +3944,7 @@ fn page_setup_preview_applies_six_margins_together_and_checks_the_paper_size() {
     page.settle();
     let plan = || {
         let request = query::PrintPreviewOf { sheet: page.sheet };
-        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body.plan
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body.plan
     };
     let original = plan();
     assert_eq!(original.pages.len(), 2);
@@ -4048,7 +4048,7 @@ fn page_setup_preview_renumbers_without_changing_breaks_or_header_sections() {
     page.settle();
     let print = || {
         let request = query::PrintPreviewOf { sheet: page.sheet };
-        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body
     };
     let original = print();
     assert_eq!(original.plan.page_count(), 3);
@@ -4188,7 +4188,7 @@ fn page_setup_preview_edits_first_even_and_normal_headers_and_footers_in_one_ste
     page.settle();
     let print = || {
         let request = query::PrintPreviewOf { sheet: page.sheet };
-        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body
     };
     let original = print();
     let fields = ["&LWest && East", "&R&P / &N", "&LCover", "&CStart", "&CEven", "&RBack"];
@@ -4296,7 +4296,7 @@ fn page_setup_preview_changes_both_manual_break_axes_and_preserves_them_under_fi
     page.settle();
     let preview = || {
         let request = query::PrintPreviewOf { sheet: page.sheet };
-        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body
     };
     assert!(set_print_breaks(session, "4", "3").is_err());
     assert!(page.press("Ctrl+P", Focus::Stage));
@@ -4369,7 +4369,7 @@ fn page_setup_preview_repeats_title_bands_in_one_edit_and_keeps_them_under_fit()
     page.settle();
     let preview = || {
         let request = query::PrintPreviewOf { sheet: page.sheet };
-        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body
     };
     assert!(set_print_titles(session, "1:2", "A:B").is_err());
     assert!(page.press("Ctrl+P", Focus::Stage));
@@ -4438,7 +4438,7 @@ fn page_setup_preview_saves_only_the_previewed_selection_then_shows_the_sheet() 
     enter(&page, 6, 5, "=6*7");
     let read = || {
         let request = query::PageSetupOf { sheet: page.sheet };
-        query::PageSetupOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body.print_area.unwrap()
+        query::PageSetupOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body.print_area.unwrap()
     };
     let preview_selection = || {
         session.command(SELECTION).unwrap();
@@ -4476,7 +4476,7 @@ fn page_setup_preview_saves_only_the_previewed_selection_then_shows_the_sheet() 
     assert_eq!(session.stamp().unwrap().model.0, before.0 + 2);
     assert_eq!(read(), combined);
     let request = query::PrintPreviewOf { sheet: page.sheet };
-    let preview = query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
+    let preview = query::PrintPreviewOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body;
     assert_eq!(preview.plan.pages.iter().map(|p| p.body).collect::<Vec<_>>(), [Area(page.at(2, 2), first.1), second]);
     edit_print_area(session, Clear).unwrap();
     page.settle();
@@ -4512,7 +4512,7 @@ fn page_setup_preview_replaces_the_saved_print_area_without_changing_the_selecti
     let selected = select(&page, (4, 4), (4, 4));
     let preview = || {
         let request = query::PrintPreviewOf { sheet: page.sheet };
-        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), page::BUDGET).unwrap()).unwrap().body
     };
     let before = session.stamp().unwrap().model;
     assert!(set_print_area(session, "B2").is_err());

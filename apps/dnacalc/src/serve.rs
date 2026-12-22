@@ -6,7 +6,7 @@ use crate::office_connection::OfficeConnection;
 use crate::office_page::{self, OfficePage};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use calc_addin_host::Document;
-use calc_macro_security::{MacroSecurity, SERVE_MACRO_LEVEL_FLAG};
+use calc_macro_security::{MacroPolicy, MacroSecurity, SERVE_MACRO_LEVEL_FLAG};
 use calc_platform_desktop::assets::{self, Assets};
 use std::{
     collections::BTreeMap,
@@ -48,7 +48,8 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     let mut port = 0;
     let mut directory = None;
     let mut addins = Vec::new();
-    let mut level = MacroSecurity::Off;
+    // Without the option the level is Off and the person may choose Guarded in the page.
+    let mut policy = MacroPolicy::default();
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -63,13 +64,14 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
             "--addin" => addins.push(args.next().ok_or("--addin needs a file")?.clone()),
             SERVE_MACRO_LEVEL_FLAG => {
                 let value = args.next().ok_or("--macro-level needs off, guarded or unguarded")?;
-                level = MacroSecurity::parse(value)
+                let level = MacroSecurity::parse(value)
                     .ok_or_else(|| format!("--macro-level {value:?}: expected off, guarded or unguarded"))?;
+                policy = MacroPolicy::pinned_for_serve(level);
             }
             _ => return Err(format!("unknown option {arg}")),
         }
     }
-    ApplicationAddins::admit(&addins, level)?;
+    ApplicationAddins::admit(&addins, policy.level())?;
     let page = match directory {
         Some(dir) => read_page(Path::new(dir))?,
         None if !PAGE.is_empty() => Assets::parse(PAGE)?,
@@ -81,7 +83,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
             .into());
         }
     };
-    let runner = Runner::bind_with_addins(page, port, addins, level)?;
+    let runner = Runner::bind_with_addins(page, port, addins, policy)?;
     writeln!(
         out,
         "Open {} in your browser; Ctrl+C stops the server.",
@@ -131,15 +133,16 @@ struct Policy {
 
 impl Runner {
     pub fn bind(page: Assets, port: u16) -> Result<Self, String> {
-        Self::bind_with_addins(page, port, Vec::new(), MacroSecurity::Off)
+        Self::bind_with_addins(page, port, Vec::new(), MacroPolicy::default())
     }
 
     fn bind_with_addins(
         page: Assets,
         port: u16,
         paths: Vec<String>,
-        level: MacroSecurity,
+        policy: MacroPolicy,
     ) -> Result<Self, String> {
+        let level = policy.level();
         if page.get("index.html").is_none() {
             return Err("the page has no index.html".into());
         }
@@ -179,7 +182,7 @@ impl Runner {
                 match startup {
                     Ok((runtime, addins, vba, office)) => {
                         if ready.send(Ok(office)).is_ok() {
-                            Owner::run(inbox, runtime, addins, vba, level, form_inputs);
+                            Owner::run(inbox, runtime, addins, vba, policy, form_inputs);
                         }
                     }
                     Err(reason) => {
@@ -548,9 +551,10 @@ struct Owner {
     conns: BTreeMap<u64, Conn>,
     addins: ApplicationAddins,
     vba: VbaAddins,
-    level: MacroSecurity,
-    /// The workbook channel the person last acted in: Excel's active workbook, where an add-in's
-    /// macros write (dc-gn3uh).
+    /// The macro level of every workbook: the operator's pin, or Off for the person to choose per page.
+    policy: MacroPolicy,
+    /// The workbook channel the person last acted in, or last opened: the channel of the runtime's active
+    /// workbook, where an add-in's macros write (dc-gn3uh, dc-5rokn).
     active: Option<(u64, u32)>,
     /// The channel whose sheets the add-ins' C API was last given.
     bound: Option<(u64, u32)>,
@@ -564,7 +568,7 @@ impl Owner {
         runtime: Rc<calc_host::automation::HostRuntime>,
         addins: ApplicationAddins,
         vba: VbaAddins,
-        level: MacroSecurity,
+        policy: MacroPolicy,
         form_inputs: mpsc::Receiver<String>,
     ) {
         let forms = userforms::BrowserForms::new(form_inputs);
@@ -574,7 +578,7 @@ impl Owner {
             conns: BTreeMap::new(),
             addins,
             vba,
-            level,
+            policy,
             active: None,
             bound: None,
             forms,
@@ -608,6 +612,7 @@ impl Owner {
                     for entry in conn.channels.into_values() {
                         self.release(entry);
                     }
+                    self.follow_active();
                 }
             }
             ToOwner::Text(id, text) => {
@@ -644,6 +649,23 @@ impl Owner {
         }
     }
 
+    /// Take the channel that shows the runtime's active workbook. A workbook no channel shows (one a macro
+    /// opened) leaves the channel as it was.
+    fn follow_active(&mut self) {
+        let Some(active) = self.runtime.active_workbook() else {
+            self.active = None;
+            return;
+        };
+        let shown = self.conns.iter().find_map(|(&id, conn)| {
+            conn.channels.iter().find_map(|(&channel, entry)| {
+                matches!(entry, Entry::Skin(_, book) if *book == active).then_some((id, channel))
+            })
+        });
+        if shown.is_some() {
+            self.active = shown;
+        }
+    }
+
     fn open_skin(&mut self) -> Result<Entry, String> {
         // As the program's Classic: en-US regional settings, and the runner's clock for NOW and
         // TODAY (dc-56dmz).
@@ -660,6 +682,10 @@ impl Owner {
         if let Some(rtd) = self.addins.rtd_connector() {
             skin.host().set_rtd_connector(rtd);
         }
+        // The page hands over a file's name and bytes and nothing on where it came from.
+        skin.host()
+            .start_file_macros(calc_skin_host::MacroCarrier::Page, self.policy, calc_skin_host::FileOrigin::Unknown)
+            .map_err(|why| format!("macro policy: {why:?}"))?;
         Ok(Entry::Skin(skin, book))
     }
 
@@ -708,7 +734,6 @@ impl Owner {
             let outlet = connection.as_ref().map(|conn| conn.out.clone());
             match connection.and_then(|conn| conn.channels.get_mut(&channel)) {
                 Some(Entry::Skin(skin, _)) => {
-                    self.active = Some((id, channel));
                     if let Some(outlet) = outlet {
                         self.forms.set_outlet(outlet);
                     }
@@ -720,6 +745,7 @@ impl Owner {
         if let Some(entry) = replaced {
             self.release(entry);
         }
+        self.follow_active();
         self.send(id, channel, posts);
         Ok(())
     }
@@ -741,7 +767,7 @@ impl Owner {
 
     fn open_office(&mut self, id: u64, channel: u32, payload: &str) -> Result<(), String> {
         let open: OfficeOpen = serde_json::from_str(payload).map_err(|error| error.to_string())?;
-        if self.level == MacroSecurity::Off || !self.addins.office.holds_manifest(&open.addin) {
+        if self.policy.level() == MacroSecurity::Off || !self.addins.office.holds_manifest(&open.addin) {
             return Err("The Office add-in is not loaded".into());
         }
         let conn = self.conns.get_mut(&id).ok_or("The page connection closed")?;
@@ -750,7 +776,7 @@ impl Owner {
         }
         let office = conn.channels.get_mut(&open.workbook)
             .and_then(|entry| entry.with_workbook(&self.runtime, |runtime, session| {
-                OfficeConnection::new(open.workbook, runtime, session, self.level)
+                OfficeConnection::new(open.workbook, runtime, session, self.policy.level())
             }))
             .ok_or("The page has no workbook on that channel")?;
         conn.channels.insert(channel, Entry::Office(office));
@@ -1237,7 +1263,7 @@ mod tests {
             runtime: calc_host::automation::HostRuntime::new(),
             conns: BTreeMap::new(),
             addins: ApplicationAddins::load(&[office_path.into(), path.into()], level, &NO_DOCUMENT).unwrap(),
-            level,
+            policy: MacroPolicy::pinned_for_serve(level),
             active: None,
             bound: None,
             forms: userforms::BrowserForms::new(mpsc::channel().1),
@@ -1297,7 +1323,7 @@ mod tests {
             runtime: calc_host::automation::HostRuntime::new(),
             conns: BTreeMap::new(),
             addins: ApplicationAddins::load(&[xll], level, &NO_DOCUMENT).unwrap(),
-            level,
+            policy: MacroPolicy::pinned_for_serve(level),
             active: None,
             bound: None,
             forms: userforms::BrowserForms::new(mpsc::channel().1),
@@ -1377,7 +1403,7 @@ mod tests {
             runtime: calc_host::automation::HostRuntime::new(),
             conns: BTreeMap::new(),
             addins: ApplicationAddins::load(&[xll], level, &NO_DOCUMENT).unwrap(),
-            level,
+            policy: MacroPolicy::pinned_for_serve(level),
             active: None,
             bound: None,
             forms: userforms::BrowserForms::new(mpsc::channel().1),
@@ -1425,7 +1451,7 @@ mod tests {
             runtime: calc_host::automation::HostRuntime::new(),
             conns: BTreeMap::new(),
             addins,
-            level,
+            policy: MacroPolicy::pinned_for_serve(level),
             active: None,
             bound: None,
             forms: userforms::BrowserForms::new(mpsc::channel().1),
@@ -1433,6 +1459,7 @@ mod tests {
         let Entry::Skin(skin, _) = owner.open_skin().unwrap() else {
             panic!("expected a skin channel");
         };
+        skin.welcome().unwrap();
         let open = calc_skin::Envelope::new(
             1,
             calc_skin::Message::WorkbookRequest(calc_skin::WorkbookRequest::Open {
@@ -1475,7 +1502,7 @@ mod tests {
             runtime: calc_host::automation::HostRuntime::new(),
             conns: BTreeMap::new(),
             addins: ApplicationAddins::load(&[], level, &NO_DOCUMENT).unwrap(),
-            level,
+            policy: MacroPolicy::pinned_for_serve(level),
             active: None,
             bound: None,
             forms: userforms::BrowserForms::new(mpsc::channel().1),
@@ -1504,6 +1531,229 @@ mod tests {
         });
     }
 
+    /// An owner with the authored Guarded add-in `modules` loaded and two open pages, channels 0 and 1; the page
+    /// opened last is the active one.
+    fn addin_owner(name: &str, modules: &[calc_doc::SourceModule<'_>], clock: Rc<std::cell::Cell<f64>>) -> (Owner, mpsc::Receiver<Out>) {
+        let directory = std::env::temp_dir().join(format!("dnacalc-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join(format!("{name}.xlam"));
+        let bytes = crate::vba_addin_fixture::as_addin(calc_doc::source_vba_package(modules).unwrap());
+        std::fs::write(&path, bytes).unwrap();
+        let level = MacroSecurity::Guarded;
+        let runtime = calc_host::automation::HostRuntime::new();
+        runtime.set_regional_options(&regional_options());
+        runtime.set_scheduled_macro_clock(move || Some(clock.get()));
+        let addins = ApplicationAddins::load(&[], level, &NO_DOCUMENT).unwrap();
+        let mut vba = VbaAddins::default();
+        vba.load(
+            path.to_str().unwrap(), &calc_host_vba::Placement::new_book_in(&runtime), level, addins.functions(), false,
+            crate::session::MAX_VBA_STEPS,
+        ).unwrap();
+        std::fs::remove_dir_all(directory).unwrap();
+        let mut owner = Owner {
+            vba,
+            runtime,
+            conns: BTreeMap::new(),
+            addins,
+            policy: MacroPolicy::pinned_for_serve(level),
+            active: None,
+            bound: None,
+            forms: userforms::BrowserForms::new(mpsc::channel().1),
+        };
+        let (out, replies) = mpsc::channel();
+        owner.handle(ToOwner::Join(1, out));
+        owner.text(1, calc_skin_host::SKIN_HANDSHAKE).unwrap();
+        owner.text(1, &format!("@1\u{2}{}", calc_skin_host::SKIN_HANDSHAKE)).unwrap();
+        for channel in [0, 1] {
+            let calc_skin::Offer { major, minor, features } = calc_skin::Offer::current();
+            page_request(&mut owner, channel, calc_skin::WorkbookRequest::Hello { major, minor, features });
+        }
+        assert_eq!(owner.active, Some((1, 1)));
+        (owner, replies)
+    }
+
+    fn page_request(owner: &mut Owner, channel: u32, request: calc_skin::WorkbookRequest) {
+        let envelope = calc_skin::Envelope::new(1, calc_skin::Message::WorkbookRequest(request));
+        owner.text(1, &format!("@{channel}\u{2}{}", serde_json::to_string(&envelope).unwrap())).unwrap();
+    }
+
+    /// The person clicks a cell in the page on `channel`.
+    fn click(owner: &mut Owner, channel: u32, client_seq: u64) {
+        let entry = owner.conns.get_mut(&1).unwrap().channels.get_mut(&channel).unwrap();
+        let sheet = entry.with_workbook(&owner.runtime, |_, session| session.host().sheets()[0].id()).unwrap();
+        let at = calc_skin::grid::Key::of(calc_host::value::CellKey::new(sheet, 9, 9).unwrap());
+        let selection = calc_skin::Selection {
+            seq: client_seq,
+            target: calc_skin::SourceRef::Cells {
+                sheet: calc_skin::grid::Sheet::of(sheet),
+                areas: vec![calc_skin::grid::Area(at, at)],
+            },
+            active: Some(at),
+            grouped: Vec::new(),
+            item: None,
+        };
+        page_request(owner, channel, calc_skin::WorkbookRequest::Select { selection, client_seq });
+    }
+
+    /// D2 to D5 of the first sheet of the workbook on `channel`.
+    fn witness_cells(owner: &mut Owner, channel: u32) -> Vec<serde_json::Value> {
+        let entry = owner.conns.get_mut(&1).unwrap().channels.get_mut(&channel).unwrap();
+        entry.with_workbook(&owner.runtime, |_, session| {
+            let sheet = session.host().sheets()[0].id();
+            let cells = (2..=5).map(|row| calc_host::value::CellKey::new(sheet, row, 4).unwrap()).collect();
+            crate::session::project(session, cells)
+                .iter()
+                .map(|cell| crate::session::cell_json(session, cell)["value"]["value"].clone())
+                .collect()
+        }).unwrap()
+    }
+
+    /// Native-only: an authored add-in's OnTime macros write the workbook of the page the person last acted in,
+    /// once each, and a cancelled or expired one never runs (dc-5rokn; before Classic, dc-8mmz2).
+    #[test]
+    fn serve_scheduled_addin_macros_write_the_active_page() {
+        use calc_doc::{SourceModule, SourceModuleKind};
+        let start = 45000.0;
+        let clock = Rc::new(std::cell::Cell::new(start));
+        let (mut owner, replies) = addin_owner("scheduled", &[
+            SourceModule {
+                name: "ThisWorkbook",
+                kind: SourceModuleKind::Workbook,
+                source: "Private Sub Workbook_Open()\nScheduleWitnesses\nEnd Sub\n",
+            },
+            SourceModule {
+                name: "ScheduledWitnesses",
+                kind: SourceModuleKind::Standard,
+                source: r#"
+Private RunCount As Long
+
+Public Sub ScheduleWitnesses()
+    Dim cancelled As Double
+    cancelled = 45000 + (2 / 86400)
+    Application.OnTime 45000 + (1.4 / 86400), "WriteMarker"
+    Application.OnTime cancelled, "WriteCancelled"
+    Application.OnTime cancelled, "WriteCancelled", Schedule:=False
+    Application.OnTime 45000 + (3 / 86400), "WriteExpired", 45000 + (4 / 86400)
+    Application.OnTime 45000 + (10 / 86400), "MissingWitness"
+    Application.OnTime 45000 + (20 / 86400), "WriteMarker"
+End Sub
+
+Public Sub WriteMarker()
+    RunCount = RunCount + 1
+    ActiveWorkbook.Worksheets(1).Range("D2").Value2 = RunCount
+End Sub
+
+Public Sub WriteCancelled()
+    ActiveWorkbook.Worksheets(1).Range("D3").Value2 = "Cancelled timer ran"
+End Sub
+
+Public Sub WriteExpired()
+    ActiveWorkbook.Worksheets(1).Range("D4").Value2 = "Expired timer ran"
+End Sub
+"#,
+            },
+        ], clock.clone());
+        let advance = |owner: &mut Owner, seconds: f64| {
+            clock.set(start + seconds / 86_400.0);
+            owner.tick(Duration::from_millis(2));
+            [witness_cells(owner, 0), witness_cells(owner, 1)]
+        };
+        let blank = vec![serde_json::Value::Null; 4];
+        let marked = |count: f64| {
+            let mut cells = blank.clone();
+            cells[0] = serde_json::json!(count);
+            cells
+        };
+        assert_eq!(advance(&mut owner, 0.9), [blank.clone(), blank.clone()]);
+        click(&mut owner, 0, 1);
+        assert_eq!(advance(&mut owner, 1.1), [marked(1.0), blank.clone()]);
+        assert_eq!(advance(&mut owner, 5.0), [marked(1.0), blank.clone()]);
+        assert_eq!(advance(&mut owner, 10.1), [marked(1.0), blank.clone()]);
+        click(&mut owner, 1, 1);
+        assert_eq!(advance(&mut owner, 20.1), [marked(1.0), marked(2.0)]);
+        for packet in replies.try_iter() {
+            if let Out::Fail(reason) = packet {
+                panic!("A scheduled VBA failure closed the carrier: {reason}");
+            }
+        }
+    }
+
+    /// Native-only: an authored add-in's OnKey and OnUndo macros reach the active page's workbook, and closing the
+    /// active page makes the other one active (dc-5rokn).
+    #[test]
+    fn serve_addin_keys_and_undo_follow_the_active_page() {
+        use calc_doc::{SourceModule, SourceModuleKind};
+        let (mut owner, _replies) = addin_owner("undo", &[
+            SourceModule {
+                name: "ThisWorkbook",
+                kind: SourceModuleKind::Workbook,
+                source: "Private Sub Workbook_Open()\n Application.OnKey \"^+u\", \"MakeChange\"\nEnd Sub\n",
+            },
+            SourceModule {
+                name: "UndoWitness",
+                kind: SourceModuleKind::Standard,
+                source: r#"
+Private UndoCalls As Long
+
+Public Sub MakeChange()
+    ActiveWorkbook.Worksheets(1).Range("D2").Value2 = "Changed by add-in"
+    Application.OnUndo "Undo witness change", "'" & ThisWorkbook.Name & "'!UndoChange"
+End Sub
+
+Public Sub UndoChange()
+    UndoCalls = UndoCalls + 1
+    ActiveWorkbook.Worksheets(1).Range("D3").Value2 = UndoCalls
+End Sub
+"#,
+            },
+        ], Rc::new(std::cell::Cell::new(45000.0)));
+        let blank = vec![serde_json::Value::Null; 4];
+        click(&mut owner, 0, 1);
+        assert!(owner.runtime.press_shortcut("^+u").unwrap());
+        assert_eq!(owner.runtime.custom_undo_label().as_deref(), Some("Undo witness change"));
+        assert!(owner.runtime.run_custom_undo().unwrap());
+        assert!(!owner.runtime.run_custom_undo().unwrap(), "Undo ran the custom command once");
+        let changed = witness_cells(&mut owner, 0);
+        assert_eq!(changed[..2], [serde_json::json!("Changed by add-in"), serde_json::json!(1.0)]);
+        assert_eq!(witness_cells(&mut owner, 1), blank);
+        owner.text(1, "@0\u{2}bye").unwrap();
+        assert_eq!(owner.active, Some((1, 1)));
+        assert!(owner.runtime.press_shortcut("^+u").unwrap());
+        assert_eq!(witness_cells(&mut owner, 1)[0], "Changed by add-in");
+    }
+
+    /// Without `--macro-level` the person chooses, up to Guarded; with it no page changes the level (dc-5rokn).
+    #[test]
+    fn serve_binds_the_operators_level_to_every_page() {
+        for (policy, page_may_choose) in [
+            (MacroPolicy::default(), true),
+            (MacroPolicy::pinned_for_serve(MacroSecurity::Off), false),
+            (MacroPolicy::pinned_for_serve(MacroSecurity::Unguarded), false),
+        ] {
+            let mut owner = Owner {
+                vba: VbaAddins::default(),
+                runtime: calc_host::automation::HostRuntime::new(),
+                conns: BTreeMap::new(),
+                addins: ApplicationAddins::load(&[], policy.level(), &NO_DOCUMENT).unwrap(),
+                policy,
+                active: None,
+                bound: None,
+                forms: userforms::BrowserForms::new(mpsc::channel().1),
+            };
+            let Entry::Skin(skin, _) = owner.open_skin().unwrap() else { panic!("expected a skin channel") };
+            skin.welcome().unwrap();
+            let choose = |level| {
+                let request = calc_skin::WorkbookRequest::Run(calc_skin::Operation::SetMacroSecurity(level));
+                let envelope = calc_skin::Envelope::new(1, calc_skin::Message::WorkbookRequest(request));
+                skin.handle_text(&serde_json::to_string(&envelope).unwrap(), None);
+                skin.host().macro_policy().level()
+            };
+            let expected = if page_may_choose { MacroSecurity::Guarded } else { policy.level() };
+            assert_eq!(choose(MacroSecurity::Guarded), expected);
+            assert_eq!(choose(MacroSecurity::Unguarded), expected, "a page never raises itself to Unguarded");
+        }
+    }
+
     /// Native-only: real loopback socket with an authored Office add-in.
     #[test]
     fn serve_office_channel_runs_batches_on_its_workbook() {
@@ -1517,7 +1767,7 @@ mod tests {
             Assets::parse(&assets::pack(&[("index.html".into(), b"<title>test</title>".to_vec())])).unwrap(),
             0,
             vec![addin.display().to_string()],
-            MacroSecurity::Guarded,
+            MacroPolicy::pinned_for_serve(MacroSecurity::Guarded),
         ).unwrap();
         let thread = start(&runner);
         let mut request = format!("ws://{}{}socket", runner.policy.authority, runner.policy.prefix)
@@ -1625,9 +1875,6 @@ mod tests {
                 budget: budget.clone(),
             }),
         );
-        socket
-            .send(Message::Text(serde_json::to_string(&ask).unwrap().into()))
-            .unwrap();
         let read_packet = |socket: &mut WebSocket<tungstenite::stream::MaybeTlsStream<TcpStream>>| {
             let Message::Text(raw) = socket.read().expect("expected carrier packet") else {
                 panic!("expected text frame");
@@ -1639,6 +1886,20 @@ mod tests {
             calc_skin::decode(control.as_bytes(), bytes)
                 .unwrap_or_else(|err| panic!("failed to decode carrier packet `{control}`: {err:?}"))
         };
+        // The contract Hello comes first: its Welcome, then the first frame.
+        socket
+            .send(Message::Text(serde_json::to_string(&calc_skin::Envelope::hello(7)).unwrap().into()))
+            .unwrap();
+        let welcome = read_packet(&mut socket);
+        assert_eq!(welcome.envelope.request, 7);
+        assert!(matches!(
+            welcome.envelope.message,
+            calc_skin::Message::WorkbookReply(calc_skin::WorkbookReply::Welcome { .. })
+        ));
+        assert!(matches!(read_packet(&mut socket).envelope.message, calc_skin::Message::Frame(_)));
+        socket
+            .send(Message::Text(serde_json::to_string(&ask).unwrap().into()))
+            .unwrap();
         let reply = read_packet(&mut socket);
         assert_eq!(reply.envelope.schema, calc_skin::SCHEMA_VERSION);
         assert_eq!(reply.envelope.request, 1);
@@ -1648,7 +1909,6 @@ mod tests {
             }
             other => panic!("expected Summary answer, got {other:?}"),
         };
-        assert!(matches!(read_packet(&mut socket).envelope.message, calc_skin::Message::Frame(_)));
         runner.policy.owner.lock().unwrap().send(ToOwner::StatusBar("Loopback status".into())).unwrap();
         let frame = read_packet(&mut socket);
         assert_eq!(frame.envelope.request, 0);
@@ -1732,7 +1992,7 @@ mod tests {
             b"<script type=\"module\" src=\"boot.js\"></script>".to_vec(),
         )])).unwrap();
         let runner = Runner::bind_with_addins(
-            page, 0, vec![manifest.display().to_string()], MacroSecurity::Guarded,
+            page, 0, vec![manifest.display().to_string()], MacroPolicy::pinned_for_serve(MacroSecurity::Guarded),
         ).unwrap();
         let policy = &runner.policy;
         let response = http(&runner, &format!("{}office-addins.json", policy.prefix), &policy.authority, "");
