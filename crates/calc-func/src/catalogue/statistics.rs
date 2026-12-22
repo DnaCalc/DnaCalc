@@ -628,6 +628,26 @@ ported_shared_family! {
         prob_of_bounds(s, a, sv)
     }
     54 frequency |s, a, sv| {
+        // Both arguments are taken, in order, before a cell of either is read: one left out is
+        // #VALUE!, an error given directly is the answer, and bins that are an array of references
+        // are #VALUE! (Excel 16.0.20625, eval1 q1 and q2: `=FREQUENCY(,1/0)`, `=FREQUENCY(B1:B4,)`,
+        // `=FREQUENCY({1;#N/A},)`, `=LET(x,,FREQUENCY(x,{1;2}))`, `=FREQUENCY(C1:C4,OFFSET(C1,{0},0))`,
+        // `=FREQUENCY(C1:C4,INDIRECT({"C1";"C2"}))` and `=FREQUENCY({1;#N/A},OFFSET(C1,{0;1},0))` are
+        // #VALUE!, `=FREQUENCY(1/0,)`, `=FREQUENCY(1/0,OFFSET(B1,{0;1},0))` and
+        // `=FREQUENCY(OFFSET(C1,{0;1},0),1/0)` #DIV/0!, `=FREQUENCY(IF({1},),{1;2})` {1;0;0}). Data
+        // that is an array of references is each reference's first cell.
+        for (index, argument) in a.iter().enumerate() {
+            match argument.core_ref() {
+                CoreRef::Missing => return fail(WorksheetErrorCode::Value),
+                CoreRef::Error(code) if argument.callable_value().is_none() => return fail(code),
+                CoreRef::Array(array)
+                    if index == 1 && array.iter_row_major().any(|cell| cell.as_reference().is_some()) =>
+                {
+                    return fail(WorksheetErrorCode::Value);
+                }
+                _ => {}
+            }
+        }
         let mut data = Vec::new();
         let mut held_array = false;
         values(s, a, 0, 1, sv, &mut |_, value| {
@@ -735,15 +755,20 @@ fn regression(
     // and so are `=IFERROR(GROWTH({1;2},{1;2;3},4,ROUND(8E+307*2,-308)),0)*0+ROUND(5,0)`, whose
     // shapes do not agree, and `IFERROR(GROWTH({"a";2;3},..))`, while const B1 holding that number,
     // read from the cell, raises nothing: `=TREND(A1:A3,{1;2;3},4,B1)*0+ROUND(5,0)` is 5).
-    // An error, a left-out known_ys or text as const before it does not stop the taking; a LAMBDA
-    // as const or stats, which cannot be taken, does (fx-fn-z9l-4, each inside
+    // An error, a left-out known_ys, text as const or a LAMBDA before it does not stop the taking,
+    // and a LAMBDA as const or stats is #VALUE! in its turn, as text that spells no logical is
+    // (fx-fn-z9l-4 and -6, each inside
     // `=IFERROR(..,0)*0+ROUND(5,0)`: GROWTH(#N/A,{1;2;3},4,ROUND(..)), GROWTH(A1:A3,#N/A,4,..),
     // GROWTH(A1:A3,{1;2;3},#N/A,..), LINEST(#N/A,{1;2;3},ROUND(..)), LOGEST(,{1;2;3},ROUND(..)) and
-    // LINEST(A1:A3,{1;2;3},"x",ROUND(..)) are #NUM!; LINEST(A1:A3,{1;2;3},LAMBDA(x,x),ROUND(..)) is 5).
+    // LINEST(A1:A3,{1;2;3},"x",ROUND(..)), LINEST(A1:A3,{1;2;3},LAMBDA(x,x),ROUND(..)),
+    // LINEST(LAMBDA(x,x),{1;2;3},ROUND(..)) and TREND(A1:A3,{1;2;3},LAMBDA(x,x),ROUND(..)) are #NUM!).
     let mut first_code = None;
     for (index, argument) in a.iter().enumerate() {
-        if flag(index) && argument.callable_value().is_some() {
-            return fail(first_code.unwrap_or(WorksheetErrorCode::Value));
+        // A LAMBDA is no error given directly: as known_ys, known_xs or new_xs it is the array
+        // holding it, read with the others.
+        if argument.callable_value().is_some() {
+            first_code = first_code.or(flag(index).then_some(WorksheetErrorCode::Value));
+            continue;
         }
         if flag(index) && argument.as_reference().is_none() {
             let first = argument.as_array().and_then(|array| array.get(0, 0)).unwrap_or(argument);
@@ -1025,7 +1050,9 @@ mod tests {
     fn growth_tests_const_past_the_range() {
         let past = CalcValue::excel_overflow_number(f64::from_bits(0x7ff1_ccf3_85eb_c8a0)).unwrap();
         let (result, raised) = growth_with(vec![1.0, 2.0, 5.0], past.clone());
-        assert!(result.ok().and_then(|value| value.as_number()).is_some_and(|n| (n - 5.903836027749966).abs() < 1e-12));
+        // An array of one element (eval1 q1: `=TYPE(GROWTH(..))` of one is 64).
+        let one = result.ok().and_then(|value| value.as_array()?.get(0, 0)?.as_number());
+        assert!(one.is_some_and(|n| (n - 5.903836027749966).abs() < 1e-12));
         assert!(raised);
         let (_, raised) = growth_with(vec![1.0, 2.0, 5.0], CalcValue::logical(false));
         assert!(!raised);

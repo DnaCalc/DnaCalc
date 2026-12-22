@@ -71,12 +71,95 @@ use calc_catalogue::ported::grouping::{CODE, ENTRIES as DECLARATIONS};
 struct Table {
     rows: Vec<Vec<CalcValue>>,
     cols: usize,
+    /// Whether the cells are those of a reference.
+    referenced: bool,
 }
 
 impl Table {
     fn height(&self) -> usize {
         self.rows.len()
     }
+
+    /// Fields whose data, the rows from `start`, are one cell of a reference that holds an error
+    /// are #VALUE! (Excel 16.0.20625, eval1 q1 and q2, A1 #N/A, E1 "Head", E2 #DIV/0!:
+    /// `=GROUPBY(A1,1,SUM,0,0)`, `=GROUPBY(A1:A1,1,SUM,0,0)`, `=GROUPBY(E1:E2,C1:C2,SUM,3,0)` and
+    /// `=PIVOTBY(D1:D2,E1:E2,C1:C2,SUM,1,0,,0)` are #VALUE!, while `=GROUPBY(VSTACK(A1),1,SUM,0,0)`,
+    /// `=GROUPBY(A1:B1,1,SUM,0,0)` and `=GROUPBY(E2:E3,C2:C3,SUM,3,0)` show the error as a key).
+    fn fields_from(&self, start: usize) -> Step<()> {
+        match &self.rows[start..] {
+            [row] if self.referenced && row.len() == 1 && error(&row[0]).is_some() => fail(W::Value),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// The error `value` is, a LAMBDA being none.
+fn error(value: &CalcValue) -> Option<W> {
+    match value.core_ref() {
+        CoreRef::Error(code) if value.callable_value().is_none() => Some(code),
+        _ => None,
+    }
+}
+
+/// What an argument of GROUPBY or PIVOTBY is, for [`take`].
+#[derive(Clone, Copy, PartialEq)]
+enum Role {
+    Fields,
+    Values,
+    /// A whole number: field_headers, a depth, field_relationship, relative_to.
+    Whole,
+    /// The function, a sort order or the filter.
+    Other,
+}
+
+/// The arguments taken, in order, before any of them is weighed: the first that is an error, or a
+/// reference to one cell holding one, is the answer, as are a number argument that does not
+/// convert and values of several areas (#VALUE!); fields that are a cell holding an error wait
+/// ([`Table::fields_from`]). Gives the numbers of the number arguments, `None` for one left out.
+/// What the arguments then say (a function that is none, a number out of range or not whole, a
+/// sort order, heights that differ, fields left out, the flags of a filter) is weighed after, and
+/// is #VALUE! (Excel 16.0.20625, eval1 q1 and q2, A1 #DIV/0!, A4 #N/A:
+/// `=GROUPBY(1,A1,#N/A,0,0)`, `=GROUPBY(1,1,A1,0,0,,A4)`, `=GROUPBY(1,1,5,1/0,0)`,
+/// `=GROUPBY(1,1,SUM,9,0,,TRUE,1/0)` and `=GROUPBY({1;2},{1;2},SUM,0,0,,{TRUE;#N/A},1/0)` are
+/// #DIV/0!; `=GROUPBY((A2,A5),1,SUM,0,0,,A4)`, `=GROUPBY(1,1,"x",0,0,,A4)`,
+/// `=GROUPBY(1,1,SUM,0,0,{1,#DIV/0!},A4)`, `=GROUPBY(1,1,SUM,0.5,#N/A)` and
+/// `=GROUPBY(,1,SUM,0,0,,A4)` #N/A; `=GROUPBY(1,(A2,A5),SUM,0,0,,A4)` and
+/// `=GROUPBY(A2:A3,B2:B3,SUM,"x",0,,A4)` #VALUE!; PIVOTBY the same).
+fn take(site: &Site<'_>, a: &[CalcValue], roles: &[Role], sv: &mut EvalServices<'_>) -> Step<Vec<Option<f64>>> {
+    let mut numbers = vec![None; roles.len()];
+    for (index, (&role, value)) in roles.iter().zip(a).enumerate() {
+        if value.is_missing() {
+            continue;
+        }
+        if let Some(code) = error(value) {
+            return fail(code);
+        }
+        if let Some(reference) = value.as_reference() {
+            match reference.areas() {
+                [area] if area.cell_count() == 1 && role != Role::Fields => {
+                    if let Some(code) = error(&grid(site, a, index, sv)?.cells[0]) {
+                        return fail(code);
+                    }
+                }
+                [_] => {}
+                _ if role == Role::Values => return fail(W::Value),
+                _ => {}
+            }
+        }
+        if role == Role::Whole {
+            // A blank cell is 0, as a number argument reads it; only an argument left out takes the
+            // default (Excel 16.0.20625, sweep280 lookup r12 A13 and B-grp:
+            // `=GROUPBY(A2:A4,C2:C4,SUM,0,Z1)` over a blank Z1 shows no total,
+            // `=GROUPBY(A1:A4,C1:C4,SUM,Z1,0)` takes the header row k as data, while
+            // `=GROUPBY(A2:A4,C2:C4,SUM,0,)` shows the total and `=GROUPBY(A1:A4,C1:C4,SUM,,0)` finds
+            // the header).
+            numbers[index] = Some(match value.core_ref() {
+                CoreRef::Empty => 0.0,
+                _ => site.whole_number_argument(index, value)?,
+            });
+        }
+    }
+    Ok(numbers)
 }
 
 fn table(site: &Site<'_>, a: &[CalcValue], index: usize, sv: &mut EvalServices<'_>) -> Step<Table> {
@@ -93,7 +176,7 @@ fn table(site: &Site<'_>, a: &[CalcValue], index: usize, sv: &mut EvalServices<'
                 array.iter_row_major().cloned().collect(),
             )
         }
-        CoreRef::Error(code) => return fail(code),
+        CoreRef::Error(code) if a[index].callable_value().is_none() => return fail(code),
         // A table left out is no table (sweep280 B16: `=GROUPBY(,5,SUM,0,0)` is #VALUE!).
         _ if a[index].is_missing() => return fail(W::Value),
         _ => (1, 1, vec![a[index].clone()]),
@@ -104,6 +187,7 @@ fn table(site: &Site<'_>, a: &[CalcValue], index: usize, sv: &mut EvalServices<'
     Ok(Table {
         rows: cells.chunks(cols).map(<[CalcValue]>::to_vec).collect(),
         cols,
+        referenced: a[index].as_reference().is_some(),
     })
 }
 
@@ -167,6 +251,17 @@ fn functions(a: &[CalcValue], index: usize) -> Step<Functions> {
     Ok(Functions { list, names, down, labelled: labels.is_some() })
 }
 
+/// The functions of argument `index` for `values`: with the values left out there is nothing to
+/// aggregate, and the argument is not weighed (Excel 16.0.20625, eval1 q5:
+/// `=GROUPBY({1;2},,5,0,0)` and `=GROUPBY({1;2},,HSTACK(SUM,1),0,0)` are 1, 2, with no row of
+/// names).
+fn functions_for(values: &Table, a: &[CalcValue], index: usize) -> Step<Functions> {
+    if values.cols == 0 {
+        return Ok(Functions { list: Vec::new(), names: Vec::new(), down: false, labelled: false });
+    }
+    functions(a, index)
+}
+
 /// Whether a function value is a LAMBDA rather than a named function.
 fn is_lambda(f: &CalcValue) -> bool {
     f.callable_value().is_some_and(|c| c.summary() == "LAMBDA")
@@ -202,65 +297,53 @@ fn laid_down(
     out
 }
 
-/// An optional whole-number argument: `None` omitted, #VALUE! when not a whole number. A blank
-/// cell is 0, as a number argument reads it; only an argument left out takes the default (Excel
-/// 16.0.20625, sweep280 lookup r12 A13 and B-grp: `=GROUPBY(A2:A4,C2:C4,SUM,0,Z1)` over a blank
-/// Z1 shows no total, `=GROUPBY(A1:A4,C1:C4,SUM,Z1,0)` takes the header row k as data, while
-/// `=GROUPBY(A2:A4,C2:C4,SUM,0,)` shows the total and `=GROUPBY(A1:A4,C1:C4,SUM,,0)` finds the header).
-fn whole(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<Option<i64>> {
-    match a.get(index) {
-        None => Ok(None),
-        Some(value) if value.is_missing() => Ok(None),
-        Some(value) if matches!(value.core_ref(), CoreRef::Empty) => Ok(Some(0)),
-        Some(value) => {
-            let n = site.whole_number_argument(index, value)?;
-            if n.fract() != 0.0 || !n.is_finite() {
-                return fail(W::Value);
-            }
-            Ok(Some(n as i64))
-        }
+/// A number argument [`take`] gave, #VALUE! when it is not whole.
+fn whole(number: Option<f64>) -> Step<Option<i64>> {
+    match number {
+        Some(n) if n.fract() != 0.0 || !n.is_finite() => fail(W::Value),
+        _ => Ok(number.map(|n| n as i64)),
     }
 }
 
-/// The sort entries of argument `index` (one value, an array, or the cells of a reference): whole,
-/// non-zero numbers. An entry is read only as a number: text or a logical is #VALUE!, though the
-/// header and depth arguments take them (Excel 16.0.20625, fx-fn-d2z-1: `..,SUM,0,0,"-1")` and
-/// `..,SUM,0,0,TRUE)` are #VALUE!, while `..,SUM,0,"1")` and `..,SUM,0,TRUE)` show the total).
+/// The sort entries of argument `index` (one value, an array, or the cells of a reference): whole
+/// numbers other than 0. An entry is read only as a number: anything else, text, a logical, a
+/// LAMBDA or an error held among them, is #VALUE!, though the header and depth arguments take text
+/// and logicals (Excel 16.0.20625, fx-fn-d2z-1: `..,SUM,0,0,"-1")` and `..,SUM,0,0,TRUE)` are #VALUE!,
+/// while `..,SUM,0,"1")` and `..,SUM,0,TRUE)` show the total; eval1 q4: with {1,#DIV/0!}, {#DIV/0!,1},
+/// `VSTACK(A1)` and A1:A2 over #DIV/0!, `LAMBDA(x,x)`, a blank cell or a union #VALUE!). An order
+/// that is one error is the answer before this ([`take`]).
 fn sort_entries(site: &Site<'_>, a: &[CalcValue], index: usize, sv: &mut EvalServices<'_>) -> Step<Vec<i64>> {
-    let Some(value) = a.get(index) else {
+    let Some(value) = a.get(index).filter(|value| !value.is_missing()) else {
         return Ok(Vec::new());
     };
-    if value.is_missing() {
-        return Ok(Vec::new());
-    }
     let cells: Vec<CalcValue> = match value.core_ref() {
         CoreRef::Array(array) => array.iter_row_major().cloned().collect(),
         CoreRef::Reference(_) => grid(site, a, index, sv)?.cells,
         _ => vec![value.clone()],
     };
-    let mut out = Vec::new();
-    for cell in cells {
-        let n = match cell.core_ref() {
-            CoreRef::Number(n) if !cell.is_excel_overflow() => n,
-            CoreRef::Error(code) => return fail(code),
-            CoreRef::Text(_) | CoreRef::Logical(_) => return fail(W::Value),
-            _ => site.whole_number_argument(index, &cell)?,
-        };
-        if n == 0.0 || n.fract() != 0.0 || !n.is_finite() {
-            return fail(W::Value);
-        }
-        out.push(n as i64);
-    }
-    Ok(out)
+    cells
+        .iter()
+        .map(|cell| match cell.core_ref() {
+            CoreRef::Number(n) if !cell.is_excel_overflow() && n != 0.0 && n.fract() == 0.0 && n.is_finite() => {
+                Ok(n as i64)
+            }
+            _ => fail(W::Value),
+        })
+        .collect()
 }
 
 /// The columns a sort order names, by number from 1 (negative descending): the `fields` row (or
-/// column) fields, then the value columns, `width` in all. Each is named at most once, and a value
+/// column) fields, then the `shown` value columns. Each is named at most once, and a value
 /// column only alone; anything else is #VALUE! (Excel 16.0.20625, sweep280 whole/w4-shape and
 /// w5-sort, with one or two fields and one or two value columns: GROUPBY's `{2,-1}`, `{-1,2}` over
 /// two fields and `{-3}` are sorted, while `{1,-3}`, `{-2,-1,3}`, `{1,1}`, `{2,-2}` and `{1,2}` over one
 /// field are #VALUE!, as are PIVOTBY's `{-1;2}` and 3 with one field and one value column).
-fn named_columns(entries: &[i64], fields: usize, width: usize) -> Step<()> {
+///
+/// Values left out still count as the one column after the fields, which sorts nothing (eval1 q4 and
+/// q5: `=GROUPBY({1;2},,SUM,0,0,2)` and `..,-2)` are 1, 2, `..,3)` and `..,{1,2})` #VALUE!). Gives the
+/// entries that sort.
+fn named_columns(entries: Vec<i64>, fields: usize, shown: usize) -> Step<Vec<i64>> {
+    let width = fields + shown.max(1);
     let named: Vec<usize> = entries.iter().map(|e| e.unsigned_abs() as usize).collect();
     let beyond = named.iter().any(|&column| column > width);
     let value_beside_other = named.len() > 1 && named.iter().any(|&column| column > fields);
@@ -268,7 +351,10 @@ fn named_columns(entries: &[i64], fields: usize, width: usize) -> Step<()> {
     if beyond || value_beside_other || twice {
         return fail(W::Value);
     }
-    Ok(())
+    if shown == 0 {
+        return Ok(entries.into_iter().filter(|entry| entry.unsigned_abs() as usize <= fields).collect());
+    }
+    Ok(entries)
 }
 
 /// The rows the filter keeps, of `count` data rows (`all` rows with the header row).
@@ -289,11 +375,13 @@ fn filter(
     // The flags are matched to the rows by their height first: one flag a data row, or one a row
     // with the header row (whose flag is not read), or one row of them, which every row takes;
     // any other height is #VALUE!. The flags are then read in order, each as IF reads its
-    // condition, the first that is no logical deciding; then they must be one column (Excel 16.0,
-    // sweep280 cfr2 fx-fn-uc5-6, six rows East 50, 40, 5, West 30, 1, 2: K2 TRUE alone keeps every
-    // row, K3 #N/A alone is #N/A, K2:K3 is #VALUE!, `HSTACK(TRUE,NA())` #N/A, TRUE, "1", #N/A, ...
-    // #VALUE!, and with a header row #N/A over six TRUE keeps every row; B16:
-    // `=GROUPBY(D2:D4,E2:E4,SUM,0,0,,{TRUE,FALSE,TRUE})` is #VALUE!).
+    // condition, and one that is no logical, an error among them, is #VALUE!; they must be one
+    // column (Excel 16.0, sweep280 cfr2 fx-fn-uc5-6, six rows East 50, 40, 5, West 30, 1, 2: K2 TRUE
+    // alone keeps every row, K2:K3 is #VALUE!, TRUE, "1", #N/A, ... #VALUE!, and with a header row
+    // #N/A over six TRUE keeps every row; B16: `=GROUPBY(D2:D4,E2:E4,SUM,0,0,,{TRUE,FALSE,TRUE})` is
+    // #VALUE!; eval1 q1 and q2: over four rows `{TRUE;#DIV/0!;TRUE;FALSE}`, `{#N/A}`, `VSTACK(A4)`
+    // with A4 #N/A and `LAMBDA(x,x)` are #VALUE!). A filter that is one error is the answer before
+    // this ([`take`]).
     let t = table(site, a, index, sv)?;
     let rows = if t.height() == count {
         &t.rows[..]
@@ -308,8 +396,7 @@ fn filter(
     for cell in rows.iter().flatten() {
         // An array or a reference held in a cell is no flag.
         flags.push(match cell.core_ref() {
-            CoreRef::Error(code) => return fail(code),
-            CoreRef::Array(_) | CoreRef::Reference(_) => return fail(W::Value),
+            CoreRef::Error(_) | CoreRef::Array(_) | CoreRef::Reference(_) => return fail(W::Value),
             _ => site.argument(index, coerce::logical(cell))?,
         });
     }
@@ -324,10 +411,13 @@ fn filter(
 }
 
 /// The kind of a blank field, last in the group order.
-const BLANK: u8 = 5;
+const BLANK: u8 = 7;
 
-/// The rank of a field's kind in the group order: numbers, text, function values, logicals,
-/// errors, blanks, the order XMATCH and SORT give the kinds ([`super::lookup::callable_order`]).
+/// The rank of a field's kind in the group order: numbers, text, function values, logicals, arrays
+/// held in a cell, references held in one, errors, blanks, the order XMATCH and SORT give the kinds
+/// ([`super::lookup::callable_order`]) (Excel 16.0.20625, eval1 q5, four groups whose LAMBDA gives
+/// {25,1}, #N/A, TRUE and "z", sorted by it: "z", TRUE, the array, #N/A, and -2 the reverse; q6, {25,1} beside a held A1:A2 in
+/// either order: -2 puts the reference first; q4: held references of any cells tie).
 fn kind(value: &CalcValue) -> u8 {
     if value.callable_value().is_some() {
         return 2;
@@ -336,7 +426,9 @@ fn kind(value: &CalcValue) -> u8 {
         CoreRef::Number(_) => 0,
         CoreRef::Text(_) => 1,
         CoreRef::Logical(_) => 3,
-        CoreRef::Error(_) => 4,
+        CoreRef::Array(_) => 4,
+        CoreRef::Reference(_) => 5,
+        CoreRef::Error(_) => 6,
         _ => BLANK,
     }
 }
@@ -377,8 +469,32 @@ fn order(site: &Site<'_>, x: &CalcValue, y: &CalcValue) -> Step<Ordering> {
         (CoreRef::Error(a), CoreRef::Error(b)) => {
             Ok(error_type_number(a).cmp(&error_type_number(b)))
         }
+        (CoreRef::Array(a), CoreRef::Array(b)) => array_order(site, a, b),
         _ => Ok(kind(x).cmp(&kind(y))),
     }
+}
+
+/// The order of two arrays held in cells: row by row, each row's elements in turn, a row that
+/// starts the other before it, then the fewer rows (Excel 16.0.20625, eval1 q5, sums sorted by
+/// their arrays: {4,9,9}, {5;2}, {5,1,1}, {5,3}; {5}, {5;1}, {5,1}, {5,1,1}; {5,2}, {"b",3}, {TRUE,1},
+/// {#N/A,9}; q6, foretold: {5;0;9}, {5;1}, {5,1}, {5,1;0,1}; q4: two groups keyed {4;1} each are one).
+fn array_order(site: &Site<'_>, x: &CalcArray, y: &CalcArray) -> Step<Ordering> {
+    let (a, b) = (x.shape(), y.shape());
+    for row in 0..a.rows.min(b.rows) {
+        let (Some(left), Some(right)) = (x.row_slice(row), y.row_slice(row)) else {
+            return Err(site.not_modelled(None));
+        };
+        for (u, v) in left.iter().zip(right) {
+            let by_element = order(site, u, v)?;
+            if by_element.is_ne() {
+                return Ok(by_element);
+            }
+        }
+        if a.cols != b.cols {
+            return Ok(a.cols.cmp(&b.cols));
+        }
+    }
+    Ok(a.rows.cmp(&b.rows))
 }
 
 fn same(site: &Site<'_>, x: &CalcValue, y: &CalcValue) -> Step<bool> {
@@ -628,10 +744,10 @@ fn text(s: &str) -> CalcValue {
 /// an error have a header; 7, 1, 2, 4 and #DIV/0!, 1, 2, 4 none; h, t, 3, 5 and v, "", 2, 4 #VALUE!,
 /// also as the first of two columns; v over w data, as v1, x, y, z (S13); v alone a header with no
 /// data, #VALUE!; `HSTACK(G1:G4,B1:B4)` (7 above v) none, `HSTACK(B1:B4,H1:H4)` a header).
-fn headers(site: &Site<'_>, a: &[CalcValue], index: usize, values: &Table) -> Step<(bool, bool)> {
-    match whole(site, a, index)? {
+fn headers(number: Option<f64>, values: &Table) -> Step<(bool, bool)> {
+    match whole(number)? {
         None => {
-            let is_text = |cells: &Vec<CalcValue>| matches!(cells[0].core_ref(), CoreRef::Text(_));
+            let is_text = |cells: &Vec<CalcValue>| cells.first().is_some_and(|cell| cell.as_text().is_some());
             let mut rows = values.rows.iter();
             if !rows.next().is_some_and(is_text) {
                 return Ok((false, false));
@@ -655,7 +771,8 @@ fn headers(site: &Site<'_>, a: &[CalcValue], index: usize, values: &Table) -> St
 
 /// The (value column, function) pairs the aggregates take.
 fn pairs(functions: &[CalcValue], value_cols: usize) -> Step<Vec<(usize, usize)>> {
-    if functions.len() == 1 {
+    if functions.len() == 1 || value_cols == 0 {
+        // One function takes each value column; with no values there is nothing to take.
         Ok((0..value_cols).map(|v| (v, 0)).collect())
     } else if value_cols == 1 {
         Ok((0..functions.len()).map(|f| (0, f)).collect())
@@ -670,6 +787,9 @@ fn pairs(functions: &[CalcValue], value_cols: usize) -> Step<Vec<(usize, usize)>
 fn function_name(f: &CalcValue) -> CalcValue {
     text(f.callable_value().map(|c| c.summary()).unwrap_or(""))
 }
+
+/// A group: its fields, the rows that share them, and (GROUPBY) its aggregates, one per pair.
+type Group = (Vec<CalcValue>, Vec<usize>, Vec<CalcValue>);
 
 /// A key the groups sort by.
 #[derive(Clone, Copy)]
@@ -697,7 +817,7 @@ enum Key {
 /// a level past them keeps its field's order, the groups themselves always ranking by their own.
 fn sort_groups(
     site: &Site<'_>,
-    groups: &mut [(Vec<CalcValue>, Vec<usize>, Vec<CalcValue>)],
+    groups: &mut [Group],
     fields: usize,
     entries: &[i64],
     tabular: bool,
@@ -771,24 +891,25 @@ fn sort_groups(
     Ok(())
 }
 
-/// The value column `entries` sort by, as an index into the pairs, if any.
-fn value_sort(entries: &[i64], fields: usize) -> Option<usize> {
+/// The value column `entries` sort by, as an index into the `pairs` pairs, if any.
+fn value_sort(entries: &[i64], fields: usize, pairs: usize) -> Option<usize> {
     entries
         .iter()
         .map(|e| e.unsigned_abs() as usize)
         .find(|&column| column > fields)
         .map(|column| column - fields - 1)
+        .filter(|&pair| pair < pairs)
 }
 
 /// For a sort by a value column: each group's totals at the levels from the first to `through`,
-/// `total` of the rows of the groups sharing its first k fields and of their parent's (the groups
+/// `total` of k, the rows of the groups sharing its first k fields and their parent's (the groups
 /// sharing the first k - 1) for k from 1.
 fn level_totals(
     site: &Site<'_>,
-    groups: &[(Vec<CalcValue>, Vec<usize>, Vec<CalcValue>)],
+    groups: &[Group],
     through: usize,
     all: &[usize],
-    mut total: impl FnMut(&[usize], &[usize]) -> Step<CalcValue>,
+    mut total: impl FnMut(usize, &[usize], &[usize]) -> Step<CalcValue>,
 ) -> Step<Vec<Vec<CalcValue>>> {
     let mut out = Vec::with_capacity(groups.len());
     for g in groups {
@@ -796,20 +917,29 @@ fn level_totals(
         for k in 1..=through {
             let members = parent(site, groups, &g.0, k + 1, all)?;
             let up = parent(site, groups, &g.0, k, all)?;
-            levels.push(total(&members, &up)?);
+            levels.push(total(k, &members, &up)?);
         }
         out.push(levels);
     }
     Ok(out)
 }
 
+/// The table `rows`, an array when it is one cell too (Excel 16.0.20625, eval1 q4:
+/// `=TYPE(GROUPBY(1,,SUM,0,0))` and `=TYPE(PIVOTBY(,,5,SUM,0))` are 64).
 fn result(rows: Vec<Vec<CalcValue>>) -> Step<CalcValue> {
-    if rows.len() == 1 && rows[0].len() == 1 {
-        return Ok(rows.into_iter().next().unwrap().remove(0));
+    Ok(CalcValue::array(CalcArray::from_rows(rows).ok_or(Exit::Error(W::Value))?))
+}
+
+/// The values of argument `index` for fields of `height` rows: left out, a table of no columns, so
+/// that no function is called and no header is guessed (Excel 16.0.20625, eval1 q4:
+/// `=GROUPBY({2;1;2},,SUM)` is 1, 2, Total, `=GROUPBY({"k";"p";"q"},,SUM,,0)` k, p, q and
+/// `=GROUPBY({1;2},,HSTACK(SUM,MAX),0,0)` 1, 2; `=PIVOTBY({1;2},{3;4},,SUM,0,0,,0)` shows the fields
+/// around blank cells).
+fn values_table(site: &Site<'_>, a: &[CalcValue], index: usize, height: usize, sv: &mut EvalServices<'_>) -> Step<Table> {
+    if a[index].is_missing() {
+        return Ok(Table { rows: vec![Vec::new(); height], cols: 0, referenced: false });
     }
-    Ok(CalcValue::array(
-        CalcArray::from_rows(rows).ok_or(Exit::Error(W::Value))?,
-    ))
+    table(site, a, index, sv)
 }
 
 fn groupby(
@@ -818,17 +948,19 @@ fn groupby(
     sv: &mut EvalServices<'_>,
     calls: &mut Calls,
 ) -> Step<CalcValue> {
+    use Role::{Fields, Other, Values, Whole};
+    let numbers = take(site, a, &[Fields, Values, Other, Whole, Whole, Other, Other, Whole], sv)?;
     let fields = table(site, a, 0, sv)?;
-    let values = table(site, a, 1, sv)?;
-    let functions = functions(a, 2)?;
+    let values = values_table(site, a, 1, fields.height(), sv)?;
+    let functions = functions_for(&values, a, 2)?;
     let down = functions.down;
     if fields.height() != values.height() {
         return fail(W::Value);
     }
-    let (has_header, show) = headers(site, a, 3, &values)?;
-    let depth = whole(site, a, 4)?.unwrap_or(1);
+    let (has_header, show) = headers(numbers[3], &values)?;
+    let depth = whole(numbers[4])?.unwrap_or(1);
     let entries = sort_entries(site, a, 5, sv)?;
-    let tabular = match whole(site, a, 7)? {
+    let tabular = match whole(numbers[7])? {
         None | Some(0) => false,
         Some(1) => true,
         Some(_) => return fail(W::Value),
@@ -837,10 +969,8 @@ fn groupby(
     if values.height() <= start {
         return fail(W::Value);
     }
+    fields.fields_from(start)?;
     let count = values.height() - start;
-    // The filter is read with the other arguments, before they are weighed against each other, as
-    // PIVOTBY's is (Excel 16.0, sweep280 cfr2 fx-fn-uc5-6: `=GROUPBY(E2:E7,I2:I7,SUM,0,3,,K3)` with
-    // one row field and K3 #N/A is #N/A, where depth 3 is otherwise #VALUE!).
     let keep = filter(site, a, 6, count, values.height(), sv)?;
     let k = fields.cols;
     // A subtotal level for each row field below the depth, as PIVOTBY's (lookup r12 A13 and B-grp:
@@ -851,55 +981,54 @@ fn groupby(
     let pairs = pairs(&functions.list, values.cols)?;
     // Laid down, the functions share one value column.
     let pair_names: Vec<CalcValue> = pairs.iter().map(|&(_, f)| functions.names[f].clone()).collect();
-    named_columns(&entries, k, k + if down { 1 } else { pairs.len() })?;
+    let entries = named_columns(entries, k, if down { 1 } else { pairs.len() })?;
     let rows: Vec<usize> = (start..values.height())
         .filter(|r| keep[r - start])
         .collect();
-    // The grand total is worked first, then the groups, then the subtotals: under a raised
-    // floating-point status the first call of a checked function is the one that is #NUM! (Excel
-    // 16.0.20625, cfr2 fx-fn-d2z-8: `=IF(J1,1,2)*0+CHOOSECOLS(GROUPBY(E2:E7,I2:I7,SUM),2)` over
+    // The grand total is worked first, then the groups as they are shown, then the subtotals: under
+    // a raised floating-point status the first call of a checked function is the one that is #NUM!
+    // (Excel 16.0.20625, cfr2 fx-fn-d2z-8: `=IF(J1,1,2)*0+CHOOSECOLS(GROUPBY(E2:E7,I2:I7,SUM),2)` over
     // East 10, 20, 30 and West 40, 50, 60 is 60;150;#NUM!, the total on top at depth -1, with two
-    // fields at depth 2 or -2 the grand total alone, and with no total #NUM!;150).
+    // fields at depth 2 or -2 the grand total alone, and with no total #NUM!;150; eval1 q4, a 10, b
+    // 40, c 30, d 20: `..,SUM,0,0,-1)` is #NUM!;30;40;10). A sort by a value works the grand total
+    // first whether it is shown or not: `..,SUM,0,0,2)` is 10;20;30;40 and `..,SUM,0,0,-2)`
+    // 40;30;20;10.
+    let by_value = value_sort(&entries, k, pairs.len());
     let mut grand = Vec::new();
-    if depth != 0 && k > 0 {
-        for &(v, f) in &pairs {
+    if k > 0 {
+        // Not shown, it is worked for the sorted values alone (cfr2 flag-392: with
+        // `HSTACK(GEOMEAN,SUM),0,0,-2)`, sorted by GEOMEAN, the first group's SUM is the #NUM!).
+        let worked = if depth != 0 { &pairs[..] } else { by_value.map_or(&[][..], |p| &pairs[p..=p]) };
+        for &(v, f) in worked {
             grand.push(aggregate(site, sv, calls, &functions.list[f], &values, v, &rows, &rows)?);
         }
     }
-    let mut groups = Vec::new();
     let keys = canonical(site, &fields.rows, &rows)?;
-    for (key, members) in group(site, &keys, &rows)? {
-        let mut aggregates = Vec::with_capacity(pairs.len());
+    let mut groups: Vec<Group> =
+        group(site, &keys, &rows)?.into_iter().map(|(key, members)| (key, members, Vec::new())).collect();
+    // A table's groups are worked in the ascending order of their fields, whatever order they are
+    // shown in (eval1 q5: `..,SUM,0,0,-1,,1)` is 20;30;40;#NUM!, a's sum the first).
+    let shown_as_worked = by_value.is_none() && !tabular;
+    sort_groups(site, &mut groups, k, if shown_as_worked { &entries } else { &[] }, false, &[], k)?;
+    for (_, members, aggregates) in &mut groups {
         for &(v, f) in &pairs {
-            aggregates.push(aggregate(
-                site,
-                sv,
-                calls,
-                &functions.list[f],
-                &values,
-                v,
-                &members,
-                &rows,
-            )?);
+            aggregates.push(aggregate(site, sv, calls, &functions.list[f], &values, v, members, &rows)?);
         }
-        groups.push((key, members, aggregates));
     }
     // A sort by a value column reads each level's totals in the hierarchy, its own values in a table.
-    let levels = match value_sort(&entries, k) {
-        Some(p) => {
-            let (v, f) = pairs[p];
-            let through = if tabular { 0 } else { k - 1 };
-            let mut levels = level_totals(site, &groups, through, &rows, |members, _| {
-                aggregate(site, sv, calls, &functions.list[f], &values, v, members, &rows)
-            })?;
-            for (levels, g) in levels.iter_mut().zip(&groups) {
-                levels.push(g.2[p].clone());
-            }
-            levels
+    if let Some(p) = by_value {
+        let (v, f) = pairs[p];
+        let through = if tabular { 0 } else { k - 1 };
+        let mut levels = level_totals(site, &groups, through, &rows, |_, members, _| {
+            aggregate(site, sv, calls, &functions.list[f], &values, v, members, &rows)
+        })?;
+        for (levels, g) in levels.iter_mut().zip(&groups) {
+            levels.push(g.2[p].clone());
         }
-        None => Vec::new(),
-    };
-    sort_groups(site, &mut groups, k, &entries, tabular, &levels, k)?;
+        sort_groups(site, &mut groups, k, &entries, tabular, &levels, k)?;
+    } else if tabular {
+        sort_groups(site, &mut groups, k, &entries, true, &[], k)?;
+    }
     let mut out: Vec<Vec<CalcValue>> = Vec::new();
     if (functions.list.len() > 1 || functions.labelled) && !down {
         let mut header = vec![text(""); k];
@@ -964,6 +1093,46 @@ fn groupby(
     result(out)
 }
 
+/// A total of a PIVOTBY result: its place, a line of the row axis or of the column axis naming the
+/// first `named` fields of the group whose first row is `first`, in the other axis' total.
+#[derive(Clone, Copy, PartialEq)]
+struct Place {
+    across: bool,
+    named: usize,
+    first: usize,
+}
+
+impl Place {
+    /// The grand total, of both axes.
+    const ROOT: Self = Self { across: false, named: 0, first: 0 };
+
+    fn of(across: bool, named: usize, members: &[usize]) -> Self {
+        match named {
+            0 => Self::ROOT,
+            _ => Self { across, named, first: members.iter().copied().min().unwrap_or(0) },
+        }
+    }
+}
+
+/// The totals a sort by a value worked out, each shown as it was then: a total is worked out once
+/// (Excel 16.0.20625, eval1 q4, columns a 10, b 40, c 30, d 20 under a raised floating-point
+/// status: `=PIVOTBY(H1:H4,G1:G4,I1:I4,SUM,0,1,,0,-2)` puts a, whose total is #NUM!, first, and
+/// shows it).
+#[derive(Default)]
+struct Totals(Vec<(Place, usize, CalcValue)>);
+
+impl Totals {
+    /// The total of `pair` at `place`, worked out by `work` unless it was before.
+    fn at(&mut self, place: Place, pair: usize, work: impl FnOnce() -> Step<CalcValue>) -> Step<CalcValue> {
+        if let Some((.., value)) = self.0.iter().find(|(at, of, _)| *at == place && *of == pair) {
+            return Ok(value.clone());
+        }
+        let value = work()?;
+        self.0.push((place, pair, value.clone()));
+        Ok(value)
+    }
+}
+
 /// One row or column of a PIVOTBY result along an axis: its labels (one per field), the rows it
 /// aggregates, and whether it is the grand total.
 struct Line {
@@ -984,7 +1153,7 @@ struct Line {
 /// k fields for each k below the depth, and the grand total over `all`.
 fn lines(
     site: &Site<'_>,
-    groups: &[(Vec<CalcValue>, Vec<usize>, Vec<CalcValue>)],
+    groups: &[Group],
     fields: usize,
     depth: i64,
     all: &[usize],
@@ -1028,7 +1197,7 @@ fn worked_order(lines: &[Line]) -> impl Iterator<Item = usize> + '_ {
 /// but the last of those fields. A grand total (naming none) is its own parent, `all`.
 fn parent(
     site: &Site<'_>,
-    groups: &[(Vec<CalcValue>, Vec<usize>, Vec<CalcValue>)],
+    groups: &[Group],
     labels: &[CalcValue],
     named: usize,
     all: &[usize],
@@ -1053,7 +1222,7 @@ fn parent(
 #[allow(clippy::too_many_arguments)]
 fn subtotalled(
     site: &Site<'_>,
-    groups: &[(Vec<CalcValue>, Vec<usize>, Vec<CalcValue>)],
+    groups: &[Group],
     offset: usize,
     level: usize,
     levels: usize,
@@ -1112,6 +1281,13 @@ fn pivotby(
     // Row or column fields left out are an axis of no fields: its one group holds every row
     // (Excel 16.0, sweep280 cfr2 B14-arrays: `=PIVOTBY(,C1:C4,D1:D4,SUM)` is A|B|Total over
     // 15|55|70, `=PIVOTBY(B1:B4,,D1:D4,SUM)` East|40, West|30, Total|70).
+    use Role::{Fields, Other, Values, Whole};
+    let numbers = take(
+        site,
+        a,
+        &[Fields, Fields, Values, Other, Whole, Whole, Other, Whole, Other, Other, Whole],
+        sv,
+    )?;
     let axis = |index: usize, sv: &mut EvalServices<'_>| -> Step<Option<Table>> {
         if a[index].is_missing() {
             return Ok(None);
@@ -1120,31 +1296,41 @@ fn pivotby(
     };
     let row_fields = axis(0, sv)?;
     let col_fields = axis(1, sv)?;
-    let values = table(site, a, 2, sv)?;
-    let no_fields = || Table { rows: vec![Vec::new(); values.height()], cols: 0 };
+    let Some(height) = [&row_fields, &col_fields].iter().find_map(|axis| axis.as_ref().map(Table::height)).or_else(|| {
+        // Neither axis given: every row of the values is one group.
+        (!a[2].is_missing()).then_some(0)
+    }) else {
+        // Nothing given at all is no table (Excel 16.0.20625, eval1 q4: `=PIVOTBY(,,,SUM,0)`).
+        return fail(W::Value);
+    };
+    let values = values_table(site, a, 2, height, sv)?;
+    let no_fields = || Table { rows: vec![Vec::new(); values.height()], cols: 0, referenced: false };
     let row_fields = row_fields.unwrap_or_else(no_fields);
     let col_fields = col_fields.unwrap_or_else(no_fields);
-    let functions = functions(a, 3)?;
+    let functions = functions_for(&values, a, 3)?;
     let down = functions.down;
     if row_fields.height() != values.height() || col_fields.height() != values.height() {
         return fail(W::Value);
     }
-    let (has_header, show) = headers(site, a, 4, &values)?;
-    let row_depth = whole(site, a, 5)?.unwrap_or(1);
+    let (has_header, show) = headers(numbers[4], &values)?;
+    let row_depth = whole(numbers[5])?.unwrap_or(1);
     let row_entries = sort_entries(site, a, 6, sv)?;
-    let col_depth = whole(site, a, 7)?.unwrap_or(1);
+    let col_depth = whole(numbers[7])?.unwrap_or(1);
     let col_entries = sort_entries(site, a, 8, sv)?;
-    let relative_to = whole(site, a, 10)?.unwrap_or(0);
+    if show && values.cols == 0 && col_fields.cols > 0 {
+        // Excel gives no answer: it stays busy until it is stopped (16.0.20625, eval1 q5:
+        // `=PIVOTBY({1;2},{3;4},,SUM,2)`, `..,SUM,3)` and `=PIVOTBY(,{1;2},,SUM,3)`).
+        return Err(site.not_modelled(Some(4)));
+    }
+    let relative_to = whole(numbers[10])?.unwrap_or(0);
     let pairs = pairs(&functions.list, values.cols)?;
     let start = usize::from(has_header);
     if values.height() <= start {
         return fail(W::Value);
     }
+    row_fields.fields_from(start)?;
+    col_fields.fields_from(start)?;
     let count = values.height() - start;
-    // The filter is read with the other arguments, before they are weighed against each other: an
-    // error among its flags is the answer (Excel 16.0, sweep280 cfr2 B21-arrays, A5 #N/A:
-    // `=PIVOTBY(,E2:E5,G2:G5,SUM,0,1,,,,A5)` is #N/A, where the depth given an axis left out is
-    // otherwise #VALUE!).
     let keep = filter(site, a, 9, count, values.height(), sv)?;
     // An axis left out takes no total depth and no sort order: either given is #VALUE! (Excel 16.0,
     // sweep280 cfr2 fx-fn-uc5-4: `=PIVOTBY(,G2:G7,I2:I7,SUM,,0)`, `..,SUM,,-1)` and `..,SUM,,1,1)`
@@ -1168,12 +1354,12 @@ fn pivotby(
         .collect();
     let row_keys = canonical(site, &row_fields.rows, &rows)?;
     let col_keys = canonical(site, &col_fields.rows, &rows)?;
-    let mut row_groups: Vec<(Vec<CalcValue>, Vec<usize>, Vec<CalcValue>)> =
+    let mut row_groups: Vec<Group> =
         group(site, &row_keys, &rows)?
             .into_iter()
             .map(|(k, m)| (k, m, Vec::new()))
             .collect();
-    let mut col_groups: Vec<(Vec<CalcValue>, Vec<usize>, Vec<CalcValue>)> =
+    let mut col_groups: Vec<Group> =
         group(site, &col_keys, &rows)?
             .into_iter()
             .map(|(k, m)| (k, m, Vec::new()))
@@ -1221,9 +1407,11 @@ fn pivotby(
     // 50, A X 30, while `=PIVOTBY(E2:E7,G2:H7,I2:I7,SUM,0,1,,1,-3)` gives the columns A X, B X,
     // C Y, C Z, and with 3 A X, B X, C Z, C Y).
     let mut named_first = None;
+    let mut totals = Totals::default();
+    let total_column = col_depth != 0 || kc == 0;
     let col_ranked = (col_depth.unsigned_abs() as usize).saturating_sub(1);
     for (groups, entries, fields, across, ranked) in
-        [(&mut row_groups, &row_entries, kr, true, kr), (&mut col_groups, &col_entries, kc, false, col_ranked)]
+        [(&mut row_groups, row_entries, kr, true, kr), (&mut col_groups, col_entries, kc, false, col_ranked)]
     {
         // Past its fields a sort order names one of the values a line of the axis shows in its
         // total: a row's lie across the Total column, one per pair when the functions are laid
@@ -1231,27 +1419,48 @@ fn pivotby(
         // pair laid down (Excel 16.0, sweep280 cfr2 fx-fn-uc5-5, two column fields over two value
         // columns: `=PIVOTBY(E2:E7,G2:H7,I2:J7,SUM,0,1,,1,-4)` is #VALUE!, while the rows'
         // `=PIVOTBY(B1:B4,C1:C4,HSTACK(A1:A4,D1:D4),SUM,0,1,-3)` sorts by the second).
-        let shown = if across != down { np } else { 1 };
-        named_columns(entries, fields, fields + shown)?;
-        let by_value = value_sort(entries, fields);
-        let by_fields: &[i64] = if by_value.is_some() { &[] } else { entries };
+        let shown = if across != down { np } else { np.min(1) };
+        let entries = &named_columns(entries, fields, shown)?;
+        // The rows sort by a value only where the Total column is shown: with column fields and
+        // their totals off, the row groups keep their fields' order (Excel 16.0.20625, eval1 q3, a
+        // 10, b 22, c 11 over x and y: `=PIVOTBY(G1:G6,H1:H6,I1:I6,SUM,0,0,-2,0)` and `..,2,0)` give
+        // a, b, c, `..,-2,1)` b, c, a, `=PIVOTBY(G1:G6,,I1:I6,SUM,0,0,-2)` b, c, a; the columns
+        // sort by a value with or without a Total row).
+        let named = value_sort(entries, fields, np);
+        let by_value = named.filter(|_| !across || total_column);
+        let by_fields: &[i64] = if named.is_some() { &[] } else { entries };
         sort_groups(site, groups, fields, by_fields, false, &[], 0)?;
         if !across {
             named_first = groups.first().map(|g| g.1[0]);
         }
         if let Some(p) = by_value {
             let (v, f) = pairs[p];
-            let levels = level_totals(site, &groups[..], fields, &rows, |members, up| {
+            let total = (rows.as_slice(), rows.as_slice());
+            let mut work = |named: usize, members: &[usize], up: &[usize]| {
                 let line = (members, up);
-                let total = (rows.as_slice(), rows.as_slice());
-                let rel = if across { relative(line, total) } else { relative(total, line) };
-                aggregate(site, sv, calls, &functions.list[f], &values, v, members, &rel)
-            })?;
+                totals.at(Place::of(across, named, members), p, || {
+                    let rel = if across { relative(line, total) } else { relative(total, line) };
+                    aggregate(site, sv, calls, &functions.list[f], &values, v, members, &rel)
+                })
+            };
+            // The grand total is worked first, shown or not, where there is a Total column (Excel
+            // 16.0.20625, eval1 q4, under a raised floating-point status, whose first checked call
+            // is #NUM!: with no Total row, `..,SUM,0,0,,1,2)` and the rows' `..,SUM,0,0,2,1)` show
+            // no #NUM! and sort as without the status, while `..,SUM,0,0,,0,2)` puts a, the first
+            // column's total, last).
+            if total_column {
+                work(0, &rows, &rows)?;
+            }
+            let levels = level_totals(site, &groups[..], fields, &rows, work)?;
             sort_groups(site, groups, fields, entries, false, &levels, ranked)?;
         }
     }
     let mut out: Vec<Vec<CalcValue>> = Vec::new();
-    // Column layout: the column lines, each with np value columns.
+    // Column layout: the column lines, each with np value columns; with the values left out, one blank
+    // column for each line of column fields and none without them (Excel 16.0.20625, eval1 q5:
+    // `=PIVOTBY({1;2},{3;4},,SUM,0,0,2,1)` is |3|4|Total over 1||| and 2|||,
+    // `=PIVOTBY({1;2},,,SUM,0)` 1, 2, Total).
+    let width = np.max(usize::from(kc > 0));
     let columns = lines(site, &col_groups, kc, col_depth, &rows)?;
     let mut column_parents = Vec::with_capacity(columns.len());
     for column in &columns {
@@ -1314,16 +1523,16 @@ fn pivotby(
         let first = columns
             .iter()
             .position(|column| column.group.is_some_and(|g| Some(col_groups[g].1[0]) == named_first));
-        let before = first.unwrap_or(0) * np;
+        let before = first.unwrap_or(0) * width;
         header.extend(std::iter::repeat_n(text(""), before));
         header.push(names);
-        header.extend(std::iter::repeat_n(text(""), columns.len() * np - 1 - before));
+        header.extend(std::iter::repeat_n(text(""), columns.len() * width - 1 - before));
         out.push(header);
     }
     for level in 0..kc {
         let mut header = vec![text(""); kr];
         for column in &columns {
-            for _ in 0..np {
+            for _ in 0..width {
                 header.push(column.labels[level].clone());
             }
         }
@@ -1349,7 +1558,7 @@ fn pivotby(
     // over MAX|Qty|4, while `=PIVOTBY(D1:D5,,G1:H5,VSTACK(SUM,MAX),3)` has Reg||| on top).
     if show && kr > 0 {
         if out.is_empty() {
-            out.push(vec![text(""); kr + columns.len() * np]);
+            out.push(vec![text(""); kr + columns.len() * width]);
         }
         let last = out.last_mut().expect("a header row");
         for (c, cell) in last.iter_mut().take(kr).enumerate() {
@@ -1357,56 +1566,50 @@ fn pivotby(
         }
     }
     let headers = out.len();
-    // The cells are worked row by row, the grand total row first, and in each row the grand total
-    // column first ([`worked_order`]).
-    let body = |site: &Site<'_>,
-                sv: &mut EvalServices<'_>,
-                calls: &mut Calls,
-                label: Vec<CalcValue>,
-                row_members: &[usize],
-                row_parent: &[usize]|
-     -> Step<Vec<CalcValue>> {
-        let mut cells = vec![Vec::new(); columns.len()];
-        for at in worked_order(&columns) {
-            let (column, col_parent) = (&columns[at], &column_parents[at]);
-            let cell = &mut cells[at];
-            let col_members = &column.members;
-            let members = intersect(row_members, col_members);
-            for &(v, f) in &pairs {
-                if (column.grand || column.subtotal) && blank_totals {
-                    cell.push(text(""));
-                    continue;
-                }
-                if members.is_empty() {
-                    cell.push(text(""));
-                    continue;
-                }
-                let rel = relative((row_members, row_parent), (col_members, col_parent));
-                cell.push(aggregate(
-                    site,
-                    sv,
-                    calls,
-                    &functions.list[f],
-                    &values,
-                    v,
-                    &members,
-                    &rel,
-                )?);
+    let row_lines = lines(site, &row_groups, kr, row_depth, &rows)?;
+    let mut row_parents = Vec::with_capacity(row_lines.len());
+    for line in &row_lines {
+        row_parents.push(if parents { parent(site, &row_groups, &line.labels, line.named, &rows)? } else { Vec::new() });
+    }
+    // The cells are worked column by column, the grand total's column first, and in each column the
+    // grand total row first ([`worked_order`]; Excel 16.0.20625, eval1 q4, a and c under x, b and d
+    // under y: `=PIVOTBY(G1:G4,H1:H4,I1:I4,SUM,0,0,-1,0)`, rows d, c, b, a, is #NUM! at c x, the
+    // first cell of the first column that holds a row, not at d y).
+    let mut cells = vec![vec![Vec::with_capacity(width); columns.len()]; row_lines.len()];
+    for c in worked_order(&columns) {
+        let (column, col_parent) = (&columns[c], &column_parents[c]);
+        for r in worked_order(&row_lines) {
+            let (line, row_parent) = (&row_lines[r], &row_parents[r]);
+            let members = intersect(&line.members, &column.members);
+            let blank = members.is_empty() || (column.grand || column.subtotal) && blank_totals;
+            // The place of a total: a line in the other axis' total, or in an axis of no fields.
+            let place = match (line.named, column.named) {
+                (_, 0) => Some(Place::of(true, line.named, &line.members)),
+                (0, _) => Some(Place::of(false, column.named, &column.members)),
+                _ => None,
+            };
+            if blank || pairs.is_empty() {
+                cells[r][c] = vec![text(""); width];
+                continue;
+            }
+            for (p, &(v, f)) in pairs.iter().enumerate() {
+                let mut work = || {
+                    let rel = relative((&line.members, row_parent), (&column.members, col_parent));
+                    aggregate(site, sv, calls, &functions.list[f], &values, v, &members, &rel)
+                };
+                cells[r][c].push(match place {
+                    Some(place) => totals.at(place, p, work)?,
+                    None => work()?,
+                });
             }
         }
-        let mut row = label;
-        row.extend(cells.into_iter().flatten());
-        Ok(row)
-    };
-    let row_lines = lines(site, &row_groups, kr, row_depth, &rows)?;
-    let mut body_rows = vec![Vec::new(); row_lines.len()];
-    for at in worked_order(&row_lines) {
-        let line = &row_lines[at];
-        let row_parent =
-            if parents { parent(site, &row_groups, &line.labels, line.named, &rows)? } else { Vec::new() };
-        body_rows[at] = body(site, sv, calls, line.labels.clone(), &line.members, &row_parent)?;
     }
-    out.extend(body_rows);
+    // With neither row fields nor values there is nothing below the column labels (eval1 q4 and q5:
+    // `=PIVOTBY(,{1;2},,SUM,0)` is 1|2|Total, `..,SUM,0,,,0)` 1|2).
+    let body = kr > 0 || np > 0;
+    for (line, cells) in row_lines.iter().zip(cells).filter(|_| body) {
+        out.push(line.labels.iter().cloned().chain(cells.into_iter().flatten()).collect());
+    }
     if down {
         let columns: Vec<CalcValue> = pairs.iter().map(|&(v, _)| value_name(v)).collect();
         out = laid_down(out, headers, kr, np, &pair_names, (show && named_down).then_some(columns.as_slice()));

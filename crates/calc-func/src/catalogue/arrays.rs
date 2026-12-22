@@ -1244,8 +1244,15 @@ ported_shared_family! {
     }
     16 expand_fn |s, a, sv| {
         scalar_error(&a[0])?;
+        // A range of several cells is read only once the dimensions have been checked against its
+        // size (Excel 16.0.20625, eval1 q3: `=EXPAND(A:Q,1,1)` is #VALUE! and `=EXPAND(A:Q,1/0,1)`
+        // #DIV/0!).
+        let area = match a[0].as_reference().map(|reference| reference.areas()) {
+            Some([area]) if area.cell_count() > 1 => Some(*area),
+            _ => None,
+        };
         let mut args = Vec::with_capacity(a.len());
-        args.push(prepared_one(s, a, 0, sv)?);
+        args.push(if area.is_some() { a[0].clone() } else { prepared_one(s, a, 0, sv)? });
         // Fn2 EXPAND reads a one-cell reference's scalar error before padding. An actual
         // one-cell array keeps its array origin; HSTACK/VSTACK retain reference errors as cells.
         if a[0].as_reference().is_some()
@@ -1258,24 +1265,31 @@ ported_shared_family! {
         read_numbers(s, &mut args, &[1, 2], &[])?;
         // The dimensions are checked before the pad is read (`=EXPAND({1},#N/A,2,B1:B2)` and
         // `=EXPAND({1,2},1,#DIV/0!,(A1,B1))` are their dimension's error).
-        result(s, k::expand_extent(&args))?;
+        let shape = match (area, args[0].as_array()) {
+            (Some(area), _) => ArrayShape { rows: area.row_count() as usize, cols: area.column_count() as usize },
+            (None, Some(array)) => array.shape(),
+            (None, None) => ArrayShape { rows: 1, cols: 1 },
+        };
+        result(s, k::expand_extent(shape, &args[1..]))?;
         if a.len() > 3 {
-            // The pad is read as one value: a one-cell reference is its cell and a reference of
-            // several areas #VALUE!, which fills the cells it pads (cfr2 fx-fn-82e-5:
+            // The pad is read as one value: a one-cell reference is its cell, a range of several
+            // cells #VALUE!, unread (eval1 q3: `=EXPAND({1},2,2,A:Q)` and `=EXPAND({1},1,1,A1:A2)`),
+            // and a reference of several areas #VALUE! in the cells it pads (cfr2 fx-fn-82e-5:
             // `=EXPAND({1},2,2,(A1,B1))` spills 1, #VALUE! over #VALUE!, #VALUE!, and
             // `=EXPAND({1},1,1,(A1,B1))` is 1); a computed array reaches the kernel whole
             // (w090-successor-00071-expand-arg4).
-            args.push(match a[3].as_reference() {
-                Some(reference) if reference.areas().len() > 1 => CalcValue::error(WorksheetErrorCode::Value),
-                Some(_) => {
-                    let pad = prepared_one(s, a, 3, sv)?;
-                    match pad.as_array() {
-                        Some(array) if array.cell_count() == 1 => array.get(0, 0).expect("one cell").clone(),
-                        _ => pad,
-                    }
-                }
+            args.push(match a[3].as_reference().map(|reference| reference.areas()) {
+                Some([area]) if area.cell_count() > 1 => return fail(WorksheetErrorCode::Value),
+                Some([_]) => match prepared_one(s, a, 3, sv)?.as_array() {
+                    Some(array) => array.get(0, 0).expect("one cell").clone(),
+                    None => return Err(s.not_modelled(Some(3))),
+                },
+                Some(_) => CalcValue::error(WorksheetErrorCode::Value),
                 None => a[3].clone(),
             });
+        }
+        if area.is_some() {
+            args[0] = prepared_one(s, a, 0, sv)?;
         }
         result(s, k::eval_expand_prepared(&args))
     }

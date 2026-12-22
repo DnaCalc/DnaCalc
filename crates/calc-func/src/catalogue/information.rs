@@ -387,9 +387,14 @@ fn type_of(
     let argument = &arguments[0];
     let step = match argument.core_ref() {
         // A boxed array (dc-h9u) is typed by its first element: Excel 16.0.20527 gives
-        // TYPE(INDEX(GROUPBY(k,v,LAMBDA(x,x)),1,2)) 1.
+        // TYPE(INDEX(GROUPBY(k,v,LAMBDA(x,x)),1,2)) 1; one that is an array is 64 (Excel 16.0.20625,
+        // eval1 q3: `=TYPE(INDEX(GROUPBY(k,v,LAMBDA(x,DROP(GROUPBY(k,v,LAMBDA(y,{7,8}),0,0),0,1)),0,0),
+        // 1,2))`).
         CoreRef::Array(array) if array.is_boxed() => {
-            type_code(&site, array.get(0, 0).expect("a non-empty array"))
+            match array.get(0, 0).expect("a non-empty array") {
+                first if first.as_array().is_some() && first.callable_value().is_none() => Ok(64.0),
+                first => type_code(&site, first),
+            }
         }
         CoreRef::Array(_) => Ok(64.0),
         CoreRef::Reference(reference) if reference.area_count() > 1 => Ok(16.0),

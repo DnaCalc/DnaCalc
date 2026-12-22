@@ -327,7 +327,7 @@ pub mod statistics {
     51 "FISHER" (1, 1) [V "x"] three_d (None, None, Some(&[])); ;
     52 "FISHERINV" (1, 1) [V "y"] three_d (None, None, Some(&[])); ;
     53 "PROB" (3, 4) [R "x_range" ~ ArrayAtRoot, R "prob_range" ~ ArrayAtRoot, V "lower_limit", V "upper_limit"] traits num_error_references; three_d (None, None, Some(&[])); ;
-    54 "FREQUENCY" (2, 2) [R "data_array" ~ ArrayAtRoot, R "bins_array" ~ ArrayAtRoot] traits first_cell_references; three_d (Some(&[0, 1]), None, None); ;
+    54 "FREQUENCY" (2, 2) [R "data_array" ~ ArrayAtRoot, R "bins_array" ~ ArrayAtRoot + kept_references] traits first_cell_references; three_d (Some(&[0, 1]), None, None); ;
     // const and stats take a reference whole, read at its first cell, and lift over an array
     // constant (Excel 16.0.20625, lane cf-stats: LINEST(A1:A4,B1:B4,C1:C2) over FALSE, TRUE gives
     // one fit, the one without a constant; LINEST(A1:A4,B1:B4,{TRUE,FALSE}) spills two).

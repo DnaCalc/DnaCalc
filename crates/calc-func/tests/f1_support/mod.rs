@@ -276,6 +276,18 @@ pub fn recorded_calculation(result: Result<CalcValue, FunctionFault>, excel: f64
     );
 }
 
+/// The one element of a call's array of one row and one column. A function that returns an array
+/// gives one of a single element too (Excel 16.0.20625, dc-eq4wc: `=TYPE(..)` of it is 64).
+#[track_caller]
+pub fn one_element(result: Result<CalcValue, FunctionFault>) -> Result<CalcValue, FunctionFault> {
+    let value = result?;
+    let Some(array) = value.as_array() else {
+        panic!("expected an array of one element, got {value:?}");
+    };
+    assert_eq!((array.shape().rows, array.shape().cols), (1, 1), "{value:?}");
+    Ok(array.get(0, 0).expect("one element").clone())
+}
+
 /// Asserts the call computed this worksheet error.
 #[track_caller]
 pub fn error(result: Result<CalcValue, FunctionFault>, code: WorksheetErrorCode) {

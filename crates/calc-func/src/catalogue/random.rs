@@ -176,7 +176,9 @@ ported_shared_family! {
         let max = if given(a, 3) { PastLargest::bound(num_as_stored(s, a, 3)?) } else { 1.0 };
         let whole = if given(a, 4) { opt_flag(s, a, 4, false)? } else { false };
         // Excel 16.0.20527 (dc-ztvv.26.132): a floored dimension below 0 or above the sheet's
-        // rows is #VALUE!, then a zero one is #CALC!; more than 16,384 columns cannot spill.
+        // rows is #VALUE!, then a zero one is #CALC!. An array of more than 16,384 columns is built
+        // like any other, and is #SPILL! only where a cell is to show it (Excel 16.0.20625, eval1
+        // q3: `=COLUMNS(RANDARRAY(1,16385,7,7))` is 16385, `=INDEX(RANDARRAY(1,16386,6,6),1,16386)` 6).
         let sheet_rows = 1_048_576.0;
         if rows < 0.0 || cols < 0.0 || rows > sheet_rows || cols > sheet_rows {
             return fail(WorksheetErrorCode::Value);
@@ -184,15 +186,12 @@ ported_shared_family! {
         if rows == 0.0 || cols == 0.0 {
             return fail(WorksheetErrorCode::Calc);
         }
-        // Excel checks the bounds before reporting a spill. Whole-number mode
+        // Whole-number mode
         // requires both bounds to be integers, even one ULP from an integer (dc-j9k.822).
         // A number past the double range is a whole number and, read by its size, above every other.
         let whole_number = |n: f64| n.is_nan() || n.fract() == 0.0;
         if PastLargest::below(max, min) || (whole && !(whole_number(min) && whole_number(max))) {
             return fail(WorksheetErrorCode::Value);
-        }
-        if cols > 16_384.0 {
-            return fail(WorksheetErrorCode::Spill);
         }
         if rows * cols > RANDARRAY_LIMIT {
             return Err(s.not_modelled(None));

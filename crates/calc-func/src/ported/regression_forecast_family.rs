@@ -850,7 +850,10 @@ fn eval_value_from_output_shape(
     shape: OutputShape,
 ) -> Result<CalcValue, WorksheetErrorCode> {
     match shape {
-        OutputShape::Scalar => Ok(CalcValue::number(values[0])),
+        // One prediction is an array of one element (Excel 16.0.20625, eval1 q1 and q2:
+        // `=TYPE(TREND({2;5;7},{1;2;3},6))`, `=TYPE(TREND(5))` and `=TYPE(GROWTH({1;2;4},{1;2;3},4))`
+        // are 64).
+        OutputShape::Scalar => Ok(row_array(&values[..1])),
         OutputShape::Row(cols) => CalcArray::from_rows(vec![
             values
                 .iter()
@@ -1205,6 +1208,13 @@ mod tests {
         assert!((left - right).abs() < 1e-9, "left={left}, right={right}");
     }
 
+    /// The number of an array of one element.
+    fn one_element(value: CalcValue) -> f64 {
+        let array = value.as_array().expect("an array");
+        assert_eq!(array.shape(), ArrayShape { rows: 1, cols: 1 });
+        expect_number(array.get(0, 0).expect("one element").clone())
+    }
+
     fn expect_number(value: CalcValue) -> f64 {
         match value.core_ref() {
             CoreRef::Number(n) => n,
@@ -1501,10 +1511,10 @@ mod tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn scalar_new_x_returns_scalar_trend_result() {
+    fn scalar_new_x_returns_an_array_of_one_element() {
         let got =
             eval_trend_surface(&[col(&[2.0, 4.0, 6.0]), col(&[1.0, 2.0, 3.0]), num(4.0)]).unwrap();
-        assert_close(expect_number(got), 8.0);
+        assert_close(one_element(got), 8.0);
     }
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -2250,7 +2260,7 @@ mod tests {
             bool_arg(true),
         ])
         .unwrap();
-        assert_eq!(expect_number(growth1).to_bits(), 0x4017da1dd1049ef6, "cb12_h_0191 GROWTH");
+        assert_eq!(one_element(growth1).to_bits(), 0x4017da1dd1049ef6, "cb12_h_0191 GROWTH");
 
         let growth2 = eval_growth_surface(&[
             bits_col(&[
@@ -2277,7 +2287,7 @@ mod tests {
             bool_arg(false),
         ])
         .unwrap();
-        assert_eq!(expect_number(growth2).to_bits(), 0x3fef0c56a8859440, "cb12_h2_0010 GROWTH");
+        assert_eq!(one_element(growth2).to_bits(), 0x3fef0c56a8859440, "cb12_h2_0010 GROWTH");
 
         let trend = eval_trend_surface(&[
             bits_col(&[
@@ -2304,7 +2314,7 @@ mod tests {
             bool_arg(false),
         ])
         .unwrap();
-        assert_eq!(expect_number(trend).to_bits(), 0xbff405455e383506, "cb12_h_0199 TREND");
+        assert_eq!(one_element(trend).to_bits(), 0xbff405455e383506, "cb12_h_0199 TREND");
     }
 
     /// Excel 16.0 b20625 (dc-j9k.582, .583, .584): GROWTH and TREND validate `const`

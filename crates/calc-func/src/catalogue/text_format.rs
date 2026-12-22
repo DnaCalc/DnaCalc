@@ -550,9 +550,8 @@ fn textsplit(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
     if (height as u64).saturating_mul(width as u64) > super::kit::BUILT_LIMIT {
         return Err(site.not_modelled(None));
     }
-    if height == 1 && width == 1 {
-        return Ok(CalcValue::text(rows.into_iter().next().unwrap().into_iter().next().unwrap()));
-    }
+    // A text that splits into one part gives an array of one element (Excel 16.0.20625, eval1 q1:
+    // `=TYPE(TEXTSPLIT("p",","))` is 64 and `=SUM(TEXTSPLIT("123",","))` 0).
     let mut cells = Vec::with_capacity(height * width);
     for row in rows {
         let len = row.len();
@@ -971,10 +970,10 @@ fn regex_text(chars: &[char], (start, end): (usize, usize)) -> CalcValue {
     CalcValue::text(ExcelText::from_utf16_code_units(units))
 }
 
-fn regex_row(mut cells: Vec<CalcValue>) -> CalcValue {
-    if cells.len() == 1 {
-        return cells.pop().expect("one match");
-    }
+/// The matches or groups of REGEXEXTRACT's modes 1 and 2 as a row, an array when there is one too
+/// (Excel 16.0.20625, eval1 q1: `=TYPE(REGEXEXTRACT("a1","[0-9]",1))` and
+/// `=TYPE(REGEXEXTRACT("a1","([0-9])",2))` are 64, mode 0's 2).
+fn regex_row(cells: Vec<CalcValue>) -> CalcValue {
     CalcValue::array(
         CalcArray::new(
             ArrayShape {
