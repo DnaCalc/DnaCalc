@@ -946,11 +946,11 @@ fn region(
                 column: &|column| layout.width(column), row: &|row| layout.height(row),
                 at: &|row, column| (layout.col_start(column), layout.row_start(row)),
                 shown: &|at| at.2 >= first.2 && at.3 >= first.3 && layout.height(at.2) > 0. && layout.width(at.3) > 0.,
-                color: &rgb,
+                color: &rgb, scale: 1.,
             }.paint(merged::extent(key, slot), cells.get(&key).copied());
-            let indent = alignment::indent(align.indent, 1.);
+            let indent = alignment::beside_icon(cell, horizontal, alignment::indent(align.indent, 1.), 1.);
             let face = cell.and_then(|c| c.face.as_deref());
-            let text = cell.map(|c| {
+            let text = cell.filter(|c| c.draws_text()).map(|c| {
                 if matches!(c.shown.value,RawValue::Error(_)) {
                     match errors {
                         PrintErrors::Blank => return String::new(),

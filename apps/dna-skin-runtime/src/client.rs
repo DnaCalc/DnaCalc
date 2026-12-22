@@ -2279,7 +2279,10 @@ pub fn refusal_text(reason: Refusal) -> String {
         Refusal::StaleSelection => "The selection changed during this edit.".into(),
         Refusal::ReadOnly => "This workbook is read-only.".into(),
         Refusal::Protected(_) => "The worksheet is protected.".into(),
-        Refusal::NotModelled { what, owner } => format!("{what} is unavailable ({owner})"),
+        Refusal::NotModelled { what, owner } => {
+            // A caption that ends in dots names a command that asks for more.
+            format!("{} is unavailable ({owner})", what.trim_end_matches("..."))
+        },
         Refusal::OverBudget { .. } => "Choose a smaller worksheet area.".into(),
         Refusal::SchemaMismatch { .. } | Refusal::HelloRequired { .. } | Refusal::ContractMismatch { .. } => {
             "This page and DNA Calc are different versions. Reload the page.".into()

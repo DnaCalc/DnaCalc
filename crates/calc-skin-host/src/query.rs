@@ -779,15 +779,8 @@ fn display_window(state: &State, host: &HostState, areas: Vec<GridArea>, page: &
             let at = projected.at();
             let formats = conditional.entry(at.sheet()).or_insert_with(|| host.conditional_formats(at.sheet()));
             let look = formats.look(host, at);
-            let channels = |color| match color {
-                calc_host::LookColor::Rgb(rgb) => rgb_channels(&rgb),
-                calc_host::LookColor::Indexed(index) => host.indexed_color(index).as_deref().and_then(rgb_channels),
-            };
-            let (fill, ink) = look.map_or((None, None), |look| {
-                (look.fill.and_then(channels), look.font_color.and_then(channels))
-            });
             let visible = !matches!(projected.value(), ProjectedValue::Empty)
-                || host.cell_style(at) != 0 || fill.is_some();
+                || host.cell_style(at) != 0 || look.is_some();
             let pivot_reference = (pivot_bytes > 0)
                 .then(|| calc_host::pivot_data_reference(host, at))
                 .flatten()
@@ -839,11 +832,9 @@ fn display_window(state: &State, host: &HostState, areas: Vec<GridArea>, page: &
                 Box::new(CellReview { threaded, messages })
             });
             (visible || pivot_reference.is_some() || hyperlink.is_some() || review.is_some()).then(|| {
-                let mut cell = show_cell(state, projected);
+                let mut cell = show_cell_with(state, projected, look.as_ref());
                 cell.hyperlink = hyperlink;
                 cell.review = review;
-                cell.conditional_fill = fill;
-                cell.font_color = ink.or(cell.font_color);
                 cell.pivot_reference = pivot_reference;
                 cell.row_face = low_rows.get(&(at.sheet(), at.row())).filter(|face| {
                     cell.alignment.vertical == calc_skin::VerticalAlignment::Bottom
@@ -1041,9 +1032,11 @@ fn rgb_channels(color: &str) -> Option<[u8; 3]> {
 }
 
 fn cell_borders(host: &HostState, style: u32) -> CellBorders {
-    let Some(border) = calc_host::border_for_style(host.styles(), style).ok().flatten() else {
-        return CellBorders::default();
-    };
+    calc_host::border_for_style(host.styles(), style).ok().flatten()
+        .map(|border| shown_borders(host, &border)).unwrap_or_default()
+}
+
+fn shown_borders(host: &HostState, border: &calc_doc_model::Border) -> CellBorders {
     let stroke = |edge: &Option<calc_doc_model::BorderEdge>| {
         let edge = edge.as_ref()?;
         let style = edge.style.as_deref()?;
@@ -1070,6 +1063,11 @@ fn cell_borders(host: &HostState, style: u32) -> CellBorders {
 }
 
 pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCell {
+    show_cell_with(state, projected, None)
+}
+
+/// The cell as `look`, its conditional formats, dresses it.
+fn show_cell_with(state: &State, projected: &ProjectedCell, look: Option<&calc_host::CellLook>) -> WorkbookCell {
     let held = state.session(); let host = held.host();
     let at = projected.at();
     let (value, provenance) = shown_value(state, projected.value());
@@ -1087,7 +1085,7 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
         input
     };
     let locale = host.options().locale.as_ref();
-    let number_format = host.number_format(at);
+    let number_format = look.and_then(|look| look.number_format.as_deref()).or_else(|| host.number_format(at));
     // The colour a number format's section names (`[Red]`) is drawn over the font's own.
     let section_color = value.as_ref().zip(number_format).and_then(|(value, code)| calc_func::cell_color(code, value))
         .and_then(|color| match color {
@@ -1122,7 +1120,45 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
     let alignment = host.cell_alignment(at);
     let value = value.as_ref().map_or(RawValue::Blank, raw);
     let (font_effects, font_color, solid_fill) = crate::cell_format::grid_style(host, style);
-    let font_color = section_color.or(font_color);
+    let channels = |color: &calc_host::LookColor| match color {
+        calc_host::LookColor::Rgb(rgb) => rgb_channels(rgb),
+        calc_host::LookColor::Indexed(index) => host.indexed_color(*index).as_deref().and_then(rgb_channels),
+    };
+    let mut font_effects = font_effects;
+    let mut borders = cell_borders(host, style);
+    if let Some(look) = look {
+        font_effects.bold = look.bold.unwrap_or(font_effects.bold);
+        font_effects.italic = look.italic.unwrap_or(font_effects.italic);
+        font_effects.strikethrough = look.strike.unwrap_or(font_effects.strikethrough);
+        match look.underline {
+            Some(true) => font_effects.underline = font_effects.underline.or(Some(calc_skin::UnderlineStyle::Single)),
+            Some(false) => font_effects.underline = None,
+            None => {}
+        }
+        if let Some(border) = &look.border {
+            let drawn = shown_borders(host, border);
+            borders = CellBorders {
+                top: drawn.top.or(borders.top),
+                right: drawn.right.or(borders.right),
+                bottom: drawn.bottom.or(borders.bottom),
+                left: drawn.left.or(borders.left),
+            };
+        }
+    }
+    let conditional_ink = look.and_then(|look| look.font_color.as_ref()).and_then(channels);
+    let font_color = conditional_ink.or(section_color).or(font_color);
+    let mark = look.and_then(|look| {
+        let bar = look.bar.as_ref().and_then(|bar| Some(calc_skin::DataBar {
+            fraction: bar.fraction as f32, rgb: bar.color.as_ref().and_then(channels)?, gradient: bar.gradient,
+        }));
+        let icon = look.icon.as_ref().map(|icon| calc_skin::CellIcon { set: icon.set.clone(), index: icon.index as u8 });
+        (bar.is_some() || icon.is_some()).then(|| Box::new(calc_skin::CellMark {
+            hides_text: look.bar.as_ref().is_some_and(|bar| !bar.show_value)
+                || look.icon.as_ref().is_some_and(|icon| !icon.show_value),
+            bar, icon,
+        }))
+    });
+    let conditional_fill = look.and_then(|look| look.fill.as_ref()).and_then(channels);
     let general_number = matches!(value, RawValue::Number { .. })
         && number_format.is_none_or(|code| code.eq_ignore_ascii_case("general"));
     let mut alignment_shown = alignment.map(crate::cell_format::grid_alignment).unwrap_or_default();
@@ -1141,7 +1177,7 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
         text,
         spill,
         style,
-        borders: cell_borders(host, style),
+        borders,
         alignment: alignment_shown,
         general_number,
         wrap_text: alignment.is_some_and(|alignment| alignment.wrap_text),
@@ -1151,7 +1187,8 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
         font_color,
         solid_fill,
         fill_art: crate::cell_format::fill_art(host, style).map(Box::new),
-        conditional_fill: None,
+        conditional_fill,
+        mark,
         pivot_reference: None,
         hyperlink: None,
         review: None,

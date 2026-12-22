@@ -97,6 +97,18 @@ pub(super) fn indent(steps: u16, scale: f64) -> Option<String> {
     (steps > 0).then(|| format!("{}px", 9. * f64::from(steps) * scale))
 }
 
+/// The indent, and room for a conditional format's icon when the text would start under it.
+pub(super) fn beside_icon(cell: Option<&WorkbookCell>, horizontal: H, indent: Option<String>, scale: f64) -> Option<String> {
+    let icon = horizontal == H::Left && cell.is_some_and(|cell| {
+        cell.draws_text() && cell.mark.as_ref().is_some_and(|mark| mark.icon.is_some())
+    });
+    let room = icon.then(|| format!("{}px", crate::cell_icons::SIZE * scale));
+    match (indent, room) {
+        (Some(indent), Some(room)) => Some(format!("calc({indent} + {room})")),
+        (indent, room) => room.or(indent),
+    }
+}
+
 /// The space that text wider than its cell takes beside it: over the empty cells on each side, up to the first
 /// one with content, a merge or the edge of the pane.
 #[derive(Debug, PartialEq)]
@@ -677,6 +689,7 @@ pub(crate) mod tests {
             solid_fill: None,
             fill_art: None,
             conditional_fill: None,
+            mark: None,
             pivot_reference: None,
             hyperlink: None,
             review: None,

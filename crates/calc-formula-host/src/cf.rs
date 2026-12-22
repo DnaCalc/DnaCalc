@@ -757,6 +757,7 @@ impl CfRuleSpec {
             strike: self.strike.then_some(true),
             number_format: (!self.number_format.trim().is_empty())
                 .then(|| self.number_format.trim().to_owned()),
+            border: None,
         };
         Ok((rule, appearance))
     }

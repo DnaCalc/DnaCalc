@@ -474,8 +474,9 @@ fn classic_font_shortcuts_toggle_authored_effects_and_undo_one_effect() {
     assert_eq!((common.bold, common.italic, common.underline),
         (Some(false), Some(false), Some(UnderlineStyle::None)));
 
-    for tip in ["1", "2", "3"] {
-        for key in ["F10", "h", tip] {
+    // Underline is a menu in Excel's ribbon, so its keys go one further.
+    for keys in [&["F10", "h", "1"][..], &["F10", "h", "2"], &["F10", "h", "3", "u"]] {
+        for key in keys {
             assert!(page.press(key, Focus::Stage));
         }
     }
