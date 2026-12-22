@@ -152,6 +152,10 @@ mod trusted_code;
 mod contract_reference;
 /// `cargo xtask skin-reference`: the four document schemas and the published catalogue (dc-ceqxn).
 mod skin_reference;
+
+/// `cargo xtask office-controls`: Excel's built-in controls from Microsoft's published list (dc-xsjc1).
+#[cfg(not(target_arch = "wasm32"))]
+mod office_controls;
 #[cfg(not(target_arch = "wasm32"))]
 mod corpus;
 #[cfg(not(target_arch = "wasm32"))]
@@ -230,6 +234,7 @@ fn main() -> ExitCode {
         Some((command, rest)) if command == "name-tables" => name_tables::run(rest),
         Some((command, rest)) if command == "contract-reference" => contract_reference::run(rest),
         Some((command, rest)) if command == "skin-reference" => skin_reference::run(rest),
+        Some((command, rest)) if command == "office-controls" => office_controls::run(rest),
         Some((command, rest)) if command == "ci" => ci::run(rest),
         Some((command, rest)) if command == "ci-audit" => ci_audit::run(rest),
         Some((command, rest)) if command == "evidence" => evidence::run(rest),
@@ -275,6 +280,7 @@ fn main() -> ExitCode {
                 name_tables::USAGE,
                 contract_reference::USAGE,
                 skin_reference::USAGE,
+                office_controls::USAGE,
                 ci::USAGE,
                 ci_audit::USAGE,
                 evidence::USAGE,
