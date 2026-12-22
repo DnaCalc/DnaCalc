@@ -147,6 +147,11 @@ pub(crate) fn deviance_checked(x: f64, np: f64) -> R {
 }
 
 /// The binomial mass of `x` successes in `n` trials, `0 < p < 1` (Loader's saddle-point form).
+///
+/// The two end masses come first. Between them a probability below 2^-1026 is zero and so is the
+/// mass, also where `n p` is a normal number: BINOM.DIST.RANGE(60, 2^-1026 - 2^-1074, 1) is 0 and at
+/// 2^-1026 the mass; BINOM.DIST.RANGE(1, 2^-1074, 1) and BINOM.DIST(1, 1, 2^-1074, FALSE) are 2^-1074,
+/// the end mass (Excel 16.0.20625.20232, dc-51lkt).
 fn binom_mass(x: f64, n: f64, p: f64, q: f64) -> f64 {
     if x == 0.0 {
         if n == 0.0 {
@@ -157,11 +162,10 @@ fn binom_mass(x: f64, n: f64, p: f64, q: f64) -> f64 {
     if x == n {
         // With measured binary64 LN/EXP leaves, the R27 large-count readings
         // distinguish the stored PC64 product: all 300 numeric discriminants
-        // and 256 controls match that program. Private leaf boundaries stay open;
-        // 576 separately recorded #NUM domain answers remain unresolved.
+        // and 256 controls match that program. Private leaf boundaries stay open.
         return excel_exp(excel_x87_mul(n, excel_log(p)));
     }
-    if x < 0.0 || x > n {
+    if x < 0.0 || x > n || crate::catalogue::excel_hi16_zero(p) {
         return 0.0;
     }
     excel_exp_running(binom_exponent(x, n, p, q), &binom_normalizer(x, n, n - x))
@@ -384,9 +388,6 @@ pub fn binom_dist_kernel(number_s: f64, trials: f64, p: f64, cumulative: bool) -
     if number_s < 0.0 || trials < 0.0 {
         return Err(NUM);
     }
-    // A computed probability below 2^-1026 is zero (Excel 16.0.20625.20174, dc-0nrwp: the masses
-    // and the cumulative are p = 0's; from 2^-1026 the kernel's, #NUM! where n p is subnormal).
-    let p = if crate::catalogue::excel_hi16_zero(p) { 0.0 } else { p };
     let (k, n) = (number_s.trunc(), trials.trunc());
     // R28: the adjacent count operands below/at signed32's positive sentinel
     // distinguish admission before PMF/CDF and p=0/1 shortcuts. Fractional
@@ -472,12 +473,12 @@ fn end_mass_tail(tail: f64) -> R {
 /// `BINOM.DIST.RANGE(trials, probability_s, number_s, [number_s2])`.
 pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Option<f64>) -> R {
     use crate::ported::beta_gamma_stats_family::flush_subnormal;
-    // With one count a computed probability below 2^-1026 is zero (dc-0nrwp), as in BINOM.DIST;
-    // with two counts it is not: (60, p, 0, 2) is #NUM! where 60 p is subnormal (p = 2^-1074 and
-    // 2^-1054, the probes S!Z85 and S!Z86) and 1 where it is not (2^-1027, 2^-1026 - 2^-1074), as
-    // the kernel answers (Excel 16.0.20625.20174; money r8 BETA-FRESH). With one count it is still
-    // not BINOM.DIST: (5, 1, 0) is 0 where BINOM.DIST(0, 5, 1, FALSE) is #NUM! (sweep280 cfr2 T04).
-    let p = if number_s2.is_none() && crate::catalogue::excel_hi16_zero(p) { 0.0 } else { p };
+    // The second count is the first when it is left out; nothing else tells the two forms apart.
+    // One count is [`binom_mass`], but not BINOM.DIST: (5, 1, 0) is 0 where BINOM.DIST(0, 5, 1, FALSE) is
+    // #NUM! (sweep280 cfr2 T04).
+    // Two counts take the tails of [`binom_cumulative`], which do not read a probability below 2^-1026 as
+    // zero: (60, p, 0, 2) and BINOM.DIST(2, 60, p, TRUE) are #NUM! at p = 2^-1074 and 2^-1054 and 1 at
+    // 2^-1027 and 2^-1026 - 2^-1074 (Excel 16.0.20625.20232, dc-51lkt).
     if trials < 0.0 || number_s < 0.0 || number_s2.is_some_and(|value| value < 0.0) {
         return Err(NUM);
     }

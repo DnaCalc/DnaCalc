@@ -1,6 +1,3 @@
-use crate::ported::excel_numeric::crt_log;
-use crate::ported::excel_numeric::crt_pow;
-use crate::ported::excel_numeric::crt_sin;
 use crate::value::WorksheetErrorCode;
 
 // ---------------------------------------------------------------------------
@@ -26,14 +23,8 @@ use crate::value::WorksheetErrorCode;
 //      live-Excel proof shows Excel routes a = 0.5 through the general a < 1
 //      branches (Excel's ERF.PRECISE *is* that path). So a = 0.5 flows into the
 //      a < 1 code below.
-//   2. The half-integer closed-form branch (statement 220) needs erfc1(0, sqrt(x)).
-//      Excel's erfc IS gratio(0.5, z^2).q, so erfc1(0, sqrt(x)) == Q(0.5, x); we
-//      implement it as a depth-1 recursive call `gratio(0.5, x).1`.
-//   3. Consequently erf_nswc / erfc1 are not ported. The Temme a >= big branch's
-//      single scaled-erfc need (erfc1(1, sqrt(y)) == exp(y)*Q(0.5, y)) is likewise
-//      wired through the recursion, keeping the structure complete without an
-//      erf implementation. R24's current corpus reaches the Temme branch; its
-//      final correction retains PC64 arithmetic through the final product.
+//   2. The half-integer closed-form branch (statement 220) needs erfc1(0, sqrt(x)), which is
+//      Excel's own ERFC.PRECISE there (`erfc_upper`); erf_nswc / erfc1 are not ported.
 // ---------------------------------------------------------------------------
 
 // 1 / sqrt(pi) to binary64 for the half-integer finite sum (cb7 / dc-j9k.63).
@@ -125,8 +116,7 @@ fn gratio_half_integer_sum(ii: usize, x: f64) -> f64 {
     };
     // The x87 root, stored (6 of 6 separating CHIDIST rows at odd degrees, Excel 16.0.20625).
     let root = crate::ported::excel_numeric::excel_sqrt_staged(x);
-    let e0 = crate::ported::special_dist_family::erfc_precise_kernel(root)
-        .unwrap_or_else(|_| gratio(0.5, x).1);
+    let e0 = crate::ported::normal_dist_common::erfc_upper(root);
     let ex = excel_exp(excel_x87_sub(-x, excel_x87_mul(0.5, excel_log(x))));
     let t = excel_x87_mul(ex, GRATIO_INV_RTPI);
     let mut polynomial = f64::from_bits(GRATIO_HALF_RECIP[ii - 1]);
@@ -217,16 +207,6 @@ fn gratio_gam1(a: f64) -> f64 {
         }
     }
 }
-
-// ---- exp_rd: round-toward-zero exp (W109 chopped-exp identification) -------
-// Excel's series-path r = exp(t1)/G publishes a TRUNCATED exp, not nearest:
-// floor(true exp) scores 38/45 on the implied-exp corpus vs CR 25/45 and
-// fdlibm 28/45 (every real 2010-era MSVC CRT exp refuted by direct binary
-// probes: 32-bit SSE2 rounds one-sided HIGH, x87 and x64-AMD are CR here).
-// Corpus effect at the series call site: +26/306 training, +3/111 held-out
-// b20 (fractional-a normalizer noise caps the held-out margin).
-// Implementation: the x87 exponential with a chopping binary64 store (`excel_exp_rz`) (dc-8dg:
-// one chain on every target; off x86_64 the software x87 runs it).
 
 /// The central expansion avoids the Poisson mass and its deviance denominator.
 pub(crate) fn gratio_uses_temme(a: f64, x: f64) -> bool {
@@ -657,308 +637,6 @@ fn bratio_spmpar1() -> f64 {
     2.0f64.powi(1 - 53)
 }
 
-/// alnrel: evaluation of the function ln(1 + a).
-fn bratio_alnrel(a: f64) -> f64 {
-    const P1: f64 = -0.129418923021993e+01;
-    const P2: f64 = 0.405303492862024e+00;
-    const P3: f64 = -0.178874546012214e-01;
-    const Q1: f64 = -0.162752256355323e+01;
-    const Q2: f64 = 0.747811014037616e+00;
-    const Q3: f64 = -0.845104217945565e-01;
-    // Recorded beta probability 0.375 selects the logarithm at equality.
-    if a.abs() >= 0.375 {
-        let x = 1.0 + a;
-        return crt_log(x);
-    }
-    let t = a / (a + 2.0);
-    let t2 = t * t;
-    // Recorded beta tails distinguish the denominator's final PC64 store.
-    let denominator =
-        crate::ported::excel_numeric::excel_x87_add(((Q3 * t2 + Q2) * t2 + Q1) * t2, 1.0);
-    let w = (((P3 * t2 + P2) * t2 + P1) * t2 + 1.0) / denominator;
-    2.0 * t * w
-}
-
-/// gam1: computation of 1/gamma(a+1) - 1 for -0.5 <= a <= 1.5.
-fn bratio_gam1(a: f64) -> f64 {
-    const P: [f64; 7] = [
-        0.577215664901533e+00,
-        -0.409078193005776e+00,
-        -0.230975380857675e+00,
-        0.597275330452234e-01,
-        0.766968181649490e-02,
-        -0.514889771323592e-02,
-        0.589597428611429e-03,
-    ];
-    const Q: [f64; 5] = [
-        0.100000000000000e+01,
-        0.427569613095214e+00,
-        0.158451672430138e+00,
-        0.261132021441447e-01,
-        0.423244297896961e-02,
-    ];
-    const R: [f64; 9] = [
-        -0.422784335098468e+00,
-        -0.771330383816272e+00,
-        -0.244757765222226e+00,
-        0.118378989872749e+00,
-        0.930357293360349e-03,
-        -0.118290993445146e-01,
-        0.223047661158249e-02,
-        0.266505979058923e-03,
-        -0.132674909766242e-03,
-    ];
-    const S1: f64 = 0.273076135303957e+00;
-    const S2: f64 = 0.559398236957378e-01;
-    let mut t = a;
-    let d = a - 0.5;
-    if d > 0.0 {
-        t = d - 0.5;
-    }
-    if t == 0.0 {
-        return 0.0;
-    }
-    if t > 0.0 {
-        let top = (((((P[6] * t + P[5]) * t + P[4]) * t + P[3]) * t + P[2]) * t + P[1]) * t + P[0];
-        let bot = (((Q[4] * t + Q[3]) * t + Q[2]) * t + Q[1]) * t + 1.0;
-        let w = top / bot;
-        if d > 0.0 {
-            (t / a) * ((w - 0.5) - 0.5)
-        } else {
-            a * w
-        }
-    } else {
-        let top = (((((((R[8] * t + R[7]) * t + R[6]) * t + R[5]) * t + R[4]) * t + R[3]) * t
-            + R[2])
-            * t
-            + R[1])
-            * t
-            + R[0];
-        let bot = (S2 * t + S1) * t + 1.0;
-        let w = top / bot;
-        if d > 0.0 {
-            t * w / a
-        } else {
-            a * ((w + 0.5) + 0.5)
-        }
-    }
-}
-
-/// gamln1: evaluation of ln(gamma(1 + a)) for -0.2 <= a <= 1.25.
-fn bratio_gamln1(a: f64) -> f64 {
-    const P0: f64 = 0.577215664901533e+00;
-    const P1: f64 = 0.844203922187225e+00;
-    const P2: f64 = -0.168860593646662e+00;
-    const P3: f64 = -0.780427615533591e+00;
-    const P4: f64 = -0.402055799310489e+00;
-    const P5: f64 = -0.673562214325671e-01;
-    const P6: f64 = -0.271935708322958e-02;
-    const Q1: f64 = 0.288743195473681e+01;
-    const Q2: f64 = 0.312755088914843e+01;
-    const Q3: f64 = 0.156875193295039e+01;
-    const Q4: f64 = 0.361951990101499e+00;
-    const Q5: f64 = 0.325038868253937e-01;
-    const Q6: f64 = 0.667465618796164e-03;
-    const R0: f64 = 0.422784335098467e+00;
-    const R1: f64 = 0.848044614534529e+00;
-    const R2: f64 = 0.565221050691933e+00;
-    const R3: f64 = 0.156513060486551e+00;
-    const R4: f64 = 0.170502484022650e-01;
-    const R5: f64 = 0.497958207639485e-03;
-    const S1: f64 = 0.124313399877507e+01;
-    const S2: f64 = 0.548042109832463e+00;
-    const S3: f64 = 0.101552187439830e+00;
-    const S4: f64 = 0.713309612391000e-02;
-    const S5: f64 = 0.116165475989616e-03;
-    if a >= 0.6 {
-        let x = (a - 0.5) - 0.5;
-        let denominator = crate::ported::excel_numeric::excel_x87_mul_add(
-            (((S5 * x + S4) * x + S3) * x + S2) * x + S1,
-            x,
-            1.0,
-        );
-        let w = (((((R5 * x + R4) * x + R3) * x + R2) * x + R1) * x + R0) / denominator;
-        return x * w;
-    }
-    let numerator_mid =
-        crate::ported::excel_numeric::excel_x87_mul_add(((P6 * a + P5) * a + P4) * a + P3, a, P2);
-    let w = ((numerator_mid * a + P1) * a + P0)
-        / ((((((Q6 * a + Q5) * a + Q4) * a + Q3) * a + Q2) * a + Q1) * a + 1.0);
-    -a * w
-}
-
-/// gamln: evaluation of ln(gamma(a)) for positive a.
-fn bratio_gamln(a: f64) -> f64 {
-    const D: f64 = 0.418938533204673e0;
-    const C0: f64 = 0.833333333333333e-01;
-    const C1: f64 = -0.277777777760991e-02;
-    const C2: f64 = 0.793650666825390e-03;
-    const C3: f64 = -0.595202931351870e-03;
-    const C4: f64 = 0.837308034031215e-03;
-    const C5: f64 = -0.165322962780713e-02;
-    if a <= 0.8 {
-        return bratio_gamln1(a) - crt_log(a);
-    }
-    if a <= 2.25 {
-        let t = (a - 0.5) - 0.5;
-        return bratio_gamln1(t);
-    }
-    if a < 10.0 {
-        let n = bratio_ftoi(a - 1.25);
-        let mut t = a;
-        let mut w = 1.0;
-        for _ in 0..n {
-            t -= 1.0;
-            w = t * w;
-        }
-        return bratio_gamln1(t - 1.0) + crt_log(w);
-    }
-    let t = crt_pow(1.0 / a, 2.0);
-    let w = (((((C5 * t + C4) * t + C3) * t + C2) * t + C1) * t + C0) / a;
-    (D + w) + (a - 0.5) * (crt_log(a) - 1.0)
-}
-
-/// algdiv: computation of ln(gamma(b)/gamma(a+b)) when b >= 8.
-fn bratio_algdiv(a: f64, b: f64) -> f64 {
-    const C0: f64 = 0.833333333333333e-01;
-    const C1: f64 = -0.277777777760991e-02;
-    const C2: f64 = 0.793650666825390e-03;
-    const C3: f64 = -0.595202931351870e-03;
-    const C4: f64 = 0.837308034031215e-03;
-    const C5: f64 = -0.165322962780713e-02;
-    let (h, c, x, d);
-    if a > b {
-        h = b / a;
-        c = 1.0 / (1.0 + h);
-        x = h / (1.0 + h);
-        d = a + (b - 0.5);
-    } else {
-        h = a / b;
-        c = h / (1.0 + h);
-        x = 1.0 / (1.0 + h);
-        d = b + (a - 0.5);
-    }
-    let x2 = x * x;
-    let s3 = 1.0 + (x + x2);
-    let s5 = 1.0 + (x + x2 * s3);
-    let s7 = 1.0 + (x + x2 * s5);
-    let s9 = 1.0 + (x + x2 * s7);
-    let s11 = 1.0 + (x + x2 * s9);
-    let t = crt_pow(1.0 / b, 2.0);
-    let mut w = ((((C5 * s11 * t + C4 * s9) * t + C3 * s7) * t + C2 * s5) * t + C1 * s3) * t + C0;
-    w *= c / b;
-    let u = d * bratio_alnrel(a / b);
-    let v = a * (crt_log(b) - 1.0);
-    if u > v { (w - v) - u } else { (w - u) - v }
-}
-
-/// bcorr: evaluation of del(a0) + del(b0) - del(a0 + b0) where a0, b0 >= 8.
-fn bratio_bcorr(a0: f64, b0: f64) -> f64 {
-    const C0: f64 = 0.833333333333333e-01;
-    const C1: f64 = -0.277777777760991e-02;
-    const C2: f64 = 0.793650666825390e-03;
-    const C3: f64 = -0.595202931351870e-03;
-    const C4: f64 = 0.837308034031215e-03;
-    const C5: f64 = -0.165322962780713e-02;
-    let a = a0.min(b0);
-    let b = a0.max(b0);
-    let h = a / b;
-    let c = h / (1.0 + h);
-    let x = 1.0 / (1.0 + h);
-    let x2 = x * x;
-    let s3 = 1.0 + (x + x2);
-    let s5 = 1.0 + (x + x2 * s3);
-    let s7 = 1.0 + (x + x2 * s5);
-    let s9 = 1.0 + (x + x2 * s7);
-    let s11 = 1.0 + (x + x2 * s9);
-    let mut t = crt_pow(1.0 / b, 2.0);
-    let mut w = ((((C5 * s11 * t + C4 * s9) * t + C3 * s7) * t + C2 * s5) * t + C1 * s3) * t + C0;
-    w *= c / b;
-    t = crt_pow(1.0 / a, 2.0);
-    (((((C5 * t + C4) * t + C3) * t + C2) * t + C1) * t + C0) / a + w
-}
-
-/// gsumln: evaluation of ln(gamma(a + b)) for 1 <= a <= 2 and 1 <= b <= 2.
-fn bratio_gsumln(a: f64, b: f64) -> f64 {
-    let x = a + b - 2.0;
-    if x <= 0.25 {
-        return bratio_gamln1(1.0 + x);
-    }
-    if x <= 1.25 {
-        return bratio_gamln1(x) + bratio_alnrel(x);
-    }
-    bratio_gamln1(x - 1.0) + crt_log(x * (1.0 + x))
-}
-
-/// betaln: evaluation of the logarithm of the beta function.
-pub(super) fn bratio_betaln(a0: f64, b0: f64) -> f64 {
-    const E: f64 = 0.918938533204673e0;
-    let mut a = a0.min(b0);
-    let b = a0.max(b0);
-    if a >= 8.0 {
-        let w = bratio_bcorr(a, b);
-        let h = a / b;
-        let c = h / (1.0 + h);
-        let u = -(a - 0.5) * crt_log(c);
-        let v = b * bratio_alnrel(h);
-        if u > v {
-            return (((-0.5 * crt_log(b) + E) + w) - v) - u;
-        }
-        return (((-0.5 * crt_log(b) + E) + w) - u) - v;
-    }
-    if a >= 1.0 {
-        // At a = 2, the recorded beta and F tails use the reduction arm.
-        if a < 2.0 {
-            if b <= 2.0 {
-                return bratio_gamln(a) + bratio_gamln(b) - bratio_gsumln(a, b);
-            }
-            let w = 0.0;
-            if b < 8.0 {
-                return bratio_betaln_60(a, b, w);
-            }
-            return bratio_gamln(a) + bratio_algdiv(a, b);
-        }
-        // a >= 2
-        if b > 1000.0 {
-            let n = bratio_ftoi(a - 1.0);
-            let mut w = 1.0;
-            for _ in 0..n {
-                a -= 1.0;
-                w *= a / (1.0 + a / b);
-            }
-            return (crt_log(w) - n as f64 * crt_log(b)) + (bratio_gamln(a) + bratio_algdiv(a, b));
-        }
-        let n = bratio_ftoi(a - 1.0);
-        let mut w = 1.0;
-        for _ in 0..n {
-            a -= 1.0;
-            let h = a / b;
-            w *= h / (1.0 + h);
-        }
-        let w = crt_log(w);
-        if b >= 8.0 {
-            return w + bratio_gamln(a) + bratio_algdiv(a, b);
-        }
-        return bratio_betaln_60(a, b, w);
-    }
-    // a < 1
-    if b >= 8.0 {
-        return bratio_gamln(a) + bratio_algdiv(a, b);
-    }
-    bratio_gamln(a) + (bratio_gamln(b) - bratio_gamln(a + b))
-}
-
-fn bratio_betaln_60(a: f64, b0: f64, w: f64) -> f64 {
-    let n = bratio_ftoi(b0 - 1.0);
-    let mut z = 1.0;
-    let mut b = b0;
-    for _ in 0..n {
-        b -= 1.0;
-        z *= b / (a + b);
-    }
-    w + crt_log(z) + (bratio_gamln(a) + (bratio_gamln(b) - bratio_gsumln(a, b)))
-}
-
 /// `ln B(a, b)` as Excel 16.0.20527 forms it across all shape pairs (dc-6332.8, dc-j9k.54):
 ///
 /// - `small == 1`: `-LN(large)`.
@@ -971,7 +649,8 @@ fn bratio_betaln_60(a: f64, b0: f64, w: f64) -> f64 {
 ///   + 0.5 LN((a + b)/(a * b))) + s(small)) + (s(large) - s(a + b))` (200/200 frozen Touchstone
 ///   `ge8_bpser`, 288/288 full-bank `BETA.DIST` `bpser`, 675/675 inferred `ln B` targets; `cx5`, `dc-7me49`).
 ///
-/// Falls back to [`bratio_betaln`] only if the direct form overflows to non-finite.
+/// Where `a * b` overflows (both shapes above 8, one above 4e306) this is minus infinity, and the
+/// ratio and the density that read it are #NUM!.
 pub(crate) fn excel_ln_beta(a: f64, b: f64) -> f64 {
     use crate::ported::discrete_dist::stirling_error;
     use crate::ported::excel_numeric::{
@@ -999,12 +678,7 @@ pub(crate) fn excel_ln_beta(a: f64, b: f64) -> f64 {
         let s = excel_x87_add(s, excel_log1p_times(0.5, h));
         let s = excel_x87_add(s, small);
         let s = excel_x87_sub(s, excel_x87_mul(small, excel_log(ab)));
-        let s = excel_x87_sub(s, excel_log1p_times(large, h));
-        return if s.is_finite() {
-            s
-        } else {
-            bratio_betaln(a, b)
-        };
+        return excel_x87_sub(s, excel_log1p_times(large, h));
     }
     let alp = excel_log1p_times(small, excel_x87_div(large, small));
     let blp = excel_log1p_times(large, excel_x87_div(small, large));
@@ -1022,11 +696,7 @@ pub(crate) fn excel_ln_beta(a: f64, b: f64) -> f64 {
         ),
         ds,
     );
-    if s.is_finite() {
-        s
-    } else {
-        bratio_betaln(a, b)
-    }
+    s
 }
 
 /// bpser: power series expansion for Ix(a, b) when b <= 1 or b*x <= 0.7.
@@ -3669,4 +3339,5 @@ mod tests {
         assert_eq!(got, 0x3987_e202_0ff2_1f6d);
     }
 }
+
 

@@ -219,26 +219,19 @@ const ERFC_TAIL_D: [u64; 10] = [
 /// separating questions reject their downward neighbors and the other tested
 /// changes. This identifies equivalent loads, not unique historical literals.
 pub fn erfc_upper(x: f64) -> f64 {
-    use crate::ported::excel_numeric::{excel_exp, excel_x87_mul};
+    use crate::ported::excel_numeric::{excel_exp, excel_x87_div, excel_x87_mul};
     let z = excel_x87_mul(x, x);
     let e = excel_exp(-z);
     if e == 0.0 {
         // Past about 27 the exponential is gone and the polynomials below can overflow.
         return 0.0;
     }
-    excel_x87_mul(e, erfc_scaled(x))
-}
-
-/// `exp(x*x)*erfc(x)` for `x >= 1/2`: the stored `F` of [`erfc_upper`] alone, with no exponential.
-/// NSWC's erfc1 with `ind = 1`, which Morris's Temme expansion calls.
-pub fn erfc_scaled(x: f64) -> f64 {
-    use crate::ported::excel_numeric::excel_x87_div;
     let (n, d): (&[u64], &[u64]) = if x > 4.0 {
         (&ERFC_TAIL_N, &ERFC_TAIL_D)
     } else {
         (&ERFC_MID_N, &ERFC_MID_D)
     };
-    excel_x87_div(stored_horner(n, x), stored_horner(d, x))
+    excel_x87_mul(e, excel_x87_div(stored_horner(n, x), stored_horner(d, x)))
 }
 
 /// Binary64 reciprocal-square-root constant used by the normal wrappers.

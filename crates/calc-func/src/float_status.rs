@@ -336,9 +336,10 @@ pub(crate) fn starting(spelling: &str, services: &EvalServices<'_>) {
 }
 
 /// The functions worked out through one reciprocal: COT of TAN, CSC of SIN, SEC of COS, CSCH of
-/// SINH, SECH of COSH, COTH as 1 + 2/(e^2x - 1) and TANH as SINH/COSH of |x| given x's sign, both
+/// SINH, SECH of COSH, COTH of TANH, and TANH as SINH/COSH of |x| given x's sign, both
 /// e^|x| -+ e^-|x| with e^-|x| the reciprocal, so that with it 0 TANH is sign(x) (the kernel,
-/// `tanh_kernel` in ported/tanh.rs, is that ratio).
+/// `tanh_kernel` in ported/tanh.rs, is that ratio). TANH's reciprocal comes first and lowers the
+/// status, so COTH is then 1/sign(x).
 /// They clear the status in both places, not as they start but as they take that reciprocal
 /// ([`reciprocal_is_zero`]), and again as they end.
 const RECIPROCAL_FORMS: &[&str] = &["COT", "COTH", "CSC", "CSCH", "SEC", "SECH", "TANH"];
