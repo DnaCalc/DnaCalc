@@ -277,7 +277,7 @@ saved: {"bytes":6941,"path":"Loan-bound.xlsx"}</pre>
       <tr><td><code>chrome.toolbars</code>, <code>chrome.menus</code>, <code>chrome.qat</code></td><td>Command nodes. Each has an <code>id</code> and a <code>kind</code>: <code>button</code>, <code>toggle</code> (shows its command's state), <code>split</code>, <code>menu</code> (has <code>children</code>), <code>list</code>, <code>combo</code> or <code>separator</code>. A leaf names a <code>command</code> from the catalogue and may carry <code>args</code>, <code>label</code> and <code>icon</code>.</td></tr>
       <tr><td><code>chrome.bridge</code></td><td>The band above the stage: <code>"name-box"</code>, <code>"formula-bar"</code>.</td></tr>
       <tr><td><code>chrome.sheet_tabs</code>, <code>chrome.status</code></td><td><code>true</code> for the sheet tabs. The status strip's parts in order, from the <code>items</code> of the <code>status-strip</code> block in the catalogue (<code>mode</code>, <code>calculation</code>, <code>notice</code>, <code>figures</code>, <code>zoom</code>…). <code>aggregates</code> is read as <code>figures</code>.</td></tr>
-      <tr><td><code>keymap</code></td><td><code>profile</code> is <code>excel-365-win-en-us</code>. Each of <code>bindings</code> has a <code>chord</code>, a <code>command</code> and a <code>when</code>. The bindings hold only while this view has the input, in the View layer, so a <code>when</code> needs no <code>view:</code> of its own; one that names another view, or <code>!view:</code> this one, could never hold and is refused. They cannot take a Safety key (Esc, Ctrl+Z, Ctrl+Y, Alt+Q) and an open cell editor comes first.</td></tr>
+      <tr><td><code>keymap</code></td><td><code>profile</code> is <code>excel-365-win-en-us</code>. Each of <code>bindings</code> has a <code>chord</code>, a <code>command</code> and a <code>when</code>. The bindings hold only while this view has the input, in the View layer, so a <code>when</code> needs no <code>view:</code> of its own; one that names another view, or <code>!view:</code> this one, could never hold and is refused. They cannot take one of the eight Safety keys (Esc, Ctrl+Z, Ctrl+Y, F4, Ctrl+Enter, Alt+Q, Ctrl+Alt+1, Alt+Shift+1; the same list a skin is refused) and an open cell editor comes first.</td></tr>
       <tr><td><code>commands</code>, <code>theme</code>, <code>requires</code></td><td>Named sequences of commands (<code>skin.…</code>), the look, and the extensions it needs, as in a skin.</td></tr>
     </tbody>
   </table></div>
@@ -402,7 +402,7 @@ dnacalc: loan-desk.dnaview.json: pages.desk.root.children[0].bind.value · Loan!
       <li>Edit a cell, a formula, a name or a format by being applied<small>applying a skin is a presentation change; <code>Stamp.model</code> does not move</small></li>
       <li>Recolour red, amber, signal orange or green</li>
       <li>Break a sanctioned contrast pair</li>
-      <li>Rebind Esc, Ctrl+Z, Ctrl+Y, F4, Ctrl+Enter, Alt+Q, or the way back to Classic</li>
+      <li>Rebind Esc, Ctrl+Z, Ctrl+Y, F4, Ctrl+Enter, Alt+Q, or the way back to Classic (Ctrl+Alt+1, Alt+Shift+1)</li>
       <li>Hide the Strip or a trust prompt</li>
       <li>Run anything when a workbook opens</li>
       <li>Add a new kind of component or a new view<small>that is an extension, or a crate</small></li>
