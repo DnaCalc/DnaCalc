@@ -33,9 +33,10 @@ The default title-bar menu has this order, followed by installed Custom views.
 number of named `dna.view/1` documents from people or agents. It can be just a bound page,
 or a grid with entirely different controls. Its title always identifies it as Custom.
 Retro is the default starter. Excel Ribbon starts with a fully editable copy of the public
-ribbon definition. Blank starts empty. **Agentic stays later, dc-uzzx8 unchanged**. Its few
-controls, chat, microphone and live suggestions use the same proposal, preview and explicit
-acceptance path. An accepted change is one history step.
+ribbon definition. Blank starts empty. **Agentic** (dc-uzzx8, [design](AGENTIC_VIEW.md))
+starts with the grid, a chat, a microphone and live suggestions, and few other controls. Every change
+is a proposal with a preview and explicit acceptance, and lands as one history step. No agent is
+connected yet.
 
 Only Excel's own customization changes Classic's contents. A skin can change its look.
 The switcher belongs to DNA Calc, outside the Excel surface. Put DNA-only tools there,

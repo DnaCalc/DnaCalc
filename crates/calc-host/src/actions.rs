@@ -2591,12 +2591,16 @@ pub fn prepare_sort_on_top(
     Ok((edits, area))
 }
 
-/// Whether the first row of a region looks like its header: only text, over a column that holds something else.
+/// Whether the first row of a region looks like its header: only text, over a column that holds something else or
+/// in bold over a row that is not (Excel 16.0.20625, dc-q4i5y). A plain row of text over text is sorted along.
 fn has_header(host: &HostState, region: GridArea) -> bool {
     let input = |row, column| {
         CellKey::new(region.sheet(), row, column)
             .ok()
             .and_then(|at| host.model().cell(at))
+    };
+    let bold = |row, column| {
+        CellKey::new(region.sheet(), row, column).is_ok_and(|at| crate::filter::is_bold(host, at))
     };
     let first = region.first().row();
     let columns = || region.first().column()..=region.last().column();
@@ -2605,6 +2609,7 @@ fn has_header(host: &HostState, region: GridArea) -> bool {
         && columns().any(|column| {
             input(first + 1, column)
                 .is_some_and(|below| !matches!(below, crate::CellInput::Text(_)))
+                || bold(first, column) && !bold(first + 1, column)
         })
 }
 

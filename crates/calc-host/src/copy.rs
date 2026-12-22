@@ -1418,7 +1418,7 @@ fn copy_edits_from(
                     };
                     for i in 0..n {
                         let at = (first + step * i as usize) % length;
-                        if word(i).as_deref() != Some(lists.word(list, at)) {
+                        if !word(i).is_some_and(|word| same_word(&word, lists.word(list, at))) {
                             return Err(CopyRefusal::Series);
                         }
                     }
@@ -1427,7 +1427,11 @@ fn copy_edits_from(
                     } else {
                         column - from.first().column()
                     } as usize;
-                    let word = lists.word(list, (first + step * index) % length);
+                    let word = in_case_of(
+                        word(0).as_deref().unwrap_or_default(),
+                        lists.word(list, first),
+                        lists.word(list, (first + step * index) % length),
+                    );
                     let input =
                         CellText::new(calc_doc_model::value::ExcelText::from_utf16_code_units(
                             word.encode_utf16().collect(),
@@ -1755,8 +1759,8 @@ fn trend_value(ys: &[f64], growth: bool, x: f64) -> Option<f64> {
     value.is_finite().then_some(value)
 }
 
-/// The built-in AutoFill lists (en-US); a seed matches an entry exactly. Case variants are not
-/// observed and are copied.
+/// The built-in AutoFill lists (en-US); a seed matches an entry in any case, and the case of the
+/// first seed goes on (Excel 16.0.20625, dc-q4i5y): MON gives TUE, mon gives tue.
 const FILL_LISTS: [&[&str]; 4] = [
     &["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
     &["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
@@ -1772,6 +1776,23 @@ fn fill_word(input: Option<&CellInput>) -> Option<String> {
     match input? {
         CellInput::Text(text) => String::from_utf16(text.text().utf16_code_units()).ok(),
         _ => None,
+    }
+}
+
+fn same_word(one: &str, other: &str) -> bool {
+    one == other || one.to_lowercase() == other.to_lowercase()
+}
+
+/// A list's `word` in the case of the first seed, which stands in the list as `own`.
+fn in_case_of(seed: &str, own: &str, word: &str) -> String {
+    if seed == own {
+        word.into()
+    } else if seed.starts_with(char::is_lowercase) {
+        word.to_lowercase()
+    } else if !seed.chars().any(char::is_lowercase) {
+        word.to_uppercase()
+    } else {
+        word.into()
     }
 }
 
@@ -1802,7 +1823,7 @@ impl<'a> FillLists<'a> {
         second: Option<Option<String>>,
     ) -> Option<(usize, usize, Option<usize>)> {
         let position =
-            |list, word: &str| (0..self.length(list)).find(|&at| self.word(list, at) == word);
+            |list, word: &str| (0..self.length(list)).find(|&at| same_word(self.word(list, at), word));
         let mut found = (0..FILL_LISTS.len() + self.0.len()).filter_map(|list| {
             let second = second
                 .as_ref()
