@@ -185,6 +185,25 @@ impl When {
         })
     }
 
+    /// The condition as a skin writes it: `view:classic && mode:ready && !editing`. Empty for [`When::ALWAYS`].
+    pub fn text(&self) -> String {
+        let atoms: Vec<String> = self
+            .0
+            .iter()
+            .map(|(wanted, atom)| {
+                let text = match atom {
+                    Atom::View(view) => format!("view:{}", view.0),
+                    Atom::Component(component) => format!("component:{component}"),
+                    Atom::Mode(mode) => format!("mode:{}", mode.key()),
+                    Atom::Editing => "editing".into(),
+                    Atom::Writable => "writable".into(),
+                };
+                if *wanted { text } else { format!("!{text}") }
+            })
+            .collect();
+        atoms.join(" && ")
+    }
+
     /// Whether the condition asks for a writable workbook.
     pub fn needs_writable(&self) -> bool {
         self.0.iter().any(|(wanted, atom)| *wanted && *atom == Atom::Writable)
@@ -326,6 +345,19 @@ pub enum Layer {
     Skin,
     View,
     Shell,
+}
+
+impl Layer {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Safety => "safety",
+            Self::Editor => "editor",
+            Self::Component => "component",
+            Self::Skin => "skin",
+            Self::View => "view",
+            Self::Shell => "shell",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -572,6 +604,151 @@ pub struct CommandSpec {
     pub enabled: When,
     /// What a control that runs the command shows of the selection, and so which permission the command needs.
     pub state: Option<StateBinding>,
+    /// What the command takes and where it comes from, for the exported table.
+    pub about: About,
+}
+
+/// The arguments a command takes. They are checked where a key, a control and a sequence all arrive
+/// ([`CommandTable::admit`]), before the handler sees them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Args {
+    /// None: the invocation's `args` is `null`, and anything else is refused.
+    #[default]
+    None,
+    /// Any JSON. The handler reads and refuses it itself.
+    Any,
+    /// A JSON Schema of `type` (a name or a list of names), `enum`, `properties`, `required` and
+    /// `additionalProperties: false`.
+    Schema(serde_json::Value),
+}
+
+impl Args {
+    /// The schema as exported: `null` for a command that takes nothing, `{}` for any JSON.
+    pub fn schema(&self) -> serde_json::Value {
+        match self {
+            Self::None => serde_json::Value::Null,
+            Self::Any => serde_json::json!({}),
+            Self::Schema(schema) => schema.clone(),
+        }
+    }
+
+    pub fn check(&self, args: &serde_json::Value) -> Result<(), String> {
+        match self {
+            Self::None if args.is_null() => Ok(()),
+            Self::None => Err("it takes no arguments".into()),
+            Self::Any => Ok(()),
+            Self::Schema(schema) => fits(schema, args, "arguments"),
+        }
+    }
+}
+
+fn fits(schema: &serde_json::Value, value: &serde_json::Value, path: &str) -> Result<(), String> {
+    use serde_json::Value;
+    let named = |name: &str| match name {
+        "null" => value.is_null(),
+        "boolean" => value.is_boolean(),
+        "string" => value.is_string(),
+        "integer" => value.is_i64() || value.is_u64(),
+        "number" => value.is_number(),
+        "object" => value.is_object(),
+        "array" => value.is_array(),
+        _ => false,
+    };
+    let wanted: Vec<&str> = match schema.get("type") {
+        Some(Value::String(name)) => vec![name.as_str()],
+        Some(Value::Array(names)) => names.iter().filter_map(Value::as_str).collect(),
+        _ => Vec::new(),
+    };
+    if !wanted.is_empty() && !wanted.iter().any(|name| named(name)) {
+        return Err(format!("{path} must be {}", wanted.join(" or ")));
+    }
+    if let Some(choices) = schema.get("enum").and_then(Value::as_array)
+        && !choices.contains(value)
+    {
+        return Err(format!("{path} is not one of the allowed values"));
+    }
+    let Some(object) = value.as_object() else { return Ok(()) };
+    let properties = schema.get("properties").and_then(Value::as_object);
+    for name in schema.get("required").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+        if !object.contains_key(name) {
+            return Err(format!("{path} needs {name}"));
+        }
+    }
+    for (name, member) in object {
+        match properties.and_then(|properties| properties.get(name)) {
+            Some(schema) => fits(schema, member, &format!("{path}.{name}"))?,
+            None if schema.get("additionalProperties") == Some(&Value::Bool(false)) => {
+                return Err(format!("{path} has no member {name}"));
+            }
+            None => {}
+        }
+    }
+    Ok(())
+}
+
+/// Who registered a command and for how long it stays.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Scope {
+    /// Registered by the shell, a view, a tool or the file commands: there for the life of the page.
+    #[default]
+    BuiltIn,
+    /// A skin's named sequence: there while that skin is.
+    Skin,
+    /// Contributed at run time by a provider (an add-in), and removed with it.
+    Contribution(String),
+}
+
+impl Scope {
+    pub fn temporary(&self) -> bool {
+        *self != Self::BuiltIn
+    }
+}
+
+/// What the exported table says of a command beyond its label and condition. It holds no handler and no
+/// provider token.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct About {
+    pub args: Args,
+    /// The arguments a control sends when it gives none of its own; `null` when there are none.
+    pub defaults: serde_json::Value,
+    /// The Office control IDs (`idMso`) this command stands for. Several placements can name one command,
+    /// and most commands have none.
+    pub office: Vec<Cow<'static, str>>,
+    pub scope: Scope,
+    /// The host capability the command needs, when it needs one.
+    pub capability: Option<calc_skin::Capability>,
+    /// The work item that owns the command while it is registered and not yet able to run.
+    pub unavailable_owner: Option<Cow<'static, str>>,
+}
+
+/// One command as the exported table lists it. It is the same for every workbook: no value of a workbook and
+/// nothing executable is in it.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct CommandDescriptor {
+    pub id: String,
+    pub label: String,
+    /// `null` when the command takes no arguments.
+    pub args_schema: serde_json::Value,
+    pub defaults: serde_json::Value,
+    /// The condition as a skin writes it; empty when the command can always run.
+    pub enabled_when: String,
+    pub state_binding: Option<String>,
+    #[serde(rename = "idMso")]
+    pub id_mso: Vec<String>,
+    pub chords: Vec<ChordDescriptor>,
+    /// `built-in`, `skin` or `contribution:<provider>`.
+    pub scope: String,
+    /// The command goes when the skin or provider that registered it does.
+    pub temporary: bool,
+    pub capability: Option<calc_skin::Capability>,
+    pub unavailable_owner: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct ChordDescriptor {
+    pub chord: String,
+    pub when: String,
+    pub layer: &'static str,
 }
 
 /// The fact of the selection or its sheet that a command reflects: Bold is checked on bold cells, the Zoom box
@@ -596,6 +773,25 @@ pub enum StateBinding {
 }
 
 impl StateBinding {
+    /// The binding's name in the exported table: `bold`, `number-format:0%`, `horizontal:center`.
+    pub fn key(&self) -> String {
+        match self {
+            Self::Bold => "bold".into(),
+            Self::Italic => "italic".into(),
+            Self::Underline => "underline".into(),
+            Self::Strikethrough => "strikethrough".into(),
+            Self::Wrap => "wrap".into(),
+            Self::FontName => "font-name".into(),
+            Self::FontSize => "font-size".into(),
+            Self::NumberFormat(None) => "number-format".into(),
+            Self::NumberFormat(Some(code)) => format!("number-format:{code}"),
+            Self::Horizontal(alignment) => format!("horizontal:{}", format!("{alignment:?}").to_lowercase()),
+            Self::Freeze => "freeze".into(),
+            Self::Gridlines => "gridlines".into(),
+            Self::Zoom => "zoom".into(),
+        }
+    }
+
     /// The command changes cell formats, so it needs the selection's format permission.
     pub fn formats(&self) -> bool {
         !matches!(self, Self::Freeze | Self::Gridlines | Self::Zoom)
@@ -604,7 +800,8 @@ impl StateBinding {
 
 /// One reading of a command's state. `Mixed` and `Pending` are not false and not blank: a control shows them
 /// as such (an indeterminate toggle, an empty box that is not "General").
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Reading<T> {
     /// The command has no state of this kind, or the host cannot say.
     Unsupported,
@@ -632,14 +829,15 @@ impl<T> Reading<T> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(untagged)]
 pub enum StateValue {
     Text(String),
     Number(f64),
 }
 
 /// What every surface shows for one command now.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct CommandState {
     /// The command would run if asked now. The same reading is taken again when it is dispatched.
     pub enabled: bool,
@@ -676,6 +874,12 @@ pub struct StateFacts<'a> {
 pub const PROTECTED: &str = "The cells are protected.";
 
 impl CommandSpec {
+    /// What the command takes ([`Args`]); a spec that says nothing takes nothing.
+    pub fn args(mut self, args: Args) -> Self {
+        self.about.args = args;
+        self
+    }
+
     /// The command's state for `context` and `facts`. A command that formats is not enabled once the host has
     /// said the selection cannot be formatted; while that answer is pending it stays enabled, and the host
     /// refuses the write itself.
@@ -765,6 +969,8 @@ pub enum CommandError {
     Unknown(CommandId),
     /// The command exists and its condition does not hold here.
     NotNow(CommandId),
+    /// The invocation's arguments are not what the command takes. Nothing ran.
+    BadArguments(CommandId, String),
     /// The command ran and refused; the text is for the Strip.
     Refused(String),
 }
@@ -832,6 +1038,7 @@ impl CommandTable {
                 label: Cow::Owned(label.to_owned()),
                 enabled: When::ALWAYS,
                 state: None,
+                about: About { scope: Scope::Skin, ..About::default() },
             },
             move |_| steps.iter().try_for_each(&dispatch),
         );
@@ -851,8 +1058,70 @@ impl CommandTable {
         self.spec(id).is_some_and(|spec| spec.enabled.holds(context))
     }
 
-    pub fn run(&self, invocation: &Invocation, context: &Context) -> Result<(), CommandError> {
+    /// Every registered command once, in order of its ID, whether it can run now or not.
+    pub fn iter(&self) -> impl Iterator<Item = &CommandSpec> {
+        self.commands.values().map(|(spec, _)| spec)
+    }
+
+    /// The command an Office control ID stands for: the first, in order of ID, that names it.
+    pub fn for_office(&self, id_mso: &str) -> Option<&CommandSpec> {
+        self.iter().find(|spec| spec.about.office.iter().any(|id| id == id_mso))
+    }
+
+    /// Removes what a provider contributed, when it unloads. Returns how many commands went.
+    pub fn remove_contributions(&mut self, provider: &str) -> usize {
+        let before = self.commands.len();
+        self.commands.retain(|_, (spec, _)| spec.about.scope != Scope::Contribution(provider.to_owned()));
+        before - self.commands.len()
+    }
+
+    /// The table as it is exported, with each command's chords from `keymap`. Handlers stay here.
+    pub fn describe(&self, keymap: &Keymap) -> Vec<CommandDescriptor> {
+        self.iter()
+            .map(|spec| CommandDescriptor {
+                id: spec.id.as_str().to_owned(),
+                label: spec.label.to_string(),
+                args_schema: spec.about.args.schema(),
+                defaults: spec.about.defaults.clone(),
+                enabled_when: spec.enabled.text(),
+                state_binding: spec.state.as_ref().map(StateBinding::key),
+                id_mso: spec.about.office.iter().map(|id| id.to_string()).collect(),
+                chords: keymap
+                    .bindings
+                    .iter()
+                    .filter(|binding| binding.command == spec.id)
+                    .map(|binding| ChordDescriptor {
+                        chord: binding.chord.to_string(),
+                        when: binding.when.text(),
+                        layer: binding.layer.key(),
+                    })
+                    .collect(),
+                scope: match &spec.about.scope {
+                    Scope::BuiltIn => "built-in".into(),
+                    Scope::Skin => "skin".into(),
+                    Scope::Contribution(provider) => format!("contribution:{provider}"),
+                },
+                temporary: spec.about.scope.temporary(),
+                capability: spec.about.capability.clone(),
+                unavailable_owner: spec.about.unavailable_owner.as_ref().map(|owner| owner.to_string()),
+            })
+            .collect()
+    }
+
+    /// The one entry a key, a control and a sequence arrive at: the command exists, its condition holds and
+    /// the arguments are what it takes. The handler comes back for the caller to run once the table is released.
+    pub fn admit(&self, invocation: &Invocation, context: &Context) -> Result<Handler, CommandError> {
         let handler = self.handler(&invocation.command, context)?;
+        let spec = self.spec(&invocation.command).expect("a command with a handler has a spec");
+        spec.about
+            .args
+            .check(&invocation.args)
+            .map_err(|reason| CommandError::BadArguments(invocation.command.clone(), reason))?;
+        Ok(handler)
+    }
+
+    pub fn run(&self, invocation: &Invocation, context: &Context) -> Result<(), CommandError> {
+        let handler = self.admit(invocation, context)?;
         handler(invocation).map_err(CommandError::Refused)
     }
 
@@ -951,6 +1220,7 @@ mod tests {
                 label: "Undo".into(),
                 enabled: When::parse("!editing").unwrap(),
                 state: None,
+                about: About::default(),
             },
             |_| Ok(()),
         );
@@ -1012,6 +1282,8 @@ mod tests {
                     label: label.into(),
                     enabled,
                     state: None,
+                    // The fixture's handler reads its argument.
+                    about: About { args: Args::Any, ..About::default() },
                 },
                 move |call| {
                     if call.args == serde_json::json!("refuse") {
@@ -1242,6 +1514,7 @@ mod tests {
             label: id.into(),
             enabled: When::parse("mode:ready && writable").unwrap(),
             state: Some(binding),
+            about: About::default(),
         }
     }
 
@@ -1346,5 +1619,122 @@ mod tests {
         let plain = CommandSpec { state: None, ..bold.clone() };
         let state = plain.state(&ready, &facts(Fact::Pending, Fact::Pending, Fact::Known(protected)));
         assert_eq!((state.enabled, state.checked, state.value), (true, Reading::Unsupported, Reading::Unsupported));
+    }
+
+    fn plain(id: &'static str) -> CommandSpec {
+        CommandSpec { id: CommandId::new(id), label: id.into(), enabled: When::ALWAYS, state: None, about: About::default() }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_oqro6__arguments_are_checked_before_the_handler_at_the_one_entry() {
+        use serde_json::json;
+        let ran = Rc::new(std::cell::Cell::new(0));
+        let mut table = CommandTable::default();
+        let count = |ran: &Rc<std::cell::Cell<u32>>| {
+            let ran = ran.clone();
+            move |_: &Invocation| {
+                ran.set(ran.get() + 1);
+                Ok(())
+            }
+        };
+        table.register(plain("a.none"), count(&ran));
+        table.register(plain("a.any").args(Args::Any), count(&ran));
+        table.register(plain("a.flag").args(Args::Schema(json!({ "type": "boolean" }))), count(&ran));
+        let shape = json!({
+            "type": ["null", "object"],
+            "properties": { "to": { "type": "string", "enum": ["left", "right"] }, "count": { "type": "integer" } },
+            "required": ["to"],
+            "additionalProperties": false,
+        });
+        table.register(plain("a.move").args(Args::Schema(shape)), count(&ran));
+        let ready = context("classic", InputMode::Ready);
+        let run = |id: &'static str, args| table.run(&Invocation { command: CommandId::new(id), args }, &ready);
+        let bad = |id: &'static str, reason: &str| Err(CommandError::BadArguments(CommandId::new(id), reason.into()));
+
+        assert_eq!(run("a.none", json!(null)), Ok(()));
+        assert_eq!(run("a.none", json!(true)), bad("a.none", "it takes no arguments"));
+        assert_eq!(run("a.any", json!({ "x": [1, 2] })), Ok(()));
+        assert_eq!(run("a.flag", json!(false)), Ok(()));
+        assert_eq!(run("a.flag", json!("yes")), bad("a.flag", "arguments must be boolean"));
+        assert_eq!(run("a.flag", json!(null)), bad("a.flag", "arguments must be boolean"));
+        assert_eq!(run("a.move", json!(null)), Ok(()));
+        assert_eq!(run("a.move", json!({ "to": "left", "count": 2 })), Ok(()));
+        assert_eq!(run("a.move", json!({ "count": 2 })), bad("a.move", "arguments needs to"));
+        assert_eq!(run("a.move", json!({ "to": "up" })), bad("a.move", "arguments.to is not one of the allowed values"));
+        assert_eq!(run("a.move", json!({ "to": "left", "count": 1.5 })), bad("a.move", "arguments.count must be integer"));
+        assert_eq!(run("a.move", json!({ "to": "left", "speed": 1 })), bad("a.move", "arguments has no member speed"));
+        assert_eq!(run("a.move", json!([])), bad("a.move", "arguments must be null or object"));
+        // Five good runs, and not one of the refused ones reached a handler.
+        assert_eq!(ran.get(), 5);
+        // The exported schema: null for none, an empty schema for any JSON.
+        let keymap = Keymap::default();
+        let schemas: Vec<_> = table.describe(&keymap).into_iter().map(|command| (command.id, command.args_schema)).collect();
+        assert_eq!(schemas[0], ("a.any".to_owned(), json!({})));
+        assert_eq!(schemas[1], ("a.flag".to_owned(), json!({ "type": "boolean" })));
+        assert_eq!(schemas[3], ("a.none".to_owned(), json!(null)));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_oqro6__the_table_lists_each_command_once_with_its_chords_scope_and_office_ids() {
+        let mut table = CommandTable::default();
+        let mut keymap = Keymap::default();
+        let ok = |_: &Invocation| Ok(());
+        let mut bold = bound("grid.bold", StateBinding::Bold);
+        bold.about.office = vec!["Bold".into()];
+        let mut heavy = plain("report.heavy");
+        heavy.about.office = vec!["Bold".into(), "FontBold".into()];
+        heavy.about.scope = Scope::Contribution("acme".into());
+        heavy.about.unavailable_owner = Some("dc-x".into());
+        table.register(heavy, ok);
+        table.register(plain("view.map"), ok);
+        table.register(bold, ok);
+        keymap.bind(Layer::View, When::parse("view:classic && mode:ready && !editing").unwrap(), "Ctrl+b", CommandId::new("grid.bold"));
+        keymap.bind(Layer::View, When::view("classic"), "Ctrl+2", CommandId::new("grid.bold"));
+        table.register_sequence("skin.tidy", "Tidy", vec![Invocation::of(CommandId::new("grid.bold"))], |_| Ok(())).unwrap();
+
+        let listed = table.describe(&keymap);
+        assert_eq!(listed.iter().map(|command| command.id.as_str()).collect::<Vec<_>>(), ["grid.bold", "report.heavy", "skin.tidy", "view.map"]);
+        assert_eq!(table.iter().count(), 4);
+        let bold = &listed[0];
+        assert_eq!(bold.enabled_when, "mode:ready && writable");
+        assert_eq!(bold.state_binding.as_deref(), Some("bold"));
+        assert_eq!(bold.id_mso, ["Bold"]);
+        assert_eq!(
+            bold.chords,
+            [
+                ChordDescriptor { chord: "Ctrl+B".into(), when: "view:classic && mode:ready && !editing".into(), layer: "view" },
+                ChordDescriptor { chord: "Ctrl+2".into(), when: "view:classic".into(), layer: "view" },
+            ]
+        );
+        assert_eq!((bold.scope.as_str(), bold.temporary), ("built-in", false));
+        assert_eq!((listed[1].scope.as_str(), listed[1].temporary, listed[1].unavailable_owner.as_deref()), ("contribution:acme", true, Some("dc-x")));
+        assert_eq!((listed[2].scope.as_str(), listed[2].temporary, listed[2].enabled_when.as_str()), ("skin", true, ""));
+        assert!(listed[3].id_mso.is_empty() && listed[3].chords.is_empty());
+        // The JSON has the Office spelling, and nothing of a handler.
+        let json = serde_json::to_value(&listed[0]).unwrap();
+        assert_eq!(json["idMso"], serde_json::json!(["Bold"]));
+        assert_eq!(json.as_object().unwrap().len(), 12);
+
+        // Two commands name Bold: the first in order of ID stands for it.
+        assert_eq!(table.for_office("Bold").map(|spec| spec.id.as_str()), Some("grid.bold"));
+        assert_eq!(table.for_office("FontBold").map(|spec| spec.id.as_str()), Some("report.heavy"));
+        assert!(table.for_office("Italic").is_none());
+        // What a provider or a skin added goes with it.
+        assert_eq!(table.remove_contributions("acme"), 1);
+        assert_eq!(table.remove_contributions("acme"), 0);
+        table.clear_skin_sequences();
+        assert_eq!(table.iter().map(|spec| spec.id.as_str()).collect::<Vec<_>>(), ["grid.bold", "view.map"]);
+        assert!(table.for_office("FontBold").is_none());
+    }
+
+    /// Native-only: a panic is the visible failure, and the browser test runner cannot expect one.
+    #[test]
+    #[should_panic(expected = "command grid.bold registered twice")]
+    fn dc_oqro6__a_second_registration_of_one_id_fails_loudly() {
+        let mut table = CommandTable::default();
+        table.register(plain("grid.bold"), |_| Ok(()));
+        table.register(plain("grid.bold"), |_| Ok(()));
     }
 }

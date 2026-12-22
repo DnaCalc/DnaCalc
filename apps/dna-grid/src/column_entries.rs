@@ -277,6 +277,7 @@ pub(super) fn commands(view: &ViewId, session: Session) -> Vec<ViewCommand> {
             &["Enter", "Space"],
             move |invocation| apply(session, invocation),
         )
+            .args(dna_kit::commands::Args::Any)
         .when("mode:ready && writable")
         .in_component(COMPONENT),
         ViewCommand::new(

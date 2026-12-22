@@ -26,7 +26,8 @@ impl MacroCard {
             error: RwSignal::new(None),
         };
         session.register(
-            super::spec(COMMAND, "Run macro…", "!editing"),
+            super::spec(COMMAND, "Run macro…", "!editing")
+                .args(dna_kit::commands::Args::Schema(serde_json::json!({ "type": ["null", "string"] }))),
             move |invocation| {
                 let procedure: Option<String> = serde_json::from_value(invocation.args.clone())
                     .map_err(|_| "Enter a procedure as Module.Procedure.")?;

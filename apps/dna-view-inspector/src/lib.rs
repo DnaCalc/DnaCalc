@@ -184,7 +184,8 @@ impl View for Inspector {
                     *held = (*held != Some(target)).then_some(target);
                 });
                 Ok(())
-            }),
+            })
+            .args(dna_kit::commands::Args::Any),
             ViewCommand::global("inspector.refresh-pivot", "Refresh PivotTable", &["Alt+F5"], move |invocation| {
                 let (at, expected) = if invocation.args.is_null() {
                     let at = session.active().ok_or("Choose a cell in a PivotTable.")?;
@@ -204,7 +205,8 @@ impl View for Inspector {
                     changes: vec![Change::Model(ModelChange::RefreshPivot { at, expected })],
                 });
                 Ok(())
-            }).when("writable && !editing"),
+            })
+            .args(dna_kit::commands::Args::Any).when("writable && !editing"),
             ViewCommand::global(
                 "inspector.calculate-observed",
                 "Calculate and record order",
@@ -230,7 +232,8 @@ impl View for Inspector {
                     session.select_cell(at);
                     Ok(())
                 },
-            ),
+            )
+            .args(dna_kit::commands::Args::Any),
             ViewCommand::global(
                 "inspector.back",
                 "Previous inspected cell",
@@ -411,7 +414,8 @@ fn trace_commands(session: Session) -> Vec<ViewCommand> {
                 }
                 Ok(())
             },
-        ).when("!editing"),
+        )
+            .args(dna_kit::commands::Args::Any).when("!editing"),
         ViewCommand::global(
             "inspector.trace",
             "Trace contributions",
@@ -445,7 +449,8 @@ fn trace_commands(session: Session) -> Vec<ViewCommand> {
                 }));
                 Ok(())
             },
-        ),
+        )
+            .args(dna_kit::commands::Args::Any),
         ViewCommand::global(
             "inspector.filter-page",
             "Change Trace rows",
@@ -460,7 +465,8 @@ fn trace_commands(session: Session) -> Vec<ViewCommand> {
                 });
                 Ok(())
             },
-        ),
+        )
+            .args(dna_kit::commands::Args::Any),
         ViewCommand::global(
             "inspector.clear-filter",
             "Clear Trace filter",
@@ -481,6 +487,7 @@ fn trace_commands(session: Session) -> Vec<ViewCommand> {
                 preview_repair(session, at, expected_old, new_text, stamp, None)
             },
         )
+            .args(dna_kit::commands::Args::Any)
         .when("!editing && writable"),
         ViewCommand::global(
             "inspector.repair-run",
@@ -493,6 +500,7 @@ fn trace_commands(session: Session) -> Vec<ViewCommand> {
                 preview_repair(session, at, expected_old, new_text, stamp, Some(extent))
             },
         )
+            .args(dna_kit::commands::Args::Any)
         .when("!editing && writable"),
     ]
 }

@@ -20,7 +20,7 @@ use calc_skin::{
 use dna_skin_runtime::Live;
 use dna_skin_runtime::client::{Changes, Client, EditSession, EditSurface, Seam, Watch, WatchKey, PAGE_BUDGET};
 use dna_skin_runtime::commands::{
-    Chord, CommandError, CommandId, CommandSpec, CommandState, CommandTable, Context, Fact, InputMode, Invocation,
+    Chord, CommandDescriptor, CommandError, CommandId, CommandSpec, CommandState, CommandTable, Context, Fact, InputMode, Invocation,
     KeyInput, KeyTip, KeyTipAction, Keymap, Layer, Resolution, StateFacts, When,
 };
 use leptos::prelude::*;
@@ -1565,6 +1565,32 @@ impl Session {
         Some(self.state_of(&spec, true))
     }
 
+    /// The whole command table as it stands after every registration: each command once, in order of ID, with
+    /// its arguments, condition, chords and Office IDs. It is the same for every workbook and holds no handler.
+    pub fn command_descriptors(self) -> Vec<CommandDescriptor> {
+        let inner = self.inner();
+        inner.commands.borrow().describe(&inner.keymap.borrow())
+    }
+
+    /// The live state of every command for this session's selection, asked for when wanted. It is apart from
+    /// the static table: this one reads the workbook.
+    pub fn command_states(self) -> Vec<(CommandId, CommandState)> {
+        let specs: Vec<CommandSpec> = self.inner().commands.borrow().iter().cloned().collect();
+        self.view.track();
+        self.mode();
+        specs.into_iter().map(|spec| (spec.id.clone(), self.state_of(&spec, true))).collect()
+    }
+
+    /// The command an Office control ID (`idMso`) stands for.
+    pub fn command_for_office(self, id_mso: &str) -> Option<CommandId> {
+        self.inner().commands.borrow().for_office(id_mso).map(|spec| spec.id.clone())
+    }
+
+    /// Removes the commands a provider contributed. Returns how many went.
+    pub fn remove_contributed_commands(self, provider: &str) -> usize {
+        self.inner().commands.borrow_mut().remove_contributions(provider)
+    }
+
     /// `aim` moves the shared watches to the current selection and tracks them; without it the watches are
     /// read where they are, and count only if they are for the current selection.
     fn state_of(self, spec: &CommandSpec, aim: bool) -> CommandState {
@@ -1933,7 +1959,7 @@ impl Session {
         let handler = inner
             .commands
             .borrow()
-            .handler(&invocation.command, &self.context());
+            .admit(invocation, &self.context());
         // The state every surface shows is read again here, so a key or a sequence meets the same answer a
         // greyed-out control gives. The table is released before the handler runs.
         let bound = inner.commands.borrow().spec(&invocation.command).filter(|spec| spec.state.is_some()).cloned();
@@ -1959,6 +1985,12 @@ impl Session {
                 let commands = commands.commands.borrow();
                 let label = commands.spec(id).map_or(id.as_str(), |spec| &spec.label);
                 format!("{label} is not available now.")
+            }
+            CommandError::BadArguments(id, reason) => {
+                let commands = self.inner();
+                let commands = commands.commands.borrow();
+                let label = commands.spec(id).map_or(id.as_str(), |spec| &spec.label);
+                format!("{label} was not run: {reason}.")
             }
             CommandError::Refused(text) => text.clone(),
         }

@@ -1093,6 +1093,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             session.select_special(query::SpecialCellsOf { areas, active, kind });
             Ok(())
         })
+            .args(dna_kit::commands::Args::Any)
         .when("mode:ready")
     };
     let fill = |id, label, chords: &[&'static str], direction| {
@@ -1222,6 +1223,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         ViewCommand::new(view, id, label, &[], move |invocation| {
             autofit::fit(session, rows, label, &invocation.args)
         })
+            .args(dna_kit::commands::Args::Any)
             .when("mode:ready && writable")
     };
     let border = |id, label, chords: &[&'static str], change: fn(Area) -> ModelChange| {
@@ -1257,10 +1259,18 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             (!matches!(id, "grid.format-date" | "grid.format-time" | "grid.format-currency")).then(|| code.into()),
         ))
     };
-    let format_toggle = |id, label, chords: &[&'static str], binding, toggle| {
+    let format_toggle = |id: &'static str, label, chords: &[&'static str], binding, toggle| {
         ViewCommand::new(view, id, label, chords, move |_| toggle_cell_format(session, label, toggle))
             .when("mode:ready && writable")
             .state(binding)
+            .office(match id {
+                "grid.bold" => &["Bold"],
+                "grid.italic" => &["Italic"],
+                "grid.underline" => &["Underline"],
+                "grid.strikethrough" => &["Strikethrough"],
+                "grid.wrap-text" => &["WrapText"],
+                _ => &[],
+            })
     };
     let mut commands = vec![
         navigation("grid.move-down", "Move down", "ArrowDown", Direction::Down, false, false),
@@ -1290,18 +1300,22 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         ViewCommand::new(view, "grid.fill-handle", "Fill Handle", &[], move |invocation| {
             fill_handle::commit(session, invocation)
         })
+            .args(dna_kit::commands::Args::Any)
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.move-range", "Move Selected Cells", &[], move |invocation| {
             range_drag::commit(session, invocation, false)
         })
+            .args(dna_kit::commands::Args::Any)
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.copy-range", "Copy Selected Cells", &[], move |invocation| {
             range_drag::commit(session, invocation, true)
         })
+            .args(dna_kit::commands::Args::Any)
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.insert-range", "Insert Selected Cells", &[], move |invocation| {
             range_drag::commit_insert(session, invocation)
         })
+            .args(dna_kit::commands::Args::Any)
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.cell-dragging-on", "Enable Fill Handle and Cell Drag-and-Drop", &[], move |_| {
             preferences::cell_dragging(session).set(true);
@@ -1350,14 +1364,17 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         ViewCommand::new(view, "grid.select-heading", "Select Worksheet from Header", &[], move |invocation| {
             select_heading(session, &invocation.args)
         })
+            .args(dna_kit::commands::Args::Any)
         .when("mode:ready"),
         ViewCommand::new(view, "grid.toggle-checkbox", "Toggle Linked Worksheet Checkbox", &[], move |invocation| {
             objects::toggle_checkbox(session, invocation)
         })
+            .args(dna_kit::commands::Args::Any)
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.select-object", "Select Worksheet Object", &[], move |invocation| {
             objects::select(session, invocation)
         })
+            .args(dna_kit::commands::Args::Any)
         .when("!editing"),
         ViewCommand::new(view, "grid.first-object", "Select First Worksheet Object", &["Ctrl+Alt+5"], move |_| {
             objects::traverse(session, objects::Traversal::First)
@@ -1570,7 +1587,8 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             tab_run.set_value(None);
             extend_selection(session, at);
             Ok(())
-        }).when("mode:ready"),
+        })
+            .args(dna_kit::commands::Args::Any).when("mode:ready"),
         ViewCommand::new(view, "grid.clear-contents", "Clear Contents", &["Delete"], move |_| {
             let areas = selected_areas(session);
             let stamp = session.stamp().filter(|_| !areas.is_empty())
@@ -1604,6 +1622,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         ViewCommand::new(view, "grid.resize-axis", "Resize a worksheet row or column", &[], move |invocation| {
             axis_resize::commit(session, invocation)
         })
+            .args(dna_kit::commands::Args::Any)
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.toggle-gridlines", "Toggle Gridlines", &[], move |_| {
             let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {

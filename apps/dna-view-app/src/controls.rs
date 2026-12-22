@@ -58,7 +58,8 @@ pub(super) fn commands(state: State, view: &ViewId) -> Vec<ViewCommand> {
             part: id.into(),
         }));
         Ok(())
-    });
+    })
+            .args(dna_kit::commands::Args::Any);
     let label = ViewCommand::new(
         view,
         "forms.label-part",
@@ -80,6 +81,7 @@ pub(super) fn commands(state: State, view: &ViewId) -> Vec<ViewCommand> {
             })
         },
     )
+            .args(dna_kit::commands::Args::Any)
     .when("writable");
     let shift = |id, label, offset| {
         ViewCommand::new(view, id, label, &[], move |_| {
