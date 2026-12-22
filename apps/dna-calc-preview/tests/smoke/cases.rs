@@ -22575,6 +22575,39 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    Case {
+        name: "Classic's Page Layout tab writes the page setup and shows it",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Ribbon("p", &["p-o", "p-o-l"]),
+            Action::Wait(Check::Js("one edit turned the page", "__dnaProbe().stamp.model === 1")),
+            Action::Ribbon("p", &["p-o"]),
+            Action::Wait(Check::Attr("[data-node='p-o-l']", "aria-checked", "true")),
+            Action::Wait(Check::Attr("[data-node='p-o-p']", "aria-checked", "false")),
+            Action::Click("[data-node='p-o']"),
+            Action::Ribbon("p", &["p-m", "p-m-narrow"]),
+            Action::Ribbon("p", &["p-z", "p-z-9"]),
+            Action::Wait(Check::Js("margins and paper are an edit each", "__dnaProbe().stamp.model === 3")),
+            Action::Window(1900, 1000),
+            Action::Choose("[data-node-choices$='PageScaleToFitWidth']", "1 page"),
+            Action::Wait(Check::Value("[data-node$='PageScaleToFitWidth']", "1 page")),
+            Action::Wait(Check::Value("[data-node$='PageScaleToFitHeight']", "Automatic")),
+            Action::Choose("[data-node-choices$='PageScaleToFitScale']", "75%"),
+            Action::Wait(Check::Value("[data-node$='PageScaleToFitScale']", "75%")),
+            Action::Wait(Check::Value("[data-node$='PageScaleToFitWidth']", "Automatic")),
+            Action::Click("[data-node$='SheetPrintGridlines']"),
+            Action::Wait(Check::Attr("[data-node$='SheetPrintGridlines']", "aria-pressed", "true")),
+            Action::Click("[data-node$='SheetPrintHeadings']"),
+            Action::Wait(Check::Attr("[data-node$='SheetPrintHeadings']", "aria-pressed", "true")),
+            Action::Wait(Check::Js("seven edits in all", "__dnaProbe().stamp.model === 7")),
+            Action::Click("[data-node='p-m']"),
+            Action::Click("[data-node='p-m-a']"),
+            Action::Wait(Check::Rendered("[data-dialog='page-setup'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='margins.left']", "0.25")),
+            Action::Click("dialog-cancel"),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
     // U0.11, dc-7z17s: Excel's dialogs and what protection lets a person do (docs/research/protection-2026-12-22).
     Case {
         name: "a sheet and the workbook's structure are protected and unprotected in Excel's dialogs",
@@ -22654,7 +22687,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 590;
+const DIALOG_CASES: usize = 591;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -27175,5 +27208,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("agentic-chat", 586),
     dialog_single_case("agentic-speech", 587),
     dialog_single_case("classic-theme-colors", 588),
-    dialog_single_case("classic-protection", 589),
+    dialog_single_case("classic-page-layout", 589),
+    dialog_single_case("classic-protection", 590),
 ];

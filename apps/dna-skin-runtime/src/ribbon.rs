@@ -874,7 +874,7 @@ mod tests {
         assert_eq!(profile.command_for("dna:grid.flash-fill"), None, "a local identifier is not an Office one");
         assert_eq!(profile.command_for("PasteValues"), Some("classic.paste-values"));
         assert_eq!(profile.office_ids().get("grid.bold"), Some(&vec!["Bold".to_owned()]));
-        assert_eq!(profile.office_ids().len(), 188);
+        assert_eq!(profile.office_ids().len(), 196);
         let font: Vec<_> = resolved.nodes("home-font").into_iter().map(|node| (node.id, node.kind, node.command)).collect();
         assert_eq!(font, [
             ("TabHome.GroupFont.Font".to_owned(), NodeKind::Combo, Some("grid.font-name".to_owned())),
@@ -1028,15 +1028,15 @@ mod tests {
         assert_eq!(tabs.iter().filter(|path| !ours(path)).cloned().collect::<Vec<_>>(), published["tabs"]);
         // What the profile adds to the tabs: the choices of galleries, which the list does not open, and ours. Each
         // color menu holds its default and the ten standard colors.
-        // Icon Sets lists the 17 standard sets.
-        let colors = |path: &&str| ["dna:fill-color.", "dna:font-color.", "dna:tab-color.", "dna:icon-set."].iter().any(|list| path.starts_with(list));
+        // Icon Sets lists the 17 standard sets, and Size ten papers.
+        let colors = |path: &&str| ["dna:fill-color.", "dna:font-color.", "dna:tab-color.", "dna:icon-set.", "dna:paper."].iter().any(|list| path.starts_with(list));
         let (palette, added): (Vec<_>, Vec<_>) =
             tabs.iter().filter(|path| ours(path)).map(|path| path.rsplit('/').next().unwrap()).partition(colors);
-        assert_eq!(palette.len(), 33 + 17);
+        assert_eq!(palette.len(), 33 + 17 + 10);
         assert_eq!(added, [
             "PasteValues", "PasteFormulas", "PasteTranspose", "PasteValuesAndNumberFormatting", "PasteFormulasAndNumberFormatting",
-            "PasteFormatting", "PasteNoBorders", "PasteLink", "FreezePanes",
-            "FreezeTopRow", "FreezeFirstColumn", "dna:studio.open",
+            "PasteFormatting", "PasteNoBorders", "PasteLink", "dna:margins.normal", "dna:margins.wide", "dna:margins.narrow",
+            "dna:page.portrait", "dna:page.landscape", "FreezePanes", "FreezeTopRow", "FreezeFirstColumn", "dna:studio.open",
         ]);
         // A tab set is a section, so its tabs begin the path here.
         let sets: Vec<_> = published["contextual"].iter().filter_map(|path| path.split_once('/').map(|(_, path)| path.to_owned())).collect();

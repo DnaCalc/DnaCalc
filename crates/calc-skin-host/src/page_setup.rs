@@ -37,9 +37,8 @@ pub(crate) fn print_titles(host: &calc_host::HostState, sheet: calc_host::value:
 }
 
 /// Every setting of the sheet, with Excel's default where the file states none.
-pub(crate) fn facts(state: &State, sheet: Sheet) -> Result<PageSettings, Refusal> {
-    let held = state.session(); let host = held.host();
-    let id = crate::query::checked_sheet(host, sheet)?;
+/// The settings that the Page Layout tab shows.
+pub(crate) fn layout(host: &calc_host::HostState, id: calc_host::value::SheetId) -> PageSettings {
     let setup = host.model().definitions().page_setup(id);
     let get = |section: &str, name: &str| setup.get(section, name);
     let number = |section: &str, name: &str| get(section, name).and_then(|text| text.parse::<f64>().ok());
@@ -49,14 +48,7 @@ pub(crate) fn facts(state: &State, sheet: Sheet) -> Result<PageSettings, Refusal
         Some(count) => Some(count),
         None => Some(1),
     };
-    let header = |name: &str| setup.headers.get(name).map(|text| text.to_string_lossy()).unwrap_or_default();
-    let breaks = |rows| {
-        let mut lines: Vec<_> = calc_host::print_members::manual_breaks(&setup, rows)
-            .into_iter().map(|b| b.id + 1).collect();
-        lines.dedup();
-        Some(lines)
-    };
-    Ok(PageSettings {
+    PageSettings {
         orientation: Some(if get("pageSetup", "orientation") == Some("landscape") {
             PageOrientation::Landscape
         } else {
@@ -73,11 +65,6 @@ pub(crate) fn facts(state: &State, sheet: Sheet) -> Result<PageSettings, Refusal
         } else {
             Some(get("pageSetup", "paperSize").and_then(|text| text.parse().ok()).unwrap_or(1))
         },
-        first_page_number: Some(if flag(get("pageSetup", "useFirstPageNumber"), false) {
-            FirstPageNumber::Number(get("pageSetup", "firstPageNumber").and_then(|text| text.parse().ok()).unwrap_or(1))
-        } else {
-            FirstPageNumber::Auto
-        }),
         margins: Some(PageMargins {
             top: number("pageMargins", "top").unwrap_or(PageMargins::NORMAL.top),
             bottom: number("pageMargins", "bottom").unwrap_or(PageMargins::NORMAL.bottom),
@@ -85,6 +72,30 @@ pub(crate) fn facts(state: &State, sheet: Sheet) -> Result<PageSettings, Refusal
             right: number("pageMargins", "right").unwrap_or(PageMargins::NORMAL.right),
             header: number("pageMargins", "header").unwrap_or(PageMargins::NORMAL.header),
             footer: number("pageMargins", "footer").unwrap_or(PageMargins::NORMAL.footer),
+        }),
+        gridlines: Some(flag(get("printOptions", "gridLines"), false) && flag(get("printOptions", "gridLinesSet"), true)),
+        headings: Some(flag(get("printOptions", "headings"), false)),
+        ..Default::default()
+    }
+}
+
+pub(crate) fn facts(state: &State, sheet: Sheet) -> Result<PageSettings, Refusal> {
+    let held = state.session(); let host = held.host();
+    let id = crate::query::checked_sheet(host, sheet)?;
+    let setup = host.model().definitions().page_setup(id);
+    let get = |section: &str, name: &str| setup.get(section, name);
+    let header = |name: &str| setup.headers.get(name).map(|text| text.to_string_lossy()).unwrap_or_default();
+    let breaks = |rows| {
+        let mut lines: Vec<_> = calc_host::print_members::manual_breaks(&setup, rows)
+            .into_iter().map(|b| b.id + 1).collect();
+        lines.dedup();
+        Some(lines)
+    };
+    Ok(PageSettings {
+        first_page_number: Some(if flag(get("pageSetup", "useFirstPageNumber"), false) {
+            FirstPageNumber::Number(get("pageSetup", "firstPageNumber").and_then(|text| text.parse().ok()).unwrap_or(1))
+        } else {
+            FirstPageNumber::Auto
         }),
         center_horizontally: Some(flag(get("printOptions", "horizontalCentered"), false)),
         center_vertically: Some(flag(get("printOptions", "verticalCentered"), false)),
@@ -102,10 +113,8 @@ pub(crate) fn facts(state: &State, sheet: Sheet) -> Result<PageSettings, Refusal
         align_with_margins: Some(flag(get("headerFooter", "alignWithMargins"), true)),
         print_area: Some(print_area(host, id)),
         print_titles: Some(print_titles(host, id)),
-        gridlines: Some(flag(get("printOptions", "gridLines"), false) && flag(get("printOptions", "gridLinesSet"), true)),
         black_and_white: Some(flag(get("pageSetup", "blackAndWhite"), false)),
         draft_quality: Some(flag(get("pageSetup", "draft"), false)),
-        headings: Some(flag(get("printOptions", "headings"), false)),
         comments: Some(match get("pageSetup", "cellComments") {
             Some("atEnd") => PrintComments::AtEndOfSheet,
             Some("asDisplayed") => PrintComments::AsDisplayed,
@@ -122,6 +131,7 @@ pub(crate) fn facts(state: &State, sheet: Sheet) -> Result<PageSettings, Refusal
         } else {
             PageOrder::DownThenOver
         }),
+        ..layout(host, id)
     })
 }
 

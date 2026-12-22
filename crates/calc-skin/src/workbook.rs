@@ -630,6 +630,10 @@ pub struct WorksheetGeometry {
     /// The workbook's drawing visibility when Excel saves `showObjects="none"`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hide_drawing_objects: bool,
+    /// What the Page Layout tab shows of the page setup: orientation, scaling, paper, margins, and whether grid
+    /// lines and headings are printed. The other settings are left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<Box<crate::PageSettings>>,
     /// The sheet view's outline symbols flag (Ctrl+8); `None` means shown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_outline_symbols: Option<bool>,

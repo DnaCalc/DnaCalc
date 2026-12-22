@@ -9,7 +9,7 @@
 //! component, the active skin, the active view's profile, the shell. A skin can bind any chord
 //! except a safety key, and every binding that changes what the view's profile does is counted.
 
-use calc_skin::{
+use calc_skin::{PageMargins, PageOrientation, PageScaling, PageSettings, 
     CellFormatFacts, EditPermissions, HorizontalAlignment, KeyBinding, Stamp, TextOrientation, UnderlineStyle,
     VerticalAlignment, ViewId, WorksheetGeometry,
 };
@@ -955,6 +955,83 @@ pub enum StateBinding {
     SheetProtected,
     /// Checked while the workbook's structure is protected.
     StructureProtected,
+    Page(PageState),
+}
+
+/// The entries of the Margins menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarginPreset {
+    Normal,
+    Wide,
+    Narrow,
+}
+
+impl MarginPreset {
+    pub fn margins(self) -> PageMargins {
+        match self {
+            Self::Normal => PageMargins::NORMAL,
+            Self::Wide => PageMargins::WIDE,
+            Self::Narrow => PageMargins::NARROW,
+        }
+    }
+}
+
+/// What a command shows of the sheet's page setup.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PageState {
+    /// Checked when the pages stand this way, or have these margins.
+    Orientation(PageOrientation),
+    Margins(MarginPreset),
+    /// The paper's code as its value.
+    Paper,
+    /// The pages the printout is fitted to: `auto` or their number.
+    Wide,
+    Tall,
+    /// The scale in percent.
+    Scale,
+    /// Checked when these are printed.
+    Gridlines,
+    Headings,
+}
+
+impl PageState {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Orientation(PageOrientation::Portrait) => "page-portrait",
+            Self::Orientation(PageOrientation::Landscape) => "page-landscape",
+            Self::Margins(MarginPreset::Normal) => "page-margins-normal",
+            Self::Margins(MarginPreset::Wide) => "page-margins-wide",
+            Self::Margins(MarginPreset::Narrow) => "page-margins-narrow",
+            Self::Paper => "page-paper",
+            Self::Wide => "page-wide",
+            Self::Tall => "page-tall",
+            Self::Scale => "page-scale",
+            Self::Gridlines => "print-gridlines",
+            Self::Headings => "print-headings",
+        }
+    }
+
+    fn checked(self, page: &PageSettings) -> Option<bool> {
+        match self {
+            Self::Orientation(to) => page.orientation.map(|now| now == to),
+            Self::Margins(to) => page.margins.map(|now| now == to.margins()),
+            Self::Gridlines => page.gridlines,
+            Self::Headings => page.headings,
+            Self::Paper | Self::Wide | Self::Tall | Self::Scale => None,
+        }
+    }
+
+    fn value(self, page: &PageSettings) -> Option<StateValue> {
+        let pages = |count: Option<u16>| StateValue::Text(count.map_or_else(|| "auto".into(), |count| count.to_string()));
+        match (self, page.scaling) {
+            (Self::Paper, _) => page.paper_size.map(|code| StateValue::Text(code.to_string())),
+            (Self::Wide, Some(PageScaling::FitTo { wide, .. })) => Some(pages(wide)),
+            (Self::Tall, Some(PageScaling::FitTo { tall, .. })) => Some(pages(tall)),
+            (Self::Wide | Self::Tall, Some(PageScaling::AdjustTo(_))) => Some(pages(None)),
+            (Self::Scale, Some(PageScaling::AdjustTo(percent))) => Some(StateValue::Number(f64::from(percent))),
+            _ => None,
+        }
+    }
 }
 
 impl StateBinding {
@@ -980,12 +1057,13 @@ impl StateBinding {
             Self::Zoom => "zoom".into(),
             Self::SheetProtected => "sheet-protected".into(),
             Self::StructureProtected => "structure-protected".into(),
+            Self::Page(state) => state.key().into(),
         }
     }
 
     /// The command changes cell formats, so it needs the selection's format permission.
     pub fn formats(&self) -> bool {
-        !matches!(self, Self::Freeze | Self::Gridlines | Self::Zoom | Self::SheetProtected | Self::StructureProtected)
+        !matches!(self, Self::Freeze | Self::Gridlines | Self::Zoom | Self::SheetProtected | Self::StructureProtected | Self::Page(_))
     }
 }
 
@@ -1164,6 +1242,11 @@ impl CommandSpec {
                 state.caption = facts.sheet_protected.then_some("Unprotect Sheet...");
             }
             StateBinding::StructureProtected => state.checked = Reading::Known(facts.structure_protected),
+            StateBinding::Page(page) => {
+                let settings = || match facts.geometry { Fact::Known(geometry) => geometry.page.as_deref(), _ => None };
+                state.checked = Reading::of(&facts.geometry, || settings().and_then(|settings| page.checked(settings)));
+                state.value = Reading::of(&facts.geometry, || settings().and_then(|settings| page.value(settings)));
+            }
             StateBinding::Zoom => {
                 state.value = Reading::of(&facts.geometry, || match facts.geometry {
                     Fact::Known(geometry) => Some(StateValue::Number(f64::from(geometry.zoom))),
