@@ -22033,7 +22033,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Ribbon("h", &["h-b"]),
             Action::Wait(Check::Js("six edits", "__dnaProbe().stamp.model === 6")),
             Action::Wait(Check::Js("E4 has the borders of C2",
-                "(() => { const look = cell => getComputedStyle(document.querySelector(`[data-cell=${cell}]`)).backgroundImage; return look('E4') !== 'none' && look('E4') === look('C2'); })()")),
+                "(() => { const line = cell => { const style = getComputedStyle(document.querySelector(`[data-cell=${cell}]`)); return style.borderBlockEndColor + style.borderInlineEndColor; }; return line('E4') === line('C2') && line('E4') !== line('G6'); })()")),
             Action::Ribbon("h", &["TabHome.GroupAlignmentExcel.AlignTopExcel"]),
             Action::Wait(Check::Attr("[data-node='TabHome.GroupAlignmentExcel.AlignTopExcel']", "aria-pressed", "true")),
         ],

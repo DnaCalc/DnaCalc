@@ -116,6 +116,13 @@
    "command": "grid.right-border",
    "image": "border-right"
   },
+  "BorderStyle": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-coi23",
+    "reason": "Not modelled yet"
+   }
+  },
   "BorderThickBottom": {
    "kind": "button",
    "command": "grid.thick-bottom-border",
