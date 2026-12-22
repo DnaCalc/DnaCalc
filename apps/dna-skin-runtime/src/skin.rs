@@ -1,8 +1,9 @@
 //! Portable validation for declarative skins and pages.
 
-use crate::blocks::{Blocks, Placement};
+use crate::blocks::{Blocks, Fault, Placement};
 use crate::commands::{Keymap, KeymapError};
-use calc_skin::{Arrangement, Bound, Page, SkinManifest, ViewId};
+use crate::view::{self, Known};
+use calc_skin::{Arrangement, Bound, Page, PageNode, SkinManifest, ThemeSettings, ViewId, ViewManifest};
 use dna_strand::theme::{Density, Theme};
 use dna_strand::{ContrastReading, ResolvedTheme, SANCTIONED_PAIRS, ThemeError};
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,6 +13,7 @@ pub enum Document {
     Skin(Box<SkinManifest>),
     Page(Page),
     Arrangement(Arrangement),
+    View(Box<ViewManifest>),
 }
 
 #[derive(Debug)]
@@ -26,6 +28,18 @@ pub struct Validated {
 }
 
 impl Validated {
+    /// A document that says nothing of its look.
+    fn plain(document: Document) -> Self {
+        Self {
+            document,
+            theme: None,
+            density: None,
+            colours: BTreeMap::new(),
+            formula_size_px: None,
+            contrast_pairs: 0,
+        }
+    }
+
     /// The validated theme colours and density as Strand declarations for one surface.
     pub fn inline_style(&self) -> Option<String> {
         let mut style = dna_strand::css::inline_style(self.theme?, self.density?);
@@ -47,41 +61,75 @@ pub fn validate(source: &str) -> Result<Validated, String> {
 /// Checks a declaration against the blocks of the place it is for: a window that has installed more than
 /// the published ones accepts pages that place them.
 pub fn validate_with(source: &str, blocks: &Blocks) -> Result<Validated, String> {
-    let value: serde_json::Value =
-        serde_json::from_str(source).map_err(|error| error.to_string())?;
-    match value.get("schema").and_then(serde_json::Value::as_str) {
-        Some("dna.skin/1") => {
-            validate_skin(serde_json::from_str(source).map_err(|error| error.to_string())?, source, blocks)
-        }
+    validate_in(source, Known::blocks(blocks))
+}
+
+#[derive(serde::Deserialize)]
+struct Declared {
+    schema: Option<serde_json::Value>,
+}
+
+/// Checks a declaration against everything known where it is for.
+pub fn validate_in(source: &str, known: Known<'_>) -> Result<Validated, String> {
+    fn read<T: serde::de::DeserializeOwned>(source: &str) -> Result<T, String> {
+        serde_json::from_str(source).map_err(|error| error.to_string())
+    }
+    let schema = read::<Declared>(source)?.schema;
+    match schema.as_ref().and_then(serde_json::Value::as_str) {
+        Some("dna.skin/1") => validate_skin(read(source)?, source, known.blocks),
         Some("dna.page/1") => {
-            let page = serde_json::from_str(source).map_err(|error| error.to_string())?;
-            validate_page_in(&page, blocks, Placement::page())?;
-            Ok(Validated {
-                document: Document::Page(page),
-                theme: None,
-                density: None,
-                colours: BTreeMap::new(),
-                formula_size_px: None,
-                contrast_pairs: 0,
-            })
+            let page = read(source)?;
+            validate_page_in(&page, known.blocks, Placement::page())?;
+            Ok(Validated::plain(Document::Page(page)))
         }
         Some("dna.arrangement/1") => {
-            let arrangement: Arrangement = serde_json::from_str(source).map_err(|error| error.to_string())?;
-            let faults = arrangement_faults(&arrangement);
-            if !faults.is_empty() {
-                return Err(faults.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"));
-            }
-            Ok(Validated {
-                document: Document::Arrangement(arrangement),
-                theme: None,
-                density: None,
-                colours: BTreeMap::new(),
-                formula_size_px: None,
-                contrast_pairs: 0,
-            })
+            let arrangement = read(source)?;
+            refuse(&arrangement_faults(&arrangement))?;
+            Ok(Validated::plain(Document::Arrangement(arrangement)))
         }
-        _ => Err("The schema must be dna.skin/1, dna.page/1 or dna.arrangement/1".into()),
+        Some("dna.view/1") => validate_view(source, known),
+        _ => Err("The schema must be dna.skin/1, dna.page/1, dna.arrangement/1 or dna.view/1".into()),
     }
+}
+
+/// Every fault on its own line, or nothing to say.
+fn refuse(faults: &[impl ToString]) -> Result<(), String> {
+    if faults.is_empty() {
+        return Ok(());
+    }
+    Err(faults.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"))
+}
+
+fn validate_view(source: &str, known: Known<'_>) -> Result<Validated, String> {
+    let view = view::parse(source).map_err(|fault| fault.to_string())?;
+    let mut faults = view::check(&view, known);
+    let look = view.theme.as_ref().map(|theme| {
+        // The base and the density are named before the colours are weighed.
+        named_theme(theme)
+            .map_err(|(member, reason)| (format!("theme.{member}"), reason))
+            .and_then(|_| {
+                let draft = theme_palette(theme, source)
+                    .and_then(|draft| {
+                        draft.palette.check_contrast().map_err(|error| theme_error(source, error))?;
+                        Ok(draft)
+                    })
+                    .map_err(|reason| ("theme.overrides".to_owned(), reason))?;
+                Ok(draft)
+            })
+    });
+    let look = match look.transpose() {
+        Ok(look) => look,
+        Err((path, reason)) => {
+            faults.push(Fault { path, reason });
+            None
+        }
+    };
+    refuse(&faults)?;
+    let document = Document::View(Box::new(view));
+    Ok(match look {
+        Some(draft) => draft.validated(document),
+        None => Validated::plain(document),
+    })
 }
 
 fn validate_skin(manifest: SkinManifest, source: &str, blocks: &Blocks) -> Result<Validated, String> {
@@ -93,16 +141,10 @@ fn validate_skin(manifest: SkinManifest, source: &str, blocks: &Blocks) -> Resul
     {
         return Err(format!("Unknown base skin {base}"));
     }
-    let StyleDraft {
-        theme,
-        density,
-        colours,
-        formula_size_px,
-        palette,
-    } = skin_palette(&manifest, source)?;
-    palette.check_contrast().map_err(|error| theme_error(source, error))?;
+    let draft = theme_palette(&manifest.theme, source)?;
+    draft.palette.check_contrast().map_err(|error| theme_error(source, error))?;
     if let Some(keys) = &manifest.keymap {
-        if keys.profile != "excel-365-win-en-us" {
+        if keys.profile != view::PROFILE {
             return Err(format!("Unknown keymap profile {}", keys.profile));
         }
         Keymap::validate_skin_bindings(&keys.bindings).map_err(|errors| {
@@ -142,17 +184,7 @@ fn validate_skin(manifest: SkinManifest, source: &str, blocks: &Blocks) -> Resul
         validate_page_in(page, blocks, placement)
             .map_err(|reason| format!("Page {id} · {reason}"))?;
     }
-    Ok(Validated {
-        document: Document::Skin(Box::new(manifest)),
-        theme: Some(theme),
-        density: Some(density),
-        colours,
-        formula_size_px,
-        contrast_pairs: SANCTIONED_PAIRS
-            .iter()
-            .filter(|pair| pair.theme == theme)
-            .count(),
-    })
+    Ok(draft.validated(Document::Skin(Box::new(manifest))))
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -163,8 +195,8 @@ pub struct ThemeReview {
 
 /// The Studio's live contrast results, including failing pairs from the draft.
 pub fn review_theme(source: &str) -> Result<ThemeReview, String> {
-    let manifest = serde_json::from_str(source).map_err(|error| error.to_string())?;
-    let draft = skin_palette(&manifest, source)?;
+    let manifest: SkinManifest = serde_json::from_str(source).map_err(|error| error.to_string())?;
+    let draft = theme_palette(&manifest.theme, source)?;
     Ok(ThemeReview {
         theme: draft.theme,
         contrast: draft.palette.contrast_readings().collect(),
@@ -174,7 +206,7 @@ pub fn review_theme(source: &str) -> Result<ThemeReview, String> {
 /// Suggest a draft-only repair for text colours, when the full contrast review passes.
 pub fn accessible_draft(source: &str) -> Option<String> {
     let manifest: SkinManifest = serde_json::from_str(source).ok()?;
-    let draft = skin_palette(&manifest, source).ok()?;
+    let draft = theme_palette(&manifest.theme, source).ok()?;
     let failing: BTreeSet<&str> = draft.palette.contrast_readings()
         .filter(|reading| !reading.passes())
         .map(|reading| reading.foreground)
@@ -218,18 +250,37 @@ struct StyleDraft {
     palette: ResolvedTheme,
 }
 
-fn skin_palette(manifest: &SkinManifest, source: &str) -> Result<StyleDraft, String> {
+impl StyleDraft {
+    fn validated(self, document: Document) -> Validated {
+        Validated {
+            document,
+            theme: Some(self.theme),
+            density: Some(self.density),
+            colours: self.colours,
+            formula_size_px: self.formula_size_px,
+            contrast_pairs: SANCTIONED_PAIRS.iter().filter(|pair| pair.theme == self.theme).count(),
+        }
+    }
+}
+
+/// The theme and density the settings name, or the member that names neither and why.
+fn named_theme(settings: &ThemeSettings) -> Result<(Theme, Density), (&'static str, String)> {
     let theme = Theme::ALL
         .into_iter()
-        .find(|theme| theme.id() == manifest.theme.base)
-        .ok_or_else(|| format!("Unknown theme {}", manifest.theme.base))?;
+        .find(|theme| theme.id() == settings.base)
+        .ok_or_else(|| ("base", format!("Unknown theme {}", settings.base)))?;
     let density = Density::ALL
         .into_iter()
-        .find(|density| density.id() == manifest.theme.density)
-        .ok_or_else(|| format!("Unknown density {}", manifest.theme.density))?;
+        .find(|density| density.id() == settings.density)
+        .ok_or_else(|| ("density", format!("Unknown density {}", settings.density)))?;
+    Ok((theme, density))
+}
+
+fn theme_palette(settings: &ThemeSettings, source: &str) -> Result<StyleDraft, String> {
+    let (theme, density) = named_theme(settings).map_err(|(_, reason)| reason)?;
     let mut colours = BTreeMap::new();
     let mut formula_size_px = None;
-    for (key, value) in &manifest.theme.overrides {
+    for (key, value) in &settings.overrides {
         let token = match key.as_str() {
             "ink.secondary" => "ink-2",
             "surface.panel" => "paper-2",
@@ -374,26 +425,35 @@ pub fn validate_page_in(page: &Page, blocks: &Blocks, placement: Placement<'_>) 
     }
 }
 
-pub fn bindings(document: &Document) -> Vec<&Bound> {
+/// Every source the document's parts and blocks are bound to, with the path of each.
+pub fn bindings(document: &Document) -> Vec<(String, &Bound)> {
     let mut bindings = Vec::new();
     match document {
         Document::Skin(manifest) => {
-            for page in manifest.pages.values() {
-                collect_bindings(page, &mut bindings);
+            for (id, page) in &manifest.pages {
+                collect_bindings(page, &format!("pages.{id}."), &mut bindings);
             }
         }
-        Document::Page(page) => collect_bindings(page, &mut bindings),
+        Document::Page(page) => collect_bindings(page, "", &mut bindings),
         Document::Arrangement(_) => {}
+        Document::View(view) => {
+            for (path, block) in view.blocks() {
+                bindings.extend(block.bind.iter().map(|(slot, bound)| (format!("{path}.bind.{slot}"), bound)));
+            }
+            for (id, page) in &view.pages {
+                collect_bindings(page, &format!("pages.{id}."), &mut bindings);
+            }
+        }
     }
     bindings
 }
 
-fn collect_bindings<'a>(page: &'a Page, out: &mut Vec<&'a Bound>) {
-    let _: Result<(), std::convert::Infallible> =
-        page.root.try_for_each_part(&mut |_, _, slots| {
-            out.extend(slots.values());
-            Ok(())
-        });
+fn collect_bindings<'a>(page: &'a Page, prefix: &str, out: &mut Vec<(String, &'a Bound)>) {
+    crate::blocks::walk(&page.root, &format!("{prefix}root"), &mut |path, node| {
+        if let PageNode::Part { bind, .. } = node {
+            out.extend(bind.iter().map(|(slot, bound)| (format!("{path}.bind.{slot}"), bound)));
+        }
+    });
 }
 
 /// One stage an installation has registered, in its stable installation order.
@@ -479,7 +539,7 @@ fn issue(path: impl Into<String>, fault: ArrangementFault) -> ArrangementIssue {
 }
 
 /// Lowercase letters and digits in runs joined by single `-` or `.`, at most 64 bytes.
-fn is_slug(id: &str) -> bool {
+pub(crate) fn is_slug(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 64
         && id.split(['-', '.']).all(|run| !run.is_empty() && run.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit()))

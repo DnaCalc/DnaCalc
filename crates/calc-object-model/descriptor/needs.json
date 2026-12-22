@@ -30,7 +30,7 @@
     "_Application.FileDialog (Get)": ["ui.filedialog"],
     "_Application.GetOpenFilename (Method)": ["ui.filedialog", "path.windows"],
     "_Application.GetSaveAsFilename (Method)": ["ui.filedialog", "path.windows"],
-    "_Application.InputBox (Method)": ["ui.dialog", "block"],
+    "_Application.InputBox (Method)": ["ui.dialog"],
     "_Application.OnTime (Method)": ["event-loop"],
     "_Application.Path (Get)": ["path.windows"],
     "_Application.PathSeparator (Get)": ["path.windows"],

@@ -439,6 +439,14 @@ impl WorkbookAutomation {
             let unavailable = |reason: &str| AutoError::not_modelled(
                 format!("Range.AutoFit: {reason}"), AUTOFIT_OWNER,
             );
+            if let Some(sizes) = self.host.fit_contents(area, axis == Axis::Rows) {
+                return Ok(SessionCommand::Command(WorkbookCommand::FitContents {
+                    sheet,
+                    rows: axis == Axis::Rows,
+                    revision: host.revision().get(),
+                    sizes: sizes?.into_iter().map(|(band, size)| (band, size.to_bits())).collect(),
+                }));
+            }
             if !AUTOFIT_MEASUREMENT.is_set() {
                 return Err(unavailable("no displayed text measurement is available"));
             }

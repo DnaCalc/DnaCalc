@@ -141,6 +141,19 @@ pub trait AutomationHost: ApplicationHost {
         })
     }
 
+    /// The sizes `Range.AutoFit` gives the rows or columns of `area`, from a page that measures displayed text:
+    /// points for a row, characters for a column. `None` when no page runs the macro. As with a question, the error
+    /// may be that the answer comes later.
+    fn fit_contents(&self, _area: GridArea, _rows: bool) -> Option<Result<Vec<(u32, f64)>, AutoError>> {
+        None
+    }
+
+    /// Print or preview a worksheet on the page that runs the macro. `begin` raises BeforePrint, once, and says
+    /// whether the job goes on. `None` when no page runs the macro.
+    fn print_worksheet(&self, _sheet: SheetId, _preview: bool, _begin: &mut dyn FnMut() -> bool) -> Option<Result<(), AutoError>> {
+        None
+    }
+
     /// Ask the person `Application.InputBox`'s question. An error that is not from the person (the
     /// answer comes later, or nobody can be asked) reaches the caller.
     fn input_box(&self, _question: &InputBoxQuestion) -> Result<InputBoxAnswer, AutoError> {

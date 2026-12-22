@@ -58,6 +58,37 @@ pub(crate) fn automatic_rows(session: Session, grid: NodeRef<Div>) {
     });
 }
 
+/// `Range.AutoFit` in a macro: measure the area it names and answer with the sizes. The host asks with the same
+/// limits as the command below, and it changes the sheet itself.
+pub(crate) fn serve_macros(session: Session, grid: NodeRef<Div>) {
+    use calc_skin::{Service, ServiceOutcome, SurfaceAnswer};
+    use dna_kit::services::{ServiceKind, answer, offer};
+    offer(session, ServiceKind::Fit, move |id, service| {
+        let Service::FitContents { area, rows, .. } = service else {
+            let owner = "dc-rti9g".into();
+            let refused = Refusal::NotModelled { owner, what: "Measuring separate texts".into() };
+            return answer(session, id, SurfaceAnswer::Refused(refused));
+        };
+        let budget = calc_skin::Budget { cells: 65_536, millis: 500, ..dna_kit::PAGE_BUDGET };
+        session.ask_once_with_budget(query::AutoFitContentsFor { area, rows, bands: Vec::new() }, budget, move |result| {
+            let sizes = result.and_then(|contents| {
+                if contents.body.samples.is_empty() {
+                    return Ok(Vec::new());
+                }
+                // Column text is only offered when the Normal digit is seven pixels wide.
+                let digit = (!rows).then_some(7.0);
+                grid.try_get_untracked().flatten().filter(|grid| grid.is_connected())
+                    .and_then(|grid| measure(&grid, digit, &contents.body))
+                    .ok_or(Refusal::StaleSelection)
+            });
+            answer(session, id, match sizes {
+                Ok(sizes) => SurfaceAnswer::Service(ServiceOutcome::Fitted { sizes }),
+                Err(reason) => SurfaceAnswer::Refused(reason),
+            });
+        });
+    });
+}
+
 pub(crate) fn fit(
     session: Session,
     rows: bool,
