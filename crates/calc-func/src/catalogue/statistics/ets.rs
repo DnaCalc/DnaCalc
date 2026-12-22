@@ -9,7 +9,7 @@
 //! measurements expose rounding and changed optimisation even on constant data.
 //! The corpus counts the remaining nonseasonal last-bit differences as mismatches.
 
-use super::super::kit::{Grid, fail, given, grid, num, out_with_subnormal};
+use super::super::kit::{Grid, fail, given, grid, num_as_stored, out_with_subnormal};
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
 // cos and sin are Excel's own x87 ones (excel_cos, excel_sin): the platform's differ in the last bit and decide near-ties (f1_stats
@@ -4775,7 +4775,11 @@ pub(super) fn evaluate(
     // `=FORECAST.ETS.STAT(C2,{1;2;3;4;5},"bad")` #VALUE!; `=FORECAST.ETS(7,A1:A6,B1:B6,,,)` and
     // `=FORECAST.ETS.CONFINT(7,A1:A6,B1:B6,,)` take the defaults, `=FORECAST.ETS.CONFINT(7,A1:A6,B1:B6,Z9)`
     // is 0 and `=FORECAST.ETS(7,A1:A6,B1:B6,1,1,Z9)` #NUM!).
-    let target = if offset == 1 { Some(num(site, args, 0)?) } else { None };
+    // A number past the double range is read like any other, and is out of every domain: the target
+    // too, after the counts (Excel 16.0.20625, dc-6tn5f, A1 = ROUND(8E+307*2,-308), A4 = 1/0:
+    // `=FORECAST.ETS(A1,{1;2;3;4;5;6},A4,1,1,1)` and `=FORECAST.ETS(7,A4,{1;2;3;4;5;6},A1,1,1)` are
+    // #N/A, one value against six, `=FORECAST.ETS(A1,{1;2;3;4;5;6},{1;2;3;4;5;6},A4,1,1)` #DIV/0!).
+    let target = if offset == 1 { Some(num_as_stored(site, args, 0)?) } else { None };
     for index in [offset, offset + 1] {
         if args[index].callable_value().is_none()
             && let CoreRef::Error(code) = args[index].core_ref()
@@ -4783,8 +4787,8 @@ pub(super) fn evaluate(
             return fail(code);
         }
     }
-    let option = |index: usize, default: f64| if given(args, index) { num(site, args, index) } else { Ok(default) };
-    let statistic = if output == Output::Statistic { num(site, args, 2)? } else { 8.0 };
+    let option = |index: usize, default: f64| if given(args, index) { num_as_stored(site, args, index) } else { Ok(default) };
+    let statistic = if output == Output::Statistic { num_as_stored(site, args, 2)? } else { 8.0 };
     let confidence = if output == Output::Confidence { option(3, 0.95)? } else { 0.0 };
     let option_start = match output {
         Output::Forecast | Output::Statistic => 3,
@@ -4809,7 +4813,8 @@ pub(super) fn evaluate(
         // longer history included.
         return fail(WorksheetErrorCode::NA);
     }
-    if statistic.fract() != 0.0 || !(1.0..=8.0).contains(&statistic)
+    if target.is_some_and(f64::is_nan)
+        || statistic.fract() != 0.0 || !(1.0..=8.0).contains(&statistic)
         || !(0.0..1.0).contains(&confidence)
         // Bisection locates the last admitted integer period at 8784; the
         // error applies to step statistics and confidence zero as well.

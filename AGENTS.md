@@ -149,7 +149,9 @@ command or document, look for the one that already exists and extend it. There i
   INFO can depend on its sheet positions or full sheet list. Preserve existing capture keys;
 - one corpus harness (`cargo xtask corpus`);
 - one adapter from OxFunc's types (`catalogue/kit.rs`);
-- one verdict path.
+- one verdict path;
+- one program that takes a function from questions to a landed repair, `cargo xtask cells work` (dc-zqans): it is
+  changed only by commit with its tests passing, never while it runs.
 
 A merge conflict in a shared file is cheaper than a second copy of it: pull often, keep your
 additions in their own section, and resolve conflicts keeping both sides. If you believe a

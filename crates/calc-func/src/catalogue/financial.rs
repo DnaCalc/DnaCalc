@@ -15,7 +15,7 @@
 //! modelled.
 
 use super::aggregate::Held;
-use super::kit::{fail, given, grid, none_past_range, num, num_as_stored, numbers, opt, opt_flag, out, out_flushing_subnormal, out_with_subnormal, reject_logical, value_as_stored};
+use super::kit::{Read, fail, given, grid, num, num_as_stored, numbers, opt_flag, out, out_flushing_subnormal, out_with_subnormal, read, read_each, read_opt, reject_logical, value_as_stored};
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
 use crate::locale::DateSystem;
@@ -43,6 +43,13 @@ pub(super) fn required_number(value: &CalcValue) -> Step<()> {
         return fail(W::NA);
     }
     reject_logical(value)
+}
+
+/// The first `N` arguments under [`required_number`], read in turn (sweep280, Excel 16.0.20625:
+/// `=DOLLARDE(#DIV/0!,)` is #DIV/0! and `=DOLLARDE("x",)` #VALUE!, while `=DOLLARDE(,#DIV/0!)` is
+/// #N/A).
+fn required<const N: usize>(site: &Site<'_>, a: &[CalcValue]) -> Step<Read<N>> {
+    read_each(site, a, required_number)
 }
 
 pub(super) fn required_num(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<f64> {
@@ -74,21 +81,24 @@ fn timing(beginning: bool) -> PaymentTiming {
 /// The time-value functions read their arguments left to right, so the first error stands
 /// (Excel 16.0.20625, sweep280: `=PMT(#DIV/0!,10,1000,0,#N/A)` is #DIV/0!, `=RATE(10,-100,1000,#N/A,1,
 /// #DIV/0!)` #N/A). These are the three required numbers and the optional fourth (0 when left out).
-fn annuity_arguments(site: &Site<'_>, a: &[CalcValue]) -> Step<[f64; 4]> {
-    Ok([num(site, a, 0)?, num(site, a, 1)?, num(site, a, 2)?, opt(site, a, 3, 0.0)?])
+fn annuity_arguments(site: &Site<'_>, a: &[CalcValue]) -> Step<Read<4>> {
+    read_opt(site, a, 0, [0.0; 4])
 }
 
-/// FV, PV, NPER and RATE read type (argument 5) as a number and then test its logical value.
-fn balance_timing(site: &Site<'_>, a: &[CalcValue]) -> Step<PaymentTiming> {
-    Ok(timing(crate::coerce::number_is_true(opt(site, a, 4, 0.0)?)))
+/// FV, PV and NPER read type (argument 5) as a number, judge it with the others and then test its
+/// logical value.
+fn balance_arguments(site: &Site<'_>, a: &[CalcValue]) -> Step<([f64; 4], PaymentTiming)> {
+    let (numbers, kind) = (annuity_arguments(site, a)?, read_opt(site, a, 4, [0.0])?);
+    let (numbers, [kind]) = (numbers.judged()?, kind.judged()?);
+    Ok((numbers, timing(crate::coerce::number_is_true(kind))))
 }
 
 /// PMT, IPMT and PPMT compare type exactly with zero instead (dc-4zpv9), as it is stored: the number
 /// past the largest double is not zero, PMT(0.05,10,1000,0,E1) is the payment in advance (sweep280
 /// money r5 OVR-FIN1, Excel 16.0.20625), where PV and FV stop at it with #NUM!.
 fn payment_timing(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<PaymentTiming> {
-    let timing_number = if index < a.len() { num_as_stored(site, a, index)? } else { 0.0 };
-    Ok(timing(timing_number != 0.0))
+    let [kind] = read_opt(site, a, index, [0.0])?.stored();
+    Ok(timing(kind != 0.0))
 }
 
 /// A rate or price the function hands on when it is Excel's number past the largest double, as the
@@ -109,9 +119,10 @@ fn period_part(
     a: &[CalcValue],
     part: fn(f64, f64, f64, f64, f64, PaymentTiming) -> Result<f64, FinancialError>,
 ) -> Step<CalcValue> {
-    let (rate, per, nper, pv) = (num(site, a, 0)?, num(site, a, 1)?, num(site, a, 2)?, num(site, a, 3)?);
-    let fv = opt(site, a, 4, 0.0)?;
-    out_flushing_subnormal(site, part(rate, per, nper, pv, fv, payment_timing(site, a, 5)?).map_err(tv_error))
+    let numbers = read_opt(site, a, 0, [0.0; 5])?;
+    let timing = payment_timing(site, a, 5)?;
+    let [rate, per, nper, pv, fv] = numbers.judged()?;
+    out_flushing_subnormal(site, part(rate, per, nper, pv, fv, timing).map_err(tv_error))
 }
 
 /// Argument `index` as OxFunc's resolver gave it to the cash-flow collectors: a reference to one
@@ -277,14 +288,6 @@ fn cumulative_out(
     result: Result<f64, cumulative::CumulativeFinanceEvalError>,
 ) -> Step<CalcValue> {
     out_with_subnormal(site, result.map_err(|error| cumulative::map_cumulative_finance_error_to_ws(&error)))
-}
-
-/// DOLLARDE's and DOLLARFR's argument, read in turn: left out is #N/A, a logical #VALUE! (sweep280,
-/// Excel 16.0.20625: `=DOLLARDE(#DIV/0!,)` is #DIV/0! and `=DOLLARDE("x",)` #VALUE!, while
-/// `=DOLLARDE(,#DIV/0!)` is #N/A).
-fn dollar_num(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<f64> {
-    required_number(&a[index])?;
-    num(site, a, index)
 }
 
 /// FVSCHEDULE's rates. A single value, given directly or as a reference to one cell, is read as a
@@ -508,33 +511,28 @@ ported_shared_family! {
     code: CODE;
     declarations: DECLARATIONS;
     1 pv_fn |s, a, sv| {
-        let [rate, nper, pmt, fv] = annuity_arguments(s, a)?;
-        let value = tv::pv(rate, nper, pmt, fv, balance_timing(s, a)?);
+        let ([rate, nper, pmt, fv], timing) = balance_arguments(s, a)?;
+        let value = tv::pv(rate, nper, pmt, fv, timing);
         out_with_subnormal(s, value.map_err(tv_error))
     }
     2 fv_fn |s, a, sv| {
-        let [rate, nper, pmt, pv] = annuity_arguments(s, a)?;
-        let value = tv::fv(rate, nper, pmt, pv, balance_timing(s, a)?);
+        let ([rate, nper, pmt, pv], timing) = balance_arguments(s, a)?;
+        let value = tv::fv(rate, nper, pmt, pv, timing);
         out_with_subnormal(s, value.map_err(tv_error))
     }
     3 pmt_fn |s, a, sv| {
-        let [rate, nper, pv, fv] = annuity_arguments(s, a)?;
+        let numbers = annuity_arguments(s, a)?;
+        let timing = payment_timing(s, a, 4)?;
+        let [rate, nper, pv, fv] = numbers.judged()?;
         // A subnormal payment is +0 (dc-j9k.221), as are IPMT's, PPMT's and CUMPRINC's.
-        out_flushing_subnormal(s, tv::pmt(rate, nper, pv, fv, payment_timing(s, a, 4)?).map_err(tv_error))
+        out_flushing_subnormal(s, tv::pmt(rate, nper, pv, fv, timing).map_err(tv_error))
     }
     4 nper_fn |s, a, sv| {
-        let [rate, pmt, pv, fv] = annuity_arguments(s, a)?;
-        tv_out(s, tv::nper(rate, pmt, pv, fv, balance_timing(s, a)?))
+        let ([rate, pmt, pv, fv], timing) = balance_arguments(s, a)?;
+        tv_out(s, tv::nper(rate, pmt, pv, fv, timing))
     }
     5 rate_fn |s, a, sv| {
-        let opt_stored = |index: usize| {
-            if index < a.len() { num_as_stored(s, a, index) } else { Ok(0.0) }
-        };
-        let nper = num_as_stored(s, a, 0)?;
-        let pmt = num_as_stored(s, a, 1)?;
-        let pv = num_as_stored(s, a, 2)?;
-        let fv = opt_stored(3)?;
-        let type_number = opt_stored(4)?;
+        let (required, optional) = (read(s, a)?, read_opt(s, a, 3, [0.0, 0.0])?);
         // The guess is handed to the kernel as stored: Excel's number past the largest double is no
         // number above -1, so it is #VALUE! as a guess of -1 is (cfr2 S07, Excel 16.0.20625, C6 =
         // ROUND(8E+307*2,-308): `=RATE(10,-100,1000,0,0,C6)` is #VALUE!).
@@ -544,7 +542,7 @@ ported_shared_family! {
         // ROUND(8E+307*2,-308): `=RATE(10,A5,1000,NA())` is #N/A, `=RATE(10,A5,1000,0,0,-2)` and
         // `=RATE(10,-100,1000,0,A5,A5)` #VALUE!).
         let guess = tv::rate_guess(g).map_err(|error| Exit::Error(tv_error(error)))?;
-        none_past_range(&[nper, pmt, pv, fv, type_number])?;
+        let ([nper, pmt, pv], [fv, type_number]) = (required.judged()?, optional.judged()?);
         let t = timing(crate::coerce::number_is_true(type_number));
         let value = tv::rate(nper, pmt, pv, fv, t, Some(guess));
         out_with_subnormal(s, value.map_err(tv_error))
@@ -565,7 +563,8 @@ ported_shared_family! {
         period_part(s, a, tv::ppmt)
     }
     9 ispmt_fn |s, a, sv| {
-        tv_out(s, tv::ispmt(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, num(s, a, 3)?))
+        let [rate, per, nper, pv] = read(s, a)?.judged()?;
+        tv_out(s, tv::ispmt(rate, per, nper, pv))
     }
     10 mirr_fn |s, a, sv| {
         // Direct text is skipped as in an array, leaving no flow; an omitted argument is #VALUE!
@@ -582,11 +581,12 @@ ported_shared_family! {
             CoreRef::Text(_) => Some(Vec::new()),
             _ => None,
         };
-        let (finance_rate, reinvest_rate) = (num(s, a, 1)?, num_as_stored(s, a, 2)?);
+        let (finance, [reinvest_rate]) = (read_opt(s, a, 1, [0.0])?, read_opt(s, a, 2, [0.0])?.stored());
         let values = match direct {
             Some(values) => values,
             None => numbers(s, a, 0, 1, sv, Held::Numbers)?,
         };
+        let [finance_rate] = finance.judged()?;
         tv_out(s, tv::mirr(&values, finance_rate, reinvest_rate))
     }
     11 fvschedule_fn |s, a, sv| {
@@ -597,22 +597,28 @@ ported_shared_family! {
         out_with_subnormal(s, tv::fvschedule(principal, &rates).map_err(tv_error))
     }
     12 pduration_fn |s, a, sv| {
-        tv_out(s, tv::pduration(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?))
+        let [rate, pv, fv] = read(s, a)?.judged()?;
+        tv_out(s, tv::pduration(rate, pv, fv))
     }
     13 rri_fn |s, a, sv| {
-        tv_out(s, tv::rri(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?))
+        let [nper, pv, fv] = read(s, a)?.judged()?;
+        tv_out(s, tv::rri(nper, pv, fv))
     }
     14 nominal_fn |s, a, sv| {
-        tv_out(s, tv::nominal(required_num(s, a, 0)?, required_num(s, a, 1)?))
+        let [rate, periods] = required(s, a)?.judged()?;
+        tv_out(s, tv::nominal(rate, periods))
     }
     15 effect_fn |s, a, sv| {
-        tv_out(s, tv::effect(required_num(s, a, 0)?, required_num(s, a, 1)?))
+        let [rate, periods] = required(s, a)?.judged()?;
+        tv_out(s, tv::effect(rate, periods))
     }
     16 cumipmt_fn |s, a, sv| {
-        cumulative_out(s, cumulative::cumipmt_kernel(required_num(s, a, 0)?, required_num(s, a, 1)?, required_num(s, a, 2)?, required_num(s, a, 3)?, required_num(s, a, 4)?, required_num(s, a, 5)?))
+        let [rate, nper, pv, start, end, kind] = required(s, a)?.judged()?;
+        cumulative_out(s, cumulative::cumipmt_kernel(rate, nper, pv, start, end, kind))
     }
     17 cumprinc_fn |s, a, sv| {
-        let value = cumulative::cumprinc_kernel(required_num(s, a, 0)?, required_num(s, a, 1)?, required_num(s, a, 2)?, required_num(s, a, 3)?, required_num(s, a, 4)?, required_num(s, a, 5)?);
+        let [rate, nper, pv, start, end, kind] = required(s, a)?.judged()?;
+        let value = cumulative::cumprinc_kernel(rate, nper, pv, start, end, kind);
         out_flushing_subnormal(s, value.map_err(|error| cumulative::map_cumulative_finance_error_to_ws(&error)))
     }
     18 irr_fn |s, a, sv| {
@@ -726,10 +732,9 @@ ported_shared_family! {
         // W111 typed and padding controls read the required arguments, then factor,
         // then no_switch. An explicit empty factor slot coerces to zero; only an
         // absent trailing factor takes the default of two.
-        let (cost, salvage, life, start, end) =
-            (num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, num(s, a, 3)?, num(s, a, 4)?);
-        let factor = if a.len() > 5 { num(s, a, 5)? } else { 2.0 };
+        let (numbers, factor) = (read(s, a)?, read_opt(s, a, 5, [2.0])?);
         let no_switch = opt_flag(s, a, 6, false)?;
+        let ([cost, salvage, life, start, end], [factor]) = (numbers.judged()?, factor.judged()?);
         match dep::vdb_kernel(cost, salvage, life, start, end, factor, no_switch) {
             // A walk Excel does not finish either (dc-y4ahp).
             Err(dep::VdbStop::Endless { argument }) => Err(s.not_modelled(Some(argument))),
@@ -746,12 +751,14 @@ ported_shared_family! {
         amor_out(s, amor::amordegrc_kernel(cost, purchased, first, salvage, period, rate, Some(basis)))
     }
     28 dollarde_fn |s, a, sv| {
+        let [price, fraction] = required(s, a)?.judged()?;
         // A subnormal result is +0 (na5 sweep1).
-        out_flushing_subnormal(s, dollar::dollarde_kernel(dollar_num(s, a, 0)?, dollar_num(s, a, 1)?))
+        out_flushing_subnormal(s, dollar::dollarde_kernel(price, fraction))
     }
     29 dollarfr_fn |s, a, sv| {
+        let [price, fraction] = required(s, a)?.judged()?;
         // A subnormal result is +0 (na5 sweep1).
-        out_flushing_subnormal(s, dollar::dollarfr_kernel(dollar_num(s, a, 0)?, dollar_num(s, a, 1)?))
+        out_flushing_subnormal(s, dollar::dollarfr_kernel(price, fraction))
     }
 }
 

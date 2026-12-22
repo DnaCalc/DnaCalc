@@ -1260,8 +1260,7 @@ fn stage_slice<T>(
                 || host.loaded.sheets().iter().any(|s| !host.loaded.sheet_rename_metadata_supported(s.id())
                     || s.conditional_formats().iter().any(|b| b.unread_container)
                     || s.charts().unread != 0 || s.is_macro_sheet()
-                    // The save keeps a dialog sheet as it was read, and it may name a sheet.
-                    || s.preserved_kind().is_some_and(|kind| kind != "chart sheet"))
+                    || s.preserved_kind().is_some_and(|kind| !matches!(kind, "chart sheet" | "dialog sheet")))
                 || host.model.definitions().all_conditional_rules().flat_map(|(_, r)| r).any(|source| {
                     calc_doc::conditional_rule(source).is_ok_and(|r| r.extension_id.is_some())
                 })

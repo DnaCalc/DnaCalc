@@ -198,6 +198,14 @@ mod witness;
 // `cells ask`: a list of formulas put to Excel and to this build (dc-gev3i).
 #[cfg(not(target_arch = "wasm32"))]
 mod cell_ask;
+// The question and answer of one formula in one workbook, with every way the service fails (dc-zqans).
+#[cfg(not(target_arch = "wasm32"))]
+mod cell_service;
+// `cells work`: one function from questions to a landed repair (dc-zqans).
+#[cfg(not(target_arch = "wasm32"))]
+mod cell_work;
+#[cfg(not(target_arch = "wasm32"))]
+mod cell_never;
 // Cell-context witnesses: layouts judged in a real sheet (dc-483v).
 #[cfg(not(target_arch = "wasm32"))]
 mod cell_context;

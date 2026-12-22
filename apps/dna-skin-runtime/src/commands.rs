@@ -642,7 +642,7 @@ impl Args {
     }
 }
 
-fn fits(schema: &serde_json::Value, value: &serde_json::Value, path: &str) -> Result<(), String> {
+pub(crate) fn fits(schema: &serde_json::Value, value: &serde_json::Value, path: &str) -> Result<(), String> {
     use serde_json::Value;
     let named = |name: &str| match name {
         "null" => value.is_null(),
@@ -684,6 +684,11 @@ fn fits(schema: &serde_json::Value, value: &serde_json::Value, path: &str) -> Re
         }
     }
     Ok(())
+}
+
+/// The format a toggle reads: the active cell's where the host gives it, else the selection's common one.
+fn led(facts: &CellFormatFacts) -> &calc_skin::CellFormatting {
+    facts.active_format.as_deref().unwrap_or(&facts.common)
 }
 
 /// Who registered a command and for how long it stays.
@@ -921,13 +926,15 @@ impl CommandSpec {
             Reading::of(&facts.geometry, || match facts.geometry { Fact::Known(geometry) => Some(read(geometry)), _ => None })
         };
         match binding {
-            StateBinding::Bold => state.checked = format(&|format| format.common.bold),
-            StateBinding::Italic => state.checked = format(&|format| format.common.italic),
+            // Excel's toggle buttons follow the active cell (16.0.20625, dc-28yxi), so a mixed selection is
+            // not Mixed for them where the host gives the active cell's format.
+            StateBinding::Bold => state.checked = format(&|format| led(format).bold),
+            StateBinding::Italic => state.checked = format(&|format| led(format).italic),
             StateBinding::Underline => {
-                state.checked = format(&|format| format.common.underline.map(|style| style != UnderlineStyle::None));
+                state.checked = format(&|format| led(format).underline.map(|style| style != UnderlineStyle::None));
             }
-            StateBinding::Strikethrough => state.checked = format(&|format| format.common.strikethrough),
-            StateBinding::Wrap => state.checked = format(&|format| format.common.wrap),
+            StateBinding::Strikethrough => state.checked = format(&|format| led(format).strikethrough),
+            StateBinding::Wrap => state.checked = format(&|format| led(format).wrap),
             StateBinding::FontName => state.value = text(&|format| format.common.font_name.clone()),
             StateBinding::FontSize => state.value = text(&|format| format.common.font_size.clone()),
             StateBinding::NumberFormat(code) => {
@@ -943,7 +950,7 @@ impl CommandSpec {
                 }
             }
             StateBinding::Horizontal(alignment) => {
-                state.checked = match format(&|format| format.common.horizontal.map(|current| current == *alignment)) {
+                state.checked = match format(&|format| led(format).horizontal.map(|current| current == *alignment)) {
                     Reading::Mixed => Reading::Known(false),
                     reading => reading,
                 };
@@ -1496,6 +1503,7 @@ mod tests {
             date1904: false,
             merge_discards: false,
             merge_across_discards: false,
+            active_format: None,
         }
     }
 
@@ -1537,6 +1545,20 @@ mod tests {
         assert_eq!(checked(Fact::Known(&on)), Reading::Known(true));
         assert_eq!(checked(Fact::Known(&off)), Reading::Known(false));
         assert_eq!(checked(Fact::Known(&mixed)), Reading::Mixed);
+        // The toggles follow the active cell where the host gives it, on a selection that is mixed.
+        let mut led = mixed.clone();
+        led.active_format = Some(Box::new(CellFormatting {
+            bold: Some(true), italic: Some(true), wrap: Some(false),
+            horizontal: Some(HorizontalAlignment::Center), ..Default::default()
+        }));
+        assert_eq!(checked(Fact::Known(&led)), Reading::Known(true));
+        let of = |binding| {
+            bound("grid.toggle", binding).state(&ready, &facts(Fact::Known(&led), Fact::Pending, Fact::Known(OPEN))).checked
+        };
+        assert_eq!(of(StateBinding::Italic), Reading::Known(true));
+        assert_eq!(of(StateBinding::Wrap), Reading::Known(false));
+        assert_eq!(of(StateBinding::Horizontal(HorizontalAlignment::Center)), Reading::Known(true));
+        assert_eq!(of(StateBinding::Horizontal(HorizontalAlignment::Left)), Reading::Known(false));
         assert_eq!(checked(Fact::Pending), Reading::Pending);
         assert_eq!(checked(Fact::Unsupported), Reading::Unsupported);
         // The reading names the selection it is for, and a toggle has no value.

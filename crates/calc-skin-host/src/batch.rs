@@ -51,8 +51,14 @@ pub(crate) fn edit_permissions(state: &State, areas: &[Area], active: Key) -> Re
         crate::query::checked_sheet(host, Sheet::of(area.sheet()))?;
     }
     let read_only = state.read_only;
-    // A cell format is a sheet edit for a person: the commit refuses it under the same rule.
-    let format = areas.iter().all(|area| calc_host::can_edit(host, area.first()).is_ok());
+    // The rule the format plan applies to a person: the sheet's AllowFormattingCells, locked cells or not.
+    let format = areas.iter().all(|area| {
+        let sheet = area.sheet();
+        !host.loaded().sheet(sheet).is_some_and(|loaded| loaded.is_macro_sheet())
+            && !host
+                .protection_refuses_for(sheet, calc_host::Editor::Person, calc_host::ProtectedEdit::Format)
+                .unwrap_or(true)
+    });
     Ok(EditPermissions {
         read_only,
         protected: areas.iter().any(|area| host.sheet_contents_protected(area.sheet())),
@@ -853,8 +859,10 @@ pub(crate) fn prepare(
                     }
                     let deleting = matches!(change, ModelChange::DeleteSheet { .. });
                     let chart = model.sheet_by_id(sheet).is_some_and(|tab| tab.kind() == calc_doc_model::SheetKind::Chart);
-                    if deleting && (chart || session.host().used_area(sheet).is_some()) {
-                        // Excel asks before it deletes a sheet that holds anything.
+                    let dialog = session.host().loaded().sheet(sheet).is_some_and(|tab| tab.preserved_kind() == Some("dialog sheet"));
+                    if deleting && (chart || dialog || session.host().used_area(sheet).is_some()) {
+                        // Excel asks before it deletes a worksheet that holds a value and any chart sheet. A dialog
+                        // sheet's contents are not shown here, so it asks too.
                         unconfirmed = !matches!(change, ModelChange::DeleteSheet { confirmed: true, .. });
                         warnings.push("This sheet will be permanently deleted. Do you want to continue?".into());
                     }

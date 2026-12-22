@@ -116,7 +116,7 @@ impl HostState {
     }
 
     /// Whether protection refuses `edit` of `sheet` by `editor`. A person is refused any edit of a protected sheet
-    /// (the views do not offer Excel's unlocked-cell editing yet); a program under `UserInterfaceOnly` never is; any
+    /// but a cell format the sheet allows (the views do not offer Excel's other allowed edits yet); a program under `UserInterfaceOnly` never is; any
     /// other program as Excel refuses it.
     pub fn protection_refuses_for(
         &self,
@@ -128,7 +128,9 @@ impl HostState {
             return Ok(false);
         };
         if editor == Editor::Person {
-            return Ok(true);
+            // Excel 16.0.20625 (dc-28yxi, 2026-12-22): with AllowFormattingCells a person formats locked and
+            // unlocked cells alike, and without it neither. Every other edit by a person is still refused here.
+            return Ok(!matches!(edit, ProtectedEdit::Format) || !held.allows(Allow::FormattingCells));
         }
         if held.user_interface_only {
             return Ok(false);

@@ -13,7 +13,7 @@
 
 use super::aggregate::{Held, direct_first};
 use super::kit::{
-    fail, flag, given, grid, held_cells, num, num_as_stored, numbers, out, out_chosen, out_matrix, out_with_subnormal, pairs, arrays_first, values,
+    fail, flag, given, grid, held_cells, num, num_as_stored, numbers, out, out_chosen, out_matrix, out_with_subnormal, pairs, Read, read, read_given, arrays_first, values,
 };
 use crate::call::EvalServices;
 use crate::kernel::{Exit, Site, Step};
@@ -612,7 +612,7 @@ ported_shared_family! {
         out(s, k::moment_stats_family::trimmean_kernel(&mut values, percent))
     }
     50 standardize |s, a, sv| {
-        let (x, mean, sd) = (num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?);
+        let [x, mean, sd] = read(s, a)?.judged()?;
         out(s, k::standardize_fn::standardize_kernel(x, mean, sd))
     }
     51 fisher |s, a, sv| {
@@ -886,8 +886,10 @@ fn prob_of_bounds(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -
     // columns costs what it holds.
     let xs = held_cells(site, a, 0, sv)?;
     let ps = held_cells(site, a, 1, sv)?;
-    let lower = num(site, a, 2)?;
-    let upper = if given(a, 3) { num(site, a, 3)? } else { lower };
+    let bounds = read_given(site, a, 2, [0.0])?;
+    let upper = given(a, 3).then(|| read_given(site, a, 3, [0.0])).transpose()?;
+    let [lower] = bounds.judged()?;
+    let [upper] = upper.map_or(Ok([lower]), Read::judged)?;
     if xs.count != ps.count {
         return fail(WorksheetErrorCode::NA);
     }

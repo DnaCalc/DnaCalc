@@ -224,11 +224,28 @@ impl HostRuntime {
     }
 
     /// What the marked copy holds when a page's Copy left it: the page's token and the snapshots a paste writes.
-    /// `None` with nothing marked, or when the mark is a macro's `Range.Copy` (which no page can paste).
+    /// `None` with nothing marked, or when the mark is a macro's `Range.Copy` no page has taken over
+    /// ([`Self::give_copy_to_page`]).
     pub fn page_copy(&self) -> Option<(clipboard::PageCopy, Rc<[crate::CopySnapshot]>)> {
         let clipboard = self.app.clipboard.borrow();
         let clip = clipboard.as_ref().filter(|clip| !clip.is_cut())?;
         Some((clip.page()?.clone(), clip.snapshots()))
+    }
+
+    /// The number of the page copy or cut that is held, `None` when anyone else made what is held.
+    pub fn page_copy_id(&self) -> Option<u64> {
+        Some(self.app.clipboard.borrow().as_ref()?.page()?.id)
+    }
+
+    /// Give the marked copy to a page, whoever made it: `page` becomes its token and its snapshots stay. `false` when
+    /// no copy is marked. What is marked does not change, so the feed says nothing.
+    pub fn give_copy_to_page(&self, page: clipboard::PageCopy) -> bool {
+        let mut clipboard = self.app.clipboard.borrow_mut();
+        let Some(clip) = clipboard.as_mut().filter(|clip| !clip.is_cut() && clip.marked().is_some()) else {
+            return false;
+        };
+        clip.give_to(page);
+        true
     }
 
     /// `Application.StatusBar`: the text set, or `None` for the default status.

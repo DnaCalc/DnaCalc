@@ -369,7 +369,10 @@ fn toggle_cell_format(
             Ok(_) => return,
             Err(reason) => return session.refuse(reason),
         };
-        let Some(format) = toggle(&answer.body.common) else {
+        // A toggle on a mixed selection gives every cell the opposite of the active cell's: Bold, Italic,
+        // Underline, Strikethrough and Wrap Text all do in Excel 16.0.20625 (dc-28yxi).
+        let from_active = answer.body.active_format.as_deref().and_then(toggle);
+        let Some(format) = toggle(&answer.body.common).or(from_active) else {
             return session.refuse(Refusal::NotModelled {
                 owner: "dc-s2xup".into(),
                 what: format!("{label} for a mixed-format selection"),

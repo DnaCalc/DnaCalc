@@ -7,7 +7,7 @@ use crate::{Live, Session, ViewCommand};
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::{
     Batch, ModelChange, Operation, PasteArithmetic, PasteContents, PastePart, Refusal, Revision,
-    ViewId, WorkbookId,
+    Stamp, ViewId, WorkbookId,
 };
 use leptos::prelude::*;
 use std::sync::Arc;
@@ -74,6 +74,16 @@ struct CutSource {
     marked: bool,
 }
 
+/// What someone else marked in this workbook: a macro, a COM client or another page. It has a number of this page from
+/// the start and becomes the page's own copy when the page pastes it ([`Clipboard::take`]).
+#[derive(Clone, Copy)]
+struct ForeignMark {
+    workbook: WorkbookId,
+    id: u64,
+    area: Area,
+    cut: bool,
+}
+
 #[derive(Clone, Copy)]
 struct Painter {
     workbook: WorkbookId,
@@ -89,6 +99,7 @@ struct ClipboardState {
     copied: Option<CopySource>,
     outline: Option<CopySource>,
     cut: Option<CutSource>,
+    foreign: Option<ForeignMark>,
     painter: Option<Painter>,
     /// The text the last copy or cut put on the system clipboard: `text` is `None` until the
     /// clipboard took it, and stays `None` when it refused.
@@ -106,22 +117,38 @@ impl Clipboard {
             .ok_or_else(|| "The workbook clipboard has no available identity.".into())
     }
 
-    fn cut_for(self, workbook: WorkbookId) -> Option<CutSource> {
-        self.0.with(|state| state.cut.filter(|cut| cut.workbook == workbook))
+    /// The cut to paste next: this page's, or one someone else marked, which moves the cells as they are now.
+    fn cut_for(self, stamp: Stamp) -> Option<CutSource> {
+        self.0.with(|state| {
+            state.cut.filter(|cut| cut.workbook == stamp.workbook).or_else(|| {
+                state.foreign.filter(|mark| mark.cut && mark.workbook == stamp.workbook).map(|mark| CutSource {
+                    workbook: mark.workbook,
+                    revision: stamp.model,
+                    id: mark.id,
+                    area: mark.area,
+                    grouped: false,
+                    marked: true,
+                })
+            })
+        })
     }
 
     fn painter_for(self, workbook: WorkbookId) -> Option<Painter> {
         self.0.with(|state| state.painter.filter(|painter| painter.workbook == workbook))
     }
 
-    fn copy_for(self, workbook: WorkbookId) -> Result<u64, String> {
+    fn copy_for(self, stamp: Stamp) -> Result<u64, String> {
+        let workbook = stamp.workbook;
         if self.painter_for(workbook).is_some() {
             return Err("Finish Format Painter or press Esc before pasting.".into());
         }
-        if self.cut_for(workbook).is_some() {
+        if self.cut_for(stamp).is_some() {
             return Err("Paste the cut cells or press Esc before using Paste Special.".into());
         }
         self.0.with_untracked(|state| {
+            if let Some(mark) = state.foreign.filter(|mark| mark.workbook == workbook) {
+                return Some(mark.id);
+            }
             [state.pending.as_ref(), state.copied.as_ref()].into_iter().flatten()
                 .find(|copy| copy.workbook == workbook && !copy.formats_only).map(|copy| copy.id)
         })
@@ -130,11 +157,73 @@ impl Clipboard {
 
     fn destination(self, session: Session) -> Result<Destination, String> {
         let target = Target::selection(session)?;
-        let copy = self.copy_for(target.workbook)?;
+        let copy = self.copy_for(session.stamp().ok_or("The workbook is unavailable.")?)?;
         if target.areas.len() != 1 {
             return Err("Select one rectangular range of worksheet cells.".into());
         }
+        self.take(session);
         Ok(Destination { target, copy })
+    }
+
+    /// Make the copy someone else marked this page's own, so that it can be pasted as any copy of the page.
+    fn take(self, session: Session) {
+        let Some(mark) = self.0.with_untracked(|state| state.foreign.filter(|mark| !mark.cut)) else { return };
+        let ForeignMark { workbook, id, area, .. } = mark;
+        let copy = CopySource { workbook, id, areas: Arc::from([area]), formats_only: false };
+        self.0.update(|state| {
+            state.foreign = None;
+            state.pending = Some(copy.clone());
+            state.outline = Some(copy.clone());
+        });
+        session.operate_then(Operation::TakeMarkedCopy { workbook, copy: id, from: area }, None, move |result| {
+            self.settle(session, &copy, result.is_ok());
+        });
+    }
+
+    /// The host answered for `copy`: it holds the cells now, or the page is back to what is marked.
+    fn settle(self, session: Session, copy: &CopySource, accepted: bool) {
+        self.0.update(|state| {
+            if accepted && copy.id > state.last_cut && state.copied.as_ref().is_none_or(|older| older.id < copy.id) {
+                state.copied = Some(copy.clone());
+            }
+            if state.pending.as_ref() == Some(copy) {
+                state.pending = None;
+            }
+            if !accepted {
+                if state.outline.as_ref() == Some(copy) {
+                    state.outline = None;
+                }
+                if state.painter.is_some_and(|painter| painter.copy == copy.id) {
+                    state.painter = None;
+                }
+            }
+        });
+        if !accepted {
+            self.follow_foreign(session, untrack(|| session.copy_mark()));
+        }
+    }
+
+    /// Hold what someone else marked, and put its text on the system clipboard as a copy made here does.
+    fn follow_foreign(self, session: Session, mark: Option<calc_skin::CopyMarkArea>) {
+        let area = mark.filter(|mark| mark.copy.is_none()).map(|mark| (marked_area(mark), mark.cut));
+        let workbook = untrack(|| session.stamp()).map(|stamp| stamp.workbook);
+        let (Some((area, cut)), Some(workbook), Ok(id)) = (area, workbook, self.next_id()) else {
+            if self.0.with_untracked(|state| state.foreign.is_some()) {
+                self.0.update(|state| state.foreign = None);
+            }
+            return;
+        };
+        self.0.update(|state| {
+            state.sequence = id;
+            state.foreign = Some(ForeignMark { workbook, id, area, cut });
+            // The host holds one copy, and it is no longer the page's.
+            state.copied = None;
+            state.system = Some(SystemText { id, text: None });
+            if cut {
+                state.last_cut = id;
+            }
+        });
+        self.publish(session, id, vec![area], true);
     }
 
     fn copy(self, session: Session, paint: Option<bool>) -> Result<(), String> {
@@ -170,6 +259,7 @@ impl Clipboard {
             state.pending = Some(copy.clone());
             state.outline = Some(copy.clone());
             state.cut = None;
+            state.foreign = None;
             state.painter = paint.map(|locked| Painter { workbook, copy: id, locked });
             if paint.is_none() && matches!(operation, Operation::CopyCells { .. }) {
                 state.system = Some(SystemText { id, text: None });
@@ -177,7 +267,7 @@ impl Clipboard {
         });
         let publish_after_capture = matches!(operation, Operation::CopyAreas { .. });
         if paint.is_none() && !publish_after_capture {
-            self.publish(session, id, copy.areas.to_vec());
+            self.publish(session, id, copy.areas.to_vec(), false);
         }
         session.operate_then(
             operation,
@@ -189,27 +279,12 @@ impl Clipboard {
                 // Keep the last published copy when it refuses a diagonal.
                 let publish = accepted && paint.is_none() && publish_after_capture
                     && self.0.with_untracked(|state| state.sequence == id);
-                self.0.update(|state| {
-                    if publish {
-                        state.system = Some(SystemText { id, text: None });
-                    }
-                    if accepted && id > state.last_cut && state.copied.as_ref().is_none_or(|older| older.id < id) {
-                        state.copied = Some(copy.clone());
-                    }
-                    if state.pending.as_ref() == Some(&copy) {
-                        state.pending = None;
-                    }
-                    if !accepted {
-                        if state.outline.as_ref() == Some(&copy) {
-                            state.outline = None;
-                        }
-                        if state.painter.is_some_and(|painter| painter.copy == id) {
-                            state.painter = None;
-                        }
-                    }
-                });
                 if publish {
-                    self.publish(session, id, copy.areas.to_vec());
+                    self.0.update(|state| state.system = Some(SystemText { id, text: None }));
+                }
+                self.settle(session, &copy, accepted);
+                if publish {
+                    self.publish(session, id, copy.areas.to_vec(), false);
                 }
             },
         );
@@ -266,13 +341,14 @@ impl Clipboard {
             state.sequence = id;
             state.last_cut = id;
             state.cut = Some(CutSource { workbook, revision, id, area: *area, grouped, marked: false });
+            state.foreign = None;
             state.painter = None;
             state.pending = None;
             state.copied = None;
             state.outline = None;
             state.system = Some(SystemText { id, text: None });
         });
-        self.publish(session, id, vec![*area]);
+        self.publish(session, id, vec![*area], false);
         if grouped {
             // The application's mark is one sheet's, and a cut from a group must not look like that.
             session.clear_copy_mark();
@@ -287,8 +363,8 @@ impl Clipboard {
     }
 
     /// Copy and Cut also put the cells' shown text on the system clipboard, for other programs.
-    fn publish(self, session: Session, id: u64, areas: Vec<Area>) {
-        crate::system_clipboard::publish(session, id, areas, move |text| {
+    fn publish(self, session: Session, id: u64, areas: Vec<Area>, quiet: bool) {
+        crate::system_clipboard::publish(session, id, areas, quiet, move |text| {
             self.0.update(|state| {
                 if let Some(system) = state.system.as_mut().filter(|system| system.id == id) {
                     system.text = Some(text);
@@ -302,8 +378,8 @@ impl Clipboard {
     /// the row and cell boundaries decoded from their markup.
     fn paste_system(self, session: Session, args: &serde_json::Value) -> Result<(), String> {
         use crate::system_clipboard::{ERROR_ARG, TABLE_ARG, TEXT_ARG, decode_text};
-        let workbook = session.stamp().ok_or("The workbook is unavailable.")?.workbook;
-        if self.painter_for(workbook).is_some() {
+        let stamp = session.stamp().ok_or("The workbook is unavailable.")?;
+        if self.painter_for(stamp.workbook).is_some() {
             return Err("Finish Format Painter or press Esc before pasting.".into());
         }
         if let Some(reason) = args.get(ERROR_ARG).and_then(|v| v.as_str()) {
@@ -317,7 +393,7 @@ impl Clipboard {
             // workbook snapshot only for our own unaltered table. A consumed
             // cut still goes through paste_all so it cannot be entered twice.
             if let Some(id) = args.get(COPY_ARG).and_then(|v| v.as_u64()) {
-                let active = self.cut_for(workbook).map(|cut| cut.id).or_else(|| self.copy_for(workbook).ok());
+                let active = self.cut_for(stamp).map(|cut| cut.id).or_else(|| self.copy_for(stamp).ok());
                 let ours = self.0.with_untracked(|state| {
                     let Some(system) = &state.system else { return false };
                     // A fast paste can still see this page's previous table
@@ -339,7 +415,7 @@ impl Clipboard {
             return self.paste_external(session, &rows, &styles);
         }
         let text = args.get(TEXT_ARG).and_then(|v| v.as_str()).ok_or("Missing clipboard text.")?;
-        let internal = self.cut_for(workbook).is_some() || self.copy_for(workbook).is_ok();
+        let internal = self.cut_for(stamp).is_some() || self.copy_for(stamp).is_ok();
         let ours = self.0.with_untracked(|state| match &state.system {
             // The browser can still return our cut text after the move consumed
             // the cut. Treat it as an internal paste so it cannot reinsert the
@@ -363,6 +439,7 @@ impl Clipboard {
             state.copied = None;
             state.outline = None;
             state.cut = None;
+            state.foreign = None;
             state.system = None;
         });
         session.clear_copy_mark();
@@ -379,19 +456,23 @@ impl Clipboard {
         Ok(())
     }
 
-    fn clear_cut(self, cut: CutSource) {
-        self.0.update(|state| {
+    fn clear_cut(self, session: Session, cut: CutSource) {
+        let foreign = self.0.try_update(|state| {
             if state.cut.is_some_and(|held| held.id == cut.id) {
                 state.cut = None;
             }
+            state.foreign.take_if(|held| held.id == cut.id).is_some()
         });
+        if foreign == Some(true) {
+            session.clear_copy_mark();
+        }
     }
 
     fn paste_cut(self, session: Session) -> Result<bool, String> {
         let Some(stamp) = session.stamp() else { return Ok(false) };
-        let Some(cut) = self.cut_for(stamp.workbook) else { return Ok(false) };
+        let Some(cut) = self.cut_for(stamp) else { return Ok(false) };
         if cut.revision != stamp.model {
-            self.clear_cut(cut);
+            self.clear_cut(session, cut);
             session.refuse(Refusal::StaleSelection);
             return Ok(true);
         }
@@ -422,13 +503,13 @@ impl Clipboard {
             return Err("Select a destination with the same shape as the cut cells.".into());
         }
         if destination == from {
-            self.clear_cut(cut);
+            self.clear_cut(session, cut);
         } else {
             session.submit_then(
                 target.batch("Cut and Paste", ModelChange::MoveRange {
                     from: cut.area, to, alert_before_overwriting: true,
                 }),
-                move || self.clear_cut(cut),
+                move || self.clear_cut(session, cut),
             );
         }
         Ok(true)
@@ -457,17 +538,18 @@ pub fn painter_active(session: Session) -> bool {
 pub fn can_paste(session: Session, special: bool) -> bool {
     let Some(stamp) = session.stamp() else { return false };
     let clipboard = session.local::<Clipboard>();
-    if let Some(cut) = clipboard.cut_for(stamp.workbook) {
+    if let Some(cut) = clipboard.cut_for(stamp) {
         return !special && cut.revision == stamp.model;
     }
-    clipboard.copy_for(stamp.workbook).is_ok()
+    clipboard.copy_for(stamp).is_ok()
 }
 
 /// The application's marked copy changed (`mark` is what is marked now). It ends this page's own copy or cut, unless
 /// it is that one, or the application has not taken that one in yet.
 pub(crate) fn follow_mark(session: Session, mark: Option<calc_skin::CopyMarkArea>) {
     let named = mark.and_then(|mark| mark.copy);
-    session.local::<Clipboard>().0.update(|state| {
+    let clipboard = session.local::<Clipboard>();
+    clipboard.0.update(|state| {
         let ended = |id: u64| named != Some(id);
         if state.cut.is_some_and(|cut| cut.marked && ended(cut.id)) {
             state.cut = None;
@@ -479,13 +561,17 @@ pub(crate) fn follow_mark(session: Session, mark: Option<calc_skin::CopyMarkArea
             }
         }
     });
+    clipboard.follow_foreign(session, mark);
+}
+
+fn marked_area(mark: calc_skin::CopyMarkArea) -> Area {
+    let Sheet(slot, generation) = mark.sheet;
+    Area(Key(slot, generation, mark.top, mark.left), Key(slot, generation, mark.bottom, mark.right))
 }
 
 /// The marked area another face made: a macro, a COM client or another page.
 fn foreign_mark(session: Session) -> Option<Area> {
-    let mark = session.copy_mark().filter(|mark| mark.copy.is_none())?;
-    let Sheet(slot, generation) = mark.sheet;
-    Some(Area(Key(slot, generation, mark.top, mark.left), Key(slot, generation, mark.bottom, mark.right)))
+    session.copy_mark().filter(|mark| mark.copy.is_none()).map(marked_area)
 }
 
 /// The outline around what is marked: this page's cut range or last accepted copy, or what a macro or another face
@@ -514,7 +600,7 @@ pub fn clipboard_notice(session: Session) -> Option<&'static str> {
             "Format Painter. Click the cells to paint."
         });
     }
-    let cut = clipboard.cut_for(stamp.workbook)?;
+    let cut = clipboard.cut_for(stamp)?;
     (cut.revision == stamp.model).then_some("Cut worksheet cells. Choose a destination and paste.")
 }
 
@@ -557,12 +643,14 @@ pub fn paste_once(session: Session) -> Result<bool, String> {
         return Ok(true);
     }
     let Some(workbook) = session.stamp().map(|stamp| stamp.workbook) else { return Ok(false) };
+    let foreign = clipboard.0.with_untracked(|state| state.foreign.is_some_and(|mark| mark.workbook == workbook));
+    let to = foreign.then(|| clipboard.destination(session)).transpose()?;
     let Some(outline) = clipboard.0.with_untracked(|state| state.outline.clone())
         .filter(|copy| copy.workbook == workbook)
     else {
         return Ok(false);
     };
-    let to = clipboard.destination(session)?;
+    let to = to.map_or_else(|| clipboard.destination(session), Ok)?;
     session.submit_then(to.batch("Paste", PASTE_ALL), move || {
         let used = clipboard.0.try_update(|state| {
             let used = state.outline.as_ref() == Some(&outline);
@@ -604,7 +692,7 @@ pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 14] {
                     state.system.as_ref().is_some_and(|system| system.text.is_some())
                 });
                 let internal = session.stamp().is_some_and(|stamp| {
-                    clipboard.cut_for(stamp.workbook).is_some() || clipboard.copy_for(stamp.workbook).is_ok()
+                    clipboard.cut_for(stamp).is_some() || clipboard.copy_for(stamp).is_ok()
                 });
                 if !unread && (written || !internal) && read_then_paste(session) {
                     return Ok(());
@@ -825,7 +913,9 @@ fn spec(_: &Target) -> Spec {
 }
 
 fn read_copy(session: Session, target: &Target, state: &mut State) -> Live<()> {
-    match session.local::<Clipboard>().copy_for(target.workbook) {
+    let stamp = session.stamp().filter(|stamp| stamp.workbook == target.workbook);
+    let copy = stamp.ok_or_else(|| "The workbook is unavailable.".into());
+    match copy.and_then(|stamp| session.local::<Clipboard>().copy_for(stamp)) {
         Ok(copy) => {
             state.set_text(COPY, copy.to_string());
             state.set_choice(PART, "all");

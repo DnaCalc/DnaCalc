@@ -1365,7 +1365,12 @@ pub(crate) fn prepare_groups<'a>(
             }
             // A program's format has met the object model's Locked rule for the cells it names; a border plan
             // also writes a neighbour's shared edge, which that rule admits (dc-l74t0).
-            if host.protection_refuses(sheet, crate::ProtectedEdit::Checked)? {
+            // A person's format is a cell format, which the sheet's AllowFormattingCells decides.
+            let edit = match host.editor() {
+                crate::Editor::Person => crate::ProtectedEdit::Format,
+                crate::Editor::Program => crate::ProtectedEdit::Checked,
+            };
+            if host.protection_refuses(sheet, edit)? {
                 return Err("Editing protected or macro worksheets is unavailable".into());
             }
         }

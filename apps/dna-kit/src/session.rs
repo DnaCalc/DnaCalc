@@ -95,6 +95,7 @@ struct Inner {
     summary: Cell<Option<Watch<query::Summary>>>,
     initial_view: ViewId,
     opening_views: RefCell<Option<OpeningViews>>,
+    blocks: RefCell<crate::view::InstalledBlocks>,
     /// The watch on the active cell's entry, which the editor shows and F2 opens.
     entry: Cell<Option<(Key, Watch<query::Formula>)>>,
     geometry: Cell<Option<(Sheet, Watch<query::Geometry>)>>,
@@ -219,6 +220,7 @@ impl Session {
                 summary: Cell::new(None),
                 initial_view: view.clone(),
                 opening_views: RefCell::default(),
+                blocks: RefCell::default(),
                 entry: Cell::new(None),
                 geometry: Cell::new(None),
                 state_watches: RefCell::new(None),
@@ -1457,6 +1459,41 @@ impl Session {
     /// Requests the current workbook as a file, with its active view.
     pub fn save_copy(self, complete: impl FnOnce(Result<(String, Vec<u8>), Refusal>) + 'static) {
         self.update(|client| client.save_copy(complete));
+    }
+
+    // Blocks
+
+    pub(crate) fn install_blocks(self, blocks: crate::view::InstalledBlocks) {
+        self.inner().blocks.replace(blocks);
+    }
+
+    /// The descriptors of every block a document may place in this window.
+    pub fn blocks(self) -> dna_skin_runtime::blocks::Blocks {
+        self.inner().blocks.borrow().specs.clone()
+    }
+
+    pub(crate) fn block_mount(self, id: &str) -> Option<crate::view::BlockMount> {
+        self.inner().blocks.borrow().mounts.get(id).cloned()
+    }
+
+    /// Every problem that keeps the page from mounting here, with the path to each. It is the check the
+    /// command line runs, with this window's blocks and its running command table.
+    pub fn page_faults(self, page: &calc_skin::Page) -> Vec<dna_skin_runtime::blocks::Fault> {
+        let inner = self.inner();
+        let blocks = inner.blocks.borrow();
+        let commands = inner.commands.borrow();
+        blocks.specs.page_faults(
+            page,
+            dna_skin_runtime::blocks::Placement {
+                commands: Some(&commands),
+                ..dna_skin_runtime::blocks::Placement::page()
+            },
+        )
+    }
+
+    /// The first of [`Self::page_faults`] as the message a page shows.
+    pub fn validate_page(self, page: &calc_skin::Page) -> Result<(), String> {
+        self.page_faults(page).first().map_or(Ok(()), |fault| Err(fault.to_string()))
     }
 
     // Views

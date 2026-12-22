@@ -7833,7 +7833,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e03a}hoi"),
             Action::Wait(Check::Js("the measured entry fits", r#"(() => {
                 const cell = document.querySelector('[data-cell=B2]');
-                return cell.getBoundingClientRect().width > 33 && cell.scrollWidth <= cell.clientWidth;
+                const long = cell.querySelector('.dna-overflow-text > span');
+                return cell.getBoundingClientRect().width > 33 && (long ? long.getBoundingClientRect().right < cell.getBoundingClientRect().right : cell.scrollWidth <= cell.clientWidth);
             })()"#)),
             Action::Wait(Check::Js("AutoFit adds one workbook edit", "__dnaProbe().stamp.model === 3")),
             Action::KeyChord("\u{e009}", "z"),
@@ -7890,7 +7891,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         checks: &[
             Check::Js("the off-page calculated text now fits", r#"(() => {
                 const cell = document.querySelector('[data-cell=B60]');
-                return cell.scrollWidth <= cell.clientWidth;
+                const long = cell.querySelector('.dna-overflow-text > span');
+                return (long ? long.getBoundingClientRect().right < cell.getBoundingClientRect().right : cell.scrollWidth <= cell.clientWidth);
             })()"#),
             Check::Value("formula-bar", "=REPT(\"W\",16)"),
             Check::Js("reading the source does not write to the workbook", "__dnaProbe().stamp.model === 4"),
@@ -7963,7 +7965,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::DoubleClick("[data-axis='column'][data-band='2']"),
             Action::Wait(Check::Js("the divider fits the displayed entry", r#"(() => {
                 const cell = document.querySelector('[data-cell=B2]');
-                return cell.getBoundingClientRect().width > 33 && cell.scrollWidth <= cell.clientWidth;
+                const long = cell.querySelector('.dna-overflow-text > span');
+                return cell.getBoundingClientRect().width > 33 && (long ? long.getBoundingClientRect().right < cell.getBoundingClientRect().right : cell.scrollWidth <= cell.clientWidth);
             })()"#)),
         ],
         checks: &[
@@ -19957,6 +19960,41 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=B2]", "7"), Check::Text("[data-cell=C3]", "")],
     },
+    // dc-y0wtu: Module1.Arm schedules Ring one second after Now; Change registers TakeBack with OnUndo.
+    Case {
+        name: "Classic runs a macro's OnTime procedure at its time and its custom Undo from the Undo button",
+        actions: &[
+            Action::WriteDownload("MacroCallbacks.xlsm", include_bytes!("../fixtures/macro-callbacks.xlsm")),
+            Action::UploadDownloadTo("MacroCallbacks.xlsm", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "MacroCallbacks.xlsm")),
+            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
+            Action::Wait(Check::Js(
+                "Guarded is chosen",
+                "document.querySelector('[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)')?.getAttribute('aria-pressed') === 'true'",
+            )),
+            Action::Into("[data-dnacalc=macro-card] input", "Module1.Arm"),
+            Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Public Sub Arm()")),
+            Action::Click("[data-dnacalc=macro-confirm]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Finished")),
+            Action::Wait(Check::Text("[data-cell=B2]", "armed")),
+            Action::Wait(Check::Text("[data-cell=B3]", "rang")),
+            Action::Wait(Check::Js(
+                "VBA's Now is today's local date",
+                "(() => { const now = new Date(); return Number(document.querySelector('[data-cell=B4]').textContent) === Math.floor((now - now.getTimezoneOffset() * 60000) / 86400000 + 25569); })()",
+            )),
+            Action::Into("[data-dnacalc=macro-card] input", "Module1.Change"),
+            Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Public Sub Change()")),
+            Action::Click("[data-dnacalc=macro-confirm]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Finished")),
+            Action::Wait(Check::Text("[data-cell=B5]", "changed")),
+            Action::Click("[data-command='edit.undo']"),
+            Action::Wait(Check::Text("[data-cell=B5]", "taken back")),
+        ],
+        checks: &[Check::Text("[data-cell=B5]", "taken back"), Check::Text("[data-cell=B3]", "rang")],
+    },
     Case {
         name: "Classic draws text wider than its cell over empty cells and stops at the first one with content",
         actions: &[
@@ -20022,10 +20060,49 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Js("the workbook is unchanged", "__dnaProbe().stamp.model === 0")],
     },
+    Case {
+        name: "Classic goes on drawing long text past a freeze line and after its own column has scrolled away",
+        actions: &[
+            Action::Window(960, 600),
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "A title that is a good deal wider than four of the default columns taken together"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Rendered("[data-cell=B2] .dna-overflow-text", true)),
+            Action::Click("[data-cell=C4]"),
+            Action::Keys("grid", "\u{e03a}wff"),
+            Action::Wait(Check::Js("the text crosses the freeze line where it left off",
+                r#"(() => { const box = q => document.querySelector(q)?.getBoundingClientRect(), own = box('[data-cell=B2] .dna-overflow-text > span'), on = box('[data-cell=C2] .dna-incoming-text > span');
+                return own && on && getComputedStyle(document.querySelector('[data-cell=B2]')).position === 'sticky'
+                    && Math.abs(own.left - on.left) <= 1.5 && Math.abs(own.right - on.right) <= 1.5 })()"#)),
+            Action::Keys("grid", "\u{e03a}wff"),
+            Action::Wait(Check::Js("the panes are gone and one cell draws the text",
+                "getComputedStyle(document.querySelector('[data-cell=B2]')).position !== 'sticky' && !document.querySelector('.dna-incoming-text')")),
+            Action::Into("name-box", "AZ2"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=AZ2]", "aria-selected", "true")),
+            Action::Into("name-box", "D2"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=D2]", "aria-selected", "true")),
+            Action::Wait(Check::Js("the text runs in from the columns on the left",
+                r#"(() => { const cells = [...document.querySelectorAll('[aria-rowindex="2"] td[data-cell]')], first = cells[0], text = first?.querySelector('.dna-incoming-text > span')?.getBoundingClientRect();
+                return first && first.dataset.cell !== 'A2' && text && text.left < first.getBoundingClientRect().left - 20 && text.right > first.getBoundingClientRect().right })()"#)),
+            Action::Wait(Check::Value("formula-bar", "")),
+            Action::Into("formula-bar", "5"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=D2]", "5")),
+        ],
+        checks: &[
+            Check::Js("the text stops before the new number",
+                r#"(() => { const box = q => document.querySelector(q)?.getBoundingClientRect(), shown = box('.dna-incoming-text');
+                return !shown || shown.right <= box('[data-cell=D2]').left + 1.5 })()"#),
+            Check::Js("a cell under the text keeps its own text", "[...document.querySelectorAll('.dna-incoming-text')].every(shown => shown.textContent === '')"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 540;
+const DIALOG_CASES: usize = 542;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -24495,6 +24572,8 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-status-figures", 535),
     dialog_single_case("classic-status-views", 536),
     dialog_single_case("classic-reviewed-macro", 537),
-    dialog_single_case("classic-text-overflow", 538),
-    dialog_single_case("classic-shapes", 539),
+    dialog_single_case("classic-macro-callbacks", 538),
+    dialog_single_case("classic-text-overflow", 539),
+    dialog_single_case("classic-shapes", 540),
+    dialog_single_case("classic-text-runs-in", 541),
 ];
