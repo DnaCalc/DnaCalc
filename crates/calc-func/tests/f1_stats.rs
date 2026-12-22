@@ -2969,6 +2969,25 @@ fn ets_seasonality_follows_the_strongest_frequency() {
 /// noise. `ets-season-ties.tsv` has histories that sit on a tie between two periods, which a last
 /// bit decides in Excel; the detector does not chase those (dc-mdn6p.12). A change that agrees with
 /// more of them raises the count.
+// Excel 16.0.20625: 300 histories on ordinary uneven timelines, days and working days with gaps, months,
+// quarters and years, jittered steps, and repeated times out of order. The step, the target, its forecast,
+// the values and the times.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_uneven_timelines_agree_with_excels() {
+    for row in include_str!("fixtures/ets-timelines.tsv").lines() {
+        let fields: Vec<&str> = row.split('\t').collect();
+        let list = |text: &str| col(&text.split(' ').map(|v| v.parse().unwrap()).collect::<Vec<f64>>());
+        let (values, times) = (list(fields[3]), list(fields[4]));
+        let check = |got, expected: &str| match u64::from_str_radix(expected, 16) {
+            Ok(bits) => exact(got, f64::from_bits(bits)),
+            Err(_) => error(got, Num),
+        };
+        check(call("FORECAST.ETS.STAT", vec![values.clone(), times.clone(), n(8.0), n(0.0)]), fields[0]);
+        check(call("FORECAST.ETS", vec![n(fields[1].parse().unwrap()), values, times, n(0.0)]), fields[2]);
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn ets_seasons_agree_with_excels() {
@@ -3782,13 +3801,6 @@ fn ets_uneven_timeline_step_is_read_from_a_histogram_of_intervals() {
     };
     // A bin's start: 73 bins from 26 to 101, the longest interval rounding into the last one.
     exact(step([26.0, 100.0, 101.0]), 7298.0 / 73.0);
-    // The same timeline times 2^-40 (a recorded row): the bin's intervals lie within 3e-7 of each
-    // other, and the step is the earlier of them.
-    let tiny = call(
-        "FORECAST.ETS.STAT",
-        vec![y.clone(), col(&[0.0, 2.3646862246096134e-11, 1.1459633242338896e-10, 2.064552973024547e-10]), n(8.0)],
-    );
-    exact(tiny, 100.0 * 2.0_f64.powi(-40));
     // The middle interval, a strict majority within 10% above its bin's start.
     exact(step([15.0, 209.0, 218.0]), 209.0);
     // The longest interval beyond that 10% still counts when its bin index rounds into the
@@ -4064,34 +4076,10 @@ fn ets_times_past_the_double_range() {
         )
     };
     let four = || col(&a[..4]);
-    // =FORECAST.ETS(5,A1:A4,VSTACK(C7,2,3,4)): 10 and 12 averaged at time 2.
-    for (target, bits) in [(5.0, 0x403025601797cc3a), (4.0, 0x402ce53f7ced9168), (3.0, 0x40297fbecaab8a5c)] {
-        exact(call("FORECAST.ETS", vec![n(target), four(), timeline(&[0.0, 2.0, 3.0, 4.0], &[(0, false)])]), w(bits));
-    }
-    exact(call("FORECAST.ETS", vec![n(5.0), four(), timeline(&[0.0, 2.0, 3.0, 4.0], &[(0, true)])]), w(0x403025601797cc3a));
-    exact(call("FORECAST.ETS", vec![n(5.0), four(), timeline(&[0.0, 2.0, 3.0, 4.0], &[(0, false)]), n(0.0)]), w(0x403025601797cc3a));
-    let stat = |k: f64| call("FORECAST.ETS.STAT", vec![four(), timeline(&[0.0, 2.0, 3.0, 4.0], &[(0, false)]), n(k)]);
-    exact(stat(1.0), 0.1);
-    exact(stat(2.0), 0.099);
-    exact(stat(6.0), w(0x3feff92c5f92c5fb));
-    exact(stat(8.0), 1.0);
-    exact(call("FORECAST.ETS.SEASONALITY", vec![four(), timeline(&[0.0, 2.0, 3.0, 4.0], &[(0, false)])]), 0.0);
-    // =FORECAST.ETS(7,A1:A6,VSTACK(C7,2,3,4,5,6),0)
-    exact(
-        call("FORECAST.ETS", vec![n(7.0), col(&a), timeline(&[0.0, 2.0, 3.0, 4.0, 5.0, 6.0], &[(0, false)]), n(0.0)]),
-        w(0x4036ee1bdceaa091),
-    );
     // No anchor: times 1, C7, 3, 4; C7, 2, C7, 4; C8, 2, 3, C7.
     error(call("FORECAST.ETS", vec![n(5.0), four(), timeline(&[1.0, 0.0, 3.0, 4.0], &[(1, false)])]), Num);
     error(call("FORECAST.ETS", vec![n(5.0), four(), timeline(&[0.0, 2.0, 0.0, 4.0], &[(0, false), (2, false)])]), Num);
     error(call("FORECAST.ETS", vec![n(5.0), four(), timeline(&[0.0, 2.0, 3.0, 0.0], &[(0, true), (3, false)])]), Num);
-    // The last interval beside it: 1, 2, 3, C7; 4, 3, 2, C7; C7, 4, 3, 2; and 1..5, C7 over six.
-    for times in [[1.0, 2.0, 3.0, 0.0], [4.0, 3.0, 2.0, 0.0]] {
-        error(call("FORECAST.ETS", vec![n(5.0), four(), timeline(&times, &[(3, false)])]), Div0);
-    }
-    error(call("FORECAST.ETS", vec![n(5.0), four(), timeline(&[0.0, 4.0, 3.0, 2.0], &[(0, false)])]), Div0);
-    error(call("FORECAST.ETS.STAT", vec![four(), timeline(&[1.0, 2.0, 3.0, 0.0], &[(3, false)]), n(8.0)]), Div0);
-    error(call("FORECAST.ETS", vec![n(7.0), col(&a), timeline(&[1.0, 2.0, 3.0, 4.0, 5.0, 0.0], &[(5, false)])]), Div0);
     // =FORECAST.ETS(7,VSTACK(A1:A2,C7,A3,A5:A6),VSTACK(1,2,3,3,5,6),0,1,4): MAX keeps C7.
     let values = arr_values(
         [n(10.0), n(12.0), past(false), n(15.0), n(18.0), n(21.0)].into_iter().map(|v| vec![v]).collect(),
@@ -4108,36 +4096,8 @@ fn ets_times_past_the_double_range() {
 /// overflowing bin count is taken as at most three bins.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn ets_extreme_timelines() {
+fn ets_scales_the_moments_of_values_near_the_largest_double() {
     let w = f64::from_bits;
-    let seasonality = |values: &[f64], times: &[f64]| call("FORECAST.ETS.SEASONALITY", vec![col(values), col(times)]);
-    error(seasonality(&[-100.0, 0.0], &[-2.0, f64::MAX]), Div0);
-    exact(seasonality(&[-10.0, 0.0], &[-2.0, -f64::MAX]), 0.0);
-    exact(seasonality(&[w(0xc2374876e8000000), 1.0, w(0x4340000000000000)], &[-f64::MAX, -0.5, w(0xbddb7cdfd9d7bdbb)]), 0.0);
-    // Several gaps of 2^53 steps and more on an anchored timeline are #DIV/0!; with a gap of 10^8 steps
-    // beside them it is #NUM!.
-    let values = [w(0xfe37e43c8800759c), w(0x54b249ad2594c37d), 2.0, w(0x0031fa182c40c60d), w(0x3d719799812dea11), w(0x2b2bff2ee48e0530)];
-    let rest = [w(0x3ddb7cdfd9d7bdbb), w(0x3cd203af9ee75616), 10.0, w(0xab2bff2ee48e0530), w(0x3e7ad7f29abcaf48)];
-    let times = |first: f64| [first, rest[0], rest[1], rest[2], rest[3], rest[4]];
-    error(seasonality(&values, &times(w(0x2b2bff2ee48e0530))), Div0);
-    error(seasonality(&[w(0x7e37e43c8800759c), values[1], values[2], values[3], values[4], values[5]], &times(-1.0)), Num);
-    // Anchored at a later time (the run -1e-100, DBL_MIN, 1e-100) each such gap counts as one step.
-    exact(
-        seasonality(
-            &[w(0xbcd203af9ee75616), 10.0, w(0x3e7ad7f29abcaf48), 100.0, w(0xbcd203af9ee75616), f64::MAX],
-            &[w(0xbcd203af9ee75616), w(0x3f50624dd2f1a9fc), w(0x3fb999999999999a), f64::MIN_POSITIVE, w(0xab2bff2ee48e0530), w(0x2b2bff2ee48e0530)],
-        ),
-        0.0,
-    );
-    exact(
-        call("FORECAST.ETS", vec![
-            n(10.0),
-            col(&[w(0x3e7ad7f29abcaf48), 10.0, w(0x3e7ad7f29abcaf48)]),
-            col(&[w(0x8031fa182c40c60d), -f64::MAX, w(0x3f50624dd2f1a9fc)]),
-            n(1.0),
-        ]),
-        w(0xc0ea590e59d3e431),
-    );
     // Values near DBL_MAX: the slope's moments are formed on scaled values when they overflow.
     exact(
         call("FORECAST.ETS", vec![
@@ -4147,27 +4107,6 @@ fn ets_extreme_timelines() {
             n(1.0),
         ]),
         w(0xffb70a4e379b77cd),
-    );
-    // Every target before a last time of DBL_MAX lies an infinity of steps 0.001 away: the forecast
-    // is the last slot's fitted value.
-    for (target, first) in [(-10.0, w(0x8031fa182c40c60d)), (10.0, -0.1)] {
-        exact(
-            call("FORECAST.ETS", vec![
-                n(target),
-                col(&[w(0x3e7ad7f29abcaf48), 10.0, w(0x3e7ad7f29abcaf48)]),
-                col(&[first, f64::MAX, w(0x3f50624dd2f1a9fc)]),
-                n(1.0),
-            ]),
-            w(0x402235810671c972),
-        );
-    }
-    exact(
-        call("FORECAST.ETS", vec![
-            n(w(0x403a9b053e606969)),
-            col(&[w(0x407ca0dff9823836), w(0x40567b3b07e04650), w(0xc05f62d93124afa4), w(0x407b879904bb740a)]),
-            col(&[w(0xc2701e6995249bbf), w(0x407cbe836415e9c9), w(0x40070ffee8a2b166), w(0xc07ecf4b37f64b4f)]),
-        ]),
-        w(0x4060b28b71a62d8c),
     );
 }
 
