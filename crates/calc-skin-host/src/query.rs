@@ -64,6 +64,8 @@ pub(crate) fn render_chart_image(
     meter: &mut QueryWork,
 ) -> Result<ChartImage, Refusal> {
     use base64::Engine as _;
+    // A chart is laid out at its own size, so its text is as large as in Excel.
+    let (width, height) = chart.size.map_or((640., 360.), |(width, height)| (width * 96. / 72., height * 96. / 72.));
     let mut uses_saved_values = false;
     for series in chart.plots.iter().flat_map(|plot| &plot.series) {
         let points = series.values.len().max(series.categories.len()).max(series.sizes.len());
@@ -74,12 +76,12 @@ pub(crate) fn render_chart_image(
         for series in previous.plots.iter().flat_map(|plot| &plot.series) {
             meter.work(series.values.len().max(series.categories.len()) as u64, 1, 0)?;
         }
-        calc_chart_render::chart_comparison_svg(chart, previous, 640.0, 360.0)
+        calc_chart_render::chart_comparison_svg(chart, previous, width, height)
     } else {
         None
     };
     let compares_baseline = overlay.is_some();
-    let svg = overlay.unwrap_or_else(|| calc_chart_render::chart_svg(chart, 640.0, 360.0));
+    let svg = overlay.unwrap_or_else(|| calc_chart_render::chart_svg(chart, width, height));
     if printing && (uses_saved_values || svg.contains("data-dnacalc=\"chart-notice\"")) {
         return Err(unavailable("dc-971p.57", "Printing charts with saved data or unsupported plots"));
     }
