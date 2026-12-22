@@ -444,10 +444,14 @@ impl Blocks {
     }
 }
 
+/// The names of the shell's own surfaces. A name is kept when it is one of these, or starts with one and a
+/// dot or a hyphen.
+pub const RESERVED: [&str; 2] = ["trust", "review"];
+
 /// Whether a panel or a block may use this name. The trust prompt and the change review are the shell's own
 /// surfaces: nothing a document places can carry their names.
 pub fn is_reserved(id: &str) -> bool {
-    ["trust", "review"].iter().any(|name| {
+    RESERVED.iter().any(|name| {
         id.strip_prefix(name).is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '-']))
     })
 }

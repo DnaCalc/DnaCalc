@@ -105,6 +105,21 @@ A schema says which shapes are read. What follows needs the installation or the 
 
 Profile `excel-365-win-en-us`. Layers, first to win: safety, editor, component, skin, view, shell. For one chord the binding of the earliest layer whose condition holds runs; within a layer the latest binding. A document cannot bind a chord of the safety layer.
 
+A chord: Modifiers joined to one key by +, in any order and any case: Ctrl (or Control), Alt, Shift, Meta (or Cmd, Win). The key is the last part: one character (a letter in either case, a digit, a sign; Ctrl++ is the plus key), Space, Esc, or a key name as browsers report it in KeyboardEvent.key, such as Enter, Tab, ArrowLeft, PageDown, Home, Delete, F1 to F12.
+
+No document binds Esc, Ctrl+Z, Ctrl+Y, F4, Ctrl+Enter, Alt+Q, Ctrl+Alt+1, Alt+Shift+1.
+
+While the focus is in a text box, a list or a page's input, only a chord with Alt reaches the keymap, and Escape from a page's input.
+
+A browser and the system keep some chords for themselves, and those never reach a page: in Chrome Ctrl+N, Ctrl+T and Ctrl+W, for one. DNA Calc has no list of them and skin validate does not refuse them. Try a chord in the window it is for.
+
+## Names, tools and icons
+
+- A view's `id`: custom. and one slug: lowercase letters and digits joined by single hyphens, with no further dot. The slug after custom. may not be one of kept, nor one of reserved or a name that starts with one of reserved and a dot or a hyphen. Kept: default, classic-only, app-only, shell, studio, explorer, explorer.dock, classic, inspector, notebook, map, app, forms. Reserved: trust, review.
+- A toolbar's `id`: At most 128 bytes: names joined by dots, each of 1 to 64 lowercase letters, digits, hyphens or underscores, unique among the view's toolbars. Not one of reserved, nor a name that starts with one of reserved and a dot or a hyphen.
+- An arrangement's `tools`: explorer.dock.
+- A place's `icon`: An icon is one of names, a colour #RRGGBB (drawn as a swatch), or a blend of colours: #RRGGBB>#RRGGBB from left to right, #RRGGBB/#RRGGBB from the top down. A place whose icon is not known shows its label. Names: new, open, save, print, print-preview, spelling, cut, copy, paste, format-painter, undo, redo, hyperlink, auto-sum, sort-ascending, sort-descending, chart, help, find, bold, italic, underline, font-size-up, font-size-down, align-top, align-middle, align-bottom, orientation, wrap-text, fill-down, clear, double-underline, align-left, align-center, align-right, merge-center, currency, percent, comma, increase-decimal, decrease-decimal, increase-indent, decrease-indent, fill-color, font-color, border-none, border-bottom, border-double-bottom, border-thick-bottom, border-top, border-left, border-right, border-top-bottom, border-top-double-bottom, border-top-thick-bottom, border-all, border-outside, border-thick-outside.
+
 ## Commands
 
 122 of 638 commands say what they do (`does` in the catalogue, from `apps/dnacalc/data/command-notes.json`).
@@ -452,7 +467,7 @@ Profile `excel-365-win-en-us`. Layers, first to win: safety, editor, component, 
 | `grid.hide-columns` | Hide Columns |  |  | block:grid && mode:ready && writable |  | Ctrl+0 (view) | ColumnsHide |  |
 | `grid.hide-detail` | Hide Detail |  |  | block:grid && mode:ready && writable |  |  | OutlineHideDetail |  |
 | `grid.hide-rows` | Hide Rows |  |  | block:grid && mode:ready && writable |  | Ctrl+9 (view) | RowsHide |  |
-| `grid.icon-set` | Icon Sets |  | `{"enum":["3Arrows","3ArrowsGray","3Flags","3TrafficLights1","3TrafficLights2","3Signs","3Symbols","3Symbols2","4Arrows","4ArrowsGray","4RedToBlack","4Rating","4TrafficLights","5Arrows","5ArrowsGray","5Rating","5Quarters"],"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.icon-set` | Icon Sets |  | `{"enum":["3Arrows","3ArrowsGray","3Flags","3TrafficLights1","3TrafficLights2","3Signs","3Symbols","3Symbols2","4Arrows","4ArrowsGray","4RedToBlack","4Rating","4TrafficLights","5Arrows","5ArrowsGray","5Rating","5Quarters","3Stars","3Triangles","5Boxes"],"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
 | `grid.in-cell-editing-off` | Turn Off Editing Directly in Cells |  |  | block:grid && mode:ready |  |  |  |  |
 | `grid.in-cell-editing-on` | Turn On Editing Directly in Cells |  |  | block:grid && mode:ready |  |  |  |  |
 | `grid.increase-decimal` | Increase Decimal |  |  | block:grid && mode:ready && writable |  |  | DecimalsIncrease |  |

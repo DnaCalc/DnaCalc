@@ -295,6 +295,11 @@ pub fn changed_elsewhere(session: Session) {
     let _ = settings(session, Settings::changed_elsewhere);
 }
 
+/// The tools this window has installed, by the command that opens each: what an arrangement may list.
+pub fn tools(session: Session) -> Vec<String> {
+    session.local::<Arranging>().held.with_value(|held| held.as_ref().map(|held| held.tools.clone()).unwrap_or_default())
+}
+
 /// Closes the window, where the program that started it can.
 pub fn closer(session: Session) -> Option<Rc<dyn Fn()>> {
     session.local::<Arranging>().held.with_value(|held| held.as_ref().and_then(|held| held.close.clone()))
