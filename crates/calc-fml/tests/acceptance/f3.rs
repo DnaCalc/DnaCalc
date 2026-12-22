@@ -792,3 +792,90 @@ fn fn1_han_iteration_comparison_and_lookup_order() {
     }
     assert_eq!(checked, 77, "all recorded Han controls must run");
 }
+
+/// Excel 16.0.20625.20232, dc-51lkt. RATE, VDB and XIRR pass on a raised status
+/// on success and on a domain error.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn financial_calls_pass_raised_formula_status() {
+    let mut book = Book::new();
+    let overflow = book.dynamic("=ROUND(8E+307*2,-308)");
+    book.set("Z1", overflow);
+    for (formula, expected) in [
+        ("=IF(Z1,1,2)*0+IFERROR(ROUND(5,0)*0,1)", n(1.0)),
+        ("=IF(Z1,1,2)*0+PI()*0+IFERROR(ROUND(5,0)*0,1)", n(0.0)),
+        (
+            "=IF(Z1,1,2)*0+IFERROR(RATE(1,0,100,-150,0,0.5)*0,10)+IFERROR(ROUND(5,0)*0,1)",
+            n(1.0),
+        ),
+        (
+            "=IF(Z1,1,2)*0+IFERROR(RATE(1,0,100,-150,0,-2)*0,10)+IFERROR(ROUND(5,0)*0,1)",
+            n(11.0),
+        ),
+        ("=IF(Z1,1,2)*0+RATE(1,0,100,-150,0,0.5)", n(0.5)),
+        ("=IF(Z1,1,2)*0+IFERROR(VDB(400,100,4,0,1)*0,10)+IFERROR(ROUND(5,0)*0,1)", n(1.0)),
+        ("=IF(Z1,1,2)*0+IFERROR(VDB(400,100,4,2,1)*0,10)+IFERROR(ROUND(5,0)*0,1)", n(11.0)),
+        ("=IF(Z1,1,2)*0+VDB(400,100,4,0,1)", n(200.0)),
+        (
+            "=IF(Z1,1,2)*0+IFERROR(XIRR({-200;250},{45000;45365},0.25)*0,10)+IFERROR(ROUND(5,0)*0,1)",
+            n(1.0),
+        ),
+        (
+            "=IF(Z1,1,2)*0+IFERROR(XIRR({200;250},{45000;45365},0.25)*0,10)+IFERROR(ROUND(5,0)*0,1)",
+            n(11.0),
+        ),
+        ("=IFERROR(XIRR({-200;250},{45000;45365},0.25)*0,10)+IFERROR(ROUND(5,0)*0,1)", n(0.0)),
+    ] {
+        assert_eq!(book.dynamic(formula), expected, "{formula}");
+    }
+}
+
+/// Excel 16.0.20625.20232, dc-51lkt. A held expression array is read after
+/// the connection and early scalar errors.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn cube_connections_precede_held_expression_errors() {
+    let mut book = Book::new();
+    for (formula, expected) in [
+        (r#"=CUBEMEMBER("bad",{#DIV/0!},"c")"#, e(W::NA)),
+        (r#"=CUBEMEMBER("bad",{#DIV/0!},#NAME?)"#, e(W::Name)),
+        (r#"=CUBEMEMBER("bad",#DIV/0!,"c")"#, e(W::Div0)),
+        (r#"=CUBESET("bad",{#DIV/0!})"#, e(W::NA)),
+        (r#"=CUBESET("bad",{#DIV/0!},#NAME?)"#, e(W::Name)),
+        (r#"=CUBESET("bad",#DIV/0!)"#, e(W::Div0)),
+        (r#"=CUBEVALUE("bad","m",{#DIV/0!})"#, e(W::NA)),
+        (r#"=CUBEVALUE("bad",{#DIV/0!},#NAME?)"#, e(W::Name)),
+        (r#"=CUBEVALUE("bad","m",#DIV/0!)"#, e(W::Div0)),
+        (r#"=CUBEVALUE("bad",VSTACK(#DIV/0!))"#, e(W::Div0)),
+        (r#"=CUBEVALUE("bad",VSTACK(#DIV/0!,#REF!))"#, e(W::Div0)),
+        // The caption array lifts the call. The single worksheet cell shows #DIV/0!.
+        (r#"=CUBESET("bad",{"m"},{#DIV/0!})"#, rows(&[&[e(W::Div0)]])),
+    ] {
+        assert_eq!(book.dynamic(formula), expected, "{formula}");
+    }
+}
+
+/// Excel 16.0.20625.20232, dc-51lkt. The first invalid known Y determines
+/// the error after shape and flag checks.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn exponential_regression_reads_invalid_observations_in_order() {
+    let mut book = Book::new();
+    for (formula, expected) in [
+        (r#"=LOGEST({1;-2;"bad";8},{1;2;3;4})"#, e(W::Num)),
+        (r#"=LOGEST({1;"bad";-2;8},{1;2;3;4})"#, e(W::Value)),
+        (r#"=LOGEST({"bad";-2;4;8},{1;2;3;4})"#, e(W::Value)),
+        (r#"=LOGEST({1,-2;"bad",8},{1,2;3,4})"#, e(W::Num)),
+        (r#"=LOGEST({1,"bad";-2,8},{1,3;2,4})"#, e(W::Value)),
+        (r#"=LOGEST({-2;4;"bad";8},{1;2;3})"#, e(W::Ref)),
+        (r#"=LOGEST({1;-2;4;8},{1;"bad";3;4})"#, e(W::Value)),
+        (r#"=GROWTH({1;0;"bad";8},{1;2;3;4},5)"#, e(W::Num)),
+        (r#"=GROWTH({1;"bad";0;8},{1;2;3;4},5)"#, e(W::Value)),
+        ("=GROWTH({1,0,#DIV/0!,8},{1,2,3,4},5)", e(W::Num)),
+        ("=GROWTH({1,#DIV/0!,0,8},{1,2,3,4},5)", e(W::Value)),
+        (r#"=GROWTH({1;0;"bad";8},{1;2;3;4},5,"bad")"#, e(W::Value)),
+        ("=GROWTH({1;2;4;8},{1;2;3;4},5)", n(f64::from_bits(0x402f_ffff_ffff_fffe))),
+    ] {
+        assert_eq!(book.dynamic(formula), expected, "{formula}");
+    }
+}
