@@ -338,6 +338,10 @@ fn range_batch(
 }
 
 fn format_batch(stamp: Stamp, label: &str, areas: Vec<Area>, format: CellFormatting) -> Batch {
+    model_batch(stamp, label, ModelChange::FormatCells { areas, format: Box::new(format) })
+}
+
+fn model_batch(stamp: Stamp, label: &str, change: ModelChange) -> Batch {
     Batch {
         id: String::new(),
         workbook: Some(stamp.workbook),
@@ -345,7 +349,7 @@ fn format_batch(stamp: Stamp, label: &str, areas: Vec<Area>, format: CellFormatt
         expects: Vec::new(),
         selection_seq: None,
         label: Some(label.into()),
-        changes: vec![Change::Model(ModelChange::FormatCells { areas, format: Box::new(format) })],
+        changes: vec![Change::Model(change)],
     }
 }
 
@@ -404,7 +408,10 @@ fn change_cell_format(
                 what: format!("{label} for a mixed-format selection"),
             });
         };
-        session.submit(format_batch(stamp, label, areas, format));
+        // A step that finds nothing to change makes no history entry.
+        if format != CellFormatting::default() {
+            session.submit(format_batch(stamp, label, areas, format));
+        }
     }));
     Ok(())
 }

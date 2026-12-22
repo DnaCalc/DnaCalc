@@ -401,6 +401,19 @@ pub(crate) fn prepare(
     Ok((edits, touched))
 }
 
+/// Increase or Decrease Indent over the selected areas, on each of the grouped sheets.
+pub(crate) fn step_indent(state: &State, selected: &[Area], more: bool, selection_bound: bool) -> Result<(Vec<CellEdit>, Vec<GridArea>), Refusal> {
+    let session = &state.session();
+    let host = session.host();
+    let areas = selected.iter().map(|area| grid_area(*area)).collect::<Result<Vec<_>, _>>()?;
+    areas_per_sheet(&areas, selection_bound.then_some(state))?;
+    let edits = match calc_host::indent_step(host, &areas, more).map_err(excel)? {
+        Some(patch) => calc_host::prepare_format_cells(host, &areas, &patch, &RangeEdges::default()).map_err(excel)?,
+        None => Vec::new(),
+    };
+    Ok((edits, areas))
+}
+
 /// Size the new format against the current result. Never recalculate for formatting
 /// or let a stale or file-cached result change the saved column width.
 fn current_number(host: &HostState, at: CellKey) -> Option<calc_host::value::CalcValue> {

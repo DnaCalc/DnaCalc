@@ -828,6 +828,13 @@ hide/show, Esc and undo. Run beside another Custom while Classic stays unchanged
 
 **dc-x7czy** · Needs U0.25, U0.26, U0.18
 
+*Built 2026-12-22:* `dna_skin_runtime::starters::Starter` holds the three, and the Studio
+(`dna-shell/workbook/studio.rs`) offers them, with a name, an export and a file to open.
+`RibbonProfile::snapshot` copies the ribbon with a revision, and `ribbon::renewal` says when the
+profile has another one. The block `ribbon` draws a view's tabs, and Alt follows them. "Include my
+Excel customizations" is shown but cannot be used until DNA Calc reads Excel's settings
+(dc-8fl4w). A change to a view is made in its JSON text.
+
 In Studio's New Custom view dialog offer Retro selected, Excel Ribbon and Blank. Request
 name, allocate a unique stable ID, deep-copy the chosen template, validate, preview and
 save into the profile. Snapshot the public built-in ribbon with its resolved definitions
