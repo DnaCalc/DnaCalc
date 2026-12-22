@@ -266,17 +266,15 @@ impl HostState {
         self.loaded.theme_colors()
     }
 
-    /// [`Self::resolved_style_color`] for a sheet tab and for the theme's palette. A workbook without a theme part has
-    /// Excel's current theme there (measured on tabs, dc-e0v7r.2).
-    pub fn resolved_palette_color(&self, color: &calc_doc_model::StyleColor) -> Option<String> {
-        if self.theme_colours().is_empty() && color.theme.is_some() {
-            let office = CURRENT_THEME.map(str::to_owned);
-            return match calc_doc::look::resolve_color(color, &office)? {
-                crate::LookColor::Rgb(rgb) => Some(rgb),
-                crate::LookColor::Indexed(index) => self.indexed_color(index),
-            };
+    /// The theme colours of cells and sheet tabs. A workbook without a theme part has Excel's current theme there
+    /// (measured on both, dc-e0v7r.2).
+    pub(crate) fn cell_theme(&self) -> &[String] {
+        static CURRENT: std::sync::LazyLock<Vec<String>> =
+            std::sync::LazyLock::new(|| CURRENT_THEME.iter().map(|&rgb| rgb.to_owned()).collect());
+        match self.theme_colours() {
+            [] => &CURRENT,
+            own => own,
         }
-        self.resolved_style_color(color)
     }
 
     /// The widths in EMU of the theme's line styles, for a shape's `a:lnRef` (dc-zjsg.2).

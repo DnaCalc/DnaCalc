@@ -148,7 +148,7 @@ fn rgb(color: &str) -> StyleColor {
     }
 }
 fn pivot_tint(host: &HostState, index: u32, percent: i8) -> Option<StyleColor> {
-    let base = calc_doc::look::rgb_triple(&theme(index, "0"), host.loaded().theme_colors())?;
+    let base = calc_doc::look::rgb_triple(&theme(index, "0"), host.cell_theme())?;
     let (r, g, b) = calc_doc::look::pivot_style_tint(base, percent);
     Some(rgb(&format!("FF{r:02X}{g:02X}{b:02X}")))
 }
