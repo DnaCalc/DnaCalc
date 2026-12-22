@@ -23,12 +23,12 @@ impl SheetRename {
         if context.view.0 != "classic" || context.read_only
             || !matches!(context.mode, InputMode::Ready | InputMode::KeyTips)
         {
-            return Err("Select an editable worksheet to rename.".into());
+            return Err("Select an editable sheet to rename.".into());
         }
         let stamp = session.stamp().ok_or("The workbook is unavailable.")?;
         let name = session.summary().and_then(|book| {
-            book.sheets.into_iter().find(|entry| entry.sheet == sheet && entry.worksheet)
-        }).ok_or("The worksheet is unavailable.")?.name;
+            book.sheets.into_iter().find(|entry| entry.sheet == sheet)
+        }).ok_or("The sheet is unavailable.")?.name;
         session.dismiss_key_tips();
         self.text.set(name);
         self.target.set(Some(Target { sheet, stamp }));
@@ -54,7 +54,7 @@ impl SheetRename {
             }
         });
         view! {
-            <input node_ref=field type="text" data-dnacalc="sheet-rename-name" aria-label="Worksheet name"
+            <input node_ref=field type="text" data-dnacalc="sheet-rename-name" aria-label="Sheet name"
                 prop:value=move || self.text.get()
                 on:input=move |event| self.text.set(event_target_value(&event))
                 on:keydown=move |event: leptos::ev::KeyboardEvent| {

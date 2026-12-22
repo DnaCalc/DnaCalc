@@ -5213,3 +5213,86 @@ fn classic_grouped_home_borders_refuse_inside_lines_through_a_merge_on_another_s
         assert_eq!([edges.inside_horizontal, edges.inside_vertical], [Some(EdgeStroke::NONE); 2]);
     }
 }
+
+/// Native-only: drives the sheet commands and the Unhide dialog through the shell and a real workbook session.
+#[test]
+fn dc_qwlhk__sheet_commands_follow_the_host_and_unhide_never_lists_a_very_hidden_sheet() {
+    use calc_host::{SheetChange, SkinIntent, WorkbookCommand};
+    use calc_skin::grid::Sheet;
+    use dna_kit::dialogs::sheet_tabs;
+
+    let mut book = calc_host::HostSession::open(
+        std::sync::Arc::new(calc_host::MemorySource::new(calc_host::blank_package())),
+        &calc_host::OpenPolicy::default(),
+        calc_host::HostOptions::default(),
+    ).unwrap();
+    let mut run = |sheet, change| {
+        assert!(book.dispatch(SkinIntent::Command(WorkbookCommand::Sheet { sheet, change })).accepted());
+        book.host().sheets().last().unwrap().id()
+    };
+    let chart = run(None, SheetChange::AddChart { name: "Chart1".into() });
+    let away = run(None, SheetChange::Add { name: "Away".into() });
+    let secret = run(None, SheetChange::Add { name: "Secret".into() });
+    run(Some(away), SheetChange::Hide);
+    run(Some(secret), SheetChange::SetVisibility(calc_host::SheetVisibility::VeryHidden));
+
+    let page = Page::from_workbook(book);
+    let session = page.session;
+    let tabs = || session.summary().unwrap().sheets.iter()
+        .map(|entry| format!("{}{}", entry.name, if entry.visible { "" } else { "~" }))
+        .collect::<Vec<_>>().join("|");
+    let active = || {
+        let sheet = session.active_sheet().unwrap();
+        session.summary().unwrap().sheets.into_iter().find(|entry| entry.sheet == sheet).unwrap().name
+    };
+    // The host picks the sheet. The page asks for no selection of its own.
+    let command = |name: &'static str| {
+        session.command(name).unwrap();
+        assert_eq!(page.carry(), 0, "{name} selected a second time");
+    };
+    session.select_cell(page.at(3, 2));
+    page.settle();
+    command("grid.new-worksheet");
+    assert_eq!((tabs().as_str(), active().as_str()), ("Sheet1|Sheet5|Chart1|Away~|Secret~", "Sheet5"));
+    command("grid.insert-worksheet");
+    assert_eq!((tabs().as_str(), active().as_str()), ("Sheet1|Sheet6|Sheet5|Chart1|Away~|Secret~", "Sheet6"));
+    command(sheet_tabs::DELETE);
+    assert_eq!((tabs().as_str(), active().as_str()), ("Sheet1|Sheet5|Chart1|Away~|Secret~", "Sheet5"));
+
+    // A chart sheet takes the same commands, and is hidden to its neighbour.
+    let mut on_chart = session.selection().unwrap();
+    on_chart.target = SourceRef::Sheet(Sheet::of(chart));
+    on_chart.active = None;
+    session.select(on_chart);
+    page.settle();
+    assert_eq!(active(), "Chart1");
+    command("grid.insert-worksheet");
+    assert_eq!((tabs().as_str(), active().as_str()), ("Sheet1|Sheet5|Sheet6|Chart1|Away~|Secret~", "Sheet6"));
+    session.operate(calc_skin::Operation::Undo, None);
+    page.settle();
+    assert_eq!(active(), "Chart1");
+    command(sheet_tabs::HIDE);
+    assert_eq!((tabs().as_str(), active().as_str()), ("Sheet1|Sheet5|Chart1~|Away~|Secret~", "Sheet5"));
+
+    // Unhide lists what is hidden, not what is very hidden, and goes to the sheet it shows.
+    command(sheet_tabs::UNHIDE);
+    dialog::poll(session);
+    let listed = dialog::read(session, |state| {
+        state.list_choices("unhide.sheet").iter().map(|choice| choice.label.clone()).collect::<Vec<_>>()
+    }).unwrap();
+    assert_eq!(listed, ["Chart1", "Away"]);
+    set(&page, "unhide.sheet", Value::Choice(Some(format!("{}:{}", Sheet::of(away).0, Sheet::of(away).1))));
+    dialog::accept(session).unwrap();
+    assert_eq!(page.carry(), 0);
+    assert_eq!((tabs().as_str(), active().as_str()), ("Sheet1|Sheet5|Chart1~|Away|Secret~", "Away"));
+
+    // Deleting a sheet that holds something waits for the person, and their yes reaches the host.
+    enter(&page, 1, 1, "7");
+    session.command(sheet_tabs::DELETE).unwrap();
+    page.settle();
+    assert!(matches!(session.seam(), dna_kit::Seam::Review(_)), "{:?}", session.seam());
+    assert_eq!(tabs(), "Sheet1|Sheet5|Chart1~|Away|Secret~");
+    session.apply_review();
+    page.settle();
+    assert_eq!((tabs().as_str(), active().as_str()), ("Sheet5|Chart1~|Away|Secret~", "Sheet5"));
+}

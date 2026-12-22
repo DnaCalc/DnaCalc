@@ -1281,6 +1281,10 @@ impl WorkbookPort for Connection {
                 let Some(kind) = prepared.preview.kind() else {
                     return Ok(before);
                 };
+                // A client of contract 1.2 or before asks its person and cannot say so.
+                if prepared.unconfirmed && self.agreement.borrow().as_ref().is_none_or(|agreed| agreed.minor >= 3) {
+                    return Err(invalid("Confirm that this sheet and what it holds are to be deleted."));
+                }
                 let mut targets = Vec::new();
                 let mut cells_touched = BTreeSet::new();
                 for write in &prepared.preview.writes {
@@ -1381,7 +1385,10 @@ impl WorkbookPort for Connection {
                 };
                 let receipt = match prepared.change {
                     batch::PreparedChange::Paste(paste, _) => state.session_mut().dispatch_skin_paste(paste, entry),
-                    batch::PreparedChange::Edits(edits) => state.session_mut().dispatch_skin_edit(edits, entry),
+                    batch::PreparedChange::Edits(edits) => match prepared.show {
+                        Some(sheet) => state.session_mut().dispatch_skin_edit_showing(edits, sheet, entry),
+                        None => state.session_mut().dispatch_skin_edit(edits, entry),
+                    },
                 };
                 if let Some(error) = receipt.error {
                     return Err(batch::refusal(error));
@@ -2240,6 +2247,21 @@ impl Connection {
         Ok(stamp)
     }
 
+    /// What a committed change to the sheets left this window on, for a client that knows the reply. A macro that
+    /// turned screen updating off holds selections back, here too.
+    fn receipt(&self, stamp: Stamp) -> Option<EditReceipt> {
+        let state = self.host.borrow();
+        if !state.session().screen_updating() {
+            return None;
+        }
+        let selection = state.selection();
+        let sheet = state.chart_sheet.or_else(|| state.selection.active.map(|at| Sheet::of(at.sheet())));
+        let receipt = EditReceipt { stamp, sheet, selection };
+        let agreed = self.agreement.borrow();
+        agreed.as_ref()?.admits(&WorkbookReply::Receipt(receipt.clone())).ok()?;
+        Some(receipt)
+    }
+
     fn request(&self, message: WorkbookRequest) -> Result<WorkbookReply, Refusal> {
         Ok(match message {
             WorkbookRequest::Hello { .. } => return Err(invalid("A Hello carries no binary payload")),
@@ -2316,7 +2338,14 @@ impl Connection {
                 let mut state = self.host.borrow_mut();
                 WorkbookReply::Preview(proposal::preview(&mut state, &proposal, &units, depth)?)
             }
-            WorkbookRequest::Commit(batch) => WorkbookReply::Stamp(self.commit(batch)?),
+            WorkbookRequest::Commit(batch) => {
+                let sheets = batch::changes_sheets(&batch);
+                let stamp = self.commit(batch)?;
+                match sheets.then(|| self.receipt(stamp)).flatten() {
+                    Some(receipt) => WorkbookReply::Receipt(receipt),
+                    None => WorkbookReply::Stamp(stamp),
+                }
+            }
             WorkbookRequest::Run(Operation::RunMacro { approval }) => {
                 WorkbookReply::MacroRun(self.run_macro(&mut self.host.borrow_mut(), approval)?)
             }

@@ -511,6 +511,7 @@ pub struct RecalcWork {
     precedents: Precedents,
     reference_rank: BySlot<usize>,
     segments: BySlot<usize>,
+    segment_index: RefCell<SegmentIndex>,
     segment_scheduling: bool,
     parallel_scheduling: bool,
     has_fences: bool,
@@ -1031,6 +1032,7 @@ impl RecalcWork {
                 *own = (*own).min(segment);
             }
         }
+        self.segment_index.get_mut().built = false;
     }
 
     /// Inspect progress of the currently active continuation.
@@ -1752,6 +1754,10 @@ fn begin_with_scope(
         }
         segments.insert(node, own);
     }
+    // An iterating recalculation, which can run many passes, has no use for it.
+    if segment_scheduling {
+        progress.keep_journal();
+    }
     Ok(RecalcWork {
         execution: None,
         iteration_reads: IterativeReads::default(),
@@ -1765,6 +1771,7 @@ fn begin_with_scope(
         },
         reference_rank,
         segments,
+        segment_index: RefCell::default(),
         has_fences: segment != 0,
         segment_scheduling,
         parallel_scheduling: parallel && segment_scheduling,
@@ -2170,10 +2177,7 @@ pub fn step(
             && work.cyclic.is_empty()
             && work.rewave.is_empty()
             && let Some(segment) = active_segment(work)
-            && work.progress.staged_results().any(|(node, result)| {
-                work.segments.get(&node).is_some_and(|own| *own < segment)
-                    && !work.already_published(node, result)
-            })
+            && unpublished_before(work, segment)
         {
             work.fence_flush = Some(segment);
             break;
@@ -2428,6 +2432,7 @@ fn apply(
             for (node, segment) in work.segments.iter_mut() {
                 *segment = ranks[&(moved.contains(node), *segment)];
             }
+            work.segment_index.get_mut().built = false;
             observer.deferred(live_anchor(state, node), cell);
             defer(state, inputs, work, node, on);
         }
@@ -2949,11 +2954,25 @@ pub fn publish_ready(
         flush.is_some_and(|segment| work.segments.get(&node).is_some_and(|own| *own < segment))
     };
     let mut candidates: Vec<_> = work
-        .progress
-        .staged_results()
-        .filter(|(node, _)| work.preferred.contains(node) || in_prefix(*node))
-        .map(|(node, _)| node)
+        .preferred
+        .iter()
+        .copied()
+        .filter(|&node| work.progress.staged(node).is_some())
         .collect();
+    if let Some(segment) = flush {
+        // Every staged result before `unpublished` is published already.
+        let index = segment_index(work);
+        let end = segment.min(index.nodes.len());
+        candidates.extend(
+            index.nodes[index.unpublished.min(end)..end]
+                .iter()
+                .flatten()
+                .copied()
+                .filter(|node| {
+                    !work.preferred.contains(node) && work.progress.staged(*node).is_some()
+                }),
+        );
+    }
     candidates.sort_by_key(|node| work.reference_rank.get(node).copied().unwrap_or(usize::MAX));
     let empty = Progress::new(0);
     let mut changes = Vec::new();
@@ -5482,19 +5501,12 @@ impl Precedents {
         }
     }
 
-    /// For each group, whether `done` holds for every producer of it.
-    fn groups_done(&self, done: impl Fn(NodeId) -> bool) -> Vec<bool> {
-        self.groups
-            .iter()
-            .map(|producers| producers.iter().all(|producer| done(*producer)))
-            .collect()
-    }
-
-    /// Whether `done` holds for every producer `reader` reads, given [`Precedents::groups_done`].
+    /// Whether `done` holds for every producer `reader` reads. `groups_done` keeps the answer for
+    /// each group asked about, `None` at first.
     fn all_done(
         &self,
         reader: NodeId,
-        groups_done: &[bool],
+        groups_done: &mut [Option<bool>],
         done: impl Fn(NodeId) -> bool,
     ) -> bool {
         self.direct
@@ -5502,12 +5514,13 @@ impl Precedents {
             .into_iter()
             .flatten()
             .all(|producer| done(*producer))
-            && self
-                .reads
-                .get(&reader)
-                .into_iter()
-                .flatten()
-                .all(|group| groups_done[*group as usize])
+            && self.reads.get(&reader).into_iter().flatten().all(|&group| {
+                *groups_done[group as usize].get_or_insert_with(|| {
+                    self.groups[group as usize]
+                        .iter()
+                        .all(|producer| done(*producer))
+                })
+            })
     }
 
     /// The entries held: direct producers, groups read, and group producers.
@@ -5630,122 +5643,225 @@ fn interested_node(state: &EngineState, work: &mut RecalcWork) -> Option<NodeId>
             ))
         )
     };
-    let first_array = work
-        .order
-        .iter()
-        .copied()
-        .filter(|node| is_array(*node) && !work.progress.is_evaluated(*node))
-        .filter(|node| !work.waits_on.contains_key(node))
-        .min_by_key(|node| work.reference_rank.get(node).copied().unwrap_or(usize::MAX));
-    let groups_done = work
-        .precedents
-        .groups_done(|producer| work.progress.is_evaluated(producer));
-    let candidates = work
-        .ready
-        .iter()
-        .copied()
-        .chain(work.order[work.next..].iter().copied())
-        .filter(|node| !work.progress.is_evaluated(*node) && !work.waits_on.contains_key(node))
-        .filter(|node| {
-            work.precedents.all_done(*node, &groups_done, |producer| {
-                work.progress.is_evaluated(producer)
-            })
+    let first_array = std::cell::OnceCell::new();
+    let first_array = || {
+        *first_array.get_or_init(|| {
+            work.order
+                .iter()
+                .copied()
+                .filter(|node| is_array(*node) && !work.progress.is_evaluated(*node))
+                .filter(|node| !work.waits_on.contains_key(node))
+                .min_by_key(|node| work.reference_rank.get(node).copied().unwrap_or(usize::MAX))
         })
-        .filter(|node| work.segments.get(node) == Some(&segment))
-        .filter(|node| {
-            let Some((limit, held)) = &parallel else {
-                return true;
-            };
-            if held.contains(node)
-                || work
-                    .suspended
-                    .get(node)
-                    .is_some_and(|local| local.placement.is_some())
-                || work.local.current_node.get() == Some(*node) && work.local.placement.is_some()
-            {
-                return true;
-            }
-            match state.bindings.get(node) {
-                Some(Binding::Placed(instance, _)) if instance.plan().has_user_calls() => {
-                    parallel_limit(state, *node).is_some_and(|own| held.len() < (*limit).min(own))
-                }
-                _ => true,
-            }
-        })
-        .filter(|node| {
-            !is_array(*node)
-                || first_array == Some(*node)
-                || work.parallel_scheduling && parallel_limit(state, *node).is_some()
-        });
-    let mut preferred = None;
-    let mut other = None;
-    for node in candidates {
-        let rank = work
-            .reference_rank
-            .get(&node)
-            .copied()
-            .unwrap_or(usize::MAX);
-        if work.preferred.contains(&node) {
-            let age = if parallel.is_some() || completed_placement {
-                work.last_service.get(&node).copied().unwrap_or(0)
-            } else {
-                0
-            };
-            if preferred.is_none_or(|held: (u64, usize, NodeId)| (age, rank, node) < held) {
-                preferred = Some((age, rank, node));
-            }
-        } else {
-            let age = if work.preferred.is_empty() && parallel.is_none() && !completed_placement {
-                0
-            } else {
-                work.last_service.get(&node).copied().unwrap_or(0)
-            };
-            if other.is_none_or(|held: (u64, usize, NodeId)| (age, rank, node) < held) {
-                other = Some((age, rank, node));
-            }
-        }
-    }
-    let node = match (preferred, other) {
-        (Some(_), Some((_, _, node))) if work.preferred_quanta >= 7 => {
-            work.preferred_quanta = 0;
-            node
-        }
-        (Some((_, _, node)), Some(_)) => {
-            work.preferred_quanta += 1;
-            node
-        }
-        (Some((_, _, node)), None) => {
-            work.preferred_quanta = 0;
-            node
-        }
-        (None, Some((_, _, node))) => {
-            work.preferred_quanta = 0;
-            node
-        }
-        (None, None) => return None,
     };
-    if let Some(position) = work.ready.iter().position(|held| *held == node) {
-        work.ready.remove(position);
+    let mut groups_done = vec![None; work.precedents.groups.len()];
+    // Without priorities the choice is by rank alone, the order the index holds a segment in.
+    let by_rank = work.preferred.is_empty() && parallel.is_none() && !completed_placement;
+    let index = segment_index(work);
+    let from = if segment == index.open {
+        index.open_at
     } else {
-        let position = work.order[work.next..]
+        0
+    };
+    let mut unqueued = BTreeSet::new();
+    let (node, place) = loop {
+        let candidates = index.nodes[segment][from..]
             .iter()
-            .position(|held| *held == node)?
-            + work.next;
-        work.order.swap(work.next, position);
-        work.next += 1;
+            .copied()
+            .filter(|node| !work.progress.is_evaluated(*node) && !work.waits_on.contains_key(node))
+            .filter(|node| !unqueued.contains(node))
+            .filter(|node| {
+                work.precedents
+                    .all_done(*node, &mut groups_done, |producer| {
+                        work.progress.is_evaluated(producer)
+                    })
+            })
+            .filter(|node| {
+                let Some((limit, held)) = &parallel else {
+                    return true;
+                };
+                if held.contains(node)
+                    || work
+                        .suspended
+                        .get(node)
+                        .is_some_and(|local| local.placement.is_some())
+                    || work.local.current_node.get() == Some(*node)
+                        && work.local.placement.is_some()
+                {
+                    return true;
+                }
+                match state.bindings.get(node) {
+                    Some(Binding::Placed(instance, _)) if instance.plan().has_user_calls() => {
+                        parallel_limit(state, *node)
+                            .is_some_and(|own| held.len() < (*limit).min(own))
+                    }
+                    _ => true,
+                }
+            })
+            .filter(|node| {
+                !is_array(*node)
+                    || first_array() == Some(*node)
+                    || work.parallel_scheduling && parallel_limit(state, *node).is_some()
+            });
+        let mut preferred = None;
+        let mut other = None;
+        for node in candidates {
+            let rank = work
+                .reference_rank
+                .get(&node)
+                .copied()
+                .unwrap_or(usize::MAX);
+            if work.preferred.contains(&node) {
+                let age = if parallel.is_some() || completed_placement {
+                    work.last_service.get(&node).copied().unwrap_or(0)
+                } else {
+                    0
+                };
+                if preferred.is_none_or(|held: (u64, usize, NodeId)| (age, rank, node) < held) {
+                    preferred = Some((age, rank, node));
+                }
+            } else {
+                let age = if work.preferred.is_empty() && parallel.is_none() && !completed_placement
+                {
+                    0
+                } else {
+                    work.last_service.get(&node).copied().unwrap_or(0)
+                };
+                if other.is_none_or(|held: (u64, usize, NodeId)| (age, rank, node) < held) {
+                    other = Some((age, rank, node));
+                }
+                if by_rank {
+                    break;
+                }
+            }
+        }
+        let (node, quanta) = match (preferred, other) {
+            (Some(_), Some((_, _, node))) if work.preferred_quanta >= 7 => (node, 0),
+            (Some((_, _, node)), Some(_)) => (node, work.preferred_quanta + 1),
+            (Some((_, _, node)), None) | (None, Some((_, _, node))) => (node, 0),
+            (None, None) => return None,
+        };
+        // Only a queued node can be chosen. The one chosen is near the front of its queue.
+        if let Some(position) = work.ready.iter().position(|held| *held == node) {
+            break (node, (quanta, Ok(position)));
+        }
+        if let Some(position) = work.order[work.next..]
+            .iter()
+            .position(|held| *held == node)
+        {
+            break (node, (quanta, Err(position)));
+        }
+        unqueued.insert(node);
+    };
+    drop(index);
+    let (quanta, position) = place;
+    work.preferred_quanta = quanta;
+    match position {
+        Ok(position) => {
+            work.ready.remove(position);
+        }
+        Err(position) => {
+            work.order.swap(work.next, work.next + position);
+            work.next += 1;
+        }
     }
     Some(node)
 }
 
+/// The nodes of a recalculation by segment, and how far its segments are done, so that finding
+/// the active segment, its next node and the results to publish before a fence does not scan every
+/// node: with a segment for each add-in call that made a recalculation quadratic.
+/// [`segment_index`] brings it up to date from the journal of [`Progress`].
+#[derive(Debug, Default)]
+struct SegmentIndex {
+    /// Whether `nodes` holds the present segments; changing a segment clears it.
+    built: bool,
+    /// Each segment's nodes, by reference rank.
+    nodes: Vec<Vec<NodeId>>,
+    /// Every node of the segments before `open`, and the first `open_at` of `open`, is evaluated.
+    open: usize,
+    open_at: usize,
+    /// Every staged result of the segments before this one is published.
+    unpublished: usize,
+    /// How much of the journal is taken in.
+    taken: usize,
+}
+
+fn segment_index(work: &RecalcWork) -> std::cell::RefMut<'_, SegmentIndex> {
+    use crate::read::Standing;
+    let mut held = work.segment_index.borrow_mut();
+    let index = &mut *held;
+    let kept = work.progress.journal();
+    let journal = kept.unwrap_or_default();
+    if !index.built || kept.is_none() {
+        let mut nodes: Vec<_> = work
+            .segments
+            .iter()
+            .map(|(node, own)| (*own, *node))
+            .collect();
+        nodes.sort_by_key(|(_, node)| work.reference_rank.get(node).copied().unwrap_or(usize::MAX));
+        *index = SegmentIndex {
+            built: true,
+            taken: journal.len(),
+            ..SegmentIndex::default()
+        };
+        for (own, node) in nodes {
+            if index.nodes.len() <= own {
+                index.nodes.resize_with(own + 1, Vec::new);
+            }
+            index.nodes[own].push(node);
+        }
+    }
+    for (node, standing) in &journal[index.taken..] {
+        let Some(&own) = work.segments.get(node) else {
+            continue;
+        };
+        match standing {
+            Standing::Staged => index.unpublished = index.unpublished.min(own),
+            Standing::Open if own <= index.open => (index.open, index.open_at) = (own, 0),
+            Standing::Open => {}
+        }
+    }
+    index.taken = journal.len();
+    while let Some(nodes) = index.nodes.get(index.open) {
+        match nodes.get(index.open_at) {
+            Some(node) if work.progress.is_evaluated(*node) => index.open_at += 1,
+            Some(_) => break,
+            None => (index.open, index.open_at) = (index.open + 1, 0),
+        }
+    }
+    held
+}
+
+/// The first segment with a node to evaluate that does not await a semantic reevaluation.
 fn active_segment(work: &RecalcWork) -> Option<usize> {
-    work.segments
-        .iter()
-        .filter(|(node, _)| {
-            !work.progress.is_evaluated(**node)
-                && !(work.semantic_waits.contains(node) && work.waits_on.contains_key(node))
-        })
-        .map(|(_, segment)| *segment)
-        .min()
+    let index = segment_index(work);
+    let mut from = index.open_at;
+    (index.open..index.nodes.len()).find(|&segment| {
+        index.nodes[segment][std::mem::take(&mut from)..]
+            .iter()
+            .any(|node| {
+                !work.progress.is_evaluated(*node)
+                    && !(work.semantic_waits.contains(node) && work.waits_on.contains_key(node))
+            })
+    })
+}
+
+/// Whether a segment before `segment` holds a staged result that is not published.
+fn unpublished_before(work: &RecalcWork, segment: usize) -> bool {
+    let mut index = segment_index(work);
+    let end = segment.min(index.nodes.len());
+    while index.unpublished < end {
+        if index.nodes[index.unpublished].iter().any(|&node| {
+            work.progress
+                .staged(node)
+                .is_some_and(|result| !work.already_published(node, result))
+        }) {
+            return true;
+        }
+        index.unpublished += 1;
+    }
+    false
 }
 
 /// Ends a pass of an iterating recalculation: when it changed an evaluated formula's value
@@ -9067,13 +9183,14 @@ mod closure_tests {
         }
         // Done: the first half of the order.
         let done: BTreeSet<NodeId> = order[..order.len() / 2].iter().copied().collect();
-        let groups_done = precedents.groups_done(|producer| done.contains(&producer));
+        let mut groups_done = vec![None; precedents.groups.len()];
         for &reader in &order {
             let all = expected
                 .get(&reader)
                 .is_none_or(|producers| producers.iter().all(|p| done.contains(p)));
             assert_eq!(
-                precedents.all_done(reader, &groups_done, |producer| done.contains(&producer)),
+                precedents.all_done(reader, &mut groups_done, |producer| done
+                    .contains(&producer)),
                 all
             );
         }

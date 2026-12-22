@@ -176,14 +176,6 @@ fn visible_tab(session: Session, sheet: &SheetSummary) -> bool {
     sheet.visible && (sheet.worksheet || sheet.chart && session.view().0 == "classic")
 }
 
-fn selected_tab(session: Session) -> Option<Sheet> {
-    let selection = session.selection()?;
-    if let SourceRef::Sheet(sheet) = selection.target {
-        return Some(sheet);
-    }
-    selection.active.map(|at| Sheet(at.0, at.1))
-}
-
 // A1 can be the anchor of a merge on a sheet whose geometry is not in the view.
 fn select_sheet_start(session: Session, sheet: Sheet) {
     let at = Key(sheet.0, sheet.1, 1, 1);
@@ -254,7 +246,7 @@ fn select_tab(session: Session, entry: &SheetSummary, extend_reference: bool) {
     });
     if entry.worksheet && !active_chart {
         select_sheet_start(session, sheet);
-    } else if selected_tab(session) != Some(sheet) {
+    } else if session.active_sheet() != Some(sheet) {
         session.select(Selection {
             seq: 0,
             target: SourceRef::Sheet(sheet),
@@ -433,7 +425,7 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
             return Err("Move the caret to where the formula can accept a worksheet reference.".into());
         }
         let book = session.summary().ok_or("The workbook is unavailable.")?;
-        let current = bar.point_sheet().or_else(|| selected_tab(session)).ok_or("Select a sheet.")?;
+        let current = bar.point_sheet().or_else(|| session.active_sheet()).ok_or("Select a sheet.")?;
         let Some(index) = book.sheets.iter().position(|sheet| sheet.sheet == current) else {
             return Ok(());
         };
@@ -462,7 +454,7 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
         }
     }
     session.register(spec(sheet_rename::COMMAND, "Rename Sheet", "view:classic && mode:ready && writable"), move |_| {
-        let sheet = selected_tab(session).ok_or("Select a worksheet to rename.")?;
+        let sheet = session.active_sheet().ok_or("Select a worksheet to rename.")?;
         session.local::<sheet_rename::SheetRename>().open(session, sheet)
     });
     for (id, label, forward, chords) in [
@@ -1051,7 +1043,7 @@ pub fn workbook(
         }
         (editing, trying)
     });
-    let sheet = move || formula_bar.point_sheet().or_else(|| selected_tab(session));
+    let sheet = move || formula_bar.point_sheet().or_else(|| session.active_sheet());
     let reference_tabs = Memo::new(move |_| {
         let Some(book) = session.summary() else { return Vec::new() };
         formula_bar.point_sheet_extent(&book.sheets).unwrap_or_default()
@@ -1329,7 +1321,7 @@ pub fn workbook(
                         let name = entry.name.clone();
                         let context_entry = entry.clone();
                         let select_context_tab = move || {
-                            if selected_tab(session) != Some(id) {
+                            if session.active_sheet() != Some(id) {
                                 select_tab(session, &context_entry, false);
                             }
                         };
@@ -1343,9 +1335,10 @@ pub fn workbook(
                                 hidden=renaming
                                 data-worksheet-slot=worksheet.then_some(id.0)
                                 data-worksheet-generation=worksheet.then_some(id.1)
+                                data-sheet-tab=format!("{}:{}", id.0, id.1)
                                 aria-haspopup=move || {
                                     let context = session.context();
-                                    (worksheet && context.view.0 == "classic" && !context.read_only).then_some("menu")
+                                    (context.view.0 == "classic" && !context.read_only).then_some("menu")
                                 }
                                 data-dnacalc=chart.then_some("chart-tab")
                                 disabled=move || chart && session.mode().editing()
@@ -1362,19 +1355,17 @@ pub fn workbook(
                                 }
                                 on:click=move |event: leptos::ev::MouseEvent| click_tab(session, &entry, event.ctrl_key(), event.shift_key())
                                 on:contextmenu=move |event: leptos::ev::MouseEvent| {
-                                    if worksheet && sheet_tab_menu.mouse(session, id, &event) {
+                                    if sheet_tab_menu.mouse(session, id, &event) {
                                         select_context_tab();
                                     }
                                 }
                                 on:keydown=move |event: leptos::ev::KeyboardEvent| {
-                                    if worksheet && sheet_tab_menu.keyboard(session, id, &event) {
+                                    if sheet_tab_menu.keyboard(session, id, &event) {
                                         select_keyboard_tab();
                                     }
                                 }
                                 on:dblclick=move |_| {
-                                    if worksheet {
-                                        let _ = sheet_rename.open(session, id);
-                                    }
+                                    let _ = sheet_rename.open(session, id);
                                 }>
                                 {name}
                                 {move || badges.get().into_iter().map(|badge| view! {
