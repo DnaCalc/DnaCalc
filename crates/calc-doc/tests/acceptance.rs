@@ -554,6 +554,7 @@ fn describe(op: &WorkbookOp) -> String {
         WorkbookOp::SetDefaultRowHeight { sheet, height } => {
             format!("default row height {sheet:?} {height:?}")
         }
+        WorkbookOp::SetDefaultColumnWidth { sheet, width } => format!("default column width {sheet:?} {width:?}"),
         WorkbookOp::SetFrozenPanes { sheet, panes } => format!(
             "panes {sheet:?} {:?}",
             panes.map(|p| (p.rows(), p.columns()))
@@ -726,6 +727,7 @@ fn features(op: &WorkbookOp, out: &mut BTreeSet<String>) {
         // Wire version 1 has no physical-dimension form (EncodeError::AxisFormat).
         WorkbookOp::SetAxisFormat(_) => "op:set_axis_format".to_owned(),
         WorkbookOp::SetDefaultRowHeight { .. } => "op:set_default_row_height".to_owned(),
+        WorkbookOp::SetDefaultColumnWidth { .. } => "op:set_default_column_width".to_owned(),
         WorkbookOp::EditAxis(edit) => {
             out.insert("op:edit_axis".to_owned());
             let axis = match edit.axis() {
