@@ -837,6 +837,7 @@ fn read_chart_xml_within(
             (Some("plotArea"), kind) if kind.ends_with("Chart") => {
                 chart.plots.push(ChartPlot {
                     kind: kind.to_owned(),
+                    bar_gap: if local.starts_with("bar") { 150 } else { 0 },
                     ..ChartPlot::default()
                 });
             }
@@ -946,6 +947,16 @@ fn read_chart_xml_within(
             (Some(p), "bubbleScale") if p.ends_with("Chart") => {
                 if let Some(plot) = plot {
                     plot.bubble_scale = val.and_then(|v| v.trim().parse().ok());
+                }
+            }
+            (Some(p), "gapWidth") if p.ends_with("Chart") => {
+                if let Some(plot) = plot {
+                    plot.bar_gap = val.and_then(|v| v.trim().trim_end_matches('%').parse().ok()).unwrap_or(150);
+                }
+            }
+            (Some(p), "overlap") if p.ends_with("Chart") => {
+                if let Some(plot) = plot {
+                    plot.bar_overlap = val.and_then(|v| v.trim().trim_end_matches('%').parse().ok()).unwrap_or(0);
                 }
             }
             (Some(p), "sizeRepresents") if p.ends_with("Chart") => {

@@ -33,6 +33,8 @@ mod studio;
 mod system_clipboard;
 mod view_menu;
 mod view_requests;
+
+pub use document_chrome::bar_shown;
 use proposals::Proposals;
 use studio::Studio;
 
@@ -301,6 +303,11 @@ pub fn start(registry: &Registry, session: Session, startup: dna_kit::arrange::S
     };
     register(session, chrome, &views);
     session.install(strip::commands(session));
+    session.install(document_chrome::commands(session));
+    // The program around the window does these where it can, and registers them itself.
+    for (id, label) in [("file.open", "Open"), ("file.save", "Save"), ("file.save-as", "Save As")] {
+        session.declare(spec(id, label, "mode:ready"));
+    }
     session.install(vec![dna_kit::page::clock::command(session)]);
     session.install(dna_kit::workbook_open::commands(session));
     session.install(dna_kit::recovery::commands(session));

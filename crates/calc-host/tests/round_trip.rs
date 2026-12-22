@@ -296,7 +296,7 @@ fn dc_971p__clipboard_restoration_preserves_distinct_imported_style_sources() {
     use calc_host::{
         CopySnapshot, FormatPatch, PasteMode, PasteSource, WorkbookCommand as C, prepare_paste,
     };
-    let bytes = package_with_part("xl/styles.xml", |xml| {
+    let bytes = package_with_part_from(&calibri_package(), "xl/styles.xml", |xml| {
         xml.replacen("<styleSheet ", "<styleSheet xmlns:v=\"urn:clipboard\" ",1)
             .replacen("<fonts", r#"<numFmts count="2"><numFmt numFmtId="164" formatCode="0.00" v:keep="first"/><numFmt numFmtId="165" formatCode="0.00" v:keep="second"/></numFmts><fonts"#,1)
             .replacen("<name val=\"Calibri\"", "<name v:keep=\"font\" val=\"Calibri\"",1)
@@ -7314,6 +7314,15 @@ fn contract_paste_cut_drops_overwritten_scope_locations_before_undo() {
 
 fn package_with_part(name: &str, rewrite: impl Fn(&str) -> String) -> Vec<u8> {
     package_with_part_from(&calc_host::blank_package(), name, rewrite)
+}
+/// A blank workbook whose Normal font is Calibri 11, as Excel wrote one before Aptos Narrow. Excel's page breaks
+/// recorded in PB1 are of such a workbook.
+pub(super) fn calibri_package() -> Vec<u8> {
+    package_with_part("xl/styles.xml", |xml| {
+        let named = xml.replace("<name val=\"Aptos Narrow\"/>", "<name val=\"Calibri\"/>");
+        assert_ne!(named, xml, "the blank workbook's font");
+        named
+    })
 }
 pub(super) fn package_with_part_from(blank: &[u8], name: &str, rewrite: impl Fn(&str) -> String) -> Vec<u8> {
     package_with_parts_from(blank, name, rewrite, &[])
