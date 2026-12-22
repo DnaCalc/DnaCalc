@@ -2000,8 +2000,8 @@ mod tests {
     }
 
     /// Excel 16.0.20625.20142 (fz10, dc-j9k.763): with the first count 1 and the mass at 0 near 1 the answer is the
-    /// stored -EXPM1(n * LN(q)) minus the tail, not on the 2^-53 grid a difference of two stored tails gives. Four rows of
-    /// 4,000 fresh s = 1 rows (1,485 differed before, 7 after).
+    /// stored -EXPM1(n * LN(q)) minus the tail, not on the 2^-53 grid a difference of two stored tails gives. 800
+    /// of 800 fresh s = 1 rows on Excel 16.0.20625.20232 agree (dc-51lkt).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn binom_dist_range_from_one_is_the_extended_difference_dc_j9k_763() {

@@ -13,7 +13,8 @@ use calc_skin::{SourceRef, ViewId};
 use dna_kit::commands::{Args, Invocation};
 use dna_kit::page::blocks::{BlockFocus, BlockSpec, Region};
 use dna_kit::view::PartContext;
-use dna_kit::{InputMode, Live, Located, Registry, Session, ViewCommand};
+use dna_kit::{InputMode, Live, Located, Registry, Session, Slot, ViewCommand};
+use dna_skin_runtime::view::status_part;
 use leptos::{ev::MouseEvent, prelude::*};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -128,6 +129,11 @@ impl StripLayout {
     }
 
     fn of(session: Session, view: &ViewId) -> Self {
+        if let Some(document) = session.view_document(view) {
+            let status = &document.manifest.chrome.status;
+            let items = status.iter().filter_map(|part| StripItem::named(status_part(part))).collect();
+            return Self { items, figures: Figure::usual() };
+        }
         if excel_owns(session, view) { Self::classic() } else { Self::general() }
     }
 }
@@ -205,7 +211,8 @@ pub fn layout(session: Session, view: &ViewId) -> Option<StripLayout> {
     session.local::<Choices>().0.with(|choices| match choices.get(&view_key(view)) {
         Some(choice) if choice.hidden => None,
         Some(choice) => Some(choice.layout.clone()),
-        None => Some(StripLayout::of(session, view)),
+        // A document that names no part has no strip.
+        None => Some(StripLayout::of(session, view)).filter(|layout| !layout.items.is_empty()),
     })
 }
 
@@ -339,23 +346,30 @@ pub(super) fn refusal_overlay(session: Session) -> impl IntoView {
 /// Where the mounted view has the selection. The stage sets it with each view it mounts.
 #[derive(Clone, Copy)]
 pub(super) struct Locator {
-    pub(super) locate: StoredValue<Option<Locate>, LocalStorage>,
-    pub(super) mounted: RwSignal<u64>,
+    /// By slot: the stage, then the view beside it.
+    locate: StoredValue<[Option<Locate>; 2], LocalStorage>,
+    mounted: RwSignal<u64>,
 }
 
 pub(super) type Locate = Box<dyn Fn(&calc_skin::Selection) -> Located>;
 
 impl Default for Locator {
     fn default() -> Self {
-        Self { locate: StoredValue::new_local(None), mounted: RwSignal::new(0) }
+        Self { locate: StoredValue::new_local([None, None]), mounted: RwSignal::new(0) }
     }
 }
 
 impl Locator {
+    pub(super) fn set(self, slot: Slot, locate: Option<Locate>) {
+        self.locate.update_value(|held| held[slot as usize] = locate);
+        self.mounted.update(|count| *count += 1);
+    }
+
     fn text(self, session: Session) -> Option<String> {
         self.mounted.track();
         let selection = session.selection()?;
-        self.locate.with_value(|locate| match locate.as_ref()?(&selection) {
+        let slot = session.focused_slot() as usize;
+        self.locate.with_value(|locate| match locate[slot].as_ref()?(&selection) {
             Located::Exact => None,
             Located::Within { label } => Some(format!("In {label}")),
             Located::Absent => Some("The selection is not in this view".to_owned()),

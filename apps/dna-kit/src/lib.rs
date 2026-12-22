@@ -23,7 +23,7 @@ pub mod sort_dialog;
 pub mod stale_values;
 pub mod system_clipboard;
 pub mod view;
-pub use session::{Focus, Following, Session};
+pub use session::{Focus, Following, Session, Slot};
 pub use view::{
     Contribution, DockSide, DockSpec, Fit, Located, MountedView, PageSpec, StripContents, ToolSpec, View,
     ViewCommand, ViewLayout, ViewSpec, WayForward,
@@ -72,6 +72,7 @@ pub struct Registry {
     block_cancels: Vec<(String, fn(Session) -> bool)>,
     pages: Vec<PageSpec>,
     blocks: view::InstalledBlocks,
+    custom: Option<session::CustomView>,
 }
 
 impl Registry {

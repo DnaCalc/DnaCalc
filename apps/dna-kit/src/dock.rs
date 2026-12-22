@@ -8,7 +8,7 @@
 use crate::commands::{Args, CommandId, Invocation};
 use crate::page::input;
 use crate::page::{PageAccess, PageRenderer};
-use crate::view::{InstalledBlocks, PanelSpec, PartContext};
+use crate::view::{Definition, InstalledBlocks, PanelSpec, PartContext};
 use crate::{Session, ViewCommand};
 use calc_skin::{Page, WorkbookId};
 use dna_skin_runtime::blocks::{BlockFocus, BlockSpec, Cardinality, Region, props};
@@ -315,6 +315,39 @@ fn page_block(part: PartContext) -> AnyView {
         }),
     };
     mount_page(session, place, &page, true)
+}
+
+/// A block placed by its name alone, as a view names the parts of its bridge.
+pub fn named_block(session: Session, id: &str) -> AnyView {
+    match session.block_mount(id) {
+        Some(mount) => mount(PartContext {
+            session, id: id.to_owned(), label: id.to_owned(), bind: BTreeMap::new(), props: BTreeMap::new(),
+        }),
+        None => unavailable("block", Some(id.to_owned())),
+    }
+}
+
+/// One block of an installed view. A page is the view's own, and what is typed in it is kept under the view.
+/// Any other block is mounted as it is anywhere else.
+pub fn view_block(view: &Definition, block: &str, part: PartContext) -> AnyView {
+    if block != "page" {
+        return match part.session.block_mount(block) {
+            Some(mount) => mount(part),
+            None => unavailable("block", Some(block.to_owned())),
+        };
+    }
+    let Some((name, page)) = text(&part, "page").and_then(|name| view.manifest.pages.get_key_value(&name)) else {
+        return unavailable("page", text(&part, "page"));
+    };
+    let read_only = part.props.get("read_only").and_then(serde_json::Value::as_bool).unwrap_or(false);
+    let held = page.clone();
+    let page = PageSpec {
+        id: name.clone(),
+        title: page.title.clone(),
+        access: PageAccess::Input,
+        load: Rc::new(move |_| Ok(held.clone())),
+    };
+    mount_page(part.session, input::view_place(view.id(), &part.id), &page, read_only)
 }
 
 /// One side of a layout. It shows the named panel while the panel is on that side, and gives a panel that is

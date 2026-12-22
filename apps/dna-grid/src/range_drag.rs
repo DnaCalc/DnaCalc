@@ -90,7 +90,7 @@ impl InsertAxis {
 }
 
 pub(super) fn preview(session: Session) -> Option<Preview> {
-    let drag = session.local::<RangeDrag>().0.get()?;
+    let drag = session.mounted::<RangeDrag>().0.get()?;
     let target = drag.target?;
     let insert = if drag.insert {
         Some(InsertAxis::between(drag.source, target)?)
@@ -119,7 +119,7 @@ pub(super) fn begin(session: Session, drawn: Area, event: &PointerEvent) -> bool
             .and_then(|e| e.closest("td[data-cell]").ok().flatten()) else { return false };
         drag_cell(at, &cell, event)
     };
-    session.local::<RangeDrag>().0.set(Some(Drag {
+    session.mounted::<RangeDrag>().0.set(Some(Drag {
         pointer: event.pointer_id(),
         button: event.button(),
         stamp,
@@ -264,7 +264,7 @@ fn update_tab_hover(
 }
 
 pub(super) fn update(session: Session, event: &PointerEvent) {
-    let state = session.local::<RangeDrag>().0;
+    let state = session.mounted::<RangeDrag>().0;
     let Some(mut drag) = state.get_untracked().filter(|drag| drag.pointer == event.pointer_id()) else {
         return;
     };
@@ -299,7 +299,7 @@ pub(super) fn update(session: Session, event: &PointerEvent) {
 }
 
 pub(super) fn finish(session: Session, event: &PointerEvent) {
-    let state = session.local::<RangeDrag>().0;
+    let state = session.mounted::<RangeDrag>().0;
     let Some(drag) = state.get_untracked().filter(|drag| drag.pointer == event.pointer_id()) else {
         return;
     };
@@ -345,7 +345,7 @@ pub(super) fn finish(session: Session, event: &PointerEvent) {
 }
 
 pub(super) fn cancel_pointer(session: Session, event: &PointerEvent) {
-    let state = session.local::<RangeDrag>().0;
+    let state = session.mounted::<RangeDrag>().0;
     if let Some(drag) = state.get_untracked().filter(|drag| drag.pointer == event.pointer_id()) {
         state.set(None);
         restore_origin(session, drag);
@@ -354,14 +354,14 @@ pub(super) fn cancel_pointer(session: Session, event: &PointerEvent) {
 
 pub(super) fn release_outside(session: Session, event: &PointerEvent) {
     if viewport(event).is_none()
-        && session.local::<RangeDrag>().0.get_untracked().is_some_and(|drag| drag.switched_sheet)
+        && session.mounted::<RangeDrag>().0.get_untracked().is_some_and(|drag| drag.switched_sheet)
     {
         cancel_pointer(session, event);
     }
 }
 
 pub(super) fn lost_capture(session: Session, event: &PointerEvent) {
-    let state = session.local::<RangeDrag>().0;
+    let state = session.mounted::<RangeDrag>().0;
     if let Some(mut drag) = state.get_untracked().filter(|drag| {
         drag.pointer == event.pointer_id() && drag.capture == Capture::WorksheetChanging
             && held(*drag, event) && same_workbook(session, *drag)
@@ -374,7 +374,7 @@ pub(super) fn lost_capture(session: Session, event: &PointerEvent) {
 }
 
 pub(super) fn unmount(session: Session) {
-    let state = session.local::<RangeDrag>().0;
+    let state = session.mounted::<RangeDrag>().0;
     if !state.try_get_untracked().flatten().is_some_and(|drag| {
         drag.capture != Capture::Stable && same_workbook(session, drag)
     }) {
@@ -384,19 +384,19 @@ pub(super) fn unmount(session: Session) {
 
 pub(super) fn suppress_context_menu(session: Session, event: &leptos::ev::MouseEvent) {
     if super::range_drop::is_open(session)
-        || session.local::<RangeDrag>().0.get_untracked().is_some_and(|drag| drag.button == 2)
+        || session.mounted::<RangeDrag>().0.get_untracked().is_some_and(|drag| drag.button == 2)
     {
         event.prevent_default();
     }
 }
 
 pub(super) fn captured(session: Session) -> bool {
-    session.local::<RangeDrag>().0.get_untracked().is_some_and(|drag| drag.started)
+    session.mounted::<RangeDrag>().0.get_untracked().is_some_and(|drag| drag.started)
 }
 
 pub(super) fn release_alt(session: Session) {
     session.use_alt_for_pointer();
-    session.local::<RangeDrag>().0.update(|drag| {
+    session.mounted::<RangeDrag>().0.update(|drag| {
         if let Some(drag) = drag {
             drag.tab_hover = None;
         }
@@ -404,7 +404,7 @@ pub(super) fn release_alt(session: Session) {
 }
 
 pub(super) fn cancel_active(session: Session) -> bool {
-    let drag = session.local::<RangeDrag>().0.try_update(Option::take).flatten();
+    let drag = session.mounted::<RangeDrag>().0.try_update(Option::take).flatten();
     if let Some(drag) = drag {
         restore_origin(session, drag);
     }

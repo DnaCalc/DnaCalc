@@ -1418,6 +1418,22 @@ fn linked_workbook_qualified_formulas_bind_providers_published_under_their_open_
     }
 }
 
+const UDF_FOLDER: &str = r"C:\Work\DnaCalc\DnaCalc-cdoc\crates\calc-doc\tests\fixtures\vba_udf_names";
+
+fn load_udf_book(path: &str) -> Result<Vec<u8>, String> {
+    match path.strip_prefix(UDF_FOLDER).unwrap_or("") {
+        r"\consumer.xlsx" => Ok(include_bytes!(
+            "../../calc-doc/tests/fixtures/vba_udf_names/consumer.xlsx"
+        )
+        .to_vec()),
+        r"\provider.xlsm" => Ok(include_bytes!(
+            "../../calc-doc/tests/fixtures/vba_udf_names/provider.xlsm"
+        )
+        .to_vec()),
+        _ => Err(format!("missing {path}")),
+    }
+}
+
 /// The product route of a provider workbook (dc-snz.9): a macro opens consumer.xlsx, and later
 /// provider.xlsm, with `Workbooks.Open` from the folder the consumer's links name, and closes the
 /// provider again; between the macros the consumer is calculated in full, as F9 does. Excel
@@ -1428,15 +1444,14 @@ fn linked_workbook_qualified_formulas_bind_providers_published_under_their_open_
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn a_provider_workbook_opened_beside_its_consumer_supplies_its_qualified_calls() {
     use std::rc::Rc;
-    const FOLDER: &str = r"C:\Work\DnaCalc\DnaCalc-cdoc\crates\calc-doc\tests\fixtures\vba_udf_names";
     let driver_source = format!(
         r#"
 Public Sub OpenConsumer()
- Workbooks.Open "{FOLDER}\consumer.xlsx", 0
+ Workbooks.Open "{UDF_FOLDER}\consumer.xlsx", 0
 End Sub
 
 Public Sub OpenProvider()
- Workbooks.Open "{FOLDER}\provider.xlsm", 0
+ Workbooks.Open "{UDF_FOLDER}\provider.xlsm", 0
 End Sub
 
 Public Sub CloseProvider()
@@ -1462,19 +1477,7 @@ End Sub
         context: Default::default(),
         max_steps: 1_000_000,
         backend: Some(calc_vba::Backend::Interpreter),
-        loader: Some(Rc::new(move |path: &str| {
-            match path.strip_prefix(FOLDER).unwrap_or("") {
-                r"\consumer.xlsx" => Ok(include_bytes!(
-                    "../../calc-doc/tests/fixtures/vba_udf_names/consumer.xlsx"
-                )
-                .to_vec()),
-                r"\provider.xlsm" => Ok(include_bytes!(
-                    "../../calc-doc/tests/fixtures/vba_udf_names/provider.xlsm"
-                )
-                .to_vec()),
-                _ => Err(format!("missing {path}")),
-            }
-        })),
+        loader: Some(Rc::new(load_udf_book)),
         saver: None,
         grant: Some(grant()),
     });
@@ -5830,5 +5833,109 @@ End Property
         assert!(
             matches!(host.model().cell(cell), Some(calc_host::CellInput::Number(n)) if n.get() == 29.0)
         );
+    }
+}
+
+/// Excel 16.0.20527 (dc-4ddgt) reads a Double 4 before the macro returns.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_file_macro_recalculates_its_own_worksheet_function() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    let bytes = calc_doc::source_vba_package(&[calc_doc::SourceModule {
+        name: "Module1",
+        kind: calc_doc::SourceModuleKind::Standard,
+        source: r#"
+Public Function Twice(ByVal n As Double) As Double
+    Twice = n * 2
+End Function
+Public Function LocalReentry() As String
+    Dim sheet As Worksheet
+    Set sheet = ThisWorkbook.Worksheets(1)
+    sheet.Range("Z1").Formula = "=Twice(2)"
+    Application.CalculateFullRebuild
+    LocalReentry = TypeName(sheet.Range("Z1").Value2) & "|" & sheet.Range("Z1").Text
+End Function
+"#,
+    }])
+    .unwrap();
+    for backend in backends() {
+        let mut session = opened(&bytes, "Local.xlsm");
+        let runtime = calc_host::automation::HostRuntime::new();
+        let placement = calc_host_vba::Placement::new_book_in(&runtime);
+        let project = calc_host_vba::open_file_project(
+            &placement,
+            &grant(),
+            &mut session,
+            "Local.xlsm",
+            100_000,
+            Some(backend),
+        )
+        .unwrap()
+        .unwrap();
+        let run = project.run_procedure(&mut session, "Module1.LocalReentry", &[]);
+        assert_eq!(run.outcome, Outcome::Success(ProcedureResult::Text("Double|4".into())), "{backend:?}");
+    }
+}
+
+/// Excel 16.0.20527 (dc-4ddgt) also evaluates the qualified function
+/// of another open file project during the macro's rebuild.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_file_macro_recalculates_an_open_providers_worksheet_function() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    use std::rc::Rc;
+    let source = format!(
+        r#"
+Public Function ExternalReentry() As String
+    Dim consumer As Workbook
+    Workbooks.Open "{UDF_FOLDER}\provider.xlsm", 0
+    Set consumer = Workbooks.Open("{UDF_FOLDER}\consumer.xlsx", 0)
+    Application.CalculateFullRebuild
+    ExternalReentry = consumer.Worksheets(1).Range("B1").Text
+End Function
+"#
+    );
+    let bytes = calc_doc::source_vba_package(&[calc_doc::SourceModule {
+        name: "Module1",
+        kind: calc_doc::SourceModuleKind::Standard,
+        source: &source,
+    }])
+    .unwrap();
+    for (backend, waiting) in backends().into_iter().flat_map(|b| [(b, false), (b, true)]) {
+        let runtime = calc_host::automation::HostRuntime::new();
+        let placement = calc_host_vba::Placement::new_book_in(&runtime);
+        let mut session = opened(&bytes, "Driver.xlsm");
+        let project = calc_host_vba::open_file_project(
+            &placement,
+            &grant(),
+            &mut session,
+            "Driver.xlsm",
+            1_000_000,
+            Some(backend),
+        )
+        .unwrap()
+        .unwrap();
+        calc_host_vba::install_application_in(
+            &runtime,
+            calc_host_vba::ApplicationOptions {
+                context: Default::default(),
+                max_steps: 1_000_000,
+                backend: Some(backend),
+                loader: Some(Rc::new(load_udf_book)),
+                saver: None,
+                grant: Some(grant()),
+            },
+        );
+        let entry = "Module1.ExternalReentry";
+        let run = if waiting {
+            let calc_host_vba::MacroProgress::Finished(run, _) = project.run_procedure_waiting(&mut session, entry) else {
+                panic!("unexpected prompt");
+            };
+            run
+        } else {
+            project.run_procedure(&mut session, entry, &[])
+        };
+        runtime.set_book_factory(None);
+        assert_eq!(run.outcome, Outcome::Success(ProcedureResult::Text("2002".into())), "{backend:?}");
     }
 }

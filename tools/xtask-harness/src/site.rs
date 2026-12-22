@@ -1,8 +1,9 @@
 //! `cargo xtask site ...`: the published form of DNA OneCalc (`onecalc`, for onecalc.dnacalc.com)
 //! and DNA Calc (`calc`), the project website (`content`) and the owner's tools to publish them
 //! (dc-ysl; docs/plan/PUBLISHING_PLAN.md, deploy/OWNER_STEPS.md). Everything runs on the site host,
-//! dna-koderbot, in a fresh clone of the pushed master. Agents pack, serve, smoke, verify and
-//! dry-run; only the owner publishes or rolls back.
+//! dna-koderbot, in a clone of the pushed master. Agents pack, serve, smoke, verify and dry-run.
+//! The owner publishes and rolls back; `cargo xtask nightly` publishes `content` after a night
+//! that passed (owner, 2026-12-22).
 //!
 //! - `site pack <site> [--allow-dirty]` builds the app's release bundle (`app::bundle`) into
 //!   `target/site/<site>/<release>/`, `<release>` being `<UTC yyyymmddThhmmssZ>-<commit12>`:
@@ -24,7 +25,9 @@
 //! - `site smoke <site> [--release <dir>] [--browser chromium|firefox]` serves the release the
 //!   same way, verifies it (below), runs the app's smoke suite against it in headless Chrome and
 //!   Firefox (`app::smoke` by URL; the page's fault list includes every Content-Security-Policy
-//!   violation), and records the result in the release's pack.json.
+//!   violation), and records the result in the release's pack.json. `--quick` runs only the few
+//!   groups of `QUICK_GROUPS`, in Chrome, and records that as `quick`: the nightly build's look at
+//!   whether the pages open and calculate.
 //! - `site verify <site> --url <base> [--release <dir>]` fetches the served `/build.json` and every
 //!   file it lists (with curl, so a live https site is checked the same way), and checks each
 //!   file's sha256, the content type of the page, scripts and wasm, and every header the snippet
@@ -37,6 +40,10 @@
 //!   choice to switch first and smoke in parallel, recorded in published.json), and then feeds the tar to the
 //!   installed receiver, `~/bin/dnacalc-site-receive publish <site>`
 //!   (`deploy/host/dnacalc-site-receive`), recording the release in `deploy/site/published.json`.
+//!   `--checked <nights.tsv>` (only for `content`) takes the terminal's place: the release's commit
+//!   must be the newest night of that record and that night green, and its quick smoke must have
+//!   passed. It then verifies the live site and switches back to the release before when they
+//!   differ.
 //! - `site status <site>` and `site rollback <site> --local --release <release>` ask the installed
 //!   receiver on this machine; rollback passes the current release it read (`--if-current`) and
 //!   needs a terminal too. Publish and rollback refuse an installed receiver that is not this
@@ -62,7 +69,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::Arc;
 
-pub const USAGE: &str = "usage: cargo xtask site blog calc --out <dir> [--include-drafts]\n       cargo xtask site pack onecalc|calc|content [--allow-dirty] [--include-drafts]\n       cargo xtask site serve onecalc|calc|content [--release <dir>] [--port <n>]\n       cargo xtask site smoke onecalc|calc|content [--release <dir>] [--browser chromium|firefox]\n       cargo xtask site verify onecalc|calc|content --url <base> [--release <dir>]\n       cargo xtask site publish onecalc|calc|content --release <dir> (--dry-run [--live <url|build.json>] | --local [--before-smoke])\n       cargo xtask site status onecalc|calc|content\n       cargo xtask site rollback onecalc|calc|content --local --release <release>\n       (publish without --dry-run, status and rollback run on the site host, dna-koderbot)";
+pub const USAGE: &str = "usage: cargo xtask site blog calc --out <dir> [--include-drafts]\n       cargo xtask site pack onecalc|calc|content [--allow-dirty] [--include-drafts]\n       cargo xtask site serve onecalc|calc|content [--release <dir>] [--port <n>]\n       cargo xtask site smoke onecalc|calc|content [--release <dir>] [--browser chromium|firefox | --quick]\n       cargo xtask site verify onecalc|calc|content --url <base> [--release <dir>]\n       cargo xtask site publish onecalc|calc|content --release <dir> (--dry-run [--live <url|build.json>] | --local [--before-smoke | --checked <nights.tsv>])\n       cargo xtask site status onecalc|calc|content\n       cargo xtask site rollback onecalc|calc|content --local --release <release>\n       (publish without --dry-run, status and rollback run on the site host, dna-koderbot)";
 
 /// The site snippet every host imports and the local serve reads.
 pub const HEADERS_FILE: &str = "deploy/caddy/headers.caddy";
@@ -313,10 +320,11 @@ pub fn run(raw: &[String]) -> ExitCode {
     let mut args = rest.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--allow-dirty" | "--dry-run" | "--local" | "--include-drafts" | "--before-smoke" => {
+            "--allow-dirty" | "--dry-run" | "--local" | "--include-drafts" | "--before-smoke"
+            | "--quick" => {
                 flags.insert(arg.clone());
             }
-            "--release" | "--port" | "--browser" | "--url" | "--live" | "--out" => {
+            "--release" | "--port" | "--browser" | "--url" | "--live" | "--out" | "--checked" => {
                 match args.next() {
                     Some(value) => {
                         options.insert(arg.clone(), value.clone());
@@ -361,7 +369,13 @@ pub fn run(raw: &[String]) -> ExitCode {
         }
         "smoke" => {
             return match release(&ws) {
-                Ok(dir) => site_smoke(&ws, &key, &dir, option("--browser").as_deref()),
+                Ok(dir) => site_smoke(
+                    &ws,
+                    &key,
+                    &dir,
+                    option("--browser").as_deref(),
+                    flags.contains("--quick"),
+                ),
                 Err(e) => {
                     println!("SITE RESULT failed: {e}");
                     ExitCode::from(1)
@@ -388,7 +402,11 @@ pub fn run(raw: &[String]) -> ExitCode {
             };
             match (flags.contains("--dry-run"), flags.contains("--local")) {
                 (true, false) => dry_run(&ws, &key, &dir, option("--live").as_deref()),
-                (false, true) => publish(&ws, &key, &dir, flags.contains("--before-smoke")),
+                (false, true) => match option("--checked") {
+                    Some(nights) => publish_checked(&ws, &key, &dir, Path::new(&nights)),
+                    None => attended()
+                        .and_then(|()| publish(&ws, &key, &dir, flags.contains("--before-smoke"))),
+                },
                 _ => return usage(raw),
             }
         }
@@ -1034,7 +1052,16 @@ fn serve_forever(ws: &Workspace, dir: &Path, port: u16) -> Result<(), String> {
     }
 }
 
-fn site_smoke(ws: &Workspace, site: &Site, dir: &Path, browser: Option<&str>) -> ExitCode {
+/// What `site smoke --quick` runs: typing and calculating in each app, and a new sheet.
+const QUICK_GROUPS: &[&str] = &["formulas", "classic-typing", "classic-new-sheet-button"];
+
+fn site_smoke(
+    ws: &Workspace,
+    site: &Site,
+    dir: &Path,
+    browser: Option<&str>,
+    quick: bool,
+) -> ExitCode {
     let headers = match SiteHeaders::load(ws) {
         Ok(headers) => Arc::new(headers),
         Err(e) => {
@@ -1066,7 +1093,11 @@ fn site_smoke(ws: &Workspace, site: &Site, dir: &Path, browser: Option<&str>) ->
     let mut smoked = true;
     for (app, route) in fronts {
         let target = SmokeTarget::Url(format!("{base}{route}"));
-        smoked &= app::smoke(ws, app, target, browser, None) == ExitCode::SUCCESS;
+        smoked &= if quick {
+            app::smoke_groups(ws, app, target, "chromium", QUICK_GROUPS)
+        } else {
+            app::smoke(ws, app, target, browser, None)
+        } == ExitCode::SUCCESS;
     }
     let passed = verified.is_empty() && smoked;
     // The result goes into the release's pack.json.
@@ -1074,10 +1105,10 @@ fn site_smoke(ws: &Workspace, site: &Site, dir: &Path, browser: Option<&str>) ->
     if let Ok(bytes) = fs::read(&pack_path)
         && let Ok(mut pack) = serde_json::from_slice::<Value>(&bytes)
     {
-        pack["smoke"] = json!({
+        pack[if quick { "quick" } else { "smoke" }] = json!({
             "passed": passed,
             "verified": verified.is_empty(),
-            "browsers": browser.map_or_else(|| json!(["chromium", "firefox"]), |b| json!([b])),
+            "browsers": if quick { Some("chromium") } else { browser }.map_or_else(|| json!(["chromium", "firefox"]), |b| json!([b])),
             "utc": utc_now(),
         });
         if let Ok(text) = pretty(&pack) {
@@ -1425,8 +1456,66 @@ fn attended() -> Result<(), String> {
     }
 }
 
+/// Why the nightly build may not publish this release: only the newest night's own commit, and
+/// only after that night and the quick smoke passed.
+fn checked_refusals(pack: &Value, night: Option<&xtask::nightly::Night>) -> Vec<String> {
+    let mut out = Vec::new();
+    match night {
+        Some(night) if night.result == "green" && night.commit.len() >= 9 => {
+            if !pack["commit"].as_str().unwrap_or_default().starts_with(&night.commit) {
+                out.push(format!("the newest night checked {}, not this release's commit", night.commit));
+            }
+        }
+        _ => out.push("the newest nightly build did not pass".to_owned()),
+    }
+    if pack["quick"]["passed"] != json!(true) {
+        out.push("its quick smoke has not passed (cargo xtask site smoke --quick)".to_owned());
+    }
+    out
+}
+
+/// The nightly build's publish (owner, 2026-12-22: publish dnacalc.com after every full compile
+/// and check). A live site that is not the release goes back to the one before.
+fn publish_checked(ws: &Workspace, site: &Site, dir: &Path, nights: &Path) -> Result<(), String> {
+    if site.key != "content" {
+        return Err("--checked publishes only content".to_owned());
+    }
+    let refusals = checked_refusals(&pack_record(dir)?, xtask::nightly::read_nights(nights)?.last());
+    if !refusals.is_empty() {
+        return Err(refusals.join("; "));
+    }
+    let program = receiver(ws, true)?;
+    let status: Value = serde_json::from_str(&run_receiver(&program, &["status", site.key], None)?)
+        .map_err(|e| format!("the receiver's status is not JSON: {e}"))?;
+    let before = status["current"].as_str().map(str::to_owned);
+    let record = read(&ws.root.join(PUBLISHED_FILE))?;
+    publish(ws, site, dir, true)?;
+    let failures = match verify(ws, site, &format!("https://{}/", site.host), Some(dir)) {
+        Ok(failures) => failures,
+        Err(e) => vec![e],
+    };
+    if failures.is_empty() {
+        return Ok(());
+    }
+    write(&ws.root.join(PUBLISHED_FILE), &record)?;
+    let release = dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let back = match &before {
+        Some(before) => run_receiver(
+            &program,
+            &["rollback", site.key, before, "--if-current", &release],
+            None,
+        )
+        .map(|_| format!("the site is back on {before}")),
+        None => Err("there is no release to go back to".to_owned()),
+    };
+    Err(format!(
+        "the live site is not the release ({}); {}",
+        failures.join("; "),
+        back.unwrap_or_else(|e| format!("GOING BACK FAILED: {e}"))
+    ))
+}
+
 fn publish(ws: &Workspace, site: &Site, dir: &Path, before_smoke: bool) -> Result<(), String> {
-    attended()?;
     let program = receiver(ws, true)?;
     let pack = pack_record(dir)?;
     let refusals = refusals(&pack, before_smoke);
@@ -1512,6 +1601,31 @@ mod tests {
         let clean = json!({ "dirty": false, "include_drafts": false, "smoke": { "passed": false } });
         assert!(refusals(&clean, true).is_empty());
         assert_eq!(refusals(&clean, false).len(), 1);
+    }
+
+    #[test]
+    fn the_nightly_build_publishes_only_the_newest_green_commit_after_its_quick_smoke() {
+        let night = |result: &str| xtask::nightly::Night {
+            commit: "6972ab670".into(),
+            result: result.into(),
+            ..Default::default()
+        };
+        let pack = json!({ "commit": "6972ab670aaa", "quick": { "passed": true } });
+        assert!(checked_refusals(&pack, Some(&night("green"))).is_empty());
+        assert_eq!(checked_refusals(&pack, Some(&night("red"))).len(), 1);
+        assert_eq!(checked_refusals(&pack, None).len(), 1);
+        let other = json!({ "commit": "0c9c7fe06aaa", "quick": { "passed": false } });
+        assert_eq!(checked_refusals(&other, Some(&night("green"))).len(), 2);
+    }
+
+    #[test]
+    fn the_quick_smoke_groups_exist() {
+        for name in QUICK_GROUPS {
+            assert!(
+                APPS.iter().any(|app| app::has_group(app, name)),
+                "no smoke group {name}"
+            );
+        }
     }
 
     /// Native-only: the site's page rewriting, a packaging step that runs on the build machine.

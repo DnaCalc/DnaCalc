@@ -3,6 +3,7 @@
 pub mod blocks;
 pub mod client;
 pub mod commands;
+pub mod definition;
 pub mod journal;
 pub mod nodes;
 pub mod skin;

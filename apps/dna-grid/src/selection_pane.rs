@@ -17,19 +17,19 @@ struct Visibility(RwSignal<Option<ViewId>>);
 fn visible(session: Session) -> bool {
     let view = session.view();
     session
-        .local::<Visibility>()
+        .mounted::<Visibility>()
         .0
         .with(|owner| owner.as_ref() == Some(&view))
 }
 
 fn show(session: Session, shown: bool) {
-    let visibility = session.local::<Visibility>().0;
+    let visibility = session.mounted::<Visibility>().0;
     let owner = shown.then(|| session.view());
     if visibility.get_untracked() != owner {
         visibility.set(owner);
         if !shown
             && let Some(grid) = session
-                .local::<super::autofit::GridElement>()
+                .mounted::<super::autofit::GridElement>()
                 .0
                 .get_untracked()
         {
@@ -122,7 +122,7 @@ fn panel(session: Session) -> AnyView {
                                             if session.run(&Invocation {
                                                 command: CommandId::new("grid.select-object"),
                                                 args: serde_json::json!((&target, event.ctrl_key())),
-                                            }).is_ok() && let Some(grid) = session.local::<super::autofit::GridElement>()
+                                            }).is_ok() && let Some(grid) = session.mounted::<super::autofit::GridElement>()
                                                 .0.get_untracked()
                                             {
                                                 let _ = grid.focus();

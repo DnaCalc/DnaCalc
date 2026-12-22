@@ -141,7 +141,7 @@ pub(crate) fn fit(
                 return;
             }
             let grid = session
-                .local::<GridElement>()
+                .mounted::<GridElement>()
                 .0
                 .get_untracked()
                 .filter(|grid| grid.is_connected());
