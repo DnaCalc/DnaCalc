@@ -175,6 +175,7 @@ mod tests {
             date1904: false,
             merge_discards,
             merge_across_discards,
+            active_format: None,
         }
     }
 
