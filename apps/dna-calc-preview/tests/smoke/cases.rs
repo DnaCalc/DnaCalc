@@ -20004,10 +20004,64 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=B5]", "taken back"), Check::Text("[data-cell=B3]", "rang")],
     },
+    // dc-3uddm, dc-6jmhe: Module1.Ask counts in B2, asks with MsgBox into B3 and InputBox into B4, counts in B5.
+    Case {
+        name: "Classic answers a macro's MsgBox and InputBox and the macro runs on from there",
+        actions: &[
+            Action::WriteDownload("MacroPrompts.xlsm", include_bytes!("../fixtures/macro-prompts.xlsm")),
+            Action::UploadDownloadTo("MacroPrompts.xlsm", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "MacroPrompts.xlsm")),
+            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
+            Action::Wait(Check::Js(
+                "Guarded is chosen",
+                "document.querySelector('[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)')?.getAttribute('aria-pressed') === 'true'",
+            )),
+            Action::Into("[data-dnacalc=macro-card] input", "Module1.Ask"),
+            Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Public Sub Ask()")),
+            Action::Click("[data-dnacalc=macro-confirm]"),
+            Action::Wait(Check::Text("[data-prompt=msgbox] h2", "Figures")),
+            Action::Wait(Check::Js(
+                "the box shows its text, icon and buttons, and its second button is the default",
+                "document.querySelector('#dna-prompt-text').textContent === 'Keep the figures?\r\nThey are not saved.' && !!document.querySelector('[data-prompt-icon=question]') && [...document.querySelectorAll('[data-prompt=msgbox] footer button')].map(b => b.textContent).join() === 'Yes,No,Cancel' && document.activeElement.dataset.promptButton === '7'",
+            )),
+            Action::Wait(Check::Text("[data-cell=B2]", "1")),
+            Action::Wait(Check::Text("[data-cell=B3]", "")),
+            Action::KeyChord("", "y"),
+            Action::Wait(Check::Text("[data-prompt=inputbox] h2", "Checked by")),
+            Action::Wait(Check::Js(
+                "the default text is selected",
+                "(() => { const f = document.activeElement; return f.matches('[data-prompt-text]') && f.value === 'Ada' && f.selectionStart === 0 && f.selectionEnd === 3; })()",
+            )),
+            Action::Wait(Check::Text("[data-cell=B3]", "6")),
+            Action::Wait(Check::Text("[data-cell=B5]", "")),
+            Action::Into("[data-prompt-text]", "Grace"),
+            Action::KeyChord("", "\u{e007}"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Finished")),
+            Action::Wait(Check::Absent("[data-dnacalc=macro-prompt]")),
+            Action::Wait(Check::Text("[data-cell=B4]", "[Grace]")),
+            Action::Wait(Check::Text("[data-cell=B5]", "1")),
+            Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
+            Action::Wait(Check::Js("the macro is reviewed again", "document.querySelector('[data-dnacalc=macro-confirm]')?.disabled === false")),
+            Action::Click("[data-dnacalc=macro-confirm]"),
+            Action::Wait(Check::Text("[data-prompt=msgbox] h2", "Figures")),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Wait(Check::Text("[data-prompt=inputbox] h2", "Checked by")),
+            Action::Click("[data-prompt-button=cancel]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Finished")),
+            Action::Wait(Check::Text("[data-cell=B3]", "2")),
+            Action::Wait(Check::Text("[data-cell=B4]", "[]")),
+            Action::Wait(Check::Absent("[data-dnacalc=macro-prompt]")),
+            Action::Click("[data-command='edit.undo']"),
+            Action::Wait(Check::Text("[data-cell=B4]", "[Grace]")),
+        ],
+        checks: &[Check::Text("[data-cell=B2]", "1"), Check::Text("[data-cell=B5]", "1")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 539;
+const DIALOG_CASES: usize = 540;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -24478,4 +24532,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-status-views", 536),
     dialog_single_case("classic-reviewed-macro", 537),
     dialog_single_case("classic-macro-callbacks", 538),
+    dialog_single_case("classic-macro-prompts", 539),
 ];

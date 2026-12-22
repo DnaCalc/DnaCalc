@@ -3,6 +3,8 @@
 //! Each `EventSource` wraps an `ObjectRef` (`_Worksheet` or `_Workbook`) as a service-backed
 //! `calcvba_host_api::HostObject` using the real descriptor IID and an `EventHub` validating
 //! real Excel `DocEvents` / `WorkbookEvents` DISPIDs.
+use crate::dialog::{DialogCall, DialogQuestion, DialogReply, Exchange};
+use crate::OwnedSession;
 use crate::{invocation_model, projection};
 use calc_func::value::{CalcValue, ReferenceLike};
 use calc_object_model::{AutoError, ObjectModel, ObjectRef};
@@ -834,6 +836,38 @@ impl super::LoadedProject {
         self.run_with_arguments(module, name, Some(argument), arguments, max_steps, true).0
     }
 
+    /// [`run_procedure_recorded`](Self::run_procedure_recorded) for a caller that can answer the
+    /// procedure's prompts later: at one the run is paused, and the caller gets the question.
+    pub fn run_procedure_waiting(
+        &self,
+        module: &str,
+        name: &str,
+        arguments: &[ProcedureArg],
+        max_steps: u64,
+    ) -> RunProgress {
+        let call = match self.prepare_call(module, name, None, arguments, false) {
+            Ok(call) => call,
+            Err(error) => {
+                return RunProgress::Finished(FinishedRun {
+                    result: Err(error),
+                    denials: Vec::new(),
+                    dialogs: Vec::new(),
+                });
+            }
+        };
+        let run = PausedRun {
+            session: self.session.clone(),
+            lease: next_lease(),
+            max_steps,
+            refused: RefCell::default(),
+            host_refused: None,
+            denials: Vec::new(),
+            exchange: RefCell::default(),
+            waiting: false,
+        };
+        run.slice(|session| api::Session::call_bound_waiting(session, &call.bound, &call.args, max_steps))
+    }
+
     fn run_with_arguments(
         &self,
         module: &str,
@@ -853,18 +887,7 @@ impl super::LoadedProject {
             OBJECT_DENIALS.with(|d| d.borrow().len())
         };
         let result = self.run_inner(module, name, leading, arguments, max_steps, depth > 0, getter);
-        let result = if depth == 0 && result.is_ok() {
-            crate::runtime::spreadsheet::with_context(&EventSpreadsheet, || {
-                api::with_native_call(&mut api::TypedContext { remaining_blocks: max_steps }, || {
-                    crate::forms::pump_from_host().map_err(|error| crate::runtime::Error::Backend(error.description))
-                })
-            }).map_err(|error| ProcedureError::Refused(error.to_string())).and(result)
-        } else {
-            if depth == 0 {
-                crate::forms::end_failed_run();
-            }
-            result
-        };
+        let result = if depth == 0 { end_run(result, max_steps) } else { result };
         RUN_DEPTH.with(|d| d.set(depth));
         let denials = OBJECT_DENIALS.with(|d| {
             if depth == 0 {
@@ -876,16 +899,16 @@ impl super::LoadedProject {
         (result, denials)
     }
 
-    fn run_inner(
+    /// Bind `module.name` and shape its arguments: the bound procedure, its parameters without a
+    /// getter's output, and that output.
+    fn prepare_call(
         &self,
         module: &str,
         name: &str,
         leading: Option<calcvba_runtime::Variant>,
         arguments: &[ProcedureArg],
-        max_steps: u64,
-        nested: bool,
         getter: bool,
-    ) -> Result<ProcedureResult, ProcedureError> {
+    ) -> Result<PreparedCall<'_>, ProcedureError> {
         use calcvba_runtime::Variant;
         let procedure = api::Session::procedures(&*self.session)
             .iter()
@@ -953,6 +976,21 @@ impl super::LoadedProject {
         for parameter in parameters.iter().skip(args.len()) {
             args.push(default(parameter)?);
         }
+        Ok(PreparedCall { bound, parameters, output, args })
+    }
+
+    fn run_inner(
+        &self,
+        module: &str,
+        name: &str,
+        leading: Option<calcvba_runtime::Variant>,
+        arguments: &[ProcedureArg],
+        max_steps: u64,
+        nested: bool,
+        getter: bool,
+    ) -> Result<ProcedureResult, ProcedureError> {
+        let PreparedCall { bound, parameters, output, args } =
+            self.prepare_call(module, name, leading, arguments, getter)?;
         let refused = RefCell::new(None);
         let lease = next_lease();
         let failure: RefCell<Option<api::Error>> = RefCell::new(None);
@@ -999,53 +1037,182 @@ impl super::LoadedProject {
                 }),
             }
         };
-        if let Some(refusal) = refused.into_inner() {
-            return Err(match refusal {
-                EventRefusal::NotModelled(reason) => ProcedureError::Refused(reason),
-                EventRefusal::Unavailable { facility, member } => {
-                    ProcedureError::NotAvailableHere { facility, member }
-                }
-            });
-        }
-        let value = match outcome {
-            Ok(value) => value,
-            Err(other) => {
-                return Err(match failure.into_inner() {
-                    Some(error) => map_error(error),
-                    None => ProcedureError::Backend(other.to_string()),
-                });
-            }
-        };
-        if let Some(tag) = value.observation_tag() {
-            self.session.record_observation_tag(tag);
-        }
-        Ok(match value.vtype() {
-            calcvba_runtime::VarType::Empty => ProcedureResult::Empty,
-            calcvba_runtime::VarType::Boolean => {
-                ProcedureResult::Bool(value.as_bool().unwrap_or(false))
-            }
-            calcvba_runtime::VarType::String => {
-                ProcedureResult::Text(value.as_bstr().map(|s| s.to_string()).unwrap_or_default())
-            }
-            calcvba_runtime::VarType::Byte => {
-                ProcedureResult::Number(f64::from(value.as_u8().unwrap_or(0)))
-            }
-            calcvba_runtime::VarType::Integer => {
-                ProcedureResult::Number(f64::from(value.as_i16().unwrap_or(0)))
-            }
-            calcvba_runtime::VarType::Long => {
-                ProcedureResult::Number(f64::from(value.as_i32().unwrap_or(0)))
-            }
-            other => match value.as_f64() {
-                Some(n) if !matches!(other, calcvba_runtime::VarType::Error) => {
-                    ProcedureResult::Number(n)
-                }
-                _ => ProcedureResult::Other(format!("{other:?}")),
-            },
-        })
+        finish_call(&self.session, outcome, refused.into_inner(), failure.into_inner())
     }
 }
 
+
+/// The result of a finished call: a refusal wins over whatever VBA made of it.
+fn finish_call(
+    session: &OwnedSession,
+    outcome: Result<calcvba_runtime::Variant, crate::runtime::Error>,
+    refused: Option<EventRefusal>,
+    failure: Option<api::Error>,
+) -> Result<ProcedureResult, ProcedureError> {
+    if let Some(refusal) = refused {
+        return Err(match refusal {
+            EventRefusal::NotModelled(reason) => ProcedureError::Refused(reason),
+            EventRefusal::Unavailable { facility, member } => {
+                ProcedureError::NotAvailableHere { facility, member }
+            }
+        });
+    }
+    let value = match outcome {
+        Ok(value) => value,
+        Err(other) => {
+            return Err(match failure {
+                Some(error) => map_error(error),
+                None => ProcedureError::Backend(other.to_string()),
+            });
+        }
+    };
+    if let Some(tag) = value.observation_tag() {
+        session.record_observation_tag(tag);
+    }
+    Ok(match value.vtype() {
+        calcvba_runtime::VarType::Empty => ProcedureResult::Empty,
+        calcvba_runtime::VarType::Boolean => {
+            ProcedureResult::Bool(value.as_bool().unwrap_or(false))
+        }
+        calcvba_runtime::VarType::String => {
+            ProcedureResult::Text(value.as_bstr().map(|s| s.to_string()).unwrap_or_default())
+        }
+        calcvba_runtime::VarType::Byte => {
+            ProcedureResult::Number(f64::from(value.as_u8().unwrap_or(0)))
+        }
+        calcvba_runtime::VarType::Integer => {
+            ProcedureResult::Number(f64::from(value.as_i16().unwrap_or(0)))
+        }
+        calcvba_runtime::VarType::Long => {
+            ProcedureResult::Number(f64::from(value.as_i32().unwrap_or(0)))
+        }
+        other => match value.as_f64() {
+            Some(n) if !matches!(other, calcvba_runtime::VarType::Error) => {
+                ProcedureResult::Number(n)
+            }
+            _ => ProcedureResult::Other(format!("{other:?}")),
+        },
+    })
+}
+
+struct PreparedCall<'a> {
+    bound: api::BoundProcedure,
+    parameters: &'a [api::Parameter],
+    output: Option<&'a api::Parameter>,
+    args: Vec<calcvba_runtime::Variant>,
+}
+
+/// A finished [`LoadedProject::run_procedure_waiting`].
+#[derive(Debug)]
+pub struct FinishedRun {
+    pub result: Result<ProcedureResult, ProcedureError>,
+    /// Object-model members the policy denied, as `run_procedure_recorded` returns them.
+    pub denials: Vec<(String, String)>,
+    /// Every dialog the run reached.
+    pub dialogs: Vec<DialogCall>,
+}
+
+pub enum RunProgress {
+    Finished(FinishedRun),
+    /// The run waits at this prompt.
+    Waiting(DialogQuestion, PausedRun),
+}
+
+/// A run paused at a prompt: its VBA frames, object lease, refusals and denials so far. No other
+/// procedure of its project runs until it goes on. Dropping it gives the run up: none of its code
+/// runs any more.
+pub struct PausedRun {
+    session: Rc<OwnedSession>,
+    lease: u64,
+    max_steps: u64,
+    refused: RefCell<Option<EventRefusal>>,
+    /// The first refusal the spreadsheet context recorded, which decides the outcome.
+    host_refused: Option<crate::runtime::Error>,
+    denials: Vec<(String, String)>,
+    exchange: RefCell<Exchange>,
+    waiting: bool,
+}
+
+impl PausedRun {
+    /// Answer the prompt and go on to the next one or to the end.
+    pub fn answer(mut self, reply: DialogReply) -> RunProgress {
+        self.waiting = false;
+        self.exchange.get_mut().reply = Some(reply);
+        self.slice(|session| api::Session::resume_waiting(session))
+    }
+
+    fn slice(
+        mut self,
+        call: impl FnOnce(&OwnedSession) -> Result<api::CallProgress, api::Error>,
+    ) -> RunProgress {
+        let depth = RUN_DEPTH.with(|d| d.replace(d.get() + 1));
+        let outer = OBJECT_DENIALS.with(|d| d.replace(std::mem::take(&mut self.denials)));
+        let mut progress = None;
+        let context = crate::dialog::exchanging(&self.exchange, || {
+            crate::runtime::spreadsheet::with_context(&EventSpreadsheet, || {
+                EVENT_SCOPE.set((None, self.lease, &self.refused), || {
+                    progress = Some(call(&self.session));
+                });
+                Ok(())
+            })
+        });
+        if let Err(refusal) = context {
+            self.host_refused.get_or_insert(refusal);
+        }
+        let progress = progress.expect("the call ran");
+        let finished = match progress {
+            Ok(api::CallProgress::Waiting) => None,
+            Ok(api::CallProgress::Returned(value)) => Some((Ok(value), None)),
+            Err(error) => Some((Err(crate::runtime::Error::Backend(String::new())), Some(error))),
+        };
+        let result = finished.map(|(outcome, failure)| {
+            let (outcome, failure) = match self.host_refused.take() {
+                Some(refusal) => (Err(refusal), failure),
+                None => (outcome, failure),
+            };
+            let result = finish_call(&self.session, outcome, self.refused.take(), failure);
+            if depth == 0 { end_run(result, self.max_steps) } else { result }
+        });
+        RUN_DEPTH.with(|d| d.set(depth));
+        self.denials = OBJECT_DENIALS.with(|d| d.replace(outer));
+        match result {
+            Some(result) => RunProgress::Finished(FinishedRun {
+                result,
+                denials: std::mem::take(&mut self.denials),
+                dialogs: std::mem::take(&mut self.exchange.get_mut().calls),
+            }),
+            None => {
+                self.waiting = true;
+                let question = self.exchange.get_mut().question.take().expect("a parked run has a question");
+                RunProgress::Waiting(question, self)
+            }
+        }
+    }
+}
+
+impl Drop for PausedRun {
+    fn drop(&mut self) {
+        if std::mem::take(&mut self.waiting) {
+            api::Session::cancel_waiting(&*self.session);
+            crate::forms::end_failed_run();
+        }
+    }
+}
+
+/// The end of an outermost run: a finished one serves the modeless forms it showed.
+fn end_run(result: Result<ProcedureResult, ProcedureError>, max_steps: u64) -> Result<ProcedureResult, ProcedureError> {
+    if result.is_err() {
+        crate::forms::end_failed_run();
+        return result;
+    }
+    crate::runtime::spreadsheet::with_context(&EventSpreadsheet, || {
+        api::with_native_call(&mut api::TypedContext { remaining_blocks: max_steps }, || {
+            crate::forms::pump_from_host().map_err(|error| crate::runtime::Error::Backend(error.description))
+        })
+    })
+    .map_err(|error| ProcedureError::Refused(error.to_string()))
+    .and(result)
+}
 
 /// Invoke a Sub getter with host storage for its ByRef result.
 fn call_getter(

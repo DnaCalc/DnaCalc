@@ -1168,6 +1168,7 @@ pub fn workbook(
             </nav>
             {dna_kit::workbook_open::mount(session)}
             {chrome.macros.mount(session)}
+            {dna_kit::dialog::mount_prompts(session)}
             {move || {
                 let Live::Ready(history) = session.read(chrome.history) else { return None; };
                 let entry = history.body.undo.into_iter().next()

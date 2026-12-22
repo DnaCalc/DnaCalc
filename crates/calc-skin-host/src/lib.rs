@@ -30,6 +30,7 @@ mod references;
 mod survey;
 mod validation;
 mod validation_rule;
+mod waiting_macro;
 mod wire_session;
 
 pub use file::WorkbookFile;
@@ -159,6 +160,10 @@ struct State {
     surfaces: surfaces::Surfaces,
     /// Continuations of surfaces that ended while the state was borrowed, run once it is released.
     surface_settled: surfaces::Settled,
+    /// The macro paused at a prompt on one of this window's views.
+    waiting_macro: Option<waiting_macro::WaitingMacro>,
+    /// How the runs that paused ended, until their connections send it.
+    macro_results: Vec<waiting_macro::MacroResult>,
 }
 
 #[derive(Clone, Copy)]
@@ -722,6 +727,8 @@ impl SkinHost {
                 number_shortcuts: NumberShortcuts::default(),
                 surfaces: Default::default(),
                 surface_settled: Vec::new(),
+                waiting_macro: None,
+                macro_results: Vec::new(),
             })),
         })
     }
@@ -772,13 +779,18 @@ impl SkinHost {
     }
 
     /// Whether the workbook still has pending calculation slices to advance.
+    /// None is due while a macro waits at a prompt.
     pub fn has_pending_calculation(&self) -> bool {
-        self.state.borrow().session().has_pending_calculation()
+        let state = self.state.borrow();
+        !state.runtime.macro_waits() && state.session().has_pending_calculation()
     }
 
     /// Drive one host calculation slice. A carrier calls this while work remains.
     pub fn advance(&self) -> bool {
         let mut state = self.state.borrow_mut();
+        if state.runtime.macro_waits() {
+            return false;
+        }
         if state.session().has_pending_calculation() {
             let before = state.stamp();
             let progress = state.session_mut().advance_calculation();
@@ -812,7 +824,7 @@ impl SkinHost {
     /// Publish due values through the workbook's ordinary sequenced RTD input.
     pub fn advance_model_clock(&self, elapsed: std::time::Duration) -> bool {
         let mut state = self.state.borrow_mut();
-        let Some(clock) = &state.clock else {
+        let Some(clock) = state.clock.as_ref().filter(|_| !state.runtime.macro_waits()) else {
             return false;
         };
         let updates = clock.advance(elapsed, !state.session().has_unfinished_calculation());
@@ -978,7 +990,9 @@ impl Connection {
     }
 
     fn check_write(&self, state: &State) -> Result<(), Refusal> {
-        if state.read_only {
+        if state.runtime.macro_waits() {
+            Err(Self::macro_waits())
+        } else if state.read_only {
             Err(Refusal::ReadOnly)
         } else if matches!(self.policy, WritePolicy::Look | WritePolicy::Propose) {
             Err(Refusal::PolicyRefused)
@@ -1434,7 +1448,7 @@ impl WorkbookPort for Connection {
                 return Ok(before);
             }
             Operation::RunMacro { approval } => {
-                let receipt = self.run_macro(&mut state, approval)?;
+                let receipt = self.run_macro(&mut state, approval, None)?.expect("a run nobody can answer later ends");
                 return receipt.error.map_or(Ok(receipt.stamp), Err);
             }
             Operation::RestoreCheckpoint { workbook, entry } => {
@@ -1908,6 +1922,7 @@ impl Connection {
     /// the connection can do. A refused Hello leaves the connection without an agreement.
     fn hello(&self, major: u32, minor: u32, features: &[String]) -> Result<WorkbookReply, Refusal> {
         *self.agreement.borrow_mut() = None;
+        drop(self.macro_replies(&mut self.host.borrow_mut()));
         let agreement = match self.offer.agree(major, minor, features) {
             Ok(agreement) => agreement,
             Err(reason) => {
@@ -1976,7 +1991,20 @@ impl Connection {
     }
 
     /// Dispatch one control packet on this connection. The origin and write policy stay at the host.
+    ///
+    /// The reply is here, so a macro this starts cannot wait for an answer: its prompts are refused to it. A
+    /// carrier that delivers [`Self::next_packets`] calls [`Self::handle_later`].
     pub fn handle(&self, packet: Packet) -> Packet {
+        self.serve(packet, false).expect("only a run that may pause replies later")
+    }
+
+    /// [`Self::handle`] for a carrier whose reply can come later. `None` when the packet started a macro that waits
+    /// at a prompt: the prompt is in [`Self::next_packets`] now, and the reply once the macro has ended.
+    pub fn handle_later(&self, packet: Packet) -> Option<Packet> {
+        self.serve(packet, true)
+    }
+
+    fn serve(&self, packet: Packet, later: bool) -> Option<Packet> {
         let request = packet.envelope.request;
         let entered = self.enter();
         let agreed = self.agreement.borrow().clone();
@@ -1987,6 +2015,12 @@ impl Connection {
             None => Err(Refusal::HelloRequired { major: self.offer.major, minor: self.offer.minor }),
             Some(agreed) => agreed.admits(&packet.envelope.message),
         };
+        let gate = gate.and_then(|()| {
+            let held = entered.is_ok()
+                && !Self::passes_waiting_macro(&packet.envelope.message)
+                && self.host.borrow().runtime.macro_waits();
+            if held { Err(Self::macro_waits()) } else { Ok(()) }
+        });
         if entered.is_ok() && gate.is_ok() && self.acts(&packet.envelope.message) {
             self.host.borrow().focus_scope();
         }
@@ -2002,6 +2036,14 @@ impl Connection {
             (Message::WorkbookRequest(WorkbookRequest::SaveCopy { workbook }), None) => {
                 self.save_copy(workbook).map(|(name, bytes)| (WorkbookReply::SaveCopy { name }, Some(bytes)))
             }
+            (Message::WorkbookRequest(WorkbookRequest::Run(Operation::RunMacro { approval })), None) if later => {
+                let run = self.run_macro(&mut self.host.borrow_mut(), approval, Some(request));
+                match run {
+                    Ok(Some(run)) => Ok((WorkbookReply::MacroRun(run), None)),
+                    Ok(None) => return None,
+                    Err(reason) => Err(reason),
+                }
+            }
             (Message::WorkbookRequest(message), None) => self.request(message).map(|reply| (reply, None)),
             _ => Err(invalid("Unexpected workbook packet")),
         };
@@ -2014,10 +2056,10 @@ impl Connection {
             Some(Err(reason)) => (Message::Failure(reason), None),
             _ => (message, bytes),
         };
-        Packet {
+        Some(Packet {
             envelope: Envelope::new(request, message),
             bytes,
-        }
+        })
     }
 
     fn save_copy(&self, workbook: WorkbookId) -> Result<(String, Vec<u8>), Refusal> {
@@ -2057,7 +2099,7 @@ impl Connection {
         let (Ok(state), Ok(local)) = (self.host.try_borrow(), self.local.try_borrow()) else {
             return false;
         };
-        if self.agreement.borrow().is_some() && state.surfaces.pending(self.id) {
+        if self.agreement.borrow().is_some() && (state.surfaces.pending(self.id) || state.has_macro_result(self.id)) {
             return true;
         }
         if local.awaiting_tiles.is_some() {
@@ -2096,6 +2138,7 @@ impl Connection {
                 .into_iter()
                 .filter(|message| agreed.admits(message).is_ok())
                 .map(|message| Packet { envelope: Envelope::new(0, Message::Surface(message)), bytes: None })
+                .chain(self.macro_replies(&mut state))
                 .collect(),
             _ => Vec::new(),
         };
@@ -2379,7 +2422,8 @@ impl Connection {
                 }
             }
             WorkbookRequest::Run(Operation::RunMacro { approval }) => {
-                WorkbookReply::MacroRun(self.run_macro(&mut self.host.borrow_mut(), approval)?)
+                let run = self.run_macro(&mut self.host.borrow_mut(), approval, None)?;
+                WorkbookReply::MacroRun(run.expect("a run nobody can answer later ends"))
             }
             WorkbookRequest::Run(operation) => WorkbookReply::Stamp(self.run(operation)?),
             WorkbookRequest::FormulaQuery(query) => self.formula_request(|host| host.handle(query))?,

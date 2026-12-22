@@ -703,10 +703,10 @@ impl ProcessEnvHal for SpreadsheetHost {
 }
 
 impl UiInteractionHal for SpreadsheetHost {
-    fn msg_box_variant(&self, prompt: Variant, style: Variant) -> HalResult<Variant> {
-        match crate::dialog::msgbox(&prompt, &style) {
+    fn msg_box(&self, call: calcvba_hal::MsgBoxCall) -> HalResult<Variant> {
+        match crate::dialog::msg_box(&call) {
             Ok(Some(answer)) => Ok(answer),
-            Ok(None) => self.base.ui().msg_box_variant(prompt, style),
+            Ok(None) => self.base.ui().msg_box(call),
             Err(reason) => Err(HalError::adapter_fault(
                 self.profile(),
                 CapabilityId::UiInteraction,
@@ -716,10 +716,10 @@ impl UiInteractionHal for SpreadsheetHost {
         }
     }
 
-    fn input_box_variant(&self, prompt: Variant, default: Variant) -> HalResult<Variant> {
-        match crate::dialog::inputbox(&prompt, &default) {
+    fn input_box(&self, call: calcvba_hal::InputBoxCall) -> HalResult<Variant> {
+        match crate::dialog::input_box(&call) {
             Ok(Some(answer)) => Ok(answer),
-            Ok(None) => self.base.ui().input_box_variant(prompt, default),
+            Ok(None) => self.base.ui().input_box(call),
             Err(reason) => Err(HalError::adapter_fault(
                 self.profile(),
                 CapabilityId::UiInteraction,

@@ -206,7 +206,7 @@ impl Surfaces {
 }
 
 impl State {
-    fn open_surface(&mut self, spec: SurfaceSpec, resume: Resume) -> Result<SurfaceId, Refusal> {
+    pub(crate) fn open_surface(&mut self, spec: SurfaceSpec, resume: Resume) -> Result<SurfaceId, Refusal> {
         let SurfaceSpec { connection, parent, owner, modal, body } = spec;
         let unspoken = || Refusal::NotNegotiated { what: "Message::Surface".into(), minor: 1, feature: Some(SURFACES.into()) };
         let connection = match connection {
