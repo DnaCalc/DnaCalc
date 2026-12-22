@@ -7,7 +7,7 @@ use calc_skin::print::{
 };
 use calc_skin::{
     Coverage, HorizontalAlignment as H, ModelChange, PageMargins, PageOrder, PageOrientation, PageScaling, PageSettings,
-    PrintComments, PrintErrors, RawValue, Refusal, Stamp, ViewId, WorkbookCell,
+    PrintComments, PrintErrors, RawValue, Refusal, Stamp, WorkbookCell,
     WorksheetPrint, address, query,
 };
 use dna_formula_ui::style::styled;
@@ -49,7 +49,7 @@ struct Preview {
     document: RwSignal<Option<(Stamp, Arc<WorksheetPrint>, Scope)>>,
 }
 
-pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 2] {
+pub fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCommand; 2] {
     [
         ViewCommand::new(view, OPEN, "Print…", &["Ctrl+P"], move |_| {
             open(session, Scope::Sheet)
@@ -606,6 +606,11 @@ fn edit_preview(
         }
     });
     Ok(())
+}
+
+/// Whether a print preview is on the stage.
+pub fn is_open(session: Session) -> bool {
+    session.local::<Preview>().document.with_untracked(Option::is_some)
 }
 
 pub fn cancel(session: Session) -> bool {

@@ -21,10 +21,7 @@ impl View for Classic {
     fn commands(&self, session: Session) -> Vec<ViewCommand> {
         let view = self.spec().id;
         session.set_key_tips(view.clone(), excel_key_tips::EXCEL_KEY_TIPS);
-        let mut commands = dna_grid::commands(&view, session);
-        commands.extend(dna_grid::printing::commands(&view, session));
-        commands.extend(dna_kit::paste_special::commands(&view, session));
-        commands.extend(dna_kit::dialogs::commands(&view, session));
+        let mut commands = Vec::new();
         commands.push(
             ViewCommand::new(&view, "classic.key-tips", "Key tips", &["F10"], move |_| {
                 session.toggle_key_tips();
@@ -81,13 +78,8 @@ impl View for Classic {
             </div>
         })
     }
-
-    fn cancel_interaction(&self, session: Session) -> bool {
-        dna_grid::printing::cancel(session) || dna_kit::dialog::close(session) || dna_grid::cancel_interaction(session)
-    }
 }
 
 pub fn install(registry: &mut Registry) {
     registry.view(Classic);
-    dna_grid::stage::install_blocks(registry);
 }

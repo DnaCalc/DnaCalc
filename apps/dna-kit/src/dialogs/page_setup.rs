@@ -98,7 +98,7 @@ impl PageBreakEdit {
     }
 }
 
-pub(super) fn page_commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> {
+pub(super) fn page_commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand> {
     [
         (PRINT_TITLES, "Print Titles"),
         (SET_AREA, PrintAreaEdit::Set.label()),

@@ -9,7 +9,7 @@ use crate::dialog::{self, Choice, Commit, Family, Field, FieldId, Kind, Spec, St
 use crate::{Live, Session, ViewCommand};
 use calc_skin::{
     FindLookIn, FindMatches, FindOptions, FindOrder, FindScope, FindWithin, ModelChange,
-    Refusal, Stamp, ViewId, WorkbookId, query,
+    Refusal, Stamp, WorkbookId, query,
 };
 use leptos::prelude::*;
 
@@ -175,7 +175,7 @@ struct ResultPage {
     matches: FindMatches,
 }
 
-pub(super) fn repeat_command(view: &ViewId, session: Session) -> ViewCommand {
+pub(super) fn repeat_command(view: &crate::view::Scope, session: Session) -> ViewCommand {
     ViewCommand::new(view, "classic.find-next", "Find Next", &["Shift+F4"], move |_| {
         let target = Target::selection(session)?;
         if let Some((workbook, options)) = session.local::<Found>().options.get_untracked()
