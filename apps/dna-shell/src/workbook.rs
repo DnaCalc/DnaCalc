@@ -1123,7 +1123,7 @@ pub fn workbook(
             {dna_kit::recovery::bar(session)}
             {arrangement::bar(session)}
             {suggestion::bar(session)}
-            {document_chrome::bars(session)}
+            {document_chrome::bars(session, chrome.deck_folded, move || key_tip_deck(session, chrome, stage_node))}
             // A view document says what stands around it, and the shell's own commands are not part of that.
             <nav class="dna-book-deck" aria-label="Workbook commands" hidden=move || own_chrome.get()
                 data-compact=move || chrome.studio.compact_deck(session).to_string()>
@@ -1158,7 +1158,7 @@ pub fn workbook(
                     on:click=move |_| { let _ = session.command("shell.toggle-deck"); }>
                     {move || if chrome.deck_folded.get() { "Expand Deck" } else { "Collapse Deck" }}
                 </button>
-                {key_tip_deck(session, chrome, stage_node)}
+                {move || (!own_chrome.get()).then(|| key_tip_deck(session, chrome, stage_node))}
             </nav>
             {file_control}
             {file_page::view(session, stage_node)}

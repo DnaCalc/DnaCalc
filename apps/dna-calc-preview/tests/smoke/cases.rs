@@ -2110,6 +2110,14 @@ const FIND_FORMATTED_SETUP: &[Action] = &[
     Action::Wait(Check::Rendered("[data-dialog='find'][data-dialog-ready='true']", true)),
 ];
 
+/// B3's number is drawn in Georgia, at its cell's own size and unscaled.
+const NUMBER_IN_CELL_FONT: &str = r#"(() => {
+    const cell = document.querySelector('[data-cell=B3]');
+    const run = cell.querySelector('.dna-fit-text > span');
+    const [own, drawn] = [getComputedStyle(cell), getComputedStyle(run)];
+    return drawn.fontFamily.startsWith('Georgia') && drawn.fontSize === own.fontSize && drawn.fontSizeAdjust === own.fontSizeAdjust;
+})()"#;
+
 pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic draws the workbook and follows a click",
@@ -20954,10 +20962,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             // Beside a second view of the person's own, each has its own bars, and the menus are those of the one in use.
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.new']"),
-            Action::Click("[data-starter='sheet']"),
+            Action::Click("[data-starter='excel-ribbon']"),
             Action::Click("[data-command='studio.try-on']"),
             Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
-            Action::Wait(Check::Js("the second view has no Retro bars", "window.__dnaProbe().view === 'custom.my-view' && !document.querySelector(\"[data-bar='custom.retro/formatting']\")")),
+            Action::Wait(Check::Js("the second view has no Retro bars", "window.__dnaProbe().view === 'custom.excel-ribbon' && !document.querySelector(\"[data-bar='custom.retro/formatting']\")")),
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.beside']"),
             Action::Click("[data-node='views.beside.custom.retro']"),
@@ -20967,7 +20975,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-node='edit.find']", true)),
             Action::Typed("\u{e00c}\u{e00c}", 5),
             Action::Click("[data-slot=stage] [data-cell=B3]"),
-            Action::Wait(Check::Js("the second view is in use", "window.__dnaProbe().view === 'custom.my-view'")),
+            Action::Wait(Check::Js("the second view is in use", "window.__dnaProbe().view === 'custom.excel-ribbon'")),
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.custom.retro']"),
             Action::Wait(Check::Js("Retro is the view again", "window.__dnaProbe().view === 'custom.retro'")),
@@ -21081,6 +21089,143 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=macro-prompt]"),
         ],
     },
+    // dc-12hni.
+    Case {
+        name: "Classic draws a number in its cell's font, also one whose digits it does not know, and after a mask",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Into("name-box", "B3"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=B3]", "aria-selected", "true")),
+            Action::Into("formula-bar", "1234.5"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "1234.5")),
+            Action::Click("[data-cell=B3]"),
+            Action::KeyChord("\u{e009}", "1"),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::Click("[data-dialog-tab='font']"),
+            Action::Into("[data-field='font.name']", "Georgia"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::Wait(Check::Js("the number is in Georgia at the cell's size", NUMBER_IN_CELL_FONT)),
+            Action::KeyChord("\u{e009}", "1"),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='font.size']", "48"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::Wait(Check::TextContains("[data-cell=B3]", "#")),
+            Action::Click("[data-command='edit.undo']"),
+            Action::Wait(Check::Text("[data-cell=B3]", "1234.5")),
+        ],
+        checks: &[
+            Check::Js("no trace of the mask's font is left", NUMBER_IN_CELL_FONT),
+        ],
+    },
+    // U0.27, dc-x7czy.
+    Case {
+        name: "Views of one's own from the Excel ribbon, a blank page and Retro stand alone, change and come back after a reload",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            // A copy of the ribbon under a name of its own, with its keys.
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.new']"),
+            Action::Wait(Check::Js("Retro is chosen first", "document.querySelector('[data-starter=retro]').checked")),
+            Action::Click("[data-starter='excel-ribbon']"),
+            Action::Wait(Check::Js("one's own Excel settings are not offered yet", "document.querySelector('[data-dnacalc=include-excel-customizations]').disabled")),
+            Action::Into("[data-dnacalc=view-name]", "My Ribbon"),
+            Action::Keys("[data-dnacalc=view-name]", "\u{e004}"),
+            Action::Wait(Check::Text("view-id", "custom.my-ribbon")),
+            Action::Click("[data-command='studio.try-on']"),
+            Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
+            Action::Wait(Check::Js("the ribbon opens on Home", "window.__dnaProbe().view === 'custom.my-ribbon' && document.querySelector('.dna-ribbon-tabs [aria-selected=true]').textContent === 'Home'")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}"),
+            Action::Wait(Check::Rendered("[data-key-tip='H']", true)),
+            Action::Keys("grid", "h1"),
+            Action::Wait(Check::Rendered("[data-cell=B2].dna-font-bold", true)),
+            Action::Click("[data-ribbon-tab='h'] ~ [data-ribbon-tab]"),
+            Action::Wait(Check::Js("another tab shows its own", "document.querySelector('.dna-ribbon-tabs [aria-selected=true]').textContent !== 'Home' && !document.querySelector(\".dna-ribbon-panel [data-group='Font']\")")),
+            // File is Excel's page, not a tab.
+            Action::Click("[data-ribbon-tab='f']"),
+            Action::Wait(Check::Rendered("file-page", true)),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Wait(Check::Absent("file-page")),
+            // The copy changes in any way: Home is turned round and a page takes the worksheet's place.
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.edit']"),
+            Action::Wait(Check::Js("the view's text is changed by hand", r#"(() => {
+                const field = document.querySelector('[data-dnacalc=skin-source]');
+                const view = JSON.parse(field.value);
+                const home = view.chrome.ribbon.tabs.find((tab) => tab.label === 'Home');
+                const groups = [];
+                for (const item of home.items) { if (item.kind === 'separator') groups.push([]); groups.at(-1).push(item); }
+                home.items = groups.reverse().flat();
+                view.stage = { id: 'main', block: 'page', props: { page: 'home' } };
+                view.pages = { home: { schema: 'dna.page/1', title: 'Home', root: { kind: 'section', title: 'No worksheet here', children: [] } } };
+                field.value = JSON.stringify(view);
+                field.dispatchEvent(new Event('input', { bubbles: true }));
+                return true;
+            })()"#)),
+            Action::Click("[data-command='studio.try-on']"),
+            Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
+            Action::Click("[data-ribbon-tab='h']"),
+            Action::Wait(Check::Js("Home begins with what stood last, without a worksheet", r#"(() => {
+                const groups = [...document.querySelectorAll('.dna-ribbon-panel > [data-group]')].map((group) => group.dataset.group);
+                return groups.at(-1) === 'Clipboard' && groups.at(-2) === 'Font' && !document.querySelector('[data-cell=A1]') && document.body.textContent.includes('No worksheet here');
+            })()"#)),
+            // Blank grows a page.
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.new']"),
+            Action::Click("[data-starter='blank']"),
+            Action::Click("[data-command='studio.try-on']"),
+            Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
+            Action::Wait(Check::Js("Blank has nothing on it", "window.__dnaProbe().view === 'custom.blank' && !document.querySelector('.dna-ribbon, .dna-book-bars, [data-cell=A1]')")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.edit']"),
+            Action::Wait(Check::Js("a page is added by hand", r#"(() => {
+                const field = document.querySelector('[data-dnacalc=skin-source]');
+                const view = JSON.parse(field.value);
+                view.pages.plan = { schema: 'dna.page/1', title: 'Plan', root: { kind: 'section', title: 'The new page', children: [] } };
+                view.stage.props.page = 'plan';
+                field.value = JSON.stringify(view);
+                field.dispatchEvent(new Event('input', { bubbles: true }));
+                return true;
+            })()"#)),
+            Action::Click("[data-command='studio.try-on']"),
+            Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
+            Action::Wait(Check::Js("the new page shows", "document.body.textContent.includes('The new page')")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.new']"),
+            Action::Click("[data-command='studio.try-on']"),
+            Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
+            Action::Wait(Check::Rendered("[data-bar='custom.retro/formatting']", true)),
+            // A second copy is as the first was.
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.new']"),
+            Action::Click("[data-starter='excel-ribbon']"),
+            Action::Click("[data-command='studio.try-on']"),
+            Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
+            Action::Wait(Check::Js("the second copy has Excel's order", "window.__dnaProbe().view === 'custom.excel-ribbon' && [...document.querySelectorAll('.dna-ribbon-panel > [data-group]')].slice(0, 3).map((group) => group.dataset.group).join() === 'Clipboard,Font,Alignment'")),
+            // All of them are there in a new window.
+            Action::Reload,
+            Action::Wait(Check::Js("the window is back", "!!window.__dnaProbe?.().stamp")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.custom.my-ribbon']"),
+            Action::Wait(Check::Js("the changed copy is as it was left", "document.body.textContent.includes('No worksheet here') && [...document.querySelectorAll('.dna-ribbon-panel > [data-group]')].at(-1).dataset.group === 'Clipboard'")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.custom.blank']"),
+            Action::Wait(Check::Js("Blank has its page", "document.body.textContent.includes('The new page')")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.custom.retro']"),
+            Action::Wait(Check::Rendered("[data-bar='custom.retro/formatting']", true)),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.classic']"),
+        ],
+        checks: &[
+            Check::Js("Classic is as it always was", "window.__dnaProbe().view === 'classic' && !document.querySelector('.dna-ribbon') && !document.querySelector('.dna-book-deck').hidden && !!document.querySelector(\".dna-book-deck [data-node='h-1']\")"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
     // dc-vaqcu: the loan's app lists its cells; then an app over an add-in function and a circle.
     Case {
         name: "Forms maker shows what an app depends on, names an add-in and names a circle",
@@ -21133,7 +21278,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 559;
+const DIALOG_CASES: usize = 561;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -25623,5 +25768,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("retro", 555),
     dialog_single_case("file-page", 556),
     dialog_single_case("classic-macro-files", 557),
-    dialog_single_case("app-scope", 558),
+    dialog_single_case("classic-number-font", 558),
+    dialog_single_case("own-views", 559),
+    dialog_single_case("app-scope", 560),
 ];

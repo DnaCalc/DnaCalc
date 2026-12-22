@@ -165,6 +165,7 @@ impl Session {
             inner.mounts.documents.borrow_mut().remove(&id);
             inner.commands.borrow_mut().set_view_sequences(&id, &[], |_| Ok(()));
             inner.keymap.borrow_mut().set_view(&id, None);
+            inner.keymap.borrow_mut().set_key_tips(id.clone(), Vec::new());
             inner.mounts.forget(|(view, _)| *view == id);
             crate::page::input::discard_view(self, &id);
         }
@@ -185,6 +186,8 @@ impl Session {
             });
             let keys = definition.manifest.keymap.as_ref().map_or(&[][..], |keys| &keys.bindings);
             inner.keymap.borrow_mut().set_view(&id, Some(keys));
+            let tips = definition.manifest.chrome.ribbon.as_ref().map(crate::ribbon::view_key_tips).unwrap_or_default();
+            inner.keymap.borrow_mut().set_key_tips(id.clone(), tips);
             let view = custom(definition.clone());
             inner.mounts.documents.borrow_mut().insert(id, Installed { definition, view, revision });
         }

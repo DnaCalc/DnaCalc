@@ -8,6 +8,7 @@
 use crate::Session;
 use crate::commands::{CommandId, Invocation};
 use crate::view::PartContext;
+use calc_skin::ViewToolbar;
 use dna_skin_runtime::blocks::{BlockFocus, BlockSpec, COMMAND_NODES, Region};
 use dna_skin_runtime::commands::{Reading, StateValue};
 use dna_skin_runtime::nodes::{self, Appearance, CommandNode, MenuNav, NavKey, NavOutcome, NodeKind};
@@ -816,12 +817,165 @@ fn mount_ribbon_group(part: PartContext) -> AnyView {
     }
 }
 
-/// Registers the menu bar, the toolbar and the ribbon group with the kit's own blocks.
+/// The descriptor of the ribbon block: the whole ribbon that a view document holds as its own.
+pub fn ribbon_spec() -> BlockSpec {
+    let mut spec = BlockSpec::new("ribbon", "Ribbon", &[Region::Chrome]).states(&["shown", "folded"]).focus(BlockFocus::Owns);
+    spec.props_schema = json!({
+        "type": "object",
+        "properties": { "profile": { "type": "string" }, "revision": { "type": "string" }, "tabs": { "type": "array" } },
+        "required": ["profile", "tabs"],
+        "additionalProperties": false,
+    });
+    spec.example(json!({}), json!({ "profile": "excel-365-win-en-us", "tabs": [
+        { "id": "home", "label": "Home", "keytip": "H", "items": [
+            { "id": "home.soon", "kind": "button", "label": "Arrange",
+              "unavailable": { "owner": "dc-x7czy", "reason": "An example entry" } },
+        ] },
+    ] }))
+}
+
+/// The tab each ribbon shows, by the ribbon's mount.
+#[derive(Clone, Copy, Default)]
+struct RibbonTabs(RwSignal<BTreeMap<String, String>>);
+
+/// The groups of a ribbon tab: each begins at a separator, whose label is the group's name.
+fn ribbon_groups(items: &[CommandNode]) -> Vec<(String, Vec<CommandNode>)> {
+    let mut groups: Vec<(String, Vec<CommandNode>)> = Vec::new();
+    for item in items {
+        if item.kind == NodeKind::Separator {
+            groups.push((item.label.clone(), Vec::new()));
+        } else if let Some((_, held)) = groups.last_mut() {
+            held.push(item.clone());
+        } else {
+            groups.push((String::new(), vec![item.clone()]));
+        }
+    }
+    groups.retain(|(_, held)| !held.is_empty());
+    groups
+}
+
+/// The tab a ribbon opens on: the first with a named group. One that runs a command is none.
+fn opening_tab(tabs: &[ViewToolbar]) -> Option<&ViewToolbar> {
+    let named = |tab: &&ViewToolbar| tab.items.iter().any(|item| item.kind == NodeKind::Separator && !item.label.is_empty());
+    let shows = || tabs.iter().filter(|tab| tab.command.is_none());
+    shows().find(named).or_else(|| shows().next())
+}
+
+/// Draws a view's own ribbon. `id` names the mount. Folded, only the tabs show, and choosing one asks `unfold`.
+pub fn ribbon(session: Session, id: String, tabs: Vec<ViewToolbar>, folded: Signal<bool>, unfold: Callback<()>) -> AnyView {
+    let state = session.local::<RibbonTabs>().0;
+    let opening = opening_tab(&tabs).map(|tab| tab.id.clone()).unwrap_or_default();
+    let tabs = StoredValue::new(tabs);
+    let mount = StoredValue::new(id);
+    let known = move |id: &str| tabs.with_value(|tabs| tabs.iter().any(|tab| tab.id == id && tab.command.is_none()));
+    let shown = Memo::new(move |_| {
+        let chosen = state.with(|chosen| mount.with_value(|mount| chosen.get(mount).cloned()));
+        chosen.filter(|id| known(id)).unwrap_or_else(|| opening.clone())
+    });
+    let choose = move |id: String| {
+        if known(&id) && untrack(|| shown.get()) != id {
+            state.update(|chosen| drop(chosen.insert(mount.get_value(), id)));
+        }
+    };
+    // The keys after Alt show the tab they go into.
+    Effect::new(move |_| {
+        let Some(first) = session.key_tip_path().and_then(|path| path.split(' ').next()) else { return };
+        if let Some(id) = tabs.with_value(|tabs| tabs.iter().find(|tab| tab.keytip.as_deref() == Some(first)).map(|tab| tab.id.clone())) {
+            choose(id);
+        }
+    });
+    let strip = NodeRef::<leptos::html::Div>::new();
+    let on_key = move |event: leptos::ev::KeyboardEvent| {
+        if event.is_composing() || event.ctrl_key() || event.alt_key() || event.meta_key() || event.shift_key() {
+            return;
+        }
+        let ids: Vec<String> = tabs.with_value(|tabs| tabs.iter().filter(|tab| tab.command.is_none()).map(|tab| tab.id.clone()).collect());
+        if ids.is_empty() {
+            return;
+        }
+        let at = ids.iter().position(|id| *id == untrack(|| shown.get())).unwrap_or(0);
+        let to = match event.key().as_str() {
+            "ArrowLeft" => (at + ids.len() - 1) % ids.len(),
+            "ArrowRight" => (at + 1) % ids.len(),
+            "Home" => 0,
+            "End" => ids.len() - 1,
+            _ => return,
+        };
+        choose(ids[to].clone());
+        event.prevent_default();
+        event.stop_propagation();
+        let tab = strip.get_untracked()
+            .and_then(|strip| strip.query_selector(&format!("[data-ribbon-tab='{}']", ids[to])).ok().flatten())
+            .and_then(|tab| tab.dyn_into::<web_sys::HtmlElement>().ok());
+        if let Some(tab) = tab {
+            let _ = tab.focus();
+        }
+    };
+    view! {
+        <div class="dna-ribbon" data-dnacalc="ribbon" data-folded=move || folded.get().to_string()>
+            <div class="dna-ribbon-tabs">
+                {tabs.get_value().into_iter().filter_map(|tab| {
+                    let command = CommandId::from(tab.command?.as_str());
+                    Some(view! {
+                        <button type="button" data-ribbon-tab=tab.id
+                            on:mousedown=move |event| event.prevent_default()
+                            on:click=move |_| {
+                                let _ = session.run(&Invocation { command: command.clone(), args: Value::Null });
+                            }>{tab.label}</button>
+                    })
+                }).collect_view()}
+                <div role="tablist" aria-label="Ribbon tabs" data-dna-key-component="ribbon" node_ref=strip on:keydown=on_key>
+                {tabs.get_value().into_iter().filter(|tab| tab.command.is_none()).map(|tab| {
+                    let (id, pressed) = (tab.id.clone(), tab.id.clone());
+                    let current = Memo::new(move |_| shown.get() == id);
+                    view! {
+                        <button type="button" role="tab" data-ribbon-tab=tab.id
+                            aria-selected=move || current.get().to_string()
+                            tabindex=move || if current.get() { "0" } else { "-1" }
+                            on:mousedown=move |event| event.prevent_default()
+                            on:click=move |_| {
+                                choose(pressed.clone());
+                                if untrack(|| folded.get()) {
+                                    unfold.run(());
+                                }
+                            }>{tab.label}</button>
+                    }
+                }).collect_view()}
+                </div>
+            </div>
+            {move || (!folded.get()).then(|| {
+                let id = shown.get();
+                let tab = tabs.with_value(|tabs| tabs.iter().find(|tab| tab.id == id).cloned())?;
+                let groups = ribbon_groups(&tab.items).into_iter().enumerate().map(|(index, (label, nodes))| {
+                    let bar = format!("{}/{}/{index}", mount.get_value(), tab.id);
+                    let named = if label.is_empty() { tab.label.clone() } else { label.clone() };
+                    let group = label.clone();
+                    view! {
+                        <div class="dna-ribbon-group" data-dnacalc="ribbon-group" data-group=group>
+                            {command_bar(session, bar, BarKind::Group, named, nodes)}
+                            <span class="dna-ribbon-group-label" aria-hidden="true">{label}</span>
+                        </div>
+                    }
+                }).collect_view();
+                Some(view! { <div class="dna-ribbon-panel" role="tabpanel" aria-label=tab.label.clone()>{groups}</div> })
+            }).flatten()}
+        </div>
+    }
+    .into_any()
+}
+
+fn mount_ribbon(part: PartContext) -> AnyView {
+    let tabs = part.props.get("tabs").cloned().and_then(|tabs| serde_json::from_value(tabs).ok()).unwrap_or_default();
+    ribbon(part.session, part.id, tabs, Signal::stored(false), Callback::new(|()| ()))
+}
+
+/// Registers the menu bar, the toolbar, the ribbon and the ribbon group with the kit's own blocks.
 pub(crate) fn install_blocks(blocks: &mut crate::view::InstalledBlocks) {
     let [menu, toolbar] = block_specs();
     blocks.install(menu, |part| mount(BarKind::Menu, part));
     blocks.install(toolbar, |part| mount(BarKind::Toolbar, part));
     blocks.install(ribbon_group_spec(), mount_ribbon_group);
+    blocks.install(ribbon_spec(), mount_ribbon);
 }
 
 #[cfg(test)]
