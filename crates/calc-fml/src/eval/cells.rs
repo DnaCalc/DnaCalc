@@ -244,60 +244,6 @@ impl<'r> SharedReader<'r> {
         ))
     }
 
-    /// `values` with the element not read yet that `fault` names worked out (dc-n15y2): its cell
-    /// is read now, as a cell, so that the reader knows the evaluation uses it, and its value is
-    /// put in each place the element holds. Any other fault is the evaluation's.
-    ///
-    /// Such a cell gives the reader's fault (the formula waits for it, or meets the circle), with
-    /// one exception: a spill's own anchor, which the engine leaves unread only where reading it
-    /// makes the formula wait on itself and keep its old value. An element worked out from the
-    /// anchor (`E3*1`) is then given the anchor's value; that result is never kept.
-    pub(super) fn supplied(
-        &self,
-        values: &[CalcValue],
-        fault: EvalFault,
-    ) -> Result<Vec<CalcValue>, EvalFault> {
-        let EvalFault::MissingInput { cell } = fault else {
-            return Err(fault);
-        };
-        let value = self.value_of(&ReferenceLike::cell(cell))?;
-        let mut replaced = false;
-        let values: Vec<CalcValue> = values
-            .iter()
-            .map(|held| {
-                if held.unread_cell() == Some(cell) {
-                    replaced = true;
-                    return value.clone();
-                }
-                match held.as_array() {
-                    Some(array)
-                        if held.callable_value().is_none()
-                            && array.iter_row_major().any(|e| e.unread_cell() == Some(cell)) =>
-                    {
-                        replaced = true;
-                        let cells = array
-                            .iter_row_major()
-                            .map(|e| {
-                                if e.unread_cell() == Some(cell) {
-                                    value.clone()
-                                } else {
-                                    e.clone()
-                                }
-                            })
-                            .collect();
-                        CalcValue::array(array.with_cells(cells).expect("the same cells"))
-                    }
-                    _ => held.clone(),
-                }
-            })
-            .collect();
-        if replaced {
-            Ok(values)
-        } else {
-            Err(EvalFault::MissingInput { cell })
-        }
-    }
-
     /// [`Self::values_of`] for an operand lifted over its elements, where Excel works out an
     /// element only when a function uses it (dc-n15y2): a cell the reader cannot supply yet (the
     /// formula's own, one in a circle, one not calculated) is the element [`CalcValue::unread`],
