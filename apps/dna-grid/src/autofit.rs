@@ -168,19 +168,14 @@ fn label_width(text: &str, digit: f64) -> Option<f64> {
     Some(f64::from(ink + 7 + i32::from(ink >= 84)))
 }
 
-/// Text made of figures, which the worksheet draws with Excel's whole-pixel digits when it is a number.
-fn figures(text: &str) -> bool {
-    text.bytes().any(|b| b.is_ascii_digit()) && text.chars().all(|c| c.is_ascii_digit() || " \u{a0}\u{202f}.,:/+-()%E".contains(c))
-}
-
 // A column fit uses the Normal digit at 100%. Row fits measure line heights.
 fn measure(grid: &HtmlElement, column_digit: Option<f64>, contents: &AutoFitContents) -> Option<Vec<(u32, f64)>> {
     let document = grid.owner_document()?;
-    let probes = document.create_element("div").ok()?;
+    let probes = document.create_element("div").ok()?.dyn_into::<HtmlElement>().ok()?;
     probes.set_class_name("dna-autofit-probes");
     let face = |face: Option<&calc_skin::CellFace>, digit| face.map(|face| face.css(1., digit));
     if let Some(css) = face(contents.normal_face.as_ref(), Some(super::headings::digit(column_digit.unwrap_or(7.)))) {
-        probes.set_attribute("style", &css).ok()?;
+        probes.style().set_css_text(&css);
     }
     let mut elements = Vec::with_capacity(contents.samples.len());
     for sample in &contents.samples {
@@ -206,28 +201,16 @@ fn measure(grid: &HtmlElement, column_digit: Option<f64>, contents: &AutoFitCont
             } else {
                 ""
             },
-            if sample.wrap_width.is_none() && figures(&sample.text) { "dna-number" } else { "" },
+            if sample.wrap_width.is_none() && super::alignment::figures(&sample.text) { "dna-number" } else { "" },
         ));
         if let Some(css) = face(sample.face.as_deref(), None) {
-            probe.set_attribute("style", &css).ok()?;
+            probe.style().set_css_text(&css);
         }
         let style = probe.style();
         if let Some(width) = sample.wrap_width {
             style
                 .set_property("inline-size", &format!("{width}px"))
                 .ok()?;
-        }
-        for (property, border) in [
-            ("border-inline-start", sample.borders.left),
-            ("border-inline-end", sample.borders.right),
-            ("border-block-start", sample.borders.top),
-            ("border-block-end", sample.borders.bottom),
-        ] {
-            if let Some(border) = border {
-                style
-                    .set_property(property, &super::border_css(border))
-                    .ok()?;
-            }
         }
         probe.set_text_content(Some(&sample.text));
         probes.append_child(&probe).ok()?;
@@ -238,8 +221,11 @@ fn measure(grid: &HtmlElement, column_digit: Option<f64>, contents: &AutoFitCont
     for (sample, probe) in contents.samples.iter().zip(elements) {
         let rect = probe.get_bounding_client_rect();
         let pixels = match column_digit {
-            None => rect.height(),
-            Some(digit) if sample.face.is_none() && sample.borders.is_empty() && !sample.font.italic => {
+            // Borders lie on the grid lines. Excel gives a row one more pixel for a medium or thick one above or
+            // below, the row's `thickTop` and `thickBot`, and none for a thin one.
+            None => rect.height() + [sample.borders.top, sample.borders.bottom].into_iter().flatten()
+                .filter(|&border| super::borders::width(super::borders::line(border).0) > 1).count() as f64,
+            Some(digit) if sample.face.is_none() && !sample.font.italic => {
                 let mut width = digit_run(&sample.text, digit);
                 if width.is_none() && !sample.font.bold {
                     width = label_width(&sample.text, digit);

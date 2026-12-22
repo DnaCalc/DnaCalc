@@ -96,29 +96,10 @@ pub(crate) fn extent(key: Key, slot: Option<Slot>) -> Area {
     }
 }
 
-/// The far edges belong to the last cell of the drawn piece. Each
-/// shared edge is drawn once, unless the neighbour is off the page.
-pub(crate) fn borders(
-    drawn: Area,
-    cells: &BTreeMap<Key, &calc_skin::WorkbookCell>,
-    visible: impl Fn(Key) -> bool,
-) -> calc_skin::CellBorders {
-    let Area(first, last) = drawn;
-    let mut edges = cells.get(&first).map(|cell| cell.borders).unwrap_or_default();
-    if first != last {
-        let corner = cells.get(&last).map(|cell| cell.borders).unwrap_or_default();
-        (edges.bottom, edges.right) = (corner.bottom, corner.right);
-    }
-    let Key(sheet, generation, row, column) = first;
-    let above = Key(sheet, generation, row - 1, column);
-    let left = Key(sheet, generation, row, column - 1);
-    if edges.top.is_some() && row > 1 && visible(above) && cells.get(&above).is_some_and(|cell| cell.borders.bottom.is_some()) {
-        edges.top = None;
-    }
-    if edges.left.is_some() && column > 1 && visible(left) && cells.get(&left).is_some_and(|cell| cell.borders.right.is_some()) {
-        edges.left = None;
-    }
-    edges
+/// Whether both cells lie in one merged area. `slots` has every shown cell of the merged areas.
+pub(crate) fn joined(slots: &BTreeMap<(u32, u32), Slot>, merges: &[Area], a: Key, b: Key) -> bool {
+    slots.contains_key(&(a.2, a.3)) && slots.contains_key(&(b.2, b.3))
+        && merges.iter().any(|&merge| overlaps(merge, Area(a, a)) && overlaps(merge, Area(b, b)))
 }
 
 /// Whether two areas of one sheet share a cell.

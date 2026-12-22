@@ -687,6 +687,9 @@ pub struct WorkbookCell {
     /// The stored solid fill, including on an empty cell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub solid_fill: Option<[u8; 3]>,
+    /// A pattern or gradient fill, which a conditional format's colour hides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill_art: Option<Box<FillArt>>,
     /// The solid fill produced by the worksheet's conditional formatting, when a rule applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conditional_fill: Option<[u8; 3]>,
@@ -759,6 +762,9 @@ pub struct CellAlignment {
     /// Shrink single-line ink to fit the cell without changing its stored font.
     #[serde(default)]
     pub shrink: bool,
+    /// Degrees from -90 to 90, up to the right when positive, or [`CellAlignment::STACKED`]. Zero is level.
+    #[serde(default)]
+    pub rotation: i16,
 }
 
 impl Default for CellAlignment {
@@ -768,11 +774,15 @@ impl Default for CellAlignment {
             vertical: crate::VerticalAlignment::Bottom,
             indent: 0,
             shrink: false,
+            rotation: 0,
         }
     }
 }
 
 impl CellAlignment {
+    /// The rotation of upright letters stacked from top to bottom.
+    pub const STACKED: i16 = 255;
+
     fn is_default(&self) -> bool {
         *self == Self::default()
     }
@@ -815,6 +825,25 @@ pub enum CellBorder {
     Rgb([u8; 3]),
     Thick { rgb: Option<[u8; 3]> },
     Double { rgb: Option<[u8; 3]> },
+    /// Any other line style. Sent from contract 1.6 on.
+    Line { line: crate::BorderLine, rgb: Option<[u8; 3]> },
+}
+
+/// A fill that is not one plain colour.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum FillArt {
+    /// `ink` draws the pattern and `paper` lies behind it. Black, and nothing, where the file names no colour.
+    Pattern { pattern: crate::FillPattern, ink: Option<[u8; 3]>, paper: Option<[u8; 3]> },
+    /// Each stop is its place from 0 to 1 and its colour.
+    Gradient { shape: GradientShape, stops: Vec<(f32, [u8; 3])> },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum GradientShape {
+    /// Zero runs from left to right, and the angle grows clockwise.
+    Linear { degrees: f32 },
+    /// From a focus, placed as fractions of the cell, out to its edges.
+    Path { left: f32, top: f32 },
 }
 
 /// The original thin-edge type name used by workbook tile callers.

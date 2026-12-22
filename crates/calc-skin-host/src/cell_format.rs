@@ -73,6 +73,15 @@ fn read_indent(alignment: &calc_doc_model::Alignment) -> Option<u16> {
     alignment.indent.as_deref().unwrap_or("0").parse().ok()
 }
 
+fn read_orientation(alignment: &calc_doc_model::Alignment) -> Option<TextOrientation> {
+    match alignment.text_rotation.as_deref().unwrap_or("0").parse::<i16>().ok()? {
+        value @ 0..=90 => Some(TextOrientation::Degrees(value)),
+        value @ 91..=180 => Some(TextOrientation::Degrees(90 - value)),
+        255 => Some(TextOrientation::Stacked),
+        _ => None,
+    }
+}
+
 pub(crate) fn grid_alignment(alignment: &calc_doc_model::Alignment) -> CellAlignment {
     use HorizontalAlignment as H;
     let horizontal = read_horizontal(alignment).unwrap_or(H::General);
@@ -83,6 +92,11 @@ pub(crate) fn grid_alignment(alignment: &calc_doc_model::Alignment) -> CellAlign
         shrink: alignment.shrink_to_fit && !alignment.wrap_text
             && alignment.text_rotation.as_deref().unwrap_or("0") == "0"
             && matches!(horizontal, H::General | H::Left | H::Center | H::Right),
+        rotation: match read_orientation(alignment) {
+            Some(TextOrientation::Degrees(degrees)) => degrees,
+            Some(TextOrientation::Stacked) => CellAlignment::STACKED,
+            None => 0,
+        },
     }
 }
 
@@ -607,6 +621,31 @@ pub(crate) fn grid_style(host: &HostState, style: u32) -> (CellFontEffects, Opti
     (effects, ink, background)
 }
 
+/// The pattern or gradient of cells in `style`, where the fill is not one plain colour.
+pub(crate) fn fill_art(host: &HostState, style: u32) -> Option<calc_skin::FillArt> {
+    use calc_skin::{FillArt, FillPattern, GradientShape};
+    let fill = records(host, style).fill?;
+    let rgb = |value| match color(host, value) {
+        Some(FormatColor::Rgb(rgb)) => Some(rgb),
+        _ => None,
+    };
+    let number = |text: &Option<String>| text.as_deref().and_then(|text| text.trim().parse::<f32>().ok()).filter(|n| n.is_finite());
+    if let Some(gradient) = &fill.gradient {
+        let stops: Vec<_> = gradient.stops.iter()
+            .filter_map(|stop| Some((number(&stop.position)?.clamp(0., 1.), rgb(stop.color.as_ref())?))).collect();
+        let shape = if gradient.kind.as_deref() == Some("path") {
+            let at = |side: usize| number(&gradient.rectangle[side]).unwrap_or(0.).clamp(0., 1.);
+            GradientShape::Path { left: at(0), top: at(2) }
+        } else {
+            GradientShape::Linear { degrees: number(&gradient.degree).unwrap_or(0.) }
+        };
+        return (stops.len() > 1).then_some(FillArt::Gradient { shape, stops });
+    }
+    let pattern = FillPattern::named(fill.pattern_type.as_deref()?)
+        .filter(|pattern| !matches!(pattern, FillPattern::None | FillPattern::Solid))?;
+    Some(FillArt::Pattern { pattern, ink: rgb(fill.fg_color.as_ref()), paper: rgb(fill.bg_color.as_ref()) })
+}
+
 /// Whether the cell's font has an effect the worksheet grid neither draws nor measures.
 pub(crate) fn has_unmeasured_font(host: &HostState, style: u32) -> bool {
     records(host, style).font.is_some_and(|font| font.vert_align.is_some() || font.outline || font.shadow)
@@ -633,14 +672,7 @@ fn properties(host: &HostState, at: CellKey) -> CellFormatting {
     let Records { font, fill } = records(host, style);
     let font = font.cloned().unwrap_or_default();
     let alignment = host.cell_alignment(at).cloned().unwrap_or_default();
-    let orientation = alignment.text_rotation.as_deref().unwrap_or("0").parse::<i16>().ok().and_then(|value| {
-        match value {
-            0..=90 => Some(TextOrientation::Degrees(value)),
-            91..=180 => Some(TextOrientation::Degrees(90 - value)),
-            255 => Some(TextOrientation::Stacked),
-            _ => None,
-        }
-    });
+    let orientation = read_orientation(&alignment);
     let table = host.styles();
     let format = table.cell_formats.get(style as usize);
     let parent = format.and_then(|format| format.xf_id).and_then(|id| table.cell_style_formats.get(id as usize));

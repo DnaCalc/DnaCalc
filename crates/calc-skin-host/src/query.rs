@@ -995,21 +995,19 @@ fn cell_borders(host: &HostState, style: u32) -> CellBorders {
     let stroke = |edge: &Option<calc_doc_model::BorderEdge>| {
         let edge = edge.as_ref()?;
         let style = edge.style.as_deref()?;
-        if !matches!(style, "thin" | "thick" | "double") {
-            return None;
-        }
+        let line = calc_skin::BorderLine::named(style).filter(|line| *line != calc_skin::BorderLine::None)?;
         let rgb = if let Some(color) = edge.color.as_ref().filter(|color| !color.auto) {
             Some(rgb_channels(&host.resolved_style_color(color)?)?)
         } else {
             None
         };
-        match (style, rgb) {
-            ("thick", rgb) => Some(CellBorder::Thick { rgb }),
-            ("double", rgb) => Some(CellBorder::Double { rgb }),
-            ("thin", Some(rgb)) => Some(CellBorder::Rgb(rgb)),
-            ("thin", None) => Some(CellBorder::Automatic),
-            _ => None,
-        }
+        Some(match (line, rgb) {
+            (calc_skin::BorderLine::Thick, rgb) => CellBorder::Thick { rgb },
+            (calc_skin::BorderLine::Double, rgb) => CellBorder::Double { rgb },
+            (calc_skin::BorderLine::Thin, Some(rgb)) => CellBorder::Rgb(rgb),
+            (calc_skin::BorderLine::Thin, None) => CellBorder::Automatic,
+            (line, rgb) => CellBorder::Line { line, rgb },
+        })
     };
     CellBorders {
         top: stroke(&border.top),
@@ -1089,6 +1087,7 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
         face: crate::cell_format::cell_face(host, style).map(Box::new),
         font_color,
         solid_fill,
+        fill_art: crate::cell_format::fill_art(host, style).map(Box::new),
         conditional_fill: None,
         pivot_reference: None,
         hyperlink: None,

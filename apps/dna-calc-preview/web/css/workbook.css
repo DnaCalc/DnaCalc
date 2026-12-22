@@ -427,13 +427,24 @@
     align-items: flex-start;
 }
 .dna-sheet td { background-color: var(--dna-sheet-cell-fill, transparent); }
-/* A worksheet row draws at its stored height, as Excel's does (dc-cmbg1): no block padding, and a
-   line takes the default 20 px row less its grid line, or less when the row is shorter, so a short
+/* A worksheet row draws at its stored height, as Excel's does (dc-cmbg1): padding and line together never
+   make it taller, and a line takes the default 20 px row less its grid line, or less when the row is shorter, so a short
    row clips its text instead of growing. The AutoFit sample measures lines the same way. */
 .dna-sheet tbody :is(td, th) {
     padding-block: 0;
     line-height: min(calc(var(--dna-cell-line, calc(20px * var(--dna-worksheet-scale, 1))) - 1px), calc(var(--dna-sheet-row, 20px) - 1px));
 }
+/* Excel's text sits one pixel lower than the middle of that line (measured in its pictures, dc-a5pyx). Two pixels
+   move from the line to the space over it, which lowers the text by one at every vertical alignment. */
+.dna-sheet tbody td {
+    --dna-cell-drop: clamp(0px, calc(var(--dna-sheet-row, 20px) - 3px), 2px);
+    padding-block-start: var(--dna-cell-drop);
+    line-height: max(0px, min(calc(var(--dna-cell-line, calc(20px * var(--dna-worksheet-scale, 1))) - 3px), calc(var(--dna-sheet-row, 20px) - 3px)));
+}
+/* These fill the cell's whole height themselves. */
+.dna-sheet td > :is(.dna-wrapped-text, .dna-incoming-text) { margin-block-start: calc(-1 * var(--dna-cell-drop, 0px)); }
+.dna-sheet td > .dna-wrapped-text { position: relative; inset-block-start: 1px; }
+.dna-sheet td > .dna-incoming-text { padding-block-start: var(--dna-cell-drop, 0px); }
 /* The cell's own face, or the workbook's Normal face set on the table (calc_skin::CellFace::css). The adjustment
    keeps the face's digit width on machines that draw it in another font, and numbers take Excel's whole-pixel digits. */
 .dna-sheet :is(td, .dna-autofit-sample) {
@@ -469,6 +480,8 @@
     float: inline-end;
     color: var(--dna-ink-2);
 }
+.dna-sheet table { --dna-grid-line: var(--dna-line); }
+.dna-sheet table.dna-sheet-gridlines-hidden { --dna-grid-line: transparent; }
 .dna-sheet .dna-sheet-gridlines-hidden td {
     border-inline-end-color: transparent;
     border-block-end-color: transparent;
@@ -715,7 +728,7 @@
 .dna-inline-editor .oc-editor { min-height: 0; min-block-size: 100%; border-radius: 0; font: inherit; }
 .dna-inline-editor :is(.oc-editor pre, .oc-editor textarea, .oc-mirror) {
     min-height: 0;
-    padding: 0 var(--dna-gap-1);
+    padding: var(--dna-cell-drop, 0px) var(--dna-gap-1) 0;
     text-align: start;
     white-space: pre;
     word-break: normal;
@@ -747,6 +760,21 @@
 .dna-across-text { display: block; position: relative; z-index: 1; pointer-events: none; overflow: hidden; }
 .dna-overflow-text { display: flex; box-sizing: border-box; position: relative; z-index: 1; pointer-events: none; overflow: hidden; }
 .dna-overflow-text > span { flex: none; }
+/* Turned or stacked text (alignment::turned_text). It may go on over an empty cell beside it, never over the next row. */
+.dna-sheet td.dna-turned:not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
+.dna-sheet td.dna-turned-over { overflow: visible clip; }
+.dna-turned-text {
+    position: absolute;
+    z-index: 1;
+    inline-size: max-content;
+    line-height: var(--dna-cell-line, 20px);
+    white-space: pre;
+    transform-origin: 0 100%;
+    pointer-events: none;
+}
+/* Excel steps stacked letters 16 pixels for a 15 pixel face; a browser takes the face's ascent and descent.
+   In upright text the digit width is read along the line, so the adjustment above would shrink the letters. */
+.dna-stacked-text { writing-mode: vertical-lr; text-orientation: upright; letter-spacing: -0.15em; font-size-adjust: none; }
 /* Text from a cell left of this pane or of the drawn columns. It is a picture of that cell's text, so it stays out of
    this cell's own text. */
 .dna-sheet td:has(> .dna-incoming-text) { overflow: visible; }

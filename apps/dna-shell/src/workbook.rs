@@ -176,13 +176,12 @@ fn visible_tab(session: Session, sheet: &SheetSummary) -> bool {
     sheet.visible && (sheet.worksheet || sheet.chart && session.view().0 == "classic")
 }
 
-// A1 can be the anchor of a merge on a sheet whose geometry is not in the view.
+// Classic goes back to what the sheet had selected, as Excel does; only the host knows it.
 fn select_sheet_start(session: Session, sheet: Sheet) {
-    let at = Key(sheet.0, sheet.1, 1, 1);
     if session.view().0 == "classic" {
-        session.navigate_cell(at);
+        session.navigate(calc_skin::Target::Sheet(sheet));
     } else {
-        session.select_cell(at);
+        session.select_cell(Key(sheet.0, sheet.1, 1, 1));
     }
 }
 

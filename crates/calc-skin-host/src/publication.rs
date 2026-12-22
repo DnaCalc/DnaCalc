@@ -123,6 +123,7 @@ mod tests {
                 face: None,
                 font_color: None,
                 solid_fill: None,
+                fill_art: None,
                 conditional_fill: None,
                 pivot_reference: pivot.clone(),
                 hyperlink: hyperlink.clone(),

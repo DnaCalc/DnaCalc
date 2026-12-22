@@ -373,7 +373,15 @@ fn dc_99tlz__the_copy_is_shown_as_its_source_is() {
     assert_eq!(&kept, plan.selection());
     assert_eq!(kept.active, Some(at(added, 7, 2)));
     assert_eq!(kept.areas, [area(added, (1, 1), (2, 2)), area(added, (6, 2), (9, 3))]);
-    let again = reopened(&mut book);
+    let mut again = reopened(&mut book);
+    // dc-a5pyx: a workbook opens with the selection it was saved with, not on A1.
+    let source = sheet(&again, "Sheet1");
+    assert_eq!(again.selection_on(source).active, Some(at(source, 42, 4)));
+    assert_eq!(again.selection_on(source).areas, [area(source, (42, 4), (44, 5))]);
+    again.select_default();
+    let opened = again.selection();
+    let opened_on = opened.active.unwrap().sheet();
+    assert_eq!(opened, again.selection_on(opened_on));
     for book in [&book, &again] {
         let view = book.host().sheet_view(sheet(book, "Sheet1 (2)")).unwrap();
         assert_eq!((view.top_left, view.display_zoom(), view.show_grid_lines), (Some((40, 3)), 80, Some(false)));

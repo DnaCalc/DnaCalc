@@ -6,9 +6,10 @@
 //! its motion and its edit keys are commands ([`commands`]) the keymap resolves.
 
 use calc_skin::grid::{Area, Direction, Key, Sheet};
+use css_text::CssText;
 use calc_skin::{metrics::GridMetrics, worksheet_metrics};
 use calc_skin::{
-    Batch, BorderSide, BorderStroke, CellBorder, CellFormatting, CellWindow, Change, FillDirection,
+    Batch, BorderSide, BorderStroke, CellFormatting, CellWindow, Change, FillDirection,
     FreezeBand, Interest,
     InventoryItem, InventoryKind, ModelChange, Operation, Provenance, RawValue, Refusal, Selection,
     SheetBoundary, SourceRef, SpillExtent, Stamp, TableInfo, Target, UnderlineStyle, WorkbookId, WorksheetGeometry,
@@ -23,6 +24,8 @@ use std::collections::BTreeMap;
 
 mod alignment;
 mod autofit;
+mod borders;
+mod css_text;
 mod autosum;
 mod axis_resize;
 mod cell_menu;
@@ -142,6 +145,15 @@ pub fn page_of(at: Key) -> Area {
             (column + PAGE_COLUMNS - 1).min(LAST_COLUMN),
         ),
     )
+}
+
+/// The sheet's rows and columns as the zoomed window draws them. Excel gives each one a whole number of pixels
+/// (a 30 pixel row takes 23 at 75%), so grid lines and borders stay sharp. The headings round by their own rule.
+fn display_metrics(geometry: &calc_skin::WorksheetGeometry) -> calc_skin::metrics::GridMetrics {
+    let zoom = worksheet_display_zoom(geometry.zoom);
+    let whole = worksheet_metrics(geometry);
+    let plain = whole.scaled(zoom);
+    calc_skin::metrics::GridMetrics { header_w: plain.header_w, header_h: plain.header_h, ..whole.scaled_for_display(zoom, 1.) }
 }
 
 fn worksheet_display_zoom(zoom: u16) -> f64 {
@@ -386,24 +398,6 @@ fn toggle_cell_format(
 
 fn rgb_css([red, green, blue]: [u8; 3]) -> String {
     format!("#{red:02x}{green:02x}{blue:02x}")
-}
-
-fn border_css(border: CellBorder) -> String {
-    border_css_with(border, rgb_css)
-}
-
-fn border_css_with(border: CellBorder, color_css: impl FnOnce([u8; 3]) -> String) -> String {
-    let (width, line, rgb) = match border {
-        CellBorder::Automatic => (1, "solid", None),
-        CellBorder::Rgb(rgb) => (1, "solid", Some(rgb)),
-        CellBorder::Thick { rgb } => (3, "solid", rgb),
-        CellBorder::Double { rgb } => (3, "double", rgb),
-    };
-    let color = rgb.map_or_else(
-        || "var(--dna-ink)".into(),
-        color_css,
-    );
-    format!("{width}px {line} {color}")
 }
 
 fn selection_rectangle(session: Session, anchor: Key, to: Key) -> Area {
@@ -2907,7 +2901,7 @@ fn worksheet(
                 // The row headings fit the largest row number this window shows (dc-971p.43.3).
                 let last_shown_row = row_bands.iter().map(|&(_, bottom)| bottom).max().unwrap_or(last.2);
                 let layout = geometry.as_ref().map(|g| headings::excel_headings(
-                    worksheet_metrics(g).scaled(worksheet_display_zoom(g.zoom)), g.default_digit_px, last_shown_row))
+                    display_metrics(g), g.default_digit_px, last_shown_row))
                     .unwrap_or_default();
                 let digit = headings::digit(geometry.as_ref().map_or(7., |g| g.default_digit_px));
                 let heading_digit = format!("{digit}px");
@@ -2915,6 +2909,9 @@ fn worksheet(
                 let column_scale = column_display_scale(show_formulas);
                 let column_width = |column| layout.width(column) * column_scale;
                 let cells: BTreeMap<_, _> = window.cells.iter().map(|cell| (cell.at, cell)).collect();
+                let decorated = cells.values().any(|cell| {
+                    !cell.borders.is_empty() || cell.display_fill().is_some() || cell.fill_art.is_some()
+                });
                 let columns: Vec<_> = column_bands.iter().copied().flat_map(|(a, b)| a..=b)
                     .filter(|&column| layout.width(column) > 0.).collect();
                 let paned = frozen_rows > 0 || frozen_columns > 0;
@@ -3056,17 +3053,21 @@ fn worksheet(
                         // Keep the strike on the text when the cell's underline is double.
                         let stale_text = double && stale_value;
                         let number = matches!(value, Some(RawValue::Number { .. }));
+                        let figures = alignment::figures(&text);
+                        let turned = align.rotation != 0 && !text.is_empty();
                         let shrink = align.shrink && piece.is_none() && !displays_formula;
                         let general = number.then(|| alignment::NumberFit {
                             general: cell.is_some_and(|cell| cell.general_number), digit, zoom: layout.scale,
                         });
-                        let overflow = (matches!(value, Some(RawValue::Text(_))) && !wrap && !shrink).then(|| {
+                        let overflow = (matches!(value, Some(RawValue::Text(_))) && !wrap && !shrink && !turned).then(|| {
                             alignment::overflow(key, &text, horizontal, piece.is_some(),
                                 alignment::em(cell.and_then(|cell| cell.face.as_deref()).or(normal_face.as_ref()), layout.scale),
                                 &column_segments, &cells, &merge_slots, column_width)
                         }).flatten();
                         let overflows = overflow.as_ref().is_some_and(|room| room.left + room.right > 0.);
-                        let entry = if across > 0. {
+                        let entry = if turned {
+                            alignment::turned_text(text, align, stale_text, separate_strike)
+                        } else if across > 0. {
                             alignment::across_text(text, general, across, stale_text, separate_strike)
                         } else if (horizontal == H::Fill || number || shrink) && !text.is_empty() {
                             alignment::fitted(text, general, horizontal == H::Fill, shrink, stale_text, separate_strike)
@@ -3102,10 +3103,17 @@ fn worksheet(
                         });
                         let fill = cell.and_then(|cell| cell.display_fill()).map(rgb_css);
                         let ink = cell.and_then(|cell| cell.font_color).map(rgb_css);
-                        let borders = merged::borders(drawn, &cells, |at| {
-                            row_bands.iter().any(|&(a, b)| (a..=b).contains(&at.2))
-                                && layout.height(at.2) > 0. && columns.binary_search(&at.3).is_ok()
-                        });
+                        let borders = decorated.then(|| borders::Sheet {
+                            cells: &cells,
+                            joined: &|a, b| merged::joined(&merge_slots, &sheet_merges, a, b),
+                            column: &column_width, row: &|row| layout.height(row),
+                            at: &|row, column| (layout.col_start(column) * column_scale, layout.row_start(row)),
+                            shown: &|at| {
+                                row_bands.iter().any(|&(a, b)| (a..=b).contains(&at.2))
+                                    && layout.height(at.2) > 0. && columns.binary_search(&at.3).is_ok()
+                            },
+                            color: &rgb_css,
+                        }.paint(drawn, cell)).unwrap_or_default();
                         let error = !displays_formula && cell.is_some_and(|cell| matches!(cell.shown.value, RawValue::Error(_)));
                         // Use the print plan's body on the editable sheet. A repeated title
                         // appears only at its source address here and on each page in preview.
@@ -3130,7 +3138,8 @@ fn worksheet(
                             Some(alignment::horizontal_class(horizontal)),
                             Some(alignment::vertical_class(align.vertical)),
                             (across > 0. || overflows).then_some("dna-extend-across "),
-                            number.then_some("dna-number "),
+                            (number || (!wrap && figures)).then_some("dna-number "),
+                            turned.then_some(alignment::turned_class(key, align, piece.is_some(), &cells)),
                             error.then_some("dna-error "),
                             font.bold.then_some("dna-font-bold "),
                             font.italic.then_some("dna-font-italic "),
@@ -3146,20 +3155,16 @@ fn worksheet(
                             (Some(drawn.1.3) == pane_column_edge).then_some("dna-frozen-column-edge "),
                         ].into_iter().flatten().collect::<String>();
                         // One attribute too, for the same reason. A face is worksheet data, escaped by `css`.
-                        let cell_style: String = [
+                        let cell_style = CssText::of([
                             ("inset-block-start", pinned_top.clone()),
                             ("inset-inline-start", pinned_left(column)),
                             ("color", ink),
                             ("--dna-sheet-cell-fill", fill),
                             ("--dna-cell-indent", indent),
-                            ("border-block-start", borders.top.map(border_css)),
-                            ("border-inline-start", borders.left.map(border_css)),
-                            ("border-block-end", borders.bottom.map(border_css)),
-                            ("border-inline-end", borders.right.map(border_css)),
-                        ].into_iter().filter_map(|(name, value)| Some(format!("{name}:{};", value?)))
-                            .chain(cell.and_then(|cell| cell.face.as_deref()).map(|face| face.css(layout.scale, None)))
-                            .collect();
-                        let cell_style = (!cell_style.is_empty()).then_some(cell_style);
+                            ("border-block-end-color", borders.bottom),
+                            ("border-inline-end-color", borders.end),
+                        ]).and(borders.layers)
+                            .and(cell.and_then(|cell| cell.face.as_deref()).map(|face| face.css(layout.scale, None)));
                         let filter_header = geometry.as_ref().is_some_and(|geometry| {
                             geometry.auto_filter_areas.iter().any(|Area(first, last)| {
                                 row == first.2 && (first.3..=last.3).contains(&column)
@@ -3453,8 +3458,8 @@ fn worksheet(
                         {contents}</tr> }
                 }).collect_view();
                 let chart_layout = layout.clone();
-                let table_style = format!("width:{table_width};--dna-sheet-digit:{heading_digit};{}",
-                    normal_face.as_ref().map(|face| face.css(layout.scale, Some(digit))).unwrap_or_default());
+                let table_style = CssText(format!("width:{table_width};--dna-sheet-digit:{heading_digit};"))
+                    .and(normal_face.as_ref().map(|face| face.css(layout.scale, Some(digit))));
                 view! {
                     <table role="grid" aria-label="Worksheet" aria-rowcount="1048576" aria-colcount="16384"
                         class:dna-sheet-gridlines-hidden=hide_gridlines class:dna-sheet-paned=paned
