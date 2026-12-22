@@ -17,7 +17,7 @@ use crate::Live;
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, Query};
 use calc_skin::{
-    Agreement, Answer, Batch, Budget, Capabilities, CellFormatting, Change, DebugFacts, Envelope, FormulaOperation, FormulaQuery,
+    Agreement, Answer, Batch, Budget, Capabilities, CellFormatting, Change, CopyMarkArea, DebugFacts, Envelope, FormulaOperation, FormulaQuery,
     Offer, SurfaceAnswer, SurfaceEnd, SurfaceFault, SurfaceId, SurfaceInput, SurfaceMessage, SurfaceRequest,
     Event, FormulaReply, Frame, LookOffer, Message, ModelChange, Operation, Packet, Preview, PreviewDepth, Refusal,
     RawValue, Revision, Selection, SourceRef, Stamp, Target, ViewRequest, WatchId, WorkbookId, WorkbookQuery, WorkbookReply,
@@ -130,6 +130,11 @@ pub struct Changes {
     pub seam: bool,
     pub notice: bool,
     pub look: bool,
+    /// `Application.StatusBar` was told: [`Client::application_status`] is what it is now.
+    pub status: bool,
+    /// The marked copy was told: [`Client::copy_mark`] is what is marked now. It counts even when nothing was marked
+    /// before, because it also ends a mark this page made.
+    pub copy_mark: bool,
     /// A host surface opened, changed or ended ([`Client::take_surface_messages`]), or the debug facts moved.
     pub surfaces: bool,
 }
@@ -150,6 +155,8 @@ impl Changes {
         self.seam |= other.seam;
         self.notice |= other.notice;
         self.look |= other.look;
+        self.status |= other.status;
+        self.copy_mark |= other.copy_mark;
         self.surfaces |= other.surfaces;
     }
 }
@@ -258,6 +265,8 @@ pub struct Client {
     notice: String,
     last_refusal: Option<Refusal>,
     look_offer: Option<LookOffer>,
+    application_status: Option<String>,
+    copy_mark: Option<CopyMarkArea>,
     macro_views: Vec<ViewRequest>,
     completions: Vec<Box<dyn FnOnce()>>,
     /// The workbook file whose open is in flight.
@@ -630,6 +639,37 @@ impl Client {
         self.look_offer.as_ref()
     }
 
+    /// `Application.StatusBar`: the text a macro, an add-in or a COM client set, or `None` for the default status.
+    pub fn application_status(&self) -> Option<&str> {
+        self.application_status.as_deref()
+    }
+
+    /// The marked copy or cut in this workbook, whoever made it.
+    pub fn copy_mark(&self) -> Option<CopyMarkArea> {
+        self.copy_mark
+    }
+
+    /// Mark one rectangle as cut for macros and other faces. `complete` runs once the host holds the mark; a host
+    /// that cannot hold it changes nothing on this page.
+    pub fn cut_cells(&mut self, workbook: WorkbookId, copy: u64, from: Area, complete: impl FnOnce() + 'static) {
+        self.mark(Operation::CutCells { workbook, copy, from }, complete);
+    }
+
+    /// End the marked copy or cut, whoever made it.
+    pub fn clear_copy_mark(&mut self) {
+        if let Some(stamp) = self.stamp() {
+            self.mark(Operation::ClearCopyMark { workbook: stamp.workbook }, || {});
+        }
+    }
+
+    fn mark(&mut self, operation: Operation, complete: impl FnOnce() + 'static) {
+        self.complete(WorkbookRequest::Run(operation), move |result| {
+            if result.is_ok() {
+                complete();
+            }
+        });
+    }
+
     pub fn take_look_offer(&mut self) -> Option<LookOffer> {
         self.look_offer.take()
     }
@@ -886,6 +926,9 @@ impl Client {
             self.held.clear();
             changes.seam = self.seam.take().is_some();
             self.macro_views.clear();
+            changes.status = self.application_status.take().is_some();
+            changes.copy_mark = true;
+            self.copy_mark = None;
             changes.stamp = true;
             changes.selection = true;
         }
@@ -1691,6 +1734,15 @@ impl Client {
             Event::MacroView(request) => Some(request.clone()),
             _ => None,
         }).collect::<Vec<_>>();
+        // The last of each: what the application says now.
+        let status = frame.events.iter().rev().find_map(|event| match event {
+            Event::StatusBar { text } => Some(text.clone()),
+            _ => None,
+        });
+        let copy_mark = frame.events.iter().rev().find_map(|event| match event {
+            Event::CopyMark { mark } => Some(*mark),
+            _ => None,
+        });
         if !self.store.apply(frame) {
             return Changes::default();
         }
@@ -1737,6 +1789,8 @@ impl Client {
             self.held.clear();
             changes.seam = self.seam.take().is_some();
             self.macro_views.clear();
+            // The mark was on a sheet of the old workbook. The status is the application's, and stays.
+            changes.copy_mark = self.copy_mark.take().is_some();
             changes.watches.extend(self.slots.keys().copied());
         } else {
             changes.watches.extend(
@@ -1747,6 +1801,14 @@ impl Client {
             );
         }
         self.macro_views.extend(macro_views);
+        if let Some(text) = status {
+            changes.status = true;
+            self.application_status = text;
+        }
+        if let Some(mark) = copy_mark {
+            changes.copy_mark = true;
+            self.copy_mark = mark;
+        }
         if matches!(self.seam(), Seam::Queued)
             && let Some(confirmed) = self.store.confirmed_selection()
         {
@@ -2423,6 +2485,51 @@ mod tests {
             [WorkbookRequest::Unwatch(WatchId(3))]
         );
         assert_eq!(client.read(early), Live::Loading);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn status_and_the_copy_mark_tell_a_clear_from_no_update_and_end_with_their_owner() {
+        let mark = |copy| CopyMarkArea { sheet: Sheet(0, 0), top: 2, left: 2, bottom: 3, right: 3, cut: false, copy };
+        let mut client = opened();
+        let told = client.deliver(frame(
+            stamp(1, 0),
+            vec![Event::StatusBar { text: Some("Working".into()) }, Event::CopyMark { mark: Some(mark(None)) }],
+            vec![],
+        ));
+        assert!(told.status && told.copy_mark && !told.selection && !told.notice);
+        assert_eq!((client.application_status(), client.copy_mark()), (Some("Working"), Some(mark(None))));
+        // A frame that says nothing of them changes nothing.
+        let quiet = client.deliver(frame(stamp(1, 1), vec![], vec![]));
+        assert!(!quiet.status && !quiet.copy_mark);
+        assert_eq!((client.application_status(), client.copy_mark()), (Some("Working"), Some(mark(None))));
+        // The last event of a frame counts, and a clear is an update.
+        let cleared = client.deliver(frame(
+            stamp(1, 1),
+            vec![Event::StatusBar { text: Some("Almost".into()) }, Event::StatusBar { text: None }, Event::CopyMark { mark: None }],
+            vec![],
+        ));
+        assert!(cleared.status && cleared.copy_mark);
+        assert_eq!((client.application_status(), client.copy_mark()), (None, None));
+
+        // Another workbook in the same application takes the mark away and leaves the status.
+        client.deliver(frame(
+            stamp(1, 1),
+            vec![Event::StatusBar { text: Some("Loading".into()) }, Event::CopyMark { mark: Some(mark(Some(4))) }],
+            vec![],
+        ));
+        assert!(client.deliver(frame(stamp(2, 0), vec![], vec![])).copy_mark);
+        assert_eq!((client.application_status(), client.copy_mark()), (Some("Loading"), None));
+
+        // Another application has its own.
+        client.watch(query::CalcState);
+        for (incarnation, told) in [(5, false), (5, false), (99, true)] {
+            assert_eq!(client.application_status(), Some("Loading"));
+            client.reconnect();
+            let hello = sent(&mut client)[0].0;
+            assert_eq!(client.deliver(welcome(hello, 0, &[], incarnation)).status, told);
+        }
+        assert_eq!(client.application_status(), None);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
