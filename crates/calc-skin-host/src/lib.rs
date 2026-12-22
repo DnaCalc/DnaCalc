@@ -23,6 +23,7 @@ mod names;
 mod omml;
 mod page_setup;
 mod palette;
+mod properties;
 mod picture;
 mod objects;
 mod placement;

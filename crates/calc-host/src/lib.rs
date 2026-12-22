@@ -142,7 +142,7 @@ pub use filter::{
     prepare_filter_by_cell, prepare_filter_toggle, SelectedCellFilter,
 };
 mod merge;
-pub use merge::merge_discards;
+pub use merge::{merge_discards, prepare_block_merges};
 mod model_clock;
 mod name_calculation;
 mod names;
@@ -253,7 +253,7 @@ pub use calc_doc::{
     VbaReadError, VbaReadPolicy, WriteError,
 };
 pub use calc_doc::{
-    ColumnSpan, DisplayObjects, LoadedSheet, LoadedWorkbook, RowFormat, SheetGeometry, SheetView,
+    ColumnSpan, CustomProperty, DisplayObjects, DocumentProperties, PropertiesError, PropertyKind, LoadedSheet, LoadedWorkbook, RowFormat, SheetGeometry, SheetView,
     SheetViewMode,
 };
 /// An add-in file's (`.xlam`) VBA project part, for a desktop host that loads VBA add-ins.

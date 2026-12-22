@@ -298,6 +298,98 @@ fn external_cell_styles_follow_their_entries_through_undo_and_save() {
     assert_eq!(page.shown(page.at(2, 3)), "20");
 }
 
+/// Native-only: uses the Classic clipboard bridge, workbook service and XLSX codec.
+#[test]
+fn dc_971p_74_number_formats_borders_and_merged_cells_are_pasted_with_the_table() {
+    use calc_skin::clipboard::CellStyle;
+    use calc_skin::{BorderLine, EdgeStroke, FormatColor, VerticalAlignment};
+    let page = Page::from_workbook(calc_host::HostSession::open(
+        std::sync::Arc::new(calc_host::MemorySource::new(calc_host::blank_package())),
+        &calc_host::OpenPolicy::default(),
+        calc_host::HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..Default::default() },
+    ).unwrap());
+    clipboard(&page);
+    let red = Some(EdgeStroke { line: BorderLine::Double, color: FormatColor::Rgb([255, 0, 0]) });
+    let format_code = |code: &str| CellStyle { number_format: Some(code.into()), ..Default::default() };
+    let input = |title: CellStyle| Input::Table {
+        rows: vec![
+            vec!["Sales".into(), String::new(), "00123".into()],
+            vec!["1,234.50".into(), "5%".into(), "two\nlines".into()],
+        ],
+        styles: [
+            (0, title),
+            (2, format_code("@")),
+            (3, CellStyle { borders: [red, None, None, None], ..format_code("#,##0.0\" kg\"") }),
+            (4, format_code("0.0%")),
+            (5, CellStyle {
+                wrap: Some(true),
+                font_name: Some("Georgia".into()),
+                font_size: Some("14".into()),
+                vertical: Some(VerticalAlignment::Top),
+                ..Default::default()
+            }),
+        ].into(),
+        local_copy: None,
+    };
+    let title = CellStyle { bold: Some(true), merge: Some((1, 2)), ..Default::default() };
+    let paste = |title| {
+        assert!(!page.press("Ctrl+V", Focus::Stage));
+        assert!(system_clipboard::paste_event(page.session, input(title)));
+        page.settle();
+    };
+    let merged = || page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let host = book.host();
+        host.merged_areas(host.sheets()[0].id()).iter()
+            .map(|area| (area.first().row(), area.first().column(), area.last().row(), area.last().column()))
+            .collect::<Vec<_>>()
+    });
+    select(&page, (2, 2), (2, 2));
+    let before = page.session.stamp().unwrap().model.0;
+    paste(CellStyle { merge: Some((9, 9)), ..Default::default() });
+    assert_eq!(page.session.stamp().unwrap().model.0, before, "a merged cell larger than the table refuses it");
+    paste(title.clone());
+    assert_eq!(page.session.stamp().unwrap().model.0, before + 1);
+    let format = |row, col| {
+        let at = page.at(row, col);
+        format_of(&page, Area(at, at)).common
+    };
+    let check = || {
+        assert_eq!(merged(), [(2, 2, 2, 3)]);
+        assert_eq!(page.shown(page.at(2, 2)), "Sales");
+        assert_eq!(page.shown(page.at(2, 4)), "00123");
+        assert_eq!(page.shown(page.at(3, 2)), "1,234.5 kg");
+        assert_eq!(page.shown(page.at(3, 3)), "5.0%");
+        assert_eq!(format(2, 4).number_format.as_deref(), Some("@"));
+        assert_eq!(format(3, 2).borders.top, red);
+        let wrapped = format(3, 4);
+        assert_eq!(wrapped.wrap, Some(true));
+        assert_eq!((wrapped.font_name.as_deref(), wrapped.font_size.as_deref()), (Some("Georgia"), Some("14")));
+        assert_eq!(wrapped.vertical, Some(VerticalAlignment::Top));
+    };
+    check();
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(merged(), []);
+    assert_eq!(page.shown(page.at(3, 2)), "");
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    check();
+    // The same table over itself keeps its merged cell.
+    select(&page, (2, 2), (2, 2));
+    paste(title.clone());
+    check();
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    page.session.open("Pasted.xlsx".into(), bytes);
+    page.settle();
+    check();
+    let before = page.session.stamp().unwrap().model.0;
+    select(&page, (1, 3), (1, 3));
+    paste(title);
+    assert_eq!(page.session.stamp().unwrap().model.0, before, "part of a merged cell refuses the table");
+}
+
 fn table(rows: Vec<Vec<String>>) -> Input {
     Input::Table { styles: Default::default(), rows, local_copy: None }
 }

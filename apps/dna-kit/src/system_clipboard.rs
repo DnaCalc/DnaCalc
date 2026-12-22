@@ -276,7 +276,7 @@ pub(crate) fn enter_rows(session: Session, rows: &[Vec<String>], styles: &TableS
                 let at = Key(slot, generation, top + row as u32, left + column as u32);
                 let text = text.clone();
                 Change::Model(match styles.get(&(row * width + column)) {
-                    Some(&style) => ModelChange::EnterStyled { at, text, style },
+                    Some(style) => ModelChange::EnterStyled { at, text, style: style.clone() },
                     None => ModelChange::Enter { at, text },
                 })
             })

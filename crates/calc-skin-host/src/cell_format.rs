@@ -528,6 +528,21 @@ pub(crate) fn style_entries(
             strike: style.strike,
             underline_style: style.underline.map(|on| if on { "single".into() } else { "none".into() }),
             horizontal: style.horizontal.map(|value| horizontal(value).into()),
+            vertical: style.vertical.map(|value| vertical(value).into()),
+            wrap: style.wrap,
+            font_name: style.font_name.clone(),
+            font_size: style.font_size.clone(),
+            // A code this workbook cannot hold leaves the cell its own format.
+            number_format: style.number_format.clone().filter(|code| {
+                FormatPatch { number_format: Some(code.clone()), ..Default::default() }.validate().is_ok()
+            }),
+            edges: (style.borders != [None; 4]).then_some(calc_host::EdgesPatch {
+                top: edge(style.borders[0])?,
+                right: edge(style.borders[1])?,
+                bottom: edge(style.borders[2])?,
+                left: edge(style.borders[3])?,
+                ..Default::default()
+            }),
             font_color: style.color.map(hex),
             interior: style.background.map(|rgb| InteriorPatch {
                 pattern: Some("solid".into()),
@@ -546,6 +561,37 @@ pub(crate) fn style_entries(
     }
     formats.extend(points.into_iter().map(|(at, id)| CellEdit::SetFormat { at, format: Some(id) }));
     Ok(())
+}
+
+/// The merged cells of a pasted table, with the block they stand in, for each worksheet.
+pub(crate) fn clipboard_merges(
+    host: &HostState,
+    styles: &BTreeMap<CellKey, clipboard::CellStyle>,
+    pasted: &[GridArea],
+) -> Result<Vec<(GridArea, Vec<CellEdit>)>, Refusal> {
+    let mut sheets: BTreeMap<_, Vec<GridArea>> = BTreeMap::new();
+    for (at, style) in styles {
+        let Some((rows, columns)) = style.merge else { continue };
+        let corner = at.row().checked_add(rows).zip(at.column().checked_add(columns))
+            .filter(|_| rows > 0 && columns > 0)
+            .and_then(|(row, column)| CellKey::new(at.sheet(), row - 1, column - 1).ok())
+            .and_then(|last| GridArea::new(*at, last).ok())
+            .ok_or_else(|| invalid("A merged clipboard cell would extend outside the worksheet"))?;
+        sheets.entry(at.sheet()).or_default().push(corner);
+    }
+    sheets.into_iter().map(|(sheet, merges)| {
+        let cells = pasted.iter().filter(|area| area.sheet() == sheet);
+        let (mut top, mut left, mut bottom, mut right) = (u32::MAX, u32::MAX, 1, 1);
+        for area in cells {
+            (top, left) = (top.min(area.first().row()), left.min(area.first().column()));
+            (bottom, right) = (bottom.max(area.last().row()), right.max(area.last().column()));
+        }
+        let block = CellKey::new(sheet, top, left).ok().zip(CellKey::new(sheet, bottom, right).ok())
+            .and_then(|(first, last)| GridArea::new(first, last).ok())
+            .ok_or_else(|| invalid("The merged clipboard cells are outside the table"))?;
+        let edits = calc_host::prepare_block_merges(host, block, merges).map_err(excel)?;
+        Ok((block, edits))
+    }).collect()
 }
 
 /// The entry formatter supplies the date or date-time code. The clock here is only a

@@ -2539,7 +2539,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e03a}"),
             Action::Wait(Check::Js(
                 "the Deck shows the Excel tab letters",
-                "Array.from(document.querySelectorAll('[data-key-tip]'), tip => tip.dataset.keyTip).join('') === 'FHNPMARWUYQ'",
+                "Array.from(document.querySelectorAll('[data-key-tip]'), tip => tip.dataset.keyTip).join('') === 'FHNPMARWUY123Q'",
             )),
             Action::Keys("grid", "hv\u{e00c}"),
         ],
@@ -3908,7 +3908,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::KeyChord("\u{e00a}", "1"),
             Action::Keys("grid", "\u{e03a}"),
             Action::Wait(Check::Rendered("[data-key-tip]", true)),
-            Action::Wait(Check::Absent("[data-key-tip='1']")),
+            // The digit is the Quick Access Toolbar's first place, not the skin's key.
+            Action::Wait(Check::TextContains("[data-key-tip='1']", "Save")),
             Action::Keys("grid", "\u{e00c}"),
             Action::Wait(Check::Value("name-box", "A1")),
             Action::Click("[data-command='studio.make-view']"),
@@ -10484,7 +10485,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e03a}avv"),
             Action::Wait(Check::Rendered("[data-dialog='data-validation'][data-dialog-ready='true']", true)),
             Action::Choose("[data-field='dv.allow']", "list"),
-            Action::Into("[data-field='dv.source']", "Red,Green,Blue"),
+            Action::Into("[data-field='dv.source']", "Red,4,Blue"),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
             Action::Wait(Check::Js("the authored validation list is applied", "__dnaProbe().stamp.model === 2")),
@@ -10492,12 +10493,14 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::KeyChord("\u{e00a}", "\u{e015}"),
             Action::Wait(Check::Rendered("[role=listbox][aria-label='Data Validation List']", true)),
             Action::Wait(Check::Js("the authored list order is retained with revision held",
-                "[...document.querySelectorAll('[role=listbox][aria-label=\"Data Validation List\"] [role=option]')].map(option=>option.textContent.trim()).join('|') === 'Red|Green|Blue' && __dnaProbe().stamp.model === 2")),
+                "[...document.querySelectorAll('[role=listbox][aria-label=\"Data Validation List\"] [role=option]')].map(option=>option.textContent.trim()).join('|') === 'Red|4|Blue' && __dnaProbe().stamp.model === 2")),
             Action::Keys("[role=listbox][aria-label='Data Validation List']", "\u{e015}"),
             Action::Wait(Check::Attr("[role=listbox][aria-label='Data Validation List'] [role=option]:nth-child(2)", "aria-selected", "true")),
             Action::Keys("[role=listbox][aria-label='Data Validation List']", "\u{e007}"),
-            Action::Wait(Check::Text("[data-cell=B2]", "Green")),
+            Action::Wait(Check::Text("[data-cell=B2]", "4")),
             Action::Wait(Check::Js("the validation choice is one authored edit", "__dnaProbe().stamp.model === 3")),
+            // Entered as if typed: the number 4, which the formula bar shows without an apostrophe.
+            Action::Wait(Check::Value("formula-bar", "4")),
             Action::KeyChord("\u{e009}", "z"),
         ],
         checks: &[
@@ -19124,7 +19127,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
-        name: "Classic refuses a merged HTML table before its plain text can overwrite cells",
+        name: "Classic pastes a merged cell of an HTML table and Undo takes it back",
         actions: &[
             Action::Click("[data-cell=A1]"),
             Action::Into("formula-bar", "keep"),
@@ -19133,13 +19136,17 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-cell=A1]"),
             Action::ExternalClipboard("<table><tr><td colspan='2'>merged</td><td>next</td></tr></table>", true),
             Action::Keys("grid", "\u{e009}v\u{e000}"),
-            Action::Wait(Check::TextContains("strip", "Pasted merged HTML cells are not modelled")),
+            Action::Wait(Check::Text("[data-cell=C1]", "next")),
+            Action::Wait(Check::Text("[data-cell=A1]", "merged")),
+            Action::Wait(Check::Attr("[data-cell=A1]", "colspan", "2")),
+            Action::Wait(Check::Js("one edit", "__dnaProbe().stamp.model === 2")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=C1]", "")),
         ],
         checks: &[
             Check::Text("[data-cell=A1]", "keep"),
             Check::Text("[data-cell=B1]", ""),
-            Check::Text("[data-cell=C1]", ""),
-            Check::Js("the refused paste made no edit", "__dnaProbe().stamp.model === 1"),
+            Check::Absent("[data-cell=A1][colspan='2']"),
         ],
     },
     Case {
@@ -19204,7 +19211,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
-        name: "Classic Home Paste reads HTML before text and refuses a merged table without editing",
+        name: "Classic Home Paste reads HTML before text and refuses a nested table without editing",
         actions: &[
             Action::Wait(Check::Value("name-box", "A1")),
             // Supply a browser read result without asking for permission to the user's clipboard.
@@ -19239,9 +19246,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                     && style('C1').color === 'rgb(153, 85, 17)' && style('C1').fontWeight === '400';
             })()"#)),
             Action::Click("[data-cell=B1]"),
-            Action::Wait(Check::Js("supply a merged table", "(window.__html = '<table><tr><td colspan=2>merged</td></tr></table>')")),
+            Action::Wait(Check::Js("supply a nested table", "(window.__html = '<table><tr><td><table><tr><td>1</td></tr></table></td></tr></table>')")),
             Action::Keys("grid", "\u{e03a}hvp"),
-            Action::Wait(Check::TextContains("strip", "Pasted merged HTML cells are not modelled")),
+            Action::Wait(Check::TextContains("strip", "Nested clipboard tables are not modelled")),
             Action::Wait(Check::Text("[data-cell=B1]", "9")),
             Action::Wait(Check::Text("[data-cell=C1]", "18")),
             Action::Wait(Check::Js("the refused paste made no edit", "__dnaProbe().stamp.model === 1")),
@@ -21757,7 +21764,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::TextContains("[data-dnacalc=forms]", "Batched")),
             Action::Click("[data-dnacalc=forms] [data-command='view.app']"),
             Action::Wait(Check::Js("the list cell offers its choices", "document.querySelector('[data-page-part=cell-0] select')?.disabled === false")),
-            Action::Choose("[data-page-part=cell-0] select", "'4"),
+            Action::Choose("[data-page-part=cell-0] select", "4"),
             Action::Into("[data-page-part=cell-1] input", "7"),
             Action::Wait(Check::TextContains("[data-page-part=cell-2] output", "10")),
             Action::Click("[data-command='app.apply-inputs']"),
@@ -21824,10 +21831,125 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Text("[data-cell=G3]", "31"),
         ],
     },
+    Case {
+        name: "Classic pastes the table Excel writes: number formats, borders, fonts and a merged title",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Wait(Check::Js("supply the clipboard HTML in the shape Office writes", r##"(() => {
+                const html = `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><style><!--table
+                    {mso-displayed-decimal-separator:"\\.";}
+                    td {color:black; font-size:11.0pt; mso-number-format:General; border:none; white-space:nowrap;}
+                    .xl65 {font-size:14.0pt; font-weight:700; text-align:center; border:.5pt solid windowtext;}
+                    .xl66 {mso-number-format:"\\#\\,\\#\\#0\\.00\\0022 kg\\0022";}
+                    .xl67 {mso-number-format:"\\@"; border-bottom:2.0pt double red;}
+                    .xl68 {white-space:normal; vertical-align:top;}
+                --></style></head><body><!--StartFragment--><table><col width=64 span=3>
+                    <tr height=20><td colspan=2 height=20 class=xl65 style='height:15.0pt'>Stock</td><td class=xl67>&nbsp;</td></tr>
+                    <tr height=20><td class=xl66 align=right x:num="12.5">12.50 kg</td><td class=xl67>00123</td><td class=xl68>a longer note</td></tr>
+                    <tr height=20><td colspan=2 style='mso-ignore:colspan'>Text that runs over B3</td><td>=LEN(B2)</td></tr>
+                    <![if supportMisalignedColumns]><tr height=0 style='display:none'><td width=64></td><td></td><td></td></tr><![endif]>
+                    </table><!--EndFragment--></body></html>`;
+                Object.defineProperties(navigator.clipboard, {
+                    read: {configurable:true, value:async () => [new ClipboardItem({
+                        'text/plain': new Blob(['wrong'], {type:'text/plain'}),
+                        'text/html': new Blob([html], {type:'text/html'})
+                    })]},
+                    readText: {configurable:true, value:async () => 'wrong'}
+                });
+                return true;
+            })()"##)),
+            Action::Keys("grid", "\u{e03a}hvp"),
+            Action::Wait(Check::Text("[data-cell=C3]", "5")),
+            Action::Wait(Check::Attr("[data-cell=A1]", "colspan", "2")),
+            Action::Wait(Check::Text("[data-cell=A1]", "Stock")),
+            Action::Wait(Check::Text("[data-cell=B2]", "00123")),
+            Action::Wait(Check::Text("[data-cell=C1]", "")),
+            Action::Wait(Check::Absent("[data-cell=A3][colspan]")),
+            Action::Click("[data-cell=A2]"),
+            Action::Wait(Check::Value("formula-bar", "12.5")),
+            Action::Wait(Check::Text("[data-cell=A4]", "")),
+        ],
+        checks: &[
+            Check::TextContains("[data-cell=A2]", "12.50 kg"),
+            Check::Js("the title is large, bold and centred", r#"(() => {
+                const cell = document.querySelector('[data-cell=A1]');
+                const size = at => parseFloat(getComputedStyle(document.querySelector('[data-cell=' + at + ']')).fontSize);
+                return cell.classList.contains('dna-font-bold') && size('A1') > size('A3');
+            })()"#),
+            Check::Js("the table came in one edit", "__dnaProbe().stamp.model === 1"),
+        ],
+    },
+    Case {
+        name: "The File page shows what the file states of itself",
+        actions: &[
+            Action::Click("[data-command='file.page']"),
+            Action::Wait(Check::TextContains("[data-file=properties]", "The file states no title")),
+            Action::Keys("[data-dnacalc=file-page] [data-file=back]", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dnacalc=file-page]")),
+            Action::WriteDownload(
+                "Properties.xlsx",
+                include_bytes!("../../../../crates/calc-doc/tests/fixtures/properties/properties.xlsx"),
+            ),
+            Action::UploadDownloadTo("Properties.xlsx", "open-file"),
+            Action::Wait(Check::TextContains("[class~='dna-book-title']", "Properties.xlsx")),
+            Action::Click("[data-command='file.page']"),
+            Action::Wait(Check::TextContains("[data-file=properties] dl", "Budget & plan")),
+        ],
+        checks: &[
+            Check::Js("each property has Excel's name, and an empty one is left out", "(() => { const names = [...document.querySelectorAll('[data-file=properties] dt')].map(e => e.textContent).join(); return names === 'Title,Tags,Comments,Status,Categories,Company,Last Modified,Created,Manager,Author,Last Modified By,Program,Client,Checked,Pages,Due'; })()"),
+            Check::Js("a date is written for this place and Yes stands for true", "(() => { const at = name => [...document.querySelectorAll('[data-file=properties] dt')].find(e => e.textContent === name).nextElementSibling.textContent; return at('Checked') === 'Yes' && at('Pages') === '12' && at('Created') === new Date('2026-01-02T08:30:00Z').toLocaleString(); })()"),
+        ],
+    },
+    // U2.05 (dc-sun2w). The Quick Access Toolbar: buttons, digits after Alt and saved order are one list.
+    Case {
+        name: "The Quick Access Toolbar runs by mouse and by Alt digit, and follows the person's saved order",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Into("formula-bar", "5"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "5")),
+            Action::Wait(Check::Js("Save, Undo and Redo stand in the title bar",
+                "[...document.querySelectorAll('.dna-book-mast [data-dnacalc=quick-access][data-position=above] button')].map(b => b.textContent.trim()).join() === 'Save,Undo,Redo'")),
+            Action::Click("[data-dnacalc=quick-access] [data-command='edit.undo']"),
+            Action::Wait(Check::Text("[data-cell=A1]", "")),
+            // Alt, then the digit of the third place.
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}"),
+            Action::Wait(Check::TextContains("[data-key-tip='1']", "Save")),
+            Action::Wait(Check::TextContains("[data-key-tip='3']", "Redo")),
+            Action::Keys("grid", "3"),
+            Action::Wait(Check::Text("[data-cell=A1]", "5")),
+            // The person's order, as another window saved it: Redo first, a separator, Save hidden, below the ribbon.
+            Action::Wait(Check::Js("another window saved a toolbar", r#"
+                (() => {
+                    localStorage.setItem('dna.workspace/1', JSON.stringify({ schema: 'dna.workspace/1', revision: 1,
+                        qat: { position: 'below', placements: [
+                            { key: 'redo', ref: 'edit.redo' }, { key: 'separator', separator: true },
+                            { key: 'save', ref: 'file.save', hidden: true }, { key: 'undo', ref: 'edit.undo' } ] } }));
+                    return true;
+                })()"#)),
+            Action::Reload,
+            RECOVERY_WORKBOOK_READY,
+            Action::Wait(Check::Js("the toolbar is below the ribbon with Redo first",
+                "[...document.querySelectorAll('.dna-book-deck [data-dnacalc=quick-access][data-position=below] button')].map(b => b.textContent.trim()).join() === 'Redo,Undo'")),
+            Action::Wait(Check::Absent(".dna-book-mast [data-dnacalc=quick-access]")),
+            Action::Wait(Check::Js("the slots are the same list",
+                "__dnaProbe().quick_access.slots.map(s => s.separator ? '|' : s.tip + ':' + s.command).join() === '1:edit.redo,|,2:edit.undo'")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}"),
+            Action::Wait(Check::TextContains("[data-key-tip='1']", "Redo")),
+            Action::Wait(Check::TextContains("[data-key-tip='2']", "Undo")),
+            Action::Wait(Check::Absent("[data-key-tip='3']")),
+            Action::Keys("grid", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Js("the saved toolbar is taken away again", "(localStorage.removeItem('dna.workspace/1'), true)"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 570;
+const DIALOG_CASES: usize = 573;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -26329,4 +26451,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-ribbon-tabs", 567),
     dialog_single_case("app-journey", 568),
     dialog_single_case("formula-spelling", 569),
+    dialog_single_case("classic-paste-office", 570),
+    dialog_single_case("file-properties", 571),
+    dialog_single_case("quick-access", 572),
 ];

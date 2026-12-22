@@ -18,6 +18,7 @@ use std::rc::Rc;
 
 mod arrangement;
 mod arranging;
+mod quick_access;
 pub mod bridge;
 mod document_chrome;
 mod file_page;
@@ -333,6 +334,7 @@ pub fn start(registry: &Registry, session: Session, startup: dna_kit::arrange::S
     view_requests::install(registry, session);
     session.install(arrangement::commands(session));
     session.install(arranging::commands(session));
+    session.install(quick_access::commands(session));
     session.install(suggestion::commands(session));
     registry.arrange(session, startup);
     chrome
@@ -674,6 +676,7 @@ pub fn probe(session: Session) -> serde_json::Value {
         "stage": session.staged(Slot::Stage).map(|view| view.0),
         "companion": session.staged(Slot::Companion).map(|view| view.0),
         "arrangement": arrangement::probe(session),
+        "quick_access": quick_access::probe(session),
         "arranging": arranging::probe(session),
         "file": file_page::probe(session),
         "view_menu": view_menu::probe(session),
@@ -1124,6 +1127,7 @@ pub fn workbook(
                 <strong>"DNA Calc"</strong>
                 <span class="dna-book-title">{move || session.summary().map(|book| book.name).unwrap_or_default()}</span>
                 <span>{move || session.summary().map(|book| if book.capabilities.read_only { "Read-only" } else if book.edited { "Edited" } else if book.layout_edited { "Layout edited" } else { "Unchanged" }).unwrap_or("")}</span>
+                {quick_access::bar(session, dna_skin_runtime::qat::QatPosition::Above, own_ribbon)}
                 {view_menu::view(session)}
                 <button type="button" data-command="shell.search" on:click=move |_| { let _ = session.command("shell.search"); }>"Go to" <kbd>"Alt+Q"</kbd></button>
                 {command_button(session, "shell.help", "Help")}
@@ -1169,6 +1173,7 @@ pub fn workbook(
                         </div>
                     })
                 })}
+                {quick_access::bar(session, dna_skin_runtime::qat::QatPosition::Below, own_ribbon)}
                 {move || (!own_chrome.get()).then(|| key_tip_deck(session, chrome, stage_node))}
             </nav>
             {file_control}
