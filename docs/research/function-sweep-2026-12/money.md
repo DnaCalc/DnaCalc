@@ -519,12 +519,13 @@ ordinary answer:
 
 | Histories | Before | Trimmed |
 |---|---:|---:|
-| New ordinary ones (`tests/fixtures/ets-seasons.tsv`, Excel 16.0.20625) | 315 of 320 | 315 |
+| New ordinary ones, used while trimming (Excel 16.0.20625) | 315 of 320 | 315 |
+| A second new set, asked after the trimming | 397 of 400 | 396 |
 | Earlier fresh ones (sweep280 r9 to r13) | 556 of 608 | 559 |
 | Saved example rows (ig1, lt1), each history once | 405 of 479 | 410 |
 | Built on a tie between two periods (fb1), each history once | 514 of 514 | 392 |
 
-The line numbers and the inventory below describe the code before that.
+Both new sets are in `crates/calc-func/tests/fixtures/ets-seasons.tsv`. The line numbers and the inventory below describe the code before that.
 
 **Recorded scope.** `K:314-692`.
 
