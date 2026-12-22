@@ -374,6 +374,20 @@ impl Client {
         });
     }
 
+    /// Asks the host to read a person's Excel settings file (`Excel.officeUI`, or an exported `.exportedUI`).
+    /// The host keeps the file; the answer is what it says about tabs, groups, controls and the toolbar.
+    pub fn read_customization(
+        &mut self, format: calc_skin::CustomizationFormat, bytes: Vec<u8>,
+        complete: impl FnOnce(Result<calc_skin::UiCustomization, Refusal>) + 'static,
+    ) {
+        self.send(WorkbookRequest::ReadCustomization { format }, Some(bytes), Pending::Complete(Box::new(move |result| {
+            complete(result.and_then(|reply| match reply {
+                WorkbookReply::Customization(file) => Ok(file),
+                _ => Err(Refusal::Transport("Expected what the settings file says".into())),
+            }));
+        })));
+    }
+
     fn complete(&mut self, request: WorkbookRequest, callback: impl FnOnce(Result<WorkbookReply, Refusal>) + 'static) {
         self.send(request, None, Pending::Complete(Box::new(callback)));
     }

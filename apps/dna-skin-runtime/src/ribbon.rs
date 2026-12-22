@@ -20,6 +20,7 @@ use crate::nodes::{Choice, CommandNode, NodeKind, NodeLine, Unavailable};
 pub mod context;
 pub mod customize;
 pub mod fit;
+pub mod settings;
 mod inventory;
 
 /// The profile's own namespace, for a definition whose Office `idMso` is not checked yet.
