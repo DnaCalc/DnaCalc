@@ -231,7 +231,9 @@ impl ModelRoot {
             .checked_next()
             .ok_or(ApplyError::RevisionExhausted)?;
         let mut current: Arc<ModelRoot> = self.rebuilt(self.parts(), self.revision());
-        for (operation, op) in batch.operations.iter().enumerate() {
+        let mut operation = 0;
+        while let Some(op) = batch.operations.get(operation) {
+            let mut applied = 1;
             let next = match op {
                 WorkbookOp::EditAxis(edit) => {
                     current.require_sheet(operation, edit.sheet())?;
@@ -260,23 +262,29 @@ impl ModelRoot {
                     }
                     current.sheet_edit(operation, edit, rewriter, issue_sheet)?
                 }
-                other => {
-                    // One cell or layout edit, applied as `apply` applies it, at this revision.
-                    let single = OpBatch {
+                _ => {
+                    // The cell and layout edits up to the next structural edit, applied together
+                    // as `apply` applies them, at this revision.
+                    let run: Vec<WorkbookOp> = batch.operations[operation..]
+                        .iter()
+                        .take_while(|op| {
+                            !matches!(op, WorkbookOp::EditAxis(_) | WorkbookOp::EditSheet(_))
+                        })
+                        .cloned()
+                        .collect();
+                    applied = run.len();
+                    let edits = OpBatch {
                         base: current.revision(),
-                        operations: vec![other.clone()],
+                        operations: run,
                     };
-                    let applied = current.apply(&single).map_err(|error| match error {
-                        ApplyError::UnknownSheet { sheet, .. } => {
-                            ApplyError::UnknownSheet { operation, sheet }
-                        }
-                        ApplyError::Layout { error, .. } => ApplyError::Layout { operation, error },
-                        other => other,
-                    })?;
-                    applied.rebuilt(applied.parts(), current.revision())
+                    let next = current
+                        .apply(&edits)
+                        .map_err(|error| error.after(operation))?;
+                    next.rebuilt(next.parts(), current.revision())
                 }
             };
             current = next;
+            operation += applied;
         }
         Ok(current.rebuilt(current.parts(), revision))
     }

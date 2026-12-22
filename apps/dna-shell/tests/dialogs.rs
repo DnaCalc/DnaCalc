@@ -5296,3 +5296,43 @@ fn dc_qwlhk__sheet_commands_follow_the_host_and_unhide_never_lists_a_very_hidden
     page.settle();
     assert_eq!((tabs().as_str(), active().as_str()), ("Sheet5|Chart1~|Away|Secret~", "Sheet5"));
 }
+
+/// Native-only: links the workbook service to drive Move or Copy over the shell's packet carrier.
+#[test]
+fn move_or_copy_makes_a_copy_before_the_chosen_sheet_or_at_the_end() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 1, 1, "7");
+    enter(&page, 1, 2, "=A1*3");
+    let tabs = || {
+        let sheets = session.summary().unwrap().sheets;
+        sheets.iter().map(|entry| entry.name.clone()).collect::<Vec<_>>().join("|")
+    };
+    let first = tabs();
+    let shown = |name: &str| {
+        let sheets = session.summary().unwrap().sheets;
+        let sheet = sheets.iter().find(|entry| entry.name == name).unwrap().sheet;
+        assert_eq!(session.active().map(|at| calc_skin::grid::Sheet(at.0, at.1)), Some(sheet), "the copy is shown");
+        page.shown(calc_skin::grid::Key(sheet.0, sheet.1, 1, 2))
+    };
+    let copy = |end: bool| {
+        let state = open(&page, dna_kit::dialogs::sheet_tabs::MOVE_COPY);
+        assert_eq!(state.flag("move-copy.copy"), Some(false));
+        let choices = state.list_choices("move-copy.before");
+        let choice = if end { choices.last() } else { choices.first() }.unwrap().value.clone();
+        set(&page, "move-copy.before", Value::Choice(Some(choice)));
+        set(&page, "move-copy.copy", Value::Flag(Some(true)));
+        dialog::accept(session).unwrap();
+        page.settle();
+        assert_eq!(dialog::open(session), None);
+    };
+    copy(false);
+    assert_eq!(tabs(), format!("{first} (2)|{first}"));
+    assert_eq!(shown(&format!("{first} (2)")), "21");
+    session.command("edit.undo").unwrap();
+    page.settle();
+    assert_eq!(tabs(), first);
+    copy(true);
+    assert_eq!(tabs(), format!("{first}|{first} (2)"));
+    assert_eq!(shown(&format!("{first} (2)")), "21");
+}

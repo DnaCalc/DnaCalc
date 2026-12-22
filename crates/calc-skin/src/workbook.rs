@@ -920,6 +920,10 @@ pub enum ModelChange {
     /// Move the sheet to the one-based `position` of the workbook's sheet order after the move
     /// (the tab menu's Move or Copy, or a dragged tab).
     MoveSheet { sheet: Sheet, position: u32 },
+    /// Copy the sheet before the sheet `before`, or to the end (the tab menu's Move or Copy with Create a copy).
+    /// The host names the copy "Name (2)" and shows it. A sheet with content a copy cannot hold yet is refused
+    /// whole. New in 1.5.
+    CopySheet { sheet: Sheet, before: Option<Sheet> },
     /// Delete the sheet (the tab menu's Delete); formulas that read it then read `#REF!`. A preview warns when
     /// the sheet holds anything, and a commit then needs `confirmed`: the person accepted that warning.
     DeleteSheet {
