@@ -341,6 +341,9 @@ fn dc_99tlz__the_copy_number_counts_up_from_the_sources() {
         ("Data", "Data (2)"),
         ("A(2)", "A(3)"),
         ("B (02)", "B (3)"),
+        ("(2)", "(3)"),
+        ("A (0)", "A (1)"),
+        ("A (99)", "A (100)"),
         ("C (x)", "C (x) (2)"),
         ("Abcdefghijklmnopqrstuvwxyz12345", "Abcdefghijklmnopqrstuvwxyz1 (2)"),
     ] {
@@ -348,6 +351,23 @@ fn dc_99tlz__the_copy_number_counts_up_from_the_sources() {
         copy(&mut book, source, None);
         assert_eq!(tabs(&book), format!("{source}|Other|{expected}"));
     }
+    let mut book = open(calc_doc::blank_package_for_sheets(&["A ()", "A (1)"]).unwrap());
+    copy(&mut book, "A ()", None);
+    assert_eq!(tabs(&book), "A ()|A (1)|A (2)");
+}
+
+/// dc-99tlz: a workbook name over a run of sheets that ends at the source gets a twin with the run lost, as a
+/// formula on the copy does.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_99tlz__the_twin_of_a_name_over_a_run_of_sheets_loses_the_run() {
+    let mut book = named_book(
+        &[("5", "")],
+        r#"<definedName name="Run">SUM(Sheet1:Sheet2!$A$1)</definedName>"#,
+        "",
+    );
+    copy(&mut book, "Sheet2", None);
+    assert_eq!(local_names(&book, "Sheet2 (2)"), [("Run".to_owned(), "SUM(#REF!$A$1)".to_owned(), false)]);
 }
 
 /// dc-99tlz: the copy has the source's selection, scroll position, zoom and gridlines, live or from the file.

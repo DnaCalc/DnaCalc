@@ -19,27 +19,38 @@ pub use dna_skin_runtime::blocks;
 pub const TRY_APP_PAGE: &str = "app.try-page";
 pub const REVIEW_MACRO: &str = "macro.review";
 mod editor;
+pub mod input;
 mod extension;
 mod reader;
 mod report;
+pub use input::{PageAccess, PageInput};
 pub use reader::live_values;
 pub use report::{PageReport, ReportCosts, capture as capture_report, costs as report_costs};
-
-#[derive(Clone, Copy)]
-pub struct PageInput {
-    pub command: &'static str,
-    pub draft_command: &'static str,
-    pub draft: fn(Session, &Bound) -> Option<String>,
-    pub focus: fn(Session, Option<Bound>),
-    pub error: fn(Session, &Bound, Key) -> Option<String>,
-}
 
 /// Selection actions for controls in the authoring surface.
 #[derive(Clone, Copy)]
 pub struct PageAuthor {
-    pub document: DocId,
-    pub select_command: &'static str,
-    pub selected: fn(Session, DocId, &str) -> bool,
+    document: DocId,
+    select_command: &'static str,
+    selected: fn(Session, DocId, &str) -> bool,
+}
+
+impl PageAuthor {
+    /// Permission to author a page the open workbook holds. There is none for a workbook that cannot be
+    /// changed, for a page that is not one of its documents, or while the documents are still being read.
+    pub fn of(
+        session: Session,
+        document: DocId,
+        select_command: &'static str,
+        selected: fn(Session, DocId, &str) -> bool,
+    ) -> Option<Self> {
+        let Live::Ready(part) = session.view_part() else { return None };
+        let writable = session.summary().is_some_and(|book| !book.capabilities.read_only);
+        let held = session.stamp().is_some_and(|stamp| stamp.workbook == part.stamp.workbook)
+            && !part.body.opaque
+            && part.body.documents.iter().any(|known| known.id == document);
+        (writable && held).then_some(Self { document, select_command, selected })
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -94,13 +105,14 @@ impl PageErrors {
     }
 }
 
-/// The same page can be previewed with read-only controls by omitting the input actions.
+/// A page is shown with read-only controls unless it is given its input. The clock and the saved scenarios
+/// change the workbook too, so they can be worked only where the input can.
 #[component]
 pub fn PageRenderer(
     session: Session,
     document: Page,
-    #[prop(optional)] input: Option<PageInput>,
-    #[prop(optional)] author: Option<PageAuthor>,
+    #[prop(optional_no_strip)] input: Option<PageInput>,
+    #[prop(optional_no_strip)] author: Option<PageAuthor>,
     #[prop(optional)] scenario: Option<PageScenario>,
     #[prop(optional)] compare: bool,
     #[prop(optional)] report: Option<PageReport>,
@@ -108,6 +120,8 @@ pub fn PageRenderer(
     #[prop(optional)] snapshot: Option<StoredValue<BindingSnapshot>>,
     #[prop(optional)] report_footer: Option<String>,
 ) -> impl IntoView {
+    let scenario = scenario.filter(|_| input.is_some());
+    let clock_document = clock_document.filter(|_| input.is_some());
     let mode = PageMode {
         input, author, scenario, compare, report, clock_document, snapshot,
         errors: input.is_some().then(|| PageErrors::new(session)),
@@ -185,7 +199,7 @@ fn node(session: Session, item: PageNode, mode: PageMode) -> AnyView {
 }
 
 fn scenarios(session: Session, label: String, actions: Option<PageScenario>) -> AnyView {
-    let records = session.watch(query::Inventory { kinds: vec![InventoryKind::Scenarios] });
+    let records = session.following::<query::Inventory>();
     view! {
         <section class="dna-page-card">
             <h2>{label}</h2>
@@ -206,7 +220,7 @@ fn scenarios(session: Session, label: String, actions: Option<PageScenario>) -> 
                     </form>
                 }
             })}
-            {move || match session.read(records) {
+            {move || match records.at(Some(query::Inventory { kinds: vec![InventoryKind::Scenarios] })) {
                 Live::Ready(answer) if answer.coverage == Coverage::Complete => {
                     let items = answer.body.into_iter().filter_map(|item| {
                         if let InventoryItem::Scenario(record) = item { Some(record) } else { None }

@@ -5,6 +5,7 @@
 //! reads comes through the session's typed watches, what it changes goes through the session's
 //! one seam, and what a person can ask it to do is a command.
 
+pub use crate::dock::{DockSide, DockSpec, PageSpec};
 use crate::session::Session;
 use calc_skin::query::Census;
 use calc_skin::{Selection, Target, ViewId};
@@ -181,31 +182,6 @@ impl MountedView {
     }
 }
 
-/// The shell's shared panel positions. A view decides which instrument to mount in a slot.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DockSide {
-    Right,
-    Bottom,
-}
-
-impl DockSide {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Right => "right",
-            Self::Bottom => "bottom",
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-pub struct DockSpec {
-    pub command: &'static str,
-    pub label: &'static str,
-    pub mount: fn(Session, DockSide) -> AnyView,
-    /// A panel that the operator or a macro can show by its published name.
-    pub panel: Option<PanelSpec>,
-}
-
 #[derive(Clone, Copy)]
 pub struct PanelSpec {
     pub id: &'static str,
@@ -247,10 +223,23 @@ pub(crate) struct InstalledBlocks {
 
 impl Default for InstalledBlocks {
     fn default() -> Self {
-        Self {
+        let mut blocks = Self {
             specs: Blocks::standard(),
             mounts: BTreeMap::new(),
+        };
+        crate::dock::install_blocks(&mut blocks);
+        blocks
+    }
+}
+
+impl InstalledBlocks {
+    pub(crate) fn install(&mut self, spec: BlockSpec, mount: impl Fn(PartContext) -> AnyView + 'static) {
+        let id = spec.id.clone();
+        assert!(!crate::dock::is_reserved(&id), "block {id} has a name the shell keeps for itself");
+        if let Err(reason) = self.specs.register(spec) {
+            panic!("{reason}");
         }
+        self.mounts.insert(id, Rc::new(mount));
     }
 }
 
@@ -322,6 +311,9 @@ impl crate::Registry {
     pub fn install_commands(&self, session: Session) {
         session.install_opening_views(self.views.clone());
         session.install_blocks(self.blocks.clone());
+        session.install_docks(self.docks().collect(), self.pages.clone());
+        session.install(crate::dock::commands(session, &self.pages));
+        session.install(crate::page::input::commands(session));
         for view in &self.views {
             if !view.cell_editor() {
                 session.disable_stage_entry(view.spec().id);
@@ -337,11 +329,7 @@ impl crate::Registry {
     /// nor any view, so an application root installs those here. A descriptor that is malformed or already
     /// registered is a programming error.
     pub fn block(&mut self, spec: BlockSpec, mount: impl Fn(PartContext) -> AnyView + 'static) {
-        let id = spec.id.clone();
-        if let Err(reason) = self.blocks.specs.register(spec) {
-            panic!("{reason}");
-        }
-        self.blocks.mounts.insert(id, Rc::new(mount));
+        self.blocks.install(spec, mount);
     }
 
     /// Every block a document may place here: the published page parts and the installed ones.
@@ -353,9 +341,18 @@ impl crate::Registry {
         self.tools.push(tool);
     }
 
+    /// Registers a page that can be opened as a side panel, by the command `panel.<id>`, and placed by a
+    /// layout. A name that is taken, or that the shell keeps for itself, is a programming error.
+    pub fn page(&mut self, page: PageSpec) {
+        assert!(!crate::dock::is_reserved(&page.id), "page {} has a name the shell keeps for itself", page.id);
+        assert!(self.docks().all(|dock| dock.id != page.id), "panel {} registered twice", page.id);
+        self.pages.push(page);
+    }
+
     pub fn docks(&self) -> impl Iterator<Item = DockSpec> + '_ {
         self.views.iter().filter_map(|view| view.dock())
-            .chain(self.tools.iter().map(|tool| tool.dock))
+            .chain(self.tools.iter().map(|tool| tool.dock.clone()))
+            .chain(self.pages.iter().cloned().map(crate::dock::page_dock))
     }
 }
 
@@ -386,7 +383,7 @@ mod block_tests {
         spec.regions = vec![blocks::Region::Stage, blocks::Region::Page];
         registry.block(spec, |part| part.label.into_any());
         let known = registry.blocks();
-        assert_eq!(known.iter().count(), 11);
+        assert_eq!(known.iter().count(), 14);
         assert!(known.get("test-stage").is_some());
         assert!(registry.blocks.mounts.contains_key("test-stage"));
         // A page that places it is checked against its descriptor like any other part.

@@ -520,6 +520,7 @@ impl Connection {
                 })
                 .collect(),
             error,
+            explanation: result.outside_failure.map(|call| call.to_string()),
         })
     }
 }
