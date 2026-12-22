@@ -2150,6 +2150,10 @@ fn expand_grouped_change(batch: &mut Batch, selection: &Selection, submission: S
             ModelChange::PasteCopied { copy, to, contents } if submission == Submission::Direct => {
                 ModelChange::PasteCopied { copy: *copy, to: Area(key(sheet, to.0), key(sheet, to.1)), contents: *contents }
             }
+            // The color goes to every selected tab; the dialog names the active one.
+            ModelChange::SetTabColor { sheet: at, color } if submission == Submission::Direct && *at == source => {
+                ModelChange::SetTabColor { sheet, color: color.clone() }
+            }
             _ => return Err(unsupported()),
         };
         changes.push(Change::Model(edit));

@@ -430,6 +430,7 @@ pub fn prepare_edit<'s, 'r>(
             WorkbookOp::SetDefaultRowHeight { sheet, .. }
             | WorkbookOp::SetAutoFilter { sheet, .. }
             | WorkbookOp::SetPageSetup { sheet, .. }
+            | WorkbookOp::SetTabColor { sheet, .. }
             | WorkbookOp::SetValidations { sheet, .. }
             | WorkbookOp::SetScenarios { sheet, .. }
             | WorkbookOp::SetMerges { sheet, .. }
@@ -824,6 +825,7 @@ fn structural_moves(
                 | WorkbookOp::SetAxisFormat(_)
                 | WorkbookOp::SetDefaultRowHeight { .. }
                 | WorkbookOp::SetPageSetup { .. }
+                | WorkbookOp::SetTabColor { .. }
                 | WorkbookOp::SetValidations { .. }
                 | WorkbookOp::SetScenarios { .. }
                 | WorkbookOp::SetMerges { .. }
@@ -868,6 +870,7 @@ fn structural_moves(
             | WorkbookOp::SetAxisFormat(_)
             | WorkbookOp::SetDefaultRowHeight { .. }
             | WorkbookOp::SetPageSetup { .. }
+            | WorkbookOp::SetTabColor { .. }
             | WorkbookOp::SetValidations { .. }
             | WorkbookOp::SetScenarios { .. }
             | WorkbookOp::SetMerges { .. }

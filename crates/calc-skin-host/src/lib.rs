@@ -1,5 +1,6 @@
 //! Level-one serving of the authoritative CalcHost workbook through the skin contract.
 
+mod application_input;
 mod batch;
 mod cell_format;
 mod conditional;
@@ -19,6 +20,7 @@ mod macros;
 mod names;
 mod omml;
 mod page_setup;
+mod palette;
 mod picture;
 mod objects;
 mod placement;

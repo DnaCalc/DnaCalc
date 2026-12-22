@@ -32,6 +32,8 @@ fn node(
     let container = element.name.namespace.as_deref() == Some(MAIN_NAMESPACE)
         && [
             "worksheet",
+            "chartsheet",
+            "dialogsheet",
             "sheetPr",
             "headerFooter",
             "rowBreaks",
@@ -118,6 +120,7 @@ pub(super) fn rank(parent: &str, name: &str) -> usize {
             "tableParts",
             "extLst",
         ],
+        "chartsheet" | "dialogsheet" => &["sheetPr"],
         "sheetPr" => &["tabColor", "outlinePr", "pageSetUpPr"],
         "headerFooter" => HEADER_FIELDS,
         _ => &["brk"],
@@ -219,6 +222,58 @@ fn attributes(setup: &PageSetup, section: &str) -> Vec<(&'static str, Option<Str
         .iter()
         .map(|name| (*name, setup.get(section, name).map(str::to_owned)))
         .collect()
+}
+/// Writes the tab color into the sheet's `sheetPr`; `None` takes it out. Everything else keeps its bytes.
+pub(super) fn rewrite_tab_color(
+    xml: &XmlPart,
+    root: &str,
+    color: Option<&calc_doc_model::StyleColor>,
+) -> Result<Vec<u8>, SaveRefusal> {
+    let mut reader = Reader::new(xml);
+    let (element, start) = reader.root(root)?;
+    let document = node(&mut reader, element, start)?;
+    reader.end()?;
+    let properties = child(Some(&document), "sheetPr")?;
+    let source = child(properties, "tabColor")?;
+    let prefix = |node: &Node| {
+        String::from_utf8_lossy(RawTag::parse(&xml.bytes()[node.start.0..node.start.1]).prefix()).into_owned()
+    };
+    let tab = match color {
+        Some(color) => render(
+            xml,
+            source,
+            &prefix(source.or(properties).unwrap_or(&document)),
+            "tabColor",
+            &[
+                ("auto", color.auto.then(|| "1".to_owned())),
+                ("indexed", color.indexed.clone()),
+                ("rgb", color.rgb.clone()),
+                ("theme", color.theme.clone()),
+                ("tint", color.tint.clone()),
+            ],
+            BTreeMap::new(),
+        )?,
+        None => Vec::new(),
+    };
+    let properties = render(
+        xml,
+        properties,
+        &prefix(&document),
+        "sheetPr",
+        &[],
+        BTreeMap::from([("tabColor".to_owned(), tab)]),
+    )?;
+    let mut out = xml.bytes()[..document.start.0].to_vec();
+    out.extend(render(
+        xml,
+        Some(&document),
+        &prefix(&document),
+        root,
+        &[],
+        BTreeMap::from([("sheetPr".to_owned(), properties)]),
+    )?);
+    out.extend_from_slice(&xml.bytes()[document.end..]);
+    Ok(out)
 }
 pub(crate) fn rewrite(
     xml: &XmlPart,
