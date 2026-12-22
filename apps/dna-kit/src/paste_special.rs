@@ -740,7 +740,9 @@ pub fn commands(view: &crate::view::Scope, session: Session) -> [ViewCommand; 14
             let locked = invocation.args.get("click_count").and_then(|value| value.as_i64()) == Some(2);
             clipboard.toggle_painter(session, locked)
         })
-            .args(crate::commands::Args::Any)
+        .args(crate::commands::Args::Schema(serde_json::json!({
+            "type": ["object", "null"], "properties": { "click_count": { "type": "integer" } }, "additionalProperties": false,
+        })))
         .when("mode:ready && writable"),
         ViewCommand::new(view, PAINT_FORMATS, "Paint formats", &[], move |_| clipboard.paint(session))
             .when("mode:ready && writable"),

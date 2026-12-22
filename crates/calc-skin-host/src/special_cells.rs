@@ -159,8 +159,22 @@ fn related_areas(
         .ok_or_else(none)?.sheet();
     related.retain(|area| area.sheet() == sheet);
     if related.iter().all(|area| area.cell_count() == 1) {
-        let cells = related.iter().map(|area| (area.first().row(), area.first().column())).collect();
-        return Ok(rectangles(sheet, &cells));
+        let mut order = std::collections::BTreeMap::new();
+        for (index, area) in related.iter().enumerate() {
+            order.entry((area.first().row(), area.first().column())).or_insert(index);
+        }
+        let mut areas = rectangles(sheet, &order.keys().copied().collect());
+        // Excel joins neighbours and keeps separate areas in the order the formula reads them, so the
+        // first one read becomes active.
+        if direction == DependencyDirection::Precedents && !all_levels {
+            areas.sort_by_cached_key(|area| {
+                (area.first().row()..=area.last().row())
+                    .flat_map(|row| (area.first().column()..=area.last().column()).map(move |column| (row, column)))
+                    .map(|cell| order[&cell])
+                    .min()
+            });
+        }
+        return Ok(areas);
     }
     let mut result: Vec<GridArea> = Vec::new();
     for area in related {

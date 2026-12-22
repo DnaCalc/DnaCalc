@@ -60,16 +60,43 @@ struct Bar {
     invoke: Callback<String>,
     /// Runs a list or combo node with the chosen or typed value.
     choose: Callback<(String, Value)>,
+    /// Whether this bar is counted among those that read states from the workbook ([`Bar::reads`]).
+    counted: StoredValue<bool>,
 }
 
 impl Bar {
+    /// A command's state, as this bar shows it. The states that follow the selection cost two watches at the
+    /// host. They are held only while a bar that reads one is drawn, so the bar counts itself at the first such
+    /// read and not when it is drawn: a command that an extension registers later is counted like any other,
+    /// and the View menu, which reads none, holds nothing in any view.
+    fn reads(self, id: &CommandId) -> Option<crate::commands::CommandState> {
+        let mut counted = self.counted.try_get_value().unwrap_or(true);
+        let was = counted;
+        let state = self.session.bar_reads(id, &mut counted);
+        if counted != was {
+            self.counted.set_value(counted);
+        }
+        state
+    }
+
     fn look(self, node: &CommandNode) -> Appearance {
         let session = self.session;
-        let mut look = nodes::appearance(node, &|id| session.command_state(&CommandId::from(id)));
+        let mut look = nodes::appearance(node, &|id| self.reads(&CommandId::from(id)));
         if let Some(checked) = self.checked.with_value(|of| of(node)) {
             look.checked = Reading::Known(checked);
         }
         look
+    }
+
+    /// Runs a command that asks how often it was clicked with the second click of two. Returns whether it did.
+    fn clicked_again(self, node: &CommandNode, clicks: i32) -> bool {
+        let Some(command) = node.command.as_deref().filter(|_| clicks > 1 && untrack(|| self.look(node)).enabled) else { return false };
+        let counts = self.session.command_descriptors().into_iter()
+            .any(|known| known.id == command && known.args_schema["properties"].get("click_count").is_some());
+        counts && {
+            let _ = self.session.run(&Invocation { command: CommandId::from(command), args: json!({ "click_count": clicks }) });
+            true
+        }
     }
 
     /// The arguments a press of this node sends.
@@ -161,7 +188,9 @@ pub fn command_bar_with(
         }
         give_back();
     });
-    let bar = Bar { session, kind, checked, nav, shown, shortcuts, last, passed: StoredValue::new(None), invoke, choose };
+    let counted = StoredValue::new(false);
+    on_cleanup(move || session.bar_gone(counted.try_get_value().unwrap_or(false)));
+    let bar = Bar { session, kind, checked, nav, shown, shortcuts, last, passed: StoredValue::new(None), invoke, choose, counted };
 
     let focus_node = move |id: &str| {
         let node = root.get_untracked()
@@ -314,20 +343,6 @@ pub fn command_bar_with(
         }
     });
     on_cleanup(move || away.remove());
-    // The states that follow the selection cost two watches at the host. They are held only while a bar that
-    // shows such a state is drawn: the View menu, which shows none, must not hold them in every view.
-    fn reads_workbook(session: Session, tree: &[CommandNode]) -> bool {
-        tree.iter().any(|node| {
-            node.state.as_deref().or(node.command.as_deref())
-                .is_some_and(|id| session.command_reads_workbook(&CommandId::from(id)))
-                || reads_workbook(session, &node.children)
-        })
-    }
-    if all.with_value(|tree| reads_workbook(session, tree)) {
-        session.command_states_shown();
-        on_cleanup(move || session.command_states_hidden());
-    }
-
     if kind == BarKind::Toolbar {
         let refit = move || {
             let (Some(bar), Some(row)) = (root.get_untracked(), measure.get_untracked()) else { return };
@@ -641,14 +656,14 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
             let click = {
                 let id = id.clone();
                 let flip = flip.clone();
-                move |_| {
+                move |event: leptos::ev::MouseEvent| {
                     // The press that follows the pointer onto a menu keeps it open; the next one closes it.
                     let passed = bar.passed.try_update_value(Option::take).flatten();
                     if opens && !split {
                         if passed.as_ref() != Some(&id) {
                             flip();
                         }
-                    } else {
+                    } else if !stored.with_value(|node| bar.clicked_again(node, event.detail())) {
                         bar.invoke.run(id.clone());
                     }
                 }
@@ -833,6 +848,12 @@ pub fn ribbon_spec() -> BlockSpec {
     ] }))
 }
 
+/// The tabs of a registered ribbon profile, as [`ribbon`] draws them.
+pub fn profile_tabs(profile: &str) -> Option<Vec<ViewToolbar>> {
+    use dna_skin_runtime::ribbon::RibbonProfile;
+    Some(RibbonProfile::named(profile)?.snapshot().tabs)
+}
+
 /// The tab each ribbon shows, by the ribbon's mount.
 #[derive(Clone, Copy, Default)]
 struct RibbonTabs(RwSignal<BTreeMap<String, String>>);
@@ -916,7 +937,7 @@ pub fn ribbon(session: Session, id: String, tabs: Vec<ViewToolbar>, folded: Sign
                 {tabs.get_value().into_iter().filter_map(|tab| {
                     let command = CommandId::from(tab.command?.as_str());
                     Some(view! {
-                        <button type="button" data-ribbon-tab=tab.id
+                        <button type="button" data-ribbon-tab=tab.id data-command=command.to_string()
                             on:mousedown=move |event| event.prevent_default()
                             on:click=move |_| {
                                 let _ = session.run(&Invocation { command: command.clone(), args: Value::Null });

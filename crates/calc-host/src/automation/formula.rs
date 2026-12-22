@@ -216,7 +216,11 @@ impl WorkbookAutomation {
                     } else if let (true, Some(root)) = (r1c1, root) {
                         convert_text(root, &text, at, false)?
                     } else {
-                        calc_fml::eval::display_legacy_formula(&text)
+                        let shown = calc_fml::eval::display_legacy_formula(&text);
+                        match root {
+                            Some(root) => crate::shown::table_references(root, at, shown),
+                            None => shown,
+                        }
                     };
                     Ok(AutoValue::text(&shown))
                 })
@@ -247,7 +251,7 @@ impl WorkbookAutomation {
                 return match root.cell(array.anchor()) {
                     input @ Some(CellInput::Formula(_)) => {
                         let formula = formula_entry_text(input);
-                        Ok(AutoValue::text(&calc_fml::assist::display_formula(&formula)))
+                        Ok(AutoValue::text(&crate::shown_formula_text(root, array.anchor(), &formula)))
                     }
                     _ => Err(unsupported()),
                 };
@@ -574,8 +578,10 @@ fn formula2_source(
     use calc_value::NameScope;
 
     let refuse = || AutoError::not_modelled("Range.Formula2 formula translation", FORMULA_OWNER);
-    let shown = calc_fml::assist::display_formula(text);
-    let shown = calc_fml::eval::display_saved_reference_operators(&shown);
+    let shown = match root {
+        Some(root) => crate::shown_formula_text(root, at, text),
+        None => calc_fml::assist::display_formula(text),
+    };
     let tree = calc_fml::parse_formula(&shown);
     if tree.tokens().iter().any(|token| {
         token.text().eq_ignore_ascii_case("_xlfn.SINGLE")
