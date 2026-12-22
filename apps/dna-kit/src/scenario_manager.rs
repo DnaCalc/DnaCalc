@@ -4,7 +4,7 @@ use crate::dialog::{self, Commit, Family, Field, Kind, Spec, Tab, Target};
 use crate::{Live, Seam, Session, ViewCommand};
 use calc_skin::grid::Area;
 use calc_skin::{
-    Batch, Change, InventoryItem, InventoryKind, ModelChange, ScenarioChange, ScenarioRef, ViewId,
+    Batch, Change, InventoryItem, InventoryKind, ModelChange, ScenarioChange, ScenarioRef,
     WorkbookId, address, query,
 };
 use leptos::prelude::*;
@@ -66,7 +66,7 @@ fn open_target(session: Session) -> Result<Target, String> {
         .ok_or_else(|| "Open Scenario Manager first.".into())
 }
 
-pub(crate) fn commands(view: &ViewId, session: Session) -> [ViewCommand; 4] {
+pub(crate) fn commands(view: &crate::view::Scope, session: Session) -> [ViewCommand; 4] {
     let manager = session.local::<ScenarioManager>();
     [
         ViewCommand::new(

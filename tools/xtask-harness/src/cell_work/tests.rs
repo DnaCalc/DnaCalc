@@ -73,7 +73,10 @@ impl Bench for Pretend {
         self.requests.push(request.clone());
         Ok(self.results.pop_front().flatten())
     }
-    fn accept(&mut self, _: &str, _: &str) -> Result<(), String> {
+    fn has_result(&self, _: usize) -> bool {
+        !self.results.is_empty()
+    }
+    fn accept(&mut self, _: &Work, _: &str) -> Result<(), String> {
         Ok(())
     }
     fn test(&mut self, _: &Work) -> Result<(Vec<Check>, String), String> {
@@ -256,6 +259,29 @@ fn a_failed_check_goes_back_to_the_repairer_with_its_reason() {
 }
 
 #[test]
+fn a_check_that_failed_for_another_reason_is_made_again_over_new_fresh_questions() {
+    let service = service(Vec::new(), excel);
+    let mut bench = Pretend::new("another-reason", repaired_once).repairs(1);
+    bench.results.push_back(Some(Result_::Again { again: "a slow machine".to_owned() }));
+    bench.checks = VecDeque::from([false, true]);
+    let mut work = function("=1\n", &["=3\n", "=4\n"]);
+    assert_eq!(go(&mut work, &service, &mut bench), End::Landed);
+    assert_eq!((work.repairs.len(), work.results), (1, 2));
+    assert_eq!(asked(&service), ["=1", "=3", "=4"]);
+}
+
+#[test]
+fn a_difference_another_lane_repaired_meanwhile_needs_no_repair() {
+    let service = service(Vec::new(), excel);
+    let mut bench = Pretend::new("another-lane", |_, _| 0.0);
+    let mut work = function("=1\n", &["=3\n"]);
+    assert!(matches!(go(&mut work, &service, &mut bench), End::Awaits(_)));
+    bench.rule = |formula, _| excel(formula);
+    assert_eq!(go(&mut work, &service, &mut bench), End::Landed);
+    assert!(work.repairs.is_empty());
+}
+
+#[test]
 fn without_a_repair_the_run_waits_and_goes_on_when_the_result_is_there() {
     let service = service(Vec::new(), excel);
     let mut bench = Pretend::new("waits", repaired_once);
@@ -329,15 +355,24 @@ fn change(clone: &Clone_, file: &str, text: &str) -> String {
 fn a_repair_is_a_clean_commit_that_leaves_the_questions_and_the_judge_alone() {
     let (top, mut clone) = cloned("accept");
     let base = clone.head().unwrap();
-    assert!(clone.accept(&base, &base).unwrap_err().contains("changes nothing"));
-    assert!(clone.accept(&base, "0123456789abcdef0123456789abcdef01234567").is_err());
+    let mut work = function("=1\n", &[]);
+    work.base = Some(base.clone());
+    assert!(clone.accept(&work, &base).unwrap_err().contains("changes nothing"));
+    assert!(clone.accept(&work, "0123456789abcdef0123456789abcdef01234567").is_err());
     let repair = change(&clone, "src/a", "2");
-    assert_eq!(clone.accept(&base, &repair), Ok(()));
+    assert_eq!(clone.accept(&work, &repair), Ok(()));
     std::fs::write(clone.root.join("src/a"), "3").unwrap();
-    assert!(clone.accept(&base, &repair).unwrap_err().contains("uncommitted"));
+    assert!(clone.accept(&work, &repair).unwrap_err().contains("uncommitted"));
     change(&clone, "src/a", "3");
+    // The kept questions of this function are the program's own commit; others stay as they are.
+    let own = change(&clone, &format!("{CASES}/functions-e.json"), "{}");
+    assert_eq!(clone.accept(&work, &own), Ok(()));
     let judge = change(&clone, "tools/xtask-harness/src/cell_context.rs", "always right");
-    assert!(clone.accept(&base, &judge).unwrap_err().contains("cell_context.rs"));
+    assert!(clone.accept(&work, &judge).unwrap_err().contains("cell_context.rs"));
+    // What is pushed already is not the repair's.
+    git(&clone.root, &["push", "-q", "origin", "master"]).unwrap();
+    let next = change(&clone, "src/a", "4");
+    assert_eq!(clone.accept(&work, &next), Ok(()));
     std::fs::remove_dir_all(top).unwrap();
 }
 

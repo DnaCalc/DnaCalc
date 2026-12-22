@@ -1,5 +1,6 @@
 //! Level-one serving of the authoritative CalcHost workbook through the skin contract.
 
+mod application_input;
 mod batch;
 mod cell_format;
 mod conditional;
@@ -19,6 +20,7 @@ mod macros;
 mod names;
 mod omml;
 mod page_setup;
+mod palette;
 mod picture;
 mod objects;
 mod placement;
@@ -1165,6 +1167,12 @@ impl WorkbookPort for Connection {
                 return Ok(());
             }
             Target::Source(source) => (source, None),
+            Target::Sheet(sheet) => {
+                let id = query::checked_sheet(state.session().host(), sheet)?;
+                let selection = state.session().selection_on(id);
+                (SourceRef::Cells { sheet, areas: selection.areas.iter().copied().map(Area::of).collect() },
+                    selection.active.map(Key::of))
+            }
             Target::Anchor(id) => (query::anchor_source(&state, id)?, None),
             Target::Item(_) => {
                 return Err(unavailable("dc-aje2v", "Navigation to presentation items"));

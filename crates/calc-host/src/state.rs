@@ -882,6 +882,11 @@ impl HostState {
         }))
     }
 
+    /// The sheet the workbook was saved on.
+    pub(crate) fn saved_active_sheet(&self) -> Option<SheetId> {
+        self.loaded.active_sheet()
+    }
+
     /// The chart sheet selected in the saved workbook view, when it is visible.
     pub fn saved_active_chart(&self) -> Option<SheetId> {
         let id = self.loaded.active_sheet()?;

@@ -1,12 +1,13 @@
 //! Classic prints a bounded worksheet snapshot through the same page plan as Page Break Preview.
-use super::{alignment, border_css_with, merged, rgb_css, worksheet_metrics};
+use super::css_text::CssText;
+use super::{alignment, merged, rgb_css, worksheet_metrics};
 use calc_skin::grid::{Key, Sheet};
 use calc_skin::print::{
     HeaderContext, HeaderRun, MAX_PRINT_PAGES, PrintRegion, header_runs, page_header,
 };
 use calc_skin::{
     Coverage, HorizontalAlignment as H, ModelChange, PageMargins, PageOrder, PageOrientation, PageScaling, PageSettings,
-    PrintComments, PrintErrors, RawValue, Refusal, Stamp, ViewId, WorkbookCell,
+    PrintComments, PrintErrors, RawValue, Refusal, Stamp, WorkbookCell,
     WorksheetPrint, address, query,
 };
 use dna_formula_ui::style::styled;
@@ -48,7 +49,7 @@ struct Preview {
     document: RwSignal<Option<(Stamp, Arc<WorksheetPrint>, Scope)>>,
 }
 
-pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 2] {
+pub fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCommand; 2] {
     [
         ViewCommand::new(view, OPEN, "Print…", &["Ctrl+P"], move |_| {
             open(session, Scope::Sheet)
@@ -607,6 +608,11 @@ fn edit_preview(
     Ok(())
 }
 
+/// Whether a print preview is on the stage.
+pub fn is_open(session: Session) -> bool {
+    session.local::<Preview>().document.with_untracked(Option::is_some)
+}
+
 pub fn cancel(session: Session) -> bool {
     let preview = session.local::<Preview>();
     preview
@@ -740,7 +746,6 @@ fn region(
 ) -> impl IntoView + use<> {
     let monochrome = doc.settings.flag("pageSetup", "blackAndWhite", false);
     let rgb = |value| print_color(value, monochrome);
-    let border = |edge| border_css_with(edge, rgb);
     let layout = worksheet_metrics(&doc.geometry);
     let first = region.area.0;
     let last = region.area.1;
@@ -880,10 +885,16 @@ fn region(
             let align = cell.map(|c|c.alignment).unwrap_or_default();
             let horizontal = alignment::horizontal(align.horizontal,cell.map(|c|&c.shown.value));
             let font = cell.map(|c|c.font_effects).unwrap_or_default();
-            let edges = merged::borders(merged::extent(key, slot), cells, |at| {
-                at.2 >= first.2 && at.3 >= first.3 && layout.height(at.2) > 0. && layout.width(at.3) > 0.
-            });
-            let indent = (align.indent>0).then(||format!("{}ch",u32::from(align.indent)*3));
+            let edges = super::borders::Sheet {
+                cells,
+                joined: &|a, b| merged::joined(&slots, &doc.geometry.merges, a, b),
+                column: &|column| layout.width(column), row: &|row| layout.height(row),
+                at: &|row, column| (layout.col_start(column), layout.row_start(row)),
+                shown: &|at| at.2 >= first.2 && at.3 >= first.3 && layout.height(at.2) > 0. && layout.width(at.3) > 0.,
+                color: &rgb,
+            }.paint(merged::extent(key, slot), cells.get(&key).copied());
+            let indent = alignment::indent(align.indent, 1.);
+            let face = cell.and_then(|c| c.face.as_deref());
             let text = cell.map(|c| {
                 if matches!(c.shown.value,RawValue::Error(_)) {
                     match errors {
@@ -899,14 +910,20 @@ fn region(
                 alignment::across_width(key, &cols, cells, &slots, |c| layout.width(c))
             } else { 0. };
             let text_value = cell.is_some_and(|c| !c.wrap_text && matches!(c.shown.value, RawValue::Text(_)));
-            let em = 2. * super::headings::digit(doc.geometry.default_digit_px);
-            let overflow = (text_value && !align.shrink).then(|| {
+            let normal = doc.geometry.normal_face.as_ref();
+            let em = alignment::em(face.or(normal), 1.);
+            let turned = align.rotation != 0 && !text.is_empty();
+            let overflow = (text_value && !align.shrink && !turned).then(|| {
                 alignment::overflow(key, &text, horizontal, piece.is_some(), em, &cols, cells, &slots, |c| layout.width(c))
             }).flatten();
             let overflows = overflow.as_ref().is_some_and(|room| room.left + room.right > 0.);
+            let number = cell.is_some_and(|c| matches!(c.shown.value, RawValue::Number { .. }));
+            let figures = alignment::figures(&text);
             let classes = [
                 alignment::horizontal_class(horizontal),alignment::vertical_class(align.vertical),
                 if across > 0. || overflows {"dna-extend-across "} else {""},
+                if turned {alignment::turned_class(key, align, piece.is_some(), cells)} else {""},
+                if number || (text_value && figures) {"dna-number "} else {""},
                 if font.bold {"dna-font-bold "} else {""},if font.italic {"dna-font-italic "} else {""},
                 if font.underline.is_some() {"dna-font-underline "} else {""}, if font.strikethrough {"dna-font-strike"} else {""},
             ].concat();
@@ -914,7 +931,9 @@ fn region(
             let general = cell.filter(|c| matches!(c.shown.value,RawValue::Number{..})).map(|c| alignment::NumberFit {
                 general: c.general_number, digit: super::headings::digit(doc.geometry.default_digit_px), zoom: 1.,
             });
-            let entry = if across > 0. {
+            let entry = if turned {
+                alignment::turned_text(text, align, false, None)
+            } else if across > 0. {
                 alignment::across_text(text, general, across, false, None)
             } else if !text.is_empty() && (general.is_some() || horizontal==H::Fill || shrink) {
                 alignment::fitted(text,general,horizontal==H::Fill,shrink,false,None)
@@ -937,21 +956,26 @@ fn region(
                         let at = Key(key.0, key.1, row, c);
                         super::Area(at, at)
                     })))?;
-                alignment::incoming(source, &landing, &doc.geometry.merges, em, layout.height(row),
+                alignment::incoming(source, &landing, &doc.geometry.merges, normal, 1., layout.height(row),
                     horizontal == H::Left, source.font_color.map(rgb), |c| layout.width(c))
             });
-            Some(view! {<td class=classes colspan=piece.map(|p|p.columns) rowspan=piece.map(|p|p.rows)
-                style=("--dna-cell-indent",indent) style=("--dna-sheet-cell-fill",cells.get(&key).and_then(|c| c.display_fill()).map(rgb))
-                style:color=cell.and_then(|c| c.font_color).map(rgb)
-                style:border-top=edges.top.map(border) style:border-left=edges.left.map(border)
-                style:border-right=edges.right.map(border) style:border-bottom=edges.bottom.map(border)
-            >{entry}{incoming}</td>})
+            let style = CssText::of([
+                ("--dna-cell-indent", indent),
+                ("--dna-sheet-cell-fill", cells.get(&key).and_then(|c| c.display_fill()).map(rgb)),
+                ("color", cell.and_then(|c| c.font_color).map(rgb)),
+                ("border-right-color", edges.end),
+                ("border-bottom-color", edges.bottom),
+            ]).and(edges.layers).and(face.map(|face| face.css(1., None)));
+            Some(view! {<td class=classes style=style colspan=piece.map(|p|p.columns) rowspan=piece.map(|p|p.rows)>{entry}{incoming}</td>})
         }).collect_view();
         view! { <tr style:height=px(layout.height(row)) style=("--dna-sheet-row",px(layout.height(row)))>{values}</tr> }
     }).collect_view();
+    let digit = super::headings::digit(doc.geometry.default_digit_px);
+    let table_style = CssText(format!("width:{};", px(region.width)))
+        .and(doc.geometry.normal_face.as_ref().map(|face| face.css(1., Some(digit))));
     view! { <div class="dna-print-region" style:left=px(region.x) style:top=px(region.y)>
         {column_labels}{row_labels}
-        <table class:dna-sheet-gridlines-hidden=!grid style:width=px(region.width)>
+        <table class:dna-sheet-gridlines-hidden=!grid style=table_style>
             <colgroup>{widths}</colgroup><tbody>{rows}</tbody>
         </table>
         {drawings}

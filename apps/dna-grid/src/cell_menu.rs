@@ -1,7 +1,7 @@
 //! Context commands for the current worksheet selection.
 
 use super::worksheet_menu::{focus_grid, focus_item_in};
-use calc_skin::{CellFilter, ModelChange, Refusal, ViewId, address, grid::Key};
+use calc_skin::{CellFilter, ModelChange, Refusal, address, grid::Key};
 use dna_kit::{InputMode, Seam, Session, ViewCommand, dialog::Target, dialogs::{hyperlink, review}};
 use leptos::{
     ev::{MouseEvent, PointerEvent},
@@ -433,7 +433,7 @@ fn move_focus(session: Session, next: bool) {
     focus_item_in(COMPONENT, visible[index].0);
 }
 
-pub(super) fn commands(view: &ViewId, session: Session) -> Vec<ViewCommand> {
+pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewCommand> {
     let mut commands = vec![
         ViewCommand::new(
             view,

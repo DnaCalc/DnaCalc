@@ -107,6 +107,8 @@ struct Inner {
     opening: RefCell<Option<OpeningEdit>>,
     notebook_profile: RefCell<Option<ViewId>>,
     passive_views: RefCell<Vec<ViewId>>,
+    layouts: RefCell<BTreeMap<ViewId, crate::view::ViewLayout>>,
+    block_cancels: RefCell<Vec<(String, fn(Session) -> bool)>>,
     after_commit: RefCell<Option<Box<dyn FnOnce(Stamp)>>>,
     type_ahead: TypeAhead,
     macro_view: RefCell<Option<Rc<dyn Fn(ViewRequest)>>>,
@@ -231,6 +233,8 @@ impl Session {
                 opening: RefCell::new(None),
                 notebook_profile: RefCell::new(None),
                 passive_views: RefCell::default(),
+                layouts: RefCell::default(),
+                block_cancels: RefCell::default(),
                 after_commit: RefCell::new(None),
                 type_ahead: TypeAhead::default(),
                 macro_view: RefCell::new(None),
@@ -1515,12 +1519,48 @@ impl Session {
         )
     }
 
+    /// Checks a skin or page declaration against this window's blocks, as the command line checks one
+    /// against the published blocks.
+    pub fn validate_declaration(self, source: &str) -> Result<dna_skin_runtime::skin::Validated, String> {
+        let blocks = self.blocks();
+        dna_skin_runtime::skin::validate_with(source, &blocks)
+    }
+
     /// The first of [`Self::page_faults`] as the message a page shows.
     pub fn validate_page(self, page: &calc_skin::Page) -> Result<(), String> {
         self.page_faults(page).first().map_or(Ok(()), |fault| Err(fault.to_string()))
     }
 
     // Views
+
+    pub(crate) fn install_layout(self, view: ViewId, layout: crate::view::ViewLayout) {
+        self.inner().layouts.borrow_mut().insert(view, layout);
+    }
+
+    /// The layout the view on stage declared. It follows the view.
+    pub fn layout(self) -> crate::view::ViewLayout {
+        self.layout_of(&self.view())
+    }
+
+    /// The layout a view declared; a view that is not registered has placed nothing.
+    pub fn layout_of(self, view: &ViewId) -> crate::view::ViewLayout {
+        self.inner().layouts.borrow().get(view).copied().unwrap_or_default()
+    }
+
+    pub(crate) fn install_block_cancels(self, cancels: Vec<(String, fn(Session) -> bool)>) {
+        self.inner().block_cancels.replace(cancels);
+    }
+
+    /// Closes the innermost thing a stage block of the view on stage has open. False when nothing was open.
+    pub fn cancel_stage(self) -> bool {
+        let layout = self.layout_of(&self.view.get_untracked());
+        let cancels = self.inner().block_cancels.borrow().clone();
+        cancels.into_iter().any(|(block, cancel)| layout.places(&block) && cancel(self))
+    }
+
+    fn stage_blocks(self, view: &ViewId) -> Vec<String> {
+        self.layout_of(view).stage.iter().map(|block| (*block).to_owned()).collect()
+    }
 
     pub(crate) fn install_opening_views(self, views: Vec<Rc<dyn View>>) {
         let inner = self.inner();
@@ -1616,9 +1656,11 @@ impl Session {
         let summary = self.inner().summary.get();
         let view = self.view.get_untracked();
         let mode = self.mode_in(&view);
+        let blocks = self.stage_blocks(&view);
         self.peek(|client| Context {
             view,
             mode,
+            blocks,
             component: None,
             read_only: summary.is_some_and(|watch| match client.read(watch) {
                 Live::Ready(answer) => answer.body.capabilities.read_only,
@@ -1898,8 +1940,10 @@ impl Session {
         let workbook = skin.map(|_| self.peek(Client::stamp).map(|stamp| stamp.workbook)
             .ok_or("Open a workbook to try on a skin")).transpose()?;
         let (commands, keymap) = self.skin_layer(skin)?;
+        let classic = ViewId("classic".into());
         let departures = keymap.departures(&Context {
-            view: ViewId("classic".into()), mode: InputMode::Ready, read_only: false, component: None,
+            blocks: self.stage_blocks(&classic), view: classic, mode: InputMode::Ready, read_only: false,
+            component: None,
         }).len();
         *inner.commands.borrow_mut() = commands;
         *inner.keymap.borrow_mut() = keymap;
@@ -1945,8 +1989,10 @@ impl Session {
         mode: InputMode,
     ) -> Result<Option<(CommandId, String)>, String> {
         let (commands, keys) = self.skin_layer(Some(skin))?;
+        let classic = ViewId("classic".into());
         let context = Context {
-            view: ViewId("classic".into()),
+            blocks: self.stage_blocks(&classic),
+            view: classic,
             mode,
             read_only: false,
             component: None,

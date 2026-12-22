@@ -73,6 +73,8 @@ pub enum Target {
     ExtendToBoundary(SheetBoundary),
     /// Leave object mode and reveal the window's underlying selection, including its active cell.
     ReturnToCells,
+    /// A worksheet, with the cells it last had selected or was saved with. Sent from contract 1.6 on.
+    Sheet(Sheet),
 }
 
 /// Both identities must resolve to the same source before a binding can write.

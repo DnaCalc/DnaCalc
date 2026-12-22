@@ -85,6 +85,7 @@ impl Page {
         });
         let mut registry = Registry::default();
         install(&mut registry);
+        dna_grid::stage::install_blocks(&mut registry);
         dna_shell::workbook::install_blocks(&mut registry);
         dna_shell::workbook::install(&registry, session);
         let page = Self {

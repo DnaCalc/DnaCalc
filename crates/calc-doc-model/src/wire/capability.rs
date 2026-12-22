@@ -581,6 +581,9 @@ impl WireOp {
             WorkbookOp::SetIteration(_) => {
                 unreachable!("encode_batch refuses the iteration settings before it reaches here")
             }
+            WorkbookOp::SetTabColor { .. } => {
+                unreachable!("tab colors are refused before version 1 encoding")
+            }
             WorkbookOp::SetPageSetup { .. } => {
                 unreachable!("page setup is refused before version 1 encoding")
             }

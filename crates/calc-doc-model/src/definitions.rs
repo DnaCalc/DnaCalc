@@ -420,6 +420,8 @@ pub struct Definitions {
     review: BTreeMap<SheetId, Vec<crate::ReviewNote>>,
     links: BTreeMap<SheetId, Vec<crate::ReviewLink>>,
     page_setups: BTreeMap<SheetId, crate::PageSetup>,
+    /// Sheet tab colors. A sheet without an entry has No Color.
+    tab_colors: BTreeMap<SheetId, crate::StyleColor>,
     charts: BTreeMap<SheetId, std::sync::Arc<[crate::Chart]>>,
     shapes: BTreeMap<SheetId, std::sync::Arc<[crate::Shape]>>,
     controls: BTreeMap<SheetId, std::sync::Arc<[crate::FormControl]>>,
@@ -498,6 +500,21 @@ impl Definitions {
         } else {
             self.page_setups.insert(sheet, setup);
         }
+        self
+    }
+
+    /// The color of the sheet's tab as the file states it, or `None` for No Color.
+    pub fn tab_color(&self, sheet: SheetId) -> Option<&crate::StyleColor> {
+        self.tab_colors.get(&sheet)
+    }
+    pub fn tab_colors(&self) -> impl Iterator<Item = (SheetId, &crate::StyleColor)> {
+        self.tab_colors.iter().map(|(sheet, color)| (*sheet, color))
+    }
+    pub fn with_tab_color(mut self, sheet: SheetId, color: Option<crate::StyleColor>) -> Self {
+        match color {
+            Some(color) => self.tab_colors.insert(sheet, color),
+            None => self.tab_colors.remove(&sheet),
+        };
         self
     }
 
@@ -888,6 +905,7 @@ impl Definitions {
             pivots: Default::default(),
             data_model: None,
             page_setups: BTreeMap::new(),
+            tab_colors: BTreeMap::new(),
             validations: BTreeMap::new(),
             scenarios: BTreeMap::new(),
             merges: BTreeMap::new(),
@@ -1123,6 +1141,7 @@ impl Definitions {
             .sheets
             .remove(&sheet);
         self.page_setups.remove(&sheet);
+        self.tab_colors.remove(&sheet);
         if self.styles.runs.iter().any(|r| r.area.sheet() == sheet) {
             let mut styles = (*self.styles).clone();
             styles.runs = styles.runs.without_sheet(sheet);
@@ -1166,6 +1185,7 @@ impl Definitions {
             && self.pivots.tables().next().is_none()
             && self.pivots.caches.caches.is_empty()
             && self.page_setups.is_empty()
+            && self.tab_colors.is_empty()
             && self.validations.is_empty()
             && self.merges.is_empty()
             && self.conditional.is_empty()
@@ -1308,6 +1328,7 @@ impl Definitions {
             .chain(self.scenarios.keys().copied())
             .chain(self.pivots.sheets.keys().copied())
             .chain(self.page_setups.keys().copied())
+            .chain(self.tab_colors.keys().copied())
             .chain(self.axis_layouts.sheets())
             .chain(self.data_tables.iter().map(|table| table.area.sheet()))
             .chain(
