@@ -7,7 +7,7 @@ use crate::{Allow, Editor, HostState, ProtectSheet, ProtectedEdit, ProtectionRef
 
 const OWNER: &str = "dc-9b7zd";
 /// Protecting the workbook's structure.
-const BOOK_OWNER: &str = "dc-7z17s";
+const BOOK_OWNER: &str = "dc-x8cb5";
 /// Allow* arguments, and UserInterfaceOnly on a protected sheet (open).
 const ALLOW_OWNER: &str = "dc-ml3k0";
 
