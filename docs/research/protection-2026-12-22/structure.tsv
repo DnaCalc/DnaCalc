@@ -1,0 +1,83 @@
+case	answer	state after
+protect none	ok	structure=True windows=False
+saved=True protect none again	ok	structure=False windows=False
+protect none then unprotect wrong	ok	structure=False windows=False
+protect none then unprotect ABC	ok	structure=False windows=False
+protect none then unprotect with none	ok	structure=False windows=False
+protect none then unprotect abc	ok	structure=False windows=False
+protect none then unprotect again	ok	structure=False windows=False
+protect structure	ok	structure=True windows=False
+saved=True protect structure again	ok	structure=True windows=False
+protect structure then unprotect wrong	ok	structure=False windows=False
+protect structure then unprotect ABC	ok	structure=False windows=False
+protect structure then unprotect with none	ok	structure=False windows=False
+protect structure then unprotect abc	ok	structure=False windows=False
+protect structure then unprotect again	ok	structure=False windows=False
+protect structure-off	ok	structure=False windows=False
+saved=True protect structure-off again	ok	structure=False windows=False
+protect structure-off then unprotect wrong	ok	structure=False windows=False
+protect structure-off then unprotect ABC	ok	structure=False windows=False
+protect structure-off then unprotect with none	ok	structure=False windows=False
+protect structure-off then unprotect abc	ok	structure=False windows=False
+protect structure-off then unprotect again	ok	structure=False windows=False
+protect windows	ok	structure=False windows=False
+saved=True protect windows again	ok	structure=False windows=False
+protect windows then unprotect wrong	ok	structure=False windows=False
+protect windows then unprotect ABC	ok	structure=False windows=False
+protect windows then unprotect with none	ok	structure=False windows=False
+protect windows then unprotect abc	ok	structure=False windows=False
+protect windows then unprotect again	ok	structure=False windows=False
+protect both	ok	structure=True windows=False
+saved=True protect both again	ok	structure=True windows=False
+protect both then unprotect wrong	ok	structure=False windows=False
+protect both then unprotect ABC	ok	structure=False windows=False
+protect both then unprotect with none	ok	structure=False windows=False
+protect both then unprotect abc	ok	structure=False windows=False
+protect both then unprotect again	ok	structure=False windows=False
+protect password	ok	structure=True windows=False
+saved=True protect password again	ok	structure=True windows=False
+protect password then unprotect wrong	0x800A03EC The password you supplied is not correct. Verify that the CAPS LOCK key is off and be sure to use the correct capitalization.	structure=True windows=False
+protect password then unprotect ABC	0x800A03EC The password you supplied is not correct. Verify that the CAPS LOCK key is off and be sure to use the correct capitalization.	structure=True windows=False
+protect password then unprotect abc	ok	structure=False windows=False
+protect password then unprotect again	ok	structure=False windows=False
+protect password-only	ok	structure=True windows=False
+saved=True protect password-only again	ok	structure=False windows=False
+protect password-only then unprotect wrong	ok	structure=False windows=False
+protect password-only then unprotect ABC	ok	structure=False windows=False
+protect password-only then unprotect abc	ok	structure=False windows=False
+protect password-only then unprotect again	ok	structure=False windows=False
+protect empty-password	ok	structure=True windows=False
+saved=True protect empty-password again	ok	structure=True windows=False
+protect empty-password then unprotect wrong	ok	structure=False windows=False
+protect empty-password then unprotect ABC	ok	structure=False windows=False
+protect empty-password then unprotect with none	ok	structure=False windows=False
+protect empty-password then unprotect abc	ok	structure=False windows=False
+protect empty-password then unprotect again	ok	structure=False windows=False
+protect number	ok	structure=True windows=False
+saved=True protect number again	ok	structure=True windows=False
+protect number then unprotect wrong	0x800A03EC The password you supplied is not correct. Verify that the CAPS LOCK key is off and be sure to use the correct capitalization.	structure=True windows=False
+protect number then unprotect ABC	0x800A03EC The password you supplied is not correct. Verify that the CAPS LOCK key is off and be sure to use the correct capitalization.	structure=True windows=False
+protect number then unprotect 123 as a number	ok	structure=False windows=False
+protect number then unprotect 123 as text	ok	structure=False windows=False
+protect number then unprotect abc	ok	structure=False windows=False
+protect number then unprotect again	ok	structure=False windows=False
+password, then protect with another	ok	structure=True windows=False
+password, then protect structure off	ok	structure=False windows=False
+then unprotect abc	ok	structure=False windows=False
+no password, then protect with one	ok	structure=True windows=False
+then unprotect wrong	ok	structure=False windows=False
+Worksheets.Add	0x800A03EC Unable to get the Add property of the Sheets class	structure=True windows=False
+Charts.Add	0x800A03EC Unable to get the Add property of the Sheets class	structure=True windows=False
+Copy in the book	0x800A03EC Workbook is protected and cannot be changed.	structure=True windows=False
+Move in the book	0x800A03EC Unable to get the Move property of the Worksheet class	structure=True windows=False
+Name	0x800A03EC 0x800A03EC	structure=True windows=False
+Name, the same	0x800A03EC 0x800A03EC	structure=True windows=False
+Visible = hidden	0x800A03EC Unable to set the Visible property of the Worksheet class	structure=True windows=False
+Delete	0x800A03EC Unable to get the Delete property of the Worksheet class	structure=True windows=False
+Tab.Color	0x800A03EC 0x800A03EC	structure=True windows=False
+Range.Value2	ok	structure=True windows=False
+Names.Add	ok	structure=True windows=False
+Worksheet.Protect	ok	structure=True windows=False
+Worksheet.Unprotect	ok	structure=True windows=False
+Copy to a new book	ok structure=False	structure=True windows=False
+Move to a new book	0x800A03EC Unable to get the Move property of the Worksheet class	structure=True windows=False

@@ -1,0 +1,13 @@
+file	workbookProtection	sheetProtection of sheet 1
+book-both.xlsx	<workbookProtection lockStructure="1"/>	-
+book-empty-password.xlsx	<workbookProtection lockStructure="1"/>	-
+book-none.xlsx	<workbookProtection lockStructure="1"/>	-
+book-number.xlsx	<workbookProtection workbookAlgorithmName="SHA-512" workbookHashValue="3CESBFRpNuwA9EZuYqBsHj4MOcXzBThosm8gowzzg/G13+g6QSCKRwEwdhFxwXj4klLh4X9f5FvVKCTqqTsBtA==" workbookSaltValue="A1u+lBuC6WjK5g16SPDQkg==" workbookSpinCount="100000" lockStructure="1"/>	-
+book-password-only.xlsx	<workbookProtection workbookAlgorithmName="SHA-512" workbookHashValue="87dIcJ+1151E99HSAaynGOkpyXibzlVFbrvKcOKWlIi39ywSAbwdOaOmVWJ9zFWoUFAHENmU0CFESPAnK8mXsg==" workbookSaltValue="EYDn6xDDFegbYj0zNqQvvA==" workbookSpinCount="100000" lockStructure="1"/>	-
+book-password.xlsx	<workbookProtection workbookAlgorithmName="SHA-512" workbookHashValue="YVkyTW5Y4uRMYn0tmZbXux2mtJEQYX4N3SP6/nKG630dgwLJth3+qki1jW/zMHN49QDnol0Viy1R+Hj4t+p5Xg==" workbookSaltValue="TtMj09RuDXRG8YTNqkGNjQ==" workbookSpinCount="100000" lockStructure="1"/>	-
+book-structure-off.xlsx	-	-
+book-structure.xlsx	<workbookProtection lockStructure="1"/>	-
+book-windows.xlsx	-	-
+selection-4142.xlsx	-	<sheetProtection algorithmName="SHA-512" hashValue="YEk/Msjt5VYM+26pt20/G43NjaAL7ZU/HT5zzF5Gz7/3VIHOVHPCj5nJ6TuKXYj2e3mhY97w+JdUXbSDi4mSRw==" saltValue="cAQPTIPbqZe90+yWLgB7gQ==" spinCount="100000" sheet="1" objects="1" scenarios="1" selectLockedCells="1" selectUnlockedCells="1"/>
+selection0.xlsx	-	<sheetProtection algorithmName="SHA-512" hashValue="TbhF3i7POZb7QmGiTsh5fTJ8jm5EhZmdM33Er42YpV8ER36CREOkcpwd7mmXQ9ZtEwiSdQE7AwR2OqwwY3RPjQ==" saltValue="t6FCpWzur2F3aJSDj479FA==" spinCount="100000" sheet="1" objects="1" scenarios="1"/>
+selection1.xlsx	-	<sheetProtection algorithmName="SHA-512" hashValue="nEQlvV46DO/T4yysxj98CcwIRpBB/dkB+Q0WxaoqYB7Equ07zPx0N0KKvoLEaBR5PLkFjkunQPaS+6gifbFl+w==" saltValue="5HY8EktyKWmtdwLlrflx/w==" spinCount="100000" sheet="1" objects="1" scenarios="1" selectLockedCells="1"/>
