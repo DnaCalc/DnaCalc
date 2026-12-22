@@ -22216,6 +22216,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-field='conditional.kind'] [value='all']"),
             Action::Choose("[data-field='conditional.format-style']", "Icon Sets"),
             Action::Wait(Check::Rendered("[data-field='conditional.icon-set']", true)),
+            Action::Choose("[data-field='conditional.icon-set']", "3Stars"),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dialog='conditional-new-rule']")),
             Action::Wait(Check::Js("each value has its own icon", "new Set(['A1', 'A2', 'A3'].map(at => \
@@ -22235,6 +22236,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Choose("[data-field='conditional.underline']", "Double"),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Js("one edit", "__dnaProbe().stamp.model === 7")),
+            // Seven digits fit in the column, but not beside the icon (dc-q4i5y).
+            Action::Click("[data-cell=A3]"),
+            Action::Into("formula-bar", "1234567"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "1E+06")),
             Action::Click("[data-cell=C5]"),
         ],
         checks: &[
