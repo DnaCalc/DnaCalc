@@ -90,6 +90,8 @@ pub struct EditSession {
     copied_value: Option<RawValue>,
     evaluated: Option<DraftEvaluation>,
     wrap_on_commit: bool,
+    /// Whether the draft began by typing over the cell, so that a percent cell adds its percent sign.
+    pub over: bool,
     /// The mode Point returns to when the person types again: Enter, or Edit after F2.
     point_from: InputMode,
 }
@@ -435,6 +437,7 @@ impl Client {
                 at: draft.at,
                 text: draft.text.clone(),
                 wrap_on_commit: draft.wrap_on_commit,
+                over: draft.over,
                 copied_value: draft.copied_value.clone(),
             })
             .collect()
@@ -494,7 +497,7 @@ impl Client {
         let Some(stamp) = self.stamp() else {
             return Changes::default();
         };
-        for Draft { at, text, wrap_on_commit, copied_value } in drafts {
+        for Draft { at, text, wrap_on_commit, over, copied_value } in drafts {
             self.held.insert(at, EditSession {
                 at,
                 text,
@@ -510,6 +513,7 @@ impl Client {
                 copied_value,
                 evaluated: None,
                 wrap_on_commit,
+                over,
                 point_from: InputMode::Edit,
             });
         }
@@ -1210,6 +1214,7 @@ impl Client {
             edit.evaluated = None;
             edit.overtype = false;
             edit.wrap_on_commit = false;
+            edit.over = false;
             changes.edit = true;
         }
         changes
@@ -1246,6 +1251,7 @@ impl Client {
         } else {
             self.select_cell(at)
         };
+        let over = text.is_some() && surface == EditSurface::Cell;
         self.edit = Some(EditSession {
             at,
             mode: if text.is_some() {
@@ -1265,6 +1271,7 @@ impl Client {
             copied_value: None,
             evaluated: None,
             wrap_on_commit: false,
+            over,
             point_from: InputMode::Enter,
         });
         changes.edit = true;
@@ -1476,7 +1483,7 @@ impl Client {
             DraftTarget::Cell => (
                 match copied_value {
                     Some(value) => ModelChange::EnterLiteral { at: edit.at, areas: vec![Area(edit.at, edit.at)], value },
-                    None => ModelChange::Enter { at: edit.at, text: edit.text },
+                    None => ModelChange::Enter { at: edit.at, text: edit.text, over: edit.over },
                 },
                 wrapped.then(|| vec![Area(edit.at, edit.at)]),
                 None,
@@ -1488,7 +1495,7 @@ impl Client {
                 (
                     match copied_value {
                         Some(value) => ModelChange::EnterLiteral { at: edit.at, areas: areas.clone(), value },
-                        None => ModelChange::EnterSelection { at: edit.at, areas: areas.clone(), text: edit.text },
+                        None => ModelChange::EnterSelection { at: edit.at, areas: areas.clone(), text: edit.text, over: edit.over },
                     },
                     wrapped.then(|| areas.clone()),
                     Some("Enter Selection".into()),
@@ -2236,11 +2243,11 @@ fn expand_grouped_change(batch: &mut Batch, selection: &Selection, submission: S
     let mut changes = Vec::new();
     for &sheet in &selection.grouped {
         let edit = match change {
-            ModelChange::Enter { at, text } if submission == Submission::Draft && *at == active => {
-                ModelChange::Enter { at: key(sheet, *at), text: text.clone() }
+            ModelChange::Enter { at, text, over } if submission == Submission::Draft && *at == active => {
+                ModelChange::Enter { at: key(sheet, *at), text: text.clone(), over: *over }
             }
-            ModelChange::EnterSelection { at, areas, text } if submission == Submission::Draft && *at == active => {
-                ModelChange::EnterSelection { at: key(sheet, *at), areas: areas_on_sheet(sheet, areas)?, text: text.clone() }
+            ModelChange::EnterSelection { at, areas, text, over } if submission == Submission::Draft && *at == active => {
+                ModelChange::EnterSelection { at: key(sheet, *at), areas: areas_on_sheet(sheet, areas)?, text: text.clone(), over: *over }
             }
             ModelChange::EnterLiteral { at, areas, value } if submission == Submission::Draft && *at == active => {
                 ModelChange::EnterLiteral { at: key(sheet, *at), areas: areas_on_sheet(sheet, areas)?, value: value.clone() }
@@ -2853,7 +2860,7 @@ mod tests {
             expects: Vec::new(),
             selection_seq: None,
             label: Some("Paste".into()),
-            changes: vec![Change::Model(ModelChange::Enter { at: A1, text: "7".into() })],
+            changes: vec![Change::Model(ModelChange::Enter { at: A1, text: "7".into(), over: false })],
         };
         for changed_group in [false, true] {
             let mut client = opened();
@@ -2900,6 +2907,7 @@ mod tests {
             label: None,
             changes: (1..=500).map(|row| Change::Model(ModelChange::Enter {
                 at: Key(0, 0, row, 1), text: "7".into(),
+                over: false,
             })).collect(),
         };
         client.paste_external(batch, Area(A1, A1));

@@ -1125,7 +1125,7 @@ fn prepare_one(
                     edits.push(CellEdit::Set { at, input: CellInput::Logical(!checked) });
                     areas.push(GridArea::cell(at));
                 }
-                ModelChange::Enter { at, text }
+                ModelChange::Enter { at, text, .. }
                 | ModelChange::PasteText { at, text }
                 | ModelChange::EnterStyled { at, text, .. }
                 | ModelChange::RewriteFormula {
@@ -1154,6 +1154,10 @@ fn prepare_one(
                         ModelChange::EnterStyled { .. } | ModelChange::PasteText { .. } => {
                             state.session().prepare_pasted(at, text).map_err(|error| entry_refusal(at, error))?
                         }
+                        ModelChange::Enter { over: true, .. } => {
+                            let session = state.session();
+                            prepare_typed(&session, at, &session.typed_over(at, text))?
+                        }
                         _ => prepare_typed(&state.session(), at, text)?,
                     };
                     if let ModelChange::EnterStyled { style, .. } = change {
@@ -1181,10 +1185,15 @@ fn prepare_one(
                         return Err(invalid("The selection must contain the draft's cell on the same worksheet"));
                     }
                     let entries = match change {
-                        ModelChange::EnterSelection { text, .. } => state.session().prepare_typed(at, text, &targets).map(|entry| {
-                            typed.push(entry.clone());
-                            entry.edits
-                        }),
+                        ModelChange::EnterSelection { text, over, .. } => {
+                            let session = state.session();
+                            // The cell typed in decides for the whole selection.
+                            let text = if *over { session.typed_over(at, text) } else { text.into() };
+                            session.prepare_typed(at, &text, &targets).map(|entry| {
+                                typed.push(entry.clone());
+                                entry.edits
+                            })
+                        }
                         ModelChange::EnterLiteral { value, .. } => {
                             state.session().prepare_literal_entries(at, literal_input(value)?, &targets)
                         }

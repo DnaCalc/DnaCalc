@@ -1329,7 +1329,7 @@ mod tests {
             port.commit(Batch {
                 id: sequence.get().to_string(),
                 workbook: None, base: None, expects: vec![], selection_seq: None, label: None,
-                changes: vec![Change::Model(ModelChange::Enter { at: at(row), text: text.into() })],
+                changes: vec![Change::Model(ModelChange::Enter { at: at(row), text: text.into(), over: false })],
             }).unwrap();
             settle();
         };
@@ -1414,7 +1414,7 @@ mod tests {
                     expects: vec![],
                     selection_seq: None,
                     label: None,
-                    changes: vec![Change::Model(ModelChange::Enter { at, text: value.into() })],
+                    changes: vec![Change::Model(ModelChange::Enter { at, text: value.into(), over: false })],
                 }).unwrap();
                 while host.advance() {}
             };
@@ -1641,6 +1641,7 @@ mod tests {
             changes: vec![Change::Model(ModelChange::Enter {
                 at: Key(orders.0, orders.1, 10_483, 4),
                 text: "Paid".into(),
+                over: false,
             })],
         })
         .unwrap();

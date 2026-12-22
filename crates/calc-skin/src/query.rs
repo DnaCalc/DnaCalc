@@ -463,6 +463,9 @@ pub struct FormulaFacts {
     /// The cell's entry as the formula bar shows it.
     pub input: String,
     pub formula: bool,
+    /// Whether the cell shows percentages: a number typed over it gets a percent sign. New in 1.26.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub percent: bool,
     pub precedents: Vec<Area>,
     /// The exact entry used as the precondition for a formula rewrite.
     #[serde(default, skip_serializing_if = "Option::is_none")]

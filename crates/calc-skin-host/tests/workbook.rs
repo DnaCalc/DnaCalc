@@ -102,6 +102,7 @@ fn enter(at: Key, text: &str) -> Change {
     Change::Model(ModelChange::Enter {
         at,
         text: text.into(),
+        over: false,
     })
 }
 
@@ -3418,7 +3419,7 @@ fn dc_w8t2e__a_validation_choice_is_typed_or_copied_as_in_excel() {
         let RawValue::Text(units) = choice else { panic!("a typed list has text items") };
         let key = at(row as u32 + 1, 1);
         let entered = String::from_utf16(units).unwrap();
-        operator.commit(revised(row as u64 + 10, stamp(), ModelChange::Enter { at: key, text: entered })).unwrap();
+        operator.commit(revised(row as u64 + 10, stamp(), ModelChange::Enter { at: key, text: entered, over: false })).unwrap();
     }
     while host.advance() {}
     // 1/2 is 2 January of the clock's year.
@@ -3432,7 +3433,7 @@ fn dc_w8t2e__a_validation_choice_is_typed_or_copied_as_in_excel() {
             assert_eq!(session.host().number_format(cell).map(|code| code.replace("dd", "d")), Some(format.into()));
         }
     });
-    let outside = |id, words: &str| operator.commit(revised(id, stamp(), ModelChange::Enter { at: at(9, 1), text: words.into() }));
+    let outside = |id, words: &str| operator.commit(revised(id, stamp(), ModelChange::Enter { at: at(9, 1), text: words.into(), over: false }));
     assert!(matches!(outside(30, "5"), Err(Refusal::Validation { .. })));
     assert!(matches!(outside(31, "FALSE"), Err(Refusal::Validation { .. })));
 
@@ -8334,7 +8335,7 @@ fn the_status_bar_figures_count_cells_and_sum_numbers() {
     let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
     for (row, text) in [(1, "1"), (2, "2"), (3, "text"), (4, "=A1+A2*2.5")] {
         let id = u64::from(row);
-        operator.commit(revised(id, stamp(), ModelChange::Enter { at: at(row, 1), text: text.into() })).unwrap();
+        operator.commit(revised(id, stamp(), ModelChange::Enter { at: at(row, 1), text: text.into(), over: false })).unwrap();
     }
     let stats = ask(&operator, query::SelectionStatsOf { areas: vec![Area(at(1, 1), at(6, 1))] });
     assert_eq!((stats.count, stats.numbers, stats.errors), (4, 3, false));
@@ -8408,6 +8409,32 @@ fn dc_g0n31__typed_pasted_and_replaced_texts() {
     operator.commit(revised(4, stamp, ModelChange::Replace { scope, options, replacement: "1:30".into(), only: None })).unwrap();
     while host.advance() {}
     assert_eq!(shown(5), "1:30");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_r6b20__a_number_typed_over_a_percent_cell_is_a_percentage() {
+    let locale = calc_host::FormatProfile::for_culture("en-US");
+    let (host, sheet) = workbook_with_options(HostOptions { locale, ..HostOptions::default() });
+    let operator = port(&host);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    operator.commit(batch(1, (1..=4).map(|row| enter(at(row), "50%")).collect())).unwrap();
+    while host.advance() {}
+    assert!(ask(&operator, query::Formula { at: at(1) }).percent);
+    assert!(!ask(&operator, query::Formula { at: at(9) }).percent);
+    let over = |at, text: &str| Change::Model(ModelChange::Enter { at, text: text.into(), over: true });
+    // Typed over the cell, entered from F2, and typed over a General cell.
+    operator.commit(batch(2, vec![over(at(1), "7"), enter(at(2), "7"), over(at(9), "7")])).unwrap();
+    // Ctrl+Enter: the cell typed in decides for the others too.
+    operator.commit(batch(3, vec![Change::Model(ModelChange::EnterSelection {
+        at: at(3), areas: vec![Area(at(3), at(5))], text: "8".into(), over: true,
+    })])).unwrap();
+    while host.advance() {}
+    let cells = ask(&operator, query::Cells { interest: Interest::Area(Area(at(1), at(9))) }).cells;
+    let shown = cells.iter().map(|cell| (cell.at.2, cell.text.as_str())).collect::<Vec<_>>();
+    assert_eq!(shown, [(1, "7%"), (2, "700%"), (3, "8%"), (4, "8%"), (5, "8%"), (9, "7")]);
+    let refused = operator.commit(batch(4, vec![over(at(1), "-5-")]));
+    assert!(refused.is_err(), "{refused:?}");
 }
 
 /// The formula bar and F2 show a date, a time and a percentage as text that reads back as the same number (dc-7xbin).

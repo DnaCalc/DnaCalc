@@ -248,7 +248,7 @@ fn dc_ci23s__escape_away_from_a_field_keeps_its_draft_and_an_open_review_comes_f
         expects: Vec::new(),
         selection_seq: None,
         label: Some("Waiting".into()),
-        changes: vec![Change::Model(ModelChange::Enter { at: page.at(5, 5), text: "1".into() })],
+        changes: vec![Change::Model(ModelChange::Enter { at: page.at(5, 5), text: "1".into(), over: false })],
     });
     page.settle();
     assert!(!matches!(session.seam(), Seam::Idle));

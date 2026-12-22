@@ -54,7 +54,7 @@ enum Kind {
 fn kind(id: u32) -> Option<Kind> {
     Some(match id {
         14..=17 | 22 => Kind::Date,
-        18..=21 | 46 | 47 => Kind::Time,
+        18..=21 | 45..=47 => Kind::Time,
         9 | 10 => Kind::Percent,
         6 | 8 => Kind::Currency,
         11 => Kind::Scientific,
@@ -71,6 +71,19 @@ fn entry_id(format: EntryFormat) -> Option<u32> {
         EntryFormat::Code(code) => (1..=49).find(|&id| builtin_number_format(id) == Some(code)),
         EntryFormat::Currency { decimals } => Some(if decimals { 8 } else { 6 }),
     }
+}
+
+/// Whether a cell of number format `code` shows a percentage.
+pub fn shows_percent(code: &str) -> bool {
+    calc_func::edited_number(code, None) == calc_func::EditedNumber::Percent
+}
+
+/// `typed` as Excel's automatic percent entry completes it in a cell of number format `code`: 5 becomes `5%`, and
+/// `5-` the text `5-%` ([`calc_func::takes_percent_sign`]). `.5`, `(5)` and `$5` stay.
+pub(crate) fn percent_entry<'a>(typed: &'a str, code: Option<&str>) -> std::borrow::Cow<'a, str> {
+    let completed = calc_func::takes_percent_sign(typed)
+        && code.is_some_and(shows_percent);
+    if completed { format!("{typed}%").into() } else { typed.into() }
 }
 
 /// `typed` with the whole part that makes its `n/d` a fraction, for a cell whose number format shows digits:

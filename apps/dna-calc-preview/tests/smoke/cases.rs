@@ -23002,10 +23002,46 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Attr("[data-cell=A1]", "data-filter-header", "true"),
         ],
     },
+    // dc-r6b20: typed-percent-editor.tsv in docs/research/formula-bar-2026-12-23.
+    Case {
+        name: "a number typed over a percent cell shows its percent sign from the first digit, and F2 adds none",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "50%\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "50%")),
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Value("formula-bar", "50%")),
+            Action::Keys("grid", "-"),
+            Action::Wait(Check::Value("[data-cell=A1] [data-dna-editor] textarea", "-")),
+            Action::Wait(Check::Absent("[data-cell=A1] [data-onecalc=automatic-suffix]")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "12.5"),
+            Action::Wait(Check::Js("the cell and the formula bar show -12.5%", "[...document.querySelectorAll('[data-onecalc=highlight]')] \
+                .filter(text => text.textContent.trim() === '-12.5%').length === 2")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "%"),
+            Action::Wait(Check::Value("[data-cell=A1] [data-dna-editor] textarea", "-12.5%")),
+            Action::Wait(Check::Absent("[data-cell=A1] [data-onecalc=automatic-suffix]")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "-13%")),
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Value("formula-bar", "-12.5%")),
+            Action::Keys("grid", "7\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "7%")),
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Value("formula-bar", "7%")),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "\u{e003}"),
+            Action::Wait(Check::Value("[data-cell=A1] [data-dna-editor] textarea", "7")),
+            Action::Wait(Check::Absent("[data-cell=A1] [data-onecalc=automatic-suffix]")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "700%")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 598;
+const DIALOG_CASES: usize = 599;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -27535,4 +27571,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-typed-sign", 595),
     dialog_single_case("classic-view-switches", 596),
     dialog_single_case("protected-filter", 597),
+    dialog_single_case("percent-entry", 598),
 ];

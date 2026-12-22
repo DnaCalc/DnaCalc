@@ -2037,6 +2037,16 @@ fn enable_worksheet_pointing(session: Session, assist: FormulaAssist, references
     });
 }
 
+/// The percent sign Excel shows behind a number typed over a percent cell, from its first digit on. The workbook adds
+/// it when the entry arrives, so it is not part of the draft's text.
+fn show_automatic_percent(session: Session, assist: FormulaAssist) {
+    let percent = Memo::new(move |_| {
+        session.edit().is_some_and(|draft| draft.over && dna_formula_ui::editor::takes_percent_sign(&draft.text))
+            && session.active_entry().is_some_and(|entry| entry.percent)
+    });
+    assist.set_automatic_suffix(Signal::derive(move || percent.get().then_some("%")));
+}
+
 fn formula_bar_pointing(
     session: Session,
     references: PointReferences,
@@ -2049,6 +2059,7 @@ fn formula_bar_pointing(
     });
     let mut assist = FormulaAssist::new(text);
     assist.field = bridge.field;
+    show_automatic_percent(session, assist);
     enable_worksheet_pointing(session, assist, references);
     assist.set_pointing_sheet_names(move || {
         let sheets = session.summary()?.sheets;
@@ -2168,6 +2179,7 @@ fn InlineCellEditor(
     assist.use_part_keymap();
     assist.record_bound_edits();
     column_completion::attach(session, assist);
+    show_automatic_percent(session, assist);
     enable_worksheet_pointing(session, assist, references);
     if let Some(draft) = untrack(|| session.edit()) {
         let at = draft.initial_caret.map_or(draft.text.encode_utf16().count(), |at| at as usize);

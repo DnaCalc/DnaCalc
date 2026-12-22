@@ -187,7 +187,7 @@ impl Bench {
             expects: Vec::new(),
             selection_seq: None,
             label: None,
-            changes: vec![Change::Model(ModelChange::Enter { at: Key(slot, generation, row, column), text: text.into() })],
+            changes: vec![Change::Model(ModelChange::Enter { at: Key(slot, generation, row, column), text: text.into(), over: false })],
         }))
     }
     /// Calculate to the end, as a carrier's loop does.
