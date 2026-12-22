@@ -927,12 +927,22 @@ fn region(
                 view! {<span style:display="block" style:position="relative" style:top=px(top)
                     style:margin-left=px(left) style:margin-right=px(right)>{entry}</span>}.into_any()
             } else { entry };
+            // Text that began on an earlier page goes on over this page's first empty cells.
+            let incoming = alignment::landing(key, &cols, cells, &slots, |c| layout.width(c)).and_then(|landing| {
+                let source = alignment::printed_before(key, cells, |c| layout.width(c) == 0.
+                    || doc.plan.pages.iter().flat_map(|p| &p.regions).any(|r| merged::overlaps(r.area, {
+                        let at = Key(key.0, key.1, row, c);
+                        super::Area(at, at)
+                    })))?;
+                alignment::incoming(source, &landing, &doc.geometry.merges, em, layout.height(row),
+                    horizontal == H::Left, source.font_color.map(rgb), |c| layout.width(c))
+            });
             Some(view! {<td class=classes colspan=piece.map(|p|p.columns) rowspan=piece.map(|p|p.rows)
                 style=("--dna-cell-indent",indent) style=("--dna-sheet-cell-fill",cells.get(&key).and_then(|c| c.display_fill()).map(rgb))
                 style:color=cell.and_then(|c| c.font_color).map(rgb)
                 style:border-top=edges.top.map(border) style:border-left=edges.left.map(border)
                 style:border-right=edges.right.map(border) style:border-bottom=edges.bottom.map(border)
-            >{entry}</td>})
+            >{entry}{incoming}</td>})
         }).collect_view();
         view! { <tr style:height=px(layout.height(row)) style=("--dna-sheet-row",px(layout.height(row)))>{values}</tr> }
     }).collect_view();
