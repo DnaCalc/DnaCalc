@@ -189,5 +189,5 @@ fn the_argument_that_decides_is_excels() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn the_distributions_give_excels_answers() {
-    answers_are_excels(DISTRIBUTIONS, 13_500);
+    answers_are_excels(DISTRIBUTIONS, 14_400);
 }

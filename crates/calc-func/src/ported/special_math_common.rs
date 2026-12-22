@@ -823,15 +823,10 @@ fn bratio_bgrat_checked(
     // dc-i2wk3 / dc-ymjf.2.156). Evaluate Q(b, z) before the `r == 0` check so
     // `go200` `#DIV/0!` propagates and `r == 0` retains `exp(g) * q`.
     let q = if b == 0.5 {
+        // bratio's dispatch gives bgrat no z below 1/4 at b = 1/2: its entries need b0 x0 > 0.49 or x0 >= 0.1.
         let root = crate::ported::excel_numeric::excel_sqrt_staged(z);
-        if root <= 0.5 {
-            // The complement 0.5 + (0.5 - erf) on the x87, each step stored, as the other arms
-            // fold theirs. bratio's dispatch gives bgrat no z below 1/4 at b = 1/2 (its entries need
-            // b0 x0 > 0.49 or x0 >= 0.1), so no answer has shown this arm.
-            gratio_complement(crate::ported::normal_dist_common::erf_approx(root))
-        } else {
-            crate::ported::normal_dist_common::erfc_upper(root)
-        }
+        debug_assert!(root > 0.5);
+        crate::ported::normal_dist_common::erfc_upper(root)
     } else if b == 1.0 {
         crate::ported::excel_numeric::excel_exp(-z)
     } else if z == 0.0 {
@@ -839,27 +834,19 @@ fn bratio_bgrat_checked(
     } else {
         gratio_checked(b, z)?.1
     };
-    let r = if b * z == 0.0 {
+    // The unit shape has no corrections, so its prefactor decides nothing.
+    let r = if b == 1.0 || b * z == 0.0 {
         0.0
     } else {
-        let r0 = if b < 1.0 {
-            // Excel 16.0.20625.20142 (dc-zcdae, lane fbl4): `exp(b ln z - z - GAMMALN(b))` with the
-            // log-gamma stored; the flush edge in `b` sits on the stored logarithm's grid.
-            crate::ported::excel_numeric::excel_beta_bgrat_prefactor(
-                b,
-                z,
-                crate::ported::excel_numeric::gammaln_excel(b),
-            )
-        } else {
-            // The unit shape: `z` times the gamma density at `b`. At a subnormal `z` the density's
-            // division by `z` fails, and the prefactor, below `z`, is zero.
-            crate::ported::beta_gamma_stats_family::gamma_dist_kernel(z, b, 1.0, false)
-                .map_or(0.0, |dens| z * dens)
-        };
+        // Excel 16.0.20625.20142 (dc-zcdae, lane fbl4): `exp(b ln z - z - GAMMALN(b))` with the
+        // log-gamma stored; the flush edge in `b` sits on the stored logarithm's grid.
+        let log_gamma = crate::ported::excel_numeric::gammaln_excel(b);
         // Excel stores a subnormal prefactor as zero (BETA.DIST at b = DBL_MIN, x > 0.95, 20625:
         // dc-j9k.782), at a subnormal shape b too (sweep280 2026-12-17: BETA.DIST(0.99,20,b,TRUE)
         // is 0 for b = 2^-1022, its predecessor and 2^-1023, #DIV/0! at 2^-1026).
-        crate::ported::beta_gamma_stats_family::flush_subnormal(r0)
+        crate::ported::beta_gamma_stats_family::flush_subnormal(
+            crate::ported::excel_numeric::excel_beta_bgrat_prefactor(b, z, log_gamma),
+        )
     };
     if r == 0.0 && (q == 0.0 || !q.is_finite()) {
         // Excel 16.0.20625 (fc8, dc-j9k.676): only a unit shape flushes a normal seed below 2^-970.
