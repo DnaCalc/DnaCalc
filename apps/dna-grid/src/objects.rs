@@ -575,3 +575,27 @@ pub(super) fn layer(
     }
     panes.collect_view().into_any()
 }
+
+/// The kinds of the selected worksheet objects, as a ribbon's contextual tabs name them: `chart`, `picture`,
+/// `shape` (a shape, text box, connector or group) and `control`. Sorted, each once. A name the sheet does not
+/// hold gives nothing.
+pub(super) fn target_kinds(objects: &WorksheetObjects, names: &[String]) -> Vec<String> {
+    let controls = control_ids(objects);
+    let mut kinds = BTreeSet::new();
+    for name in names {
+        let chart = objects.charts.iter().any(|chart| matches!(&chart.source, SourceRef::Object { name: held, .. } if held == name))
+            || objects.hidden_charts.iter().any(|(_, held)| held == name);
+        if chart {
+            kinds.insert("chart");
+        }
+        if objects.controls.iter().any(|control| &control.name == name)
+            || objects.hidden_controls.iter().any(|(_, _, held)| held == name)
+        {
+            kinds.insert("control");
+        }
+        for drawing in objects.drawings.iter().filter(|drawing| &drawing.name == name && !controls.contains(&drawing.id)) {
+            kinds.insert(if drawing.kind == DrawingKind::Picture { "picture" } else { "shape" });
+        }
+    }
+    kinds.into_iter().map(str::to_owned).collect()
+}

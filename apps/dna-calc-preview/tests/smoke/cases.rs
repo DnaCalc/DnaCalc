@@ -21946,10 +21946,33 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the saved toolbar is taken away again", "(localStorage.removeItem('dna.workspace/1'), true)"),
         ],
     },
+    // U2.03 (dc-sei2d), the window's part: the worksheet says what kind of thing is selected, which is what a
+    // ribbon's contextual tabs wait for. The built-in profile names no contextual set yet, so no tab comes up.
+    Case {
+        name: "The worksheet reports a selected picture as the kind contextual tabs wait for",
+        actions: &[
+            Action::Window(1280, 1000),
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/pictures-paint.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "pictures-paint.xlsx")),
+            Action::Wait(Check::Rendered("[data-cell=C3]", true)),
+            Action::Click("[data-cell=C3]"),
+            Action::Wait(Check::Js("cells are no kind", "JSON.stringify(__dnaProbe().selection_targets) === '[]'")),
+            Action::Click("[data-worksheet-picture='Pic PNG crop']"),
+            Action::Wait(Check::Text("mode", "Object")),
+            Action::Wait(Check::Js("the picture is reported", "JSON.stringify(__dnaProbe().selection_targets) === '[\"picture\"]'")),
+            Action::Wait(Check::Absent("[data-ribbon-tab][data-contextual]")),
+            Action::Keys("grid", "\u{e00c}"),
+            Action::Wait(Check::Text("mode", "Ready")),
+        ],
+        checks: &[
+            Check::Js("nothing is reported once the picture is deselected", "JSON.stringify(__dnaProbe().selection_targets) === '[]'"),
+            Check::Js("selecting wrote nothing", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 573;
+const DIALOG_CASES: usize = 574;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -26454,4 +26477,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-paste-office", 570),
     dialog_single_case("file-properties", 571),
     dialog_single_case("quick-access", 572),
+    dialog_single_case("contextual-targets", 573),
 ];
