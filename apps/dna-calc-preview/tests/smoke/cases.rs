@@ -21320,10 +21320,59 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // dc-vaqcu: the loan's app lists its cells; then an app over an add-in function and a circle.
+    Case {
+        name: "Forms maker shows what an app depends on, names an add-in and names a circle",
+        actions: &[
+            Action::WriteCast("Loan"),
+            Action::UploadDownloadTo("Loan.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Loan.xlsx")),
+            Action::Click("[data-command='view.forms']"),
+            Action::Wait(Check::TextContains("app-scope", "from 3 inputs")),
+            Action::Wait(Check::TextContains("[data-dnacalc=app-scope] [data-scope=inputs]", "Loan!B3")),
+            Action::Wait(Check::TextContains("[data-dnacalc=app-scope] [data-scope=obstacles]", "Nothing.")),
+            Action::Wait(Check::TextContains("[data-dnacalc=app-scope] [data-scope=needs]", "Nothing beyond")),
+            Action::Click("[data-command='file.page']"),
+            Action::Click("[data-dnacalc=file-page] [data-command='file.new']"),
+            Action::DiscardReplacement,
+            Action::Click("[data-command='view.classic']"),
+            Action::Click("[data-cell=A1]"),
+            Action::Into("formula-bar", "2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-cell=B1]"),
+            Action::Into("formula-bar", "=_xll.CURVE(A1)"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "=B3+B1"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-cell=B3]"),
+            Action::Into("formula-bar", "=B2*2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-command='view.forms']"),
+            Action::Click("[data-command='forms.create']"),
+            Action::Wait(Check::TextContains("app-scope", "Add a result")),
+            Action::Click("[data-command='view.classic']"),
+            Action::Click("[data-cell=A1]"),
+            Action::Click("[data-command='view.forms']"),
+            Action::Into("[data-dnacalc=forms] form:has([data-command='forms.add-cell']) input", "Tenor"),
+            Action::Click("[data-command='forms.add-cell']"),
+            Action::Click("[data-command='view.classic']"),
+            Action::Click("[data-cell=B2]"),
+            Action::Click("[data-command='view.forms']"),
+            Action::Into("[data-dnacalc=forms] form:has([data-command='forms.add-cell']) input", "Rate"),
+            Action::Click("[data-command='forms.add-cell']"),
+            Action::Wait(Check::TextContains("app-scope", "1 result from 1 input, through 3 formulas")),
+            Action::Wait(Check::TextContains("[data-dnacalc=app-scope] [data-scope=needs]", "An add-in function: CURVE (not loaded here) in Sheet1!B1")),
+            Action::Wait(Check::TextContains("[data-dnacalc=app-scope] [data-scope=obstacles]", "in a circle: Sheet1!B2:B3")),
+            Action::Click("[data-dnacalc=app-scope] [data-scope=needs] [data-command='forms.pick-cell']"),
+            Action::Click("[data-command='view.classic']"),
+        ],
+        checks: &[Check::Value("name-box", "B1")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 561;
+const DIALOG_CASES: usize = 562;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -25816,4 +25865,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-number-font", 558),
     dialog_single_case("own-views", 559),
     dialog_single_case("page-worksheets", 560),
+    dialog_single_case("app-scope", 561),
 ];

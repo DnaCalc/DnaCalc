@@ -540,6 +540,7 @@ pub(crate) fn invalidated(
         WorkbookQuery::InputCandidates { .. } | WorkbookQuery::OutputCandidates { .. } => {
             authored || recalculated
         }
+        WorkbookQuery::CalculationScope { .. } => authored || presentation || recalculated,
         WorkbookQuery::Objects { .. } => authored || recalculated || rtd_changed,
         WorkbookQuery::ChartImage { comparison, .. } => {
             authored || recalculated || rtd_changed || (comparison.is_some() && presentation)
@@ -1213,6 +1214,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         | WorkbookQuery::Structure { .. }
         | WorkbookQuery::OutputCandidates { .. } => Some("Choose a smaller worksheet area"),
         WorkbookQuery::InputCandidates { .. } => Some("Choose a smaller worksheet area or open Forms maker"),
+        WorkbookQuery::CalculationScope { .. } => Some("Show fewer results on the page"),
         WorkbookQuery::Objects { .. } => Some("Choose a sheet with fewer objects or increase the budget"),
         WorkbookQuery::ChartImage { .. } => Some("Choose a chart with fewer points"),
         WorkbookQuery::Deps { .. } => Some("Choose a smaller area or dependency depth"),
@@ -1351,6 +1353,9 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         }
         WorkbookQuery::OutputCandidates { scope } => {
             query::OutputCandidates::encode(&structure::outputs(state, scope, &mut meter)?)?
+        }
+        WorkbookQuery::CalculationScope { inputs, outputs } => {
+            query::CalculationScopeOf::encode(&crate::calculation::scope(state, inputs, outputs, &mut meter)?)?
         }
         WorkbookQuery::Objects { sheet } => {
             query::Objects::encode(&crate::objects::worksheet_objects(host, *sheet, None, &mut meter)?)?

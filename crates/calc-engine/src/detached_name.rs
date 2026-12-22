@@ -278,6 +278,24 @@ impl DetachedFormula {
             .collect()
     }
 
+    /// The areas an authored formula writes, bound as text. The graph holds none for the arguments
+    /// of a call that nothing provides, because the call is compiled as #NAME? without them.
+    pub fn written_areas(inputs: &ModelRoot, at: CellKey) -> Vec<GridArea> {
+        let Some(calc_doc_model::CellInput::Formula(formula)) = inputs.cell(at) else {
+            return Vec::new();
+        };
+        let Ok(text) = String::from_utf16(formula.rendered().utf16_code_units()) else {
+            return Vec::new();
+        };
+        let tree = calc_fml::parse_formula(&text);
+        let anchor = FormulaAnchor::new(at);
+        let catalog = SnapshotCatalog::new(inputs);
+        bind_references(&tree, ReferenceNotation::A1, anchor, &catalog)
+            .into_iter()
+            .filter_map(|site| site.binding.ok()?.instantiate(anchor).ok())
+            .collect()
+    }
+
     /// The literal range, or spill anchor, named by a stable workbook definition.
     /// The second field identifies a spill. Relative or calculated targets have no stable area.
     pub fn stable_name_source(inputs: &ModelRoot, id: NameId) -> Option<(GridArea, bool)> {
