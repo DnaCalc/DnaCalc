@@ -154,9 +154,11 @@ pub(super) fn mount(
             field.apply();
         }>
             <label><strong>{label}</strong>{move || field.render(editor.get())}</label>
-            <Show when=move || field.focused.get()>
-                <small>{move || format!("Model change · {}", bound.get_value().address)}</small>
-            </Show>
+            // The line keeps its place without focus: leaving the field for the page's Apply button must
+            // not move the button from under the pointer.
+            <small style:visibility=move || if field.focused.get() { "visible" } else { "hidden" }>
+                {move || format!("Model change · {}", bound.get_value().address)}
+            </small>
             {move || input.error(session, &bound.get_value(), at).map(|error| view! {
                 <p class="dna-page-error" role="alert">{error}</p>
             })}

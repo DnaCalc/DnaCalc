@@ -104,6 +104,12 @@ fn dc_95izh__a_locked_app_window_offers_nothing_else() {
         assert!(!state.enabled && state.reason.is_some(), "{command}");
         assert!(session.search("").iter().all(|spec| spec.id.as_str() != command), "{command}");
     }
+    // Forms maker's own commands have gone with it, so no page is made from here.
+    assert!(!session.offers_command("view.forms"));
+    let before = session.stamp();
+    assert!(session.command("forms.create").is_err());
+    page.settle();
+    assert_eq!(session.stamp(), before);
     page.press("Alt+Shift+1", Focus::Stage);
     session.show(ViewId("classic".into()));
     assert_eq!(session.view().0, "app");

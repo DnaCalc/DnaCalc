@@ -38,10 +38,15 @@ pub(super) fn is_selected(session: Session, document: DocId, part: &str) -> bool
     selected(session, document).is_some_and(|selection| selection.part == part)
 }
 
+/// Makes a control the one whose properties are open.
+pub(super) fn choose(session: Session, workbook: WorkbookId, document: DocId, part: String) {
+    selection(session).set(Some(Selection { workbook, document, part }));
+}
+
 pub(super) fn commands(state: State, view: &ViewId) -> Vec<ViewCommand> {
     let session = state.session;
     let _ = selection(session);
-    let choose = ViewCommand::new(view, SELECT, "Select a control", &[], move |invocation| {
+    let select = ViewCommand::new(view, SELECT, "Select a control", &[], move |invocation| {
         let id = invocation
             .args
             .as_str()
@@ -52,11 +57,7 @@ pub(super) fn commands(state: State, view: &ViewId) -> Vec<ViewCommand> {
             .ok_or_else(|| "Open a workbook first.".to_owned())?
             .workbook;
         path_of(&page, id)?;
-        selection(session).set(Some(Selection {
-            workbook,
-            document: doc,
-            part: id.into(),
-        }));
+        choose(session, workbook, doc, id.into());
         Ok(())
     })
             .args(dna_kit::commands::Args::Any);
@@ -195,7 +196,7 @@ pub(super) fn commands(state: State, view: &ViewId) -> Vec<ViewCommand> {
         },
     ).when("writable");
     vec![
-        choose,
+        select,
         label,
         shift("forms.move-part-up", "Move control earlier", -1),
         shift("forms.move-part-down", "Move control later", 1),
