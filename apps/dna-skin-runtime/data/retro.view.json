@@ -414,7 +414,7 @@
                 "kind": "button",
                 "label": "Allow Users to Edit Ranges…",
                 "mnemonic": "A",
-                "unavailable": {"owner": "dc-7z17s", "reason": "DNA Calc does not have this yet."}
+                "unavailable": {"owner": "dc-x8cb5", "reason": "DNA Calc does not have this yet."}
               },
               {
                 "id": "tools.protection.protect-workbook",
