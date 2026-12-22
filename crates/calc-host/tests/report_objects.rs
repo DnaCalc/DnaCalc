@@ -556,7 +556,7 @@ fn elements(xml: &str) -> Vec<String> {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_piw0__q10_an_empty_macro_chart_saves_as_excel_wrote_it() {
-    let mut book = open(aptos_narrow_package());
+    let mut book = open(calc_host::blank_package());
     let sheet = book.host().sheets()[0].id();
     command(&mut book, |b| WorkbookCommand::ChartCreateEmpty {
         sheet,
@@ -641,7 +641,7 @@ fn series_elements_with(xml: &str, caches: bool) -> Vec<String> {
 
 /// The chart part a macro-made column chart over A1:C3 (the Q0 report data) is saved as.
 fn q0_chart_xml() -> String {
-    let mut book = open(aptos_narrow_package());
+    let mut book = open(calc_host::blank_package());
     let sheet = book.host().sheets()[0].id();
     for (address, text) in [
         ("A1", "Region"),
@@ -710,7 +710,7 @@ fn dc_piw0_9__series_caches_are_what_excel_wrote() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_piw0_9__series_caches_follow_the_cells_at_save() {
-    let mut book = open(aptos_narrow_package());
+    let mut book = open(calc_host::blank_package());
     let sheet = book.host().sheets()[0].id();
     for (address, text) in [
         ("A1", "Region"),
@@ -822,7 +822,7 @@ fn dc_piw0_10__q17_series_children_follow_the_chart_type() {
         ("pie", include_str!("fixtures/excel-q17/chart7.xml")),
         ("doughnut", include_str!("fixtures/excel-q17/chart9.xml")),
     ] {
-        let mut book = open(aptos_narrow_package());
+        let mut book = open(calc_host::blank_package());
         let sheet = book.host().sheets()[0].id();
         for (address, text) in [
             ("A1", "Region"),
@@ -900,54 +900,18 @@ fn dc_piw0_10__q17_series_children_follow_the_chart_type() {
 #[path = "../../calc-doc/tests/cdoc_m1_1_support/mod.rs"]
 mod existing_wire_support;
 
-/// The blank workbook with Excel's current default font (Aptos Narrow 11, as Excel 16 writes a
-/// new workbook's styles part, Q9), which sets the default column and row sizes.
-fn aptos_narrow_package() -> Vec<u8> {
-    let blank = calc_host::blank_package();
-    let archive = existing_wire_support::parse_zip(&blank);
-    let entries = archive
-        .entries
-        .iter()
-        .map(|entry| {
-            let payload = entry.payload(&blank);
-            if entry.name == "xl/styles.xml" {
-                let bytes = if entry.method == 0 {
-                    payload.to_vec()
-                } else {
-                    miniz_oxide::inflate::decompress_to_vec(payload).unwrap()
-                };
-                let xml = String::from_utf8(bytes)
-                    .unwrap()
-                    .replace("<name val=\"Calibri\"/>", "<name val=\"Aptos Narrow\"/>");
-                assert!(xml.contains("Aptos Narrow"));
-                existing_wire_support::RawEntry::stored(&entry.name, xml.as_bytes())
-            } else if entry.method == 0 {
-                existing_wire_support::RawEntry::stored(&entry.name, payload)
-            } else {
-                existing_wire_support::RawEntry::deflated(
-                    &entry.name,
-                    payload,
-                    entry.size,
-                    entry.crc32,
-                )
-            }
-        })
-        .collect::<Vec<_>>();
-    existing_wire_support::build_zip(&entries)
-}
-
 /// dc-rlkcm (normal-mode Excel build 20527, 96 DPI; UI30, dw2 `om.json`, dw3
 /// `dw3-spark-weights.xlsx`): both Aptos Narrow 11 and Calibri 11 default columns are 64 px =
 /// 48 pt (7 px digit width, 8.43 characters) and default rows 15 pt (20 px).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_zaj7__q9_default_column_and_row_follow_the_default_font() {
-    let aptos = open(aptos_narrow_package());
+    let aptos = open(calc_host::blank_package());
     let sheet = aptos.host().sheets()[0].id();
     assert_eq!(aptos.host().column_left(sheet, 1), 48.0);
     assert_eq!(aptos.host().column_left(sheet, 4), 192.0);
     assert_eq!(aptos.host().row_top(sheet, 1), 15.0);
-    let calibri = open(calc_host::blank_package());
+    let calibri = open(super::round_trip::calibri_package());
     let sheet = calibri.host().sheets()[0].id();
     assert_eq!(calibri.host().column_left(sheet, 1), 48.0);
     assert_eq!(calibri.host().row_top(sheet, 1), 15.0);
@@ -3895,7 +3859,7 @@ fn dc_zjsg_5__a_connector_follows_the_stored_shape_it_is_glued_to() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dw5_dc_rlkcm__aptos_narrow_default_column_width_matches_excel_48pt_and_elbow_reroute() {
-    let mut book = open(aptos_narrow_package());
+    let mut book = open(calc_host::blank_package());
     let sheet = book.host().sheets()[0].id();
     shape(
         &mut book,
