@@ -157,11 +157,36 @@ pub enum Refusal {
     Irreversible {
         reason: String,
     },
+    /// The envelope's framing stamp is not [`crate::SCHEMA_VERSION`].
     SchemaMismatch {
         expected: u32,
         received: u32,
     },
     Transport(String),
+    /// A request arrived before [`crate::WorkbookRequest::Hello`]. The host speaks `major.minor`.
+    /// A page that gets this is older than its host and should be reloaded.
+    HelloRequired {
+        major: u32,
+        minor: u32,
+    },
+    /// The two sides speak different contract majors.
+    ContractMismatch {
+        expected: u32,
+        received: u32,
+    },
+    /// The message holds a variant this connection did not negotiate: it needs contract minor
+    /// `minor` and, when named, `feature`.
+    NotNegotiated {
+        what: String,
+        minor: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        feature: Option<String>,
+    },
+    /// An answer or input for a surface was not taken, and resumed nothing.
+    SurfaceRefused {
+        id: crate::SurfaceId,
+        why: crate::SurfaceFault,
+    },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -169,6 +194,21 @@ pub struct Capabilities {
     pub read_only: bool,
     pub supported: Vec<Capability>,
     pub platform_reserved_chords: Vec<String>,
+    /// Who the connection acts as, from the host's `connect`. Absent where no connection is
+    /// described, as in [`WorkbookSummary`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<crate::Origin>,
+    /// What the connection may do with a change, from the host's `connect`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub write: Option<WritePolicy>,
+}
+
+impl Refusal {
+    /// Whether the refusal means the page and its host are different builds, so reloading the
+    /// page is the way forward.
+    pub fn offers_reload(&self) -> bool {
+        matches!(self, Self::SchemaMismatch { .. } | Self::HelloRequired { .. } | Self::ContractMismatch { .. })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1627,6 +1667,11 @@ pub enum Operation {
     /// Capture areas that pack into one rectangle, or the same rectangle on
     /// grouped worksheets (one area per sheet, active sheet first).
     CopyAreas { workbook: WorkbookId, copy: u64, from: Vec<Area> },
+    /// Mark one rectangle as cut, numbered with the page's copies, so that macros and other faces see it. The page
+    /// moves the cells itself with [`ModelChange::MoveRange`]. The mark ends with the next change to the workbook.
+    CutCells { workbook: WorkbookId, copy: u64, from: Area },
+    /// End the marked copy or cut, whoever made it. The page can still paste its own last copy.
+    ClearCopyMark { workbook: WorkbookId },
     /// Pin the current publication for these page bindings without editing the workbook.
     PinBaseline { expected: Stamp, bounds: Vec<Bound>, budget: Budget },
 }
@@ -1642,9 +1687,11 @@ pub enum Event {
     TryOn(LookOffer),
     /// `Application.StatusBar` changed (text, or `None` for the default status); the runtime's application channel.
     StatusBar { text: Option<String> },
-    /// The marked copy (the marching ants) changed: a macro's `Range.Copy`/`Cut`, a page's Copy, or nothing marked
-    /// any more (`None`). The runtime's clipboard is the one owner.
+    /// The marked copy (the marching ants) changed: a macro's `Range.Copy`/`Cut`, a page's Copy or Cut, or nothing
+    /// marked in this workbook any more (`None`). The runtime's clipboard is the one owner.
     CopyMark { mark: Option<CopyMarkArea> },
+    /// Whether a debugger can attach and where a macro is stopped (`surfaces`).
+    Debug(crate::DebugFacts),
 }
 
 /// The area a copy or cut marked, in 1-based rows and columns.
@@ -1656,6 +1703,9 @@ pub struct CopyMarkArea {
     pub bottom: u32,
     pub right: u32,
     pub cut: bool,
+    /// The number this connection gave the copy or cut, when it made it. `None` for anyone else's.
+    #[serde(default)]
+    pub copy: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

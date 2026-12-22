@@ -195,6 +195,8 @@ fn replays(operation: &Operation) -> Option<bool> {
         | Operation::Propose(_)
         | Operation::TryOn { .. }
         | Operation::CancelCalculation
+        | Operation::CutCells { .. }
+        | Operation::ClearCopyMark { .. }
         | Operation::PinBaseline { .. } => return None,
     })
 }
@@ -416,6 +418,8 @@ fn operation_label(operation: &Operation) -> &'static str {
         Operation::StepWorksheetZoom { .. } | Operation::SetWorksheetZoom { .. } => "Worksheet zoom",
         Operation::ToggleFreezePanes { .. } | Operation::FreezeLeadingBand { .. } => "Freeze Panes",
         Operation::CopyCells { .. } | Operation::CopyAreas { .. } => "Copy",
+        Operation::CutCells { .. } => "Cut",
+        Operation::ClearCopyMark { .. } => "Clear copy mark",
         Operation::PinBaseline { .. } => "Baseline",
     }
 }

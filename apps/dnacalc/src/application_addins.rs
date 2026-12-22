@@ -103,7 +103,7 @@ impl VbaAddins {
         let grant = calc_host_vba::ProjectGrant::trust_all(&by, policy);
         let location = placement.context().files()
             .and_then(|files| files.windows_path(&canonical))
-            .unwrap_or_else(|| excel_path(&canonical));
+            .unwrap_or_else(|| calc_host_vba::excel_path(&canonical));
         let addin = calc_host_vba::VbaAddin::prepare(placement, &name, &location, bytes, &grant, steps)
             .map_err(|why| format!("{path}: {why}"))?;
         self.functions(base)?.add_from(&addin.functions())?;
@@ -337,30 +337,5 @@ impl ApplicationAddins {
         }
         let _ = evaluating;
         Polled::default()
-    }
-}
-
-/// The path VBA reads as `ThisWorkbook.FullName`: Excel's drive or UNC form, never the
-/// extended `\\?\` form `canonicalize` gives on Windows, which DAO cannot open (error 3043
-/// from an add-in's `OpenDatabase(ThisWorkbook.Path & "\Yahoo.mdb")`).
-fn excel_path(path: &std::path::Path) -> String {
-    let text = path.to_string_lossy().replace('/', "\\");
-    if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
-        format!(r"\\{unc}")
-    } else if let Some(local) = text.strip_prefix(r"\\?\") {
-        local.to_owned()
-    } else {
-        text
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn excel_path_drops_the_extended_prefix() {
-        use std::path::Path;
-        assert_eq!(super::excel_path(Path::new(r"\\?\C:\Books\Yahoo.xlam")), r"C:\Books\Yahoo.xlam");
-        assert_eq!(super::excel_path(Path::new(r"\\?\UNC\server\share\a.xlam")), r"\\server\share\a.xlam");
-        assert_eq!(super::excel_path(Path::new("/books/a.xlam")), r"\books\a.xlam");
     }
 }

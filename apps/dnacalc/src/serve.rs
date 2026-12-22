@@ -1433,6 +1433,7 @@ mod tests {
         let Entry::Skin(skin, _) = owner.open_skin().unwrap() else {
             panic!("expected a skin channel");
         };
+        skin.welcome().unwrap();
         let open = calc_skin::Envelope::new(
             1,
             calc_skin::Message::WorkbookRequest(calc_skin::WorkbookRequest::Open {
@@ -1625,9 +1626,6 @@ mod tests {
                 budget: budget.clone(),
             }),
         );
-        socket
-            .send(Message::Text(serde_json::to_string(&ask).unwrap().into()))
-            .unwrap();
         let read_packet = |socket: &mut WebSocket<tungstenite::stream::MaybeTlsStream<TcpStream>>| {
             let Message::Text(raw) = socket.read().expect("expected carrier packet") else {
                 panic!("expected text frame");
@@ -1639,6 +1637,20 @@ mod tests {
             calc_skin::decode(control.as_bytes(), bytes)
                 .unwrap_or_else(|err| panic!("failed to decode carrier packet `{control}`: {err:?}"))
         };
+        // The contract Hello comes first: its Welcome, then the first frame.
+        socket
+            .send(Message::Text(serde_json::to_string(&calc_skin::Envelope::hello(7)).unwrap().into()))
+            .unwrap();
+        let welcome = read_packet(&mut socket);
+        assert_eq!(welcome.envelope.request, 7);
+        assert!(matches!(
+            welcome.envelope.message,
+            calc_skin::Message::WorkbookReply(calc_skin::WorkbookReply::Welcome { .. })
+        ));
+        assert!(matches!(read_packet(&mut socket).envelope.message, calc_skin::Message::Frame(_)));
+        socket
+            .send(Message::Text(serde_json::to_string(&ask).unwrap().into()))
+            .unwrap();
         let reply = read_packet(&mut socket);
         assert_eq!(reply.envelope.schema, calc_skin::SCHEMA_VERSION);
         assert_eq!(reply.envelope.request, 1);
@@ -1648,7 +1660,6 @@ mod tests {
             }
             other => panic!("expected Summary answer, got {other:?}"),
         };
-        assert!(matches!(read_packet(&mut socket).envelope.message, calc_skin::Message::Frame(_)));
         runner.policy.owner.lock().unwrap().send(ToOwner::StatusBar("Loopback status".into())).unwrap();
         let frame = read_packet(&mut socket);
         assert_eq!(frame.envelope.request, 0);

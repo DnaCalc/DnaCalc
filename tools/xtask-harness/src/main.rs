@@ -147,6 +147,9 @@ mod name_tables;
 #[cfg(not(target_arch = "wasm32"))]
 mod trusted_code;
 // The corpus command takes captures through calc-oracle-excel, like the capture command.
+// The view contract's generated reference and its check (dc-gu3wk).
+#[cfg(not(target_arch = "wasm32"))]
+mod contract_reference;
 #[cfg(not(target_arch = "wasm32"))]
 mod corpus;
 #[cfg(not(target_arch = "wasm32"))]
@@ -223,6 +226,7 @@ fn main() -> ExitCode {
         Some((command, rest)) if command == "health" => xtask::health::run(rest),
         Some((command, rest)) if command == "sweep" => sweep::run(rest),
         Some((command, rest)) if command == "name-tables" => name_tables::run(rest),
+        Some((command, rest)) if command == "contract-reference" => contract_reference::run(rest),
         Some((command, rest)) if command == "ci" => ci::run(rest),
         Some((command, rest)) if command == "ci-audit" => ci_audit::run(rest),
         Some((command, rest)) if command == "evidence" => evidence::run(rest),
@@ -266,6 +270,7 @@ fn main() -> ExitCode {
                 xtask::health::USAGE,
                 sweep::USAGE,
                 name_tables::USAGE,
+                contract_reference::USAGE,
                 ci::USAGE,
                 ci_audit::USAGE,
                 evidence::USAGE,

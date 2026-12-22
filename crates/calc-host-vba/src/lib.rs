@@ -20,7 +20,7 @@ mod application_events;
 mod ribbon;
 mod forms;
 mod trust;
-pub use addin::VbaAddin;
+pub use addin::{VbaAddin, excel_path};
 pub use calc_doc::{RibbonDocument, RibbonElement, RibbonKind};
 pub use ribbon::RibbonInput;
 pub use calc_vba::Backend;

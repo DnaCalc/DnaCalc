@@ -914,9 +914,9 @@ impl WorkbookAutomation {
     /// Range.Copy or Range.Cut.
     fn get_cut_copy_mode(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        Ok(match self.runtime().app.clipboard.borrow().as_ref() {
+        Ok(match self.runtime().marked_copy() {
             None => AutoValue::Bool(false),
-            Some(clip) if clip.is_cut() => AutoValue::I4(2),
+            Some(mark) if mark.cut => AutoValue::I4(2),
             Some(_) => AutoValue::I4(1),
         })
     }

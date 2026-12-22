@@ -25,6 +25,7 @@ mod rows;
 mod selection_stats;
 mod snapshot;
 mod structure;
+mod surfaces;
 mod references;
 mod survey;
 mod validation;
@@ -33,6 +34,7 @@ mod wire_session;
 
 pub use file::WorkbookFile;
 pub use macros::RunningProject;
+pub use surfaces::{SurfaceOutcome, SurfaceSpec};
 pub use wire_session::{SKIN_HANDSHAKE, WireSession, is_skin_control};
 
 use calc_host::value::{CellKey, GridArea, Selection as HostSelection};
@@ -107,9 +109,12 @@ struct State {
     /// The runtime's `Application.StatusBar` as the feed last reported it, with a change counter.
     status: Option<String>,
     status_seq: u64,
-    /// The runtime's marked copy as the feed last reported it, with a change counter.
+    /// The runtime's marked copy in this workbook as the feed last reported it, with a change counter.
     copy_mark: Option<calc_host::automation::MarkedArea>,
     copy_mark_seq: u64,
+    /// The connection and its number of the page copy or cut that is marked, with the model revision a cut was
+    /// made at.
+    page_mark: Option<PageMark>,
     host_profile: calc_host::portability::HostProfile,
     external_functions: Option<CallableTable>,
     /// The application's RTD client (a loaded add-in set's), carried into each workbook this
@@ -149,6 +154,19 @@ struct State {
     /// calculates. Without one the workbook has no time.
     wall_clock: Option<fn() -> Option<f64>>,
     number_shortcuts: NumberShortcuts,
+    /// The surfaces open on this window's views and what each connection has yet to be sent (UI_PLAN U0.02).
+    surfaces: surfaces::Surfaces,
+    /// Continuations of surfaces that ended while the state was borrowed, run once it is released.
+    surface_settled: surfaces::Settled,
+}
+
+#[derive(Clone, Copy)]
+struct PageMark {
+    connection: u64,
+    copy: u64,
+    area: Option<calc_host::automation::MarkedArea>,
+    /// A cut ends with the next change to the workbook.
+    cut_at: Option<calc_skin::Revision>,
 }
 
 /// A borrow of the session that shows the connection's window's selection while held and restores the one it
@@ -256,16 +274,21 @@ impl State {
     /// Take in what other faces did to this workbook through the runtime: a selection change an actor other
     /// than a page made becomes one selection event, with the actor as its cause.
     fn follow_runtime(&mut self) {
-        use calc_host::automation::{Actor, RuntimeEvent};
-        let mut cause = None;
+        use calc_host::automation::{Actor, AppCommand, RuntimeEvent};
+        let (mut cause, mut marked) = (None, None);
+        if self.page_mark.and_then(|mark| mark.cut_at).is_some_and(|at| at != self.stamp().model) {
+            self.page_mark = None;
+            let _ = self.runtime.execute_app(Actor::User, AppCommand::Unmark);
+        }
         for entry in self.feed.next_batch() {
             if let RuntimeEvent::StatusBar(text) = &entry.event {
                 self.status = text.clone();
                 self.status_seq += 1;
             }
             if let RuntimeEvent::CopyMark(mark) = &entry.event {
-                self.copy_mark = *mark;
+                self.copy_mark = mark.filter(|mark| mark.workbook == self.workbook);
                 self.copy_mark_seq += 1;
+                marked = Some(*mark);
             }
             if let RuntimeEvent::Selection { workbook, window } = entry.event
                 && workbook == self.workbook
@@ -277,6 +300,9 @@ impl State {
                     Actor::Macro | Actor::Face | Actor::Hosting => SelectionCause::Macro { procedure: String::new() },
                 });
             }
+        }
+        if marked.is_some_and(|now| self.page_mark.is_some_and(|page| page.area != now)) {
+            self.page_mark = None;
         }
         if self.selection_moved() {
             self.update_selection(cause.unwrap_or(SelectionCause::Open));
@@ -556,6 +582,16 @@ pub enum WindowAttachment {
 pub struct SkinHost {
     state: Rc<RefCell<State>>,
     next_connection: Cell<u64>,
+    /// The contract version and features new connections speak (UI_PLAN U0.01).
+    offer: RefCell<calc_skin::Offer>,
+}
+
+/// A number for a runtime's incarnation that differs between two runs of a host and between two runtimes of one
+/// run: the time in milliseconds, then a count. It stays below 2^53, so a page can hold it as a number.
+fn issue_incarnation() -> u64 {
+    static ISSUED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let count = ISSUED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    (snapshot::captured_unix_ms().unwrap_or(0) & ((1 << 43) - 1)) << 10 | (count & 1023)
 }
 
 impl SkinHost {
@@ -633,8 +669,11 @@ impl SkinHost {
                 held.grouped_worksheets().into_iter().map(Sheet::of).collect())
         };
         let feed = runtime.subscribe();
+        let status = runtime.status_bar();
+        let copy_mark = runtime.marked_copy().filter(|mark| mark.workbook == workbook);
         Some(Self {
             next_connection: Cell::new(1),
+            offer: RefCell::default(),
             state: Rc::new(RefCell::new(State {
                 selection,
                 grouped,
@@ -645,10 +684,11 @@ impl SkinHost {
                 workbook,
                 window,
                 feed,
-                status: None,
+                status,
                 status_seq: 0,
-                copy_mark: None,
+                copy_mark,
                 copy_mark_seq: 0,
+                page_mark: None,
                 host_profile,
                 external_functions: None,
                 rtd_connector: None,
@@ -677,18 +717,29 @@ impl SkinHost {
                 clock: None,
                 wall_clock: None,
                 number_shortcuts: NumberShortcuts::default(),
+                surfaces: Default::default(),
+                surface_settled: Vec::new(),
             })),
         })
+    }
+
+    /// Have connections made from now on speak `offer` in place of this build's version and features: how a
+    /// test stands in for an older or a newer host.
+    pub fn set_offer(&self, offer: calc_skin::Offer) {
+        *self.offer.borrow_mut() = offer;
     }
 
     pub fn connect(&self, origin: Origin, policy: WritePolicy) -> Connection {
         let id = self.next_connection.get();
         self.next_connection.set(id + 1);
+        let state = self.state.borrow();
         Connection {
             id,
             host: self.state.clone(),
             origin,
             policy,
+            offer: self.offer.borrow().clone(),
+            agreement: RefCell::new(None),
             formula: RefCell::default(),
             serving: Cell::new(false),
             local: RefCell::new(Local {
@@ -697,12 +748,12 @@ impl SkinHost {
                 last_stamp: None,
                 last_selection: 0,
                 last_chart_sheet: None,
-                last_status: self.state.borrow().status_seq,
-                last_copy_mark: self.state.borrow().copy_mark_seq,
+                last_status: state.status.is_none().then_some(state.status_seq),
+                last_copy_mark: state.copy_mark.is_none().then_some(state.copy_mark_seq),
                 last_rtd: 0,
                 last_baseline: 0,
                 last_save: 0,
-                last_look: self.state.borrow().look_revision,
+                last_look: state.look_revision,
                 last_proposal: 0,
                 last_macro: 0,
                 next_watch: 1,
@@ -830,8 +881,10 @@ struct Local {
     last_stamp: Option<Stamp>,
     last_selection: u64,
     last_chart_sheet: Option<Sheet>,
-    last_status: u64,
-    last_copy_mark: u64,
+    /// The changes of the application's status and marked copy this connection was told, or `None` when the
+    /// first frame is still to say what they are.
+    last_status: Option<u64>,
+    last_copy_mark: Option<u64>,
     last_rtd: u64,
     last_baseline: u64,
     last_save: u64,
@@ -882,11 +935,23 @@ pub struct Connection {
     host: Rc<RefCell<State>>,
     origin: Origin,
     policy: WritePolicy,
+    /// What this end speaks, and what it settled with the client's Hello (UI_PLAN U0.01). Packets are refused
+    /// until there is an agreement; the typed [`WorkbookPort`] calls of the same program need none.
+    offer: calc_skin::Offer,
+    agreement: RefCell<Option<calc_skin::Agreement>>,
     formula: RefCell<Option<calc_formula_host::FormulaHost>>,
     local: RefCell<Local>,
     /// Set while a packet is being served on this connection (dc-svebc): a call that arrives under it, from an event
     /// handler the runtime raised, is refused instead of borrowing what the outer call holds.
     serving: Cell<bool>,
+}
+
+impl Drop for Connection {
+    /// A connection that is gone can answer nothing: whoever waits on one of its surfaces is told once.
+    fn drop(&mut self) {
+        let settled = self.host.try_borrow_mut().map(|mut state| state.surfaces.detach(self.id)).unwrap_or_default();
+        surfaces::run(settled);
+    }
 }
 
 /// Held while one packet is served; it releases the connection when dropped.
@@ -1532,8 +1597,20 @@ impl WorkbookPort for Connection {
                 };
                 SkinIntent::Command(calc_host::WorkbookCommand::FreezePanes { sheet, rows, columns })
             }
-            operation @ (Operation::CopyCells { .. } | Operation::CopyAreas { .. }) => {
+            Operation::ClearCopyMark { workbook } => {
+                if workbook != before.workbook {
+                    return Err(Refusal::StaleSelection);
+                }
+                state
+                    .runtime
+                    .execute_app(calc_host::automation::Actor::User, calc_host::automation::AppCommand::Unmark)
+                    .map_err(|error| Refusal::Excel { reason: format!("{error:?}") })?;
+                return Ok(before);
+            }
+            operation @ (Operation::CopyCells { .. } | Operation::CopyAreas { .. } | Operation::CutCells { .. }) => {
+                let cut = matches!(operation, Operation::CutCells { .. });
                 let (workbook, copy, from) = match operation {
+                    Operation::CutCells { workbook, copy, from } => (workbook, copy, vec![from]),
                     Operation::CopyCells { workbook, copy, from } => (workbook, copy, vec![from]),
                     Operation::CopyAreas { workbook, copy, from } => (workbook, copy, from),
                     _ => unreachable!("only clipboard capture enters this arm"),
@@ -1552,8 +1629,10 @@ impl WorkbookPort for Connection {
                 }
                 let snapshots = capture_copy(&state, &areas)?;
                 let page = calc_host::automation::PageCopy { workbook: workbook.0, id: copy, areas };
-                let mark = calc_host::automation::MarkedCopy::from_page(snapshots, page)
+                let mark = calc_host::automation::MarkedCopy::from_page(state.workbook, snapshots, page, cut)
                     .ok_or_else(|| invalid("Select cells to copy."))?;
+                // What other faces did first is taken in first, so it cannot end this mark.
+                state.follow_runtime();
                 state
                     .runtime
                     .execute_app(
@@ -1561,6 +1640,12 @@ impl WorkbookPort for Connection {
                         calc_host::automation::AppCommand::MarkCopy(mark),
                     )
                     .map_err(|error| Refusal::Excel { reason: format!("{error:?}") })?;
+                state.page_mark = Some(PageMark {
+                    connection: self.id,
+                    copy,
+                    area: state.runtime.marked_copy(),
+                    cut_at: cut.then_some(before.model),
+                });
                 return Ok(before);
             }
         };
@@ -1607,11 +1692,20 @@ impl WorkbookPort for Connection {
         self.host.borrow_mut().follow_runtime();
         let state = self.host.borrow();
         let mut local = self.local.borrow_mut();
+        let stamp = state.stamp();
         if !state.session().screen_updating() && !local.macro_ended {
-            return Ok(None);
+            // Status is not painting: `ScreenUpdating = False` holds everything else back (HOST_LAYERS 5.6).
+            if local.last_status == Some(state.status_seq) {
+                return Ok(None);
+            }
+            local.last_status = Some(state.status_seq);
+            return Ok(Some(Frame {
+                stamp: local.last_stamp.unwrap_or(stamp),
+                events: vec![Event::StatusBar { text: state.status.clone() }],
+                updates: Vec::new(),
+            }));
         }
         local.macro_ended = false;
-        let stamp = state.stamp();
         let mut updates = Vec::new();
         let mut events: Vec<_> = local.macro_views.drain(..).map(Event::MacroView).collect();
         let prior = local.last_stamp;
@@ -1679,12 +1773,13 @@ impl WorkbookPort for Connection {
             slot.answer = Some(answer);
             slot.footprint = query::footprint(&state, &slot.query);
         }
-        if local.last_status != state.status_seq {
-            local.last_status = state.status_seq;
+        if local.last_status != Some(state.status_seq) {
+            local.last_status = Some(state.status_seq);
             events.push(Event::StatusBar { text: state.status.clone() });
         }
-        if local.last_copy_mark != state.copy_mark_seq {
-            local.last_copy_mark = state.copy_mark_seq;
+        if local.last_copy_mark != Some(state.copy_mark_seq) {
+            local.last_copy_mark = Some(state.copy_mark_seq);
+            let copy = state.page_mark.filter(|mark| mark.connection == self.id).map(|mark| mark.copy);
             events.push(Event::CopyMark {
                 mark: state.copy_mark.map(|m| CopyMarkArea {
                     sheet: Sheet::of(m.sheet),
@@ -1693,6 +1788,7 @@ impl WorkbookPort for Connection {
                     bottom: m.bottom,
                     right: m.right,
                     cut: m.cut,
+                    copy,
                 }),
             });
         }
@@ -1768,12 +1864,85 @@ impl Connection {
             .map_err(|error| Refusal::Excel { reason: error.description() })
     }
 
+    /// Answer a Hello: settle the version and features, start the connection's conversation afresh and say what
+    /// the connection can do. A refused Hello leaves the connection without an agreement.
+    fn hello(&self, major: u32, minor: u32, features: &[String]) -> Result<WorkbookReply, Refusal> {
+        *self.agreement.borrow_mut() = None;
+        let agreement = match self.offer.agree(major, minor, features) {
+            Ok(agreement) => agreement,
+            Err(reason) => {
+                let settled = self.host.borrow_mut().surfaces.detach(self.id);
+                surfaces::run(settled);
+                return Err(reason);
+            }
+        };
+        let state = self.host.borrow();
+        {
+            // What the last client watched, was told and had in flight is gone with it.
+            let mut local = self.local.borrow_mut();
+            local.watches.clear();
+            local.last_stamp = None;
+            local.last_selection = 0;
+            local.last_chart_sheet = None;
+            local.last_status = None;
+            local.last_copy_mark = None;
+            local.last_look = state.look_revision;
+            local.awaiting_tiles = None;
+            local.last_client_seq = 0;
+            local.last_scroll_seq = 0;
+        }
+        let mut capabilities = query::capabilities(&state);
+        capabilities.supported.retain(|capability| agreement.admits(capability).is_ok());
+        capabilities.origin = Some(self.origin.clone());
+        capabilities.write = Some(self.policy);
+        let reply = WorkbookReply::Welcome {
+            major: agreement.major,
+            minor: agreement.minor,
+            features: agreement.features.clone(),
+            capabilities,
+            incarnation: state.runtime.incarnation(issue_incarnation),
+            window: state.window_number(),
+        };
+        drop(state);
+        // The client before this Hello is gone: what waited on it ends, and what persists is sent again.
+        let person = matches!(self.origin, Origin::User { .. });
+        let settled = self.host.borrow_mut().surfaces.attach(self.id, agreement.has(SURFACES), person);
+        *self.agreement.borrow_mut() = Some(agreement);
+        surfaces::run(settled);
+        Ok(reply)
+    }
+
+    /// Settle this build's own version and features on the connection, exactly as a client's Hello with them
+    /// would: for a caller of the same build that hands the connection packets it makes itself.
+    pub fn welcome(&self) -> Result<WorkbookReply, Refusal> {
+        let calc_skin::Offer { major, minor, features } = calc_skin::Offer::current();
+        let _serving = self.enter()?;
+        self.hello(major, minor, &features)
+    }
+
+    /// The agreement this connection's client settled with its Hello, when it has.
+    pub fn agreement(&self) -> Option<calc_skin::Agreement> {
+        self.agreement.borrow().clone()
+    }
+
     /// Dispatch one control packet on this connection. The origin and write policy stay at the host.
     pub fn handle(&self, packet: Packet) -> Packet {
         let request = packet.envelope.request;
         let entered = self.enter();
+        let agreed = self.agreement.borrow().clone();
+        let hello = matches!(packet.envelope.message, Message::WorkbookRequest(WorkbookRequest::Hello { .. }));
+        // Nothing reaches the workbook before the two sides agree, or outside what they agreed.
+        let gate = match &agreed {
+            _ if hello => Ok(()),
+            None => Err(Refusal::HelloRequired { major: self.offer.major, minor: self.offer.minor }),
+            Some(agreed) => agreed.admits(&packet.envelope.message),
+        };
         let result = match (packet.envelope.message, packet.bytes) {
             _ if entered.is_err() => Err(entered.as_ref().err().cloned().expect("refused")),
+            _ if gate.is_err() => gate.map(|()| unreachable!("refused")),
+            (Message::WorkbookRequest(WorkbookRequest::Hello { major, minor, features }), None) => {
+                self.hello(major, minor, &features).map(|reply| (reply, None))
+            }
             (Message::WorkbookRequest(WorkbookRequest::Open { name }), Some(bytes)) => {
                 self.open(name, bytes).map(|stamp| (WorkbookReply::Stamp(stamp), None))
             }
@@ -1786,6 +1955,11 @@ impl Connection {
         let (message, bytes) = match result {
             Ok((reply, bytes)) => (Message::WorkbookReply(reply), bytes),
             Err(reason) => (Message::Failure(reason), None),
+        };
+        // A reply holding something the client did not negotiate is not sent as it stands.
+        let (message, bytes) = match agreed.as_ref().map(|agreed| agreed.admits(&message)) {
+            Some(Err(reason)) => (Message::Failure(reason), None),
+            _ => (message, bytes),
         };
         Packet {
             envelope: Envelope::new(request, message),
@@ -1830,12 +2004,15 @@ impl Connection {
         let (Ok(state), Ok(local)) = (self.host.try_borrow(), self.local.try_borrow()) else {
             return false;
         };
+        if self.agreement.borrow().is_some() && state.surfaces.pending(self.id) {
+            return true;
+        }
         if local.awaiting_tiles.is_some() {
             return false;
         }
         let Ok(session) = state.session.try_borrow() else { return false };
         if !session.screen_updating() && !local.macro_ended {
-            return false;
+            return state.feed.has_pending() || local.last_status != Some(state.status_seq);
         }
         if state.feed.has_pending() || local.macro_ended || !local.macro_views.is_empty() {
             return true;
@@ -1843,8 +2020,8 @@ impl Connection {
         let Some(last) = local.last_stamp else { return false };
         last != session.host().skin_stamp()
             || local.last_selection != state.selection_seq
-            || local.last_status != state.status_seq
-            || local.last_copy_mark != state.copy_mark_seq
+            || local.last_status != Some(state.status_seq)
+            || local.last_copy_mark != Some(state.copy_mark_seq)
             || local.last_rtd != session.host().rtd_revision()
             || local.last_baseline != state.baseline_revision
             || local.last_save != state.save_revision
@@ -1853,15 +2030,53 @@ impl Connection {
             || local.last_proposal != state.proposal_revision
     }
 
-    /// Produce one atomic update. A connection has one binary publication in flight.
+    /// What there is to send: surface messages first, which wait for nothing, then one atomic update. A
+    /// connection has one binary publication in flight.
     pub fn next_packets(&self) -> Result<Vec<Packet>, Refusal> {
+        let agreed = self.agreement.borrow().clone();
+        let mut packets: Vec<Packet> = match (&agreed, self.host.try_borrow_mut()) {
+            // Prompts and their cancellation pass while frames are held: with screen updating off, with tiles
+            // unacknowledged.
+            (Some(agreed), Ok(mut state)) => state
+                .surfaces
+                .take(self.id)
+                .into_iter()
+                .filter(|message| agreed.admits(message).is_ok())
+                .map(|message| Packet { envelope: Envelope::new(0, Message::Surface(message)), bytes: None })
+                .collect(),
+            _ => Vec::new(),
+        };
+        match self.frame_packets() {
+            Ok(frame) => packets.extend(frame),
+            Err(reason) if packets.is_empty() => return Err(reason),
+            Err(_) => {}
+        }
+        Ok(packets)
+    }
+
+    fn frame_packets(&self) -> Result<Vec<Packet>, Refusal> {
         let _serving = self.enter()?;
+        // Nothing is published to a client before it says Hello.
+        let Some(agreed) = self.agreement.borrow().clone() else {
+            return Ok(Vec::new());
+        };
         if self.local.borrow().awaiting_tiles.is_some() {
             return Ok(Vec::new());
         }
         let Some(mut frame) = self.next_frame()? else {
             return Ok(Vec::new());
         };
+        // The client is sent only what it negotiated: another event is left out, another update is refused.
+        frame.events.retain(|event| agreed.admits(event).is_ok());
+        for update in &mut frame.updates {
+            if let Err(reason) = agreed.admits(update) {
+                let (Update::Ready { watch, .. }
+                | Update::Tiles { watch, .. }
+                | Update::Outdated { watch, .. }
+                | Update::Refused { watch, .. }) = update;
+                *update = Update::Refused { watch: *watch, reason };
+            }
+        }
         let mut local = self.local.borrow_mut();
         let sequence = local.next_publication;
         let mut packets = Vec::new();
@@ -1990,8 +2205,12 @@ impl Connection {
         *state.dependency_atlas.get_mut() = None;
         state.baseline = None;
         state.update_selection(SelectionCause::Open);
-        // A reload ends what the page copied; a mark someone else left stays.
-        if state.runtime.page_copy().is_some() {
+        // A reload ends what the page copied and any mark on the workbook it replaced; one in another workbook stays.
+        state.page_mark = None;
+        let replaced = state.workbook;
+        if state.runtime.page_copy().is_some()
+            || state.runtime.marked_copy().is_some_and(|mark| mark.workbook == replaced)
+        {
             let _ = state.runtime.execute_app(calc_host::automation::Actor::User, calc_host::automation::AppCommand::ClearMark);
         }
         let mut local = self.local.borrow_mut();
@@ -1999,11 +2218,25 @@ impl Connection {
         local.macro_ended = false;
         drop(local);
         state.open_file_macros(file.map(|(_, origin)| origin).unwrap_or_default());
-        Ok(state.stamp())
+        // Nothing shown for the workbook that was here stands for the one that is.
+        let settled = state.surfaces.replace_workbook();
+        let stamp = state.stamp();
+        drop(state);
+        surfaces::run(settled);
+        Ok(stamp)
     }
 
     fn request(&self, message: WorkbookRequest) -> Result<WorkbookReply, Refusal> {
         Ok(match message {
+            WorkbookRequest::Hello { .. } => return Err(invalid("A Hello carries no binary payload")),
+            WorkbookRequest::AnswerSurface { id, incarnation, revision, answer } => {
+                self.answer_surface((id, incarnation, revision), answer)?;
+                WorkbookReply::Accepted
+            }
+            WorkbookRequest::SurfaceInput { id, incarnation, revision, input } => {
+                self.surface_input((id, incarnation, revision), input)?;
+                WorkbookReply::Accepted
+            }
             WorkbookRequest::Open { .. } => return Err(invalid("The workbook file is missing")),
             WorkbookRequest::SaveCopy { .. } => return Err(invalid("A workbook copy needs a binary carrier")),
             WorkbookRequest::Ask { query, budget } => {

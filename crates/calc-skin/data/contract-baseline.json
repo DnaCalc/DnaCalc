@@ -1,0 +1,3363 @@
+{
+  "enums": {
+    "BindingKind": {
+      "Chart": [
+        "comparison"
+      ],
+      "Comparison": [],
+      "Rows": [
+        "limit"
+      ],
+      "Value": []
+    },
+    "BindingValue": {
+      "Cell": [
+        "0"
+      ],
+      "Chart": [
+        "0"
+      ],
+      "Comparison": [
+        "0"
+      ],
+      "Rows": [
+        "0"
+      ]
+    },
+    "BorderLine": {
+      "DashDot": [],
+      "DashDotDot": [],
+      "Dashed": [],
+      "Dotted": [],
+      "Double": [],
+      "Hair": [],
+      "Medium": [],
+      "MediumDashDot": [],
+      "MediumDashDotDot": [],
+      "MediumDashed": [],
+      "None": [],
+      "SlantDashDot": [],
+      "Thick": [],
+      "Thin": []
+    },
+    "BorderSide": {
+      "Bottom": [],
+      "Left": [],
+      "Right": [],
+      "Top": []
+    },
+    "BorderStroke": {
+      "Double": [],
+      "Thick": [],
+      "Thin": []
+    },
+    "BoundaryOutcome": {
+      "Discarded": [],
+      "NotEntered": [
+        "argument",
+        "value"
+      ],
+      "Pending": [],
+      "Refused": [
+        "entered",
+        "why"
+      ],
+      "Returned": [
+        "wire",
+        "returned",
+        "value",
+        "release"
+      ],
+      "Unavailable": [
+        "value"
+      ]
+    },
+    "CalcActivity": {
+      "Done": [],
+      "Pending": []
+    },
+    "CalcMode": {
+      "Automatic": [],
+      "AutomaticExceptTables": [],
+      "Manual": []
+    },
+    "Capability": {
+      "ComRtd": [],
+      "ExcelClipboardFormats": [],
+      "NativeAddins": [],
+      "NativeFileDialogs": [],
+      "Printing": [],
+      "Vba": [],
+      "Workbook": []
+    },
+    "CellBorder": {
+      "Automatic": [],
+      "Double": [
+        "rgb"
+      ],
+      "Rgb": [
+        "0"
+      ],
+      "Thick": [
+        "rgb"
+      ]
+    },
+    "CellFilter": {
+      "Fill": [],
+      "Font": [],
+      "Value": []
+    },
+    "Change": {
+      "Model": [
+        "0"
+      ],
+      "Presentation": [
+        "0"
+      ]
+    },
+    "ChangeKind": {
+      "Both": [],
+      "Model": [],
+      "Presentation": []
+    },
+    "ChartPlotKind": {
+      "Area": [],
+      "Bar": [],
+      "BoxWhisker": [],
+      "Bubble": [],
+      "Column": [],
+      "Doughnut": [],
+      "Funnel": [],
+      "Histogram": [],
+      "Line": [],
+      "Other": [
+        "0"
+      ],
+      "Pie": [],
+      "Radar": [],
+      "Scatter": [],
+      "Stock": [],
+      "Sunburst": [],
+      "Surface": [],
+      "Treemap": [],
+      "Waterfall": []
+    },
+    "ConditionalComparison": {
+      "Between": [],
+      "Equal": [],
+      "GreaterThan": [],
+      "GreaterThanOrEqual": [],
+      "LessThan": [],
+      "LessThanOrEqual": [],
+      "NotBetween": [],
+      "NotEqual": []
+    },
+    "ConditionalRule": {
+      "EqualTo": [
+        "0"
+      ],
+      "Expression": [
+        "0"
+      ],
+      "GreaterThan": [
+        "0"
+      ],
+      "LessThan": [
+        "0"
+      ]
+    },
+    "ConditionalTest": {
+      "CellValue": [
+        "comparison",
+        "first",
+        "second"
+      ],
+      "Formula": [
+        "0"
+      ]
+    },
+    "Coverage": {
+      "Complete": [],
+      "Partial": [
+        "done",
+        "total",
+        "why"
+      ]
+    },
+    "DeleteShift": {
+      "EntireColumn": [],
+      "EntireRow": [],
+      "Left": [],
+      "Up": []
+    },
+    "DependencyDirection": {
+      "Dependents": [],
+      "Precedents": []
+    },
+    "DependencyGrouping": {
+      "Reference": [],
+      "Sheet": []
+    },
+    "DependencyKind": {
+      "Dynamic": [],
+      "Member": [],
+      "Name": [],
+      "Placed": [],
+      "Reader": []
+    },
+    "DependencyTarget": {
+      "SheetSpan": [
+        "area",
+        "last"
+      ],
+      "Source": [
+        "0"
+      ]
+    },
+    "Derivation": {
+      "Contributions": [],
+      "Dependencies": [],
+      "ExpressionStructure": [],
+      "FileInventory": [],
+      "Structure": []
+    },
+    "Direction": {
+      "Down": [],
+      "Left": [],
+      "Right": [],
+      "Up": []
+    },
+    "DockPanel": {
+      "Id": [
+        "0"
+      ],
+      "Sized": [
+        "id",
+        "width_px"
+      ]
+    },
+    "DrawingKind": {
+      "Connector": [],
+      "Group": [],
+      "Picture": [],
+      "Shape": [],
+      "TextBox": []
+    },
+    "ErrorOrigin": {
+      "CandidatePropagation": [
+        "roots"
+      ],
+      "Literal": [],
+      "RootCandidate": [],
+      "Unresolved": []
+    },
+    "Event": {
+      "CopyMark": [
+        "mark"
+      ],
+      "History": [
+        "0"
+      ],
+      "MacroView": [
+        "0"
+      ],
+      "Selection": [
+        "selection",
+        "cause"
+      ],
+      "StatusBar": [
+        "text"
+      ],
+      "TryOn": [
+        "0"
+      ]
+    },
+    "Evidence": {
+      "Derived": [
+        "from",
+        "at",
+        "body"
+      ],
+      "Observed": [
+        "observer",
+        "at",
+        "body"
+      ],
+      "Unavailable": [
+        "reason"
+      ]
+    },
+    "FillDirection": {
+      "Down": [],
+      "Left": [],
+      "Right": [],
+      "Up": []
+    },
+    "FillHandleChoice": {
+      "Copy": [],
+      "FormatsOnly": [],
+      "GrowthTrend": [],
+      "LinearTrend": [],
+      "Series": [],
+      "WithoutFormatting": []
+    },
+    "FillPattern": {
+      "DiagonalCrosshatch": [],
+      "DiagonalStripe": [],
+      "Gray0625": [],
+      "Gray125": [],
+      "Gray25": [],
+      "Gray50": [],
+      "Gray75": [],
+      "HorizontalStripe": [],
+      "None": [],
+      "ReverseDiagonalStripe": [],
+      "Solid": [],
+      "ThickDiagonalCrosshatch": [],
+      "ThinDiagonalCrosshatch": [],
+      "ThinDiagonalStripe": [],
+      "ThinHorizontalCrosshatch": [],
+      "ThinHorizontalStripe": [],
+      "ThinReverseDiagonalStripe": [],
+      "ThinVerticalStripe": [],
+      "VerticalStripe": []
+    },
+    "FillSeriesKind": {
+      "AutoFill": [],
+      "Date": [
+        "0"
+      ],
+      "Growth": [],
+      "Linear": []
+    },
+    "FindLookIn": {
+      "Formulas": [],
+      "Notes": [],
+      "Values": []
+    },
+    "FindOrder": {
+      "ByColumns": [],
+      "ByRows": []
+    },
+    "FindWithin": {
+      "Sheet": [],
+      "Workbook": []
+    },
+    "FirstPageNumber": {
+      "Auto": [],
+      "Number": [
+        "0"
+      ]
+    },
+    "FormatColor": {
+      "Automatic": [],
+      "Rgb": [
+        "0"
+      ]
+    },
+    "FormulaAnswer": {
+      "Conditional": [
+        "result",
+        "notes"
+      ],
+      "Evaluated": [
+        "0"
+      ],
+      "File": [
+        "0"
+      ],
+      "NativeWorkbook": [
+        "0"
+      ],
+      "Opened": [
+        "0"
+      ],
+      "Part": [
+        "0"
+      ],
+      "ProviderCandidate": [
+        "0"
+      ],
+      "Providers": [
+        "0"
+      ],
+      "Stage": [
+        "0"
+      ],
+      "Steps": [
+        "0"
+      ],
+      "TestResults": [
+        "0"
+      ],
+      "Traced": [
+        "result",
+        "trace"
+      ],
+      "Values": [
+        "0"
+      ]
+    },
+    "FormulaOperation": {
+      "NativeWorkbook": [
+        "0"
+      ],
+      "Provider": [
+        "0"
+      ]
+    },
+    "FormulaQuery": {
+      "ArrayValues": [
+        "calc"
+      ],
+      "ArrayWindow": [
+        "calc",
+        "position"
+      ],
+      "ConditionalFormat": [
+        "calc",
+        "position",
+        "rule"
+      ],
+      "Evaluate": [
+        "0"
+      ],
+      "EvaluatePart": [
+        "trial",
+        "start",
+        "len"
+      ],
+      "EvaluateUnpinned": [
+        "0"
+      ],
+      "ExportWorkbook": [
+        "0"
+      ],
+      "OpenWorkbook": [
+        "0"
+      ],
+      "Preview": [
+        "0"
+      ],
+      "Providers": [],
+      "RunSuite": [
+        "0"
+      ],
+      "Stage": [
+        "0"
+      ],
+      "Trace": [
+        "0"
+      ],
+      "Traced": [
+        "0"
+      ],
+      "TracedPreview": [
+        "0"
+      ]
+    },
+    "FreezeBand": {
+      "FirstColumn": [],
+      "TopRow": []
+    },
+    "HorizontalAlignment": {
+      "Center": [],
+      "CenterAcrossSelection": [],
+      "Distributed": [],
+      "Fill": [],
+      "General": [],
+      "Justify": [],
+      "Left": [],
+      "Right": []
+    },
+    "HyperlinkTarget": {
+      "External": [
+        "address",
+        "location"
+      ],
+      "Internal": [
+        "0"
+      ]
+    },
+    "InputEditor": {
+      "Checkbox": [],
+      "Choices": [
+        "0"
+      ],
+      "Field": [],
+      "Slider": [
+        "min",
+        "max",
+        "step"
+      ],
+      "Stepper": [
+        "min",
+        "max",
+        "step"
+      ]
+    },
+    "InputPolicy": {
+      "batched": [],
+      "live": []
+    },
+    "InputSignal": {
+      "LinkedFormControl": [],
+      "UnlockedOnProtectedSheet": [],
+      "ValidationList": []
+    },
+    "InsertShift": {
+      "Down": [],
+      "EntireColumn": [],
+      "EntireRow": [],
+      "Right": []
+    },
+    "Interest": {
+      "Anchors": [
+        "0"
+      ],
+      "Area": [
+        "0"
+      ],
+      "Areas": [
+        "0"
+      ],
+      "Selection": [],
+      "Sheet": [
+        "0"
+      ]
+    },
+    "InventoryItem": {
+      "Chart": [
+        "object"
+      ],
+      "ExternalLink": [
+        "0"
+      ],
+      "Name": [
+        "scope",
+        "name",
+        "formula",
+        "comment",
+        "hidden",
+        "source"
+      ],
+      "PivotTable": [
+        "name",
+        "area"
+      ],
+      "Scenario": [
+        "0"
+      ],
+      "Shape": [
+        "object"
+      ],
+      "Sheet": [
+        "sheet",
+        "name",
+        "visibility",
+        "worksheet"
+      ],
+      "Table": [
+        "0"
+      ],
+      "VbaProject": []
+    },
+    "InventoryKind": {
+      "Charts": [],
+      "ExternalLinks": [],
+      "NamedRanges": [],
+      "Names": [],
+      "PivotTables": [],
+      "Scenarios": [],
+      "Shapes": [],
+      "Sheets": [],
+      "Tables": [],
+      "VbaProject": []
+    },
+    "IterationStop": {
+      "Converged": [],
+      "MaximumIterations": [],
+      "NoNumericSample": []
+    },
+    "Level": {
+      "formula": [],
+      "workbook": []
+    },
+    "MacroSecurity": {
+      "Guarded": [],
+      "Off": [],
+      "Unguarded": []
+    },
+    "Message": {
+      "Failure": [
+        "0"
+      ],
+      "Frame": [
+        "0"
+      ],
+      "Tile": [
+        "0"
+      ],
+      "WorkbookReply": [
+        "0"
+      ],
+      "WorkbookRequest": [
+        "0"
+      ]
+    },
+    "ModelChange": {
+      "AddConditionalRule": [
+        "sheet",
+        "rule"
+      ],
+      "AddPrintArea": [
+        "sheet",
+        "areas"
+      ],
+      "ArrangeConditionalRules": [
+        "sheet",
+        "order"
+      ],
+      "ClearBorders": [
+        "selected"
+      ],
+      "ClearContents": [
+        "areas"
+      ],
+      "CopyRange": [
+        "from",
+        "to",
+        "alert_before_overwriting"
+      ],
+      "CopyRangeContents": [
+        "from",
+        "to",
+        "contents",
+        "alert_before_overwriting"
+      ],
+      "CreateTable": [
+        "selected",
+        "headers"
+      ],
+      "DeleteCells": [
+        "selected",
+        "shift"
+      ],
+      "DeleteSheet": [
+        "sheet"
+      ],
+      "EditConditionalRule": [
+        "sheet",
+        "edit"
+      ],
+      "EditScenario": [
+        "scenario",
+        "change"
+      ],
+      "Enter": [
+        "at",
+        "text"
+      ],
+      "EnterBound": [
+        "bound",
+        "text"
+      ],
+      "EnterLegacyArray": [
+        "area",
+        "text"
+      ],
+      "EnterLiteral": [
+        "at",
+        "areas",
+        "value"
+      ],
+      "EnterSelection": [
+        "at",
+        "areas",
+        "text"
+      ],
+      "EnterStyled": [
+        "at",
+        "text",
+        "style"
+      ],
+      "ExtendFill": [
+        "from",
+        "to",
+        "invert_series"
+      ],
+      "ExtendFillWithChoice": [
+        "from",
+        "to",
+        "choice"
+      ],
+      "FillRange": [
+        "selected",
+        "direction"
+      ],
+      "FillSeries": [
+        "selected",
+        "options"
+      ],
+      "FilterByCell": [
+        "at",
+        "by"
+      ],
+      "FitAxisSizes": [
+        "sheet",
+        "rows",
+        "sizes"
+      ],
+      "FlashFill": [
+        "selected"
+      ],
+      "FormatCells": [
+        "areas",
+        "format"
+      ],
+      "GroupBands": [
+        "sheet",
+        "rows",
+        "first",
+        "last",
+        "group"
+      ],
+      "IncrementBound": [
+        "bound"
+      ],
+      "InsertCells": [
+        "selected",
+        "shift"
+      ],
+      "InsertRange": [
+        "from",
+        "to",
+        "shift",
+        "copy"
+      ],
+      "InsertWorksheet": [
+        "name",
+        "sheet"
+      ],
+      "InsertWorksheetAfter": [
+        "after"
+      ],
+      "InsertWorksheetBefore": [
+        "before"
+      ],
+      "MergeAcross": [
+        "areas"
+      ],
+      "MoveRange": [
+        "from",
+        "to",
+        "alert_before_overwriting"
+      ],
+      "MoveSheet": [
+        "sheet",
+        "position"
+      ],
+      "MoveSpillCell": [
+        "anchor",
+        "from",
+        "to",
+        "expected"
+      ],
+      "Name": [
+        "scope",
+        "change"
+      ],
+      "OutlineDetail": [
+        "sheet",
+        "rows",
+        "first",
+        "last",
+        "show"
+      ],
+      "OutlineLevel": [
+        "sheet",
+        "rows",
+        "level"
+      ],
+      "PageSetup": [
+        "sheet",
+        "settings"
+      ],
+      "PasteCopied": [
+        "copy",
+        "to",
+        "contents"
+      ],
+      "ReapplyFilter": [
+        "at"
+      ],
+      "RefreshPivot": [
+        "at",
+        "expected"
+      ],
+      "RenameSheet": [
+        "sheet",
+        "name"
+      ],
+      "Replace": [
+        "scope",
+        "options",
+        "replacement",
+        "only"
+      ],
+      "ReplaceReference": [
+        "at",
+        "expected_old",
+        "occurrence",
+        "with"
+      ],
+      "ResetInputs": [
+        "inputs"
+      ],
+      "ReviewCell": [
+        "at",
+        "change"
+      ],
+      "RewriteFormula": [
+        "at",
+        "expected_old",
+        "new_text"
+      ],
+      "RewriteFormulaRun": [
+        "at",
+        "expected_old",
+        "new_text",
+        "extent"
+      ],
+      "SaveScenario": [
+        "scenario",
+        "inputs"
+      ],
+      "SaveScenarioCells": [
+        "scenario",
+        "areas"
+      ],
+      "SetAllBorders": [
+        "selected"
+      ],
+      "SetAxisSize": [
+        "sheet",
+        "rows",
+        "bands",
+        "size"
+      ],
+      "SetCellHyperlink": [
+        "at",
+        "target",
+        "display",
+        "tooltip"
+      ],
+      "SetColumnFilter": [
+        "at",
+        "values",
+        "blank",
+        "clear"
+      ],
+      "SetColumnsHidden": [
+        "sheet",
+        "bands",
+        "hidden"
+      ],
+      "SetHorizontalBorders": [
+        "selected",
+        "top",
+        "bottom"
+      ],
+      "SetOutlineBorder": [
+        "selected"
+      ],
+      "SetRowsHidden": [
+        "sheet",
+        "bands",
+        "hidden"
+      ],
+      "SetSheetHidden": [
+        "sheet",
+        "hidden"
+      ],
+      "SetSideBorder": [
+        "selected",
+        "side"
+      ],
+      "SetThickOutlineBorder": [
+        "selected"
+      ],
+      "SetValidation": [
+        "selected",
+        "settings"
+      ],
+      "SetValidationRule": [
+        "selected",
+        "rule"
+      ],
+      "ShowScenario": [
+        "scenario"
+      ],
+      "SortRows": [
+        "selected",
+        "keys",
+        "header",
+        "case_sensitive"
+      ],
+      "ToggleAutoFilter": [
+        "selected"
+      ],
+      "ToggleLinkedCheckbox": [
+        "sheet",
+        "id"
+      ]
+    },
+    "ModelProperty": {
+      "ArrayFormulas": [],
+      "AutoFilter": [],
+      "Charts": [],
+      "ColumnVisibility": [],
+      "ColumnWidths": [],
+      "ConditionalFormatting": [],
+      "DataValidation": [],
+      "Hyperlinks": [],
+      "MergedCells": [],
+      "Notes": [],
+      "Outline": [],
+      "PageSetup": [],
+      "PivotCache": [],
+      "RichText": [],
+      "RowHeights": [],
+      "RowVisibility": [],
+      "RowsAndColumns": [],
+      "Shapes": [],
+      "StyleTable": [],
+      "Worksheets": []
+    },
+    "ModelPropertyDiff": {
+      "AddedScenario": [
+        "scenario",
+        "values"
+      ],
+      "CellFormat": [
+        "at",
+        "before",
+        "after"
+      ],
+      "CellMoved": [
+        "from",
+        "to"
+      ],
+      "DefinedName": [
+        "scope",
+        "before",
+        "after"
+      ],
+      "EditedScenario": [
+        "scenario",
+        "change"
+      ],
+      "Scope": [
+        "source",
+        "property"
+      ],
+      "WorksheetInserted": [
+        "sheet",
+        "name"
+      ],
+      "WorksheetRenamed": [
+        "sheet",
+        "before",
+        "after"
+      ]
+    },
+    "NameChange": {
+      "Define": [
+        "name",
+        "formula",
+        "comment"
+      ],
+      "DefineFunction": [
+        "name",
+        "formula"
+      ],
+      "Remove": [
+        "name"
+      ],
+      "Rename": [
+        "name",
+        "to"
+      ],
+      "SetFormula": [
+        "name",
+        "formula",
+        "comment"
+      ]
+    },
+    "NameScope": {
+      "Sheet": [
+        "0"
+      ],
+      "Workbook": []
+    },
+    "NativeWorkbookAnswer": {
+      "Cancelled": [],
+      "Opened": [
+        "name",
+        "trial",
+        "recent",
+        "notes",
+        "can_enable_macros"
+      ],
+      "Recent": [
+        "0"
+      ],
+      "Saved": [
+        "path",
+        "recent"
+      ]
+    },
+    "NativeWorkbookOperation": {
+      "Choose": [],
+      "EnableMacros": [],
+      "New": [],
+      "OpenRecent": [
+        "path"
+      ],
+      "Recent": [],
+      "SaveAs": [
+        "0"
+      ]
+    },
+    "NumberFormatShortcut": {
+      "Currency": [],
+      "Date": [],
+      "Time": []
+    },
+    "ObjectColor": {
+      "Indexed": [
+        "0"
+      ],
+      "Rgb": [
+        "0"
+      ]
+    },
+    "ObjectFrame": {
+      "Absolute": [
+        "x",
+        "y",
+        "width",
+        "height"
+      ],
+      "Cells": [
+        "from",
+        "to"
+      ],
+      "Sized": [
+        "from",
+        "width",
+        "height"
+      ]
+    },
+    "Operation": {
+      "Calculate": [
+        "scope"
+      ],
+      "CalculateFull": [],
+      "CalculateObserved": [],
+      "CalculateRebuild": [],
+      "CancelCalculation": [],
+      "CopyAreas": [
+        "workbook",
+        "copy",
+        "from"
+      ],
+      "CopyCells": [
+        "workbook",
+        "copy",
+        "from"
+      ],
+      "Decide": [
+        "proposal",
+        "accept",
+        "reject"
+      ],
+      "EnableFileMacros": [
+        "workbook"
+      ],
+      "FreezeLeadingBand": [
+        "workbook",
+        "at",
+        "band",
+        "off_origin"
+      ],
+      "PinBaseline": [
+        "expected",
+        "bounds",
+        "budget"
+      ],
+      "Propose": [
+        "0"
+      ],
+      "Redo": [],
+      "RestoreCheckpoint": [
+        "workbook",
+        "entry"
+      ],
+      "Revert": [
+        "0"
+      ],
+      "RunMacro": [
+        "approval"
+      ],
+      "SetMacroSecurity": [
+        "0"
+      ],
+      "SetSheetView": [
+        "workbook",
+        "sheet",
+        "mode"
+      ],
+      "SetWorksheetZoom": [
+        "workbook",
+        "sheet",
+        "percent"
+      ],
+      "StepWorksheetZoom": [
+        "workbook",
+        "sheet",
+        "inward"
+      ],
+      "ToggleFormulas": [
+        "workbook",
+        "sheet"
+      ],
+      "ToggleFreezePanes": [
+        "workbook",
+        "at",
+        "off_origin"
+      ],
+      "ToggleGridlines": [
+        "workbook",
+        "sheet"
+      ],
+      "ToggleOutlineSymbols": [
+        "workbook",
+        "sheet"
+      ],
+      "TryOn": [
+        "expected",
+        "look"
+      ],
+      "Undo": []
+    },
+    "Origin": {
+      "Agent": [
+        "agent",
+        "proposal"
+      ],
+      "Automation": [],
+      "Extension": [
+        "id",
+        "view"
+      ],
+      "Macro": [
+        "run",
+        "procedure"
+      ],
+      "User": [
+        "view"
+      ]
+    },
+    "PageNode": {
+      "grid": [
+        "columns",
+        "children"
+      ],
+      "part": [
+        "id",
+        "component",
+        "bind",
+        "props"
+      ],
+      "row": [
+        "children"
+      ],
+      "section": [
+        "title",
+        "folded",
+        "children"
+      ],
+      "stack": [
+        "children"
+      ],
+      "tabs": [
+        "tabs"
+      ]
+    },
+    "PageOrder": {
+      "DownThenOver": [],
+      "OverThenDown": []
+    },
+    "PageOrientation": {
+      "Landscape": [],
+      "Portrait": []
+    },
+    "PageScaling": {
+      "AdjustTo": [
+        "0"
+      ],
+      "FitTo": [
+        "wide",
+        "tall"
+      ]
+    },
+    "PageSchema": {
+      "dna.page/1": []
+    },
+    "PartialWhy": {
+      "Budget": [],
+      "Pending": [],
+      "Window": []
+    },
+    "PasteArithmetic": {
+      "Add": [],
+      "Divide": [],
+      "Multiply": [],
+      "Subtract": []
+    },
+    "PasteContents": {
+      "AllTransposed": [],
+      "Formulas": [],
+      "Link": [],
+      "Special": [
+        "part",
+        "transpose",
+        "skip_blanks",
+        "arithmetic"
+      ],
+      "Values": []
+    },
+    "PastePart": {
+      "All": [],
+      "AllExceptBorders": [],
+      "AllMergingConditionalFormats": [],
+      "AllUsingSourceTheme": [],
+      "ColumnWidths": [],
+      "Comments": [],
+      "Formats": [],
+      "Formulas": [],
+      "FormulasAndNumberFormats": [],
+      "Validation": [],
+      "Values": [],
+      "ValuesAndNumberFormats": []
+    },
+    "Pin": {
+      "Environment": [],
+      "Flag": [],
+      "Option": [],
+      "Serve": []
+    },
+    "PivotFreshness": {
+      "Current": [],
+      "Stale": [],
+      "Unassessed": []
+    },
+    "PlacementKind": {
+      "Array": [],
+      "Scalar": []
+    },
+    "PresentationChange": {
+      "Bind": [
+        "anchor",
+        "source"
+      ],
+      "CreateDoc": [
+        "doc",
+        "expect_view_rev",
+        "view",
+        "sheet",
+        "schema",
+        "body"
+      ],
+      "KeepAppPage": [
+        "doc",
+        "page",
+        "expect_view_rev"
+      ],
+      "KeepSkin": [
+        "skin",
+        "expect_view_rev"
+      ],
+      "PatchDoc": [
+        "doc",
+        "expect_view_rev",
+        "body"
+      ],
+      "PreferView": [
+        "view",
+        "expect_view_rev"
+      ],
+      "PutNote": [
+        "id",
+        "anchor",
+        "text"
+      ],
+      "RemoveAnchor": [
+        "anchor"
+      ],
+      "RemoveDoc": [
+        "doc"
+      ],
+      "RemoveNote": [
+        "id"
+      ],
+      "Trail": [
+        "enabled"
+      ]
+    },
+    "PreviewDepth": {
+      "WithEffects": [
+        "budget"
+      ],
+      "WritesOnly": []
+    },
+    "PrintComments": {
+      "AsDisplayed": [],
+      "AtEndOfSheet": [],
+      "None": []
+    },
+    "PrintErrors": {
+      "Blank": [],
+      "Dashes": [],
+      "Displayed": [],
+      "NotAvailable": []
+    },
+    "ProposalStatus": {
+      "Accepted": [],
+      "Pending": [],
+      "Rejected": []
+    },
+    "Provenance": {
+      "AsSaved": [],
+      "Calculated": [
+        "calc"
+      ],
+      "Empty": [],
+      "External": [
+        "source",
+        "observed_at"
+      ],
+      "Literal": [],
+      "Refused": [
+        "owner",
+        "reason"
+      ],
+      "Stale": [
+        "since",
+        "cause"
+      ]
+    },
+    "ProviderOperation": {
+      "CancelNative": [],
+      "ChooseNative": [],
+      "LoadNative": [],
+      "LoadVba": [
+        "name",
+        "source"
+      ],
+      "ReviewListedXlam": [
+        "0"
+      ],
+      "UnloadNative": [
+        "path"
+      ],
+      "UnloadVba": []
+    },
+    "RawValue": {
+      "Blank": [],
+      "Error": [
+        "0"
+      ],
+      "Logical": [
+        "0"
+      ],
+      "Number": [
+        "bits"
+      ],
+      "Other": [
+        "kind",
+        "display"
+      ],
+      "Text": [
+        "0"
+      ]
+    },
+    "Refusal": {
+      "Conflict": [
+        "base",
+        "conflicts",
+        "diffs"
+      ],
+      "ContractMismatch": [
+        "expected",
+        "received"
+      ],
+      "Excel": [
+        "reason"
+      ],
+      "HelloRequired": [
+        "major",
+        "minor"
+      ],
+      "Invalid": [
+        "reason"
+      ],
+      "Irreversible": [
+        "reason"
+      ],
+      "NotAvailableHere": [
+        "capability",
+        "route"
+      ],
+      "NotModelled": [
+        "owner",
+        "what"
+      ],
+      "NotNegotiated": [
+        "what",
+        "minor",
+        "feature"
+      ],
+      "OverBudget": [
+        "counts",
+        "alternatives"
+      ],
+      "PolicyRefused": [],
+      "Protected": [
+        "0"
+      ],
+      "ReadOnly": [],
+      "RequiresWorkbook": [
+        "reason",
+        "route"
+      ],
+      "SchemaMismatch": [
+        "expected",
+        "received"
+      ],
+      "StaleSelection": [],
+      "Transport": [
+        "0"
+      ],
+      "Validation": [
+        "target",
+        "reason"
+      ]
+    },
+    "ResultOrigin": {
+      "AsSaved": [],
+      "Calculated": [
+        "tick"
+      ],
+      "CircularHold": [
+        "tick"
+      ],
+      "ExternalCache": [
+        "tick"
+      ],
+      "None": [],
+      "Refused": [
+        "tick"
+      ]
+    },
+    "Reversibility": {
+      "DocumentOnly": [
+        "external_effects"
+      ],
+      "Irreversible": [
+        "reason"
+      ],
+      "Reversible": []
+    },
+    "ReviewChange": {
+      "Comment": [
+        "author",
+        "text",
+        "timestamp",
+        "reply"
+      ],
+      "EditNote": [
+        "text"
+      ],
+      "NewNote": [
+        "author",
+        "text"
+      ]
+    },
+    "ScenarioChange": {
+      "Remove": [],
+      "Rename": [
+        "to"
+      ]
+    },
+    "SelectionCause": {
+      "Agent": [
+        "agent"
+      ],
+      "ClientEcho": [
+        "client_seq"
+      ],
+      "History": [],
+      "Macro": [
+        "procedure"
+      ],
+      "Open": []
+    },
+    "SeriesDateUnit": {
+      "Day": [],
+      "Month": [],
+      "Weekday": [],
+      "Year": []
+    },
+    "SheetBoundary": {
+      "RowEnd": [],
+      "RowStart": [],
+      "SheetStart": [],
+      "UsedEnd": []
+    },
+    "SheetViewMode": {
+      "Normal": [],
+      "PageBreakPreview": [],
+      "PageLayout": []
+    },
+    "SheetVisibility": {
+      "Hidden": [],
+      "VeryHidden": [],
+      "Visible": []
+    },
+    "SkinSchema": {
+      "dna.skin/1": []
+    },
+    "SourceRef": {
+      "Cells": [
+        "sheet",
+        "areas"
+      ],
+      "Name": [
+        "scope",
+        "name"
+      ],
+      "Object": [
+        "sheet",
+        "name"
+      ],
+      "Objects": [
+        "sheet",
+        "names"
+      ],
+      "Sheet": [
+        "0"
+      ],
+      "Spill": [
+        "anchor"
+      ],
+      "Table": [
+        "name",
+        "part"
+      ],
+      "Workbook": []
+    },
+    "SpecialCells": {
+      "Blanks": [],
+      "ColumnDifferences": [],
+      "ConditionalFormats": [
+        "same"
+      ],
+      "Constants": [
+        "0"
+      ],
+      "CurrentArray": [],
+      "CurrentRegion": [],
+      "CurrentRegionOrSheet": [],
+      "DataValidation": [
+        "same"
+      ],
+      "Dependents": [
+        "all_levels"
+      ],
+      "Formulas": [
+        "0"
+      ],
+      "LastCell": [],
+      "Notes": [],
+      "Objects": [],
+      "Precedents": [
+        "all_levels"
+      ],
+      "RowDifferences": [],
+      "VisibleCellsOnly": []
+    },
+    "SpillExtent": {
+      "Blocked": [
+        "0"
+      ],
+      "Filled": [
+        "0"
+      ]
+    },
+    "StaleCause": {
+      "CalcFailed": [],
+      "Calculating": [],
+      "Cancelled": [],
+      "CircularHold": [],
+      "ManualMode": [],
+      "SourceUnavailable": [],
+      "UnrefreshedPivotCache": [
+        "source_revision"
+      ]
+    },
+    "TablePart": {
+      "All": [],
+      "Columns": [
+        "first",
+        "last"
+      ],
+      "Data": [],
+      "Headers": [],
+      "Totals": []
+    },
+    "Target": {
+      "Anchor": [
+        "0"
+      ],
+      "Boundary": [
+        "0"
+      ],
+      "DataEdge": [
+        "direction",
+        "extend"
+      ],
+      "ExtendToBoundary": [
+        "0"
+      ],
+      "Item": [
+        "0"
+      ],
+      "ReturnToCells": [],
+      "Source": [
+        "0"
+      ]
+    },
+    "TestVerdict": {
+      "Match": [],
+      "Mismatch": [],
+      "Refused": [
+        "0"
+      ]
+    },
+    "TextDirection": {
+      "Context": [],
+      "LeftToRight": [],
+      "RightToLeft": []
+    },
+    "TextOrientation": {
+      "Degrees": [
+        "0"
+      ],
+      "Stacked": []
+    },
+    "TrailOutcome": {
+      "Accepted": [],
+      "Rejected": [],
+      "Undone": []
+    },
+    "TrialValue": {
+      "Array": [
+        "rows",
+        "columns",
+        "position",
+        "cells"
+      ],
+      "Scalar": [
+        "0"
+      ]
+    },
+    "TryOnPayload": {
+      "Page": [
+        "0"
+      ],
+      "Skin": [
+        "0"
+      ]
+    },
+    "UnderlineStyle": {
+      "Double": [],
+      "DoubleAccounting": [],
+      "None": [],
+      "Single": [],
+      "SingleAccounting": []
+    },
+    "Update": {
+      "Outdated": [
+        "watch",
+        "since"
+      ],
+      "Ready": [
+        "watch",
+        "coverage",
+        "body"
+      ],
+      "Refused": [
+        "watch",
+        "reason"
+      ],
+      "Tiles": [
+        "watch",
+        "coverage",
+        "barrier"
+      ]
+    },
+    "ValidationAlert": {
+      "Information": [],
+      "Stop": [],
+      "Warning": []
+    },
+    "ValidationAllow": {
+      "AnyValue": [],
+      "Custom": [],
+      "Date": [],
+      "Decimal": [],
+      "List": [],
+      "TextLength": [],
+      "Time": [],
+      "WholeNumber": []
+    },
+    "ValidationOperator": {
+      "Between": [],
+      "EqualTo": [],
+      "GreaterThan": [],
+      "GreaterThanOrEqualTo": [],
+      "LessThan": [],
+      "LessThanOrEqualTo": [],
+      "NotBetween": [],
+      "NotEqualTo": []
+    },
+    "ValidationSettings": {
+      "AnyValue": [],
+      "List": [
+        "source"
+      ]
+    },
+    "VerticalAlignment": {
+      "Bottom": [],
+      "Center": [],
+      "Distributed": [],
+      "Justify": [],
+      "Top": []
+    },
+    "ViewRequest": {
+      "ShowPanel": [
+        "panel",
+        "shown"
+      ],
+      "Switch": [
+        "view",
+        "sheet"
+      ]
+    },
+    "WorkbookQuery": {
+      "AutoFitContents": [
+        "area",
+        "rows",
+        "bands"
+      ],
+      "AutomaticRowContents": [
+        "sheet"
+      ],
+      "BoundInput": [
+        "bound"
+      ],
+      "CalcChanges": [],
+      "CalcExecution": [],
+      "CalcIteration": [],
+      "CalcState": [],
+      "CellFormat": [
+        "areas",
+        "active"
+      ],
+      "Cells": [
+        "interest"
+      ],
+      "Census": [
+        "scope"
+      ],
+      "ChartImage": [
+        "object",
+        "comparison"
+      ],
+      "CloseSummary": [],
+      "ColumnEntries": [
+        "at",
+        "use_validation"
+      ],
+      "CompareCells": [
+        "left",
+        "right"
+      ],
+      "ConditionalRules": [
+        "sheet"
+      ],
+      "ConsistentBindings": [
+        "reads"
+      ],
+      "Contributions": [
+        "at"
+      ],
+      "DataEdge": [
+        "at",
+        "direction"
+      ],
+      "DefinedName": [
+        "scope",
+        "name"
+      ],
+      "DependencyAtlas": [],
+      "Deps": [
+        "of",
+        "dir",
+        "depth",
+        "group"
+      ],
+      "EvaluateDraftPart": [
+        "at",
+        "formula",
+        "start",
+        "len"
+      ],
+      "ExpressionTree": [
+        "at"
+      ],
+      "Find": [
+        "offset",
+        "scope",
+        "options"
+      ],
+      "FindNext": [
+        "scope",
+        "options",
+        "active"
+      ],
+      "FormatSample": [
+        "at",
+        "number_format"
+      ],
+      "Formula": [
+        "at"
+      ],
+      "FormulaNames": [
+        "cells"
+      ],
+      "Geometry": [
+        "sheet"
+      ],
+      "History": [],
+      "InputCandidates": [
+        "scope"
+      ],
+      "Inventory": [
+        "kinds"
+      ],
+      "Issues": [
+        "scope"
+      ],
+      "NewSheetPlacement": [
+        "name",
+        "kind",
+        "shape"
+      ],
+      "Notes": [
+        "anchor"
+      ],
+      "NumericComparison": [
+        "bound"
+      ],
+      "Objects": [
+        "sheet"
+      ],
+      "OutputCandidates": [
+        "scope"
+      ],
+      "PageSetup": [
+        "sheet"
+      ],
+      "PivotFreshness": [
+        "at"
+      ],
+      "Placement": [
+        "sheet",
+        "kind",
+        "shape",
+        "reserved"
+      ],
+      "PrintIgnoringArea": [
+        "sheet"
+      ],
+      "PrintPlan": [
+        "source"
+      ],
+      "PrintPreview": [
+        "sheet"
+      ],
+      "PrintSelection": [
+        "sheet",
+        "areas"
+      ],
+      "Proposals": [],
+      "ReferenceOperands": [
+        "at"
+      ],
+      "Resolve": [
+        "address"
+      ],
+      "ResolveBound": [
+        "bound"
+      ],
+      "Rows": [
+        "source",
+        "filter",
+        "sort",
+        "window"
+      ],
+      "Rules": [
+        "at"
+      ],
+      "SelectionStats": [
+        "areas"
+      ],
+      "Sources": [],
+      "SpecialCells": [
+        "areas",
+        "active",
+        "kind"
+      ],
+      "SpillBlockers": [
+        "anchor"
+      ],
+      "Structure": [
+        "scope"
+      ],
+      "Summary": [],
+      "TrialFor": [
+        "at"
+      ],
+      "ValidationRule": [
+        "selected"
+      ],
+      "ValidationSettings": [
+        "selected"
+      ],
+      "ViewPart": []
+    },
+    "WorkbookReply": {
+      "Accepted": [],
+      "Answer": [
+        "0"
+      ],
+      "Formula": [
+        "0"
+      ],
+      "MacroReview": [
+        "0"
+      ],
+      "MacroRun": [
+        "0"
+      ],
+      "Preview": [
+        "0"
+      ],
+      "SaveCopy": [
+        "name"
+      ],
+      "Scroll": [
+        "sheet",
+        "row",
+        "column",
+        "zoom"
+      ],
+      "Stamp": [
+        "0"
+      ],
+      "Watching": [
+        "0"
+      ],
+      "Welcome": [
+        "major",
+        "minor",
+        "features",
+        "capabilities",
+        "incarnation",
+        "window"
+      ]
+    },
+    "WorkbookRequest": {
+      "AcknowledgeTiles": [
+        "transaction"
+      ],
+      "Ask": [
+        "query",
+        "budget"
+      ],
+      "AskScroll": [
+        "sheet"
+      ],
+      "Commit": [
+        "0"
+      ],
+      "FormulaOperation": [
+        "0"
+      ],
+      "FormulaQuery": [
+        "0"
+      ],
+      "Hello": [
+        "major",
+        "minor",
+        "features"
+      ],
+      "Navigate": [
+        "0"
+      ],
+      "Open": [
+        "name"
+      ],
+      "Preview": [
+        "batch",
+        "depth"
+      ],
+      "PreviewProposal": [
+        "proposal",
+        "units",
+        "depth"
+      ],
+      "ReportScroll": [
+        "sheet",
+        "row",
+        "column",
+        "client_seq"
+      ],
+      "ResetTiles": [],
+      "ReviewMacro": [
+        "procedure"
+      ],
+      "Run": [
+        "0"
+      ],
+      "SaveCopy": [
+        "workbook"
+      ],
+      "Select": [
+        "selection",
+        "client_seq"
+      ],
+      "Unwatch": [
+        "0"
+      ],
+      "Watch": [
+        "query",
+        "budget"
+      ]
+    },
+    "WritePolicy": {
+      "ApplyThenReview": [],
+      "Commit": [],
+      "Look": [],
+      "Propose": []
+    }
+  },
+  "major": 1,
+  "minor": 0,
+  "structs": {
+    "AnchorFacts": [
+      "id",
+      "source",
+      "area"
+    ],
+    "AnchoredNote": [
+      "id",
+      "anchor",
+      "text",
+      "source"
+    ],
+    "Answer": [
+      "stamp",
+      "coverage",
+      "body"
+    ],
+    "Area": [
+      "0",
+      "1"
+    ],
+    "ArrayPosition": [
+      "row",
+      "column"
+    ],
+    "AsSavedFormula": [
+      "entry",
+      "value"
+    ],
+    "AutoFitContents": [
+      "default_row_height",
+      "samples"
+    ],
+    "AutoFitSample": [
+      "band",
+      "text",
+      "font",
+      "borders",
+      "wrap_width"
+    ],
+    "Batch": [
+      "id",
+      "workbook",
+      "base",
+      "expects",
+      "selection_seq",
+      "label",
+      "changes"
+    ],
+    "BindingRead": [
+      "bound",
+      "kind"
+    ],
+    "BindingSample": [
+      "request",
+      "value"
+    ],
+    "BindingSnapshot": [
+      "captured_unix_ms",
+      "items"
+    ],
+    "Bound": [
+      "anchor",
+      "address"
+    ],
+    "BoundInputFacts": [
+      "input",
+      "writable"
+    ],
+    "BoundaryArgument": [
+      "code",
+      "given",
+      "passed",
+      "wire",
+      "steps"
+    ],
+    "BoundaryCall": [
+      "function",
+      "procedure",
+      "type_text",
+      "result_code",
+      "worker",
+      "arguments",
+      "callbacks",
+      "callbacks_dropped",
+      "outcome"
+    ],
+    "BoundaryCallback": [
+      "name",
+      "count",
+      "status"
+    ],
+    "BoundaryParameter": [
+      "name",
+      "kind",
+      "description"
+    ],
+    "BoundaryType": [
+      "code",
+      "crosses_as"
+    ],
+    "Budget": [
+      "cells",
+      "nodes",
+      "edges",
+      "bytes",
+      "millis"
+    ],
+    "CalcStatus": [
+      "mode",
+      "activity",
+      "circular"
+    ],
+    "CallerSheet": [
+      "sheet",
+      "name"
+    ],
+    "CallerSnapshot": [
+      "at",
+      "stamp",
+      "sheets",
+      "precedents",
+      "date_1904"
+    ],
+    "Capabilities": [
+      "read_only",
+      "supported",
+      "platform_reserved_chords",
+      "origin",
+      "write"
+    ],
+    "CellAlignment": [
+      "horizontal",
+      "vertical",
+      "indent",
+      "shrink"
+    ],
+    "CellBorders": [
+      "top",
+      "right",
+      "bottom",
+      "left"
+    ],
+    "CellComparison": [
+      "left",
+      "right",
+      "difference",
+      "common",
+      "left_only",
+      "right_only",
+      "unbound"
+    ],
+    "CellFontEffects": [
+      "bold",
+      "italic",
+      "underline",
+      "strikethrough"
+    ],
+    "CellFormatFacts": [
+      "common",
+      "active",
+      "sample",
+      "sample_text",
+      "custom_formats",
+      "normal_font",
+      "date1904",
+      "merge_discards",
+      "merge_across_discards"
+    ],
+    "CellFormatting": [
+      "number_format",
+      "number_shortcut",
+      "horizontal",
+      "vertical",
+      "indent",
+      "justify_distributed",
+      "wrap",
+      "shrink",
+      "merge",
+      "direction",
+      "orientation",
+      "font_name",
+      "font_size",
+      "bold",
+      "italic",
+      "underline",
+      "font_color",
+      "strikethrough",
+      "superscript",
+      "subscript",
+      "borders",
+      "fill_color",
+      "pattern",
+      "pattern_color",
+      "locked",
+      "hidden"
+    ],
+    "CellHyperlink": [
+      "target",
+      "tooltip"
+    ],
+    "CellReview": [
+      "threaded",
+      "messages"
+    ],
+    "CellRules": [
+      "refusal",
+      "validation",
+      "input_editor"
+    ],
+    "CellStyle": [
+      "bold",
+      "italic",
+      "underline",
+      "strike",
+      "color",
+      "background",
+      "horizontal"
+    ],
+    "CellWindow": [
+      "areas",
+      "cells"
+    ],
+    "Census": [
+      "formulas",
+      "literals",
+      "sheets"
+    ],
+    "ChartData": [
+      "plots"
+    ],
+    "ChartImage": [
+      "label",
+      "data_url",
+      "uses_saved_values",
+      "compares_baseline"
+    ],
+    "ChartObject": [
+      "source",
+      "frame",
+      "image",
+      "data"
+    ],
+    "ChartPlotData": [
+      "kind",
+      "series"
+    ],
+    "ChartSeriesData": [
+      "name",
+      "categories",
+      "outer_levels",
+      "values",
+      "sizes",
+      "uses_saved_values"
+    ],
+    "ClockDelay": [
+      "state",
+      "clock",
+      "tick"
+    ],
+    "CloseSummary": [
+      "has_changes",
+      "changed_inputs",
+      "added_scenarios",
+      "layout_edited"
+    ],
+    "ColumnEntryChoices": [
+      "validation",
+      "entries",
+      "filter"
+    ],
+    "ColumnFilterChoices": [
+      "values",
+      "blank"
+    ],
+    "CommandSequence": [
+      "id",
+      "label",
+      "steps"
+    ],
+    "ComparisonRead": [
+      "target",
+      "kind"
+    ],
+    "ConditionalRuleEdit": [
+      "source_index",
+      "applies_to",
+      "formulas",
+      "stop_if_true"
+    ],
+    "ConditionalRuleSummary": [
+      "source_index",
+      "priority",
+      "kind",
+      "areas",
+      "formulas",
+      "stop_if_true"
+    ],
+    "ContributionCriterion": [
+      "range",
+      "label",
+      "matching",
+      "failing_only_this"
+    ],
+    "Contributions": [
+      "formula",
+      "function",
+      "source",
+      "inspected",
+      "matching_count",
+      "matching",
+      "selected",
+      "undetermined",
+      "criteria",
+      "result"
+    ],
+    "CopyMarkArea": [
+      "sheet",
+      "top",
+      "left",
+      "bottom",
+      "right",
+      "cut"
+    ],
+    "DefinedNameFacts": [
+      "definition",
+      "parameters",
+      "source"
+    ],
+    "DefinedNameText": [
+      "name",
+      "formula",
+      "comment"
+    ],
+    "Dependencies": [
+      "roots",
+      "nodes",
+      "edges",
+      "references",
+      "sheets",
+      "unbound"
+    ],
+    "DependencyAtlas": [
+      "sheets",
+      "links",
+      "unattributed_names",
+      "local_references",
+      "total_references"
+    ],
+    "DependencyAtlasLink": [
+      "consumer",
+      "precedent",
+      "readers",
+      "placed",
+      "dynamic"
+    ],
+    "DependencyAtlasSheet": [
+      "sheet",
+      "formulas",
+      "unbound",
+      "local_references",
+      "unattributed_names"
+    ],
+    "DependencyEdge": [
+      "from",
+      "to",
+      "kind"
+    ],
+    "DependencyReference": [
+      "edge",
+      "spelling",
+      "source",
+      "published_extent"
+    ],
+    "DependencySheetGroup": [
+      "sheet",
+      "members"
+    ],
+    "DrawingObject": [
+      "id",
+      "name",
+      "kind",
+      "frame",
+      "hidden",
+      "rotation",
+      "flip_horizontal",
+      "flip_vertical",
+      "geometry",
+      "text",
+      "picture",
+      "children"
+    ],
+    "EdgeStroke": [
+      "line",
+      "color"
+    ],
+    "Envelope": [
+      "schema",
+      "request",
+      "message"
+    ],
+    "ErrorIssue": [
+      "at",
+      "code",
+      "origin",
+      "exact_root",
+      "named_errors"
+    ],
+    "ErrorRoot": [
+      "at",
+      "affected"
+    ],
+    "ExecutionBand": [
+      "pass",
+      "workers",
+      "cells"
+    ],
+    "ExecutionReport": [
+      "bands",
+      "total_entries",
+      "finished"
+    ],
+    "ExtensionRequirement": [
+      "id",
+      "version"
+    ],
+    "ExternalLink": [
+      "index",
+      "file_name",
+      "cached_sheets",
+      "refresh_error_sheets"
+    ],
+    "FileMacros": [
+      "policy",
+      "enabled",
+      "blocked",
+      "error"
+    ],
+    "FillSeriesOptions": [
+      "in_columns",
+      "kind",
+      "step",
+      "stop",
+      "trend"
+    ],
+    "FindMatch": [
+      "at",
+      "sheet",
+      "cell",
+      "value",
+      "formula"
+    ],
+    "FindMatches": [
+      "cells",
+      "total",
+      "partial"
+    ],
+    "FindOptions": [
+      "text",
+      "within",
+      "order",
+      "look_in",
+      "match_case",
+      "entire_cell"
+    ],
+    "FindScope": [
+      "sheet",
+      "areas"
+    ],
+    "FindStep": [
+      "active_matches",
+      "next"
+    ],
+    "FormControlObject": [
+      "id",
+      "name",
+      "kind",
+      "frame",
+      "caption",
+      "linked_cell",
+      "linked_value",
+      "checked",
+      "selected",
+      "value",
+      "horizontal",
+      "items",
+      "min",
+      "max",
+      "increment",
+      "has_macro"
+    ],
+    "FormatSample": [
+      "text"
+    ],
+    "FormulaFacts": [
+      "input",
+      "formula",
+      "precedents",
+      "authored",
+      "as_saved"
+    ],
+    "FormulaLink": [
+      "0"
+    ],
+    "FormulaNameLink": [
+      "start",
+      "end",
+      "source"
+    ],
+    "FormulaNamesOf": [
+      "at",
+      "text",
+      "links"
+    ],
+    "FormulaObservation": [
+      "value",
+      "origin"
+    ],
+    "FormulaResultChange": [
+      "at",
+      "before",
+      "after",
+      "spill_anchor",
+      "aliases"
+    ],
+    "FormulaRun": [
+      "extent",
+      "r1c1",
+      "members",
+      "exceptions"
+    ],
+    "Frame": [
+      "stamp",
+      "events",
+      "updates"
+    ],
+    "FunctionProvenance": [
+      "library",
+      "procedure",
+      "type_text",
+      "registration",
+      "category",
+      "result",
+      "parameters",
+      "traits"
+    ],
+    "HistoryEntry": [
+      "id",
+      "at",
+      "label",
+      "origin",
+      "kind",
+      "targets",
+      "cells_touched",
+      "reversibility",
+      "group",
+      "proposal_unit",
+      "unreviewed"
+    ],
+    "HistoryList": [
+      "undo",
+      "redo",
+      "undo_depth",
+      "redo_depth"
+    ],
+    "InputCandidate": [
+      "at",
+      "label",
+      "signal"
+    ],
+    "InputChoice": [
+      "label",
+      "entry"
+    ],
+    "Issues": [
+      "errors",
+      "roots"
+    ],
+    "IterationFacts": [
+      "members",
+      "omitted_members",
+      "passes",
+      "residual_bits",
+      "max_change_bits",
+      "stop",
+      "reads",
+      "reads_limited",
+      "clock_delays"
+    ],
+    "IterationRead": [
+      "reader",
+      "source",
+      "current_pass"
+    ],
+    "Key": [
+      "0",
+      "1",
+      "2",
+      "3"
+    ],
+    "KeyBinding": [
+      "when",
+      "chord",
+      "command"
+    ],
+    "Keymap": [
+      "profile",
+      "bindings"
+    ],
+    "LiveTopic": [
+      "progid",
+      "server",
+      "strings",
+      "lease",
+      "sequence",
+      "receipt",
+      "last"
+    ],
+    "LiveTopicReceipt": [
+      "received",
+      "timed_received",
+      "first_unix_ms",
+      "last_unix_ms"
+    ],
+    "LookOffer": [
+      "at",
+      "agent",
+      "proposal",
+      "look"
+    ],
+    "MacroDenial": [
+      "capability",
+      "subject"
+    ],
+    "MacroPolicy": [
+      "level",
+      "pinned"
+    ],
+    "MacroReview": [
+      "mode",
+      "available_modes",
+      "procedure",
+      "module_source",
+      "reach",
+      "grants",
+      "blocked",
+      "approval"
+    ],
+    "MacroRun": [
+      "stamp",
+      "procedure",
+      "denials",
+      "error"
+    ],
+    "ModelWriteDiff": [
+      "at",
+      "before",
+      "after"
+    ],
+    "NamedErrorEvidence": [
+      "name",
+      "scope",
+      "formula"
+    ],
+    "NamedPort": [
+      "name",
+      "scope",
+      "area"
+    ],
+    "NativeProvider": [
+      "path",
+      "sha256"
+    ],
+    "NewConditionalRule": [
+      "areas",
+      "test",
+      "fill_rgb",
+      "stop_if_true"
+    ],
+    "NumericComparison": [
+      "baseline",
+      "current"
+    ],
+    "ObjectCorner": [
+      "cell",
+      "dx",
+      "dy"
+    ],
+    "OperandSpan": [
+      "start",
+      "end"
+    ],
+    "OutlineBand": [
+      "first",
+      "last",
+      "level",
+      "summary",
+      "collapsed"
+    ],
+    "Page": [
+      "schema",
+      "title",
+      "input",
+      "root"
+    ],
+    "PageBreaks": [
+      "rows",
+      "columns"
+    ],
+    "PageMargins": [
+      "top",
+      "bottom",
+      "left",
+      "right",
+      "header",
+      "footer"
+    ],
+    "PageSettings": [
+      "first_header",
+      "first_footer",
+      "even_header",
+      "even_footer",
+      "row_breaks",
+      "column_breaks",
+      "orientation",
+      "scaling",
+      "paper_size",
+      "first_page_number",
+      "margins",
+      "center_horizontally",
+      "center_vertically",
+      "header",
+      "footer",
+      "different_odd_even",
+      "different_first_page",
+      "scale_with_document",
+      "align_with_margins",
+      "print_area",
+      "print_titles",
+      "gridlines",
+      "black_and_white",
+      "draft_quality",
+      "headings",
+      "comments",
+      "errors",
+      "page_order"
+    ],
+    "PageTab": [
+      "label",
+      "body"
+    ],
+    "PartValue": [
+      "literal",
+      "shown"
+    ],
+    "PictureObject": [
+      "description",
+      "crop",
+      "content_type",
+      "stored_bytes",
+      "data_url"
+    ],
+    "PivotCacheFacts": [
+      "name",
+      "source",
+      "saved_refresh",
+      "observed_refresh_unix_ms",
+      "freshness",
+      "unavailable"
+    ],
+    "PivotReference": [
+      "anchor",
+      "measure",
+      "items"
+    ],
+    "PlacementShape": [
+      "rows",
+      "columns"
+    ],
+    "PlanBreaks": [
+      "rows",
+      "columns"
+    ],
+    "Preview": [
+      "base",
+      "writes",
+      "properties",
+      "effects",
+      "presentation",
+      "warnings",
+      "refusal"
+    ],
+    "PrintPage": [
+      "number",
+      "body",
+      "regions",
+      "width",
+      "height",
+      "offset_x",
+      "offset_y",
+      "manual_bottom",
+      "manual_right"
+    ],
+    "PrintPlan": [
+      "paper_width",
+      "paper_height",
+      "margins",
+      "scale",
+      "pages",
+      "note_pages",
+      "breaks"
+    ],
+    "PrintRegion": [
+      "area",
+      "x",
+      "y",
+      "width",
+      "height"
+    ],
+    "Proposal": [
+      "at",
+      "intent",
+      "units"
+    ],
+    "ProposalId": [
+      "0"
+    ],
+    "ProposalReview": [
+      "id",
+      "at",
+      "agent",
+      "intent",
+      "units"
+    ],
+    "ProposalUnit": [
+      "id",
+      "needs",
+      "batch"
+    ],
+    "ProposalUnitReview": [
+      "id",
+      "needs",
+      "label",
+      "status",
+      "writes",
+      "properties"
+    ],
+    "ProviderCatalog": [
+      "native",
+      "vba_loaded",
+      "functions",
+      "libraries",
+      "listed_xlams"
+    ],
+    "ProviderFunction": [
+      "name",
+      "origin",
+      "signature",
+      "description",
+      "provenance"
+    ],
+    "ProviderLibrary": [
+      "path",
+      "sha256",
+      "functions"
+    ],
+    "ProviderRequirement": [
+      "name",
+      "sha256"
+    ],
+    "Publication": [
+      "domain",
+      "command",
+      "sequence"
+    ],
+    "RangeBorders": [
+      "left",
+      "right",
+      "top",
+      "bottom",
+      "inside_horizontal",
+      "inside_vertical",
+      "diagonal_down",
+      "diagonal_up"
+    ],
+    "ReferenceOperand": [
+      "span",
+      "text",
+      "at"
+    ],
+    "ReferenceOperands": [
+      "formula",
+      "operands"
+    ],
+    "Requirements": [
+      "extensions"
+    ],
+    "ResultAlias": [
+      "name",
+      "scope"
+    ],
+    "ReviewMessage": [
+      "author",
+      "text"
+    ],
+    "RowFilter": [
+      "column",
+      "equals"
+    ],
+    "RowPage": [
+      "bounds",
+      "columns",
+      "headers",
+      "totals",
+      "source_rows",
+      "matched_rows",
+      "offset",
+      "rows"
+    ],
+    "RowSort": [
+      "column",
+      "descending"
+    ],
+    "RowWindow": [
+      "offset",
+      "limit"
+    ],
+    "ScenarioRef": [
+      "sheet",
+      "name"
+    ],
+    "ScratchSheet": [
+      "sheet",
+      "formula_cell",
+      "cells"
+    ],
+    "Selection": [
+      "seq",
+      "target",
+      "active",
+      "grouped",
+      "item"
+    ],
+    "SelectionStats": [
+      "count",
+      "numbers",
+      "sum",
+      "min",
+      "max",
+      "errors",
+      "text"
+    ],
+    "SelectionStatsText": [
+      "average",
+      "min",
+      "max",
+      "sum"
+    ],
+    "Sheet": [
+      "0",
+      "1"
+    ],
+    "SheetCensus": [
+      "sheet",
+      "formulas",
+      "literals",
+      "used",
+      "errors"
+    ],
+    "SheetSummary": [
+      "sheet",
+      "name",
+      "visible",
+      "worksheet",
+      "chart"
+    ],
+    "ShellSettings": [
+      "deck",
+      "panels",
+      "strip_pins"
+    ],
+    "Shown": [
+      "value",
+      "provenance"
+    ],
+    "SkinManifest": [
+      "schema",
+      "id",
+      "name",
+      "extends",
+      "level",
+      "theme",
+      "shell",
+      "keymap",
+      "commands",
+      "views",
+      "pages",
+      "requires"
+    ],
+    "SnapshotCell": [
+      "at",
+      "shown"
+    ],
+    "Sources": [
+      "links",
+      "topics",
+      "volatile_cells"
+    ],
+    "SparklineObject": [
+      "at",
+      "kind",
+      "marker_points",
+      "color",
+      "values",
+      "dates"
+    ],
+    "SpecialCellsFound": [
+      "areas",
+      "active"
+    ],
+    "SpillBlocker": [
+      "area",
+      "cell_to_move"
+    ],
+    "SpillBlockers": [
+      "desired",
+      "blockers",
+      "more"
+    ],
+    "Stage": [
+      "native",
+      "result",
+      "calls"
+    ],
+    "Stamp": [
+      "workbook",
+      "model",
+      "view",
+      "calc"
+    ],
+    "StripPin": [
+      "address",
+      "label"
+    ],
+    "Structure": [
+      "tables",
+      "runs",
+      "formulas",
+      "standalone",
+      "ports",
+      "port_count"
+    ],
+    "TableInfo": [
+      "name",
+      "area",
+      "headers",
+      "totals",
+      "columns"
+    ],
+    "TestCase": [
+      "trial",
+      "expected",
+      "formatted"
+    ],
+    "TestInput": [
+      "name",
+      "constant"
+    ],
+    "TestOutcome": [
+      "verdict",
+      "actual",
+      "formatted"
+    ],
+    "TestSuite": [
+      "schema",
+      "cases",
+      "providers"
+    ],
+    "ThemeSettings": [
+      "base",
+      "density",
+      "overrides"
+    ],
+    "TileBarrier": [
+      "id",
+      "workbook",
+      "transaction",
+      "through"
+    ],
+    "TileStamp": [
+      "calculation_through",
+      "id",
+      "workbook",
+      "transaction",
+      "base",
+      "next",
+      "revision",
+      "geometry_version",
+      "style_version",
+      "dictionary",
+      "reset"
+    ],
+    "Trace": [
+      "steps",
+      "note"
+    ],
+    "TraceStep": [
+      "start",
+      "len",
+      "depth",
+      "text",
+      "kind",
+      "value",
+      "skipped"
+    ],
+    "TrailEvent": [
+      "timestamp_millis",
+      "agent",
+      "proposal",
+      "unit",
+      "intent",
+      "targets",
+      "outcome"
+    ],
+    "TrailFacts": [
+      "enabled",
+      "dropped",
+      "events"
+    ],
+    "Trial": [
+      "formula",
+      "culture",
+      "number_format",
+      "now",
+      "inputs",
+      "caller",
+      "scratch",
+      "date_1904",
+      "legacy"
+    ],
+    "TrialCell": [
+      "raw",
+      "formatted",
+      "conditional_match"
+    ],
+    "UnitId": [
+      "0"
+    ],
+    "ValidationRule": [
+      "allow",
+      "operator",
+      "first",
+      "second",
+      "ignore_blank",
+      "in_cell_dropdown",
+      "show_input_message",
+      "input_title",
+      "input_message",
+      "show_error_alert",
+      "error_style",
+      "error_title",
+      "error_message"
+    ],
+    "ValueEffect": [
+      "at",
+      "before",
+      "after"
+    ],
+    "ValueKinds": [
+      "numbers",
+      "text",
+      "logicals",
+      "errors"
+    ],
+    "ViewDocumentFacts": [
+      "id",
+      "view",
+      "sheet",
+      "schema",
+      "body"
+    ],
+    "ViewId": [
+      "0"
+    ],
+    "ViewItemRef": [
+      "view",
+      "doc",
+      "item"
+    ],
+    "ViewPartFacts": [
+      "trail",
+      "opaque",
+      "preferred",
+      "skin",
+      "skin_issue",
+      "anchors",
+      "documents"
+    ],
+    "WorkbookCell": [
+      "at",
+      "input",
+      "showable_formula",
+      "shown",
+      "text",
+      "spill",
+      "style",
+      "borders",
+      "alignment",
+      "general_number",
+      "wrap_text",
+      "font_effects",
+      "font_color",
+      "solid_fill",
+      "conditional_fill",
+      "pivot_reference",
+      "hyperlink",
+      "review"
+    ],
+    "WorkbookSummary": [
+      "name",
+      "sheets",
+      "chart_sheet",
+      "edited",
+      "layout_edited",
+      "date1904",
+      "macros",
+      "file_macros",
+      "pending_proposals",
+      "capabilities"
+    ],
+    "WorksheetGeometry": [
+      "rows",
+      "columns",
+      "default_row_height",
+      "default_column_width",
+      "default_digit_px",
+      "merges",
+      "frozen_rows",
+      "frozen_columns",
+      "zoom",
+      "show_grid_lines",
+      "hide_drawing_objects",
+      "show_outline_symbols",
+      "view_mode",
+      "page_breaks",
+      "page_bodies",
+      "show_formulas",
+      "auto_filter_areas",
+      "filtered_headers",
+      "table_bounds",
+      "row_groups",
+      "column_groups"
+    ],
+    "WorksheetObjects": [
+      "charts",
+      "hidden_charts",
+      "drawings",
+      "sparklines",
+      "controls",
+      "hidden_controls",
+      "unread_charts",
+      "unread_drawings"
+    ],
+    "WorksheetPrint": [
+      "plan",
+      "print_area",
+      "print_titles",
+      "notes",
+      "charts",
+      "pictures",
+      "settings",
+      "geometry",
+      "cells",
+      "book",
+      "sheet",
+      "circular_holds",
+      "external_caches"
+    ],
+    "WorksheetRow": [
+      "row",
+      "cells"
+    ]
+  }
+}
