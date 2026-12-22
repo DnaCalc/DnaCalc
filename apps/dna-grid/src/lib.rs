@@ -32,6 +32,7 @@ mod cell_menu;
 mod column_completion;
 mod column_entries;
 mod edit_cell;
+mod excerpt;
 mod fill_handle;
 mod formatting;
 mod grid_text;
@@ -338,6 +339,10 @@ fn range_batch(
 }
 
 fn format_batch(stamp: Stamp, label: &str, areas: Vec<Area>, format: CellFormatting) -> Batch {
+    model_batch(stamp, label, ModelChange::FormatCells { areas, format: Box::new(format) })
+}
+
+fn model_batch(stamp: Stamp, label: &str, change: ModelChange) -> Batch {
     Batch {
         id: String::new(),
         workbook: Some(stamp.workbook),
@@ -345,7 +350,7 @@ fn format_batch(stamp: Stamp, label: &str, areas: Vec<Area>, format: CellFormatt
         expects: Vec::new(),
         selection_seq: None,
         label: Some(label.into()),
-        changes: vec![Change::Model(ModelChange::FormatCells { areas, format: Box::new(format) })],
+        changes: vec![Change::Model(change)],
     }
 }
 
@@ -404,7 +409,10 @@ fn change_cell_format(
                 what: format!("{label} for a mixed-format selection"),
             });
         };
-        session.submit(format_batch(stamp, label, areas, format));
+        // A step that finds nothing to change makes no history entry.
+        if format != CellFormatting::default() {
+            session.submit(format_batch(stamp, label, areas, format));
+        }
     }));
     Ok(())
 }
@@ -1867,12 +1875,17 @@ pub fn mount_with_tints(
     session: Session,
     provenance_tints: impl Fn() -> bool + Send + 'static,
 ) -> impl IntoView {
-    worksheet(session, true, provenance_tints)
+    worksheet(session, Surface::Entry, provenance_tints)
 }
 
 /// The same worksheet surface for selecting sources without entering cells.
 pub fn picker(session: Session) -> impl IntoView {
-    worksheet(session, false, || false)
+    worksheet(session, Surface::Picker, || false)
+}
+
+/// One sheet for reading, active or not. It stays live and leaves the window's selection alone.
+pub fn excerpt(session: Session, sheet: Signal<Option<Sheet>>, provenance_tints: impl Fn() -> bool + Send + 'static) -> impl IntoView {
+    worksheet(session, Surface::Excerpt(sheet), provenance_tints)
 }
 
 #[derive(Default, PartialEq)]
@@ -2487,21 +2500,49 @@ struct Beside {
     rows: BTreeMap<u32, calc_skin::WorkbookCell>,
 }
 
+/// What a worksheet surface is for.
+#[derive(Clone, Copy)]
+enum Surface {
+    /// The active sheet, with its editor.
+    Entry,
+    /// The active sheet, for selecting only.
+    Picker,
+    /// One sheet, for reading only.
+    Excerpt(Signal<Option<Sheet>>),
+}
+
 fn worksheet(
     session: Session,
-    editable: bool,
+    surface: Surface,
     provenance_tints: impl Fn() -> bool + Send + 'static,
 ) -> impl IntoView {
+    let editable = matches!(surface, Surface::Entry);
+    let excerpt = match surface {
+        Surface::Excerpt(sheet) => Some(excerpt::Excerpt::new(sheet)),
+        _ => None,
+    };
     let focus = if editable { session.mounted::<autofit::GridElement>().0 } else { NodeRef::new() };
     if editable {
         autofit::automatic_rows(session, focus);
         autofit::serve_macros(session, focus);
     }
     let content = NodeRef::<leptos::html::Div>::new();
-    let active = Memo::new(move |_| session.active());
+    let active = Memo::new(move |_| session.active().filter(|_| excerpt.is_none()));
     let bridge = editable.then(|| session.local::<dna_kit::formula_bar::FormulaBar>());
-    let point_sheet = move || bridge.and_then(|bar| bar.point_sheet());
+    // The sheet drawn when it is not the active one: the one a formula points at, or an excerpt's own.
+    let point_sheet = move || match excerpt {
+        Some(excerpt) => excerpt.sheet.get(),
+        None => bridge.and_then(|bar| bar.point_sheet()),
+    };
+    let point_geometry = (editable || excerpt.is_some()).then(|| session.following::<query::Geometry>());
     let page = Memo::new(move |_| {
+        if let Some(excerpt) = excerpt {
+            let read = point_geometry.map(|watch| watch.at(point_sheet().map(|sheet| query::Geometry { sheet })));
+            return excerpt.window(match &read {
+                Some(Live::Ready(answer)) => Some(&answer.body),
+                _ => None,
+            });
+        }
         if let Some(Sheet(slot, generation)) = point_sheet() {
             return Some(page_of(Key(slot, generation, 1, 1)));
         }
@@ -2509,7 +2550,6 @@ fn worksheet(
             if editable { paging::draw(session, at) } else { page_of(at) }
         })
     });
-    let point_geometry = editable.then(|| session.following::<query::Geometry>());
     let cells = session.following_with_budget::<query::Cells>(GRID_BUDGET);
     let calc = session.following::<query::CalcState>();
     let format_stale = move || match calc.at(Some(query::CalcState)) {
@@ -2522,7 +2562,7 @@ fn worksheet(
     let worksheet_window = Memo::new(move |previous: Option<&Option<VisibleWorksheet>>| {
         let reference_sheet = point_sheet();
         let read = point_geometry.map(|watch| watch.at(reference_sheet.map(|sheet| query::Geometry { sheet })));
-        let geometry = if reference_sheet.is_some() {
+        let geometry = if reference_sheet.is_some() || excerpt.is_some() {
             read.unwrap_or(Live::Idle)
         } else {
             session.worksheet_geometry()
@@ -2582,9 +2622,9 @@ fn worksheet(
             _ => previous.and_then(Option::as_ref).filter(|shown| (shown.sheet, shown.from) == (sheet, from)).cloned(),
         }
     });
-    let worksheet_objects = editable.then(|| session.following::<query::Objects>());
+    let worksheet_objects = (editable || excerpt.is_some()).then(|| session.following::<query::Objects>());
     let chart_scroll = RwSignal::new((0, 0));
-    let selected = Memo::new(move |_| selected_areas(session));
+    let selected = Memo::new(move |_| if excerpt.is_some() { Vec::new() } else { selected_areas(session) });
     let clipboard_outline = Memo::new(move |_| {
         editable.then(|| dna_kit::paste_special::clipboard_outline(session)).flatten()
     });
@@ -2768,10 +2808,10 @@ fn worksheet(
         },
     );
     let worksheet = view! {
-        <div class="dna-sheet" data-dnacalc="grid" tabindex="0" node_ref=focus
+        <div class="dna-sheet" data-dnacalc=if excerpt.is_some() { "sheet-excerpt" } else { "grid" } tabindex="0" node_ref=focus
             data-provenance-tints=move || provenance_tints().to_string()
             data-format-stale=move || format_stale().to_string()
-            role="region" aria-label="Worksheet grid"
+            role="region" aria-label=if excerpt.is_some() { "Worksheet, read only" } else { "Worksheet grid" }
             // The worksheet takes text as Excel's window does: an IME, dictation or the emoji
             // panel give text without a key press of their own, and only an editable focus receives
             // it. The grid is an editing host whose content is not editable: the text it receives
@@ -2791,6 +2831,15 @@ fn worksheet(
                 }
             }
             on:keydown=move |event: leptos::ev::KeyboardEvent| {
+                if let (Some(excerpt), Some(viewport)) = (excerpt, focus.get_untracked())
+                    && !event.shift_key() && !event.alt_key() && !event.meta_key()
+                    && worksheet_window.with_untracked(|shown| shown.as_ref().and_then(|shown| shown.geometry.as_ref())
+                        .is_some_and(|geometry| excerpt.key(&event.key(), event.ctrl_key(), &viewport, geometry)))
+                {
+                    event.prevent_default();
+                    event.stop_propagation();
+                    return;
+                }
                 if editable && event.key() == "Escape" && range_drag::captured(session)
                     && (event.shift_key() || event.ctrl_key() || event.alt_key() || event.meta_key())
                 {
@@ -2877,6 +2926,14 @@ fn worksheet(
                     paging::follow(session);
                     paging::scrolled(session);
                 }
+                if let (Some(excerpt), Some(viewport)) = (excerpt, focus.get_untracked()) {
+                    chart_scroll.set((viewport.scroll_left(), viewport.scroll_top()));
+                    worksheet_window.with_untracked(|shown| {
+                        if let Some(geometry) = shown.as_ref().and_then(|shown| shown.geometry.as_ref()) {
+                            excerpt.scrolled(&viewport, geometry);
+                        }
+                    });
+                }
             }
         >
             {editable.then(grid_text::anchor)}
@@ -2902,6 +2959,9 @@ fn worksheet(
                         paging::shown(session, Area(first, last));
                         paging::restore(session, Area(first, last));
                     });
+                }
+                if let (Some(excerpt), Some(geometry)) = (excerpt, geometry) {
+                    excerpt.shown(Area(first, last), geometry, focus);
                 }
                 if reference_sheet.is_none() && point_viewport.get_value().is_some() {
                     // The loading placeholder can clamp scroll to zero. Restore after the home grid mounts.
@@ -3238,6 +3298,9 @@ fn worksheet(
                                 title=tooltip.or_else(|| filter_header.then(|| "AutoFilter is enabled for this column".to_owned()))
                                     .or_else(|| hyperlink.as_ref().and_then(|link| link.tooltip.clone()))
                                 on:pointerdown=move |event: leptos::ev::PointerEvent| {
+                                    if excerpt.is_some() {
+                                        return;
+                                    }
                                     let press = has_hyperlink && event.button() == 0 && session.mode() == InputMode::Ready;
                                     link_press.set(press.then(|| (key, event.time_stamp())));
                                     if event.pointer_type() != "mouse" {
@@ -3333,7 +3396,7 @@ fn worksheet(
                                     }
                                 }
                                 on:click=move |event: leptos::ev::MouseEvent| {
-                                    if editable && session.mode() == InputMode::Point {
+                                    if excerpt.is_some() || editable && session.mode() == InputMode::Point {
                                         return;
                                     }
                                     if editable && session.defer_grid_click(select_drawn) {
@@ -3535,7 +3598,12 @@ fn worksheet(
                                     frozen_columns,
                                     scroll: chart_scroll,
                                 };
-                                Some(objects::layer(session, focus, viewport, answer.body))
+                                let layer = objects::layer(session, focus, viewport, answer.body);
+                                Some(if excerpt.is_some() {
+                                    view! { <div class="dna-sheet-still" inert>{layer}</div> }.into_any()
+                                } else {
+                                    layer.into_any()
+                                })
                             }
                             _ => None,
                         }
@@ -3577,6 +3645,13 @@ fn worksheet(
         </div>
     }
     .add_any_attr(wheel);
+    if let Some(excerpt) = excerpt {
+        scrollbars::observe(focus, content, move |size| {
+            if excerpt.size.get_untracked() != size {
+                excerpt.size.set(size);
+            }
+        });
+    }
     if editable {
         scrollbars::layout(session, focus, content, session.mounted::<GridViewport>().0, worksheet).into_any()
     } else {

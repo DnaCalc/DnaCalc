@@ -55,11 +55,11 @@ fn icon(icon: MsgBoxIcon) -> (&'static str, &'static str, &'static str) {
 }
 
 #[derive(Clone, Copy)]
-struct Asked {
-    session: Session,
-    id: SurfaceId,
+pub(super) struct Asked {
+    pub(super) session: Session,
+    pub(super) id: SurfaceId,
     element: NodeRef<leptos::html::Dialog>,
-    error: RwSignal<Option<String>>,
+    pub(super) error: RwSignal<Option<String>>,
     /// The message box over this one: what is wrong with the last entry.
     wrong: RwSignal<Option<&'static str>>,
     /// What `Application.InputBox` takes.
@@ -80,7 +80,7 @@ fn fault_text(why: EntryFault) -> &'static str {
 }
 
 impl Asked {
-    fn answer(self, answer: SurfaceAnswer) {
+    pub(super) fn answer(self, answer: SurfaceAnswer) {
         self.error.set(None);
         self.session.answer_surface(self.id, answer, move |sent| {
             if let Err(why) = sent {
@@ -127,6 +127,7 @@ pub fn mount_prompts(session: Session) -> impl IntoView {
                 Some(input_box(asked, title, prompt, default, position, help, Some(type_mask)).into_any())
             }
             SurfaceBody::Alert(alert) => Some(alert_box(asked, alert).into_any()),
+            SurfaceBody::FilePrompt(prompt) => Some(super::file_prompt::view(asked, prompt).into_any()),
             SurfaceBody::Service(service) => {
                 crate::services::run(session, request.id, service);
                 None
@@ -140,7 +141,7 @@ pub fn mount_prompts(session: Session) -> impl IntoView {
 }
 
 /// The modal element both prompts share.
-fn frame(
+pub(super) fn frame(
     asked: Asked,
     kind: &'static str,
     title: Option<String>,

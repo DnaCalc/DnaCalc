@@ -1478,6 +1478,27 @@ mod tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn logest_and_growth_stop_at_the_first_known_y_without_a_logarithm() {
+        let text = || CalcValue::text(crate::value::ExcelText::from_interop_assignment("b"));
+        let ys = |cells: Vec<CalcValue>| {
+            CalcValue::array(CalcArray::from_rows(cells.into_iter().map(|cell| vec![cell]).collect()).unwrap())
+        };
+        let x = col(&[1.0, 2.0, 3.0]);
+        // Excel 16.0.20625, work-LOGEST-1.
+        for (y, code) in [
+            (ys(vec![num(-1.0), text(), num(3.0)]), WorksheetErrorCode::Num),
+            (ys(vec![num(0.0), text(), num(3.0)]), WorksheetErrorCode::Num),
+            (ys(vec![num(1.0), text(), num(-1.0)]), WorksheetErrorCode::Value),
+            (ys(vec![num(-1.0), CalcValue::error(WorksheetErrorCode::NA), num(3.0)]), WorksheetErrorCode::Num),
+        ] {
+            assert_eq!(eval_logest_surface(&[y.clone(), x.clone()]), Err(code));
+            assert_eq!(eval_growth_surface(&[y.clone(), x.clone(), num(4.0)]), Err(code));
+            assert_eq!(eval_linest_surface(&[y, x.clone()]), Err(WorksheetErrorCode::Value));
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn logest_returns_growth_factor_and_base() {
         let got = eval_logest_surface(&[col(&[3.0, 6.0, 12.0]), col(&[1.0, 2.0, 3.0])]).unwrap();
         let coeffs = expect_row_array(got);

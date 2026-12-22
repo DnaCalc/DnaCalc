@@ -7,9 +7,11 @@ use calc_skin::grid::Area;
 use calc_skin::nodes::{CommandNode, NodeKind};
 use calc_skin::{CellFormatting, FormatColor, HorizontalAlignment, Selection, SourceRef, ViewId};
 use dna_kit::commands::{CommandId, CommandState, Invocation, NOT_IN_THIS_WINDOW, Reading, StateValue};
-use dna_kit::{Focus, KeyInput, Session, Slot, ViewCommand};
+use dna_kit::files::{self, Carrier};
+use dna_kit::{Focus, KeyInput, Session, Slot};
 use leptos::prelude::*;
 use serde_json::{Value, json};
+use std::rc::Rc;
 use std::sync::Arc;
 
 #[allow(dead_code)]
@@ -102,7 +104,7 @@ fn dc_ellhu__retro_has_excel_2003s_nine_menus_and_every_entry_runs_or_says_why_n
                 let command = node.command.as_deref().unwrap();
                 let state = state(&page, command);
                 // The program around the window opens and saves files, and there is none here.
-                let files = command.starts_with("file.");
+                let files = ["file.open", "file.save", "file.save-as"].contains(&command);
                 assert_eq!(files, state.reason.as_deref() == Some(NOT_IN_THIS_WINDOW), "{command}: {state:?}");
                 // A new workbook has nothing to undo.
                 assert!(files || command.starts_with("edit.") || state.enabled, "{command}: {state:?}");
@@ -155,7 +157,7 @@ fn dc_ellhu__alt_and_f10_go_to_the_menus_of_the_view_with_the_keys() {
     session.open_companion(ViewId("classic".into())).unwrap();
     assert_eq!(session.focused_slot(), Slot::Companion);
     assert!(page.press("F10", Focus::Stage));
-    assert_eq!((calls().0, session.key_tip_path()), (12, Some("")));
+    assert_eq!((calls().0, session.key_tip_path().as_deref()), (12, Some("")));
     session.dismiss_key_tips();
     session.focus_slot(Slot::Stage);
     assert!(page.press("F10", Focus::Stage));
@@ -236,6 +238,63 @@ fn dc_ellhu__the_formatting_bar_sets_shows_and_undoes_every_property() {
     }
 }
 
+/// Native-only: edits through the real workbook service. The cases are Excel 16.0.20625's own (dc-ellhu).
+#[test]
+fn dc_ellhu__indent_steps_each_cell_and_decimals_follow_the_active_one() {
+    use HorizontalAlignment::{Center, Distributed, General, Left, Right};
+    let page = retro();
+    let set = |row: u32, format: CellFormatting| {
+        select(&page, (row, 1), (row, 1));
+        page.session.submit(calc_skin::Batch {
+            id: String::new(), workbook: page.session.stamp().map(|stamp| stamp.workbook), base: page.session.stamp().map(|stamp| stamp.model),
+            expects: Vec::new(), selection_seq: None, label: None,
+            changes: vec![calc_skin::Change::Model(calc_skin::ModelChange::FormatCells {
+                areas: vec![Area(page.at(row, 1), page.at(row, 1))], format: Box::new(format),
+            })],
+        });
+        page.settle();
+    };
+    let indents = |cells: &[(HorizontalAlignment, u16)], command: &str| {
+        for (row, (horizontal, indent)) in (1..).zip(cells) {
+            set(row, CellFormatting { horizontal: Some(*horizontal), indent: Some(*indent), ..Default::default() });
+        }
+        select(&page, (1, 1), (cells.len() as u32, 1));
+        run(&page, command, Value::Null).unwrap();
+        (1..=cells.len() as u32).map(|row| format(&page, (row, 1))).map(|now| (now.horizontal.unwrap(), now.indent.unwrap())).collect::<Vec<_>>()
+    };
+    let (more, less) = ("grid.increase-indent", "grid.decrease-indent");
+    let left = |levels: &[u16]| levels.iter().map(|level| (Left, *level)).collect::<Vec<_>>();
+    assert_eq!(indents(&left(&[1, 3, 0, 5]), more), left(&[2, 4, 1, 6]));
+    assert_eq!(indents(&left(&[1, 3, 5]), less), left(&[0, 2, 4]));
+    assert_eq!(indents(&left(&[1, 3, 0, 5]), less), left(&[1, 3, 0, 5]));
+    assert_eq!(indents(&[(Left, 3), (Center, 0)], less), [(Left, 3), (Center, 0)]);
+    assert_eq!(indents(&[(General, 0), (Center, 0)], more), left(&[1, 1]));
+    assert_eq!(indents(&[(Left, 2), (Right, 4)], less), left(&[1, 3]));
+    assert_eq!(indents(&[(Right, 1), (Right, 2)], more), [(Right, 2), (Right, 3)]);
+    assert_eq!(indents(&[(Distributed, 1), (Distributed, 2)], less), [(Distributed, 0), (Distributed, 1)]);
+    assert_eq!(indents(&left(&[250, 1]), more), left(&[250, 2]));
+    // One step back undoes all of them.
+    page.session.command("edit.undo").unwrap();
+    page.settle();
+    assert_eq!((format(&page, (1, 1)).indent, format(&page, (2, 1)).indent), (Some(250), Some(1)));
+
+    let decimals = |codes: &[&str], command: &str| {
+        for (row, code) in (1..).zip(codes) {
+            set(row, CellFormatting { number_format: Some((*code).into()), ..Default::default() });
+        }
+        select(&page, (1, 1), (codes.len() as u32, 1));
+        run(&page, command, Value::Null).unwrap();
+        (1..=codes.len() as u32).map(|row| format(&page, (row, 1)).number_format.unwrap()).collect::<Vec<_>>()
+    };
+    let (more, less) = ("grid.increase-decimal", "grid.decrease-decimal");
+    assert_eq!(decimals(&["0.0", "0.000", "0", "#,##0.00", "0.0%"], more), ["0.00"; 5]);
+    assert_eq!(decimals(&["0.0%", "#,##0.00"], more), ["0.00%"; 2]);
+    assert_eq!(decimals(&["0.00", "@", "d-mmm-yy"], less), ["0.0"; 3]);
+    for still in [&["d-mmm-yy", "0.00"][..], &["@", "0.00"], &["0", "0.00"]] {
+        assert_eq!(decimals(still, less), still);
+    }
+}
+
 /// Native-only: mounts the shell on the real workbook service.
 #[test]
 fn dc_ellhu__each_bar_hides_and_comes_back_in_this_view_alone() {
@@ -266,10 +325,16 @@ fn dc_ellhu__a_file_command_works_once_the_program_around_the_window_has_it() {
     let page = retro();
     assert!(run(&page, "file.save", Value::Null).unwrap_err().contains(NOT_IN_THIS_WINDOW));
     let saved = RwSignal::new(0);
-    page.session.install(vec![ViewCommand::global("file.save", "Save", &[], move |_| {
-        saved.update(|count| *count += 1);
-        Ok(())
-    })]);
+    files::serve(page.session, Carrier {
+        program: Some(Rc::new(move |command| {
+            assert_eq!(command, "file.save");
+            saved.update(|count| *count += 1);
+            Ok(())
+        })),
+        read: Rc::new(|_, done| done(Ok(Vec::new()))),
+        choose: Rc::new(|| Ok(())),
+        download: Rc::new(|_, _| Ok(())),
+    });
     assert!(state(&page, "file.save").enabled);
     run(&page, "file.save", Value::Null).unwrap();
     assert_eq!(saved.get_untracked(), 1);

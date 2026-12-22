@@ -418,6 +418,11 @@ with a path to the problem. Missing optional capabilities have a visible fallbac
 
 **dc-5rng3** · Needs U0.15
 
+*Built 2026-12-22 (dc-aj4f3):* a `grid` for a sheet that is not active, and the new block
+`sheet-excerpt`, show the sheet live and read-only (`dna-grid/excerpt.rs`). Each has its own window
+of cells and scroll position. A document takes one `grid`, which holds the cell editor, and any
+number of excerpts. On a page a worksheet is 28rem high, or 60% of a lower window.
+
 Register `SheetStage { sheet: Active | Fixed, provenance_tints, interactive }` through
 `dna-grid/lib.rs`. Reuse `mount_with_tints`, `EditorSlot`, `paging.rs`, `objects.rs`,
 `printing.rs` and the `Objects` watch in `dna-view-classic/lib.rs::chart_stage`. Select
@@ -828,6 +833,13 @@ hide/show, Esc and undo. Run beside another Custom while Classic stays unchanged
 
 **dc-x7czy** · Needs U0.25, U0.26, U0.18
 
+*Built 2026-12-22:* `dna_skin_runtime::starters::Starter` holds the three, and the Studio
+(`dna-shell/workbook/studio.rs`) offers them, with a name, an export and a file to open.
+`RibbonProfile::snapshot` copies the ribbon with a revision, and `ribbon::renewal` says when the
+profile has another one. The block `ribbon` draws a view's tabs, and Alt follows them. "Include my
+Excel customizations" is shown but cannot be used until DNA Calc reads Excel's settings
+(dc-8fl4w). A change to a view is made in its JSON text.
+
 In Studio's New Custom view dialog offer Retro selected, Excel Ribbon and Blank. Request
 name, allocate a unique stable ID, deep-copy the chosen template, validate, preview and
 save into the profile. Snapshot the public built-in ribbon with its resolved definitions
@@ -1025,6 +1037,13 @@ fixture. Alt+Q resolves the same actions as the controls. Record missing leaves 
 ### U2.04 Build File backstage on the existing file routes
 
 **dc-wunvo** · Needs U0.24, U0.16
+
+*Built 2026-12-22:* `dna_kit::files` holds the one set of commands (`file.page`, `file.new`,
+`file.open`, `file.save`, `file.save-as`, `file.print`, `file.close`, `file.options`). A program
+or page passes what it can do in a `Carrier`. The File page is `dna-shell/workbook/file_page.rs`.
+A browser page cannot write to the file a workbook came from, so Save says so and Save As
+downloads a copy. New asks the host for an empty workbook (`BlankWorkbook`, contract 1.11). A page
+shows one workbook, so New, Open and Close replace it after the review of unsaved work.
 
 `dna-calc-preview/src/bin/dna-calc-preview-web.rs` registers `file.open`, `file.save` and
 `file.save-as` on desktop, and `file.download-copy` plus a browser input elsewhere.
@@ -1235,8 +1254,12 @@ macro a page runs open a file prompt (contract 1.10). The page sends each chosen
 `GrantFile` and answers with the handles it gets. The macro finds the files in a file system of
 its own (`calc-skin-host/file_grants.rs`) that holds nothing else and takes no other write. A file
 it writes under a granted name goes back to that page as `Message::FileWritten`. Deleting a sheet
-that holds a value asks through `SurfaceBody::Alert` while `DisplayAlerts` is on. Not built: the
-page's side of the file prompt, which it still refuses, and `Workbooks.Open` of a granted file.
+that holds a value asks through `SurfaceBody::Alert` while `DisplayAlerts` is on.
+
+*Built 2026-12-22, the page's half:* the dialog is `dna-kit/dialog/file_prompt.rs`. It opens the
+browser's chooser, or takes a name, and gives a name without an extension the chosen filter's. A
+file the macro writes is downloaded. Not built: `Workbooks.Open` of a granted file, and saving a
+workbook from a macro (`Save`, `SaveAs`, `SaveCopyAs`), with its question about overwriting.
 
 Extend `calc-vba/dialog.rs`, `calc-skin-host/macros.rs`, the kit dialog frame and U2's
 file adapters. Route GetOpenFilename, GetSaveAsFilename and confirmation through the

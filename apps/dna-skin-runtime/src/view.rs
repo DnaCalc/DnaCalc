@@ -45,6 +45,8 @@ impl<'a> Known<'a> {
 pub struct Installed {
     pub blocks: Blocks,
     pub commands: BTreeMap<String, Args>,
+    /// What the catalogue says of each command beside its arguments.
+    pub about: BTreeMap<String, CommandAbout>,
     pub panels: BTreeSet<String>,
     pub extensions: BTreeMap<String, String>,
 }
@@ -61,6 +63,54 @@ struct Export {
 struct ExportedCommand {
     id: String,
     args: Value,
+    #[serde(flatten)]
+    about: CommandAbout,
+}
+
+/// A command as the published catalogue describes it: nothing of a workbook and nothing executable.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CommandAbout {
+    #[serde(default)]
+    pub label: String,
+    /// The condition as a document writes it; empty when the command can always run.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub enabled_when: String,
+    /// The state a control of this command shows, when it follows the workbook.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_binding: Option<String>,
+    #[serde(default, rename = "idMso", skip_serializing_if = "Vec::is_empty")]
+    pub id_mso: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chords: Vec<ChordAbout>,
+    /// What the host must be able to do for the command to run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capability: Option<calc_skin::Capability>,
+}
+
+/// One key of a command: the chord, the condition it holds under and the keymap layer that owns it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChordAbout {
+    pub chord: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub when: String,
+    pub layer: String,
+}
+
+impl From<&crate::commands::CommandDescriptor> for CommandAbout {
+    fn from(known: &crate::commands::CommandDescriptor) -> Self {
+        Self {
+            label: known.label.clone(),
+            enabled_when: known.enabled_when.clone(),
+            state_binding: known.state_binding.clone(),
+            id_mso: known.id_mso.clone(),
+            chords: known
+                .chords
+                .iter()
+                .map(|chord| ChordAbout { chord: chord.chord.clone(), when: chord.when.clone(), layer: chord.layer.to_owned() })
+                .collect(),
+            capability: known.capability.clone(),
+        }
+    }
 }
 
 impl CommandArgs for BTreeMap<String, Args> {
@@ -87,6 +137,7 @@ impl Installed {
         }
         Ok(Self {
             blocks,
+            about: export.commands.iter().map(|command| (command.id.clone(), command.about.clone())).collect(),
             commands: export.commands.into_iter().map(|command| (command.id, Args::from_schema(command.args))).collect(),
             panels: export.panels,
             extensions: export.extensions,
@@ -104,11 +155,67 @@ impl Installed {
         format!(
             "{{\n  \"blocks\": [\n{}\n  ],\n  \"commands\": [\n{}\n  ],\n  \"panels\": [\n{}\n  ],\n  \"extensions\": {}\n}}\n",
             lines(self.blocks.iter()),
-            lines(self.commands.iter().map(|(id, args)| ExportedCommand { id: id.clone(), args: args.schema() })),
+            lines(self.commands.iter().map(|(id, args)| ExportedCommand {
+                id: id.clone(),
+                args: args.schema(),
+                about: self.about.get(id).cloned().unwrap_or_default(),
+            })),
             lines(self.panels.iter()),
             serde_json::to_string(&self.extensions).expect("plain data"),
         )
     }
+}
+
+/// What a view asks of the window around its stage: the layout a window holds for a view, whether a crate
+/// registered it or a document described it, with what the shell adds to it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Composed {
+    /// The keymap profile the view's keys and ribbon groups follow.
+    pub profile: String,
+    /// The stage blocks it places.
+    pub stage: Vec<String>,
+    /// The groups of the profile it shows.
+    pub ribbon_groups: Vec<String>,
+    /// Every command a control stands for, with the place that names it: the view's contributions, its
+    /// key tips, and the shell's own controls.
+    pub commands: Vec<(String, String)>,
+    /// The panel that goes with the view.
+    pub panel: Option<String>,
+}
+
+/// Every problem in what a view asks of the window, in reading order. A view that a crate registered and a
+/// view that a document described pass this same check, against the same catalogue as a document does.
+pub fn composed_faults(composed: &Composed, known: Known<'_>) -> Vec<Fault> {
+    let mut check = Check::new(known.blocks, Placement { region: Region::Stage, requires: None, commands: known.commands });
+    profile(&composed.profile, "profile", &mut check);
+    if composed.stage.is_empty() {
+        check.fault("stage", "A view places a block on its stage");
+    }
+    for (index, block) in composed.stage.iter().enumerate() {
+        check.named(block, Region::Stage, &format!("stage[{index}]"));
+    }
+    let ribbon = crate::ribbon::RibbonProfile::named(&composed.profile).map(crate::ribbon::RibbonProfile::resolve);
+    for (index, group) in composed.ribbon_groups.iter().enumerate() {
+        let path = format!("ribbon_groups[{index}]");
+        let Some(ribbon) = &ribbon else { continue };
+        match ribbon.control(group) {
+            Some(control) if control.kind == crate::ribbon::ControlKind::Group => {
+                check.faults.extend(crate::nodes::check(&ribbon.nodes(group), &path, known.commands));
+            }
+            _ => check.fault(path, format!("The profile has no group {group}")),
+        }
+    }
+    for (path, command) in &composed.commands {
+        if known.commands.is_some_and(|commands| commands.args_of(command).is_none()) {
+            check.fault(path.clone(), format!("command {command} is not available"));
+        }
+    }
+    if let Some(panel) = &composed.panel
+        && known.panels.is_some_and(|panels| !panels.contains(panel))
+    {
+        check.fault("panel", format!("There is no panel called {panel}"));
+    }
+    check.faults
 }
 
 /// Reads a view and gives every part of it a type.
@@ -202,12 +309,17 @@ fn valid_place(id: &str) -> bool {
     id.len() <= 128 && id.split('.').all(valid_name)
 }
 
+/// A name the product keeps for itself, also after `custom.`.
+pub(crate) fn is_products(own: &str) -> bool {
+    let shell = ["default", "classic-only", "app-only", "shell", "studio", "explorer", Arrangement::EXPLORER_TOOL];
+    Arrangement::BUILT_IN.contains(&own) || shell.contains(&own) || is_reserved(own)
+}
+
 fn identity(view: &ViewManifest, check: &mut Check<'_>) {
     let id = view.id.0.as_str();
     let slug = id.strip_prefix("custom.");
     let own = slug.unwrap_or(id);
-    let shell = ["default", "classic-only", "app-only", "shell", "studio", "explorer", Arrangement::EXPLORER_TOOL];
-    if Arrangement::BUILT_IN.contains(&own) || shell.contains(&own) || is_reserved(own) {
+    if is_products(own) {
         check.fault("id", format!("{id} is reserved"));
     } else if !slug.is_some_and(|slug| !slug.contains('.') && crate::skin::is_slug(slug)) {
         check.fault("id", "The ID must be custom. and lowercase letters and digits, joined by single hyphens");
@@ -234,6 +346,17 @@ fn chrome<'a>(
             if !valid_place(&bar.id) || is_reserved(&bar.id) || !ids.insert(&bar.id) {
                 check.fault(format!("{path}.id"), format!("Invalid, reserved or duplicate toolbar {}", bar.id));
             }
+            let toolbar = path.starts_with("chrome.toolbars");
+            if toolbar && bar.keytip.is_some() {
+                check.fault(format!("{path}.keytip"), ONLY_THE_RIBBON);
+            }
+            if let Some(command) = &bar.command {
+                if toolbar {
+                    check.fault(format!("{path}.command"), "Only a tab of the ribbon runs a command");
+                } else if let Some(Err(reason)) = commands.map(|known| fits(known, command, &Value::Null)) {
+                    check.fault(format!("{path}.command"), reason);
+                }
+            }
             if bar.label.trim().is_empty() {
                 check.fault(format!("{path}.label"), format!("Toolbar {} needs a label", bar.id));
             }
@@ -257,11 +380,24 @@ fn chrome<'a>(
                 "The ribbon answers Alt in this view, so its menus take no letters",
             );
         }
+        if ribbon.tabs.is_empty() {
+            check.fault("chrome.ribbon.tabs", "A ribbon needs a tab");
+        }
         bars(check, &ribbon.tabs, "chrome.ribbon.tabs");
+        check.faults.extend(crate::ribbon::key_tip_faults(ribbon, "chrome.ribbon.tabs"));
     }
     if !chrome.qat.is_empty() {
         check.named("toolbar", Region::Chrome, "chrome.qat");
         nodes(check, &chrome.qat, "chrome.qat");
+    }
+    let others = std::iter::once(("chrome.menus".to_owned(), &chrome.menus))
+        .chain(chrome.toolbars.iter().enumerate().map(|(index, bar)| (format!("chrome.toolbars[{index}].items"), &bar.items)))
+        .chain(std::iter::once(("chrome.qat".to_owned(), &chrome.qat)))
+        .chain(chrome.context_menus.iter().map(|(target, menu)| (format!("chrome.context_menus.{target}"), menu)));
+    for (path, tree) in others {
+        if holds_key_tip(tree) {
+            check.fault(path, ONLY_THE_RIBBON);
+        }
     }
     for (index, block) in chrome.bridge.iter().enumerate() {
         let path = format!("chrome.bridge[{index}]");
@@ -300,6 +436,11 @@ fn chrome<'a>(
 }
 
 const STATUS: &str = "status-strip";
+const ONLY_THE_RIBBON: &str = "Only the ribbon has key tips. A menu has a mnemonic";
+
+fn holds_key_tip(nodes: &[CommandNode]) -> bool {
+    nodes.iter().any(|node| node.keytip.is_some() || holds_key_tip(&node.children))
+}
 
 /// The strip's own name for a part of `chrome.status`. The sum, the count and the others are its `figures`,
 /// which a view may call `aggregates`.

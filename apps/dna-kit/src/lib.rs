@@ -8,6 +8,7 @@ pub mod icons;
 pub mod dock;
 #[cfg(target_arch = "wasm32")]
 mod extension;
+pub mod files;
 pub mod workbook_open;
 pub mod worksheet_menu;
 pub mod formula_bar;
@@ -26,7 +27,7 @@ pub mod system_clipboard;
 pub mod view;
 pub use session::{Focus, Following, Session, Slot};
 pub use view::{
-    Contribution, DockSide, DockSpec, Fit, Located, MountedView, PageSpec, StripContents, ToolSpec, View,
+    Composition, Contribution, DockSide, DockSpec, Fit, Located, MountedView, PageSpec, StripContents, ToolSpec, View,
     ViewCommand, ViewLayout, ViewSpec, WayForward,
 };
 /// The runtime types a view meets through the session, so a view crate needs no second import.
@@ -76,6 +77,8 @@ pub struct Registry {
     pages: Vec<PageSpec>,
     blocks: view::InstalledBlocks,
     custom: Option<session::CustomView>,
+    compositions: Vec<view::Composition>,
+    block_panels: view::BlockPanels,
 }
 
 impl Registry {

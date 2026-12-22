@@ -1,0 +1,15 @@
+{
+  "schema": "dna.view/1",
+  "id": "custom.with-bridge",
+  "name": "With the bridge",
+  "stage": {
+    "id": "main",
+    "block": "grid"
+  },
+  "chrome": {
+    "bridge": [
+      "name-box",
+      "formula-bar"
+    ]
+  }
+}

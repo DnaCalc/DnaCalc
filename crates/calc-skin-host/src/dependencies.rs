@@ -245,6 +245,7 @@ impl Graph<'_> {
                     }
                     return Ok(());
                 };
+                let own_spill = self.host.spill_area(at).or_else(|| self.host.blocked_spill_area(at));
                 let mut spellings: HashMap<GridArea, Vec<_>> = HashMap::new();
                 for spelling in self.host.dependency_spellings(at) {
                     self.meter.work(0, 0, 0)?;
@@ -255,6 +256,17 @@ impl Graph<'_> {
                     .map(|p| (p, DependencyKind::Placed))
                     .chain(dynamic.iter().map(|p| (p, DependencyKind::Dynamic)))
                 {
+                    // A spill watches the cells it fills or wants, but it does not read them.
+                    let watched = match *prerequisite {
+                        Prerequisite::Cell(cell) => Some(GridArea::cell(cell)),
+                        Prerequisite::Area(area) => Some(area),
+                        _ => None,
+                    };
+                    if kind == DependencyKind::Dynamic
+                        && own_spill.is_some_and(|own| watched.is_some_and(|area| own.intersection(area) == Some(area)))
+                    {
+                        continue;
+                    }
                     let (related, kind) = match *prerequisite {
                         Prerequisite::Cell(at) => (Node::Area(GridArea::cell(at)), kind),
                         Prerequisite::Area(area) => (Node::Area(area), kind),
@@ -344,7 +356,7 @@ impl Graph<'_> {
     }
 }
 
-fn lookup_name(host: &HostState, scope: &NameScope, name: &str) -> Result<NameId, Refusal> {
+pub(crate) fn lookup_name(host: &HostState, scope: &NameScope, name: &str) -> Result<NameId, Refusal> {
     let scope = match scope {
         NameScope::Workbook => calc_host::NameScope::Workbook,
         NameScope::Sheet(sheet) => calc_host::NameScope::Sheet(sheet.id()),
@@ -357,7 +369,7 @@ fn lookup_name(host: &HostState, scope: &NameScope, name: &str) -> Result<NameId
         .ok_or_else(|| invalid("The defined name is unavailable"))
 }
 
-fn on_sheet(area: GridArea, sheet: calc_host::value::SheetId) -> GridArea {
+pub(crate) fn on_sheet(area: GridArea, sheet: calc_host::value::SheetId) -> GridArea {
     let first = area.first();
     let last = area.last();
     GridArea::new(

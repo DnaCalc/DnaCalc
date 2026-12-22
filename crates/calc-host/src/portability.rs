@@ -134,6 +134,105 @@ pub fn scan_workbook_formulas(host: &HostState) -> Vec<WorkbookFormulaNeed> {
     found.into_values().collect()
 }
 
+/// One thing outside the workbook's cells that a formula asks for.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum FormulaReach {
+    /// A worksheet function that needs a host facility, as [`WorkbookFormulaNeed::feature`] names it.
+    Feature {
+        /// The function, with its first argument where that decides what is needed.
+        label: String,
+        /// The host facilities it needs.
+        needs: Vec<FormulaHostNeed>,
+    },
+    /// A function no catalogue holds: an add-in's, a macro project's, or one nobody registered.
+    Function {
+        /// The name as the formula calls it.
+        name: String,
+        /// The runtime that provides it here; `None` when none does.
+        provider: Option<calc_fml::CallableProvider>,
+        /// Where it comes from, for people: the add-in or workbook file.
+        origin: Option<String>,
+    },
+    /// Cells or names of another workbook, by the link's target.
+    Workbook(String),
+}
+
+/// What the formula at `at` asks of anything but the workbook's cells, in arguments that may never
+/// be asked for and in the defined names it uses included. Empty for a formula not bound yet.
+pub fn formula_reach(host: &HostState, at: calc_value::CellKey) -> Vec<FormulaReach> {
+    let mut found = std::collections::BTreeSet::new();
+    let Some(CellInput::Formula(formula)) = host.model().cell(at) else {
+        return Vec::new();
+    };
+    let mut linked = false;
+    let mut record = |label: String, needs: &[FormulaHostNeed], _: &str| {
+        if label == "ExternalLink" {
+            linked = true;
+        } else {
+            found.insert(FormulaReach::Feature { label, needs: needs.to_vec() });
+        }
+    };
+    let text = formula.rendered().to_string_lossy();
+    scan_formula_text(&text, "", &mut record);
+    let mut called = unheld_calls(&text);
+    let (placed, dynamic) = host.dependency_inputs(at).unwrap_or_default();
+    let mut names: Vec<_> = placed.iter().chain(dynamic).filter_map(|read| match read {
+        calc_engine::Prerequisite::Name(name) => Some(*name),
+        _ => None,
+    }).collect();
+    let mut seen = std::collections::BTreeSet::new();
+    while let Some(name) = names.pop() {
+        if seen.insert(name) {
+            if let Some(node) = host.name_node(name) {
+                scan_formula_text(&node.definition().formula, "", &mut record);
+                called.extend(unheld_calls(&node.definition().formula));
+            }
+            names.extend(host.dependency_name_children(name));
+        }
+    }
+    // A call of a name nothing provides is compiled as #NAME?, or not at all.
+    let names = host.model().definitions().name_table();
+    for name in called {
+        let scopes = [calc_doc_model::NameScope::Sheet(at.sheet()), calc_doc_model::NameScope::Workbook];
+        if host.functions.provided_by(None, &name).is_none()
+            && scopes.into_iter().all(|scope| names.lookup(scope, &name).is_none())
+        {
+            found.insert(FormulaReach::Function { name, provider: None, origin: None });
+        }
+    }
+    let Some(instance) = host.engine.node_at(at).and_then(|node| host.engine.instance(node)) else {
+        return found.into_iter().collect();
+    };
+    let plan = instance.plan();
+    for (name, source) in plan.user_call_sources() {
+        let target = source.and_then(|source| source.target.as_deref());
+        linked &= source.is_none();
+        let registered = host.functions.provided_by(target, name);
+        found.insert(FormulaReach::Function {
+            name: name.to_uppercase(),
+            provider: registered.and_then(|(kind, _)| kind),
+            origin: registered.and_then(|(_, origin)| origin).or(target).map(str::to_owned),
+        });
+    }
+    let definitions = host.model().definitions();
+    for operand in plan.external_references() {
+        use calc_fml::reference::ExternalBookRef;
+        linked = false;
+        found.insert(FormulaReach::Workbook(match &operand.book {
+            ExternalBookRef::File(name) => name.clone(),
+            ExternalBookRef::Number(number) => definitions
+                .external_books()
+                .find(|(index, _)| index == number)
+                .and_then(|(_, book)| book.file_name.clone().or_else(|| book.target.clone()))
+                .unwrap_or_else(|| format!("[{number}]")),
+        }));
+    }
+    if linked {
+        found.insert(FormulaReach::Workbook(String::new()));
+    }
+    found.into_iter().collect()
+}
+
 fn scan_formula_text(
     text: &str,
     location: &str,
@@ -188,6 +287,29 @@ fn scan_formula_text(
             }
         }
     }
+}
+
+/// The functions a formula calls by a name no catalogue holds, in upper case. A name the formula
+/// also writes without a call is one of its own, as `f` in `=LET(f,LAMBDA(x,x+1),f(2))`.
+fn unheld_calls(text: &str) -> std::collections::BTreeSet<String> {
+    let tree = parse_formula(text);
+    let mut called = std::collections::BTreeSet::new();
+    let mut own = std::collections::BTreeSet::new();
+    let mut stack: Vec<&SyntaxNode> = vec![tree.root()];
+    while let Some(node) = stack.pop() {
+        match node.kind() {
+            SyntaxKind::CallExpr => called.extend(call_name(node).filter(|name| {
+                !name.contains('!') && calc_catalogue::named(calc_catalogue::file_unprefixed(name)).is_none()
+            }).map(|name| name.to_uppercase())),
+            SyntaxKind::IdentifierExpr => {
+                own.insert(node.text().trim().to_uppercase());
+            }
+            _ => {}
+        }
+        stack.extend(node.child_nodes());
+    }
+    called.retain(|name| !own.contains(name));
+    called
 }
 
 fn call_name(call: &SyntaxNode) -> Option<String> {

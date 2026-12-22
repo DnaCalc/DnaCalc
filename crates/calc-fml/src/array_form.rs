@@ -415,7 +415,6 @@ impl Walk<'_, '_> {
             return Err(FileFormError::TooDeep);
         }
         let multi = |multi| Ok(Shape { multi, ..Shape::default() });
-        let value = |multi: bool| Ok::<_, FileFormError>(Shape { multi, value: true, ..Shape::default() });
         match node.kind() {
             SyntaxKind::NumberLiteralExpr | SyntaxKind::StringLiteralExpr | SyntaxKind::ErrorLiteralExpr => {
                 let number = (self.reads() && node.kind() == SyntaxKind::NumberLiteralExpr)

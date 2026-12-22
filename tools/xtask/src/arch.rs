@@ -23,10 +23,15 @@
 //! - `wasm-refusal`: every native-only package fails to compile for wasm32-unknown-unknown, with
 //!   the error raised by a `compile_error!` in its own sources. Its wasm32 artifacts are removed
 //!   first (`cargo clean -p`), so a cached success can never answer for this run's compile.
+//! - `views` (UI plan U0.29): every `dna-view-*` package has a closure rule that forbids the workbook host
+//!   crates, the shell and every other view; the level-zero packages forbid every view above them; and a
+//!   composed view (Classic) depends on the kit alone and holds one declaration. See [`views`].
 //! The source scan does not follow `include!` or `include_str!`: a portable package that uses one,
 //! in a shipped target or its build script, fails `os-imports` until a bead extends it to read the
 //! included file. `include_bytes!` is allowed: raw bytes
 //! are data, never imports or identifiers, and the grid's GDI advance table is read that way.
+
+pub mod views;
 
 use crate::cargo::{self, Edge, Resolved, SHIPPED_TARGETS, WASM_TARGET, Workspace};
 use crate::rust_source::{self, SourceFile};
@@ -71,16 +76,17 @@ impl CheckResult {
     }
 }
 
-struct Rule {
-    package: String,
-    direct: bool,
-    forbidden: Vec<String>,
+pub struct Rule {
+    pub package: String,
+    pub direct: bool,
+    pub forbidden: Vec<String>,
     forbid_apps: bool,
     reason: String,
 }
 
 pub struct Config {
-    rules: Vec<Rule>,
+    pub rules: Vec<Rule>,
+    pub view_rules: views::ViewRules,
     os_binding_crates: BTreeSet<String>,
     os_import_paths: Vec<(String, String)>,
     os_import_abis: Vec<String>,
@@ -145,7 +151,7 @@ impl ProcessorChecks {
     }
 }
 
-fn string_list(value: &Value, what: &str) -> Result<Vec<String>, String> {
+pub(crate) fn string_list(value: &Value, what: &str) -> Result<Vec<String>, String> {
     value
         .as_array()
         .ok_or_else(|| format!("{what} is not an array"))?
@@ -159,7 +165,7 @@ fn string_list(value: &Value, what: &str) -> Result<Vec<String>, String> {
         .collect()
 }
 
-fn only_keys(value: &Value, keys: &[&str], what: &str) -> Result<(), String> {
+pub(crate) fn only_keys(value: &Value, keys: &[&str], what: &str) -> Result<(), String> {
     let object = value
         .as_object()
         .ok_or_else(|| format!("{what} is not an object"))?;
@@ -182,6 +188,7 @@ impl Config {
             &value,
             &[
                 "dependency_rules",
+                "view_rules",
                 "os_binding_crates",
                 "os_import_paths",
                 "os_import_abis",
@@ -236,6 +243,7 @@ impl Config {
         }
         Ok(Config {
             rules,
+            view_rules: views::ViewRules::parse(&value["view_rules"])?,
             os_binding_crates: string_list(&value["os_binding_crates"], "os_binding_crates")?
                 .into_iter()
                 .collect(),
@@ -285,7 +293,7 @@ fn resolved_targets(ws: &Workspace) -> ResolvedTargets {
     resolved
 }
 
-/// Runs the three checks in order. Logs of the cargo runs they start go to `log_dir`.
+/// Runs the four checks in order. Logs of the cargo runs they start go to `log_dir`.
 pub fn run_all(ws: &Workspace, log_dir: &Path) -> Vec<CheckResult> {
     let config = Config::load(&ws.root);
     let resolved = resolved_targets(ws);
@@ -310,7 +318,42 @@ pub fn run_all(ws: &Workspace, log_dir: &Path) -> Vec<CheckResult> {
             Err(e) => CheckResult::unavailable("os-imports", e),
         },
         wasm_refusal(ws, log_dir),
+        match &config {
+            Ok(config) => view_boundary(ws, config, &resolved, &sources),
+            Err(e) => CheckResult::unavailable("views", e),
+        },
     ]
+}
+
+/// The public composition boundary (UI plan U0.29): see [`views`].
+fn view_boundary(ws: &Workspace, config: &Config, resolved: &ResolvedTargets, sources: &Sources) -> CheckResult {
+    let rules = &config.view_rules;
+    let members: Vec<String> = ws.members.iter().map(|member| member.name.clone()).collect();
+    let mut findings = rules.coverage_findings(&config.rules, &members);
+    let mut files = 0;
+    for composed in &rules.composed {
+        let Some(member) = ws.member(&composed.package) else { continue };
+        for (target, graph) in resolved {
+            if let Ok(graph) = graph {
+                let direct = graph.reach(&member.id, normal_or_build, true);
+                findings.extend(composed.dependency_findings(&direct).into_iter().map(|finding| format!("[{target}] {finding}")));
+            }
+        }
+        match sources.get(&composed.package) {
+            Some(Ok(parsed)) => {
+                files += parsed.len();
+                findings.extend(parsed.iter().flat_map(|file| composed.source_findings(file)));
+            }
+            Some(Err(e)) => findings.push(format!("{}: {e}", composed.package)),
+            None => {}
+        }
+    }
+    let views = members.iter().filter(|member| rules.is_view(member)).count();
+    let summary = format!(
+        "{views} view crates each covered by a closure rule, the level-zero ceiling, and {} composed view(s) held to one declaration ({files} source file(s))",
+        rules.composed.len()
+    );
+    CheckResult::new("views", summary, findings, json!({ "views": views, "composed": rules.composed.iter().map(|view| &view.package).collect::<Vec<_>>() }))
 }
 
 fn target_names(resolved: &ResolvedTargets) -> String {
@@ -917,6 +960,7 @@ exit code: {:?}
 }
 
 #[cfg(test)]
+#[allow(non_snake_case)]
 mod tests {
     use super::*;
     use std::path::PathBuf;
@@ -1004,6 +1048,127 @@ mod tests {
             .flat_map(|file| os_import_findings(file, &config))
             .collect();
         assert_eq!(found, Vec::<String>::new());
+    }
+
+    /// The names of the packages in the tree, read from the folders that hold them.
+    fn real_members() -> Vec<String> {
+        let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut members = Vec::new();
+        for folder in ["apps", "crates", "tools"] {
+            for entry in fs::read_dir(workspace.join(folder)).unwrap() {
+                let path = entry.unwrap().path();
+                if path.join("Cargo.toml").is_file() {
+                    members.push(path.file_name().unwrap().to_string_lossy().into_owned());
+                }
+            }
+        }
+        members.sort();
+        members
+    }
+
+    /// U0.29 (dc-bvceo): every view crate in the tree is covered, and a new one is not until its rules are
+    /// written: its own, a line in every other view's, and a line in each level-zero ceiling.
+    #[test]
+    fn dc_bvceo__every_view_crate_is_covered_and_a_new_one_is_found() {
+        let config = real_config();
+        let mut members = real_members();
+        let views: Vec<&String> = members.iter().filter(|member| config.view_rules.is_view(member)).collect();
+        assert_eq!(views.len(), 7, "{views:?}");
+        assert_eq!(config.view_rules.coverage_findings(&config.rules, &members), Vec::<String>::new());
+
+        members.push("dna-view-ledger".into());
+        let found = config.view_rules.coverage_findings(&config.rules, &members);
+        let mut expected: Vec<String> = [
+            "dna-view-app", "dna-view-classic", "dna-view-custom", "dna-view-explorer", "dna-view-inspector",
+            "dna-view-map", "dna-view-notebook",
+        ]
+        .map(|view| format!("the closure rule for {view} does not forbid dna-view-ledger"))
+        .to_vec();
+        expected.push(
+            "dna-view-ledger is a view crate with no closure rule: add one that forbids the workbook host crates, dna-shell and every other view".into(),
+        );
+        expected.extend(
+            ["dna-onecalc", "dna-formula-ui", "dna-onecalc-desktop"]
+                .map(|package| format!("the closure rule for level-zero {package} does not forbid dna-view-ledger")),
+        );
+        assert_eq!(found, expected, "{found:#?}");
+
+        // A rule that is there and lets the shell in is found too, and so is a ceiling that lets the grid in.
+        let mut text: Value = serde_json::from_str(
+            &fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("architecture.json")).unwrap(),
+        )
+        .unwrap();
+        for rule in text["dependency_rules"].as_array_mut().unwrap() {
+            let drop = match rule["package"].as_str() {
+                Some("dna-view-notebook") => "dna-shell",
+                Some("dna-formula-ui") => "dna-grid",
+                _ => continue,
+            };
+            rule["forbidden"].as_array_mut().unwrap().retain(|name| name != drop);
+        }
+        let loose = Config::parse(&text.to_string()).unwrap();
+        assert_eq!(loose.view_rules.coverage_findings(&loose.rules, &real_members()), [
+            "the closure rule for dna-view-notebook does not forbid dna-shell",
+            "the closure rule for level-zero dna-formula-ui does not forbid dna-grid",
+        ]);
+    }
+
+    /// U0.29 (dc-bvceo): Classic's sources and manifest are one declaration, and each way of adding code to
+    /// such a crate is reported with its line: a module, a helper, a type, a renderer, a macro that draws
+    /// elements, a path into another crate, a host call, and an install that registers something else.
+    #[test]
+    fn dc_bvceo__a_composed_view_is_one_declaration() {
+        let config = real_config();
+        let [classic] = &config.view_rules.composed[..] else { panic!("one composed view") };
+        assert_eq!(classic.package, "dna-view-classic");
+        let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let root = workspace.join("apps/dna-view-classic");
+        let files = rust_source::crate_sources(&workspace, &[root.join("src/lib.rs")]).unwrap();
+        assert_eq!(files.len(), 1);
+        let found: Vec<String> = files.iter().flat_map(|file| classic.source_findings(file)).collect();
+        assert_eq!(found, Vec::<String>::new());
+
+        // The manifest's own dependency table, as written.
+        let manifest = fs::read_to_string(root.join("Cargo.toml")).unwrap();
+        let table = manifest.split("[dependencies]").nth(1).expect("a dependency table");
+        let direct: BTreeSet<String> = table
+            .lines()
+            .take_while(|line| !line.starts_with('['))
+            .filter_map(|line| line.split_once('=').map(|(name, _)| name.trim().to_owned()))
+            .collect();
+        assert_eq!(classic.dependency_findings(&direct), Vec::<String>::new());
+        assert!(!manifest.contains("[build-dependencies]") && !manifest.contains("[target."));
+        let more = BTreeSet::from(["dna-kit".to_owned(), "dna-grid".to_owned(), "leptos".to_owned()]);
+        assert_eq!(classic.dependency_findings(&more), [
+            "dna-view-classic depends directly on dna-grid; a composed view depends on dna-kit alone",
+            "dna-view-classic depends directly on leptos; a composed view depends on dna-kit alone",
+        ]);
+        assert_eq!(classic.dependency_findings(&BTreeSet::new()), [
+            "dna-view-classic is allowed dna-kit and does not depend on it: take it off the list",
+        ]);
+
+        let (_, good) = fixture("composed_view_good");
+        let found: Vec<String> = good.iter().flat_map(|file| classic.source_findings(file)).collect();
+        assert_eq!(found, Vec::<String>::new());
+
+        let (_, wrong) = fixture("composed_view");
+        let found: Vec<String> = wrong.iter().flat_map(|file| classic.source_findings(file)).collect();
+        let expected = [
+            "src/lib.rs:5: leptos:: (a composed view names only dna_kit)",
+            "src/lib.rs:7: a module (a composed view holds use items, constants and one install function)",
+            "src/lib.rs:9: dna_grid:: (a composed view names only dna_kit)",
+            "src/lib.rs:12: a function other than install (a composed view holds use items, constants and one install function)",
+            "src/lib.rs:17: a type (a composed view holds use items, constants and one install function)",
+            "src/lib.rs:19: an impl block (a composed view holds use items, constants and one install function)",
+            "src/lib.rs:21: calc_skin:: (a composed view names only dna_kit)",
+            "src/lib.rs:24: web_sys:: (a composed view names only dna_kit)",
+            "src/lib.rs:25: view! (a composed view calls no macro)",
+            "src/lib.rs:30: a static (a composed view holds use items, constants and one install function)",
+            "src/lib.rs:30: calc_host:: (a composed view names only dna_kit)",
+            "src/lib.rs:32: install does more than call compose on its registry once",
+            "src/renderer.rs:3: a function other than install (a composed view holds use items, constants and one install function)",
+        ];
+        assert_eq!(found, expected, "{found:#?}");
     }
 
     #[test]

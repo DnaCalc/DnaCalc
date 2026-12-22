@@ -4,7 +4,7 @@
 
 use calc_skin::ViewId;
 use calc_skin::nodes::CommandNode;
-use dna_kit::command_bar::{BarKind, command_bar, command_bar_with};
+use dna_kit::command_bar::{BarKind, command_bar, command_bar_with, ribbon};
 use dna_kit::commands::Args;
 use dna_kit::{Session, ViewCommand};
 use leptos::prelude::*;
@@ -14,10 +14,11 @@ use std::rc::Rc;
 
 use super::strip;
 
-/// Shows or hides one bar of the view: a toolbar by its ID, or one of the two below.
+/// Shows or hides one bar of the view: a toolbar by its ID, or one of those below.
 const TOGGLE_BAR: &str = "shell.toggle-bar";
 const FORMULA_BAR: &str = "formula-bar";
 const STATUS_BAR: &str = "status-bar";
+const RIBBON: &str = "ribbon";
 
 /// The bars a person hid, by view. They are back in a new window.
 #[derive(Clone, Copy, Default)]
@@ -30,6 +31,7 @@ pub fn bar_shown(session: Session, bar: &str) -> Option<bool> {
     let has = match bar {
         STATUS_BAR => return (!chrome.status.is_empty()).then(|| strip::layout(session, document.id()).is_some()),
         FORMULA_BAR => !chrome.bridge.is_empty(),
+        RIBBON => chrome.ribbon.is_some(),
         toolbar => chrome.toolbars.iter().any(|own| own.id == toolbar),
     };
     has.then(|| !session.local::<Hidden>().0.with(|hidden| hidden.contains(&(document.id().clone(), bar.to_owned()))))
@@ -80,12 +82,18 @@ fn marked(session: Session, node: &CommandNode) -> Option<bool> {
     bar_shown(session, node.args.as_str()?)
 }
 
-/// The menu bar, the quick access toolbar and the toolbars of a document, or nothing for any other view.
-pub(super) fn bars(session: Session) -> impl IntoView {
+/// The menu bar, the ribbon, the quick access toolbar and the toolbars of a document, or nothing for any other
+/// view. The ribbon folds and unfolds with the shell's own Deck, and shows its key tips over the bars.
+pub(super) fn bars<T: IntoView + 'static>(session: Session, folded: RwSignal<bool>, tips: impl Fn() -> T + Copy + Send + 'static) -> impl IntoView {
     let menus = Memo::new(move |_| {
         let document = session.document()?;
         let menus = &document.manifest.chrome.menus;
         (!menus.is_empty()).then(|| (format!("{}/menus", document.id().0), menus.clone()))
+    });
+    let tabs = Memo::new(move |_| {
+        let document = session.document()?;
+        let own = document.manifest.chrome.ribbon.as_ref().filter(|_| bar_shown(session, RIBBON) == Some(true))?;
+        Some((format!("{}/ribbon", document.id().0), own.tabs.clone()))
     });
     // A bar that is hidden or shown again leaves the others as they are.
     let toolbars = Memo::new(move |_| {
@@ -101,15 +109,17 @@ pub(super) fn bars(session: Session) -> impl IntoView {
             }))
             .collect()
     });
-    let any = Memo::new(move |_| menus.with(Option::is_some) || toolbars.with(|bars| !bars.is_empty()));
+    let any = Memo::new(move |_| menus.with(Option::is_some) || tabs.with(Option::is_some) || toolbars.with(|bars| !bars.is_empty()));
     move || any.get().then(|| view! {
         <div class="dna-book-bars" data-dnacalc="view-bars">
             {move || menus.get().map(|(id, menus)| command_bar_with(
                 session, id, BarKind::ViewMenu, "Menu bar".into(), menus, Rc::new(move |node| marked(session, node)),
             ))}
+            {move || tabs.get().map(|(id, tabs)| ribbon(session, id, tabs, folded.into(), Callback::new(move |()| folded.set(false))))}
             <For each=move || toolbars.get() key=Toolbar::key children=move |bar| {
                 command_bar(session, bar.id, BarKind::Toolbar, bar.label, bar.items)
             }/>
+            {tips()}
         </div>
     })
 }

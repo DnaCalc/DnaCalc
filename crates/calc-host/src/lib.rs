@@ -150,7 +150,7 @@ pub use calc_engine::DependencySpelling;
 pub use facts::alignment as style_alignment;
 pub use format::{
     BorderPatch, FillColor, FormatPatch, InteriorPatch, RangeEdges, border_affected_areas,
-    border_for_style, format_regions, format_samples, patched_style, prepare_all_borders,
+    border_for_style, format_regions, format_samples, indent_step, patched_style, prepare_all_borders,
     prepare_format_cells, prepare_horizontal_borders, prepare_no_borders, prepare_outline_border,
     prepare_side_border, prepare_thick_outline_border,
 };
@@ -286,7 +286,7 @@ pub use calc_engine::{
 };
 pub use calc_fml::reference::CellRun;
 pub use calc_fml::{
-    CallableHandle, CallableTable, FormatProfile, NameResultKind, RtdConnection, RtdConnector,
+    CallableHandle, CallableProvider, CallableTable, FormatProfile, NameResultKind, RtdConnection, RtdConnector,
     RtdLease, TopicKey,
 };
 
@@ -312,6 +312,8 @@ pub use calc_engine::contract::{AsyncDisposition, AsyncRejection, AsyncToken, Re
 
 mod tables;
 pub use tables::TableChange;
+/// DrawingML colour modifiers.
+pub mod shape_colour;
 mod shapes;
 pub use calc_doc_model::preset_geometry;
 mod sparklines;

@@ -370,8 +370,13 @@ fn read_chart_xml_within(
     let mut axis_scope = false;
     let (mut color_shape_seen, mut color_line_seen, mut color_fill_seen, mut color_invalid) = (false, false, false, false);
     let mut axis_color: Option<String> = None;
+    let mut colour_end = None;
     loop {
-        let element = match events.next()? {
+        let next = match colour_end.take() {
+            Some(end) => Some(XmlEvent::End(end)),
+            None => events.next()?,
+        };
+        let element = match next {
             Some(XmlEvent::Start(element)) => element,
             Some(XmlEvent::End(_)) => {
                 if series_depth == Some(path.len()) {
@@ -440,7 +445,13 @@ fn read_chart_xml_within(
             && path[1] == "plotArea"
             && matches!(path[2].as_str(), "valAx" | "catAx" | "dateAx" | "serAx")
             && path[3..6] == ["title", "tx", "rich"];
-        let val = element.attribute("val").map(str::to_owned);
+        let val = if local == "schemeClr" {
+            let (colour, end) = scheme_colour(&mut events, &element)?;
+            colour_end = Some(end);
+            colour
+        } else {
+            element.attribute("val").map(str::to_owned)
+        };
         let names = path.iter().map(String::as_str).collect::<Vec<_>>();
         if matches!(names.as_slice(), ["chart", "plotArea", kind] if kind.ends_with("Chart"))
             && local == "extLst"
@@ -702,7 +713,7 @@ fn read_chart_xml_within(
                         | ["tx", "rich", "p", "endParaRPr"]
                 )
             {
-                layer.color = element.attribute("val").map(str::to_owned);
+                layer.color = val.clone();
             }
         }
         let mut plot = chart.plots.last_mut();
@@ -1590,6 +1601,29 @@ mod tests {
     }
 }
 
+/// An open `a:schemeClr` read to its end: its name with the modifiers it holds, in order, as in
+/// `tx1+lumMod=65000+lumOff=35000`, and the name of its end tag.
+fn scheme_colour(events: &mut Events<'_>, element: &XmlElement) -> Result<(Option<String>, crate::xml::XmlName), LoadError> {
+    let mut colour = element.attribute("val").map(str::to_owned);
+    loop {
+        match events.next()? {
+            Some(XmlEvent::Start(modifier)) => {
+                if let Some(colour) = &mut colour {
+                    colour.push('+');
+                    colour.push_str(&modifier.name.local);
+                    if let Some(value) = modifier.attribute("val") {
+                        colour.push('=');
+                        colour.push_str(value);
+                    }
+                }
+                events.skip()?;
+            }
+            Some(XmlEvent::End(name)) => return Ok((colour, name)),
+            Some(XmlEvent::Text(_)) => {}
+            None => return Err(events.invalid("the part ends inside a colour")),
+        }
+    }
+}
 fn read_text_style(events: &mut Events<'_>) -> Result<calc_doc_model::ChartTextStyle, LoadError> {
     read_text_style_shape(events).map(|(_, _, legacy)| legacy)
 }
@@ -1674,9 +1708,14 @@ fn read_text_style_shape(
                     && path.last().is_some_and(|p| p == "solidFill")
                     && run(&path[..path.len() - 1])
                 {
-                    style.color = e.attribute("val").map(str::to_owned);
+                    style.color = if local == "schemeClr" {
+                        scheme_colour(events, &e)?.0
+                    } else {
+                        let val = e.attribute("val").map(str::to_owned);
+                        events.skip()?;
+                        val
+                    };
                     layer.color = style.color.clone();
-                    events.skip()?;
                     continue;
                 }
                 if properties

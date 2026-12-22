@@ -56,6 +56,7 @@
 //!   picture shows on reopening with no fetch. Excel stores PNG, JPEG and TIFF bytes as fetched and
 //!   converts WEBP, BMP and ICO to PNG; here the bytes stay as fetched.
 
+use crate::coerce::{self, Numeric};
 use crate::udf::{
     UserFunction, UserFunctionContext, UserFunctionInvocation, UserFunctionStep,
     UserInvocationFrame,
@@ -356,14 +357,13 @@ pub(crate) fn prepare_text(url: &CalcValue) -> Prepared {
 fn number_of(value: &CalcValue) -> Result<Option<f64>, CalcValue> {
     match value.core_ref() {
         CoreRef::Missing | CoreRef::Empty => Ok(None),
-        CoreRef::Number(number) => Ok(Some(number)),
-        CoreRef::Logical(logical) => Ok(Some(f64::from(u8::from(logical)))),
-        CoreRef::Text(text) => match text.to_string_lossy().trim().parse() {
-            Ok(number) => Ok(Some(number)),
+        CoreRef::Error(_) if value.image_value().is_none() => Err(value.clone()),
+        // Text reads as a number as in every function, so "inf" and "nan" are none.
+        _ => match coerce::number(value) {
+            Ok(Numeric::Number(number)) => Ok(Some(number)),
+            Ok(Numeric::Decimal(decimal)) => decimal.nearest().map(Some).map_err(|_| value_error()),
             Err(_) => Err(value_error()),
         },
-        CoreRef::Error(_) if value.image_value().is_none() => Err(value.clone()),
-        _ => Err(value_error()),
     }
 }
 
@@ -382,13 +382,13 @@ pub(crate) fn prepare_picture(arguments: &[CalcValue]) -> Prepared {
     let alt_text = match at(1).core_ref() {
         CoreRef::Missing | CoreRef::Empty => None,
         CoreRef::Text(text) if text.utf16_code_units().is_empty() => None,
-        CoreRef::Text(text) => Some(text.to_string_lossy()),
-        CoreRef::Number(number) => Some(format!("{number}")),
-        CoreRef::Logical(logical) => Some(if logical { "TRUE" } else { "FALSE" }.to_owned()),
         CoreRef::Error(_) if at(1).image_value().is_none() => {
             return Prepared::Answer(at(1).clone());
         }
-        _ => return Prepared::Answer(value_error()),
+        _ => match coerce::text(at(1)) {
+            Ok(units) => Some(String::from_utf16_lossy(&units)),
+            Err(_) => return Prepared::Answer(value_error()),
+        },
     };
     let numbers = (number_of(at(2)), number_of(at(3)), number_of(at(4)));
     let (sizing, height, width) = match numbers {
@@ -765,5 +765,29 @@ mod tests {
             follow(FetchKind::Text, "http://nowhere.test/", &table),
             (FetchReply::Failed, 1)
         );
+    }
+
+    /// IMAGE reads its arguments as every function does: a number as its General text, and text as
+    /// a number only where the worksheet would.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn image_reads_numbers_and_texts_as_the_worksheet_does() {
+        let text = |text: &str| CalcValue::text(ExcelText::from_interop_assignment(text));
+        let image = |rest: &[CalcValue]| {
+            let mut arguments = vec![text("https://example.org/a.png")];
+            arguments.extend_from_slice(rest);
+            match prepare_picture(&arguments) {
+                Prepared::Fetch(_, image) => image,
+                Prepared::Answer(answer) => {
+                    assert_eq!(answer.as_error(), Some(WorksheetErrorCode::Value));
+                    None
+                }
+            }
+        };
+        assert_eq!(image(&[CalcValue::number(1e21)]).unwrap().alt_text.as_deref(), Some("1E+21"));
+        assert_eq!(image(&[CalcValue::logical(true)]).unwrap().alt_text.as_deref(), Some("TRUE"));
+        let sized = |height: &str| image(&[CalcValue::missing(), text("3"), text(height)]);
+        assert_eq!(sized(" 20 ").unwrap().height, Some(20.0));
+        assert!(sized("inf").is_none() && sized("nan").is_none());
     }
 }

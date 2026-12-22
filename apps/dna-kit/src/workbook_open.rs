@@ -6,6 +6,28 @@ use leptos::prelude::*;
 const KEEP: &str = "file.keep-open";
 const REPLACE: &str = "file.replace-workbook";
 
+/// What takes the place of the workbook on show.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Next {
+    /// The file the person chose.
+    #[default]
+    File,
+    /// The empty workbook New makes.
+    New,
+    /// The empty workbook that stands in a page whose workbook was closed.
+    Closed,
+}
+
+impl Next {
+    fn discard(self) -> &'static str {
+        match self {
+            Self::File => "Discard changes and open",
+            Self::New => "Discard changes and start a new workbook",
+            Self::Closed => "Discard changes and close",
+        }
+    }
+}
+
 struct File {
     name: String,
     bytes: Vec<u8>,
@@ -15,6 +37,7 @@ struct File {
 struct Review {
     current: RwSignal<Option<WorkbookId>>,
     incoming: StoredValue<Option<File>, LocalStorage>,
+    next: RwSignal<Next>,
     element: NodeRef<leptos::html::Dialog>,
 }
 
@@ -30,7 +53,13 @@ impl Review {
     }
 }
 
+/// Opens the workbook, once the person agreed to lose what they changed in the one on show.
 pub fn request(session: Session, name: String, bytes: Vec<u8>) {
+    replace(session, Next::File, name, bytes);
+}
+
+/// [`request`] for a workbook that no file holds yet.
+pub fn replace(session: Session, next: Next, name: String, bytes: Vec<u8>) {
     let Some(stamp) = session.stamp().filter(|_| {
         session.edit().is_none() && matches!(session.seam(), Seam::Idle)
     }) else {
@@ -39,6 +68,7 @@ pub fn request(session: Session, name: String, bytes: Vec<u8>) {
     };
     let review = session.local::<Review>();
     review.incoming.set_value(Some(File { name, bytes }));
+    review.next.set(next);
     review.current.set(Some(stamp.workbook));
 }
 
@@ -105,7 +135,7 @@ pub fn mount(session: Session) -> impl IntoView {
                     <button type="button" data-command=KEEP autofocus=true
                         on:click=move |_| { let _ = session.command(KEEP); }>"Keep open"</button>
                     <button type="button" data-command=REPLACE
-                        on:click=move |_| { let _ = session.command(REPLACE); }>"Discard changes and open"</button>
+                        on:click=move |_| { let _ = session.command(REPLACE); }>{move || review.next.get().discard()}</button>
                 </div>
             </dialog>
         </Show>

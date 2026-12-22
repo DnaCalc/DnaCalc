@@ -16,14 +16,25 @@ const SCHEME: [&str; 12] = [
     "hlink", "folHlink",
 ];
 
+/// What a theme part gives.
+#[derive(Default)]
+pub(crate) struct Theme {
+    pub(crate) colors: Vec<String>,
+    pub(crate) line_widths: Vec<i64>,
+    /// The Latin typefaces of headings and of text (`a:majorFont`, `a:minorFont`), empty where not given.
+    pub(crate) fonts: [String; 2],
+}
+
 /// The colours of the theme part `part`, in [`SCHEME`]'s order (a colour the part does not give
 /// is empty), and the widths in EMU of the format scheme's line styles
 /// (`a:lnStyleLst` `a:ln w`, in order): what a shape's `a:lnRef idx` 1, 2 and 3 draw with (dc-zjsg.2).
-pub(crate) fn read_theme_parts(package: &Package, part: &str) -> Result<(Vec<String>, Vec<i64>), LoadError> {
+pub(crate) fn read_theme_parts(package: &Package, part: &str) -> Result<Theme, LoadError> {
     let xml = read_xml(package, part)?;
     let mut events = Events::new(&xml);
     let mut line_widths = Vec::new();
     let mut in_lines = false;
+    let mut fonts = [String::new(), String::new()];
+    let mut font: Option<usize> = None;
     let mut colors = vec![String::new(); SCHEME.len()];
     let mut current: Option<usize> = None;
     let mut in_scheme = false;
@@ -40,6 +51,16 @@ pub(crate) fn read_theme_parts(package: &Package, part: &str) -> Result<(Vec<Str
                     in_lines = true;
                 } else if in_lines && drawing && local == "ln" {
                     line_widths.push(element.attribute("w").and_then(|w| w.trim().parse().ok()).unwrap_or(0));
+                } else if drawing && matches!(local, "majorFont" | "minorFont") {
+                    font = Some(usize::from(local == "minorFont"));
+                } else if let ("latin", Some(index), true) = (local, font, drawing) {
+                    // The name reaches markup, quoted there; a control character is no part of one.
+                    if let Some(face) = element.attribute("typeface").map(str::trim)
+                        && !face.starts_with('+')
+                        && !face.chars().any(char::is_control)
+                    {
+                        fonts[index] = face.to_owned();
+                    }
                 } else if in_scheme
                     && drawing
                     && let Some(index) = SCHEME.iter().position(|n| *n == local)
@@ -68,6 +89,8 @@ pub(crate) fn read_theme_parts(package: &Package, part: &str) -> Result<(Vec<Str
                     in_scheme = false;
                 } else if drawing && name.local == "lnStyleLst" {
                     in_lines = false;
+                } else if drawing && matches!(name.local.as_str(), "majorFont" | "minorFont") {
+                    font = None;
                 } else if drawing && SCHEME.contains(&name.local.as_str()) {
                     current = None;
                 }
@@ -79,5 +102,5 @@ pub(crate) fn read_theme_parts(package: &Package, part: &str) -> Result<(Vec<Str
             None => break,
         }
     }
-    Ok((colors, line_widths))
+    Ok(Theme { colors, line_widths, fonts })
 }

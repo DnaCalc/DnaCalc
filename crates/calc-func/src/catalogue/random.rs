@@ -24,105 +24,6 @@ fn draw(site: &Site<'_>, sv: &mut EvalServices<'_>) -> Step<f64> {
     }
 }
 
-/// A bound of RANDARRAY past the double range, which is stored as its significand under the exponent
-/// field 2047 and so stands for significand * 2^1024. RANDARRAY reads such a bound by its size: the
-/// sign of one is not seen (Excel 16.0.20625, sweep280 OVERFLOW-WHOLE-FRESH and -SIZES, E1 =
-/// ROUND((2-2^-52)*2^1023,-308), E2 = -E1: RANDARRAY(1,1,1,E2) draws 0x7ff0bbb106bdb0c5 in
-/// [1, E1), RANDARRAY(1,1,E2,1,TRUE) is #VALUE! as for E1, and RANDARRAY(1,1,1,E2,TRUE) draws -2
-/// and 1, RANDARRAY(1,1,5,E2,TRUE) -8, RANDARRAY(2,2,-5,E2,TRUE) -1 and RANDARRAY(1,1,E2,E2,TRUE)
-/// -0.449 * 2^1024, each in the range E1 gives).
-struct PastLargest;
-
-impl PastLargest {
-    /// A bound as RANDARRAY reads it: one past the double range by its size.
-    fn bound(n: f64) -> f64 {
-        if n.is_nan() { n.abs() } else { n }
-    }
-
-    /// The significand of a bound past the double range: the number on the scale 2^1024.
-    fn significand(n: f64) -> f64 {
-        f64::from_bits((n.to_bits() & !(0x7ff << 52)) | (1023 << 52))
-    }
-
-    /// Whether bound `a` is below bound `b` in their true order, either of them past the double
-    /// range (and so above every ordinary number).
-    fn below(a: f64, b: f64) -> bool {
-        match (a.is_nan(), b.is_nan()) {
-            (false, false) => a < b,
-            (true, false) => false,
-            (false, true) => true,
-            (true, true) => Self::significand(a) < Self::significand(b),
-        }
-    }
-
-    /// The number `scaled * 2^1024`: a number past the double range from a magnitude of 1 up.
-    fn unscale(scaled: f64) -> Option<CalcValue> {
-        if scaled.abs() < 1.0 {
-            return Some(CalcValue::number(scaled * 2f64.powi(1023) * 2.0));
-        }
-        CalcValue::excel_overflow_number(f64::from_bits(scaled.to_bits() | (0x7ff << 52)))
-    }
-}
-
-/// RANDARRAY with a top past the double range (Excel 16.0.20625, sweep280 whole r8, r9 rand2b and
-/// r10 rand3, E1 = ROUND(8E+307*2,-308), E5 = 1.8E+308 and E6 = 1.7977E+308 as ROUND gives them;
-/// a bottom past the range under an ordinary top is #VALUE! before this, so the top is past it).
-/// A decimal draw is worked out on the top's scale, 2^1024: the top is its significand, a bottom
-/// past the range too, and a bottom below 2 in size is taken as it is, so that it stands for itself
-/// times 2^1024 (RANDARRAY(n,1,0.5,E1) draws in [2^1023, E1), RANDARRAY(n,1,-1,E5) in
-/// [-2^1024, E5), RANDARRAY(n,1,3,E1) and RANDARRAY(n,1,2^1023,E1) in [b, E1)). A whole-number
-/// draw reads the top as 0 on the bottom's own scale and floors the draw: RANDARRAY(n,1,-5,E1,TRUE)
-/// draws -5 to -1 and RANDARRAY(n,1,0,E1,TRUE) gives 0. Where the bottom then lies above the top,
-/// the draw spreads evenly over (-2^(k+1), 2^(k+1)) for a bottom in [2^k, 2^(k+1)):
-/// RANDARRAY(n,1,5,E1,TRUE) draws -8 to 7, RANDARRAY(n,1,2^63,E1,TRUE) about +-2^64,
-/// RANDARRAY(n,1,1.5,E1) and RANDARRAY(n,1,E5,E5,TRUE) about +-2^1025.
-fn past_largest(
-    site: &Site<'_>,
-    sv: &mut EvalServices<'_>,
-    rows: usize,
-    cols: usize,
-    min: f64,
-    max: f64,
-    whole: bool,
-) -> Step<CalcValue> {
-    let on_scale = !whole || min.is_nan();
-    let bottom = if min.is_nan() {
-        PastLargest::significand(min)
-    } else if whole || min.abs() < 2.0 {
-        min
-    } else {
-        min * 2f64.powi(-512) * 2f64.powi(-512)
-    };
-    let top = if whole { 0.0 } else { PastLargest::significand(max) };
-    let mut cells = Vec::with_capacity(rows);
-    for _ in 0..rows {
-        let mut row = Vec::with_capacity(cols);
-        for _ in 0..cols {
-            let unit = draw(site, sv)?;
-            let scaled = if bottom <= top {
-                bottom + unit * (top - bottom)
-            } else {
-                let k = bottom.log2().floor() as i32;
-                (2.0 * unit - 1.0) * 2f64.powi(k) * 2.0
-            };
-            let value = if on_scale {
-                PastLargest::unscale(scaled).ok_or_else(|| site.not_modelled(None))?
-            } else if whole {
-                // Below 0 the draw stays below it.
-                let floored = scaled.floor();
-                CalcValue::number(if bottom < 0.0 { floored.min(-1.0) } else { floored })
-            } else {
-                CalcValue::number(scaled)
-            };
-            row.push(value);
-        }
-        cells.push(row);
-    }
-    crate::value::CalcArray::from_rows(cells)
-        .map(CalcValue::array)
-        .ok_or_else(|| site.not_modelled(None))
-}
-
 /// The largest RANDARRAY this family builds; a larger spill is not modelled.
 const RANDARRAY_LIMIT: f64 = 1_048_576.0;
 
@@ -172,13 +73,13 @@ ported_shared_family! {
         let floor = crate::ported::text_kernels::date_integer_floor;
         let rows = if given(a, 0) { floor(s.whole_number_argument(0, &a[0])?) } else { 1.0 };
         let cols = if given(a, 1) { floor(s.whole_number_argument(1, &a[1])?) } else { 1.0 };
-        let min = if given(a, 2) { PastLargest::bound(num_as_stored(s, a, 2)?) } else { 0.0 };
-        let max = if given(a, 3) { PastLargest::bound(num_as_stored(s, a, 3)?) } else { 1.0 };
+        let min = if given(a, 2) { num_as_stored(s, a, 2)? } else { 0.0 };
+        let max = if given(a, 3) { num_as_stored(s, a, 3)? } else { 1.0 };
         let whole = if given(a, 4) { opt_flag(s, a, 4, false)? } else { false };
         // Excel 16.0.20527 (dc-ztvv.26.132): a floored dimension below 0 or above the sheet's
-        // rows is #VALUE!, then a zero one is #CALC!. An array of more than 16,384 columns is built
-        // like any other, and is #SPILL! only where a cell is to show it (Excel 16.0.20625, eval1
-        // q3: `=COLUMNS(RANDARRAY(1,16385,7,7))` is 16385, `=INDEX(RANDARRAY(1,16386,6,6),1,16386)` 6).
+        // rows is #VALUE!, then a zero one is #CALC!. An array of more than 16,384 columns is an
+        // array inside a formula, which only a cell's spill refuses (Excel 16.0.20625:
+        // COLUMNS(RANDARRAY(1,16385,1,1)) is 16385).
         let sheet_rows = 1_048_576.0;
         if rows < 0.0 || cols < 0.0 || rows > sheet_rows || cols > sheet_rows {
             return fail(WorksheetErrorCode::Value);
@@ -186,18 +87,21 @@ ported_shared_family! {
         if rows == 0.0 || cols == 0.0 {
             return fail(WorksheetErrorCode::Calc);
         }
-        // Whole-number mode
-        // requires both bounds to be integers, even one ULP from an integer (dc-j9k.822).
-        // A number past the double range is a whole number and, read by its size, above every other.
+        // Whole-number mode requires both bounds to be integers, even one ULP from an integer
+        // (dc-j9k.822). A number past the double range, of either sign, is above every other and a
+        // whole number: RANDARRAY(1,1,E1,1,TRUE) is #VALUE! (Excel 16.0.20625).
+        let reversed = !max.is_nan() && (min.is_nan() || max < min);
         let whole_number = |n: f64| n.is_nan() || n.fract() == 0.0;
-        if PastLargest::below(max, min) || (whole && !(whole_number(min) && whole_number(max))) {
+        if reversed || (whole && !(whole_number(min) && whole_number(max))) {
             return fail(WorksheetErrorCode::Value);
+        }
+        // What Excel draws under a maximum past the double range is no even spread between the
+        // bounds (RANDARRAY(60,1,5,E1,TRUE) gives -8 to 7), so it is refused (dc-mdn6p.4).
+        if max.is_nan() {
+            return Err(s.not_modelled(Some(3)));
         }
         if rows * cols > RANDARRAY_LIMIT {
             return Err(s.not_modelled(None));
-        }
-        if min.is_nan() || max.is_nan() {
-            return past_largest(s, sv, rows as usize, cols as usize, min, max, whole);
         }
         // Equal bounds give the bound itself whatever is drawn, so without a random source there is
         // still an answer; with one, its draws are taken so later calls see the same sequence.

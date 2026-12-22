@@ -158,3 +158,10 @@ mod tests {
         assert!(takes_value_as_is("ISERROR", 0) && !takes_value_as_is("VALUE", 0));
     }
 }
+
+/// Whether argument `index` of `spelling` is asked only which cells it is, so that what they hold
+/// never reaches the answer: `=ROW(D1)` in D1 is 4 and no circular reference, and OFFSET starts
+/// from its first argument without reading it. CELL and SHEET take other questions and are not here.
+pub fn asks_only_which_cells(spelling: &str, index: usize) -> bool {
+    index == 0 && matches!(spelling, "ROW" | "COLUMN" | "ROWS" | "COLUMNS" | "AREAS" | "ISREF" | "OFFSET")
+}

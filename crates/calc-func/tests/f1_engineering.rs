@@ -2784,6 +2784,9 @@ fn imsum_improduct_report_the_first_problem_in_argument_order() {
     }
     error(call("IMSUM", vec![n(1.7e308), n(1.7e308), t("i"), t("j")]), Num);
     error(call("IMSUM", vec![n(1.7e308), t("i"), t("j"), n(1.7e308)]), Value);
+    // An array held as an element, as GROUPBY's over LAMBDA(x,x) (Excel 16.0.20625).
+    let nested = calc_func::value::CalcArray::from_rows(vec![vec![n(1.0), arr(vec![vec![3.0]])]]).unwrap();
+    error(call("IMSUM", vec![calc_func::value::CalcValue::array(nested)]), Value);
     // The sweep representatives (dc-j9k.334, .335).
     let rep334 = ["1-i", "-1", "-j", "0", "3+4i"];
     let mut a: Vec<_> = rep334.iter().map(|s| t(s)).collect();

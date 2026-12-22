@@ -68,7 +68,7 @@ fn dc_u103c__the_menu_follows_the_arrangement_and_marks_what_is_shown() {
     assert_eq!(menu(session)["label"], "Classic");
     assert_eq!(
         entries(session),
-        ["*Classic", "Inspector", "Notebook", "Model map", "App", "Forms maker", "Beside this view", "Formula Explorer", "New Custom view…", "Arrange views…"]
+        ["*Classic", "Inspector", "Notebook", "Model map", "App", "Forms maker", "Beside this view", "Explore formula", "New Custom view…", "Arrange views…"]
     );
     session.command("view.map").unwrap();
     assert_eq!((menu(session)["label"].as_str().unwrap().to_owned(), entries(session)[3].clone()), ("Model map".into(), "*Model map".into()));
@@ -186,4 +186,23 @@ fn dc_u103c__a_page_leads_back_to_a_view_the_window_has() {
     assert_eq!(back(None, "map"), Some("classic".into()));
     assert_eq!(back(Some(chosen(&["notebook", "map", "app"])), "map"), Some("map".into()));
     assert_eq!(back(Some(chosen(&["app"])), "app"), None);
+}
+
+/// Native-only: mounts the shell on the real workbook service.
+#[test]
+fn dc_v2ef8__a_cell_picked_in_the_map_is_selected_and_the_map_stays_where_it_is_the_only_view() {
+    for (arrangement, classic) in [(None, true), (Some(chosen(&["map"])), false)] {
+        let page = start(arrangement, !classic);
+        let session = page.session;
+        session.command("view.map").unwrap();
+        let at = page.at(3, 1);
+        let pick = Invocation { command: CommandId::new("map.select"), args: json!(at) };
+        session.run(&pick).unwrap();
+        page.settle();
+        assert_eq!((session.view(), session.active()), (id("map"), Some(at)));
+        assert_eq!(session.offers_command("view.classic"), classic);
+        assert_eq!(session.command("view.classic").is_ok(), classic);
+        assert_eq!(session.active(), Some(at));
+        assert_eq!(session.view(), id(if classic { "classic" } else { "map" }));
+    }
 }

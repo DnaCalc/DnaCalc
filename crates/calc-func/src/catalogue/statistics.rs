@@ -629,13 +629,12 @@ ported_shared_family! {
     }
     54 frequency |s, a, sv| {
         // Both arguments are taken, in order, before a cell of either is read: one left out is
-        // #VALUE!, an error given directly is the answer, and bins that are an array of references
-        // are #VALUE! (Excel 16.0.20625, eval1 q1 and q2: `=FREQUENCY(,1/0)`, `=FREQUENCY(B1:B4,)`,
-        // `=FREQUENCY({1;#N/A},)`, `=LET(x,,FREQUENCY(x,{1;2}))`, `=FREQUENCY(C1:C4,OFFSET(C1,{0},0))`,
-        // `=FREQUENCY(C1:C4,INDIRECT({"C1";"C2"}))` and `=FREQUENCY({1;#N/A},OFFSET(C1,{0;1},0))` are
-        // #VALUE!, `=FREQUENCY(1/0,)`, `=FREQUENCY(1/0,OFFSET(B1,{0;1},0))` and
-        // `=FREQUENCY(OFFSET(C1,{0;1},0),1/0)` #DIV/0!, `=FREQUENCY(IF({1},),{1;2})` {1;0;0}). Data
-        // that is an array of references is each reference's first cell.
+        // #VALUE!, an error given directly is the answer, and bins that are an array of references,
+        // which the data may be, are #VALUE! however few they are (Excel 16.0.20625, work-FREQUENCY-1:
+        // `=FREQUENCY(,1/0)`, `=FREQUENCY(A1:A4,)`, `..,OFFSET(B1,{0;1},0))`, `..,OFFSET(B1,{1},0))` and
+        // `..,INDIRECT({"B1";"B2"}))` are #VALUE!, `..,OFFSET(B1,1,0))` and `..,(B1,B2))` count; eval1 q1,
+        // q2 and q4: `=FREQUENCY({1;#N/A},)` and `=FREQUENCY({1;#N/A},OFFSET(C1,{0;1},0))` are #VALUE!,
+        // `=FREQUENCY(1/0,)` and `=FREQUENCY(A3,1/0)`, A3 holding #N/A, #DIV/0!).
         for (index, argument) in a.iter().enumerate() {
             match argument.core_ref() {
                 CoreRef::Missing => return fail(WorksheetErrorCode::Value),
@@ -1064,5 +1063,47 @@ mod tests {
         let (result, raised) = growth_given(CalcValue::error(WorksheetErrorCode::NA), past);
         assert!(matches!(result, Err(Exit::Error(WorksheetErrorCode::NA))));
         assert!(raised);
+    }
+}
+
+#[cfg(test)]
+mod frequency_arguments {
+    use crate::value::{CalcArray, CalcValue, CellKey, NumericMode, ReferenceLike, SheetId, WorksheetErrorCode};
+    use crate::{EvalServices, FunctionCallScratch, Notation, PreparedArguments, catalogue, invoke};
+
+    struct SliceArgs<'a>(&'a [CalcValue]);
+    impl PreparedArguments for SliceArgs<'_> {
+        fn count(&self) -> usize {
+            self.0.len()
+        }
+        fn argument(&mut self, index: usize) -> CalcValue {
+            self.0[index].clone()
+        }
+    }
+
+    fn frequency(data: CalcValue, bins: CalcValue) -> CalcValue {
+        let target = catalogue().resolve_surface(Notation::Call, "FREQUENCY").unwrap();
+        let mut services = EvalServices::new(&NumericMode::Fast);
+        let arguments = [data, bins];
+        invoke(target, &mut SliceArgs(&arguments), &mut services, &mut FunctionCallScratch::default()).unwrap()
+    }
+
+    /// Excel 16.0.20625 (work-FREQUENCY-1): data or bins left out, and bins given as an array of
+    /// references, however few, are #VALUE!.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn an_argument_left_out_or_an_array_of_references_as_bins_is_value() {
+        let one_row = |cell: CalcValue| CalcValue::array(CalcArray::from_rows(vec![vec![cell]]).unwrap());
+        let numbers = one_row(CalcValue::number(3.0));
+        let b1 = CalcValue::reference(ReferenceLike::cell(CellKey::new(SheetId::from_parts(1, 0), 1, 2).unwrap()));
+        for (data, bins) in [
+            (CalcValue::missing(), numbers.clone()),
+            (CalcValue::missing(), CalcValue::error(WorksheetErrorCode::Div0)),
+            (numbers.clone(), CalcValue::missing()),
+            (numbers.clone(), one_row(b1)),
+        ] {
+            assert_eq!(frequency(data, bins).as_error(), Some(WorksheetErrorCode::Value));
+        }
+        assert!(frequency(numbers.clone(), numbers).as_array().is_some());
     }
 }

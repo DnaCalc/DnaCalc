@@ -20,6 +20,7 @@ mod arrangement;
 mod arranging;
 pub mod bridge;
 mod document_chrome;
+mod file_page;
 mod macros;
 mod proposals;
 mod sheet_rename;
@@ -276,6 +277,24 @@ pub fn install_blocks(registry: &mut Registry) {
     strip::install_blocks(registry);
 }
 
+/// The Deck's own buttons before a view's groups and after them, each the command it stands for and its
+/// label. The Deck draws them from here, and a view's composition is checked with them, so the shell has no
+/// button that the catalogue does not know.
+pub const DECK_FIRST: &[(&str, &str)] = &[
+    (dna_kit::files::PAGE, "File"),
+    ("edit.undo", "Undo"),
+    ("edit.redo", "Redo"),
+    ("calc.calculate", "Calculate"),
+];
+pub const DECK_LAST: &[(&str, &str)] = &[("shell.details", "Details"), ("studio.open", "Customise")];
+/// The Deck's buttons that are there only at times: with macros, with workbook pages, and its own fold.
+pub const DECK_AT_TIMES: &[&str] = &[macros::COMMAND, studio::PAGES, "shell.toggle-deck"];
+
+/// Every command a control of the Deck stands for, in the order the Deck is declared.
+pub fn deck_commands() -> Vec<&'static str> {
+    DECK_FIRST.iter().chain(DECK_LAST).map(|(command, _)| *command).chain(DECK_AT_TIMES.iter().copied()).collect()
+}
+
 /// Registers the shell's defaults and then the view commands, for a window that nothing arranges but Default.
 pub fn install(registry: &Registry, session: Session) -> Chrome {
     start(registry, session, dna_kit::arrange::Startup::default())
@@ -302,13 +321,11 @@ pub fn start(registry: &Registry, session: Session, startup: dna_kit::arrange::S
         tips: NodeRef::new(),
     };
     register(session, chrome, &views);
+    session.install_shell_controls("shell.deck", &deck_commands());
     session.install(strip::commands(session));
     session.install(document_chrome::commands(session));
-    // The program around the window does these where it can, and registers them itself.
-    for (id, label) in [("file.open", "Open"), ("file.save", "Save"), ("file.save-as", "Save As")] {
-        session.declare(spec(id, label, "mode:ready"));
-    }
     session.install(vec![dna_kit::page::clock::command(session)]);
+    session.install(dna_kit::files::commands(session));
     session.install(dna_kit::workbook_open::commands(session));
     session.install(dna_kit::recovery::commands(session));
     chrome.studio.install(session);
@@ -508,13 +525,13 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
             let Some(path) = session.key_tip_path() else {
                 return Ok(());
             };
-            if !move_key_tip_focus(chrome.tips, path, forward) {
+            if !move_key_tip_focus(chrome.tips, &path, forward) {
                 // F10 and Tab can arrive before the newly opened group's buttons are mounted.
                 #[cfg(target_arch = "wasm32")]
                 {
                     request_animation_frame(move || {
-                        if session.key_tip_path() == Some(path) {
-                            move_key_tip_focus(chrome.tips, path, forward);
+                        if session.key_tip_path().as_ref() == Some(&path) {
+                            move_key_tip_focus(chrome.tips, &path, forward);
                         }
                     });
                 }
@@ -590,10 +607,10 @@ fn tip_path_changed(
     session: Session,
     tips: NodeRef<leptos::html::Div>,
     stage: NodeRef<leptos::html::Main>,
-    previous: &'static str,
+    previous: String,
 ) {
     let current = session.key_tip_path();
-    if current == Some(previous) {
+    if current.as_ref() == Some(&previous) {
         return;
     }
     // The previously focused button may already have disappeared. Keep the next key in the
@@ -606,16 +623,16 @@ fn tip_path_changed(
         return;
     };
     request_animation_frame(move || {
-        if session.key_tip_path() != Some(path)
+        if session.key_tip_path().as_ref() != Some(&path)
             || !stage.as_ref().is_some_and(|stage| stage.matches(":focus").unwrap_or(false))
         {
             return;
         }
         if let Some(tips) = tips.get_untracked() {
-            let previous_button = previous.strip_prefix(path)
+            let previous_button = previous.strip_prefix(path.as_str())
                 .map(str::trim)
                 .filter(|key| !key.is_empty())
-                .and_then(|key| tips.query_selector(&format!("[data-key-tip='{key}']")).ok().flatten());
+                .and_then(|key| tips.query_selector(&format!("[data-key-tip='{key}'], [data-key-tip^='{key} ']")).ok().flatten());
             focus_tip(previous_button.or_else(|| tips.first_element_child()));
         }
     });
@@ -626,16 +643,18 @@ fn key_tip_deck(session: Session, chrome: Chrome, stage: NodeRef<leptos::html::M
         session.key_tip_path().map(|path| {
             view! {
                 <div class="dna-book-key-tips" role="group" aria-label="Excel key tips"
-                    data-dnacalc="key-tips" data-key-tip-path=path node_ref=chrome.tips>
-                    {session.key_tip_choices().into_iter().map(|tip| {
-                        let key = tip.key();
+                    data-dnacalc="key-tips" data-key-tip-path=path.clone() node_ref=chrome.tips>
+                    {session.key_tip_choices().into_iter().map(|choice| {
+                        let path = path.clone();
+                        let badge = choice.keys.replace(' ', "");
+                        let label = session.key_tip_label(&choice.tip);
                         view! {
-                            <button type="button" data-key-tip=key
+                            <button type="button" data-key-tip=choice.keys
                                 on:click=move |_| {
-                                    session.choose_key_tip(key);
-                                    tip_path_changed(session, chrome.tips, stage, path);
+                                    session.take_key_tip(choice.tip.clone());
+                                    tip_path_changed(session, chrome.tips, stage, path.clone());
                                 }>
-                                <kbd>{key}</kbd>{session.key_tip_label(tip)}
+                                <kbd>{badge}</kbd>{label}
                             </button>
                         }
                     }).collect_view()}
@@ -656,6 +675,7 @@ pub fn probe(session: Session) -> serde_json::Value {
         "companion": session.staged(Slot::Companion).map(|view| view.0),
         "arrangement": arrangement::probe(session),
         "arranging": arranging::probe(session),
+        "file": file_page::probe(session),
         "view_menu": view_menu::probe(session),
         "suggestion": suggestion::probe(session),
         "mode": session.mode().label(),
@@ -672,6 +692,7 @@ pub fn probe(session: Session) -> serde_json::Value {
         "dialog": dna_kit::dialog::probe(session),
         "recovery": dna_kit::recovery::probe(session),
         "held": session.held_edits(),
+        "watches": session.open_watches(),
     })
 }
 
@@ -1124,15 +1145,12 @@ pub fn workbook(
             {dna_kit::recovery::bar(session)}
             {arrangement::bar(session)}
             {suggestion::bar(session)}
-            {document_chrome::bars(session)}
+            {document_chrome::bars(session, chrome.deck_folded, move || key_tip_deck(session, chrome, stage_node))}
             // A view document says what stands around it, and the shell's own commands are not part of that.
             <nav class="dna-book-deck" aria-label="Workbook commands" hidden=move || own_chrome.get()
                 data-compact=move || chrome.studio.compact_deck(session).to_string()>
                 <div style:display=move || if chrome.deck_folded.get() { "none" } else { "contents" }>
-                    {file_control}
-                    {command_button(session, "edit.undo", "Undo")}
-                    {command_button(session, "edit.redo", "Redo")}
-                    {command_button(session, "calc.calculate", "Calculate")}
+                    {DECK_FIRST.iter().map(|(command, label)| command_button(session, command, label)).collect_view()}
                     {move || {
                         // The view's ribbon groups, each drawn by the public block from its profile.
                         let profile = chrome.views.with_value(|views| views.iter()
@@ -1148,8 +1166,7 @@ pub fn workbook(
                             .collect_view()
                     }}
                     {move || session.summary().filter(|book| book.macros).map(|_| command_button(session, macros::COMMAND, "Run macro…"))}
-                    {command_button(session, "shell.details", "Details")}
-                    {command_button(session, "studio.open", "Customise")}
+                    {DECK_LAST.iter().map(|(command, label)| command_button(session, command, label)).collect_view()}
                     {chrome.studio.page_button(session)}
                     {dock_buttons}
                 </div>
@@ -1159,8 +1176,10 @@ pub fn workbook(
                     on:click=move |_| { let _ = session.command("shell.toggle-deck"); }>
                     {move || if chrome.deck_folded.get() { "Expand Deck" } else { "Collapse Deck" }}
                 </button>
-                {key_tip_deck(session, chrome, stage_node)}
+                {move || (!own_chrome.get()).then(|| key_tip_deck(session, chrome, stage_node))}
             </nav>
+            {file_control}
+            {file_page::view(session, stage_node)}
             {dna_kit::workbook_open::mount(session)}
             {dna_kit::dialog::mount(session)}
             {chrome.macros.mount(session)}

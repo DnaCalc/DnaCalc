@@ -300,6 +300,112 @@ impl Layout {
     }
 }
 
+/// A view that is nothing but a composition of installed blocks. A view crate with no code of its own is one
+/// of these and one call to [`crate::Registry::compose`]: the kit draws the stage from the layout, so the crate
+/// holds no renderer, no element and no handler.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Composition {
+    pub id: &'static str,
+    pub title: &'static str,
+    /// The keymap profile its keys and ribbon groups follow.
+    pub profile: &'static str,
+    /// Its first stage block is its work area. The rest are what that block brings with it, and are checked
+    /// to be exactly that.
+    pub layout: ViewLayout,
+    /// The command that shows the profile's key tips, where the view has them.
+    pub key_tips: Option<&'static str>,
+    /// The panel that goes with the view. A block it places offers it.
+    pub panel: Option<&'static str>,
+}
+
+impl Composition {
+    /// What the view asks of a window, for the check a view document passes too.
+    pub fn composed(&self) -> dna_skin_runtime::view::Composed {
+        let layout = &self.layout;
+        let contributions = layout.contributions.iter().enumerate()
+            .map(|(index, own)| (format!("contributions[{index}].command"), own.command.to_owned()));
+        dna_skin_runtime::view::Composed {
+            profile: self.profile.to_owned(),
+            stage: layout.stage.iter().map(|block| (*block).to_owned()).collect(),
+            ribbon_groups: layout.ribbon_groups.iter().map(|group| (*group).to_owned()).collect(),
+            commands: contributions.collect(),
+            panel: self.panel.map(str::to_owned),
+        }
+    }
+}
+
+/// The panels that installed blocks offer, by block. A view that places the block may take one.
+pub(crate) type BlockPanels = Rc<std::cell::RefCell<Vec<(String, DockSpec)>>>;
+
+struct Composed {
+    of: Composition,
+    panels: BlockPanels,
+}
+
+impl View for Composed {
+    fn spec(&self) -> ViewSpec {
+        ViewSpec { id: ViewId(self.of.id.into()), title: self.of.title.into(), profile: self.of.profile.into() }
+    }
+
+    fn commands(&self, session: Session) -> Vec<ViewCommand> {
+        let view = self.spec().id;
+        let Some(command) = self.of.key_tips else { return Vec::new() };
+        // The key tips are the public profile's; the view holds no copy of them.
+        if let Some(tips) = crate::ribbon::key_tips(self.of.profile) {
+            session.set_key_tips(view.clone(), tips);
+        }
+        vec![
+            ViewCommand::new(&view, command, "Key tips", &["F10"], move |_| {
+                session.toggle_key_tips();
+                Ok(())
+            })
+            .when("!editing"),
+        ]
+    }
+
+    fn layout(&self) -> ViewLayout {
+        self.of.layout
+    }
+
+    fn dock(&self) -> Option<DockSpec> {
+        let wanted = self.of.panel?;
+        self.panels.borrow().iter()
+            .find(|(block, dock)| dock.id == wanted && self.of.layout.stage.contains(&block.as_str()))
+            .map(|(_, dock)| dock.clone())
+    }
+
+    fn mount(&self, session: Session) -> MountedView {
+        let (id, stage) = (self.of.id, self.of.layout.stage);
+        let area = stage.first().copied();
+        let place = move |block: &str| session.mount_block(block, block, serde_json::json!({}));
+        let worksheet = stage.contains(&"grid");
+        // A column: a docked dialog (Find and Replace) takes a strip above the worksheet. The worksheet shows
+        // the chart sheets of its workbook itself, and brings its print preview.
+        let preview = (area != Some("print-preview") && stage.contains(&"print-preview")).then(|| place("print-preview"));
+        let body = leptos::view! {
+            <div class="dna-composed-stage" data-view=id>
+                {worksheet.then(|| crate::dialog::mount_docked(session))}
+                {area.and_then(place)}
+                {preview}
+            </div>
+        };
+        if worksheet {
+            return MountedView::exact(body);
+        }
+        MountedView {
+            body: body.into_any(),
+            locate: Box::new(move |selection| {
+                let Some(block) = area else { return Located::Absent };
+                let part = PartContext {
+                    session, id: block.to_owned(), label: block.to_owned(), bind: BTreeMap::new(), props: BTreeMap::new(),
+                };
+                session.located_in(&part, block, selection)
+            }),
+            reveal: Box::new(|_| ()),
+        }
+    }
+}
+
 /// What a block's mount function is given: the part as its document wrote it.
 #[derive(Clone)]
 pub struct PartContext {
@@ -400,6 +506,18 @@ impl crate::Registry {
         self.views.push(Rc::new(view));
     }
 
+    /// Registers a view that is a composition of installed blocks and holds no code of its own.
+    pub fn compose(&mut self, composition: Composition) {
+        self.compositions.push(composition);
+        self.view(Composed { of: composition, panels: self.block_panels.clone() });
+    }
+
+    /// Offers a panel with a stage block: a composition that places the block may name it as its own.
+    pub fn block_panel(&mut self, block: &str, panel: DockSpec) {
+        assert!(self.blocks.specs.get(block).is_some(), "a panel was offered with the unknown block {block}");
+        self.block_panels.borrow_mut().push((block.to_owned(), panel));
+    }
+
     /// Registers what opens a view document. Without it a document is refused with a reason.
     pub fn custom_view(&mut self, open: impl Fn(Rc<Definition>) -> Rc<dyn View> + 'static) {
         assert!(self.custom.is_none(), "view documents already have their view");
@@ -429,6 +547,20 @@ impl crate::Registry {
                 assert!(known, "view {} places {block}, which is not an installed stage block", id.0);
             }
             session.install_layout(id, layout);
+        }
+        for composition in &self.compositions {
+            let declared: Vec<String> = composition.layout.stage.iter().map(|block| (*block).to_owned()).collect();
+            let area = declared.first().map(String::as_str).unwrap_or_default();
+            let brought = dna_skin_runtime::definition::brought(area, &self.blocks.specs);
+            assert!(
+                declared == brought,
+                "view {} declares {declared:?} on its stage, and {area} brings {brought:?}", composition.id
+            );
+            if let Some(panel) = composition.panel {
+                let offered = self.block_panels.borrow().iter()
+                    .any(|(block, dock)| dock.id == panel && declared.contains(block));
+                assert!(offered, "view {} names the panel {panel}, which none of its blocks offers", composition.id);
+            }
         }
         session.install_opening_views(self.views.clone());
         session.install_docks(self.docks().collect(), self.pages.clone());
@@ -543,7 +675,7 @@ mod block_tests {
         spec.regions = vec![blocks::Region::Stage, blocks::Region::Page];
         registry.block(spec, |part| part.label.into_any());
         let known = registry.blocks();
-        assert_eq!(known.iter().count(), 17);
+        assert_eq!(known.iter().count(), 18);
         assert!(known.get("test-stage").is_some());
         assert!(registry.blocks.mounts.contains_key("test-stage"));
         // A page that places it is checked against its descriptor like any other part.

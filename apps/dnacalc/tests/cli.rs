@@ -4,7 +4,7 @@
 //! Native-only: reads fixtures from the checkout, writes files and uses a large stack.
 #![cfg(not(target_arch = "wasm32"))]
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 #[path = "../../../crates/calc-doc/tests/xls_kit/mod.rs"]
@@ -1180,7 +1180,7 @@ fn skin_validate_checks_reserved_and_overlapping_keys_and_page_bindings() {
     assert!(result["bindings_checked"].is_null());
     let (_, code, text) = dnacalc(&["skin", "validate", &path, "--workbook", &workbook]);
     assert_eq!(code, 2);
-    assert!(text.contains("root.bind.value · Sheet1!B3: Source missing"), "{text}");
+    assert!(text.contains("root.bind.value · Sheet1!B3: the workbook has no anchor 00000000-0000-0000-0000-000000000001. `dnacalc skin bind <book> Sheet1!B3 --out <file>`"), "{text}");
 }
 
 #[path = "../../dna-skin-runtime/tests/views/mod.rs"]
@@ -1208,13 +1208,77 @@ fn dc_dyh4q__skin_validate_round_trips_a_view_and_refuses_a_bad_one_at_its_path(
     std::fs::write(&workbook, calc_host::blank_package()).unwrap();
     let (_, code, text) = dnacalc(&["skin", "validate", &path, "--workbook", &workbook]);
     assert_eq!(code, 2);
-    assert!(text.contains("pages.loan.root.children[0].bind.value · Sheet1!B3: Source missing"), "{text}");
+    assert!(text.contains("pages.loan.root.children[0].bind.value · Sheet1!B3: the workbook has no anchor 00000000-0000-0000-0000-000000000001. `dnacalc skin bind <book> Sheet1!B3 --out <file>`"), "{text}");
     for case in views::refused() {
         std::fs::write(&path, &case.source).unwrap();
         let (_, code, text) = dnacalc(&["skin", "validate", &path]);
         assert_eq!(code, 2, "{}: {text}", case.why);
         let message = text.split_once(&format!("{path}: ")).unwrap_or_else(|| panic!("{}: {text}", case.why)).1;
         case.assert(message.trim_end());
+    }
+}
+
+/// Native-only: it runs the command line.
+#[test]
+#[allow(non_snake_case)]
+fn dc_ceqxn__skin_validate_names_the_member_at_fault_and_the_schemas_and_catalogue_are_printed() {
+    let examples = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/guide/skinning/examples");
+    let read = |name: &str| serde_json::from_str::<Value>(&std::fs::read_to_string(format!("{examples}/{name}")).unwrap()).unwrap();
+    let catalogue = {
+        let (catalogue, code, text) = dnacalc(&["skin", "catalogue"]);
+        assert_eq!(code, 0, "{text}");
+        catalogue
+    };
+    assert_eq!(catalogue["catalogue"], "dna.catalogue/1");
+    assert_eq!(catalogue, serde_json::from_str::<Value>(&std::fs::read_to_string(format!("{examples}/../catalogue.json")).unwrap()).unwrap());
+    // The catalogue's blocks are the ones the check runs against.
+    let (listed, _, _) = dnacalc(&["skin", "blocks", "--json"]);
+    assert_eq!(catalogue["blocks"], listed["blocks"]);
+    for entry in catalogue["schemas"].as_array().unwrap() {
+        let name = entry["schema"].as_str().unwrap();
+        let (schema, code, text) = dnacalc(&["skin", "schema", name]);
+        assert_eq!(code, 0, "{text}");
+        assert_eq!(schema["title"], name);
+        assert_eq!(schema["$schema"], "https://json-schema.org/draft/2020-12/schema");
+    }
+    let (_, code, text) = dnacalc(&["skin", "schema", "dna.deck/1"]);
+    assert_eq!(code, 2);
+    assert!(text.contains("Unknown schema dna.deck/1"), "{text}");
+    // Every shipped document passes, and each one of a region is the catalogue's minimal document for it.
+    let path = temp("catalogue-case.json");
+    for example in catalogue["examples"].as_array().unwrap() {
+        let file = format!("{examples}/../{}", example["file"].as_str().unwrap());
+        let (report, code, text) = dnacalc(&["skin", "validate", &file, "--json"]);
+        assert_eq!(code, 0, "{file}: {text}");
+        assert_eq!(report["schema"], example["schema"]);
+    }
+    assert!(catalogue["examples"].as_array().unwrap().len() >= 11);
+    // Every refusal the catalogue lists is what the command line says, with the path as data.
+    let workbook = temp("catalogue-case.xlsx");
+    std::fs::write(&workbook, calc_host::blank_package()).unwrap();
+    let refusals = catalogue["refusals"].as_array().unwrap();
+    for refusal in refusals {
+        let mut document = read(refusal["of"].as_str().unwrap());
+        for (pointer, value) in refusal["set"].as_object().unwrap() {
+            let (parent, name) = pointer.rsplit_once('/').unwrap();
+            match document.pointer_mut(parent).unwrap() {
+                Value::Array(list) => list[name.parse::<usize>().unwrap()] = value.clone(),
+                parent => parent[name] = value.clone(),
+            }
+        }
+        std::fs::write(&path, document.to_string()).unwrap();
+        let mut args = vec!["skin", "validate", path.as_str(), "--json"];
+        if refusal["needs_workbook"] == true {
+            args.extend(["--workbook", workbook.as_str()]);
+        }
+        let (report, code, text) = dnacalc(&args);
+        assert_eq!(code, 2, "{}: {text}", refusal["why"]);
+        assert_eq!(report["faults"][0]["path"], refusal["path"], "{}", refusal["why"]);
+        assert_eq!(report["faults"][0]["reason"], refusal["reason"], "{}", refusal["why"]);
+        assert!(report["error"].as_str().unwrap().contains(refusal["reason"].as_str().unwrap()), "{text}");
+    }
+    for why in ["missing component", "bad prop", "invalid chord", "binding the workbook does not hold"] {
+        assert!(refusals.iter().any(|refusal| refusal["why"].as_str().unwrap().starts_with(why)), "{why}");
     }
 }
 
@@ -2011,4 +2075,86 @@ fn cli_calculates_recompiled_excel_dna_and_xloil_python_addins() {
     assert_eq!(calculated("!Z2"), "Hello, Linux");
     assert_eq!(calculated("!Z3"), 5.0);
     assert_eq!(calculated("!Z4"), "Hello from Python, DNA");
+}
+
+/// U0.30 (dc-udmtf): an author binds cells from the command line, with no window and no source to read, and
+/// the check says of each binding that does not hold whether its anchor is absent or stands somewhere else.
+#[test]
+#[allow(non_snake_case)]
+fn dc_udmtf__skin_bind_gives_a_workbook_its_anchors_and_validate_says_what_is_missing() {
+    let book = temp("bind.xlsx");
+    let bound = temp("bind-bound.xlsx");
+    std::fs::write(&book, calc_host::blank_package()).unwrap();
+    let (listed, code, text) = dnacalc(&["skin", "anchors", &book, "--json"]);
+    assert_eq!((code, &listed["anchors"]), (0, &json!([])), "{text}");
+
+    let (report, code, text) = dnacalc(&["skin", "bind", &book, "Sheet1!B3", "Sheet1!A1:B2", "--out", &bound, "--json"]);
+    assert_eq!(code, 0, "{text}");
+    let pair = |anchor: &str, address: &str| json!({ "bind": { "anchor": anchor, "address": address } });
+    let (first, second) = ("00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002");
+    assert_eq!(report["bound"], json!([pair(first, "Sheet1!B3"), pair(second, "Sheet1!A1:B2")]));
+    assert_eq!(report["saved"]["path"], bound.as_str());
+    // The source file is as it was, and the anchors are in the one that was written.
+    assert_eq!(std::fs::read(&book).unwrap(), calc_host::blank_package());
+    let (listed, _, _) = dnacalc(&["skin", "anchors", &bound, "--json"]);
+    assert_eq!(listed["anchors"], json!([
+        { "anchor": first, "address": "Sheet1!B3" }, { "anchor": second, "address": "Sheet1!A1:B2" }
+    ]));
+    // An address that is bound keeps its anchor; a new one takes the next.
+    let (again, code, text) = dnacalc(&["skin", "bind", &bound, "Sheet1!A1:B2", "Sheet1!C5", "--out", &bound, "--json"]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(again["bound"], json!([pair(second, "Sheet1!A1:B2"), pair("00000000-0000-0000-0000-000000000003", "Sheet1!C5")]));
+    assert_eq!(again["anchors"].as_array().unwrap().len(), 3);
+
+    let page = |anchor: &str, address: &str| json!({
+        "schema": "dna.page/1", "title": "T",
+        "root": { "kind": "part", "id": "rate", "component": "input", "bind": { "value": { "anchor": anchor, "address": address } } }
+    });
+    let path = temp("bind-page.json");
+    let check = |document: Value, workbook: &str| {
+        std::fs::write(&path, document.to_string()).unwrap();
+        dnacalc(&["skin", "validate", &path, "--workbook", workbook, "--json"])
+    };
+    let (report, code, text) = check(page(first, "Sheet1!B3"), &bound);
+    assert_eq!((code, &report["bindings_checked"]), (0, &json!(1)), "{text}");
+    let (report, code, _) = check(page(first, "Sheet1!B3"), &book);
+    assert_eq!(code, 2);
+    assert_eq!(report["faults"], json!([{ "path": "root.bind.value", "reason":
+        "Sheet1!B3: the workbook has no anchor 00000000-0000-0000-0000-000000000001. `dnacalc skin bind <book> Sheet1!B3 --out <file>` binds the address and prints the pair to write" }]));
+    let (report, code, _) = check(page(second, "Sheet1!B3"), &bound);
+    assert_eq!(code, 2);
+    assert_eq!(report["faults"], json!([{ "path": "root.bind.value", "reason":
+        "Sheet1!B3: anchor 00000000-0000-0000-0000-000000000002 is in the workbook and is not this address (Source missing). `dnacalc skin anchors <book>` lists each anchor with its address" }]));
+
+    // A view that fixes its grid to a sheet the workbook does not have is refused at that property.
+    let view = |sheet: &str| json!({
+        "schema": "dna.view/1", "id": "custom.ledger", "name": "Ledger",
+        "stage": { "id": "main", "block": "grid", "props": { "sheet": sheet } }
+    });
+    assert_eq!(check(view("Sheet1"), &bound).1, 0);
+    let (report, code, _) = check(view("Ledger"), &bound);
+    assert_eq!(code, 2);
+    assert_eq!(report["faults"], json!([{ "path": "stage.props.sheet", "reason": "The workbook has no sheet called Ledger: it has Sheet1" }]));
+
+    for (args, said) in [
+        (vec!["skin", "bind", book.as_str(), "Sheet1!B3"], "skin bind writes a workbook: name it with --out <file>"),
+        (vec!["skin", "bind", book.as_str(), "--out", bound.as_str()], "skin bind needs at least one address"),
+        (vec!["skin", "bind", book.as_str(), "Ledger!B3", "--out", bound.as_str()], "Ledger!B3: not a cell, a range or a name of this workbook"),
+        (vec!["skin", "anchors", book.as_str(), "Sheet1!B3"], "skin anchors takes a workbook alone"),
+    ] {
+        let (_, code, text) = dnacalc(&args);
+        assert_eq!(code, 2, "{text}");
+        assert!(text.contains(said), "{text}");
+    }
+
+    // The guide's sample workbook holds the anchors its examples name, and its own calculation mode.
+    let examples = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/guide/skinning/examples");
+    let loan = format!("{examples}/Loan.xlsx");
+    for (file, bindings) in [("loan-planner.dnapage.json", 5), ("calm-review.dnaskin.json", 2), ("loan-desk.dnaview.json", 5)] {
+        let (report, code, text) = dnacalc(&["skin", "validate", &format!("{examples}/{file}"), "--workbook", &loan, "--json"]);
+        assert_eq!((code, &report["bindings_checked"]), (0, &json!(bindings)), "{file}: {text}");
+    }
+    let (payment, code, text) = dnacalc(&["get", &loan, "Loan!B4", "--json"]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(payment["cells"][0]["value"]["value"], json!(1073.643246024278), "{payment}");
 }

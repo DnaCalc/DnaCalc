@@ -1,0 +1,12 @@
+{
+  "schema": "dna.view/1",
+  "id": "custom.with-sheet-tabs",
+  "name": "With sheet tabs",
+  "stage": {
+    "id": "main",
+    "block": "grid"
+  },
+  "chrome": {
+    "sheet_tabs": true
+  }
+}

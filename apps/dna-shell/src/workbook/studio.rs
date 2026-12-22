@@ -1,18 +1,22 @@
 //! The workbook shell's temporary skin preview and source editor.
 
-use super::command_button;
+use super::{arranging, command_button};
+use dna_kit::ribbon;
 use dna_kit::arrange::{self, suggest};
 use calc_skin::{
-    Batch, Change, Coverage, Level, Page, PresentationChange, SkinManifest, TryOnPayload, ViewId, WorkbookId,
+    Batch, Change, Coverage, Level, Page, PresentationChange, SkinManifest, TryOnPayload, ViewId, ViewManifest, WorkbookId,
 };
 use dna_kit::{DockSide, dock, Invocation, Live, Seam, Session, ViewCommand, commands::CommandId};
 use dna_skin_runtime::commands::takes_skin;
 use dna_skin_runtime::skin::{self, Document};
-use dna_skin_runtime::starters;
+use dna_skin_runtime::starters::{self, Starter};
 use leptos::prelude::*;
 
-const OPEN: &str = "studio.open";
+pub(super) const OPEN: &str = "studio.open";
 pub(super) const NEW_VIEW: &str = "studio.new-view";
+const NAME_VIEW: &str = "studio.name-view";
+pub(super) const EDIT_VIEW: &str = "studio.edit-view";
+pub(super) const RENEW_RIBBON: &str = "studio.renew-ribbon";
 const TRY: &str = "studio.try-on";
 const SUGGEST: &str = "studio.apply-accessible-colours";
 const TRY_FILE: &str = "studio.try-file";
@@ -27,7 +31,7 @@ const DISCARD: &str = "studio.discard";
 const MAKE_VIEW: &str = "studio.make-view";
 const CLOSE: &str = "studio.close";
 const RESTORE_CLASSIC: &str = "studio.restore-classic";
-const PAGES: &str = "studio.pages";
+pub(super) const PAGES: &str = "studio.pages";
 const OPEN_PAGE: &str = "studio.open-page";
 const CLOSE_PAGES: &str = "studio.close-pages";
 
@@ -56,25 +60,32 @@ impl Appearance {
     }
 }
 
-/// A worksheet with its usual surroundings, to start a view from.
-fn plain_sheet(id: &ViewId) -> serde_json::Value {
-    serde_json::json!({
-        "schema": "dna.view/1", "id": id, "name": "My view",
-        "stage": { "id": "main", "block": "grid" },
-        "chrome": { "bridge": ["name-box", "formula-bar"], "sheet_tabs": true, "status": ["mode"] },
-    })
+/// A view the person has just begun, until they try it on. Its ID follows its name for that long.
+#[derive(Clone, PartialEq)]
+struct Fresh {
+    starter: Starter,
+    /// The name the person gave it, which another starting point keeps.
+    name: Option<String>,
+    /// The text before any change by hand. Such a change ends the choice of a starting point.
+    source: String,
 }
 
-/// What a new view can start from, as `studio.new-view` takes it. Retro is what it starts from when nothing is said.
-const STARTERS: [(&str, &str); 2] = [("retro", "Retro: menus and toolbars"), ("sheet", "Worksheet only")];
+/// The view that a text describes, when it is one.
+fn read_view(source: &str) -> Option<ViewManifest> {
+    serde_json::from_str(source).ok()
+}
 
-/// The text of a new view that starts from this one.
-fn starter(session: Session, name: &str) -> Result<String, String> {
-    let view = match name {
-        "sheet" => plain_sheet(&arrange::free_view_id(session, "custom.my-view")?),
-        _ => serde_json::to_value(starters::retro(arrange::free_view_id(session, "custom.retro")?)).expect("a view is plain data"),
-    };
-    Ok(serde_json::to_string_pretty(&view).expect("a view is plain data"))
+fn write_view(view: &ViewManifest) -> String {
+    serde_json::to_string_pretty(view).expect("a view is plain data")
+}
+
+fn begin(session: Session, starter: Starter, name: Option<String>) -> Result<Fresh, String> {
+    let wanted = starters::wanted_id(name.as_deref().unwrap_or(starter.label()));
+    let mut view = starter.view(arrange::free_view_id(session, &wanted.0)?);
+    if let Some(name) = &name {
+        view.name.clone_from(name);
+    }
+    Ok(Fresh { starter, name, source: write_view(&view) })
 }
 
 /// Tries on a view that has everything of the skin that a view can have.
@@ -101,8 +112,7 @@ struct FileSkin {
 pub(super) struct Studio {
     editor: RwSignal<bool>,
     source: RwSignal<String>,
-    /// The text a new view started with. Until it is changed, another start is offered.
-    started: RwSignal<Option<String>>,
+    fresh: RwSignal<Option<Fresh>>,
     error: RwSignal<Option<String>>,
     pages: RwSignal<Option<(WorkbookId, Option<String>)>>,
     offer: RwSignal<Option<FileSkin>>,
@@ -116,7 +126,7 @@ impl Studio {
         Self {
             editor: RwSignal::new(false),
             source: RwSignal::new(String::new()),
-            started: RwSignal::new(None),
+            fresh: RwSignal::new(None),
             error: RwSignal::new(None),
             pages: RwSignal::new(None),
             offer: RwSignal::new(None),
@@ -204,16 +214,43 @@ impl Studio {
                 Ok(())
             }),
             ViewCommand::global(NEW_VIEW, "New Custom view", &[], move |invocation| {
-                let source = starter(session, invocation.args.as_str().unwrap_or(STARTERS[0].0))?;
-                self.source.set(source.clone());
-                self.started.set(Some(source));
-                self.error.set(None);
-                self.editor.set(true);
+                let starter = match invocation.args.as_str() {
+                    Some(key) => Starter::named(key).ok_or_else(|| format!("A view cannot start from {key}"))?,
+                    None => Starter::ALL[0],
+                };
+                // Another starting point for the view that is being begun keeps its name.
+                let name = self.fresh.get_untracked().filter(|_| self.editor.get_untracked()).and_then(|fresh| fresh.name);
+                let fresh = begin(session, starter, name)?;
+                self.open(fresh.source.clone());
+                self.fresh.set(Some(fresh));
                 Ok(())
             })
             .args(dna_kit::commands::Args::Schema(serde_json::json!({
-                "type": ["null", "string"], "enum": [null, STARTERS[0].0, STARTERS[1].0],
+                "type": ["null", "string"],
+                "enum": std::iter::once(serde_json::Value::Null).chain(Starter::ALL.map(|starter| starter.key().into())).collect::<Vec<_>>(),
             }))),
+            ViewCommand::global(NAME_VIEW, "Name the view in the Studio", &[], move |invocation| {
+                self.name_view(session, invocation.args.as_str().unwrap_or_default())
+            })
+            .args(dna_kit::commands::Args::Schema(serde_json::json!({ "type": "string" }))),
+            ViewCommand::global(EDIT_VIEW, "Edit this view", &[], move |invocation| {
+                let view = invocation.args.as_str().map_or_else(|| untrack(|| session.view()), |id| ViewId(id.into()));
+                let document = untrack(|| session.view_document(&view))
+                    .ok_or_else(|| format!("{} is part of DNA Calc and has no document to edit", untrack(|| session.view_title(&view))))?;
+                self.open(write_view(&document.source));
+                Ok(())
+            })
+            .args(dna_kit::commands::Args::Schema(serde_json::json!({ "type": ["null", "string"] }))),
+            ViewCommand::global(RENEW_RIBBON, "Take the new Excel ribbon", &[], move |_| {
+                if !self.editor.get_untracked() {
+                    session.command(EDIT_VIEW).map_err(|_| session.notice())?;
+                }
+                let mut view = read_view(&self.source.get_untracked()).ok_or("Open a view first")?;
+                let new = view.chrome.ribbon.as_ref().and_then(ribbon::renewal).ok_or("This view has the newest Excel ribbon")?;
+                view.chrome.ribbon = Some(new.ribbon);
+                self.source.set(write_view(&view));
+                Ok(())
+            }),
             ViewCommand::global(SUGGEST, "Apply suggested accessible values", &[], move |_| {
                 let source = self.source.get_untracked();
                 let revised = skin::accessible_draft(&source).ok_or("There is no checked replacement for this draft")?;
@@ -342,6 +379,38 @@ impl Studio {
         ]);
     }
 
+    /// Shows a text to edit. It is no longer the view that was being begun.
+    fn open(self, source: String) {
+        self.source.set(source);
+        self.fresh.set(None);
+        self.error.set(None);
+        self.editor.set(true);
+    }
+
+    /// Gives the view in the text a name. Until a new view is tried on its ID follows; later it stays.
+    fn name_view(self, session: Session, name: &str) -> Result<(), String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("A view needs a name".into());
+        }
+        let mut view = read_view(&self.source.get_untracked()).ok_or("The text is not a view yet")?;
+        let mut fresh = self.fresh.get_untracked();
+        view.name = name.into();
+        if fresh.is_some() {
+            view.id = arrange::free_view_id(session, &starters::wanted_id(name).0)?;
+        }
+        let source = write_view(&view);
+        if let Some(fresh) = &mut fresh {
+            fresh.name = Some(name.into());
+            if fresh.source == self.source.get_untracked() {
+                fresh.source.clone_from(&source);
+            }
+        }
+        self.source.set(source);
+        self.fresh.set(fresh);
+        Ok(())
+    }
+
     fn preview_source(self, session: Session, source: String) -> Result<(), String> {
         self.try_on(session, source).inspect_err(|reason| {
             self.error.set(Some(reason.clone()));
@@ -362,6 +431,7 @@ impl Studio {
         if let Document::View(view) = &validated.document {
             self.source.set(serde_json::to_string_pretty(view).map_err(|error| error.to_string())?);
             suggest::try_view(session, (**view).clone(), Vec::new())?;
+            self.fresh.set(None);
             self.error.set(None);
             self.editor.set(false);
             return Ok(());
@@ -672,6 +742,7 @@ impl Studio {
 
     pub(super) fn editor(self, session: Session) -> impl IntoView {
         let source_field = NodeRef::<leptos::html::Textarea>::new();
+        let draft = Memo::new(move |_| self.source.with(|source| read_view(source).map(|_| ())));
         Effect::new(move |_| {
             if let Some(field) = source_field.get() {
                 let _ = field.focus();
@@ -681,16 +752,9 @@ impl Studio {
             <Show when=move || self.editor.get()>
                 <aside class="dna-book-details dna-skin-studio" data-dnacalc="skin-studio">
                     <h2>"Customisation Studio"</h2>
-                    {move || self.started.with(|started| started.as_ref() == Some(&self.source.get())).then(|| view! {
-                        <p data-dnacalc="view-starters">"Start from "
-                            {STARTERS.map(|(name, label)| view! {
-                                <button type="button" data-dna-action-field data-starter=name on:click=move |_| {
-                                    let _ = session.run(&Invocation { command: CommandId::new(NEW_VIEW), args: name.into() });
-                                }>{label}</button>
-                            })}
-                        </p>
-                    })}
-                    <label>"Skin JSON"
+                    {self.starting_point(session)}
+                    {self.view_details(session)}
+                    <label>{move || if draft.with(Option::is_some) { "View JSON" } else { "Skin JSON" }}
                         <textarea data-dnacalc="skin-source" data-dna-action-field
                             node_ref=source_field spellcheck="false" rows="16"
                             prop:value=move || self.source.get()
@@ -717,9 +781,68 @@ impl Studio {
                     {move || self.personal.with(Option::is_some).then(|| {
                         command_button(session, CLEAR_PROFILE, "Clear my saved skin")
                     })}
-                    {command_button(session, CLOSE, "Close")}
+                    <button type="button" data-command=CLOSE on:click=move |_| { let _ = session.command(CLOSE); }>
+                        {move || if self.fresh.with(Option::is_some) { "Cancel" } else { "Close" }}
+                    </button>
                 </aside>
             </Show>
+        }
+    }
+
+    /// What a view that is being begun starts from. A change of its text by hand settles that.
+    fn starting_point(self, session: Session) -> impl IntoView {
+        let chosen = Memo::new(move |_| self.fresh.with(|fresh| fresh.as_ref().map(|fresh| fresh.starter)));
+        let settled = Memo::new(move |_| self.fresh.with(|fresh| fresh.as_ref().is_some_and(|fresh| self.source.with(|source| *source != fresh.source))));
+        move || chosen.get().map(|chosen| view! {
+            <fieldset data-dnacalc="view-starters" disabled=move || settled.get()>
+                <legend>"New Custom view: start from"</legend>
+                {Starter::ALL.map(|starter| view! {
+                    <label>
+                        <input type="radio" name="dna-view-starter" data-dna-action-field data-starter=starter.key()
+                            prop:checked=starter == chosen
+                            on:change=move |_| {
+                                let _ = session.run(&Invocation { command: CommandId::new(NEW_VIEW), args: starter.key().into() });
+                            }/>
+                        <strong>{starter.label()}</strong>" "<small>{starter.about()}</small>
+                    </label>
+                })}
+                {(chosen == Starter::ExcelRibbon).then(|| view! {
+                    <label title="DNA Calc cannot read Excel's own settings yet (dc-8fl4w)">
+                        <input type="checkbox" data-dnacalc="include-excel-customizations" disabled/>
+                        "Include my Excel customizations "<small>"DNA Calc cannot read Excel's own settings yet"</small>
+                    </label>
+                })}
+            </fieldset>
+        })
+    }
+
+    /// The name of the view in the text, its file, and whether Excel's ribbon has changed since it was copied.
+    fn view_details(self, session: Session) -> impl IntoView {
+        let view = Memo::new(move |_| self.source.with(|source| read_view(source)));
+        let named = Memo::new(move |_| view.with(|view| view.as_ref().map(|view| (view.id.0.clone(), view.name.clone()))));
+        let renewal = Memo::new(move |_| view.with(|view| view.as_ref()?.chrome.ribbon.as_ref().and_then(ribbon::renewal).map(|new| new.edited)));
+        view! {
+            {move || named.get().map(|(id, name)| view! {
+                <label>"Name "
+                    <input type="text" data-dnacalc="view-name" data-dna-action-field prop:value=name
+                        on:change=move |event| {
+                            let _ = session.run(&Invocation { command: CommandId::new(NAME_VIEW), args: event_target_value(&event).into() });
+                        }/>
+                </label>
+                <p><small data-dnacalc="view-id">{id.clone()}</small>" "
+                    {move || arranging::download(&format!("{id}.dnaview.json"), &self.source.get(), "Export")}</p>
+            })}
+            {move || renewal.get().map(|edited| view! {
+                <p role="status" data-dnacalc="ribbon-renewal">
+                    "The Excel ribbon has changed since this view copied it. "
+                    {edited.then_some("Taking the new one replaces the changes you made to yours. ")}
+                    {command_button(session, RENEW_RIBBON, "Take the new Excel ribbon")}
+                </p>
+            })}
+            <label>"Open a file "
+                <input type="file" accept=".json,application/json" data-dnacalc="studio-file"
+                    on:change=move |event| arranging::read_file(&event, move |text| self.open(text))/>
+            </label>
         }
     }
 }

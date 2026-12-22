@@ -1,0 +1,9 @@
+{
+  "schema": "dna.view/1",
+  "id": "custom.stage-only",
+  "name": "Stage only",
+  "stage": {
+    "id": "main",
+    "block": "grid"
+  }
+}

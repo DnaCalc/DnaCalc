@@ -1,0 +1,22 @@
+{
+  "schema": "dna.view/1",
+  "id": "custom.with-panel",
+  "name": "With a side panel",
+  "stage": {
+    "id": "main",
+    "block": "grid"
+  },
+  "panels": [
+    {
+      "id": "side",
+      "side": "right",
+      "content": {
+        "id": "trace",
+        "block": "panel",
+        "props": {
+          "panel": "inspector.trace"
+        }
+      }
+    }
+  ]
+}

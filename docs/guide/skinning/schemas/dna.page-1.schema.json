@@ -1,0 +1,248 @@
+{
+  "$defs": {
+    "AnchorId": {
+      "description": "A stable identifier in UUID notation (8-4-4-4-12 hexadecimal digits), not all zeros.",
+      "format": "uuid",
+      "maxLength": 36,
+      "minLength": 36,
+      "type": "string"
+    },
+    "Bound": {
+      "description": "Both identities must resolve to the same source before a binding can write.",
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "anchor": {
+          "$ref": "#/$defs/AnchorId"
+        }
+      },
+      "required": [
+        "anchor",
+        "address"
+      ],
+      "type": "object"
+    },
+    "InputPolicy": {
+      "enum": [
+        "live",
+        "batched"
+      ]
+    },
+    "Page": {
+      "properties": {
+        "input": {
+          "$ref": "#/$defs/InputPolicy",
+          "default": "live"
+        },
+        "root": {
+          "$ref": "#/$defs/PageNode"
+        },
+        "schema": {
+          "$ref": "#/$defs/PageSchema"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "title",
+        "root"
+      ],
+      "type": "object"
+    },
+    "PageNode": {
+      "discriminator": {
+        "propertyName": "kind"
+      },
+      "oneOf": [
+        {
+          "$comment": "stack is the name written; Stack is also read.",
+          "properties": {
+            "children": {
+              "items": {
+                "$ref": "#/$defs/PageNode"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "enum": [
+                "stack",
+                "Stack"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "children"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "row is the name written; Row is also read.",
+          "properties": {
+            "children": {
+              "items": {
+                "$ref": "#/$defs/PageNode"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "enum": [
+                "row",
+                "Row"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "children"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "grid is the name written; Grid is also read.",
+          "properties": {
+            "children": {
+              "items": {
+                "$ref": "#/$defs/PageNode"
+              },
+              "type": "array"
+            },
+            "columns": {
+              "maximum": 255,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "kind": {
+              "enum": [
+                "grid",
+                "Grid"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "columns",
+            "children"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "section is the name written; Section is also read.",
+          "properties": {
+            "children": {
+              "items": {
+                "$ref": "#/$defs/PageNode"
+              },
+              "type": "array"
+            },
+            "folded": {
+              "default": false,
+              "type": "boolean"
+            },
+            "kind": {
+              "enum": [
+                "section",
+                "Section"
+              ]
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "title",
+            "children"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "tabs is the name written; Tabs is also read.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "tabs",
+                "Tabs"
+              ]
+            },
+            "tabs": {
+              "items": {
+                "$ref": "#/$defs/PageTab"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "tabs"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "part is the name written; Part is also read.",
+          "properties": {
+            "bind": {
+              "additionalProperties": {
+                "$ref": "#/$defs/Bound"
+              },
+              "default": {},
+              "type": "object"
+            },
+            "component": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "part",
+                "Part"
+              ]
+            },
+            "props": {
+              "additionalProperties": {},
+              "default": {},
+              "type": "object"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "component"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PageSchema": {
+      "const": "dna.page/1"
+    },
+    "PageTab": {
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/PageNode"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "body"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "urn:dnacalc:schema:dna.page:1",
+  "$ref": "#/$defs/Page",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "dna.page/1",
+  "x-dna-semantic": [
+    "Page parts: IDs are unique in the page, each component is an installed block that may sit in a page, its props fit the block's props schema, and its bindings are the block's slots, with every required slot bound to a source address that is not empty.",
+    "bind: the anchor and the address of each binding name the same source in the workbook. This needs the workbook: `dnacalc skin validate <file> --workbook <book>`."
+  ]
+}
