@@ -156,6 +156,7 @@ pub fn begin_calculated_save(
             host.rtd_inputs.clone(),
             host.references.pin(),
             host.workbook_facts(),
+            host.user_view(),
         )
         .map_err(CalculatedSaveError::Start)?;
         save.events.extend(calculation.take_events());

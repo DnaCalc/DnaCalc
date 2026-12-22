@@ -907,6 +907,13 @@ impl RecalcWork {
         self.user_view = view;
         self
     }
+    /// Whether this work rounds each result to its cell's number format.
+    pub(crate) fn uses_displayed_precision(&self) -> bool {
+        self.user_view
+            .as_ref()
+            .and_then(|view| view.settings)
+            .is_some_and(|settings| settings.precision_as_displayed)
+    }
     /// Capture callable bindings for this calculation.
     pub fn with_functions(mut self, functions: &calc_fml::CallableTable) -> Self {
         if self.callable_bindings != functions.bindings() {
@@ -3109,6 +3116,7 @@ pub fn publish_ready(
         .advance_observation_view(before, crate::read::ObservationVersion::of(state));
     work.generation = state.generation;
     state.published_mode = Some(work.calculation.mode().clone());
+    state.displayed_precision = work.uses_displayed_precision();
     work.publication_sequence = work
         .publication_sequence
         .checked_add(1)
@@ -3196,6 +3204,7 @@ pub fn finish(
     // Validation is complete. Reserve the same globally unique view for the installed
     // results and their receipt, even when another destination advanced the sequence.
     state.advance_view();
+    state.displayed_precision = work.uses_displayed_precision();
     let completion = work.completion(
         if coverage.refused == 0 && coverage.held == 0 && coverage.uncertified == 0 {
             CompletionOutcome::Complete

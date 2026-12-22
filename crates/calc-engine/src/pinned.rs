@@ -31,6 +31,7 @@ impl PinnedCalculation {
         external_inputs: Rc<dyn RtdCut>,
         references: Rc<ReferenceView>,
         facts: Arc<dyn calc_fml::WorkbookFacts>,
+        user_view: Option<calc_fml::UserView>,
     ) -> Result<Self, StartError> {
         let mut state = source.snapshot_for_save(save);
         state.set_workbook_facts(Some(facts));
@@ -45,7 +46,10 @@ impl PinnedCalculation {
         .with_source(save)
         .with_functions(functions)
         .with_external_inputs(external_inputs)
-        .with_reference_view(references);
+        .with_reference_view(references)
+        // The view carries the workbook's settings: without them the save would calculate at
+        // full precision where the workbook calculates as displayed (dc-c9oeh).
+        .with_user_view(user_view);
         let mut calculation = Self {
             state,
             inputs,

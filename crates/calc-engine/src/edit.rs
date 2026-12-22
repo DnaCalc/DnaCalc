@@ -193,6 +193,8 @@ pub struct PreparedEngineChange<'s, 'r> {
     /// become pending when it commits.
     iteration_changed: bool,
     dimensions_pending: Option<BTreeSet<NodeId>>,
+    /// Under precision as displayed, the formulas whose cells take another number format.
+    rounded_again: Vec<NodeId>,
     pivot_results: Option<crate::pivot::PivotResults>,
 }
 
@@ -302,6 +304,7 @@ pub fn prepare_edit<'s, 'r>(
             relinked_books: Vec::new(),
             iteration_changed: false,
             dimensions_pending: None,
+            rounded_again: Vec::new(),
             pivot_results: None,
         });
     }
@@ -765,6 +768,8 @@ pub fn prepare_edit<'s, 'r>(
         NodeChange::Replaced { node, .. } | NodeChange::Removed { node, .. } => Some(*node),
         _ => None,
     }));
+    let rounded_again = rounded_again(state, inputs, change, &leaving);
+    roots.extend(rounded_again.iter().copied());
     if schema_changed || dimensions_pending.is_some() {
         roots.extend(state.nodes().map(|n| n.id()));
     }
@@ -798,12 +803,67 @@ pub fn prepare_edit<'s, 'r>(
         }),
         relinked_books,
         dimensions_pending,
+        rounded_again,
         pivot_results,
         iteration_changed: change.operations.iter().any(|op| {
             matches!(op, WorkbookOp::SetIteration(settings)
                 if *settings != inputs.definitions().iteration())
         }),
     })
+}
+
+/// The formulas a batch gives another number format, when the published results are rounded to
+/// the formats their cells show (dc-c9oeh); none otherwise, where a format changes no value.
+fn rounded_again(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    change: &OpBatch,
+    leaving: &BTreeSet<NodeId>,
+) -> Vec<NodeId> {
+    let mut styles_after = None;
+    let mut formats_after = BTreeMap::new();
+    for op in &change.operations {
+        match op {
+            WorkbookOp::SetFormat { at, format } => {
+                formats_after.insert(*at, *format);
+            }
+            WorkbookOp::SetStyles(styles) => styles_after = Some(styles.as_ref()),
+            _ => {}
+        }
+    }
+    if !state.displayed_precision || (styles_after.is_none() && formats_after.is_empty()) {
+        return Vec::new();
+    }
+    let definitions = inputs.definitions();
+    let old = definitions.styles().as_ref();
+    let new = styles_after.unwrap_or(old);
+    // A cell without a style of its own here has the file's, an index into the same table.
+    let redefined = styles_after.is_some()
+        && (0..old.cell_formats.len() as u32)
+            .any(|style| old.number_format_code(style) != new.number_format_code(style));
+    state
+        .nodes()
+        .filter(|node| !leaving.contains(&node.id()))
+        .filter(|node| {
+            let at = node.anchor();
+            let given = definitions.cell_format(at);
+            let before = given.or_else(|| old.runs.get(at));
+            let after = formats_after
+                .get(&at)
+                .copied()
+                .unwrap_or(given)
+                .or_else(|| new.runs.get(at));
+            match (before, after) {
+                (None, None) => redefined,
+                (Some(before), Some(after)) => {
+                    old.number_format_code(before) != new.number_format_code(after)
+                        || (before != after && old.number_format_code(before).is_none())
+                }
+                _ => true,
+            }
+        })
+        .map(|node| node.id())
+        .collect()
 }
 
 /// Where each formula node's anchor goes, the anchor before and its node.
@@ -1013,6 +1073,7 @@ pub fn commit_edit(mut change: PreparedEngineChange<'_, '_>) -> CommitReceipt {
     if let Some(pending) = change.dimensions_pending.take() {
         state.pending = pending;
     }
+    state.pending.extend(std::mem::take(&mut change.rounded_again));
     for node in std::mem::take(&mut change.names_rebind) {
         state.rebind_names(node);
     }

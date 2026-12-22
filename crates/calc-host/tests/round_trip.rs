@@ -34639,3 +34639,50 @@ fn dc_0hs9q__an_imported_merge_blocks_a_spill() {
     assert!(book.dispatch(SkinIntent::Command(W::MergeCells { areas, across: false })).accepted());
     assert_eq!(shown(&book), blocked, "merged");
 }
+
+/// Under precision as displayed, a new number format rounds a formula's value again and its
+/// readers follow, and a calculated save rounds as the workbook does (dc-c9oeh).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_c9oeh__precision_as_displayed_follows_the_format_and_the_save() {
+    use calc_host::{CalculatedSaveProgress as P, FormatPatch, WorkbookCommand as W};
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    let (b1, c1) = (at(s, "B1"), at(s, "C1"));
+    enter(&mut book, b1, "=1/3");
+    enter(&mut book, c1, "=B1*100");
+    let format = |book: &mut HostSession, code: &str| {
+        let patch = FormatPatch {
+            number_format: Some(code.into()),
+            ..Default::default()
+        };
+        let areas = vec![GridArea::new(b1, b1).unwrap()];
+        assert!(book.dispatch(SkinIntent::Command(W::FormatCells { areas, patch })).accepted());
+    };
+    format(&mut book, "0.0");
+    assert!(book.dispatch(SkinIntent::SetDisplayedPrecision).accepted());
+    let n = |value| Some(CalcValue::number(value));
+    assert_eq!(session_calculated(&book, b1), n(0.3));
+    assert_eq!(session_calculated(&book, c1), n(30.0));
+    format(&mut book, "0.00");
+    assert_eq!(session_calculated(&book, b1), n(0.33));
+    assert_eq!(session_calculated(&book, c1), n(33.0));
+
+    let mut save = book.prepare_calculated_save(&SavePolicy::default()).unwrap();
+    for _ in 0..1000 {
+        if save.advance(book.host(), calc_engine::WorkBudget::evaluations(1)) != P::Calculating {
+            break;
+        }
+    }
+    assert_eq!(save.progress(), P::Ready, "{:?}", save.error());
+    let mut bytes = Vec::new();
+    book.finish_calculated_save(save).unwrap().write(&mut bytes).unwrap();
+    let reopened = session(&bytes);
+    let t = reopened.host().sheets()[0].id();
+    for (address, expected) in [("B1", 0.33), ("C1", 33.0)] {
+        let ProjectedValue::FileCached(cache) = value(reopened.host(), at(t, address)) else {
+            panic!("{address} has no saved value");
+        };
+        assert_eq!(cache.value(), &cached_of(&CalcValue::number(expected)), "{address}");
+    }
+}

@@ -767,7 +767,6 @@ fn recalc_as_displayed(state: &mut EngineState, root: &ModelRoot, sheet: SheetId
 
 /// N1: a calculation pinned for a save rounds as the live one does.
 #[test]
-#[ignore = "dc-c9oeh"]
 fn n1__a_pinned_calculation_keeps_displayed_precision() {
     let (s, root) = precision_book();
     let (b1, c1) = (at(s, 1, 2), at(s, 1, 3));
@@ -786,6 +785,7 @@ fn n1__a_pinned_calculation_keeps_displayed_precision() {
         Rc::new(RtdLedger::default()),
         ReferenceTracker::new().pin(),
         facts(),
+        Some(as_displayed(s)),
     )
     .unwrap();
     assert_eq!(
@@ -807,7 +807,6 @@ fn n1__a_pinned_calculation_keeps_displayed_precision() {
 
 /// N2: under precision as displayed, a new number format changes the number.
 #[test]
-#[ignore = "dc-c9oeh"]
 fn n2__a_format_change_rounds_again() {
     let (s, root) = precision_book();
     let (b1, c1) = (at(s, 1, 2), at(s, 1, 3));
@@ -825,6 +824,32 @@ fn n2__a_format_change_rounds_again() {
     state.set_workbook_facts(Some(Arc::new(Formats { b1, code: "0.00" })));
     recalc_as_displayed(&mut state, &root, s);
     assert_eq!((value(&state, b1), value(&state, c1)), (n(0.33), n(33.0)));
+}
+
+/// N2: only the reformatted formula is calculated again with its readers, the format taken back
+/// gives the first number back, and at full precision a format calculates nothing.
+#[test]
+fn n2__a_format_change_calculates_only_what_it_rounds() {
+    let (s, root) = precision_book();
+    let (b1, c1) = (at(s, 1, 2), at(s, 1, 3));
+    let format = |at, format| vec![WorkbookOp::SetFormat { at, format }];
+    let mut state = EngineState::new(&root);
+    state.set_workbook_facts(Some(Arc::new(Formats { b1, code: "0.0" })));
+    recalc(&mut state, &root);
+    assert_eq!(value(&state, b1), n(1.0 / 3.0), "full precision");
+    let root = edit(&mut state, &root, format(b1, Some(2)));
+    assert!(!state.needs_recalc(&root), "a format at full precision");
+    state.mark_all_pending();
+    recalc_as_displayed(&mut state, &root, s);
+    let root = edit(&mut state, &root, format(c1, Some(2)));
+    assert_eq!(state.stale(&root), Some(vec![c1]), "only C1's format changed");
+    recalc_as_displayed(&mut state, &root, s);
+    let root = edit(&mut state, &root, format(c1, Some(2)));
+    assert!(!state.needs_recalc(&root), "the same format again");
+    let root = edit(&mut state, &root, format(b1, None));
+    assert_eq!(state.stale(&root), Some(vec![b1, c1]));
+    recalc_as_displayed(&mut state, &root, s);
+    assert_eq!((value(&state, b1), value(&state, c1)), (n(0.3), n(30.0)));
 }
 
 /// A3: rebuilding the state keeps the host's settings.

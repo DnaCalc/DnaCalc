@@ -418,6 +418,10 @@ pub struct EngineState {
     /// The numeric mode of the last recalculation that published; `None` before the first. Every
     /// node that is not pending was last calculated under it.
     pub(crate) published_mode: Option<NumericMode>,
+    /// Whether the last published calculation rounded each result to its cell's number format
+    /// (precision as displayed): a new format then needs the formula calculated again, since the
+    /// published number no longer holds the digits it would show (dc-c9oeh).
+    pub(crate) displayed_precision: bool,
     /// The bound nodes whose formulas call a volatile function; every recalculation calculates
     /// them.
     pub(crate) volatile: BTreeSet<NodeId>,
@@ -685,6 +689,7 @@ impl EngineState {
             last_tick: self.last_tick,
             generation: self.generation,
             published_mode: self.published_mode.clone(),
+            displayed_precision: self.displayed_precision,
             volatile: self.volatile.clone(),
             subtotal_cells: self.subtotal_cells.clone(),
             spills: self.spills.clone(),
@@ -871,6 +876,7 @@ impl EngineState {
             last_tick: 0,
             generation: 0,
             published_mode: None,
+            displayed_precision: false,
             entered: BTreeSet::new(),
             volatile: BTreeSet::new(),
             subtotal_cells: BTreeSet::new(),
