@@ -342,6 +342,8 @@ pub enum WorkbookQuery {
         areas: Vec<Area>,
         active: Key,
     },
+    /// The theme colors a color palette offers in this workbook. New in 1.6.
+    ColorPalette,
     /// What Page Setup shows for a worksheet: every setting, with Excel's default where the
     /// workbook states none.
     PageSetup {
@@ -455,6 +457,9 @@ pub struct SheetSummary {
     /// Which kind of hidden: `visible` cannot tell Hidden from VeryHidden. `None` from a host of contract 1.2 or before.
     #[serde(default)]
     pub visibility: Option<crate::SheetVisibility>,
+    /// The color of the sheet's tab; `None` is No Color. New in 1.6.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab_color: Option<TabColor>,
 }
 
 impl SheetSummary {
@@ -462,6 +467,47 @@ impl SheetSummary {
     pub fn can_unhide(&self) -> bool {
         self.visibility.map_or(!self.visible, |visibility| visibility == crate::SheetVisibility::Hidden)
     }
+}
+
+/// A color a person chooses. A theme color stays one: it follows the workbook's theme, in Excel too.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PaletteColor {
+    /// A color of the workbook's theme.
+    Theme {
+        /// The theme color as files count them: 0 Background 1, 1 Text 1, 2 Background 2, 3 Text 2, 4 to 9
+        /// Accent 1 to 6, 10 Hyperlink, 11 Followed Hyperlink.
+        index: u8,
+        /// How far it moves to black (negative) or white, in parts of 32767.
+        tint: i16,
+    },
+    /// A fixed color, `RRGGBB`.
+    Rgb(String),
+}
+
+/// The color of a sheet's tab.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TabColor {
+    pub color: PaletteColor,
+    /// The color to draw, `RRGGBB`.
+    pub rgb: String,
+}
+
+/// One theme color of the color palette.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThemeSwatch {
+    pub color: PaletteColor,
+    /// Its place in the theme and its tint, such as "Accent 1, Lighter 40%".
+    pub name: String,
+    /// The color to draw, `RRGGBB`.
+    pub rgb: String,
+}
+
+/// The theme colors a color palette offers.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ColorPalette {
+    /// Rows of ten: the theme colors, then their five tints.
+    pub rows: Vec<Vec<ThemeSwatch>>,
 }
 
 /// The reply to a committed change to the workbook's sheets: the stamp it produced, with the sheet and
@@ -928,6 +974,8 @@ pub enum ModelChange {
     /// The host names the copy "Name (2)" and shows it. A sheet with content a copy cannot hold yet is refused
     /// whole. New in 1.5.
     CopySheet { sheet: Sheet, before: Option<Sheet> },
+    /// Set the color of the sheet's tab; `None` is No Color. New in 1.6.
+    SetTabColor { sheet: Sheet, color: Option<PaletteColor> },
     /// Delete the sheet (the tab menu's Delete); formulas that read it then read `#REF!`. A preview warns when
     /// the sheet holds anything, and a commit then needs `confirmed`: the person accepted that warning.
     DeleteSheet {

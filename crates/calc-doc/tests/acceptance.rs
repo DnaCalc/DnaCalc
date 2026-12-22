@@ -467,6 +467,7 @@ fn describe_input(input: &CellInput) -> String {
 fn describe(op: &WorkbookOp) -> String {
     match op {
         WorkbookOp::EditView(part) => format!("view part {part:?}"),
+        WorkbookOp::SetTabColor { sheet, color } => format!("tab color {sheet:?} {color:?}"),
         WorkbookOp::SetPageSetup { sheet, setup } => format!("page setup {sheet:?} {setup:?}"),
         WorkbookOp::SetDataModel(state) => format!("data model {state:?}"),
         WorkbookOp::SetPivots(state) => format!("pivots {state:?}"),
@@ -673,6 +674,7 @@ fn features(op: &WorkbookOp, out: &mut BTreeSet<String>) {
         // The workbook wire codec refuses this operation as EncodeError::ViewPart.
         WorkbookOp::EditView(_) => "op:edit_view".to_owned(),
         // Wire version 1 refuses chart authoring as EncodeError::Charts.
+        WorkbookOp::SetTabColor { .. } => "op:tab-color".to_owned(),
         WorkbookOp::SetPageSetup { .. } => "op:page-setup".to_owned(),
         WorkbookOp::SetDataModel(_) => "op:data-model".to_owned(),
         WorkbookOp::SetPivots(_) => "op:pivots".to_owned(),

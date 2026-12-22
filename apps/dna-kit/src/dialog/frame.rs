@@ -837,7 +837,8 @@ fn control(session: Session, host: Host, family: &'static Family, field: Field) 
     let chosen = move || read(session, |state| state.choice(id).map(str::to_owned)).flatten();
     let choices = Memo::new(move |_| {
         read(session, |state| match state.field(id).map(|field| &field.kind) {
-            Some(Kind::Options(list) | Kind::DropDown(list) | Kind::List(list, _) | Kind::Combo(list)) => list.clone(),
+            Some(Kind::Options(list) | Kind::DropDown(list) | Kind::List(list, _) | Kind::Combo(list)
+                | Kind::Palette { theme: list, .. }) => list.clone(),
             _ => Vec::new(),
         })
         .unwrap_or_default()
@@ -852,6 +853,7 @@ fn control(session: Session, host: Host, family: &'static Family, field: Field) 
         Kind::Spin { .. } => "spin",
         Kind::Combo(_) => "combo",
         Kind::Color { .. } => "color",
+        Kind::Palette { .. } => "palette",
         Kind::Button => "button",
         Kind::Toggle => "toggle",
         Kind::Custom => "custom",
@@ -957,6 +959,53 @@ fn control(session: Session, host: Host, family: &'static Family, field: Field) 
                             host.change(id, Value::Choice(Some(value.trim_start_matches('#').to_ascii_uppercase())));
                         }/>
                 </label>
+            }.into_any()
+        }
+        Kind::Palette { none, .. } => {
+            let swatch = move |value: String, name: String| {
+                let digits = value.rsplit(':').next().unwrap_or_default().to_owned();
+                let picked = value.clone();
+                view! {
+                    <input type="radio" name=id value=value aria-label=name.clone() title=name
+                        class="dna-dialog-swatch" style:--dna-swatch=format!("#{digits}")
+                        disabled=move || !enabled()
+                        prop:checked=move || chosen().as_deref() == Some(picked.as_str())
+                        on:change=pick/>
+                }
+            };
+            let standard = || STANDARD_COLORS[2..].iter();
+            // A color from neither part of the palette shows beside More Colors.
+            let custom = move || chosen().filter(|value| {
+                value != "none" && !standard().any(|(rgb, _)| rgb == value)
+                    && choices.with(|theme| theme.iter().all(|entry| entry.value != *value))
+            });
+            view! {
+                <fieldset class=class data-field=id hidden=hidden>
+                    <legend>{label(field.label)}</legend>
+                    <label><input type="radio" name=id value="none" disabled=move || !enabled()
+                        prop:checked=move || chosen().as_deref() == Some("none") on:change=pick/>{none}</label>
+                    <p>"Theme Colors"</p>
+                    <div class="dna-dialog-swatches">
+                        {move || choices.get().into_iter().map(|entry| swatch(entry.value, entry.label)).collect_view()}
+                    </div>
+                    <p>"Standard Colors"</p>
+                    <div class="dna-dialog-swatches">
+                        {standard().map(|(rgb, name)| swatch((*rgb).into(), (*name).into())).collect_view()}
+                    </div>
+                    <label>"More Colors"
+                        <input type="color" data-field-more=id disabled=move || !enabled()
+                            prop:value=move || format!("#{}", chosen().filter(|value| value != "none")
+                                .and_then(|value| value.rsplit(':').next().map(str::to_owned)).unwrap_or_else(|| "000000".into()))
+                            on:input=move |event| {
+                                let value = event_target_value(&event);
+                                host.change(id, Value::Choice(Some(value.trim_start_matches('#').to_ascii_uppercase())));
+                            }/>
+                        {move || custom().map(|value| {
+                            let digits = value.rsplit(':').next().unwrap_or_default().to_owned();
+                            swatch(value, format!("Custom color #{digits}"))
+                        })}
+                    </label>
+                </fieldset>
             }.into_any()
         }
         Kind::Button => view! {

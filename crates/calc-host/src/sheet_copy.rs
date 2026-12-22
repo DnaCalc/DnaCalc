@@ -317,6 +317,9 @@ pub(crate) fn prepare(
         }
         edits.push(CellEdit::ConditionalRules { sheet: added, rules });
     }
+    if let Some(color) = defs.tab_color(source).cloned() {
+        edits.push(CellEdit::TabColor { sheet: added, color: Some(color) });
+    }
     let setup = defs.page_setup(source);
     if setup != Default::default() {
         edits.push(CellEdit::PageSetup { sheet: added, setup });

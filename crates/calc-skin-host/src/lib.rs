@@ -19,6 +19,7 @@ mod macros;
 mod names;
 mod omml;
 mod page_setup;
+mod palette;
 mod picture;
 mod objects;
 mod placement;
