@@ -370,6 +370,17 @@ const CASES: &[(&str, bool)] = &[
     ("=LET(f,SUM,f(RAND(),B3))", true),
     ("=LET(f,SUM,f(B3,RAND()))", true),
     ("=LET(f,SUM,f(RAND(),B1:B4))", true),
+    // A function value whose kernel calls a LAMBDA, and one a kernel calls (dc-ns39b).
+    ("=LET(f,MAP,f({1;2},LAMBDA(x,x+RAND()+B3)))", true),
+    ("=LET(f,REDUCE,f(0,{1;2},LAMBDA(a,v,a+v+RAND()+B3)))", true),
+    ("=MAP({1;2;3},B2:B4,RANDBETWEEN)", true),
+    ("=REDUCE({1;2},HSTACK(LAMBDA(x,x+RAND()+B3)),MAP)", true),
+    ("=BYROW(B1:C4,SUM)", true),
+    // A LAMBDA over an array given on as one value runs twice.
+    (
+        "=LET(t,TRANSPOSE(INDEX(GROUPBY({\"m\";\"n\"},{4;6},LAMBDA(x,{6,1,8}),0,0),1,2)),LAMBDA(v,SUM(v)+RAND()+B3)(t))",
+        true,
+    ),
     // A kernel that calls a LAMBDA through the retained helper path.
     ("=MAP({1;2},LAMBDA(x,x+RAND()+B3))", true),
     ("=SCAN(0,{1;2;3},LAMBDA(a,v,a+v+RAND()+B3))", true),
@@ -658,5 +669,79 @@ fn an_omitted_argument_never_reaches_a_result() {
             Ok(CalcValue::number(0.0)),
             "{formula}"
         );
+    }
+}
+
+/// A formula over a cell that is late gives the value it gives when the cell was there from the
+/// start, and does the same work, where the late element's own work comes after the others'.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_operation_on_a_late_element_is_done_once_it_is_there() {
+    for formula in [
+        "=SUM(INDIRECT(\"B2:B3\")*10)",
+        "=SUM(B1:B4*10)+RAND()",
+        "=SUM(B1:E3*2)",
+        "=SUM(Tick(1),B1:B4*2)",
+        "=B1:B4*10",
+        "=SUM(RANDBETWEEN(B1:B4*1,10))",
+        "=LET(t,RANDBETWEEN(B1:B4*1,99),SUM(t)+SUM(t))",
+        "=SUM(--(INDIRECT(\"B2:B3\")=5))",
+        "=SUM(IF(INDIRECT(\"B2:B3\")=5,10,3))",
+        "=SUM(IF({TRUE;FALSE},B2:B3,7))",
+        "=SUM(IFERROR(10/(B2:B3-5),7))",
+        "=SUM(IFNA(B1:B4*2,7))",
+        "=SUM(CHOOSE({1;2},B2:B3,B2:B3*3))",
+        "=SUM(N(B1:B4>3))",
+        "=SUM(LEN(T(B1:B4&\"xy\")))",
+        "=SUM((B1:E3*2+1)*{1,2,3,4})",
+        "=SUM(IFERROR(SLN(B1:B4,{1;2},5),1))",
+        "=SUM(MROUND(B1:B4*1,{2;4;5;1}))",
+        "=LET(t,B1:B4*2,SUM(t)+MAX(t)+INDEX(t,3))",
+        "=SUM(SORT(B1:B4*{1;4;2;3}))",
+    ] {
+        for quantum in [usize::MAX, 1] {
+            let ready = drive(formula, false, quantum);
+            let late = drive(formula, true, quantum);
+            assert!(ready.value.is_ok(), "{formula}: {:?}", ready.value);
+            assert_eq!(ready.value, late.value, "{formula}, quantum {quantum}");
+            assert!(matches!(late.ending, Ending::Waited(_)), "{formula}: {:?}", late.ending);
+            assert_eq!(ready.events.draws, late.events.draws, "{formula}, quantum {quantum}");
+            assert_eq!(ready.events.user, late.events.user, "{formula}, quantum {quantum}");
+            // N and T run once over an array and once more for an element that was late.
+            let kinds = |calls: &[String]| {
+                let mut kinds = calls.to_vec();
+                kinds.sort();
+                kinds.dedup();
+                kinds
+            };
+            assert_eq!(kinds(&ready.events.calls), kinds(&late.events.calls), "{formula}, quantum {quantum}");
+        }
+    }
+}
+
+/// An element nothing uses is not worked out, late or not.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_late_element_nothing_uses_is_not_waited_for() {
+    for (formula, value) in [("=INDEX(B2:B3*10,1,1)", 50.0), ("=ROWS(B2:B3*10)", 2.0)] {
+        let late = drive(formula, true, usize::MAX);
+        assert_eq!(late.value, Ok(CalcValue::number(value)), "{formula}");
+        assert_eq!(late.ending, Ending::Waited(0), "{formula}");
+    }
+}
+
+/// The engine review's F2 (dc-ns39b).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn review_f2_a_function_valued_map_waits_in_place() {
+    for formula in [
+        "=MAP({1;2},LAMBDA(x,x+B3))",
+        "=LET(f,MAP,f({1;2},LAMBDA(x,x+B3)))",
+    ] {
+        for quantum in [usize::MAX, 1] {
+            let ready = drive(formula, false, quantum);
+            let late = drive(formula, true, quantum);
+            assert_eq!(ready.value, late.value, "{formula}, quantum {quantum}");
+        }
     }
 }

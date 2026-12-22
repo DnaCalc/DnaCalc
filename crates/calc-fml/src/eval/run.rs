@@ -78,27 +78,28 @@ impl RandomSource for RandomDraws<'_, '_> {
 /// with `+0*WEEKNUM(45000,1)` before the last call 11).
 struct SharedWeek<'w> {
     state: RefCell<&'w mut dyn calc_func::WeekState>,
+    elements: &'w ElementWeek,
+}
+
+/// The week start of the elements of lifted WEEKNUM and ISOWEEKNUM calls ([`SharedWeek`]): one
+/// evaluation's, kept while it is suspended.
+#[derive(Debug, Default)]
+pub(super) struct ElementWeek {
     /// The calls now made are the elements of a lifted WEEKNUM or ISOWEEKNUM.
     lifting: Cell<bool>,
     /// What the last element call of this evaluation left ([`calc_func::WeekState`]'s form);
     /// `None` before any.
-    elements: Cell<Option<Option<Option<u8>>>>,
+    start: Cell<Option<Option<Option<u8>>>>,
     /// An element read the element start before any element of this evaluation left one, and a
     /// later element left one: the answer depends on earlier evaluations, as the plain start's
     /// (calc-engine's pass state) does.
-    elements_read_fresh: Cell<bool>,
-    elements_history: Cell<bool>,
+    read_fresh: Cell<bool>,
+    history: Cell<bool>,
 }
 
 impl<'w> SharedWeek<'w> {
-    fn new(state: &'w mut dyn calc_func::WeekState) -> Self {
-        Self {
-            state: RefCell::new(state),
-            lifting: Cell::new(false),
-            elements: Cell::new(None),
-            elements_read_fresh: Cell::new(false),
-            elements_history: Cell::new(false),
-        }
+    fn new(state: &'w mut dyn calc_func::WeekState, elements: &'w ElementWeek) -> Self {
+        Self { state: RefCell::new(state), elements }
     }
 }
 
@@ -107,23 +108,23 @@ struct WeekView<'a, 'w>(&'a SharedWeek<'w>);
 
 impl calc_func::WeekState for WeekView<'_, '_> {
     fn week_start(&self) -> Option<Option<u8>> {
-        if !self.0.lifting.get() {
+        if !self.0.elements.lifting.get() {
             return self.0.state.borrow().week_start();
         }
-        self.0.elements.get().unwrap_or_else(|| {
-            self.0.elements_read_fresh.set(true);
+        self.0.elements.start.get().unwrap_or_else(|| {
+            self.0.elements.read_fresh.set(true);
             Some(None)
         })
     }
     fn set_week_start(&mut self, start: Option<Option<u8>>) {
-        if !self.0.lifting.get() {
+        if !self.0.elements.lifting.get() {
             self.0.state.borrow_mut().set_week_start(start);
             return;
         }
-        if self.0.elements_read_fresh.get() && matches!(start, Some(Some(_)) | None) {
-            self.0.elements_history.set(true);
+        if self.0.elements.read_fresh.get() && matches!(start, Some(Some(_)) | None) {
+            self.0.elements.history.set(true);
         }
-        self.0.elements.set(Some(start));
+        self.0.elements.start.set(Some(start));
     }
 }
 
@@ -345,6 +346,20 @@ struct PendingBlock {
     named: bool,
     /// For a LAMBDA body: the function whose kernel called it back and which call that is.
     lambda: Option<LambdaMark>,
+    /// A function value's call instead of a block: the function and the count of its arguments,
+    /// which lie on the stack from the cursor's base on ([`Run::called_slice`]).
+    called: Option<(Target, usize)>,
+    /// For a LAMBDA called on an array given on as one value: what its other run needs.
+    faces: Option<Box<LambdaFaces>>,
+}
+
+/// A LAMBDA's call on an array given on as one value, which runs twice ([`Run::next_face`]).
+#[derive(Debug)]
+struct LambdaFaces {
+    callee: CalcValue,
+    arguments: Vec<CalcValue>,
+    /// What the run over the whole array gave, once it is done.
+    shown: Option<CalcValue>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -382,12 +397,28 @@ enum ClosureCall {
     Block(Box<PendingBlock>),
 }
 
+impl PendingBlock {
+    /// The operand stack's length below this call, given its length now, before the call ran.
+    fn stack_floor(&self, now: usize) -> usize {
+        self.called.map_or(now, |(_, argc)| now - argc)
+    }
+}
+
+/// The fault that ends a call which kept no progress while the LAMBDA it called, `child`, waits.
+fn abandoned(child: Option<&PendingBlock>) -> EvalFault {
+    match child.and_then(|child| child.cursor.waiting_input()) {
+        Some(cell) => EvalFault::MissingInput { cell },
+        None => not_modelled_by("a synchronous callback without a retained caller continuation", "dc-hsa5.4"),
+    }
+}
+
 impl BlockCursor {
     fn waiting_input(&self) -> Option<CellKey> {
         self.waiting_input
             .or_else(|| {
                 self.pending
                     .as_ref()?
+                    .callback
                     .child
                     .as_ref()?
                     .cursor
@@ -407,7 +438,7 @@ impl BlockCursor {
     fn active_user(&self) -> Option<&PendingUserCall> {
         self.pending_user
             .as_deref()
-            .or_else(|| self.pending.as_ref()?.child.as_ref()?.cursor.active_user())
+            .or_else(|| self.pending.as_ref()?.callback.child.as_ref()?.cursor.active_user())
             .or_else(|| self.child.as_ref()?.cursor.active_user())
             .or_else(|| self.lazy.as_ref()?.cursor.active_user())
     }
@@ -415,7 +446,7 @@ impl BlockCursor {
     fn active_user_mut(&mut self) -> Option<&mut PendingUserCall> {
         if self.pending_user.is_some() {
             self.pending_user.as_deref_mut()
-        } else if let Some(child) = self.pending.as_mut().and_then(|call| call.child.as_mut()) {
+        } else if let Some(child) = self.pending.as_mut().and_then(|call| call.callback.child.as_mut()) {
             child.cursor.active_user_mut()
         } else if let Some(child) = &mut self.child {
             child.cursor.active_user_mut()
@@ -430,10 +461,17 @@ struct PendingCall {
     target: Target,
     arguments: Vec<CalcValue>,
     scratch: FunctionCallScratch,
-    child: Option<Box<PendingBlock>>,
+    callback: Callback,
     synthetic: bool,
     retain: bool,
     start: usize,
+}
+
+/// The LAMBDA a kernel has called and not yet had its answer from, and how many it has called.
+#[derive(Debug, Default)]
+struct Callback {
+    child: Option<Box<PendingBlock>>,
+    iterations: usize,
 }
 
 #[derive(Debug)]
@@ -465,6 +503,8 @@ impl EvalContinuation {
         scratch.locals.clear();
         scratch.float_status.take();
         scratch.one_values.restart();
+        scratch.element_week = ElementWeek::default();
+        scratch.element_read.set(false);
         Self {
             instance: instance.clone(),
             scratch,
@@ -677,7 +717,7 @@ fn evaluate_slice(
         None => None,
     };
     let week = match services.pass.week.as_mut() {
-        Some(state) => Some(SharedWeek::new(&mut **state)),
+        Some(state) => Some(SharedWeek::new(&mut **state, &scratch.element_week)),
         None => None,
     };
     let observation_reader = services.observation_reader.as_mut().map(|reader| {
@@ -694,7 +734,7 @@ fn evaluate_slice(
     });
     let mut run = Run {
         held: None,
-        element_read: Cell::new(false),
+        element_read: &scratch.element_read,
         criterion: false,
         float_status: Some(&scratch.float_status),
         one_values: &scratch.one_values,
@@ -817,7 +857,7 @@ fn evaluate_slice(
         match read_unread([&value]) {
             Ok(()) => break Ok(value),
             Err(fault) => {
-                value = reader
+                value = run
                     .supplied(std::slice::from_ref(&value), fault)?
                     .pop()
                     .expect("one value");
@@ -846,7 +886,7 @@ fn evaluate_slice(
 struct Run<'a, 'r> {
     /// A value marked [`CalcValue::helper_element`] was read where one value is taken since a
     /// helper last asked ([`calc_func::CallableInvoker::took_element_value`]).
-    element_read: Cell<bool>,
+    element_read: &'a Cell<bool>,
     current_name: Option<Arc<ActiveName>>,
     /// The blocks of the defined names whose evaluation is under way, outermost first: the frames
     /// [`Run::child_slice`] holds open, rebuilt as a suspended evaluation resumes.
@@ -1666,6 +1706,8 @@ impl Run<'_, '_> {
                                 name,
                                 named: true,
                                 lambda: None,
+                                called: None,
+                                faces: None,
                             }));
                         }
                         if !self.child_slice(&mut cursor.child, remaining, false)? {
@@ -1887,27 +1929,6 @@ impl Run<'_, '_> {
             },
             _ => Ok(value),
         }
-    }
-
-    fn call(
-        &mut self,
-        target: Target,
-        argc: usize,
-        retain: bool,
-        synthetic: bool,
-        admission: Admission,
-    ) -> Result<(), EvalFault> {
-        let complete = self.call_slice(
-            target,
-            argc,
-            retain,
-            synthetic,
-            admission,
-            &mut None,
-            usize::MAX,
-        )?;
-        debug_assert!(complete);
-        Ok(())
     }
 
     fn call_slice(
@@ -2305,7 +2326,7 @@ impl Run<'_, '_> {
                 target,
                 arguments,
                 scratch: self.calls.pop().unwrap_or_default(),
-                child: None,
+                callback: Callback::default(),
                 synthetic,
                 retain,
                 start,
@@ -2367,7 +2388,7 @@ impl Run<'_, '_> {
             &call.arguments,
             call.synthetic,
             &mut call.scratch,
-            &mut call.child,
+            &mut call.callback,
             quantum,
         );
         if matches!(result, Ok(None)) {
@@ -2643,21 +2664,25 @@ impl Run<'_, '_> {
             });
         }
         let mut scratch = self.calls.pop().unwrap_or_default();
+        let (stack, locals) = (self.stack.len(), self.locals.len());
+        let mut callback = Callback::default();
         let result = self.eager_chunk(
             target,
             arguments,
             synthetic,
             &mut scratch,
-            &mut None,
+            &mut callback,
             usize::MAX,
         );
         self.calls.push(scratch);
-        result?.ok_or_else(|| {
-            not_modelled_by(
-                "a synchronous callback without a retained caller continuation",
-                "dc-hsa5.4",
-            )
-        })
+        match result? {
+            Some(value) => Ok(value),
+            None => {
+                self.stack.truncate(stack);
+                self.locals.truncate(locals);
+                Err(abandoned(callback.child.as_deref()))
+            }
+        }
     }
 
     fn eager_chunk(
@@ -2666,7 +2691,7 @@ impl Run<'_, '_> {
         arguments: &[CalcValue],
         synthetic: bool,
         scratch: &mut FunctionCallScratch,
-        child: &mut Option<Box<PendingBlock>>,
+        child: &mut Callback,
         quantum: usize,
     ) -> Result<Option<CalcValue>, EvalFault> {
         let mut arguments: std::borrow::Cow<'_, [CalcValue]> =
@@ -2680,7 +2705,7 @@ impl Run<'_, '_> {
                 Ok(UnreadPlan::AsGiven) => (None, None, None),
                 Ok(UnreadPlan::Run { arguments, search, held }) => (Some(arguments), search, held),
                 Err(fault) => {
-                    arguments = std::borrow::Cow::Owned(self.reader.supplied(&arguments, fault)?);
+                    arguments = std::borrow::Cow::Owned(self.supplied(&arguments, fault)?);
                     continue;
                 }
             };
@@ -2693,7 +2718,7 @@ impl Run<'_, '_> {
                 // The kernel used an element not read yet (a search probed it): it is read as the
                 // plan's elements are, and the call planned again.
                 Err(fault) if asks_for_unread(&fault, &arguments) => {
-                    arguments = std::borrow::Cow::Owned(self.reader.supplied(&arguments, fault)?);
+                    arguments = std::borrow::Cow::Owned(self.supplied(&arguments, fault)?);
                     continue;
                 }
                 result => result?,
@@ -2702,13 +2727,15 @@ impl Run<'_, '_> {
             if let (Some(value), Some(held)) = (&result, &held) {
                 let Some(array) = value.as_array().filter(|array| array.cell_count() == count)
                 else {
-                    let fault = EvalFault::MissingInput { cell: held[0].1 };
-                    arguments = std::borrow::Cow::Owned(self.reader.supplied(&arguments, fault)?);
+                    let cell = held[0].1.unread_cell().expect("an element not read yet");
+                    let fault = EvalFault::MissingInput { cell };
+                    arguments = std::borrow::Cow::Owned(self.supplied(&arguments, fault)?);
                     continue;
                 };
                 let mut cells: Vec<CalcValue> = array.iter_row_major().cloned().collect();
-                for (at, cell) in held {
-                    cells[*at] = CalcValue::unread(*cell);
+                for (at, element) in held {
+                    let run = DeferredRun::Eager { over_references: false };
+                    cells[*at] = Deferred::element(target, std::slice::from_ref(element), run);
                 }
                 return Ok(Some(CalcValue::array(
                     array.with_cells(cells).expect("the same cells"),
@@ -2719,7 +2746,7 @@ impl Run<'_, '_> {
                 && value.representation_eq(not_found)
             {
                 let fault = EvalFault::MissingInput { cell: *cell };
-                arguments = std::borrow::Cow::Owned(self.reader.supplied(&arguments, fault)?);
+                arguments = std::borrow::Cow::Owned(self.supplied(&arguments, fault)?);
                 continue;
             }
             return Ok(result);
@@ -2774,7 +2801,7 @@ impl Run<'_, '_> {
         arguments: &[CalcValue],
         synthetic: bool,
         scratch: &mut FunctionCallScratch,
-        child: &mut Option<Box<PendingBlock>>,
+        child: &mut Callback,
         quantum: usize,
     ) -> Result<Option<CalcValue>, EvalFault> {
         // A LAMBDA or function value, or an array of them (`HSTACK(SUM,MAX)`, dc-h9u).
@@ -2867,7 +2894,7 @@ impl Run<'_, '_> {
         arguments: &[CalcValue],
         synthetic: bool,
         scratch: &mut FunctionCallScratch,
-        child: &mut Option<Box<PendingBlock>>,
+        child: &mut Callback,
         quantum: usize,
     ) -> Result<Option<CalcValue>, EvalFault> {
         let reader = self.reader;
@@ -2880,10 +2907,10 @@ impl Run<'_, '_> {
         let mut callables = Callables {
             run: &mut *self,
             fault: None,
-            pending: child,
+            pending: &mut child.child,
+            iterations: &mut child.iterations,
             remaining: quantum,
             caller: target.0.spelling(),
-            iterations: 0,
             criteria: Vec::new(),
         };
         let result = {
@@ -2938,18 +2965,15 @@ impl Run<'_, '_> {
         synthetic: bool,
     ) -> Result<CalcValue, EvalFault> {
         let outer = self.held.replace(Vec::new());
-        let week = self.week.filter(|_| {
-            use calc_catalogue::ported::dates::{ISOWEEKNUM, WEEKNUM};
-            [WEEKNUM, ISOWEEKNUM].contains(&target.0.id())
-        });
+        let week = self.week.filter(|_| runs_in_order(target));
         let result = match week {
             Some(week) => {
-                week.lifting.set(true);
+                week.elements.lifting.set(true);
                 let result = self.lifted_elements(target, arguments, synthetic);
-                week.lifting.set(false);
+                week.elements.lifting.set(false);
                 // A lifted WEEKNUM leaves a plain call no week start ([`SharedWeek`]).
                 calc_func::WeekState::set_week_start(&mut WeekView(week), Some(None));
-                if week.elements_history.get() {
+                if week.elements.history.get() {
                     Err(not_modelled(
                         "a lifted WEEKNUM that read the element state before its own formula set one",
                     ))
@@ -3030,7 +3054,7 @@ impl Run<'_, '_> {
         // The runs over a range's cells are a repeated call of their own, so after them a WEEKNUM
         // element has no week start, as after any lifted call (Excel 16.0.20625, sweep280 week1;
         // range-turns-comparisons: `=WEEKNUM(F1:F3,{1;2;99;1;1})` spills #VALUE!, 39, #NUM!, 51, 51).
-        if let Some(week) = self.week.filter(|week| week.lifting.get()) {
+        if let Some(week) = self.week.filter(|week| week.elements.lifting.get()) {
             calc_func::WeekState::set_week_start(&mut WeekView(week), Some(None));
         }
         Ok(first)
@@ -3128,6 +3152,7 @@ impl Run<'_, '_> {
         // an argument given whole is read, unless the function only moves its elements. SORT,
         // SORTBY and UNIQUE lifted over their options use their arguments up in order, so they
         // read every element.
+        self.wait_for_order(target, arguments, &lifted, !ranges.is_empty())?;
         let mut supplied = std::borrow::Cow::Borrowed(arguments);
         while let Err(fault) = read_unread(
             supplied
@@ -3138,7 +3163,7 @@ impl Run<'_, '_> {
                 })
                 .map(|(_, value)| value),
         ) {
-            supplied = std::borrow::Cow::Owned(self.reader.supplied(&supplied, fault)?);
+            supplied = std::borrow::Cow::Owned(self.supplied(&supplied, fault)?);
         }
         let arguments: &[CalcValue] = &supplied;
         for row in 0..shape.rows {
@@ -3226,24 +3251,18 @@ impl Run<'_, '_> {
                         }
                     }
                 }
-                if let Some(cell) = lifted.iter().find_map(|index| element[*index].unread_cell()) {
-                    cells.push(CalcValue::unread(cell));
+                if lifted.iter().any(|index| element[*index].unread_cell().is_some())
+                    && (short.is_some() || held.is_none())
+                {
+                    let run = match short {
+                        Some(index) => DeferredRun::Padded(index),
+                        None => DeferredRun::Eager { over_references },
+                    };
+                    cells.push(Deferred::element(target, &element, run));
                     continue;
                 }
                 if let Some(index) = short {
-                    // W111's independent depreciation controls: a formed earlier error
-                    // precedes padding, while a later optional error and text coercion do
-                    // not. Operators keep their separately measured padding policy.
-                    let prior = (target.0.notation() == calc_func::Notation::Call)
-                        .then(|| {
-                            element[..index].iter().find(|value| {
-                                value.callable_value().is_none()
-                                    && matches!(value.core_ref(), CoreRef::Error(_))
-                            })
-                        })
-                        .flatten()
-                        .cloned();
-                    cells.push(prior.unwrap_or_else(|| CalcValue::error(WorksheetErrorCode::NA)));
+                    cells.push(padded(target, &element, index));
                     continue;
                 }
                 if let Some(error) = held {
@@ -3278,36 +3297,7 @@ impl Run<'_, '_> {
                 if sorts && (value.as_array().is_some() || empty_array) {
                     element[..2].fill(CalcValue::empty());
                 }
-                let value = match value.core_ref() {
-                    CoreRef::Reference(reference) if over_references => match reference.areas() {
-                        [area] if area.cell_count() == 1 => self.reader.value_of(reference)?,
-                        _ => CalcValue::error(WorksheetErrorCode::Value),
-                    },
-                    // Excel 20625 (dc-mlhgn, dc-ebb.11): each INDEX selector
-                    // or XLOOKUP key contributes the first cell's value even
-                    // when the selected reference is a whole row or column. A
-                    // reference an array holds stays one, as it does when INDEX
-                    // takes the whole column (Excel 16.0.20625, sweep280 index2,
-                    // 2026-12-17: `=INDEX(OFFSET(A1,{0;1},0,2),{1;2},1)` shows two
-                    // #VALUE!, and SUMIF, ROW and AREAS of it read each reference).
-                    CoreRef::Reference(reference)
-                        if xlookup
-                            || target.0.id() == calc_catalogue::lookup::INDEX
-                                && !reference_array(&arguments[0]) =>
-                    {
-                        self.reader.value_of(&ReferenceLike::cell(reference.areas()[0].first()))?
-                    }
-                    // IFS and SWITCH choose a value for each element (Excel 16.0.20625, blankif.txt:
-                    // `=SWITCH({1,2},1,Y1,2,Z1)&"|"` is 5||0| with Z1 blank).
-                    CoreRef::Reference(reference)
-                        if target.0.traits().zero_dynamic_lifted_blank
-                            && matches!(reference.areas(), [area] if area.cell_count() == 1) =>
-                    {
-                        self.reader.value_of(reference)?
-                    }
-                    _ => value,
-                };
-                cells.push(lifted_element(self.lifted_selection(target, value)));
+                cells.push(self.element_result(target, &arguments[0], over_references, value)?);
             }
         }
         // An array worked out element by element, by an operator or a function, is one that INDEX
@@ -3327,6 +3317,167 @@ impl Run<'_, '_> {
         Ok(if chooses(target) { passed_on(arguments, array) } else { own_array(target, array) })
     }
 
+    /// What the array of results holds for one element of a lifted call that gave `value`;
+    /// `first` is the call's first argument, or the element of it.
+    #[inline(never)]
+    fn element_result(
+        &self,
+        target: Target,
+        first: &CalcValue,
+        over_references: bool,
+        value: CalcValue,
+    ) -> Result<CalcValue, EvalFault> {
+        let value = match value.core_ref() {
+            CoreRef::Reference(reference) if over_references => match reference.areas() {
+                [area] if area.cell_count() == 1 => self.reader.value_of(reference)?,
+                _ => CalcValue::error(WorksheetErrorCode::Value),
+            },
+            // Excel 20625 (dc-mlhgn, dc-ebb.11): each INDEX selector
+            // or XLOOKUP key contributes the first cell's value even
+            // when the selected reference is a whole row or column. A
+            // reference an array holds stays one, as it does when INDEX
+            // takes the whole column (Excel 16.0.20625, sweep280 index2,
+            // 2026-12-17: `=INDEX(OFFSET(A1,{0;1},0,2),{1;2},1)` shows two
+            // #VALUE!, and SUMIF, ROW and AREAS of it read each reference).
+            CoreRef::Reference(reference)
+                if target.0.id() == calc_catalogue::lookup::XLOOKUP
+                    || target.0.id() == calc_catalogue::lookup::INDEX && !reference_array(first) =>
+            {
+                self.reader.value_of(&ReferenceLike::cell(reference.areas()[0].first()))?
+            }
+            // IFS and SWITCH choose a value for each element (Excel 16.0.20625, blankif.txt:
+            // `=SWITCH({1,2},1,Y1,2,Z1)&"|"` is 5||0| with Z1 blank).
+            CoreRef::Reference(reference)
+                if target.0.traits().zero_dynamic_lifted_blank
+                    && matches!(reference.areas(), [area] if area.cell_count() == 1) =>
+            {
+                self.reader.value_of(reference)?
+            }
+            _ => value,
+        };
+        Ok(lifted_element(self.lifted_selection(target, value)))
+    }
+
+    /// `values` with the element not read yet that `fault` names worked out (dc-n15y2): its cell
+    /// is read now, as a cell, so that the reader knows the evaluation uses it, what is left to do
+    /// on it is done ([`Deferred`]), and the result is put in each place the element holds. Any
+    /// other fault is the evaluation's.
+    ///
+    /// Such a cell gives the reader's fault (the formula waits for it, or meets the circle), with
+    /// one exception: a spill's own anchor, which the engine leaves unread only where reading it
+    /// makes the formula wait on itself and keep its old value; that result is never kept.
+    #[inline(never)]
+    fn supplied(
+        &mut self,
+        values: &[CalcValue],
+        fault: EvalFault,
+    ) -> Result<Vec<CalcValue>, EvalFault> {
+        let EvalFault::MissingInput { cell } = fault else {
+            return Err(fault);
+        };
+        self.reader.value_of(&ReferenceLike::cell(cell))?;
+        let mut replaced = false;
+        let mut given = Vec::with_capacity(values.len());
+        for held in values {
+            if held.unread_cell() == Some(cell) {
+                replaced = true;
+                given.push(self.worked(held)?);
+                continue;
+            }
+            match held.as_array() {
+                Some(array)
+                    if held.callable_value().is_none()
+                        && array.iter_row_major().any(|e| e.unread_cell() == Some(cell)) =>
+                {
+                    replaced = true;
+                    let mut cells: Vec<CalcValue> = array.iter_row_major().cloned().collect();
+                    for element in &mut cells {
+                        if element.unread_cell() == Some(cell) {
+                            *element = self.worked(element)?;
+                        }
+                    }
+                    given.push(CalcValue::array(array.with_cells(cells).expect("the same cells")));
+                }
+                _ => given.push(held.clone()),
+            }
+        }
+        if replaced {
+            Ok(given)
+        } else {
+            Err(EvalFault::MissingInput { cell })
+        }
+    }
+
+    /// The value of an element not read yet: its cell's, or what its operation gives once its own
+    /// elements are read ([`Deferred`]).
+    #[inline(never)]
+    fn worked(&mut self, element: &CalcValue) -> Result<CalcValue, EvalFault> {
+        let Some(cell) = element.unread_cell() else {
+            return Ok(element.clone());
+        };
+        let Some(work) = element.unread_work().and_then(|work| work.downcast_ref::<Deferred>()) else {
+            return self.reader.value_of(&ReferenceLike::cell(cell));
+        };
+        if let Some(value) = work.result.get() {
+            return Ok(value.clone());
+        }
+        // Every element it needs is read before it runs, so that a wait repeats no effect.
+        let arguments = work
+            .arguments
+            .iter()
+            .map(|argument| self.worked(argument))
+            .collect::<Result<Vec<_>, _>>()?;
+        let value = match &work.run {
+            DeferredRun::Lazy(picked) => self.lazy_element(work.target, &arguments, picked)?,
+            DeferredRun::Padded(index) => padded(work.target, &arguments, *index),
+            DeferredRun::Eager { over_references } => {
+                let week = self.week.filter(|_| runs_in_order(work.target));
+                if let Some(week) = week {
+                    week.elements.lifting.set(true);
+                }
+                let value = self.eager(work.target, &arguments, false);
+                if let Some(week) = week {
+                    week.elements.lifting.set(false);
+                }
+                self.element_result(work.target, &arguments[0], *over_references, value?)?
+            }
+        };
+        Ok(work.result.get_or_init(|| value).clone())
+    }
+
+    /// A call whose elements depend on the ones before them (WEEKNUM's week start, a range read by
+    /// turns, a random draw) cannot leave one for later: it waits here for each cell of its lifted
+    /// arguments still to be calculated. The formula's own cell stays an element not read yet.
+    #[inline(never)]
+    fn wait_for_order(
+        &self,
+        target: Target,
+        arguments: &[CalcValue],
+        lifted: &[usize],
+        by_turns: bool,
+    ) -> Result<(), EvalFault> {
+        if !by_turns && !target.0.traits().volatile && !runs_in_order(target) {
+            return Ok(());
+        }
+        let elements = lifted.iter().filter_map(|index| arguments[*index].as_array());
+        for element in elements.flat_map(CalcArray::iter_row_major) {
+            self.wait_for_all(element)?;
+        }
+        Ok(())
+    }
+
+    /// Asks for the first cell still to be calculated that `element` needs.
+    fn wait_for_all(&self, element: &CalcValue) -> Result<(), EvalFault> {
+        let Some(cell) = element.unread_cell() else {
+            return Ok(());
+        };
+        match element.unread_work().and_then(|work| work.downcast_ref::<Deferred>()) {
+            Some(work) => work.arguments.iter().try_for_each(|argument| self.wait_for_all(argument)),
+            None if self.reader.pending_producer(cell) => Err(EvalFault::MissingInput { cell }),
+            None => Ok(()),
+        }
+    }
+
     /// Runs the lazy entry `target` once on values already evaluated.
     fn lazy_once(
         &mut self,
@@ -3336,7 +3487,7 @@ impl Run<'_, '_> {
         // The kernel only selects among the others (dc-n15y2).
         let mut supplied = std::borrow::Cow::Borrowed(arguments);
         while let Err(fault) = read_unread(supplied.first()) {
-            supplied = std::borrow::Cow::Owned(self.reader.supplied(&supplied, fault)?);
+            supplied = std::borrow::Cow::Owned(self.supplied(&supplied, fault)?);
         }
         let arguments: &[CalcValue] = &supplied;
         let mut scratch = self.calls.pop().unwrap_or_default();
@@ -3454,7 +3605,7 @@ impl Run<'_, '_> {
                 .filter(|value| value.as_array().is_none()),
         ) {
             let first = call.values[0].as_ref().expect("first argument");
-            let supplied = self.reader.supplied(std::slice::from_ref(first), fault)?;
+            let supplied = self.supplied(std::slice::from_ref(first), fault)?;
             call.values[0] = supplied.into_iter().next();
         }
         // Given a value worked out over one value standing for a whole array, they read every
@@ -3726,11 +3877,27 @@ impl Run<'_, '_> {
                 // Excel 16.0.20625, batch c6 of 2026-12-17: with E2 the formula's cell,
                 // `=SUM(IF({1,0,0,0},B2:E2,0))` reads E2, `=INDEX(IF({1,1,1,0},B2:E2,0),1,1)` does
                 // not): one that holds an element not read yet is not worked out.
-                if let Some(cell) = element.iter().find_map(CalcValue::unread_cell) {
-                    cells.push(CalcValue::unread(cell));
+                if element.iter().any(|value| value.unread_cell().is_some()) {
+                    cells.push(Deferred::element(target, &element, DeferredRun::Lazy(picked.clone())));
                     continue;
                 }
-                let value = self.lazy_once(target, &element)?;
+                cells.push(self.lazy_element(target, &element, &picked)?);
+            }
+        }
+        let array = CalcValue::array(CalcArray::new(shape, cells).expect("one result per cell of the shape"));
+        Ok(if chooses(target) { passed_on(arguments, array) } else { own_array(target, array) })
+    }
+
+    /// One element of a lazy entry lifted over arrays ([`Run::lifted_lazy`]); `picked` are the
+    /// references the element took from arrays of references.
+    #[inline(never)]
+    fn lazy_element(
+        &mut self,
+        target: Target,
+        element: &[CalcValue],
+        picked: &[CalcValue],
+    ) -> Result<CalcValue, EvalFault> {
+                let value = self.lazy_once(target, element)?;
                 // dc-b1l: an element's result that is a reference it took from an array of
                 // references is #VALUE! (Excel 16.0.20527, Touchstone 2026-11-17, family
                 // reference-arrays: `=SUM(IF({1;1;0},OFFSET(A1,{0;1;2},0),5))` and
@@ -3749,68 +3916,85 @@ impl Run<'_, '_> {
                 // W111 lifted IF/IFERROR/IFNA and Dynamic fn2 q193 CHOOSE selections
                 // materialize selected blanks into zero.
                 // Scalar calls retain their kernels' blank policy (dc-ibp2 controls).
-                cells.push(lifted_element(self.lifted_selection(target, value)));
-            }
-        }
-        let array = CalcValue::array(CalcArray::new(shape, cells).expect("one result per cell of the shape"));
-        Ok(if chooses(target) { passed_on(arguments, array) } else { own_array(target, array) })
+                Ok(lifted_element(self.lifted_selection(target, value)))
     }
 
-    /// Direct calls retain the same argument/capture frame until their body completes.
+    /// Direct calls retain the same argument/capture frame until their body completes. This frame
+    /// nests once per level of recursion, so the call's start and end are out of line.
     fn invoke_slice(
         &mut self,
         argc: usize,
         pending: &mut Option<Box<PendingBlock>>,
         remaining: &mut usize,
     ) -> Result<bool, EvalFault> {
-        if pending.is_none() {
-            let start = self.stack.len() - argc;
-            // A function value is called on its arguments where they lie, below them its callee,
-            // which is removed when the call completes: like an eager call, the call may wait
-            // (see [`ResumePoint`]). A LAMBDA's arguments move into its frame; its body's
-            // instructions wait inside that frame. Called with a count of arguments its entry
-            // does not take (too few, too many, an incomplete group), a function value gives
-            // itself back, uncalled, whatever the arguments are (Excel 16.0.20625, sweep280
-            // lookup r13 B-ifs, F-arity, G-arity: `=LET(f,IFS,f(TRUE,1,FALSE))`,
-            // `=LET(f,SWITCH,f(1))` and `=LET(f,ABS,f(1,2))` show #CALC!, the cell of a function
-            // value, ISERROR FALSE and TYPE 128; `=LET(f,ABS,g,f(1/0,2),g(-4))` is 4,
-            // `=LET(f,ROUND,g,f(1),g(2.5,0))` 3, `=LET(f,PI,g,f(1),g())` pi and
-            // `=MAP({-1;-2},LET(f,ABS,f(1,2)))` spills 1, 2).
-            if let Some(target) =
-                super::closure::FunctionValue::of(&self.stack[start - 1]).map(|f| f.target)
-            {
-                if !target.0.accepts(argc) {
-                    self.stack.truncate(start);
-                    return Ok(true);
-                }
-                self.call(target, argc, false, false, Admission::Lift)?;
-                let value = self.stack.pop().expect("the call's result");
-                self.stack.pop().expect("callee");
-                self.stack.push(value);
+        if pending.is_none() && self.invoke_start(argc, pending)? {
+            return Ok(true);
+        }
+        loop {
+            let call = pending.as_mut().expect("retained block frame");
+            let function = call.called.is_some();
+            let faces = call.faces.take();
+            // What a LAMBDA shows over a whole array is read as values; what it gives over the one
+            // value may stay a reference.
+            let shows = faces.as_ref().is_some_and(|faces| faces.shown.is_none());
+            if !self.child_slice(pending, remaining, shows)? {
+                pending.as_mut().expect("the waiting frame").faces = faces;
+                return Ok(false);
+            }
+            if self.invoke_end(function, faces, pending)? {
                 return Ok(true);
             }
-            let arguments: Vec<CalcValue> = self.stack.drain(start..).collect();
-            let callee = self.stack.pop().expect("callee");
-            if Closure::of(&callee).is_some() && arguments.iter().any(given_on_as_one_value) {
-                let value = self.lambda_over_one_value(&callee, arguments)?;
-                self.stack.push(value);
-                return Ok(true);
-            }
+        }
+    }
+
+    /// Takes the callee and `argc` arguments off the stack. True when the call's value is on the
+    /// stack already; otherwise the frame to run is in `pending`.
+    #[inline(never)]
+    fn invoke_start(&mut self, argc: usize, pending: &mut Option<Box<PendingBlock>>) -> Result<bool, EvalFault> {
+        let start = self.stack.len() - argc;
+        // The callee and the arguments move into the call's own frame, whose instructions, or
+        // the function it calls, wait inside that frame. Called with a count of arguments its
+        // entry does not take (too few, too many, an incomplete group), a function value gives
+        // itself back, uncalled, whatever the arguments are (Excel 16.0.20625, sweep280
+        // lookup r13 B-ifs, F-arity, G-arity: `=LET(f,IFS,f(TRUE,1,FALSE))`,
+        // `=LET(f,SWITCH,f(1))` and `=LET(f,ABS,f(1,2))` show #CALC!, the cell of a function
+        // value, ISERROR FALSE and TYPE 128; `=LET(f,ABS,g,f(1/0,2),g(-4))` is 4,
+        // `=LET(f,ROUND,g,f(1),g(2.5,0))` 3, `=LET(f,PI,g,f(1),g())` pi and
+        // `=MAP({-1;-2},LET(f,ABS,f(1,2)))` spills 1, 2).
+        let arguments: Vec<CalcValue> = self.stack.drain(start..).collect();
+        let callee = self.stack.pop().expect("callee");
+        let value = if Closure::of(&callee).is_some() && arguments.iter().any(given_on_as_one_value) {
+            self.next_face(LambdaFaces { callee, arguments, shown: None }, None, pending)?
+        } else {
             match self.prepare_closure(&callee, arguments)? {
-                ClosureCall::Value(value) => {
-                    self.stack.push(value);
-                    return Ok(true);
+                ClosureCall::Value(value) => Some(value),
+                ClosureCall::Block(call) => {
+                    *pending = Some(call);
+                    None
                 }
-                ClosureCall::Block(call) => *pending = Some(call),
             }
-        }
-        // A LAMBDA's answer is worked out ([`CalcValue::worked_out`]; sweep280 lookup r14 H-one:
-        // OFFSET's height `LAMBDA(x,x)(1)` is no 1 written, while `LET(h,1,h)` is).
-        let done = self.child_slice(pending, remaining, false)?;
-        if done && let Some(value) = self.stack.pop() {
-            self.stack.push(value.worked_out());
-        }
-        Ok(done)
+        };
+        Ok(value.map(|value| self.stack.push(value)).is_some())
+    }
+
+    /// The end of a run whose answer is on the stack: true when it is the call's value, false when
+    /// another run over the same arguments is in `pending`.
+    #[inline(never)]
+    fn invoke_end(
+        &mut self,
+        function: bool,
+        faces: Option<Box<LambdaFaces>>,
+        pending: &mut Option<Box<PendingBlock>>,
+    ) -> Result<bool, EvalFault> {
+        let value = self.stack.pop().expect("the call's result");
+        let value = match faces {
+            Some(faces) => self.next_face(*faces, Some(value), pending)?,
+            // A LAMBDA's answer is worked out ([`CalcValue::worked_out`]; sweep280 lookup r14
+            // H-one: OFFSET's height `LAMBDA(x,x)(1)` is no 1 written, while `LET(h,1,h)` is),
+            // and a function's is marked by its call ([`Run::complete_call`]).
+            None => Some(if function { value } else { value.worked_out() }),
+        };
+        Ok(value.map(|value| self.stack.push(value)).is_some())
     }
 
     /// A LAMBDA called on an array given on as one value is worked out as a function that returns
@@ -3821,31 +4005,58 @@ impl Run<'_, '_> {
     /// `=LAMBDA(v,ROWS(v))(t)` is 4, `=LAMBDA(v,SUM(v))(t)` 18, `=ROWS(LAMBDA(v,IFERROR(v,0))(t))`,
     /// `=ROWS(LAMBDA(v,N(v))(t))` and `=ROWS(LAMBDA(v,v*1)(t))` 4, while `=ROWS(LAMBDA(v,v)(t))` is
     /// 1, `=SUM(LAMBDA(v,SORT(v,,-1))(t))` 6, `=ROWS(LAMBDA(v,VSTACK(v,0))(t))` 2 and
-    /// `=ROWS(LAMBDA(v,{1;2;3})(t))` 3). The two runs complete at once: one that would wait for a
-    /// cell still to be calculated is refused.
-    fn lambda_over_one_value(
+    /// `=ROWS(LAMBDA(v,{1;2;3})(t))` 3). Each run has a frame of its own, kept while it waits.
+    ///
+    /// Takes the answer of the run that ended (`None` before the first) and gives the call's value,
+    /// or starts the next run in `pending`.
+    #[inline(never)]
+    fn next_face(
         &mut self,
-        callee: &CalcValue,
-        arguments: Vec<CalcValue>,
-    ) -> Result<CalcValue, EvalFault> {
-        let face = |seen: bool| {
-            let arguments: Vec<CalcValue> = arguments
+        mut faces: LambdaFaces,
+        mut answer: Option<CalcValue>,
+        pending: &mut Option<Box<PendingBlock>>,
+    ) -> Result<Option<CalcValue>, EvalFault> {
+        loop {
+            if let Some(value) = answer.take() {
+                match faces.shown.take() {
+                    Some(shown) => return self.over_faces(shown, value, &faces.arguments).map(Some),
+                    None if value.callable_value().is_none()
+                        && value.as_array().is_some_and(CalcArray::is_computed_for_group_index) =>
+                    {
+                        return Ok(Some(value));
+                    }
+                    None => faces.shown = Some(value),
+                }
+            }
+            let seen = faces.shown.is_some();
+            let arguments = faces
+                .arguments
                 .iter()
                 .map(|argument| match argument.as_array() {
-                    Some(array) if given_on_as_one_value(argument) && seen => {
-                        one_value(array)
-                    }
+                    Some(array) if given_on_as_one_value(argument) && seen => one_value(array),
                     Some(array) if given_on_as_one_value(argument) => CalcValue::array(array.clone().ordinary()),
                     _ => argument.clone(),
                 })
                 .collect();
-            arguments
-        };
-        let shown = self.call_closure(callee, face(false))?;
-        if shown.callable_value().is_none() && shown.as_array().is_some_and(CalcArray::is_computed_for_group_index) {
-            return Ok(shown);
+            match self.prepare_closure(&faces.callee, arguments)? {
+                ClosureCall::Value(value) => answer = Some(value),
+                ClosureCall::Block(mut call) => {
+                    call.faces = Some(Box::new(faces));
+                    *pending = Some(call);
+                    return Ok(None);
+                }
+            }
         }
-        let seen = self.call_closure(callee, face(true))?;
+    }
+
+    /// The value of a LAMBDA's call over an array given on as one value, from what it `shown` over
+    /// the whole array and `seen` over the one value ([`Run::next_face`]).
+    fn over_faces(
+        &self,
+        shown: CalcValue,
+        seen: CalcValue,
+        arguments: &[CalcValue],
+    ) -> Result<CalcValue, EvalFault> {
         if shown.callable_value().is_some() {
             return Ok(shown);
         }
@@ -3864,7 +4075,7 @@ impl Run<'_, '_> {
         // A LAMBDA's call hands on what it gives, as a LET name does ([`handed_on`]; sweep280 whole r14
         // vf2: `=ROWS(IFERROR(LAMBDA(x,x)(t),0))` 3, `=ROWS(N(LAMBDA(x,x)(t)))` 1).
         let value = CalcValue::array(shown.given_as_one_value_seen_as(seen, self.one_values.next()).given_on_by(true, true));
-        Ok(made_as(value, earliest_one_value(&arguments)))
+        Ok(made_as(value, earliest_one_value(arguments)))
     }
 
     fn check_depth(&self) -> Result<(), EvalFault> {
@@ -3951,7 +4162,9 @@ impl Run<'_, '_> {
         if call.named {
             self.name_blocks.push(call.block);
         }
-        self.depth += 1;
+        // A function value's call is no level of its own.
+        let level = usize::from(call.called.is_none());
+        self.depth += level;
         self.budget += call.cost;
         if let (Some(mark), Some(observer)) = (call.lambda, self.observer.as_deref_mut()) {
             observer.lambda_entered(super::LambdaEntry {
@@ -3959,9 +4172,11 @@ impl Run<'_, '_> {
                 iteration: mark.iteration,
             });
         }
-        let result = self
-            .block_slice(call.block, &mut call.cursor, remaining)
-            .and_then(|value| match value {
+        let result = match call.called {
+            Some((target, argc)) => self.called_slice(target, argc, &mut call.cursor, remaining),
+            None => self.block_slice(call.block, &mut call.cursor, remaining),
+        };
+        let result = result.and_then(|value| match value {
                 Some(value) if value_result => match value.core_ref() {
                     CoreRef::Reference(reference) => match self.reader.values_of(reference) {
                         Err(EvalFault::MissingInput { cell })
@@ -3980,7 +4195,7 @@ impl Run<'_, '_> {
             observer.lambda_left();
         }
         self.budget -= call.cost;
-        self.depth -= 1;
+        self.depth -= level;
         if call.named {
             self.name_blocks.pop();
         }
@@ -3994,11 +4209,55 @@ impl Run<'_, '_> {
             self.complete_name(name, &result);
         }
         self.locals.truncate(call.frame);
-        let named = call.named;
+        let unmarked = call.named || call.called.is_some();
         *pending = None;
         let value = result?.expect("completed block");
-        self.stack.push(if named { value } else { lambda_given(value, self.one_values) });
+        self.stack.push(if unmarked { value } else { lambda_given(value, self.one_values) });
         Ok(true)
+    }
+
+    /// A function value's call ([`PendingBlock::called`]): as an instruction that calls the function,
+    /// it waits with its arguments in place for a cell still to be calculated ([`ResumePoint`]).
+    #[inline(never)]
+    fn called_slice(
+        &mut self,
+        target: Target,
+        argc: usize,
+        cursor: &mut BlockCursor,
+        remaining: &mut usize,
+    ) -> Result<Option<CalcValue>, EvalFault> {
+        cursor.waiting_input = None;
+        if let Some(value) = &cursor.result {
+            return Ok(Some(value.clone()));
+        }
+        let base = cursor.base.expect("the arguments' place");
+        let user_calls = |run: &Self| run.user_function_effects.as_ref().map_or(0, |effects| effects.calls);
+        let before = user_calls(self);
+        let quantum = (*remaining).max(1);
+        match self.call_slice(target, argc, false, false, Admission::Lift, &mut cursor.pending, quantum) {
+            Ok(false) => Ok(None),
+            Ok(true) => {
+                if target.0.is_resumable() && *remaining != usize::MAX {
+                    *remaining = 0;
+                }
+                let value = self.stack.pop().expect("the call's result");
+                debug_assert_eq!(self.stack.len(), base);
+                cursor.result = Some(value.clone());
+                Ok(Some(value))
+            }
+            Err(EvalFault::MissingInput { cell })
+                if self.reader.pending_producer(cell)
+                    && user_calls(self) == before
+                    && self.stack.len() == base + argc =>
+            {
+                cursor.waiting_input = Some(cell);
+                Ok(None)
+            }
+            Err(fault) => {
+                self.stack.truncate(base);
+                Err(fault)
+            }
+        }
     }
 
     /// The value of `plan`, the formula of a D function's criterion in `cell`, for one record of a
@@ -4032,9 +4291,10 @@ impl Run<'_, '_> {
         let reader = self.reader;
         let caller = reader.run_for(Some(cell));
         let (mut stack, mut locals, mut arguments) = (Vec::new(), Vec::new(), Vec::new());
+        let element_read = Cell::new(false);
         let mut run = Run {
             held: None,
-            element_read: Cell::new(false),
+            element_read: &element_read,
             criterion: true,
             float_status: Some(status),
             one_values: self.one_values,
@@ -4071,7 +4331,7 @@ impl Run<'_, '_> {
         let value = match run.block_slice(0, &mut cursor, &mut remaining) {
             Ok(Some(value)) => match value.core_ref() {
                 _ if value.callable_value().is_some() => Ok(value),
-                CoreRef::Array(array) => Ok(first_element(array)),
+                CoreRef::Array(array) => run.worked(&first_element(array)),
                 CoreRef::Reference(reference) => {
                     let first = match plan.form {
                         FormulaForm::Legacy => refops::intersect_cell(reference, cell),
@@ -4097,8 +4357,8 @@ impl Run<'_, '_> {
         value
     }
 
-    /// Helper kernels still have a synchronous boundary; use the same closure admission
-    /// and block runner, and refuse a wait they cannot own rather than replaying effects.
+    /// A LAMBDA's call for a kernel that keeps no progress: a cell still to be calculated ends the
+    /// kernel's call, which runs again from its start once the cell is there.
     fn call_closure(
         &mut self,
         callee: &CalcValue,
@@ -4107,16 +4367,14 @@ impl Run<'_, '_> {
         match self.prepare_closure(callee, arguments)? {
             ClosureCall::Value(value) => Ok(value),
             ClosureCall::Block(call) => {
-                let frame = call.frame;
-                let mut remaining = usize::MAX;
-                if self.child_slice(&mut Some(call), &mut remaining, false)? {
+                let (frame, stack) = (call.frame, call.stack_floor(self.stack.len()));
+                let (mut pending, mut remaining) = (Some(call), usize::MAX);
+                if self.child_slice(&mut pending, &mut remaining, false)? {
                     Ok(self.stack.pop().expect("closure result"))
                 } else {
                     self.locals.truncate(frame);
-                    Err(not_modelled_by(
-                        "a helper callback without a retained kernel continuation",
-                        "dc-hsa5.4",
-                    ))
+                    self.stack.truncate(stack);
+                    Err(abandoned(pending.as_deref()))
                 }
             }
         }
@@ -4134,19 +4392,20 @@ impl Run<'_, '_> {
             if !target.0.accepts(argc) {
                 return Ok(ClosureCall::Value(callee.clone()));
             }
+            let base = self.stack.len();
             self.stack.extend(arguments);
-            let depth = self.stack.len() - argc;
-            match self.call(target, argc, false, false, Admission::Lift) {
-                Ok(()) => {
-                    return Ok(ClosureCall::Value(
-                        self.stack.pop().expect("the call's result"),
-                    ));
-                }
-                Err(fault) => {
-                    self.stack.truncate(depth);
-                    return Err(fault);
-                }
-            }
+            return Ok(ClosureCall::Block(Box::new(PendingBlock {
+                block: 0,
+                frame: self.locals.len(),
+                stack_base: self.block_base,
+                cost: 0,
+                cursor: BlockCursor { base: Some(base), ..BlockCursor::default() },
+                name: None,
+                named: false,
+                lambda: None,
+                called: Some((target, argc)),
+                faces: None,
+            })));
         }
         let Some(closure) = Closure::of(callee) else {
             return Ok(ClosureCall::Value(call_of_no_function(callee)));
@@ -4186,6 +4445,8 @@ impl Run<'_, '_> {
                 caller: None,
                 iteration: 0,
             }),
+            called: None,
+            faces: None,
         })))
     }
 
@@ -4512,6 +4773,67 @@ fn passes_unread(target: Target, arguments: &[CalcValue], index: usize) -> bool 
     )
 }
 
+/// What is left to do for one element of a lifted call that was given an element not read yet
+/// (dc-6l85e): the call on that element, run when the element is used ([`Run::worked`]). The
+/// copies of the element share it, so it runs once.
+struct Deferred {
+    target: Target,
+    /// The element's arguments, those not read yet among them.
+    arguments: Vec<CalcValue>,
+    run: DeferredRun,
+    result: std::sync::OnceLock<CalcValue>,
+}
+
+/// How a [`Deferred`] call runs.
+enum DeferredRun {
+    /// [`Run::eager`]; whether the call runs once per reference of an array of references.
+    Eager { over_references: bool },
+    /// Not at all: an array was too small for the element at this argument ([`padded`]).
+    Padded(usize),
+    /// [`Run::lazy_element`], with the references the element took from arrays of references.
+    Lazy(Vec<CalcValue>),
+}
+
+impl Deferred {
+    /// The element that stands for `target` on `arguments` until it is used.
+    fn element(target: Target, arguments: &[CalcValue], run: DeferredRun) -> CalcValue {
+        let cell = arguments
+            .iter()
+            .find_map(CalcValue::unread_cell)
+            .expect("an argument not read yet");
+        CalcValue::unread_with_work(
+            cell,
+            Arc::new(Deferred {
+                target,
+                arguments: arguments.to_vec(),
+                run,
+                result: std::sync::OnceLock::new(),
+            }),
+        )
+    }
+}
+
+/// The element of a lifted call for which the array at argument `index` is too small. W111's
+/// independent depreciation controls: a formed earlier error precedes padding, while a later
+/// optional error and text coercion do not. Operators keep their separately measured padding policy.
+fn padded(target: Target, element: &[CalcValue], index: usize) -> CalcValue {
+    (target.0.notation() == calc_func::Notation::Call)
+        .then(|| {
+            element[..index].iter().find(|value| {
+                value.callable_value().is_none() && matches!(value.core_ref(), CoreRef::Error(_))
+            })
+        })
+        .flatten()
+        .cloned()
+        .unwrap_or_else(|| CalcValue::error(WorksheetErrorCode::NA))
+}
+
+/// Whether a lifted call's elements read what the ones before them left ([`SharedWeek`]).
+fn runs_in_order(target: Target) -> bool {
+    use calc_catalogue::ported::dates::{ISOWEEKNUM, WEEKNUM};
+    [WEEKNUM, ISOWEEKNUM].contains(&target.0.id())
+}
+
 /// Reads the first element of `values`, row by row, that was not read yet ([`CalcValue::unread`]):
 /// a function that is given one uses it, and fails as the read of its cell does (dc-n15y2).
 fn read_unread<'a>(values: impl IntoIterator<Item = &'a CalcValue>) -> Result<(), EvalFault> {
@@ -4555,7 +4877,7 @@ enum UnreadPlan {
         arguments: Vec<CalcValue>,
         search: Option<(CellKey, CalcValue)>,
         /// The positions of a result element by element that hold the elements not read yet.
-        held: Option<Vec<(usize, CellKey)>>,
+        held: Option<Vec<(usize, CalcValue)>>,
     },
 }
 
@@ -4606,10 +4928,11 @@ fn unread_plan(target: Target, arguments: &[CalcValue]) -> Result<UnreadPlan, Ev
         && let [value] = arguments
         && let Some(array) = value.as_array().filter(|_| value.callable_value().is_none())
     {
-        let held: Vec<(usize, CellKey)> = array
+        let held: Vec<(usize, CalcValue)> = array
             .iter_row_major()
             .enumerate()
-            .filter_map(|(at, element)| element.unread_cell().map(|cell| (at, cell)))
+            .filter(|(_, element)| element.unread_cell().is_some())
+            .map(|(at, element)| (at, element.clone()))
             .collect();
         let cells = array
             .iter_row_major()
@@ -5745,9 +6068,10 @@ struct Callables<'b, 'a, 'r> {
     fault: Option<EvalFault>,
     pending: &'b mut Option<Box<PendingBlock>>,
     remaining: usize,
-    /// The function whose kernel calls back, and how many LAMBDA runs it has started.
+    /// The function whose kernel calls back.
     caller: &'static str,
-    iterations: usize,
+    /// How many LAMBDA runs it has started.
+    iterations: &'b mut usize,
     /// The plan of each criterion's formula the D function has asked for.
     criteria: Vec<(CellKey, Arc<CompiledPlan>)>,
 }
@@ -5773,9 +6097,9 @@ impl Callables<'_, '_, '_> {
                     ClosureCall::Block(mut call) => {
                         call.lambda = Some(LambdaMark {
                             caller: Some(self.caller),
-                            iteration: self.iterations,
+                            iteration: *self.iterations,
                         });
-                        self.iterations += 1;
+                        *self.iterations += 1;
                         *self.pending = Some(call);
                     }
                 }
@@ -6178,7 +6502,7 @@ mod tests {
             let mut scratch = EvalScratch::new();
             let run = Run {
                 held: None,
-                element_read: Cell::new(false),
+                element_read: &scratch.element_read,
                 criterion: false,
                 float_status: None,
                 one_values: &scratch.one_values,
@@ -8922,12 +9246,13 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
         }
         let instance = super::instantiate(&plan, anchor);
         let mut scratch = super::EvalScratch::new();
+        let element_read = Cell::new(false);
         let mut child = Run {
             criterion: self.run.criterion,
             float_status: self.run.float_status,
             one_values: self.run.one_values,
             held: None,
-            element_read: Cell::new(false),
+            element_read: &element_read,
             current_name: self.run.current_name.clone(),
             name_blocks: self.run.name_blocks.clone(),
             instance: &instance,

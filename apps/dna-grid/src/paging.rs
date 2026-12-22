@@ -98,7 +98,7 @@ fn fill_viewport(session: Session, area: Area) -> Area {
         return area;
     };
     let geometry = answer.body;
-    let measures = super::worksheet_metrics(&geometry).scaled(super::worksheet_display_zoom(geometry.zoom));
+    let measures = super::display_metrics(&geometry);
     let scale = super::column_display_scale(geometry.show_formulas);
     // Beyond the window, a scroll has room to move natively while the next window loads
     // ([`follow`]): one more window of rows and half a window of columns. Every redraw builds
@@ -375,7 +375,7 @@ fn pan(session: Session, axis: Axis, forward: bool, distance: Distance, extend: 
         |page| page.scroll,
     );
     let mut measures =
-        super::worksheet_metrics(&geometry).scaled(super::worksheet_display_zoom(geometry.zoom));
+        super::display_metrics(&geometry);
     measure_rows(&grid, &geometry, &mut measures);
     let lookup_heading = |selector| {
         grid.query_selector(selector)
@@ -518,7 +518,7 @@ impl Position {
         if shown_workbook != workbook || (shown.0.0, shown.0.1) != (at.0, at.1) {
             return None;
         }
-        let mut measures = super::worksheet_metrics(&geometry).scaled(super::worksheet_display_zoom(geometry.zoom));
+        let mut measures = super::display_metrics(&geometry);
         measure_rows(&grid, &geometry, &mut measures);
         let column_scale = super::column_display_scale(geometry.show_formulas);
         let element = |selector| grid.query_selector(selector).ok().flatten()?.dyn_into::<HtmlElement>().ok();
@@ -727,7 +727,7 @@ fn report_settled(session: Session) {
             && (area.0.0, area.0.1) == (at.0, at.1))
         .map(|(_, area)| area);
     let Area(first, _) = shown.unwrap_or_else(|| projected(session, at));
-    let mut measures = super::worksheet_metrics(&geometry).scaled(super::worksheet_display_zoom(geometry.zoom));
+    let mut measures = super::display_metrics(&geometry);
     measure_rows(&grid, &geometry, &mut measures);
     let (row, column) = settled_top_left(
         &measures,

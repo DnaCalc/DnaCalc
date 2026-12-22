@@ -1105,12 +1105,34 @@ impl HostSession {
         selection
     }
 
+    /// The selection `sheet` was saved with, or A1.
     fn worksheet_start(&self, sheet: SheetId) -> Selection {
-        let at = CellKey::new(sheet, 1, 1).expect("A1 is in the worksheet");
-        self.expand_selection_for_merges(Selection::cell(at))
+        let stored = self.host.sheet_view(sheet).and_then(|view| {
+            let (row, column) = view.active_cell?;
+            let active = CellKey::new(sheet, row, column).ok()?;
+            let mut selection = Selection::cell(active);
+            if let Some((top, left, bottom, right)) = view.selection
+                && let (Ok(first), Ok(last)) = (CellKey::new(sheet, top, left), CellKey::new(sheet, bottom, right))
+                && let Ok(area) = GridArea::new(first, last)
+                && area.contains(active)
+            {
+                selection.areas = vec![area];
+            }
+            Some(selection)
+        });
+        self.expand_selection_for_merges(stored.unwrap_or_else(|| {
+            Selection::cell(CellKey::new(sheet, 1, 1).expect("A1 is in the worksheet"))
+        }))
     }
 
-    /// A workbook with no selection opens at its saved chart sheet or on A1 of its first visible worksheet.
+    /// What worksheet `sheet` has selected when it becomes the active one: what it had when it was last left, else
+    /// what it was saved with.
+    pub fn selection_on(&self, sheet: SheetId) -> Selection {
+        self.remembered_selection(sheet).unwrap_or_else(|| self.worksheet_start(sheet))
+    }
+
+    /// A workbook with no selection opens at the sheet it was saved on, else its first visible worksheet, with
+    /// the selection saved there.
     /// It moves the selection and what follows it (the user view, the selection interests) but is not a
     /// selection the user made, so no SelectionChange is raised.
     pub fn select_default(&mut self) {
@@ -1121,8 +1143,10 @@ impl HostSession {
             sheet.visibility() == calc_doc_model::SheetVisibility::Visible
         };
         let sheets = self.host.sheets();
-        let worksheet = sheets.iter().filter(visible)
-            .find(|sheet| sheet.kind() == calc_doc_model::SheetKind::Worksheet);
+        let saved = self.host.saved_active_sheet();
+        let mut worksheets = sheets.iter().filter(visible)
+            .filter(|sheet| sheet.kind() == calc_doc_model::SheetKind::Worksheet);
+        let worksheet = worksheets.clone().find(|sheet| Some(sheet.id()) == saved).or_else(|| worksheets.next());
         let chart = self.host.saved_active_chart().or_else(|| {
             if worksheet.is_some() {
                 return None;
@@ -3114,7 +3138,7 @@ impl HostSession {
         if self.host.model.sheet_by_id(sheet).is_some_and(|tab| tab.kind() == calc_doc_model::SheetKind::Chart) {
             return Shown { chart: Some(sheet), ..Shown::default() };
         }
-        self.remembered_selection(sheet).unwrap_or_else(|| self.worksheet_start(sheet)).into()
+        self.selection_on(sheet).into()
     }
 
     /// What the window shows now, for the history step that has to bring it back.

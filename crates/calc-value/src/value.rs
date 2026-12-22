@@ -1088,7 +1088,7 @@ enum ValueMetadata {
     GroupCellReference,
     HelperElement,
     Written,
-    Unread(CellKey),
+    Unread(CellKey, Option<Arc<dyn Any + Send + Sync>>),
     Whole(CalcValue),
 }
 
@@ -1318,7 +1318,26 @@ impl CalcValue {
     pub fn unread(cell: CellKey) -> Self {
         CalcValue {
             core: CoreValue::Error(WorksheetErrorCode::Calc),
-            metadata: Some(Arc::new(ValueMetadata::Unread(cell))),
+            metadata: Some(Arc::new(ValueMetadata::Unread(cell, None))),
+        }
+    }
+
+    /// An element an operation gives over elements of which `cell` is the first not read yet
+    /// ([`Self::unread`]): `work` is what is left to do, which the evaluator that made it does
+    /// once the element is used. Every copy of the element shares it.
+    pub fn unread_with_work(cell: CellKey, work: Arc<dyn Any + Send + Sync>) -> Self {
+        CalcValue {
+            core: CoreValue::Error(WorksheetErrorCode::Calc),
+            metadata: Some(Arc::new(ValueMetadata::Unread(cell, Some(work)))),
+        }
+    }
+
+    /// What is left to do for an element not read yet ([`Self::unread_with_work`]); `None` for
+    /// one that is its cell's value.
+    pub fn unread_work(&self) -> Option<&Arc<dyn Any + Send + Sync>> {
+        match self.metadata.as_deref() {
+            Some(ValueMetadata::Unread(_, work)) => work.as_ref(),
+            _ => None,
         }
     }
 
@@ -1370,7 +1389,7 @@ impl CalcValue {
     /// The cell of an element not read yet ([`Self::unread`]).
     pub fn unread_cell(&self) -> Option<CellKey> {
         match self.metadata.as_deref() {
-            Some(ValueMetadata::Unread(cell)) => Some(*cell),
+            Some(ValueMetadata::Unread(cell, _)) => Some(*cell),
             _ => None,
         }
     }
@@ -1525,7 +1544,7 @@ impl CalcValue {
                 | ValueMetadata::GroupCellReference
                 | ValueMetadata::HelperElement
                 | ValueMetadata::Written
-                | ValueMetadata::Unread(_)
+                | ValueMetadata::Unread(..)
                 | ValueMetadata::Whole(_),
             )
             | None => None,
@@ -1603,7 +1622,14 @@ impl CalcValue {
             }
             (Some(ValueMetadata::Image(left)), Some(ValueMetadata::Image(right))) => left == right,
             (Some(ValueMetadata::Cube(left)), Some(ValueMetadata::Cube(right))) => left == right,
-            (Some(ValueMetadata::Unread(left)), Some(ValueMetadata::Unread(right))) => left == right,
+            (Some(ValueMetadata::Unread(left, work)), Some(ValueMetadata::Unread(right, other))) => {
+                left == right
+                    && match (work, other) {
+                        (None, None) => true,
+                        (Some(work), Some(other)) => Arc::ptr_eq(work, other),
+                        _ => false,
+                    }
+            }
             (Some(ValueMetadata::Whole(left)), Some(ValueMetadata::Whole(right))) => left.representation_eq(right),
             _ => false,
         };
