@@ -4,6 +4,9 @@
 #[path = "acceptance.rs"]
 mod acceptance_cases;
 
+#[path = "argument_reading.rs"]
+mod argument_reading;
+
 #[path = "f1_engineering.rs"]
 mod f1_engineering;
 
