@@ -522,7 +522,7 @@ fn door(session: Session, agent: Memo<AgentChat>) -> impl IntoView {
         <div class="dna-agent-door" data-dnacalc="agent-door">
             {move || match open.get() {
                 AgentDoor::Unavailable => view! {
-                    <small>"Your own agent can join when DNA Calc runs on your computer with "<code>"dnacalc serve"</code>"."</small>
+                    <small>"Your own agent can join in the Windows app, or when DNA Calc runs on your computer with "<code>"dnacalc serve"</code>"."</small>
                 }.into_any(),
                 AgentDoor::Closed => view! {
                     <button type="button" data-dnacalc="agent-connect" on:click=move |_| admit(true)>"Connect your agent"</button>
