@@ -16,6 +16,9 @@ Current documents (start with the summary):
   localised names.
 - `ASYNC_IN_CELLS.md` and `ASYNC_PARITY_TEST_SUITE.md`: the shared asynchronous/pushed-value substrate across XLL async, COM RTD, JS async, and JS streaming, and its three-tier Excel parity test suite.
 
+`review-2026-12-engine/` holds the engine review of December 2026 (calc-engine and calc-fml: findings, measurements,
+formal models, specialisation) as the owner supplied it, in Markdown and as a page. Its `README.md` is the campaign that follows from it: the state of each finding, the order of work and the baselines.
+
 `review-2026-10/` keeps the record of how the synthesis was reached: the foundation risk audit
 (`risk-*.md`), library research, ideas recovered from the early Foundation plans, four independent
 drafts (Opus 5.5, Fable 5.1, GPT-Astra 6, Gemini 4 Argon), two review rounds, and the GPT-6 Pro
