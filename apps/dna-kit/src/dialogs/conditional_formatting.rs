@@ -5,7 +5,7 @@ use crate::dialog::{
 };
 use crate::{Live, Session};
 use calc_skin::{
-    BorderLine, ConditionalComparison, ConditionalLook, EdgeStroke, FormatColor, ConditionalRuleEdit, ConditionalRuleFormat, ConditionalRuleSummary, ConditionalTest,
+    BarFill, BorderLine, ConditionalComparison, ConditionalLook, EdgeStroke, FormatColor, ConditionalRuleEdit, ConditionalRuleFormat, ConditionalRuleSummary, ConditionalTest,
     ICON_SETS, ModelChange, NewConditionalRule, ScaleValue, UnderlineStyle, address, query,
 };
 use dna_skin_runtime::client::Watch;
@@ -49,6 +49,7 @@ const HIGH: FieldId = "conditional.maximum";
 const HIGH_VALUE: FieldId = "conditional.maximum-value";
 const HIGH_COLOR: FieldId = "conditional.maximum-color";
 const BAR_COLOR: FieldId = "conditional.bar-color";
+const BAR_FILL: FieldId = "conditional.bar-fill";
 const ICONS: FieldId = "conditional.icon-set";
 const REVERSE: FieldId = "conditional.reverse-icons";
 const ALONE: FieldId = "conditional.show-only";
@@ -120,6 +121,9 @@ const LINES: &[(&str, Option<BorderLine>)] = &[
 /// The ways Excel's "Format all cells based on their values" shows a value.
 const LOOKS: [&str; 4] = ["2-Color Scale", "3-Color Scale", "Data Bar", "Icon Sets"];
 
+const BAR_FILLS: &[(&str, BarFill)] =
+    &[("Solid", BarFill::Solid), ("Gradient with border", BarFill::Gradient)];
+
 /// Where a scale's point lies: the entry of its list, and whether it takes a number.
 const NUMBER_AT: &str = "Number";
 const PERCENT_AT: &str = "Percent";
@@ -148,7 +152,7 @@ fn new_visual_test(state: &State) -> Result<ConditionalTest, String> {
     let high = || scale_value(state, HIGH, HIGH_VALUE);
     let alone = state.flag(ALONE) == Some(true);
     Ok(match state.choice(LOOK) {
-        Some("Data Bar") => ConditionalTest::DataBar { low: low()?, high: high()?, rgb: color(BAR_COLOR)?, bar_only: alone, fill: None },
+        Some("Data Bar") => ConditionalTest::DataBar { low: low()?, high: high()?, rgb: color(BAR_COLOR)?, bar_only: alone, fill: picked(state, BAR_FILL, BAR_FILLS) },
         Some("Icon Sets") => ConditionalTest::IconSet {
             set: state.choice(ICONS).ok_or("Choose an icon set.")?.to_owned(),
             reverse: state.flag(REVERSE) == Some(true),
@@ -652,6 +656,7 @@ fn new_rule_spec(_: &Target) -> Spec {
                 Field::new(HIGH_VALUE, "Valu&e", Kind::Edit { max_length: 40 }).in_group("Highest"),
                 Field::new(HIGH_COLOR, "Color", Kind::Color { automatic: "White" }).in_group("Highest"),
                 Field::new(BAR_COLOR, "&Bar color", Kind::Color { automatic: "White" }),
+                Field::new(BAR_FILL, "Bar &fill", Kind::DropDown(names(BAR_FILLS))),
                 Field::new(ICONS, "&Icon style", Kind::DropDown(
                     ICON_SETS.iter().map(|(name, label)| Choice::new(*name, *label)).collect())),
                 Field::new(REVERSE, "Reverse icon or&der", Kind::Check),
@@ -690,7 +695,7 @@ fn new_rule_defaults(_: Session, _: &Target, state: &mut State) -> Live<()> {
     for (field, choice) in [
         (LOOK, LOOKS[0]), (LOW, "Lowest value"), (MIDDLE, PERCENTILE_AT), (HIGH, "Highest value"),
         (LOW_COLOR, "FF7128"), (MIDDLE_COLOR, "FFEB84"), (HIGH_COLOR, "FFEF9C"), (BAR_COLOR, "638EC6"),
-        (ICONS, ICON_SETS[0].0),
+        (BAR_FILL, BAR_FILLS[0].0), (ICONS, ICON_SETS[0].0),
     ] {
         state.set_choice(field, choice);
     }
@@ -742,7 +747,7 @@ fn new_rule_shown(state: &State, field: FieldId) -> bool {
         HIGH_VALUE => all(&LOOKS[..3]) && state.choice(HIGH) != Some("Highest value"),
         LOW_COLOR | HIGH_COLOR => all(&LOOKS[..2]),
         MIDDLE | MIDDLE_VALUE | MIDDLE_COLOR => all(&LOOKS[1..2]),
-        BAR_COLOR => all(&LOOKS[2..3]),
+        BAR_COLOR | BAR_FILL => all(&LOOKS[2..3]),
         ICONS | REVERSE => all(&LOOKS[3..]),
         ALONE => all(&LOOKS[2..]),
         // A scale, bar or icon is the whole format, and Excel never stops at such a rule.
@@ -872,6 +877,17 @@ mod tests {
         state.set_choice(KIND, "repeated");
         state.set_choice(REPEATED, "Unique");
         assert_eq!(new_rule_test(&state), Ok(ConditionalTest::Repeated { unique: true }));
+
+        state.set_choice(KIND, "all");
+        for (field, choice) in [(LOOK, "Data Bar"), (LOW, "Lowest value"), (HIGH, "Highest value"), (BAR_COLOR, "638EC6")] {
+            state.set_choice(field, choice);
+        }
+        for (choice, fill) in BAR_FILLS {
+            state.set_choice(BAR_FILL, *choice);
+            assert_eq!(new_rule_test(&state), Ok(ConditionalTest::DataBar {
+                low: ScaleValue::Lowest, high: ScaleValue::Highest, rgb: [0x63, 0x8E, 0xC6], bar_only: false, fill: Some(*fill),
+            }));
+        }
 
         state.set_choice(KIND, "all");
         for (field, choice) in [(LOOK, LOOKS[1]), (LOW, "Lowest value"), (MIDDLE, PERCENT_AT), (HIGH, NUMBER_AT),

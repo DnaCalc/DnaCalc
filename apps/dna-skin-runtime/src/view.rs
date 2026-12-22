@@ -49,6 +49,10 @@ pub struct Installed {
     pub about: BTreeMap<String, CommandAbout>,
     pub panels: BTreeSet<String>,
     pub extensions: BTreeMap<String, String>,
+    /// The tools an arrangement may list under `tools`, by the command that opens each.
+    pub tools: Vec<String>,
+    /// The names a menu, a toolbar or a ribbon place may give as its `icon`.
+    pub icons: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -57,6 +61,10 @@ struct Export {
     commands: Vec<ExportedCommand>,
     panels: BTreeSet<String>,
     extensions: BTreeMap<String, String>,
+    #[serde(default)]
+    tools: Vec<String>,
+    #[serde(default)]
+    icons: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -141,6 +149,8 @@ impl Installed {
             commands: export.commands.into_iter().map(|command| (command.id, Args::from_schema(command.args))).collect(),
             panels: export.panels,
             extensions: export.extensions,
+            tools: export.tools,
+            icons: export.icons,
         })
     }
 
@@ -153,7 +163,7 @@ impl Installed {
             entries.join(",\n")
         }
         format!(
-            "{{\n  \"blocks\": [\n{}\n  ],\n  \"commands\": [\n{}\n  ],\n  \"panels\": [\n{}\n  ],\n  \"extensions\": {}\n}}\n",
+            "{{\n  \"blocks\": [\n{}\n  ],\n  \"commands\": [\n{}\n  ],\n  \"panels\": [\n{}\n  ],\n  \"extensions\": {},\n  \"tools\": {},\n  \"icons\": {}\n}}\n",
             lines(self.blocks.iter()),
             lines(self.commands.iter().map(|(id, args)| ExportedCommand {
                 id: id.clone(),
@@ -162,6 +172,8 @@ impl Installed {
             })),
             lines(self.panels.iter()),
             serde_json::to_string(&self.extensions).expect("plain data"),
+            serde_json::to_string(&self.tools).expect("plain data"),
+            serde_json::to_string(&self.icons).expect("plain data"),
         )
     }
 }
@@ -306,10 +318,12 @@ fn valid_place(id: &str) -> bool {
     id.len() <= 128 && id.split('.').all(valid_name)
 }
 
+/// The names the shell keeps beside the built-in views, which a view cannot take after `custom.` either.
+pub const SHELL_NAMES: [&str; 7] = ["default", "classic-only", "app-only", "shell", "studio", "explorer", Arrangement::EXPLORER_TOOL];
+
 /// A name the product keeps for itself, also after `custom.`.
 pub(crate) fn is_products(own: &str) -> bool {
-    let shell = ["default", "classic-only", "app-only", "shell", "studio", "explorer", Arrangement::EXPLORER_TOOL];
-    Arrangement::BUILT_IN.contains(&own) || shell.contains(&own) || is_reserved(own)
+    Arrangement::BUILT_IN.contains(&own) || SHELL_NAMES.contains(&own) || is_reserved(own)
 }
 
 fn identity(view: &ViewManifest, check: &mut Check<'_>) {

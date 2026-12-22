@@ -1182,7 +1182,7 @@ pub(crate) fn prepare(
         .loaded()
         .sheet(sheet)
         .ok_or_else(|| refusal("Save and reopen the new worksheet before adding a shape"))?;
-    if source.is_macro_sheet() || host.sheet_edit_refused(sheet) {
+    if source.is_macro_sheet() || host.protection_refuses(sheet, crate::ProtectedEdit::Objects).unwrap_or(true) {
         return Err(refusal("Drawing objects need an editable worksheet"));
     }
     if host.loaded().workbook_part().ends_with(".bin") {

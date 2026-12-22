@@ -1,0 +1,2787 @@
+{
+  "chrome": {
+    "bridge": [
+      "name-box",
+      "formula-bar"
+    ],
+    "menus": [
+      {
+        "children": [
+          {
+            "command": "file.new",
+            "icon": "new",
+            "id": "file.new",
+            "kind": "button",
+            "label": "New",
+            "mnemonic": "N"
+          },
+          {
+            "command": "file.open",
+            "icon": "open",
+            "id": "file.open",
+            "kind": "button",
+            "label": "Open…",
+            "mnemonic": "O"
+          },
+          {
+            "command": "file.close",
+            "id": "file.close",
+            "kind": "button",
+            "label": "Close",
+            "mnemonic": "C"
+          },
+          {
+            "id": "file.line-1",
+            "kind": "separator"
+          },
+          {
+            "command": "file.save",
+            "icon": "save",
+            "id": "file.save",
+            "kind": "button",
+            "label": "Save",
+            "mnemonic": "S"
+          },
+          {
+            "command": "file.save-as",
+            "id": "file.save-as",
+            "kind": "button",
+            "label": "Save As…",
+            "mnemonic": "A"
+          },
+          {
+            "id": "file.line-2",
+            "kind": "separator"
+          },
+          {
+            "command": "classic.page-setup",
+            "id": "file.page-setup",
+            "kind": "button",
+            "label": "Page Setup…",
+            "mnemonic": "U"
+          },
+          {
+            "children": [
+              {
+                "command": "classic.set-print-area",
+                "id": "file.print-area.set-print-area",
+                "kind": "button",
+                "label": "Set Print Area",
+                "mnemonic": "S"
+              },
+              {
+                "command": "classic.clear-print-area",
+                "id": "file.print-area.clear-print-area",
+                "kind": "button",
+                "label": "Clear Print Area",
+                "mnemonic": "C"
+              }
+            ],
+            "id": "file.print-area",
+            "kind": "menu",
+            "label": "Print Area",
+            "mnemonic": "T"
+          },
+          {
+            "command": "classic.print-preview",
+            "icon": "print-preview",
+            "id": "file.print-preview",
+            "kind": "button",
+            "label": "Print Preview",
+            "mnemonic": "V"
+          },
+          {
+            "command": "classic.print-preview",
+            "icon": "print",
+            "id": "file.print",
+            "kind": "button",
+            "label": "Print…",
+            "mnemonic": "P"
+          },
+          {
+            "id": "file.line-3",
+            "kind": "separator"
+          },
+          {
+            "id": "file.properties",
+            "kind": "button",
+            "label": "Properties",
+            "mnemonic": "I",
+            "unavailable": {
+              "owner": "dc-9d7pp",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "id": "file.line-4",
+            "kind": "separator"
+          },
+          {
+            "id": "file.recent-files",
+            "kind": "button",
+            "label": "Recent Files",
+            "mnemonic": "R",
+            "unavailable": {
+              "owner": "dc-9d7pp",
+              "reason": "DNA Calc does not keep a list of recent files yet."
+            }
+          },
+          {
+            "id": "file.line-5",
+            "kind": "separator"
+          },
+          {
+            "command": "arrange.close-window",
+            "id": "file.exit",
+            "kind": "button",
+            "label": "Exit",
+            "mnemonic": "X"
+          }
+        ],
+        "id": "file",
+        "kind": "menu",
+        "label": "File",
+        "mnemonic": "F"
+      },
+      {
+        "children": [
+          {
+            "command": "edit.undo",
+            "icon": "undo",
+            "id": "edit.undo",
+            "kind": "button",
+            "label": "Undo",
+            "mnemonic": "U"
+          },
+          {
+            "command": "edit.redo",
+            "icon": "redo",
+            "id": "edit.redo",
+            "kind": "button",
+            "label": "Redo",
+            "mnemonic": "R"
+          },
+          {
+            "id": "edit.line-1",
+            "kind": "separator"
+          },
+          {
+            "command": "classic.cut-cells",
+            "icon": "cut",
+            "id": "edit.cut",
+            "kind": "button",
+            "label": "Cut",
+            "mnemonic": "T"
+          },
+          {
+            "command": "classic.copy-cells",
+            "icon": "copy",
+            "id": "edit.copy",
+            "kind": "button",
+            "label": "Copy",
+            "mnemonic": "C"
+          },
+          {
+            "command": "classic.paste-all",
+            "icon": "paste",
+            "id": "edit.paste",
+            "kind": "button",
+            "label": "Paste",
+            "mnemonic": "P"
+          },
+          {
+            "command": "classic.paste-special",
+            "id": "edit.paste-special",
+            "kind": "button",
+            "label": "Paste Special…",
+            "mnemonic": "S"
+          },
+          {
+            "id": "edit.paste-as-hyperlink",
+            "kind": "button",
+            "label": "Paste as Hyperlink",
+            "mnemonic": "H",
+            "unavailable": {
+              "owner": "dc-xsjc1",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "id": "edit.line-2",
+            "kind": "separator"
+          },
+          {
+            "children": [
+              {
+                "command": "grid.fill-down",
+                "id": "edit.fill.down",
+                "kind": "button",
+                "label": "Down",
+                "mnemonic": "D"
+              },
+              {
+                "command": "grid.fill-right",
+                "id": "edit.fill.right",
+                "kind": "button",
+                "label": "Right",
+                "mnemonic": "R"
+              },
+              {
+                "command": "grid.fill-up",
+                "id": "edit.fill.up",
+                "kind": "button",
+                "label": "Up",
+                "mnemonic": "U"
+              },
+              {
+                "command": "grid.fill-left",
+                "id": "edit.fill.left",
+                "kind": "button",
+                "label": "Left",
+                "mnemonic": "L"
+              },
+              {
+                "id": "edit.fill.across-worksheets",
+                "kind": "button",
+                "label": "Across Worksheets…",
+                "mnemonic": "A",
+                "unavailable": {
+                  "owner": "dc-3jp4w",
+                  "reason": "DNA Calc does not have this yet."
+                }
+              },
+              {
+                "command": "classic.fill-series",
+                "id": "edit.fill.series",
+                "kind": "button",
+                "label": "Series…",
+                "mnemonic": "S"
+              },
+              {
+                "id": "edit.fill.justify",
+                "kind": "button",
+                "label": "Justify",
+                "mnemonic": "J",
+                "unavailable": {
+                  "owner": "dc-xsjc1",
+                  "reason": "DNA Calc does not have this yet."
+                }
+              }
+            ],
+            "id": "edit.fill",
+            "kind": "menu",
+            "label": "Fill",
+            "mnemonic": "I"
+          },
+          {
+            "children": [
+              {
+                "id": "edit.clear.all",
+                "kind": "button",
+                "label": "All",
+                "mnemonic": "A",
+                "unavailable": {
+                  "owner": "dc-xsjc1",
+                  "reason": "DNA Calc does not have this yet."
+                }
+              },
+              {
+                "id": "edit.clear.formats",
+                "kind": "button",
+                "label": "Formats",
+                "mnemonic": "F",
+                "unavailable": {
+                  "owner": "dc-xsjc1",
+                  "reason": "DNA Calc does not have this yet."
+                }
+              },
+              {
+                "command": "grid.clear-contents",
+                "id": "edit.clear.contents",
+                "kind": "button",
+                "label": "Contents",
+                "mnemonic": "C"
+              },
+              {
+                "id": "edit.clear.comments",
+                "kind": "button",
+                "label": "Comments",
+                "mnemonic": "M",
+                "unavailable": {
+                  "owner": "dc-xsjc1",
+                  "reason": "DNA Calc does not have this yet."
+                }
+              }
+            ],
+            "id": "edit.clear",
+            "kind": "menu",
+            "label": "Clear",
+            "mnemonic": "A"
+          },
+          {
+            "command": "classic.delete-cells",
+            "id": "edit.delete",
+            "kind": "button",
+            "label": "Delete…",
+            "mnemonic": "D"
+          },
+          {
+            "command": "classic.delete-sheet",
+            "id": "edit.delete-sheet",
+            "kind": "button",
+            "label": "Delete Sheet",
+            "mnemonic": "L"
+          },
+          {
+            "command": "classic.move-copy-sheet",
+            "id": "edit.move-or-copy-sheet",
+            "kind": "button",
+            "label": "Move or Copy Sheet…",
+            "mnemonic": "M"
+          },
+          {
+            "id": "edit.line-3",
+            "kind": "separator"
+          },
+          {
+            "command": "classic.find",
+            "icon": "find",
+            "id": "edit.find",
+            "kind": "button",
+            "label": "Find…",
+            "mnemonic": "F"
+          },
+          {
+            "command": "classic.replace",
+            "id": "edit.replace",
+            "kind": "button",
+            "label": "Replace…",
+            "mnemonic": "E"
+          },
+          {
+            "command": "classic.go-to",
+            "id": "edit.go-to",
+            "kind": "button",
+            "label": "Go To…",
+            "mnemonic": "G"
+          },
+          {
+            "id": "edit.line-4",
+            "kind": "separator"
+          },
+          {
+            "id": "edit.links",
+            "kind": "button",
+            "label": "Links…",
+            "mnemonic": "K",
+            "unavailable": {
+              "owner": "dc-xsjc1",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "id": "edit.object",
+            "kind": "button",
+            "label": "Object",
+            "mnemonic": "O",
+            "unavailable": {
+              "owner": "dc-zjsg.4",
+              "reason": "DNA Calc does not have this yet."
+            }
+          }
+        ],
+        "id": "edit",
+        "kind": "menu",
+        "label": "Edit",
+        "mnemonic": "E"
+      },
+      {
+        "children": [
+          {
+            "command": "grid.view-normal",
+            "id": "view.normal",
+            "kind": "button",
+            "label": "Normal",
+            "mnemonic": "N"
+          },
+          {
+            "command": "grid.view-page-break-preview",
+            "id": "view.page-break-preview",
+            "kind": "button",
+            "label": "Page Break Preview",
+            "mnemonic": "P"
+          },
+          {
+            "id": "view.line-1",
+            "kind": "separator"
+          },
+          {
+            "children": [
+              {
+                "args": "standard",
+                "command": "shell.toggle-bar",
+                "id": "view.toolbars.standard",
+                "kind": "toggle",
+                "label": "Standard",
+                "mnemonic": "S"
+              },
+              {
+                "args": "formatting",
+                "command": "shell.toggle-bar",
+                "id": "view.toolbars.formatting",
+                "kind": "toggle",
+                "label": "Formatting",
+                "mnemonic": "F"
+              },
+              {
+                "id": "view.toolbars.line-1",
+                "kind": "separator"
+              },
+              {
+                "command": "arrange.open",
+                "id": "view.toolbars.customize",
+                "kind": "button",
+                "label": "Customize…",
+                "mnemonic": "C"
+              }
+            ],
+            "id": "view.toolbars",
+            "kind": "menu",
+            "label": "Toolbars",
+            "mnemonic": "T"
+          },
+          {
+            "args": "formula-bar",
+            "command": "shell.toggle-bar",
+            "id": "view.formula-bar",
+            "kind": "toggle",
+            "label": "Formula Bar",
+            "mnemonic": "F"
+          },
+          {
+            "args": "status-bar",
+            "command": "shell.toggle-bar",
+            "id": "view.status-bar",
+            "kind": "toggle",
+            "label": "Status Bar",
+            "mnemonic": "S"
+          },
+          {
+            "id": "view.line-2",
+            "kind": "separator"
+          },
+          {
+            "id": "view.header-and-footer",
+            "kind": "button",
+            "label": "Header and Footer…",
+            "mnemonic": "H",
+            "unavailable": {
+              "owner": "dc-xsjc1",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "id": "view.comments",
+            "kind": "button",
+            "label": "Comments",
+            "mnemonic": "C",
+            "unavailable": {
+              "owner": "dc-xsjc1",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "id": "view.line-3",
+            "kind": "separator"
+          },
+          {
+            "id": "view.custom-views",
+            "kind": "button",
+            "label": "Custom Views…",
+            "mnemonic": "V",
+            "unavailable": {
+              "owner": "dc-xsjc1",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "id": "view.full-screen",
+            "kind": "button",
+            "label": "Full Screen",
+            "mnemonic": "U",
+            "unavailable": {
+              "owner": "dc-xsjc1",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "command": "classic.zoom",
+            "id": "view.zoom",
+            "kind": "button",
+            "label": "Zoom…",
+            "mnemonic": "Z"
+          }
+        ],
+        "id": "view",
+        "kind": "menu",
+        "label": "View",
+        "mnemonic": "V"
+      },
+      {
+        "children": [
+          {
+            "command": "classic.insert-cells",
+            "id": "insert.cells",
+            "kind": "button",
+            "label": "Cells…",
+            "mnemonic": "E"
+          },
+          {
+            "command": "classic.insert-rows",
+            "id": "insert.rows",
+            "kind": "button",
+            "label": "Rows",
+            "mnemonic": "R"
+          },
+          {
+            "command": "classic.insert-columns",
+            "id": "insert.columns",
+            "kind": "button",
+            "label": "Columns",
+            "mnemonic": "C"
+          },
+          {
+            "command": "grid.insert-worksheet",
+            "id": "insert.worksheet",
+            "kind": "button",
+            "label": "Worksheet",
+            "mnemonic": "W"
+          },
+          {
+            "icon": "chart",
+            "id": "insert.chart",
+            "kind": "button",
+            "label": "Chart…",
+            "mnemonic": "H",
+            "unavailable": {
+              "owner": "dc-xsjc1",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "id": "insert.symbol",
+            "kind": "button",
+            "label": "Symbol…",
+            "mnemonic": "S",
+            "unavailable": {
+              "owner": "dc-xsjc1",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "command": "classic.insert-page-break",
+            "id": "insert.page-break",
+            "kind": "button",
+            "label": "Page Break",
+            "mnemonic": "B"
+          },
+          {
+            "id": "insert.line-1",
+            "kind": "separator"
+          },
+          {
+            "id": "insert.function",
+            "kind": "button",
+            "label": "Function…",
+            "mnemonic": "F",
+            "unavailable": {
+              "owner": "dc-s1cx7",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "children": [
+              {
+                "command": "classic.define-name",
+                "id": "insert.name.define",
+                "kind": "button",
+                "label": "Define…",
+                "mnemonic": "D"
+              },
+              {
+                "command": "classic.paste-name",
+                "id": "insert.name.paste",
+                "kind": "button",
+                "label": "Paste…",
+                "mnemonic": "P"
+              },
+              {
+                "command": "classic.create-names",
+                "id": "insert.name.create",
+                "kind": "button",
+                "label": "Create…",
+                "mnemonic": "C"
+              },
+              {
+                "id": "insert.name.apply",
+                "kind": "button",
+                "label": "Apply…",
+                "mnemonic": "A",
+                "unavailable": {
+                  "owner": "dc-xsjc1",
+                  "reason": "DNA Calc does not have this yet."
+                }
+              },
+              {
+                "id": "insert.name.label",
+                "kind": "button",
+                "label": "Label…",
+                "mnemonic": "L",
+                "unavailable": {
+                  "owner": "dc-xsjc1",
+                  "reason": "DNA Calc does not have this yet."
+                }
+              }
+            ],
+            "id": "insert.name",
+            "kind": "menu",
+            "label": "Name",
+            "mnemonic": "N"
+          },
+          {
+            "command": "classic.cell-note",
+            "id": "insert.comment",
+            "kind": "button",
+            "label": "Comment",
+            "mnemonic": "M"
+          },
+          {
+            "id": "insert.line-2",
+            "kind": "separator"
+          },
+          {
+            "id": "insert.picture",
+            "kind": "button",
+            "label": "Picture",
+            "mnemonic": "P",
+            "unavailable": {
+              "owner": "dc-zjsg.4",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "id": "insert.object",
+            "kind": "button",
+            "label": "Object…",
+            "mnemonic": "O",
+            "unavailable": {
+              "owner": "dc-zjsg.4",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "command": "classic.hyperlink",
+            "icon": "hyperlink",
+            "id": "insert.hyperlink",
+            "kind": "button",
+            "label": "Hyperlink…",
+            "mnemonic": "I"
+          }
+        ],
+        "id": "insert",
+        "kind": "menu",
+        "label": "Insert",
+        "mnemonic": "I"
+      },
+      {
+        "children": [
+          {
+            "command": "classic.format-cells",
+            "id": "format.cells",
+            "kind": "button",
+            "label": "Cells…",
+            "mnemonic": "E"
+          },
+          {
+            "id": "format.line-1",
+            "kind": "separator"
+          },
+          {
+            "children": [
+              {
+                "command": "classic.row-height",
+                "id": "format.row.height",
+                "kind": "button",
+                "label": "Height…",
+                "mnemonic": "E"
+              },
+              {
+                "command": "grid.autofit-rows",
+                "id": "format.row.autofit",
+                "kind": "button",
+                "label": "AutoFit",
+                "mnemonic": "A"
+              },
+              {
+                "command": "grid.hide-rows",
+                "id": "format.row.hide",
+                "kind": "button",
+                "label": "Hide",
+                "mnemonic": "H"
+              },
+              {
+                "command": "grid.unhide-rows",
+                "id": "format.row.unhide",
+                "kind": "button",
+                "label": "Unhide",
+                "mnemonic": "U"
+              }
+            ],
+            "id": "format.row",
+            "kind": "menu",
+            "label": "Row",
+            "mnemonic": "R"
+          },
+          {
+            "children": [
+              {
+                "command": "classic.column-width",
+                "id": "format.column.width",
+                "kind": "button",
+                "label": "Width…",
+                "mnemonic": "W"
+              },
+              {
+                "command": "grid.autofit-columns",
+                "id": "format.column.autofit-selection",
+                "kind": "button",
+                "label": "AutoFit Selection",
+                "mnemonic": "A"
+              },
+              {
+                "command": "grid.hide-columns",
+                "id": "format.column.hide",
+                "kind": "button",
+                "label": "Hide",
+                "mnemonic": "H"
+              },
+              {
+                "command": "grid.unhide-columns",
+                "id": "format.column.unhide",
+                "kind": "button",
+                "label": "Unhide",
+                "mnemonic": "U"
+              },
+              {
+                "id": "format.column.standard-width",
+                "kind": "button",
+                "label": "Standard Width…",
+                "mnemonic": "S",
+                "unavailable": {
+                  "owner": "dc-xsjc1",
+                  "reason": "DNA Calc does not have this yet."
+                }
+              }
+            ],
+            "id": "format.column",
+            "kind": "menu",
+            "label": "Column",
+            "mnemonic": "C"
+          },
+          {
+            "children": [
+              {
+                "command": "sheet.rename",
+                "id": "format.sheet.rename",
+                "kind": "button",
+                "label": "Rename",
+                "mnemonic": "R"
+              },
+              {
+                "command": "classic.hide-sheet",
+                "id": "format.sheet.hide",
+                "kind": "button",
+                "label": "Hide",
+                "mnemonic": "H"
+              },
+              {
+                "command": "classic.unhide-sheet",
+                "id": "format.sheet.unhide",
+                "kind": "button",
+                "label": "Unhide…",
+                "mnemonic": "U"
+              },
+              {
+                "id": "format.sheet.background",
+                "kind": "button",
+                "label": "Background…",
+                "mnemonic": "B",
+                "unavailable": {
+                  "owner": "dc-xsjc1",
+                  "reason": "DNA Calc does not have this yet."
+                }
+              },
+              {
+                "command": "classic.tab-color",
+                "id": "format.sheet.tab-color",
+                "kind": "button",
+                "label": "Tab Color…",
+                "mnemonic": "T"
+              }
+            ],
+            "id": "format.sheet",
+            "kind": "menu",
+            "label": "Sheet",
+            "mnemonic": "H"
+          },
+          {
+            "id": "format.line-2",
+            "kind": "separator"
+          },
+          {
+            "id": "format.autoformat",
+            "kind": "button",
+            "label": "AutoFormat…",
+            "mnemonic": "A",
+            "unavailable": {
+              "owner": "dc-xsjc1",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "command": "classic.conditional-rules-manager",
+            "id": "format.conditional-formatting",
+            "kind": "button",
+            "label": "Conditional Formatting…",
+            "mnemonic": "D"
+          },
+          {
+            "id": "format.style",
+            "kind": "button",
+            "label": "Style…",
+            "mnemonic": "S",
+            "unavailable": {
+              "owner": "dc-lj4j5",
+              "reason": "DNA Calc does not have this yet."
+            }
+          }
+        ],
+        "id": "format",
+        "kind": "menu",
+        "label": "Format",
+        "mnemonic": "O"
+      },
+      {
+        "children": [
+          {
+            "icon": "spelling",
+            "id": "tools.spelling",
+            "kind": "button",
+            "label": "Spelling…",
+            "mnemonic": "S",
+            "unavailable": {
+              "owner": "dc-xsjc1",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "id": "tools.error-checking",
+            "kind": "button",
+            "label": "Error Checking…",
+            "mnemonic": "K",
+            "unavailable": {
+              "owner": "dc-xsjc1",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "id": "tools.line-1",
+            "kind": "separator"
+          },
+          {
+            "id": "tools.share-workbook",
+            "kind": "button",
+            "label": "Share Workbook…",
+            "mnemonic": "B",
+            "unavailable": {
+              "owner": "dc-xsjc1",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "id": "tools.track-changes",
+            "kind": "button",
+            "label": "Track Changes",
+            "mnemonic": "T",
+            "unavailable": {
+              "owner": "dc-xsjc1",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "id": "tools.compare-and-merge-workbooks",
+            "kind": "button",
+            "label": "Compare and Merge Workbooks…",
+            "mnemonic": "W",
+            "unavailable": {
+              "owner": "dc-xsjc1",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "id": "tools.line-2",
+            "kind": "separator"
+          },
+          {
+            "children": [
+              {
+                "command": "classic.protect-sheet",
+                "id": "tools.protection.protect-sheet",
+                "kind": "button",
+                "label": "Protect Sheet…",
+                "mnemonic": "P"
+              },
+              {
+                "id": "tools.protection.allow-users-to-edit-ranges",
+                "kind": "button",
+                "label": "Allow Users to Edit Ranges…",
+                "mnemonic": "A",
+                "unavailable": {
+                  "owner": "dc-x8cb5",
+                  "reason": "DNA Calc does not have this yet."
+                }
+              },
+              {
+                "command": "classic.protect-workbook",
+                "id": "tools.protection.protect-workbook",
+                "kind": "button",
+                "label": "Protect Workbook…",
+                "mnemonic": "W"
+              }
+            ],
+            "id": "tools.protection",
+            "kind": "menu",
+            "label": "Protection",
+            "mnemonic": "P"
+          },
+          {
+            "id": "tools.line-3",
+            "kind": "separator"
+          },
+          {
+            "id": "tools.goal-seek",
+            "kind": "button",
+            "label": "Goal Seek…",
+            "mnemonic": "G",
+            "unavailable": {
+              "owner": "dc-xsjc1",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "command": "classic.scenarios",
+            "id": "tools.scenarios",
+            "kind": "button",
+            "label": "Scenarios…",
+            "mnemonic": "E"
+          },
+          {
+            "children": [
+              {
+                "command": "grid.trace-precedents",
+                "id": "tools.formula-auditing.trace-precedents",
+                "kind": "button",
+                "label": "Trace Precedents",
+                "mnemonic": "T"
+              },
+              {
+                "command": "grid.trace-dependents",
+                "id": "tools.formula-auditing.trace-dependents",
+                "kind": "button",
+                "label": "Trace Dependents",
+                "mnemonic": "D"
+              },
+              {
+                "id": "tools.formula-auditing.trace-error",
+                "kind": "button",
+                "label": "Trace Error",
+                "mnemonic": "E",
+                "unavailable": {
+                  "owner": "dc-xsjc1",
+                  "reason": "DNA Calc does not have this yet."
+                }
+              },
+              {
+                "command": "grid.clear-traces",
+                "id": "tools.formula-auditing.remove-all-arrows",
+                "kind": "button",
+                "label": "Remove All Arrows",
+                "mnemonic": "A"
+              },
+              {
+                "id": "tools.formula-auditing.line-1",
+                "kind": "separator"
+              },
+              {
+                "id": "tools.formula-auditing.evaluate-formula",
+                "kind": "button",
+                "label": "Evaluate Formula",
+                "mnemonic": "F",
+                "unavailable": {
+                  "owner": "dc-xsjc1",
+                  "reason": "DNA Calc does not have this yet."
+                }
+              },
+              {
+                "id": "tools.formula-auditing.show-watch-window",
+                "kind": "button",
+                "label": "Show Watch Window",
+                "mnemonic": "W",
+                "unavailable": {
+                  "owner": "dc-xsjc1",
+                  "reason": "DNA Calc does not have this yet."
+                }
+              },
+              {
+                "command": "grid.toggle-formulas",
+                "id": "tools.formula-auditing.formula-auditing-mode",
+                "kind": "button",
+                "label": "Formula Auditing Mode",
+                "mnemonic": "M"
+              }
+            ],
+            "id": "tools.formula-auditing",
+            "kind": "menu",
+            "label": "Formula Auditing",
+            "mnemonic": "U"
+          },
+          {
+            "id": "tools.line-4",
+            "kind": "separator"
+          },
+          {
+            "children": [
+              {
+                "command": "macro.review",
+                "id": "tools.macro.macros",
+                "kind": "button",
+                "label": "Macros…",
+                "mnemonic": "M"
+              },
+              {
+                "id": "tools.macro.record-new-macro",
+                "kind": "button",
+                "label": "Record New Macro…",
+                "mnemonic": "R",
+                "unavailable": {
+                  "owner": "dc-xsjc1",
+                  "reason": "DNA Calc does not have this yet."
+                }
+              },
+              {
+                "id": "tools.macro.line-1",
+                "kind": "separator"
+              },
+              {
+                "id": "tools.macro.security",
+                "kind": "button",
+                "label": "Security…",
+                "mnemonic": "S",
+                "unavailable": {
+                  "owner": "dc-ketl7",
+                  "reason": "DNA Calc does not have this yet."
+                }
+              },
+              {
+                "id": "tools.macro.visual-basic-editor",
+                "kind": "button",
+                "label": "Visual Basic Editor",
+                "mnemonic": "V",
+                "unavailable": {
+                  "owner": "dc-ketl7",
+                  "reason": "DNA Calc does not have this yet."
+                }
+              }
+            ],
+            "id": "tools.macro",
+            "kind": "menu",
+            "label": "Macro",
+            "mnemonic": "M"
+          },
+          {
+            "id": "tools.add-ins",
+            "kind": "button",
+            "label": "Add-Ins…",
+            "mnemonic": "I",
+            "unavailable": {
+              "owner": "dc-flud4",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "id": "tools.autocorrect-options",
+            "kind": "button",
+            "label": "AutoCorrect Options…",
+            "mnemonic": "A",
+            "unavailable": {
+              "owner": "dc-xsjc1",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "id": "tools.line-5",
+            "kind": "separator"
+          },
+          {
+            "command": "arrange.open",
+            "id": "tools.customize",
+            "kind": "button",
+            "label": "Customize…",
+            "mnemonic": "C"
+          },
+          {
+            "id": "tools.options",
+            "kind": "button",
+            "label": "Options…",
+            "mnemonic": "O",
+            "unavailable": {
+              "owner": "dc-xsjc1",
+              "reason": "DNA Calc does not have this yet."
+            }
+          }
+        ],
+        "id": "tools",
+        "kind": "menu",
+        "label": "Tools",
+        "mnemonic": "T"
+      },
+      {
+        "children": [
+          {
+            "command": "classic.sort",
+            "id": "data.sort",
+            "kind": "button",
+            "label": "Sort…",
+            "mnemonic": "S"
+          },
+          {
+            "children": [
+              {
+                "command": "grid.toggle-filter",
+                "id": "data.filter.autofilter",
+                "kind": "button",
+                "label": "AutoFilter",
+                "mnemonic": "F"
+              },
+              {
+                "id": "data.filter.show-all",
+                "kind": "button",
+                "label": "Show All",
+                "mnemonic": "S",
+                "unavailable": {
+                  "owner": "dc-xsjc1",
+                  "reason": "DNA Calc does not have this yet."
+                }
+              },
+              {
+                "id": "data.filter.advanced-filter",
+                "kind": "button",
+                "label": "Advanced Filter…",
+                "mnemonic": "A",
+                "unavailable": {
+                  "owner": "dc-umo87",
+                  "reason": "DNA Calc does not have this yet."
+                }
+              }
+            ],
+            "id": "data.filter",
+            "kind": "menu",
+            "label": "Filter",
+            "mnemonic": "F"
+          },
+          {
+            "id": "data.form",
+            "kind": "button",
+            "label": "Form…",
+            "mnemonic": "O",
+            "unavailable": {
+              "owner": "dc-xsjc1",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "id": "data.subtotals",
+            "kind": "button",
+            "label": "Subtotals…",
+            "mnemonic": "B",
+            "unavailable": {
+              "owner": "dc-xsjc1",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "command": "classic.data-validation",
+            "id": "data.validation",
+            "kind": "button",
+            "label": "Validation…",
+            "mnemonic": "L"
+          },
+          {
+            "id": "data.line-1",
+            "kind": "separator"
+          },
+          {
+            "id": "data.table",
+            "kind": "button",
+            "label": "Table…",
+            "mnemonic": "T",
+            "unavailable": {
+              "owner": "dc-xsjc1",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "id": "data.text-to-columns",
+            "kind": "button",
+            "label": "Text to Columns…",
+            "mnemonic": "E",
+            "unavailable": {
+              "owner": "dc-xsjc1",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "id": "data.consolidate",
+            "kind": "button",
+            "label": "Consolidate…",
+            "mnemonic": "N",
+            "unavailable": {
+              "owner": "dc-xsjc1",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "children": [
+              {
+                "command": "grid.hide-detail",
+                "id": "data.group-and-outline.hide-detail",
+                "kind": "button",
+                "label": "Hide Detail",
+                "mnemonic": "H"
+              },
+              {
+                "command": "grid.show-detail",
+                "id": "data.group-and-outline.show-detail",
+                "kind": "button",
+                "label": "Show Detail",
+                "mnemonic": "S"
+              },
+              {
+                "id": "data.group-and-outline.line-1",
+                "kind": "separator"
+              },
+              {
+                "command": "grid.group",
+                "id": "data.group-and-outline.group",
+                "kind": "button",
+                "label": "Group…",
+                "mnemonic": "G"
+              },
+              {
+                "command": "grid.ungroup",
+                "id": "data.group-and-outline.ungroup",
+                "kind": "button",
+                "label": "Ungroup…",
+                "mnemonic": "U"
+              },
+              {
+                "id": "data.group-and-outline.auto-outline",
+                "kind": "button",
+                "label": "Auto Outline",
+                "mnemonic": "A",
+                "unavailable": {
+                  "owner": "dc-xsjc1",
+                  "reason": "DNA Calc does not have this yet."
+                }
+              },
+              {
+                "id": "data.group-and-outline.clear-outline",
+                "kind": "button",
+                "label": "Clear Outline",
+                "mnemonic": "C",
+                "unavailable": {
+                  "owner": "dc-xsjc1",
+                  "reason": "DNA Calc does not have this yet."
+                }
+              }
+            ],
+            "id": "data.group-and-outline",
+            "kind": "menu",
+            "label": "Group and Outline",
+            "mnemonic": "G"
+          },
+          {
+            "id": "data.line-2",
+            "kind": "separator"
+          },
+          {
+            "id": "data.pivottable-and-pivotchart-report",
+            "kind": "button",
+            "label": "PivotTable and PivotChart Report…",
+            "mnemonic": "P",
+            "unavailable": {
+              "owner": "dc-8wp",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "id": "data.import-external-data",
+            "kind": "button",
+            "label": "Import External Data",
+            "mnemonic": "D",
+            "unavailable": {
+              "owner": "dc-xsjc1",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "children": [
+              {
+                "command": "classic.create-table",
+                "id": "data.list.create-list",
+                "kind": "button",
+                "label": "Create List…",
+                "mnemonic": "C"
+              }
+            ],
+            "id": "data.list",
+            "kind": "menu",
+            "label": "List",
+            "mnemonic": "I"
+          },
+          {
+            "id": "data.refresh-data",
+            "kind": "button",
+            "label": "Refresh Data",
+            "mnemonic": "R",
+            "unavailable": {
+              "owner": "dc-8wp",
+              "reason": "DNA Calc does not have this yet."
+            }
+          }
+        ],
+        "id": "data",
+        "kind": "menu",
+        "label": "Data",
+        "mnemonic": "D"
+      },
+      {
+        "children": [
+          {
+            "id": "window.new-window",
+            "kind": "button",
+            "label": "New Window",
+            "mnemonic": "N",
+            "unavailable": {
+              "owner": "dc-p3rg9",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "id": "window.arrange",
+            "kind": "button",
+            "label": "Arrange…",
+            "mnemonic": "A",
+            "unavailable": {
+              "owner": "dc-p3rg9",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "id": "window.line-1",
+            "kind": "separator"
+          },
+          {
+            "id": "window.hide",
+            "kind": "button",
+            "label": "Hide",
+            "mnemonic": "H",
+            "unavailable": {
+              "owner": "dc-p3rg9",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "id": "window.unhide",
+            "kind": "button",
+            "label": "Unhide…",
+            "mnemonic": "U",
+            "unavailable": {
+              "owner": "dc-p3rg9",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "id": "window.line-2",
+            "kind": "separator"
+          },
+          {
+            "id": "window.split",
+            "kind": "button",
+            "label": "Split",
+            "mnemonic": "S",
+            "unavailable": {
+              "owner": "dc-p3rg9",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "command": "grid.freeze-panes",
+            "id": "window.freeze-panes",
+            "kind": "toggle",
+            "label": "Freeze Panes",
+            "mnemonic": "F"
+          },
+          {
+            "id": "window.line-3",
+            "kind": "separator"
+          },
+          {
+            "id": "window.open-windows",
+            "kind": "button",
+            "label": "Open Windows",
+            "mnemonic": "O",
+            "unavailable": {
+              "owner": "dc-p3rg9",
+              "reason": "A window shows one workbook, so there is no other to go to."
+            }
+          }
+        ],
+        "id": "window",
+        "kind": "menu",
+        "label": "Window",
+        "mnemonic": "W"
+      },
+      {
+        "children": [
+          {
+            "command": "shell.help",
+            "icon": "help",
+            "id": "help.dna-calc-help",
+            "kind": "button",
+            "label": "DNA Calc Help",
+            "mnemonic": "H"
+          },
+          {
+            "command": "shell.help",
+            "id": "help.keyboard-shortcuts",
+            "kind": "button",
+            "label": "Keyboard Shortcuts",
+            "mnemonic": "K"
+          },
+          {
+            "id": "help.line-1",
+            "kind": "separator"
+          },
+          {
+            "id": "help.about-dna-calc",
+            "kind": "button",
+            "label": "About DNA Calc",
+            "mnemonic": "A",
+            "unavailable": {
+              "owner": "dc-xsjc1",
+              "reason": "DNA Calc does not have this yet."
+            }
+          }
+        ],
+        "id": "help",
+        "kind": "menu",
+        "label": "Help",
+        "mnemonic": "H"
+      }
+    ],
+    "sheet_tabs": true,
+    "status": [
+      "application-status",
+      "mode",
+      "grouped-sheets",
+      "clipboard",
+      "notice",
+      "calculation",
+      "aggregates",
+      "flags"
+    ],
+    "toolbars": [
+      {
+        "id": "standard",
+        "items": [
+          {
+            "command": "file.new",
+            "icon": "new",
+            "id": "standard.new",
+            "kind": "button",
+            "label": "New"
+          },
+          {
+            "command": "file.open",
+            "icon": "open",
+            "id": "standard.open",
+            "kind": "button",
+            "label": "Open"
+          },
+          {
+            "command": "file.save",
+            "icon": "save",
+            "id": "standard.save",
+            "kind": "button",
+            "label": "Save"
+          },
+          {
+            "id": "standard.line-1",
+            "kind": "separator"
+          },
+          {
+            "command": "classic.print-preview",
+            "icon": "print",
+            "id": "standard.print",
+            "kind": "button",
+            "label": "Print"
+          },
+          {
+            "command": "classic.print-preview",
+            "icon": "print-preview",
+            "id": "standard.print-preview",
+            "kind": "button",
+            "label": "Print Preview"
+          },
+          {
+            "id": "standard.line-2",
+            "kind": "separator"
+          },
+          {
+            "icon": "spelling",
+            "id": "standard.spelling",
+            "kind": "button",
+            "label": "Spelling",
+            "unavailable": {
+              "owner": "dc-xsjc1",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "id": "standard.line-3",
+            "kind": "separator"
+          },
+          {
+            "command": "classic.cut-cells",
+            "icon": "cut",
+            "id": "standard.cut",
+            "kind": "button",
+            "label": "Cut"
+          },
+          {
+            "command": "classic.copy-cells",
+            "icon": "copy",
+            "id": "standard.copy",
+            "kind": "button",
+            "label": "Copy"
+          },
+          {
+            "children": [
+              {
+                "command": "classic.paste-formulas",
+                "id": "standard.paste.formulas",
+                "kind": "button",
+                "label": "Formulas"
+              },
+              {
+                "command": "classic.paste-values",
+                "id": "standard.paste.values",
+                "kind": "button",
+                "label": "Values"
+              },
+              {
+                "command": "classic.paste-no-borders",
+                "id": "standard.paste.no-borders",
+                "kind": "button",
+                "label": "No Borders"
+              },
+              {
+                "command": "classic.paste-transpose",
+                "id": "standard.paste.transpose",
+                "kind": "button",
+                "label": "Transpose"
+              },
+              {
+                "command": "classic.paste-link",
+                "id": "standard.paste.paste-link",
+                "kind": "button",
+                "label": "Paste Link"
+              },
+              {
+                "id": "standard.paste.line-1",
+                "kind": "separator"
+              },
+              {
+                "command": "classic.paste-special",
+                "id": "standard.paste.paste-special",
+                "kind": "button",
+                "label": "Paste Special…"
+              }
+            ],
+            "command": "classic.paste-all",
+            "icon": "paste",
+            "id": "standard.paste",
+            "kind": "split",
+            "label": "Paste"
+          },
+          {
+            "command": "classic.format-painter",
+            "icon": "format-painter",
+            "id": "standard.format-painter",
+            "kind": "button",
+            "label": "Format Painter"
+          },
+          {
+            "id": "standard.line-4",
+            "kind": "separator"
+          },
+          {
+            "command": "edit.undo",
+            "icon": "undo",
+            "id": "standard.undo",
+            "kind": "button",
+            "label": "Undo"
+          },
+          {
+            "command": "edit.redo",
+            "icon": "redo",
+            "id": "standard.redo",
+            "kind": "button",
+            "label": "Redo"
+          },
+          {
+            "id": "standard.line-5",
+            "kind": "separator"
+          },
+          {
+            "command": "classic.hyperlink",
+            "icon": "hyperlink",
+            "id": "standard.insert-hyperlink",
+            "kind": "button",
+            "label": "Insert Hyperlink"
+          },
+          {
+            "command": "grid.auto-sum",
+            "icon": "auto-sum",
+            "id": "standard.autosum",
+            "kind": "button",
+            "label": "AutoSum"
+          },
+          {
+            "command": "classic.sort-ascending",
+            "icon": "sort-ascending",
+            "id": "standard.sort-ascending",
+            "kind": "button",
+            "label": "Sort Ascending"
+          },
+          {
+            "command": "classic.sort-descending",
+            "icon": "sort-descending",
+            "id": "standard.sort-descending",
+            "kind": "button",
+            "label": "Sort Descending"
+          },
+          {
+            "id": "standard.line-6",
+            "kind": "separator"
+          },
+          {
+            "icon": "chart",
+            "id": "standard.chart-wizard",
+            "kind": "button",
+            "label": "Chart Wizard",
+            "unavailable": {
+              "owner": "dc-xsjc1",
+              "reason": "DNA Calc does not have this yet."
+            }
+          },
+          {
+            "id": "standard.line-7",
+            "kind": "separator"
+          },
+          {
+            "choices": [
+              {
+                "label": "200%",
+                "value": 200
+              },
+              {
+                "label": "100%",
+                "value": 100
+              },
+              {
+                "label": "75%",
+                "value": 75
+              },
+              {
+                "label": "50%",
+                "value": 50
+              },
+              {
+                "label": "25%",
+                "value": 25
+              }
+            ],
+            "command": "grid.zoom",
+            "id": "standard.zoom",
+            "kind": "combo",
+            "label": "Zoom"
+          },
+          {
+            "command": "shell.help",
+            "icon": "help",
+            "id": "standard.dna-calc-help",
+            "kind": "button",
+            "label": "DNA Calc Help"
+          }
+        ],
+        "label": "Standard"
+      },
+      {
+        "id": "formatting",
+        "items": [
+          {
+            "choices": [
+              {
+                "label": "Aptos Narrow",
+                "value": "Aptos Narrow"
+              },
+              {
+                "label": "Arial",
+                "value": "Arial"
+              },
+              {
+                "label": "Arial Black",
+                "value": "Arial Black"
+              },
+              {
+                "label": "Arial Narrow",
+                "value": "Arial Narrow"
+              },
+              {
+                "label": "Calibri",
+                "value": "Calibri"
+              },
+              {
+                "label": "Cambria",
+                "value": "Cambria"
+              },
+              {
+                "label": "Consolas",
+                "value": "Consolas"
+              },
+              {
+                "label": "Courier New",
+                "value": "Courier New"
+              },
+              {
+                "label": "Georgia",
+                "value": "Georgia"
+              },
+              {
+                "label": "Segoe UI",
+                "value": "Segoe UI"
+              },
+              {
+                "label": "Tahoma",
+                "value": "Tahoma"
+              },
+              {
+                "label": "Times New Roman",
+                "value": "Times New Roman"
+              },
+              {
+                "label": "Trebuchet MS",
+                "value": "Trebuchet MS"
+              },
+              {
+                "label": "Verdana",
+                "value": "Verdana"
+              }
+            ],
+            "command": "grid.font-name",
+            "id": "formatting.font",
+            "kind": "combo",
+            "label": "Font"
+          },
+          {
+            "choices": [
+              {
+                "label": "8",
+                "value": "8"
+              },
+              {
+                "label": "9",
+                "value": "9"
+              },
+              {
+                "label": "10",
+                "value": "10"
+              },
+              {
+                "label": "11",
+                "value": "11"
+              },
+              {
+                "label": "12",
+                "value": "12"
+              },
+              {
+                "label": "14",
+                "value": "14"
+              },
+              {
+                "label": "16",
+                "value": "16"
+              },
+              {
+                "label": "18",
+                "value": "18"
+              },
+              {
+                "label": "20",
+                "value": "20"
+              },
+              {
+                "label": "22",
+                "value": "22"
+              },
+              {
+                "label": "24",
+                "value": "24"
+              },
+              {
+                "label": "26",
+                "value": "26"
+              },
+              {
+                "label": "28",
+                "value": "28"
+              },
+              {
+                "label": "36",
+                "value": "36"
+              },
+              {
+                "label": "48",
+                "value": "48"
+              },
+              {
+                "label": "72",
+                "value": "72"
+              }
+            ],
+            "command": "grid.font-size",
+            "id": "formatting.font-size",
+            "kind": "combo",
+            "label": "Font Size"
+          },
+          {
+            "id": "formatting.line-1",
+            "kind": "separator"
+          },
+          {
+            "command": "grid.bold",
+            "icon": "bold",
+            "id": "formatting.bold",
+            "kind": "toggle",
+            "label": "Bold"
+          },
+          {
+            "command": "grid.italic",
+            "icon": "italic",
+            "id": "formatting.italic",
+            "kind": "toggle",
+            "label": "Italic"
+          },
+          {
+            "command": "grid.underline",
+            "icon": "underline",
+            "id": "formatting.underline",
+            "kind": "toggle",
+            "label": "Underline"
+          },
+          {
+            "id": "formatting.line-2",
+            "kind": "separator"
+          },
+          {
+            "command": "grid.align-left",
+            "icon": "align-left",
+            "id": "formatting.align-left",
+            "kind": "toggle",
+            "label": "Align Left"
+          },
+          {
+            "command": "grid.align-center",
+            "icon": "align-center",
+            "id": "formatting.center",
+            "kind": "toggle",
+            "label": "Center"
+          },
+          {
+            "command": "grid.align-right",
+            "icon": "align-right",
+            "id": "formatting.align-right",
+            "kind": "toggle",
+            "label": "Align Right"
+          },
+          {
+            "command": "classic.merge-center",
+            "icon": "merge-center",
+            "id": "formatting.merge-and-center",
+            "kind": "button",
+            "label": "Merge and Center"
+          },
+          {
+            "id": "formatting.line-3",
+            "kind": "separator"
+          },
+          {
+            "command": "grid.currency-style",
+            "icon": "currency",
+            "id": "formatting.currency-style",
+            "kind": "button",
+            "label": "Currency Style"
+          },
+          {
+            "command": "grid.format-percentage",
+            "icon": "percent",
+            "id": "formatting.percent-style",
+            "kind": "button",
+            "label": "Percent Style"
+          },
+          {
+            "command": "grid.comma-style",
+            "icon": "comma",
+            "id": "formatting.comma-style",
+            "kind": "button",
+            "label": "Comma Style"
+          },
+          {
+            "command": "grid.increase-decimal",
+            "icon": "increase-decimal",
+            "id": "formatting.increase-decimal",
+            "kind": "button",
+            "label": "Increase Decimal"
+          },
+          {
+            "command": "grid.decrease-decimal",
+            "icon": "decrease-decimal",
+            "id": "formatting.decrease-decimal",
+            "kind": "button",
+            "label": "Decrease Decimal"
+          },
+          {
+            "id": "formatting.line-4",
+            "kind": "separator"
+          },
+          {
+            "command": "grid.decrease-indent",
+            "icon": "decrease-indent",
+            "id": "formatting.decrease-indent",
+            "kind": "button",
+            "label": "Decrease Indent"
+          },
+          {
+            "command": "grid.increase-indent",
+            "icon": "increase-indent",
+            "id": "formatting.increase-indent",
+            "kind": "button",
+            "label": "Increase Indent"
+          },
+          {
+            "id": "formatting.line-5",
+            "kind": "separator"
+          },
+          {
+            "children": [
+              {
+                "command": "grid.no-border",
+                "icon": "border-none",
+                "id": "formatting.borders.no-border",
+                "kind": "button",
+                "label": "No Border"
+              },
+              {
+                "command": "grid.bottom-border",
+                "icon": "border-bottom",
+                "id": "formatting.borders.bottom-border",
+                "kind": "button",
+                "label": "Bottom Border"
+              },
+              {
+                "command": "grid.double-bottom-border",
+                "icon": "border-double-bottom",
+                "id": "formatting.borders.bottom-double-border",
+                "kind": "button",
+                "label": "Bottom Double Border"
+              },
+              {
+                "command": "grid.left-border",
+                "icon": "border-left",
+                "id": "formatting.borders.left-border",
+                "kind": "button",
+                "label": "Left Border"
+              },
+              {
+                "command": "grid.right-border",
+                "icon": "border-right",
+                "id": "formatting.borders.right-border",
+                "kind": "button",
+                "label": "Right Border"
+              },
+              {
+                "command": "grid.thick-bottom-border",
+                "icon": "border-thick-bottom",
+                "id": "formatting.borders.thick-bottom-border",
+                "kind": "button",
+                "label": "Thick Bottom Border"
+              },
+              {
+                "command": "grid.top-bottom-border",
+                "icon": "border-top-bottom",
+                "id": "formatting.borders.top-and-bottom-border",
+                "kind": "button",
+                "label": "Top and Bottom Border"
+              },
+              {
+                "command": "grid.top-double-bottom-border",
+                "icon": "border-top-double-bottom",
+                "id": "formatting.borders.top-and-double-bottom-border",
+                "kind": "button",
+                "label": "Top and Double Bottom Border"
+              },
+              {
+                "command": "grid.top-thick-bottom-border",
+                "icon": "border-top-thick-bottom",
+                "id": "formatting.borders.top-and-thick-bottom-border",
+                "kind": "button",
+                "label": "Top and Thick Bottom Border"
+              },
+              {
+                "command": "grid.all-borders",
+                "icon": "border-all",
+                "id": "formatting.borders.all-borders",
+                "kind": "button",
+                "label": "All Borders"
+              },
+              {
+                "command": "grid.outline-border",
+                "icon": "border-outside",
+                "id": "formatting.borders.outside-borders",
+                "kind": "button",
+                "label": "Outside Borders"
+              },
+              {
+                "command": "grid.thick-outside-borders",
+                "icon": "border-thick-outside",
+                "id": "formatting.borders.thick-box-border",
+                "kind": "button",
+                "label": "Thick Box Border"
+              }
+            ],
+            "command": "grid.bottom-border",
+            "icon": "border-bottom",
+            "id": "formatting.borders",
+            "kind": "split",
+            "label": "Borders"
+          },
+          {
+            "args": "#FFFF00",
+            "children": [
+              {
+                "args": "automatic",
+                "command": "grid.fill-color",
+                "id": "formatting.fill-color.no-fill",
+                "kind": "button",
+                "label": "No Fill"
+              },
+              {
+                "args": "#000000",
+                "command": "grid.fill-color",
+                "icon": "#000000",
+                "id": "formatting.fill-color.black",
+                "kind": "button",
+                "label": "Black"
+              },
+              {
+                "args": "#993300",
+                "command": "grid.fill-color",
+                "icon": "#993300",
+                "id": "formatting.fill-color.brown",
+                "kind": "button",
+                "label": "Brown"
+              },
+              {
+                "args": "#333300",
+                "command": "grid.fill-color",
+                "icon": "#333300",
+                "id": "formatting.fill-color.olive-green",
+                "kind": "button",
+                "label": "Olive Green"
+              },
+              {
+                "args": "#003300",
+                "command": "grid.fill-color",
+                "icon": "#003300",
+                "id": "formatting.fill-color.dark-green",
+                "kind": "button",
+                "label": "Dark Green"
+              },
+              {
+                "args": "#003366",
+                "command": "grid.fill-color",
+                "icon": "#003366",
+                "id": "formatting.fill-color.dark-teal",
+                "kind": "button",
+                "label": "Dark Teal"
+              },
+              {
+                "args": "#000080",
+                "command": "grid.fill-color",
+                "icon": "#000080",
+                "id": "formatting.fill-color.dark-blue",
+                "kind": "button",
+                "label": "Dark Blue"
+              },
+              {
+                "args": "#333399",
+                "command": "grid.fill-color",
+                "icon": "#333399",
+                "id": "formatting.fill-color.indigo",
+                "kind": "button",
+                "label": "Indigo"
+              },
+              {
+                "args": "#333333",
+                "command": "grid.fill-color",
+                "icon": "#333333",
+                "id": "formatting.fill-color.gray-80",
+                "kind": "button",
+                "label": "Gray-80%"
+              },
+              {
+                "args": "#800000",
+                "command": "grid.fill-color",
+                "icon": "#800000",
+                "id": "formatting.fill-color.dark-red",
+                "kind": "button",
+                "label": "Dark Red"
+              },
+              {
+                "args": "#FF6600",
+                "command": "grid.fill-color",
+                "icon": "#FF6600",
+                "id": "formatting.fill-color.orange",
+                "kind": "button",
+                "label": "Orange"
+              },
+              {
+                "args": "#808000",
+                "command": "grid.fill-color",
+                "icon": "#808000",
+                "id": "formatting.fill-color.dark-yellow",
+                "kind": "button",
+                "label": "Dark Yellow"
+              },
+              {
+                "args": "#008000",
+                "command": "grid.fill-color",
+                "icon": "#008000",
+                "id": "formatting.fill-color.green",
+                "kind": "button",
+                "label": "Green"
+              },
+              {
+                "args": "#008080",
+                "command": "grid.fill-color",
+                "icon": "#008080",
+                "id": "formatting.fill-color.teal",
+                "kind": "button",
+                "label": "Teal"
+              },
+              {
+                "args": "#0000FF",
+                "command": "grid.fill-color",
+                "icon": "#0000FF",
+                "id": "formatting.fill-color.blue",
+                "kind": "button",
+                "label": "Blue"
+              },
+              {
+                "args": "#666699",
+                "command": "grid.fill-color",
+                "icon": "#666699",
+                "id": "formatting.fill-color.blue-gray",
+                "kind": "button",
+                "label": "Blue-Gray"
+              },
+              {
+                "args": "#808080",
+                "command": "grid.fill-color",
+                "icon": "#808080",
+                "id": "formatting.fill-color.gray-50",
+                "kind": "button",
+                "label": "Gray-50%"
+              },
+              {
+                "args": "#FF0000",
+                "command": "grid.fill-color",
+                "icon": "#FF0000",
+                "id": "formatting.fill-color.red",
+                "kind": "button",
+                "label": "Red"
+              },
+              {
+                "args": "#FF9900",
+                "command": "grid.fill-color",
+                "icon": "#FF9900",
+                "id": "formatting.fill-color.light-orange",
+                "kind": "button",
+                "label": "Light Orange"
+              },
+              {
+                "args": "#99CC00",
+                "command": "grid.fill-color",
+                "icon": "#99CC00",
+                "id": "formatting.fill-color.lime",
+                "kind": "button",
+                "label": "Lime"
+              },
+              {
+                "args": "#339966",
+                "command": "grid.fill-color",
+                "icon": "#339966",
+                "id": "formatting.fill-color.sea-green",
+                "kind": "button",
+                "label": "Sea Green"
+              },
+              {
+                "args": "#33CCCC",
+                "command": "grid.fill-color",
+                "icon": "#33CCCC",
+                "id": "formatting.fill-color.aqua",
+                "kind": "button",
+                "label": "Aqua"
+              },
+              {
+                "args": "#3366FF",
+                "command": "grid.fill-color",
+                "icon": "#3366FF",
+                "id": "formatting.fill-color.light-blue",
+                "kind": "button",
+                "label": "Light Blue"
+              },
+              {
+                "args": "#800080",
+                "command": "grid.fill-color",
+                "icon": "#800080",
+                "id": "formatting.fill-color.violet",
+                "kind": "button",
+                "label": "Violet"
+              },
+              {
+                "args": "#969696",
+                "command": "grid.fill-color",
+                "icon": "#969696",
+                "id": "formatting.fill-color.gray-40",
+                "kind": "button",
+                "label": "Gray-40%"
+              },
+              {
+                "args": "#FF00FF",
+                "command": "grid.fill-color",
+                "icon": "#FF00FF",
+                "id": "formatting.fill-color.pink",
+                "kind": "button",
+                "label": "Pink"
+              },
+              {
+                "args": "#FFCC00",
+                "command": "grid.fill-color",
+                "icon": "#FFCC00",
+                "id": "formatting.fill-color.gold",
+                "kind": "button",
+                "label": "Gold"
+              },
+              {
+                "args": "#FFFF00",
+                "command": "grid.fill-color",
+                "icon": "#FFFF00",
+                "id": "formatting.fill-color.yellow",
+                "kind": "button",
+                "label": "Yellow"
+              },
+              {
+                "args": "#00FF00",
+                "command": "grid.fill-color",
+                "icon": "#00FF00",
+                "id": "formatting.fill-color.bright-green",
+                "kind": "button",
+                "label": "Bright Green"
+              },
+              {
+                "args": "#00FFFF",
+                "command": "grid.fill-color",
+                "icon": "#00FFFF",
+                "id": "formatting.fill-color.turquoise",
+                "kind": "button",
+                "label": "Turquoise"
+              },
+              {
+                "args": "#00CCFF",
+                "command": "grid.fill-color",
+                "icon": "#00CCFF",
+                "id": "formatting.fill-color.sky-blue",
+                "kind": "button",
+                "label": "Sky Blue"
+              },
+              {
+                "args": "#993366",
+                "command": "grid.fill-color",
+                "icon": "#993366",
+                "id": "formatting.fill-color.plum",
+                "kind": "button",
+                "label": "Plum"
+              },
+              {
+                "args": "#C0C0C0",
+                "command": "grid.fill-color",
+                "icon": "#C0C0C0",
+                "id": "formatting.fill-color.gray-25",
+                "kind": "button",
+                "label": "Gray-25%"
+              },
+              {
+                "args": "#FF99CC",
+                "command": "grid.fill-color",
+                "icon": "#FF99CC",
+                "id": "formatting.fill-color.rose",
+                "kind": "button",
+                "label": "Rose"
+              },
+              {
+                "args": "#FFCC99",
+                "command": "grid.fill-color",
+                "icon": "#FFCC99",
+                "id": "formatting.fill-color.tan",
+                "kind": "button",
+                "label": "Tan"
+              },
+              {
+                "args": "#FFFF99",
+                "command": "grid.fill-color",
+                "icon": "#FFFF99",
+                "id": "formatting.fill-color.light-yellow",
+                "kind": "button",
+                "label": "Light Yellow"
+              },
+              {
+                "args": "#CCFFCC",
+                "command": "grid.fill-color",
+                "icon": "#CCFFCC",
+                "id": "formatting.fill-color.light-green",
+                "kind": "button",
+                "label": "Light Green"
+              },
+              {
+                "args": "#CCFFFF",
+                "command": "grid.fill-color",
+                "icon": "#CCFFFF",
+                "id": "formatting.fill-color.light-turquoise",
+                "kind": "button",
+                "label": "Light Turquoise"
+              },
+              {
+                "args": "#99CCFF",
+                "command": "grid.fill-color",
+                "icon": "#99CCFF",
+                "id": "formatting.fill-color.pale-blue",
+                "kind": "button",
+                "label": "Pale Blue"
+              },
+              {
+                "args": "#CC99FF",
+                "command": "grid.fill-color",
+                "icon": "#CC99FF",
+                "id": "formatting.fill-color.lavender",
+                "kind": "button",
+                "label": "Lavender"
+              },
+              {
+                "args": "#FFFFFF",
+                "command": "grid.fill-color",
+                "icon": "#FFFFFF",
+                "id": "formatting.fill-color.white",
+                "kind": "button",
+                "label": "White"
+              }
+            ],
+            "command": "grid.fill-color",
+            "icon": "fill-color",
+            "id": "formatting.fill-color",
+            "kind": "split",
+            "label": "Fill Color"
+          },
+          {
+            "args": "#FF0000",
+            "children": [
+              {
+                "args": "automatic",
+                "command": "grid.font-color",
+                "id": "formatting.font-color.automatic",
+                "kind": "button",
+                "label": "Automatic"
+              },
+              {
+                "args": "#000000",
+                "command": "grid.font-color",
+                "icon": "#000000",
+                "id": "formatting.font-color.black",
+                "kind": "button",
+                "label": "Black"
+              },
+              {
+                "args": "#993300",
+                "command": "grid.font-color",
+                "icon": "#993300",
+                "id": "formatting.font-color.brown",
+                "kind": "button",
+                "label": "Brown"
+              },
+              {
+                "args": "#333300",
+                "command": "grid.font-color",
+                "icon": "#333300",
+                "id": "formatting.font-color.olive-green",
+                "kind": "button",
+                "label": "Olive Green"
+              },
+              {
+                "args": "#003300",
+                "command": "grid.font-color",
+                "icon": "#003300",
+                "id": "formatting.font-color.dark-green",
+                "kind": "button",
+                "label": "Dark Green"
+              },
+              {
+                "args": "#003366",
+                "command": "grid.font-color",
+                "icon": "#003366",
+                "id": "formatting.font-color.dark-teal",
+                "kind": "button",
+                "label": "Dark Teal"
+              },
+              {
+                "args": "#000080",
+                "command": "grid.font-color",
+                "icon": "#000080",
+                "id": "formatting.font-color.dark-blue",
+                "kind": "button",
+                "label": "Dark Blue"
+              },
+              {
+                "args": "#333399",
+                "command": "grid.font-color",
+                "icon": "#333399",
+                "id": "formatting.font-color.indigo",
+                "kind": "button",
+                "label": "Indigo"
+              },
+              {
+                "args": "#333333",
+                "command": "grid.font-color",
+                "icon": "#333333",
+                "id": "formatting.font-color.gray-80",
+                "kind": "button",
+                "label": "Gray-80%"
+              },
+              {
+                "args": "#800000",
+                "command": "grid.font-color",
+                "icon": "#800000",
+                "id": "formatting.font-color.dark-red",
+                "kind": "button",
+                "label": "Dark Red"
+              },
+              {
+                "args": "#FF6600",
+                "command": "grid.font-color",
+                "icon": "#FF6600",
+                "id": "formatting.font-color.orange",
+                "kind": "button",
+                "label": "Orange"
+              },
+              {
+                "args": "#808000",
+                "command": "grid.font-color",
+                "icon": "#808000",
+                "id": "formatting.font-color.dark-yellow",
+                "kind": "button",
+                "label": "Dark Yellow"
+              },
+              {
+                "args": "#008000",
+                "command": "grid.font-color",
+                "icon": "#008000",
+                "id": "formatting.font-color.green",
+                "kind": "button",
+                "label": "Green"
+              },
+              {
+                "args": "#008080",
+                "command": "grid.font-color",
+                "icon": "#008080",
+                "id": "formatting.font-color.teal",
+                "kind": "button",
+                "label": "Teal"
+              },
+              {
+                "args": "#0000FF",
+                "command": "grid.font-color",
+                "icon": "#0000FF",
+                "id": "formatting.font-color.blue",
+                "kind": "button",
+                "label": "Blue"
+              },
+              {
+                "args": "#666699",
+                "command": "grid.font-color",
+                "icon": "#666699",
+                "id": "formatting.font-color.blue-gray",
+                "kind": "button",
+                "label": "Blue-Gray"
+              },
+              {
+                "args": "#808080",
+                "command": "grid.font-color",
+                "icon": "#808080",
+                "id": "formatting.font-color.gray-50",
+                "kind": "button",
+                "label": "Gray-50%"
+              },
+              {
+                "args": "#FF0000",
+                "command": "grid.font-color",
+                "icon": "#FF0000",
+                "id": "formatting.font-color.red",
+                "kind": "button",
+                "label": "Red"
+              },
+              {
+                "args": "#FF9900",
+                "command": "grid.font-color",
+                "icon": "#FF9900",
+                "id": "formatting.font-color.light-orange",
+                "kind": "button",
+                "label": "Light Orange"
+              },
+              {
+                "args": "#99CC00",
+                "command": "grid.font-color",
+                "icon": "#99CC00",
+                "id": "formatting.font-color.lime",
+                "kind": "button",
+                "label": "Lime"
+              },
+              {
+                "args": "#339966",
+                "command": "grid.font-color",
+                "icon": "#339966",
+                "id": "formatting.font-color.sea-green",
+                "kind": "button",
+                "label": "Sea Green"
+              },
+              {
+                "args": "#33CCCC",
+                "command": "grid.font-color",
+                "icon": "#33CCCC",
+                "id": "formatting.font-color.aqua",
+                "kind": "button",
+                "label": "Aqua"
+              },
+              {
+                "args": "#3366FF",
+                "command": "grid.font-color",
+                "icon": "#3366FF",
+                "id": "formatting.font-color.light-blue",
+                "kind": "button",
+                "label": "Light Blue"
+              },
+              {
+                "args": "#800080",
+                "command": "grid.font-color",
+                "icon": "#800080",
+                "id": "formatting.font-color.violet",
+                "kind": "button",
+                "label": "Violet"
+              },
+              {
+                "args": "#969696",
+                "command": "grid.font-color",
+                "icon": "#969696",
+                "id": "formatting.font-color.gray-40",
+                "kind": "button",
+                "label": "Gray-40%"
+              },
+              {
+                "args": "#FF00FF",
+                "command": "grid.font-color",
+                "icon": "#FF00FF",
+                "id": "formatting.font-color.pink",
+                "kind": "button",
+                "label": "Pink"
+              },
+              {
+                "args": "#FFCC00",
+                "command": "grid.font-color",
+                "icon": "#FFCC00",
+                "id": "formatting.font-color.gold",
+                "kind": "button",
+                "label": "Gold"
+              },
+              {
+                "args": "#FFFF00",
+                "command": "grid.font-color",
+                "icon": "#FFFF00",
+                "id": "formatting.font-color.yellow",
+                "kind": "button",
+                "label": "Yellow"
+              },
+              {
+                "args": "#00FF00",
+                "command": "grid.font-color",
+                "icon": "#00FF00",
+                "id": "formatting.font-color.bright-green",
+                "kind": "button",
+                "label": "Bright Green"
+              },
+              {
+                "args": "#00FFFF",
+                "command": "grid.font-color",
+                "icon": "#00FFFF",
+                "id": "formatting.font-color.turquoise",
+                "kind": "button",
+                "label": "Turquoise"
+              },
+              {
+                "args": "#00CCFF",
+                "command": "grid.font-color",
+                "icon": "#00CCFF",
+                "id": "formatting.font-color.sky-blue",
+                "kind": "button",
+                "label": "Sky Blue"
+              },
+              {
+                "args": "#993366",
+                "command": "grid.font-color",
+                "icon": "#993366",
+                "id": "formatting.font-color.plum",
+                "kind": "button",
+                "label": "Plum"
+              },
+              {
+                "args": "#C0C0C0",
+                "command": "grid.font-color",
+                "icon": "#C0C0C0",
+                "id": "formatting.font-color.gray-25",
+                "kind": "button",
+                "label": "Gray-25%"
+              },
+              {
+                "args": "#FF99CC",
+                "command": "grid.font-color",
+                "icon": "#FF99CC",
+                "id": "formatting.font-color.rose",
+                "kind": "button",
+                "label": "Rose"
+              },
+              {
+                "args": "#FFCC99",
+                "command": "grid.font-color",
+                "icon": "#FFCC99",
+                "id": "formatting.font-color.tan",
+                "kind": "button",
+                "label": "Tan"
+              },
+              {
+                "args": "#FFFF99",
+                "command": "grid.font-color",
+                "icon": "#FFFF99",
+                "id": "formatting.font-color.light-yellow",
+                "kind": "button",
+                "label": "Light Yellow"
+              },
+              {
+                "args": "#CCFFCC",
+                "command": "grid.font-color",
+                "icon": "#CCFFCC",
+                "id": "formatting.font-color.light-green",
+                "kind": "button",
+                "label": "Light Green"
+              },
+              {
+                "args": "#CCFFFF",
+                "command": "grid.font-color",
+                "icon": "#CCFFFF",
+                "id": "formatting.font-color.light-turquoise",
+                "kind": "button",
+                "label": "Light Turquoise"
+              },
+              {
+                "args": "#99CCFF",
+                "command": "grid.font-color",
+                "icon": "#99CCFF",
+                "id": "formatting.font-color.pale-blue",
+                "kind": "button",
+                "label": "Pale Blue"
+              },
+              {
+                "args": "#CC99FF",
+                "command": "grid.font-color",
+                "icon": "#CC99FF",
+                "id": "formatting.font-color.lavender",
+                "kind": "button",
+                "label": "Lavender"
+              },
+              {
+                "args": "#FFFFFF",
+                "command": "grid.font-color",
+                "icon": "#FFFFFF",
+                "id": "formatting.font-color.white",
+                "kind": "button",
+                "label": "White"
+              }
+            ],
+            "command": "grid.font-color",
+            "icon": "font-color",
+            "id": "formatting.font-color",
+            "kind": "split",
+            "label": "Font Color"
+          }
+        ],
+        "label": "Formatting"
+      }
+    ]
+  },
+  "id": "custom.retro",
+  "name": "Retro",
+  "schema": "dna.view/1",
+  "stage": {
+    "block": "grid",
+    "id": "main"
+  }
+}

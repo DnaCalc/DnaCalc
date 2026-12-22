@@ -396,7 +396,7 @@ impl WorkbookAutomation {
                 revision: session.host().revision().get(),
                 options: SortOptions {
                     case_sensitive,
-                    custom_order: Vec::new(),
+                    custom_orders: Vec::new(),
                 },
             }))
         })?;

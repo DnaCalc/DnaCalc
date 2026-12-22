@@ -15536,8 +15536,8 @@ fn check_sort_at_outline_tile(summary_above: bool) {
 fn dc_971p_64__sort_options_only_compare_visible_keys_around_hidden_merges_and_arrays() {
     use calc_host::SortOptions;
     check_sort_with_hidden_labels("Off list", &[
-        SortOptions { case_sensitive: false, custom_order: vec!["High".into(), "Low".into()] },
-        SortOptions { case_sensitive: true, custom_order: vec![] },
+        SortOptions { case_sensitive: false, custom_orders: vec![vec!["High".into(), "Low".into()]] },
+        SortOptions { case_sensitive: true, custom_orders: vec![] },
     ]);
 }
 
@@ -20708,6 +20708,45 @@ fn dc_971p_37__color_refusals_keep_styles_criteria_and_visibility_atomic() {
     assert!(!denied.accepted(), "{denied:?}");
     assert_eq!(book.host().revision(), revision);
     assert_eq!(book.host().styles(), &styles);
+}
+
+/// A filter by a star in the form of [MS-XLSX] 2.2.4.5 is read, beside its fallback for older readers. Another filter
+/// in that form stays unread and as it was.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_q4i5y__a_filter_by_an_icon_of_excel_2010_is_read() {
+    let open = |choice: &str| {
+        let raw = format!(
+            "<autoFilter ref=\"A1:A4\"><filterColumn colId=\"0\"><mc:AlternateContent \
+             xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><mc:Choice Requires=\"x14\" \
+             xmlns:x14=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main\">{choice}</mc:Choice>\
+             <mc:Fallback><customFilters><customFilter val=\"\"/></customFilters></mc:Fallback>\
+             </mc:AlternateContent></filterColumn></autoFilter>"
+        );
+        let mut book = session(&package_with_part_from(
+            &calc_host::blank_package(),
+            "xl/worksheets/sheet1.xml",
+            |xml| xml.replace("</worksheet>", &format!("{raw}</worksheet>")),
+        ));
+        let sheet = book.host().sheets()[0].id();
+        let filter = book.host().model().definitions().auto_filter(sheet).cloned().unwrap();
+        assert!(enter(&mut book, at(sheet, "D1"), "42").accepted());
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved).unwrap();
+        (filter, part_text(&saved, "xl/worksheets/sheet1.xml").contains(&raw))
+    };
+    let (stars, _) = open("<x14:iconFilter iconSet=\"3Stars\" iconId=\"1\"/>");
+    assert!(!stars.unsupported);
+    assert_eq!(format!("{:?}", stars.columns), "{1: Icon { set: \"3Stars\", index: Some(1) }}");
+    for other in [
+        "<x14:iconFilter iconSet=\"NoIcons\" iconId=\"0\"/>",
+        "<x14:iconFilter iconSet=\"3Stars\"/>",
+        "<x14:customFilters><x14:customFilter val=\"1\"/></x14:customFilters>",
+        "",
+    ] {
+        let (filter, kept) = open(other);
+        assert!(filter.unsupported && kept, "{other}");
+    }
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -26732,7 +26771,7 @@ fn dc_971p_38__case_sensitive_ascii_uses_lowercase_first_and_restores_rows() {
             revision: book.host().revision().get(),
             options: SortOptions {
                 case_sensitive: true,
-                custom_order: Vec::new(),
+                custom_orders: Vec::new(),
             },
         }))
     };
@@ -26828,7 +26867,7 @@ fn dc_971p_38__custom_lists_use_exact_matches_secondary_keys_and_atomic_refusals
             revision: book.host().revision().get(),
             options: SortOptions {
                 case_sensitive: false,
-                custom_order,
+                custom_orders: vec![custom_order],
             },
         }))
     };
@@ -26917,7 +26956,7 @@ fn dc_971p_38__case_sort_keeps_digits_prefixes_z_and_value_kinds_in_order() {
         revision: book.host().revision().get(),
         options: SortOptions {
             case_sensitive: true,
-            custom_order: Vec::new(),
+            custom_orders: Vec::new(),
         },
     }));
     assert!(receipt.accepted(), "{receipt:?}");
@@ -28748,7 +28787,7 @@ fn dc_e5z5__chart_properties_preserve_rich_and_linked_titles_and_refuse_shared_o
         xml.replace("../charts/chart2.xml", "../charts/chart1.xml")
     });
     let protected = package_with_part_from(CHARTS, "xl/worksheets/sheet1.xml", |xml| {
-        xml.replace("</sheetData>", "</sheetData><sheetProtection sheet=\"1\"/>")
+        xml.replace("</sheetData>", "</sheetData><sheetProtection sheet=\"1\" objects=\"1\"/>")
     });
     let broken = package_with_part_from(CHARTS, "xl/charts/chart1.xml", |xml| {
         xml.replace(
