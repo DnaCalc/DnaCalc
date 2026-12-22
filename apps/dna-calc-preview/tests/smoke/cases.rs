@@ -22828,6 +22828,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic's View tab hides the headings and the formula bar and shows them again",
         actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Attr("[data-cell=B2]", "aria-selected", "true")),
             Action::Into("name-box", "C5"),
             Action::Keys("name-box", "\u{e007}"),
             Action::Wait(Check::Attr("[data-cell=C5]", "aria-selected", "true")),
