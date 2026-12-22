@@ -8,6 +8,7 @@ separators" off. The region's sign is a no-break space, but Excel turns it into 
 `1 234` typed with a plain space is a number, and typed with a no-break space it is text.
 
 - `f2.tsv`: value and format, what the cell shows, what F2 shows, and what Enter without a change leaves.
+- `f2-more.tsv`: the same for half seconds, fractions, text, TRUE and FALSE, more date patterns and more numbers.
 - `typed-percent.tsv`: what is typed in percent and other cells, with automatic percent entry on and off.
 - `pasted-percent.tsv`: the same kind of text pasted as a column.
 
@@ -22,6 +23,12 @@ separators" off. The region's sign is a no-break space, but Excel turns it into 
 - `0%` and the like show the value times 100 with up to 15 digits and `%`. `General%` and `0.0"%"` show the bare number.
 - Any other number shows 15 digits without its format, so Enter turns 1/3 into 0.333333333333333.
 - A number in a Text cell becomes text on Enter.
+- A fraction shows as its number (0.5). A mix such as `# ?/?%` shows the bare number, not a percentage.
+- Text shows as it is, with `'` in front only when the cell has one as its prefix or the text itself starts with one. Enter
+  reads the text again: `5` becomes 5, `TRUE` a Boolean, `=no` a formula. In a Text cell it stays, and TRUE becomes text.
+  A `%` is never added when the entry starts from F2.
+- Up to 1E+20 and from 1E-19 a number is written out if that takes few enough digits, else as 1E+21 or
+  1.23456789012345E-07; in a `0%` cell the same rule holds for the percentage.
 - Enter can change the number format too (column `format after`).
 
 ## Findings: typing in a percent cell, automatic percent entry on (Excel's default)

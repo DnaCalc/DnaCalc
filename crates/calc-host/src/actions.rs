@@ -35,13 +35,13 @@ pub struct SortKey {
     pub descending: bool,
 }
 
-/// Optional first-key custom order or bounded case-sensitive text keys.
+/// Optional custom orders or bounded case-sensitive text keys.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SortOptions {
     /// Whether case affects supported text comparisons.
     pub case_sensitive: bool,
-    /// Explicit text order for the first sort key. An empty list uses the default ordering.
-    pub custom_order: Vec<String>,
+    /// The texts of each sort key in their order, first key first. A missing or empty list uses the default ordering.
+    pub custom_orders: Vec<Vec<String>>,
 }
 
 /// Change to a worksheet or its tab.
@@ -3153,13 +3153,9 @@ fn value_order(
                 sort_arguments += 4;
             }
         } else {
-            let value = if index == 0 {
-                custom
-                    .as_ref()
-                    .map(|list| format!("IF(ISBLANK({range}),0,{xmatch}({range},{list},0))"))
-            } else {
-                None
-            }
+            let value = custom[index]
+                .as_ref()
+                .map(|list| format!("IF(ISBLANK({range}),0,{xmatch}({range},{list},0))"))
             .unwrap_or_else(|| format!("IFERROR({range},NA())"));
             formula.push_str(&format!(",{value},{direction}"));
             sort_arguments += 2;
@@ -3172,7 +3168,7 @@ fn value_order(
     let length = formula.encode_utf16().count();
     if length > 8192 {
         return Err(unavailable(
-            "case-sensitive keys beyond the formula-length limit",
+            "custom or case-sensitive keys beyond the formula-length limit",
         ));
     }
     // A hidden label can have unknown collation. Give each hidden text row
@@ -3503,10 +3499,10 @@ fn sort_option_keys(
     page: &crate::ProjectionPage,
     options: &SortOptions,
     participates: impl Fn(u32) -> bool,
-) -> Result<(Vec<usize>, Option<String>), String> {
+) -> Result<(Vec<usize>, Vec<Option<String>>), String> {
     let unavailable =
         |detail: &str| format!("Sorting {detail} is not modelled (dc-971p); nothing changed");
-    if options.case_sensitive && !options.custom_order.is_empty() {
+    if options.case_sensitive && options.custom_orders.iter().any(|order| !order.is_empty()) {
         return Err(unavailable("case-sensitive custom lists"));
     }
     let compared = || page.cells().iter().filter(|cell| participates(cell.at().row()));
@@ -3537,11 +3533,32 @@ fn sort_option_keys(
             }
         }
     }
-    let order = &options.custom_order;
-    if order.is_empty() {
-        return Ok((widths, None));
-    }
-    if keys[0].descending {
+    let lists = keys
+        .iter()
+        .enumerate()
+        .map(|(index, key)| match options.custom_orders.get(index) {
+            Some(order) if !order.is_empty() => {
+                custom_order_list(host, data, *key, page, order, &participates).map(Some)
+            }
+            _ => Ok(None),
+        })
+        .collect::<Result<_, _>>()?;
+    Ok((widths, lists))
+}
+
+/// A custom order as an array constant, once every compared text of its key is known to be in it.
+fn custom_order_list(
+    host: &HostState,
+    data: GridArea,
+    key: SortKey,
+    page: &crate::ProjectionPage,
+    order: &[String],
+    participates: impl Fn(u32) -> bool,
+) -> Result<String, String> {
+    let unavailable =
+        |detail: &str| format!("Sorting {detail} is not modelled (dc-971p); nothing changed");
+    let compared = || page.cells().iter().filter(|cell| participates(cell.at().row()));
+    if key.descending {
         return Err(
             "Reverse the custom list entries to reverse their order (dc-971p); nothing changed"
                 .into(),
@@ -3588,8 +3605,8 @@ fn sort_option_keys(
     }
     let range = format!(
         "{}:{}",
-        sort_label(keys[0].column, data.first().row()),
-        sort_label(keys[0].column, data.last().row())
+        sort_label(key.column, data.first().row()),
+        sort_label(key.column, data.last().row())
     );
     let ranks = evaluate(&format!("{xmatch}({range},{list},0)"))?;
     let calc_value::CoreRef::Array(ranks) = ranks.core_ref() else {
@@ -3598,7 +3615,7 @@ fn sort_option_keys(
     if ranks.shape().rows != data.row_count() as usize || ranks.shape().cols != 1 {
         return Err("The custom key returned an unexpected row count (dc-971p)".into());
     }
-    for cell in compared().filter(|c| c.at().column() == keys[0].column) {
+    for cell in compared().filter(|c| c.at().column() == key.column) {
         if matches!(cell.value(), crate::ProjectedValue::Empty) {
             continue;
         }
@@ -3613,10 +3630,10 @@ fn sort_option_keys(
                 matches!(v.core_ref(), calc_value::CoreRef::Number(n) if n >= 1.0 && n <= order.len() as f64)
             })
         {
-            return Err("Every nonblank first-key value must be text included in the custom list (dc-971p); nothing changed".into());
+            return Err("Every nonblank value of a column sorted by a custom list must be a text of that list (dc-971p); nothing changed".into());
         }
     }
-    Ok((widths, Some(list)))
+    Ok(list)
 }
 
 /// A measured function's name as a file writes its call (`_xlfn.XMATCH`), from the catalogue.

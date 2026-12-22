@@ -205,6 +205,7 @@ fn dc_7z17s__what_the_list_allows_succeeds_and_the_rest_is_refused() {
         keys: vec![RowSort { column: 0, descending: false }],
         header: false,
         case_sensitive: false,
+        orders: Vec::new(),
     };
     let insert = |shift| ModelChange::InsertCells { selected: one(sheet, 6, 6), shift };
     let delete = |shift| ModelChange::DeleteCells { selected: one(sheet, 6, 6), shift };

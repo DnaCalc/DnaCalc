@@ -389,6 +389,7 @@ fn selected_autofill(
     host: &calc_host::HostState,
     area: GridArea,
     down: bool,
+    lists: &[Vec<String>],
 ) -> Result<Option<calc_host::PastePlan>, Refusal> {
     if area.cell_count() > calc_host::COPY_LIMIT {
         let reason = calc_host::CopyRefusal::TooLarge { cells: area.cell_count() };
@@ -406,8 +407,8 @@ fn selected_autofill(
     let mut seed_span = 0;
     let mut seed_count = 0u64;
     for (at, input) in occupied {
-        if !matches!(input, CellInput::Number(_)) {
-            return Err(series_not_modelled("Series AutoFill with nonnumeric seeds"));
+        if !matches!(input, CellInput::Number(_) | CellInput::Text(_)) {
+            return Err(series_not_modelled("Series AutoFill from formulas, TRUE and FALSE, or errors"));
         }
         let offset = if down { at.row() - first.row() } else { at.column() - first.column() };
         seed_span = seed_span.max(offset + 1);
@@ -438,7 +439,7 @@ fn selected_autofill(
     };
     let from = GridArea::new(first, seed_end).expect("the AutoFill seed rectangle");
     let destination = GridArea::new(destination_start, last).expect("the AutoFill destination rectangle");
-    prepare_paste(host, PasteSource::Fill { from, down, series: true }, destination, PasteMode::All)
+    prepare_fill_handle(host, from, destination, down, false, lists)
         .map(Some)
         .map_err(|reason| Refusal::Excel { reason })
 }
@@ -1506,7 +1507,7 @@ fn prepare_one(
                     }
                     edits.extend(plan.into_edits(host).map_err(|reason| Refusal::Excel { reason })?);
                 }
-                ModelChange::FillSeries { selected, options } => {
+                ModelChange::FillSeries { selected, options, lists } => {
                     require_current_model(request, base.model)?;
                     let area = grid_area(*selected)?;
                     let unsupported = series_not_modelled;
@@ -1524,7 +1525,7 @@ fn prepare_one(
                         },
                         FillSeriesKind::AutoFill => {
                             let held = state.session(); let host = held.host();
-                            if let Some(plan) = selected_autofill(host, area, options.in_columns)? {
+                            if let Some(plan) = selected_autofill(host, area, options.in_columns, lists)? {
                                 let target = plan.target();
                                 areas.push(target);
                                 if !ranges_with_metadata.contains(&target) {
@@ -2002,6 +2003,7 @@ fn prepare_one(
                     keys,
                     header,
                     case_sensitive,
+                    orders,
                 } => {
                     require_current_model(request, base.model)?;
                     let selected = grid_area(*selected)?;
@@ -2018,7 +2020,7 @@ fn prepare_one(
                             descending: key.descending,
                         })
                     }).collect::<Result<Vec<_>, _>>()?;
-                    let options = SortOptions { case_sensitive: *case_sensitive, ..Default::default() };
+                    let options = SortOptions { case_sensitive: *case_sensitive, custom_orders: orders.clone() };
                     edits.extend(prepare_sort_rows(host, selected, &keys, *header, base.model.0, &options)
                         .map_err(|reason| Refusal::Excel { reason })?);
                     areas.push(selected);

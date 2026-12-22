@@ -58,8 +58,13 @@ fn dc_ceqxn__every_installed_block_slot_command_and_panel_is_in_the_catalogue() 
             assert!(readable.contains(&format!("{}: ", slot["name"].as_str().unwrap())), "{slot}");
         }
     }
+    // The catalogue adds one member to what the installation says of a command: the line from the notes file.
+    let notes = read_json(&root, NOTES).unwrap();
     for (theirs, ours) in installed["commands"].as_array().unwrap().iter().zip(catalogue["commands"].as_array().unwrap()) {
-        assert_eq!(theirs, ours);
+        let mut ours = ours.clone();
+        let does = ours.as_object_mut().unwrap().remove("does").unwrap_or(Value::Null);
+        assert_eq!(*theirs, ours);
+        assert_eq!(does, notes[theirs["id"].as_str().unwrap()], "{theirs}");
         assert!(readable.contains(&format!("| `{}` |", theirs["id"].as_str().unwrap())), "{theirs}");
     }
     // The four cases the plan names are among the refusals, each at the member at fault.
