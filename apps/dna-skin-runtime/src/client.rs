@@ -2142,6 +2142,13 @@ fn expand_grouped_change(batch: &mut Batch, selection: &Selection, submission: S
     if !selection.grouped.contains(&source) {
         return Err(Refusal::StaleSelection);
     }
+    // Each sheet's fit comes from its own contents, so the page measured them one by one.
+    let mut fitted = std::collections::BTreeSet::new();
+    if !batch.changes.is_empty() && batch.changes.iter().all(|change| matches!(change,
+        Change::Model(ModelChange::FitAxisSizes { sheet, .. }) if selection.grouped.contains(sheet) && fitted.insert(*sheet)))
+    {
+        return Ok(());
+    }
     let [Change::Model(change)] = batch.changes.as_slice() else {
         return if batch.changes.iter().any(|change| matches!(change, Change::Model(_))) {
             Err(unsupported())
@@ -2246,7 +2253,7 @@ fn repeated_on(change: &ModelChange, source: Sheet, sheet: Sheet) -> Option<Mode
         ModelChange::ExtendFill { from, to, .. } | ModelChange::MoveRange { from, to, .. } | ModelChange::ExtendFillWithChoice { from, to, .. } => {
             (*from, *to) = (area(from)?, area(to)?);
         }
-        ModelChange::MergeAcross { areas: selected } => *selected = areas(selected)?,
+        ModelChange::MergeAcross { areas: selected } | ModelChange::Clear { areas: selected, .. } => *selected = areas(selected)?,
         ModelChange::SetRowsHidden { sheet: at, .. }
         | ModelChange::SetColumnsHidden { sheet: at, .. }
         | ModelChange::SetAxisSize { sheet: at, .. }

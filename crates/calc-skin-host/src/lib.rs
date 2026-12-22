@@ -549,6 +549,7 @@ impl State {
                     expects.push(batch::source_area(GridArea::cell(query::bound_cell(self, bound)?)));
                 }
                 Change::Model(ModelChange::ClearContents { areas }
+                    | ModelChange::Clear { areas, .. }
                     | ModelChange::EnterSelection { areas, .. }
                     | ModelChange::EnterLiteral { areas, .. }) => {
                     for area in areas {

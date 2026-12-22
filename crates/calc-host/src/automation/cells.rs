@@ -89,10 +89,11 @@ impl WorkbookAutomation {
                 CellKey::new(source.sheet(), row, column).expect("first cell of the extension");
             let extension = GridArea::new(first, b).expect("extension inside the destination");
             self.guard_area(session, extension)?;
-            let plan = crate::prepare_fill_handle(session.host(), *source, extension, down, false)
-                .map_err(|why| {
-                    AutoError::not_modelled(format!("Range.AutoFill: {why}"), super::OWNER)
-                })?;
+            let plan =
+                crate::prepare_fill_handle(session.host(), *source, extension, down, false, &[])
+                    .map_err(|why| {
+                        AutoError::not_modelled(format!("Range.AutoFill: {why}"), super::OWNER)
+                    })?;
             Ok(SessionCommand::Command(WorkbookCommand::Paste(plan)))
         })
     }

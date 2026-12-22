@@ -1221,10 +1221,14 @@ mod tests {
         }
     }
 
+    /// How long a reply may take before the test fails: only a hang takes this long, however busy
+    /// the machine.
+    const REPLY_WAIT: Duration = Duration::from_secs(30);
+
     fn books(runner: &Runner) -> Vec<(u64, bool)> {
         let (reply, books) = mpsc::channel();
         runner.policy.owner.lock().unwrap().send(ToOwner::Books(reply)).unwrap();
-        books.recv_timeout(Duration::from_secs(3)).unwrap()
+        books.recv_timeout(REPLY_WAIT).unwrap()
     }
 
     /// Native-only: drives loopback sockets. Tabs of one `serve` process are workbooks of one runtime on
@@ -1242,7 +1246,7 @@ mod tests {
             request.headers_mut().insert("Origin", runner.policy.origin.parse().unwrap());
             let (mut socket, _) = tungstenite::connect(request).unwrap();
             if let tungstenite::stream::MaybeTlsStream::Plain(stream) = socket.get_mut() {
-                stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+                stream.set_read_timeout(Some(REPLY_WAIT)).unwrap();
             }
             socket.send(Message::Text("hello:skin-v1".into())).unwrap();
             sockets.push(socket);
@@ -1795,7 +1799,7 @@ End Sub
         request.headers_mut().insert("Origin", runner.policy.origin.parse().unwrap());
         let (mut socket, _) = tungstenite::connect(request).unwrap();
         if let tungstenite::stream::MaybeTlsStream::Plain(stream) = socket.get_mut() {
-            stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            stream.set_read_timeout(Some(REPLY_WAIT)).unwrap();
         }
         let send = |socket: &mut WebSocket<_>, channel, message: &str| {
             socket.send(Message::Text(format!("@{channel}\u{2}{message}").into())).unwrap();
@@ -1873,7 +1877,7 @@ End Sub
             .unwrap_or_else(|_| panic!("local WebSocket handshake failed"));
         if let tungstenite::stream::MaybeTlsStream::Plain(stream) = socket.get_mut() {
             stream
-                .set_read_timeout(Some(Duration::from_secs(3)))
+                .set_read_timeout(Some(REPLY_WAIT))
                 .unwrap();
         }
         // First reproduce what happens when a level-1 skin packet is sent on a fresh channel:

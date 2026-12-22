@@ -32,6 +32,8 @@ mod dc_1nbp_12_edit_time_refusals;
 
 #[path = "euroconvert.rs"]
 mod euroconvert;
+#[path = "entry_formats.rs"]
+mod entry_formats;
 
 #[path = "lotus_evaluation.rs"]
 mod lotus_evaluation;

@@ -97,22 +97,11 @@ pub fn prepare_filter_by_cell(
     at: CellKey,
     by: SelectedCellFilter,
 ) -> Result<Vec<CellEdit>, String> {
-    let sheet = at.sheet();
-    let definitions = host.model().definitions();
-    let table = definitions.tables().iter().find(|table| table.area.contains(at));
-    let area = match table {
-        Some(table) => table.filter.as_ref().map(|filter| filter.area)
-            .or_else(|| table_filter_area(table))
-            .ok_or("The table must have a header and data rows")?,
-        None => definitions.auto_filter(sheet).map(|filter| filter.area)
-            .unwrap_or_else(|| current_region(host.model(), at)),
-    };
-    if !area.contains(at) || at.row() == area.first().row() {
-        return Err(refusal("needs a selected cell inside the filter's data rows"));
-    }
+    let (area, table) = selected_filter(host, at)?;
     let change = match by {
         SelectedCellFilter::Value => {
-            let page = crate::project(host, &ProjectionRequest { cells: vec![at] }).map_err(|e| e.to_string())?;
+            let page = crate::project(host, &ProjectionRequest { cells: vec![at] })
+                .map_err(|e| e.to_string())?;
             let text = filter_value_text(page.cells()[0].value())?;
             let blank = text.is_empty();
             let values = if blank { Vec::new() } else { vec![text] };
@@ -128,7 +117,158 @@ pub fn prepare_filter_by_cell(
             cell_color: by == SelectedCellFilter::Fill,
         },
     };
-    prepare_for(host, sheet, host.revision().get(), table.map(|t| t.part.as_str()), change)
+    prepare_for(host, at.sheet(), host.revision().get(), table, change)
+}
+
+/// Keep the rows whose cell shows the same conditional format icon as `at`.
+pub fn prepare_filter_by_icon(host: &HostState, at: CellKey) -> Result<Vec<CellEdit>, String> {
+    let (area, table) = selected_filter(host, at)?;
+    let CellMark::Icon(Some((set, index))) =
+        cell_marks(host, at.sheet(), &[at], MarkKind::Icon)?.remove(0)
+    else {
+        return Err("The selected cell has no icon.".into());
+    };
+    if matches!(set.as_str(), "3Stars" | "3Triangles" | "5Boxes") {
+        // Excel keeps a filter on these sets in an extension that this version does not write.
+        return Err(refusal(format!(
+            "by an icon of the set {set} is not modelled"
+        )));
+    }
+    let change = FilterChange::EnableColumn {
+        area,
+        column: at.column(),
+        criteria: Some(FilterCriteria::Icon {
+            set,
+            index: Some(index as u32),
+        }),
+    };
+    prepare_for(host, at.sheet(), host.revision().get(), table, change)
+}
+
+/// The filter's range around a cell of its data rows, and the table it belongs to.
+fn selected_filter(host: &HostState, at: CellKey) -> Result<(GridArea, Option<&str>), String> {
+    let sheet = at.sheet();
+    let definitions = host.model().definitions();
+    let table = definitions.tables().iter().find(|table| table.area.contains(at));
+    let area = match table {
+        Some(table) => table.filter.as_ref().map(|filter| filter.area)
+            .or_else(|| table_filter_area(table))
+            .ok_or("The table must have a header and data rows")?,
+        None => definitions.auto_filter(sheet).map(|filter| filter.area)
+            .unwrap_or_else(|| current_region(host.model(), at)),
+    };
+    if !area.contains(at) || at.row() == area.first().row() {
+        return Err(refusal("needs a selected cell inside the filter's data rows"));
+    }
+    Ok((area, table.map(|t| t.part.as_str())))
+}
+
+/// What a sort or filter compares instead of a cell's value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarkKind {
+    /// The fill color, a conditional one included.
+    Fill,
+    /// The font color, a conditional one included.
+    Font,
+    /// The conditional format's icon.
+    Icon,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum CellMark {
+    Color(Option<String>),
+    Icon(Option<(String, usize)>),
+}
+
+/// The color or icon each of `cells` shows, from current values.
+pub(crate) fn cell_marks(
+    host: &HostState,
+    sheet: SheetId,
+    cells: &[CellKey],
+    kind: MarkKind,
+) -> Result<Vec<CellMark>, String> {
+    let context = DetachedEvaluationContext::new_with_numeric_mode(
+        &host.engine,
+        host.model(),
+        DetachedReadPolicy::CurrentValues,
+        &host.options.numeric,
+    )
+    .map_err(refusal)?;
+    let definitions = host.model().definitions();
+    for rule in definitions.conditional_rules(sheet) {
+        if cells
+            .iter()
+            .any(|at| rule.areas.iter().any(|area| area.contains(*at)))
+            && (context.all_formula_values_current() != Some(true)
+                || calc_doc::conditional_rule(rule).map_or(true, |parsed| {
+                    parsed.unread && parsed.extension_id.is_none()
+                }))
+        {
+            return Err(refusal(
+                "needs current values and conditional formats this version reads",
+            ));
+        }
+    }
+    if kind != MarkKind::Icon
+        && definitions.tables().iter().any(|table| {
+            table
+                .style
+                .name
+                .as_ref()
+                .is_some_and(|name| !name.is_empty())
+                && cells.iter().any(|at| table.area.contains(*at))
+        })
+    {
+        return Err(refusal(
+            "by color on styled tables needs the table's effective colors and is not modelled",
+        ));
+    }
+    let bounds = cells
+        .iter()
+        .try_fold(None, |bounds: Option<GridArea>, &at| {
+            let Some(bounds) = bounds else {
+                return Some(Some(GridArea::cell(at)));
+            };
+            let (first, last) = (bounds.first(), bounds.last());
+            let corner = |row, column| CellKey::new(sheet, row, column).ok();
+            let area = GridArea::new(
+                corner(first.row().min(at.row()), first.column().min(at.column()))?,
+                corner(last.row().max(at.row()), last.column().max(at.column()))?,
+            )
+            .ok()?;
+            Some(Some(area))
+        })
+        .flatten()
+        .ok_or_else(|| refusal("needs cells on one worksheet"))?;
+    let formats = host.conditional_formats_for(bounds, &context);
+    cells
+        .iter()
+        .map(|&at| match kind {
+            MarkKind::Fill | MarkKind::Font => {
+                effective_filter_color(host, at, kind == MarkKind::Fill, &formats, &context)
+                    .map(CellMark::Color)
+            }
+            MarkKind::Icon => shown_icon(host, at, &formats, &context).map(CellMark::Icon),
+        })
+        .collect()
+}
+
+fn shown_icon(
+    host: &HostState,
+    at: CellKey,
+    formats: &crate::ConditionalFormats,
+    context: &DetachedEvaluationContext<'_>,
+) -> Result<Option<(String, usize)>, String> {
+    let refused = formats.refused();
+    let icon = formats
+        .look_in(host, at, context)
+        .and_then(|look| look.icon);
+    if formats.refused() != refused {
+        return Err(refusal(
+            "the conditional-format formula or its current inputs are unavailable",
+        ));
+    }
+    Ok(icon.map(|icon| (icon.set, icon.index)))
 }
 
 /// Cell > Filter and the header drop-down use the same raw scalar choices.
@@ -521,6 +661,7 @@ pub(crate) fn apply(
             }
             FilterCriteria::Top { .. }
             | FilterCriteria::Color { .. }
+            | FilterCriteria::Icon { .. }
             | FilterCriteria::Average { .. }
             | FilterCriteria::Calendar { .. } => 1,
             FilterCriteria::Custom { predicates, .. } => predicates.len(),
@@ -539,11 +680,12 @@ pub(crate) fn apply(
                 .map(move |row| CellKey::new(filter.area.sheet(), row, *col).unwrap())
         })
         .collect();
-    let policy = if filter
-        .columns
-        .values()
-        .any(|criteria| matches!(criteria, FilterCriteria::Color { .. }))
-    {
+    let policy = if filter.columns.values().any(|criteria| {
+        matches!(
+            criteria,
+            FilterCriteria::Color { .. } | FilterCriteria::Icon { .. }
+        )
+    }) {
         DetachedReadPolicy::CurrentValues
     } else {
         value_policy
@@ -565,9 +707,31 @@ pub(crate) fn apply(
     }
     let mut plans = Vec::new();
     let mut colors = Vec::new();
+    let mut unlike_icon = BTreeSet::new();
     let mut conditional_current = false;
     let mut additional_pointwise = None;
     for (col, criteria) in &filter.columns {
+        if let FilterCriteria::Icon { set, index } = criteria {
+            let rows: Vec<_> = (first..=filter.area.last().row()).collect();
+            let cells: Vec<_> = rows
+                .iter()
+                .map(|row| CellKey::new(filter.area.sheet(), *row, *col).unwrap())
+                .collect();
+            let marks = cell_marks(host, filter.area.sheet(), &cells, MarkKind::Icon)?;
+            unlike_icon.extend(
+                rows.into_iter()
+                    .zip(marks)
+                    .filter(|(_, mark)| match (mark, index) {
+                        (CellMark::Icon(Some((shown, at))), Some(index)) => {
+                            shown != set || *at != *index as usize
+                        }
+                        (CellMark::Icon(icon), None) => icon.is_some(),
+                        _ => true,
+                    })
+                    .map(|(row, _)| row),
+            );
+            continue;
+        }
         if let FilterCriteria::Color { dxf_id, cell_color } = criteria {
             let area = GridArea::new(
                 CellKey::new(filter.area.sheet(), first, *col).unwrap(),
@@ -636,7 +800,7 @@ pub(crate) fn apply(
                 // row movement. Existing cellIs/expression admission stays unchanged.
                 let supported = matches!(rule.kind.as_str(), "cellIs" | "expression")
                     || *additional_pointwise.get_or_insert_with(|| {
-                        crate::copy_metadata::conditional_sort_supported(host, area.sheet())
+                        crate::copy_metadata::conditional_sort_supported(host, area.sheet(), None)
                     });
                 if rule.unread || !supported {
                     return Err(refusal(
@@ -826,7 +990,7 @@ pub(crate) fn apply(
                     file_call_name(calc_catalogue::ported::subtotal::AGGREGATE)
                 )
             }
-            FilterCriteria::Color { .. } => unreachable!(),
+            FilterCriteria::Color { .. } | FilterCriteria::Icon { .. } => unreachable!(),
             FilterCriteria::Custom { and, predicates } => {
                 let terms = predicates
                     .iter()
@@ -874,6 +1038,7 @@ pub(crate) fn apply(
             }
         }
     }
+    hidden.extend(unlike_icon);
     Ok(hidden)
 }
 fn filter_on_header(host: &HostState, at: CellKey) -> Option<(&AutoFilter, Option<&str>)> {
@@ -1010,7 +1175,8 @@ fn collect_filter_values(
             | FilterCriteria::Top { .. }
             | FilterCriteria::Average { .. }
             | FilterCriteria::Calendar { .. }
-            | FilterCriteria::Color { .. },
+            | FilterCriteria::Color { .. }
+            | FilterCriteria::Icon { .. },
         ) => false,
         None => true,
     };

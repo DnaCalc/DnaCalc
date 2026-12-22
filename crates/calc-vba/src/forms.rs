@@ -58,8 +58,12 @@ pub struct FormWindow {
     pub caption: String,
     /// Whether Show waits until the window closes.
     pub modal: bool,
-    /// Explicit Left, Top, Width and Height in points, when set by VBA.
+    /// Explicit Left, Top, Width and Height in points, when set by VBA. Left and Top are absent
+    /// when `start_up_position` centres the window.
     pub geometry: [Option<f32>; 4],
+    /// The form's StartUpPosition: 1 centred on the application's window, 2 on the whole screen;
+    /// 0 (Manual) and 3 (Windows Default) at Left and Top, which are 0 when never set.
+    pub start_up_position: i16,
     /// The form and its controls as JSON (see `view`), when the form has saved controls. A
     /// presenter that shows controls renders this and sends the person's input back through
     /// [`FormView::next_input`].
@@ -72,6 +76,10 @@ pub trait FormView {
     fn visible(&self) -> bool;
     /// Close the form after VBA hides it or drops its instance.
     fn close(&self);
+    /// The window's Left and Top in points, when the carrier knows them.
+    fn corner(&self) -> Option<[f32; 2]> {
+        None
+    }
     /// Change the window's title after VBA changes Caption.
     fn set_caption(&self, caption: &str) -> Result<(), String>;
     /// Process window input until the person or VBA dismisses the modal form.
@@ -142,6 +150,7 @@ pub(crate) struct Form {
     caption: RefCell<String>,
     tag: RefCell<String>,
     geometry: Cell<[Option<f32>; 4]>,
+    start_up_position: Cell<i16>,
     view: RefCell<Option<Rc<dyn FormView>>>,
     initialized: Cell<bool>,
     loading: Cell<bool>,
@@ -203,6 +212,7 @@ fn new_form(
                 .unwrap_or_else(|| name.to_owned()),
         ),
         controls: RefCell::new(Vec::new()),
+        start_up_position: Cell::new(design.as_ref().map_or(1, |design| design.start_up_position)),
         design,
         dirty: Cell::new(false),
         focus: RefCell::new(None),
@@ -750,6 +760,7 @@ impl Form {
         }
         self.tag.borrow_mut().clear();
         self.geometry.set([None; 4]);
+        self.start_up_position.set(self.design.as_ref().map_or(1, |design| design.start_up_position));
         *self.focus.borrow_mut() = None;
     }
 
@@ -830,6 +841,13 @@ impl Form {
     ) -> Result<(), TypedFault> {
         self.load(context)?;
         self.enter_first(context)?;
+        // Excel 20625 (cvmem1 windows/place.csv): every Show centres a form whose position is 1 or
+        // 2, whatever Left and Top were; 0 and 3 both keep them.
+        let centred = matches!(self.start_up_position.get(), 1 | 2);
+        if centred {
+            let [_, _, width, height] = self.geometry.get();
+            self.geometry.set([None, None, width, height]);
+        }
         let view = presenter
             .map(|presenter| {
                 presenter
@@ -837,11 +855,16 @@ impl Form {
                         caption: self.caption.borrow().clone(),
                         modal,
                         geometry: self.geometry.get(),
+                        start_up_position: self.start_up_position.get(),
                         model: self.has_controls().then(|| view::model(self, modal)),
                     })
                     .map_err(|reason| refused(&format!("UserForm.Show: {reason}")))
             })
             .transpose()?;
+        if centred && let Some([left, top]) = view.as_ref().and_then(|view| view.corner()) {
+            let [_, _, width, height] = self.geometry.get();
+            self.geometry.set([Some(left), Some(top), width, height]);
+        }
         *self.view.borrow_mut() = view.clone();
         self.headless.set(close);
         self.dirty.set(false);
@@ -941,6 +964,19 @@ impl Form {
                 let mut arguments = self.event_arguments.borrow_mut();
                 let slot = usize::try_from(index).ok().and_then(|index| arguments.get_mut(index)).ok_or_else(|| fault(9))?;
                 *slot = value.clone();
+                Ok(Variant::empty())
+            }
+            ("startupposition", Get, []) => Ok(Variant::from_i16(self.start_up_position.get())),
+            ("startupposition", Let, [value]) => {
+                let value = crate::runtime::coerce_argument(value.clone(), &OxTy::Integer)
+                    .map_err(|error| fault(if crate::runtime::is_overflow(&error) { 6 } else { 13 }))?
+                    .as_i16()
+                    .ok_or_else(|| fault(13))?;
+                // Excel 20625 (frm1 mac1-answers-3 section 51): 380 outside 0 to 3.
+                if !(0..=3).contains(&value) {
+                    return Err(fault(380));
+                }
+                self.start_up_position.set(value);
                 Ok(Variant::empty())
             }
             ("insidewidth", Get, []) => Ok(Variant::from_f32(self.inside(2))),

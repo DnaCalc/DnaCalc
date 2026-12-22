@@ -11,6 +11,9 @@
 //! "cancel","accelerator","multiLine","wordWrap","password","align","effect","border",
 //! "multiSelect","dropList","columns","tip"}`. State is the same object.
 //!
+//! The model that opens a window also has `startUp`, the form's StartUpPosition: 1 centred on the
+//! application, 2 centred on the screen, 0 and 3 at `left` and `top` (null: 0).
+//!
 //! The model's `focusSerial` counts the runtime's focus decisions: a window moves its focus to
 //! `focus` when the serial changed (code's SetFocus, a handler that cancelled Exit).
 //!
@@ -127,6 +130,7 @@ fn body(form: &Form) -> Value {
 pub(crate) fn model(form: &Form, modal: bool) -> String {
     let mut model = body(form);
     model["modal"] = Value::Bool(modal);
+    model["startUp"] = Value::from(form.start_up_position.get());
     model.to_string()
 }
 

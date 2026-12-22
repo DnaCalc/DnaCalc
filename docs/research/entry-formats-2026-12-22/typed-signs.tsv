@@ -1,0 +1,57 @@
+typed	in the cell	Formula	Value2	type	NumberFormat	Text	note
++A1	General	=+A1	7	Double	General	7	
+-A1	General	=-A1	-7	Double	General	-7	
++abc	General	=+abc	-2146826259	Int32	General	#NAME?	
+-abc	General	=-abc	-2146826259	Int32	General	#NAME?	
+--5	General	=--5	5	Double	General	5	
+++5	General	=+5	5	Double	General	5	
++-5	General	=+-5	-5	Double	General	-5	
+-+5	General	=-5	-5	Double	General	-5	
+--A1	General	=--A1	7	Double	General	7	
+-1:30	General	=-1:30	-2146826243	Int32	General	#SPILL!	
++1:30	General			none	General		refused: the cell stayed in edit
++5	General	5	5	Double	General	5	
+-5	General	-5	-5	Double	General	-5	
++5-3	General	=5-3	2	Double	General	2	
+-A1+2	General	=-A1+2	-5	Double	General	-5	
++A1+2	General	=+A1+2	9	Double	General	9	
+- 5	General	-5	-5	Double	General	-5	
++ A1	General	=+ A1	7	Double	General	7	
+-(5)	General	=-(5)	-5	Double	General	-5	
++(5)	General	=+(5)	5	Double	General	5	
++50%	General	0.5	0.5	Double	0%	50%	
+-50%	General	-0.5	-0.5	Double	0%	-50%	
++$5	General			none	General		refused: the cell stayed in edit
+-R5	General	-5	-5	Double	R#,##0;[Red]-R#,##0	-R5	
+-1 1/2	General	-1.5	-1.5	Double	# ?/?	-1 1/2	
++1/2	General	=1/2	0.5	Double	General	0.5	
+-1/2	General	=-1/2	-0.5	Double	General	-0.5	
++2020-01-03	General	=2020-1-3	2016	Double	General	2016	
+-2020-01-03	General	=-2020-1-3	-2024	Double	General	-2024	
++1e3	General	1000	1000	Double	0.00E+00	1.00E+03	
+-abc def	General	=-abc def	-2146826259	Int32	General	#NAME?	
++"a"	General	=+"a"	a	String	General	a	
++	General	+	+	String	General	+	
+-	General	-	-	String	General	-	
++sum(a1,1)	General	=+SUM(A1,1)	8	Double	General	8	
+-TRUE	General	=-TRUE	-1	Double	General	-1	
+@A1	General			none	General		refused: the cell stayed in edit
+@abc	General			none	General		refused: the cell stayed in edit
+.5	General	0.5	0.5	Double	General	0.5	
++.5	General	0.5	0.5	Double	General	0.5	
+-	General	-	-	String	General	-	
+- abc	General	=- abc	-2146826259	Int32	General	#NAME?	
+-5-	General	-5	-5	Double	General	-5	
+=+A1	General	=+A1	7	Double	General	7	
++A1	@	+A1	+A1	String	@	+A1	
+-A1	@	-A1	-A1	String	@	-A1	
+--5	@	--5	--5	String	@	--5	
+-1:30	@	-1:30	-1:30	String	@	-1:30	
++5	@	+5	+5	String	@	+5	
++A1	0.00%	=+A1	7	Double	0.00%	700.00%	
+-A1	0.00%	=-A1	-7	Double	0.00%	-700.00%	
+-5	0.00%	-0.05	-0.05	Double	0.00%	-5.00%	
++5	0.00%	0.05	0.05	Double	0.00%	5.00%	
+-1:30	0.00%	=-1:30%	-2146826243	Int32	0.00%	#SPILL!	
++A1	General, A1 is a date	=+A1	43833	Double	yyyy-mm-dd	2020-01-03	
+-A1	General, A1 is a date	=-A1	-43833	Double	yyyy-mm-dd	########	
