@@ -1,0 +1,16 @@
+[package]
+name = "smart-fuzz"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "What the function fuzzer and the workbook fuzzer share: repeatable draws, the corpus, learning which generators pay, shrinking, and one format for a finding."
+
+[package.metadata.dnacalc]
+portability = "portable"
+
+[dependencies]
+serde = { version = "=1.0.229", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "=1.0.154"
