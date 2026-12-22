@@ -532,7 +532,6 @@ fn r2__a_qualified_column_reads_as_a1() {
 
 /// R3: the prefix of a forced call goes at the call, whatever the text before it holds.
 #[test]
-#[ignore = "dc-z5d6w"]
 fn r3__text_before_a_forced_call_does_not_move_its_prefix() {
     use calc_fml::eval::{literal_forced_calls as entered, saved_forced_calls as saved};
     for before in ["e", "\u{e9}", "\u{1f600}"] {
@@ -540,6 +539,18 @@ fn r3__text_before_a_forced_call_does_not_move_its_prefix() {
         let two = format!("=\"{before}\"&_xludf._xludf.SUM(2)");
         assert_eq!(entered(&one).as_deref(), Some(two.as_str()), "entry");
         assert_eq!(saved(&two).as_deref(), Some(one.as_str()), "save");
+        // Two calls, the first inside the second's arguments, with text between and after them.
+        let one = format!("=\"{before}\"&_XLUDF.F(\"{before}\",_xludf.G(1))&\"{before}\"");
+        let two = format!(
+            "=\"{before}\"&_xludf._XLUDF.F(\"{before}\",_xludf._xludf.G(1))&\"{before}\""
+        );
+        assert_eq!(entered(&one).as_deref(), Some(two.as_str()), "entry, two calls");
+        let back = two.replace("_xludf._XLUDF.", "_XLUDF.");
+        assert_eq!(
+            saved(&two).as_deref(),
+            Some(back.replace("_xludf._xludf.", "_xludf.").as_str()),
+            "save, two calls"
+        );
     }
 }
 
