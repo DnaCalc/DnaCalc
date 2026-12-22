@@ -175,13 +175,46 @@ pub fn read_number_text(
     text: &[u16],
     environment: &locale::CalcEnvironment,
 ) -> Result<Option<f64>, ()> {
+    read_entry_text(text, environment).map(|read| read.map(|(value, _)| value))
+}
+
+/// [`read_number_text`], with the number format Excel gives a General cell the text is typed into.
+pub fn read_entry_text(
+    text: &[u16],
+    environment: &locale::CalcEnvironment,
+) -> Result<Option<(f64, EntryFormat)>, ()> {
     let profile = environment.profile.as_ref().ok_or(())?;
     let context = value_text::ReadContext::new(profile, environment.date_system, environment.now);
-    match value_text::read(text, &context) {
-        Ok(reading) => Ok(Some(reading.value())),
+    match value_text::read_entry(text, &context) {
+        Ok(read) => Ok(Some(read)),
         Err(value_text::Unread::Rejected) => Ok(None),
         Err(value_text::Unread::NotModelled) => Err(()),
     }
+}
+
+pub use value_text::EntryFormat;
+
+/// Whether a cell of number format `code` reads a typed `1/2` as a half: its first section shows digits. Under
+/// General, a date or a time, or a section of literals alone, the text is a day and a month (Excel 16.0.20625,
+/// docs/research/entry-formats-2026-12-22/existing2.tsv).
+pub fn reads_fractions(code: &str) -> bool {
+    use format::datetime::{DateTimeFormat, classify_datetime_format};
+    let sections = format::format_sections(code);
+    let first = sections.first().map_or("", String::as_str);
+    let mut characters = first.chars();
+    let mut placeholder = false;
+    while let Some(character) = characters.next() {
+        match character {
+            '"' => while characters.next().is_some_and(|c| c != '"') {},
+            '[' => while characters.next().is_some_and(|c| c != ']') {},
+            '\\' | '_' | '*' => {
+                characters.next();
+            }
+            '0' | '#' | '?' => placeholder = true,
+            _ => {}
+        }
+    }
+    placeholder && matches!(classify_datetime_format(first, '.'), DateTimeFormat::Other)
 }
 
 /// A number in Excel's General format under a locale profile, as a cell shows it.

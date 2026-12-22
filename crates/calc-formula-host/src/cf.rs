@@ -591,7 +591,6 @@ impl CfRuleSpec {
                 Ok(text.trim_start_matches('=').to_owned())
             }
         };
-        let quoted = |text: &str| format!("\"{}\"", text.replace('"', "\"\""));
         match self.kind.as_str() {
             "cellIs" => {
                 rule.kind = "cellIs".into();
@@ -615,7 +614,7 @@ impl CfRuleSpec {
                     "endsWith" => format!("RIGHT(A1,LEN({q}))={q}"),
                     _ => {
                         rule.kind = "containsText".into();
-                        format!("NOT(ISERROR(SEARCH({q},A1)))")
+                        contains_formula(text, "A1")
                     }
                 });
             }
@@ -650,21 +649,7 @@ impl CfRuleSpec {
             "dates" => {
                 rule.kind = "timePeriod".into();
                 rule.time_period = Some(self.operator.clone());
-                rule.formulas.push(
-                    match self.operator.as_str() {
-                        "yesterday" => "FLOOR(A1,1)=TODAY()-1",
-                        "tomorrow" => "FLOOR(A1,1)=TODAY()+1",
-                        "last7Days" => "AND(TODAY()-FLOOR(A1,1)<=6,FLOOR(A1,1)<=TODAY())",
-                        "thisWeek" => "AND(TODAY()-ROUNDDOWN(A1,0)<=WEEKDAY(TODAY())-1,ROUNDDOWN(A1,0)-TODAY()<=7-WEEKDAY(TODAY()))",
-                        "lastWeek" => "AND(TODAY()-ROUNDDOWN(A1,0)>=(WEEKDAY(TODAY())),TODAY()-ROUNDDOWN(A1,0)<(WEEKDAY(TODAY())+7))",
-                        "nextWeek" => "AND(ROUNDDOWN(A1,0)-TODAY()>(7-WEEKDAY(TODAY())),ROUNDDOWN(A1,0)-TODAY()<(15-WEEKDAY(TODAY())))",
-                        "thisMonth" => "AND(MONTH(A1)=MONTH(TODAY()),YEAR(A1)=YEAR(TODAY()))",
-                        "lastMonth" => "AND(MONTH(A1)=MONTH(EDATE(TODAY(),0-1)),YEAR(A1)=YEAR(EDATE(TODAY(),0-1)))",
-                        "nextMonth" => "AND(MONTH(A1)=MONTH(EDATE(TODAY(),0+1)),YEAR(A1)=YEAR(EDATE(TODAY(),0+1)))",
-                        _ => "FLOOR(A1,1)=TODAY()",
-                    }
-                    .to_owned(),
-                );
+                rule.formulas.push(period_formula(&self.operator, "A1"));
             }
             "expression" => {
                 rule.kind = "expression".into();
@@ -1559,6 +1544,33 @@ impl LookWire {
         }
         parts.join(", ")
     }
+}
+
+/// `text` as a string in a formula.
+fn quoted(text: &str) -> String {
+    format!("\"{}\"", text.replace('"', "\"\""))
+}
+
+/// The formula Excel stores with a `containsText` rule whose first cell is `at`.
+pub fn contains_formula(text: &str, at: &str) -> String {
+    format!("NOT(ISERROR(SEARCH({},{at})))", quoted(text))
+}
+
+/// The formula Excel stores with a `timePeriod` rule whose first cell is `at`. An unknown period reads as today.
+pub fn period_formula(period: &str, at: &str) -> String {
+    match period {
+        "yesterday" => "FLOOR(A1,1)=TODAY()-1",
+        "tomorrow" => "FLOOR(A1,1)=TODAY()+1",
+        "last7Days" => "AND(TODAY()-FLOOR(A1,1)<=6,FLOOR(A1,1)<=TODAY())",
+        "thisWeek" => "AND(TODAY()-ROUNDDOWN(A1,0)<=WEEKDAY(TODAY())-1,ROUNDDOWN(A1,0)-TODAY()<=7-WEEKDAY(TODAY()))",
+        "lastWeek" => "AND(TODAY()-ROUNDDOWN(A1,0)>=(WEEKDAY(TODAY())),TODAY()-ROUNDDOWN(A1,0)<(WEEKDAY(TODAY())+7))",
+        "nextWeek" => "AND(ROUNDDOWN(A1,0)-TODAY()>(7-WEEKDAY(TODAY())),ROUNDDOWN(A1,0)-TODAY()<(15-WEEKDAY(TODAY())))",
+        "thisMonth" => "AND(MONTH(A1)=MONTH(TODAY()),YEAR(A1)=YEAR(TODAY()))",
+        "lastMonth" => "AND(MONTH(A1)=MONTH(EDATE(TODAY(),0-1)),YEAR(A1)=YEAR(EDATE(TODAY(),0-1)))",
+        "nextMonth" => "AND(MONTH(A1)=MONTH(EDATE(TODAY(),0+1)),YEAR(A1)=YEAR(EDATE(TODAY(),0+1)))",
+        _ => "FLOOR(A1,1)=TODAY()",
+    }
+    .replace("A1", at)
 }
 
 #[cfg(test)]

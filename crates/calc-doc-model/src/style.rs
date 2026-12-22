@@ -238,7 +238,9 @@ pub fn builtin_number_format(id: u32) -> Option<&'static str> {
         40 => "#,##0.00;[Red](#,##0.00)",
         45 => "mm:ss",
         46 => "[h]:mm:ss",
-        47 => "mmss.0",
+        // ECMA-376 prints mmss.0; Excel 16.0.20625 shows mm:ss.0 for a cell it stored with this ID
+        // (docs/research/entry-formats-2026-12-22/formats.xlsx).
+        47 => "mm:ss.0",
         48 => "##0.0E+0",
         49 => "@",
         _ => return None,
