@@ -2474,6 +2474,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "the first window renders only 20 result rows",
                 "document.querySelectorAll('.dna-notebook-selected [data-notebook-rows] tbody tr').length === 20",
             ),
+            Check::Text("[class~='dna-notebook-selected'] [data-command='notebook.rows-page']:nth-of-type(2)", "Next"),
             Check::Js(
                 "the table it reads comes before it, once",
                 "(() => { const items = [...document.querySelectorAll('[data-notebook-cell]')]; return items.length === 2 && items[0].querySelector('[data-notebook-rows]').dataset.notebookRows > 20000 && items[1].matches('.dna-notebook-selected'); })()",
@@ -20742,8 +20743,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Wait(Check::Rendered("[data-dnacalc=ribbon-group][data-group=home-font] [data-node='h-1']", true)),
-            Action::Wait(Check::Js("the group holds the profile's three places under its name",
-                "(() => { const group = document.querySelector('[data-dnacalc=ribbon-group][data-group=home-font]'); return [...group.querySelectorAll('[data-node]')].map(node => node.dataset.node + ':' + node.textContent.trim()).join() === 'h-1:Bold,h-2:Italic,h-3:Underline' && group.querySelector('[role=toolbar]').getAttribute('aria-label') === 'Font' })()")),
+            Action::Wait(Check::Js("the group holds the profile's places under its name, in Excel's order",
+                "(() => { const group = document.querySelector('[data-dnacalc=ribbon-group][data-group=home-font]'); return [...group.querySelectorAll('[data-node]')].map(node => node.dataset.node).join() === 'TabHome.GroupFont.Font,TabHome.GroupFont.FontSize,h-1,h-2,h-3,h-b,TabHome.GroupFont.CellFillColorPicker,TabHome.GroupFont.FontColorPicker,h-f-n' && group.querySelector('[role=toolbar]').getAttribute('aria-label') === 'Font' })()")),
             Action::Wait(Check::Attr("[data-node='h-1']", "aria-pressed", "false")),
             Action::Keys("grid", "\u{e03a}h1"),
             Action::Wait(Check::Attr("[data-node='h-1']", "aria-pressed", "true")),
@@ -21324,6 +21325,56 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // dc-vaqcu: the loan's app lists its cells; then an app over an add-in function and a circle.
+    Case {
+        name: "Forms maker shows what an app depends on, names an add-in and names a circle",
+        actions: &[
+            Action::WriteCast("Loan"),
+            Action::UploadDownloadTo("Loan.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Loan.xlsx")),
+            Action::Click("[data-command='view.forms']"),
+            Action::Wait(Check::TextContains("app-scope", "from 3 inputs")),
+            Action::Wait(Check::TextContains("[data-dnacalc=app-scope] [data-scope=inputs]", "Loan!B3")),
+            Action::Wait(Check::TextContains("[data-dnacalc=app-scope] [data-scope=obstacles]", "Nothing.")),
+            Action::Wait(Check::TextContains("[data-dnacalc=app-scope] [data-scope=needs]", "Nothing beyond")),
+            Action::Click("[data-command='file.page']"),
+            Action::Click("[data-dnacalc=file-page] [data-command='file.new']"),
+            Action::DiscardReplacement,
+            Action::Click("[data-command='view.classic']"),
+            Action::Click("[data-cell=A1]"),
+            Action::Into("formula-bar", "2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-cell=B1]"),
+            Action::Into("formula-bar", "=_xll.CURVE(A1)"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "=B3+B1"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-cell=B3]"),
+            Action::Into("formula-bar", "=B2*2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-command='view.forms']"),
+            Action::Click("[data-command='forms.create']"),
+            Action::Wait(Check::TextContains("app-scope", "Add a result")),
+            Action::Click("[data-command='view.classic']"),
+            Action::Click("[data-cell=A1]"),
+            Action::Click("[data-command='view.forms']"),
+            Action::Into("[data-dnacalc=forms] form:has([data-command='forms.add-cell']) input", "Tenor"),
+            Action::Click("[data-command='forms.add-cell']"),
+            Action::Click("[data-command='view.classic']"),
+            Action::Click("[data-cell=B2]"),
+            Action::Click("[data-command='view.forms']"),
+            Action::Into("[data-dnacalc=forms] form:has([data-command='forms.add-cell']) input", "Rate"),
+            Action::Click("[data-command='forms.add-cell']"),
+            Action::Wait(Check::TextContains("app-scope", "1 result from 1 input, through 3 formulas")),
+            Action::Wait(Check::TextContains("[data-dnacalc=app-scope] [data-scope=needs]", "An add-in function: CURVE (not loaded here) in Sheet1!B1")),
+            Action::Wait(Check::TextContains("[data-dnacalc=app-scope] [data-scope=obstacles]", "in a circle: Sheet1!B2:B3")),
+            Action::Click("[data-dnacalc=app-scope] [data-scope=needs] [data-command='forms.pick-cell']"),
+            Action::Click("[data-command='view.classic']"),
+        ],
+        checks: &[Check::Value("name-box", "B1")],
+        ],
+    },
     Case {
         name: "A Notebook starts from a lone formula with its inputs before it, from the workbook and from the selection",
         actions: &[
@@ -21386,7 +21437,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 562;
+const DIALOG_CASES: usize = 563;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -25879,5 +25930,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-number-font", 558),
     dialog_single_case("own-views", 559),
     dialog_single_case("page-worksheets", 560),
-    dialog_single_case("notebook-small", 561),
+    dialog_single_case("app-scope", 561),
+    dialog_single_case("notebook-small", 562),
 ];

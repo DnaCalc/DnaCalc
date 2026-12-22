@@ -98,6 +98,7 @@
 .dna-notebook-draft-list .dna-notebook-error { color: var(--dna-red-ink); }
 .dna-notebook-notes {
     margin-block: 0 var(--dna-gap-2);
-    padding-inline-start: var(--dna-gap-4);
+    padding: 0;
+    list-style: none;
     color: var(--dna-ink-2);
 }

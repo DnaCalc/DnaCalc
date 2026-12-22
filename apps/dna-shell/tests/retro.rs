@@ -157,7 +157,7 @@ fn dc_ellhu__alt_and_f10_go_to_the_menus_of_the_view_with_the_keys() {
     session.open_companion(ViewId("classic".into())).unwrap();
     assert_eq!(session.focused_slot(), Slot::Companion);
     assert!(page.press("F10", Focus::Stage));
-    assert_eq!((calls().0, session.key_tip_path()), (12, Some("")));
+    assert_eq!((calls().0, session.key_tip_path().as_deref()), (12, Some("")));
     session.dismiss_key_tips();
     session.focus_slot(Slot::Stage);
     assert!(page.press("F10", Focus::Stage));

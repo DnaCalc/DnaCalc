@@ -165,7 +165,7 @@ impl Session {
             inner.mounts.documents.borrow_mut().remove(&id);
             inner.commands.borrow_mut().set_view_sequences(&id, &[], |_| Ok(()));
             inner.keymap.borrow_mut().set_view(&id, None);
-            inner.keymap.borrow_mut().set_key_tips(id.clone(), Vec::new());
+            inner.keymap.borrow_mut().set_key_tips(id.clone(), Default::default());
             inner.mounts.forget(|(view, _)| *view == id);
             crate::page::input::discard_view(self, &id);
         }

@@ -7822,61 +7822,23 @@ fn randarray_draws_within_bounds_when_the_span_overflows() {
     }
 }
 
-/// RANDARRAY with a top past the double range (Excel 16.0.20625, sweep280 whole r9 rand2b and r10
-/// rand3, E1 = ROUND(8E+307*2,-308)): a decimal draw is worked out on the top's scale, 2^1024, a
-/// bottom below 2 in size taken as it is there (RANDARRAY(20,1,0.5,E1) draws in [2^1023, E1),
-/// RANDARRAY(20,1,3,E1) in [3, E1)); a whole draw reads the top as 0 (RANDARRAY(60,1,-5,E1,TRUE)
-/// draws -5 to -1, RANDARRAY(60,1,0,E1,TRUE) 0); a bottom above the top spreads over
-/// (-2^(k+1), 2^(k+1)) for a bottom in [2^k, 2^(k+1)) (RANDARRAY(60,1,5,E1,TRUE) draws -8 to 7,
-/// RANDARRAY(20,1,1.5,E1) about +-2^1025). A bottom past the range above an ordinary top is #VALUE!.
+/// A number past the double range as a bound of RANDARRAY: as the minimum it is above every
+/// ordinary maximum, whatever its sign, #VALUE! (Excel 16.0.20625, sweep280
+/// OVERFLOW-WHOLE-FRESH 0082, E1 = ROUND(8E+307*2,-308), E2 = -E1: RANDARRAY(1,1,E1,1,TRUE) and
+/// RANDARRAY(1,1,E2,1,TRUE)); as the maximum the draws are not modelled.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn randarray_draws_on_the_scale_of_a_top_past_the_double_range() {
+fn randarray_with_a_bound_past_the_double_range() {
     let past = |bits: u64| CalcValue::excel_overflow_number(f64::from_bits(bits)).unwrap();
-    let e1 = || past(0x7ff1_ccf3_85eb_c8a0);
-    let cells = |result: Result<CalcValue, calc_func::FunctionFault>| -> Vec<CalcValue> {
-        let value = result.expect("an array");
-        let calc_func::value::CoreValue::Array(array) = value.core() else { panic!("{value:?}") };
-        array.iter_row_major().cloned().collect()
-    };
-    let draws = || Fixed(vec![0.0, 0.5, 0.875]);
-    // Decimal, bottom 0.5 on the top's scale: 2^1023, then (0.5 + 0.5 * 0.6125...) * 2^1024.
-    let got = cells(call_random(&mut draws(), "RANDARRAY", vec![n(1.0), n(3.0), n(0.5), e1()]));
-    assert_eq!(got[0].as_number(), Some(2f64.powi(1023)));
-    assert!(!got[1].is_excel_overflow() && got[1].as_number().unwrap() > 2f64.powi(1023));
-    assert!(got[2].is_excel_overflow());
-    // A bottom of 2 or more stands for itself: the first draw is 3.
-    let got = cells(call_random(&mut draws(), "RANDARRAY", vec![n(1.0), n(3.0), n(3.0), e1()]));
-    assert_eq!(got[0].as_number(), Some(3.0));
-    // Whole: the top reads as 0.
-    let (_, _, whole) = array(call_random(&mut draws(), "RANDARRAY", vec![n(1.0), n(3.0), n(-5.0), e1(), b(true)]));
-    assert_eq!(whole, vec![-5.0, -3.0, -1.0]);
-    let (_, _, zero) = array(call_random(&mut draws(), "RANDARRAY", vec![n(1.0), n(3.0), n(0.0), e1(), b(true)]));
-    assert_eq!(zero, vec![0.0, 0.0, 0.0]);
-    // A bottom above the top spreads over (-2^(k+1), 2^(k+1)).
-    let (_, _, spread) = array(call_random(&mut draws(), "RANDARRAY", vec![n(1.0), n(3.0), n(5.0), e1(), b(true)]));
-    assert_eq!(spread, vec![-8.0, 0.0, 6.0]);
-    let got = cells(call_random(&mut Fixed(vec![0.625, 0.875]), "RANDARRAY", vec![n(1.0), n(2.0), n(1.5), e1()]));
-    assert_eq!(got[0].as_number(), Some(2f64.powi(1023)));
-    assert!(got[1].is_excel_overflow());
-    assert_eq!(got[1].as_number().unwrap().to_bits(), 0x7ff8_0000_0000_0000);
-    // A bottom past the range above 1 is #VALUE!.
-    error(call_random(&mut draws(), "RANDARRAY", vec![n(1.0), n(1.0), e1(), n(1.0), b(true)]), Value);
-    // A bound past the range is read by its size, its sign not seen (Excel 16.0.20625, sweep280
-    // OVERFLOW-WHOLE-FRESH 0081 and 0082, E2 = -ROUND((2-2^-52)*2^1023,-308): RANDARRAY(1,1,1,E2,FALSE)
-    // is 0x7ff0bbb106bdb0c5, past the range and positive, and RANDARRAY(1,1,E2,1,TRUE) #VALUE!).
-    let minus_e1 = || past(0xfff1_ccf3_85eb_c8a0);
-    // A bottom of 1 with a draw of 0 would be exactly 2^1024, which is not stored (refused), so
-    // these draws start above 0.
-    let off_zero = || Fixed(vec![0.25, 0.5, 0.875]);
-    let got = cells(call_random(&mut off_zero(), "RANDARRAY", vec![n(1.0), n(3.0), n(1.0), minus_e1()]));
-    let positive = cells(call_random(&mut off_zero(), "RANDARRAY", vec![n(1.0), n(3.0), n(1.0), e1()]));
-    assert!(got.iter().zip(&positive).all(|(a, b)| a.representation_eq(b)));
-    assert!(got[2].is_excel_overflow() && got[2].as_number().unwrap().is_sign_positive());
-    error(call_random(&mut draws(), "RANDARRAY", vec![n(1.0), n(1.0), minus_e1(), n(1.0), b(true)]), Value);
-    let (_, _, spread) =
-        array(call_random(&mut draws(), "RANDARRAY", vec![n(1.0), n(3.0), n(5.0), minus_e1(), b(true)]));
-    assert_eq!(spread, vec![-8.0, 0.0, 6.0]);
+    for bits in [0x7ff1_ccf3_85eb_c8a0, 0xfff1_ccf3_85eb_c8a0] {
+        let ask = |min: CalcValue, max: CalcValue| {
+            call_random(&mut Fixed(vec![0.5]), "RANDARRAY", vec![n(1.0), n(1.0), min, max, b(true)])
+        };
+        error(ask(past(bits), n(1.0)), Value);
+        error(ask(n(0.5), past(bits)), Value);
+        refused(ask(n(0.0), past(bits)));
+        refused(ask(past(bits), past(bits)));
+    }
 }
 
 /// RANDARRAY's equal bounds give the bound, so an answer needs no random source; a subnormal bound

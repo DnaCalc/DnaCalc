@@ -244,6 +244,8 @@ pub enum WorkbookQuery {
     OutputCandidates {
         scope: SourceRef,
     },
+    /// What a page's outputs depend on, back to its inputs (1.13).
+    CalculationScope { inputs: Vec<Bound>, outputs: Vec<Bound> },
     Objects { sheet: Sheet },
     ChartImage {
         object: SourceRef,

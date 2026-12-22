@@ -498,11 +498,11 @@ fn rows(state: State, id: AnchorId, source: SourceRef) -> impl IntoView {
                 <div class="dna-notebook-tools">
                     <span>{status}</span>
                     <span>"View only"</span>
-                    <button type="button" data-command="notebook.rows-page" disabled=page.offset == 0
+                    <button type="button" data-command="notebook.rows-page" disabled={page.offset == 0}
                         on:click=move |_| invoke(session, "notebook.rows-page", (id, page.offset.saturating_sub(options.limit)))>
                         "Previous"
                     </button>
-                    <button type="button" data-command="notebook.rows-page" disabled=end >= page.matched_rows
+                    <button type="button" data-command="notebook.rows-page" disabled={end >= page.matched_rows}
                         on:click=move |_| invoke(session, "notebook.rows-page", (id, end))>
                         "Next"
                     </button>
