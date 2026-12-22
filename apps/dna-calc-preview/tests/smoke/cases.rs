@@ -21618,7 +21618,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-cell=B2]"),
             Action::Ribbon("h", &["TabHome.GroupFont.CellFillColorPicker", "TabHome.GroupFont.CellFillColorPicker.light-green"]),
             Action::Wait(Check::Js("B2 is light green", "getComputedStyle(document.querySelector('[data-cell=B2]')).backgroundColor === 'rgb(146, 208, 80)'")),
-            Action::Wait(Check::Absent(".dna-deck-ribbon .dna-bar-menu")),
+            Action::Wait(Check::Absent("[data-dnacalc='ribbon'] [role=menu]")),
             Action::Click("[data-cell=C3]"),
             Action::Ribbon("h", &["TabHome.GroupFont.CellFillColorPicker"]),
             Action::Wait(Check::Js("C3 has the last color", "getComputedStyle(document.querySelector('[data-cell=C3]')).backgroundColor === 'rgb(146, 208, 80)'")),
@@ -21630,10 +21630,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e00c}\u{e00c}\u{e00c}"),
             // Folded, the tabs and the shell's own buttons stay; a tab brings the groups back.
             Action::Keys("grid", "\u{e009}\u{e031}\u{e000}"),
-            Action::Wait(Check::Absent(".dna-deck-ribbon .dna-ribbon-panel")),
+            Action::Wait(Check::Absent("[class~='dna-ribbon-panel']")),
             Action::Wait(Check::Rendered("[data-command='edit.undo']", true)),
             Action::Click("[data-ribbon-tab='p']"),
-            Action::Wait(Check::Rendered(".dna-deck-ribbon [data-node='p-r']", true)),
+            Action::Wait(Check::Rendered("[data-node='p-r']", true)),
         ],
         checks: &[
             Check::Js("three edits were made", "__dnaProbe().stamp.model === 3"),
