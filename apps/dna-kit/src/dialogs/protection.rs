@@ -377,7 +377,7 @@ pub fn limit(session: Session, command: &str) -> Option<&'static str> {
         SHEET if session.summary().zip(session.active_sheet())
             .is_some_and(|(book, sheet)| entry(&book, sheet).is_some_and(|entry| !entry.worksheet)) =>
         {
-            "Protecting a chart sheet is not available yet (dc-7z17s)."
+            "Protecting a chart sheet is not available yet (dc-x8cb5)."
         }
         _ => return None,
     })
