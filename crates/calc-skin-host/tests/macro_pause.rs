@@ -1032,6 +1032,35 @@ fn deleting_a_sheet_with_a_value_asks_unless_alerts_are_off() {
     assert!(matches!(reply, Some(Message::WorkbookReply(WorkbookReply::MacroRun(MacroRun { error: Some(_), .. })))), "{reply:?}");
 }
 
+/// The workbook's own `Application` variable hears of a selection after its sheet and its workbook.
+#[test]
+fn a_prompt_in_an_application_handler_waits() {
+    let bench = Bench::trusted(LOG, "Private Sub Worksheet_SelectionChange(ByVal Target As Range)
+ Note \"sheet \" & MsgBox(\"Sheet\")
+End Sub
+", "Private WithEvents App As Application
+Private Sub Workbook_Open()
+ Set App = Application
+End Sub
+Private Sub Workbook_SheetSelectionChange(ByVal Sh As Object, ByVal Target As Range)
+ Note \"book\"
+End Sub
+Private Sub App_SheetSelectionChange(ByVal Sh As Object, ByVal Target As Range)
+ Note \"app \" & Target.Address & \" \" & MsgBox(\"App\", 1) & MsgBox(\"Again\", 4)
+End Sub
+");
+    let sheet = bench.sheet();
+    let at = CellKey::new(sheet.id(), 3, 2).unwrap();
+    bench.session.borrow_mut().dispatch(calc_host::SkinIntent::Select(calc_host::Selection::cell(at)));
+    bench.host.show_waiting_prompt();
+    bench.press("Sheet", 1);
+    assert_eq!(bench.column(4), ["sheet 1", "book"]);
+    bench.press("App", 2);
+    bench.press("Again", 7);
+    assert_eq!(bench.column(4), ["sheet 1", "book", "app $B$3 27"]);
+    assert!(bench.failures().is_empty() && !bench.runtime.macro_waits(), "{:?}", bench.failures());
+}
+
 /// What `Workbook_Open` writes may call the workbook's own functions.
 #[test]
 fn a_formula_written_at_open_calls_the_workbooks_function() {

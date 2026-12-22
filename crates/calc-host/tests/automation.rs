@@ -721,7 +721,7 @@ fn dc_oxh8w_2_wrap_text_reports_mixed_null_and_round_trips() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn column_width_uses_the_yu_gothic_normal_font_measurement() {
     use existing_wire_support::d1::{part_text, replace_part};
-    let blank = blank_package();
+    let blank = super::round_trip::calibri_package();
     for font in ["Yu Gothic", "游ゴシック"] {
         let xml = part_text(&blank, "xl/styles.xml")
             .replace("name val=\"Calibri\"", &format!("name val=\"{font}\""))
@@ -3881,8 +3881,11 @@ fn saved_part(session: &mut HostSession, folder: &str) -> String {
 }
 
 fn blank_report() -> (Rc<Host>, Rc<WorkbookAutomation>, ObjectRef) {
+    report_in(blank_package())
+}
+fn report_in(package: Vec<u8>) -> (Rc<Host>, Rc<WorkbookAutomation>, ObjectRef) {
     let session = HostSession::open(
-        Arc::new(MemorySource::new(blank_package())),
+        Arc::new(MemorySource::new(package)),
         &OpenPolicy::default(),
         HostOptions::default(),
     )
@@ -16248,11 +16251,11 @@ fn dc_oxh8w_59__embedded_chart_name_put_is_out_of_memory_and_chart_object_names_
 
 /// dc-oxh8w.11: `HPageBreaks` and `VPageBreaks` list the automatic breaks of the one pagination route as well as the
 /// manual ones, as Excel does. Letter portrait, default margins, 100%, A1:J120 of 15 pt rows and 8.43 character columns
-/// (Excel PB1 case c1, 16.0.20527: pages 6, H A48 and A95, V J1, all xlPageBreakAutomatic).
+/// in a Calibri workbook (Excel PB1 case c1, 16.0.20527: pages 6, H A48 and A95, V J1, all xlPageBreakAutomatic).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_11_page_break_collections_list_automatic_breaks() {
-    let (host, model, sheet) = blank_report();
+    let (host, model, sheet) = report_in(super::round_trip::calibri_package());
     enter(&host, at(&host, 120, 10), "1");
     let list = |name: &str| -> Vec<(String, i32)> {
         let breaks = obj(invoke(&model, &sheet, name, vec![]).unwrap());
@@ -16298,7 +16301,7 @@ fn dc_oxh8w_11_page_break_collections_list_automatic_breaks() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_45__page_setup_lists_printed_pages() {
-    let (host, model, sheet) = blank_report();
+    let (host, model, sheet) = report_in(super::round_trip::calibri_package());
     enter(&host, at(&host, 120, 1), "1");
     let setup = obj(invoke(&model, &sheet, "PageSetup", vec![]).unwrap());
     let pages = obj(invoke(&model, &setup, "Pages", vec![]).unwrap());

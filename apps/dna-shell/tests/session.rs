@@ -6603,3 +6603,36 @@ fn dc_asxai__the_key_path_the_ribbon_place_and_the_chord_reach_one_bold_and_show
     assert_eq!(session.stamp().unwrap().model, before);
     assert!(session.notice().contains("Goal Seek"), "{}", session.notice());
 }
+
+/// Native-only: it counts the watches of a page built on the native test host.
+#[test]
+#[allow(non_snake_case)]
+fn dc_asxai__command_states_cost_two_watches_only_while_a_bar_is_drawn() {
+    let page = Page::open();
+    let session = page.session;
+    page.settle();
+    let before = session.open_watches();
+    // Only a bar with a command whose state follows the selection counts. The View menu has none.
+    let id = dna_kit::commands::CommandId::new;
+    assert!(session.command_reads_workbook(&id("grid.bold")));
+    assert!(!session.command_reads_workbook(&id("view.classic")));
+    assert!(!session.command_reads_workbook(&id("no.such-command")));
+    // Two bars are drawn and read Bold's state: the session holds one pair of watches for both.
+    session.command_states_shown();
+    session.command_states_shown();
+    command_state(&page, "grid.bold");
+    page.settle();
+    assert_eq!(session.open_watches(), before + 2);
+    // One bar goes: the other still shows states.
+    session.command_states_hidden();
+    assert_eq!(session.open_watches(), before + 2);
+    // The last one goes, as when the view changes to one without bars: the allowance is the page's again.
+    session.command_states_hidden();
+    assert_eq!(session.open_watches(), before);
+    // A bar drawn later reads the state again.
+    session.command_states_shown();
+    command_state(&page, "grid.bold");
+    page.settle();
+    assert_eq!(command_state(&page, "grid.bold").checked, dna_kit::commands::Reading::Known(false));
+    assert_eq!(session.open_watches(), before + 2);
+}

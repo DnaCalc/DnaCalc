@@ -112,6 +112,8 @@ struct Inner {
     geometry: Cell<Option<(Sheet, Watch<query::Geometry>)>>,
     /// The watches every command's state is read from, aimed at one selection ([`Session::command_state`]).
     state_watches: RefCell<Option<StateWatches>>,
+    /// How many drawn bars read command states now ([`Session::command_states_shown`]).
+    state_readers: Cell<usize>,
     /// A cell whose entry was asked to open before it arrived.
     opening: RefCell<Option<OpeningEdit>>,
     notebook_profile: RefCell<Option<ViewId>>,
@@ -254,6 +256,7 @@ impl Session {
                 entry: Cell::new(None),
                 geometry: Cell::new(None),
                 state_watches: RefCell::new(None),
+                state_readers: Cell::new(0),
                 opening: RefCell::new(None),
                 notebook_profile: RefCell::new(None),
                 passive_views: RefCell::default(),
@@ -1538,6 +1541,33 @@ impl Session {
 
     pub(crate) fn registered_page(self, id: &str) -> Option<PageSpec> {
         self.inner().pages.borrow().iter().find(|page| page.id == id).cloned()
+    }
+
+    /// Whether a command's state is read from the workbook: its checked mark, value or permission follows the
+    /// selection. A command without such a binding costs the host nothing to show.
+    pub fn command_reads_workbook(self, id: &CommandId) -> bool {
+        self.inner().commands.borrow().spec(id).is_some_and(|spec| spec.state.is_some())
+    }
+
+    /// A drawn bar with such a command says it shows command states from now on. It must say [`Session::command_states_hidden`]
+    /// when it goes.
+    pub fn command_states_shown(self) {
+        let readers = &self.inner().state_readers;
+        readers.set(readers.get() + 1);
+    }
+
+    /// A drawn bar went. When the last one goes, the two watches behind command states are released, so a view
+    /// that draws no bar leaves the host's watch allowance to its own pages.
+    pub fn command_states_hidden(self) {
+        let inner = self.inner();
+        let left = inner.state_readers.get().saturating_sub(1);
+        inner.state_readers.set(left);
+        if left == 0
+            && let Some(old) = inner.state_watches.borrow_mut().take()
+        {
+            self.unwatch(old.format);
+            self.unwatch(old.permissions);
+        }
     }
 
     /// How many watches are open. A surface that closes takes its own with it.
