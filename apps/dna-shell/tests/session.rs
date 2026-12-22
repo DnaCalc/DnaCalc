@@ -6644,10 +6644,9 @@ fn dc_asxai__the_key_path_the_ribbon_place_and_the_chord_reach_one_bold_and_show
     let page = Page::open();
     let session = page.session;
     let profile = RibbonProfile::excel();
-    // Every command the profile names is registered in this window, with the arguments it supplies. The one
-    // exception is Evaluate Formula: this test page installs no Formula Explorer, and the check says so.
+    // Every command the profile names is registered in this window, with the arguments it supplies.
     let faults: Vec<String> = session.ribbon_faults(profile).iter().map(ToString::to_string).collect();
-    assert_eq!(faults, ["nodes.dna:explorer.dock.command · dna:explorer.dock · command explorer.dock is not available"]);
+    assert_eq!(faults, Vec::<String>::new());
     // A definition's state binding is the command's own.
     let table = session.command_descriptors();
     for (id, def) in &profile.nodes {
