@@ -2300,7 +2300,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `ShapePattern` | `preset: String`, `foreground: String`, `background: String` | `crates/calc-skin/src/drawn_shape.rs` |
 | `ShapeShadow` | `dx: f64`, `dy: f64`, `blur: f64`, `scale: [f64; _]`, `align: String`, `rotate: bool`, `colour: String` | `crates/calc-skin/src/drawn_shape.rs` |
 | `ShapeStroke` | `width: f64`, `colour: String`, `dash: String`, `head?: Option<ShapeArrow>`, `tail?: Option<ShapeArrow>` | `crates/calc-skin/src/drawn_shape.rs` |
-| `ShapeText` | `paragraphs: Vec<ShapeParagraph>`, `face?: Option<String>`, `inset: [f64; _]`, `anchor: String`, `wrap: bool`, `size: f64`, `bold: bool`, `italic: bool`, `underline?: bool`, `colour: String` | `crates/calc-skin/src/drawn_shape.rs` |
+| `ShapeText` | `paragraphs: Vec<ShapeParagraph>`, `face?: Option<String>`, `inset: [f64; _]`, `anchor: String`, `wrap: bool`, `clip?: bool`, `clip_across?: bool`, `size: f64`, `bold: bool`, `italic: bool`, `underline?: bool`, `colour: String` | `crates/calc-skin/src/drawn_shape.rs` |
 | `Sheet` | `u32`, `u32` | `crates/calc-session-types/src/grid.rs` |
 | `SheetCensus` | `sheet: Sheet`, `formulas: u64`, `literals: u64`, `used?: Option<Area>`, `errors: BTreeMap<String, u64>` | `crates/calc-skin/src/query.rs` |
 | `SheetSummary` | `sheet: Sheet`, `name: String`, `visible: bool`, `worksheet: bool`, `chart?: bool`, `visibility?: Option<SheetVisibility>`, `tab_color?: Option<TabColor>` | `crates/calc-skin/src/workbook.rs` |

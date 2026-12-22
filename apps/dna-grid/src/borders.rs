@@ -76,7 +76,8 @@ pub(crate) struct Sheet<'a> {
     /// The width of a column and the height of a row, in screen pixels. Zero for a hidden one.
     pub column: &'a dyn Fn(u32) -> f64,
     pub row: &'a dyn Fn(u32) -> f64,
-    /// Where a column and a row start, so dashes and patterns run on from cell to cell.
+    /// Where a column and a row start, so dashes and patterns run on from cell to cell. Excel counts them from the
+    /// corner of its window, so the headings are part of it.
     pub at: &'a dyn Fn(u32, u32) -> (f64, f64),
     /// Whether the cell is drawn next to the one that asks.
     pub shown: &'a dyn Fn(Key) -> bool,
@@ -202,6 +203,11 @@ impl Sheet<'_> {
                 BorderLine::SlantDashDot => {
                     push(2, 0., 1., from, to, &[11, 1, 5, 1], 0., &color);
                     push(2, 1., 1., from, to, &[10, 2, 4, 2], 0., &color);
+                }
+                // Excel's dashed line is a slanting pattern: it starts a pixel later on each next pixel across.
+                BorderLine::Dashed => {
+                    let shift = across + if down { origin.0 } else { origin.1 };
+                    push(1, 0., wide, from, to, dashes(style), shift, &color);
                 }
                 _ => push(width(style), 0., wide, from, to, dashes(style), 0., &color),
             }

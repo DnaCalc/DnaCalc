@@ -321,7 +321,11 @@ pub(super) fn incoming(
         ("margin-left", Some(start)),
         ("transform", (align == H::Center).then(|| "translateX(-50%)".to_owned())),
         ("--dna-text-paper", paper),
-        ("--dna-paper-end", (source.alignment.vertical == V::Bottom).then(|| "calc(-1 * var(--dna-text-rise))".into())),
+        ("--dna-paper-end", Some(match source.alignment.vertical {
+            V::Bottom => "calc(-1 * var(--dna-text-rise))",
+            V::Top | V::Justify => "calc(100% + 2px - var(--dna-sheet-row, 20px))",
+            V::Center | V::Distributed => "calc(50% + 0.5px - var(--dna-sheet-row, 20px) / 2)",
+        }.into())),
         ("--dna-text-rise", (source.alignment.vertical == V::Bottom).then(|| {
             format!("calc(var(--dna-cell-gap, 0px) + {})", below(source, normal, scale).as_deref().unwrap_or("0px"))
         })),
@@ -503,13 +507,20 @@ pub(super) struct NumberFit {
     pub general: bool,
     pub digit: f64,
     pub zoom: f64,
+    /// See [`CellFace::number_slack`].
+    pub slack: f64,
 }
 
 impl NumberFit {
     fn available(self, content: f64) -> f64 {
-        // CSS keeps the two insets and grid line fixed as the sheet zooms.
+        // The two insets and the grid line take whole pixels (CellFace::css).
         // Allow for the scaled five-pixel column margin when fitting text.
-        (content + 5. * (1. - self.zoom)).max(0.)
+        (content + Self::margin(self.zoom) - 5. * self.zoom).max(0.)
+    }
+
+    /// What a cell's box takes of its column: the two insets and the grid line.
+    fn margin(zoom: f64) -> f64 {
+        2. * (0.15 * (15. * zoom).round()).round().max(1.) + 1.
     }
 
     fn mask_pitch(self) -> f64 {
@@ -535,9 +546,6 @@ impl NumberFit {
         }).sum()
     }
 }
-
-/// How far Excel lets a number that fits reach into the space beside it: 2/29/2024 shows in a 64 pixel column.
-const NUMBER_SLACK: f64 = 2.;
 
 fn fit_number(text: &str, fit: NumberFit, content: f64, measure: &dyn Fn(&str) -> f64) -> String {
     let width = fit.available(content);
@@ -587,10 +595,10 @@ pub(super) fn fitted(
             }
             return;
         }
-        // The box of a number is two pixels wider than its cell's content (`.dna-number > .dna-fit-text`): a number
-        // that needs them is still shown, but a shortened one and the mask leave them free.
+        // The box of a number is wider than its cell's content by the slack (`.dna-number > .dna-fit-text`): a number
+        // that needs it is still shown, but a shortened one and the mask leave it free.
         let inside = f64::from(container.client_width());
-        let content = inside - NUMBER_SLACK;
+        let content = inside - number.map_or(0., |fit| fit.slack);
         if let Some(fit) = number.filter(|fit| {
             unit > width || (!shrink && fit.minimum(&text) > fit.available(content)) || text == "#####"
         }) {
@@ -830,7 +838,7 @@ pub(crate) mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn only_general_can_shorten_a_number_before_using_hashes() {
         let measure = |text: &str| 7. * text.len() as f64;
-        let normal = NumberFit { general: true, digit: 7., zoom: 1. };
+        let normal = NumberFit { general: true, digit: 7., zoom: 1., slack: 0. };
         let fixed = NumberFit { general: false, ..normal };
         assert_eq!(fit_number("123456789012", normal, 56., &measure), "1.23E+11");
         assert_eq!(fit_number("123456789012", normal, 28., &measure), "####");
@@ -851,14 +859,14 @@ pub(crate) mod tests {
         ] {
             let measure = |s: &str| if s == "#" { 9. * zoom } else { 6.9 * s.len() as f64 * zoom };
             let fit = |text, general, pixels: f64| {
-                fit_number(text, NumberFit { general, digit: 7., zoom }, pixels * zoom - 5., &measure)
+                fit_number(text, NumberFit { general, digit: 7., zoom, slack: 0. }, pixels * zoom - NumberFit::margin(zoom), &measure)
             };
             assert_eq!(fit("1.23457E+11", true, 84.), scientific);
             assert_eq!(fit("123456789012", false, 26.), mask);
             assert_eq!(fit("2024-01-31", false, 26.), mask);
             let morning = "2026/12/15 07:05";
-            let date = NumberFit { general: false, digit: 7., zoom };
-            let content = (109. * zoom).round() - 5.;
+            let date = NumberFit { general: false, digit: 7., zoom, slack: 0. };
+            let content = (109. * zoom).round() - NumberFit::margin(zoom);
             assert_eq!(date.minimum(morning) > date.available(content), zoom == 0.75);
             if zoom == 0.75 {
                 assert_eq!(fit("2025/12/15 12:00", false, 109.), "#".repeat(15));

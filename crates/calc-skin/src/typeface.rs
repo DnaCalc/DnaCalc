@@ -45,6 +45,12 @@ impl CellFace {
         }
     }
 
+    /// The pixels a number may take past its cell's space. Aptos Narrow is drawn in Calibri, whose slash is wider:
+    /// Excel shows 2/29/2024 in a column of 64 pixels in the one and of 66 in the other (16.0.20625, dc-a5pyx).
+    pub fn number_slack(&self) -> f64 {
+        if self.name.eq_ignore_ascii_case("aptos narrow") { 2. } else { 0. }
+    }
+
     /// How far the font reaches below its baseline, in whole pixels at `zoom`.
     pub fn descent(&self, zoom: f64) -> f64 {
         (self.shape().descent * self.pixels(zoom)).round()
@@ -97,6 +103,7 @@ impl CellFace {
             out.push_str("',");
         }
         let _ = write!(out, "{};--dna-cell-size:{pixels}px;--dna-cell-line:{}px", shape.stand_in, self.line() * zoom);
+        let _ = write!(out, ";--dna-number-slack:{}px", self.number_slack());
         // From 150% on Excel leaves room between a bottom-aligned line and the grid line.
         let _ = write!(out, ";--dna-cell-gap:{}px", (zoom.round() - 1.).max(0.));
         // The space beside the text grows with the font, and one line of text fills its box from the font's highest

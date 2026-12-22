@@ -1027,6 +1027,10 @@ fn inner_markup(shape: &DrawnShape, w: f64, h: f64, zoom: f64, id: &str, images:
     if let Some(line) = &shape.line {
         let width = line.width * zoom;
         stroke_rest = format!("stroke-width=\"{}\"", number(width));
+        // A level or upright line fills whole pixels.
+        if open && (w == 0.0 || h == 0.0) {
+            stroke_rest.push_str(" shape-rendering=\"crispEdges\"");
+        }
         let dashes = dash_pattern(&line.dash);
         if !dashes.is_empty() {
             let list: Vec<String> = dashes.iter().map(|d| number(d * width)).collect();
@@ -1244,7 +1248,7 @@ pub fn pattern_cells(preset: &str) -> [u8; 8] {
         "smGrid" => [0xFF, 0x88, 0x88, 0x88, 0xFF, 0x88, 0x88, 0x88],
         "dotGrid" => [0xAA, 0, 0x80, 0, 0x80, 0, 0x80, 0],
         "diagCross" => [0x84, 0x48, 0x30, 0x30, 0x48, 0x84, 0x03, 0x03],
-        "smCheck" => [0xCC, 0xCC, 0x33, 0x33, 0xCC, 0xCC, 0x33, 0x33],
+        "smCheck" => [0x99, 0x66, 0x66, 0x99, 0x99, 0x66, 0x66, 0x99],
         "lgCheck" => [0xF0, 0xF0, 0xF0, 0xF0, 0x0F, 0x0F, 0x0F, 0x0F],
         "solidDmnd" => [0x10, 0x38, 0x7C, 0xFE, 0x7C, 0x38, 0x10, 0],
         "openDmnd" => [0x80, 0x41, 0x22, 0x14, 0x08, 0x14, 0x22, 0x41],
@@ -1346,7 +1350,8 @@ fn finish(
             out,
             "<div class=\"dna-shape-text\" style=\"position:absolute;left:{}px;top:{}px;width:{}px;height:{}px;box-sizing:border-box;padding:{}px {}px {}px {}px;display:flex;flex-direction:column;justify-content:{justify};font-size:{}px;line-height:1.2;color:{};font-weight:{};font-style:{}{}{};white-space:{};overflow:{};{turn}\">",
             number(rl),
-            number(rt),
+            // Excel's line of text lies one pixel lower than its box, at every zoom.
+            number(rt + 1.0),
             number((rr - rl).max(0.0)),
             number((rb - rt).max(0.0)),
             number(t),
@@ -1364,10 +1369,11 @@ fn finish(
         );
         if text.clip {
             // Excel leaves out a line that does not fit whole. Here such a line goes on in a second column, which
-            // starts past the shape's side and is cut off with everything there.
+            // starts past the shape's side and is cut off with everything there. The browser cuts a line too long for
+            // its column in the middle of the gap, so that lies past the side too.
             let _ = write!(
                 out, "<div style=\"flex:none;max-height:{}px;column-count:1;column-fill:auto;column-gap:{}px\">",
-                number((rb - rt - t - b).max(1.0)), number(r + 1.0)
+                number((rb - rt - t - b).max(1.0)), number(2.0 * r + 2.0)
             );
         }
         for paragraph in &text.paragraphs {
@@ -1740,7 +1746,7 @@ mod tests {
     fn dc_zjsg_2__a_triangle_arrowhead_sits_on_the_end_and_shortens_the_line() {
         // A 2 px line: a medium head is 3 line widths long and wide.
         let markup = shape_markup(&line_shape(None, Some("triangle"), 2.0), 100.0, 0.0, 1.0).unwrap();
-        assert!(markup.contains("<path d=\"M0 0L94 0\" fill=\"none\" stroke=\"#FF0000\" stroke-width=\"2\"/>"), "{markup}");
+        assert!(markup.contains("<path d=\"M0 0L94 0\" fill=\"none\" stroke=\"#FF0000\" stroke-width=\"2\" shape-rendering=\"crispEdges\"/>"), "{markup}");
         assert!(markup.contains("<path d=\"M100 0L94 3L94 -3Z\" fill=\"#FF0000\" stroke=\"none\"/>"), "{markup}");
         // At the start the head points back along the line.
         let markup = shape_markup(&line_shape(Some("triangle"), None, 2.0), 100.0, 0.0, 1.0).unwrap();
@@ -2010,7 +2016,7 @@ mod tests {
         let mut shape = sample();
         shape.geometry = "diamond".into();
         let markup = shape_markup(&shape, 100.0, 40.0, 1.0).unwrap();
-        assert!(markup.contains("class=\"dna-shape-text\" style=\"position:absolute;left:25px;top:10px;width:50px;height:20px;"), "{markup}");
+        assert!(markup.contains("class=\"dna-shape-text\" style=\"position:absolute;left:25px;top:11px;width:50px;height:20px;"), "{markup}");
         // A preset not worked out keeps the whole frame.
         assert_eq!(text_rect("hexagon", 100.0, 40.0, &[]), [0.0, 0.0, 100.0, 40.0]);
     }
@@ -2144,7 +2150,7 @@ mod tests {
         text.clip = true;
         text.inset = [9.6, 4.8, 9.6, 4.8];
         let markup = shape_markup(&shape, 80.0, 40.0, 1.0).unwrap();
-        assert!(markup.contains("overflow:clip;\"><div style=\"flex:none;max-height:30.4px;column-count:1;column-fill:auto;column-gap:10.6px\"><p"), "{markup}");
+        assert!(markup.contains("overflow:clip;\"><div style=\"flex:none;max-height:30.4px;column-count:1;column-fill:auto;column-gap:21.2px\"><p"), "{markup}");
         assert!(markup.ends_with("</p></div></div>"), "{markup}");
     }
 

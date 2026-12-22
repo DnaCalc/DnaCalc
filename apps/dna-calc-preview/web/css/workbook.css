@@ -826,10 +826,10 @@
 .dna-sheet .dna-align-fill { text-align: left; }
 .dna-width-probe { position: absolute; width: max-content; visibility: hidden; }
 .dna-sheet .dna-fit-text { display: block; overflow: clip visible; white-space: pre; }
-/* Two pixels more for a number (alignment::NUMBER_SLACK), on the side away from its edge. */
-.dna-sheet .dna-number > .dna-fit-text { margin-inline: 0 -2px; }
-.dna-sheet .dna-number.dna-align-right > .dna-fit-text { margin-inline: -2px 0; }
-.dna-sheet .dna-number.dna-align-center > .dna-fit-text { margin-inline: -1px; }
+/* The pixels more that a number may take (CellFace::number_slack), on the side away from its edge. */
+.dna-sheet .dna-number > .dna-fit-text { margin-inline: 0 calc(-1 * var(--dna-number-slack, 0px)); }
+.dna-sheet .dna-number.dna-align-right > .dna-fit-text { margin-inline: calc(-1 * var(--dna-number-slack, 0px)) 0; }
+.dna-sheet .dna-number.dna-align-center > .dna-fit-text { margin-inline: calc(-0.5 * var(--dna-number-slack, 0px)); }
 .dna-sheet .dna-align-justify { text-align: justify; }
 .dna-sheet .dna-align-distributed {
     text-align: justify;
