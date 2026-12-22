@@ -6,8 +6,11 @@ use std::{
     rc::Rc,
 };
 use windows_sys::Win32::{
-    Foundation::{ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, WPARAM},
-    Graphics::Gdi::{COLOR_WINDOW, GetSysColorBrush},
+    Foundation::{ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, RECT, WPARAM},
+    Graphics::Gdi::{
+        COLOR_WINDOW, GetMonitorInfoW, GetSysColorBrush, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+        MonitorFromWindow,
+    },
     System::LibraryLoader::GetModuleHandleW,
     UI::{
         HiDpi::GetDpiForWindow,
@@ -22,7 +25,15 @@ pub struct FormWindow {
 }
 
 impl FormWindow {
-    pub fn open(parent: isize, caption: &str, geometry: [Option<f32>; 4]) -> Result<Self, String> {
+    /// Open a form over the workbook window. `start_up_position` is the form's StartUpPosition:
+    /// 1 centres it on the application's window, 2 on that window's whole screen; otherwise Left
+    /// and Top place it, and are 0 when never set.
+    pub fn open(
+        parent: isize,
+        caption: &str,
+        geometry: [Option<f32>; 4],
+        start_up_position: i16,
+    ) -> Result<Self, String> {
         let owner = unsafe { GetAncestor(parent as HWND, GA_ROOT) };
         if owner.is_null() || unsafe { IsWindowVisible(owner) } == 0 {
             return Err("The workbook has no visible native window".into());
@@ -30,6 +41,14 @@ impl FormWindow {
         let scale = f64::from(unsafe { GetDpiForWindow(owner) }) / 72.0;
         let [left, top, width, height] =
             geometry.map(|value| value.map(|points| (f64::from(points) * scale).round() as i32));
+        let (width, height) = (width.unwrap_or(360), height.unwrap_or(240));
+        let (left, top) = match centred_on(owner, start_up_position) {
+            Some(area) => (
+                area.left + (area.right - area.left - width) / 2,
+                area.top + (area.bottom - area.top - height) / 2,
+            ),
+            None => (left.unwrap_or(0), top.unwrap_or(0)),
+        };
         let class: Vec<u16> = "DnaCalcUserForm\0".encode_utf16().collect();
         let title: Vec<u16> = caption.encode_utf16().chain(Some(0)).collect();
         let instance = unsafe { GetModuleHandleW(null()) };
@@ -52,10 +71,10 @@ impl FormWindow {
                 class.as_ptr(),
                 title.as_ptr(),
                 WS_CAPTION | WS_SYSMENU,
-                left.unwrap_or(CW_USEDEFAULT),
-                top.unwrap_or(CW_USEDEFAULT),
-                width.unwrap_or(360),
-                height.unwrap_or(240),
+                left,
+                top,
+                width,
+                height,
                 owner,
                 null_mut(),
                 instance,
@@ -72,6 +91,16 @@ impl FormWindow {
 
     pub fn visible(&self) -> bool {
         !self.handle.get().is_null()
+    }
+
+    /// The window's Left and Top in points.
+    pub fn corner(&self) -> Option<[f32; 2]> {
+        let mut area: RECT = unsafe { std::mem::zeroed() };
+        if !self.visible() || unsafe { GetWindowRect(self.handle.get(), &mut area) } == 0 {
+            return None;
+        }
+        let scale = 72.0 / unsafe { GetDpiForWindow(self.handle.get()) } as f32;
+        Some([area.left as f32 * scale, area.top as f32 * scale])
     }
 
     pub fn close(&self) {
@@ -117,6 +146,23 @@ impl FormWindow {
             }
         }
         Ok(())
+    }
+}
+
+/// The area StartUpPosition 1 (the owner) or 2 (its whole screen, taskbar included) centres on.
+fn centred_on(owner: HWND, start_up_position: i16) -> Option<RECT> {
+    let mut area: RECT = unsafe { std::mem::zeroed() };
+    match start_up_position {
+        1 if unsafe { IsIconic(owner) } == 0 => {
+            (unsafe { GetWindowRect(owner, &mut area) } != 0).then_some(area)
+        }
+        1 | 2 => {
+            let mut monitor: MONITORINFO = unsafe { std::mem::zeroed() };
+            monitor.cbSize = size_of::<MONITORINFO>() as u32;
+            let screen = unsafe { MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST) };
+            (unsafe { GetMonitorInfoW(screen, &mut monitor) } != 0).then_some(monitor.rcMonitor)
+        }
+        _ => None,
     }
 }
 
