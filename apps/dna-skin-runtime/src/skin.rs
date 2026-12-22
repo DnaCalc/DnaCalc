@@ -39,16 +39,23 @@ impl Validated {
     }
 }
 
+/// Checks a declaration against the published blocks.
 pub fn validate(source: &str) -> Result<Validated, String> {
+    validate_with(source, &Blocks::standard())
+}
+
+/// Checks a declaration against the blocks of the place it is for: a window that has installed more than
+/// the published ones accepts pages that place them.
+pub fn validate_with(source: &str, blocks: &Blocks) -> Result<Validated, String> {
     let value: serde_json::Value =
         serde_json::from_str(source).map_err(|error| error.to_string())?;
     match value.get("schema").and_then(serde_json::Value::as_str) {
         Some("dna.skin/1") => {
-            validate_skin(serde_json::from_str(source).map_err(|error| error.to_string())?, source)
+            validate_skin(serde_json::from_str(source).map_err(|error| error.to_string())?, source, blocks)
         }
         Some("dna.page/1") => {
             let page = serde_json::from_str(source).map_err(|error| error.to_string())?;
-            validate_page(&page)?;
+            validate_page_in(&page, blocks, Placement::page())?;
             Ok(Validated {
                 document: Document::Page(page),
                 theme: None,
@@ -77,7 +84,7 @@ pub fn validate(source: &str) -> Result<Validated, String> {
     }
 }
 
-fn validate_skin(manifest: SkinManifest, source: &str) -> Result<Validated, String> {
+fn validate_skin(manifest: SkinManifest, source: &str, blocks: &Blocks) -> Result<Validated, String> {
     if manifest.id.trim().is_empty() || manifest.name.trim().is_empty() {
         return Err("A skin needs an ID and a name".into());
     }
@@ -132,7 +139,7 @@ fn validate_skin(manifest: SkinManifest, source: &str) -> Result<Validated, Stri
             requires: Some(&manifest.requires.extensions),
             ..Placement::page()
         };
-        validate_page_in(page, &Blocks::standard(), placement)
+        validate_page_in(page, blocks, placement)
             .map_err(|reason| format!("Page {id} · {reason}"))?;
     }
     Ok(Validated {

@@ -223,6 +223,9 @@ impl BlockSpec {
     }
 }
 
+/// The `format` of a property that holds ordered command nodes ([`crate::nodes::CommandNode`]).
+pub const COMMAND_NODES: &str = "command-nodes";
+
 /// An object schema over the named properties that allows no other member.
 pub fn props(members: &[(&str, &str)], required: &[&str]) -> Value {
     let properties: serde_json::Map<String, Value> = members
@@ -649,6 +652,16 @@ impl<'a> Check<'a> {
                 Some(schema) => {
                     if let Err(reason) = crate::commands::fits(schema, value, name) {
                         self.fault(at, format!("Page part {id} · {reason}"));
+                    } else if schema.get("format") == Some(&json!(COMMAND_NODES)) {
+                        // A property that holds a menu or a toolbar is checked as one, to the node.
+                        match serde_json::from_value::<Vec<crate::nodes::CommandNode>>(value.clone()) {
+                            Ok(nodes) => {
+                                for fault in crate::nodes::check(&nodes, &at, self.placement.commands) {
+                                    self.fault(fault.path, format!("Page part {id} · {}", fault.reason));
+                                }
+                            }
+                            Err(error) => self.fault(at, format!("Page part {id} · {name}: {error}")),
+                        }
                     }
                 }
             }
