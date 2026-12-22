@@ -195,8 +195,17 @@ impl Matching<'_> {
                 self.report += &format!("not in the list: {}\n", held[element].name);
             }
         }
+        let mut drawn: Vec<(&str, &[String])> = Vec::new();
         for (child, element) in own.into_iter().zip(found) {
-            match element {
+            // One control can stand in the list twice, for builds that show one or the other.
+            let once = element.filter(|element| {
+                let (each, _) = whole(held, *element);
+                let place = (each.name.as_str(), each.keys.as_slice());
+                let first = place.1.is_empty() || !drawn.contains(&place);
+                drawn.push(place);
+                first
+            });
+            match once {
                 Some(element) => self.control(child, held, element, head.top, tab),
                 None => self.found[child].look = Some("h"),
             }
@@ -204,9 +213,7 @@ impl Matching<'_> {
     }
 
     fn control(&mut self, at: usize, held: &[&Element], index: usize, top: i64, tab: &[String]) {
-        // The arrow of a split has the identifier; the split around it has the name and the keys.
-        let split = held[..=index].iter().rev().find(|each| each.depth < held[index].depth && each.kind == "SplitButton");
-        let element = if held[index].id.ends_with("_Dropdown") { split.unwrap_or(&held[index]) } else { &held[index] };
+        let (element, split) = whole(held, index);
         let look = match (element.height, element.top - top) {
             (60.., _) => Some("L"),
             (_, 0..=5) => Some("1"),
@@ -307,6 +314,13 @@ fn left_over(found: &mut [Option<usize>], open: &[bool], named: &[bool]) -> Vec<
         }
     }
     pairs
+}
+
+/// The control an element is drawn for, and the split it is part of. The arrow of a split has the identifier; the
+/// split around it has the name and the keys.
+fn whole<'a>(held: &[&'a Element], index: usize) -> (&'a Element, Option<&'a Element>) {
+    let split = held[..=index].iter().rev().find(|each| each.depth < held[index].depth && each.kind == "SplitButton").copied();
+    (if held[index].id.ends_with("_Dropdown") { split.unwrap_or(held[index]) } else { held[index] }, split)
 }
 
 /// Whether an element's identifier is a control's own or that of its arrow.

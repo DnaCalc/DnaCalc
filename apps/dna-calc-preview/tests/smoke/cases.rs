@@ -2539,7 +2539,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e03a}"),
             Action::Wait(Check::Js(
                 "the Deck shows the Excel tab letters",
-                "Array.from(document.querySelectorAll('[data-key-tip]'), tip => tip.dataset.keyTip).join('') === 'FHNPMARWLQ'",
+                "Array.from(document.querySelectorAll('[data-key-tip]'), tip => tip.dataset.keyTip).join('') === 'FHNPMARWUYQ'",
             )),
             Action::Keys("grid", "hv\u{e00c}"),
         ],
@@ -20745,7 +20745,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Wait(Check::Rendered("[data-dnacalc=ribbon-group][data-group=Font] [data-node='h-1']", true)),
             Action::Wait(Check::Js("the group holds the profile's places under its name, in Excel's order",
-                "(() => { const group = document.querySelector('[data-dnacalc=ribbon-group][data-group=Font]'); return [...group.querySelectorAll('[data-node]')].map(node => node.dataset.node).join() === 'TabHome.GroupFont.Font,TabHome.GroupFont.FontSize,h-1,h-2,h-3,h-b,TabHome.GroupFont.CellFillColorPicker,TabHome.GroupFont.FontColorPicker,h-f-n' && group.querySelector('[role=toolbar]').getAttribute('aria-label') === 'Font' })()")),
+                "(() => { const group = document.querySelector('[data-dnacalc=ribbon-group][data-group=Font]'); return [...group.querySelectorAll('[data-node]')].map(node => node.dataset.node).join() === 'TabHome.GroupFont.Font,TabHome.GroupFont.FontSize,TabHome.GroupFont.FontSizeIncrease,TabHome.GroupFont.FontSizeDecrease,h-1,h-2,TabHome.GroupFont.UnderlineGallery,h-b,TabHome.GroupFont.CellFillColorPicker,TabHome.GroupFont.FontColorPicker,h-f-n' && group.querySelector('[role=toolbar]').getAttribute('aria-label') === 'Font' })()")),
             Action::Wait(Check::Attr("[data-node='h-1']", "aria-pressed", "false")),
             Action::Keys("grid", "\u{e03a}h1"),
             Action::Wait(Check::Attr("[data-node='h-1']", "aria-pressed", "true")),
@@ -21660,7 +21660,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Wait(Check::Js("the tabs stand in Excel's order, File first and Home shown",
-                "[...document.querySelectorAll('.dna-deck-ribbon [data-ribbon-tab]')].map(tab => tab.textContent).join() === 'File,Home,Insert,Page Layout,Formulas,Data,Review,View' && document.querySelector('.dna-deck-ribbon [aria-selected=true]').textContent === 'Home'")),
+                "[...document.querySelectorAll('.dna-deck-ribbon [data-ribbon-tab]')].map(tab => tab.textContent).join() === 'File,Home,Insert,Page Layout,Formulas,Data,Review,View,Automate,Help' && document.querySelector('.dna-deck-ribbon [aria-selected=true]').textContent === 'Home'")),
             // A color from the palette, and then the button alone on another cell.
             Action::Click("[data-cell=B2]"),
             Action::Ribbon("h", &["TabHome.GroupFont.CellFillColorPicker", "TabHome.GroupFont.CellFillColorPicker.light-green"]),

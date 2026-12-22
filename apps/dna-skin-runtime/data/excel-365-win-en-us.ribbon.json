@@ -14,6 +14,14 @@
    "command": "grid.currency-style",
    "image": "currency"
   },
+  "AlignBottomExcel": {
+   "kind": "toggle",
+   "image": "align-bottom",
+   "missing": {
+    "owner": "dc-coi23",
+    "reason": "Not modelled yet"
+   }
+  },
   "AlignCenter": {
    "kind": "toggle",
    "command": "grid.align-center",
@@ -26,11 +34,27 @@
    "state": "horizontal:left",
    "image": "align-left"
   },
+  "AlignMiddleExcel": {
+   "kind": "toggle",
+   "image": "align-middle",
+   "missing": {
+    "owner": "dc-coi23",
+    "reason": "Not modelled yet"
+   }
+  },
   "AlignRight": {
    "kind": "toggle",
    "command": "grid.align-right",
    "state": "horizontal:right",
    "image": "align-right"
+  },
+  "AlignTopExcel": {
+   "kind": "toggle",
+   "image": "align-top",
+   "missing": {
+    "owner": "dc-coi23",
+    "reason": "Not modelled yet"
+   }
   },
   "AutoSum": {
    "kind": "button",
@@ -114,7 +138,8 @@
    "image": "border-all"
   },
   "BordersGallery": {
-   "kind": "menu"
+   "kind": "menu",
+   "image": "border-bottom"
   },
   "CalculateNow": {
    "kind": "button",
@@ -147,7 +172,8 @@
    "command": "grid.clear-contents"
   },
   "ClearMenu": {
-   "kind": "menu"
+   "kind": "menu",
+   "image": "clear"
   },
   "ColumnWidth": {
    "kind": "button",
@@ -266,7 +292,8 @@
    "command": "grid.fill-left"
   },
   "FillMenu": {
-   "kind": "menu"
+   "kind": "menu",
+   "image": "fill-down"
   },
   "FillRight": {
    "kind": "button",
@@ -432,6 +459,22 @@
     }
    ]
   },
+  "FontSizeDecrease": {
+   "kind": "button",
+   "image": "font-size-down",
+   "missing": {
+    "owner": "dc-coi23",
+    "reason": "Not modelled yet"
+   }
+  },
+  "FontSizeIncrease": {
+   "kind": "button",
+   "image": "font-size-up",
+   "missing": {
+    "owner": "dc-coi23",
+    "reason": "Not modelled yet"
+   }
+  },
   "FormatCellsDialog": {
    "kind": "button",
    "command": "classic.format-cells"
@@ -585,6 +628,10 @@
   "NewThreadedComment": {
    "kind": "button",
    "command": "classic.cell-comment"
+  },
+  "OrientationMenu": {
+   "kind": "menu",
+   "image": "orientation"
   },
   "OutlineGroup": {
    "kind": "button",
@@ -907,7 +954,8 @@
   "WrapText": {
    "kind": "toggle",
    "command": "grid.wrap-text",
-   "state": "wrap"
+   "state": "wrap",
+   "image": "wrap-text"
   },
   "ZoomClassic": {
    "kind": "combo",
@@ -1943,9 +1991,17 @@
    ]
   },
   {
+   "key": "u",
+   "ref": "TabAutomate"
+  },
+  {
    "key": "l",
    "ref": "TabDeveloper",
    "hidden": true
+  },
+  {
+   "key": "y",
+   "ref": "HelpTab"
   }
  ],
  "contextual_sets": [],

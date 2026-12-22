@@ -569,6 +569,9 @@ impl Resolved {
         let mut in_group = false;
         for control in self.controls.iter().filter(|control| control.parent.as_deref() == Some(tab)) {
             if control.kind == ControlKind::Group {
+                if control.hidden {
+                    continue;
+                }
                 let held = self.nodes(&control.key);
                 if !held.is_empty() {
                     items.push(if control.uncaptioned {

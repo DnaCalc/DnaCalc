@@ -409,6 +409,21 @@ fn kind_name(kind: NodeKind) -> &'static str {
 }
 
 /// The label with its mnemonic underlined.
+/// The name a ribbon's button shows: without the dots that say a dialog follows, which only a menu shows.
+fn face(label: &str) -> &str {
+    label.trim_end_matches("...")
+}
+
+/// The name of a tall button in two lines, divided where the longer one is shortest. A name of one word has one.
+fn tall_lines(label: &str) -> (&str, Option<&str>) {
+    let size = |text: &str| text.chars().count();
+    label
+        .match_indices(' ')
+        .map(|(at, _)| (&label[..=at], &label[at + 1..]))
+        .min_by_key(|(first, second)| size(first.trim_end()).max(size(second)))
+        .map_or((label, None), |(first, second)| (first, Some(second)))
+}
+
 fn caption(label: &str, mnemonic: Option<char>) -> AnyView {
     let at = mnemonic.and_then(|letter| {
         let lower = letter.to_lowercase().to_string();
@@ -457,7 +472,8 @@ fn measured(node: &CommandNode) -> AnyView {
 
 /// A box for names is wider than one for numbers.
 fn wide(node: &CommandNode) -> String {
-    node.choices.iter().any(|choice| choice.label.chars().count() > 5).to_string()
+    let names = |text: &str| text.chars().count() > 5;
+    (node.choices.iter().any(|choice| names(&choice.label)) || node.choices.is_empty() && names(&node.label)).to_string()
 }
 
 /// What a box shows for its command's value: the label of the choice that has it, or the value written as
@@ -739,6 +755,14 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
             let color = move || stored.with_value(|node| {
                 split.then(|| bar.args(node).as_str().filter(|args| is_color(args)).map(str::to_owned)).flatten()
             });
+            let named = if in_group(NodeLine::Tall) {
+                let (first, second) = tall_lines(face(&node.label));
+                view! { <span>{first.to_owned()}</span>{second.map(|second| view! { <span>{second.to_owned()}</span> })} }.into_any()
+            } else if bar.kind == BarKind::Group && !in_menu {
+                caption(face(&node.label), node.mnemonic)
+            } else {
+                caption(&node.label, node.mnemonic)
+            };
             let open_for_menu = open.clone();
             let open_for_main = open.clone();
             view! {
@@ -759,7 +783,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                         on:mousedown=move |event| event.prevent_default()
                         on:click=click>
                         {pictured}
-                        {(!bare).then(|| view! { <span class="dna-bar-label">{caption(&node.label, node.mnemonic)}</span> })}
+                        {(!bare).then(|| view! { <span class="dna-bar-label">{named}</span> })}
                         {shortcut.clone().filter(|_| in_menu).map(|chord| view! { <kbd>{chord}</kbd> })}
                     </button>
                     {split.then(|| {
@@ -1059,6 +1083,15 @@ mod tests {
     use dna_skin_runtime::blocks::Placement;
 
     #[test]
+    fn dc_xsjc1__a_tall_buttons_name_stands_in_two_lines() {
+        assert_eq!(tall_lines("Conditional Formatting"), ("Conditional ", Some("Formatting")));
+        assert_eq!(tall_lines("Sort & Filter"), ("Sort & ", Some("Filter")));
+        assert_eq!(tall_lines("Page Break Preview"), ("Page Break ", Some("Preview")));
+        assert_eq!(tall_lines("Paste"), ("Paste", None));
+        assert_eq!((face("Selection Pane..."), face("Paste")), ("Selection Pane", "Paste"));
+    }
+
+    #[test]
     fn dc_xsjc1__a_group_stands_in_blocks_of_one_two_or_three_lines() {
         use NodeLine::{Corner, FirstOfThree, FirstOfTwo, SecondOfThree, SecondOfTwo, Tall, ThirdOfThree};
         let named = |lines: &[Option<NodeLine>]| {
@@ -1122,13 +1155,15 @@ mod tests {
         assert_eq!(shown, [
             ("Font", Some("grid.font-name")),
             ("Font Size", Some("grid.font-size")),
+            ("Increase Font Size", None),
+            ("Decrease Font Size", None),
             ("Bold", Some("grid.bold")),
             ("Italic", Some("grid.italic")),
             ("Underline", Some("grid.underline")),
             ("Borders", None),
             ("Fill Color", Some("grid.fill-color")),
             ("Font Color", Some("grid.font-color")),
-            ("Font Settings", Some("classic.format-cells-font")),
+            ("Format Cell Font", Some("classic.format-cells-font")),
         ]);
         assert_eq!(ribbon_group(None, "home-fonts").unwrap_err(), "The profile excel-365-win-en-us has no place home-fonts");
         assert_eq!(ribbon_group(Some("excel-2003"), "home-font").unwrap_err(), "There is no ribbon profile excel-2003");

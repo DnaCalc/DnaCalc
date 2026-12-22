@@ -248,7 +248,7 @@ tabs	3	-	button	34893	-	-	-
 tabs	3	-	button	33476	-	-	-
 tabs	1	GroupOfficeExtensionsAddinFlyout	group	34778	Add-ins	-	-
 tabs	2	OfficeExtensionsShowAddinFlyout	button	34779	Add-ins	A S	L
-tabs	2	OfficeExtensionsShowAddinFlyout	toggleButton	34779	Add-ins	A S	L
+tabs	2	OfficeExtensionsShowAddinFlyout	toggleButton	34779	Add-ins	-	h
 tabs	1	GroupHomePowerOptions	group	34588	Power Options	-	h
 tabs	2	UXPPPowerOptions	button	34589	-	-	-
 tabs	1	GroupAIAssistance	group	34824	Assistance	-	h
@@ -289,7 +289,7 @@ tabs	3	Insert3DModelFromFileConsumer	button	34830	-	-	h
 tabs	3	Insert3DModelFromOnline	button	27815	Stock 3D Models...	S	-
 tabs	3	Insert3DModelFromOnlineConsumer	button	34831	-	-	h
 tabs	2	SmartArtInsert	button	1032	SmartArt...	M 1	2
-tabs	2	Insert3DModelFallback	button	33308	3D Models	S 3	1
+tabs	2	Insert3DModelFallback	button	33308	3D Models	-	h
 tabs	2	ScreenshotInsertGallery	gallery	18673	Screenshot	S C	3
 tabs	3	ScreenClipping	button	18674	Screen Clipping	C	-
 tabs	2	InsertPicturesInCellOverCellsMenu	menu	34741	Pictures	P	L

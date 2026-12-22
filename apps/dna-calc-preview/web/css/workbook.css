@@ -1484,10 +1484,11 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-ribbon-block[data-form=three] > .dna-ribbon-line { block-size: 1.5rem; }
 .dna-workbook .dna-ribbon-block[data-form=three] > .dna-ribbon-line > .dna-bar-entry > .dna-bar-item { padding-block: 0.1rem; }
 .dna-ribbon-line > [data-kind=menu] > .dna-bar-item::after { content: " ▾"; font-size: 0.75em; }
-/* A tall button: its picture, its name in at most a few short lines, and a split's arrow under both. */
+/* A tall button: its picture, its name in one or two lines, and a split's arrow under both. */
 .dna-ribbon-block[data-form=tall] > .dna-ribbon-line, .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry { flex: 1; align-items: stretch; }
 .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry { flex-direction: column; }
-.dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item { flex: 1; max-inline-size: 5.5rem; padding-inline: 0.35rem; text-align: center; white-space: normal; }
+.dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item { flex: 1; padding-inline: 0.35rem; text-align: center; }
+.dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item > .dna-bar-label > span:not(:last-child) { display: block; }
 .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item > .dna-bar-icon { display: block; inline-size: 1.75rem; block-size: 1.75rem; margin: 0 auto 0.2rem; }
 .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item > .dna-bar-label { margin-inline-start: 0; }
 /* The button that opens the group's dialog, in the corner beside the name. */
