@@ -422,6 +422,7 @@ fn page(nights: &[Night]) -> String {
         r#"<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nightly build</title>
+<meta name="claude:search" content="The nightly build of DNA Calc, one row a night: whether everything compiled and every test passed, what was repaired, and what was published on dnacalc.com. A build log and status page, read only.">
 <style>
 :root {{ color-scheme: light dark; --good: light-dark(#17683a, #7fd6a0); --bad: light-dark(#a3231c, #ff9d94); --quiet: light-dark(#5a5f66, #a7adb5); }}
 body {{ font: 16px/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 72rem; padding: 2rem 1.25rem; }}
