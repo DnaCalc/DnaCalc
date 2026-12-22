@@ -2896,14 +2896,14 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e03a}wvg"),
             Action::Wait(Check::Js(
                 "worksheet cell borders are transparent when gridlines are off",
-                reading_lines!(r#"return line('A1', 'right') === 'none';"#),
+                "getComputedStyle(document.querySelector('[data-cell=A1]')).borderRightColor === 'rgba(0, 0, 0, 0)'",
             )),
             Action::Keys("grid", "\u{e03a}wvg"),
         ],
         checks: &[
             Check::Js(
                 "gridlines returned and the workbook model stamp stayed unchanged",
-                reading_lines!(r#"return line('A1', 'right') !== 'none' && __dnaProbe().stamp.model === 0;"#),
+                "(() => { const cell = getComputedStyle(document.querySelector('[data-cell=A1]')); return cell.borderRightStyle === 'solid' && parseFloat(cell.borderRightWidth) > 0 && cell.borderRightColor !== 'rgba(0, 0, 0, 0)' && __dnaProbe().stamp.model === 0; })()",
             ),
         ],
     },
@@ -20597,10 +20597,62 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             })()"),
         ],
     },
+    // dc-z6mj9 (U0.20): two of a person's own views, with the same local names, on one workbook.
+    Case {
+        name: "Two views of the person's own stand side by side with their own keys and look",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+            Action::Wait(Check::Js("the person's settings hold two views", r#"
+                (() => {
+                    const view = (id, name, runs, base) => ({ schema: 'dna.view/1', id, name, stage: { id: 'main', block: 'grid' },
+                        chrome: { toolbars: [{ id: 'bar', label: 'Bar', items: [
+                            { id: 'go', kind: 'button', label: 'Go', command: 'skin.go' },
+                            { id: 'beside', kind: 'button', label: 'Beside', command: 'view.companion', args: { id: 'custom.two' } } ] }],
+                            bridge: ['name-box', 'formula-bar'], sheet_tabs: true, status: ['mode'] },
+                        keymap: { profile: 'excel-365-win-en-us', bindings: [{ chord: 'Ctrl+J', when: 'mode:ready', command: 'skin.go' }] },
+                        theme: { base, density: 'working' },
+                        commands: [{ id: 'skin.go', label: 'Go', steps: [[runs, null]] }] });
+                    localStorage.setItem('dna.workspace/1', JSON.stringify({ schema: 'dna.workspace/1', revision: 1, views: [
+                        view('custom.one', 'One', 'grid.bold', 'cockpit-light'), view('custom.two', 'Two', 'grid.italic', 'cockpit-dark')] }));
+                    return true;
+                })()"#)),
+            Action::Reload,
+            RECOVERY_WORKBOOK_READY,
+            Action::Click("[data-command='view.custom.one']"),
+            Action::Wait(Check::Rendered("[data-slot=stage] [data-cell=B2]", true)),
+            Action::Wait(Check::Js("the shell's own commands are not around it", "document.querySelector('.dna-book-deck').hidden")),
+            Action::Click("[data-node$='beside']"),
+            Action::Wait(Check::Rendered("[data-slot=companion] [data-cell=B2]", true)),
+            Action::Wait(Check::Js("each view has its own look", "[...document.querySelectorAll('.dna-book-mount')].map(m => m.dataset.dnaTheme).join() === 'cockpit-light,cockpit-dark'")),
+            Action::Click("[data-slot=companion] [data-cell=B2]"),
+            Action::Keys("[data-slot=companion] [data-dnacalc=grid]", "\u{e009}j\u{e000}"),
+            Action::Wait(Check::Js("the view beside the stage ran its own command", "['stage', 'companion'].every(slot => {
+                const look = getComputedStyle(document.querySelector(`[data-slot=${slot}] [data-cell=B2]`));
+                return look.fontStyle === 'italic' && look.fontWeight === '400'; })")),
+            Action::Click("[data-slot=stage] [data-cell=B3]"),
+            Action::Keys("[data-slot=stage] [data-dnacalc=grid]", "\u{e009}j\u{e000}"),
+            Action::Wait(Check::Js("the same key runs the other's command on the stage",
+                "getComputedStyle(document.querySelector('[data-slot=stage] [data-cell=B3]')).fontWeight === '700'")),
+            // What was typed in one is entered by a press in the other.
+            Action::Keys("[data-slot=stage] [data-dnacalc=grid]", "12"),
+            Action::Wait(Check::Js("only one view edits", "document.querySelectorAll('.dna-inline-editor').length === 1")),
+            Action::Click("[data-slot=companion] [data-cell=C5]"),
+            Action::Wait(Check::Text("[data-slot=stage] [data-cell=B3]", "12")),
+            Action::Wait(Check::Value("name-box", "C5")),
+            Action::Keys("[data-slot=companion] [data-dnacalc=grid]", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Text("[data-slot=stage] [data-cell=B3]", "")),
+            Action::Click("[data-command='view.close-companion']"),
+        ],
+        checks: &[
+            Check::Absent("[data-slot=companion]"),
+            Check::Js("the stage has the focus again", "__dnaProbe().view === 'custom.one' && __dnaProbe().companion === null"),
+            Check::Js("the settings are put back", "(localStorage.removeItem('dna.workspace/1'), true)"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 550;
+const DIALOG_CASES: usize = 551;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -25082,4 +25134,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-tab-color", 547),
     dialog_single_case("classic-macro-page-work", 548),
     dialog_single_case("arrangement-settings", 549),
+    dialog_single_case("custom-side-by-side", 550),
 ];
