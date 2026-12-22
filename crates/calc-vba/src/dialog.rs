@@ -1,5 +1,6 @@
 //! Answers for VBA and file dialogs supplied by the workbook host.
 
+use calcvba_hal::{InputBoxCall, MsgBoxCall, wait};
 use calcvba_oxir::OxTy;
 use calcvba_runtime::Variant;
 use std::{
@@ -61,6 +62,161 @@ pub struct DialogCall {
     pub answer: Option<DialogAnswer>,
 }
 
+/// A prompt a paused run waits at, with its VBA arguments. An argument the call omits is `None`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DialogQuestion {
+    MsgBox {
+        prompt: String,
+        title: Option<String>,
+        /// VBA's `Buttons` argument: the buttons, the icon and the default button, summed.
+        buttons: i32,
+        help: Option<DialogHelp>,
+    },
+    InputBox {
+        prompt: String,
+        title: Option<String>,
+        default: String,
+        /// Points from the left and top of the screen.
+        position: Option<(f64, f64)>,
+        help: Option<DialogHelp>,
+    },
+}
+
+/// The help file and context number a prompt's Help button opens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DialogHelp {
+    pub file: String,
+    pub context: i32,
+}
+
+/// What a paused run is given for its prompt.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DialogReply {
+    /// A `MsgBox` result.
+    Button(i32),
+    /// The text of an `InputBox`.
+    Text(String),
+    /// Cancel in an `InputBox`, which VBA gets as empty text.
+    Cancelled,
+    /// The prompt could not be shown: the call fails as it does where there are no dialogs.
+    Unavailable,
+}
+
+/// The prompts of a run that can wait for their answers ([`crate::events::PausedRun`]).
+#[derive(Default)]
+pub(crate) struct Exchange {
+    pub question: Option<DialogQuestion>,
+    pub reply: Option<DialogReply>,
+    /// Every dialog the run reached. One without an answer could not wait.
+    pub calls: Vec<DialogCall>,
+}
+
+scoped_tls_hkt::scoped_thread_local!(static WAITING: RefCell<Exchange>);
+
+pub(crate) fn exchanging<T>(exchange: &RefCell<Exchange>, call: impl FnOnce() -> T) -> T {
+    WAITING.set(exchange, call)
+}
+
+/// The answer to a prompt that a page answers later. `None` when no such run is active. The error
+/// parks the run at this call when it can wait, and otherwise reaches VBA.
+fn ask(
+    member: &'static str,
+    prompt: &Variant,
+    question: impl FnOnce(String) -> Option<DialogQuestion>,
+) -> Option<Result<DialogReply, &'static str>> {
+    if !WAITING.is_set() {
+        return None;
+    }
+    Some(WAITING.with(|exchange| {
+        let mut exchange = exchange.borrow_mut();
+        let prompt = text_argument(prompt);
+        let record = |exchange: &mut Exchange, answer| {
+            exchange.calls.push(DialogCall { member, prompt: prompt.clone(), answer });
+        };
+        if wait::take_repeated()
+            && let Some(reply) = exchange.reply.take()
+        {
+            let answer = match &reply {
+                DialogReply::Button(button) => Some(DialogAnswer::Button(*button)),
+                DialogReply::Text(text) => Some(DialogAnswer::Text(text.clone())),
+                DialogReply::Cancelled => Some(DialogAnswer::Text(String::new())),
+                DialogReply::Unavailable => None,
+            };
+            record(&mut exchange, answer);
+            return match reply {
+                DialogReply::Unavailable => Err("The page cannot show this prompt"),
+                reply => Ok(reply),
+            };
+        }
+        let question = prompt.clone().and_then(question);
+        if question.is_some() && wait::request() {
+            exchange.question = question;
+            return Err("The prompt waits for its answer");
+        }
+        record(&mut exchange, None);
+        Err("A prompt cannot wait for its answer here")
+    }))
+}
+
+fn help(file: &Variant, context: &Variant) -> Option<DialogHelp> {
+    let file = optional_text(file)?;
+    let context = long_argument(context).unwrap_or(0);
+    Some(DialogHelp { file, context })
+}
+
+fn optional_text(value: &Variant) -> Option<String> {
+    (value.vtype() != calcvba_runtime::VarType::Empty).then(|| text_argument(value)).flatten()
+}
+
+fn long_argument(value: &Variant) -> Option<i32> {
+    super::runtime::coerce_argument(value.clone(), &OxTy::Long).ok()?.as_i32()
+}
+
+/// VBA's `MsgBox` in the host the running macro has: `None` leaves it to the platform.
+pub(crate) fn msg_box(call: &MsgBoxCall) -> Result<Option<Variant>, &'static str> {
+    let buttons = long_argument(&call.buttons).unwrap_or(0);
+    let asked = ask("MsgBox", &call.prompt, |prompt| {
+        // The button sets VBA documents: vbOKOnly (0) to vbRetryCancel (5).
+        (buttons & 0xf <= 5).then(|| DialogQuestion::MsgBox {
+            prompt,
+            title: optional_text(&call.title),
+            buttons,
+            help: help(&call.help_file, &call.context),
+        })
+    });
+    match asked {
+        Some(Ok(DialogReply::Button(button))) => Ok(Some(Variant::from_i32(button))),
+        Some(Ok(_)) => Err("The answer is not a message box button"),
+        Some(Err(reason)) => Err(reason),
+        None => msgbox(&call.prompt, &call.buttons),
+    }
+}
+
+/// VBA's `InputBox` in the host the running macro has: `None` leaves it to the platform.
+pub(crate) fn input_box(call: &InputBoxCall) -> Result<Option<Variant>, &'static str> {
+    let asked = ask("InputBox", &call.prompt, |prompt| {
+        let default = text_argument(&call.default).unwrap_or_default();
+        // Twips: 20 to the point.
+        let place = |value: &Variant| long_argument(value).map(|twips| f64::from(twips) / 20.0);
+        let [left, top] = &call.position;
+        Some(DialogQuestion::InputBox {
+            prompt,
+            title: optional_text(&call.title),
+            default: inputbox_line(&default, 255).to_owned(),
+            position: ([left, top].into_iter().any(|at| at.vtype() != calcvba_runtime::VarType::Empty))
+                .then(|| (place(left).unwrap_or(0.0), place(top).unwrap_or(0.0))),
+            help: help(&call.help_file, &call.context),
+        })
+    });
+    match asked {
+        Some(Ok(DialogReply::Text(text))) => Ok(Some(Variant::from_string(inputbox_line(&text, 254)))),
+        Some(Ok(DialogReply::Cancelled)) => Ok(Some(Variant::from_string(""))),
+        Some(Ok(_)) => Err("The answer is not input box text"),
+        Some(Err(reason)) => Err(reason),
+        None => inputbox(&call.prompt, &call.default),
+    }
+}
+
 scoped_tls_hkt::scoped_thread_local!(static ACTIVE: for<'a> (
     &'a DialogAnswers, &'a RefCell<Vec<DialogCall>>
 ));
@@ -74,7 +230,7 @@ impl DialogAnswers {
     }
 }
 
-pub(crate) fn msgbox(prompt: &Variant, style: &Variant) -> Result<Option<Variant>, &'static str> {
+fn msgbox(prompt: &Variant, style: &Variant) -> Result<Option<Variant>, &'static str> {
     let mut unanswered = false;
     let answer = answer("MsgBox", prompt, |answers, prompt| {
         let style = super::runtime::coerce_argument(style.clone(), &OxTy::Long)
@@ -112,7 +268,7 @@ pub(crate) fn msgbox(prompt: &Variant, style: &Variant) -> Result<Option<Variant
     }
 }
 
-pub(crate) fn inputbox(prompt: &Variant, default: &Variant) -> Result<Option<Variant>, &'static str> {
+fn inputbox(prompt: &Variant, default: &Variant) -> Result<Option<Variant>, &'static str> {
     let mut unanswered = false;
     let reply = answer("InputBox", prompt, |answers, prompt| {
         if let Some(text) = answers.inputbox.get(prompt) {

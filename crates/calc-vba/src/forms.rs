@@ -860,7 +860,7 @@ impl Form {
         let folded = name.to_ascii_lowercase();
         // Any member of an unloaded form loads it first (frm1 windows-answers, the life of a
         // form); DNA Calc's own members are the generated handler's, used while it is loaded.
-        let own = [CONTROL_EVENT_NAME, EVENT_ARGUMENT, UNLOAD_MEMBER].iter().any(|own| own.eq_ignore_ascii_case(name));
+        let own = [CONTROL_EVENT_NAME, EVENT_ARGUMENT, UNLOAD_MEMBER, "Unload"].iter().any(|own| own.eq_ignore_ascii_case(name));
         // Once no handler of the unloaded form runs, naming it is a new instance (Show included).
         if self.dead.get() && self.handling.get() == 0 {
             self.revive();
@@ -925,6 +925,13 @@ impl Form {
                 Ok(Variant::empty())
             }
             ("show", Method, _) => self.show(args, context),
+            // VBA's `Load` and `Unload` statements; CalcVBA also asks for `Load` on the first use of an unloaded
+            // form, which was loaded above. `false` tells CalcVBA that QueryClose kept the form.
+            ("load", Method, []) => Ok(Variant::empty()),
+            ("unload", Method, []) => {
+                let kept = self.initialized.get() && !self.unload(1, context)?;
+                Ok(if kept { Variant::from_bool(false) } else { Variant::empty() })
+            }
             (n, Method, []) if n == UNLOAD_MEMBER.to_ascii_lowercase() => {
                 self.unload(1, context)?;
                 Ok(Variant::empty())
