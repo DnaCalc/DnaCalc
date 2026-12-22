@@ -28,7 +28,13 @@ pub(super) fn layout(
         if viewport.get_untracked() != size {
             viewport.set(size);
         }
-        super::paging::follow(session);
+        // The window moves at once, before the next paint. Within the observer's own round that would change the
+        // size it is telling about, which the browser reports as an error.
+        request_animation_frame(move || {
+            if viewport.try_get_untracked().is_some() {
+                super::paging::follow(session);
+            }
+        });
     });
 
     view! {

@@ -1,0 +1,59 @@
+{
+  "source": "docs/research/ribbon-widths-2026-12-22/README.md: Excel 16.0.20625, English, 100 % scale, the window narrowed from 2600 to 440 px. The order of the steps is Excel's. The forms are this ribbon's nearest: stack (large buttons become small ones with captions, one below the other), bare (captions go where there is a picture), slim (boxes get narrower), button (the group is one button).",
+  "tabs": {
+    "TabHome": [
+      ["GroupClipboard", "bare"],
+      ["GroupEditingExcel", "bare"],
+      ["GroupCells", "stack"],
+      ["GroupAlignmentExcel", "bare"],
+      ["GroupStyles", "stack"],
+      ["GroupNumber", "slim"],
+      ["GroupEditingExcel", "bare stack"],
+      ["GroupAlignmentExcel", "bare slim"],
+      ["GroupFont", "slim"],
+      ["GroupEditingExcel", "button"],
+      ["GroupCells", "button"],
+      ["GroupNumber", "button"],
+      ["GroupAlignmentExcel", "button"],
+      ["GroupFont", "button"],
+      ["GroupClipboard", "button"]
+    ],
+    "TabInsert": [
+      ["GroupInsertText", "stack"],
+      ["GroupInsertIllustrations", "stack"],
+      ["GroupInsertSymbols", "stack"],
+      ["GroupInsertText", "bare stack"],
+      ["GroupInsertText", "button"],
+      ["GroupInsertSymbols", "button"],
+      ["GroupInsertIllustrations", "button"],
+      ["GroupSlicerInsert", "stack"],
+      ["GroupSparklinesInsert", "stack"],
+      ["GroupSlicerInsert", "button"],
+      ["GroupSparklinesInsert", "button"],
+      ["GroupInsertTablesExcel", "button"]
+    ],
+    "TabFormulas": [
+      ["GroupCalculation", "bare"],
+      ["GroupFunctionLibrary", "stack"],
+      ["GroupFormulaAuditing", "bare"],
+      ["GroupNamedCells", "button"],
+      ["GroupFormulaAuditing", "button"],
+      ["GroupFunctionLibrary", "button"],
+      ["GroupPythonChunk", "button"]
+    ],
+    "TabData": [
+      ["GroupDataTools", "stack"],
+      ["GroupLinkedEntityConvert", "slim"],
+      ["GroupOutline", "stack"],
+      ["GroupDataTools", "bare stack"],
+      ["GroupOutline", "button"],
+      ["GroupPowerQueryGetTransformDataSubscription19", "bare"],
+      ["GroupDataQueriesAndConnectionsWorkbookLinks", "bare"],
+      ["GroupSortFilter", "bare"],
+      ["GroupDataTools", "button"],
+      ["GroupForecast", "button"],
+      ["GroupSortFilter", "button"],
+      ["GroupLinkedEntityConvert", "button"]
+    ]
+  }
+}

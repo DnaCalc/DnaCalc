@@ -240,7 +240,11 @@ pub(super) fn rewrite(
     let default_height = layout
         .default_row_height(sheet)
         .map(|height| height.get().to_string());
-    let mut pending_default = default_height.as_deref();
+    let default_width = layout
+        .default_column_width(sheet)
+        .map(|width| width.get().to_string());
+    let mut pending_default = (default_height.is_some() || default_width.is_some())
+        .then_some((default_height.as_deref(), default_width.as_deref()));
     loop {
         match reader.expect()? {
             (XmlEvent::Start(child), start)
@@ -248,26 +252,27 @@ pub(super) fn rewrite(
             {
                 let tag = RawTag::parse(&xml.bytes()[start.0..start.1]);
                 let end = reader.element_end()?;
-                out.extend(tag.rebuilt(
-                    &[
-                        ("defaultRowHeight", pending_default.take()),
-                        ("customHeight", Some("1")),
-                        ("zeroHeight", None),
-                    ],
-                    tag.is_empty(),
-                ));
+                let (height, width) = pending_default.take().unwrap_or_default();
+                let mut changes = Vec::new();
+                if height.is_some() {
+                    changes.extend([("defaultRowHeight", height), ("customHeight", Some("1")), ("zeroHeight", None)]);
+                }
+                if width.is_some() {
+                    changes.push(("defaultColWidth", width));
+                }
+                out.extend(tag.rebuilt(&changes, tag.is_empty()));
                 out.extend_from_slice(&xml.bytes()[start.1..end]);
             }
             (XmlEvent::Start(child), start) if child.name.is(MAIN_NAMESPACE, "cols") => {
-                if let Some(height) = pending_default.take() {
-                    out.extend(row_defaults_tag(&prefix, height));
+                if let Some((height, width)) = pending_default.take() {
+                    out.extend(defaults_tag(&prefix, height, width));
                 }
                 out.extend(cols(&mut reader, xml, start, sheet, layout, styles)?);
                 have_cols = true;
             }
             (XmlEvent::Start(child), start) if child.name.is(MAIN_NAMESPACE, "sheetData") => {
-                if let Some(height) = pending_default.take() {
-                    out.extend(row_defaults_tag(&prefix, height));
+                if let Some((height, width)) = pending_default.take() {
+                    out.extend(defaults_tag(&prefix, height, width));
                 }
                 if !have_cols
                     && (layout.bands(sheet, Axis::Columns).next().is_some()
@@ -293,6 +298,10 @@ pub(super) fn rewrite(
     Ok(out)
 }
 
-fn row_defaults_tag(prefix: &str, height: &str) -> Vec<u8> {
-    format!("<{prefix}sheetFormatPr defaultRowHeight=\"{height}\" customHeight=\"1\"/>").into_bytes()
+/// The element for a sheet that has none. The file format requires a row height, so a width alone comes with 15 points.
+fn defaults_tag(prefix: &str, height: Option<&str>, width: Option<&str>) -> Vec<u8> {
+    let width = width.map(|width| format!(" defaultColWidth=\"{width}\"")).unwrap_or_default();
+    let custom = if height.is_some() { " customHeight=\"1\"" } else { "" };
+    let height = height.unwrap_or("15");
+    format!("<{prefix}sheetFormatPr{width} defaultRowHeight=\"{height}\"{custom}/>").into_bytes()
 }

@@ -179,7 +179,7 @@ mod paste;
 pub mod search;
 pub use actions::{
     ChartSeriesSource, ConditionalChange, PivotValueField, SheetChange, SortKey, SortOptions,
-    StyleChange, WorkbookCommand, conditional_fill, prepare_axis_sizes, prepare_column_visibility,
+    StyleChange, WorkbookCommand, conditional_fill, prepare_axis_sizes, prepare_column_visibility, prepare_default_column_width,
     prepare_row_visibility, prepare_sort_on_top, prepare_sort_rows, stored_axis_size,
 };
 pub use calc_session_types::FillHandleChoice;

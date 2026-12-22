@@ -27,11 +27,16 @@ pub trait Query: Clone + PartialEq + 'static {
     }
 
     fn decode(answer: Answer<Value>) -> Result<Answer<Self::Answer>, Refusal> {
-        let body = serde_json::from_value(answer.body)
+        Self::read(&answer)
+    }
+
+    /// Decodes an answer that is kept, without a copy of its encoded body.
+    fn read(answer: &Answer<Value>) -> Result<Answer<Self::Answer>, Refusal> {
+        let body = Self::Answer::deserialize(&answer.body)
             .map_err(|error| Refusal::Transport(format!("unexpected answer: {error}")))?;
         Ok(Answer {
             stamp: answer.stamp,
-            coverage: answer.coverage,
+            coverage: answer.coverage.clone(),
             body,
         })
     }

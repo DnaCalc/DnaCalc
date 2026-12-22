@@ -1322,8 +1322,10 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                     visibility: Some(crate::inventory::visibility(sheet.visibility())),
                     tab_color: host.model().definitions().tab_color(sheet.id())
                         .and_then(|color| crate::palette::tab_color(host, color)),
+                    protection: crate::protection::sheet(host, sheet.id()),
                 }).collect(),
                 chart_sheet: held.active_chart().map(Sheet::of),
+                structure: crate::protection::structure(host),
                 edited: stamp.model != state.saved_at.model,
                 layout_edited: stamp.view != state.saved_at.view,
                 date1904: host.declared_date1904(),

@@ -4,7 +4,7 @@
 //! asks [`HostState::protection_refuses`].
 use crate::{HostSession, HostState};
 use calc_doc::{BookProtection, PasswordHash};
-use calc_value::{GridArea, MAX_COLUMNS, MAX_ROWS, SheetId};
+use calc_value::{CellKey, GridArea, MAX_COLUMNS, MAX_ROWS, SheetId};
 
 /// Who is changing the workbook. `Worksheet.Protect UserInterfaceOnly:=True` protects against a person only.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -41,7 +41,7 @@ pub enum ProtectedEdit<'a> {
         insert: bool,
     },
     /// An edit the object model has already put through Excel's rule for it, with this function: a program's is let
-    /// through here.
+    /// through here. A person's has met no rule, so it is refused.
     Checked,
     /// Anything else the sheet holds (validation, rules, notes, dimensions, filters, merges, charts, links, page
     /// setup): only a program under `UserInterfaceOnly`.
@@ -266,6 +266,21 @@ impl HostState {
         })
     }
 
+    /// What people may select and change on the protected `sheet`: whether objects and scenarios are protected, the
+    /// eleven Allow* flags, and whether locked and unlocked cells may not be selected. `None` when its contents are not
+    /// protected.
+    pub fn sheet_limits(&self, sheet: SheetId) -> Option<ProtectSheet> {
+        self.held_protection(sheet).filter(|held| held.contents).map(|held| ProtectSheet {
+            password: None,
+            contents: true,
+            objects: held.objects,
+            scenarios: held.scenarios,
+            user_interface_only: held.user_interface_only,
+            allow: held.allow,
+            no_select: held.no_select,
+        })
+    }
+
     /// Whether a password guards the protection of `sheet`.
     pub fn sheet_password(&self, sheet: SheetId) -> bool {
         self.held_protection(sheet).is_some_and(|held| !held.password.is_empty())
@@ -307,9 +322,9 @@ impl HostState {
         self.protection_refuses_for(sheet, self.editor, edit)
     }
 
-    /// Whether protection refuses `edit` of `sheet` by `editor`. A person is refused any edit of a protected sheet
-    /// but a cell format the sheet allows (the views do not offer Excel's other allowed edits yet); a program under `UserInterfaceOnly` never is; any
-    /// other program as Excel refuses it.
+    /// Whether protection refuses `edit` of `sheet` by `editor`. A program under `UserInterfaceOnly` is refused nothing.
+    /// Otherwise a person and a program meet the same rules: Excel's dialog offers a person what the Allow* arguments
+    /// name, and was seen to format locked and unlocked cells alike for a person (dc-28yxi).
     pub fn protection_refuses_for(
         &self,
         sheet: SheetId,
@@ -319,12 +334,7 @@ impl HostState {
         let Some(held) = self.sheet_protection(sheet) else {
             return Ok(false);
         };
-        if editor == Editor::Person {
-            // Excel 16.0.20625 (dc-28yxi, 2026-12-22): with AllowFormattingCells a person formats locked and
-            // unlocked cells alike, and without it neither. Every other edit by a person is still refused here.
-            return Ok(!matches!(edit, ProtectedEdit::Format) || !held.allows(Allow::FormattingCells));
-        }
-        if held.user_interface_only {
+        if editor == Editor::Program && held.user_interface_only {
             return Ok(false);
         }
         match edit {
@@ -345,8 +355,77 @@ impl HostState {
                 };
                 Ok(!held.allows(flag) || (!insert && self.any_locked(&[area])?))
             }
-            ProtectedEdit::Checked => Ok(false),
+            ProtectedEdit::Checked => Ok(editor == Editor::Person),
             ProtectedEdit::Sheet => Ok(true),
+        }
+    }
+
+    /// Whether a person may not select `areas` of `sheet`: it is protected without Select locked cells and one of them
+    /// is locked, or without either Select item.
+    pub fn selecting_refused(&self, sheet: SheetId, areas: &[GridArea]) -> bool {
+        match self.sheet_limits(sheet).map(|limits| limits.no_select) {
+            Some([_, true]) => true,
+            Some([true, false]) => self.any_locked(areas).unwrap_or(true),
+            _ => false,
+        }
+    }
+
+    /// The unlocked cell after `from`, or before it: along the rows, or down the columns with `by_column`. `None` when
+    /// there is none that way. Hidden cells and the covered cells of a merge are passed over.
+    pub fn next_unlocked(&self, from: CellKey, by_column: bool, forward: bool) -> Option<CellKey> {
+        self.unlocked_from(from.sheet(), Some(from), by_column, forward)
+    }
+
+    /// The first unlocked cell of `sheet`, or the last one.
+    pub fn first_unlocked(&self, sheet: SheetId, by_column: bool, forward: bool) -> Option<CellKey> {
+        self.unlocked_from(sheet, None, by_column, forward)
+    }
+
+    fn unlocked_from(&self, sheet: SheetId, from: Option<CellKey>, by_column: bool, forward: bool) -> Option<CellKey> {
+        // Lines are rows read left to right, or columns read down. A position is (line, place in it).
+        let turned = |row: u32, column: u32| if by_column { (column, row) } else { (row, column) };
+        let whole = GridArea::new(CellKey::new(sheet, 1, 1).ok()?, CellKey::new(sheet, MAX_ROWS, MAX_COLUMNS).ok()?).ok()?;
+        let unlocked: Vec<_> = crate::format::format_regions(self, whole).ok()?.into_iter()
+            .filter(|run| !crate::automation::style_locked(self, run.format))
+            .map(|run| (
+                turned(run.area.first().row(), run.area.first().column()),
+                turned(run.area.last().row(), run.area.last().column()),
+            ))
+            .collect();
+        let merges = self.merged_areas(sheet);
+        let hidden = |axis, index| self.model().definitions().axis_layouts().get(sheet, axis, index).hidden();
+        let mut at = from.map(|from| turned(from.row(), from.column()));
+        loop {
+            let next = unlocked.iter().filter_map(|&(first, last)| {
+                let Some((line, place)) = at else { return Some(if forward { first } else { last }) };
+                if forward {
+                    if (first.0..=last.0).contains(&line) && place < last.1 {
+                        return Some((line, first.1.max(place + 1)));
+                    }
+                    let line = first.0.max(line + 1);
+                    (line <= last.0).then_some((line, first.1))
+                } else {
+                    if (first.0..=last.0).contains(&line) && place > first.1 {
+                        return Some((line, last.1.min(place - 1)));
+                    }
+                    let line = last.0.min(line - 1);
+                    (line >= first.0).then_some((line, last.1))
+                }
+            });
+            let found = if forward { next.min() } else { next.max() }?;
+            let (row, column) = turned(found.0, found.1);
+            let cell = CellKey::new(sheet, row, column).ok()?;
+            let covered = merges.iter().any(|merge| merge.contains(cell) && merge.first() != cell);
+            let line = if by_column { calc_doc_model::Axis::Columns } else { calc_doc_model::Axis::Rows };
+            let place = if by_column { calc_doc_model::Axis::Rows } else { calc_doc_model::Axis::Columns };
+            if hidden(line, found.0) {
+                // Leave the hidden line at once: it can hold a million cells.
+                at = Some((found.0, if forward { u32::MAX } else { 0 }));
+            } else if covered || hidden(place, found.1) {
+                at = Some(found);
+            } else {
+                return Some(cell);
+            }
         }
     }
 

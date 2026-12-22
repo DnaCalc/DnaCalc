@@ -187,6 +187,10 @@ pub enum Refusal {
         id: crate::SurfaceId,
         why: crate::SurfaceFault,
     },
+    /// The sheet or the workbook's structure is protected with a password, and none came. Nothing changed.
+    PasswordNeeded,
+    /// The password is not the one it is protected with. Nothing changed.
+    WrongPassword,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -466,6 +470,9 @@ pub struct SheetSummary {
     /// The color of the sheet's tab; `None` is No Color. New in 1.8.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tab_color: Option<TabColor>,
+    /// How the sheet's contents are protected; `None` when they are not. New in 1.20.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protection: Option<crate::SheetProtection>,
 }
 
 impl SheetSummary {
@@ -569,6 +576,9 @@ pub struct WorkbookSummary {
     /// The chart sheet shown in the connected window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chart_sheet: Option<Sheet>,
+    /// How the workbook's structure is protected; `None` when it is not. New in 1.20.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structure: Option<crate::StructureProtection>,
     pub edited: bool,
     pub layout_edited: bool,
     pub date1904: bool,
@@ -1229,7 +1239,7 @@ pub enum ModelChange {
         at: Key,
     },
     /// Clear in Sort & Filter: the criteria of the table at `at`, or of its worksheet, go and the filter stays.
-    /// New in 1.19.
+    /// New in 1.20.
     ClearFilter { at: Key },
     /// Use the active data cell in a worksheet or table as the filter criterion.
     FilterByCell {
@@ -1268,6 +1278,12 @@ pub enum ModelChange {
         /// Inclusive first and last row or column in each band.
         bands: Vec<(u32, u32)>,
         size: f64,
+    },
+    /// Default Width: the width, in characters of the default font, of every column that has none of its own.
+    /// New in 1.21.
+    DefaultColumnWidth {
+        sheet: Sheet,
+        width: f64,
     },
     /// Apply content-fit sizes together, preserving each band's visibility.
     FitAxisSizes {
@@ -1915,6 +1931,25 @@ pub enum Operation {
     ClearCopyMark { workbook: WorkbookId },
     /// Pin the current publication for these page bindings without editing the workbook.
     PinBaseline { expected: Stamp, bounds: Vec<Bound>, budget: Budget },
+    /// Protect a worksheet or the workbook's structure, with the password `credential` names or without one.
+    /// `allowed` counts for a sheet only. As in Excel, protecting a sheet empties the Undo and Redo lists, and
+    /// protecting the structure leaves them. What is protected already is refused: unprotect it first.
+    Protect {
+        workbook: WorkbookId,
+        target: crate::ProtectionTarget,
+        #[serde(default)]
+        allowed: crate::SheetAllowance,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        credential: Option<crate::SecretHandle>,
+    },
+    /// End a protection. Refused with [`Refusal::PasswordNeeded`] or [`Refusal::WrongPassword`] when it has a
+    /// password and `credential` does not name the right one.
+    Unprotect {
+        workbook: WorkbookId,
+        target: crate::ProtectionTarget,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        credential: Option<crate::SecretHandle>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

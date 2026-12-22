@@ -407,21 +407,21 @@
                 "kind": "button",
                 "label": "Protect Sheet…",
                 "mnemonic": "P",
-                "unavailable": {"owner": "dc-7z17s", "reason": "DNA Calc does not have this yet."}
+                "command": "classic.protect-sheet"
               },
               {
                 "id": "tools.protection.allow-users-to-edit-ranges",
                 "kind": "button",
                 "label": "Allow Users to Edit Ranges…",
                 "mnemonic": "A",
-                "unavailable": {"owner": "dc-7z17s", "reason": "DNA Calc does not have this yet."}
+                "unavailable": {"owner": "dc-x8cb5", "reason": "DNA Calc does not have this yet."}
               },
               {
                 "id": "tools.protection.protect-workbook",
                 "kind": "button",
                 "label": "Protect Workbook…",
                 "mnemonic": "W",
-                "unavailable": {"owner": "dc-7z17s", "reason": "DNA Calc does not have this yet."}
+                "command": "classic.protect-workbook"
               }
             ]
           },
