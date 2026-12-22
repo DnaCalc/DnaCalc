@@ -172,7 +172,7 @@ a small workbook engine or copy its controller into Calc.
 
 Done covers the behaviour named in the evidence column. Partial includes the limits in the
 follow-up column. The group names refer to the existing browser smoke, which drives the
-Classic grid, formula field and worker. The original [grid cases](../../apps/dna-calc/tests/smoke/cases.rs)
+Classic grid, formula field and worker. The original [grid cases](https://github.com/DnaCalc/DnaCalc/blob/92c15aa7b44f/apps/dna-calc/tests/smoke/cases.rs)
 and the [Classic preview cases](../../apps/dna-calc-preview/tests/smoke/cases.rs) use different groups.
 The December updates below cover the Classic preview shared with the desktop.
 

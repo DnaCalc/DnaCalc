@@ -120,7 +120,7 @@ rebuild, and chart/rule/table reference rewrites. For **dc-1nbp.16**, the same f
 rows, added sheets and table changes. Its companion
 `contract_p07_insert_row_then_formula_at_old_address_rejects_the_old_token` asserts rejection,
 unchanged revision, the replacement `=777` value and zero resumed suffix calls, then rejection
-again after Undo. [The worker](../../apps/dna-calc-worker/src/server.rs),
+again after Undo. [The worker](https://github.com/DnaCalc/DnaCalc/blob/56b41f0aecf8/apps/dna-calc-worker/src/server.rs),
 `dc_1nbp_14__skin_save_uses_the_workbooks_calculate_before_save_in_manual_mode`, verifies the
 page's Save uses the workbook setting. The convenience HostSession save's `false` is therefore
 **not** the page's current behavior. [EngineState](../../crates/calc-engine/src/state.rs)
@@ -330,7 +330,7 @@ An edit receipt can precede the view's update, so formula bar and grid agreement
 
 **Evidence.** [Drawing reader](../../crates/calc-doc/src/load/chart.rs), `read_drawing`, extracts
 chart frames and marks `sp`, `pic`, groups and connectors unsupported. The new
-[cell image painter](../../apps/dna-calc/src/grid/image.rs) paints `CellImage` values; it is
+[cell image painter](https://github.com/DnaCalc/DnaCalc/blob/92c15aa7b44f/apps/dna-calc/src/grid/image.rs) paints `CellImage` values; it is
 not an imported drawing-layer implementation. Atlas's 6,851 drawing-bearing files and the
 2,524 packages with media, 1,296 with control properties and 273 with ActiveX make this broader
 than cosmetic polish. dc-971p.6/.16/.43.1–.43.4 retain imported-format and rendering issues. dc-1nbp.21
@@ -342,7 +342,7 @@ wrong cell.
 **Acceptance observable.** Start with [dc_6yw/charts.xlsx and conditional-formats.xlsx](../../crates/calc-host/tests/fixtures/dc_6yw),
 [UI30 charts-ui30-excel.xlsx and pivots-ui30-excel.xlsx](../../crates/calc-host/tests/fixtures/ui30),
 and the generated `geometry`, `text`, `borders`, `panes` and `everyday` workbooks in
-[the existing smoke fixture helper](../../apps/dna-calc/tests/smoke/fixtures.rs).
+[the existing smoke fixture helper](https://github.com/DnaCalc/DnaCalc/blob/92c15aa7b44f/apps/dna-calc/tests/smoke/fixtures.rs).
 Extend that helper and dc-zjsg's drawing set for pictures, shapes, groups and inert controls;
 these additions need Excel observations before they can pass. Compare the same workbooks
 rendered in Windows Excel: anchors, crops, groups, text, charts, merged/wrapped cells,
@@ -380,12 +380,12 @@ remain open.
 printing; others can paginate differently with fonts or printer defaults. This blocks a user
 whose deliverable is a formatted paper/PDF report.
 
-**Evidence.** [Pagination model](../../apps/dna-calc-model/src/printing.rs) caps preview at
+**Evidence.** [Pagination model](https://github.com/DnaCalc/DnaCalc/blob/56b41f0aecf8/apps/dna-calc-model/src/printing.rs) caps preview at
 200 pages and 100,000 cells, refuses partial-area breaks and unsupported header pictures,
 and uses measured Aptos Narrow 11 rates because its model lacks the Normal font. Its comments
-record different measured rates for Calibri/Arial/Times. [Worker preview](../../apps/dna-calc-worker/src/printing.rs)
+record different measured rates for Calibri/Arial/Times. [Worker preview](https://github.com/DnaCalc/DnaCalc/blob/56b41f0aecf8/apps/dna-calc-worker/src/printing.rs)
 refuses pending calculation, unread/cached charts, comment printing and draft mode; absent
-paper/orientation defaults become Letter/portrait notices. [Page printing](../../apps/dna-calc/src/printing.rs)
+paper/orientation defaults become Letter/portrait notices. [Page printing](https://github.com/DnaCalc/DnaCalc/blob/92c15aa7b44f/apps/dna-calc/src/printing.rs)
 copies canvas content to images. dc-971p.57 records browser cases and later Windows Excel
 Print-to-PDF observations, while leaving boundary/fit/font parity open. Its review comment
 also questions whether coarse displayed-value provenance admits qualified calculations.
