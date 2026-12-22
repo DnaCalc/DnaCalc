@@ -302,7 +302,9 @@ impl State {
                 });
             }
         }
-        if marked.is_some_and(|now| self.page_mark.is_some_and(|page| page.area != now)) {
+        // A macro can mark the very cells the page did.
+        let held = self.runtime.page_copy_id();
+        if marked.is_some_and(|now| self.page_mark.is_some_and(|page| page.area != now || held != Some(page.copy))) {
             self.page_mark = None;
         }
         if self.selection_moved() {
@@ -1613,6 +1615,30 @@ impl WorkbookPort for Connection {
                     .runtime
                     .execute_app(calc_host::automation::Actor::User, calc_host::automation::AppCommand::Unmark)
                     .map_err(|error| Refusal::Excel { reason: format!("{error:?}") })?;
+                return Ok(before);
+            }
+            Operation::TakeMarkedCopy { workbook, copy, from } => {
+                if workbook != before.workbook {
+                    return Err(Refusal::StaleSelection);
+                }
+                state.follow_runtime();
+                let area = grid_area(from)?;
+                let bounds = (area.sheet(), area.first().row(), area.first().column(), area.last().row(), area.last().column());
+                let marked = state.runtime.marked_copy().filter(|mark| {
+                    !mark.cut
+                        && mark.workbook == state.workbook
+                        && (mark.sheet, mark.top, mark.left, mark.bottom, mark.right) == bounds
+                });
+                let page = calc_host::automation::PageCopy { workbook: workbook.0, id: copy, areas: vec![area] };
+                if marked.is_none() || !state.runtime.give_copy_to_page(page) {
+                    return Err(invalid("The copied cells are no longer marked. Copy them again."));
+                }
+                let mine = PageMark { connection: self.id, copy, area: marked, cut_at: None };
+                if state.page_mark.replace(mine).is_some_and(|held| held.connection != self.id) {
+                    // The page that made it hears that it is no longer its own.
+                    state.copy_mark_seq += 1;
+                }
+                self.local.borrow_mut().last_copy_mark = None;
                 return Ok(before);
             }
             operation @ (Operation::CopyCells { .. } | Operation::CopyAreas { .. } | Operation::CutCells { .. }) => {

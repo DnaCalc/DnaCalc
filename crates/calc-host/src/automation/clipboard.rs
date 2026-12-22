@@ -71,6 +71,9 @@ impl Clip {
     pub(crate) fn page(&self) -> Option<&PageCopy> {
         self.page.as_ref()
     }
+    pub(crate) fn give_to(&mut self, page: PageCopy) {
+        self.page = Some(page);
+    }
     pub(crate) fn snapshots(&self) -> Rc<[CopySnapshot]> {
         Rc::clone(&self.snapshots)
     }
