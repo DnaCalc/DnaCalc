@@ -3,7 +3,7 @@ use calc_doc_model::{CellInput, CellText, FiniteNumber, ModelRoot, ScenarioInput
 use calc_host::value::{CellKey, CoreRef, ExcelText, GridArea, SheetId, WorksheetErrorCode};
 use calc_host::{
     Axis, CellEdit, CommandError, HostSession, IntentError, PasteArithmetic as HostPasteArithmetic,
-    PasteCellOptions, PasteMode, PasteOptionsRefusal, PasteSource, SeriesRefusal, SeriesStep, SortKey, SortOptions,
+    PasteCellOptions, PasteMode, PasteOptionsRefusal, PasteSource, SeriesRefusal, SeriesStep, SortKey, SortOptions, TypedEntry,
     prepare_column_visibility, prepare_fill_handle, prepare_fill_handle_choice, prepare_filter_toggle, prepare_paste,
     prepare_paste_column_widths,
     prepare_numeric_series, prepare_paste_oriented, prepare_row_visibility, prepare_sort_rows,
@@ -663,7 +663,7 @@ fn grouped_sheet(change: &Change) -> Option<SheetId> {
         | ModelChange::FlashFill { selected: area }
         | ModelChange::ExtendFill { to: area, .. }
         | ModelChange::ExtendFillWithChoice { to: area, .. } => one(&[*area]),
-        ModelChange::FormatCells { areas, .. } | ModelChange::MergeAcross { areas } => one(areas),
+        ModelChange::FormatCells { areas, .. } | ModelChange::MergeAcross { areas } | ModelChange::Clear { areas, .. } => one(areas),
         ModelChange::GroupBands { sheet, .. }
         | ModelChange::OutlineDetail { sheet, .. }
         | ModelChange::OutlineLevel { sheet, .. }
@@ -801,7 +801,7 @@ fn prepare_one(
     let mut scenario_changes = Vec::new();
     let mut structure = None;
     let mut page_setup = None;
-    // The edits of the cells a person typed (Enter, Enter Selection), for the formats Excel gives them.
+    // What a person typed (Enter, Enter Selection, a page's input), for the formats Excel gives the cells.
     let mut typed = Vec::new();
     let mut styled = BTreeMap::new();
     let removes_anchor = request.changes.iter().any(|change| {
@@ -1125,9 +1125,9 @@ fn prepare_one(
                         ModelChange::EnterStyled { style, .. }
                             if style.number_format.as_deref() == Some("@") && !text.is_empty() =>
                         {
-                            prepare_entry(&state.session(), at, &format!("'{text}"))?
+                            prepare_typed(&state.session(), at, &format!("'{text}"))?
                         }
-                        _ => prepare_entry(&state.session(), at, text)?,
+                        _ => prepare_typed(&state.session(), at, text)?,
                     };
                     if let ModelChange::EnterStyled { style, .. } = change {
                         require_current_model(request, base.model)?;
@@ -1139,9 +1139,9 @@ fn prepare_one(
                         }
                     }
                     if matches!(change, ModelChange::Enter { .. } | ModelChange::EnterStyled { .. }) {
-                        typed.extend(entry.iter().cloned());
+                        typed.push(entry.clone());
                     }
-                    edits.extend(entry);
+                    edits.extend(entry.edits);
                     areas.push(GridArea::cell(at));
                 }
                 ModelChange::EnterSelection { at, areas: selected, .. }
@@ -1154,7 +1154,10 @@ fn prepare_one(
                         return Err(invalid("The selection must contain the draft's cell on the same worksheet"));
                     }
                     let entries = match change {
-                        ModelChange::EnterSelection { text, .. } => state.session().prepare_entries(at, text, &targets),
+                        ModelChange::EnterSelection { text, .. } => state.session().prepare_typed(at, text, &targets).map(|entry| {
+                            typed.push(entry.clone());
+                            entry.edits
+                        }),
                         ModelChange::EnterLiteral { value, .. } => {
                             state.session().prepare_literal_entries(at, literal_input(value)?, &targets)
                         }
@@ -1176,9 +1179,6 @@ fn prepare_one(
                         };
                         rules(&state.session(), at)?;
                     }
-                    if matches!(change, ModelChange::EnterSelection { .. }) {
-                        typed.extend(entries.iter().cloned());
-                    }
                     edits.extend(entries);
                     areas.extend(targets);
                 }
@@ -1199,7 +1199,9 @@ fn prepare_one(
                 }
                 ModelChange::EnterBound { bound, text } => {
                     let at = crate::query::bound_cell(state, bound)?;
-                    edits.extend(prepare_literal(&state.session(), at, text)?);
+                    let entry = prepare_literal(&state.session(), at, text)?;
+                    typed.push(entry.clone());
+                    edits.extend(entry.edits);
                     areas.push(GridArea::cell(at));
                 }
                 ModelChange::ReplaceReference { at, expected_old, occurrence, with } => {
@@ -1228,7 +1230,7 @@ fn prepare_one(
                         return Err(invalid("The control needs an incrementable nonnegative integer"));
                     }
                     let next = (count as u64 + 1).to_string();
-                    edits.extend(prepare_literal(&state.session(), at, &next)?);
+                    edits.extend(prepare_literal(&state.session(), at, &next)?.edits);
                     areas.push(GridArea::cell(at));
                 }
                 ModelChange::ShowScenario { scenario } => {
@@ -1241,7 +1243,7 @@ fn prepare_one(
                     for input in &scenario.inputs {
                         let text = String::from_utf16(input.value.utf16_code_units())
                             .map_err(|_| unavailable("dc-zh096", "This scenario’s input text"))?;
-                        edits.extend(prepare_literal(&state.session(), input.at, &text)?);
+                        edits.extend(prepare_literal(&state.session(), input.at, &text)?.edits);
                         areas.push(GridArea::cell(input.at));
                     }
                 }
@@ -1462,11 +1464,13 @@ fn prepare_one(
                     let down = fill_axis(from, to)?;
                     let held = state.session(); let host = held.host();
                     let plan = match change {
-                        ModelChange::ExtendFill { invert_series, .. } => {
-                            prepare_fill_handle(host, from, to, down, *invert_series)
-                        }
-                        ModelChange::ExtendFillWithChoice { choice, .. } => {
-                            prepare_fill_handle_choice(host, from, to, down, *choice)
+                        ModelChange::ExtendFill {
+                            invert_series,
+                            lists,
+                            ..
+                        } => prepare_fill_handle(host, from, to, down, *invert_series, lists),
+                        ModelChange::ExtendFillWithChoice { choice, lists, .. } => {
+                            prepare_fill_handle_choice(host, from, to, down, *choice, lists)
                         }
                         _ => unreachable!("only Fill Handle commands enter this arm"),
                     }.map_err(|reason| Refusal::Excel { reason })?;
@@ -1627,13 +1631,29 @@ fn prepare_one(
                 ModelChange::FilterByCell { at, by } => {
                     require_current_model(request, base.model)?;
                     let at = cell(*at)?;
-                    let by = match by {
-                        CellFilter::Value => calc_host::SelectedCellFilter::Value,
-                        CellFilter::Fill => calc_host::SelectedCellFilter::Fill,
-                        CellFilter::Font => calc_host::SelectedCellFilter::Font,
-                    };
-                    edits.extend(calc_host::prepare_filter_by_cell(state.session().host(), at, by)
-                        .map_err(|reason| Refusal::Excel { reason })?);
+                    let held = state.session();
+                    let host = held.host();
+                    edits.extend(
+                        match by {
+                            CellFilter::Value => calc_host::prepare_filter_by_cell(
+                                host,
+                                at,
+                                calc_host::SelectedCellFilter::Value,
+                            ),
+                            CellFilter::Fill => calc_host::prepare_filter_by_cell(
+                                host,
+                                at,
+                                calc_host::SelectedCellFilter::Fill,
+                            ),
+                            CellFilter::Font => calc_host::prepare_filter_by_cell(
+                                host,
+                                at,
+                                calc_host::SelectedCellFilter::Font,
+                            ),
+                            CellFilter::Icon => calc_host::prepare_filter_by_icon(host, at),
+                        }
+                        .map_err(|reason| Refusal::Excel { reason })?,
+                    );
                     filter_sheets.insert(at.sheet());
                 }
                 ModelChange::SetColumnFilter { at, values, blank, clear } => {
@@ -1814,6 +1834,16 @@ fn prepare_one(
                     areas.extend(touched.iter().copied());
                     ranges_with_metadata.extend(touched);
                 }
+                ModelChange::Clear { areas: selected, what } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Clear cells as one workbook change"));
+                    }
+                    let (prepared, touched) = crate::cell_format::clear(state, selected, *what)?;
+                    edits.extend(prepared);
+                    areas.extend(touched.iter().copied());
+                    ranges_with_metadata.extend(touched);
+                }
                 ModelChange::MergeAcross { areas: selected } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
@@ -1898,7 +1928,37 @@ fn prepare_one(
                     edits.extend(state.session().prepare_pivot_refresh(at.sheet(), &table.part).map_err(refusal)?);
                     pivot_cache = Some(table.cache_id);
                 }
-                ModelChange::SortRows { selected, keys, header, case_sensitive } => {
+                ModelChange::SortOnTop { selected, at, by } => {
+                    require_current_model(request, base.model)?;
+                    let (selected, at) = (grid_area(*selected)?, cell(*at)?);
+                    let held = state.session();
+                    let host = held.host();
+                    if host.sheet_contents_protected(selected.sheet()) {
+                        return Err(unavailable("dc-s2xup", "Sorting a protected worksheet"));
+                    }
+                    let by = match by {
+                        CellFilter::Value => {
+                            return Err(invalid("Choose a fill, font color or icon to put on top"));
+                        }
+                        CellFilter::Fill => calc_host::MarkKind::Fill,
+                        CellFilter::Font => calc_host::MarkKind::Font,
+                        CellFilter::Icon => calc_host::MarkKind::Icon,
+                    };
+                    let (sorted, area) =
+                        calc_host::prepare_sort_on_top(host, selected, at, by, base.model.0)
+                            .map_err(|reason| Refusal::Excel { reason })?;
+                    edits.extend(sorted);
+                    areas.push(area);
+                    if !ranges_with_metadata.contains(&area) {
+                        ranges_with_metadata.push(area);
+                    }
+                }
+                ModelChange::SortRows {
+                    selected,
+                    keys,
+                    header,
+                    case_sensitive,
+                } => {
                     require_current_model(request, base.model)?;
                     let selected = grid_area(*selected)?;
                     let held = state.session(); let host = held.host();
@@ -2152,7 +2212,7 @@ fn prepare_one(
         }
         if !formats.is_empty() {
             // The cells whose format the preview reports, and the page redraws.
-            ranges_with_metadata.extend(typed.iter().filter_map(|edit| match edit {
+            ranges_with_metadata.extend(typed.iter().flat_map(|entry| &entry.edits).filter_map(|edit| match edit {
                 CellEdit::Set { at, .. } => Some(GridArea::cell(*at)),
                 CellEdit::Clear { area } if styled.contains_key(&area.first()) => Some(*area),
                 _ => None,
@@ -2317,7 +2377,11 @@ fn prepare_one(
 }
 
 fn prepare_entry(session: &HostSession, at: CellKey, text: &str) -> Result<Vec<CellEdit>, Refusal> {
-    session.prepare_cell_entry(at, text).map_err(|error| match error {
+    Ok(prepare_typed(session, at, text)?.edits)
+}
+
+fn prepare_typed(session: &HostSession, at: CellKey, text: &str) -> Result<TypedEntry, Refusal> {
+    session.prepare_typed(at, text, &[GridArea::cell(at)]).map_err(|error| match error {
         IntentError::Validation(failure) => Refusal::Validation {
             target: source_area(GridArea::cell(at)),
             reason: failure.to_string(),
@@ -2337,17 +2401,17 @@ fn literal_input(value: &RawValue) -> Result<CellInput, Refusal> {
     }.ok_or_else(|| unavailable("dc-s2xup", "Copying this worksheet value into a draft"))
 }
 
-fn prepare_literal(session: &HostSession, at: CellKey, text: &str) -> Result<Vec<CellEdit>, Refusal> {
+fn prepare_literal(session: &HostSession, at: CellKey, text: &str) -> Result<TypedEntry, Refusal> {
     literal_target(session, at)?;
-    let entries = prepare_entry(session, at, text)?;
-    if entries.iter().any(|entry| match entry {
+    let entry = prepare_typed(session, at, text)?;
+    if entry.edits.iter().any(|edit| match edit {
         CellEdit::Clear { .. } => false,
         CellEdit::Set { input, .. } => matches!(input, CellInput::Formula(_)),
         _ => true,
     }) {
         return Err(invalid("A page input accepts literal values"));
     }
-    Ok(entries)
+    Ok(entry)
 }
 
 fn literal_target(session: &HostSession, at: CellKey) -> Result<(), Refusal> {
@@ -2473,7 +2537,7 @@ fn save_scenario(
             _ => display.clone(),
         };
         let replay = prepare_literal(&state.session(), at, &text)?;
-        let same = match replay.as_slice() {
+        let same = match replay.edits.as_slice() {
             [CellEdit::Set { input, .. }] => Some(input) == current,
             [CellEdit::Clear { .. }] => current.is_none(),
             _ => false,

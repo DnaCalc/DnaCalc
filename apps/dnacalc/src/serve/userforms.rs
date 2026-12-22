@@ -97,11 +97,13 @@ impl FormPresenter for Presenter {
             // A form without saved controls: its caption over an empty client area.
             None => serde_json::json!({
                 "form": 0, "caption": form.caption, "width": 304, "height": 160,
+                "left": form.geometry[0].map(|left| left * 4.0 / 3.0), "top": form.geometry[1].map(|top| top * 4.0 / 3.0),
                 "back": "#f0f0f0", "fore": "#000000", "controls": [], "focus": null,
                 "font": {"name": "Tahoma", "size": 10.67, "bold": false, "italic": false, "underline": false, "strike": false},
             }),
         };
         model["modal"] = serde_json::Value::Bool(form.modal);
+        model["startUp"] = form.start_up_position.into();
         let id = model["form"].as_u64().unwrap_or(0);
         outlet
             .send(Out::Form(serde_json::json!({ "open": model }).to_string()))

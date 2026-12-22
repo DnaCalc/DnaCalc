@@ -30,6 +30,7 @@ mod css_text;
 mod autosum;
 mod axis_resize;
 mod cell_menu;
+mod clear;
 mod column_completion;
 mod column_entries;
 mod edit_cell;
@@ -1112,6 +1113,12 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
             .args(dna_kit::commands::Args::Any)
         .when("mode:ready")
     };
+    let select_kind = |id, label, kind| select_related(id, label, &[], kind);
+    const ALL_KINDS: calc_skin::ValueKinds = calc_skin::ValueKinds { numbers: true, text: true, logicals: true, errors: true };
+    let total = |id, label, function: &'static str| {
+        ViewCommand::new(view, id, label, &[], move |_| autosum::auto_sum(session, &selected_areas(session), function))
+            .when("mode:ready && writable")
+    };
     let fill = |id, label, chords: &[&'static str], direction| {
         ViewCommand::new(view, id, label, chords, move |_| {
             let batch = range_batch(session, label, "Select one worksheet range to fill.",
@@ -1708,9 +1715,19 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         })
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.auto-sum", "AutoSum", &["Alt+="], move |_| {
-            autosum::auto_sum(session, &selected_areas(session))
+            autosum::auto_sum(session, &selected_areas(session), "SUM")
         })
         .when("mode:ready && writable"),
+        total("grid.auto-average", "Average", "AVERAGE"),
+        total("grid.auto-count", "Count Numbers", "COUNT"),
+        total("grid.auto-max", "Max", "MAX"),
+        total("grid.auto-min", "Min", "MIN"),
+        select_kind("grid.select-formulas", "Select Formulas", calc_skin::SpecialCells::Formulas(ALL_KINDS)),
+        select_kind("grid.select-constants", "Select Constants", calc_skin::SpecialCells::Constants(ALL_KINDS)),
+        select_kind("grid.select-notes", "Select Cells with Notes", calc_skin::SpecialCells::Notes),
+        select_kind("grid.select-conditional-formats", "Select Conditional Formatting",
+            calc_skin::SpecialCells::ConditionalFormats { same: false }),
+        select_kind("grid.select-validation", "Select Data Validation", calc_skin::SpecialCells::DataValidation { same: false }),
         ViewCommand::new(view, "grid.insert-worksheet", "Insert Worksheet", &["Shift+F11"], move |_| {
             insert_worksheet(session, |at| ModelChange::InsertWorksheetBefore { before: at })
         })
@@ -1841,6 +1858,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
     ];
     commands.extend(trace::commands(view, session));
     commands.extend(formatting::commands(view, session));
+    commands.extend(clear::commands(view, session));
     commands.push(hyperlinks::command(view, session));
     commands.extend(fill_handle::menu_commands(view, session));
     commands.extend(range_drop::commands(view, session));
@@ -3142,7 +3160,7 @@ fn worksheet(
                         let align = cell.map(|cell| cell.alignment).unwrap_or_default();
                         let value = cell.filter(|_| !displays_formula).map(|cell| &cell.shown.value);
                         let horizontal = alignment::horizontal(align.horizontal, value);
-                        let indent = alignment::beside_icon(cell, horizontal, alignment::indent(align.indent, layout.scale), layout.scale);
+                        let indent = alignment::beside_icon(cell, horizontal, alignment::indent(align.indent, layout.scale), normal_face.as_ref(), layout.scale);
                         let wrap = horizontal != H::Fill && cell.is_some_and(|cell| {
                             (cell.wrap_text || matches!(horizontal, H::Justify | H::Distributed))
                                 && (displays_formula || matches!(cell.shown.value, RawValue::Text(_)))
@@ -3222,7 +3240,7 @@ fn worksheet(
                                 row_bands.iter().any(|&(a, b)| (a..=b).contains(&at.2))
                                     && layout.height(at.2) > 0. && columns.binary_search(&at.3).is_ok()
                             },
-                            color: &rgb_css, scale: layout.scale,
+                            color: &rgb_css, scale: layout.scale, normal: normal_face.as_ref(),
                         }.paint(drawn, cell)).unwrap_or_default();
                         let error = !displays_formula && cell.is_some_and(|cell| matches!(cell.shown.value, RawValue::Error(_)));
                         // Use the print plan's body on the editable sheet. A repeated title

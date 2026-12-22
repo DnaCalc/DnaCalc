@@ -14,13 +14,15 @@
    "command": "grid.currency-style",
    "image": "currency"
   },
+  "AccountingFormatMoreExcel": {
+   "kind": "button",
+   "command": "classic.format-cells-number"
+  },
   "AlignBottomExcel": {
    "kind": "toggle",
-   "image": "align-bottom",
-   "missing": {
-    "owner": "dc-coi23",
-    "reason": "Not modelled yet"
-   }
+   "command": "grid.align-bottom",
+   "state": "vertical:bottom",
+   "image": "align-bottom"
   },
   "AlignCenter": {
    "kind": "toggle",
@@ -36,11 +38,9 @@
   },
   "AlignMiddleExcel": {
    "kind": "toggle",
-   "image": "align-middle",
-   "missing": {
-    "owner": "dc-coi23",
-    "reason": "Not modelled yet"
-   }
+   "command": "grid.align-middle",
+   "state": "vertical:center",
+   "image": "align-middle"
   },
   "AlignRight": {
    "kind": "toggle",
@@ -50,21 +50,35 @@
   },
   "AlignTopExcel": {
    "kind": "toggle",
-   "image": "align-top",
-   "missing": {
-    "owner": "dc-coi23",
-    "reason": "Not modelled yet"
-   }
+   "command": "grid.align-top",
+   "state": "vertical:top",
+   "image": "align-top"
   },
   "AutoSum": {
    "kind": "button",
    "command": "grid.auto-sum",
    "image": "auto-sum"
   },
+  "AutoSumAverage": {
+   "kind": "button",
+   "command": "grid.auto-average"
+  },
+  "AutoSumCount": {
+   "kind": "button",
+   "command": "grid.auto-count"
+  },
+  "AutoSumMax": {
+   "kind": "button",
+   "command": "grid.auto-max"
+  },
   "AutoSumMenu": {
    "kind": "split",
    "command": "grid.auto-sum",
    "image": "auto-sum"
+  },
+  "AutoSumMin": {
+   "kind": "button",
+   "command": "grid.auto-min"
   },
   "Bold": {
    "kind": "toggle",
@@ -102,6 +116,13 @@
    "command": "grid.right-border",
    "image": "border-right"
   },
+  "BorderStyle": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-coi23",
+    "reason": "Not modelled yet"
+   }
+  },
   "BorderThickBottom": {
    "kind": "button",
    "command": "grid.thick-bottom-border",
@@ -138,8 +159,14 @@
    "image": "border-all"
   },
   "BordersGallery": {
-   "kind": "menu",
-   "image": "border-bottom"
+   "kind": "split",
+   "command": "grid.bottom-border",
+   "image": "border-bottom",
+   "remember": true
+  },
+  "BordersMoreDialog": {
+   "kind": "button",
+   "command": "classic.format-cells-border"
   },
   "CalculateNow": {
    "kind": "button",
@@ -167,13 +194,30 @@
    "kind": "button",
    "command": "classic.insert-cells"
   },
+  "CenterAcrossSelection": {
+   "kind": "toggle",
+   "command": "grid.center-across-selection",
+   "state": "horizontal:centeracrossselection"
+  },
+  "ClearAll": {
+   "kind": "button",
+   "command": "grid.clear-all"
+  },
   "ClearContents": {
    "kind": "button",
    "command": "grid.clear-contents"
   },
+  "ClearFormats": {
+   "kind": "button",
+   "command": "grid.clear-formats"
+  },
   "ClearMenu": {
    "kind": "menu",
    "image": "clear"
+  },
+  "ClearThreadedCommentsAndNotes": {
+   "kind": "button",
+   "command": "grid.clear-notes"
   },
   "ColumnWidth": {
    "kind": "button",
@@ -196,12 +240,110 @@
    "command": "grid.comma-style",
    "image": "comma"
   },
+  "ConditionalFormattingAboveAverage": {
+   "kind": "button",
+   "command": "classic.highlight-above-average"
+  },
+  "ConditionalFormattingBelowAverage": {
+   "kind": "button",
+   "command": "classic.highlight-below-average"
+  },
+  "ConditionalFormattingBottomNItems": {
+   "kind": "button",
+   "command": "classic.highlight-bottom-items"
+  },
+  "ConditionalFormattingBottomNPercent": {
+   "kind": "button",
+   "command": "classic.highlight-bottom-percent"
+  },
+  "ConditionalFormattingClearMenu": {
+   "kind": "menu"
+  },
+  "ConditionalFormattingClearSelectedCells": {
+   "kind": "button",
+   "command": "grid.clear-rules"
+  },
+  "ConditionalFormattingClearSheet": {
+   "kind": "button",
+   "command": "grid.clear-sheet-rules"
+  },
+  "ConditionalFormattingColorScalesGallery": {
+   "kind": "menu"
+  },
+  "ConditionalFormattingColorScalesMore": {
+   "kind": "button",
+   "command": "classic.conditional-new-rule"
+  },
+  "ConditionalFormattingDataBarsGallery": {
+   "kind": "menu"
+  },
+  "ConditionalFormattingDataBarsMoreOptions": {
+   "kind": "button",
+   "command": "classic.conditional-new-rule"
+  },
+  "ConditionalFormattingHighlightBetween": {
+   "kind": "button",
+   "command": "classic.highlight-between"
+  },
+  "ConditionalFormattingHighlightCellsMenu": {
+   "kind": "menu"
+  },
+  "ConditionalFormattingHighlightDateOccuring": {
+   "kind": "button",
+   "command": "classic.highlight-date"
+  },
+  "ConditionalFormattingHighlightDuplicateValues": {
+   "kind": "button",
+   "command": "classic.highlight-duplicates"
+  },
+  "ConditionalFormattingHighlightEqualTo": {
+   "kind": "button",
+   "command": "classic.highlight-equal-to"
+  },
+  "ConditionalFormattingHighlightGreaterThan": {
+   "kind": "button",
+   "command": "classic.highlight-greater-than"
+  },
+  "ConditionalFormattingHighlightLessThan": {
+   "kind": "button",
+   "command": "classic.highlight-less-than"
+  },
+  "ConditionalFormattingHighlightRulesMore": {
+   "kind": "button",
+   "command": "classic.conditional-new-rule"
+  },
+  "ConditionalFormattingHighlightTextContaining": {
+   "kind": "button",
+   "command": "classic.highlight-text"
+  },
+  "ConditionalFormattingIconSetsGallery": {
+   "kind": "menu"
+  },
+  "ConditionalFormattingIconSetsMore": {
+   "kind": "button",
+   "command": "classic.conditional-new-rule"
+  },
   "ConditionalFormattingMenu": {
    "kind": "menu"
   },
   "ConditionalFormattingNewRule": {
    "kind": "button",
    "command": "classic.conditional-new-rule"
+  },
+  "ConditionalFormattingTopBottomMenu": {
+   "kind": "menu"
+  },
+  "ConditionalFormattingTopBottomMore": {
+   "kind": "button",
+   "command": "classic.conditional-new-rule"
+  },
+  "ConditionalFormattingTopNItems": {
+   "kind": "button",
+   "command": "classic.highlight-top-items"
+  },
+  "ConditionalFormattingTopNPercent": {
+   "kind": "button",
+   "command": "classic.highlight-top-percent"
   },
   "ConditionalFormattingsManage": {
    "kind": "button",
@@ -461,19 +603,13 @@
   },
   "FontSizeDecrease": {
    "kind": "button",
-   "image": "font-size-down",
-   "missing": {
-    "owner": "dc-coi23",
-    "reason": "Not modelled yet"
-   }
+   "command": "grid.decrease-font-size",
+   "image": "font-size-down"
   },
   "FontSizeIncrease": {
    "kind": "button",
-   "image": "font-size-up",
-   "missing": {
-    "owner": "dc-coi23",
-    "reason": "Not modelled yet"
-   }
+   "command": "grid.increase-font-size",
+   "image": "font-size-up"
   },
   "FormatCellsDialog": {
    "kind": "button",
@@ -518,6 +654,26 @@
    "kind": "button",
    "command": "classic.go-to"
   },
+  "GoToCommentsLegacy": {
+   "kind": "button",
+   "command": "grid.select-notes"
+  },
+  "GoToConditionalFormatting": {
+   "kind": "button",
+   "command": "grid.select-conditional-formats"
+  },
+  "GoToConstants": {
+   "kind": "button",
+   "command": "grid.select-constants"
+  },
+  "GoToDataValidation": {
+   "kind": "button",
+   "command": "grid.select-validation"
+  },
+  "GoToFormulas": {
+   "kind": "button",
+   "command": "grid.select-formulas"
+  },
   "GoToSpecial": {
    "kind": "button",
    "command": "classic.go-to-special"
@@ -561,6 +717,14 @@
   "HideAndUnhideMenu": {
    "kind": "menu"
   },
+  "HyperlinksClear": {
+   "kind": "button",
+   "command": "grid.clear-hyperlinks"
+  },
+  "HyperlinksRemove": {
+   "kind": "button",
+   "command": "grid.remove-hyperlinks"
+  },
   "IndentDecreaseExcel": {
    "kind": "button",
    "command": "grid.decrease-indent",
@@ -588,6 +752,11 @@
    "command": "grid.italic",
    "state": "italic",
    "image": "italic"
+  },
+  "Lock": {
+   "kind": "toggle",
+   "command": "grid.lock-cell",
+   "state": "locked"
   },
   "MergeCells": {
    "kind": "button",
@@ -628,6 +797,61 @@
   "NewThreadedComment": {
    "kind": "button",
    "command": "classic.cell-comment"
+  },
+  "NumberFormatGallery": {
+   "kind": "combo",
+   "command": "grid.number-format",
+   "state": "number-format",
+   "choices": [
+    {
+     "label": "General",
+     "value": "General"
+    },
+    {
+     "label": "Number",
+     "value": "0.00"
+    },
+    {
+     "label": "Currency",
+     "value": "$#,##0.00"
+    },
+    {
+     "label": "Accounting",
+     "value": "_($* #,##0.00_);_($* (#,##0.00);_($* \"-\"??_);_(@_)"
+    },
+    {
+     "label": "Short Date",
+     "value": "m/d/yyyy"
+    },
+    {
+     "label": "Long Date",
+     "value": "[$-F800]dddd, mmmm dd, yyyy"
+    },
+    {
+     "label": "Time",
+     "value": "[$-F400]h:mm:ss AM/PM"
+    },
+    {
+     "label": "Percentage",
+     "value": "0.00%"
+    },
+    {
+     "label": "Fraction",
+     "value": "# ?/?"
+    },
+    {
+     "label": "Scientific",
+     "value": "0.00E+00"
+    },
+    {
+     "label": "Text",
+     "value": "@"
+    },
+    {
+     "label": "More Number Formats...",
+     "value": "more"
+    }
+   ]
   },
   "OrientationMenu": {
    "kind": "menu",
@@ -851,6 +1075,10 @@
    "command": "classic.sort-ascending",
    "image": "sort-ascending"
   },
+  "SortCustomExcel": {
+   "kind": "button",
+   "command": "classic.sort"
+  },
   "SortDescendingExcel": {
    "kind": "button",
    "command": "classic.sort-descending",
@@ -902,6 +1130,31 @@
    "label": "Command Search",
    "command": "shell.search"
   },
+  "TextOrientationAngleClockwise": {
+   "kind": "toggle",
+   "command": "grid.angle-clockwise",
+   "state": "orientation:-45"
+  },
+  "TextOrientationAngleCounterclockwise": {
+   "kind": "toggle",
+   "command": "grid.angle-counterclockwise",
+   "state": "orientation:45"
+  },
+  "TextOrientationRotateDown": {
+   "kind": "toggle",
+   "command": "grid.rotate-text-down",
+   "state": "orientation:-90"
+  },
+  "TextOrientationRotateUp": {
+   "kind": "toggle",
+   "command": "grid.rotate-text-up",
+   "state": "orientation:90"
+  },
+  "TextOrientationVertical": {
+   "kind": "toggle",
+   "command": "grid.vertical-text",
+   "state": "orientation:stacked"
+  },
   "TraceDependents": {
    "kind": "button",
    "command": "grid.trace-dependents"
@@ -923,11 +1176,17 @@
    "state": "underline",
    "image": "underline"
   },
+  "UnderlineDouble": {
+   "kind": "button",
+   "command": "grid.double-underline",
+   "image": "double-underline"
+  },
   "UnderlineGallery": {
    "kind": "split",
    "command": "grid.underline",
    "state": "underline",
-   "image": "underline"
+   "image": "underline",
+   "remember": true
   },
   "UnmergeCells": {
    "kind": "button",
@@ -1128,6 +1387,108 @@
    "command": "grid.font-color",
    "args": "#FFFF00",
    "image": "#FFFF00"
+  },
+  "dna:icon-set.3arrows": {
+   "kind": "button",
+   "label": "3 Arrows (Colored)",
+   "command": "grid.icon-set",
+   "args": "3Arrows"
+  },
+  "dna:icon-set.3arrowsgray": {
+   "kind": "button",
+   "label": "3 Arrows (Gray)",
+   "command": "grid.icon-set",
+   "args": "3ArrowsGray"
+  },
+  "dna:icon-set.3flags": {
+   "kind": "button",
+   "label": "3 Flags",
+   "command": "grid.icon-set",
+   "args": "3Flags"
+  },
+  "dna:icon-set.3signs": {
+   "kind": "button",
+   "label": "3 Signs",
+   "command": "grid.icon-set",
+   "args": "3Signs"
+  },
+  "dna:icon-set.3symbols": {
+   "kind": "button",
+   "label": "3 Symbols (Circled)",
+   "command": "grid.icon-set",
+   "args": "3Symbols"
+  },
+  "dna:icon-set.3symbols2": {
+   "kind": "button",
+   "label": "3 Symbols (Uncircled)",
+   "command": "grid.icon-set",
+   "args": "3Symbols2"
+  },
+  "dna:icon-set.3trafficlights1": {
+   "kind": "button",
+   "label": "3 Traffic Lights (Unrimmed)",
+   "command": "grid.icon-set",
+   "args": "3TrafficLights1"
+  },
+  "dna:icon-set.3trafficlights2": {
+   "kind": "button",
+   "label": "3 Traffic Lights (Rimmed)",
+   "command": "grid.icon-set",
+   "args": "3TrafficLights2"
+  },
+  "dna:icon-set.4arrows": {
+   "kind": "button",
+   "label": "4 Arrows (Colored)",
+   "command": "grid.icon-set",
+   "args": "4Arrows"
+  },
+  "dna:icon-set.4arrowsgray": {
+   "kind": "button",
+   "label": "4 Arrows (Gray)",
+   "command": "grid.icon-set",
+   "args": "4ArrowsGray"
+  },
+  "dna:icon-set.4rating": {
+   "kind": "button",
+   "label": "4 Ratings",
+   "command": "grid.icon-set",
+   "args": "4Rating"
+  },
+  "dna:icon-set.4redtoblack": {
+   "kind": "button",
+   "label": "Red To Black",
+   "command": "grid.icon-set",
+   "args": "4RedToBlack"
+  },
+  "dna:icon-set.4trafficlights": {
+   "kind": "button",
+   "label": "4 Traffic Lights",
+   "command": "grid.icon-set",
+   "args": "4TrafficLights"
+  },
+  "dna:icon-set.5arrows": {
+   "kind": "button",
+   "label": "5 Arrows (Colored)",
+   "command": "grid.icon-set",
+   "args": "5Arrows"
+  },
+  "dna:icon-set.5arrowsgray": {
+   "kind": "button",
+   "label": "5 Arrows (Gray)",
+   "command": "grid.icon-set",
+   "args": "5ArrowsGray"
+  },
+  "dna:icon-set.5quarters": {
+   "kind": "button",
+   "label": "5 Quarters",
+   "command": "grid.icon-set",
+   "args": "5Quarters"
+  },
+  "dna:icon-set.5rating": {
+   "kind": "button",
+   "label": "5 Ratings",
+   "command": "grid.icon-set",
+   "args": "5Rating"
   },
   "dna:menu.edit": {
    "kind": "menu",
@@ -1503,6 +1864,80 @@
        "key": "h-l",
        "ref": "ConditionalFormattingMenu",
        "children": [
+        {
+         "key": "h-l-i",
+         "ref": "ConditionalFormattingIconSetsGallery",
+         "children": [
+          {
+           "key": "h-l-i-3arrows",
+           "ref": "dna:icon-set.3arrows"
+          },
+          {
+           "key": "h-l-i-3arrowsgray",
+           "ref": "dna:icon-set.3arrowsgray"
+          },
+          {
+           "key": "h-l-i-3flags",
+           "ref": "dna:icon-set.3flags"
+          },
+          {
+           "key": "h-l-i-3trafficlights1",
+           "ref": "dna:icon-set.3trafficlights1"
+          },
+          {
+           "key": "h-l-i-3trafficlights2",
+           "ref": "dna:icon-set.3trafficlights2"
+          },
+          {
+           "key": "h-l-i-3signs",
+           "ref": "dna:icon-set.3signs"
+          },
+          {
+           "key": "h-l-i-3symbols",
+           "ref": "dna:icon-set.3symbols"
+          },
+          {
+           "key": "h-l-i-3symbols2",
+           "ref": "dna:icon-set.3symbols2"
+          },
+          {
+           "key": "h-l-i-4arrows",
+           "ref": "dna:icon-set.4arrows"
+          },
+          {
+           "key": "h-l-i-4arrowsgray",
+           "ref": "dna:icon-set.4arrowsgray"
+          },
+          {
+           "key": "h-l-i-4redtoblack",
+           "ref": "dna:icon-set.4redtoblack"
+          },
+          {
+           "key": "h-l-i-4rating",
+           "ref": "dna:icon-set.4rating"
+          },
+          {
+           "key": "h-l-i-4trafficlights",
+           "ref": "dna:icon-set.4trafficlights"
+          },
+          {
+           "key": "h-l-i-5arrows",
+           "ref": "dna:icon-set.5arrows"
+          },
+          {
+           "key": "h-l-i-5arrowsgray",
+           "ref": "dna:icon-set.5arrowsgray"
+          },
+          {
+           "key": "h-l-i-5rating",
+           "ref": "dna:icon-set.5rating"
+          },
+          {
+           "key": "h-l-i-5quarters",
+           "ref": "dna:icon-set.5quarters"
+          }
+         ]
+        },
         {
          "key": "h-l-n",
          "ref": "ConditionalFormattingNewRule"

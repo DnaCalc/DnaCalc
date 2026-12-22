@@ -155,6 +155,11 @@
           "default": null,
           "description": "The underlined letter. It must be a letter or digit of the label."
         },
+        "remember": {
+          "default": false,
+          "description": "A split that shows and repeats the entry last chosen from its menu.",
+          "type": "boolean"
+        },
         "state": {
           "anyOf": [
             {

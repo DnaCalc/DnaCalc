@@ -1,7 +1,7 @@
 //! Adapts the shared typed entry parser to the authored workbook model.
 
 use calc_doc_model::{CellInput, CellText, FiniteNumber, FormulaText};
-use calc_fml::CalcEnvironment;
+use calc_fml::{CalcEnvironment, EntryFormat};
 use calc_formula_kernel::entry::{self, Entry};
 
 pub use calc_formula_kernel::entry::EntryRefusal;
@@ -30,17 +30,63 @@ pub fn interpret_entry_at(
     at: calc_doc_model::value::CellKey,
 ) -> Result<Option<CellInput>, EntryRefusal> {
     match interpret_entry_in(text, environment) {
-        Err(refusal @ EntryRefusal::Rejected {
-            rule: calc_fml::Rejection::Grammar(calc_fml::GrammarRule::A1Reading),
-            ..
-        }) => {
-            let typed = text.strip_prefix('=').expect("a refused formula starts with =");
-            let read = calc_engine::read_entry_in_r1c1(model, typed, at).ok_or(refusal)?;
-            let read = format!("={read}");
-            Ok(Some(input(entry::read_formula_entry(&read), &read)))
-        }
-        other => other,
+        Err(refusal) => in_r1c1(text, model, at, refusal),
+        read => read,
     }
+}
+
+/// [`interpret_entry_at`], with the number format the text asks of the cell (`General` for a formula).
+pub(crate) fn read_entry_at(
+    text: &str,
+    environment: &CalcEnvironment,
+    model: &calc_doc_model::ModelRoot,
+    at: calc_doc_model::value::CellKey,
+) -> Result<(Option<CellInput>, EntryFormat), EntryRefusal> {
+    match entry::read_entry_in(text, Some(environment)) {
+        Ok(read) => Ok(with_format(read, text)),
+        Err(refusal) => Ok((in_r1c1(text, model, at, refusal)?, EntryFormat::General)),
+    }
+}
+
+/// What a program's text is in a cell: a text such as `+abc` or `--5` stays text
+/// ([`calc_formula_kernel::entry::program_entry_in`]).
+pub(crate) fn program_entry(
+    text: &str,
+    environment: &CalcEnvironment,
+) -> Result<(Option<CellInput>, EntryFormat), EntryRefusal> {
+    Ok(with_format(entry::program_entry_in(text, Some(environment))?, text))
+}
+
+/// The environment Range.Formula and Range.Value read `text` in: US English whatever the user's region, with the
+/// region's date system and clock. A euro amount reads as in the region: `€5` is 5 where the region is South
+/// Africa (docs/research/ww35-2026-12-05/typed-entry.tsv).
+pub(crate) fn us_english(text: &str, mut environment: CalcEnvironment) -> CalcEnvironment {
+    if environment.profile.is_some() && !text.contains('€') {
+        environment.profile = Some(calc_func::locale::format_profile(calc_func::locale::LocaleId::EnUs));
+    }
+    environment
+}
+
+fn with_format(read: Option<(Entry, EntryFormat)>, text: &str) -> (Option<CellInput>, EntryFormat) {
+    read.map_or((None, EntryFormat::General), |(entry, format)| (Some(input(entry, text)), format))
+}
+
+fn in_r1c1(
+    text: &str,
+    model: &calc_doc_model::ModelRoot,
+    at: calc_doc_model::value::CellKey,
+    refusal: EntryRefusal,
+) -> Result<Option<CellInput>, EntryRefusal> {
+    if !matches!(refusal, EntryRefusal::Rejected {
+        rule: calc_fml::Rejection::Grammar(calc_fml::GrammarRule::A1Reading),
+        ..
+    }) {
+        return Err(refusal);
+    }
+    let typed = text.strip_prefix('=').expect("a refused formula starts with =");
+    let read = calc_engine::read_entry_in_r1c1(model, typed, at).ok_or(refusal)?;
+    let read = format!("={read}");
+    Ok(Some(input(entry::read_formula_entry(&read), &read)))
 }
 
 /// The cell input of an entry read from `text`.
@@ -285,11 +331,9 @@ mod tests {
         }
         // Not modelled: a date without a year with no clock, and a text Excel's entry may take
         // for a formula.
-        for typed in ["1/2", "--5", "-1:30"] {
-            assert!(
-                matches!(entry(typed), Err(EntryRefusal::NumberShaped { .. })),
-                "{typed:?}"
-            );
+        assert!(matches!(entry("1/2"), Err(EntryRefusal::NumberShaped { .. })));
+        for typed in ["--5", "-1:30"] {
+            assert!(matches!(entry(typed), Err(EntryRefusal::Signed { .. })), "{typed:?}");
         }
         assert_eq!(entry("TRUE"), Ok(Some(CellInput::Logical(true))));
     }

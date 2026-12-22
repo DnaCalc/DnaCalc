@@ -807,6 +807,26 @@ fn userform_vbe_members(
             members.push(metadata);
         }
     }
+    // Excel 20625's Object Browser: `Property StartUpPosition As Integer` of the form's `_Form`
+    // interface (frm1 smc7-answers).
+    let position: Vec<_> = members
+        .iter()
+        .filter(|m| m.name == "Left")
+        .map(|left| {
+            let get = left.invoke_kind == TypeLibMemberInvokeKind::PropertyGet;
+            let integer = TypeLibWireType::Automation(TypeLibParamType::Integer);
+            TypeLibMemberMetadata {
+                name: "StartUpPosition".into(),
+                token: USERFORM_VBE_BASE + 13,
+                parameter_types: if get { vec![] } else { vec![TypeLibParamType::Integer] },
+                parameter_wire_types: if get { vec![] } else { vec![integer.clone()] },
+                return_type: get.then_some(TypeLibParamType::Integer),
+                return_wire_type: get.then_some(integer),
+                ..left.clone()
+            }
+        })
+        .collect();
+    members.extend(position);
     // DNA Calc's own: the control event a generated form handler dispatches (forms::CONTROL_EVENT).
     if let Some(name) = members
         .iter()

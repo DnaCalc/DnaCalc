@@ -2,8 +2,12 @@
 //! No view has its own. The value travels as the command's argument.
 
 use calc_skin::grid::Sheet;
-use calc_skin::{CellFormatFacts, CellFormatting, FormatColor, HorizontalAlignment, ModelChange, Operation};
+use calc_skin::{
+    CellFormatFacts, CellFormatting, ConditionalLook, ConditionalTest, FormatColor, HorizontalAlignment, ICON_SETS, ModelChange,
+    NewConditionalRule, Operation, TextOrientation, UnderlineStyle, VerticalAlignment,
+};
 use dna_kit::commands::{Args, StateBinding};
+use dna_kit::dialogs::format_cells;
 use dna_kit::dialogs::number_format::{self, Choices};
 use dna_kit::{Session, ViewCommand};
 use serde_json::{Value, json};
@@ -14,6 +18,11 @@ use super::{change_cell_format, format_batch, model_batch, selected_areas};
 const MAX_DECIMALS: usize = 30;
 /// Windows' limit on a font's name, which Excel's Font box keeps.
 const MAX_FONT_NAME: usize = 31;
+/// The sizes of the Font Size box. Increase and Decrease Font Size go from one to the next.
+const FONT_SIZES: [f64; 16] = [8., 9., 10., 11., 12., 14., 16., 18., 20., 22., 24., 26., 28., 36., 48., 72.];
+const LARGEST_FONT: f64 = 409.;
+/// The entry of the Number Format box that opens Format Cells.
+const MORE_FORMATS: &str = "more";
 
 pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Session) -> Vec<ViewCommand> {
     let edits = |command: ViewCommand| command.when("mode:ready && writable");
@@ -47,6 +56,25 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         }))
         .state(StateBinding::Horizontal(to))
     };
+    let vertical = |id, label, to: VerticalAlignment| {
+        edits(ViewCommand::new(view, id, label, &[], move |_| {
+            change_cell_format(session, label, move |now, _| {
+                // A second press gives the cells Excel's default again.
+                let to = if now.vertical == Some(to) { VerticalAlignment::Bottom } else { to };
+                Some(CellFormatting { vertical: Some(to), ..Default::default() })
+            })
+        }))
+        .state(StateBinding::Vertical(to))
+    };
+    let turn = |id, label, to: TextOrientation| {
+        edits(ViewCommand::new(view, id, label, &[], move |_| {
+            change_cell_format(session, label, move |now, _| {
+                let to = if now.orientation == Some(to) { TextOrientation::Degrees(0) } else { to };
+                Some(CellFormatting { orientation: Some(to), ..Default::default() })
+            })
+        }))
+        .state(StateBinding::Orientation(to))
+    };
     let code = |id, label: &'static str, code: &'static str| {
         edits(ViewCommand::new(view, id, label, &[], move |_| {
             let areas = selected_areas(session);
@@ -61,6 +89,12 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         typed("grid.font-name", "Font", json!({ "type": "string" }), font_name).state(StateBinding::FontName),
         typed("grid.font-size", "Font Size", json!({ "type": ["string", "number"] }), font_size)
             .state(StateBinding::FontSize),
+        step("grid.increase-font-size", "Increase Font Size", |_, facts| stepped_size(facts, true)),
+        step("grid.decrease-font-size", "Decrease Font Size", |_, facts| stepped_size(facts, false)),
+        step("grid.double-underline", "Double Underline", |now, _| {
+            let on = now.underline? == UnderlineStyle::Double;
+            Some(CellFormatting { underline: Some(if on { UnderlineStyle::None } else { UnderlineStyle::Double }), ..Default::default() })
+        }),
         typed("grid.font-color", "Font Color", json!({ "type": "string" }), |args| {
             Ok(CellFormatting { font_color: Some(color(args)?), ..Default::default() })
         }),
@@ -70,6 +104,49 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         align("grid.align-left", "Align Left", HorizontalAlignment::Left),
         align("grid.align-center", "Center", HorizontalAlignment::Center),
         align("grid.align-right", "Align Right", HorizontalAlignment::Right),
+        align("grid.center-across-selection", "Center Across Selection", HorizontalAlignment::CenterAcrossSelection),
+        vertical("grid.align-top", "Top Align", VerticalAlignment::Top),
+        vertical("grid.align-middle", "Middle Align", VerticalAlignment::Center),
+        vertical("grid.align-bottom", "Bottom Align", VerticalAlignment::Bottom),
+        turn("grid.angle-counterclockwise", "Angle Counterclockwise", TextOrientation::Degrees(45)),
+        turn("grid.angle-clockwise", "Angle Clockwise", TextOrientation::Degrees(-45)),
+        turn("grid.vertical-text", "Vertical Text", TextOrientation::Stacked),
+        turn("grid.rotate-text-up", "Rotate Text Up", TextOrientation::Degrees(90)),
+        turn("grid.rotate-text-down", "Rotate Text Down", TextOrientation::Degrees(-90)),
+        step("grid.lock-cell", "Lock Cell", |now, _| {
+            Some(CellFormatting { locked: Some(!now.locked?), ..Default::default() })
+        })
+        .state(StateBinding::Locked),
+        edits(ViewCommand::new(view, "grid.number-format", "Number Format", &[], move |invocation| {
+            let wanted = invocation.args.as_str().unwrap_or_default();
+            if wanted == MORE_FORMATS {
+                return session.command(format_cells::OPEN_NUMBER).map_err(|error| format!("{error:?}"));
+            }
+            let format = number_format_code(wanted)?;
+            let areas = selected_areas(session);
+            let stamp = session.stamp().filter(|_| !areas.is_empty()).ok_or("Select worksheet cells to format.")?;
+            session.submit(format_batch(stamp, "Number Format", areas, format));
+            Ok(())
+        }))
+        .args(Args::Schema(json!({ "type": "string" })))
+        .state(StateBinding::NumberFormat(None)),
+        edits(ViewCommand::new(view, "grid.icon-set", "Icon Set", &[], move |invocation| {
+            let wanted = invocation.args.as_str().unwrap_or_default();
+            let areas = selected_areas(session);
+            let (stamp, at) = session.stamp().zip(session.active()).filter(|_| !areas.is_empty())
+                .ok_or("Select worksheet cells to format.")?;
+            let rule = NewConditionalRule {
+                areas,
+                test: ConditionalTest::IconSet { set: wanted.into(), reverse: false, icon_only: false },
+                fill_rgb: None,
+                look: ConditionalLook::default(),
+                stop_if_true: false,
+            };
+            let change = ModelChange::AddConditionalRule { sheet: Sheet(at.0, at.1), rule: Box::new(rule) };
+            session.submit(model_batch(stamp, "Icon Sets", change));
+            Ok(())
+        }))
+        .args(Args::Schema(json!({ "type": "string", "enum": ICON_SETS.map(|(name, _)| name) }))),
         indent("grid.increase-indent", "Increase Indent", true),
         indent("grid.decrease-indent", "Decrease Indent", false),
         step("grid.increase-decimal", "Increase Decimal", |_, facts| decimals(facts, true)),
@@ -114,6 +191,38 @@ fn font_size(args: &Value) -> Result<CellFormatting, String> {
         .filter(|points| (1. ..=409.).contains(points) && (points * 2.).fract() == 0.)
         .ok_or("Font size must be between 1 and 409 points, in whole or half points.")?;
     Ok(CellFormatting { font_size: Some(points.to_string()), ..Default::default() })
+}
+
+/// The active cell's font size, one step on, for every selected cell.
+fn stepped_size(facts: &CellFormatFacts, more: bool) -> Option<CellFormatting> {
+    let active = facts.active_format.as_deref().unwrap_or(&facts.common);
+    let now = active.font_size.as_deref()?.parse().ok()?;
+    let next = next_size(now, more);
+    Some(CellFormatting { font_size: (next != now).then(|| next.to_string()), ..Default::default() })
+}
+
+/// The next size of the Font Size box. Between two of its sizes it is the nearer one on that side, below the
+/// smallest it is a point less, and above the largest it goes by tens.
+fn next_size(now: f64, more: bool) -> f64 {
+    let largest = FONT_SIZES[FONT_SIZES.len() - 1];
+    if more {
+        FONT_SIZES.iter().copied().find(|size| *size > now).unwrap_or_else(|| ((now / 10.).floor() * 10. + 10.).min(LARGEST_FONT))
+    } else if now > largest {
+        ((now / 10.).ceil() * 10. - 10.).max(largest)
+    } else {
+        FONT_SIZES.iter().copied().rfind(|size| *size < now).unwrap_or_else(|| (now.ceil() - 1.).max(1.))
+    }
+}
+
+/// The code to apply for what the Number Format box holds: a chosen code, or one a person typed. The box shows
+/// a category's name for a code that is not in its list, and such a name is no code.
+fn number_format_code(text: &str) -> Result<CellFormatting, String> {
+    let text = text.trim();
+    let is_name = number_format::CATEGORIES.iter().any(|name| name.eq_ignore_ascii_case(text));
+    if text.is_empty() || is_name && !text.eq_ignore_ascii_case(number_format::GENERAL) {
+        return Err("Choose a number format from the list, or type a format code.".into());
+    }
+    Ok(CellFormatting { number_format: Some(text.into()), ..Default::default() })
 }
 
 fn color(args: &Value) -> Result<FormatColor, String> {
@@ -263,6 +372,25 @@ mod tests {
         for (shown, more, less) in [("12.345", "0.0000", "0.00"), ("5", "0.0", "0"), ("", "0.0", "0"), ("1.5E+20", "0.00", "0")] {
             assert_eq!((stepped("General", shown, true).as_str(), stepped("General", shown, false).as_str()), (more, less));
         }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_coi23__a_font_size_steps_along_the_boxs_sizes() {
+        for (size, more, less) in [
+            (11., 12., 10.), (10.5, 11., 10.), (72., 80., 48.), (8., 9., 7.), (85., 90., 80.), (80., 90., 72.), (409., 409., 400.), (1., 8., 1.),
+        ] {
+            assert_eq!((next_size(size, true), next_size(size, false)), (more, less), "{size}");
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_coi23__the_number_format_box_takes_a_code_and_no_categorys_name() {
+        let code = |text| number_format_code(text).map(|format| format.number_format.unwrap());
+        assert_eq!(code("0.00").as_deref(), Ok("0.00"));
+        assert_eq!(code(" General ").as_deref(), Ok("General"));
+        assert!(code("Custom").is_err() && code("date").is_err() && code("").is_err());
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

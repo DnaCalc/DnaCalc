@@ -528,6 +528,7 @@ impl WorkbookAutomation {
                             applies: applies_text(&remaining),
                             formulas: source.formulas.clone(),
                             stop: source.stop,
+                            format: None,
                         },
                     ));
                 }
@@ -663,6 +664,7 @@ impl WorkbookAutomation {
                 applies: areas,
                 formulas: source.formulas.clone(),
                 stop,
+                format: None,
             },
         )
     }
@@ -716,6 +718,7 @@ impl WorkbookAutomation {
                 applies,
                 formulas: source.formulas.clone(),
                 stop: source.stop,
+                format: None,
             },
         )
     }

@@ -262,6 +262,8 @@ pub struct FormDesign {
     /// The client area (the form's InsideWidth and InsideHeight), points.
     pub inside_width: f32,
     pub inside_height: f32,
+    /// Where Show puts the form: 0 Manual, 1 CenterOwner, 2 CenterScreen, 3 Windows Default.
+    pub start_up_position: i16,
     pub back_color: u32,
     pub fore_color: u32,
     pub font: FontDesign,
@@ -276,6 +278,8 @@ impl Default for FormDesign {
             caption: String::new(),
             inside_width: 228.0,
             inside_height: 0.0,
+            // Excel 20625 reports 1 for a new form (frm1 defaults-loaded).
+            start_up_position: 1,
             back_color: 0x8000_000F,
             fore_color: 0x8000_0012,
             font: FontDesign::default(),

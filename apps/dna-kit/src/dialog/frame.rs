@@ -87,6 +87,8 @@ pub enum Commit {
     /// One workbook edit that the review seam shows before it is applied.
     Review(Batch),
     Run(Operation, Option<String>),
+    /// Keep these as the user's own fill lists. No workbook changes.
+    FillLists(Vec<Vec<String>>),
     /// Move the selection to an address, as Go To does.
     GoTo(String),
     /// Insert text at the formula editor's opening selection, leaving its draft uncommitted.
@@ -422,7 +424,10 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
         host.press(session, id);
         return Ok(());
     }
-    if !matches!(commit, Commit::Nothing | Commit::GoTo(_) | Commit::SelectSpecial { .. }) {
+    if !matches!(
+        commit,
+        Commit::Nothing | Commit::FillLists(_) | Commit::GoTo(_) | Commit::SelectSpecial { .. }
+    ) {
         if !matches!(session.seam(), Seam::Idle) {
             return Err("Finish reviewing the current edit first.".into());
         }
@@ -472,6 +477,7 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
         }
         Commit::Review(batch) => session.submit_for_review(batch),
         Commit::Run(operation, notice) => session.operate(operation, notice),
+        Commit::FillLists(lists) => crate::fill_lists::set(session, lists),
         Commit::GoTo(address) => session.go_to(address),
         Commit::InsertDraft(text) => {
             insertion.ok_or("Open a formula draft first.")?.insert(session, &text)?;

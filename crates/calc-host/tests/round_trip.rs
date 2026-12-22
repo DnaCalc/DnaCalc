@@ -20823,6 +20823,92 @@ fn dc_971p_37__missing_dxf_collection_precedes_retained_style_successors() {
     );
 }
 
+/// The bars of Excel 16.0.20625 for -50 to 100 (dc-971p.74): an axis after the lowest value, in the middle or not
+/// at all, negative bars in their own color, and automatic bounds that take in zero.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_yqcp1__a_data_bars_extension_gives_its_axis_and_negative_bars() {
+    let look = |attributes: &str, bounds: [&str; 2], values: [&str; 3]| {
+        let raw = format!(
+            r#"<conditionalFormatting sqref="A1:A3"><cfRule type="dataBar" priority="1"><dataBar><cfvo type="min"/><cfvo type="max"/><color rgb="FF637BC6"/></dataBar><extLst><ext uri="{{B025F937-C7B1-47D3-B67F-A62EFF666E3E}}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:id>{{bar}}</x14:id></ext></extLst></cfRule></conditionalFormatting><extLst><ext uri="{{78C0D931-6437-407d-A8EE-F0AAD7539E65}}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:conditionalFormattings><x14:conditionalFormatting xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:cfRule type="dataBar" id="{{bar}}"><x14:dataBar minLength="0" maxLength="100" {attributes}><x14:cfvo type="{}"/><x14:cfvo type="{}"/><x14:borderColor rgb="FF000000"/><x14:negativeFillColor rgb="FFFF0000"/><x14:negativeBorderColor rgb="FF00FF00"/><x14:axisColor rgb="FF010203"/></x14:dataBar></x14:cfRule><xm:sqref>A1:A3</xm:sqref></x14:conditionalFormatting></x14:conditionalFormattings></ext></extLst>"#,
+            bounds[0], bounds[1]
+        );
+        let bytes = package_with_part_from(
+            &calc_host::blank_package(),
+            "xl/worksheets/sheet1.xml",
+            |xml| xml.replace("</worksheet>", &format!("{raw}</worksheet>")),
+        );
+        let mut book = session(&bytes);
+        let s = book.host().sheets()[0].id();
+        for (cell, value) in ["A1", "A2", "A3"].into_iter().zip(values) {
+            assert!(enter(&mut book, at(s, cell), value).accepted());
+        }
+        let host = book.host();
+        let formats = host.conditional_formats(s);
+        ["A1", "A2", "A3"].map(|cell| {
+            formats
+                .look(host, at(s, cell))
+                .and_then(|look| look.bar)
+                .unwrap()
+        })
+    };
+    let color = |text: &str| Some(calc_host::LookColor::Rgb(text.to_owned()));
+    let near = |left: f64, right: f64| (left - right).abs() < 1e-12;
+
+    let [low, high, small] = look("", ["min", "max"], ["-50", "100", "10"]);
+    assert!(
+        [&low, &high, &small]
+            .iter()
+            .all(|bar| near(bar.axis.unwrap(), 1. / 3.) && bar.border.is_none())
+    );
+    assert!(
+        near(low.fraction, 1. / 3.)
+            && near(high.fraction, 2. / 3.)
+            && near(small.fraction, 1. / 15.)
+    );
+    assert_eq!(
+        (low.negative, low.color, low.axis_color),
+        (true, color("#ff0000"), color("#010203"))
+    );
+    assert_eq!((high.negative, high.color), (false, color("#637bc6")));
+
+    let [low, high, _] = look(
+        r#"axisPosition="middle" border="1" direction="rightToLeft""#,
+        ["min", "max"],
+        ["-50", "100", "10"],
+    );
+    assert_eq!((low.axis, high.axis), (Some(0.5), Some(0.5)));
+    assert!(near(low.fraction, 0.25) && near(high.fraction, 0.5) && low.right_to_left);
+    assert_eq!(
+        (low.border, high.border),
+        (color("#000000"), color("#000000"))
+    );
+    let [low, high, _] = look(
+        r#"border="1" negativeBarBorderColorSameAsPositive="0""#,
+        ["min", "max"],
+        ["-50", "100", "10"],
+    );
+    assert_eq!(
+        (low.border, high.border),
+        (color("#00ff00"), color("#000000"))
+    );
+
+    let [low, high, small] = look(
+        r#"axisPosition="none""#,
+        ["min", "max"],
+        ["-50", "100", "10"],
+    );
+    assert_eq!(
+        (low.axis, low.negative, low.color),
+        (None, false, color("#ff0000"))
+    );
+    assert!(near(low.fraction, 0.) && near(high.fraction, 1.) && near(small.fraction, 0.4));
+
+    // Excel's own dialog writes automatic bounds: the bar of the lowest value starts at zero, not at nothing.
+    let [low, high, _] = look("", ["autoMin", "autoMax"], ["50", "100", "60"]);
+    assert_eq!((low.axis, low.fraction, high.fraction), (None, 0.5, 1.));
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_37__unread_and_extension_conditional_colors_refuse_before_styles_change() {
@@ -25305,6 +25391,7 @@ fn dc_971p_37__conditional_colour_priority_and_stale_rules_are_atomic() {
             applies: "A2:A4".into(),
             formulas: vec!["$D$1>0".into()],
             stop: true,
+            format: None,
         },
     }));
     assert!(receipt.accepted(), "{receipt:?}");
@@ -26986,7 +27073,7 @@ fn dc_971p_38__conditional_sort_refuses_lossy_rebasing_unbound_references_and_in
         r#"<conditionalFormatting sqref="C3:C4"><cfRule type="cellIs" operator="sideways" priority="1"><formula>1</formula></cfRule></conditionalFormatting>"#,
         r#"<conditionalFormatting sqref="C3:C4"><cfRule type="cellIs" operator="between" priority="1"><formula>1</formula></cfRule></conditionalFormatting>"#,
         r#"<conditionalFormatting sqref="C3:C4"><cfRule type="expression" priority="1"><formula>$XFE$1&gt;0</formula></cfRule></conditionalFormatting>"#,
-        r#"<conditionalFormatting sqref="C3:C4"><cfRule type="top10" rank="1" priority="1"/></conditionalFormatting>"#,
+        r#"<conditionalFormatting sqref="C3"><cfRule type="top10" rank="1" priority="1"/></conditionalFormatting>"#,
     ] {
         let bytes = package_with_part_from(
             &calc_host::blank_package(),
@@ -34659,8 +34746,13 @@ fn dc_s2xup__trend_fills_of_one_seed_and_of_non_positive_seeds() {
         let n = seeds.len() as u32;
         let from = GridArea::new(cell(1), cell(n)).unwrap();
         let to = GridArea::new(cell(n + 1), cell(n + 3)).unwrap();
-        let plan = calc_host::prepare_fill_handle_choice(book.host(), from, to, false, *choice).unwrap();
-        assert!(book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Paste(plan))).accepted());
+        let plan =
+            calc_host::prepare_fill_handle_choice(book.host(), from, to, false, *choice, &[])
+                .unwrap();
+        assert!(
+            book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Paste(plan)))
+                .accepted()
+        );
         for (i, value) in want.iter().enumerate() {
             match book.host().model().cell(cell(n + 1 + i as u32)) {
                 Some(CellInput::Number(v)) => assert_eq!(v.get(), *value, "row {r} cell {i}"),
@@ -34695,8 +34787,13 @@ fn dc_s2xup__trend_fills_fit_the_seed_values_as_excel_autofill_does() {
         let n = seeds.len() as u32;
         let from = GridArea::new(cell(1), cell(n)).unwrap();
         let to = GridArea::new(cell(n + 1), cell(n + 3)).unwrap();
-        let plan = calc_host::prepare_fill_handle_choice(book.host(), from, to, false, *choice).unwrap();
-        assert!(book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Paste(plan))).accepted());
+        let plan =
+            calc_host::prepare_fill_handle_choice(book.host(), from, to, false, *choice, &[])
+                .unwrap();
+        assert!(
+            book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Paste(plan)))
+                .accepted()
+        );
         for (i, bits) in want.iter().enumerate() {
             if *bits == 0 { continue; }
             match book.host().model().cell(cell(n + 1 + i as u32)) {

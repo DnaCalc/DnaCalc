@@ -327,6 +327,7 @@ pub(super) fn commit(session: Session, invocation: &Invocation) -> Result<(), St
     let active = session.active().ok_or("Select a worksheet cell.")?;
     let view = session.view();
     let delete_tail = invocation.args.get("delete_tail");
+    let lists = || dna_kit::fill_lists::own(session);
     let (change, selection) = if let Some(value) = invocation.args.get("insert_at") {
         let to: Area = serde_json::from_value(value.clone()).map_err(|_| "Choose cells to insert.")?;
         let shift = insert_direction(from, to).ok_or("Drag to an adjacent worksheet area.")?;
@@ -344,13 +345,30 @@ pub(super) fn commit(session: Session, invocation: &Invocation) -> Result<(), St
     } else if let Some(value) = invocation.args.get("choice") {
         let (to, choice): (Area, FillHandleChoice) = serde_json::from_value(value.clone())
             .map_err(|_| "Choose an area and fill pattern.")?;
-        (ModelChange::ExtendFillWithChoice { from, to, choice }, expanded_selection(from, to))
+        (
+            ModelChange::ExtendFillWithChoice {
+                from,
+                to,
+                choice,
+                lists: lists(),
+            },
+            expanded_selection(from, to),
+        )
     } else {
-        let (to, invert_series): (Area, bool) = serde_json::from_value::<Area>(invocation.args.clone())
-            .map(|to| (to, false))
-            .or_else(|_| serde_json::from_value(invocation.args.clone()))
-            .map_err(|_| "Choose an area to fill.")?;
-        (ModelChange::ExtendFill { from, to, invert_series }, expanded_selection(from, to))
+        let (to, invert_series): (Area, bool) =
+            serde_json::from_value::<Area>(invocation.args.clone())
+                .map(|to| (to, false))
+                .or_else(|_| serde_json::from_value(invocation.args.clone()))
+                .map_err(|_| "Choose an area to fill.")?;
+        (
+            ModelChange::ExtendFill {
+                from,
+                to,
+                invert_series,
+                lists: lists(),
+            },
+            expanded_selection(from, to),
+        )
     };
     let batch = super::range_batch(session, "Fill Handle", "Select one worksheet range.", |_| change)?;
     let workbook = batch.workbook;

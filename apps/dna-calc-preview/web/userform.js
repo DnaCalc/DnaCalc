@@ -367,12 +367,24 @@
     if (active && active !== document.activeElement && form.root.contains(active)) { active.focus(); }
   }
 
+  // Puts the window's corner at `left` and `top`; null keeps that edge where it is.
+  function place(form, left, top) {
+    var box = form.window.getBoundingClientRect();
+    css(form.window, {
+      transform: "none", left: (left === null ? box.left : left) + "px", top: (top === null ? box.top : top) + "px"
+    });
+  }
+
   function update(form, state) {
     form.caption.textContent = state.caption;
-    if (state.left !== null && state.left !== undefined) { css(form.window, { left: state.left + "px" }); }
-    if (state.top !== null && state.top !== undefined) { css(form.window, { top: state.top + "px" }); }
     css(form.client, { width: state.width + "px", height: state.height + "px", background: state.back, color: state.fore });
     css(form.client, fontOf(state.font));
+    // Left and Top as code last set them; a state that repeats them leaves a moved window alone.
+    var left = state.left === undefined ? null : state.left, top = state.top === undefined ? null : state.top;
+    if (form.left !== left || form.top !== top) {
+      place(form, left === null || form.left === left ? null : left, top === null || form.top === top ? null : top);
+      form.left = left; form.top = top;
+    }
     state.controls.forEach(function (control) { apply(form, control); });
     order(form, state.controls);
     // The runtime's focus wins when it decided the focus again (`focusSerial`): code's SetFocus,
@@ -394,15 +406,19 @@
   }
 
   function open(model) {
-    var form = { id: model.form, nodes: new Map(), selected: new Map(), pages: new Map(), focusSerial: null, placing: false };
+    var form = { id: model.form, nodes: new Map(), selected: new Map(), pages: new Map(), focusSerial: null, placing: false, left: null, top: null };
     var cover = element("div", "dnacalc-uf-cover");
     css(cover, { position: "fixed", inset: "0", zIndex: "10000", background: "transparent" });
     if (!model.modal) { css(cover, { pointerEvents: "none" }); }
     var win = element("div", "dnacalc-uf-window");
     win.setAttribute("role", "dialog");
     win.setAttribute("aria-label", model.caption);
+    // StartUpPosition: the page is both the application (1) and the screen (2) a form is centred on;
+    // 0 (Manual) and 3 (Windows Default) start in the corner, and Left and Top move them.
+    var centred = model.startUp !== 0 && model.startUp !== 3;
     css(win, {
-      position: "absolute", left: "50%", top: "40%", transform: "translate(-50%, -50%)", pointerEvents: "auto",
+      position: "absolute", left: centred ? "50%" : "0", top: centred ? "50%" : "0",
+      transform: centred ? "translate(-50%, -50%)" : "none", pointerEvents: "auto",
       background: "#ffffff", border: "1px solid #7a7a7a", boxShadow: "0 8px 24px rgba(0,0,0,0.28)",
       fontFamily: SYSTEM_FONT, userSelect: "none"
     });

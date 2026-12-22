@@ -66,6 +66,25 @@ pub(crate) enum Reading {
     DateTime(f64),
 }
 
+/// The number format Excel gives a General cell for a typed text, by how the text reads.
+///
+/// Recorded from Excel 16.0.20625: docs/research/ww35-2026-12-05/typed-entry.tsv and
+/// docs/research/entry-formats-2026-12-22/literals.tsv, 228 texts, with the same formats on every route.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntryFormat {
+    /// The cell stays General.
+    General,
+    /// The cell takes this format, spelled as in a workbook file.
+    Code(&'static str),
+    /// The region's currency format with red negatives, with two decimals or none.
+    Currency {
+        /// Whether the typed amount has digits after its decimal point.
+        decimals: bool,
+    },
+    /// The text has a digit of another script, whose format is not modelled.
+    Unmeasured,
+}
+
 /// Why text gives no reading.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Unread {
@@ -176,16 +195,29 @@ pub(crate) fn until_nul(units: &[u16]) -> &[u16] {
 
 /// Reads `text` (UTF-16 code units).
 pub(crate) fn read(units: &[u16], context: &ReadContext<'_>) -> Result<Reading, Unread> {
-    read_text(units, context, false)
+    read_text(units, context, false).map(|(reading, _)| reading)
+}
+
+/// Reads `text` as a cell entry: its value, and the number format Excel gives a General cell for it.
+pub(crate) fn read_entry(units: &[u16], context: &ReadContext<'_>) -> Result<(f64, EntryFormat), Unread> {
+    // " 1/2" is text, as a leading blank is a field of its own.
+    let (reading, format) = read_text(units, context, units.first() == Some(&u16::from(b' ')))?;
+    // A digit of another script brings a format of its own (Arabic digits give [$-2000401]0).
+    let format = if units.iter().all(|&unit| unit < 0x80 || unit == 0x20ac) { format } else { EntryFormat::Unmeasured };
+    Ok((reading.value(), format))
 }
 
 /// Reads text as an operator or a number argument does: as [`read`], except that a leading blank is the first field
 /// of a date or a time.
 pub(crate) fn read_argument(units: &[u16], context: &ReadContext<'_>) -> Result<Reading, Unread> {
-    read_text(units, context, units.first() == Some(&u16::from(b' ')))
+    read_text(units, context, units.first() == Some(&u16::from(b' '))).map(|(reading, _)| reading)
 }
 
-fn read_text(units: &[u16], context: &ReadContext<'_>, blank: bool) -> Result<Reading, Unread> {
+fn read_text(
+    units: &[u16],
+    context: &ReadContext<'_>,
+    blank: bool,
+) -> Result<(Reading, EntryFormat), Unread> {
     let units = until_nul(units);
     let mut text = String::with_capacity(units.len());
     let culture = context.profile;
@@ -263,11 +295,11 @@ fn read_text(units: &[u16], context: &ReadContext<'_>, blank: bool) -> Result<Re
     } else {
         text
     };
-    if let Some(n) = number(numeric, context)? {
+    if let Some((n, format)) = number(numeric, context)? {
         if has_measured_space {
             return Err(Unread::NotModelled);
         }
-        return Ok(Reading::Number(n));
+        return Ok((Reading::Number(n), format));
     }
     // Only ASCII spaces belong to the measured fraction/date/time grammar. The numeric
     // parser above can consume a configured separator; none of these spaces is trimming.
@@ -287,13 +319,14 @@ fn read_text(units: &[u16], context: &ReadContext<'_>, blank: bool) -> Result<Re
     {
         return Err(Unread::NotModelled);
     }
-    date_time(text, context, blank, trailing_blank).map(Reading::DateTime)
+    date_time(text, context, blank, trailing_blank)
+        .map(|(serial, format)| (Reading::DateTime(serial), format))
 }
 
 // --- numbers ------------------------------------------------------------------------------------
 
 /// Number text, `None` when the text is not in the number form (it may be a date or a fraction).
-fn number(text: &str, context: &ReadContext<'_>) -> Result<Option<f64>, Unread> {
+fn number(text: &str, context: &ReadContext<'_>) -> Result<Option<(f64, EntryFormat)>, Unread> {
     let bytes = text.as_bytes();
     let currency = context.profile.map_or("", |profile| profile.currency_symbol).as_bytes();
     let host = context.profile.is_some_and(measured_host_reader);
@@ -319,6 +352,7 @@ fn number(text: &str, context: &ReadContext<'_>) -> Result<Option<f64>, Unread> 
     let mut at = 0;
     let (mut signed, mut negative, mut paren, mut has_currency, mut percent) =
         (false, false, false, false, false);
+    let mut foreign = false;
     let skip = |at: &mut usize| {
         while bytes.get(*at) == Some(&b' ') {
             *at += 1;
@@ -342,6 +376,7 @@ fn number(text: &str, context: &ReadContext<'_>) -> Result<Option<f64>, Unread> 
             }
             _ if !has_currency && currency_length(at) > 0 => {
                 has_currency = true;
+                foreign = !bytes[at..].starts_with(currency);
                 at += currency_length(at);
             }
             _ => break,
@@ -350,12 +385,13 @@ fn number(text: &str, context: &ReadContext<'_>) -> Result<Option<f64>, Unread> 
     // A mixed fraction has the same signs, currency and percent markers
     // as a decimal. Scan its whole part with the usual grouping rules.
     let mixed = fraction(&text[at..], thousands == " ");
-    let whole_end = mixed.map_or(bytes.len(), |(whole, _, _)| at + whole.len());
+    let whole_end = mixed.map_or(bytes.len(), |(whole, ..)| at + whole.len());
     // The mantissa: digits with group separators, then a decimal point and digits.
     let mut digits = String::new();
     let mut fraction_digits = 0i64;
     let mut any = false;
     let mut group_run: Option<usize> = None;
+    let mut pointed = false;
     while at < whole_end {
         match bytes.get(at) {
             Some(d) if d.is_ascii_digit() => {
@@ -393,13 +429,14 @@ fn number(text: &str, context: &ReadContext<'_>) -> Result<Option<f64>, Unread> 
     if group_run.is_some_and(|run| run < 3) {
         return Ok(None);
     }
-    if let Some((_, suffix, _)) = mixed {
+    if let Some((_, suffix, ..)) = mixed {
         if at != whole_end {
             return Ok(None);
         }
         at = text.len() - suffix.len();
     } else if bytes[at..].starts_with(point) {
         at += point.len();
+        pointed = true;
         while let Some(d) = bytes.get(at).filter(|d| d.is_ascii_digit()) {
             digits.push(char::from(*d));
             fraction_digits += 1;
@@ -411,7 +448,9 @@ fn number(text: &str, context: &ReadContext<'_>) -> Result<Option<f64>, Unread> 
         return Ok(None);
     }
     let mut exponent = 0i64;
+    let mut scientific = false;
     if mixed.is_none() && matches!(bytes.get(at), Some(b'e' | b'E')) {
+        scientific = true;
         let mut cursor = at + 1;
         let exp_negative = match bytes.get(cursor) {
             Some(b'-') => {
@@ -444,10 +483,12 @@ fn number(text: &str, context: &ReadContext<'_>) -> Result<Option<f64>, Unread> 
             *has_currency = true;
             *at += euro.len();
             skip(at);
+            return true;
         }
+        false
     };
     skip(&mut at);
-    take_euro(&mut at, &mut has_currency);
+    foreign |= take_euro(&mut at, &mut has_currency);
     if bytes.get(at) == Some(&b'%') && !percent {
         percent = true;
         at += 1;
@@ -461,7 +502,7 @@ fn number(text: &str, context: &ReadContext<'_>) -> Result<Option<f64>, Unread> 
         negative = true;
         skip(&mut at);
     }
-    take_euro(&mut at, &mut has_currency);
+    foreign |= take_euro(&mut at, &mut has_currency);
     // W111 numeric-text-core-heldout: the percent may follow the complete parenthesized
     // amount, with ASCII spaces between. The same flag rejects a second percent.
     if bytes.get(at) == Some(&b'%') && !percent {
@@ -477,7 +518,7 @@ fn number(text: &str, context: &ReadContext<'_>) -> Result<Option<f64>, Unread> 
     }
     let scale = exponent - fraction_digits - if percent { 2 } else { 0 };
     let mut value = decimal(&digits, scale).ok_or(Unread::Rejected)?;
-    if let Some((_, _, q)) = mixed {
+    if let Some((_, _, q, _)) = mixed {
         // The fraction is the quotient of its two fields, then divided by 100 for a percent, and
         // added to the whole part through the x87; scaling the sum ("12 7/32 %") or dividing by 100
         // times the denominator gives other doubles (Excel 16.0.20625, 2026-12-18, sweep280 text/r9
@@ -487,7 +528,23 @@ fn number(text: &str, context: &ReadContext<'_>) -> Result<Option<f64>, Unread> 
         let part = if percent { q / 100.0 } else { q };
         value = crate::ported::excel_numeric::excel_x87_add(value, part);
     }
-    Ok(Some(if negative && value != 0.0 { -value } else { value }))
+    // An exponent decides before a percent, a percent before a fraction, and so on ("1e2%", "1 1/2%", "$1 1/2").
+    // A point asks for decimals also with no digit after it ("5.%", "$5.", "1,234.").
+    let format = if scientific {
+        EntryFormat::Code("0.00E+00")
+    } else if percent {
+        EntryFormat::Code(if pointed || mixed.is_some() { "0.00%" } else { "0%" })
+    } else if let Some((_, _, _, denominator)) = mixed {
+        EntryFormat::Code(if denominator == 1 { "# ?/?" } else { "# ??/??" })
+    } else if has_currency && !foreign {
+        EntryFormat::Currency { decimals: pointed }
+    } else if group_run.is_some() {
+        // "€5" and "€1,234" stay General where the region has another currency.
+        if foreign { EntryFormat::General } else { EntryFormat::Code(if pointed { "#,##0.00" } else { "#,##0" }) }
+    } else {
+        EntryFormat::General
+    };
+    Ok(Some((if negative && value != 0.0 { -value } else { value }, format)))
 }
 
 /// Excel's reading of `digits` (ASCII decimal digits) times 10^scale, its significant digits
@@ -520,8 +577,8 @@ pub(crate) fn decimal(digits: &str, scale: i64) -> Option<f64> {
 }
 
 /// Split a mixed number into the whole part, the suffix after the
-/// denominator and the quotient (Excel 20625 en-ZA, dc-3k5n).
-fn fraction(text: &str, space_grouping: bool) -> Option<(&str, &str, f64)> {
+/// denominator, the quotient and the denominator's digits (Excel 20625 en-ZA, dc-3k5n).
+fn fraction(text: &str, space_grouping: bool) -> Option<(&str, &str, f64, usize)> {
     let (left, right) = text.split_once('/')?;
     let (whole, numerator) = left.rsplit_once(' ')?;
     if !whole.ends_with(|c: char| c.is_ascii_digit()) {
@@ -554,7 +611,7 @@ fn fraction(text: &str, space_grouping: bool) -> Option<(&str, &str, f64)> {
     if d == 0.0 {
         return None;
     }
-    Some((whole, suffix, crate::ported::excel_numeric::excel_x87_div(n, d)))
+    Some((whole, suffix, crate::ported::excel_numeric::excel_x87_div(n, d), denominator.len()))
 }
 
 // --- dates and times ----------------------------------------------------------------------------
@@ -719,6 +776,28 @@ fn clock_at(fields: &[Field]) -> Option<Clock> {
 }
 
 impl Clock {
+    /// The format of a cell a time is typed into, by its place values and whether a date stands beside it.
+    fn entry_format(&self, values: &[Field], dated: bool) -> EntryFormat {
+        use EntryFormat::*;
+        let place = |k: usize| if k <= self.joins.len() { values[k].value } else { 0.0 };
+        let fraction = self.joins.contains('.') && values[self.joins.len()].kind != Kind::Missing;
+        let (hours, minutes, seconds) = (place(0), place(1), place(2));
+        match (fraction, minutes >= 60.0 || seconds >= 60.0) {
+            (true, _) => Code("mm:ss.0"),
+            // "0:90" and "1:30:60".
+            (false, true) => General,
+            // "2020-01-03 25:00" shows its serial.
+            (false, false) if dated => if hours >= 24.0 { General } else { Code("m/d/yyyy h:mm") },
+            (false, false) if hours >= 24.0 => Code("[h]:mm:ss"),
+            (false, false) => match (self.joins.starts_with("::"), self.marked) {
+                (true, true) => Code("h:mm:ss AM/PM"),
+                (true, false) => Code("h:mm:ss"),
+                (false, true) => Code("h:mm AM/PM"),
+                (false, false) => Code("h:mm"),
+            },
+        }
+    }
+
     /// The fraction of a day that the clock's places make of `values`. `places` scales a fraction: the digits after
     /// the last point in the text.
     fn days(&self, values: &[Field], places: usize) -> Option<f64> {
@@ -765,6 +844,8 @@ struct Parts {
     fields: Vec<Field>,
     date: std::ops::Range<usize>,
     clock: Option<f64>,
+    /// The format the clock asks for, beside the date or alone.
+    clock_format: EntryFormat,
 }
 
 impl Parts {
@@ -783,7 +864,7 @@ fn parts(fields: Vec<Field>) -> Result<Parts, Unread> {
         .chain((1..len).rev().filter(|&i| fields[i - 1].after == ' '))
         .find_map(|from| clock_at(&fields[from..]).map(|clock| (from, clock)));
     let Some((from, clock)) = found else {
-        return if end == TOUCHING { Ok(Parts { fields, date: 0..len, clock: None }) } else { Err(Unread::Rejected) };
+        return if end == TOUCHING { Ok(Parts { fields, date: 0..len, clock: None, clock_format: EntryFormat::General }) } else { Err(Unread::Rejected) };
     };
     let mut stop = from + clock.count;
     if !fields[from..stop].iter().all(Field::fits) || !fields.iter().any(|f| f.kind == Kind::Number) {
@@ -793,6 +874,8 @@ fn parts(fields: Vec<Field>) -> Result<Parts, Unread> {
     let scale = places.next_back().unwrap_or(0);
     let second_point = places.next().is_some();
     let days = clock.days(&Parts::values(&fields, from), scale).ok_or(Unread::Rejected)?;
+    let dated = from > 0 || stop < len;
+    let clock_format = clock.entry_format(&Parts::values(&fields, from), dated);
     let fraction = clock.joins.contains('.');
     // A second point only sets the scale of the first one's digits. Its own digits are
     // then passed over, or start the date after the clock.
@@ -828,7 +911,7 @@ fn parts(fields: Vec<Field>) -> Result<Parts, Unread> {
         }
         0..from
     };
-    Ok(Parts { fields, date, clock: Some(days) })
+    Ok(Parts { fields, date, clock: Some(days), clock_format })
 }
 
 fn month_named(word: &str) -> Option<i64> {
@@ -893,7 +976,7 @@ fn serial_1900(year: i64, month: i64, day: i64) -> Result<i64, Unread> {
 }
 
 /// The date of `parts`, as a 1900 serial.
-fn date_of(parts: &Parts, context: &ReadContext<'_>) -> Result<i64, Unread> {
+fn date_of(parts: &Parts, context: &ReadContext<'_>) -> Result<(i64, EntryFormat), Unread> {
     let Parts { fields, date, .. } = parts;
     let gaps: Vec<char> = fields[date.start..date.end - 1].iter().map(|f| f.after).collect();
     let values = Parts::values(fields, date.start);
@@ -908,6 +991,11 @@ fn date_of(parts: &Parts, context: &ReadContext<'_>) -> Result<i64, Unread> {
         return Err(Unread::Rejected);
     }
     let three = date.len() == 3;
+    // Three numbers, a day, a month's name and a year, a day and a month, a month and a year.
+    let numeric = |serial| (serial, EntryFormat::Code("m/d/yyyy"));
+    let full = |serial| (serial, EntryFormat::Code("d-mmm-yy"));
+    let day_month = |serial| (serial, EntryFormat::Code("d-mmm"));
+    let month_year = |serial| (serial, EntryFormat::Code("mmm-yy"));
     let year = this_year(context);
     // Numbers stand in the order of the locale's short date, except that a first number of more
     // than two digits can only be a year, which puts the year first under every order
@@ -928,7 +1016,7 @@ fn date_of(parts: &Parts, context: &ReadContext<'_>) -> Result<i64, Unread> {
             if !short(m) || !short(d) {
                 return Err(Unread::Rejected);
             }
-            return serial_1900(year_of(y)?, m.value as i64, d.value as i64);
+            return serial_1900(year_of(y)?, m.value as i64, d.value as i64).map(numeric);
         }
         // Two numbers: month and day of the clock's year in the order the short date gives them,
         // then the other way round (2024, a leap year, stands in to test them when there is no
@@ -940,13 +1028,21 @@ fn date_of(parts: &Parts, context: &ReadContext<'_>) -> Result<i64, Unread> {
             short(&a) && short(&b) && valid_day(test_year, m.value as i64, d.value as i64)
         };
         let (y, m_alone) = if order == DateComponentOrder::Ymd { (&a, &b) } else { (&b, &a) };
+        // Where the month stands first it has to: "13/2" and "2020/1" are no dates in US English, and "1/0" is
+        // January 2000 (docs/research/entry-formats-2026-12-22, literals.tsv and existing2.tsv).
+        let month_first = profile.short_date_order == DateComponentOrder::Mdy;
         return if fits(m, d) {
-            serial_1900(year?, m.value as i64, d.value as i64)
+            serial_1900(year?, m.value as i64, d.value as i64).map(day_month)
+        } else if month_first && !(short(&a) && (1..=12).contains(&(a.value as i64))) {
+            Err(Unread::Rejected)
         } else if fits(d, m) {
-            serial_1900(year?, d.value as i64, m.value as i64)
-        } else if short(m_alone) && (1..=12).contains(&(m_alone.value as i64)) && y.value as i64 != 0 {
+            serial_1900(year?, d.value as i64, m.value as i64).map(day_month)
+        } else if short(m_alone)
+            && (1..=12).contains(&(m_alone.value as i64))
+            && (y.value as i64 != 0 || month_first)
+        {
             // "0/5" and "00/5" fail before the year expands, while "00/5/1" is in 2000.
-            serial_1900(year_of(y)?, m_alone.value as i64, 1)
+            serial_1900(year_of(y)?, m_alone.value as i64, 1).map(month_year)
         } else {
             Err(Unread::Rejected)
         };
@@ -968,7 +1064,7 @@ fn date_of(parts: &Parts, context: &ReadContext<'_>) -> Result<i64, Unread> {
             {
                 return Err(Unread::Rejected);
             }
-            return serial_1900(year_of(&c)?, ordinal(&a), month);
+            return serial_1900(year_of(&c)?, ordinal(&a), month).map(full);
         }
         // Month and day, else month and year.
         if b.kind != Kind::Number {
@@ -976,9 +1072,9 @@ fn date_of(parts: &Parts, context: &ReadContext<'_>) -> Result<i64, Unread> {
         }
         let test_year = *year.as_ref().unwrap_or(&2024);
         return if b.width <= 2 && valid_day(test_year, ordinal(&a), month) {
-            serial_1900(year?, ordinal(&a), month)
+            serial_1900(year?, ordinal(&a), month).map(day_month)
         } else {
-            serial_1900(year_of(&b)?, ordinal(&a), 1)
+            serial_1900(year_of(&b)?, ordinal(&a), 1).map(month_year)
         };
     }
     // Day, month and year. With a comma the month may be a number if a name is in the clock ("5, 5/31 1:5:Apr").
@@ -991,20 +1087,26 @@ fn date_of(parts: &Parts, context: &ReadContext<'_>) -> Result<i64, Unread> {
         return Err(Unread::Rejected);
     }
     match c.kind {
-        Kind::Number if three => serial_1900(year_of(&c)?, month, day),
-        Kind::Missing => serial_1900(year?, month, day),
-        _ if !three => serial_1900(year?, month, day),
+        Kind::Number if three => serial_1900(year_of(&c)?, month, day).map(full),
+        Kind::Missing => serial_1900(year?, month, day).map(day_month),
+        _ if !three => serial_1900(year?, month, day).map(day_month),
         _ => Err(Unread::Rejected),
     }
 }
 
 /// The serial of `text`, which has no blanks at its ends. `blank`: it is an argument with a leading blank.
-fn date_time(text: &str, context: &ReadContext<'_>, blank: bool, trailing_blank: bool) -> Result<f64, Unread> {
+fn date_time(
+    text: &str,
+    context: &ReadContext<'_>,
+    blank: bool,
+    trailing_blank: bool,
+) -> Result<(f64, EntryFormat), Unread> {
     let parts = parts(fields(text, blank, trailing_blank)?)?;
     if parts.date.is_empty() {
-        return parts.clock.ok_or(Unread::Rejected);
+        return parts.clock.map(|days| (days, parts.clock_format)).ok_or(Unread::Rejected);
     }
-    let mut date = date_of(&parts, context)? as f64;
+    let (date, format) = date_of(&parts, context)?;
+    let mut date = date as f64;
     if context.date_system == DateSystem::System1904 {
         if blank && parts.clock.is_some() {
             return Err(Unread::NotModelled);
@@ -1017,7 +1119,10 @@ fn date_time(text: &str, context: &ReadContext<'_>, blank: bool, trailing_blank:
     // Excel 20625 (dc-3k5n) adds the stored day fraction at x87
     // precision, then stores the serial. The first rounding can put
     // the sum exactly halfway between two binary64 serials.
-    Ok(parts.clock.map_or(date, |clock| crate::ported::excel_numeric::excel_x87_add(date, clock)))
+    Ok(match parts.clock {
+        None => (date, format),
+        Some(clock) => (crate::ported::excel_numeric::excel_x87_add(date, clock), parts.clock_format),
+    })
 }
 
 #[cfg(test)]
@@ -1243,10 +1348,10 @@ mod tests {
     }
 
     /// Dates read in the order of the locale's short date (best effort: only year, month, day is
-    /// measured). Three numbers are month, day, year under en-US and day, month, year under
+    /// measured, and two numbers in US English as Range.Formula reads them). Three numbers are month, day, year under en-US and day, month, year under
     /// en-GB, year first under both when the first has more than two digits; two numbers are
-    /// month and day, or day and month, in the short date's order, then the other way round,
-    /// then month and year; a month's name, a day and a year read under month, day, year.
+    /// month and day, or day and month, in the short date's order, then (not in US English)
+    /// the other way round, then month and year; a month's name, a day and a year read under month, day, year.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dates_follow_the_short_date_order() {
@@ -1262,7 +1367,7 @@ mod tests {
             ("13/1/2020", V, Ok(43843.0)),
             ("1/13/2020", Ok(43843.0), V),
             ("1/3", Ok(46025.0), Ok(46082.0)),
-            ("13/1", Ok(46035.0), Ok(46035.0)),
+            ("13/1", V, Ok(46035.0)),
             ("1/2020", Ok(43831.0), Ok(43831.0)),
             ("Jan 5, 2024", Ok(45296.0), V),
             ("5 Jan 2024", Ok(45296.0), Ok(45296.0)),

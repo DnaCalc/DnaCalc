@@ -127,13 +127,14 @@ pub use edit::{
 };
 pub use error::{OpenError, PartReadError, UnsafeName};
 pub use load::{
-    CalcMode, CellError, Chart, ChartAnchor, ChartData, ChartPlot, ChartSeries, ColorScale,
-    ColumnSpan, ConditionalFormat, ConditionalRule, CustomProperty, DataBar, DateSystem, DocumentProperties, DrawingPoint,
-    PropertiesError, PropertyKind,
+    BarAxis, BarExtension, CalcMode, CellError, Chart, ChartAnchor, ChartData, ChartPlot,
+    ChartSeries, ColorScale, ColumnSpan, ConditionalFormat, ConditionalRule, CustomProperty,
+    DataBar, DateSystem, DisplayObjects, DocumentProperties, DrawingPoint,
     FORMULA_MAX_UTF16_CODE_UNITS, FileProtection, FormulaRecord, IconSet, LayoutWarning, LoadError,
-    LoadRepair, LoadedSheet, LoadedWorkbook, ReviewLink, ReviewNote, RowFormat, SharedFormula,
-    SheetCharts, SheetGeometry, SheetReview, SheetView, SheetViewMode, SheetZooms, DisplayObjects, Threshold, Validation, load,
-    SheetActiveXControl, TextQueryTable, load_preserving_sheet_ids,
+    LoadRepair, LoadedSheet, LoadedWorkbook, PropertiesError, PropertyKind, ReviewLink, ReviewNote,
+    RowFormat, SharedFormula, SheetActiveXControl, SheetCharts, SheetGeometry, SheetReview,
+    SheetView, SheetViewMode, SheetZooms, TextQueryTable, Threshold, Validation, load,
+    load_preserving_sheet_ids,
 };
 pub use opc::{
     CONTENT_TYPES_ENTRY, CONTENT_TYPES_NAMESPACE, ContentTypes, Package, Part,
@@ -147,7 +148,7 @@ pub use save::file_form::{
 pub use save::{
     DocumentSnapshot, SaveFormat, SavePlan, SavePolicy, SaveReceipt, SaveRefusal, SaveRelocation, SaveViews,
     SheetProtectionSave, SpreadsheetFormat, StructuralEdits, WriteError, conditional_rule,
-    merge_template_sheets, new_archive, new_condition_rule, new_conditional_rule, prepare_save,
+    merge_template_sheets, new_archive, new_condition_rule, new_conditional_rule, new_visual_rule, VisualRule, VisualThreshold, prepare_save,
     rename_template_sheet, write,
 };
 pub use session::{

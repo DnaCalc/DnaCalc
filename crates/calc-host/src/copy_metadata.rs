@@ -245,7 +245,8 @@ fn valid_texts(
 }
 
 /// Remove the selected cells from the saved validation ranges.
-fn prepare_clear_validations(
+/// Remove data validation from the cells of a Clear, keeping each rule on its other cells.
+pub(crate) fn prepare_clear_validations(
     host: &HostState,
     selection: &ReferenceLike,
 ) -> Result<Vec<CellEdit>, CopyRefusal> {
@@ -280,15 +281,13 @@ fn prepare_clear_validations(
     Ok(vec![CellEdit::Validations { sheet, rules }])
 }
 
-/// Remove the conditional formats and hyperlinks that intersect a Range.Clear target.
-pub(crate) fn prepare_clear_cell_metadata(
+/// Remove conditional formats from the cells of a Clear, keeping each rule on its other cells.
+pub(crate) fn prepare_clear_conditional_rules(
     host: &HostState,
     selection: &ReferenceLike,
 ) -> Result<Vec<CellEdit>, CopyRefusal> {
     let sheet = selection.sheet();
-    let definitions = host.model().definitions();
-    let mut edits = prepare_clear_validations(host, selection)?;
-    let original_rules = definitions.conditional_rules(sheet);
+    let original_rules = host.model().definitions().conditional_rules(sheet);
     let mut rules = Vec::with_capacity(original_rules.len());
     for original in original_rules {
         let remaining = remaining_after_clear(original.areas.clone(), selection.areas())?;
@@ -310,11 +309,19 @@ pub(crate) fn prepare_clear_cell_metadata(
         rule_texts(&mut rule, |formula| relocate(host.model(), formula, origin, at))?;
         rules.push(rule);
     }
-    if rules != original_rules {
-        edits.push(CellEdit::ConditionalRules { sheet, rules });
+    if rules == original_rules {
+        return Ok(Vec::new());
     }
+    Ok(vec![CellEdit::ConditionalRules { sheet, rules }])
+}
 
-    let original_links = definitions.review_links(sheet);
+/// Remove hyperlinks from the cells of a Clear, keeping each link on its other cells.
+pub(crate) fn prepare_clear_links(
+    host: &HostState,
+    selection: &ReferenceLike,
+) -> Result<Vec<CellEdit>, CopyRefusal> {
+    let sheet = selection.sheet();
+    let original_links = host.model().definitions().review_links(sheet);
     let mut links = Vec::with_capacity(original_links.len());
     for link in original_links {
         for area in remaining_after_clear(vec![link.area], selection.areas())? {
@@ -326,10 +333,10 @@ pub(crate) fn prepare_clear_cell_metadata(
             return Err(refusal("Clearing would leave too many hyperlink fragments"));
         }
     }
-    if links != original_links {
-        edits.push(CellEdit::ReviewLinks { sheet, links });
+    if links == original_links {
+        return Ok(Vec::new());
     }
-    Ok(edits)
+    Ok(vec![CellEdit::ReviewLinks { sheet, links }])
 }
 
 fn remaining_after_clear(
@@ -1043,7 +1050,33 @@ pub(crate) fn permute_rows(
 
 /// Pointwise standard conditions can follow one row permutation. Population rules and unread
 /// records retain their sort refusal rather than changing their statistical scope.
-pub(crate) fn conditional_sort_supported(host: &HostState, sheet: calc_value::SheetId) -> bool {
+/// A sort of `data` leaves such a rule as it is: on every range it compares, each row stays one of its rows.
+fn holds_every_row(rule: &calc_doc_model::ConditionalRuleSource, data: GridArea) -> bool {
+    rule.areas
+        .iter()
+        .filter_map(|area| area.intersection(data))
+        .all(|part| part.row_count() == data.row_count())
+}
+
+fn compares_its_range(rule: &calc_doc::ConditionalRule) -> bool {
+    matches!(
+        rule.kind.as_str(),
+        "colorScale"
+            | "dataBar"
+            | "iconSet"
+            | "top10"
+            | "aboveAverage"
+            | "duplicateValues"
+            | "uniqueValues"
+    )
+}
+
+/// Whether every conditional rule of the sheet is one a sort of `data` can keep right.
+pub(crate) fn conditional_sort_supported(
+    host: &HostState,
+    sheet: calc_value::SheetId,
+    data: Option<GridArea>,
+) -> bool {
     let rules = host.model().definitions().conditional_rules(sheet);
     if rules.len() > 1024 {
         return false;
@@ -1060,6 +1093,12 @@ pub(crate) fn conditional_sort_supported(host: &HostState, sheet: calc_value::Sh
         let Ok(parsed) = calc_doc::conditional_rule(rule) else {
             return false;
         };
+        if compares_its_range(&parsed)
+            && (!parsed.unread || parsed.extension_id.is_some())
+            && data.is_some_and(|data| holds_every_row(rule, data))
+        {
+            continue;
+        }
         if parsed.unread
             || parsed.extension_id.is_some()
             || parsed.color_scale.is_some()
@@ -1175,7 +1214,7 @@ fn permute_conditional_rows(
     {
         return Ok(());
     }
-    if !conditional_sort_supported(host, data.sheet()) {
+    if !conditional_sort_supported(host, data.sheet(), Some(data)) {
         return Err(refusal(
             "Sorting unread or statistical conditional rules is unavailable (dc-971p)",
         ));
@@ -1185,6 +1224,10 @@ fn permute_conditional_rows(
     let mut rules = Vec::new();
     let mut fragments = 0usize;
     for rule in ordered {
+        if calc_doc::conditional_rule(rule).is_ok_and(|parsed| compares_its_range(&parsed)) {
+            rules.push(rule.clone());
+            continue;
+        }
         let origin = rule.origin().unwrap();
         let mut outside = Vec::new();
         for area in &rule.areas {
