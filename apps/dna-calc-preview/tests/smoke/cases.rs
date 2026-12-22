@@ -21604,6 +21604,53 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-inspector=reads]", "ReadsSheet1!A1:A4")],
     },
+    // U0.30 (dc-udmtf). The two documents were written by an author who had only the skinning guide, the
+    // catalogue, the schemas, the command line and the sample workbook. They are imported as they stand.
+    Case {
+        name: "A view and an arrangement written from the public guide alone import unchanged and work",
+        actions: &[
+            Action::Upload("open-file", "docs/guide/skinning/examples/Loan.xlsx"),
+            Action::Wait(Check::Text("[data-cell=B2]", "0.05")),
+            Action::Click("[data-dnacalc=view-menu] [data-node='views']"),
+            Action::Click("[data-command='arrange.open']"),
+            Action::Wait(Check::Js("Arrange views takes files", "!!document.querySelector('[data-dnacalc=arrange-import]')")),
+            Action::Upload("[data-dnacalc=arrange-import]", "docs/guide/skinning/examples/loan-desk.dnaview.json"),
+            Action::Wait(Check::TextContains("arrange-views", "Loan desk")),
+            Action::Upload("[data-dnacalc=arrange-import]", "docs/guide/skinning/examples/loan-desk.dnaarrangement.json"),
+            Action::Wait(Check::TextContains("arrange-views", "The window opens on Loan desk and offers Classic beside it.")),
+            Action::Click("[data-command='arrange.apply']"),
+            Action::Wait(Check::Absent("[data-dnacalc=arrange-views]")),
+            Action::Click("[data-dnacalc=view-menu] [data-node='views']"),
+            Action::Click("[data-node='views.custom.loan-desk']"),
+            // The bound output shows the workbook's value, and the toolbar is the one the document wrote.
+            Action::Wait(Check::Text("[data-page-part=payment] output", "1073.643246")),
+            Action::Wait(Check::Text("[data-page-part=total-paid] output", "386511.5686")),
+            Action::Wait(Check::Js("the toolbar has the document's five buttons in order",
+                "[...document.querySelectorAll('[data-dnacalc=toolbar] button')].map(b => b.textContent.trim()).join() === 'Undo,Redo,Calculate,Show Classic,Keyboard shortcuts'")),
+            // Edit the bound input: both outputs are calculated again.
+            Action::Into("[data-page-part=rate] input", "0.06"),
+            Action::Keys("[data-page-part=rate] input", "\u{e007}"),
+            Action::Wait(Check::Text("[data-page-part=payment] output", "1199.10105")),
+            Action::Wait(Check::Text("[data-page-part=total-paid] output", "431676.3781")),
+            // The view's own shortcut, with the focus out of the text field.
+            Action::Click("[data-dnacalc=page] h1"),
+            Action::Wait(Check::Absent("[data-dnacalc=shortcut-help]")),
+            Action::KeyChord("\u{e009}\u{e008}", "k"),
+            Action::Wait(Check::TextContains("shortcut-help", "Ctrl+Shift+K")),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dnacalc=shortcut-help]")),
+            // The view's own button goes to Classic, where the edit is one step of the same history.
+            Action::Click("[data-dnacalc=toolbar] [data-command='view.classic']"),
+            Action::Wait(Check::Text("[data-cell=B2]", "0.06")),
+            Action::Wait(Check::Text("[data-cell=B4]", "1199.101")),
+            Action::Click("[data-command='edit.undo']"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "0.05"),
+            Check::Text("[data-cell=B4]", "1073.643"),
+            Check::Js("the window's saved views are put back", "(localStorage.removeItem('dna.workspace/1'), true)"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
