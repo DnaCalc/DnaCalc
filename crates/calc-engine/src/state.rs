@@ -949,10 +949,15 @@ impl EngineState {
         self.tables_deferred = deferred;
     }
 
-    /// Whether a recalculation would calculate anything: a pending node, other than a data
-    /// table's cell while tables are deferred ([`EngineState::set_tables_deferred`]).
+    /// Whether a recalculation of the workbook would calculate anything: a pending node or one
+    /// whose latest requirement no calculation has met, other than a data table's cell while
+    /// tables are deferred ([`EngineState::set_tables_deferred`]). An edit makes only its direct
+    /// readers pending and requires everything they reach, so a calculation of one sheet or range
+    /// can leave a cell outside it required and not pending (dc-ubtbx). What Excel reports as
+    /// Application.CalculationState is [`EngineState::needs_recalc_for_state`].
     pub fn needs_recalc(&self, inputs: &ModelRoot) -> bool {
-        self.pending.iter().chain(&self.range_redemand).any(|node| {
+        let required = self.contract.demanded.iter();
+        self.pending.iter().chain(required).chain(&self.range_redemand).any(|node| {
             !(self.tables_deferred
                 && self.node(*node).is_some_and(|record| {
                     crate::data_table::is_table_cell(inputs, record.anchor())

@@ -483,7 +483,6 @@ fn g1__a_static_dependency_outlives_the_dynamic_one() {
 
 /// G2: a sheet calculation that leaves another sheet stale leaves work for the workbook.
 #[test]
-#[ignore = "dc-ubtbx"]
 fn g2__a_sheet_calculation_leaves_the_workbook_demand_visible() {
     let (ids, entries) = sheets(&["F", "Data"]);
     let (f, data) = (ids[0], ids[1]);
@@ -521,6 +520,51 @@ fn g2__a_sheet_calculation_leaves_the_workbook_demand_visible() {
         state.needs_recalc(&root),
         "Data!A1 is stale and no work is reported"
     );
+}
+
+/// G2: whatever a partial calculation leaves out is work for the workbook, however far from the
+/// edit, and the workbook's calculation leaves none.
+#[test]
+fn g2__work_left_outside_the_scope_is_reported_until_it_is_done() {
+    let (ids, entries) = sheets(&["F", "Data"]);
+    let (f, data) = (ids[0], ids[1]);
+    let cells = vec![
+        (at(f, 1, 1), number(1.0)),
+        (at(f, 1, 2), formula("A1+1")),
+        (at(f, 1, 3), formula("B1+1")),
+        (at(data, 1, 1), formula("F!C1+1")),
+        (at(data, 1, 2), formula("A1+1")),
+    ];
+    let mut root = root(entries, cells, none());
+    let mut state = EngineState::new(&root);
+    recalc(&mut state, &root);
+    assert!(!state.needs_recalc(&root), "all calculated");
+    for (input, scope, left) in [
+        (5.0, CalcScope::Range(vec![area(f, 1, 2, 1, 2)]), 3),
+        (6.0, CalcScope::Range(vec![area(f, 1, 2, 1, 3)]), 2),
+        (7.0, CalcScope::Sheet(f), 2),
+    ] {
+        root = edit(&mut state, &root, vec![set(at(f, 1, 1), number(input))]);
+        assert!(state.needs_recalc(&root), "edited to {input}");
+        let mut work = begin_recalc_scoped(
+            &mut state,
+            &root,
+            NumericMode::Fast,
+            scope,
+            EvalSelection::DirtyAndVolatile,
+        )
+        .unwrap();
+        let done = step(&state, &root, &mut work, WorkBudget::UNLIMITED, &mut Unobserved);
+        assert_eq!(done, RecalcProgress::Complete);
+        finish(&mut state, &root, work).unwrap();
+        assert_eq!(value(&state, at(f, 1, 2)), n(input + 1.0), "in the scope");
+        assert_eq!(state.stale(&root).map(|cells| cells.len()), Some(left));
+        assert!(state.needs_recalc(&root), "{left} cells left at {input}");
+        recalc(&mut state, &root);
+        assert_eq!(value(&state, at(data, 1, 2)), n(input + 4.0));
+        assert_eq!(state.stale(&root), Some(vec![]));
+        assert!(!state.needs_recalc(&root), "all calculated at {input}");
+    }
 }
 
 /// G3: a table's new size reaches the formulas that read it.
