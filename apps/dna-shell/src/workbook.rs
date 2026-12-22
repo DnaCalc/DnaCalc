@@ -353,7 +353,7 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
     session.register(spec("edit.cancel", "Cancel", ""), move |_| {
         if session.step_back_key_tips(|| {
             let active = session.view();
-            chrome.views.with_value(|views| views.iter().find(|view| view.spec().id == active)
+            session.cancel_stage() || chrome.views.with_value(|views| views.iter().find(|view| view.spec().id == active)
                 .is_some_and(|view| view.cancel_interaction(session)))
         }) {
             return Ok(());
@@ -372,7 +372,9 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
             chrome.side_pane.set(None);
         } else if chrome.studio.escape(session) {
             // Escape discards the temporary skin after the editor and search have closed.
-        } else if !chrome.views.with_value(|views| views.iter().any(|view| view.cancel_interaction(session))) {
+        } else if !session.cancel_stage()
+            && !chrome.views.with_value(|views| views.iter().any(|view| view.cancel_interaction(session)))
+        {
             session.cancel();
         }
         Ok(())

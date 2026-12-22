@@ -8,7 +8,7 @@ use crate::dialog::{self, Choice, Commit, Family, Field, FieldId, Kind, Spec, St
 use crate::{Live, Session, ViewCommand};
 use calc_skin::{
     BorderLine, CellFormatFacts, CellFormatting, EdgeStroke, FillPattern, FormatColor, HorizontalAlignment,
-    ModelChange, RangeBorders, TextDirection, TextOrientation, UnderlineStyle, VerticalAlignment, ViewId, query,
+    ModelChange, RangeBorders, TextDirection, TextOrientation, UnderlineStyle, VerticalAlignment, query,
 };
 use leptos::prelude::*;
 
@@ -835,7 +835,7 @@ fn custom(session: Session, id: FieldId) -> AnyView {
 }
 
 /// Format Cells on a named tab, as the ribbon's dialog launchers and Ctrl+Shift+F open it.
-pub fn commands(view: &ViewId, session: Session) -> Vec<ViewCommand> {
+pub fn commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand> {
     let on_tab = |id: &'static str, label: &'static str, chords: &[&'static str], tab: &'static str| {
         ViewCommand::new(view, id, label, chords, move |_| {
             session.command(OPEN).map_err(|error| format!("{error:?}"))?;

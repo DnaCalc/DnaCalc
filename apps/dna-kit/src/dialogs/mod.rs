@@ -24,7 +24,7 @@ pub mod zoom;
 
 use crate::dialog::Family;
 use crate::{Session, ViewCommand, name_manager, paste_special, scenario_manager, sort_dialog};
-use calc_skin::{ViewId, address::parse_address, grid::{Area, Key}};
+use calc_skin::{address::parse_address, grid::{Area, Key}};
 
 /// Every family, in the order their commands register.
 pub const FAMILIES: &[&Family] = &[
@@ -66,7 +66,7 @@ pub const FAMILIES: &[&Family] = &[
 
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands
 /// that reach a dialog another way (a named tab, or at once when no question is needed).
-pub fn commands(view: &ViewId, session: Session) -> Vec<ViewCommand> {
+pub fn commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand> {
     let mut commands = crate::dialog::commands(view, session, FAMILIES);
     commands.extend(format_cells::commands(view, session));
     commands.extend(insert_delete::commands(view, session));

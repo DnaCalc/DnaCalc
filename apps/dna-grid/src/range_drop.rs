@@ -2,7 +2,7 @@
 
 use crate::worksheet_menu::{self, focus_grid, focus_item};
 use calc_skin::grid::Area;
-use calc_skin::{InsertShift, ModelChange, PasteContents, PastePart, Refusal, Stamp, ViewId};
+use calc_skin::{InsertShift, ModelChange, PasteContents, PastePart, Refusal, Stamp};
 use dna_kit::{Invocation, Session, ViewCommand, commands::CommandId};
 use leptos::{ev::PointerEvent, prelude::*, wasm_bindgen::JsCast, web_sys::Element};
 
@@ -215,7 +215,7 @@ fn focused_choice() -> Option<usize> {
     CHOICES.iter().position(|(_, id, _)| *id == command)
 }
 
-pub(super) fn commands(view: &ViewId, session: Session) -> Vec<ViewCommand> {
+pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewCommand> {
     let mut commands: Vec<_> = CHOICES
         .into_iter()
         .map(|(action, id, label)| {

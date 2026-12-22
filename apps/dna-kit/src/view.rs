@@ -71,15 +71,16 @@ pub struct ViewCommand {
 }
 
 impl ViewCommand {
-    /// A command that can run only in `view`, with keys bound under the same condition.
+    /// A command that can run only in `scope` (one view, or wherever a stage block is placed), with keys
+    /// bound under the same condition.
     pub fn new(
-        view: &ViewId,
+        scope: &(impl Scoped + ?Sized),
         id: &'static str,
         label: &'static str,
         chords: &[&'static str],
         run: impl Fn(&Invocation) -> Result<(), String> + 'static,
     ) -> Self {
-        Self::under(When::view(&view.0), id, label, chords, run)
+        Self::under(scope.scope(), id, label, chords, run)
     }
 
     /// A command available from any view, for an instrument that can be docked anywhere.
@@ -193,6 +194,43 @@ pub struct PanelSpec {
 pub struct ToolSpec {
     pub dock: DockSpec,
     pub commands: fn(Session) -> Vec<ViewCommand>,
+}
+
+/// Where a set of commands is available. A view's own commands are scoped to the view. Commands that work
+/// on a public block are scoped to the block and registered once, so every view that places the block has them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Scope(When);
+
+impl Scope {
+    pub fn view(view: &ViewId) -> Self {
+        Self(When::view(&view.0))
+    }
+
+    /// Wherever the active view's layout places this stage block.
+    pub fn block(block: &str) -> Self {
+        Self(When::block(block))
+    }
+
+    pub fn when(&self) -> When {
+        self.0.clone()
+    }
+}
+
+/// Something that names where a command is available: a view's identity or a [`Scope`].
+pub trait Scoped {
+    fn scope(&self) -> When;
+}
+
+impl Scoped for ViewId {
+    fn scope(&self) -> When {
+        When::view(&self.0)
+    }
+}
+
+impl Scoped for Scope {
+    fn scope(&self) -> When {
+        self.when()
+    }
 }
 
 /// A command a view adds to the shell's command surface while it is on stage.
@@ -353,6 +391,11 @@ impl crate::Registry {
         session.install_docks(self.docks().collect(), self.pages.clone());
         session.install(crate::dock::commands(session, &self.pages));
         session.install(crate::page::input::commands(session));
+        session.install_block_cancels(self.block_cancels.clone());
+        // A block's commands are registered once, for every view that places the block.
+        for (block, commands) in &self.block_commands {
+            session.install(commands(&Scope::block(block), session));
+        }
         for view in &self.views {
             if !view.cell_editor() {
                 session.disable_stage_entry(view.spec().id);
@@ -372,6 +415,22 @@ impl crate::Registry {
     }
 
     /// Every block a document may place here: the published page parts and the installed ones.
+    /// Registers the commands that work on an installed stage block. They are installed once and hold
+    /// wherever the view on stage places the block, so no view registers them for itself.
+    pub fn block_commands(&mut self, block: &str, commands: fn(&Scope, Session) -> Vec<ViewCommand>) {
+        let stage = self.blocks.specs.get(block)
+            .is_some_and(|spec| spec.regions.contains(&dna_skin_runtime::blocks::Region::Stage));
+        assert!(stage, "commands were registered for {block}, which is not an installed stage block");
+        self.block_commands.push((block.to_owned(), commands));
+    }
+
+    /// Registers what Escape closes in a stage block: an open preview, a gesture, a dialog. It is asked
+    /// wherever the view on stage places the block, in the order of registration, so no view passes it on.
+    pub fn block_cancel(&mut self, block: &str, cancel: fn(Session) -> bool) {
+        assert!(self.blocks.specs.get(block).is_some(), "a cancel was registered for the unknown block {block}");
+        self.block_cancels.push((block.to_owned(), cancel));
+    }
+
     pub fn blocks(&self) -> Blocks {
         self.blocks.specs.clone()
     }

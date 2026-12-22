@@ -66,6 +66,8 @@ pub struct Registry {
     formula: Option<fn(FormulaContext) -> AnyView>,
     views: Vec<Rc<dyn View>>,
     tools: Vec<ToolSpec>,
+    block_commands: Vec<(String, fn(&view::Scope, Session) -> Vec<ViewCommand>)>,
+    block_cancels: Vec<(String, fn(Session) -> bool)>,
     pages: Vec<PageSpec>,
     blocks: view::InstalledBlocks,
 }
