@@ -2972,7 +2972,7 @@ fn ets_seasonality_follows_the_strongest_frequency() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn ets_seasons_agree_with_excels() {
-    for (rows, least) in [(include_str!("fixtures/ets-seasons.tsv"), 315), (include_str!("fixtures/ets-season-ties.tsv"), 38)] {
+    for (rows, least) in [(include_str!("fixtures/ets-seasons.tsv"), 711), (include_str!("fixtures/ets-season-ties.tsv"), 38)] {
         let agreeing = rows
             .lines()
             .filter(|row| {
