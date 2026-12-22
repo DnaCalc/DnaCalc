@@ -6542,3 +6542,64 @@ fn dc_dyh4q__the_studio_opens_a_view_and_a_refused_one_leaves_the_skin_on_trial_
         assert_eq!((session.view(), bold()), (view.clone(), chords));
     }
 }
+
+/// Native-only: it runs the profile against a real host session.
+#[test]
+fn dc_asxai__the_key_path_the_ribbon_place_and_the_chord_reach_one_bold_and_show_one_state() {
+    use dna_kit::commands::{CommandId, Reading};
+    use dna_kit::ribbon::RibbonProfile;
+    let page = Page::open();
+    let session = page.session;
+    let profile = RibbonProfile::excel();
+    // Every command the profile names is registered in this window, with the arguments it supplies. The one
+    // exception is Evaluate Formula: this test page installs no Formula Explorer, and the check says so.
+    let faults: Vec<String> = session.ribbon_faults(profile).iter().map(ToString::to_string).collect();
+    assert_eq!(faults, ["nodes.dna:explorer.dock.command · dna:explorer.dock · command explorer.dock is not available"]);
+    // A definition's state binding is the command's own.
+    let table = session.command_descriptors();
+    for (id, def) in &profile.nodes {
+        if let (Some(command), Some(state)) = (&def.command, &def.state) {
+            let registered = table.iter().find(|entry| &entry.id == command).unwrap();
+            assert_eq!(registered.state_binding.as_ref(), Some(state), "{id}");
+        }
+    }
+    // The Office identifiers in the exported table are the profile's, and no others.
+    let exported: std::collections::BTreeMap<String, Vec<String>> = table.iter()
+        .filter(|entry| !entry.id_mso.is_empty()).map(|entry| (entry.id.clone(), entry.id_mso.clone())).collect();
+    assert_eq!(exported, profile.office_ids());
+    assert_eq!(session.command_for_office("Bold").map(|id| id.as_str().to_owned()), profile.command_for("Bold").map(str::to_owned));
+
+    // The painted place of the Home group names the command the key path and the chord run.
+    let (_, font) = dna_kit::command_bar::ribbon_group(None, "home-font").unwrap();
+    let place = font.iter().find(|node| node.id == "h-1").unwrap();
+    let bold = CommandId::from(place.command.as_deref().unwrap());
+    assert_eq!(bold.as_str(), "grid.bold");
+    let checked = || {
+        session.command_state(&bold);
+        page.settle();
+        session.command_state(&bold).unwrap().checked
+    };
+    assert_eq!(checked(), Reading::Known(false));
+    for key in ["F10", "h", "1"] {
+        assert!(page.press(key, Focus::Stage), "{key}");
+    }
+    assert_eq!(checked(), Reading::Known(true), "Alt H 1 sets Bold");
+    session.run(&dna_kit::Invocation::of(bold.clone())).unwrap();
+    page.settle();
+    assert_eq!(checked(), Reading::Known(false), "the ribbon place clears it");
+    assert!(page.press("Ctrl+b", Focus::Stage));
+    assert_eq!(checked(), Reading::Known(true), "Ctrl+B sets it again");
+    // Three routes, three edits, one history.
+    for _ in 0..3 {
+        assert!(page.press("Ctrl+z", Focus::Stage));
+    }
+    assert_eq!(checked(), Reading::Known(false));
+
+    // A path that is not built says who owes it, and changes nothing.
+    let before = session.stamp().unwrap().model;
+    for key in ["F10", "a", "w", "g"] {
+        assert!(page.press(key, Focus::Stage), "{key}");
+    }
+    assert_eq!(session.stamp().unwrap().model, before);
+    assert!(session.notice().contains("Goal Seek"), "{}", session.notice());
+}

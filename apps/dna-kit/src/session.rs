@@ -1546,6 +1546,15 @@ impl Session {
         self.inner().blocks.borrow().specs.clone()
     }
 
+    /// Mounts an installed block outside a page, as the shell does for a view's ribbon groups. `None` when
+    /// no such block is installed.
+    pub fn mount_block(self, block: &str, id: &str, props: serde_json::Value) -> Option<leptos::prelude::AnyView> {
+        let mount = self.block_mount(block)?;
+        let props: BTreeMap<String, serde_json::Value> = serde_json::from_value(props).unwrap_or_default();
+        let label = props.get("label").and_then(|value| value.as_str()).unwrap_or(id).to_owned();
+        Some(mount(crate::view::PartContext { session: self, id: id.to_owned(), label, bind: BTreeMap::new(), props }))
+    }
+
     pub(crate) fn block_mount(self, id: &str) -> Option<crate::view::BlockMount> {
         self.inner().blocks.borrow().mounts.get(id).cloned()
     }
@@ -2089,6 +2098,24 @@ impl Session {
             for (layer, when, chord) in command.chords {
                 self.bind(layer, when, chord, id.clone());
             }
+        }
+    }
+
+    /// Every problem a ribbon profile has in this window: the profile's own, and each control whose command
+    /// is not registered here or does not take the arguments the profile supplies.
+    pub fn ribbon_faults(self, profile: &dna_skin_runtime::ribbon::RibbonProfile) -> Vec<dna_skin_runtime::blocks::Fault> {
+        let inner = self.inner();
+        let commands = inner.commands.borrow();
+        profile.check(Some(&*commands))
+    }
+
+    /// Takes the Office identifiers of the registered commands from a profile: the profile is where an
+    /// `idMso` is bound to a command, once, and the command table and its export repeat it.
+    pub(crate) fn install_office_ids(self, profile: &dna_skin_runtime::ribbon::RibbonProfile) {
+        let inner = self.inner();
+        let mut commands = inner.commands.borrow_mut();
+        for (command, ids) in profile.office_ids() {
+            commands.set_office(&CommandId::from(command.as_str()), ids.into_iter().map(Into::into).collect());
         }
     }
 
