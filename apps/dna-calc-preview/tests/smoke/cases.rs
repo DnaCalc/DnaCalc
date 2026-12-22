@@ -2466,13 +2466,18 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         actions: &[Action::Click("[data-command='notebook.link']")],
         checks: &[
             Check::Text(
-                "[data-notebook-formula]",
+                "[class~='dna-notebook-selected'] [data-notebook-formula]",
                 "=FILTER(Orders,Orders[Status]=\"Pending\")",
             ),
-            Check::Attr("[data-notebook-rows]", "data-notebook-rows", "4147"),
+            Check::Attr("[class~='dna-notebook-selected'] [data-notebook-rows]", "data-notebook-rows", "4147"),
             Check::Js(
                 "the first window renders only 20 result rows",
-                "document.querySelectorAll('[data-notebook-rows] tbody tr').length === 20",
+                "document.querySelectorAll('.dna-notebook-selected [data-notebook-rows] tbody tr').length === 20",
+            ),
+            Check::Text("[class~='dna-notebook-selected'] [data-command='notebook.rows-page']:nth-of-type(2)", "Next"),
+            Check::Js(
+                "the table it reads comes before it, once",
+                "(() => { const items = [...document.querySelectorAll('[data-notebook-cell]')]; return items.length === 2 && items[0].querySelector('[data-notebook-rows]').dataset.notebookRows > 20000 && items[1].matches('.dna-notebook-selected'); })()",
             ),
             Check::Js(
                 "linking changes only the layout revision",
@@ -2496,7 +2501,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='view.notebook']"),
         ],
         checks: &[Check::Attr(
-            "[data-notebook-rows]",
+            "[class~='dna-notebook-selected'] [data-notebook-rows]",
             "data-notebook-rows",
             "4146",
         )],
@@ -2515,7 +2520,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "document.querySelector('.dna-notebook-draft')?.textContent.includes('Edited · not run')",
             )),
             Action::Wait(Check::Attr(
-                "[data-notebook-rows]",
+                "[class~='dna-notebook-selected'] [data-notebook-rows]",
                 "data-notebook-rows",
                 "4146",
             )),
@@ -2524,7 +2529,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[
             Check::Text("mode", "Command"),
-            Check::Attr("[data-notebook-rows]", "data-notebook-rows", "20854"),
+            Check::Attr("[class~='dna-notebook-selected'] [data-notebook-rows]", "data-notebook-rows", "20854"),
         ],
     },
     Case {
@@ -21369,6 +21374,65 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Value("name-box", "B1")],
     },
+    Case {
+        name: "A Notebook starts from a lone formula with its inputs before it, from the workbook and from the selection",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-command='view.notebook']"),
+            Action::Click("[data-command='notebook.draft']"),
+            Action::Wait(Check::TextContains("[class~='dna-notebook-start']", "no formulas or tables yet")),
+            Action::Wait(Check::Absent("[data-command='notebook.keep']")),
+            Action::Click("[data-command='view.classic']"),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "1\u{e007}2\u{e007}=A1+A2\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "3")),
+            Action::Click("[data-cell=A3]"),
+            // The draft names all three, changes nothing, and is kept in one step.
+            Action::Click("[data-command='view.notebook']"),
+            Action::Click("[data-command='notebook.draft']"),
+            Action::Wait(Check::Js("the draft lists the inputs first", r#"
+                [...document.querySelectorAll('.dna-notebook-draft-list li')].map((row) => row.textContent.trim()).join('|')
+                    === 'Sheet1!A1 Input|Sheet1!A2 Input|Sheet1!A3 Formula'
+                    && (window.__model = __dnaProbe().stamp.model) > 0 && __dnaProbe().stamp.view === 0
+            "#)),
+            Action::Click("[data-command='notebook.keep']"),
+            Action::Wait(Check::Count("[data-notebook-cell]", 3)),
+            Action::Wait(Check::TextContains("[data-notebook-cell]:nth-child(3) [data-notebook-output]", "3")),
+            Action::Wait(Check::Js("keeping it changes no cell", "__dnaProbe().stamp.model === window.__model")),
+            Action::Wait(Check::TextContains("[data-notebook-cell]:nth-child(1) header", "Value")),
+            // The selection comes with the same inputs.
+            Action::Click("[data-command='view.classic']"),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::Click("[data-cell=A3]"),
+            Action::Click("[data-command='view.notebook']"),
+            Action::Wait(Check::Text("[data-command='notebook.link']", "Start with selected cells")),
+            Action::Click("[data-command='notebook.link']"),
+            Action::Wait(Check::Count("[data-notebook-cell]", 3)),
+            Action::Wait(Check::Attr("[data-notebook-cell]:nth-child(3)", "aria-current", "true")),
+            // Edit it, run it, and read it in Classic.
+            Action::Keys("notebook", "\u{e007}"),
+            Action::Into("[data-dna-editor] textarea", "=A1*A2+40"),
+            Action::Keys("[data-dna-editor] textarea", "\u{e009}\u{e007}\u{e000}"),
+            Action::Wait(Check::TextContains("[data-notebook-cell]:nth-child(3) [data-notebook-output]", "42")),
+            Action::Click("[data-command='view.classic']"),
+            Action::Wait(Check::Text("[data-cell=A3]", "42")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "3")),
+            Action::Click("[data-command='file.page']"),
+            Action::Click("[data-dnacalc=file-page] [data-command='file.save-as']"),
+            Action::UploadDownloadTo("Book1 (copy).xlsx", "open-file"),
+            Action::Click("[data-command='file.replace-workbook']"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Book1 (copy).xlsx")),
+            Action::Wait(Check::Text("[data-cell=A3]", "3")),
+            Action::Click("[data-command='view.notebook']"),
+        ],
+        checks: &[
+            Check::Count("[data-notebook-cell]", 3),
+            Check::Text("[data-notebook-cell]:nth-child(3) [data-notebook-formula]", "=A1+A2"),
+            Check::TextContains("[data-notebook-cell]:nth-child(3) [data-notebook-output]", "3"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
     // U4.05, dc-h33jn.
     Case {
         name: "Explore formula opens on the selected cell, is applied to it from elsewhere, once, and closes with the workbook",
@@ -21432,7 +21496,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 563;
+const DIALOG_CASES: usize = 564;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -25926,5 +25990,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("own-views", 559),
     dialog_single_case("page-worksheets", 560),
     dialog_single_case("app-scope", 561),
-    dialog_single_case("explore-formula", 562),
+    dialog_single_case("notebook-small", 562),
+    dialog_single_case("explore-formula", 563),
 ];
