@@ -4979,6 +4979,174 @@ fn dc_m3u__data_tables() {
     assert_eq!(state.stale(&root), Some(vec![]));
 }
 
+/// Every cell of a what-if table is its formula's value in a workbook whose input cells hold the
+/// cell's row and column values (dc-o2rgq), whatever the shape of the reads that meet the
+/// substituted cells: one cell, an input beside formulas, a block with cells of its own between
+/// them, a column past its last cell, whole rows, another sheet and a branch only some scenarios
+/// take. The tables
+/// share an input cell and not their set of input cells.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_o2rgq__table_cells_equal_a_workbook_with_the_inputs_typed_in() {
+    use calc_doc_model::{DataTable, DataTableInputs};
+    let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+    let (one, two) = (ids.issue().unwrap(), ids.issue().unwrap());
+    let c = |row, column| CellKey::new(one, row, column).unwrap();
+    let (x, y) = (c(1, 1), c(1, 2));
+    let cells = |held_x: f64, held_y: f64| {
+        vec![
+            (x, number(held_x)),
+            (y, number(held_y)),
+            (c(2, 1), number(0.25)),
+            (c(1, 3), formula("A1*2")),
+            (c(2, 3), formula("C1+B1")),
+            (c(3, 3), formula("SUM(C1:C2)")),
+            (c(4, 3), formula("SUM(A1:C3)")),
+            (c(2, 4), formula("IF(A1>2,C2,D9)")),
+            (c(5, 4), formula("SUM(D1:D4,A1:B1)")),
+            (c(9, 4), number(100.0)),
+            (c(5, 5), formula("SUM(3:4)")),
+            (c(6, 5), formula("SUM(Two!A1:B2)+E5")),
+            (c(1, 7), formula("SUM(C1:C60)-MAX(A1:E6)")),
+            (c(1, 8), formula("SUMPRODUCT(A1:C2,A1:C2)+INDEX(C1:D5,3,1)+COUNT(A1:E9)")),
+            (CellKey::new(two, 1, 1).unwrap(), formula("One!C3*10")),
+            (CellKey::new(two, 2, 2).unwrap(), number(7.0)),
+            (c(20, 6), formula("H1*1000+G1*10+E6+D5")),
+            (c(20, 11), formula("C4+D2-A1")),
+        ]
+    };
+    let (across, down) = ([1.0, 2.0, 3.0], [4.0, 5.0, -6.0]);
+    let mut with_tables = cells(2.0, 5.0);
+    for at in 0..3u32 {
+        with_tables.push((c(20, 7 + at), number(across[at as usize])));
+        with_tables.push((c(21 + at, 6), number(down[at as usize])));
+        with_tables.push((c(21 + at, 10), number(down[at as usize])));
+    }
+    let names = [(one, "One"), (two, "Two")];
+    let root = l3_root(
+        &names,
+        with_tables,
+        Definitions::new(vec![], vec![], vec![], []).with_data_tables(vec![
+            DataTable::new(
+                area(one, 21, 7, 23, 9),
+                DataTableInputs::Both { row: x, column: y },
+            )
+            .unwrap(),
+            DataTable::new(area(one, 21, 11, 23, 11), DataTableInputs::Column(x)).unwrap(),
+        ]),
+    );
+    let mut state = EngineState::new(&root);
+    recalc(&mut state, &root, &mut Unobserved);
+    let typed = |held_x, held_y, at| {
+        let root = l3_root(
+            &names,
+            cells(held_x, held_y),
+            Definitions::new(vec![], vec![], vec![], []),
+        );
+        let mut state = EngineState::new(&root);
+        recalc(&mut state, &root, &mut Unobserved);
+        l1_value(&state, at)
+    };
+    for row in 0..3u32 {
+        for column in 0..3u32 {
+            assert_eq!(
+                l1_value(&state, c(21 + row, 7 + column)),
+                typed(across[column as usize], down[row as usize], c(20, 6)),
+                "the two-input table's row {row} and column {column}"
+            );
+        }
+        assert_eq!(
+            l1_value(&state, c(21 + row, 11)),
+            typed(down[row as usize], 5.0, c(20, 11)),
+            "the one-input table's row {row}"
+        );
+    }
+}
+
+/// An input cell of a two-input table that holds a formula reading the other input: the table
+/// sets both, and every read of the cell gives the table's value and not the formula's (dc-o2rgq).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_o2rgq__an_input_cell_that_holds_a_formula_takes_the_tables_value() {
+    use calc_doc_model::{DataTable, DataTableInputs};
+    let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+    let s = ids.issue().unwrap();
+    let c = |row, column| CellKey::new(s, row, column).unwrap();
+    let root = l3_root(
+        &[(s, "DT")],
+        vec![
+            (c(1, 1), number(1.0)),
+            (c(1, 2), formula("A1*2")),
+            (c(1, 3), formula("SUM(A1:B1)*10+B1")),
+            (c(3, 4), formula("SUM(A1:C1)")),
+            (c(3, 5), number(3.0)),
+            (c(3, 6), number(4.0)),
+            (c(4, 4), number(50.0)),
+            (c(5, 4), number(60.0)),
+        ],
+        Definitions::new(vec![], vec![], vec![], []).with_data_tables(vec![
+            DataTable::new(
+                area(s, 4, 5, 5, 6),
+                DataTableInputs::Both {
+                    row: c(1, 1),
+                    column: c(1, 2),
+                },
+            )
+            .unwrap(),
+        ]),
+    );
+    let mut state = EngineState::new(&root);
+    recalc(&mut state, &root, &mut Unobserved);
+    for (column, x) in [(5, 3.0), (6, 4.0)] {
+        for (row, y) in [(4, 50.0), (5, 60.0)] {
+            let total = (x + y) + (x + y) * 10.0 + y;
+            assert_eq!(l1_value(&state, c(row, column)), CalcValue::number(total));
+        }
+    }
+}
+
+/// A substituted branch reads, through INDIRECT, a formula ordered after the table: each table
+/// cell that takes the branch waits for it once and is then evaluated again (dc-o2rgq: sharing
+/// the affected formulas between the cells changes neither the waits nor their number).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_o2rgq__a_table_cell_waits_for_a_cell_only_its_substitution_reads() {
+    use calc_doc_model::{DataTable, DataTableInputs};
+    let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+    let s = ids.issue().unwrap();
+    let c = |row, column| CellKey::new(s, row, column).unwrap();
+    let root = l3_root(
+        &[(s, "DT")],
+        vec![
+            (c(1, 1), number(0.0)),
+            (c(1, 2), formula("A1*1")),
+            (c(2, 4), formula("IF(B1>0,INDIRECT(\"Z90\")+B1,-1)")),
+            (c(3, 3), number(0.0)),
+            (c(4, 3), number(1.0)),
+            (c(5, 3), number(2.0)),
+            (c(90, 26), formula("Z91*2")),
+            (c(91, 26), formula("20+1")),
+        ],
+        Definitions::new(vec![], vec![], vec![], []).with_data_tables(vec![
+            DataTable::new(area(s, 3, 4, 5, 4), DataTableInputs::Column(c(1, 1))).unwrap(),
+        ]),
+    );
+    let mut state = EngineState::new(&root);
+    calc_engine::take_spill_work();
+    let mut waits = Waits::default();
+    recalc(&mut state, &root, &mut waits);
+    let evaluations = calc_engine::take_spill_work().evaluations;
+    assert_eq!(
+        waits.deferred,
+        vec![(c(4, 4), c(90, 26)), (c(5, 4), c(90, 26))]
+    );
+    for (row, value) in [(3, -1.0), (4, 43.0), (5, 44.0)] {
+        assert_eq!(l1_value(&state, c(row, 4)), CalcValue::number(value));
+    }
+    // Seven formulas and table cells, and D4 and D5 once more each after their wait for Z90.
+    assert_eq!(evaluations, 9);
+}
+
 /// The scenario changes values, while caller and workbook questions retain their context.
 /// Expectations follow the fixture's coordinates and formula text; this is no new Excel probe.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
