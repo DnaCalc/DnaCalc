@@ -2072,8 +2072,10 @@ fn InlineCellEditor(
     // Excel's in-cell keys: in Enter mode an arrow that cannot point at a cell enters the draft and
     // moves the selection, as Enter does; Edit mode leaves the arrows to the caret.
     let on_key = Callback::new(move |event: leptos::ev::KeyboardEvent| {
-        if session.mode() != InputMode::Enter || event.ctrl_key() || event.alt_key() || event.meta_key()
-            || event.is_composing()
+        // After Enter the editor can still show the entry being committed. An arrow then belongs to
+        // the worksheet and waits its turn with the other keys.
+        if session.mode() != InputMode::Enter || session.awaiting_input()
+            || event.ctrl_key() || event.alt_key() || event.meta_key() || event.is_composing()
         {
             return;
         }
@@ -2390,11 +2392,7 @@ fn axis_dividers(session: Session, rows: bool, index: u32, hidden_before: bool) 
 }
 
 fn autofit_divider(session: Session, rows: bool, index: u32, reveal: bool, lead: bool) -> impl IntoView {
-    let (axis, command) = if rows {
-        ("row", "grid.autofit-rows")
-    } else {
-        ("column", "grid.autofit-columns")
-    };
+    let axis = if rows { "row" } else { "column" };
     view! {
         <span class="dna-axis-divider" data-axis=axis data-band=index
             aria-hidden="true" class:dna-axis-reveal=reveal class:dna-axis-lead=lead
@@ -2402,10 +2400,15 @@ fn autofit_divider(session: Session, rows: bool, index: u32, reveal: bool, lead:
             on:dblclick=move |event: leptos::ev::MouseEvent| {
                 if event.button() != 0 { return; }
                 event.stop_propagation();
-                let _ = session.run(&Invocation { command: CommandId::new(command), args: serde_json::json!(index) });
+                autofit_band(session, rows, index);
             }>
         </span>
     }
+}
+
+fn autofit_band(session: Session, rows: bool, index: u32) {
+    let command = if rows { "grid.autofit-rows" } else { "grid.autofit-columns" };
+    let _ = session.run(&Invocation { command: CommandId::new(command), args: serde_json::json!(index) });
 }
 
 fn insert_worksheet(session: Session, change: impl FnOnce(Sheet) -> ModelChange) -> Result<(), String> {
@@ -2779,6 +2782,11 @@ fn worksheet(
                 }
                 if editable && !point_marks::finish(session, &event, false) {
                     range_drag::lost_capture(session, &event);
+                }
+            }
+            on:dblclick=move |event: leptos::ev::MouseEvent| {
+                if editable && let Some((rows, index)) = axis_resize::captured_divider(&event) {
+                    autofit_band(session, rows, index);
                 }
             }
             on:pointerleave=move |_| {
