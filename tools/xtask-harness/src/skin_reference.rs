@@ -138,7 +138,9 @@ fn stated(name: &str) -> Option<Value> {
     match name {
         "AnchorId" => Some(json!({
             "description": "A stable identifier in UUID notation (8-4-4-4-12 hexadecimal digits), not all zeros.",
-            "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36
+            "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36,
+            "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$",
+            "not": { "const": "00000000-0000-0000-0000-000000000000" }
         })),
         _ => None,
     }
@@ -623,7 +625,55 @@ const ANNOTATIONS: &[&str] = &[
 const CONSTRAINTS: &[&str] = &[
     "$ref", "type", "const", "enum", "properties", "required", "additionalProperties", "items", "prefixItems", "minItems", "maxItems",
     "uniqueItems", "minimum", "maximum", "minLength", "maxLength", "minProperties", "maxProperties", "anyOf", "oneOf", "allOf",
+    "pattern", "not",
 ];
+
+/// Whether `text` fits a pattern of the one form the generator writes: `^`, then single characters and
+/// classes of characters and ranges (`[0-9A-Fa-f]`), each taken once or `{n}` times, then `$`. `None` for any
+/// other pattern, which the check does not apply.
+fn fits_pattern(pattern: &str, text: &str) -> Option<bool> {
+    let body: Vec<char> = pattern.strip_prefix('^')?.strip_suffix('$')?.chars().collect();
+    let mut wanted: Vec<Vec<(char, char)>> = Vec::new();
+    let mut at = 0;
+    while at < body.len() {
+        let set = match body[at] {
+            '[' => {
+                let end = at + body[at..].iter().position(|letter| *letter == ']')?;
+                let inside = &body[at + 1..end];
+                let mut set = Vec::new();
+                let mut index = 0;
+                while index < inside.len() {
+                    if inside[index] == '^' || inside[index] == '\\' {
+                        return None;
+                    }
+                    if index + 2 < inside.len() && inside[index + 1] == '-' {
+                        set.push((inside[index], inside[index + 2]));
+                        index += 3;
+                    } else {
+                        set.push((inside[index], inside[index]));
+                        index += 1;
+                    }
+                }
+                at = end + 1;
+                set
+            }
+            letter if letter.is_ascii_alphanumeric() || letter == '-' => {
+                at += 1;
+                vec![(letter, letter)]
+            }
+            _ => return None,
+        };
+        let mut times = 1;
+        if body.get(at) == Some(&'{') {
+            let end = at + body[at..].iter().position(|letter| *letter == '}')?;
+            times = body[at + 1..end].iter().collect::<String>().parse::<usize>().ok()?;
+            at = end + 1;
+        }
+        wanted.extend(std::iter::repeat_n(set, times));
+    }
+    let letters: Vec<char> = text.chars().collect();
+    Some(letters.len() == wanted.len() && letters.iter().zip(&wanted).all(|(letter, set)| set.iter().any(|(from, to)| from <= letter && letter <= to)))
+}
 
 /// Keywords in a schema that [`violations`] would pass over without applying.
 pub fn unknown_keywords(schema: &Value) -> BTreeSet<String> {
@@ -633,7 +683,10 @@ pub fn unknown_keywords(schema: &Value) -> BTreeSet<String> {
             match key.as_str() {
                 "properties" | "$defs" => value.as_object().into_iter().flatten().for_each(|(_, inner)| walk(inner, out)),
                 "anyOf" | "oneOf" | "allOf" | "prefixItems" => value.as_array().into_iter().flatten().for_each(|inner| walk(inner, out)),
-                "items" | "additionalProperties" => walk(value, out),
+                "items" | "additionalProperties" | "not" => walk(value, out),
+                "pattern" if value.as_str().is_none_or(|pattern| fits_pattern(pattern, "").is_none()) => {
+                    out.insert(format!("pattern {value}"));
+                }
                 key if ANNOTATIONS.contains(&key) || CONSTRAINTS.contains(&key) => {}
                 key => {
                     out.insert(key.to_owned());
@@ -708,7 +761,17 @@ fn apply(value: &Value, schema: &Value, root: &Value, path: &str, out: &mut Vec<
             out.push((path.to_owned(), format!("{value} is above {}", schema["maximum"])));
         }
     }
+    if let Some(refused) = schema.get("not")
+        && violations(value, &json!({ "$defs": root.get("$defs"), "allOf": [refused] })).is_empty()
+    {
+        out.push((path.to_owned(), format!("{value} is not allowed here")));
+    }
     if let Some(text) = value.as_str() {
+        if let Some(pattern) = schema.get("pattern").and_then(Value::as_str)
+            && fits_pattern(pattern, text) == Some(false)
+        {
+            out.push((path.to_owned(), format!("{value} does not fit {pattern}")));
+        }
         let length = text.chars().count() as u64;
         if schema.get("minLength").and_then(Value::as_u64).is_some_and(|minimum| length < minimum)
             || schema.get("maxLength").and_then(Value::as_u64).is_some_and(|maximum| length > maximum)

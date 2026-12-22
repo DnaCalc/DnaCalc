@@ -781,7 +781,7 @@ Each is a shipped example with members set, and what `dnacalc skin validate` say
 | bad prop | `loan-planner.dnapage.json` | `root.children[0].children[1].props.colour` | Page part rate · input has no colour property | accepts |
 | prop of the wrong type | `loan-planner.dnapage.json` | `root.children[0].children[1].props.label` | Page part rate · label must be string | accepts |
 | binding to a slot the block does not have | `loan-planner.dnapage.json` | `root.children[0].children[1].bind.rows` | Page part rate · input has no rows binding | accepts |
-| unknown kind of node | `loan-planner.dnapage.json` | `root` | unknown variant `carousel`, expected one of `Stack`, `stack`, `Row`, `row`, `Grid`, `grid`, `Section`, `section`, `Tabs`, `tabs`, `Part`, `part` at line 1 column 1007 | refuses at `root.children[0].kind` |
+| unknown kind of node | `loan-planner.dnapage.json` | `root.children[0].kind` | There is no node of kind carousel: a node is a stack, row, grid, section, tabs, part | refuses at `root.children[0].kind` |
 | invalid chord | `calm-review.dnaskin.json` | `keymap.bindings[0].chord` | Ctrl+Hyper+E · unknown modifier hyper | accepts |
 | chord of the safety layer | `calm-review.dnaskin.json` | `keymap.bindings[0].chord` | Escape is reserved | accepts |
 | condition that does not parse | `calm-review.dnaskin.json` | `keymap.bindings[0].when` | weather:sunny · unknown condition weather:sunny | accepts |
