@@ -593,6 +593,7 @@ mod tests {
             held_rows: vec![rows],
             column_bands: vec![(1, 3)],
             window: HeldCells { stamp, window: Arc::new(calc_skin::CellWindow { areas: Vec::new(), cells }) },
+            current: true,
         };
         super::rows(&shown, &GridMetrics::default(), &[], &[(1, 0), (2, 0), (3, 0)], previous)
     }

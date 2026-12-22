@@ -272,12 +272,13 @@ fn open(session: Session, x: i32, y: i32) -> Result<(), String> {
     if let Some(window) = session.mounted::<CellMenu>().2.get_untracked() {
         window.with_untracked(|shown| {
             let Some(shown) = shown else { return };
-            if shown.window.stamp.workbook != target.workbook || shown.window.stamp.model != target.revision {
+            let stamp = shown.stamp(session);
+            if stamp.workbook != target.workbook || stamp.model != target.revision {
                 return;
             }
             if let Some(cell) = shown.window.cells.iter().find(|cell| cell.at == target.active) {
                 threaded = cell.review.as_ref().map(|review| review.threaded);
-                link = cell.hyperlink.clone().map(|link| (shown.window.stamp, link));
+                link = cell.hyperlink.clone().map(|link| (stamp, link));
             }
             let Some(geometry) = &shown.geometry else { return };
             if let Some(area) = geometry.auto_filter_areas.iter()

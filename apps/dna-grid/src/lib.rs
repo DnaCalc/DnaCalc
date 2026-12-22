@@ -1987,7 +1987,7 @@ fn enable_worksheet_pointing(session: Session, assist: FormulaAssist, references
         if click && area.0 == area.1 && generate_getpivotdata.enabled()
             && let Some(formula) = references.worksheet.with_untracked(|worksheet| {
                 let (view, stamp) = worksheet.as_ref().zip(session.stamp())?;
-                if view.window.stamp.workbook != stamp.workbook || view.window.stamp.model != stamp.model {
+                if view.stamp(session).model != stamp.model || view.window.stamp.workbook != stamp.workbook {
                     return None;
                 }
                 let cell = view.window.cells.iter().find(|cell| cell.at == area.0)?;
@@ -2244,7 +2244,10 @@ fn EditorSlot(session: Session, mounted_editor: RwSignal<Option<FormulaAssist>, 
         if !lost {
             return;
         }
-        let _ = field.focus();
+        // A scroll that brings the edited cell back into the drawn window goes on where it is.
+        let options = web_sys::FocusOptions::new();
+        options.set_prevent_scroll(!first);
+        let _ = field.focus_with_options(&options);
         if first {
             let end = field.value().encode_utf16().count() as u32;
             let caret = session.edit().and_then(|draft| draft.initial_caret).unwrap_or(end).min(end);
@@ -2525,6 +2528,16 @@ struct VisibleWorksheet {
     held_rows: Vec<(u32, u32)>,
     column_bands: Vec<(u32, u32)>,
     window: HeldCells,
+    /// Whether this is what the sheet holds now. While other cells load, the window drawn before stays.
+    current: bool,
+}
+
+impl VisibleWorksheet {
+    /// The state of the workbook this shows. The host sends no cells again that a change left alone, so theirs can
+    /// be from before it.
+    fn stamp(&self, session: Session) -> Stamp {
+        session.stamp().filter(|_| self.current).unwrap_or(self.window.stamp)
+    }
 }
 
 /// One answer of cells, shared by the windows drawn from it: moving the window within it copies no cell.
@@ -2690,9 +2703,9 @@ fn worksheet(
             return previous.and_then(Option::as_ref).filter(|shown| {
                 Some(shown.window.stamp.workbook) == workbook
                     && (shown.area.0.0, shown.area.0.1) == (area.0.0, area.0.1)
-            }).cloned();
+            }).map(|shown| VisibleWorksheet { current: false, ..shown.clone() });
         };
-        Some(VisibleWorksheet { area, geometry, frozen_rows, frozen_columns, row_bands, held_rows, column_bands, window })
+        Some(VisibleWorksheet { area, geometry, frozen_rows, frozen_columns, row_bands, held_rows, column_bands, window, current: true })
     });
     let frame = Memo::new(move |previous: Option<&Option<rows::Frame>>| worksheet_window.with(|shown| {
         let shown = shown.as_ref()?;
@@ -3470,7 +3483,7 @@ fn worksheet(
                             at: &|row, column| (
                                 layout.header_w + layout.col_start(column) * column_scale, layout.header_h + layout.row_start(row)),
                             shown: &|at| {
-                                ((drawn.0.2..=drawn.1.2).contains(&at.2) || content.above == Some(at.2) || content.below == Some(at.2))
+                                ((row..=drawn_bottom).contains(&at.2) || content.above == Some(at.2) || content.below == Some(at.2))
                                     && layout.height(at.2) > 0. && columns.binary_search(&at.3).is_ok()
                             },
                             color: &rgb_css, scale: layout.scale, normal: normal_face.as_ref(),
@@ -3818,7 +3831,7 @@ fn worksheet(
                                 && !event.shift_key() && !event.alt_key()
                                 && session.mode() == InputMode::Ready
                             {
-                                if let Some(stamp) = worksheet_window.with_untracked(|shown| shown.as_ref().map(|shown| shown.window.stamp)) {
+                                if let Some(stamp) = worksheet_window.with_untracked(|shown| shown.as_ref().map(|shown| shown.stamp(session))) {
                                     hyperlinks::follow(session, stamp, link);
                                 }
                                 return;
