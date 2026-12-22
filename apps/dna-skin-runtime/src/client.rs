@@ -964,7 +964,7 @@ impl Client {
         changes
     }
 
-    fn say(&mut self, text: impl Into<String>) -> Changes {
+    pub fn say(&mut self, text: impl Into<String>) -> Changes {
         let text = text.into();
         // A later success ends the refusal, whatever either of them says.
         let refused = self.last_refusal.take().is_some();
@@ -1636,6 +1636,11 @@ impl Client {
         self.opening = Some((name.clone(), bytes.clone()));
         self.send(WorkbookRequest::Open { name }, Some(bytes), Pending::Open);
         Changes::default()
+    }
+
+    /// Asks for an empty workbook's name and package. Nothing opens.
+    pub fn blank_workbook(&mut self, complete: impl FnOnce(Result<(String, Vec<u8>), Refusal>) + 'static) {
+        self.send(WorkbookRequest::BlankWorkbook, None, Pending::SaveCopy(Box::new(complete)));
     }
 
     pub fn save_copy(&mut self, complete: impl FnOnce(Result<(String, Vec<u8>), Refusal>) + 'static) -> Changes {

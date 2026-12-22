@@ -13,7 +13,7 @@ use calc_skin::{
     CellFormatFacts, EditPermissions, HorizontalAlignment, KeyBinding, Stamp, UnderlineStyle, ViewId, WorksheetGeometry,
 };
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::rc::Rc;
 
@@ -487,22 +487,25 @@ impl Keymap {
     /// Replaces the keys of one view document, or removes them. They hold in that view alone, whatever
     /// their own condition says. The document was checked before, so a binding that does not parse is left out.
     pub fn set_view(&mut self, view: &ViewId, bindings: Option<&[KeyBinding]>) {
+        let here = When::view(&view.0);
+        let enter = Binding {
+            layer: Layer::Editor,
+            when: here.clone().and(When::parse("editing").expect("a built-in condition parses")),
+            chord: Chord::parse("Enter").expect("a built-in chord parses"),
+            command: CommandId::new("edit.commit"),
+        };
+        self.bindings.retain(|binding| *binding != enter);
         let Some(bindings) = bindings else {
             self.views.remove(view);
             return;
         };
-        let here = When::view(&view.0);
+        // Before every other key: a stage block with its own Enter, such as the grid that also moves on, wins.
+        self.bindings.insert(0, enter);
         let (mut parsed, _) = Self::parse_skin_bindings(bindings);
         parsed.retain(|binding| !self.is_protected(&binding.chord));
         for binding in &mut parsed {
             binding.when = here.clone().and(binding.when.clone());
         }
-        parsed.push(Binding {
-            layer: Layer::Editor,
-            when: here.and(When::parse("editing").expect("a built-in condition parses")),
-            chord: Chord::parse("Enter").expect("a built-in chord parses"),
-            command: CommandId::new("edit.commit"),
-        });
         self.views.insert(view.clone(), parsed);
     }
 
@@ -1077,9 +1080,28 @@ pub type Handler = Rc<dyn Fn(&Invocation) -> Result<(), String>>;
 #[derive(Clone, Default)]
 pub struct CommandTable {
     commands: BTreeMap<CommandId, (CommandSpec, Handler)>,
+    /// Commands that only the program around the window can do, and that it has not registered.
+    declared: BTreeSet<CommandId>,
 }
 
+/// Why a command that is only declared does nothing.
+pub const NOT_IN_THIS_WINDOW: &str = "This window cannot do this.";
+
 impl CommandTable {
+    /// Makes a command known that the program around the window does, such as Save. A menu can name it in any
+    /// window. It is refused until the program registers it, before this or after.
+    pub fn declare(&mut self, spec: CommandSpec) {
+        let id = spec.id.clone();
+        if !self.commands.contains_key(&id) {
+            self.register(spec, |_| Err(NOT_IN_THIS_WINDOW.into()));
+            self.declared.insert(id);
+        }
+    }
+
+    pub fn is_declared(&self, id: &CommandId) -> bool {
+        self.declared.contains(id)
+    }
+
     /// Registers a command. Registering an identity twice is a programming error: two owners of
     /// one command would make a key do different things depending on load order.
     pub fn register(
@@ -1089,7 +1111,7 @@ impl CommandTable {
     ) {
         let id = spec.id.clone();
         let previous = self.commands.insert(id.clone(), (spec, Rc::new(handler)));
-        assert!(previous.is_none(), "command {id} registered twice");
+        assert!(self.declared.remove(&id) || previous.is_none(), "command {id} registered twice");
     }
 
     /// Registers a skin's named sequence. It runs its steps in order and stops at the first that

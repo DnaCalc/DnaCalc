@@ -167,6 +167,10 @@ pub struct ChartPlot {
     pub style: Option<String>,
     /// A bubble plot's `c:bubbleScale` (percent, 100 when absent) and `c:sizeRepresents` (`area` or `w`).
     pub bubble_scale: Option<u32>,
+    /// A bar plot's `c:gapWidth` and `c:overlap`, in hundredths of a bar's width, for drawing: 150 and 0 where the
+    /// file states none. Zero for other plots.
+    pub bar_gap: u32,
+    pub bar_overlap: i32,
     pub bubble_width: bool,
     /// A stock or line plot's `c:hiLowLines` and a stock plot's `c:upDownBars` (dc-zjsg.6).
     pub high_low_lines: bool,
