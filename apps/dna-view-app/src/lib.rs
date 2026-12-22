@@ -66,8 +66,14 @@ impl View for Surface {
         false
     }
 
-    fn can_open_preferred(&self, part: &ViewPartFacts) -> bool {
-        self.id == APP && app_document(part).is_some_and(|doc| decode(doc).is_ok())
+    fn missing(&self, part: &ViewPartFacts) -> Option<String> {
+        if self.id != APP {
+            return None;
+        }
+        match app_document(part).map(decode) {
+            None => Some("This workbook has no App page.".into()),
+            Some(page) => page.err(),
+        }
     }
 
     fn commands(&self, session: Session) -> Vec<ViewCommand> {
@@ -188,11 +194,11 @@ impl View for Surface {
                     draft(session).set(None);
                     Ok(())
                 }),
-                ViewCommand::new(&id, "forms.prefer-app", "Open this workbook in App", &[], move |_| {
+                ViewCommand::new(&id, "forms.prefer-app", "Suggest App with this workbook", &[], move |_| {
                     state.prefer_app(true)
                 })
                 .when("writable"),
-                ViewCommand::new(&id, "forms.prefer-classic", "Open this workbook in Classic", &[], move |_| {
+                ViewCommand::new(&id, "forms.prefer-classic", "Stop suggesting App with this workbook", &[], move |_| {
                     state.prefer_app(false)
                 })
                 .when("writable"),
@@ -359,7 +365,7 @@ impl State {
         }
         self.submit(
             stamp,
-            if preferred { "Open in App" } else { "Open in Classic" },
+            if preferred { "Suggested App" } else { "Suggested no view" },
             vec![PresentationChange::PreferView {
                 view: preferred.then(|| ViewId(APP.into())),
                 expect_view_rev: stamp.view,
@@ -1020,9 +1026,12 @@ fn forms(session: Session, state: State) -> AnyView {
                                 let prefer_app = matches!(session.view_part(), Live::Ready(answer)
                                     if answer.body.preferred.as_ref().is_some_and(|view| view.0 == APP));
                                 if prefer_app {
-                                    button(session, "forms.prefer-classic", "Open this workbook in Classic")
+                                    view! {
+                                        <span>"Whoever opens this workbook is offered App. It opens in the view they chose."</span>
+                                        {button(session, "forms.prefer-classic", "Stop suggesting App")}
+                                    }.into_any()
                                 } else {
-                                    button(session, "forms.prefer-app", "Open this workbook in App")
+                                    button(session, "forms.prefer-app", "Suggest App to whoever opens this workbook").into_any()
                                 }
                             }}
                         </div>

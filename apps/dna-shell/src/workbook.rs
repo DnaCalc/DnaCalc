@@ -22,6 +22,7 @@ mod macros;
 mod proposals;
 mod sheet_rename;
 mod stage;
+mod suggestion;
 mod sheet_tab_menu;
 pub mod sheet_tabs;
 mod status_bar;
@@ -304,6 +305,7 @@ pub fn start(registry: &Registry, session: Session, startup: dna_kit::arrange::S
     registry.install_commands(session);
     view_requests::install(registry, session);
     session.install(arrangement::commands(session));
+    session.install(suggestion::commands(session));
     registry.arrange(session, startup);
     chrome
 }
@@ -380,6 +382,8 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
             return Ok(());
         } else if chrome.side_pane.get_untracked() == Some(SidePane::Help) {
             chrome.side_pane.set(None);
+        } else if suggestion::escape(session) {
+            // What stood there before the trial is back.
         } else if chrome.studio.escape(session) {
             // Escape discards the temporary skin after the editor and search have closed.
         } else if !session.cancel_stage()
@@ -639,6 +643,7 @@ pub fn probe(session: Session) -> serde_json::Value {
         "stage": session.staged(Slot::Stage).map(|view| view.0),
         "companion": session.staged(Slot::Companion).map(|view| view.0),
         "arrangement": arrangement::probe(session),
+        "suggestion": suggestion::probe(session),
         "mode": session.mode().label(),
         "formula": session.entry(),
         "draft": edit.map(|edit| edit.text),
@@ -1115,6 +1120,7 @@ pub fn workbook(
             </header>
             {dna_kit::recovery::bar(session)}
             {arrangement::bar(session)}
+            {suggestion::bar(session)}
             {document_chrome::bars(session)}
             // A view document says what stands around it, and the shell's own commands are not part of that.
             <nav class="dna-book-deck" aria-label="Workbook commands" hidden=move || own_chrome.get()

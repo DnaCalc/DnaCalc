@@ -247,6 +247,8 @@ impl Arrangement {
     /// The built-in stages in their Default order.
     pub const BUILT_IN: [&'static str; 6] = ["classic", "inspector", "notebook", "map", "app", "forms"];
     pub const EXPLORER_TOOL: &'static str = "explorer.dock";
+    /// The tag of the view document in which a workbook suggests an arrangement.
+    pub const DOCUMENT: &'static str = "arrangement";
 
     fn preset(id: &str, name: &str, views: &[&str], first: &str, open: bool, tools: &[&str]) -> Self {
         Self {

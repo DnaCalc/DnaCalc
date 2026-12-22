@@ -1,6 +1,7 @@
 //! The workbook shell's temporary skin preview and source editor.
 
 use super::command_button;
+use dna_kit::arrange::suggest;
 use calc_skin::{
     Batch, Change, Coverage, Level, Page, PresentationChange, SkinManifest, TryOnPayload, ViewId, WorkbookId,
 };
@@ -70,8 +71,6 @@ pub(super) struct Studio {
     editor: RwSignal<bool>,
     source: RwSignal<String>,
     error: RwSignal<Option<String>>,
-    /// The view document that was checked last, and passed.
-    checked: RwSignal<Option<String>>,
     pages: RwSignal<Option<(WorkbookId, Option<String>)>>,
     offer: RwSignal<Option<FileSkin>>,
     preview: RwSignal<Option<Preview>>,
@@ -85,7 +84,6 @@ impl Studio {
             editor: RwSignal::new(false),
             source: RwSignal::new(String::new()),
             error: RwSignal::new(None),
-            checked: RwSignal::new(None),
             pages: RwSignal::new(None),
             offer: RwSignal::new(None),
             preview: RwSignal::new(None),
@@ -271,6 +269,9 @@ impl Studio {
                 Ok(())
             }),
             ViewCommand::global(RESTORE_CLASSIC, "Restore Classic", &[], move |_| {
+                if untrack(|| suggest::trial(session)).is_some() {
+                    suggest::discard(session);
+                }
                 session.set_skin_layer(None)?;
                 self.preview.set(None);
                 self.kept_file.set(None);
@@ -303,17 +304,15 @@ impl Studio {
             .ok_or("Open a workbook to try on a skin")?
             .workbook;
         self.source.set(source.clone());
-        self.checked.set(None);
         let validated = session.validate_declaration(&source)?;
         if let Document::Page(page) = &validated.document {
             return self.preview_app_page(session, page);
         }
         if let Document::View(view) = &validated.document {
-            // Checked and written out again. Until a view can be opened from here, what is on screen stays.
             self.source.set(serde_json::to_string_pretty(view).map_err(|error| error.to_string())?);
-            self.checked.set(Some(format!("{} passes every check. Views cannot be opened from the Studio yet.", view.name)));
+            suggest::try_view(session, (**view).clone())?;
             self.error.set(None);
-            self.editor.set(true);
+            self.editor.set(false);
             return Ok(());
         }
         let appearance = Appearance::from_skin(validated)?;
@@ -630,13 +629,11 @@ impl Studio {
                             node_ref=source_field spellcheck="false" rows="16"
                             prop:value=move || self.source.get()
                             on:input=move |event| {
-                                self.checked.set(None);
-                                self.source.set(event_target_value(&event));
+                                                        self.source.set(event_target_value(&event));
                             }>
                         </textarea>
                     </label>
                     <p role="alert">{move || self.error.get()}</p>
-                    <p role="status" data-dnacalc="view-checked">{move || self.checked.get()}</p>
                     {move || {
                         let source = self.source.get();
                         skin::review_theme(&source).ok().map(|report| {

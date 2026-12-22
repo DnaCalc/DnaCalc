@@ -7,6 +7,7 @@ pub mod definition;
 pub mod journal;
 pub mod nodes;
 pub mod skin;
+pub mod suggestion;
 pub mod strict;
 pub mod view;
 pub mod workbook;

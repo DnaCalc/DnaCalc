@@ -1900,6 +1900,10 @@ pub(crate) fn prepare(
                         if part.document(*doc).is_some() {
                             return Err(invalid("This view document already exists"));
                         }
+                        check_suggested(&view.0, *schema, body)?;
+                        if suggests(&view.0) && part.documents().any(|held| held.view == view.0) {
+                            return Err(invalid(format!("The workbook has a document {} already", view.0)));
+                        }
                         let sheet = sheet
                             .map(|sheet| {
                                 before
@@ -1932,6 +1936,7 @@ pub(crate) fn prepare(
                             .document(*doc)
                             .cloned()
                             .ok_or_else(|| invalid("This view document no longer exists"))?;
+                        check_suggested(&document.view, document.schema, body)?;
                         document.body = encode_document(body)?;
                         part.clone().with_document(document)
                     }
@@ -2352,6 +2357,29 @@ fn save_scenario(
     });
     edits.push(CellEdit::Scenarios { sheet: id, records: Some(records) });
     Ok(ModelPropertyDiff::AddedScenario { scenario: scenario.clone(), values })
+}
+
+/// Whether a view document belongs to what the workbook suggests of its window: the arrangement, or a view of
+/// the workbook's own. There is one of each.
+fn suggests(tag: &str) -> bool {
+    tag == calc_skin::Arrangement::DOCUMENT || tag.starts_with("custom.")
+}
+
+/// Nothing goes into the file that a recipient could not read. Whether they have what it names is seen there.
+fn check_suggested(tag: &str, schema: u32, body: &serde_json::Value) -> Result<(), Refusal> {
+    if !suggests(tag) {
+        return Ok(());
+    }
+    if schema != 1 {
+        return Err(invalid(format!("{tag} · A later version of DNA Calc wrote this document")));
+    }
+    let read = |error: serde_json::Error| invalid(format!("{tag} · {error}"));
+    if tag == calc_skin::Arrangement::DOCUMENT {
+        <calc_skin::Arrangement as serde::Deserialize>::deserialize(body).map_err(read)?;
+    } else if <calc_skin::ViewManifest as serde::Deserialize>::deserialize(body).map_err(read)?.id.0 != tag {
+        return Err(invalid(format!("{tag} · The document holds another view")));
+    }
+    Ok(())
 }
 
 fn encode_document(body: &serde_json::Value) -> Result<String, Refusal> {
