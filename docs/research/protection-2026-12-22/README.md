@@ -126,7 +126,8 @@ changed." with OK. A click still activates a sheet.
 | Enter | next unlocked cell | one row down, also to a locked cell |
 | `Application.Goto` to a locked cell | error 1004 | error 1004, for an unlocked cell too |
 
-Clicks were checked on an unprotected sheet first. Typing in a locked cell shows "The cell or chart you're trying to change is on
+Protecting with "Select locked cells" off moves the selection from a locked cell (A7) to the first unlocked one (B2). With both off it
+stays on A7. The clicks were also checked with both items on, where they select any cell. Typing in a locked cell shows "The cell or chart you're trying to change is on
 a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password." with OK.
 
 **Not answered**
