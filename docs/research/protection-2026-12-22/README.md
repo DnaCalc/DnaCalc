@@ -72,3 +72,67 @@ Excel 16.0.20625, 2026-12-22, new workbooks and made-up passwords.
 | 1, 2, Ctrl+Z, Protect Sheet, Ctrl+Y | the redo is gone; the cell stays empty and a window came up (text not recorded) |
 
 Neither command warns that it cannot be undone, and neither puts an item of its own in the list.
+
+## Answers, part 2
+
+Asked by keys and mouse messages on new workbooks. `dialogs.json` holds the first run. The pictures are in the project's files:
+excel-protection-dialogs-16.0.20625.zip. An underlined letter is marked with & here.
+
+**Protect Sheet.** Title "Protect Sheet"; "&Password to unprotect sheet:" with the caret in it; "Protect worksheet and
+&contents of locked cells", checked; "Allow all users of this worksheet to:" with this list, the first two checked: Select
+&locked cells, Select &unlocked cells, &Format cells, For&mat columns, Format &rows, &Insert columns, I&nsert rows, Insert
+&hyperlinks, &Delete columns, Delete ro&ws, &Sort, Use &AutoFilter, Use Pi&votTable and PivotChart, Edit o&bjects, &Edit
+scenarios; OK (default) and Cancel. Check the letters in the pictures before relying on one. Tab goes password, contents,
+the list as one stop (arrows, Home and End inside it), OK, Cancel, password.
+
+- With "contents" off, OK is grey. With nothing allowed, OK protects: neither kind of cell can be selected.
+- With a password: "Confirm Password", "&Reenter password to proceed.", "Sheet protection helps prevent accidental edits.", a link
+  "Learn More", OK, Cancel. A different one: "Confirmation password is not identical." with OK. Protect Sheet then
+  comes back with its password and checks still filled in.
+- The checks belong to the sheet. Another sheet shows the first two checked; the same sheet, once unprotected, shows
+  its own last choice.
+
+**Protect Workbook.** Title "Protect Structure and Windows"; "&Password (optional):" with the caret; "Protect workbook for":
+"&Structure", checked, and "Windows", grey and not checked; OK, Cancel. Tab goes password, Structure, OK, Cancel. With Structure
+off, OK is grey. "Confirm Password" here says: "Caution: If you lose or forget the password, it cannot be recovered. It is
+advisable to keep a list of passwords and their corresponding workbook and sheet names in a safe place.  (Remember that
+passwords are case-sensitive.)". A different password gives the same message as above, and the first dialog comes back
+with its password selected.
+
+**Unprotect.** "Unprotect Sheet" and "Unprotect Workbook": "&Password:", OK, Cancel. A wrong password: "The password you supplied
+is not correct. Verify that the CAPS LOCK key is off and be sure to use the correct capitalization." After OK no dialog
+stays open and the protection is unchanged. Without a password the command unprotects at once.
+
+**Menus and tabs**
+
+| | Sheet tab's menu |
+|---|---|
+| Nothing protected | &Insert..., &Delete, &Rename, &Move or Copy..., &View Code, &Protect Sheet..., Tab Color, &Hide, &Unhide..., &Select All Sheets, &Link to this Sheet |
+| Sheet protected | "Un&protect Sheet..." in place of "&Protect Sheet..." |
+| Structure protected | grey: Insert, Delete, Rename, Move or Copy, Tab Color, Hide, Unhide |
+| Two sheets grouped | "&Protect Sheet..." is grey, as is the ribbon's command; "U&ngroup Sheets" in place of the link |
+
+With the structure protected, the + button is grey, and a double-click on a tab shows "Workbook is protected and cannot be
+changed." with OK. A click still activates a sheet.
+
+**Selecting on a protected sheet**, B2 and D4 unlocked:
+
+| | Select locked cells off | Both Select items off |
+|---|---|---|
+| Click on a locked cell | nothing | nothing |
+| Click on an unlocked cell | selects it | nothing |
+| Arrow keys | go to the next unlocked cell | nothing |
+| Tab | next unlocked cell | next unlocked cell |
+| Enter | next unlocked cell | one row down, also to a locked cell |
+| `Application.Goto` to a locked cell | error 1004 | error 1004, for an unlocked cell too |
+
+Clicks were checked on an unprotected sheet first. Typing in a locked cell shows "The cell or chart you're trying to change is on
+a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password." with OK.
+
+**Not answered**
+
+- The button texts in Review: the ribbon could not be read there. Excel's command labels stay "Protect Sheet..." and "Protect Workbook...".
+- Dragging a tab: the messages did not move a tab on an unprotected book either.
+- The Name Box; only `Application.Goto` was asked.
+- The window after Ctrl+Y in part 3 was "Save your changes to this file?". With nothing to redo, Ctrl+Y may repeat a command;
+  don't copy it from this.
