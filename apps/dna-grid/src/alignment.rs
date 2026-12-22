@@ -1,7 +1,7 @@
 //! Text placement in the worksheet. Keep the unabridged text in the workbook projection.
-use super::merged;
+use super::{css_text::CssText, merged};
 use calc_skin::grid::{Area, Key};
-use calc_skin::{HorizontalAlignment as H, Provenance, RawValue, UnderlineStyle, VerticalAlignment as V, WorkbookCell};
+use calc_skin::{CellAlignment, CellFace, HorizontalAlignment as H, Provenance, RawValue, UnderlineStyle, VerticalAlignment as V, WorkbookCell};
 use dna_formula_ui::formula_field::caret_at_pointer;
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
@@ -92,6 +92,11 @@ pub(super) fn across_text(
     .into_any()
 }
 
+/// The width of `steps` of indent: Excel's step is nine pixels at 100% (16.0.20625, 96 DPI).
+pub(super) fn indent(steps: u16, scale: f64) -> Option<String> {
+    (steps > 0).then(|| format!("{}px", 9. * f64::from(steps) * scale))
+}
+
 /// The space that text wider than its cell takes beside it: over the empty cells on each side, up to the first
 /// one with content, a merge or the edge of the pane.
 #[derive(Debug, PartialEq)]
@@ -104,8 +109,7 @@ pub(super) struct Overflow {
     right_lines: Vec<f64>,
 }
 
-/// At least the width of `text`, so that text which fits is left alone. The em is twice the Normal digit
-/// (`workbook.css`), and the shares are above those of the worksheet faces.
+/// At least the width of `text`, so that text which fits is left alone. The shares are above those of the worksheet faces.
 fn widest(text: &str, em: f64) -> f64 {
     text.chars().map(|ch| match ch {
         'm' | 'w' | 'M' | 'W' | '@' | '%' => 1.1,
@@ -115,13 +119,18 @@ fn widest(text: &str, em: f64) -> f64 {
     }).sum::<f64>() * em
 }
 
+/// Text made of figures, which the worksheet draws with Excel's whole-pixel digits, as it draws numbers.
+pub(super) fn figures(text: &str) -> bool {
+    text.bytes().any(|b| b.is_ascii_digit()) && text.chars().all(|c| c.is_ascii_digit() || " \u{a0}\u{202f}.,:/+-()%E".contains(c))
+}
+
 fn empty(cell: &WorkbookCell) -> bool {
     cell.input.is_empty() && matches!(cell.shown.value, RawValue::Blank)
 }
 
 /// A fill or a border of either cell beside a gridline is drawn over the text's own paper.
 fn plain(cell: &WorkbookCell) -> bool {
-    cell.display_fill().is_none() && cell.borders.left.is_none() && cell.borders.right.is_none()
+    cell.display_fill().is_none() && cell.fill_art.is_none() && cell.borders.left.is_none() && cell.borders.right.is_none()
 }
 
 /// Where unwrapped text wider than its cell is drawn. `None` when the cell's own clip draws it right: the text
@@ -195,6 +204,11 @@ impl Overflow {
     }
 }
 
+/// The height in pixels of the font text is drawn in.
+pub(super) fn em(face: Option<&CellFace>, scale: f64) -> f64 {
+    face.map_or(15. * scale, |face| face.pixels(scale))
+}
+
 /// How many columns left of the drawn ones are read for text that reaches into them.
 pub(super) const BESIDE: u32 = 32;
 
@@ -259,16 +273,18 @@ pub(super) fn incoming(
     source: &WorkbookCell,
     landing: &Landing,
     merges: &[Area],
-    em: f64,
+    normal: Option<&CellFace>,
+    scale: f64,
     height: f64,
     indented: bool,
     ink: Option<String>,
     width: impl Fn(u32) -> f64,
 ) -> Option<AnyView> {
+    let em = em(source.face.as_deref().or(normal), scale);
     let Incoming { reach, distance, room } = reaching(source, landing, merges, em, &width)?;
     let align = horizontal(source.alignment.horizontal, Some(&source.shown.value));
     let own = width(source.at.3);
-    let indent = u32::from(source.alignment.indent) * 3;
+    let indent = indent(source.alignment.indent, scale).unwrap_or_else(|| "0px".into());
     let font = source.font_effects;
     let double = matches!(font.underline, Some(UnderlineStyle::Double | UnderlineStyle::DoubleAccounting));
     let class = [
@@ -285,11 +301,16 @@ pub(super) fn incoming(
     ].concat();
     let start = match align {
         H::Center => format!("{}px", own / 2. - distance),
-        _ => format!("calc(var(--dna-gap-1) + {indent}ch - {distance}px)"),
+        _ => format!("calc(var(--dna-gap-1) + {indent} - {distance}px)"),
     };
-    let paper = room.paper(align, own).map(|paper| if indent > 0 {
-        paper.replace("var(--dna-cell-indent, 0px)", &format!("{indent}ch"))
-    } else { paper });
+    let paper = room.paper(align, own).map(|paper| paper.replace("var(--dna-cell-indent, 0px)", &indent));
+    let style = CssText::of([
+        ("margin-left", Some(start)),
+        ("transform", (align == H::Center).then(|| "translateX(-50%)".to_owned())),
+        ("background", paper),
+    ]).and(source.face.as_deref().or(normal).map(|face| format!(
+        "{};font-family:var(--dna-cell-family);font-size:var(--dna-cell-size);font-size-adjust:var(--dna-cell-adjust);",
+        face.css(scale, None))));
     Some(view! {
         <span class=class aria-hidden="true"
             style:align-items=match source.alignment.vertical {
@@ -298,11 +319,60 @@ pub(super) fn incoming(
             style:color=ink
             style:margin-left=if indented { "calc(-1 * var(--dna-gap-1) - var(--dna-cell-indent, 0px))" } else { "calc(-1 * var(--dna-gap-1))" }
             style:width=format!("{reach}px") style:height=format!("{}px", (height - 1.).max(0.))>
-            <span data-text=source.text.clone() style:margin-left=start
-                style:transform=(align == H::Center).then_some("translateX(-50%)")
-                style:background=paper></span>
+            <span style=style data-text=source.text.clone()></span>
         </span>
     }.into_any())
+}
+
+/// The classes of a cell with turned or stacked text. Turned text goes on over an empty cell beside it.
+pub(super) fn turned_class(key: Key, align: CellAlignment, merged: bool, cells: &BTreeMap<Key, &WorkbookCell>) -> &'static str {
+    let beside = if align.rotation > 0 { Some(key.3 + 1) } else { key.3.checked_sub(1) };
+    let open = beside.is_none_or(|column| cells.get(&Key(key.0, key.1, key.2, column)).is_none_or(|cell| empty(cell) && plain(cell)));
+    if align.rotation != CellAlignment::STACKED && !merged && open { "dna-turned dna-turned-over " } else { "dna-turned " }
+}
+
+/// Text at an angle, or its letters stacked. Excel places the box around the turned line where the alignment says,
+/// and general alignment starts a rising line at the left and ends a falling one at the right.
+pub(super) fn turned_text(text: String, align: CellAlignment, stale: bool, strike: Option<&'static str>) -> AnyView {
+    let stacked = align.rotation == CellAlignment::STACKED;
+    let horizontal = match align.horizontal {
+        H::Left | H::Fill | H::Justify => H::Left,
+        H::Right => H::Right,
+        H::General if !stacked && align.rotation > 0 => H::Left,
+        H::General if !stacked => H::Right,
+        _ => H::Center,
+    };
+    let style = CssText::of(turn(align.rotation, horizontal, align.vertical).into_iter().map(|(name, value)| (name, Some(value))))
+        .and(strike.map(|line| format!("text-decoration-line:{line};")));
+    view! {
+        <span class="dna-turned-text" class:dna-stacked-text=stacked class:dna-stale-text=stale style=style>{text}</span>
+    }.into_any()
+}
+
+/// The place and transform of a turned line, from its lower left corner. Percentages in a transform count the line's
+/// own length, which is only known when it is drawn; sliding along the turned line by a share of its length and back
+/// across gives every offset that depends on it.
+fn turn(rotation: i16, horizontal: H, vertical: V) -> [(&'static str, String); 3] {
+    // How far along each side of the cell the box lies: 0 at the left or bottom, 1 at the right or top.
+    let across = match horizontal { H::Left => 0., H::Right => 1., _ => 0.5 };
+    let up = match vertical { V::Bottom => 0., V::Center | V::Distributed => 0.5, V::Top | V::Justify => 1. };
+    let place = [("left", format!("{}%", 100. * across)), ("bottom", format!("{}%", 100. * up))];
+    let [left, bottom] = place;
+    let number = |value: f64| (value * 10_000.).round() / 10_000. + 0.;
+    if rotation == CellAlignment::STACKED {
+        return [left, bottom, ("transform", format!("translate({}%,{}%)", -100. * across, 100. * up))];
+    }
+    let (sin, cos) = f64::from(rotation.abs()).to_radians().sin_cos();
+    // The turned box is `length * cos + line * sin` wide and `length * sin + line * cos` high.
+    let (slide, line_x, line_y) = if rotation > 0 {
+        (-up, sin * (1. - across), cos * up)
+    } else {
+        (up - 1., -sin * across, cos * up)
+    };
+    let length_x = -across * cos - slide * cos;
+    let line = |share: f64| format!("calc(var(--dna-cell-line,20px)*{})", number(share));
+    [left, bottom, ("transform", format!("translateX({}%) translate({},{}) rotate({}deg) translateX({}%)",
+        number(100. * length_x), line(line_x), line(line_y), -rotation, number(100. * slide)))]
 }
 
 /// The cell on an earlier printed page whose text goes on at `at`. Columns that are not printed end the text.
@@ -334,7 +404,7 @@ fn reaching(source: &WorkbookCell, landing: &Landing, merges: &[Area], em: f64, 
     let need = widest(&source.text, em);
     let end = match horizontal(source.alignment.horizontal, Some(&source.shown.value)) {
         H::Center => (own + need) / 2.,
-        _ => need + f64::from(source.alignment.indent) * 3. * em / 2. + 9.,
+        _ => need + f64::from(source.alignment.indent) * em + 9.,
     } - distance;
     if end <= 0. {
         return None;
@@ -515,6 +585,8 @@ pub(super) fn fitted(
                 let style = web_sys::HtmlElement::style(&span);
                 let pitch = fit.mask_pitch().min(content / shown.len() as f64);
                 let _ = style.set_property("font-family", "monospace");
+                // The other font's baseline must not make the row taller.
+                let _ = style.set_property("line-height", "0");
                 let _ = style.set_property("font-size", &format!("{}px", 2. * pitch));
             }
             displayed.set(shown);
@@ -534,10 +606,10 @@ pub(super) fn fitted(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn blank(at: Key) -> WorkbookCell {
+    pub(crate) fn blank(at: Key) -> WorkbookCell {
         WorkbookCell {
             at,
             input: String::new(),
@@ -554,8 +626,10 @@ mod tests {
             general_number: false,
             wrap_text: false,
             font_effects: Default::default(),
+            face: None,
             font_color: None,
             solid_fill: None,
+            fill_art: None,
             conditional_fill: None,
             pivot_reference: None,
             hyperlink: None,
@@ -760,4 +834,41 @@ mod tests {
         }
     }
 
+
+    /// Where the corners of the turned line's box lie, from the transform's own terms.
+    fn turned_box(rotation: i16, horizontal: H, vertical: V, (length, line): (f64, f64), (width, height): (f64, f64)) -> [f64; 4] {
+        let [(_, left), (_, bottom), (_, transform)] = turn(rotation, horizontal, vertical);
+        let share = |text: &str| text.trim_end_matches('%').parse::<f64>().unwrap() / 100.;
+        let numbers: Vec<f64> = transform.replace("var(--dna-cell-line,20px)", "")
+            .split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-')).filter_map(|part| part.parse().ok()).collect();
+        let [length_x, line_x, line_y, turn, slide] = numbers[..] else { panic!("{transform}") };
+        let (sin, cos) = turn.to_radians().sin_cos();
+        let origin = (share(&left) * width + length_x / 100. * length + line_x * line, share(&bottom) * height - line_y * line);
+        let corners = [(0., 0.), (length, 0.), (0., -line), (length, -line)].map(|(x, y)| {
+            let x = x + slide / 100. * length;
+            (origin.0 + x * cos - y * sin, origin.1 - (x * sin + y * cos))
+        });
+        let ends = |values: [f64; 4]| (values.into_iter().fold(f64::MAX, f64::min), values.into_iter().fold(f64::MIN, f64::max));
+        let ((left, right), (bottom, top)) = (ends(corners.map(|c| c.0)), ends(corners.map(|c| c.1)));
+        [left, right, bottom, top].map(|value| (value * 100.).round() / 100. + 0.)
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_turned_line_keeps_its_whole_box_at_the_aligned_side() {
+        for rotation in [90, 45, 30, -30, -45, -90] {
+            let (sin, cos) = f64::from(rotation as i16).abs().to_radians().sin_cos();
+            let (wide, high) = (60. * cos + 20. * sin, 60. * sin + 20. * cos);
+            for (horizontal, across) in [(H::Left, 0.), (H::Center, 0.5), (H::Right, 1.)] {
+                for (vertical, up) in [(V::Bottom, 0.), (V::Center, 0.5), (V::Top, 1.)] {
+                    let left = across * (100. - wide);
+                    let bottom = up * (90. - high);
+                    let expected = [left, left + wide, bottom, bottom + high];
+                    let found = turned_box(rotation, horizontal, vertical, (60., 20.), (100., 90.));
+                    assert!(found.iter().zip(expected).all(|(a, b)| (a - b).abs() < 0.05),
+                        "{rotation} {horizontal:?} {vertical:?}: {found:?}, not {expected:?}");
+                }
+            }
+        }
+    }
 }

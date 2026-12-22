@@ -412,12 +412,7 @@ impl WorkbookAutomation {
                 Self::sheet_command(session, Some(sheet), SheetChange::SetVisibility(visibility))?;
             Self::settle(session, progress, call)?;
             if was_active && let Some(next_sheet) = replacement {
-                let selection = session
-                    .remembered_selection(next_sheet)
-                    .unwrap_or_else(|| {
-                        let a1 = CellKey::new(next_sheet, 1, 1).expect("A1 is valid");
-                        crate::Selection::cell(a1)
-                    });
+                let selection = session.selection_on(next_sheet);
                 self.select_announced(session, selection);
             }
             self.context_changed(session);
@@ -518,21 +513,12 @@ impl WorkbookAutomation {
         })
     }
 
-    /// Makes `sheet` the active sheet with the selection it last held (A1 when it never held one).
+    /// Makes `sheet` the active sheet with the selection it last held, else the one it was saved with.
     fn activate_moved(&self, session: &mut HostSession, sheet: SheetId) -> Result<(), AutoError> {
         if Self::session_active_sheet(session) == Some(sheet) {
             return Ok(());
         }
-        let selection = match session.remembered_selection(sheet) {
-            Some(kept) => kept.clone(),
-            None => {
-                let a1 = CellKey::new(sheet, 1, 1).map_err(|_| geometry::type_mismatch())?;
-                crate::Selection {
-                    active: Some(a1),
-                    areas: vec![calc_value::GridArea::cell(a1)],
-                }
-            }
-        };
+        let selection = session.selection_on(sheet);
         let receipt =
             self.select_announced(session, selection);
         match receipt.error {
