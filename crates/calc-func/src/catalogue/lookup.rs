@@ -1916,7 +1916,7 @@ fn index(
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(INDEX, services);
-    Site::finish(indexed(&site, arguments))
+    Site::finish(indexed(&site, arguments, services.whole_arrays()))
 }
 
 /// An index argument: the number it gives, 0 when omitted or blank.
@@ -1928,7 +1928,7 @@ fn selector(site: &Site<'_>, index: usize, value: Option<&CalcValue>) -> Step<f6
     }
 }
 
-fn indexed(site: &Site<'_>, arguments: &[CalcValue]) -> Step<CalcValue> {
+fn indexed(site: &Site<'_>, arguments: &[CalcValue], whole: bool) -> Step<CalcValue> {
     let source = &arguments[0];
     match source.core_ref() {
         // A LAMBDA is a single value (Excel 16.0.20625, grid 2026-12-16:
@@ -2048,22 +2048,23 @@ fn indexed(site: &Site<'_>, arguments: &[CalcValue]) -> Step<CalcValue> {
                 ReferenceLike::area(selected)
             })
         }
-        Grid::Array(array) => select(array, row, column),
+        Grid::Array(array) => select(array, row, column, whole),
         // Excel 20625 (dc-mlhgn): a zero selector keeps even a scalar
-        // source as a whole row or column. SUM ignores text in it and N
-        // gives #VALUE!, while TYPE still reports the element's type.
-        Grid::One(value) if row == 0 || column == 0 => CalcValue::array(
-            CalcArray::from_rows(vec![vec![value.clone()]])
-                .expect("one cell")
-                .boxed(),
-        ),
+        // source as a whole row or column: SUM ignores text in it, and N
+        // gives #VALUE!. An array formula reads it as an array of one
+        // element (Excel 16.0.20625, eval1 q16: `=LET(z,{1;2}*1,N(INDEX(5,0,0)))` 5).
+        Grid::One(value) if row == 0 || column == 0 => {
+            let array = CalcArray::from_scalar(value.clone());
+            CalcValue::array(if whole { array } else { array.boxed() })
+        }
         Grid::One(value) => value.clone(),
     })
 }
 
 /// The element at 1-based `row` and `column` of an array, or, where either is 0, the array of
-/// every row or column it selects.
-fn select(array: &CalcArray, row: u64, column: u64) -> CalcValue {
+/// every row or column it selects. An array a cell holds is a box, or, where the call reads arrays
+/// `whole` ([`EvalServices::whole_arrays`]), the array it is.
+fn select(array: &CalcArray, row: u64, column: u64, whole: bool) -> CalcValue {
     let shape = array.shape();
     if row > 0 && column > 0 {
         let value = array
@@ -2071,10 +2072,8 @@ fn select(array: &CalcArray, row: u64, column: u64) -> CalcValue {
             .expect("an element of the array");
         return match value.core_ref() {
             CoreRef::Missing => CalcValue::empty(),
-            // Excel shows the first element of an identity or literal group array. An array a
-            // group LAMBDA computes with an operator, TRANSPOSE or FILTER can spill (dc-h9u).
-            CoreRef::Array(held) if value.callable_value().is_none() => {
-                CalcValue::array(held.clone().indexed_from_cell())
+            CoreRef::Array(held) if value.callable_value().is_none() && !whole => {
+                CalcValue::array(held.clone().boxed())
             }
             _ => value.clone(),
         };

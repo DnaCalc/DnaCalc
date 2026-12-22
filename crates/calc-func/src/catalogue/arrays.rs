@@ -293,25 +293,21 @@ fn filter(site: &Site<'_>, args: &[CalcValue], services: &mut EvalServices<'_>) 
             result(site, k::made_array(rows.len(), cols.len(), cells))
         }
         None if args.get(2).is_none_or(CalcValue::is_missing) => fail(WorksheetErrorCode::Calc),
-        // The fallback is given back as it came, but an array taken out of a group's cell is given
-        // on as one value ([`CalcArray::given_as_one_value`]): it spills, and a function reads its
-        // first element (Excel 16.0.20625, sweep280 money r9 FB3:
-        // `=FILTER({1;2},{0;0},INDEX(GROUPBY({"a";"b"},{1;3},LAMBDA(x,{7,8}),0,0),1,2))` spills
-        // 7, 8, its ROWS and COLUMNS are 1 and its SUM 7). Whether INDEX spills a group's FILTER
-        // result follows its arguments (calc-fml):
-        // LAMBDA(x,FILTER(x,x<0,{7,8})) spills 7, 8 (dc-h9u.2), LAMBDA(x,FILTER({1,2},{0,0},
-        // {7,8})) and LAMBDA(x,FILTER({7,8},{1,1})) show 7 (GB3).
+        // The fallback is given back as it came, but in an ordinary formula an array taken out of a
+        // group's cell gives the one value it is read as ([`CalcArray::boxed`]; Excel 16.0.20625,
+        // sweep280 money r9 FB3, b standing for the box {7,8}: `=SUM(FILTER({1;2},{0;0},b))` is 7,
+        // its ROWS and COLUMNS 1, while `=FILTER({1;2},{0;0},b)`, an array formula, spills 7, 8),
+        // and so does a reference a group's cell holds ([`CalcValue::group_cell_reference`]; GB2:
+        // with g = GROUPBY({"a";"b"},{1;3},LAMBDA(x,A1:A2),0,0),
+        // `=LET(f,FILTER({1;2},{0;0},INDEX(g,1,2)),ROWS(f)&"x"&COLUMNS(f)&"s"&SUM(f))` is "1x1s7").
         None => {
-            // So is a reference a group's cell holds ([`CalcValue::group_cell_reference`]), as its
-            // values (sweep280 money r9 GB2: with g = GROUPBY({"a";"b"},{1;3},LAMBDA(x,A1:A2),0,0),
-            // `=LET(f,FILTER({1;2},{0;0},INDEX(g,1,2)),ROWS(f)&"x"&COLUMNS(f)&"s"&SUM(f))` is "1x1s7").
-            let group_reference = args[2].is_group_cell_reference();
+            let group_reference = args[2].is_group_cell_reference() && !services.whole_arrays();
             let fallback = kit::as_result(site, args, 2, services)?;
             Ok(match fallback.core_ref() {
                 CoreRef::Array(array)
                     if (array.is_boxed() || group_reference) && fallback.callable_value().is_none() =>
                 {
-                    CalcValue::array(array.clone().given_as_one_value(services.one_value_made()))
+                    array.get(0, 0).expect("a non-empty array").clone()
                 }
                 _ => fallback,
             })

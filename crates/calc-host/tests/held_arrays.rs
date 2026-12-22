@@ -458,7 +458,8 @@ fn check_answers(answers: &str) {
 }
 
 /// Arrays of one element stay arrays, GROUPBY and PIVOTBY take their arguments and work their groups
-/// in Excel's order, and an array given on as one value is read as Excel reads it (dc-eq4wc).
+/// in Excel's order, and an array held in a group's cell is read whole in an array formula and as one value in
+/// an ordinary one (dc-eq4wc).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_eq4wc__formulas_that_depend_on_the_evaluator_give_excels_answer() {

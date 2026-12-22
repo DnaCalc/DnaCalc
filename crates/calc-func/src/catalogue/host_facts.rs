@@ -582,20 +582,7 @@ fn transpose(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
     let transposed = (0..shape.cols)
         .map(|c| (0..shape.rows).map(|r| array.get(r, c).expect("a cell").clone()).collect())
         .collect();
-    // Whether INDEX spills the result out of a GROUPBY cell is decided by the operand the formula
-    // writes, not by the value: calc-fml marks the array built from a reference operand
-    // (`Instruction::NewArray`) and passes on the mark of an array given. TRANSPOSE called as a
-    // function value marks nothing (Excel 16.0.20625, sweep280 money r10 X6:
-    // `LAMBDA(x,LET(f,TRANSPOSE,f(A1:A2)))` shows 5 where `LAMBDA(x,TRANSPOSE(A1:A2))` spills).
-    // An array taken out of a group's cell is turned and given on as one value, as FILTER gives
-    // it back ([`CalcArray::given_as_one_value`]; Excel 16.0.20625, sweep280 money r9 FB3: with b
-    // INDEX(GROUPBY({"a";"b"},{1;3},LAMBDA(x,{7,8}),0,0),1,2), `=TRANSPOSE(b)` spills 7;8 and
-    // `=ROWS(TRANSPOSE(b))` is 1). A reference a group's cell holds reaches TRANSPOSE already as
-    // its values given on as one value (calc-fml `Run::admit`), and calc-fml works TRANSPOSE out
-    // over both faces of that, as over any such array (sweep280 lookup r12 A14, whole r15 ix2).
-    let boxed = array.is_boxed();
     CalcArray::from_rows(transposed)
-        .map(|turned| if boxed { turned.given_as_one_value(sv.one_value_made()) } else { turned })
         .map(CalcValue::array)
         .ok_or_else(|| site.not_modelled(None))
 }

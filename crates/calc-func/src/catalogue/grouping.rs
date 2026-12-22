@@ -725,7 +725,7 @@ fn aggregate(
         return Ok(CalcValue::error(W::Calc));
     }
     Ok(match result.core_ref() {
-        CoreRef::Array(array) => CalcValue::array(array.clone().held_in_group_cell()),
+        CoreRef::Array(array) => CalcValue::array(array.clone().ordinary()),
         CoreRef::Reference(reference) => CalcValue::group_cell_reference(reference.clone()),
         CoreRef::Missing => CalcValue::empty(),
         _ => result,

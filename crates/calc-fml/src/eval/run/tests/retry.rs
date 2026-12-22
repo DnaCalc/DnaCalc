@@ -376,7 +376,7 @@ const CASES: &[(&str, bool)] = &[
     ("=MAP({1;2;3},B2:B4,RANDBETWEEN)", true),
     ("=REDUCE({1;2},HSTACK(LAMBDA(x,x+RAND()+B3)),MAP)", true),
     ("=BYROW(B1:C4,SUM)", true),
-    // A LAMBDA over an array given on as one value runs twice.
+    // A LAMBDA over an array held in a group's cell.
     (
         "=LET(t,TRANSPOSE(INDEX(GROUPBY({\"m\";\"n\"},{4;6},LAMBDA(x,{6,1,8}),0,0),1,2)),LAMBDA(v,SUM(v)+RAND()+B3)(t))",
         true,

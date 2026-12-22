@@ -449,6 +449,25 @@ fn d1_file_form__a_call_named_as_a_function_calls_the_function() {
     }
 }
 
+/// A range to add up, and the ranges of a second pair, repeat nothing: Excel's own files (AppVersion
+/// 16.0300, the workbooks among the fixtures of this repository) hold these as ordinary formulas,
+/// and an array of criteria as an array formula.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn d1_file_form__a_range_to_add_up_makes_no_array_formula() {
+    for (entered, dynamic) in [
+        ("SUMIF(A1:A3,1,B1:B3)", false),
+        ("SUMIFS(C1:C12,A1:A12,\">\"&F1,D1:D12,\">3\")", false),
+        ("AVERAGEIFS(C:C,B:B,\"c\",A:A,\">50\")", false),
+        ("COUNTIFS(B1:B3,\"x\",A1:A3,\">1\")", false),
+        ("SUMIFS(B1:B4,A1:A4,{\"North\",\"East\",\"Missing\"})", true),
+        ("SUMIFS(B1:B4,A1:A4,1,C1:C4,{1;2})", true),
+        ("COUNTIFS(B1:B3,\"x\",A1:A3,A1:A2)", true),
+    ] {
+        assert_eq!(form(entered, &[]).1, dynamic, "{entered}");
+    }
+}
+
 /// The save's prefix table is measured over every function Excel 16 knows; calc-func's
 /// file-prefix metadata covers the functions it catalogues. Every catalogued function's prefix
 /// agrees with what Excel stored for it in the measurement.

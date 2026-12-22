@@ -416,12 +416,6 @@ pub trait CallableInvoker {
         self.call_slice(callable, arguments)
     }
 
-    /// Whether a LAMBDA called since the last ask read an element marked
-    /// [`CalcValue::helper_element`] where one value is taken; asking clears it.
-    fn took_element_value(&mut self) -> bool {
-        false
-    }
-
     /// The value of the formula in `cell`, a criterion of a D function under a heading that names
     /// no field, for the record `record` (from 0) of `records`, the list's rows below its labels
     /// down to the sheet's last used row. Excel reads the formula as written for the first record:
@@ -467,7 +461,7 @@ pub struct EvalServices<'s> {
     conditional: Option<&'s mut dyn crate::ConditionalObserver>,
     lotus_evaluation: bool,
     float_status: Option<&'s crate::FloatStatus>,
-    one_values: Option<&'s crate::value::OneValueOrder>,
+    whole_arrays: bool,
 }
 
 impl<'s> EvalServices<'s> {
@@ -487,7 +481,7 @@ impl<'s> EvalServices<'s> {
             conditional: None,
             lotus_evaluation: false,
             float_status: None,
-            one_values: None,
+            whole_arrays: false,
         }
     }
 
@@ -506,7 +500,7 @@ impl<'s> EvalServices<'s> {
             conditional: None,
             lotus_evaluation: false,
             float_status: None,
-            one_values: None,
+            whole_arrays: false,
         }
     }
 
@@ -597,23 +591,18 @@ impl<'s> EvalServices<'s> {
         self.float_status
     }
 
-    /// These services in an evaluation whose arrays given on as one value take their places in
-    /// `order` ([`crate::value::OneValueOrder`]).
-    pub fn with_one_value_order(mut self, order: &'s crate::value::OneValueOrder) -> Self {
-        self.one_values = Some(order);
+    /// These services for a call in an array formula, or in a LAMBDA's body in any formula
+    /// ([`Self::whole_arrays`]).
+    pub fn with_whole_arrays(mut self, whole: bool) -> Self {
+        self.whole_arrays = whole;
         self
     }
 
-    /// The place an array given on as one value now takes in the evaluation's order; 0 where no
-    /// evaluation's order runs (made before any).
-    pub(crate) fn one_value_made(&self) -> u64 {
-        self.one_values.map_or(0, crate::value::OneValueOrder::next)
-    }
-
-    /// The place the next array given on as one value will take in the evaluation's order
-    /// ([`crate::value::CalcArray::made_since`]); where no order runs, one past every array made.
-    pub(crate) fn one_value_clock(&self) -> u64 {
-        self.one_values.map_or(1, crate::value::OneValueOrder::clock)
+    /// Whether the call reads an array held in a cell of an array as the array it is, as every call
+    /// of an array formula and of a LAMBDA's body does; an ordinary formula reads it as a legacy
+    /// formula reads a reference ([`crate::value::CalcArray::boxed`]).
+    pub(crate) fn whole_arrays(&self) -> bool {
+        self.whole_arrays
     }
 
     /// Whether the formula's sheet has the Lotus evaluation option.

@@ -313,14 +313,18 @@ pub fn lifts_only_array_constants(entry: DeclarationRef, index: usize) -> bool {
 /// the measured positions do not (Excel 16.0.20625, Formula2: WORKDAY.INTL(40000,5,E2:E3) and
 /// NETWORKDAYS.INTL(40000,40100,E2:E3) spill over the weekend, which answers #REF! for a 3-D
 /// reference where the dates answer #VALUE!; COUPDAYS's basis, #REF! as its frequency is, gives
-/// #VALUE! for a range as the frequency does).
+/// #VALUE! for a range as the frequency does), and a parameter that takes only a reference never
+/// does (Excel's files hold SUMIF(A1:A3,1,B1:B3) and SUMIFS with a second pair as ordinary formulas).
 pub fn file_form_lifts_range(entry: DeclarationRef, form: &crate::FunctionFileForm, index: usize) -> bool {
     let Some(last) = form.positions.len().checked_sub(1) else {
         return false;
     };
     let measured = form.positions[index.min(last)];
-    if index <= last || measured {
+    if index <= last {
         return measured;
+    }
+    if measured {
+        return entry.parameter(index).is_none_or(|parameter| parameter.class != ParameterClass::Reference);
     }
     let (three_d, max) = (entry.traits().three_d, entry.arity().max);
     value_slot(entry, index) && three_d.at(index, max) != three_d.at(last, max)

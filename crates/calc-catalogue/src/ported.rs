@@ -622,7 +622,7 @@ pub mod arrays {
     13 "TOROW" (1, 3) [R "array" ~ ArrayAtRoot + kept_references, V "ignore", V "scan_by_column"] traits value_error_references; three_d (Some(&[0]), None, Some(&[1, 2])); ;
     14 "WRAPROWS" (2, 3) [R "vector" ~ ArrayAtRoot + kept_references, V "wrap_count", V "pad_with"] traits value_error_references; three_d (None, None, Some(&[])); ;
     15 "WRAPCOLS" (2, 3) [R "vector" ~ ArrayAtRoot + kept_references, V "wrap_count", V "pad_with"] traits value_error_references; three_d (None, None, Some(&[])); ;
-    16 "EXPAND" (2, 4) [R "array" ~ ArrayAtRoot + kept_references, V "rows", V "columns", R "pad_with"] traits value_error_references; three_d (None, None, Some(&[])); ;
+    16 "EXPAND" (2, 4) [R "array" ~ ArrayAtRoot + kept_references, V "rows", V "columns", R "pad_with" ~ AggregateAtRoot] traits value_error_references; three_d (None, None, Some(&[])); ;
     }
 }
 

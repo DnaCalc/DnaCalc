@@ -47,6 +47,7 @@
 
 #![warn(missing_docs)]
 
+pub mod array_form;
 pub mod assist;
 pub mod eval;
 pub mod reference;
