@@ -15,6 +15,7 @@ use dna_kit::{
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast};
 use std::rc::Rc;
 
+mod arrangement;
 pub mod bridge;
 mod macros;
 mod proposals;
@@ -267,8 +268,14 @@ pub fn install_blocks(registry: &mut Registry) {
     strip::install_blocks(registry);
 }
 
-/// Registers the shell's defaults and then the view commands. Called before [`workbook`] draws.
+/// Registers the shell's defaults and then the view commands, for a window that nothing arranges but Default.
 pub fn install(registry: &Registry, session: Session) -> Chrome {
+    start(registry, session, dna_kit::arrange::Startup::default())
+}
+
+/// Registers the shell's defaults and then the view commands, and decides what the window offers. Called
+/// before [`workbook`] draws, so nothing that is not offered is ever on screen.
+pub fn start(registry: &Registry, session: Session, startup: dna_kit::arrange::Startup) -> Chrome {
     let views: Vec<Rc<dyn View>> = registry
         .views()
         .iter()
@@ -294,6 +301,8 @@ pub fn install(registry: &Registry, session: Session) -> Chrome {
     chrome.studio.install(session);
     registry.install_commands(session);
     view_requests::install(registry, session);
+    session.install(arrangement::commands(session));
+    registry.arrange(session, startup);
     chrome
 }
 
@@ -626,6 +635,7 @@ pub fn probe(session: Session) -> serde_json::Value {
         "stamp": session.stamp(),
         "active": session.active(),
         "view": session.view().0,
+        "arrangement": arrangement::probe(session),
         "mode": session.mode().label(),
         "formula": session.entry(),
         "draft": edit.map(|edit| edit.text),
@@ -770,8 +780,9 @@ fn keyboard_component(event: &leptos::ev::KeyboardEvent) -> Option<String> {
 /// The Deck button that opens and closes a panel.
 fn dock_button(session: Session, dock: &dna_kit::DockSpec) -> impl IntoView + use<> {
     let command = CommandId::from(dock.command.as_str());
+    let offered = dock.command.clone();
     view! {
-        <button type="button" data-command=dock.command.clone() title={
+        <button type="button" data-command=dock.command.clone() hidden=move || !session.offers_dock(&offered) title={
             let command = command.clone();
             move || {
                 session.mode();
@@ -930,8 +941,13 @@ pub fn workbook(
     let views = chrome.views;
     let docks: Vec<_> = registry.docks().collect();
     let dock_buttons = docks.iter().map(|dock| dock_button(session, dock)).collect_view();
-    let right_docks = docks.iter().map(|dock| (dock.mount)(session, DockSide::Right)).collect_view();
-    let bottom_docks = docks.iter().map(|dock| (dock.mount)(session, DockSide::Bottom)).collect_view();
+    let mount_docks = |side: DockSide| docks.iter().map(|dock| {
+        let (mount, command) = (StoredValue::new_local(dock.mount.clone()), dock.command.clone());
+        let offered = Memo::new(move |_| session.offers_dock(&command));
+        move || offered.get().then(|| mount.with_value(|mount| mount(session, side)))
+    }).collect_view();
+    let right_docks = mount_docks(DockSide::Right);
+    let bottom_docks = mount_docks(DockSide::Bottom);
     let on_stage = move || {
         let id = session.view();
         views.with_value(|views| views.iter().find(|view| view.spec().id == id).cloned())
@@ -955,7 +971,7 @@ pub fn workbook(
         let body = match (on_stage(), fit.get()) {
             (None, _) => {
                 locate.set_value(None);
-                view! { <p class="dna-book-declined">"This view is not installed."</p> }.into_any()
+                arrangement::nothing_opens(session)
             }
             (Some(_), None) => {
                 locate.set_value(None);
@@ -1052,7 +1068,7 @@ pub fn workbook(
         (editing, trying)
     });
     let workbook_key = move |event: leptos::ev::KeyboardEvent| {
-        if sheet_tab_menu.escape(&event) {
+        if untrack(|| arrangement::closed(session)) || sheet_tab_menu.escape(&event) {
             return;
         }
         let focus = focus_of(&event);
@@ -1093,14 +1109,15 @@ pub fn workbook(
         }
     });
     on_cleanup(move || stray_keys.remove());
-    let switcher = specs.iter().map(|spec| {
-        let id = spec.id.clone();
+    let titles: std::collections::BTreeMap<ViewId, &str> = specs.iter().map(|spec| (spec.id.clone(), spec.title)).collect();
+    let switcher = move || arrangement::choices(session).into_iter().map(|id| {
+        let title = titles.get(&id).map_or_else(|| id.0.clone(), |title| (*title).to_owned());
         let command = Invocation::of(CommandId::from(format!("view.{}", id.0).as_str()));
         let data = format!("view.{}", id.0);
         view! {
             <button type="button" class="dna-book-view" data-command=data
                 aria-pressed=move || (session.view() == id).to_string()
-                on:click=move |_| { let _ = session.run(&command); }>{spec.title}</button>
+                on:click=move |_| { let _ = session.run(&command); }>{title}</button>
         }
     }).collect_view();
 
@@ -1108,6 +1125,7 @@ pub fn workbook(
         <div class="dna-workbook" data-dnacalc="frame" node_ref=frame
             data-dna-theme=move || chrome.studio.theme()
             data-dna-density=move || chrome.studio.density()
+            data-closed=move || arrangement::closed(session).then_some("true")
             data-overtype=move || session.overtype().to_string()
             on:beforeinput=move |event: leptos::web_sys::InputEvent| {
                 if session.overtype() {
@@ -1134,6 +1152,7 @@ pub fn workbook(
                 {chrome.studio.banner(session)}
             </header>
             {dna_kit::recovery::bar(session)}
+            {arrangement::bar(session)}
             <nav class="dna-book-deck" aria-label="Workbook commands"
                 data-compact=move || chrome.studio.compact_deck().to_string()>
                 <div style:display=move || if chrome.deck_folded.get() { "none" } else { "contents" }>

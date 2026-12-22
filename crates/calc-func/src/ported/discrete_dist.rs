@@ -147,6 +147,11 @@ pub(crate) fn deviance_checked(x: f64, np: f64) -> R {
 }
 
 /// The binomial mass of `x` successes in `n` trials, `0 < p < 1` (Loader's saddle-point form).
+///
+/// The two end masses come first. Between them a probability below 2^-1026 is zero and so is the
+/// mass, also where `n p` is a normal number: BINOM.DIST.RANGE(60, 2^-1026 - 2^-1074, 1) is 0 and at
+/// 2^-1026 the mass; BINOM.DIST.RANGE(1, 2^-1074, 1) and BINOM.DIST(1, 1, 2^-1074, FALSE) are 2^-1074,
+/// the end mass (Excel 16.0.20625.20232, dc-51lkt).
 fn binom_mass(x: f64, n: f64, p: f64, q: f64) -> f64 {
     if x == 0.0 {
         if n == 0.0 {
@@ -157,11 +162,10 @@ fn binom_mass(x: f64, n: f64, p: f64, q: f64) -> f64 {
     if x == n {
         // With measured binary64 LN/EXP leaves, the R27 large-count readings
         // distinguish the stored PC64 product: all 300 numeric discriminants
-        // and 256 controls match that program. Private leaf boundaries stay open;
-        // 576 separately recorded #NUM domain answers remain unresolved.
+        // and 256 controls match that program. Private leaf boundaries stay open.
         return excel_exp(excel_x87_mul(n, excel_log(p)));
     }
-    if x < 0.0 || x > n {
+    if x < 0.0 || x > n || crate::catalogue::excel_hi16_zero(p) {
         return 0.0;
     }
     excel_exp_running(binom_exponent(x, n, p, q), &binom_normalizer(x, n, n - x))
@@ -384,9 +388,6 @@ pub fn binom_dist_kernel(number_s: f64, trials: f64, p: f64, cumulative: bool) -
     if number_s < 0.0 || trials < 0.0 {
         return Err(NUM);
     }
-    // A computed probability below 2^-1026 is zero (Excel 16.0.20625.20174, dc-0nrwp: the masses
-    // and the cumulative are p = 0's; from 2^-1026 the kernel's, #NUM! where n p is subnormal).
-    let p = if crate::catalogue::excel_hi16_zero(p) { 0.0 } else { p };
     let (k, n) = (number_s.trunc(), trials.trunc());
     // R28: the adjacent count operands below/at signed32's positive sentinel
     // distinguish admission before PMF/CDF and p=0/1 shortcuts. Fractional
@@ -472,12 +473,12 @@ fn end_mass_tail(tail: f64) -> R {
 /// `BINOM.DIST.RANGE(trials, probability_s, number_s, [number_s2])`.
 pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Option<f64>) -> R {
     use crate::ported::beta_gamma_stats_family::flush_subnormal;
-    // With one count a computed probability below 2^-1026 is zero (dc-0nrwp), as in BINOM.DIST;
-    // with two counts it is not: (60, p, 0, 2) is #NUM! where 60 p is subnormal (p = 2^-1074 and
-    // 2^-1054, the probes S!Z85 and S!Z86) and 1 where it is not (2^-1027, 2^-1026 - 2^-1074), as
-    // the kernel answers (Excel 16.0.20625.20174; money r8 BETA-FRESH). With one count it is still
-    // not BINOM.DIST: (5, 1, 0) is 0 where BINOM.DIST(0, 5, 1, FALSE) is #NUM! (sweep280 cfr2 T04).
-    let p = if number_s2.is_none() && crate::catalogue::excel_hi16_zero(p) { 0.0 } else { p };
+    // The second count is the first when it is left out; nothing else tells the two forms apart.
+    // One count is [`binom_mass`], but not BINOM.DIST: (5, 1, 0) is 0 where BINOM.DIST(0, 5, 1, FALSE) is
+    // #NUM! (sweep280 cfr2 T04).
+    // Two counts take the tails of [`binom_cumulative`], which do not read a probability below 2^-1026 as
+    // zero: (60, p, 0, 2) and BINOM.DIST(2, 60, p, TRUE) are #NUM! at p = 2^-1074 and 2^-1054 and 1 at
+    // 2^-1027 and 2^-1026 - 2^-1074 (Excel 16.0.20625.20232, dc-51lkt).
     if trials < 0.0 || number_s < 0.0 || number_s2.is_some_and(|value| value < 0.0) {
         return Err(NUM);
     }
@@ -511,7 +512,7 @@ pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Op
     if s > 0.0 && q == 1.0 {
         return Ok(0.0);
     }
-    // Live: the difference of the two tails on 383 of 421 rows, against 20 for the sum of masses.
+    // The answer is the difference of two tails, `from - less`.
     let lower = if s == 0.0 {
         0.0
     } else if s == 1.0 {
@@ -519,15 +520,13 @@ pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Op
     } else {
         binom_cumulative(s - 1.0, n, p, q)
     };
-    let difference = if lower > 0.9 {
+    let (from, less) = if lower > 0.9 {
         // Beyond a cumulative of 0.9 at s - 1 Excel subtracts the two upper tails: above 0 the
         // complement of the mass at zero, -EXPM1(n * LN(q)) with the product x87-stored and the spilled
         // EXPM1 (fz10, dc-j9k.763: it is not on the 2^-53 grid a difference of two stored tails gives),
         // above n - 1 the top tail, and between them the public BETA.DIST(p, k + 1, n - k, TRUE)
-        // (Touchstone 20625: 1,253 of 1,253 rows). When this was measured, 7 of 4,000 fresh rows with
-        // s = 1 and 3 of 6,000 random ones still differed (fz10, rows not kept); after the later
-        // kernel work 330 fresh rows (n, p, 1, s2) in this regime all agree (Excel 16.0.20625,
-        // sweep280 dist r9 BRS9, BRS9b, BRS9c).
+        // (Touchstone 20625: 1,253 of 1,253 rows; 698 of 698 fresh ones at 3 to 3E+6 trials, s from 1 up,
+        // dc-51lkt).
         use crate::ported::excel_numeric::{excel_expm1_spilled, excel_log};
         let up = |lo: f64| {
             if lo >= n {
@@ -541,17 +540,22 @@ pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Op
                     .map(flush_subnormal)
             }
         };
-        excel_x87_sub(up(s - 1.0)?, up(s2)?)
+        (up(s - 1.0)?, up(s2)?)
     } else {
-        excel_x87_sub(flush_subnormal(binom_cumulative(s2, n, p, q)), flush_subnormal(lower))
+        (flush_subnormal(binom_cumulative(s2, n, p, q)), flush_subnormal(lower))
     };
-    if difference < 0.0 {
-        // The nearer tail flushed to zero (an incomplete beta below 2^-970) and the farther one
-        // did not: Excel sums the requested masses upward instead (24 of 24 far-tail rows,
-        // dc-7me49; below the bulk only the mass at zero, s = 1, escapes that flush, dc-j9k.763).
-        // When both flush the difference is 0, though the masses are normal: (2410, 0.25, 2, 3)
-        // is 0 where (2410, 0.25, 3) is 6.8E-294 and (2410, 0.25, 1, 3) the sum 6.84E-294
-        // (Excel 16.0.20625, sweep280 dist r12 BDR1, 33 of 33).
+    let difference = excel_x87_sub(from, less);
+    if difference < excel_x87_mul(0.001, less) {
+        // Below a thousandth of the tail it subtracts, the difference has lost its digits and Excel sums
+        // the requested masses upward (Excel 16.0.20625.20232, dc-51lkt: 299 of 299 rows at 1E+3 to
+        // 2E+9 trials in both arms, the edge between 0.99995 and 1.00016 thousandths of `less`; of
+        // `from` it is between 0.99895 and 0.99914, no round number).
+        //
+        // A negative difference is the same rule: the nearer tail flushed to zero (an incomplete beta
+        // below 2^-970) and the farther one did not (24 of 24 far-tail rows, dc-7me49; below the bulk only
+        // the mass at zero, s = 1, escapes that flush, dc-j9k.763). When both flush the difference is 0
+        // and stays: (2410, 0.25, 2, 3) is 0 where (2410, 0.25, 3) is 6.8E-294 and (2410, 0.25, 1, 3) the
+        // sum 6.84E-294 (Excel 16.0.20625, sweep280 dist r12 BDR1, 33 of 33).
         //
         // The masses are unimodal, so past the mode (n + 1) p the first that is zero ends the sum:
         // every later one is zero too, and adding them changes no bit. Below the mode the terms
@@ -1334,6 +1338,33 @@ mod tests {
                 .unwrap()
                 .to_bits();
             assert_eq!(got, expected, "BINOM.DIST.RANGE({}, {p:#018x}, {}, {})", f64::from_bits(n), f64::from_bits(s), f64::from_bits(s2));
+        }
+    }
+
+    /// Below a thousandth of the tail it subtracts, the difference gives way to the sum of the masses
+    /// (Excel 16.0.20625.20232, dc-51lkt): each pair is the last row that sums and the first that subtracts.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn binom_dist_range_sums_the_masses_below_a_thousandth_of_the_tail() {
+        let rows: &[(f64, f64, f64, f64, u64)] = &[
+            (388500585.0, 0.5, 194220725.0, 194220727.0, 0x3eb6_a0c0_0daa_4cfe),
+            (388306291.0, 0.5, 194123586.0, 194123588.0, 0x3eb6_a344_a4b5_9c00),
+            (596180831.0, 0.5, 298078203.0, 298078210.0, 0x3f24_c822_6c11_2a19),
+            (595882673.0, 0.5, 297929127.0, 297929134.0, 0x3f24_c971_29ea_4800),
+            (233600149.0, 0.2, 46723081.0, 46723092.0, 0x3f46_a4d7_90b1_34c5),
+            (233483322.0, 0.2, 46699714.0, 46699725.0, 0x3f46_a6b0_3bcb_f800),
+            (308545489.0, 0.5, 154283264.0, 154283303.0, 0x3f4c_fb29_fe67_dce7),
+            (308391181.0, 0.5, 154206107.0, 154206146.0, 0x3f4c_fd63_b201_9800),
+            (541869607.0, 0.5, 270952259.0, 270952264.0, 0x3f11_80fe_8fdd_feff),
+            (541598611.0, 0.5, 270816757.0, 270816762.0, 0x3f11_81e7_6138_cc00),
+            (574650746.0, 0.5, 287349342.0, 287349346.0, 0x3ef7_9ec1_2c38_9a46),
+            (862683800.0, 0.2, 172560255.0, 172560259.0, 0x3ef8_184f_2ba0_5400),
+            (462500696.0, 0.7, 323780051.0, 323780053.0, 0x3eb6_a30b_0532_e299),
+            (462269394.0, 0.7, 323618133.0, 323618135.0, 0x3eb6_a317_7657_e400),
+        ];
+        for &(n, p, s, s2, expected) in rows {
+            let got = binom_dist_range_kernel(n, p, s, Some(s2)).unwrap().to_bits();
+            assert_eq!(got, expected, "BINOM.DIST.RANGE({n}, {p}, {s}, {s2})");
         }
     }
 

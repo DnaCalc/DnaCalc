@@ -27,6 +27,8 @@
 .dna-book-found { display: contents; list-style: none; }
 .dna-book-found li { display: contents; }
 .dna-book-declined, .dna-book-simplified { padding: var(--dna-gap-3); }
+/* A window that nothing can open in shows the reason and nothing else. */
+.dna-workbook[data-closed] > :not(:has([data-dnacalc=nothing-opens])) { display: none; }
 .dna-book-stage:focus { outline: none; }
 .dna-book-mast kbd { margin-inline-start: var(--dna-gap-2); font-size: 0.75rem; }
 .dna-book-deck, .dna-book-bridge, .dna-book-search, .dna-book-sheets {

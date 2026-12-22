@@ -2,7 +2,8 @@
 
 use std::fmt;
 
-use serde::de::{DeserializeSeed, Error, MapAccess, SeqAccess, Visitor};
+use serde::Serialize;
+use serde::de::{DeserializeOwned, DeserializeSeed, Error, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Number, Value};
 
 use crate::blocks::Fault;
@@ -79,6 +80,54 @@ pub fn parse(source: &str, limits: Limits) -> Result<Value, Fault> {
             path: if state.path.is_empty() { "$".into() } else { state.path },
             reason: error.to_string(),
         })
+}
+
+/// Reads a document and gives every part of it a type. Sizes are bounded, no member is written twice, and no
+/// member is there that nothing reads.
+pub fn read<T: Serialize + DeserializeOwned>(source: &str) -> Result<T, Fault> {
+    let value = parse(source, Limits::default())?;
+    typed(&value)
+}
+
+/// Gives a value a type, as [`read`] does.
+pub fn typed<T: Serialize + DeserializeOwned>(value: &Value) -> Result<T, Fault> {
+    let document: T = serde_path_to_error::deserialize(value).map_err(|error| {
+        let path = error.path().to_string();
+        Fault { path: if path == "." { "$".into() } else { path }, reason: error.into_inner().to_string() }
+    })?;
+    let kept = serde_json::to_value(&document).expect("a document is plain data");
+    match unread(value, &kept, "") {
+        Some(path) => Err(Fault { path, reason: "Nothing reads this member".into() }),
+        None => Ok(document),
+    }
+}
+
+/// The first member of `written` that the typed document does not hold. An empty member that is left out when
+/// the document is written again says nothing, and is no fault.
+fn unread(written: &Value, kept: &Value, path: &str) -> Option<String> {
+    match (written, kept) {
+        (Value::Object(written), Value::Object(kept)) => written.iter().find_map(|(name, value)| {
+            let at = member(path, name);
+            match kept.get(name) {
+                Some(kept) => unread(value, kept, &at),
+                None => {
+                    let empty = match value {
+                        Value::Null | Value::Bool(false) => true,
+                        Value::Array(list) => list.is_empty(),
+                        Value::Object(members) => members.is_empty(),
+                        _ => false,
+                    };
+                    (!empty).then_some(at)
+                }
+            }
+        }),
+        (Value::Array(written), Value::Array(kept)) => written
+            .iter()
+            .zip(kept)
+            .enumerate()
+            .find_map(|(index, (value, kept))| unread(value, kept, &format!("{path}[{index}]"))),
+        _ => None,
+    }
 }
 
 /// The path of a member of the object at `path`.
