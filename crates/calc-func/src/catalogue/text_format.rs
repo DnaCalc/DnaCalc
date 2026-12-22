@@ -550,9 +550,8 @@ fn textsplit(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
     if (height as u64).saturating_mul(width as u64) > super::kit::BUILT_LIMIT {
         return Err(site.not_modelled(None));
     }
-    if height == 1 && width == 1 {
-        return Ok(CalcValue::text(rows.into_iter().next().unwrap().into_iter().next().unwrap()));
-    }
+    // One piece is an array of one cell, as `{"p"}` is, not its text (Excel 16.0.20625, 2026-12-22,
+    // text1-one-cell-arrays: `=TYPE(TEXTSPLIT("solo",","))` 64, `=SUM(TEXTSPLIT("77",","))` 0).
     let mut cells = Vec::with_capacity(height * width);
     for row in rows {
         let len = row.len();
@@ -971,10 +970,9 @@ fn regex_text(chars: &[char], (start, end): (usize, usize)) -> CalcValue {
     CalcValue::text(ExcelText::from_utf16_code_units(units))
 }
 
-fn regex_row(mut cells: Vec<CalcValue>) -> CalcValue {
-    if cells.len() == 1 {
-        return cells.pop().expect("one match");
-    }
+/// REGEXEXTRACT's row of matches or groups, an array for one of them too (text1-one-cell-arrays:
+/// `=TYPE(REGEXEXTRACT("a77b","[0-9]+",1))` is 64, `=SUM(..)` of it 0).
+fn regex_row(cells: Vec<CalcValue>) -> CalcValue {
     CalcValue::array(
         CalcArray::new(
             ArrayShape {
@@ -1444,6 +1442,9 @@ fn filterxml(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         };
         cells.push(vec![cell]);
     }
+    // One node gives its value, not an array of one cell, unlike TEXTSPLIT and REGEXEXTRACT (Excel
+    // 16.0.20625, one-element-results: `=TYPE(FILTERXML("<a><b>1</b></a>","//b"))` is 1, with two
+    // nodes 64).
     if cells.len() == 1 {
         return Ok(cells.remove(0).remove(0));
     }

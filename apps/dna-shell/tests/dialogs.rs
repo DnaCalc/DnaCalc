@@ -124,7 +124,7 @@ fn format_cells_opens_on_the_selection_and_commits_its_changed_fields_in_one_und
     let opened = dialog::state(session).unwrap();
     assert_eq!(opened.spec.tabs[opened.tab].id, "number");
     assert_eq!(opened.choice("number.category"), Some("General"));
-    assert_eq!(opened.text("font.name"), "Calibri");
+    assert_eq!(opened.text("font.name"), "Aptos Narrow");
     assert_eq!(dna_shell::workbook::probe(session)["dialog"]["id"], "format-cells");
     assert_eq!(dna_shell::workbook::probe(session)["dialog"]["ready"], true);
 
@@ -3067,7 +3067,8 @@ fn page_setup_preview_gridlines_and_headings_repaginate_and_undo_separately() {
     let page = Page::open();
     let session = page.session;
     open(&page, dna_kit::dialogs::page_setup::OPEN);
-    set(&page, "sheet.area", Value::Text("A1:F47".into()));
+    // As many rows as one page holds in Aptos Narrow; the headings push the last to a second page.
+    set(&page, "sheet.area", Value::Text("A1:F44".into()));
     dialog::accept(session).unwrap();
     page.settle();
     let check = |gridlines, headings, pages| {
@@ -3958,14 +3959,14 @@ fn page_setup_preview_applies_six_margins_together_and_checks_the_paper_size() {
         assert!(set_print_margins(session, fields).is_err());
         assert_eq!(session.stamp().unwrap().model, before);
     }
-    // Half-inch sides still leave column J on a second page at the
+    // Sides of 0.6875 still leave column J on a second page at the
     // workbook's printer metrics. The narrower pair fits all ten columns.
-    set_print_margins(session, ["0.5", "0.5", "1.25", "0.75", "0.3125", "0.25"]).unwrap();
+    set_print_margins(session, ["0.6875", "0.6875", "1.25", "0.75", "0.3125", "0.25"]).unwrap();
     page.settle();
-    let half = plan();
-    assert_eq!(half.pages.len(), 2);
-    assert_eq!(half.breaks.columns, [(10, false)]);
-    assert_eq!(half.margins, [48., 48., 120., 72., 30., 24.]);
+    let wide = plan();
+    assert_eq!(wide.pages.len(), 2);
+    assert_eq!(wide.breaks.columns, [(10, false)]);
+    assert_eq!(wide.margins, [66., 66., 120., 72., 30., 24.]);
     set_print_margins(session, custom).unwrap();
     page.settle();
     let adjusted = plan();
@@ -3976,11 +3977,11 @@ fn page_setup_preview_applies_six_margins_together_and_checks_the_paper_size() {
     assert_eq!(session.stamp().unwrap().model, changed);
     assert!(cancel(session));
     assert!(page.press("Ctrl+z", Focus::Stage));
-    assert_eq!(plan(), half);
+    assert_eq!(plan(), wide);
     assert!(page.press("Ctrl+z", Focus::Stage));
     assert_eq!(plan(), original);
     assert!(page.press("Ctrl+y", Focus::Stage));
-    assert_eq!(plan(), half);
+    assert_eq!(plan(), wide);
     assert!(page.press("Ctrl+y", Focus::Stage));
     assert_eq!(plan(), adjusted);
     let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {

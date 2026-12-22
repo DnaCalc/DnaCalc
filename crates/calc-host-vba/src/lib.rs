@@ -18,6 +18,7 @@ use std::{
 
 mod addin;
 mod application_events;
+use calc_host::automation::ApplicationEvent;
 mod ribbon;
 mod forms;
 mod trust;
@@ -1269,6 +1270,10 @@ impl WorkbookEvents {
                         book.sheet_event_object(name, window, steps)
                     })?;
                 }
+                if self.events_on(session) {
+                    let event = ApplicationEvent::WindowActivation { window, active };
+                    self.tell_application(&self.automation, session, event)?;
+                }
             }
         }
         Ok(cancel)
@@ -1395,6 +1400,10 @@ impl WorkbookEventHandler for WorkbookEvents {
                     .with_event_session(session, self.file_project, || {
                         book.sheet_selection_change_object(sheet_obj, target_obj, self.max_steps)
                     })?;
+            }
+            if self.events_on(session) {
+                let event = ApplicationEvent::SheetSelectionChange { sheet, target };
+                self.tell_application(&self.automation, session, event)?;
             }
             Ok(())
         })

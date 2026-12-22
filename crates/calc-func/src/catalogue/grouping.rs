@@ -803,10 +803,9 @@ fn level_totals(
     Ok(out)
 }
 
+/// The table as an array, one cell too (Excel 16.0.20625, 2026-12-22, text1-one-cell-arrays:
+/// `=TYPE(PIVOTBY(,,{1;2},SUM))` is 64 and `=EXPAND({5},2,2,PIVOTBY(,,{1;2},SUM))` #VALUE!).
 fn result(rows: Vec<Vec<CalcValue>>) -> Step<CalcValue> {
-    if rows.len() == 1 && rows[0].len() == 1 {
-        return Ok(rows.into_iter().next().unwrap().remove(0));
-    }
     Ok(CalcValue::array(
         CalcArray::from_rows(rows).ok_or(Exit::Error(W::Value))?,
     ))

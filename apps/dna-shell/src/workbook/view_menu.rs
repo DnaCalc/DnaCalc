@@ -4,18 +4,15 @@
 use calc_skin::ViewId;
 use calc_skin::nodes::{CommandNode, NodeKind};
 use dna_kit::command_bar::{BarKind, command_bar_with};
-use dna_kit::commands::CommandId;
 use dna_kit::{Session, Slot, dock, session};
 use leptos::prelude::*;
 use std::rc::Rc;
 
-use super::{arrangement, studio};
+use super::{arrangement, arranging, studio};
 
 const MENU: &str = "views";
 const TOOL: &str = "views.tool.";
 const BESIDE: &str = "views.beside.";
-/// Opens the screen in which the person arranges the views.
-const ARRANGE: &str = "arrange.open";
 
 fn view_node(prefix: &str, session: Session, view: &ViewId) -> CommandNode {
     let command = session::show_command(session, view);
@@ -61,12 +58,10 @@ fn groups(session: Session) -> Vec<Vec<CommandNode>> {
         groups.push(tools);
     }
     if now.can_amend() {
-        let arrange = session.command_state(&CommandId::new(ARRANGE)).is_some();
-        groups.push(
-            [Some(CommandNode::button("views.new", "New Custom view…", studio::NEW_VIEW)),
-             arrange.then(|| CommandNode::button("views.arrange", "Arrange views…", ARRANGE))]
-                .into_iter().flatten().collect(),
-        );
+        groups.push(vec![
+            CommandNode::button("views.new", "New Custom view…", studio::NEW_VIEW),
+            CommandNode::button("views.arrange", "Arrange views…", arranging::OPEN),
+        ]);
     }
     groups
 }

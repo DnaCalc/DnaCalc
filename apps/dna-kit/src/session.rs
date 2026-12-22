@@ -20,6 +20,7 @@ use calc_skin::{
 use dna_skin_runtime::Live;
 use dna_skin_runtime::workspace::WindowArrangement;
 use dna_skin_runtime::client::{Changes, Client, EditSession, EditSurface, Seam, Watch, WatchKey, PAGE_BUDGET};
+use dna_skin_runtime::commands::takes_skin;
 use dna_skin_runtime::commands::{
     Chord, CommandDescriptor, CommandError, CommandId, CommandSpec, CommandState, CommandTable, Context, Fact, InputMode, Invocation,
     KeyInput, KeyTip, KeyTipAction, Keymap, Layer, Resolution, StateFacts, When,
@@ -1545,6 +1546,15 @@ impl Session {
         self.inner().blocks.borrow().specs.clone()
     }
 
+    /// Mounts an installed block outside a page, as the shell does for a view's ribbon groups. `None` when
+    /// no such block is installed.
+    pub fn mount_block(self, block: &str, id: &str, props: serde_json::Value) -> Option<leptos::prelude::AnyView> {
+        let mount = self.block_mount(block)?;
+        let props: BTreeMap<String, serde_json::Value> = serde_json::from_value(props).unwrap_or_default();
+        let label = props.get("label").and_then(|value| value.as_str()).unwrap_or(id).to_owned();
+        Some(mount(crate::view::PartContext { session: self, id: id.to_owned(), label, bind: BTreeMap::new(), props }))
+    }
+
     pub(crate) fn block_mount(self, id: &str) -> Option<crate::view::BlockMount> {
         self.inner().blocks.borrow().mounts.get(id).cloned()
     }
@@ -2091,17 +2101,30 @@ impl Session {
         }
     }
 
+    /// Every problem a ribbon profile has in this window: the profile's own, and each control whose command
+    /// is not registered here or does not take the arguments the profile supplies.
+    pub fn ribbon_faults(self, profile: &dna_skin_runtime::ribbon::RibbonProfile) -> Vec<dna_skin_runtime::blocks::Fault> {
+        let inner = self.inner();
+        let commands = inner.commands.borrow();
+        profile.check(Some(&*commands))
+    }
+
+    /// Takes the Office identifiers of the registered commands from a profile: the profile is where an
+    /// `idMso` is bound to a command, once, and the command table and its export repeat it.
+    pub(crate) fn install_office_ids(self, profile: &dna_skin_runtime::ribbon::RibbonProfile) {
+        let inner = self.inner();
+        let mut commands = inner.commands.borrow_mut();
+        for (command, ids) in profile.office_ids() {
+            commands.set_office(&CommandId::from(command.as_str()), ids.into_iter().map(Into::into).collect());
+        }
+    }
+
     /// Replace the manifest's part of the one command table and keymap atomically.
-    pub fn set_skin_layer(self, skin: Option<&calc_skin::SkinManifest>) -> Result<usize, String> {
+    pub fn set_skin_layer(self, skin: Option<&calc_skin::SkinManifest>) -> Result<(), String> {
         let inner = self.inner();
         let workbook = skin.map(|_| self.peek(Client::stamp).map(|stamp| stamp.workbook)
             .ok_or("Open a workbook to try on a skin")).transpose()?;
         let (commands, keymap) = self.skin_layer(skin)?;
-        let classic = ViewId("classic".into());
-        let departures = keymap.departures(&Context {
-            blocks: self.stage_blocks(&classic), view: classic, mode: InputMode::Ready, read_only: false,
-            component: None,
-        }).len();
         *inner.commands.borrow_mut() = commands;
         *inner.keymap.borrow_mut() = keymap;
         inner.skin_workbook.set(workbook);
@@ -2109,7 +2132,7 @@ impl Session {
             *revision = revision.wrapping_add(1);
             *manifest = skin.cloned().map(Box::new);
         });
-        Ok(departures)
+        Ok(())
     }
 
     fn skin_layer(self, skin: Option<&SkinManifest>) -> Result<(CommandTable, Keymap), String> {
@@ -2137,24 +2160,29 @@ impl Session {
         Ok((commands, keymap))
     }
 
-    /// Resolve a key under a draft layer using the session's Excel profile and commands.
-    /// The Studio shows its action without calling a command handler.
+    /// What a key would do in the view that a draft makes, without calling a command.
     pub fn trial_key(
         self,
-        skin: &SkinManifest,
+        view: &calc_skin::ViewManifest,
         input: &KeyInput,
         mode: InputMode,
     ) -> Result<Option<(CommandId, String)>, String> {
-        let (commands, keys) = self.skin_layer(Some(skin))?;
-        let classic = ViewId("classic".into());
+        let inner = self.inner();
+        let bindings = view.keymap.as_ref().map_or(&[][..], |keys| &keys.bindings);
+        let mut keys = inner.keymap.borrow().clone();
+        keys.set_view(&view.id, Some(bindings));
         let context = Context {
-            blocks: self.stage_blocks(&classic),
-            view: classic,
+            blocks: vec![view.stage.block.clone()],
+            view: view.id.clone(),
             mode,
             read_only: false,
             component: None,
         };
         let Resolution::Command(command) = keys.resolve(input, &context) else { return Ok(None) };
+        if let Some(own) = view.commands.iter().find(|own| own.id == command.as_str()) {
+            return Ok(Some((command, own.label.clone())));
+        }
+        let commands = inner.commands.borrow();
         if !commands.can_run(&command, &context) {
             return Ok(None);
         }
@@ -2162,8 +2190,12 @@ impl Session {
     }
 
     /// Read a view-owned setting. A workbook's authored settings apply at open.
+    /// Classic and a view document take none.
     pub fn view_setting(self, view: &str, setting: &str) -> Option<serde_json::Value> {
         let id = ViewId(view.into());
+        if !takes_skin(&id) {
+            return None;
+        }
         self.skin
             .with(|(_, skin)| skin.as_ref()?.views.get(&id)?.get(setting).cloned())
             .or_else(|| {
@@ -2177,8 +2209,12 @@ impl Session {
             })
     }
 
-    /// Pages authored with the workbook and any offered layout under an active Try-On.
+    /// Pages authored with the workbook and any offered layout under an active Try-On, in a view that takes
+    /// them.
     pub fn skin_pages(self) -> BTreeMap<String, calc_skin::Page> {
+        if !takes_skin(&self.view()) {
+            return BTreeMap::new();
+        }
         let authored = match self.view_part() {
             Live::Ready(part) if self.stamp().is_some_and(|stamp| stamp.workbook == part.stamp.workbook) =>
                 part.body.skin.map(|skin| skin.pages),
@@ -2195,6 +2231,9 @@ impl Session {
 
     /// An opted-in layer's panel placement and the revision that owns it.
     pub fn skin_panel(self, id: &str) -> Option<(u64, DockSide, Option<u16>)> {
+        if !takes_skin(&self.view()) {
+            return None;
+        }
         self.skin.with(|(revision, skin)| {
             let skin = skin.as_ref()?;
             for side in [DockSide::Right, DockSide::Bottom] {

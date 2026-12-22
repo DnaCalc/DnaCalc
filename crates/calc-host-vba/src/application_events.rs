@@ -15,6 +15,23 @@ impl ApplicationEventObserver for WorkbookEvents {
         session: &mut HostSession,
         event: ApplicationEvent<'_>,
     ) -> Result<(), String> {
+        let own = origin.workbook_identity().is_ok_and(|workbook| self.automation.workbook_identity() == Ok(workbook));
+        if own && !matches!(event, ApplicationEvent::WorkbookOpen) {
+            // Told with the workbook's own events (`tell_application`), so that it may wait for the page.
+            return Ok(());
+        }
+        self.tell_application(origin, session, event)
+    }
+}
+
+impl WorkbookEvents {
+    /// Raise an event of the workbook `origin` in this project's `Application` variables.
+    pub(crate) fn tell_application(
+        &self,
+        origin: &Rc<WorkbookAutomation>,
+        session: &mut HostSession,
+        event: ApplicationEvent<'_>,
+    ) -> Result<(), String> {
         let Some(source) = &self.application_events else {
             return Ok(());
         };

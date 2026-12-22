@@ -3,8 +3,6 @@
 use calc_skin::ViewId;
 use dna_kit::{MountedView, Registry, Session, View, ViewCommand, ViewSpec};
 
-mod excel_key_tips;
-
 pub const ID: &str = "classic";
 
 struct Classic;
@@ -20,7 +18,10 @@ impl View for Classic {
 
     fn commands(&self, session: Session) -> Vec<ViewCommand> {
         let view = self.spec().id;
-        session.set_key_tips(view.clone(), excel_key_tips::EXCEL_KEY_TIPS);
+        // The key tips are the public profile's; the view holds no copy of them.
+        if let Some(tips) = dna_kit::ribbon::key_tips(&self.spec().profile) {
+            session.set_key_tips(view.clone(), tips);
+        }
         let mut commands = Vec::new();
         commands.push(
             ViewCommand::new(&view, "classic.key-tips", "Key tips", &["F10"], move |_| {
@@ -55,6 +56,7 @@ impl View for Classic {
             stage: &["grid", "chart-sheet", "print-preview"],
             strip: dna_kit::StripContents::Excel,
             contributions: CONTRIBUTIONS,
+            ribbon_groups: &["home-font"],
         }
     }
 
