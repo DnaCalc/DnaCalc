@@ -15536,8 +15536,8 @@ fn check_sort_at_outline_tile(summary_above: bool) {
 fn dc_971p_64__sort_options_only_compare_visible_keys_around_hidden_merges_and_arrays() {
     use calc_host::SortOptions;
     check_sort_with_hidden_labels("Off list", &[
-        SortOptions { case_sensitive: false, custom_order: vec!["High".into(), "Low".into()] },
-        SortOptions { case_sensitive: true, custom_order: vec![] },
+        SortOptions { case_sensitive: false, custom_orders: vec![vec!["High".into(), "Low".into()]] },
+        SortOptions { case_sensitive: true, custom_orders: vec![] },
     ]);
 }
 
@@ -26732,7 +26732,7 @@ fn dc_971p_38__case_sensitive_ascii_uses_lowercase_first_and_restores_rows() {
             revision: book.host().revision().get(),
             options: SortOptions {
                 case_sensitive: true,
-                custom_order: Vec::new(),
+                custom_orders: Vec::new(),
             },
         }))
     };
@@ -26828,7 +26828,7 @@ fn dc_971p_38__custom_lists_use_exact_matches_secondary_keys_and_atomic_refusals
             revision: book.host().revision().get(),
             options: SortOptions {
                 case_sensitive: false,
-                custom_order,
+                custom_orders: vec![custom_order],
             },
         }))
     };
@@ -26917,7 +26917,7 @@ fn dc_971p_38__case_sort_keeps_digits_prefixes_z_and_value_kinds_in_order() {
         revision: book.host().revision().get(),
         options: SortOptions {
             case_sensitive: true,
-            custom_order: Vec::new(),
+            custom_orders: Vec::new(),
         },
     }));
     assert!(receipt.accepted(), "{receipt:?}");

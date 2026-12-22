@@ -1234,6 +1234,9 @@ pub enum ModelChange {
     FillSeries {
         selected: Area,
         options: FillSeriesOptions,
+        /// The user's own fill lists, which AutoFill knows after the built-in days and months.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        lists: Vec<Vec<String>>,
     },
     FlashFill {
         selected: Area,
@@ -1425,6 +1428,9 @@ pub enum ModelChange {
         keys: Vec<RowSort>,
         header: bool,
         case_sensitive: bool,
+        /// The order of each key's texts, first key first. A missing or empty one is the usual order.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        orders: Vec<Vec<String>>,
     },
     /// Put the rows that show the same fill, font color or icon as `at` above the others. A single selected cell
     /// stands for the table, filter or region around it.

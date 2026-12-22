@@ -27,8 +27,13 @@ use serde_json::{Map, Value, json};
 pub const USAGE: &str = "usage: cargo xtask skin-reference [--check | --write]";
 
 /// The crates the declarations are read from, nearest first.
-const CRATES: &[&str] = &["crates/calc-skin", "crates/calc-session-types", "crates/calc-syntax"];
+/// The runtime comes last: it holds the deployment document, and a name it shares with the contract is the
+/// contract's.
+const CRATES: &[&str] = &["crates/calc-skin", "crates/calc-session-types", "crates/calc-syntax", "apps/dna-skin-runtime"];
 const INSTALLATION: &str = "apps/dnacalc/data/installation.json";
+/// What each command does on screen, one line by command id, written by whoever read the command's handler. A
+/// command without a line is listed without one; a line for a command that is not installed stops the check.
+const NOTES: &str = "apps/dnacalc/data/command-notes.json";
 pub const GUIDE: &str = "docs/guide/skinning";
 pub const CATALOGUE: &str = "docs/guide/skinning/catalogue.json";
 pub const INDEX: &str = "docs/generated/skin-catalogue.md";
@@ -113,6 +118,17 @@ pub const KINDS: &[Kind] = &[
         root: "Page",
         file: "dna.page-1.schema.json",
         semantic: &[PARTS, BOUND],
+    },
+    Kind {
+        name: "dna.deployment/1",
+        root: "Deployment",
+        file: "dna.deployment-1.schema.json",
+        semantic: &[
+            "revision is not blank. A locked deployment has an arrangement.",
+            "arrangement: the rules of dna.arrangement/1, and each view it names is one of DNA Calc's own or one \
+             of bundled_views.",
+            "bundled_views: no ID twice, and each one passes every rule of dna.view/1 in this installation.",
+        ],
     },
 ];
 
@@ -899,7 +915,7 @@ pub fn reference(root: &Path) -> Result<Reference, String> {
     let mut listed = Vec::new();
     for (name, document) in &shipped {
         let Some(kind) = kind_named(document) else {
-            findings.push(format!("{name}: the schema member names none of the four kinds"));
+            findings.push(format!("{name}: the schema member names none of the kinds"));
             continue;
         };
         if let Some(schema) = schema_of(kind) {
@@ -907,7 +923,12 @@ pub fn reference(root: &Path) -> Result<Reference, String> {
                 findings.push(format!("{name}: the schema refuses it at {path}: {reason}"));
             }
         }
-        if let Err(faults) = dna_skin_runtime::skin::faults_in(&document.to_string(), installed.known()) {
+        let read = if kind.name == "dna.deployment/1" {
+            dna_skin_runtime::workspace::deployment_faults(&document.to_string(), installed.known()).map(|_| ())
+        } else {
+            dna_skin_runtime::skin::faults_in(&document.to_string(), installed.known()).map(|_| ())
+        };
+        if let Err(faults) = read {
             findings.extend(faults.iter().map(|fault| format!("{name}: the runtime refuses it at {fault}")));
         }
         let short = name.strip_prefix(GUIDE).unwrap_or(name).trim_start_matches('/').to_owned();
@@ -986,11 +1007,23 @@ pub fn reference(root: &Path) -> Result<Reference, String> {
         })
         .collect();
 
+    let notes: BTreeMap<String, String> = serde_json::from_value(read_json(root, NOTES)?).map_err(|error| format!("{NOTES}: {error}"))?;
+    for (id, line) in &notes {
+        if !installed.commands.iter().any(|(known, _)| known == id) {
+            findings.push(format!("{NOTES}: {id} is not an installed command"));
+        }
+        if line.trim().is_empty() || line.contains('\n') {
+            findings.push(format!("{NOTES}: {id} needs one line that is not empty"));
+        }
+    }
     let commands: Vec<Value> = installed
         .commands
         .iter()
         .map(|(id, args)| {
             let mut command = json!({ "id": id, "args": args.schema() });
+            if let Some(line) = notes.get(id.as_str()) {
+                command["does"] = json!(line);
+            }
             if let Some(Value::Object(about)) = installed.about.get(id).and_then(|about| serde_json::to_value(about).ok()) {
                 command.as_object_mut().expect("an object").extend(about);
             }
@@ -1135,7 +1168,12 @@ fn render(reference: &Reference) -> String {
         list(&catalogue["keyboard"]["layers"]).join(", "),
         text(&catalogue["keyboard"]["rule"]),
     );
-    out.push_str("\n## Commands\n\n| Command | Label | Arguments | Runs when | State | Keys (layer) | Office | Needs |\n|---|---|---|---|---|---|---|---|\n");
+    let all = catalogue["commands"].as_array().map_or(0, Vec::len);
+    let told = catalogue["commands"].as_array().into_iter().flatten().filter(|command| command["does"].is_string()).count();
+    let _ = write!(
+        out,
+        "\n## Commands\n\n{told} of {all} commands say what they do (`does` in the catalogue, from `{NOTES}`).\n\n| Command | Label | What it does | Arguments | Runs when | State | Keys (layer) | Office | Needs |\n|---|---|---|---|---|---|---|---|---|\n"
+    );
     for command in catalogue["commands"].as_array().into_iter().flatten() {
         let args = match &command["args"] {
             Value::Null => String::new(),
@@ -1153,9 +1191,10 @@ fn render(reference: &Reference) -> String {
         };
         let _ = writeln!(
             out,
-            "| `{}` | {} | {} | {} | {} | {} | {} | {} |",
+            "| `{}` | {} | {} | {} | {} | {} | {} | {} | {} |",
             text(&command["id"]),
             cell(&text(&command["label"])),
+            cell(&text(&command["does"])),
             args,
             cell(&text(&command["enabled_when"])),
             text(&command["state_binding"]),

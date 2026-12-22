@@ -55,6 +55,55 @@ impl Deployment {
     }
 }
 
+/// A deployment as its author checks it: every fault with its path. Beyond what [`Deployment::parse`] refuses,
+/// each bundled view must be a view this installation can open, and the arrangement may name only DNA Calc's
+/// own views and the bundled ones. A window meets the same views later; this says it before the file ships.
+pub fn deployment_faults(source: &str, known: crate::view::Known<'_>) -> Result<Deployment, Vec<Fault>> {
+    let deployment = Deployment::parse(source).map_err(|faults| {
+        faults
+            .lines()
+            .map(|line| match line.split_once(" · ") {
+                Some((path, reason)) => Fault { path: path.into(), reason: reason.into() },
+                None => Fault { path: String::new(), reason: line.into() },
+            })
+            .collect::<Vec<_>>()
+    })?;
+    let mut faults = Vec::new();
+    for (index, view) in deployment.bundled_views.iter().enumerate() {
+        let at = format!("bundled_views[{index}]");
+        let text = match serde_json::to_string(view) {
+            Ok(text) => text,
+            Err(error) => {
+                faults.push(Fault { path: at, reason: error.to_string() });
+                continue;
+            }
+        };
+        if let Err(found) = crate::skin::faults_in(&text, known) {
+            faults.extend(found.into_iter().map(|fault| Fault {
+                path: if fault.path.is_empty() { at.clone() } else { format!("{at}.{}", fault.path) },
+                reason: fault.reason,
+            }));
+        }
+    }
+    if let Some(arrangement) = &deployment.arrangement {
+        let bundled: Vec<&str> = deployment.bundled_views.iter().map(|view| view.id.0.as_str()).collect();
+        for (index, view) in arrangement.views.iter().enumerate() {
+            if !Arrangement::BUILT_IN.contains(&view.0.as_str()) && !bundled.contains(&view.0.as_str()) {
+                faults.push(Fault {
+                    path: format!("arrangement.views[{index}]"),
+                    reason: format!(
+                        "There is no view {}: DNA Calc's own are {}, and bundled_views gives {}",
+                        view.0,
+                        Arrangement::BUILT_IN.join(", "),
+                        if bundled.is_empty() { "none".to_owned() } else { bundled.join(", ") }
+                    ),
+                });
+            }
+        }
+    }
+    if faults.is_empty() { Ok(deployment) } else { Err(faults) }
+}
+
 /// The element of a start page that holds the installation's deployment.
 pub const PAGE_ELEMENT: &str = "dna-deployment";
 

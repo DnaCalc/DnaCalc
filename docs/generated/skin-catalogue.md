@@ -12,6 +12,7 @@ Catalogue `dna.catalogue/1`, view contract 1.25. 27 blocks, 638 commands, 3 pane
 | `dna.arrangement/1` | `docs/guide/skinning/schemas/dna.arrangement-1.schema.json` | 3 |
 | `dna.skin/1` | `docs/guide/skinning/schemas/dna.skin-1.schema.json` | 19 |
 | `dna.page/1` | `docs/guide/skinning/schemas/dna.page-1.schema.json` | 7 |
+| `dna.deployment/1` | `docs/guide/skinning/schemas/dna.deployment-1.schema.json` | 31 |
 
 A schema says which shapes are read. What follows needs the installation or the workbook, so only `dnacalc skin validate` decides it.
 
@@ -48,6 +49,12 @@ A schema says which shapes are read. What follows needs the installation or the 
 
 - Page parts: IDs are unique in the page, each component is an installed block that may sit in a page, its props fit the block's props schema, and its bindings are the block's slots, with every required slot bound to a source address that is not empty.
 - bind: the anchor and the address of each binding name the same source in the workbook. This needs the workbook: `dnacalc skin validate <file> --workbook <book>`.
+
+**dna.deployment/1**
+
+- revision is not blank. A locked deployment has an arrangement.
+- arrangement: the rules of dna.arrangement/1, and each view it names is one of DNA Calc's own or one of bundled_views.
+- bundled_views: no ID twice, and each one passes every rule of dna.view/1 in this installation.
 
 ## Regions
 
@@ -100,646 +107,648 @@ Profile `excel-365-win-en-us`. Layers, first to win: safety, editor, component, 
 
 ## Commands
 
-| Command | Label | Arguments | Runs when | State | Keys (layer) | Office | Needs |
-|---|---|---|---|---|---|---|---|
-| `app.apply-inputs` | Apply inputs |  | view:app && writable |  |  |  |  |
-| `app.close-print` | Close print options |  | view:app |  |  |  |  |
-| `app.commit-input` | Apply this input | `{}` | view:app && writable |  |  |  |  |
-| `app.discard-inputs` | Discard input drafts |  | view:app |  |  |  |  |
-| `app.discard-preview` | Discard the App preview |  | view:app |  |  |  |  |
-| `app.draft-from-file` | Draft App from file |  | view:app && writable |  |  |  |  |
-| `app.draft-input` | Draft an input | `{}` | view:app && writable |  |  |  |  |
-| `app.keep-preview` | Keep the App page for file |  | view:app && !editing && writable |  |  |  |  |
-| `app.pin-baseline` | Pin current as baseline |  | view:app |  |  |  |  |
-| `app.preview-inputs` | Calculate trial inputs |  | view:app && !editing |  |  |  |  |
-| `app.print-options` | Print executive summary |  | view:app && !editing |  | Ctrl+P (view) |  |  |
-| `app.print-report` | Print report |  | view:app |  |  |  |  |
-| `app.refresh-print` | Refresh print preview |  | view:app |  |  |  |  |
-| `app.report-annual` | Include annual summary |  | view:app |  |  |  |  |
-| `app.report-full` | Include full schedule |  | view:app |  |  |  |  |
-| `app.report-summary` | Executive summary only |  | view:app |  |  |  |  |
-| `app.reset-inputs` | Reset to opening inputs |  | view:app && writable |  |  |  |  |
-| `app.review-scenario` | Review saved scenario | `{}` | view:app && writable |  |  |  |  |
-| `app.save-scenario` | Save as scenario | `{}` | view:app && writable |  |  |  |  |
-| `app.try-page` | Try on an App page | `{}` | !editing |  |  |  |  |
-| `arrange.apply` | Apply the arranged views |  | !editing |  |  |  |  |
-| `arrange.cancel` | Cancel arranging the views |  |  |  |  |  |  |
-| `arrange.close-window` | Close the window |  |  |  |  |  |  |
-| `arrange.discard-suggestion` | Discard the suggested views |  |  |  |  |  |  |
-| `arrange.dismiss` | Dismiss the note on saved views |  |  |  |  |  |  |
-| `arrange.keep-mine` | Save my views over another window's |  |  |  |  |  |  |
-| `arrange.keep-suggestion-for-file` | Keep the suggested views for the file |  | !editing && writable |  |  |  |  |
-| `arrange.keep-suggestion-for-me` | Keep the suggested views for me |  | !editing |  |  |  |  |
-| `arrange.offer-suggestion-again` | Show the workbook's suggested views again |  |  |  |  |  |  |
-| `arrange.open` | Arrange views… |  | !editing |  |  |  |  |
-| `arrange.reload-settings` | Use the saved views |  |  |  |  |  |  |
-| `arrange.rename-suggested-view` | Give a suggested view another ID | `{"additionalProperties":false,"properties":{"id":{"type":"string"},"view":{"type":"string"}},"required":["view","id"],"type":"object"}` |  |  |  |  |  |
-| `arrange.repair-settings` | Repair my saved views |  |  |  |  |  |  |
-| `arrange.reset-settings` | Reset my saved views |  |  |  |  |  |  |
-| `arrange.retry` | Try to open the window again |  |  |  |  |  |  |
-| `arrange.save-settings` | Save my views again |  |  |  |  |  |  |
-| `arrange.suggest-my-views` | Suggest my views with this workbook |  | !editing && writable |  |  |  |  |
-| `arrange.try-suggestion` | Try on the workbook's views |  | !editing |  |  |  |  |
-| `arrange.withdraw-suggestion` | Stop suggesting views with this workbook |  | !editing && writable |  |  |  |  |
-| `calc.calculate` | Calculate |  |  |  | F9 (shell) | CalculateNow |  |
-| `calc.calculate-full` | Calculate all formulas |  | !editing |  | Ctrl+Alt+F9 (shell) |  |  |
-| `calc.calculate-rebuild` | Rebuild dependencies and calculate |  | !editing |  | Ctrl+Alt+Shift+F9 (shell) |  |  |
-| `calc.calculate-sheet` | Calculate active sheet |  | !editing |  | Shift+F9 (shell) | CalculateSheet |  |
-| `classic.add-print-area` | Add to Print Area |  | block:grid && mode:ready && writable |  |  | PrintAreaAddToPrintArea |  |
-| `classic.cell-comment` | New Comment or Reply |  | block:grid && mode:ready && writable |  | Ctrl+Shift+F2 (view), Ctrl+Shift+F2 (editor) | InsertNewComment, NewThreadedComment |  |
-| `classic.cell-note` | New or Edit Note |  | block:grid && mode:ready && writable |  | Shift+F2 (view), Shift+F2 (editor) | NewCommentLegacy |  |
-| `classic.change-name` | Change a defined name | `{}` | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.clear-print-area` | Clear Print Area |  | block:grid && mode:ready && writable |  |  | PrintAreaClearPrintArea |  |
-| `classic.column-width` | Column Width |  | block:grid && mode:ready && writable |  |  | ColumnWidth |  |
-| `classic.conditional-edit-rule` | Edit Formatting Rule |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.conditional-new-rule` | New Formatting Rule |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingColorScalesMore, ConditionalFormattingDataBarsMoreOptions, ConditionalFormattingHighlightRulesMore, ConditionalFormattingIconSetsMore, ConditionalFormattingNewRule, ConditionalFormattingTopBottomMore |  |
-| `classic.conditional-rules-manager` | Conditional Formatting Rules Manager |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingsManage |  |
-| `classic.copy-cells` | Copy cells |  | block:grid && mode:ready |  | Ctrl+C (view) | Copy, CopySplitButton |  |
-| `classic.create-names` | Create Names from Selection |  | block:grid && mode:ready && writable |  | Ctrl+Shift+F3 (view), Ctrl+Shift+F3 (editor) | NameCreateFromSelection |  |
-| `classic.create-table` | Create Table |  | block:grid && mode:ready && writable |  | Ctrl+T (view), Ctrl+L (view), Ctrl+T (editor), Ctrl+L (editor) | TableInsertExcel |  |
-| `classic.custom-lists` | Edit Custom Lists |  | block:grid && mode:ready |  |  |  |  |
-| `classic.custom-margins` | Custom Margins |  | block:grid && mode:ready && writable |  |  | MarginsCustomMargins |  |
-| `classic.cut-cells` | Cut cells |  | block:grid && mode:ready && writable |  | Ctrl+X (view) | Cut |  |
-| `classic.data-validation` | Data Validation |  | block:grid && mode:ready && writable |  |  | DataValidation |  |
-| `classic.default-width` | Default Width |  | block:grid && mode:ready && writable |  |  | ColumnWidthDefault |  |
-| `classic.define-name` | New Name |  | block:grid && mode:ready && writable |  |  | NameDefine |  |
-| `classic.delete` | Delete |  | block:grid && mode:ready && writable |  | Ctrl+- (view) |  |  |
-| `classic.delete-cells` | Delete Cells |  | block:grid && mode:ready && writable |  |  | CellsDelete |  |
-| `classic.delete-columns` | Delete Sheet Columns |  | block:grid && mode:ready && writable |  |  | SheetColumnsDelete |  |
-| `classic.delete-rows` | Delete Sheet Rows |  | block:grid && mode:ready && writable |  |  | SheetRowsDelete |  |
-| `classic.delete-scenario` | Delete a worksheet scenario |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.delete-sheet` | Delete Sheet |  | block:grid && mode:ready && writable |  |  | SheetDelete |  |
-| `classic.fill-colors` | More Fill Colors |  | block:grid && mode:ready && writable |  |  | FontShadingColorMoreColorsDialog |  |
-| `classic.fill-series` | Series |  | block:grid && mode:ready && writable |  |  | FillSeries |  |
-| `classic.find` | Find |  | block:grid && mode:ready |  | Ctrl+F (view), Shift+F5 (view), Ctrl+F (editor), Shift+F5 (editor) | FindDialogExcel |  |
-| `classic.find-next` | Find Next |  | block:grid && mode:ready |  | Shift+F4 (view) |  |  |
-| `classic.fit-height` | Fit to Pages Tall | `{"type":["string","number"]}` | block:grid && mode:ready && writable | page-tall |  | PageScaleToFitHeight |  |
-| `classic.fit-width` | Fit to Pages Wide | `{"type":["string","number"]}` | block:grid && mode:ready && writable | page-wide |  | PageScaleToFitWidth |  |
-| `classic.font-colors` | More Font Colors |  | block:grid && mode:ready && writable |  |  | FontColorMoreColorsDialogExcel |  |
-| `classic.format-cells` | Format Cells |  | block:grid && mode:ready && writable |  | Ctrl+1 (view), Ctrl+1 (editor) | FormatCellsDialog |  |
-| `classic.format-cells-alignment` | Format Cells: Alignment |  | block:grid && mode:ready && writable |  |  | CellAlignmentOptions |  |
-| `classic.format-cells-border` | Format Cells: Border |  | block:grid && mode:ready && writable |  |  | BordersMoreDialog |  |
-| `classic.format-cells-font` | Format Cells: Font |  | block:grid && mode:ready && writable |  | Ctrl+Shift+F (view), Ctrl+Shift+P (view) | FormatCellsFontDialog |  |
-| `classic.format-cells-number` | Format Cells: Number |  | block:grid && mode:ready && writable |  |  | AccountingFormatMoreExcel, FormatCellsNumberDialog |  |
-| `classic.format-painter` | Format Painter | `{"additionalProperties":false,"properties":{"click_count":{"type":"integer"}},"type":["object","null"]}` | block:grid && mode:ready && writable |  |  | FormatPainter |  |
-| `classic.go-to` | Go To |  | block:grid && mode:ready |  | F5 (view), Ctrl+G (view), F5 (editor), Ctrl+G (editor) | GoTo |  |
-| `classic.go-to-special` | Go To Special |  | block:grid && mode:ready |  |  | GoToSpecial |  |
-| `classic.group-cells` | Group |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.hide-detail-cells` | Hide Detail |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.hide-sheet` | Hide Sheet |  | block:grid && mode:ready && writable |  |  | SheetHide |  |
-| `classic.highlight-above-average` | Above Average |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingAboveAverage |  |
-| `classic.highlight-below-average` | Below Average |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingBelowAverage |  |
-| `classic.highlight-between` | Between |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightBetween |  |
-| `classic.highlight-bottom-items` | Bottom 10 Items |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingBottomNItems |  |
-| `classic.highlight-bottom-percent` | Bottom 10% |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingBottomNPercent |  |
-| `classic.highlight-date` | A Date Occurring |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightDateOccuring |  |
-| `classic.highlight-duplicates` | Duplicate Values |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightDuplicateValues |  |
-| `classic.highlight-equal-to` | Equal To |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightEqualTo |  |
-| `classic.highlight-greater-than` | Greater Than |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightGreaterThan |  |
-| `classic.highlight-less-than` | Less Than |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightLessThan |  |
-| `classic.highlight-text` | Text That Contains |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightTextContaining |  |
-| `classic.highlight-top-items` | Top 10 Items |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingTopNItems |  |
-| `classic.highlight-top-percent` | Top 10% |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingTopNPercent |  |
-| `classic.hyperlink` | Insert/Edit Hyperlink |  | block:grid && mode:ready && writable |  | Ctrl+K (view), Ctrl+K (editor) | InsertLinkGallery |  |
-| `classic.insert` | Insert |  | block:grid && mode:ready && writable |  | Ctrl+Shift+= (view), Ctrl+Shift++ (view), Ctrl++ (view) |  |  |
-| `classic.insert-cells` | Insert Cells |  | block:grid && mode:ready && writable |  |  | CellsInsertDialog |  |
-| `classic.insert-columns` | Insert Sheet Columns |  | block:grid && mode:ready && writable |  |  | SheetColumnsInsert |  |
-| `classic.insert-page-break` | Insert Page Break |  | block:grid && mode:ready && writable |  |  | PageBreakInsertExcel |  |
-| `classic.insert-rows` | Insert Sheet Rows |  | block:grid && mode:ready && writable |  |  | SheetRowsInsert |  |
-| `classic.key-tips` | Key tips |  | view:classic && !editing |  | F10 (view) |  |  |
-| `classic.margins-narrow` | Narrow Margins |  | block:grid && mode:ready && writable | page-margins-narrow |  |  |  |
-| `classic.margins-normal` | Normal Margins |  | block:grid && mode:ready && writable | page-margins-normal |  |  |  |
-| `classic.margins-wide` | Wide Margins |  | block:grid && mode:ready && writable | page-margins-wide |  |  |  |
-| `classic.merge-across` | Merge Across |  | block:grid && mode:ready && writable |  |  | MergeCellsAcross |  |
-| `classic.merge-cells` | Merge Cells |  | block:grid && mode:ready && writable |  |  | MergeCells |  |
-| `classic.merge-center` | Merge & Center |  | block:grid && mode:ready && writable |  |  | MergeCenter, MergeCenterMenu |  |
-| `classic.move-copy-sheet` | Move or Copy |  | block:grid && mode:ready && writable |  |  | SheetMoveOrCopy |  |
-| `classic.name-manager` | Name Manager |  | block:grid && mode:ready |  | Ctrl+F3 (view), Ctrl+F3 (editor) | NameManager |  |
-| `classic.page-landscape` | Landscape |  | block:grid && mode:ready && writable | page-landscape |  |  |  |
-| `classic.page-portrait` | Portrait |  | block:grid && mode:ready && writable | page-portrait |  |  |  |
-| `classic.page-setup` | Page Setup |  | block:grid && mode:ready && writable |  |  | PageSetupPageDialog, PageSizeMorePaperSizesDialogExcel |  |
-| `classic.paint-formats` | Paint formats |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.paper-size` | Paper Size | `{"type":["string","number"]}` | block:grid && mode:ready && writable | page-paper |  |  |  |
-| `classic.paste-all` | Paste | `{}` | block:grid && mode:ready && writable |  | Ctrl+V (view) | Paste, PasteMenu |  |
-| `classic.paste-formatting` | Paste Formatting | `{}` | block:grid && mode:ready && writable |  |  | PasteFormatting |  |
-| `classic.paste-formulas` | Paste Formulas | `{}` | block:grid && mode:ready && writable |  |  | PasteFormulas |  |
-| `classic.paste-formulas-number-formats` | Paste Formulas and Number Formatting | `{}` | block:grid && mode:ready && writable |  |  | PasteFormulasAndNumberFormatting |  |
-| `classic.paste-link` | Paste Link | `{}` | block:grid && mode:ready && writable |  |  | PasteLink |  |
-| `classic.paste-name` | Paste Name |  | block:grid && !mode:object && !mode:key-tips && !mode:enter && writable |  | F3 (view), F3 (editor) |  |  |
-| `classic.paste-no-borders` | Paste No Borders | `{}` | block:grid && mode:ready && writable |  |  | PasteNoBorders |  |
-| `classic.paste-special` | Paste Special |  | block:grid && mode:ready && writable |  | Ctrl+Alt+V (view), Ctrl+Alt+V (editor) | PasteSpecialDialog |  |
-| `classic.paste-transpose` | Paste Transpose | `{}` | block:grid && mode:ready && writable |  |  | PasteTranspose |  |
-| `classic.paste-values` | Paste Values | `{}` | block:grid && mode:ready && writable |  | Ctrl+Shift+V (view) | PasteValues |  |
-| `classic.paste-values-number-formats` | Paste Values and Number Formatting | `{}` | block:grid && mode:ready && writable |  |  | PasteValuesAndNumberFormatting |  |
-| `classic.print-gridlines` | Print Gridlines |  | block:grid && mode:ready && writable | print-gridlines |  | SheetPrintGridlines |  |
-| `classic.print-headings` | Print Headings |  | block:grid && mode:ready && writable | print-headings |  | SheetPrintHeadings |  |
-| `classic.print-preview` | Print… |  | block:print-preview && mode:ready |  | Ctrl+P (view) | PrintPreviewAndPrint |  |
-| `classic.print-scale` | Print Scale | `{"type":["string","number"]}` | block:grid && mode:ready && writable | page-scale |  | PageScaleToFitScale |  |
-| `classic.print-selection` | Print Selection… |  | block:print-preview && mode:ready |  |  |  |  |
-| `classic.print-titles` | Print Titles |  | block:grid && mode:ready && writable |  |  | PrintTitles |  |
-| `classic.protect-sheet` | Protect Sheet |  | block:grid && mode:ready && writable | sheet-protected |  | SheetProtect |  |
-| `classic.protect-workbook` | Protect Workbook |  | block:grid && mode:ready && writable | structure-protected |  | ReviewRestrictEditing |  |
-| `classic.remove-page-break` | Remove Page Break |  | block:grid && mode:ready && writable |  |  | PageBreakRemove |  |
-| `classic.rename-scenario` | Rename a worksheet scenario |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.replace` | Replace |  | block:grid && mode:ready && writable |  | Ctrl+H (view), Ctrl+H (editor) | ReplaceDialog |  |
-| `classic.reset-page-breaks` | Reset All Page Breaks |  | block:grid && mode:ready && writable |  |  | PageBreaksResetAll |  |
-| `classic.row-height` | Row Height |  | block:grid && mode:ready && writable |  |  | RowHeight |  |
-| `classic.save-scenario` | Save current values as a scenario |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.scenarios` | Scenario Manager |  | block:grid && mode:ready |  |  | ScenarioManager |  |
-| `classic.select-all-sheets` | Select All Sheets |  | block:grid && mode:ready |  |  |  |  |
-| `classic.select-paste-special-values` | Select Values in Paste Special |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.set-print-area` | Set Print Area |  | block:grid && mode:ready && writable |  |  | PrintAreaSetPrintArea |  |
-| `classic.set-tab-color` | Tab Color | `{"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.sheet-options` | Sheet Options |  | block:grid && mode:ready && writable |  |  | PageSetupSheetDialog |  |
-| `classic.show-detail-cells` | Show Detail |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.show-scenario` | Show a worksheet scenario |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.sort` | Sort |  | block:grid && mode:ready && writable |  |  | SortCustomExcel, SortDialog |  |
-| `classic.sort-ascending` | Sort Ascending |  | block:grid && mode:ready && writable |  |  | SortAscendingExcel |  |
-| `classic.sort-descending` | Sort Descending |  | block:grid && mode:ready && writable |  |  | SortDescendingExcel |  |
-| `classic.tab-color` | Tab Color |  | block:grid && mode:ready && writable |  |  | SheetTabColorMoreColorsDialog |  |
-| `classic.ungroup-cells` | Ungroup |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.unhide-sheet` | Unhide |  | block:grid && mode:ready && writable |  |  | SheetUnhide |  |
-| `classic.unmerge-cells` | Unmerge Cells |  | block:grid && mode:ready && writable |  |  | UnmergeCells |  |
-| `classic.zoom` | Zoom |  | block:grid && mode:ready && writable |  |  | ZoomDialog |  |
-| `clock.control` | Operate the workbook clock | `{}` | writable && !editing |  |  |  |  |
-| `deck.next-tip` | Next key tip |  | mode:key-tips |  | Tab (component), ArrowRight (component), ArrowDown (component) |  |  |
-| `deck.previous-tip` | Previous key tip |  | mode:key-tips |  | Shift+Tab (component), ArrowLeft (component), ArrowUp (component) |  |  |
-| `dialog.accept` | OK |  | block:grid |  |  |  |  |
-| `dialog.cancel` | Cancel |  | block:grid |  |  |  |  |
-| `dock.close` | Close a panel | `{"additionalProperties":false,"properties":{"panel":{"type":"string"}},"required":["panel"],"type":"object"}` |  |  |  |  |  |
-| `dock.place` | Place a panel | `{"additionalProperties":false,"properties":{"panel":{"type":"string"},"side":{"enum":["right","bottom"],"type":"string"}},"required":["panel","side"],"type":"object"}` |  |  |  |  |  |
-| `edit.apply-review` | Apply the change |  |  |  |  |  |  |
-| `edit.cancel` | Cancel |  |  |  | Escape (safety) |  |  |
-| `edit.commit` | Enter |  | editing |  | Enter (editor), Enter (editor), Enter (editor), Enter (editor), Enter (editor) |  |  |
-| `edit.redo` | Redo |  | !editing |  | Ctrl+Y (safety) |  |  |
-| `edit.undo` | Undo |  | !editing |  | Ctrl+Z (safety) |  |  |
-| `explorer.apply` | Apply Explorer formula to the caller | `{}` | writable && !editing |  |  |  |  |
-| `explorer.close` | Close Formula Explorer |  |  |  |  |  |  |
-| `explorer.dock` | Explore formula |  | !editing |  | Shift+F3 (view), Alt+Shift+E (view) | FormulaEvaluate |  |
-| `file.close` | Close |  | mode:ready |  | Ctrl+W (view) | FileClose |  |
-| `file.download-copy` | Download a copy |  | mode:ready |  |  |  |  |
-| `file.keep-open` | Keep the current workbook open |  |  |  |  |  |  |
-| `file.new` | New |  | mode:ready |  | Ctrl+N (view) | FileNew |  |
-| `file.open` | Open |  | mode:ready |  | Ctrl+O (view) | FileOpen |  |
-| `file.options` | Options |  | mode:ready |  |  |  |  |
-| `file.page` | File |  | mode:ready |  |  | FileMenu |  |
-| `file.print` | Print |  | mode:ready |  |  |  |  |
-| `file.replace-workbook` | Discard changes and open the selected workbook |  | !editing |  |  |  |  |
-| `file.save` | Save |  | mode:ready |  | Ctrl+S (view) | FileSave |  |
-| `file.save-as` | Save As |  | mode:ready |  | F12 (view) | FileSaveAs |  |
-| `forms.add-cell` | Add selected cell to page | `{}` | view:forms && writable |  |  |  |  |
-| `forms.add-chart` | Add chart to App page | `{}` | view:forms && writable |  |  |  |  |
-| `forms.add-excerpt` | Add notebook excerpt |  | view:forms && writable |  |  |  |  |
-| `forms.add-prose` | Add report prose | `{}` | view:forms && writable |  |  |  |  |
-| `forms.add-scenario-picker` | Add scenario picker |  | view:forms && writable |  |  |  |  |
-| `forms.add-table` | Add table to App page | `{}` | view:forms && writable |  |  |  |  |
-| `forms.bind-annual-summary` | Bind annual summary range |  | view:forms && writable |  |  |  |  |
-| `forms.create` | Create App page |  | view:forms && writable |  |  |  |  |
-| `forms.discard-draft` | Discard App draft |  | view:forms |  |  |  |  |
-| `forms.keep-draft` | Keep App draft |  | view:forms && writable |  |  |  |  |
-| `forms.label-part` | Set control label | `{}` | view:forms && writable |  |  |  |  |
-| `forms.move-part-down` | Move control later |  | view:forms && writable |  |  |  |  |
-| `forms.move-part-up` | Move control earlier |  | view:forms && writable |  |  |  |  |
-| `forms.pick-cell` | Pick worksheet cell | `{}` | view:forms |  |  |  |  |
-| `forms.prefer-app` | Suggest App with this workbook |  | view:forms && writable |  |  |  |  |
-| `forms.prefer-classic` | Stop suggesting App with this workbook |  | view:forms && writable |  |  |  |  |
-| `forms.rebind-part` | Bind to selected cell |  | view:forms && writable |  |  |  |  |
-| `forms.remove-part` | Remove control |  | view:forms && writable |  |  |  |  |
-| `forms.select-part` | Select a control | `{}` | view:forms |  |  |  |  |
-| `forms.title` | Set page title | `{}` | view:forms && writable |  |  |  |  |
-| `forms.toggle-input` | Change input behaviour |  | view:forms && writable |  |  |  |  |
-| `forms.toggle-picker` | Classic Companion |  | view:forms |  |  |  |  |
-| `grid.add-selection` | Add cell to selection | `{}` | block:grid && mode:ready |  |  |  |  |
-| `grid.add-selection-mode` | Add to Selection |  | block:grid && mode:ready |  | Shift+F8 (view) |  |  |
-| `grid.align-bottom` | Bottom Align |  | block:grid && mode:ready && writable | vertical:bottom |  | AlignBottomExcel |  |
-| `grid.align-center` | Center |  | block:grid && mode:ready && writable | horizontal:center |  | AlignCenter |  |
-| `grid.align-left` | Align Left |  | block:grid && mode:ready && writable | horizontal:left |  | AlignLeft |  |
-| `grid.align-middle` | Middle Align |  | block:grid && mode:ready && writable | vertical:center |  | AlignMiddleExcel |  |
-| `grid.align-right` | Align Right |  | block:grid && mode:ready && writable | horizontal:right |  | AlignRight |  |
-| `grid.align-top` | Top Align |  | block:grid && mode:ready && writable | vertical:top |  | AlignTopExcel |  |
-| `grid.all-borders` | All Borders |  | block:grid && mode:ready && writable |  |  | BordersAll |  |
-| `grid.anchor-reference` | Cycle reference anchors |  | block:grid && editing && writable |  | F4 (view), F4 (editor) |  |  |
-| `grid.angle-clockwise` | Angle Clockwise |  | block:grid && mode:ready && writable | orientation:-45 |  | TextOrientationAngleClockwise |  |
-| `grid.angle-counterclockwise` | Angle Counterclockwise |  | block:grid && mode:ready && writable | orientation:45 |  | TextOrientationAngleCounterclockwise |  |
-| `grid.apply-cell-menu-choice` | Apply Cell Menu Choice |  | block:grid && mode:ready |  | Enter (component), Space (component) |  |  |
-| `grid.apply-column-entry` | Pick Cell Entry | `{}` | block:grid && mode:ready && writable |  | Enter (component), Space (component) |  |  |
-| `grid.apply-column-filter` | Apply Column Filter |  | block:grid && mode:ready && writable |  | Enter (component) |  |  |
-| `grid.apply-fill-choice` | Apply Fill Choice |  | block:grid && mode:ready && writable |  | Enter (component), Space (component) |  |  |
-| `grid.apply-range-drop-choice` | Apply Range Drop Choice |  | block:grid && mode:ready && writable |  | Enter (component), Space (component) |  |  |
-| `grid.auto-average` | Average |  | block:grid && mode:ready && writable |  |  | AutoSumAverage |  |
-| `grid.auto-count` | Count Numbers |  | block:grid && mode:ready && writable |  |  | AutoSumCount |  |
-| `grid.auto-max` | Max |  | block:grid && mode:ready && writable |  |  | AutoSumMax |  |
-| `grid.auto-min` | Min |  | block:grid && mode:ready && writable |  |  | AutoSumMin |  |
-| `grid.auto-sum` | AutoSum |  | block:grid && mode:ready && writable |  | Alt+= (view) | AutoSum, AutoSumMenu |  |
-| `grid.autofit-columns` | AutoFit Column Width | `{}` | block:grid && mode:ready && writable |  |  | ColumnWidthAutoFit |  |
-| `grid.autofit-rows` | AutoFit Row Height | `{}` | block:grid && mode:ready && writable |  |  | RowHeightAutoFit |  |
-| `grid.bold` | Bold |  | block:grid && mode:ready && writable | bold | Ctrl+B (view), Ctrl+2 (view) | Bold |  |
-| `grid.bottom-border` | Bottom Border |  | block:grid && mode:ready && writable |  |  | BorderBottomNoToggle, BordersGallery |  |
-| `grid.cell-dragging-off` | Disable Fill Handle and Cell Drag-and-Drop |  | block:grid && mode:ready |  |  |  |  |
-| `grid.cell-dragging-on` | Enable Fill Handle and Cell Drag-and-Drop |  | block:grid && mode:ready |  |  |  |  |
-| `grid.center-across-selection` | Center Across Selection |  | block:grid && mode:ready && writable | horizontal:centeracrossselection |  | CenterAcrossSelection |  |
-| `grid.clear-all` | Clear All |  | block:grid && mode:ready && writable |  |  | ClearAll |  |
-| `grid.clear-and-edit` | Clear and edit the cell |  | block:grid && mode:ready && writable |  | Backspace (view) |  |  |
-| `grid.clear-contents` | Clear Contents |  | block:grid && mode:ready && writable |  | Delete (view) | ClearContents |  |
-| `grid.clear-filter` | Clear Filter |  | block:grid && mode:ready && writable |  |  | SortClear |  |
-| `grid.clear-formats` | Clear Formats |  | block:grid && mode:ready && writable |  |  | ClearFormats |  |
-| `grid.clear-hyperlinks` | Clear Hyperlinks |  | block:grid && mode:ready && writable |  |  | HyperlinksClear |  |
-| `grid.clear-notes` | Clear Comments and Notes |  | block:grid && mode:ready && writable |  |  | ClearThreadedCommentsAndNotes |  |
-| `grid.clear-rules` | Clear Rules from Selected Cells |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingClearSelectedCells |  |
-| `grid.clear-sheet-rules` | Clear Rules from Entire Sheet |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingClearSheet |  |
-| `grid.clear-traces` | Remove All Arrows |  | block:grid && mode:ready |  |  | TraceRemoveAllArrows |  |
-| `grid.collapse-cell-menu` | Close Submenu |  | block:grid && mode:ready |  | ArrowLeft (component) |  |  |
-| `grid.color-scale` | Color Scales | `{"enum":["green-yellow-red","red-yellow-green","green-white-red","red-white-green","blue-white-red","red-white-blue","white-red","red-white","green-white","white-green","green-yellow","yellow-green"],"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.comma-style` | Comma Style |  | block:grid && mode:ready && writable | number-format:_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_) |  | CommaStyle |  |
-| `grid.commit-legacy-array` | Enter Array Formula |  | block:grid && editing && writable |  | Ctrl+Shift+Enter (view), Ctrl+Shift+Enter (editor) |  |  |
-| `grid.commit-selection` | Enter in Selection |  | block:grid && editing && writable |  | Ctrl+Enter (view), Ctrl+Enter (editor) |  |  |
-| `grid.copy-formula-above` | Copy the formula from above |  | block:grid && !mode:key-tips && !mode:object && !mode:point && writable |  | Ctrl+' (view), Ctrl+' (editor) |  |  |
-| `grid.copy-range` | Copy Selected Cells | `{}` | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.copy-value-above` | Copy the value from above |  | block:grid && !mode:key-tips && !mode:object && !mode:point && writable |  | Ctrl+Shift+" (view), Ctrl+Shift+' (view), Ctrl+Shift+" (editor), Ctrl+Shift+' (editor) |  |  |
-| `grid.currency-style` | Currency Style |  | block:grid && mode:ready && writable | number-format:_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_) |  | AccountingFormat, AccountingFormatMenu |  |
-| `grid.cycle-corner` | Move to the next selection corner |  | block:grid && mode:ready |  | Ctrl+. (view) |  |  |
-| `grid.data-bar` | Data Bars | `{"enum":["blue-gradient","blue-solid","green-gradient","green-solid","red-gradient","red-solid","orange-gradient","orange-solid","light-blue-gradient","light-blue-solid","purple-gradient","purple-solid"],"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.data-edge-down` | Go to the data edge below |  | block:grid && mode:ready |  | Ctrl+ArrowDown (view) |  |  |
-| `grid.data-edge-left` | Go to the data edge to the left |  | block:grid && mode:ready |  | Ctrl+ArrowLeft (view) |  |  |
-| `grid.data-edge-right` | Go to the data edge to the right |  | block:grid && mode:ready |  | Ctrl+ArrowRight (view) |  |  |
-| `grid.data-edge-up` | Go to the data edge above |  | block:grid && mode:ready |  | Ctrl+ArrowUp (view) |  |  |
-| `grid.decrease-decimal` | Decrease Decimal |  | block:grid && mode:ready && writable |  |  | DecimalsDecrease |  |
-| `grid.decrease-font-size` | Decrease Font Size |  | block:grid && mode:ready && writable |  |  | FontSizeDecrease |  |
-| `grid.decrease-indent` | Decrease Indent |  | block:grid && mode:ready && writable |  |  | IndentDecreaseExcel |  |
-| `grid.delete-line-end` | Delete to end of line |  | block:grid && editing && writable |  | Ctrl+Delete (view), Ctrl+Delete (editor) |  |  |
-| `grid.double-bottom-border` | Bottom Double Border |  | block:grid && mode:ready && writable |  |  | BorderDoubleBottom |  |
-| `grid.double-underline` | Double Underline |  | block:grid && mode:ready && writable |  |  | UnderlineDouble |  |
-| `grid.drop-range-copy` | Copy Here |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.drop-range-copy-down` | Shift Down and Copy |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.drop-range-copy-right` | Shift Right and Copy |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.drop-range-formats` | Copy Here as Formats Only |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.drop-range-hyperlink` | Create Hyperlink Here |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.drop-range-link` | Link Here |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.drop-range-move` | Move Here |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.drop-range-move-down` | Shift Down and Move |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.drop-range-move-right` | Shift Right and Move |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.drop-range-values` | Copy Here as Values Only |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.edit-cell` | Edit the cell |  | block:grid && mode:ready && writable |  | F2 (view) |  |  |
-| `grid.end-mode` | End Mode |  | block:grid && mode:ready |  | End (view) |  |  |
-| `grid.evaluate-selection` | Evaluate formula selection |  | block:grid && editing && writable |  | F9 (view), F9 (editor) |  |  |
-| `grid.expand-cell-menu` | Open Submenu |  | block:grid && mode:ready |  | ArrowRight (component) |  |  |
-| `grid.extend-down` | Extend down |  | block:grid && mode:ready |  | Shift+ArrowDown (view) |  |  |
-| `grid.extend-edge-down` | Extend to the data edge below |  | block:grid && mode:ready |  | Ctrl+Shift+ArrowDown (view) |  |  |
-| `grid.extend-edge-left` | Extend to the data edge to the left |  | block:grid && mode:ready |  | Ctrl+Shift+ArrowLeft (view) |  |  |
-| `grid.extend-edge-right` | Extend to the data edge to the right |  | block:grid && mode:ready |  | Ctrl+Shift+ArrowRight (view) |  |  |
-| `grid.extend-edge-up` | Extend to the data edge above |  | block:grid && mode:ready |  | Ctrl+Shift+ArrowUp (view) |  |  |
-| `grid.extend-left` | Extend left |  | block:grid && mode:ready |  | Shift+ArrowLeft (view) |  |  |
-| `grid.extend-page-down` | Extend down one page |  | block:grid && mode:ready |  | Shift+PageDown (view) |  |  |
-| `grid.extend-page-left` | Extend left one page |  | block:grid && mode:ready |  | Alt+Shift+PageUp (view) |  |  |
-| `grid.extend-page-right` | Extend right one page |  | block:grid && mode:ready |  | Alt+Shift+PageDown (view) |  |  |
-| `grid.extend-page-up` | Extend up one page |  | block:grid && mode:ready |  | Shift+PageUp (view) |  |  |
-| `grid.extend-right` | Extend right |  | block:grid && mode:ready |  | Shift+ArrowRight (view) |  |  |
-| `grid.extend-selection` | Extend Selection |  | block:grid && mode:ready |  | F8 (view) |  |  |
-| `grid.extend-to-row-start` | Extend the selection to the start of the row |  | block:grid && mode:ready |  | Shift+Home (view) |  |  |
-| `grid.extend-to-sheet-start` | Extend the selection to the start of the worksheet |  | block:grid && mode:ready |  | Ctrl+Shift+Home (view) |  |  |
-| `grid.extend-to-used-end` | Extend the selection to the last used cell |  | block:grid && mode:ready |  | Ctrl+Shift+End (view) |  |  |
-| `grid.extend-up` | Extend up |  | block:grid && mode:ready |  | Shift+ArrowUp (view) |  |  |
-| `grid.fill-color` | Fill Color | `{"type":"string"}` | block:grid && mode:ready && writable |  |  | CellFillColorPicker |  |
-| `grid.fill-down` | Fill Down |  | block:grid && mode:ready && writable |  | Ctrl+D (view) | FillDown |  |
-| `grid.fill-handle` | Fill Handle | `{}` | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.fill-handle-copy` | Copy Cells |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.fill-handle-formats` | Fill Formatting Only |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.fill-handle-growth-trend` | Growth Trend |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.fill-handle-linear-trend` | Linear Trend |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.fill-handle-series` | Fill Series |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.fill-handle-series-dialog` | Series… |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.fill-handle-without-formats` | Fill Without Formatting |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.fill-left` | Fill Left |  | block:grid && mode:ready && writable |  |  | FillLeft |  |
-| `grid.fill-right` | Fill Right |  | block:grid && mode:ready && writable |  | Ctrl+R (view) | FillRight |  |
-| `grid.fill-up` | Fill Up |  | block:grid && mode:ready && writable |  |  | FillUp |  |
-| `grid.filter-cell-color` | Filter by Selected Cell's Color |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.filter-cell-value` | Filter by Selected Cell's Value |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.filter-font-color` | Filter by Selected Cell's Font Color |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.filter-icon` | Filter by Selected Cell's Icon |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.first-column-entry` | First Cell Entry |  | block:grid && mode:ready |  | Home (component) |  |  |
-| `grid.first-object` | Select First Worksheet Object |  | block:grid && mode:ready |  | Ctrl+Alt+5 (view) |  |  |
-| `grid.flash-fill` | Flash Fill |  | block:grid && mode:ready && writable |  | Ctrl+E (view) | QuickCode |  |
-| `grid.focus-fill-choice` | Next Fill Choice |  | block:grid && mode:ready |  | ArrowDown (component) |  |  |
-| `grid.focus-next-range-drop-choice` | Next Range Drop Choice |  | block:grid && mode:ready |  | ArrowDown (component) |  |  |
-| `grid.focus-previous-range-drop-choice` | Previous Range Drop Choice |  | block:grid && mode:ready |  | ArrowUp (component) |  |  |
-| `grid.follow-hyperlink` | Follow hyperlink | `{}` | block:grid && mode:ready |  |  |  |  |
-| `grid.font-color` | Font Color | `{"type":"string"}` | block:grid && mode:ready && writable |  |  | FontColorPicker |  |
-| `grid.font-name` | Font | `{"type":"string"}` | block:grid && mode:ready && writable | font-name |  | Font |  |
-| `grid.font-size` | Font Size | `{"type":["string","number"]}` | block:grid && mode:ready && writable | font-size |  | FontSize |  |
-| `grid.format-currency` | Apply Currency Format |  | block:grid && mode:ready && writable | number-format | Ctrl+Shift+$ (view) |  |  |
-| `grid.format-date` | Apply Date Format |  | block:grid && mode:ready && writable | number-format | Ctrl+Shift+# (view) |  |  |
-| `grid.format-general` | Apply General Format |  | block:grid && mode:ready && writable | number-format:General | Ctrl+Shift+~ (view) |  |  |
-| `grid.format-number` | Apply Number Format |  | block:grid && mode:ready && writable | number-format:#,##0.00 | Ctrl+Shift+! (view) |  |  |
-| `grid.format-percentage` | Apply Percentage Format |  | block:grid && mode:ready && writable | number-format:0% | Ctrl+Shift+% (view) | PercentStyle |  |
-| `grid.format-scientific` | Apply Scientific Format |  | block:grid && mode:ready && writable | number-format:0.00E+00 | Ctrl+Shift+^ (view) |  |  |
-| `grid.format-time` | Apply Time Format |  | block:grid && mode:ready && writable | number-format | Ctrl+Shift+@ (view) |  |  |
-| `grid.freeze-first-column` | Freeze First Column |  | block:grid && mode:ready && writable | freeze |  | FreezeFirstColumn |  |
-| `grid.freeze-panes` | Freeze or Unfreeze Panes |  | block:grid && mode:ready && writable | freeze |  | FreezePanes |  |
-| `grid.freeze-top-row` | Freeze Top Row |  | block:grid && mode:ready && writable | freeze |  | FreezeTopRow |  |
-| `grid.generate-getpivotdata-off` | Turn Off Generate GetPivotData |  | block:grid && mode:ready |  |  |  |  |
-| `grid.generate-getpivotdata-on` | Generate GetPivotData |  | block:grid && mode:ready |  |  |  |  |
-| `grid.go-to-objects` | Select Worksheet Objects from Cells |  | block:grid && mode:ready |  |  |  |  |
-| `grid.group` | Group |  | block:grid && mode:ready && writable |  | Alt+Shift+ArrowRight (view) | OutlineGroup |  |
-| `grid.hide-columns` | Hide Columns |  | block:grid && mode:ready && writable |  | Ctrl+0 (view) | ColumnsHide |  |
-| `grid.hide-detail` | Hide Detail |  | block:grid && mode:ready && writable |  |  | OutlineHideDetail |  |
-| `grid.hide-rows` | Hide Rows |  | block:grid && mode:ready && writable |  | Ctrl+9 (view) | RowsHide |  |
-| `grid.icon-set` | Icon Sets | `{"enum":["3Arrows","3ArrowsGray","3Flags","3TrafficLights1","3TrafficLights2","3Signs","3Symbols","3Symbols2","4Arrows","4ArrowsGray","4RedToBlack","4Rating","4TrafficLights","5Arrows","5ArrowsGray","5Rating","5Quarters"],"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.in-cell-editing-off` | Turn Off Editing Directly in Cells |  | block:grid && mode:ready |  |  |  |  |
-| `grid.in-cell-editing-on` | Turn On Editing Directly in Cells |  | block:grid && mode:ready |  |  |  |  |
-| `grid.increase-decimal` | Increase Decimal |  | block:grid && mode:ready && writable |  |  | DecimalsIncrease |  |
-| `grid.increase-font-size` | Increase Font Size |  | block:grid && mode:ready && writable |  |  | FontSizeIncrease |  |
-| `grid.increase-indent` | Increase Indent |  | block:grid && mode:ready && writable |  |  | IndentIncreaseExcel |  |
-| `grid.insert-line-break` | Insert a line break |  | block:grid && editing && writable |  | Alt+Enter (view), Alt+Enter (editor) |  |  |
-| `grid.insert-range` | Insert Selected Cells | `{}` | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.insert-worksheet` | Insert Worksheet |  | block:grid && mode:ready && writable |  | Shift+F11 (view) | SheetInsert |  |
-| `grid.italic` | Italic |  | block:grid && mode:ready && writable | italic | Ctrl+I (view), Ctrl+3 (view) | Italic |  |
-| `grid.last-column-entry` | Last Cell Entry |  | block:grid && mode:ready |  | End (component) |  |  |
-| `grid.left-border` | Left Border |  | block:grid && mode:ready && writable |  |  | BorderLeftNoToggle |  |
-| `grid.lock-cell` | Lock Cell |  | block:grid && mode:ready && writable | locked |  | Lock |  |
-| `grid.move-down` | Move down |  | block:grid && mode:ready |  | ArrowDown (view) |  |  |
-| `grid.move-left` | Move left |  | block:grid && mode:ready |  | ArrowLeft (view) |  |  |
-| `grid.move-range` | Move Selected Cells | `{}` | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.move-right` | Move right |  | block:grid && mode:ready |  | ArrowRight (view) |  |  |
-| `grid.move-up` | Move up |  | block:grid && mode:ready |  | ArrowUp (view) |  |  |
-| `grid.new-worksheet` | New Sheet |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.next-area` | Move to the next selected area |  | block:grid && mode:ready |  | Ctrl+Alt+ArrowRight (view) |  |  |
-| `grid.next-cell-menu-choice` | Next Cell Menu Choice |  | block:grid && mode:ready |  | ArrowDown (component) |  |  |
-| `grid.next-column-entry` | Next Cell Entry |  | block:grid && mode:ready |  | ArrowDown (component) |  |  |
-| `grid.next-object` | Select Next Worksheet Object |  | block:grid && mode:object |  | Tab (view) |  |  |
-| `grid.no-border` | No Border |  | block:grid && mode:ready && writable |  |  | BorderNone |  |
-| `grid.number-format` | Number Format | `{"type":"string"}` | block:grid && mode:ready && writable | number-format |  | NumberFormatGallery |  |
-| `grid.object-menu.selection-pane` | Selection Pane |  | block:grid && mode:object |  | Enter (component), Space (component) |  |  |
-| `grid.open-cell-menu` | Worksheet Cell Menu |  | block:grid && mode:ready |  | Shift+F10 (view), ContextMenu (view) |  |  |
-| `grid.open-column-entry-list` | Pick From Drop-down List |  | block:grid && mode:ready && writable |  | Alt+ArrowDown (view) |  |  |
-| `grid.open-object-menu` | Worksheet Object Menu | `{}` | block:grid && !editing |  |  |  |  |
-| `grid.open-selected-object-menu` | Open the Selected Object Menu |  | block:grid && mode:object |  | Shift+F10 (view) |  |  |
-| `grid.outline-border` | Outline Border |  | block:grid && mode:ready && writable |  | Ctrl+Shift+& (view) | BorderOutside |  |
-| `grid.overwrite-alerts-off` | Turn Off Cell Overwrite Alerts |  | block:grid && mode:ready |  |  |  |  |
-| `grid.overwrite-alerts-on` | Turn On Cell Overwrite Alerts |  | block:grid && mode:ready |  |  |  |  |
-| `grid.page-down` | Page Down |  | block:grid && mode:ready |  | PageDown (view) |  |  |
-| `grid.page-left` | Page Left |  | block:grid && mode:ready |  | Alt+PageUp (view) |  |  |
-| `grid.page-right` | Page Right |  | block:grid && mode:ready |  | Alt+PageDown (view) |  |  |
-| `grid.page-up` | Page Up |  | block:grid && mode:ready |  | PageUp (view) |  |  |
-| `grid.previous-area` | Move to the previous selected area |  | block:grid && mode:ready |  | Ctrl+Alt+ArrowLeft (view) |  |  |
-| `grid.previous-cell-menu-choice` | Previous Cell Menu Choice |  | block:grid && mode:ready |  | ArrowUp (component) |  |  |
-| `grid.previous-column-entry` | Previous Cell Entry |  | block:grid && mode:ready |  | ArrowUp (component) |  |  |
-| `grid.previous-fill-choice` | Previous Fill Choice |  | block:grid && mode:ready |  | ArrowUp (component) |  |  |
-| `grid.previous-object` | Select Previous Worksheet Object |  | block:grid && mode:object |  | Shift+Tab (view) |  |  |
-| `grid.reapply-filter` | Reapply Filter |  | block:grid && mode:ready && writable |  | Ctrl+Alt+L (view) | FilterReapply |  |
-| `grid.remove-hyperlinks` | Remove Hyperlinks |  | block:grid && mode:ready && writable |  |  | HyperlinksRemove |  |
-| `grid.repeat-number-format` | Repeat the last number format |  | block:grid && mode:ready && writable |  | F4 (view) |  |  |
-| `grid.resize-axis` | Resize a worksheet row or column | `{}` | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.reveal-active` | Scroll to the active cell |  | block:grid && mode:ready |  | Ctrl+Backspace (view) |  |  |
-| `grid.right-border` | Right Border |  | block:grid && mode:ready && writable |  |  | BorderRightNoToggle |  |
-| `grid.rotate-text-down` | Rotate Text Down |  | block:grid && mode:ready && writable | orientation:-90 |  | TextOrientationRotateDown |  |
-| `grid.rotate-text-up` | Rotate Text Up |  | block:grid && mode:ready && writable | orientation:90 |  | TextOrientationRotateUp |  |
-| `grid.row-start` | Go to the start of the row |  | block:grid && mode:ready |  | Home (view) |  |  |
-| `grid.scroll-lock` | Scroll Lock |  | block:grid && mode:ready |  | ScrollLock (view) |  |  |
-| `grid.select-active-cell` | Select only the active cell |  | block:grid && mode:ready |  | Shift+Backspace (view) |  |  |
-| `grid.select-all` | Select Region or Worksheet |  | block:grid && mode:ready |  | Ctrl+A (view), Ctrl+Shift+Space (view) |  |  |
-| `grid.select-all-dependents` | Select All Dependents | `{}` | block:grid && mode:ready |  | Ctrl+Shift+} (view), Ctrl+Shift+] (view) |  |  |
-| `grid.select-all-objects` | Select All Worksheet Objects |  | block:grid && mode:object |  | Ctrl+A (view), Ctrl+Shift+Space (view) |  |  |
-| `grid.select-all-precedents` | Select All Precedents | `{}` | block:grid && mode:ready |  | Ctrl+Shift+{ (view), Ctrl+Shift+[ (view) |  |  |
-| `grid.select-columns` | Select entire columns |  | block:grid && mode:ready |  | Ctrl+Space (view) |  |  |
-| `grid.select-conditional-formats` | Select Conditional Formatting | `{}` | block:grid && mode:ready |  |  | GoToConditionalFormatting |  |
-| `grid.select-constants` | Select Constants | `{}` | block:grid && mode:ready |  |  | GoToConstants |  |
-| `grid.select-current-region` | Select the Current Region |  | block:grid && mode:ready |  | Ctrl+Shift+* (view) |  |  |
-| `grid.select-direct-dependents` | Select Direct Dependents | `{}` | block:grid && mode:ready |  | Ctrl+] (view) |  |  |
-| `grid.select-direct-precedents` | Select Direct Precedents | `{}` | block:grid && mode:ready |  | Ctrl+[ (view) |  |  |
-| `grid.select-formulas` | Select Formulas | `{}` | block:grid && mode:ready |  |  | GoToFormulas |  |
-| `grid.select-heading` | Select Worksheet from Header | `{}` | block:grid && mode:ready |  |  |  |  |
-| `grid.select-notes` | Select Cells with Notes | `{}` | block:grid && mode:ready |  |  | GoToCommentsLegacy |  |
-| `grid.select-object` | Select Worksheet Object | `{}` | block:grid && !editing |  |  |  |  |
-| `grid.select-rows` | Select entire rows |  | block:grid && mode:ready |  | Shift+Space (view) |  |  |
-| `grid.select-validation` | Select Data Validation | `{}` | block:grid && mode:ready |  |  | GoToDataValidation |  |
-| `grid.select-visible` | Visible Cells Only |  | block:grid && mode:ready |  | Alt+; (view) |  |  |
-| `grid.selection-pane` | Selection Pane |  | block:grid && !editing |  | Alt+F10 (view) | SelectionPane |  |
-| `grid.selection-pane.visibility` | Show or Hide Selection Pane | `{"type":"boolean"}` | block:grid && !editing |  |  |  |  |
-| `grid.sheet-start` | Go to the start of the worksheet |  | block:grid && mode:ready |  | Ctrl+Home (view) |  |  |
-| `grid.show-detail` | Show Detail |  | block:grid && mode:ready && writable |  |  | OutlineShowDetail |  |
-| `grid.sort-fill` | Put Selected Cell Color On Top |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.sort-font` | Put Selected Font Color On Top |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.sort-icon` | Put Selected Formatting Icon On Top |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.strikethrough` | Strikethrough |  | block:grid && mode:ready && writable | strikethrough | Ctrl+5 (view) | Strikethrough |  |
-| `grid.table-names-off` | Turn Off Table Names in Formulas |  | block:grid && mode:ready |  |  |  |  |
-| `grid.table-names-on` | Use Table Names in Formulas |  | block:grid && mode:ready |  |  |  |  |
-| `grid.thick-bottom-border` | Thick Bottom Border |  | block:grid && mode:ready && writable |  |  | BorderThickBottom |  |
-| `grid.thick-outside-borders` | Thick Outside Borders |  | block:grid && mode:ready && writable |  |  | BorderThickOutside |  |
-| `grid.toggle-checkbox` | Toggle Linked Worksheet Checkbox | `{}` | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.toggle-filter` | Toggle Filter |  | block:grid && mode:ready && writable |  | Ctrl+Shift+L (view) | Filter |  |
-| `grid.toggle-formulas` | Show Formulas |  | block:grid && mode:ready && writable |  | Ctrl+` (view) | ShowFormulas |  |
-| `grid.toggle-gridlines` | Toggle Gridlines |  | block:grid && mode:ready && writable | gridlines |  | GridlinesExcel, ViewSheetGridlines |  |
-| `grid.toggle-headings` | Toggle Headings |  | block:grid && mode:ready && writable | headings |  | ViewHeadings, ViewSheetHeadings |  |
-| `grid.toggle-outline-symbols` | Show or Hide Outline Symbols |  | block:grid && mode:ready && writable |  | Ctrl+8 (view) |  |  |
-| `grid.toggle-overtype` | Toggle Overtype |  | block:grid && mode:edit && writable |  | Insert (view), Insert (editor) |  |  |
-| `grid.toggle-point-mode` | Toggle formula pointing |  | block:grid && editing && writable |  | F2 (view), F2 (editor) |  |  |
-| `grid.top-border` | Top Border |  | block:grid && mode:ready && writable |  |  | BorderTopNoToggle |  |
-| `grid.top-bottom-border` | Top and Bottom Border |  | block:grid && mode:ready && writable |  |  | BorderTopAndBottom |  |
-| `grid.top-double-bottom-border` | Top and Double Bottom Border |  | block:grid && mode:ready && writable |  |  | BorderTopAndDoubleBottom |  |
-| `grid.top-thick-bottom-border` | Top and Thick Bottom Border |  | block:grid && mode:ready && writable |  |  | BorderTopAndThickBottom |  |
-| `grid.trace-dependents` | Trace Dependents |  | block:grid && mode:ready |  |  | TraceDependents |  |
-| `grid.trace-precedents` | Trace Precedents |  | block:grid && mode:ready |  |  | TracePrecedents |  |
-| `grid.underline` | Underline |  | block:grid && mode:ready && writable | underline | Ctrl+U (view), Ctrl+4 (view) | Underline, UnderlineGallery |  |
-| `grid.undo-bar-evaluation` | Undo Formula Bar evaluation |  | block:grid && editing && writable |  | Ctrl+Z (view), Ctrl+Z (editor) |  |  |
-| `grid.ungroup` | Ungroup |  | block:grid && mode:ready && writable |  | Alt+Shift+ArrowLeft (view) | OutlineUngroup |  |
-| `grid.unhide-columns` | Unhide Columns |  | block:grid && mode:ready && writable |  | Ctrl+Shift+) (view) | ColumnsUnhide |  |
-| `grid.unhide-rows` | Unhide Rows |  | block:grid && mode:ready && writable |  | Ctrl+Shift+( (view) | RowsUnhide |  |
-| `grid.used-end` | Go to the last used cell |  | block:grid && mode:ready |  | Ctrl+End (view) |  |  |
-| `grid.vertical-text` | Vertical Text |  | block:grid && mode:ready && writable | orientation:stacked |  | TextOrientationVertical |  |
-| `grid.view-normal` | Normal View |  | block:grid && mode:ready && writable |  |  | ViewNormalViewExcel |  |
-| `grid.view-page-break-preview` | Page Break Preview |  | block:grid && mode:ready && writable |  |  | ViewPageBreakPreviewView |  |
-| `grid.view-page-layout` | Page Layout View |  | block:grid && mode:ready && writable |  |  | ViewPageLayoutView |  |
-| `grid.walk-down` | Commit and move down |  | block:grid && !mode:key-tips && !mode:object |  | Enter (view), Enter (editor) |  |  |
-| `grid.walk-left` | Commit and move left |  | block:grid && !mode:key-tips && !mode:object |  | Shift+Tab (view), Shift+Tab (editor) |  |  |
-| `grid.walk-right` | Commit and move right |  | block:grid && !mode:key-tips && !mode:object |  | Tab (view), Tab (editor) |  |  |
-| `grid.walk-up` | Commit and move up |  | block:grid && !mode:key-tips && !mode:object |  | Shift+Enter (view), Shift+Enter (editor) |  |  |
-| `grid.wrap-text` | Wrap Text |  | block:grid && mode:ready && writable | wrap |  | WrapText |  |
-| `grid.zoom` | Zoom | `{"type":["string","number"]}` | block:grid && mode:ready && writable | zoom |  | ZoomClassic, ZoomCurrent100 |  |
-| `grid.zoom-in` | Zoom Worksheet In |  | block:grid && mode:ready && writable | zoom |  |  |  |
-| `grid.zoom-out` | Zoom Worksheet Out |  | block:grid && mode:ready && writable | zoom |  |  |  |
-| `inspector.atlas` | Toggle Sheet Atlas |  |  |  |  |  |  |
-| `inspector.audit-print` | Print audit |  | !editing |  | Ctrl+P (view) |  |  |
-| `inspector.back` | Previous inspected cell |  | !editing |  | Alt+ArrowLeft (view) |  |  |
-| `inspector.calculate-observed` | Calculate and record order |  |  |  |  |  |  |
-| `inspector.calculation` | Calculation |  |  |  |  |  |  |
-| `inspector.clear-capture` | Clear signal recording |  |  |  |  |  |  |
-| `inspector.clear-filter` | Clear Trace filter |  |  |  |  |  |  |
-| `inspector.close-export` | Close export |  |  |  |  |  |  |
-| `inspector.copy-evidence` | Copy evidence |  | !editing |  | Ctrl+Shift+C (view) |  |  |
-| `inspector.copy-report` | Copy report | `{}` |  |  |  |  |  |
-| `inspector.dependency-close` | Collapse dependency | `{}` | !editing && !mode:key-tips |  | ArrowLeft (component) |  |  |
-| `inspector.dependency-next` | Next dependency sibling | `{}` | !editing && !mode:key-tips |  | ArrowDown (component) |  |  |
-| `inspector.dependency-open` | Expand dependency | `{}` | !editing && !mode:key-tips |  | ArrowRight (component) |  |  |
-| `inspector.dependency-previous` | Previous dependency sibling | `{}` | !editing && !mode:key-tips |  | ArrowUp (component) |  |  |
-| `inspector.dependency-reveal` | Reveal dependency source | `{}` | !editing && !mode:key-tips |  | Enter (component) |  |  |
-| `inspector.dependency-toggle` | Toggle dependency branch | `{}` | !editing && !mode:key-tips |  |  |  |  |
-| `inspector.dependents` | Dependents |  |  |  |  |  |  |
-| `inspector.details` | Cell details |  |  |  |  |  |  |
-| `inspector.dock` | Inspector panel |  |  |  |  |  |  |
-| `inspector.dock-side` | Move Inspector panel |  |  |  |  |  |  |
-| `inspector.enlarge` | Enlarge Inspector |  |  |  |  |  |  |
-| `inspector.filter` | Show rows from Trace | `{}` |  |  |  |  |  |
-| `inspector.filter-page` | Change Trace rows | `{}` |  |  |  |  |  |
-| `inspector.full-dossier` | Full Workbook Audit Dossier |  |  |  |  |  |  |
-| `inspector.inspect-pivot` | Inspect PivotTable cache | `{}` |  |  |  |  |  |
-| `inspector.live` | Live |  |  |  |  |  |  |
-| `inspector.note-put` | Save finding | `{}` | !editing && writable |  |  |  |  |
-| `inspector.notes` | Inspector notes |  |  |  |  |  |  |
-| `inspector.overview` | Overview |  |  |  |  |  |  |
-| `inspector.pause-capture` | Pause signal capture |  |  |  |  |  |  |
-| `inspector.pin-signal` | Watch selected cell |  |  |  |  |  |  |
-| `inspector.precedents` | Precedents |  |  |  |  |  |  |
-| `inspector.print-report` | Print report | `{}` |  |  |  |  |  |
-| `inspector.record` | Record signal |  |  |  |  |  |  |
-| `inspector.refresh-pivot` | Refresh PivotTable | `{}` | writable && !editing |  | Alt+F5 (view) |  |  |
-| `inspector.repair` | Preview single-cell repair | `{}` | !editing && writable |  |  |  |  |
-| `inspector.repair-run` | Preview matching formula repairs | `{}` | !editing && writable |  |  |  |  |
-| `inspector.replay` | Replay signal | `{}` |  |  |  |  |  |
-| `inspector.reveal` | Reveal source | `{}` |  |  |  |  |  |
-| `inspector.trace` | Trace contributions |  | !editing |  | Alt+Shift+T (view) |  |  |
-| `inspector.trace.visibility` | Set Trace panel visibility | `{}` | !editing |  |  |  |  |
-| `inspector.watch-topic` | Watch RTD topic | `{}` |  |  |  |  |  |
-| `macro.review` | Run macro… | `{"type":["null","string"]}` | !editing |  |  |  |  |
-| `map.back` | Zoom out of map |  | view:map && mode:ready |  | - (view) |  |  |
-| `map.companion` | Classic companion |  | view:map |  | Ctrl+Alt+0 (view), Alt+Shift+0 (view) |  |  |
-| `map.connections` | Show connections list |  | view:map |  |  |  |  |
-| `map.drill` | Drill into map |  | view:map && mode:ready |  | Enter (view), + (view) |  |  |
-| `map.expand-all` | Expand all formulas |  | view:map |  |  |  |  |
-| `map.inventory` | Show sheet inventory |  | view:map |  |  |  |  |
-| `map.node-page` | Page through map items | `{}` | view:map |  |  |  |  |
-| `map.open` | Open map scope | `{}` | view:map |  |  |  |  |
-| `map.replace` | Preview port rewire | `{}` | view:map && mode:ready && writable |  |  |  |  |
-| `map.rewire` | Choose formula operand |  | view:map && mode:ready && writable |  | W (view) |  |  |
-| `map.select` | Select worksheet cell | `{}` | view:map |  |  |  |  |
-| `map.wire-page` | Page through connections | `{}` | view:map |  |  |  |  |
-| `notebook.add-chart` | Add linked chart | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.add-control` | Add linked input | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.anchor-reference` | Cycle reference anchors | `{}` | view:notebook && editing && writable |  | F4 (view) |  |  |
-| `notebook.author` | Add formula | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.author-columns` | Set array lane width | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.author-lambda` | Define function | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.blank` | Blank notebook | `{}` | view:notebook && writable |  |  |  |  |
-| `notebook.cancel-formula` | Cancel new formula | `{}` | view:notebook |  |  |  |  |
-| `notebook.cancel-function` | Cancel new function | `{}` | view:notebook |  |  |  |  |
-| `notebook.cancel-prose` | Cancel Markdown edit | `{}` | view:notebook |  |  |  |  |
-| `notebook.chart-sheet` | Choose chart worksheet | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.code` | Convert cell to formula | `{}` | view:notebook && mode:notebook-command && writable |  | Y (view) |  |  |
-| `notebook.complete` | Show formula completions | `{}` | view:notebook && editing && writable |  | Ctrl+Space (view) |  |  |
-| `notebook.copy` | Copy cell | `{}` | view:notebook && mode:notebook-command |  | C (view) |  |  |
-| `notebook.cut` | Cut cell | `{}` | view:notebook && mode:notebook-command && writable |  | X (view) |  |  |
-| `notebook.delete` | Delete cell | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.delete-key` | Delete cell (press D twice) | `{}` | view:notebook && mode:notebook-command && writable |  | D (view) |  |  |
-| `notebook.draft` | Draft from workbook structure | `{}` | view:notebook |  |  |  |  |
-| `notebook.edit` | Edit cell | `{}` | view:notebook && mode:notebook-command && writable |  | Enter (view), F2 (view) |  |  |
-| `notebook.evaluate-part` | Evaluate formula selection | `{}` | view:notebook && editing && writable |  | F9 (view) |  |  |
-| `notebook.focus` | Focus notebook cell | `{}` | view:notebook |  |  |  |  |
-| `notebook.fold` | Fold or unfold output | `{}` | view:notebook && mode:notebook-command && writable |  | O (view) |  |  |
-| `notebook.follow-source` | Go to workbook source | `{}` | view:notebook |  |  |  |  |
-| `notebook.insert-above` | Insert formula slot above | `{}` | view:notebook && mode:notebook-command && writable |  | A (view) |  |  |
-| `notebook.insert-below` | Insert formula slot below | `{}` | view:notebook && mode:notebook-command && writable |  | B (view) |  |  |
-| `notebook.inserter` | Open or close block inserter | `{}` | view:notebook && mode:notebook-command && writable |  | / (view) |  |  |
-| `notebook.jump` | Go to an inline value source | `{}` | view:notebook |  |  |  |  |
-| `notebook.keep` | Keep notebook draft | `{}` | view:notebook && writable |  |  |  |  |
-| `notebook.layout` | Switch Vertical or Pipeline layout | `{}` | view:notebook && writable |  | Alt+P (view) |  |  |
-| `notebook.lines` | Toggle line numbers | `{}` | view:notebook && mode:notebook-command && writable |  | L (view) |  |  |
-| `notebook.link` | Start with selected cells | `{}` | view:notebook && writable |  |  |  |  |
-| `notebook.markdown` | Convert cell to Markdown | `{}` | view:notebook && mode:notebook-command && writable |  | M (view) |  |  |
-| `notebook.move-down` | Move cell down | `{}` | view:notebook && mode:notebook-command && writable |  | Alt+ArrowDown (view) |  |  |
-| `notebook.move-lane` | Review spill lane move | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.move-obstruction` | Review spill obstruction move | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.move-up` | Move cell up | `{}` | view:notebook && mode:notebook-command && writable |  | Alt+ArrowUp (view) |  |  |
-| `notebook.name-output` | Name formula output | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.new-formula` | New formula | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.new-function` | New function | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.next` | Next cell | `{}` | view:notebook && mode:notebook-command |  | ArrowDown (view), J (view) |  |  |
-| `notebook.paste` | Paste cell below | `{}` | view:notebook && mode:notebook-command && writable |  | V (view) |  |  |
-| `notebook.previous` | Previous cell | `{}` | view:notebook && mode:notebook-command |  | ArrowUp (view), K (view) |  |  |
-| `notebook.prose-above` | Insert Markdown above | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.prose-below` | Insert Markdown below | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.reveal` | Reveal cell in Classic | `{}` | view:notebook |  |  |  |  |
-| `notebook.revert` | Revert cell | `{}` | view:notebook |  |  |  |  |
-| `notebook.rows-limit` | Change rows per page | `{}` | view:notebook |  |  |  |  |
-| `notebook.rows-page` | Show another page of rows | `{}` | view:notebook |  |  |  |  |
-| `notebook.rows-sort` | Sort the displayed rows | `{}` | view:notebook |  |  |  |  |
-| `notebook.run` | Run cell | `{}` | view:notebook && editing && writable |  | Ctrl+Enter (view) |  |  |
-| `notebook.run-all` | Run all held drafts | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.run-insert` | Run and insert below | `{}` | view:notebook && editing && writable |  | Alt+Enter (view) |  |  |
-| `notebook.run-next` | Run and advance | `{}` | view:notebook && editing && writable |  | Shift+Enter (view) |  |  |
-| `notebook.save-prose` | Save Markdown | `{}` | view:notebook && writable |  |  |  |  |
-| `notebook.set-control` | Change linked input | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.tree` | Toggle expression structure | `{}` | view:notebook |  |  |  |  |
-| `page.apply-inputs` | Apply page inputs | `{"additionalProperties":false,"properties":{"place":{"type":"string"}},"required":["place"],"type":"object"}` | writable |  |  |  |  |
-| `page.commit-input` | Apply this page input | `{"additionalProperties":false,"properties":{"place":{"type":"string"},"source":{"type":"object"}},"required":["place","source"],"type":"object"}` | writable |  |  |  |  |
-| `page.discard-inputs` | Discard page input drafts | `{"additionalProperties":false,"properties":{"place":{"type":"string"}},"required":["place"],"type":"object"}` |  |  |  |  |  |
-| `page.draft-input` | Draft a page input | `{"additionalProperties":false,"properties":{"place":{"type":"string"},"source":{"type":"object"},"text":{"type":"string"}},"required":["place","source","text"],"type":"object"}` | writable |  |  |  |  |
-| `proposal.accept` | Accept selected units |  | !editing && writable |  |  |  |  |
-| `proposal.close` | Close proposals |  |  |  |  |  |  |
-| `proposal.open` | Review proposals | `{}` | !editing |  |  |  |  |
-| `proposal.preview` | Preview selected effects |  | !editing |  |  |  |  |
-| `proposal.preview-writes` | Preview selected writes |  | !editing |  |  |  |  |
-| `proposal.reject` | Reject selected units |  | !editing && writable |  |  |  |  |
-| `proposal.toggle-unit` | Select a proposal unit | `{}` |  |  |  |  |  |
-| `proposal.trail` | Record the agent trail | `{"type":"boolean"}` | !editing && writable |  |  |  |  |
-| `qat.add` | Add to the Quick Access Toolbar | `{"additionalProperties":false,"properties":{"args":{},"book":{"type":"boolean"},"command":{"type":"string"}},"required":["command"],"type":"object"}` |  |  |  |  |  |
-| `qat.hide` | Hide on the Quick Access Toolbar | `{"additionalProperties":false,"properties":{"key":{"type":"string"}},"required":["key"],"type":"object"}` |  |  |  |  |  |
-| `qat.move` | Move on the Quick Access Toolbar | `{"additionalProperties":false,"properties":{"key":{"type":"string"},"to":{"minimum":0,"type":"integer"}},"required":["key","to"],"type":"object"}` |  |  |  |  |  |
-| `qat.position` | Put the Quick Access Toolbar above or below the ribbon | `{"enum":["above","below"]}` |  |  |  |  |  |
-| `qat.remove` | Remove from the Quick Access Toolbar | `{"additionalProperties":false,"properties":{"book":{"type":"boolean"},"key":{"type":"string"}},"required":["key"],"type":"object"}` |  |  |  |  |  |
-| `qat.reset` | Reset the Quick Access Toolbar |  |  |  |  |  |  |
-| `qat.separator` | Add a separator to the Quick Access Toolbar | `{"additionalProperties":false,"properties":{"at":{"minimum":0,"type":"integer"}},"required":["at"],"type":"object"}` |  |  |  |  |  |
-| `qat.show` | Show on the Quick Access Toolbar | `{"additionalProperties":false,"properties":{"key":{"type":"string"}},"required":["key"],"type":"object"}` |  |  |  |  |  |
-| `recovery.discard` | Discard recovered edits |  |  |  |  |  |  |
-| `recovery.dismiss` | Dismiss the recovery notice |  |  |  |  |  |  |
-| `recovery.inspect` | Inspect recovered edits |  |  |  |  |  |  |
-| `recovery.restore` | Restore recovered edits |  |  |  |  |  |  |
-| `sheet.next` | Next worksheet |  | mode:ready |  | Ctrl+PageDown (shell), Ctrl+Alt+PageDown (shell) |  |  |
-| `sheet.next-reference` | Next worksheet |  | block:grid && editing |  | Ctrl+PageDown (editor), Ctrl+Alt+PageDown (editor) |  |  |
-| `sheet.previous` | Previous worksheet |  | mode:ready |  | Ctrl+PageUp (shell), Ctrl+Alt+PageUp (shell) |  |  |
-| `sheet.previous-reference` | Previous worksheet |  | block:grid && editing |  | Ctrl+PageUp (editor), Ctrl+Alt+PageUp (editor) |  |  |
-| `sheet.rename` | Rename Sheet |  | block:grid && mode:ready && writable |  |  | SheetRename |  |
-| `shell.close-help` | Close Help |  |  |  |  |  |  |
-| `shell.details` | Details |  |  |  |  |  |  |
-| `shell.help` | Keyboard shortcuts |  |  |  | F1 (shell) | Help |  |
-| `shell.search` | Search commands and cells |  |  |  | Alt+Q (safety) | TellMe |  |
-| `shell.show-formula-bar` | Show or hide the Formula Bar |  | !editing | formula-bar |  | ViewFormulaBar |  |
-| `shell.toggle-bar` | Show or hide a bar of this view | `{"type":"string"}` |  |  |  |  |  |
-| `shell.toggle-deck` | Toggle Command Deck |  | !editing |  | Ctrl+F1 (shell) |  |  |
-| `shell.toggle-formula-bar` | Expand or collapse the Formula Bar |  |  |  | Ctrl+Shift+U (shell) |  |  |
-| `strip.arrange` | Arrange the status strip | `{"additionalProperties":false,"properties":{"figures":{"items":{"enum":["average","count","numerical-count","minimum","maximum","sum"],"type":"string"},"type":"array"},"items":{"items":{"enum":["application-status","mode","grouped-sheets","flags","calculation","errors","location","difference","held-edits","clipboard","notice","live-data","agent","figures","sheet-view","zoom-slider","zoom","zoom-level"],"type":"string"},"type":"array"}},"type":"object"}` |  |  |  |  |  |
-| `strip.hide` | Hide the status strip |  |  |  |  |  |  |
-| `strip.reset` | Reset the status strip |  |  |  |  |  |  |
-| `strip.show` | Show the status strip |  |  |  |  |  |  |
-| `studio.apply-accessible-colours` | Apply suggested accessible values |  |  |  |  |  |  |
-| `studio.clear-personal-skin` | Clear my saved skin |  | !editing |  |  |  |  |
-| `studio.close` | Close Customisation Studio |  |  |  |  |  |  |
-| `studio.close-pages` | Close workbook pages |  |  |  |  |  |  |
-| `studio.discard` | Discard the skin preview |  |  |  |  |  |  |
-| `studio.discard-agent` | Discard the agent proposal |  |  |  |  |  |  |
-| `studio.edit-view` | Edit this view | `{"type":["null","string"]}` |  |  |  |  |  |
-| `studio.keep-file` | Keep skin for file |  | !editing && writable |  |  |  |  |
-| `studio.keep-me` | Keep skin for me |  | !editing |  |  |  |  |
-| `studio.make-view` | Make a view of the skin |  | !editing |  |  |  |  |
-| `studio.name-view` | Name the view in the Studio | `{"type":"string"}` |  |  |  |  |  |
-| `studio.new-view` | New Custom view | `{"enum":[null,"retro","excel-ribbon","agentic","blank"],"type":["null","string"]}` |  |  |  |  |  |
-| `studio.open` | Customisation Studio |  |  |  |  |  |  |
-| `studio.open-page` | Open a workbook page | `{"type":"string"}` | !editing |  |  |  |  |
-| `studio.pages` | Workbook pages |  | !editing |  |  |  |  |
-| `studio.renew-ribbon` | Take the new Excel ribbon |  |  |  |  |  |  |
-| `studio.restore-classic` | Restore Classic |  | !editing |  |  |  |  |
-| `studio.try-agent` | Try on the agent proposal |  | !editing |  |  |  |  |
-| `studio.try-file` | Try on the workbook skin |  | !editing |  |  |  |  |
-| `studio.try-on` | Try on a skin | `{}` | !editing |  |  |  |  |
-| `view.app` | Show App |  |  |  | Alt+Shift+5 (shell) |  |  |
-| `view.classic` | Show Classic |  |  |  | Ctrl+Alt+1 (shell), Alt+Shift+1 (shell) |  |  |
-| `view.close-companion` | Close the view beside this one |  |  |  |  |  |  |
-| `view.companion` | Open a view beside this one | `{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"}` |  |  |  |  |  |
-| `view.forms` | Show Forms maker |  |  |  |  |  |  |
-| `view.inspector` | Show Inspector |  |  |  | Ctrl+Alt+2 (shell), Alt+Shift+2 (shell) |  |  |
-| `view.macro-back` | Previous view or cell |  | !editing |  | Alt+ArrowLeft (component) |  |  |
-| `view.map` | Show Model map |  |  |  | Ctrl+Alt+4 (shell), Alt+Shift+4 (shell) |  |  |
-| `view.notebook` | Show Notebook |  |  |  | Ctrl+Alt+3 (shell), Alt+Shift+3 (shell) |  |  |
-| `view.other` | Go to the other view |  |  |  |  |  |  |
-| `view.show` | Show a view | `{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"}` |  |  |  |  |  |
+67 of 638 commands say what they do (`does` in the catalogue, from `apps/dnacalc/data/command-notes.json`).
+
+| Command | Label | What it does | Arguments | Runs when | State | Keys (layer) | Office | Needs |
+|---|---|---|---|---|---|---|---|---|
+| `app.apply-inputs` | Apply inputs |  |  | view:app && writable |  |  |  |  |
+| `app.close-print` | Close print options |  |  | view:app |  |  |  |  |
+| `app.commit-input` | Apply this input |  | `{}` | view:app && writable |  |  |  |  |
+| `app.discard-inputs` | Discard input drafts |  |  | view:app |  |  |  |  |
+| `app.discard-preview` | Discard the App preview |  |  | view:app |  |  |  |  |
+| `app.draft-from-file` | Draft App from file |  |  | view:app && writable |  |  |  |  |
+| `app.draft-input` | Draft an input |  | `{}` | view:app && writable |  |  |  |  |
+| `app.keep-preview` | Keep the App page for file |  |  | view:app && !editing && writable |  |  |  |  |
+| `app.pin-baseline` | Pin current as baseline |  |  | view:app |  |  |  |  |
+| `app.preview-inputs` | Calculate trial inputs |  |  | view:app && !editing |  |  |  |  |
+| `app.print-options` | Print executive summary |  |  | view:app && !editing |  | Ctrl+P (view) |  |  |
+| `app.print-report` | Print report |  |  | view:app |  |  |  |  |
+| `app.refresh-print` | Refresh print preview |  |  | view:app |  |  |  |  |
+| `app.report-annual` | Include annual summary |  |  | view:app |  |  |  |  |
+| `app.report-full` | Include full schedule |  |  | view:app |  |  |  |  |
+| `app.report-summary` | Executive summary only |  |  | view:app |  |  |  |  |
+| `app.reset-inputs` | Reset to opening inputs |  |  | view:app && writable |  |  |  |  |
+| `app.review-scenario` | Review saved scenario |  | `{}` | view:app && writable |  |  |  |  |
+| `app.save-scenario` | Save as scenario |  | `{}` | view:app && writable |  |  |  |  |
+| `app.try-page` | Try on an App page |  | `{}` | !editing |  |  |  |  |
+| `arrange.apply` | Apply the arranged views |  |  | !editing |  |  |  |  |
+| `arrange.cancel` | Cancel arranging the views |  |  |  |  |  |  |  |
+| `arrange.close-window` | Close the window |  |  |  |  |  |  |  |
+| `arrange.discard-suggestion` | Discard the suggested views |  |  |  |  |  |  |  |
+| `arrange.dismiss` | Dismiss the note on saved views |  |  |  |  |  |  |  |
+| `arrange.keep-mine` | Save my views over another window's |  |  |  |  |  |  |  |
+| `arrange.keep-suggestion-for-file` | Keep the suggested views for the file |  |  | !editing && writable |  |  |  |  |
+| `arrange.keep-suggestion-for-me` | Keep the suggested views for me |  |  | !editing |  |  |  |  |
+| `arrange.offer-suggestion-again` | Show the workbook's suggested views again |  |  |  |  |  |  |  |
+| `arrange.open` | Arrange views… |  |  | !editing |  |  |  |  |
+| `arrange.reload-settings` | Use the saved views |  |  |  |  |  |  |  |
+| `arrange.rename-suggested-view` | Give a suggested view another ID |  | `{"additionalProperties":false,"properties":{"id":{"type":"string"},"view":{"type":"string"}},"required":["view","id"],"type":"object"}` |  |  |  |  |  |
+| `arrange.repair-settings` | Repair my saved views |  |  |  |  |  |  |  |
+| `arrange.reset-settings` | Reset my saved views |  |  |  |  |  |  |  |
+| `arrange.retry` | Try to open the window again |  |  |  |  |  |  |  |
+| `arrange.save-settings` | Save my views again |  |  |  |  |  |  |  |
+| `arrange.suggest-my-views` | Suggest my views with this workbook |  |  | !editing && writable |  |  |  |  |
+| `arrange.try-suggestion` | Try on the workbook's views |  |  | !editing |  |  |  |  |
+| `arrange.withdraw-suggestion` | Stop suggesting views with this workbook |  |  | !editing && writable |  |  |  |  |
+| `calc.calculate` | Calculate | Calculates the workbook. |  |  |  | F9 (shell) | CalculateNow |  |
+| `calc.calculate-full` | Calculate all formulas | Calculates all formulas of the workbook. |  | !editing |  | Ctrl+Alt+F9 (shell) |  |  |
+| `calc.calculate-rebuild` | Rebuild dependencies and calculate | Rebuilds the dependencies between cells, then calculates. |  | !editing |  | Ctrl+Alt+Shift+F9 (shell) |  |  |
+| `calc.calculate-sheet` | Calculate active sheet | Calculates the active sheet only. |  | !editing |  | Shift+F9 (shell) | CalculateSheet |  |
+| `classic.add-print-area` | Add to Print Area |  |  | block:grid && mode:ready && writable |  |  | PrintAreaAddToPrintArea |  |
+| `classic.cell-comment` | New Comment or Reply |  |  | block:grid && mode:ready && writable |  | Ctrl+Shift+F2 (view), Ctrl+Shift+F2 (editor) | InsertNewComment, NewThreadedComment |  |
+| `classic.cell-note` | New or Edit Note |  |  | block:grid && mode:ready && writable |  | Shift+F2 (view), Shift+F2 (editor) | NewCommentLegacy |  |
+| `classic.change-name` | Change a defined name |  | `{}` | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.clear-print-area` | Clear Print Area |  |  | block:grid && mode:ready && writable |  |  | PrintAreaClearPrintArea |  |
+| `classic.column-width` | Column Width |  |  | block:grid && mode:ready && writable |  |  | ColumnWidth |  |
+| `classic.conditional-edit-rule` | Edit Formatting Rule |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.conditional-new-rule` | New Formatting Rule |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingColorScalesMore, ConditionalFormattingDataBarsMoreOptions, ConditionalFormattingHighlightRulesMore, ConditionalFormattingIconSetsMore, ConditionalFormattingNewRule, ConditionalFormattingTopBottomMore |  |
+| `classic.conditional-rules-manager` | Conditional Formatting Rules Manager |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingsManage |  |
+| `classic.copy-cells` | Copy cells |  |  | block:grid && mode:ready |  | Ctrl+C (view) | Copy, CopySplitButton |  |
+| `classic.create-names` | Create Names from Selection |  |  | block:grid && mode:ready && writable |  | Ctrl+Shift+F3 (view), Ctrl+Shift+F3 (editor) | NameCreateFromSelection |  |
+| `classic.create-table` | Create Table |  |  | block:grid && mode:ready && writable |  | Ctrl+T (view), Ctrl+L (view), Ctrl+T (editor), Ctrl+L (editor) | TableInsertExcel |  |
+| `classic.custom-lists` | Edit Custom Lists |  |  | block:grid && mode:ready |  |  |  |  |
+| `classic.custom-margins` | Custom Margins |  |  | block:grid && mode:ready && writable |  |  | MarginsCustomMargins |  |
+| `classic.cut-cells` | Cut cells |  |  | block:grid && mode:ready && writable |  | Ctrl+X (view) | Cut |  |
+| `classic.data-validation` | Data Validation |  |  | block:grid && mode:ready && writable |  |  | DataValidation |  |
+| `classic.default-width` | Default Width |  |  | block:grid && mode:ready && writable |  |  | ColumnWidthDefault |  |
+| `classic.define-name` | New Name |  |  | block:grid && mode:ready && writable |  |  | NameDefine |  |
+| `classic.delete` | Delete |  |  | block:grid && mode:ready && writable |  | Ctrl+- (view) |  |  |
+| `classic.delete-cells` | Delete Cells |  |  | block:grid && mode:ready && writable |  |  | CellsDelete |  |
+| `classic.delete-columns` | Delete Sheet Columns |  |  | block:grid && mode:ready && writable |  |  | SheetColumnsDelete |  |
+| `classic.delete-rows` | Delete Sheet Rows |  |  | block:grid && mode:ready && writable |  |  | SheetRowsDelete |  |
+| `classic.delete-scenario` | Delete a worksheet scenario |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.delete-sheet` | Delete Sheet |  |  | block:grid && mode:ready && writable |  |  | SheetDelete |  |
+| `classic.fill-colors` | More Fill Colors |  |  | block:grid && mode:ready && writable |  |  | FontShadingColorMoreColorsDialog |  |
+| `classic.fill-series` | Series |  |  | block:grid && mode:ready && writable |  |  | FillSeries |  |
+| `classic.find` | Find |  |  | block:grid && mode:ready |  | Ctrl+F (view), Shift+F5 (view), Ctrl+F (editor), Shift+F5 (editor) | FindDialogExcel |  |
+| `classic.find-next` | Find Next |  |  | block:grid && mode:ready |  | Shift+F4 (view) |  |  |
+| `classic.fit-height` | Fit to Pages Tall |  | `{"type":["string","number"]}` | block:grid && mode:ready && writable | page-tall |  | PageScaleToFitHeight |  |
+| `classic.fit-width` | Fit to Pages Wide |  | `{"type":["string","number"]}` | block:grid && mode:ready && writable | page-wide |  | PageScaleToFitWidth |  |
+| `classic.font-colors` | More Font Colors |  |  | block:grid && mode:ready && writable |  |  | FontColorMoreColorsDialogExcel |  |
+| `classic.format-cells` | Format Cells |  |  | block:grid && mode:ready && writable |  | Ctrl+1 (view), Ctrl+1 (editor) | FormatCellsDialog |  |
+| `classic.format-cells-alignment` | Format Cells: Alignment |  |  | block:grid && mode:ready && writable |  |  | CellAlignmentOptions |  |
+| `classic.format-cells-border` | Format Cells: Border |  |  | block:grid && mode:ready && writable |  |  | BordersMoreDialog |  |
+| `classic.format-cells-font` | Format Cells: Font |  |  | block:grid && mode:ready && writable |  | Ctrl+Shift+F (view), Ctrl+Shift+P (view) | FormatCellsFontDialog |  |
+| `classic.format-cells-number` | Format Cells: Number |  |  | block:grid && mode:ready && writable |  |  | AccountingFormatMoreExcel, FormatCellsNumberDialog |  |
+| `classic.format-painter` | Format Painter |  | `{"additionalProperties":false,"properties":{"click_count":{"type":"integer"}},"type":["object","null"]}` | block:grid && mode:ready && writable |  |  | FormatPainter |  |
+| `classic.go-to` | Go To |  |  | block:grid && mode:ready |  | F5 (view), Ctrl+G (view), F5 (editor), Ctrl+G (editor) | GoTo |  |
+| `classic.go-to-special` | Go To Special |  |  | block:grid && mode:ready |  |  | GoToSpecial |  |
+| `classic.group-cells` | Group |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.hide-detail-cells` | Hide Detail |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.hide-sheet` | Hide Sheet |  |  | block:grid && mode:ready && writable |  |  | SheetHide |  |
+| `classic.highlight-above-average` | Above Average |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingAboveAverage |  |
+| `classic.highlight-below-average` | Below Average |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingBelowAverage |  |
+| `classic.highlight-between` | Between |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightBetween |  |
+| `classic.highlight-bottom-items` | Bottom 10 Items |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingBottomNItems |  |
+| `classic.highlight-bottom-percent` | Bottom 10% |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingBottomNPercent |  |
+| `classic.highlight-date` | A Date Occurring |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightDateOccuring |  |
+| `classic.highlight-duplicates` | Duplicate Values |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightDuplicateValues |  |
+| `classic.highlight-equal-to` | Equal To |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightEqualTo |  |
+| `classic.highlight-greater-than` | Greater Than |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightGreaterThan |  |
+| `classic.highlight-less-than` | Less Than |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightLessThan |  |
+| `classic.highlight-text` | Text That Contains |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightTextContaining |  |
+| `classic.highlight-top-items` | Top 10 Items |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingTopNItems |  |
+| `classic.highlight-top-percent` | Top 10% |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingTopNPercent |  |
+| `classic.hyperlink` | Insert/Edit Hyperlink |  |  | block:grid && mode:ready && writable |  | Ctrl+K (view), Ctrl+K (editor) | InsertLinkGallery |  |
+| `classic.insert` | Insert |  |  | block:grid && mode:ready && writable |  | Ctrl+Shift+= (view), Ctrl+Shift++ (view), Ctrl++ (view) |  |  |
+| `classic.insert-cells` | Insert Cells |  |  | block:grid && mode:ready && writable |  |  | CellsInsertDialog |  |
+| `classic.insert-columns` | Insert Sheet Columns |  |  | block:grid && mode:ready && writable |  |  | SheetColumnsInsert |  |
+| `classic.insert-page-break` | Insert Page Break |  |  | block:grid && mode:ready && writable |  |  | PageBreakInsertExcel |  |
+| `classic.insert-rows` | Insert Sheet Rows |  |  | block:grid && mode:ready && writable |  |  | SheetRowsInsert |  |
+| `classic.key-tips` | Key tips |  |  | view:classic && !editing |  | F10 (view) |  |  |
+| `classic.margins-narrow` | Narrow Margins |  |  | block:grid && mode:ready && writable | page-margins-narrow |  |  |  |
+| `classic.margins-normal` | Normal Margins |  |  | block:grid && mode:ready && writable | page-margins-normal |  |  |  |
+| `classic.margins-wide` | Wide Margins |  |  | block:grid && mode:ready && writable | page-margins-wide |  |  |  |
+| `classic.merge-across` | Merge Across |  |  | block:grid && mode:ready && writable |  |  | MergeCellsAcross |  |
+| `classic.merge-cells` | Merge Cells |  |  | block:grid && mode:ready && writable |  |  | MergeCells |  |
+| `classic.merge-center` | Merge & Center |  |  | block:grid && mode:ready && writable |  |  | MergeCenter, MergeCenterMenu |  |
+| `classic.move-copy-sheet` | Move or Copy |  |  | block:grid && mode:ready && writable |  |  | SheetMoveOrCopy |  |
+| `classic.name-manager` | Name Manager |  |  | block:grid && mode:ready |  | Ctrl+F3 (view), Ctrl+F3 (editor) | NameManager |  |
+| `classic.page-landscape` | Landscape |  |  | block:grid && mode:ready && writable | page-landscape |  |  |  |
+| `classic.page-portrait` | Portrait |  |  | block:grid && mode:ready && writable | page-portrait |  |  |  |
+| `classic.page-setup` | Page Setup |  |  | block:grid && mode:ready && writable |  |  | PageSetupPageDialog, PageSizeMorePaperSizesDialogExcel |  |
+| `classic.paint-formats` | Paint formats |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.paper-size` | Paper Size |  | `{"type":["string","number"]}` | block:grid && mode:ready && writable | page-paper |  |  |  |
+| `classic.paste-all` | Paste |  | `{}` | block:grid && mode:ready && writable |  | Ctrl+V (view) | Paste, PasteMenu |  |
+| `classic.paste-formatting` | Paste Formatting |  | `{}` | block:grid && mode:ready && writable |  |  | PasteFormatting |  |
+| `classic.paste-formulas` | Paste Formulas |  | `{}` | block:grid && mode:ready && writable |  |  | PasteFormulas |  |
+| `classic.paste-formulas-number-formats` | Paste Formulas and Number Formatting |  | `{}` | block:grid && mode:ready && writable |  |  | PasteFormulasAndNumberFormatting |  |
+| `classic.paste-link` | Paste Link |  | `{}` | block:grid && mode:ready && writable |  |  | PasteLink |  |
+| `classic.paste-name` | Paste Name |  |  | block:grid && !mode:object && !mode:key-tips && !mode:enter && writable |  | F3 (view), F3 (editor) |  |  |
+| `classic.paste-no-borders` | Paste No Borders |  | `{}` | block:grid && mode:ready && writable |  |  | PasteNoBorders |  |
+| `classic.paste-special` | Paste Special |  |  | block:grid && mode:ready && writable |  | Ctrl+Alt+V (view), Ctrl+Alt+V (editor) | PasteSpecialDialog |  |
+| `classic.paste-transpose` | Paste Transpose |  | `{}` | block:grid && mode:ready && writable |  |  | PasteTranspose |  |
+| `classic.paste-values` | Paste Values |  | `{}` | block:grid && mode:ready && writable |  | Ctrl+Shift+V (view) | PasteValues |  |
+| `classic.paste-values-number-formats` | Paste Values and Number Formatting |  | `{}` | block:grid && mode:ready && writable |  |  | PasteValuesAndNumberFormatting |  |
+| `classic.print-gridlines` | Print Gridlines |  |  | block:grid && mode:ready && writable | print-gridlines |  | SheetPrintGridlines |  |
+| `classic.print-headings` | Print Headings |  |  | block:grid && mode:ready && writable | print-headings |  | SheetPrintHeadings |  |
+| `classic.print-preview` | Print… |  |  | block:print-preview && mode:ready |  | Ctrl+P (view) | PrintPreviewAndPrint |  |
+| `classic.print-scale` | Print Scale |  | `{"type":["string","number"]}` | block:grid && mode:ready && writable | page-scale |  | PageScaleToFitScale |  |
+| `classic.print-selection` | Print Selection… |  |  | block:print-preview && mode:ready |  |  |  |  |
+| `classic.print-titles` | Print Titles |  |  | block:grid && mode:ready && writable |  |  | PrintTitles |  |
+| `classic.protect-sheet` | Protect Sheet |  |  | block:grid && mode:ready && writable | sheet-protected |  | SheetProtect |  |
+| `classic.protect-workbook` | Protect Workbook |  |  | block:grid && mode:ready && writable | structure-protected |  | ReviewRestrictEditing |  |
+| `classic.remove-page-break` | Remove Page Break |  |  | block:grid && mode:ready && writable |  |  | PageBreakRemove |  |
+| `classic.rename-scenario` | Rename a worksheet scenario |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.replace` | Replace |  |  | block:grid && mode:ready && writable |  | Ctrl+H (view), Ctrl+H (editor) | ReplaceDialog |  |
+| `classic.reset-page-breaks` | Reset All Page Breaks |  |  | block:grid && mode:ready && writable |  |  | PageBreaksResetAll |  |
+| `classic.row-height` | Row Height |  |  | block:grid && mode:ready && writable |  |  | RowHeight |  |
+| `classic.save-scenario` | Save current values as a scenario |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.scenarios` | Scenario Manager |  |  | block:grid && mode:ready |  |  | ScenarioManager |  |
+| `classic.select-all-sheets` | Select All Sheets |  |  | block:grid && mode:ready |  |  |  |  |
+| `classic.select-paste-special-values` | Select Values in Paste Special |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.set-print-area` | Set Print Area |  |  | block:grid && mode:ready && writable |  |  | PrintAreaSetPrintArea |  |
+| `classic.set-tab-color` | Tab Color |  | `{"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.sheet-options` | Sheet Options |  |  | block:grid && mode:ready && writable |  |  | PageSetupSheetDialog |  |
+| `classic.show-detail-cells` | Show Detail |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.show-scenario` | Show a worksheet scenario |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.sort` | Sort |  |  | block:grid && mode:ready && writable |  |  | SortCustomExcel, SortDialog |  |
+| `classic.sort-ascending` | Sort Ascending |  |  | block:grid && mode:ready && writable |  |  | SortAscendingExcel |  |
+| `classic.sort-descending` | Sort Descending |  |  | block:grid && mode:ready && writable |  |  | SortDescendingExcel |  |
+| `classic.tab-color` | Tab Color |  |  | block:grid && mode:ready && writable |  |  | SheetTabColorMoreColorsDialog |  |
+| `classic.ungroup-cells` | Ungroup |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.unhide-sheet` | Unhide |  |  | block:grid && mode:ready && writable |  |  | SheetUnhide |  |
+| `classic.unmerge-cells` | Unmerge Cells |  |  | block:grid && mode:ready && writable |  |  | UnmergeCells |  |
+| `classic.zoom` | Zoom |  |  | block:grid && mode:ready && writable |  |  | ZoomDialog |  |
+| `clock.control` | Operate the workbook clock | Runs one action of a page's workbook clock part: Run, Pause, Step, Reset, or Rate with a value. The clock part's own buttons send it, with [document, part, action, value]. | `{}` | writable && !editing |  |  |  |  |
+| `deck.next-tip` | Next key tip | While key tips show, moves the focus to the next control that has one. |  | mode:key-tips |  | Tab (component), ArrowRight (component), ArrowDown (component) |  |  |
+| `deck.previous-tip` | Previous key tip | While key tips show, moves the focus to the previous control that has one. |  | mode:key-tips |  | Shift+Tab (component), ArrowLeft (component), ArrowUp (component) |  |  |
+| `dialog.accept` | OK | Accepts the open dialog, as its OK button does. |  | block:grid |  |  |  |  |
+| `dialog.cancel` | Cancel | Closes the open dialog and applies nothing. |  | block:grid |  |  |  |  |
+| `dock.close` | Close a panel | Takes a panel off the window. | `{"additionalProperties":false,"properties":{"panel":{"type":"string"}},"required":["panel"],"type":"object"}` |  |  |  |  |  |
+| `dock.place` | Place a panel | Puts a panel at the right or the bottom of the window. | `{"additionalProperties":false,"properties":{"panel":{"type":"string"},"side":{"enum":["right","bottom"],"type":"string"}},"required":["panel","side"],"type":"object"}` |  |  |  |  |  |
+| `edit.apply-review` | Apply the change | Applies the change that is waiting for the person's review. |  |  |  |  |  |  |
+| `edit.cancel` | Cancel | Escape. Steps out of what is open, one thing at a time: key tips, the search box, a cell edit, a page's drafts, an open card, Help, a skin on trial. |  |  |  | Escape (safety) |  |  |
+| `edit.commit` | Enter | Enters the cell edit that is open. |  | editing |  | Enter (editor), Enter (editor), Enter (editor), Enter (editor), Enter (editor) |  |  |
+| `edit.redo` | Redo | Does again the change that was undone last. |  | !editing |  | Ctrl+Y (safety) |  |  |
+| `edit.undo` | Undo | Undoes the last change to the workbook. |  | !editing |  | Ctrl+Z (safety) |  |  |
+| `explorer.apply` | Apply Explorer formula to the caller | Puts the formula given as its argument up for review as the new formula of the cell Formula Explorer was opened on. Refused when the formula is unchanged. | `{}` | writable && !editing |  |  |  |  |
+| `explorer.close` | Close Formula Explorer | Closes Formula Explorer. |  |  |  |  |  |  |
+| `explorer.dock` | Explore formula | Opens Formula Explorer on the active cell. |  | !editing |  | Shift+F3 (view), Alt+Shift+E (view) | FormulaEvaluate |  |
+| `file.close` | Close | Closes the workbook. In a browser page an empty workbook takes its place. |  | mode:ready |  | Ctrl+W (view) | FileClose |  |
+| `file.download-copy` | Download a copy | Downloads a copy of the workbook. |  | mode:ready |  |  |  |  |
+| `file.keep-open` | Keep the current workbook open | Answers the question asked before an edited workbook is replaced: the open workbook stays. |  |  |  |  |  |  |
+| `file.new` | New | Starts an empty workbook. When the open workbook has changes, the person is asked first. |  | mode:ready |  | Ctrl+N (view) | FileNew |  |
+| `file.open` | Open | Lets the person choose a workbook file to open. |  | mode:ready |  | Ctrl+O (view) | FileOpen |  |
+| `file.options` | Options | Opens the File page at Options. |  | mode:ready |  |  |  |  |
+| `file.page` | File | Opens the File page, or closes it when it is open. |  | mode:ready |  |  | FileMenu |  |
+| `file.print` | Print | Opens the print preview of the sheet on show. Refused in a view that shows no worksheet. |  | mode:ready |  |  |  |  |
+| `file.replace-workbook` | Discard changes and open the selected workbook | Answers the question asked before an edited workbook is replaced: its changes are dropped and the other workbook opens. |  | !editing |  |  |  |  |
+| `file.save` | Save | Saves to the file the workbook came from. A browser page cannot and says so; Save As downloads a copy there. |  | mode:ready |  | Ctrl+S (view) | FileSave |  |
+| `file.save-as` | Save As | Saves under a name the person gives. In a browser page it downloads a copy. |  | mode:ready |  | F12 (view) | FileSaveAs |  |
+| `forms.add-cell` | Add selected cell to page |  | `{}` | view:forms && writable |  |  |  |  |
+| `forms.add-chart` | Add chart to App page |  | `{}` | view:forms && writable |  |  |  |  |
+| `forms.add-excerpt` | Add notebook excerpt |  |  | view:forms && writable |  |  |  |  |
+| `forms.add-prose` | Add report prose |  | `{}` | view:forms && writable |  |  |  |  |
+| `forms.add-scenario-picker` | Add scenario picker |  |  | view:forms && writable |  |  |  |  |
+| `forms.add-table` | Add table to App page |  | `{}` | view:forms && writable |  |  |  |  |
+| `forms.bind-annual-summary` | Bind annual summary range |  |  | view:forms && writable |  |  |  |  |
+| `forms.create` | Create App page |  |  | view:forms && writable |  |  |  |  |
+| `forms.discard-draft` | Discard App draft |  |  | view:forms |  |  |  |  |
+| `forms.keep-draft` | Keep App draft |  |  | view:forms && writable |  |  |  |  |
+| `forms.label-part` | Set control label |  | `{}` | view:forms && writable |  |  |  |  |
+| `forms.move-part-down` | Move control later |  |  | view:forms && writable |  |  |  |  |
+| `forms.move-part-up` | Move control earlier |  |  | view:forms && writable |  |  |  |  |
+| `forms.pick-cell` | Pick worksheet cell |  | `{}` | view:forms |  |  |  |  |
+| `forms.prefer-app` | Suggest App with this workbook |  |  | view:forms && writable |  |  |  |  |
+| `forms.prefer-classic` | Stop suggesting App with this workbook |  |  | view:forms && writable |  |  |  |  |
+| `forms.rebind-part` | Bind to selected cell |  |  | view:forms && writable |  |  |  |  |
+| `forms.remove-part` | Remove control |  |  | view:forms && writable |  |  |  |  |
+| `forms.select-part` | Select a control |  | `{}` | view:forms |  |  |  |  |
+| `forms.title` | Set page title |  | `{}` | view:forms && writable |  |  |  |  |
+| `forms.toggle-input` | Change input behaviour |  |  | view:forms && writable |  |  |  |  |
+| `forms.toggle-picker` | Classic Companion |  |  | view:forms |  |  |  |  |
+| `grid.add-selection` | Add cell to selection |  | `{}` | block:grid && mode:ready |  |  |  |  |
+| `grid.add-selection-mode` | Add to Selection |  |  | block:grid && mode:ready |  | Shift+F8 (view) |  |  |
+| `grid.align-bottom` | Bottom Align |  |  | block:grid && mode:ready && writable | vertical:bottom |  | AlignBottomExcel |  |
+| `grid.align-center` | Center |  |  | block:grid && mode:ready && writable | horizontal:center |  | AlignCenter |  |
+| `grid.align-left` | Align Left |  |  | block:grid && mode:ready && writable | horizontal:left |  | AlignLeft |  |
+| `grid.align-middle` | Middle Align |  |  | block:grid && mode:ready && writable | vertical:center |  | AlignMiddleExcel |  |
+| `grid.align-right` | Align Right |  |  | block:grid && mode:ready && writable | horizontal:right |  | AlignRight |  |
+| `grid.align-top` | Top Align |  |  | block:grid && mode:ready && writable | vertical:top |  | AlignTopExcel |  |
+| `grid.all-borders` | All Borders |  |  | block:grid && mode:ready && writable |  |  | BordersAll |  |
+| `grid.anchor-reference` | Cycle reference anchors |  |  | block:grid && editing && writable |  | F4 (view), F4 (editor) |  |  |
+| `grid.angle-clockwise` | Angle Clockwise |  |  | block:grid && mode:ready && writable | orientation:-45 |  | TextOrientationAngleClockwise |  |
+| `grid.angle-counterclockwise` | Angle Counterclockwise |  |  | block:grid && mode:ready && writable | orientation:45 |  | TextOrientationAngleCounterclockwise |  |
+| `grid.apply-cell-menu-choice` | Apply Cell Menu Choice |  |  | block:grid && mode:ready |  | Enter (component), Space (component) |  |  |
+| `grid.apply-column-entry` | Pick Cell Entry |  | `{}` | block:grid && mode:ready && writable |  | Enter (component), Space (component) |  |  |
+| `grid.apply-column-filter` | Apply Column Filter |  |  | block:grid && mode:ready && writable |  | Enter (component) |  |  |
+| `grid.apply-fill-choice` | Apply Fill Choice |  |  | block:grid && mode:ready && writable |  | Enter (component), Space (component) |  |  |
+| `grid.apply-range-drop-choice` | Apply Range Drop Choice |  |  | block:grid && mode:ready && writable |  | Enter (component), Space (component) |  |  |
+| `grid.auto-average` | Average |  |  | block:grid && mode:ready && writable |  |  | AutoSumAverage |  |
+| `grid.auto-count` | Count Numbers |  |  | block:grid && mode:ready && writable |  |  | AutoSumCount |  |
+| `grid.auto-max` | Max |  |  | block:grid && mode:ready && writable |  |  | AutoSumMax |  |
+| `grid.auto-min` | Min |  |  | block:grid && mode:ready && writable |  |  | AutoSumMin |  |
+| `grid.auto-sum` | AutoSum |  |  | block:grid && mode:ready && writable |  | Alt+= (view) | AutoSum, AutoSumMenu |  |
+| `grid.autofit-columns` | AutoFit Column Width |  | `{}` | block:grid && mode:ready && writable |  |  | ColumnWidthAutoFit |  |
+| `grid.autofit-rows` | AutoFit Row Height |  | `{}` | block:grid && mode:ready && writable |  |  | RowHeightAutoFit |  |
+| `grid.bold` | Bold |  |  | block:grid && mode:ready && writable | bold | Ctrl+B (view), Ctrl+2 (view) | Bold |  |
+| `grid.bottom-border` | Bottom Border |  |  | block:grid && mode:ready && writable |  |  | BorderBottomNoToggle, BordersGallery |  |
+| `grid.cell-dragging-off` | Disable Fill Handle and Cell Drag-and-Drop |  |  | block:grid && mode:ready |  |  |  |  |
+| `grid.cell-dragging-on` | Enable Fill Handle and Cell Drag-and-Drop |  |  | block:grid && mode:ready |  |  |  |  |
+| `grid.center-across-selection` | Center Across Selection |  |  | block:grid && mode:ready && writable | horizontal:centeracrossselection |  | CenterAcrossSelection |  |
+| `grid.clear-all` | Clear All |  |  | block:grid && mode:ready && writable |  |  | ClearAll |  |
+| `grid.clear-and-edit` | Clear and edit the cell |  |  | block:grid && mode:ready && writable |  | Backspace (view) |  |  |
+| `grid.clear-contents` | Clear Contents |  |  | block:grid && mode:ready && writable |  | Delete (view) | ClearContents |  |
+| `grid.clear-filter` | Clear Filter |  |  | block:grid && mode:ready && writable |  |  | SortClear |  |
+| `grid.clear-formats` | Clear Formats |  |  | block:grid && mode:ready && writable |  |  | ClearFormats |  |
+| `grid.clear-hyperlinks` | Clear Hyperlinks |  |  | block:grid && mode:ready && writable |  |  | HyperlinksClear |  |
+| `grid.clear-notes` | Clear Comments and Notes |  |  | block:grid && mode:ready && writable |  |  | ClearThreadedCommentsAndNotes |  |
+| `grid.clear-rules` | Clear Rules from Selected Cells |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingClearSelectedCells |  |
+| `grid.clear-sheet-rules` | Clear Rules from Entire Sheet |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingClearSheet |  |
+| `grid.clear-traces` | Remove All Arrows |  |  | block:grid && mode:ready |  |  | TraceRemoveAllArrows |  |
+| `grid.collapse-cell-menu` | Close Submenu |  |  | block:grid && mode:ready |  | ArrowLeft (component) |  |  |
+| `grid.color-scale` | Color Scales |  | `{"enum":["green-yellow-red","red-yellow-green","green-white-red","red-white-green","blue-white-red","red-white-blue","white-red","red-white","green-white","white-green","green-yellow","yellow-green"],"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.comma-style` | Comma Style |  |  | block:grid && mode:ready && writable | number-format:_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_) |  | CommaStyle |  |
+| `grid.commit-legacy-array` | Enter Array Formula |  |  | block:grid && editing && writable |  | Ctrl+Shift+Enter (view), Ctrl+Shift+Enter (editor) |  |  |
+| `grid.commit-selection` | Enter in Selection |  |  | block:grid && editing && writable |  | Ctrl+Enter (view), Ctrl+Enter (editor) |  |  |
+| `grid.copy-formula-above` | Copy the formula from above |  |  | block:grid && !mode:key-tips && !mode:object && !mode:point && writable |  | Ctrl+' (view), Ctrl+' (editor) |  |  |
+| `grid.copy-range` | Copy Selected Cells |  | `{}` | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.copy-value-above` | Copy the value from above |  |  | block:grid && !mode:key-tips && !mode:object && !mode:point && writable |  | Ctrl+Shift+" (view), Ctrl+Shift+' (view), Ctrl+Shift+" (editor), Ctrl+Shift+' (editor) |  |  |
+| `grid.currency-style` | Currency Style |  |  | block:grid && mode:ready && writable | number-format:_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_) |  | AccountingFormat, AccountingFormatMenu |  |
+| `grid.cycle-corner` | Move to the next selection corner |  |  | block:grid && mode:ready |  | Ctrl+. (view) |  |  |
+| `grid.data-bar` | Data Bars |  | `{"enum":["blue-gradient","blue-solid","green-gradient","green-solid","red-gradient","red-solid","orange-gradient","orange-solid","light-blue-gradient","light-blue-solid","purple-gradient","purple-solid"],"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.data-edge-down` | Go to the data edge below |  |  | block:grid && mode:ready |  | Ctrl+ArrowDown (view) |  |  |
+| `grid.data-edge-left` | Go to the data edge to the left |  |  | block:grid && mode:ready |  | Ctrl+ArrowLeft (view) |  |  |
+| `grid.data-edge-right` | Go to the data edge to the right |  |  | block:grid && mode:ready |  | Ctrl+ArrowRight (view) |  |  |
+| `grid.data-edge-up` | Go to the data edge above |  |  | block:grid && mode:ready |  | Ctrl+ArrowUp (view) |  |  |
+| `grid.decrease-decimal` | Decrease Decimal |  |  | block:grid && mode:ready && writable |  |  | DecimalsDecrease |  |
+| `grid.decrease-font-size` | Decrease Font Size |  |  | block:grid && mode:ready && writable |  |  | FontSizeDecrease |  |
+| `grid.decrease-indent` | Decrease Indent |  |  | block:grid && mode:ready && writable |  |  | IndentDecreaseExcel |  |
+| `grid.delete-line-end` | Delete to end of line |  |  | block:grid && editing && writable |  | Ctrl+Delete (view), Ctrl+Delete (editor) |  |  |
+| `grid.double-bottom-border` | Bottom Double Border |  |  | block:grid && mode:ready && writable |  |  | BorderDoubleBottom |  |
+| `grid.double-underline` | Double Underline |  |  | block:grid && mode:ready && writable |  |  | UnderlineDouble |  |
+| `grid.drop-range-copy` | Copy Here |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.drop-range-copy-down` | Shift Down and Copy |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.drop-range-copy-right` | Shift Right and Copy |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.drop-range-formats` | Copy Here as Formats Only |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.drop-range-hyperlink` | Create Hyperlink Here |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.drop-range-link` | Link Here |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.drop-range-move` | Move Here |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.drop-range-move-down` | Shift Down and Move |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.drop-range-move-right` | Shift Right and Move |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.drop-range-values` | Copy Here as Values Only |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.edit-cell` | Edit the cell |  |  | block:grid && mode:ready && writable |  | F2 (view) |  |  |
+| `grid.end-mode` | End Mode |  |  | block:grid && mode:ready |  | End (view) |  |  |
+| `grid.evaluate-selection` | Evaluate formula selection |  |  | block:grid && editing && writable |  | F9 (view), F9 (editor) |  |  |
+| `grid.expand-cell-menu` | Open Submenu |  |  | block:grid && mode:ready |  | ArrowRight (component) |  |  |
+| `grid.extend-down` | Extend down |  |  | block:grid && mode:ready |  | Shift+ArrowDown (view) |  |  |
+| `grid.extend-edge-down` | Extend to the data edge below |  |  | block:grid && mode:ready |  | Ctrl+Shift+ArrowDown (view) |  |  |
+| `grid.extend-edge-left` | Extend to the data edge to the left |  |  | block:grid && mode:ready |  | Ctrl+Shift+ArrowLeft (view) |  |  |
+| `grid.extend-edge-right` | Extend to the data edge to the right |  |  | block:grid && mode:ready |  | Ctrl+Shift+ArrowRight (view) |  |  |
+| `grid.extend-edge-up` | Extend to the data edge above |  |  | block:grid && mode:ready |  | Ctrl+Shift+ArrowUp (view) |  |  |
+| `grid.extend-left` | Extend left |  |  | block:grid && mode:ready |  | Shift+ArrowLeft (view) |  |  |
+| `grid.extend-page-down` | Extend down one page |  |  | block:grid && mode:ready |  | Shift+PageDown (view) |  |  |
+| `grid.extend-page-left` | Extend left one page |  |  | block:grid && mode:ready |  | Alt+Shift+PageUp (view) |  |  |
+| `grid.extend-page-right` | Extend right one page |  |  | block:grid && mode:ready |  | Alt+Shift+PageDown (view) |  |  |
+| `grid.extend-page-up` | Extend up one page |  |  | block:grid && mode:ready |  | Shift+PageUp (view) |  |  |
+| `grid.extend-right` | Extend right |  |  | block:grid && mode:ready |  | Shift+ArrowRight (view) |  |  |
+| `grid.extend-selection` | Extend Selection |  |  | block:grid && mode:ready |  | F8 (view) |  |  |
+| `grid.extend-to-row-start` | Extend the selection to the start of the row |  |  | block:grid && mode:ready |  | Shift+Home (view) |  |  |
+| `grid.extend-to-sheet-start` | Extend the selection to the start of the worksheet |  |  | block:grid && mode:ready |  | Ctrl+Shift+Home (view) |  |  |
+| `grid.extend-to-used-end` | Extend the selection to the last used cell |  |  | block:grid && mode:ready |  | Ctrl+Shift+End (view) |  |  |
+| `grid.extend-up` | Extend up |  |  | block:grid && mode:ready |  | Shift+ArrowUp (view) |  |  |
+| `grid.fill-color` | Fill Color |  | `{"type":"string"}` | block:grid && mode:ready && writable |  |  | CellFillColorPicker |  |
+| `grid.fill-down` | Fill Down |  |  | block:grid && mode:ready && writable |  | Ctrl+D (view) | FillDown |  |
+| `grid.fill-handle` | Fill Handle |  | `{}` | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.fill-handle-copy` | Copy Cells |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.fill-handle-formats` | Fill Formatting Only |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.fill-handle-growth-trend` | Growth Trend |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.fill-handle-linear-trend` | Linear Trend |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.fill-handle-series` | Fill Series |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.fill-handle-series-dialog` | Series… |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.fill-handle-without-formats` | Fill Without Formatting |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.fill-left` | Fill Left |  |  | block:grid && mode:ready && writable |  |  | FillLeft |  |
+| `grid.fill-right` | Fill Right |  |  | block:grid && mode:ready && writable |  | Ctrl+R (view) | FillRight |  |
+| `grid.fill-up` | Fill Up |  |  | block:grid && mode:ready && writable |  |  | FillUp |  |
+| `grid.filter-cell-color` | Filter by Selected Cell's Color |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.filter-cell-value` | Filter by Selected Cell's Value |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.filter-font-color` | Filter by Selected Cell's Font Color |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.filter-icon` | Filter by Selected Cell's Icon |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.first-column-entry` | First Cell Entry |  |  | block:grid && mode:ready |  | Home (component) |  |  |
+| `grid.first-object` | Select First Worksheet Object |  |  | block:grid && mode:ready |  | Ctrl+Alt+5 (view) |  |  |
+| `grid.flash-fill` | Flash Fill |  |  | block:grid && mode:ready && writable |  | Ctrl+E (view) | QuickCode |  |
+| `grid.focus-fill-choice` | Next Fill Choice |  |  | block:grid && mode:ready |  | ArrowDown (component) |  |  |
+| `grid.focus-next-range-drop-choice` | Next Range Drop Choice |  |  | block:grid && mode:ready |  | ArrowDown (component) |  |  |
+| `grid.focus-previous-range-drop-choice` | Previous Range Drop Choice |  |  | block:grid && mode:ready |  | ArrowUp (component) |  |  |
+| `grid.follow-hyperlink` | Follow hyperlink |  | `{}` | block:grid && mode:ready |  |  |  |  |
+| `grid.font-color` | Font Color |  | `{"type":"string"}` | block:grid && mode:ready && writable |  |  | FontColorPicker |  |
+| `grid.font-name` | Font |  | `{"type":"string"}` | block:grid && mode:ready && writable | font-name |  | Font |  |
+| `grid.font-size` | Font Size |  | `{"type":["string","number"]}` | block:grid && mode:ready && writable | font-size |  | FontSize |  |
+| `grid.format-currency` | Apply Currency Format |  |  | block:grid && mode:ready && writable | number-format | Ctrl+Shift+$ (view) |  |  |
+| `grid.format-date` | Apply Date Format |  |  | block:grid && mode:ready && writable | number-format | Ctrl+Shift+# (view) |  |  |
+| `grid.format-general` | Apply General Format |  |  | block:grid && mode:ready && writable | number-format:General | Ctrl+Shift+~ (view) |  |  |
+| `grid.format-number` | Apply Number Format |  |  | block:grid && mode:ready && writable | number-format:#,##0.00 | Ctrl+Shift+! (view) |  |  |
+| `grid.format-percentage` | Apply Percentage Format |  |  | block:grid && mode:ready && writable | number-format:0% | Ctrl+Shift+% (view) | PercentStyle |  |
+| `grid.format-scientific` | Apply Scientific Format |  |  | block:grid && mode:ready && writable | number-format:0.00E+00 | Ctrl+Shift+^ (view) |  |  |
+| `grid.format-time` | Apply Time Format |  |  | block:grid && mode:ready && writable | number-format | Ctrl+Shift+@ (view) |  |  |
+| `grid.freeze-first-column` | Freeze First Column |  |  | block:grid && mode:ready && writable | freeze |  | FreezeFirstColumn |  |
+| `grid.freeze-panes` | Freeze or Unfreeze Panes |  |  | block:grid && mode:ready && writable | freeze |  | FreezePanes |  |
+| `grid.freeze-top-row` | Freeze Top Row |  |  | block:grid && mode:ready && writable | freeze |  | FreezeTopRow |  |
+| `grid.generate-getpivotdata-off` | Turn Off Generate GetPivotData |  |  | block:grid && mode:ready |  |  |  |  |
+| `grid.generate-getpivotdata-on` | Generate GetPivotData |  |  | block:grid && mode:ready |  |  |  |  |
+| `grid.go-to-objects` | Select Worksheet Objects from Cells |  |  | block:grid && mode:ready |  |  |  |  |
+| `grid.group` | Group |  |  | block:grid && mode:ready && writable |  | Alt+Shift+ArrowRight (view) | OutlineGroup |  |
+| `grid.hide-columns` | Hide Columns |  |  | block:grid && mode:ready && writable |  | Ctrl+0 (view) | ColumnsHide |  |
+| `grid.hide-detail` | Hide Detail |  |  | block:grid && mode:ready && writable |  |  | OutlineHideDetail |  |
+| `grid.hide-rows` | Hide Rows |  |  | block:grid && mode:ready && writable |  | Ctrl+9 (view) | RowsHide |  |
+| `grid.icon-set` | Icon Sets |  | `{"enum":["3Arrows","3ArrowsGray","3Flags","3TrafficLights1","3TrafficLights2","3Signs","3Symbols","3Symbols2","4Arrows","4ArrowsGray","4RedToBlack","4Rating","4TrafficLights","5Arrows","5ArrowsGray","5Rating","5Quarters"],"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.in-cell-editing-off` | Turn Off Editing Directly in Cells |  |  | block:grid && mode:ready |  |  |  |  |
+| `grid.in-cell-editing-on` | Turn On Editing Directly in Cells |  |  | block:grid && mode:ready |  |  |  |  |
+| `grid.increase-decimal` | Increase Decimal |  |  | block:grid && mode:ready && writable |  |  | DecimalsIncrease |  |
+| `grid.increase-font-size` | Increase Font Size |  |  | block:grid && mode:ready && writable |  |  | FontSizeIncrease |  |
+| `grid.increase-indent` | Increase Indent |  |  | block:grid && mode:ready && writable |  |  | IndentIncreaseExcel |  |
+| `grid.insert-line-break` | Insert a line break |  |  | block:grid && editing && writable |  | Alt+Enter (view), Alt+Enter (editor) |  |  |
+| `grid.insert-range` | Insert Selected Cells |  | `{}` | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.insert-worksheet` | Insert Worksheet |  |  | block:grid && mode:ready && writable |  | Shift+F11 (view) | SheetInsert |  |
+| `grid.italic` | Italic |  |  | block:grid && mode:ready && writable | italic | Ctrl+I (view), Ctrl+3 (view) | Italic |  |
+| `grid.last-column-entry` | Last Cell Entry |  |  | block:grid && mode:ready |  | End (component) |  |  |
+| `grid.left-border` | Left Border |  |  | block:grid && mode:ready && writable |  |  | BorderLeftNoToggle |  |
+| `grid.lock-cell` | Lock Cell |  |  | block:grid && mode:ready && writable | locked |  | Lock |  |
+| `grid.move-down` | Move down |  |  | block:grid && mode:ready |  | ArrowDown (view) |  |  |
+| `grid.move-left` | Move left |  |  | block:grid && mode:ready |  | ArrowLeft (view) |  |  |
+| `grid.move-range` | Move Selected Cells |  | `{}` | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.move-right` | Move right |  |  | block:grid && mode:ready |  | ArrowRight (view) |  |  |
+| `grid.move-up` | Move up |  |  | block:grid && mode:ready |  | ArrowUp (view) |  |  |
+| `grid.new-worksheet` | New Sheet |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.next-area` | Move to the next selected area |  |  | block:grid && mode:ready |  | Ctrl+Alt+ArrowRight (view) |  |  |
+| `grid.next-cell-menu-choice` | Next Cell Menu Choice |  |  | block:grid && mode:ready |  | ArrowDown (component) |  |  |
+| `grid.next-column-entry` | Next Cell Entry |  |  | block:grid && mode:ready |  | ArrowDown (component) |  |  |
+| `grid.next-object` | Select Next Worksheet Object |  |  | block:grid && mode:object |  | Tab (view) |  |  |
+| `grid.no-border` | No Border |  |  | block:grid && mode:ready && writable |  |  | BorderNone |  |
+| `grid.number-format` | Number Format |  | `{"type":"string"}` | block:grid && mode:ready && writable | number-format |  | NumberFormatGallery |  |
+| `grid.object-menu.selection-pane` | Selection Pane |  |  | block:grid && mode:object |  | Enter (component), Space (component) |  |  |
+| `grid.open-cell-menu` | Worksheet Cell Menu |  |  | block:grid && mode:ready |  | Shift+F10 (view), ContextMenu (view) |  |  |
+| `grid.open-column-entry-list` | Pick From Drop-down List |  |  | block:grid && mode:ready && writable |  | Alt+ArrowDown (view) |  |  |
+| `grid.open-object-menu` | Worksheet Object Menu |  | `{}` | block:grid && !editing |  |  |  |  |
+| `grid.open-selected-object-menu` | Open the Selected Object Menu |  |  | block:grid && mode:object |  | Shift+F10 (view) |  |  |
+| `grid.outline-border` | Outline Border |  |  | block:grid && mode:ready && writable |  | Ctrl+Shift+& (view) | BorderOutside |  |
+| `grid.overwrite-alerts-off` | Turn Off Cell Overwrite Alerts |  |  | block:grid && mode:ready |  |  |  |  |
+| `grid.overwrite-alerts-on` | Turn On Cell Overwrite Alerts |  |  | block:grid && mode:ready |  |  |  |  |
+| `grid.page-down` | Page Down |  |  | block:grid && mode:ready |  | PageDown (view) |  |  |
+| `grid.page-left` | Page Left |  |  | block:grid && mode:ready |  | Alt+PageUp (view) |  |  |
+| `grid.page-right` | Page Right |  |  | block:grid && mode:ready |  | Alt+PageDown (view) |  |  |
+| `grid.page-up` | Page Up |  |  | block:grid && mode:ready |  | PageUp (view) |  |  |
+| `grid.previous-area` | Move to the previous selected area |  |  | block:grid && mode:ready |  | Ctrl+Alt+ArrowLeft (view) |  |  |
+| `grid.previous-cell-menu-choice` | Previous Cell Menu Choice |  |  | block:grid && mode:ready |  | ArrowUp (component) |  |  |
+| `grid.previous-column-entry` | Previous Cell Entry |  |  | block:grid && mode:ready |  | ArrowUp (component) |  |  |
+| `grid.previous-fill-choice` | Previous Fill Choice |  |  | block:grid && mode:ready |  | ArrowUp (component) |  |  |
+| `grid.previous-object` | Select Previous Worksheet Object |  |  | block:grid && mode:object |  | Shift+Tab (view) |  |  |
+| `grid.reapply-filter` | Reapply Filter |  |  | block:grid && mode:ready && writable |  | Ctrl+Alt+L (view) | FilterReapply |  |
+| `grid.remove-hyperlinks` | Remove Hyperlinks |  |  | block:grid && mode:ready && writable |  |  | HyperlinksRemove |  |
+| `grid.repeat-number-format` | Repeat the last number format |  |  | block:grid && mode:ready && writable |  | F4 (view) |  |  |
+| `grid.resize-axis` | Resize a worksheet row or column |  | `{}` | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.reveal-active` | Scroll to the active cell |  |  | block:grid && mode:ready |  | Ctrl+Backspace (view) |  |  |
+| `grid.right-border` | Right Border |  |  | block:grid && mode:ready && writable |  |  | BorderRightNoToggle |  |
+| `grid.rotate-text-down` | Rotate Text Down |  |  | block:grid && mode:ready && writable | orientation:-90 |  | TextOrientationRotateDown |  |
+| `grid.rotate-text-up` | Rotate Text Up |  |  | block:grid && mode:ready && writable | orientation:90 |  | TextOrientationRotateUp |  |
+| `grid.row-start` | Go to the start of the row |  |  | block:grid && mode:ready |  | Home (view) |  |  |
+| `grid.scroll-lock` | Scroll Lock |  |  | block:grid && mode:ready |  | ScrollLock (view) |  |  |
+| `grid.select-active-cell` | Select only the active cell |  |  | block:grid && mode:ready |  | Shift+Backspace (view) |  |  |
+| `grid.select-all` | Select Region or Worksheet |  |  | block:grid && mode:ready |  | Ctrl+A (view), Ctrl+Shift+Space (view) |  |  |
+| `grid.select-all-dependents` | Select All Dependents |  | `{}` | block:grid && mode:ready |  | Ctrl+Shift+} (view), Ctrl+Shift+] (view) |  |  |
+| `grid.select-all-objects` | Select All Worksheet Objects |  |  | block:grid && mode:object |  | Ctrl+A (view), Ctrl+Shift+Space (view) |  |  |
+| `grid.select-all-precedents` | Select All Precedents |  | `{}` | block:grid && mode:ready |  | Ctrl+Shift+{ (view), Ctrl+Shift+[ (view) |  |  |
+| `grid.select-columns` | Select entire columns |  |  | block:grid && mode:ready |  | Ctrl+Space (view) |  |  |
+| `grid.select-conditional-formats` | Select Conditional Formatting |  | `{}` | block:grid && mode:ready |  |  | GoToConditionalFormatting |  |
+| `grid.select-constants` | Select Constants |  | `{}` | block:grid && mode:ready |  |  | GoToConstants |  |
+| `grid.select-current-region` | Select the Current Region |  |  | block:grid && mode:ready |  | Ctrl+Shift+* (view) |  |  |
+| `grid.select-direct-dependents` | Select Direct Dependents |  | `{}` | block:grid && mode:ready |  | Ctrl+] (view) |  |  |
+| `grid.select-direct-precedents` | Select Direct Precedents |  | `{}` | block:grid && mode:ready |  | Ctrl+[ (view) |  |  |
+| `grid.select-formulas` | Select Formulas |  | `{}` | block:grid && mode:ready |  |  | GoToFormulas |  |
+| `grid.select-heading` | Select Worksheet from Header |  | `{}` | block:grid && mode:ready |  |  |  |  |
+| `grid.select-notes` | Select Cells with Notes |  | `{}` | block:grid && mode:ready |  |  | GoToCommentsLegacy |  |
+| `grid.select-object` | Select Worksheet Object |  | `{}` | block:grid && !editing |  |  |  |  |
+| `grid.select-rows` | Select entire rows |  |  | block:grid && mode:ready |  | Shift+Space (view) |  |  |
+| `grid.select-validation` | Select Data Validation |  | `{}` | block:grid && mode:ready |  |  | GoToDataValidation |  |
+| `grid.select-visible` | Visible Cells Only |  |  | block:grid && mode:ready |  | Alt+; (view) |  |  |
+| `grid.selection-pane` | Selection Pane |  |  | block:grid && !editing |  | Alt+F10 (view) | SelectionPane |  |
+| `grid.selection-pane.visibility` | Show or Hide Selection Pane |  | `{"type":"boolean"}` | block:grid && !editing |  |  |  |  |
+| `grid.sheet-start` | Go to the start of the worksheet |  |  | block:grid && mode:ready |  | Ctrl+Home (view) |  |  |
+| `grid.show-detail` | Show Detail |  |  | block:grid && mode:ready && writable |  |  | OutlineShowDetail |  |
+| `grid.sort-fill` | Put Selected Cell Color On Top |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.sort-font` | Put Selected Font Color On Top |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.sort-icon` | Put Selected Formatting Icon On Top |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.strikethrough` | Strikethrough |  |  | block:grid && mode:ready && writable | strikethrough | Ctrl+5 (view) | Strikethrough |  |
+| `grid.table-names-off` | Turn Off Table Names in Formulas |  |  | block:grid && mode:ready |  |  |  |  |
+| `grid.table-names-on` | Use Table Names in Formulas |  |  | block:grid && mode:ready |  |  |  |  |
+| `grid.thick-bottom-border` | Thick Bottom Border |  |  | block:grid && mode:ready && writable |  |  | BorderThickBottom |  |
+| `grid.thick-outside-borders` | Thick Outside Borders |  |  | block:grid && mode:ready && writable |  |  | BorderThickOutside |  |
+| `grid.toggle-checkbox` | Toggle Linked Worksheet Checkbox |  | `{}` | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.toggle-filter` | Toggle Filter |  |  | block:grid && mode:ready && writable |  | Ctrl+Shift+L (view) | Filter |  |
+| `grid.toggle-formulas` | Show Formulas |  |  | block:grid && mode:ready && writable |  | Ctrl+` (view) | ShowFormulas |  |
+| `grid.toggle-gridlines` | Toggle Gridlines |  |  | block:grid && mode:ready && writable | gridlines |  | GridlinesExcel, ViewSheetGridlines |  |
+| `grid.toggle-headings` | Toggle Headings |  |  | block:grid && mode:ready && writable | headings |  | ViewHeadings, ViewSheetHeadings |  |
+| `grid.toggle-outline-symbols` | Show or Hide Outline Symbols |  |  | block:grid && mode:ready && writable |  | Ctrl+8 (view) |  |  |
+| `grid.toggle-overtype` | Toggle Overtype |  |  | block:grid && mode:edit && writable |  | Insert (view), Insert (editor) |  |  |
+| `grid.toggle-point-mode` | Toggle formula pointing |  |  | block:grid && editing && writable |  | F2 (view), F2 (editor) |  |  |
+| `grid.top-border` | Top Border |  |  | block:grid && mode:ready && writable |  |  | BorderTopNoToggle |  |
+| `grid.top-bottom-border` | Top and Bottom Border |  |  | block:grid && mode:ready && writable |  |  | BorderTopAndBottom |  |
+| `grid.top-double-bottom-border` | Top and Double Bottom Border |  |  | block:grid && mode:ready && writable |  |  | BorderTopAndDoubleBottom |  |
+| `grid.top-thick-bottom-border` | Top and Thick Bottom Border |  |  | block:grid && mode:ready && writable |  |  | BorderTopAndThickBottom |  |
+| `grid.trace-dependents` | Trace Dependents |  |  | block:grid && mode:ready |  |  | TraceDependents |  |
+| `grid.trace-precedents` | Trace Precedents |  |  | block:grid && mode:ready |  |  | TracePrecedents |  |
+| `grid.underline` | Underline |  |  | block:grid && mode:ready && writable | underline | Ctrl+U (view), Ctrl+4 (view) | Underline, UnderlineGallery |  |
+| `grid.undo-bar-evaluation` | Undo Formula Bar evaluation |  |  | block:grid && editing && writable |  | Ctrl+Z (view), Ctrl+Z (editor) |  |  |
+| `grid.ungroup` | Ungroup |  |  | block:grid && mode:ready && writable |  | Alt+Shift+ArrowLeft (view) | OutlineUngroup |  |
+| `grid.unhide-columns` | Unhide Columns |  |  | block:grid && mode:ready && writable |  | Ctrl+Shift+) (view) | ColumnsUnhide |  |
+| `grid.unhide-rows` | Unhide Rows |  |  | block:grid && mode:ready && writable |  | Ctrl+Shift+( (view) | RowsUnhide |  |
+| `grid.used-end` | Go to the last used cell |  |  | block:grid && mode:ready |  | Ctrl+End (view) |  |  |
+| `grid.vertical-text` | Vertical Text |  |  | block:grid && mode:ready && writable | orientation:stacked |  | TextOrientationVertical |  |
+| `grid.view-normal` | Normal View |  |  | block:grid && mode:ready && writable |  |  | ViewNormalViewExcel |  |
+| `grid.view-page-break-preview` | Page Break Preview |  |  | block:grid && mode:ready && writable |  |  | ViewPageBreakPreviewView |  |
+| `grid.view-page-layout` | Page Layout View |  |  | block:grid && mode:ready && writable |  |  | ViewPageLayoutView |  |
+| `grid.walk-down` | Commit and move down |  |  | block:grid && !mode:key-tips && !mode:object |  | Enter (view), Enter (editor) |  |  |
+| `grid.walk-left` | Commit and move left |  |  | block:grid && !mode:key-tips && !mode:object |  | Shift+Tab (view), Shift+Tab (editor) |  |  |
+| `grid.walk-right` | Commit and move right |  |  | block:grid && !mode:key-tips && !mode:object |  | Tab (view), Tab (editor) |  |  |
+| `grid.walk-up` | Commit and move up |  |  | block:grid && !mode:key-tips && !mode:object |  | Shift+Enter (view), Shift+Enter (editor) |  |  |
+| `grid.wrap-text` | Wrap Text |  |  | block:grid && mode:ready && writable | wrap |  | WrapText |  |
+| `grid.zoom` | Zoom |  | `{"type":["string","number"]}` | block:grid && mode:ready && writable | zoom |  | ZoomClassic, ZoomCurrent100 |  |
+| `grid.zoom-in` | Zoom Worksheet In |  |  | block:grid && mode:ready && writable | zoom |  |  |  |
+| `grid.zoom-out` | Zoom Worksheet Out |  |  | block:grid && mode:ready && writable | zoom |  |  |  |
+| `inspector.atlas` | Toggle Sheet Atlas |  |  |  |  |  |  |  |
+| `inspector.audit-print` | Print audit |  |  | !editing |  | Ctrl+P (view) |  |  |
+| `inspector.back` | Previous inspected cell |  |  | !editing |  | Alt+ArrowLeft (view) |  |  |
+| `inspector.calculate-observed` | Calculate and record order |  |  |  |  |  |  |  |
+| `inspector.calculation` | Calculation |  |  |  |  |  |  |  |
+| `inspector.clear-capture` | Clear signal recording |  |  |  |  |  |  |  |
+| `inspector.clear-filter` | Clear Trace filter |  |  |  |  |  |  |  |
+| `inspector.close-export` | Close export |  |  |  |  |  |  |  |
+| `inspector.copy-evidence` | Copy evidence |  |  | !editing |  | Ctrl+Shift+C (view) |  |  |
+| `inspector.copy-report` | Copy report |  | `{}` |  |  |  |  |  |
+| `inspector.dependency-close` | Collapse dependency |  | `{}` | !editing && !mode:key-tips |  | ArrowLeft (component) |  |  |
+| `inspector.dependency-next` | Next dependency sibling |  | `{}` | !editing && !mode:key-tips |  | ArrowDown (component) |  |  |
+| `inspector.dependency-open` | Expand dependency |  | `{}` | !editing && !mode:key-tips |  | ArrowRight (component) |  |  |
+| `inspector.dependency-previous` | Previous dependency sibling |  | `{}` | !editing && !mode:key-tips |  | ArrowUp (component) |  |  |
+| `inspector.dependency-reveal` | Reveal dependency source |  | `{}` | !editing && !mode:key-tips |  | Enter (component) |  |  |
+| `inspector.dependency-toggle` | Toggle dependency branch |  | `{}` | !editing && !mode:key-tips |  |  |  |  |
+| `inspector.dependents` | Dependents |  |  |  |  |  |  |  |
+| `inspector.details` | Cell details |  |  |  |  |  |  |  |
+| `inspector.dock` | Inspector panel |  |  |  |  |  |  |  |
+| `inspector.dock-side` | Move Inspector panel |  |  |  |  |  |  |  |
+| `inspector.enlarge` | Enlarge Inspector |  |  |  |  |  |  |  |
+| `inspector.filter` | Show rows from Trace |  | `{}` |  |  |  |  |  |
+| `inspector.filter-page` | Change Trace rows |  | `{}` |  |  |  |  |  |
+| `inspector.full-dossier` | Full Workbook Audit Dossier |  |  |  |  |  |  |  |
+| `inspector.inspect-pivot` | Inspect PivotTable cache |  | `{}` |  |  |  |  |  |
+| `inspector.live` | Live |  |  |  |  |  |  |  |
+| `inspector.note-put` | Save finding |  | `{}` | !editing && writable |  |  |  |  |
+| `inspector.notes` | Inspector notes |  |  |  |  |  |  |  |
+| `inspector.overview` | Overview |  |  |  |  |  |  |  |
+| `inspector.pause-capture` | Pause signal capture |  |  |  |  |  |  |  |
+| `inspector.pin-signal` | Watch selected cell |  |  |  |  |  |  |  |
+| `inspector.precedents` | Precedents |  |  |  |  |  |  |  |
+| `inspector.print-report` | Print report |  | `{}` |  |  |  |  |  |
+| `inspector.record` | Record signal |  |  |  |  |  |  |  |
+| `inspector.refresh-pivot` | Refresh PivotTable |  | `{}` | writable && !editing |  | Alt+F5 (view) |  |  |
+| `inspector.repair` | Preview single-cell repair |  | `{}` | !editing && writable |  |  |  |  |
+| `inspector.repair-run` | Preview matching formula repairs |  | `{}` | !editing && writable |  |  |  |  |
+| `inspector.replay` | Replay signal |  | `{}` |  |  |  |  |  |
+| `inspector.reveal` | Reveal source |  | `{}` |  |  |  |  |  |
+| `inspector.trace` | Trace contributions |  |  | !editing |  | Alt+Shift+T (view) |  |  |
+| `inspector.trace.visibility` | Set Trace panel visibility |  | `{}` | !editing |  |  |  |  |
+| `inspector.watch-topic` | Watch RTD topic |  | `{}` |  |  |  |  |  |
+| `macro.review` | Run macro… | Opens the macro card on a procedure, to be reviewed before it runs. The argument is Module.Procedure, or null to ask for one. | `{"type":["null","string"]}` | !editing |  |  |  |  |
+| `map.back` | Zoom out of map |  |  | view:map && mode:ready |  | - (view) |  |  |
+| `map.companion` | Classic companion |  |  | view:map |  | Ctrl+Alt+0 (view), Alt+Shift+0 (view) |  |  |
+| `map.connections` | Show connections list |  |  | view:map |  |  |  |  |
+| `map.drill` | Drill into map |  |  | view:map && mode:ready |  | Enter (view), + (view) |  |  |
+| `map.expand-all` | Expand all formulas |  |  | view:map |  |  |  |  |
+| `map.inventory` | Show sheet inventory |  |  | view:map |  |  |  |  |
+| `map.node-page` | Page through map items |  | `{}` | view:map |  |  |  |  |
+| `map.open` | Open map scope |  | `{}` | view:map |  |  |  |  |
+| `map.replace` | Preview port rewire |  | `{}` | view:map && mode:ready && writable |  |  |  |  |
+| `map.rewire` | Choose formula operand |  |  | view:map && mode:ready && writable |  | W (view) |  |  |
+| `map.select` | Select worksheet cell |  | `{}` | view:map |  |  |  |  |
+| `map.wire-page` | Page through connections |  | `{}` | view:map |  |  |  |  |
+| `notebook.add-chart` | Add linked chart |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.add-control` | Add linked input |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.anchor-reference` | Cycle reference anchors |  | `{}` | view:notebook && editing && writable |  | F4 (view) |  |  |
+| `notebook.author` | Add formula |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.author-columns` | Set array lane width |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.author-lambda` | Define function |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.blank` | Blank notebook |  | `{}` | view:notebook && writable |  |  |  |  |
+| `notebook.cancel-formula` | Cancel new formula |  | `{}` | view:notebook |  |  |  |  |
+| `notebook.cancel-function` | Cancel new function |  | `{}` | view:notebook |  |  |  |  |
+| `notebook.cancel-prose` | Cancel Markdown edit |  | `{}` | view:notebook |  |  |  |  |
+| `notebook.chart-sheet` | Choose chart worksheet |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.code` | Convert cell to formula |  | `{}` | view:notebook && mode:notebook-command && writable |  | Y (view) |  |  |
+| `notebook.complete` | Show formula completions |  | `{}` | view:notebook && editing && writable |  | Ctrl+Space (view) |  |  |
+| `notebook.copy` | Copy cell |  | `{}` | view:notebook && mode:notebook-command |  | C (view) |  |  |
+| `notebook.cut` | Cut cell |  | `{}` | view:notebook && mode:notebook-command && writable |  | X (view) |  |  |
+| `notebook.delete` | Delete cell |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.delete-key` | Delete cell (press D twice) |  | `{}` | view:notebook && mode:notebook-command && writable |  | D (view) |  |  |
+| `notebook.draft` | Draft from workbook structure |  | `{}` | view:notebook |  |  |  |  |
+| `notebook.edit` | Edit cell |  | `{}` | view:notebook && mode:notebook-command && writable |  | Enter (view), F2 (view) |  |  |
+| `notebook.evaluate-part` | Evaluate formula selection |  | `{}` | view:notebook && editing && writable |  | F9 (view) |  |  |
+| `notebook.focus` | Focus notebook cell |  | `{}` | view:notebook |  |  |  |  |
+| `notebook.fold` | Fold or unfold output |  | `{}` | view:notebook && mode:notebook-command && writable |  | O (view) |  |  |
+| `notebook.follow-source` | Go to workbook source |  | `{}` | view:notebook |  |  |  |  |
+| `notebook.insert-above` | Insert formula slot above |  | `{}` | view:notebook && mode:notebook-command && writable |  | A (view) |  |  |
+| `notebook.insert-below` | Insert formula slot below |  | `{}` | view:notebook && mode:notebook-command && writable |  | B (view) |  |  |
+| `notebook.inserter` | Open or close block inserter |  | `{}` | view:notebook && mode:notebook-command && writable |  | / (view) |  |  |
+| `notebook.jump` | Go to an inline value source |  | `{}` | view:notebook |  |  |  |  |
+| `notebook.keep` | Keep notebook draft |  | `{}` | view:notebook && writable |  |  |  |  |
+| `notebook.layout` | Switch Vertical or Pipeline layout |  | `{}` | view:notebook && writable |  | Alt+P (view) |  |  |
+| `notebook.lines` | Toggle line numbers |  | `{}` | view:notebook && mode:notebook-command && writable |  | L (view) |  |  |
+| `notebook.link` | Start with selected cells |  | `{}` | view:notebook && writable |  |  |  |  |
+| `notebook.markdown` | Convert cell to Markdown |  | `{}` | view:notebook && mode:notebook-command && writable |  | M (view) |  |  |
+| `notebook.move-down` | Move cell down |  | `{}` | view:notebook && mode:notebook-command && writable |  | Alt+ArrowDown (view) |  |  |
+| `notebook.move-lane` | Review spill lane move |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.move-obstruction` | Review spill obstruction move |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.move-up` | Move cell up |  | `{}` | view:notebook && mode:notebook-command && writable |  | Alt+ArrowUp (view) |  |  |
+| `notebook.name-output` | Name formula output |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.new-formula` | New formula |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.new-function` | New function |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.next` | Next cell |  | `{}` | view:notebook && mode:notebook-command |  | ArrowDown (view), J (view) |  |  |
+| `notebook.paste` | Paste cell below |  | `{}` | view:notebook && mode:notebook-command && writable |  | V (view) |  |  |
+| `notebook.previous` | Previous cell |  | `{}` | view:notebook && mode:notebook-command |  | ArrowUp (view), K (view) |  |  |
+| `notebook.prose-above` | Insert Markdown above |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.prose-below` | Insert Markdown below |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.reveal` | Reveal cell in Classic |  | `{}` | view:notebook |  |  |  |  |
+| `notebook.revert` | Revert cell |  | `{}` | view:notebook |  |  |  |  |
+| `notebook.rows-limit` | Change rows per page |  | `{}` | view:notebook |  |  |  |  |
+| `notebook.rows-page` | Show another page of rows |  | `{}` | view:notebook |  |  |  |  |
+| `notebook.rows-sort` | Sort the displayed rows |  | `{}` | view:notebook |  |  |  |  |
+| `notebook.run` | Run cell |  | `{}` | view:notebook && editing && writable |  | Ctrl+Enter (view) |  |  |
+| `notebook.run-all` | Run all held drafts |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.run-insert` | Run and insert below |  | `{}` | view:notebook && editing && writable |  | Alt+Enter (view) |  |  |
+| `notebook.run-next` | Run and advance |  | `{}` | view:notebook && editing && writable |  | Shift+Enter (view) |  |  |
+| `notebook.save-prose` | Save Markdown |  | `{}` | view:notebook && writable |  |  |  |  |
+| `notebook.set-control` | Change linked input |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.tree` | Toggle expression structure |  | `{}` | view:notebook |  |  |  |  |
+| `page.apply-inputs` | Apply page inputs | Writes all drafted inputs of a page together. | `{"additionalProperties":false,"properties":{"place":{"type":"string"}},"required":["place"],"type":"object"}` | writable |  |  |  |  |
+| `page.commit-input` | Apply this page input | Writes one drafted input of a page to its cell. | `{"additionalProperties":false,"properties":{"place":{"type":"string"},"source":{"type":"object"}},"required":["place","source"],"type":"object"}` | writable |  |  |  |  |
+| `page.discard-inputs` | Discard page input drafts | Drops the drafts of a page. | `{"additionalProperties":false,"properties":{"place":{"type":"string"}},"required":["place"],"type":"object"}` |  |  |  |  |  |
+| `page.draft-input` | Draft a page input | Holds typed text for one input of a page as a draft. Nothing is written to the workbook. | `{"additionalProperties":false,"properties":{"place":{"type":"string"},"source":{"type":"object"},"text":{"type":"string"}},"required":["place","source","text"],"type":"object"}` | writable |  |  |  |  |
+| `proposal.accept` | Accept selected units |  |  | !editing && writable |  |  |  |  |
+| `proposal.close` | Close proposals |  |  |  |  |  |  |  |
+| `proposal.open` | Review proposals |  | `{}` | !editing |  |  |  |  |
+| `proposal.preview` | Preview selected effects |  |  | !editing |  |  |  |  |
+| `proposal.preview-writes` | Preview selected writes |  |  | !editing |  |  |  |  |
+| `proposal.reject` | Reject selected units |  |  | !editing && writable |  |  |  |  |
+| `proposal.toggle-unit` | Select a proposal unit |  | `{}` |  |  |  |  |  |
+| `proposal.trail` | Record the agent trail |  | `{"type":"boolean"}` | !editing && writable |  |  |  |  |
+| `qat.add` | Add to the Quick Access Toolbar |  | `{"additionalProperties":false,"properties":{"args":{},"book":{"type":"boolean"},"command":{"type":"string"}},"required":["command"],"type":"object"}` |  |  |  |  |  |
+| `qat.hide` | Hide on the Quick Access Toolbar |  | `{"additionalProperties":false,"properties":{"key":{"type":"string"}},"required":["key"],"type":"object"}` |  |  |  |  |  |
+| `qat.move` | Move on the Quick Access Toolbar |  | `{"additionalProperties":false,"properties":{"key":{"type":"string"},"to":{"minimum":0,"type":"integer"}},"required":["key","to"],"type":"object"}` |  |  |  |  |  |
+| `qat.position` | Put the Quick Access Toolbar above or below the ribbon |  | `{"enum":["above","below"]}` |  |  |  |  |  |
+| `qat.remove` | Remove from the Quick Access Toolbar |  | `{"additionalProperties":false,"properties":{"book":{"type":"boolean"},"key":{"type":"string"}},"required":["key"],"type":"object"}` |  |  |  |  |  |
+| `qat.reset` | Reset the Quick Access Toolbar |  |  |  |  |  |  |  |
+| `qat.separator` | Add a separator to the Quick Access Toolbar |  | `{"additionalProperties":false,"properties":{"at":{"minimum":0,"type":"integer"}},"required":["at"],"type":"object"}` |  |  |  |  |  |
+| `qat.show` | Show on the Quick Access Toolbar |  | `{"additionalProperties":false,"properties":{"key":{"type":"string"}},"required":["key"],"type":"object"}` |  |  |  |  |  |
+| `recovery.discard` | Discard recovered edits | Drops the recovered edits. |  |  |  |  |  |  |
+| `recovery.dismiss` | Dismiss the recovery notice | Closes the notice that says how the recovery went. |  |  |  |  |  |  |
+| `recovery.inspect` | Inspect recovered edits | Shows or hides the list of recovered edits. |  |  |  |  |  |  |
+| `recovery.restore` | Restore recovered edits | Applies the recovered edits to the workbook. |  |  |  |  |  |  |
+| `sheet.next` | Next worksheet | Shows the next visible sheet. |  | mode:ready |  | Ctrl+PageDown (shell), Ctrl+Alt+PageDown (shell) |  |  |
+| `sheet.next-reference` | Next worksheet | While a formula is being typed in the grid, points it at the next worksheet. Refused when the caret is not where a reference can go. |  | block:grid && editing |  | Ctrl+PageDown (editor), Ctrl+Alt+PageDown (editor) |  |  |
+| `sheet.previous` | Previous worksheet | Shows the previous visible sheet. |  | mode:ready |  | Ctrl+PageUp (shell), Ctrl+Alt+PageUp (shell) |  |  |
+| `sheet.previous-reference` | Previous worksheet | While a formula is being typed in the grid, points it at the previous worksheet. Refused when the caret is not where a reference can go. |  | block:grid && editing |  | Ctrl+PageUp (editor), Ctrl+Alt+PageUp (editor) |  |  |
+| `sheet.rename` | Rename Sheet | Starts renaming the active sheet. |  | block:grid && mode:ready && writable |  |  | SheetRename |  |
+| `shell.close-help` | Close Help | Closes the Help pane when it is open. |  |  |  |  |  |  |
+| `shell.details` | Details | Shows or hides the Details pane. |  |  |  |  |  |  |
+| `shell.help` | Keyboard shortcuts | Opens the Help pane, which lists the keyboard shortcuts. |  |  |  | F1 (shell) | Help |  |
+| `shell.search` | Search commands and cells | Opens or closes the search box for commands and cells. |  |  |  | Alt+Q (safety) | TellMe |  |
+| `shell.show-formula-bar` | Show or hide the Formula Bar | Shows or hides the formula bar. |  | !editing | formula-bar |  | ViewFormulaBar |  |
+| `shell.toggle-bar` | Show or hide a bar of this view | Shows or hides one bar of the view on show: a toolbar by its id, or formula-bar, status-bar or ribbon. A hidden bar is back in a new window. | `{"type":"string"}` |  |  |  |  |  |
+| `shell.toggle-deck` | Toggle Command Deck | Folds or unfolds the Command Deck. |  | !editing |  | Ctrl+F1 (shell) |  |  |
+| `shell.toggle-formula-bar` | Expand or collapse the Formula Bar | Makes the formula bar tall, or one line again. |  |  |  | Ctrl+Shift+U (shell) |  |  |
+| `strip.arrange` | Arrange the status strip | Sets which items and figures the status strip of the view on show has. | `{"additionalProperties":false,"properties":{"figures":{"items":{"enum":["average","count","numerical-count","minimum","maximum","sum"],"type":"string"},"type":"array"},"items":{"items":{"enum":["application-status","mode","grouped-sheets","flags","calculation","errors","location","difference","held-edits","clipboard","notice","live-data","agent","figures","sheet-view","zoom-slider","zoom","zoom-level"],"type":"string"},"type":"array"}},"type":"object"}` |  |  |  |  |  |
+| `strip.hide` | Hide the status strip | Hides the status strip. |  |  |  |  |  |  |
+| `strip.reset` | Reset the status strip | Puts the status strip of the view on show back to what the view gives. |  |  |  |  |  |  |
+| `strip.show` | Show the status strip | Shows the status strip. |  |  |  |  |  |  |
+| `studio.apply-accessible-colours` | Apply suggested accessible values |  |  |  |  |  |  |  |
+| `studio.clear-personal-skin` | Clear my saved skin |  |  | !editing |  |  |  |  |
+| `studio.close` | Close Customisation Studio |  |  |  |  |  |  |  |
+| `studio.close-pages` | Close workbook pages |  |  |  |  |  |  |  |
+| `studio.discard` | Discard the skin preview |  |  |  |  |  |  |  |
+| `studio.discard-agent` | Discard the agent proposal |  |  |  |  |  |  |  |
+| `studio.edit-view` | Edit this view |  | `{"type":["null","string"]}` |  |  |  |  |  |
+| `studio.keep-file` | Keep skin for file |  |  | !editing && writable |  |  |  |  |
+| `studio.keep-me` | Keep skin for me |  |  | !editing |  |  |  |  |
+| `studio.make-view` | Make a view of the skin |  |  | !editing |  |  |  |  |
+| `studio.name-view` | Name the view in the Studio |  | `{"type":"string"}` |  |  |  |  |  |
+| `studio.new-view` | New Custom view |  | `{"enum":[null,"retro","excel-ribbon","agentic","blank"],"type":["null","string"]}` |  |  |  |  |  |
+| `studio.open` | Customisation Studio |  |  |  |  |  |  |  |
+| `studio.open-page` | Open a workbook page |  | `{"type":"string"}` | !editing |  |  |  |  |
+| `studio.pages` | Workbook pages |  |  | !editing |  |  |  |  |
+| `studio.renew-ribbon` | Take the new Excel ribbon |  |  |  |  |  |  |  |
+| `studio.restore-classic` | Restore Classic |  |  | !editing |  |  |  |  |
+| `studio.try-agent` | Try on the agent proposal |  |  | !editing |  |  |  |  |
+| `studio.try-file` | Try on the workbook skin |  |  | !editing |  |  |  |  |
+| `studio.try-on` | Try on a skin |  | `{}` | !editing |  |  |  |  |
+| `view.app` | Show App | Puts the App view on the stage. |  |  |  | Alt+Shift+5 (shell) |  |  |
+| `view.classic` | Show Classic | Puts the Classic view on the stage. |  |  |  | Ctrl+Alt+1 (shell), Alt+Shift+1 (shell) |  |  |
+| `view.close-companion` | Close the view beside this one | Closes the view beside the one on the stage. |  |  |  |  |  |  |
+| `view.companion` | Open a view beside this one | Opens the view with the given id beside the one on the stage. | `{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"}` |  |  |  |  |  |
+| `view.forms` | Show Forms maker | Puts the Forms maker on the stage. |  |  |  |  |  |  |
+| `view.inspector` | Show Inspector | Puts the Inspector on the stage. |  |  |  | Ctrl+Alt+2 (shell), Alt+Shift+2 (shell) |  |  |
+| `view.macro-back` | Previous view or cell | Goes back to the view, panel or cell that was there before a macro changed it. |  | !editing |  | Alt+ArrowLeft (component) |  |  |
+| `view.map` | Show Model map | Puts the Model map on the stage. |  |  |  | Ctrl+Alt+4 (shell), Alt+Shift+4 (shell) |  |  |
+| `view.notebook` | Show Notebook | Puts the Notebook on the stage. |  |  |  | Ctrl+Alt+3 (shell), Alt+Shift+3 (shell) |  |  |
+| `view.other` | Go to the other view | Moves the focus between the view on the stage and the one beside it. |  |  |  |  |  |  |
+| `view.show` | Show a view | Puts the view with the given id on the stage. This is how a custom view is shown. | `{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"}` |  |  |  |  |  |
 
 ## Panels
 

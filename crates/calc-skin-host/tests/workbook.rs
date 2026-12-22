@@ -5173,6 +5173,49 @@ fn new_scales_bars_and_icons_match_the_ones_in_an_excel_workbook() {
     }
 }
 
+/// Stars, triangles and boxes show the same icons after saving and opening, and the opened rules can be changed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_q4i5y__the_icon_sets_of_excel_2010_survive_saving() {
+    let (mut host, mut sheet) = object_fixture(&calc_host::blank_package());
+    let sets = [(1, "3Stars", 3), (2, "3Triangles", 3), (3, "5Boxes", 5)];
+    port(&host).commit(batch(1, (1..=3).flat_map(|column| (1..=5).map(move |row| (row, column)))
+        .map(|(row, column)| enter(Key(sheet.0, sheet.1, row, column), &row.to_string())).collect())).unwrap();
+    let add = |host: &SkinHost, id, column, sheet: Sheet, set: &str| {
+        let operator = port(host);
+        let stamp = operator.ask(query::Summary.request(), BUDGET).unwrap().stamp;
+        operator.commit(revised(id, stamp, ModelChange::AddConditionalRule {
+            sheet,
+            rule: Box::new(NewConditionalRule {
+                areas: vec![Area(Key(sheet.0, sheet.1, 1, column), Key(sheet.0, sheet.1, 5, column))],
+                test: ConditionalTest::IconSet { set: set.into(), reverse: false, icon_only: false },
+                fill_rgb: None, look: Default::default(), stop_if_true: false,
+            }),
+        })).unwrap();
+    };
+    for (column, set, _) in sets {
+        add(&host, 10 + u64::from(column), column, sheet, set);
+    }
+    for column in [4, 5] {
+        for (column, set, count) in sets {
+            let area = Area(Key(sheet.0, sheet.1, 1, column), Key(sheet.0, sheet.1, 5, column));
+            let icons: Vec<_> = ask(&port(&host), query::Cells { interest: Interest::Area(area) }).cells.into_iter()
+                .map(|cell| cell.mark.unwrap().icon.unwrap()).collect();
+            assert!(icons.iter().all(|icon| icon.set == set), "{icons:?}");
+            assert_eq!(icons.iter().map(|icon| icon.index).collect::<std::collections::BTreeSet<_>>().len(), count);
+        }
+        let saved = host.with_session(SelectionCause::Open, |session| {
+            assert!(session.host().sheet_review(session.host().sheets()[0].id()).unsupported.is_empty());
+            let mut bytes = Vec::new();
+            session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+            bytes
+        });
+        (host, sheet) = object_fixture(&saved);
+        // An opened file's rules are written again when another one joins them.
+        add(&host, 20 + u64::from(column), column, sheet, "3Stars");
+    }
+}
+
 /// Each choice of the Data Bars and Color Scales galleries looks as the rule Excel saved for it, also below zero and
 /// after saving and opening.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -5870,7 +5913,7 @@ fn fill_series_grows_across_a_row_and_stops_before_an_existing_cell() {
         stop: Some(18.0),
         trend: false,
     };
-    operator.commit(revised(2, stamp(), ModelChange::FillSeries { selected, options })).unwrap();
+    operator.commit(revised(2, stamp(), ModelChange::FillSeries { selected, options, lists: Vec::new() })).unwrap();
     let facts = || {
         ask(&operator, query::Cells { interest: Interest::Area(selected) })
             .cells.into_iter().map(|cell| cell.text).collect::<Vec<_>>()
@@ -5879,7 +5922,7 @@ fn fill_series_grows_across_a_row_and_stops_before_an_existing_cell() {
     let before = stamp();
     let trend = FillSeriesOptions { trend: true, ..options };
     assert!(matches!(
-        operator.commit(revised(3, before, ModelChange::FillSeries { selected, options: trend })),
+        operator.commit(revised(3, before, ModelChange::FillSeries { selected, options: trend, lists: Vec::new() })),
         Err(Refusal::NotModelled { owner, .. }) if owner == "dc-s2xup"
     ));
     assert_eq!(facts(), ["2", "6", "18", "keep"]);
@@ -5912,7 +5955,7 @@ fn fill_series_date_units_follow_excel_autofill() {
             stop: None,
             trend: false,
         };
-        operator.commit(revised(2, stamp, ModelChange::FillSeries { selected, options })).unwrap();
+        operator.commit(revised(2, stamp, ModelChange::FillSeries { selected, options, lists: Vec::new() })).unwrap();
         let facts = ask(&operator, query::Cells { interest: Interest::Area(selected) })
             .cells.into_iter().map(|cell| cell.text).collect::<Vec<_>>();
         assert_eq!(facts, expected, "{unit:?}");
@@ -5936,12 +5979,49 @@ fn series_autofill_keeps_existing_cells_when_the_seed_has_a_gap() {
         trend: false,
     };
     assert!(matches!(
-        operator.commit(revised(2, stamp, ModelChange::FillSeries { selected, options })),
+        operator.commit(revised(2, stamp, ModelChange::FillSeries { selected, options, lists: Vec::new() })),
         Err(Refusal::NotModelled { owner, .. }) if owner == "dc-s2xup"
     ));
     let window = ask(&operator, query::Cells { interest: Interest::Area(selected) });
     let filled: Vec<_> = window.cells.into_iter().map(|cell| (cell.at, cell.text)).collect();
     assert_eq!(filled, [(at(1), "1".to_owned()), (at(3), "3".to_owned())]);
+}
+
+/// The user's own lists continue in Series, and order the texts of any level of Sort.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_q4i5y__own_lists_continue_in_series_and_order_a_sort() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let stamp = || operator.ask(query::Summary.request(), BUDGET).unwrap().stamp;
+    let own = vec![["North", "South", "East"].map(str::to_owned).to_vec()];
+    let texts = |area: Area| ask(&operator, query::Cells { interest: Interest::Area(area) }).cells.into_iter()
+        .map(|cell| cell.text).collect::<Vec<_>>();
+    operator.commit(batch(1, vec![enter(at(1, 1), "South"), enter(at(1, 2), "Mon"), enter(at(1, 3), "Item 9")])).unwrap();
+    let options = FillSeriesOptions { in_columns: true, kind: FillSeriesKind::AutoFill, step: 1.0, stop: None, trend: false };
+    let selected = Area(at(1, 1), at(3, 3));
+    operator.commit(revised(2, stamp(), ModelChange::FillSeries { selected, options, lists: own.clone() })).unwrap();
+    assert_eq!(texts(selected), ["South", "Mon", "Item 9", "East", "Tue", "Item 10", "North", "Wed", "Item 11"]);
+
+    let rows = [("b", "East"), ("a", "south"), ("b", "North"), ("a", "East"), ("b", "South"), ("a", "North")];
+    operator.commit(revised(3, stamp(), ModelChange::Clear { areas: vec![selected], what: calc_skin::ClearWhat::All })).unwrap();
+    operator.commit(batch(4, rows.iter().zip(1..).flat_map(|((team, region), row)| {
+        [enter(at(row, 1), team), enter(at(row, 2), region)]
+    }).collect())).unwrap();
+    let area = Area(at(1, 1), at(6, 2));
+    let sort = |id, orders| operator.commit(revised(id, stamp(), ModelChange::SortRows {
+        selected: area,
+        keys: [0, 1].map(|column| calc_skin::RowSort { column, descending: false }).to_vec(),
+        header: false,
+        case_sensitive: false,
+        orders,
+    }));
+    sort(5, vec![Vec::new(), own[0].clone()]).unwrap();
+    assert_eq!(texts(area), ["a", "North", "a", "south", "a", "East", "b", "North", "b", "South", "b", "East"]);
+    // A text that is not in the list stops the sort.
+    let refused = sort(6, vec![own[0].clone()]);
+    assert!(matches!(&refused, Err(Refusal::Excel { reason }) if reason.contains("custom list")), "{refused:?}");
 }
 
 /// A-068: Group and Ungroup add and remove one outline level on whole rows or columns in one edit.
@@ -8364,4 +8444,30 @@ fn dc_g0n31__typed_pasted_and_replaced_texts() {
     operator.commit(revised(4, stamp, ModelChange::Replace { scope, options, replacement: "1:30".into(), only: None })).unwrap();
     while host.advance() {}
     assert_eq!(shown(5), "1:30");
+}
+
+/// The formula bar and F2 show a date, a time and a percentage as text that reads back as the same number (dc-7xbin).
+#[test]
+fn dc_7xbin__an_entry_is_edited_as_its_format_shows_it() {
+    let locale = calc_host::FormatProfile::for_culture("en-US");
+    let (host, sheet) = workbook_with_options(HostOptions { locale, ..HostOptions::default() });
+    let operator = port(&host);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    let typed = ["1/2/2026", "1/2/2026 12:30", "50%", "0.5", "1:30"];
+    let edited = ["1/2/2026", "1/2/2026  12:30:00 PM", "50%", "0.5", "1:30:00 AM"];
+    operator.commit(batch(1, typed.iter().enumerate().map(|(row, text)| enter(at(row as u32 + 1), text)).collect())).unwrap();
+    while host.advance() {}
+    let bar = || (1..=5).map(|row| ask(&operator, query::Formula { at: at(row) }).input).collect::<Vec<_>>();
+    let cells = || ask(&operator, query::Cells { interest: Interest::Area(Area(at(1), at(5))) }).cells;
+    assert_eq!(bar(), edited);
+    let before = cells();
+    assert_eq!(before.iter().map(|cell| cell.input.as_str()).collect::<Vec<_>>(), edited);
+    // F2 and Enter without a change.
+    operator.commit(batch(2, bar().iter().enumerate().map(|(row, text)| enter(at(row as u32 + 1), text)).collect())).unwrap();
+    while host.advance() {}
+    let after = cells();
+    assert_eq!(
+        after.iter().map(|cell| (&cell.shown.value, &cell.text)).collect::<Vec<_>>(),
+        before.iter().map(|cell| (&cell.shown.value, &cell.text)).collect::<Vec<_>>(),
+    );
 }

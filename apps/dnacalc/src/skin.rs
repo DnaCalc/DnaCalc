@@ -13,18 +13,19 @@ fn installed() -> Installed {
     Installed::from_json(include_str!("../data/installation.json")).expect("the exported installation reads")
 }
 
-const USAGE: &str = "usage: dnacalc skin validate <manifest.json> [--workbook <file>] [--json] | dnacalc skin blocks [--json] \
+const USAGE: &str = "usage: dnacalc skin validate <manifest.json> [--workbook <file>] [--views <view.json>...] [--json] | dnacalc skin blocks [--json] \
                      | dnacalc skin catalogue | dnacalc skin schema <name> | dnacalc skin anchors <book> [--json] \
                      | dnacalc skin bind <book> <address>... --out <file> [--json]";
 
 /// The catalogue and the schemas `cargo xtask skin-reference` writes. They are data: the command line links no
 /// renderer to print or apply them.
 const CATALOGUE: &str = include_str!("../../../docs/guide/skinning/catalogue.json");
-const SCHEMAS: [(&str, &str); 4] = [
+const SCHEMAS: [(&str, &str); 5] = [
     ("dna.view/1", include_str!("../../../docs/guide/skinning/schemas/dna.view-1.schema.json")),
     ("dna.arrangement/1", include_str!("../../../docs/guide/skinning/schemas/dna.arrangement-1.schema.json")),
     ("dna.skin/1", include_str!("../../../docs/guide/skinning/schemas/dna.skin-1.schema.json")),
     ("dna.page/1", include_str!("../../../docs/guide/skinning/schemas/dna.page-1.schema.json")),
+    ("dna.deployment/1", include_str!("../../../docs/guide/skinning/schemas/dna.deployment-1.schema.json")),
 ];
 
 /// A refused document: every fault on its own line as `path · reason`, and the same as data for `--json`.
@@ -76,6 +77,7 @@ pub(crate) fn validate(args: &[String]) -> Result<serde_json::Value, Failure> {
     }
     let mut options = options.iter();
     let mut workbook = None;
+    let mut views: Option<Vec<&String>> = None;
     while let Some(option) = options.next() {
         match option.as_str() {
             "--json" => {}
@@ -87,11 +89,68 @@ pub(crate) fn validate(args: &[String]) -> Result<serde_json::Value, Failure> {
                         .ok_or_else(|| fail("--workbook needs a file"))?,
                 );
             }
+            // The view documents an arrangement is to be installed with: every file up to the next option.
+            "--views" if views.is_none() => {
+                let mut files = Vec::new();
+                while let Some(file) = options.clone().next().filter(|name| !name.starts_with("--")) {
+                    files.push(file);
+                    options.next();
+                }
+                if files.is_empty() {
+                    return Err(fail("--views needs at least one view file"));
+                }
+                views = Some(files);
+            }
             _ => return Err(fail(format!("Unknown skin option {option}"))),
         }
     }
     let source = std::fs::read_to_string(path).map_err(|error| fail(format!("{path}: {error}")))?;
+    // An installation's deployment is checked whole: its arrangement and every view it brings.
+    if serde_json::from_str::<serde_json::Value>(&source).ok().and_then(|document| document.get("schema")?.as_str().map(|name| name == "dna.deployment/1"))
+        == Some(true)
+    {
+        if workbook.is_some() || views.is_some() {
+            return Err(fail("A deployment brings its own views and names no workbook: --workbook and --views do not go with it"));
+        }
+        let deployment =
+            dna_skin_runtime::workspace::deployment_faults(&source, installed().known()).map_err(|faults| refused(path, &faults))?;
+        return Ok(serde_json::json!({
+            "schema": "dna.deployment/1",
+            "valid": true,
+            "revision": deployment.revision,
+            "locked": deployment.locked,
+            "arrangement": deployment.arrangement.as_ref().map(|arrangement| arrangement.id.clone()),
+            "bundled_views": deployment.bundled_views.iter().map(|view| view.id.0.clone()).collect::<Vec<_>>(),
+        }));
+    }
     let valid = skin::faults_in(&source, installed().known()).map_err(|faults| refused(path, &faults))?;
+    let mut views_checked = None;
+    if let Some(files) = views {
+        let skin::Document::Arrangement(arrangement) = &valid.document else {
+            return Err(fail(format!("--views goes with an arrangement, and {path} is not one")));
+        };
+        // Each file must itself be a view that opens; its id is what the arrangement may name.
+        let mut given = Vec::new();
+        for file in files {
+            let source = std::fs::read_to_string(file).map_err(|error| fail(format!("{file}: {error}")))?;
+            match skin::faults_in(&source, installed().known()).map_err(|faults| refused(file, &faults))?.document {
+                skin::Document::View(view) => given.push(view.id.0.clone()),
+                _ => return Err(fail(format!("{file}: --views takes view documents (dna.view/1)"))),
+            }
+        }
+        let faults: Vec<Fault> = arrangement.views.iter().enumerate()
+            .filter(|(_, view)| !calc_skin::Arrangement::BUILT_IN.contains(&view.0.as_str()) && !given.contains(&view.0))
+            .map(|(index, view)| Fault {
+                path: format!("views[{index}]"),
+                reason: format!("There is no view {}: DNA Calc's own are {}, and the files give {}", view.0,
+                    calc_skin::Arrangement::BUILT_IN.join(", "), given.join(", ")),
+            })
+            .collect();
+        if !faults.is_empty() {
+            return Err(refused(path, &faults));
+        }
+        views_checked = Some(arrangement.views.len());
+    }
     let bindings = skin::bindings(&valid.document);
     if let Some(book) = workbook {
         let bytes = std::fs::read(book).map_err(|error| fail(format!("{book}: {error}")))?;
@@ -146,6 +205,7 @@ pub(crate) fn validate(args: &[String]) -> Result<serde_json::Value, Failure> {
         "contrast_pairs": valid.contrast_pairs,
         "bindings": bindings.len(),
         "bindings_checked": workbook.is_some().then_some(bindings.len()),
+        "views_checked": views_checked,
     }))
 }
 

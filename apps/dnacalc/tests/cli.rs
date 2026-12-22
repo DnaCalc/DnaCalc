@@ -2158,3 +2158,87 @@ fn dc_udmtf__skin_bind_gives_a_workbook_its_anchors_and_validate_says_what_is_mi
     assert_eq!(code, 0, "{text}");
     assert_eq!(payment["cells"][0]["value"]["value"], json!(1073.643246024278), "{payment}");
 }
+
+/// dc-1vsn6.7 items 2 and 10. Native-only: runs the command line on files.
+#[test]
+fn dc_1vsn6_7_skin_validate_checks_an_arrangement_against_the_view_files_beside_it() {
+    let view = temp("ledger.dnaview.json");
+    std::fs::write(&view, serde_json::json!({
+        "schema": "dna.view/1", "id": "custom.ledger", "name": "Ledger", "stage": { "id": "main", "block": "grid" },
+    }).to_string()).unwrap();
+    let path = temp("desk.arrangement.json");
+    let arrangement = |views: Value| serde_json::json!({
+        "schema": "dna.arrangement/1", "id": "desk", "name": "Desk", "views": views, "first": "classic",
+        "switch": true, "configure": false,
+    }).to_string();
+
+    // A mistyped custom id passes the document's own check, and is found with the view file beside it.
+    std::fs::write(&path, arrangement(serde_json::json!(["classic", "custom.leger"]))).unwrap();
+    let (_, code, text) = dnacalc(&["skin", "validate", &path]);
+    assert_eq!(code, 0, "{text}");
+    let (result, code, text) = dnacalc(&["skin", "validate", &path, "--views", &view, "--json"]);
+    assert_eq!(code, 2, "{text}");
+    assert_eq!(result["faults"][0]["path"], "views[1]");
+    assert!(text.contains("There is no view custom.leger") && text.contains("the files give custom.ledger"), "{text}");
+
+    std::fs::write(&path, arrangement(serde_json::json!(["classic", "custom.ledger"]))).unwrap();
+    let (result, code, text) = dnacalc(&["skin", "validate", &path, "--views", &view, "--json"]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(result["views_checked"], 2);
+
+    // The option is for arrangements and for view files, and says so.
+    let (_, code, text) = dnacalc(&["skin", "validate", &view, "--views", &view]);
+    assert_eq!(code, 2);
+    assert!(text.contains("--views goes with an arrangement"), "{text}");
+    let (_, code, text) = dnacalc(&["skin", "validate", &path, "--views", &path]);
+    assert_eq!(code, 2);
+    assert!(text.contains("--views takes view documents"), "{text}");
+    let (_, code, text) = dnacalc(&["skin", "validate", &path, "--views"]);
+    assert_eq!(code, 2);
+    assert!(text.contains("--views needs at least one view file"), "{text}");
+
+    // The plain report of a view no longer prints the whole view on one line; --json still has it.
+    let (_, code, text) = dnacalc(&["skin", "validate", &view]);
+    assert_eq!(code, 0, "{text}");
+    assert!(!text.contains("document:") && text.contains("schema: dna.view/1"), "{text}");
+    let (result, _, _) = dnacalc(&["skin", "validate", &view, "--json"]);
+    assert_eq!(result["document"]["id"], "custom.ledger");
+}
+
+/// dc-1vsn6.7 item 9. Native-only: runs the command line on files.
+#[test]
+fn dc_1vsn6_7_skin_validate_checks_a_deployment_with_the_views_it_brings() {
+    let example = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/guide/skinning/examples/loan-desk.dnadeployment.json");
+    let (result, code, text) = dnacalc(&["skin", "validate", example, "--json"]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(result["schema"], "dna.deployment/1");
+    assert_eq!(result["bundled_views"], serde_json::json!(["custom.loan-desk"]));
+    assert_eq!(result["locked"], true);
+
+    // An arrangement that names a view the deployment does not bring is refused at that name.
+    let mut document: Value = serde_json::from_str(&std::fs::read_to_string(example).unwrap()).unwrap();
+    document["arrangement"]["views"][1] = "custom.loan-dask".into();
+    document["arrangement"]["first"] = "classic".into();
+    let path = temp("desk.dnadeployment.json");
+    std::fs::write(&path, document.to_string()).unwrap();
+    let (result, code, text) = dnacalc(&["skin", "validate", &path, "--json"]);
+    assert_eq!(code, 2, "{text}");
+    assert_eq!(result["faults"][0]["path"], "arrangement.views[1]");
+    assert!(text.contains("bundled_views gives custom.loan-desk"), "{text}");
+
+    // A fault inside a bundled view is named under bundled_views.
+    document["arrangement"]["views"][1] = "custom.loan-desk".into();
+    document["bundled_views"][0]["stage"]["block"] = "gauge".into();
+    std::fs::write(&path, document.to_string()).unwrap();
+    let (result, code, text) = dnacalc(&["skin", "validate", &path, "--json"]);
+    assert_eq!(code, 2, "{text}");
+    assert_eq!(result["faults"][0]["path"], "bundled_views[0].stage.block", "{text}");
+
+    let (_, code, text) = dnacalc(&["skin", "validate", example, "--workbook", example]);
+    assert_eq!(code, 2);
+    assert!(text.contains("--workbook and --views do not go with it"), "{text}");
+
+    let (schema, code, _) = dnacalc(&["skin", "schema", "dna.deployment/1", "--json"]);
+    assert_eq!(code, 0);
+    assert_eq!(schema["title"], "dna.deployment/1");
+}
