@@ -34,6 +34,7 @@ calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "7120174b
 # DNACALC_TRUST_ALL_MACROS=1 trusts every workbook file's project beside the manifest (dc-15dk).
 calc-macro-security = { path = "../../crates/calc-macro-security" }
 calc-verdict = { path = "../calc-verdict" }
+smart-fuzz = { path = "../smart-fuzz" }
 # The site pages the applications link to (`calc_skin::site`); the content pack checks each is built.
 calc-skin = { path = "../../crates/calc-skin" }
 # The skin reference checks the shipped documents with the runtime's own check and resolves their bindings

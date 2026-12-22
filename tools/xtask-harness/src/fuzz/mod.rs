@@ -26,6 +26,7 @@ pub mod rng;
 pub mod spec_gen;
 pub mod steer;
 pub mod storage;
+mod smart;
 mod sweep;
 pub mod texture;
 
@@ -961,6 +962,9 @@ pub fn run(raw: &[String]) -> ExitCode {
         }
         if mode == "batch" {
             return batch::run(args);
+        }
+        if mode == "smart" {
+            return smart::run(args);
         }
         if mode == "deep" {
             return deep::run(args);

@@ -1,0 +1,257 @@
+//! Finding the cases worth Excel's time, on our side alone. Thousands of calls are made and each is known by
+//! what it reached in our code and what kind of answer it gave. A behaviour is settled only when Excel has
+//! agreed on a case that shows it. The cases that show something unsettled are the ones to ask.
+
+use super::case::Case;
+use super::cover;
+use super::make::{Maker, a_number, at_mut, halfway};
+use crate::fuzz::rng::{Rng, hex_f64, parse_hex_bits};
+use crate::fuzz::spec_gen::validate_generated_args;
+use crate::fuzz::steer::{classify_outcome, evaluate_traced};
+use calc_verdict::WitnessInvocation;
+use smart_fuzz::{Arms, Corpus, Observation, hash64};
+use std::collections::{BTreeSet, VecDeque};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::time::Instant;
+
+/// What one call did in our code.
+pub struct Seen {
+    pub answer: String,
+    pub behaviours: Vec<u64>,
+    pub seconds: f64,
+}
+
+/// Makes the call the direct way, without a sheet.
+pub fn look(case: &Case, context: &WitnessInvocation) -> Seen {
+    cover::clear();
+    let started = Instant::now();
+    let answer = catch_unwind(AssertUnwindSafe(|| evaluate_traced(&case.function, &case.args, context).0))
+        .unwrap_or_else(|panic| {
+            let text = panic.downcast_ref::<String>().map(String::as_str);
+            format!("fault:PANIC {}", text.or_else(|| panic.downcast_ref::<&str>().copied()).unwrap_or(""))
+        });
+    let seconds = started.elapsed().as_secs_f64();
+    let mut behaviours = cover::reached();
+    behaviours.push(1 << 63 | hash64(classify_outcome(&answer).as_bytes()) >> 1);
+    Seen { answer, behaviours, seconds }
+}
+
+/// A case to ask, with the arm that made it.
+#[derive(Clone, Debug)]
+pub struct Candidate {
+    pub case: Case,
+    pub arm: String,
+    /// The unsettled behaviours it showed first.
+    pub new: usize,
+    pub seconds: f64,
+}
+
+pub struct Explorer<'a> {
+    pub maker: Maker<'a>,
+    pub context: &'a WitnessInvocation,
+    /// What Excel has agreed on.
+    settled: Corpus<Case>,
+    /// The same and everything seen since, asked or not.
+    seen: Corpus<Case>,
+    waiting: VecDeque<Candidate>,
+    asked: BTreeSet<u64>,
+    rng: Rng,
+    picks: smart_fuzz::Rng,
+    /// Calls our own code failed on: a panic or a fault, with the answer. They need no Excel.
+    pub faults: Vec<(Candidate, String)>,
+}
+
+impl<'a> Explorer<'a> {
+    pub fn new(maker: Maker<'a>, context: &'a WitnessInvocation, seed: u64) -> Self {
+        let function = maker.spec.function.clone();
+        Self {
+            maker,
+            context,
+            settled: Corpus::default(),
+            seen: Corpus::default(),
+            waiting: VecDeque::new(),
+            asked: BTreeSet::new(),
+            rng: Rng::from_seed_and_tag(seed, &function),
+            picks: smart_fuzz::Rng::tagged(seed, &function),
+            faults: Vec::new(),
+        }
+    }
+
+    /// Settles what `case` shows: Excel agrees on it. How many of its behaviours were not settled before.
+    pub fn settle(&mut self, case: &Case) -> usize {
+        let behaviours = look(case, self.context).behaviours;
+        self.asked.insert(case.key());
+        self.seen.offer(case.clone(), behaviours.clone());
+        self.settled.offer(case.clone(), behaviours)
+    }
+
+    /// The behaviours settled and those seen.
+    pub fn behaviours(&self) -> (usize, usize) {
+        (self.settled.behaviours(), self.seen.behaviours())
+    }
+
+    fn sound(&self, case: &Case) -> bool {
+        let spec = &self.maker.spec.merged;
+        validate_generated_args(&case.args, spec.min_arity, spec.max_arity, spec.groups).is_ok()
+            && case.args.iter().zip(&spec.args).all(|(value, arg)| {
+                !arg.is_reference_only() || value.get("range").is_some() || value.is_null() && arg.optional
+            })
+    }
+
+    /// Runs a case and queues it when it shows something new; how much it showed.
+    fn run(&mut self, case: Case, arm: &str) -> usize {
+        if !self.sound(&case) || self.asked.contains(&case.key()) {
+            return 0;
+        }
+        let seen = look(&case, self.context);
+        let candidate = Candidate { case: case.clone(), arm: arm.to_owned(), new: 0, seconds: seen.seconds };
+        if seen.answer.starts_with("fault:") {
+            let new = self.seen.offer(case, seen.behaviours);
+            if new > 0 {
+                self.faults.push((candidate, seen.answer));
+            }
+            return 0;
+        }
+        let new = self.seen.offer(case, seen.behaviours);
+        if new > 0 {
+            self.waiting.push_back(Candidate { new, ..candidate });
+        }
+        new
+    }
+
+    /// Makes and runs `count` cases, shared among the arms by what they have been worth.
+    pub fn explore(&mut self, count: usize, arms: &mut Arms) {
+        let declared: BTreeSet<String> = self.maker.arms().into_iter().collect();
+        for arm in &declared {
+            arms.declare(arm);
+        }
+        for (arm, share) in arms.next(count) {
+            let (started, mut new) = (Instant::now(), 0);
+            if arm.starts_with("border/") {
+                // A border takes some sixty calls to close in on.
+                for _ in 0..share.div_ceil(60) {
+                    new += self.border(&arm);
+                }
+            } else {
+                let mut kept = None;
+                for i in 0..share {
+                    if i % 8 == 0 {
+                        kept = self.seen.pick(&mut self.picks).cloned();
+                    }
+                    if let Some(case) = self.maker.make(&arm, kept.as_ref(), &mut self.rng) {
+                        new += self.run(case, &arm);
+                    }
+                }
+            }
+            let seconds = started.elapsed().as_secs_f64();
+            arms.observe(&arm, Observation { cases: share as u64, findings: 0, behaviours: new as u64, seconds });
+        }
+    }
+
+    /// Takes a kept case and a number far from one of its numbers that leads our code another way, and halves
+    /// the gap until the two are neighbours. Both sides are worth asking: if Excel's border lies elsewhere,
+    /// one of them differs.
+    fn border(&mut self, arm: &str) -> usize {
+        let Some(kept) = self.seen.pick(&mut self.picks).cloned() else { return 0 };
+        let mut args = kept.args.clone();
+        let Some(place) = a_number(&args, &mut self.rng) else { return 0 };
+        let from = f64::from_bits(parse_hex_bits(at_mut(&mut args, place)).unwrap_or(0));
+        let far = match self.rng.gen_range(5) {
+            0 => -from,
+            1 => from * *self.rng.pick(&[2.0, 10.0, 1e3, 1e6, 0.5, 0.1, 1e-3]),
+            2 => from + *self.rng.pick(&[1.0, -1.0, 0.5, -0.5, 10.0, -10.0]),
+            3 => 0.0,
+            _ => self.rng.log_uniform(-30, 60, true),
+        };
+        let with = |value: f64| {
+            let mut case = kept.clone();
+            *at_mut(&mut case.args, place) = hex_f64(value);
+            case
+        };
+        // Which places were reached, not how often: a loop that runs once more is no border.
+        let route = |explorer: &Self, value: f64| {
+            let case = with(value);
+            let places = explorer.sound(&case).then(|| look(&case, explorer.context).behaviours);
+            places.map(|b| b.into_iter().map(|b| if b >> 63 == 1 { b } else { b / 8 }).collect::<Vec<_>>())
+        };
+        let (Some(here), Some(there)) = (route(self, from), route(self, far)) else { return 0 };
+        if here == there {
+            return 0;
+        }
+        let (mut near, mut past) = (from, far);
+        while let Some(middle) = halfway(near, past) {
+            match route(self, middle) {
+                Some(found) if found == here => near = middle,
+                Some(_) => past = middle,
+                None => break,
+            }
+        }
+        let mut new = 0;
+        for value in [near, past] {
+            let case = with(value);
+            if self.asked.contains(&case.key()) {
+                continue;
+            }
+            new += self.run(case.clone(), arm);
+            // The two sides are asked even when their routes are known: the border itself is what is new.
+            if self.waiting.back().is_none_or(|last| last.case != case) && self.sound(&case) {
+                self.waiting.push_back(Candidate { case, arm: arm.to_owned(), new: 0, seconds: 0.0 });
+            }
+        }
+        new
+    }
+
+    /// Up to `count` cases to ask: half of them everyday ones, whatever they reach, because a wrong number
+    /// can come from code that has been reached a thousand times; the others by what they showed.
+    pub fn choose(&mut self, count: usize) -> Vec<Candidate> {
+        let mut out: Vec<Candidate> = Vec::with_capacity(count);
+        let mut waiting: Vec<Candidate> = self.waiting.drain(..).collect();
+        // The everyday among them first, then those that show most.
+        waiting.sort_by_key(|c| (!c.case.ordinary(), std::cmp::Reverse(c.new)));
+        let arm = format!("ordinary/plain/{}", self.maker.spec.function);
+        let mut fresh = Vec::new();
+        for _ in 0..count * 4 {
+            if fresh.len() >= count / 2 {
+                break;
+            }
+            if let Some(case) = self.maker.make(&arm, None, &mut self.rng)
+                && self.sound(&case)
+                && !self.asked.contains(&case.key())
+            {
+                fresh.push(Candidate { case, arm: arm.clone(), new: 0, seconds: 0.0 });
+            }
+        }
+        let room = count - fresh.len();
+        let mut rest = waiting.into_iter();
+        // One in four places goes to the odd ones, so that everyday cases do not hold them back for ever.
+        let first: Vec<Candidate> = rest.by_ref().take(room - room / 4).collect();
+        let mut rest: Vec<Candidate> = rest.collect();
+        let odd = rest.split_off(rest.len().saturating_sub(room / 4));
+        for candidate in first.into_iter().chain(odd).chain(fresh) {
+            if out.len() < count && self.asked.insert(candidate.case.key()) {
+                out.push(candidate);
+            }
+        }
+        rest.truncate(2000);
+        self.waiting = rest.into();
+        out
+    }
+
+    /// Cases near one that Excel answers differently, to learn how far the difference reaches.
+    pub fn near(&mut self, case: &Case, count: usize) -> Vec<Candidate> {
+        let arm = format!("change/difference/{}", self.maker.spec.function);
+        let mut out = Vec::new();
+        for _ in 0..count * 4 {
+            if out.len() == count {
+                break;
+            }
+            if let Some(made) = self.maker.make(&arm, Some(case), &mut self.rng)
+                && self.sound(&made)
+                && self.asked.insert(made.key())
+            {
+                out.push(Candidate { case: made, arm: arm.clone(), new: 0, seconds: 0.0 });
+            }
+        }
+        out
+    }
+}

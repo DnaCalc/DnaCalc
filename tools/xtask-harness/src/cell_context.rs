@@ -549,7 +549,7 @@ pub fn evaluate_probes(
 
 /// The witness form of one bank argument cell (`0x` hex, text, logical, blank, `{"error"}`), or
 /// `None` for a blank cell.
-fn argument_cell(arg: &Value) -> Result<Option<String>, String> {
+pub(crate) fn argument_cell(arg: &Value) -> Result<Option<String>, String> {
     Ok(match arg {
         Value::Null => None,
         Value::Bool(b) => Some(format!("logical:{b}")),
@@ -574,7 +574,7 @@ fn argument_cell(arg: &Value) -> Result<Option<String>, String> {
     })
 }
 
-fn column_letters(mut column: u32) -> String {
+pub(crate) fn column_letters(mut column: u32) -> String {
     let mut out = Vec::new();
     while column > 0 {
         column -= 1;

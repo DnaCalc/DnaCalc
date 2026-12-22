@@ -1,0 +1,262 @@
+//! Asking Excel and our own code the same sheet, and what counts as a difference.
+
+use super::case::{BAND, Case};
+use crate::cell_ask::{case as single_case, provenance};
+use crate::cell_context::{evaluate_probes, on_a_deep_stack, recorded_clock, recorded_locale, spill_unread};
+use crate::cell_service::{Failure, PROBES, Question, Reading, ask, ask_sheet};
+use calc_verdict::{Severity, WitnessInvocation};
+use serde_json::{Map, Value, json};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+use touchstone_client::Client;
+
+/// The cases one sheet takes.
+pub const MOST: usize = 128;
+/// How long a sheet may wait for its turn behind other people's work.
+const WAIT: Duration = Duration::from_secs(1800);
+
+/// The cells and formulas of many cases on one sheet, each case in rows of its own. A case that cannot be
+/// laid out gives a formula with an error of its own.
+fn sheet(cases: &[Case]) -> (Map<String, Value>, Vec<(String, String)>) {
+    let mut cells = Map::new();
+    let formulas = cases.iter().enumerate().map(|(i, case)| {
+        let top = i * BAND + 1;
+        (format!("A{top}"), case.place("D!", top, &mut cells).unwrap_or_else(|_| "=NA()".to_owned()))
+    });
+    let formulas = formulas.collect();
+    (cells, formulas)
+}
+
+fn fault(why: String) -> Value {
+    json!({"value": format!("fault:{why}"), "spill": null})
+}
+
+fn guarded(work: impl FnOnce() -> Result<Vec<Value>, String> + Send) -> Result<Vec<Value>, String> {
+    on_a_deep_stack(|| catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|_| Err("PANIC".to_owned())))
+}
+
+/// Our answers to `cases` on one sheet, as [`ask_sheet`] has Excel answer them. When our code gives up on the
+/// sheet, each case is asked alone to find the one that did it.
+pub fn ours(cases: &[Case], settings: &Value) -> Vec<Value> {
+    let set = json!({ "capture_provenance": settings });
+    let (locale, clock) = (recorded_locale(&set), recorded_clock(&set));
+    let book = |cases: &[Case]| {
+        let (cells, formulas) = sheet(cases);
+        let probes: Vec<Value> = formulas
+            .iter()
+            .map(|(at, formula)| json!({"at": format!("{PROBES}!{at}"), "formula": formula}))
+            .collect();
+        json!({"sheets": [{"name": "D", "cells": cells}, {"name": PROBES, "cells": {}}], "names": {}, "probes": probes})
+    };
+    match guarded(|| evaluate_probes(&book(cases), locale.clone(), clock)) {
+        Ok(answers) => answers,
+        Err(why) if cases.len() == 1 => vec![fault(why)],
+        Err(_) => cases.iter().flat_map(|case| ours(std::slice::from_ref(case), settings)).collect(),
+    }
+}
+
+/// Our answer to a case alone, as [`Excel::alone`] has Excel answer it.
+pub fn ours_alone(cells: &Map<String, Value>, formula: &str, settings: &Value) -> Value {
+    let set = json!({ "capture_provenance": settings });
+    let (locale, clock) = (recorded_locale(&set), recorded_clock(&set));
+    let case = single_case(cells, formula);
+    let answer = guarded(|| crate::cell_context::evaluate(&case, locale, clock).map(|answer| vec![answer]));
+    answer.map_or_else(fault, |mut answers| answers.remove(0))
+}
+
+/// How two answers to one question compare.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Verdict {
+    Same,
+    /// The last four steps of a number at most.
+    LastBits,
+    /// The numbers agree to about 12 digits.
+    Close,
+    Wrong,
+    /// Our code gave no answer at all.
+    Fault,
+}
+
+fn compare(excel: &str, ours: &str) -> Verdict {
+    if ours.starts_with("fault:") {
+        return Verdict::Fault;
+    }
+    match crate::fuzz::cluster::judge_pair(excel, ours).0 {
+        Severity::Exact => Verdict::Same,
+        Severity::LastBit => Verdict::LastBits,
+        Severity::Numeric => Verdict::Close,
+        _ => Verdict::Wrong,
+    }
+}
+
+/// The worst difference between two answers, every cell of a spill included.
+pub fn judge(excel: &Value, ours: &Value) -> Verdict {
+    let text = |value: &Value| value.as_str().unwrap_or("fault:no value").to_owned();
+    let first = compare(&text(&excel["value"]), &text(&ours["value"]));
+    let cells = |answer: &Value| -> Option<Vec<Vec<String>>> {
+        let rows = answer["spill"].as_array()?;
+        Some(rows.iter().map(|row| row.as_array().into_iter().flatten().map(text).collect()).collect())
+    };
+    match (cells(excel), cells(ours)) {
+        (None, None) => first,
+        (Some(a), Some(b)) if a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| a.len() == b.len()) => {
+            let pairs = a.iter().flatten().zip(b.iter().flatten());
+            pairs.map(|(a, b)| compare(a, b)).fold(first, Verdict::max)
+        }
+        _ => first.max(Verdict::Wrong),
+    }
+}
+
+/// What gives Excel's answers: the shared service, or a stand-in in tests.
+pub trait Excel {
+    /// Excel's answers to at most [`MOST`] cases on one sheet; for a case it could not read, why.
+    fn sheet(&mut self, cases: &[Case]) -> Result<Vec<Result<Value, String>>, Failure>;
+    /// The case in a workbook of its own.
+    fn alone(&mut self, cells: &Map<String, Value>, formula: &str) -> Result<Reading, Failure>;
+    /// The settings its answers come with, as an answered set records them.
+    fn settings(&self) -> &Value;
+    /// The seconds of Excel's time used so far.
+    fn spent(&self) -> f64;
+}
+
+pub struct Live {
+    client: Client,
+    settings: Value,
+    /// The settings of the first answer. Excel takes the Windows region when it starts, so one that was started
+    /// again while someone tried another region answers by other rules than its neighbours.
+    environment: Value,
+    /// While one of these files is there, nothing is asked.
+    holds: Vec<PathBuf>,
+    spent: f64,
+}
+
+/// What of a worker's environment can change an answer.
+fn rules(environment: &Value) -> Value {
+    let keys = ["file_version", "user_culture", "decimal_separator", "thousands_separator", "international"];
+    keys.iter().map(|key| ((*key).to_owned(), environment[*key].clone())).collect::<Map<String, Value>>().into()
+}
+
+impl Live {
+    /// Asks Excel its clock, which a service in order answers within a minute, and refuses an Excel of another
+    /// culture than `culture`.
+    pub fn new(client: Client, culture: &str, holds: Vec<PathBuf>) -> Result<Self, String> {
+        let now = Question { cells: &Map::new(), formula: "=NOW()" };
+        let reading = ask(&client, &[now], Duration::from_secs(60)).remove(0).map_err(|e| e.to_string())?;
+        let clock = reading.answer["value"].as_str().and_then(|form| form.strip_prefix("0x"));
+        let settings = provenance(&reading.environment, clock.ok_or("NOW() is not a number")?);
+        let given = &settings["calculation_settings"]["user_culture"];
+        if given != culture {
+            return Err(format!("Excel answers with the culture {given}, not {culture}; see --culture"));
+        }
+        Ok(Self { client, settings, environment: rules(&reading.environment), holds, spent: 0.0 })
+    }
+
+    fn held(&self) -> Result<(), Failure> {
+        match self.holds.iter().find(|file| file.exists()) {
+            Some(file) => Err(Failure::Busy(format!("{} is there", file.display()))),
+            None => Ok(()),
+        }
+    }
+}
+
+impl Excel for Live {
+    fn sheet(&mut self, cases: &[Case]) -> Result<Vec<Result<Value, String>>, Failure> {
+        self.held()?;
+        let (cells, formulas) = sheet(cases);
+        let started = Instant::now();
+        let reply = ask_sheet(&self.client, &cells, &formulas, WAIT);
+        self.spent += started.elapsed().as_secs_f64();
+        let (answers, environment) = reply?;
+        if rules(&environment) != self.environment {
+            return Ok(vec![Err("an Excel with other settings answered".to_owned()); cases.len()]);
+        }
+        let readable = |answer: Value| {
+            if spill_unread(&answer) { Err("a spill was not read back".to_owned()) } else { Ok(answer) }
+        };
+        Ok(answers.into_iter().map(|answer| answer.and_then(readable)).collect())
+    }
+
+    fn alone(&mut self, cells: &Map<String, Value>, formula: &str) -> Result<Reading, Failure> {
+        self.held()?;
+        let started = Instant::now();
+        let reading = ask(&self.client, &[Question { cells, formula }], WAIT).remove(0);
+        self.spent += started.elapsed().as_secs_f64();
+        if reading.as_ref().is_ok_and(|reading| rules(&reading.environment) != self.environment) {
+            return Err(Failure::Unread("an Excel with other settings answered".to_owned()));
+        }
+        reading
+    }
+
+    fn settings(&self) -> &Value {
+        &self.settings
+    }
+
+    fn spent(&self) -> f64 {
+        self.spent
+    }
+}
+
+/// The settings of the PC's Excel, for runs without it: South African English, a point and a
+/// no-break space.
+pub fn usual_settings() -> Value {
+    json!({"calculation_settings": {"user_culture": "en-ZA", "international_decimal_separator": ".",
+        "international_thousands_separator": "\u{a0}", "calculation_clock": format!("{:016x}", 46_378.25_f64.to_bits()),
+        "calculation_clock_after": format!("{:016x}", 46_378.25_f64.to_bits())}, "excel_build": ""})
+}
+
+/// The settings as the direct route takes them.
+pub fn invocation(settings: &Value) -> WitnessInvocation {
+    let text = |key: &str| settings["calculation_settings"][key].as_str().map(str::to_owned);
+    WitnessInvocation {
+        decimal_separator: text("international_decimal_separator"),
+        thousands_separator: text("international_thousands_separator"),
+        locale: text("user_culture"),
+        calculation_clock: text("calculation_clock"),
+        ..crate::fuzz::steer::touchstone_bulk_context()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fuzz::rng::hex_f64;
+
+    fn case(function: &str, args: Vec<Value>) -> Case {
+        Case { function: function.to_owned(), args, typed: 0 }
+    }
+
+    #[test]
+    fn many_cases_on_one_sheet_answer_as_each_does_alone() {
+        let settings = usual_settings();
+        let column = json!({"range": [[hex_f64(3.0)], [null], [hex_f64(4.5)], ["a"]]});
+        let mut cases = vec![
+            case("SUM", vec![column.clone(), hex_f64(1.0)]),
+            case("SORT", vec![column.clone()]),
+            case("COUNTIF", vec![column, json!(">3")]),
+            case("SQRT", vec![hex_f64(-1.0)]),
+            case("TEXT", vec![hex_f64(1234.5), json!("# ##0.00")]),
+        ];
+        cases[3].typed = 1;
+        let together = ours(&cases, &settings);
+        assert_eq!(together[0]["value"], hex_f64(8.5));
+        assert_eq!(together[1]["spill"].as_array().map(Vec::len), Some(4));
+        assert_eq!(together[3]["value"], "error:Num");
+        assert_eq!(together[4]["value"], "text:1 234.50");
+        for (case, answer) in cases.iter().zip(&together) {
+            let (cells, formula) = case.alone().unwrap();
+            assert_eq!(ours_alone(&cells, &formula, &settings), *answer, "{formula}");
+        }
+    }
+
+    #[test]
+    fn the_worst_cell_of_a_spill_decides() {
+        let one = |x: f64| hex_f64(x).as_str().unwrap().to_owned();
+        let spilled = |x: f64| json!({"value": one(1.0), "spill": [[one(1.0)], [one(x)]]});
+        assert_eq!(judge(&spilled(2.0), &spilled(2.0)), Verdict::Same);
+        assert_eq!(judge(&spilled(2.0), &spilled(2.0_f64.next_up())), Verdict::LastBits);
+        assert_eq!(judge(&spilled(2.0), &spilled(3.0)), Verdict::Wrong);
+        assert_eq!(judge(&spilled(2.0), &json!({"value": one(1.0), "spill": null})), Verdict::Wrong);
+        assert_eq!(judge(&spilled(2.0), &fault("PANIC".to_owned())), Verdict::Fault);
+    }
+}

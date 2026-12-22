@@ -342,7 +342,7 @@ pub(crate) fn book_sha(cells: &Map<String, Value>, formula: &str) -> String {
 }
 
 /// The case as a kept set holds it: its id, its layout and its hash.
-fn set_case(cells: &Map<String, Value>, formula: &str, id: &str, layout: &str) -> Value {
+pub(crate) fn set_case(cells: &Map<String, Value>, formula: &str, id: &str, layout: &str) -> Value {
     let function = formula[1..]
         .split('(')
         .next()
@@ -445,7 +445,7 @@ fn clipped(text: &str) -> String {
 }
 
 /// Writes a set with one case a line, so that a change to it reads as one.
-fn write_set(path: &Path, set: &Value) -> Result<(), String> {
+pub(crate) fn write_set(path: &Path, set: &Value) -> Result<(), String> {
     let mut head = set.as_object().cloned().unwrap_or_default();
     let cases = head.remove("cases").unwrap_or_default();
     let head = Value::from(head).to_string();
@@ -467,7 +467,7 @@ fn write_set(path: &Path, set: &Value) -> Result<(), String> {
 }
 
 /// Excel's settings as an answered set records them.
-fn provenance(environment: &Value, clock: &str) -> Value {
+pub(crate) fn provenance(environment: &Value, clock: &str) -> Value {
     let text = |key: &str| environment[key].as_str().unwrap_or_default().to_owned();
     json!({"calculation_settings": {
         "user_culture": text("user_culture"),

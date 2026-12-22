@@ -10,7 +10,7 @@ use crate::cell_ask::{ANCHOR, book_sha, probe_answer, sees_its_sheets, wire_cell
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::time::{Duration, Instant};
-use touchstone_client::{Answer, Arg, Client, Error, ProbeAnswer, Reply, Request};
+use touchstone_client::{Answer, Arg, Client, Error, Priority, ProbeAnswer, Reply, Request};
 
 const MARKER: &str = "Book";
 
@@ -139,12 +139,13 @@ fn workbook(question: Question) -> (Value, Option<String>) {
     (json!({"sheets": sheets, "names": {}, "probes": probes}), marker)
 }
 
-fn reading(question: Question, marker: Option<&str>, reply: Reply) -> Result<Reading, Failure> {
+/// The answers of the one case of `reply`, without the marker's, once everything about them is in order.
+fn answers<'r>(reply: &'r Reply, count: usize, marker: Option<&str>) -> Result<&'r [ProbeAnswer], Failure> {
     let [row] = reply.rows.as_slice() else {
         return Err(Failure::Partial);
     };
     let probes = match row {
-        Answer::Case(probes) => probes,
+        Answer::Case(probes) => probes.as_slice(),
         Answer::Crashed { detail } => return Err(Failure::ExcelEnded(detail.clone())),
         Answer::Unread { reason } if reason.starts_with("excel-deadline") => {
             return Err(Failure::Deadline(reason.clone()));
@@ -152,38 +153,80 @@ fn reading(question: Question, marker: Option<&str>, reply: Reply) -> Result<Rea
         Answer::Unread { reason } => return Err(Failure::Unread(reason.clone())),
         _ => return Err(Failure::Partial),
     };
-    let probe = match (probes.as_slice(), marker) {
-        ([probe], None) => probe,
-        ([probe, ProbeAnswer::Value { value: Answer::Text(given), .. }], Some(marker)) => {
-            if given != marker {
-                return Err(Failure::WrongBook);
-            }
-            probe
+    match (probes.split_at_checked(count), marker) {
+        (Some((probes, [])), None) => Ok(probes),
+        (Some((probes, [ProbeAnswer::Value { value: Answer::Text(given), .. }])), Some(marker)) => {
+            if given == marker { Ok(probes) } else { Err(Failure::WrongBook) }
         }
-        _ => return Err(Failure::Partial),
-    };
-    let answer = probe_answer(probe);
-    if let Some(why) = answer["value"].as_str().and_then(|form| form.strip_prefix("unread:")) {
+        _ => Err(Failure::Partial),
+    }
+}
+
+/// The worker's environment, once it names the build, the threading and the worker.
+fn source(reply: &Reply) -> Result<(&Value, String), Failure> {
+    let environment = reply.env.as_ref().ok_or(Failure::NoSource)?;
+    let named = |key: &str| environment[key].as_str().is_some_and(|text| !text.is_empty());
+    let worker = reply.pieces.last().and_then(|piece| piece.worker.clone());
+    match worker {
+        Some(worker) if named("file_version") && named("mt_calc") => Ok((environment, worker)),
+        _ => Err(Failure::NoSource),
+    }
+}
+
+fn reading(question: Question, marker: Option<&str>, reply: Reply) -> Result<Reading, Failure> {
+    let answer = probe_answer(&answers(&reply, 1, marker)?[0]);
+    if let Some(why) = unread(&answer) {
         return Err(Failure::Unread(why.to_owned()));
     }
-    let environment = reply.env.unwrap_or_default();
-    let named = |key: &str| environment[key].as_str().filter(|text| !text.is_empty());
-    let worker = reply.pieces.last().and_then(|piece| piece.worker.clone());
-    let (Some(build), Some(threading), Some(worker)) =
-        (named("file_version"), named("mt_calc"), worker)
-    else {
-        return Err(Failure::NoSource);
-    };
+    let (environment, worker) = source(&reply)?;
+    let named = |key: &str| environment[key].as_str().unwrap_or_default().to_owned();
     Ok(Reading {
         answer,
         book: book_sha(question.cells, question.formula),
         marked: marker.is_some(),
-        excel_build: build.to_owned(),
+        excel_build: named("file_version"),
         worker,
-        threading: threading.to_owned(),
+        threading: named("mt_calc"),
         answered_at: crate::accept::utc_now(),
         environment: environment.clone(),
     })
+}
+
+/// Why the service could not read an answer.
+fn unread(answer: &Value) -> Option<&str> {
+    answer["value"].as_str()?.strip_prefix("unread:")
+}
+
+/// The sheet the formulas of [`ask_sheet`] stand on; their cells are on `D`.
+pub const PROBES: &str = "P";
+
+/// Many formulas over one sheet `D`, each at its place on sheet `P`, in one request behind all other work.
+/// The reading of each, or why it could not be read. Any other failure is that of the whole sheet.
+pub fn ask_sheet(
+    client: &Client,
+    cells: &Map<String, Value>,
+    formulas: &[(String, String)],
+    wait: Duration,
+) -> Result<(Vec<Result<Value, String>>, Value), Failure> {
+    let wired: Map<String, Value> =
+        cells.iter().map(|(at, form)| (at.clone(), wire_cell(form.as_str().unwrap_or_default()))).collect();
+    let mut probes: Vec<Value> =
+        formulas.iter().map(|(at, formula)| json!({"at": format!("{PROBES}!{at}"), "formula": formula})).collect();
+    let marker = calc_verdict::sha256_hex(json!([cells, probes]).to_string().as_bytes());
+    probes.push(json!({"at": format!("{MARKER}!B1"), "formula": "=A1"}));
+    let book = json!({"sheets": [{"name": "D", "cells": wired}, {"name": PROBES, "cells": {}},
+        {"name": MARKER, "cells": {"A1": {"type": "text", "value": marker, "mode": "cell"}}}],
+        "names": {}, "probes": probes});
+    let mut request = Request::new("_CASE", vec![vec![Arg::SheetCase(book)]]);
+    request.priority = Some(Priority::Bulk);
+    let reply = client.submit(request)?.wait_timeout(wait)?;
+    let given = answers(&reply, formulas.len(), Some(&marker))?.iter().map(probe_answer);
+    let given = given.map(|answer| match unread(&answer) {
+        Some(why) => Err(why.to_owned()),
+        None => Ok(answer),
+    });
+    let given = given.collect();
+    Ok((given, source(&reply)?.0.clone()))
 }
 
 /// Sends every question at once and waits up to `wait` for all of them together.
@@ -274,12 +317,14 @@ pub(crate) mod pretend {
         let number = |n: f64| json!({"ty": "n", "v": format!("{:016x}", n.to_bits()), "spill": null});
         let marker = |other: bool| {
             let sheets = case["sheets"].as_array().unwrap();
-            let given = sheets.get(1)?["cells"]["A1"]["value"].as_str()?;
+            let given = sheets[1..].last()?["cells"]["A1"]["value"].as_str()?;
             let given = if other { "0".repeat(64) } else { given.to_owned() };
             Some(json!({"ty": "t", "v": given, "spill": null}))
         };
         let answer = |n: f64, second: Option<Value>, env: &str| {
-            let probes: Vec<Value> = std::iter::once(number(n)).chain(second).collect();
+            let asked = case["probes"].as_array().unwrap().iter();
+            let asked = asked.filter(|probe| probe["at"] != format!("{MARKER}!B1")).count();
+            let probes: Vec<Value> = vec![number(n); asked].into_iter().chain(second).collect();
             let group = json!({"ty": "c", "o": 0, "v": [{"probes": probes}]});
             vec![(b'A', json!({"id": id, "seq": 0, "env": env, "w": "w1", "b": 1, "g": [group]})),
                 (b'D', json!({"id": id, "calls": 1}))]
@@ -402,6 +447,20 @@ mod tests {
         assert_eq!(one(Does::Partial(4.0), WAIT), Err(Failure::Partial));
         assert_eq!(one(Does::OtherBook(4.0), WAIT), Err(Failure::WrongBook));
         assert_eq!(one(Does::NoSource(4.0), WAIT), Err(Failure::NoSource));
+    }
+
+    #[test]
+    fn a_sheet_of_formulas_is_answered_whole_or_not_at_all() {
+        let formulas = [("A1".to_owned(), "=D!A1*2".to_owned()), ("A71".to_owned(), "=D!A1".to_owned())];
+        let one = |does| ask_sheet(&service(vec![does], |_| 0.0).client, &cells(), &formulas, WAIT);
+        let (answers, environment) = one(Does::Number(4.0)).unwrap();
+        assert_eq!(answers.len(), 2);
+        assert_eq!(answers[1].as_ref().unwrap()["value"], "0x4010000000000000");
+        assert_eq!(environment["user_culture"], "en-ZA");
+        assert_eq!(one(Does::Partial(4.0)).unwrap_err(), Failure::Partial);
+        assert_eq!(one(Does::OtherBook(4.0)).unwrap_err(), Failure::WrongBook);
+        assert_eq!(one(Does::NoSource(4.0)).unwrap_err(), Failure::NoSource);
+        assert!(matches!(one(Does::PastDeadline).unwrap_err(), Failure::Deadline(_)));
     }
 
     #[test]

@@ -187,7 +187,7 @@ const MAX_DUPLICATE_DRAWS: usize = 2_000;
 
 /// Functions whose answer is not a function of their arguments, or that read the sheet they sit
 /// on: a grid answer cannot be compared with ours (dc-4pn60 (3); smart-fuzzer-plan 4.3).
-fn deep_skip_reason(function: &str) -> Option<&'static str> {
+pub(crate) fn deep_skip_reason(function: &str) -> Option<&'static str> {
     match function {
         "RAND" | "RANDBETWEEN" | "RANDARRAY" | "NOW" | "TODAY" => Some("volatile"),
         // ROWS, COLUMNS, AREAS and ISREF read only the shape or kind of their argument.

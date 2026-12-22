@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 #[derive(Clone, Debug)]
 struct Entry<C> {
     case: C,
-    behaviours: Vec<u64>,
+    /// Those it was the first to show. Its others were seen before, so they are hardly rarer.
+    first: Vec<u64>,
     picked: u32,
 }
 
@@ -33,16 +34,19 @@ impl<C> Corpus<C> {
     pub fn offer(&mut self, case: C, mut behaviours: Vec<u64>) -> usize {
         behaviours.sort_unstable();
         behaviours.dedup();
-        let mut new = 0;
-        for behaviour in &behaviours {
-            let count = self.seen.entry(*behaviour).or_insert(0);
-            new += usize::from(*count == 0);
+        let mut first = Vec::new();
+        for behaviour in behaviours {
+            let count = self.seen.entry(behaviour).or_insert(0);
+            if *count == 0 {
+                first.push(behaviour);
+            }
             *count = count.saturating_add(1);
         }
+        let new = first.len();
         if new > 0 {
             self.entries.push(Entry {
                 case,
-                behaviours,
+                first,
                 picked: 0,
             });
         }
@@ -55,7 +59,7 @@ impl<C> Corpus<C> {
             .entries
             .iter()
             .map(|entry| {
-                let rarest = entry.behaviours.iter().map(|b| self.seen[b]).min();
+                let rarest = entry.first.iter().map(|b| self.seen[b]).min();
                 1.0 / (f64::from(rarest.unwrap_or(1)) * f64::from(1 + entry.picked))
             })
             .collect();
