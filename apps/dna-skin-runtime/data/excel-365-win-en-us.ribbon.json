@@ -14,13 +14,15 @@
    "command": "grid.currency-style",
    "image": "currency"
   },
+  "AccountingFormatMoreExcel": {
+   "kind": "button",
+   "command": "classic.format-cells-number"
+  },
   "AlignBottomExcel": {
    "kind": "toggle",
-   "image": "align-bottom",
-   "missing": {
-    "owner": "dc-coi23",
-    "reason": "Not modelled yet"
-   }
+   "command": "grid.align-bottom",
+   "state": "vertical:bottom",
+   "image": "align-bottom"
   },
   "AlignCenter": {
    "kind": "toggle",
@@ -36,11 +38,9 @@
   },
   "AlignMiddleExcel": {
    "kind": "toggle",
-   "image": "align-middle",
-   "missing": {
-    "owner": "dc-coi23",
-    "reason": "Not modelled yet"
-   }
+   "command": "grid.align-middle",
+   "state": "vertical:center",
+   "image": "align-middle"
   },
   "AlignRight": {
    "kind": "toggle",
@@ -50,21 +50,35 @@
   },
   "AlignTopExcel": {
    "kind": "toggle",
-   "image": "align-top",
-   "missing": {
-    "owner": "dc-coi23",
-    "reason": "Not modelled yet"
-   }
+   "command": "grid.align-top",
+   "state": "vertical:top",
+   "image": "align-top"
   },
   "AutoSum": {
    "kind": "button",
    "command": "grid.auto-sum",
    "image": "auto-sum"
   },
+  "AutoSumAverage": {
+   "kind": "button",
+   "command": "grid.auto-average"
+  },
+  "AutoSumCount": {
+   "kind": "button",
+   "command": "grid.auto-count"
+  },
+  "AutoSumMax": {
+   "kind": "button",
+   "command": "grid.auto-max"
+  },
   "AutoSumMenu": {
    "kind": "split",
    "command": "grid.auto-sum",
    "image": "auto-sum"
+  },
+  "AutoSumMin": {
+   "kind": "button",
+   "command": "grid.auto-min"
   },
   "Bold": {
    "kind": "toggle",
@@ -102,6 +116,13 @@
    "command": "grid.right-border",
    "image": "border-right"
   },
+  "BorderStyle": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-coi23",
+    "reason": "Not modelled yet"
+   }
+  },
   "BorderThickBottom": {
    "kind": "button",
    "command": "grid.thick-bottom-border",
@@ -138,8 +159,14 @@
    "image": "border-all"
   },
   "BordersGallery": {
-   "kind": "menu",
-   "image": "border-bottom"
+   "kind": "split",
+   "command": "grid.bottom-border",
+   "image": "border-bottom",
+   "remember": true
+  },
+  "BordersMoreDialog": {
+   "kind": "button",
+   "command": "classic.format-cells-border"
   },
   "CalculateNow": {
    "kind": "button",
@@ -166,6 +193,11 @@
   "CellsInsertDialog": {
    "kind": "button",
    "command": "classic.insert-cells"
+  },
+  "CenterAcrossSelection": {
+   "kind": "toggle",
+   "command": "grid.center-across-selection",
+   "state": "horizontal:centeracrossselection"
   },
   "ClearContents": {
    "kind": "button",
@@ -461,19 +493,13 @@
   },
   "FontSizeDecrease": {
    "kind": "button",
-   "image": "font-size-down",
-   "missing": {
-    "owner": "dc-coi23",
-    "reason": "Not modelled yet"
-   }
+   "command": "grid.decrease-font-size",
+   "image": "font-size-down"
   },
   "FontSizeIncrease": {
    "kind": "button",
-   "image": "font-size-up",
-   "missing": {
-    "owner": "dc-coi23",
-    "reason": "Not modelled yet"
-   }
+   "command": "grid.increase-font-size",
+   "image": "font-size-up"
   },
   "FormatCellsDialog": {
    "kind": "button",
@@ -517,6 +543,26 @@
   "GoTo": {
    "kind": "button",
    "command": "classic.go-to"
+  },
+  "GoToCommentsLegacy": {
+   "kind": "button",
+   "command": "grid.select-notes"
+  },
+  "GoToConditionalFormatting": {
+   "kind": "button",
+   "command": "grid.select-conditional-formats"
+  },
+  "GoToConstants": {
+   "kind": "button",
+   "command": "grid.select-constants"
+  },
+  "GoToDataValidation": {
+   "kind": "button",
+   "command": "grid.select-validation"
+  },
+  "GoToFormulas": {
+   "kind": "button",
+   "command": "grid.select-formulas"
   },
   "GoToSpecial": {
    "kind": "button",
@@ -589,6 +635,11 @@
    "state": "italic",
    "image": "italic"
   },
+  "Lock": {
+   "kind": "toggle",
+   "command": "grid.lock-cell",
+   "state": "locked"
+  },
   "MergeCells": {
    "kind": "button",
    "command": "classic.merge-cells"
@@ -628,6 +679,61 @@
   "NewThreadedComment": {
    "kind": "button",
    "command": "classic.cell-comment"
+  },
+  "NumberFormatGallery": {
+   "kind": "combo",
+   "command": "grid.number-format",
+   "state": "number-format",
+   "choices": [
+    {
+     "label": "General",
+     "value": "General"
+    },
+    {
+     "label": "Number",
+     "value": "0.00"
+    },
+    {
+     "label": "Currency",
+     "value": "$#,##0.00"
+    },
+    {
+     "label": "Accounting",
+     "value": "_($* #,##0.00_);_($* (#,##0.00);_($* \"-\"??_);_(@_)"
+    },
+    {
+     "label": "Short Date",
+     "value": "m/d/yyyy"
+    },
+    {
+     "label": "Long Date",
+     "value": "[$-F800]dddd, mmmm dd, yyyy"
+    },
+    {
+     "label": "Time",
+     "value": "[$-F400]h:mm:ss AM/PM"
+    },
+    {
+     "label": "Percentage",
+     "value": "0.00%"
+    },
+    {
+     "label": "Fraction",
+     "value": "# ?/?"
+    },
+    {
+     "label": "Scientific",
+     "value": "0.00E+00"
+    },
+    {
+     "label": "Text",
+     "value": "@"
+    },
+    {
+     "label": "More Number Formats...",
+     "value": "more"
+    }
+   ]
   },
   "OrientationMenu": {
    "kind": "menu",
@@ -851,6 +957,10 @@
    "command": "classic.sort-ascending",
    "image": "sort-ascending"
   },
+  "SortCustomExcel": {
+   "kind": "button",
+   "command": "classic.sort"
+  },
   "SortDescendingExcel": {
    "kind": "button",
    "command": "classic.sort-descending",
@@ -902,6 +1012,31 @@
    "label": "Command Search",
    "command": "shell.search"
   },
+  "TextOrientationAngleClockwise": {
+   "kind": "toggle",
+   "command": "grid.angle-clockwise",
+   "state": "orientation:-45"
+  },
+  "TextOrientationAngleCounterclockwise": {
+   "kind": "toggle",
+   "command": "grid.angle-counterclockwise",
+   "state": "orientation:45"
+  },
+  "TextOrientationRotateDown": {
+   "kind": "toggle",
+   "command": "grid.rotate-text-down",
+   "state": "orientation:-90"
+  },
+  "TextOrientationRotateUp": {
+   "kind": "toggle",
+   "command": "grid.rotate-text-up",
+   "state": "orientation:90"
+  },
+  "TextOrientationVertical": {
+   "kind": "toggle",
+   "command": "grid.vertical-text",
+   "state": "orientation:stacked"
+  },
   "TraceDependents": {
    "kind": "button",
    "command": "grid.trace-dependents"
@@ -923,11 +1058,17 @@
    "state": "underline",
    "image": "underline"
   },
+  "UnderlineDouble": {
+   "kind": "button",
+   "command": "grid.double-underline",
+   "image": "double-underline"
+  },
   "UnderlineGallery": {
    "kind": "split",
    "command": "grid.underline",
    "state": "underline",
-   "image": "underline"
+   "image": "underline",
+   "remember": true
   },
   "UnmergeCells": {
    "kind": "button",

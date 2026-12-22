@@ -56,6 +56,26 @@ pub struct IconLook {
     pub show_value: bool,
 }
 
+/// The underline a conditional format draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LookUnderline {
+    /// The rule takes the cell's own underline away.
+    None,
+    Single,
+    Double,
+}
+
+impl LookUnderline {
+    /// The underline of a font's `u` value. The accounting lines are drawn as the plain ones.
+    pub fn named(name: &str) -> Self {
+        match name {
+            "none" => Self::None,
+            "double" | "doubleAccounting" => Self::Double,
+            _ => Self::Single,
+        }
+    }
+}
+
 /// What a cell's conditional formats give it; a part left `None` is the cell's own.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CellLook {
@@ -68,7 +88,7 @@ pub struct CellLook {
     /// Conditional italic override.
     pub italic: Option<bool>,
     /// Conditional underline override.
-    pub underline: Option<bool>,
+    pub underline: Option<LookUnderline>,
     /// Conditional strikethrough override.
     pub strike: Option<bool>,
     /// Conditional number format code.
@@ -100,7 +120,7 @@ pub struct Appearance {
     /// Italic override declared by the differential style.
     pub italic: Option<bool>,
     /// Underline override declared by the differential style.
-    pub underline: Option<bool>,
+    pub underline: Option<LookUnderline>,
     /// Strikethrough override declared by the differential style.
     pub strike: Option<bool>,
     /// Number format code declared by the differential style.
