@@ -2910,7 +2910,36 @@ fn worksheet(
                 let sheet_merges: Vec<Area> = geometry.as_ref().map(|g| g.merges.iter().copied()
                     .filter(|Area(at, _)| (at.0, at.1) == (first.0, first.1)).collect()).unwrap_or_default();
                 let merge_slots = merged::slots(&sheet_merges, &row_segments, &column_segments);
+                // Dropping a cell's effect leaves its entry in the subscriber list of every memo it read
+                // (reactive_graph 0.2 only clears an effect that runs again), and that list is searched
+                // and shifted for each effect that does run. The cells therefore read memos that live
+                // as long as this drawing: read directly, the lists of the worksheet's own memos grew by
+                // thousands of dead cells at each redraw, until fast typing froze the page for seconds.
+                let active = Memo::new(move |_| active.get());
+                let selected = Memo::new(move |_| selected.get());
+                let clipboard_outline = Memo::new(move |_| clipboard_outline.get());
+                let point_marks = Memo::new(move |_| point_marks.get());
+                let fill_corner = Memo::new(move |_| fill_corner.get());
+                let fill_preview = Memo::new(move |_| fill_preview.get());
+                let move_preview = Memo::new(move |_| move_preview.get());
+                let inline_edit = Memo::new(move |_| inline_edit.get());
                 let rows = row_segments.iter().map(|&(row, _)| {
+                    // What changes with each selection move is read by row, so that a move runs the
+                    // effects of the rows it leaves and enters instead of every cell on the page.
+                    let in_row = move |at: &Key| (at.0, at.1, at.2) == (first.0, first.1, row);
+                    let active = Memo::new(move |_| active.get().filter(in_row));
+                    let inline_edit = Memo::new(move |_| inline_edit.get().filter(in_row));
+                    let selected_columns = Memo::new(move |_| selected.with(|areas| areas.iter()
+                        .filter(|Area(from, to)| (from.0, from.1) == (first.0, first.1) && (from.2..=to.2).contains(&row))
+                        .map(|Area(from, to)| (from.3, to.3)).collect::<Vec<_>>()));
+                    // A merged cell drawn in this row can reach down to a later one.
+                    let drawn_bottom = columns.iter()
+                        .map(|&column| merged::extent(Key(first.0, first.1, row, column),
+                            merge_slots.get(&(row, column)).copied()).1.2)
+                        .max().unwrap_or(row);
+                    let fill_corner = Memo::new(move |_| {
+                        fill_corner.get().filter(|corner| (row..=drawn_bottom).contains(&corner.2))
+                    });
                     let row_height = pixels(layout.height(row));
                     let pinned_top = (row <= frozen_rows)
                         .then(|| pixels(layout.header_h + layout.row_start(row)));
@@ -3048,11 +3077,8 @@ fn worksheet(
                         };
                         let location = format!("{}{row}", address::column_letters(column));
                         let is_selected = move || active.get() == Some(key)
-                            || selected.with(|areas| areas.iter().any(|Area(first, last)| {
-                                (first.0, first.1) == (key.0, key.1)
-                                    && (first.2..=last.2).contains(&key.2)
-                                    && (first.3..=last.3).contains(&key.3)
-                            }));
+                            || selected_columns.with(|ranges| ranges.iter()
+                                .any(|&(left, right)| (left..=right).contains(&key.3)));
                         Some(view! {
                             <td role="gridcell" aria-colindex=column
                                 colspan=piece.map(|piece| piece.columns.to_string())
