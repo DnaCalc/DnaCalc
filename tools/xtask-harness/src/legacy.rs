@@ -95,7 +95,7 @@ impl Legacy {
     }
 
     /// `git --no-optional-locks -c safe.directory=<dir> [extra config] -C <dir> <args>`.
-    fn command(&self, config: &[&str], args: &[&str]) -> Command {
+    pub fn command(&self, config: &[&str], args: &[&str]) -> Command {
         let mut command = Command::new("git");
         command
             .arg("--no-optional-locks")

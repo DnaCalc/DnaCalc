@@ -1,6 +1,6 @@
 //! `cargo xtask evidence labels [--write]`: recomputes the acquisition labels of the record
 //! `migration/evidence/oxfunc-smart-fuzzer.json` (bead `infra-m0.6`) from the evidence checkout at
-//! the record's pinned commit and the local originals, under the rules the record's `labels_rule`
+//! the record's pinned commit, under the rules the record's `labels_rule`
 //! states. Without `--write` it prints every way the record's derived sections differ from the
 //! recomputation and exits 1 when one does; with `--write` it writes the recomputation into the
 //! record. The derived sections are [`DERIVED`]; every other field of the record is written by
@@ -21,11 +21,13 @@
 
 use crate::evidence::{CHECKOUT, real_dir};
 use crate::legacy::Legacy;
+use crate::witness::gunzip;
 use serde_json::{Map, Value, json};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::Path;
+use std::process::{Child, ChildStdin, ChildStdout, ExitCode, Stdio};
 use std::time::Instant;
 
 /// The record, relative to the workspace root.
@@ -33,9 +35,6 @@ pub const RECORD: &str = "migration/evidence/oxfunc-smart-fuzzer.json";
 
 /// The reviewed numeric-provenance dispositions (bead `infra-m0.5`), relative to the workspace root.
 const PROVENANCE: &str = "migration/numeric-provenance.json";
-
-/// The directory under the legacy root that holds the originals (`cache/` and `runs/`).
-const ORIGINALS: [&str; 2] = ["OxFunc", "smart-fuzzer"];
 
 /// The record's sections this command derives, in the order it reports them.
 pub const DERIVED: [&str; 5] = [
@@ -363,18 +362,71 @@ impl Computed {
     }
 }
 
-fn read_original(
-    originals: &Path,
-    path: &str,
-    opened: &mut BTreeSet<String>,
-) -> Result<Vec<u8>, String> {
-    opened.insert(path.to_owned());
-    std::fs::read(originals.join(path)).map_err(|e| format!("cannot read the original {path}: {e}"))
+/// The archived files at the pinned commit, read through one `git cat-file --batch`.
+struct PinnedBlobs {
+    pin: String,
+    child: Child,
+    requests: ChildStdin,
+    answers: BufReader<ChildStdout>,
+    opened: BTreeSet<String>,
+}
+
+impl PinnedBlobs {
+    fn open(git: &Legacy, pin: &str) -> Result<PinnedBlobs, String> {
+        let mut child = git
+            .command(&[], &["cat-file", "--batch"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("cannot run git cat-file --batch: {e}"))?;
+        Ok(PinnedBlobs {
+            pin: pin.to_owned(),
+            requests: child.stdin.take().ok_or("git cat-file has no stdin")?,
+            answers: BufReader::new(child.stdout.take().ok_or("git cat-file has no stdout")?),
+            child,
+            opened: BTreeSet::new(),
+        })
+    }
+
+    /// The raw bytes of the file archived as `<path>.gz`.
+    fn read(&mut self, path: &str) -> Result<Vec<u8>, String> {
+        self.opened.insert(path.to_owned());
+        self.blob(path)
+            .and_then(|gz| gunzip(&gz, None))
+            .map_err(|e| format!("cannot read {path} at the pinned commit: {e}"))
+    }
+
+    fn blob(&mut self, path: &str) -> Result<Vec<u8>, String> {
+        writeln!(self.requests, "{}:{path}.gz", self.pin).map_err(|e| e.to_string())?;
+        let mut header = String::new();
+        self.answers
+            .read_line(&mut header)
+            .map_err(|e| e.to_string())?;
+        let size: usize = header
+            .trim_end()
+            .rsplit_once(" blob ")
+            .and_then(|(_, size)| size.parse().ok())
+            .ok_or_else(|| format!("git cat-file printed {header:?}"))?;
+        // The blob and the newline git writes after it.
+        let mut gz = vec![0; size + 1];
+        self.answers
+            .read_exact(&mut gz)
+            .map_err(|e| e.to_string())?;
+        gz.pop();
+        Ok(gz)
+    }
+}
+
+impl Drop for PinnedBlobs {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
 }
 
 fn compute(
     inventory: &BTreeSet<String>,
-    originals: &Path,
+    blobs: &mut PinnedBlobs,
     provenance: &Value,
 ) -> Result<Computed, String> {
     let mut entries: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -388,7 +440,6 @@ fn compute(
     let mut labels = Vec::new();
     let mut unread = Vec::new();
     let mut outside = Vec::new();
-    let mut opened = BTreeSet::new();
     let (mut json_files, mut parsed, mut without_key) = (0usize, 0usize, 0usize);
     for (entry, paths) in &entries {
         let closed = path_only.contains_key(entry);
@@ -409,7 +460,7 @@ fn compute(
         }
         if !closed {
             for path in paths.iter().filter(|path| path.ends_with(".json")) {
-                let bytes = read_original(originals, path, &mut opened)?;
+                let bytes = blobs.read(path)?;
                 json_files += 1;
                 match read_metadata(&bytes) {
                     Metadata::Fields(fields) => {
@@ -464,7 +515,7 @@ fn compute(
                 .iter()
                 .filter(|path| path.ends_with(".json") || path.ends_with(".jsonl"))
             {
-                let keys = build_keys(&read_original(originals, path, &mut opened)?);
+                let keys = build_keys(&blobs.read(path)?);
                 if !keys.is_empty() {
                     files.push(path.clone());
                     found.extend(keys);
@@ -510,7 +561,7 @@ fn compute(
         unread,
         outside,
         counts,
-        opened,
+        opened: std::mem::take(&mut blobs.opened),
     })
 }
 
@@ -528,7 +579,7 @@ fn pinned_paths(git: &Legacy, pin: &str, name: &str) -> Result<Vec<String>, Stri
 }
 
 /// The order in which the record's object keys are written; keys not listed follow in name order.
-const KEY_ORDER: [&str; 79] = [
+const KEY_ORDER: [&str; 78] = [
     // the record
     "format",
     "bead",
@@ -549,7 +600,6 @@ const KEY_ORDER: [&str; 79] = [
     "branch",
     "commit",
     "local_checkout",
-    "originals",
     "legacy_root",
     "script",
     "commands",
@@ -715,19 +765,10 @@ fn compare_or_write(
         .ok_or_else(|| format!("{RECORD} has no evidence_repository.commit"))?
         .to_owned();
     let checkout = legacy_root.join(CHECKOUT);
-    let originals: PathBuf = ORIGINALS
-        .iter()
-        .fold(legacy_root.to_path_buf(), |path, part| path.join(part));
     if !checkout.join(".git").exists() {
         return Err(format!(
             "the evidence checkout <legacy root>/{CHECKOUT} does not exist ({})",
             checkout.display()
-        ));
-    }
-    if !originals.is_dir() {
-        return Err(format!(
-            "the originals <legacy root>/OxFunc/smart-fuzzer do not exist ({})",
-            originals.display()
         ));
     }
     let git = Legacy::new(real_dir(&checkout));
@@ -744,7 +785,8 @@ fn compare_or_write(
         inventory.len()
     );
     let started = Instant::now();
-    let computed = compute(&inventory, &originals, &provenance)?;
+    let mut blobs = PinnedBlobs::open(&git, &pin)?;
+    let computed = compute(&inventory, &mut blobs, &provenance)?;
     for (entry, because) in &computed.path_only {
         println!("xtask evidence labels: path only, files not opened: {entry} ({because:?})");
     }
@@ -778,7 +820,7 @@ fn compare_or_write(
         .filter(|path| computed.path_only.contains_key(&entry_of(path)))
         .count();
     println!(
-        "xtask evidence labels: opened {} original files ({opened_closed} of a path-only folder) in {:.1} s",
+        "xtask evidence labels: opened {} archived files ({opened_closed} of a path-only folder) in {:.1} s",
         computed.opened.len(),
         started.elapsed().as_secs_f64()
     );
