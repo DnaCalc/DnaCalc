@@ -7,7 +7,7 @@
 //! accent 1 shaded, a point wide, the text white. A text box has no style: no fill, no outline,
 //! black text. Scheme colours come from the workbook's theme, or the Office theme's where it gives none.
 
-use crate::shape_colour::{self, Resolved};
+use calc_host::shape_colour::{self, Resolved};
 use calc_host::{LineEnd, Shape, ShapeColour, ShapeFill, ShapeKind, ShapeShadow as FileShadow};
 use calc_skin::{
     DrawnChild, DrawnMath, DrawnPicture, DrawnShape, ShapeArrow, ShapeGradient, ShapeParagraph, ShapeParagraphRun,
@@ -150,6 +150,16 @@ fn arrow(end: &Option<LineEnd>) -> Option<ShapeArrow> {
 fn style_line_weight(index: i64, lines: &[i64]) -> Option<i64> {
     let i = usize::try_from(index.checked_sub(1)?).ok()?;
     lines.get(i).copied().filter(|&w| w > 0).or_else(|| [6_350, 12_700, 19_050].get(i).copied())
+}
+
+/// Give text without a typeface of its own the theme's, `face`.
+pub(crate) fn name_typeface(shape: &mut DrawnShape, face: &str) {
+    if let Some(text) = &mut shape.text {
+        text.face.get_or_insert_with(|| face.to_owned());
+    }
+    for child in &mut shape.children {
+        name_typeface(&mut child.shape, face);
+    }
 }
 
 /// The object as drawn, with the workbook theme's colours and line style widths (`lines`, EMU). `None` for one

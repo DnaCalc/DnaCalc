@@ -14,13 +14,13 @@
           {
             "id": "file.new",
             "kind": "button",
-            "label": "New…",
+            "label": "New",
             "mnemonic": "N",
-            "unavailable": {"owner": "dc-wunvo", "reason": "DNA Calc does not have this yet."},
+            "command": "file.new",
             "icon": "new"
           },
           {"id": "file.open", "kind": "button", "label": "Open…", "mnemonic": "O", "command": "file.open", "icon": "open"},
-          {"id": "file.close", "kind": "button", "label": "Close", "mnemonic": "C", "unavailable": {"owner": "dc-wunvo", "reason": "DNA Calc does not have this yet."}},
+          {"id": "file.close", "kind": "button", "label": "Close", "mnemonic": "C", "command": "file.close"},
           {"id": "file.line-1", "kind": "separator"},
           {"id": "file.save", "kind": "button", "label": "Save", "mnemonic": "S", "command": "file.save", "icon": "save"},
           {"id": "file.save-as", "kind": "button", "label": "Save As…", "mnemonic": "A", "command": "file.save-as"},
@@ -44,7 +44,7 @@
             "kind": "button",
             "label": "Properties",
             "mnemonic": "I",
-            "unavailable": {"owner": "dc-wunvo", "reason": "DNA Calc does not have this yet."}
+            "unavailable": {"owner": "dc-9d7pp", "reason": "DNA Calc does not have this yet."}
           },
           {"id": "file.line-4", "kind": "separator"},
           {
@@ -52,7 +52,7 @@
             "kind": "button",
             "label": "Recent Files",
             "mnemonic": "R",
-            "unavailable": {"owner": "dc-wunvo", "reason": "DNA Calc does not keep a list of recent files yet."}
+            "unavailable": {"owner": "dc-9d7pp", "reason": "DNA Calc does not keep a list of recent files yet."}
           },
           {"id": "file.line-5", "kind": "separator"},
           {"id": "file.exit", "kind": "button", "label": "Exit", "mnemonic": "X", "command": "arrange.close-window"}
@@ -710,7 +710,7 @@
         "id": "standard",
         "label": "Standard",
         "items": [
-          {"id": "standard.new", "kind": "button", "label": "New", "icon": "new", "unavailable": {"owner": "dc-wunvo", "reason": "DNA Calc does not have this yet."}},
+          {"id": "standard.new", "kind": "button", "label": "New", "icon": "new", "command": "file.new"},
           {"id": "standard.open", "kind": "button", "label": "Open", "icon": "open", "command": "file.open"},
           {"id": "standard.save", "kind": "button", "label": "Save", "icon": "save", "command": "file.save"},
           {"id": "standard.line-1", "kind": "separator"},

@@ -104,7 +104,11 @@ fn refuse(faults: &[impl ToString]) -> Result<(), String> {
 }
 
 fn validate_view(source: &str, known: Known<'_>) -> Result<Validated, String> {
-    let view = view::parse(source).map_err(|fault| fault.to_string())?;
+    view_checked(source, known).map_err(|faults| faults.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"))
+}
+
+fn view_checked(source: &str, known: Known<'_>) -> Result<Validated, Vec<Fault>> {
+    let view = view::parse(source).map_err(|fault| vec![fault])?;
     let mut faults = view::check(&view, known);
     let look = view.theme.as_ref().map(|theme| {
         // The base and the density are named before the colours are weighed.
@@ -127,7 +131,9 @@ fn validate_view(source: &str, known: Known<'_>) -> Result<Validated, String> {
             None
         }
     };
-    refuse(&faults)?;
+    if !faults.is_empty() {
+        return Err(faults);
+    }
     let document = Document::View(Box::new(view));
     Ok(match look {
         Some(draft) => draft.validated(document),
@@ -136,46 +142,61 @@ fn validate_view(source: &str, known: Known<'_>) -> Result<Validated, String> {
 }
 
 fn validate_skin(manifest: SkinManifest, source: &str, blocks: &Blocks) -> Result<Validated, String> {
+    match skin_draft(&manifest, source, blocks) {
+        Ok(draft) => Ok(draft.validated(Document::Skin(Box::new(manifest)))),
+        Err(found) => Err(found.into_iter().map(|(_, said)| said).collect::<Vec<_>>().join("\n")),
+    }
+}
+
+/// A skin's look once everything in it holds. Otherwise the faults of the first part that fails, each with
+/// its path and with the line the Studio has always shown for it.
+fn skin_draft(manifest: &SkinManifest, source: &str, blocks: &Blocks) -> Result<StyleDraft, Vec<(Fault, String)>> {
+    let one = |path: &str, reason: String| vec![(Fault { path: path.into(), reason: reason.clone() }, reason)];
     if manifest.id.trim().is_empty() || manifest.name.trim().is_empty() {
-        return Err("A skin needs an ID and a name".into());
+        let path = if manifest.id.trim().is_empty() { "id" } else { "name" };
+        return Err(one(path, "A skin needs an ID and a name".into()));
     }
     if let Some(base) = &manifest.extends
         && !matches!(base.as_str(), "dna:default" | "dna:explorer")
     {
-        return Err(format!("Unknown base skin {base}"));
+        return Err(one("extends", format!("Unknown base skin {base}")));
     }
-    let draft = theme_palette(&manifest.theme, source)?;
-    draft.palette.check_contrast().map_err(|error| theme_error(source, error))?;
+    let draft = theme_palette(&manifest.theme, source).map_err(|reason| one("theme", reason))?;
+    draft.palette.check_contrast().map_err(|error| one("theme.overrides", theme_error(source, error)))?;
     if let Some(keys) = &manifest.keymap {
         if keys.profile != view::PROFILE {
-            return Err(format!("Unknown keymap profile {}", keys.profile));
+            return Err(one("keymap.profile", format!("Unknown keymap profile {}", keys.profile)));
         }
-        Keymap::validate_skin_bindings(&keys.bindings).map_err(|errors| {
-            errors
+        let errors = Keymap::skin_binding_errors(&keys.bindings);
+        if !errors.is_empty() {
+            return Err(errors
                 .into_iter()
-                .map(keymap_error)
-                .collect::<Vec<_>>()
-                .join("\n")
-        })?;
+                .map(|(index, error)| {
+                    let member = match &error {
+                        KeymapError::When { .. } => "when",
+                        KeymapError::UnknownCommand(_) => "command",
+                        KeymapError::Chord { .. } | KeymapError::Protected(_) | KeymapError::Collision(_) => "chord",
+                    };
+                    let reason = keymap_error(error);
+                    (Fault { path: format!("keymap.bindings[{index}].{member}"), reason: reason.clone() }, reason)
+                })
+                .collect());
+        }
     }
     let mut commands = BTreeSet::new();
-    for command in &manifest.commands {
+    for (index, command) in manifest.commands.iter().enumerate() {
         if !command.id.starts_with("skin.")
             || command.id.len() == "skin.".len()
             || command.label.trim().is_empty()
             || command.steps.is_empty()
             || !commands.insert(&command.id)
         {
-            return Err(format!("Invalid or duplicate skin command {}", command.id));
+            return Err(one(&format!("commands[{index}]"), format!("Invalid or duplicate skin command {}", command.id)));
         }
-        if command
-            .steps
-            .iter()
-            .any(|(id, _)| id.trim().is_empty() || id.starts_with("skin."))
-        {
-            return Err(format!(
-                "Skin command {} must name built-in steps",
-                command.id
+        if let Some(step) = command.steps.iter().position(|(id, _)| id.trim().is_empty() || id.starts_with("skin.")) {
+            return Err(one(
+                &format!("commands[{index}].steps[{step}]"),
+                format!("Skin command {} must name built-in steps", command.id),
             ));
         }
     }
@@ -184,10 +205,61 @@ fn validate_skin(manifest: SkinManifest, source: &str, blocks: &Blocks) -> Resul
             requires: Some(&manifest.requires.extensions),
             ..Placement::page()
         };
-        validate_page_in(page, blocks, placement)
-            .map_err(|reason| format!("Page {id} · {reason}"))?;
+        if let Some(fault) = blocks.page_faults(page, placement).into_iter().next() {
+            let said = format!("Page {id} · {fault}");
+            return Err(vec![(Fault { path: format!("pages.{id}.{}", fault.path), reason: fault.reason }, said)]);
+        }
     }
-    Ok(draft.validated(Document::Skin(Box::new(manifest))))
+    Ok(draft)
+}
+
+/// Checks a declaration as [`validate_in`] does and says where each fault is: the path from the document's
+/// root to the member at fault, in the form `pages.loan.root.children[0].bind.value`. A document that
+/// cannot be read at all has one fault, at the member the reader stopped on.
+pub fn faults_in(source: &str, known: Known<'_>) -> Result<Validated, Vec<Fault>> {
+    fn read<T: serde::de::DeserializeOwned>(source: &str) -> Result<T, Vec<Fault>> {
+        let mut reader = serde_json::Deserializer::from_str(source);
+        serde_path_to_error::deserialize(&mut reader).map_err(|error| {
+            let path = error.path().to_string();
+            vec![Fault { path: if path == "." { String::new() } else { path }, reason: error.into_inner().to_string() }]
+        })
+    }
+    let schema = read::<Declared>(source)?.schema;
+    match schema.as_ref().and_then(serde_json::Value::as_str) {
+        Some("dna.skin/1") => {
+            let manifest: SkinManifest = read(source)?;
+            match skin_draft(&manifest, source, known.blocks) {
+                Ok(draft) => Ok(draft.validated(Document::Skin(Box::new(manifest)))),
+                Err(found) => Err(found.into_iter().map(|(fault, _)| fault).collect()),
+            }
+        }
+        Some("dna.page/1") => {
+            let page: Page = read(source)?;
+            let faults = known.blocks.page_faults(&page, Placement::page());
+            if faults.is_empty() { Ok(Validated::plain(Document::Page(page))) } else { Err(faults) }
+        }
+        Some("dna.arrangement/1") => {
+            let arrangement: Arrangement = read(source)?;
+            let issues = arrangement_faults(&arrangement);
+            if issues.is_empty() {
+                return Ok(Validated::plain(Document::Arrangement(arrangement)));
+            }
+            Err(issues
+                .iter()
+                .map(|issue| {
+                    let said = issue.to_string();
+                    let reason = said.strip_prefix(&format!("{} · ", issue.path)).unwrap_or(&said).to_owned();
+                    Fault { path: issue.path.clone(), reason }
+                })
+                .collect())
+        }
+        Some("dna.view/1") => view_checked(source, known),
+        // No member is at fault when the member is not there, so the path is the document.
+        _ => Err(vec![Fault {
+            path: String::new(),
+            reason: "The schema must be dna.skin/1, dna.page/1, dna.arrangement/1 or dna.view/1".into(),
+        }]),
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

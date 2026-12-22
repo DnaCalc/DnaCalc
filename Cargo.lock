@@ -5678,6 +5678,7 @@ dependencies = [
  "calc-xll-abi",
  "calc-xll-host",
  "calcvba-ovba",
+ "dna-skin-runtime",
  "dna-strand",
  "libc",
  "miniz_oxide 0.8.9",

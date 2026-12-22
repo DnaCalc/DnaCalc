@@ -36,6 +36,10 @@ calc-macro-security = { path = "../../crates/calc-macro-security" }
 calc-verdict = { path = "../calc-verdict" }
 # The site pages the applications link to (`calc_skin::site`); the content pack checks each is built.
 calc-skin = { path = "../../crates/calc-skin" }
+# The skin reference checks the shipped documents with the runtime's own check and resolves their bindings
+# in a host (`skin_reference.rs`, dc-ceqxn).
+dna-skin-runtime = { path = "../../apps/dna-skin-runtime" }
+calc-skin-host = { path = "../../crates/calc-skin-host" }
 # The token stylesheet the app bundles start with (`cargo xtask app bundle`, dc-xib).
 dna-strand = { path = "../../apps/dna-strand" }
 # `cargo xtask witness judge --bank full` reads the evidence repository's gzip blobs in place with
@@ -49,7 +53,6 @@ syn = { version = "3", default-features = false, features = ["full", "parsing", 
 proc-macro2 = { version = "1", default-features = false }
 
 [dev-dependencies]
-calc-skin-host = { path = "../../crates/calc-skin-host" }
 
 # calc-oracle-excel is the one Excel capture adapter `cargo xtask capture` runs. It is native-only
 # and refuses wasm32 itself, so it is left out of a wasm32 build of xtask (and so is the capture

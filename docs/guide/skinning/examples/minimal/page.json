@@ -1,0 +1,12 @@
+{
+  "schema": "dna.page/1",
+  "title": "Note",
+  "root": {
+    "kind": "part",
+    "id": "note",
+    "component": "rich-prose",
+    "props": {
+      "text": "A page with one part."
+    }
+  }
+}

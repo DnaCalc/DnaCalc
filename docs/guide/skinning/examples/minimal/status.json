@@ -1,0 +1,14 @@
+{
+  "schema": "dna.view/1",
+  "id": "custom.with-status",
+  "name": "With the status strip",
+  "stage": {
+    "id": "main",
+    "block": "grid"
+  },
+  "chrome": {
+    "status": [
+      "mode"
+    ]
+  }
+}

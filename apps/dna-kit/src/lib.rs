@@ -8,6 +8,7 @@ pub mod icons;
 pub mod dock;
 #[cfg(target_arch = "wasm32")]
 mod extension;
+pub mod files;
 pub mod workbook_open;
 pub mod worksheet_menu;
 pub mod formula_bar;

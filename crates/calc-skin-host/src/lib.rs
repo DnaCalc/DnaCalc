@@ -30,7 +30,6 @@ mod publication;
 mod query;
 mod rows;
 mod selection_stats;
-mod shape_colour;
 mod snapshot;
 mod structure;
 mod surfaces;
@@ -150,6 +149,8 @@ struct State {
     opened_at: Stamp,
     /// The workbook as its file holds it: as opened, then as last saved.
     saved_at: Stamp,
+    /// The highest `Book` number given to a new workbook.
+    new_books: u32,
     save_revision: u64,
     /// What the last Save As wrote; until then the workbook is in the format it was opened in.
     save_format: Option<calc_host::SpreadsheetFormat>,
@@ -724,6 +725,7 @@ impl SkinHost {
                 read_only,
                 opened_at,
                 saved_at: opened_at,
+                new_books: 0,
                 save_revision: 0,
                 save_format: None,
                 baseline: None,
@@ -2075,6 +2077,9 @@ impl Connection {
             (Message::WorkbookRequest(WorkbookRequest::SaveCopy { workbook }), None) => {
                 self.save_copy(workbook).map(|(name, bytes)| (WorkbookReply::SaveCopy { name }, Some(bytes)))
             }
+            (Message::WorkbookRequest(WorkbookRequest::BlankWorkbook), None) => {
+                self.blank_workbook().map(|(name, bytes)| (WorkbookReply::SaveCopy { name }, Some(bytes)))
+            }
             (Message::WorkbookRequest(WorkbookRequest::Run(Operation::RunMacro { approval })), None) if later => {
                 let run = self.run_macro(&mut self.host.borrow_mut(), approval, Some(request));
                 match run {
@@ -2100,6 +2105,22 @@ impl Connection {
             envelope: Envelope::new(request, message),
             bytes,
         })
+    }
+
+    /// An empty workbook under the next free `Book` number of this host, as Excel counts them in one run.
+    fn blank_workbook(&self) -> Result<(String, Vec<u8>), Refusal> {
+        if !matches!(self.policy, WritePolicy::Commit) || !matches!(self.origin, Origin::User { .. }) {
+            return Err(Refusal::PolicyRefused);
+        }
+        let mut state = self.host.borrow_mut();
+        let shown = {
+            let session = state.session();
+            let name = session.host().model().definitions().workbook_name().unwrap_or("Book1");
+            let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+            stem.strip_prefix("Book").and_then(|number| number.parse::<u32>().ok()).unwrap_or(0)
+        };
+        state.new_books = state.new_books.max(shown).saturating_add(1);
+        Ok((format!("Book{}", state.new_books), calc_host::blank_package()))
     }
 
     fn save_copy(&self, workbook: WorkbookId) -> Result<(String, Vec<u8>), Refusal> {
@@ -2391,6 +2412,7 @@ impl Connection {
             }
             WorkbookRequest::Open { .. } => return Err(invalid("The workbook file is missing")),
             WorkbookRequest::GrantFile { .. } => return Err(invalid("A granted file needs a binary carrier")),
+            WorkbookRequest::BlankWorkbook => return Err(invalid("A new workbook needs a binary carrier")),
             WorkbookRequest::SaveCopy { .. } => return Err(invalid("A workbook copy needs a binary carrier")),
             WorkbookRequest::Ask { query, budget } => {
                 WorkbookReply::Answer(self.ask(query, budget)?)

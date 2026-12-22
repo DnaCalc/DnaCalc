@@ -1,5 +1,6 @@
 use calc_host::{CalcMode, HostOptions, HostSession, MemorySource, OpenPolicy};
 use calc_skin::{Origin, WorkbookPort, WritePolicy, query, query::Query};
+use dna_skin_runtime::blocks::Fault;
 use dna_skin_runtime::client::PAGE_BUDGET;
 use dna_skin_runtime::skin;
 use dna_skin_runtime::view::Installed;
@@ -12,6 +13,25 @@ fn installed() -> Installed {
     Installed::from_json(include_str!("../data/installation.json")).expect("the exported installation reads")
 }
 
+const USAGE: &str = "usage: dnacalc skin validate <manifest.json> [--workbook <file>] [--json] | dnacalc skin blocks [--json] \
+                     | dnacalc skin catalogue | dnacalc skin schema <name>";
+
+/// The catalogue and the schemas `cargo xtask skin-reference` writes. They are data: the command line links no
+/// renderer to print or apply them.
+const CATALOGUE: &str = include_str!("../../../docs/guide/skinning/catalogue.json");
+const SCHEMAS: [(&str, &str); 4] = [
+    ("dna.view/1", include_str!("../../../docs/guide/skinning/schemas/dna.view-1.schema.json")),
+    ("dna.arrangement/1", include_str!("../../../docs/guide/skinning/schemas/dna.arrangement-1.schema.json")),
+    ("dna.skin/1", include_str!("../../../docs/guide/skinning/schemas/dna.skin-1.schema.json")),
+    ("dna.page/1", include_str!("../../../docs/guide/skinning/schemas/dna.page-1.schema.json")),
+];
+
+/// A refused document: every fault on its own line as `path · reason`, and the same as data for `--json`.
+fn refused(path: &str, faults: &[Fault]) -> Failure {
+    let said: Vec<String> = faults.iter().map(|fault| if fault.path.is_empty() { fault.reason.clone() } else { fault.to_string() }).collect();
+    Failure { faults: Some(serde_json::json!(faults)), ..fail(format!("{path}: {}", said.join("\n"))) }
+}
+
 pub(crate) fn validate(args: &[String]) -> Result<serde_json::Value, Failure> {
     if let [subcommand, options @ ..] = args
         && subcommand == "blocks"
@@ -22,10 +42,28 @@ pub(crate) fn validate(args: &[String]) -> Result<serde_json::Value, Failure> {
         let blocks: Vec<_> = installed().blocks.iter().cloned().collect();
         return Ok(serde_json::json!({ "blocks": blocks }));
     }
+    if let [subcommand, options @ ..] = args
+        && subcommand == "catalogue"
+    {
+        if let Some(option) = options.iter().find(|option| *option != "--json") {
+            return Err(fail(format!("Unknown skin option {option}")));
+        }
+        return serde_json::from_str(CATALOGUE).map_err(|error| fail(format!("the catalogue does not read: {error}")));
+    }
+    if let [subcommand, name, options @ ..] = args
+        && subcommand == "schema"
+    {
+        if let Some(option) = options.iter().find(|option| *option != "--json") {
+            return Err(fail(format!("Unknown skin option {option}")));
+        }
+        let Some((_, schema)) = SCHEMAS.iter().find(|(known, _)| known == name) else {
+            let known: Vec<&str> = SCHEMAS.iter().map(|(known, _)| *known).collect();
+            return Err(fail(format!("Unknown schema {name}: there are {}", known.join(", "))));
+        };
+        return serde_json::from_str(schema).map_err(|error| fail(format!("the schema does not read: {error}")));
+    }
     let [subcommand, path, options @ ..] = args else {
-        return Err(fail(
-            "usage: dnacalc skin validate <manifest.json> [--workbook <file>] [--json] | dnacalc skin blocks [--json]",
-        ));
+        return Err(fail(USAGE));
     };
     if subcommand != "validate" {
         return Err(fail(format!("Unknown skin command {subcommand}")));
@@ -47,7 +85,7 @@ pub(crate) fn validate(args: &[String]) -> Result<serde_json::Value, Failure> {
         }
     }
     let source = std::fs::read_to_string(path).map_err(|error| fail(format!("{path}: {error}")))?;
-    let valid = skin::validate_in(&source, installed().known()).map_err(|reason| fail(format!("{path}: {reason}")))?;
+    let valid = skin::faults_in(&source, installed().known()).map_err(|faults| refused(path, &faults))?;
     let bindings = skin::bindings(&valid.document);
     if let Some(book) = workbook {
         let bytes = std::fs::read(book).map_err(|error| fail(format!("{book}: {error}")))?;
@@ -66,21 +104,16 @@ pub(crate) fn validate(args: &[String]) -> Result<serde_json::Value, Failure> {
             let request = query::ResolveBound {
                 bound: (*bound).clone(),
             };
+            let unresolved = |reason: String| {
+                let fault = Fault { path: at.clone(), reason: format!("{}: {reason}", bound.address) };
+                Failure { faults: Some(serde_json::json!([fault])), ..fail(fault.to_string()) }
+            };
             let resolved = port
                 .ask(request.request(), PAGE_BUDGET)
                 .and_then(query::ResolveBound::decode)
-                .map_err(|reason| {
-                    fail(format!(
-                        "{at} · {}: {}",
-                        bound.address,
-                        dna_skin_runtime::client::refusal_text(reason)
-                    ))
-                })?;
+                .map_err(|reason| unresolved(dna_skin_runtime::client::refusal_text(reason)))?;
             if let calc_skin::Coverage::Partial { .. } = resolved.coverage {
-                return Err(fail(format!(
-                    "{at} · {}: source resolution was incomplete",
-                    bound.address
-                )));
+                return Err(unresolved("source resolution was incomplete".into()));
             }
         }
     }
