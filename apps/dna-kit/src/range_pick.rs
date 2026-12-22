@@ -79,18 +79,32 @@ fn absolute(Area(first, last): Area) -> String {
     }
 }
 
-/// The reference text of `areas`, each with its sheet when `sheet` names it. A quoted name is always a valid one.
+/// `name` as a formula writes it before a reference. Quotes are always valid, so only a name that plainly needs none
+/// goes without.
+fn sheet_prefix(name: &str) -> String {
+    let upper = name.to_ascii_uppercase();
+    let row_column = |c: char| matches!(c, 'R' | 'C') || c.is_ascii_digit();
+    let plain = name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+        && name.chars().all(|c| c.is_alphanumeric() || c == '_')
+        && parse_address(&upper).is_none()
+        && !upper.chars().all(row_column)
+        && !matches!(upper.as_str(), "TRUE" | "FALSE");
+    if plain { format!("{name}!") } else { format!("'{}'!", name.replace('\'', "''")) }
+}
+
+/// The reference text of `areas`, each with its sheet when `sheet` names it.
 fn reference(areas: &[Area], sheet: Option<&str>) -> String {
-    let sheet = sheet.map_or_else(String::new, |name| format!("'{}'!", name.replace('\'', "''")));
+    let sheet = sheet.map_or_else(String::new, sheet_prefix);
     areas.iter().map(|area| format!("{sheet}{}", absolute(*area))).collect::<Vec<_>>().join(",")
 }
 
 /// Pick for the question drawn in `dialog` until the owner that called this goes away. `write` gets the reference
-/// text of each pick.
+/// text of each pick, or the sheet's name alone when a tab is clicked.
 pub fn start(session: Session, dialog: NodeRef<leptos::html::Dialog>, write: impl Fn(String) + 'static) {
     let pick = session.local::<RangePick>();
     let bar = session.local::<FormulaBar>();
     pick.areas.set(Some(Vec::new()));
+    let write = StoredValue::new_local(write);
     let anchor = StoredValue::new(None::<Spot>);
     let dragging = StoredValue::new(false);
     let shown = move || bar.point_sheet().or_else(|| session.active_sheet());
@@ -107,7 +121,7 @@ pub fn start(session: Session, dialog: NodeRef<leptos::html::Dialog>, write: imp
         let name = (untrack(|| session.active_sheet()) != Some(sheet))
             .then(|| untrack(|| session.summary())?.sheets.into_iter().find(|entry| entry.sheet == sheet).map(|entry| entry.name))
             .flatten();
-        write(reference(&areas, name.as_deref()));
+        write.with_value(|write| write(reference(&areas, name.as_deref())));
         pick.areas.set(Some(areas));
     };
     let listener = move |event: Event| {
@@ -170,6 +184,8 @@ pub fn start(session: Session, dialog: NodeRef<leptos::html::Dialog>, write: imp
                 });
                 if let Some(entry) = tab {
                     anchor.set_value(None);
+                    pick.areas.set(Some(Vec::new()));
+                    write.with_value(|write| write(sheet_prefix(&entry.name)));
                     let away = untrack(|| session.active_sheet()) != Some(entry.sheet);
                     bar.show_point_sheet(away.then_some(entry.sheet), None);
                 }
@@ -212,6 +228,8 @@ mod tests {
         assert_eq!(reference(&[area(2, 2, 4, 3), area(7, 1, 7, 1)], None), "$B$2:$C$4,$A$7");
         assert_eq!(reference(&[area(1, 2, LAST_ROW, 3)], None), "$B:$C");
         assert_eq!(reference(&[area(3, 1, 5, LAST_COLUMN)], Some("Ann's data")), "'Ann''s data'!$3:$5");
+        assert_eq!(["Two", "R1", "RC", "AB12", "True", "2025", "Q1 data", "Año"].map(sheet_prefix),
+            ["Two!", "'R1'!", "'RC'!", "'AB12'!", "'True'!", "'2025'!", "'Q1 data'!", "Año!"]);
         assert_eq!(join((5, 5, 5, 5), (2, 7, 2, 7)), (2, 5, 5, 7));
     }
 }

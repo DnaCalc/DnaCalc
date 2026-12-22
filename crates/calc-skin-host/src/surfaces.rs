@@ -6,9 +6,10 @@
 //! held, so it may open the next surface. An answer that is stale, a second one, of the wrong kind, from another
 //! connection or below the top modal surface is refused and resumes nothing.
 
+use crate::file_grants::Grant;
 use crate::{Connection, SkinHost, State, issue_incarnation};
 use calc_skin::{
-    Capability, Prompt, PromptValue, Refusal, SURFACES, Service, SurfaceAnswer, SurfaceBody, SurfaceEnd, SurfaceFault, SurfaceId,
+    Capability, FileKind, GrantedFile, Prompt, PromptValue, Refusal, SURFACES, Service, SurfaceAnswer, SurfaceBody, SurfaceEnd, SurfaceFault, SurfaceId,
     SurfaceInput, SurfaceMessage, SurfaceOwner, SurfacePatch, SurfaceRequest,
 };
 use std::collections::{BTreeMap, VecDeque};
@@ -41,11 +42,16 @@ struct Open {
     connection: u64,
     resume: Option<Resume>,
     input: Option<Input>,
+    /// The files chosen for a file prompt so far.
+    granted: Vec<Grant>,
 }
 
 #[derive(Default)]
 pub(crate) struct Surfaces {
     next: u64,
+    next_grant: u64,
+    /// The files the last answered file prompt was answered with.
+    pub(crate) chosen: Vec<Grant>,
     open: BTreeMap<SurfaceId, Open>,
     /// What each connection that speaks surfaces has yet to be sent, in order; the flag is whether it is a
     /// person's page.
@@ -177,11 +183,46 @@ impl Surfaces {
         if open.request.body.persists(open.request.modal) || !answer.fits(&open.request.body) {
             return Err(refused(id, SurfaceFault::WrongType));
         }
+        let named = |file: &GrantedFile| open.granted.iter().any(|grant| grant.file == *file);
+        if let SurfaceAnswer::Files(files) = &answer && !files.iter().all(named) {
+            return Err(refused(id, SurfaceFault::WrongType));
+        }
         // Whatever was opened from it goes with it.
         let mut settled = self.end_where(SurfaceEnd::Cancelled, true, |other| other.request.parent == Some(id));
-        let resume = self.open.remove(&id).and_then(|mut open| open.resume.take());
-        settled.extend(resume.map(|resume| (resume, SurfaceOutcome::Answered(answer))));
+        let open = self.open.remove(&id);
+        if let Some(mut open) = open {
+            if let SurfaceAnswer::Files(files) = &answer {
+                open.granted.retain(|grant| files.contains(&grant.file));
+                self.chosen = open.granted;
+            }
+            settled.extend(open.resume.take().map(|resume| (resume, SurfaceOutcome::Answered(answer))));
+        }
         Ok(settled)
+    }
+
+    /// Take a file the person chose for the file prompt `key`: its content to read, or a name to save under.
+    pub(crate) fn grant(
+        &mut self,
+        connection: u64,
+        (id, incarnation, revision): (SurfaceId, u64, u64),
+        name: String,
+        content: Option<Vec<u8>>,
+    ) -> Result<GrantedFile, Refusal> {
+        let SurfaceBody::FilePrompt(prompt) = &self.admit(connection, id, incarnation, revision)?.request.body else {
+            return Err(refused(id, SurfaceFault::WrongType));
+        };
+        if content.is_some() != (prompt.kind == FileKind::Open) {
+            return Err(crate::invalid("A file to open has content, and a name to save under has none"));
+        }
+        if name.trim().is_empty() || name.ends_with(['.', ' ']) || name.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|'])
+            || name.chars().any(char::is_control)
+        {
+            return Err(crate::invalid("That is not a file name"));
+        }
+        self.next_grant += 1;
+        let file = GrantedFile { handle: format!("file-{}", self.next_grant), name };
+        self.open.get_mut(&id).expect("admitted").granted.push(Grant { connection, file: file.clone(), content });
+        Ok(file)
     }
 
     /// Take live input for surface `id` from `connection`: the handler to call, or the continuations of a
@@ -252,7 +293,7 @@ impl State {
             });
         }
         self.surfaces.send(connection, SurfaceMessage::Open(request.clone()));
-        self.surfaces.open.insert(id, Open { request, connection, resume: Some(resume), input: None });
+        self.surfaces.open.insert(id, Open { request, connection, resume: Some(resume), input: None, granted: Vec::new() });
         self.surface_settled.extend(replaced);
         Ok(id)
     }
@@ -350,12 +391,15 @@ impl Connection {
                 let state = self.host.borrow();
                 state.surfaces.open.get(&key.0).and_then(|open| match &open.request.body {
                     SurfaceBody::Prompt(Prompt::ApplicationInput { type_mask, .. }) => {
-                        crate::application_input::read(&state.session(), value, *type_mask)
+                        Some(crate::application_input::read(&state.session(), value, *type_mask, state.runtime.display_alerts()))
                     }
                     _ => None,
                 })
             };
-            *value = read.ok_or(refused(key.0, SurfaceFault::WrongType))?;
+            *value = read.unwrap_or(Err(SurfaceFault::WrongType)).map_err(|why| {
+                let told = self.agreement.borrow().as_ref().is_none_or(|agreed| agreed.minor >= 10);
+                refused(key.0, if told { why } else { SurfaceFault::WrongType })
+            })?;
         }
         let settled = self.host.borrow_mut().surfaces.answer(self.id, key, answer)?;
         run(settled);

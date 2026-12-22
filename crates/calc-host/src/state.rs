@@ -388,6 +388,12 @@ impl HostState {
             .map(|(_, receipt)| *receipt)
     }
 
+    /// `text`, a formula in A1 notation without its `=`, as it stands at `at` in R1C1 notation, with its `=`.
+    pub fn formula_text_r1c1(&self, text: &str, at: CellKey) -> Option<String> {
+        use calc_fml::reference::ReferenceNotation::{A1, R1C1};
+        calc_engine::convert_formula_notation(&self.model, text, at, A1, R1C1).map(|body| format!("={body}"))
+    }
+
     /// The authored formula at a cell in the workbook context's R1C1 notation.
     pub fn formula_r1c1(&self, at: CellKey) -> Option<String> {
         use calc_fml::reference::ReferenceNotation::{A1, R1C1};
