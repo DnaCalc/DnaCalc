@@ -34,8 +34,8 @@ impl View for ModelMap {
     fn spec(&self) -> ViewSpec {
         ViewSpec {
             id: ViewId(ID.into()),
-            title: "Model map",
-            profile: "excel-365-win-en-us",
+            title: "Model map".into(),
+            profile: "excel-365-win-en-us".into(),
         }
     }
 

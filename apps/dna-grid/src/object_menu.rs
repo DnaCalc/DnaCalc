@@ -49,7 +49,7 @@ fn open(session: Session, target: SourceRef, x: i32, y: i32) -> Result<(), Strin
             return Ok(());
         }
     }
-    session.local::<ObjectMenu>().0.set(Some(Menu {
+    session.mounted::<ObjectMenu>().0.set(Some(Menu {
         workbook,
         target,
         x,
@@ -67,7 +67,7 @@ fn open_selected(session: Session) -> Result<(), String> {
         .object_names()
         .ok_or("Select a worksheet object first.")?;
     let grid = session
-        .local::<super::autofit::GridElement>()
+        .mounted::<super::autofit::GridElement>()
         .0
         .get_untracked()
         .ok_or("Open the worksheet first.")?;
@@ -110,7 +110,7 @@ pub(super) fn on_context(session: Session, target: &SourceRef, event: leptos::ev
 
 pub(super) fn cancel(session: Session) -> bool {
     if session
-        .local::<ObjectMenu>()
+        .mounted::<ObjectMenu>()
         .0
         .try_update(Option::take)
         .flatten()
@@ -119,7 +119,7 @@ pub(super) fn cancel(session: Session) -> bool {
         return false;
     }
     if let Some(grid) = session
-        .local::<super::autofit::GridElement>()
+        .mounted::<super::autofit::GridElement>()
         .0
         .get_untracked()
     {
@@ -129,7 +129,7 @@ pub(super) fn cancel(session: Session) -> bool {
 }
 
 pub(super) fn outside(session: Session, event: &leptos::ev::PointerEvent) {
-    if session.local::<ObjectMenu>().0.get_untracked().is_none() {
+    if session.mounted::<ObjectMenu>().0.get_untracked().is_none() {
         return;
     }
     let within = event
@@ -192,7 +192,7 @@ pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCo
 }
 
 pub(super) fn view(session: Session) -> impl IntoView {
-    let state = session.local::<ObjectMenu>().0;
+    let state = session.mounted::<ObjectMenu>().0;
     Effect::new(move |_| {
         if let Some(menu) = state.get() {
             if session

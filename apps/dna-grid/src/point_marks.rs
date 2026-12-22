@@ -146,7 +146,7 @@ pub(super) fn draft_marks(
         .iter()
         .position(|(span, _)| (span.start..=span.end()).contains(&caret));
     let text: Vec<_> = draft.text.encode_utf16().collect();
-    let preview = session.local::<ReferenceDrag>().0.with(|current| {
+    let preview = session.mounted::<ReferenceDrag>().0.with(|current| {
         current
             .as_ref()
             .filter(|drag| drag.at == draft.at && drag.text == draft.text)
@@ -221,7 +221,7 @@ pub(super) fn begin(
     if viewport.set_pointer_capture(pointer).is_err() {
         return false;
     }
-    session.local::<ReferenceDrag>().0.set(Some(Drag {
+    session.mounted::<ReferenceDrag>().0.set(Some(Drag {
         pointer,
         grabbed,
         fixed: handle
@@ -270,7 +270,7 @@ fn hovered_cell(event: &leptos::ev::PointerEvent, sheet: Sheet) -> Option<Key> {
 }
 
 pub(super) fn move_border(session: Session, event: &leptos::ev::PointerEvent) -> bool {
-    let state = session.local::<ReferenceDrag>().0;
+    let state = session.mounted::<ReferenceDrag>().0;
     let Some((sheet, valid)) = state.with_untracked(|drag| {
         drag.as_ref()
             .filter(|drag| drag.pointer == event.pointer_id())
@@ -298,7 +298,7 @@ pub(super) fn move_border(session: Session, event: &leptos::ev::PointerEvent) ->
 }
 
 pub(super) fn finish(session: Session, event: &leptos::ev::PointerEvent, apply: bool) -> bool {
-    let state = session.local::<ReferenceDrag>().0;
+    let state = session.mounted::<ReferenceDrag>().0;
     let Some(drag) = state
         .try_update(|drag| {
             drag.as_ref()
@@ -336,7 +336,7 @@ pub(super) fn finish(session: Session, event: &leptos::ev::PointerEvent, apply: 
 }
 
 pub(super) fn clear_drag(session: Session) {
-    session.local::<ReferenceDrag>().0.try_set(None);
+    session.mounted::<ReferenceDrag>().0.try_set(None);
 }
 
 const CORNERS: [&str; 5] = ["①", "②", "③", "④", "⑤"];

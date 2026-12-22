@@ -1180,8 +1180,11 @@ own scopes when focus changes. A page cannot override a pin or a denied file ori
 *Built 2026-12-22:* a reviewed macro parks at its prompt on CalcVBA's VM3 with no loan held
 (`calc-skin-host/waiting_macro.rs`); the answer continues the same activation once and the
 reply to the run is sent when it ends (`Connection::handle_later`). While it waits every edit
-is refused and reads go on. Only a run a page asks for can wait: a prompt inside an event
-handler, or in a macro started by OnTime, OnKey or a button, still gets the typed refusal.
+is refused and reads go on. A prompt inside an event handler waits too, whether a macro, a
+page's edit or opening the workbook raised it, and so does one in a macro started by OnTime,
+OnKey or OnUndo. The host keeps the events that come after it in Excel's order. A handler that
+can cancel its event (BeforeClose, BeforePrint, BeforeSave, BeforeDoubleClick), a `WithEvents`
+application handler, `Application.Run` and another workbook's handler still get the typed refusal.
 The rest of this section describes the state before that change.
 
 `calc-vba/dialog.rs::DialogAnswers` and `calc-host-vba/command.rs` support headless
