@@ -8082,4 +8082,38 @@ fn dc_t8a64__direct_precedents_follow_the_formula() {
     assert_eq!(find(back.areas, back.active, reads), first);
 }
 
-
+/// Excel 16.0.20625 (dc-g0n31, docs/research/entry-formats-2026-12-22): a typed or pasted sign makes a formula, a pasted
+/// apostrophe stays, and Replace works on `50%` as it is edited.
+#[test]
+fn dc_g0n31__typed_pasted_and_replaced_texts() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    operator.commit(batch(1, vec![
+        enter(at(1), "7"),
+        enter(at(2), "+A1"),
+        Change::Model(ModelChange::PasteText { at: at(3), text: "-A1".into() }),
+        Change::Model(ModelChange::PasteText { at: at(4), text: "'50%".into() }),
+        enter(at(5), "50%"),
+    ])).unwrap();
+    while host.advance() {}
+    let cell = |row| ask(&operator, query::Formula { at: at(row) });
+    assert_eq!((cell(2).input.as_str(), cell(3).input.as_str()), ("=+A1", "=-A1"));
+    let shown = |row| {
+        let window = ask(&operator, query::Window { sheet, rows: (row, row), columns: (1, 1) });
+        window.cells[0].text.clone()
+    };
+    assert_eq!([shown(2), shown(3), shown(4), shown(5)], ["7", "-7", "'50%", "50%"]);
+    for refused in ["+$5", "+1:30", "@abc"] {
+        assert!(matches!(operator.commit(batch(2, vec![enter(at(6), refused)])), Err(Refusal::Excel { .. })), "{refused}");
+    }
+    let options = FindOptions {
+        text: "50%".into(), order: FindOrder::ByRows, within: FindWithin::Sheet, look_in: FindLookIn::Formulas,
+        match_case: true, entire_cell: true,
+    };
+    let scope = FindScope { sheet, areas: vec![Area(at(5), at(5))] };
+    let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    operator.commit(revised(3, stamp, ModelChange::Replace { scope, options, replacement: "1:30".into(), only: None })).unwrap();
+    while host.advance() {}
+    assert_eq!(shown(5), "1:30");
+}

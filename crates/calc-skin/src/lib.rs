@@ -61,3 +61,9 @@ pub use validation_rule::*;
 pub use workbook_properties::*;
 pub use wire::*;
 pub use workbook::*;
+
+/// Whether a person's draft is on its way to a formula: Excel also makes one of `+A1` and `-A1`, and points at
+/// cells after the sign.
+pub fn drafts_formula(text: &str) -> bool {
+    text.trim_start().starts_with(['=', '+', '-'])
+}

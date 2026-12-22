@@ -41,12 +41,16 @@ pub enum EntryRefusal {
         /// Original entry text whose numeric interpretation is unavailable.
         text: String,
     },
-    /// The text starts with `+` or `-` and is no number. A person's entry may read it as a formula, which is not
-    /// modelled; a program's keeps it as text ([`program_entry_in`]).
+    /// The text starts with `+` or `-` and is no number. A person's entry reads it as a formula
+    /// ([`signed_formula`]); a program's keeps it as text ([`program_entry_in`]).
     Signed {
         /// Original entry text.
         text: String,
     },
+    /// A person's `+1:30` or `+$5`, which Excel takes for no formula either.
+    Malformed,
+    /// A person's `@A1` or `@abc`: Excel's "That function isn't valid."
+    UnknownFunction,
     /// Excel's formula entry refuses the formula by `rule` ([`calc_fml::check_entry`]), at `span`
     /// of the entered text: the grid shows Excel's "There's a problem with this
     /// formula" and stores nothing (dc-mx3x). The file loader and the corpus verdict ask the same
@@ -75,8 +79,10 @@ impl fmt::Display for EntryRefusal {
             ),
             EntryRefusal::Signed { text } => write!(
                 f,
-                "Excel may read {text:?} as a formula; start it with = for a formula or with ' for text (dc-g0n31)"
+                "Excel may read {text:?} as a formula; start it with = for a formula or with ' for text"
             ),
+            EntryRefusal::Malformed => f.write_str("there's a problem with this formula"),
+            EntryRefusal::UnknownFunction => f.write_str("That function isn't valid."),
             EntryRefusal::Rejected { rule, .. } => {
                 write!(f, "there's a problem with this formula: {rule}")
             }
@@ -180,6 +186,29 @@ pub fn program_entry_in(
         Err(EntryRefusal::Signed { .. }) => Ok(Some((cell_text(text)?, EntryFormat::General))),
         other => other,
     }
+}
+
+/// The formula, with its `=`, that Excel makes of a person's `text` when it starts with `+` or `-` and is no
+/// number: `+A1` is `=+A1`, `--5` is `=--5`. `+1:30`, `+$5`, `@A1` and `@abc` are refused; another text is `None`
+/// (Excel 16.0.20625, docs/research/entry-formats-2026-12-22/typed-signs.tsv).
+pub fn signed_formula(text: &str) -> Result<Option<String>, EntryRefusal> {
+    if text.strip_prefix('@').is_some_and(|name| name.starts_with(char::is_alphabetic)) {
+        return Err(EntryRefusal::UnknownFunction);
+    }
+    let rest = text.trim_start_matches(['+', '-']);
+    if rest.len() == text.len() || rest.is_empty() {
+        return Ok(None);
+    }
+    // `+1` was read as a number, which cannot start a range of rows; `-1:30` is minus the rows 1 to 30.
+    let after = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+    let rows = after.len() < rest.len() && after.starts_with(':') && text[..text.len() - rest.len()].ends_with('+');
+    let dollars = rest.strip_prefix('$').is_some_and(|row| {
+        row.starts_with(|c: char| c.is_ascii_digit()) && !row.contains(':')
+    });
+    if rows || dollars {
+        return Err(EntryRefusal::Malformed);
+    }
+    Ok(Some(format!("={text}")))
 }
 
 /// The entry of a text that no locale reads differently: a formula, a forced text, a logical or an error

@@ -1351,7 +1351,7 @@ impl Client {
             return Changes::default();
         };
         if !matches!(edit.mode, InputMode::Enter | InputMode::Edit)
-            || !edit.text.trim_start().starts_with('=')
+            || !calc_skin::drafts_formula(&edit.text)
         {
             return Changes::default();
         }
@@ -2118,7 +2118,7 @@ fn prepare_external_paste(batch: &mut Batch, selection: &Selection, selected: Ar
         });
     }
     for (index, change) in batch.changes.iter().enumerate() {
-        let Change::Model(ModelChange::Enter { at, .. } | ModelChange::EnterStyled { at, .. }) = change else {
+        let Change::Model(ModelChange::PasteText { at, .. } | ModelChange::EnterStyled { at, .. }) = change else {
             return Err(Refusal::Invalid { reason: "Paste only clipboard entries together.".into() });
         };
         if Sheet(at.0, at.1) != *sheet || (index == 0 && *at != first) {
@@ -2134,7 +2134,7 @@ fn prepare_external_paste(batch: &mut Batch, selection: &Selection, selected: Ar
         }
         for i in 0..fields {
             let mut field = batch.changes[i].clone();
-            let Change::Model(ModelChange::Enter { at, .. } | ModelChange::EnterStyled { at, .. }) = &mut field else {
+            let Change::Model(ModelChange::PasteText { at, .. } | ModelChange::EnterStyled { at, .. }) = &mut field else {
                 unreachable!("checked clipboard entries")
             };
             *at = Key(member.0, member.1, at.2, at.3);
