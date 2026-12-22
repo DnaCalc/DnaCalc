@@ -189,6 +189,8 @@ pub struct PreparedEngineChange<'s, 'r> {
     names_rebind: Vec<NodeId>,
     names_changed: bool,
     relinked_books: Vec<u32>,
+    /// The batch gives a table another name, place, header, totals row or column.
+    tables_changed: bool,
     /// The batch changes the iteration settings (dc-y2o.2): the formulas on a circular reference
     /// become pending when it commits.
     iteration_changed: bool,
@@ -302,6 +304,7 @@ pub fn prepare_edit<'s, 'r>(
             names_rebind: Vec::new(),
             names_changed: false,
             relinked_books: Vec::new(),
+            tables_changed: false,
             iteration_changed: false,
             dimensions_pending: None,
             rounded_again: Vec::new(),
@@ -645,7 +648,21 @@ pub fn prepare_edit<'s, 'r>(
         WorkbookOp::RetargetExternalBook { number, .. } => Some(*number),
         _ => None,
     }).collect();
-    let schema_changed = !relinked_books.is_empty() || change.operations.iter().any(|op| {
+    // What a table's name, `[...]` or a formula inside the table reads is bound to the table's
+    // place and columns, so new ones bind every formula again (dc-gxxk3).
+    let tables_changed = change
+        .operations
+        .iter()
+        .rev()
+        .find_map(|op| match op {
+            WorkbookOp::SetTables(next) => Some(next),
+            _ => None,
+        })
+        .is_some_and(|next| {
+            let tables = inputs.definitions().tables();
+            !crate::read::same_table_bindings(tables, next)
+        });
+    let schema_changed = tables_changed || !relinked_books.is_empty() || change.operations.iter().any(|op| {
         matches!(
             op,
             WorkbookOp::SetIteration(_) | WorkbookOp::SetPivots(_) | WorkbookOp::SetDataModel(_)
@@ -703,7 +720,7 @@ pub fn prepare_edit<'s, 'r>(
             dependents: users.into_iter().collect(),
         });
     }
-    if !relinked_books.is_empty() {
+    if tables_changed || !relinked_books.is_empty() {
         // Qualified callable plans embed the path selected by their workbook ordinal.
         names_rebind.extend(state.nodes().map(|node| node.id()));
     }
@@ -802,6 +819,7 @@ pub fn prepare_edit<'s, 'r>(
             )
         }),
         relinked_books,
+        tables_changed,
         dimensions_pending,
         rounded_again,
         pivot_results,
@@ -1077,7 +1095,7 @@ pub fn commit_edit(mut change: PreparedEngineChange<'_, '_>) -> CommitReceipt {
     for node in std::mem::take(&mut change.names_rebind) {
         state.rebind_names(node);
     }
-    if !change.relinked_books.is_empty() {
+    if change.tables_changed || !change.relinked_books.is_empty() {
         state.templates.clear();
         state.plans.evict_expired();
         for number in std::mem::take(&mut change.relinked_books) {

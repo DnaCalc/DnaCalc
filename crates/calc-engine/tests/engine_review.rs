@@ -644,7 +644,6 @@ fn g2__work_left_outside_the_scope_is_reported_until_it_is_done() {
 
 /// G3: a table's new size reaches the formulas that read it.
 #[test]
-#[ignore = "dc-gxxk3"]
 fn g3__a_table_resize_reaches_its_readers() {
     let (ids, entries) = sheets(&["S"]);
     let s = ids[0];
@@ -669,6 +668,60 @@ fn g3__a_table_resize_reaches_its_readers() {
     );
     recalc(&mut state, &root);
     assert_eq!(value(&state, at(s, 1, 4)), n(3.0));
+}
+
+/// G3: renaming, moving, narrowing and removing a table reach a name, a selector and an
+/// unqualified selector inside the table; a new style alone calculates nothing.
+#[test]
+fn g3__every_table_change_reaches_its_readers() {
+    let (ids, entries) = sheets(&["S"]);
+    let s = ids[0];
+    let (rows, sum, own) = (at(s, 1, 6), at(s, 2, 6), at(s, 2, 2));
+    let cells = vec![
+        (at(s, 1, 1), text("Qty")),
+        (at(s, 1, 2), text("Twice")),
+        (at(s, 2, 1), number(5.0)),
+        (at(s, 3, 1), number(6.0)),
+        (at(s, 4, 1), number(7.0)),
+        (at(s, 1, 3), text("Other")),
+        (at(s, 2, 3), number(50.0)),
+        (at(s, 3, 3), number(60.0)),
+        (own, formula("SUM([Qty])")),
+        (rows, formula("ROWS(Sales)")),
+        (sum, formula("SUM(Sales[Qty])")),
+    ];
+    let sales = |last| table(1, "Sales", area(s, 1, 1, last, 3), &["Qty", "Twice", "Other"]);
+    let mut root = root(
+        entries,
+        cells,
+        Definitions::new(vec![], vec![], vec![sales(3)], []),
+    );
+    let mut state = EngineState::new(&root);
+    recalc(&mut state, &root);
+    let mut styled = sales(3);
+    styled.style.name = Some("TableStyleLight1".to_owned());
+    root = edit(&mut state, &root, vec![WorkbookOp::SetTables(vec![styled])]);
+    assert!(!state.needs_recalc(&root), "a style");
+    let mut renamed = sales(4);
+    renamed.name = "Orders".to_owned();
+    renamed.display_name = "Orders".to_owned();
+    let mut columns = sales(4);
+    columns.columns = ["Other", "Twice", "Qty"].map(str::to_owned).to_vec();
+    for tables in [vec![sales(4)], vec![sales(2)], vec![renamed], vec![columns], vec![], vec![sales(3)]] {
+        root = edit(&mut state, &root, vec![WorkbookOp::SetTables(tables.clone())]);
+        recalc(&mut state, &root);
+        let mut fresh = EngineState::new(&root);
+        recalc(&mut fresh, &root);
+        for at in [rows, sum, own] {
+            let shown = |state: &EngineState| format!("{:?}", state.result(at).map(|r| match r {
+                FormulaResult::Calculated { value, .. } => Ok(value.clone()),
+                FormulaResult::NotModeled { refusal, .. } => Err(refusal.clone()),
+                other => panic!("{other:?}"),
+            }));
+            assert_eq!(shown(&state), shown(&fresh), "{at:?} with {tables:?}");
+        }
+    }
+    assert_eq!((value(&state, rows), value(&state, sum), value(&state, own)), (n(2.0), n(11.0), n(11.0)));
 }
 
 /// G4: a merged region blocks a spill even when its cells are blank.
@@ -929,7 +982,6 @@ fn n2__a_format_change_calculates_only_what_it_rounds() {
 
 /// A3: rebuilding the state keeps the host's settings.
 #[test]
-#[ignore = "dc-gxxk3"]
 fn a3__a_rebuilt_state_keeps_its_threads() {
     let (_, root) = precision_book();
     let mut state = EngineState::new(&root);

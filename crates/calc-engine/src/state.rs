@@ -1450,6 +1450,11 @@ impl EngineState {
         state.workbook_facts = self.workbook_facts.clone();
         state.random_seed = self.random_seed;
         state.tables_deferred = self.tables_deferred;
+        // The host sets these once, not before each calculation (dc-gxxk3).
+        state.threads = self.threads;
+        state.parallel_minimum = self.parallel_minimum;
+        state.closure_edge_limit = self.closure_edge_limit;
+        state.trace_nodes = self.trace_nodes;
         let nodes = state.by_anchor.values().copied().collect();
         state.contract.inherit_identity(&self.contract, nodes);
         state
@@ -2074,6 +2079,28 @@ pub(crate) fn issue_node_id(ids: &mut IdAllocator<NodeId>) -> NodeId {
 #[cfg(test)]
 mod binding_tests {
     use super::*;
+
+    /// dc-gxxk3: a rebuilt state keeps every setting a host makes once.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_rebuilt_state_keeps_the_hosts_settings() {
+        let root = ModelRoot::new(AuthoredRevision::new(0), vec![]).unwrap();
+        let mut state = EngineState::new(&root);
+        state.set_threads(3);
+        state.set_parallel_minimum(7, 5);
+        state.set_closure_edge_limit(11);
+        state.set_node_tracing(true);
+        state.set_tables_deferred(true);
+        for rebuilt in [
+            state.rebuilt(&root),
+            state.rebuilt_holding_results(&root, &|at| Some(at)),
+        ] {
+            assert_eq!(rebuilt.threads, 3);
+            assert_eq!(rebuilt.parallel_minimum, state.parallel_minimum);
+            assert_eq!(rebuilt.closure_edge_limit, 11);
+            assert!(rebuilt.trace_nodes && rebuilt.tables_deferred);
+        }
+    }
 
     /// dc-s9rw2: whatever order a node's placed and dynamic prerequisites are replaced in, the
     /// reverse index finds the readers a scan of both lists finds. The areas are equal, partly
