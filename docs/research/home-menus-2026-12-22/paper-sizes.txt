@@ -1,0 +1,84 @@
+Letter
+Tabloid
+Legal
+Statement
+Executive
+A3
+A4
+A5
+B4 (JIS)
+B5 (JIS)
+Envelope #9
+Envelope #10
+C size sheet
+D size sheet
+E size sheet
+Envelope DL
+Envelope C5
+Envelope C4
+Envelope B5
+Envelope Monarch
+Japanese Postcard
+A2
+A6
+Japanese Envelope Kaku #2
+Japanese Envelope Kaku #3
+Japanese Envelope Chou #3
+Japanese Envelope Chou #4
+Japan Envelope You #4
+ASMEFSheet
+Architecture ASheet
+Architecture BSheet
+Architecture CSheet
+Architecture DSheet
+Architecture E1Sheet
+Architecture ESheet
+Business Card 2x 3 5
+Business Card 55x 85mm
+Business Card 55x 91mm
+English 14x 17
+English Photo L
+Japan Chou 40 Envelope
+Japan Kaku 4 Envelope
+Japan Kaku 5 Envelope
+Japan Kaku 8 Envelope
+Metric Photo L
+North America 3x 5
+North America 5x 8
+North America Super B
+Photo 10x 12
+Photo 4x 4
+Photo 5x 5
+Photo 89x 89mm
+ 10x15in
+ 114x162mm
+ 120x176mm
+ 12x16in
+ 13x22in
+ 142x205mm
+ 16x20in
+ 17x24in
+ 18x22in
+ 20x30in
+ 215x345mm
+ 250x353mm
+ 257x364mm
+ 300x900mm
+ 30x40in
+ 324x458mm
+ 353x500mm
+ 364x515mm
+ 458x648mm
+ 500x707mm
+ 515x728mm
+ 648x917mm
+ 707x1000mm
+ 917x1297mm
+ 98x148mm
+Credit Card
+ISOA0
+ISOA1
+Japan You 6 Envelope
+North America 4x 6
+North America 5x 7
+North America 8x 10

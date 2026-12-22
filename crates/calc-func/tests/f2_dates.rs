@@ -1,8 +1,8 @@
 //! F2 (dc-ip6): the date and time functions, the number-format functions (TEXT, VALUE, FIXED,
 //! DOLLAR, NUMBERVALUE), the host-fact functions, ADDRESS, the database functions and the other
 //! text functions, called through `calc_func::invoke` in a calculation environment. Expected
-//! values are Excel's (16.0.20430 on this machine, Windows locale en-ZA with `.` and a space as
-//! separators; "Excel:" rows read ad hoc through COM), Microsoft's documented examples, or
+//! values are Excel's (16.0.20430 on this machine, Windows region en-ZA but with `.` and a space as
+//! separators, not its own decimal comma; "Excel:" rows read ad hoc through COM), Microsoft's documented examples, or
 //! OxFunc's tests (OxFunc 6fca3518, functions/).
 
 mod f1_support;
