@@ -3919,41 +3919,16 @@ impl Run<'_, '_> {
                 Ok(lifted_element(self.lifted_selection(target, value)))
     }
 
-    /// Direct calls retain the same argument/capture frame until their body completes.
+    /// Direct calls retain the same argument/capture frame until their body completes. This frame
+    /// nests once per level of recursion, so the call's start and end are out of line.
     fn invoke_slice(
         &mut self,
         argc: usize,
         pending: &mut Option<Box<PendingBlock>>,
         remaining: &mut usize,
     ) -> Result<bool, EvalFault> {
-        if pending.is_none() {
-            let start = self.stack.len() - argc;
-            // The callee and the arguments move into the call's own frame, whose instructions, or
-            // the function it calls, wait inside that frame. Called with a count of arguments its
-            // entry does not take (too few, too many, an incomplete group), a function value gives
-            // itself back, uncalled, whatever the arguments are (Excel 16.0.20625, sweep280
-            // lookup r13 B-ifs, F-arity, G-arity: `=LET(f,IFS,f(TRUE,1,FALSE))`,
-            // `=LET(f,SWITCH,f(1))` and `=LET(f,ABS,f(1,2))` show #CALC!, the cell of a function
-            // value, ISERROR FALSE and TYPE 128; `=LET(f,ABS,g,f(1/0,2),g(-4))` is 4,
-            // `=LET(f,ROUND,g,f(1),g(2.5,0))` 3, `=LET(f,PI,g,f(1),g())` pi and
-            // `=MAP({-1;-2},LET(f,ABS,f(1,2)))` spills 1, 2).
-            let arguments: Vec<CalcValue> = self.stack.drain(start..).collect();
-            let callee = self.stack.pop().expect("callee");
-            if Closure::of(&callee).is_some() && arguments.iter().any(given_on_as_one_value) {
-                let faces = LambdaFaces { callee, arguments, shown: None };
-                if let Some(value) = self.next_face(faces, None, pending)? {
-                    self.stack.push(value);
-                    return Ok(true);
-                }
-            } else {
-                match self.prepare_closure(&callee, arguments)? {
-                    ClosureCall::Value(value) => {
-                        self.stack.push(value);
-                        return Ok(true);
-                    }
-                    ClosureCall::Block(call) => *pending = Some(call),
-                }
-            }
+        if pending.is_none() && self.invoke_start(argc, pending)? {
+            return Ok(true);
         }
         loop {
             let call = pending.as_mut().expect("retained block frame");
@@ -3966,19 +3941,60 @@ impl Run<'_, '_> {
                 pending.as_mut().expect("the waiting frame").faces = faces;
                 return Ok(false);
             }
-            let value = self.stack.pop().expect("the call's result");
-            let Some(faces) = faces else {
-                // A LAMBDA's answer is worked out ([`CalcValue::worked_out`]; sweep280 lookup r14
-                // H-one: OFFSET's height `LAMBDA(x,x)(1)` is no 1 written, while `LET(h,1,h)` is),
-                // and a function's is marked by its call ([`Run::complete_call`]).
-                self.stack.push(if function { value } else { value.worked_out() });
-                return Ok(true);
-            };
-            if let Some(value) = self.next_face(*faces, Some(value), pending)? {
-                self.stack.push(value);
+            if self.invoke_end(function, faces, pending)? {
                 return Ok(true);
             }
         }
+    }
+
+    /// Takes the callee and `argc` arguments off the stack. True when the call's value is on the
+    /// stack already; otherwise the frame to run is in `pending`.
+    #[inline(never)]
+    fn invoke_start(&mut self, argc: usize, pending: &mut Option<Box<PendingBlock>>) -> Result<bool, EvalFault> {
+        let start = self.stack.len() - argc;
+        // The callee and the arguments move into the call's own frame, whose instructions, or
+        // the function it calls, wait inside that frame. Called with a count of arguments its
+        // entry does not take (too few, too many, an incomplete group), a function value gives
+        // itself back, uncalled, whatever the arguments are (Excel 16.0.20625, sweep280
+        // lookup r13 B-ifs, F-arity, G-arity: `=LET(f,IFS,f(TRUE,1,FALSE))`,
+        // `=LET(f,SWITCH,f(1))` and `=LET(f,ABS,f(1,2))` show #CALC!, the cell of a function
+        // value, ISERROR FALSE and TYPE 128; `=LET(f,ABS,g,f(1/0,2),g(-4))` is 4,
+        // `=LET(f,ROUND,g,f(1),g(2.5,0))` 3, `=LET(f,PI,g,f(1),g())` pi and
+        // `=MAP({-1;-2},LET(f,ABS,f(1,2)))` spills 1, 2).
+        let arguments: Vec<CalcValue> = self.stack.drain(start..).collect();
+        let callee = self.stack.pop().expect("callee");
+        let value = if Closure::of(&callee).is_some() && arguments.iter().any(given_on_as_one_value) {
+            self.next_face(LambdaFaces { callee, arguments, shown: None }, None, pending)?
+        } else {
+            match self.prepare_closure(&callee, arguments)? {
+                ClosureCall::Value(value) => Some(value),
+                ClosureCall::Block(call) => {
+                    *pending = Some(call);
+                    None
+                }
+            }
+        };
+        Ok(value.map(|value| self.stack.push(value)).is_some())
+    }
+
+    /// The end of a run whose answer is on the stack: true when it is the call's value, false when
+    /// another run over the same arguments is in `pending`.
+    #[inline(never)]
+    fn invoke_end(
+        &mut self,
+        function: bool,
+        faces: Option<Box<LambdaFaces>>,
+        pending: &mut Option<Box<PendingBlock>>,
+    ) -> Result<bool, EvalFault> {
+        let value = self.stack.pop().expect("the call's result");
+        let value = match faces {
+            Some(faces) => self.next_face(*faces, Some(value), pending)?,
+            // A LAMBDA's answer is worked out ([`CalcValue::worked_out`]; sweep280 lookup r14
+            // H-one: OFFSET's height `LAMBDA(x,x)(1)` is no 1 written, while `LET(h,1,h)` is),
+            // and a function's is marked by its call ([`Run::complete_call`]).
+            None => Some(if function { value } else { value.worked_out() }),
+        };
+        Ok(value.map(|value| self.stack.push(value)).is_some())
     }
 
     /// A LAMBDA called on an array given on as one value is worked out as a function that returns
