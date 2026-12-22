@@ -1,11 +1,12 @@
 //! The `suggestions` and `chat` blocks. Both offer changes as proposals: a card shows what the workbook's own
-//! preview says, and nothing is written before the person accepts it. No outside service is asked anything.
+//! preview says, and nothing is written before the person accepts it. No outside service is asked anything. The
+//! person can let an agent of their own in to the workbook; chat then goes to it, and its proposals come here.
 use crate::{Live, Seam, Session, refusal_text};
 use calc_skin::address::{address, quoted_sheet};
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::{
-    Batch, Budget, Change, DependencyDirection, DependencyGrouping, Evidence, Interest, ModelPropertyDiff, Preview, PreviewDepth,
-    RawValue, Refusal, SourceRef, Stamp, WorkbookId, query,
+    AgentChat, AgentDoor, Batch, Budget, Change, ChatProposal, DependencyDirection, DependencyGrouping, Evidence, Interest, ModelPropertyDiff, Preview, PreviewDepth,
+    Operation, ProposalStatus, RawValue, Refusal, SourceRef, Stamp, WorkbookId, query,
 };
 use dna_skin_runtime::assistant::{self, EXAMPLES, Facts, Offer, Place, Reading};
 use dna_skin_runtime::blocks::{BlockFocus, BlockSpec, Region};
@@ -26,6 +27,8 @@ struct Conversation {
     workbook: RwSignal<Option<WorkbookId>>,
     lines: RwSignal<Vec<Line>>,
     dismissed: RwSignal<BTreeSet<String>>,
+    /// The last line taken from the workbook's own conversation, which holds what an agent and the person said.
+    heard: RwSignal<u64>,
 }
 
 #[derive(Clone)]
@@ -33,7 +36,14 @@ struct Line {
     id: usize,
     person: bool,
     text: String,
-    proposal: Option<(Offer, RwSignal<Fate>)>,
+    proposal: Option<(Source, RwSignal<Fate>)>,
+}
+
+/// Where a proposal comes from: this page, or an agent whose proposal the workbook holds.
+#[derive(Clone)]
+enum Source {
+    Page(Offer),
+    Agent(ChatProposal),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -55,15 +65,29 @@ impl Conversation {
                 held.workbook.set(workbook);
                 held.lines.set(Vec::new());
                 held.dismissed.set(BTreeSet::new());
+                held.heard.set(0);
             }
         });
         held
     }
 
     fn add(self, person: bool, text: impl Into<String>, offer: Option<Offer>) {
+        self.push(person, text.into(), offer.map(Source::Page));
+    }
+
+    fn push(self, person: bool, text: String, source: Option<Source>) {
         self.lines.update(|lines| lines.push(Line {
-            id: lines.len(), person, text: text.into(), proposal: offer.map(|offer| (offer, RwSignal::new(Fate::Open))),
+            id: lines.len(), person, text, proposal: source.map(|source| (source, RwSignal::new(Fate::Open))),
         }));
+    }
+
+    /// Takes in what is new in the workbook's own conversation.
+    fn hear(self, chat: &AgentChat) {
+        let heard = self.heard.get_untracked();
+        for line in chat.lines.iter().filter(|line| line.number > heard) {
+            self.push(line.agent.is_none(), line.text.clone(), line.proposal.clone().map(Source::Agent));
+            self.heard.set(line.number);
+        }
     }
 
     /// The last proposal that waits for an answer.
@@ -191,7 +215,7 @@ fn suggestion(session: Session, conversation: Conversation, opened: RwSignal<Opt
                 }>{title.clone()}</button>
             <small>{offer.why.clone()}</small>
             {move || if open.get() {
-                proposal(session, offer.clone(), fate).into_any()
+                proposal(session, Source::Page(offer.clone()), fate).into_any()
             } else if points {
                 let dismiss = dismiss.clone();
                 view! { <button type="button" class="dna-quiet" on:click=move |_| dismiss()>"Dismiss"</button> }.into_any()
@@ -215,19 +239,32 @@ fn batch(offer: &Offer, base: &Stamp) -> Batch {
 }
 
 /// One proposal: what it writes and what results change, for the workbook as it is now.
-fn proposal(session: Session, offer: Offer, fate: RwSignal<Fate>) -> impl IntoView {
+fn proposal(session: Session, source: Source, fate: RwSignal<Fate>) -> impl IntoView {
     let now = Memo::new(move |_| session.stamp().map(|stamp| (stamp.workbook, stamp.model)));
     let seen = RwSignal::new(None::<Result<Preview, Refusal>>);
     let ticket = StoredValue::new(0u32);
     Effect::new({
-        let offer = offer.clone();
+        let source = source.clone();
         move |_| {
             now.track();
             let Some(stamp) = untrack(|| session.stamp()).filter(|_| matches!(fate.get_untracked(), Fate::Open | Fate::Wanted)) else { return };
             ticket.update_value(|ticket| *ticket += 1);
             let asked = ticket.get_value();
-            session.preview_batch(batch(&offer, &stamp), PreviewDepth::WithEffects { budget: BUDGET }, move |result| {
-                if ticket.try_get_value() == Some(asked) {
+            let mine = move || ticket.try_get_value() == Some(asked);
+            let again = source.clone();
+            look(session, &source, &stamp.clone(), PreviewDepth::WithEffects { budget: BUDGET }, move |result| {
+                // Some results can only be known by writing: those of a workbook with RAND, for one.
+                let unknown = matches!(&result, Ok(preview)
+                    if matches!(preview.refusal, Some(Refusal::NotModelled { .. } | Refusal::OverBudget { .. })));
+                if !mine() {
+                } else if unknown {
+                    look(session, &again, &stamp, PreviewDepth::WritesOnly, move |result| if mine() {
+                        seen.set(Some(result.map(|mut preview| {
+                            preview.warnings.push("The results show after you accept.".into());
+                            preview
+                        })));
+                    });
+                } else {
                     seen.set(Some(result));
                 }
             });
@@ -244,7 +281,13 @@ fn proposal(session: Session, offer: Offer, fate: RwSignal<Fate>) -> impl IntoVi
         let Some(base) = seen.with_untracked(|seen| seen.as_ref()?.as_ref().ok().map(|preview| preview.base.clone())) else { return };
         if ready.get_untracked() {
             fate.set(Fate::Open);
-            session.submit_then(batch(&offer, &base), move || { let _ = fate.try_set(Fate::Accepted); });
+            match &source {
+                Source::Page(offer) => session.submit_then(batch(offer, &base), move || { let _ = fate.try_set(Fate::Accepted); }),
+                Source::Agent(proposal) => decide(session, proposal, true, move |result| match result {
+                    Ok(_) => { let _ = fate.try_set(Fate::Accepted); }
+                    Err(reason) => { let _ = seen.try_set(Some(Err(reason))); }
+                }),
+            }
         }
     };
     Effect::new({
@@ -264,6 +307,25 @@ fn proposal(session: Session, offer: Offer, fate: RwSignal<Fate>) -> impl IntoVi
             </div>
         </div>
     }
+}
+
+fn pending(proposal: &ChatProposal) -> Vec<calc_skin::UnitId> {
+    proposal.units.iter().filter(|(_, status)| *status == ProposalStatus::Pending).map(|(unit, _)| unit.clone()).collect()
+}
+
+fn look(
+    session: Session, source: &Source, base: &Stamp, depth: PreviewDepth, complete: impl FnOnce(Result<Preview, Refusal>) + 'static,
+) {
+    match source {
+        Source::Page(offer) => session.preview_batch(batch(offer, base), depth, complete),
+        Source::Agent(proposal) => session.preview_proposal(proposal.id.clone(), pending(proposal), depth, complete),
+    }
+}
+
+fn decide(session: Session, proposal: &ChatProposal, accept: bool, complete: impl FnOnce(Result<Stamp, Refusal>) + 'static) {
+    let units = pending(proposal);
+    let (accept, reject) = if accept { (units, Vec::new()) } else { (Vec::new(), units) };
+    session.decide_proposal(proposal.id.clone(), accept, reject, complete);
 }
 
 fn place_of(session: Session, at: Key) -> String {
@@ -324,13 +386,13 @@ fn property_text(property: ModelPropertyDiff) -> String {
     }
 }
 
-fn answer(session: Session, conversation: Conversation, text: String) {
+fn answer(session: Session, conversation: Conversation, agent: &AgentChat, text: String) {
     let text = text.trim().to_owned();
     if text.is_empty() {
         return;
     }
-    conversation.add(true, text.clone(), None);
     let Some(active) = untrack(|| session.active()) else {
+        conversation.add(true, text, None);
         return conversation.add(false, "Select a worksheet cell first.", None);
     };
     let selected = match untrack(|| session.selection()).map(|selection| selection.target) {
@@ -343,7 +405,15 @@ fn answer(session: Session, conversation: Conversation, text: String) {
         Some(waiting) => waiting.set(fate),
         None => conversation.add(false, words, None),
     };
-    match assistant::read(&text, Place { selected, sheets: &sheets }) {
+    let reading = assistant::read(&text, Place { selected, sheets: &sheets });
+    // An agent that is here gets what the person says, except the few words that are about this page.
+    if agent.agent.is_some() && matches!(reading, Reading::Offer(_) | Reading::Unread) {
+        return session.operate_then(Operation::Say { text }, None, move |result| if let Err(reason) = result {
+            conversation.add(false, refusal_text(reason), None);
+        });
+    }
+    conversation.add(true, text, None);
+    match reading {
         Reading::Offer(offer) => conversation.add(false, offer.title.clone(), Some(offer)),
         Reading::GoTo(at) => {
             session.select_cell(at);
@@ -355,18 +425,27 @@ fn answer(session: Session, conversation: Conversation, text: String) {
         },
         Reading::Accept => decide(Fate::Wanted, "No proposal is waiting."),
         Reading::Reject => decide(Fate::Dismissed, "No proposal is waiting."),
-        Reading::Unread => conversation.add(
-            false, format!("No agent is connected, so only plain instructions are read. For example: {}.", EXAMPLES.join("; ")), None,
-        ),
+        Reading::Unread => {
+            let connect = if agent.door == AgentDoor::Closed { " Connect your agent for anything else." } else { "" };
+            let examples = EXAMPLES.join("; ");
+            conversation.add(false, format!("No agent is connected, so only plain instructions are read. For example: {examples}.{connect}"), None);
+        }
     }
 }
 
 fn chat(session: Session, label: String) -> impl IntoView {
     let conversation = Conversation::of(session);
     let draft = RwSignal::new(String::new());
+    let following = session.following_with_budget::<query::AgentChatOf>(BUDGET);
+    let agent = Memo::new(move |before: Option<&AgentChat>| match following.at(Some(query::AgentChatOf {})) {
+        Live::Ready(answer) => answer.body,
+        Live::Refused(_) => AgentChat::default(),
+        _ => before.cloned().unwrap_or_default(),
+    });
+    Effect::new(move |_| agent.with(|agent| conversation.hear(agent)));
     let say = move |text: String| {
         draft.set(String::new());
-        answer(session, conversation, text);
+        answer(session, conversation, &agent.get_untracked(), text);
     };
     let name = label.clone();
     let microphone = speech::Microphone::new(draft, move |heard| say(assistant::written(&heard)));
@@ -374,22 +453,13 @@ fn chat(session: Session, label: String) -> impl IntoView {
         <section class="dna-page-card dna-assistant" data-dnacalc="chat" aria-label=name
             data-state=move || if microphone.listening() { "listening" } else { "ready" }>
             <h2>{label}</h2>
+            {door(session, agent)}
             <div class="dna-chat-log"><ol role="log" data-dnacalc="chat-log">
                 <For each=move || conversation.lines.get() key=|line| line.id
                     children=move |line| view! {
                         <li data-by=if line.person { "person" } else { "assistant" }>
                             <p>{line.text.clone()}</p>
-                            {line.proposal.map(|(offer, fate)| {
-                                let done = Memo::new(move |_| match fate.get() {
-                                    Fate::Open | Fate::Wanted => None,
-                                    Fate::Accepted => Some("Accepted"),
-                                    Fate::Dismissed => Some("Dismissed"),
-                                });
-                                move || match done.get() {
-                                    Some(done) => view! { <small>{done}</small> }.into_any(),
-                                    None => proposal(session, offer.clone(), fate).into_any(),
-                                }
-                            })}
+                            {line.proposal.map(|(source, fate)| offered(session, agent, source, fate))}
                         </li>
                     }/>
             </ol></div>
@@ -404,5 +474,67 @@ fn chat(session: Session, label: String) -> impl IntoView {
                 {microphone.button()}
             </form>
         </section>
+    }
+}
+
+/// A proposal in the conversation until it is decided, and then what became of it.
+fn offered(session: Session, agent: Memo<AgentChat>, source: Source, fate: RwSignal<Fate>) -> impl IntoView {
+    if let Source::Agent(proposal) = source.clone() {
+        // It can also be decided in the proposal review.
+        let id = proposal.id.clone();
+        Effect::new(move |_| {
+            let units = agent.with(|agent| {
+                agent.lines.iter().filter_map(|line| line.proposal.as_ref()).find(|proposal| proposal.id == id).map(|proposal| proposal.units.clone())
+            });
+            let Some(units) = units.filter(|units| units.iter().all(|(_, status)| *status != ProposalStatus::Pending)) else { return };
+            let accepted = units.iter().any(|(_, status)| *status == ProposalStatus::Accepted);
+            fate.set(if accepted { Fate::Accepted } else { Fate::Dismissed });
+        });
+        Effect::new(move |_| if fate.get() == Fate::Dismissed && !pending(&proposal).is_empty() {
+            let decided = agent.with_untracked(|agent| agent.lines.iter().filter_map(|line| line.proposal.as_ref())
+                .any(|own| own.id == proposal.id && pending(own).is_empty()));
+            if !decided {
+                decide(session, &proposal, false, |_| {});
+            }
+        });
+    }
+    let done = Memo::new(move |_| match fate.get() {
+        Fate::Open | Fate::Wanted => None,
+        Fate::Accepted => Some("Accepted"),
+        Fate::Dismissed => Some("Dismissed"),
+    });
+    move || match done.get() {
+        Some(done) => view! { <small>{done}</small> }.into_any(),
+        None => proposal(session, source.clone(), fate).into_any(),
+    }
+}
+
+/// Lets the person's own agent in to this workbook, and says whether it is there.
+fn door(session: Session, agent: Memo<AgentChat>) -> impl IntoView {
+    let admit = move |admit: bool| session.operate(Operation::AdmitAgent { admit }, None);
+    let open = Memo::new(move |_| agent.with(|agent| agent.door.clone()));
+    let presence = move || agent.with(|agent| match &agent.agent {
+        None => "Waiting for your agent. Give this address to it as an MCP server.".to_owned(),
+        Some(name) if agent.listening => format!("{name} is connected and listening."),
+        Some(name) => format!("{name} is connected. It is working, or has stopped listening."),
+    });
+    view! {
+        <div class="dna-agent-door" data-dnacalc="agent-door">
+            {move || match open.get() {
+                AgentDoor::Unavailable => view! {
+                    <small>"Your own agent can join in the Windows app, or when DNA Calc runs on your computer with "<code>"dnacalc serve"</code>"."</small>
+                }.into_any(),
+                AgentDoor::Closed => view! {
+                    <button type="button" data-dnacalc="agent-connect" on:click=move |_| admit(true)>"Connect your agent"</button>
+                    <small>"It can read this whole workbook and offer changes. You accept each one."</small>
+                }.into_any(),
+                AgentDoor::Open { address } => view! {
+                    <p role="status" data-dnacalc="agent-presence">{presence}</p>
+                    <input type="text" readonly=true data-dnacalc="agent-address" aria-label="Address for your agent" prop:value=address
+                        on:focus=move |event| { let field: web_sys::HtmlInputElement = event_target(&event); field.select(); }/>
+                    <button type="button" data-dnacalc="agent-disconnect" on:click=move |_| admit(false)>"Disconnect"</button>
+                }.into_any(),
+            }}
+        </div>
     }
 }

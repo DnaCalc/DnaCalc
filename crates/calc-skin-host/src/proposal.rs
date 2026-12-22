@@ -97,6 +97,7 @@ pub(crate) fn offer(
             })
             .collect(),
     };
+    crate::agent::offered(state, agent, &id, &declaration.intent);
     state.proposals.insert(
         id,
         StagedProposal {
@@ -412,6 +413,7 @@ pub(crate) fn decide(
         }
     }
     if !accept.is_empty() || !reject.is_empty() {
+        crate::agent::decided(state, id, accept, reject);
         state.proposal_revision += 1;
     }
     if state.selection_moved() {

@@ -869,7 +869,7 @@ mod tests {
         assert_eq!((profile.id.as_str(), profile.locale.as_str()), ("excel-365-win-en-us", "en-US"));
         let resolved = profile.resolve();
         let tips = resolved.tips();
-        assert_eq!(tips.len(), 596);
+        assert_eq!(tips.len(), 631);
 
         // Bold is bound once, in its definition; the tip, the painted node and the Office ID all come from it.
         let bold = resolved.control("h-1").unwrap();

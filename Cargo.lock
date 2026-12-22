@@ -702,6 +702,8 @@ version = "0.1.0"
 dependencies = [
  "calc-macro-security",
  "calc-surrogate-wire",
+ "getrandom 0.4.3",
+ "httparse",
  "serde_json",
  "webview2-com",
  "windows",

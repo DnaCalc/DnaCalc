@@ -22470,6 +22470,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "window.__dnaProbe().view === 'custom.agentic' && !document.querySelector('.dna-ribbon, .dna-book-bars')")),
             Action::Wait(Check::Rendered("[data-cell=A1]", true)),
             Action::Wait(Check::Rendered("chat-entry", true)),
+            // This page is served by nobody who could let an agent in, and says so.
+            Action::Wait(Check::TextContains("agent-door", "dnacalc serve")),
             Action::Into("chat-entry", "make it better"),
             Action::Keys("chat-entry", "\u{e007}"),
             Action::Wait(Check::TextContains("chat-log", "No agent is connected")),
@@ -22510,10 +22512,16 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Into("chat-entry", "undo"),
             Action::Keys("chat-entry", "\u{e007}"),
             Action::Wait(Check::Text("[data-cell=B5]", "")),
+            Action::Wait(Check::Js("one Undo took one proposal back", "__dnaProbe().stamp.model === 6")),
+            // A result nobody can know beforehand does not stand in the way of accepting.
+            Action::Into("chat-entry", "set D1 to =RAND()"),
+            Action::Keys("chat-entry", "\u{e007}"),
+            Action::Wait(Check::TextContains("[data-dnacalc=proposal-card][data-ready=true]", "The results show after you accept.")),
+            Action::Click("[data-dnacalc=proposal-card][data-ready=true] [data-dnacalc=proposal-accept]"),
+            Action::Wait(Check::Js("the number is there", "/^0[.,]/.test(document.querySelector('[data-cell=D1]').textContent)")),
         ],
         checks: &[
             Check::Text("[data-cell=C4]", "69"),
-            Check::Js("one Undo took one proposal back", "__dnaProbe().stamp.model === 6"),
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
