@@ -27,7 +27,9 @@ use serde_json::{Map, Value, json};
 pub const USAGE: &str = "usage: cargo xtask skin-reference [--check | --write]";
 
 /// The crates the declarations are read from, nearest first.
-const CRATES: &[&str] = &["crates/calc-skin", "crates/calc-session-types", "crates/calc-syntax"];
+/// The runtime comes last: it holds the deployment document, and a name it shares with the contract is the
+/// contract's.
+const CRATES: &[&str] = &["crates/calc-skin", "crates/calc-session-types", "crates/calc-syntax", "apps/dna-skin-runtime"];
 const INSTALLATION: &str = "apps/dnacalc/data/installation.json";
 pub const GUIDE: &str = "docs/guide/skinning";
 pub const CATALOGUE: &str = "docs/guide/skinning/catalogue.json";
@@ -113,6 +115,17 @@ pub const KINDS: &[Kind] = &[
         root: "Page",
         file: "dna.page-1.schema.json",
         semantic: &[PARTS, BOUND],
+    },
+    Kind {
+        name: "dna.deployment/1",
+        root: "Deployment",
+        file: "dna.deployment-1.schema.json",
+        semantic: &[
+            "revision is not blank. A locked deployment has an arrangement.",
+            "arrangement: the rules of dna.arrangement/1, and each view it names is one of DNA Calc's own or one \
+             of bundled_views.",
+            "bundled_views: no ID twice, and each one passes every rule of dna.view/1 in this installation.",
+        ],
     },
 ];
 
@@ -899,7 +912,7 @@ pub fn reference(root: &Path) -> Result<Reference, String> {
     let mut listed = Vec::new();
     for (name, document) in &shipped {
         let Some(kind) = kind_named(document) else {
-            findings.push(format!("{name}: the schema member names none of the four kinds"));
+            findings.push(format!("{name}: the schema member names none of the kinds"));
             continue;
         };
         if let Some(schema) = schema_of(kind) {
@@ -907,7 +920,12 @@ pub fn reference(root: &Path) -> Result<Reference, String> {
                 findings.push(format!("{name}: the schema refuses it at {path}: {reason}"));
             }
         }
-        if let Err(faults) = dna_skin_runtime::skin::faults_in(&document.to_string(), installed.known()) {
+        let read = if kind.name == "dna.deployment/1" {
+            dna_skin_runtime::workspace::deployment_faults(&document.to_string(), installed.known()).map(|_| ())
+        } else {
+            dna_skin_runtime::skin::faults_in(&document.to_string(), installed.known()).map(|_| ())
+        };
+        if let Err(faults) = read {
             findings.extend(faults.iter().map(|fault| format!("{name}: the runtime refuses it at {fault}")));
         }
         let short = name.strip_prefix(GUIDE).unwrap_or(name).trim_start_matches('/').to_owned();

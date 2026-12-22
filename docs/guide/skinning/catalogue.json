@@ -675,6 +675,7 @@
     {"file":"examples/classic-and-app.dnaarrangement.json","schema":"dna.arrangement/1"},
     {"file":"examples/ledger.dnaview.json","schema":"dna.view/1"},
     {"file":"examples/loan-desk.dnaarrangement.json","schema":"dna.arrangement/1"},
+    {"file":"examples/loan-desk.dnadeployment.json","schema":"dna.deployment/1"},
     {"file":"examples/loan-desk.dnaview.json","schema":"dna.view/1"},
     {"file":"examples/loan-planner.dnapage.json","schema":"dna.page/1"},
     {"file":"examples/minimal/bridge.json","schema":"dna.view/1"},
@@ -779,6 +780,15 @@
       "semantic": [
         "Page parts: IDs are unique in the page, each component is an installed block that may sit in a page, its props fit the block's props schema, and its bindings are the block's slots, with every required slot bound to a source address that is not empty.",
         "bind: the anchor and the address of each binding name the same source in the workbook. This needs the workbook: `dnacalc skin validate <file> --workbook <book>`."
+      ]
+    },
+    {
+      "file": "schemas/dna.deployment-1.schema.json",
+      "schema": "dna.deployment/1",
+      "semantic": [
+        "revision is not blank. A locked deployment has an arrangement.",
+        "arrangement: the rules of dna.arrangement/1, and each view it names is one of DNA Calc's own or one of bundled_views.",
+        "bundled_views: no ID twice, and each one passes every rule of dna.view/1 in this installation."
       ]
     }
   ]
