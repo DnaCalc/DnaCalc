@@ -673,12 +673,14 @@ pub fn prepare_paste_oriented(
 }
 
 /// Prepare a Fill Handle drag, with the default copy or series behavior inverted by Control.
+/// `lists` are the user's own fill lists, which come after the built-in days and months.
 pub fn prepare_fill_handle(
     host: &HostState,
     from: GridArea,
     to: GridArea,
     down: bool,
     invert_series: bool,
+    lists: &[Vec<String>],
 ) -> Result<PastePlan, String> {
     let source = PasteSource::Fill {
         from,
@@ -692,6 +694,7 @@ pub fn prepare_fill_handle(
     };
     let mode = FillMode {
         modifier,
+        lists,
         ..FillMode::default()
     };
     prepare_paste_plan(host, source, to, PasteMode::All, false, mode)
@@ -704,8 +707,12 @@ pub fn prepare_fill_handle_choice(
     to: GridArea,
     down: bool,
     choice: FillHandleChoice,
+    lists: &[Vec<String>],
 ) -> Result<PastePlan, String> {
-    let default = FillMode::default();
+    let default = FillMode {
+        lists,
+        ..FillMode::default()
+    };
     let (series, mode) = match choice {
         FillHandleChoice::Copy => (false, default),
         FillHandleChoice::Series => (
@@ -751,7 +758,7 @@ fn prepare_paste_plan(
     to: GridArea,
     mode: PasteMode,
     transpose: bool,
-    fill_mode: FillMode,
+    fill_mode: FillMode<'_>,
 ) -> Result<PastePlan, String> {
     let flash = matches!(&source, PasteSource::FlashFill);
     let mode = match &source {

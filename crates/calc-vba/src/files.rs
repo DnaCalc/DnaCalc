@@ -39,6 +39,11 @@ pub fn native_vba_clock() -> impl Fn() -> Option<f64> {
     }
 }
 
+/// The date that text stands for when VBA converts it (a 1900-system serial), as `CDate` does.
+pub fn date_from_text(text: &str) -> Option<f64> {
+    crate::runtime::coerce_argument(Variant::from_string(text), &calcvba_oxir::OxTy::Date).ok()?.as_date_f64()
+}
+
 thread_local! {
     static LOCAL_CLOCK: Cell<Option<fn() -> f64>> = const { Cell::new(None) };
 }

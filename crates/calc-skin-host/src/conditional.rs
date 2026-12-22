@@ -229,8 +229,9 @@ pub(crate) fn prepare(
         .map(address::local_area)
         .collect::<Vec<_>>()
         .join(" ");
+    let first = |change| ConditionalChange::First(Box::new(change));
     if let Some(rule) = visual(&rule.test) {
-        let change = ConditionalChange::Visual { applies, rule };
+        let change = first(ConditionalChange::Visual { applies, rule });
         return Ok((prepare_change(state, sheet, revision, None, change)?, areas));
     }
     let (mut rank, mut percentage) = (0, false);
@@ -276,7 +277,7 @@ pub(crate) fn prepare(
             unreachable!("a visual rule")
         }
     };
-    let change = ConditionalChange::Condition {
+    let change = first(ConditionalChange::Condition {
         kind: kind.into(),
         applies,
         color: rule.fill_rgb.clone().unwrap_or_default(),
@@ -286,7 +287,7 @@ pub(crate) fn prepare(
         percent: percentage,
         format: Box::new(differential(&rule.look)?),
         stop: rule.stop_if_true,
-    };
+    });
     Ok((prepare_change(state, sheet, revision, None, change)?, areas))
 }
 

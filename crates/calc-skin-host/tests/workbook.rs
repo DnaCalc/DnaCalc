@@ -5300,6 +5300,277 @@ fn conditional_formats_dress_the_cells_as_excel_shows_them() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_yqcp1__rows_are_filtered_by_an_icon_and_put_on_top_by_icon_or_color() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let stamp = || {
+        operator
+            .ask(query::Summary.request(), BUDGET)
+            .unwrap()
+            .stamp
+    };
+    let next = std::cell::Cell::new(1);
+    let commit = |change| {
+        next.set(next.get() + 1);
+        operator
+            .commit(revised(next.get(), stamp(), change))
+            .map(|_| ())
+    };
+    let entries = [
+        ("Name", "Size"),
+        ("a", "9"),
+        ("b", "1"),
+        ("c", "5"),
+        ("d", "8"),
+        ("e", "2"),
+    ];
+    operator
+        .commit(batch(
+            1,
+            entries
+                .iter()
+                .zip(1..)
+                .flat_map(|((name, size), row)| [enter(at(row, 1), name), enter(at(row, 2), size)])
+                .collect(),
+        ))
+        .unwrap();
+    let names = || {
+        (2..=6)
+            .map(|row| {
+                query::Formula::decode(
+                    operator
+                        .ask(query::Formula { at: at(row, 1) }.request(), BUDGET)
+                        .unwrap(),
+                )
+                .unwrap()
+                .body
+                .input
+            })
+            .collect::<String>()
+    };
+    let rule = |first, last, test, fill: Option<&str>| ModelChange::AddConditionalRule {
+        sheet,
+        rule: Box::new(calc_skin::NewConditionalRule {
+            areas: vec![Area(at(first, 2), at(last, 2))],
+            test,
+            fill_rgb: fill.map(str::to_owned),
+            stop_if_true: false,
+            look: Default::default(),
+        }),
+    };
+    commit(rule(
+        2,
+        6,
+        ConditionalTest::IconSet {
+            set: "3Arrows".into(),
+            reverse: false,
+            icon_only: false,
+        },
+        None,
+    ))
+    .unwrap();
+
+    // c has the middle arrow alone; a and d the arrow up.
+    commit(ModelChange::SortOnTop {
+        selected: Area(at(4, 2), at(4, 2)),
+        at: at(4, 2),
+        by: CellFilter::Icon,
+    })
+    .unwrap();
+    assert_eq!(names(), "cabde");
+    commit(ModelChange::SortOnTop {
+        selected: Area(at(2, 1), at(6, 2)),
+        at: at(3, 2),
+        by: CellFilter::Icon,
+    })
+    .unwrap();
+    assert_eq!(names(), "adcbe");
+    assert!(
+        commit(ModelChange::SortOnTop {
+            selected: Area(at(2, 1), at(6, 2)),
+            at: at(3, 1),
+            by: CellFilter::Icon
+        })
+        .is_err()
+    );
+
+    // A rule's own color counts as the cell's color.
+    commit(rule(
+        2,
+        6,
+        ConditionalTest::Ranked {
+            bottom: true,
+            count: 2,
+            percent: false,
+        },
+        Some("FFC7CE"),
+    ))
+    .unwrap();
+    commit(ModelChange::SortOnTop {
+        selected: Area(at(6, 2), at(6, 2)),
+        at: at(6, 2),
+        by: CellFilter::Fill,
+    })
+    .unwrap();
+    assert_eq!(names(), "beadc");
+
+    commit(ModelChange::FilterByCell {
+        at: at(4, 2),
+        by: CellFilter::Icon,
+    })
+    .unwrap();
+    let shown = |bytes: &[u8]| {
+        let book = HostSession::open(
+            Arc::new(MemorySource::new(bytes.to_vec())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap();
+        let sheet = book.host().sheets()[0].id();
+        let filter = book
+            .host()
+            .model()
+            .definitions()
+            .auto_filter(sheet)
+            .cloned()
+            .unwrap();
+        assert!(!filter.unsupported);
+        (
+            filter.filtered_rows.into_iter().collect::<Vec<_>>(),
+            format!("{:?}", filter.columns),
+        )
+    };
+    let mut bytes = Vec::new();
+    host.with_session(SelectionCause::Open, |session| {
+        session
+            .save(&calc_host::SavePolicy::default(), &mut bytes)
+            .unwrap()
+    });
+    let (rows, criteria) = shown(&bytes);
+    assert_eq!(rows, [2, 3, 6]);
+    assert_eq!(criteria, r#"{2: Icon { set: "3Arrows", index: Some(2) }}"#);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_yqcp1__the_fill_handle_continues_the_users_own_lists() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let stamp = || {
+        operator
+            .ask(query::Summary.request(), BUDGET)
+            .unwrap()
+            .stamp
+    };
+    let entries = [
+        (1, "North"),
+        (2, "Mon"),
+        (3, "South"),
+        (4, "Mon"),
+        (5, "north"),
+    ];
+    operator
+        .commit(batch(
+            1,
+            entries
+                .iter()
+                .map(|(row, text)| enter(at(*row, 1), text))
+                .chain([enter(at(3, 2), "West"), enter(at(4, 2), "Late")])
+                .collect(),
+        ))
+        .unwrap();
+    let lists: Vec<Vec<String>> = [
+        &["North", "South", "East", "West"][..],
+        &["Mon", "Late", "Night"],
+    ]
+    .iter()
+    .map(|list| list.iter().map(|word| (*word).to_owned()).collect())
+    .collect();
+    let mut id = 1;
+    let mut fill =
+        |row, seeds, lists: &[Vec<String>], choice: Option<calc_skin::FillHandleChoice>| {
+            id += 1;
+            let (from, to) = (
+                Area(at(row, 1), at(row, seeds)),
+                Area(at(row, seeds + 1), at(row, seeds + 3)),
+            );
+            let lists = lists.to_vec();
+            operator
+                .commit(revised(
+                    id,
+                    stamp(),
+                    match choice {
+                        Some(choice) => ModelChange::ExtendFillWithChoice {
+                            from,
+                            to,
+                            choice,
+                            lists,
+                        },
+                        None => ModelChange::ExtendFill {
+                            from,
+                            to,
+                            invert_series: false,
+                            lists,
+                        },
+                    },
+                ))
+                .unwrap();
+            (1..=3)
+                .map(|step| {
+                    query::Formula::decode(
+                        operator
+                            .ask(
+                                query::Formula {
+                                    at: at(row, seeds + step),
+                                }
+                                .request(),
+                                BUDGET,
+                            )
+                            .unwrap(),
+                    )
+                    .unwrap()
+                    .body
+                    .input
+                })
+                .collect::<Vec<_>>()
+        };
+    assert_eq!(fill(1, 1, &lists, None), ["South", "East", "West"]);
+    assert_eq!(
+        fill(2, 1, &lists, None),
+        ["Tue", "Wed", "Thu"],
+        "one seed: the built-in list is first"
+    );
+    assert_eq!(
+        fill(3, 2, &lists, None),
+        ["South", "West", "South"],
+        "South and West are two apart"
+    );
+    assert_eq!(
+        fill(4, 2, &lists, None),
+        ["Night", "Mon", "Late"],
+        "only the own list holds both seeds"
+    );
+    assert_eq!(fill(5, 1, &lists, None), ["north", "north", "north"]);
+    assert_eq!(fill(1, 1, &[], None), ["North", "North", "North"]);
+    assert_eq!(
+        fill(1, 1, &lists, Some(calc_skin::FillHandleChoice::Copy)),
+        ["North", "North", "North"]
+    );
+    assert_eq!(
+        fill(
+            1,
+            1,
+            &lists,
+            Some(calc_skin::FillHandleChoice::WithoutFormatting)
+        ),
+        ["South", "East", "West"]
+    );
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn fill_handle_uses_the_adjacent_seed_rectangle_and_undoes_once() {
     let (host, sheet) = workbook();
     let operator = port(&host);
@@ -5308,11 +5579,19 @@ fn fill_handle_uses_the_adjacent_seed_rectangle_and_undoes_once() {
     let from = Area(at(2), at(3));
     operator.commit(batch(1, vec![enter(at(2), "3"), enter(at(3), "5")])).unwrap();
     let original = stamp();
-    assert!(matches!(operator.commit(revised(2, original, ModelChange::ExtendFill {
-        from,
-        to: Area(at(5), at(6)),
-        invert_series: false,
-    })), Err(Refusal::Invalid { .. })));
+    assert!(matches!(
+        operator.commit(revised(
+            2,
+            original,
+            ModelChange::ExtendFill {
+                from,
+                to: Area(at(5), at(6)),
+                invert_series: false,
+                lists: Vec::new()
+            }
+        )),
+        Err(Refusal::Invalid { .. })
+    ));
     assert_eq!(stamp().model, original.model);
 
     let original_fill: ModelChange = serde_json::from_value(serde_json::json!({
@@ -5325,16 +5604,48 @@ fn fill_handle_uses_the_adjacent_seed_rectangle_and_undoes_once() {
     operator.run(Operation::Undo).unwrap();
     assert_eq!(cells(), [(at(2), "3".into()), (at(3), "5".into())]);
 
-    operator.commit(revised(4, stamp(), ModelChange::ExtendFill {
-        from, to: Area(at(1), at(1)), invert_series: true,
-    })).unwrap();
-    assert_eq!(cells(), [(at(1), "5".into()), (at(2), "3".into()), (at(3), "5".into())]);
+    operator
+        .commit(revised(
+            4,
+            stamp(),
+            ModelChange::ExtendFill {
+                from,
+                to: Area(at(1), at(1)),
+                invert_series: true,
+                lists: Vec::new(),
+            },
+        ))
+        .unwrap();
+    assert_eq!(
+        cells(),
+        [
+            (at(1), "5".into()),
+            (at(2), "3".into()),
+            (at(3), "5".into())
+        ]
+    );
     operator.run(Operation::Undo).unwrap();
 
-    operator.commit(revised(5, stamp(), ModelChange::ExtendFill {
-        from: Area(at(2), at(2)), to: Area(at(1), at(1)), invert_series: true,
-    })).unwrap();
-    assert_eq!(cells(), [(at(1), "2".into()), (at(2), "3".into()), (at(3), "5".into())]);
+    operator
+        .commit(revised(
+            5,
+            stamp(),
+            ModelChange::ExtendFill {
+                from: Area(at(2), at(2)),
+                to: Area(at(1), at(1)),
+                invert_series: true,
+                lists: Vec::new(),
+            },
+        ))
+        .unwrap();
+    assert_eq!(
+        cells(),
+        [
+            (at(1), "2".into()),
+            (at(2), "3".into()),
+            (at(3), "5".into())
+        ]
+    );
     operator.run(Operation::Undo).unwrap();
     assert_eq!(cells(), [(at(2), "3".into()), (at(3), "5".into())]);
 }

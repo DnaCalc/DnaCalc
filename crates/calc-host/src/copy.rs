@@ -237,24 +237,28 @@ pub(crate) enum FillSeriesModifier {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct FillMode {
+pub(crate) struct FillMode<'a> {
     pub(crate) paste: PasteMode,
     pub(crate) modifier: FillSeriesModifier,
+    /// The user's own fill lists.
+    pub(crate) lists: &'a [Vec<String>],
 }
 
-impl Default for FillMode {
+impl Default for FillMode<'_> {
     fn default() -> Self {
         Self {
             paste: PasteMode::All,
             modifier: FillSeriesModifier::Default,
+            lists: &[],
         }
     }
 }
 
 #[derive(Clone, Copy)]
-struct FillSeries {
+struct FillSeries<'a> {
     down: bool,
     modifier: FillSeriesModifier,
+    lists: &'a [Vec<String>],
 }
 
 /// A clipboard rectangle, with optional compact axes for aligned nonadjacent cells.
@@ -669,6 +673,7 @@ impl CopySnapshot {
             series.map(|down| FillSeries {
                 down,
                 modifier: FillSeriesModifier::Default,
+                lists: &[],
             }),
             false,
             transpose,
@@ -693,7 +698,7 @@ impl CopySnapshot {
         to: GridArea,
         down: bool,
         series: bool,
-        mode: FillMode,
+        mode: FillMode<'_>,
     ) -> Result<Vec<CellEdit>, CopyRefusal> {
         check_destination(host, to, mode.paste.base())?;
         copy_edits_from(
@@ -706,6 +711,7 @@ impl CopySnapshot {
             series.then_some(FillSeries {
                 down,
                 modifier: mode.modifier,
+                lists: mode.lists,
             }),
             true,
             false,
@@ -1098,7 +1104,7 @@ fn copy_edits_from(
     cut: bool,
     snapshot: Option<&CopySnapshot>,
     mode: PasteMode,
-    series: Option<FillSeries>,
+    series: Option<FillSeries<'_>>,
     partial: bool,
     transpose: bool,
     include_metadata: bool,
@@ -1293,7 +1299,15 @@ fn copy_edits_from(
                 });
                 continue;
             }
-            if let (Some(FillSeries { down, modifier }), Some(snapshot)) = (series, snapshot) {
+            if let (
+                Some(FillSeries {
+                    down,
+                    modifier,
+                    lists,
+                }),
+                Some(snapshot),
+            ) = (series, snapshot)
+            {
                 let invert = modifier == FillSeriesModifier::Invert;
                 let n = if down { source_rows } else { source_cols };
                 let seed_at = |i| {
@@ -1389,22 +1403,22 @@ fn copy_edits_from(
                         continue;
                     }
                 }
+                let word = |i| fill_word(source_model.cell(seed_at(i)));
+                let lists = FillLists(lists);
                 if !invert
-                    && let Some((list, first)) = list_position(source_model.cell(seed_at(0)))
+                    && let Some(found) =
+                        word(0).and_then(|first| lists.find(&first, (n > 1).then(|| word(1))))
                 {
+                    let (list, first, second) = found;
+                    let length = lists.length(list);
                     let step = if n > 1 {
-                        let (second_list, second) = list_position(source_model.cell(seed_at(1)))
-                            .ok_or(CopyRefusal::Series)?;
-                        if second_list != list {
-                            return Err(CopyRefusal::Series);
-                        }
-                        (second + list.len() - first) % list.len()
+                        (second.ok_or(CopyRefusal::Series)? + length - first) % length
                     } else {
                         1
                     };
                     for i in 0..n {
-                        let at = (first + step * i as usize) % list.len();
-                        if list_position(source_model.cell(seed_at(i))) != Some((list, at)) {
+                        let at = (first + step * i as usize) % length;
+                        if word(i).as_deref() != Some(lists.word(list, at)) {
                             return Err(CopyRefusal::Series);
                         }
                     }
@@ -1413,11 +1427,12 @@ fn copy_edits_from(
                     } else {
                         column - from.first().column()
                     } as usize;
-                    let word = list[(first + step * index) % list.len()];
-                    let input = CellText::new(calc_doc_model::value::ExcelText::from_utf16_code_units(
-                        word.encode_utf16().collect(),
-                    ))
-                    .ok_or(CopyRefusal::Series)?;
+                    let word = lists.word(list, (first + step * index) % length);
+                    let input =
+                        CellText::new(calc_doc_model::value::ExcelText::from_utf16_code_units(
+                            word.encode_utf16().collect(),
+                        ))
+                        .ok_or(CopyRefusal::Series)?;
                     edits.push(CellEdit::Set {
                         at: target,
                         input: CellInput::Text(input),
@@ -1752,14 +1767,58 @@ const FILL_LISTS: [&[&str]; 4] = [
     ],
 ];
 
-fn list_position(input: Option<&CellInput>) -> Option<(&'static [&'static str], usize)> {
-    let CellInput::Text(text) = input? else {
-        return None;
-    };
-    let text = String::from_utf16(text.text().utf16_code_units()).ok()?;
-    FILL_LISTS
-        .iter()
-        .find_map(|list| Some((*list, list.iter().position(|w| *w == text)?)))
+/// The text a seed holds.
+fn fill_word(input: Option<&CellInput>) -> Option<String> {
+    match input? {
+        CellInput::Text(text) => String::from_utf16(text.text().utf16_code_units()).ok(),
+        _ => None,
+    }
+}
+
+/// The built-in lists, then the user's.
+#[derive(Clone, Copy)]
+struct FillLists<'a>(&'a [Vec<String>]);
+
+impl<'a> FillLists<'a> {
+    fn length(self, list: usize) -> usize {
+        FILL_LISTS.get(list).map_or_else(
+            || self.0[list - FILL_LISTS.len()].len(),
+            |words| words.len(),
+        )
+    }
+
+    fn word(self, list: usize, at: usize) -> &'a str {
+        FILL_LISTS.get(list).map_or_else(
+            || self.0[list - FILL_LISTS.len()][at].as_str(),
+            |words| words[at],
+        )
+    }
+
+    /// The list that holds the first seed, and the second where there is one, with their positions. When no list
+    /// holds both, the first list with the first seed.
+    fn find(
+        self,
+        first: &str,
+        second: Option<Option<String>>,
+    ) -> Option<(usize, usize, Option<usize>)> {
+        let position =
+            |list, word: &str| (0..self.length(list)).find(|&at| self.word(list, at) == word);
+        let mut found = (0..FILL_LISTS.len() + self.0.len()).filter_map(|list| {
+            let second = second
+                .as_ref()
+                .and_then(|word| position(list, word.as_deref()?));
+            Some((list, position(list, first)?, second))
+        });
+        let alone = found.next()?;
+        if second.is_none() || alone.2.is_some() {
+            return Some(alone);
+        }
+        Some(
+            found
+                .find(|(_, _, second)| second.is_some())
+                .unwrap_or(alone),
+        )
+    }
 }
 
 /// The last ASCII digit run, retaining all other UTF-16 units and any leading zero width.

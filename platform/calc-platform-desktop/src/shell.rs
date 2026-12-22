@@ -16,6 +16,7 @@ use windows_sys::Win32::{
     System::{Com::*, LibraryLoader::GetModuleHandleW},
     UI::{
         HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow},
+        Input::KeyboardAndMouse::VK_ESCAPE,
         WindowsAndMessaging::*,
     },
 };
@@ -400,10 +401,11 @@ pub fn pump_pending() {
 /// is paused (VBA stopped in the debugger): a message posted to the thread itself (a timer's
 /// tick, a finished [`crate::Background`] job) is not for that code and stays for the thread's
 /// own loop, which gets it again once the pause ends. A tick is not kept: its timer raises the
-/// next.
-pub fn pump_window_messages() {
+/// next. Whether Escape was pressed in one of the windows meanwhile.
+pub fn pump_window_messages() -> bool {
     let mut message: MSG = unsafe { std::mem::zeroed() };
     let mut held = Vec::new();
+    let mut escaped = false;
     while unsafe { PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) } != 0 {
         if message.hwnd.is_null() {
             if message.message != WM_TIMER {
@@ -411,6 +413,7 @@ pub fn pump_window_messages() {
             }
             continue;
         }
+        escaped |= message.message == WM_KEYDOWN && message.wParam == usize::from(VK_ESCAPE);
         unsafe {
             TranslateMessage(&message);
             DispatchMessageW(&message);
@@ -424,6 +427,7 @@ pub fn pump_window_messages() {
             unsafe { PostThreadMessageW(thread, message.message, message.wParam, message.lParam) };
         }
     }
+    escaped
 }
 
 impl Drop for Shell {
