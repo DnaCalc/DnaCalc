@@ -925,7 +925,7 @@ fn trial_for(state: &State, at: Key, budget: Budget) -> Result<Trial, Refusal> {
         trial.number_format = format.into();
     }
     let precedents = if matches!(input, Some(calc_doc_model::CellInput::Formula(_))) {
-        trial.formula = calc_formula_kernel::display::formula(&entry_text(input));
+        trial.formula = calc_host::shown_formula_text(host.model(), cell, &entry_text(input));
         let areas = host.precedents(cell)
             .ok_or_else(|| invalid("Calculate the workbook to capture this formula's inputs."))?;
         if areas.iter().any(|area| area.contains(cell)) {
@@ -1072,7 +1072,10 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
         Some(calc_doc_model::CellInput::Formula(_))
     );
     let input = if formula {
-        calc_formula_kernel::display::formula(&input)
+        calc_host::shown_formula_text(host.model(), at, &input)
+    } else if projected.input().is_none() {
+        // What a data table fills shows its `=TABLE(…)`.
+        calc_host::shown_formula(host.model(), at).unwrap_or(input)
     } else {
         input
     };
@@ -1541,13 +1544,13 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 .and_then(|sheet| sheet.formula(at.row(), at.column()))
                 .and_then(|formula| formula.cache())
                 .map(|cache| query::AsSavedFormula {
-                    entry: calc_formula_kernel::display::formula(&entry_text(loaded.model().cell(at))),
+                    entry: calc_host::shown_formula(loaded.model(), at).unwrap_or_default(),
                     value: raw(&cache.value().to_value()),
                 });
             let authored = formula.then(|| text.clone());
             query::Formula::encode(&query::FormulaFacts {
                 input: if formula {
-                    calc_formula_kernel::display::formula(&text)
+                    calc_host::shown_formula_text(host.model(), at, &text)
                 } else {
                     text
                 },
@@ -1782,7 +1785,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             let is_formula = matches!(cell, Some(calc_doc_model::CellInput::Formula(_)));
             let writable = !state.read_only && !is_formula && batch::rules(&state.session(), at).is_ok();
             query::BoundInput::encode(&query::BoundInputFacts {
-                input: if is_formula { calc_formula_kernel::display::formula(&input) } else { input },
+                input: if is_formula { calc_host::shown_formula_text(host.model(), at, &input) } else { input },
                 writable,
             })?
         }
@@ -2236,7 +2239,7 @@ fn expression_tree(
         });
     };
     let mut evaluator = WorkbookExpression { host, at, meter };
-    let formula = calc_formula_kernel::display::formula(&entry_text(Some(input)));
+    let formula = calc_host::shown_formula_text(host.model(), at, &entry_text(Some(input)));
     let body = calc_formula_kernel::parts::trace(&mut evaluator, &formula);
     meter.check()?;
     Ok(Evidence::Derived {

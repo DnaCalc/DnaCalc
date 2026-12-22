@@ -201,6 +201,7 @@ mod shift;
 pub use sheet_copy::{SheetCopy, SheetCopyRefusal};
 pub use shift::shift_cell_edits;
 mod session;
+mod shown;
 mod session_command;
 mod state;
 mod trial;
@@ -211,6 +212,7 @@ pub use chart::{ChartCorner, ChartKind, ChartPlace, ChartView, PlotView, SeriesV
 pub use command::{CellEdit, CommandError, CommandReceipt, HostCommand, dispatch, dispatch_slice};
 pub use conditional::{BarLook, CellLook, ConditionalFormats, IconLook, LookColor};
 pub use copy::{COPY_LIMIT, CopyRefusal, CopySnapshot, PasteMode, check_destination};
+pub use shown::{shown_formula, shown_formula_text};
 pub use entry::{EntryRefusal, interpret_entry, interpret_entry_in};
 pub use history::{Irreversible, IrreversibleReason, Selection};
 pub use runtime::window_table::WindowView;
