@@ -2911,6 +2911,7 @@ fn worksheet(
                     .unwrap_or_default();
                 let digit = headings::digit(geometry.as_ref().map_or(7., |g| g.default_digit_px));
                 let heading_digit = format!("{digit}px");
+                let normal_face = geometry.as_ref().and_then(|g| g.normal_face.clone());
                 let column_scale = column_display_scale(show_formulas);
                 let column_width = |column| layout.width(column) * column_scale;
                 let cells: BTreeMap<_, _> = window.cells.iter().map(|cell| (cell.at, cell)).collect();
@@ -3036,7 +3037,7 @@ fn worksheet(
                         let align = cell.map(|cell| cell.alignment).unwrap_or_default();
                         let value = cell.filter(|_| !displays_formula).map(|cell| &cell.shown.value);
                         let horizontal = alignment::horizontal(align.horizontal, value);
-                        let indent = (align.indent > 0).then(|| format!("{}ch", u32::from(align.indent) * 3));
+                        let indent = alignment::indent(align.indent, layout.scale);
                         let wrap = horizontal != H::Fill && cell.is_some_and(|cell| {
                             (cell.wrap_text || matches!(horizontal, H::Justify | H::Distributed))
                                 && (displays_formula || matches!(cell.shown.value, RawValue::Text(_)))
@@ -3060,7 +3061,8 @@ fn worksheet(
                             general: cell.is_some_and(|cell| cell.general_number), digit, zoom: layout.scale,
                         });
                         let overflow = (matches!(value, Some(RawValue::Text(_))) && !wrap && !shrink).then(|| {
-                            alignment::overflow(key, &text, horizontal, piece.is_some(), 2. * digit * layout.scale,
+                            alignment::overflow(key, &text, horizontal, piece.is_some(),
+                                alignment::em(cell.and_then(|cell| cell.face.as_deref()).or(normal_face.as_ref()), layout.scale),
                                 &column_segments, &cells, &merge_slots, column_width)
                         }).flatten();
                         let overflows = overflow.as_ref().is_some_and(|room| room.left + room.right > 0.);
@@ -3088,12 +3090,13 @@ fn worksheet(
                         let scrolled = column_bands.last().is_some_and(|band| band.0 == column);
                         let incoming = landing.map(|landing| {
                             let (layout, merges) = (layout.clone(), sheet_merges.clone());
-                            let (em, height) = (2. * digit * layout.scale, layout.height(row));
+                            let (normal, height) = (normal_face.clone(), layout.height(row));
                             move || {
                                 let read = if scrolled {
                                     beside.get().filter(|&(from, _)| from == column).map(|(_, source)| source)
                                 } else { landing.source.clone() };
-                                read.and_then(|source| alignment::incoming(&source, &landing, &merges, em, height,
+                                read.and_then(|source| alignment::incoming(&source, &landing, &merges, normal.as_ref(),
+                                    layout.scale, height,
                                     horizontal == H::Left, source.font_color.map(rgb_css), |column| layout.width(column) * column_scale))
                             }
                         });
@@ -3142,6 +3145,21 @@ fn worksheet(
                             (Some(drawn.1.2) == pane_row_edge).then_some("dna-frozen-row-edge "),
                             (Some(drawn.1.3) == pane_column_edge).then_some("dna-frozen-column-edge "),
                         ].into_iter().flatten().collect::<String>();
+                        // One attribute too, for the same reason. A face is worksheet data, escaped by `css`.
+                        let cell_style: String = [
+                            ("inset-block-start", pinned_top.clone()),
+                            ("inset-inline-start", pinned_left(column)),
+                            ("color", ink),
+                            ("--dna-sheet-cell-fill", fill),
+                            ("--dna-cell-indent", indent),
+                            ("border-block-start", borders.top.map(border_css)),
+                            ("border-inline-start", borders.left.map(border_css)),
+                            ("border-block-end", borders.bottom.map(border_css)),
+                            ("border-inline-end", borders.right.map(border_css)),
+                        ].into_iter().filter_map(|(name, value)| Some(format!("{name}:{};", value?)))
+                            .chain(cell.and_then(|cell| cell.face.as_deref()).map(|face| face.css(layout.scale, None)))
+                            .collect();
+                        let cell_style = (!cell_style.is_empty()).then_some(cell_style);
                         let filter_header = geometry.as_ref().is_some_and(|geometry| {
                             geometry.auto_filter_areas.iter().any(|Area(first, last)| {
                                 row == first.2 && (first.3..=last.3).contains(&column)
@@ -3175,14 +3193,7 @@ fn worksheet(
                                 class=cell_classes
                                 class:dna-selected=is_selected
                                 class:dna-active=move || active.get() == Some(key)
-                                style:inset-block-start=pinned_top.clone()
-                                style:inset-inline-start=pinned_left(column)
-                                style:color=ink style=("--dna-sheet-cell-fill", fill)
-                                style=("--dna-cell-indent", indent)
-                                style:border-block-start=borders.top.map(border_css)
-                                style:border-inline-start=borders.left.map(border_css)
-                                style:border-block-end=borders.bottom.map(border_css)
-                                style:border-inline-end=borders.right.map(border_css)
+                                style=cell_style
                                 data-cell=location data-provenance=provenance data-review=marker
                                 data-filter-header=filter_header.to_string()
                                 title=tooltip.or_else(|| filter_header.then(|| "AutoFilter is enabled for this column".to_owned()))
@@ -3442,10 +3453,12 @@ fn worksheet(
                         {contents}</tr> }
                 }).collect_view();
                 let chart_layout = layout.clone();
+                let table_style = format!("width:{table_width};--dna-sheet-digit:{heading_digit};{}",
+                    normal_face.as_ref().map(|face| face.css(layout.scale, Some(digit))).unwrap_or_default());
                 view! {
                     <table role="grid" aria-label="Worksheet" aria-rowcount="1048576" aria-colcount="16384"
                         class:dna-sheet-gridlines-hidden=hide_gridlines class:dna-sheet-paned=paned
-                        style:width=table_width style=("--dna-sheet-digit", heading_digit) data-view-mode=view_mode
+                        style=table_style data-view-mode=view_mode
                         data-pane-top=paned.then(|| (layout.header_h + layout.row_start(frozen_rows + 1)).to_string())
                         data-pane-left=paned.then(|| (layout.header_w + layout.col_start(frozen_columns + 1)).to_string())>
                         {column_widths}

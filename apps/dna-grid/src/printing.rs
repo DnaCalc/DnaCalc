@@ -883,7 +883,8 @@ fn region(
             let edges = merged::borders(merged::extent(key, slot), cells, |at| {
                 at.2 >= first.2 && at.3 >= first.3 && layout.height(at.2) > 0. && layout.width(at.3) > 0.
             });
-            let indent = (align.indent>0).then(||format!("{}ch",u32::from(align.indent)*3));
+            let indent = alignment::indent(align.indent, 1.);
+            let face = cell.and_then(|c| c.face.as_deref());
             let text = cell.map(|c| {
                 if matches!(c.shown.value,RawValue::Error(_)) {
                     match errors {
@@ -899,7 +900,8 @@ fn region(
                 alignment::across_width(key, &cols, cells, &slots, |c| layout.width(c))
             } else { 0. };
             let text_value = cell.is_some_and(|c| !c.wrap_text && matches!(c.shown.value, RawValue::Text(_)));
-            let em = 2. * super::headings::digit(doc.geometry.default_digit_px);
+            let normal = doc.geometry.normal_face.as_ref();
+            let em = alignment::em(face.or(normal), 1.);
             let overflow = (text_value && !align.shrink).then(|| {
                 alignment::overflow(key, &text, horizontal, piece.is_some(), em, &cols, cells, &slots, |c| layout.width(c))
             }).flatten();
@@ -937,10 +939,11 @@ fn region(
                         let at = Key(key.0, key.1, row, c);
                         super::Area(at, at)
                     })))?;
-                alignment::incoming(source, &landing, &doc.geometry.merges, em, layout.height(row),
+                alignment::incoming(source, &landing, &doc.geometry.merges, normal, 1., layout.height(row),
                     horizontal == H::Left, source.font_color.map(rgb), |c| layout.width(c))
             });
-            Some(view! {<td class=classes colspan=piece.map(|p|p.columns) rowspan=piece.map(|p|p.rows)
+            let style = face.map(|face| face.css(1., None));
+            Some(view! {<td class=classes style=style colspan=piece.map(|p|p.columns) rowspan=piece.map(|p|p.rows)
                 style=("--dna-cell-indent",indent) style=("--dna-sheet-cell-fill",cells.get(&key).and_then(|c| c.display_fill()).map(rgb))
                 style:color=cell.and_then(|c| c.font_color).map(rgb)
                 style:border-top=edges.top.map(border) style:border-left=edges.left.map(border)
@@ -949,9 +952,12 @@ fn region(
         }).collect_view();
         view! { <tr style:height=px(layout.height(row)) style=("--dna-sheet-row",px(layout.height(row)))>{values}</tr> }
     }).collect_view();
+    let digit = super::headings::digit(doc.geometry.default_digit_px);
+    let table_style = format!("width:{};{}", px(region.width),
+        doc.geometry.normal_face.as_ref().map(|face| face.css(1., Some(digit))).unwrap_or_default());
     view! { <div class="dna-print-region" style:left=px(region.x) style:top=px(region.y)>
         {column_labels}{row_labels}
-        <table class:dna-sheet-gridlines-hidden=!grid style:width=px(region.width)>
+        <table class:dna-sheet-gridlines-hidden=!grid style=table_style>
             <colgroup>{widths}</colgroup><tbody>{rows}</tbody>
         </table>
         {drawings}

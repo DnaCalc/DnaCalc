@@ -432,14 +432,18 @@
    row clips its text instead of growing. The AutoFit sample measures lines the same way. */
 .dna-sheet tbody :is(td, th) {
     padding-block: 0;
-    line-height: min(calc(20px * var(--dna-worksheet-scale, 1) - 1px), calc(var(--dna-sheet-row, 20px) - 1px));
+    line-height: min(calc(var(--dna-cell-line, calc(20px * var(--dna-worksheet-scale, 1))) - 1px), calc(var(--dna-sheet-row, 20px) - 1px));
 }
-/* Match the Normal digit used to size columns, including on machines with fallback fonts. */
+/* The cell's own face, or the workbook's Normal face set on the table (calc_skin::CellFace::css). The adjustment
+   keeps the face's digit width on machines that draw it in another font, and numbers take Excel's whole-pixel digits. */
 .dna-sheet :is(td, .dna-autofit-sample) {
-    font-size: calc(2 * var(--dna-sheet-digit, 7px) * var(--dna-worksheet-scale, 1));
-    font-size-adjust: ch-width 0.5;
+    font-family: var(--dna-cell-family, inherit);
+    font-size: var(--dna-cell-size, calc(2 * var(--dna-sheet-digit, 7px) * var(--dna-worksheet-scale, 1)));
+    font-size-adjust: var(--dna-cell-adjust, ch-width 0.5);
 }
-.dna-sheet .dna-autofit-sample { line-height: 19px; }
+.dna-sheet .dna-number { letter-spacing: var(--dna-cell-digit, normal); }
+.dna-sheet td.dna-number { white-space: pre; }
+.dna-sheet .dna-autofit-sample { line-height: var(--dna-cell-line, 20px); border-block-end: 0; }
 .dna-sheet .dna-font-bold { font-weight: 700; }
 .dna-sheet .dna-font-italic { font-style: italic; }
 .dna-sheet .dna-cell-hyperlink { cursor: pointer; }
@@ -451,8 +455,12 @@
 /* Format Stale Values is a display setting. Keep the cell's authored underline if it has one. */
 .dna-sheet[data-format-stale="true"] :is(.dna-stale-value, .dna-stale-text) { text-decoration-line: line-through; }
 .dna-sheet[data-format-stale="true"] .dna-stale-value.dna-font-underline { text-decoration-line: underline line-through; }
+/* A row too low for its text shows the lines its vertical alignment holds: the last one at the bottom. */
 .dna-sheet .dna-wrapped-text {
-    display: block;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    line-height: var(--dna-cell-line, inherit);
     white-space: pre-wrap;
     overflow: hidden;
 }
@@ -752,11 +760,12 @@
 .dna-sheet .dna-align-distributed {
     text-align: justify;
     text-align-last: justify;
-    text-justify: inter-character;
     padding-inline: calc(var(--dna-gap-1) + var(--dna-cell-indent, 0px));
 }
 .dna-sheet :is(.dna-valign-top, .dna-valign-justify) { vertical-align: top; }
 .dna-sheet :is(.dna-valign-center, .dna-valign-distributed) { vertical-align: middle; }
+.dna-sheet :is(.dna-valign-top, .dna-valign-justify) > .dna-wrapped-text { justify-content: flex-start; }
+.dna-sheet :is(.dna-valign-center, .dna-valign-distributed) > .dna-wrapped-text { justify-content: center; }
 .dna-sheet .dna-valign-bottom { vertical-align: bottom; }
 .dna-sheet .dna-error { color: var(--dna-red-ink); }
 .dna-sheet[data-provenance-tints="true"] [data-provenance="literal"] {

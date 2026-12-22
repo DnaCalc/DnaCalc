@@ -168,11 +168,20 @@ fn label_width(text: &str, digit: f64) -> Option<f64> {
     Some(f64::from(ink + 7 + i32::from(ink >= 84)))
 }
 
+/// Text made of figures, which the worksheet draws with Excel's whole-pixel digits when it is a number.
+fn figures(text: &str) -> bool {
+    text.bytes().any(|b| b.is_ascii_digit()) && text.chars().all(|c| c.is_ascii_digit() || " \u{a0}\u{202f}.,:/+-()%E".contains(c))
+}
+
 // A column fit uses the Normal digit at 100%. Row fits measure line heights.
 fn measure(grid: &HtmlElement, column_digit: Option<f64>, contents: &AutoFitContents) -> Option<Vec<(u32, f64)>> {
     let document = grid.owner_document()?;
     let probes = document.create_element("div").ok()?;
     probes.set_class_name("dna-autofit-probes");
+    let face = |face: Option<&calc_skin::CellFace>, digit| face.map(|face| face.css(1., digit));
+    if let Some(css) = face(contents.normal_face.as_ref(), Some(super::headings::digit(column_digit.unwrap_or(7.)))) {
+        probes.set_attribute("style", &css).ok()?;
+    }
     let mut elements = Vec::with_capacity(contents.samples.len());
     for sample in &contents.samples {
         let probe = document
@@ -181,7 +190,7 @@ fn measure(grid: &HtmlElement, column_digit: Option<f64>, contents: &AutoFitCont
             .dyn_into::<HtmlElement>()
             .ok()?;
         probe.set_class_name(&format!(
-            "dna-autofit-sample {} {} {}",
+            "dna-autofit-sample {} {} {} {}",
             if sample.font.bold {
                 "dna-font-bold"
             } else {
@@ -197,7 +206,11 @@ fn measure(grid: &HtmlElement, column_digit: Option<f64>, contents: &AutoFitCont
             } else {
                 ""
             },
+            if sample.wrap_width.is_none() && figures(&sample.text) { "dna-number" } else { "" },
         ));
+        if let Some(css) = face(sample.face.as_deref(), None) {
+            probe.set_attribute("style", &css).ok()?;
+        }
         let style = probe.style();
         if let Some(width) = sample.wrap_width {
             style
@@ -226,7 +239,7 @@ fn measure(grid: &HtmlElement, column_digit: Option<f64>, contents: &AutoFitCont
         let rect = probe.get_bounding_client_rect();
         let pixels = match column_digit {
             None => rect.height(),
-            Some(digit) if sample.borders.is_empty() && !sample.font.italic => {
+            Some(digit) if sample.face.is_none() && sample.borders.is_empty() && !sample.font.italic => {
                 let mut width = digit_run(&sample.text, digit);
                 if width.is_none() && !sample.font.bold {
                     width = label_width(&sample.text, digit);

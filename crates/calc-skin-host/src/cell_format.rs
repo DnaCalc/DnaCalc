@@ -607,15 +607,24 @@ pub(crate) fn grid_style(host: &HostState, style: u32) -> (CellFontEffects, Opti
     (effects, ink, background)
 }
 
-/// Whether the cell uses font metrics beyond those drawn by the worksheet grid.
-pub(crate) fn has_custom_font_metrics(host: &HostState, style: u32) -> bool {
-    let default = records(host, 0).font;
-    records(host, style).font.is_some_and(|font| {
-        font.name.as_ref() != default.and_then(|font| font.name.as_ref())
-            || font.scheme.as_ref() != default.and_then(|font| font.scheme.as_ref())
-            || font.size.as_ref() != default.and_then(|font| font.size.as_ref())
-            || font.vert_align.is_some() || font.outline || font.shadow
-    })
+/// Whether the cell's font has an effect the worksheet grid neither draws nor measures.
+pub(crate) fn has_unmeasured_font(host: &HostState, style: u32) -> bool {
+    records(host, style).font.is_some_and(|font| font.vert_align.is_some() || font.outline || font.shadow)
+}
+
+/// The face of the workbook's Normal style.
+pub(crate) fn normal_face(host: &HostState) -> Option<CellFace> {
+    host.default_font().map(|(name, size)| CellFace { name: name.to_owned(), size })
+}
+
+/// The face of cells in `style`, where it is not the Normal style's.
+pub(crate) fn cell_face(host: &HostState, style: u32) -> Option<CellFace> {
+    let font = records(host, style).font?;
+    let normal = host.default_font();
+    let name = font.name.as_deref().or(normal.map(|(name, _)| name))?;
+    let size = font.size.as_deref().and_then(|size| size.trim().parse().ok())
+        .filter(|size: &f64| size.is_finite() && *size > 0.).or(normal.map(|(_, size)| size))?;
+    (normal != Some((name, size))).then(|| CellFace { name: name.to_owned(), size })
 }
 
 /// The format of one cell, every property stated. Borders are read per area, not here.

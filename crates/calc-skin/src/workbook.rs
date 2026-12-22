@@ -559,6 +559,9 @@ pub struct WorksheetGeometry {
     pub default_row_height: f64,
     pub default_column_width: f64,
     pub default_digit_px: f64,
+    /// The face of the workbook's Normal style, which a cell without a face of its own is drawn in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub normal_face: Option<crate::CellFace>,
     pub merges: Vec<Area>,
     pub frozen_rows: u32,
     pub frozen_columns: u32,
@@ -613,6 +616,8 @@ pub struct OutlineBand {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AutoFitContents {
     pub default_row_height: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub normal_face: Option<crate::CellFace>,
     pub samples: Vec<AutoFitSample>,
 }
 
@@ -622,6 +627,9 @@ pub struct AutoFitSample {
     pub band: u32,
     pub text: String,
     pub font: CellFontEffects,
+    /// The sample's face where it is not the Normal style's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face: Option<Box<crate::CellFace>>,
     pub borders: CellBorders,
     /// The current column width in CSS pixels when this sample wraps during row fitting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -670,6 +678,9 @@ pub struct WorkbookCell {
     pub wrap_text: bool,
     #[serde(default, skip_serializing_if = "CellFontEffects::is_empty")]
     pub font_effects: CellFontEffects,
+    /// The cell's face where it is not the Normal style's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face: Option<Box<crate::CellFace>>,
     /// The resolved font color after conditional rules. Automatic uses the view's text color.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font_color: Option<[u8; 3]>,

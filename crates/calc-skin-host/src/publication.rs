@@ -120,6 +120,7 @@ mod tests {
                 general_number: false,
                 wrap_text: false,
                 font_effects: Default::default(),
+                face: None,
                 font_color: None,
                 solid_fill: None,
                 conditional_fill: None,

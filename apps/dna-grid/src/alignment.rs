@@ -1,7 +1,7 @@
 //! Text placement in the worksheet. Keep the unabridged text in the workbook projection.
 use super::merged;
 use calc_skin::grid::{Area, Key};
-use calc_skin::{HorizontalAlignment as H, Provenance, RawValue, UnderlineStyle, VerticalAlignment as V, WorkbookCell};
+use calc_skin::{CellFace, HorizontalAlignment as H, Provenance, RawValue, UnderlineStyle, VerticalAlignment as V, WorkbookCell};
 use dna_formula_ui::formula_field::caret_at_pointer;
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
@@ -92,6 +92,11 @@ pub(super) fn across_text(
     .into_any()
 }
 
+/// The width of `steps` of indent: Excel's step is nine pixels at 100% (16.0.20625, 96 DPI).
+pub(super) fn indent(steps: u16, scale: f64) -> Option<String> {
+    (steps > 0).then(|| format!("{}px", 9. * f64::from(steps) * scale))
+}
+
 /// The space that text wider than its cell takes beside it: over the empty cells on each side, up to the first
 /// one with content, a merge or the edge of the pane.
 #[derive(Debug, PartialEq)]
@@ -104,8 +109,7 @@ pub(super) struct Overflow {
     right_lines: Vec<f64>,
 }
 
-/// At least the width of `text`, so that text which fits is left alone. The em is twice the Normal digit
-/// (`workbook.css`), and the shares are above those of the worksheet faces.
+/// At least the width of `text`, so that text which fits is left alone. The shares are above those of the worksheet faces.
 fn widest(text: &str, em: f64) -> f64 {
     text.chars().map(|ch| match ch {
         'm' | 'w' | 'M' | 'W' | '@' | '%' => 1.1,
@@ -195,6 +199,11 @@ impl Overflow {
     }
 }
 
+/// The height in pixels of the font text is drawn in.
+pub(super) fn em(face: Option<&CellFace>, scale: f64) -> f64 {
+    face.map_or(15. * scale, |face| face.pixels(scale))
+}
+
 /// How many columns left of the drawn ones are read for text that reaches into them.
 pub(super) const BESIDE: u32 = 32;
 
@@ -259,16 +268,18 @@ pub(super) fn incoming(
     source: &WorkbookCell,
     landing: &Landing,
     merges: &[Area],
-    em: f64,
+    normal: Option<&CellFace>,
+    scale: f64,
     height: f64,
     indented: bool,
     ink: Option<String>,
     width: impl Fn(u32) -> f64,
 ) -> Option<AnyView> {
+    let em = em(source.face.as_deref().or(normal), scale);
     let Incoming { reach, distance, room } = reaching(source, landing, merges, em, &width)?;
     let align = horizontal(source.alignment.horizontal, Some(&source.shown.value));
     let own = width(source.at.3);
-    let indent = u32::from(source.alignment.indent) * 3;
+    let indent = indent(source.alignment.indent, scale).unwrap_or_else(|| "0px".into());
     let font = source.font_effects;
     let double = matches!(font.underline, Some(UnderlineStyle::Double | UnderlineStyle::DoubleAccounting));
     let class = [
@@ -285,11 +296,9 @@ pub(super) fn incoming(
     ].concat();
     let start = match align {
         H::Center => format!("{}px", own / 2. - distance),
-        _ => format!("calc(var(--dna-gap-1) + {indent}ch - {distance}px)"),
+        _ => format!("calc(var(--dna-gap-1) + {indent} - {distance}px)"),
     };
-    let paper = room.paper(align, own).map(|paper| if indent > 0 {
-        paper.replace("var(--dna-cell-indent, 0px)", &format!("{indent}ch"))
-    } else { paper });
+    let paper = room.paper(align, own).map(|paper| paper.replace("var(--dna-cell-indent, 0px)", &indent));
     Some(view! {
         <span class=class aria-hidden="true"
             style:align-items=match source.alignment.vertical {
@@ -298,7 +307,9 @@ pub(super) fn incoming(
             style:color=ink
             style:margin-left=if indented { "calc(-1 * var(--dna-gap-1) - var(--dna-cell-indent, 0px))" } else { "calc(-1 * var(--dna-gap-1))" }
             style:width=format!("{reach}px") style:height=format!("{}px", (height - 1.).max(0.))>
-            <span data-text=source.text.clone() style:margin-left=start
+            <span style=source.face.as_deref().or(normal).map(|face| format!("{};font-family:var(--dna-cell-family);font-size:var(--dna-cell-size);\
+                    font-size-adjust:var(--dna-cell-adjust)", face.css(scale, None)))
+                data-text=source.text.clone() style:margin-left=start
                 style:transform=(align == H::Center).then_some("translateX(-50%)")
                 style:background=paper></span>
         </span>
@@ -334,7 +345,7 @@ fn reaching(source: &WorkbookCell, landing: &Landing, merges: &[Area], em: f64, 
     let need = widest(&source.text, em);
     let end = match horizontal(source.alignment.horizontal, Some(&source.shown.value)) {
         H::Center => (own + need) / 2.,
-        _ => need + f64::from(source.alignment.indent) * 3. * em / 2. + 9.,
+        _ => need + f64::from(source.alignment.indent) * em + 9.,
     } - distance;
     if end <= 0. {
         return None;
@@ -554,6 +565,7 @@ mod tests {
             general_number: false,
             wrap_text: false,
             font_effects: Default::default(),
+            face: None,
             font_color: None,
             solid_fill: None,
             conditional_fill: None,
