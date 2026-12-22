@@ -163,7 +163,7 @@ function Capture-Window([IntPtr]$window) {
     if (-not $printed) { $bitmap.Dispose(); throw 'PrintWindow failed; no screen-copy fallback' }
     return $bitmap
 }
-# Waits until the window has looked the same for a second.
+# Waits until the sheet has looked the same for a second.
 function Wait-Still([IntPtr]$window) {
     $hash=[Security.Cryptography.SHA256]::Create(); $last=''; $same=0
     try {
@@ -171,13 +171,15 @@ function Wait-Still([IntPtr]$window) {
             Start-Sleep -Milliseconds 250
             $bitmap=Capture-Window $window
             $stream=[IO.MemoryStream]::new()
-            try { $bitmap.Save($stream,[Drawing.Imaging.ImageFormat]::Bmp); $now=[BitConverter]::ToString($hash.ComputeHash($stream.ToArray())) }
-            finally { $stream.Dispose(); $bitmap.Dispose() }
+            $bounds=[PaintWindow+Rect]::new(); [void][PaintWindow]::GetWindowRect($window,[ref]$bounds); $grid=[PaintWindow]::SheetRect($window)
+            $part=$bitmap.Clone([Drawing.Rectangle]::new($grid.L-$bounds.L,$grid.T-$bounds.T,$grid.R-$grid.L,$grid.B-$grid.T),$bitmap.PixelFormat)
+            try { $part.Save($stream,[Drawing.Imaging.ImageFormat]::Bmp); $now=[BitConverter]::ToString($hash.ComputeHash($stream.ToArray())) }
+            finally { $stream.Dispose(); $part.Dispose(); $bitmap.Dispose() }
             if ($now -eq $last) { $same++ } else { $same=0; $last=$now }
             if ($same -ge 4) { return }
         }
     } finally { $hash.Dispose() }
-    throw 'The Excel window did not come to rest in ten seconds'
+    throw 'The Excel sheet did not come to rest in ten seconds'
 }
 # Check path, codec and helper failures before launching Excel.
 [void](Join-Path $out 'excel-session.json')
