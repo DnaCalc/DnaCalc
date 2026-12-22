@@ -5160,6 +5160,15 @@ fn the_portability_report_knows_the_controls_of_a_form() {
         "{:#?}",
         report.outside
     );
+    // The line is the one the VBA editor shows, whatever declarations the compile adds.
+    let lines: Vec<_> = report
+        .outside
+        .iter()
+        .filter(|found| found.class.as_deref() == Some("Scripting.FileSystemObject"))
+        .flat_map(|found| &found.sites)
+        .map(|site| (site.procedure.as_deref(), site.line))
+        .collect();
+    assert_eq!(lines, [(Some("Greeting"), Some(4))]);
 }
 
 /// Only the members of Excel's `_Global` interface can be named without a qualifier. Another name of
