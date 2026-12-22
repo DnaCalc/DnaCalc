@@ -42,6 +42,7 @@ fn views(registry: &mut Registry) {
     dna_view_notebook::install(registry);
     dna_view_map::install(registry);
     dna_view_app::install(registry);
+    dna_view_custom::install(registry);
 }
 
 fn start(deployment: Result<Option<Deployment>, String>, store: &Store) -> Page {
@@ -120,7 +121,7 @@ fn dc_95izh__a_workbook_cannot_widen_or_overrule_what_was_chosen() {
     let personal = Store(Rc::new(RefCell::new(Some(mine.source()))));
     let none = Store::default();
     for (deployment, store, view) in [
-        (Ok(None), &none, "app"),
+        (Ok(None), &none, "classic"),
         (Ok(None), &personal, "map"),
         (deployment(Arrangement::classic_only(), true), &personal, "classic"),
         (deployment(chosen(&["notebook", "app"]), true), &personal, "notebook"),

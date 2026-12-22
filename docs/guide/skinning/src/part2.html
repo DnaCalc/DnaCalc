@@ -234,7 +234,7 @@
       <tr><td><code>fit(&amp;Census) -&gt; Fit</code></td><td>Decided from counts before anything mounts: <code>Whole</code>, <code>Simplified { shown, total, explanation }</code> or <code>Declined { reason, alternatives }</code>. Each alternative is a command.</td></tr>
       <tr><td><code>commands(Session)</code></td><td>Called once when the shell starts, before any mount. A command acts on the session, not on a mounted component, so a key, a button, a skin sequence and an agent's request do the same thing.</td></tr>
       <tr><td><code>mount(Session) -&gt; MountedView</code></td><td>Returns <code>body</code>, <code>locate(&amp;Selection) -&gt; Located</code> (<code>Exact</code>, <code>Within { label }</code>, <code>Absent</code>) and <code>reveal(&amp;Target)</code>.</td></tr>
-      <tr><td><code>dock()</code>, <code>cell_editor()</code>, <code>can_open_preferred()</code>, <code>cancel_interaction()</code></td><td>Optional: offer a dockable instrument, opt out of the worksheet editor, open as the workbook's preferred view, cancel a view-local interaction on <kbd>Esc</kbd>.</td></tr>
+      <tr><td><code>dock()</code>, <code>cell_editor()</code>, <code>missing()</code>, <code>cancel_interaction()</code></td><td>Optional: offer a dockable instrument, opt out of the worksheet editor, say what a workbook lacks for the view to open, cancel a view-local interaction on <kbd>Esc</kbd>.</td></tr>
     </tbody>
   </table></div>
 

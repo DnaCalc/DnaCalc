@@ -575,6 +575,104 @@ fn dc_3ir9d_a_member_of_an_unloaded_form_loads_it_first() {
     assert_eq!(cell(&session, 1).as_deref(), Some("Initialize() tag(set) Activate Terminate "));
 }
 
+/// A form's control takes a value without `.Value` (`NameBox = "x"`), in the form's own code and
+/// from outside it, as Excel's default property does. Corpus forms do this.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_control_takes_a_value_by_its_default_property() {
+    let form = r#"Attribute VB_PredeclaredId = True
+Option Explicit
+Public Function Own() As String
+    NameBox = "abc"
+    NameBox = UCase(NameBox)
+    Own = NameBox.Text
+    Let NameBox = 5
+    Own = Own & NameBox
+    Me.NameBox = "d"
+    Own = Own & NameBox
+    RushCheck = True
+    Own = Own & RushCheck
+End Function
+"#;
+    let module = r#"Public Function Go() As String
+    Go = OrderForm.Own()
+    OrderForm.NameBox = "e"
+    With OrderForm
+        Go = Go & .NameBox
+        .NameBox = "f"
+    End With
+    Go = Go & OrderForm.NameBox.Text
+End Function
+"#;
+    let modules = [
+        ModuleSource { name: "OrderForm".into(), target: ModuleTarget::Form, source: form.into() },
+        ModuleSource { name: "Module1".into(), target: ModuleTarget::Standard, source: module.into() },
+    ];
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let mut session = opened();
+        let runtime = calc_host::automation::HostRuntime::new();
+        let placement = calc_host_vba::Placement::new_book_in(&runtime);
+        let designs = BTreeMap::from([("OrderForm".to_owned(), order_form())]);
+        let project = calc_host_vba::prepare_with_forms(
+            &placement, session.host(), "Default.xlsm", &modules, &designs, 1_000_000, Some(backend),
+        )
+        .unwrap();
+        project.clone().install(&mut session);
+        assert_eq!(
+            project.run_procedure(&mut session, "Module1.Go", &[]).outcome,
+            calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Text("ABC5dTrueef".into())),
+            "{backend:?}"
+        );
+    }
+}
+
+/// A form or `ThisWorkbook`, named as an argument, is passed to a ByRef parameter `As UserForm`
+/// or `As Workbook`. Corpus projects do this and were refused.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_form_and_this_workbook_are_passed_to_byref_parameters() {
+    let form = r#"Attribute VB_PredeclaredId = True
+Private Function Boxes(OrderForm As UserForm) As Long
+    Boxes = OrderForm.Controls.Count
+End Function
+Public Function Own() As Long
+    Own = Boxes(OrderForm)
+End Function
+"#;
+    let module = r#"Private Function HasSheet(book As Workbook, name As String) As Boolean
+    HasSheet = book.Worksheets(1).Name = name
+End Function
+Private Function Boxes(any As UserForm) As Long
+    Boxes = any.Controls.Count
+End Function
+Public Function Go() As String
+    Dim first As String
+    first = ThisWorkbook.Worksheets(1).Name
+    Go = HasSheet(ThisWorkbook, first) & "|" & Boxes(OrderForm) & "|" & OrderForm.Own()
+End Function
+"#;
+    let modules = [
+        ModuleSource { name: "OrderForm".into(), target: ModuleTarget::Form, source: form.into() },
+        ModuleSource { name: "Module1".into(), target: ModuleTarget::Standard, source: module.into() },
+    ];
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let mut session = opened();
+        let runtime = calc_host::automation::HostRuntime::new();
+        let placement = calc_host_vba::Placement::new_book_in(&runtime);
+        let designs = BTreeMap::from([("OrderForm".to_owned(), order_form())]);
+        let project = calc_host_vba::prepare_with_forms(
+            &placement, session.host(), "ByRef.xlsm", &modules, &designs, 1_000_000, Some(backend),
+        )
+        .unwrap();
+        project.clone().install(&mut session);
+        assert_eq!(
+            project.run_procedure(&mut session, "Module1.Go", &[]).outcome,
+            calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Text("True|6|6".into())),
+            "{backend:?}"
+        );
+    }
+}
+
 /// A macro that shows a form modeless and then fails ends as Excel's End does: the form goes away
 /// without QueryClose or Terminate (frm1 windows-answers, the life of a form), and its Activate
 /// does not run later inside another run.

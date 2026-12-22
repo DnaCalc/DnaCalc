@@ -42,6 +42,11 @@ impl BookRunner for OwnedBook {
         self.lent(|| Err(calc_host::automation::busy()), || self.events.run_here(name, request, arguments))
     }
     fn run_registered_macro(&self, procedure: &str) -> Reply {
+        if let Ok(mut session) = self.session.try_borrow_mut()
+            && let Some(started) = self.events.start_registered(&mut session, procedure)
+        {
+            return started;
+        }
         self.lent(|| Err(calc_host::automation::busy()), || self.events.application_run(procedure, &[]))
     }
     fn knows(&self, request: &str) -> bool {
@@ -131,6 +136,9 @@ impl BookRunner for LentBook {
         let workbook = model.workbook_identity()?;
         let session = model.runtime().session_of(workbook).ok_or(AutoError::Disconnected)?;
         let mut session = session.try_borrow_mut().map_err(|_| calc_host::automation::busy())?;
+        if let Some(started) = events.start_registered(&mut session, procedure) {
+            return started;
+        }
         model.with_event_session(&mut session, events.file_project, || {
             events.application_run(procedure, &[])
         })

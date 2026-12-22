@@ -39,16 +39,20 @@ pub(super) struct MacroSession {
     has_project: bool,
     installed: bool,
     error: Option<String>,
-    project: Option<Rc<WorkbookEvents>>,
+    pub(super) project: Option<Rc<WorkbookEvents>>,
     /// On a page carrier, what the runtime knows the workbook by for other workbooks' VBA (`ActiveWorkbook`,
     /// `Workbooks(...)`, OnKey, OnTime and OnUndo): the file's project, or an empty one when none runs.
     scope: Option<Rc<WorkbookEvents>>,
+    /// On a page carrier, the files its person granted the workbook's macros.
+    pub(super) files: Option<crate::file_grants::GrantedFiles>,
     /// The grant the file's enabled project runs under, which Debug VBA compiles it again with.
     grant: Option<ProjectGrant>,
     /// The project is compiled for the VBA debugger ([`SkinHost::begin_vba_debugging`]).
     debugging: bool,
     /// The debugger edited the project since the file was opened or saved: it has changes to save.
     pub(super) edited: bool,
+    /// The calculation after opening waits for the project's own code to end.
+    pub(super) recalculate: bool,
     pub(super) epoch: u64,
 }
 
@@ -149,6 +153,7 @@ impl State {
         let has_project = self.session().host().loaded().has_vba_project();
         self.macros.has_project = has_project;
         let policy = self.macros.policy;
+        self.macros.files = self.macros.page().then(Default::default);
         self.open_scope();
         if has_project && let Some(level) = self.macros.runs_on_open() {
             let grant = ProjectGrant::trust_all(policy.trust_source(), level);
@@ -175,7 +180,7 @@ impl State {
         let plain = {
             let held = self.session();
             let name = held.file_full_name().to_owned();
-            let placement = calc_host_vba::Placement::in_runtime(&self.runtime, self.workbook);
+            let placement = self.placement();
             calc_host_vba::prepare_plain_workbook(&placement, held.host(), &name, PROJECT_STEPS, None)
         };
         match plain {
@@ -188,6 +193,7 @@ impl State {
     fn set_scope(&mut self, project: Rc<WorkbookEvents>) {
         if self.macros.page() {
             project.adopt_shared(self.session.clone(), false);
+            project.wait_for_page();
             self.macros.scope = Some(project);
         }
     }
@@ -206,7 +212,7 @@ impl State {
             let host = session.host();
             let name = host.model().definitions().workbook_name().unwrap_or("Book1");
             calc_host_vba::prepare_file_project_with_events(
-                &calc_host_vba::Placement::in_runtime(&self.runtime, self.workbook),
+                &self.placement(),
                 &grant, host, name, PROJECT_STEPS, None, session.workbook_events_enabled(),
             ).map_err(|why| why.to_string())?.ok_or("This workbook has no VBA project.")?
         };
@@ -217,19 +223,25 @@ impl State {
         self.macros.installed = true;
         self.macros.epoch += 1;
         self.set_scope(project.clone());
+        let mut recalculate = false;
         let error = {
             let mut session = self.session_mut();
             project.install_with_registry(&mut session, functions);
             let prior = session.workbook_event_failures().failures.last().map(|failure| failure.sequence);
             session.notify_workbook_open();
             if session.calc_mode() != calc_host::CalcMode::Manual {
-                session.dispatch(calc_host::SkinIntent::Recalculate);
+                // The project's functions cannot run while its code waits at a prompt.
+                recalculate = self.runtime.macro_waits();
+                if !recalculate {
+                    session.dispatch(calc_host::SkinIntent::Recalculate);
+                }
             }
             session.workbook_event_failures().failures.last()
                 .filter(|failure| Some(failure.sequence) != prior)
                 .map(|failure| failure.reason.clone())
         };
         self.macros.error = error;
+        self.macros.recalculate = recalculate;
         if self.selection_moved() {
             self.update_selection(SelectionCause::Macro { procedure: "Workbook_Open".into() });
         }
@@ -451,7 +463,7 @@ impl Connection {
             let policy = state.macros.mode().vba_policy().ok_or(Refusal::PolicyRefused)?;
             let grant = ProjectGrant::trust_all("operator-approved macro invocation", policy);
             let project = calc_host_vba::prepare_file_project_with_events(
-                &calc_host_vba::Placement::in_runtime(&state.runtime, state.workbook),
+                &state.placement(),
                 &grant, host, name, PROJECT_STEPS, None, false,
             )
             .map_err(|error| invalid(error.to_string()))?
@@ -470,8 +482,8 @@ impl Connection {
             let progress = project.run_procedure_waiting(&mut state.session_mut(), &approval.procedure);
             let start = MacroStart {
                 state: Rc::downgrade(&self.host),
-                connection: self.id,
-                request,
+                connection: Some(self.id),
+                request: Some(request),
                 project,
                 run,
                 procedure: approval.procedure,
@@ -576,7 +588,7 @@ impl State {
         let held = self.session();
         let host = held.host();
         let name = host.model().definitions().workbook_name().unwrap_or("Book1");
-        let placement = calc_host_vba::Placement::in_runtime(&self.runtime, self.workbook);
+        let placement = self.placement();
         let events = held.workbook_events_enabled();
         let prepared = if debug {
             calc_host_vba::prepare_file_project_for_debugging(&placement, grant, host, name, PROJECT_STEPS, events)

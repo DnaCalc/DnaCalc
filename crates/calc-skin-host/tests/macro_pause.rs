@@ -5,6 +5,7 @@
 
 use calc_host::automation::HostRuntime;
 use calc_host::portability::{HostKind, HostProfile};
+use calc_host::value::CellKey;
 use calc_host::{DocumentEvent, WorkbookEventObserver, HostOptions, HostSession, MemorySource, OpenPolicy};
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, Query};
@@ -78,7 +79,7 @@ Public Sub Nested()
 End Sub
 ";
 
-/// Its prompt is inside an event the macro's write raised, on the host's stack, so it cannot wait.
+/// A handler of the event a write raises, with a prompt of its own.
 const SHEET: &str = "Private Sub Worksheet_Change(ByVal Target As Range)
  If Target.Address = \"$D$1\" Then Range(\"D2\").Value = MsgBox(\"Nested\")
 End Sub
@@ -101,13 +102,16 @@ impl WorkbookEventObserver for Prints {
     }
 }
 
-fn session() -> HostSession {
-    let bytes = vba_project::replace_sources(
+fn package(module: &str, sheet: &str, workbook: &str) -> Vec<u8> {
+    vba_project::minimal_control(&vba_project::replace_sources(
         MACRO_FIXTURE,
-        &[("Module1", SOURCE), ("PrivateModule", "Option Private Module\n"), ("Sheet1", SHEET), ("ThisWorkbook", "")],
-    );
+        &[("Module1", module), ("PrivateModule", "Option Private Module\n"), ("Sheet1", sheet), ("ThisWorkbook", workbook)],
+    ))
+}
+
+fn session() -> HostSession {
     HostSession::open_named(
-        Arc::new(MemorySource::new(vba_project::minimal_control(&bytes))),
+        Arc::new(MemorySource::new(package(SOURCE, SHEET, ""))),
         &OpenPolicy::default(),
         HostOptions::default(),
         "Prompts.xlsm",
@@ -141,6 +145,56 @@ impl Bench {
         let bench = Self { runtime, session, host, page, next: Cell::new(1) };
         bench.ask(WorkbookRequest::Run(Operation::SetMacroSecurity(MacroSecurity::Guarded))).unwrap();
         bench
+    }
+    /// A page whose operator lets the workbook's own code run, with a workbook the page opened.
+    fn trusted(module: &str, sheet: &str, workbook: &str) -> Self {
+        let runtime = HostRuntime::new();
+        let blank = HostSession::open(
+            Arc::new(MemorySource::new(calc_host::blank_package())),
+            &OpenPolicy::default(),
+            HostOptions { locale: Some(calc_func::locale::format_profile(calc_func::locale::LocaleId::EnUs)), ..Default::default() },
+        ).unwrap();
+        let session = Rc::new(RefCell::new(blank));
+        let issued = runtime.adopt(session.clone());
+        let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
+        let policy = MacroPolicy::pinned_for_serve(MacroSecurity::Guarded);
+        host.start_file_macros(calc_skin_host::MacroCarrier::Page, policy, calc_skin_host::FileOrigin::Unknown).unwrap();
+        let page = connect(&host);
+        let bench = Self { runtime, session, host, page, next: Cell::new(1) };
+        let request = Message::WorkbookRequest(WorkbookRequest::Open { name: "Events.xlsm".into() });
+        let reply = bench.page.handle(Packet { envelope: Envelope::new(1, request), bytes: Some(package(module, sheet, workbook)) });
+        assert!(matches!(reply.envelope.message, Message::WorkbookReply(WorkbookReply::Stamp(_))), "{reply:?}");
+        bench
+    }
+    fn enter(&self, row: u32, column: u32, text: &str) -> Result<WorkbookReply, Refusal> {
+        let (stamp, Sheet(slot, generation)) = (self.session.borrow().host().skin_stamp(), self.sheet());
+        self.next.set(self.next.get() + 1);
+        self.ask(WorkbookRequest::Commit(Batch {
+            id: self.next.get().to_string(),
+            workbook: Some(stamp.workbook),
+            base: Some(stamp.model),
+            expects: Vec::new(),
+            selection_seq: None,
+            label: None,
+            changes: vec![Change::Model(ModelChange::Enter { at: Key(slot, generation, row, column), text: text.into() })],
+        }))
+    }
+    /// Calculate to the end, as a carrier's loop does.
+    fn settle(&self) {
+        while self.host.advance() {}
+    }
+    /// Answer the one open message box, whose text is `text`.
+    fn press(&self, text: &str, button: i32) {
+        let prompt = self.prompt();
+        assert!(matches!(&prompt.body, SurfaceBody::Prompt(Prompt::MsgBox { text: shown, .. }) if shown == text), "{prompt:?}");
+        self.answer(&prompt, SurfaceAnswer::Button(button)).unwrap();
+        self.settle();
+    }
+    fn column(&self, column: u32) -> Vec<String> {
+        (1..=8).map(|row| self.cell(row, column)).take_while(|shown| !shown.is_empty()).collect()
+    }
+    fn failures(&self) -> Vec<String> {
+        self.session.borrow().workbook_event_failures().failures.into_iter().map(|failure| failure.reason).collect()
     }
     fn send(&self, request: WorkbookRequest) -> (u64, Option<Message>) {
         let number = self.next.replace(self.next.get() + 1);
@@ -258,7 +312,7 @@ fn application_input_box_takes_the_kinds_of_its_type() {
     let entry = |text: &str| SurfaceAnswer::Value(PromptValue::Entry(text.into()));
     let wrong = |prompt: &SurfaceRequest, text: &str| {
         let refused = bench.answer(prompt, entry(text));
-        assert!(matches!(refused, Err(Refusal::SurfaceRefused { why: SurfaceFault::WrongType, .. })), "{text}: {refused:?}");
+        assert!(matches!(refused, Err(Refusal::SurfaceRefused { why: SurfaceFault::Entry { silent: false, .. }, .. })), "{text}: {refused:?}");
     };
     let count = bench.prompt();
     assert_eq!(count.body, SurfaceBody::Prompt(Prompt::ApplicationInput {
@@ -270,7 +324,6 @@ fn application_input_box_takes_the_kinds_of_its_type() {
         type_mask: 1,
     }));
     wrong(&count, "many");
-    wrong(&count, "TRUE");
     bench.answer(&count, entry("=A1+11")).unwrap();
     bench.answer(&bench.prompt(), entry("12")).unwrap();
     let place = bench.prompt();
@@ -286,6 +339,87 @@ fn application_input_box_takes_the_kinds_of_its_type() {
     assert_eq!(bench.finished(run).unwrap().error, None);
     assert_eq!(bench.cells(), ["1", "1", "", "Double 12", "String 12", "$A$1:$B$2 1"]);
     assert_eq!((bench.cell(1, 3), bench.cell(2, 3)), ("2x2 3".into(), "Boolean False".into()));
+}
+
+/// What Excel 16.0.20625 returned for these entries with C5 of sheet One selected and 5 in A1 (dc-6jmhe).
+#[test]
+fn application_input_box_returns_what_excel_does() {
+    use EntryFault as F;
+    let bench = Bench::trusted("Public Sub Kind()
+ Dim got As Variant, shown As String, rows As Long
+ Application.DisplayAlerts = Range(\"H2\").Value2 <> \"quiet\"
+ If Range(\"H1\").Value2 = 8 Then
+  Set got = Application.InputBox(\"?\", Type:=8)
+  shown = \"Range \" & got.Worksheet.Name & got.Address
+ Else
+  got = Application.InputBox(\"?\", Type:=Range(\"H1\").Value2)
+  shown = TypeName(got)
+  If IsArray(got) Then
+   shown = shown & \" \" & UBound(got)
+   On Error Resume Next
+   shown = shown & \"x\" & UBound(got, 2)
+   shown = shown & \" \" & TypeName(got(1, 1)) & \" \" & TypeName(got(2, 1))
+   On Error GoTo 0
+  ElseIf IsError(got) Then
+   shown = shown & \" \" & CStr(got)
+  Else
+   shown = shown & \" \" & got
+  End If
+ End If
+ Range(\"H3\").Value2 = \"[\" & shown & \"]\"
+End Sub
+", "", "");
+    bench.enter(1, 1, "5").unwrap();
+    let five = CellKey::new(bench.sheet().id(), 5, 3).unwrap();
+    bench.session.borrow_mut().dispatch(calc_host::SkinIntent::Select(calc_host::Selection::cell(five)));
+    let entry = |text: &str| SurfaceAnswer::Value(PromptValue::Entry(text.into()));
+    let ask = |kind: u16| {
+        bench.enter(1, 8, &kind.to_string()).unwrap();
+        let (run, reply) = bench.start("Kind");
+        assert!(reply.is_none(), "{kind}: {reply:?}");
+        run
+    };
+    for (kind, text, returned) in [
+        (3, "12", "Double 12"), (3, "\"12\"", "String \"12\""), (3, "abc", "String abc"), (3, "=1+2", "Double 3"),
+        (3, "TRUE", "Double 1"), (3, "50%", "Double 0.5"), (3, "25 Dec 2026", "Double 46381"), (3, "25/12/2026", "String 25/12/2026"), (3, "=$B$2", "Double 0"),
+        (2, "12", "String 12"), (2, "=1+2", "String 3"), (2, "=\"a\"&\"b\"", "String ab"), (2, "abc", "String abc"),
+        (2, "\"12\"", "String \"12\""), (2, "", "String "), (2, "=$B$2", "String "),
+        (2, "#N/A", "String #N/A"), (2, "={1,2;3,4}", "String 1"), (2, "=A1:A2", "String 5"),
+        (0, "=A1+1", "String =R[-4]C[-2]+1"), (0, "=C5+1", "String =RC+1"), (0, "12", "String =12"),
+        (0, "TRUE", "String =TRUE"), (0, "abc", "String =\"abc\""), (0, "=$B$2", "String =R2C2"),
+        (0, "25 Dec 2026", "String =46381"), (0, "12%", "String =0.12"), (0, "25/12/2026", "String =\"25/12/2026\""),
+        (1, "=A1", "Double 5"), (1, "=A1+1", "Double 6"), (1, "TRUE", "Double 1"), (1, "1e3", "Double 1000"), (1, "=$B$2", "Double 0"),
+        (1, "25 Dec 2026", "Double 46381"), (1, "2026/12/25", "Double 46381"), (1, "1:30", "Double 0.0625"), (1, "12%", "Double 0.12"),
+        (4, "TRUE", "Boolean True"), (4, "true", "Boolean True"), (4, "1", "Boolean True"), (4, "=1=1", "Boolean True"),
+        (4, "0", "Boolean False"), (4, "=$B$2", "Boolean False"),
+        (16, "#N/A", "Error Error 2042"), (16, "=NA()", "Error Error 2042"), (16, "abc", "Error Error 2015"), (16, "=$B$2", "Error Error 2015"),
+        (20, "abc", "Error Error 2015"), (24, "abc", "Error Error 2015"),
+        (64, "={1,2;3,4}", "Variant() 2x2 Double Double"), (64, "12", "Variant() 1"), (64, "=A1:B2", "Variant() 2x2 Double Empty"),
+        (64, "A1:A2", "Variant() 2x1 Double Empty"), (64, "=$B$2", "Empty "),
+        (64, "=A1", "Variant() 1"), (64, "={7}", "Variant() 1"),
+        (8, "B2", "Range Cases$B$2"), (8, "=B2", "Range Cases$B$2"), (8, "Cases!B2:C3", "Range Cases$B$2:$C$3"),
+    ] {
+        let run = ask(kind);
+        let taken = bench.answer(&bench.prompt(), entry(text));
+        assert!(taken.is_ok(), "{kind} {text}: {taken:?}");
+        assert_eq!(bench.finished(run).unwrap().error, None, "{kind} {text}");
+        assert_eq!(bench.cell(3, 8), format!("[{returned}]"), "{kind} {text}");
+    }
+    for (kind, text, why) in [
+        (1, "abc", F::Number), (4, "abc", F::Logical), (64, "abc", F::Array), (8, "12", F::Reference),
+        (0, "=1+", F::Incomplete), (2, "=1+", F::Incomplete), (1, "", F::Formula), (8, "", F::Formula),
+        (1, "25/12/2026", F::Number), (1, "=1/0", F::Number), (1, "=\"x\"", F::Number), (2, "=1/0", F::Text),
+        (5, "abc", F::Number), (9, "abc", F::Number), (65, "abc", F::Number), (12, "abc", F::Logical), (72, "abc", F::Reference),
+    ] {
+        for silent in [false, true] {
+            bench.enter(2, 8, if silent { "quiet" } else { "told" }).unwrap();
+            ask(kind);
+            let prompt = bench.prompt();
+            assert_eq!(bench.answer(&prompt, entry(text)),
+                Err(Refusal::SurfaceRefused { id: prompt.id, why: SurfaceFault::Entry { why, silent } }), "{kind} {text}");
+            assert!(bench.host.end_surface(prompt.id, SurfaceEnd::Cancelled));
+        }
+    }
 }
 
 #[test]
@@ -436,4 +570,365 @@ fn a_prompt_that_cannot_wait_is_refused() {
     assert!(run.error.is_some());
     assert_eq!(bench.cells(), ["1", "", "", "", "", ""]);
     assert!(!bench.runtime.macro_waits() && bench.host.open_surfaces().is_empty());
+}
+
+/// Column D is a log. A write in column A raises the handler, which asks, writes column B (raising itself once more)
+/// and asks again there.
+const LOG: &str = "Public Sub Note(ByVal text As String)
+ Dim row As Long
+ row = 1
+ Do While Cells(row, 4).Value2 <> \"\"
+  row = row + 1
+ Loop
+ Application.EnableEvents = False
+ Cells(row, 4).Value2 = text
+ Application.EnableEvents = True
+End Sub
+Public Sub Write2()
+ On Error GoTo Failed
+ Note \"start\"
+ Range(\"A1\") = 5
+ Note \"between\"
+ Range(\"A2\").Value = 6
+ Note \"end\"
+ Exit Sub
+Failed:
+ Note \"failed\"
+End Sub
+";
+const ASKS: &str = "Private Sub Worksheet_Change(ByVal Target As Range)
+ If Target.Column = 4 Then Exit Sub
+ Note Target.Address(False, False) & \" is \" & Target.Value2 & \" \" & MsgBox(\"Change \" & Target.Address(False, False), 4)
+ If Target.Column = 1 Then
+  Target.Offset(0, 1).Value2 = Target.Value2 * 2
+  Note \"done \" & Target.Address(False, False)
+ End If
+End Sub
+";
+const BOOK: &str = "Private Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)
+ If Target.Column <> 4 Then Note \"book \" & Target.Address(False, False)
+End Sub
+";
+
+/// The macro, the handler of its write and the handler of that handler's write each go on once, in Excel's order.
+#[test]
+fn a_prompt_in_an_event_a_macro_raised_waits() {
+    let bench = Bench::trusted(LOG, ASKS, BOOK);
+    let (run, reply) = bench.start("Write2");
+    assert!(reply.is_none(), "{reply:?}");
+    bench.press("Change A1", 6);
+    // The page can look, and sees what is done so far.
+    assert_eq!(bench.column(4), ["start", "A1 is 5 6"]);
+    bench.press("Change B1", 7);
+    let first = ["start", "A1 is 5 6", "B1 is 10 7", "book B1", "done A1", "book A1", "between"];
+    assert_eq!(bench.column(4), first);
+    bench.press("Change A2", 7);
+    bench.press("Change B2", 7);
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.cell(13, 4), "end");
+    assert_eq!((bench.cell(1, 2), bench.cell(2, 2)), ("10".into(), "12".into()));
+    assert!(bench.failures().is_empty(), "{:?}", bench.failures());
+    assert!(!bench.runtime.macro_waits() && !bench.session.borrow().events_wait());
+    // The whole run is one step.
+    bench.restore();
+    assert!(bench.column(4).is_empty());
+}
+
+/// A page's own edit: it is done and answered, and its handler goes on when the prompt is.
+#[test]
+fn a_prompt_in_the_handler_of_an_edit_waits() {
+    let bench = Bench::trusted(LOG, ASKS, BOOK);
+    bench.enter(3, 1, "4").unwrap();
+    bench.settle();
+    assert!(bench.runtime.macro_waits());
+    assert_eq!(bench.cell(3, 1), "4");
+    assert!(bench.enter(4, 1, "1").is_err(), "Excel is modal at a message box");
+    let prompt = bench.prompt();
+    assert_eq!(prompt.owner, SurfaceOwner::Macro { procedure: "Change".into() });
+    bench.answer(&prompt, SurfaceAnswer::Button(6)).unwrap();
+    bench.press("Change B3", 6);
+    assert_eq!(bench.column(4), ["A3 is 4 6", "B3 is 8 6", "book B3", "done A3", "book A3"]);
+    assert!(bench.failures().is_empty(), "{:?}", bench.failures());
+    assert!(!bench.runtime.macro_waits());
+    bench.enter(4, 1, "1").unwrap();
+    bench.settle();
+    bench.press("Change A4", 6);
+    // The page goes while a handler waits: nothing more of it runs, and the workbook is usable.
+    let next = bench.prompt();
+    assert!(bench.host.end_surface(next.id, SurfaceEnd::Cancelled));
+    assert!(!bench.runtime.macro_waits() && !bench.session.borrow().events_wait());
+    assert_eq!(bench.column(4).last().unwrap(), "A4 is 1 6");
+    bench.enter(5, 3, "1").unwrap();
+    bench.settle();
+    bench.press("Change C5", 6);
+    assert_eq!(bench.cell(7, 4), "C5 is 1 6");
+    assert_eq!(bench.cell(8, 4), "book C5");
+}
+
+/// The common validation handler: ask, then take the person's entry back.
+#[test]
+fn a_handler_undoes_the_entry_after_its_prompt() {
+    let bench = Bench::trusted("", "Private Sub Worksheet_Change(ByVal Target As Range)
+ If MsgBox(\"Keep it?\", 4) = 6 Then Exit Sub
+ Application.EnableEvents = False
+ Application.Undo
+ Application.EnableEvents = True
+End Sub
+", "");
+    bench.enter(1, 1, "first").unwrap();
+    bench.settle();
+    bench.press("Keep it?", 6);
+    bench.enter(1, 1, "second").unwrap();
+    bench.settle();
+    assert_eq!(bench.cell(1, 1), "second");
+    bench.press("Keep it?", 7);
+    assert_eq!(bench.cell(1, 1), "first");
+    assert!(bench.failures().is_empty(), "{:?}", bench.failures());
+}
+
+#[test]
+fn an_error_after_a_handlers_prompt_is_the_handlers_own() {
+    let bench = Bench::trusted(LOG, "Private Sub Worksheet_Change(ByVal Target As Range)
+ If Target.Column <> 1 Then Exit Sub
+ MsgBox \"One\"
+ Err.Raise 11
+End Sub
+", "");
+    bench.enter(1, 1, "4").unwrap();
+    bench.settle();
+    bench.press("One", 1);
+    assert_eq!(bench.failures().len(), 1, "{:?}", bench.failures());
+    assert!(!bench.runtime.macro_waits());
+    // In a macro it ends the run, as an unhandled error in a handler does.
+    let (run, _) = bench.start("Write2");
+    bench.press("One", 1);
+    assert!(bench.finished(run).unwrap().error.is_some());
+    assert_eq!(bench.column(4), ["start"]);
+}
+
+#[test]
+fn workbook_open_and_auto_open_wait_before_the_first_calculation() {
+    let bench = Bench::trusted(
+        "Public Sub Auto_Open()\n Range(\"B2\").Value2 = MsgBox(\"Auto\")\nEnd Sub\n",
+        "",
+        "Private Sub Workbook_Open()\n Range(\"A1\").Value2 = 21\n Range(\"A2\").Formula = \"=A1*2\"\n Range(\"B1\").Value2 = MsgBox(\"Open\", 1)\nEnd Sub\nPrivate Sub Workbook_Activate()\n Range(\"C1\").Value2 = Range(\"B1\").Value2\nEnd Sub\n",
+    );
+    bench.press("Open", 2);
+    assert_eq!((bench.cell(1, 2), bench.cell(1, 3)), ("2".into(), "2".into()));
+    bench.press("Auto", 1);
+    assert_eq!((bench.cell(2, 1), bench.cell(2, 2)), ("42".into(), "1".into()));
+    assert!(bench.failures().is_empty() && !bench.runtime.macro_waits(), "{:?}", bench.failures());
+}
+
+#[test]
+fn macros_the_application_starts_wait() {
+    thread_local!(static NOW: Cell<f64> = const { Cell::new(45_000.25) });
+    let bench = Bench::trusted("Public Sub Arm()
+ Application.OnTime TimeSerial(12, 0, 0), \"Later\"
+ Application.OnKey \"^+m\", \"Pressed\"
+ Range(\"A1\").Value2 = 1
+ Application.OnUndo \"Take it back\", \"Back\"
+End Sub
+Public Sub Later()
+ Application.ScreenUpdating = False
+ Range(\"B1\").Value2 = MsgBox(\"Later\") + MsgBox(\"Again\", 1)
+End Sub
+Public Sub Pressed()
+ Range(\"B2\").Value2 = MsgBox(\"Pressed\")
+ Err.Raise 11
+End Sub
+Public Sub Back()
+ Range(\"A1\").Value2 = MsgBox(\"Back\", 1) * 100
+End Sub
+", "", "");
+    calc_host_vba::files::set_local_clock(|| NOW.get());
+    bench.runtime.set_scheduled_macro_clock(|| Some(NOW.get()));
+    let (run, _) = bench.start("Arm");
+    assert!(run > 0 && bench.cell(1, 1) == "1");
+    let _ = bench.packets();
+    bench.ask(WorkbookRequest::Run(Operation::Undo)).unwrap();
+    bench.press("Back", 2);
+    assert_eq!(bench.cell(1, 1), "200");
+
+    assert!(bench.runtime.run_due_scheduled_macro(true).is_none());
+    NOW.set(45_000.5);
+    assert_eq!(bench.runtime.run_due_scheduled_macro(true), Some(Ok(())));
+    bench.host.show_waiting_prompt();
+    bench.press("Later", 1);
+    assert!(!bench.session.borrow().screen_updating());
+    bench.press("Again", 2);
+    assert_eq!(bench.cell(1, 2), "3");
+    assert!(bench.session.borrow().screen_updating() && bench.failures().is_empty());
+
+    assert_eq!(bench.runtime.press_shortcut("^+m"), Ok(true));
+    bench.host.show_waiting_prompt();
+    bench.press("Pressed", 1);
+    assert_eq!(bench.cell(2, 2), "1");
+    assert_eq!(bench.failures().len(), 1, "a failure after the prompt is kept: {:?}", bench.failures());
+    assert!(!bench.runtime.macro_waits());
+}
+
+/// dc-2qcff: the files a person grants are all a page's macro can reach.
+const FILES: &str = "Public Sub ReadThem()
+ Dim picked As Variant, one As Variant, line As String, row As Long
+ picked = Application.GetOpenFilename(\"Text (*.txt; *.csv),*.txt;*.csv,All,*.*\", 2, \"Which?\", , True)
+ If Not IsArray(picked) Then
+  Range(\"A1\").Value2 = \"cancelled \" & TypeName(picked)
+  Exit Sub
+ End If
+ For Each one In picked
+  row = row + 1
+  Open one For Input As #1
+  Line Input #1, line
+  Close #1
+  Cells(row, 1).Value2 = Mid$(one, InStrRev(one, \"\\\") + 1) & \" \" & line
+ Next
+ On Error Resume Next
+ Open picked(1) For Output As #1
+ Range(\"B1\").Value2 = Err.Number
+ Err.Clear
+ Open \"C:\\other.txt\" For Output As #1
+ Range(\"B2\").Value2 = Err.Number
+End Sub
+Public Sub WriteIt()
+ Dim named As Variant
+ named = Application.GetSaveAsFilename(\"report.txt\", \"Text,*.txt\", , \"Save it\")
+ Range(\"A1\").Value2 = TypeName(named)
+ If named = False Then Exit Sub
+ Open named For Output As #1
+ Print #1, \"done\"
+ Close #1
+ On Error Resume Next
+ Open named & \".bak\" For Output As #1
+ Range(\"B1\").Value2 = Err.Number
+End Sub
+Public Sub NameOnly()
+ Range(\"A1\").Value2 = Application.GetSaveAsFilename
+End Sub
+Public Sub DropSheets()
+ Dim book As Workbook, home As Worksheet
+ Set home = ActiveSheet
+ Set book = Workbooks.Add
+ Do While book.Worksheets.Count < 4
+  book.Worksheets.Add
+ Loop
+ home.Range(\"B1\").Value2 = CStr(book.Worksheets(4).Delete)
+ home.Range(\"A1\").Value2 = book.Worksheets.Count
+ book.Worksheets(3).Range(\"A1\").Value2 = 1
+ home.Range(\"B2\").Value2 = CStr(book.Worksheets(3).Delete)
+ home.Range(\"A2\").Value2 = book.Worksheets.Count
+ book.Worksheets(3).Delete
+ home.Range(\"A3\").Value2 = book.Worksheets.Count
+ Application.DisplayAlerts = False
+ book.Worksheets(2).Range(\"A1\").Value2 = 1
+ book.Worksheets(2).Delete
+ home.Range(\"A4\").Value2 = book.Worksheets.Count
+End Sub
+Public Sub DropOwn()
+ Worksheets(1).Delete
+End Sub
+";
+
+impl Bench {
+    fn grant(&self, prompt: &SurfaceRequest, name: &str, bytes: Option<&[u8]>) -> Result<GrantedFile, Refusal> {
+        let SurfaceRequest { id, incarnation, revision, .. } = *prompt;
+        let message = Message::WorkbookRequest(WorkbookRequest::GrantFile { id, incarnation, revision, name: name.into() });
+        match self.page.handle(Packet { envelope: Envelope::new(900, message), bytes: bytes.map(<[u8]>::to_vec) }).envelope.message {
+            Message::WorkbookReply(WorkbookReply::Granted(file)) => Ok(file),
+            Message::Failure(why) => Err(why),
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_macro_reads_and_writes_only_the_files_the_person_grants() {
+    let bench = Bench::trusted(FILES, "", "");
+    let (run, _) = bench.start("ReadThem");
+    let prompt = bench.prompt();
+    let SurfaceBody::FilePrompt(shown) = &prompt.body else { panic!("{prompt:?}") };
+    let filter = |label: &str, patterns: &[&str]| FileFilter {
+        label: label.into(), patterns: patterns.iter().map(|&pattern| pattern.into()).collect(),
+    };
+    assert_eq!(*shown, FilePrompt {
+        kind: FileKind::Open,
+        filters: vec![filter("Text (*.txt; *.csv)", &["*.txt", "*.csv"]), filter("All", &["*.*"])],
+        filter_index: 2,
+        suggested_name: None,
+        multi_select: true,
+        title: Some("Which?".into()),
+    });
+    for bad in ["", "..", "C:\\a.txt", "a/b.txt"] {
+        assert!(bench.grant(&prompt, bad, Some(b"")).is_err(), "{bad}");
+    }
+    assert!(bench.grant(&prompt, "a.txt", None).is_err(), "a file to read has content");
+    let first = bench.grant(&prompt, "a.txt", Some(b"one\r\ntwo\r\n")).unwrap();
+    let _unused = bench.grant(&prompt, "b.txt", Some(b"no\r\n")).unwrap();
+    let third = bench.grant(&prompt, "c.csv", Some(b"three\r\n")).unwrap();
+    // A handle the host did not issue is no grant.
+    let made_up = GrantedFile { handle: "file-99".into(), name: "a.txt".into() };
+    assert!(bench.answer(&prompt, SurfaceAnswer::Files(vec![made_up])).is_err());
+    bench.answer(&prompt, SurfaceAnswer::Files(vec![first, third])).unwrap();
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.column(1), ["a.txt one", "c.csv three"]);
+    assert_eq!((bench.cell(1, 2), bench.cell(2, 2)), ("75".into(), "75".into()));
+
+    let (run, _) = bench.start("ReadThem");
+    bench.answer(&bench.prompt(), SurfaceAnswer::Cancelled).unwrap();
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.cell(1, 1), "cancelled Boolean");
+    // A page that cannot show the dialog leaves the macro without a file.
+    let (run, _) = bench.start("ReadThem");
+    let refused = Refusal::NotAvailableHere { capability: Capability::Vba, route: None };
+    bench.answer(&bench.prompt(), SurfaceAnswer::Refused(refused)).unwrap();
+    assert!(bench.finished(run).unwrap().error.is_some());
+}
+
+#[test]
+fn a_file_a_macro_writes_goes_to_the_page_that_named_it() {
+    let bench = Bench::trusted(FILES, "", "");
+    let (_, _) = bench.start("WriteIt");
+    let prompt = bench.prompt();
+    assert!(matches!(&prompt.body, SurfaceBody::FilePrompt(FilePrompt { kind: FileKind::SaveAs, suggested_name: Some(name), multi_select: false, .. })
+        if name == "report.txt"), "{prompt:?}");
+    let named = bench.grant(&prompt, "mine.txt", None).unwrap();
+    bench.answer(&prompt, SurfaceAnswer::Files(vec![named.clone()])).unwrap();
+    let written: Vec<_> = bench.page.next_packets().unwrap().into_iter()
+        .filter_map(|packet| match packet.envelope.message {
+            Message::FileWritten(file) => Some((file, packet.bytes)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(written, [(named, Some(b"done\r\n".to_vec()))]);
+    assert_eq!((bench.cell(1, 1), bench.cell(1, 2)), ("String".into(), "75".into()));
+
+    let (run, _) = bench.start("WriteIt");
+    bench.answer(&bench.prompt(), SurfaceAnswer::Cancelled).unwrap();
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.cell(1, 1), "Boolean");
+    // Without a name the workbook's is suggested.
+    let _ = bench.start("NameOnly");
+    let prompt = bench.prompt();
+    assert!(matches!(&prompt.body, SurfaceBody::FilePrompt(FilePrompt { suggested_name: Some(name), .. }) if name == "Events.xlsm"), "{prompt:?}");
+    bench.answer(&prompt, SurfaceAnswer::Cancelled).unwrap();
+}
+
+#[test]
+fn deleting_a_sheet_with_a_value_asks_unless_alerts_are_off() {
+    let bench = Bench::trusted(FILES, "", "");
+    calc_host_vba::install_application_in(&bench.runtime, calc_host_vba::ApplicationOptions {
+        max_steps: 1_000_000, backend: None, loader: None, saver: None, grant: None, context: Default::default(),
+    });
+    let (run, _) = bench.start("DropSheets");
+    for choice in [2, 1] {
+        let prompt = bench.prompt();
+        assert!(matches!(&prompt.body, SurfaceBody::Alert(alert) if alert.reason == "delete-sheet" && alert.choices.len() == 2), "{prompt:?}");
+        bench.answer(&prompt, SurfaceAnswer::Choice(choice)).unwrap();
+    }
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.column(1), ["3", "3", "2", "1"]);
+    assert_eq!(bench.cell(2, 2), "FALSE");
+    // A macro-enabled workbook does not lose a sheet yet (dc-2g5fn), so nobody is asked about it.
+    let (_, reply) = bench.start("DropOwn");
+    assert!(matches!(reply, Some(Message::WorkbookReply(WorkbookReply::MacroRun(MacroRun { error: Some(_), .. })))), "{reply:?}");
 }

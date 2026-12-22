@@ -4843,7 +4843,7 @@ fn start_rapid_formats(page: &Page, at: calc_skin::grid::Key) {
 
 /// Native-only: hold back actual workbook packets as a frame close arrives during a font lookup.
 #[test]
-fn close_after_rapid_font_shortcuts_waits_and_does_not_follow_a_view_switch() {
+fn close_after_rapid_font_shortcuts_waits_and_a_view_switch_comes_after_both() {
     for switch in [false, true] {
         let page = classic_with_us_formats();
         let session = page.session;
@@ -4857,12 +4857,10 @@ fn close_after_rapid_font_shortcuts_waits_and_does_not_follow_a_view_switch() {
             session.show(calc_skin::ViewId(dna_view_notebook::ID.into()));
         }
         page.settle();
-        if switch {
-            assert!(replies.borrow().is_empty());
-        } else {
-            assert_eq!(replies.take(), [5]);
-            assert_eq!(format_of(&page, area).common.strikethrough, Some(true));
-        }
+        // The switch was asked for last, so it drops none of what was typed before it (dc-z6mj9).
+        assert_eq!(replies.take(), [5]);
+        assert_eq!(format_of(&page, area).common.strikethrough, Some(true));
+        assert_eq!(session.view().0, if switch { dna_view_notebook::ID } else { dna_view_classic::ID });
         // A fresh close on an idle page needs no further workbook traffic.
         let close = replies.clone();
         session.after_input(move || close.borrow_mut().push(session.stamp().unwrap().model.0));

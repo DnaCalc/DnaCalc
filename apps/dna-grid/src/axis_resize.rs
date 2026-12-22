@@ -54,7 +54,7 @@ pub(crate) fn begin(session: Session, event: PointerEvent, rows: bool, index: u3
         || session
             .summary()
             .is_some_and(|summary| summary.capabilities.read_only)
-        || session.local::<Resize>().0.get_untracked().is_some()
+        || session.mounted::<Resize>().0.get_untracked().is_some()
     {
         return;
     }
@@ -85,7 +85,7 @@ pub(crate) fn begin(session: Session, event: PointerEvent, rows: bool, index: u3
     let bounds = heading.get_bounding_client_rect();
     // The capture is the grid's, which stays while a redraw replaces the headings: a recalculation
     // during the drag no longer ends it (dc-necv1).
-    let Some(grid) = session.local::<super::autofit::GridElement>().0.get_untracked() else {
+    let Some(grid) = session.mounted::<super::autofit::GridElement>().0.get_untracked() else {
         return;
     };
     let area = grid.get_bounding_client_rect();
@@ -110,7 +110,7 @@ pub(crate) fn begin(session: Session, event: PointerEvent, rows: bool, index: u3
         return;
     }
     event.prevent_default();
-    session.local::<Resize>().0.set(Some(Drag {
+    session.mounted::<Resize>().0.set(Some(Drag {
         pointer,
         rows,
         index,
@@ -137,11 +137,11 @@ pub(crate) fn captured_divider(event: &leptos::ev::MouseEvent) -> Option<(bool, 
 
 /// A resize is being dragged: the wheel then does nothing, as in Excel.
 pub(crate) fn active(session: Session) -> bool {
-    session.local::<Resize>().0.with_untracked(Option::is_some)
+    session.mounted::<Resize>().0.with_untracked(Option::is_some)
 }
 
 pub(crate) fn update(session: Session, event: PointerEvent) {
-    let state = session.local::<Resize>().0;
+    let state = session.mounted::<Resize>().0;
     if let Some(mut drag) = state
         .get_untracked()
         .filter(|drag| drag.pointer == event.pointer_id())
@@ -152,7 +152,7 @@ pub(crate) fn update(session: Session, event: PointerEvent) {
 }
 
 pub(crate) fn cancel(session: Session, event: PointerEvent) {
-    let state = session.local::<Resize>().0;
+    let state = session.mounted::<Resize>().0;
     if state
         .get_untracked()
         .is_some_and(|drag| drag.pointer == event.pointer_id())
@@ -162,11 +162,11 @@ pub(crate) fn cancel(session: Session, event: PointerEvent) {
 }
 
 pub(crate) fn cancel_active(session: Session) -> bool {
-    session.local::<Resize>().0.try_update(Option::take).flatten().is_some()
+    session.mounted::<Resize>().0.try_update(Option::take).flatten().is_some()
 }
 
 pub(crate) fn finish(session: Session, event: PointerEvent) {
-    let state = session.local::<Resize>().0;
+    let state = session.mounted::<Resize>().0;
     let Some(mut drag) = state
         .get_untracked()
         .filter(|drag| drag.pointer == event.pointer_id())
@@ -254,7 +254,7 @@ pub(super) fn selected_bands(areas: &[calc_skin::grid::Area], rows: bool) -> Opt
 }
 
 pub(crate) fn tooltip(session: Session) -> impl IntoView {
-    let state = session.local::<Resize>().0;
+    let state = session.mounted::<Resize>().0;
     move || {
         state.get().and_then(|drag| {
             if drag.delta().unsigned_abs() < 2 {

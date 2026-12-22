@@ -21,7 +21,7 @@ fn cell_is_visible(session: Session, at: Key) -> bool {
     use leptos::prelude::*;
 
     let Some(grid) = session
-        .local::<super::autofit::GridElement>()
+        .mounted::<super::autofit::GridElement>()
         .0
         .get_untracked()
     else {

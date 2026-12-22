@@ -180,6 +180,20 @@ pub fn discard(session: Session, place: &str) {
     });
 }
 
+/// What the places of an installed view's own pages are called.
+pub fn view_place(view: &calc_skin::ViewId, part: &str) -> String {
+    format!("view:{}/{part}", view.0)
+}
+
+/// Drops what was typed in the pages of a view that is no longer installed.
+pub(crate) fn discard_view(session: Session, view: &calc_skin::ViewId) {
+    let own = view_place(view, "");
+    places(session).try_update(|places| {
+        let Places { names, drafts, .. } = places;
+        drafts.retain(|slot, _| !names[slot.0].starts_with(&own));
+    });
+}
+
 /// Whether a place holds input that has not been applied.
 pub fn pending(session: Session, place: &str) -> bool {
     places(session).with(|places| {

@@ -1,0 +1,6 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"sweep-BINOMDIST-20261222T0937-1":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=BINOM.INV(7,0.3,BINOM.DIST(0,7,0.3,TRUE))","function":"BINOM.INV","id":"sweep-BINOMDIST-20261222T0937-1 0000","layout":"sweep-BINOMDIST-20261222T0937-1","layout_sha":"14c5bf2ce6f28c6e090fc018a15c12945ac61957382d66cbd586416a69405c05"},
+{"at":"D!AC1","formula":"=BINOM.INV(7,0.3,BINOM.DIST(2,7,0.3,TRUE))","function":"BINOM.INV","id":"sweep-BINOMDIST-20261222T0937-1 0001","layout":"sweep-BINOMDIST-20261222T0937-1","layout_sha":"304a6a2747756d7d525b5a61771630070a2ef14a7b57461aad3d2fa9790b3bf8"},
+{"at":"D!AC1","formula":"=CRITBINOM(7,0.3,BINOMDIST(0,7,0.3,TRUE))","function":"CRITBINOM","id":"sweep-BINOMDIST-20261222T0937-1 0002","layout":"sweep-BINOMDIST-20261222T0937-1","layout_sha":"2cae0b78ffc92169f1a4c7fef412fe4ea43da3c5bce9da9fe42d031a4799a3fe"},
+{"at":"D!AC1","formula":"=CRITBINOM(7,0.3,BINOMDIST(2,7,0.3,TRUE))","function":"CRITBINOM","id":"sweep-BINOMDIST-20261222T0937-1 0003","layout":"sweep-BINOMDIST-20261222T0937-1","layout_sha":"66337c8b234d3ee0e8bcb6680734f7d32a4e5cec8b563931ca28e4fa3ef75285"}
+]}

@@ -13,8 +13,8 @@ impl View for Classic {
     fn spec(&self) -> ViewSpec {
         ViewSpec {
             id: ViewId(ID.into()),
-            title: "Classic",
-            profile: "excel-365-win-en-us",
+            title: "Classic".into(),
+            profile: "excel-365-win-en-us".into(),
         }
     }
 

@@ -2896,14 +2896,14 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e03a}wvg"),
             Action::Wait(Check::Js(
                 "worksheet cell borders are transparent when gridlines are off",
-                reading_lines!(r#"return line('A1', 'right') === 'none';"#),
+                "getComputedStyle(document.querySelector('[data-cell=A1]')).borderRightColor === 'rgba(0, 0, 0, 0)'",
             )),
             Action::Keys("grid", "\u{e03a}wvg"),
         ],
         checks: &[
             Check::Js(
                 "gridlines returned and the workbook model stamp stayed unchanged",
-                reading_lines!(r#"return line('A1', 'right') !== 'none' && __dnaProbe().stamp.model === 0;"#),
+                "(() => { const cell = getComputedStyle(document.querySelector('[data-cell=A1]')); return cell.borderRightStyle === 'solid' && parseFloat(cell.borderRightWidth) > 0 && cell.borderRightColor !== 'rgba(0, 0, 0, 0)' && __dnaProbe().stamp.model === 0; })()",
             ),
         ],
     },
@@ -20239,7 +20239,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::SetChecked("[data-dnacalc='status-chooser'] [data-figure='average'] input", false),
             Action::Keys("[data-dnacalc='status-chooser'] [data-figure='average'] input", "\u{e00c}"),
             Action::Click("[data-command='view.inspector']"),
-            Action::Wait(Check::Attr("[data-command='view.inspector']", "aria-pressed", "true")),
+            Action::Wait(Check::Js("Inspector is on the stage", "__dnaProbe().view === 'inspector'")),
             Action::Wait(Check::Rendered("strip", true)),
             Action::Wait(Check::Absent("zoom-slider")),
             Action::Click("[data-command='shell.search']"),
@@ -20426,7 +20426,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the default is in the field", "document.activeElement.matches('[data-prompt-text]') && document.activeElement.value === '3'")),
             Action::Into("[data-prompt-text]", "many"),
             Action::KeyChord("", "\u{e007}"),
-            Action::Wait(Check::TextContains("[data-prompt=application-input] [role=alert]", "Enter a number")),
+            Action::Wait(Check::Text("#dna-entry-text", "Number is not valid.")),
+            Action::KeyChord("", "\u{e007}"),
+            Action::Wait(Check::Absent("[data-dnacalc=entry-message]")),
+            Action::Wait(Check::Js("the entry stays, and has the keys", "document.activeElement.matches('[data-prompt-text]') && document.activeElement.value === 'many'")),
             Action::Into("[data-prompt-text]", "12"),
             Action::KeyChord("", "\u{e007}"),
             Action::Wait(Check::Text("#dna-prompt-text", "Which cells?")),
@@ -20441,8 +20444,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=B3]", "Data $C$4:$D$6")),
             Action::Click("[aria-label='Worksheets'] button[data-sheet-tab]:nth-of-type(2)"),
             Action::Wait(Check::Text("[data-cell=B3]", "")),
+            Action::Wait(Check::Js("the tab alone writes the sheet", "document.querySelector('[data-prompt-text]').value === 'Sheet2!'")),
             Action::Click("[data-cell=E7]"),
-            Action::Wait(Check::Js("the picked cell names its sheet", "document.querySelector('[data-prompt-text]').value === \"'Sheet2'!$E$7\"")),
+            Action::Wait(Check::Js("the picked cell names its sheet", "document.querySelector('[data-prompt-text]').value === 'Sheet2!$E$7'")),
             Action::KeyChord("", "\u{e007}"),
             Action::Wait(Check::Text("#dna-prompt-text", "Once more?")),
             Action::Wait(Check::Text("[data-cell=B4]", "Sheet2 $E$7")),
@@ -20574,9 +20578,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 })()"#)),
             Action::Reload,
             RECOVERY_WORKBOOK_READY,
-            Action::Wait(Check::Attr("[data-command='view.map']", "aria-pressed", "true")),
+            Action::Wait(Check::Js("the first of them is shown", "__dnaProbe().view === 'map'")),
             Action::Wait(Check::Js("only the chosen views are offered, in their order",
-                "[...document.querySelectorAll('.dna-book-view')].map(b => b.dataset.command).join() === 'view.map,view.classic'")),
+                "__dnaProbe().view_menu.entries.map(e => e.id).filter(id => /^views[.](map|classic|app|forms|notebook|inspector)$/.test(id)).join() === 'views.map,views.classic'")),
             Action::Click("[data-command='view.classic']"),
             Action::Wait(Check::Rendered("[data-cell=A1]", true)),
             Action::Wait(Check::Js("the settings are damaged", "(localStorage.setItem('dna.workspace/1', '{'), true)")),
@@ -20597,10 +20601,118 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             })()"),
         ],
     },
+    // dc-z6mj9 (U0.20): two of a person's own views, with the same local names, on one workbook.
+    Case {
+        name: "Two views of the person's own stand side by side with their own keys and look",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+            Action::Wait(Check::Js("the person's settings hold two views", r#"
+                (() => {
+                    const view = (id, name, runs, base) => ({ schema: 'dna.view/1', id, name, stage: { id: 'main', block: 'grid' },
+                        chrome: { toolbars: [{ id: 'bar', label: 'Bar', items: [
+                            { id: 'go', kind: 'button', label: 'Go', command: 'skin.go' },
+                            { id: 'beside', kind: 'button', label: 'Beside', command: 'view.companion', args: { id: 'custom.two' } } ] }],
+                            bridge: ['name-box', 'formula-bar'], sheet_tabs: true, status: ['mode'] },
+                        keymap: { profile: 'excel-365-win-en-us', bindings: [{ chord: 'Ctrl+J', when: 'mode:ready', command: 'skin.go' }] },
+                        theme: { base, density: 'working' },
+                        commands: [{ id: 'skin.go', label: 'Go', steps: [[runs, null]] }] });
+                    localStorage.setItem('dna.workspace/1', JSON.stringify({ schema: 'dna.workspace/1', revision: 1, views: [
+                        view('custom.one', 'One', 'grid.bold', 'cockpit-light'), view('custom.two', 'Two', 'grid.italic', 'cockpit-dark')] }));
+                    return true;
+                })()"#)),
+            Action::Reload,
+            RECOVERY_WORKBOOK_READY,
+            Action::Click("[data-dnacalc=view-menu] [data-node='views']"),
+            Action::Click("[data-node='views.custom.one']"),
+            Action::Wait(Check::Rendered("[data-slot=stage] [data-cell=B2]", true)),
+            Action::Wait(Check::Js("the shell's own commands are not around it", "document.querySelector('.dna-book-deck').hidden")),
+            Action::Click("[data-node$='beside']"),
+            Action::Wait(Check::Rendered("[data-slot=companion] [data-cell=B2]", true)),
+            Action::Wait(Check::Js("each view has its own look", "[...document.querySelectorAll('.dna-book-mount')].map(m => m.dataset.dnaTheme).join() === 'cockpit-light,cockpit-dark'")),
+            Action::Click("[data-slot=companion] [data-cell=B2]"),
+            Action::Keys("[data-slot=companion] [data-dnacalc=grid]", "\u{e009}j\u{e000}"),
+            Action::Wait(Check::Js("the view beside the stage ran its own command", "['stage', 'companion'].every(slot => {
+                const look = getComputedStyle(document.querySelector(`[data-slot=${slot}] [data-cell=B2]`));
+                return look.fontStyle === 'italic' && look.fontWeight === '400'; })")),
+            Action::Click("[data-slot=stage] [data-cell=B3]"),
+            Action::Keys("[data-slot=stage] [data-dnacalc=grid]", "\u{e009}j\u{e000}"),
+            Action::Wait(Check::Js("the same key runs the other's command on the stage",
+                "getComputedStyle(document.querySelector('[data-slot=stage] [data-cell=B3]')).fontWeight === '700'")),
+            // What was typed in one is entered by a press in the other.
+            Action::Keys("[data-slot=stage] [data-dnacalc=grid]", "12"),
+            Action::Wait(Check::Js("only one view edits", "document.querySelectorAll('.dna-inline-editor').length === 1")),
+            Action::Click("[data-slot=companion] [data-cell=C5]"),
+            Action::Wait(Check::Text("[data-slot=stage] [data-cell=B3]", "12")),
+            Action::Wait(Check::Value("name-box", "C5")),
+            Action::Keys("[data-slot=companion] [data-dnacalc=grid]", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Text("[data-slot=stage] [data-cell=B3]", "")),
+            Action::Click("[data-command='view.close-companion']"),
+        ],
+        checks: &[
+            Check::Absent("[data-slot=companion]"),
+            Check::Js("the stage has the focus again", "__dnaProbe().view === 'custom.one' && __dnaProbe().companion === null"),
+            Check::Js("the settings are put back", "(localStorage.removeItem('dna.workspace/1'), true)"),
+        ],
+    },
+    // dc-vvu5q (U0.23): a workbook's suggestion is tried on and put back.
+    Case {
+        name: "A suggested App is offered, tried on and put back by Escape",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+            Action::Click("[data-command='view.forms']"),
+            Action::Click("[data-command='forms.create']"),
+            Action::Click("[data-command='forms.prefer-app']"),
+            Action::Wait(Check::Rendered("[data-dnacalc=view-suggestion]", true)),
+            Action::Wait(Check::Js("the offer moves nothing", "__dnaProbe().view === 'forms' && __dnaProbe().suggestion.first === 'app' && __dnaProbe().suggestion.can_try")),
+            Action::Click("[data-command='arrange.try-suggestion']"),
+            Action::Wait(Check::Rendered("[data-dnacalc=view-trial]", true)),
+            Action::Wait(Check::Js("App is on the stage", "__dnaProbe().view === 'app' && __dnaProbe().stamp.model === 0")),
+            Action::Keys("body", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc=view-trial]"),
+            Check::Absent("[data-dnacalc=view-suggestion]"),
+            Check::Js("the view before is back and nothing was saved", "__dnaProbe().view === 'forms' && localStorage.getItem('dna.workspace/1') === null"),
+        ],
+    },
+    // dc-u103c (U0.24): the title bar's menu by the keyboard, and where the keys go after it.
+    Case {
+        name: "The view menu in the title bar opens, moves by keys and gives the keys back",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+            Action::Wait(Check::Js("closed, it says which view is shown", "(() => {
+                const button = document.querySelector('[data-node=views]');
+                return button.textContent.startsWith('Classic') && button.getAttribute('aria-expanded') === 'false'
+                    && !document.querySelector('.dna-view-menu [role=menu]'); })()")),
+            Action::Click("[data-cell=B2]"),
+            Action::Click("[data-node='views']"),
+            Action::Wait(Check::Attr("[data-node='views.classic']", "aria-checked", "true")),
+            // A press elsewhere closes it.
+            Action::Click("[data-cell=B3]"),
+            Action::Wait(Check::Rendered(".dna-view-menu [role=menu]", false)),
+            Action::Wait(Check::Js("the keys are in the menu", "(document.querySelector('[data-node=views]').focus(), true)")),
+            Action::KeyChord("", "\u{e015}"),
+            Action::Wait(Check::Js("the first entry has the keys", "document.activeElement.dataset.node === 'views.classic'")),
+            Action::KeyChord("", "\u{e010}"),
+            Action::Wait(Check::Js("End goes to the last entry", "document.activeElement.dataset.node === 'views.new'")),
+            Action::KeyChord("", "\u{e011}"),
+            Action::KeyChord("", "n"),
+            Action::Wait(Check::Js("a letter finds the entry", "document.activeElement.dataset.node === 'views.notebook'")),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Wait(Check::Rendered(".dna-view-menu [role=menu]", false)),
+            Action::Wait(Check::Js("Escape shows no other view", "__dnaProbe().view === 'classic'")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.map']"),
+        ],
+        checks: &[
+            Check::Js("the chosen view is shown and named", "__dnaProbe().view === 'map' && document.querySelector('[data-node=views]').textContent.startsWith('Model map')"),
+            Check::Js("nothing was added to the history", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 550;
+const DIALOG_CASES: usize = 553;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -25082,4 +25194,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-tab-color", 547),
     dialog_single_case("classic-macro-page-work", 548),
     dialog_single_case("arrangement-settings", 549),
+    dialog_single_case("custom-side-by-side", 550),
+    dialog_single_case("suggested-views", 551),
+    dialog_single_case("view-menu", 552),
 ];
