@@ -1078,7 +1078,7 @@ fn round(
         match end {
             Ok(()) => done += 1,
             Err(End::Later(why) | End::Awaits(why)) => {
-                println!("  waits: {why}");
+                println!("  not on master yet: {why}");
                 later = true;
                 // Its commits are in the clone, so nothing else may start on top of them; and
                 // where the clone could not be made ready, the next unit would fail too.
