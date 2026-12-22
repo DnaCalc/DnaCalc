@@ -25,3 +25,20 @@ refused. The job ran twice; only answers that hold the clock differed.
 - The columns are narrow, so a date often has `########` as Text. That is the width, not the format.
 - Dates without a year were read in 2026.
 - `formats.xlsx` was saved by Excel; afterwards only the author's name was taken out of its properties.
+
+## The second round
+
+`job2.ps1`, run the same way, asks what the custom formats left open: formulas over cells that hold the built-in
+date, time, currency, percentage and fraction formats, which functions pass on the format of what they read,
+`1/2` in cells of other formats, and entries on a protected sheet.
+
+## The second round, job2.ps1
+
+Asked the same evening on the same PC and Excel, in the same way. The cells of the sheet In take their formats
+from typed texts, and `formats2.xlsx` shows that columns A to P, R and S hold Excel's built-in ids (A date 14, B date
+and time 22, C 20, D 18, E and F currency 8 and 6, G 9, H 12, I 15, J 16, K 17, L 21, M 47, N 3, O 4, P 46, R 10,
+S 11).
+
+- `formulas2.tsv`: 1,405 formulas through Formula, and 10 through Formula2 with the cell below each.
+- `existing2.tsv`: 560 entries over other formats, 13 of them in General cells. `protected.tsv`: 14 entries in a protected sheet.
+- No entry was refused. The author's name was taken out of `formats2.xlsx` afterwards.

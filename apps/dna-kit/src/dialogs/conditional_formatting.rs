@@ -5,7 +5,7 @@ use crate::dialog::{
 };
 use crate::{Live, Session};
 use calc_skin::{
-    ConditionalComparison, ConditionalRuleEdit, ConditionalRuleSummary, ConditionalTest,
+    BorderLine, ConditionalComparison, ConditionalLook, EdgeStroke, FormatColor, ConditionalRuleEdit, ConditionalRuleSummary, ConditionalTest,
     ModelChange, NewConditionalRule, address, query,
 };
 use dna_skin_runtime::client::Watch;
@@ -26,6 +26,18 @@ const OPERATOR: FieldId = "conditional.operator";
 const FORMULA: FieldId = "conditional.formula";
 const SECOND: FieldId = "conditional.second";
 const FILL: FieldId = "conditional.fill";
+const SIDE: FieldId = "conditional.side";
+const COUNT: FieldId = "conditional.count";
+const PERCENT: FieldId = "conditional.percent";
+const AVERAGE: FieldId = "conditional.average";
+const REPEATED: FieldId = "conditional.repeated";
+const FONT_COLOR: FieldId = "conditional.font-color";
+const FONT_STYLE: FieldId = "conditional.font-style";
+const UNDERLINE: FieldId = "conditional.underline";
+const STRIKE: FieldId = "conditional.strikethrough";
+const BORDER: FieldId = "conditional.border";
+const BORDER_COLOR: FieldId = "conditional.border-color";
+const NUMBER: FieldId = "conditional.number-format";
 const STOP: FieldId = "conditional.stop-if-true";
 const APPLIES: FieldId = "conditional.applies-to";
 const SOURCE: FieldId = "conditional.source-index";
@@ -46,6 +58,53 @@ const COMPARISONS: &[(&str, ConditionalComparison)] = &[
         ConditionalComparison::LessThanOrEqual,
     ),
 ];
+
+/// Excel's list for "above or below average", as (below, or equal, standard deviations).
+const AVERAGES: &[(&str, (bool, bool, u8))] = &[
+    ("Above", (false, false, 0)),
+    ("Below", (true, false, 0)),
+    ("Equal or above", (false, true, 0)),
+    ("Equal or below", (true, true, 0)),
+    ("1 std dev above", (false, false, 1)),
+    ("1 std dev below", (true, false, 1)),
+    ("2 std dev above", (false, false, 2)),
+    ("2 std dev below", (true, false, 2)),
+    ("3 std dev above", (false, false, 3)),
+    ("3 std dev below", (true, false, 3)),
+];
+
+/// The first entry of a format list: the rule leaves that part of the cell alone.
+const UNCHANGED: &str = "As in the cell";
+
+/// Bold and italic of each font style.
+const STYLES: &[(&str, Option<(bool, bool)>)] = &[
+    (UNCHANGED, None),
+    ("Regular", Some((false, false))),
+    ("Italic", Some((false, true))),
+    ("Bold", Some((true, false))),
+    ("Bold Italic", Some((true, true))),
+];
+
+/// The lines Excel offers for a conditional format: the thin ones.
+const LINES: &[(&str, Option<BorderLine>)] = &[
+    (UNCHANGED, None),
+    ("Hair", Some(BorderLine::Hair)),
+    ("Dotted", Some(BorderLine::Dotted)),
+    ("Dash Dot Dot", Some(BorderLine::DashDotDot)),
+    ("Dash Dot", Some(BorderLine::DashDot)),
+    ("Dashed", Some(BorderLine::Dashed)),
+    ("Thin", Some(BorderLine::Thin)),
+];
+
+fn names<T>(list: &[(&'static str, T)]) -> Vec<Choice> {
+    list.iter().map(|(name, _)| Choice::new(*name, *name)).collect()
+}
+
+/// The entry of `list` that `field` shows.
+fn picked<T: Copy>(state: &State, field: FieldId, list: &[(&str, T)]) -> Option<T> {
+    let choice = state.choice(field)?;
+    list.iter().find(|(name, _)| *name == choice).map(|(_, value)| *value)
+}
 
 pub static MANAGER: Family = Family {
     id: "conditional-rules-manager",
@@ -439,17 +498,15 @@ fn new_rule_spec(_: &Target) -> Spec {
                             "Use a formula to determine which cells to format",
                         ),
                         Choice::new("value", "Format only cells that contain a matching value"),
+                        Choice::new("ranked", "Format only top or bottom ranked values"),
+                        Choice::new("average", "Format only values that are above or below average"),
+                        Choice::new("repeated", "Format only unique or duplicate values"),
                     ]),
                 ),
                 Field::new(
                     OPERATOR,
                     "&Comparison",
-                    Kind::DropDown(
-                        COMPARISONS
-                            .iter()
-                            .map(|(label, _)| Choice::new(*label, *label))
-                            .collect(),
-                    ),
+                    Kind::DropDown(names(COMPARISONS)),
                 ),
                 Field::new(
                     FORMULA,
@@ -457,6 +514,11 @@ fn new_rule_spec(_: &Target) -> Spec {
                     Kind::Edit { max_length: 8192 },
                 ),
                 Field::new(SECOND, "&Second value", Kind::Edit { max_length: 8192 }),
+                Field::new(SIDE, "Ran&k", Kind::DropDown(Choice::plain(&["Top", "Bottom"]))),
+                Field::new(COUNT, "&How many", Kind::Spin { min: 1, max: 1000 }),
+                Field::new(PERCENT, "% of the selecte&d range", Kind::Check),
+                Field::new(AVERAGE, "&Values that are", Kind::DropDown(names(AVERAGES))),
+                Field::new(REPEATED, "&Values that are", Kind::DropDown(Choice::plain(&["Duplicate", "Unique"]))),
                 Field::new(
                     FILL,
                     "Fi&ll color",
@@ -464,7 +526,19 @@ fn new_rule_spec(_: &Target) -> Spec {
                         automatic: "No Color",
                     },
                 ),
-                Field::new(STOP, "&Stop If True", Kind::Check),
+                Field::new(STOP, "S&top If True", Kind::Check),
+            ],
+        }, Tab {
+            id: "new-rule-format",
+            label: "Format",
+            fields: vec![
+                Field::new(FONT_COLOR, "Font &color", Kind::Color { automatic: UNCHANGED }).in_group("Font"),
+                Field::new(FONT_STYLE, "F&ont style", Kind::DropDown(names(STYLES))).in_group("Font"),
+                Field::new(UNDERLINE, "&Underline", Kind::Check).in_group("Font"),
+                Field::new(STRIKE, "Stri&kethrough", Kind::Check).in_group("Font"),
+                Field::new(BORDER, "Outline of each cell, &line", Kind::DropDown(names(LINES))).in_group("Border"),
+                Field::new(BORDER_COLOR, "Border colo&r", Kind::Color { automatic: "Automatic" }).in_group("Border"),
+                Field::new(NUMBER, "Number format code (e&mpty keeps the cell's)", Kind::Edit { max_length: 255 }).in_group("Number"),
             ],
         }],
     }
@@ -474,15 +548,24 @@ fn new_rule_defaults(_: Session, _: &Target, state: &mut State) -> Live<()> {
     state.set_choice(KIND, "formula");
     state.set_choice(OPERATOR, "Greater than");
     state.set_choice(FILL, "FFC7CE");
+    state.set_choice(SIDE, "Top");
+    state.set_text(COUNT, "10");
+    state.set_choice(AVERAGE, "Above");
+    state.set_choice(REPEATED, "Duplicate");
+    for field in [FONT_STYLE, BORDER] {
+        state.set_choice(field, UNCHANGED);
+    }
+    for field in [FONT_COLOR, BORDER_COLOR] {
+        state.set_choice(field, "auto");
+    }
+    for field in [PERCENT, UNDERLINE, STRIKE] {
+        state.set_flag(field, false);
+    }
     Live::Ready(())
 }
 
 fn comparison(state: &State) -> Option<ConditionalComparison> {
-    let choice = state.choice(OPERATOR)?;
-    COMPARISONS
-        .iter()
-        .find(|(label, _)| *label == choice)
-        .map(|(_, comparison)| *comparison)
+    picked(state, OPERATOR, COMPARISONS)
 }
 
 fn takes_second(comparison: ConditionalComparison) -> bool {
@@ -498,34 +581,75 @@ fn new_rule_shown(state: &State, field: FieldId) -> bool {
         SECOND => {
             state.choice(KIND) == Some("value") && comparison(state).is_some_and(takes_second)
         }
+        FORMULA => matches!(state.choice(KIND), Some("value" | "formula")),
+        SIDE | COUNT | PERCENT => state.choice(KIND) == Some("ranked"),
+        AVERAGE => state.choice(KIND) == Some("average"),
+        REPEATED => state.choice(KIND) == Some("repeated"),
         _ => true,
     }
 }
 
-fn new_rule(state: &State, target: &Target) -> Result<Commit, String> {
+fn rgb(state: &State, field: FieldId) -> Option<[u8; 3]> {
+    let digits = state.choice(field).filter(|digits| digits.len() == 6)?;
+    let [_, red, green, blue] = u32::from_str_radix(digits, 16).ok()?.to_be_bytes();
+    Some([red, green, blue])
+}
+
+fn new_rule_look(state: &State) -> ConditionalLook {
+    let style = picked(state, FONT_STYLE, STYLES).flatten();
+    let code = state.text(NUMBER).trim();
+    ConditionalLook {
+        font_rgb: rgb(state, FONT_COLOR),
+        bold: style.map(|(bold, _)| bold),
+        italic: style.map(|(_, italic)| italic),
+        underline: state.flag(UNDERLINE) == Some(true),
+        strikethrough: state.flag(STRIKE) == Some(true),
+        number_format: (!code.is_empty()).then(|| code.to_owned()),
+        outline: picked(state, BORDER, LINES).flatten().map(|line| EdgeStroke {
+            line,
+            color: rgb(state, BORDER_COLOR).map_or(FormatColor::Automatic, FormatColor::Rgb),
+        }),
+    }
+}
+
+fn new_rule_test(state: &State) -> Result<ConditionalTest, String> {
+    match state.choice(KIND) {
+        Some("ranked") => {
+            let percent = state.flag(PERCENT) == Some(true);
+            let most = if percent { 100 } else { 1000 };
+            let count = state.number(COUNT).filter(|count| (1..=most).contains(count))
+                .ok_or_else(|| format!("Enter a whole number from 1 to {most}."))?;
+            return Ok(ConditionalTest::Ranked { bottom: state.choice(SIDE) == Some("Bottom"), count: count as u32, percent });
+        }
+        Some("average") => {
+            let (below, or_equal, deviations) = picked(state, AVERAGE, AVERAGES).ok_or("Choose which values to format.")?;
+            return Ok(ConditionalTest::Average { below, or_equal, deviations });
+        }
+        Some("repeated") => return Ok(ConditionalTest::Repeated { unique: state.choice(REPEATED) == Some("Unique") }),
+        _ => {}
+    }
     let first = state.text(FORMULA).trim();
     if first.trim_start_matches('=').trim().is_empty() {
         return Err("Enter a formula or value for this rule.".into());
     }
-    let test = if state.choice(KIND) == Some("value") {
-        let comparison = comparison(state).ok_or("Choose a comparison.")?;
-        let second = if takes_second(comparison) {
-            let value = state.text(SECOND).trim();
-            if value.trim_start_matches('=').trim().is_empty() {
-                return Err("Enter the second value for this comparison.".into());
-            }
-            Some(value.into())
-        } else {
-            None
-        };
-        ConditionalTest::CellValue {
-            comparison,
-            first: first.into(),
-            second,
+    if state.choice(KIND) != Some("value") {
+        return Ok(ConditionalTest::Formula(first.into()));
+    }
+    let comparison = comparison(state).ok_or("Choose a comparison.")?;
+    let second = if takes_second(comparison) {
+        let value = state.text(SECOND).trim();
+        if value.trim_start_matches('=').trim().is_empty() {
+            return Err("Enter the second value for this comparison.".into());
         }
+        Some(value.into())
     } else {
-        ConditionalTest::Formula(first.into())
+        None
     };
+    Ok(ConditionalTest::CellValue { comparison, first: first.into(), second })
+}
+
+fn new_rule(state: &State, target: &Target) -> Result<Commit, String> {
+    let test = new_rule_test(state)?;
     let fill_rgb = state
         .choice(FILL)
         .filter(|color| *color != "auto")
@@ -534,6 +658,7 @@ fn new_rule(state: &State, target: &Target) -> Result<Commit, String> {
         areas: target.areas.clone(),
         test,
         fill_rgb,
+        look: new_rule_look(state),
         stop_if_true: state.flag(STOP) == Some(true),
     };
     Ok(Commit::Edit(target.batch(
@@ -543,4 +668,71 @@ fn new_rule(state: &State, target: &Target) -> Result<Commit, String> {
             rule: Box::new(rule),
         },
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use calc_skin::grid::{Area, Key, Sheet};
+    use calc_skin::{Revision, WorkbookId};
+
+    fn target() -> Target {
+        let at = Key(0, 1, 1, 1);
+        Target { workbook: WorkbookId(1), revision: Revision(4), sheet: Sheet(0, 1), areas: vec![Area(at, at)], active: at }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn each_rule_type_shows_its_own_fields_and_gives_its_condition() {
+        let mut state = State::new(new_rule_spec(&target()), [
+            (COUNT, Value::Text("10".into())),
+            (FORMULA, Value::Text("=A1>1".into())),
+        ]);
+        let conditions = [FORMULA, OPERATOR, SECOND, SIDE, COUNT, PERCENT, AVERAGE, REPEATED];
+        let mut shown = |kind: &str| {
+            state.set_choice(KIND, kind);
+            let fields: Vec<_> = conditions.into_iter().filter(|field| new_rule_shown(&state, field)).collect();
+            fields
+        };
+        assert_eq!(shown("formula"), [FORMULA]);
+        assert_eq!(shown("value"), [FORMULA, OPERATOR]);
+        assert_eq!(shown("average"), [AVERAGE]);
+        assert_eq!(shown("repeated"), [REPEATED]);
+        assert_eq!(shown("ranked"), [SIDE, COUNT, PERCENT]);
+
+        state.set_choice(SIDE, "Bottom");
+        assert_eq!(new_rule_test(&state), Ok(ConditionalTest::Ranked { bottom: true, count: 10, percent: false }));
+        state.set_text(COUNT, "200");
+        state.set_flag(PERCENT, true);
+        assert_eq!(new_rule_test(&state), Err("Enter a whole number from 1 to 100.".into()));
+        state.set_choice(KIND, "average");
+        state.set_choice(AVERAGE, "2 std dev below");
+        assert_eq!(new_rule_test(&state), Ok(ConditionalTest::Average { below: true, or_equal: false, deviations: 2 }));
+        state.set_choice(KIND, "repeated");
+        state.set_choice(REPEATED, "Unique");
+        assert_eq!(new_rule_test(&state), Ok(ConditionalTest::Repeated { unique: true }));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_format_left_alone_changes_nothing_and_a_chosen_one_is_stated() {
+        let mut state = State::new(new_rule_spec(&target()), [
+            (FONT_STYLE, Value::Choice(Some(UNCHANGED.into()))),
+            (BORDER, Value::Choice(Some(UNCHANGED.into()))),
+            (FONT_COLOR, Value::Choice(Some("auto".into()))),
+        ]);
+        assert_eq!(new_rule_look(&state), ConditionalLook::default());
+        state.set_choice(FONT_STYLE, "Italic");
+        state.set_choice(FONT_COLOR, "9C0006");
+        state.set_choice(BORDER, "Dashed");
+        state.set_text(NUMBER, " 0.0% ");
+        assert_eq!(new_rule_look(&state), ConditionalLook {
+            font_rgb: Some([0x9C, 0, 6]),
+            bold: Some(false),
+            italic: Some(true),
+            number_format: Some("0.0%".into()),
+            outline: Some(EdgeStroke { line: BorderLine::Dashed, color: FormatColor::Automatic }),
+            ..Default::default()
+        });
+    }
 }

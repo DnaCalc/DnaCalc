@@ -1,0 +1,561 @@
+how	start	input	NumberFormat	Value2type	Value2	Text	Formula
+entered	1/3/2020 1:30	5	yyyy/mm/dd hh:mm	Double	5	########	5
+entered	1/3/2020 1:30	50%	0%	Double	0.5	50%	0.5
+entered	1/3/2020 1:30	1/2	yyyy/mm/dd hh:mm	Double	46024	########	46024
+entered	1/3/2020 1:30	1 1/2	# ?/?	Double	1.5	1 1/2	1.5
+entered	1/3/2020 1:30	1 10/16	# ??/??	Double	1.625	1  5/8 	1.625
+entered	1/3/2020 1:30	1:30	hh:mm	Double	0.0625	01:30	0.0625
+entered	1/3/2020 1:30	1:30 PM	h:mm am/pm	Double	0.5625	1:30 pm	0.5625
+entered	1/3/2020 1:30	1:30:45	hh:mm:ss	Double	0.06302083333333333	01:30:45	0.0630208333333333
+entered	1/3/2020 1:30	25:00	[h]:mm:ss	Double	1.0416666666666667	25:00:00	1.04166666666667
+entered	1/3/2020 1:30	3 Jan 2020	yyyy/mm/dd hh:mm	Double	43833	########	43833
+entered	1/3/2020 1:30	1/3/2020	yyyy/mm/dd hh:mm	Double	43833	########	43833
+entered	1/3/2020 1:30	1/3/2020 1:30	yyyy/mm/dd hh:mm	Double	43833.0625	########	43833.0625
+entered	1/3/2020 1:30	Jan 2020	yyyy/mm/dd hh:mm	Double	43831	########	43831
+entered	1/3/2020 1:30	$5	R#,##0;[Red]-R#,##0	Double	5	R5	5
+entered	1/3/2020 1:30	$1.5	R#,##0.00;[Red]-R#,##0.00	Double	1.5	R1.50	1.5
+entered	1/3/2020 1:30	1,234.5	yyyy/mm/dd hh:mm	Double	1234.5	########	1234.5
+entered	1/3/2020 1:30	1e3	0.00E+00	Double	1000	1.00E+03	1000
+entered	1/3/2020 1:30	=TODAY()	yyyy/mm/dd hh:mm	Double	46378	########	=TODAY()
+entered	1/3/2020 1:30	=NOW()	yyyy/mm/dd hh:mm	Double	46378.788781828705	########	=NOW()
+entered	1/3/2020 1:30	=TIME(1,2,3)	h:mm am/pm	Double	0.043090277777777776	1:02 am	=TIME(1,2,3)
+entered	1/3/2020 1:30	=PMT(0.01,12,100)	R#,##0.00;[Red]-R#,##0.00	Double	-8.88487886783417	-R8.88	=PMT(0.01,12,100)
+entered	1/3/2020 1:30	=In!A1	yyyy/mm/dd hh:mm	Double	43833	########	=In!A1
+entered	1/3/2020 1:30	=In!C1	hh:mm	Double	0.0625	01:30	=In!C1
+entered	1/3/2020 1:30	=In!E1	R#,##0.00;[Red]-R#,##0.00	Double	1.5	R1.50	=In!E1
+entered	1/3/2020 1:30	=In!G1	0%	Double	0.05	5%	=In!G1
+entered	1/3/2020 1:30	=In!N1	yyyy/mm/dd hh:mm	Double	1234	########	=In!N1
+entered	1/3/2020 1:30	=In!S1	0.00E+00	Double	1000	1.00E+03	=In!S1
+entered	1/3/2020 1:30	=In!T1	yyyy/mm/dd hh:mm	Double	5	########	=In!T1
+entered	1/3/2020 1:30	=In!V1	@	String	x	x	=In!V1
+entered	1/3/2020 1:30	=IRR({-10,6,6})	0%	Double	0.1306623862918075	13%	=IRR({-10,6,6})
+entered	1 PM	5	h:mm am/pm	Double	5	12:00 am	5
+entered	1 PM	50%	0%	Double	0.5	50%	0.5
+entered	1 PM	1/2	dd-mmm	Double	46024	02-Jan	46024
+entered	1 PM	1 1/2	# ?/?	Double	1.5	1 1/2	1.5
+entered	1 PM	1 10/16	# ??/??	Double	1.625	1  5/8 	1.625
+entered	1 PM	1:30	h:mm am/pm	Double	0.0625	1:30 am	0.0625
+entered	1 PM	1:30 PM	h:mm am/pm	Double	0.5625	1:30 pm	0.5625
+entered	1 PM	1:30:45	h:mm am/pm	Double	0.06302083333333333	1:30 am	0.0630208333333333
+entered	1 PM	25:00	h:mm am/pm	Double	1.0416666666666667	1:00 am	1.04166666666667
+entered	1 PM	3 Jan 2020	dd-mmm-yy	Double	43833	03-Jan-20	43833
+entered	1 PM	1/3/2020	yyyy/mm/dd	Double	43833	########	43833
+entered	1 PM	1/3/2020 1:30	yyyy/mm/dd hh:mm	Double	43833.0625	########	43833.0625
+entered	1 PM	Jan 2020	mmm-yy	Double	43831	Jan-20	43831
+entered	1 PM	$5	R#,##0;[Red]-R#,##0	Double	5	R5	5
+entered	1 PM	$1.5	R#,##0.00;[Red]-R#,##0.00	Double	1.5	R1.50	1.5
+entered	1 PM	1,234.5	h:mm am/pm	Double	1234.5	12:00 pm	1234.5
+entered	1 PM	1e3	0.00E+00	Double	1000	1.00E+03	1000
+entered	1 PM	=TODAY()	yyyy/mm/dd	Double	46378	########	=TODAY()
+entered	1 PM	=NOW()	yyyy/mm/dd hh:mm	Double	46378.788783564814	########	=NOW()
+entered	1 PM	=TIME(1,2,3)	h:mm am/pm	Double	0.043090277777777776	1:02 am	=TIME(1,2,3)
+entered	1 PM	=PMT(0.01,12,100)	R#,##0.00;[Red]-R#,##0.00	Double	-8.88487886783417	-R8.88	=PMT(0.01,12,100)
+entered	1 PM	=In!A1	yyyy/mm/dd	Double	43833	########	=In!A1
+entered	1 PM	=In!C1	h:mm am/pm	Double	0.0625	1:30 am	=In!C1
+entered	1 PM	=In!E1	R#,##0.00;[Red]-R#,##0.00	Double	1.5	R1.50	=In!E1
+entered	1 PM	=In!G1	0%	Double	0.05	5%	=In!G1
+entered	1 PM	=In!N1	h:mm am/pm	Double	1234	12:00 am	=In!N1
+entered	1 PM	=In!S1	0.00E+00	Double	1000	1.00E+03	=In!S1
+entered	1 PM	=In!T1	h:mm am/pm	Double	5	12:00 am	=In!T1
+entered	1 PM	=In!V1	@	String	x	x	=In!V1
+entered	1 PM	=IRR({-10,6,6})	0%	Double	0.1306623862918075	13%	=IRR({-10,6,6})
+entered	1:30:45	5	hh:mm:ss	Double	5	00:00:00	5
+entered	1:30:45	50%	0%	Double	0.5	50%	0.5
+entered	1:30:45	1/2	dd-mmm	Double	46024	02-Jan	46024
+entered	1:30:45	1 1/2	# ?/?	Double	1.5	1 1/2	1.5
+entered	1:30:45	1 10/16	# ??/??	Double	1.625	1  5/8 	1.625
+entered	1:30:45	1:30	hh:mm:ss	Double	0.0625	01:30:00	0.0625
+entered	1:30:45	1:30 PM	hh:mm:ss	Double	0.5625	13:30:00	0.5625
+entered	1:30:45	1:30:45	hh:mm:ss	Double	0.06302083333333333	01:30:45	0.0630208333333333
+entered	1:30:45	25:00	hh:mm:ss	Double	1.0416666666666667	01:00:00	1.04166666666667
+entered	1:30:45	3 Jan 2020	dd-mmm-yy	Double	43833	03-Jan-20	43833
+entered	1:30:45	1/3/2020	yyyy/mm/dd	Double	43833	########	43833
+entered	1:30:45	1/3/2020 1:30	yyyy/mm/dd hh:mm	Double	43833.0625	########	43833.0625
+entered	1:30:45	Jan 2020	mmm-yy	Double	43831	Jan-20	43831
+entered	1:30:45	$5	R#,##0;[Red]-R#,##0	Double	5	R5	5
+entered	1:30:45	$1.5	R#,##0.00;[Red]-R#,##0.00	Double	1.5	R1.50	1.5
+entered	1:30:45	1,234.5	hh:mm:ss	Double	1234.5	12:00:00	1234.5
+entered	1:30:45	1e3	0.00E+00	Double	1000	1.00E+03	1000
+entered	1:30:45	=TODAY()	yyyy/mm/dd	Double	46378	########	=TODAY()
+entered	1:30:45	=NOW()	yyyy/mm/dd hh:mm	Double	46378.78878576389	########	=NOW()
+entered	1:30:45	=TIME(1,2,3)	hh:mm:ss	Double	0.043090277777777776	01:02:03	=TIME(1,2,3)
+entered	1:30:45	=PMT(0.01,12,100)	R#,##0.00;[Red]-R#,##0.00	Double	-8.88487886783417	-R8.88	=PMT(0.01,12,100)
+entered	1:30:45	=In!A1	yyyy/mm/dd	Double	43833	########	=In!A1
+entered	1:30:45	=In!C1	hh:mm:ss	Double	0.0625	01:30:00	=In!C1
+entered	1:30:45	=In!E1	R#,##0.00;[Red]-R#,##0.00	Double	1.5	R1.50	=In!E1
+entered	1:30:45	=In!G1	0%	Double	0.05	5%	=In!G1
+entered	1:30:45	=In!N1	hh:mm:ss	Double	1234	00:00:00	=In!N1
+entered	1:30:45	=In!S1	0.00E+00	Double	1000	1.00E+03	=In!S1
+entered	1:30:45	=In!T1	hh:mm:ss	Double	5	00:00:00	=In!T1
+entered	1:30:45	=In!V1	@	String	x	x	=In!V1
+entered	1:30:45	=IRR({-10,6,6})	0%	Double	0.1306623862918075	13%	=IRR({-10,6,6})
+entered	1:30.5	5	mm:ss.0	Double	5	00:00.0	5
+entered	1:30.5	50%	0%	Double	0.5	50%	0.5
+entered	1:30.5	1/2	dd-mmm	Double	46024	02-Jan	46024
+entered	1:30.5	1 1/2	# ?/?	Double	1.5	1 1/2	1.5
+entered	1:30.5	1 10/16	# ??/??	Double	1.625	1  5/8 	1.625
+entered	1:30.5	1:30	mm:ss.0	Double	0.0625	30:00.0	0.0625
+entered	1:30.5	1:30 PM	mm:ss.0	Double	0.5625	30:00.0	0.5625
+entered	1:30.5	1:30:45	mm:ss.0	Double	0.06302083333333333	30:45.0	0.0630208333333333
+entered	1:30.5	25:00	mm:ss.0	Double	1.0416666666666667	00:00.0	1.04166666666667
+entered	1:30.5	3 Jan 2020	dd-mmm-yy	Double	43833	03-Jan-20	43833
+entered	1:30.5	1/3/2020	yyyy/mm/dd	Double	43833	########	43833
+entered	1:30.5	1/3/2020 1:30	yyyy/mm/dd hh:mm	Double	43833.0625	########	43833.0625
+entered	1:30.5	Jan 2020	mmm-yy	Double	43831	Jan-20	43831
+entered	1:30.5	$5	R#,##0;[Red]-R#,##0	Double	5	R5	5
+entered	1:30.5	$1.5	R#,##0.00;[Red]-R#,##0.00	Double	1.5	R1.50	1.5
+entered	1:30.5	1,234.5	mm:ss.0	Double	1234.5	00:00.0	1234.5
+entered	1:30.5	1e3	0.00E+00	Double	1000	1.00E+03	1000
+entered	1:30.5	=TODAY()	yyyy/mm/dd	Double	46378	########	=TODAY()
+entered	1:30.5	=NOW()	yyyy/mm/dd hh:mm	Double	46378.7887880787	########	=NOW()
+entered	1:30.5	=TIME(1,2,3)	mm:ss.0	Double	0.043090277777777776	02:03.0	=TIME(1,2,3)
+entered	1:30.5	=PMT(0.01,12,100)	R#,##0.00;[Red]-R#,##0.00	Double	-8.88487886783417	-R8.88	=PMT(0.01,12,100)
+entered	1:30.5	=In!A1	yyyy/mm/dd	Double	43833	########	=In!A1
+entered	1:30.5	=In!C1	mm:ss.0	Double	0.0625	30:00.0	=In!C1
+entered	1:30.5	=In!E1	R#,##0.00;[Red]-R#,##0.00	Double	1.5	R1.50	=In!E1
+entered	1:30.5	=In!G1	0%	Double	0.05	5%	=In!G1
+entered	1:30.5	=In!N1	mm:ss.0	Double	1234	00:00.0	=In!N1
+entered	1:30.5	=In!S1	0.00E+00	Double	1000	1.00E+03	=In!S1
+entered	1:30.5	=In!T1	mm:ss.0	Double	5	00:00.0	=In!T1
+entered	1:30.5	=In!V1	@	String	x	x	=In!V1
+entered	1:30.5	=IRR({-10,6,6})	0%	Double	0.1306623862918075	13%	=IRR({-10,6,6})
+entered	25:00	5	[h]:mm:ss	Double	5	120:00:00	5
+entered	25:00	50%	0%	Double	0.5	50%	0.5
+entered	25:00	1/2	dd-mmm	Double	46024	02-Jan	46024
+entered	25:00	1 1/2	# ?/?	Double	1.5	1 1/2	1.5
+entered	25:00	1 10/16	# ??/??	Double	1.625	1  5/8 	1.625
+entered	25:00	1:30	[h]:mm:ss	Double	0.0625	1:30:00	0.0625
+entered	25:00	1:30 PM	[h]:mm:ss	Double	0.5625	13:30:00	0.5625
+entered	25:00	1:30:45	[h]:mm:ss	Double	0.06302083333333333	1:30:45	0.0630208333333333
+entered	25:00	25:00	[h]:mm:ss	Double	1.0416666666666667	25:00:00	1.04166666666667
+entered	25:00	3 Jan 2020	dd-mmm-yy	Double	43833	03-Jan-20	43833
+entered	25:00	1/3/2020	yyyy/mm/dd	Double	43833	########	43833
+entered	25:00	1/3/2020 1:30	yyyy/mm/dd hh:mm	Double	43833.0625	########	43833.0625
+entered	25:00	Jan 2020	mmm-yy	Double	43831	Jan-20	43831
+entered	25:00	$5	R#,##0;[Red]-R#,##0	Double	5	R5	5
+entered	25:00	$1.5	R#,##0.00;[Red]-R#,##0.00	Double	1.5	R1.50	1.5
+entered	25:00	1,234.5	[h]:mm:ss	Double	1234.5	########	1234.5
+entered	25:00	1e3	0.00E+00	Double	1000	1.00E+03	1000
+entered	25:00	=TODAY()	yyyy/mm/dd	Double	46378	########	=TODAY()
+entered	25:00	=NOW()	yyyy/mm/dd hh:mm	Double	46378.788789583334	########	=NOW()
+entered	25:00	=TIME(1,2,3)	[h]:mm:ss	Double	0.043090277777777776	1:02:03	=TIME(1,2,3)
+entered	25:00	=PMT(0.01,12,100)	R#,##0.00;[Red]-R#,##0.00	Double	-8.88487886783417	-R8.88	=PMT(0.01,12,100)
+entered	25:00	=In!A1	yyyy/mm/dd	Double	43833	########	=In!A1
+entered	25:00	=In!C1	[h]:mm:ss	Double	0.0625	1:30:00	=In!C1
+entered	25:00	=In!E1	R#,##0.00;[Red]-R#,##0.00	Double	1.5	R1.50	=In!E1
+entered	25:00	=In!G1	0%	Double	0.05	5%	=In!G1
+entered	25:00	=In!N1	[h]:mm:ss	Double	1234	########	=In!N1
+entered	25:00	=In!S1	0.00E+00	Double	1000	1.00E+03	=In!S1
+entered	25:00	=In!T1	[h]:mm:ss	Double	5	120:00:00	=In!T1
+entered	25:00	=In!V1	@	String	x	x	=In!V1
+entered	25:00	=IRR({-10,6,6})	0%	Double	0.1306623862918075	13%	=IRR({-10,6,6})
+entered	Jan 2020	5	mmm-yy	Double	5	Jan-00	5
+entered	Jan 2020	50%	0%	Double	0.5	50%	0.5
+entered	Jan 2020	1/2	mmm-yy	Double	46024	Jan-26	46024
+entered	Jan 2020	1 1/2	# ?/?	Double	1.5	1 1/2	1.5
+entered	Jan 2020	1 10/16	# ??/??	Double	1.625	1  5/8 	1.625
+entered	Jan 2020	1:30	hh:mm	Double	0.0625	01:30	0.0625
+entered	Jan 2020	1:30 PM	h:mm am/pm	Double	0.5625	1:30 pm	0.5625
+entered	Jan 2020	1:30:45	hh:mm:ss	Double	0.06302083333333333	01:30:45	0.0630208333333333
+entered	Jan 2020	25:00	[h]:mm:ss	Double	1.0416666666666667	25:00:00	1.04166666666667
+entered	Jan 2020	3 Jan 2020	mmm-yy	Double	43833	Jan-20	43833
+entered	Jan 2020	1/3/2020	mmm-yy	Double	43833	Jan-20	43833
+entered	Jan 2020	1/3/2020 1:30	mmm-yy	Double	43833.0625	Jan-20	43833.0625
+entered	Jan 2020	Jan 2020	mmm-yy	Double	43831	Jan-20	43831
+entered	Jan 2020	$5	R#,##0;[Red]-R#,##0	Double	5	R5	5
+entered	Jan 2020	$1.5	R#,##0.00;[Red]-R#,##0.00	Double	1.5	R1.50	1.5
+entered	Jan 2020	1,234.5	mmm-yy	Double	1234.5	May-03	1234.5
+entered	Jan 2020	1e3	0.00E+00	Double	1000	1.00E+03	1000
+entered	Jan 2020	=TODAY()	mmm-yy	Double	46378	Dec-26	=TODAY()
+entered	Jan 2020	=NOW()	mmm-yy	Double	46378.78879201389	Dec-26	=NOW()
+entered	Jan 2020	=TIME(1,2,3)	h:mm am/pm	Double	0.043090277777777776	1:02 am	=TIME(1,2,3)
+entered	Jan 2020	=PMT(0.01,12,100)	R#,##0.00;[Red]-R#,##0.00	Double	-8.88487886783417	-R8.88	=PMT(0.01,12,100)
+entered	Jan 2020	=In!A1	mmm-yy	Double	43833	Jan-20	=In!A1
+entered	Jan 2020	=In!C1	hh:mm	Double	0.0625	01:30	=In!C1
+entered	Jan 2020	=In!E1	R#,##0.00;[Red]-R#,##0.00	Double	1.5	R1.50	=In!E1
+entered	Jan 2020	=In!G1	0%	Double	0.05	5%	=In!G1
+entered	Jan 2020	=In!N1	mmm-yy	Double	1234	May-03	=In!N1
+entered	Jan 2020	=In!S1	0.00E+00	Double	1000	1.00E+03	=In!S1
+entered	Jan 2020	=In!T1	mmm-yy	Double	5	Jan-00	=In!T1
+entered	Jan 2020	=In!V1	@	String	x	x	=In!V1
+entered	Jan 2020	=IRR({-10,6,6})	0%	Double	0.1306623862918075	13%	=IRR({-10,6,6})
+entered	1/3/2020	5	yyyy/mm/dd	Double	5	########	5
+entered	1/3/2020	50%	0%	Double	0.5	50%	0.5
+entered	1/3/2020	1/2	yyyy/mm/dd	Double	46024	########	46024
+entered	1/3/2020	1 1/2	# ?/?	Double	1.5	1 1/2	1.5
+entered	1/3/2020	1 10/16	# ??/??	Double	1.625	1  5/8 	1.625
+entered	1/3/2020	1:30	hh:mm	Double	0.0625	01:30	0.0625
+entered	1/3/2020	1:30 PM	h:mm am/pm	Double	0.5625	1:30 pm	0.5625
+entered	1/3/2020	1:30:45	hh:mm:ss	Double	0.06302083333333333	01:30:45	0.0630208333333333
+entered	1/3/2020	25:00	[h]:mm:ss	Double	1.0416666666666667	25:00:00	1.04166666666667
+entered	1/3/2020	3 Jan 2020	yyyy/mm/dd	Double	43833	########	43833
+entered	1/3/2020	1/3/2020	yyyy/mm/dd	Double	43833	########	43833
+entered	1/3/2020	1/3/2020 1:30	yyyy/mm/dd	Double	43833.0625	########	43833.0625
+entered	1/3/2020	Jan 2020	yyyy/mm/dd	Double	43831	########	43831
+entered	1/3/2020	$5	R#,##0;[Red]-R#,##0	Double	5	R5	5
+entered	1/3/2020	$1.5	R#,##0.00;[Red]-R#,##0.00	Double	1.5	R1.50	1.5
+entered	1/3/2020	1,234.5	yyyy/mm/dd	Double	1234.5	########	1234.5
+entered	1/3/2020	1e3	0.00E+00	Double	1000	1.00E+03	1000
+entered	1/3/2020	=TODAY()	yyyy/mm/dd	Double	46378	########	=TODAY()
+entered	1/3/2020	=NOW()	yyyy/mm/dd	Double	46378.788793402775	########	=NOW()
+entered	1/3/2020	=TIME(1,2,3)	h:mm am/pm	Double	0.043090277777777776	1:02 am	=TIME(1,2,3)
+entered	1/3/2020	=PMT(0.01,12,100)	R#,##0.00;[Red]-R#,##0.00	Double	-8.88487886783417	-R8.88	=PMT(0.01,12,100)
+entered	1/3/2020	=In!A1	yyyy/mm/dd	Double	43833	########	=In!A1
+entered	1/3/2020	=In!C1	hh:mm	Double	0.0625	01:30	=In!C1
+entered	1/3/2020	=In!E1	R#,##0.00;[Red]-R#,##0.00	Double	1.5	R1.50	=In!E1
+entered	1/3/2020	=In!G1	0%	Double	0.05	5%	=In!G1
+entered	1/3/2020	=In!N1	yyyy/mm/dd	Double	1234	########	=In!N1
+entered	1/3/2020	=In!S1	0.00E+00	Double	1000	1.00E+03	=In!S1
+entered	1/3/2020	=In!T1	yyyy/mm/dd	Double	5	########	=In!T1
+entered	1/3/2020	=In!V1	@	String	x	x	=In!V1
+entered	1/3/2020	=IRR({-10,6,6})	0%	Double	0.1306623862918075	13%	=IRR({-10,6,6})
+entered	1 10/16	5	# ??/??	Double	5	5      	5
+entered	1 10/16	50%	0%	Double	0.5	50%	0.5
+entered	1 10/16	1/2	# ??/??	Double	0.5	  1/2 	0.5
+entered	1 10/16	1 1/2	# ??/??	Double	1.5	1  1/2 	1.5
+entered	1 10/16	1 10/16	# ??/??	Double	1.625	1  5/8 	1.625
+entered	1 10/16	1:30	hh:mm	Double	0.0625	01:30	0.0625
+entered	1 10/16	1:30 PM	h:mm am/pm	Double	0.5625	1:30 pm	0.5625
+entered	1 10/16	1:30:45	hh:mm:ss	Double	0.06302083333333333	01:30:45	0.0630208333333333
+entered	1 10/16	25:00	[h]:mm:ss	Double	1.0416666666666667	25:00:00	1.04166666666667
+entered	1 10/16	3 Jan 2020	dd-mmm-yy	Double	43833	03-Jan-20	43833
+entered	1 10/16	1/3/2020	yyyy/mm/dd	Double	43833	########	43833
+entered	1 10/16	1/3/2020 1:30	yyyy/mm/dd hh:mm	Double	43833.0625	########	43833.0625
+entered	1 10/16	Jan 2020	mmm-yy	Double	43831	Jan-20	43831
+entered	1 10/16	$5	R#,##0;[Red]-R#,##0	Double	5	R5	5
+entered	1 10/16	$1.5	R#,##0.00;[Red]-R#,##0.00	Double	1.5	R1.50	1.5
+entered	1 10/16	1,234.5	# ??/??	Double	1234.5	1234  1/2 	1234.5
+entered	1 10/16	1e3	0.00E+00	Double	1000	1.00E+03	1000
+entered	1 10/16	=TODAY()	yyyy/mm/dd	Double	46378	########	=TODAY()
+entered	1 10/16	=NOW()	yyyy/mm/dd hh:mm	Double	46378.78879467593	########	=NOW()
+entered	1 10/16	=TIME(1,2,3)	h:mm am/pm	Double	0.043090277777777776	1:02 am	=TIME(1,2,3)
+entered	1 10/16	=PMT(0.01,12,100)	R#,##0.00;[Red]-R#,##0.00	Double	-8.88487886783417	-R8.88	=PMT(0.01,12,100)
+entered	1 10/16	=In!A1	yyyy/mm/dd	Double	43833	########	=In!A1
+entered	1 10/16	=In!C1	hh:mm	Double	0.0625	01:30	=In!C1
+entered	1 10/16	=In!E1	R#,##0.00;[Red]-R#,##0.00	Double	1.5	R1.50	=In!E1
+entered	1 10/16	=In!G1	0%	Double	0.05	5%	=In!G1
+entered	1 10/16	=In!N1	# ??/??	Double	1234	1234      	=In!N1
+entered	1 10/16	=In!S1	0.00E+00	Double	1000	1.00E+03	=In!S1
+entered	1 10/16	=In!T1	# ??/??	Double	5	5      	=In!T1
+entered	1 10/16	=In!V1	@	String	x	x	=In!V1
+entered	1 10/16	=IRR({-10,6,6})	0%	Double	0.1306623862918075	13%	=IRR({-10,6,6})
+entered	$1.5	5	R#,##0.00;[Red]-R#,##0.00	Double	5	R5.00	5
+entered	$1.5	50%	0%	Double	0.5	50%	0.5
+entered	$1.5	1/2	# ?/?	Double	0.5	 1/2	0.5
+entered	$1.5	1 1/2	# ?/?	Double	1.5	1 1/2	1.5
+entered	$1.5	1 10/16	# ??/??	Double	1.625	1  5/8 	1.625
+entered	$1.5	1:30	hh:mm	Double	0.0625	01:30	0.0625
+entered	$1.5	1:30 PM	h:mm am/pm	Double	0.5625	1:30 pm	0.5625
+entered	$1.5	1:30:45	hh:mm:ss	Double	0.06302083333333333	01:30:45	0.0630208333333333
+entered	$1.5	25:00	[h]:mm:ss	Double	1.0416666666666667	25:00:00	1.04166666666667
+entered	$1.5	3 Jan 2020	dd-mmm-yy	Double	43833	03-Jan-20	43833
+entered	$1.5	1/3/2020	yyyy/mm/dd	Double	43833	########	43833
+entered	$1.5	1/3/2020 1:30	yyyy/mm/dd hh:mm	Double	43833.0625	########	43833.0625
+entered	$1.5	Jan 2020	mmm-yy	Double	43831	Jan-20	43831
+entered	$1.5	$5	R#,##0.00;[Red]-R#,##0.00	Double	5	R5.00	5
+entered	$1.5	$1.5	R#,##0.00;[Red]-R#,##0.00	Double	1.5	R1.50	1.5
+entered	$1.5	1,234.5	R#,##0.00;[Red]-R#,##0.00	Double	1234.5	R1,234.50	1234.5
+entered	$1.5	1e3	0.00E+00	Double	1000	1.00E+03	1000
+entered	$1.5	=TODAY()	yyyy/mm/dd	Double	46378	########	=TODAY()
+entered	$1.5	=NOW()	yyyy/mm/dd hh:mm	Double	46378.788796064815	########	=NOW()
+entered	$1.5	=TIME(1,2,3)	h:mm am/pm	Double	0.043090277777777776	1:02 am	=TIME(1,2,3)
+entered	$1.5	=PMT(0.01,12,100)	R#,##0.00;[Red]-R#,##0.00	Double	-8.88487886783417	-R8.88	=PMT(0.01,12,100)
+entered	$1.5	=In!A1	yyyy/mm/dd	Double	43833	########	=In!A1
+entered	$1.5	=In!C1	hh:mm	Double	0.0625	01:30	=In!C1
+entered	$1.5	=In!E1	R#,##0.00;[Red]-R#,##0.00	Double	1.5	R1.50	=In!E1
+entered	$1.5	=In!G1	0%	Double	0.05	5%	=In!G1
+entered	$1.5	=In!N1	R#,##0.00;[Red]-R#,##0.00	Double	1234	R1,234.00	=In!N1
+entered	$1.5	=In!S1	0.00E+00	Double	1000	1.00E+03	=In!S1
+entered	$1.5	=In!T1	R#,##0.00;[Red]-R#,##0.00	Double	5	R5.00	=In!T1
+entered	$1.5	=In!V1	@	String	x	x	=In!V1
+entered	$1.5	=IRR({-10,6,6})	0%	Double	0.1306623862918075	13%	=IRR({-10,6,6})
+entered	1,234.5	5	#,##0.00	Double	5	5.00	5
+entered	1,234.5	50%	#,##0.00	Double	0.5	0.50	0.5
+entered	1,234.5	1/2	#,##0.00	Double	0.5	0.50	0.5
+entered	1,234.5	1 1/2	#,##0.00	Double	1.5	1.50	1.5
+entered	1,234.5	1 10/16	#,##0.00	Double	1.625	1.63	1.625
+entered	1,234.5	1:30	#,##0.00	Double	0.0625	0.06	0.0625
+entered	1,234.5	1:30 PM	#,##0.00	Double	0.5625	0.56	0.5625
+entered	1,234.5	1:30:45	#,##0.00	Double	0.06302083333333333	0.06	0.0630208333333333
+entered	1,234.5	25:00	#,##0.00	Double	1.0416666666666667	1.04	1.04166666666667
+entered	1,234.5	3 Jan 2020	#,##0.00	Double	43833	43,833.00	43833
+entered	1,234.5	1/3/2020	#,##0.00	Double	43833	43,833.00	43833
+entered	1,234.5	1/3/2020 1:30	#,##0.00	Double	43833.0625	43,833.06	43833.0625
+entered	1,234.5	Jan 2020	#,##0.00	Double	43831	43,831.00	43831
+entered	1,234.5	$5	#,##0.00	Double	5	5.00	5
+entered	1,234.5	$1.5	#,##0.00	Double	1.5	1.50	1.5
+entered	1,234.5	1,234.5	#,##0.00	Double	1234.5	1,234.50	1234.5
+entered	1,234.5	1e3	#,##0.00	Double	1000	1,000.00	1000
+entered	1,234.5	=TODAY()	#,##0.00	Double	46378	46,378.00	=TODAY()
+entered	1,234.5	=NOW()	#,##0.00	Double	46378.788797800924	46,378.79	=NOW()
+entered	1,234.5	=TIME(1,2,3)	#,##0.00	Double	0.043090277777777776	0.04	=TIME(1,2,3)
+entered	1,234.5	=PMT(0.01,12,100)	#,##0.00	Double	-8.88487886783417	-8.88	=PMT(0.01,12,100)
+entered	1,234.5	=In!A1	#,##0.00	Double	43833	43,833.00	=In!A1
+entered	1,234.5	=In!C1	#,##0.00	Double	0.0625	0.06	=In!C1
+entered	1,234.5	=In!E1	#,##0.00	Double	1.5	1.50	=In!E1
+entered	1,234.5	=In!G1	#,##0.00	Double	0.05	0.05	=In!G1
+entered	1,234.5	=In!N1	#,##0.00	Double	1234	1,234.00	=In!N1
+entered	1,234.5	=In!S1	#,##0.00	Double	1000	1,000.00	=In!S1
+entered	1,234.5	=In!T1	#,##0.00	Double	5	5.00	=In!T1
+entered	1,234.5	=In!V1	#,##0.00	String	x	x	=In!V1
+entered	1,234.5	=IRR({-10,6,6})	#,##0.00	Double	0.1306623862918075	0.13	=IRR({-10,6,6})
+set	General	1/2	dd-mmm	Double	46024	02-Jan	46024
+set	General	13/2	General	String	13/2	13/2	13/2
+set	General	-1/2	General	String	-1/2	-1/2	-1/2
+set	General	+1/2	General	String	+1/2	+1/2	+1/2
+set	General	(1/2)	General	String	(1/2)	(1/2)	(1/2)
+set	General	1/2%	General	String	1/2%	1/2%	1/2%
+set	General	$1/2	General	String	$1/2	$1/2	$1/2
+set	General	 1/2 	General	String	 1/2 	 1/2 	 1/2 
+set	General	100/200	General	String	100/200	100/200	100/200
+set	General	1/2000	mmm-yy	Double	36526	Jan-00	36526
+set	General	1/0	mmm-yy	Double	36526	Jan-00	36526
+set	General	0/5	General	String	0/5	0/5	0/5
+set	General	1/3/2020	yyyy/mm/dd	Double	43833	########	43833
+set	General	1-2	dd-mmm	Double	46024	02-Jan	46024
+set	General	2020/1	General	String	2020/1	2020/1	2020/1
+set	General	Jan 2	dd-mmm	Double	46024	02-Jan	46024
+set	General	1.5/2	General	String	1.5/2	1.5/2	1.5/2
+set	General	32000/2	General	String	32000/2	32000/2	32000/2
+set	General	40000/2	General	String	40000/2	40000/2	40000/2
+set	0.00	1/2	0.00	Double	0.5	0.50	0.5
+set	0.00	13/2	0.00	Double	6.5	6.50	6.5
+set	0.00	-1/2	0.00	Double	-0.5	-0.50	-0.5
+set	0.00	+1/2	0.00	Double	0.5	0.50	0.5
+set	0.00	(1/2)	0.00	Double	-0.5	-0.50	-0.5
+set	0.00	1/2%	0.00	Double	0.005	0.01	0.005
+set	0.00	$1/2	0.00	Double	0.5	0.50	0.5
+set	0.00	 1/2 	0.00	Double	0.5	0.50	0.5
+set	0.00	100/200	0.00	Double	0.5	0.50	0.5
+set	0.00	1/2000	0.00	Double	0.0005	0.00	0.0005
+set	0.00	1/0	0.00	Double	36526	36526.00	36526
+set	0.00	0/5	0.00	String	0/5	0/5	0/5
+set	0.00	1/3/2020	0.00	Double	43833	43833.00	43833
+set	0.00	1-2	0.00	Double	46024	46024.00	46024
+set	0.00	2020/1	0.00	Double	2020	2020.00	2020
+set	0.00	Jan 2	0.00	Double	46024	46024.00	46024
+set	0.00	1.5/2	0.00	String	1.5/2	1.5/2	1.5/2
+set	0.00	32000/2	0.00	Double	16000	16000.00	16000
+set	0.00	40000/2	0.00	String	40000/2	40000/2	40000/2
+set	0%	1/2	# ?/?	Double	0.5	 1/2	0.5
+set	0%	13/2	# ?/?	Double	6.5	6 1/2	6.5
+set	0%	-1/2	# ?/?	Double	-0.5	- 1/2	-0.5
+set	0%	+1/2	# ?/?	Double	0.5	 1/2	0.5
+set	0%	(1/2)	# ?/?	Double	-0.5	- 1/2	-0.5
+set	0%	1/2%	0%	Double	0.005	1%	0.005
+set	0%	$1/2	# ?/?	Double	0.5	 1/2	0.5
+set	0%	 1/2 	# ?/?	Double	0.5	 1/2	0.5
+set	0%	100/200	# ??/??	Double	0.5	  1/2 	0.5
+set	0%	1/2000	# ??/??	Double	0.0005	0      	0.0005
+set	0%	1/0	mmm-yy	Double	36526	Jan-00	36526
+set	0%	0/5	0%	String	0/5	0/5	0/5
+set	0%	1/3/2020	yyyy/mm/dd	Double	43833	########	43833
+set	0%	1-2	dd-mmm	Double	46024	02-Jan	46024
+set	0%	2020/1	# ?/?	Double	2020	2020    	2020
+set	0%	Jan 2	dd-mmm	Double	46024	02-Jan	46024
+set	0%	1.5/2	0%	String	1.5/2	1.5/2	1.5/2
+set	0%	32000/2	# ?/?	Double	16000	16000    	16000
+set	0%	40000/2	0%	String	40000/2	40000/2	40000/2
+set	0.00E+00	1/2	# ?/?	Double	0.5	 1/2	0.5
+set	0.00E+00	13/2	# ?/?	Double	6.5	6 1/2	6.5
+set	0.00E+00	-1/2	# ?/?	Double	-0.5	- 1/2	-0.5
+set	0.00E+00	+1/2	# ?/?	Double	0.5	 1/2	0.5
+set	0.00E+00	(1/2)	# ?/?	Double	-0.5	- 1/2	-0.5
+set	0.00E+00	1/2%	0.00%	Double	0.005	0.50%	0.005
+set	0.00E+00	$1/2	# ?/?	Double	0.5	 1/2	0.5
+set	0.00E+00	 1/2 	# ?/?	Double	0.5	 1/2	0.5
+set	0.00E+00	100/200	# ??/??	Double	0.5	  1/2 	0.5
+set	0.00E+00	1/2000	# ??/??	Double	0.0005	0      	0.0005
+set	0.00E+00	1/0	mmm-yy	Double	36526	Jan-00	36526
+set	0.00E+00	0/5	0.00E+00	String	0/5	0/5	0/5
+set	0.00E+00	1/3/2020	yyyy/mm/dd	Double	43833	########	43833
+set	0.00E+00	1-2	dd-mmm	Double	46024	02-Jan	46024
+set	0.00E+00	2020/1	# ?/?	Double	2020	2020    	2020
+set	0.00E+00	Jan 2	dd-mmm	Double	46024	02-Jan	46024
+set	0.00E+00	1.5/2	0.00E+00	String	1.5/2	1.5/2	1.5/2
+set	0.00E+00	32000/2	# ?/?	Double	16000	16000    	16000
+set	0.00E+00	40000/2	0.00E+00	String	40000/2	40000/2	40000/2
+set	# ?/?	1/2	# ?/?	Double	0.5	 1/2	0.5
+set	# ?/?	13/2	# ?/?	Double	6.5	6 1/2	6.5
+set	# ?/?	-1/2	# ?/?	Double	-0.5	- 1/2	-0.5
+set	# ?/?	+1/2	# ?/?	Double	0.5	 1/2	0.5
+set	# ?/?	(1/2)	# ?/?	Double	-0.5	- 1/2	-0.5
+set	# ?/?	1/2%	0.00%	Double	0.005	0.50%	0.005
+set	# ?/?	$1/2	# ?/?	Double	0.5	 1/2	0.5
+set	# ?/?	 1/2 	# ?/?	Double	0.5	 1/2	0.5
+set	# ?/?	100/200	# ?/?	Double	0.5	 1/2	0.5
+set	# ?/?	1/2000	# ?/?	Double	0.0005	0    	0.0005
+set	# ?/?	1/0	mmm-yy	Double	36526	Jan-00	36526
+set	# ?/?	0/5	# ?/?	String	0/5	0/5	0/5
+set	# ?/?	1/3/2020	yyyy/mm/dd	Double	43833	########	43833
+set	# ?/?	1-2	dd-mmm	Double	46024	02-Jan	46024
+set	# ?/?	2020/1	# ?/?	Double	2020	2020    	2020
+set	# ?/?	Jan 2	dd-mmm	Double	46024	02-Jan	46024
+set	# ?/?	1.5/2	# ?/?	String	1.5/2	1.5/2	1.5/2
+set	# ?/?	32000/2	# ?/?	Double	16000	16000    	16000
+set	# ?/?	40000/2	# ?/?	String	40000/2	40000/2	40000/2
+set	?/?	1/2	?/?	Double	0.5	1/2	0.5
+set	?/?	13/2	?/?	Double	6.5	13/2	6.5
+set	?/?	-1/2	?/?	Double	-0.5	-1/2	-0.5
+set	?/?	+1/2	?/?	Double	0.5	1/2	0.5
+set	?/?	(1/2)	?/?	Double	-0.5	-1/2	-0.5
+set	?/?	1/2%	?/?	Double	0.005	0/1	0.005
+set	?/?	$1/2	?/?	Double	0.5	1/2	0.5
+set	?/?	 1/2 	?/?	Double	0.5	1/2	0.5
+set	?/?	100/200	?/?	Double	0.5	1/2	0.5
+set	?/?	1/2000	?/?	Double	0.0005	0/1	0.0005
+set	?/?	1/0	?/?	Double	36526	36526/1	36526
+set	?/?	0/5	?/?	String	0/5	0/5	0/5
+set	?/?	1/3/2020	?/?	Double	43833	43833/1	43833
+set	?/?	1-2	?/?	Double	46024	46024/1	46024
+set	?/?	2020/1	?/?	Double	2020	2020/1	2020
+set	?/?	Jan 2	?/?	Double	46024	46024/1	46024
+set	?/?	1.5/2	?/?	String	1.5/2	1.5/2	1.5/2
+set	?/?	32000/2	?/?	Double	16000	16000/1	16000
+set	?/?	40000/2	?/?	String	40000/2	40000/2	40000/2
+set	"x"0	1/2	"x"0	Double	0.5	x1	0.5
+set	"x"0	13/2	"x"0	Double	6.5	x7	6.5
+set	"x"0	-1/2	"x"0	Double	-0.5	-x1	-0.5
+set	"x"0	+1/2	"x"0	Double	0.5	x1	0.5
+set	"x"0	(1/2)	"x"0	Double	-0.5	-x1	-0.5
+set	"x"0	1/2%	"x"0	Double	0.005	x0	0.005
+set	"x"0	$1/2	"x"0	Double	0.5	x1	0.5
+set	"x"0	 1/2 	"x"0	Double	0.5	x1	0.5
+set	"x"0	100/200	"x"0	Double	0.5	x1	0.5
+set	"x"0	1/2000	"x"0	Double	0.0005	x0	0.0005
+set	"x"0	1/0	"x"0	Double	36526	x36526	36526
+set	"x"0	0/5	"x"0	String	0/5	0/5	0/5
+set	"x"0	1/3/2020	"x"0	Double	43833	x43833	43833
+set	"x"0	1-2	"x"0	Double	46024	x46024	46024
+set	"x"0	2020/1	"x"0	Double	2020	x2020	2020
+set	"x"0	Jan 2	"x"0	Double	46024	x46024	46024
+set	"x"0	1.5/2	"x"0	String	1.5/2	1.5/2	1.5/2
+set	"x"0	32000/2	"x"0	Double	16000	x16000	16000
+set	"x"0	40000/2	"x"0	String	40000/2	40000/2	40000/2
+set	0" d"	1/2	0" d"	Double	0.5	1 d	0.5
+set	0" d"	13/2	0" d"	Double	6.5	7 d	6.5
+set	0" d"	-1/2	0" d"	Double	-0.5	-1 d	-0.5
+set	0" d"	+1/2	0" d"	Double	0.5	1 d	0.5
+set	0" d"	(1/2)	0" d"	Double	-0.5	-1 d	-0.5
+set	0" d"	1/2%	0" d"	Double	0.005	0 d	0.005
+set	0" d"	$1/2	0" d"	Double	0.5	1 d	0.5
+set	0" d"	 1/2 	0" d"	Double	0.5	1 d	0.5
+set	0" d"	100/200	0" d"	Double	0.5	1 d	0.5
+set	0" d"	1/2000	0" d"	Double	0.0005	0 d	0.0005
+set	0" d"	1/0	0" d"	Double	36526	36526 d	36526
+set	0" d"	0/5	0" d"	String	0/5	0/5	0/5
+set	0" d"	1/3/2020	0" d"	Double	43833	43833 d	43833
+set	0" d"	1-2	0" d"	Double	46024	46024 d	46024
+set	0" d"	2020/1	0" d"	Double	2020	2020 d	2020
+set	0" d"	Jan 2	0" d"	Double	46024	46024 d	46024
+set	0" d"	1.5/2	0" d"	String	1.5/2	1.5/2	1.5/2
+set	0" d"	32000/2	0" d"	Double	16000	16000 d	16000
+set	0" d"	40000/2	0" d"	String	40000/2	40000/2	40000/2
+set	yyyy	1/2	yyyy	Double	46024	2026	46024
+set	yyyy	13/2	yyyy	String	13/2	13/2	13/2
+set	yyyy	-1/2	yyyy	String	-1/2	-1/2	-1/2
+set	yyyy	+1/2	yyyy	String	+1/2	+1/2	+1/2
+set	yyyy	(1/2)	yyyy	String	(1/2)	(1/2)	(1/2)
+set	yyyy	1/2%	yyyy	String	1/2%	1/2%	1/2%
+set	yyyy	$1/2	yyyy	String	$1/2	$1/2	$1/2
+set	yyyy	 1/2 	yyyy	String	 1/2 	 1/2 	 1/2 
+set	yyyy	100/200	yyyy	String	100/200	100/200	100/200
+set	yyyy	1/2000	yyyy	Double	36526	2000	36526
+set	yyyy	1/0	yyyy	Double	36526	2000	36526
+set	yyyy	0/5	yyyy	String	0/5	0/5	0/5
+set	yyyy	1/3/2020	yyyy	Double	43833	2020	43833
+set	yyyy	1-2	yyyy	Double	46024	2026	46024
+set	yyyy	2020/1	yyyy	String	2020/1	2020/1	2020/1
+set	yyyy	Jan 2	yyyy	Double	46024	2026	46024
+set	yyyy	1.5/2	yyyy	String	1.5/2	1.5/2	1.5/2
+set	yyyy	32000/2	yyyy	String	32000/2	32000/2	32000/2
+set	yyyy	40000/2	yyyy	String	40000/2	40000/2	40000/2
+set	yyyy;0	1/2	yyyy;0	Double	46024	2026	46024
+set	yyyy;0	13/2	yyyy;0	String	13/2	13/2	13/2
+set	yyyy;0	-1/2	yyyy;0	String	-1/2	-1/2	-1/2
+set	yyyy;0	+1/2	yyyy;0	String	+1/2	+1/2	+1/2
+set	yyyy;0	(1/2)	yyyy;0	String	(1/2)	(1/2)	(1/2)
+set	yyyy;0	1/2%	yyyy;0	String	1/2%	1/2%	1/2%
+set	yyyy;0	$1/2	yyyy;0	String	$1/2	$1/2	$1/2
+set	yyyy;0	 1/2 	yyyy;0	String	 1/2 	 1/2 	 1/2 
+set	yyyy;0	100/200	yyyy;0	String	100/200	100/200	100/200
+set	yyyy;0	1/2000	yyyy;0	Double	36526	2000	36526
+set	yyyy;0	1/0	yyyy;0	Double	36526	2000	36526
+set	yyyy;0	0/5	yyyy;0	String	0/5	0/5	0/5
+set	yyyy;0	1/3/2020	yyyy;0	Double	43833	2020	43833
+set	yyyy;0	1-2	yyyy;0	Double	46024	2026	46024
+set	yyyy;0	2020/1	yyyy;0	String	2020/1	2020/1	2020/1
+set	yyyy;0	Jan 2	yyyy;0	Double	46024	2026	46024
+set	yyyy;0	1.5/2	yyyy;0	String	1.5/2	1.5/2	1.5/2
+set	yyyy;0	32000/2	yyyy;0	String	32000/2	32000/2	32000/2
+set	yyyy;0	40000/2	yyyy;0	String	40000/2	40000/2	40000/2
+set	0;yyyy	1/2	0;yyyy	Double	0.5	1	0.5
+set	0;yyyy	13/2	0;yyyy	Double	6.5	7	6.5
+set	0;yyyy	-1/2	0;yyyy	Double	-0.5	########	-0.5
+set	0;yyyy	+1/2	0;yyyy	Double	0.5	1	0.5
+set	0;yyyy	(1/2)	0;yyyy	Double	-0.5	########	-0.5
+set	0;yyyy	1/2%	0;yyyy	Double	0.005	0	0.005
+set	0;yyyy	$1/2	0;yyyy	Double	0.5	1	0.5
+set	0;yyyy	 1/2 	0;yyyy	Double	0.5	1	0.5
+set	0;yyyy	100/200	0;yyyy	Double	0.5	1	0.5
+set	0;yyyy	1/2000	0;yyyy	Double	0.0005	0	0.0005
+set	0;yyyy	1/0	0;yyyy	Double	36526	36526	36526
+set	0;yyyy	0/5	0;yyyy	String	0/5	0/5	0/5
+set	0;yyyy	1/3/2020	0;yyyy	Double	43833	43833	43833
+set	0;yyyy	1-2	0;yyyy	Double	46024	46024	46024
+set	0;yyyy	2020/1	0;yyyy	Double	2020	2020	2020
+set	0;yyyy	Jan 2	0;yyyy	Double	46024	46024	46024
+set	0;yyyy	1.5/2	0;yyyy	String	1.5/2	1.5/2	1.5/2
+set	0;yyyy	32000/2	0;yyyy	Double	16000	16000	16000
+set	0;yyyy	40000/2	0;yyyy	String	40000/2	40000/2	40000/2
+set	"d"	1/2	"d"	Double	46024	d	46024
+set	"d"	13/2	"d"	String	13/2	13/2	13/2
+set	"d"	-1/2	"d"	String	-1/2	-1/2	-1/2
+set	"d"	+1/2	"d"	String	+1/2	+1/2	+1/2
+set	"d"	(1/2)	"d"	String	(1/2)	(1/2)	(1/2)
+set	"d"	1/2%	"d"	String	1/2%	1/2%	1/2%
+set	"d"	$1/2	"d"	String	$1/2	$1/2	$1/2
+set	"d"	 1/2 	"d"	String	 1/2 	 1/2 	 1/2 
+set	"d"	100/200	"d"	String	100/200	100/200	100/200
+set	"d"	1/2000	"d"	Double	36526	d	36526
+set	"d"	1/0	"d"	Double	36526	d	36526
+set	"d"	0/5	"d"	String	0/5	0/5	0/5
+set	"d"	1/3/2020	"d"	Double	43833	d	43833
+set	"d"	1-2	"d"	Double	46024	d	46024
+set	"d"	2020/1	"d"	String	2020/1	2020/1	2020/1
+set	"d"	Jan 2	"d"	Double	46024	d	46024
+set	"d"	1.5/2	"d"	String	1.5/2	1.5/2	1.5/2
+set	"d"	32000/2	"d"	String	32000/2	32000/2	32000/2
+set	"d"	40000/2	"d"	String	40000/2	40000/2	40000/2
+set	0.00;General	1/2	0.00;General	Double	0.5	0.50	0.5
+set	0.00;General	13/2	0.00;General	Double	6.5	6.50	6.5
+set	0.00;General	-1/2	0.00;General	Double	-0.5	0.5	-0.5
+set	0.00;General	+1/2	0.00;General	Double	0.5	0.50	0.5
+set	0.00;General	(1/2)	0.00;General	Double	-0.5	0.5	-0.5
+set	0.00;General	1/2%	0.00;General	Double	0.005	0.01	0.005
+set	0.00;General	$1/2	0.00;General	Double	0.5	0.50	0.5
+set	0.00;General	 1/2 	0.00;General	Double	0.5	0.50	0.5
+set	0.00;General	100/200	0.00;General	Double	0.5	0.50	0.5
+set	0.00;General	1/2000	0.00;General	Double	0.0005	0.00	0.0005
+set	0.00;General	1/0	0.00;General	Double	36526	36526.00	36526
+set	0.00;General	0/5	0.00;General	String	0/5	0/5	0/5
+set	0.00;General	1/3/2020	0.00;General	Double	43833	43833.00	43833
+set	0.00;General	1-2	0.00;General	Double	46024	46024.00	46024
+set	0.00;General	2020/1	0.00;General	Double	2020	2020.00	2020
+set	0.00;General	Jan 2	0.00;General	Double	46024	46024.00	46024
+set	0.00;General	1.5/2	0.00;General	String	1.5/2	1.5/2	1.5/2
+set	0.00;General	32000/2	0.00;General	Double	16000	16000.00	16000
+set	0.00;General	40000/2	0.00;General	String	40000/2	40000/2	40000/2
+literal	General	€1,234	General	Double	1234	1234	1234
+literal	General	1:30:45.5 PM	mm:ss.0	Double	0.5630266203703703	30:45.5	0.56302662037037
+literal	General	2020-01-03 0:90	General	Double	43833.0625	43833.06	43833.0625
+literal	General	2020-01-03 25:00:00.5	mm:ss.0	Double	43834.041672453706	00:00.5	43834.0416724537
+literal	General	3-Jan 1:30:45.5	mm:ss.0	Double	46025.06302662037	30:45.5	46025.0630266204
+literal	General	1:30:	hh:mm	Double	0.0625	01:30	0.0625
+literal	General	0:90.5	mm:ss.0	Double	0.0010474537037037037	01:30.5	0.0010474537037037
+literal	General	1:90:30.5	mm:ss.0	Double	0.10451967592592593	30:30.5	0.104519675925926
+literal	General	1:30:90.5	mm:ss.0	Double	0.06354745370370371	31:30.5	0.0635474537037037
+literal	General	2020-01-03 1:30.5	mm:ss.0	Double	43833.001047453705	01:30.5	43833.0010474537
+literal	General	1 1/2 %	0.00%	Double	0.015	1.50%	0.015
+literal	General	1,234 1/2	# ?/?	Double	1234.5	1234 1/2	1234.5
+literal	General	1 1/2e2	General	String	1 1/2e2	1 1/2e2	1 1/2e2

@@ -1,4 +1,4 @@
-use crate::grid::Area;
+use crate::{EdgeStroke, grid::Area};
 use serde::{Deserialize, Serialize};
 
 /// An authored conditional rule shown by the worksheet's Rules Manager.
@@ -13,7 +13,7 @@ pub struct ConditionalRuleSummary {
     pub stop_if_true: bool,
 }
 
-/// The Excel conditions the New Rule dialog can author with a solid fill.
+/// The Excel conditions the New Rule dialog can author.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ConditionalTest {
     Formula(String),
@@ -22,6 +22,34 @@ pub enum ConditionalTest {
         first: String,
         second: Option<String>,
     },
+    /// The `count` highest or lowest values, or that percentage of them.
+    Ranked {
+        bottom: bool,
+        count: u32,
+        percent: bool,
+    },
+    /// Values beyond the average of the rule's cells, moved by 0 to 3 standard deviations.
+    Average {
+        below: bool,
+        or_equal: bool,
+        deviations: u8,
+    },
+    /// Values that occur more than once, or only once.
+    Repeated { unique: bool },
+}
+
+/// What a rule changes besides the fill. A part left `None` stays as the cell has it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ConditionalLook {
+    pub font_rgb: Option<[u8; 3]>,
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
+    pub underline: bool,
+    pub strikethrough: bool,
+    pub number_format: Option<String>,
+    /// The line on all four sides of each cell. Excel offers thin lines only.
+    pub outline: Option<EdgeStroke>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,6 +70,8 @@ pub struct NewConditionalRule {
     pub areas: Vec<Area>,
     pub test: ConditionalTest,
     pub fill_rgb: Option<String>,
+    #[serde(default)]
+    pub look: ConditionalLook,
     pub stop_if_true: bool,
 }
 
