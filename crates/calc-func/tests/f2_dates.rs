@@ -3680,6 +3680,20 @@ fn database_extremes_compare_every_bit() {
     }
 }
 
+/// A field of several cells is #VALUE! at any size, a whole-column range too large to read included.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_database_field_of_several_cells_is_no_field() {
+    let mut sheet = Sheet::new();
+    sheet.column(1, 1, vec![t("V"), n(1.0), n(2.0)]);
+    let data = sheet.area(1, 1, 3, 1);
+    for (rows, columns) in [(1, 2), (2, 1), (1_048_576, 17)] {
+        let field = sheet.area(1, 1, rows, columns);
+        let answer = call_on(&mut sheet, "DMAX", vec![data.clone(), field, data.clone()]);
+        assert_eq!(answer, Ok(CalcValue::error(calc_func::value::WorksheetErrorCode::Value)), "{rows} by {columns}");
+    }
+}
+
 /// Excel 20527 validates database and criteria reference heights before inspecting the field,
 /// after the field's own error (Excel 16.0.20625, 2026-12-16: `=DGET(A1:C1,#N/A,A1:A2)` and
 /// `=DGET(A1:C3,#N/A,A1:A1)` are #N/A).
