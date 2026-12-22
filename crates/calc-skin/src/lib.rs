@@ -23,6 +23,7 @@ mod page_setup;
 mod special_cells;
 mod validation_rule;
 mod snapshot;
+mod surface;
 mod wire;
 mod workbook;
 
@@ -43,6 +44,7 @@ pub use objects::*;
 pub use page_setup::*;
 pub use special_cells::*;
 pub use snapshot::*;
+pub use surface::*;
 pub use validation_rule::*;
 pub use wire::*;
 pub use workbook::*;

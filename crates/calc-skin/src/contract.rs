@@ -27,7 +27,7 @@ use serde::ser::{self, Serialize};
 /// The contract's major version. Sides with different majors do not talk.
 pub const CONTRACT_MAJOR: u32 = 1;
 /// The contract's minor version. Two sides use the lesser of their minors.
-pub const CONTRACT_MINOR: u32 = 0;
+pub const CONTRACT_MINOR: u32 = 1;
 
 /// A named, optional family of messages introduced after 1.0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,13 +39,20 @@ pub struct Feature {
 }
 
 /// Every feature this build speaks.
-pub const FEATURES: &[Feature] = &[];
+pub const FEATURES: &[Feature] = &[Feature {
+    name: crate::SURFACES,
+    minor: 1,
+    summary: "Host surfaces: prompts, file prompts, alerts, forms, contributions, panes and services a host \
+              opens on a view, with typed answers and live input (UI_PLAN U0.02).",
+}];
 
 /// A variant added to a contract enum after 1.0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Added {
     /// The enum's name as serde writes it, such as `WorkbookRequest`.
     pub family: &'static str,
+    /// The variant's name as serde writes it, or `*` for every variant of an enum that is itself new.
+    /// A variant such an enum gains in a later minor gets an entry of its own, which is the one that counts.
     pub variant: &'static str,
     /// The minor that introduced it.
     pub minor: u32,
@@ -54,7 +61,45 @@ pub struct Added {
 }
 
 /// Every variant added after 1.0. The 1.0 variants are in `data/contract-baseline.json`.
-pub const ADDED: &[Added] = &[];
+pub const ADDED: &[Added] = &[
+    surface("Message", "Surface"),
+    surface("WorkbookRequest", "AnswerSurface"),
+    surface("WorkbookRequest", "SurfaceInput"),
+    surface("Refusal", "SurfaceRefused"),
+    surface("Event", "Debug"),
+    surface("SurfaceMessage", "*"),
+    surface("SurfaceOwner", "*"),
+    surface("SurfaceBody", "*"),
+    surface("Prompt", "*"),
+    surface("MsgBoxButtons", "*"),
+    surface("MsgBoxIcon", "*"),
+    surface("PromptValue", "*"),
+    surface("FileKind", "*"),
+    surface("SurfaceValue", "*"),
+    surface("ContributionPlacement", "*"),
+    surface("PaneSide", "*"),
+    surface("Service", "*"),
+    surface("SurfacePatch", "*"),
+    surface("SurfaceEnd", "*"),
+    surface("PaneOutcome", "*"),
+    surface("ServiceOutcome", "*"),
+    surface("SurfaceAnswer", "*"),
+    surface("Invocation", "*"),
+    surface("SurfaceInput", "*"),
+    surface("SurfaceFault", "*"),
+];
+
+const fn surface(family: &'static str, variant: &'static str) -> Added {
+    Added { family, variant, minor: 1, feature: Some(crate::SURFACES) }
+}
+
+/// The entry for `family::variant` in `added`: its own, else the one for its whole enum.
+pub fn added_entry<'a>(added: &'a [Added], family: &str, variant: &str) -> Option<&'a Added> {
+    added
+        .iter()
+        .find(|entry| entry.family == family && entry.variant == variant)
+        .or_else(|| added.iter().find(|entry| entry.family == family && entry.variant == "*"))
+}
 
 /// The frozen 1.0 contract: each enum's variants and each struct's fields, as JSON.
 pub const BASELINE: &str = include_str!("../data/contract-baseline.json");
@@ -177,15 +222,18 @@ impl Offer {
     }
 
     /// Settle with a peer that speaks `major.minor` and `features`: the lesser minor and the
-    /// features both list, in this side's order. A different major is refused.
+    /// features both list that the agreed minor has, in this side's order. A different major is refused.
     pub fn agree(&self, major: u32, minor: u32, features: &[String]) -> Result<Agreement, Refusal> {
         if major != self.major {
             return Err(Refusal::ContractMismatch { expected: self.major, received: major });
         }
+        let minor = self.minor.min(minor);
+        // A feature belongs to the minor that introduced it: below that minor it is not agreed, whoever lists it.
+        let known = |name: &String| FEATURES.iter().all(|feature| feature.name != name.as_str() || feature.minor <= minor);
         Ok(Agreement {
             major,
-            minor: self.minor.min(minor),
-            features: self.features.iter().filter(|name| features.contains(name)).cloned().collect(),
+            minor,
+            features: self.features.iter().filter(|name| features.contains(name) && known(name)).cloned().collect(),
         })
     }
 }
@@ -234,8 +282,7 @@ impl Agreement {
             if refused.is_some() {
                 return;
             }
-            let entry = added.iter().find(|entry| entry.family == family && entry.variant == variant);
-            if let Some(entry) = entry.filter(|entry| !self.admits_entry(entry)) {
+            if let Some(entry) = added_entry(added, family, variant).filter(|entry| !self.admits_entry(entry)) {
                 refused = Some(Refusal::NotNegotiated {
                     what: format!("{family}::{variant}"),
                     minor: entry.minor,

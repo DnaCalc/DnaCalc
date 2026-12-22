@@ -25,6 +25,7 @@ mod rows;
 mod selection_stats;
 mod snapshot;
 mod structure;
+mod surfaces;
 mod references;
 mod survey;
 mod validation;
@@ -34,6 +35,7 @@ mod wire_session;
 pub use file::WorkbookFile;
 pub use macros::{MacroCarrier, RunningProject};
 pub use calc_host_vba::FileOrigin;
+pub use surfaces::{SurfaceOutcome, SurfaceSpec};
 pub use wire_session::{SKIN_HANDSHAKE, WireSession, is_skin_control};
 
 use calc_host::value::{CellKey, GridArea, Selection as HostSelection};
@@ -150,6 +152,10 @@ struct State {
     /// calculates. Without one the workbook has no time.
     wall_clock: Option<fn() -> Option<f64>>,
     number_shortcuts: NumberShortcuts,
+    /// The surfaces open on this window's views and what each connection has yet to be sent (UI_PLAN U0.02).
+    surfaces: surfaces::Surfaces,
+    /// Continuations of surfaces that ended while the state was borrowed, run once it is released.
+    surface_settled: surfaces::Settled,
 }
 
 /// A borrow of the session that shows the connection's window's selection while held and restores the one it
@@ -689,6 +695,8 @@ impl SkinHost {
                 clock: None,
                 wall_clock: None,
                 number_shortcuts: NumberShortcuts::default(),
+                surfaces: Default::default(),
+                surface_settled: Vec::new(),
             })),
         })
     }
@@ -911,6 +919,14 @@ pub struct Connection {
     /// Set while a packet is being served on this connection (dc-svebc): a call that arrives under it, from an event
     /// handler the runtime raised, is refused instead of borrowing what the outer call holds.
     serving: Cell<bool>,
+}
+
+impl Drop for Connection {
+    /// A connection that is gone can answer nothing: whoever waits on one of its surfaces is told once.
+    fn drop(&mut self) {
+        let settled = self.host.try_borrow_mut().map(|mut state| state.surfaces.detach(self.id)).unwrap_or_default();
+        surfaces::run(settled);
+    }
 }
 
 /// Held while one packet is served; it releases the connection when dropped.
@@ -1796,7 +1812,14 @@ impl Connection {
     /// the connection can do. A refused Hello leaves the connection without an agreement.
     fn hello(&self, major: u32, minor: u32, features: &[String]) -> Result<WorkbookReply, Refusal> {
         *self.agreement.borrow_mut() = None;
-        let agreement = self.offer.agree(major, minor, features)?;
+        let agreement = match self.offer.agree(major, minor, features) {
+            Ok(agreement) => agreement,
+            Err(reason) => {
+                let settled = self.host.borrow_mut().surfaces.detach(self.id);
+                surfaces::run(settled);
+                return Err(reason);
+            }
+        };
         let state = self.host.borrow();
         {
             // What the last client watched, was told and had in flight is gone with it.
@@ -1824,7 +1847,12 @@ impl Connection {
             incarnation: state.runtime.incarnation(issue_incarnation),
             window: state.window_number(),
         };
+        drop(state);
+        // The client before this Hello is gone: what waited on it ends, and what persists is sent again.
+        let person = matches!(self.origin, Origin::User { .. });
+        let settled = self.host.borrow_mut().surfaces.attach(self.id, agreement.has(SURFACES), person);
         *self.agreement.borrow_mut() = Some(agreement);
+        surfaces::run(settled);
         Ok(reply)
     }
 
@@ -1933,6 +1961,9 @@ impl Connection {
         let (Ok(state), Ok(local)) = (self.host.try_borrow(), self.local.try_borrow()) else {
             return false;
         };
+        if self.agreement.borrow().is_some() && state.surfaces.pending(self.id) {
+            return true;
+        }
         if local.awaiting_tiles.is_some() {
             return false;
         }
@@ -1956,8 +1987,31 @@ impl Connection {
             || local.last_proposal != state.proposal_revision
     }
 
-    /// Produce one atomic update. A connection has one binary publication in flight.
+    /// What there is to send: surface messages first, which wait for nothing, then one atomic update. A
+    /// connection has one binary publication in flight.
     pub fn next_packets(&self) -> Result<Vec<Packet>, Refusal> {
+        let agreed = self.agreement.borrow().clone();
+        let mut packets: Vec<Packet> = match (&agreed, self.host.try_borrow_mut()) {
+            // Prompts and their cancellation pass while frames are held: with screen updating off, with tiles
+            // unacknowledged.
+            (Some(agreed), Ok(mut state)) => state
+                .surfaces
+                .take(self.id)
+                .into_iter()
+                .filter(|message| agreed.admits(message).is_ok())
+                .map(|message| Packet { envelope: Envelope::new(0, Message::Surface(message)), bytes: None })
+                .collect(),
+            _ => Vec::new(),
+        };
+        match self.frame_packets() {
+            Ok(frame) => packets.extend(frame),
+            Err(reason) if packets.is_empty() => return Err(reason),
+            Err(_) => {}
+        }
+        Ok(packets)
+    }
+
+    fn frame_packets(&self) -> Result<Vec<Packet>, Refusal> {
         let _serving = self.enter()?;
         // Nothing is published to a client before it says Hello.
         let Some(agreed) = self.agreement.borrow().clone() else {
@@ -2117,12 +2171,25 @@ impl Connection {
         local.macro_ended = false;
         drop(local);
         state.open_file_macros(file.map(|(_, origin)| origin).unwrap_or_default());
-        Ok(state.stamp())
+        // Nothing shown for the workbook that was here stands for the one that is.
+        let settled = state.surfaces.replace_workbook();
+        let stamp = state.stamp();
+        drop(state);
+        surfaces::run(settled);
+        Ok(stamp)
     }
 
     fn request(&self, message: WorkbookRequest) -> Result<WorkbookReply, Refusal> {
         Ok(match message {
             WorkbookRequest::Hello { .. } => return Err(invalid("A Hello carries no binary payload")),
+            WorkbookRequest::AnswerSurface { id, incarnation, revision, answer } => {
+                self.answer_surface((id, incarnation, revision), answer)?;
+                WorkbookReply::Accepted
+            }
+            WorkbookRequest::SurfaceInput { id, incarnation, revision, input } => {
+                self.surface_input((id, incarnation, revision), input)?;
+                WorkbookReply::Accepted
+            }
             WorkbookRequest::Open { .. } => return Err(invalid("The workbook file is missing")),
             WorkbookRequest::SaveCopy { .. } => return Err(invalid("A workbook copy needs a binary carrier")),
             WorkbookRequest::Ask { query, budget } => {

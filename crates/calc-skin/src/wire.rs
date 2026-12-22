@@ -17,6 +17,9 @@ pub enum Message {
     Frame(Frame),
     Tile(crate::tiles::TileStamp),
     Failure(Refusal),
+    /// A host surface opens, changes or ends (`surfaces`). Sent with request number 0, ahead of frames and
+    /// also while screen updating is off.
+    Surface(crate::SurfaceMessage),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -78,6 +81,22 @@ pub enum WorkbookRequest {
     Run(Operation),
     FormulaQuery(FormulaQuery),
     FormulaOperation(FormulaOperation),
+    /// The one answer to a surface that takes one (`surfaces`). It names the surface's id, incarnation and
+    /// revision as the host last sent them. The host replies [`WorkbookReply::Accepted`] or refuses with
+    /// [`Refusal::SurfaceRefused`]; a refused answer resumes nothing.
+    AnswerSurface {
+        id: crate::SurfaceId,
+        incarnation: u64,
+        revision: u64,
+        answer: crate::SurfaceAnswer,
+    },
+    /// What the person did on a surface that stays open (`surfaces`).
+    SurfaceInput {
+        id: crate::SurfaceId,
+        incarnation: u64,
+        revision: u64,
+        input: crate::SurfaceInput,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
