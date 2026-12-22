@@ -1040,8 +1040,28 @@ pub fn reference(root: &Path) -> Result<Reference, String> {
         "regions": regions,
         "blocks": installed.blocks.iter().collect::<Vec<_>>(),
         "commands": commands,
+        "names": {
+            "view_id": {
+                "rule": "custom. and one slug: lowercase letters and digits joined by single hyphens, with no further dot.",
+                "kept": dna_skin_runtime::view::SHELL_NAMES.iter().chain(calc_skin::Arrangement::BUILT_IN.iter()).collect::<Vec<_>>(),
+                "kept_rule": "The slug after custom. may not be one of kept, nor one of reserved or a name that starts with one of reserved and a dot or a hyphen.",
+            },
+            "toolbar_id": {
+                "rule": "At most 128 bytes: names joined by dots, each of 1 to 64 lowercase letters, digits, hyphens or underscores, unique among the view's toolbars. Not one of reserved, nor a name that starts with one of reserved and a dot or a hyphen.",
+            },
+            "reserved": dna_skin_runtime::blocks::RESERVED,
+        },
+        "tools": installed.tools,
+        "icons": {
+            "names": installed.icons,
+            "rule": "An icon is one of names, a colour #RRGGBB (drawn as a swatch), or a blend of colours: #RRGGBB>#RRGGBB from left to right, #RRGGBB/#RRGGBB from the top down. A place whose icon is not known shows its label.",
+        },
         "keyboard": {
             "profile": dna_skin_runtime::view::PROFILE,
+            "chord": "Modifiers joined to one key by +, in any order and any case: Ctrl (or Control), Alt, Shift, Meta (or Cmd, Win). The key is the last part: one character (a letter in either case, a digit, a sign; Ctrl++ is the plus key), Space, Esc, or a key name as browsers report it in KeyboardEvent.key, such as Enter, Tab, ArrowLeft, PageDown, Home, Delete, F1 to F12.",
+            "safety_keys": dna_skin_runtime::commands::Keymap::SAFETY_KEYS,
+            "not_checked": "A browser and the system keep some chords for themselves, and those never reach a page: in Chrome Ctrl+N, Ctrl+T and Ctrl+W, for one. DNA Calc has no list of them and skin validate does not refuse them. Try a chord in the window it is for.",
+            "in_a_field": "While the focus is in a text box, a list or a page's input, only a chord with Alt reaches the keymap, and Escape from a page's input.",
             "layers": layers,
             "rule": "For one chord the binding of the earliest layer whose condition holds runs; within a layer the latest binding. A document cannot bind a chord of the safety layer.",
         },
@@ -1167,6 +1187,28 @@ fn render(reference: &Reference) -> String {
         text(&catalogue["keyboard"]["profile"]),
         list(&catalogue["keyboard"]["layers"]).join(", "),
         text(&catalogue["keyboard"]["rule"]),
+    );
+    let keys = &catalogue["keyboard"];
+    let _ = write!(
+        out,
+        "\nA chord: {}\n\nNo document binds {}.\n\n{}\n\n{}\n",
+        text(&keys["chord"]),
+        list(&keys["safety_keys"]).join(", "),
+        text(&keys["in_a_field"]),
+        text(&keys["not_checked"]),
+    );
+    let names = &catalogue["names"];
+    let _ = write!(
+        out,
+        "\n## Names, tools and icons\n\n- A view's `id`: {} {} Kept: {}. Reserved: {}.\n- A toolbar's `id`: {}\n- An arrangement's `tools`: {}.\n- A place's `icon`: {} Names: {}.\n",
+        text(&names["view_id"]["rule"]),
+        text(&names["view_id"]["kept_rule"]),
+        list(&names["view_id"]["kept"]).join(", "),
+        list(&names["reserved"]).join(", "),
+        text(&names["toolbar_id"]["rule"]),
+        list(&catalogue["tools"]).join(", "),
+        text(&catalogue["icons"]["rule"]),
+        list(&catalogue["icons"]["names"]).join(", "),
     );
     let all = catalogue["commands"].as_array().map_or(0, Vec::len);
     let told = catalogue["commands"].as_array().into_iter().flatten().filter(|command| command["does"].is_string()).count();

@@ -1764,6 +1764,8 @@ impl Session {
             about,
             panels: self.panel_ids(),
             extensions: crate::live_tree::installed(),
+            tools: crate::arrange::tools(self),
+            icons: crate::icons::PICTURES.iter().map(|(name, _)| (*name).to_owned()).collect(),
         }
     }
 
