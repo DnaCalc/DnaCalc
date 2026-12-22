@@ -19126,7 +19126,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
-        name: "Classic refuses a merged HTML table before its plain text can overwrite cells",
+        name: "Classic pastes a merged cell of an HTML table and Undo takes it back",
         actions: &[
             Action::Click("[data-cell=A1]"),
             Action::Into("formula-bar", "keep"),
@@ -19135,13 +19135,17 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-cell=A1]"),
             Action::ExternalClipboard("<table><tr><td colspan='2'>merged</td><td>next</td></tr></table>", true),
             Action::Keys("grid", "\u{e009}v\u{e000}"),
-            Action::Wait(Check::TextContains("strip", "Pasted merged HTML cells are not modelled")),
+            Action::Wait(Check::Text("[data-cell=C1]", "next")),
+            Action::Wait(Check::Text("[data-cell=A1]", "merged")),
+            Action::Wait(Check::Attr("[data-cell=A1]", "colspan", "2")),
+            Action::Wait(Check::Js("one edit", "__dnaProbe().stamp.model === 2")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=C1]", "")),
         ],
         checks: &[
             Check::Text("[data-cell=A1]", "keep"),
             Check::Text("[data-cell=B1]", ""),
-            Check::Text("[data-cell=C1]", ""),
-            Check::Js("the refused paste made no edit", "__dnaProbe().stamp.model === 1"),
+            Check::Absent("[data-cell=A1][colspan='2']"),
         ],
     },
     Case {
@@ -19206,7 +19210,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
-        name: "Classic Home Paste reads HTML before text and refuses a merged table without editing",
+        name: "Classic Home Paste reads HTML before text and refuses a nested table without editing",
         actions: &[
             Action::Wait(Check::Value("name-box", "A1")),
             // Supply a browser read result without asking for permission to the user's clipboard.
@@ -19241,9 +19245,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                     && style('C1').color === 'rgb(153, 85, 17)' && style('C1').fontWeight === '400';
             })()"#)),
             Action::Click("[data-cell=B1]"),
-            Action::Wait(Check::Js("supply a merged table", "(window.__html = '<table><tr><td colspan=2>merged</td></tr></table>')")),
+            Action::Wait(Check::Js("supply a nested table", "(window.__html = '<table><tr><td><table><tr><td>1</td></tr></table></td></tr></table>')")),
             Action::Keys("grid", "\u{e03a}hvp"),
-            Action::Wait(Check::TextContains("strip", "Pasted merged HTML cells are not modelled")),
+            Action::Wait(Check::TextContains("strip", "Nested clipboard tables are not modelled")),
             Action::Wait(Check::Text("[data-cell=B1]", "9")),
             Action::Wait(Check::Text("[data-cell=C1]", "18")),
             Action::Wait(Check::Js("the refused paste made no edit", "__dnaProbe().stamp.model === 1")),
@@ -21827,6 +21831,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+<<<<<<< HEAD
         name: "The File page shows what the file states of itself",
         actions: &[
             Action::Click("[data-command='file.page']"),
@@ -21845,6 +21850,53 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         checks: &[
             Check::Js("each property has Excel's name, and an empty one is left out", "(() => { const names = [...document.querySelectorAll('[data-file=properties] dt')].map(e => e.textContent).join(); return names === 'Title,Tags,Comments,Status,Categories,Company,Last Modified,Created,Manager,Author,Last Modified By,Program,Client,Checked,Pages,Due'; })()"),
             Check::Js("a date is written for this place and Yes stands for true", "(() => { const at = name => [...document.querySelectorAll('[data-file=properties] dt')].find(e => e.textContent === name).nextElementSibling.textContent; return at('Checked') === 'Yes' && at('Pages') === '12' && at('Created') === new Date('2026-01-02T08:30:00Z').toLocaleString(); })()"),
+=======
+        name: "Classic pastes the table Excel writes: number formats, borders, fonts and a merged title",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Wait(Check::Js("supply the clipboard HTML in the shape Office writes", r##"(() => {
+                const html = `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><style><!--table
+                    {mso-displayed-decimal-separator:"\\.";}
+                    td {color:black; font-size:11.0pt; mso-number-format:General; border:none; white-space:nowrap;}
+                    .xl65 {font-size:14.0pt; font-weight:700; text-align:center; border:.5pt solid windowtext;}
+                    .xl66 {mso-number-format:"\\#\\,\\#\\#0\\.00\\0022 kg\\0022";}
+                    .xl67 {mso-number-format:"\\@"; border-bottom:2.0pt double red;}
+                    .xl68 {white-space:normal; vertical-align:top;}
+                --></style></head><body><!--StartFragment--><table><col width=64 span=3>
+                    <tr height=20><td colspan=2 height=20 class=xl65 style='height:15.0pt'>Stock</td><td class=xl67>&nbsp;</td></tr>
+                    <tr height=20><td class=xl66 align=right x:num="12.5">12.50 kg</td><td class=xl67>00123</td><td class=xl68>a longer note</td></tr>
+                    <tr height=20><td colspan=2 style='mso-ignore:colspan'>Text that runs over B3</td><td>=LEN(B2)</td></tr>
+                    <![if supportMisalignedColumns]><tr height=0 style='display:none'><td width=64></td><td></td><td></td></tr><![endif]>
+                    </table><!--EndFragment--></body></html>`;
+                Object.defineProperties(navigator.clipboard, {
+                    read: {configurable:true, value:async () => [new ClipboardItem({
+                        'text/plain': new Blob(['wrong'], {type:'text/plain'}),
+                        'text/html': new Blob([html], {type:'text/html'})
+                    })]},
+                    readText: {configurable:true, value:async () => 'wrong'}
+                });
+                return true;
+            })()"##)),
+            Action::Keys("grid", "\u{e03a}hvp"),
+            Action::Wait(Check::Text("[data-cell=C3]", "5")),
+            Action::Wait(Check::Attr("[data-cell=A1]", "colspan", "2")),
+            Action::Wait(Check::Text("[data-cell=A1]", "Stock")),
+            Action::Wait(Check::Text("[data-cell=B2]", "00123")),
+            Action::Wait(Check::Text("[data-cell=C1]", "")),
+            Action::Wait(Check::Absent("[data-cell=A3][colspan]")),
+            Action::Click("[data-cell=A2]"),
+            Action::Wait(Check::Value("formula-bar", "12.5")),
+            Action::Wait(Check::Text("[data-cell=A4]", "")),
+        ],
+        checks: &[
+            Check::TextContains("[data-cell=A2]", "12.50 kg"),
+            Check::Js("the title is large, bold and centred", r#"(() => {
+                const cell = document.querySelector('[data-cell=A1]');
+                const size = at => parseFloat(getComputedStyle(document.querySelector('[data-cell=' + at + ']')).fontSize);
+                return cell.classList.contains('dna-font-bold') && size('A1') > size('A3');
+            })()"#),
+            Check::Js("the table came in one edit", "__dnaProbe().stamp.model === 1"),
+>>>>>>> a5bca185b1e162b292368ad8ac4b7c5c0515184f
         ],
     },
 ];
@@ -26352,5 +26404,9 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-ribbon-tabs", 567),
     dialog_single_case("app-journey", 568),
     dialog_single_case("formula-spelling", 569),
+<<<<<<< HEAD
     dialog_single_case("file-properties", 570),
+=======
+    dialog_single_case("classic-paste-office", 570),
+>>>>>>> a5bca185b1e162b292368ad8ac4b7c5c0515184f
 ];

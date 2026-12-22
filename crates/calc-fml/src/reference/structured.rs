@@ -190,8 +190,8 @@ fn spelling(parsed: &Parsed) -> String {
 /// row and a single column drop the table's name (`[@Qty]`, `[Qty]`). `None` when nothing changes.
 ///
 /// Measured: `[@Qty]` inside, `Sales[@Qty]` and `Sales` outside (Excel 16.0.20625, engine case
-/// tables). Which names go into a second pair of brackets after `@` is Microsoft's published list
-/// ("Using structured references with Excel tables") and a space.
+/// tables). After `@` a name goes into a second pair of brackets when it has an ASCII character
+/// other than a letter, a digit or `|` (Excel's answers on dc-2gup3).
 pub fn display_table_references(text: &str, own_table: Option<&str>) -> Option<String> {
     if !text.contains('[') {
         return None;
@@ -212,7 +212,7 @@ pub fn display_table_references(text: &str, own_table: Option<&str>) -> Option<S
         let table = parsed.table.as_deref().unwrap_or("");
         Some(match parsed.columns.as_slice() {
             [] => format!("{table}[@]"),
-            [one] if one.chars().all(char::is_alphanumeric) => format!("{table}[@{one}]"),
+            [one] if one.chars().all(|c| !c.is_ascii() || c.is_ascii_alphanumeric() || c == '|') => format!("{table}[@{one}]"),
             columns => {
                 let columns: Vec<_> = columns.iter().map(|c| format!("[{}]", quote_table_column(c))).collect();
                 format!("{table}[@{}]", columns.join(":"))

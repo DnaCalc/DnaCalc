@@ -2221,7 +2221,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `CellHyperlink` | `target: HyperlinkTarget`, `tooltip?: Option<String>` | `crates/calc-skin/src/workbook.rs` |
 | `CellReview` | `threaded: bool`, `messages: Vec<ReviewMessage>` | `crates/calc-skin/src/workbook.rs` |
 | `CellRules` | `refusal?: Option<Refusal>`, `validation?: Option<String>`, `input_editor?: InputEditor` | `crates/calc-skin/src/query.rs` |
-| `CellStyle` | `bold?: Option<bool>`, `italic?: Option<bool>`, `underline?: Option<bool>`, `strike?: Option<bool>`, `color?: Option<[u8; _]>`, `background?: Option<[u8; _]>`, `horizontal?: Option<HorizontalAlignment>` | `crates/calc-skin/src/clipboard.rs` |
+| `CellStyle` | `bold?: Option<bool>`, `italic?: Option<bool>`, `underline?: Option<bool>`, `strike?: Option<bool>`, `color?: Option<[u8; _]>`, `background?: Option<[u8; _]>`, `horizontal?: Option<HorizontalAlignment>`, `vertical?: Option<VerticalAlignment>`, `wrap?: Option<bool>`, `font_name?: Option<String>`, `font_size?: Option<String>`, `number_format?: Option<String>`, `borders?: [Option<EdgeStroke>; _]`, `merge?: Option<(u32, u32)>` | `crates/calc-skin/src/clipboard.rs` |
 | `CellWindow` | `areas: Vec<Area>`, `cells: Vec<WorkbookCell>` | `crates/calc-skin/src/workbook.rs` |
 | `Census` | `formulas: u64`, `literals: u64`, `sheets: Vec<SheetCensus>` | `crates/calc-skin/src/query.rs` |
 | `ChartData` | `plots: Vec<ChartPlotData>` | `crates/calc-skin/src/objects.rs` |
