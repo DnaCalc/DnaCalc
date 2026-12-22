@@ -973,6 +973,9 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-file-page > nav span { display: flex; justify-content: space-between; }
 .dna-file-page > nav small { display: block; }
 .dna-file-page > section { padding: var(--dna-gap-3) calc(2 * var(--dna-gap-3)); overflow: auto; }
+.dna-file-page dd { white-space: pre-line; overflow-wrap: anywhere; }
+.dna-file-page [data-file=properties] dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--dna-gap-2) var(--dna-gap-3); }
+.dna-file-page [data-file=properties] dt { margin: 0; }
 .dna-file-page dt { margin-block-start: var(--dna-gap-3); }
 .dna-file-page dd { margin-inline-start: 0; color: var(--dna-ink-2); }
 
@@ -1491,3 +1494,8 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-arrange fieldset { display: flex; flex-wrap: wrap; gap: var(--dna-gap-2); margin-block: var(--dna-gap-2); border: 1px solid var(--dna-line); }
 .dna-arrange fieldset label { inline-size: 100%; }
 .dna-arrange-end { display: flex; gap: var(--dna-gap-2); margin-block-start: var(--dna-gap-2); }
+
+/* The Quick Access Toolbar (dc-sun2w): in the title bar, or in a row of its own under the ribbon. */
+.dna-quick-access { display: inline-flex; align-items: center; min-width: 0; }
+.dna-quick-access .dna-bar { border: 0; padding: 0; background: none; }
+.dna-quick-access[data-position=below] { flex: 1 0 100%; }

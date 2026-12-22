@@ -116,6 +116,9 @@ fn validation_editor(
     let Some(list) = host.validation_list(at) else {
         return Ok(query::InputEditor::Field);
     };
+    // Excel enters a choice from a list written in the rule as if it had been typed, and copies the value
+    // of a list of cells, so there text stays text (dc-w8t2e).
+    let typed = host.validation_list_is_typed(at);
     let mut choices = Vec::with_capacity(list.len());
     for value in list {
         meter.work(1, 0, 0)?;
@@ -125,7 +128,7 @@ fn validation_editor(
         let Ok(label) = String::from_utf16(&value) else {
             return Ok(query::InputEditor::Field);
         };
-        choices.push(query::InputChoice { entry: format!("'{label}"), label });
+        choices.push(query::InputChoice { entry: if typed { label.clone() } else { format!("'{label}") }, label });
     }
     if allow_blank {
         choices.push(query::InputChoice { label: "Blank".into(), entry: String::new() });
@@ -149,7 +152,9 @@ fn column_entries(
                 entries.push(value);
             }
         }
-        return Ok(query::ColumnEntryChoices { validation: true, entries, filter: None });
+        return Ok(query::ColumnEntryChoices {
+            validation: true, typed: host.validation_list_is_typed(at), entries, filter: None,
+        });
     }
 
     if use_validation && let Some(area) = calc_host::filter_header_area(host, at) {
@@ -158,7 +163,7 @@ fn column_entries(
             .map_err(|reason| Refusal::Excel { reason })?;
         let filter = query::ColumnFilterChoices { values, blank };
         meter.charge_bytes(&filter)?;
-        return Ok(query::ColumnEntryChoices { validation: false, entries: Vec::new(), filter: Some(filter) });
+        return Ok(query::ColumnEntryChoices { validation: false, typed: false, entries: Vec::new(), filter: Some(filter) });
     }
 
     let area = calc_host::adjacent_column_area(host, at);
@@ -181,7 +186,7 @@ fn column_entries(
             }
         }
     }
-    Ok(query::ColumnEntryChoices { validation: false, entries: entries.into_values().collect(), filter: None })
+    Ok(query::ColumnEntryChoices { validation: false, typed: false, entries: entries.into_values().collect(), filter: None })
 }
 
 pub(crate) fn raw(value: &CalcValue) -> RawValue {
@@ -529,6 +534,8 @@ pub(crate) fn invalidated(
         WorkbookQuery::PageSetup { .. } => authored,
         // The theme is the file's.
         WorkbookQuery::ColorPalette => false,
+        // So are the properties, and nothing here edits them.
+        WorkbookQuery::Properties => false,
         WorkbookQuery::ConditionalRules { .. } => authored,
         WorkbookQuery::ValidationRule { .. } => authored,
         WorkbookQuery::FormulaNames { .. } => authored,
@@ -1474,6 +1481,12 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::ColorPalette => {
             meter.work(1, 0, 0)?;
             query::PaletteOf::encode(&crate::palette::palette(host))?
+        }
+        WorkbookQuery::Properties => {
+            meter.work(1, 0, 0)?;
+            let properties = crate::properties::facts(host)?;
+            meter.charge_bytes(&properties)?;
+            query::PropertiesOf::encode(&properties)?
         }
         WorkbookQuery::PageSetup { sheet } => {
             meter.work(1, 0, 0)?;

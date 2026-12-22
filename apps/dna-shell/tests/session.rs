@@ -1129,9 +1129,10 @@ fn classic_key_tips_keep_the_excel_path_and_return_to_the_grid() {
 fn a_skins_alt_digits_work_in_a_view_made_from_it_and_not_in_classic() {
     let page = Page::open();
     let session = page.session;
-    let key_tips = || session.key_tip_choices().into_iter().map(|choice| choice.keys).collect::<Vec<_>>();
+    // The digit in Classic is the Quick Access Toolbar's first place, whatever a skin binds to Alt+1.
+    let first = || session.key_tip_choices().into_iter().find(|choice| choice.keys == "1").map(|choice| session.key_tip_label(&choice.tip));
     assert!(page.press("F10", Focus::Stage));
-    assert!(!key_tips().contains(&"1".to_owned()));
+    assert_eq!(first().as_deref(), Some("Save"));
     assert!(page.press("Escape", Focus::Stage));
 
     let skin = serde_json::json!({
@@ -1152,7 +1153,7 @@ fn a_skins_alt_digits_work_in_a_view_made_from_it_and_not_in_classic() {
     try_on(&page, &skin);
     assert!(!page.press("Alt+1", Focus::Stage), "Classic keeps Excel's keys");
     assert!(page.press("F10", Focus::Stage));
-    assert!(!key_tips().contains(&"1".to_owned()));
+    assert_eq!(first().as_deref(), Some("Save"));
     assert!(page.press("Escape", Focus::Stage));
 
     make_view(&page);
