@@ -277,7 +277,10 @@ impl Studio {
                 self.personal.set(None);
                 self.offer.set(None);
                 self.editor.set(false);
-                session.show(ViewId("classic".into()));
+                let classic = ViewId(calc_skin::Arrangement::CLASSIC.into());
+                if session.offers(&classic) {
+                    session.show(classic);
+                }
                 Ok(())
             }).when("!editing"),
             ViewCommand::global(CLOSE, "Close Customisation Studio", &[], move |_| {

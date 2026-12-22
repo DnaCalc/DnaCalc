@@ -51,6 +51,9 @@ struct Options {
     url: Option<String>,
     /// The built page (`cargo xtask app bundle classic-preview`), mapped as `https://dnacalc.app/`.
     assets: Option<PathBuf>,
+    /// The views the window offers and whether that is locked (`dna.deployment/1`), where no
+    /// `dnacalc-deployment.json` stands beside the program.
+    deployment: Option<PathBuf>,
     xlls: Vec<PathBuf>,
     debug_port: Option<u16>,
     size: (i32, i32),
@@ -88,6 +91,7 @@ fn options(args: &[String]) -> Result<Options, String> {
     let mut o = Options {
         url: None,
         assets: None,
+        deployment: None,
         xlls: Vec::new(),
         debug_port: None,
         size: (1280, 900),
@@ -120,6 +124,7 @@ fn options(args: &[String]) -> Result<Options, String> {
             }
             "--url" => o.url = Some(value()?),
             "--assets" => o.assets = Some(PathBuf::from(value()?)),
+            "--deployment" => o.deployment = Some(PathBuf::from(value()?)),
             "--xll" => o.xlls.push(PathBuf::from(value()?)),
             "--debug-port" => {
                 o.debug_port = Some(value()?.parse().map_err(|_| "--debug-port needs a port")?)
@@ -872,6 +877,7 @@ Open the download page now?"
             " --remote-debugging-port={port} --remote-allow-origins=*"
         ));
     }
+    let deployment = calc_platform_desktop::deployment::read(o.deployment.as_deref())?;
     // Headless (-Embedding, no page): no WebView is created at all.
     let journal = (!o.headless).then(|| crate::journal::DesktopSession::new(&user_data));
     let web = if o.headless {
@@ -898,6 +904,13 @@ Open the download page now?"
         }
         if let Some(session) = &journal {
             web.add_script(&session.startup_script())?;
+        }
+        if let Some(source) = &deployment {
+            // Fixed before the page's first script, so that nothing in the page can change it.
+            let source = serde_json::to_string(source).map_err(|e| e.to_string())?;
+            web.add_script(&format!(
+                "Object.defineProperty(window, '__dnacalcDeployment', {{ value: {source} }});"
+            ))?;
         }
         web.add_script(include_str!("../../dna-calc-preview/web/desktop-bridge.js"))?;
         web.add_script(include_str!("ribbon.js"))?;

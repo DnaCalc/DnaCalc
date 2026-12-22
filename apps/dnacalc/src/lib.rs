@@ -53,7 +53,9 @@ use serde_json::{Value, json};
 use std::io::Write;
 
 pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
-  serve [--port <n>] [--assets <dir>]     open the printed loopback URL in your browser (Ctrl+C stops it)
+  serve [--port <n>] [--assets <dir>] [--deployment <file>]   open the printed loopback URL in your browser (Ctrl+C stops it)
+         --deployment <file>  the views its windows offer and whether that is locked (dna.deployment/1);
+                              a dnacalc-deployment.json beside the program holds instead
   skin validate <manifest.json> [--workbook <file>]   check a declarative skin or page
   skin blocks                                        list the blocks a page can place
   recalc <book> [--out <file>]            recalculate; save the result with --out

@@ -3,6 +3,10 @@
 mod recovery_store;
 
 #[cfg(target_arch = "wasm32")]
+#[path = "../startup.rs"]
+mod startup;
+
+#[cfg(target_arch = "wasm32")]
 #[path = "../system_clipboard.rs"]
 mod system_clipboard;
 
@@ -244,7 +248,8 @@ mod browser {
                     "Download a copy"
                 </button>
             }.into_any() };
-            let chrome = dna_shell::workbook::install(&registry, state);
+            let chrome = dna_shell::workbook::start(&registry, state, crate::startup::read(&window, desktop_command(&window)));
+            crate::startup::follow(&window, state);
             crate::system_clipboard::install(state);
             workbook(&registry, state, chrome, open)
         }).forget();
