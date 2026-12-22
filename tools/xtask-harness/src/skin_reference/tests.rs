@@ -58,8 +58,13 @@ fn dc_ceqxn__every_installed_block_slot_command_and_panel_is_in_the_catalogue() 
             assert!(readable.contains(&format!("{}: ", slot["name"].as_str().unwrap())), "{slot}");
         }
     }
+    // The catalogue adds one member to what the installation says of a command: the line from the notes file.
+    let notes = read_json(&root, NOTES).unwrap();
     for (theirs, ours) in installed["commands"].as_array().unwrap().iter().zip(catalogue["commands"].as_array().unwrap()) {
-        assert_eq!(theirs, ours);
+        let mut ours = ours.clone();
+        let does = ours.as_object_mut().unwrap().remove("does").unwrap_or(Value::Null);
+        assert_eq!(*theirs, ours);
+        assert_eq!(does, notes[theirs["id"].as_str().unwrap()], "{theirs}");
         assert!(readable.contains(&format!("| `{}` |", theirs["id"].as_str().unwrap())), "{theirs}");
     }
     // The four cases the plan names are among the refusals, each at the member at fault.
@@ -154,4 +159,27 @@ fn dc_ceqxn__a_document_is_read_with_a_schema_and_each_fault_has_its_path() {
     let mut without = good.clone();
     without.as_object_mut().unwrap().remove("steps");
     assert_eq!(violations(&without, &schema), at("steps", "missing"));
+}
+
+/// dc-1vsn6.5 item 5.
+#[test]
+#[allow(non_snake_case)]
+fn dc_1vsn6_5__an_anchor_is_checked_by_the_schema_itself() {
+    let anchor = stated("AnchorId").unwrap();
+    assert!(unknown_keywords(&anchor).is_empty(), "{:?}", unknown_keywords(&anchor));
+    let refused = |text: &str| !violations(&json!(text), &anchor).is_empty();
+    assert!(!refused("00000000-0000-0000-0000-000000000002"));
+    assert!(!refused("0123ABCD-89ef-0000-ffff-0123456789Ab"));
+    // Not hexadecimal, groups of the wrong length, and the anchor of all zeros.
+    assert!(refused("0000000g-0000-0000-0000-000000000002"));
+    assert!(refused("000000000-000-0000-0000-000000000002"));
+    assert!(refused("00000000-0000-0000-0000-000000000000"));
+    // What the runtime reads and what the schema allows agree on these.
+    for text in ["00000000-0000-0000-0000-000000000002", "0123ABCD-89ef-0000-ffff-0123456789Ab", "0000000g-0000-0000-0000-000000000002",
+        "000000000-000-0000-0000-000000000002", "00000000-0000-0000-0000-000000000000"] {
+        assert_eq!(text.parse::<calc_skin::AnchorId>().is_err(), refused(text), "{text}");
+    }
+    // A pattern of another form is reported and not passed over.
+    assert_eq!(fits_pattern("^a|b$", "a"), None);
+    assert!(!unknown_keywords(&json!({ "pattern": "^(a|b)+$" })).is_empty());
 }

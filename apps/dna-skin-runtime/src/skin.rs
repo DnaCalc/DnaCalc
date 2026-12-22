@@ -225,6 +225,21 @@ pub fn faults_in(source: &str, known: Known<'_>) -> Result<Validated, Vec<Fault>
         })
     }
     let schema = read::<Declared>(source)?.schema;
+    // A node is read by its `kind`, and a kind that is not known would be reported at the member that holds
+    // the node. It is found here first, so that the fault names the `kind` itself.
+    if let Ok(document) = serde_json::from_str::<serde_json::Value>(source) {
+        let mut faults = Vec::new();
+        if schema.as_ref().and_then(serde_json::Value::as_str) == Some("dna.page/1") {
+            unknown_kinds(&document["root"], "root", &mut faults);
+        } else if let Some(pages) = document.get("pages").and_then(serde_json::Value::as_object) {
+            for (id, page) in pages {
+                unknown_kinds(&page["root"], &format!("pages.{id}.root"), &mut faults);
+            }
+        }
+        if !faults.is_empty() {
+            return Err(faults);
+        }
+    }
     match schema.as_ref().and_then(serde_json::Value::as_str) {
         Some("dna.skin/1") => {
             let manifest: SkinManifest = read(source)?;
@@ -259,6 +274,30 @@ pub fn faults_in(source: &str, known: Known<'_>) -> Result<Validated, Vec<Fault>
             path: String::new(),
             reason: "The schema must be dna.skin/1, dna.page/1, dna.arrangement/1 or dna.view/1".into(),
         }]),
+    }
+}
+
+/// Every node under `node` whose `kind` is a text that names no kind of node, at the path of that `kind`.
+fn unknown_kinds(node: &serde_json::Value, path: &str, faults: &mut Vec<Fault>) {
+    const KINDS: [&str; 6] = ["stack", "row", "grid", "section", "tabs", "part"];
+    // The spellings `PageNode` still reads beside them.
+    const WRITTEN_BY_OLDER: [&str; 6] = ["Stack", "Row", "Grid", "Section", "Tabs", "Part"];
+    let Some(members) = node.as_object() else { return };
+    if let Some(kind) = members.get("kind").and_then(serde_json::Value::as_str)
+        && !KINDS.contains(&kind)
+        && !WRITTEN_BY_OLDER.contains(&kind)
+    {
+        faults.push(Fault {
+            path: format!("{path}.kind"),
+            reason: format!("There is no node of kind {kind}: a node is a {}", KINDS.join(", ")),
+        });
+        return;
+    }
+    for (index, child) in members.get("children").and_then(serde_json::Value::as_array).into_iter().flatten().enumerate() {
+        unknown_kinds(child, &format!("{path}.children[{index}]"), faults);
+    }
+    for (index, tab) in members.get("tabs").and_then(serde_json::Value::as_array).into_iter().flatten().enumerate() {
+        unknown_kinds(&tab["body"], &format!("{path}.tabs[{index}].body"), faults);
     }
 }
 
@@ -904,6 +943,29 @@ mod tests {
         let mut stages: Vec<_> = Arrangement::BUILT_IN.iter().map(|id| stage(id, false, true)).collect();
         stages.extend([stage("custom.ledger", true, true), stage("custom.audit", true, true)]);
         stages
+    }
+
+    /// dc-1vsn6.5 item 3.
+    #[test]
+    fn dc_1vsn6_5__a_node_of_no_known_kind_is_refused_at_its_kind() {
+        let blocks = crate::blocks::Blocks::standard();
+        let known = crate::view::Known::blocks(&blocks);
+        let page = |kind: &str| {
+            format!(r#"{{"schema":"dna.page/1","title":"T","root":{{"kind":"stack","children":[{{"kind":"tabs","tabs":[{{"label":"A","body":{{"kind":"{kind}","children":[]}}}}]}}]}}}}"#)
+        };
+        let faults = faults_in(&page("carousel"), known).unwrap_err();
+        assert_eq!(faults.len(), 1);
+        assert_eq!(faults[0].path, "root.children[0].tabs[0].body.kind");
+        assert!(faults[0].reason.contains("carousel") && faults[0].reason.contains("stack, row, grid, section, tabs, part"), "{}", faults[0].reason);
+        // Every spelling the reader takes passes, and an empty kind is refused without a panic.
+        for kind in ["row", "Row", "stack", "Section"] {
+            let read = faults_in(&page(kind), known);
+            assert!(read.as_ref().err().is_none_or(|faults| faults.iter().all(|fault| !fault.path.ends_with(".kind"))), "{kind}: {read:?}");
+        }
+        assert_eq!(faults_in(&page(""), known).unwrap_err()[0].path, "root.children[0].tabs[0].body.kind");
+        // A page inside a skin is named under pages.
+        let skin = r#"{"schema":"dna.skin/1","id":"s","name":"S","pages":{"home":{"schema":"dna.page/1","title":"T","root":{"kind":"deck"}}}}"#;
+        assert_eq!(faults_in(skin, known).unwrap_err()[0].path, "pages.home.root.kind");
     }
 
     const TOOLS: &[&str] = &["explorer.dock"];

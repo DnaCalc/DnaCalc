@@ -67,6 +67,22 @@ pub(crate) fn edit_permissions(state: &State, areas: &[Area], active: Key) -> Re
     })
 }
 
+/// Refuse a filter command that the sheet's protection does not allow a person.
+pub(crate) fn may_filter(host: &calc_host::HostState, at: CellKey, toggle: bool) -> Result<(), Refusal> {
+    if calc_host::filter_protected(host, at, toggle) {
+        return Err(Refusal::Protected(source_area(GridArea::cell(at))));
+    }
+    Ok(())
+}
+
+/// Refuse an edit of `area` that the sheet's protection does not allow a person.
+pub(crate) fn allowed(host: &calc_host::HostState, area: GridArea, edit: calc_host::ProtectedEdit<'_>) -> Result<(), Refusal> {
+    if host.protection_refuses(area.sheet(), edit).unwrap_or(true) {
+        return Err(Refusal::Protected(source_area(area)));
+    }
+    Ok(())
+}
+
 fn editability(session: &HostSession, area: GridArea, entry: bool) -> Result<(), Refusal> {
     let host = session.host();
     if host.model().sheet_by_id(area.sheet()).is_none() {
@@ -373,6 +389,7 @@ fn selected_autofill(
     host: &calc_host::HostState,
     area: GridArea,
     down: bool,
+    lists: &[Vec<String>],
 ) -> Result<Option<calc_host::PastePlan>, Refusal> {
     if area.cell_count() > calc_host::COPY_LIMIT {
         let reason = calc_host::CopyRefusal::TooLarge { cells: area.cell_count() };
@@ -390,8 +407,8 @@ fn selected_autofill(
     let mut seed_span = 0;
     let mut seed_count = 0u64;
     for (at, input) in occupied {
-        if !matches!(input, CellInput::Number(_)) {
-            return Err(series_not_modelled("Series AutoFill with nonnumeric seeds"));
+        if !matches!(input, CellInput::Number(_) | CellInput::Text(_)) {
+            return Err(series_not_modelled("Series AutoFill from formulas, TRUE and FALSE, or errors"));
         }
         let offset = if down { at.row() - first.row() } else { at.column() - first.column() };
         seed_span = seed_span.max(offset + 1);
@@ -422,7 +439,7 @@ fn selected_autofill(
     };
     let from = GridArea::new(first, seed_end).expect("the AutoFill seed rectangle");
     let destination = GridArea::new(destination_start, last).expect("the AutoFill destination rectangle");
-    prepare_paste(host, PasteSource::Fill { from, down, series: true }, destination, PasteMode::All)
+    prepare_fill_handle(host, from, destination, down, false, lists)
         .map(Some)
         .map_err(|reason| Refusal::Excel { reason })
 }
@@ -1060,6 +1077,7 @@ fn prepare_one(
                         return Err(invalid("Edit one note or comment at a time."));
                     }
                     let at = cell(*at)?;
+                    allowed(state.session().host(), GridArea::cell(at), calc_host::ProtectedEdit::Objects)?;
                     let action = review_action(&before, at, change)?;
                     let command = calc_host::WorkbookCommand::ReviewAction {
                         at, revision: base.model.0, action,
@@ -1489,7 +1507,7 @@ fn prepare_one(
                     }
                     edits.extend(plan.into_edits(host).map_err(|reason| Refusal::Excel { reason })?);
                 }
-                ModelChange::FillSeries { selected, options } => {
+                ModelChange::FillSeries { selected, options, lists } => {
                     require_current_model(request, base.model)?;
                     let area = grid_area(*selected)?;
                     let unsupported = series_not_modelled;
@@ -1507,7 +1525,7 @@ fn prepare_one(
                         },
                         FillSeriesKind::AutoFill => {
                             let held = state.session(); let host = held.host();
-                            if let Some(plan) = selected_autofill(host, area, options.in_columns)? {
+                            if let Some(plan) = selected_autofill(host, area, options.in_columns, lists)? {
                                 let target = plan.target();
                                 areas.push(target);
                                 if !ranges_with_metadata.contains(&target) {
@@ -1626,6 +1644,7 @@ fn prepare_one(
                 ModelChange::ToggleAutoFilter { selected } => {
                     require_current_model(request, base.model)?;
                     let selected = grid_area(*selected)?;
+                    may_filter(state.session().host(), selected.first(), true)?;
                     edits.extend(prepare_filter_toggle(state.session().host(), selected)
                         .map_err(|reason| Refusal::Excel { reason })?);
                     filter_sheets.insert(selected.sheet());
@@ -1633,6 +1652,7 @@ fn prepare_one(
                 ModelChange::ReapplyFilter { at } | ModelChange::ClearFilter { at } => {
                     require_current_model(request, base.model)?;
                     let at = cell(*at)?;
+                    may_filter(state.session().host(), at, false)?;
                     let prepare = match change {
                         ModelChange::ClearFilter { .. } => calc_host::prepare_filter_clear,
                         _ => calc_host::prepare_filter_reapply,
@@ -1646,6 +1666,7 @@ fn prepare_one(
                     let at = cell(*at)?;
                     let held = state.session();
                     let host = held.host();
+                    may_filter(host, at, false)?;
                     edits.extend(
                         match by {
                             CellFilter::Value => calc_host::prepare_filter_by_cell(
@@ -1672,6 +1693,7 @@ fn prepare_one(
                 ModelChange::SetColumnFilter { at, values, blank, clear } => {
                     require_current_model(request, base.model)?;
                     let at = cell(*at)?;
+                    may_filter(state.session().host(), at, false)?;
                     edits.extend(calc_host::prepare_filter_header(state.session().host(), at, values.clone(), *blank, *clear)
                         .map_err(|reason| Refusal::Excel { reason })?);
                     filter_sheets.insert(at.sheet());
@@ -1981,6 +2003,7 @@ fn prepare_one(
                     keys,
                     header,
                     case_sensitive,
+                    orders,
                 } => {
                     require_current_model(request, base.model)?;
                     let selected = grid_area(*selected)?;
@@ -1997,7 +2020,7 @@ fn prepare_one(
                             descending: key.descending,
                         })
                     }).collect::<Result<Vec<_>, _>>()?;
-                    let options = SortOptions { case_sensitive: *case_sensitive, ..Default::default() };
+                    let options = SortOptions { case_sensitive: *case_sensitive, custom_orders: orders.clone() };
                     edits.extend(prepare_sort_rows(host, selected, &keys, *header, base.model.0, &options)
                         .map_err(|reason| Refusal::Excel { reason })?);
                     areas.push(selected);
@@ -2457,9 +2480,6 @@ enum ScenarioCells<'a> {
 fn scenario_records(state: &State, sheet: Sheet, edits: &[CellEdit]) -> Result<(SheetId, WorksheetScenarios), Refusal> {
     let held = state.session(); let host = held.host();
     let id = crate::query::checked_sheet(host, sheet)?;
-    if host.sheet_contents_protected(id) {
-        return Err(Refusal::Protected(SourceRef::Sheet(sheet)));
-    }
     let records = edits.iter().rev().find_map(|edit| match edit {
         CellEdit::Scenarios { sheet, records } if *sheet == id => Some(records.as_ref()),
         _ => None,
@@ -2481,6 +2501,10 @@ fn edit_scenario(state: &State, scenario: &ScenarioRef, change: &ScenarioChange,
     }
     let i = records.entries.iter().position(|record| record.name == scenario.name)
         .ok_or_else(|| invalid("The worksheet scenario is unavailable"))?;
+    // Anyone may add a scenario to a protected sheet; "Edit scenarios" is for those that prevent changes.
+    if records.entries[i].locked && crate::inventory::scenarios_protected(state.session().host(), id) {
+        return Err(Refusal::Protected(SourceRef::Sheet(scenario.sheet)));
+    }
     match change {
         ScenarioChange::Rename { to } => {
             if to == &scenario.name {
@@ -2585,7 +2609,8 @@ fn save_scenario(
         source_index: None,
         name: scenario.name.clone(),
         hidden: false,
-        locked: false,
+        // Prevent changes is on for a new scenario (Scenarios.Add: Locked is True when omitted).
+        locked: true,
         inputs: changing,
     });
     edits.push(CellEdit::Scenarios { sheet: id, records: Some(records) });

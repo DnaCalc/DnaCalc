@@ -1,0 +1,185 @@
+{
+  "schema": "dna.deployment/1",
+  "revision": "2026-12",
+  "locked": true,
+  "arrangement": {
+    "schema": "dna.arrangement/1",
+    "id": "loan-desk",
+    "name": "Loan desk and Classic",
+    "views": [
+      "classic",
+      "custom.loan-desk"
+    ],
+    "first": "custom.loan-desk",
+    "switch": true,
+    "configure": true
+  },
+  "bundled_views": [
+    {
+      "schema": "dna.view/1",
+      "id": "custom.loan-desk",
+      "name": "Loan desk",
+      "stage": {
+        "id": "main",
+        "block": "page",
+        "props": {
+          "page": "desk"
+        }
+      },
+      "chrome": {
+        "toolbars": [
+          {
+            "id": "desk-tools",
+            "label": "Loan desk",
+            "items": [
+              {
+                "id": "undo",
+                "kind": "button",
+                "label": "Undo",
+                "command": "edit.undo"
+              },
+              {
+                "id": "redo",
+                "kind": "button",
+                "label": "Redo",
+                "command": "edit.redo"
+              },
+              {
+                "id": "sep-1",
+                "kind": "separator"
+              },
+              {
+                "id": "calculate",
+                "kind": "button",
+                "label": "Calculate",
+                "command": "calc.calculate"
+              },
+              {
+                "id": "classic",
+                "kind": "button",
+                "label": "Show Classic",
+                "command": "view.classic"
+              },
+              {
+                "id": "help",
+                "kind": "button",
+                "label": "Keyboard shortcuts",
+                "command": "shell.help"
+              }
+            ]
+          }
+        ],
+        "status": [
+          "mode",
+          "calculation",
+          "notice"
+        ]
+      },
+      "pages": {
+        "desk": {
+          "schema": "dna.page/1",
+          "title": "Loan desk",
+          "input": "live",
+          "root": {
+            "kind": "grid",
+            "columns": 2,
+            "children": [
+              {
+                "kind": "section",
+                "title": "Assumptions",
+                "children": [
+                  {
+                    "kind": "part",
+                    "id": "principal",
+                    "component": "input",
+                    "props": {
+                      "label": "Principal"
+                    },
+                    "bind": {
+                      "value": {
+                        "anchor": "00000000-0000-0000-0000-000000000001",
+                        "address": "Loan!B1"
+                      }
+                    }
+                  },
+                  {
+                    "kind": "part",
+                    "id": "rate",
+                    "component": "input",
+                    "props": {
+                      "label": "Annual rate"
+                    },
+                    "bind": {
+                      "value": {
+                        "anchor": "00000000-0000-0000-0000-000000000002",
+                        "address": "Loan!B2"
+                      }
+                    }
+                  },
+                  {
+                    "kind": "part",
+                    "id": "years",
+                    "component": "input",
+                    "props": {
+                      "label": "Years"
+                    },
+                    "bind": {
+                      "value": {
+                        "anchor": "00000000-0000-0000-0000-000000000003",
+                        "address": "Loan!B3"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "kind": "section",
+                "title": "Repayment",
+                "children": [
+                  {
+                    "kind": "part",
+                    "id": "payment",
+                    "component": "value",
+                    "props": {
+                      "label": "Monthly payment"
+                    },
+                    "bind": {
+                      "value": {
+                        "anchor": "00000000-0000-0000-0000-000000000004",
+                        "address": "Loan!B4"
+                      }
+                    }
+                  },
+                  {
+                    "kind": "part",
+                    "id": "total-paid",
+                    "component": "value",
+                    "props": {
+                      "label": "Total paid"
+                    },
+                    "bind": {
+                      "value": {
+                        "anchor": "00000000-0000-0000-0000-000000000006",
+                        "address": "Loan!B5"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "keymap": {
+        "profile": "excel-365-win-en-us",
+        "bindings": [
+          {
+            "when": "view:custom.loan-desk && !editing",
+            "chord": "Ctrl+Shift+K",
+            "command": "shell.help"
+          }
+        ]
+      }
+    }
+  ]
+}

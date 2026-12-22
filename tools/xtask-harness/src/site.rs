@@ -1515,6 +1515,17 @@ fn publish_checked(ws: &Workspace, site: &Site, dir: &Path, nights: &Path) -> Re
     ))
 }
 
+/// What published.json says about the browser check a release had.
+fn smoke_state(pack: &Value) -> &'static str {
+    if pack["smoke"]["passed"] == json!(true) {
+        "passed"
+    } else if pack["quick"]["passed"] == json!(true) {
+        "quick smoke passed (nightly build)"
+    } else {
+        "pending at publish (--before-smoke)"
+    }
+}
+
 fn publish(ws: &Workspace, site: &Site, dir: &Path, before_smoke: bool) -> Result<(), String> {
     let program = receiver(ws, true)?;
     let pack = pack_record(dir)?;
@@ -1547,9 +1558,9 @@ fn publish(ws: &Workspace, site: &Site, dir: &Path, before_smoke: bool) -> Resul
         "build_json_sha256": pack["build_json_sha256"],
         "tar_sha256": pack["tar"]["sha256"],
         "published_utc": utc_now(),
-        "smoke": if pack["smoke"]["passed"] == json!(true) { "passed" } else { "pending at publish (--before-smoke)" },
+        "smoke": smoke_state(&pack),
     });
-    if before_smoke && pack["smoke"]["passed"] != json!(true) {
+    if before_smoke && smoke_state(&pack).starts_with("pending") {
         println!("SITE published before its smoke passed (--before-smoke): run cargo xtask site smoke {} --release {} and republish a fix if it fails", site.key, dir.display());
     }
     if let Some(parent) = path.parent() {
@@ -1589,6 +1600,13 @@ fn rollback(ws: &Workspace, site: &Site, release: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_record_names_the_smoke_that_passed() {
+        assert_eq!(smoke_state(&json!({ "smoke": { "passed": true } })), "passed");
+        assert!(smoke_state(&json!({ "quick": { "passed": true } })).starts_with("quick smoke passed"));
+        assert!(smoke_state(&json!({ "quick": { "passed": false } })).starts_with("pending"));
+    }
 
     #[test]
     fn before_smoke_waives_only_the_smoke_refusal() {

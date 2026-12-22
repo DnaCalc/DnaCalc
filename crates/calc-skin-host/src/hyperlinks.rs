@@ -16,6 +16,7 @@ pub(crate) fn prepare(
     batch::rules(&state.session(), at)?;
     let held = state.session(); let host = held.host();
     let area = GridArea::cell(at);
+    batch::allowed(host, area, calc_host::ProtectedEdit::Links)?;
     let mut links = host.model().definitions().review_links(at.sheet()).to_vec();
     let mut matching = links
         .iter()

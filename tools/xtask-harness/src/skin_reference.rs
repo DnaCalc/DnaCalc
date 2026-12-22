@@ -27,8 +27,13 @@ use serde_json::{Map, Value, json};
 pub const USAGE: &str = "usage: cargo xtask skin-reference [--check | --write]";
 
 /// The crates the declarations are read from, nearest first.
-const CRATES: &[&str] = &["crates/calc-skin", "crates/calc-session-types", "crates/calc-syntax"];
+/// The runtime comes last: it holds the deployment document, and a name it shares with the contract is the
+/// contract's.
+const CRATES: &[&str] = &["crates/calc-skin", "crates/calc-session-types", "crates/calc-syntax", "apps/dna-skin-runtime"];
 const INSTALLATION: &str = "apps/dnacalc/data/installation.json";
+/// What each command does on screen, one line by command id, written by whoever read the command's handler. A
+/// command without a line is listed without one; a line for a command that is not installed stops the check.
+const NOTES: &str = "apps/dnacalc/data/command-notes.json";
 pub const GUIDE: &str = "docs/guide/skinning";
 pub const CATALOGUE: &str = "docs/guide/skinning/catalogue.json";
 pub const INDEX: &str = "docs/generated/skin-catalogue.md";
@@ -114,6 +119,17 @@ pub const KINDS: &[Kind] = &[
         file: "dna.page-1.schema.json",
         semantic: &[PARTS, BOUND],
     },
+    Kind {
+        name: "dna.deployment/1",
+        root: "Deployment",
+        file: "dna.deployment-1.schema.json",
+        semantic: &[
+            "revision is not blank. A locked deployment has an arrangement.",
+            "arrangement: the rules of dna.arrangement/1, and each view it names is one of DNA Calc's own or one \
+             of bundled_views.",
+            "bundled_views: no ID twice, and each one passes every rule of dna.view/1 in this installation.",
+        ],
+    },
 ];
 
 /// Types whose reader is written by hand, so their shape is stated here. A hand-written reader that is
@@ -122,7 +138,9 @@ fn stated(name: &str) -> Option<Value> {
     match name {
         "AnchorId" => Some(json!({
             "description": "A stable identifier in UUID notation (8-4-4-4-12 hexadecimal digits), not all zeros.",
-            "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36
+            "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36,
+            "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$",
+            "not": { "const": "00000000-0000-0000-0000-000000000000" }
         })),
         _ => None,
     }
@@ -607,7 +625,55 @@ const ANNOTATIONS: &[&str] = &[
 const CONSTRAINTS: &[&str] = &[
     "$ref", "type", "const", "enum", "properties", "required", "additionalProperties", "items", "prefixItems", "minItems", "maxItems",
     "uniqueItems", "minimum", "maximum", "minLength", "maxLength", "minProperties", "maxProperties", "anyOf", "oneOf", "allOf",
+    "pattern", "not",
 ];
+
+/// Whether `text` fits a pattern of the one form the generator writes: `^`, then single characters and
+/// classes of characters and ranges (`[0-9A-Fa-f]`), each taken once or `{n}` times, then `$`. `None` for any
+/// other pattern, which the check does not apply.
+fn fits_pattern(pattern: &str, text: &str) -> Option<bool> {
+    let body: Vec<char> = pattern.strip_prefix('^')?.strip_suffix('$')?.chars().collect();
+    let mut wanted: Vec<Vec<(char, char)>> = Vec::new();
+    let mut at = 0;
+    while at < body.len() {
+        let set = match body[at] {
+            '[' => {
+                let end = at + body[at..].iter().position(|letter| *letter == ']')?;
+                let inside = &body[at + 1..end];
+                let mut set = Vec::new();
+                let mut index = 0;
+                while index < inside.len() {
+                    if inside[index] == '^' || inside[index] == '\\' {
+                        return None;
+                    }
+                    if index + 2 < inside.len() && inside[index + 1] == '-' {
+                        set.push((inside[index], inside[index + 2]));
+                        index += 3;
+                    } else {
+                        set.push((inside[index], inside[index]));
+                        index += 1;
+                    }
+                }
+                at = end + 1;
+                set
+            }
+            letter if letter.is_ascii_alphanumeric() || letter == '-' => {
+                at += 1;
+                vec![(letter, letter)]
+            }
+            _ => return None,
+        };
+        let mut times = 1;
+        if body.get(at) == Some(&'{') {
+            let end = at + body[at..].iter().position(|letter| *letter == '}')?;
+            times = body[at + 1..end].iter().collect::<String>().parse::<usize>().ok()?;
+            at = end + 1;
+        }
+        wanted.extend(std::iter::repeat_n(set, times));
+    }
+    let letters: Vec<char> = text.chars().collect();
+    Some(letters.len() == wanted.len() && letters.iter().zip(&wanted).all(|(letter, set)| set.iter().any(|(from, to)| from <= letter && letter <= to)))
+}
 
 /// Keywords in a schema that [`violations`] would pass over without applying.
 pub fn unknown_keywords(schema: &Value) -> BTreeSet<String> {
@@ -617,7 +683,10 @@ pub fn unknown_keywords(schema: &Value) -> BTreeSet<String> {
             match key.as_str() {
                 "properties" | "$defs" => value.as_object().into_iter().flatten().for_each(|(_, inner)| walk(inner, out)),
                 "anyOf" | "oneOf" | "allOf" | "prefixItems" => value.as_array().into_iter().flatten().for_each(|inner| walk(inner, out)),
-                "items" | "additionalProperties" => walk(value, out),
+                "items" | "additionalProperties" | "not" => walk(value, out),
+                "pattern" if value.as_str().is_none_or(|pattern| fits_pattern(pattern, "").is_none()) => {
+                    out.insert(format!("pattern {value}"));
+                }
                 key if ANNOTATIONS.contains(&key) || CONSTRAINTS.contains(&key) => {}
                 key => {
                     out.insert(key.to_owned());
@@ -692,7 +761,17 @@ fn apply(value: &Value, schema: &Value, root: &Value, path: &str, out: &mut Vec<
             out.push((path.to_owned(), format!("{value} is above {}", schema["maximum"])));
         }
     }
+    if let Some(refused) = schema.get("not")
+        && violations(value, &json!({ "$defs": root.get("$defs"), "allOf": [refused] })).is_empty()
+    {
+        out.push((path.to_owned(), format!("{value} is not allowed here")));
+    }
     if let Some(text) = value.as_str() {
+        if let Some(pattern) = schema.get("pattern").and_then(Value::as_str)
+            && fits_pattern(pattern, text) == Some(false)
+        {
+            out.push((path.to_owned(), format!("{value} does not fit {pattern}")));
+        }
         let length = text.chars().count() as u64;
         if schema.get("minLength").and_then(Value::as_u64).is_some_and(|minimum| length < minimum)
             || schema.get("maxLength").and_then(Value::as_u64).is_some_and(|maximum| length > maximum)
@@ -798,7 +877,7 @@ struct Refused {
     of: String,
     /// JSON pointers and what to put there.
     set: BTreeMap<String, Value>,
-    /// The workbook the bindings are resolved in: `blank` for a new one.
+    /// The workbook the bindings are resolved in: `blank` for a new one, or a workbook of the examples folder.
     #[serde(default)]
     workbook: Option<String>,
     /// The path of the first fault.
@@ -849,17 +928,17 @@ fn set_pointer(document: &mut Value, pointer: &str, value: Value) -> Result<(), 
 }
 
 /// Resolves each binding of a document in a workbook, as `dnacalc skin validate --workbook` does.
-fn binding_faults(document: &dna_skin_runtime::skin::Document) -> Vec<dna_skin_runtime::blocks::Fault> {
+fn binding_faults(document: &dna_skin_runtime::skin::Document, workbook: Vec<u8>) -> Vec<dna_skin_runtime::blocks::Fault> {
     use calc_skin::{Origin, WritePolicy};
     let session = calc_host::HostSession::open(
-        std::sync::Arc::new(calc_host::MemorySource::new(calc_host::blank_package())),
+        std::sync::Arc::new(calc_host::MemorySource::new(workbook)),
         &calc_host::OpenPolicy::default(),
         calc_host::HostOptions { calc_mode: Some(calc_host::CalcMode::Manual), ..calc_host::HostOptions::default() },
     )
-    .expect("a new workbook opens");
+    .expect("the workbook opens");
     let host = calc_skin_host::SkinHost::with_read_only(session, true);
     let port = host.connect(Origin::Automation, WritePolicy::Look);
-    dna_skin_runtime::skin::unbound(document, &port).expect("a new workbook answers")
+    dna_skin_runtime::skin::unbound(document, &port).expect("the workbook answers")
 }
 
 /// Everything the catalogue and the check are made from.
@@ -867,6 +946,17 @@ pub struct Reference {
     pub schemas: Vec<(&'static Kind, Value)>,
     pub catalogue: Value,
     pub findings: Vec<String>,
+}
+
+/// Each starting point of the Studio as a view document, by its path in the examples folder.
+fn starters() -> Vec<(String, Value)> {
+    dna_skin_runtime::starters::Starter::ALL
+        .into_iter()
+        .map(|starter| {
+            let view = starter.view(calc_skin::ViewId(format!("custom.{}", starter.key())));
+            (format!("{EXAMPLES}/starters/{}.dnaview.json", starter.key()), serde_json::to_value(view).expect("a view is plain data"))
+        })
+        .collect()
 }
 
 fn kind_named(document: &Value) -> Option<&'static Kind> {
@@ -894,12 +984,18 @@ pub fn reference(root: &Path) -> Result<Reference, String> {
     let schema_of = |kind: &Kind| schemas.iter().find(|(known, _)| known.name == kind.name).map(|(_, schema)| schema);
 
     // Every shipped document is read both ways.
-    let shipped = examples(root)?;
+    // The Studio's starting points are written from the code that offers them, so the file an author reads is
+    // the view a person gets. What is on disk is compared with them by the check.
+    let mut shipped = examples(root)?;
+    let starters = starters();
+    shipped.retain(|(name, _)| !starters.iter().any(|(starter, _)| starter == name));
+    shipped.extend(starters.iter().cloned());
+    shipped.sort_by(|left, right| left.0.cmp(&right.0));
     let mut minimal: BTreeMap<String, Value> = BTreeMap::new();
     let mut listed = Vec::new();
     for (name, document) in &shipped {
         let Some(kind) = kind_named(document) else {
-            findings.push(format!("{name}: the schema member names none of the four kinds"));
+            findings.push(format!("{name}: the schema member names none of the kinds"));
             continue;
         };
         if let Some(schema) = schema_of(kind) {
@@ -907,7 +1003,12 @@ pub fn reference(root: &Path) -> Result<Reference, String> {
                 findings.push(format!("{name}: the schema refuses it at {path}: {reason}"));
             }
         }
-        if let Err(faults) = dna_skin_runtime::skin::faults_in(&document.to_string(), installed.known()) {
+        let read = if kind.name == "dna.deployment/1" {
+            dna_skin_runtime::workspace::deployment_faults(&document.to_string(), installed.known()).map(|_| ())
+        } else {
+            dna_skin_runtime::skin::faults_in(&document.to_string(), installed.known()).map(|_| ())
+        };
+        if let Err(faults) = read {
             findings.extend(faults.iter().map(|fault| format!("{name}: the runtime refuses it at {fault}")));
         }
         let short = name.strip_prefix(GUIDE).unwrap_or(name).trim_start_matches('/').to_owned();
@@ -935,8 +1036,18 @@ pub fn reference(root: &Path) -> Result<Reference, String> {
             kind_named(&document).and_then(schema_of).map(|schema| violations(&document, schema)).unwrap_or_default();
         let by_runtime = match dna_skin_runtime::skin::faults_in(&document.to_string(), installed.known()) {
             Err(faults) => faults,
-            Ok(valid) if case.workbook.is_some() => binding_faults(&valid.document),
-            Ok(_) => Vec::new(),
+            Ok(valid) => match case.workbook.as_deref() {
+                None => Vec::new(),
+                Some("blank") => binding_faults(&valid.document, calc_host::blank_package()),
+                // Any other name is a workbook of the examples folder.
+                Some(name) => match fs::read(root.join(EXAMPLES).join(name)) {
+                    Ok(bytes) => binding_faults(&valid.document, bytes),
+                    Err(error) => {
+                        findings.push(format!("{REFUSED}: {}: cannot read the workbook {name}: {error}", case.why));
+                        continue;
+                    }
+                },
+            },
         };
         let Some(first) = by_runtime.first() else {
             findings.push(format!("{REFUSED}: {}: the runtime accepts the document", case.why));
@@ -986,11 +1097,23 @@ pub fn reference(root: &Path) -> Result<Reference, String> {
         })
         .collect();
 
+    let notes: BTreeMap<String, String> = serde_json::from_value(read_json(root, NOTES)?).map_err(|error| format!("{NOTES}: {error}"))?;
+    for (id, line) in &notes {
+        if !installed.commands.iter().any(|(known, _)| known == id) {
+            findings.push(format!("{NOTES}: {id} is not an installed command"));
+        }
+        if line.trim().is_empty() || line.contains('\n') {
+            findings.push(format!("{NOTES}: {id} needs one line that is not empty"));
+        }
+    }
     let commands: Vec<Value> = installed
         .commands
         .iter()
         .map(|(id, args)| {
             let mut command = json!({ "id": id, "args": args.schema() });
+            if let Some(line) = notes.get(id.as_str()) {
+                command["does"] = json!(line);
+            }
             if let Some(Value::Object(about)) = installed.about.get(id).and_then(|about| serde_json::to_value(about).ok()) {
                 command.as_object_mut().expect("an object").extend(about);
             }
@@ -1007,8 +1130,28 @@ pub fn reference(root: &Path) -> Result<Reference, String> {
         "regions": regions,
         "blocks": installed.blocks.iter().collect::<Vec<_>>(),
         "commands": commands,
+        "names": {
+            "view_id": {
+                "rule": "custom. and one slug: lowercase letters and digits joined by single hyphens, with no further dot.",
+                "kept": dna_skin_runtime::view::SHELL_NAMES.iter().chain(calc_skin::Arrangement::BUILT_IN.iter()).collect::<Vec<_>>(),
+                "kept_rule": "The slug after custom. may not be one of kept, nor one of reserved or a name that starts with one of reserved and a dot or a hyphen.",
+            },
+            "toolbar_id": {
+                "rule": "At most 128 bytes: names joined by dots, each of 1 to 64 lowercase letters, digits, hyphens or underscores, unique among the view's toolbars. Not one of reserved, nor a name that starts with one of reserved and a dot or a hyphen.",
+            },
+            "reserved": dna_skin_runtime::blocks::RESERVED,
+        },
+        "tools": installed.tools,
+        "icons": {
+            "names": installed.icons,
+            "rule": "An icon is one of names, a colour #RRGGBB (drawn as a swatch), or a blend of colours: #RRGGBB>#RRGGBB from left to right, #RRGGBB/#RRGGBB from the top down. A place whose icon is not known shows its label.",
+        },
         "keyboard": {
             "profile": dna_skin_runtime::view::PROFILE,
+            "chord": "Modifiers joined to one key by +, in any order and any case: Ctrl (or Control), Alt, Shift, Meta (or Cmd, Win). The key is the last part: one character (a letter in either case, a digit, a sign; Ctrl++ is the plus key), Space, Esc, or a key name as browsers report it in KeyboardEvent.key, such as Enter, Tab, ArrowLeft, PageDown, Home, Delete, F1 to F12.",
+            "safety_keys": dna_skin_runtime::commands::Keymap::SAFETY_KEYS,
+            "not_checked": "A browser and the system keep some chords for themselves, and those never reach a page: in Chrome Ctrl+N, Ctrl+T and Ctrl+W, for one. DNA Calc has no list of them and skin validate does not refuse them. Try a chord in the window it is for.",
+            "in_a_field": "While the focus is in a text box, a list or a page's input, only a chord with Alt reaches the keymap, and Escape from a page's input.",
             "layers": layers,
             "rule": "For one chord the binding of the earliest layer whose condition holds runs; within a layer the latest binding. A document cannot bind a chord of the safety layer.",
         },
@@ -1135,7 +1278,34 @@ fn render(reference: &Reference) -> String {
         list(&catalogue["keyboard"]["layers"]).join(", "),
         text(&catalogue["keyboard"]["rule"]),
     );
-    out.push_str("\n## Commands\n\n| Command | Label | Arguments | Runs when | State | Keys (layer) | Office | Needs |\n|---|---|---|---|---|---|---|---|\n");
+    let keys = &catalogue["keyboard"];
+    let _ = write!(
+        out,
+        "\nA chord: {}\n\nNo document binds {}.\n\n{}\n\n{}\n",
+        text(&keys["chord"]),
+        list(&keys["safety_keys"]).join(", "),
+        text(&keys["in_a_field"]),
+        text(&keys["not_checked"]),
+    );
+    let names = &catalogue["names"];
+    let _ = write!(
+        out,
+        "\n## Names, tools and icons\n\n- A view's `id`: {} {} Kept: {}. Reserved: {}.\n- A toolbar's `id`: {}\n- An arrangement's `tools`: {}.\n- A place's `icon`: {} Names: {}.\n",
+        text(&names["view_id"]["rule"]),
+        text(&names["view_id"]["kept_rule"]),
+        list(&names["view_id"]["kept"]).join(", "),
+        list(&names["reserved"]).join(", "),
+        text(&names["toolbar_id"]["rule"]),
+        list(&catalogue["tools"]).join(", "),
+        text(&catalogue["icons"]["rule"]),
+        list(&catalogue["icons"]["names"]).join(", "),
+    );
+    let all = catalogue["commands"].as_array().map_or(0, Vec::len);
+    let told = catalogue["commands"].as_array().into_iter().flatten().filter(|command| command["does"].is_string()).count();
+    let _ = write!(
+        out,
+        "\n## Commands\n\n{told} of {all} commands say what they do (`does` in the catalogue, from `{NOTES}`).\n\n| Command | Label | What it does | Arguments | Runs when | State | Keys (layer) | Office | Needs |\n|---|---|---|---|---|---|---|---|---|\n"
+    );
     for command in catalogue["commands"].as_array().into_iter().flatten() {
         let args = match &command["args"] {
             Value::Null => String::new(),
@@ -1153,9 +1323,10 @@ fn render(reference: &Reference) -> String {
         };
         let _ = writeln!(
             out,
-            "| `{}` | {} | {} | {} | {} | {} | {} | {} |",
+            "| `{}` | {} | {} | {} | {} | {} | {} | {} | {} |",
             text(&command["id"]),
             cell(&text(&command["label"])),
+            cell(&text(&command["does"])),
             args,
             cell(&text(&command["enabled_when"])),
             text(&command["state_binding"]),
@@ -1192,6 +1363,7 @@ fn render(reference: &Reference) -> String {
 fn files(reference: &Reference) -> Vec<(String, String)> {
     let mut files: Vec<(String, String)> =
         reference.schemas.iter().map(|(kind, schema)| (format!("{GUIDE}/schemas/{}", kind.file), pretty(schema))).collect();
+    files.extend(starters().into_iter().map(|(path, view)| (path, pretty(&view))));
     files.push((CATALOGUE.to_owned(), catalogue_text(&reference.catalogue)));
     files.push((INDEX.to_owned(), render(reference)));
     files

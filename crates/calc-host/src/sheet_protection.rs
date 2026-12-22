@@ -40,6 +40,15 @@ pub enum ProtectedEdit<'a> {
         /// Insert, else Delete.
         insert: bool,
     },
+    /// The choices of a filter that is there: AllowFiltering, for a person's drop-down arrows. It does not switch a
+    /// filter on or off (Microsoft's documentation of `Worksheet.Protect`). The object model has rules of its own.
+    Filter,
+    /// Hyperlinks: AllowInsertingHyperlinks, for unlocked cells only (mvf1 protection matrix). The caller asks about the
+    /// cells.
+    Links,
+    /// Shapes, charts and notes. A person may change them when Protect Sheet left "Edit objects" ticked; the object
+    /// model asks its own rule for them first.
+    Objects,
     /// An edit the object model has already put through Excel's rule for it, with this function: a program's is let
     /// through here. A person's has met no rule, so it is refused.
     Checked,
@@ -61,6 +70,8 @@ pub enum Allow {
     InsertingColumns = 3,
     /// AllowInsertingRows.
     InsertingRows = 4,
+    /// AllowInsertingHyperlinks.
+    InsertingHyperlinks = 5,
     /// AllowDeletingColumns.
     DeletingColumns = 6,
     /// AllowDeletingRows.
@@ -76,6 +87,8 @@ pub enum Allow {
 pub struct SheetProtection {
     /// `UserInterfaceOnly`: programs may edit; held for the session only.
     pub user_interface_only: bool,
+    /// Whether drawing objects are protected too.
+    pub objects: bool,
     /// The eleven Allow* flags, in `Worksheet.Protect` argument order.
     pub allow: [bool; 11],
 }
@@ -313,6 +326,7 @@ impl HostState {
     pub fn sheet_protection(&self, sheet: SheetId) -> Option<SheetProtection> {
         self.held_protection(sheet).filter(|held| held.contents).map(|held| SheetProtection {
             user_interface_only: held.user_interface_only,
+            objects: held.objects,
             allow: held.allow,
         })
     }
@@ -355,6 +369,9 @@ impl HostState {
                 };
                 Ok(!held.allows(flag) || (!insert && self.any_locked(&[area])?))
             }
+            ProtectedEdit::Filter => Ok(editor == Editor::Person && !held.allows(Allow::Filtering)),
+            ProtectedEdit::Links => Ok(!held.allows(Allow::InsertingHyperlinks)),
+            ProtectedEdit::Objects => Ok(editor == Editor::Program || held.objects),
             ProtectedEdit::Checked => Ok(editor == Editor::Person),
             ProtectedEdit::Sheet => Ok(true),
         }

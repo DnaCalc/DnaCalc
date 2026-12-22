@@ -1,0 +1,203 @@
+automatic percent	cell held	format	typed	editor after each character	value	kind	shown	format after	message
+on		0%	5	5%	0.05	Double	5%	0%	
+on		0%	.5	. | .5	0.5	Double	50%	0%	
+on		0%	0.5	0% | 0.% | 0.5%	0.005	Double	1%	0%	
+on		0%	5%	5% | 5%	0.05	Double	5%	0%	
+on		0%	1/2	1% | 1/% | 1/2%	0.005	Double	1%	0%	
+on		0%	5-	5% | 5-%	5-%	String	5-%	0%	
+on		0%	-5-	- | -5% | -5-%		empty		0%	refused
+on		0%	+5-	+ | +5% | +5-%		empty		0%	refused
+on		0%	-5	- | -5%	-0.05	Double	-5%	0%	
+on		0%	+5	+ | +5%	0.05	Double	5%	0%	
+on		0%	-1:30	- | -1% | -1:% | -1:3% | -1:30%	-2146826243	Int32	#SPILL!	0%	
+on		0%	--5	- | -- | --5	5	Double	500%	0%	
+on		0%	(5)	( | (5 | (5)	-5	Double	-500%	0%	
+on		0%	5e2	5% | 5e% | 5e2%	5	Double	5.00E+00	0.00E+00	
+on		0%	1:30	1% | 1:% | 1:3% | 1:30%	1:30%	String	1:30%	0%	
+on		0%	'5	' | '5	5	String	5	0%	
+on		0%	=5	= | =5	5	Double	500%	0%	
+on		0%	=1/2	= | =1 | =1/ | =1/2	0.5	Double	50%	0%	
+on		0%	%5	% | %5	0.05	Double	5%	0%	
+on		0%	abc	a | ab | abc	abc	String	abc	0%	
+on		0%	5a	5% | 5a%	5a%	String	5a%	0%	
+on		0%	+A1	+ | +A | +A1	0	Double	0%	0%	
+on		0%	-A1	- | -A | -A1	0	Double	0%	0%	
+on		0%	-	-	-	String	-	0%	
+on		0%	.	.	.	String	.	0%	
+on		0%	 5	  |  5	5	Double	500%	0%	
+on		0%	5 	5% | 5 %	0.05	Double	5%	0%	
+on		0%	12.5	1% | 12% | 12.% | 12.5%	0.125	Double	13%	0%	
+on		0%	٥	٥%	0.05	Double	5%	0%	
+on		0%	５	５%	５%	String	５%	0%	
+on		0%	५	५%	0.05	Double	5%	0%	
+on		0%	５%	５% | ５%	５%	String	５%	0%	
+on		0%	１/２	１% | １/% | １/２%	１/２%	String	１/２%	0%	
+on		0%	－５	－ | －５	－５	String	－５	0%	
+on		0.00%	5	5%	0.05	Double	5.00%	0.00%	
+on		0.00%	.5	. | .5	0.5	Double	50.00%	0.00%	
+on		0.00%	0.5	0% | 0.% | 0.5%	0.005	Double	0.50%	0.00%	
+on		0.00%	5%	5% | 5%	0.05	Double	5.00%	0.00%	
+on		0.00%	1/2	1% | 1/% | 1/2%	0.005	Double	0.50%	0.00%	
+on		0.00%	5-	5% | 5-%	5-%	String	5-%	0.00%	
+on		0.00%	-5-	- | -5% | -5-%		empty		0.00%	refused
+on		0.00%	+5-	+ | +5% | +5-%		empty		0.00%	refused
+on		0.00%	-5	- | -5%	-0.05	Double	-5.00%	0.00%	
+on		0.00%	+5	+ | +5%	0.05	Double	5.00%	0.00%	
+on		0.00%	-1:30	- | -1% | -1:% | -1:3% | -1:30%	-2146826243	Int32	#SPILL!	0.00%	
+on		0.00%	--5	- | -- | --5	5	Double	500.00%	0.00%	
+on		0.00%	(5)	( | (5 | (5)	-5	Double	-500.00%	0.00%	
+on		0.00%	5e2	5% | 5e% | 5e2%	5	Double	5.00E+00	0.00E+00	
+on		0.00%	1:30	1% | 1:% | 1:3% | 1:30%	1:30%	String	1:30%	0.00%	
+on		0.00%	'5	' | '5	5	String	5	0.00%	
+on		0.00%	=5	= | =5	5	Double	500.00%	0.00%	
+on		0.00%	=1/2	= | =1 | =1/ | =1/2	0.5	Double	50.00%	0.00%	
+on		0.00%	%5	% | %5	0.05	Double	5.00%	0.00%	
+on		0.00%	abc	a | ab | abc	abc	String	abc	0.00%	
+on		0.00%	5a	5% | 5a%	5a%	String	5a%	0.00%	
+on		0.00%	+A1	+ | +A | +A1	0	Double	0.00%	0.00%	
+on		0.00%	-A1	- | -A | -A1	0	Double	0.00%	0.00%	
+on		0.00%	-	-	-	String	-	0.00%	
+on		0.00%	.	.	.	String	.	0.00%	
+on		0.00%	 5	  |  5	5	Double	500.00%	0.00%	
+on		0.00%	5 	5% | 5 %	0.05	Double	5.00%	0.00%	
+on		0.00%	12.5	1% | 12% | 12.% | 12.5%	0.125	Double	12.50%	0.00%	
+on		0.00%	٥	٥%	0.05	Double	5.00%	0.00%	
+on		0.00%	５	５%	５%	String	５%	0.00%	
+on		0.00%	५	५%	0.05	Double	5.00%	0.00%	
+on		0.00%	５%	５% | ５%	５%	String	５%	0.00%	
+on		0.00%	１/２	１% | １/% | １/２%	１/２%	String	１/２%	0.00%	
+on		0.00%	－５	－ | －５	－５	String	－５	0.00%	
+on		General	5	5	5	Double	5	General	
+on		General	.5	. | .5	0.5	Double	0.5	General	
+on		General	0.5	0 | 0. | 0.5	0.5	Double	0.5	General	
+on		General	5%	5 | 5%	0.05	Double	5%	0%	
+on		General	1/2	1 | 1/ | 1/2	46024	Double	02-Jan	dd-mmm	
+on		General	5-	5 | 5-	5-	String	5-	General	
+on		General	-5-	- | -5 | -5-	-5	Double	-5	General	
+on		General	+5-	+ | +5 | +5-	5	Double	5	General	
+on		General	-5	- | -5	-5	Double	-5	General	
+on		General	+5	+ | +5	5	Double	5	General	
+on		General	-1:30	- | -1 | -1: | -1:3 | -1:30	-2146826243	Int32	#SPILL!	General	
+on		General	--5	- | -- | --5	5	Double	5	General	
+on		General	(5)	( | (5 | (5)	-5	Double	-5	General	
+on		General	5e2	5 | 5e | 5e2	500	Double	5.00E+02	0.00E+00	
+on		General	1:30	1 | 1: | 1:3 | 1:30	0.0625	Double	01:30	hh:mm	
+on		General	'5	' | '5	5	String	5	General	
+on		General	=5	= | =5	5	Double	5	General	
+on		General	=1/2	= | =1 | =1/ | =1/2	0.5	Double	0.5	General	
+on		General	%5	% | %5	0.05	Double	5%	0%	
+on		General	+A1	+ | +A | +A1	0	Double	0	General	
+on		General	-A1	- | -A | -A1	0	Double	0	General	
+on		General	-	-	-	String	-	General	
+on		General	.	.	.	String	.	General	
+on		General	 5	  |  5	5	Double	5	General	
+on		General	5 	5 | 5 	5	Double	5	General	
+on		General	12.5	1 | 12 | 12. | 12.5	12.5	Double	12.5	General	
+on		General	٥	٥	5	Double	٥	[$-2000401]0	
+on		General	５	５	５	String	５	General	
+on		General	५	५	5	Double	५	[$-4000439]0	
+on		General	５%	５ | ５%	５%	String	５%	General	
+on		General	１/２	１ | １/ | １/２	１/２	String	１/２	General	
+on		General	－５	－ | －５	－５	String	－５	General	
+off		0%	5	5	5	Double	500%	0%	
+off		0%	.5	. | .5	0.5	Double	50%	0%	
+off		0%	0.5	0 | 0. | 0.5	0.5	Double	50%	0%	
+off		0%	5%	5 | 5%	0.05	Double	5%	0%	
+off		0%	1/2	1 | 1/ | 1/2	0.5	Double	 1/2	#" "?/?	
+off		0%	5-	5 | 5-	5-	String	5-	0%	
+off		0%	-5-	- | -5 | -5-	-5	Double	-500%	0%	
+off		0%	+5-	+ | +5 | +5-	5	Double	500%	0%	
+off		0%	-5	- | -5	-5	Double	-500%	0%	
+off		0%	+5	+ | +5	5	Double	500%	0%	
+off		0%	-1:30	- | -1 | -1: | -1:3 | -1:30	-2146826243	Int32	#SPILL!	0%	
+off		0%	--5	- | -- | --5	5	Double	500%	0%	
+off		0%	(5)	( | (5 | (5)	-5	Double	-500%	0%	
+off		0%	5e2	5 | 5e | 5e2	500	Double	5.00E+02	0.00E+00	
+off		0%	1:30	1 | 1: | 1:3 | 1:30	0.0625	Double	01:30	hh:mm	
+off		0%	'5	' | '5	5	String	5	0%	
+off		0%	=5	= | =5	5	Double	500%	0%	
+off		0%	=1/2	= | =1 | =1/ | =1/2	0.5	Double	50%	0%	
+off		0%	%5	% | %5	0.05	Double	5%	0%	
+off		0%	abc	a | ab | abc	abc	String	abc	0%	
+off		0%	5a	5 | 5a	5a	String	5a	0%	
+off		0%	+A1	+ | +A | +A1	0	Double	0%	0%	
+off		0%	-A1	- | -A | -A1	0	Double	0%	0%	
+off		0%	-	-	-	String	-	0%	
+off		0%	.	.	.	String	.	0%	
+off		0%	 5	  |  5	5	Double	500%	0%	
+off		0%	5 	5 | 5 	5	Double	500%	0%	
+off		0%	12.5	1 | 12 | 12. | 12.5	12.5	Double	1250%	0%	
+off		0%	٥	٥	5	Double	500%	0%	
+off		0%	５	５	５	String	５	0%	
+off		0%	५	५	5	Double	500%	0%	
+off		0%	５%	５ | ５%	５%	String	５%	0%	
+off		0%	１/２	１ | １/ | １/２	１/２	String	１/２	0%	
+off		0%	－５	－ | －５	－５	String	－５	0%	
+on	0.25	0%	5	5%	0.05	Double	5%	0%	
+on	0.25	0%	.5	. | .5	0.5	Double	50%	0%	
+on	0.25	0%	0.5	0% | 0.% | 0.5%	0.005	Double	1%	0%	
+on	0.25	0%	5%	5% | 5%	0.05	Double	5%	0%	
+on	0.25	0%	1/2	1% | 1/% | 1/2%	0.005	Double	1%	0%	
+on	0.25	0%	5-	5% | 5-%	5-%	String	5-%	0%	
+on	0.25	0%	-5-	- | -5% | -5-%	0.25	Double	25%	0%	refused
+on	0.25	0%	+5-	+ | +5% | +5-%	0.25	Double	25%	0%	refused
+on	0.25	0%	-5	- | -5%	-0.05	Double	-5%	0%	
+on	0.25	0%	+5	+ | +5%	0.05	Double	5%	0%	
+on	0.25	0%	-1:30	- | -1% | -1:% | -1:3% | -1:30%	-2146826243	Int32	#SPILL!	0%	
+on	0.25	0%	--5	- | -- | --5	5	Double	500%	0%	
+on	0.25	0%	(5)	( | (5 | (5)	-5	Double	-500%	0%	
+on	0.25	0%	5e2	5% | 5e% | 5e2%	5	Double	5.00E+00	0.00E+00	
+on	0.25	0%	1:30	1% | 1:% | 1:3% | 1:30%	1:30%	String	1:30%	0%	
+on	0.25	0%	'5	' | '5	5	String	5	0%	
+on	0.25	0%	=5	= | =5	5	Double	500%	0%	
+on	0.25	0%	=1/2	= | =1 | =1/ | =1/2	0.5	Double	50%	0%	
+on	0.25	0%	%5	% | %5	0.05	Double	5%	0%	
+on	0.25	0%	abc	a | ab | abc	abc	String	abc	0%	
+on	0.25	0%	5a	5% | 5a%	5a%	String	5a%	0%	
+on	0.25	0%	+A1	+ | +A | +A1	0	Double	0%	0%	
+on	0.25	0%	-A1	- | -A | -A1	0	Double	0%	0%	
+on	0.25	0%	-	-	-	String	-	0%	
+on	0.25	0%	.	.	.	String	.	0%	
+on	0.25	0%	 5	  |  5	5	Double	500%	0%	
+on	0.25	0%	5 	5% | 5 %	0.05	Double	5%	0%	
+on	0.25	0%	12.5	1% | 12% | 12.% | 12.5%	0.125	Double	13%	0%	
+on	0.25	0%	٥	٥%	0.05	Double	5%	0%	
+on	0.25	0%	５	５%	５%	String	５%	0%	
+on	0.25	0%	५	५%	0.05	Double	5%	0%	
+on	0.25	0%	５%	５% | ５%	５%	String	５%	0%	
+on	0.25	0%	１/２	１% | １/% | １/２%	１/２%	String	１/２%	0%	
+on	0.25	0%	－５	－ | －５	－５	String	－５	0%	
+off	0.25	0%	5	5	5	Double	500%	0%	
+off	0.25	0%	.5	. | .5	0.5	Double	50%	0%	
+off	0.25	0%	0.5	0 | 0. | 0.5	0.5	Double	50%	0%	
+off	0.25	0%	5%	5 | 5%	0.05	Double	5%	0%	
+off	0.25	0%	1/2	1 | 1/ | 1/2	0.5	Double	 1/2	#" "?/?	
+off	0.25	0%	5-	5 | 5-	5-	String	5-	0%	
+off	0.25	0%	-5-	- | -5 | -5-	-5	Double	-500%	0%	
+off	0.25	0%	+5-	+ | +5 | +5-	5	Double	500%	0%	
+off	0.25	0%	-5	- | -5	-5	Double	-500%	0%	
+off	0.25	0%	+5	+ | +5	5	Double	500%	0%	
+off	0.25	0%	-1:30	- | -1 | -1: | -1:3 | -1:30	-2146826243	Int32	#SPILL!	0%	
+off	0.25	0%	--5	- | -- | --5	5	Double	500%	0%	
+off	0.25	0%	(5)	( | (5 | (5)	-5	Double	-500%	0%	
+off	0.25	0%	5e2	5 | 5e | 5e2	500	Double	5.00E+02	0.00E+00	
+off	0.25	0%	1:30	1 | 1: | 1:3 | 1:30	0.0625	Double	01:30	hh:mm	
+off	0.25	0%	'5	' | '5	5	String	5	0%	
+off	0.25	0%	=5	= | =5	5	Double	500%	0%	
+off	0.25	0%	=1/2	= | =1 | =1/ | =1/2	0.5	Double	50%	0%	
+off	0.25	0%	%5	% | %5	0.05	Double	5%	0%	
+off	0.25	0%	abc	a | ab | abc	abc	String	abc	0%	
+off	0.25	0%	5a	5 | 5a	5a	String	5a	0%	
+off	0.25	0%	+A1	+ | +A | +A1	0	Double	0%	0%	
+off	0.25	0%	-A1	- | -A | -A1	0	Double	0%	0%	
+off	0.25	0%	-	-	-	String	-	0%	
+off	0.25	0%	.	.	.	String	.	0%	
+off	0.25	0%	 5	  |  5	5	Double	500%	0%	
+off	0.25	0%	5 	5 | 5 	5	Double	500%	0%	
+off	0.25	0%	12.5	1 | 12 | 12. | 12.5	12.5	Double	1250%	0%	
+off	0.25	0%	٥	٥	5	Double	500%	0%	
+off	0.25	0%	５	５	５	String	５	0%	
+off	0.25	0%	५	५	5	Double	500%	0%	
+off	0.25	0%	５%	５ | ５%	５%	String	５%	0%	
+off	0.25	0%	１/２	１ | １/ | １/２	１/２	String	１/２	0%	
+off	0.25	0%	－５	－ | －５	－５	String	－５	0%	

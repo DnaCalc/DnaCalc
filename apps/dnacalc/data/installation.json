@@ -370,7 +370,7 @@
     {"id":"grid.hide-columns","args":null,"label":"Hide Columns","enabled_when":"block:grid && mode:ready && writable","idMso":["ColumnsHide"],"chords":[{"chord":"Ctrl+0","when":"block:grid && mode:ready && writable","layer":"view"}]},
     {"id":"grid.hide-detail","args":null,"label":"Hide Detail","enabled_when":"block:grid && mode:ready && writable","idMso":["OutlineHideDetail"]},
     {"id":"grid.hide-rows","args":null,"label":"Hide Rows","enabled_when":"block:grid && mode:ready && writable","idMso":["RowsHide"],"chords":[{"chord":"Ctrl+9","when":"block:grid && mode:ready && writable","layer":"view"}]},
-    {"id":"grid.icon-set","args":{"enum":["3Arrows","3ArrowsGray","3Flags","3TrafficLights1","3TrafficLights2","3Signs","3Symbols","3Symbols2","4Arrows","4ArrowsGray","4RedToBlack","4Rating","4TrafficLights","5Arrows","5ArrowsGray","5Rating","5Quarters"],"type":"string"},"label":"Icon Sets","enabled_when":"block:grid && mode:ready && writable"},
+    {"id":"grid.icon-set","args":{"enum":["3Arrows","3ArrowsGray","3Flags","3TrafficLights1","3TrafficLights2","3Signs","3Symbols","3Symbols2","4Arrows","4ArrowsGray","4RedToBlack","4Rating","4TrafficLights","5Arrows","5ArrowsGray","5Rating","5Quarters","3Stars","3Triangles","5Boxes"],"type":"string"},"label":"Icon Sets","enabled_when":"block:grid && mode:ready && writable"},
     {"id":"grid.in-cell-editing-off","args":null,"label":"Turn Off Editing Directly in Cells","enabled_when":"block:grid && mode:ready"},
     {"id":"grid.in-cell-editing-on","args":null,"label":"Turn On Editing Directly in Cells","enabled_when":"block:grid && mode:ready"},
     {"id":"grid.increase-decimal","args":null,"label":"Increase Decimal","enabled_when":"block:grid && mode:ready && writable","idMso":["DecimalsIncrease"]},
@@ -673,5 +673,7 @@
     "inspector.trace",
     "selection-pane"
   ],
-  "extensions": {"dnakode.live-tree":"1.0.0"}
+  "extensions": {"dnakode.live-tree":"1.0.0"},
+  "tools": ["explorer.dock"],
+  "icons": ["new","open","save","print","print-preview","spelling","cut","copy","paste","format-painter","undo","redo","hyperlink","auto-sum","sort-ascending","sort-descending","chart","help","find","bold","italic","underline","font-size-up","font-size-down","align-top","align-middle","align-bottom","orientation","wrap-text","fill-down","clear","double-underline","align-left","align-center","align-right","merge-center","currency","percent","comma","increase-decimal","decrease-decimal","increase-indent","decrease-indent","fill-color","font-color","border-none","border-bottom","border-double-bottom","border-thick-bottom","border-top","border-left","border-right","border-top-bottom","border-top-double-bottom","border-top-thick-bottom","border-all","border-outside","border-thick-outside"]
 }
