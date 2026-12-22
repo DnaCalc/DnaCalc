@@ -340,7 +340,7 @@ impl HostState {
         let palette: Vec<String> = (0..6)
             .map(|i| self.theme_accent(i).expect("six theme accents"))
             .collect();
-        let scheme = |name: &str| -> Option<String> {
+        let scheme_name = |name: &str| -> Option<String> {
             let slot = match name {
                 "dk1" | "tx1" => 0,
                 "lt1" | "bg1" => 1,
@@ -352,6 +352,17 @@ impl HostState {
                 return palette.get(slot - 4).cloned();
             }
             theme.get(slot).filter(|c| c.len() == 6).cloned()
+        };
+        // A scheme colour's name, then the modifiers of its element.
+        let scheme = |colour: &str| -> Option<String> {
+            let mut parts = colour.split('+');
+            let base = scheme_name(parts.next()?)?;
+            let modifiers = parts
+                .filter_map(|part| part.split_once('='))
+                .filter_map(|(name, value)| Some((name.to_owned(), value.parse().ok()?)))
+                .collect::<Vec<(String, i64)>>();
+            let rgb = u32::from_str_radix(&base, 16).ok()?;
+            Some(format!("{:06X}", crate::shape_colour::modify(rgb, &modifiers).rgb))
         };
         let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
         let mut views = Vec::new();
@@ -370,6 +381,7 @@ impl HostState {
                 continue;
             };
             let layouts = layouts.as_ref().filter(|_| chart.plot_visible_only);
+            let colours = chart.plots.iter().map(|plot| plot.series.len()).sum::<usize>();
             let plots = chart
                 .plots
                 .iter()
@@ -505,7 +517,7 @@ impl HostState {
                                             scheme(fill)
                                         }
                                     })
-                                    .unwrap_or_else(|| palette[series.index as usize % 6].clone());
+                                    .unwrap_or_else(|| automatic_colour(&palette, series.index as usize, colours));
                                 let sizes = series
                                     .bubble_sizes
                                     .as_ref()
@@ -1789,6 +1801,40 @@ pub fn stack_totals(plot: &PlotView) -> Vec<f64> {
             if plot.percent && total > 0. && total.is_finite() { total } else { 1. }
         })
         .collect()
+}
+
+/// The colour Excel gives the automatic series or point `index` of `count`. Up to six take the accents as they are.
+/// More go round them again, in rounds from darker to lighter: two rounds are shaded to 76% and tinted to 77% (Excel
+/// 16.0.20625's eight readings for seven series, dc-qmzzl). The steps of three and more rounds are ASSUMED.
+pub fn automatic_colour(accents: &[String], index: usize, count: usize) -> String {
+    let Some(accent) = accents.get(index % accents.len().max(1)) else {
+        return "000000".into();
+    };
+    let rounds = count.max(index + 1).div_ceil(accents.len());
+    let round = index / accents.len();
+    let shades: &[i64] = match rounds {
+        0 | 1 => return accent.clone(),
+        2 => &[76_000],
+        3 => &[65_000],
+        4 => &[58_000, 86_000],
+        5 => &[53_000, 76_000],
+        _ => &[50_000, 70_000, 90_000],
+    };
+    // More rounds than Excel's steps are known for repeat them.
+    let round = round % 6;
+    let mirrored = rounds.min(6) - 1 - round.min(rounds.min(6) - 1);
+    let modifier = if let Some(shade) = shades.get(round) {
+        ("shade".to_owned(), *shade)
+    } else if let Some(shade) = shades.get(mirrored) {
+        // The tints answer the shades from the other end, one point lighter where the shade is 76 or 53.
+        ("tint".to_owned(), if matches!(shade, 76_000 | 53_000) { shade + 1_000 } else { *shade })
+    } else {
+        return accent.clone();
+    };
+    match u32::from_str_radix(accent, 16) {
+        Ok(rgb) => format!("{:06X}", crate::shape_colour::modify(rgb, &[modifier]).rgb),
+        Err(_) => accent.clone(),
+    }
 }
 
 /// The value extent of a category plot, including separate positive/negative stacks.
@@ -3789,5 +3835,19 @@ mod histogram_tests {
         let bins = histogram_bins(&values, None);
         assert_eq!(bins.iter().map(|b| b.count).collect::<Vec<_>>(), [5, 5]);
         assert!((bins[0].high - bins[0].low - 4.905).abs() < 0.01);
+    }
+
+    /// Excel 16.0.20625 through VBA, seven series and an accent of FF0000 (dc-qmzzl).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn automatic_series_colours_go_round_the_accents_from_darker_to_lighter() {
+        let accents = ["156082", "E97132", "196B24", "0F9ED5", "A02B93", "4EA72E"].map(String::from);
+        let colours = |count| (0..count).map(|i| super::automatic_colour(&accents, i, count)).collect::<Vec<_>>();
+        assert_eq!(colours(7), ["115472", "CE632B", "155E1F", "0C8BBC", "8D2582", "449328", "8599AA"]);
+        assert_eq!(colours(6), accents);
+        assert_eq!(super::automatic_colour(&["FF0000".into()], 0, 2), "E20000");
+        // Three rounds: the middle one is the accents themselves.
+        assert_eq!(colours(13)[6..12], accents);
+        assert_eq!(colours(40).len(), 40);
     }
 }

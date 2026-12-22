@@ -7,7 +7,7 @@
 //! accent 1 shaded, a point wide, the text white. A text box has no style: no fill, no outline,
 //! black text. Scheme colours come from the workbook's theme, or the Office theme's where it gives none.
 
-use crate::shape_colour::{self, Resolved};
+use calc_host::shape_colour::{self, Resolved};
 use calc_host::{LineEnd, Shape, ShapeColour, ShapeFill, ShapeKind, ShapeShadow as FileShadow};
 use calc_skin::{
     DrawnChild, DrawnMath, DrawnPicture, DrawnShape, ShapeArrow, ShapeGradient, ShapeParagraph, ShapeParagraphRun,

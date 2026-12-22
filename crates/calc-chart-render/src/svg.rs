@@ -370,7 +370,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
                 (
                     name,
                     if plot.vary_colors && !series.is_some_and(|s| s.explicit_color) {
-                        chart.palette[j % chart.palette.len().max(1)].clone()
+                        calc_host::chart::automatic_colour(&chart.palette, j, count)
                     } else {
                         series.map(|s| s.color.clone()).unwrap_or_default()
                     },
@@ -1994,7 +1994,7 @@ fn pie_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: &Area) 
         };
         let sweep = v / total * std::f64::consts::TAU;
         let color = if plot.vary_colors && !series.explicit_color {
-            chart.palette[j % chart.palette.len().max(1)].clone()
+            calc_host::chart::automatic_colour(&chart.palette, j, series.values.len())
         } else {
             series.color.clone()
         };
