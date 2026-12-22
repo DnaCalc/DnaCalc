@@ -15,5 +15,6 @@
   {"why": "member the view schema does not have", "of": "ledger.dnaview.json", "set": {"/colour": "red"}, "path": "colour"},
   {"why": "first view that is not listed", "of": "classic-and-app.dnaarrangement.json", "set": {"/first": "notebook"}, "path": "first"},
   {"why": "view listed twice", "of": "classic-and-app.dnaarrangement.json", "set": {"/views": ["classic", "app", "classic"]}, "path": "views[2]"},
-  {"why": "binding the workbook does not hold: the anchor is not in it", "of": "loan-planner.dnapage.json", "set": {}, "workbook": "blank", "path": "root.children[0].children[0].bind.value"}
+  {"why": "binding the workbook does not hold: the anchor is not in it", "of": "loan-planner.dnapage.json", "set": {}, "workbook": "blank", "path": "root.children[0].children[0].bind.value"},
+  {"why": "binding whose anchor stands at another address than the one written", "of": "loan-planner.dnapage.json", "set": {"/root/children/0/children/0/bind/value/address": "Loan!B3"}, "workbook": "Loan.xlsx", "path": "root.children[0].children[0].bind.value"}
 ]

@@ -877,7 +877,7 @@ struct Refused {
     of: String,
     /// JSON pointers and what to put there.
     set: BTreeMap<String, Value>,
-    /// The workbook the bindings are resolved in: `blank` for a new one.
+    /// The workbook the bindings are resolved in: `blank` for a new one, or a workbook of the examples folder.
     #[serde(default)]
     workbook: Option<String>,
     /// The path of the first fault.
@@ -928,17 +928,17 @@ fn set_pointer(document: &mut Value, pointer: &str, value: Value) -> Result<(), 
 }
 
 /// Resolves each binding of a document in a workbook, as `dnacalc skin validate --workbook` does.
-fn binding_faults(document: &dna_skin_runtime::skin::Document) -> Vec<dna_skin_runtime::blocks::Fault> {
+fn binding_faults(document: &dna_skin_runtime::skin::Document, workbook: Vec<u8>) -> Vec<dna_skin_runtime::blocks::Fault> {
     use calc_skin::{Origin, WritePolicy};
     let session = calc_host::HostSession::open(
-        std::sync::Arc::new(calc_host::MemorySource::new(calc_host::blank_package())),
+        std::sync::Arc::new(calc_host::MemorySource::new(workbook)),
         &calc_host::OpenPolicy::default(),
         calc_host::HostOptions { calc_mode: Some(calc_host::CalcMode::Manual), ..calc_host::HostOptions::default() },
     )
-    .expect("a new workbook opens");
+    .expect("the workbook opens");
     let host = calc_skin_host::SkinHost::with_read_only(session, true);
     let port = host.connect(Origin::Automation, WritePolicy::Look);
-    dna_skin_runtime::skin::unbound(document, &port).expect("a new workbook answers")
+    dna_skin_runtime::skin::unbound(document, &port).expect("the workbook answers")
 }
 
 /// Everything the catalogue and the check are made from.
@@ -1036,8 +1036,18 @@ pub fn reference(root: &Path) -> Result<Reference, String> {
             kind_named(&document).and_then(schema_of).map(|schema| violations(&document, schema)).unwrap_or_default();
         let by_runtime = match dna_skin_runtime::skin::faults_in(&document.to_string(), installed.known()) {
             Err(faults) => faults,
-            Ok(valid) if case.workbook.is_some() => binding_faults(&valid.document),
-            Ok(_) => Vec::new(),
+            Ok(valid) => match case.workbook.as_deref() {
+                None => Vec::new(),
+                Some("blank") => binding_faults(&valid.document, calc_host::blank_package()),
+                // Any other name is a workbook of the examples folder.
+                Some(name) => match fs::read(root.join(EXAMPLES).join(name)) {
+                    Ok(bytes) => binding_faults(&valid.document, bytes),
+                    Err(error) => {
+                        findings.push(format!("{REFUSED}: {}: cannot read the workbook {name}: {error}", case.why));
+                        continue;
+                    }
+                },
+            },
         };
         let Some(first) = by_runtime.first() else {
             findings.push(format!("{REFUSED}: {}: the runtime accepts the document", case.why));
