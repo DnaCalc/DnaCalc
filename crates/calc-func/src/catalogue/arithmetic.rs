@@ -118,8 +118,8 @@ fn power(
     let site = Site::new(POWER, services);
     let mut exponent = None;
     let result = Site::finish(site.scalar_operands(arguments).and_then(|()| {
-        let x = power_base(&site, arguments)?;
-        let y = super::kit::num_with_subnormal(&site, arguments, 1)?;
+        let x = power_operand(&site, arguments, 0)?;
+        let y = power_operand(&site, arguments, 1)?;
         exponent = Some(y);
         if y < 0.0 {
             return crate::float_status::negative_power(services, true, power_value(&site, x, y));
@@ -134,11 +134,11 @@ fn power(
 /// power of it is 0, the power 0 is 1 and a positive power overflows (sweep280, Excel 16.0.20625, G2 =
 /// ROUND(2^1023*(2-2^-52),-307): POWER(G2,-1), G2^-3, POWER(G2,-1.5) are 0, POWER(G2,0) is 1,
 /// POWER(G2,2) and POWER(G2,0.5) #NUM!, POWER(G2,-0.5) #NUM! as SQRT(G2) is). It reaches the kernel as
-/// the NaN it is stored as; as an exponent it is #NUM!.
-pub(super) fn power_base(site: &Site<'_>, arguments: &[CalcValue]) -> Step<f64> {
-    match arguments[0].as_number() {
-        Some(n) if arguments[0].is_excel_overflow() => Ok(n),
-        _ => super::kit::num_with_subnormal(site, arguments, 0),
+/// the NaN it is stored as, and so does an exponent (`index` 1; [`crate::ported::power_fn`]).
+pub(super) fn power_operand(site: &Site<'_>, arguments: &[CalcValue], index: usize) -> Step<f64> {
+    match arguments[index].as_number() {
+        Some(n) if arguments[index].is_excel_overflow() => Ok(n),
+        _ => super::kit::num_with_subnormal(site, arguments, index),
     }
 }
 

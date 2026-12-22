@@ -166,8 +166,8 @@ impl<const N: usize> Read<N> {
     /// The numbers, as [`Read::judged`] gives them, for a function that answers a number past the
     /// double range with `code`.
     pub(super) fn judged_as(self, code: WorksheetErrorCode) -> Step<[f64; N]> {
-        // No reader admits another NaN ([`value_as_stored`]).
-        if self.0.iter().any(|n| n.is_nan()) { fail(code) } else { Ok(self.0) }
+        within_range(&self.0, code)?;
+        Ok(self.0)
     }
 
     /// The numbers with one past the double range as the NaN it is stored as, for a kernel whose
@@ -181,6 +181,12 @@ impl<const N: usize> Read<N> {
         const { assert!(M <= N) };
         Read(std::array::from_fn(|i| self.0[N - M + i]))
     }
+}
+
+/// `code` when one of the numbers read as stored is past the double range: a NaN, as no reader
+/// admits another ([`value_as_stored`]).
+pub(super) fn within_range(numbers: &[f64], code: WorksheetErrorCode) -> Step<()> {
+    if numbers.iter().any(|n| n.is_nan()) { fail(code) } else { Ok(()) }
 }
 
 /// The first `N` arguments, read in turn.
@@ -312,21 +318,6 @@ pub(crate) fn excel_hi16_zero(x: f64) -> bool {
     (x.to_bits() >> 48) == 0
 }
 
-/// Argument `index` as a number, or `default` when the call does not reach it. An argument the
-/// call leaves empty (`f(1,)`) is read as 0, as coercion reads it.
-pub(super) fn opt(
-    site: &Site<'_>,
-    arguments: &[CalcValue],
-    index: usize,
-    default: f64,
-) -> Step<f64> {
-    if index < arguments.len() {
-        num(site, arguments, index)
-    } else {
-        Ok(default)
-    }
-}
-
 /// Whether argument `index` was supplied and not left empty.
 pub(super) fn given(arguments: &[CalcValue], index: usize) -> bool {
     arguments
@@ -351,13 +342,6 @@ pub(super) fn opt_flag(
     } else {
         Ok(default)
     }
-}
-
-/// Argument `index` as text, through worksheet text coercion. Text that is not valid UTF-16 is
-/// refused, since the ported kernels read Rust strings.
-pub(super) fn text(site: &Site<'_>, arguments: &[CalcValue], index: usize) -> Step<String> {
-    let units = site.argument(index, coerce::text(&arguments[index]))?;
-    String::from_utf16(&units).map_err(|_| site.not_modelled(Some(index)))
 }
 
 /// Argument `index` as text for a reader of numerals (the radix, ROMAN's inverse ARABIC and the
