@@ -185,6 +185,14 @@ pub(super) fn render(prefix: &str, filter: &AutoFilter, definitions: &Definition
                     .bytes(),
                 );
             }
+            FilterCriteria::Icon { set, index } => {
+                out.extend(format!("<{prefix}iconFilter iconSet=").bytes());
+                xstring_attribute(&set.encode_utf16().collect::<Vec<_>>(), &mut out);
+                if let Some(index) = index {
+                    out.extend(format!(" iconId=\"{index}\"").bytes());
+                }
+                out.extend(b"/>");
+            }
             FilterCriteria::Custom { and, predicates } => {
                 out.extend(format!("<{prefix}customFilters and=\"{}\">", u8::from(*and)).bytes());
                 for p in predicates {

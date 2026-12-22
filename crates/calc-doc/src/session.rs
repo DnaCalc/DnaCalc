@@ -946,6 +946,7 @@ mod tests {
             max_length: 100,
             gradient: true,
             show_value: true,
+            extension: None,
         });
         let mut icons = rule("iconSet", 7);
         icons.icon_set = Some(crate::IconSet {
@@ -1062,6 +1063,7 @@ mod tests {
             max_length: 100,
             gradient: false,
             show_value: true,
+            extension: None,
         });
         original.look = Some(SessionLook {
             row: 1,

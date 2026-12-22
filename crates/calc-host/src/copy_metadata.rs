@@ -1050,7 +1050,33 @@ pub(crate) fn permute_rows(
 
 /// Pointwise standard conditions can follow one row permutation. Population rules and unread
 /// records retain their sort refusal rather than changing their statistical scope.
-pub(crate) fn conditional_sort_supported(host: &HostState, sheet: calc_value::SheetId) -> bool {
+/// A sort of `data` leaves such a rule as it is: on every range it compares, each row stays one of its rows.
+fn holds_every_row(rule: &calc_doc_model::ConditionalRuleSource, data: GridArea) -> bool {
+    rule.areas
+        .iter()
+        .filter_map(|area| area.intersection(data))
+        .all(|part| part.row_count() == data.row_count())
+}
+
+fn compares_its_range(rule: &calc_doc::ConditionalRule) -> bool {
+    matches!(
+        rule.kind.as_str(),
+        "colorScale"
+            | "dataBar"
+            | "iconSet"
+            | "top10"
+            | "aboveAverage"
+            | "duplicateValues"
+            | "uniqueValues"
+    )
+}
+
+/// Whether every conditional rule of the sheet is one a sort of `data` can keep right.
+pub(crate) fn conditional_sort_supported(
+    host: &HostState,
+    sheet: calc_value::SheetId,
+    data: Option<GridArea>,
+) -> bool {
     let rules = host.model().definitions().conditional_rules(sheet);
     if rules.len() > 1024 {
         return false;
@@ -1067,6 +1093,12 @@ pub(crate) fn conditional_sort_supported(host: &HostState, sheet: calc_value::Sh
         let Ok(parsed) = calc_doc::conditional_rule(rule) else {
             return false;
         };
+        if compares_its_range(&parsed)
+            && (!parsed.unread || parsed.extension_id.is_some())
+            && data.is_some_and(|data| holds_every_row(rule, data))
+        {
+            continue;
+        }
         if parsed.unread
             || parsed.extension_id.is_some()
             || parsed.color_scale.is_some()
@@ -1182,7 +1214,7 @@ fn permute_conditional_rows(
     {
         return Ok(());
     }
-    if !conditional_sort_supported(host, data.sheet()) {
+    if !conditional_sort_supported(host, data.sheet(), Some(data)) {
         return Err(refusal(
             "Sorting unread or statistical conditional rules is unavailable (dc-971p)",
         ));
@@ -1192,6 +1224,10 @@ fn permute_conditional_rows(
     let mut rules = Vec::new();
     let mut fragments = 0usize;
     for rule in ordered {
+        if calc_doc::conditional_rule(rule).is_ok_and(|parsed| compares_its_range(&parsed)) {
+            rules.push(rule.clone());
+            continue;
+        }
         let origin = rule.origin().unwrap();
         let mut outside = Vec::new();
         for area in &rule.areas {

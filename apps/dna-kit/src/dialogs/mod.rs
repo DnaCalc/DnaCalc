@@ -4,6 +4,7 @@ pub mod axis_size;
 mod cell_read;
 pub mod conditional_formatting;
 mod create_names;
+pub mod custom_lists;
 pub mod data_validation;
 pub mod define_name;
 pub mod fill_series;
@@ -73,6 +74,7 @@ pub const FAMILIES: &[&Family] = &[
     &scenario_manager::FAMILY,
     &fill_series::FAMILY,
     &zoom::FAMILY,
+    &custom_lists::FAMILY,
     &sheet_tabs::MOVE_COPY_FAMILY,
     &sheet_tabs::UNHIDE_FAMILY,
     &sheet_tabs::TAB_COLOR_FAMILY,

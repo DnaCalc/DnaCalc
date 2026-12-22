@@ -15,7 +15,7 @@
 //! accent1 156082 at tint 0.6 shows as 83CCEB); an indexed colour by its index, for the caller's
 //! palette ([`LookColor::Indexed`]).
 
-use crate::{ConditionalRule, Threshold};
+use crate::{BarAxis, ConditionalRule, DataBar, Threshold};
 use calc_doc_model::StyleColor;
 use calc_doc_model::value::{CalcValue, CoreRef};
 use std::collections::BTreeMap;
@@ -31,7 +31,8 @@ pub enum LookColor {
 }
 
 /// A data bar in a cell: how much of the cell's width it fills (0 to 1), its colour, whether it
-/// is a gradient, and whether the cell's value is shown beside it.
+/// is a gradient, and whether the cell's value is shown beside it; for a bar with an axis, where
+/// zero stands.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BarLook {
     /// Fraction of the cell width occupied by the bar.
@@ -42,6 +43,56 @@ pub struct BarLook {
     pub gradient: bool,
     /// Whether to show the cell value alongside the bar.
     pub show_value: bool,
+    /// Where zero stands in the cell's width (0 to 1), for a bar that starts at an axis.
+    pub axis: Option<f64>,
+    /// The axis line's color.
+    pub axis_color: Option<LookColor>,
+    /// Whether the bar runs from the axis towards the lower values.
+    pub negative: bool,
+    /// The line around the bar.
+    pub border: Option<LookColor>,
+    /// Whether the bar runs from right to left.
+    pub right_to_left: bool,
+}
+
+/// How much of the cell `value`'s bar fills, and where its axis stands, between the bounds `lo` and `hi`.
+/// Measured in Excel 16.0.20625 (dc-971p.74): with an axis the longest bar on each side has the same scale.
+fn bar_extent(bar: &DataBar, value: f64, (lo, hi): (f64, f64)) -> (f64, Option<f64>) {
+    let (min, max) = (
+        f64::from(bar.min_length) / 100.0,
+        f64::from(bar.max_length) / 100.0,
+    );
+    let plain = || {
+        let share = if hi > lo {
+            ((value - lo) / (hi - lo)).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        (min + (max - min) * share, None)
+    };
+    let held = value.clamp(lo.min(hi), hi.max(lo));
+    match bar
+        .extension
+        .as_ref()
+        .map_or(BarAxis::None, |extension| extension.axis)
+    {
+        BarAxis::Middle => {
+            let longest = lo.abs().max(hi.abs());
+            if longest > 0.0 {
+                (max * held.abs() / longest / 2.0, Some(0.5))
+            } else {
+                plain()
+            }
+        }
+        // Every value is below zero: the bars start at the right edge.
+        BarAxis::Automatic if lo < 0.0 && hi <= 0.0 && hi > lo => {
+            (min + (max - min) * (hi - held) / (hi - lo), Some(1.0))
+        }
+        BarAxis::Automatic if lo < 0.0 && hi > lo => {
+            (max * held.abs() / (hi - lo), Some(-lo / (hi - lo)))
+        }
+        BarAxis::Automatic | BarAxis::None => plain(),
+    }
 }
 
 /// An icon of an icon set: the set's name (`3Arrows`, ...), the icon's index in it (0 is the
@@ -243,21 +294,34 @@ pub fn apply_aggregate(
             let (Some(lo), Some(hi)) = (lo, hi) else {
                 return Some(Applied::NotHeld);
             };
-            let share = if hi > lo {
-                ((n - lo) / (hi - lo)).clamp(0.0, 1.0)
-            } else {
-                1.0
-            };
-            let (min, max) = (
-                f64::from(bar.min_length) / 100.0,
-                f64::from(bar.max_length) / 100.0,
-            );
+            let extension = bar.extension.as_ref();
+            // An automatic bound takes in zero.
+            let (from_zero, to_zero) = extension.map_or((false, false), |more| more.automatic);
+            let lo = if from_zero { lo.min(0.0) } else { lo };
+            let hi = if to_zero { hi.max(0.0) } else { hi };
             if look.bar.is_none() {
+                let (fraction, axis) = bar_extent(bar, n, (lo, hi));
+                let negative = n < 0.0;
+                let own = |color: &StyleColor| resolve_color(color, theme);
+                let below = extension.filter(|_| negative);
                 look.bar = Some(BarLook {
-                    fraction: min + (max - min) * share,
-                    color: resolve_color(&bar.color, theme),
+                    fraction,
+                    color: below
+                        .and_then(|more| more.negative.as_ref())
+                        .and_then(own)
+                        .or_else(|| own(&bar.color)),
                     gradient: bar.gradient,
                     show_value: bar.show_value,
+                    axis,
+                    axis_color: extension
+                        .and_then(|more| more.axis_color.as_ref())
+                        .and_then(own),
+                    negative: negative && axis.is_some(),
+                    border: below
+                        .and_then(|more| more.negative_border.as_ref())
+                        .or_else(|| extension.and_then(|more| more.border.as_ref()))
+                        .and_then(own),
+                    right_to_left: extension.is_some_and(|more| more.right_to_left),
                 });
             }
             Applied::Held

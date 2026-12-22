@@ -60,8 +60,8 @@ Anything else that starts with + or - becomes a formula, which `Range.Formula` d
 | `-1:30` | `=-1:30`, rows 1 to 30 negated: #SPILL! |
 | `+2020-01-03` | `=2020-1-3`: 2016 |
 
-`+` and `-` alone stay text. `+1:30`, `+$5`, `@A1` and `@abc` were not accepted: the cell stayed in edit, and what Excel shows
-then was not recorded. In a Text cell all stay text. In a `0.00%` cell `-5` is -5%, and `-1:30` becomes `=-1:30%`. `=+A1`
+`+` and `-` alone stay text. `+1:30` and `+$5` are refused with "There's a problem with this formula." (the message that explains the
+apostrophe), `@A1` and `@abc` with "That function isn't valid."; the cell then stays in edit. In a Text cell all stay text. In a `0.00%` cell `-5` is -5%, and `-1:30` becomes `=-1:30%`. `=+A1`
 over a date in a General cell takes the date's format.
 
 **`pasted.tsv`: plain text on the clipboard, pasted by `Worksheet.Paste`,** 31 texts over eight formats. It is read like
