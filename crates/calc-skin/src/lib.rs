@@ -9,6 +9,7 @@ pub mod tiles;
 
 mod calculation;
 mod cell_format;
+mod chat;
 mod conditional;
 mod contract;
 mod control_face;
@@ -38,6 +39,7 @@ pub use calc_session_types::*;
 pub use calc_syntax::{AnchorId, DocId, InvalidId, NoteId};
 pub use calculation::*;
 pub use cell_format::*;
+pub use chat::*;
 pub use conditional::*;
 pub use contract::*;
 pub use control_face::*;

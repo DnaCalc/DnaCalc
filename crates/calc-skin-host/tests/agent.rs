@@ -1,0 +1,245 @@
+//! A person's own agent at the workbook's door (dc-uzzx8): the protocol, the tools and what stays with the person.
+#![allow(non_snake_case)]
+use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy, blank_package};
+use calc_skin::grid::Key;
+use calc_skin::query::{AgentChatOf, Query};
+use calc_skin::{
+    AgentChat, AgentDoor, Batch, Budget, Change, Envelope, Message, ModelChange, Operation, Origin, Packet, PreviewDepth, ProposalStatus, Refusal,
+    SelectionCause, ViewId, WorkbookPort, WorkbookReply, WorkbookRequest, WritePolicy,
+};
+use calc_skin_host::{AgentMessage, AgentReply, Connection, SkinHost};
+use serde_json::{Value, json};
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::Arc;
+
+const BUDGET: Budget = Budget { cells: 65_536, nodes: 65_536, edges: 65_536, bytes: 4 * 1024 * 1024, millis: 1_000 };
+
+fn workbook() -> (SkinHost, Connection) {
+    let session = HostSession::open(Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), HostOptions {
+        locale: calc_host::FormatProfile::for_culture("en-US"), ..HostOptions::default()
+    }).unwrap();
+    let host = SkinHost::new(session);
+    let person = host.connect(Origin::User { view: ViewId("agentic".into()) }, WritePolicy::Commit);
+    person.welcome().unwrap();
+    (host, person)
+}
+
+fn doors(host: &SkinHost) {
+    let made = Cell::new(0);
+    host.offer_agent_door(Rc::new(move || {
+        made.set(made.get() + 1);
+        Ok(format!("http://127.0.0.1:1/agent/{}", made.get()))
+    }));
+}
+
+fn chat(person: &Connection) -> AgentChat {
+    AgentChatOf::decode(person.ask(AgentChatOf {}.request(), BUDGET).unwrap()).unwrap().body
+}
+
+fn enter(host: &SkinHost, person: &Connection, id: u32, cells: &[(u32, u32, &str)]) {
+    let sheet = host.with_session(SelectionCause::Open, |session| calc_skin::grid::Sheet::of(session.host().sheets()[0].id()));
+    person.commit(Batch {
+        id: id.to_string(), workbook: None, base: None, expects: Vec::new(), selection_seq: None, label: None,
+        changes: cells.iter().map(|(row, column, text)| {
+            Change::Model(ModelChange::Enter { at: Key(sheet.0, sheet.1, *row, *column), text: (*text).into() })
+        }).collect(),
+    }).unwrap();
+    while host.advance() {}
+}
+
+fn message(method: &str, params: Value) -> AgentMessage {
+    let mut params = params;
+    params["_meta"] = json!({
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientInfo": { "name": "stand-in" },
+        "io.modelcontextprotocol/clientCapabilities": {},
+    });
+    AgentMessage {
+        version: Some("2026-07-28".into()),
+        method: Some(method.into()),
+        name: params["name"].as_str().map(str::to_owned),
+        body: json!({ "jsonrpc": "2.0", "id": 7, "method": method, "params": params }).to_string(),
+    }
+}
+
+fn sent(host: &SkinHost, message: &AgentMessage, last: bool) -> (u16, Value) {
+    match host.agent_message(message, last) {
+        AgentReply::Answer(status, body) => (status, serde_json::from_str(&body).unwrap()),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The tool's result, or its refusal in words.
+fn tool(host: &SkinHost, name: &str, arguments: Value) -> Result<Value, String> {
+    let (status, reply) = sent(host, &message("tools/call", json!({ "name": name, "arguments": arguments })), true);
+    assert_eq!((status, &reply["result"]["resultType"]), (200, &json!("complete")), "{reply}");
+    if reply["result"]["isError"] == true {
+        return Err(reply["result"]["content"][0]["text"].as_str().unwrap().into());
+    }
+    Ok(reply["result"]["structuredContent"].clone())
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_uzzx8__the_door_is_the_persons_and_each_opening_has_its_own_address() {
+    let (host, person) = workbook();
+    let look = message("tools/call", json!({ "name": "look_at_workbook" }));
+    assert_eq!(chat(&person).door, AgentDoor::Unavailable);
+    assert!(matches!(person.run(Operation::AdmitAgent { admit: true }), Err(Refusal::NotAvailableHere { .. })));
+    doors(&host);
+    assert_eq!(chat(&person).door, AgentDoor::Closed);
+    assert_eq!(host.agent_message(&look, true), AgentReply::Refused);
+    let agent = host.connect(Origin::Agent { agent: "stand-in".into(), proposal: "p".into() }, WritePolicy::Propose);
+    assert_eq!(agent.run(Operation::AdmitAgent { admit: true }), Err(Refusal::PolicyRefused));
+
+    person.run(Operation::AdmitAgent { admit: true }).unwrap();
+    assert_eq!(chat(&person).door, AgentDoor::Open { address: "http://127.0.0.1:1/agent/1".into() });
+    assert_eq!(sent(&host, &look, true).0, 200);
+    assert_eq!(chat(&person).agent.as_deref(), Some("stand-in"));
+    person.run(Operation::AdmitAgent { admit: false }).unwrap();
+    assert_eq!((host.agent_door(), chat(&person).agent), (None, None));
+    assert_eq!(host.agent_message(&look, true), AgentReply::Refused);
+    person.run(Operation::AdmitAgent { admit: true }).unwrap();
+    assert_eq!(host.agent_door().as_deref(), Some("http://127.0.0.1:1/agent/2"));
+
+    // Another workbook in the same window is not the one the person opened the door of.
+    person.run(Operation::Say { text: "About the first workbook".into() }).unwrap();
+    let opened = person.handle(Packet {
+        envelope: Envelope::new(1, Message::WorkbookRequest(WorkbookRequest::Open { name: "Other.xlsx".into() })), bytes: Some(blank_package()),
+    });
+    assert!(matches!(opened.envelope.message, Message::WorkbookReply(WorkbookReply::Stamp(_))), "{opened:?}");
+    assert_eq!(chat(&person), AgentChat { door: AgentDoor::Closed, ..AgentChat::default() });
+    assert_eq!(host.agent_message(&look, true), AgentReply::Refused);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_uzzx8__an_agent_reads_and_proposes_and_only_the_person_writes() {
+    let (host, person) = workbook();
+    doors(&host);
+    person.run(Operation::AdmitAgent { admit: true }).unwrap();
+    enter(&host, &person, 1, &[(1, 1, "Item"), (1, 2, "Cost"), (2, 1, "Desk"), (2, 2, "100"), (3, 1, "Lamp"), (3, 2, "20"), (4, 2, "=SUM(B2:B3)")]);
+
+    let seen = tool(&host, "look_at_workbook", json!({})).unwrap();
+    assert_eq!((&seen["sheets"][0]["name"], &seen["sheets"][0]["used"]), (&json!("Sheet1"), &json!("A1:B4")), "{seen}");
+    let read = tool(&host, "read_cells", json!({ "range": "Sheet1!B2:B4" })).unwrap();
+    assert_eq!(read["cells"], json!([
+        { "cell": "B2", "shows": "100" }, { "cell": "B3", "shows": "20" }, { "cell": "B4", "shows": "120", "entered": "=SUM(B2:B3)" },
+    ]));
+
+    let before = person.ask(calc_skin::WorkbookQuery::Summary, BUDGET).unwrap().stamp.model;
+    let offered = tool(&host, "propose_changes", json!({
+        "why": "Add 15% tax beside each cost.",
+        "changes": [
+            { "range": "Sheet1!C1", "enter": "With tax" }, { "range": "Sheet1!C2:C3", "enter": "=B2*1.15" },
+            { "range": "Sheet1!B2", "enter": "200" }, { "range": "Sheet1!B2:B3", "define_name": "Costs" },
+        ],
+    })).unwrap();
+    assert!(offered["writes"].as_array().unwrap().contains(&json!({ "cell": "Sheet1!C3", "before": null, "after": "=B3*1.15" })), "{offered}");
+    assert!(offered["results"].as_array().unwrap().contains(&json!({ "cell": "Sheet1!B4", "before": "120", "after": "220" })), "{offered}");
+    assert_eq!(person.ask(calc_skin::WorkbookQuery::Summary, BUDGET).unwrap().stamp.model, before);
+
+    let line = chat(&person).lines.pop().unwrap();
+    assert_eq!((line.agent.as_deref(), line.text.as_str()), (Some("stand-in"), "Add 15% tax beside each cost."));
+    let proposal = line.proposal.unwrap();
+    let units: Vec<_> = proposal.units.iter().map(|(id, _)| id.clone()).collect();
+    let preview = person.handle(Packet {
+        envelope: Envelope::new(2, Message::WorkbookRequest(WorkbookRequest::PreviewProposal {
+            proposal: proposal.id.clone(), units: units.clone(), depth: PreviewDepth::WithEffects { budget: BUDGET },
+        })), bytes: None,
+    });
+    assert!(matches!(preview.envelope.message, Message::WorkbookReply(WorkbookReply::Preview(preview)) if preview.refusal.is_none()));
+    person.run(Operation::Decide { proposal: proposal.id, accept: units, reject: Vec::new() }).unwrap();
+    while host.advance() {}
+    assert_eq!(chat(&person).lines.pop().unwrap().proposal.unwrap().units[0].1, ProposalStatus::Accepted);
+    let read = tool(&host, "read_cells", json!({ "range": "Costs" })).unwrap();
+    assert_eq!(read["cells"][0]["shows"], "200");
+    let news = tool(&host, "wait_for_message", json!({})).unwrap();
+    assert_eq!(news["news"][0]["decision"], "accepted", "{news}");
+
+    // A sheet and what is on it are one proposal.
+    let offered = tool(&host, "propose_changes", json!({
+        "why": "A place for the rates.",
+        "changes": [{ "add_sheet": "Tax rates" }, { "range": "'Tax rates'!A1", "enter": "15%" }],
+    })).unwrap();
+    assert_eq!(offered["writes"][0]["cell"], "'Tax rates'!A1", "{offered}");
+    assert_eq!(chat(&person).lines.pop().unwrap().proposal.unwrap().units.len(), 2);
+    for (arguments, words) in [
+        (json!({ "why": "", "changes": [{ "range": "A1", "enter": "1" }] }), "Say in why"),
+        (json!({ "why": "x", "changes": [] }), "Give 1 to"),
+        (json!({ "why": "x", "changes": [{ "range": "Nowhere!A1", "enter": "1" }] }), "There is no range Nowhere!A1"),
+        (json!({ "why": "x", "changes": [{ "range": "A1", "enter": "1", "clear": true }] }), "exactly one"),
+        (json!({ "why": "x", "changes": [{ "range": "Sheet1!A1", "enter": "Item" }] }), "reversible model change"),
+    ] {
+        let said = tool(&host, "propose_changes", arguments).unwrap_err();
+        assert!(said.contains(words), "{said}");
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_uzzx8__a_waiting_agent_hears_the_person_once_and_can_ask_again() {
+    let (host, person) = workbook();
+    doors(&host);
+    person.run(Operation::AdmitAgent { admit: true }).unwrap();
+    let wait = message("tools/call", json!({ "name": "wait_for_message", "arguments": { "seconds": 9 } }));
+    assert_eq!(host.agent_message(&wait, false), AgentReply::Later { seconds: 9 });
+    assert!(chat(&person).listening);
+    let watch = person.watch(AgentChatOf {}.request(), BUDGET).unwrap();
+    let _ = watch;
+    while person.next_frame().unwrap().is_some() {}
+    // Waiting on is no news for the page.
+    assert_eq!(host.agent_message(&wait, false), AgentReply::Later { seconds: 9 });
+    assert!(person.next_frame().unwrap().is_none());
+
+    person.run(Operation::Say { text: " Add up the costs ".into() }).unwrap();
+    assert!(person.next_frame().unwrap().is_some());
+    let news = sent(&host, &wait, false).1["result"]["structuredContent"].clone();
+    assert_eq!(news["news"][0]["person_said"], "Add up the costs");
+    assert!(!chat(&person).listening);
+    assert_eq!(host.agent_message(&wait, false), AgentReply::Later { seconds: 9 });
+    assert_eq!(tool(&host, "wait_for_message", json!({})).unwrap()["news"], json!([]));
+    assert_eq!(tool(&host, "wait_for_message", json!({ "after": 0 })).unwrap()["news"][0]["person_said"], "Add up the costs");
+    tool(&host, "say", json!({ "text": "Done." })).unwrap();
+    let said: Vec<_> = chat(&person).lines.into_iter().map(|line| (line.agent, line.text)).collect();
+    assert_eq!(said, [(None, "Add up the costs".into()), (Some("stand-in".to_owned()), "Done.".to_owned())]);
+    // Its own words are not news to it.
+    assert_eq!(tool(&host, "wait_for_message", json!({})).unwrap()["news"], json!([]));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_uzzx8__both_generations_of_the_protocol_are_spoken() {
+    let (host, person) = workbook();
+    doors(&host);
+    person.run(Operation::AdmitAgent { admit: true }).unwrap();
+    let plain = |body: Value| AgentMessage { body: body.to_string(), ..AgentMessage::default() };
+
+    let (_, hello) = sent(&host, &plain(json!({
+        "jsonrpc": "2.0", "id": 0, "method": "initialize",
+        "params": { "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "older", "version": "1" } },
+    })), true);
+    assert_eq!(hello["result"]["protocolVersion"], "2025-06-18");
+    assert_eq!(chat(&person).agent.as_deref(), Some("older"));
+    assert_eq!(host.agent_message(&plain(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })), true), AgentReply::Accepted);
+    let (_, tools) = sent(&host, &plain(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })), true);
+    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 5);
+    assert!(tools["result"].get("resultType").is_none());
+
+    let (_, found) = sent(&host, &message("server/discover", json!({})), true);
+    assert_eq!(found["result"]["supportedVersions"], json!(["2026-07-28"]));
+    let list = message("tools/list", json!({}));
+    assert_eq!(sent(&host, &list, true).1["result"]["cacheScope"], "private");
+    let fault = |message: &AgentMessage| {
+        let (status, reply) = sent(&host, message, true);
+        (status, reply["error"]["code"].as_i64().unwrap())
+    };
+    assert_eq!(fault(&AgentMessage { method: Some("tools/call".into()), ..list.clone() }), (400, -32020));
+    assert_eq!(fault(&AgentMessage { version: None, ..list.clone() }), (400, -32020));
+    let later = AgentMessage { version: Some("2030-01-01".into()), body: list.body.replace("2026-07-28", "2030-01-01"), ..list };
+    assert_eq!(fault(&later), (400, -32022));
+    assert_eq!(fault(&message("resources/list", json!({}))), (404, -32601));
+    assert_eq!(fault(&message("tools/call", json!({ "name": "delete_everything" }))), (200, -32602));
+    assert_eq!(fault(&AgentMessage { body: "{".into(), ..AgentMessage::default() }), (400, -32700));
+}

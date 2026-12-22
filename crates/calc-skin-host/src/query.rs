@@ -518,7 +518,7 @@ pub(crate) fn invalidated(
         WorkbookQuery::BoundInput { .. } => authored || presentation || recalculated,
         WorkbookQuery::Summary => authored || presentation,
         WorkbookQuery::CloseSummary | WorkbookQuery::History => authored || presentation,
-        WorkbookQuery::Proposals => false,
+        WorkbookQuery::Proposals | WorkbookQuery::AgentChat => false,
         WorkbookQuery::Census { .. } | WorkbookQuery::Issues { .. } => {
             recalculated || rtd_changed || (authored && (scope_touched() || pending()))
         }
@@ -1832,6 +1832,11 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 proposals.push(proposal.review.clone());
             }
             query::Proposals::encode(&proposals)?
+        }
+        WorkbookQuery::AgentChat => {
+            let chat = crate::agent::facts(state);
+            meter.charge_bytes(&chat)?;
+            query::AgentChatOf::encode(&chat)?
         }
         WorkbookQuery::Resolve { address } => {
             let source = SourceRef::parse(address, Notation::A1, &address_book(state))
