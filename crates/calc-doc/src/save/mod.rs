@@ -384,6 +384,9 @@ pub struct SaveViews {
     /// Sheet protection a macro set, by sheet: `Some` writes that `sheetProtection`, `None` removes the sheet's own
     /// (a macro unprotected it). A sheet absent here keeps the protection its source holds.
     pub protections: BTreeMap<calc_doc_model::value::SheetId, Option<SheetProtectionSave>>,
+    /// Structure protection set since the file was opened: `Some(Some(..))` writes that `workbookProtection`,
+    /// `Some(None)` removes the file's own, `None` leaves it.
+    pub book_protection: Option<Option<crate::BookProtection>>,
 }
 
 /// A `sheetProtection` element to write (ECMA-376 18.3.1.85): what `Worksheet.Protect` set.

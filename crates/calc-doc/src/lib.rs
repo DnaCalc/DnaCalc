@@ -105,6 +105,7 @@ mod load;
 pub mod look;
 pub use load::pivot;
 mod opc;
+mod password;
 mod policy;
 mod office_ui;
 mod ribbon;
@@ -137,6 +138,7 @@ pub use load::{
     SheetView, SheetViewMode, SheetZooms, TextQueryTable, Threshold, Validation, load,
     load_preserving_sheet_ids,
 };
+pub use password::{BookProtection, PasswordHash};
 pub use opc::{
     CONTENT_TYPES_ENTRY, CONTENT_TYPES_NAMESPACE, ContentTypes, Package, Part,
     RELATIONSHIPS_NAMESPACE, Relationship, Relationships, TargetMode,

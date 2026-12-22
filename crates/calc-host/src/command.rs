@@ -1172,7 +1172,7 @@ fn stage_slice<T>(
         if let WorkbookOp::SetTabColor { sheet, .. } = op {
             let refusal = if host.model.sheet_by_id(*sheet).is_none() {
                 Some("The sheet is unavailable")
-            } else if host.loaded.structure_protected() {
+            } else if host.structure_protected() {
                 // Protection of the sheet itself does not refuse it (measured in Excel, dc-e0v7r.2).
                 Some("Workbook structure is protected")
             } else if host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet()) {
@@ -1324,7 +1324,7 @@ fn stage_slice<T>(
         if batch.operations.len() != 1 && !initializes_sheet {
             return Err(CommandError::Document(EditError::SheetOperation("Submit one worksheet operation per command".to_owned())));
         }
-        if host.loaded.structure_protected() {
+        if host.structure_protected() {
             return Err(CommandError::Document(EditError::SheetOperation("Workbook structure is protected".to_owned())));
         }
         if let calc_doc_model::SheetEdit::Rename { sheet, .. } | calc_doc_model::SheetEdit::Remove { sheet } = edit {
