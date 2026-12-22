@@ -116,16 +116,17 @@ impl WireSession {
     }
 
     /// Handles one text control message and optional binary payload, returning the reply and
-    /// any ready frame/tile packets in wire order.
+    /// any ready frame/tile packets in wire order. A macro that waits at a prompt has its reply
+    /// among the packets of a later call, when it has ended.
     pub fn handle_text(&self, control: &str, bytes: Option<Vec<u8>>) -> Vec<(String, Option<Vec<u8>>)> {
         let reply = match decode(control.as_bytes(), bytes) {
-            Ok(packet) => self.port.handle(packet),
-            Err(reason) => Packet {
+            Ok(packet) => self.port.handle_later(packet),
+            Err(reason) => Some(Packet {
                 envelope: Envelope::new(0, Message::Failure(reason)),
                 bytes: None,
-            },
+            }),
         };
-        let mut out = vec![(encode_envelope(&reply.envelope), reply.bytes)];
+        let mut out: Vec<_> = reply.map(|reply| (encode_envelope(&reply.envelope), reply.bytes)).into_iter().collect();
         out.extend(self.drain_packets());
         out
     }

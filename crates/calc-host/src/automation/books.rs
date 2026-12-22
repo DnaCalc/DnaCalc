@@ -151,6 +151,29 @@ pub struct HostRuntime {
     incarnation: std::cell::OnceCell<u64>,
 }
 
+/// One macro run that may be paused ([`HostRuntime::begin_pausable_macro`]). The application is itself again when
+/// it is dropped.
+pub struct PausableMacro {
+    runtime: Rc<HostRuntime>,
+    owns_cancel_key: bool,
+}
+
+impl PausableMacro {
+    /// Whether the macro is at a prompt now.
+    pub fn set_waiting(&self, waiting: bool) {
+        self.runtime.app.macro_waits.set(waiting);
+    }
+}
+
+impl Drop for PausableMacro {
+    fn drop(&mut self) {
+        self.runtime.app.macro_waits.set(false);
+        if self.owns_cancel_key {
+            self.runtime.app.cancel_key.set(None);
+        }
+    }
+}
+
 impl HostRuntime {
     /// Read or update workbook `workbook`'s state record, made on first use.
     pub(crate) fn with_book<T>(&self, workbook: u64, use_state: impl FnOnce(&mut super::BookState) -> T) -> T {
@@ -465,8 +488,26 @@ impl HostRuntime {
         Ok(())
     }
 
+    /// Begin a macro that may be paused at a prompt. Its application settings last from slice to slice.
+    pub fn begin_pausable_macro(self: &Rc<Self>) -> PausableMacro {
+        let owns_cancel_key = self.app.cancel_key.get().is_none();
+        if owns_cancel_key {
+            self.app.cancel_key.set(Some(crate::runtime::app_state::CancelKey::Interrupt));
+        }
+        PausableMacro { runtime: self.clone(), owns_cancel_key }
+    }
+
+    /// Whether a macro of this application is paused at a prompt. Until it goes on, the application is modal, as
+    /// Excel is: no workbook of it takes an edit, a command or another macro.
+    pub fn macro_waits(&self) -> bool {
+        self.app.macro_waits.get()
+    }
+
     /// Run one due VBA callback when the application's owner is idle.
     pub fn run_due_scheduled_macro(&self, ready: bool) -> Option<Result<(), AutoError>> {
+        if self.macro_waits() {
+            return None;
+        }
         let (workbook, procedure) = self.scheduled_macros.take_due(ready)?;
         let outcome = self.registered_macro_runner(workbook)
             .ok_or(AutoError::Disconnected)

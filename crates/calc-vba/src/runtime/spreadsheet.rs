@@ -4,6 +4,7 @@
 //! `crates/calc-object-model/descriptor/{excel,office}.json`), and member calls
 //! route through `crate::projection` to the session's `ObjectModel` (`WorkbookAutomation`
 //! in DNA Calc, or `InvocationModel` in Formula Explorer / standalone callers).
+use super::outside_rules::OutsideRule;
 use super::{Error, Value, from_variant, to_variant};
 use crate::{descriptor, invocation_model, projection};
 use calc_object_model::{AutoError, ObjectKey, ObjectModel, ObjectRef as ModelObjectRef, geometry::RangeAxis};
@@ -305,7 +306,7 @@ impl Drop for SpreadsheetHost {
 
 const MAX_VALUE_CELLS: u64 = 1_048_576;
 
-fn fault(code: i32, message: impl Into<String>) -> HalError {
+pub(super) fn fault(code: i32, message: impl Into<String>) -> HalError {
     HalError::adapter_fault(
         HalProfileId::Null,
         CapabilityId::ComActivationDispatch,
@@ -703,10 +704,10 @@ impl ProcessEnvHal for SpreadsheetHost {
 }
 
 impl UiInteractionHal for SpreadsheetHost {
-    fn msg_box_variant(&self, prompt: Variant, style: Variant) -> HalResult<Variant> {
-        match crate::dialog::msgbox(&prompt, &style) {
+    fn msg_box(&self, call: calcvba_hal::MsgBoxCall) -> HalResult<Variant> {
+        match crate::dialog::msg_box(&call) {
             Ok(Some(answer)) => Ok(answer),
-            Ok(None) => self.base.ui().msg_box_variant(prompt, style),
+            Ok(None) => self.base.ui().msg_box(call),
             Err(reason) => Err(HalError::adapter_fault(
                 self.profile(),
                 CapabilityId::UiInteraction,
@@ -716,10 +717,10 @@ impl UiInteractionHal for SpreadsheetHost {
         }
     }
 
-    fn input_box_variant(&self, prompt: Variant, default: Variant) -> HalResult<Variant> {
-        match crate::dialog::inputbox(&prompt, &default) {
+    fn input_box(&self, call: calcvba_hal::InputBoxCall) -> HalResult<Variant> {
+        match crate::dialog::input_box(&call) {
             Ok(Some(answer)) => Ok(answer),
-            Ok(None) => self.base.ui().input_box_variant(prompt, default),
+            Ok(None) => self.base.ui().input_box(call),
             Err(reason) => Err(HalError::adapter_fault(
                 self.profile(),
                 CapabilityId::UiInteraction,
@@ -794,11 +795,8 @@ impl ComHal for SpreadsheetHost {
         match &self.com {
             Some(com) => com.com().get_object_variant(pathname, class),
             // No running instance and no file a class could open: Excel's errors for those.
-            None if pathname.as_bstr().is_some_and(|path| !path.is_empty()) => Err(fault(
-                432,
-                "GetObject cannot open a file as an object on this platform",
-            )),
-            None => Err(fault(429, "GetObject finds no running object on this platform")),
+            None if pathname.as_bstr().is_some_and(|path| !path.is_empty()) => Err(OutsideRule::NoFileObject.refuse()),
+            None => Err(OutsideRule::NoRunningObject.refuse()),
         }
     }
     unsafe fn bind_native_dispatch_object_variant(
@@ -812,10 +810,7 @@ impl ComHal for SpreadsheetHost {
                 com.com()
                     .bind_native_dispatch_object_variant(prog_id, dispatch)
             },
-            None => Err(fault(
-                429,
-                "this platform has no native COM objects",
-            )),
+            None => Err(OutsideRule::NoNativeObject.refuse()),
         }
     }
     fn retain_native_dispatch_object(
@@ -824,7 +819,7 @@ impl ComHal for SpreadsheetHost {
     ) -> HalResult<*mut core::ffi::c_void> {
         match self.foreign(&object) {
             Some(com) => com.retain_native_dispatch_object(object),
-            None => Err(fault(438, "a DNA object has no native IDispatch")),
+            None => Err(OutsideRule::NoNativeDispatch.refuse()),
         }
     }
     unsafe fn bind_native_dispatch_value(
@@ -835,10 +830,7 @@ impl ComHal for SpreadsheetHost {
         match &self.com {
             // SAFETY: the caller's retained-pointer contract is forwarded unchanged.
             Some(com) => unsafe { com.com().bind_native_dispatch_value(type_hint, dispatch) },
-            None => Err(fault(
-                429,
-                "this platform has no native COM objects",
-            )),
+            None => Err(OutsideRule::NoNativeObject.refuse()),
         }
     }
     fn release_object_variant(&self, object: ObjectRef) -> HalResult<Variant> {
@@ -856,7 +848,7 @@ impl ComHal for SpreadsheetHost {
     fn dispatch_invoke_variant(&self, request: &calcvba_com::ComInvokeRequest) -> HalResult<Variant> {
         match self.foreign(&request.object) {
             Some(com) => com.dispatch_invoke_variant(request),
-            None => Err(fault(438, "foreign or expired spreadsheet object")),
+            None => Err(OutsideRule::NotOurObject.refuse()),
         }
     }
     fn dispatch_invoke_dynamic_variant_with_writebacks(
@@ -871,7 +863,7 @@ impl ComHal for SpreadsheetHost {
     fn unsubscribe_event_variant(&self, subscription: ComSubscriptionToken) -> HalResult<Variant> {
         match &self.com {
             Some(com) => com.com().unsubscribe_event_variant(subscription),
-            None => Err(fault(438, "events are unavailable")),
+            None => Err(OutsideRule::NoOutsideEvents.refuse()),
         }
     }
     fn event_callback_variant(
@@ -881,13 +873,13 @@ impl ComHal for SpreadsheetHost {
     ) -> HalResult<Variant> {
         match &self.com {
             Some(com) => com.com().event_callback_variant(callback, index),
-            None => Err(fault(438, "events are unavailable")),
+            None => Err(OutsideRule::NoOutsideEvents.refuse()),
         }
     }
     fn release_event_callback_variant(&self, callback: ComCallbackToken) -> HalResult<Variant> {
         match &self.com {
             Some(com) => com.com().release_event_callback_variant(callback),
-            None => Err(fault(438, "events are unavailable")),
+            None => Err(OutsideRule::NoOutsideEvents.refuse()),
         }
     }
     fn com_dispatch_transport_counts(&self) -> (u64, u64) {
@@ -908,10 +900,7 @@ impl ComHal for SpreadsheetHost {
         {
             return Ok(host_obj);
         }
-        Err(fault(
-            429,
-            "only an admitted DNA object can enter a typed activation",
-        ))
+        Err(OutsideRule::NotATypedReceiver.refuse())
     }
     fn invoke_early_bound(
         &self,
@@ -976,7 +965,7 @@ impl ComHal for SpreadsheetHost {
                 .map(calcvba_runtime::RuntimeCallResult::value)
                 .map_err(typed_fault_to_hal);
         }
-        Err(fault(438, "foreign or expired spreadsheet object"))
+        Err(OutsideRule::NotOurObject.refuse())
     }
 
     fn app_object_variant(&self, name: Variant) -> HalResult<Variant> {
@@ -1018,7 +1007,7 @@ impl ComHal for SpreadsheetHost {
             Some(com) => com.com().create_object_variant(name),
             // Excel's error for a class the machine does not have. A types-only library
             // (PORTABLE_EXECUTION.md 5.2, dc-9brxh) compiles and has no classes to make.
-            None => Err(fault(429, "this platform has no such class")),
+            None => Err(OutsideRule::NoSuchClass.refuse()),
         }
     }
     // Calls and loops go to CalcVBA's own route for an outside object, with the arguments as the
@@ -1067,7 +1056,7 @@ impl ComHal for SpreadsheetHost {
             return com.describe_object(object);
         }
         if !self.owns(&object) {
-            return Err(fault(438, "foreign or expired spreadsheet object"));
+            return Err(OutsideRule::NotOurObject.refuse());
         }
         Ok(Some(ComObjectDescriptor {
             object,
@@ -1103,7 +1092,7 @@ impl ComHal for SpreadsheetHost {
         if let Some(name) = projection::object_type_name(&object) {
             return Ok(Some(name));
         }
-        Err(fault(438, "foreign or expired spreadsheet object"))
+        Err(OutsideRule::NotOurObject.refuse())
     }
     fn dispatch_invoke_dynamic_variant(&self, request: &DynamicCallRequest) -> HalResult<Variant> {
         if let Some(com) = self.foreign(&request.object) {
@@ -1158,7 +1147,7 @@ impl ComHal for SpreadsheetHost {
                 .map_err(typed_fault_to_hal)?;
             return collection.invoke_hal(name, kind, &request.args).map_err(typed_fault_to_hal);
         }
-        Err(fault(438, "foreign or expired spreadsheet object"))
+        Err(OutsideRule::NotOurObject.refuse())
     }
     fn advise_events(
         &self,
@@ -1200,13 +1189,13 @@ impl ComHal for SpreadsheetHost {
     ) -> HalResult<ComSubscriptionToken> {
         match &self.com {
             Some(com) => com.com().event_callback_subscription(callback),
-            None => Err(fault(438, "events are unavailable")),
+            None => Err(OutsideRule::NoOutsideEvents.refuse()),
         }
     }
     fn event_callback_arity(&self, callback: ComCallbackToken) -> HalResult<usize> {
         match &self.com {
             Some(com) => com.com().event_callback_arity(callback),
-            None => Err(fault(438, "events are unavailable")),
+            None => Err(OutsideRule::NoOutsideEvents.refuse()),
         }
     }
     fn resolve_typelib_reference(
@@ -1215,7 +1204,7 @@ impl ComHal for SpreadsheetHost {
     ) -> HalResult<TypeLibResolvedIdentity> {
         match &self.com {
             Some(com) => com.com().resolve_typelib_reference(request),
-            None => Err(fault(438, "external type libraries are unavailable")),
+            None => Err(OutsideRule::NoTypeLibrary.refuse()),
         }
     }
     fn load_typelib_metadata(
@@ -1224,7 +1213,7 @@ impl ComHal for SpreadsheetHost {
     ) -> HalResult<TypeLibMetadataBlob> {
         match &self.com {
             Some(com) => com.com().load_typelib_metadata(identity),
-            None => Err(fault(438, "external type libraries are unavailable")),
+            None => Err(OutsideRule::NoTypeLibrary.refuse()),
         }
     }
     fn invalidate_typelib_cache(

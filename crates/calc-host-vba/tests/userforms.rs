@@ -905,3 +905,48 @@ fn dc_3ir9d_a_control_source_takes_the_text_when_the_focus_leaves() {
         )
     );
 }
+
+/// The `Load` and `Unload` statements outside the form's code: QueryClose can keep the form.
+const LOAD_CODE: &str = r#"Attribute VB_PredeclaredId = True
+Private Sub Note(ByVal what As String)
+    Dim cell As Object
+    Set cell = ThisWorkbook.Worksheets(1).Range("A1")
+    cell.Value2 = cell.Value2 & what & " "
+End Sub
+Private Sub UserForm_Initialize()
+    Note "Initialize"
+End Sub
+Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)
+    Note "QueryClose" & CloseMode
+    If NameBox.Text = "keep" Then Cancel = True
+End Sub
+Private Sub UserForm_Terminate()
+    Note "Terminate"
+End Sub
+"#;
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_macro_loads_and_unloads_a_form_it_never_shows() {
+    let modules = [
+        ModuleSource { name: "OrderForm".into(), target: ModuleTarget::Form, source: LOAD_CODE.into() },
+        ModuleSource {
+            name: "Module1".into(),
+            target: ModuleTarget::Standard,
+            source: "Public Sub Go()\n    Load OrderForm\n    OrderForm.NameBox.Text = \"keep\"\n    Unload OrderForm\n    With ThisWorkbook.Worksheets(1).Range(\"A1\")\n        .Value2 = .Value2 & OrderForm.NameBox.Text & \" \"\n    End With\n    OrderForm.NameBox.Text = \"go\"\n    Unload OrderForm\n    Dim text As String\n    text = OrderForm.NameBox.Text\n    With ThisWorkbook.Worksheets(1).Range(\"A1\")\n        .Value2 = .Value2 & \"[\" & text & \"]\"\n    End With\nEnd Sub\n".into(),
+        },
+    ];
+    let mut session = opened();
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime);
+    let designs = BTreeMap::from([("OrderForm".to_owned(), order_form())]);
+    let project = calc_host_vba::prepare_with_forms(
+        &placement, session.host(), "Load.xlsm", &modules, &designs, 1_000_000, Some(calc_vba::Backend::Interpreter),
+    )
+    .unwrap();
+    project.clone().install(&mut session);
+    let record = project.run_procedure(&mut session, "Module1.Go", &[]);
+    assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{:?} {:?}", record.outcome, cell(&session, 1));
+    let expected = "Initialize QueryClose1 keep QueryClose1 Terminate Initialize []";
+    assert_eq!(cell(&session, 1).as_deref(), Some(expected));
+}
