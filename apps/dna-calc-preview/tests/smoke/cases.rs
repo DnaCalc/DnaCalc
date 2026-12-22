@@ -20527,15 +20527,66 @@ pub(crate) const PREVIEW_LATENCY_CASES: &[Case] = &[
             Check::Absent("[data-cell=D6]:is(.dna-font-italic,.dna-font-underline,.dna-font-strike)"),
         ],
     },
+    // dc-kiafv: every reply on this page arrives 300 ms late, so each commit and redraw below is
+    // still under way while the following keys arrive. Nothing waits between the cells.
+    Case {
+        name: "Classic keeps every key of a burst while commits and redraws are slow",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "1\u{e007}2\u{e007}=a1+a2\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "3")),
+            Action::Wait(Check::Value("name-box", "A4")),
+            Action::Wait(Check::Text("mode", "Ready")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", "1"),
+            Check::Text("[data-cell=A2]", "2"),
+            Check::Text("[data-cell=A3]", "3"),
+            Check::Text("[data-cell=A4]", ""),
+            Check::Js("three entries, nothing else", "__dnaProbe().stamp.model === 3 && __dnaProbe().draft === null"),
+        ],
+    },
+    Case {
+        name: "Classic keeps every key typed at 30 keys a second while commits and redraws are slow",
+        actions: &[
+            Action::Click("[data-cell=C1]"),
+            Action::Typed("1\u{e007}2\u{e007}=c1+c2\u{e007}", 33),
+            Action::Wait(Check::Text("[data-cell=C3]", "3")),
+            Action::Wait(Check::Value("name-box", "C4")),
+            Action::Wait(Check::Text("mode", "Ready")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=C1]", "1"),
+            Check::Text("[data-cell=C2]", "2"),
+            Check::Text("[data-cell=C3]", "3"),
+            Check::Text("[data-cell=C4]", ""),
+            Check::Text("[data-cell=A4]", ""),
+            Check::Js("three more entries", "__dnaProbe().stamp.model === 6 && __dnaProbe().draft === null"),
+        ],
+    },
 ];
 
-pub(crate) const PREVIEW_LATENCY_GROUPS: &[CaseGroup] = &[CaseGroup {
-    name: "classic-type-ahead",
-    start: 0,
-    end: PREVIEW_LATENCY_CASES.len(),
-    core: 0,
-    setup: &[],
-}];
+/// The slow-typing cases at the end of the latency suite.
+const SLOW_TYPING: usize = PREVIEW_LATENCY_CASES.len() - 2;
+
+pub(crate) const PREVIEW_LATENCY_GROUPS: &[CaseGroup] = &[
+    CaseGroup {
+        name: "classic-type-ahead",
+        start: 0,
+        end: SLOW_TYPING,
+        core: 0,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-typing-slow",
+        start: SLOW_TYPING,
+        end: PREVIEW_LATENCY_CASES.len(),
+        core: 2,
+        setup: &[],
+    },
+];
 
 const fn dialog_single_case(name: &'static str, offset: usize) -> CaseGroup {
     CaseGroup { name, start: DIALOGS + offset, end: DIALOGS + offset + 1, core: 1, setup: &[] }
