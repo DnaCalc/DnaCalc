@@ -4318,6 +4318,32 @@ fn app_saves_native_scenario_reviews_replay_and_undoes_it_once() {
     assert_eq!(page.shown(at(1)), "4");
 }
 
+/// Native-only: reads the page declaration back through the real workbook service.
+#[test]
+fn dc_54zkh__a_cell_offered_in_the_rail_is_added_without_selecting_it() {
+    let page = Page::open();
+    let session = page.session;
+    let run = |command, args| {
+        session.run(&dna_kit::Invocation { command: dna_kit::commands::CommandId::new(command), args }).unwrap();
+        page.settle();
+    };
+    run("view.forms", serde_json::Value::Null);
+    run("forms.create", serde_json::Value::Null);
+    let active = session.active();
+    let model = session.stamp().unwrap().model;
+    run("forms.add-cell", serde_json::json!({ "at": page.at(2, 1), "label": "Count" }));
+    run("forms.add-cell", serde_json::json!({ "at": page.at(3, 1), "output": true }));
+    assert_eq!(session.active(), active);
+    assert_eq!(session.stamp().unwrap().model, model);
+    let Live::Ready(part) = session.view_part() else { panic!("expected the App declaration") };
+    let document: calc_skin::Page = serde_json::from_value(part.body.documents[0].body.clone()).unwrap();
+    let mut parts = Vec::new();
+    document.root.for_each_part(&mut |_, component, bind| {
+        parts.push((component.to_owned(), bind["value"].address.clone()));
+    });
+    assert_eq!(parts, [("input".to_owned(), "Sheet1!A2".to_owned()), ("value".to_owned(), "Sheet1!A3".to_owned())]);
+}
+
 /// Native-only: this exercises the App command table without a browser print carrier.
 #[test]
 fn app_print_key_opens_the_executive_summary_and_escape_closes_it() {
@@ -6644,10 +6670,9 @@ fn dc_asxai__the_key_path_the_ribbon_place_and_the_chord_reach_one_bold_and_show
     let page = Page::open();
     let session = page.session;
     let profile = RibbonProfile::excel();
-    // Every command the profile names is registered in this window, with the arguments it supplies. The one
-    // exception is Evaluate Formula: this test page installs no Formula Explorer, and the check says so.
+    // Every command the profile names is registered in this window, with the arguments it supplies.
     let faults: Vec<String> = session.ribbon_faults(profile).iter().map(ToString::to_string).collect();
-    assert_eq!(faults, ["nodes.dna:explorer.dock.command · dna:explorer.dock · command explorer.dock is not available"]);
+    assert_eq!(faults, Vec::<String>::new());
     // A definition's state binding is the command's own.
     let table = session.command_descriptors();
     for (id, def) in &profile.nodes {

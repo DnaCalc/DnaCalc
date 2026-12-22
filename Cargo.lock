@@ -2072,6 +2072,7 @@ dependencies = [
  "dna-grid",
  "dna-kit",
  "leptos",
+ "serde",
  "serde_json",
 ]
 
