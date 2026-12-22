@@ -1,0 +1,24 @@
+# The twenty corpus workbooks timed by the engine campaign (dc-tfm6e, dc-zf3n3) and the scorecard (dc-f4ueu).
+# Hashes, not files: the workbooks stay in the corpus. edit is the --edit cell: of the typed numbers tried, the one that reaches most formulas.
+# How they were chosen: docs/architecture/review-2026-12-engine/README.md
+sha256	source	name	formulas	edit	why
+f3635a64e583a9031ec0ed9aea636709cc6117f3719e9a29d1174917aa3da0ae	Ofgem	Default-tariff-cap-level-v1.31.xlsx	165810	3h OC !E8	largest; 700 distinct formulas filled down; SUM and AVERAGE
+5a7277ca7af148d1b918d87a29fab5fa9100e8764a88b9042d7969b7dbe1a6f8	Ofgem	Annex-9-Levelisation-allowance-methodology-and-levelised-cap-levels-v1.11.xlsx	32880	1c Consumption adjusted levels!C9	68 distinct formulas; IF, IFERROR and MATCH
+1f75eb46e93e54b486542025de142abd2d036255d8c9c1effa34b4a624ff06e5	Ofgem	Annex-4-policy-cost-allowance-methodology-v1.25.xlsx	10582	3i New FIT methodology!B56	SUMIF and SUMIFS, 3,252 calls
+dda087e56e3fe91a0be96890fc847f77b6846659d9ddd51db0b9aba0f1af5367	enron	joe_parks__14526__Capacity_rates.xlsx	35423	Variable Rates - Sept!P5	plain arithmetic; 274 distinct formulas differ from another in one number
+a2d15b9eb7e28c9c8d0022eb66a6ec96969110771db9c3592703cdddc0a969b0	enron	vkaminski__40923__Nordic_VAR_Module.xlsx	26576	Control!D6	20,628 OFFSET calls, so dependencies are found while calculating
+2e93f9798698d79818b6a206968f1b8b0f5ca0ef87783aa2d22eedc685e658eb	enron	louise_kitchen__24174__customers.xlsx	23082	US GAS Rankings!G72	27,861 VLOOKUP calls, 24,019 of them exact over a few small tables
+6d4975640d35b69e7b8cb96adf5ddf9faf5e80d42e38dde71ef96a04e656a108	enron	chris_germany__2031__AppalPay200112.xlsx	20619	CGASVol!A18	16,897 VLOOKUP calls and 375 distinct formulas
+1d2ebf6d1326c402a7431d40e6107b5a6da7268a34a3415ba84466e4524a9f30	enron	phillip_allen__29437__Proforma.SeaBreeze.xlsx	3800	Sheet1!B4	property model; one input reaches 1,759 formulas; PMT, PPMT and IRR
+376eb1e0bd8e0fb3a5ea8144e3d3c71e4aaf7b37dc0d753bd8a46465bb4c9774	enron	benjamin_rogers__1035__Stock Performance Chart.xlsx	3175	ene!A98	the largest repeat of one range in the corpus, 453,156 cells, and growing ranges
+23f1109e1631afbfc77af3b2699b69eee9056642f505813881ce054372221ee5	enron	chris_germany__1823__Dec_Daily_EST.xlsx	3249	Dec Setup!V38	SUM and SUMIF over long columns
+758823b637b61f168fdf513f21ded5d32c6d0bf243cad9d5243217c6bd8d7bc5	enron	chris_stokley__3950__EES_Schedule_June1.xlsx	3441	3  Sunday!R13	505 distinct formulas, few filled down
+9eae99da0578bb95d2a8ae14b671f67ecfec72a23e3c8a45f42505b9816e43be	enron	monika_causholli__28173__Correlations.xlsx	2727	simplecorr!C31	CORREL, and LINEST as array formulas
+b53ebc422afa1395e595cc582d1c3ff3f0c060772f4cfcdcfb23cad13790fc7c	enron	larry_may__21650__Balance Sheet0721.xlsx	2768	BALANCE SHEET!C5	AVERAGE, MAX, MIN and DSUM
+04149b88948559c1f2d87a74b2a46fac8e2432ea3e72fc7fe5ec125897eea27f	enron	cooper_richey__4036__SNPI_AVE.xlsx	2240	SNPI_AVE!T301	AVERAGE, MAX, MIN and COUNT each over the same ranges
+084e46e73038c0b0a00a8c0a82444cdaf04ef2533bfb74b5595502e7e87cc92c	enron	mike_swerzbin__28058__Weekly Price Sheet 01 03 02.xlsx	2702	Term Prices!AA12	HLOOKUP, MATCH and EOMONTH
+cd8bdc3d3e0ed89352882b89acd3e8d2cb0a4b606a4dad4ada498542b3b4abab	enron	chris_germany__2319__2001tran02.xlsx	1522	East Capacity!I1	84 of 471 distinct formulas differ from another in one number
+1c341b73a4c6111bf6cf3280c179735b5840c120ad35e05d1638a30a0a38991e	enron	mary_fischer__25392__ClearSkypavout0302.xlsx	1377	0102!F86	small; many formulas differ from another in one number
+52e2f23f6c1bc18222ad7c023d4dccd0f74f8b15f16c9d6df0830b44fe9d28df	enron	benjamin_rogers__1225__SkyGen Capital Market 041200.xlsx	4887	Sheet1!M17	three what-if tables, 1,239 scenarios; no result in 1,407 s in a debug build of 9 December
+b64b5fbee688f0c2b9ab6875ea9913c9e0c523b3122664f32d5207b1f702e202	enron	drew_fossum__8884__14.2MM .xlsx	1850	Summary!C17	two small what-if tables, 6 scenarios
+c2f73ece863cc87016dad5b7d9eac5b2b713260b179e49681561a5c2084ad144	enron	vkaminski__40853__ModelingProject.xlsx	108691	7.1!F4	two what-if tables, 126 scenarios; random draws; one add-in call
