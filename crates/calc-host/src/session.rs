@@ -2528,6 +2528,7 @@ impl HostSession {
                     | CellEdit::DefaultRowHeight { .. }
                     | CellEdit::Axis(_)
                     | CellEdit::PageSetup { .. }
+                    | CellEdit::TabColor { .. }
                     | CellEdit::FrozenPanes { .. }
                     | CellEdit::PaneLayout { .. }
                     | CellEdit::Charts { .. }

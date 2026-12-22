@@ -74,6 +74,8 @@ pub enum SheetChange {
     Show,
     /// Set the worksheet's visibility, including very hidden (`Worksheet.Visible`, dc-oxh8w.47).
     SetVisibility(SheetVisibility),
+    /// Set the color of the sheet's tab; `None` is No Color.
+    SetTabColor(Option<calc_doc_model::StyleColor>),
 }
 
 /// Edit to a worksheet's conditional formatting rules.
@@ -1575,6 +1577,13 @@ fn sheet_edits(
             sheet: require()?,
             visibility,
         },
+        C::SetTabColor(color) => {
+            let sheet = require()?;
+            if model.definitions().tab_color(sheet) == color.as_ref() {
+                return Ok(Vec::new());
+            }
+            return Ok(vec![CellEdit::TabColor { sheet, color }]);
+        }
         C::Hide | C::Show => {
             let sheet = require()?;
             if model.sheet_by_id(sheet).unwrap().visibility() == SheetVisibility::VeryHidden {

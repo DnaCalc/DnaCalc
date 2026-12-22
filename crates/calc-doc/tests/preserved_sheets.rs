@@ -14,7 +14,7 @@ mod cdoc_m1_1_support;
 use calc_doc::model::value::{CellKey, ExcelText, IdAllocator, SheetId};
 use calc_doc::model::{
     CellInput, FormulaRewriter, FormulaText, ModelRoot, NameScope, OpBatch, SheetEdit, SheetName,
-    StructuralChange, WorkbookOp,
+    StructuralChange, StyleColor, WorkbookOp,
 };
 use calc_doc::{SavePolicy, SaveRefusal, prepare_save, prepare_sheet_edit};
 use cdoc_m1_1_support::d1::{at, edited, load, number, part, part_text, replace_part, save_model, save_untouched, sheet};
@@ -227,4 +227,39 @@ fn preserved_sheets__renaming_or_removing_a_chart_precedent_refuses_save() {
             })
         ));
     }
+}
+
+/// dc-e0v7r.2: a chart sheet's and a dialog sheet's tab take a color as a worksheet's does, and the rest of the
+/// part keeps its bytes.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_e0v7r_2__every_kind_of_tab_takes_a_color_and_gives_it_back() {
+    let loaded = load(XLSX);
+    let theme = StyleColor { theme: Some("5".into()), tint: Some("-0.25".into()), ..Default::default() };
+    let names = ["Data", "Chart1", "Dialog1"];
+    let paint = |loaded: &calc_doc::LoadedWorkbook, color: Option<StyleColor>| {
+        edited(loaded, names.map(|name| WorkbookOp::SetTabColor { sheet: sheet(loaded, name), color: color.clone() }).into())
+    };
+    let bytes = save_model(&loaded, &paint(&loaded, Some(theme.clone()))).0;
+    let data = loaded.sheet(sheet(&loaded, "Data")).unwrap().part().name().to_owned();
+    for part_name in [data.as_str(), CHART_PART, DIALOG_PART] {
+        let text = part_text(&bytes, part_name);
+        assert!(text.contains(r#"<sheetPr><tabColor theme="5" tint="-0.25"/></sheetPr>"#), "{text}");
+        assert_eq!(text.replace(r#"<sheetPr><tabColor theme="5" tint="-0.25"/></sheetPr>"#, ""), part_text(XLSX, part_name));
+    }
+    let colored = load(&bytes);
+    for name in names {
+        assert_eq!(colored.model().definitions().tab_color(sheet(&colored, name)), Some(&theme), "{name}");
+    }
+    assert_eq!(colored.model().definitions().tab_color(sheet(&colored, "After")), None);
+
+    // Another color takes the place of every attribute of the old one, and No Color takes the element out.
+    let red = StyleColor { rgb: Some("FFFF0000".into()), ..Default::default() };
+    let again = save_model(&colored, &paint(&colored, Some(red))).0;
+    assert!(part_text(&again, CHART_PART).contains(r#"<tabColor rgb="FFFF0000"/>"#), "{}", part_text(&again, CHART_PART));
+    let bare = save_model(&colored, &paint(&colored, None)).0;
+    for part_name in [data.as_str(), CHART_PART, DIALOG_PART] {
+        assert!(!part_text(&bare, part_name).contains("tabColor"), "{part_name}");
+    }
+    assert_eq!(load(&bare).model().definitions().tab_colors().count(), 0);
 }

@@ -232,6 +232,7 @@ fn touched(edits: &[CellEdit]) -> Vec<GridArea> {
             | CellEdit::Controls { .. }
             | CellEdit::Sparklines { .. }
             | CellEdit::PageSetup { .. }
+            | CellEdit::TabColor { .. }
             | CellEdit::Layout(_)
             | CellEdit::View(_)
             | CellEdit::ReviewLinks { .. }
@@ -421,6 +422,17 @@ pub(crate) fn inverse(
             inverse.push(CellEdit::PageSetup {
                 sheet: *sheet,
                 setup: definitions.page_setup(*sheet),
+            });
+        }
+    }
+    let mut colored = BTreeSet::new();
+    for edit in edits {
+        if let CellEdit::TabColor { sheet, .. } = edit
+            && colored.insert(*sheet)
+        {
+            inverse.push(CellEdit::TabColor {
+                sheet: *sheet,
+                color: definitions.tab_color(*sheet).cloned(),
             });
         }
     }

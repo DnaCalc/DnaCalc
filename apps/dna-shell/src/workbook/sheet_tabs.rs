@@ -38,6 +38,17 @@ impl Default for SheetTabs {
     }
 }
 
+/// Whether dark or light text reads better on `rgb`, by the WCAG contrast of black and white on it.
+fn ink(rgb: &str) -> &'static str {
+    let channel = |at: usize| {
+        let part = rgb.get(at..at + 2).and_then(|part| u8::from_str_radix(part, 16).ok()).unwrap_or(255);
+        let part = f64::from(part) / 255.0;
+        if part <= 0.04045 { part / 12.92 } else { ((part + 0.055) / 1.055).powf(2.4) }
+    };
+    let light = 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
+    if light > 0.179 { "dark" } else { "light" }
+}
+
 pub fn sheet_tabs(session: Session, options: SheetTabs) -> impl IntoView {
     let formula_bar = session.local::<dna_kit::formula_bar::FormulaBar>();
     let sheet_rename = session.local::<sheet_rename::SheetRename>();
@@ -64,6 +75,7 @@ pub fn sheet_tabs(session: Session, options: SheetTabs) -> impl IntoView {
                     }
                 };
                 let select_keyboard_tab = select_context_tab.clone();
+                let color = entry.tab_color.as_ref().map(|tab| tab.rgb.clone());
                 let renaming = move || sheet_rename.showing(session, id);
                 let badges = Memo::new(move |_| {
                     if !options.badges || sheet() == Some(id) { Vec::new() } else { formula_bar.reference_badges(id) }
@@ -79,6 +91,8 @@ pub fn sheet_tabs(session: Session, options: SheetTabs) -> impl IntoView {
                             (options.context_menu && context.view.0 == "classic" && !context.read_only).then_some("menu")
                         }
                         data-dnacalc=chart.then_some("chart-tab")
+                        data-tab-color=color.as_deref().map(ink)
+                        style:--dna-tab-color=color.as_ref().map(|rgb| format!("#{rgb}"))
                         disabled=move || chart && session.mode().editing()
                         data-point-span=move || reference_tabs.with(|tabs| tabs.contains(&id)).then_some("true")
                         data-grouped=move || session.selection().is_some_and(|s| s.grouped.contains(&id)).then_some("true")

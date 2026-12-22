@@ -33,6 +33,13 @@ pub enum CellEdit {
         /// The replacement page setup.
         setup: calc_doc_model::PageSetup,
     },
+    /// Set the color of the sheet's tab; `None` is No Color.
+    TabColor {
+        /// The sheet to edit.
+        sheet: calc_value::SheetId,
+        /// The color as the file states it.
+        color: Option<calc_doc_model::StyleColor>,
+    },
     /// Replace the worksheet’s chart collection.
     Charts {
         /// The worksheet to edit.
@@ -221,6 +228,10 @@ impl CellEdit {
             CellEdit::PageSetup { sheet, setup } => WorkbookOp::SetPageSetup {
                 sheet: *sheet,
                 setup: setup.clone(),
+            },
+            CellEdit::TabColor { sheet, color } => WorkbookOp::SetTabColor {
+                sheet: *sheet,
+                color: color.clone(),
             },
             CellEdit::Charts { sheet, charts } => WorkbookOp::SetCharts {
                 sheet: *sheet,
@@ -1157,6 +1168,22 @@ fn stage_slice<T>(
             host.loaded
                 .check_page_setup(*sheet, &host.model.definitions().page_setup(*sheet), setup)
                 .map_err(|e| CommandError::Document(EditError::SheetOperation(e.to_string())))?;
+        }
+        if let WorkbookOp::SetTabColor { sheet, .. } = op {
+            let refusal = if host.model.sheet_by_id(*sheet).is_none() {
+                Some("The sheet is unavailable")
+            } else if host.loaded.structure_protected() {
+                Some("Workbook structure is protected")
+            } else if host.sheet_edit_refused(*sheet) {
+                Some("The sheet is protected")
+            } else if host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet()) {
+                Some("The tab color of a macro sheet cannot be saved (dc-e0v7r.2)")
+            } else {
+                None
+            };
+            if let Some(reason) = refusal {
+                return Err(CommandError::Document(EditError::SheetOperation(reason.into())));
+            }
         }
         if let WorkbookOp::SetCharts { sheet, charts } = op {
             // A sheet added in this session has no loaded record; a save writes its drawing part too.

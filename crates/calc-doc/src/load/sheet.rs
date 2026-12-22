@@ -33,6 +33,7 @@ pub(super) struct Context<'a> {
 pub(super) struct SheetLoad {
     pub(super) pivots: super::pivot::SheetPivots,
     pub(super) page_setup: calc_doc_model::PageSetup,
+    pub(super) tab_color: Option<calc_doc_model::StyleColor>,
     pub(super) conditional_sources: Vec<calc_doc_model::ConditionalRuleSource>,
     pub(super) review: super::SheetReview,
     pub(super) protected: bool,
@@ -1153,6 +1154,7 @@ fn empty_load(source: Arc<SourcePart>) -> SheetLoad {
     SheetLoad {
         pivots: Default::default(),
         page_setup: Default::default(),
+        tab_color: None,
         conditional_sources: Vec::new(),
         review: Default::default(),
         protected: false,
@@ -1228,6 +1230,7 @@ pub(super) fn load_sheet(
         load: SheetLoad {
             pivots: Default::default(),
             page_setup: Default::default(),
+            tab_color: None,
             conditional_sources: Vec::new(),
             review: super::review::read(package, part, id),
             protected: false,
@@ -1408,6 +1411,7 @@ pub(super) fn load_sheet(
                     &mut events,
                     &element,
                     &mut sheet.load.page_setup,
+                    &mut sheet.load.tab_color,
                     !macro_sheet,
                 )?;
             }
@@ -1469,6 +1473,7 @@ pub(super) fn load_sheet(
                 &mut events,
                 &element,
                 &mut sheet.load.page_setup,
+                &mut sheet.load.tab_color,
                 !macro_sheet,
             )?,
             Some(XmlEvent::Text(text)) if text.trim().is_empty() => {}
