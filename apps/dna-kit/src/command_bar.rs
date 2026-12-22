@@ -716,7 +716,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                         }>
                         {node.choices.iter().map(|choice| {
                             let value = choice.value.clone();
-                            view! { <option selected=move || current().as_ref() == Some(&value)>{choice.label.clone()}</option> }
+                            view! { <option value=choice.label.clone() selected=move || current().as_ref() == Some(&value)>{choice.label.clone()}</option> }
                         }).collect_view()}
                     </select>
                 </label>

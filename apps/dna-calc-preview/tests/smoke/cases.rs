@@ -22825,10 +22825,55 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // U0.17 follow-up (dc-1vsn6.2, items 3 and 4): a list node picks a value for its command and shows the
+    // selection's value, and a cell draft is still there after a menu was opened and closed.
+    Case {
+        name: "A view's list node sets the font size it names, and a cell draft survives a menu opened and closed",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-command='studio.open']"),
+            Action::Into("skin-source", r#"{
+                "schema":"dna.view/1","id":"custom.listed","name":"Listed",
+                "stage":{"id":"main","block":"grid"},
+                "chrome":{"bridge":["name-box","formula-bar"],"status":["mode"],
+                    "menus":[{"id":"menu.view","kind":"menu","label":"View","mnemonic":"V","children":[
+                        {"id":"menu.view.bar","kind":"button","label":"Formula Bar","command":"shell.toggle-formula-bar"}
+                    ]}],
+                    "toolbars":[{"id":"fmt","label":"Format","items":[
+                        {"id":"fmt.size","kind":"list","label":"Size","command":"grid.font-size","choices":[
+                            {"label":"Small","value":9},{"label":"Large","value":18}
+                        ]}
+                    ]}]}
+            }"#),
+            Action::Click("[data-command='studio.try-on']"),
+            Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
+            Action::Wait(Check::Rendered("[data-node='fmt.size']", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Choose("[data-node='fmt.size']", "Large"),
+            Action::Wait(Check::Js("B2 is 18 point", "getComputedStyle(document.querySelector('[data-cell=B2]')).fontSize === '24px'")),
+            Action::Wait(Check::Value("[data-node='fmt.size']", "Large")),
+            Action::Choose("[data-node='fmt.size']", "Small"),
+            Action::Wait(Check::Js("B2 is 9 point", "getComputedStyle(document.querySelector('[data-cell=B2]')).fontSize === '12px'")),
+            // A draft, then the menu by mouse, then Escape.
+            Action::Click("[data-cell=B3]"),
+            Action::Keys("grid", "12"),
+            Action::Wait(Check::Value("formula-bar", "12")),
+            Action::Click("[data-node='menu.view']"),
+            Action::Wait(Check::Attr("[data-node='menu.view']", "aria-expanded", "true")),
+            Action::Keys("[data-node='menu.view']", "\u{e00c}"),
+            Action::Wait(Check::Attr("[data-node='menu.view']", "aria-expanded", "false")),
+            Action::Wait(Check::Value("formula-bar", "12")),
+            Action::Wait(Check::Text("mode", "Enter")),
+        ],
+        checks: &[
+            Check::Js("the draft is not in the workbook: two edits, both the font size", "__dnaProbe().stamp.model === 2"),
+            Check::Value("formula-bar", "12"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 594;
+const DIALOG_CASES: usize = 595;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -27354,4 +27399,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-default-width", 591),
     dialog_single_case("excel-settings-file", 592),
     dialog_single_case("classic-value-galleries", 593),
+    dialog_single_case("list-node-and-draft", 594),
 ];
