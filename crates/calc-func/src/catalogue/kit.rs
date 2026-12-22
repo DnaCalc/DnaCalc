@@ -194,10 +194,20 @@ pub(super) fn read_each<const N: usize>(
     arguments: &[CalcValue],
     admit: impl Fn(&CalcValue) -> Step<()>,
 ) -> Step<Read<N>> {
+    read_from(site, arguments, 0, admit)
+}
+
+/// [`read_each`] for the `N` arguments from `from` on.
+pub(super) fn read_from<const N: usize>(
+    site: &Site<'_>,
+    arguments: &[CalcValue],
+    from: usize,
+    admit: impl Fn(&CalcValue) -> Step<()>,
+) -> Step<Read<N>> {
     let mut found = [0.0; N];
-    for (index, slot) in found.iter_mut().enumerate() {
-        admit(&arguments[index])?;
-        *slot = num_as_stored(site, arguments, index)?;
+    for (offset, slot) in found.iter_mut().enumerate() {
+        admit(&arguments[from + offset])?;
+        *slot = num_as_stored(site, arguments, from + offset)?;
     }
     Ok(Read(found))
 }
