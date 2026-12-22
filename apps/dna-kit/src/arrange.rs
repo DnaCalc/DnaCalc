@@ -12,6 +12,7 @@ use leptos::prelude::*;
 
 use crate::{Registry, Session};
 
+pub mod editor;
 pub mod suggest;
 
 const NO_ARRANGEMENT: &str = "This window has no arrangement";
@@ -101,10 +102,18 @@ impl Held {
         self.resolve_as(session, self.trial.as_ref())
     }
 
+    fn given(&self) -> Option<&Deployment> {
+        self.deployment.as_ref().ok().and_then(Option::as_ref)
+    }
+
     /// What the window offers with the person's settings, or with a suggestion in their place.
     fn resolve_as(&self, session: Session, suggestion: Option<&Suggestion>) -> (WindowArrangement, Vec<Rc<Definition>>) {
+        self.resolve_with(session, suggestion.map(|suggestion| self.over(suggestion)))
+    }
+
+    /// The same with these settings in the place of the person's.
+    fn resolve_with(&self, session: Session, tried: Option<workspace::Workspace>) -> (WindowArrangement, Vec<Rc<Definition>>) {
         let opens = RefCell::default();
-        let tried = suggestion.map(|suggestion| self.over(suggestion));
         let arrangement = match &self.deployment {
             Err(reason) => workspace::refused(reason.clone()),
             Ok(deployment) => self.with_registered(session, &opens, |registered| {

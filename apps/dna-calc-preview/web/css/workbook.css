@@ -1374,3 +1374,13 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-bar-menu .dna-bar-separator { border-inline-start: 0; border-block-start: 1px solid var(--dna-ink-3); margin: 0.2rem 0; }
 .dna-bar-menu .dna-bar-menu { inset-block-start: 0; inset-inline-start: 100%; }
 .dna-bar-menu [data-kind="menu"] > .dna-bar-item::after { content: "▸"; margin-inline-start: 1rem; }
+
+/* Arrange views. */
+.dna-arrange { flex-basis: min(36rem, 55vw); overflow: auto; }
+.dna-arrange table { inline-size: 100%; border-collapse: collapse; }
+.dna-arrange :is(th, td) { padding: var(--dna-gap-1) var(--dna-gap-2); border-block-end: 1px solid var(--dna-line); text-align: start; }
+.dna-arrange td small { display: block; color: var(--dna-ink-2); }
+.dna-arrange td:nth-child(4) { white-space: nowrap; }
+.dna-arrange fieldset { display: flex; flex-wrap: wrap; gap: var(--dna-gap-2); margin-block: var(--dna-gap-2); border: 1px solid var(--dna-line); }
+.dna-arrange fieldset label { inline-size: 100%; }
+.dna-arrange-end { display: flex; gap: var(--dna-gap-2); margin-block-start: var(--dna-gap-2); }
