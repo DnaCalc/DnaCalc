@@ -9,7 +9,7 @@ use crate::spill::{Spill, SpillIndex};
 use calc_doc_model::{AuthoredRevision, CellInput, FileCached, ModelRoot};
 use calc_fml::{CalcEnvironment, CompiledPlan, FormulaInstance, PlanCache};
 use calc_value::{CellKey, GridArea, IdAllocator, NameId, NodeId, NumericMode, SheetId};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::hash::BuildHasherDefault;
 use std::sync::Arc;
@@ -418,6 +418,10 @@ pub struct EngineState {
     /// The numeric mode of the last recalculation that published; `None` before the first. Every
     /// node that is not pending was last calculated under it.
     pub(crate) published_mode: Option<NumericMode>,
+    /// Whether the last published calculation rounded each result to its cell's number format
+    /// (precision as displayed): a new format then needs the formula calculated again, since the
+    /// published number no longer holds the digits it would show (dc-c9oeh).
+    pub(crate) displayed_precision: bool,
     /// The bound nodes whose formulas call a volatile function; every recalculation calculates
     /// them.
     pub(crate) volatile: BTreeSet<NodeId>,
@@ -685,6 +689,7 @@ impl EngineState {
             last_tick: self.last_tick,
             generation: self.generation,
             published_mode: self.published_mode.clone(),
+            displayed_precision: self.displayed_precision,
             volatile: self.volatile.clone(),
             subtotal_cells: self.subtotal_cells.clone(),
             spills: self.spills.clone(),
@@ -871,6 +876,7 @@ impl EngineState {
             last_tick: 0,
             generation: 0,
             published_mode: None,
+            displayed_precision: false,
             entered: BTreeSet::new(),
             volatile: BTreeSet::new(),
             subtotal_cells: BTreeSet::new(),
@@ -949,10 +955,15 @@ impl EngineState {
         self.tables_deferred = deferred;
     }
 
-    /// Whether a recalculation would calculate anything: a pending node, other than a data
-    /// table's cell while tables are deferred ([`EngineState::set_tables_deferred`]).
+    /// Whether a recalculation of the workbook would calculate anything: a pending node or one
+    /// whose latest requirement no calculation has met, other than a data table's cell while
+    /// tables are deferred ([`EngineState::set_tables_deferred`]). An edit makes only its direct
+    /// readers pending and requires everything they reach, so a calculation of one sheet or range
+    /// can leave a cell outside it required and not pending (dc-ubtbx). What Excel reports as
+    /// Application.CalculationState is [`EngineState::needs_recalc_for_state`].
     pub fn needs_recalc(&self, inputs: &ModelRoot) -> bool {
-        self.pending.iter().chain(&self.range_redemand).any(|node| {
+        let required = self.contract.demanded.iter();
+        self.pending.iter().chain(required).chain(&self.range_redemand).any(|node| {
             !(self.tables_deferred
                 && self.node(*node).is_some_and(|record| {
                     crate::data_table::is_table_cell(inputs, record.anchor())
@@ -1441,6 +1452,11 @@ impl EngineState {
         state.workbook_facts = self.workbook_facts.clone();
         state.random_seed = self.random_seed;
         state.tables_deferred = self.tables_deferred;
+        // The host sets these once, not before each calculation (dc-gxxk3).
+        state.threads = self.threads;
+        state.parallel_minimum = self.parallel_minimum;
+        state.closure_edge_limit = self.closure_edge_limit;
+        state.trace_nodes = self.trace_nodes;
         let nodes = state.by_anchor.values().copied().collect();
         state.contract.inherit_identity(&self.contract, nodes);
         state
@@ -1656,7 +1672,10 @@ impl EngineState {
         self.pending = nodes.into_iter().collect();
     }
 
-    /// Replaces the dynamic prerequisites of a live node and files them in the graph.
+    /// Replaces the dynamic prerequisites of a live node and files them in the graph. The index
+    /// holds one edge for a cell or an area however many reasons the node has to read it, so an
+    /// edge goes only when neither the placed references nor the new dynamic ones need it
+    /// (dc-s9rw2): the index is always the union of the two lists.
     pub(crate) fn set_dynamic(&mut self, node: NodeId, dynamic: Vec<Prerequisite>) {
         if let Some(record) = self
             .nodes
@@ -1670,7 +1689,9 @@ impl EngineState {
                 return;
             }
             let old = std::mem::replace(&mut record.dynamic, dynamic);
-            self.index.remove(node, &old);
+            let placed = record.prerequisites.as_deref().unwrap_or_default();
+            self.index
+                .remove(node, &no_longer_read(old, [placed, &record.dynamic]));
             self.index.insert(node, &record.dynamic);
         }
     }
@@ -1722,7 +1743,10 @@ impl EngineState {
             .filter(|record| record.id == node)
             .ok_or(PrerequisiteError::UnknownNode(node))?;
         if let Some(old) = record.prerequisites.take() {
-            self.index.remove(node, &old);
+            self.index.remove(
+                node,
+                &no_longer_read(old, [&prerequisites, &record.dynamic]),
+            );
         }
         self.index.insert(node, &prerequisites);
         record.prerequisites = Some(prerequisites);
@@ -2034,6 +2058,18 @@ impl EngineState {
     }
 }
 
+/// The prerequisites of `old` that none of the lists `still` holds: the edges to take out of the
+/// index when `old` is replaced.
+fn no_longer_read(mut old: Vec<Prerequisite>, still: [&[Prerequisite]; 2]) -> Vec<Prerequisite> {
+    if old.len().saturating_mul(still[0].len() + still[1].len()) <= 1024 {
+        old.retain(|edge| !still.iter().any(|list| list.contains(edge)));
+    } else {
+        let still: HashSet<Prerequisite> = still.into_iter().flatten().copied().collect();
+        old.retain(|edge| !still.contains(edge));
+    }
+    old
+}
+
 /// Issues a node ID. [`IdAllocator::issue`] refuses only when every one of its `u32::MAX` slots is
 /// live or retired: about four billion formulas held at once, or every slot issued about four
 /// billion times. Like a collection's capacity overflow, that panics instead of returning a
@@ -2045,6 +2081,112 @@ pub(crate) fn issue_node_id(ids: &mut IdAllocator<NodeId>) -> NodeId {
 #[cfg(test)]
 mod binding_tests {
     use super::*;
+
+    /// dc-gxxk3: a rebuilt state keeps every setting a host makes once.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_rebuilt_state_keeps_the_hosts_settings() {
+        let root = ModelRoot::new(AuthoredRevision::new(0), vec![]).unwrap();
+        let mut state = EngineState::new(&root);
+        state.set_threads(3);
+        state.set_parallel_minimum(7, 5);
+        state.set_closure_edge_limit(11);
+        state.set_node_tracing(true);
+        state.set_tables_deferred(true);
+        for rebuilt in [
+            state.rebuilt(&root),
+            state.rebuilt_holding_results(&root, &|at| Some(at)),
+        ] {
+            assert_eq!(rebuilt.threads, 3);
+            assert_eq!(rebuilt.parallel_minimum, state.parallel_minimum);
+            assert_eq!(rebuilt.closure_edge_limit, 11);
+            assert!(rebuilt.trace_nodes && rebuilt.tables_deferred);
+        }
+    }
+
+    /// dc-s9rw2: whatever order a node's placed and dynamic prerequisites are replaced in, the
+    /// reverse index finds the readers a scan of both lists finds. The areas are equal, partly
+    /// overlapping, nested and one cell wide, so one cell is read for several reasons at once.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_index_is_the_union_of_placed_and_dynamic_prerequisites() {
+        use crate::graph::{AxisInterval, SheetSpan};
+        use calc_doc_model::{Axis, CellInput, FormulaText, SheetEntry, SheetKey, SheetName};
+        use calc_value::{ExcelText, GridArea};
+        let excel = ExcelText::from_interop_assignment;
+        let mut ids = IdAllocator::<SheetId>::new();
+        let sheets: Vec<SheetId> = (0..2).map(|_| ids.issue().unwrap()).collect();
+        let s = sheets[0];
+        let entries = sheets.iter().zip(1u32..).map(|(id, key)| {
+            let name = SheetName::new(excel(&format!("Sheet{key}"))).unwrap();
+            let visible = calc_doc_model::SheetVisibility::Visible;
+            SheetEntry::new(*id, SheetKey::new(key), name, visible)
+        });
+        let at = |row, column| CellKey::new(s, row, column).unwrap();
+        let formula = CellInput::Formula(FormulaText::new(excel("1")).unwrap());
+        let root = ModelRoot::with_definitions(
+            AuthoredRevision::new(0),
+            entries.collect(),
+            vec![(at(9, 9), formula.clone()), (at(9, 10), formula)],
+            Default::default(),
+            calc_doc_model::Definitions::new(vec![], vec![], vec![], []),
+        )
+        .unwrap();
+        let area =
+            |top, left, bottom, right| GridArea::new(at(top, left), at(bottom, right)).unwrap();
+        let choices = [
+            Prerequisite::Cell(at(2, 1)),
+            Prerequisite::Area(area(2, 1, 2, 1)),
+            Prerequisite::Area(area(2, 1, 3, 1)),
+            Prerequisite::Area(area(1, 1, 3, 2)),
+            Prerequisite::Area(area(3, 1, 5, 3)),
+            Prerequisite::Cell(at(3, 3)),
+            Prerequisite::AxisValue(AxisInterval::new(s, Axis::Rows, 2, 3).unwrap()),
+            Prerequisite::AxisValue(AxisInterval::new(s, Axis::Columns, 1, 2).unwrap()),
+            Prerequisite::SheetSpan(SheetSpan::new(area(2, 1, 3, 1), sheets[1])),
+        ];
+        let mut state = EngineState::new(&root);
+        let nodes: Vec<NodeId> = state.nodes().map(FormulaNode::id).collect();
+        assert_eq!(nodes.len(), 2);
+        let mut draw = 0x2545_f491_4f6c_dd1du64;
+        for step in 0..600 {
+            draw ^= draw << 13;
+            draw ^= draw >> 7;
+            draw ^= draw << 17;
+            let node = nodes[(draw & 1) as usize];
+            let list: Vec<Prerequisite> = choices
+                .iter()
+                .enumerate()
+                .filter(|(bit, _)| (draw >> (8 + 2 * bit)) & 3 == 0)
+                .map(|(_, edge)| *edge)
+                .collect();
+            match (draw >> 1) & 7 {
+                0 => state.unbind_node(node),
+                1..=3 => state.set_prerequisites(&root, node, list).unwrap(),
+                _ => state.set_dynamic(node, list),
+            }
+            for row in 1..=6 {
+                for column in 1..=4 {
+                    let cell = at(row, column);
+                    let mut scanned: Vec<CellKey> = state
+                        .nodes()
+                        .filter(|node| {
+                            let placed = node.prerequisites().unwrap_or_default();
+                            let mut reads = placed.iter().chain(node.dynamic_prerequisites());
+                            reads.any(|edge| edge.covers(cell))
+                        })
+                        .map(FormulaNode::anchor)
+                        .collect();
+                    scanned.sort();
+                    assert_eq!(
+                        state.dependents_at(&root, cell),
+                        scanned,
+                        "step {step} {cell:?}"
+                    );
+                }
+            }
+        }
+    }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

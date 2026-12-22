@@ -1,15 +1,14 @@
-use crate::ported::excel_numeric::{excel_expm1_spilled, excel_x87_add, excel_x87_div};
+use crate::ported::excel_numeric::{excel_expm1_spilled, excel_x87_add, excel_x87_div, excel_x87_sub};
 
 pub fn tanh_kernel(n: f64) -> f64 {
     // For small arguments the denominator uses the same stored expm1 pair as SINH
     // (Excel 16.0.20625, dc-j9k.79). The public COSH uses an EXP pair instead.
-    let denominator = if n.abs() < 1.0 {
-        let sum = excel_x87_add(excel_expm1_spilled(n), excel_expm1_spilled(-n));
-        excel_x87_add(sum, 2.0) / 2.0
-    } else {
-        crate::ported::cosh::cosh_kernel(n)
-    };
-    excel_x87_div(crate::ported::sinh::sinh_kernel(n), denominator)
+    if n.abs() < 1.0 {
+        let (up, down) = (excel_expm1_spilled(n), excel_expm1_spilled(-n));
+        let cosh = excel_x87_add(excel_x87_add(up, down), 2.0) / 2.0;
+        return excel_x87_div(excel_x87_sub(up, down) / 2.0, cosh);
+    }
+    excel_x87_div(crate::ported::sinh::sinh_kernel(n), crate::ported::cosh::cosh_kernel(n))
 }
 
 #[cfg(test)]

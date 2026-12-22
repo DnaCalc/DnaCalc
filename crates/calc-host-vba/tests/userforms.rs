@@ -403,6 +403,12 @@ End Sub
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_3ir9d_the_close_box_and_unload_me_end_the_form_and_hide_keeps_it() {
+    the_close_box_and_unload_me_end_the_form_and_hide_keeps_it(calc_vba::Backend::Interpreter);
+    #[cfg(not(target_arch = "wasm32"))]
+    the_close_box_and_unload_me_end_the_form_and_hide_keeps_it(calc_vba::Backend::Jit);
+}
+
+fn the_close_box_and_unload_me_end_the_form_and_hide_keeps_it(backend: calc_vba::Backend) {
     let modules = [
         ModuleSource { name: "OrderForm".into(), target: ModuleTarget::Form, source: LIFE_CODE.into() },
         ModuleSource {
@@ -433,7 +439,7 @@ fn dc_3ir9d_the_close_box_and_unload_me_end_the_form_and_hide_keeps_it() {
     let placement = calc_host_vba::Placement::new_book_in(&runtime);
     let designs = BTreeMap::from([("OrderForm".to_owned(), order_form())]);
     let project = calc_host_vba::prepare_with_forms(
-        &placement, session.host(), "Life.xlsm", &modules, &designs, 1_000_000, Some(calc_vba::Backend::Interpreter),
+        &placement, session.host(), "Life.xlsm", &modules, &designs, 1_000_000, Some(backend),
     )
     .unwrap();
     project.clone().install(&mut session);
@@ -790,6 +796,12 @@ End Sub
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_3ir9d_a_handler_goes_on_with_the_form_it_unloaded() {
+    a_handler_goes_on_with_the_form_it_unloaded(calc_vba::Backend::Interpreter);
+    #[cfg(not(target_arch = "wasm32"))]
+    a_handler_goes_on_with_the_form_it_unloaded(calc_vba::Backend::Jit);
+}
+
+fn a_handler_goes_on_with_the_form_it_unloaded(backend: calc_vba::Backend) {
     let modules = [
         ModuleSource { name: "OrderForm".into(), target: ModuleTarget::Form, source: DEAD_CODE.into() },
         ModuleSource {
@@ -806,7 +818,7 @@ fn dc_3ir9d_a_handler_goes_on_with_the_form_it_unloaded() {
     let placement = calc_host_vba::Placement::new_book_in(&runtime);
     let designs = BTreeMap::from([("OrderForm".to_owned(), order_form())]);
     let project = calc_host_vba::prepare_with_forms(
-        &placement, session.host(), "Dead.xlsm", &modules, &designs, 1_000_000, Some(calc_vba::Backend::Interpreter),
+        &placement, session.host(), "Dead.xlsm", &modules, &designs, 1_000_000, Some(backend),
     )
     .unwrap();
     project.clone().install(&mut session);
@@ -949,4 +961,77 @@ fn a_macro_loads_and_unloads_a_form_it_never_shows() {
     assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{:?} {:?}", record.outcome, cell(&session, 1));
     let expected = "Initialize QueryClose1 keep QueryClose1 Terminate Initialize []";
     assert_eq!(cell(&session, 1).as_deref(), Some(expected));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_5dhht_two_live_copies_have_their_own_controls_and_events() {
+    two_orders(calc_vba::Backend::Interpreter);
+    #[cfg(not(target_arch = "wasm32"))]
+    two_orders(calc_vba::Backend::Jit);
+}
+
+fn two_orders(backend: calc_vba::Backend) {
+    #[derive(Default)]
+    struct Windows(RefCell<Vec<Rc<Script>>>);
+
+    impl FormPresenter for Windows {
+        fn present(&self, form: &FormWindow) -> Result<Rc<dyn FormView>, String> {
+            let script = Rc::new(Script::default());
+            self.0.borrow_mut().push(script.clone());
+            Presenter(script).present(form)
+        }
+    }
+
+    let modules = [
+        ModuleSource { name: "OrderForm".into(), target: ModuleTarget::Form, source: FORM_CODE.into() },
+        ModuleSource {
+            name: "Module1".into(),
+            target: ModuleTarget::Standard,
+            source: r#"Public Sub Orders()
+    Dim first As OrderForm, second As OrderForm
+    Set first = New OrderForm
+    Set second = New OrderForm
+    first.Show vbModeless
+    second.Show vbModeless
+    first.NameBox.Text = "Ada"
+    second.NameBox.Text = "Bo"
+    With ThisWorkbook.Worksheets(1)
+        .Range("A1").Value2 = first.NameLabel.Caption
+        .Range("A2").Value2 = second.NameLabel.Caption
+        .Range("A3").Value2 = first.Visible And second.Visible
+        .Range("A6").Value2 = UserForms.Count
+        Unload first
+        .Range("A4").Value2 = second.Visible
+        .Range("A7").Value2 = UserForms.Count
+        second.NameBox.Text = "Cal"
+        .Range("A5").Value2 = second.NameLabel.Caption
+    End With
+End Sub
+"#.into(),
+        },
+    ];
+    let windows = Rc::new(Windows::default());
+    let mut session = opened();
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime);
+    let designs = BTreeMap::from([("OrderForm".to_owned(), order_form())]);
+    let project = calc_host_vba::prepare_with_forms(
+        &placement, session.host(), "Forms.xlsm", &modules, &designs, 1_000_000, Some(backend),
+    )
+    .unwrap();
+    project.clone().install(&mut session);
+    calc_vba::forms::set_form_presenter(Some(windows.clone()));
+    let record = project.run_procedure(&mut session, "Module1.Orders", &[]);
+    calc_vba::forms::set_form_presenter(None);
+    assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{backend:?} {:?}", record.outcome);
+    assert_eq!(
+        (1..=7).map(|row| cell(&session, row)).collect::<Vec<_>>(),
+        ["Hello Ada", "Hello Bo", "TRUE", "TRUE", "Hello Cal", "2", "1"].map(|text| Some(text.to_owned())),
+        "{backend:?}"
+    );
+    let views = windows.0.borrow();
+    assert_eq!(views.len(), 2);
+    assert!(!views[0].open.get());
+    assert!(views[1].open.get());
 }

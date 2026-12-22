@@ -13349,10 +13349,10 @@ fn dc_oxh8w_61__borders_of_a_chart_the_file_holds_survive_a_save() {
 fn dc_oxh8w_19__a_macro_colours_a_series_through_interior_color() {
     let (host, model, series) = labelled_series();
     let interior = obj(invoke(&model, &series, "Interior", vec![]).unwrap());
-    // The automatic colour reads as the colour drawn: accent 1 of the default theme, 4472C4, as BGR.
+    // The automatic colour reads as the colour drawn: accent 1 of the default theme, 156082, as BGR.
     assert_eq!(
         int(invoke(&model, &interior, "Color", vec![]).unwrap()),
-        0xC4_72_44
+        0x82_60_15
     );
     // RGB(255, 0, 0) is 255.
     invoke_kind(

@@ -263,16 +263,8 @@ pub fn literal_forced_calls(text: &str) -> Option<String> {
     if starts.is_empty() {
         return None;
     }
-    starts.sort_unstable();
-    let mut out = String::with_capacity(text.len() + starts.len() * prefix.len());
-    let mut at = 0;
-    for start in starts {
-        out.push_str(text.get(at..start)?);
-        out.push_str(prefix);
-        at = start;
-    }
-    out.push_str(&text[at..]);
-    Some(out)
+    let edits = starts.into_iter().map(|start| (start, start, prefix));
+    super::legacy::apply_readback_edits(text, edits.collect())
 }
 
 /// A stored formula with each literal-name call ([`literal_forced_calls`], `_xludf._xludf.X(...)`)
@@ -305,15 +297,8 @@ pub fn saved_forced_calls(text: &str) -> Option<String> {
     if starts.is_empty() {
         return None;
     }
-    starts.sort_unstable();
-    let mut out = String::with_capacity(text.len());
-    let mut at = 0;
-    for start in starts {
-        out.push_str(text.get(at..start)?);
-        at = start + prefix.len();
-    }
-    out.push_str(&text[at..]);
-    Some(out)
+    let edits = starts.into_iter().map(|start| (start, start + prefix.len(), ""));
+    super::legacy::apply_readback_edits(text, edits.collect())
 }
 
 /// Canonical numeric spellings in an admitted worksheet formula, when its text changes.

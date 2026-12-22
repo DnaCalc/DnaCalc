@@ -47,6 +47,7 @@ const PAGE: &[u8] = &[];
 pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     let mut port = 0;
     let mut directory = None;
+    let mut deployment = None;
     let mut addins = Vec::new();
     // Without the option the level is Off and the person may choose Guarded in the page.
     let mut policy = MacroPolicy::default();
@@ -61,6 +62,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
                     .map_err(|_| "--port needs a number from 0 to 65535")?;
             }
             "--assets" => directory = Some(args.next().ok_or("--assets needs a directory")?),
+            "--deployment" => deployment = Some(args.next().ok_or("--deployment needs a file")?),
             "--addin" => addins.push(args.next().ok_or("--addin needs a file")?.clone()),
             SERVE_MACRO_LEVEL_FLAG => {
                 let value = args.next().ok_or("--macro-level needs off, guarded or unguarded")?;
@@ -83,7 +85,11 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
             .into());
         }
     };
-    let runner = Runner::bind_with_addins(page, port, addins, policy)?;
+    let deployment = calc_platform_desktop::deployment::read(deployment.map(Path::new))?;
+    let mut runner = Runner::bind_with_addins(page, port, addins, policy)?;
+    if let Some(source) = deployment {
+        runner.deploy(&source)?;
+    }
     writeln!(
         out,
         "Open {} in your browser; Ctrl+C stops the server.",
@@ -124,6 +130,8 @@ struct Policy {
     origin: String,
     prefix: String,
     page: Assets,
+    /// The installation's deployment as the start page carries it, or nothing.
+    deployment: String,
     office: OfficePage,
     /// Sender to the owner thread that holds the one runtime.
     owner: Mutex<mpsc::Sender<ToOwner>>,
@@ -134,6 +142,14 @@ struct Policy {
 impl Runner {
     pub fn bind(page: Assets, port: u16) -> Result<Self, String> {
         Self::bind_with_addins(page, port, Vec::new(), MacroPolicy::default())
+    }
+
+    /// Every window this server starts follows the deployment.
+    fn deploy(&mut self, source: &str) -> Result<(), String> {
+        dna_skin_runtime::workspace::Deployment::parse(source).map_err(|reason| format!("the deployment: {reason}"))?;
+        let policy = Arc::get_mut(&mut self.policy).ok_or("the server is running")?;
+        policy.deployment = dna_skin_runtime::workspace::page_block(source);
+        Ok(())
     }
 
     fn bind_with_addins(
@@ -199,6 +215,7 @@ impl Runner {
                 authority,
                 prefix: format!("/{token}/"),
                 page,
+                deployment: String::new(),
                 office,
                 owner: Mutex::new(owner),
                 forms: Mutex::new(forms),
@@ -402,10 +419,10 @@ fn connection(mut stream: TcpStream, policy: &Policy) -> Result<(), String> {
                     ""
                 };
                 let bridge = format!(concat!(
-                    "<script src=\"desktop-bridge.js\" data-dnacalc-socket=\"socket\"></script>\n",
+                    "{deployment}<script src=\"desktop-bridge.js\" data-dnacalc-socket=\"socket\"></script>\n",
                     "<script src=\"userform.js\"></script>\n",
                     "{office}<script type=\"module\""
-                ), office = office);
+                ), deployment = policy.deployment, office = office);
                 injected = html.replacen("<script type=\"module\"", &bridge, 1);
                 injected.as_bytes()
             } else {
@@ -1980,6 +1997,23 @@ End Sub
         if !PAGE.is_empty() {
             assert!(Assets::parse(PAGE).unwrap().get("index.html").is_some());
         }
+    }
+
+    /// Native-only: a real loopback listener.
+    #[test]
+    fn dc_95izh__the_start_page_carries_the_deployment_and_nothing_else_does() {
+        let mut runner = runner();
+        assert!(runner.deploy(r#"{"schema":"dna.deployment/1","revision":"1","locked":true}"#).unwrap_err().contains("needs an arrangement"));
+        let source = r#"{"schema":"dna.deployment/1","revision":"</script><script>","locked":true,"arrangement":
+            {"schema":"dna.arrangement/1","id":"app-only","name":"App only","views":["app"],"first":"app","switch":false,"configure":false}}"#;
+        runner.deploy(source).unwrap();
+        let policy = &runner.policy;
+        let response = http(&runner, &policy.prefix, &policy.authority, "");
+        let (_, page) = response.split_once("<script type=\"application/json\" id=\"dna-deployment\">").expect("the block");
+        let (block, page) = page.split_once("</script>").unwrap();
+        let held = dna_skin_runtime::workspace::started_with(&[block.to_owned()]).unwrap().unwrap();
+        assert_eq!((held.locked, held.revision.as_str()), (true, "</script><script>"));
+        assert!(page.find("boot.js").is_some(), "the data comes before the script that reads it");
     }
 
     /// Native-only: requests the mounted add-in from the loopback HTTP listener.
