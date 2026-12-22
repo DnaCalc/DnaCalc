@@ -4,6 +4,12 @@
       "--disable", "plugins", "--disable", "apps", "-m", "gpt-6.3-astra", "-c", "model_reasoning_effort=high", "{prompt}"],
     "minutes": 90
   },
+  "claude": {
+    "argv": ["claude", "-p", "{prompt}", "--model", "claude-opus-5-6", "--effort", "medium",
+      "--permission-mode", "acceptEdits", "--allowedTools",
+      "Read,Grep,Glob,Edit,Write,Bash(cargo test:*),Bash(cargo check:*),Bash(git add:*),Bash(git commit:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git rev-parse:*)"],
+    "minutes": 90
+  },
   "neon": {
     "argv": ["agy", "--sandbox", "--model", "gemini-4-neon-xhigh", "-p", "{prompt}"],
     "minutes": 90,
