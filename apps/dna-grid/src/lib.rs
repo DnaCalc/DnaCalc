@@ -1112,6 +1112,12 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
             .args(dna_kit::commands::Args::Any)
         .when("mode:ready")
     };
+    let select_kind = |id, label, kind| select_related(id, label, &[], kind);
+    const ALL_KINDS: calc_skin::ValueKinds = calc_skin::ValueKinds { numbers: true, text: true, logicals: true, errors: true };
+    let total = |id, label, function: &'static str| {
+        ViewCommand::new(view, id, label, &[], move |_| autosum::auto_sum(session, &selected_areas(session), function))
+            .when("mode:ready && writable")
+    };
     let fill = |id, label, chords: &[&'static str], direction| {
         ViewCommand::new(view, id, label, chords, move |_| {
             let batch = range_batch(session, label, "Select one worksheet range to fill.",
@@ -1708,9 +1714,19 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         })
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.auto-sum", "AutoSum", &["Alt+="], move |_| {
-            autosum::auto_sum(session, &selected_areas(session))
+            autosum::auto_sum(session, &selected_areas(session), "SUM")
         })
         .when("mode:ready && writable"),
+        total("grid.auto-average", "Average", "AVERAGE"),
+        total("grid.auto-count", "Count Numbers", "COUNT"),
+        total("grid.auto-max", "Max", "MAX"),
+        total("grid.auto-min", "Min", "MIN"),
+        select_kind("grid.select-formulas", "Select Formulas", calc_skin::SpecialCells::Formulas(ALL_KINDS)),
+        select_kind("grid.select-constants", "Select Constants", calc_skin::SpecialCells::Constants(ALL_KINDS)),
+        select_kind("grid.select-notes", "Select Cells with Notes", calc_skin::SpecialCells::Notes),
+        select_kind("grid.select-conditional-formats", "Select Conditional Formatting",
+            calc_skin::SpecialCells::ConditionalFormats { same: false }),
+        select_kind("grid.select-validation", "Select Data Validation", calc_skin::SpecialCells::DataValidation { same: false }),
         ViewCommand::new(view, "grid.insert-worksheet", "Insert Worksheet", &["Shift+F11"], move |_| {
             insert_worksheet(session, |at| ModelChange::InsertWorksheetBefore { before: at })
         })

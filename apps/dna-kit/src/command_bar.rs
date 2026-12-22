@@ -54,6 +54,8 @@ struct Bar {
     shortcuts: StoredValue<BTreeMap<String, String>>,
     /// What was last chosen from a split's menu, by the split, where its entries run the split's own command.
     last: RwSignal<BTreeMap<String, Value>>,
+    /// The entry last chosen from a split that remembers it, by the split.
+    taken: RwSignal<BTreeMap<String, String>>,
     /// The menu the pointer opened by passing over it.
     passed: StoredValue<Option<String>>,
     /// Runs the node with this placement identifier.
@@ -98,10 +100,31 @@ impl Bar {
         }
     }
 
+    /// What a split that remembers its last entry shows and runs: that entry, or its own command until then.
+    fn faced(self, node: &CommandNode) -> CommandNode {
+        let taken = node.remember.then(|| self.taken.with(|taken| taken.get(&node.id).cloned())).flatten();
+        taken.and_then(|id| find(&node.children, &id).cloned()).unwrap_or_else(|| node.clone())
+    }
+
     /// The arguments a press of this node sends.
     fn args(self, node: &CommandNode) -> Value {
         self.last.with(|last| last.get(&node.id).cloned()).unwrap_or_else(|| node.args.clone())
     }
+}
+
+/// What was chosen last from the splits of a window, by the place of the split.
+#[derive(Clone, Copy, Default)]
+struct Chosen {
+    last: RwSignal<BTreeMap<String, Value>>,
+    taken: RwSignal<BTreeMap<String, String>>,
+}
+
+/// The split that shows and repeats this entry from now on. An entry that opens a dialog is not repeated.
+fn remembering<'a>(tree: &'a [CommandNode], id: &str) -> Option<&'a CommandNode> {
+    tree.iter().find_map(|node| {
+        let holds = node.remember && node.children.iter().any(|child| child.id == id && !child.label.ends_with("..."));
+        if holds { Some(node) } else { remembering(&node.children, id) }
+    })
 }
 
 /// The split under which this node is another choice of the split's own command.
@@ -166,13 +189,22 @@ pub fn command_bar_with(
         let Some(command) = &node.command else { return };
         let _ = session.run(&Invocation { command: CommandId::from(command.as_str()), args });
     };
-    let last = RwSignal::new(BTreeMap::<String, Value>::new());
+    // Another tab of the ribbon draws its bars anew, so the window keeps what was chosen.
+    let Chosen { last, taken } = session.local::<Chosen>();
     let invoke = Callback::new(move |id: String| {
         let tree = shown.get_untracked();
         let Some(node) = find(&tree, &id) else { return };
         let enabled = untrack(|| nodes::appearance(node, &|id| session.command_state(&CommandId::from(id))).enabled);
         if enabled && !matches!(node.kind, NodeKind::List | NodeKind::Combo) {
             let args = last.with_untracked(|last| last.get(&node.id).cloned()).unwrap_or_else(|| node.args.clone());
+            if let Some(split) = remembering(&tree, &id) {
+                taken.update(|taken| drop(taken.insert(split.id.clone(), id.clone())));
+            }
+            let kept = taken.with_untracked(|taken| taken.get(&node.id).cloned()).filter(|_| node.remember);
+            if let Some(kept) = kept.and_then(|kept| find(&node.children, &kept)) {
+                run(kept, kept.args.clone());
+                return give_back();
+            }
             if let Some(split) = choice_of(&tree, &id) {
                 last.update(|last| drop(last.insert(split.id.clone(), args.clone())));
             }
@@ -189,7 +221,7 @@ pub fn command_bar_with(
     });
     let counted = StoredValue::new(false);
     on_cleanup(move || session.bar_gone(counted.try_get_value().unwrap_or(false)));
-    let bar = Bar { session, kind, checked, nav, shown, shortcuts, last, passed: StoredValue::new(None), invoke, choose, counted };
+    let bar = Bar { session, kind, checked, nav, shown, shortcuts, last, taken, passed: StoredValue::new(None), invoke, choose, counted };
 
     let focus_node = move |id: &str| {
         let node = root.get_untracked()
@@ -486,6 +518,10 @@ fn shown_value(node: &CommandNode, value: &StateValue) -> String {
     if let Some(choice) = node.choices.iter().find(|choice| plain(&choice.value) == text) {
         return choice.label.clone();
     }
+    // The box of number formats names the category of a code that it does not list.
+    if node.command.as_deref() == Some("grid.number-format") {
+        return crate::dialogs::number_format::Choices::of(&text).category.to_owned();
+    }
     let unit = node.choices.first().and_then(|choice| choice.label.strip_prefix(&plain(&choice.value)).map(str::to_owned));
     text + &unit.unwrap_or_default()
 }
@@ -753,13 +789,17 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
             } else {
                 picture(&node)
             };
+            let pictured = match pictured {
+                Some(_) if node.remember => Some((move || stored.with_value(|node| picture(&bar.faced(node)).or_else(|| picture(node)))).into_any()),
+                pictured => pictured,
+            };
             // A toolbar shows only the picture, except on a ribbon's tall button, and says the rest when the pointer rests on it.
             let bare = pictured.is_some() && !in_group(NodeLine::Tall) && (!in_menu || node.icon.as_deref().is_some_and(is_color));
             let hint = {
-                let (label, chord) = (node.label.clone(), shortcut.clone());
-                move || look().reason.or_else(|| bare.then(|| match &chord {
+                let chord = shortcut.clone();
+                move || look().reason.or_else(|| bare.then(|| (stored.with_value(|node| bar.faced(node)).label, &chord)).map(|(label, chord)| match chord {
                     Some(chord) => format!("{label} ({chord})"),
-                    None => label.clone(),
+                    None => label,
                 }))
             };
             let color = move || stored.with_value(|node| {
@@ -1093,6 +1133,31 @@ mod tests {
     use dna_skin_runtime::blocks::Placement;
 
     #[test]
+    fn dc_coi23__only_a_split_that_says_so_repeats_its_last_entry() {
+        let tabs = profile_tabs("excel-365-win-en-us").unwrap();
+        let home = &tabs.iter().find(|tab| tab.label == "Home").unwrap().items;
+        let split = |id: &str| remembering(home, id).map(|split| split.label.clone());
+        assert_eq!(split("h-b-a").as_deref(), Some("Borders"));
+        assert_eq!(split("TabHome.GroupFont.BordersGallery.BordersMoreDialog"), None, "a dialog is opened again from the menu");
+        let sum = find(home, "TabHome.GroupEditingExcel.AutoSumMenu").unwrap();
+        assert_eq!(sum.children.iter().filter(|child| child.command.is_some()).count(), 5);
+        assert!(sum.children.iter().all(|child| split(&child.id).is_none()));
+    }
+
+    #[test]
+    fn dc_coi23__the_number_format_box_names_a_format() {
+        let node = resolved_node("TabHome.GroupNumber.NumberFormatGallery");
+        let shown = |code: &str| shown_value(&node, &StateValue::Text(code.into()));
+        assert_eq!([shown("General"), shown("0.00%"), shown("#,##0.0"), shown("0.00;x"), shown("m/d/yyyy")],
+            ["General", "Percentage", "Number", "Custom", "Short Date"]);
+    }
+
+    fn resolved_node(place: &str) -> CommandNode {
+        let tabs = profile_tabs("excel-365-win-en-us").unwrap();
+        tabs.iter().find_map(|tab| find(&tab.items, place)).unwrap().clone()
+    }
+
+    #[test]
     fn dc_xsjc1__a_menu_is_unbuilt_when_none_of_its_entries_runs() {
         let missing = |id: &str| {
             let mut node = CommandNode::of(id, NodeKind::Button, "x");
@@ -1179,12 +1244,12 @@ mod tests {
         assert_eq!(shown, [
             ("Font", Some("grid.font-name")),
             ("Font Size", Some("grid.font-size")),
-            ("Increase Font Size", None),
-            ("Decrease Font Size", None),
+            ("Increase Font Size", Some("grid.increase-font-size")),
+            ("Decrease Font Size", Some("grid.decrease-font-size")),
             ("Bold", Some("grid.bold")),
             ("Italic", Some("grid.italic")),
             ("Underline", Some("grid.underline")),
-            ("Borders", None),
+            ("Borders", Some("grid.bottom-border")),
             ("Fill Color", Some("grid.fill-color")),
             ("Font Color", Some("grid.font-color")),
             ("Format Cell Font", Some("classic.format-cells-font")),

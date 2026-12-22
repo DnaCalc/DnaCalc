@@ -16,6 +16,7 @@ pub const OPEN: &str = "classic.format-cells";
 pub const OPEN_NUMBER: &str = "classic.format-cells-number";
 pub const OPEN_ALIGNMENT: &str = "classic.format-cells-alignment";
 pub const OPEN_FONT: &str = "classic.format-cells-font";
+pub const OPEN_BORDER: &str = "classic.format-cells-border";
 
 pub static FAMILY: Family = Family {
     id: "format-cells",
@@ -848,6 +849,7 @@ pub fn commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand>
         on_tab(OPEN_NUMBER, "Format Cells: Number", &[], "number"),
         on_tab(OPEN_ALIGNMENT, "Format Cells: Alignment", &[], "alignment"),
         on_tab(OPEN_FONT, "Format Cells: Font", &["Ctrl+Shift+F", "Ctrl+Shift+P"], "font"),
+        on_tab(OPEN_BORDER, "Format Cells: Border", &[], "border"),
     ]
 }
 

@@ -103,6 +103,9 @@ pub struct ControlDef {
     /// The values a box offers beside what is typed into it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub choices: Vec<Choice>,
+    /// A split that shows and repeats the entry last chosen from its menu, as Borders does.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub remember: bool,
     /// Who owes the control, when nothing runs yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub missing: Option<Unavailable>,
@@ -214,6 +217,7 @@ pub struct Control {
     pub visible_when: Option<String>,
     pub image: Option<String>,
     pub choices: Vec<Choice>,
+    pub remember: bool,
     pub missing: Option<Unavailable>,
     pub has_children: bool,
 }
@@ -440,6 +444,7 @@ impl RibbonProfile {
                 visible_when: def.visible_when.clone(),
                 image: def.image.clone(),
                 choices: def.choices.clone(),
+                remember: def.remember,
                 missing: def.missing.clone(),
                 has_children: !place.children.is_empty(),
             });
@@ -660,6 +665,7 @@ impl Resolved {
             node.choices = control.choices.clone();
         }
         node.line = control.line;
+        node.remember = control.remember && kind == NodeKind::Split;
         if matches!(kind, NodeKind::Menu | NodeKind::Split) {
             node.children = children;
         }
@@ -817,7 +823,7 @@ mod tests {
         assert_eq!((profile.id.as_str(), profile.locale.as_str()), ("excel-365-win-en-us", "en-US"));
         let resolved = profile.resolve();
         let tips = resolved.tips();
-        assert_eq!(tips.len(), 596);
+        assert_eq!(tips.len(), 595);
 
         // Bold is bound once, in its definition; the tip, the painted node and the Office ID all come from it.
         let bold = resolved.control("h-1").unwrap();
@@ -829,7 +835,7 @@ mod tests {
         assert_eq!(profile.command_for("dna:grid.flash-fill"), None, "a local identifier is not an Office one");
         assert_eq!(profile.command_for("PasteValues"), Some("classic.paste-values"));
         assert_eq!(profile.office_ids().get("grid.bold"), Some(&vec!["Bold".to_owned()]));
-        assert_eq!(profile.office_ids().len(), 139);
+        assert_eq!(profile.office_ids().len(), 163);
         let font: Vec<_> = resolved.nodes("home-font").into_iter().map(|node| (node.id, node.kind, node.command)).collect();
         assert_eq!(font, [
             ("TabHome.GroupFont.Font".to_owned(), NodeKind::Combo, Some("grid.font-name".to_owned())),

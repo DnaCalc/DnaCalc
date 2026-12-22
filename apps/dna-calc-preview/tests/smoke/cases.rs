@@ -22005,10 +22005,47 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Text("[data-cell=N1]", "400.0%"),
         ],
     },
+    // dc-coi23.
+    Case {
+        name: "Classic's Home buttons average a column, repeat the last border, choose a number format and align to the top",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Into("formula-bar", "5"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-cell=A2]"),
+            Action::Into("formula-bar", "8"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Click("[data-cell=A3]"),
+            Action::Ribbon("h", &["TabHome.GroupEditingExcel.AutoSumMenu", "TabHome.GroupEditingExcel.AutoSumMenu.AutoSumAverage"]),
+            Action::Wait(Check::Value("formula-bar", "=AVERAGE(A1:A2)")),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "6.5")),
+            Action::Click("[data-cell=A3]"),
+            Action::Choose("[data-node-choices='TabHome.GroupNumber.NumberFormatGallery']", "Percentage"),
+            Action::Wait(Check::Text("[data-cell=A3]", "650.00%")),
+            Action::Wait(Check::Value("[data-node='TabHome.GroupNumber.NumberFormatGallery']", "Percentage")),
+            // Borders shows and repeats what was chosen last, also after another tab was shown.
+            Action::Click("[data-cell=C2]"),
+            Action::Ribbon("h", &["h-b", "h-b-a"]),
+            Action::Wait(Check::Js("the button says All Borders", "document.querySelector(\"[data-node='h-b']\").title.startsWith('All Borders')")),
+            Action::Click("[data-ribbon-tab='m']"),
+            Action::Click("[data-cell=E4]"),
+            Action::Ribbon("h", &["h-b"]),
+            Action::Wait(Check::Js("six edits", "__dnaProbe().stamp.model === 6")),
+            Action::Wait(Check::Js("E4 has the borders of C2",
+                "(() => { const look = cell => getComputedStyle(document.querySelector(`[data-cell=${cell}]`)).backgroundImage; return look('E4') !== 'none' && look('E4') === look('C2'); })()")),
+            Action::Ribbon("h", &["TabHome.GroupAlignmentExcel.AlignTopExcel"]),
+            Action::Wait(Check::Attr("[data-node='TabHome.GroupAlignmentExcel.AlignTopExcel']", "aria-pressed", "true")),
+        ],
+        checks: &[
+            Check::Js("seven edits were made", "__dnaProbe().stamp.model === 7"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 575;
+const DIALOG_CASES: usize = 576;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -26515,4 +26552,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("quick-access", 572),
     dialog_single_case("classic-grouped-structure", 573),
     dialog_single_case("classic-conditional-marks", 574),
+    dialog_single_case("classic-home-buttons", 575),
 ];
