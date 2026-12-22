@@ -11,7 +11,7 @@ use crate::view::PartContext;
 use calc_skin::ViewToolbar;
 use dna_skin_runtime::blocks::{BlockFocus, BlockSpec, COMMAND_NODES, Region};
 use dna_skin_runtime::commands::{Reading, StateValue};
-use dna_skin_runtime::nodes::{self, Appearance, CommandNode, MenuNav, NavKey, NavOutcome, NodeKind};
+use dna_skin_runtime::nodes::{self, Appearance, CommandNode, MenuNav, NavKey, NavOutcome, NodeKind, NodeLine};
 use leptos::leptos_dom::helpers::{request_animation_frame, window_event_listener};
 use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys};
 use serde_json::{Value, json};
@@ -390,7 +390,7 @@ pub fn command_bar_with(
                     {all.with_value(|tree| tree.iter().map(measured).collect_view())}
                 </div>
             })}
-            {move || level(bar, shown.get(), false)}
+            {move || if kind == BarKind::Group { group_blocks(bar, shown.get()) } else { level(bar, shown.get(), false) }}
         </div>
     }
     .into_any()
@@ -477,6 +477,55 @@ fn shown_value(node: &CommandNode, value: &StateValue) -> String {
 
 fn level(bar: Bar, entries: Vec<CommandNode>, in_menu: bool) -> AnyView {
     entries.into_iter().map(|node| entry(bar, node, in_menu)).collect_view().into_any()
+}
+
+/// A part of a ribbon group: controls side by side on one line or on several.
+#[derive(Debug, PartialEq)]
+struct GroupBlock {
+    /// `tall`, `three`, `two`, `corner`, or `plain` for controls that name no line.
+    form: &'static str,
+    lines: Vec<Vec<CommandNode>>,
+}
+
+/// Divides a group's controls into its blocks, in their order. A control whose line lies above the line before
+/// it begins the next block, so three times three small buttons are three columns.
+fn blocks_of(entries: Vec<CommandNode>) -> Vec<GroupBlock> {
+    let mut blocks: Vec<GroupBlock> = Vec::new();
+    let mut last = 0;
+    for node in entries {
+        let (form, line) = match node.line {
+            None => ("plain", 0),
+            Some(NodeLine::Tall) => ("tall", 0),
+            Some(NodeLine::Corner) => ("corner", 0),
+            Some(NodeLine::FirstOfThree) => ("three", 0),
+            Some(NodeLine::SecondOfThree) => ("three", 1),
+            Some(NodeLine::ThirdOfThree) => ("three", 2),
+            Some(NodeLine::FirstOfTwo) => ("two", 0),
+            Some(NodeLine::SecondOfTwo) => ("two", 1),
+        };
+        match blocks.last_mut() {
+            Some(block) if block.form == form && form != "tall" && line == last => {
+                if let Some(held) = block.lines.last_mut() {
+                    held.push(node);
+                }
+            }
+            Some(block) if block.form == form && line > last => block.lines.push(vec![node]),
+            _ => blocks.push(GroupBlock { form, lines: vec![vec![node]] }),
+        }
+        last = line;
+    }
+    blocks
+}
+
+fn group_blocks(bar: Bar, entries: Vec<CommandNode>) -> AnyView {
+    blocks_of(entries)
+        .into_iter()
+        .map(|block| {
+            let lines = block.lines.into_iter().map(|line| view! { <div class="dna-ribbon-line">{level(bar, line, false)}</div> }).collect_view();
+            view! { <div class="dna-ribbon-block" data-form=block.form>{lines}</div> }
+        })
+        .collect_view()
+        .into_any()
 }
 
 fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
@@ -671,9 +720,15 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
             let children = StoredValue::new(node.children.clone());
             let menu_label = node.label.clone();
             let palette = node.children.iter().any(|child| child.icon.as_deref().is_some_and(is_color));
-            let pictured = picture(&node);
-            // A toolbar shows only the picture, and says the rest when the pointer rests on it.
-            let bare = pictured.is_some() && (!in_menu || node.icon.as_deref().is_some_and(is_color));
+            let in_group = |line: NodeLine| bar.kind == BarKind::Group && !in_menu && node.line == Some(line);
+            let corner = in_group(NodeLine::Corner);
+            let pictured = if corner {
+                Some(view! { <span aria-hidden="true">"↘"</span> }.into_any())
+            } else {
+                picture(&node)
+            };
+            // A toolbar shows only the picture, except on a ribbon's tall button, and says the rest when the pointer rests on it.
+            let bare = pictured.is_some() && !in_group(NodeLine::Tall) && (!in_menu || node.icon.as_deref().is_some_and(is_color));
             let hint = {
                 let (label, chord) = (node.label.clone(), shortcut.clone());
                 move || look().reason.or_else(|| bare.then(|| match &chord {
@@ -695,7 +750,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                         data-command=node.command.clone() tabindex=tab_index
                         aria-disabled=move || (!look().enabled).to_string()
                         aria-checked=move || (toggle && in_menu).then(checked).flatten()
-                        aria-pressed=move || (toggle && !in_menu).then(checked).flatten()
+                        aria-pressed=move || ((toggle || split) && !in_menu).then(checked).flatten()
                         aria-haspopup=(opens && !split).then_some("menu")
                         aria-expanded=move || (opens && !split).then(|| open_for_main().to_string())
                         aria-keyshortcuts=shortcut.clone()
@@ -1002,6 +1057,34 @@ pub(crate) fn install_blocks(blocks: &mut crate::view::InstalledBlocks) {
 mod tests {
     use super::*;
     use dna_skin_runtime::blocks::Placement;
+
+    #[test]
+    fn dc_xsjc1__a_group_stands_in_blocks_of_one_two_or_three_lines() {
+        use NodeLine::{Corner, FirstOfThree, FirstOfTwo, SecondOfThree, SecondOfTwo, Tall, ThirdOfThree};
+        let named = |lines: &[Option<NodeLine>]| {
+            let nodes = lines.iter().enumerate().map(|(index, line)| {
+                let mut node = CommandNode::of(&index.to_string(), NodeKind::Button, "x");
+                node.line = *line;
+                node
+            });
+            blocks_of(nodes.collect())
+                .iter()
+                .map(|block| {
+                    let ids = |line: &Vec<CommandNode>| line.iter().map(|node| node.id.clone()).collect::<String>();
+                    format!("{} {}", block.form, block.lines.iter().map(ids).collect::<Vec<_>>().join("/"))
+                })
+                .collect::<Vec<_>>()
+        };
+        // The clipboard group: a tall button, a column of three and the corner.
+        assert_eq!(named(&[Some(Tall), Some(FirstOfThree), Some(SecondOfThree), Some(ThirdOfThree), Some(Corner)]), ["tall 0", "three 1/2/3", "corner 4"]);
+        // A toolbar of two lines, and the next one beside it.
+        assert_eq!(named(&[Some(FirstOfTwo), Some(FirstOfTwo), Some(SecondOfTwo), Some(FirstOfTwo)]), ["two 01/2", "two 3"]);
+        // Tall buttons each have their own block; a second column begins where the lines go up again.
+        assert_eq!(named(&[Some(Tall), Some(Tall), Some(FirstOfThree), Some(SecondOfThree), Some(FirstOfThree)]), ["tall 0", "tall 1", "three 2/3", "three 4"]);
+        // A group of a view's own that names no lines is one line.
+        assert_eq!(named(&[None, None]), ["plain 01"]);
+        assert_eq!(named(&[]), [""; 0]);
+    }
 
     fn faults(root: Value) -> Vec<String> {
         let page: calc_skin::Page =
