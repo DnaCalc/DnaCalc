@@ -580,6 +580,8 @@ impl fmt::Debug for HostSession {
 enum CellEntry<'a> {
     /// What a person typed.
     Typed(&'a str),
+    /// A field of plain text from the clipboard.
+    Pasted(&'a str),
     /// What a program put through a formula property, read as US English unless `regional`.
     Program { text: &'a str, form: FormulaForm, regional: bool },
     Literal(CellInput),
@@ -2641,6 +2643,14 @@ impl HostSession {
         self.prepare_entries_from(origin, areas, CellEntry::Typed(text))
     }
 
+    /// [`HostSession::prepare_typed`] for one field of plain text from the clipboard: read as typed, but a leading
+    /// apostrophe is part of the text, and `1/2` is a day also in a number cell.
+    pub fn prepare_pasted(&self, at: CellKey, text: &str) -> Result<TypedEntry, IntentError> {
+        let forced = text.starts_with('\'').then(|| format!("'{text}"));
+        let entry = CellEntry::Pasted(forced.as_deref().unwrap_or(text));
+        self.prepare_entries_from(at, &[GridArea::cell(at)], entry)
+    }
+
     /// The formats Excel gives the cells of `typed` ([`crate::entry_format`]).
     pub fn prepare_entry_formats(&self, typed: &[TypedEntry]) -> Result<Vec<CellEdit>, IntentError> {
         crate::entry_format::prepare(&self.host, typed).map_err(IntentError::Workbook)
@@ -2694,8 +2704,19 @@ impl HostSession {
         if let CellEntry::Program { text, regional: false, .. } = entry {
             environment = crate::entry::us_english(text, environment);
         }
+        // A Text cell keeps what is typed as text, also where another cell refuses it (`+$5`).
+        let kept = |text: &str| {
+            !text.is_empty()
+                && !text.starts_with('\'')
+                && areas.iter().all(|area| cells_of(Some(*area)).all(|at| self.host.number_format(at) == Some("@")))
+        };
         let (read, text) = match &entry {
-            CellEntry::Typed(text) => (read_entry_at(text, &environment, &self.host.model, origin), Some(*text)),
+            CellEntry::Typed(text) | CellEntry::Pasted(text) if kept(text) => {
+                (read_entry_at(&format!("'{text}"), &environment, &self.host.model, origin), Some(*text))
+            }
+            CellEntry::Typed(text) | CellEntry::Pasted(text) => {
+                (crate::entry::person_entry_at(text, &environment, &self.host.model, origin), Some(*text))
+            }
             CellEntry::Program { text, .. } => {
                 let read = match read_entry_at(text, &environment, &self.host.model, origin) {
                     Err(EntryRefusal::Signed { .. }) => crate::entry::program_entry(text, &environment),
@@ -2706,8 +2727,12 @@ impl HostSession {
             CellEntry::Literal(input) => (Ok((Some(input.clone()), calc_fml::EntryFormat::General)), None),
         };
         // `1/2` is a half in a cell that shows digits, whatever it is in another.
+        let route = match entry {
+            CellEntry::Pasted(_) => crate::EntryRoute::Pasted,
+            _ => crate::EntryRoute::Entered,
+        };
         let half = |at: CellKey| {
-            let text = crate::entry_format::as_fraction(text?, self.host.number_format(at))?;
+            let text = crate::entry_format::as_fraction(text?, self.host.number_format(at), route)?;
             match interpret_entry_in(&text, Some(&environment)) {
                 Ok(input @ Some(CellInput::Number(_))) => input,
                 _ => None,
@@ -2720,8 +2745,8 @@ impl HostSession {
                 (Some(CellInput::Formula(formula)), format)
             }
             (Ok(read), _) => read,
-            // A person's `+1/2` is refused as text, but read in a number cell.
-            (Err(EntryRefusal::Signed { .. }), _)
+            // `-$1/2` is no formula, but a number in a number cell.
+            (Err(_), CellEntry::Typed(_))
                 if areas.iter().all(|area| cells_of(Some(*area)).all(|at| half(at).is_some())) =>
             {
                 (None, calc_fml::EntryFormat::General)
@@ -2775,7 +2800,7 @@ impl HostSession {
                 });
             }
         }
-        Ok(TypedEntry { text: text.unwrap_or_default().to_owned(), format, edits })
+        Ok(TypedEntry { text: text.unwrap_or_default().to_owned(), format, edits, route })
     }
 
     /// The edit an entry makes ([`HostSession::authored`] of a set).

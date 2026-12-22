@@ -1,7 +1,7 @@
 //! Find and Replace over CalcHost's bounded search.
 
 use crate::{State, cell, grid_area, invalid, unavailable};
-use calc_host::search::{self, SearchMatches, SearchMode, SearchOptions, SearchScope, SearchWalk, entry_text};
+use calc_host::search::{self, SearchMatches, SearchMode, SearchOptions, SearchScope, SearchWalk};
 use calc_host::value::{CellKey, GridArea};
 use calc_host::{CellEdit, WorkbookCommand};
 use calc_skin::grid::Key;
@@ -75,7 +75,7 @@ fn matches(
             crate::query::show_cell(state, projected).text
         }),
         FindLookIn::Formulas => search::find_ordered(host, &search, walk, |projected| {
-            entry_text(projected.input())
+            search::edited_text(host, projected.at(), projected.input())
         }),
     }
     .map_err(|reason| Refusal::Excel { reason })
