@@ -44,7 +44,7 @@ no AI service itself. The agent program connects to the open workbook, over the
 |---|---|
 | The door, the conversation, the protocol and the five tools | `crates/calc-skin-host/src/agent.rs` and `agent/`, without a socket |
 | The local address | `apps/dnacalc/src/serve/agent.rs` |
-| What a view reads and does: `AgentChat`, `Say`, `AdmitAgent` | `crates/calc-skin/src/chat.rs`, contract 1.22 |
+| What a view reads and does: `AgentChat`, `Say`, `AdmitAgent` | `crates/calc-skin/src/chat.rs`, contract 1.23 |
 
 - **Shut until opened.** The person opens the door for one workbook. Each opening has a new address that nobody can
   guess, and another workbook in the same window shuts it.

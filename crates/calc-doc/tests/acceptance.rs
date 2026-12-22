@@ -551,10 +551,10 @@ fn describe(op: &WorkbookOp) -> String {
         } => format!("name {name} {scope:?} {formula:?}"),
         WorkbookOp::RestoreNames(names) => format!("retained names {names:?}"),
         WorkbookOp::SetAxisFormat(edit) => format!("axis format {edit:?}"),
+        WorkbookOp::SetDefaultColumnWidth { sheet, width } => format!("default column width {sheet:?} {width:?}"),
         WorkbookOp::SetDefaultRowHeight { sheet, height } => {
             format!("default row height {sheet:?} {height:?}")
         }
-        WorkbookOp::SetDefaultColumnWidth { sheet, width } => format!("default column width {sheet:?} {width:?}"),
         WorkbookOp::SetFrozenPanes { sheet, panes } => format!(
             "panes {sheet:?} {:?}",
             panes.map(|p| (p.rows(), p.columns()))

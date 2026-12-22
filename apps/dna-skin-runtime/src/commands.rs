@@ -1029,6 +1029,8 @@ impl PageState {
             (Self::Tall, Some(PageScaling::FitTo { tall, .. })) => Some(pages(tall)),
             (Self::Wide | Self::Tall, Some(PageScaling::AdjustTo(_))) => Some(pages(None)),
             (Self::Scale, Some(PageScaling::AdjustTo(percent))) => Some(StateValue::Number(f64::from(percent))),
+            // Excel shows 100% while Width or Height decides the scale.
+            (Self::Scale, Some(PageScaling::FitTo { .. })) => Some(StateValue::Number(100.0)),
             _ => None,
         }
     }
@@ -1246,6 +1248,12 @@ impl CommandSpec {
                 let settings = || match facts.geometry { Fact::Known(geometry) => geometry.page.as_deref(), _ => None };
                 state.checked = Reading::of(&facts.geometry, || settings().and_then(|settings| page.checked(settings)));
                 state.value = Reading::of(&facts.geometry, || settings().and_then(|settings| page.value(settings)));
+                let fitted = settings().is_some_and(|settings| matches!(settings.scaling,
+                    Some(PageScaling::FitTo { wide, tall }) if wide.is_some() || tall.is_some()));
+                if *page == PageState::Scale && fitted && state.enabled {
+                    state.enabled = false;
+                    state.reason = Some("The printout is fitted to a number of pages.".into());
+                }
             }
             StateBinding::Zoom => {
                 state.value = Reading::of(&facts.geometry, || match facts.geometry {

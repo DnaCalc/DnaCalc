@@ -22631,6 +22631,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Choose("[data-node-choices$='PageScaleToFitWidth']", "1 page"),
             Action::Wait(Check::Value("[data-node$='PageScaleToFitWidth']", "1 page")),
             Action::Wait(Check::Value("[data-node$='PageScaleToFitHeight']", "Automatic")),
+            // A printout that is fitted to pages has no scale of its own.
+            Action::Wait(Check::Value("[data-node$='PageScaleToFitScale']", "100%")),
+            Action::Wait(Check::Rendered("[data-node$='PageScaleToFitScale']:disabled", true)),
+            Action::Choose("[data-node-choices$='PageScaleToFitWidth']", "Automatic"),
+            Action::Wait(Check::Rendered("[data-node$='PageScaleToFitScale']:enabled", true)),
             Action::Choose("[data-node-choices$='PageScaleToFitScale']", "75%"),
             Action::Wait(Check::Value("[data-node$='PageScaleToFitScale']", "75%")),
             Action::Wait(Check::Value("[data-node$='PageScaleToFitWidth']", "Automatic")),
@@ -22638,7 +22643,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-node$='SheetPrintGridlines']", "aria-pressed", "true")),
             Action::Click("[data-node$='SheetPrintHeadings']"),
             Action::Wait(Check::Attr("[data-node$='SheetPrintHeadings']", "aria-pressed", "true")),
-            Action::Wait(Check::Js("seven edits in all", "__dnaProbe().stamp.model === 7")),
+            Action::Wait(Check::Js("eight edits in all", "__dnaProbe().stamp.model === 8")),
             Action::Click("[data-node='p-m']"),
             Action::Click("[data-node='p-m-a']"),
             Action::Wait(Check::Rendered("[data-dialog='page-setup'][data-dialog-ready='true']", true)),
@@ -22789,10 +22794,41 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("Bold from the file's own tab was one edit", "__dnaProbe().stamp.model === 1"),
         ],
     },
+    Case {
+        name: "Classic's Data Bars and Color Scales put Excel's rules on the selected cells",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "4\u{e007}-4\u{e007}2\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "2")),
+            Action::Into("name-box", "A1:A3"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=A3]", "aria-selected", "true")),
+            Action::Ribbon("h", &["h-l", "h-l-d"]),
+            Action::Wait(Check::Js("two headings and twelve bars with a picture, all in the window", "(() => { \
+                const menu = document.querySelector('[data-node=h-l-d]').closest('.dna-bar-entry').querySelector('.dna-bar-menu'); \
+                const at = menu.getBoundingClientRect(); \
+                return menu.innerText.includes('Gradient Fill') && menu.innerText.includes('Solid Fill') \
+                    && menu.querySelectorAll('.dna-bar-swatch').length === 12 \
+                    && at.left >= 0 && at.right <= innerWidth && at.top >= 0 && at.bottom <= innerHeight; })()")),
+            Action::Click("[data-node='h-l-d-green-solid']"),
+            Action::Wait(Check::Js("4 has a green bar and -4 a red one", "(() => { \
+                const shown = at => getComputedStyle(document.querySelector(`[data-cell=${at}]`)).backgroundImage; \
+                return shown('A1').includes('rgb(99, 195, 132)') && shown('A2').includes('rgb(255, 0, 0)') \
+                    && !shown('A2').includes('rgb(99, 195, 132)'); })()")),
+            Action::Ribbon("h", &["h-l", "h-l-s", "h-l-s-green-yellow-red"]),
+            Action::Wait(Check::Js("the highest is green and the lowest red", "(() => { \
+                const shown = at => getComputedStyle(document.querySelector(`[data-cell=${at}]`)).backgroundColor; \
+                return shown('A1') === 'rgb(99, 190, 123)' && shown('A2') === 'rgb(248, 105, 107)'; })()")),
+        ],
+        checks: &[
+            Check::Js("an edit for each rule after the three numbers", "__dnaProbe().stamp.model === 5"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 593;
+const DIALOG_CASES: usize = 594;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -27317,4 +27353,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-protection", 590),
     dialog_single_case("classic-default-width", 591),
     dialog_single_case("excel-settings-file", 592),
+    dialog_single_case("classic-value-galleries", 593),
 ];

@@ -1,6 +1,7 @@
 //! Conditional-rule source preservation, editing and serialization through one XML route.
 use super::{
     SaveRefusal,
+    conditional_bars::{self, BarFill},
     reader::Reader,
     text::{RawTag, Splice, xstring},
 };
@@ -8,6 +9,7 @@ use crate::{
     load::{self, Events, MAIN_NAMESPACE},
     xml::{XmlEvent, XmlLimits, XmlPart},
 };
+use std::collections::BTreeSet;
 use calc_doc_model::{
     ConditionalRuleSource,
     value::{CellKey, GridArea, SheetId},
@@ -298,8 +300,9 @@ pub fn conditional_rule(source: &ConditionalRuleSource) -> Result<load::Conditio
 pub enum VisualRule {
     /// Two or three thresholds with their RGB colors.
     ColorScale(Vec<(VisualThreshold, [u8; 3])>),
-    /// A gradient bar between two thresholds, with or without the cell's value.
-    DataBar { low: VisualThreshold, high: VisualThreshold, rgb: [u8; 3], show_value: bool },
+    /// A bar between two thresholds, with or without the cell's value. Without a `fill` it is a gradient, and the
+    /// file says nothing of values below zero.
+    DataBar { low: VisualThreshold, high: VisualThreshold, rgb: [u8; 3], show_value: bool, fill: Option<BarFill> },
     /// A set of the standard namespace, whose icons split the range in equal shares.
     IconSet { name: String, reverse: bool, show_value: bool },
 }
@@ -340,11 +343,30 @@ pub fn new_visual_rule(areas: Vec<GridArea>, rule: &VisualRule) -> Result<Condit
             let colors: String = points.iter().map(|(_, rgb)| color(*rgb)).collect();
             ("colorScale", format!("<colorScale>{thresholds}{colors}</colorScale>"))
         }
-        VisualRule::DataBar { low, high, rgb, show_value } => (
-            "dataBar",
-            format!("<dataBar minLength=\"0\" maxLength=\"100\" showValue=\"{}\">{}{}{}</dataBar>",
-                u8::from(*show_value), threshold(low)?, threshold(high)?, color(*rgb)),
-        ),
+        VisualRule::DataBar { low, high, rgb, show_value, fill } => {
+            let bar = format!("<dataBar minLength=\"0\" maxLength=\"100\" showValue=\"{}\">{}{}{}</dataBar>",
+                u8::from(*show_value), threshold(low)?, threshold(high)?, color(*rgb));
+            let Some(fill) = fill else {
+                return visual_source(areas, "dataBar", &bar, "");
+            };
+            let extended = |at: &VisualThreshold| Ok::<_, String>(match at {
+                VisualThreshold::Lowest => "<x14:cfvo type=\"autoMin\"/>".to_owned(),
+                VisualThreshold::Highest => "<x14:cfvo type=\"autoMax\"/>".to_owned(),
+                VisualThreshold::Number(value) | VisualThreshold::Percent(value) | VisualThreshold::Percentile(value) => {
+                    let kind = match at {
+                        VisualThreshold::Number(_) => "num",
+                        VisualThreshold::Percent(_) => "percent",
+                        _ => "percentile",
+                    };
+                    threshold(at)?;
+                    format!("<x14:cfvo type=\"{kind}\"><xm:f xmlns:xm=\"http://schemas.microsoft.com/office/excel/2006/main\">{value}</xm:f></x14:cfvo>")
+                }
+            });
+            let [red, green, blue] = rgb;
+            let (rule, list) = conditional_bars::authored(
+                *fill, &format!("FF{red:02X}{green:02X}{blue:02X}"), &extended(low)?, &extended(high)?);
+            return visual_source(areas, "dataBar", &(bar + &rule), &list);
+        }
         VisualRule::IconSet { name, reverse, show_value } => {
             // Excel's starting thresholds for a set of this many icons.
             let shares: &[u8] = match name.as_str() {
@@ -359,14 +381,15 @@ pub fn new_visual_rule(areas: Vec<GridArea>, rule: &VisualRule) -> Result<Condit
                 u8::from(*reverse), u8::from(*show_value)))
         }
     };
-    visual_source(areas, kind, &body)
+    visual_source(areas, kind, &body, "")
 }
 
-fn visual_source(areas: Vec<GridArea>, kind: &str, body: &str) -> Result<ConditionalRuleSource, String> {
+/// `list` is the worksheet's extension list for the rule, or nothing.
+fn visual_source(areas: Vec<GridArea>, kind: &str, body: &str, list: &str) -> Result<ConditionalRuleSource, String> {
     if areas.is_empty() {
         return Err("Choose a rule range".into());
     }
-    let source=format!("<worksheet xmlns=\"{MAIN_NAMESPACE}\"><conditionalFormatting xmlns=\"{MAIN_NAMESPACE}\" sqref=\"{}\"><cfRule type=\"{kind}\" priority=\"1\">{body}</cfRule></conditionalFormatting></worksheet>",sqref(&areas)).into_bytes();
+    let source=format!("<worksheet xmlns=\"{MAIN_NAMESPACE}\"><conditionalFormatting xmlns=\"{MAIN_NAMESPACE}\" sqref=\"{}\"><cfRule type=\"{kind}\" priority=\"1\">{body}</cfRule></conditionalFormatting>{list}</worksheet>",sqref(&areas)).into_bytes();
     Ok(ConditionalRuleSource {
         source: source.into(),
         areas,
@@ -393,7 +416,7 @@ pub fn new_conditional_rule(
         "iconSet"=>"<iconSet iconSet=\"3Arrows\"><cfvo type=\"percent\" val=\"0\"/><cfvo type=\"percent\" val=\"33\"/><cfvo type=\"percent\" val=\"67\"/></iconSet>".into(),
         _=>return Err("This rule type cannot be authored yet (dc-971p)".into())
     };
-    visual_source(areas, kind, &body)
+    visual_source(areas, kind, &body, "")
 }
 
 /// A standard non-visual rule, whose formulas have already passed the host formula route.
@@ -495,30 +518,41 @@ pub(super) fn rewrite(
     xml: &XmlPart,
     rules: &[ConditionalRuleSource],
 ) -> Result<Vec<u8>, SaveRefusal> {
-    if parse(xml)
+    let (bytes, bars, replaced) = rewrite_rules(xml, rules)?;
+    bars.write(&xml.with_bytes(bytes), &replaced)
+}
+
+fn rewrite_rules(
+    xml: &XmlPart,
+    rules: &[ConditionalRuleSource],
+) -> Result<(Vec<u8>, conditional_bars::Bars, BTreeSet<String>), SaveRefusal> {
+    let held = parse(xml)
         .map_err(|detail| SaveRefusal::InvalidPart {
             part: xml.name().into(),
             detail,
-        })?
-        .iter()
-        .any(|b| b.unread_container)
-    {
+        })?;
+    if held.iter().any(|b| b.unread_container) {
         return Err(SaveRefusal::InvalidPart {
             part: xml.name().into(),
             detail: "Conditional container extensions cannot be rewritten (dc-971p)".into(),
         });
     }
+    let ids = held.iter().flat_map(|block| &block.rules).filter_map(|rule| rule.extension_id.clone()).collect();
     let mut replacement = Vec::new();
+    let mut bars = conditional_bars::Bars::default();
     for source in rules {
         let part = materialize(source)?;
-        if parse(&part)
+        let blocks = parse(&part)
             .map_err(|detail| SaveRefusal::InvalidPart {
                 part: xml.name().into(),
                 detail,
-            })?
-            .iter()
-            .any(|b| b.unread_container)
-        {
+            })?;
+        let extension = blocks.iter().flat_map(|block| &block.rules).find_map(|rule| rule.extension_id.as_deref());
+        let renamed = match extension {
+            Some(id) => bars.take(&part, id, &sqref(&source.areas))?,
+            None => None,
+        };
+        if blocks.iter().any(|b| b.unread_container) {
             return Err(SaveRefusal::InvalidPart {
                 part: xml.name().into(),
                 detail: "Conditional container extensions cannot be rewritten (dc-971p)".into(),
@@ -534,7 +568,11 @@ pub(super) fn rewrite(
                 let end = reader.element_end()?;
                 let tag = RawTag::parse(&part.bytes()[span.0..span.1]);
                 replacement.extend_from_slice(&tag.with_inherited_namespaces(&root));
-                replacement.extend_from_slice(&part.bytes()[span.1..end]);
+                let body = &part.bytes()[span.1..end];
+                match &renamed {
+                    Some((from, to)) => replacement.extend(conditional_bars::renamed(body, from, to)),
+                    None => replacement.extend_from_slice(body),
+                }
             }
         }
     }
@@ -549,7 +587,7 @@ pub(super) fn rewrite(
             format!("</{}worksheet>", String::from_utf8_lossy(root.prefix())).as_bytes(),
         );
         splice.replace(span, &body);
-        return Ok(splice.finish());
+        return Ok((splice.finish(), bars, ids));
     }
     let mut inserted = false;
     while let Some((event, span)) = reader.next()? {
@@ -611,7 +649,7 @@ pub(super) fn rewrite(
             _ => {}
         }
     }
-    Ok(splice.finish())
+    Ok((splice.finish(), bars, ids))
 }
 
 fn threshold_formulas(xml: &XmlPart) -> Result<Vec<String>, SaveRefusal> {

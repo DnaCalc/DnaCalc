@@ -671,8 +671,14 @@ impl Resolved {
     /// What is drawn for one place: nothing for a place that is hidden or that a provider owns, and what it
     /// holds for one whose caption is not captured.
     fn drawn(&self, control: &Control) -> Vec<CommandNode> {
-        if control.hidden || matches!(control.kind, ControlKind::QuickAccess | ControlKind::Label) || matches!(source(&control.def), Source::Provider(_)) {
+        if control.hidden || matches!(control.kind, ControlKind::QuickAccess) || matches!(source(&control.def), Source::Provider(_)) {
             return Vec::new();
+        }
+        if control.kind == ControlKind::Label {
+            // In a menu it is the heading of the entries after it.
+            let in_menu = control.parent.as_ref().and_then(|parent| self.controls.iter().find(|holder| holder.key == *parent))
+                .is_some_and(|holder| matches!(holder.kind, ControlKind::Menu | ControlKind::Gallery | ControlKind::Split));
+            return if in_menu { vec![CommandNode::of(&control.key, NodeKind::Separator, &control.label)] } else { Vec::new() };
         }
         let mut children = self.nodes(&control.key);
         if control.uncaptioned {
@@ -1029,11 +1035,12 @@ mod tests {
         assert_eq!(tabs.iter().filter(|path| !ours(path)).cloned().collect::<Vec<_>>(), published["tabs"]);
         // What the profile adds to the tabs: the choices of galleries, which the list does not open, and ours. Each
         // color menu holds its default and the ten standard colors.
-        // Icon Sets lists the 17 standard sets, and Size ten papers.
-        let colors = |path: &&str| ["dna:fill-color.", "dna:font-color.", "dna:tab-color.", "dna:icon-set.", "dna:paper."].iter().any(|list| path.starts_with(list));
+        // Icon Sets lists the 17 standard sets, Size ten papers, Data Bars twelve bars under two headings and Color
+        // Scales twelve scales.
+        let colors = |path: &&str| ["dna:fill-color.", "dna:font-color.", "dna:tab-color.", "dna:icon-set.", "dna:paper.", "dna:data-bar.", "dna:color-scale."].iter().any(|list| path.starts_with(list));
         let (palette, added): (Vec<_>, Vec<_>) =
             tabs.iter().filter(|path| ours(path)).map(|path| path.rsplit('/').next().unwrap()).partition(colors);
-        assert_eq!(palette.len(), 33 + 17 + 10);
+        assert_eq!(palette.len(), 33 + 17 + 10 + 14 + 12);
         assert_eq!(added, [
             "PasteValues", "PasteFormulas", "PasteTranspose", "PasteValuesAndNumberFormatting", "PasteFormulasAndNumberFormatting",
             "PasteFormatting", "PasteNoBorders", "PasteLink", "dna:margins.normal", "dna:margins.wide", "dna:margins.narrow",
