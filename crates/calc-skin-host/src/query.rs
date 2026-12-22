@@ -1072,6 +1072,13 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
     let font_color = section_color.or(font_color);
     let general_number = matches!(value, RawValue::Number { .. })
         && number_format.is_none_or(|code| code.eq_ignore_ascii_case("general"));
+    let mut alignment_shown = alignment.map(crate::cell_format::grid_alignment).unwrap_or_default();
+    // Excel puts a number under the Text format at the left, like text (16.0.20625, dc-a5pyx).
+    if alignment_shown.horizontal == calc_skin::HorizontalAlignment::General
+        && matches!(value, RawValue::Number { .. }) && number_format == Some("@")
+    {
+        alignment_shown.horizontal = calc_skin::HorizontalAlignment::Left;
+    }
     WorkbookCell {
         at: Key::of(at),
         input,
@@ -1082,7 +1089,7 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
         spill,
         style,
         borders: cell_borders(host, style),
-        alignment: alignment.map(crate::cell_format::grid_alignment).unwrap_or_default(),
+        alignment: alignment_shown,
         general_number,
         wrap_text: alignment.is_some_and(|alignment| alignment.wrap_text),
         font_effects,

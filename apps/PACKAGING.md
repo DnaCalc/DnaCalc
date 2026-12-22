@@ -56,3 +56,39 @@ Both executables need the Microsoft Edge WebView2 Runtime and say so, with the d
 missing. A start-up failure shows a message box instead of silently ending (test flags report on stderr only).
 `--version` prints the version. Settings and the browser profile live under `%LOCALAPPDATA%\DNA OneCalc`
 and `%LOCALAPPDATA%\DNA Calc\webview2`.
+
+# What an installation's windows show
+
+An installation can decide which views its windows offer, which one opens first, and whether the person may
+change that. It says so in one `dna.deployment/1` document:
+
+```json
+{
+  "schema": "dna.deployment/1",
+  "revision": "2026-12",
+  "locked": true,
+  "arrangement": {
+    "schema": "dna.arrangement/1", "id": "app-only", "name": "App only",
+    "views": ["app"], "first": "app", "switch": false, "configure": false
+  }
+}
+```
+
+- `locked`: the window offers exactly these views. Nothing the person saved and nothing in a workbook adds to
+  them. If none of them can open, the window says so and shows nothing else.
+- Without `locked`, the arrangement is where a window starts. A person's own arrangement replaces it only when it
+  was made for the same `revision`, so a new revision starts everyone from the installation's again.
+
+Where the document goes:
+
+- **Desktop and `dnacalc serve`:** `dnacalc-deployment.json` beside the executable. Where there is none,
+  `--deployment <file>` names one for this start.
+- **A web server:** a data block in the page's `index.html`, before the `boot.js` script. Write `<` inside the
+  document as `\u003c`.
+  `<script type="application/json" id="dna-deployment">…</script>`
+
+A document that cannot be read might have been a lock, so its windows open nothing and show the reason.
+
+The person's own arrangement and views (`dna.workspace/1`) are kept in the WebView2 profile or by the browser for
+the page's address. `dnacalc serve` without `--port` picks a new port, which is a new address, at every start: give
+it a fixed port to keep them.

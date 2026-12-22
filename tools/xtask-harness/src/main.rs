@@ -16,7 +16,7 @@
 //! clean tree unless `--allow-dirty` (`ci_audit.rs`).
 //!
 //! `cargo xtask check` runs the light per-commit checks. `--dependents` includes dependent
-//! packages; `cargo xtask keep --once` performs periodic dependent and full checks.
+//! packages; `cargo xtask nightly` is the nightly build on dna-koderbot.
 //! `cargo xtask sweep` runs structural checks and browser tests at milestones.
 //!
 //! `cargo xtask evidence verify [--all | --sample N] [--seed S]` and `cargo xtask evidence restore
@@ -222,7 +222,7 @@ fn main() -> ExitCode {
     match args.split_first() {
         Some((command, rest)) if command == "accept" => accept::run(rest),
         Some((command, rest)) if command == "check" => check::run(rest),
-        Some((command, rest)) if command == "keep" => xtask::keep::run(rest),
+        Some((command, rest)) if command == "nightly" => xtask::nightly::run(rest),
         Some((command, rest)) if command == "health" => xtask::health::run(rest),
         Some((command, rest)) if command == "sweep" => sweep::run(rest),
         Some((command, rest)) if command == "name-tables" => name_tables::run(rest),
@@ -266,7 +266,7 @@ fn main() -> ExitCode {
             let mut usages = vec![
                 accept::USAGE,
                 check::USAGE,
-                xtask::keep::USAGE,
+                xtask::nightly::USAGE,
                 xtask::health::USAGE,
                 sweep::USAGE,
                 name_tables::USAGE,

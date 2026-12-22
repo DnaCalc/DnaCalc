@@ -152,6 +152,8 @@ command or document, look for the one that already exists and extend it. There i
 - one verdict path;
 - one program that takes a function from questions to a landed repair, `cargo xtask cells work` (dc-zqans): it is
   changed only by commit with its tests passing, never while it runs.
+- one list of the worksheet functions whose code has been reviewed, `crates/calc-func/function-sweep.tsv` (dc-mdn6p); only
+  `cargo xtask cells sweep` sets a tick in it.
 
 A merge conflict in a shared file is cheaper than a second copy of it: pull often, keep your
 additions in their own section, and resolve conflicts keeping both sides. If you believe a
@@ -200,8 +202,8 @@ and what is left.
 
 ## Red master
 
-- There is no keeper loop (owner, 2026-12-20; it pushed a commit and filed a bead every ten minutes). `tools/xtask/nightly-check.sh` runs `cargo xtask check --all` on master once a night at 22:00 on dna-koderbot, in its own clone (`~/keeper/DnaCalc`). It writes one line to `~/keeper/nightly.tsv` (date, commit, green or red, passed, failed, minutes) and the output to `~/keeper/nightly/<date>.log`. It commits nothing and files nothing.
-- The morning loose-ends run reads that line (`tools/housekeeping/housekeeping.py`). When it is red, that run files one `master-red` P0 bead naming the failing tests and the last green commit (`--owner keeper-linux -l keeper,master-red`, which is what the known-red rule below reads), or updates the open one; when it is green again, it closes the bead.
+- **The nightly build** (`cargo xtask nightly`, tools/xtask/src/nightly.rs) runs at 22:00 on dna-koderbot in its own clone, `~/nightly-build/DnaCalc`. It builds all of master and runs every test. When something small broke, one Claude run repairs it, everything is checked again, and the repair is pushed only if that passes. After a pass it publishes dnacalc.com from that commit (owner, 2026-12-22). One line a night goes to `~/nightly-build/nights.tsv`, the same as a page to `nights.html`, and the output to `~/nightly-build/logs/`.
+- When the line is red, the morning loose-ends run (`tools/housekeeping/housekeeping.py`) files one `master-red` P0 bead naming the last green commit, with a line `failing: linux <package> <target> <test>` for each failing test (the known-red rule below reads those lines), or updates the open one; when it is green again, it closes the bead.
 - The Handbook (handbook.dnacalc.com) and the deep fuzzer on dna-firehorse run on the newest commit whose nightly line is green, not on master (owner, 2026-12-21). The morning loose-ends run moves them; `refresh-binary.sh` takes that commit as its argument.
 - Windows and the browsers have no scheduled check: run `cargo xtask sweep` on Windows at a milestone, between 01:00 and 07:00. `cargo xtask health` is run by hand with it; a count that grew goes into one P2 bead 'Code health drift', never a P0.
 - Keep pushing after the light check; an exact test named for this platform in an open `master-red` bead is printed as failed, known red. Full checks never excuse it.
