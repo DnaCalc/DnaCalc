@@ -71,6 +71,9 @@ impl PageMargins {
         header: 0.3,
         footer: 0.3,
     };
+    /// The Wide and Narrow entries of Excel's Margins menu, as published guides to Excel 2010 give them.
+    pub const WIDE: Self = Self { top: 1.0, bottom: 1.0, left: 1.0, right: 1.0, header: 0.5, footer: 0.5 };
+    pub const NARROW: Self = Self { left: 0.25, right: 0.25, ..Self::NORMAL };
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
