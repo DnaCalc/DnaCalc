@@ -921,7 +921,12 @@ impl CommandSpec {
             Reading::of(&facts.geometry, || match facts.geometry { Fact::Known(geometry) => Some(read(geometry)), _ => None })
         };
         match binding {
-            StateBinding::Bold => state.checked = format(&|format| format.common.bold),
+            // Excel's Bold button follows the active cell, so a mixed selection is not Mixed here.
+            StateBinding::Bold => {
+                state.checked = format(&|format| {
+                    format.active_format.as_ref().and_then(|active| active.bold).or(format.common.bold)
+                });
+            }
             StateBinding::Italic => state.checked = format(&|format| format.common.italic),
             StateBinding::Underline => {
                 state.checked = format(&|format| format.common.underline.map(|style| style != UnderlineStyle::None));
@@ -1496,6 +1501,7 @@ mod tests {
             date1904: false,
             merge_discards: false,
             merge_across_discards: false,
+            active_format: None,
         }
     }
 
@@ -1537,6 +1543,12 @@ mod tests {
         assert_eq!(checked(Fact::Known(&on)), Reading::Known(true));
         assert_eq!(checked(Fact::Known(&off)), Reading::Known(false));
         assert_eq!(checked(Fact::Known(&mixed)), Reading::Mixed);
+        // Bold follows the active cell where the host gives it; Italic over the same selection stays mixed.
+        let mut led = mixed.clone();
+        led.active_format = Some(Box::new(CellFormatting { bold: Some(true), italic: Some(true), ..Default::default() }));
+        assert_eq!(checked(Fact::Known(&led)), Reading::Known(true));
+        let italic = bound("grid.italic", StateBinding::Italic);
+        assert_eq!(italic.state(&ready, &facts(Fact::Known(&led), Fact::Pending, Fact::Known(OPEN))).checked, Reading::Mixed);
         assert_eq!(checked(Fact::Pending), Reading::Pending);
         assert_eq!(checked(Fact::Unsupported), Reading::Unsupported);
         // The reading names the selection it is for, and a toggle has no value.

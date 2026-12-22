@@ -733,6 +733,11 @@ fn classic_show_formulas_is_a_worksheet_view_change() {
 }
 
 fn save_protected(book: &mut HostSession, sheet: calc_host::value::SheetId) -> Vec<u8> {
+    save_protected_allowing(book, sheet, [false; 11])
+}
+
+/// `allow` is in `Worksheet.Protect` argument order: the first is AllowFormattingCells.
+fn save_protected_allowing(book: &mut HostSession, sheet: calc_host::value::SheetId, allow: [bool; 11]) -> Vec<u8> {
     let policy = calc_doc::SavePolicy {
         views: Some(Arc::new(calc_doc::SaveViews {
             revision: book.host().model().revision().get(),
@@ -740,7 +745,11 @@ fn save_protected(book: &mut HostSession, sheet: calc_host::value::SheetId) -> V
             sheets: Default::default(),
             display_objects: None,
             protections: [(
-                sheet, Some(calc_doc::SheetProtectionSave { contents: true, file: Default::default() }),
+                sheet,
+                Some(calc_doc::SheetProtectionSave {
+                    contents: true,
+                    file: calc_doc::FileProtection { allow, ..Default::default() },
+                }),
             )].into(),
         })),
         ..Default::default()
@@ -5901,8 +5910,34 @@ fn dc_28yxi__every_surface_reads_one_command_state_for_the_selection() {
     assert!(page.press("Shift+ArrowRight", Focus::Stage));
     command_state(&page, "grid.bold");
     page.settle();
+    // Excel's Bold follows the active cell on a mixed selection: A1 is active and bold, so it reads pressed, and
+    // one press clears bold on both cells. Italic was not observed there and reads as the selection.
     let mixed = command_state(&page, "grid.bold");
-    assert_eq!((mixed.checked, mixed.enabled), (Reading::Mixed, true));
+    assert_eq!((mixed.checked, mixed.enabled), (Reading::Known(true), true));
+    let bold_of = |at: Key| page::format_of(&page, calc_skin::grid::Area(at, at)).common.bold;
+    assert!(page.press("Ctrl+B", Focus::Stage));
+    page.settle();
+    assert_eq!((bold_of(a1), bold_of(b1)), (Some(false), Some(false)));
+    assert!(page.press("Ctrl+Z", Focus::Stage));
+    assert_eq!((bold_of(a1), bold_of(b1)), (Some(true), Some(false)));
+    // With the plain cell active the button reads unpressed and one press makes both bold.
+    session.select_cell(b1);
+    page.settle();
+    assert!(page.press("Shift+ArrowLeft", Focus::Stage));
+    assert_eq!(session.active(), Some(b1));
+    command_state(&page, "grid.bold");
+    page.settle();
+    assert_eq!(command_state(&page, "grid.bold").checked, Reading::Known(false));
+    assert!(page.press("Ctrl+B", Focus::Stage));
+    page.settle();
+    assert_eq!((bold_of(a1), bold_of(b1)), (Some(true), Some(true)));
+    assert!(page.press("Ctrl+Z", Focus::Stage));
+    assert_eq!((bold_of(a1), bold_of(b1)), (Some(true), Some(false)));
+    session.select_cell(a1);
+    page.settle();
+    assert!(page.press("Shift+ArrowRight", Focus::Stage));
+    command_state(&page, "grid.bold");
+    page.settle();
     // Every command bound to the same selection reads from the same answer, and a second reader agrees.
     assert_eq!(command_state(&page, "grid.italic").checked, Reading::Known(false));
     assert_eq!(command_state(&page, "grid.format-general").checked, Reading::Known(true));
@@ -6119,4 +6154,40 @@ fn dc_oqro6__the_exported_table_is_the_running_table_and_holds_no_workbook_value
     assert_eq!(session.remove_contributed_commands("acme.addin"), 1);
     session.set_skin_layer(None).unwrap();
     assert_eq!(export(), first);
+}
+
+/// Native-only: opens a protected scratch workbook on a real workbook host.
+#[test]
+fn dc_28yxi__a_protected_sheet_that_allows_formatting_cells_takes_a_format_on_locked_cells() {
+    use calc_skin::{WorkbookPort, grid::Area, query::Query};
+    use dna_kit::commands::Reading;
+    let page = Page::open();
+    let session = page.session;
+    let mut allow = [false; 11];
+    allow[0] = true;
+    let bytes = page.host.with_session(SelectionCause::Open, |book| save_protected_allowing(book, page.sheet.id(), allow));
+    session.open("Protected, formats allowed.xlsx".into(), bytes);
+    page.settle();
+    let at = session.active().unwrap();
+    // Excel 16.0.20625 (dc-28yxi): formats are allowed on locked cells; typing into them is not.
+    let request = query::EditPermissionsFor { areas: vec![Area(at, at)], active: at };
+    let permissions = query::EditPermissionsFor::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
+    assert_eq!(permissions, calc_skin::EditPermissions { read_only: false, protected: true, entry: false, format: true });
+    command_state(&page, "grid.bold");
+    page.settle();
+    let bold = command_state(&page, "grid.bold");
+    assert_eq!((bold.enabled, bold.reason, bold.checked), (true, None, Reading::Known(false)));
+
+    let before = session.stamp().unwrap().model;
+    assert!(page.press("Ctrl+B", Focus::Stage));
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 1, "{:?}", session.last_refusal());
+    assert_eq!(page::format_of(&page, Area(at, at)).common.bold, Some(true));
+    assert_eq!(command_state(&page, "grid.bold").checked, Reading::Known(true));
+    // The contents are still protected.
+    session.begin_edit(at, Some("1".into()));
+    session.commit_edit();
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+    assert_eq!(page.shown(at), "");
 }
