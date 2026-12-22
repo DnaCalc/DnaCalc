@@ -122,7 +122,7 @@ A browser and the system keep some chords for themselves, and those never reach 
 
 ## Commands
 
-122 of 640 commands say what they do (`does` in the catalogue, from `apps/dnacalc/data/command-notes.json`).
+167 of 640 commands say what they do (`does` in the catalogue, from `apps/dnacalc/data/command-notes.json`).
 
 | Command | Label | What it does | Arguments | Runs when | State | Keys (layer) | Office | Needs |
 |---|---|---|---|---|---|---|---|---|
@@ -197,8 +197,8 @@ A browser and the system keep some chords for themselves, and those never reach 
 | `classic.fill-series` | Series |  |  | block:grid && mode:ready && writable |  |  | FillSeries |  |
 | `classic.find` | Find |  |  | block:grid && mode:ready |  | Ctrl+F (view), Shift+F5 (view), Ctrl+F (editor), Shift+F5 (editor) | FindDialogExcel |  |
 | `classic.find-next` | Find Next |  |  | block:grid && mode:ready |  | Shift+F4 (view) |  |  |
-| `classic.fit-height` | Fit to Pages Tall |  | `{"type":["string","number"]}` | block:grid && mode:ready && writable | page-tall |  | PageScaleToFitHeight |  |
-| `classic.fit-width` | Fit to Pages Wide |  | `{"type":["string","number"]}` | block:grid && mode:ready && writable | page-wide |  | PageScaleToFitWidth |  |
+| `classic.fit-height` | Fit to Pages Tall | Fits the printed sheet to the number of pages tall in the argument, or auto. The argument more opens Page Setup. | `{"type":["string","number"]}` | block:grid && mode:ready && writable | page-tall |  | PageScaleToFitHeight |  |
+| `classic.fit-width` | Fit to Pages Wide | Fits the printed sheet to the number of pages wide in the argument, or auto. The argument more opens Page Setup. | `{"type":["string","number"]}` | block:grid && mode:ready && writable | page-wide |  | PageScaleToFitWidth |  |
 | `classic.font-colors` | More Font Colors |  |  | block:grid && mode:ready && writable |  |  | FontColorMoreColorsDialogExcel |  |
 | `classic.format-cells` | Format Cells |  |  | block:grid && mode:ready && writable |  | Ctrl+1 (view), Ctrl+1 (editor) | FormatCellsDialog |  |
 | `classic.format-cells-alignment` | Format Cells: Alignment |  |  | block:grid && mode:ready && writable |  |  | CellAlignmentOptions |  |
@@ -231,19 +231,19 @@ A browser and the system keep some chords for themselves, and those never reach 
 | `classic.insert-page-break` | Insert Page Break |  |  | block:grid && mode:ready && writable |  |  | PageBreakInsertExcel |  |
 | `classic.insert-rows` | Insert Sheet Rows |  |  | block:grid && mode:ready && writable |  |  | SheetRowsInsert |  |
 | `classic.key-tips` | Key tips |  |  | view:classic && !editing |  | F10 (view) |  |  |
-| `classic.margins-narrow` | Narrow Margins |  |  | block:grid && mode:ready && writable | page-margins-narrow |  |  |  |
-| `classic.margins-normal` | Normal Margins |  |  | block:grid && mode:ready && writable | page-margins-normal |  |  |  |
-| `classic.margins-wide` | Wide Margins |  |  | block:grid && mode:ready && writable | page-margins-wide |  |  |  |
+| `classic.margins-narrow` | Narrow Margins | Sets the active sheet's page margins to Narrow. |  | block:grid && mode:ready && writable | page-margins-narrow |  |  |  |
+| `classic.margins-normal` | Normal Margins | Sets the active sheet's page margins to Normal. |  | block:grid && mode:ready && writable | page-margins-normal |  |  |  |
+| `classic.margins-wide` | Wide Margins | Sets the active sheet's page margins to Wide. |  | block:grid && mode:ready && writable | page-margins-wide |  |  |  |
 | `classic.merge-across` | Merge Across |  |  | block:grid && mode:ready && writable |  |  | MergeCellsAcross |  |
 | `classic.merge-cells` | Merge Cells |  |  | block:grid && mode:ready && writable |  |  | MergeCells |  |
 | `classic.merge-center` | Merge & Center |  |  | block:grid && mode:ready && writable |  |  | MergeCenter, MergeCenterMenu |  |
 | `classic.move-copy-sheet` | Move or Copy |  |  | block:grid && mode:ready && writable |  |  | SheetMoveOrCopy |  |
 | `classic.name-manager` | Name Manager |  |  | block:grid && mode:ready |  | Ctrl+F3 (view), Ctrl+F3 (editor) | NameManager |  |
-| `classic.page-landscape` | Landscape |  |  | block:grid && mode:ready && writable | page-landscape |  |  |  |
-| `classic.page-portrait` | Portrait |  |  | block:grid && mode:ready && writable | page-portrait |  |  |  |
+| `classic.page-landscape` | Landscape | Sets the active sheet's page to landscape. |  | block:grid && mode:ready && writable | page-landscape |  |  |  |
+| `classic.page-portrait` | Portrait | Sets the active sheet's page to portrait. |  | block:grid && mode:ready && writable | page-portrait |  |  |  |
 | `classic.page-setup` | Page Setup |  |  | block:grid && mode:ready && writable |  |  | PageSetupPageDialog, PageSizeMorePaperSizesDialogExcel |  |
 | `classic.paint-formats` | Paint formats |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.paper-size` | Paper Size |  | `{"type":["string","number"]}` | block:grid && mode:ready && writable | page-paper |  |  |  |
+| `classic.paper-size` | Paper Size | Sets the active sheet's paper to the size whose code is the argument (1 Letter, 9 A4 and the others of the list). The argument more opens Page Setup. | `{"type":["string","number"]}` | block:grid && mode:ready && writable | page-paper |  |  |  |
 | `classic.paste-all` | Paste |  | `{}` | block:grid && mode:ready && writable |  | Ctrl+V (view) | Paste, PasteMenu |  |
 | `classic.paste-formatting` | Paste Formatting |  | `{}` | block:grid && mode:ready && writable |  |  | PasteFormatting |  |
 | `classic.paste-formulas` | Paste Formulas |  | `{}` | block:grid && mode:ready && writable |  |  | PasteFormulas |  |
@@ -255,10 +255,10 @@ A browser and the system keep some chords for themselves, and those never reach 
 | `classic.paste-transpose` | Paste Transpose |  | `{}` | block:grid && mode:ready && writable |  |  | PasteTranspose |  |
 | `classic.paste-values` | Paste Values |  | `{}` | block:grid && mode:ready && writable |  | Ctrl+Shift+V (view) | PasteValues |  |
 | `classic.paste-values-number-formats` | Paste Values and Number Formatting |  | `{}` | block:grid && mode:ready && writable |  |  | PasteValuesAndNumberFormatting |  |
-| `classic.print-gridlines` | Print Gridlines |  |  | block:grid && mode:ready && writable | print-gridlines |  | SheetPrintGridlines |  |
-| `classic.print-headings` | Print Headings |  |  | block:grid && mode:ready && writable | print-headings |  | SheetPrintHeadings |  |
+| `classic.print-gridlines` | Print Gridlines | Prints the sheet's gridlines, or stops printing them. |  | block:grid && mode:ready && writable | print-gridlines |  | SheetPrintGridlines |  |
+| `classic.print-headings` | Print Headings | Prints the row and column headings, or stops printing them. |  | block:grid && mode:ready && writable | print-headings |  | SheetPrintHeadings |  |
 | `classic.print-preview` | Print… |  |  | block:print-preview && mode:ready |  | Ctrl+P (view) | PrintPreviewAndPrint |  |
-| `classic.print-scale` | Print Scale |  | `{"type":["string","number"]}` | block:grid && mode:ready && writable | page-scale |  | PageScaleToFitScale |  |
+| `classic.print-scale` | Print Scale | Scales the printed sheet to the percentage in the argument, 10 to 400. The argument more opens Page Setup. | `{"type":["string","number"]}` | block:grid && mode:ready && writable | page-scale |  | PageScaleToFitScale |  |
 | `classic.print-selection` | Print Selection… |  |  | block:print-preview && mode:ready |  |  |  |  |
 | `classic.print-titles` | Print Titles |  |  | block:grid && mode:ready && writable |  |  | PrintTitles |  |
 | `classic.protect-sheet` | Protect Sheet |  |  | block:grid && mode:ready && writable | sheet-protected |  | SheetProtect |  |
@@ -273,7 +273,7 @@ A browser and the system keep some chords for themselves, and those never reach 
 | `classic.select-all-sheets` | Select All Sheets |  |  | block:grid && mode:ready |  |  |  |  |
 | `classic.select-paste-special-values` | Select Values in Paste Special |  |  | block:grid && mode:ready && writable |  |  |  |  |
 | `classic.set-print-area` | Set Print Area |  |  | block:grid && mode:ready && writable |  |  | PrintAreaSetPrintArea |  |
-| `classic.set-tab-color` | Tab Color |  | `{"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.set-tab-color` | Tab Color | Gives the sheet's tab the colour in the argument: #RRGGBB, or automatic for none. | `{"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
 | `classic.sheet-options` | Sheet Options |  |  | block:grid && mode:ready && writable |  |  | PageSetupSheetDialog |  |
 | `classic.show-detail-cells` | Show Detail |  |  | block:grid && mode:ready && writable |  |  |  |  |
 | `classic.show-scenario` | Show a worksheet scenario |  |  | block:grid && mode:ready && writable |  |  |  |  |
@@ -335,16 +335,16 @@ A browser and the system keep some chords for themselves, and those never reach 
 | `forms.toggle-picker` | Classic Companion |  |  | view:forms |  |  |  |  |
 | `grid.add-selection` | Add cell to selection |  | `{}` | block:grid && mode:ready |  |  |  |  |
 | `grid.add-selection-mode` | Add to Selection |  |  | block:grid && mode:ready |  | Shift+F8 (view) |  |  |
-| `grid.align-bottom` | Bottom Align |  |  | block:grid && mode:ready && writable | vertical:bottom |  | AlignBottomExcel |  |
-| `grid.align-center` | Center |  |  | block:grid && mode:ready && writable | horizontal:center |  | AlignCenter |  |
-| `grid.align-left` | Align Left |  |  | block:grid && mode:ready && writable | horizontal:left |  | AlignLeft |  |
-| `grid.align-middle` | Middle Align |  |  | block:grid && mode:ready && writable | vertical:center |  | AlignMiddleExcel |  |
-| `grid.align-right` | Align Right |  |  | block:grid && mode:ready && writable | horizontal:right |  | AlignRight |  |
-| `grid.align-top` | Top Align |  |  | block:grid && mode:ready && writable | vertical:top |  | AlignTopExcel |  |
+| `grid.align-bottom` | Bottom Align | Aligns the selected cells to the bottom. |  | block:grid && mode:ready && writable | vertical:bottom |  | AlignBottomExcel |  |
+| `grid.align-center` | Center | Centres the selected cells. On cells that are centred already it gives them General again. |  | block:grid && mode:ready && writable | horizontal:center |  | AlignCenter |  |
+| `grid.align-left` | Align Left | Aligns the selected cells to the left. On cells that are aligned so already it gives them General again. |  | block:grid && mode:ready && writable | horizontal:left |  | AlignLeft |  |
+| `grid.align-middle` | Middle Align | Aligns the selected cells to the middle. A second press gives them Excel's default, the bottom, again. |  | block:grid && mode:ready && writable | vertical:center |  | AlignMiddleExcel |  |
+| `grid.align-right` | Align Right | Aligns the selected cells to the right. On cells that are aligned so already it gives them General again. |  | block:grid && mode:ready && writable | horizontal:right |  | AlignRight |  |
+| `grid.align-top` | Top Align | Aligns the selected cells to the top. A second press gives them Excel's default, the bottom, again. |  | block:grid && mode:ready && writable | vertical:top |  | AlignTopExcel |  |
 | `grid.all-borders` | All Borders |  |  | block:grid && mode:ready && writable |  |  | BordersAll |  |
 | `grid.anchor-reference` | Cycle reference anchors |  |  | block:grid && editing && writable |  | F4 (view), F4 (editor) |  |  |
-| `grid.angle-clockwise` | Angle Clockwise |  |  | block:grid && mode:ready && writable | orientation:-45 |  | TextOrientationAngleClockwise |  |
-| `grid.angle-counterclockwise` | Angle Counterclockwise |  |  | block:grid && mode:ready && writable | orientation:45 |  | TextOrientationAngleCounterclockwise |  |
+| `grid.angle-clockwise` | Angle Clockwise | Turns the text of the selected cells 45 degrees down. A second press sets it level again. |  | block:grid && mode:ready && writable | orientation:-45 |  | TextOrientationAngleClockwise |  |
+| `grid.angle-counterclockwise` | Angle Counterclockwise | Turns the text of the selected cells 45 degrees up. A second press sets it level again. |  | block:grid && mode:ready && writable | orientation:45 |  | TextOrientationAngleCounterclockwise |  |
 | `grid.apply-cell-menu-choice` | Apply Cell Menu Choice |  |  | block:grid && mode:ready |  | Enter (component), Space (component) |  |  |
 | `grid.apply-column-entry` | Pick Cell Entry |  | `{}` | block:grid && mode:ready && writable |  | Enter (component), Space (component) |  |  |
 | `grid.apply-column-filter` | Apply Column Filter |  |  | block:grid && mode:ready && writable |  | Enter (component) |  |  |
@@ -361,8 +361,8 @@ A browser and the system keep some chords for themselves, and those never reach 
 | `grid.bottom-border` | Bottom Border |  |  | block:grid && mode:ready && writable |  |  | BorderBottomNoToggle, BordersGallery |  |
 | `grid.cell-dragging-off` | Disable Fill Handle and Cell Drag-and-Drop |  |  | block:grid && mode:ready |  |  |  |  |
 | `grid.cell-dragging-on` | Enable Fill Handle and Cell Drag-and-Drop |  |  | block:grid && mode:ready |  |  |  |  |
-| `grid.cell-style` | Cell Styles |  | `{"minLength":1,"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.center-across-selection` | Center Across Selection |  |  | block:grid && mode:ready && writable | horizontal:centeracrossselection |  | CenterAcrossSelection |  |
+| `grid.cell-style` | Cell Styles | Applies the cell style named in the argument to the selected cells. | `{"minLength":1,"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.center-across-selection` | Center Across Selection | Centres each row's text across the selected cells without merging them. A second press gives General again. |  | block:grid && mode:ready && writable | horizontal:centeracrossselection |  | CenterAcrossSelection |  |
 | `grid.clear-all` | Clear All |  |  | block:grid && mode:ready && writable |  |  | ClearAll |  |
 | `grid.clear-and-edit` | Clear and edit the cell |  |  | block:grid && mode:ready && writable |  | Backspace (view) |  |  |
 | `grid.clear-contents` | Clear Contents |  |  | block:grid && mode:ready && writable |  | Delete (view) | ClearContents |  |
@@ -374,26 +374,26 @@ A browser and the system keep some chords for themselves, and those never reach 
 | `grid.clear-sheet-rules` | Clear Rules from Entire Sheet |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingClearSheet |  |
 | `grid.clear-traces` | Remove All Arrows |  |  | block:grid && mode:ready |  |  | TraceRemoveAllArrows |  |
 | `grid.collapse-cell-menu` | Close Submenu |  |  | block:grid && mode:ready |  | ArrowLeft (component) |  |  |
-| `grid.color-scale` | Color Scales |  | `{"enum":["green-yellow-red","red-yellow-green","green-white-red","red-white-green","blue-white-red","red-white-blue","white-red","red-white","green-white","white-green","green-yellow","yellow-green"],"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.comma-style` | Comma Style |  |  | block:grid && mode:ready && writable | number-format:_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_) |  | CommaStyle |  |
+| `grid.color-scale` | Color Scales | Adds a colour scale rule of conditional formatting to the selected cells: one of the listed two- or three-colour scales. | `{"enum":["green-yellow-red","red-yellow-green","green-white-red","red-white-green","blue-white-red","red-white-blue","white-red","red-white","green-white","white-green","green-yellow","yellow-green"],"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.comma-style` | Comma Style | Gives the selected cells the Comma Style number format. |  | block:grid && mode:ready && writable | number-format:_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_) |  | CommaStyle |  |
 | `grid.commit-legacy-array` | Enter Array Formula |  |  | block:grid && editing && writable |  | Ctrl+Shift+Enter (view), Ctrl+Shift+Enter (editor) |  |  |
 | `grid.commit-selection` | Enter in Selection |  |  | block:grid && editing && writable |  | Ctrl+Enter (view), Ctrl+Enter (editor) |  |  |
 | `grid.copy-formula-above` | Copy the formula from above |  |  | block:grid && !mode:key-tips && !mode:object && !mode:point && writable |  | Ctrl+' (view), Ctrl+' (editor) |  |  |
 | `grid.copy-range` | Copy Selected Cells |  | `{}` | block:grid && mode:ready && writable |  |  |  |  |
 | `grid.copy-value-above` | Copy the value from above |  |  | block:grid && !mode:key-tips && !mode:object && !mode:point && writable |  | Ctrl+Shift+" (view), Ctrl+Shift+' (view), Ctrl+Shift+" (editor), Ctrl+Shift+' (editor) |  |  |
-| `grid.currency-style` | Currency Style |  |  | block:grid && mode:ready && writable | number-format:_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_) |  | AccountingFormat, AccountingFormatMenu |  |
+| `grid.currency-style` | Currency Style | Gives the selected cells the Currency Style number format. |  | block:grid && mode:ready && writable | number-format:_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_) |  | AccountingFormat, AccountingFormatMenu |  |
 | `grid.cycle-corner` | Move to the next selection corner |  |  | block:grid && mode:ready |  | Ctrl+. (view) |  |  |
-| `grid.data-bar` | Data Bars |  | `{"enum":["blue-gradient","blue-solid","green-gradient","green-solid","red-gradient","red-solid","orange-gradient","orange-solid","light-blue-gradient","light-blue-solid","purple-gradient","purple-solid"],"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.data-bar` | Data Bars | Adds a data bar rule of conditional formatting to the selected cells: one of the listed colours, gradient or solid. | `{"enum":["blue-gradient","blue-solid","green-gradient","green-solid","red-gradient","red-solid","orange-gradient","orange-solid","light-blue-gradient","light-blue-solid","purple-gradient","purple-solid"],"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
 | `grid.data-edge-down` | Go to the data edge below |  |  | block:grid && mode:ready |  | Ctrl+ArrowDown (view) |  |  |
 | `grid.data-edge-left` | Go to the data edge to the left |  |  | block:grid && mode:ready |  | Ctrl+ArrowLeft (view) |  |  |
 | `grid.data-edge-right` | Go to the data edge to the right |  |  | block:grid && mode:ready |  | Ctrl+ArrowRight (view) |  |  |
 | `grid.data-edge-up` | Go to the data edge above |  |  | block:grid && mode:ready |  | Ctrl+ArrowUp (view) |  |  |
-| `grid.decrease-decimal` | Decrease Decimal |  |  | block:grid && mode:ready && writable |  |  | DecimalsDecrease |  |
-| `grid.decrease-font-size` | Decrease Font Size |  |  | block:grid && mode:ready && writable |  |  | FontSizeDecrease |  |
-| `grid.decrease-indent` | Decrease Indent |  |  | block:grid && mode:ready && writable |  |  | IndentDecreaseExcel |  |
+| `grid.decrease-decimal` | Decrease Decimal | Gives the selected cells the active cell's number format with one decimal less. A format without decimals of its own, such as a date, is left as it is. |  | block:grid && mode:ready && writable |  |  | DecimalsDecrease |  |
+| `grid.decrease-font-size` | Decrease Font Size | Steps the font size of the selected cells down, from the active cell's size, by the sizes of the Font Size box. |  | block:grid && mode:ready && writable |  |  | FontSizeDecrease |  |
+| `grid.decrease-indent` | Decrease Indent | Indents the selected cells one step less, each from its own indent. |  | block:grid && mode:ready && writable |  |  | IndentDecreaseExcel |  |
 | `grid.delete-line-end` | Delete to end of line |  |  | block:grid && editing && writable |  | Ctrl+Delete (view), Ctrl+Delete (editor) |  |  |
 | `grid.double-bottom-border` | Bottom Double Border |  |  | block:grid && mode:ready && writable |  |  | BorderDoubleBottom |  |
-| `grid.double-underline` | Double Underline |  |  | block:grid && mode:ready && writable |  |  | UnderlineDouble |  |
+| `grid.double-underline` | Double Underline | Gives the selected cells a double underline, or takes it away when they have one. |  | block:grid && mode:ready && writable |  |  | UnderlineDouble |  |
 | `grid.drop-range-copy` | Copy Here |  |  | block:grid && mode:ready && writable |  |  |  |  |
 | `grid.drop-range-copy-down` | Shift Down and Copy |  |  | block:grid && mode:ready && writable |  |  |  |  |
 | `grid.drop-range-copy-right` | Shift Right and Copy |  |  | block:grid && mode:ready && writable |  |  |  |  |
@@ -424,7 +424,7 @@ A browser and the system keep some chords for themselves, and those never reach 
 | `grid.extend-to-sheet-start` | Extend the selection to the start of the worksheet |  |  | block:grid && mode:ready |  | Ctrl+Shift+Home (view) |  |  |
 | `grid.extend-to-used-end` | Extend the selection to the last used cell |  |  | block:grid && mode:ready |  | Ctrl+Shift+End (view) |  |  |
 | `grid.extend-up` | Extend up |  |  | block:grid && mode:ready |  | Shift+ArrowUp (view) |  |  |
-| `grid.fill-color` | Fill Color |  | `{"type":"string"}` | block:grid && mode:ready && writable |  |  | CellFillColorPicker |  |
+| `grid.fill-color` | Fill Color | Fills the selected cells with the colour in the argument: #RRGGBB, or automatic. | `{"type":"string"}` | block:grid && mode:ready && writable |  |  | CellFillColorPicker |  |
 | `grid.fill-down` | Fill Down |  |  | block:grid && mode:ready && writable |  | Ctrl+D (view) | FillDown |  |
 | `grid.fill-handle` | Fill Handle |  | `{}` | block:grid && mode:ready && writable |  |  |  |  |
 | `grid.fill-handle-copy` | Copy Cells |  |  | block:grid && mode:ready && writable |  |  |  |  |
@@ -448,9 +448,9 @@ A browser and the system keep some chords for themselves, and those never reach 
 | `grid.focus-next-range-drop-choice` | Next Range Drop Choice |  |  | block:grid && mode:ready |  | ArrowDown (component) |  |  |
 | `grid.focus-previous-range-drop-choice` | Previous Range Drop Choice |  |  | block:grid && mode:ready |  | ArrowUp (component) |  |  |
 | `grid.follow-hyperlink` | Follow hyperlink |  | `{}` | block:grid && mode:ready |  |  |  |  |
-| `grid.font-color` | Font Color |  | `{"type":"string"}` | block:grid && mode:ready && writable |  |  | FontColorPicker |  |
-| `grid.font-name` | Font |  | `{"type":"string"}` | block:grid && mode:ready && writable | font-name |  | Font |  |
-| `grid.font-size` | Font Size |  | `{"type":["string","number"]}` | block:grid && mode:ready && writable | font-size |  | FontSize |  |
+| `grid.font-color` | Font Color | Gives the text of the selected cells the colour in the argument: #RRGGBB, or automatic. | `{"type":"string"}` | block:grid && mode:ready && writable |  |  | FontColorPicker |  |
+| `grid.font-name` | Font | Gives the selected cells the font named in the argument (1 or more characters). | `{"type":"string"}` | block:grid && mode:ready && writable | font-name |  | Font |  |
+| `grid.font-size` | Font Size | Gives the selected cells the font size in the argument: 1 to 409 points, in whole or half points, as a number or as text. | `{"type":["string","number"]}` | block:grid && mode:ready && writable | font-size |  | FontSize |  |
 | `grid.format-currency` | Apply Currency Format |  |  | block:grid && mode:ready && writable | number-format | Ctrl+Shift+$ (view) |  |  |
 | `grid.format-date` | Apply Date Format |  |  | block:grid && mode:ready && writable | number-format | Ctrl+Shift+# (view) |  |  |
 | `grid.format-general` | Apply General Format |  |  | block:grid && mode:ready && writable | number-format:General | Ctrl+Shift+~ (view) |  |  |
@@ -468,19 +468,19 @@ A browser and the system keep some chords for themselves, and those never reach 
 | `grid.hide-columns` | Hide Columns |  |  | block:grid && mode:ready && writable |  | Ctrl+0 (view) | ColumnsHide |  |
 | `grid.hide-detail` | Hide Detail |  |  | block:grid && mode:ready && writable |  |  | OutlineHideDetail |  |
 | `grid.hide-rows` | Hide Rows |  |  | block:grid && mode:ready && writable |  | Ctrl+9 (view) | RowsHide |  |
-| `grid.icon-set` | Icon Sets |  | `{"enum":["3Arrows","3ArrowsGray","3Flags","3TrafficLights1","3TrafficLights2","3Signs","3Symbols","3Symbols2","4Arrows","4ArrowsGray","4RedToBlack","4Rating","4TrafficLights","5Arrows","5ArrowsGray","5Rating","5Quarters","3Stars","3Triangles","5Boxes"],"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.icon-set` | Icon Sets | Adds an icon set rule of conditional formatting to the selected cells: one of the listed sets. | `{"enum":["3Arrows","3ArrowsGray","3Flags","3TrafficLights1","3TrafficLights2","3Signs","3Symbols","3Symbols2","4Arrows","4ArrowsGray","4RedToBlack","4Rating","4TrafficLights","5Arrows","5ArrowsGray","5Rating","5Quarters","3Stars","3Triangles","5Boxes"],"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
 | `grid.in-cell-editing-off` | Turn Off Editing Directly in Cells |  |  | block:grid && mode:ready |  |  |  |  |
 | `grid.in-cell-editing-on` | Turn On Editing Directly in Cells |  |  | block:grid && mode:ready |  |  |  |  |
-| `grid.increase-decimal` | Increase Decimal |  |  | block:grid && mode:ready && writable |  |  | DecimalsIncrease |  |
-| `grid.increase-font-size` | Increase Font Size |  |  | block:grid && mode:ready && writable |  |  | FontSizeIncrease |  |
-| `grid.increase-indent` | Increase Indent |  |  | block:grid && mode:ready && writable |  |  | IndentIncreaseExcel |  |
+| `grid.increase-decimal` | Increase Decimal | Gives the selected cells the active cell's number format with one decimal more. A format without decimals of its own, such as a date, is left as it is. |  | block:grid && mode:ready && writable |  |  | DecimalsIncrease |  |
+| `grid.increase-font-size` | Increase Font Size | Steps the font size of the selected cells up, from the active cell's size, by the sizes of the Font Size box. |  | block:grid && mode:ready && writable |  |  | FontSizeIncrease |  |
+| `grid.increase-indent` | Increase Indent | Indents the selected cells one step more, each from its own indent. |  | block:grid && mode:ready && writable |  |  | IndentIncreaseExcel |  |
 | `grid.insert-line-break` | Insert a line break |  |  | block:grid && editing && writable |  | Alt+Enter (view), Alt+Enter (editor) |  |  |
 | `grid.insert-range` | Insert Selected Cells |  | `{}` | block:grid && mode:ready && writable |  |  |  |  |
 | `grid.insert-worksheet` | Insert Worksheet |  |  | block:grid && mode:ready && writable |  | Shift+F11 (view) | SheetInsert |  |
 | `grid.italic` | Italic |  |  | block:grid && mode:ready && writable | italic | Ctrl+I (view), Ctrl+3 (view) | Italic |  |
 | `grid.last-column-entry` | Last Cell Entry |  |  | block:grid && mode:ready |  | End (component) |  |  |
 | `grid.left-border` | Left Border |  |  | block:grid && mode:ready && writable |  |  | BorderLeftNoToggle |  |
-| `grid.lock-cell` | Lock Cell |  |  | block:grid && mode:ready && writable | locked |  | Lock |  |
+| `grid.lock-cell` | Lock Cell | Locks the selected cells for when the sheet is protected, or unlocks them when they are locked. |  | block:grid && mode:ready && writable | locked |  | Lock |  |
 | `grid.move-down` | Move down |  |  | block:grid && mode:ready |  | ArrowDown (view) |  |  |
 | `grid.move-left` | Move left |  |  | block:grid && mode:ready |  | ArrowLeft (view) |  |  |
 | `grid.move-range` | Move Selected Cells |  | `{}` | block:grid && mode:ready && writable |  |  |  |  |
@@ -492,7 +492,7 @@ A browser and the system keep some chords for themselves, and those never reach 
 | `grid.next-column-entry` | Next Cell Entry |  |  | block:grid && mode:ready |  | ArrowDown (component) |  |  |
 | `grid.next-object` | Select Next Worksheet Object |  |  | block:grid && mode:object |  | Tab (view) |  |  |
 | `grid.no-border` | No Border |  |  | block:grid && mode:ready && writable |  |  | BorderNone |  |
-| `grid.number-format` | Number Format |  | `{"type":"string"}` | block:grid && mode:ready && writable | number-format |  | NumberFormatGallery |  |
+| `grid.number-format` | Number Format | Gives the selected cells the number format code in the argument. The argument more opens Format Cells at Number. A category's name other than General is refused. | `{"type":"string"}` | block:grid && mode:ready && writable | number-format |  | NumberFormatGallery |  |
 | `grid.object-menu.selection-pane` | Selection Pane |  |  | block:grid && mode:object |  | Enter (component), Space (component) |  |  |
 | `grid.open-cell-menu` | Worksheet Cell Menu |  |  | block:grid && mode:ready |  | Shift+F10 (view), ContextMenu (view) |  |  |
 | `grid.open-column-entry-list` | Pick From Drop-down List |  |  | block:grid && mode:ready && writable |  | Alt+ArrowDown (view) |  |  |
@@ -516,8 +516,8 @@ A browser and the system keep some chords for themselves, and those never reach 
 | `grid.resize-axis` | Resize a worksheet row or column |  | `{}` | block:grid && mode:ready && writable |  |  |  |  |
 | `grid.reveal-active` | Scroll to the active cell |  |  | block:grid && mode:ready |  | Ctrl+Backspace (view) |  |  |
 | `grid.right-border` | Right Border |  |  | block:grid && mode:ready && writable |  |  | BorderRightNoToggle |  |
-| `grid.rotate-text-down` | Rotate Text Down |  |  | block:grid && mode:ready && writable | orientation:-90 |  | TextOrientationRotateDown |  |
-| `grid.rotate-text-up` | Rotate Text Up |  |  | block:grid && mode:ready && writable | orientation:90 |  | TextOrientationRotateUp |  |
+| `grid.rotate-text-down` | Rotate Text Down | Turns the text of the selected cells 90 degrees down. A second press sets it level again. |  | block:grid && mode:ready && writable | orientation:-90 |  | TextOrientationRotateDown |  |
+| `grid.rotate-text-up` | Rotate Text Up | Turns the text of the selected cells 90 degrees up. A second press sets it level again. |  | block:grid && mode:ready && writable | orientation:90 |  | TextOrientationRotateUp |  |
 | `grid.row-start` | Go to the start of the row |  |  | block:grid && mode:ready |  | Home (view) |  |  |
 | `grid.scroll-lock` | Scroll Lock |  |  | block:grid && mode:ready |  | ScrollLock (view) |  |  |
 | `grid.select-active-cell` | Select only the active cell |  |  | block:grid && mode:ready |  | Shift+Backspace (view) |  |  |
@@ -548,7 +548,7 @@ A browser and the system keep some chords for themselves, and those never reach 
 | `grid.strikethrough` | Strikethrough |  |  | block:grid && mode:ready && writable | strikethrough | Ctrl+5 (view) | Strikethrough |  |
 | `grid.table-names-off` | Turn Off Table Names in Formulas |  |  | block:grid && mode:ready |  |  |  |  |
 | `grid.table-names-on` | Use Table Names in Formulas |  |  | block:grid && mode:ready |  |  |  |  |
-| `grid.table-style` | Format as Table |  | `{"minLength":1,"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.table-style` | Format as Table | On a table, gives it the table style named in the argument. Elsewhere it opens Create Table with that style. | `{"minLength":1,"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
 | `grid.thick-bottom-border` | Thick Bottom Border |  |  | block:grid && mode:ready && writable |  |  | BorderThickBottom |  |
 | `grid.thick-outside-borders` | Thick Outside Borders |  |  | block:grid && mode:ready && writable |  |  | BorderThickOutside |  |
 | `grid.toggle-checkbox` | Toggle Linked Worksheet Checkbox |  | `{}` | block:grid && mode:ready && writable |  |  |  |  |
@@ -571,7 +571,7 @@ A browser and the system keep some chords for themselves, and those never reach 
 | `grid.unhide-columns` | Unhide Columns |  |  | block:grid && mode:ready && writable |  | Ctrl+Shift+) (view) | ColumnsUnhide |  |
 | `grid.unhide-rows` | Unhide Rows |  |  | block:grid && mode:ready && writable |  | Ctrl+Shift+( (view) | RowsUnhide |  |
 | `grid.used-end` | Go to the last used cell |  |  | block:grid && mode:ready |  | Ctrl+End (view) |  |  |
-| `grid.vertical-text` | Vertical Text |  |  | block:grid && mode:ready && writable | orientation:stacked |  | TextOrientationVertical |  |
+| `grid.vertical-text` | Vertical Text | Stacks the letters of the selected cells one below the other. A second press sets the text level again. |  | block:grid && mode:ready && writable | orientation:stacked |  | TextOrientationVertical |  |
 | `grid.view-normal` | Normal View |  |  | block:grid && mode:ready && writable |  |  | ViewNormalViewExcel |  |
 | `grid.view-page-break-preview` | Page Break Preview |  |  | block:grid && mode:ready && writable |  |  | ViewPageBreakPreviewView |  |
 | `grid.view-page-layout` | Page Layout View |  |  | block:grid && mode:ready && writable |  |  | ViewPageLayoutView |  |
@@ -580,7 +580,7 @@ A browser and the system keep some chords for themselves, and those never reach 
 | `grid.walk-right` | Commit and move right |  |  | block:grid && !mode:key-tips && !mode:object |  | Tab (view), Tab (editor) |  |  |
 | `grid.walk-up` | Commit and move up |  |  | block:grid && !mode:key-tips && !mode:object |  | Shift+Enter (view), Shift+Enter (editor) |  |  |
 | `grid.wrap-text` | Wrap Text |  |  | block:grid && mode:ready && writable | wrap |  | WrapText |  |
-| `grid.zoom` | Zoom |  | `{"type":["string","number"]}` | block:grid && mode:ready && writable | zoom |  | ZoomClassic, ZoomCurrent100 |  |
+| `grid.zoom` | Zoom | Sets the zoom of the active sheet: a whole percentage from 10 to 400, as a number or as text with or without %. | `{"type":["string","number"]}` | block:grid && mode:ready && writable | zoom |  | ZoomClassic, ZoomCurrent100 |  |
 | `grid.zoom-in` | Zoom Worksheet In |  |  | block:grid && mode:ready && writable | zoom |  |  |  |
 | `grid.zoom-out` | Zoom Worksheet Out |  |  | block:grid && mode:ready && writable | zoom |  |  |  |
 | `inspector.atlas` | Toggle Sheet Atlas |  |  |  |  |  |  |  |
