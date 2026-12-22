@@ -8431,3 +8431,73 @@ fn dc_1nbp_10__shared_range_readers_grow_the_closure_with_rows_not_their_square(
         }
     }
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn contract_each_of_many_fences_publishes_the_rows_before_it() {
+    const ROWS: u32 = 200;
+    let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+    let s = ids.issue().unwrap();
+    for interest in [None, Some(150)] {
+        let mut cells = Vec::new();
+        for row in 1..=ROWS {
+            cells.push((key(s, row, 1), formula(&format!("{row}+1"))));
+            cells.push((key(s, row, 2), formula("PeekB1()")));
+            cells.push((key(s, row, 3), formula(&format!("A{row}*2"))));
+        }
+        let root = l3_root(
+            &[(s, "Fences")],
+            cells,
+            Definitions::default().with_macro_enabled(true),
+        );
+        let mut state = EngineState::new(&root);
+        let mut work = begin_recalc(&mut state, &root, NumericMode::Fast).unwrap();
+        work.enable_publication_fences();
+        if let Some(row) = interest {
+            work.set_interest(&state, &root, &[GridArea::cell(key(s, row, 3))]);
+        }
+        work.take_events();
+        let mut called = 0;
+        for steps in 0.. {
+            assert!(steps < 4 * ROWS, "a fence takes a bounded number of steps");
+            let progress = step(
+                &state,
+                &root,
+                &mut work,
+                WorkBudget::evaluations(64),
+                &mut Unobserved,
+            );
+            while called < ROWS
+                && work
+                    .candidate(state.node_at(key(s, called + 1, 2)).unwrap())
+                    .is_some()
+            {
+                called += 1;
+                // The fence was reached only with everything before it published.
+                assert_eq!(
+                    l1_value(&state, key(s, called, 1)),
+                    CalcValue::number(f64::from(called) + 1.0)
+                );
+                if called > 1 {
+                    assert!(matches!(
+                        state.result(key(s, called - 1, 2)),
+                        Some(FormulaResult::NotModeled { .. })
+                    ));
+                }
+            }
+            if progress == RecalcProgress::Complete {
+                break;
+            }
+            assert_ne!(progress, RecalcProgress::Failed);
+            calc_engine::publish_ready(&mut state, &root, &mut work);
+        }
+        assert_eq!(called, ROWS);
+        finish(&mut state, &root, work).unwrap();
+        for row in 1..=ROWS {
+            assert_eq!(
+                l1_value(&state, key(s, row, 3)),
+                CalcValue::number(2.0 * (f64::from(row) + 1.0))
+            );
+        }
+    }
+}
