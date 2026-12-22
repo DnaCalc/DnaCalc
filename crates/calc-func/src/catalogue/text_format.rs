@@ -113,7 +113,6 @@ fn rendered(site: &Site<'_>, result: Result<String, Failure>) -> Step<CalcValue>
             Ok(crate::catalogue::kit::text_value(&text))
         }
         Err(Failure::Value) => fail(WorksheetErrorCode::Value),
-        Err(Failure::Num) => fail(WorksheetErrorCode::Num),
         Err(Failure::NotModelled) => Err(site.not_modelled(None)),
     }
 }
@@ -2035,6 +2034,7 @@ mod tests {
 
     /// Excel 16.0.20625 (flag-294): `=COUNTA(TEXTSPLIT(REPT(",",999)&REPT(";",1099),",",";"))`
     /// is 1,100,000, past the 1,048,576-cell wasm32 cap.
+    /// Native-only: the array is past a 32-bit program's cap.
     #[cfg(target_pointer_width = "64")]
     #[test]
     fn textsplit_builds_arrays_within_grid_limit() {
