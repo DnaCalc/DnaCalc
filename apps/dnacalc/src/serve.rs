@@ -8,9 +8,10 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use calc_addin_host::Document;
 use calc_macro_security::{MacroPolicy, MacroSecurity, SERVE_MACRO_LEVEL_FLAG};
 use calc_platform_desktop::assets::{self, Assets};
+use calc_platform_desktop::loopback::{read_header, secret};
 use std::{
     collections::BTreeMap,
-    io::{Read, Write},
+    io::Write,
     net::{Ipv4Addr, TcpListener, TcpStream},
     path::Path,
     rc::Rc,
@@ -23,6 +24,7 @@ use std::{
 };
 use tungstenite::{Message, WebSocket, protocol::Role};
 
+mod agent;
 mod userforms;
 
 const BRIDGE: &str = include_str!("../../dna-calc-preview/web/desktop-bridge.js");
@@ -30,7 +32,6 @@ const BRIDGE: &str = include_str!("../../dna-calc-preview/web/desktop-bridge.js"
 const USERFORM_SCRIPT: &str = include_str!("../../dna-calc-preview/web/userform.js");
 /// The mark of a UserForm message on the socket, both ways.
 const FORM_MARK: &str = "@form\u{2}";
-const MAX_HEADER: usize = 16 * 1024;
 static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
 const STACK: usize = 256 * 1024 * 1024;
 const NO_DOCUMENT: Document<'static> = Document {
@@ -100,6 +101,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     runner.run()
 }
 
+/// The part of an address that nobody can guess.
 fn read_page(dir: &Path) -> Result<Assets, String> {
     let mut files = Vec::new();
     for entry in std::fs::read_dir(dir).map_err(|e| format!("cannot read page directory: {e}"))? {
@@ -167,13 +169,8 @@ impl Runner {
             .local_addr()
             .map_err(|e| e.to_string())?
             .to_string();
-        let mut secret = [0u8; 32];
-        getrandom::fill(&mut secret)
-            .map_err(|_| "the operating system could not supply a random URL")?;
-        let token = secret
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
+        let token = secret()?;
+        let agents = format!("http://{authority}{}", agent::PATH);
         let (owner, inbox) = mpsc::channel();
         let (forms, form_inputs) = mpsc::channel();
         let (ready, startup) = mpsc::sync_channel(0);
@@ -198,7 +195,7 @@ impl Runner {
                 match startup {
                     Ok((runtime, addins, vba, office)) => {
                         if ready.send(Ok(office)).is_ok() {
-                            Owner::run(inbox, runtime, addins, vba, policy, form_inputs);
+                            Owner::run(inbox, runtime, addins, vba, policy, form_inputs, agents);
                         }
                     }
                     Err(reason) => {
@@ -295,22 +292,8 @@ fn write_response(
 }
 
 fn connection(mut stream: TcpStream, policy: &Policy) -> Result<(), String> {
-    stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .map_err(|e| e.to_string())?;
-    stream
-        .set_write_timeout(Some(Duration::from_secs(30)))
-        .map_err(|e| e.to_string())?;
-    stream.set_nodelay(true).map_err(|e| e.to_string())?;
-    // Read only the HTTP header: the WebSocket decoder must see all subsequent frame bytes.
-    let mut header = Vec::new();
-    while !header.ends_with(b"\r\n\r\n") && header.len() < MAX_HEADER {
-        let mut byte = [0];
-        stream
-            .read_exact(&mut byte)
-            .map_err(|_| "incomplete HTTP header")?;
-        header.push(byte[0]);
-    }
+    // The WebSocket decoder must see every byte after the header.
+    let header = read_header(&mut stream)?;
     let mut slots = [httparse::EMPTY_HEADER; 64];
     let mut request = httparse::Request::new(&mut slots);
     let complete = request
@@ -334,6 +317,9 @@ fn connection(mut stream: TcpStream, policy: &Policy) -> Result<(), String> {
     {
         return write_response(&mut stream, "200 OK", asset.kind, &asset.body, &asset.policy, "cross-origin")
             .map_err(|error| error.to_string());
+    }
+    if path.starts_with(agent::PATH) {
+        return agent::connection(stream, &request, complete, policy);
     }
     let name = path.strip_prefix(&policy.prefix);
     let origin_count = request
@@ -546,6 +532,8 @@ fn channel_message(text: &str) -> Result<(u32, &str), String> {
 
 /// What a connection thread sends to the owner thread.
 enum ToOwner {
+    /// A message of an agent to the door with this address. `None` says the agent has gone.
+    Agent(String, Option<calc_skin_host::AgentMessage>, bool, mpsc::Sender<calc_skin_host::AgentReply>),
     Join(u64, mpsc::Sender<Out>),
     Text(u64, String),
     Leave(u64),
@@ -577,6 +565,8 @@ struct Owner {
     bound: Option<(u64, u32)>,
     /// The page that draws a macro's UserForms.
     forms: Rc<userforms::BrowserForms>,
+    /// Where the doors for agents are, without the secret of each.
+    agents: String,
 }
 
 impl Owner {
@@ -587,6 +577,7 @@ impl Owner {
         vba: VbaAddins,
         policy: MacroPolicy,
         form_inputs: mpsc::Receiver<String>,
+        agents: String,
     ) {
         let forms = userforms::BrowserForms::new(form_inputs);
         calc_host_vba::userforms::set_form_presenter(Some(Rc::new(userforms::Presenter(forms.clone()))));
@@ -599,6 +590,7 @@ impl Owner {
             active: None,
             bound: None,
             forms,
+            agents,
         };
         let mut last_tick = std::time::Instant::now();
         loop {
@@ -632,6 +624,9 @@ impl Owner {
                     self.follow_active();
                 }
             }
+            ToOwner::Agent(address, message, last, reply) => {
+                let _ = reply.send(self.agent(&address, message, last));
+            }
             ToOwner::Text(id, text) => {
                 if let Err(reason) = self.text(id, &text)
                     && let Some(conn) = self.conns.get(&id)
@@ -656,6 +651,21 @@ impl Owner {
                 }
                 let _ = reply.send(books);
             }
+        }
+    }
+
+    fn agent(&self, address: &str, message: Option<calc_skin_host::AgentMessage>, last: bool) -> calc_skin_host::AgentReply {
+        let at_door = self.conns.values().flat_map(|conn| conn.channels.values()).find_map(|entry| match entry {
+            Entry::Skin(skin, _) if skin.host().agent_door().as_deref() == Some(address) => Some(skin.host()),
+            _ => None,
+        });
+        match (at_door, message) {
+            (Some(host), Some(message)) => host.agent_message(&message, last),
+            (Some(host), None) => {
+                host.agent_left();
+                calc_skin_host::AgentReply::Accepted
+            }
+            (None, _) => calc_skin_host::AgentReply::Refused,
         }
     }
 
@@ -692,6 +702,8 @@ impl Owner {
         )
         .map_err(|err| format!("{err:?}"))?;
         skin.host().set_wall_clock(|| Some(crate::session::clock_now()));
+        let agents = self.agents.clone();
+        skin.host().offer_agent_door(Rc::new(move || Ok(format!("{agents}{}", secret()?))));
         let functions = self.vba.functions(self.addins.functions())?;
         if functions.names().next().is_some() {
             skin.host().set_external_functions(functions)?;
@@ -1076,11 +1088,12 @@ fn relay(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Read;
     #[cfg(target_os = "linux")]
     use crate::native_addin_fixture;
     use tungstenite::client::IntoClientRequest;
 
-    fn runner() -> Runner {
+    pub(super) fn runner() -> Runner {
         Runner::bind(
             Assets::parse(&assets::pack(&[
                 (
@@ -1283,6 +1296,7 @@ mod tests {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/office-addin/manifest.xml");
         let office_path = manifest.to_str().unwrap();
         let mut owner = Owner {
+            agents: String::new(),
             vba: VbaAddins::default(),
             runtime: calc_host::automation::HostRuntime::new(),
             conns: BTreeMap::new(),
@@ -1343,6 +1357,7 @@ mod tests {
         let xll = build.join("ExcelDnaTest.xll").display().to_string();
         let level = MacroSecurity::Unguarded;
         let mut owner = Owner {
+            agents: String::new(),
             vba: VbaAddins::default(),
             runtime: calc_host::automation::HostRuntime::new(),
             conns: BTreeMap::new(),
@@ -1423,6 +1438,7 @@ mod tests {
         let xll = build.join("samples/AsyncAwaitMacro/bin/packed/AsyncAwaitMacro.xll").display().to_string();
         let level = MacroSecurity::Unguarded;
         let mut owner = Owner {
+            agents: String::new(),
             vba: VbaAddins::default(),
             runtime: calc_host::automation::HostRuntime::new(),
             conns: BTreeMap::new(),
@@ -1471,6 +1487,7 @@ mod tests {
         let level = MacroSecurity::Guarded;
         let addins = ApplicationAddins::load(&[manifest.display().to_string()], level, &NO_DOCUMENT).unwrap();
         let mut owner = Owner {
+            agents: String::new(),
             vba: VbaAddins::default(),
             runtime: calc_host::automation::HostRuntime::new(),
             conns: BTreeMap::new(),
@@ -1522,6 +1539,7 @@ mod tests {
     fn dc_56dmz_serve_classic_has_regional_settings_and_a_clock() {
         let level = MacroSecurity::Guarded;
         let mut owner = Owner {
+            agents: String::new(),
             vba: VbaAddins::default(),
             runtime: calc_host::automation::HostRuntime::new(),
             conns: BTreeMap::new(),
@@ -1575,6 +1593,7 @@ mod tests {
         ).unwrap();
         std::fs::remove_dir_all(directory).unwrap();
         let mut owner = Owner {
+            agents: String::new(),
             vba,
             runtime,
             conns: BTreeMap::new(),
@@ -1755,6 +1774,7 @@ End Sub
             (MacroPolicy::pinned_for_serve(MacroSecurity::Unguarded), false),
         ] {
             let mut owner = Owner {
+                agents: String::new(),
                 vba: VbaAddins::default(),
                 runtime: calc_host::automation::HostRuntime::new(),
                 conns: BTreeMap::new(),

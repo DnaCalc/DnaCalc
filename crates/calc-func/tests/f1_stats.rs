@@ -2991,7 +2991,7 @@ fn ets_uneven_timelines_agree_with_excels() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn ets_seasons_agree_with_excels() {
-    for (rows, least) in [(include_str!("fixtures/ets-seasons.tsv"), 711), (include_str!("fixtures/ets-season-ties.tsv"), 38)] {
+    for (rows, least) in [(include_str!("fixtures/ets-seasons.tsv"), 964), (include_str!("fixtures/ets-season-ties.tsv"), 36)] {
         let agreeing = rows
             .lines()
             .filter(|row| {

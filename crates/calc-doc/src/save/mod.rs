@@ -17,11 +17,13 @@ mod external_links;
 mod author;
 pub(crate) mod chart;
 pub(crate) mod conditional;
+mod conditional_bars;
 pub(crate) mod pivot;
 pub(crate) mod shapes;
 mod sparkline;
 pub(crate) mod controls;
 mod controls_edit;
+pub use conditional_bars::BarFill;
 pub use conditional::{
     conditional_rule, conditional_with_dxf, copied_conditional_source, new_condition_rule,
     VisualRule, VisualThreshold, new_conditional_rule, new_visual_rule,

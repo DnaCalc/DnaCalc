@@ -5150,7 +5150,7 @@ fn new_scales_bars_and_icons_match_the_ones_in_an_excel_workbook() {
             (ScaleValue::Lowest, [0xFF, 0x71, 0x28]), (ScaleValue::Highest, [0xFF, 0xEF, 0x9C]),
         ] }),
         (3, 21, ConditionalTest::DataBar {
-            low: ScaleValue::Lowest, high: ScaleValue::Highest, rgb: [0x63, 0x8E, 0xC6], bar_only: false,
+            low: ScaleValue::Lowest, high: ScaleValue::Highest, rgb: [0x63, 0x8E, 0xC6], bar_only: false, fill: None,
         }),
         (4, 22, ConditionalTest::IconSet { set: "3Arrows".into(), reverse: false, icon_only: false }),
     ] {
@@ -5171,6 +5171,68 @@ fn new_scales_bars_and_icons_match_the_ones_in_an_excel_workbook() {
     for (ours, excels) in [(20, 6), (21, 7), (22, 8)] {
         assert_eq!(looks(ours), looks(excels));
     }
+}
+
+/// Each choice of the Data Bars and Color Scales galleries looks as the rule Excel saved for it, also below zero and
+/// after saving and opening.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_coi23__data_bars_and_color_scales_look_as_the_ones_excel_saved() {
+    use calc_skin::{BarFill, COLOR_SCALES, DATA_BARS, ScaleValue};
+    let (host, bars) = object_fixture(include_bytes!("../../../docs/research/home-menus-2026-12-22/data-bars-and-color-scales.xlsx"));
+    let sheets = |host: &SkinHost| host.with_session(SelectionCause::Open, |session| {
+        session.host().sheets().iter().map(|sheet| Sheet::of(sheet.id())).collect::<Vec<_>>()
+    });
+    let scales = sheets(&host)[1];
+    let operator = port(&host);
+    let tests = [BarFill::Gradient, BarFill::Solid].into_iter().flat_map(|fill| DATA_BARS.iter().map(move |(_, rgb)| {
+        (bars, ConditionalTest::DataBar {
+            low: ScaleValue::Lowest, high: ScaleValue::Highest, rgb: *rgb, bar_only: false, fill: Some(fill),
+        })
+    })).chain(COLOR_SCALES.iter().map(|(_, colors)| {
+        let at = if colors.len() == 3 { vec![ScaleValue::Lowest, ScaleValue::Percentile(50.0), ScaleValue::Highest] }
+            else { vec![ScaleValue::Lowest, ScaleValue::Highest] };
+        (scales, ConditionalTest::ColorScale { points: at.into_iter().zip(colors.iter().copied()).collect() })
+    }));
+    let mut id = 1;
+    for sheet in [bars, scales] {
+        let values = ["4", "-9", "1", "7", "-3", "10", "6", "0", "8", "5"];
+        operator.commit(batch(id, (1..=12).chain(21..=32).flat_map(|column| values.iter().zip(1..)
+            .map(move |(value, row)| enter(Key(sheet.0, sheet.1, row, column), value))).collect())).unwrap();
+        id += 1;
+    }
+    for (index, (sheet, test)) in tests.enumerate() {
+        let column = 21 + index as u32 % 12;
+        let stamp = operator.ask(query::Summary.request(), BUDGET).unwrap().stamp;
+        operator.commit(revised(id, stamp, ModelChange::AddConditionalRule {
+            sheet,
+            rule: Box::new(NewConditionalRule {
+                areas: vec![Area(Key(sheet.0, sheet.1, 1, column), Key(sheet.0, sheet.1, 10, column))],
+                test, fill_rgb: None, look: Default::default(), stop_if_true: false,
+            }),
+        })).unwrap();
+        id += 1;
+    }
+    let check = |host: &SkinHost| for sheet in &sheets(host)[..2] {
+        let looks = |column| {
+            let area = Area(Key(sheet.0, sheet.1, 1, column), Key(sheet.0, sheet.1, 10, column));
+            ask(&port(host), query::Cells { interest: Interest::Area(area) }).cells.into_iter()
+                .map(|cell| (cell.display_fill(), cell.mark)).collect::<Vec<_>>()
+        };
+        for column in 1..=12 {
+            let excels = looks(column);
+            assert_eq!(excels.len(), 10);
+            assert!(excels.iter().all(|(fill, mark)| fill.is_some() || mark.is_some()));
+            assert_eq!(looks(column + 20), excels, "column {column}");
+        }
+    };
+    check(&host);
+    let saved = host.with_session(SelectionCause::Open, |session| {
+        let mut bytes = Vec::new();
+        session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    check(&object_fixture(&saved).0);
 }
 
 /// An opened rule's format is edited in one part, and the rest stays as the file has it.
@@ -8082,4 +8144,40 @@ fn dc_t8a64__direct_precedents_follow_the_formula() {
     assert_eq!(find(back.areas, back.active, reads), first);
 }
 
-
+/// Excel 16.0.20625 (dc-g0n31, docs/research/entry-formats-2026-12-22): a typed or pasted sign makes a formula, a pasted
+/// apostrophe stays, and Replace works on `50%` as it is edited.
+#[test]
+fn dc_g0n31__typed_pasted_and_replaced_texts() {
+    let locale = calc_host::FormatProfile::for_culture("en-US");
+    let (host, sheet) = workbook_with_options(HostOptions { locale, ..HostOptions::default() });
+    let operator = port(&host);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    operator.commit(batch(1, vec![
+        enter(at(1), "7"),
+        enter(at(2), "+A1"),
+        Change::Model(ModelChange::PasteText { at: at(3), text: "-A1".into() }),
+        Change::Model(ModelChange::PasteText { at: at(4), text: "'50%".into() }),
+        enter(at(5), "50%"),
+    ])).unwrap();
+    while host.advance() {}
+    let cell = |row| ask(&operator, query::Formula { at: at(row) });
+    assert_eq!((cell(2).input.as_str(), cell(3).input.as_str()), ("=+A1", "=-A1"));
+    let shown = |row| {
+        let cells = ask(&operator, query::Cells { interest: Interest::Area(Area(at(row), at(row))) });
+        cells.cells[0].text.clone()
+    };
+    assert_eq!([shown(2), shown(3), shown(4), shown(5)], ["7", "-7", "'50%", "50%"]);
+    for (id, refused) in [(2, "+1:30"), (3, "@abc")] {
+        let answer = operator.commit(batch(id, vec![enter(at(6), refused)]));
+        assert!(matches!(answer, Err(Refusal::Excel { .. })), "{refused}: {answer:?}");
+    }
+    let options = FindOptions {
+        text: "50%".into(), order: FindOrder::ByRows, within: FindWithin::Sheet, look_in: FindLookIn::Formulas,
+        match_case: true, entire_cell: true,
+    };
+    let scope = FindScope { sheet, areas: vec![Area(at(5), at(5))] };
+    let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    operator.commit(revised(4, stamp, ModelChange::Replace { scope, options, replacement: "1:30".into(), only: None })).unwrap();
+    while host.advance() {}
+    assert_eq!(shown(5), "1:30");
+}

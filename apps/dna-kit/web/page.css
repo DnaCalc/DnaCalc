@@ -333,3 +333,5 @@
 .dna-chat-entry { display: flex; flex-wrap: wrap; gap: var(--dna-gap-2); }
 .dna-chat-entry input { flex: 1 1 12rem; min-inline-size: 0; }
 .dna-chat-entry small { flex-basis: 100%; }
+.dna-agent-door { display: grid; gap: var(--dna-gap-1); justify-items: start; }
+.dna-agent-door input { inline-size: 100%; box-sizing: border-box; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }

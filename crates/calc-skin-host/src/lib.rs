@@ -1,5 +1,6 @@
 //! Level-one serving of the authoritative CalcHost workbook through the skin contract.
 
+mod agent;
 mod application_input;
 mod file_grants;
 mod batch;
@@ -44,6 +45,7 @@ mod validation_rule;
 mod waiting_macro;
 mod wire_session;
 
+pub use agent::{AgentAddress, AgentMessage, AgentReply};
 pub use file::WorkbookFile;
 pub use macros::{MacroCarrier, RunningProject};
 pub use calc_host_vba::FileOrigin;
@@ -163,7 +165,9 @@ struct State {
     look: Option<LookOffer>,
     look_revision: u64,
     proposals: BTreeMap<ProposalId, proposal::StagedProposal>,
+    /// Counts what changed about proposals and the conversation.
     proposal_revision: u64,
+    chat: agent::Chat,
     clock: Option<Rc<calc_host::ModelClock>>,
     /// What NOW and TODAY read: the time of day, sampled when a workbook opens and when the person
     /// calculates. Without one the workbook has no time.
@@ -543,7 +547,7 @@ impl State {
         for change in &request.changes {
             match change {
                 Change::Model(
-                    ModelChange::Enter { at, .. } | ModelChange::EnterStyled { at, .. } | ModelChange::RewriteFormula { at, .. },
+                    ModelChange::Enter { at, .. } | ModelChange::PasteText { at, .. } | ModelChange::EnterStyled { at, .. } | ModelChange::RewriteFormula { at, .. },
                 ) => {
                     expects.push(batch::source_area(GridArea::cell(cell(*at)?)));
                 }
@@ -739,6 +743,7 @@ impl SkinHost {
                 look_revision: 0,
                 proposals: BTreeMap::new(),
                 proposal_revision: 0,
+                chat: agent::Chat::default(),
                 clock: None,
                 wall_clock: None,
                 number_shortcuts: NumberShortcuts::default(),
@@ -1536,6 +1541,14 @@ impl WorkbookPort for Connection {
                 self.check_write(&state)?;
                 return proposal::decide(&mut state, &proposal, &accept, &reject);
             }
+            Operation::Say { text } => {
+                agent::say(&mut state, &self.origin, &text)?;
+                return Ok(before);
+            }
+            Operation::AdmitAgent { admit } => {
+                agent::admit(&mut state, &self.origin, admit)?;
+                return Ok(before);
+            }
             Operation::TryOn { expected, look } => {
                 let Origin::Agent { agent, proposal } = &self.origin else {
                     return Err(Refusal::PolicyRefused);
@@ -1869,7 +1882,7 @@ impl WorkbookPort for Connection {
                 && !completed_snapshot
                 && !((chart_changed || macro_changed) && matches!(slot.query, WorkbookQuery::Summary))
                 && !(saved && matches!(slot.query, WorkbookQuery::Summary | WorkbookQuery::CloseSummary))
-                && !(proposals_changed && matches!(slot.query, WorkbookQuery::Proposals | WorkbookQuery::Summary))
+                && !(proposals_changed && matches!(slot.query, WorkbookQuery::Proposals | WorkbookQuery::AgentChat | WorkbookQuery::Summary))
                 && !(baseline_changed && matches!(
                     slot.query,
                     WorkbookQuery::NumericComparison { .. }
@@ -2430,6 +2443,7 @@ impl Connection {
         state.save_format = None;
         state.look = None;
         state.proposals.clear();
+        state.chat.replace_workbook();
         state.proposal_revision += 1;
         state.touches.clear();
         state.calc_touches.clear();

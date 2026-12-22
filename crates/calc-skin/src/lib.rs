@@ -9,6 +9,7 @@ pub mod tiles;
 
 mod calculation;
 mod cell_format;
+mod chat;
 mod conditional;
 mod contract;
 mod control_face;
@@ -39,6 +40,7 @@ pub use calc_session_types::*;
 pub use calc_syntax::{AnchorId, DocId, InvalidId, NoteId};
 pub use calculation::*;
 pub use cell_format::*;
+pub use chat::*;
 pub use conditional::*;
 pub use contract::*;
 pub use control_face::*;
@@ -61,3 +63,9 @@ pub use validation_rule::*;
 pub use workbook_properties::*;
 pub use wire::*;
 pub use workbook::*;
+
+/// Whether a person's draft is on its way to a formula: Excel also makes one of `+A1` and `-A1`, and points at
+/// cells after the sign.
+pub fn drafts_formula(text: &str) -> bool {
+    text.trim_start().starts_with(['=', '+', '-'])
+}

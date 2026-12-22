@@ -1108,6 +1108,7 @@ fn prepare_one(
                     areas.push(GridArea::cell(at));
                 }
                 ModelChange::Enter { at, text }
+                | ModelChange::PasteText { at, text }
                 | ModelChange::EnterStyled { at, text, .. }
                 | ModelChange::RewriteFormula {
                     at, new_text: text, ..
@@ -1132,6 +1133,9 @@ fn prepare_one(
                         {
                             prepare_typed(&state.session(), at, &format!("'{text}"))?
                         }
+                        ModelChange::EnterStyled { .. } | ModelChange::PasteText { .. } => {
+                            state.session().prepare_pasted(at, text).map_err(|error| entry_refusal(at, error))?
+                        }
                         _ => prepare_typed(&state.session(), at, text)?,
                     };
                     if let ModelChange::EnterStyled { style, .. } = change {
@@ -1143,7 +1147,7 @@ fn prepare_one(
                             return Err(invalid("A clipboard cell has more than one style"));
                         }
                     }
-                    if matches!(change, ModelChange::Enter { .. } | ModelChange::EnterStyled { .. }) {
+                    if matches!(change, ModelChange::Enter { .. } | ModelChange::PasteText { .. } | ModelChange::EnterStyled { .. }) {
                         typed.push(entry.clone());
                     }
                     edits.extend(entry.edits);
@@ -1743,6 +1747,10 @@ fn prepare_one(
                         return Err(invalid("Replace as one workbook change"));
                     }
                     let (prepared, touched) = crate::find::replace(state, scope, options, replacement, *only, base.model)?;
+                    // A new entry can bring its number format, which the page redraws.
+                    if prepared.iter().any(|edit| matches!(edit, CellEdit::Styles(_))) {
+                        ranges_with_metadata.extend(touched.iter().copied());
+                    }
                     edits.extend(prepared);
                     areas.extend(touched);
                 }
@@ -2211,7 +2219,7 @@ fn prepare_one(
         }
     }
     if !styled.is_empty() && request.changes.iter().any(|change| !matches!(
-        change, Change::Model(ModelChange::Enter { .. } | ModelChange::EnterStyled { .. })
+        change, Change::Model(ModelChange::Enter { .. } | ModelChange::PasteText { .. } | ModelChange::EnterStyled { .. })
     )) {
         return Err(invalid("Paste the table as one workbook change"));
     }
@@ -2396,13 +2404,17 @@ fn prepare_entry(session: &HostSession, at: CellKey, text: &str) -> Result<Vec<C
 }
 
 fn prepare_typed(session: &HostSession, at: CellKey, text: &str) -> Result<TypedEntry, Refusal> {
-    session.prepare_typed(at, text, &[GridArea::cell(at)]).map_err(|error| match error {
+    session.prepare_typed(at, text, &[GridArea::cell(at)]).map_err(|error| entry_refusal(at, error))
+}
+
+fn entry_refusal(at: CellKey, error: IntentError) -> Refusal {
+    match error {
         IntentError::Validation(failure) => Refusal::Validation {
             target: source_area(GridArea::cell(at)),
             reason: failure.to_string(),
         },
         other => refusal(other),
-    })
+    }
 }
 
 fn literal_input(value: &RawValue) -> Result<CellInput, Refusal> {

@@ -217,6 +217,43 @@ pub fn reads_fractions(code: &str) -> bool {
     placeholder && matches!(classify_datetime_format(first, '.'), DateTimeFormat::Other)
 }
 
+/// What a cell's number is when its entry is edited: a percentage, or a date or a time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditedNumber {
+    /// The number itself.
+    Plain,
+    /// The number times 100 with a percent sign.
+    Percent,
+    /// A date, a time or both.
+    DateTime,
+}
+
+/// How a number is edited in a cell of number format `code`, by the format's first section.
+pub fn edited_number(code: &str) -> EditedNumber {
+    use format::datetime::{DateTimeFormat, classify_datetime_format};
+    if code.eq_ignore_ascii_case("General") {
+        return EditedNumber::Plain;
+    }
+    let sections = format::format_sections(code);
+    let first = sections.first().map_or("", String::as_str);
+    if matches!(classify_datetime_format(first, '.'), DateTimeFormat::DateTime | DateTimeFormat::NamedDateTime) {
+        return EditedNumber::DateTime;
+    }
+    let mut characters = first.chars();
+    while let Some(character) = characters.next() {
+        match character {
+            '"' => while characters.next().is_some_and(|c| c != '"') {},
+            '[' => while characters.next().is_some_and(|c| c != ']') {},
+            '\\' | '_' | '*' => {
+                characters.next();
+            }
+            '%' => return EditedNumber::Percent,
+            _ => {}
+        }
+    }
+    EditedNumber::Plain
+}
+
 /// A number in Excel's General format under a locale profile, as a cell shows it.
 pub use format::general as general_format;
 pub use format::round_displayed_precision;

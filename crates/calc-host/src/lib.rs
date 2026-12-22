@@ -217,7 +217,7 @@ pub use command::{CellEdit, CommandError, CommandReceipt, HostCommand, dispatch,
 pub use conditional::{BarLook, CellLook, ConditionalFormats, IconLook, LookColor, LookUnderline};
 pub use copy::{COPY_LIMIT, CopyRefusal, CopySnapshot, PasteMode, check_destination};
 pub use shown::{shown_formula, shown_formula_text};
-pub use entry_format::TypedEntry;
+pub use entry_format::{EntryRoute, TypedEntry};
 pub use entry::{EntryRefusal, interpret_entry, interpret_entry_in};
 pub use history::{Irreversible, IrreversibleReason, Selection};
 pub use runtime::window_table::WindowView;
@@ -265,7 +265,7 @@ pub use calc_doc::{
 pub use calc_doc::{SessionVba, read_vba_file};
 pub use calc_doc::{
     blank_package, conditional_rule, convert_binary_workbook, file_form_with_links,
-    new_conditional_rule, VisualRule, VisualThreshold,
+    new_conditional_rule, BarFill, VisualRule, VisualThreshold,
 };
 pub use calc_doc_model::pivot::PivotSnapshotOrigin;
 pub use calc_doc_model::value;

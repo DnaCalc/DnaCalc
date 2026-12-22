@@ -1,5 +1,5 @@
 //! The number format a cell takes for what is entered into it, against Excel 16.0.20625's recorded answers:
-//! docs/research/ww35-2026-12-05/typed-entry.tsv and docs/research/entry-formats-2026-12-22 (dc-lsljd, dc-ye8dd).
+//! docs/research/ww35-2026-12-05/typed-entry.tsv and docs/research/entry-formats-2026-12-22 (dc-lsljd, dc-ye8dd, dc-g0n31).
 
 #![allow(non_snake_case)]
 
@@ -16,6 +16,9 @@ const EXISTING: &str = include_str!("../../../docs/research/entry-formats-2026-1
 const EXISTING2: &str = include_str!("../../../docs/research/entry-formats-2026-12-22/existing2.tsv");
 const FORMULAS: &str = include_str!("../../../docs/research/entry-formats-2026-12-22/formulas.tsv");
 const FORMULAS2: &str = include_str!("../../../docs/research/entry-formats-2026-12-22/formulas2.tsv");
+const TYPED_SIGNS: &str = include_str!("../../../docs/research/entry-formats-2026-12-22/typed-signs.tsv");
+const PASTED: &str = include_str!("../../../docs/research/entry-formats-2026-12-22/pasted.tsv");
+const REPLACED: &str = include_str!("../../../docs/research/entry-formats-2026-12-22/replaced.tsv");
 
 /// A workbook in the South African region of the recording PC, late on 22 December 2026.
 fn book(group: &str) -> HostSession {
@@ -228,4 +231,123 @@ fn dc_lsljd__formulas_take_the_format_of_what_they_call_and_read() {
     }
     assert_eq!(differences, [] as [String; 0], "of {compared}");
     assert_eq!(compared, 1839);
+}
+
+/// A person's entry, as typed or as a pasted field.
+fn type_in(book: &mut HostSession, at: CellKey, text: &str) -> Result<(), String> {
+    let receipt = book.dispatch(SkinIntent::EnterCell { at, text: text.to_owned() });
+    receipt.error.map_or(Ok(()), |error| Err(format!("{error:?}")))
+}
+
+/// A field of plain text from the clipboard.
+fn paste(book: &mut HostSession, at: CellKey, text: &str) -> Result<(), String> {
+    let mut entry = book.prepare_pasted(at, text).map_err(|error| format!("{error:?}"))?;
+    entry.edits.extend(book.prepare_entry_formats(std::slice::from_ref(&entry)).unwrap());
+    let receipt = book.dispatch(SkinIntent::Edit { edits: entry.edits });
+    receipt.error.map_or(Ok(()), |error| Err(format!("{error:?}")))
+}
+
+/// The formula of `at` as it is shown, or its text; empty for a value.
+fn formula_of(book: &HostSession, at: CellKey) -> String {
+    match book.host().model().cell(at) {
+        Some(CellInput::Formula(_)) => calc_host::shown_formula(book.host().model(), at).unwrap(),
+        Some(CellInput::Text(text)) => text.text().to_string_lossy(),
+        _ => String::new(),
+    }
+}
+
+#[test]
+fn dc_g0n31__a_typed_sign_makes_a_formula() {
+    let mut differences = Vec::new();
+    let rows = rows(TYPED_SIGNS);
+    for (index, row) in rows.iter().enumerate() {
+        let mut book = book(",");
+        let sheet = sheet(&book);
+        let first = CellKey::new(sheet, 1, 1).unwrap();
+        enter(&mut book, first, if row[1].ends_with("a date") { "2020-01-03" } else { "7" });
+        let at = CellKey::new(sheet, index as u32 + 40, 3).unwrap();
+        if matches!(row[1], "@" | "0.00%") {
+            set_format(&mut book, at, row[1]);
+        }
+        // A percent cell adds a % to what is typed into it, and `-5-` is read as -5: neither is built.
+        if row[1] == "0.00%" && matches!(row[0], "-5" | "+5" | "-1:30") || row[0] == "-5-" {
+            continue;
+        }
+        let entered = type_in(&mut book, at, row[0]);
+        let difference = if row[7].starts_with("refused") {
+            entered.is_ok().then(|| format!("taken as {:?}, Excel refuses it", formula_of(&book, at)))
+        } else if let Err(error) = entered {
+            Some(error)
+        } else {
+            let formula = formula_of(&book, at);
+            let excel = if row[2].starts_with('=') || row[4] == "String" { row[2] } else { "" };
+            // The date's own cell shows the ISO format it was given.
+            let format = if row[1].ends_with("a date") { "yyyy/mm/dd" } else { row[5] };
+            // A function's name is kept as typed and shown in capitals elsewhere.
+            (!formula.eq_ignore_ascii_case(excel))
+                .then(|| format!("{formula:?}, Excel {excel:?}"))
+                .or_else(|| compare(&book, at, &[format, row[4], row[3], row[6]]))
+        };
+        differences.extend(difference.map(|difference| format!("{:?} in {}: {difference}", row[0], row[1])));
+    }
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+    assert_eq!(rows.len(), 56);
+}
+
+#[test]
+fn dc_g0n31__pasted_and_replaced_texts_take_excels_formats() {
+    let mut differences = Vec::new();
+    let mut compared = 0;
+    for (table, replaced) in [(PASTED, false), (REPLACED, true)] {
+        let mut book = book(",");
+        let sheet = sheet(&book);
+        for (index, row) in rows(table).into_iter().enumerate() {
+            let at = CellKey::new(sheet, index as u32 + 2, 1).unwrap();
+            let texts = matches!(row[0], "paste a column" | "paste one text" | "replace part of a text");
+            // Another row's how names both texts, its start the entry they work on.
+            let (start, find, by) = if texts {
+                set_format(&mut book, at, &start_format(row[1]));
+                (format!("zz{}", row[2]), "zz".to_owned(), String::new())
+            } else if replaced {
+                let (find, by) = row[0]["replace ".len()..].split_once(" by ").unwrap();
+                (row[1].split_once(" [").unwrap().0.to_owned(), find.to_owned(), by.to_owned())
+            } else {
+                continue;
+            };
+            compared += 1;
+            let entered = if replaced {
+                // The recorded `$5` was entered in US English.
+                put(&mut book, at, &start, false, FormulaForm::Legacy).unwrap();
+                let options = calc_host::search::SearchOptions {
+                    sheet,
+                    areas: vec![GridArea::cell(at)],
+                    text: find,
+                    case_sensitive: false,
+                    whole: false,
+                    wildcards: false,
+                    formulas: true,
+                    scope: calc_host::search::SearchScope::Selection,
+                };
+                calc_host::search::replace_edits(book.host(), &options, &by, None).and_then(|edits| {
+                    let receipt = book.dispatch(SkinIntent::Edit { edits });
+                    receipt.error.map_or(Ok(()), |error| Err(format!("{error:?}")))
+                })
+            } else {
+                paste(&mut book, at, row[2])
+            };
+            let kept = texts && row[3] == row[1];
+            let expected = if kept { start_format(row[1]) } else { row[3].to_owned() };
+            let difference = entered.err().or_else(|| {
+                let formula = formula_of(&book, at);
+                let excel = if row[7].starts_with('=') || row[4] == "String" { row[7] } else { "" };
+                let text = if expected.ends_with(";@") { "#" } else { row[6] };
+                (formula != excel)
+                    .then(|| format!("{formula:?}, Excel {excel:?}"))
+                    .or_else(|| compare(&book, at, &[&expected, row[4], row[5], text]))
+            });
+            differences.extend(difference.map(|difference| format!("{} {:?} over {}: {difference}", row[0], row[2], row[1])));
+        }
+    }
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+    assert_eq!(compared, 279 + 261);
 }

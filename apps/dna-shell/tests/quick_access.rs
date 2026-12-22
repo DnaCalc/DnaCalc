@@ -219,3 +219,38 @@ fn dc_sun2w__a_view_without_the_windows_ribbon_has_no_toolbar_and_no_digits() {
     assert_eq!(shown(session), Vec::<String>::new());
     assert!(qat::at_tip(session, "1").is_none());
 }
+
+/// Past the ninth command the keys are two: Alt, 0, 9 runs the tenth, as Excel shows it (dc-sun2w's answers).
+/// Native-only: edits through the real workbook service.
+#[test]
+fn dc_sun2w__the_tenth_command_runs_by_alt_zero_nine() {
+    let store = Store::default();
+    let page = open(&store);
+    let session = page.session;
+    page.settle();
+    for n in 0..7 {
+        run(&page, "qat.add", json!({ "command": "grid.bold", "args": n })).unwrap();
+    }
+    run(&page, "qat.move", json!({ "key": "undo", "to": 99 })).unwrap();
+    let slots = shown(session);
+    assert_eq!(slots.len(), 10);
+    assert_eq!((slots[0].as_str(), slots[1].as_str(), slots[8].as_str(), slots[9].as_str()), ("1:file.save", "2:edit.redo", "9:grid.bold", "0 9:edit.undo"));
+
+    // Alt shows 0 for what is behind it; 0 then shows 9 for Undo.
+    assert!(page.press("F10", Focus::Stage));
+    let first: Vec<(String, String)> = session.key_tip_choices().into_iter()
+        .filter(|choice| choice.keys.starts_with('0'))
+        .map(|choice| (choice.keys.clone(), session.key_tip_label(&choice.tip)))
+        .collect();
+    assert_eq!(first, [("0 9".to_owned(), "Undo".to_owned())]);
+    assert!(page.press("Escape", Focus::Stage));
+
+    enter(&page, 1, "7");
+    assert_eq!(page.shown(page.at(1, 1)), "7");
+    for key in ["F10", "0", "9"] {
+        assert!(page.press(key, Focus::Stage), "{key}");
+    }
+    page.settle();
+    assert_eq!(page.shown(page.at(1, 1)), "", "Alt, 0, 9 ran Undo");
+    assert_eq!(session.key_tip_path(), None, "the tips are away after the command");
+}

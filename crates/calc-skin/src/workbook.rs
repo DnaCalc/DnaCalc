@@ -395,6 +395,8 @@ pub enum WorkbookQuery {
     },
     History,
     Proposals,
+    /// What the person and their agent said, and whether an agent can come in.
+    AgentChat,
     Resolve {
         address: String,
     },
@@ -1114,6 +1116,12 @@ pub enum ModelChange {
     /// Hide or unhide the sheet (the tab menu's Hide and Unhide). A very hidden sheet is refused both ways.
     SetSheetHidden { sheet: Sheet, hidden: bool },
     Enter {
+        at: Key,
+        text: String,
+    },
+    /// One field of plain text from another program. Read as if typed, but a leading apostrophe is part of the
+    /// text, and `1/2` is a day in every cell. New in 1.24.
+    PasteText {
         at: Key,
         text: String,
     },
@@ -1875,6 +1883,10 @@ pub enum Operation {
     Propose(Proposal),
     /// Resolve exactly these pending units as an operator.
     Decide { proposal: ProposalId, accept: Vec<UnitId>, reject: Vec<UnitId> },
+    /// Say something in this workbook's conversation, as the person or as an agent.
+    Say { text: String },
+    /// Let an agent of the person's come in to this workbook, or shut it out.
+    AdmitAgent { admit: bool },
     /// Offer a declarative appearance to the workbook operator for temporary preview.
     TryOn { expected: Stamp, look: TryOnPayload },
     Calculate { scope: SourceRef },
