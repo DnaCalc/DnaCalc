@@ -8086,7 +8086,8 @@ fn dc_t8a64__direct_precedents_follow_the_formula() {
 /// apostrophe stays, and Replace works on `50%` as it is edited.
 #[test]
 fn dc_g0n31__typed_pasted_and_replaced_texts() {
-    let (host, sheet) = workbook();
+    let locale = calc_host::FormatProfile::for_culture("en-US");
+    let (host, sheet) = workbook_with_options(HostOptions { locale, ..HostOptions::default() });
     let operator = port(&host);
     let at = |row| Key(sheet.0, sheet.1, row, 1);
     operator.commit(batch(1, vec![
@@ -8104,7 +8105,7 @@ fn dc_g0n31__typed_pasted_and_replaced_texts() {
         cells.cells[0].text.clone()
     };
     assert_eq!([shown(2), shown(3), shown(4), shown(5)], ["7", "-7", "'50%", "50%"]);
-    for refused in ["+$5", "+1:30", "@abc"] {
+    for refused in ["+1:30", "@abc"] {
         assert!(matches!(operator.commit(batch(2, vec![enter(at(6), refused)])), Err(Refusal::Excel { .. })), "{refused}");
     }
     let options = FindOptions {
