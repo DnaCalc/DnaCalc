@@ -291,6 +291,12 @@ pub trait WorkbookFacts: Send + Sync + fmt::Debug {
     /// The facts about the application and its platform that INFO reads.
     fn application(&self) -> Option<ApplicationFacts>;
 
+    /// The worksheets in all open workbooks, chart sheets left out, which INFO("numfile") counts.
+    /// `None` by default: the workbook's own sheets.
+    fn open_worksheets(&self) -> Option<u32> {
+        None
+    }
+
     /// What a CUBE function's connection name reaches.
     fn cube_model(&self, _connection: &str) -> crate::cube::CubeLookup {
         crate::cube::CubeLookup::NoConnection

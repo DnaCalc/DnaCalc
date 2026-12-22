@@ -409,6 +409,49 @@ fn runtime_registry_is_the_calculation_domain() {
     assert_eq!(left, vec![2]);
 }
 
+/// Excel counts the worksheets of every open workbook in INFO("numfile"), and SHEETS() its own workbook's
+/// (dc-mdn6p.6). A sheet added to the other workbook, and that workbook closing, show at the next recalculation.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn info_numfile_counts_the_worksheets_of_all_open_workbooks() {
+    let open = || {
+        let blank = Arc::new(MemorySource::new(calc_host::blank_package()));
+        Rc::new(RefCell::new(HostSession::open(blank, &OpenPolicy::default(), HostOptions::default()).unwrap()))
+    };
+    let accept = |book: &Rc<RefCell<HostSession>>, intent| assert!(book.borrow_mut().dispatch(intent).accepted());
+    let runtime = HostRuntime::new();
+    let (a, b) = (open(), open());
+    let first = |book: &Rc<RefCell<HostSession>>, column| {
+        CellKey::new(book.borrow().host().sheets()[0].id(), 1, column).unwrap()
+    };
+    let read = |column| {
+        let page = project(a.borrow().host(), &ProjectionRequest { cells: vec![first(&a, column)] }).unwrap();
+        match page.cells()[0].value() {
+            ProjectedValue::Calculated { value, .. } => value.as_number(),
+            other => panic!("{other:?}"),
+        }
+    };
+    let (_, other) = (runtime.adopt(a.clone()), runtime.adopt(b.clone()));
+    for (column, text) in [(1, "=INFO(\"numfile\")"), (2, "=SHEETS()")] {
+        accept(&a, SkinIntent::EnterCell { at: first(&a, column), text: text.into() });
+    }
+    assert_eq!((read(1), read(2)), (Some(2.0), Some(1.0)));
+
+    let name = calc_doc_model::SheetName::new(calc_value::ExcelText::from_interop_assignment("Other")).unwrap();
+    let sheet = calc_doc_model::SheetEdit::Insert {
+        key: calc_doc_model::SheetKey::new(2),
+        name,
+        position: std::num::NonZeroU32::new(2).unwrap(),
+    };
+    accept(&b, SkinIntent::Edit { edits: vec![CellEdit::Sheet(sheet)] });
+    accept(&a, SkinIntent::Recalculate);
+    assert_eq!((read(1), read(2)), (Some(3.0), Some(1.0)));
+
+    runtime.release_session(other);
+    accept(&a, SkinIntent::Recalculate);
+    assert_eq!(read(1), Some(1.0));
+}
+
 /// dc-1fbu1 (HOST_LAYERS 5.5): Zoom and Scroll are runtime view commands; the window the object model
 /// shows reads what a runtime caller commanded, and a macro's `Window.Zoom` is the same command.
 /// Native-only: opens a workbook from a fixture file.

@@ -7,7 +7,7 @@
 //! and the Office ID mapping ([`Resolved::command_for`]) all read that list, so they cannot disagree.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use calc_skin::{ViewRibbon, ViewToolbar};
 use serde::{Deserialize, Serialize};
@@ -19,6 +19,7 @@ use crate::nodes::{Choice, CommandNode, NodeKind, NodeLine, Unavailable};
 
 pub mod context;
 pub mod customize;
+pub mod fit;
 mod inventory;
 
 /// The profile's own namespace, for a definition whose Office `idMso` is not checked yet.
@@ -251,6 +252,12 @@ pub struct Resolved {
     pub controls: Vec<Control>,
 }
 
+/// The profiles given to [`RibbonProfile::install`], by name, each with its resolved list.
+fn installed() -> &'static Mutex<BTreeMap<String, (&'static RibbonProfile, &'static Resolved)>> {
+    static INSTALLED: OnceLock<Mutex<BTreeMap<String, (&'static RibbonProfile, &'static Resolved)>>> = OnceLock::new();
+    INSTALLED.get_or_init(Mutex::default)
+}
+
 impl RibbonProfile {
     /// The built-in Excel profile for Windows, en-US.
     pub fn excel() -> &'static Self {
@@ -263,15 +270,46 @@ impl RibbonProfile {
         })
     }
 
-    /// The resolved list of a registered profile, made once.
+    /// The resolved list of a registered profile, made once for each.
     pub fn resolved(id: &str) -> Option<&'static Resolved> {
         static RESOLVED: OnceLock<Resolved> = OnceLock::new();
-        Self::named(id).map(|profile| RESOLVED.get_or_init(|| profile.resolve()))
+        if id == Self::excel().id {
+            return Some(RESOLVED.get_or_init(|| Self::excel().resolve()));
+        }
+        installed().lock().ok()?.get(id).map(|(_, resolved)| *resolved)
     }
 
-    /// A registered profile by its keymap profile name.
+    /// A registered profile by its keymap profile name: the built-in one, or one given to [`Self::install`].
     pub fn named(id: &str) -> Option<&'static Self> {
-        (id == Self::excel().id).then(Self::excel)
+        if id == Self::excel().id {
+            return Some(Self::excel());
+        }
+        installed().lock().ok()?.get(id).map(|(profile, _)| *profile)
+    }
+
+    /// Registers another profile, for another Excel build or language or a changed copy of one, under its
+    /// own name. It must be whole (what [`Self::check`] asks), and its name must not be the built-in
+    /// profile's. A name is given once for the life of the program: installing the same profile again
+    /// answers with the one that is there, and another profile under that name is refused, because views
+    /// and key tips already hold the first.
+    pub fn install(profile: Self) -> Result<&'static Self, Vec<Fault>> {
+        let refuse = |reason: String| vec![Fault { path: "id".to_owned(), reason }];
+        if profile.id == Self::excel().id {
+            return Err(refuse(format!("{} is the built-in profile; a changed copy needs a name of its own", profile.id)));
+        }
+        let faults = profile.check(None);
+        if !faults.is_empty() {
+            return Err(faults);
+        }
+        let mut installed = installed().lock().map_err(|_| refuse("the list of profiles is not usable".to_owned()))?;
+        if let Some((held, _)) = installed.get(&profile.id) {
+            return if **held == profile { Ok(held) } else { Err(refuse(format!("another profile is installed as {}", profile.id))) };
+        }
+        // Kept for the life of the program, as the built-in one is: one per name.
+        let resolved: &'static Resolved = Box::leak(Box::new(profile.resolve()));
+        let profile: &'static Self = Box::leak(Box::new(profile));
+        installed.insert(profile.id.clone(), (profile, resolved));
+        Ok(profile)
     }
 
     fn sections(&self) -> Vec<(Section, &[Placement])> {
@@ -876,6 +914,56 @@ mod tests {
         assert_eq!(tree.tips().len(), tips.len());
         assert!(tree.tips().iter().zip(&tips).all(|(kept, tip)| kept.path == tip.path && kept.label == tip.label && kept.hidden == tip.hidden));
         assert_eq!(key_tips("jupyter"), None);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_1vsn6_4__a_second_profile_is_installed_beside_the_built_in_one_and_each_keeps_its_own_list() {
+        let excel = RibbonProfile::excel();
+        let before = excel.resolve();
+        // A changed copy for another language: Bold has another caption and stands in Alignment.
+        let mut second = excel.clone();
+        second.id = "test-excel-de-de".to_owned();
+        second.locale = "de-DE".to_owned();
+        second.nodes.get_mut("Bold").unwrap().label = "Fett".to_owned();
+        second.move_place("h-1", "home-alignment", 0).unwrap();
+        assert_eq!(RibbonProfile::named(&second.id), None);
+        assert_eq!(key_tips(&second.id), None);
+
+        let installed = RibbonProfile::install(second.clone()).unwrap();
+        assert_eq!((installed.locale.as_str(), installed), ("de-DE", &second));
+        assert!(std::ptr::eq(RibbonProfile::named(&second.id).unwrap(), installed));
+        let bold = RibbonProfile::resolved(&second.id).unwrap().control("h-1").unwrap();
+        assert_eq!((bold.label.as_str(), bold.parent.as_deref(), bold.path.as_deref()), ("Fett", Some("home-alignment"), Some("H 1")));
+        let tips = key_tips(&second.id).unwrap();
+        assert_eq!(tips.tips().iter().find(|tip| tip.path == "H 1").unwrap().label, "Fett");
+        assert_eq!(installed.snapshot().profile, second.id);
+
+        // The built-in profile is what it was, by every way of asking.
+        assert_eq!(excel.resolve(), before);
+        assert_eq!(RibbonProfile::resolved(&excel.id).unwrap(), &before);
+        let bold = RibbonProfile::resolved(&excel.id).unwrap().control("h-1").unwrap();
+        assert_eq!((bold.label.as_str(), bold.parent.as_deref()), ("Bold", Some("home-font")));
+        assert_eq!(key_tips(&excel.id).unwrap().tips().iter().find(|tip| tip.path == "H 1").unwrap().label, "Bold");
+
+        // The same profile again is the one that is there; another under its name is refused.
+        assert!(std::ptr::eq(RibbonProfile::install(second.clone()).unwrap(), installed));
+        let mut other = second.clone();
+        other.locale = "de-AT".to_owned();
+        let refused: Vec<_> = RibbonProfile::install(other).unwrap_err().iter().map(ToString::to_string).collect();
+        assert_eq!(refused, ["id · another profile is installed as test-excel-de-de"]);
+        assert_eq!(RibbonProfile::named(&second.id).unwrap().locale, "de-DE");
+        // The built-in name is not given away.
+        let refused: Vec<_> = RibbonProfile::install(excel.clone()).unwrap_err().iter().map(ToString::to_string).collect();
+        assert_eq!(refused, ["id · excel-365-win-en-us is the built-in profile; a changed copy needs a name of its own"]);
+        // A profile with a fault is not installed, and says the fault.
+        let mut broken = second.clone();
+        broken.id = "test-excel-broken".to_owned();
+        let home = broken.tabs[0].children.iter_mut().find(|group| group.key == "home-font").unwrap();
+        home.children.iter_mut().find(|place| place.key == "h-2").unwrap().keytip = Some("F".into());
+        let refused: Vec<_> = RibbonProfile::install(broken).unwrap_err().iter().map(ToString::to_string).collect();
+        assert!(refused.iter().any(|fault| fault.contains("The keys H F already reach h-2")), "{refused:?}");
+        assert_eq!(RibbonProfile::named("test-excel-broken"), None);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
