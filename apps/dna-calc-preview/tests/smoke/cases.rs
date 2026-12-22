@@ -20215,6 +20215,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::ShiftClick("[data-cell=A2]"),
         ],
         checks: &[Check::Text("status-figures", "Count: 2Sum: 3")],
+    },
+    // U0.17, dc-n5uh3.
     Case {
         name: "A page's nested menu and two toolbars run the same commands by key and by click",
         actions: &[
