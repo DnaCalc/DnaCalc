@@ -91,13 +91,7 @@ fn place_of(id: &str) -> String {
     format!("panel:{id}")
 }
 
-/// Whether a panel or a block may use this name. The trust prompt and the change review are the shell's own
-/// surfaces: nothing a document places can carry their names.
-pub fn is_reserved(id: &str) -> bool {
-    ["trust", "review"].iter().any(|name| {
-        id.strip_prefix(name).is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '-']))
-    })
-}
+pub use dna_skin_runtime::blocks::is_reserved;
 
 /// Where a panel is now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

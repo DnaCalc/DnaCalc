@@ -1,5 +1,6 @@
 //! Declarative skins and pages. Component bindings carry source addresses and anchor IDs.
 
+use crate::nodes::CommandNode;
 use crate::{Bound, ViewId};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -46,7 +47,7 @@ pub enum Level {
 pub struct ThemeSettings {
     pub base: String,
     pub density: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub overrides: BTreeMap<String, String>,
 }
 
@@ -100,6 +101,12 @@ pub struct CommandSequence {
 pub struct Requirements {
     #[serde(default)]
     pub extensions: Vec<ExtensionRequirement>,
+}
+
+impl Requirements {
+    pub fn is_empty(&self) -> bool {
+        self.extensions.is_empty()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -292,5 +299,131 @@ impl Arrangement {
     pub fn reordered(&self, views: Vec<ViewId>) -> Option<Self> {
         let same = views.len() == self.views.len() && self.views.iter().all(|id| views.contains(id));
         same.then(|| Self { views, ..self.clone() })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ViewSchema {
+    #[serde(rename = "dna.view/1")]
+    V1,
+}
+
+/// A complete workbook view as one document: its stage, what stands around it, its keys and its look. It
+/// places public blocks and names registered commands. It carries no code, no style text and no authority,
+/// and a member it does not know is refused.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewManifest {
+    pub schema: ViewSchema,
+    /// `custom.` and a lowercase slug. Renaming the view leaves it as it is.
+    pub id: ViewId,
+    pub name: String,
+    pub stage: BlockRef,
+    /// A second work area beside the stage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub companion: Option<BlockRef>,
+    #[serde(default, skip_serializing_if = "ViewChrome::is_empty")]
+    pub chrome: ViewChrome,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub panels: Vec<ViewPanel>,
+    /// The pages a `page` block names.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pages: BTreeMap<String, Page>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keymap: Option<Keymap>,
+    /// Absent, the view takes the look it is opened in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<ThemeSettings>,
+    /// Command sequences of this view alone. A step may name another of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<CommandSequence>,
+    #[serde(default, skip_serializing_if = "Requirements::is_empty")]
+    pub requires: Requirements,
+}
+
+/// One public block placed in a view. `id` names the place, unique in the document.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BlockRef {
+    pub id: String,
+    pub block: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub props: BTreeMap<String, Value>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bind: BTreeMap<String, Bound>,
+}
+
+/// What stands around the stage. A region that is not written is not there.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ViewChrome {
+    /// The menu bar's menus, in order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub menus: Vec<CommandNode>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub toolbars: Vec<ViewToolbar>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ribbon: Option<ViewRibbon>,
+    /// The quick access toolbar.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub qat: Vec<CommandNode>,
+    /// Blocks of the band above the stage, in order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bridge: Vec<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sheet_tabs: bool,
+    /// The parts of the status strip, in order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub status: Vec<String>,
+    /// Context menus by what was clicked.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub context_menus: BTreeMap<String, Vec<CommandNode>>,
+}
+
+impl ViewChrome {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewToolbar {
+    pub id: String,
+    pub label: String,
+    pub items: Vec<CommandNode>,
+}
+
+/// A copy of a ribbon profile: the profile it was taken from and its tabs, each a toolbar's worth of groups.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewRibbon {
+    pub profile: String,
+    pub tabs: Vec<ViewToolbar>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PanelSide {
+    Right,
+    Bottom,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewPanel {
+    pub id: String,
+    pub side: PanelSide,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width_px: Option<std::num::NonZeroU16>,
+    pub content: BlockRef,
+}
+
+impl ViewManifest {
+    /// The blocks the view places outside its pages, in document order, with the path of each.
+    pub fn blocks(&self) -> impl Iterator<Item = (String, &BlockRef)> {
+        std::iter::once(("stage".to_owned(), &self.stage))
+            .chain(self.companion.iter().map(|block| ("companion".to_owned(), block)))
+            .chain(self.panels.iter().enumerate().map(|(index, panel)| (format!("panels[{index}].content"), &panel.content)))
     }
 }
