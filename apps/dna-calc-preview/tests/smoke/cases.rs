@@ -20259,6 +20259,106 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("status-figures", "Count: 2Sum: 3")],
     },
+    // U0.17, dc-n5uh3.
+    Case {
+        name: "A page's nested menu and two toolbars run the same commands by key and by click",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-command='studio.open']"),
+            Action::Into("skin-source", r#"{
+                "schema":"dna.page/1","title":"Bars","root":{"kind":"stack","children":[
+                    {"kind":"part","id":"main","component":"menu-bar","props":{"label":"Main menu","nodes":[
+                        {"id":"menu.view","kind":"menu","label":"View","mnemonic":"V","children":[
+                            {"id":"menu.view.bar","kind":"button","label":"Formula Bar","mnemonic":"F","command":"shell.toggle-formula-bar"},
+                            {"id":"menu.view.sep","kind":"separator"},
+                            {"id":"menu.view.panels","kind":"menu","label":"Panels","mnemonic":"P","children":[
+                                {"id":"menu.view.panels.help","kind":"button","label":"Help","mnemonic":"H","command":"shell.help"},
+                                {"id":"menu.view.panels.close","kind":"button","label":"Close Help","mnemonic":"C","command":"shell.close-help"}
+                            ]}
+                        ]},
+                        {"id":"menu.tools","kind":"menu","label":"Tools","mnemonic":"T","children":[
+                            {"id":"menu.tools.soon","kind":"button","label":"Share","unavailable":{"owner":"dc-n5uh3","reason":"Sharing is not built yet"}}
+                        ]}
+                    ]}},
+                    {"kind":"part","id":"standard","component":"toolbar","props":{"label":"Standard","nodes":[
+                        {"id":"standard.bar","kind":"button","label":"Formula Bar","command":"shell.toggle-formula-bar"},
+                        {"id":"standard.help","kind":"split","label":"Help","command":"shell.help","children":[
+                            {"id":"standard.help.close","kind":"button","label":"Close Help","command":"shell.close-help"}
+                        ]},
+                        {"id":"standard.sep","kind":"separator"},
+                        {"id":"standard.details","kind":"button","label":"Workbook details and evidence","command":"shell.details"},
+                        {"id":"standard.calculate","kind":"button","label":"Calculate the whole workbook now","command":"calc.calculate"},
+                        {"id":"standard.close","kind":"button","label":"Close the keyboard shortcut help","command":"shell.close-help"}
+                    ]}},
+                    {"kind":"part","id":"second","component":"toolbar","props":{"label":"Second","nodes":[
+                        {"id":"second.bar","kind":"button","label":"Formula Bar","command":"shell.toggle-formula-bar"},
+                        {"id":"second.help","kind":"button","label":"Help","command":"shell.help"}
+                    ]}}
+                ]}
+            }"#),
+            Action::Click("[data-command='studio.try-on']"),
+            Action::Wait(Check::Rendered("[data-bar=main] [data-node='menu.view']", true)),
+            Action::Wait(Check::Attr("formula-bar", "data-expanded", "false")),
+            // The default action, by click on each toolbar and by keys through the menu.
+            Action::Click("[data-node='standard.bar']"),
+            Action::Wait(Check::Attr("formula-bar", "data-expanded", "true")),
+            Action::Click("[data-node='second.bar']"),
+            Action::Wait(Check::Attr("formula-bar", "data-expanded", "false")),
+            Action::Keys("[data-node='menu.view']", "\u{e015}"),
+            Action::Wait(Check::Js("Down opens View and puts the keys on its first entry",
+                "document.activeElement?.dataset.node === 'menu.view.bar' && document.querySelector(\"[data-node='menu.view']\").getAttribute('aria-expanded') === 'true'")),
+            Action::Keys("[data-node='menu.view.bar']", "\u{e007}"),
+            Action::Wait(Check::Attr("formula-bar", "data-expanded", "true")),
+            Action::Wait(Check::Absent("[data-node='menu.view.bar']")),
+            // The alternate action: by underlined letters through the submenu, then by click on the split's menu.
+            Action::Keys("[data-node='menu.view']", "\u{e015}ph"),
+            Action::Wait(Check::Rendered("shortcut-help", true)),
+            Action::Wait(Check::Absent("[data-node='menu.view.panels']")),
+            Action::Click("[data-node-open='standard.help']"),
+            Action::Wait(Check::Rendered("[data-node='standard.help.close']", true)),
+            Action::Click("[data-node='standard.help.close']"),
+            Action::Wait(Check::Absent("[data-dnacalc=shortcut-help]")),
+            Action::Wait(Check::Absent("[data-node='standard.help.close']")),
+            // The split's own button is the default: Help again, from the other toolbar's plain button too.
+            Action::Click("[data-node='standard.help']"),
+            Action::Wait(Check::Rendered("shortcut-help", true)),
+            Action::Keys("[data-node='standard.help']", "\u{e015}\u{e007}"),
+            Action::Wait(Check::Absent("[data-dnacalc=shortcut-help]")),
+            Action::Click("[data-node='second.help']"),
+            Action::Wait(Check::Rendered("shortcut-help", true)),
+            // Escape cancels the submenu first, then the menu; a press elsewhere closes an open menu.
+            Action::Keys("[data-node='menu.view']", "\u{e015}\u{e010}\u{e014}"),
+            Action::Wait(Check::Js("Right opens Panels", "document.activeElement?.dataset.node === 'menu.view.panels.help'")),
+            Action::Keys("[data-node='menu.view.panels.help']", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-node='menu.view.panels.help']")),
+            Action::Wait(Check::Js("Escape leaves View open on Panels", "document.activeElement?.dataset.node === 'menu.view.panels'")),
+            Action::Keys("[data-node='menu.view.panels']", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-node='menu.view.panels']")),
+            Action::Wait(Check::Rendered("shortcut-help", true)),
+            // An entry that is not built yet shows why and runs nothing.
+            Action::Click("[data-node='menu.tools']"),
+            Action::Wait(Check::Attr("[data-node='menu.tools.soon']", "aria-disabled", "true")),
+            Action::Wait(Check::Attr("[data-node='menu.tools.soon']", "title", "Sharing is not built yet")),
+            Action::Click("[data-dnacalc=shortcut-help] h2"),
+            Action::Wait(Check::Absent("[data-node='menu.tools.soon']")),
+            // A narrow window moves what does not fit under More, and the command there still runs.
+            Action::Window(520, 800),
+            Action::Wait(Check::Rendered("[data-node='standard.overflow']", true)),
+            Action::Wait(Check::Absent("[data-bar=standard] > .dna-bar-entry > [data-node='standard.close']")),
+            Action::Click("[data-node='standard.overflow']"),
+            Action::Wait(Check::Rendered("[data-node='standard.close']", true)),
+            Action::Click("[data-node='standard.close']"),
+            Action::Wait(Check::Absent("[data-dnacalc=shortcut-help]")),
+            Action::Window(1280, 900),
+            Action::Wait(Check::Absent("[data-node='standard.overflow']")),
+        ],
+        checks: &[
+            Check::Attr("formula-bar", "data-expanded", "true"),
+            Check::Js("the workbook and its selection are as they were",
+                "__dnaProbe().stamp.model === 0 && document.querySelector('[data-dnacalc=name-box]').value === 'A1'"),
+            Check::Js("the second toolbar never overflowed", "!document.querySelector(\"[data-node='second.overflow']\")"),
+        ],
+    },
     Case {
         name: "Classic opens a workbook on its saved sheet and cells, and draws each cell's own font, lines, fill and angle",
         actions: &[
@@ -20297,7 +20397,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 545;
+const DIALOG_CASES: usize = 546;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -24773,5 +24873,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-text-runs-in", 541),
     dialog_single_case("classic-macro-prompts", 542),
     dialog_single_case("strip-hidden", 543),
-    dialog_single_case("classic-cell-look", 544),
+    dialog_single_case("blocks-menu-toolbars", 544),
+    dialog_single_case("classic-cell-look", 545),
 ];

@@ -13,7 +13,7 @@ use calc_skin::{
 use leptos::prelude::*;
 
 pub mod clock;
-pub use dna_skin_runtime::skin::validate_page;
+pub use dna_skin_runtime::skin::{Document, validate as validate_declaration, validate_page};
 pub use dna_skin_runtime::blocks;
 /// Preview a typed page in the installed App view.
 pub const TRY_APP_PAGE: &str = "app.try-page";

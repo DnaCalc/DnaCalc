@@ -94,6 +94,11 @@ pub(crate) fn deviance(x: f64, np: f64) -> f64 {
     if let Some(value) = excel_deviance_series(x, np) {
         return value;
     }
+    // The division reads a subnormal expected count as zero here too, though `x / np` may be finite:
+    // BINOM.DIST(2, 5, 2^-1025, FALSE) is #NUM! (Excel 16.0.20625.20232, dc-51lkt).
+    if np.is_subnormal() {
+        return f64::NAN;
+    }
     excel_x87_add(
         excel_x87_mul(x, excel_log(excel_x87_div(x, np))),
         excel_x87_sub(np, x),

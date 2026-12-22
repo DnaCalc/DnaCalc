@@ -562,6 +562,12 @@ better program to protect a count.
     roots, to a Horner tail of N or D reached all 169,674 rows in a few thousand steps, and three
     seeds agreed to an ulp except where the data leave a coefficient free (D5 over 52 ulp: take the
     middle). Moves shaped like the error converge where coordinate moves stall (`poly.c`).
+    **Better: solve, do not search.** The middle was wrong by 165 ulp of D5 and one of D4, and 30 of 70
+    later questions showed it. When every operation is stored and monotone, each answer bounds every
+    stage exactly. Carry the bounds back to the last few coefficients, solve those as a linear
+    program, then evaluate every candidate in the small box that is left. That says how many tables
+    fit, not only that one does; ask Excel at the arguments that part them (dc-51lkt, 2026-12-22, the
+    last section of the same README: 11,347 of 11,347 fresh answers).
 87. **Feed every reduction a sum whose last addition cancels.** SUM and AVERAGE set a final
     addition to 0 when its result is 50 binary exponents below the left operand (`adjust_final_sum`).
     Which other functions do that is a per-function fact: random data almost never shows it. Seven
