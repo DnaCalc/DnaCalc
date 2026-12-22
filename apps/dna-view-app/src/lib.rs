@@ -57,8 +57,8 @@ impl View for Surface {
     fn spec(&self) -> ViewSpec {
         ViewSpec {
             id: ViewId(self.id.to_owned()),
-            title: self.title,
-            profile: "excel-365-win-en-us",
+            title: self.title.into(),
+            profile: "excel-365-win-en-us".into(),
         }
     }
 

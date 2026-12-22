@@ -95,7 +95,7 @@ pub(super) fn open(session: Session, from: Area, to: Area, event: &PointerEvent)
     let Some(stamp) = session.stamp() else {
         return;
     };
-    session.local::<Menu>().0.set(Some(Drop {
+    session.mounted::<Menu>().0.set(Some(Drop {
         from,
         to,
         stamp,
@@ -105,12 +105,12 @@ pub(super) fn open(session: Session, from: Area, to: Area, event: &PointerEvent)
 }
 
 pub(super) fn is_open(session: Session) -> bool {
-    session.local::<Menu>().0.get_untracked().is_some()
+    session.mounted::<Menu>().0.get_untracked().is_some()
 }
 
 fn take(session: Session) -> Option<Drop> {
     let target = session
-        .local::<Menu>()
+        .mounted::<Menu>()
         .0
         .try_update(Option::take)
         .flatten()?;
@@ -271,7 +271,7 @@ pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<Vie
 }
 
 pub(super) fn view(session: Session) -> impl IntoView {
-    let menu = session.local::<Menu>().0;
+    let menu = session.mounted::<Menu>().0;
     Effect::new(move |_| {
         if menu.get().is_some() {
             request_animation_frame(move || {

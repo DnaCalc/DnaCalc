@@ -184,6 +184,10 @@ struct Local<'a> {
 
 impl CommandArgs for Local<'_> {
     fn args_of(&self, id: &str) -> Option<Args> {
+        // The name an installed view's own sequence has in the window.
+        if id.contains(crate::definition::OWN) {
+            return None;
+        }
         if id.starts_with(SEQUENCE) {
             return self.sequences.iter().any(|sequence| sequence.id == id).then_some(Args::None);
         }
@@ -192,7 +196,7 @@ impl CommandArgs for Local<'_> {
 }
 
 /// What the ID of an authored sequence starts with.
-const SEQUENCE: &str = "skin.";
+pub(crate) const SEQUENCE: &str = "skin.";
 
 fn valid_place(id: &str) -> bool {
     id.len() <= 128 && id.split('.').all(valid_name)

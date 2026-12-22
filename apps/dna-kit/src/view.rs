@@ -11,7 +11,9 @@ use calc_skin::query::Census;
 use calc_skin::{Selection, Target, ViewId};
 use dna_skin_runtime::commands::{Args, CommandId, CommandSpec, Invocation, Layer, StateBinding, When};
 use dna_skin_runtime::blocks::{BlockSpec, Blocks};
+pub use dna_skin_runtime::definition::{Definition, Look};
 use leptos::prelude::*;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -20,9 +22,9 @@ use std::rc::Rc;
 pub struct ViewSpec {
     pub id: ViewId,
     /// The name in the switcher and in "Undid … (Model map)".
-    pub title: &'static str,
+    pub title: Cow<'static, str>,
     /// The keymap profile the view's keys follow (`excel-365-win-en-us`, `jupyter`).
-    pub profile: &'static str,
+    pub profile: Cow<'static, str>,
 }
 
 /// Whether a view can show a workbook, decided from counts before anything is mounted.
@@ -263,13 +265,38 @@ pub struct ViewLayout {
     pub contributions: &'static [Contribution],
 }
 
-impl ViewLayout {
+/// The layout of a view as the session holds it, the same for a compiled view and an installed document.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Layout {
+    pub stage: Rc<[String]>,
+    pub strip: StripContents,
+    pub contributions: &'static [Contribution],
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        ViewLayout::default().into()
+    }
+}
+
+impl From<ViewLayout> for Layout {
+    fn from(layout: ViewLayout) -> Self {
+        Self {
+            stage: layout.stage.iter().map(|block| (*block).to_owned()).collect(),
+            strip: layout.strip,
+            contributions: layout.contributions,
+        }
+    }
+}
+
+impl Layout {
     pub fn places(&self, block: &str) -> bool {
-        self.stage.contains(&block)
+        self.stage.iter().any(|placed| placed == block)
     }
 }
 
 /// What a block's mount function is given: the part as its document wrote it.
+#[derive(Clone)]
 pub struct PartContext {
     pub session: Session,
     pub id: String,
@@ -280,12 +307,15 @@ pub struct PartContext {
 }
 
 pub type BlockMount = Rc<dyn Fn(PartContext) -> AnyView>;
+/// Where a selection is in a stage block.
+pub type BlockLocate = fn(&PartContext, &Selection) -> Located;
 
 /// The blocks an application root has installed beside the kit's own page parts.
 #[derive(Clone)]
 pub(crate) struct InstalledBlocks {
     pub(crate) specs: Blocks,
     pub(crate) mounts: BTreeMap<String, BlockMount>,
+    pub(crate) locates: BTreeMap<String, BlockLocate>,
 }
 
 impl Default for InstalledBlocks {
@@ -293,6 +323,7 @@ impl Default for InstalledBlocks {
         let mut blocks = Self {
             specs: Blocks::standard(),
             mounts: BTreeMap::new(),
+            locates: BTreeMap::new(),
         };
         crate::dock::install_blocks(&mut blocks);
         crate::command_bar::install_blocks(&mut blocks);
@@ -363,6 +394,12 @@ impl crate::Registry {
         self.views.push(Rc::new(view));
     }
 
+    /// Registers what opens a view document. Without it a document is refused with a reason.
+    pub fn custom_view(&mut self, open: impl Fn(Rc<Definition>) -> Rc<dyn View> + 'static) {
+        assert!(self.custom.is_none(), "view documents already have their view");
+        self.custom = Some(Rc::new(open));
+    }
+
     /// The registered views in registration order: the order of the switcher.
     pub fn views(&self) -> Vec<ViewSpec> {
         self.views.iter().map(|view| view.spec()).collect()
@@ -389,6 +426,8 @@ impl crate::Registry {
         }
         session.install_opening_views(self.views.clone());
         session.install_docks(self.docks().collect(), self.pages.clone());
+        session.install_custom(self.custom.clone());
+        session.install(crate::session::mount_commands(session));
         session.install(crate::dock::commands(session, &self.pages));
         session.install(crate::page::input::commands(session));
         session.install_block_cancels(self.block_cancels.clone());
@@ -429,6 +468,12 @@ impl crate::Registry {
     pub fn block_cancel(&mut self, block: &str, cancel: fn(Session) -> bool) {
         assert!(self.blocks.specs.get(block).is_some(), "a cancel was registered for the unknown block {block}");
         self.block_cancels.push((block.to_owned(), cancel));
+    }
+
+    /// Registers where a stage block has a selection. A block without it has none.
+    pub fn block_locate(&mut self, block: &str, locate: BlockLocate) {
+        assert!(self.blocks.specs.get(block).is_some(), "a place was registered for the unknown block {block}");
+        self.blocks.locates.insert(block.to_owned(), locate);
     }
 
     pub fn blocks(&self) -> Blocks {

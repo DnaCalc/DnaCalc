@@ -528,11 +528,15 @@
     {"id":"studio.try-on","args":{}},
     {"id":"view.app","args":null},
     {"id":"view.classic","args":null},
+    {"id":"view.close-companion","args":null},
+    {"id":"view.companion","args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"}},
     {"id":"view.forms","args":null},
     {"id":"view.inspector","args":null},
     {"id":"view.macro-back","args":null},
     {"id":"view.map","args":null},
-    {"id":"view.notebook","args":null}
+    {"id":"view.notebook","args":null},
+    {"id":"view.other","args":null},
+    {"id":"view.show","args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"}}
   ],
   "panels": [
     "inspector.trace",

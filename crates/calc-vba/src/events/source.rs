@@ -1044,6 +1044,7 @@ impl super::LoadedProject {
             session: self.session.clone(),
             lease: next_lease(),
             max_steps,
+            callbacks: api::TypedContext { remaining_blocks: max_steps },
             refused: RefCell::default(),
             host_refused: None,
             denials: Vec::new(),
@@ -1202,19 +1203,22 @@ impl super::LoadedProject {
                     // context of that run is already in place.
                     let call = || {
                         EVENT_SCOPE.set((None, lease, &refused), || {
-                            api::Session::call_bound(&*self.session, &bound, &args, max_steps).map_err(
-                                |e| {
-                                    *failure.borrow_mut() = Some(e);
-                                    crate::runtime::Error::Backend(String::new())
-                                },
-                            )
+                            // The pinned dynamic entry has no typed context. Share one
+                            // allowance across provider callbacks for this whole macro.
+                            let mut callbacks = api::TypedContext { remaining_blocks: max_steps };
+                            api::with_native_call(&mut callbacks, || {
+                                api::Session::call_bound(&*self.session, &bound, &args, max_steps)
+                            }).map_err(|e| {
+                                *failure.borrow_mut() = Some(e);
+                                crate::runtime::Error::Backend(String::new())
+                            })
                         })
                     };
                     if nested {
-                    call()
-                } else {
-                    crate::runtime::spreadsheet::with_context(&EventSpreadsheet, call)
-                }
+                        call()
+                    } else {
+                        crate::runtime::spreadsheet::with_context(&EventSpreadsheet, call)
+                    }
                 }
                 other => other.map_err(|e| {
                     *failure.borrow_mut() = Some(e);
@@ -1310,6 +1314,7 @@ pub struct PausedRun {
     session: Rc<OwnedSession>,
     lease: u64,
     max_steps: u64,
+    callbacks: api::TypedContext,
     refused: RefCell<Option<EventRefusal>>,
     /// The first refusal the spreadsheet context recorded, which decides the outcome.
     host_refused: Option<crate::runtime::Error>,
@@ -1336,7 +1341,7 @@ impl PausedRun {
         let context = crate::dialog::exchanging(&self.exchange, || {
             crate::runtime::spreadsheet::with_context(&EventSpreadsheet, || {
                 EVENT_SCOPE.set((None, self.lease, &self.refused), || {
-                    progress = Some(call(&self.session));
+                    progress = Some(api::with_native_call(&mut self.callbacks, || call(&self.session)));
                 });
                 Ok(())
             })

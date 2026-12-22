@@ -75,7 +75,8 @@
         "dna-view-explorer",
         "dna-grid",
         "dna-view-app",
-        "dna-view-map"
+        "dna-view-map",
+        "dna-view-custom"
       ],
       "reason": "Skin architecture section 3.2: the page works through portable contracts"
     },
@@ -124,7 +125,8 @@
         "dna-view-inspector",
         "dna-view-notebook",
         "dna-view-app",
-        "dna-view-map"
+        "dna-view-map",
+        "dna-view-custom"
       ],
       "reason": "Skin architecture section 3.2: the page works through portable contracts"
     },
@@ -165,7 +167,8 @@
         "dna-view-inspector",
         "dna-view-notebook",
         "dna-view-app",
-        "dna-view-map"
+        "dna-view-map",
+        "dna-view-custom"
       ],
       "reason": "Skin architecture section 3.2: workbook page code uses the skin interface"
     },
@@ -185,7 +188,8 @@
         "dna-view-classic",
         "dna-view-notebook",
         "dna-view-app",
-        "dna-view-map"
+        "dna-view-map",
+        "dna-view-custom"
       ],
       "reason": "Skin architecture section 3.2: workbook page code uses the skin interface"
     },
@@ -205,7 +209,8 @@
         "dna-view-explorer",
         "dna-view-inspector",
         "dna-view-app",
-        "dna-view-map"
+        "dna-view-map",
+        "dna-view-custom"
       ],
       "reason": "Skin architecture section 3.2: workbook page code uses the skin interface"
     },
@@ -225,7 +230,8 @@
         "dna-view-explorer",
         "dna-view-inspector",
         "dna-view-notebook",
-        "dna-view-map"
+        "dna-view-map",
+        "dna-view-custom"
       ],
       "reason": "Skin architecture section 3.2: workbook page code uses the skin interface"
     },
@@ -248,6 +254,28 @@
         "dna-view-app"
       ],
       "reason": "Skin architecture section 3.2: workbook page code uses the skin interface"
+    },
+    {
+      "package": "dna-view-custom",
+      "scope": "closure",
+      "forbidden": [
+        "calc-doc-model",
+        "calc-doc",
+        "calc-engine",
+        "calc-host",
+        "calc-skin-host",
+        "calc-formula-host",
+        "calc-chart-render",
+        "dna-shell",
+        "dna-grid",
+        "dna-view-classic",
+        "dna-view-explorer",
+        "dna-view-inspector",
+        "dna-view-notebook",
+        "dna-view-app",
+        "dna-view-map"
+      ],
+      "reason": "UI_PLAN U0.20: a view document reaches blocks through the kit, never another view or the shell"
     },
     {
       "package": "dna-calc-preview",
@@ -357,7 +385,8 @@
         "dna-view-inspector",
         "dna-view-notebook",
         "dna-view-app",
-        "dna-view-map"
+        "dna-view-map",
+        "dna-view-custom"
       ],
       "reason": "plan 1.3 and the owner's ruling of 2026-11-07: OneCalc's transitive dependency closure contains no CalcEngine or CalcHost; it may use calc-doc, since its file is a constrained Excel workbook read and written through the CalcDoc codec"
     },
@@ -373,7 +402,8 @@
         "dna-view-inspector",
         "dna-view-notebook",
         "dna-view-app",
-        "dna-view-map"
+        "dna-view-map",
+        "dna-view-custom"
       ],
       "reason": "plan 8.7: the formula UI both applications show reaches no CalcEngine and no CalcHost (it may use calc-doc, as dna-onecalc may)"
     },
@@ -521,7 +551,8 @@
         "dna-view-inspector",
         "dna-view-notebook",
         "dna-view-app",
-        "dna-view-map"
+        "dna-view-map",
+        "dna-view-custom"
       ],
       "reason": "plan 8.7 and the OneCalc desktop note: the shipped OneCalc executable reaches no CalcHost and no CalcEngine (also checked by `cargo xtask sweep`'s ceiling step)"
     },
