@@ -342,7 +342,7 @@ pub enum WorkbookQuery {
         areas: Vec<Area>,
         active: Key,
     },
-    /// The theme colors a color palette offers in this workbook. New in 1.6.
+    /// The theme colors a color palette offers in this workbook. New in 1.7.
     ColorPalette,
     /// What Page Setup shows for a worksheet: every setting, with Excel's default where the
     /// workbook states none.
@@ -457,7 +457,7 @@ pub struct SheetSummary {
     /// Which kind of hidden: `visible` cannot tell Hidden from VeryHidden. `None` from a host of contract 1.2 or before.
     #[serde(default)]
     pub visibility: Option<crate::SheetVisibility>,
-    /// The color of the sheet's tab; `None` is No Color. New in 1.6.
+    /// The color of the sheet's tab; `None` is No Color. New in 1.7.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tab_color: Option<TabColor>,
 }
@@ -605,6 +605,9 @@ pub struct WorksheetGeometry {
     pub default_row_height: f64,
     pub default_column_width: f64,
     pub default_digit_px: f64,
+    /// The face of the workbook's Normal style, which a cell without a face of its own is drawn in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub normal_face: Option<crate::CellFace>,
     pub merges: Vec<Area>,
     pub frozen_rows: u32,
     pub frozen_columns: u32,
@@ -659,6 +662,8 @@ pub struct OutlineBand {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AutoFitContents {
     pub default_row_height: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub normal_face: Option<crate::CellFace>,
     pub samples: Vec<AutoFitSample>,
 }
 
@@ -668,6 +673,9 @@ pub struct AutoFitSample {
     pub band: u32,
     pub text: String,
     pub font: CellFontEffects,
+    /// The sample's face where it is not the Normal style's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face: Option<Box<crate::CellFace>>,
     pub borders: CellBorders,
     /// The current column width in CSS pixels when this sample wraps during row fitting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -716,12 +724,18 @@ pub struct WorkbookCell {
     pub wrap_text: bool,
     #[serde(default, skip_serializing_if = "CellFontEffects::is_empty")]
     pub font_effects: CellFontEffects,
+    /// The cell's face where it is not the Normal style's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face: Option<Box<crate::CellFace>>,
     /// The resolved font color after conditional rules. Automatic uses the view's text color.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font_color: Option<[u8; 3]>,
     /// The stored solid fill, including on an empty cell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub solid_fill: Option<[u8; 3]>,
+    /// A pattern or gradient fill, which a conditional format's colour hides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill_art: Option<Box<FillArt>>,
     /// The solid fill produced by the worksheet's conditional formatting, when a rule applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conditional_fill: Option<[u8; 3]>,
@@ -794,6 +808,9 @@ pub struct CellAlignment {
     /// Shrink single-line ink to fit the cell without changing its stored font.
     #[serde(default)]
     pub shrink: bool,
+    /// Degrees from -90 to 90, up to the right when positive, or [`CellAlignment::STACKED`]. Zero is level.
+    #[serde(default)]
+    pub rotation: i16,
 }
 
 impl Default for CellAlignment {
@@ -803,11 +820,15 @@ impl Default for CellAlignment {
             vertical: crate::VerticalAlignment::Bottom,
             indent: 0,
             shrink: false,
+            rotation: 0,
         }
     }
 }
 
 impl CellAlignment {
+    /// The rotation of upright letters stacked from top to bottom.
+    pub const STACKED: i16 = 255;
+
     fn is_default(&self) -> bool {
         *self == Self::default()
     }
@@ -850,6 +871,25 @@ pub enum CellBorder {
     Rgb([u8; 3]),
     Thick { rgb: Option<[u8; 3]> },
     Double { rgb: Option<[u8; 3]> },
+    /// Any other line style. Sent from contract 1.6 on.
+    Line { line: crate::BorderLine, rgb: Option<[u8; 3]> },
+}
+
+/// A fill that is not one plain colour.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum FillArt {
+    /// `ink` draws the pattern and `paper` lies behind it. Black, and nothing, where the file names no colour.
+    Pattern { pattern: crate::FillPattern, ink: Option<[u8; 3]>, paper: Option<[u8; 3]> },
+    /// Each stop is its place from 0 to 1 and its colour.
+    Gradient { shape: GradientShape, stops: Vec<(f32, [u8; 3])> },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum GradientShape {
+    /// Zero runs from left to right, and the angle grows clockwise.
+    Linear { degrees: f32 },
+    /// From a focus, placed as fractions of the cell, out to its edges.
+    Path { left: f32, top: f32 },
 }
 
 /// The original thin-edge type name used by workbook tile callers.
@@ -974,7 +1014,7 @@ pub enum ModelChange {
     /// The host names the copy "Name (2)" and shows it. A sheet with content a copy cannot hold yet is refused
     /// whole. New in 1.5.
     CopySheet { sheet: Sheet, before: Option<Sheet> },
-    /// Set the color of the sheet's tab; `None` is No Color. New in 1.6.
+    /// Set the color of the sheet's tab; `None` is No Color. New in 1.7.
     SetTabColor { sheet: Sheet, color: Option<PaletteColor> },
     /// Delete the sheet (the tab menu's Delete); formulas that read it then read `#REF!`. A preview warns when
     /// the sheet holds anything, and a commit then needs `confirmed`: the person accepted that warning.
