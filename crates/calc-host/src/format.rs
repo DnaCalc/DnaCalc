@@ -1458,6 +1458,39 @@ fn prepare_group(
     Ok(())
 }
 
+/// What gives a sheet's cells their formats, for a copy of the whole sheet: the row and column formats
+/// the file declares, where axis edits left them, and the cells with a format record of their own.
+pub(crate) fn sheet_format_records(
+    host: &HostState,
+    sheet: calc_value::SheetId,
+) -> (Vec<calc_doc_model::StyleRun>, std::collections::BTreeSet<CellKey>) {
+    let mut cells: std::collections::BTreeSet<CellKey> = host
+        .model()
+        .definitions()
+        .cell_formats()
+        .map(|(at, _)| at)
+        .filter(|at| at.sheet() == sheet)
+        .collect();
+    let Some(loaded) = host.loaded().sheet(sheet) else {
+        return (Vec::new(), cells);
+    };
+    let edits = || host.axis_edits.iter().filter(|edit| edit.sheet() == sheet);
+    let mut defaults = calc_doc_model::StyleRuns::from_layers(loaded.default_styles());
+    for edit in edits() {
+        defaults = defaults.moved(*edit);
+    }
+    cells.extend(
+        loaded
+            .explicit_styles()
+            .filter(|&(row, column, format)| format != loaded.default_style(row, column))
+            .filter_map(|(row, column, _)| {
+                let at = CellKey::new(sheet, row, column).ok()?;
+                edits().try_fold(at, |at, edit| calc_doc_model::moved_cell(*edit, at))
+            }),
+    );
+    (defaults.iter().collect(), cells)
+}
+
 /// Current uniform styles, including imported axis defaults and existing style points.
 /// This visits stored records and their boundaries, not every cell of the requested rectangle.
 pub fn format_regions(

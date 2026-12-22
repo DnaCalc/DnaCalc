@@ -118,6 +118,8 @@ mod spill;
 mod state;
 mod structural;
 mod work_count;
+#[cfg(feature = "growth-counts")]
+pub use work_count::{GrowthWork, take_growth_work};
 pub use work_count::{SpillWork, take_spill_work};
 
 pub use detached::{

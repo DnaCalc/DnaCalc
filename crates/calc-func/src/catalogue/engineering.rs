@@ -9,12 +9,13 @@
 //! the number. A complex-number argument is a number, or text in the complex form (any other text is
 //! #NUM!); a logical is #VALUE! and a blank is 0.
 
-use super::kit::{fail, given, num, reject_logical, numeral_text, out, out_text, out_with_subnormal, read, read_each, text_value};
+use super::kit::{fail, given, num, num_as_stored, reject_logical, numeral_text, out, out_text, out_with_subnormal, read, read_each, text_value};
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::complex_family::{
     ParsedComplex, format_complex_text, normalize_zero, parse_complex_text_with, suffix_from_operands,
 };
 use crate::ported::engineering_radix_family as radix;
+use crate::ported::real_policy::beyond_every_number;
 use crate::ported::{self as k};
 use crate::value::{CalcValue, CoreRef, ExcelText, WorksheetErrorCode};
 
@@ -193,15 +194,6 @@ fn compared(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<f64> {
     super::kit::num_with_subnormal(site, a, index)
 }
 
-/// COMPLEX's real and imaginary coefficients: a number, numeric text, a blank as 0; a logical is
-/// #VALUE!.
-fn coefficient(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<f64> {
-    match a[index].core_ref() {
-        CoreRef::Logical(_) => fail(WorksheetErrorCode::Value),
-        _ => num(site, a, index),
-    }
-}
-
 /// Every operand of IMSUM and IMPRODUCT in reading order, with its argument index: a direct value,
 /// each element of an array, and each cell of a reference in row-major order, a blank cell included.
 /// A blank is an operand as a blank single argument is, the complex number 0 (Excel 16.0.20625, sweep280
@@ -349,8 +341,7 @@ ported_shared_family! {
             },
             Some(_) => return fail(WorksheetErrorCode::Value),
         };
-        let re = coefficient(s, a, 0)?;
-        let im = coefficient(s, a, 1)?;
+        let [re, im] = read_each(s, a, reject_logical)?.judged()?;
         let text = format_complex_text(ParsedComplex::new(re, im, None), suffix).map_err(Exit::Error)?;
         Ok(text_value(&text))
     }
@@ -394,7 +385,12 @@ ported_shared_family! {
     }
     52 impower |s, a, sv| {
         let z = complex_of(s, 0, &a[0])?;
-        let n = coefficient(s, a, 1)?;
+        reject_logical(&a[1])?;
+        // A number past the double range is an exponent past every other: "0" to a positive one is
+        // "0", and any other base to a negative one (Excel 16.0.20625, dc-6tn5f, A1 =
+        // ROUND(8E+307*2,-308), A2 its negative: IMPOWER("0",A1), IMPOWER("1",A2) and
+        // IMPOWER("3+4i",A2) are "0", IMPOWER("0",A2), IMPOWER("0.5",A1) and IMPOWER("i",A1) #NUM!).
+        let n = beyond_every_number(num_as_stored(s, a, 1)?);
         complex_text(z.power(n), &[z])
     }
     53 imsub |s, a, sv| {

@@ -78,6 +78,56 @@ pub fn step(
     budget: WorkBudget,
     observer: &mut dyn ReadObserver,
 ) -> HostProgress {
+    step_inner(
+        host,
+        budget,
+        observer,
+        #[cfg(feature = "growth-counts")]
+        &mut |_| {},
+    )
+}
+
+/// Boundaries inside the ordinary host recalculation step.
+#[cfg(feature = "growth-counts")]
+pub enum RecalcBoundary {
+    /// Start finished and the engine is about to evaluate.
+    Evaluate,
+    /// Evaluation finished and the host can publish.
+    Publish,
+}
+
+/// Drive the ordinary host step and mark entry to evaluation and publication.
+#[cfg(feature = "growth-counts")]
+pub fn step_measured(
+    host: &mut HostState,
+    boundary: &mut dyn FnMut(RecalcBoundary),
+) -> HostProgress {
+    step_inner(
+        host,
+        WorkBudget::UNLIMITED,
+        &mut calc_engine::Unobserved,
+        boundary,
+    )
+}
+
+#[cfg(feature = "growth-counts")]
+impl HostState {
+    /// Ask for the engine's freshness certificate, using the anchor for spill members.
+    pub fn result_is_certified(&self, at: calc_value::CellKey) -> bool {
+        let anchor = self
+            .engine
+            .spill_covering(at)
+            .map_or(at, |spill| spill.anchor());
+        self.engine.validated_result(&self.model, anchor).is_some()
+    }
+}
+
+fn step_inner(
+    host: &mut HostState,
+    budget: WorkBudget,
+    observer: &mut dyn ReadObserver,
+    #[cfg(feature = "growth-counts")] boundary: &mut dyn FnMut(RecalcBoundary),
+) -> HostProgress {
     if host.pinned_calculations.get() != 0 {
         return HostProgress::Waiting {
             remaining: host.engine.pending().count(),
@@ -252,7 +302,11 @@ pub fn step(
         host.work = Some(work);
         return HostProgress::Published(delta);
     }
+    #[cfg(feature = "growth-counts")]
+    boundary(RecalcBoundary::Evaluate);
     let progress = calc_engine::step(&host.engine, &host.model, &mut work, budget, observer);
+    #[cfg(feature = "growth-counts")]
+    boundary(RecalcBoundary::Publish);
     // An RTD connection made during this step returned a value ConnectData supplied. Admit it
     // as its sequence before anything is published, so the result that showed it is certified.
     let was_current = work.live_inputs_current(&host.engine);

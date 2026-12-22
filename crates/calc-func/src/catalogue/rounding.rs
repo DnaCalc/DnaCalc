@@ -135,11 +135,7 @@ fn numbers(site: &Site<'_>, arguments: &[CalcValue], traits: super::EntryTraits)
 /// #NUM!: the kernels call this where their arithmetic starts, after their checks of a zero
 /// argument.
 fn valued(numbers: &[f64]) -> Step<()> {
-    if numbers.iter().any(|n| n.is_nan()) {
-        Err(Exit::Error(WorksheetErrorCode::Num))
-    } else {
-        Ok(())
-    }
+    super::kit::within_range(numbers, WorksheetErrorCode::Num)
 }
 
 /// ABS: the number without its sign.

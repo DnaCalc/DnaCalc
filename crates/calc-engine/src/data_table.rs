@@ -233,6 +233,8 @@ impl WhatIf<'_> {
     }
 
     fn evaluate(&self, node: NodeId) -> Result<CalcValue, NotModeled> {
+        #[cfg(feature = "growth-counts")]
+        crate::work_count::visit(1);
         let instance = match self.state.bindings.get(&node) {
             Some(Binding::Placed(instance, ArrayRole::Cell)) => instance,
             Some(Binding::Refused(refusal)) => return Err(refusal.clone()),
@@ -398,6 +400,8 @@ impl ReferenceReader for WhatIfReader<'_, '_> {
             if plain(next, index, sink).is_break() {
                 return;
             }
+            #[cfg(feature = "growth-counts")]
+            crate::work_count::visit(1);
             let value = match change {
                 Changed::Input(at) => Some(what_if.overrides[&at].clone()),
                 Changed::Formula(node) => what_if.value(node).ok(),

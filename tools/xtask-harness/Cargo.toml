@@ -9,6 +9,9 @@ description = "Product-linked commands run by the lightweight cargo xtask comman
 [package.metadata.dnacalc]
 portability = "native-only"
 
+[features]
+growth-counts = ["calc-host/growth-counts"]
+
 # The command crate owns metadata and source checks. This harness owns commands that
 # execute product code, including calc-verdict, the single verdict path.
 # calc-host is the route `cargo xtask compare` opens, recalculates and projects a workbook through

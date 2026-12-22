@@ -29,10 +29,33 @@ pub fn profile_executable(ws: &Workspace, profile: &str) -> Result<PathBuf, Stri
     build_runnable(ws, "xtask-harness", profile)
 }
 
-pub(crate) fn build_runnable(ws: &Workspace, binary: &str, profile: &str) -> Result<PathBuf, String> {
+pub(crate) fn build_runnable(
+    ws: &Workspace,
+    binary: &str,
+    profile: &str,
+) -> Result<PathBuf, String> {
+    build_with_features(ws, binary, profile, &[])
+}
+
+/// Only the growth child includes cell and compilation counters.
+pub fn growth_executable(ws: &Workspace) -> Result<PathBuf, String> {
+    build_with_features(
+        ws,
+        "xtask-harness",
+        "perf",
+        &["--features", "growth-counts"],
+    )
+}
+
+fn build_with_features(
+    ws: &Workspace,
+    binary: &str,
+    profile: &str,
+    features: &[&str],
+) -> Result<PathBuf, String> {
     let mut build = Command::new(cargo::cargo_program());
+    build.arg("build").args(features);
     build.current_dir(&ws.root).args([
-        "build",
         "--locked",
         "-p",
         binary,
