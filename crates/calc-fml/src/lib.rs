@@ -89,7 +89,7 @@ mod callable;
 pub mod rtd;
 pub use calc_func::{
     ReferenceRead, UserFunction, UserFunctionContext, UserFunctionInvocation, UserFunctionStep,
-    UserInvocationFrame, UserReevaluationReason, UserView,
+    UserInvocationFrame, UserReevaluationReason, UserView, AppSettings,
 };
 pub use callable::{
     CallableBindingProof, CallableBindings, CallableDescriptor, CallableHandle, CallableParameter,
