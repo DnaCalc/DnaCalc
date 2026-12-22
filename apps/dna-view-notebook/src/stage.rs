@@ -34,6 +34,9 @@ pub(super) fn mount(state: State) -> impl IntoView {
                             {button(state.session, "notebook.run-all", "Run all held drafts")}
                         </Show>
                     </nav>
+                    {move || state.linked.get()
+                        .filter(|(book, _)| state.session.stamp().is_some_and(|stamp| stamp.workbook == *book))
+                        .map(|(_, said)| notes(said))}
                     <div role="list" class="dna-notebook-chain"
                         class:dna-notebook-pipeline=move || chain.get().is_some_and(|chain| chain.layout == Layout::Pipeline)>
                         <For each=items
@@ -62,26 +65,69 @@ fn first_visit(state: State) -> impl IntoView {
                 {button(state.session, "notebook.new-function", "New function")}
                 {button(state.session, "notebook.inserter", "Insert block")}
             </div>
-            {move || {
-                let requested = state.draft.get().is_some_and(|book| state.session.stamp().is_some_and(|stamp| stamp.workbook == book));
-                if !requested { return ().into_any(); }
-                let Some(items) = state.structure() else {
-                    return view! { <p role="status">"Reading workbook structure…"</p> }.into_any();
-                };
-                view! {
-                    <h2>"Drafted from workbook structure"</h2>
-                    <p>"Keep to save the Notebook layout."</p>
-                    <ul>{items.into_iter().map(|(kind, source)| {
-                        let name = match kind {
-                            Kind::Table { name: Some(name) } => name,
-                            _ => address(state.session, first_cell(&source)),
-                        };
-                        view! { <li>{name}</li> }
-                    }).collect_view()}</ul>
-                    {button(state.session, "notebook.keep", "Keep")}
-                }.into_any()
-            }}
+            {move || drafted(state)}
         </div>
+    }
+}
+
+fn drafted(state: State) -> AnyView {
+    let Some(drafting) = state.draft.get()
+        .filter(|(book, _)| state.session.stamp().is_some_and(|stamp| stamp.workbook == *book))
+        .map(|(_, drafting)| drafting)
+    else {
+        return ().into_any();
+    };
+    let draft = match drafting {
+        Drafting::Reading => {
+            return view! { <p role="status">"Reading the workbook’s formulas…"</p> }.into_any();
+        }
+        Drafting::Refused(reason) => {
+            return view! { <p role="status">{format!("The workbook’s formulas could not be read. {reason}")}</p> }
+                .into_any();
+        }
+        Drafting::Read(_, draft) => draft,
+    };
+    if draft.rows.is_empty() {
+        return view! {
+            <p role="status">"This workbook has no formulas or tables yet. Start with selected cells, or with a new formula."</p>
+        }.into_any();
+    }
+    let session = state.session;
+    view! {
+        <h2>"Drafted from workbook structure"</h2>
+        <p>"Inputs come before the formulas that read them. Nothing is saved until you keep it."</p>
+        {notes(draft.notes)}
+        <ol class="dna-notebook-draft-list">{draft.rows.into_iter().map(|row| {
+            let place = place(session, row.area);
+            let (name, detail) = match row.kind {
+                Kind::Table { name: Some(name) } => (name, place),
+                Kind::Table { name: None } => (place, "Range".to_owned()),
+                _ => (place, if row.input { "Input" } else { "Formula" }.to_owned()),
+            };
+            view! {
+                <li>{name}" "<small>{detail}</small>
+                    {row.circular.then(|| view! { " "<small class="dna-notebook-error">"Circular"</small> })}
+                </li>
+            }
+        }).collect_view()}</ol>
+        {button(session, "notebook.keep", "Keep")}
+    }.into_any()
+}
+
+fn notes(notes: Vec<String>) -> impl IntoView {
+    (!notes.is_empty()).then(|| view! {
+        <ul class="dna-notebook-notes" role="status">
+            {notes.into_iter().map(|note| view! { <li>{note}</li> }).collect_view()}
+        </ul>
+    })
+}
+
+fn place(session: Session, area: Area) -> String {
+    let first = address(session, Some(area.0));
+    if area.0 == area.1 {
+        first
+    } else {
+        format!("{first}:{}{}", calc_skin::address::column_letters(area.1.3), area.1.2)
     }
 }
 
@@ -143,6 +189,13 @@ fn item_card(state: State, readings: FormulaReadings, id: AnchorId) -> impl Into
             .ok()
             .and_then(|snapshot| snapshot.source(id).cloned())
     });
+    let constant = move || {
+        let at = source.get().as_ref().and_then(first_cell);
+        readings.cells.with(|cells| {
+            at.zip(cells.as_ref()).and_then(|(at, cells)| cells.get(&at))
+                .is_some_and(|cell| !cell.input.is_empty() && !cell.input.starts_with('='))
+        })
+    };
     let selected = move || {
         state.snapshot().ok().is_some_and(|snapshot| {
             state
@@ -164,6 +217,7 @@ fn item_card(state: State, readings: FormulaReadings, id: AnchorId) -> impl Into
                         Some(Kind::Chart { .. }) => "Chart",
                         Some(Kind::Table { .. }) => "Table",
                         Some(Kind::Function { .. }) => "Function",
+                        Some(Kind::Formula) if constant() => "Value",
                         _ => "Formula",
                     }}
                 </button>
