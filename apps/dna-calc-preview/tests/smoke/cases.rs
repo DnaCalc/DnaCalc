@@ -20720,6 +20720,34 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("nothing was added to the history", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    // U0.18, dc-asxai.
+    Case {
+        name: "Classic's Font group is drawn from the ribbon profile, and Alt H 1, a click and Ctrl+B are one Bold",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Wait(Check::Rendered("[data-dnacalc=ribbon-group][data-group=home-font] [data-node='h-1']", true)),
+            Action::Wait(Check::Js("the group holds the profile's three places under its name",
+                "(() => { const group = document.querySelector('[data-dnacalc=ribbon-group][data-group=home-font]'); return [...group.querySelectorAll('[data-node]')].map(node => node.dataset.node + ':' + node.textContent.trim()).join() === 'h-1:Bold,h-2:Italic,h-3:Underline' && group.querySelector('[role=toolbar]').getAttribute('aria-label') === 'Font' })()")),
+            Action::Wait(Check::Attr("[data-node='h-1']", "aria-pressed", "false")),
+            Action::Keys("grid", "\u{e03a}h1"),
+            Action::Wait(Check::Attr("[data-node='h-1']", "aria-pressed", "true")),
+            Action::Click("[data-node='h-1']"),
+            Action::Wait(Check::Attr("[data-node='h-1']", "aria-pressed", "false")),
+            Action::Wait(Check::Js("the click leaves the keys on the worksheet", "document.activeElement?.closest('[data-dnacalc=grid]') !== null")),
+            Action::Keys("grid", "\u{e009}b\u{e000}"),
+            Action::Wait(Check::Attr("[data-node='h-1']", "aria-pressed", "true")),
+            Action::Wait(Check::Attr("[data-node='h-2']", "aria-pressed", "false")),
+            Action::Wait(Check::Js("three routes made three edits", "__dnaProbe().stamp.model === 3")),
+            // A path the profile lists and nothing builds yet says who owes it.
+            Action::Keys("grid", "\u{e03a}awg"),
+            Action::Wait(Check::Js("Goal Seek says it is not built",
+                "[...document.querySelectorAll('[role=status],[role=alert]')].some(line => line.textContent.includes('Goal Seek is unavailable (dc-s2xup)'))")),
+        ],
+        checks: &[
+            Check::Js("the unbuilt path changed nothing", "__dnaProbe().stamp.model === 3"),
+            Check::Attr("[data-node='h-1']", "aria-pressed", "true"),
+        ],
+    },
     // U0.25, dc-ukuui.
     Case {
         name: "Arrange views changes nothing until it is applied, and asks before the first view goes",
@@ -20760,7 +20788,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 554;
+const DIALOG_CASES: usize = 555;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -25245,5 +25273,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("custom-side-by-side", 550),
     dialog_single_case("suggested-views", 551),
     dialog_single_case("view-menu", 552),
-    dialog_single_case("arrange-views", 553),
+    dialog_single_case("classic-ribbon-font-group", 553),
+    dialog_single_case("arrange-views", 554),
 ];
