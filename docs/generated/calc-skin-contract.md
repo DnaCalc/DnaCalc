@@ -729,6 +729,7 @@ Defined in `crates/calc-skin/src/surface.rs`.
 | Variant | Carries | Since | Feature | What |
 |---|---|---|---|---|
 | `Number` |  | 1.10 | surfaces |  |
+| `Text` |  | 1.10 | surfaces |  |
 | `Logical` |  | 1.10 | surfaces |  |
 | `Reference` |  | 1.10 | surfaces |  |
 | `Array` |  | 1.10 | surfaces |  |
