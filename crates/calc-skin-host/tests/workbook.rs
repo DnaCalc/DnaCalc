@@ -8105,8 +8105,9 @@ fn dc_g0n31__typed_pasted_and_replaced_texts() {
         cells.cells[0].text.clone()
     };
     assert_eq!([shown(2), shown(3), shown(4), shown(5)], ["7", "-7", "'50%", "50%"]);
-    for refused in ["+1:30", "@abc"] {
-        assert!(matches!(operator.commit(batch(2, vec![enter(at(6), refused)])), Err(Refusal::Excel { .. })), "{refused}");
+    for (id, refused) in [(2, "+1:30"), (3, "@abc")] {
+        let answer = operator.commit(batch(id, vec![enter(at(6), refused)]));
+        assert!(matches!(answer, Err(Refusal::Excel { .. })), "{refused}: {answer:?}");
     }
     let options = FindOptions {
         text: "50%".into(), order: FindOrder::ByRows, within: FindWithin::Sheet, look_in: FindLookIn::Formulas,
@@ -8114,7 +8115,7 @@ fn dc_g0n31__typed_pasted_and_replaced_texts() {
     };
     let scope = FindScope { sheet, areas: vec![Area(at(5), at(5))] };
     let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
-    operator.commit(revised(3, stamp, ModelChange::Replace { scope, options, replacement: "1:30".into(), only: None })).unwrap();
+    operator.commit(revised(4, stamp, ModelChange::Replace { scope, options, replacement: "1:30".into(), only: None })).unwrap();
     while host.advance() {}
     assert_eq!(shown(5), "1:30");
 }
