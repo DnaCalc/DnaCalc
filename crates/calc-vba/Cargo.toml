@@ -13,30 +13,30 @@ portability = "portable"
 scoped-tls-hkt = "0.1.5"
 serde_json = "=1.0.154"
 thiserror = "2"
-calcvba-oxir = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "85afbc619826975f3ef13a8ae44b022be3fd870a" }
-calcvba-eval = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "85afbc619826975f3ef13a8ae44b022be3fd870a" }
-calcvba-bundle = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "85afbc619826975f3ef13a8ae44b022be3fd870a" }
-calcvba-symbol = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "85afbc619826975f3ef13a8ae44b022be3fd870a" }
-calcvba-syntax = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "85afbc619826975f3ef13a8ae44b022be3fd870a" }
-calcvba-hal = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "85afbc619826975f3ef13a8ae44b022be3fd870a" }
-calcvba-com = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "85afbc619826975f3ef13a8ae44b022be3fd870a" }
-calcvba-runtime = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "85afbc619826975f3ef13a8ae44b022be3fd870a" }
-calcvba-office = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "85afbc619826975f3ef13a8ae44b022be3fd870a", default-features = false }
-calcvba-host-api = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "85afbc619826975f3ef13a8ae44b022be3fd870a" }
-calcvba-lib = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "85afbc619826975f3ef13a8ae44b022be3fd870a" }
+calcvba-oxir = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dd4d866cead101dd1fa56c8e0373820f4bdde2f" }
+calcvba-eval = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dd4d866cead101dd1fa56c8e0373820f4bdde2f" }
+calcvba-bundle = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dd4d866cead101dd1fa56c8e0373820f4bdde2f" }
+calcvba-symbol = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dd4d866cead101dd1fa56c8e0373820f4bdde2f" }
+calcvba-syntax = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dd4d866cead101dd1fa56c8e0373820f4bdde2f" }
+calcvba-hal = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dd4d866cead101dd1fa56c8e0373820f4bdde2f" }
+calcvba-com = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dd4d866cead101dd1fa56c8e0373820f4bdde2f" }
+calcvba-runtime = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dd4d866cead101dd1fa56c8e0373820f4bdde2f" }
+calcvba-office = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dd4d866cead101dd1fa56c8e0373820f4bdde2f", default-features = false }
+calcvba-host-api = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dd4d866cead101dd1fa56c8e0373820f4bdde2f" }
+calcvba-lib = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dd4d866cead101dd1fa56c8e0373820f4bdde2f" }
 calc-fml = { path = "../calc-fml" }
 calc-func = { path = "../calc-func" }
 calc-object-model = { path = "../calc-object-model" }
 # Reviewed embedding contract UDF_EMBEDDING_V1. Native selects JIT at admission.
-calcvba-host = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "85afbc619826975f3ef13a8ae44b022be3fd870a", default-features = false }
+calcvba-host = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dd4d866cead101dd1fa56c8e0373820f4bdde2f", default-features = false }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-calcvba-bind = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "85afbc619826975f3ef13a8ae44b022be3fd870a" }
-calcvba-engine = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "85afbc619826975f3ef13a8ae44b022be3fd870a" }
-calcvba-host = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "85afbc619826975f3ef13a8ae44b022be3fd870a", default-features = false, features = ["jit"] }
+calcvba-bind = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dd4d866cead101dd1fa56c8e0373820f4bdde2f" }
+calcvba-engine = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dd4d866cead101dd1fa56c8e0373820f4bdde2f" }
+calcvba-host = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dd4d866cead101dd1fa56c8e0373820f4bdde2f", default-features = false, features = ["jit"] }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "=0.3.67"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-calcvba-com-matrix = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "85afbc619826975f3ef13a8ae44b022be3fd870a" }
+calcvba-com-matrix = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dd4d866cead101dd1fa56c8e0373820f4bdde2f" }
