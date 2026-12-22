@@ -11,6 +11,7 @@ portability = "portable"
 
 [dependencies]
 calc-host = { path = "../../crates/calc-host" }
+calc-host-vba = { path = "../../crates/calc-host-vba" }
 calc-skin-host = { path = "../../crates/calc-skin-host" }
 calc-skin = { path = "../../crates/calc-skin" }
 

@@ -8,6 +8,8 @@ Run: python3 make-fixture.py chart-and-dialog-sheets.xlsx
 With the second argument `embedded` it writes chart-sheet-and-embedded.xlsx instead (dc-oxh8w.48): no dialog sheet and no
 defined name (so a sheet can be removed), and Data holds a bar chart object (A2:B2) beside the chart sheet's column
 chart (A1:B1), to move charts a file holds between a worksheet and a chart sheet.
+With `controls` it writes dialog-controls.xlsx (dc-hnb1m): the dialog sheet has a frame, a button that runs a macro of the
+workbook and a check box, in a VML drawing and a control property part.
 """
 import sys, zipfile
 
@@ -66,6 +68,29 @@ if sys.argv[2:] == ["embedded"]:
         parts["xl/charts/chart1.xml"].replace("$A$1:$B$1", "$A$2:$B$2").replace("<c:v>2</c:v>", "<c:v>5</c:v>")
         .replace("<c:v>3</c:v>", "<c:v>15</c:v>").replace('<c:barDir val="col"/>', '<c:barDir val="bar"/>')
     )
+
+if sys.argv[2:] == ["controls"]:
+    parts["[Content_Types].xml"] = parts["[Content_Types].xml"].replace(
+        "<Override", '<Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/><Override', 1
+    ).replace(
+        "</Types>", '<Override PartName="/xl/ctrlProps/ctrlProp1.xml" ContentType="application/vnd.ms-excel.controlproperties+xml"/></Types>'
+    )
+    parts["xl/dialogsheets/sheet1.xml"] = parts["xl/dialogsheets/sheet1.xml"].replace(
+        "</dialogsheet>", f'<legacyDrawing xmlns:r="{R}" r:id="rId1"/></dialogsheet>'
+    )
+    parts["xl/dialogsheets/_rels/sheet1.xml.rels"] = f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="{PR}"><Relationship Id="rId1" Type="{D}vmlDrawing" Target="../drawings/vmlDrawing1.vml"/><Relationship Id="rId2" Type="{D}ctrlProp" Target="../ctrlProps/ctrlProp1.xml"/></Relationships>"""
+    control = lambda number, kind, held: (
+        f'<v:shape id="_x0000_s{1024 + number}" type="#_x0000_t201" style="position:absolute"><x:ClientData ObjectType="{kind}">'
+        f"<x:Anchor>1, 0, {number}, 0, 3, 0, {number + 1}, 0</x:Anchor>{held}</x:ClientData></v:shape>"
+    )
+    parts["xl/drawings/vmlDrawing1.vml"] = (
+        '<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">'
+        + control(1, "Dialog", "") + control(2, "Button", "<x:FmlaMacro>[0]!Accept</x:FmlaMacro>")
+        + control(3, "Checkbox", "<x:FmlaLink>$A$1</x:FmlaLink>") + "</xml>"
+    )
+    parts["xl/ctrlProps/ctrlProp1.xml"] = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<formControlPr xmlns="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" objectType="CheckBox" fmlaLink="$A$1" lockText="1"/>"""
 
 out = sys.argv[1]
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:

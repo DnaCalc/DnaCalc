@@ -635,6 +635,46 @@ fn two_page_books_keep_their_scopes_when_focus_changes() {
     assert!(!runtime.press_shortcut("^+m").unwrap());
 }
 
+/// Undo on a page takes back what the person did since, then runs the macro's `Application.OnUndo` command once.
+#[test]
+fn a_pages_undo_runs_a_macros_custom_undo_after_the_persons_own_edits() {
+    let runtime = HostRuntime::new();
+    let book = PageBook::new(&runtime, MacroPolicy::default());
+    let source = "Public Sub Fill()\n Range(\"A1\").Value2 = 7\n Application.OnUndo \"Take back\", \"TakeBack\"\nEnd Sub\n\
+        Public Sub TakeBack()\n Application.ScreenUpdating = False\n Range(\"A1\").Value2 = 3\n \
+        Range(\"C1\").Value2 = Range(\"C1\").Value2 + 1\nEnd Sub\n";
+    book.open(vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", source), ("PrivateModule", "Option Private Module\n"), ("Sheet1", ""), ("ThisWorkbook", ""),
+    ])));
+    book.run(Operation::SetMacroSecurity(MacroSecurity::Guarded));
+    let approval = book.review().approval.unwrap();
+    let ran = book.run(Operation::RunMacro { approval });
+    assert!(matches!(&ran, Message::WorkbookReply(WorkbookReply::MacroRun(run)) if run.error.is_none()), "{ran:?}");
+    let edit = |book: &PageBook| {
+        book.host.with_session(SelectionCause::Open, |session| {
+            let sheet = session.host().sheets()[0].id();
+            let at = calc_host::value::CellKey::new(sheet, 1, 2).unwrap();
+            assert!(session.dispatch(calc_host::SkinIntent::EnterCell { at, text: "5".into() }).accepted());
+        });
+    };
+    edit(&book);
+    assert_eq!((book.shown(1), book.shown(2), book.shown(3)), (7.0, 5.0, 0.0));
+    book.run(Operation::Undo);
+    assert_eq!((book.shown(1), book.shown(2), book.shown(3)), (7.0, 0.0, 0.0), "the person's edit goes first");
+    book.run(Operation::Undo);
+    assert_eq!((book.shown(1), book.shown(3)), (3.0, 1.0), "then the macro's own Undo");
+    assert!(book.host.with_session(SelectionCause::Open, |session| session.screen_updating()));
+    let again = book.run(Operation::Undo);
+    assert!(matches!(again, Message::Failure(_)), "{again:?}");
+    assert_eq!((book.shown(1), book.shown(3)), (3.0, 1.0), "it runs once");
+    // Turning macros off takes the command back: Undo runs no VBA.
+    let approval = book.review().approval.unwrap();
+    book.run(Operation::RunMacro { approval });
+    book.run(Operation::SetMacroSecurity(MacroSecurity::Off));
+    book.run(Operation::Undo);
+    assert_eq!(book.shown(3), 1.0);
+}
+
 /// `member` of `Application` as a COM client of this runtime reads or writes it.
 fn com(
     runtime: &Rc<HostRuntime>,
@@ -782,6 +822,65 @@ fn dc_20efh__a_new_connection_and_a_reconnect_are_seeded_with_status_and_mark() 
     com(&runtime, &session, "StatusBar", Some(AutoValue::text("Still working")));
     page.welcome().unwrap();
     assert_eq!(told(&page), vec![(Some(Some("Still working".into())), None)]);
+}
+
+/// dc-rp33q: a page takes over what a macro's `Range.Copy` marked and pastes it as it was copied. COM and the other
+/// connection still read the same mark; a page that names other cells, or a cut, is refused.
+#[test]
+fn dc_rp33q__a_page_takes_over_a_macros_copy_and_pastes_it() {
+    use calc_object_model::AutoValue;
+    let Joined { runtime, session, host, page, .. } = joined(SOURCE);
+    let second = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    second.welcome().unwrap();
+    let sheet = calc_skin::grid::Sheet::of(session.borrow().host().sheets()[0].id());
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let area = |a: Key, b: Key| calc_skin::grid::Area(a, b);
+    let commit = |id: u64, change| {
+        let stamp = page.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        page.commit(Batch {
+            id: id.to_string(),
+            workbook: Some(stamp.workbook),
+            base: Some(stamp.model),
+            expects: Vec::new(),
+            selection_seq: None,
+            label: None,
+            changes: vec![Change::Model(change)],
+        })
+    };
+    let named = |page: &calc_skin_host::Connection| {
+        told(page).into_iter().filter_map(|(_, mark)| mark).next_back().map(|mark| mark.map(|m| m.copy))
+    };
+    let paste = |copy, to| ModelChange::PasteCopied { copy, to: area(to, to), contents: PasteContents::Formulas };
+    let value = |row: u32, column: u32| {
+        let interest = calc_skin::Interest::Area(area(at(row, column), at(row, column)));
+        let answer = page.ask(WorkbookQuery::Cells { interest }, BUDGET).unwrap();
+        answer.body["cells"][0]["text"].as_str().map(str::to_owned)
+    };
+
+    commit(1, ModelChange::Enter { at: at(2, 2), text: "=1+1".into() }).unwrap();
+    run_fill(&page);
+    assert_eq!((named(&page), named(&second)), (Some(Some(None)), Some(Some(None))));
+    let copied = value(2, 2);
+    let workbook = page.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+    let marked = area(at(2, 2), at(3, 3));
+    assert!(commit(2, paste(4, at(8, 2))).is_err(), "it is not the page's yet");
+    page.run(Operation::TakeMarkedCopy { workbook, copy: 4, from: area(at(2, 2), at(2, 2)) }).unwrap_err();
+    page.run(Operation::TakeMarkedCopy { workbook, copy: 4, from: marked }).unwrap();
+    assert_eq!((named(&page), named(&second)), (Some(Some(Some(4))), None));
+    assert!(matches!(com(&runtime, &session, "CutCopyMode", None), AutoValue::I4(1)));
+    commit(3, paste(4, at(8, 2))).unwrap();
+    assert_eq!(value(8, 2), copied);
+
+    // The second page takes it from the first, which hears that.
+    second.run(Operation::TakeMarkedCopy { workbook, copy: 9, from: marked }).unwrap();
+    assert_eq!((named(&page), named(&second)), (Some(Some(None)), Some(Some(Some(9)))));
+    assert!(commit(4, paste(4, at(9, 2))).is_err());
+
+    // Nothing to take once it is cleared, and never a cut.
+    com(&runtime, &session, "CutCopyMode", Some(AutoValue::Bool(false)));
+    page.run(Operation::TakeMarkedCopy { workbook, copy: 10, from: marked }).unwrap_err();
+    second.run(Operation::CutCells { workbook, copy: 10, from: marked }).unwrap();
+    page.run(Operation::TakeMarkedCopy { workbook, copy: 11, from: marked }).unwrap_err();
 }
 
 /// dc-20efh: a page's copy and cut are the application's. Each connection knows its own by number, Esc ends the mark

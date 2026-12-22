@@ -419,17 +419,49 @@ fn dc_qwlhk__a_chart_sheets_series_follow_a_renamed_sheet_through_save_and_reope
     assert_eq!((back.tabs(), series(&back)), (again.tabs(), series(&again)));
 }
 
-/// The save keeps a dialog sheet as it was read, so it cannot follow a rename. The change is refused when it is made,
-/// not when the workbook is saved.
+/// Excel renames and deletes sheets beside a dialog sheet, and the dialog sheet itself (Excel 16.0.20625). A control that
+/// names a sheet would be left behind by the save, so there the change is refused when it is made.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_qwlhk__a_dialog_sheet_refuses_a_rename_or_deletion_at_once_and_the_workbook_still_saves() {
+fn dc_hnb1m__sheets_beside_a_dialog_sheet_are_renamed_and_deleted_through_undo_save_and_reopen() {
     let page = Page::open(
-        include_bytes!("../../calc-doc/tests/fixtures/preserved_sheets/chart-and-dialog-sheets.xlsx").to_vec(),
+        include_bytes!("../../calc-doc/tests/fixtures/preserved_sheets/dialog-controls.xlsx").to_vec(),
     );
-    let data = page.sheet("Data");
-    page.refuse(page.batch(ModelChange::RenameSheet { sheet: data, name: "Figures".into() }));
-    page.refuse(page.batch(ModelChange::DeleteSheet { sheet: page.sheet("After"), confirmed: true }));
-    page.commit(ModelChange::MoveSheet { sheet: data, position: 2 });
-    assert_eq!(Page::open(page.copy()).tabs(), page.tabs());
+    assert_eq!(page.tabs(), "Data|Chart1|Dialog1|After");
+    let formula = |page: &Page| {
+        let at = page.sheet("After");
+        let entry = query::Formula { at: Key(at.0, at.1, 1, 2) };
+        query::Formula::decode(page.port.ask(entry.request(), BUDGET).unwrap()).unwrap().body.input
+    };
+    let reopened = |page: &Page| {
+        let again = Page::open(page.copy());
+        assert_eq!(again.tabs(), page.tabs());
+        again
+    };
+    page.commit(ModelChange::RenameSheet { sheet: page.sheet("Data"), name: "Figures".into() });
+    page.commit(ModelChange::RenameSheet { sheet: page.sheet("Dialog1"), name: "Ask".into() });
+    assert_eq!(page.tabs(), "Figures|Chart1|Ask|After");
+    assert_eq!(formula(&page), "=Figures!B2+Rate");
+    assert_eq!(formula(&reopened(&page)), "=Figures!B2+Rate");
+
+    page.refuse(page.batch(ModelChange::DeleteSheet { sheet: page.sheet("Ask"), confirmed: false }));
+    for sheet in ["Figures", "Ask"] {
+        page.commit(ModelChange::DeleteSheet { sheet: page.sheet(sheet), confirmed: true });
+    }
+    assert_eq!((page.tabs(), formula(&page)), ("Chart1|After".into(), "=#REF!B2+Rate".into()));
+    reopened(&page);
+    // Its controls leave the file with it.
+    let holds = |part: &str| page.copy().windows(part.len()).any(|name| name == part.as_bytes());
+    let controls = ["xl/dialogsheets/sheet1.xml", "xl/drawings/vmlDrawing1.vml", "xl/ctrlProps/ctrlProp1.xml"];
+    assert_eq!(controls.map(holds), [false; 3]);
+    for _ in 0..2 {
+        page.port.run(Operation::Undo).unwrap();
+    }
+    assert_eq!((page.tabs(), formula(&page)), ("Figures|Chart1|Ask|After".into(), "=Figures!B2+Rate".into()));
+    // The dialog sheet is back in the file with its controls.
+    assert_eq!(controls.map(holds), [true; 3]);
+    let again = reopened(&page);
+    again.commit(ModelChange::RenameSheet { sheet: again.sheet("Ask"), name: "Dialog1".into() });
+    page.port.run(Operation::Redo).unwrap();
+    assert_eq!(page.tabs(), "Chart1|Ask|After");
 }
