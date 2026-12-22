@@ -865,8 +865,10 @@ fn ask_refused(
 type Prepared = (DomainSpec, Client, FuzzConfig);
 
 /// `--rejudge <dir>`: every bank row a deep visit kept (Excel's answer confirmed alone), judged
-/// again against the current engine with the reading's settings, no Excel. One line per function:
-/// rows, rows that still differ, rows that now match. The "after" of a fix, on the same rows.
+/// again against the current engine with the reading's settings, no Excel. First each row that does
+/// not match (function, arguments, Excel's answer, ours), then one line per function: rows, rows that
+/// still differ, rows our engine refuses for want of a setting, rows that now match. A refused row
+/// says nothing about a fix.
 fn rejudge(dir: &std::path::Path) -> Result<(), String> {
     let mut paths: Vec<PathBuf> = fs::read_dir(dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?
@@ -875,19 +877,24 @@ fn rejudge(dir: &std::path::Path) -> Result<(), String> {
         .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
         .collect();
     paths.sort();
-    let mut per: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    let mut per: BTreeMap<String, (usize, usize, usize)> = BTreeMap::new();
     for path in &paths {
         let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let set = calc_verdict::WitnessSet::decode(&bytes)
             .map_err(|e| format!("{}: {e}", path.display()))?;
         let entry = per.entry(set.function.clone()).or_default();
         for row in &set.witnesses {
-            let invocation = set
+            let mut invocation = set
                 .readings
                 .iter()
                 .find(|reading| reading.id == row.reading)
                 .and_then(|reading| reading.invocation.clone())
                 .unwrap_or_else(super::steer::touchstone_bulk_context);
+            // The one Excel that answers a deep visit runs under this culture; older rows hold
+            // only its separators.
+            if invocation.decimal_separator.is_some() {
+                invocation.locale.get_or_insert_with(|| "en-ZA".to_owned());
+            }
             let ours = crate::witness::calculate_with_context(
                 &set.function,
                 &row.args,
@@ -897,13 +904,18 @@ fn rejudge(dir: &std::path::Path) -> Result<(), String> {
             );
             entry.0 += 1;
             if super::cluster::judge_pair(&row.expected, &ours).0 != calc_verdict::Severity::Exact {
-                entry.1 += 1;
+                if ours == "fault:NotImplemented" {
+                    entry.2 += 1;
+                } else {
+                    entry.1 += 1;
+                }
+                println!("{}\t{}\t{}\t{ours}", set.function, json!(row.args), row.expected);
             }
         }
     }
-    println!("function\trows\tstill_differ\tnow_match");
-    for (function, (rows, differ)) in per {
-        println!("{function}\t{rows}\t{differ}\t{}", rows - differ);
+    println!("function\trows\tstill_differ\trefused\tnow_match");
+    for (function, (rows, differ, refused)) in per {
+        println!("{function}\t{rows}\t{differ}\t{refused}\t{}", rows - differ - refused);
     }
     Ok(())
 }
