@@ -15,7 +15,7 @@ use calc_skin::{
     address, query,
 };
 use dna_formula_ui::formula_field::{
-    FormulaAssist, PointBand, PointClick, PointedCellReference, TextBinding, caret_at_pointer,
+    FormulaAssist, PointBand, PointClick, PointedCellReference, TextBinding,
 };
 use dna_kit::{EditSurface, InputMode, Invocation, Live, Session, ViewCommand, commands::{CommandId, StateBinding}};
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast, web_sys::HtmlElement};
@@ -2088,8 +2088,8 @@ fn InlineCellEditor(
     on_cleanup(move || {
         mounted_editor.try_set(None);
     });
-    // Excel's in-cell keys: in Enter mode an arrow that cannot point at a cell enters the draft and
-    // moves the selection, as Enter does; Edit mode leaves the arrows to the caret.
+    // Excel's in-cell keys: in Enter mode an arrow that cannot point at a cell, or Home, enters the draft
+    // and moves the selection, as Enter does; Edit mode leaves the arrows to the caret.
     let on_key = Callback::new(move |event: leptos::ev::KeyboardEvent| {
         // After Enter the editor can still show the entry being committed. An arrow then belongs to
         // the worksheet and waits its turn with the other keys.
@@ -2107,6 +2107,8 @@ fn InlineCellEditor(
             ("ArrowUp", true) => "grid.extend-up",
             ("ArrowLeft", true) => "grid.extend-left",
             ("ArrowRight", true) => "grid.extend-right",
+            // Excel 16.0.20625 enters the draft and goes to column A (dc-kiafv).
+            ("Home", false) => "grid.row-start",
             _ => return,
         };
         event.prevent_default();
@@ -2459,6 +2461,14 @@ struct VisibleWorksheet {
     window: CellWindow,
 }
 
+/// The text beside the scrolled columns that may reach into them, by row.
+#[derive(Clone, PartialEq)]
+struct Beside {
+    sheet: Sheet,
+    from: u32,
+    rows: BTreeMap<u32, calc_skin::WorkbookCell>,
+}
+
 fn worksheet(
     session: Session,
     editable: bool,
@@ -2528,6 +2538,30 @@ fn worksheet(
         };
         Some(VisibleWorksheet { area, geometry, frozen_rows, frozen_columns, row_bands,
             column_bands, stamp: window.stamp, window: window.body })
+    });
+    // Long text that starts left of the first scrolled column still runs into view, as in Excel.
+    let strip = session.following_with_budget::<query::Cells>(GRID_BUDGET);
+    let beside = Memo::new(move |previous: Option<&Option<Beside>>| {
+        let edge = worksheet_window.with(|shown| shown.as_ref().and_then(|shown| {
+            let Key(slot, generation, ..) = shown.area.0;
+            let from = shown.column_bands.last().map(|band| band.0).filter(|&from| from > 1)?;
+            let areas: Vec<_> = shown.row_bands.iter().map(|&(top, bottom)| Area(
+                Key(slot, generation, top, from.saturating_sub(alignment::BESIDE).max(1)),
+                Key(slot, generation, bottom, from - 1))).collect();
+            Some((Sheet(slot, generation), from, areas))
+        }));
+        let Some((sheet, from, areas)) = edge else {
+            strip.at(None);
+            return None;
+        };
+        let interest = match areas.as_slice() {
+            [only] => Interest::Area(*only),
+            _ => Interest::Areas(areas),
+        };
+        match strip.at(Some(query::Cells { interest })) {
+            Live::Ready(answer) => Some(Beside { sheet, from, rows: alignment::nearest(&answer.body.cells) }),
+            _ => previous.and_then(Option::as_ref).filter(|shown| (shown.sheet, shown.from) == (sheet, from)).cloned(),
+        }
     });
     let worksheet_objects = editable.then(|| session.following::<query::Objects>());
     let chart_scroll = RwSignal::new((0, 0));
@@ -2946,6 +2980,7 @@ fn worksheet(
                 let selected = Memo::new(move |_| selected.get());
                 let clipboard_outline = Memo::new(move |_| clipboard_outline.get());
                 let point_marks = Memo::new(move |_| point_marks.get());
+                let beside = Memo::new(move |_| beside.get().filter(|_| !show_formulas));
                 let fill_corner = Memo::new(move |_| fill_corner.get());
                 let fill_preview = Memo::new(move |_| fill_preview.get());
                 let move_preview = Memo::new(move |_| move_preview.get());
@@ -2967,6 +3002,9 @@ fn worksheet(
                     let fill_corner = Memo::new(move |_| {
                         fill_corner.get().filter(|corner| (row..=drawn_bottom).contains(&corner.2))
                     });
+                    let beside = Memo::new(move |_| beside.with(|beside| beside.as_ref()
+                        .filter(|beside| beside.sheet == Sheet(first.0, first.1))
+                        .and_then(|beside| Some((beside.from, beside.rows.get(&row)?.clone())))));
                     let row_height = pixels(layout.height(row));
                     let pinned_top = (row <= frozen_rows)
                         .then(|| pixels(layout.header_h + layout.row_start(row)));
@@ -3021,6 +3059,11 @@ fn worksheet(
                         let general = number.then(|| alignment::NumberFit {
                             general: cell.is_some_and(|cell| cell.general_number), digit, zoom: layout.scale,
                         });
+                        let overflow = (matches!(value, Some(RawValue::Text(_))) && !wrap && !shrink).then(|| {
+                            alignment::overflow(key, &text, horizontal, piece.is_some(), 2. * digit * layout.scale,
+                                &column_segments, &cells, &merge_slots, column_width)
+                        }).flatten();
+                        let overflows = overflow.as_ref().is_some_and(|room| room.left + room.right > 0.);
                         let entry = if across > 0. {
                             alignment::across_text(text, general, across, stale_text, separate_strike)
                         } else if (horizontal == H::Fill || number || shrink) && !text.is_empty() {
@@ -3031,11 +3074,29 @@ fn worksheet(
                                     style:max-block-size=format!("calc({drawn_height} - 1px)")
                                     style:text-decoration-line=separate_strike>{text}</span>
                             }.into_any()
+                        } else if let Some(room) = &overflow {
+                            alignment::overflow_text(text, room, horizontal, column_width(column), stale_text, separate_strike)
                         } else if separate_strike.is_some() || stale_text {
                             view! { <span class:dna-stale-text=stale_text style:text-decoration-line=separate_strike>{text}</span> }.into_any()
                         } else {
                             text.into_any()
                         };
+                        let landing = (!show_formulas).then(|| {
+                            alignment::landing(key, &column_segments, &cells, &merge_slots, column_width)
+                        }).flatten();
+                        // The columns before a scrolled band are read after the page is drawn.
+                        let scrolled = column_bands.last().is_some_and(|band| band.0 == column);
+                        let incoming = landing.map(|landing| {
+                            let (layout, merges) = (layout.clone(), sheet_merges.clone());
+                            let (em, height) = (2. * digit * layout.scale, layout.height(row));
+                            move || {
+                                let read = if scrolled {
+                                    beside.get().filter(|&(from, _)| from == column).map(|(_, source)| source)
+                                } else { landing.source.clone() };
+                                read.and_then(|source| alignment::incoming(&source, &landing, &merges, em, height,
+                                    horizontal == H::Left, source.font_color.map(rgb_css), |column| layout.width(column) * column_scale))
+                            }
+                        });
                         let fill = cell.and_then(|cell| cell.display_fill()).map(rgb_css);
                         let ink = cell.and_then(|cell| cell.font_color).map(rgb_css);
                         let borders = merged::borders(drawn, &cells, |at| {
@@ -3065,7 +3126,7 @@ fn worksheet(
                             (break_left == Some(true)).then_some("dna-page-break-left-manual "),
                             Some(alignment::horizontal_class(horizontal)),
                             Some(alignment::vertical_class(align.vertical)),
-                            (across > 0.).then_some("dna-extend-across "),
+                            (across > 0. || overflows).then_some("dna-extend-across "),
                             number.then_some("dna-number "),
                             error.then_some("dna-error "),
                             font.bold.then_some("dna-font-bold "),
@@ -3295,7 +3356,7 @@ fn worksheet(
                                                 command: CommandId::new("grid.select-direct-precedents"),
                                                 args: serde_json::json!(key),
                                             });
-                                        } else if let Some((displayed, offset)) = caret_at_pointer(&event) {
+                                        } else if let Some((displayed, offset)) = alignment::caret(&event) {
                                             session.begin_edit_at_caret(key, displayed, offset);
                                         } else {
                                             session.begin_edit(key, None);
@@ -3304,6 +3365,7 @@ fn worksheet(
                                 }
                             >
                                 {entry}
+                                {incoming}
                                 {marker.map(|kind| view! {
                                     <span class="dna-review-marker" role="img" aria-label=kind />
                                 })}

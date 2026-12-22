@@ -460,4 +460,6 @@ pub struct SheetShapes {
     pub unread_by: std::collections::BTreeMap<String, usize>,
     /// The sheet's legacy form controls (dc-zjsg.8).
     pub controls: Vec<FormControl>,
+    /// The `cNvPr id` and `name` of each anchor's object, charts included, from the bottom of the drawing to its top.
+    pub layers: Vec<(u32, String)>,
 }

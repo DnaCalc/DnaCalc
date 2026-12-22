@@ -20,6 +20,9 @@ const COMMANDS: [&str; 11] = [
 fn element(prefix: &str, protection: &SheetProtectionSave) -> Vec<u8> {
     let file = &protection.file;
     let mut out = format!("<{prefix}sheetProtection");
+    if !file.legacy_password.is_empty() {
+        out += &format!(" password=\"{}\"", file.legacy_password);
+    }
     if !file.hash.is_empty() {
         out += &format!(
             " algorithmName=\"{}\" hashValue=\"{}\" saltValue=\"{}\" spinCount=\"{}\"",

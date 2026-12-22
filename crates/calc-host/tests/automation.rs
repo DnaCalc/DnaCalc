@@ -16772,6 +16772,71 @@ fn dc_oxh8w_43__sheet_copy_names_and_group_placement() {
     }
 }
 
+/// dc-99tlz (Excel 16.0.20625, 2026-12-22): Worksheet.Copy makes a copy that reads itself and is selected as its
+/// source is; the copy of a hidden sheet is hidden and the active sheet stays; a very hidden sheet is not copied.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_99tlz__worksheet_copy_makes_what_excel_makes() {
+    let (host, model) = setup_session(
+        HostSession::open(
+            Arc::new(MemorySource::new(calc_doc::blank_package_for_sheets(&["Sheet1", "Other"]).unwrap())),
+            &OpenPolicy::default(),
+            HostOptions { calc_mode: Some(CalcMode::Automatic), ..Default::default() },
+        )
+        .unwrap(),
+    );
+    let sheet = |index: i32| obj(invoke(&model, &worksheets(&model), "Item", vec![AutoValue::I4(index)]).unwrap());
+    let method = |target: &ObjectRef, member: &str, args| invoke_kind(&model, target, member, InvokeKind::Method, args);
+    let put = |target: &ObjectRef, member: &str, value| {
+        invoke_kind(&model, target, member, InvokeKind::Put, vec![value]).unwrap();
+    };
+    let cell = |sheet: &ObjectRef, address: &str| {
+        obj(invoke(&model, sheet, "Range", vec![AutoValue::text(address)]).unwrap())
+    };
+    let active = || {
+        let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+        text(&model, &sheet, "Name")
+    };
+    let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
+    let names = obj(invoke(&model, &book, "Names", vec![]).unwrap());
+    method(&names, "Add", vec![AutoValue::text("Rate"), AutoValue::text("=Sheet1!$A$1")]).unwrap();
+    let source = sheet(1);
+    method(&source, "Activate", vec![]).unwrap();
+    put(&cell(&source, "A1"), "Value", AutoValue::R8(5.0));
+    put(&cell(&source, "B1"), "Formula", AutoValue::text("=Sheet1!A1*2"));
+    put(&cell(&source, "B2"), "Formula", AutoValue::text("=Rate*3"));
+    method(&cell(&source, "C4:D6"), "Select", vec![]).unwrap();
+
+    method(&source, "Copy", vec![AutoValue::Missing, AutoValue::Object(sheet(2))]).unwrap();
+    assert_eq!(active(), "Sheet1 (2)");
+    let selection = obj(invoke(&model, &model.application(), "Selection", vec![]).unwrap());
+    assert_eq!(text(&model, &selection, "Address"), "$C$4:$D$6");
+    let copy = sheet(3);
+    assert_eq!(text(&model, &cell(&copy, "B1"), "Formula"), "='Sheet1 (2)'!A1*2");
+    assert_eq!(text(&model, &cell(&copy, "B2"), "Formula"), "=Rate*3");
+    put(&cell(&copy, "A1"), "Value", AutoValue::R8(50.0));
+    for (sheet, address, expected) in [(&copy, "B1", 100.0), (&copy, "B2", 150.0), (&source, "B1", 10.0), (&source, "B2", 15.0)] {
+        let value = invoke(&model, &cell(sheet, address), "Value2", vec![]).unwrap();
+        assert!(matches!(value, AutoValue::R8(n) if n == expected), "{address}: {value:?}");
+    }
+
+    put(&source, "Visible", AutoValue::I4(0));
+    method(&source, "Copy", vec![AutoValue::Missing, AutoValue::Object(copy.clone())]).unwrap();
+    assert_eq!(active(), "Sheet1 (2)");
+    assert_eq!(sheet_names(&host).join(","), "Sheet1,Other,Sheet1 (2),Sheet1 (3)");
+    let hidden = invoke(&model, &sheet(4), "Visible", vec![]).unwrap();
+    assert!(matches!(hidden, AutoValue::I4(0)), "{hidden:?}");
+    put(&source, "Visible", AutoValue::I4(2));
+    for args in [vec![AutoValue::Object(copy.clone())], vec![]] {
+        let refused = method(&source, "Copy", args);
+        assert!(
+            matches!(&refused, Err(AutoError::Excel { number: 1004, description, .. })
+                if description == "Unable to get the Copy property of the Worksheet class"),
+            "{refused:?}"
+        );
+    }
+}
+
 /// dc-fa8cx (ww22 Excel 16.0.20625): a group moved Before or After one of its own sheets changes nothing and
 /// activates its first sheet in tab order; Array(3,2) moved Before sheet 1 keeps tab order (2,3,1,4), active 2.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

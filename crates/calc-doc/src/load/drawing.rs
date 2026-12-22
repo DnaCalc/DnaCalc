@@ -422,6 +422,14 @@ fn ole_objects(package: &Package, relationships: Option<&crate::opc::Relationshi
     out
 }
 
+/// The `cNvPr id` and `name` of the object an anchor holds.
+fn identity(node: &Node) -> Option<(u32, String)> {
+    if node.local == "cNvPr" {
+        return Some((node.attribute("id")?.parse().ok()?, node.attribute("name").unwrap_or_default().to_owned()));
+    }
+    node.children.iter().find_map(identity)
+}
+
 fn read_drawing(package: &Package, part: &str) -> Result<SheetShapes, LoadError> {
     let xml = read_xml(package, part)?;
     let mut events = Events::new(&xml);
@@ -460,6 +468,7 @@ fn read_drawing(package: &Package, part: &str) -> Result<SheetShapes, LoadError>
                         let maths: Vec<Option<DrawingNode>> =
                             branch.children.iter().filter(|c| is_anchor(c)).map(|a| find_math(a).map(drawing_node)).collect();
                         for (index, anchor) in taken.children.iter().filter(|c| is_anchor(c)).enumerate() {
+                            read.layers.extend(identity(anchor));
                             match anchor_shape(anchor) {
                                 Anchored::Shape(mut shape) => {
                                     if let Some(kind) = kept {
@@ -511,6 +520,7 @@ fn read_drawing(package: &Package, part: &str) -> Result<SheetShapes, LoadError>
             continue;
         }
         let anchor = tree(&mut events, start)?;
+        read.layers.extend(identity(&anchor));
         match anchor_shape(&anchor) {
             Anchored::Shape(shape) => read.shapes.push(shape),
             Anchored::Chart => {}
