@@ -45,6 +45,8 @@ mod drawing_schema_order;
 
 #[path = "font_effects.rs"]
 mod font_effects;
+#[path = "table_styles.rs"]
+mod table_styles;
 
 #[path = "preserved_sheets.rs"]
 mod preserved_sheets;

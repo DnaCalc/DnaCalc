@@ -485,8 +485,15 @@ pub(crate) fn invalidated(
                         Ok(areas) if !matches!(interest, Interest::Sheet(_)) => {
                             intersects(&areas, true)
                                 || areas.iter().any(|area| {
-                                    state.session().host().model().definitions().conditional_rules(area.sheet()).iter()
+                                    let session = state.session();
+                                    let definitions = session.host().model().definitions();
+                                    // A rule, or the style of a table, can dress cells that the change did not write.
+                                    definitions.conditional_rules(area.sheet()).iter()
                                         .any(|rule| rule.areas.iter().any(|range| area.intersection(*range).is_some()))
+                                        || definitions.tables().iter().any(|table| area.intersection(table.area).is_some())
+                                        || definitions.pivots().sheet(area.sheet()).is_some_and(|sheet| {
+                                            sheet.tables.iter().any(|table| area.intersection(table.area).is_some())
+                                        })
                                 })
                         }
                         _ => true,
@@ -744,6 +751,7 @@ fn project_window(
 
 fn display_window(state: &State, host: &HostState, areas: Vec<GridArea>, page: &calc_host::ProjectionPage, budget: Budget) -> CellWindow {
     let mut conditional = BTreeMap::new();
+    let mut table_looks = BTreeMap::new();
     let pivots = host.model().definitions().pivots();
     let includes_pivot = areas.iter().any(|area| {
         pivots.sheet(area.sheet()).is_some_and(|sheet| {
@@ -779,8 +787,9 @@ fn display_window(state: &State, host: &HostState, areas: Vec<GridArea>, page: &
             let at = projected.at();
             let formats = conditional.entry(at.sheet()).or_insert_with(|| host.conditional_formats(at.sheet()));
             let look = formats.look(host, at);
+            let style = table_looks.entry(at.sheet()).or_insert_with(|| host.table_looks(at.sheet())).look(host, at);
             let visible = !matches!(projected.value(), ProjectedValue::Empty)
-                || host.cell_style(at) != 0 || look.is_some();
+                || host.cell_style(at) != 0 || look.is_some() || style.is_some();
             let pivot_reference = (pivot_bytes > 0)
                 .then(|| calc_host::pivot_data_reference(host, at))
                 .flatten()
@@ -832,7 +841,7 @@ fn display_window(state: &State, host: &HostState, areas: Vec<GridArea>, page: &
                 Box::new(CellReview { threaded, messages })
             });
             (visible || pivot_reference.is_some() || hyperlink.is_some() || review.is_some()).then(|| {
-                let mut cell = show_cell_with(state, projected, look.as_ref());
+                let mut cell = show_cell_with(state, projected, style.as_ref(), look.as_ref());
                 cell.hyperlink = hyperlink;
                 cell.review = review;
                 cell.pivot_reference = pivot_reference;
@@ -1062,12 +1071,39 @@ fn shown_borders(host: &HostState, border: &calc_doc_model::Border) -> CellBorde
     }
 }
 
-pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCell {
-    show_cell_with(state, projected, None)
+/// The sides of `upper`, and those of `lower` where it has none.
+fn over(upper: CellBorders, lower: CellBorders) -> CellBorders {
+    CellBorders {
+        top: upper.top.or(lower.top),
+        right: upper.right.or(lower.right),
+        bottom: upper.bottom.or(lower.bottom),
+        left: upper.left.or(lower.left),
+    }
 }
 
-/// The cell as `look`, its conditional formats, dresses it.
-fn show_cell_with(state: &State, projected: &ProjectedCell, look: Option<&calc_host::CellLook>) -> WorkbookCell {
+fn dress_font(font: &mut CellFontEffects, look: &calc_host::CellLook) {
+    font.bold = look.bold.unwrap_or(font.bold);
+    font.italic = look.italic.unwrap_or(font.italic);
+    font.strikethrough = look.strike.unwrap_or(font.strikethrough);
+    match look.underline {
+        Some(calc_host::LookUnderline::Single) => font.underline = Some(calc_skin::UnderlineStyle::Single),
+        Some(calc_host::LookUnderline::Double) => font.underline = Some(calc_skin::UnderlineStyle::Double),
+        Some(calc_host::LookUnderline::None) => font.underline = None,
+        None => {}
+    }
+}
+
+pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCell {
+    show_cell_with(state, projected, None, None)
+}
+
+/// The cell as `table`, the style of its table, and `look`, its conditional formats, dress it.
+fn show_cell_with(
+    state: &State,
+    projected: &ProjectedCell,
+    table: Option<&calc_host::StyleLook>,
+    look: Option<&calc_host::CellLook>,
+) -> WorkbookCell {
     let held = state.session(); let host = held.host();
     let at = projected.at();
     let (value, provenance) = shown_value(state, projected.value());
@@ -1119,31 +1155,50 @@ fn show_cell_with(state: &State, projected: &ProjectedCell, look: Option<&calc_h
     let style = host.cell_style(at);
     let alignment = host.cell_alignment(at);
     let value = value.as_ref().map_or(RawValue::Blank, raw);
-    let (font_effects, font_color, solid_fill) = crate::cell_format::grid_style(host, style);
+    let (mut font_effects, mut font_color, mut solid_fill) = crate::cell_format::grid_style(host, style);
+    let mut fill_art = crate::cell_format::fill_art(host, style);
     let channels = |color: &calc_host::LookColor| match color {
         calc_host::LookColor::Rgb(rgb) => rgb_channels(rgb),
         calc_host::LookColor::Indexed(index) => host.indexed_color(*index).as_deref().and_then(rgb_channels),
     };
-    let mut font_effects = font_effects;
     let mut borders = cell_borders(host, style);
-    if let Some(look) = look {
-        font_effects.bold = look.bold.unwrap_or(font_effects.bold);
-        font_effects.italic = look.italic.unwrap_or(font_effects.italic);
-        font_effects.strikethrough = look.strike.unwrap_or(font_effects.strikethrough);
-        match look.underline {
-            Some(calc_host::LookUnderline::Single) => font_effects.underline = Some(calc_skin::UnderlineStyle::Single),
-            Some(calc_host::LookUnderline::Double) => font_effects.underline = Some(calc_skin::UnderlineStyle::Double),
-            Some(calc_host::LookUnderline::None) => font_effects.underline = None,
-            None => {}
+    match table {
+        Some(calc_host::StyleLook::Under(look)) => {
+            // What the cell's font shares with the Normal style is not its own: the table decides that.
+            let (normal, normal_color, _) = crate::cell_format::grid_style(host, 0);
+            let mut dressed = font_effects;
+            dress_font(&mut dressed, look);
+            if font_effects.bold == normal.bold { font_effects.bold = dressed.bold; }
+            if font_effects.italic == normal.italic { font_effects.italic = dressed.italic; }
+            if font_effects.underline == normal.underline { font_effects.underline = dressed.underline; }
+            if font_effects.strikethrough == normal.strikethrough { font_effects.strikethrough = dressed.strikethrough; }
+            if font_color == normal_color {
+                font_color = look.font_color.as_ref().and_then(channels).or(font_color);
+            }
+            if solid_fill.is_none() && fill_art.is_none() {
+                solid_fill = look.fill.as_ref().and_then(channels);
+            }
+            if let Some(border) = &look.border {
+                borders = over(borders, shown_borders(host, border));
+            }
         }
+        Some(calc_host::StyleLook::Over(look)) => {
+            dress_font(&mut font_effects, look);
+            font_color = look.font_color.as_ref().and_then(channels).or(font_color);
+            if let Some(fill) = look.fill.as_ref().and_then(channels) {
+                solid_fill = Some(fill);
+                fill_art = None;
+            }
+            if let Some(border) = &look.border {
+                borders = over(shown_borders(host, border), borders);
+            }
+        }
+        None => {}
+    }
+    if let Some(look) = look {
+        dress_font(&mut font_effects, look);
         if let Some(border) = &look.border {
-            let drawn = shown_borders(host, border);
-            borders = CellBorders {
-                top: drawn.top.or(borders.top),
-                right: drawn.right.or(borders.right),
-                bottom: drawn.bottom.or(borders.bottom),
-                left: drawn.left.or(borders.left),
-            };
+            borders = over(shown_borders(host, border), borders);
         }
     }
     let conditional_ink = look.and_then(|look| look.font_color.as_ref()).and_then(channels);
@@ -1202,7 +1257,7 @@ fn show_cell_with(state: &State, projected: &ProjectedCell, look: Option<&calc_h
         row_face: None,
         font_color,
         solid_fill,
-        fill_art: crate::cell_format::fill_art(host, style).map(Box::new),
+        fill_art: fill_art.map(Box::new),
         conditional_fill,
         mark,
         pivot_reference: None,
