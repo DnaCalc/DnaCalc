@@ -13,8 +13,11 @@ use calc_value::SheetId;
 use std::sync::Arc;
 
 fn open() -> (HostSession, SheetId) {
-    let source: Arc<dyn calc_host::PackageRead> =
-        Arc::new(MemorySource::new(calc_host::blank_package()));
+    open_package(calc_host::blank_package())
+}
+
+fn open_package(package: Vec<u8>) -> (HostSession, SheetId) {
+    let source: Arc<dyn calc_host::PackageRead> = Arc::new(MemorySource::new(package));
     let session = HostSession::open(source, &OpenPolicy::default(), HostOptions::default())
         .expect("a blank workbook opens");
     let sheet = session.host().sheets()[0].id();
@@ -425,7 +428,7 @@ fn dc_oxh8w_8__manual_breaks_follow_the_stored_breaks() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_11_page_count_follows_the_setup() {
     use calc_host::print_plan::{page_count, print_geometry, print_plan};
-    let (mut s, sheet) = open();
+    let (mut s, sheet) = open_package(super::round_trip::calibri_package());
     assert_eq!(page_count(s.host(), sheet), Ok(0));
     let key = calc_host::value::CellKey::new(sheet, 120, 10).unwrap();
     assert!(
@@ -443,4 +446,13 @@ fn dc_oxh8w_11_page_count_follows_the_setup() {
     // PB1 c6: scale 150 on A1:J120 is 8 pages.
     set(&mut s, sheet, "Zoom", V::Int(150));
     assert_eq!(page_count(s.host(), sheet), Ok(8));
+
+    // A new workbook is in Aptos Narrow, whose 15 pt row Excel prints 127 device pixels high (UI30) where Calibri's is
+    // 121: the page's 5,700 hold 44 rows, not 47.
+    let (mut s, sheet) = open();
+    let key = calc_host::value::CellKey::new(sheet, 120, 10).unwrap();
+    assert!(s.dispatch(SkinIntent::EnterCell { at: key, text: "1".into() }).accepted());
+    let plan = print_plan(s.host(), sheet, &print_geometry(s.host(), sheet), (0, 0)).unwrap();
+    assert_eq!(plan.breaks().rows, [(45, false), (89, false)]);
+    assert_eq!(plan.breaks().columns, [(10, false)]);
 }
