@@ -3566,6 +3566,25 @@ fn classic_numeric_entry_and_format_cells_use_the_measured_column_widths() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_a5pyx__a_number_under_the_text_format_lies_left_unless_it_is_aligned() {
+    let (host, sheet) = localized_workbook();
+    let operator = port(&host);
+    let area = Area(Key(sheet.0, sheet.1, 2, 2), Key(sheet.0, sheet.1, 2, 2));
+    operator.commit(batch(1, vec![enter(area.0, "1234.5")])).unwrap();
+    let align = || ask(&operator, query::Cells { interest: Interest::Area(area) }).cells[0].alignment.horizontal;
+    let set = |id, format| {
+        let stamp = operator.ask(query::Cells { interest: Interest::Area(area) }.request(), BUDGET).unwrap().stamp;
+        operator.commit(format_cells(id, stamp, vec![area], format)).unwrap();
+    };
+    assert_eq!(align(), HorizontalAlignment::General);
+    set(2, CellFormatting { number_format: Some("@".into()), ..Default::default() });
+    assert_eq!(align(), HorizontalAlignment::Left);
+    set(3, CellFormatting { horizontal: Some(HorizontalAlignment::Right), ..Default::default() });
+    assert_eq!(align(), HorizontalAlignment::Right);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn format_cells_applies_every_tab_in_one_undo_step_and_reads_back_mixed_properties() {
     // The Sample is the grid's text, which is formatted only under a locale.
     let (host, sheet) = localized_workbook();

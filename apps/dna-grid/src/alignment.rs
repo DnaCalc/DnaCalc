@@ -585,6 +585,8 @@ pub(super) fn fitted(
                 let style = web_sys::HtmlElement::style(&span);
                 let pitch = fit.mask_pitch().min(content / shown.len() as f64);
                 let _ = style.set_property("font-family", "monospace");
+                let _ = style.set_property("letter-spacing", "0");
+                let _ = style.set_property("font-size-adjust", "ch-width 0.5");
                 // The other font's baseline must not make the row taller.
                 let _ = style.set_property("line-height", "0");
                 let _ = style.set_property("font-size", &format!("{}px", 2. * pitch));

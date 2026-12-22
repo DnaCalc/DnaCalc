@@ -20267,6 +20267,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the second sheet is open on C2:E4",
                 "document.querySelector('.dna-book-sheets [aria-current=true]')?.textContent.trim() === 'Look' && __dnaProbe().active?.slice(2).join(',') === '2,3'")),
             Action::Wait(Check::Attr("[data-cell=E4]", "aria-selected", "true")),
+            Action::Wait(Check::Js("one border lies around the three by three selection, and the active cell is not shaded",
+                r#"(() => { const of = q => document.querySelector(q), rect = q => of(q).getBoundingClientRect();
+                const box = rect('[data-dnacalc=selection-box]'), first = rect('[data-cell=C2]'), last = rect('[data-cell=E4]');
+                const near = (a, b) => Math.abs(a - b) < .1;
+                return near(box.left, first.left - 2) && near(box.top, first.top - 2) && near(box.right, last.right + 1) && near(box.bottom, last.bottom + 1)
+                    && document.querySelectorAll('.dna-selection-shade').length === 1
+                    && getComputedStyle(of('.dna-selection-shade')).clipPath.startsWith('path(evenodd') })()"#)),
             Action::Wait(Check::Js("24 point text is 32 pixels high in a row that grew for it",
                 r#"(() => { const of = at => document.querySelector(`[data-cell=${at}]`), big = of('A1'), normal = of('A2');
                 return getComputedStyle(big).fontSize === '32px' && getComputedStyle(normal).fontSize === '15px'
