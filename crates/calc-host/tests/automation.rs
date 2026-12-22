@@ -2818,7 +2818,7 @@ fn command_writes_use_one_automation_transaction_and_calculate_real_formulas() {
         log,
         "shape refusals are atomic"
     );
-    // Without a clock a date without its year is refused (dc-g0n31) before any cell is written.
+    // Without a clock a date without its year is refused (dc-r6b20) before any cell is written.
     let AutoValue::Array(mut dated) = array() else {
         unreachable!()
     };
@@ -2832,7 +2832,7 @@ fn command_writes_use_one_automation_transaction_and_calculate_real_formulas() {
             vec![AutoValue::Array(dated)]
         ),
         Err(AutoError::NotModelled {
-            owner: "dc-g0n31",
+            owner: "dc-r6b20",
             ..
         })
     ));

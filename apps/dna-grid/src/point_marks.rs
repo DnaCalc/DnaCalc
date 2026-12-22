@@ -138,7 +138,7 @@ pub(super) fn draft_marks(
         let picked = session.local::<dna_kit::range_pick::RangePick>().areas().into_iter();
         return picked.map(|area| Mark { area, slot: 0, current: true, span: (0, 0), spelling: None }).collect();
     };
-    if !draft.text.trim_start().starts_with('=') {
+    if !calc_skin::drafts_formula(&draft.text) {
         return Vec::new();
     }
     let sheets: Vec<_> = session

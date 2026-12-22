@@ -22874,10 +22874,36 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Value("formula-bar", "12"),
         ],
     },
+    // dc-g0n31: typed-signs.tsv in docs/research/entry-formats-2026-12-22.
+    Case {
+        name: "a typed + makes a formula and points at cells, and @abc stays in the editor",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "7\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "7")),
+            Action::Click("[data-cell=B1]"),
+            Action::Wait(Check::Attr("[data-cell=B1]", "aria-selected", "true")),
+            Action::Keys("grid", "+"),
+            Action::Wait(Check::Value("[data-cell=B1] [data-dna-editor] textarea", "+")),
+            // Left points at A1, as after =.
+            Action::Keys("[data-cell=B1] [data-dna-editor] textarea", "\u{e012}"),
+            Action::Wait(Check::Value("formula-bar", "+A1")),
+            Action::Wait(Check::Text("mode", "Point")),
+            Action::Keys("[data-cell=B1] [data-dna-editor] textarea", "*2\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B1]", "14")),
+            Action::Click("[data-cell=B1]"),
+            Action::Wait(Check::Value("formula-bar", "=+A1*2")),
+            Action::Click("[data-cell=C1]"),
+            Action::Wait(Check::Attr("[data-cell=C1]", "aria-selected", "true")),
+            Action::Keys("grid", "@abc\u{e007}"),
+            Action::Wait(Check::TextContains("strip", "That function isn't valid.")),
+        ],
+        checks: &[Check::Text("[data-cell=B1]", "14")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 595;
+const DIALOG_CASES: usize = 596;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -27404,4 +27430,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("excel-settings-file", 592),
     dialog_single_case("classic-value-galleries", 593),
     dialog_single_case("list-node-and-draft", 594),
+    dialog_single_case("classic-typed-sign", 595),
 ];

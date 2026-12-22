@@ -13,6 +13,17 @@ use calc_func::TextReference;
 use calc_value::{CellKey, SheetId};
 use std::collections::BTreeMap;
 
+/// How a text came into its cells. Excel reads the same text a little differently on each way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntryRoute {
+    /// By the keyboard, or by a program (Range.Formula, Range.Value).
+    Entered,
+    /// As plain text from the clipboard.
+    Pasted,
+    /// By Replace.
+    Replaced,
+}
+
 /// What was typed or put by a program, and the edits it made of the cells it went into.
 #[derive(Clone, Debug)]
 pub struct TypedEntry {
@@ -22,6 +33,7 @@ pub struct TypedEntry {
     pub format: EntryFormat,
     /// The cells it went into and what they hold.
     pub edits: Vec<CellEdit>,
+    pub route: EntryRoute,
 }
 
 /// A built-in number format by what it shows. An entry of one kind over a cell of another changes the format;
@@ -64,8 +76,9 @@ fn entry_id(format: EntryFormat) -> Option<u32> {
 /// `typed` with the whole part that makes its `n/d` a fraction, for a cell whose number format shows digits:
 /// there `1/2` is a half (`0 1/2`), not 2 January, and `-1/2`, `($1/2)` and `1/2%` are numbers too. `None` for
 /// another text or cell. The reading may still fail, as `1/0` and `40000/2` do; the text is then read as it is.
-pub(crate) fn as_fraction(typed: &str, code: Option<&str>) -> Option<String> {
-    if typed.starts_with(['=', '\'']) {
+/// Pasted, or made by Replace, `1/2` is a day in every cell (pasted.tsv, replaced.tsv).
+pub(crate) fn as_fraction(typed: &str, code: Option<&str>, route: EntryRoute) -> Option<String> {
+    if route != EntryRoute::Entered || typed.starts_with(['=', '\'']) {
         return None;
     }
     let (left, right) = typed.split_once('/')?;
@@ -82,9 +95,12 @@ pub(crate) fn as_fraction(typed: &str, code: Option<&str>) -> Option<String> {
 
 /// Whether a cell whose format is `held` takes `asked`. A General cell takes any format. A number format such as
 /// 0.00, a custom format and a text format stay. Others give way to another kind, but not to a grouped number.
-fn gives_way(host: &HostState, at: CellKey, asked: u32) -> bool {
-    if host.number_format(at).is_some_and(|code| code.eq_ignore_ascii_case("General")) {
-        return true;
+/// Replace also changes a Text cell's, but not to a number format (`replaced.tsv`).
+fn gives_way(host: &HostState, at: CellKey, asked: u32, route: EntryRoute) -> bool {
+    match host.number_format(at) {
+        Some(code) if code.eq_ignore_ascii_case("General") => return true,
+        Some("@") if route == EntryRoute::Replaced => return kind(asked) != Some(Kind::Number),
+        _ => {}
     }
     let Some(held) = host.number_format_id(at).and_then(kind) else { return false };
     // `=A1` of a text cell asks for the text format, which is of no kind here.
@@ -114,7 +130,7 @@ pub(crate) fn prepare(host: &HostState, typed: &[TypedEntry]) -> Result<Vec<Cell
                     let tree = parse_formula(&format!("={}", formula.text().to_string_lossy()));
                     tree.expression().map_or(EntryFormat::General, |node| of_formula(host, *at, node))
                 }
-                None => as_fraction(&entry.text, host.number_format(*at))
+                None => as_fraction(&entry.text, host.number_format(*at), entry.route)
                     .filter(|_| matches!(edit, CellEdit::Set { input: CellInput::Number(_), .. }))
                     .and_then(|text| {
                         // `$1/2` is a number in a program's US English and not in every region.
@@ -127,7 +143,7 @@ pub(crate) fn prepare(host: &HostState, typed: &[TypedEntry]) -> Result<Vec<Cell
             let Some(id) = entry_id(format) else { continue };
             // A program's entry formats an unlocked cell of a protected sheet too (protected.tsv); a person's
             // leaves the format where the sheet refuses it.
-            if !gives_way(host, *at, id)
+            if !gives_way(host, *at, id, entry.route)
                 || host.editor() == crate::Editor::Person
                     && host.protection_refuses(at.sheet(), crate::ProtectedEdit::Format)?
             {
