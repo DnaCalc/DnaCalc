@@ -1460,6 +1460,8 @@ fn begin_with_scope(
     let demanded = state.contract.demanded.clone();
     let mut unbound: Vec<(NodeId, CellKey, Option<&FormulaText>)> = Vec::new();
     for &node in &state.pending {
+        #[cfg(feature = "growth-counts")]
+        crate::work_count::visit(1);
         if state.bindings.contains_key(&node) {
             continue;
         }
@@ -1673,6 +1675,8 @@ fn begin_with_scope(
     let mut progress = Progress::with_capacity(state.nodes.len(), order.len());
     for node in &order {
         progress.schedule(*node);
+        #[cfg(feature = "growth-counts")]
+        crate::work_count::visit(1);
     }
     // The storage of what the first wave stages, made at once when the wave holds a good share
     // of the nodes (dc-dxm); a small wave grows it as it stages.
@@ -2904,19 +2908,28 @@ mod parallel {
                 }
             }
         };
+        // Merge once per worker. No shared counter on the cell read path.
+        #[cfg(feature = "growth-counts")]
+        let workers = std::sync::Mutex::new(crate::GrowthWork::default());
         std::thread::scope(|scope| {
             // Thread-bound callable activations stay on their owner. Pure workers create
             // their own scratch on entry; no activation is transferred across threads.
             for _ in 1..locals.len() {
                 let worker = &worker;
+                #[cfg(feature = "growth-counts")]
+                let workers = &workers;
                 scope.spawn(move || {
                     let mut local = EvalLocal::default();
                     worker(&mut local);
+                    #[cfg(feature = "growth-counts")]
+                    workers.lock().unwrap().merge(crate::take_growth_work());
                 });
             }
             let own = locals.first_mut().expect("at least one thread");
             worker(own);
         });
+        #[cfg(feature = "growth-counts")]
+        workers.into_inner().unwrap().record();
         attempts
     }
 }
@@ -3236,6 +3249,8 @@ pub fn finish(
     let mut installed = Vec::new();
     let mut published = crate::slots::Slots::new(state.nodes.len(), work.progress.scheduled());
     for (node, result) in std::mem::take(&mut work.progress).into_staged() {
+        #[cfg(feature = "growth-counts")]
+        crate::work_count::visit(1);
         published.insert(node.slot(), ());
         let at = live_anchor(state, node);
         installed.push(node);
@@ -3581,6 +3596,14 @@ fn bind<'a>(
                                     .iter()
                                     .all(|proof| state.callables.validates(proof))
                         });
+                    #[cfg(feature = "growth-counts")]
+                    if prior.is_none() || state.trace_nodes {
+                        crate::GrowthWork {
+                            visited: 0,
+                            compiled: 1,
+                        }
+                        .record();
+                    }
                     let plan = match prior {
                         Some(plan) if !state.trace_nodes => Ok(Arc::clone(plan)),
                         _ if state.trace_nodes => calc_fml::compile_loaded_traced_with_bindings(
@@ -4455,6 +4478,8 @@ fn bounded_closure(
     let mut group_found = Vec::new();
     let mut held_back = false;
     while let Some(node) = stack.pop() {
+        #[cfg(feature = "growth-counts")]
+        crate::work_count::visit(1);
         member_readers(
             state,
             inputs,
@@ -7543,6 +7568,8 @@ fn evaluate_unstamped(
     observer: &mut dyn ReadObserver,
 ) -> Result<Attempt, RecalcFailure> {
     crate::work_count::add(|work| work.evaluations += 1);
+    #[cfg(feature = "growth-counts")]
+    crate::work_count::visit(1);
     let formula = live_anchor(state, node);
     let calculation = shared.calculation.clone();
     let (instance, role) = match state

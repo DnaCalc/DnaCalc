@@ -42,3 +42,48 @@ pub(crate) fn add(count: impl FnOnce(&mut SpillWork)) {
 pub fn take_spill_work() -> SpillWork {
     WORK.with(Cell::take)
 }
+
+/// Engine work between two boundaries of a growth benchmark phase.
+#[cfg(feature = "growth-counts")]
+#[derive(Clone, Copy, Default)]
+pub struct GrowthWork {
+    /// Visits to cells in the graph, reference reader and result validator.
+    pub visited: u64,
+    /// Worksheet formula compilations, excluding placements of existing templates.
+    pub compiled: u64,
+}
+
+#[cfg(feature = "growth-counts")]
+thread_local! {
+    static GROWTH: Cell<GrowthWork> = const { Cell::new(GrowthWork {visited:0, compiled:0}) };
+}
+
+/// Take this thread's work including all evaluation workers it joined.
+#[cfg(feature = "growth-counts")]
+pub fn take_growth_work() -> GrowthWork {
+    GROWTH.with(Cell::take)
+}
+
+#[cfg(feature = "growth-counts")]
+impl GrowthWork {
+    pub(crate) fn merge(&mut self, other: Self) {
+        self.visited += other.visited;
+        self.compiled += other.compiled;
+    }
+    pub(crate) fn record(self) {
+        GROWTH.with(|work| {
+            let mut total = work.get();
+            total.merge(self);
+            work.set(total);
+        });
+    }
+}
+
+#[cfg(feature = "growth-counts")]
+pub(crate) fn visit(n: u64) {
+    GrowthWork {
+        visited: n,
+        compiled: 0,
+    }
+    .record();
+}
