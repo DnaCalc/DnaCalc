@@ -21654,7 +21654,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the window's saved views are put back", "(localStorage.removeItem('dna.workspace/1'), true)"),
         ],
     },
-    // dc-1vsn6.7.
+    // dc-vhef8.
     Case {
         name: "Classic has Excel's tabs, its color buttons apply and remember a color, and Ctrl+F1 folds the groups away",
         actions: &[
