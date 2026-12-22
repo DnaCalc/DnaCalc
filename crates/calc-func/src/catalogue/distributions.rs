@@ -14,7 +14,7 @@
 
 use super::aggregate::{Held, Origin, each_value, number_of};
 use super::kit::{
-    fail, flag, given, held_cells, num, num_as_stored, numbers, out, out_with_subnormal, read, read_given,
+    Read, fail, flag, given, held_cells, num, num_as_stored, numbers, out, out_with_subnormal, read, read_given,
     paired_cell_error, reject_logical, arrays_first,
 };
 use crate::call::EvalServices;
@@ -34,15 +34,6 @@ use calc_catalogue::ported::distributions::{CODE, ENTRIES as DECLARATIONS};
 /// as the value past every finite one ([`beyond_every_number`]).
 fn handed_on(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<f64> {
     Ok(beyond_every_number(super::kit::num_as_stored(site, a, index)?))
-}
-
-/// The first `count` arguments as numbers.
-fn nums<const N: usize>(site: &Site<'_>, a: &[CalcValue]) -> Step<[f64; N]> {
-    let mut found = [0.0; N];
-    for (index, slot) in found.iter_mut().enumerate() {
-        *slot = num(site, a, index)?;
-    }
-    Ok(found)
 }
 
 /// BETA.INV and BETAINV: a bound past the double range is #NUM! as a shape is, where BETA.DIST's
@@ -72,24 +63,30 @@ ported_shared_family! {
     declarations: DECLARATIONS;
     // The normal and log-normal distributions.
     1 norm_dist |s, a, sv| {
-        let [x, m, sd_] = nums::<3>(s, a)?;
-        out(s, nl::norm_dist_kernel(x, m, sd_, flag(s, a, 3)?))
+        let numbers = read(s, a)?;
+        let cumulative = flag(s, a, 3)?;
+        let [x, m, sd_] = numbers.judged()?;
+        out(s, nl::norm_dist_kernel(x, m, sd_, cumulative))
     }
     2 normdist |s, a, sv| {
-        let [x, m, sd_] = nums::<3>(s, a)?;
-        out(s, nl::norm_dist_kernel(x, m, sd_, flag(s, a, 3)?))
+        let numbers = read(s, a)?;
+        let cumulative = flag(s, a, 3)?;
+        let [x, m, sd_] = numbers.judged()?;
+        out(s, nl::norm_dist_kernel(x, m, sd_, cumulative))
     }
     3 norm_inv |s, a, sv| {
-        let [p, m, sd_] = nums::<3>(s, a)?;
+        let [p, m, sd_] = read(s, a)?.judged()?;
         out_with_subnormal(s, nl::norm_inv_kernel(p, m, sd_))
     }
     4 norminv |s, a, sv| {
-        let [p, m, sd_] = nums::<3>(s, a)?;
+        let [p, m, sd_] = read(s, a)?.judged()?;
         out_with_subnormal(s, nl::norm_inv_kernel(p, m, sd_))
     }
     5 norm_s_dist |s, a, sv| {
-        let z = num(s, a, 0)?;
-        out(s, nl::norm_s_dist_kernel(z, flag(s, a, 1)?))
+        let numbers = read(s, a)?;
+        let cumulative = flag(s, a, 1)?;
+        let [z] = numbers.judged()?;
+        out(s, nl::norm_s_dist_kernel(z, cumulative))
     }
     6 normsdist |s, a, sv| {
         out(s, nl::norm_s_dist_kernel(num(s, a, 0)?, true))
@@ -111,19 +108,19 @@ ported_shared_family! {
         out(s, nl::lognorm_dist_kernel(x, m, sd_, true))
     }
     11 lognorm_inv |s, a, sv| {
-        let [p, m, sd_] = nums::<3>(s, a)?;
+        let [p, m, sd_] = read(s, a)?.judged()?;
         out_with_subnormal(s, nl::lognorm_inv_kernel(p, m, sd_))
     }
     12 loginv |s, a, sv| {
-        let [p, m, sd_] = nums::<3>(s, a)?;
+        let [p, m, sd_] = read(s, a)?.judged()?;
         out_with_subnormal(s, nl::lognorm_inv_kernel(p, m, sd_))
     }
     13 confidence |s, a, sv| {
-        let [alpha, sd_, n] = nums::<3>(s, a)?;
+        let [alpha, sd_, n] = read(s, a)?.judged()?;
         out(s, nl::confidence_norm_kernel(alpha, sd_, n))
     }
     14 confidence_norm |s, a, sv| {
-        let [alpha, sd_, n] = nums::<3>(s, a)?;
+        let [alpha, sd_, n] = read(s, a)?.judged()?;
         out(s, nl::confidence_norm_kernel(alpha, sd_, n))
     }
     15 confidence_t |s, a, sv| {
@@ -140,11 +137,11 @@ ported_shared_family! {
         out(s, cft::chisq_dist_kernel(x, df, cumulative))
     }
     21 chisq_dist_rt |s, a, sv| {
-        let [x, df] = nums::<2>(s, a)?;
+        let [x, df] = read(s, a)?.judged()?;
         out_with_subnormal(s, cft::chisq_dist_rt_kernel(x, df))
     }
     22 chidist |s, a, sv| {
-        let [x, df] = nums::<2>(s, a)?;
+        let [x, df] = read(s, a)?.judged()?;
         out_with_subnormal(s, cft::chisq_dist_rt_kernel(x, df))
     }
     23 chisq_inv |s, a, sv| {
@@ -152,11 +149,11 @@ ported_shared_family! {
         out(s, cft::chisq_inv_kernel(p, df))
     }
     24 chisq_inv_rt |s, a, sv| {
-        let [p, df] = nums::<2>(s, a)?;
+        let [p, df] = read(s, a)?.judged()?;
         out(s, cft::chisq_inv_rt_kernel(p, df))
     }
     25 chiinv |s, a, sv| {
-        let [p, df] = nums::<2>(s, a)?;
+        let [p, df] = read(s, a)?.judged()?;
         out(s, cft::chisq_inv_rt_kernel(p, df))
     }
     // F.
@@ -277,11 +274,11 @@ ported_shared_family! {
         out(s, bg::gamma_dist_kernel(x, alpha, beta, cumulative))
     }
     56 gamma_inv |s, a, sv| {
-        let [p, alpha, beta] = nums::<3>(s, a)?;
+        let [p, alpha, beta] = read(s, a)?.judged()?;
         out(s, bg::gamma_inv_kernel(p, alpha, beta))
     }
     57 gammainv |s, a, sv| {
-        let [p, alpha, beta] = nums::<3>(s, a)?;
+        let [p, alpha, beta] = read(s, a)?.judged()?;
         out(s, bg::gamma_inv_kernel(p, alpha, beta))
     }
     58 gamma |s, a, sv| { out(s, sd::gamma_kernel(num(s, a, 0)?)) }
@@ -305,33 +302,44 @@ ported_shared_family! {
         if cumulative { out_with_subnormal(s, result) } else { out(s, result) }
     }
     63 expon_dist |s, a, sv| {
-        let [x, lambda] = nums::<2>(s, a)?;
-        out(s, dd::expon_dist_kernel(x, lambda, flag(s, a, 2)?))
+        let numbers = read(s, a)?;
+        let cumulative = flag(s, a, 2)?;
+        let [x, lambda] = numbers.judged()?;
+        out(s, dd::expon_dist_kernel(x, lambda, cumulative))
     }
     64 expondist |s, a, sv| {
-        let [x, lambda] = nums::<2>(s, a)?;
-        out(s, dd::expon_dist_kernel(x, lambda, flag(s, a, 2)?))
+        let numbers = read(s, a)?;
+        let cumulative = flag(s, a, 2)?;
+        let [x, lambda] = numbers.judged()?;
+        out(s, dd::expon_dist_kernel(x, lambda, cumulative))
     }
     // The discrete distributions.
     70 binom_dist |s, a, sv| {
-        let [n, t, p] = nums::<3>(s, a)?;
-        out_with_subnormal(s, dd::binom_dist_kernel(n, t, p, flag(s, a, 3)?))
+        let numbers = read(s, a)?;
+        let cumulative = flag(s, a, 3)?;
+        let [n, t, p] = numbers.judged()?;
+        out_with_subnormal(s, dd::binom_dist_kernel(n, t, p, cumulative))
     }
     71 binomdist |s, a, sv| {
-        let [n, t, p] = nums::<3>(s, a)?;
-        out_with_subnormal(s, dd::binom_dist_kernel(n, t, p, flag(s, a, 3)?))
+        let numbers = read(s, a)?;
+        let cumulative = flag(s, a, 3)?;
+        let [n, t, p] = numbers.judged()?;
+        out_with_subnormal(s, dd::binom_dist_kernel(n, t, p, cumulative))
     }
     72 binom_dist_range |s, a, sv| {
-        let [t, p, n] = nums::<3>(s, a)?;
-        let n2 = if given(a, 3) { Some(num(s, a, 3)?) } else { None };
+        // The second count left out is the first.
+        let numbers = read(s, a)?;
+        let last = given(a, 3).then(|| read_given(s, a, 3, [0.0])).transpose()?;
+        let [t, p, n] = numbers.judged()?;
+        let n2 = last.map(Read::judged).transpose()?.map(|[n2]| n2);
         out_with_subnormal(s, dd::binom_dist_range_kernel(t, p, n, n2))
     }
     73 binom_inv |s, a, sv| {
-        let [t, p, alpha] = nums::<3>(s, a)?;
+        let [t, p, alpha] = read(s, a)?.judged()?;
         out(s, dd::binom_inv_kernel(t, p, alpha))
     }
     74 critbinom |s, a, sv| {
-        let [t, p, alpha] = nums::<3>(s, a)?;
+        let [t, p, alpha] = read(s, a)?.judged()?;
         out(s, dd::binom_inv_kernel(t, p, alpha))
     }
     75 poisson_dist |s, a, sv| {
@@ -357,11 +365,13 @@ ported_shared_family! {
         out(s, dd::hypergeom_dist_kernel(ss, ns, ps, np, false))
     }
     79 negbinom_dist |s, a, sv| {
-        let [f, n, p] = nums::<3>(s, a)?;
-        out_with_subnormal(s, dd::negbinom_dist_kernel(f, n, p, flag(s, a, 3)?))
+        let numbers = read(s, a)?;
+        let cumulative = flag(s, a, 3)?;
+        let [f, n, p] = numbers.judged()?;
+        out_with_subnormal(s, dd::negbinom_dist_kernel(f, n, p, cumulative))
     }
     80 negbinomdist |s, a, sv| {
-        let [f, n, p] = nums::<3>(s, a)?;
+        let [f, n, p] = read(s, a)?.judged()?;
         out_with_subnormal(s, dd::negbinom_dist_kernel(f, n, p, false))
     }
     // The error function.
@@ -552,15 +562,8 @@ fn t_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
     // Excel checks single-cell samples before scalar options; errors inside a
     // larger range are read only after both options have been validated.
     arrays_first(site, a, &[0, 1], sv)?;
-    let option = |index| -> Step<i32> {
-        let value = num(site, a, index)?;
-        if !value.is_finite() {
-            return fail(WorksheetErrorCode::Num);
-        }
-        Ok(crate::ported::text_kernels::date_integer_floor(value) as i32)
-    };
-    let tails = option(2)?;
-    let kind = option(3)?;
+    let options: [f64; 2] = read_given(site, a, 2, [0.0, 0.0])?.judged()?;
+    let [tails, kind] = options.map(|value| crate::ported::text_kernels::date_integer_floor(value) as i32);
     if !matches!(tails, 1 | 2) {
         return fail(WorksheetErrorCode::Num);
     }

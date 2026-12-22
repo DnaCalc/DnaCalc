@@ -244,10 +244,7 @@ fn read_where<const N: usize>(
 /// reads an argument (Excel 16.0.20625, sweep280 stats overflow: `=GCD(VSTACK(B1,"x",2))` and
 /// `=MULTINOMIAL(B1,"x")` are #VALUE!, `=GCD(B1,1)` #NUM!).
 pub(super) fn value_as_stored(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<f64> {
-    match value.as_number() {
-        Some(n) if value.is_excel_overflow() => Ok(n),
-        _ => site.number_argument(index, value),
-    }
+    site.number_as_stored(index, value)
 }
 
 /// A kind check for positions whose recorded numeric admission excludes logicals.
