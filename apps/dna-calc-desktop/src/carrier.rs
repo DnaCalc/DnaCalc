@@ -7,6 +7,7 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use calc_skin_host::{SKIN_HANDSHAKE, WireSession, is_skin_control};
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -107,7 +108,13 @@ pub struct SkinCarrier {
     extras: BTreeMap<u32, WireSession>,
     close_ticket: u64,
     closing: Option<PendingClose>,
+    /// How long the last update sent to a page took to prepare. In a large workbook this is far
+    /// longer than one tick's calculation, which then gets as much time (dc-sr88m).
+    publish_cost: Cell<Duration>,
 }
+
+/// The longest a tick calculates before the window handles its messages again.
+const LONGEST_SLICE: Duration = Duration::from_millis(150);
 
 struct PendingClose {
     started: Instant,
@@ -223,8 +230,10 @@ impl SkinCarrier {
     }
 
     /// Advances the model clock and bounded calculation slices on every active level-1 channel,
-    /// returning `(channel, control_json, Option<bytes>)` packets ready to post.
+    /// returning `(channel, control_json, Option<bytes>)` packets ready to post. A slice lasts
+    /// `slice_budget`, or as long as the last update took to prepare, up to [`LONGEST_SLICE`].
     pub fn tick(&self, elapsed: Duration, slice_budget: Duration) -> Vec<(u32, String, Option<Vec<u8>>)> {
+        let slice_budget = slice_budget.max(self.publish_cost.get().min(LONGEST_SLICE));
         let mut out = Vec::new();
         let drive = |channel: u32,
                      skin: &WireSession,
@@ -240,9 +249,13 @@ impl SkinCarrier {
                 }
             }
             if worked || skin.has_pending_frame() {
-                for (control, bytes) in skin.drain_packets() {
-                    out.push((channel, control, bytes));
+                let started = Instant::now();
+                let packets = skin.drain_packets();
+                // Nothing is prepared while the page has yet to acknowledge the last update.
+                if !packets.is_empty() {
+                    self.publish_cost.set(started.elapsed());
                 }
+                out.extend(packets.into_iter().map(|(control, bytes)| (channel, control, bytes)));
             }
         };
         if let Some(primary) = &self.primary {
