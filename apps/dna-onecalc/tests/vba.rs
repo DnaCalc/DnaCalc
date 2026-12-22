@@ -380,32 +380,40 @@ End Function
     }
 }
 
-/// dc-0f1k.4: owner rule, early-bound COM through imported type libraries first, never late
-/// binding as a start. Native COM activation is a typed refusal that no `On Error` hides and
-/// no project reference turns on (late-bound calls on COM objects take the same refusal in the
-/// runtime; only a project that references a type library can hold such an object).
+/// A class the machine does not have is Excel's error 429: `On Error` catches it, whether the
+/// source names the class or computes its name, and the usual test for a running program (try
+/// `GetObject`, then `CreateObject`) goes on past it (OBJECT_MODEL.md 8a).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn late_bound_com_is_a_typed_refusal() {
-    // Both the upstream filesystem control and WinHttp remain native COM refusals.
-    for prog_id in ["Scripting.FileSystemObject", "WinHttp.WinHttpRequest.5.1"] {
-        let mut s = session();
-        let source = r#"Public Function MakeNativeObject()
+fn a_missing_com_class_is_an_ordinary_error_429() {
+    let mut s = session();
+    let source = r#"Public Function Caught()
  On Error Resume Next
  Dim d As Object
- Set d = CreateObject("WinHttp.WinHttpRequest.5.1")
- MakeNativeObject = 7
+ Set d = GetObject(, "No.Such.Class")
+ Caught = Err.Number
+ Err.Clear
+ If d Is Nothing Then Set d = CreateObject("No.Such.Class")
+ Caught = Caught & "," & Err.Number
+ Err.Clear
+ Dim name As String
+ name = "No.Such"
+ Set d = CreateObject(name & ".Class")
+ Caught = Caught & "," & Err.Number & "," & (d Is Nothing)
+End Function
+Public Function Uncaught()
+ Dim d As Object
+ Set d = CreateObject("No.Such.Class")
+ Uncaught = 7
 End Function
 "#;
-        let source = source.replace("WinHttp.WinHttpRequest.5.1", prog_id);
-        s.load_vba_module("Late", &source, 1000).unwrap();
-        s.set_formula("=IFERROR(MakeNativeObject(),9)");
-        let outcome = s.calculate();
-        let diagnostics = format!("{:?}", outcome.diagnostics);
-        assert!(outcome.result.is_none(), "{outcome:?}");
-        assert!(diagnostics.contains("NotModelled"), "{diagnostics}");
-        assert!(diagnostics.contains("CreateObject"), "{diagnostics}");
-    }
+    s.load_vba_module("Late", source, 1000).unwrap();
+    s.set_formula("=Caught()");
+    let outcome = s.calculate();
+    assert_eq!(outcome.result, Some(CalcValue::text(calc_func::value::ExcelText::from_interop_assignment("429,429,429,True"))), "{outcome:?}");
+    s.set_formula("=IFERROR(Uncaught(),9)");
+    let outcome = s.calculate();
+    assert_eq!(outcome.result, Some(CalcValue::number(9.)), "{outcome:?}");
 }
 
 /// Native Dictionary executes through the application in Guarded without a COM activation.
@@ -749,26 +757,23 @@ fn an_xlsm_session_saves_its_project_part_unchanged_and_an_edit_changes_it() {
     }
 }
 
-/// Native-only: the project references the Microsoft Scripting Runtime, so activation reaches
-/// platform COM. `New Scripting.Dictionary` (early bound, an imported class) works; an explicit
-/// `CreateObject` of another class of that library is late binding and stays a typed refusal (owner rule).
+/// Native-only: activation reaches the system's COM. `New Scripting.Dictionary` (early bound, a
+/// referenced class), `CreateObject` of another class of that library and of one no reference
+/// names, and calls on each, as in Excel.
 #[cfg(windows)]
 #[test]
-fn with_a_com_reference_new_works_and_createobject_is_refused() {
+fn outside_classes_are_made_and_called_early_and_late() {
     use dna_onecalc::port::{Reply, Request, SessionPort};
     let (mut port, _) = opened_examples();
     port.send(Request::EnableMacros);
     let reply = port.send(Request::LoadVba {
         name: "Late".into(),
-        source: "Public Function EarlyCount() As Long\r\n    Dim d As New Scripting.Dictionary\r\n    d.Add \"a\", 1\r\n    EarlyCount = d.Count\r\nEnd Function\r\nPublic Function LateCount()\r\n    Dim d As Object\r\n    Set d = CreateObject(\"Scripting.FileSystemObject\")\r\n    LateCount = 1\r\nEnd Function\r\n".into(),
+        source: "Public Function EarlyCount() As Long\r\n    Dim d As New Scripting.Dictionary\r\n    d.Add \"a\", 1\r\n    EarlyCount = d.Count\r\nEnd Function\r\nPublic Function LateName() As String\r\n    Dim d As Object\r\n    Set d = CreateObject(\"Scripting.FileSystemObject\")\r\n    LateName = d.GetFileName(\"C:\\a\\b.txt\")\r\nEnd Function\r\nPublic Function LateVariant() As String\r\n    Dim d As Variant, id As String\r\n    id = \"MSXML2.\" & \"DOMDocument.6.0\"\r\n    Set d = CreateObject(id)\r\n    d.loadXML \"<a><b/></a>\"\r\n    LateVariant = d.documentElement.nodeName\r\nEnd Function\r\n".into(),
     });
     assert!(matches!(&reply, Reply::Functions { .. }), "{reply:?}");
     assert_eq!(shown(&mut port, "=EarlyCount()"), "number 1");
-    let late = shown(&mut port, "=LateCount()");
-    assert!(
-        late.starts_with("not calculated") && late.contains("CreateObject"),
-        "{late}"
-    );
+    assert_eq!(shown(&mut port, "=LateName()"), "text \"b.txt\"");
+    assert_eq!(shown(&mut port, "=LateVariant()"), "text \"a\"");
 }
 
 /// dc-0f1k.4: after an edit, a module's reported source offset is the one the written blob has.

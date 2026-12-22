@@ -20,6 +20,7 @@ use calcvba_hal::{
     model::{CapabilityId, HalDescriptor, HalProfileId, HostPolicy},
     traits::*,
 };
+use calcvba_com::route::{Decider, Route, note_decider, note_route};
 use calcvba_runtime::{ObjectRef, ObjectRefExt, Variant};
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
@@ -280,15 +281,13 @@ pub(crate) struct SpreadsheetHost {
     /// `true` when the caller supplied an external `ObjectModel` (`WorkbookAutomation`); `false`
     /// for the portable `InvocationModel`.
     external_model: bool,
-    /// Platform COM for the objects of the project's type-library references (early-bound
-    /// through their registered type libraries). DNA's own objects never reach it.
+    /// CalcVBA's host for objects outside DNA Calc: the system's COM on Windows, for every
+    /// project. DNA's own objects never reach it.
     com: Option<Arc<dyn HostServices>>,
+    /// The record of outside requests: the load's audit log when it has a policy.
+    audit: calcvba_hal::AuditHandle,
     /// Native Declare is available only while loading a Windows project in Full mode.
     native_dynlink: Option<Arc<dyn HostServices>>,
-    /// Loaded `TypesOnly` descriptors whose coclass creation raises VBA error 429 off Windows.
-    types_only: Arc<crate::typelib_table::TypeLibraryTable>,
-    /// What the project's own source activates late-bound (refused).
-    late: super::late_binding::LateBinding,
     /// Saved workbook modules whose default host object cannot be created.
     detached_workbooks: Vec<String>,
     /// CLSID and ProgID to class: what `New` activates (the same table native callers use).
@@ -302,14 +301,6 @@ impl Drop for SpreadsheetHost {
 }
 
 const MAX_VALUE_CELLS: u64 = 1_048_576;
-
-/// The reason an explicit `CreateObject` or `GetObject` is refused.
-const CREATE_OBJECT_REFUSAL: &str = "CreateObject or GetObject (late-bound COM activation; DNA Calc - Formula Explorer binds COM early, through imported type libraries)";
-
-/// The reason a late-bound call on a COM object is refused (owner rule: early-bound COM through
-/// imported type libraries first, never late binding as a start).
-const LATE_BOUND_REFUSAL: &str =
-    "a late-bound COM call (DNA Calc - Formula Explorer binds COM early, through imported type libraries)";
 
 fn fault(code: i32, message: impl Into<String>) -> HalError {
     HalError::adapter_fault(
@@ -368,9 +359,6 @@ impl SpreadsheetHost {
     }
 
     pub(crate) fn new(
-        com: bool,
-        types_only: Arc<crate::typelib_table::TypeLibraryTable>,
-        late: super::late_binding::LateBinding,
         detached_workbooks: Vec<String>,
         model: Rc<dyn ObjectModel>,
         external_model: bool,
@@ -400,18 +388,13 @@ impl SpreadsheetHost {
             #[cfg(not(target_arch = "wasm32"))]
             native_local: (external_model && !has_mounted_files)
                 .then(crate::files::native_local_host),
-            types_only,
-            late,
             detached_workbooks,
             base,
             has_mounted_files,
             model_id,
             external_model,
-            com: if com {
-                platform_services(true, false)
-            } else {
-                None
-            },
+            com: platform_services(true, false),
+            audit: context.audit().cloned().unwrap_or_default(),
             native_dynlink,
             // Empty until a portable class registers (dc-8svfs.8): `New Excel.Application` in
             // Excel starts a second instance, which this host does not model.
@@ -439,10 +422,11 @@ impl SpreadsheetHost {
         self.native_range(object).is_some() || projection::is_model_object(object)
     }
 
-    /// The platform COM host for an object DNA does not own.
+    /// CalcVBA's host for an object that is not DNA's. Every object of DNA's (a range, a form, a
+    /// control) is a host object or a document that stands for one.
     fn foreign(&self, object: &ObjectRef) -> Option<&dyn ComHal> {
         match &self.com {
-            Some(com) if !self.owns(object) => Some(com.com()),
+            Some(com) if projection::unwrap_host_document(object).is_none() => Some(com.com()),
             _ => None,
         }
     }
@@ -520,6 +504,7 @@ impl SpreadsheetHost {
     }
 
     fn unsupported<T>(&self, reason: &'static str) -> HalResult<T> {
+        note_decider(Decider::Host);
         self.context(|context| Err(context.refuse(reason).into()))
     }
 
@@ -593,6 +578,13 @@ impl SpreadsheetHost {
 impl HostServices for SpreadsheetHost {
     fn is_host_class(&self, target: &str) -> bool {
         target.eq_ignore_ascii_case(descriptor::GLOBAL_GUID_TEXT)
+    }
+    /// Outside objects take one route, the general one, which has every fallback Excel has.
+    fn typed_route_takes_outside_objects(&self) -> bool {
+        false
+    }
+    fn audit_log(&self) -> Option<&calcvba_hal::AuditHandle> {
+        Some(&self.audit)
     }
     fn profile(&self) -> HalProfileId {
         HalProfileId::Null
@@ -751,6 +743,14 @@ impl EventPumpHal for SpreadsheetHost {
     }
 }
 
+/// The items of one of DNA's own collections, taken when the loop starts.
+struct Items(std::vec::IntoIter<Variant>);
+impl calcvba_com::call::ComEnumerator for Items {
+    fn next_item(&mut self) -> Result<Option<Variant>, calcvba_com::call::ComFault> {
+        Ok(self.0.next())
+    }
+}
+
 impl ComHal for SpreadsheetHost {
     fn document_object_variant(&self, module: &str) -> HalResult<Option<Variant>> {
         if self
@@ -766,7 +766,12 @@ impl ComHal for SpreadsheetHost {
     fn get_object_variant(&self, pathname: Variant, class: Variant) -> HalResult<Variant> {
         match &self.com {
             Some(com) => com.com().get_object_variant(pathname, class),
-            None => self.unsupported("GetObject needs a COM reference of the project"),
+            // No running instance and no file a class could open: Excel's errors for those.
+            None if pathname.as_bstr().is_some_and(|path| !path.is_empty()) => Err(fault(
+                432,
+                "GetObject cannot open a file as an object on this platform",
+            )),
+            None => Err(fault(429, "GetObject finds no running object on this platform")),
         }
     }
     unsafe fn bind_native_dispatch_object_variant(
@@ -782,7 +787,7 @@ impl ComHal for SpreadsheetHost {
             },
             None => Err(fault(
                 429,
-                "native COM objects need a COM reference of the project",
+                "this platform has no native COM objects",
             )),
         }
     }
@@ -805,19 +810,8 @@ impl ComHal for SpreadsheetHost {
             Some(com) => unsafe { com.com().bind_native_dispatch_value(type_hint, dispatch) },
             None => Err(fault(
                 429,
-                "native COM objects need a COM reference of the project",
+                "this platform has no native COM objects",
             )),
-        }
-    }
-    unsafe fn prepare_typed_object(
-        &self,
-        object: ObjectRef,
-        members: &[TypeLibMemberMetadata],
-    ) -> HalResult<calcvba_host_api::HostObject> {
-        match self.foreign(&object) {
-            // SAFETY: the compiler-retained metadata contract is forwarded unchanged.
-            Some(com) => unsafe { com.prepare_typed_object(object, members) },
-            None => self.prepare_dynamic_object(object),
         }
     }
     fn release_object_variant(&self, object: ObjectRef) -> HalResult<Variant> {
@@ -826,52 +820,25 @@ impl ComHal for SpreadsheetHost {
             None => Ok(Variant::empty()),
         }
     }
-    unsafe fn prepare_typed_object_with_interfaces(
-        &self,
-        object: ObjectRef,
-        members: &[TypeLibMemberMetadata],
-        interfaces: &[calcvba_com::TypeLibInterfaceMetadata],
-    ) -> HalResult<calcvba_host_api::HostObject> {
-        match self.foreign(&object) {
-            // SAFETY: the compiler-retained metadata contract is forwarded unchanged.
-            Some(com) => unsafe {
-                com.prepare_typed_object_with_interfaces(object, members, interfaces)
-            },
-            None => self.prepare_dynamic_object(object),
-        }
-    }
-    unsafe fn prepare_typed_object_with_locale(
-        &self,
-        object: ObjectRef,
-        members: &[TypeLibMemberMetadata],
-        interfaces: &[calcvba_com::TypeLibInterfaceMetadata],
-        locale_id: u32,
-    ) -> HalResult<calcvba_host_api::HostObject> {
-        match self.foreign(&object) {
-            // SAFETY: the compiler-retained metadata contract is forwarded unchanged.
-            Some(com) => unsafe {
-                com.prepare_typed_object_with_locale(object, members, interfaces, locale_id)
-            },
-            None => self.prepare_dynamic_object(object),
-        }
-    }
     fn enumerate_object(&self, object: ObjectRef) -> HalResult<Vec<Variant>> {
-        if let Some(com) = self.foreign(&object) {
-            return com.enumerate_object(object);
-        }
         if let Some(inner) = projection::unwrap_model_object(&object) {
             return inner.enumerate_items().map_err(typed_fault_to_hal);
         }
         self.unsupported("For Each over a DNA object")
     }
     fn dispatch_invoke_variant(&self, request: &calcvba_com::ComInvokeRequest) -> HalResult<Variant> {
-        let _ = request;
-        self.unsupported(LATE_BOUND_REFUSAL)
+        match self.foreign(&request.object) {
+            Some(com) => com.dispatch_invoke_variant(request),
+            None => Err(fault(438, "foreign or expired spreadsheet object")),
+        }
     }
     fn dispatch_invoke_dynamic_variant_with_writebacks(
         &self,
         request: &DynamicCallRequest,
     ) -> HalResult<(Variant, Vec<Option<Variant>>)> {
+        if let Some(com) = self.foreign(&request.object) {
+            return com.dispatch_invoke_dynamic_variant_with_writebacks(request);
+        }
         Ok((self.dispatch_invoke_dynamic_variant(request)?, Vec::new()))
     }
     fn unsubscribe_event_variant(&self, subscription: ComSubscriptionToken) -> HalResult<Variant> {
@@ -902,9 +869,6 @@ impl ComHal for SpreadsheetHost {
             .map_or((0, 0), |com| com.com().com_dispatch_transport_counts())
     }
     fn prepare_dynamic_object(&self, object: ObjectRef) -> HalResult<calcvba_host_api::HostObject> {
-        if let Some(com) = self.foreign(&object) {
-            return com.prepare_dynamic_object(object);
-        }
         if let Some(host_obj) = calcvba_host_api::HostObject::from_object_ref(&object)
             && (host_obj.header().iid == TYPED_RANGE_IID || projection::is_model_object(&object))
         {
@@ -928,9 +892,6 @@ impl ComHal for SpreadsheetHost {
         member: &TypeLibMemberMetadata,
         args: &[calcvba_com::DynamicCallArg],
     ) -> HalResult<calcvba_runtime::RuntimeCallResult> {
-        if let Some(com) = self.foreign(&object) {
-            return com.invoke_early_bound(object, member, args);
-        }
         if let Some(native) = self.native_range(&object) {
             if member.token == 1
                 && member.invoke_kind == TypeLibMemberInvokeKind::PropertyGet
@@ -1012,14 +973,13 @@ impl ComHal for SpreadsheetHost {
     }
 
     fn create_object_variant(&self, name: Variant) -> HalResult<Variant> {
-        let prog_id = name.as_bstr().map(|s| s.as_str().to_owned());
-        // The portable class table (PORTABLE_EXECUTION 5.1) serves `New Lib.Class` on every host;
-        // an explicit CreateObject or GetObject in the source stays refused as late binding.
-        if let Some(entry) = prog_id
-            .as_deref()
-            .filter(|s| !self.late.refuses(s))
-            .and_then(|s| self.classes.resolve(s))
+        // The portable class table (PORTABLE_EXECUTION 5.1) serves `New Lib.Class` and
+        // `CreateObject` on every host.
+        if let Some(entry) = name
+            .as_bstr()
+            .and_then(|text| self.classes.resolve(&text.as_str()))
         {
+            note_route(Route::HostObject);
             let model = self.model()?;
             let made = entry
                 .create(model.as_ref())
@@ -1027,25 +987,53 @@ impl ComHal for SpreadsheetHost {
             let host_obj = projection::wrap_object(model, made, None, None);
             return Ok(Variant::from_object_ref(host_obj.object_ref()));
         }
-        if let Some(com) = self.com.as_ref() {
-            // Owner rule: early-bound COM through imported type libraries first, never late
-            // binding as a start. `New X` of an imported class compiles to this activation with the
-            // class's ProgID; an explicit CreateObject or GetObject in the project's source is late
-            // binding and is refused (see late_binding.rs).
-            if prog_id.as_deref().is_some_and(|s| self.late.refuses(s)) {
-                return self.unsupported(CREATE_OBJECT_REFUSAL);
-            }
-            com.com().create_object_variant(name)
-        } else if prog_id
-            .as_deref()
-            .is_some_and(|s| self.types_only.is_types_only_prog_id(s))
-        {
-            // Types-only library: early-bound types compiled against the descriptor, and creating
-            // an instance raises Excel's ActiveX error 429 (PORTABLE_EXECUTION.md 5.2, dc-9brxh).
-            Err(fault(429, "ActiveX component can't create object"))
-        } else {
-            self.unsupported("CreateObject of a class that is not an imported type library class (only the injected spreadsheet Application is available; DNA binds COM early)")
+        match &self.com {
+            Some(com) => com.com().create_object_variant(name),
+            // Excel's error for a class the machine does not have. A types-only library
+            // (PORTABLE_EXECUTION.md 5.2, dc-9brxh) compiles and has no classes to make.
+            None => Err(fault(429, "this platform has no such class")),
         }
+    }
+    // Calls and loops go to CalcVBA's own route for an outside object, with the arguments as the
+    // program passes them, and to the object model for one of DNA's (OBJECT_MODEL.md 8a).
+    fn invoke_object(
+        &self,
+        object: &ObjectRef,
+        member: calcvba_com::call::ComMember<'_>,
+        kind: calcvba_com::call::ComCallKind,
+        args: &[calcvba_com::call::ComArg<'_>],
+    ) -> HalResult<Variant> {
+        match self.foreign(object) {
+            Some(com) => com.invoke_object(object, member, kind, args),
+            None => {
+                note_route(Route::HostObject);
+                invoke_object_by_request(self, object, member, kind, args)
+            }
+        }
+    }
+    fn invoke_early_bound_object(
+        &self,
+        object: &ObjectRef,
+        member: &TypeLibMemberMetadata,
+        args: &[calcvba_com::call::ComArg<'_>],
+    ) -> HalResult<Variant> {
+        match self.foreign(object) {
+            Some(com) => com.invoke_early_bound_object(object, member, args),
+            None => {
+                note_route(Route::HostObject);
+                invoke_early_bound_object_by_request(self, object, member, args)
+            }
+        }
+    }
+    fn object_enumerator(
+        &self,
+        object: &ObjectRef,
+    ) -> HalResult<Box<dyn calcvba_com::call::ComEnumerator>> {
+        if let Some(com) = self.foreign(object) {
+            return com.object_enumerator(object);
+        }
+        note_route(Route::HostObject);
+        Ok(Box::new(Items(self.enumerate_object(object.clone())?.into_iter())))
     }
     fn describe_object(&self, object: ObjectRef) -> HalResult<Option<ComObjectDescriptor>> {
         if let Some(com) = self.foreign(&object) {
@@ -1091,8 +1079,8 @@ impl ComHal for SpreadsheetHost {
         Err(fault(438, "foreign or expired spreadsheet object"))
     }
     fn dispatch_invoke_dynamic_variant(&self, request: &DynamicCallRequest) -> HalResult<Variant> {
-        if self.foreign(&request.object).is_some() {
-            return self.unsupported(LATE_BOUND_REFUSAL);
+        if let Some(com) = self.foreign(&request.object) {
+            return com.dispatch_invoke_dynamic_variant(request);
         }
         if let Some(native) = self.native_range(&request.object) {
             let is_value = match &request.member {
@@ -1232,9 +1220,6 @@ mod tests {
 
     fn test_host() -> SpreadsheetHost {
         SpreadsheetHost::new(
-            false,
-            Default::default(),
-            Default::default(),
             Vec::new(),
             Rc::new(invocation_model::InvocationModel::new(false)),
             false,
@@ -1242,11 +1227,11 @@ mod tests {
         )
     }
 
-    /// `New Lib.Class` resolves through the portable class table; an explicit `CreateObject` of the
-    /// same ProgID in the source is still refused as late binding.
+    /// `New Lib.Class` and `CreateObject` resolve through the portable class table; a class nobody
+    /// has is Excel's error 429, which `On Error` catches.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn new_of_a_class_table_class_activates_and_late_createobject_stays_refused() {
+    fn a_class_table_class_activates_and_an_unknown_one_is_error_429() {
         let mut host = test_host();
         let clsid = calc_object_model::Guid::parse("{11111111-2222-3333-4444-555555555555}").unwrap();
         host.classes.register(
@@ -1257,10 +1242,8 @@ mod tests {
         let name = || Variant::from_string("Lib.App");
         let made = host.create_object_variant(name()).unwrap().as_object_ref().unwrap();
         assert_eq!(host.object_type_name(made).unwrap().as_deref(), Some("Application"));
-        host.late = super::super::late_binding::LateBinding::of(["Set x = CreateObject(\"Lib.App\")\n"]);
-        assert!(host.create_object_variant(name()).is_err());
-        let unknown = host.create_object_variant(Variant::from_string("No.Such"));
-        assert!(unknown.is_err());
+        let unknown = host.create_object_variant(Variant::from_string("No.Such")).unwrap_err();
+        assert_eq!(unknown.host_error_code, Some(429));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
