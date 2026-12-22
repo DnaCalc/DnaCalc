@@ -1268,6 +1268,7 @@ fn dc_zjsg_2__custom_geometry_patterns_and_style_references_read_and_survive_sav
     assert_eq!(by("Rect rot 120").rotation, 120 * 60_000);
     // The theme's line styles, for lnRef.
     assert_eq!(loaded.theme_line_widths(), [6_350, 12_700, 19_050]);
+    assert_eq!(*loaded.theme_fonts(), ["Calibri Light", "Calibri"]);
     // An untouched save keeps the parts as stored and reads back the same objects.
     let saved = save_untouched(SHAPES_PAINT4);
     for part_name in ["xl/drawings/drawing1.xml", "xl/theme/theme1.xml"] {

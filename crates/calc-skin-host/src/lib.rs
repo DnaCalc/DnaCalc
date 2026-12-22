@@ -30,7 +30,6 @@ mod publication;
 mod query;
 mod rows;
 mod selection_stats;
-mod shape_colour;
 mod snapshot;
 mod structure;
 mod surfaces;

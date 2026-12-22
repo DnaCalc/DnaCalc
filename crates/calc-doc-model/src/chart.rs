@@ -132,7 +132,7 @@ pub struct ChartSeries {
     /// What the series' `c:dLbls` shows, for drawing (dc-zjsg.6).
     pub labels: Option<ChartLabels>,
     /// The series' fill (`c:spPr/a:solidFill`): `RRGGBB` (`a:srgbClr`) or a scheme colour's name
-    /// (`a:schemeClr`, e.g. `accent2`).
+    /// (`a:schemeClr`, e.g. `accent2`) with the modifiers it holds (`accent2+lumMod=60000`).
     pub fill: Option<String>,
     /// The series' own outline (`c:spPr/a:ln`): a bar's border, a line's line (dc-oxh8w.67).
     pub line: ChartBorder,
