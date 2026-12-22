@@ -9,16 +9,16 @@ use std::collections::BTreeMap;
 /// The farthest cells examined in one direction.
 const WINDOW: u32 = 512;
 
-/// The SUM formula for `at` given how many numbers run unbroken above it and to its left.
-/// Above wins; with neither, Excel writes an empty SUM.
-pub(crate) fn formula(at: (u32, u32), above: u32, left: u32) -> String {
+/// The formula of `function` for `at` given how many numbers run unbroken above it and to its left.
+/// Above wins; with neither, Excel writes an empty call.
+pub(crate) fn formula(function: &str, at: (u32, u32), above: u32, left: u32) -> String {
     let (row, column) = at;
     if above > 0 {
-        format!("=SUM({}:{})", address(row - above, column), address(row - 1, column))
+        format!("={function}({}:{})", address(row - above, column), address(row - 1, column))
     } else if left > 0 {
-        format!("=SUM({}:{})", address(row, column - left), address(row, column - 1))
+        format!("={function}({}:{})", address(row, column - left), address(row, column - 1))
     } else {
-        "=SUM()".into()
+        format!("={function}()")
     }
 }
 
@@ -46,12 +46,13 @@ fn previous(at: Key, vertical: bool, distance: u32) -> Key {
     }
 }
 
-pub(crate) fn auto_sum(session: Session, areas: &[Area]) -> Result<(), String> {
+/// Totals with `function`: SUM for the button itself, AVERAGE and the others from its menu.
+pub(crate) fn auto_sum(session: Session, areas: &[Area], function: &'static str) -> Result<(), String> {
     let Some(at) = session.active() else { return Err("Select a worksheet cell.".into()) };
     if let [Area(first, last)] = areas
         && first != last && (first.2 == last.2 || first.3 == last.3)
     {
-        return total_line(session, *first, *last);
+        return total_line(session, *first, *last, function);
     }
     if areas.iter().any(|area| area.area().is_some_and(|area| area.first() != area.last())) {
         super::refuse_selection(session, "AutoSum over this selection of cells");
@@ -62,13 +63,13 @@ pub(crate) fn auto_sum(session: Session, areas: &[Area]) -> Result<(), String> {
     let enter = move |text: String| session.begin_edit(at, Some(text));
     let ask_left = move || {
         if left == 0 {
-            return enter(formula((at.2, at.3), 0, 0));
+            return enter(formula(function, (at.2, at.3), 0, 0));
         }
         let length = left.min(WINDOW);
         session.ask_once(query::Cells { interest: Interest::Area(window(false, length)) }, move |result| match result {
             Ok(answer) => {
                 let count = run(at, false, length, &indexed(&answer.body.cells));
-                enter(formula((at.2, at.3), 0, count));
+                enter(formula(function, (at.2, at.3), 0, count));
             }
             Err(reason) => session.refuse(reason),
         });
@@ -84,7 +85,7 @@ pub(crate) fn auto_sum(session: Session, areas: &[Area]) -> Result<(), String> {
             if count == 0 {
                 ask_left();
             } else {
-                enter(formula((at.2, at.3), count, 0));
+                enter(formula(function, (at.2, at.3), count, 0));
             }
         }
         Err(reason) => session.refuse(reason),
@@ -92,7 +93,7 @@ pub(crate) fn auto_sum(session: Session, areas: &[Area]) -> Result<(), String> {
     Ok(())
 }
 
-fn total_line(session: Session, first: Key, last: Key) -> Result<(), String> {
+fn total_line(session: Session, first: Key, last: Key, function: &'static str) -> Result<(), String> {
     let (Some(stamp), Some(selection)) = (session.stamp(), session.selection()) else {
         return Err("Select worksheet cells for AutoSum.".into());
     };
@@ -143,7 +144,7 @@ fn total_line(session: Session, first: Key, last: Key) -> Result<(), String> {
                 return super::refuse_selection(session, "AutoSum without a complete adjacent run of numbers");
             }
             let (above, left) = if vertical { (count, 0) } else { (0, count) };
-            changes.push(Change::Model(ModelChange::Enter { at, text: formula((at.2, at.3), above, left) }));
+            changes.push(Change::Model(ModelChange::Enter { at, text: formula(function, (at.2, at.3), above, left) }));
         }
         session.submit(Batch {
             id: String::new(),
@@ -165,9 +166,10 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn the_run_above_wins_then_the_run_to_the_left_then_an_empty_sum() {
-        assert_eq!(formula((5, 2), 3, 4), "=SUM(B2:B4)");
-        assert_eq!(formula((5, 4), 0, 2), "=SUM(B5:C5)");
-        assert_eq!(formula((1, 1), 0, 0), "=SUM()");
+        assert_eq!(formula("SUM", (5, 2), 3, 4), "=SUM(B2:B4)");
+        assert_eq!(formula("SUM", (5, 4), 0, 2), "=SUM(B5:C5)");
+        assert_eq!(formula("SUM", (1, 1), 0, 0), "=SUM()");
+        assert_eq!(formula("AVERAGE", (5, 2), 3, 4), "=AVERAGE(B2:B4)");
     }
 
 }

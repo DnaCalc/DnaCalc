@@ -87,6 +87,7 @@ fn define(nodes: &mut BTreeMap<String, ControlDef>, row: &Row<'_>, owner: &str) 
         command: None,
         args: serde_json::Value::Null,
         choices: Vec::new(),
+        remember: false,
         missing: (!matches!(kind, ControlKind::Tab | ControlKind::Group | ControlKind::Menu | ControlKind::Label)).then(|| Unavailable {
             owner: owner.to_owned(),
             reason: "No command is bound to it yet".to_owned(),

@@ -104,6 +104,9 @@ pub struct ControlDef {
     /// The values a box offers beside what is typed into it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub choices: Vec<Choice>,
+    /// A split that shows and repeats the entry last chosen from its menu, as Borders does.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub remember: bool,
     /// Who owes the control, when nothing runs yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub missing: Option<Unavailable>,
@@ -215,6 +218,7 @@ pub struct Control {
     pub visible_when: Option<String>,
     pub image: Option<String>,
     pub choices: Vec<Choice>,
+    pub remember: bool,
     pub missing: Option<Unavailable>,
     pub has_children: bool,
 }
@@ -441,6 +445,7 @@ impl RibbonProfile {
                 visible_when: def.visible_when.clone(),
                 image: def.image.clone(),
                 choices: def.choices.clone(),
+                remember: def.remember,
                 missing: def.missing.clone(),
                 has_children: !place.children.is_empty(),
             });
@@ -661,6 +666,7 @@ impl Resolved {
             node.choices = control.choices.clone();
         }
         node.line = control.line;
+        node.remember = control.remember && kind == NodeKind::Split;
         if matches!(kind, NodeKind::Menu | NodeKind::Split) {
             node.children = children;
         }
@@ -830,17 +836,17 @@ mod tests {
         assert_eq!(profile.command_for("dna:grid.flash-fill"), None, "a local identifier is not an Office one");
         assert_eq!(profile.command_for("PasteValues"), Some("classic.paste-values"));
         assert_eq!(profile.office_ids().get("grid.bold"), Some(&vec!["Bold".to_owned()]));
-        assert_eq!(profile.office_ids().len(), 139);
+        assert_eq!(profile.office_ids().len(), 163);
         let font: Vec<_> = resolved.nodes("home-font").into_iter().map(|node| (node.id, node.kind, node.command)).collect();
         assert_eq!(font, [
             ("TabHome.GroupFont.Font".to_owned(), NodeKind::Combo, Some("grid.font-name".to_owned())),
             ("TabHome.GroupFont.FontSize".to_owned(), NodeKind::Combo, Some("grid.font-size".to_owned())),
-            ("TabHome.GroupFont.FontSizeIncrease".to_owned(), NodeKind::Button, None),
-            ("TabHome.GroupFont.FontSizeDecrease".to_owned(), NodeKind::Button, None),
+            ("TabHome.GroupFont.FontSizeIncrease".to_owned(), NodeKind::Button, Some("grid.increase-font-size".to_owned())),
+            ("TabHome.GroupFont.FontSizeDecrease".to_owned(), NodeKind::Button, Some("grid.decrease-font-size".to_owned())),
             ("h-1".to_owned(), NodeKind::Toggle, Some("grid.bold".to_owned())),
             ("h-2".to_owned(), NodeKind::Toggle, Some("grid.italic".to_owned())),
             ("TabHome.GroupFont.UnderlineGallery".to_owned(), NodeKind::Split, Some("grid.underline".to_owned())),
-            ("h-b".to_owned(), NodeKind::Menu, None),
+            ("h-b".to_owned(), NodeKind::Split, Some("grid.bottom-border".to_owned())),
             ("TabHome.GroupFont.CellFillColorPicker".to_owned(), NodeKind::Split, Some("grid.fill-color".to_owned())),
             ("TabHome.GroupFont.FontColorPicker".to_owned(), NodeKind::Split, Some("grid.font-color".to_owned())),
             ("h-f-n".to_owned(), NodeKind::Button, Some("classic.format-cells-font".to_owned())),

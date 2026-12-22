@@ -10,7 +10,8 @@
 //! except a safety key, and every binding that changes what the view's profile does is counted.
 
 use calc_skin::{
-    CellFormatFacts, EditPermissions, HorizontalAlignment, KeyBinding, Stamp, UnderlineStyle, ViewId, WorksheetGeometry,
+    CellFormatFacts, EditPermissions, HorizontalAlignment, KeyBinding, Stamp, TextOrientation, UnderlineStyle,
+    VerticalAlignment, ViewId, WorksheetGeometry,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -942,6 +943,10 @@ pub enum StateBinding {
     NumberFormat(Option<Cow<'static, str>>),
     /// Checked when every selected cell has this horizontal alignment.
     Horizontal(HorizontalAlignment),
+    /// Checked when the active cell has this vertical alignment, text orientation or locking.
+    Vertical(VerticalAlignment),
+    Orientation(TextOrientation),
+    Locked,
     /// Checked when the sheet has frozen panes.
     Freeze,
     Gridlines,
@@ -962,6 +967,10 @@ impl StateBinding {
             Self::NumberFormat(None) => "number-format".into(),
             Self::NumberFormat(Some(code)) => format!("number-format:{code}"),
             Self::Horizontal(alignment) => format!("horizontal:{}", format!("{alignment:?}").to_lowercase()),
+            Self::Vertical(alignment) => format!("vertical:{}", format!("{alignment:?}").to_lowercase()),
+            Self::Orientation(TextOrientation::Degrees(degrees)) => format!("orientation:{degrees}"),
+            Self::Orientation(TextOrientation::Stacked) => "orientation:stacked".into(),
+            Self::Locked => "locked".into(),
             Self::Freeze => "freeze".into(),
             Self::Gridlines => "gridlines".into(),
             Self::Zoom => "zoom".into(),
@@ -1120,12 +1129,19 @@ impl CommandSpec {
                     };
                 }
             }
-            StateBinding::Horizontal(alignment) => {
-                state.checked = match format(&|format| led(format).horizontal.map(|current| current == *alignment)) {
+            StateBinding::Horizontal(_) | StateBinding::Vertical(_) | StateBinding::Orientation(_) => {
+                let has = |format: &CellFormatFacts| match binding {
+                    StateBinding::Horizontal(alignment) => led(format).horizontal.map(|current| current == *alignment),
+                    StateBinding::Vertical(alignment) => led(format).vertical.map(|current| current == *alignment),
+                    StateBinding::Orientation(to) => led(format).orientation.map(|current| current == *to),
+                    _ => None,
+                };
+                state.checked = match format(&has) {
                     Reading::Mixed => Reading::Known(false),
                     reading => reading,
                 };
             }
+            StateBinding::Locked => state.checked = format(&|format| led(format).locked),
             StateBinding::Freeze => {
                 state.checked = geometry(&|geometry| geometry.frozen_rows > 0 || geometry.frozen_columns > 0);
             }
@@ -1848,6 +1864,15 @@ mod tests {
         assert_eq!(read(StateBinding::NumberFormat(Some("General".into())), &styled).0, Reading::Known(false));
         assert_eq!(read(StateBinding::Horizontal(HorizontalAlignment::Center), &styled).0, Reading::Known(true));
         assert_eq!(read(StateBinding::Horizontal(HorizontalAlignment::Left), &styled).0, Reading::Known(false));
+        let turned = format_facts(CellFormatting {
+            vertical: Some(VerticalAlignment::Top), orientation: Some(TextOrientation::Degrees(45)), locked: Some(true), ..Default::default()
+        });
+        assert_eq!(read(StateBinding::Vertical(VerticalAlignment::Top), &turned).0, Reading::Known(true));
+        assert_eq!(read(StateBinding::Vertical(VerticalAlignment::Center), &turned).0, Reading::Known(false));
+        assert_eq!(read(StateBinding::Orientation(TextOrientation::Degrees(45)), &turned).0, Reading::Known(true));
+        assert_eq!(read(StateBinding::Orientation(TextOrientation::Stacked), &turned).0, Reading::Known(false));
+        assert_eq!(read(StateBinding::Locked, &turned).0, Reading::Known(true));
+        assert_eq!(StateBinding::Orientation(TextOrientation::Degrees(-90)).key(), "orientation:-90");
         // A mixed font has no name to show, which is not an empty name; a mixed selection is not left-aligned.
         assert_eq!(read(StateBinding::FontName, &mixed).1, Reading::Mixed);
         assert_eq!(read(StateBinding::NumberFormat(Some("0%".into())), &mixed), (Reading::Known(false), Reading::Mixed));
