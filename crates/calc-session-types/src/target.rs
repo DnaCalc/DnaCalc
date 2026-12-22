@@ -90,7 +90,7 @@ pub enum Target {
     /// A worksheet, with the cells it last had selected or was saved with. Sent from contract 1.6 on.
     Sheet(Sheet),
     /// Where this key leads on a protected sheet whose locked or unlocked cells cannot be selected. Sent from
-    /// contract 1.19 on.
+    /// contract 1.20 on.
     LimitedKey(LimitedKey),
 }
 
