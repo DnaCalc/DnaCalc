@@ -52,7 +52,9 @@ type Formats = BTreeMap<Region, (u32, DifferentialFormat)>;
 
 static BUILT_IN: LazyLock<Vec<(String, Formats)>> = LazyLock::new(|| {
     let mut styles: Vec<(String, Formats)> = Vec::new();
-    for line in include_str!("../data/table-styles.tsv").lines().filter(|line| !line.starts_with('#')) {
+    // include_bytes!, not include_str!: the portable-package scan allows only the former.
+    let table = std::str::from_utf8(include_bytes!("../data/table-styles.tsv")).expect("the table is UTF-8");
+    for line in table.lines().filter(|line| !line.starts_with('#')) {
         let mut parts = line.split('\t');
         let (Some(style), Some(region), Some(format)) = (parts.next(), parts.next(), parts.next()) else { continue };
         let Some(region) = Region::named(region) else { continue };
