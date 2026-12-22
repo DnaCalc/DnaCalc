@@ -48,10 +48,12 @@ impl Default for ExplorerDock {
 pub fn install_docked(registry: &mut Registry) {
     registry.tool(ToolSpec {
         dock: DockSpec {
-            command: OPEN,
-            label: "Formula Explorer",
-            mount,
+            id: "formula-explorer".into(),
+            command: OPEN.into(),
+            label: "Formula Explorer".into(),
+            mount: Rc::new(mount),
             panel: None,
+            movable: false,
         },
         commands,
     });

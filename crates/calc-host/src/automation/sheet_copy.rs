@@ -24,10 +24,15 @@ impl WorkbookAutomation {
             return self.with_write(|session| {
                 let meta = self.metadata()?;
                 self.validate(target, &meta)?;
-                if session.host().model().sheet_by_id(source).is_some_and(|sheet| {
-                    sheet.visibility() == calc_doc_model::SheetVisibility::VeryHidden
-                }) {
-                    return Err(AutoError::excel(1004, crate::sheet_copy::VERY_HIDDEN));
+                // A new workbook of one sheet has to show it.
+                match session.host().model().sheet_by_id(source).map(|sheet| sheet.visibility()) {
+                    Some(calc_doc_model::SheetVisibility::VeryHidden) => {
+                        return Err(AutoError::excel(1004, crate::sheet_copy::VERY_HIDDEN));
+                    }
+                    Some(calc_doc_model::SheetVisibility::Hidden) => {
+                        return Err(AutoError::excel(1004, "We couldn't copy this sheet."));
+                    }
+                    _ => {}
                 }
                 self.copy_to_new_book(session, &[source], false, call)
             });

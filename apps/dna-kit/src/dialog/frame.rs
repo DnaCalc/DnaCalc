@@ -541,9 +541,40 @@ pub fn probe(session: Session) -> serde_json::Value {
     dialog
 }
 
-/// The open modal dialog, drawn. A view mounts this once.
+/// The places on the page that can draw the modal dialog, oldest first.
+#[derive(Clone, Copy, Default)]
+struct Overlays {
+    next: StoredValue<u32>,
+    mounted: RwSignal<Vec<u32>>,
+}
+
+/// The overlay the open modal dialog is drawn in. The shell mounts one above every view, before any layout
+/// mounts, and the oldest overlay draws: a layout that brings its own cannot take a dialog out of the
+/// shell's and out of sight.
 pub fn mount(session: Session) -> impl IntoView {
-    mount_where(session, true)
+    let overlays = session.local::<Overlays>();
+    let own = overlays.next.try_update_value(|next| {
+        *next += 1;
+        *next
+    }).expect("session state");
+    overlays.mounted.update(|mounted| mounted.push(own));
+    on_cleanup(move || {
+        overlays.mounted.try_update(|mounted| mounted.retain(|overlay| *overlay != own));
+    });
+    let drawing = Memo::new(move |_| overlays.mounted.with(|mounted| mounted.first() == Some(&own)));
+    Effect::new(move |_| {
+        close_left(session);
+    });
+    view! { <Show when=move || drawing.get()>{mount_where(session, true)}</Show> }
+}
+
+/// Closes a dialog whose workbook is no longer the open one. It acts on the workbook it read.
+pub fn close_left(session: Session) -> bool {
+    let host = session.local::<Host>();
+    let left = session.stamp().is_some_and(|stamp| {
+        host.target.with(|target| target.as_ref().is_some_and(|target| target.workbook != stamp.workbook))
+    });
+    left && untrack(|| close(session))
 }
 
 /// The open docked dialog, drawn. A view mounts this once, above its stage.

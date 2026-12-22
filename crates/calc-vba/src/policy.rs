@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 pub use calcvba_lib::{Prediction, PredictionSource};
 use calcvba_hal::{HostServices, PolicyHost};
+pub use calcvba_hal::outside::route::Decider;
 // CalcVBA keeps `PolicyMode::Safe` for DNA Calc's Guarded until the post-vx1 rename (dc-8ovd).
 pub use calcvba_hal::{
     AuditHandle, AuditSnapshot, OutsideCall, Capability, CapabilitySet, Decision, POLICY_DENIED_CODE, PolicyMode,

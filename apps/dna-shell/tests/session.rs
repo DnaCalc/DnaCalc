@@ -7,6 +7,7 @@ use calc_skin::grid::{Key, Sheet};
 use calc_skin::{Interest, Origin, Packet, SelectionCause, ViewId, WritePolicy, query};
 use calc_skin_host::{Connection, SkinHost};
 use dna_kit::commands::CommandError;
+use dna_kit::page::blocks::Region;
 use dna_kit::{Focus, InputMode, KeyInput, Live, Registry, Seam, Session};
 use leptos::prelude::*;
 use std::cell::RefCell;
@@ -268,6 +269,38 @@ fn macro_run_reports_a_denial_handled_by_vba() {
     assert!(run.error.is_none());
     assert_eq!(run.denials.len(), 1);
     assert_eq!(page.shown(page.at(1, 1)), "70");
+}
+
+/// Native-only: runs VBA through the workbook carrier.
+/// dc-63dlo: the desktop's message says what kind of failure it was. An error VBA raised is never
+/// called a missing part of DNA Calc, and a failed outside object says who decided.
+#[test]
+fn a_failed_macro_names_the_real_cause() {
+    use calc_skin::{MacroSecurity, Refusal};
+    let run = |level: MacroSecurity, body: &str| {
+        let page = macro_page(&format!("Public Sub Fill()\n Dim o As Object\n {body}\nEnd Sub\n"));
+        macro_level(&page, level);
+        run_macro(&page, macro_review(&page).approval.unwrap()).unwrap()
+    };
+    let create = "Set o = CreateObject(\"No.Such.Class\")";
+
+    let own = run(MacroSecurity::Guarded, "Err.Raise 1000, , \"Mine\"");
+    assert_eq!(own.error, Some(Refusal::Excel { reason: "VBA error 1000 · Mine".into() }));
+    assert_eq!(own.explanation, None);
+
+    let refused = run(MacroSecurity::Guarded, "ActiveWindow.Split = True");
+    assert!(matches!(&refused.error, Some(Refusal::NotModelled { owner, .. }) if owner.starts_with("dc-")), "{refused:?}");
+    assert_eq!(refused.explanation, None);
+
+    let denied = run(MacroSecurity::Guarded, create);
+    assert!(matches!(&denied.error, Some(Refusal::Excel { reason }) if reason.contains("429")), "{denied:?}");
+    let why = denied.explanation.expect("the record");
+    assert!(why.starts_with("Module1 line 3: create No.Such.Class (late bound)"), "{why}");
+    assert!(why.contains("decided by the policy"), "{why}");
+
+    let caught = run(MacroSecurity::Guarded, &format!("On Error Resume Next\n {create}"));
+    assert_eq!(caught.error, None);
+    assert!(caught.explanation.is_some_and(|why| why.starts_with("Module1 line 4: ")));
 }
 
 /// Native-only: checks the host's workbook checkpoint through the macro and history carrier.
@@ -6240,9 +6273,14 @@ fn dc_y5w7h__the_page_refuses_a_document_with_the_command_lines_words_and_checks
         check(serde_json::json!({"kind": "part", "id": "rate", "component": "gauge"})),
         Err("root.children[0].component · Page part rate names the unknown component gauge".into())
     );
-    // Every published block's example mounts here: its commands are in the running table and take the
-    // arguments the example supplies.
-    for spec in page.session.blocks().iter() {
+    // Every block that belongs in a page mounts here: its commands are in the running table and take the
+    // arguments its example supplies. A panel, a page and a dialog belong to a layout, and a page refuses them.
+    let (inside, around): (Vec<_>, Vec<_>) =
+        page.session.blocks().iter().cloned().partition(|spec| spec.regions.contains(&Region::Page));
+    for spec in around {
+        assert!(check(spec.example.clone()).is_err_and(|refusal| refusal.contains("cannot be placed here")), "{}", spec.id);
+    }
+    for spec in inside {
         assert_eq!(check(spec.example.clone()), Ok(()), "{}", spec.id);
     }
 }

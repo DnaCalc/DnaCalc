@@ -9,7 +9,7 @@
 //! moves and at no other time, and a component that reads a watch runs again when a frame touches
 //! that watch.
 
-use crate::view::{DockSide, View, ViewCommand};
+use crate::view::{DockSide, DockSpec, PageSpec, View, ViewCommand};
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, Query};
 use calc_skin::{
@@ -96,6 +96,8 @@ struct Inner {
     initial_view: ViewId,
     opening_views: RefCell<Option<OpeningViews>>,
     blocks: RefCell<crate::view::InstalledBlocks>,
+    docks: RefCell<Rc<[DockSpec]>>,
+    pages: RefCell<Vec<PageSpec>>,
     /// The watch on the active cell's entry, which the editor shows and F2 opens.
     entry: Cell<Option<(Key, Watch<query::Formula>)>>,
     geometry: Cell<Option<(Sheet, Watch<query::Geometry>)>>,
@@ -221,6 +223,8 @@ impl Session {
                 initial_view: view.clone(),
                 opening_views: RefCell::default(),
                 blocks: RefCell::default(),
+                docks: RefCell::new(Rc::from([])),
+                pages: RefCell::default(),
                 entry: Cell::new(None),
                 geometry: Cell::new(None),
                 state_watches: RefCell::new(None),
@@ -1467,6 +1471,26 @@ impl Session {
         self.inner().blocks.replace(blocks);
     }
 
+    pub(crate) fn install_docks(self, docks: Vec<DockSpec>, pages: Vec<PageSpec>) {
+        let inner = self.inner();
+        inner.docks.replace(docks.into());
+        inner.pages.replace(pages);
+    }
+
+    /// Every panel this window can dock.
+    pub fn docks(self) -> Rc<[DockSpec]> {
+        self.inner().docks.borrow().clone()
+    }
+
+    pub(crate) fn registered_page(self, id: &str) -> Option<PageSpec> {
+        self.inner().pages.borrow().iter().find(|page| page.id == id).cloned()
+    }
+
+    /// How many watches are open. A surface that closes takes its own with it.
+    pub fn open_watches(self) -> usize {
+        self.inner().ticks.borrow().len()
+    }
+
     /// The descriptors of every block a document may place in this window.
     pub fn blocks(self) -> dna_skin_runtime::blocks::Blocks {
         self.inner().blocks.borrow().specs.clone()
@@ -1581,6 +1605,8 @@ impl Session {
                 self.update(Client::reset_navigation_flags);
             }
             self.view.set(view);
+            // A dialog acts on the view it was opened over.
+            crate::dialog::close(self);
         }
     }
 

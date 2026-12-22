@@ -39,6 +39,10 @@ pub struct MacroRun {
     pub procedure: String,
     pub denials: Vec<MacroDenial>,
     pub error: Option<Refusal>,
+    /// The last request about an outside object (COM) that failed, also when VBA caught its error:
+    /// where it stands, what was asked, who decided and what the COM server answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub explanation: Option<String>,
 }
 
 /// Presentation requests emitted by a macro through the workbook carrier.
