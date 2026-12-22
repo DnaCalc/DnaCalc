@@ -101,9 +101,12 @@ fn define(nodes: &mut BTreeMap<String, ControlDef>, row: &Row<'_>, owner: &str) 
 }
 
 /// The rows as places inside `parent`. A place the profile states at the same position keeps its key, key tip
-/// and order among its own additions, which follow the published controls.
+/// and order among its own additions, which follow the published controls. A published control that the profile
+/// states after additions of its own stays after them, as More Colors does below the colors.
 fn places(nodes: &mut BTreeMap<String, ControlDef>, rows: &[Row<'_>], parent: &str, mut stated: Vec<Placement>, owner: &str) -> Vec<Placement> {
     let mut out = Vec::new();
+    let published = |place: &Placement| rows.iter().any(|row| row.id == place.def);
+    let order: Vec<String> = stated.iter().skip_while(|place| published(place)).map(|place| place.def.clone()).collect();
     for row in rows {
         // The publisher left some rows without a name: nothing can refer to them.
         if row.id == "-" {
@@ -143,6 +146,9 @@ fn places(nodes: &mut BTreeMap<String, ControlDef>, rows: &[Row<'_>], parent: &s
         out.push(place);
     }
     out.extend(stated);
+    let (mut out, mut last): (Vec<_>, Vec<_>) = out.into_iter().partition(|place| !order.contains(&place.def));
+    last.sort_by_key(|place| order.iter().position(|def| *def == place.def));
+    out.extend(last);
     out
 }
 

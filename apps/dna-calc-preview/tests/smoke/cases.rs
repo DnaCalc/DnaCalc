@@ -22449,6 +22449,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Ribbon("h", &["h-o", "h-o-t"]),
             Action::Wait(Check::Js("the tab's menu has the theme too",
                 "document.querySelectorAll('.dna-bar-menu[data-palette] .dna-bar-swatch').length === 70")),
+            Action::Wait(Check::Js("the whole menu is in the window, with its colors apart", "(() => { \
+                const menu = document.querySelector('.dna-bar-menu[data-palette]').getBoundingClientRect(); \
+                const tops = [...document.querySelectorAll('.dna-bar-menu[data-palette] .dna-bar-swatch')].map(color => color.getBoundingClientRect()); \
+                return menu.left >= 0 && menu.right <= innerWidth && menu.bottom <= innerHeight && tops[10].top >= tops[0].bottom; })()")),
             Action::Click("[data-node='h-o-t.theme-0-5']"),
             Action::Wait(Check::Js("four edits were made", "__dnaProbe().stamp.model === 4")),
         ],

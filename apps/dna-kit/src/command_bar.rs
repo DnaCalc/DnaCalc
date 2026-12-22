@@ -925,16 +925,36 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                                 on:click=move |_| flip()>"▾"</button>
                         }
                     })}
-                    {move || open_for_menu().then(|| view! {
-                        <div class="dna-bar-menu" role="menu" data-palette=palette.then_some("true") aria-label=menu_label.clone()>
-                            {level(bar, children.get_value(), true)}
-                        </div>
+                    {move || open_for_menu().then(|| {
+                        let menu = NodeRef::<leptos::html::Div>::new();
+                        view! {
+                            <div class="dna-bar-menu" role="menu" data-palette=palette.then_some("true") aria-label=menu_label.clone()
+                                data-side=side_with_room(menu) node_ref=menu>
+                                {level(bar, children.get_value(), true)}
+                            </div>
+                        }
                     })}
                 </span>
             }
             .into_any()
         }
     }
+}
+
+/// The side an open menu turns to when it would leave the window: `end` once it has been drawn past the edge.
+fn side_with_room(menu: NodeRef<leptos::html::Div>) -> Signal<Option<&'static str>> {
+    let side = RwSignal::new(None);
+    menu.on_load(move |menu| {
+        request_animation_frame(move || {
+            let width = window().inner_width().ok().and_then(|width| width.as_f64()).unwrap_or(f64::INFINITY);
+            let rect = menu.get_bounding_client_rect();
+            // A menu that is wider than the room on the other side stays where it is.
+            if rect.right() > width && rect.left() >= rect.width() {
+                side.try_set(Some("end"));
+            }
+        });
+    });
+    side.into()
 }
 
 /// The descriptors of the menu bar and the toolbar blocks. Each takes its nodes as a property, which the
@@ -1360,6 +1380,15 @@ mod tests {
         let sum = find(home, "TabHome.GroupEditingExcel.AutoSumMenu").unwrap();
         assert_eq!(sum.children.iter().filter(|child| child.command.is_some()).count(), 5);
         assert!(sum.children.iter().all(|child| split(&child.id).is_none()));
+    }
+
+    #[test]
+    fn dc_coi23__more_colors_stands_after_the_colors() {
+        for place in ["TabHome.GroupFont.CellFillColorPicker", "TabHome.GroupFont.FontColorPicker", "h-o-t"] {
+            let menu = resolved_node(place);
+            let more: Vec<_> = menu.children.iter().enumerate().filter(|(_, child)| child.label.starts_with("More Colors")).map(|(at, _)| at).collect();
+            assert_eq!(more, [menu.children.len() - 1], "{place}");
+        }
     }
 
     #[test]
