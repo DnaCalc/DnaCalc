@@ -466,6 +466,7 @@ impl HostState {
                     .and_then(|f| f.underline.as_ref().map(|u| u != "none")),
                 strike: d.font.as_ref().and_then(|f| f.strike.then_some(true)),
                 number_format: d.number_format.as_ref().map(|n| n.code.clone()),
+                border: d.border.clone(),
             })
             .unwrap_or_default();
         Prepared {

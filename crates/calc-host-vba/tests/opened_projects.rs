@@ -5794,6 +5794,114 @@ fn a_persons_open_raises_activate_and_window_activate_then_runs_auto_open() {
     }
 }
 
+/// A recordset and its field as VBA classes, with the attributes that name a default member.
+#[cfg(not(target_arch = "wasm32"))]
+const BANG_RECORDS: &str = "Attribute VB_Name = \"Records\"\nPrivate one As New Collection\n\
+                   Public Property Get Fields(ByVal key As String) As Field\nAttribute Fields.VB_UserMemId = 0\n \
+                   Dim f As Field\n For Each f In one\n  If f.Name = key Then Set Fields = f: Exit Property\n Next\n \
+                   Set f = New Field: f.Name = key: one.Add f: Set Fields = f\nEnd Property\n\
+                   Public Sub AddNew()\nEnd Sub\nPublic Sub Update()\nEnd Sub\n";
+#[cfg(not(target_arch = "wasm32"))]
+const BANG_FIELD: &str = "Attribute VB_Name = \"Field\"\nPublic Name As String\nPrivate held As Variant\n\
+                 Public Property Get Value() As Variant\nAttribute Value.VB_UserMemId = 0\n Value = held\nEnd Property\n\
+                 Public Property Let Value(ByVal v As Variant)\n held = v\nEnd Property\n";
+
+/// dc-z07hc: an add-in's Auto_Open that stores a record as `!Code = x` inside `With rs`, whose default member gives
+/// the field as DAO's does, compiles and runs, and the portability report finds no parse error in it.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn an_auto_open_writes_fields_with_a_bang_inside_a_with_block() {
+    use calc_doc::{SourceModule, SourceModuleKind, source_vba_package};
+    let main = "Private rs As New Records\nSub Auto_Open()\n Dim ZacCode As String: ZacCode = \"ZAC\"\n With rs\n  .AddNew\n  \
+                !Code = ZacCode\n  !Date = 5: !Count = !Date + 1\n  If !Count = 6 Then ![Two Words] = !Code & \"!\"\n  \
+                !\u{c9}lan = 7\n  .Update\n End With\nEnd Sub\n\
+                Public Function Trail() As String\n Trail = rs!Code & rs!Date & rs!Count & rs![Two Words] & rs!\u{c9}lan\nEnd Function\n";
+    let bytes = source_vba_package(&[
+        SourceModule { name: "Module1", kind: SourceModuleKind::Standard, source: main },
+        SourceModule { name: "Records", kind: SourceModuleKind::Class, source: "" },
+        SourceModule { name: "Field", kind: SourceModuleKind::Class, source: "" },
+    ])
+    .unwrap();
+    let bytes = vba_project::replace_sources(&bytes, &[("Records", BANG_RECORDS), ("Field", BANG_FIELD)]);
+    assert_trail(&bytes, "ZAC56ZAC!7");
+    let session = opened(&bytes, "bang.xlsm");
+    let hosts = [calc_host::portability::HostKind::Windows, calc_host::portability::HostKind::Linux];
+    for report in calc_host_vba::file_portability(session.host(), &hosts).unwrap() {
+        let vba = report.unwrap().vba;
+        assert!(vba.parse_errors.is_empty(), "{:?}", vba.parse_errors);
+        assert!(vba.analysis_complete);
+    }
+}
+
+/// dc-z07hc: asked about a cell, IsError, IsNull, IsEmpty, IsNumeric, IsDate and VarType answer for its value, and TypeName
+/// for the Range. Excel 16.0 build 20625, 2026-12-22 (the bang1 Windows lane's answers and iserror.xlsm).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn is_error_is_empty_and_their_kind_test_the_value_of_a_cell() {
+    use calc_doc::{SourceModule, SourceModuleKind, source_vba_package};
+    let main = "Private Function Ask(ByVal formula As String) As String\n \
+                Dim MyCell As Range, v As Variant, o As Object, C As Long\n C = 3\n \
+                Range(\"D5\").ClearContents\n If formula <> \"\" Then Range(\"D5\").Formula = formula\n \
+                Set MyCell = Range(\"A5\"): Set v = MyCell.Offset(0, C): Set o = v\n \
+                Ask = IsError(MyCell.Offset(0, C)) & IsError(MyCell.Offset(0, C).Value) & IsError(v) & IsError(o) & \
+                IsError(Cells(5, 4)) & \"|\" & IsEmpty(o) & IsNumeric(o) & VarType(o) & \"|\" & \
+                IsNull(v) & IsDate(v) & TypeName(v) & \";\"\nEnd Function\n\
+                Public Function Trail() As String\n Trail = Ask(\"=NA()\") & Ask(\"5\") & Ask(\"\")\nEnd Function\n";
+    let bytes =
+        source_vba_package(&[SourceModule { name: "Module1", kind: SourceModuleKind::Standard, source: main }]).unwrap();
+    assert_trail(
+        &bytes,
+        "TrueTrueTrueTrueTrue|FalseFalse10|FalseFalseRange;\
+         FalseFalseFalseFalseFalse|FalseTrue5|FalseFalseRange;\
+         FalseFalseFalseFalseFalse|TrueTrue0|FalseFalseRange;",
+    );
+}
+
+/// dc-z07hc: a bare field compared with a String variable, and a value given to a variable declared as the field's class.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_bare_field_compares_and_takes_a_value_through_its_default_member() {
+    use calc_doc::{SourceModule, SourceModuleKind, source_vba_package};
+    let main = "Private Ts As New Records\nPrivate Function Same(ByVal YahooCode As String) As String\n \
+                If Ts!Code = YahooCode Then Same = \"same;\" Else Same = \"other;\"\nEnd Function\n\
+                Public Function Trail() As String\n Dim Fld As Field\n Ts!Code = \"ZAC\"\n \
+                Trail = Same(\"ZAC\") & Same(\"ABC\")\n Ts!Code = Null\n Trail = Trail & Same(\"ZAC\")\n \
+                Set Fld = Ts!Code\n Fld = 0\n Trail = Trail & Ts!Code.Value & TypeName(Fld)\nEnd Function\n";
+    let bytes = source_vba_package(&[
+        SourceModule { name: "Module1", kind: SourceModuleKind::Standard, source: main },
+        SourceModule { name: "Records", kind: SourceModuleKind::Class, source: "" },
+        SourceModule { name: "Field", kind: SourceModuleKind::Class, source: "" },
+    ])
+    .unwrap();
+    let bytes = vba_project::replace_sources(&bytes, &[("Records", BANG_RECORDS), ("Field", BANG_FIELD)]);
+    assert_trail(&bytes, "same;other;other;0Field");
+}
+
+/// Open `bytes` on every backend and compare what `Module1.Trail` returns.
+#[cfg(not(target_arch = "wasm32"))]
+fn assert_trail(bytes: &[u8], want: &str) {
+    for backend in backends() {
+        let mut session = opened(bytes, "bang.xlsm");
+        let project = calc_host_vba::open_file_project(
+            &calc_host_vba::Placement::new_book_in(&calc_host::automation::HostRuntime::new()),
+            &grant(),
+            &mut session,
+            "bang.xlsm",
+            1_000_000,
+            Some(backend),
+        )
+        .unwrap()
+        .expect("the file has a project");
+        let failures = session.workbook_event_failures().failures;
+        assert!(failures.is_empty(), "{backend:?}: {failures:?}");
+        assert_eq!(
+            project.run_procedure(&mut session, "Module1.Trail", &[]).outcome,
+            calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Text(want.into())),
+            "{backend:?}"
+        );
+    }
+}
+
 /// MultiPage pages, TabStrip tabs and a SpinButton as Excel 16.0 build 20625 saved them (the frm1
 /// Windows lane's f5 form `Ev`, all-controls.xlsm): the window gets each page with its caption and
 /// each control on its page; picking a page raises Change with the page selected, and a spin arrow

@@ -129,6 +129,18 @@
           "default": "",
           "type": "string"
         },
+        "line": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NodeLine"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Its line in a ribbon group. A menu or a toolbar takes no notice of it."
+        },
         "mnemonic": {
           "anyOf": [
             {
@@ -279,6 +291,22 @@
         "separator": "A line between groups. Its label, when it has one, heads the group that follows.",
         "split": "A default action and a menu of alternatives, opened apart from it.",
         "toggle": "A button that shows the checked state of its command."
+      }
+    },
+    "NodeLine": {
+      "description": "Where a control stands in its ribbon group, which is as tall as three lines of small controls.",
+      "enum": [
+        "tall",
+        "first-of-three",
+        "second-of-three",
+        "third-of-three",
+        "first-of-two",
+        "second-of-two",
+        "corner"
+      ],
+      "x-dna-values": {
+        "corner": "The small button beside the group's name that opens a dialog.",
+        "tall": "As tall as the group."
       }
     },
     "Page": {

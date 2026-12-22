@@ -1019,14 +1019,13 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-workbook .dna-book-bars :is([aria-pressed=true], [data-open=true] > .dna-bar-item) { border-color: var(--dna-line); background: var(--dna-paper); }
 .dna-workbook .dna-book-bars .dna-bar-menu { padding: 0.2rem; box-shadow: 0 2px 8px rgb(0 0 0 / 0.2); }
 .dna-workbook .dna-book-bars .dna-bar-menu .dna-bar-item:is(:hover, :focus-visible), .dna-workbook .dna-book-bars .dna-bar-menu [data-open=true] > .dna-bar-item { background: var(--dna-paper-2); }
-.dna-ribbon-tabs, .dna-ribbon-tabs > [role=tablist] { display: flex; flex-wrap: wrap; }
+.dna-ribbon-tabs { display: flex; flex-wrap: wrap; }
+.dna-ribbon-tabs > [role=tablist] { display: contents; }
 .dna-workbook .dna-ribbon-tabs button { padding: 0.3rem 0.7rem; border-color: transparent; border-block-end-width: 2px; border-radius: 0; background: none; }
 .dna-workbook .dna-ribbon-tabs button:hover { background: var(--dna-paper); }
 .dna-workbook .dna-ribbon[data-folded=false] .dna-ribbon-tabs [aria-selected=true] { border-block-end-color: var(--dna-accent-ink); font-weight: 600; }
 .dna-ribbon-panel { display: flex; flex-wrap: wrap; padding-block: 0.15rem; }
-.dna-ribbon-panel > .dna-ribbon-group { display: flex; flex-direction: column; align-items: stretch; gap: 0; max-inline-size: 100%; padding-inline: 0.35rem; border-inline-end: 1px solid var(--dna-line); }
-.dna-ribbon-panel .dna-ribbon-group-label { text-align: center; }
-.dna-ribbon-panel .dna-bar > [data-kind=menu] > .dna-bar-item::after { content: " ▾"; font-size: 0.75em; }
+.dna-ribbon-panel > .dna-ribbon-group { max-inline-size: 100%; padding-inline: 0.35rem; border-inline-end: 1px solid var(--dna-line); }
 /* A light line between the groups. */
 .dna-workbook .dna-book-bars .dna-bar-separator { border-color: var(--dna-line); }
 /* Room at the start of a menu for its marks and pictures. */
@@ -1439,7 +1438,7 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-bar-icon .dna-bar-chosen { stroke: var(--dna-bar-color, currentColor); }
 .dna-bar-swatch { display: inline-block; inline-size: 1rem; block-size: 1rem; vertical-align: -0.2rem; border: 1px solid var(--dna-line); }
 .dna-bar-label { margin-inline-start: 0.45rem; }
-.dna-bar > .dna-bar-entry > .dna-bar-item > .dna-bar-label:first-child { margin-inline-start: 0; }
+:is(.dna-bar, .dna-ribbon-line) > .dna-bar-entry > .dna-bar-item > .dna-bar-label:first-child { margin-inline-start: 0; }
 .dna-workbook .dna-bar-item[data-pictured] { padding: 0.25rem; line-height: 1; }
 .dna-workbook .dna-bar-arrow { padding: 0 0.15rem; font-size: 0.7rem; }
 .dna-bar-item[aria-disabled="true"] { opacity: 0.55; }
@@ -1478,9 +1477,41 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-bar-menu .dna-bar-menu { inset-block-start: 0; inset-inline-start: 100%; }
 .dna-bar-menu [data-kind="menu"] > .dna-bar-item::after { content: "▸"; margin-inline-start: 1rem; }
 
-/* A ribbon group: one group of a ribbon profile, drawn as a toolbar with its name beside it (dc-asxai). */
-.dna-ribbon-group { display: inline-flex; align-items: center; gap: 0.25rem; min-width: 0; }
-.dna-ribbon-group-label { font-size: 0.75rem; opacity: 0.7; white-space: nowrap; }
+/* A ribbon group: a toolbar in blocks of one, two or three lines, all as tall as the group, over its name. */
+.dna-ribbon-group { position: relative; display: inline-flex; flex-direction: column; min-inline-size: 0; }
+.dna-ribbon-group .dna-bar { position: static; flex: 1; flex-wrap: wrap; align-items: stretch; min-block-size: 4.5rem; }
+.dna-ribbon-group-label { padding-inline: 1rem; font-size: 0.75rem; opacity: 0.7; text-align: center; white-space: nowrap; }
+.dna-ribbon-block { display: flex; flex-direction: column; }
+.dna-ribbon-block[data-form=two] { justify-content: space-evenly; }
+.dna-ribbon-block[data-form=plain] { justify-content: center; }
+.dna-ribbon-line { display: flex; align-items: center; }
+.dna-ribbon-block[data-form=three] > .dna-ribbon-line { block-size: 1.5rem; }
+.dna-workbook .dna-ribbon-block[data-form=three] > .dna-ribbon-line > .dna-bar-entry > .dna-bar-item { padding-block: 0.1rem; }
+.dna-ribbon-line > [data-kind=menu] > .dna-bar-item::after { content: " ▾"; font-size: 0.75em; }
+/* A tall button: its picture, its name in one or two lines, and a split's arrow under both. */
+.dna-ribbon-block[data-form=tall] > .dna-ribbon-line, .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry { flex: 1; align-items: stretch; }
+.dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry { flex-direction: column; }
+.dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item { flex: 1; padding-inline: 0.35rem; text-align: center; }
+.dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item > .dna-bar-label > span:not(:last-child) { display: block; }
+.dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item > .dna-bar-icon { display: block; inline-size: 1.75rem; block-size: 1.75rem; margin: 0 auto 0.2rem; }
+.dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item > .dna-bar-label { margin-inline-start: 0; }
+/* The button that opens the group's dialog, in the corner beside the name. */
+.dna-ribbon-block[data-form=corner] { position: absolute; inset-block-end: 0; inset-inline-end: 0.1rem; }
+.dna-workbook .dna-ribbon-block[data-form=corner] .dna-bar-item[data-pictured] { padding: 0.1rem 0.2rem; font-size: 0.7rem; }
+/* A small window has no room for three lines: every group is one line there, without its name and without the
+   commands that are not built yet. */
+@media (max-width: 60rem), (max-height: 38rem) {
+    .dna-ribbon-panel .dna-bar { min-block-size: 1.7rem; }
+    .dna-ribbon-panel .dna-ribbon-line > [data-unbuilt], .dna-ribbon-panel > .dna-ribbon-group:not(:has(.dna-ribbon-line > :not([data-unbuilt]))) { display: none; }
+    .dna-workbook .dna-ribbon-tabs button { padding: 0.15rem 0.5rem; }
+    .dna-ribbon-panel .dna-ribbon-group-label { display: none; }
+    .dna-ribbon-panel .dna-ribbon-block { flex-direction: row; align-items: center; }
+    .dna-ribbon-panel .dna-ribbon-block[data-form=corner] { position: static; }
+    .dna-ribbon-panel .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry { flex-direction: row; }
+    .dna-ribbon-panel .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item > .dna-bar-icon { display: inline-block; inline-size: 1rem; block-size: 1rem; margin: 0 0.3rem 0 0; }
+    .dna-ribbon-panel .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item > .dna-bar-label > span:not(:last-child) { display: inline; }
+    .dna-ribbon-panel .dna-ribbon-line > .dna-bar-entry > .dna-bar-item { padding-block: 0.1rem; }
+}
 .dna-book-deck .dna-ribbon-group .dna-bar { border: 0; padding: 0; background: none; }
 /* The ribbon of a view whose profile has one, under the shell's own buttons. */
 .dna-deck-ribbon { flex: 1 0 100%; padding: 0; border: 0; background: none; }
