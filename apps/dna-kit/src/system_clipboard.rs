@@ -131,7 +131,7 @@ pub(crate) fn read_then_paste(session: Session) -> bool {
     let Some(read) = bridge(session).and_then(|bridge| bridge.read) else { return false };
     let target = Target::selection(session);
     let members = session.selection().map(|selection| selection.grouped);
-    read(Box::new(session.before_next_input(move |input: Option<Input>| {
+    read(Box::new(session.before_browser_read(move |input: Option<Input>| {
         if target != Target::selection(session)
             || members != session.selection().map(|selection| selection.grouped)
             || crate::dialog::open(session).is_some()

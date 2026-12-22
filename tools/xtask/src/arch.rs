@@ -1021,7 +1021,8 @@ mod tests {
                 "dna-view-inspector",
                 "dna-view-notebook",
                 "dna-view-app",
-                "dna-view-map"
+                "dna-view-map",
+                "dna-view-custom"
             ]
         );
         assert!(!rule("dna-onecalc").direct);

@@ -140,7 +140,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCommand; 
 
 fn open(session: Session, scope: Scope) -> Result<(), String> {
     let stamp = session.stamp().ok_or("Open a workbook to print.")?;
-    let preview = session.local::<Preview>();
+    let preview = session.mounted::<Preview>();
     preview.zoom.set("100".into());
     preview.show_margins.set(false);
     open_at(session, scope, stamp)
@@ -149,7 +149,7 @@ fn open(session: Session, scope: Scope) -> Result<(), String> {
 // A Page Setup commit can be acknowledged before its revision reaches
 // the view. Request that revision and check it again on delivery.
 fn open_at(session: Session, scope: Scope, stamp: Stamp) -> Result<(), String> {
-    let preview = session.local::<Preview>();
+    let preview = session.mounted::<Preview>();
     let Key(book, generation, _, _) = session.active().ok_or("Select a worksheet to print.")?;
     let sheet = Sheet(book, generation);
     let ticket = preview.generation.get_untracked().wrapping_add(1);
@@ -287,7 +287,7 @@ fn current_first_page(settings: &calc_skin::print::PageSettings) -> &str {
 /// Apply just the changed header and footer options. Leave the six section
 /// strings and the choice of different first and even pages intact.
 pub fn set_print_numbering(session: Session, first: &str, scale: bool, align: bool) -> Result<(), String> {
-    let preview = session.local::<Preview>();
+    let preview = session.mounted::<Preview>();
     let (number, scaled, aligned) = preview.document.with_untracked(|current| {
         let (_, doc, _) = current.as_ref()?;
         Some((
@@ -322,7 +322,7 @@ fn header_text(settings: &calc_skin::print::PageSettings, key: &str) -> String {
 
 /// Submit the normal, first and even header/footer pairs as a single Page Setup edit.
 pub fn set_print_headers(session: Session, fields: [&str; 6], first: bool, even: bool) -> Result<(), String> {
-    let preview = session.local::<Preview>();
+    let preview = session.mounted::<Preview>();
     let (_, doc, _) = preview.document.get_untracked().ok_or("Open a print preview before changing Page Setup.")?;
     let settings = &doc.settings;
     let mut patch = PageSettings::default();
@@ -381,7 +381,7 @@ fn stored_breaks(lines: &[calc_skin::print::PageBreak], limit: u32) -> Result<Ve
 pub fn set_print_breaks(session: Session, rows: &str, columns: &str) -> Result<(), String> {
     let rows = manual_break_lines(rows, true)?;
     let columns = manual_break_lines(columns, false)?;
-    let preview = session.local::<Preview>();
+    let preview = session.mounted::<Preview>();
     let (_, doc, _) = preview.document.get_untracked().ok_or("Open a print preview before changing Page Setup.")?;
     let patch = PageSettings {
         row_breaks: (rows != stored_breaks(&doc.settings.row_breaks, super::LAST_ROW)?).then_some(rows),
@@ -433,7 +433,7 @@ fn title_band(text: &str, rows: bool) -> Result<String, &'static str> {
 pub fn set_print_titles(session: Session, rows: &str, columns: &str) -> Result<(), String> {
     let rows = title_band(rows, true)?;
     let columns = title_band(columns, false)?;
-    let (_, doc, _) = session.local::<Preview>().document.get_untracked()
+    let (_, doc, _) = session.mounted::<Preview>().document.get_untracked()
         .ok_or("Open a print preview before changing Page Setup.")?;
     let patch = PageSettings { print_titles: Some(join_title_bands(&rows, &columns)), ..Default::default() };
     let unchanged = title_bands(&doc.print_titles) == [rows, columns];
@@ -452,7 +452,7 @@ fn current_margins(settings: &calc_skin::print::PageSettings) -> PageMargins {
 
 pub fn set_print_margins(session: Session, fields: [&str; 6]) -> Result<(), String> {
     let margins = print_margins(fields)?;
-    let preview = session.local::<Preview>();
+    let preview = session.mounted::<Preview>();
     // Keep an invalid edit in the form. Committing it first would leave
     // the worksheet without a printable page and close the preview.
     if preview.document.with_untracked(|current| current.as_ref().is_some_and(|(_, doc, _)| {
@@ -628,7 +628,7 @@ fn edit_preview(
     session: Session,
     change: impl FnOnce(&dna_kit::dialog::Target, Scope, &WorksheetPrint) -> Result<Option<(calc_skin::Batch, Scope)>, String>,
 ) -> Result<(), String> {
-    let preview = session.local::<Preview>();
+    let preview = session.mounted::<Preview>();
     let (stamp, doc, scope) = preview.document.get_untracked().ok_or("Open a print preview before changing Page Setup.")?;
     let key = doc.plan.pages.first().ok_or("There is nothing to print.")?.body.0;
     let sheet = Sheet(key.0, key.1);
@@ -663,11 +663,11 @@ fn edit_preview(
 
 /// Whether a print preview is on the stage.
 pub fn is_open(session: Session) -> bool {
-    session.local::<Preview>().document.with_untracked(Option::is_some)
+    session.mounted::<Preview>().document.with_untracked(Option::is_some)
 }
 
 pub fn cancel(session: Session) -> bool {
-    let preview = session.local::<Preview>();
+    let preview = session.mounted::<Preview>();
     preview
         .generation
         .update(|value| *value = value.wrapping_add(1));
@@ -1433,7 +1433,7 @@ fn margin_form(session: Session, current: PageMargins) -> impl IntoView {
 }
 
 pub fn mount(session: Session) -> impl IntoView {
-    let preview = session.local::<Preview>();
+    let preview = session.mounted::<Preview>();
     serve_macros(session, preview);
     on_cleanup(move || preview.finish(session, ServiceOutcome::Cancelled));
     move || {

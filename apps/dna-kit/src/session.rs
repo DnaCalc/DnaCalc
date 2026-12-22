@@ -84,7 +84,12 @@ impl DraftInsertion {
     }
 }
 
+mod mounts;
+pub use mounts::{CLOSE_COMPANION, CustomView, OPEN_COMPANION, OTHER, SHOW, Slot, show_command};
+pub(crate) use mounts::commands as mount_commands;
+
 struct Inner {
+    mounts: mounts::Mounts,
     owner: Option<Owner>,
     client: RefCell<Client>,
     send: Box<dyn Fn(Packet)>,
@@ -110,7 +115,7 @@ struct Inner {
     opening: RefCell<Option<OpeningEdit>>,
     notebook_profile: RefCell<Option<ViewId>>,
     passive_views: RefCell<Vec<ViewId>>,
-    layouts: RefCell<BTreeMap<ViewId, crate::view::ViewLayout>>,
+    layouts: RefCell<BTreeMap<ViewId, crate::view::Layout>>,
     block_cancels: RefCell<Vec<(String, fn(Session) -> bool)>>,
     after_commit: RefCell<Option<Box<dyn FnOnce(Stamp)>>>,
     type_ahead: TypeAhead,
@@ -137,6 +142,8 @@ struct TypeAhead {
     replaying: Cell<bool>,
     /// Some commands read their inputs asynchronously before starting an edit.
     reads: Cell<usize>,
+    /// How many of those the browser answers. It may never do so, or only after a person allows it.
+    browser_reads: Cell<usize>,
     generation: Cell<u64>,
 }
 
@@ -145,6 +152,7 @@ impl TypeAhead {
         self.pending.borrow_mut().clear();
         self.edit_frame.set(None);
         self.reads.set(0);
+        self.browser_reads.set(0);
         self.generation.set(self.generation.get().wrapping_add(1));
     }
 }
@@ -187,7 +195,11 @@ pub struct Session {
     surfaces: RwSignal<u64>,
     skin: RwSignal<(u64, Option<Box<SkinManifest>>)>,
     live_tree_approval: RwSignal<Option<(WorkbookId, dna_ext_sdk::InstalledExtension)>>,
+    /// The view that has the focus.
     view: RwSignal<ViewId>,
+    placed: mounts::Placed,
+    /// The mount this handle was given to. `None` everywhere else.
+    mount: Option<mounts::MountId>,
     /// What this window offers. `None` in a surface that follows no arrangement.
     arrangement: RwSignal<Option<WindowArrangement>>,
     tip_path: RwSignal<Option<&'static str>>,
@@ -218,6 +230,7 @@ impl Session {
     pub fn new(view: ViewId, send: impl Fn(Packet) + 'static) -> Self {
         let session = Self {
             inner: StoredValue::new_local(Rc::new(Inner {
+                mounts: mounts::Mounts::default(),
                 owner: Owner::current(),
                 client: RefCell::default(),
                 send: Box::new(send),
@@ -261,7 +274,9 @@ impl Session {
             surfaces: RwSignal::new(0),
             skin: RwSignal::new((0, None)),
             live_tree_approval: RwSignal::new(None),
+            placed: mounts::Placed::new(view.clone()),
             view: RwSignal::new(view),
+            mount: None,
             arrangement: RwSignal::new(None),
             tip_path: RwSignal::new(None),
         };
@@ -317,6 +332,7 @@ impl Session {
             let ticks = inner.ticks.borrow();
             changes.watches.iter().filter_map(|key| ticks.get(key).cloned()).collect()
         };
+        self.follow_book(&inner);
         self.choose_opening_view(&inner);
         if let Some(workbook) = inner.skin_workbook.get()
             && self.peek(Client::stamp).map(|stamp| stamp.workbook) != Some(workbook)
@@ -1306,6 +1322,20 @@ impl Session {
         }
     }
 
+    /// [`Self::before_next_input`] for an answer that comes from the browser. A view switch does not wait for it.
+    pub(crate) fn before_browser_read<T>(self, complete: impl FnOnce(T) + 'static) -> impl FnOnce(T) + 'static {
+        let inner = self.inner();
+        let generation = inner.type_ahead.generation.get();
+        inner.type_ahead.browser_reads.set(inner.type_ahead.browser_reads.get() + 1);
+        self.before_next_input(move |result| {
+            let input = &self.inner().type_ahead;
+            if input.generation.get() == generation {
+                input.browser_reads.set(input.browser_reads.get() - 1);
+            }
+            complete(result);
+        })
+    }
+
     /// An entry is on its way to the workbook, or a command still reads what it needs: the next keys
     /// wait in the type-ahead queue, whichever field has the focus.
     pub fn awaiting_input(self) -> bool {
@@ -1511,6 +1541,12 @@ impl Session {
         self.inner().blocks.borrow().mounts.get(id).cloned()
     }
 
+    /// Where the selection is in a mounted block.
+    pub fn located_in(self, part: &crate::view::PartContext, block: &str, selection: &Selection) -> crate::Located {
+        let locate = self.inner().blocks.borrow().locates.get(block).copied();
+        locate.map_or(crate::Located::Absent, |locate| locate(part, selection))
+    }
+
     /// Every problem that keeps the page from mounting here, with the path to each. It is the check the
     /// command line runs, with this window's blocks and its running command table.
     pub fn page_faults(self, page: &calc_skin::Page) -> Vec<dna_skin_runtime::blocks::Fault> {
@@ -1550,7 +1586,12 @@ impl Session {
         dna_skin_runtime::view::Installed {
             blocks: self.blocks(),
             commands: self.inner().commands.borrow().iter()
-                .filter(|spec| spec.about.scope != Scope::Skin)
+                .filter(|spec| match &spec.about.scope {
+                    Scope::Skin => false,
+                    // An installed view's own commands are that view's.
+                    Scope::Contribution(provider) => !provider.starts_with("custom."),
+                    Scope::BuiltIn => true,
+                })
                 .map(|spec| (spec.id.as_str().to_owned(), Args::from_schema(spec.about.args.schema())))
                 .collect(),
             panels: self.panel_ids(),
@@ -1566,17 +1607,20 @@ impl Session {
     // Views
 
     pub(crate) fn install_layout(self, view: ViewId, layout: crate::view::ViewLayout) {
-        self.inner().layouts.borrow_mut().insert(view, layout);
+        self.inner().layouts.borrow_mut().insert(view, layout.into());
     }
 
     /// The layout the view on stage declared. It follows the view.
-    pub fn layout(self) -> crate::view::ViewLayout {
+    pub fn layout(self) -> crate::view::Layout {
+        self.placed.companion.track();
         self.layout_of(&self.view())
     }
 
     /// The layout a view declared; a view that is not registered has placed nothing.
-    pub fn layout_of(self, view: &ViewId) -> crate::view::ViewLayout {
-        self.inner().layouts.borrow().get(view).copied().unwrap_or_default()
+    pub fn layout_of(self, view: &ViewId) -> crate::view::Layout {
+        self.inner().layouts.borrow().get(view).cloned()
+            .or_else(|| self.document_layout(view))
+            .unwrap_or_default()
     }
 
     pub(crate) fn install_block_cancels(self, cancels: Vec<(String, fn(Session) -> bool)>) {
@@ -1591,7 +1635,7 @@ impl Session {
     }
 
     fn stage_blocks(self, view: &ViewId) -> Vec<String> {
-        self.layout_of(view).stage.iter().map(|block| (*block).to_owned()).collect()
+        self.layout_of(view).stage.to_vec()
     }
 
     pub(crate) fn install_opening_views(self, views: Vec<Rc<dyn View>>) {
@@ -1637,7 +1681,7 @@ impl Session {
             opening.opened = Some(stamp.workbook);
             preferred.unwrap_or_else(|| self.first_view())
         };
-        self.show(selected);
+        self.show_now(selected);
     }
 
     /// The view a window opens on: none when its arrangement offers nothing that can open.
@@ -1651,12 +1695,15 @@ impl Session {
     pub(crate) fn follow_arrangement(self, now: WindowArrangement, withheld: BTreeMap<String, String>) {
         let first_time = self.arrangement.with_untracked(Option::is_none);
         self.inner().withheld.replace(withheld);
-        let stays = !first_time && now.offers(&self.view.get_untracked());
+        let stays = !first_time && now.offers(&self.placed.stage.get_untracked());
         if self.arrangement.with_untracked(|held| held.as_ref() != Some(&now)) {
             self.arrangement.set(Some(now));
         }
+        if self.placed.companion.with_untracked(|beside| beside.as_ref().is_some_and(|beside| !untrack(|| self.offers(beside)))) {
+            self.close_companion();
+        }
         if !stays {
-            self.show(self.first_view());
+            self.show_now(self.first_view());
         }
     }
 
@@ -1704,25 +1751,41 @@ impl Session {
         self.view.get()
     }
 
+    /// Puts a view on the stage, or gives the input to it where it already stands beside the stage. Keys that
+    /// wait for an entry to reach the workbook go first, in the view they were typed in; those that wait for
+    /// the browser's clipboard, which may never answer, are dropped with that read.
     pub fn show(self, view: ViewId) {
-        let previous = self.view.get_untracked();
-        if previous != view {
-            if !view.0.is_empty() && !untrack(|| self.offers(&view)) {
-                self.refuse(Refusal::Invalid { reason: format!("This window does not offer the view {}.", view.0) });
-                return;
-            }
-            self.tip_path.set(None);
-            self.inner().type_ahead.reset();
-            if self.notebook_profile(&previous) && self.edit().is_some() && matches!(self.seam(), Seam::Idle) {
-                self.cancel();
-            }
-            if self.peek(|client| client.extending_selection() || client.adding_selection() || client.end_mode()) {
-                self.update(Client::reset_navigation_flags);
-            }
-            self.view.set(view);
-            // A dialog acts on the view it was opened over.
-            crate::dialog::close(self);
+        if self.view.get_untracked() == view {
+            return;
         }
+        let inner = self.inner();
+        if inner.type_ahead.browser_reads.get() == 0 && !inner.type_ahead.pending.borrow().is_empty() {
+            self.after_input(move || self.show(view));
+            return;
+        }
+        self.show_now(view);
+    }
+
+    fn show_now(self, view: ViewId) {
+        if self.placed.companion.with_untracked(|beside| beside.as_ref() == Some(&view)) {
+            return self.focus_slot(Slot::Companion);
+        }
+        if self.view.get_untracked() == view {
+            return;
+        }
+        if !view.0.is_empty()
+            && let Err(reason) = self.may_show(&view)
+        {
+            self.refuse(Refusal::Invalid { reason });
+            return;
+        }
+        self.inner().type_ahead.reset();
+        self.leave_view();
+        self.placed.stage.set(view.clone());
+        self.placed.focus.set(Slot::Stage);
+        self.view.set(view);
+        // A dialog acts on the view it was opened over.
+        crate::dialog::close(self);
     }
 
     // Commands and keys
@@ -2302,7 +2365,7 @@ impl Session {
             Resolution::Text | Resolution::Unbound => {
                 let typed = (component.is_none() && focus == Focus::Stage
                     && matches!(context.mode, InputMode::Ready | InputMode::Enter)
-                    && !self.inner().passive_views.borrow().contains(&context.view))
+                    && !self.passive(&context))
                     .then(|| input.text())
                     .flatten()
                     .zip(self.peek(Client::active));
@@ -2338,7 +2401,7 @@ impl Session {
             return true;
         }
         let context = self.context();
-        if self.inner().passive_views.borrow().contains(&context.view) {
+        if self.passive(&context) {
             return false;
         }
         let Some(at) = self.peek(Client::active) else { return false };
@@ -2357,6 +2420,13 @@ impl Session {
             }
             _ => false,
         }
+    }
+
+    /// A view that takes no typed entry: one that says so, or a document that places no worksheet.
+    fn passive(self, context: &Context) -> bool {
+        let inner = self.inner();
+        inner.passive_views.borrow().contains(&context.view)
+            || context.view.0.starts_with("custom.") && !context.blocks.iter().any(|block| block == "grid")
     }
 
     pub(crate) fn disable_stage_entry(self, view: ViewId) {

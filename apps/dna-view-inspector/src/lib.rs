@@ -116,8 +116,8 @@ impl View for Inspector {
     fn spec(&self) -> ViewSpec {
         ViewSpec {
             id: ViewId(ID.into()),
-            title: "Inspector",
-            profile: "excel-365-win-en-us",
+            title: "Inspector".into(),
+            profile: "excel-365-win-en-us".into(),
         }
     }
 
