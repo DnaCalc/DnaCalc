@@ -605,6 +605,7 @@ None of the views below defines a custom host projection or wire message.
 - **Stores in view part:** Nothing (panes, zoom and sheet selection live in Excel's standard `<sheetViews>`).
 - **Writes:** Full `ModelChange` vocabulary.
 - **Fit:** Never declines a workbook.
+- **Form:** One declaration (`dna_kit::Composition`) registered with `Registry::compose`: the stage blocks it places, its keymap profile, ribbon groups, contributed commands, key tips command and panel. The kit draws it from the installed blocks. The crate depends on `dna-kit` alone and holds no renderer, element or handler; the `views` architecture check (`tools/xtask/src/arch/views.rs`) refuses anything else, and `Session::composition_faults` checks the declaration against the installed catalogue as it checks a view that came from a document.
 
 ### 7.2 Inspector (`dna-view-inspector`)
 - **Exports as dockable panels in every view AND arranges on the Inspector stage (`dna.page/1` bench):** `Details` (pinned peek), `Trace` (`Explain`, `Contributions`), `Dependencies` (`Deps`), `Issues` (`Issues` by root), `Calculation` (`CalcState`, `CalcEvents`, `Changes`), `Live` (`Sources` with user-local pause/record/replay that never pauses the underlying feed, Pro 21 `I01`), `Watch` (`Cells` over pinned anchors), `Overview` (`Census`, `Inventory`, `Structure`), `History` (`History`, `Proposals`) and `Notes` (`ViewPart` review notes, `D5`).
