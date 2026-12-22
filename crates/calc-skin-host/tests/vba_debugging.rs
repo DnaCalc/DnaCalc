@@ -41,7 +41,7 @@ fn window(level: MacroSecurity) -> (SkinHost, Rc<RefCell<HostSession>>) {
     let session = Rc::new(RefCell::new(session));
     let issued = runtime.adopt(session.clone());
     let host = SkinHost::attach(runtime, issued, false, HostProfile::new(HostKind::local())).unwrap();
-    host.start_desktop_macros(MacroPolicy::stored(level), calc_host_vba::FileOrigin::Local).unwrap();
+    host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, MacroPolicy::stored(level), calc_host_vba::FileOrigin::Local).unwrap();
     (host, session)
 }
 
