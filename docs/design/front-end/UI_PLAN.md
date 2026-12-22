@@ -1026,6 +1026,13 @@ fixture. Alt+Q resolves the same actions as the controls. Record missing leaves 
 
 **dc-wunvo** · Needs U0.24, U0.16
 
+*Built 2026-12-22:* `dna_kit::files` holds the one set of commands (`file.page`, `file.new`,
+`file.open`, `file.save`, `file.save-as`, `file.print`, `file.close`, `file.options`). A program
+or page passes what it can do in a `Carrier`. The File page is `dna-shell/workbook/file_page.rs`.
+A browser page cannot write to the file a workbook came from, so Save says so and Save As
+downloads a copy. New asks the host for an empty workbook (`BlankWorkbook`, contract 1.11). A page
+shows one workbook, so New, Open and Close replace it after the review of unsaved work.
+
 `dna-calc-preview/src/bin/dna-calc-preview-web.rs` registers `file.open`, `file.save` and
 `file.save-as` on desktop, and `file.download-copy` plus a browser input elsewhere.
 Unify the public command IDs with capability-specific adapters. Put New, Open, Save,

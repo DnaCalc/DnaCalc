@@ -1,0 +1,184 @@
+//! The workbook's file commands: New, Open, Save, Save As, Print, Close and Options, and the File page
+//! that lists them (UI_PLAN U2.04). Every window has the same commands. What carries them out differs:
+//! DNA Calc's own window has the program's dialogs and knows where the file is; a browser page has a
+//! file chooser and downloads, and can never write to the file a workbook came from.
+
+use crate::workbook_open::{self, Next};
+use crate::{Session, ViewCommand};
+use calc_skin::{Capability, Refusal};
+use leptos::prelude::*;
+use std::rc::Rc;
+
+/// Opens and closes the File page.
+pub const PAGE: &str = "file.page";
+pub const NEW: &str = "file.new";
+pub const OPEN: &str = "file.open";
+pub const SAVE: &str = "file.save";
+pub const SAVE_AS: &str = "file.save-as";
+pub const DOWNLOAD: &str = "file.download-copy";
+pub const PRINT: &str = "file.print";
+pub const CLOSE: &str = "file.close";
+pub const OPTIONS: &str = "file.options";
+
+/// The block that shows the printed pages, and the command that opens it for the sheet on show.
+const PREVIEW: &str = "print-preview";
+const PRINT_SHEET: &str = "classic.print-preview";
+/// What the program calls closing its window.
+const CLOSE_WINDOW: &str = "window.close";
+
+type Ask = Rc<dyn Fn(&'static str) -> Result<(), String>>;
+
+/// What carries out the file commands in this window.
+#[derive(Clone)]
+pub struct Carrier {
+    /// The program around the page, which takes a command by its name. `None` in a browser.
+    pub program: Option<Ask>,
+    /// Shows the browser's file chooser. Browsers allow it only while a key press or a click is handled.
+    pub choose: Rc<dyn Fn() -> Result<(), String>>,
+    /// Gives the person a file by its name and content.
+    pub download: Rc<dyn Fn(&str, &[u8]) -> Result<(), String>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Section {
+    Info,
+    Options,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Files {
+    page: RwSignal<Option<Section>>,
+    program: RwSignal<bool>,
+    carrier: StoredValue<Option<Carrier>, LocalStorage>,
+}
+
+/// Names what carries out this window's file commands. Until then they refuse.
+pub fn serve(session: Session, carrier: Carrier) {
+    let files = session.local::<Files>();
+    files.program.set(carrier.program.is_some());
+    files.carrier.set_value(Some(carrier));
+}
+
+fn carrier(session: Session) -> Result<Carrier, String> {
+    session.local::<Files>().carrier.get_value().ok_or_else(|| "This window has no files to open or save.".into())
+}
+
+/// Asks the program around the page, or says there is none.
+fn ask(session: Session, command: &'static str) -> Option<Result<(), String>> {
+    match carrier(session) {
+        Ok(carrier) => carrier.program.map(|program| program(command)),
+        Err(why) => Some(Err(why)),
+    }
+}
+
+/// The part of the File page on show, or `None` while it is closed.
+pub fn page(session: Session) -> Option<Section> {
+    session.local::<Files>().page.get()
+}
+
+/// Shows a part of the File page, or closes it.
+pub fn show(session: Session, section: Option<Section>) {
+    session.local::<Files>().page.set(section);
+}
+
+/// Whether DNA Calc's own window is around this page.
+pub fn in_program(session: Session) -> bool {
+    session.local::<Files>().program.get()
+}
+
+/// Why this window cannot do what `command` asks, in words for the person.
+pub fn limit(session: Session, command: &str) -> Option<String> {
+    let why = match command {
+        SAVE if !in_program(session) => {
+            "A browser page cannot write to the file a workbook came from. Save As downloads a copy."
+        }
+        PRINT if session.summary().is_some_and(|book| !book.capabilities.supported.contains(&Capability::Printing)) => {
+            "Printing is not allowed here."
+        }
+        PRINT if !session.layout().places(PREVIEW) => "This view cannot print. Go to a view that shows the worksheet.",
+        _ => return None,
+    };
+    Some(why.into())
+}
+
+/// What a command does here, where its name alone could be taken for more.
+pub fn detail(session: Session, command: &str) -> Option<&'static str> {
+    match command {
+        SAVE_AS if !in_program(session) => Some("Downloads a copy. The file you opened stays as it was."),
+        CLOSE if !in_program(session) => Some("An empty workbook takes its place."),
+        _ => None,
+    }
+}
+
+/// Opens an empty workbook in place of the one on show, with the same question about unsaved changes as Open.
+fn blank(session: Session, next: Next) {
+    session.blank_workbook(move |result| match result {
+        Ok((name, bytes)) => workbook_open::replace(session, next, name, bytes),
+        Err(reason) => session.refuse(reason),
+    });
+}
+
+fn download(session: Session) -> Result<(), String> {
+    let carrier = carrier(session)?;
+    session.save_copy(move |result| {
+        let saved = result
+            .and_then(|(name, bytes)| (carrier.download)(&name, &bytes).map(|()| name).map_err(Refusal::Transport));
+        match saved {
+            Ok(name) => session.say(format!("Downloaded {name}. The workbook on show still has its own name.")),
+            Err(reason) => session.refuse(reason),
+        }
+    });
+    Ok(())
+}
+
+fn run(session: Session, command: &'static str) -> Result<(), String> {
+    match command {
+        NEW => blank(session, Next::New),
+        OPEN => return ask(session, OPEN).unwrap_or_else(|| (carrier(session)?.choose)()),
+        SAVE => return ask(session, SAVE).unwrap_or(Ok(())),
+        SAVE_AS => return ask(session, SAVE_AS).unwrap_or_else(|| download(session)),
+        PRINT => return session.command(PRINT_SHEET).map_err(|error| session.command_error(&error)),
+        CLOSE => match ask(session, CLOSE_WINDOW) {
+            Some(asked) => return asked,
+            None => blank(session, Next::Closed),
+        },
+        _ => return download(session),
+    }
+    Ok(())
+}
+
+pub fn commands(session: Session) -> Vec<ViewCommand> {
+    let page = session.local::<Files>().page;
+    let mut commands = vec![
+        ViewCommand::global(PAGE, "File", &[], move |_| {
+            page.update(|page| *page = page.is_none().then_some(Section::Info));
+            Ok(())
+        })
+        .when("mode:ready"),
+        ViewCommand::global(OPTIONS, "Options", &[], move |_| {
+            page.set(Some(Section::Options));
+            Ok(())
+        })
+        .when("mode:ready"),
+    ];
+    let keys: [(&str, &str, &[&str]); 7] = [
+        (NEW, "New", &["Ctrl+N"]),
+        (OPEN, "Open", &["Ctrl+O"]),
+        (SAVE, "Save", &["Ctrl+S"]),
+        (SAVE_AS, "Save As", &["F12"]),
+        (DOWNLOAD, "Download a copy", &[]),
+        (PRINT, "Print", &[]),
+        (CLOSE, "Close", &["Ctrl+W"]),
+    ];
+    commands.extend(keys.into_iter().map(|(id, label, chords)| {
+        ViewCommand::global(id, label, chords, move |_| {
+            if let Some(why) = untrack(|| limit(session, id)) {
+                return Err(why);
+            }
+            page.set(None);
+            run(session, id)
+        })
+        .when("mode:ready")
+    }));
+    commands
+}

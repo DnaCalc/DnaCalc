@@ -4919,13 +4919,23 @@ fn save_after_rapid_font_shortcuts_includes_all_four_effects_and_precedes_undo()
         let session = page.session;
         let saved = std::rc::Rc::new(std::cell::RefCell::new(None));
         let capture = saved.clone();
-        session.install(vec![dna_kit::ViewCommand::global(command, "Save", &[], move |_| {
-            let capture = capture.clone();
-            session.save_copy(move |result| {
-                assert!(capture.replace(Some(result.unwrap().1)).is_none());
-            });
-            Ok(())
-        }).when("mode:ready")]);
+        // The program reads the workbook when it is asked; a page downloads it.
+        let taken = capture.clone();
+        dna_kit::files::serve(session, dna_kit::files::Carrier {
+            program: (command != "file.download-copy").then(|| std::rc::Rc::new(move |asked: &'static str| {
+                assert_eq!(asked, command);
+                let taken = taken.clone();
+                session.save_copy(move |result| {
+                    assert!(taken.replace(Some(result.unwrap().1)).is_none());
+                });
+                Ok(())
+            }) as std::rc::Rc<dyn Fn(&'static str) -> Result<(), String>>),
+            choose: std::rc::Rc::new(|| unreachable!("nothing is opened")),
+            download: std::rc::Rc::new(move |_, bytes| {
+                assert!(capture.replace(Some(bytes.to_vec())).is_none());
+                Ok(())
+            }),
+        });
         let at = page.at(5, 2);
         select(&page, (5, 2), (5, 2));
         let mut expected = format_of(&page, Area(at, at)).common;

@@ -8971,7 +8971,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-cell=B2]"),
             Action::Click("[data-dnacalc=chart-tab]"),
             Action::Wait(Check::Attr("[data-dnacalc=chart-tab]", "aria-current", "true")),
-            Action::Click("download-file"),
+            Action::Click("[data-command='file.page']"),
+            Action::Click("[data-dnacalc=file-page] [data-command='file.save-as']"),
             Action::UploadDownloadTo("ChartCopySource (copy).xlsx", "open-file"),
             Action::Wait(Check::Text("[class~='dna-book-title']", "ChartCopySource (copy).xlsx")),
             Action::Wait(Check::Js(
@@ -13298,7 +13299,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-cell=C1]", "aria-selected", "true")),
             Action::Click("[data-command='classic.merge-center']"),
             Action::Wait(Check::Absent("[data-cell=C1]")),
-            Action::Click("download-file"),
+            Action::Click("[data-command='file.page']"),
+            Action::Click("[data-dnacalc=file-page] [data-command='file.save-as']"),
             Action::UploadDownloadTo("Merged (copy).xlsx", "open-file"),
             Action::Wait(Check::Text("[data-dnacalc='close-workbook'] h2", "Close Merged.xlsx?")),
             Action::Click("[data-command='file.replace-workbook']"),
@@ -17501,7 +17503,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dialog='page-setup']")),
             Action::Wait(Check::Js("the print settings post one edit", "__dnaProbe().stamp.model === 1")),
-            Action::Click("download-file"),
+            Action::Click("[data-command='file.page']"),
+            Action::Click("[data-dnacalc=file-page] [data-command='file.save-as']"),
             Action::UploadDownloadTo("PageSetup (copy).xlsx", "open-file"),
             Action::Wait(Check::Text("[data-dnacalc='close-workbook'] h2", "Close PageSetup.xlsx?")),
             Action::Click("[data-command='file.replace-workbook']"),
@@ -18741,7 +18744,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-cell=B3]"),
             Action::Keys("grid", "\u{e03a}hw"),
             Action::Wait(Check::Rendered("[data-cell=B3] .dna-wrapped-text", true)),
-            Action::Click("download-file"),
+            Action::Click("[data-command='file.page']"),
+            Action::Click("[data-dnacalc=file-page] [data-command='file.save-as']"),
             Action::UploadDownloadTo("RowFit (copy).xlsx", "open-file"),
             Action::Wait(Check::Text("[data-dnacalc='close-workbook'] h2", "Close RowFit.xlsx?")),
             Action::Click("[data-command='file.replace-workbook']"),
@@ -20785,10 +20789,59 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=arrange-views]"),
         ],
     },
+    Case {
+        name: "The File page: New, Save As, open again, Print and Close by mouse and keys",
+        actions: &[
+            Action::ClearDownloads,
+            Action::Wait(Check::Absent("nav [data-dnacalc=open-file]")),
+            Action::Click("[data-command='file.page']"),
+            Action::Wait(Check::Js("New has the keyboard", "document.activeElement?.dataset.command === 'file.new'")),
+            Action::Wait(Check::Js("Save says why it cannot", "(() => { const save = document.querySelector('[data-dnacalc=file-page] [data-command=\"file.save\"]'); return save.disabled && save.textContent.includes('cannot write'); })()")),
+            Action::Click("[data-dnacalc=file-page] [data-command='file.new']"),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Js("an empty workbook opened", "/^Book[0-9]+$/.test(document.querySelector('.dna-book-title').textContent) && __dnaProbe().file === null && __dnaProbe().stamp.model === 0")),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "=6*7"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "42")),
+            // Closing asks, and Keep open keeps the edit.
+            Action::Keys("grid", "\u{e03a}f"),
+            Action::Wait(Check::Js("Alt F opens the page", "__dnaProbe().file?.section === 'info' && document.activeElement?.closest('[data-dnacalc=file-page]') !== null")),
+            Action::KeyChord("", "c"),
+            Action::Wait(Check::Text("[data-command='file.replace-workbook']", "Discard changes and close")),
+            Action::Click("[data-command='file.keep-open']"),
+            Action::Wait(Check::Text("[data-cell=B2]", "42")),
+            Action::Click("[data-command='file.page']"),
+            Action::Wait(Check::Js("New has the keyboard", "document.activeElement?.dataset.command === 'file.new'")),
+            // Save cannot be used, so the arrows pass it by.
+            Action::KeyChord("", "\u{e015}"),
+            Action::KeyChord("", "\u{e015}"),
+            Action::Wait(Check::Js("the arrows reach Save As", "document.activeElement?.dataset.command === 'file.save-as'")),
+            Action::KeyChord("", "\u{e007}"),
+            Action::Wait(Check::Js("the Strip names the copy", "/^Downloaded Book[0-9]+ .copy..xlsx/.test(__dnaProbe().notice)")),
+            Action::Click("[data-command='file.page']"),
+            Action::Click("[data-dnacalc=file-page] [data-command='file.print']"),
+            Action::Wait(Check::Attr("classic-print-preview", "role", "dialog")),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Wait(Check::Absent("classic-print-preview")),
+            Action::Click("[data-command='file.page']"),
+            Action::Click("[data-dnacalc=file-page] [data-command='file.options']"),
+            Action::Wait(Check::Attr("[data-dnacalc=file-page] [data-command='arrange.open']", "type", "button")),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Wait(Check::Js("Esc goes back to the sheet", "__dnaProbe().file === null && document.activeElement?.closest('main') !== null")),
+            Action::Click("[data-command='file.page']"),
+            Action::Click("[data-dnacalc=file-page] [data-command='file.close']"),
+            Action::Click("[data-command='file.replace-workbook']"),
+        ],
+        checks: &[
+            Check::Js("an empty workbook took its place", "/^Book[0-9]+$/.test(document.querySelector('.dna-book-title').textContent) && __dnaProbe().stamp.model === 0"),
+            Check::Text("[data-cell=B2]", ""),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 555;
+const DIALOG_CASES: usize = 556;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -25275,4 +25328,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("view-menu", 552),
     dialog_single_case("classic-ribbon-font-group", 553),
     dialog_single_case("arrange-views", 554),
+    dialog_single_case("file-page", 555),
 ];
