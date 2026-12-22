@@ -8,7 +8,7 @@
 
 use crate::{Connection, SkinHost, State, issue_incarnation};
 use calc_skin::{
-    Capability, Refusal, SURFACES, Service, SurfaceAnswer, SurfaceBody, SurfaceEnd, SurfaceFault, SurfaceId,
+    Capability, Prompt, PromptValue, Refusal, SURFACES, Service, SurfaceAnswer, SurfaceBody, SurfaceEnd, SurfaceFault, SurfaceId,
     SurfaceInput, SurfaceMessage, SurfaceOwner, SurfacePatch, SurfaceRequest,
 };
 use std::collections::{BTreeMap, VecDeque};
@@ -340,7 +340,20 @@ impl Connection {
         self.id
     }
 
-    pub(crate) fn answer_surface(&self, key: (SurfaceId, u64, u64), answer: SurfaceAnswer) -> Result<(), Refusal> {
+    pub(crate) fn answer_surface(&self, key: (SurfaceId, u64, u64), mut answer: SurfaceAnswer) -> Result<(), Refusal> {
+        if let SurfaceAnswer::Value(value @ PromptValue::Entry(_)) = &mut answer {
+            // Read before it is admitted, so that what the prompt does not take leaves it open.
+            let read = {
+                let state = self.host.borrow();
+                state.surfaces.open.get(&key.0).and_then(|open| match &open.request.body {
+                    SurfaceBody::Prompt(Prompt::ApplicationInput { type_mask, .. }) => {
+                        crate::application_input::read(&state.session(), value, *type_mask)
+                    }
+                    _ => None,
+                })
+            };
+            *value = read.ok_or(refused(key.0, SurfaceFault::WrongType))?;
+        }
         let settled = self.host.borrow_mut().surfaces.answer(self.id, key, answer)?;
         run(settled);
         Ok(())

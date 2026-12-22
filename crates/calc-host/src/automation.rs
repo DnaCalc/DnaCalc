@@ -31,6 +31,7 @@ use std::{
 const OWNER: &str = "dc-oxh8w";
 type Reply = Result<AutoValue, AutoError>;
 mod application;
+pub use application::qualified_address;
 mod books;
 mod scheduled;
 pub use calc_object_model::command_bars::{MenuItem as CommandBarMenuItem, PopupMenu as CommandBarPopupMenu};
@@ -74,6 +75,31 @@ mod sheet_copy;
 mod structure;
 mod value;
 
+/// The arguments of `Application.InputBox`. An argument the call omits is `None`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InputBoxQuestion {
+    pub prompt: String,
+    pub title: Option<String>,
+    /// The text the box opens with; a `Range` default is its address.
+    pub default: Option<String>,
+    /// Points from the left and top of the screen.
+    pub position: Option<(f64, f64)>,
+    /// The help file and context number.
+    pub help: Option<(String, i32)>,
+    /// `Type`: the sum of the kinds of value it accepts, 2 (text) when omitted.
+    pub type_mask: u16,
+}
+
+/// What `Application.InputBox` returns.
+#[derive(Clone, Debug)]
+pub enum InputBoxAnswer {
+    /// Cancel, which VBA gets as False.
+    Cancelled,
+    Value(AutoValue),
+    /// The address of the picked range, with its worksheet.
+    Range(String),
+}
+
 /// The application supplies access, never a copied value reader. `None` means no admitted
 /// worksheet invocation; `Some(Err(..))` must never fall back to the command route.
 pub trait AutomationHost: ApplicationHost {
@@ -112,6 +138,16 @@ pub trait AutomationHost: ApplicationHost {
             capability: calc_object_model::descriptor::Need::FileDialog,
             route: Some("DNA Calc desktop"),
             subject: "_Application.GetSaveAsFilename".into(),
+        })
+    }
+
+    /// Ask the person `Application.InputBox`'s question. An error that is not from the person (the
+    /// answer comes later, or nobody can be asked) reaches the caller.
+    fn input_box(&self, _question: &InputBoxQuestion) -> Result<InputBoxAnswer, AutoError> {
+        Err(AutoError::NotAvailableHere {
+            capability: calc_object_model::descriptor::Need::Dialog,
+            route: None,
+            subject: "_Application.InputBox".into(),
         })
     }
 

@@ -5,7 +5,7 @@
 //! once. The reply to the original request is queued when the run ends.
 
 use crate::{Connection, State};
-use calc_host::MacroHistory;
+use calc_host::{HostSession, MacroHistory};
 use calc_host::automation::PausableMacro;
 use calc_host_vba::{DialogHelp, DialogQuestion, DialogReply, MacroProgress, PausedMacro, WorkbookEvents};
 use calc_skin::{
@@ -28,6 +28,8 @@ pub(crate) struct MacroStart {
     pub procedure: String,
     pub history: Option<MacroHistory>,
     pub application: PausableMacro,
+    /// Whether the open prompt is `Application.InputBox`.
+    pub application_input: bool,
 }
 
 pub(crate) struct WaitingMacro {
@@ -79,11 +81,22 @@ fn prompt(question: DialogQuestion) -> Prompt {
             position: position.map(|(left, top)| PromptPosition { left, top }),
             help: help(topic),
         },
+        DialogQuestion::ApplicationInput { prompt, title, default, position, help: topic, type_mask } => {
+            Prompt::ApplicationInput {
+                title,
+                prompt,
+                default: default.map(PromptValue::Text),
+                position: position.map(|(left, top)| PromptPosition { left, top }),
+                help: help(topic),
+                type_mask,
+            }
+        }
     }
 }
 
-fn reply(answer: SurfaceAnswer) -> DialogReply {
+fn reply(session: &HostSession, application: bool, answer: SurfaceAnswer) -> DialogReply {
     match answer {
+        SurfaceAnswer::Value(value) if application => crate::application_input::reply(session, value),
         SurfaceAnswer::Button(button) => DialogReply::Button(button),
         SurfaceAnswer::Value(PromptValue::Text(text)) => DialogReply::Text(text),
         SurfaceAnswer::Cancelled => DialogReply::Cancelled,
@@ -106,6 +119,7 @@ impl State {
                     return Some((self.macro_receipt(&start.project, record, before), views));
                 }
                 MacroProgress::Waiting(question, paused) => {
+                    start.application_input = matches!(question, DialogQuestion::ApplicationInput { .. });
                     let state = start.state.clone();
                     let spec = SurfaceSpec {
                         connection: Some(start.connection),
@@ -158,7 +172,8 @@ fn resume(state: &Weak<RefCell<State>>, outcome: SurfaceOutcome) {
     let before = state.stamp();
     let (result, views) = match outcome {
         SurfaceOutcome::Answered(answer) => {
-            let progress = paused.answer(&mut state.session_mut(), reply(answer));
+            let reply = reply(&state.session(), start.application_input, answer);
+            let progress = paused.answer(&mut state.session_mut(), reply);
             match state.advance_macro(start, progress, before) {
                 Some((run, views)) => (Ok(run), views),
                 None => return,
