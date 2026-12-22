@@ -1317,14 +1317,17 @@ pub(super) fn load_sheet(
                     *slot = matches!(element.attribute(name), Some("0" | "false"));
                 }
                 sheet.load.protection = Some(super::FileProtection {
-                    algorithm: element.attribute("algorithmName").unwrap_or_default().to_owned(),
-                    hash: element.attribute("hashValue").unwrap_or_default().to_owned(),
-                    salt: element.attribute("saltValue").unwrap_or_default().to_owned(),
-                    spin_count: element.attribute("spinCount").and_then(|v| v.parse().ok()).unwrap_or(0),
-                    legacy_password: element.attribute("password").unwrap_or_default().to_owned(),
+                    password: crate::PasswordHash {
+                        algorithm: element.attribute("algorithmName").unwrap_or_default().to_owned(),
+                        hash: element.attribute("hashValue").unwrap_or_default().to_owned(),
+                        salt: element.attribute("saltValue").unwrap_or_default().to_owned(),
+                        spin_count: element.attribute("spinCount").and_then(|v| v.parse().ok()).unwrap_or(0),
+                        legacy: element.attribute("password").unwrap_or_default().to_owned(),
+                    },
                     objects: on("objects"),
                     scenarios: on("scenarios"),
                     allow,
+                    no_select: [on("selectLockedCells"), on("selectUnlockedCells")],
                 });
                 events.skip()?;
             }

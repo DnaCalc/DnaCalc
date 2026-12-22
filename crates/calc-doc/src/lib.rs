@@ -105,7 +105,9 @@ mod load;
 pub mod look;
 pub use load::pivot;
 mod opc;
+mod password;
 mod policy;
+mod office_ui;
 mod ribbon;
 mod save;
 mod session;
@@ -136,11 +138,13 @@ pub use load::{
     SheetView, SheetViewMode, SheetZooms, TextQueryTable, Threshold, Validation, load,
     load_preserving_sheet_ids,
 };
+pub use password::{BookProtection, PasswordHash};
 pub use opc::{
     CONTENT_TYPES_ENTRY, CONTENT_TYPES_NAMESPACE, ContentTypes, Package, Part,
     RELATIONSHIPS_NAMESPACE, Relationship, Relationships, TargetMode,
 };
 pub use policy::{OpenPolicy, PackageLimits};
+pub use office_ui::{CUSTOM_UI_2006, CUSTOM_UI_2009, OfficeUi, UiElement, UiId, UiPlace};
 pub use ribbon::{RibbonDocument, RibbonElement, RibbonKind};
 pub use save::file_form::{
     FileForm, FileFormError, file_form, file_form_with_links, file_form_with_lookup,

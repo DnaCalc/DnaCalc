@@ -1,6 +1,7 @@
 //! Classic's dialog families, each a fill of the one dialog frame.
 
 pub mod axis_size;
+pub mod colors;
 mod cell_read;
 pub mod conditional_formatting;
 mod create_names;
@@ -78,6 +79,8 @@ pub const FAMILIES: &[&Family] = &[
     &sheet_tabs::MOVE_COPY_FAMILY,
     &sheet_tabs::UNHIDE_FAMILY,
     &sheet_tabs::TAB_COLOR_FAMILY,
+    &colors::FILL,
+    &colors::FONT,
 ];
 
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands

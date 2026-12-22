@@ -1,0 +1,159 @@
+//! The workbook's theme colors as dialogs and menus offer them, and More Colors for the cells' fill and font.
+//!
+//! A chosen color travels as text: `RRGGBB`, or `theme:INDEX:TINT:RRGGBB`, whose digits are what it draws now.
+
+use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::{Live, Session};
+use calc_skin::{CellFormatting, FormatColor, ModelChange, PaletteColor, query};
+use dna_skin_runtime::client::Watch;
+use leptos::prelude::*;
+
+const COLOR: FieldId = "colors.color";
+
+/// The text of a color of the palette.
+pub fn value(color: &PaletteColor, rgb: &str) -> String {
+    match color {
+        PaletteColor::Theme { index, tint } => format!("theme:{index}:{tint}:{rgb}"),
+        PaletteColor::Rgb(rgb) => rgb.clone(),
+    }
+}
+
+/// The color of a text that [`value`] gave.
+pub fn parse(value: &str) -> Option<PaletteColor> {
+    if let Some(theme) = value.strip_prefix("theme:") {
+        let mut parts = theme.split(':');
+        return Some(PaletteColor::Theme { index: parts.next()?.parse().ok()?, tint: parts.next()?.parse().ok()? });
+    }
+    (value.len() == 6 && value.bytes().all(|byte| byte.is_ascii_hexdigit())).then(|| PaletteColor::Rgb(value.to_ascii_uppercase()))
+}
+
+/// The color of a cell format.
+pub fn format_color(value: &str) -> Option<FormatColor> {
+    match parse(value)? {
+        PaletteColor::Theme { index, tint } => Some(FormatColor::Theme { index, tint }),
+        PaletteColor::Rgb(digits) => {
+            let [_, red, green, blue] = u32::from_str_radix(&digits, 16).ok()?.to_be_bytes();
+            Some(FormatColor::Rgb([red, green, blue]))
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Reading(RwSignal<Option<Watch<query::PaletteOf>>>);
+
+/// Starts reading the theme for a dialog. [`end`] stops it.
+pub(super) fn begin(session: Session) {
+    end(session);
+    session.local::<Reading>().0.set(Some(session.watch(query::PaletteOf {})));
+}
+
+pub(super) fn end(session: Session) {
+    let reading = session.local::<Reading>().0;
+    if let Some(watch) = reading.get_untracked() {
+        session.unwatch(watch);
+    }
+    reading.set(None);
+}
+
+/// The theme colors for a [`Kind::Palette`], once the workbook has answered.
+pub(super) fn theme(session: Session) -> Live<Vec<Choice>> {
+    let Some(watch) = session.local::<Reading>().0.get() else { return Live::Idle };
+    match session.read(watch) {
+        Live::Ready(answer) => Live::Ready(answer.body.rows.into_iter().flatten()
+            .map(|swatch| Choice::new(value(&swatch.color, &swatch.rgb), swatch.name)).collect()),
+        Live::Refused(reason) => Live::Refused(reason),
+        Live::Idle => Live::Idle,
+        _ => Live::Loading,
+    }
+}
+
+fn poll(session: Session, _: &Target, state: &mut State) -> Live<()> {
+    match theme(session) {
+        Live::Ready(theme) => state.set_choices(COLOR, theme),
+        Live::Refused(reason) => return Live::Refused(reason),
+        Live::Idle => return Live::Idle,
+        _ => return Live::Loading,
+    }
+    state.settle();
+    Live::Ready(())
+}
+
+const fn family(id: &'static str, command: &'static str, label: &'static str, fill: bool) -> Family {
+    Family {
+        id,
+        command,
+        label,
+        chords: &[],
+        when: "mode:ready && writable",
+        target: Target::selection,
+        spec: if fill {
+            |_| spec("fill-colors", "Fill Color", "No Color")
+        } else {
+            |_| spec("font-colors", "Font Color", "Automatic")
+        },
+        begin: |session, _| begin(session),
+        poll,
+        end,
+        enabled: Family::always,
+        shown: Family::always,
+        changed: Family::unlinked,
+        press: Family::unlinked,
+        custom: Family::no_custom,
+        commit: if fill {
+            |state, target| commit(state, target, "Fill Color", |color| CellFormatting { fill_color: Some(color), ..Default::default() })
+        } else {
+            |state, target| commit(state, target, "Font Color", |color| CellFormatting { font_color: Some(color), ..Default::default() })
+        },
+        act: Family::no_act,
+        done: Family::no_done,
+        modal: true,
+    }
+}
+
+pub(super) static FILL: Family = family("fill-colors", "classic.fill-colors", "More Fill Colors", true);
+pub(super) static FONT: Family = family("font-colors", "classic.font-colors", "More Font Colors", false);
+
+fn spec(id: &'static str, title: &'static str, none: &'static str) -> Spec {
+    Spec {
+        id,
+        title,
+        accept: "OK",
+        tabs: vec![Tab {
+            id: "colors",
+            label: "Colors",
+            fields: vec![Field::new(COLOR, "Color", Kind::Palette { none, theme: Vec::new() })],
+        }],
+    }
+}
+
+fn commit(
+    state: &State, target: &Target, label: &'static str, format: fn(FormatColor) -> CellFormatting,
+) -> Result<Commit, String> {
+    let Some(chosen) = state.choice(COLOR).filter(|_| state.changed(COLOR)) else { return Ok(Commit::Nothing) };
+    let color = match chosen {
+        "none" => FormatColor::Automatic,
+        chosen => format_color(chosen).ok_or("Choose a color.")?,
+    };
+    Ok(Commit::Edit(target.batch(label, ModelChange::FormatCells {
+        areas: target.areas.clone(),
+        format: Box::new(format(color)),
+    })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_coi23__a_color_of_the_palette_keeps_its_place_in_the_theme() {
+        let accent = PaletteColor::Theme { index: 4, tint: -8191 };
+        assert_eq!(value(&accent, "0F4761"), "theme:4:-8191:0F4761");
+        assert_eq!(parse("theme:4:-8191:0F4761"), Some(accent));
+        assert_eq!(format_color("theme:4:-8191:0F4761"), Some(FormatColor::Theme { index: 4, tint: -8191 }));
+        assert_eq!(format_color("ff8000"), Some(FormatColor::Rgb([255, 128, 0])));
+        for wrong in ["", "ff80", "ff80zz", "theme:4", "theme:x:0:FFFFFF", "automatic"] {
+            assert_eq!(parse(wrong), None, "{wrong}");
+        }
+    }
+}

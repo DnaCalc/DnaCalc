@@ -290,6 +290,16 @@ fn filter_value_text(value: &ProjectedValue) -> Result<String, String> {
 
 /// Prepares Reapply for the table that holds `at`, or else for the worksheet's AutoFilter.
 pub fn prepare_filter_reapply(host: &HostState, at: CellKey) -> Result<Vec<CellEdit>, String> {
+    prepare_filter_at(host, at, FilterChange::Reapply, "reapply")
+}
+
+/// Prepares Clear for the table that holds `at`, or else for the worksheet's AutoFilter: the criteria go, the
+/// filter stays.
+pub fn prepare_filter_clear(host: &HostState, at: CellKey) -> Result<Vec<CellEdit>, String> {
+    prepare_filter_at(host, at, FilterChange::Clear, "clear")
+}
+
+fn prepare_filter_at(host: &HostState, at: CellKey, change: FilterChange, verb: &str) -> Result<Vec<CellEdit>, String> {
     let sheet = at.sheet();
     if host.model().sheet_by_id(sheet).is_none() {
         return Err("The worksheet is unavailable".into());
@@ -301,12 +311,12 @@ pub fn prepare_filter_reapply(host: &HostState, at: CellKey) -> Result<Vec<CellE
         .iter()
         .find(|table| table.filter.is_some() && table.area.contains(at))
     {
-        return prepare_for(host, sheet, revision, Some(&table.part), FilterChange::Reapply);
+        return prepare_for(host, sheet, revision, Some(&table.part), change);
     }
     if definitions.auto_filter(sheet).is_none() {
-        return Err("There is no filter on this worksheet to reapply".into());
+        return Err(format!("There is no filter on this worksheet to {verb}"));
     }
-    prepare(host, sheet, revision, FilterChange::Reapply)
+    prepare(host, sheet, revision, change)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1201,6 +1211,20 @@ fn collect_filter_values(
         blank,
         has_blank,
     })
+}
+
+/// Whether the cell's own font is bold, without its conditional formats.
+pub(crate) fn is_bold(host: &HostState, at: CellKey) -> bool {
+    let table = host.styles();
+    let format = table.cell_formats.get(host.cell_style(at) as usize);
+    let parent = format
+        .and_then(|format| format.xf_id)
+        .and_then(|index| table.cell_style_formats.get(index as usize));
+    format
+        .and_then(|format| format.font_id)
+        .or_else(|| parent.and_then(|parent| parent.font_id))
+        .and_then(|index| table.fonts.get(index as usize))
+        .is_some_and(|font| font.bold)
 }
 
 fn effective_filter_color(

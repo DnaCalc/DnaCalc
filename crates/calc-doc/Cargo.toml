@@ -12,7 +12,7 @@ description = "The package for the CalcDoc codec: reading, writing and preservin
 portability = "portable"
 
 [dependencies]
-sha2 = "=0.10.9"
+sha2 = { version = "=0.10.9", features = ["compress"] }
 calc-catalogue = { path = "../calc-catalogue" }
 calc-doc-model = { path = "../calc-doc-model" }
 # The VBA project container (compound file, MS-OVBA, source-only project writer), read and written

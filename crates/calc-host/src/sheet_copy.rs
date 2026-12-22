@@ -468,7 +468,7 @@ pub(crate) fn finish(session: &mut crate::HostSession, copy: &SheetCopy) {
         return;
     }
     host.copy_sheet_view(copy.source, copy.sheet);
-    if let Some(protection) = host.protection_for_copy(copy.source) {
+    if let Some(protection) = host.held_protection(copy.source) {
         host.sheet_protection_saves.insert(copy.sheet, Some(protection));
     }
     session.remember_selection(copy.sheet, copy.selection.clone());

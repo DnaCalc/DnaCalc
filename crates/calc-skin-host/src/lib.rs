@@ -10,6 +10,7 @@ mod find;
 mod special_cells;
 mod comparison;
 mod contributions;
+mod customization;
 mod custom_geometry;
 mod dependencies;
 mod drawn;
@@ -790,12 +791,13 @@ impl SkinHost {
                 macro_review: Default::default(),
                 macro_views: Vec::new(),
                 macro_ended: false,
+                customization: None,
             }),
         }
     }
 
     /// Whether the workbook still has pending calculation slices to advance.
-    /// None is due while a macro waits at a prompt.
+    /// None is due while a macro waits at a prompt or for a time.
     pub fn has_pending_calculation(&self) -> bool {
         let state = self.state.borrow();
         !state.runtime.macro_waits() && state.session().has_pending_calculation()
@@ -846,14 +848,19 @@ impl SkinHost {
         }
     }
 
-    /// Publish due values through the workbook's ordinary sequenced RTD input.
+    /// Publish due values through the workbook's ordinary sequenced RTD input, and go on with a macro whose
+    /// `Application.Wait` is over. Whether the page has news of either.
     pub fn advance_model_clock(&self, elapsed: std::time::Duration) -> bool {
+        let resumed = waiting_macro::resume_due(&self.state);
+        if resumed {
+            self.show_waiting_prompt();
+        }
         let mut state = self.state.borrow_mut();
         let Some(clock) = state.clock.as_ref().filter(|_| !state.runtime.macro_waits()) else {
-            return false;
+            return resumed;
         };
         let updates = clock.advance(elapsed, !state.session().has_unfinished_calculation());
-        let mut changed = false;
+        let mut changed = resumed;
         for update in updates {
             changed |= state.session_mut().update_rtd(
                 update.topic, update.lease, update.sequence, update.value,
@@ -941,6 +948,8 @@ struct Local {
     macro_review: macros::PendingReview,
     macro_views: Vec<ViewRequest>,
     macro_ended: bool,
+    /// The ribbon settings file this connection read or wrote last.
+    customization: Option<customization::Kept>,
 }
 
 struct CopiedCells {
@@ -991,7 +1000,10 @@ pub struct Connection {
 impl Drop for Connection {
     /// A connection that is gone can answer nothing: whoever waits on one of its surfaces is told once.
     fn drop(&mut self) {
-        let settled = self.host.try_borrow_mut().map(|mut state| state.surfaces.detach(self.id)).unwrap_or_default();
+        let settled = self.host.try_borrow_mut().map(|mut state| {
+            state.client_left(self.id);
+            state.surfaces.detach(self.id)
+        }).unwrap_or_default();
         surfaces::run(settled);
     }
 }
@@ -1018,7 +1030,7 @@ impl Connection {
 
     fn check_write(&self, state: &State) -> Result<(), Refusal> {
         if state.runtime.macro_waits() {
-            Err(Self::macro_waits())
+            Err(state.macro_waits())
         } else if state.read_only {
             Err(Refusal::ReadOnly)
         } else if matches!(self.policy, WritePolicy::Look | WritePolicy::Propose) {
@@ -1962,7 +1974,11 @@ impl Connection {
     /// the connection can do. A refused Hello leaves the connection without an agreement.
     fn hello(&self, major: u32, minor: u32, features: &[String]) -> Result<WorkbookReply, Refusal> {
         *self.agreement.borrow_mut() = None;
-        drop(self.macro_replies(&mut self.host.borrow_mut()));
+        {
+            let mut state = self.host.borrow_mut();
+            state.client_left(self.id);
+            drop(self.macro_replies(&mut state));
+        }
         let agreement = match self.offer.agree(major, minor, features) {
             Ok(agreement) => agreement,
             Err(reason) => {
@@ -2059,7 +2075,7 @@ impl Connection {
             let held = entered.is_ok()
                 && !Self::passes_waiting_macro(&packet.envelope.message)
                 && self.host.borrow().runtime.macro_waits();
-            if held { Err(Self::macro_waits()) } else { Ok(()) }
+            if held { Err(self.host.borrow().macro_waits()) } else { Ok(()) }
         });
         if entered.is_ok() && gate.is_ok() && self.acts(&packet.envelope.message) {
             self.host.borrow().focus_scope();
@@ -2083,6 +2099,24 @@ impl Connection {
             }
             (Message::WorkbookRequest(WorkbookRequest::BlankWorkbook), None) => {
                 self.blank_workbook().map(|(name, bytes)| (WorkbookReply::SaveCopy { name }, Some(bytes)))
+            }
+            (Message::WorkbookRequest(WorkbookRequest::ReadCustomization { format: _ }), Some(bytes)) => {
+                // A refused file leaves the one kept before as it was.
+                customization::read(&bytes).map(|(kept, said)| {
+                    self.local.borrow_mut().customization = Some(kept);
+                    (WorkbookReply::Customization(said), None)
+                })
+            }
+            (Message::WorkbookRequest(WorkbookRequest::WriteCustomization { base, edits, format }), None) => {
+                let mut local = self.local.borrow_mut();
+                match local.customization.as_ref() {
+                    None => Err(invalid("No settings file has been read on this connection")),
+                    Some(kept) => customization::write(kept, &base, &edits).map(|(kept, bytes)| {
+                        let revision = kept.revision.clone();
+                        local.customization = Some(kept);
+                        (WorkbookReply::CustomizationFile { name: format.file_name().to_owned(), revision }, Some(bytes))
+                    }),
+                }
             }
             (Message::WorkbookRequest(WorkbookRequest::Run(Operation::RunMacro { approval })), None) if later => {
                 let run = self.run_macro(&mut self.host.borrow_mut(), approval, Some(request));
@@ -2417,6 +2451,8 @@ impl Connection {
             WorkbookRequest::Open { .. } => return Err(invalid("The workbook file is missing")),
             WorkbookRequest::GrantFile { .. } => return Err(invalid("A granted file needs a binary carrier")),
             WorkbookRequest::BlankWorkbook => return Err(invalid("A new workbook needs a binary carrier")),
+            WorkbookRequest::ReadCustomization { .. } => return Err(invalid("The settings file is missing")),
+            WorkbookRequest::WriteCustomization { .. } => return Err(invalid("A settings file needs a binary carrier")),
             WorkbookRequest::SaveCopy { .. } => return Err(invalid("A workbook copy needs a binary carrier")),
             WorkbookRequest::Ask { query, budget } => {
                 WorkbookReply::Answer(self.ask(query, budget)?)

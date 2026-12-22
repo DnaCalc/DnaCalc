@@ -158,7 +158,7 @@ impl SheetViewOverride {
 pub struct HostState {
     /// Identifies this open host for revision-bound prepared commands.
     pub(crate) command_scope: u64,
-    skin_view: u64,
+    pub(crate) skin_view: u64,
     pub(crate) skin_calc: u64,
     pub(crate) sheet_ids: IdAllocator<SheetId>,
     pub(crate) sheet_identities: std::collections::BTreeMap<calc_doc_model::SheetKey, SheetId>,
@@ -267,7 +267,9 @@ pub struct HostState {
     sheet_view_overrides: std::cell::RefCell<crate::runtime::window_table::ViewCell>,
     /// Sheet protection a macro set (`Some`) or removed (`None`), saved as `sheetProtection` (dc-9b7zd).
     pub(crate) sheet_protection_saves:
-        std::collections::BTreeMap<SheetId, Option<crate::automation::ProtectionSave>>,
+        std::collections::BTreeMap<SheetId, Option<crate::sheet_protection::HeldProtection>>,
+    /// Structure protection set (`Some(Some(..))`) or removed (`Some(None)`) since the file was opened.
+    pub(crate) book_protection: Option<Option<calc_doc::BookProtection>>,
     /// Who the edit under way comes from (dc-l74t0): a program inside an object-model write, else a person.
     pub(crate) editor: crate::Editor,
     /// `Workbook.DisplayDrawingObjects` as set since the file was opened, saved as `showObjects`.
@@ -529,6 +531,7 @@ impl HostState {
         let Some((register, book)) = self.open_books.borrow().clone() else {
             return;
         };
+        register.set_worksheets(book, self.worksheet_count());
         let generation = register.generation();
         if self.provided_generation == Some(generation) {
             return;
@@ -568,7 +571,19 @@ impl HostState {
         full_name: &str,
     ) {
         register.publish(book, full_name, self.project_functions.as_ref());
+        register.set_worksheets(book, self.worksheet_count());
         *self.open_books.borrow_mut() = Some((register, book));
+    }
+
+    fn worksheet_count(&self) -> u32 {
+        let worksheets = self.model.sheets().iter().filter(|sheet| sheet.kind() == SheetKind::Worksheet);
+        u32::try_from(worksheets.count()).unwrap_or(u32::MAX)
+    }
+
+    /// The worksheets of this workbook and, as each last published them, of the others open in the runtime.
+    pub(crate) fn open_worksheets(&self) -> u32 {
+        let others = self.open_books.borrow().as_ref().map_or(0, |(register, book)| register.other_worksheets(*book));
+        self.worksheet_count() + others
     }
 
     /// Publish this workbook's own VBA project to the other open workbooks under `full_name`
@@ -769,6 +784,7 @@ impl HostState {
             application: Some(crate::facts::excel_application()),
             sheet_view_overrides: Default::default(),
             sheet_protection_saves: std::collections::BTreeMap::new(),
+            book_protection: None,
             editor: crate::Editor::Person,
             display_objects: None,
             vba_project: None,
@@ -797,6 +813,7 @@ impl HostState {
         ));
         host.sheet_view_overrides = std::cell::RefCell::new(std::rc::Rc::new(std::cell::RefCell::new(self.overrides().borrow().clone())));
         host.sheet_protection_saves = self.sheet_protection_saves.clone();
+        host.book_protection = self.book_protection.clone();
         host.display_objects = self.display_objects;
         host.vba_project = self.vba_project.clone();
         host

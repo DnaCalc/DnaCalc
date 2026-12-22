@@ -1,4 +1,4 @@
-//! The Clear menu's commands besides Clear Contents, and Clear Rules.
+//! The Clear menu's commands besides Clear Contents, Clear Rules and Clear in Sort & Filter.
 
 use calc_skin::grid::Sheet;
 use calc_skin::{ClearWhat, ModelChange};
@@ -23,6 +23,12 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         clear("grid.clear-hyperlinks", "Clear Hyperlinks", ClearWhat::Links),
         clear("grid.remove-hyperlinks", "Remove Hyperlinks", ClearWhat::LinksAndFormats),
         clear("grid.clear-rules", "Clear Rules from Selected Cells", ClearWhat::ConditionalRules),
+        ViewCommand::new(view, "grid.clear-filter", "Clear Filter", &[], move |_| {
+            let (stamp, at) = session.stamp().zip(session.active()).ok_or("Select a worksheet cell.")?;
+            session.submit(model_batch(stamp, "Clear Filter", ModelChange::ClearFilter { at }));
+            Ok(())
+        })
+        .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.clear-sheet-rules", "Clear Rules from Entire Sheet", &[], move |_| {
             let (stamp, at) = session.stamp().zip(session.active()).ok_or("Open a worksheet first.")?;
             // Keeping none of the rules removes them all.

@@ -324,7 +324,7 @@ fn s_number(site: &Site<'_>, n: f64) -> Step<CalcValue> {
 
 /// INFO (dc-uar). The type is matched without regard to case and is not trimmed. Measured in
 /// Excel 16.0.20527 through COM, 2026-10-29: `directory` is the current folder; `numfile` the
-/// number of worksheets (a hidden one counts, a chart sheet does not); `origin` `$A:` and the
+/// number of worksheets in all open workbooks (a hidden one counts, a chart sheet does not); `origin` `$A:` and the
 /// top left cell of the calling sheet's window (`$A:$C$5` for a sheet saved scrolled to C5);
 /// `osversion`, `release` and `system` the application's facts (`Windows (64-bit) NT 10.00`,
 /// `16.0`, `pcdos`); `recalc` `Automatic` or `Manual` (automatic except tables gives
@@ -338,10 +338,13 @@ fn info(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
     };
     match kind.as_str() {
         "memavail" | "memused" | "totmem" => fail(WorksheetErrorCode::NA),
-        "numfile" => match sv.host().and_then(|host| host.sheet_count()) {
-            Some(count) => site.number(f64::from(count)),
-            None => Err(site.not_modelled(Some(0))),
-        },
+        "numfile" => {
+            let open = sv.host().and_then(|host| host.workbook_facts()).and_then(|facts| facts.open_worksheets());
+            match open.or_else(|| sv.host()?.sheet_count()) {
+                Some(count) => site.number(f64::from(count)),
+                None => Err(site.not_modelled(Some(0))),
+            }
+        }
         "origin" => {
             let sheet = sv
                 .host()

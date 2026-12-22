@@ -68,7 +68,7 @@ pub enum RibbonKind {
 }
 
 impl RibbonKind {
-    fn parse(name: &str) -> Option<Self> {
+    pub(crate) fn parse(name: &str) -> Option<Self> {
         Some(match name {
             "ribbon" => Self::Ribbon,
             "qat" => Self::QuickAccessToolbar,

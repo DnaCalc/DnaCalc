@@ -7848,22 +7848,25 @@ fn host_provisions_are_checked_before_authority() {
     );
 }
 
-/// dc-6jmhe: the macro waits for the answer without holding the worker's thread, so a page can show the box. Wait holds it.
+/// dc-6jmhe, dc-hgdyh: the macro waits for the answer, or for the time, without holding the worker's thread. The host of
+/// such macros provides both needs; without it a worker refuses them.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn a_browser_worker_with_a_page_can_show_the_applications_input_box() {
+fn a_browser_worker_with_a_page_can_show_the_applications_input_box_and_wait() {
     use calc_host::portability::{HostProfile, Need, Provision};
     use calc_object_model::Descriptor;
     use calc_object_model::policy::check_availability;
 
-    let profile = HostProfile::WEB_WASM.with_provision(Need::Dialog, Provision::Host);
+    let page = HostProfile::WEB_WASM.with_provision(Need::Dialog, Provision::Host).with_provision(Need::Block, Provision::Host);
     let descriptor = Descriptor::get();
     let application = descriptor.default_interface(descriptor.id("Application").unwrap());
-    let refused = |member: &str| {
+    let refused = |profile: &HostProfile, member: &str| {
         let member = descriptor.member(application, member, InvokeKind::Method).unwrap();
         check_availability(&member.needs, |need| profile.provision(need)).err().map(|refused| refused.capability)
     };
-    assert_eq!((refused("InputBox"), refused("Wait")), (None, Some(Need::Block)));
+    assert_eq!((refused(&page, "InputBox"), refused(&page, "Wait")), (None, None));
+    let alone = HostProfile::WEB_WASM;
+    assert_eq!((refused(&alone, "InputBox"), refused(&alone, "Wait")), (Some(Need::Dialog), Some(Need::Block)));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -21356,6 +21359,35 @@ fn dc_9b7zd__protect_floating_point_password_and_numeric_unprotect() {
         assert!(protected());
         call("Unprotect", vec![AutoValue::text(text)]).unwrap();
         assert!(!protected());
+    }
+}
+
+/// Workbook.Protect and Unprotect (dc-7z17s): the structure is locked, and a password is asked for.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_7z17s__workbook_protect_locks_the_structure() {
+    let (_, model, _) = blank_report();
+    let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
+    let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    let call = |name: &str, args: Vec<AutoValue>| invoke_kind(&model, &book, name, InvokeKind::Method, args);
+    let locked = || matches!(invoke(&model, &book, "ProtectStructure", vec![]).unwrap(), AutoValue::Bool(true));
+    call("Protect", vec![AutoValue::text("abc"), AutoValue::Bool(true)]).unwrap();
+    assert!(locked());
+    let rename = |name: &str| invoke_kind(&model, &sheet, "Name", InvokeKind::Put, vec![AutoValue::text(name)]);
+    rename("Other").unwrap_err();
+    for wrong in [AutoValue::text("ABC"), AutoValue::I4(1), AutoValue::Empty] {
+        assert!(matches!(call("Unprotect", vec![wrong]), Err(AutoError::Excel { .. })));
+        assert!(locked());
+    }
+    assert!(matches!(call("Unprotect", vec![]), Err(AutoError::NotModelled { .. })));
+    call("Protect", vec![AutoValue::text("xyz"), AutoValue::Bool(true)]).unwrap();
+    call("Unprotect", vec![AutoValue::text("abc")]).unwrap();
+    assert!(!locked());
+    rename("Other").unwrap();
+    // Without Structure it switches, also over a password.
+    for on in [true, false] {
+        call("Protect", vec![AutoValue::text("abc")]).unwrap();
+        assert_eq!(locked(), on);
     }
 }
 

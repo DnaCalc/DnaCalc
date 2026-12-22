@@ -258,7 +258,7 @@ mod tests {
         let mut registry = Registry::default();
         install_blocks(&mut registry);
         let blocks: Blocks = registry.blocks();
-        assert_eq!(blocks.iter().count(), 21);
+        assert_eq!(blocks.iter().count(), 23);
         for spec in block_specs() {
             let page: calc_skin::Page = serde_json::from_value(json!({
                 "schema": "dna.page/1", "title": "T", "root": spec.example
