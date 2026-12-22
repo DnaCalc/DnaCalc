@@ -924,6 +924,9 @@ impl Form {
                 self.flush()?;
                 Ok(Variant::empty())
             }
+            // CalcVBA asks for this on the first use of an unloaded form, and for VBA's Load
+            // statement. The form was loaded above.
+            ("load", Method, []) => Ok(Variant::empty()),
             ("show", Method, _) => self.show(args, context),
             (n, Method, []) if n == UNLOAD_MEMBER.to_ascii_lowercase() => {
                 self.unload(1, context)?;
