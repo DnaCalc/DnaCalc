@@ -3,8 +3,8 @@
 
 use calc_skin::grid::Sheet;
 use calc_skin::{
-    CellFormatFacts, CellFormatting, FormatColor, HorizontalAlignment, ModelChange, Operation, TextOrientation, UnderlineStyle,
-    VerticalAlignment,
+    CellFormatFacts, CellFormatting, ConditionalLook, ConditionalTest, FormatColor, HorizontalAlignment, ICON_SETS, ModelChange,
+    NewConditionalRule, Operation, TextOrientation, UnderlineStyle, VerticalAlignment,
 };
 use dna_kit::commands::{Args, StateBinding};
 use dna_kit::dialogs::format_cells;
@@ -130,6 +130,23 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         }))
         .args(Args::Schema(json!({ "type": "string" })))
         .state(StateBinding::NumberFormat(None)),
+        edits(ViewCommand::new(view, "grid.icon-set", "Icon Set", &[], move |invocation| {
+            let wanted = invocation.args.as_str().unwrap_or_default();
+            let areas = selected_areas(session);
+            let (stamp, at) = session.stamp().zip(session.active()).filter(|_| !areas.is_empty())
+                .ok_or("Select worksheet cells to format.")?;
+            let rule = NewConditionalRule {
+                areas,
+                test: ConditionalTest::IconSet { set: wanted.into(), reverse: false, icon_only: false },
+                fill_rgb: None,
+                look: ConditionalLook::default(),
+                stop_if_true: false,
+            };
+            let change = ModelChange::AddConditionalRule { sheet: Sheet(at.0, at.1), rule: Box::new(rule) };
+            session.submit(model_batch(stamp, "Icon Sets", change));
+            Ok(())
+        }))
+        .args(Args::Schema(json!({ "type": "string", "enum": ICON_SETS.map(|(name, _)| name) }))),
         indent("grid.increase-indent", "Increase Indent", true),
         indent("grid.decrease-indent", "Decrease Indent", false),
         step("grid.increase-decimal", "Increase Decimal", |_, facts| decimals(facts, true)),

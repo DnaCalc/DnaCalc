@@ -13,7 +13,7 @@
 //! Nothing here computes the formula's value; it lays a look over a value that was calculated.
 
 use crate::session::{InputValue, Session};
-use calc_doc::look::{self, Appearance, Applied, CellLook, LookColor, RuleStats};
+use calc_doc::look::{self, Appearance, Applied, CellLook, LookColor, LookUnderline, RuleStats};
 use calc_doc::model::StyleColor;
 use calc_doc::{ColorScale, ConditionalRule, DataBar, IconSet, Threshold};
 use calc_func::value::{CalcArray, CalcValue, CellKey, CoreRef};
@@ -738,7 +738,7 @@ impl CfRuleSpec {
             font_color: self.look_color(&self.font_color),
             bold: self.bold.then_some(true),
             italic: self.italic.then_some(true),
-            underline: self.underline.then_some(true),
+            underline: self.underline.then_some(LookUnderline::Single),
             strike: self.strike.then_some(true),
             number_format: (!self.number_format.trim().is_empty())
                 .then(|| self.number_format.trim().to_owned()),
@@ -772,7 +772,7 @@ impl CfRuleSpec {
             font_color: hex(&appearance.font_color),
             bold: appearance.bold == Some(true),
             italic: appearance.italic == Some(true),
-            underline: appearance.underline == Some(true),
+            underline: appearance.underline.is_some_and(|line| line != LookUnderline::None),
             strike: appearance.strike == Some(true),
             number_format: appearance.number_format.clone(),
         };
@@ -1452,7 +1452,7 @@ impl LookWire {
             color: rgb(&look.font_color),
             bold: look.bold.unwrap_or(false),
             italic: look.italic.unwrap_or(false),
-            underline: look.underline.unwrap_or(false),
+            underline: look.underline.is_some_and(|line| line != LookUnderline::None),
             strike: look.strike.unwrap_or(false),
             text,
             ..LookWire::default()

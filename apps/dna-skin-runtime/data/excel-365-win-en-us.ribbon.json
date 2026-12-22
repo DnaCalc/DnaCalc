@@ -267,6 +267,20 @@
    "kind": "button",
    "command": "grid.clear-sheet-rules"
   },
+  "ConditionalFormattingColorScalesGallery": {
+   "kind": "menu"
+  },
+  "ConditionalFormattingColorScalesMore": {
+   "kind": "button",
+   "command": "classic.conditional-new-rule"
+  },
+  "ConditionalFormattingDataBarsGallery": {
+   "kind": "menu"
+  },
+  "ConditionalFormattingDataBarsMoreOptions": {
+   "kind": "button",
+   "command": "classic.conditional-new-rule"
+  },
   "ConditionalFormattingHighlightBetween": {
    "kind": "button",
    "command": "classic.highlight-between"
@@ -301,6 +315,13 @@
   "ConditionalFormattingHighlightTextContaining": {
    "kind": "button",
    "command": "classic.highlight-text"
+  },
+  "ConditionalFormattingIconSetsGallery": {
+   "kind": "menu"
+  },
+  "ConditionalFormattingIconSetsMore": {
+   "kind": "button",
+   "command": "classic.conditional-new-rule"
   },
   "ConditionalFormattingMenu": {
    "kind": "menu"
@@ -1367,6 +1388,108 @@
    "args": "#FFFF00",
    "image": "#FFFF00"
   },
+  "dna:icon-set.3arrows": {
+   "kind": "button",
+   "label": "3 Arrows (Colored)",
+   "command": "grid.icon-set",
+   "args": "3Arrows"
+  },
+  "dna:icon-set.3arrowsgray": {
+   "kind": "button",
+   "label": "3 Arrows (Gray)",
+   "command": "grid.icon-set",
+   "args": "3ArrowsGray"
+  },
+  "dna:icon-set.3flags": {
+   "kind": "button",
+   "label": "3 Flags",
+   "command": "grid.icon-set",
+   "args": "3Flags"
+  },
+  "dna:icon-set.3signs": {
+   "kind": "button",
+   "label": "3 Signs",
+   "command": "grid.icon-set",
+   "args": "3Signs"
+  },
+  "dna:icon-set.3symbols": {
+   "kind": "button",
+   "label": "3 Symbols (Circled)",
+   "command": "grid.icon-set",
+   "args": "3Symbols"
+  },
+  "dna:icon-set.3symbols2": {
+   "kind": "button",
+   "label": "3 Symbols (Uncircled)",
+   "command": "grid.icon-set",
+   "args": "3Symbols2"
+  },
+  "dna:icon-set.3trafficlights1": {
+   "kind": "button",
+   "label": "3 Traffic Lights (Unrimmed)",
+   "command": "grid.icon-set",
+   "args": "3TrafficLights1"
+  },
+  "dna:icon-set.3trafficlights2": {
+   "kind": "button",
+   "label": "3 Traffic Lights (Rimmed)",
+   "command": "grid.icon-set",
+   "args": "3TrafficLights2"
+  },
+  "dna:icon-set.4arrows": {
+   "kind": "button",
+   "label": "4 Arrows (Colored)",
+   "command": "grid.icon-set",
+   "args": "4Arrows"
+  },
+  "dna:icon-set.4arrowsgray": {
+   "kind": "button",
+   "label": "4 Arrows (Gray)",
+   "command": "grid.icon-set",
+   "args": "4ArrowsGray"
+  },
+  "dna:icon-set.4rating": {
+   "kind": "button",
+   "label": "4 Ratings",
+   "command": "grid.icon-set",
+   "args": "4Rating"
+  },
+  "dna:icon-set.4redtoblack": {
+   "kind": "button",
+   "label": "Red To Black",
+   "command": "grid.icon-set",
+   "args": "4RedToBlack"
+  },
+  "dna:icon-set.4trafficlights": {
+   "kind": "button",
+   "label": "4 Traffic Lights",
+   "command": "grid.icon-set",
+   "args": "4TrafficLights"
+  },
+  "dna:icon-set.5arrows": {
+   "kind": "button",
+   "label": "5 Arrows (Colored)",
+   "command": "grid.icon-set",
+   "args": "5Arrows"
+  },
+  "dna:icon-set.5arrowsgray": {
+   "kind": "button",
+   "label": "5 Arrows (Gray)",
+   "command": "grid.icon-set",
+   "args": "5ArrowsGray"
+  },
+  "dna:icon-set.5quarters": {
+   "kind": "button",
+   "label": "5 Quarters",
+   "command": "grid.icon-set",
+   "args": "5Quarters"
+  },
+  "dna:icon-set.5rating": {
+   "kind": "button",
+   "label": "5 Ratings",
+   "command": "grid.icon-set",
+   "args": "5Rating"
+  },
   "dna:menu.edit": {
    "kind": "menu",
    "label": "Edit"
@@ -1741,6 +1864,80 @@
        "key": "h-l",
        "ref": "ConditionalFormattingMenu",
        "children": [
+        {
+         "key": "h-l-i",
+         "ref": "ConditionalFormattingIconSetsGallery",
+         "children": [
+          {
+           "key": "h-l-i-3arrows",
+           "ref": "dna:icon-set.3arrows"
+          },
+          {
+           "key": "h-l-i-3arrowsgray",
+           "ref": "dna:icon-set.3arrowsgray"
+          },
+          {
+           "key": "h-l-i-3flags",
+           "ref": "dna:icon-set.3flags"
+          },
+          {
+           "key": "h-l-i-3trafficlights1",
+           "ref": "dna:icon-set.3trafficlights1"
+          },
+          {
+           "key": "h-l-i-3trafficlights2",
+           "ref": "dna:icon-set.3trafficlights2"
+          },
+          {
+           "key": "h-l-i-3signs",
+           "ref": "dna:icon-set.3signs"
+          },
+          {
+           "key": "h-l-i-3symbols",
+           "ref": "dna:icon-set.3symbols"
+          },
+          {
+           "key": "h-l-i-3symbols2",
+           "ref": "dna:icon-set.3symbols2"
+          },
+          {
+           "key": "h-l-i-4arrows",
+           "ref": "dna:icon-set.4arrows"
+          },
+          {
+           "key": "h-l-i-4arrowsgray",
+           "ref": "dna:icon-set.4arrowsgray"
+          },
+          {
+           "key": "h-l-i-4redtoblack",
+           "ref": "dna:icon-set.4redtoblack"
+          },
+          {
+           "key": "h-l-i-4rating",
+           "ref": "dna:icon-set.4rating"
+          },
+          {
+           "key": "h-l-i-4trafficlights",
+           "ref": "dna:icon-set.4trafficlights"
+          },
+          {
+           "key": "h-l-i-5arrows",
+           "ref": "dna:icon-set.5arrows"
+          },
+          {
+           "key": "h-l-i-5arrowsgray",
+           "ref": "dna:icon-set.5arrowsgray"
+          },
+          {
+           "key": "h-l-i-5rating",
+           "ref": "dna:icon-set.5rating"
+          },
+          {
+           "key": "h-l-i-5quarters",
+           "ref": "dna:icon-set.5quarters"
+          }
+         ]
+        },
         {
          "key": "h-l-n",
          "ref": "ConditionalFormattingNewRule"

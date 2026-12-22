@@ -940,10 +940,11 @@ mod tests {
         assert_eq!(tabs.iter().filter(|path| !ours(path)).cloned().collect::<Vec<_>>(), published["tabs"]);
         // What the profile adds to the tabs: the choices of galleries, which the list does not open, and ours. Each
         // color button holds its default and the ten standard colors.
-        let colors = |path: &&str| path.starts_with("dna:fill-color.") || path.starts_with("dna:font-color.");
+        // Icon Sets lists the 17 standard sets.
+        let colors = |path: &&str| ["dna:fill-color.", "dna:font-color.", "dna:icon-set."].iter().any(|list| path.starts_with(list));
         let (palette, added): (Vec<_>, Vec<_>) =
             tabs.iter().filter(|path| ours(path)).map(|path| path.rsplit('/').next().unwrap()).partition(colors);
-        assert_eq!(palette.len(), 22);
+        assert_eq!(palette.len(), 22 + 17);
         assert_eq!(added, [
             "PasteValues", "PasteFormulas", "PasteTranspose", "PasteValuesAndNumberFormatting", "PasteFormulasAndNumberFormatting",
             "PasteFormatting", "PasteNoBorders", "PasteLink", "FreezePanes",
