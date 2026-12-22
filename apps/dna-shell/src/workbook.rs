@@ -1382,7 +1382,10 @@ pub fn workbook(
             {status_bar::chooser(session)}
             <footer class="dna-book-strip" role="status" data-dnacalc="strip"
                 on:contextmenu=move |event: leptos::ev::MouseEvent| status_bar::open_chooser(session, &event)>
-                <span data-dnacalc="mode">{move || session.mode().label()}</span>
+                {status_bar::application_status(session)}
+                <span data-dnacalc="mode" hidden=move || status_bar::covers_mode(session)>
+                    {move || session.mode().label()}
+                </span>
                 {move || session.selection().filter(|s| !s.grouped.is_empty()).map(|s| view! {
                     <span data-dnacalc="grouped-sheets">{format!("Grouped: {} sheets", s.grouped.len())}</span>
                 })}

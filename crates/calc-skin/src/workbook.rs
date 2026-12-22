@@ -1667,6 +1667,11 @@ pub enum Operation {
     /// Capture areas that pack into one rectangle, or the same rectangle on
     /// grouped worksheets (one area per sheet, active sheet first).
     CopyAreas { workbook: WorkbookId, copy: u64, from: Vec<Area> },
+    /// Mark one rectangle as cut, numbered with the page's copies, so that macros and other faces see it. The page
+    /// moves the cells itself with [`ModelChange::MoveRange`]. The mark ends with the next change to the workbook.
+    CutCells { workbook: WorkbookId, copy: u64, from: Area },
+    /// End the marked copy or cut, whoever made it. The page can still paste its own last copy.
+    ClearCopyMark { workbook: WorkbookId },
     /// Pin the current publication for these page bindings without editing the workbook.
     PinBaseline { expected: Stamp, bounds: Vec<Bound>, budget: Budget },
 }
@@ -1682,8 +1687,8 @@ pub enum Event {
     TryOn(LookOffer),
     /// `Application.StatusBar` changed (text, or `None` for the default status); the runtime's application channel.
     StatusBar { text: Option<String> },
-    /// The marked copy (the marching ants) changed: a macro's `Range.Copy`/`Cut`, a page's Copy, or nothing marked
-    /// any more (`None`). The runtime's clipboard is the one owner.
+    /// The marked copy (the marching ants) changed: a macro's `Range.Copy`/`Cut`, a page's Copy or Cut, or nothing
+    /// marked in this workbook any more (`None`). The runtime's clipboard is the one owner.
     CopyMark { mark: Option<CopyMarkArea> },
     /// Whether a debugger can attach and where a macro is stopped (`surfaces`).
     Debug(crate::DebugFacts),
@@ -1698,6 +1703,9 @@ pub struct CopyMarkArea {
     pub bottom: u32,
     pub right: u32,
     pub cut: bool,
+    /// The number this connection gave the copy or cut, when it made it. `None` for anyone else's.
+    #[serde(default)]
+    pub copy: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

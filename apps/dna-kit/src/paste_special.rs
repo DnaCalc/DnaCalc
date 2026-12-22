@@ -4,7 +4,7 @@ use crate::dialog::{
     self, Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target, Value,
 };
 use crate::{Live, Session, ViewCommand};
-use calc_skin::grid::{Area, Key};
+use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::{
     Batch, ModelChange, Operation, PasteArithmetic, PasteContents, PastePart, Refusal, Revision,
     ViewId, WorkbookId,
@@ -70,6 +70,8 @@ struct CutSource {
     id: u64,
     area: Area,
     grouped: bool,
+    /// Whether the application holds this cut as its marked copy, so that a later mark ends it.
+    marked: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -224,6 +226,9 @@ impl Clipboard {
                     clear_painter(state, painter);
                 }
             });
+            if !locked {
+                session.clear_copy_mark();
+            }
             Ok(())
         } else {
             self.copy(session, Some(locked))
@@ -240,11 +245,12 @@ impl Clipboard {
         }
         let batch = paste_batch(&target, painter.copy, "Format Painter", PASTE_FORMATS);
         session.submit_then(batch, move || {
-            self.0.update(|state| {
-                if state.painter.is_some_and(|active| !active.locked) {
-                    clear_painter(state, painter);
-                }
+            let done = self.0.try_update(|state| {
+                state.painter.is_some_and(|active| !active.locked) && clear_painter(state, painter)
             });
+            if done == Some(true) {
+                session.clear_copy_mark();
+            }
         });
         Ok(())
     }
@@ -259,7 +265,7 @@ impl Clipboard {
         self.0.update(|state| {
             state.sequence = id;
             state.last_cut = id;
-            state.cut = Some(CutSource { workbook, revision, id, area: *area, grouped });
+            state.cut = Some(CutSource { workbook, revision, id, area: *area, grouped, marked: false });
             state.painter = None;
             state.pending = None;
             state.copied = None;
@@ -267,6 +273,16 @@ impl Clipboard {
             state.system = Some(SystemText { id, text: None });
         });
         self.publish(session, id, vec![*area]);
+        if grouped {
+            // The application's mark is one sheet's, and a cut from a group must not look like that.
+            session.clear_copy_mark();
+        } else {
+            session.mark_cut(workbook, id, *area, move || self.0.update(|state| {
+                if let Some(cut) = state.cut.as_mut().filter(|cut| cut.id == id) {
+                    cut.marked = true;
+                }
+            }));
+        }
         Ok(())
     }
 
@@ -349,6 +365,7 @@ impl Clipboard {
             state.cut = None;
             state.system = None;
         });
+        session.clear_copy_mark();
         Ok(())
     }
 
@@ -364,7 +381,7 @@ impl Clipboard {
 
     fn clear_cut(self, cut: CutSource) {
         self.0.update(|state| {
-            if state.cut == Some(cut) {
+            if state.cut.is_some_and(|held| held.id == cut.id) {
                 state.cut = None;
             }
         });
@@ -446,16 +463,44 @@ pub fn can_paste(session: Session, special: bool) -> bool {
     clipboard.copy_for(stamp.workbook).is_ok()
 }
 
-/// The outline around the cut range or the last accepted copy range.
+/// The application's marked copy changed (`mark` is what is marked now). It ends this page's own copy or cut, unless
+/// it is that one, or the application has not taken that one in yet.
+pub(crate) fn follow_mark(session: Session, mark: Option<calc_skin::CopyMarkArea>) {
+    let named = mark.and_then(|mark| mark.copy);
+    session.local::<Clipboard>().0.update(|state| {
+        let ended = |id: u64| named != Some(id);
+        if state.cut.is_some_and(|cut| cut.marked && ended(cut.id)) {
+            state.cut = None;
+        }
+        if state.outline.as_ref().is_some_and(|outline| ended(outline.id) && state.copied.as_ref() == Some(outline)) {
+            let id = state.outline.take().map(|outline| outline.id);
+            if state.painter.is_some_and(|painter| Some(painter.copy) == id) {
+                state.painter = None;
+            }
+        }
+    });
+}
+
+/// The marked area another face made: a macro, a COM client or another page.
+fn foreign_mark(session: Session) -> Option<Area> {
+    let mark = session.copy_mark().filter(|mark| mark.copy.is_none())?;
+    let Sheet(slot, generation) = mark.sheet;
+    Some(Area(Key(slot, generation, mark.top, mark.left), Key(slot, generation, mark.bottom, mark.right)))
+}
+
+/// The outline around what is marked: this page's cut range or last accepted copy, or what a macro or another face
+/// copied or cut in this workbook.
 pub fn clipboard_outline(session: Session) -> Option<Arc<[Area]>> {
     let stamp = session.stamp()?;
+    let foreign = foreign_mark(session);
     session.local::<Clipboard>().0.with(|state| {
         if let Some(cut) = state.cut.filter(|cut| cut.workbook == stamp.workbook && cut.revision == stamp.model) {
             return Some(Arc::from([cut.area]));
         }
-        let outline = state.outline.as_ref()?;
-        (outline.workbook == stamp.workbook && state.copied.as_ref() == Some(outline))
-            .then(|| Arc::clone(&outline.areas))
+        state.outline.as_ref()
+            .filter(|outline| outline.workbook == stamp.workbook && state.copied.as_ref() == Some(outline))
+            .map(|outline| Arc::clone(&outline.areas))
+            .or_else(|| foreign.map(|area| Arc::from([area])))
     })
 }
 
@@ -473,8 +518,16 @@ pub fn clipboard_notice(session: Session) -> Option<&'static str> {
     (cut.revision == stamp.model).then_some("Cut worksheet cells. Choose a destination and paste.")
 }
 
-/// Cancel the pending cut or copy outline, keeping the last accepted copy.
+/// Cancel the pending cut or copy outline, whoever made it, keeping this page's last accepted copy.
 pub fn cancel_clipboard(session: Session) -> bool {
+    let cancelled = cancel_own(session) || untrack(|| foreign_mark(session)).is_some();
+    if cancelled {
+        session.clear_copy_mark();
+    }
+    cancelled
+}
+
+fn cancel_own(session: Session) -> bool {
     let clipboard = session.local::<Clipboard>();
     let workbook = session.stamp().map(|stamp| stamp.workbook);
     clipboard.0.try_update(|state| {
@@ -511,11 +564,16 @@ pub fn paste_once(session: Session) -> Result<bool, String> {
     };
     let to = clipboard.destination(session)?;
     session.submit_then(to.batch("Paste", PASTE_ALL), move || {
-        clipboard.0.update(|state| {
-            if state.outline.as_ref() == Some(&outline) {
+        let used = clipboard.0.try_update(|state| {
+            let used = state.outline.as_ref() == Some(&outline);
+            if used {
                 state.outline = None;
             }
+            used
         });
+        if used == Some(true) {
+            session.clear_copy_mark();
+        }
     });
     Ok(true)
 }

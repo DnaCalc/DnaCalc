@@ -2,7 +2,8 @@
 //! once; what should not resume a caller does not.
 
 use calc_host::automation::{Actor, AppCommand};
-use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy, blank_package};
+use calc_host::value::{CellKey, Selection as HostSelection};
+use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy, SkinIntent, blank_package};
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::*;
 use calc_skin_host::{Connection, SkinHost, SurfaceOutcome, SurfaceSpec};
@@ -424,11 +425,15 @@ fn what_persists_is_patched_takes_input_and_is_sent_again_to_a_page_that_attache
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn closing_during_a_wait_unblocks_the_caller_once_even_with_screen_updating_off() {
-    let (host, _) = workbook();
+    let (host, sheet) = workbook();
     let page = page(&host);
     published(&page);
     host.runtime().execute_app(Actor::Face, AppCommand::SetScreenUpdating(false)).unwrap();
-    host.runtime().execute_app(Actor::Face, AppCommand::SetStatusBar(Some("Working".into()))).unwrap();
+    // The macro moves the selection: painting, so the frame that shows it is held (status text is not, dc-20efh).
+    let at = CellKey::new(sheet.id(), 3, 2).unwrap();
+    host.with_session(SelectionCause::Macro { procedure: "Module1.Ask".into() }, |session| {
+        assert!(session.dispatch(SkinIntent::Select(HostSelection::cell(at))).accepted());
+    });
 
     // Frames are held while screen updating is off. The prompt and its withdrawal pass.
     let (id, withdrawn) = open(&host, true, None, msgbox());

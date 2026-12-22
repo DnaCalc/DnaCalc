@@ -99,7 +99,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `MacroView` | `ViewRequest` | 1.0 |  |  |
 | `TryOn` | `LookOffer` | 1.0 |  |  |
 | `StatusBar` | `text?: Option<String>` | 1.0 |  | `Application.StatusBar` changed (text, or `None` for the default status); the runtime's application channel. |
-| `CopyMark` | `mark?: Option<CopyMarkArea>` | 1.0 |  | The marked copy (the marching ants) changed: a macro's `Range.Copy`/`Cut`, a page's Copy, or nothing marked any more (`None`). |
+| `CopyMark` | `mark?: Option<CopyMarkArea>` | 1.0 |  | The marked copy (the marching ants) changed: a macro's `Range.Copy`/`Cut`, a page's Copy or Cut, or nothing marked in this workbook any more (`None`). |
 | `Debug` | `DebugFacts` | 1.1 | surfaces | Whether a debugger can attach and where a macro is stopped (`surfaces`). |
 
 ### Update
@@ -284,6 +284,8 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `FreezeLeadingBand` | `workbook: WorkbookId`, `at: Key`, `band: FreezeBand`, `off_origin: bool` | 1.0 |  | Freeze one worksheet band from the leading row or column. |
 | `CopyCells` | `workbook: WorkbookId`, `copy: u64`, `from: Area` | 1.0 |  |  |
 | `CopyAreas` | `workbook: WorkbookId`, `copy: u64`, `from: Vec<Area>` | 1.0 |  | Capture areas that pack into one rectangle, or the same rectangle on grouped worksheets (one area per sheet, active sheet first). |
+| `CutCells` | `workbook: WorkbookId`, `copy: u64`, `from: Area` | 1.1 |  | Mark one rectangle as cut, numbered with the page's copies, so that macros and other faces see it. |
+| `ClearCopyMark` | `workbook: WorkbookId` | 1.1 |  | End the marked copy or cut, whoever made it. |
 | `PinBaseline` | `expected: Stamp`, `bounds: Vec<Bound>`, `budget: Budget` | 1.0 |  | Pin the current publication for these page bindings without editing the workbook. |
 
 ## Refusals
@@ -2122,7 +2124,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `Contribution` | `provider: String`, `generation: u64`, `placement: ContributionPlacement`, `controls: Vec<ContributedControl>` | `crates/calc-skin/src/surface.rs` |
 | `ContributionCriterion` | `range: Area`, `label?: Option<String>`, `matching: u64`, `failing_only_this: Vec<Area>` | `crates/calc-skin/src/instruments.rs` |
 | `Contributions` | `formula: Key`, `function: String`, `source: Area`, `inspected: u64`, `matching_count: u64`, `matching: Vec<Area>`, `selected?: Option<Area>`, `undetermined: u64`, `criteria: Vec<ContributionCriterion>`, `result: RawValue` | `crates/calc-skin/src/instruments.rs` |
-| `CopyMarkArea` | `sheet: Sheet`, `top: u32`, `left: u32`, `bottom: u32`, `right: u32`, `cut: bool` | `crates/calc-skin/src/workbook.rs` |
+| `CopyMarkArea` | `sheet: Sheet`, `top: u32`, `left: u32`, `bottom: u32`, `right: u32`, `cut: bool`, `copy?: Option<u64>` | `crates/calc-skin/src/workbook.rs` |
 | `DebugFacts` | `available: bool`, `stopped?: Option<DebugStop>` | `crates/calc-skin/src/surface.rs` |
 | `DebugStop` | `module: String`, `procedure: String`, `line: u32` | `crates/calc-skin/src/surface.rs` |
 | `DefinedNameFacts` | `definition: DefinedNameText`, `parameters?: Option<Vec<String>>`, `source?: Option<SourceRef>` | `crates/calc-skin/src/workbook.rs` |

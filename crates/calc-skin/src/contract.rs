@@ -62,6 +62,8 @@ pub struct Added {
 
 /// Every variant added after 1.0. The 1.0 variants are in `data/contract-baseline.json`.
 pub const ADDED: &[Added] = &[
+    Added { family: "Operation", variant: "CutCells", minor: 1, feature: None },
+    Added { family: "Operation", variant: "ClearCopyMark", minor: 1, feature: None },
     surface("Message", "Surface"),
     surface("WorkbookRequest", "AnswerSurface"),
     surface("WorkbookRequest", "SurfaceInput"),
