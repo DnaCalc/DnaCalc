@@ -59,7 +59,7 @@ mod tests {
         let geometry = |rows: Vec<OutlineBand>, columns: Vec<OutlineBand>, symbols: Option<bool>| WorksheetGeometry {
             rows: Vec::new(), columns: Vec::new(), default_row_height: 15., default_column_width: 8.43,
             default_digit_px: 7., normal_face: None, merges: Vec::new(), frozen_rows: 0, frozen_columns: 0, zoom: 100,
-            show_grid_lines: None, hide_drawing_objects: false, show_outline_symbols: symbols, view_mode: None,
+            show_grid_lines: None, page: None, hide_drawing_objects: false, show_outline_symbols: symbols, view_mode: None,
             page_breaks: None, page_bodies: Vec::new(), show_formulas: false, auto_filter_areas: Vec::new(), filtered_headers: Vec::new(), table_bounds: Vec::new(),
             row_groups: rows, column_groups: columns,
         };

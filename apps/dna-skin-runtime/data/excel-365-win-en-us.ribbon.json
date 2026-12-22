@@ -722,6 +722,10 @@
   "GroupViewShowHide": {
    "kind": "group"
   },
+  "Help": {
+   "kind": "button",
+   "command": "shell.help"
+  },
   "HideAndUnhideMenu": {
    "kind": "menu"
   },
@@ -765,6 +769,10 @@
    "kind": "toggle",
    "command": "grid.lock-cell",
    "state": "locked"
+  },
+  "MarginsCustomMargins": {
+   "kind": "button",
+   "command": "classic.custom-margins"
   },
   "MergeCells": {
    "kind": "button",
@@ -902,7 +910,157 @@
    "kind": "button",
    "command": "classic.reset-page-breaks"
   },
+  "PageMarginsGallery": {
+   "kind": "menu"
+  },
+  "PageOrientationGallery": {
+   "kind": "menu"
+  },
+  "PageScaleToFitHeight": {
+   "kind": "combo",
+   "command": "classic.fit-height",
+   "state": "page-tall",
+   "choices": [
+    {
+     "label": "Automatic",
+     "value": "auto"
+    },
+    {
+     "label": "1 page",
+     "value": "1"
+    },
+    {
+     "label": "2 pages",
+     "value": "2"
+    },
+    {
+     "label": "3 pages",
+     "value": "3"
+    },
+    {
+     "label": "4 pages",
+     "value": "4"
+    },
+    {
+     "label": "5 pages",
+     "value": "5"
+    },
+    {
+     "label": "6 pages",
+     "value": "6"
+    },
+    {
+     "label": "7 pages",
+     "value": "7"
+    },
+    {
+     "label": "8 pages",
+     "value": "8"
+    },
+    {
+     "label": "9 pages",
+     "value": "9"
+    },
+    {
+     "label": "More Pages...",
+     "value": "more"
+    }
+   ]
+  },
+  "PageScaleToFitScale": {
+   "kind": "combo",
+   "command": "classic.print-scale",
+   "state": "page-scale",
+   "choices": [
+    {
+     "label": "100%",
+     "value": "100"
+    },
+    {
+     "label": "200%",
+     "value": "200"
+    },
+    {
+     "label": "150%",
+     "value": "150"
+    },
+    {
+     "label": "75%",
+     "value": "75"
+    },
+    {
+     "label": "50%",
+     "value": "50"
+    },
+    {
+     "label": "25%",
+     "value": "25"
+    }
+   ]
+  },
+  "PageScaleToFitWidth": {
+   "kind": "combo",
+   "command": "classic.fit-width",
+   "state": "page-wide",
+   "choices": [
+    {
+     "label": "Automatic",
+     "value": "auto"
+    },
+    {
+     "label": "1 page",
+     "value": "1"
+    },
+    {
+     "label": "2 pages",
+     "value": "2"
+    },
+    {
+     "label": "3 pages",
+     "value": "3"
+    },
+    {
+     "label": "4 pages",
+     "value": "4"
+    },
+    {
+     "label": "5 pages",
+     "value": "5"
+    },
+    {
+     "label": "6 pages",
+     "value": "6"
+    },
+    {
+     "label": "7 pages",
+     "value": "7"
+    },
+    {
+     "label": "8 pages",
+     "value": "8"
+    },
+    {
+     "label": "9 pages",
+     "value": "9"
+    },
+    {
+     "label": "More Pages...",
+     "value": "more"
+    }
+   ]
+  },
   "PageSetupPageDialog": {
+   "kind": "button",
+   "command": "classic.page-setup"
+  },
+  "PageSetupSheetDialog": {
+   "kind": "button",
+   "command": "classic.sheet-options"
+  },
+  "PageSizeGallery": {
+   "kind": "menu"
+  },
+  "PageSizeMorePaperSizesDialogExcel": {
    "kind": "button",
    "command": "classic.page-setup"
   },
@@ -1046,6 +1204,16 @@
   "SheetMoveOrCopy": {
    "kind": "button",
    "command": "classic.move-copy-sheet"
+  },
+  "SheetPrintGridlines": {
+   "kind": "toggle",
+   "command": "classic.print-gridlines",
+   "state": "print-gridlines"
+  },
+  "SheetPrintHeadings": {
+   "kind": "toggle",
+   "command": "classic.print-headings",
+   "state": "print-headings"
   },
   "SheetProtect": {
    "kind": "button",
@@ -1222,6 +1390,11 @@
    "kind": "button",
    "command": "grid.view-page-layout"
   },
+  "ViewSheetGridlines": {
+   "kind": "toggle",
+   "command": "grid.toggle-gridlines",
+   "state": "gridlines"
+  },
   "WhatIfAnalysisMenu": {
    "kind": "menu"
   },
@@ -1236,6 +1409,11 @@
    "label": "Zoom",
    "command": "grid.zoom",
    "state": "zoom"
+  },
+  "ZoomCurrent100": {
+   "kind": "button",
+   "command": "grid.zoom",
+   "args": "100"
   },
   "ZoomDialog": {
    "kind": "button",
@@ -1505,9 +1683,99 @@
    "command": "grid.icon-set",
    "args": "5Rating"
   },
+  "dna:margins.narrow": {
+   "kind": "toggle",
+   "label": "Narrow",
+   "command": "classic.margins-narrow",
+   "state": "page-margins-narrow"
+  },
+  "dna:margins.normal": {
+   "kind": "toggle",
+   "label": "Normal",
+   "command": "classic.margins-normal",
+   "state": "page-margins-normal"
+  },
+  "dna:margins.wide": {
+   "kind": "toggle",
+   "label": "Wide",
+   "command": "classic.margins-wide",
+   "state": "page-margins-wide"
+  },
   "dna:menu.edit": {
    "kind": "menu",
    "label": "Edit"
+  },
+  "dna:page.landscape": {
+   "kind": "toggle",
+   "label": "Landscape",
+   "command": "classic.page-landscape",
+   "state": "page-landscape"
+  },
+  "dna:page.portrait": {
+   "kind": "toggle",
+   "label": "Portrait",
+   "command": "classic.page-portrait",
+   "state": "page-portrait"
+  },
+  "dna:paper.1": {
+   "kind": "button",
+   "label": "Letter",
+   "command": "classic.paper-size",
+   "args": "1"
+  },
+  "dna:paper.11": {
+   "kind": "button",
+   "label": "A5",
+   "command": "classic.paper-size",
+   "args": "11"
+  },
+  "dna:paper.12": {
+   "kind": "button",
+   "label": "B4 (JIS)",
+   "command": "classic.paper-size",
+   "args": "12"
+  },
+  "dna:paper.13": {
+   "kind": "button",
+   "label": "B5 (JIS)",
+   "command": "classic.paper-size",
+   "args": "13"
+  },
+  "dna:paper.3": {
+   "kind": "button",
+   "label": "Tabloid",
+   "command": "classic.paper-size",
+   "args": "3"
+  },
+  "dna:paper.5": {
+   "kind": "button",
+   "label": "Legal",
+   "command": "classic.paper-size",
+   "args": "5"
+  },
+  "dna:paper.6": {
+   "kind": "button",
+   "label": "Statement",
+   "command": "classic.paper-size",
+   "args": "6"
+  },
+  "dna:paper.7": {
+   "kind": "button",
+   "label": "Executive",
+   "command": "classic.paper-size",
+   "args": "7"
+  },
+  "dna:paper.8": {
+   "kind": "button",
+   "label": "A3",
+   "command": "classic.paper-size",
+   "args": "8"
+  },
+  "dna:paper.9": {
+   "kind": "button",
+   "label": "A4",
+   "command": "classic.paper-size",
+   "args": "9"
   },
   "dna:qat.slot": {
    "kind": "quick-access",
@@ -2299,6 +2567,92 @@
      "key": "p-s",
      "ref": "GroupPageSetup",
      "children": [
+      {
+       "key": "p-m",
+       "ref": "PageMarginsGallery",
+       "children": [
+        {
+         "key": "p-m-normal",
+         "ref": "dna:margins.normal"
+        },
+        {
+         "key": "p-m-wide",
+         "ref": "dna:margins.wide"
+        },
+        {
+         "key": "p-m-narrow",
+         "ref": "dna:margins.narrow"
+        },
+        {
+         "key": "p-m-a",
+         "ref": "MarginsCustomMargins"
+        }
+       ]
+      },
+      {
+       "key": "p-o",
+       "ref": "PageOrientationGallery",
+       "children": [
+        {
+         "key": "p-o-p",
+         "ref": "dna:page.portrait"
+        },
+        {
+         "key": "p-o-l",
+         "ref": "dna:page.landscape"
+        }
+       ]
+      },
+      {
+       "key": "p-z",
+       "ref": "PageSizeGallery",
+       "children": [
+        {
+         "key": "p-z-1",
+         "ref": "dna:paper.1"
+        },
+        {
+         "key": "p-z-3",
+         "ref": "dna:paper.3"
+        },
+        {
+         "key": "p-z-5",
+         "ref": "dna:paper.5"
+        },
+        {
+         "key": "p-z-6",
+         "ref": "dna:paper.6"
+        },
+        {
+         "key": "p-z-7",
+         "ref": "dna:paper.7"
+        },
+        {
+         "key": "p-z-8",
+         "ref": "dna:paper.8"
+        },
+        {
+         "key": "p-z-9",
+         "ref": "dna:paper.9"
+        },
+        {
+         "key": "p-z-11",
+         "ref": "dna:paper.11"
+        },
+        {
+         "key": "p-z-12",
+         "ref": "dna:paper.12"
+        },
+        {
+         "key": "p-z-13",
+         "ref": "dna:paper.13"
+        },
+        {
+         "key": "p-z-m",
+         "ref": "PageSizeMorePaperSizesDialogExcel"
+        }
+       ]
+      },
       {
        "key": "p-r",
        "ref": "PrintAreaMenu",

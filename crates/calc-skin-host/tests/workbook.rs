@@ -4774,6 +4774,13 @@ fn page_setup_reads_excels_defaults_and_commits_every_tab_in_one_undo_step() {
     let request = query::PageSetupOf { sheet };
     let stamp = |operator: &dyn WorkbookPort| operator.ask(request.request(), BUDGET).unwrap().stamp;
     let defaults = ask(&operator, request.clone());
+    // The geometry tells what the Page Layout tab shows (dc-sei2d).
+    let layout = |settings: &PageSettings| PageSettings {
+        orientation: settings.orientation, scaling: settings.scaling, paper_size: settings.paper_size,
+        margins: settings.margins, gridlines: settings.gridlines, headings: settings.headings, ..Default::default()
+    };
+    let shown = || *ask(&operator, query::Geometry { sheet }).page.unwrap();
+    assert_eq!(shown(), layout(&defaults));
     assert_eq!(defaults, PageSettings {
         orientation: Some(PageOrientation::Portrait),
         scaling: Some(PageScaling::AdjustTo(100)),
@@ -4854,6 +4861,8 @@ fn page_setup_reads_excels_defaults_and_commits_every_tab_in_one_undo_step() {
         Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"
     ));
     // The same settings again change nothing and are no error.
+    assert_eq!(shown(), layout(&ask(&operator, request.clone())));
+    assert_ne!(shown(), layout(&defaults));
     let again = revised(2, stamp(&operator), ModelChange::PageSetup { sheet, settings: Box::new(change) });
     let before = stamp(&operator);
     operator.commit(again).unwrap();
