@@ -413,7 +413,7 @@ fn check_axis_edit(root: &ModelRoot, operation: usize, edit: AxisEdit) -> Result
 /// Sheet identities are supplied by the host and retained across Undo and Redo.
 ///
 /// A batch that begins with an insertion may go on to fill the new sheet: cells and array formulas
-/// on that sheet only, then its layout, rules, names and styles, all in the one revision. The host
+/// on that sheet only, then its visibility, layout, rules, names and styles, all in the one revision. The host
 /// checks those further operations against a revision that holds the empty sheet.
 pub fn prepare_sheet_edit(
     model: &ModelRoot,
@@ -429,6 +429,11 @@ pub fn prepare_sheet_edit(
     .then(|| issue());
     for (operation, op) in batch.operations.iter().enumerate() {
         let allowed = match op {
+            WorkbookOp::EditSheet(calc_doc_model::SheetEdit::SetVisibility { sheet, .. })
+                if initializing == Some(*sheet) =>
+            {
+                true
+            }
             WorkbookOp::EditSheet(_) => initializing.is_none() || operation == 0,
             WorkbookOp::SetCell { at, input } if initializing == Some(at.sheet()) => {
                 if let CellInput::Error(code) = input && !error_constant_writable(*code) {
