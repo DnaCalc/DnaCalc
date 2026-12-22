@@ -40,6 +40,8 @@ pub(crate) mod filter;
 pub(crate) mod page_setup;
 mod tab_color;
 pub mod pivot;
+mod properties;
+pub use properties::{CustomProperty, DocumentProperties, PropertiesError, PropertyKind};
 pub(crate) mod review;
 pub use review::{ReviewLink, ReviewNote, SheetReview};
 pub(crate) mod geometry;

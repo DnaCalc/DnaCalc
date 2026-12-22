@@ -10484,7 +10484,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e03a}avv"),
             Action::Wait(Check::Rendered("[data-dialog='data-validation'][data-dialog-ready='true']", true)),
             Action::Choose("[data-field='dv.allow']", "list"),
-            Action::Into("[data-field='dv.source']", "Red,Green,Blue"),
+            Action::Into("[data-field='dv.source']", "Red,4,Blue"),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
             Action::Wait(Check::Js("the authored validation list is applied", "__dnaProbe().stamp.model === 2")),
@@ -10492,12 +10492,14 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::KeyChord("\u{e00a}", "\u{e015}"),
             Action::Wait(Check::Rendered("[role=listbox][aria-label='Data Validation List']", true)),
             Action::Wait(Check::Js("the authored list order is retained with revision held",
-                "[...document.querySelectorAll('[role=listbox][aria-label=\"Data Validation List\"] [role=option]')].map(option=>option.textContent.trim()).join('|') === 'Red|Green|Blue' && __dnaProbe().stamp.model === 2")),
+                "[...document.querySelectorAll('[role=listbox][aria-label=\"Data Validation List\"] [role=option]')].map(option=>option.textContent.trim()).join('|') === 'Red|4|Blue' && __dnaProbe().stamp.model === 2")),
             Action::Keys("[role=listbox][aria-label='Data Validation List']", "\u{e015}"),
             Action::Wait(Check::Attr("[role=listbox][aria-label='Data Validation List'] [role=option]:nth-child(2)", "aria-selected", "true")),
             Action::Keys("[role=listbox][aria-label='Data Validation List']", "\u{e007}"),
-            Action::Wait(Check::Text("[data-cell=B2]", "Green")),
+            Action::Wait(Check::Text("[data-cell=B2]", "4")),
             Action::Wait(Check::Js("the validation choice is one authored edit", "__dnaProbe().stamp.model === 3")),
+            // Entered as if typed: the number 4, which the formula bar shows without an apostrophe.
+            Action::Wait(Check::Value("formula-bar", "4")),
             Action::KeyChord("\u{e009}", "z"),
         ],
         checks: &[
@@ -21757,7 +21759,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::TextContains("[data-dnacalc=forms]", "Batched")),
             Action::Click("[data-dnacalc=forms] [data-command='view.app']"),
             Action::Wait(Check::Js("the list cell offers its choices", "document.querySelector('[data-page-part=cell-0] select')?.disabled === false")),
-            Action::Choose("[data-page-part=cell-0] select", "'4"),
+            Action::Choose("[data-page-part=cell-0] select", "4"),
             Action::Into("[data-page-part=cell-1] input", "7"),
             Action::Wait(Check::TextContains("[data-page-part=cell-2] output", "10")),
             Action::Click("[data-command='app.apply-inputs']"),
@@ -21777,10 +21779,31 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Rendered("[data-command='app.apply-inputs']", true)],
     },
+    Case {
+        name: "The File page shows what the file states of itself",
+        actions: &[
+            Action::Click("[data-command='file.page']"),
+            Action::Wait(Check::TextContains("[data-file=properties]", "The file states no title")),
+            Action::Keys("[data-dnacalc=file-page] [data-file=back]", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dnacalc=file-page]")),
+            Action::WriteDownload(
+                "Properties.xlsx",
+                include_bytes!("../../../../crates/calc-doc/tests/fixtures/properties/properties.xlsx"),
+            ),
+            Action::UploadDownloadTo("Properties.xlsx", "open-file"),
+            Action::Wait(Check::TextContains("[class~='dna-book-title']", "Properties.xlsx")),
+            Action::Click("[data-command='file.page']"),
+            Action::Wait(Check::TextContains("[data-file=properties] dl", "Budget & plan")),
+        ],
+        checks: &[
+            Check::Js("each property has Excel's name, and an empty one is left out", "(() => { const names = [...document.querySelectorAll('[data-file=properties] dt')].map(e => e.textContent).join(); return names === 'Title,Tags,Comments,Status,Categories,Company,Last Modified,Created,Manager,Author,Last Modified By,Program,Client,Checked,Pages,Due'; })()"),
+            Check::Js("a date is written for this place and Yes stands for true", "(() => { const at = name => [...document.querySelectorAll('[data-file=properties] dt')].find(e => e.textContent === name).nextElementSibling.textContent; return at('Checked') === 'Yes' && at('Pages') === '12' && at('Created') === new Date('2026-01-02T08:30:00Z').toLocaleString(); })()"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 569;
+const DIALOG_CASES: usize = 570;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -26281,4 +26304,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("authored-view", 566),
     dialog_single_case("classic-ribbon-tabs", 567),
     dialog_single_case("app-journey", 568),
+    dialog_single_case("file-properties", 569),
 ];

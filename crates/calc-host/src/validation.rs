@@ -255,6 +255,17 @@ impl HostState {
         self.validation_list_for(at, true)
     }
 
+    /// Whether the cell's list rule has its items written in the rule. Excel enters a choice from
+    /// such a list as if it had been typed; from a list of cells it copies the cell's value.
+    pub fn validation_list_is_typed(&self, at: CellKey) -> bool {
+        self.typed_items(at).is_some()
+    }
+
+    fn typed_items(&self, at: CellKey) -> Option<Vec<String>> {
+        let (validation, _) = self.validation_of(at)?;
+        literal_items(validation.formula1.as_deref().filter(|_| validation.kind == "list")?)
+    }
+
     fn validation_list_for(&self, at: CellKey, caches: bool) -> Option<Vec<CalcValue>> {
         self.validation_list_in(at, caches, None)
     }
@@ -424,6 +435,15 @@ impl HostState {
         };
         if validation.kind == "none" || (alerts && !validation.show_error) {
             return Ok(());
+        }
+        // An item of a typed list is allowed in whatever form typing it gives: 50% is a number, 1/2 a date.
+        if let (Some(input), Some(items)) = (input, self.typed_items(at)) {
+            let environment = self.entry_environment();
+            if items.iter().any(|item| {
+                matches!(crate::entry::interpret_entry_at(item, Some(&environment), self.model(), at), Ok(Some(entered)) if entered == *input)
+            }) {
+                return Ok(());
+            }
         }
         let formula_criteria = if validation.kind == "list" {
             validation

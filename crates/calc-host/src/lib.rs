@@ -251,7 +251,7 @@ pub use calc_doc::{
     VbaReadError, VbaReadPolicy, WriteError,
 };
 pub use calc_doc::{
-    ColumnSpan, DisplayObjects, LoadedSheet, LoadedWorkbook, RowFormat, SheetGeometry, SheetView,
+    ColumnSpan, CustomProperty, DisplayObjects, DocumentProperties, PropertiesError, PropertyKind, LoadedSheet, LoadedWorkbook, RowFormat, SheetGeometry, SheetView,
     SheetViewMode,
 };
 /// An add-in file's (`.xlam`) VBA project part, for a desktop host that loads VBA add-ins.

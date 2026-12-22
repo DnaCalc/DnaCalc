@@ -973,6 +973,9 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-file-page > nav span { display: flex; justify-content: space-between; }
 .dna-file-page > nav small { display: block; }
 .dna-file-page > section { padding: var(--dna-gap-3) calc(2 * var(--dna-gap-3)); overflow: auto; }
+.dna-file-page dd { white-space: pre-line; overflow-wrap: anywhere; }
+.dna-file-page [data-file=properties] dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--dna-gap-2) var(--dna-gap-3); }
+.dna-file-page [data-file=properties] dt { margin: 0; }
 .dna-file-page dt { margin-block-start: var(--dna-gap-3); }
 .dna-file-page dd { margin-inline-start: 0; color: var(--dna-ink-2); }
 
