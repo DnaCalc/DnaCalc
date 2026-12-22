@@ -1,4 +1,9 @@
 function	kind	bead	case	formula	excel	ours
+ACCRINT	other	dc-mdn6p.8	functions/sweep-ACCRINT-20261222T2035-1 0000	=ACCRINT(45000,45180,45100,A1,1000,2,0)	{"spill":null,"value":"0x0000000000000000"}	{"spill":null,"value":"error:Num"}
+ACCRINT	other	dc-mdn6p.8	functions/sweep-ACCRINT-20261222T2035-1 0001	=ACCRINT(45000,45180,45100,0.05,A1,2,0)	{"spill":null,"value":"0x0000000000000000"}	{"spill":null,"value":"error:Num"}
+ACCRINT	other	dc-mdn6p.8	functions/sweep-ACCRINT-20261222T2035-1 0002	=ACCRINT(45000,45180,45100,A1,A1,2,0)	{"spill":null,"value":"0x0000000000000000"}	{"spill":null,"value":"error:Num"}
+ACCRINT	other	dc-mdn6p.8	functions/sweep-ACCRINT-20261222T2035-1 0003	=ACCRINT(45000,45180,45100,A1,1000,2,0,FALSE)	{"spill":null,"value":"0x0000000000000000"}	{"spill":null,"value":"error:Num"}
+ACCRINT	other	dc-mdn6p.8	functions/sweep-ACCRINT-20261222T2035-1 0004	=ACCRINT(45000,45180,45100,0.05,A1,2,0,FALSE)	{"spill":null,"value":"0x0000000000000000"}	{"spill":null,"value":"error:Num"}
 AMORDEGRC	other	dc-mdn6p.9	functions/AMORDEGRC 0049	=AMORDEGRC(10000,40000,40180,500,1E-300,0.15,1)	{"spill":null,"value":"0x4092a80000000000"}	{"spill":null,"value":"fault:NotModeled:Evaluation(Function(NotHeld { id: FunctionId(300.27), owner: \"dc-ymjf.2.42\" }))"}
 AMORDEGRC	other	dc-mdn6p.9	functions/AMORDEGRC 0180	=AMORDEGRC(10000,40000,40180,500,0.5,0.15,1)	{"spill":null,"value":"0x0000000000000001"}	{"spill":null,"value":"fault:NotModeled:Evaluation(Function(NotHeld { id: FunctionId(300.27), owner: \"dc-ymjf.2.42\" }))"}
 AMORDEGRC	other	dc-mdn6p.9	functions/GRID-MONEY AMORDEGRC|5: percent text	=AMORDEGRC(1000,DATE(2024,1,1),DATE(2024,12,31),100,"50%",0.15,0)	{"spill":null,"value":"0x0000025285260001"}	{"spill":null,"value":"fault:NotModeled:Evaluation(Function(NotHeld { id: FunctionId(300.27), owner: \"dc-ymjf.2.42\" }))"}
