@@ -149,7 +149,7 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         visual("grid.data-bar", "Data Bars", DATA_BARS.iter().flat_map(|(name, rgb)| {
             [("gradient", BarFill::Gradient), ("solid", BarFill::Solid)].map(|(kind, fill)| {
                 (format!("{}-{kind}", choice(name)), ConditionalTest::DataBar {
-                    low: ScaleValue::Lowest, high: ScaleValue::Highest, rgb: *rgb, bar_only: false, fill: Some(fill),
+                    low: ScaleValue::Automatic, high: ScaleValue::Automatic, rgb: *rgb, bar_only: false, fill: Some(fill),
                 })
             })
         }).collect()),

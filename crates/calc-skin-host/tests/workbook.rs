@@ -5173,6 +5173,46 @@ fn new_scales_bars_and_icons_match_the_ones_in_an_excel_workbook() {
     }
 }
 
+/// A new data bar starts at zero when its end is automatic and at the lowest value when that is asked for, also after
+/// saving and opening. Only a bar with a fill has automatic ends.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_q4i5y__a_data_bar_starts_at_zero_or_at_the_lowest_value() {
+    let (host, sheet) = object_fixture(&calc_host::blank_package());
+    let operator = port(&host);
+    operator.commit(batch(1, (1..=2).flat_map(|column| (1..=3).map(move |row| (row, column)))
+        .map(|(row, column)| enter(Key(sheet.0, sheet.1, row, column), &row.to_string())).collect())).unwrap();
+    let add = |id, column, low, fill| {
+        let stamp = operator.ask(query::Summary.request(), BUDGET).unwrap().stamp;
+        operator.commit(revised(id, stamp, ModelChange::AddConditionalRule {
+            sheet,
+            rule: Box::new(NewConditionalRule {
+                areas: vec![Area(Key(sheet.0, sheet.1, 1, column), Key(sheet.0, sheet.1, 3, column))],
+                test: ConditionalTest::DataBar { low, high: ScaleValue::Highest, rgb: [1, 2, 3], bar_only: false, fill },
+                fill_rgb: None, look: Default::default(), stop_if_true: false,
+            }),
+        }))
+    };
+    let solid = Some(calc_skin::BarFill::Solid);
+    add(2, 1, ScaleValue::Automatic, solid).unwrap();
+    add(3, 2, ScaleValue::Lowest, solid).unwrap();
+    assert!(add(4, 3, ScaleValue::Automatic, None).is_err());
+    let lengths = |host: &SkinHost, sheet: Sheet| [1, 2].map(|column| {
+        let area = Area(Key(sheet.0, sheet.1, 1, column), Key(sheet.0, sheet.1, 3, column));
+        ask(&port(host), query::Cells { interest: Interest::Area(area) }).cells.into_iter()
+            .map(|cell| (cell.mark.unwrap().bar.unwrap().fraction * 100.).round()).collect::<Vec<_>>()
+    });
+    let expected = [vec![33., 67., 100.], vec![0., 50., 100.]];
+    assert_eq!(lengths(&host, sheet), expected);
+    let saved = host.with_session(SelectionCause::Open, |session| {
+        let mut bytes = Vec::new();
+        session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    let (reopened, sheet) = object_fixture(&saved);
+    assert_eq!(lengths(&reopened, sheet), expected);
+}
+
 /// Stars, triangles and boxes show the same icons after saving and opening, and the opened rules can be changed.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -5254,7 +5294,7 @@ fn dc_coi23__data_bars_and_color_scales_look_as_the_ones_excel_saved() {
     let operator = port(&host);
     let tests = [BarFill::Gradient, BarFill::Solid].into_iter().flat_map(|fill| DATA_BARS.iter().map(move |(_, rgb)| {
         (bars, ConditionalTest::DataBar {
-            low: ScaleValue::Lowest, high: ScaleValue::Highest, rgb: *rgb, bar_only: false, fill: Some(fill),
+            low: ScaleValue::Automatic, high: ScaleValue::Automatic, rgb: *rgb, bar_only: false, fill: Some(fill),
         })
     })).chain(COLOR_SCALES.iter().map(|(_, colors)| {
         let at = if colors.len() == 3 { vec![ScaleValue::Lowest, ScaleValue::Percentile(50.0), ScaleValue::Highest] }
