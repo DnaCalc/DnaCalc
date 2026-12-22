@@ -146,9 +146,7 @@ pub fn parameter_lifting(
         if !lazy && context.is_some_and(|place| intersects_reference(entry, index, place)) {
             return Some(Intersect);
         }
-        if takes_value
-            && (rejects_multi_cell_reference(entry, index) || entry.id().is_database_field(index))
-        {
+        if takes_value && rejects_multi_cell_reference(entry, index) {
             return Some(Rejected);
         }
     }

@@ -490,6 +490,10 @@ fn database(
     // A field read from one cell names the column its value does, an error the column labelled
     // with that error; a larger reference is no field (Excel 16.0.20625, sweep280 dbf).
     let held_field = match a[1].core_ref() {
+        // Not read where its size already says so: `A:Q` is #VALUE! as any two cells are.
+        CoreRef::Reference(reference) if matches!(reference.areas(), [area] if area.cell_count() > 1) => {
+            return fail(W::Value);
+        }
         CoreRef::Reference(_) => {
             let read = grid(site, a, 1, sv)?;
             let [cell] = &read.cells[..] else { return fail(W::Value) };
@@ -563,8 +567,13 @@ fn database(
         if !matches!(value.core_ref(), CoreRef::Empty | CoreRef::Missing) {
             held += 1;
         }
+        // What is no finite number is refused, before any kind uses it.
+        let checked = |n: f64| if n.is_subnormal() { Ok(n) } else { site.argument(0, crate::coerce::operand(n)) };
         match value.core_ref() {
             CoreRef::Number(n) if matches!(kind, Kind::Max | Kind::Min) => {
+                if !value.is_excel_overflow() {
+                    checked(n)?;
+                }
                 let replaces = match best.as_ref().and_then(CalcValue::as_number) {
                     None => true,
                     Some(prior) => {
@@ -586,8 +595,7 @@ fn database(
                 past_range = Some(value.clone());
                 numbers.push(n);
             }
-            CoreRef::Number(n) if n.is_subnormal() => numbers.push(n),
-            CoreRef::Number(n) => numbers.push(site.argument(0, crate::coerce::operand(n))?),
+            CoreRef::Number(n) => numbers.push(checked(n)?),
             // DCOUNT and DCOUNTA pass over an error cell; the other kinds return it (Excel fuzz
             // row fuzz-DCOUNT-r01-000165, dc-j9k.731).
             CoreRef::Error(code) if !matches!(kind, Kind::Count | Kind::CountA) => return fail(code),
