@@ -531,6 +531,7 @@ impl HostState {
         let Some((register, book)) = self.open_books.borrow().clone() else {
             return;
         };
+        register.set_worksheets(book, self.worksheet_count());
         let generation = register.generation();
         if self.provided_generation == Some(generation) {
             return;
@@ -570,7 +571,19 @@ impl HostState {
         full_name: &str,
     ) {
         register.publish(book, full_name, self.project_functions.as_ref());
+        register.set_worksheets(book, self.worksheet_count());
         *self.open_books.borrow_mut() = Some((register, book));
+    }
+
+    fn worksheet_count(&self) -> u32 {
+        let worksheets = self.model.sheets().iter().filter(|sheet| sheet.kind() == SheetKind::Worksheet);
+        u32::try_from(worksheets.count()).unwrap_or(u32::MAX)
+    }
+
+    /// The worksheets of this workbook and, as each last published them, of the others open in the runtime.
+    pub(crate) fn open_worksheets(&self) -> u32 {
+        let others = self.open_books.borrow().as_ref().map_or(0, |(register, book)| register.other_worksheets(*book));
+        self.worksheet_count() + others
     }
 
     /// Publish this workbook's own VBA project to the other open workbooks under `full_name`

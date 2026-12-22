@@ -100,6 +100,8 @@ pub enum DialogQuestion {
     FitContents { area: GridArea, rows: bool },
     /// `Worksheet.PrintOut` or `PrintPreview`.
     PrintWorksheet { sheet: SheetId, preview: bool },
+    /// `Application.Wait`: go on at this local time, a 1900-system serial. Nobody is asked.
+    Until { time: f64 },
 }
 
 /// The help file and context number a prompt's Help button opens.
@@ -128,6 +130,8 @@ pub enum DialogReply {
     Sizes(Vec<(u32, f64)>),
     /// The worksheet was printed or its preview was closed.
     Printed,
+    /// The time to wait for has come.
+    TimeReached,
     /// Cancel, which VBA gets as empty text from its own `InputBox`.
     Cancelled,
     /// The prompt could not be shown: the call fails as it does where there are no dialogs.
@@ -228,7 +232,7 @@ fn ask(
                 DialogReply::Files(paths) => Some(DialogAnswer::File(Some(paths.join(";")))),
                 DialogReply::Confirmed => Some(DialogAnswer::Text("confirmed".into())),
                 DialogReply::Cancelled => Some(DialogAnswer::Text(String::new())),
-                DialogReply::Unavailable | DialogReply::Sizes(_) | DialogReply::Printed => None,
+                DialogReply::Unavailable | DialogReply::Sizes(_) | DialogReply::Printed | DialogReply::TimeReached => None,
             };
             record(&mut exchange, answer);
             return match reply {
@@ -246,7 +250,7 @@ fn ask(
     }))
 }
 
-/// What a page did for a call that needs its fonts or its printer, where nobody is asked a question.
+/// What became of a call that waits for something other than a person's answer: the page's fonts, its printer or a time.
 pub enum Served {
     Reply(DialogReply),
     /// `question` had nothing for the page to do.
