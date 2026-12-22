@@ -5452,6 +5452,30 @@ fn dc_yqcp1__rows_are_filtered_by_an_icon_and_put_on_top_by_icon_or_color() {
     assert_eq!(criteria, r#"{2: Icon { set: "3Arrows", index: Some(2) }}"#);
 }
 
+/// Excel's answers are in dc-q4i5y: a bold first row over text stays, a plain one is sorted along.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_q4i5y__a_bold_first_row_stays_when_a_color_goes_on_top() {
+    for (bold, order) in [(true, "hcab"), (false, "chab")] {
+        let (host, sheet) = workbook();
+        let operator = port(&host);
+        let at = |row| Key(sheet.0, sheet.1, row, 1);
+        let stamp = || operator.ask(query::Summary.request(), BUDGET).unwrap().stamp;
+        operator.commit(batch(1, (1..).zip(["h", "a", "b", "c"]).map(|(row, text)| enter(at(row), text)).collect())).unwrap();
+        let fill = CellFormatting { fill_color: Some(FormatColor::Rgb([255, 255, 0])), ..Default::default() };
+        operator.commit(format_cells(2, stamp(), vec![Area(at(4), at(4))], fill)).unwrap();
+        let header = CellFormatting { bold: Some(bold), ..Default::default() };
+        operator.commit(format_cells(3, stamp(), vec![Area(at(1), at(1))], header)).unwrap();
+        operator.commit(revised(4, stamp(), ModelChange::SortOnTop {
+            selected: Area(at(4), at(4)), at: at(4), by: CellFilter::Fill,
+        })).unwrap();
+        let shown: String = (1..=4).map(|row| {
+            query::Formula::decode(operator.ask(query::Formula { at: at(row) }.request(), BUDGET).unwrap()).unwrap().body.input
+        }).collect();
+        assert_eq!(shown, order, "bold: {bold}");
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_yqcp1__the_fill_handle_continues_the_users_own_lists() {
@@ -5470,6 +5494,9 @@ fn dc_yqcp1__the_fill_handle_continues_the_users_own_lists() {
         (3, "South"),
         (4, "Mon"),
         (5, "north"),
+        (6, "MON"),
+        (7, "mOn"),
+        (8, "mon"),
     ];
     operator
         .commit(batch(
@@ -5477,7 +5504,7 @@ fn dc_yqcp1__the_fill_handle_continues_the_users_own_lists() {
             entries
                 .iter()
                 .map(|(row, text)| enter(at(*row, 1), text))
-                .chain([enter(at(3, 2), "West"), enter(at(4, 2), "Late")])
+                .chain([enter(at(3, 2), "West"), enter(at(4, 2), "Late"), enter(at(8, 2), "Wed")])
                 .collect(),
         ))
         .unwrap();
@@ -5552,7 +5579,11 @@ fn dc_yqcp1__the_fill_handle_continues_the_users_own_lists() {
         ["Night", "Mon", "Late"],
         "only the own list holds both seeds"
     );
-    assert_eq!(fill(5, 1, &lists, None), ["north", "north", "north"]);
+    // The case follows the first seed, as Excel does with its own lists (dc-q4i5y).
+    assert_eq!(fill(5, 1, &lists, None), ["south", "east", "west"]);
+    assert_eq!(fill(6, 1, &[], None), ["TUE", "WED", "THU"]);
+    assert_eq!(fill(7, 1, &[], None), ["tue", "wed", "thu"]);
+    assert_eq!(fill(8, 2, &[], None), ["fri", "sun", "tue"]);
     assert_eq!(fill(1, 1, &[], None), ["North", "North", "North"]);
     assert_eq!(
         fill(1, 1, &lists, Some(calc_skin::FillHandleChoice::Copy)),
