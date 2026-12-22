@@ -202,3 +202,95 @@ impl PageNode {
             });
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ArrangementSchema {
+    #[serde(rename = "dna.arrangement/1")]
+    V1,
+}
+
+/// Which views a window offers, in what order, which one opens first and which tools sit beside them. It
+/// describes presentation only: where it came from and whether the installation locks it are the host's to
+/// say, and are not written here.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Arrangement {
+    pub schema: ArrangementSchema,
+    /// The arrangement's identity. Renaming it or reordering its views leaves this as it is.
+    pub id: String,
+    pub name: String,
+    /// The stages offered, in order, each once.
+    pub views: Vec<ViewId>,
+    /// The stage a window opens on: one of `views`.
+    pub first: ViewId,
+    /// Whether the person can move between the views. When false the window stays on `first`.
+    pub switch: bool,
+    /// Whether the person can change the arrangement from this window.
+    pub configure: bool,
+    /// Dock commands offered beside the stages, in order, each once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<String>,
+    /// Append every installed Custom view that `views` does not name, in installation order.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_installed: bool,
+}
+
+impl Arrangement {
+    pub const CLASSIC: &'static str = "classic";
+    pub const APP: &'static str = "app";
+    /// The built-in stages in their Default order.
+    pub const BUILT_IN: [&'static str; 6] = ["classic", "inspector", "notebook", "map", "app", "forms"];
+    pub const EXPLORER_TOOL: &'static str = "explorer.dock";
+
+    fn preset(id: &str, name: &str, views: &[&str], first: &str, open: bool, tools: &[&str]) -> Self {
+        Self {
+            schema: ArrangementSchema::V1,
+            id: id.into(),
+            name: name.into(),
+            views: views.iter().map(|id| ViewId((*id).into())).collect(),
+            first: ViewId(first.into()),
+            switch: open,
+            configure: open,
+            tools: tools.iter().map(|tool| (*tool).into()).collect(),
+            include_installed: false,
+        }
+    }
+
+    /// Every built-in view with Classic first, the Explorer tool, and each installed Custom view after them.
+    pub fn default_preset() -> Self {
+        Self {
+            include_installed: true,
+            ..Self::preset("default", "Default", &Self::BUILT_IN, Self::CLASSIC, true, &[Self::EXPLORER_TOOL])
+        }
+    }
+
+    /// The grid alone: no view list, no tools.
+    pub fn classic_only() -> Self {
+        Self::preset("classic-only", "Classic only", &[Self::CLASSIC], Self::CLASSIC, false, &[])
+    }
+
+    /// The authored page alone: no grid, no tools, no switching.
+    pub fn app_only() -> Self {
+        Self::preset("app-only", "App only", &[Self::APP], Self::APP, false, &[])
+    }
+
+    /// The views a person picked, in the order picked, opening on `first`. One view alone cannot be switched.
+    pub fn chosen(views: Vec<ViewId>, first: ViewId) -> Self {
+        Self {
+            schema: ArrangementSchema::V1,
+            id: "chosen".into(),
+            name: "Chosen".into(),
+            switch: views.len() > 1,
+            configure: true,
+            views,
+            first,
+            tools: Vec::new(),
+            include_installed: false,
+        }
+    }
+
+    /// The same arrangement with its views in another order. `None` unless `views` is the same set.
+    pub fn reordered(&self, views: Vec<ViewId>) -> Option<Self> {
+        let same = views.len() == self.views.len() && self.views.iter().all(|id| views.contains(id));
+        same.then(|| Self { views, ..self.clone() })
+    }
+}
