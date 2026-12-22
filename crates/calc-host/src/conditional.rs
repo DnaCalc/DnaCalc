@@ -195,7 +195,7 @@ impl ConditionalFormats {
         context: Option<&calc_engine::DetachedEvaluationContext<'_>>,
     ) -> bool {
         let rule = &prepared.rule;
-        let theme = host.loaded.theme_colors();
+        let theme = host.cell_theme();
         let formula_threshold = |index: usize| {
             let formula = prepared.threshold_formulas.get(index)?.as_ref()?;
             look::number_of(&evaluate_formula(host, formula, at, context).ok()?)
@@ -247,7 +247,7 @@ fn evaluate_formula(
 
 /// A style colour as a look's colour, against the workbook's theme.
 pub(crate) fn resolve(host: &HostState, color: &StyleColor) -> Option<LookColor> {
-    look::resolve_color(color, host.loaded.theme_colors())
+    look::resolve_color(color, host.cell_theme())
 }
 
 /// The value a rule reads of a cell: its literal, or its formula's calculated or file-cached
