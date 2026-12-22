@@ -19956,10 +19956,45 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=B2]", "7"), Check::Text("[data-cell=C3]", "")],
     },
+    // dc-y0wtu: Module1.Arm schedules Ring one second after Now; Change registers TakeBack with OnUndo.
+    Case {
+        name: "Classic runs a macro's OnTime procedure at its time and its custom Undo from the Undo button",
+        actions: &[
+            Action::WriteDownload("MacroCallbacks.xlsm", include_bytes!("../fixtures/macro-callbacks.xlsm")),
+            Action::UploadDownloadTo("MacroCallbacks.xlsm", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "MacroCallbacks.xlsm")),
+            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
+            Action::Wait(Check::Js(
+                "Guarded is chosen",
+                "document.querySelector('[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)')?.getAttribute('aria-pressed') === 'true'",
+            )),
+            Action::Into("[data-dnacalc=macro-card] input", "Module1.Arm"),
+            Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Public Sub Arm()")),
+            Action::Click("[data-dnacalc=macro-confirm]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Finished")),
+            Action::Wait(Check::Text("[data-cell=B2]", "armed")),
+            Action::Wait(Check::Text("[data-cell=B3]", "rang")),
+            Action::Wait(Check::Js(
+                "VBA's Now is today's local date",
+                "(() => { const now = new Date(); return Number(document.querySelector('[data-cell=B4]').textContent) === Math.floor((now - now.getTimezoneOffset() * 60000) / 86400000 + 25569); })()",
+            )),
+            Action::Into("[data-dnacalc=macro-card] input", "Module1.Change"),
+            Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Public Sub Change()")),
+            Action::Click("[data-dnacalc=macro-confirm]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Finished")),
+            Action::Wait(Check::Text("[data-cell=B5]", "changed")),
+            Action::Click("[data-command='edit.undo']"),
+            Action::Wait(Check::Text("[data-cell=B5]", "taken back")),
+        ],
+        checks: &[Check::Text("[data-cell=B5]", "taken back"), Check::Text("[data-cell=B3]", "rang")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 538;
+const DIALOG_CASES: usize = 539;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -24429,4 +24464,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-status-figures", 535),
     dialog_single_case("classic-status-views", 536),
     dialog_single_case("classic-reviewed-macro", 537),
+    dialog_single_case("classic-macro-callbacks", 538),
 ];

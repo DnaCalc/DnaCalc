@@ -433,9 +433,13 @@ impl HostRuntime {
             return Ok(false);
         };
         let runner = self.registered_macro_runner(job.owner).ok_or(AutoError::Disconnected)?;
-        let _scope = self.app.begin_undo_callback();
-        runner.run_registered_macro(&job.procedure)?;
-        Ok(true)
+        let outcome = {
+            let _scope = self.app.begin_undo_callback();
+            runner.run_registered_macro(&job.procedure)
+        };
+        // Excel turns ScreenUpdating back on when the Undo macro ends (evidence ww27, 16.0.20625).
+        self.app.screen_updating.set(true);
+        outcome.map(|_| true)
     }
 
     /// The visible legacy menus in the current application.
@@ -467,6 +471,8 @@ impl HostRuntime {
         let outcome = self.registered_macro_runner(workbook)
             .ok_or(AutoError::Disconnected)
             .and_then(|runner| runner.run_registered_macro(&procedure));
+        // Excel turns ScreenUpdating back on when an OnTime macro ends (16.0.20625, dc-x13zl).
+        self.app.screen_updating.set(true);
         Some(outcome.map(|_| ()))
     }
 
