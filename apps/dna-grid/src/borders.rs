@@ -6,6 +6,7 @@
 //! does not move. Measured in Excel's pictures at 75, 100 and 150%: widths and dashes do not scale with the zoom.
 use calc_skin::grid::{Area, Key};
 use calc_skin::{BorderLine, CellBorder, FillArt, GradientShape, WorkbookCell};
+use crate::cell_icons;
 use std::collections::BTreeMap;
 
 /// The line and colour of one stored border.
@@ -82,6 +83,8 @@ pub(crate) struct Sheet<'a> {
     /// Whether the cell is drawn next to the one that asks.
     pub shown: &'a dyn Fn(Key) -> bool,
     pub color: &'a dyn Fn([u8; 3]) -> String,
+    /// The zoom, which icons follow.
+    pub scale: f64,
 }
 
 /// What a drawn cell paints for borders and fills, as CSS declarations.
@@ -315,6 +318,17 @@ impl Sheet<'_> {
                 }
             }
         }
+        if let Some(mark) = cell.and_then(|cell| cell.mark.as_deref()) {
+            let size = (width_px, height_px);
+            if let Some((x, y, w, h)) = mark.bar.as_ref().and_then(|bar| cell_icons::bar_place(bar, size)) {
+                let paint = cell_icons::bar_paint(mark.bar.as_ref().expect("its place"), self.color);
+                layers.push(Layer { rank: 0, rect: Rect { x, y, w, h }, paint });
+            }
+            if let Some((icon, cell)) = mark.icon.as_ref().and_then(cell_icons::image).zip(cell) {
+                let (x, y, side) = cell_icons::place(mark.hides_text, cell.alignment.horizontal, cell.alignment.vertical, size, self.scale);
+                layers.push(Layer { rank: 1, rect: Rect { x, y, w: side, h: side }, paint: icon });
+            }
+        }
         // A fill covers the grid lines on all four sides of its cell.
         let filled = |cell: Option<&WorkbookCell>| cell.and_then(WorkbookCell::display_fill).map(|rgb| (self.color)(rgb));
         let art = cell.filter(|cell| cell.conditional_fill.is_none()).and_then(|cell| cell.fill_art.as_deref());
@@ -476,6 +490,7 @@ mod tests {
             at: &|row, column| (f64::from(column - 1) * 10., f64::from(row - 1) * 8.),
             shown: &|_| true,
             color: &|rgb| format!("{rgb:?}"),
+            scale: 1.,
         }.paint(area.unwrap_or(Area(at, at)), cells.get(&at).copied())
     }
 

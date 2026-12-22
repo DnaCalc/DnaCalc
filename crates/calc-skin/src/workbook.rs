@@ -747,6 +747,9 @@ pub struct WorkbookCell {
     /// The solid fill produced by the worksheet's conditional formatting, when a rule applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conditional_fill: Option<[u8; 3]>,
+    /// What a conditional format draws in the cell beside its text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mark: Option<Box<CellMark>>,
     /// The arguments that select this worksheet PivotTable result with GETPIVOTDATA.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pivot_reference: Option<PivotReference>,
@@ -758,7 +761,39 @@ pub struct WorkbookCell {
     pub review: Option<Box<CellReview>>,
 }
 
+/// The data bar and the icon of a cell's conditional formats.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CellMark {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bar: Option<DataBar>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<CellIcon>,
+    /// The rule shows its bar or icon only: the cell's text is not drawn.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hides_text: bool,
+}
+
+/// `fraction` of the cell's width, from 0 to 1.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DataBar {
+    pub fraction: f32,
+    pub rgb: [u8; 3],
+    pub gradient: bool,
+}
+
+/// Excel's name of the icon set in the file (`3Arrows`) and the icon in it, 0 for the lowest values.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CellIcon {
+    pub set: String,
+    pub index: u8,
+}
+
 impl WorkbookCell {
+    /// The cell's text is drawn, not replaced by a data bar or an icon.
+    pub fn draws_text(&self) -> bool {
+        self.mark.as_ref().is_none_or(|mark| !mark.hides_text)
+    }
+
     pub fn display_fill(&self) -> Option<[u8; 3]> {
         self.conditional_fill.or(self.solid_fill)
     }

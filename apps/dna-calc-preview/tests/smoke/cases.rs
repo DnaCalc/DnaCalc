@@ -21946,10 +21946,69 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the saved toolbar is taken away again", "(localStorage.removeItem('dna.workspace/1'), true)"),
         ],
     },
+    Case {
+        name: "Classic repeats inserted rows, a merge and a cut on both grouped sheets",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Into("formula-bar", "=6*7"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "42")),
+            Action::Click("[data-cell=A1]"),
+            Action::KeyChord("\u{e008}", "\u{e03b}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "")),
+            Action::Into("formula-bar", "=2*4"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "8")),
+            Action::Click("[data-cell=A1]"),
+            Action::CtrlClick("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Text("[data-dnacalc=grouped-sheets]", "Grouped: 2 sheets")),
+            // Select A1:B1, merge, then insert a row above with Home > Insert Sheet Rows.
+            Action::Keys("grid", "\u{e008}\u{e014}\u{e000}"),
+            Action::Wait(Check::Attr("[data-cell=B1]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}hmc"),
+            Action::Wait(Check::Attr("[data-cell=A1]", "colspan", "2")),
+            Action::Keys("grid", "\u{e03a}hir"),
+            Action::Wait(Check::Attr("[data-cell=A2]", "colspan", "2")),
+            Action::Wait(Check::Text("[data-cell=A2]", "8")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Text("[data-cell=A2]", "42")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", ""),
+            Check::Attr("[data-cell=A2]", "colspan", "2"),
+        ],
+    },
+    Case {
+        // Column H of the workbook has 3 Arrows and column G a data bar; Excel's own picture is cf-excel.pdf beside it.
+        name: "Classic draws the bars, icons and text formats of an opened workbook's conditional formats",
+        actions: &[
+            Action::WriteDownload("ConditionalLooks.xlsx", include_bytes!(
+                "../../../../crates/calc-host/tests/fixtures/dc_6yw/conditional-formats.xlsx"
+            )),
+            Action::UploadDownloadTo("ConditionalLooks.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ConditionalLooks.xlsx")),
+            Action::Wait(Check::Text("[data-cell=G2]", "9")),
+        ],
+        checks: &[
+            Check::Js("the bar of 9 takes 8/9 of the cell", "(() => { \
+                const cell = document.querySelector('[data-cell=G2]'), style = getComputedStyle(cell); \
+                return style.backgroundImage.startsWith('linear-gradient(90deg, rgb(99, 142, 198)') \
+                    && Math.abs(parseFloat(style.backgroundSize) - (cell.getBoundingClientRect().width - 5) * 8 / 9) <= 1; })()"),
+            Check::Js("the lowest value has no bar", "!getComputedStyle(document.querySelector('[data-cell=G3]')).backgroundImage.includes('90deg')"),
+            Check::Js("three values, three icons", "new Set(['H1', 'H2', 'H3'].map(at => \
+                getComputedStyle(document.querySelector(`[data-cell=${at}]`)).backgroundImage.match(/url\\(.*?svg%3E\"/)?.[0])).size === 3"),
+            Check::Js("C has none", "!getComputedStyle(document.querySelector('[data-cell=C1]')).backgroundImage.includes('svg')"),
+            Check::Js("the first rule is bold and the fourth italic blue", "(() => { \
+                const look = at => getComputedStyle(document.querySelector(`[data-cell=${at}]`)); \
+                return Number(look('B1').fontWeight) >= 600 && Number(look('B2').fontWeight) < 600 \
+                    && look('D2').fontStyle === 'italic' && look('D2').color === 'rgb(0, 0, 255)'; })()"),
+            Check::Text("[data-cell=N1]", "400.0%"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 573;
+const DIALOG_CASES: usize = 575;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -26454,4 +26513,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-paste-office", 570),
     dialog_single_case("file-properties", 571),
     dialog_single_case("quick-access", 572),
+    dialog_single_case("classic-grouped-structure", 573),
+    dialog_single_case("classic-conditional-marks", 574),
 ];
